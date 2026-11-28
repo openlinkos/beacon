@@ -32,8 +32,8 @@ print((now + timedelta(hours=2)).isoformat(), (now + timedelta(hours=3)).isoform
 PY
 )
   body=$(jq -cn --arg service "$service" --arg title "$title" --arg description "$description" \
-    --arg start "$start" --arg end "$end" \
-    '{services: [$service], title: $title, description: $description, starts_at: $start, ends_at: $end}')
+    --arg start "$start" --arg finish "$end" \
+    '{services: [$service], title: $title, description: $description, starts_at: $start, ends_at: $finish}')
   curl -fsS --max-time 15 "$status_url/api/v1/maintenance" \
     -H "Authorization: Bearer $secret" -H 'Content-Type: application/json' --data "$body" | jq -er '.id'
 }

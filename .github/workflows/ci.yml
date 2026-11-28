@@ -173,13 +173,11 @@ jobs:
           done
           ref="$(docker images ghcr.io/openlinkos/beacon --format '{{.Repository}}:{{.Tag}}' | grep -- '-amd64$' | head -n 1)"
           docker run --rm "$ref" version
-          data="$(mktemp -d)"
-          chmod 0777 "$data"
-          container="$(docker run -d --rm -p 127.0.0.1::17001 -v "$data:/var/lib/beacon" -e BEACON_VM_URL=http://127.0.0.1:1 "$ref" serve)"
-          trap 'docker stop "$container" >/dev/null; rm -rf "$data"' EXIT
+          container="$(docker run -d --rm -p 127.0.0.1::17001 -e BEACON_VM_URL=http://127.0.0.1:1 "$ref" serve)"
+          trap 'docker stop "$container" >/dev/null' EXIT
           port="$(docker port "$container" 17001/tcp)"
           curl --retry 12 --retry-all-errors --retry-delay 1 --max-time 2 -fsS "http://$port/livez" >/dev/null
-          html="$(curl -fsSL "http://$port/console")"
+          html="$(curl -fsSL -H 'Accept: text/html' "http://$port/console")"
           asset="$(printf '%s\n' "$html" | sed -n 's/.*src="\(\/workspace\/assets\/[^"]*\.js\)".*/\1/p')"
           test -n "$asset"
           curl -fsS "http://$port$asset" >/dev/null

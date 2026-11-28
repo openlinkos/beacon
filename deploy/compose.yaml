@@ -44,6 +44,8 @@ services:
       BEACON_SSH_PUBLIC_ADDRESS: ${STATUS_HOST:-status.example.com}:17002
       BEACON_VM_URL: http://victoriametrics:8428
       BEACON_TRUSTED_PROXIES: 172.30.17.10
+      BEACON_LANGUAGE: en
+      BEACON_TIMEZONE: UTC
     ports:
       - 127.0.0.1:17001:17001
       - 127.0.0.1:17006:17006
