@@ -326,7 +326,7 @@ probe_target_groups() {
     jq -Sc .
 }
 if [[ "$version" != v0.3.0-rc.47 ]]; then
-  assignment_token=$(beacon token create monitor-assignment -scopes status:read,config:write,machines:write,machines:ssh -machines target)
+  assignment_token=$(beacon token create monitor-assignment -scopes status:read,config:write,machines:write,machines:ssh -machines all)
   printf '::add-mask::%s\n' "$assignment_token"
   config_version=$(curl -fsS -H "Authorization: Bearer $assignment_token" "$status_url/api/v1/config/targets" |
     jq -er '.version | select(. > 0)')
