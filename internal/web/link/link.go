@@ -7,13 +7,36 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // Pages builds the links to Beacon's pages: absolute under PublicURL and signed. A nil Pages, one
 // without a signer or without a public URL builds none, so that callers can leave links out.
 type Pages struct {
+	mu        sync.RWMutex
 	Signer    *Signer
 	PublicURL string
+}
+
+// SetPublicURL updates the public base URL used to build signed links.
+func (p *Pages) SetPublicURL(u string) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	p.PublicURL = u
+	p.mu.Unlock()
+}
+
+// BaseURL returns the configured public base URL without a trailing slash.
+func (p *Pages) BaseURL() string {
+	if p == nil {
+		return ""
+	}
+	p.mu.RLock()
+	u := p.PublicURL
+	p.mu.RUnlock()
+	return strings.TrimRight(u, "/")
 }
 
 // idRe is what an id in a page path may look like; anything else gets no link.
@@ -25,14 +48,18 @@ func ValidEpisode(episode string) bool { return episodeRe.MatchString(episode) }
 
 // URL is the signed link to the page at path (which begins with "/"), or "".
 func (p *Pages) URL(path string) string {
-	if p == nil || p.Signer == nil || p.PublicURL == "" || !strings.HasPrefix(path, "/") {
+	if p == nil || p.Signer == nil || !strings.HasPrefix(path, "/") {
+		return ""
+	}
+	base := p.BaseURL()
+	if base == "" {
 		return ""
 	}
 	query := p.Signer.Query(path)
 	if query == "" {
 		return ""
 	}
-	return strings.TrimSuffix(p.PublicURL, "/") + path + "?" + query
+	return base + path + "?" + query
 }
 
 // Alert is the link to an alert group's page.

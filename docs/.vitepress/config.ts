@@ -150,7 +150,7 @@ const parts = (zh: boolean): Part[] => {
         g(
           'Files and formats',
           '文件与格式',
-          p('/reference/config', 'config.yaml', 'config.yaml'),
+          p('/reference/config', 'System settings', '系统设置'),
           p('/reference/catalogue', 'The catalogue', '目录文件格式'),
           p('/reference/metrics', 'Metrics and alert rules', '指标与告警规则'),
           p('/reference/sources', 'Sources', '数据来源'),

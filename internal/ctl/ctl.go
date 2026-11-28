@@ -61,7 +61,12 @@ type EnrollRequest struct {
 }
 
 // EnrollKinds map what is enrolled to the scope of its token.
-var EnrollKinds = map[string]string{"probe": "probe:write", "host": "host:write", "heartbeat": "heartbeat:write"}
+var EnrollKinds = map[string]string{
+	"probe":     "probe:write",
+	"host":      "host:write",
+	"heartbeat": "heartbeat:write",
+	"rules":     "alerts:send",
+}
 
 // EnrollTTL is how long a machine token lasts. A probe stops being able to write when its machine
 // expires (the gateway checks the catalogue), so the token itself may outlive that.
@@ -228,7 +233,7 @@ func Handler(s Service, active func(location string) error, m Machines) http.Han
 		}
 		scope, ok := EnrollKinds[in.Kind]
 		if !ok {
-			fail(w, http.StatusBadRequest, errors.New("enroll a probe, a host or a heartbeat"))
+			fail(w, http.StatusBadRequest, errors.New("enroll a probe, a host, a heartbeat or rules"))
 			return
 		}
 		if in.Kind == "probe" && active != nil {

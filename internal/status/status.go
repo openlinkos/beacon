@@ -81,6 +81,32 @@ func New(d Deps) *Service {
 	return &Service{d: d, hist: newHistory(), pages: map[string]cached{}}
 }
 
+// UpdateSettings updates PublicURL, timezone location and VictoriaMetrics querier, invalidating cached pages.
+func (s *Service) UpdateSettings(publicURL string, loc *time.Location, vm Querier) {
+	if s == nil {
+		return
+	}
+	if loc == nil {
+		loc = time.UTC
+	}
+	s.mu.Lock()
+	s.d.PublicURL = publicURL
+	s.d.Location = loc
+	s.d.VM = vm
+	clear(s.pages)
+	s.mu.Unlock()
+}
+
+func (s *Service) settingsSnapshot() (string, *time.Location, Querier) {
+	s.mu.Lock()
+	pub, loc, vm := s.d.PublicURL, s.d.Location, s.d.VM
+	s.mu.Unlock()
+	if loc == nil {
+		loc = time.UTC
+	}
+	return pub, loc, vm
+}
+
 func (s *Service) catalog() *catalog.Catalog { return s.d.Config.Catalog() }
 
 // Def returns the definition of the page called name; "" is the default page.
@@ -194,7 +220,8 @@ func (s *Service) refresh(ctx context.Context, limit int) error {
 	if s.d.Config == nil {
 		return nil
 	}
-	return s.hist.refresh(ctx, s.d.VM, s.services(), s.d.Now(), s.d.Location, limit)
+	_, loc, vm := s.settingsSnapshot()
+	return s.hist.refresh(ctx, vm, s.services(), s.d.Now(), loc, limit)
 }
 
 // ---- computing a page
@@ -202,12 +229,13 @@ func (s *Service) refresh(ctx context.Context, limit int) error {
 func (s *Service) compute(ctx context.Context, def catalog.StatusPage, lang string, now time.Time) *Page {
 	l := i18n.Lang(lang)
 	st := s.d.Config.State()
+	_, loc, vm := s.settingsSnapshot()
 	s.sync()
-	if err := s.hist.refresh(ctx, s.d.VM, s.pageServices(st, def), now, s.d.Location, 3); err != nil {
+	if err := s.hist.refresh(ctx, vm, s.pageServices(st, def), now, loc, 3); err != nil {
 		s.d.Log.Warn("status pages: reading the probes failed", "page", def.Name, "err", err)
 	}
 	p := &Page{Name: def.Name, Title: def.Title.In(lang), Description: def.Description.In(lang), URL: s.URL(def, ""), Language: lang,
-		Languages: def.Langs(), Updated: now.UTC(), Days: Days, Timezone: s.d.Location.String(), Locations: s.locations(now),
+		Languages: def.Langs(), Updated: now.UTC(), Days: Days, Timezone: loc.String(), Locations: s.locations(now),
 		Components: []Component{}, Groups: []Group{}, Incidents: []Incident{}, Maintenance: []Window{}, version: st.Version}
 	p.Links = Links{Feed: s.URL(def, "feed.atom"), JSON: s.URL(def, ".json"), Badge: s.URL(def, "badge.svg"),
 		Home: def.Links.Home, Docs: def.Links.Docs, Abuse: def.Links.Abuse, Privacy: def.Links.Privacy}
@@ -270,7 +298,8 @@ func (s *Service) URL(def catalog.StatusPage, file string) string {
 		}
 		return "https://" + def.Host + "/" + file
 	}
-	base := strings.TrimSuffix(s.d.PublicURL, "/") + "/status/" + def.Name
+	pub, _, _ := s.settingsSnapshot()
+	base := strings.TrimSuffix(pub, "/") + "/status/" + def.Name
 	switch file {
 	case "":
 		return base
@@ -315,7 +344,8 @@ func (s *Service) now(c *Component, incidents []Incident, windows []window, now 
 			state = worst(state, in.Impact)
 		}
 	}
-	m, seen := s.hist.latest(now, s.d.Location, c.services)
+	_, loc, _ := s.settingsSnapshot()
+	m, seen := s.hist.latest(now, loc, c.services)
 	switch {
 	case m == minDown:
 		state = worst(state, Down)

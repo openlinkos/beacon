@@ -4,7 +4,7 @@ Instructions for AI coding agents working in this repository. `CLAUDE.md` is a s
 
 ## Project
 
-Beacon · 烽火 (`beacon` and `beacon-probe`) is self-hosted operations infrastructure for people and their AI agents. People can run the work themselves, delegate within their authority and review what happened. **Monitoring** checks from where users are, routes alerts to people and agents, and exposes evidence and public status pages. **SSH access** lets people use their own identities and agents reach machines without holding machine passwords or keys. **Identity and audit** connect accounts, scoped agents, SSH, REST, MCP and the console. An optional team store supports traceable use of service tokens for fixed HTTPS requests. Go; metrics and rules live in VictoriaMetrics and vmalert. Deployment configuration lives outside this public repository.
+Beacon · 烽火 (`beacon` and `beacon-probe`) is self-hosted operations infrastructure for people and their AI agents. People can run the work themselves, delegate within their authority and review what happened. **Monitoring** checks from where users are, routes alerts to people and agents, and exposes evidence and public status pages. **SSH access** lets people use their own identities (in the browser terminal or their local `ssh`) and agents reach machines without holding machine passwords or keys. **Identity, audit and credential custody** connect accounts, scoped agents, SSH, REST, MCP, encrypted secrets and the console. Go; metrics and rules live in VictoriaMetrics and vmalert. All runtime settings and secrets live encrypted in Beacon's own database.
 
 **Read [docs/about/goals.md](docs/about/goals.md) before you plan a change**, and say which goal it serves. The goals rank what matters when they pull apart, and list what Beacon will not do.
 
@@ -24,7 +24,7 @@ One process, `beacon serve`, holds the gateway (port 17006), the router, the bri
 
 | Package | What it is |
 | --- | --- |
-| `cmd/beacon` | The service and its CLI: `serve`, `check-config`, `config`, `setup`, `user`, `agent`, `token`, `enroll`, `machine`, `ssh`, `drill`, `healthcheck`. Wires everything; imports the configuration files at the first start and on SIGHUP |
+| `cmd/beacon` | The service and its CLI: `serve`, `config`, `setup`, `user`, `agent`, `token`, `enroll`, `machine`, `ssh`, `silence`, `audit`, `storage`, `drill`, `healthcheck`. Wires everything and hot-reloads database settings on change |
 | `cmd/beacon-probe` | The probe agent: `agent` (push mode), `serve` (pull, like the Blackbox Exporter), `check`, `run` |
 | `cmd/beacon-oncall`, `internal/oncall` | The reference harness on the agent's machine: checks a hook's signature, starts the agent program named on its command line with the payload on stdin; `contrib/oncall` has the wrappers and the unit |
 | `internal/probenow` | Probing on demand: the board of requests the gateway's long-poll serves and `probe_now` waits on |
@@ -35,8 +35,8 @@ One process, `beacon serve`, holds the gateway (port 17006), the router, the bri
 | `internal/api`, `internal/mcpserver` | REST (`openapi.yaml`) and MCP, both calling the same bridge and SSH channel methods, for whoever a credential resolves to (`store.Principal`) |
 | `internal/oauth` | Beacon as the authorization server for its own `/mcp` (MCP's OAuth): the metadata, client registration and client ID metadata documents, the token and revocation endpoints; the consent page is the console's |
 | `internal/status` | The public status pages: components, state and 90-day history from the probes' agreement, incidents from alert groups, maintenance windows |
-| `internal/web`, `internal/web/link` | The console and the public status pages: sign-in with an account (and, for one release, a token), setup, invitations and resets, people, agents with their tokens, keys and OAuth sign-ins, the OAuth consent page, the overview, lists with facets (alerts, machines, sessions, tokens, configuration and its history, hooks, audit, changes) and the alert and session pages with the replay, on `@openlinkos/ui`'s workbench shell (vendored under `static/ol`, refreshed by `scripts/update-ui.sh`; asciinema-player under `static/`); and the signed links a card opens them with |
-| `internal/sshgate` | The SSH channel: agents' SSH sign-in by their keys, what is open closed when access ends (Recheck), certificates for machines, relaying sessions and forwarded ports, recordings (asciicast v3) and transcripts (shell-integration marks), the tools (run, read, write, edit), pausing, echoes to the chat |
+| `internal/web`, `internal/web/link` | The React operations console (`/workspace/`), browser WebSocket SSH jump-host terminal, and the public status pages: sign-in with an account (and, for one release, a token), setup, invitations and resets, Overview, Operations (alerts, service monitors, status pages), Infrastructure (machines & browser terminal, session replays, SSH keys), Identity & Custody (unified members, agents, tokens & MCP/API hub, plus credential custody), Administration (audit, changes, config history & system settings), and signed share links |
+| `internal/sshgate` | The SSH channel: personal and agent SSH sign-in by key, interactive browser SSH sessions, what is open closed when access ends (Recheck), certificates for machines, relaying sessions and forwarded ports, recordings (asciicast v3) and transcripts (shell-integration marks), the tools (run, search, read, write, edit), pausing, echoes to the chat |
 | `internal/kv`, `internal/events` | Under the store: buckets of keys and values on SQLite (a bbolt file is read only to migrate it); event tables with a hash chain, signed checkpoints and pruning |
 | `internal/store` | On `kv` and `events`: groups (with notes and agent calls), silences, accounts (argon2id) and one-time links, agents and their presets, the principals every request resolves to, tokens (SHA-256, scopes, subjects, expiry, SSH keys, machines), OAuth clients and grants, machines, the index of SSH sessions, change events, audit log, drill |
 | `internal/ctl` | The admin socket in the data directory, behind the CLI's `setup`, `user`, `agent`, `token`, `enroll`, `machine`, `ssh`, `config` and `drill` |
@@ -44,7 +44,7 @@ One process, `beacon serve`, holds the gateway (port 17006), the router, the bri
 | `internal/configdb` | The catalogue, target sets and module file in the database: changes with versions, history and revert, import and export, the state the gateway reads |
 | `internal/inventory` | CDN nodes against their clusters' DNS rotations |
 | `internal/probe`, `internal/hostmetrics`, `internal/agent` | Probers (Blackbox-compatible plus registry, git, rdap) with failure reasons; host metrics from /proc; the agent's cycle and disk queue |
-| `internal/config`, `internal/i18n`, `internal/metrics`, `internal/vm`, `internal/clientip`, `internal/version` | Configuration and secrets; translations; the `/metrics` writer; VictoriaMetrics queries; client addresses; build info |
+| `internal/config`, `internal/secrets`, `internal/i18n`, `internal/metrics`, `internal/vm`, `internal/clientip`, `internal/version` | Database-backed runtime settings, encrypted system secrets and credential custody (`master.key`); translations; the `/metrics` writer; VictoriaMetrics queries; client addresses; build info |
 | `internal/alertmanager` | Only Alertmanager's data formats, which the router and the rule engine still speak |
 
 The catalogue, targets and module file are described in `docs/guide/monitoring.md`.
@@ -52,17 +52,18 @@ The catalogue, targets and module file are described in `docs/guide/monitoring.m
 ## Commands
 
 ```bash
+sh scripts/build-workspace.sh  # build the React workspace bundle into internal/web/static/workspace
 go test ./...                  # unit tests; CI also runs -race and Windows
 golangci-lint run ./...        # also with GOOS=linux: some files are Unix-only
-go run ./cmd/beacon check-config -config config.example.yaml   # needs the secret files it names
+pnpm --dir docs build          # verify bilingual docs, reference parity and links
 ```
 
 ## Rules
 
 - **Use English** for code, comments, logs, CLI output, scripts and commit messages. British spelling, as in the docs.
-- **What people read goes through `internal/i18n`**: card text, toasts and chat messages are English format strings passed to `i18n.T` or `(*Bridge).t`, with the Chinese in `internal/i18n/zh.go`, keyed by that string. `TestCatalogue` fails on a missing or unused translation, and `TestNoChinese` on Chinese anywhere outside the catalogue and `docs/zh/`. Logs, CLI output and API errors stay English.
+- **What people read goes through `internal/i18n`**: card text, console labels, toasts and chat messages are English format strings passed to `i18n.T` or `(*Bridge).t`, with the Chinese in `internal/i18n/zh.go`, keyed by that string. `TestCatalogue` fails on a missing or unused translation, and `TestNoChinese` on Chinese anywhere outside the catalogue and `docs/zh/`. Logs, CLI output and API errors stay English.
 - **API errors** are `{"error", "code"}`; codes are stable and listed in `internal/api/openapi.yaml`, which `TestOpenAPIInStep` keeps in step with the routes. Offer new programmatic operations through both REST and MCP, with the same implementation and scope checks. Record writes in audit and echo them to the alert chat. Interactive account and team credential custody forms require the person to sign in.
-- **Deployment secrets** are read from `*_file` paths named in the configuration. The optional team store accepts values through the owner console and encrypts them; those values never appear in logs, errors, tool results or audit details. Beacon depends on no secret manager: how a deployment fills those files is its own business.
+- **Database-backed settings and secrets**: Beacon uses no local `config.yaml` file. All runtime settings, notification credentials, SSH channel keys and credential custody items live encrypted in Beacon's database under `<data-dir>/master.key` and hot-reload on save. Secret values never appear in logs, errors, tool results or audit details.
 - **Security first**: tokens, OAuth tokens, one-time link codes and session ids are stored as SHA-256 only, passwords as argon2id; tokens have scopes and an expiry; an agent never does more than its owner's role allows, read afresh on every request; people sign in only with Beacon's own accounts; a probe or host token writes only as its own subject, and an expired machine cannot write; the rule engine's alerts need the rules token or `alerts:send`; `/metrics` answers direct connections only; only the on-call people may act on cards. Do not weaken a check to make a test pass.
 - **The probe protocol** (`/api/v1/targets`, `/modules`, `/agent`, `/import/prometheus`) is shared by agents and gateways of different versions: add fields and routes, do not change or remove them, and keep agents working against an older gateway.
 - **Probe agents stay small**: they run on CDN edge nodes with little memory to spare (about 15 MB resident today, 64 MB hard limit in deployments). No new dependencies in `cmd/beacon-probe` without measuring.

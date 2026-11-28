@@ -264,13 +264,14 @@ func (b *Bridge) window(g *store.Group, before time.Duration) Window {
 
 // apiURL is the address of a path of the service, absolute when public_url is set.
 func (b *Bridge) apiURL(path string) string {
-	return strings.TrimSuffix(b.d.Config.PublicURL, "/") + path
+	return strings.TrimSuffix(b.rt().Config.PublicURL, "/") + path
 }
 
 func (b *Bridge) links(g *store.Group) AlertLinks {
+	cfg := b.rt().Config
 	base := "/api/v1/alerts/" + g.ID
 	return AlertLinks{Alert: b.apiURL(base), Evidence: b.apiURL(base + "/evidence"), Timeline: b.apiURL(base + "/timeline"),
-		MCP: b.apiURL("/mcp"), Runbook: cleanURL(b.link(b.d.Config.Links.Runbook, g)), Dashboard: cleanURL(b.link(b.d.Config.Links.GrafanaService, g)),
+		MCP: b.apiURL("/mcp"), Runbook: cleanURL(b.link(cfg.Links.Runbook, g)), Dashboard: cleanURL(b.link(cfg.Links.GrafanaService, g)),
 		Page: b.incidentPage(g)}
 }
 
@@ -447,7 +448,8 @@ func (b *Bridge) Probes(ctx context.Context, svcs []string, w Window, limit int)
 	for _, s := range svcs {
 		pe.Services = append(pe.Services, cleanLine(s))
 	}
-	rq, ok := b.d.VM.(RangeQuerier)
+	vmClient := b.rt().VM
+	rq, ok := vmClient.(RangeQuerier)
 	sel, safe := serviceSelector(svcs)
 	switch {
 	case len(svcs) == 0:
@@ -456,7 +458,7 @@ func (b *Bridge) Probes(ctx context.Context, svcs []string, w Window, limit int)
 	case !safe:
 		pe.Error = "the service name cannot be put into a query safely"
 		return pe
-	case b.d.VM == nil:
+	case vmClient == nil:
 		pe.Error = "VictoriaMetrics is not configured"
 		return pe
 	case !ok:

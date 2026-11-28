@@ -220,7 +220,7 @@ func (g *Gate) Add(ctx context.Context, who Actor, in MachineInput) (Added, erro
 		g.connectors.close(in.Name)
 		g.Recheck()
 	}
-	g.post(ctx, i18n.T(g.d.Lang, "%s added machine %s (%s)", who.Name, m.Name, addr))
+	g.post(ctx, i18n.T(g.lang(), "%s added machine %s (%s)", who.Name, m.Name, addr))
 	if m.Critical && (!exists || !old.Critical) {
 		g.postCriticalNames(ctx, m.Name)
 	}
@@ -312,9 +312,9 @@ func (g *Gate) applyMachineMetadata(ctx context.Context, who Actor, name string,
 	if before.MetadataVersion != m.MetadataVersion {
 		g.Recheck() // another account, or the critical mark: what was open by whoever no longer reaches it closes
 		if restore > 0 {
-			g.post(ctx, i18n.T(g.d.Lang, "%s restored machine %s to settings from version %d", who.Name, m.Name, restore))
+			g.post(ctx, i18n.T(g.lang(), "%s restored machine %s to settings from version %d", who.Name, m.Name, restore))
 		} else {
-			g.post(ctx, i18n.T(g.d.Lang, "%s changed machine %s", who.Name, m.Name))
+			g.post(ctx, i18n.T(g.lang(), "%s changed machine %s", who.Name, m.Name))
 		}
 		if m.Critical && !before.Critical {
 			g.postCriticalNames(ctx, m.Name)
@@ -336,7 +336,7 @@ func (g *Gate) postCriticalNames(ctx context.Context, machine string) {
 		names = append(names, c.Kind+":"+c.Name)
 	}
 	until := g.now().Add(store.CriticalGrantTTL).UTC().Format("2006-01-02")
-	g.post(ctx, i18n.T(g.d.Lang, "Machine %s is critical: these credentials name it and keep it until %s at the latest: %s", machine, until, strings.Join(names, ", ")))
+	g.post(ctx, i18n.T(g.lang(), "Machine %s is critical: these credentials name it and keep it until %s at the latest: %s", machine, until, strings.Join(names, ", ")))
 }
 
 // Remove forgets a machine; its sessions stay on record. What is open on it closes, and a connector
@@ -355,7 +355,7 @@ func (g *Gate) Remove(ctx context.Context, who Actor, name string) error {
 	g.connectors.close(name)
 	g.Recheck()
 	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "machine_remove", Target: name})
-	g.post(ctx, i18n.T(g.d.Lang, "%s removed machine %s", who.Name, name))
+	g.post(ctx, i18n.T(g.lang(), "%s removed machine %s", who.Name, name))
 	return nil
 }
 

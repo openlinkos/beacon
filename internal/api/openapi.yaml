@@ -64,6 +64,7 @@ components:
             agent.not_found, agent.exists,
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             credential.denied, credential.upstream, credential.unavailable, credential.anchor_pending,
+            settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable]
         docs:
           type: string
@@ -75,7 +76,15 @@ components:
       properties:
         id: {type: string}
         name: {type: string}
+        kind: {type: string, enum: [api, password, token, ssh, database, note]}
+        vault: {type: string}
+        username: {type: string}
+        url: {type: string}
         endpoint: {type: string, format: uri, description: Visible to owners}
+        method: {type: string, enum: [GET, POST, PUT, PATCH, HEAD]}
+        header_name: {type: string}
+        note: {type: string}
+        policy: {type: string, enum: [never, use, read]}
         version: {type: integer}
         updated: {type: string, format: date-time}
         grants:
@@ -85,6 +94,7 @@ components:
             properties:
               agent: {type: string}
               owner: {type: string}
+              mode: {type: string, enum: [use, read]}
               agent_created: {type: string, format: date-time}
               until: {type: string, format: date-time}
     Ack:
@@ -1221,6 +1231,120 @@ paths:
         "403": {description: No access}
         "502": {description: The service could not be reached}
         "503": {description: The credential store cannot be verified}
+  /team-credentials/{id}/read:
+    post:
+      tags: [Governance]
+      summary: Read an explicitly permitted team credential value
+      description: "Scope: secrets:use. Permitted only when the owner set policy to read and granted the agent read mode. Audits the caller and reason before unsealing."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        "200":
+          description: Revealed credential secret
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, name, kind, value, version]
+                properties:
+                  id: {type: string}
+                  name: {type: string}
+                  kind: {type: string}
+                  username: {type: string}
+                  url: {type: string}
+                  value: {type: string}
+                  version: {type: integer}
+        default: {$ref: "#/components/responses/Error"}
+  /settings:
+    get:
+      tags: [Governance]
+      summary: Read runtime system settings and redacted secret flags
+      description: "Scopes: config:write or accounts:write on a person or standalone credential; delegated agents are refused."
+      responses:
+        "200":
+          description: Current system settings and version
+          content:
+            application/json:
+              schema: {type: object}
+        default: {$ref: "#/components/responses/Error"}
+    put:
+      tags: [Governance]
+      summary: Validate, persist and hot-reload runtime system settings and encrypted secrets
+      description: "Scopes: accounts:write and config:write on a person or standalone credential; delegated agents are refused. Audited and echoed to the alert chat."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                if_version: {type: integer, minimum: 1}
+                settings: {type: object}
+                secrets: {type: object}
+                note: {type: string}
+      responses:
+        "200":
+          description: Updated system settings and version
+          content:
+            application/json:
+              schema: {type: object}
+        default: {$ref: "#/components/responses/Error"}
+  /settings/rules-token:
+    post:
+      tags: [Governance]
+      summary: Rotate the rule engine gateway token
+      description: "Scope: accounts:write on a person or standalone credential; delegated agents are refused. Returns the new secret once."
+      responses:
+        "200":
+          description: Newly generated rule engine token
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rules_token]
+                properties:
+                  rules_token: {type: string}
+        default: {$ref: "#/components/responses/Error"}
+  /enrolments:
+    post:
+      tags: [Identity & Agents]
+      summary: Issue or rotate a gateway token for a probe location, host, heartbeat sender or rule engine
+      description: "Scopes: machines:write and config:write on a person or standalone credential; delegated agents are refused."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind, subject]
+              properties:
+                kind: {type: string, enum: [probe, host, heartbeat, rules]}
+                subject: {type: string}
+                rotate: {type: boolean}
+      responses:
+        "201":
+          description: Enrolled token and one-time secret
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secret, token]
+                properties:
+                  secret: {type: string}
+                  token: {type: object}
+        default: {$ref: "#/components/responses/Error"}
   /openapi.yaml:
     get:
       tags: [Identity & Agents]
@@ -2577,6 +2701,24 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Agent"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Identity & Agents]
+      summary: Delete a delegated agent and revoke all its credentials
+      description: "Requires being the agent's owner or a standalone credential with accounts:write. Revokes tokens, OAuth grants and SSH keys immediately; audit and session records remain."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Agent deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, name]
+                properties:
+                  ok: {type: boolean}
+                  name: {type: string}
         default: {$ref: "#/components/responses/Error"}
   /users:
     get:

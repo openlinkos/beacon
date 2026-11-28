@@ -1,0 +1,136 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/config"
+	"github.com/openlinkos/beacon/internal/secrets"
+	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
+)
+
+func TestSettingsEnrollDeleteAgentAndCredentialRead(t *testing.T) {
+	e := testutil.New(t)
+	people(t, e)
+
+	master := bytes.Repeat([]byte{0x5a}, 32)
+	mgr, err := config.OpenManager(e.Store, master, config.Seed{PublicURL: "https://beacon.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vault, err := secrets.Open(master, secrets.Deps{Store: e.Store, AnchorDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	(&Server{
+		Bridge:      e.Bridge,
+		Auth:        &Auth{Store: e.Store},
+		Log:         slog.Default(),
+		Settings:    mgr,
+		Credentials: vault,
+	}).Register(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c := client{t, srv}
+
+	admin := e.Token(t, "admin", "status:read", "accounts:write", "config:write", "machines:write")
+
+	// 1. Read and update settings, and verify delegated agents are refused.
+	code, out := c.do("GET", "/api/v1/settings", admin, "")
+	if code != http.StatusOK || out["version"] == nil {
+		t.Fatalf("get settings: %d %v", code, out)
+	}
+	botCreated, err := e.Bridge.CreateAgent(context.Background(), bridge.Actor{Name: "cli:root", Via: "cli"}, bridge.AgentInput{
+		Name: "ops-agent", Owner: "alice", Preset: store.PresetCustom,
+		Scopes: []string{"status:read", "config:write", "accounts:write", "machines:write", "secrets:use"},
+		TTL:    time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := c.do("GET", "/api/v1/settings", botCreated.Secret, ""); code != http.StatusForbidden {
+		t.Fatalf("delegated agent must not read settings: %d", code)
+	}
+
+	nextCfg := mgr.View().Settings
+	nextCfg.Language = "zh"
+	slackURL := "https://hooks.slack.com/services/T/B/X"
+	body, _ := json.Marshal(config.SettingsInput{
+		IfVersion: 1,
+		Settings:  &nextCfg,
+		Secrets:   &config.SecretUpdates{SlackWebhookURL: &slackURL},
+	})
+	code, out = c.do("PUT", "/api/v1/settings", admin, string(body))
+	if code != http.StatusOK || out["version"] != float64(2) {
+		t.Fatalf("put settings: %d %v", code, out)
+	}
+	// Stale if_version returns 409 settings.conflict.
+	code, out = c.do("PUT", "/api/v1/settings", admin, string(body))
+	if code != http.StatusConflict || out["code"] != "settings.conflict" {
+		t.Fatalf("stale settings put: %d %v", code, out)
+	}
+
+	// Rotate rules token.
+	code, out = c.do("POST", "/api/v1/settings/rules-token", admin, "")
+	if code != http.StatusOK || len(out["rules_token"].(string)) < 32 {
+		t.Fatalf("rotate rules token: %d %v", code, out)
+	}
+
+	// 2. Enroll a heartbeat node and rotate it.
+	code, out = c.do("POST", "/api/v1/enrolments", admin, `{"kind":"heartbeat","subject":"nightly-backup"}`)
+	if code != http.StatusCreated || out["secret"] == "" {
+		t.Fatalf("enroll heartbeat: %d %v", code, out)
+	}
+	code, out = c.do("POST", "/api/v1/enrolments", admin, `{"kind":"heartbeat","subject":"nightly-backup"}`)
+	if code != http.StatusConflict || out["code"] != "enroll.exists" {
+		t.Fatalf("duplicate enroll without rotate: %d %v", code, out)
+	}
+	code, out = c.do("POST", "/api/v1/enrolments", admin, `{"kind":"heartbeat","subject":"nightly-backup","rotate":true}`)
+	if code != http.StatusCreated || out["secret"] == "" {
+		t.Fatalf("rotate enrolled heartbeat: %d %v", code, out)
+	}
+
+	// 3. Policy-gated audited credential read for an agent.
+	aliceAcc, _ := e.Store.Account("alice")
+	sessID, _, err := e.Store.CreateAccountSession(aliceAcc, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownerPrincipal, _ := e.Store.AccountPrincipal("alice")
+	ownerPrincipal = ownerPrincipal.InConsoleSession(sessID)
+	cred, err := vault.Create(context.Background(), ownerPrincipal, "console", secrets.NewCredential{
+		Name: "DB Password", Kind: secrets.KindDatabase, Username: "app", Value: "s3cr3t-db-pw", Policy: secrets.PolicyRead,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vault.SetGrantWithMode(context.Background(), ownerPrincipal, "console", cred.ID, cred.Version, "ops-agent", secrets.GrantModeRead, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := c.do("POST", "/api/v1/team-credentials/"+cred.ID+"/read", botCreated.Secret, `{"reason":""}`); code != http.StatusBadRequest {
+		t.Fatalf("agent read without reason must fail: %d", code)
+	}
+	code, out = c.do("POST", "/api/v1/team-credentials/"+cred.ID+"/read", botCreated.Secret, `{"reason":"diagnose replica lag"}`)
+	if code != http.StatusOK || out["value"] != "s3cr3t-db-pw" {
+		t.Fatalf("agent permitted read: %d %v", code, out)
+	}
+
+	// 4. Delete agent via REST and confirm its token stops working immediately.
+	code, out = c.do("DELETE", "/api/v1/agents/ops-agent", admin, "")
+	if code != http.StatusOK || out["ok"] != true {
+		t.Fatalf("delete agent: %d %v", code, out)
+	}
+	if code, _ := c.do("GET", "/api/v1/token", botCreated.Secret, ""); code != http.StatusUnauthorized {
+		t.Fatalf("deleted agent token still worked: %d", code)
+	}
+}

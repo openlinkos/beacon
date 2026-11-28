@@ -422,7 +422,7 @@ func (g *Gate) learnHostKey(ctx context.Context, c *connector) (string, error) {
 	}
 	fp := fingerprint(learned.HostKey)
 	g.d.Log.Info("connector machine's host key pinned", "machine", c.name, "fingerprint", fp, "fingerprints", detail)
-	g.post(ctx, i18n.T(g.d.Lang, "Beacon pinned the host key of machine %s through its connector: %s", c.name, fp))
+	g.post(ctx, i18n.T(g.lang(), "Beacon pinned the host key of machine %s through its connector: %s", c.name, fp))
 	return learned.HostKey, nil
 }
 
@@ -661,7 +661,7 @@ type ConnectorSetup struct {
 
 // connectorSetup renders the machine-side setup for m.
 func (g *Gate) connectorSetup(m store.Machine) *ConnectorSetup {
-	addr := g.d.PublicAddress
+	addr := g.PublicAddress()
 	var note string
 	if addr == "" {
 		addr = "BEACON_ADDRESS:17002"

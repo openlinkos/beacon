@@ -69,7 +69,7 @@ smoke_first_status_page() {
   local -a fields=(--data-urlencode "name=$name" --data-urlencode "title=$title" --data-urlencode service=beacon)
 
   if [[ -f "$work/console-session.json" ]]; then
-    jq -e 'any(.navigation[].Items[]; .Href == "/console/status-pages")' "$work/console-session.json" >/dev/null
+    jq -e 'any(.navigation[].Items[]; .Href == "/console/status-pages" or .Href == "/workspace/status-pages")' "$work/console-session.json" >/dev/null
   elif ! grep -Fq 'href="/console/status-pages"' "$work/console.html"; then
     printf 'The owner has no Status pages navigation with an empty catalogue.\n' >&2
     return 1

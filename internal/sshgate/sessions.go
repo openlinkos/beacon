@@ -214,10 +214,14 @@ func transcriptMatches(r store.SessionRecord, saved Transcript) bool {
 }
 
 func (g *Gate) sessionSignIn(id string) string {
-	if g.d.Pages == nil || g.d.Pages.PublicURL == "" || !idRe.MatchString(id) {
+	if g.d.Pages == nil || !idRe.MatchString(id) {
 		return ""
 	}
-	return strings.TrimSuffix(g.d.Pages.PublicURL, "/") + link.SignInPath(link.SessionPath(id))
+	base := g.d.Pages.BaseURL()
+	if base == "" {
+		return ""
+	}
+	return base + link.SignInPath(link.SessionPath(id))
 }
 
 func (g *Gate) sessionRecord(id string) (store.SessionRecord, error) {
@@ -339,10 +343,11 @@ func (g *Gate) Tidy(ctx context.Context) {
 }
 
 func (g *Gate) prune() {
-	if g.d.Keep <= 0 {
+	keep := g.keepDuration()
+	if keep <= 0 {
 		return
 	}
-	old := g.d.Store.SessionsStartedBefore(g.now().Add(-g.d.Keep))
+	old := g.d.Store.SessionsStartedBefore(g.now().Add(-keep))
 	n := 0
 	for _, r := range old {
 		if r.Recording != "" {
@@ -375,6 +380,6 @@ func (g *Gate) RunPending(ctx context.Context) {
 	if worker, ok := g.d.Files.(interface {
 		RunPending(context.Context, time.Duration)
 	}); ok {
-		worker.RunPending(ctx, g.d.Keep)
+		worker.RunPending(ctx, g.keepDuration())
 	}
 }

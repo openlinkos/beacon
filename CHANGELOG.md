@@ -6,6 +6,13 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## 0.3.0
 
+### rc.52 (2026-11-28)
+
+- Replace local `config.yaml` files, `*_file` secret files, `-config`, `check-config` and SIGHUP file imports with database-stored runtime settings and AES-256-GCM encrypted secrets under `<data-dir>/master.key`. Beacon generates its SSH host key, SSH certificate authority and rules token automatically on first start, applies optional `BEACON_*` seed environment variables once (including `BEACON_SSH_HOST_KEY_FILE`, `BEACON_SSH_CA_KEY_FILE`, `BEACON_RULES_TOKEN_FILE` and `BEACON_VM_PASSWORD_FILE` when migrating existing deployments), and hot-reloads settings live when updated through the console (`/workspace/settings`), REST (`GET`/`PUT /api/v1/settings`, `POST /api/v1/settings/rules-token`), MCP (`get_settings`, `update_settings`, `rotate_rules_token`) or `beacon config get|set|import-settings|export-settings|rules-token`.
+- Make credential custody always on out of the box (`Credential Custody`, `/workspace/credentials`) for `password`, `api`, `token`, `ssh`, `database` and `note` items across named vaults, with per-item agent policies (`never`, `use`, `read`), audited owner secret reveal and HTTPS testing, and scoped Agent `read_team_credential` (`POST /api/v1/team-credentials/{id}/read`) alongside `use_team_credential`.
+- Add an interactive browser WebSocket SSH jump-host terminal for signed-in people (`/workspace/machines/{name}/terminal`), issuing short-lived user certificates and recording every interactive shell session in `asciicast v3` under the person's own account.
+- Reorganise the operations console (`/workspace/`) around Overview and four domains (**Operations**, **Infrastructure**, **Identity & Custody**, **Administration**): move silences under **Alerts**, planned maintenance under **Status Pages**, and wake hooks into **System Settings**, add dedicated **SSH Keys** management (`/workspace/ssh-keys`), merge human accounts, delegated agents, gateway node enrolments and the MCP & API hub into **Members & Agents** (`/workspace/members`), add REST and MCP parity for agent removal (`DELETE /api/v1/agents/{name}`, `delete_agent`) and node enrolment (`POST /api/v1/enrolments`, `enroll_node`), add a live Chinese/English UI switcher, and remove mixed-language strings and self-explanatory subcaptions.
+
 ### rc.51 (2026-11-28)
 
 This candidate tightens access control throughout Beacon: machine access, machine records, the gateway, alerts, accounts, OAuth, the SSH channel and the audit log. Read the upgrade notes at the end of this section before upgrading.

@@ -75,8 +75,8 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) publicBaseURL(r *http.Request) string {
-	if s.Pages != nil && s.Pages.PublicURL != "" {
-		return strings.TrimRight(s.Pages.PublicURL, "/")
+	if u := s.Pages.BaseURL(); u != "" {
+		return u
 	}
 	if r != nil && r.Host != "" {
 		scheme := "https"

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b1a896de
+sourceHash: sha256-130099e2
 ---
 
 # 运维控制台
@@ -48,30 +48,26 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 
 列表最新的在前，每页 50 条。每个筛选都是链接，所以每个视图都有可以分享的 URL。
 
-先在**概览**查看需要处理的事项。其他入口按任务组织：
+先在**概览**查看需要处理的事项。侧边栏其余入口分为四大运维域：
 
-- **故障处置**打开当前告警、每轮故障的历史、Agent 投递与执行，以及 CI 和 Flux 上报的变更。
-- **监控**打开服务检测、静默与维护、公开状态页。**监控项**页面可以直接跳转到服务、心跳和资源。
-- **SSH 访问**打开机器登记与连接指引，以及当前身份可查看的会话和录像。
-- **成员与 Agent**打开成员与角色、你管理的 Agent 和委托权限，以及展示六大运维域、实时 MCP 工具/资源/提示词与可复制 Claude Code / Codex 接入命令的 **MCP 与 API** 能力中心。
-- **管理**打开配置及其历史、访问令牌、审计日志和已启用的团队凭据。
+- **运维监控**包含**告警**（当前告警、故障历史、按开始时间查看故障与静默规则）、**服务监控**（HTTP/TCP/RDAP 服务监控、检测节点、心跳监控、到期资源与探测模块）以及**状态页**（公开状态页与计划维护）。
+- **机器与跳板**包含**机器与终端**（已登记机器、SSH 连通性检查、设置历史与浏览器 WebSocket 交互式 SSH 终端）、**会话录像**（`asciicast v3` 录像与命令记录）以及 **SSH 密钥**（个人 SSH 密钥、Agent 密钥与平台 CA 公钥）。
+- **身份与凭据**包含**成员与 Agent**（成员账号、邀请、委托 Agent、网关节点令牌、**MCP 与 API** 能力中心与个人资料）以及**凭据托管**（加密保险库、密钥轮换、审计查看与 Agent 授权）。
+- **系统管理**包含**审计与变更**（哈希链审计日志、CI/Flux 变更事件与配置版本历史）以及**系统设置**（数据库在线运行参数、通知渠道、升级策略与 Agent 唤醒钩子）。
 
 | 页面 | 显示什么 |
 | --- | --- |
-| `/console` 概览 | 有没有需要处理的事、五个数字，以及 Beacon 发现的问题（[见下](#the-overview)） |
-| `/console/alerts`、`/console/alerts/{id}` | 所有告警组（已恢复的留 7 天），可按状态、严重程度、服务、已确认、已静默筛选。告警页（[见下](#the-alerts-page)）带确认、静默、结束静默、加备注的表单 |
-| `/console/monitors`、`/console/monitors/{service}` | 监控了什么、现在怎么样（[见下](#monitors-and-status-pages)） |
-| `/console/status-pages`、`/console/status-pages/{name}` | 公众现在看到的状态页（[见下](#monitors-and-status-pages)） |
-| `/console/silences` | 让告警不去通知人的东西：维护窗口和静默（[见下](#silences-and-maintenance)） |
-| `/console/machines`、`/console/machines/{name}` | 通道能到达的机器、NAT 后的机器是否连着、最近 24 小时的会话。有 `machines:write` 时：添加机器，修改备注、是否关键和账户，重新固定主机密钥，更换连接器密钥，以及输入机器名之后移除它。单台机器的地址、主机密钥、最近会话和上面执行过的命令。可按机器名称、地址或备注搜索。需要登记时打开**添加机器**。有 SSH 权限的成员可选择 **SSH** 获取以本人身份连接的命令和终端配置。独立的**暂停全部 SSH 访问**按钮会停止通过 Beacon 的机器操作，监控继续运行 |
-| `/console/sessions`、`/console/sessions/{id}` | 当前登录身份可访问的会话，可按 Agent、机器、类型、连接方式、退出状态和日期筛选。有会话详情权限时可搜命令，打开会话页可播放录像（[见下](#the-sessions-page-and-its-replay)） |
-| `/console/agents`、`/console/agents/{name}` | 你的 Agent（所有者看到所有人的）：各自现在能做什么、凭据、密钥。可展开 OAuth 客户端的接入说明和无界面 Agent 的令牌表单。编辑时会显示所选预设的权限，可明确选择授予全部现有及将来登记的机器，或仅指定机器。每个 Agent 的页面可改预设和机器，并可吊销其凭据。以本人身份登录的所有者还可以在那里设置自定义 scope |
-| `/console/tokens` | 所有令牌：scope、机器、密钥、到期、属于谁的 Agent。账号出现之前的标成**Legacy**，旁边是认领表单。永远不会出现密钥本身 |
-| `/console/config`、`/console/config/history/{version}` | 配置只读（检测点、心跳、资源、目标集、模块）及其历史。谁、何时、经什么、为什么；每个版本逐项显示为 diff，可回退 |
-| `/console/hooks` | 已配置的 Agent 钩子和每一次调用：钩子、事件、状态、尝试次数、时间、为哪条告警 |
-| `/console/people`、`/console/account` | 成员和角色：邀请、改角色、停用、密码重置（[邀请你的团队](people.md)）。你自己的账号和密码 |
-| `/console/changes`、`/console/audit` | 来自 CI 和 Flux 的变更事件。审计日志，可按谁、动作、via 筛选 |
-| `/console/setup`、`/console/join`、`/console/reset`、`/oauth/authorize` | 一次性链接打开的页面，和 MCP 客户端引导成员前往的授权页 |
+| `/workspace/`（`/console`） | 概览：触发中告警、监控服务、上报节点、在线机器、待处理队列、严重告警通知渠道与近期会话（[见下](#the-overview)） |
+| `/workspace/alerts`、`/workspace/alerts/{id}` | 告警组、故障历史、故障轮次与静默规则。告警详情页（[见下](#the-alerts-page)）提供认领、交接备注、静默、按需复测与分享链接 |
+| `/workspace/monitors`、`/workspace/monitors/{service}` | 服务监控、检测节点、心跳、到期资源与探测模块，支持在线增删改（[见下](#monitors-and-status-pages)） |
+| `/workspace/status-pages`、`/workspace/status-pages/{name}` | 公开状态页（含发布前预览）与计划维护窗口（[见下](#monitors-and-status-pages)） |
+| `/workspace/machines`、`/workspace/machines/{name}`、`/workspace/machines/{name}/terminal` | 已登记机器、NAT 连接器、SSH 连通性检查、机器设置历史（[见下](#machine-settings-history)）、浏览器交互式 SSH 终端以及全局 SSH 暂停开关 |
+| `/workspace/sessions`、`/workspace/sessions/{id}` | 成员与 Agent 的 SSH 会话，支持 `asciinema-player` 回放与结构化命令记录（[见下](#the-sessions-page-and-its-replay)） |
+| `/workspace/ssh-keys` | 个人 SSH 公钥与 `~/.ssh/beacon-personal.conf` 跳板配置片段、委托 Agent SSH 密钥以及 Beacon 主机与用户 CA 公钥 |
+| `/workspace/members`、`/workspace/capabilities` | 成员账号与邀请（[邀请你的团队](people.md)）、委托 Agent 与预设、网关节点注册、**MCP 与 API** 能力中心及个人账号设置 |
+| `/workspace/credentials` | 内置加密凭据托管库，管理密码、API 密钥、令牌、SSH 密钥、数据库凭据与安全备忘（[见下](#team-credentials)） |
+| `/workspace/audit`、`/workspace/settings` | 哈希链审计日志、CI/Flux 变更事件、配置版本对比与回退，以及实时热重载的系统设置 |
+| `/console/setup`、`/console/join`、`/console/reset`、`/oauth/authorize` | 一次性初始化、邀请与重置密码页面，以及 MCP 客户端的 OAuth 2.1 授权页 |
 
 ### 概览 {#the-overview}
 

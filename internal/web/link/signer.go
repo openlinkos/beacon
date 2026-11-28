@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,7 +28,7 @@ var ErrKey = errors.New("the link key must be 32 bytes")
 // Signer signs page paths and checks signatures.
 type Signer struct {
 	key        []byte
-	ttl        time.Duration
+	ttl        atomic.Int64
 	now        func() time.Time
 	generation func(kind, id string) (uint64, error)
 }
@@ -43,7 +44,9 @@ func NewSigner(key []byte, ttl time.Duration, now func() time.Time) (*Signer, er
 	if now == nil {
 		now = time.Now
 	}
-	return &Signer{key: append([]byte(nil), key...), ttl: ttl, now: now}, nil
+	s := &Signer{key: append([]byte(nil), key...), now: now}
+	s.ttl.Store(int64(ttl))
+	return s, nil
 }
 
 // NewRevocableSigner makes a signer for alert and session paths backed by a durable generation.
@@ -60,11 +63,18 @@ func NewRevocableSigner(key []byte, ttl time.Duration, now func() time.Time, gen
 }
 
 // TTL is how long the signer's links last.
-func (s *Signer) TTL() time.Duration { return s.ttl }
+func (s *Signer) TTL() time.Duration { return time.Duration(s.ttl.Load()) }
+
+// SetTTL updates how long newly signed links stay valid.
+func (s *Signer) SetTTL(ttl time.Duration) {
+	if s != nil && ttl > 0 {
+		s.ttl.Store(int64(ttl))
+	}
+}
 
 // Sign returns the signature of method and path, valid for the signer's lifetime.
 func (s *Signer) Sign(method, path string) string {
-	return s.SignUntil(method, path, s.now().Add(s.ttl))
+	return s.SignUntil(method, path, s.now().Add(s.TTL()))
 }
 
 // SignUntil returns a new signature valid until the second of until. If a generation lookup is

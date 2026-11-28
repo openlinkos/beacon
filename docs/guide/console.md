@@ -44,30 +44,26 @@ Every page has the same frame:
 
 Lists show the newest first, 50 to a page. Every filter is a link, so every view has a URL you can share.
 
-Use the **Overview** to check what needs attention. The sidebar groups the rest by task:
+Use the **Overview** to check what needs attention. The sidebar groups the rest into four domains:
 
-- **Incident response** opens live alerts, the history of individual incidents, Agent deliveries, and the changes reported by CI and Flux.
-- **Monitoring** opens service checks, maintenance and silences, and public status pages. The **Monitors** page links directly to services, heartbeats and resources.
-- **SSH access** opens machine registration and connection instructions, and the sessions and replays available to your identity.
-- **People and agents** opens members and roles, the agents and delegated access you manage, and the **MCP & API** hub showing live operational domains, tools, resources, prompts and copyable Claude Code / Codex connection commands.
-- **Administration** opens configuration and its history, access tokens, the audit log, and team credentials when enabled.
+- **Operations** opens **Alerts** (active alerts, incident history, started episodes and silences), **Service Monitors** (HTTP/TCP/RDAP monitors, locations, heartbeats, expiring resources and probe modules), and **Status Pages** (public status pages and planned maintenance).
+- **Infrastructure** opens **Machines & Terminal** (enrolled machines, SSH checks, settings history and an interactive browser WebSocket SSH terminal), **Session Replays** (`asciicast v3` recordings and command transcripts), and **SSH Keys** (personal SSH keys, Agent SSH keys and platform CA public keys).
+- **Identity & Custody** opens **Members & Agents** (human accounts, invitations, delegated agents, gateway node tokens, the **MCP & API** capability hub and your own profile) and **Credential Custody** (encrypted vaults, secret rotation, audited reveal and Agent grants).
+- **Administration** opens **Audit & Changes** (the hash-chained audit log, CI/Flux change events and versioned configuration history) and **System Settings** (live database settings, notification channels, escalation policies and Agent wake hooks).
 
 | Page | What it shows |
 | --- | --- |
-| `/console` overview | Whether anything needs attention, five figures, and what Beacon sees going wrong ([below](#the-overview)) |
-| `/console/alerts`, `/console/alerts/{id}` | Every alert group (resolved ones for 7 days), with facets for state, severity, service, acknowledged and silenced. The alert's page ([below](#the-alerts-page)) has the forms to acknowledge, silence, end its silence and add a note |
-| `/console/monitors`, `/console/monitors/{service}` | What is monitored and how it is doing now ([below](#monitors-and-status-pages)) |
-| `/console/status-pages`, `/console/status-pages/{name}` | The status pages as the public sees them now ([below](#monitors-and-status-pages)) |
-| `/console/silences` | What keeps alerts from paging people: the maintenance windows and the silences ([below](#silences-and-maintenance)) |
-| `/console/machines`, `/console/machines/{name}` | The machines the channel reaches, whether one behind NAT is connected, and sessions in the last 24 hours. With `machines:write`: add a machine, edit its note, whether it is critical and its account, pin the host key again, change a connector's key, and remove a machine after typing its name. One machine's address, host key, recent sessions and the commands run on it. Search by machine name, address or note. Open **Add a machine** when you need the registration form. Members with SSH access can select **SSH** to get the command and terminal settings for their own account. The separate **Pause all SSH access** control stops machine operations through Beacon while monitoring continues |
-| `/console/sessions`, `/console/sessions/{id}` | Sessions available to the signed-in identity, with facets for agent, machine, kind, via, exit status and day. With session detail permission the list searches command text and the session page plays the recording ([below](#the-sessions-page-and-its-replay)) |
-| `/console/agents`, `/console/agents/{name}` | Your agents (an owner sees everyone's): what each may do now, credentials, keys. Open the connection instructions for an OAuth client or the form for a headless agent's token. The editor shows the chosen preset's permissions. Choose all current and future machines, or select the specific machines it may reach. Each agent's page changes its preset and machines, and revokes its credentials. An owner who signs in as a person also sets custom scopes there |
-| `/console/tokens` | Every token: scopes, machines, keys, expiry, whose agent it is. **Legacy** marks those from before accounts, with the form to claim one. Never a secret |
-| `/console/config`, `/console/config/history/{version}` | The configuration, read-only (locations, heartbeats, resources, target sets, modules), and its history. Who, when, through what and why; each version item by item as a diff, with the form to revert it |
-| `/console/hooks` | The agent hooks configured, and every call made: hook, event, status, attempts, when, for which alert |
-| `/console/people`, `/console/account` | The people and their roles: inviting, changing a role, disabling, password resets ([Invite your team](people.md)). Your account and your password |
-| `/console/changes`, `/console/audit` | The change events from CI and Flux. The audit log, with facets for who, action and via |
-| `/console/setup`, `/console/join`, `/console/reset`, `/oauth/authorize` | The pages a one-time link opens, and the consent page an MCP client sends a person to |
+| `/workspace/` (`/console`) | Overview: firing alerts, monitored services, reporting probe locations, online machines, attention queue, critical notification routes and recent sessions ([below](#the-overview)) |
+| `/workspace/alerts`, `/workspace/alerts/{id}` | Alert groups, incident history, started episodes and silences. Each alert's page ([below](#the-alerts-page)) handles acknowledgement, handover notes, silences, on-demand probing and share links |
+| `/workspace/monitors`, `/workspace/monitors/{service}` | Service monitors, probe locations, heartbeats, expiring resources and probe modules, with inline creation and editing ([below](#monitors-and-status-pages)) |
+| `/workspace/status-pages`, `/workspace/status-pages/{name}` | Public status pages with publication preview, and planned maintenance windows ([below](#monitors-and-status-pages)) |
+| `/workspace/machines`, `/workspace/machines/{name}`, `/workspace/machines/{name}/terminal` | Enrolled machines, NAT connectors, SSH route checks, machine settings history ([below](#machine-settings-history)), interactive browser SSH terminal, and the global SSH pause switch |
+| `/workspace/sessions`, `/workspace/sessions/{id}` | Personal and Agent SSH sessions with `asciinema-player` replay and structured command transcripts ([below](#the-sessions-page-and-its-replay)) |
+| `/workspace/ssh-keys` | Your personal SSH public keys and `~/.ssh/beacon-personal.conf` jump-host snippet, delegated Agent SSH keys, and Beacon's Host and User CA keys |
+| `/workspace/members`, `/workspace/capabilities` | Human accounts and invitations ([Invite your team](people.md)), delegated Agents and presets, gateway node enrolments, the **MCP & API** hub, and personal account settings |
+| `/workspace/credentials` | Built-in encrypted Credential Custody for passwords, API keys, tokens, SSH keys, databases and notes ([below](#team-credentials)) |
+| `/workspace/audit`, `/workspace/settings` | Hash-chained audit log, CI/Flux change events, configuration version diffs and revert, and live database-backed System Settings |
+| `/console/setup`, `/console/join`, `/console/reset`, `/oauth/authorize` | One-time setup, invitation and password-reset flows, and the OAuth 2.1 consent page for MCP clients |
 
 ### The overview {#the-overview}
 

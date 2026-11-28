@@ -1,10 +1,9 @@
 name: deploy
 
 # Validates the reference deployment under deploy/: the compose project with a generated .env, the Caddyfile,
-# the rules (a dry run and the unit tests), what VictoriaMetrics scrapes, Beacon's configuration with the
-# catalogue, targets and modules (check-config against generated secret files), the shell scripts, and that
-# nothing in deploy/ or the docs names the makers' own machines. Each file is checked with the image
-# compose.yaml pins, so the versions live in one place.
+# the rules (a dry run and the unit tests), what VictoriaMetrics scrapes, Beacon's database settings and
+# imported catalogue, targets and modules, the shell scripts, and that nothing in deploy/ or the docs names
+# the makers' own machines. Each file is checked with the image compose.yaml pins, so the versions live in one place.
 on:
   push:
     branches: [main]
@@ -83,21 +82,29 @@ jobs:
           docker run --rm -v "$PWD/deploy/metrics/scrape.yml:/scrape.yml:ro" "$image" \
             -promscrape.config=/scrape.yml -promscrape.config.dryRun
 
-      - name: Beacon's configuration, catalogue, targets and modules
+      - name: Beacon's database settings, catalogue, targets and modules
         run: |
           set -euo pipefail
           go build -o "$RUNNER_TEMP/beacon" ./cmd/beacon
           go build -o "$RUNNER_TEMP/beacon-probe" ./cmd/beacon-probe
-          s="$RUNNER_TEMP/secrets"
-          mkdir -p "$s" "$RUNNER_TEMP/data"
-          head -c 32 /dev/urandom | base64 | tr -d '\n=+/' > "$s/rules-token"
-          ssh-keygen -q -t ed25519 -N '' -f "$s/ssh-host-key"
-          ssh-keygen -q -t ed25519 -N '' -f "$s/ssh-ca-key"
-          # the paths the container sees become the repository's and the generated secrets'
-          sed -e "s#/etc/beacon/secrets/#$s/#" -e "s#/etc/beacon/#$GITHUB_WORKSPACE/deploy/#" \
-            -e "s#^data_dir: .*#data_dir: $RUNNER_TEMP/data#" deploy/config.yaml > "$RUNNER_TEMP/config.yaml"
-          "$RUNNER_TEMP/beacon" check-config -config "$RUNNER_TEMP/config.yaml"
           "$RUNNER_TEMP/beacon-probe" check -modules deploy/targets/modules.yml
+          data="$RUNNER_TEMP/data"
+          mkdir -p "$data"
+          BEACON_PUBLIC_URL=https://status.example.com \
+            BEACON_SSH_PUBLIC_ADDRESS=status.example.com:17002 \
+            BEACON_VM_URL=http://127.0.0.1:8428 \
+            BEACON_TRUSTED_PROXIES=172.30.17.10 \
+            "$RUNNER_TEMP/beacon" serve -data-dir "$data" -listen 127.0.0.1:27001 -gateway-listen 127.0.0.1:27006 -ssh-listen 127.0.0.1:27002 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          curl --retry 15 --retry-all-errors --retry-delay 1 --max-time 2 -fsS http://127.0.0.1:27001/livez >/dev/null
+          BEACON_DATA_DIR="$data" "$RUNNER_TEMP/beacon" config import deploy -dry-run
+          BEACON_DATA_DIR="$data" "$RUNNER_TEMP/beacon" config import deploy -note "validate reference files"
+          test -n "$(BEACON_DATA_DIR="$data" "$RUNNER_TEMP/beacon" config rules-token)"
+          test -n "$(BEACON_DATA_DIR="$data" "$RUNNER_TEMP/beacon" machine ca)"
+          kill "$pid" && wait "$pid" || true
+          trap - EXIT
+          "$RUNNER_TEMP/beacon" storage check -data-dir "$data"
 
       - name: Signed notification delivery across a restart
         timeout-minutes: 4

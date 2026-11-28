@@ -7,31 +7,37 @@ import (
 )
 
 func TestAgents(t *testing.T) {
-	d := t.TempDir()
-	y := full(t) + `
-agents:
-  - name: claude-oncall
-    kind: webhook
-    url: https://agents.example.com/hooks/beacon
-    secret_file: ` + secret(t, d, "hook", "0123456789abcdef0123456789") + `
-    severities: [critical, warning]
-    service: "hub-.*|git-.*"
-    resolved: true
-  - name: ops-workflow
-    kind: github
-    repository: example/ops
-    workflow: oncall.yml
-    token_file: ` + secret(t, d, "gh", "github_pat_x") + `
-    resolved_after: 0s
-changes:
-  keep: 240h
-`
-	c, err := Parse([]byte(y))
+	cfg, sec := fullConfig()
+	zero := Duration(0)
+	cfg.Agents = []Agent{
+		{
+			Name:       "claude-oncall",
+			Kind:       "webhook",
+			URL:        "https://agents.example.com/hooks/beacon",
+			Severities: []string{"critical", "warning"},
+			Service:    "hub-.*|git-.*",
+			Resolved:   true,
+		},
+		{
+			Name:          "ops-workflow",
+			Kind:          "github",
+			Repository:    "example/ops",
+			Workflow:      "oncall.yml",
+			ResolvedAfter: &zero,
+		},
+	}
+	cfg.Changes.Keep = Duration(240 * time.Hour)
+	sec.AgentSecrets = map[string]AgentSecret{
+		"claude-oncall": {Secret: "0123456789abcdef0123456789"},
+		"ops-workflow":  {Secret: "github_pat_x"},
+	}
+
+	c, err := Compile(cfg, sec)
 	if err != nil {
 		t.Fatal(err)
 	}
 	w, g := c.Agents[0], c.Agents[1]
-	if w.Secret != "0123456789abcdef0123456789" || w.ServiceRe == nil || !w.ServiceRe.MatchString("hub-linkos-io") || w.ServiceRe.MatchString("xhub-a") {
+	if w.Secret != "0123456789abcdef0123456789" || w.ServiceRe == nil || !w.ServiceRe.MatchString("hub-example-com") || w.ServiceRe.MatchString("xhub-a") {
 		t.Errorf("webhook: %+v", w)
 	}
 	if g.Secret != "github_pat_x" || g.Ref != "main" || g.API != "https://api.github.com" || len(g.Severities) != 1 || g.Severities[0] != "critical" {
@@ -41,34 +47,29 @@ changes:
 		t.Errorf("changes.keep: %v", c.Changes.Keep)
 	}
 	if w.ResolvedWait() != time.Minute || g.ResolvedWait() != 0 {
-		t.Errorf("resolved_after: a minute by default, 0 when set so: %v %v", w.ResolvedWait(), g.ResolvedWait())
-	}
-
-	plain, err := Parse([]byte(full(t)))
-	if err != nil || plain.Changes.Keep.D() != 30*24*time.Hour {
-		t.Errorf("changes are kept 30 days by default: %v %v", plain.Changes.Keep, err)
+		t.Errorf("resolved_after: %v %v", w.ResolvedWait(), g.ResolvedWait())
 	}
 }
 
 func TestAgentsInvalid(t *testing.T) {
-	d := t.TempDir()
-	short := secret(t, d, "short", "too-short")
-	y := strings.Replace(full(t), "public_url: https://status.example.com\n", "", 1) + `
-agents:
-  - {name: Bad Name, kind: webhook, url: "ftp://x", secret_file: ` + short + `}
-  - {name: a, kind: webhook, url: "https://x.example", severities: [urgent], service: "("}
-  - {name: a, kind: github, repository: nope, workflow: "a b", url: "https://x"}
-  - {name: c, kind: pager, resolved_after: 10m}
-changes: {keep: 1h}
-`
-	_, err := Parse([]byte(y))
+	cfg, sec := fullConfig()
+	cfg.PublicURL = ""
+	tenMin := Duration(10 * time.Minute)
+	cfg.Changes.Keep = Duration(time.Hour)
+	cfg.Agents = []Agent{
+		{Name: "Bad Name", Kind: "webhook", URL: "ftp://x", Secret: "too-short"},
+		{Name: "a", Kind: "webhook", URL: "https://x.example", Severities: []string{"urgent"}, Service: "("},
+		{Name: "a", Kind: "github", Repository: "nope", Workflow: "a b", URL: "https://x"},
+		{Name: "c", Kind: "pager", ResolvedAfter: &tenMin},
+	}
+	_, err := Compile(cfg, sec)
 	if err == nil {
 		t.Fatal("invalid agents accepted")
 	}
 	for _, want := range []string{
 		"agents need public_url", `name "Bad Name"`, `url "ftp://x" is not an http(s) URL`,
-		`"urgent" is not a severity`, "agents.a.service", "secret_file or headers_file is required", "agents.a is listed twice",
-		`repository "nope"`, `workflow "a b"`, "token_file is required", "url, secret_file and headers_file are for kind webhook",
+		`"urgent" is not a severity`, "agents.a.service", "a signing secret or custom headers are required", "agents.a is listed twice",
+		`repository "nope"`, `workflow "a b"`, "agents.a.secret is required", "url and headers are for kind webhook",
 		`kind must be webhook or github, not "pager"`, "changes.keep is at least 24h",
 		"agents.c.resolved_after is between 0 (at once) and 5m, not 10m",
 	} {
@@ -78,21 +79,22 @@ changes: {keep: 1h}
 	}
 }
 
-func TestAgentHeadersFile(t *testing.T) {
-	d := t.TempDir()
-	// a receiver that checks its own secret: no signing secret needed
-	y := full(t) + `
-agents:
-  - {name: a, kind: webhook, url: "https://x.example", headers_file: ` + secret(t, d, "h", "# the bot's own secret\nAuthorization: Bearer abc123\n\nX-Webhook-Secret:  s3cret  \n") + `}
-`
-	c, err := Parse([]byte(y))
+func TestAgentHeaders(t *testing.T) {
+	hdrs, err := ParseHeaders("# comment\nAuthorization: Bearer abc123\n\nX-Webhook-Secret:  s3cret  \n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, sec := fullConfig()
+	cfg.Agents = []Agent{{Name: "a", Kind: "webhook", URL: "https://x.example"}}
+	sec.AgentSecrets = map[string]AgentSecret{"a": {Headers: hdrs}}
+	c, err := Compile(cfg, sec)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if a := c.Agents[0]; a.Secret != "" || len(a.Headers) != 2 || a.Headers["Authorization"] != "Bearer abc123" || a.Headers["X-Webhook-Secret"] != "s3cret" {
 		t.Errorf("headers: %+v", a)
 	}
-	for file, want := range map[string]string{
+	for raw, want := range map[string]string{
 		"X-Beacon-Event: firing\n":   "is set by Beacon itself",
 		"Content-Type: text/plain\n": "is set by Beacon itself",
 		"no colon here\n":            `is not "Name: value"`,
@@ -101,29 +103,8 @@ agents:
 		"X-Ctl: a\x01b\n":            "control character",
 		"# only a comment\n":         "no headers",
 	} {
-		y := full(t) + `
-agents:
-  - {name: a, kind: webhook, url: "https://x.example", headers_file: ` + secret(t, t.TempDir(), "h", file) + `}
-`
-		if _, err := Parse([]byte(y)); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%q: want %q, got %v", file, want, err)
+		if _, err := ParseHeaders(raw); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: want %q, got %v", raw, want, err)
 		}
-	}
-	y = full(t) + `
-agents:
-  - {name: a, kind: webhook, url: "https://x.example"}
-`
-	if _, err := Parse([]byte(y)); err == nil || !strings.Contains(err.Error(), "secret_file or headers_file is required") {
-		t.Errorf("neither: %v", err)
-	}
-}
-
-func TestAgentSecretTooShort(t *testing.T) {
-	y := full(t) + `
-agents:
-  - {name: a, kind: webhook, url: "https://x.example", secret_file: ` + secret(t, t.TempDir(), "s", "too-short") + `}
-`
-	if _, err := Parse([]byte(y)); err == nil || !strings.Contains(err.Error(), "agents.a.secret_file: the secret is too short") {
-		t.Errorf("a short signing secret: %v", err)
 	}
 }

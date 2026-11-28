@@ -186,7 +186,8 @@ func (b *Bridge) ProbeNow(ctx context.Context, who Actor, in ProbeNowInput) (Pro
 	tally := tallyProbes(observations)
 	out := probeNowView(v, tally)
 	out.Episode = episode.key
-	what := b.probeWhat(b.lang, v)
+	lang := b.rt().Lang
+	what := b.probeWhat(lang, v)
 	audit := store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "probe_now", Target: cleanLine(b.probeWhat(i18n.EN, v)), Detail: out.Summary}
 	if in.AlertID == "" {
 		_ = b.d.Store.Audit(audit)
@@ -209,7 +210,7 @@ func (b *Bridge) ProbeNow(ctx context.Context, who Actor, in ProbeNowInput) (Pro
 			_ = b.d.Store.Audit(audit)
 		}
 	}
-	b.echo(ctx, b.t("%s had %d locations probe %s again via %s: %s", who.Name, len(v.Expected), chatSafe(cleanLine(what)), b.viaName(who.Via), tally.summary(b.lang)))
+	b.echo(ctx, b.t("%s had %d locations probe %s again via %s: %s", who.Name, len(v.Expected), chatSafe(cleanLine(what)), b.viaName(who.Via), tally.summary(lang)))
 	return out, nil
 }
 

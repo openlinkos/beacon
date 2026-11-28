@@ -1,98 +1,53 @@
 ---
-sourceHash: sha256-db5a5daf
+sourceHash: sha256-869a1c60
 ---
 
 # 配置
 
-有两种东西都叫 Beacon 的配置，本页讲第一种：
+Beacon 将所有运行配置和加密密钥保存在自身数据库中，不再使用需要手工维护和重启生效的本地 `config.yaml` 文件：
 
-- **`config.yaml`**，服务自己的配置：监听哪里、通过哪个聊天工具发告警、怎样升级到电话、SSH 通道的密钥。它是中心上的一个文件，Beacon 启动时读一次。
-- **目录、检测目标和模块**：检测什么、从哪里检测。这些放在 Beacon 的数据库里，通过 API、MCP 或命令行修改。文件只用于导入和导出。那是[检测一个服务](../guide/monitoring.md)的内容；本页最后一节说明这些文件什么时候会被读。
+- **系统设置与密钥**：公开访问地址、受信任代理、告警路由、VictoriaMetrics 地址、SSH 通道选项、飞书/Slack/Webhook/手机通知渠道、升级策略与 Agent 唤醒钩子。统一由 `<data-dir>/master.key` 加密存储在数据库中，可通过控制台**系统设置**页面（`/workspace/settings`）、`GET /api/v1/settings` 与 `PUT /api/v1/settings`，或 MCP 工具 `get_settings` 与 `update_settings` 在线修改并热重载。
+- **目录、检测目标和模块**：检测什么、从哪里检测。按版本保存在数据库中，可在**服务监控**（`/workspace/monitors`）、**状态页**（`/workspace/status-pages`）、REST、MCP 或 `beacon config` 中修改。详见[检测一个服务](../guide/monitoring.md)。
 
 示例以[装在服务器上](install.md)里的参考部署为准。
 
-## config.yaml {#configyaml}
+## 启动参数与初始环境变量 {#startup-flags-and-seed-variables}
 
-在参考部署里，它是中心上的 `/opt/beacon/config.yaml`。它以只读方式挂进容器，路径为 `/etc/beacon/config.yaml`。
+`beacon serve` 只需要数据目录（`-data-dir`，默认 `/var/lib/beacon`）与监听端口参数（`-listen`、`-gateway-listen`、`-ssh-listen`）。空数据库首次启动时，`compose.yaml` 通过环境变量（`BEACON_PUBLIC_URL`、`BEACON_SSH_PUBLIC_ADDRESS`、`BEACON_VM_URL`、`BEACON_TRUSTED_PROXIES`）写入初始值，开箱即可在 Caddy 后工作。
 
-每个字段在仓库根目录的 [`config.example.yaml`](https://github.com/openlinkos/beacon/blob/main/config.example.yaml) 里都有解释。[config.yaml 参考](../reference/config.md)按键逐项列出。本节只给一张地图。
+[系统设置参考](../reference/config.md)逐项列出所有运行参数和密钥字段。
 
-| 段 | 决定什么 |
+| 分组 | 决定什么 |
 | --- | --- |
-| `listen`、`data_dir`、`catalog_dir` | HTTP 服务监听哪里（默认 `:17001`），数据库和录像放在哪里，目录文件从哪里导入 |
-| `public_url`、`trusted_proxies`、`language`、`timezone` | 卡片和页面链接的地址；哪些代理可以设置 `X-Forwarded-For`；卡片和聊天消息的语言（`en` 或 `zh`）；显示用的时区 |
-| `rules` | 规则引擎认证告警用的令牌文件。必填 |
-| `routing` | 告警的分组与送达，相当于 Alertmanager 的 route：`group_by`、`group_wait`、`group_interval`、`resolve_timeout`、按服务的路由、抑制 |
-| `victoriametrics` | 网关把结果写到这里，Beacon 从这里查询 |
-| `gateway` | 机器的门：监听地址（默认 `:17006`，留空即关闭）、检测目标目录和模块文件 |
-| `ssh` | SSH 通道：监听地址（默认 `:17002`）、Agent 连接的公开地址、主机密钥和 CA 密钥文件、证书允许的来源地址、会话和录像保留多久。设置了 `ca_key_file` 才开启 |
-| `links` | 卡片上的 URL 模板：处理手册和仪表盘，按服务和告警替换 |
-| `pages` | 卡片打开的签名链接有效多久 |
-| `branding` | 公开页面上部署的标题，以及是否显示由 Beacon 提供 |
-| `oauth` | Beacon 是否按 client-id 元数据文档接受 MCP 客户端（Claude Code 和 Codex 的都是）；连不了外网的部署把它关掉 |
-| `feishu`、`pushover`、`bark`、`healthchecks` | 聊天、电话和失联报警；对应的段和文件存在之前都是关闭的 |
-| `escalation` | 按严重级别：走哪个渠道、什么时候强提醒值班的人、什么时候打电话 |
-| `ack_ttl`、`agents`、`changes` | 认领有效多久；新告警组出现时叫醒 Agent 的钩子；变更事件保留多久 |
+| 基础与地址 | `public_url`、`trusted_proxies`、`language`（`zh` 或 `en`）、`timezone`、`links`、`pages.link_ttl`、`branding`、`oauth.client_id_documents` |
+| 路由与升级 | `routing`（`group_by`、`group_wait`、`group_interval`、`resolve_timeout`、`routes`、`inhibit`）、按级别的 `escalation`、`ack_ttl` |
+| 通知与唤醒钩子 | 飞书应用与群机器人、Slack、签名通知 Webhook、Pushover、Bark、healthchecks.io，以及唤醒 Agent 的 `agents` 钩子 |
+| 基础设施与存储 | `victoriametrics`、`gateway.exercise_target`、`ssh`（`public_address`、`source_addresses`、`keep`、`recordings`）、`credentials.allowed_hosts`、`storage`、`changes.keep` |
 
-不认识的键是错误，不是警告。拼错的段名会让 Beacon 起不来，`check-config`（下文）会先一步指出。时长写成 `30s`、`2m`、`4320h`。
+## 数据库中的加密密钥 {#encrypted-secrets-in-the-database}
 
-## 密钥只放在文件里，不写在值里 {#secrets-are-files-never-values}
+首次启动时，Beacon 自动生成 `<data-dir>/master.key`（权限 `0600`）、SSH 通道主机密钥、SSH CA 密钥以及规则引擎 bearer 令牌，并加密写入数据库。
 
-任何凭据都不写进 `config.yaml`。一律是一个 `*_file` 路径，Beacon 启动时读一次这个文件。密钥出现在 YAML 里就是配置错误。`*_file` 字段和它们指名的文件就是全部。
-
-参考部署里这些文件放在 `/opt/beacon/secrets/` 下，属主 65532、权限 0400。
-
-- **`install.sh` 自己生成三个**：`rules-token`、`ssh-host-key` 和 `ssh-ca-key`，永不离开这台机器。你放进去的任何文件，也会被它改成同样的属主和权限。
-- **聊天工具的那几个要你自己放**：`feishu-app-id`、`feishu-app-secret`、`feishu-webhook-url`、`pushover-user-key`、`pushover-app-token`、`healthchecks-bridge-url`。[飞书页](../integrations/feishu.md)有完整过程。
-
-密钥永远不进日志，也不出现在错误信息里。这些文件怎么填满是部署自己的事：Beacon 不依赖任何密钥管理器。
-
-## 校验 {#checking-it}
-
-`check-config` 校验 `config.yaml` 和它指名的一切，以及数据库里的配置，不启动任何东西。在参考部署里：
-
-```bash
-docker exec beacon beacon check-config
-```
-
-```
-configuration OK: Feishu app false, Pushover false, Bark false; gateway ":17006"; SSH channel :17002; 0 agent hooks
-files: 1 probe locations, 0 heartbeats, 0 resources, 3 probe targets in 2 sets, 5 modules, 1 status pages
-database: version 2 in the running service: …
-```
-
-`install.sh` 每次启动前都会在自己的镜像里跑同一个校验。所以过不了的文件会让安装带着原因停下来，而不是让服务在半夜倒下。
+- **`install.sh` 自动导出 `secrets/rules-token`**：通过 `beacon config rules-token` 写出（属主 `65532`、权限 `0400`），供 `vmalert` 向网关认证。
+- **通知凭据与钩子密钥**：直接在控制台**系统设置**（`/workspace/settings`）录入，或通过 `PUT /api/v1/settings` 的 `secrets` 对象提交。
+- **密钥只写不读**：Beacon 从不把密钥写进日志，也从不在 `GET /api/v1/settings` 或错误信息中返回明文。
 
 ## 让改动生效 {#applying-a-change}
 
-`config.yaml` 只在启动时读一次。对它的改动要重启才能到 Beacon：
+在**系统设置**、`PUT /api/v1/settings` 或 `update_settings` 中保存的修改立即热重载生效，无需重启容器：
 
-```bash
-docker compose restart beacon
-```
+1. **打开 `/workspace/settings`**（以所有者账号登录），或先调用 `GET /api/v1/settings` 读取当前版本号。
+2. **修改通知渠道、路由规则或唤醒钩子**并保存。Beacon 会核对 `if_version` 并校验全部字段后再落盘。
+3. **核对生效状态**：审计日志记录 `settings_update`，飞书长连接与各通知发送器原地重载。
 
-`install.sh` 发现 `config.yaml` 或某个密钥自它上次运行之后变了，会自己重启 Beacon。所以改配置的完整动作是：改文件，`sudo ./install.sh`，结束。
+如果轮换了规则引擎的 bearer 令牌（`POST /api/v1/settings/rules-token` 或 `beacon config rules-token -rotate`），重新执行一次 `sudo ./install.sh` 即可让 `vmalert` 加载新的 `secrets/rules-token`。
 
-SIGHUP 不是这条路，这一点值得说清楚：**挂起信号不会重新读 `config.yaml`**。它只关系到目录文件（下一节）。聊天、升级到电话、Agent 钩子，这些都要重启。
+## 目录文件的导入与导出 {#importing-and-exporting-catalogue-files}
 
-最常见的场景是开聊天工具，三步：
+首次安装时，`install.sh` 会将 `deploy/catalog` 和 `deploy/targets` 中的初始检测点、目标、模块与状态页导入数据库（`beacon config import /etc/beacon`）。此后数据库是唯一事实来源：
 
-1. **把每个密钥放进对应的文件**，在 `/opt/beacon/secrets/` 下：
-   - 聊天用 `feishu-app-id`、`feishu-app-secret`、`feishu-webhook-url`；
-   - 手机通知用 `pushover-user-key` 和 `pushover-app-token`；
-   - 失联报警用 `healthchecks-bridge-url`。
-2. **取消 `feishu:` 段的注释**（以及 `pushover:`、`healthchecks:`），在 `/opt/beacon/config.yaml` 里，填上你的 `chat_id` 和值班的人。
-3. **再运行一次 `sudo ./install.sh`**。它会把密钥文件的属主和权限改对，校验所有文件，并重启 Beacon。之后日志里会出现 `feishu long connection ready`（`docker compose logs beacon`）。
+- **`beacon config import DIR`** 将目录作为一次带版本的变更导入（可先加 `-dry-run` 预览）。
+- **`beacon config export DIR`** 将当前生效的目录、目标和模块导出为文件，便于存入 git。
+- **`beacon config history`** 和 **`beacon config revert VERSION`** 查看与回退历史版本。
 
-## 目录文件：启动时与 SIGHUP {#the-catalogue-files-at-start-and-on-sighup}
-
-第一次启动会把配置指名的文件导入数据库：`catalog_dir`、`gateway.targets_dir` 和 `gateway.modules_file`。日志记下 `imported the configuration files into the database, where it is changed from now on`。没通过校验的文件会让启动停止。
-
-从此数据库是唯一事实，文件只在被要求时才读：
-
-- **SIGHUP**（`docker kill -s HUP beacon`）会导入它们，但前提是上次导入之后没有人通过 Beacon 改过配置。这样文件不能悄悄覆盖人和 Agent 做的修改。不满足时，日志会说明之后来过哪个改动、接下来怎么办：用 `config export` 把改动带回文件，或用 `config import` 覆盖它。
-- **`beacon config import DIR`** 随时导入一个目录，先 `-dry-run`。
-- **`beacon config export DIR`** 把生效的配置写回文件。
-- **`beacon config history`** 和 **`beacon config revert VERSION`** 查看和撤销变更。
-
-完整说明见[文件的导入与导出](../guide/monitoring.md#files-import-and-export)，包括导入的陷阱：文件里没有的条目会被删掉。
+整目录导入对缺失条目的处理见[文件的导入与导出](../guide/monitoring.md#files-import-and-export)。

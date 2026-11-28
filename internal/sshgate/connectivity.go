@@ -98,9 +98,9 @@ func (g *Gate) CheckSSH(ctx context.Context, who Actor, machine, registration st
 	if result.Status == sshCheckInterrupted {
 		return SSHCheck{}, ErrSSHCheckUnavailable
 	}
-	text := i18n.T(g.d.Lang, "could not verify machine SSH")
+	text := i18n.T(g.lang(), "could not verify machine SSH")
 	if result.Status == SSHCheckReady {
-		text = i18n.T(g.d.Lang, "verified the machine's host key and SSH certificate login")
+		text = i18n.T(g.lang(), "verified the machine's host key and SSH certificate login")
 	}
 	g.echo.queue(who.Name, m.Name, text)
 	return result, nil

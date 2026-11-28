@@ -12,17 +12,17 @@ Report a bug or ask for a feature through the [issue forms](https://github.com/o
 
 ## Build and test
 
-Go, at the version `go.mod` names; no cgo and no other toolchain (only the [documentation site](#the-documentation-site) needs Node.js). The three binaries are `beacon` (the service), `beacon-probe` (the probe agent) and `beacon-oncall` (the harness that runs an agent when a hook wakes it).
+Go, at the version `go.mod` names; no cgo (Node.js is used to build the React console under `frontend/` and the [documentation site](#the-documentation-site)). The three binaries are `beacon` (the service), `beacon-probe` (the probe agent) and `beacon-oncall` (the harness that runs an agent when a hook wakes it).
 
 ```bash
+sh scripts/build-workspace.sh                    # builds frontend/ into internal/web/static/workspace
 go build ./cmd/beacon ./cmd/beacon-probe ./cmd/beacon-oncall
 go test ./...                                    # CI also runs with -race, and on Windows
 golangci-lint run ./...                          # v2.15 (.golangci.yml); and again with
 GOOS=linux golangci-lint run ./...               # some files are Unix-only
-go run ./cmd/beacon check-config -config config.example.yaml   # needs the secret files it names
 ```
 
-The reference deployment under `deploy/` has its own checks, which the `deploy` workflow runs: `docker compose -f deploy/compose.yaml config -q`, `caddy validate`, `vmalert -dryRun` and `vmalert-tool unittest` on `deploy/rules`, `check-config` on `deploy/config.yaml` with generated secrets, and `shellcheck` on the scripts.
+The reference deployment under `deploy/` has its own checks, which the `deploy` workflow runs: `docker compose -f deploy/compose.yaml config -q`, `caddy validate`, `vmalert -dryRun` and `vmalert-tool unittest` on `deploy/rules`, `beacon-probe check` and `beacon config import` on `deploy/catalog` and `deploy/targets`, and `shellcheck` on the scripts.
 
 ## The documentation site
 
@@ -68,7 +68,7 @@ People scan a page before they read it, and agents read it whole; both are serve
 - **Docs come in pairs**: `docs/x.md` and `docs/zh/x.md` (with its `sourceHash`, as [above](#the-documentation-site)), `README.md` and `README.zh-CN.md`, section for section, changed together. User-facing changes go into `CHANGELOG.md` under Unreleased.
 - **What people read goes through `internal/i18n`**: card text, toasts and chat messages are English format strings passed to `i18n.T` or `(*Bridge).t`, with the Chinese in `zh.go`. `TestCatalogue` fails on a missing or unused translation, `TestNoChinese` on Chinese anywhere else.
 - **Every operation is REST and MCP**, through the same bridge method, with a scope check, an audit entry and an echo to the alert chat. API errors are `{"error", "code"}`; codes are stable and listed in `internal/api/openapi.yaml`.
-- **Secrets** come only from `*_file` paths named in the configuration, are never logged and never put in errors.
+- **Secrets and settings** live encrypted in Beacon's database under `<data-dir>/master.key`, are never logged and never put in errors.
 - **Security first**: tokens are stored hashed, with scopes and an expiry; a machine's token writes only as its own subject. Do not weaken a check to make a test pass.
 - **The probe protocol** is shared across versions: add fields and routes, never change or remove them.
 - **Probe agents stay small**: about 15 MB resident, 64 MB hard limit. No new dependency in `cmd/beacon-probe` without measuring.

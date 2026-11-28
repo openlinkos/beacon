@@ -68,6 +68,15 @@ func readBody(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
 	return readJSON(w, r, v)
 }
 
+func (s *Server) sshAddr() string {
+	if s.SSH != nil {
+		if addr := s.SSH.PublicAddress(); addr != "" {
+			return addr
+		}
+	}
+	return s.SSHAddress
+}
+
 func (s *Server) sshState(w http.ResponseWriter, _ *http.Request, _ bridge.Actor) {
 	out := map[string]any{"enabled": s.SSH != nil}
 	if s.SSH != nil {
@@ -75,7 +84,7 @@ func (s *Server) sshState(w http.ResponseWriter, _ *http.Request, _ bridge.Actor
 		if t := s.SSH.PausedSince(); !t.IsZero() {
 			out["paused_since"] = t
 		}
-		out["address"] = s.SSHAddress
+		out["address"] = s.sshAddr()
 		out["host_key"] = s.SSH.HostKey()
 		out["trusted_user_ca_key"] = s.SSH.CAPublicKey()
 	}
@@ -93,7 +102,7 @@ func (s *Server) sshPause(paused bool) handler {
 }
 
 func (s *Server) listMachines(w http.ResponseWriter, _ *http.Request, who bridge.Actor) {
-	l, err := s.SSH.List(gateActor(who), s.SSHAddress)
+	l, err := s.SSH.List(gateActor(who), s.sshAddr())
 	if err != nil {
 		s.gateError(w, err)
 		return

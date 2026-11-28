@@ -5,9 +5,16 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
 
@@ -16,33 +23,121 @@ import (
 // interfaces keep their own authentication.
 func (s *Server) registerWorkspaceAPI(at func(method, path string, h http.HandlerFunc)) {
 	const root = "/api/v1"
-	at("GET", root+"/session", s.workspace("", s.workspaceSession))
-	at("GET", root+"/capabilities", s.workspace("", s.workspaceCapabilities))
-	at("GET", root+"/overview", s.workspace("status:read", s.workspaceOverview))
-	at("GET", root+"/alerts", s.workspace("status:read", s.workspaceAlerts))
-	at("GET", root+"/alerts/{id}", s.workspace("status:read", s.workspaceIncident))
-	at("GET", root+"/alerts/{id}/episodes/{episode}", s.workspace("status:read", s.workspaceIncident))
-	at("POST", root+"/alerts/{id}/ack", s.workspace("alerts:write", s.workspaceAck))
-	at("POST", root+"/alerts/{id}/notes", s.workspace("alerts:write", s.workspaceNote))
-	at("POST", root+"/alerts/{id}/probe-now", s.workspace("alerts:write", s.workspaceProbe))
+	at("GET", root+"/session", s.workspace("", (*Server).workspaceSession))
+	at("POST", root+"/preferences/language", s.workspace("", (*Server).workspaceSetLanguage))
+	at("GET", root+"/capabilities", s.workspace("", (*Server).workspaceCapabilities))
+	at("GET", root+"/overview", s.workspace("status:read", (*Server).workspaceOverview))
+
+	// Alerts, Incident History, Episodes, Silences & Share Links
+	at("GET", root+"/alerts", s.workspace("status:read", (*Server).workspaceAlerts))
+	at("GET", root+"/alerts/{id}", s.workspace("status:read", (*Server).workspaceIncident))
+	at("GET", root+"/alerts/{id}/episodes/{episode}", s.workspace("status:read", (*Server).workspaceIncident))
+	at("POST", root+"/alerts/{id}/ack", s.workspace("alerts:write", (*Server).workspaceAck))
+	at("POST", root+"/alerts/{id}/notes", s.workspace("alerts:write", (*Server).workspaceNote))
+	at("POST", root+"/alerts/{id}/probe-now", s.workspace("alerts:write", (*Server).workspaceProbe))
+	at("POST", root+"/alerts/{id}/silence", s.workspace("alerts:write", (*Server).workspaceAlertSilence))
+	at("POST", root+"/alerts/{id}/share-links", s.workspace(bridge.ShareScope, s.workspaceShareLinkCreate("alert")))
+	at("DELETE", root+"/alerts/{id}/share-links", s.workspace(bridge.ShareScope, s.workspaceShareLinkRevoke("alert")))
+	at("GET", root+"/incident-outcomes", s.workspace("status:read", (*Server).workspaceIncidentOutcomes))
+	at("GET", root+"/incident-outcomes/{id}", s.workspace("status:read", (*Server).workspaceIncidentOutcomeDetail))
+	at("GET", root+"/incident-episodes", s.workspace("status:read", (*Server).workspaceIncidentEpisodes))
+	at("GET", root+"/silences", s.workspace("status:read", (*Server).workspaceSilences))
+	at("DELETE", root+"/silences/{id}", s.workspace("alerts:write", (*Server).workspaceExpireSilence))
+
+	// Service Monitoring, Configuration & Status Pages
+	at("GET", root+"/monitors", s.workspace("status:read", (*Server).workspaceMonitoring))
+	at("POST", root+"/monitors", s.workspace("config:write", (*Server).workspaceSaveMonitor))
+	at("GET", root+"/monitors/{service}", s.workspace("status:read", (*Server).workspaceMonitorDetail))
+	at("PUT", root+"/monitors/{service}", s.workspace("config:write", (*Server).workspaceSaveMonitor))
+	at("DELETE", root+"/monitors/{service}", s.workspace("config:write", (*Server).workspaceDeleteMonitor))
+	at("PUT", root+"/monitors/{service}/targets/{set}/{group}/machine", s.workspace("config:write", (*Server).workspaceSetTargetMachine))
+	at("PUT", root+"/config/{kind}/{key}", s.workspace("config:write", (*Server).workspacePutConfig))
+	at("DELETE", root+"/config/{kind}/{key}", s.workspace("config:write", (*Server).workspaceDeleteConfig))
+	at("GET", root+"/status-pages", s.workspace("status:read", (*Server).workspaceStatusPages))
+	at("POST", root+"/status-pages", s.workspace("config:write", (*Server).workspaceSaveStatusPage))
+	at("GET", root+"/status-pages/{name}", s.workspace("status:read", (*Server).workspaceStatusPageDetail))
+	at("PUT", root+"/status-pages/{name}", s.workspace("config:write", (*Server).workspaceSaveStatusPage))
+	at("DELETE", root+"/status-pages/{name}", s.workspace("config:write", (*Server).workspaceDeleteStatusPage))
+	at("POST", root+"/maintenance", s.workspace("maintenance:write", (*Server).workspaceCreateMaintenance))
+	at("DELETE", root+"/maintenance/{id}", s.workspace("maintenance:write", (*Server).workspaceEndMaintenance))
+
+	// Machines, Browser SSH Terminal, Sessions & SSH Keys
+	at("GET", root+"/machines", s.workspace("status:read|machines:ssh", (*Server).workspaceMachines))
+	at("POST", root+"/machines", s.workspace("machines:write", (*Server).workspaceAddMachine))
+	at("GET", root+"/machines/{name}", s.workspace("status:read|machines:ssh", (*Server).workspaceMachineDetail))
+	at("PATCH", root+"/machines/{name}", s.workspace("machines:write", (*Server).workspaceUpdateMachine))
+	at("POST", root+"/machines/{name}/replace-key", s.workspace("machines:write", (*Server).workspaceReplaceMachineKey))
+	at("PUT", root+"/machines/{name}/connector", s.workspace("machines:write", (*Server).workspaceSetMachineConnector))
+	at("POST", root+"/machines/{name}/check", s.workspace("machines:ssh", (*Server).workspaceCheckMachineSSH))
+	at("POST", root+"/machines/{name}/restore", s.workspace("machines:write", (*Server).workspaceRestoreMachine))
+	at("DELETE", root+"/machines/{name}", s.workspace("machines:write", (*Server).workspaceRemoveMachine))
+	at("GET", root+"/machines/{name}/terminal", s.workspaceTerminal)
+	at("POST", root+"/ssh/pause", s.workspace("machines:write", s.workspaceSSHPause(true)))
+	at("POST", root+"/ssh/resume", s.workspace("machines:write", s.workspaceSSHPause(false)))
+	at("GET", root+"/sessions", s.workspace("status:read|machines:ssh", (*Server).workspaceSessions))
+	at("GET", root+"/sessions/{id}", s.workspace("sessions:read|machines:ssh", (*Server).workspaceSessionDetail))
+	at("POST", root+"/sessions/{id}/share-links", s.workspace(bridge.ShareScope, s.workspaceShareLinkCreate("session")))
+	at("DELETE", root+"/sessions/{id}/share-links", s.workspace(bridge.ShareScope, s.workspaceShareLinkRevoke("session")))
+	at("GET", root+"/ssh-keys", s.workspace("", (*Server).workspaceSSHKeys))
+	at("POST", root+"/ssh-keys", s.workspace("", (*Server).workspaceAddSSHKey))
+	at("DELETE", root+"/ssh-keys", s.workspace("", (*Server).workspaceRemoveSSHKey))
+
+	// Unified Members & Agents + Credential Custody
+	at("GET", root+"/members", s.workspace("", (*Server).workspaceMembers))
+	at("POST", root+"/account/profile", s.workspace("", (*Server).workspaceUpdateProfile))
+	at("POST", root+"/account/password", s.workspace("", (*Server).workspaceChangePassword))
+	at("POST", root+"/users/invitations", s.workspace("accounts:write", (*Server).workspaceInviteUser))
+	at("PATCH", root+"/users/{name}", s.workspace("accounts:write", (*Server).workspaceUpdateUser))
+	at("POST", root+"/users/{name}/reset", s.workspace("accounts:write", (*Server).workspaceResetUser))
+	at("DELETE", root+"/users/links/{id}", s.workspace("accounts:write", (*Server).workspaceWithdrawLink))
+	at("POST", root+"/agents", s.workspace("", (*Server).workspaceCreateAgent))
+	at("GET", root+"/agents/{name}", s.workspace("", (*Server).workspaceAgentDetail))
+	at("PATCH", root+"/agents/{name}", s.workspace("", (*Server).workspaceUpdateAgent))
+	at("DELETE", root+"/agents/{name}", s.workspace("", (*Server).workspaceDeleteAgent))
+	at("POST", root+"/agents/{name}/tokens", s.workspace("", (*Server).workspaceIssueAgentToken))
+	at("DELETE", root+"/agents/{name}/grants/{id}", s.workspace("", (*Server).workspaceRevokeAgentGrant))
+	at("POST", root+"/enrolments", s.workspace("machines:write", (*Server).workspaceEnrollNode))
+	at("POST", root+"/tokens/{name}/claim", s.workspace("accounts:write", (*Server).workspaceClaimToken))
+	at("DELETE", root+"/tokens/{name}", s.workspace("machines:write", (*Server).workspaceRevokeToken))
+	at("GET", root+"/credentials", s.workspace("accounts:write", (*Server).workspaceCredentials))
+	at("POST", root+"/credentials", s.workspace("accounts:write", (*Server).workspaceCreateCredential))
+	at("PATCH", root+"/credentials/{id}", s.workspace("accounts:write", (*Server).workspaceUpdateCredential))
+	at("DELETE", root+"/credentials/{id}", s.workspace("accounts:write", (*Server).workspaceDeleteCredential))
+	at("POST", root+"/credentials/{id}/reveal", s.workspace("accounts:write", (*Server).workspaceRevealCredential))
+	at("POST", root+"/credentials/{id}/test", s.workspace("accounts:write", (*Server).workspaceTestCredential))
+	at("POST", root+"/credentials/{id}/grants", s.workspace("accounts:write", (*Server).workspaceGrantCredential))
+	at("DELETE", root+"/credentials/{id}/grants/{agent}", s.workspace("accounts:write", (*Server).workspaceRevokeCredential))
+
+	// Audit, Change Events, Config Versions & System Settings
+	at("GET", root+"/audit", s.workspace("status:read", (*Server).workspaceAudit))
+	at("GET", root+"/changes", s.workspace("status:read", (*Server).workspaceChanges))
+	at("GET", root+"/config/history", s.workspace("status:read|config:write", (*Server).workspaceConfigHistory))
+	at("GET", root+"/config/history/{version}", s.workspace("status:read|config:write", (*Server).workspaceConfigVersion))
+	at("POST", root+"/config/history/{version}/revert", s.workspace("config:write", (*Server).workspaceRevertConfig))
+	at("GET", root+"/settings", s.workspace("config:write|accounts:write", (*Server).workspaceGetSettings))
+	at("PUT", root+"/settings", s.workspace("accounts:write", (*Server).workspaceUpdateSettings))
+	at("POST", root+"/settings/rules-token", s.workspace("accounts:write", (*Server).workspaceRotateRulesToken))
+	at("POST", root+"/drill", s.workspace("accounts:write", (*Server).workspaceDrill))
 }
 
-func (s *Server) workspace(scope string, serve func(http.ResponseWriter, *http.Request, *viewer)) http.HandlerFunc {
+func (s *Server) workspace(scope string, serve func(*Server, http.ResponseWriter, *http.Request, *viewer)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		headers(w)
 		w.Header().Set("Cache-Control", "private, no-store")
-		v := s.viewer(r)
+		reqSrv := s.forRequest(r)
+		v := reqSrv.viewer(r)
+		mutating := r.Method != http.MethodGet && r.Method != http.MethodHead
 		switch {
 		case v == nil:
 			workspaceError(w, http.StatusUnauthorized, "auth.required", "sign in to Beacon")
 		case !sameOrigin(r):
 			workspaceError(w, http.StatusForbidden, "auth.forbidden", "the request must be same-origin")
-		case scope != "" && !v.has(scope):
+		case scope != "" && !v.hasAny(scope):
 			workspaceError(w, http.StatusForbidden, "auth.forbidden", "the account lacks the required permission")
-		case r.Method == http.MethodPost && !equal(r.Header.Get("X-CSRF-Token"), v.Session.CSRF):
+		case mutating && !equal(r.Header.Get("X-CSRF-Token"), v.Session.CSRF):
 			workspaceError(w, http.StatusForbidden, "csrf.invalid", "refresh the workspace before submitting")
 		default:
-			serve(w, r, v)
+			serve(reqSrv, w, r, v)
 		}
 	}
 }
@@ -57,26 +152,122 @@ func workspaceError(w http.ResponseWriter, status int, code, message string) {
 	workspaceJSON(w, status, map[string]string{"error": message, "code": code})
 }
 
-func (s *Server) workspaceSession(w http.ResponseWriter, r *http.Request, v *viewer) {
-	sh := s.shellFor(r, v, "", "")
-	nav := make([]navGroup, len(sh.Nav))
-	mcpItem := navItem{Key: "capabilities", Label: s.t("MCP & API"), Href: "/workspace/capabilities", Icon: "layers"}
-	inserted := false
-	for i, group := range sh.Nav {
-		items := append([]navItem(nil), group.Items...)
-		if !inserted && group.Label == s.t("People and agents") {
-			items = append(items, mcpItem)
-			inserted = true
+func readWorkspaceJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil || dec.Decode(new(any)) != io.EOF {
+		workspaceError(w, http.StatusBadRequest, "bad_input", "invalid JSON request body")
+		return false
+	}
+	return true
+}
+
+func (s *Server) workspaceSetLanguage(w http.ResponseWriter, r *http.Request, _ *viewer) {
+	var in struct {
+		Language string `json:"language"`
+	}
+	if !readWorkspaceJSON(w, r, &in) {
+		return
+	}
+	lang := strings.ToLower(strings.TrimSpace(in.Language))
+	if lang != "zh" && lang != "en" {
+		workspaceError(w, http.StatusBadRequest, "bad_input", "language must be zh or en")
+		return
+	}
+	http.SetCookie(w, s.cookie(langCookie, lang, s.now().Add(365*24*time.Hour)))
+	workspaceJSON(w, http.StatusOK, map[string]string{"language": lang})
+}
+
+func (s *Server) workspaceNav(v *viewer) []navGroup {
+	firing := 0
+	for _, n := range s.Bridge.Summarize().Firing {
+		firing += n
+	}
+	ops := []navItem{
+		{Key: "alerts", Label: s.t("Alerts"), Href: "/workspace/alerts", Icon: "triangle-alert", Count: count(firing)},
+		{Key: "monitors", Label: s.t("Service Monitors"), Href: "/workspace/monitors", Icon: "activity", Scope: "status:read"},
+		{Key: "status-pages", Label: s.t("Status Pages"), Href: "/workspace/status-pages", Icon: "globe", Count: count(s.plannedWindows()), Scope: "status:read"},
+	}
+	infra := []navItem{
+		{Key: "machines", Label: s.t("Machines & Terminal"), Href: "/workspace/machines", Icon: "server", Scope: "status:read|machines:ssh"},
+		{Key: "sessions", Label: s.t("Session Replays"), Href: "/workspace/sessions", Icon: "terminal", Scope: "status:read|machines:ssh"},
+		{Key: "ssh-keys", Label: s.t("SSH Keys"), Href: "/workspace/ssh-keys", Icon: "key-round"},
+	}
+	identity := []navItem{
+		{Key: "members", Label: s.t("Members & Agents"), Href: "/workspace/members", Icon: "users"},
+	}
+	if (s.Credentials != nil || s.CredentialsConfigured) && v.owner() && v.person() {
+		identity = append(identity, navItem{Key: "credentials", Label: s.t("Credential Custody"), Href: "/workspace/credentials", Icon: "shield"})
+	}
+	admin := []navItem{
+		{Key: "audit", Label: s.t("Audit & Changes"), Href: "/workspace/audit", Icon: "scroll-text", Scope: "status:read"},
+	}
+	if s.Settings != nil && v.Principal.Agent == "" && v.hasAny("config:write|accounts:write") {
+		admin = append(admin, navItem{Key: "settings", Label: s.t("System Settings"), Href: "/workspace/settings", Icon: "settings"})
+	}
+
+	raw := []navGroup{
+		{Items: []navItem{{Key: "overview", Label: s.t("Overview"), Href: "/workspace/", Icon: "layout-dashboard"}}},
+		{Label: s.t("Operations"), Items: ops},
+		{Label: s.t("Infrastructure"), Items: infra},
+		{Label: s.t("Identity & Custody"), Items: identity},
+		{Label: s.t("Administration"), Items: admin},
+	}
+	var out []navGroup
+	for _, g := range raw {
+		var items []navItem
+		for _, it := range g.Items {
+			if it.Scope == "" || v.hasAny(it.Scope) {
+				items = append(items, it)
+			}
 		}
-		nav[i] = navGroup{Label: group.Label, Items: items}
+		if len(items) > 0 {
+			out = append(out, navGroup{Label: g.Label, Items: items})
+		}
 	}
-	if !inserted {
-		nav = append(nav, navGroup{Label: s.t("MCP & API"), Items: []navItem{mcpItem}})
-	}
+	return out
+}
+
+func (s *Server) workspaceSession(w http.ResponseWriter, r *http.Request, v *viewer) {
+	proj := s.project()
 	baseURL := s.publicBaseURL(r)
+	name := v.name()
+	username := ""
+	displayName := ""
+	role := ""
+	roleLabel := s.t("Token")
+	whoScopes := strings.Join(v.Principal.Scopes, " ")
+	if v.person() {
+		username = v.Account.Username
+		displayName = v.Account.DisplayName
+		role = v.Account.Role
+		roleLabel = s.roleName(v.Account.Role)
+		if displayName != "" {
+			name = displayName
+		} else {
+			name = username
+		}
+		// Never duplicate username when displayName matches username.
+		if displayName != "" && displayName != username {
+			whoScopes = username + " · " + roleLabel
+		} else {
+			whoScopes = roleLabel
+		}
+	}
+	langCode := "en"
+	if s.Lang == i18n.ZH {
+		langCode = "zh"
+	}
 	workspaceJSON(w, http.StatusOK, struct {
 		Language    string            `json:"language"`
 		Name        string            `json:"name"`
+		Username    string            `json:"username,omitempty"`
+		DisplayName string            `json:"displayName,omitempty"`
+		Role        string            `json:"role,omitempty"`
+		RoleLabel   string            `json:"roleLabel"`
+		IsPerson    bool              `json:"isPerson"`
+		IsOwner     bool              `json:"isOwner"`
+		Scopes      []string          `json:"scopes"`
 		WhoMeta     string            `json:"whoMeta"`
 		WhoScopes   string            `json:"whoScopes"`
 		CSRF        string            `json:"csrf"`
@@ -87,14 +278,34 @@ func (s *Server) workspaceSession(w http.ResponseWriter, r *http.Request, v *vie
 		MCPEndpoint string            `json:"mcpEndpoint"`
 		OpenAPIHref string            `json:"openApiHref"`
 		HomeHref    string            `json:"homeHref"`
-		SSHChannel  sideStatus        `json:"sshChannel"`
+		SSHEnabled  bool              `json:"sshEnabled"`
+		SSHPaused   bool              `json:"sshPaused"`
 		Navigation  []navGroup        `json:"navigation"`
 		Labels      map[string]string `json:"labels"`
 	}{
-		Language: sh.Lang, Name: sh.Who, WhoMeta: sh.WhoMeta, WhoScopes: sh.WhoScopes,
-		CSRF: v.Session.CSRF, Docs: sh.Project.Docs, Repo: sh.Project.Repo, Issues: sh.Project.Issues,
-		Version: sh.Project.Version, MCPEndpoint: baseURL + "/mcp", OpenAPIHref: "/api/v1/openapi.yaml",
-		HomeHref: "/", SSHChannel: sh.Side, Navigation: nav, Labels: s.workspaceLabels(),
+		Language:    langCode,
+		Name:        name,
+		Username:    username,
+		DisplayName: displayName,
+		Role:        role,
+		RoleLabel:   roleLabel,
+		IsPerson:    v.person(),
+		IsOwner:     v.owner(),
+		Scopes:      slices.Clone(v.Principal.Scopes),
+		WhoMeta:     s.t("Signed in until %s", s.short(v.Session.Expires)),
+		WhoScopes:   whoScopes,
+		CSRF:        v.Session.CSRF,
+		Docs:        docsURL(s.Lang),
+		Repo:        proj.Repo,
+		Issues:      proj.Issues,
+		Version:     proj.Version,
+		MCPEndpoint: baseURL + "/mcp",
+		OpenAPIHref: "/api/v1/openapi.yaml",
+		HomeHref:    "/",
+		SSHEnabled:  s.SSH != nil,
+		SSHPaused:   s.SSH != nil && s.SSH.Paused(),
+		Navigation:  s.workspaceNav(v),
+		Labels:      s.workspaceLabelsMap(),
 	})
 }
 
@@ -104,6 +315,7 @@ func (s *Server) workspaceFeatures(r *http.Request) api.Features {
 		SSH:             s.SSH != nil,
 		SSHPaused:       s.SSH != nil && s.SSH.Paused(),
 		Config:          s.Config != nil,
+		Settings:        s.Settings != nil,
 		Status:          s.Status != nil,
 		ProbeNow:        s.Bridge != nil && s.Bridge.CanProbeNow(),
 		TeamCredentials: s.Credentials != nil || s.CredentialsConfigured,
@@ -115,76 +327,206 @@ func (s *Server) workspaceFeatures(r *http.Request) api.Features {
 }
 
 func (s *Server) workspaceCapabilities(w http.ResponseWriter, r *http.Request, v *viewer) {
-	workspaceJSON(w, http.StatusOK, api.BuildCapabilities(v.Principal, s.workspaceFeatures(r)))
+	caps := api.BuildCapabilities(v.Principal, s.workspaceFeatures(r))
+	workspaceJSON(w, http.StatusOK, s.localizeCapabilities(caps))
 }
 
-func (s *Server) workspaceLabels() map[string]string {
-	return map[string]string{
-		"overview": s.t("Overview"), "alerts": s.t("Alerts"), "account": s.t("Your account"), "docs": s.t("Documentation"),
-		"menu": s.t("Menu"), "signOut": s.t("Sign out"), "skip": s.t("Skip to content"), "search": s.t("Search"),
-		"attention": s.t("Needs attention"), "calm": s.t("Nothing needs attention"), "allAlerts": s.t("All alerts"),
-		"item": s.t("Item"), "state": s.t("State"), "since": s.t("Since"), "filters": s.t("Filters"),
-		"notifications": s.t("Critical notifications"), "openAlert": s.t("Open alert"), "upcoming": s.t("Coming up"),
-		"noUpcoming": s.t("No maintenance is planned, and nothing expires in the next 30 days."),
-		"sessions":   s.t("Sessions"), "changes": s.t("Changes"), "activity": s.t("Recent activity"),
-		"noMatches": s.t("Nothing matches."), "noSessions": s.t("No machine sessions recorded yet."),
-		"noChanges": s.t("No deployment or other change was reported yet."), "history": s.t("Incident history"),
-		"title": s.t("Alert"), "severity": s.t("Severity"), "service": s.t("Service"),
-		"prev": s.t("Previous page"), "next": s.t("Next page"), "close": s.t("Close"),
-		"response": s.t("Alert response"), "timeline": s.t("Timeline"), "probes": s.t("Probes"), "notes": s.t("Notes"),
-		"ack": s.t("Acknowledge"), "takeOver": s.t("Take over"), "probeNow": s.t("Probe again now"),
-		"addNote": s.t("Add a note"), "note": s.t("Note"), "latestCheck": s.t("Latest on-demand check"),
-		"checkWait": s.t("Allow up to 45 seconds for the results."), "none": s.t("None"),
-		"deviceResponse": s.t("Pushover device acknowledged"), "silenced": s.t("Silenced"),
-		"acknowledged": s.t("Acknowledged"), "refresh": s.t("Refresh status"),
-		"loading": s.t("Loading workspace"), "loadError": s.t("The workspace could not load this page."),
-		"changed": s.t("This incident has changed. Review the alert before taking action."),
-		"failed":  s.t("That did not work; the log says why."), "saved": s.t("Saved"),
-		"location": s.t("Location"), "result": s.t("Result"), "reason": s.t("Reason"), "target": s.t("Target"),
-		"replay": s.t("Replay"), "openHistory": s.t("Open incident history"),
-		// Workspace navigation, theme, command palette and MCP/API capability hub.
-		"theme": s.t("Theme"), "themeLight": s.t("Light"), "themeDark": s.t("Dark"), "themeSystem": s.t("System"),
-		"quickJump": s.t("Quick jump"), "jumpPlaceholder": s.t("Jump to a section or tool…"), "noJumpResults": s.t("No matching sections."),
-		"copy": s.t("Copy"), "copied": s.t("Copied"), "copyFailed": s.t("Copy failed"),
-		"mcpHub": s.t("MCP & API"), "mcpHubSubtitle": s.t("Structured operational domains, live MCP tools, resources, prompts and your active permission boundaries."),
-		"domains": s.t("Domains"), "tools": s.t("Tools"), "resources": s.t("MCP Resources"), "prompts": s.t("MCP Prompts"),
-		"available": s.t("Available"), "restricted": s.t("Restricted"), "availableOnly": s.t("Available to me"), "allDomains": s.t("All domains"),
-		"connectAgent": s.t("Connect an AI agent"), "openApiSpec": s.t("OpenAPI specification"),
-		"callerIdentity": s.t("Active caller"), "activeScopes": s.t("Active scopes"), "enabledFeatures": s.t("Enabled subsystems"),
-		"machineScope": s.t("Machine scope"), "allMachines": s.t("All machines that are not critical, including ones added later"), "noMachines": s.t("No machines"), "everyMachine": s.t("Every machine, critical ones included"),
-		"accessRead": s.t("Read"), "accessWrite": s.t("Write"), "accessDestructive": s.t("Destructive"),
-		"restEndpoint": s.t("REST endpoint"), "mcpTool": s.t("MCP tool"), "workflow": s.t("Workflow"),
-		"publicHome": s.t("Public home"), "backHome": s.t("Back to home"),
-		"signInHeadline": s.t("Human & AI operations infrastructure"),
-		"signInTagline":  s.t("Sign in to see your services, alerts and servers, and everything your agents did on them."),
-		"highlightProbe": s.t("Multi-location consensus"), "highlightSSH": s.t("5-min SSH certificates"), "highlightMCP": s.t("Native MCP + OAuth 2.1"),
+type workspaceOverviewKPIs struct {
+	FiringAlerts       int    `json:"firingAlerts"`
+	CriticalAlerts     int    `json:"criticalAlerts"`
+	WarningAlerts      int    `json:"warningAlerts"`
+	HealthyServices    int    `json:"healthyServices"`
+	TotalServices      int    `json:"totalServices"`
+	ReportingLocations int    `json:"reportingLocations"`
+	ExpectedLocations  int    `json:"expectedLocations"`
+	OnlineMachines     int    `json:"onlineMachines"`
+	TotalMachines      int    `json:"totalMachines"`
+	SessionsToday      int    `json:"sessionsToday"`
+	FiringTone         string `json:"firingTone"`
+	ServicesTone       string `json:"servicesTone"`
+	LocationsTone      string `json:"locationsTone"`
+	MachinesTone       string `json:"machinesTone"`
+}
+
+func rewriteWorkspaceHref(href string) string {
+	switch {
+	case href == "":
+		return ""
+	case strings.HasPrefix(href, "/console/alerts/"):
+		return "/workspace/alerts/" + strings.TrimPrefix(href, "/console/alerts/")
+	case strings.HasPrefix(href, "/console/monitors/"):
+		return "/workspace/monitors/" + strings.TrimPrefix(href, "/console/monitors/")
+	case strings.HasPrefix(href, "/console/config#locations"):
+		return "/workspace/monitors?tab=locations"
+	case strings.HasPrefix(href, "/console/machines/"):
+		return "/workspace/machines/" + strings.TrimPrefix(href, "/console/machines/")
+	case href == "/console/machines":
+		return "/workspace/machines"
+	case strings.HasPrefix(href, "/console/sessions/"):
+		return "/workspace/sessions/" + strings.TrimPrefix(href, "/console/sessions/")
+	case strings.HasPrefix(href, "/console/silences"):
+		return "/workspace/status-pages?tab=maintenance"
+	case strings.HasPrefix(href, "/console/monitors#resources"):
+		return "/workspace/monitors?tab=resources"
+	default:
+		return href
 	}
 }
 
 func (s *Server) workspaceOverview(w http.ResponseWriter, r *http.Request, v *viewer) {
-	p := s.overviewData(r, v)
+	f := s.figures(v)
+	sh := s.serviceHealth(r.Context())
+
+	// Build localized queue with clean probe failure reasons and workspace links.
+	for i := range sh.Trouble {
+		if idx := strings.Index(sh.Trouble[i].Sub, ": "); idx >= 0 {
+			prefix := sh.Trouble[i].Sub[:idx]
+			rawReason := sh.Trouble[i].Sub[idx+2:]
+			sh.Trouble[i].Sub = prefix + " · " + s.probeReasonText(rawReason)
+		}
+	}
+	queue := s.attention(v, f, sh)
+	for i := range queue {
+		queue[i].Href = rewriteWorkspaceHref(queue[i].Href)
+	}
+	hl := s.healthOf(queue, sh)
+	hl.Text = "" // Zero self-explaining subtext on the status banner.
+
+	delivery := s.Bridge.Delivery()
+	var notifications []deliveryRow
+	if delivery.CriticalToPeople {
+		last := s.Bridge.LatestCriticalDeliveries()
+		for _, route := range delivery.CriticalRoutes {
+			row := deliveryRow{Channel: s.channel(route.Channel), Result: s.t("Standby")}
+			switch route.Channel {
+			case "app":
+				row.Channel = s.t("Feishu")
+			case "webhook":
+				row.Channel = s.t("Feishu group bot")
+			}
+			var sched []string
+			switch route.Initial {
+			case "primary":
+				sched = append(sched, s.t("Immediate"))
+			case "fallback":
+				sched = append(sched, s.t("Fallback"))
+			}
+			if route.After > 0 {
+				sched = append(sched, s.t("Escalate after %s", s.dur(route.After.D())))
+			}
+			row.Schedule = strings.Join(sched, " · ")
+			if attempt, ok := last[route.Channel]; ok {
+				row.Href = "/workspace/alerts/" + url.PathEscape(attempt.AlertID) + "/episodes/" + url.PathEscape(attempt.Episode)
+				row.OpenLabel = s.t("View")
+				row.At = s.ago(attempt.At)
+				switch {
+				case attempt.Destination == bridge.DeliveryPrevious:
+					row.Result = s.t("Previous configuration")
+				case attempt.Destination == bridge.DeliveryUnverified:
+					row.Result = s.t("Destination unverified")
+				case attempt.Result == "failed":
+					row.Result, row.Tone = s.t("Failed"), "danger"
+				default:
+					row.Result, row.Tone = s.t("Delivered"), "success"
+				}
+			}
+			notifications = append(notifications, row)
+		}
+	}
+
+	permit := s.Store.SessionAccess(v.Principal)
+	var sessions []feedItem
+	for _, rec := range s.Store.Sessions(6, permit.Visible) {
+		it := s.sessionItem(rec, permit.Details())
+		fi := feedItem{
+			Icon:  "terminal",
+			Title: s.t("%s on %s", rec.Agent, rec.Machine),
+			Href:  rewriteWorkspaceHref(it.Href),
+			Sub:   it.Command,
+			Mono:  it.Command != "",
+			When:  s.ago(rec.Started),
+		}
+		if fi.Sub == "" {
+			fi.Sub = it.Kind
+		}
+		switch {
+		case it.Open:
+			fi.Badge, fi.Tone = s.t("Still open"), "info"
+		case it.Exit != "":
+			fi.Badge, fi.Tone = it.Exit, "success"
+			if it.Failed {
+				fi.Tone = "danger"
+			}
+		}
+		sessions = append(sessions, fi)
+	}
+
+	var changes []feedItem
+	for _, c := range s.Store.Changes(store.ChangeFilter{Limit: 6}) {
+		about := strings.TrimSpace(c.Service + " " + c.Machine)
+		changes = append(changes, feedItem{Icon: "history", Title: c.Summary, Sub: about, Badge: c.Source, When: s.ago(c.Time)})
+	}
+
+	upcoming := s.coming()
+	for i := range upcoming {
+		upcoming[i].Href = rewriteWorkspaceHref(upcoming[i].Href)
+	}
+
+	onlineMachines := f.Machines - (f.Connectors - f.Connected)
+	kpis := workspaceOverviewKPIs{
+		FiringAlerts:       f.FiringTotal,
+		CriticalAlerts:     f.Firing["critical"],
+		WarningAlerts:      f.Firing["warning"],
+		HealthyServices:    sh.OK,
+		TotalServices:      sh.Total,
+		ReportingLocations: f.Reporting,
+		ExpectedLocations:  f.Expected,
+		OnlineMachines:     onlineMachines,
+		TotalMachines:      f.Machines,
+		SessionsToday:      f.SessionsToday,
+	}
+	if f.Firing["critical"] > 0 {
+		kpis.FiringTone = "danger"
+	} else if f.FiringTotal > 0 {
+		kpis.FiringTone = "warning"
+	}
+	if sh.Total > 0 && sh.OK < sh.Total {
+		kpis.ServicesTone = "warning"
+	}
+	if f.ReportingKnown && f.Reporting < f.Expected {
+		kpis.LocationsTone = "warning"
+	}
+	if f.Connected < f.Connectors {
+		kpis.MachinesTone = "warning"
+	}
+
 	workspaceJSON(w, http.StatusOK, struct {
-		Health         health          `json:"health"`
-		Metrics        overviewMetrics `json:"metrics"`
-		Queue          []attentionItem `json:"queue"`
-		Notifications  []deliveryRow   `json:"notifications"`
-		DeliveryHint   string          `json:"deliveryHint"`
-		DeliveryHelp   kvLink          `json:"deliveryHelp"`
-		DeliveryDrills []kvLink        `json:"deliveryDrills"`
-		Maintenance    kvLink          `json:"maintenance"`
-		Upcoming       []feedItem      `json:"upcoming"`
-		Sessions       []feedItem      `json:"sessions"`
-		Changes        []feedItem      `json:"changes"`
-		AddMonitor     kvLink          `json:"addMonitor"`
+		Health        health                `json:"health"`
+		KPIs          workspaceOverviewKPIs `json:"kpis"`
+		Queue         []attentionItem       `json:"queue"`
+		Notifications []deliveryRow         `json:"notifications"`
+		Upcoming      []feedItem            `json:"upcoming"`
+		Sessions      []feedItem            `json:"sessions"`
+		Changes       []feedItem            `json:"changes"`
 	}{
-		Health: p.Health, Metrics: p.Stats, Queue: p.Attention, Notifications: p.Notifications, DeliveryHint: p.DeliveryHint,
-		DeliveryHelp: p.DeliveryHelp, DeliveryDrills: p.DeliveryDrills, Maintenance: p.Maintenance,
-		Upcoming: p.Coming, Sessions: p.Sessions, Changes: p.Changes, AddMonitor: p.AddMonitor,
+		Health:        hl,
+		KPIs:          kpis,
+		Queue:         queue,
+		Notifications: notifications,
+		Upcoming:      upcoming,
+		Sessions:      sessions,
+		Changes:       changes,
 	})
 }
 
 func (s *Server) workspaceAlerts(w http.ResponseWriter, r *http.Request, v *viewer) {
 	p := s.alertsData(r, v)
+	for i := range p.Rows {
+		p.Rows[i].Href = rewriteWorkspaceHref(p.Rows[i].Href)
+	}
+	for i := range p.Views {
+		p.Views[i].Href = strings.Replace(p.Views[i].Href, "/console/alerts", "/workspace/alerts", 1)
+	}
 	workspaceJSON(w, http.StatusOK, struct {
 		Alerts []alertRow   `json:"alerts"`
 		Views  []facetValue `json:"views"`
@@ -196,8 +538,8 @@ func (s *Server) workspaceAlerts(w http.ResponseWriter, r *http.Request, v *view
 // can take the corresponding action. Neither the template shell nor the store record
 // is returned to the browser.
 type workspaceActions struct {
-	TakeOver, CanAck, CanNote, CanProbe bool
-	AckVersion                          string
+	TakeOver, CanAck, CanNote, CanProbe, CanSilence, CanShare bool
+	AckVersion                                                string
 }
 
 func (s *Server) workspaceIncident(w http.ResponseWriter, r *http.Request, v *viewer) {
@@ -212,7 +554,7 @@ func (s *Server) workspaceIncident(w http.ResponseWriter, r *http.Request, v *vi
 			if archived, err := s.Bridge.ArchivedIncidentID(id, episode); err == nil {
 				workspaceJSON(w, http.StatusOK, struct {
 					Archived string `json:"archived"`
-				}{outcomePath(archived)})
+				}{"/workspace/alerts?tab=history&outcome=" + url.QueryEscape(archived)})
 				return
 			}
 		}
@@ -221,13 +563,33 @@ func (s *Server) workspaceIncident(w http.ResponseWriter, r *http.Request, v *vi
 	}
 	a := access{OK: true, Viewer: v, Principal: v.Principal, SessionDetail: v.hasAny("sessions:read|machines:ssh")}
 	p := s.alertPage(r, ev, tl, g, a)
+	for i := range p.Probes {
+		p.Probes[i].Reason = s.probeReasonText(p.Probes[i].Reason)
+	}
+	for i := range p.Sessions {
+		p.Sessions[i].Href = rewriteWorkspaceHref(p.Sessions[i].Href)
+	}
+	if p.Machines != nil {
+		for i := range p.Machines.Items {
+			p.Machines.Items[i].Href = rewriteWorkspaceHref(p.Machines.Items[i].Href)
+		}
+	}
 	var actions workspaceActions
 	if p.Actions != nil {
-		actions = workspaceActions{p.Actions.TakeOver, p.Actions.Ack != "", p.Actions.Note != "", p.Actions.Probe != "", p.Actions.AckVersion}
+		actions = workspaceActions{
+			TakeOver:   p.Actions.TakeOver,
+			CanAck:     p.Actions.Ack != "",
+			CanNote:    p.Actions.Note != "",
+			CanProbe:   p.Actions.Probe != "",
+			CanSilence: g.Status == "firing" && v.has("alerts:write"),
+			CanShare:   v.owner() && v.person() && s.Pages != nil && s.Pages.Signer != nil,
+			AckVersion: p.Actions.AckVersion,
+		}
 	}
 	workspaceJSON(w, http.StatusOK, struct {
 		ID, Episode, Title, Description, Status, StatusTone, Severity, SeverityTone, When string
 		Ownership, Escalation, Phone, Delivery, Hook, ProbesError, Window, Legacy         string
+		SilenceID                                                                         string
 		Actions                                                                           workspaceActions
 		Machines                                                                          *alertMachineLinks
 		Events                                                                            []eventRow
@@ -241,6 +603,12 @@ func (s *Server) workspaceIncident(w http.ResponseWriter, r *http.Request, v *vi
 		StatusTone: p.StatusClass, Severity: p.Severity, SeverityTone: p.SeverityClass, When: p.When,
 		Ownership: p.Ownership, Escalation: p.Escalation, Phone: p.PhoneAcknowledgement, Delivery: p.PeopleDelivery,
 		Hook: p.HookState, ProbesError: p.ProbesError, Window: p.Window, Legacy: link.IncidentPath(id, g.Episode),
+		SilenceID: func() string {
+			if g.Silence != nil {
+				return g.Silence.ID
+			}
+			return ""
+		}(),
 		Actions: actions, Machines: p.Machines, Events: p.Events, Probes: p.Probes, Sessions: p.Sessions, Notes: p.Notes, LatestCheck: p.LatestProbe,
 		Detail: workspaceIncidentDetails{
 			Labels: p.L, Related: p.Related, Changes: p.Changes, Agents: p.Agents, Channel: p.Channel, Paused: p.Paused,
@@ -292,7 +660,6 @@ func (s *Server) workspaceAck(w http.ResponseWriter, r *http.Request, v *viewer)
 		workspaceError(w, http.StatusBadRequest, "bad_input", "the current acknowledgement version and a valid note are required")
 		return
 	}
-	// The acknowledgement version covers the episode as well as the current owner.
 	_, err := s.Bridge.AckIfUnchanged(r.Context(), r.PathValue("id"), v.actor(), in.Text, in.AckVersion)
 	s.workspaceOperationResult(w, err)
 }
@@ -315,6 +682,222 @@ func (s *Server) workspaceProbe(w http.ResponseWriter, r *http.Request, v *viewe
 	s.workspaceOperationResult(w, err)
 }
 
+func (s *Server) workspaceAlertSilence(w http.ResponseWriter, r *http.Request, v *viewer) {
+	var in struct {
+		Episode  string `json:"episode"`
+		Duration string `json:"duration"`
+		Comment  string `json:"comment"`
+	}
+	if !readWorkspaceJSON(w, r, &in) {
+		return
+	}
+	d, err := time.ParseDuration(strings.TrimSpace(in.Duration))
+	if err != nil || d <= 0 || d > 24*time.Hour || strings.TrimSpace(in.Comment) == "" {
+		workspaceError(w, http.StatusBadRequest, "bad_input", "duration (up to 24h) and comment are required")
+		return
+	}
+	if in.Episode != "" {
+		if g, err := s.Bridge.Group(r.PathValue("id")); err == nil && g.Episode != "" && g.Episode != in.Episode {
+			workspaceError(w, http.StatusConflict, "incident.changed", "incident state changed")
+			return
+		}
+	}
+	_, err = s.Bridge.Silence(r.Context(), r.PathValue("id"), d, v.actor(), in.Comment)
+	s.workspaceOperationResult(w, err)
+}
+
+func (s *Server) workspaceSilences(w http.ResponseWriter, r *http.Request, v *viewer) {
+	now := s.now()
+	ss, err := s.Bridge.Silences(r.Context())
+	problem := ""
+	if err != nil {
+		problem = s.t("The silences could not be read from Alertmanager")
+	}
+	byWindow := map[string]string{}
+	for _, m := range s.Bridge.MaintenanceWindows() {
+		if !m.Cancelled && m.End().After(now) {
+			for _, id := range m.Silences {
+				byWindow[id] = m.Title
+			}
+		}
+	}
+	alerts := map[string]bridge.GroupView{}
+	for _, g := range s.Bridge.Groups(false) {
+		if g.Silence != nil {
+			alerts[g.Silence.ID] = g
+		}
+	}
+	type row struct {
+		ID        string `json:"id"`
+		Matches   string `json:"matches"`
+		Comment   string `json:"comment"`
+		By        string `json:"by"`
+		Starts    string `json:"starts"`
+		Ends      string `json:"ends"`
+		Left      string `json:"left,omitempty"`
+		State     string `json:"state"`
+		Tone      string `json:"tone"`
+		Alert     string `json:"alert,omitempty"`
+		AlertID   string `json:"alertId,omitempty"`
+		Window    string `json:"window,omitempty"`
+		CanExpire bool   `json:"canExpire"`
+	}
+	out := []row{}
+	for _, x := range ss {
+		if x.Status.State == "expired" {
+			continue
+		}
+		it := row{
+			ID:      x.ID,
+			Matches: matchers(x.Matchers),
+			Comment: x.Comment,
+			By:      x.CreatedBy,
+			Starts:  s.short(x.StartsAt),
+			Ends:    s.short(x.EndsAt),
+			State:   s.t("Active"),
+			Tone:    "info",
+		}
+		if x.Status.State == "pending" {
+			it.State, it.Tone = s.t("Pending"), "warning"
+		} else {
+			it.Left = s.t("%s left", s.dur(x.EndsAt.Sub(now)))
+		}
+		if g, ok := alerts[x.ID]; ok {
+			it.Alert, it.AlertID = g.Title, g.ID
+			if !store.PausesPeople(g.Silence.Kind) && it.Left != "" {
+				it.State, it.Tone = s.t("Agent's silence: people are still notified"), "warning"
+			}
+		}
+		if byWindow[x.ID] != "" || strings.HasPrefix(x.Comment, bridge.MaintenancePrefix) {
+			it.Window = s.t("Ends with its maintenance window")
+		} else if v.has("alerts:write") {
+			it.CanExpire = true
+		}
+		out = append(out, it)
+	}
+	workspaceJSON(w, http.StatusOK, map[string]any{"silences": out, "error": problem})
+}
+
+func (s *Server) workspaceExpireSilence(w http.ResponseWriter, r *http.Request, v *viewer) {
+	err := s.Bridge.ExpireSilence(r.Context(), r.PathValue("id"), v.actor())
+	s.workspaceOperationResult(w, err)
+}
+
+func (s *Server) workspaceIncidentOutcomes(w http.ResponseWriter, r *http.Request, v *viewer) {
+	values := r.URL.Query()
+	q := bridge.OutcomeQuery{
+		Group:    values.Get("group"),
+		Before:   values.Get("before"),
+		Severity: values.Get("severity"),
+		Since:    strings.TrimSpace(values.Get("since")),
+		Origin:   values.Get("origin"),
+		Evidence: values.Get("evidence"),
+		Limit:    50,
+	}
+	res, err := s.Bridge.IncidentOutcomesFor(v.Principal, q)
+	if err != nil {
+		s.workspaceOperationError(w, err)
+		return
+	}
+	type item struct {
+		ID           string   `json:"id"`
+		Group        string   `json:"group"`
+		Title        string   `json:"title"`
+		Service      string   `json:"service"`
+		Severity     string   `json:"severity"`
+		SeverityTone string   `json:"severityTone"`
+		Started      string   `json:"started"`
+		Resolved     string   `json:"resolved"`
+		Duration     string   `json:"duration"`
+		Verification string   `json:"verification,omitempty"`
+		Participants []string `json:"participants,omitempty"`
+		Exercise     bool     `json:"exercise,omitempty"`
+	}
+	rows := make([]item, 0, len(res.Outcomes))
+	for _, o := range res.Outcomes {
+		r := s.outcomeRow(o)
+		rows = append(rows, item{
+			ID:           o.ID,
+			Group:        o.Group,
+			Title:        r.Title,
+			Service:      r.Service,
+			Severity:     r.Severity,
+			SeverityTone: r.SeverityTone,
+			Started:      r.Started,
+			Resolved:     r.Resolved,
+			Duration:     r.Duration,
+			Verification: r.Verification,
+			Participants: r.Participants,
+			Exercise:     r.Exercise,
+		})
+	}
+	workspaceJSON(w, http.StatusOK, map[string]any{
+		"outcomes":   rows,
+		"nextBefore": res.Before,
+	})
+}
+
+func (s *Server) workspaceIncidentOutcomeDetail(w http.ResponseWriter, r *http.Request, v *viewer) {
+	out, err := s.Bridge.IncidentOutcomeFor(v.Principal, r.PathValue("id"))
+	if err != nil {
+		s.workspaceOperationError(w, err)
+		return
+	}
+	workspaceJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) workspaceIncidentEpisodes(w http.ResponseWriter, r *http.Request, _ *viewer) {
+	q := r.URL.Query()
+	limit := 50
+	if l, err := strconv.Atoi(q.Get("limit")); err == nil && l > 0 && l <= 200 {
+		limit = l
+	}
+	until := episodeDateInput(q.Get("until"))
+	if q.Get("before") == "" && until == "" {
+		until = s.now().UTC().Truncate(time.Second).Format(time.RFC3339)
+	}
+	res, err := s.Bridge.IncidentEpisodes(r.Context(), bridge.IncidentEpisodeQuery{
+		Since:    episodeDateInput(q.Get("since")),
+		Until:    until,
+		Group:    q.Get("group"),
+		Severity: q.Get("severity"),
+		Origin:   q.Get("origin"),
+		Before:   q.Get("before"),
+		Limit:    limit,
+	})
+	if err != nil {
+		s.workspaceOperationError(w, err)
+		return
+	}
+	workspaceJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) workspaceShareLinkCreate(kind string) func(*Server, http.ResponseWriter, *http.Request, *viewer) {
+	return func(s *Server, w http.ResponseWriter, r *http.Request, v *viewer) {
+		if !v.owner() || !v.person() {
+			workspaceError(w, http.StatusForbidden, "auth.forbidden", "owner sign-in required")
+			return
+		}
+		shared, err := s.Bridge.CreateShareLink(r.Context(), v.actor(), kind, r.PathValue("id"))
+		if err != nil {
+			s.workspaceOperationError(w, err)
+			return
+		}
+		workspaceJSON(w, http.StatusCreated, shared)
+	}
+}
+
+func (s *Server) workspaceShareLinkRevoke(kind string) func(*Server, http.ResponseWriter, *http.Request, *viewer) {
+	return func(s *Server, w http.ResponseWriter, r *http.Request, v *viewer) {
+		if !v.owner() || !v.person() {
+			workspaceError(w, http.StatusForbidden, "auth.forbidden", "owner sign-in required")
+			return
+		}
+		err := s.Bridge.RevokeShareLinks(r.Context(), v.actor(), kind, r.PathValue("id"))
+		s.workspaceOperationResult(w, err)
+	}
+}
+
 func (s *Server) workspaceOperationResult(w http.ResponseWriter, err error) {
 	if err == nil {
 		w.WriteHeader(http.StatusNoContent)
@@ -330,11 +913,15 @@ func (s *Server) workspaceOperationError(w http.ResponseWriter, err error) {
 	case errors.Is(err, bridge.ErrAckChanged), errors.Is(err, bridge.ErrEpisodeChanged), errors.Is(err, bridge.ErrNotFiring):
 		workspaceError(w, http.StatusConflict, problemCode(err), "incident state changed")
 	case errors.Is(err, bridge.ErrBadInput), errors.Is(err, bridge.ErrProbeNotFound):
-		workspaceError(w, http.StatusBadRequest, "bad_input", "the incident or action input is invalid")
+		workspaceError(w, http.StatusBadRequest, "bad_input", err.Error())
 	case errors.Is(err, bridge.ErrForbidden):
-		workspaceError(w, http.StatusForbidden, "auth.forbidden", "the account lacks the required permission")
+		workspaceError(w, http.StatusForbidden, "auth.forbidden", err.Error())
 	case errors.Is(err, bridge.ErrProbeUnavailable), errors.Is(err, bridge.ErrProbeBusy), errors.Is(err, bridge.ErrProbeNotRecorded):
 		workspaceError(w, http.StatusServiceUnavailable, "probe_unavailable", "the check could not be completed and recorded")
+	case errors.Is(err, bridge.ErrShareDisabled):
+		workspaceError(w, http.StatusServiceUnavailable, "share.unavailable", err.Error())
+	case errors.Is(err, bridge.ErrShareNotFound):
+		workspaceError(w, http.StatusNotFound, "share.not_found", err.Error())
 	default:
 		s.log().Error("workspace operation failed", "err", err)
 		workspaceError(w, http.StatusInternalServerError, "failed", "the requested operation failed")

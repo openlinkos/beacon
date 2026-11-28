@@ -27,7 +27,7 @@ const (
 )
 
 func (b *Bridge) keepChanges() time.Duration {
-	if k := b.d.Config.Changes.Keep.D(); k > 0 {
+	if k := b.rt().Config.Changes.Keep.D(); k > 0 {
 		return k
 	}
 	return defaultKeepChanges

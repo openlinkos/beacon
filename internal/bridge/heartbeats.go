@@ -131,7 +131,8 @@ func (b *Bridge) LastSuccess(ctx context.Context, names []string) (map[string]ti
 // lastSuccess reads when each of the heartbeats called names last succeeded, as of at; the error, if
 // the query failed, is said in a line.
 func (b *Bridge) lastSuccess(ctx context.Context, names []string, at time.Time) (map[string]time.Time, string) {
-	if b.d.VM == nil {
+	vmClient := b.rt().VM
+	if vmClient == nil {
 		return nil, "VictoriaMetrics is not configured"
 	}
 	sel, ok := labelSelector("heartbeat", names)
@@ -143,10 +144,10 @@ func (b *Bridge) lastSuccess(ctx context.Context, names []string, at time.Time) 
 	q := fmt.Sprintf(lastSuccessQuery, sel)
 	var ss []vm.Sample
 	var err error
-	if rq, ok := b.d.VM.(RangeQuerier); ok {
+	if rq, ok := vmClient.(RangeQuerier); ok {
 		ss, err = rq.QueryAt(ctx, q, at)
 	} else {
-		ss, err = b.d.VM.Query(ctx, q)
+		ss, err = vmClient.Query(ctx, q)
 	}
 	if err != nil {
 		return nil, "VictoriaMetrics: " + vmError(err)

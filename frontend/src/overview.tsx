@@ -1,189 +1,151 @@
-import type { Label, Metric, OverviewData } from './api'
+import type { Label, OverviewData } from './api'
 import { Empty, Feed, Loading, PageHeading, Signal } from './components'
 import { Icon } from './icons'
 import { Link } from './navigation'
 import { useResource } from './resources'
-
-function MetricLink({ metric, icon, showDetail = true }: { metric: Metric; icon?: string; showDetail?: boolean }) {
-  const coverage = metric.Coverage
-  return (
-    <Link className="metric" href={metric.Href} data-tone={metric.Tone}>
-      <div className="metric-head">
-        <span>{metric.Label}</span>
-        {icon && <Icon name={icon} size="xs" className="metric-icon" />}
-      </div>
-      <strong data-tone={metric.Tone}>{metric.Value}</strong>
-      {showDetail && metric.Meta && <small>{metric.Meta}</small>}
-      {coverage && <meter min={0} max={coverage.Expected} value={coverage.Reporting} aria-hidden="true" />}
-    </Link>
-  )
-}
-
-function NotificationRail({ data, t }: { data: OverviewData; t: Label }) {
-  return (
-    <aside className="overview-rail">
-      {data.notifications?.length ? (
-        <section className="rail-section" aria-labelledby="notifications">
-          <header className="rail-head">
-            <Icon name="zap" size="xs" />
-            <h2 id="notifications">{t('notifications')}</h2>
-          </header>
-          <ul className="notification-list">
-            {data.notifications.map((row, index) => (
-              <li className="notification" key={`${row.Channel}-${index}`}>
-                <div className="notification-head">
-                  <strong>{row.Channel}</strong>
-                  <Signal tone={row.Tone}>{row.Result}</Signal>
-                </div>
-                {row.Schedule && <p>{row.Schedule}</p>}
-                {row.DeviceAcknowledgement && <p>{row.DeviceAcknowledgement}</p>}
-                {row.Href && (
-                  <div className="notification-meta">
-                    <Link aria-label={row.OpenLabel} href={row.Href}>{t('openAlert')}</Link>
-                    <span>{row.At}</span>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-          {data.deliveryDrills?.length ? (
-            <div className="rail-links">
-              {data.deliveryDrills.map(link => <a href={link.Href} key={link.Href}>{link.V}</a>)}
-            </div>
-          ) : null}
-        </section>
-      ) : null}
-
-      <section className="rail-section" aria-labelledby="upcoming">
-        <header className="rail-head">
-          <Icon name="timer" size="xs" />
-          <h2 id="upcoming">{t('upcoming')}</h2>
-        </header>
-        <Feed rows={data.upcoming} empty={t('noUpcoming')} icon="clock" />
-        <Link className="text-action" href={data.maintenance.Href}>
-          <span>{data.maintenance.V}</span>
-          <Icon name="arrow-up-right" size="xs" />
-        </Link>
-      </section>
-
-      <section className="rail-section rail-metrics">
-        <MetricLink metric={data.metrics.Machines} icon="server" />
-        <MetricLink metric={data.metrics.Sessions} icon="terminal" showDetail={false} />
-      </section>
-    </aside>
-  )
-}
 
 export function Overview({ t }: { t: Label }) {
   const resource = useResource<OverviewData>('/overview')
   if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
   const data = resource.data
   if (!data) return <Loading t={t} />
-  const attention = data.queue ?? []
+
+  const k = data.kpis
+  const queue = data.queue ?? []
 
   return (
-    <>
+    <div className="overview-stack">
       <PageHeading
         title={t('overview')}
-        actions={
-          data.addMonitor.Href && (
-            <Link className="button primary" href={data.addMonitor.Href}>
-              <Icon name="plus" size="xs" />
-              <span>{data.addMonitor.V}</span>
-            </Link>
-          )
-        }
+        badge={<Signal tone={data.health.Tone} pulse={data.health.Tone === 'danger'}>{data.health.Title}</Signal>}
       />
 
-      <section className="system-snapshot" data-tone={data.health.Tone} aria-labelledby="health">
-        <div className="snapshot-state">
-          <h2 id="health">
-            <Signal tone={data.health.Tone} pulse={data.health.Tone === 'danger' || data.health.Tone === 'success'}>
-              {data.health.Title}
-            </Signal>
-          </h2>
-          {data.health.Text && <p className="snapshot-text">{data.health.Text}</p>}
-        </div>
-        <div className="snapshot-metrics">
-          <MetricLink metric={data.metrics.Firing} icon="triangle-alert" />
-          <MetricLink metric={data.metrics.Services} icon="activity" />
-          <MetricLink metric={data.metrics.Locations} icon="globe" />
-        </div>
+      <section className="kpi-grid" aria-label={t('overview')}>
+        <Link className="kpi-card" data-tone={k.firingTone} href="/workspace/alerts?state=firing">
+          <span className="kpi-label">{t('kpiFiringAlerts')}</span>
+          <strong className="kpi-value">{k.firingAlerts}</strong>
+        </Link>
+        <Link className="kpi-card" data-tone={k.servicesTone} href="/workspace/monitors">
+          <span className="kpi-label">{t('kpiHealthyServices')}</span>
+          <strong className="kpi-value">{`${k.healthyServices} / ${k.totalServices}`}</strong>
+        </Link>
+        <Link className="kpi-card" data-tone={k.locationsTone} href="/workspace/monitors?tab=locations">
+          <span className="kpi-label">{t('kpiProbeNodes')}</span>
+          <strong className="kpi-value">{`${k.reportingLocations} / ${k.expectedLocations}`}</strong>
+        </Link>
+        <Link className="kpi-card" data-tone={k.machinesTone} href="/workspace/machines">
+          <span className="kpi-label">{t('kpiMachines')}</span>
+          <strong className="kpi-value">{`${k.onlineMachines} / ${k.totalMachines}`}</strong>
+        </Link>
+        <Link className="kpi-card" href="/workspace/sessions">
+          <span className="kpi-label">{t('kpiSessionsToday')}</span>
+          <strong className="kpi-value">{k.sessionsToday}</strong>
+        </Link>
       </section>
 
-      {data.deliveryHint && (
-        <div className="notice" role="status">
-          <Signal tone="warning">{data.deliveryHint}</Signal>
-          <Link href={data.deliveryHelp.Href}>{data.deliveryHelp.V}</Link>
-        </div>
-      )}
+      <div className="overview-grid">
+        <section className="panel" aria-labelledby="attention-title">
+          <div className="panel-head">
+            <div className="panel-title-wrap">
+              <h2 id="attention-title">{t('attention')}</h2>
+              {queue.length > 0 && <span className="count-pill">{queue.length}</span>}
+            </div>
+            <Link className="text-action" href="/workspace/alerts">
+              <span>{t('allAlerts')}</span>
+              <Icon name="chevron-right" size="xs" />
+            </Link>
+          </div>
+          {queue.length ? (
+            <div className="table-scroll">
+              <table className="queue-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{t('item')}</th>
+                    <th scope="col">{t('state')}</th>
+                    <th scope="col">{t('since')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {queue.map((item, idx) => (
+                    <tr key={`${item.Href || item.Title}-${idx}`} className={item.Unclaimed ? 'unclaimed' : undefined}>
+                      <td>
+                        <Link className="row-title" href={item.Href}>{item.Title}</Link>
+                        {item.Sub && <span className="row-sub">{item.Sub}</span>}
+                      </td>
+                      <td>
+                        <div className="cell-signals">
+                          <Signal tone={item.BadgeTone} pulse={item.BadgeTone === 'danger' && item.Unclaimed}>{item.Badge}</Signal>
+                          {item.Silenced && <Signal>{t('silenced')}</Signal>}
+                          {item.DeviceResponse && <Signal tone="warning">{item.DeviceResponse}</Signal>}
+                        </div>
+                        {item.Response && <span className="row-sub">{item.Response}</span>}
+                      </td>
+                      <td className="cell-when">{item.When}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Empty icon="check-circle">{t('calm')}</Empty>
+          )}
+        </section>
 
-      <div className="overview-layout">
-        <div className="overview-main">
-          <section className="operations" aria-labelledby="attention">
-            <header className="section-heading">
-              <div className="section-title-icon">
-                <Icon name="triangle-alert" size="sm" />
-                <h2 id="attention">{t('attention')}</h2>
+        <aside className="rail-stack">
+          {data.notifications?.length ? (
+            <section className="panel" aria-labelledby="delivery-title">
+              <div className="panel-head">
+                <h2 id="delivery-title">{t('notifications')}</h2>
               </div>
-              <Link className="text-action" href="/console/alerts">
-                <span>{t('allAlerts')}</span>
-                <Icon name="arrow-up-right" size="xs" />
-              </Link>
-            </header>
-            {attention.length ? (
-              <ul className="queue">
-                {attention.map((item, index) => (
-                  <li key={`${item.Href}-${index}`} data-tone={item.BadgeTone}>
-                    <div className="queue-item">
-                      <Link href={item.Href}>{item.Title}</Link>
-                      <span>{item.Sub}</span>
+              <ul className="delivery-list">
+                {data.notifications.map(row => (
+                  <li key={row.Channel}>
+                    <div>
+                      <strong>{row.Channel}</strong>
+                      {row.Schedule && <span>{row.Schedule}</span>}
                     </div>
-                    <div className="queue-state">
-                      <Signal tone={item.BadgeTone} pulse={item.BadgeTone === 'danger'}>{item.Badge}</Signal>
-                      {item.Response && <span className={item.Unclaimed ? 'waiting' : 'owner-chip'}>{item.Response}</span>}
-                      {item.DeviceResponse && <span className="device-chip">{item.DeviceResponse}</span>}
-                      {item.Silenced && <span className="muted-chip">{t('silenced')}</span>}
+                    <div className="delivery-result">
+                      <Signal tone={row.Tone}>{row.Result}</Signal>
+                      {row.At && <span>{row.At}</span>}
+                      {row.Href && <Link href={row.Href}>{row.OpenLabel}</Link>}
                     </div>
-                    <span className="queue-age">{item.When}</span>
                   </li>
                 ))}
               </ul>
-            ) : <Empty icon="check-circle">{t('calm')}</Empty>}
-          </section>
+            </section>
+          ) : null}
 
-          <section className="activity" aria-labelledby="activity">
-            <header className="section-heading">
-              <div className="section-title-icon">
-                <Icon name="activity" size="sm" />
-                <h2 id="activity">{t('activity')}</h2>
-              </div>
-            </header>
-            <div className="activity-layout">
-              <section className="activity-card">
-                <h3>
-                  <Link href="/console/sessions">
-                    <Icon name="terminal" size="xs" />
-                    <span>{t('sessions')}</span>
-                  </Link>
-                </h3>
-                <Feed rows={data.sessions} empty={t('noSessions')} icon="terminal" />
-              </section>
-              <section className="activity-card">
-                <h3>
-                  <Link href="/console/changes">
-                    <Icon name="history" size="xs" />
-                    <span>{t('changes')}</span>
-                  </Link>
-                </h3>
-                <Feed rows={data.changes} empty={t('noChanges')} icon="history" />
-              </section>
+          <section className="panel" aria-labelledby="upcoming-title">
+            <div className="panel-head">
+              <h2 id="upcoming-title">{t('upcoming')}</h2>
             </div>
+            <Feed rows={data.upcoming} empty={t('noUpcoming')} icon="clock" />
           </section>
-        </div>
-
-        <NotificationRail data={data} t={t} />
+        </aside>
       </div>
-    </>
+
+      <section className="activity-grid">
+        <div className="panel">
+          <div className="panel-head">
+            <h2>{t('recentSessions')}</h2>
+            <Link className="text-action" href="/workspace/sessions">
+              <span>{t('sessions')}</span>
+              <Icon name="chevron-right" size="xs" />
+            </Link>
+          </div>
+          <Feed rows={data.sessions} empty={t('noSessions')} icon="terminal" />
+        </div>
+        <div className="panel">
+          <div className="panel-head">
+            <h2>{t('changes')}</h2>
+            <Link className="text-action" href="/workspace/audit?tab=changes">
+              <span>{t('audit')}</span>
+              <Icon name="chevron-right" size="xs" />
+            </Link>
+          </div>
+          <Feed rows={data.changes} empty={t('noChanges')} icon="history" />
+        </div>
+      </section>
+    </div>
   )
 }

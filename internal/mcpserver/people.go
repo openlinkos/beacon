@@ -220,4 +220,18 @@ func addPeopleTools(s *mcp.Server, b *bridge.Bridge) {
 			v, err := b.UpdateAgent(ctx, who, in.Name, bridge.AgentUpdate{Preset: in.Preset, Scopes: in.Scopes, Machines: machines})
 			return nil, v, err
 		})
+
+	registerTool(s, &mcp.Tool{Name: "delete_agent", Title: "Delete an agent",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(true), IdempotentHint: true, OpenWorldHint: t(false)},
+		Description: "Delete a delegated agent and revoke all its static tokens, OAuth sign-ins and SSH keys at once. Recorded sessions and audit entries stay on record."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in agentNameIn) (*mcp.CallToolResult, okOut, error) {
+			p, err := caller(ctx)
+			if err != nil {
+				return nil, okOut{}, err
+			}
+			if err := b.DeleteAgent(ctx, bridge.ActorOf(p, "mcp"), in.Name); err != nil {
+				return nil, okOut{}, err
+			}
+			return nil, okOut{OK: true}, nil
+		})
 }

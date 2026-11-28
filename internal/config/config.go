@@ -1,18 +1,17 @@
-// Package config loads the service configuration (YAML) and the secrets it names. Secrets are never in
-// the YAML itself: every credential is a *_file path, read once at start.
+// Package config manages Beacon's runtime settings and encrypted secrets in the database.
 //
-// Configuration problems are for the operator, so they are English, like the logs.
+// Process bootstrap parameters (data directory and listen addresses) are parsed in bootstrap.go;
+// all operational settings and credentials live in the database, encrypted at rest under the
+// deployment's master key, and take effect immediately when updated through the console, REST or MCP.
 package config
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/netip"
 	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,165 +30,114 @@ var Severities = []string{"critical", "warning", "info"}
 // DefaultIncidentRetention is how long compact incident outcomes stay after recovery.
 const DefaultIncidentRetention = 180 * 24 * time.Hour
 
-// Config is the service configuration.
+// Config holds Beacon's runtime operational settings stored in the database.
 type Config struct {
-	Listen         string   `yaml:"listen"`
-	DataDir        string   `yaml:"data_dir"`
-	CatalogDir     string   `yaml:"catalog_dir"`
-	PublicURL      string   `yaml:"public_url"`
-	TrustedProxies []string `yaml:"trusted_proxies"`
-	Language       string   `yaml:"language"`
-	Timezone       string   `yaml:"timezone"`
+	PublicURL      string   `json:"public_url"`
+	TrustedProxies []string `json:"trusted_proxies"`
+	Language       string   `json:"language"`
+	Timezone       string   `json:"timezone"`
 
-	// Rules is the rule engine (vmalert or Prometheus) that posts alerts to the gateway's
-	// /api/v2/alerts; TokenFile holds the bearer token it sends.
-	Rules struct {
-		TokenFile string `yaml:"token_file"`
-	} `yaml:"rules"`
-	Routing         Routing `yaml:"routing"`
-	VictoriaMetrics struct {
-		URL string `yaml:"url"`
-		// Username and PasswordFile are the basic auth VictoriaMetrics asks for (its -httpAuth.*
-		// flags): Beacon sends them on every query and on what the gateway writes and reads there.
-		Username     string `yaml:"username"`
-		PasswordFile string `yaml:"password_file"`
-	} `yaml:"victoriametrics"`
-	// Gateway is the metrics gateway for machines (remote write, probe targets, heartbeats, reads,
-	// Flux's alerts); see the gateway package. An empty Listen turns it off.
-	Gateway struct {
-		Listen         string `yaml:"listen"`
-		TargetsDir     string `yaml:"targets_dir"`
-		ModulesFile    string `yaml:"modules_file"`    // how to probe; default modules.yml in targets_dir
-		ExerciseTarget string `yaml:"exercise_target"` // opt in to attestations for the built-in drill URL
-	} `yaml:"gateway"`
-	// Storage is where the service's state lives: one SQL database, SQLite by default. Driver and
-	// path belong here because the database has to be open before anything else can be read; the
-	// rest of the storage settings live in the database itself (see the settings framework).
-	Storage struct {
-		Driver  string `yaml:"driver"`   // sqlite (the default) or postgres
-		Path    string `yaml:"path"`     // sqlite: default <data_dir>/beacon.db
-		DSNFile string `yaml:"dsn_file"` // postgres: a file holding the connection string, never the YAML
-		// Audit is the audit log's own schedule: how often its chain's checkpoints are signed
-		// (24h by default) and how long entries are kept (365 days by default).
-		Audit struct {
-			CheckpointInterval Duration `yaml:"checkpoint_interval"`
-			Retention          Duration `yaml:"retention"`
-		} `yaml:"audit"`
-		IncidentRetention Duration `yaml:"incident_retention"` // compact internal outcomes, from resolution
-		// SQLite holds the pragmas a deployment may tune. The defaults are what a deployment
-		// should keep: WAL (readers never wait for the writer) and synchronous FULL (every
-		// commit is on the disk before it answers). A WAL database is one file plus its -wal and
-		// -shm side files and cannot live on a network file system.
-		SQLite struct {
-			JournalMode string   `yaml:"journal_mode"` // WAL (default), DELETE, TRUNCATE, PERSIST or MEMORY
-			Synchronous string   `yaml:"synchronous"`  // FULL (default), NORMAL or OFF
-			BusyTimeout Duration `yaml:"busy_timeout"` // default 15s
-		} `yaml:"sqlite"`
-		// PostgreSQL is what a deployment that already runs one (or wants a managed database,
-		// point-in-time recovery or the primary/standby pair) tunes: the read pool's size and a
-		// statement timeout. Writes always take one connection of their own, whatever the pool
-		// size. Performance is not a reason to switch (docs/self-hosting/postgres.md).
-		Postgres struct {
-			PoolSize         int      `yaml:"pool_size"`         // read pool; default 4
-			StatementTimeout Duration `yaml:"statement_timeout"` // default 15s, 0 turns it off
-		} `yaml:"postgres"`
-	} `yaml:"storage"`
-	// HA is the primary/standby pair over the PostgreSQL database: the lease the primary renews,
-	// the standby takes when it expires, and the front (a load balancer or a VIP) reads on
-	// /healthz. Only with storage.driver postgres; on SQLite it is refused, for the single
-	// process the file's lock already names.
-	HA struct {
-		Enabled bool     `yaml:"enabled"` // off by default
-		Name    string   `yaml:"name"`    // the lease's name; default beacon
-		ID      string   `yaml:"id"`      // this instance; default hostname:pid plus a random suffix
-		Renew   Duration `yaml:"renew"`   // how often the primary renews; default 5s
-		Expire  Duration `yaml:"expire"`  // how long the lease lasts without a renewal; default 15s
-	} `yaml:"ha"`
-	// SSH is the channel through which agents reach machines with their own ssh, or with the MCP and
-	// REST tools; it is on when CAKeyFile is set. PublicAddress (host:port) is where agents reach it,
-	// for the ssh configuration Beacon hands them. SourceAddresses (CIDRs), when set, go into every
-	// certificate, so certificates work only from Beacon's own addresses. Sessions are kept for Keep.
-	SSH struct {
-		Listen          string   `yaml:"listen"`
-		PublicAddress   string   `yaml:"public_address"`
-		HostKeyFile     string   `yaml:"host_key_file"`
-		CAKeyFile       string   `yaml:"ca_key_file"`
-		SourceAddresses []string `yaml:"source_addresses"`
-		Keep            Duration `yaml:"keep"`
-		// Recordings is where sessions are recorded: dir (the default, under data_dir) or s3.
-		// S3-compatible storage (MinIO, R2, S3) is what a primary/standby pair needs: both
-		// machines read and write the same bucket, so a session one recorded the other replays.
-		Recordings string `yaml:"recordings"`
-		// RecordingsS3 names the bucket when Recordings is s3. The credentials are files, like
-		// every secret: how they are filled is the deployment's business.
-		RecordingsS3 struct {
-			Endpoint            string `yaml:"endpoint"` // https://s3.example.com, or http://…:9000 for MinIO
-			Region              string `yaml:"region"`
-			Bucket              string `yaml:"bucket"`
-			AccessKeyIDFile     string `yaml:"access_key_id_file"`
-			SecretAccessKeyFile string `yaml:"secret_access_key_file"`
-		} `yaml:"recordings_s3"`
-	} `yaml:"ssh"`
-	Links struct {
-		// GrafanaService and Runbook are URL templates: {service} and {alertname} are replaced.
-		GrafanaService string `yaml:"grafana_service"`
-		Runbook        string `yaml:"runbook"`
-	} `yaml:"links"`
-	// Pages are the HTML pages people open from the chat (docs/guide/console.md): an alert's timeline and a
-	// session's replay, reached by signed links built from PublicURL. LinkTTL is how long a link is valid.
-	Pages struct {
-		LinkTTL Duration `yaml:"link_ttl"`
-	} `yaml:"pages"`
-	Branding Branding `yaml:"branding"`
-	// Credentials is the opt-in team credentials store and its fixed HTTPS destinations.
-	Credentials struct {
-		Enabled      bool     `yaml:"enabled"`
-		KeyFile      string   `yaml:"key_file"`
-		AllowedHosts []string `yaml:"allowed_hosts"`
-	} `yaml:"credentials"`
-	// OAuth is how MCP clients sign in to Beacon (docs/guide/people.md).
-	OAuth OAuth `yaml:"oauth"`
+	Routing         Routing         `json:"routing"`
+	VictoriaMetrics VictoriaMetrics `json:"victoriametrics"`
+	Gateway         Gateway         `json:"gateway"`
+	Storage         Storage         `json:"storage"`
+	SSH             SSH             `json:"ssh"`
+	Links           Links           `json:"links"`
+	Pages           Pages           `json:"pages"`
+	Branding        Branding        `json:"branding"`
+	Credentials     Credentials     `json:"credentials"`
+	OAuth           OAuth           `json:"oauth"`
 
-	Feishu              Feishu              `yaml:"feishu"`
-	NotificationWebhook NotificationWebhook `yaml:"notification_webhook"`
-	Slack               Slack               `yaml:"slack"`
-	Pushover            Pushover            `yaml:"pushover"`
-	Bark                Bark                `yaml:"bark"`
-	Healthchecks        Healthchecks        `yaml:"healthchecks"`
-	Escalation          map[string]Policy   `yaml:"escalation"`
-	AckTTL              Duration            `yaml:"ack_ttl"`
-	Agents              []Agent             `yaml:"agents"`  // hooks that wake agents; see agents.go
-	Changes             Changes             `yaml:"changes"` // change events from the gateway
-	Secrets             Secrets             `yaml:"-"`
-	Location            *time.Location      `yaml:"-"`
-	Proxies             []netip.Prefix      `yaml:"-"`
-	OnCallByID          map[string]OnCaller `yaml:"-"`
+	Feishu              Feishu              `json:"feishu"`
+	NotificationWebhook NotificationWebhook `json:"notification_webhook"`
+	Slack               Slack               `json:"slack"`
+	Pushover            Pushover            `json:"pushover"`
+	Bark                Bark                `json:"bark"`
+	Healthchecks        Healthchecks        `json:"healthchecks"`
+	Escalation          map[string]Policy   `json:"escalation"`
+	AckTTL              Duration            `json:"ack_ttl"`
+	Agents              []Agent             `json:"agents"`
+	Changes             Changes             `json:"changes"`
+
+	Secrets    Secrets             `json:"-"`
+	Location   *time.Location      `json:"-"`
+	Proxies    []netip.Prefix      `json:"-"`
+	OnCallByID map[string]OnCaller `json:"-"`
 }
 
-// Branding is what Beacon's public pages say of the deployment and of Beacon (docs/guide/status-pages.md). Title
-// names the deployment on the page at / when there is no status page (Beacon when empty). PoweredBy, on
-// unless set to false, puts "Powered by Beacon, open source" in the public pages' footer; a team may
-// leave it out of its status pages. The console always says what it runs on.
+// VictoriaMetrics configures queries and remote-write proxying to VictoriaMetrics.
+type VictoriaMetrics struct {
+	URL      string `json:"url"`
+	Username string `json:"username"`
+}
+
+// Gateway configures the machine gateway's runtime options.
+type Gateway struct {
+	ExerciseTarget string `json:"exercise_target"`
+}
+
+// AuditStorage configures audit chain checkpointing and retention.
+type AuditStorage struct {
+	CheckpointInterval Duration `json:"checkpoint_interval"`
+	Retention          Duration `json:"retention"`
+}
+
+// Storage configures database retention schedules.
+type Storage struct {
+	Audit             AuditStorage `json:"audit"`
+	IncidentRetention Duration     `json:"incident_retention"`
+}
+
+// RecordingsS3 configures S3-compatible object storage for sealed SSH session recordings.
+type RecordingsS3 struct {
+	Endpoint string `json:"endpoint"`
+	Region   string `json:"region"`
+	Bucket   string `json:"bucket"`
+}
+
+// SSH configures the SSH bastion channel and session retention.
+type SSH struct {
+	PublicAddress   string       `json:"public_address"`
+	SourceAddresses []string     `json:"source_addresses"`
+	Keep            Duration     `json:"keep"`
+	Recordings      string       `json:"recordings"`
+	RecordingsS3    RecordingsS3 `json:"recordings_s3"`
+}
+
+// Links holds URL templates ({service} and {alertname} are replaced) attached to alerts.
+type Links struct {
+	GrafanaService string `json:"grafana_service"`
+	Runbook        string `json:"runbook"`
+}
+
+// Pages configures signed share links opened from chat notifications.
+type Pages struct {
+	LinkTTL Duration `json:"link_ttl"`
+}
+
+// Credentials configures optional outbound host allowlists for credential HTTP execution.
+type Credentials struct {
+	AllowedHosts []string `json:"allowed_hosts"`
+}
+
+// Branding configures public status page titles and attribution.
 type Branding struct {
-	Title     string `yaml:"title"`
-	PoweredBy *bool  `yaml:"powered_by"`
+	Title     string `json:"title"`
+	PoweredBy *bool  `json:"powered_by,omitempty"`
 }
 
-// OAuth is how MCP clients sign in. ClientIDDocuments, on unless set to false, takes a client whose
-// client_id is the https URL of its metadata document (Claude Code's and Codex's are), which Beacon
-// fetches from the internet; a deployment that cannot reach the internet sets it to false, and clients
-// then register themselves instead.
+// OAuth configures how MCP clients sign in to Beacon.
 type OAuth struct {
-	ClientIDDocuments *bool `yaml:"client_id_documents"`
+	ClientIDDocuments *bool `json:"client_id_documents,omitempty"`
 }
 
-// Documents reports whether Beacon takes clients by their metadata documents.
+// Documents reports whether Beacon fetches HTTPS client metadata documents.
 func (o OAuth) Documents() bool { return o.ClientIDDocuments == nil || *o.ClientIDDocuments }
 
-// Powered reports whether the public pages say they are powered by Beacon.
+// Powered reports whether public pages include the Beacon footer.
 func (b Branding) Powered() bool { return b.PoweredBy == nil || *b.PoweredBy }
 
-// Name is the deployment's title, Beacon unless the configuration names it.
+// Name returns the deployment's public title, defaulting to Beacon.
 func (b Branding) Name() string {
 	if t := strings.TrimSpace(b.Title); t != "" {
 		return t
@@ -197,82 +145,75 @@ func (b Branding) Name() string {
 	return "Beacon"
 }
 
-// Routing groups and inhibits alerts (what Alertmanager's route and inhibit_rules did). Label values in
-// match, source and target are regular expressions over the whole value.
+// Routing groups and inhibits incoming alerts.
 type Routing struct {
-	GroupBy        []string    `yaml:"group_by"`
-	GroupWait      Duration    `yaml:"group_wait"`
-	GroupInterval  Duration    `yaml:"group_interval"`
-	ResolveTimeout Duration    `yaml:"resolve_timeout"`
-	Routes         []RouteRule `yaml:"routes"`
-	Inhibit        []Inhibit   `yaml:"inhibit"`
+	GroupBy        []string    `json:"group_by"`
+	GroupWait      Duration    `json:"group_wait"`
+	GroupInterval  Duration    `json:"group_interval"`
+	ResolveTimeout Duration    `json:"resolve_timeout"`
+	Routes         []RouteRule `json:"routes"`
+	Inhibit        []Inhibit   `json:"inhibit"`
 }
 
-// RouteRule can override grouping and the initial wait; the first match wins.
+// RouteRule overrides grouping and initial wait for matching alerts; the first match wins.
 type RouteRule struct {
-	Match     map[string]string `yaml:"match"`
-	GroupBy   []string          `yaml:"group_by"`
-	GroupWait *Duration         `yaml:"group_wait,omitempty"`
+	Match     map[string]string `json:"match"`
+	GroupBy   []string          `json:"group_by,omitempty"`
+	GroupWait *Duration         `json:"group_wait,omitempty"`
 }
 
-// Inhibit mutes target alerts while a source alert fires with the same values of the equal labels.
+// Inhibit mutes target alerts while a source alert fires with the same Equal label values.
 type Inhibit struct {
-	Source map[string]string `yaml:"source"`
-	Target map[string]string `yaml:"target"`
-	Equal  []string          `yaml:"equal"`
+	Source map[string]string `json:"source"`
+	Target map[string]string `json:"target"`
+	Equal  []string          `json:"equal,omitempty"`
 }
 
-// Feishu is the self-built app (cards, callbacks, buzz) and the group's custom bot (plain messages).
+// Feishu configures the Feishu app (interactive cards, callbacks, buzz) and group custom bot.
 type Feishu struct {
-	AppIDFile             string     `yaml:"app_id_file"`
-	AppSecretFile         string     `yaml:"app_secret_file"`
-	Domain                string     `yaml:"domain"`   // feishu (default) or lark
-	Callback              string     `yaml:"callback"` // websocket (default) or http
-	VerificationTokenFile string     `yaml:"verification_token_file"`
-	EncryptKeyFile        string     `yaml:"encrypt_key_file"`
-	ChatID                string     `yaml:"chat_id"`
-	OnCall                []OnCaller `yaml:"on_call"`
-	MonthlyBudget         int        `yaml:"monthly_budget"`
-	WebhookURLFile        string     `yaml:"webhook_url_file"`
-	WebhookSecretFile     string     `yaml:"webhook_secret_file"`
-	WebhookKeyword        string     `yaml:"webhook_keyword"`
+	Domain         string     `json:"domain"`   // feishu (default) or lark
+	Callback       string     `json:"callback"` // websocket (default) or http
+	ChatID         string     `json:"chat_id"`
+	OnCall         []OnCaller `json:"on_call"`
+	MonthlyBudget  int        `json:"monthly_budget"`
+	WebhookKeyword string     `json:"webhook_keyword"`
 }
 
-// OnCaller is a person who may act on alert cards and who is buzzed when an alert escalates.
+// OnCaller is a person authorised to act on Feishu alert cards and receive buzz escalations.
 type OnCaller struct {
-	OpenID string `yaml:"open_id"`
-	Name   string `yaml:"name"`
+	OpenID string `json:"open_id"`
+	Name   string `json:"name"`
 }
 
-// Pushover is the emergency push channel for iOS (critical alerts repeat until acknowledged).
+// Pushover configures emergency iOS push notifications.
 type Pushover struct {
-	UserKeyFile string   `yaml:"user_key_file"`
-	TokenFile   string   `yaml:"token_file"`
-	Retry       Duration `yaml:"retry"`
-	Expire      Duration `yaml:"expire"`
-	API         string   `yaml:"api"` // for tests; default https://api.pushover.net
+	Retry  Duration `json:"retry"`
+	Expire Duration `json:"expire"`
+	API    string   `json:"api"`
 }
 
-// Bark is an optional iOS push with a ringing critical level.
-type Bark struct {
-	URLFile string `yaml:"url_file"` // https://api.day.app/<key>, or a self-hosted server
-}
+// Bark configures Bark push notifications.
+type Bark struct{}
 
-// Healthchecks is where the bridge reports that it is healthy (a dead man's switch outside our infrastructure).
-type Healthchecks struct {
-	BridgeURLFile string `yaml:"bridge_url_file"`
-}
+// Healthchecks configures external dead-man's-switch heartbeat pings.
+type Healthchecks struct{}
 
-// Policy says how alerts of one severity are delivered and escalated. Zero durations turn off timed steps.
+// Policy defines how alerts of one severity are delivered and escalated.
 type Policy struct {
-	Channel         string   `yaml:"channel"` // app (Feishu card), webhook (group bot), notification_webhook, slack or none
-	Buzz            Duration `yaml:"buzz"`
-	Pushover        Duration `yaml:"pushover"`
-	Bark            Duration `yaml:"bark"`
-	InitialPushover bool     `yaml:"-"` // with automatic routing, Pushover alone receives critical alerts immediately
+	Channel         string   `json:"channel"` // app, webhook, notification_webhook, slack or none
+	Buzz            Duration `json:"buzz"`
+	Pushover        Duration `json:"pushover"`
+	Bark            Duration `json:"bark"`
+	InitialPushover bool     `json:"-"`
 }
 
-// Secrets are the credentials read from the *_file paths.
+// AgentSecret holds encrypted credentials for a single wake hook.
+type AgentSecret struct {
+	Secret  string            `json:"secret,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+}
+
+// Secrets holds all system credentials decrypted in memory from the encrypted settings bucket.
 type Secrets struct {
 	RulesToken                string
 	FeishuAppID               string
@@ -288,18 +229,18 @@ type Secrets struct {
 	PushoverToken             string
 	BarkURL                   string
 	HealthchecksBridgeURL     string
-	SSHHostKey                string // OpenSSH private keys
+	SSHHostKey                string
 	SSHCAKey                  string
-	StorageDSN                string // the PostgreSQL connection string
-	S3AccessKeyID             string // recordings in S3-compatible storage
+	S3AccessKeyID             string
 	S3SecretAccessKey         string
-	VictoriaMetricsPassword   string // basic auth to VictoriaMetrics, with victoriametrics.username
+	VictoriaMetricsPassword   string
+	AgentSecrets              map[string]AgentSecret
 }
 
-// Duration is a time.Duration written as "10m" in YAML.
+// Duration is a time.Duration marshalled as compact strings such as "10m" or "24h".
 type Duration time.Duration
 
-// D returns the time.Duration.
+// D returns the underlying time.Duration.
 func (d Duration) D() time.Duration { return time.Duration(d) }
 
 func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
@@ -313,7 +254,7 @@ func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
 
 func (d Duration) MarshalYAML() (any, error) { return d.String(), nil }
 
-// String writes the duration the way the configuration does: 26h rather than 26h0m0s.
+// String formats durations compactly: 26h rather than 26h0m0s.
 func (d Duration) String() string {
 	s := time.Duration(d).String()
 	if strings.HasSuffix(s, "m0s") {
@@ -325,10 +266,10 @@ func (d Duration) String() string {
 	return s
 }
 
-// MarshalJSON writes "26h", as in YAML.
+// MarshalJSON encodes the duration as a JSON string.
 func (d Duration) MarshalJSON() ([]byte, error) { return json.Marshal(d.String()) }
 
-// UnmarshalJSON reads "26h", as in YAML.
+// UnmarshalJSON parses a compact duration string.
 func (d *Duration) UnmarshalJSON(b []byte) error {
 	var s string
 	if err := json.Unmarshal(b, &s); err != nil {
@@ -342,49 +283,67 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// Load reads, defaults and validates the configuration at path and reads its secrets.
-func Load(path string) (*Config, error) {
-	b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
-	if err != nil {
-		return nil, err
+// Defaults returns a fresh Config populated with production defaults.
+func Defaults() Config {
+	var c Config
+	c.VictoriaMetrics.URL = "http://127.0.0.1:8428"
+	w := Duration(5 * time.Second)
+	c.Routing.Routes = []RouteRule{
+		{Match: map[string]string{"alertname": "MainlandPathDegraded|ServiceDegraded"}, GroupBy: []string{"alertname", "severity"}},
+		{Match: map[string]string{"alertname": "ServiceDown", "severity": "critical"}, GroupWait: &w},
 	}
-	return Parse(b)
+	c.Routing.Inhibit = []Inhibit{
+		{Source: map[string]string{"alertname": "ServiceDown"}, Target: map[string]string{"alertname": "ServiceDegraded|MainlandPathDegraded"}, Equal: []string{"service"}},
+		{Source: map[string]string{"severity": "critical"}, Target: map[string]string{"severity": "warning"}, Equal: []string{"alertname", "service"}},
+	}
+	c.defaults(Secrets{})
+	c.Escalation = nil
+	return c
 }
 
-// Parse is Load without reading the file; the secrets are still read from their files.
-func Parse(b []byte) (*Config, error) {
-	c := &Config{}
-	dec := yaml.NewDecoder(strings.NewReader(string(b)))
-	dec.KnownFields(true)
-	if err := dec.Decode(c); err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("configuration: %w", err)
-	}
-	c.defaults()
-	if err := c.validate(); err != nil {
+// Compile applies defaults, binds secrets, validates all invariants and prepares derived lookup structures.
+func Compile(c Config, sec Secrets) (*Config, error) {
+	out := c
+	out.Proxies = nil
+	out.OnCallByID = nil
+	out.Location = nil
+	out.Secrets = cloneSecrets(sec)
+	out.bindAgentSecrets()
+	out.defaults(out.Secrets)
+	if err := out.validate(); err != nil {
 		return nil, err
 	}
-	if err := c.readSecrets(); err != nil {
-		return nil, err
-	}
-	return c, nil
+	return &out, nil
 }
 
-func (c *Config) defaults() {
+func cloneSecrets(s Secrets) Secrets {
+	out := s
+	if s.AgentSecrets != nil {
+		out.AgentSecrets = make(map[string]AgentSecret, len(s.AgentSecrets))
+		for k, v := range s.AgentSecrets {
+			var hdrs map[string]string
+			if len(v.Headers) > 0 {
+				hdrs = make(map[string]string, len(v.Headers))
+				for hk, hv := range v.Headers {
+					hdrs[hk] = hv
+				}
+			}
+			out.AgentSecrets[k] = AgentSecret{Secret: v.Secret, Headers: hdrs}
+		}
+	}
+	return out
+}
+
+func (c *Config) defaults(sec Secrets) {
 	set := func(s *string, v string) {
 		if *s == "" {
 			*s = v
 		}
 	}
-	set(&c.Listen, ":17001")
-	set(&c.DataDir, "/var/lib/beacon")
-	set(&c.CatalogDir, "/etc/beacon/catalog")
-	set(&c.Gateway.TargetsDir, "/etc/beacon/targets")
-	set(&c.Gateway.Listen, ":17006")
-	set(&c.Gateway.ModulesFile, strings.TrimSuffix(c.Gateway.TargetsDir, "/")+"/modules.yml")
-	set(&c.SSH.Listen, ":17002")
 	if c.SSH.Keep == 0 {
 		c.SSH.Keep = Duration(180 * 24 * time.Hour)
 	}
+	set(&c.SSH.Recordings, "dir")
 	if c.Routing.GroupBy == nil {
 		c.Routing.GroupBy = []string{"alertname", "service"}
 	}
@@ -397,15 +356,26 @@ func (c *Config) defaults() {
 	if c.Routing.ResolveTimeout == 0 {
 		c.Routing.ResolveTimeout = Duration(5 * time.Minute)
 	}
-	set(&c.Storage.Driver, "sqlite")
-	if c.HA.Name == "" && c.HA.Enabled {
-		c.HA.Name = "beacon"
+	if c.Routing.Routes == nil {
+		c.Routing.Routes = []RouteRule{}
 	}
-	if c.HA.Renew == 0 {
-		c.HA.Renew = Duration(5 * time.Second)
+	if c.Routing.Inhibit == nil {
+		c.Routing.Inhibit = []Inhibit{}
 	}
-	if c.HA.Expire == 0 {
-		c.HA.Expire = Duration(15 * time.Second)
+	if c.TrustedProxies == nil {
+		c.TrustedProxies = []string{}
+	}
+	if c.SSH.SourceAddresses == nil {
+		c.SSH.SourceAddresses = []string{}
+	}
+	if c.Credentials.AllowedHosts == nil {
+		c.Credentials.AllowedHosts = []string{}
+	}
+	if c.Feishu.OnCall == nil {
+		c.Feishu.OnCall = []OnCaller{}
+	}
+	if c.Agents == nil {
+		c.Agents = []Agent{}
 	}
 	if c.Storage.Audit.CheckpointInterval == 0 {
 		c.Storage.Audit.CheckpointInterval = Duration(24 * time.Hour)
@@ -439,26 +409,25 @@ func (c *Config) defaults() {
 	}
 	c.agentDefaults()
 	if c.Escalation == nil {
-		// Choose the best chat channel, or notify critical alerts through Pushover alone.
 		ch := "none"
 		switch {
-		case c.Feishu.AppIDFile != "":
+		case sec.FeishuAppID != "" && sec.FeishuAppSecret != "":
 			ch = "app"
-		case c.Feishu.WebhookURLFile != "":
+		case sec.FeishuWebhookURL != "":
 			ch = "webhook"
-		case c.NotificationWebhook.configured():
+		case sec.NotificationWebhookURL != "" && sec.NotificationWebhookSecret != "":
 			ch = NotificationWebhookChannel
-		case c.Slack.WebhookURLFile != "":
+		case sec.SlackWebhookURL != "":
 			ch = SlackChannel
 		}
 		crit, info := Policy{Channel: ch}, Policy{Channel: ch}
 		if ch == "app" {
 			crit.Buzz = Duration(10 * time.Minute)
-			if c.Feishu.WebhookURLFile != "" {
-				info.Channel = "webhook" // low-severity alerts need no app quota
+			if sec.FeishuWebhookURL != "" {
+				info.Channel = "webhook"
 			}
 		}
-		if c.Pushover.TokenFile != "" {
+		if sec.PushoverToken != "" && sec.PushoverUserKey != "" {
 			crit.Pushover = Duration(15 * time.Minute)
 			crit.InitialPushover = ch == "none"
 		}
@@ -469,10 +438,8 @@ func (c *Config) defaults() {
 func (c *Config) validate() error {
 	var errs []error
 	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+	sec := c.Secrets
 
-	if _, _, err := net.SplitHostPort(c.Listen); err != nil {
-		bad("listen %q is not an address such as :17001", c.Listen)
-	}
 	if c.PublicURL != "" {
 		if u, err := url.Parse(c.PublicURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 			bad("public_url %q is not an http(s) URL", c.PublicURL)
@@ -505,40 +472,20 @@ func (c *Config) validate() error {
 	}
 	c.Location = loc
 
-	if c.SSH.CAKeyFile != "" {
-		if _, _, err := net.SplitHostPort(c.SSH.Listen); err != nil {
-			bad("ssh.listen %q is not an address such as :17002", c.SSH.Listen)
+	if c.SSH.PublicAddress != "" {
+		if _, _, err := net.SplitHostPort(c.SSH.PublicAddress); err != nil {
+			bad("ssh.public_address %q is not host:port", c.SSH.PublicAddress)
 		}
-		if c.SSH.HostKeyFile == "" {
-			bad("ssh.host_key_file is needed with ssh.ca_key_file: it is the channel's own host key")
+	}
+	for _, a := range c.SSH.SourceAddresses {
+		if _, err := netip.ParsePrefix(a); err != nil {
+			bad("ssh.source_addresses: %q is not a CIDR range such as 203.0.113.7/32", a)
 		}
-		if c.SSH.PublicAddress != "" {
-			if _, _, err := net.SplitHostPort(c.SSH.PublicAddress); err != nil {
-				bad("ssh.public_address %q is not host:port", c.SSH.PublicAddress)
-			}
-		}
-		for _, a := range c.SSH.SourceAddresses {
-			if _, err := netip.ParsePrefix(a); err != nil {
-				bad("ssh.source_addresses: %q is not a CIDR range such as 203.0.113.7/32", a)
-			}
-		}
-		if c.SSH.Keep.D() < 24*time.Hour {
-			bad("ssh.keep is at least 24h")
-		}
+	}
+	if c.SSH.Keep.D() < 24*time.Hour {
+		bad("ssh.keep is at least 24h")
 	}
 
-	switch c.Storage.Driver {
-	case "sqlite":
-	case "postgres":
-		if c.Storage.DSNFile == "" {
-			bad("storage.dsn_file is required with storage.driver postgres")
-		}
-		if t := c.Storage.Postgres.StatementTimeout.D(); t < 0 {
-			bad("storage.postgres.statement_timeout cannot be negative")
-		}
-	default:
-		bad("storage.driver %q: sqlite or postgres", c.Storage.Driver)
-	}
 	if t := c.Storage.Audit.CheckpointInterval.D(); t < time.Minute {
 		bad("storage.audit.checkpoint_interval is at least 1m")
 	}
@@ -547,20 +494,6 @@ func (c *Config) validate() error {
 	}
 	if c.Storage.IncidentRetention.D() < 0 {
 		bad("storage.incident_retention cannot be negative")
-	}
-	if c.HA.Enabled {
-		if c.Storage.Driver != "postgres" {
-			bad("ha.enabled needs storage.driver postgres: the lease lives in the PostgreSQL database, and SQLite's file belongs to one process")
-		}
-		if c.HA.Expire.D() <= c.HA.Renew.D() {
-			bad("ha.expire must outlast ha.renew, or the lease expires between renewals")
-		}
-	}
-	if c.Credentials.Enabled && (c.Credentials.KeyFile == "" || len(c.Credentials.AllowedHosts) == 0) {
-		bad("credentials.enabled requires credentials.key_file and at least one credentials.allowed_hosts entry")
-	}
-	if c.Credentials.Enabled && c.HA.Enabled {
-		bad("credentials.enabled requires a single centre so one durable rollback anchor protects the credential policy")
 	}
 
 	sshRecording := c.SSH.Recordings
@@ -572,34 +505,30 @@ func (c *Config) validate() error {
 	}
 	if sshRecording == "s3" {
 		s3 := c.SSH.RecordingsS3
-		if s3.Endpoint == "" || s3.Bucket == "" || s3.AccessKeyIDFile == "" || s3.SecretAccessKeyFile == "" {
-			bad("ssh.recordings s3 needs ssh.recordings_s3.endpoint, bucket, access_key_id_file and secret_access_key_file")
+		if s3.Endpoint == "" || s3.Bucket == "" || sec.S3AccessKeyID == "" || sec.S3SecretAccessKey == "" {
+			bad("ssh.recordings s3 requires endpoint, bucket, access_key_id and secret_access_key")
 		}
 		if u, err := url.Parse(s3.Endpoint); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 			bad("ssh.recordings_s3.endpoint %q is not an http(s) URL such as https://s3.example.com", s3.Endpoint)
 		}
 	}
 
-	if c.Gateway.Listen != "" {
-		if _, _, err := net.SplitHostPort(c.Gateway.Listen); err != nil {
-			bad("gateway.listen %q is not an address such as :17006", c.Gateway.Listen)
-		}
-		if c.VictoriaMetrics.URL == "" {
-			bad("victoriametrics.url is required: the gateway writes there and the bridge reads from it")
-		}
-	}
-	if (c.VictoriaMetrics.Username == "") != (c.VictoriaMetrics.PasswordFile == "") {
-		bad("victoriametrics.username and victoriametrics.password_file go together: VictoriaMetrics' basic auth takes both")
+	if (c.VictoriaMetrics.Username == "") != (sec.VictoriaMetricsPassword == "") {
+		bad("victoriametrics.username and victoriametrics_password go together: basic auth requires both")
 	}
 	if strings.ContainsAny(c.VictoriaMetrics.Username, ":\r\n") {
 		bad("victoriametrics.username may not contain a colon or a line break")
 	}
-	if u, err := url.Parse(c.VictoriaMetrics.URL); c.VictoriaMetrics.URL != "" && (err != nil || u.User != nil) {
-		bad("victoriametrics.url is an http(s) address without credentials; put them in victoriametrics.username and password_file")
+	if c.VictoriaMetrics.URL != "" {
+		u, err := url.Parse(c.VictoriaMetrics.URL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+			bad("victoriametrics.url must be an http(s) address without embedded credentials")
+		}
 	}
-	if c.Rules.TokenFile == "" {
-		bad("rules.token_file is required: the rule engine authenticates its alerts with it")
+	if len(sec.RulesToken) > 0 && len(sec.RulesToken) < 24 {
+		bad("rules_token is too short; use at least 24 random characters")
 	}
+
 	checkLabels := func(what string, m map[string]string) {
 		for k, v := range m {
 			if _, err := regexp.Compile("^(?:" + v + ")$"); err != nil {
@@ -625,15 +554,15 @@ func (c *Config) validate() error {
 	}
 
 	f := c.Feishu
-	if f.AppIDFile != "" || f.AppSecretFile != "" {
-		if f.AppIDFile == "" || f.AppSecretFile == "" {
-			bad("feishu.app_id_file and feishu.app_secret_file go together")
+	if sec.FeishuAppID != "" || sec.FeishuAppSecret != "" {
+		if sec.FeishuAppID == "" || sec.FeishuAppSecret == "" {
+			bad("feishu app_id and app_secret go together")
 		}
 		if f.ChatID == "" {
-			bad("feishu.chat_id is required with the Feishu app: it is the group the alert cards go to")
+			bad("feishu.chat_id is required with the Feishu app: it names the group receiving alert cards")
 		}
 		if len(f.OnCall) == 0 {
-			bad("feishu.on_call needs at least one person: only they may act on cards, and they are buzzed")
+			bad("feishu.on_call needs at least one person: only they may act on cards and receive buzz escalations")
 		}
 	}
 	if f.Domain != "feishu" && f.Domain != "lark" {
@@ -642,11 +571,11 @@ func (c *Config) validate() error {
 	switch f.Callback {
 	case "websocket":
 	case "http":
-		if f.VerificationTokenFile == "" {
-			bad("feishu.callback http needs feishu.verification_token_file")
+		if sec.FeishuVerificationToken == "" {
+			bad("feishu.callback http requires feishu_verification_token")
 		}
-		if f.EncryptKeyFile == "" { // only encrypted callbacks are signed
-			bad("feishu.callback http needs feishu.encrypt_key_file: turn on encryption for the app's callbacks and write its Encrypt Key there")
+		if sec.FeishuEncryptKey == "" {
+			bad("feishu.callback http requires feishu_encrypt_key")
 		}
 	default:
 		bad("feishu.callback must be websocket or http, not %q", f.Callback)
@@ -660,15 +589,20 @@ func (c *Config) validate() error {
 			bad("feishu.on_call: %s is listed twice", p.OpenID)
 		}
 		if p.Name == "" {
-			bad("feishu.on_call: %s needs a name, shown on the cards", p.OpenID)
+			bad("feishu.on_call: %s needs a name", p.OpenID)
 		}
 		c.OnCallByID[p.OpenID] = p
 	}
 	if f.MonthlyBudget < 100 {
-		bad("feishu.monthly_budget %d is too small; it is the app's API calls per month", f.MonthlyBudget)
+		bad("feishu.monthly_budget %d is too small; minimum is 100 API calls per month", f.MonthlyBudget)
 	}
-	if (c.Pushover.UserKeyFile == "") != (c.Pushover.TokenFile == "") {
-		bad("pushover.user_key_file and pushover.token_file go together")
+	if sec.FeishuWebhookURL != "" {
+		if u, err := url.Parse(sec.FeishuWebhookURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			bad("feishu_webhook_url must be an http(s) URL")
+		}
+	}
+	if (sec.PushoverUserKey == "") != (sec.PushoverToken == "") {
+		bad("pushover user_key and token go together")
 	}
 	if c.Pushover.Retry.D() < 30*time.Second {
 		bad("pushover.retry must be at least 30s (a Pushover limit)")
@@ -676,8 +610,21 @@ func (c *Config) validate() error {
 	if c.Pushover.Expire.D() > 3*time.Hour {
 		bad("pushover.expire must be at most 3h (a Pushover limit)")
 	}
-	if w := c.NotificationWebhook; (w.URLFile == "") != (w.SecretFile == "") {
-		bad("notification_webhook.url_file and notification_webhook.secret_file go together")
+	if sec.BarkURL != "" {
+		if u, err := url.Parse(sec.BarkURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			bad("bark_url must be an http(s) URL")
+		}
+	}
+	if sec.HealthchecksBridgeURL != "" {
+		if u, err := url.Parse(sec.HealthchecksBridgeURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			bad("healthchecks_bridge_url must be an http(s) URL")
+		}
+	}
+	if err := c.validateNotificationWebhook(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.validateSlack(); err != nil {
+		errs = append(errs, err)
 	}
 	for sev, p := range c.Escalation {
 		if !slices.Contains(Severities, sev) {
@@ -685,20 +632,20 @@ func (c *Config) validate() error {
 		}
 		switch p.Channel {
 		case "app":
-			if f.AppIDFile == "" {
-				bad("escalation.%s uses the Feishu app, but feishu.app_id_file is not set", sev)
+			if sec.FeishuAppID == "" || sec.FeishuAppSecret == "" {
+				bad("escalation.%s uses the Feishu app, but Feishu app credentials are not configured", sev)
 			}
 		case "webhook":
-			if f.WebhookURLFile == "" {
-				bad("escalation.%s uses the group bot, but feishu.webhook_url_file is not set", sev)
+			if sec.FeishuWebhookURL == "" {
+				bad("escalation.%s uses the group bot, but feishu_webhook_url is not configured", sev)
 			}
 		case NotificationWebhookChannel:
-			if !c.NotificationWebhook.configured() {
+			if sec.NotificationWebhookURL == "" || sec.NotificationWebhookSecret == "" {
 				bad("escalation.%s uses the notification webhook, but notification_webhook is not configured", sev)
 			}
 		case SlackChannel:
-			if c.Slack.WebhookURLFile == "" {
-				bad("escalation.%s uses Slack, but slack.webhook_url_file is not set", sev)
+			if sec.SlackWebhookURL == "" {
+				bad("escalation.%s uses Slack, but slack_webhook_url is not configured", sev)
 			}
 		case "none":
 		default:
@@ -707,74 +654,27 @@ func (c *Config) validate() error {
 		if p.Buzz < 0 || p.Pushover < 0 || p.Bark < 0 {
 			bad("escalation.%s: durations cannot be negative", sev)
 		}
-		if p.Pushover > 0 && c.Pushover.TokenFile == "" {
-			bad("escalation.%s escalates to Pushover, but pushover is not configured", sev)
+		if p.Pushover > 0 && sec.PushoverToken == "" {
+			bad("escalation.%s escalates to Pushover, but Pushover is not configured", sev)
 		}
-		if p.Bark > 0 && c.Bark.URLFile == "" {
-			bad("escalation.%s escalates to Bark, but bark.url_file is not set", sev)
+		if p.Bark > 0 && sec.BarkURL == "" {
+			bad("escalation.%s escalates to Bark, but Bark is not configured", sev)
 		}
 		if p.Buzz > 0 && p.Channel != "app" {
-			bad("escalation.%s: buzz needs the Feishu app channel", sev)
+			bad("escalation.%s: buzz requires the Feishu app channel", sev)
 		}
 	}
 	if c.AckTTL.D() < 10*time.Minute {
 		bad("ack_ttl must be at least 10m")
 	}
 	if ttl := c.Pages.LinkTTL.D(); ttl < time.Hour || ttl > 366*24*time.Hour {
-		bad("pages.link_ttl is between 1h and 366 days (8784h)")
+		bad("pages.link_ttl must be between 1h and 366 days (8784h)")
 	}
 	errs = append(errs, c.validateAgents()...)
 	return errors.Join(errs...)
 }
 
-func (c *Config) readSecrets() error {
-	var errs []error
-	read := func(dst *string, path, what string) {
-		if path == "" {
-			return
-		}
-		b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", what, err))
-			return
-		}
-		*dst = strings.TrimSpace(string(b))
-		if *dst == "" {
-			errs = append(errs, fmt.Errorf("%s: %s is empty", what, path))
-		}
-	}
-	s := &c.Secrets
-	read(&s.RulesToken, c.Rules.TokenFile, "rules.token_file")
-	read(&s.StorageDSN, c.Storage.DSNFile, "storage.dsn_file")
-	read(&s.VictoriaMetricsPassword, c.VictoriaMetrics.PasswordFile, "victoriametrics.password_file")
-	if c.SSH.Recordings == "s3" {
-		read(&s.S3AccessKeyID, c.SSH.RecordingsS3.AccessKeyIDFile, "ssh.recordings_s3.access_key_id_file")
-		read(&s.S3SecretAccessKey, c.SSH.RecordingsS3.SecretAccessKeyFile, "ssh.recordings_s3.secret_access_key_file")
-	}
-	read(&s.FeishuAppID, c.Feishu.AppIDFile, "feishu.app_id_file")
-	read(&s.FeishuAppSecret, c.Feishu.AppSecretFile, "feishu.app_secret_file")
-	read(&s.FeishuVerificationToken, c.Feishu.VerificationTokenFile, "feishu.verification_token_file")
-	read(&s.FeishuEncryptKey, c.Feishu.EncryptKeyFile, "feishu.encrypt_key_file")
-	read(&s.FeishuWebhookURL, c.Feishu.WebhookURLFile, "feishu.webhook_url_file")
-	read(&s.FeishuWebhookSecret, c.Feishu.WebhookSecretFile, "feishu.webhook_secret_file")
-	errs = append(errs, c.readNotificationWebhookSecrets())
-	errs = append(errs, c.readSlackSecret())
-	read(&s.PushoverUserKey, c.Pushover.UserKeyFile, "pushover.user_key_file")
-	read(&s.PushoverToken, c.Pushover.TokenFile, "pushover.token_file")
-	read(&s.BarkURL, c.Bark.URLFile, "bark.url_file")
-	read(&s.HealthchecksBridgeURL, c.Healthchecks.BridgeURLFile, "healthchecks.bridge_url_file")
-	if c.SSH.CAKeyFile != "" {
-		read(&s.SSHHostKey, c.SSH.HostKeyFile, "ssh.host_key_file")
-		read(&s.SSHCAKey, c.SSH.CAKeyFile, "ssh.ca_key_file")
-	}
-	errs = append(errs, c.readAgentSecrets()...)
-	if len(s.RulesToken) > 0 && len(s.RulesToken) < 24 {
-		errs = append(errs, errors.New("rules.token_file: the token is too short; use at least 24 random characters"))
-	}
-	return errors.Join(errs...)
-}
-
-// Policy returns the delivery policy for a severity; unknown severities are treated as warning.
+// Policy returns the delivery policy for a severity; unknown severities fall back to warning.
 func (c *Config) Policy(severity string) Policy {
 	if p, ok := c.Escalation[severity]; ok {
 		return p

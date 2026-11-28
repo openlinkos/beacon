@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -20,25 +19,12 @@ import (
 	"github.com/openlinkos/beacon/internal/ctl"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/metrics"
+	"github.com/openlinkos/beacon/internal/notify"
 	"github.com/openlinkos/beacon/internal/s3"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
-
-// sshKeys parses the SSH channel's host key and certificate authority from their files.
-func sshKeys(cfg *config.Config) (host, ca ssh.Signer, err error) {
-	if host, err = ssh.ParsePrivateKey([]byte(cfg.Secrets.SSHHostKey)); err != nil {
-		return nil, nil, fmt.Errorf("ssh.host_key_file: %w (make one with ssh-keygen -t ed25519 -N '' -f FILE)", err)
-	}
-	if ca, err = ssh.ParsePrivateKey([]byte(cfg.Secrets.SSHCAKey)); err != nil {
-		return nil, nil, fmt.Errorf("ssh.ca_key_file: %w (make one with ssh-keygen -t ed25519 -N '' -f FILE)", err)
-	}
-	if string(host.PublicKey().Marshal()) == string(ca.PublicKey().Marshal()) {
-		return nil, nil, errors.New("ssh: the host key and the certificate authority must be different keys")
-	}
-	return host, ca, nil
-}
 
 // shellCommands reads, for the evidence and the timeline, the commands run at a shell's prompt from a
 // session's transcript, without their output.
@@ -56,27 +42,42 @@ func shellCommands(gate *sshgate.Gate) func(string) []bridge.ShellCommand {
 	}
 }
 
-// newGate builds the SSH channel when the configuration turns it on; nil otherwise. pages builds the
-// links to sessions' replays for the chat.
-func newGate(cfg *config.Config, st *store.Store, bot sshgate.Poster, pages *link.Pages, m *metrics.Metrics, log *slog.Logger) (*sshgate.Gate, error) {
-	if cfg.SSH.CAKeyFile == "" {
+// newGate builds the SSH channel using the database-stored Ed25519 host key and certificate authority;
+// returns nil when the SSH listener is disabled.
+func newGate(boot config.Bootstrap, cfg *config.Config, host, ca ssh.Signer, st *store.Store, bot *notify.GroupBot, pages *link.Pages, m *metrics.Metrics, log *slog.Logger) (*sshgate.Gate, error) {
+	if boot.SSHListen == "" || host == nil || ca == nil {
 		return nil, nil
-	}
-	host, ca, err := sshKeys(cfg)
-	if err != nil {
-		return nil, err
 	}
 	lang := i18n.ZH
 	if cfg.Language == "en" {
 		lang = i18n.EN
 	}
-	d := sshgate.Deps{Store: st, HostKey: host, CA: ca, SourceAddresses: cfg.SSH.SourceAddresses,
-		Dir: filepath.Join(cfg.DataDir, "recordings"), Keep: cfg.SSH.Keep.D(), Bot: bot, Lang: lang, Metrics: m, Log: log,
-		PublicAddress: cfg.SSH.PublicAddress, Pages: pages}
-	if cfg.SSH.Recordings == "s3" { // the bucket an HA pair shares; both read and write it
-		files, err := s3.NewStore(s3.Options{Endpoint: cfg.SSH.RecordingsS3.Endpoint, Region: cfg.SSH.RecordingsS3.Region,
-			Bucket: cfg.SSH.RecordingsS3.Bucket, AccessKeyID: cfg.Secrets.S3AccessKeyID, SecretAccessKey: cfg.Secrets.S3SecretAccessKey,
-			Dir: d.Dir, Log: log})
+	d := sshgate.Deps{
+		Store:           st,
+		HostKey:         host,
+		CA:              ca,
+		SourceAddresses: cfg.SSH.SourceAddresses,
+		Dir:             filepath.Join(boot.DataDir, "recordings"),
+		Keep:            cfg.SSH.Keep.D(),
+		Lang:            lang,
+		Metrics:         m,
+		Log:             log,
+		PublicAddress:   cfg.SSH.PublicAddress,
+		Pages:           pages,
+	}
+	if bot != nil {
+		d.Bot = bot
+	}
+	if cfg.SSH.Recordings == "s3" {
+		files, err := s3.NewStore(s3.Options{
+			Endpoint:        cfg.SSH.RecordingsS3.Endpoint,
+			Region:          cfg.SSH.RecordingsS3.Region,
+			Bucket:          cfg.SSH.RecordingsS3.Bucket,
+			AccessKeyID:     cfg.Secrets.S3AccessKeyID,
+			SecretAccessKey: cfg.Secrets.S3SecretAccessKey,
+			Dir:             d.Dir,
+			Log:             log,
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -245,7 +246,7 @@ func machine(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		if !st.Enabled {
-			fmt.Fprintln(stderr, "the SSH channel is off: set ssh.ca_key_file and ssh.host_key_file in the configuration")
+			fmt.Fprintln(stderr, "the SSH channel is off: start beacon serve without -ssh-listen off")
 			return 1
 		}
 		fmt.Fprintln(stdout, st.TrustedUserCAKey)

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-9740eb5a
+sourceHash: sha256-63ec6f7f
 ---
 
 # 命令行
@@ -22,9 +22,8 @@ docker exec beacon beacon token list
 
 | 命令 | 作用 |
 | --- | --- |
-| `serve` | 运行服务：控制台、API 与 MCP、路由器与桥、网关和 SSH 通道。取 `-config`（默认 `/etc/beacon/config.yaml`）。它指名的目录、目标和模块文件在首次启动时导入数据库，SIGHUP 时再导入一次。见 [config.yaml](config.md) |
-| `check-config` | 校验配置文件、它指名的文件和数据库里的配置，不启动。取 `-config` |
-| `config` | 数据库里的配置：[import、export、history、revert](#beacon-config) |
+| `serve` | 运行服务：控制台、API 与 MCP、路由器与桥、网关和 SSH 通道。接受 `-data-dir`（默认 `/var/lib/beacon`）、`-listen`（`:17001`）、`-gateway-listen`（`:17006` 或 `off`）、`-ssh-listen`（`:17002` 或 `off`）、`-storage`（`sqlite` 或 `postgres`）、`-postgres-dsn-file`、`-ha`、`-ha-name` 和 `-ha-id`。所有运行参数均保存在数据库中（见[系统设置](config.md)） |
+| `config` | 数据库里的监控配置与规则令牌：[import、export、history、revert、rules-token](#beacon-config) |
 | `setup` | 打印建立第一个成员（所有者）的一次性链接，30 分钟内有效 |
 | `user` | 成员：[list、invite、disable、enable、role、machines、reset](#beacon-setup-user-agent) |
 | `agent` | 某个成员名下的 Agent：[add、list、machines、remove](#beacon-setup-user-agent) |
@@ -50,6 +49,7 @@ docker exec beacon beacon token list
 | `export` DIR | | 把配置按同样布局写到该目录，并删除配置里已不存在的文件 |
 | `history` | `-limit` | 变更列表：版本、时间、谁、途径、动作、备注。`-limit`（默认 20）定条数 |
 | `revert` VERSION | `-note` | 回到 `history` 里的某个版本 |
+| `rules-token` | `-rotate` | 在标准输出打印规则引擎的 bearer 令牌，或用 `-rotate` 生成并保存新令牌 |
 
 ### beacon setup, user, agent
 
@@ -125,6 +125,7 @@ docker exec beacon beacon token list
 | `probe` NAME | `-rotate` | 检测点的令牌，带推送结果和拉取检测任务的 scope |
 | `host` NAME | `-rotate` | 主机的令牌，推送它自己的指标 |
 | `heartbeat` NAME | `-rotate` | 任务的令牌，推送心跳 |
+| `rules` NAME | `-rotate` | 带 `alerts:send` 的规则发送方令牌 |
 
 `-rotate` 替换已注册机器的令牌。新令牌、旧令牌的作废和审计条目一起写入：审计日志写不进去时什么都不变，旧令牌继续有效。
 
@@ -138,13 +139,13 @@ docker exec beacon beacon token list
 
 ### beacon audit、storage {#beacon-audit-storage}
 
-**`beacon audit`** 与 **`beacon storage`** 直接读数据库文件，不需要服务，也不加锁，服务运行时也能用。都接受 `-config`：
+**`beacon audit`** 与 **`beacon storage`** 直接读数据库，不需要服务，也不加锁，服务运行时也能用。均接受 `-data-dir`、`-storage` 和 `-postgres-dsn-file`：
 
 | 子命令 | 参数 | 作用 |
 | --- | --- | --- |
 | `audit verify` | `-from-seq` | 校验审计日志的哈希链——从覆盖 `-from-seq` 的检查点起，或校验现存的全部——链在哪里断就报哪里（退出码 1），否则报告校验了多少条 |
 | `storage check` | | 数据库的健康：所用后端自己的检查（SQLite 的一致性检查，或 PostgreSQL 上读全部表）、每个桶各存了多少、审计链的校验 |
-| `storage migrate` | `-to` | 把 SQLite 数据库搬进 `storage.dsn_file` 指定的 PostgreSQL，一个事务搬完，提交前核对数量。一条创世记录记下导入。SQLite 文件保留，并继续服务，直到配置把驱动改成 postgres。回滚就是把驱动留在 sqlite（搬完后写进 PostgreSQL 的数据不在 SQLite 文件里）。目前 `-to postgres` 是唯一目的地。先停服务，步骤见[跑在 PostgreSQL 上](../self-hosting/postgres.md) |
+| `storage migrate` | `-to`、`-postgres-dsn-file` | 把 SQLite 数据库搬进 `-postgres-dsn-file` 指定的 PostgreSQL，一个事务搬完，提交前核对数量。一条创世记录记下导入。SQLite 文件保留，直到 `beacon serve` 以 `-storage postgres` 启动。回滚就是把 `-storage` 留在 `sqlite`（搬完后写进 PostgreSQL 的数据不在 SQLite 文件里）。目前 `-to postgres` 是唯一目的地。先停服务，步骤见[跑在 PostgreSQL 上](../self-hosting/postgres.md) |
 
 **`beacon drill`** —— 演练一次故障（[演练一次故障](../guide/drills.md)）：
 
@@ -195,6 +196,8 @@ docker exec beacon beacon token list
 | `-agent-token-file` | Agent 已有的凭据文件 |
 | `-reporter` | 钩子配置中 `token:` 后面的令牌名 |
 | `-report-token-file` | 接收程序独立的 `alerts:report` 令牌文件 |
+| `-hook` | 可选，派发前检查中心上已加载的钩子名称 |
+| `-chat` | 可选，指定 `-hook` 时核对预期的严重告警群聊渠道 |
 
 凭据或机器检查未通过时，命令退出码为 1。接着用签名演练验收钩子投递和实际执行。
 

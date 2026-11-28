@@ -13,7 +13,8 @@ import (
 // exerciseAssignment accepts one unambiguous configured target in this location's assignment.
 // Labels and credentials from a sample or an alert cannot select a target.
 func (g *gateway) exerciseAssignment(cat *catalog.Catalog, location catalog.Location) exercise.Target {
-	if g.ExerciseTarget == "" || g.Targets == nil {
+	exerciseTarget := g.exerciseTarget()
+	if exerciseTarget == "" || g.Targets == nil {
 		return exercise.Target{}
 	}
 	locations := make([]string, 0, len(cat.Locations))
@@ -23,7 +24,7 @@ func (g *gateway) exerciseAssignment(cat *catalog.Catalog, location catalog.Loca
 	var target exercise.Target
 	for _, group := range g.Targets().For(location.ID, location.Region, locations) {
 		for _, instance := range group.Targets {
-			if instance != g.ExerciseTarget {
+			if instance != exerciseTarget {
 				continue
 			}
 			if target.URL != "" {

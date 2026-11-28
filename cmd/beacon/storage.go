@@ -1,10 +1,5 @@
 package main
 
-// The storage itself: where it lives (the storage section of the configuration), the checks the
-// command line runs against the database — the audit chain's verification and the database's
-// health, both opening read-only so they work while the service runs — and the move from SQLite to
-// PostgreSQL.
-
 import (
 	"errors"
 	"flag"
@@ -20,53 +15,40 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// storagePath is the SQLite database the configuration names, or the default beside the data
-// directory's other files.
-func storagePath(cfg *config.Config) string {
-	if cfg.Storage.Path != "" {
-		return cfg.Storage.Path
+func storagePath(b config.Bootstrap) string {
+	if b.StoragePath != "" {
+		return b.StoragePath
 	}
-	return filepath.Join(cfg.DataDir, "beacon.db")
+	return filepath.Join(b.DataDir, "beacon.db")
 }
 
-// storeOptions is how the service opens the database: the storage section of the configuration
-// over the plan's defaults.
-func storeOptions(cfg *config.Config) store.Options {
+func storeOptions(b config.Bootstrap) store.Options {
 	return store.Options{
-		Driver:             cfg.Storage.Driver,
-		Path:               storagePath(cfg),
-		JournalMode:        cfg.Storage.SQLite.JournalMode,
-		Synchronous:        cfg.Storage.SQLite.Synchronous,
-		DSN:                cfg.Secrets.StorageDSN,
-		PoolSize:           cfg.Storage.Postgres.PoolSize,
-		StatementTimeout:   cfg.Storage.Postgres.StatementTimeout.D(),
-		BusyTimeout:        cfg.Storage.SQLite.BusyTimeout.D(),
-		CheckpointInterval: cfg.Storage.Audit.CheckpointInterval.D(),
-		Retention:          cfg.Storage.Audit.Retention.D(),
+		Driver: b.StorageDriver,
+		Path:   storagePath(b),
+		DSN:    b.PostgresDSN,
 	}
 }
 
-// openRead opens the database for the checks: read-only, so the service may be running; a missing
-// database or one left mid-write by a killed service says so rather than pretending.
-func openRead(stderr io.Writer, cfg *config.Config) (*store.Store, bool) {
-	if cfg.Storage.Driver == "postgres" {
-		st, err := store.OpenReadWith(storeOptions(cfg))
+func openRead(stderr io.Writer, b config.Bootstrap) (*store.Store, bool) {
+	if b.StorageDriver == "postgres" {
+		st, err := store.OpenReadWith(storeOptions(b))
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return nil, false
 		}
 		return st, true
 	}
-	path := storagePath(cfg)
+	path := storagePath(b)
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		if _, err := os.Stat(filepath.Join(cfg.DataDir, "status.db")); err == nil {
+		if _, err := os.Stat(filepath.Join(b.DataDir, "status.db")); err == nil {
 			fmt.Fprintf(stderr, "no SQL database at %s yet; the service migrates the bbolt file there when it next starts\n", path)
 		} else {
 			fmt.Fprintf(stderr, "no database at %s\n", path)
 		}
 		return nil, false
 	}
-	st, err := store.OpenReadWith(store.Options{Path: path, Retention: cfg.Storage.Audit.Retention.D()})
+	st, err := store.OpenReadWith(store.Options{Path: path})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return nil, false
@@ -74,10 +56,8 @@ func openRead(stderr io.Writer, cfg *config.Config) (*store.Store, bool) {
 	return st, true
 }
 
-const auditUsage = "audit verify [-from-seq N]"
+const auditUsage = "audit verify [-data-dir DIR] [-from-seq N]"
 
-// auditCmd verifies the audit log's hash chain: from the checkpoint at -from-seq, or over
-// everything still present (anchored at the checkpoint that covers it).
 func auditCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "verify" {
 		fmt.Fprintln(stderr, auditUsage)
@@ -85,22 +65,22 @@ func auditCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	fs := flag.NewFlagSet("audit verify", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	cfgPath := fs.String("config", defaultConfig, "configuration file")
+	boot := config.ParseStorageFlags(fs)
 	from := fs.Uint64("from-seq", 0, "verify from the checkpoint covering this record (default: all)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}
-	cfg, err := config.Load(*cfgPath)
-	if err != nil {
+	if err := boot.FinalizeStorage(); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	st, ok := openRead(stderr, cfg)
+	st, ok := openRead(stderr, *boot)
 	if !ok {
 		return 1
 	}
 	defer func() { _ = st.Close() }()
 	var res store.Result
+	var err error
 	if *from > 0 {
 		res, err = st.VerifyAuditSince(*from)
 	} else {
@@ -123,10 +103,8 @@ func auditCmd(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-const storageUsage = "storage check\n       beacon storage migrate --to postgres [-config FILE]"
+const storageUsage = "storage check [-data-dir DIR]\n       beacon storage migrate -to postgres [-data-dir DIR] -postgres-dsn-file FILE"
 
-// storageCmd checks the database's health (the backend's own check, what the buckets hold, and the
-// audit chain's verification) or moves a SQLite database into PostgreSQL.
 func storageCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "migrate" {
 		return storageMigrate(args[1:], stdout, stderr)
@@ -137,16 +115,15 @@ func storageCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	fs := flag.NewFlagSet("storage check", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	cfgPath := fs.String("config", defaultConfig, "configuration file")
+	boot := config.ParseStorageFlags(fs)
 	if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 		return 2
 	}
-	cfg, err := config.Load(*cfgPath)
-	if err != nil {
+	if err := boot.FinalizeStorage(); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	st, ok := openRead(stderr, cfg)
+	st, ok := openRead(stderr, *boot)
 	if !ok {
 		return 1
 	}
@@ -204,14 +181,10 @@ func storageCmd(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// storageMigrate copies the SQLite database the configuration names into the PostgreSQL database
-// its storage.dsn_file names, in one transaction with the counts checked before it commits
-// (docs/self-hosting/postgres.md). The SQLite file stays as it is, and keeps serving until the
-// configuration names PostgreSQL as the driver.
 func storageMigrate(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("storage migrate", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	cfgPath := fs.String("config", defaultConfig, "configuration file")
+	boot := config.ParseStorageFlags(fs)
 	to := fs.String("to", "", "postgres: the driver to move into")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		fmt.Fprintln(stderr, storageUsage)
@@ -221,20 +194,13 @@ func storageMigrate(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, storageUsage)
 		return 2
 	}
-	cfg, err := config.Load(*cfgPath)
-	if err != nil {
+	boot.StorageDriver = "postgres"
+	if err := boot.FinalizeStorage(); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	if cfg.Storage.DSNFile == "" {
-		fmt.Fprintln(stderr, "storage.dsn_file names the PostgreSQL database to move into; it is read from a file, never the configuration")
-		return 1
-	}
-	// the source is the SQLite database the configuration names, whatever driver is set: a
-	// deployment switches its driver only after the move
-	src := storeOptions(cfg)
-	src.Driver = "sqlite"
-	dst := storeOptions(cfg)
+	src := store.Options{Driver: "sqlite", Path: storagePath(*boot)}
+	dst := storeOptions(*boot)
 	dst.Driver = "postgres"
 	done, err := store.MigrateToPostgres(src, dst)
 	if err != nil {
@@ -274,7 +240,7 @@ func storageMigrate(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "moved %s into %s: %d entries across the buckets, the audit log %s\n",
 		src.Path, db.Where(), buckets, what)
-	fmt.Fprintln(stdout, "the SQLite file is kept as it is; set storage.driver: postgres to serve from PostgreSQL, and roll back by leaving it at sqlite")
+	fmt.Fprintln(stdout, "the SQLite file is kept as it is; start beacon serve with -storage postgres -postgres-dsn-file FILE")
 	return 0
 }
 

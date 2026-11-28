@@ -98,7 +98,8 @@ func (b *Bridge) wakeWebhooks() {
 // sendWebhooks starts at most one notice per group. Taking only the head preserves the order of
 // firing and recovery, and sending outside mu leaves the alert and agent paths free to proceed.
 func (b *Bridge) sendWebhooks(ctx context.Context, work *sync.WaitGroup) {
-	if (b.d.NotificationWebhook == nil && b.d.Slack == nil) || ctx.Err() != nil {
+	rt := b.rt()
+	if (rt.NotificationWebhook == nil && rt.Slack == nil) || ctx.Err() != nil {
 		return
 	}
 	b.mu.Lock()

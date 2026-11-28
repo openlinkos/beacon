@@ -72,7 +72,6 @@ archives:
       - LICENSE
       - README.md
       - README.zh-CN.md
-      - config.example.yaml
   - id: probe
     ids: [probe]
     formats: [tar.gz]

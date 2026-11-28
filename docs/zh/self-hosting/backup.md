@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-9bb17de3
+sourceHash: sha256-72e1ddc9
 ---
 
 # 备份与恢复
@@ -14,10 +14,10 @@ sourceHash: sha256-9bb17de3
 
 | 东西 | 位置 | 丢了会怎样 |
 | --- | --- | --- |
-| Beacon 的状态 | `beacon-data` 卷，`beacon` 容器内的 `/var/lib/beacon`：`beacon.db`（一个 SQLite 数据库，运行时旁边有 `-wal` 和 `-shm` 文件）和 `recordings/`（会话的录像 asciicast v3 与文字稿，按天一个目录） | 账号、Agent 和令牌；目录、检测目标和模块（在数据库里，不只是那几个文件）；告警组和备注；审计日志；会话索引；录像 |
+| Beacon 的状态 | `beacon-data` 卷，`beacon` 容器内的 `/var/lib/beacon`：`master.key`（用于加密数据库系统设置、SSH 密钥与团队凭据的 32 字节主密钥）、`beacon.db`（一个 SQLite 数据库，运行时旁边有 `-wal` 和 `-shm` 文件）和 `recordings/`（会话的录像 asciicast v3 与文字稿，按天一个目录） | 账号、Agent 和令牌；运行时系统设置与 SSH 密钥；目录、检测目标和模块（在数据库里，不只是那几个文件）；告警组和备注；审计日志；会话索引；录像 |
 | 指标 | `victoriametrics-data` 卷，`beacon-victoriametrics` 容器内的 `/storage`；保留 400 天 | 状态页 90 天历史条背后的数据，证据里的检测窗口 |
 | 证书 | `caddy-data` 卷 | 不要紧：Caddy 会再向 Let's Encrypt 申请 |
-| 部署 | `/opt/beacon`：`.env`、`config.yaml`、`secrets/`、`catalog/`、`targets/`、`rules/` | 你的配置，SSH 通道的密钥 |
+| 部署 | `/opt/beacon`：`.env`、`secrets/`、`catalog/`、`targets/`、`rules/` | `.env` 域名配置、规则引擎令牌副本与本地规则 |
 | 团队凭据策略 | 状态数据库中的加密记录，以及 Beacon 数据目录的 `team-credentials/epochs` | 验证当前策略所需的防回滚记录。将最新版本另存一份受保护的独立副本 |
 
 当 `ssh.recordings` 设为 `s3` 时，备份共享存储桶和每个中心的本地状态。等待上传的已封存证据位于原中心的 `recordings/` 目录。重启后，Beacon 会继续上传已封存的文件。旧版遗留且没有封存标记的文件，在会话保留期内仍可在原中心读取。
@@ -43,13 +43,13 @@ Beacon 运行期间一直打开并锁着 `beacon.db`。在它底下拷出来的�
    docker compose stop beacon &&
    sudo docker run --rm --volumes-from beacon -v /opt/beacon-backups:/backup alpine \
      sh -c 'cd /var/lib/beacon || exit 1
-       set -- beacon.db*
+       set -- master.key beacon.db*
        if [ -d recordings ]; then set -- "$@" recordings; fi
        if [ -f team-credentials/epochs ]; then set -- "$@" team-credentials/epochs; fi
        tar -czf /backup/beacon-$(date +%F).tgz "$@"'
    ```
 
-   启用[团队凭据库](../guide/team-credentials.md)后，在受保护的独立存储中保留最新且已验证的 `team-credentials/epochs`。每次凭据策略变更经确认后都更新这份独立副本，撤销授权也一样，无需等到下次数据库备份。另行备份 `credentials.key_file` 所指的密钥文件。
+   存储[团队凭据](../guide/team-credentials.md)后，在受保护的独立存储中保留最新且已验证的 `team-credentials/epochs`。每次凭据策略变更经确认后都更新这份独立副本，撤销授权也一样，无需等到下次数据库备份。同时妥善保护好 `master.key`（使用 `BEACON_MASTER_KEY_FILE` 时另行离线备份）。
 
 2. **备份指标**，同样的做法。拷多久取决于数据有多大：这是大头。
 
@@ -113,9 +113,9 @@ Beacon 运行期间一直打开并锁着 `beacon.db`。在它底下拷出来的�
        sync'
    ```
 
-   如果找不到最新且可靠的防回滚记录，或没有匹配的数据库，在启动 Beacon 前先在 `config.yaml` 的 `credentials` 下设置 `enabled: false`。监控和 SSH 可以继续运行。恢复上游服务的访问令牌后再重新授权。使用 PostgreSQL 的单中心部署除了数据库备份，也需要独立留存的防回滚记录和外部密钥。
+   如果找不到最新且可靠的防回滚记录，或没有匹配的数据库，Beacon 仍会正常启动监控与 SSH 通道，同时将团队凭据库置于安全保护模式（返回 `503 credential.unavailable`）。恢复上游服务的访问令牌后再重新授权。使用 PostgreSQL 的单中心部署除了数据库备份，也需要一并保存 `master.key` 与独立留存的防回滚记录。
 
-   **启动 Beacon。** 先恢复独立的防回滚记录及其匹配的状态，或确保团队凭据库已停用。
+   **启动 Beacon。** 先恢复 `master.key`、独立的防回滚记录及其匹配的状态。
 
    ```bash
    docker compose up -d

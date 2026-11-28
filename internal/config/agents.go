@@ -4,57 +4,43 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 )
 
-// Agent is a hook that wakes an agent. When an alert group it matches is first notified, Beacon calls
-// it with the group's id and where to fetch the evidence; with Resolved, it calls again when the group
-// resolves. Beacon only wakes the agent: what to make of the alert is the agent's business.
-//
-// Kind webhook POSTs a JSON payload to URL, signed with HMAC-SHA256 under the secret in SecretFile
-// (header X-Beacon-Signature: sha256=<hex>), and/or with the headers in HeadersFile, for a receiver
-// that checks a secret of its own (Authorization: Bearer …, X-Webhook-Secret: …). Kind github
-// dispatches Workflow in Repository at Ref (workflow_dispatch) with the token in TokenFile, passing
-// the inputs alert (the group id) and event.
-//
-// ResolvedAfter is how long the call for a resolved group waits (a minute unless set; 0 sends it at
-// once), so that the agent's earlier run can leave its closing note before the agent hears of the end.
+// Agent is a wake trigger called when a matching alert group fires (and optionally when it resolves).
+// Beacon sends a signed webhook payload or dispatches a GitHub workflow; credentials stay encrypted in
+// the database and never appear in Config's JSON representation.
 type Agent struct {
-	Name          string    `yaml:"name"`
-	Kind          string    `yaml:"kind"`           // webhook or github
-	Severities    []string  `yaml:"severities"`     // default [critical]
-	Service       string    `yaml:"service"`        // a regular expression over the whole service; empty matches any
-	Resolved      bool      `yaml:"resolved"`       // also call when the group resolves
-	ResolvedAfter *Duration `yaml:"resolved_after"` // default 1m, at most 5m; nil (in code) sends at once
-	Reporter      string    `yaml:"reporter"`       // optional agent:NAME or token:NAME allowed to report runs
+	Name          string    `json:"name"`
+	Kind          string    `json:"kind"`                     // webhook or github
+	Severities    []string  `json:"severities"`               // default [critical]
+	Service       string    `json:"service,omitempty"`        // regular expression over whole service; empty matches any
+	Resolved      bool      `json:"resolved,omitempty"`       // also call when the group resolves
+	ResolvedAfter *Duration `json:"resolved_after,omitempty"` // default 1m, at most 5m; nil sends at once
+	Reporter      string    `json:"reporter,omitempty"`       // optional agent:NAME or token:NAME allowed to report runs
 
-	URL         string `yaml:"url"`          // webhook
-	SecretFile  string `yaml:"secret_file"`  // webhook: the signing secret
-	HeadersFile string `yaml:"headers_file"` // webhook: "Name: value" lines sent with every call (the receiver's own secret)
+	URL string `json:"url,omitempty"` // webhook
 
-	Repository string `yaml:"repository"` // github: owner/name
-	Workflow   string `yaml:"workflow"`   // github: the workflow's file name (oncall.yml) or id
-	Ref        string `yaml:"ref"`        // github: default main
-	TokenFile  string `yaml:"token_file"` // github: a token that may dispatch the workflow (actions: write)
-	API        string `yaml:"api"`        // github: default https://api.github.com (GitHub Enterprise, tests)
+	Repository string `json:"repository,omitempty"` // github: owner/name
+	Workflow   string `json:"workflow,omitempty"`   // github: workflow file name (oncall.yml) or id
+	Ref        string `json:"ref,omitempty"`        // github: default main
+	API        string `json:"api,omitempty"`        // github: default https://api.github.com
 
-	Secret    string            `yaml:"-"` // read from secret_file or token_file
-	Headers   map[string]string `yaml:"-"` // read from headers_file
-	ServiceRe *regexp.Regexp    `yaml:"-"`
+	Secret    string            `json:"-"`
+	Headers   map[string]string `json:"-"`
+	ServiceRe *regexp.Regexp    `json:"-"`
 }
 
-// DefaultResolvedAfter and MaxResolvedAfter bound how long a resolved call waits. The most a call can
-// then take, with its retries, stays under the ten minutes after which receivers refuse a delivery.
+// DefaultResolvedAfter and MaxResolvedAfter bound how long a resolved call waits.
 const (
 	DefaultResolvedAfter = time.Minute
 	MaxResolvedAfter     = 5 * time.Minute
 )
 
-// ResolvedWait is how long the call for a resolved group waits before it goes out.
+// ResolvedWait returns how long the call for a resolved group waits before being sent.
 func (a Agent) ResolvedWait() time.Duration {
 	if a.ResolvedAfter == nil {
 		return 0
@@ -62,19 +48,19 @@ func (a Agent) ResolvedWait() time.Duration {
 	return a.ResolvedAfter.D()
 }
 
-// headerNameRe is an HTTP field name (RFC 9110 token).
 var headerNameRe = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
 
 var reporterRe = regexp.MustCompile(`^(agent:[a-z0-9][a-z0-9._-]{1,39}|token:[a-z0-9][a-z0-9._-]{0,62})$`)
 
-// reservedHeaders are set by Beacon itself and cannot come from headers_file.
 var reservedHeaders = []string{"content-type", "content-length", "host", "user-agent", "x-beacon-signature", "x-beacon-event", "x-beacon-delivery"}
 
-// parseHeaders reads a headers_file: one "Name: value" per line, blank lines and lines starting with
-// # ignored.
-func parseHeaders(b []byte) (map[string]string, error) {
+// ParseHeaders parses multi-line "Name: value" custom headers, ignoring blank lines and # comments.
+func ParseHeaders(raw string) (map[string]string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
 	h := map[string]string{}
-	for n, line := range strings.Split(string(b), "\n") {
+	for n, line := range strings.Split(raw, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -99,9 +85,32 @@ func parseHeaders(b []byte) (map[string]string, error) {
 	return h, nil
 }
 
-// Changes are the change events (deployments, Flux reconciliations) the gateway takes, kept for Keep.
+// ValidateHeadersMap checks a map of custom webhook headers without echoing secret values in errors.
+func ValidateHeadersMap(in map[string]string) (map[string]string, error) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		name, value := strings.TrimSpace(k), strings.TrimSpace(v)
+		switch {
+		case !headerNameRe.MatchString(name):
+			return nil, fmt.Errorf("header %q is not a valid HTTP field name", name)
+		case value == "":
+			return nil, fmt.Errorf("header %s has no value", name)
+		case strings.ContainsFunc(value, func(r rune) bool { return r < 0x20 || r == 0x7f }):
+			return nil, fmt.Errorf("header %s has a control character in its value", name)
+		case slices.Contains(reservedHeaders, strings.ToLower(name)):
+			return nil, fmt.Errorf("header %s is set by Beacon itself", name)
+		}
+		out[name] = value
+	}
+	return out, nil
+}
+
+// Changes configures retention for deployment and Flux change events received by the gateway.
 type Changes struct {
-	Keep Duration `yaml:"keep"`
+	Keep Duration `json:"keep"`
 }
 
 var (
@@ -109,6 +118,23 @@ var (
 	repositoryRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 	workflowRe   = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,200}$`)
 )
+
+func (c *Config) bindAgentSecrets() {
+	for i := range c.Agents {
+		a := &c.Agents[i]
+		if as, ok := c.Secrets.AgentSecrets[a.Name]; ok {
+			if a.Secret == "" {
+				a.Secret = as.Secret
+			}
+			if len(a.Headers) == 0 && len(as.Headers) > 0 {
+				a.Headers = make(map[string]string, len(as.Headers))
+				for k, v := range as.Headers {
+					a.Headers[k] = v
+				}
+			}
+		}
+	}
+}
 
 func (c *Config) agentDefaults() {
 	if c.Changes.Keep == 0 {
@@ -146,7 +172,7 @@ func (c *Config) validateAgents() []error {
 		bad("changes.keep is at least 24h")
 	}
 	if len(c.Agents) > 0 && c.PublicURL == "" {
-		bad("agents need public_url: the hooks tell agents where to fetch the evidence")
+		bad("agents need public_url: hooks tell agents where to fetch the evidence")
 	}
 	seen := map[string]bool{}
 	for i := range c.Agents {
@@ -184,12 +210,21 @@ func (c *Config) validateAgents() []error {
 			if !httpURL(a.URL) {
 				bad("%s.url %q is not an http(s) URL", what, a.URL)
 			}
-			if a.SecretFile == "" && a.HeadersFile == "" {
-				bad("%s: secret_file or headers_file is required, so the agent can tell Beacon's calls from a forgery: "+
-					"secret_file signs each call (X-Beacon-Signature), headers_file carries the receiver's own secret", what)
+			if a.Secret == "" && len(a.Headers) == 0 {
+				bad("%s: a signing secret or custom headers are required so the receiver can authenticate Beacon's calls", what)
 			}
-			if a.Repository != "" || a.Workflow != "" || a.TokenFile != "" {
-				bad("%s: repository, workflow and token_file are for kind github", what)
+			if a.Secret != "" && len(a.Secret) < 24 {
+				bad("%s.secret: the signing secret is too short; use at least 24 random characters", what)
+			}
+			if len(a.Headers) > 0 {
+				if hdrs, err := ValidateHeadersMap(a.Headers); err != nil {
+					bad("%s.headers: %v", what, err)
+				} else {
+					a.Headers = hdrs
+				}
+			}
+			if a.Repository != "" || a.Workflow != "" {
+				bad("%s: repository and workflow are for kind github", what)
 			}
 		case "github":
 			if !repositoryRe.MatchString(a.Repository) {
@@ -198,53 +233,17 @@ func (c *Config) validateAgents() []error {
 			if !workflowRe.MatchString(a.Workflow) {
 				bad("%s.workflow %q is not a workflow file name (such as oncall.yml) or id", what, a.Workflow)
 			}
-			if a.TokenFile == "" {
-				bad("%s.token_file is required: a token that may dispatch the workflow", what)
+			if strings.TrimSpace(a.Secret) == "" {
+				bad("%s.secret is required: a GitHub token that may dispatch the workflow", what)
 			}
 			if !httpURL(a.API) {
 				bad("%s.api %q is not an http(s) URL", what, a.API)
 			}
-			if a.URL != "" || a.SecretFile != "" || a.HeadersFile != "" {
-				bad("%s: url, secret_file and headers_file are for kind webhook", what)
+			if a.URL != "" || len(a.Headers) > 0 {
+				bad("%s: url and headers are for kind webhook", what)
 			}
 		default:
 			bad("%s.kind must be webhook or github, not %q", what, a.Kind)
-		}
-	}
-	return errs
-}
-
-func (c *Config) readAgentSecrets() []error {
-	var errs []error
-	for i := range c.Agents {
-		a := &c.Agents[i]
-		path, what := a.SecretFile, "agents."+a.Name+".secret_file"
-		if a.Kind == "github" {
-			path, what = a.TokenFile, "agents."+a.Name+".token_file"
-		}
-		if a.Kind == "webhook" && a.HeadersFile != "" {
-			hwhat := "agents." + a.Name + ".headers_file"
-			b, err := os.ReadFile(a.HeadersFile)
-			if err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", hwhat, err))
-			} else if a.Headers, err = parseHeaders(b); err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", hwhat, err))
-			}
-		}
-		if path == "" {
-			continue
-		}
-		b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", what, err))
-			continue
-		}
-		a.Secret = strings.TrimSpace(string(b))
-		switch {
-		case a.Secret == "":
-			errs = append(errs, fmt.Errorf("%s: %s is empty", what, path))
-		case a.Kind == "webhook" && len(a.Secret) < 24:
-			errs = append(errs, errors.New(what+": the secret is too short; use at least 24 random characters"))
 		}
 	}
 	return errs

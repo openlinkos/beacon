@@ -30,6 +30,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/api"
@@ -88,6 +89,7 @@ type Server struct {
 
 	Store                 *store.Store
 	Config                *configdb.Service
+	Settings              *config.Manager
 	Credentials           *secrets.Service
 	CredentialsConfigured bool
 	Hooks                 []config.Agent
@@ -101,16 +103,78 @@ type Server struct {
 
 	// OAuth is Beacon's authorization server for MCP clients (package oauth); nil leaves /oauth/authorize out.
 	OAuth *oauth.Server
+
+	live *atomic.Pointer[webRuntime]
+}
+
+type webRuntime struct {
+	lang     i18n.Lang
+	location *time.Location
+	hooks    []config.Agent
+	branding config.Branding
+}
+
+const langCookie = "beacon-lang"
+
+// UpdateSettings updates the web server's live language, timezone, wake hooks and branding without restarting.
+func (s *Server) UpdateSettings(lang i18n.Lang, loc *time.Location, hooks []config.Agent, branding config.Branding) {
+	if s.live == nil {
+		return
+	}
+	s.live.Store(&webRuntime{
+		lang:     lang,
+		location: loc,
+		hooks:    slices.Clone(hooks),
+		branding: branding,
+	})
+}
+
+func (s *Server) runtime() webRuntime {
+	if s.live != nil {
+		if rt := s.live.Load(); rt != nil {
+			return *rt
+		}
+	}
+	return webRuntime{
+		lang:     s.Lang,
+		location: s.Location,
+		hooks:    s.Hooks,
+		branding: s.Branding,
+	}
+}
+
+// forRequest returns a shallow request-scoped view of Server with live settings and any browser language preference applied.
+func (s *Server) forRequest(r *http.Request) *Server {
+	rt := s.runtime()
+	cp := *s
+	cp.Lang = rt.lang
+	cp.Location = rt.location
+	cp.Hooks = rt.hooks
+	cp.Branding = rt.branding
+	if r != nil {
+		if c, err := r.Cookie(langCookie); err == nil {
+			switch c.Value {
+			case "zh":
+				cp.Lang = i18n.ZH
+			case "en":
+				cp.Lang = i18n.EN
+			}
+		}
+	}
+	return &cp
 }
 
 // Register adds the pages' routes to mux: GET / is public (home.go), the console is under /console, and
 // the paths the console had before it moved there send people on to their new place.
 func (s *Server) Register(mux *http.ServeMux) {
+	if s != nil && s.live == nil {
+		s.live = new(atomic.Pointer[webRuntime])
+	}
 	mux.HandleFunc("GET /{$}", s.home)
 	mux.HandleFunc("GET "+link.AlertPath("{id}"), s.workspaceEntry(s.alert))
 	mux.HandleFunc("GET "+link.IncidentPath("{id}", "{episode}"), s.workspaceEntry(s.alert))
 	mux.HandleFunc("GET "+link.SessionPath("{id}"), s.workspaceEntry(s.session))
-	mux.HandleFunc("GET "+workspacePageRoot+"/sessions/{id}", workspacePage(s.session))
+	mux.HandleFunc("GET "+workspacePageRoot+"/sessions/{id}", s.workspacePage(s.session))
 	mux.HandleFunc("GET "+link.RecordingPath("{id}"), s.recording)
 	mux.HandleFunc("GET /static/{file}", s.static)
 	mux.HandleFunc("GET /static/ol/{file}", s.static)

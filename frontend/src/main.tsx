@@ -2,27 +2,34 @@ import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Label, WorkspaceSession } from './api'
-import { ViewPage } from './admin-pages'
+import { mutate } from './api'
+import { AuditView, SettingsView } from './admin-view'
 import { Alerts } from './alerts'
 import { CapabilitiesHub } from './capabilities-page'
-import { CommandPalette, Signal } from './components'
+import { CommandPalette, Empty, Signal } from './components'
 import { BeaconMark, Icon } from './icons'
+import { CredentialsView, MembersView } from './identity-view'
 import { Incident } from './incident'
-import { base, Link, useLocation, workspaceHref } from './navigation'
+import { MachineDetailView, MachinesView, SessionDetailView, SessionsView, SSHKeysView } from './machines-view'
+import { MonitorDetailView, MonitorsView } from './monitoring-view'
+import { base, Link, navigate, useLocation, workspaceHref } from './navigation'
 import { Overview } from './overview'
+import { PublicAuthPage } from './public-auth'
 import { useResource } from './resources'
+import { StatusPageDetailView, StatusPagesView } from './status-view'
+import { TerminalPage } from './terminal-page'
 import { useTheme } from './theme'
 import type { ThemeMode } from './theme'
 import './styles.css'
 
 const publicFallbackLabels: Record<string, string> = {
   failed: 'Request failed',
-  loadError: 'The workspace could not load this page.',
-  loading: 'Loading workspace',
-  backHome: 'Back to home',
-  signInHeadline: 'Human & AI operations infrastructure',
-  signInTagline: 'Multi-location consensus probing, short-lived SSH certificates with replay, and a native MCP server you control.',
-  highlightProbe: 'Multi-location consensus',
+  loadError: 'Failed to load data',
+  loading: 'Loading...',
+  backHome: 'Public status',
+  signInHeadline: 'Operations infrastructure for people and AI agents',
+  signInTagline: 'Unified monitoring, SSH jump host, credential custody and full audit.',
+  highlightProbe: 'Multi-location probing',
   highlightSSH: '5-min SSH certificates',
   highlightMCP: 'Native MCP + OAuth 2.1',
 }
@@ -53,8 +60,18 @@ function ThemeToggle({ t }: { t: Label }) {
   )
 }
 
-function Frame({ session, href, t, children }: {
-  session: WorkspaceSession; href: string; t: Label; children: ReactNode
+function Frame({
+  session,
+  href,
+  onToggleLanguage,
+  t,
+  children,
+}: {
+  session: WorkspaceSession
+  href: string
+  onToggleLanguage: () => void
+  t: Label
+  children: ReactNode
 }) {
   const menu = useRef<HTMLElement>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -115,7 +132,11 @@ function Frame({ session, href, t, children }: {
                   >
                     <Icon name={item.Icon || 'chevron-right'} size="sm" />
                     <span className="nav-item-label">{item.Label}</span>
-                    {item.Count && <span className="nav-count" data-tone={item.Key === 'alerts' ? 'danger' : ''}>{item.Count}</span>}
+                    {item.Count && (
+                      <span className="nav-count" data-tone={item.Key === 'alerts' ? 'danger' : ''}>
+                        {item.Count}
+                      </span>
+                    )}
                   </Link>
                 )
               })}
@@ -124,15 +145,13 @@ function Frame({ session, href, t, children }: {
         </nav>
 
         <div className="sidebar-footer">
-          {session.sshChannel?.Text && (
-            <Link className="channel-pill" href={session.sshChannel.Href} onClick={closeMenu}>
-              <Signal tone={session.sshChannel.Tone} pulse={session.sshChannel.Tone === 'success'}>
-                {session.sshChannel.Text}
-              </Signal>
-            </Link>
-          )}
           <div className="account-card">
-            <Link className="account-identity" href="/console/account" aria-label={t('account')} onClick={closeMenu}>
+            <Link
+              className="account-identity"
+              href="/workspace/members?tab=account"
+              aria-label={t('tabMyAccount')}
+              onClick={closeMenu}
+            >
               <span className="account-avatar" aria-hidden="true">{initial}</span>
               <span className="account-copy">
                 <strong>{session.name}</strong>
@@ -147,7 +166,18 @@ function Frame({ session, href, t, children }: {
             </form>
           </div>
           <div className="sidebar-meta">
-            <ThemeToggle t={t} />
+            <div className="sidebar-controls">
+              <ThemeToggle t={t} />
+              <button
+                type="button"
+                className="lang-btn"
+                title={t('language')}
+                aria-label={t('language')}
+                onClick={onToggleLanguage}
+              >
+                {t('langSwitch')}
+              </button>
+            </div>
             <div className="sidebar-links">
               <a href={session.homeHref} title={t('publicHome')} aria-label={t('publicHome')}><Icon name="home" size="xs" /></a>
               <a href={session.docs} target="_blank" rel="noopener" title={t('docs')} aria-label={t('docs')}><Icon name="book-open" size="xs" /></a>
@@ -164,6 +194,11 @@ function Frame({ session, href, t, children }: {
             </button>
             <Link className="mobile-brand" href={base}><BeaconMark /><span>Beacon</span></Link>
             <span className="topbar-crumb">{activeLabel}</span>
+            {session.sshPaused && (
+              <Link href="/workspace/machines">
+                <Signal tone="danger">{t('sshPausedBanner')}</Signal>
+              </Link>
+            )}
           </div>
           <div className="topbar-right">
             <button className="jump-trigger" type="button" onClick={() => setPaletteOpen(true)}>
@@ -171,7 +206,7 @@ function Frame({ session, href, t, children }: {
               <span>{t('quickJump')}</span>
               <kbd>⌘K</kbd>
             </button>
-            <Link className="topbar-chip" href="/workspace/capabilities">
+            <Link className="topbar-chip" href="/workspace/members?tab=mcp">
               <Icon name="layers" size="xs" />
               <span>{t('mcpHub')}</span>
             </Link>
@@ -201,13 +236,103 @@ function Frame({ session, href, t, children }: {
   )
 }
 
+function renderWorkspaceRoute(
+  route: string,
+  search: string,
+  hash: string,
+  session: WorkspaceSession,
+  onSessionChange: () => void,
+  t: Label,
+): ReactNode {
+  if (route === '') return <Overview key={session.language} t={t} />
+  if (route === 'alerts') return <Alerts key={session.language + search} query={search} csrf={session.csrf} t={t} />
+  if (/^alerts\/[^/]+(?:\/episodes\/[^/]+)?$/.test(route)) {
+    return <Incident key={session.language + route} path={'/' + route + search} hash={hash} t={t} csrf={session.csrf} />
+  }
+  if (route === 'monitors') return <MonitorsView key={session.language} query={search} csrf={session.csrf} t={t} />
+  if (route.startsWith('monitors/')) {
+    const svc = decodeURIComponent(route.slice('monitors/'.length))
+    return <MonitorDetailView key={session.language + svc} service={svc} csrf={session.csrf} t={t} />
+  }
+  if (route === 'status-pages') return <StatusPagesView key={session.language} query={search} csrf={session.csrf} t={t} />
+  if (route.startsWith('status-pages/')) {
+    const pg = decodeURIComponent(route.slice('status-pages/'.length))
+    return <StatusPageDetailView key={session.language + pg} name={pg} csrf={session.csrf} t={t} />
+  }
+  if (route === 'machines') return <MachinesView key={session.language + search} query={search} csrf={session.csrf} t={t} />
+  const termMatch = /^machines\/([^/]+)\/terminal$/.exec(route)
+  if (termMatch) {
+    const mach = decodeURIComponent(termMatch[1])
+    return <TerminalPage key={mach} machine={mach} csrf={session.csrf} t={t} />
+  }
+  if (route.startsWith('machines/')) {
+    const mach = decodeURIComponent(route.slice('machines/'.length).replace(/\/history$/, ''))
+    return <MachineDetailView key={session.language + mach} name={mach} csrf={session.csrf} t={t} />
+  }
+  if (route === 'sessions') return <SessionsView key={session.language + search} query={search} t={t} />
+  if (route.startsWith('sessions/')) {
+    const sid = decodeURIComponent(route.slice('sessions/'.length))
+    return <SessionDetailView key={session.language + sid} id={sid} csrf={session.csrf} t={t} />
+  }
+  if (route === 'ssh-keys') return <SSHKeysView key={session.language} csrf={session.csrf} t={t} />
+  if (route === 'members' || route.startsWith('members/')) {
+    return (
+      <MembersView
+        key={session.language}
+        query={search}
+        session={session}
+        csrf={session.csrf}
+        onSessionChange={onSessionChange}
+        t={t}
+      />
+    )
+  }
+  if (route === 'credentials' || route.startsWith('credentials/')) {
+    return <CredentialsView key={session.language} query={search} csrf={session.csrf} t={t} />
+  }
+  if (route === 'audit') return <AuditView key={session.language + search} query={search} csrf={session.csrf} t={t} />
+  if (route === 'settings') {
+    return (
+      <SettingsView
+        key={session.language}
+        query={search}
+        csrf={session.csrf}
+        onSessionChange={onSessionChange}
+        t={t}
+      />
+    )
+  }
+  if (route === 'capabilities') return <CapabilitiesHub key={session.language} session={session} t={t} />
+  return <Empty icon="search">{t('noMatches')}</Empty>
+}
+
 function App() {
   const url = new URL(useLocation())
-  const resource = useResource<WorkspaceSession>('/session')
+  const [sessionRev, setSessionRev] = useState(0)
+  const resource = useResource<WorkspaceSession>('/session', sessionRev)
   const session = resource.data
   const route = url.pathname.slice(base.length).replace(/\/$/, '')
   const publicEntry = ['sign-in', 'setup', 'join', 'reset'].includes(route)
   const signIn = '/workspace/sign-in?next=' + encodeURIComponent(url.pathname + url.search + url.hash)
+
+  // Redirect legacy /workspace/<old-route> paths to unified destinations
+  useEffect(() => {
+    const legacyMap: Record<string, string> = {
+      people: '/workspace/members',
+      agents: '/workspace/members',
+      tokens: '/workspace/members?tab=tokens',
+      account: '/workspace/members?tab=account',
+      silences: '/workspace/alerts?tab=silences',
+      'incident-outcomes': '/workspace/alerts?tab=history',
+      'incident-episodes': '/workspace/alerts?tab=history',
+      changes: '/workspace/audit?tab=changes',
+      config: '/workspace/audit?tab=versions',
+      hooks: '/workspace/settings?tab=notify',
+    }
+    if (legacyMap[route]) {
+      navigate(legacyMap[route], true)
+    }
+  }, [route])
 
   useEffect(() => {
     if (session) document.documentElement.lang = session.language
@@ -219,13 +344,11 @@ function App() {
 
   if (publicEntry) {
     return (
-      <ViewPage
+      <PublicAuthPage
         key={url.pathname + url.search}
         route={route}
         search={url.search}
-        hash={url.hash}
-        csrf=""
-        t={key => session?.labels[key] ?? publicFallbackLabels[key] ?? ''}
+        t={key => session?.labels[key] ?? publicFallbackLabels[key] ?? key}
       />
     )
   }
@@ -236,7 +359,6 @@ function App() {
         <div className="auth-card" role="alert">
           <div className="auth-brand-inline"><BeaconMark /><span>Beacon</span></div>
           <h1>Connection interrupted</h1>
-          <p>The workspace could not connect to Beacon.</p>
           <a className="button primary" href={signIn}>Sign in</a>
         </div>
       </main>
@@ -252,14 +374,22 @@ function App() {
   }
 
   const t: Label = key => session.labels[key] ?? key
-  const incident = /^alerts\/[^/]+(?:\/episodes\/[^/]+)?$/.test(route)
+
+  async function toggleLanguage() {
+    if (!session) return
+    const nextLang = session.language === 'zh' ? 'en' : 'zh'
+    await mutate('POST', '/preferences/language', session.csrf, { language: nextLang })
+    setSessionRev(n => n + 1)
+  }
+
   return (
-    <Frame session={session} href={url.pathname} t={t}>
-      {route === '' ? <Overview t={t} />
-        : route === 'capabilities' ? <CapabilitiesHub session={session} t={t} />
-        : route === 'alerts' ? <Alerts query={url.search} t={t} />
-        : incident ? <Incident key={route} path={'/' + route + url.search} hash={url.hash} t={t} csrf={session.csrf} />
-        : <ViewPage key={url.pathname + url.search} route={route} search={url.search} hash={url.hash} csrf={session.csrf} t={t} />}
+    <Frame
+      session={session}
+      href={url.pathname}
+      onToggleLanguage={() => void toggleLanguage()}
+      t={t}
+    >
+      {renderWorkspaceRoute(route, url.search, url.hash, session, () => setSessionRev(n => n + 1), t)}
     </Frame>
   )
 }

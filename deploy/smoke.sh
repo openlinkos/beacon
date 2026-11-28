@@ -100,9 +100,6 @@ printf '127.0.0.1 %s %s\n' "$status_host" "$metrics_host" | sudo tee -a /etc/hos
 sed -i '/^{$\(STATUS_HOST\|METRICS_HOST\)} {/a\	tls internal' Caddyfile
 # Keep the probes entirely on the runner and keep the other shipped probe targets.
 sed -i 's#https://example.com/#https://status.example.com/healthz#' targets/all-web.yaml
-if [[ "$version" != v0.3.0-rc.44 ]]; then
-  sed -i '/^gateway:$/a\  exercise_target: https://status.example.com/drill/healthz' config.yaml
-fi
 sudo env STATUS_HOST="$status_host" METRICS_HOST="$metrics_host" ACME_EMAIL=ops@ci.invalid ./install.sh
 docker exec beacon beacon version | grep -F "beacon ${version#v} ("
 docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/caddy.crt"
@@ -114,6 +111,19 @@ printf 'Reference centre ready after %ss\n' "$((SECONDS - start))"
 
 umask 077
 beacon() { docker exec beacon beacon "$@"; }
+settings_token=$(beacon token create smoke-settings -scopes accounts:write,config:write)
+printf '::add-mask::%s\n' "$settings_token"
+update_settings() {
+  local jq_prog=$1 secrets_json=${2:-null} current body
+  current=$(curl -fsS -H "Authorization: Bearer $settings_token" "$status_url/api/v1/settings")
+  body=$(jq -nc --argjson cur "$current" --argjson sec "$secrets_json" \
+    "(\$cur.settings | $jq_prog) as \$next | {if_version: \$cur.version, settings: \$next} + (if \$sec == null then {} else {secrets: \$sec} end)")
+  curl -fsS -X PUT -H "Authorization: Bearer $settings_token" -H 'Content-Type: application/json' \
+    --data "$body" "$status_url/api/v1/settings" >/dev/null
+}
+if [[ "$version" != v0.3.0-rc.44 ]]; then
+  update_settings ".gateway.exercise_target = \"$status_url/drill/healthz\""
+fi
 beacon enroll probe edge-1 > "$work/edge-1.token"
 sudo sh probe/install.sh -gateway "$metrics_url" -token-file "$work/edge-1.token"
 /opt/beacon-probe/bin/beacon-probe version | grep -F "${version#v} ("
@@ -178,26 +188,8 @@ else
   printf 'The pinned harness %s predates Agent run reporting.\n' "$version"
 fi
 openssl rand -hex 32 > "$work/hook-secret"
-sudo install -o 65532 -g 65532 -m 0400 "$work/hook-secret" secrets/smoke-hook-secret
-openssl rand -hex 32 > "$work/credential-key"
-sudo install -o 65532 -g 65532 -m 0400 "$work/credential-key" secrets/smoke-credential-key
-cat >> config.yaml <<YAML
-
-credentials:
-  enabled: true
-  key_file: /etc/beacon/secrets/smoke-credential-key
-  allowed_hosts: ['127.0.0.1:1']
-
-agents:
-  - name: smoke-oncall
-    kind: webhook
-    url: http://$host:22301/beacon
-    secret_file: /etc/beacon/secrets/smoke-hook-secret
-    service: drill
-YAML
-if [[ "$smoke_agent_reports" == true ]]; then
-  printf '    reporter: "token:%s"\n' "$reporter_name" >> config.yaml
-fi
+hook_secret_val=$(cat "$work/hook-secret")
+printf '::add-mask::%s\n' "$hook_secret_val"
 "$work/beacon-oncall" -listen "$host:22301" -secret-file "$work/hook-secret" -log-dir "$work/hook-logs" \
   "${report_args[@]}" \
   -run "jq -ce 'select(.event == \"firing\" and .alert.labels.alertname == \"ServiceDown\")' > '$work/hook.tmp' && mv '$work/hook.tmp' '$work/hook.json' && if test -f '$work/fail-agent'; then exit 79; fi" \
@@ -217,8 +209,12 @@ if [[ $(sed -n 's/^ *HTTP\/[0-9.]* \([0-9]*\).*/\1/p' <<< "$hook_rejection" | ta
 fi
 test ! -e "$work/hook.json"
 printf 'Private on-call harness rejected a bad signature from the Beacon network (HTTP 401).\n'
-beacon check-config -config /etc/beacon/config.yaml
-docker compose restart beacon
+hook_reporter_json='""'
+if [[ "$smoke_agent_reports" == true ]]; then
+  hook_reporter_json="\"token:$reporter_name\""
+fi
+hook_secrets_json=$(jq -nc --arg s "$hook_secret_val" '{agent_secrets: {"smoke-oncall": {secret: $s}}}')
+update_settings ".credentials.allowed_hosts = [\"127.0.0.1:1\"] | .agents = [{name: \"smoke-oncall\", kind: \"webhook\", severities: [\"critical\"], service: \"drill\", url: \"http://$host:22301/beacon\", reporter: $hook_reporter_json}]" "$hook_secrets_json"
 centre_health() { curl -fsS "$status_url/healthz" >/dev/null; }
 wait_for 'Reference centre is ready with its on-call hook' 45 centre_health
 if [[ "$smoke_agent_reports" == true ]]; then
@@ -257,7 +253,7 @@ if [[ ! -x /usr/sbin/sshd ]]; then
   sudo apt-get -y -qq install openssh-server
 fi
 ssh-keygen -q -t ed25519 -N '' -f "$work/target_key"
-ca_public_key=$(sudo ssh-keygen -y -f secrets/ssh-ca-key)
+ca_public_key=$(beacon machine ca)
 printf '%s\n' "$ca_public_key" > "$work/ca.pub"
 sudo install -m 0644 "$work/ca.pub" /etc/ssh/beacon-reference-ca.pub
 sudo install -d -m 0755 /run/sshd
@@ -511,7 +507,7 @@ docker compose stop beacon
 docker run --rm --volumes-from beacon:ro -v "$work/archive:/backup" -v "$work/anchor:/anchor" alpine \
   sh -ec 'umask 077
     cd /var/lib/beacon
-    set -- beacon.db*
+    set -- master.key beacon.db*
     if [ -d recordings ]; then set -- "$@" recordings; fi
     test -s team-credentials/epochs
     cp team-credentials/epochs /anchor/team-credential-epochs
@@ -526,10 +522,11 @@ recovery_volume=$(docker volume create "$volume_name")
 docker run --rm -v "$recovery_volume:/var/lib/beacon" -v "$work/archive:/backup:ro" alpine \
   sh -ec 'test -z "$(ls -A /var/lib/beacon)"
     tar -C /var/lib/beacon --exclude=team-credentials/epochs -xzf /backup/beacon.tgz
+    test -s /var/lib/beacon/master.key
     test -s /var/lib/beacon/beacon.db
     test -d /var/lib/beacon/recordings
     test ! -e /var/lib/beacon/team-credentials/epochs
-    chown 65532:65532 /var/lib/beacon
+    chown -R 65532:65532 /var/lib/beacon
     chmod 0700 /var/lib/beacon'
 cat > "$work/recovery.compose.yml" <<YAML
 volumes:
@@ -604,18 +601,8 @@ smoke_phone_receiver "$host" 22302 "$work" > "$work/phone.log" 2>&1 &
 phone_pid=$!
 phone_health() { curl -fsS --noproxy '*' "http://$host:22302/healthz" >/dev/null; }
 wait_for 'The isolated phone receiver is listening' 15 phone_health
-printf 'http://%s:22302/bark\n' "$host" > "$work/bark-url"
-sudo install -o 65532 -g 65532 -m 0400 "$work/bark-url" secrets/smoke-bark-url
-cat >> config.yaml <<'YAML'
-
-bark:
-  url_file: /etc/beacon/secrets/smoke-bark-url
-
-escalation:
-  critical: {channel: none, bark: 20s}
-YAML
-beacon check-config -config /etc/beacon/config.yaml
-restore_compose restart beacon
+bark_secrets_json=$(jq -nc --arg u "http://$host:22302/bark" '{bark_url: $u}')
+update_settings '.escalation.critical = {channel: "none", buzz: "0s", pushover: "0s", bark: "20s"}' "$bark_secrets_json"
 wait_for 'The restored centre is ready for the failed-Agent drill' 45 centre_health
 test "$(curl -fsS -o /dev/null -w '%{http_code}' "$status_url/drill/healthz")" = 200
 wait_for 'Both probes see a healthy service before the failed-Agent drill' 90 probes 1

@@ -33,7 +33,7 @@ type echoer struct {
 }
 
 func (e *echoer) line(r store.SessionRecord) string {
-	lang := e.g.d.Lang
+	lang := e.g.lang()
 	cmd := short(r.Command, 120)
 	switch r.Kind {
 	case "exec":
@@ -70,22 +70,22 @@ func (e *echoer) line(r store.SessionRecord) string {
 // add queues the line for a finished session, with the link to its replay when there is one.
 func (e *echoer) add(r store.SessionRecord) {
 	line := e.line(r)
-	if line == "" || e.g.d.Bot == nil {
+	if line == "" || e.g.bot() == nil {
 		return
 	}
 	if u := e.g.sessionSignIn(r.ID); u != "" {
 		if r.RecordingState == store.EvidenceComplete || r.RecordingState == store.EvidenceTruncated ||
 			(r.RecordingState == "" && r.Recording != "") {
-			line += " " + i18n.T(e.g.d.Lang, "Replay: %s", u)
+			line += " " + i18n.T(e.g.lang(), "Replay: %s", u)
 		} else {
-			line += " " + i18n.T(e.g.d.Lang, "Session") + " " + u
+			line += " " + i18n.T(e.g.lang(), "Session") + " " + u
 		}
 	}
 	e.queue(r.Agent, r.Machine, line)
 }
 
 func (e *echoer) queue(actor, machine, line string) {
-	if e.g.d.Bot == nil {
+	if e.g.bot() == nil {
 		return
 	}
 	now := e.g.now()
@@ -118,7 +118,7 @@ func (e *echoer) flush(ctx context.Context, all bool) {
 	}
 	e.mu.Unlock()
 	sort.Slice(due, func(i, j int) bool { return due[i].first.Before(due[j].first) })
-	lang := e.g.d.Lang
+	lang := e.g.lang()
 	for _, b := range due {
 		var sb strings.Builder
 		sb.WriteString(i18n.T(lang, "%s on %s:", b.agent, b.machine))

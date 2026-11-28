@@ -3,7 +3,9 @@ package bridge
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
@@ -129,9 +131,100 @@ func (b *Bridge) RenewToken(ctx context.Context, p store.Principal, via string) 
 	case err != nil:
 		return Renewed{}, err
 	}
-	b.echo(ctx, b.t("Token %s renewed itself; expires %s", t.Name, t.Expires.In(b.d.Config.Location).Format(time.DateOnly)))
+	loc := b.loc()
+	b.echo(ctx, b.t("Token %s renewed itself; expires %s", t.Name, t.Expires.In(loc).Format(time.DateOnly)))
 	p.Expires = t.Expires
 	return Renewed{Token: b.credentialView(p, t, via), Secret: secret, OldValidUntil: t.OldUntil}, nil
+}
+
+func (b *Bridge) loc() *time.Location {
+	if cfg := b.rt().Config; cfg != nil && cfg.Location != nil {
+		return cfg.Location
+	}
+	return time.UTC
+}
+
+var enrollKinds = map[string]string{
+	"probe":     "probe:write",
+	"host":      "host:write",
+	"heartbeat": "heartbeat:write",
+	"rules":     "alerts:send",
+}
+
+const enrollTTL = 2 * 365 * 24 * time.Hour
+
+// EnrolledNode is the new gateway token issued for a probe location, host, heartbeat sender or rule engine.
+type EnrolledNode struct {
+	Secret string      `json:"secret"`
+	Token  store.Token `json:"token"`
+}
+
+// EnrollNode issues or rotates a subject-bound gateway token for a probe location, host, heartbeat sender
+// or rule engine. Requires a person or standalone credential with machines:write and config:write.
+func (b *Bridge) EnrollNode(ctx context.Context, who Actor, kind, subject string, rotate bool) (EnrolledNode, error) {
+	if !cliActor(who) {
+		p, ok := b.caller(who)
+		if !ok || p.Agent != "" || !p.Has("machines:write") || !p.Has("config:write") {
+			return EnrolledNode{}, fmt.Errorf("%w: enrolling gateway nodes requires a person or standalone credential with machines:write and config:write", ErrForbidden)
+		}
+	}
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	scope, ok := enrollKinds[kind]
+	if !ok {
+		return EnrolledNode{}, fmt.Errorf("%w: enroll a probe, a host, a heartbeat or rules", ErrBadInput)
+	}
+	subject = strings.TrimSpace(subject)
+	if subject == "" {
+		return EnrolledNode{}, fmt.Errorf("%w: subject is required", ErrBadInput)
+	}
+	if kind == "probe" && b.d.Catalog != nil {
+		c := b.d.Catalog()
+		l, exists := c.Location(subject)
+		switch {
+		case !exists:
+			return EnrolledNode{}, fmt.Errorf("%w: location %s is not in the catalogue", ErrBadInput, subject)
+		case !c.Expected(l, b.now()) && !l.Standby:
+			return EnrolledNode{}, fmt.Errorf("%w: the machine of location %s has expired", ErrBadInput, subject)
+		}
+	}
+	name := kind + "-" + subject
+	exists := false
+	for _, t := range b.d.Store.Tokens() {
+		exists = exists || t.Name == name
+	}
+	if exists && !rotate {
+		return EnrolledNode{}, fmt.Errorf("%w: %s is enrolled already; rotate to replace its token", store.ErrExists, name)
+	}
+	via := who.Via
+	if via == "" {
+		via = "api"
+	}
+	secret, tok, err := b.d.Store.CreateSubjectTokenRecorded(name, subject, []string{scope}, enrollTTL, who.Name, rotate,
+		func(old *store.Token, t store.Token) []store.AuditEntry {
+			action := "enroll"
+			if old != nil {
+				action = "enroll_rotate"
+			}
+			return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: via, Action: action, Target: t.Name, Detail: scope}}
+		})
+	switch {
+	case errors.Is(err, store.ErrUnrecorded):
+		return EnrolledNode{}, unrecorded("enroll", name)
+	case err != nil:
+		return EnrolledNode{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
+	}
+	b.echo(ctx, b.t("%s enrolled %s (%s) via %s", who.Name, tok.Name, scope, b.viaName(via)))
+	return EnrolledNode{Secret: secret, Token: tok}, nil
+}
+
+// AnnounceSettingsChange echoes a system settings commit to the alert chat.
+func (b *Bridge) AnnounceSettingsChange(ctx context.Context, who Actor, version int64) {
+	b.echo(ctx, b.t("%s updated system settings to version %d via %s", who.Name, version, b.viaName(who.Via)))
+}
+
+// AnnounceRulesTokenRotated echoes a rule engine token rotation to the alert chat.
+func (b *Bridge) AnnounceRulesTokenRotated(ctx context.Context, who Actor) {
+	b.echo(ctx, b.t("%s rotated the rule engine token via %s", who.Name, b.viaName(who.Via)))
 }
 
 // token finds a token by name.

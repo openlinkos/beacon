@@ -20,6 +20,11 @@ type credentialID struct {
 	ID string `json:"id" jsonschema:"the credential id from list_team_credentials"`
 }
 
+type readCredentialIn struct {
+	ID     string `json:"id" jsonschema:"the credential id from list_team_credentials"`
+	Reason string `json:"reason" jsonschema:"why the secret value is needed right now; recorded in the audit log"`
+}
+
 func addCredentialTools(s *mcp.Server, c *secrets.Service) {
 	read := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: t(false)}
 	outbound := &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(true)}
@@ -41,6 +46,17 @@ func addCredentialTools(s *mcp.Server, c *secrets.Service) {
 			}
 			p, _ := principal(ctx)
 			out, err := c.Use(ctx, p, "mcp", in.ID)
+			return nil, out, err
+		})
+	registerTool(s, &mcp.Tool{Name: "read_team_credential", Title: "Read an explicitly granted credential",
+		Description: "Read a credential's value when its owner policy and your live grant explicitly permit read mode. Requires a reason, recorded in audit before unsealing.",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(false)}},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in readCredentialIn) (*mcp.CallToolResult, secrets.RevealedCredential, error) {
+			if c == nil {
+				return nil, secrets.RevealedCredential{}, secrets.ErrState
+			}
+			p, _ := principal(ctx)
+			out, err := c.ReadSecret(ctx, p, "mcp", in.ID, in.Reason)
 			return nil, out, err
 		})
 }

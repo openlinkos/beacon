@@ -16,7 +16,7 @@ import (
 // and within what the caller itself may do.
 
 func init() {
-	Routes = append(Routes, "GET /api/v1/agents", "POST /api/v1/agents", "GET /api/v1/agents/{name}", "PATCH /api/v1/agents/{name}")
+	Routes = append(Routes, "GET /api/v1/agents", "POST /api/v1/agents", "GET /api/v1/agents/{name}", "PATCH /api/v1/agents/{name}", "DELETE /api/v1/agents/{name}")
 }
 
 func (s *Server) registerAgents(mux *http.ServeMux) {
@@ -24,6 +24,7 @@ func (s *Server) registerAgents(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/agents", s.with("", s.createAgent))
 	mux.Handle("GET /api/v1/agents/{name}", s.with("", s.getAgent))
 	mux.Handle("PATCH /api/v1/agents/{name}", s.with("", s.updateAgent))
+	mux.Handle("DELETE /api/v1/agents/{name}", s.with("", s.deleteAgent))
 }
 
 type agentBody struct {
@@ -135,4 +136,13 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request, who bridge.
 		return
 	}
 	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	name := r.PathValue("name")
+	if err := s.Bridge.DeleteAgent(r.Context(), who, name); err != nil {
+		s.agentError(w, err, "agent.not_found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": name})
 }

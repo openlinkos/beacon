@@ -113,10 +113,31 @@ func (s *Server) log() *slog.Logger {
 	return slog.Default()
 }
 
+// SetSettings updates PublicURL and client metadata document support without dropping active grants or codes.
+func (s *Server) SetSettings(publicURL string, noDocuments bool) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.PublicURL = publicURL
+	s.NoDocuments = noDocuments
+	s.mu.Unlock()
+}
+
+func (s *Server) noDocuments() bool {
+	s.mu.Lock()
+	nd := s.NoDocuments
+	s.mu.Unlock()
+	return nd
+}
+
 // Issuer is Beacon's identifier as an authorization server, and the base of its endpoints.
 func (s *Server) Issuer(r *http.Request) string {
-	if s.PublicURL != "" {
-		return strings.TrimSuffix(s.PublicURL, "/")
+	s.mu.Lock()
+	pub := s.PublicURL
+	s.mu.Unlock()
+	if pub != "" {
+		return strings.TrimSuffix(pub, "/")
 	}
 	scheme := "http"
 	if r.TLS != nil {
@@ -211,7 +232,7 @@ func (s *Server) metadata(w http.ResponseWriter, r *http.Request) {
 		"token_endpoint_auth_methods_supported":          []string{"none"},
 		"revocation_endpoint_auth_methods_supported":     []string{"none"},
 		"scopes_supported":                               Scopes(),
-		"client_id_metadata_document_supported":          !s.NoDocuments,
+		"client_id_metadata_document_supported":          !s.noDocuments(),
 		"authorization_response_iss_parameter_supported": true,
 		"service_documentation":                          documentationURL,
 	})
@@ -496,7 +517,7 @@ func withParams(redirect string, v url.Values) string {
 // https URL.
 func (s *Server) resolveClient(ctx context.Context, id string) (store.OAuthClient, error) {
 	if strings.HasPrefix(id, "https://") {
-		if s.NoDocuments {
+		if s.noDocuments() {
 			return store.OAuthClient{}, errors.New("this Beacon takes no client ID metadata documents (oauth.client_id_documents is false); the client registers itself")
 		}
 		return s.document(ctx, id)

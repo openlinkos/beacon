@@ -10,10 +10,10 @@ The examples assume the reference deployment from [On a server](install.md), run
 
 | Piece | Where | If it is lost |
 | --- | --- | --- |
-| Beacon's state | The `beacon-data` volume, at `/var/lib/beacon` in the `beacon` container: `beacon.db`, one SQLite database (with its `-wal` and `-shm` files while it runs), and `recordings/`, the sessions' recordings (asciicast v3) and transcripts, a directory per day | The accounts, agents and tokens, the catalogue, probe targets and modules (they live in the database, not only in the files), alert groups and their notes, the audit log, the index of sessions, the recordings |
+| Beacon's state | The `beacon-data` volume, at `/var/lib/beacon` in the `beacon` container: `master.key` (the 32-byte encryption key for database settings, SSH keys and team credentials), `beacon.db`, one SQLite database (with its `-wal` and `-shm` files while it runs), and `recordings/`, the sessions' recordings (asciicast v3) and transcripts, a directory per day | The accounts, agents and tokens, runtime settings and SSH keys, the catalogue, probe targets and modules (they live in the database, not only in the files), alert groups and their notes, the audit log, the index of sessions, the recordings |
 | The metrics | The `victoriametrics-data` volume, at `/storage` in the `beacon-victoriametrics` container; 400 days of retention | The history behind the status pages' 90-day bars and the evidence's probe windows |
 | The certificates | The `caddy-data` volume | Nothing that matters: Caddy asks Let's Encrypt again |
-| The deployment | `/opt/beacon`: `.env`, `config.yaml`, `secrets/`, `catalog/`, `targets/`, `rules/` | Your configuration, and the SSH channel's keys |
+| The deployment | `/opt/beacon`: `.env`, `secrets/`, `catalog/`, `targets/`, `rules/` | Your `.env` host names, rule engine token copy and local rules |
 | Team credential policy | The encrypted rows in the state database and `team-credentials/epochs` in Beacon's data directory | The rollback anchor needed to verify the current policy. Keep a protected, independently retained copy of its newest epoch |
 
 When `ssh.recordings` is `s3`, back up the shared bucket as well as the local state of each centre. Locally sealed evidence waiting for upload is under that centre’s `recordings/` directory. Beacon resumes publication for sealed files after a restart. A pending file from an older release without a seal can still be read on its original centre, within the normal session retention.
@@ -39,13 +39,13 @@ The stops cost seconds. While the gateway is down, each probe queues its results
    docker compose stop beacon &&
    sudo docker run --rm --volumes-from beacon -v /opt/beacon-backups:/backup alpine \
      sh -c 'cd /var/lib/beacon || exit 1
-       set -- beacon.db*
+       set -- master.key beacon.db*
        if [ -d recordings ]; then set -- "$@" recordings; fi
        if [ -f team-credentials/epochs ]; then set -- "$@" team-credentials/epochs; fi
        tar -czf /backup/beacon-$(date +%F).tgz "$@"'
    ```
 
-   Keep the newest known-good `team-credentials/epochs` in separate protected storage when the [team credential store](../guide/team-credentials.md) is enabled. Update this independent copy after each verified policy change, including revocations, even when the next database backup is later. The key file configured in `credentials.key_file` is a separate backup item.
+   Keep the newest known-good `team-credentials/epochs` in separate protected storage when [team credentials](../guide/team-credentials.md) are stored. Update this independent copy after each verified policy change, including revocations, even when the next database backup is later. Keep `master.key` protected alongside the database backup (or in separate offline storage when using `BEACON_MASTER_KEY_FILE`).
 
 2. **Back up the metrics** the same way. It takes as long as the copy does: this is the big one.
 
@@ -109,9 +109,9 @@ Onto the same machine with an emptied volume, or onto a fresh one.
        sync'
    ```
 
-   If the latest known-good anchor or a matching database is unavailable, set `enabled: false` under `credentials` in `config.yaml` before starting Beacon. Monitoring and SSH can continue. Recover the upstream bearer tokens before delegating again. PostgreSQL deployments using one Beacon centre also need the independently retained anchor and external key alongside their database backup.
+   If the latest known-good anchor or a matching database is unavailable, Beacon starts in failsafe mode for team credentials (`503 credential.unavailable`) while monitoring and SSH continue. Recover the upstream tokens before delegating again. PostgreSQL deployments using one Beacon centre also need `master.key` and the independently retained anchor alongside their database backup.
 
-   **Start Beacon** after restoring the independent anchor and its matching state, or with team credentials disabled.
+   **Start Beacon** after restoring `master.key`, the independent anchor and its matching state.
 
    ```bash
    docker compose up -d

@@ -77,8 +77,10 @@ var readPaths = []string{
 
 type gateway struct {
 	Deps
-	vm        *httputil.ReverseProxy
-	rulesHash [sha256.Size]byte // of RulesToken, compared in constant time
+	cfgMu             sync.RWMutex
+	vm                *httputil.ReverseProxy
+	rulesTokenPresent bool
+	rulesHash         [sha256.Size]byte // of RulesToken, compared in constant time
 
 	mu        sync.Mutex
 	lastWrite map[string]time.Time // by location or host
@@ -90,8 +92,37 @@ type gateway struct {
 	alertRate  limiter // alert posts per alerts:send token (limit.go)
 }
 
+// Runtime controls a live gateway handler's runtime configuration without restarting its listener.
+type Runtime struct {
+	g *gateway
+}
+
+// Update atomically swaps the VictoriaMetrics proxy, rules engine token and built-in exercise target.
+func (rt *Runtime) Update(vmURL *url.URL, vmTransport http.RoundTripper, rulesToken, exerciseTarget string) {
+	if rt == nil || rt.g == nil {
+		return
+	}
+	var px *httputil.ReverseProxy
+	if vmURL != nil && vmURL.Host != "" {
+		px = proxy(vmURL, vmTransport)
+	}
+	h := sha256.Sum256([]byte(rulesToken))
+	rt.g.cfgMu.Lock()
+	rt.g.vm = px
+	rt.g.rulesTokenPresent = rulesToken != ""
+	rt.g.rulesHash = h
+	rt.g.ExerciseTarget = exerciseTarget
+	rt.g.cfgMu.Unlock()
+}
+
 // Handler builds the gateway's router.
 func Handler(d Deps) http.Handler {
+	_, h := New(d)
+	return h
+}
+
+// New builds the gateway's router and a Runtime handle for live settings updates.
+func New(d Deps) (*Runtime, http.Handler) {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
@@ -99,8 +130,11 @@ func Handler(d Deps) http.Handler {
 		d.Auth = d.Auth.Separate()
 	}
 	g := &gateway{Deps: d, lastWrite: map[string]time.Time{}}
+	g.rulesTokenPresent = d.RulesToken != ""
 	g.rulesHash = sha256.Sum256([]byte(d.RulesToken))
-	g.vm = proxy(d.VM, d.VMTransport)
+	if d.VM != nil && d.VM.Host != "" {
+		g.vm = proxy(d.VM, d.VMTransport)
+	}
 	if d.Metrics != nil {
 		d.Metrics.Register("beacon_gateway_last_write_timestamp_seconds", "When a probe location or host last wrote through the gateway", "gauge", g.lastWrites)
 	}
@@ -124,7 +158,7 @@ func Handler(d Deps) http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		fail(w, http.StatusNotFound, "not_found", "no such endpoint on the metrics gateway")
 	})
-	return mux
+	return &Runtime{g: g}, mux
 }
 
 // proxy forwards to base, keeping the path and the query that the handler set, and never the token. The
@@ -339,7 +373,7 @@ func (g *gateway) write(w http.ResponseWriter, r *http.Request, t store.Token) {
 	g.mu.Lock()
 	g.lastWrite[t.Subject] = g.Now()
 	g.mu.Unlock()
-	g.vm.ServeHTTP(w, r)
+	g.serveVM(w, r)
 }
 
 // readBody reads a request's body of at most limit bytes: at once, into a buffer of its length, when the
@@ -450,7 +484,7 @@ func (g *gateway) importText(w http.ResponseWriter, r *http.Request, t store.Tok
 	r.Header.Del("Content-Length")
 	r.Header.Del("Content-Encoding")
 	r.URL.Path, r.URL.RawQuery = "/api/v1/import/prometheus", q.Encode()
-	g.vm.ServeHTTP(w, r)
+	g.serveVM(w, r)
 }
 
 // refused answers an import's error, if there is one, and reports whether it did.
@@ -500,8 +534,31 @@ func (g *gateway) read(pattern string) handler {
 			out = strings.Replace(out, wildcard, v, 1)
 		}
 		r.URL.Path, r.URL.RawPath = out, ""
-		g.vm.ServeHTTP(w, r)
+		g.serveVM(w, r)
 	}
+}
+
+func (g *gateway) serveVM(w http.ResponseWriter, r *http.Request) {
+	px := g.vmProxy()
+	if px == nil {
+		fail(w, http.StatusBadGateway, "upstream", "the backend did not answer")
+		return
+	}
+	px.ServeHTTP(w, r)
+}
+
+func (g *gateway) vmProxy() *httputil.ReverseProxy {
+	g.cfgMu.RLock()
+	px := g.vm
+	g.cfgMu.RUnlock()
+	return px
+}
+
+func (g *gateway) exerciseTarget() string {
+	g.cfgMu.RLock()
+	t := g.ExerciseTarget
+	g.cfgMu.RUnlock()
+	return t
 }
 
 // rulesAlerts takes alerts from the rule engine (its own bearer token) or from anyone with alerts:send.
@@ -538,7 +595,11 @@ func (g *gateway) rulesAlerts(w http.ResponseWriter, r *http.Request) {
 // that not even the length shows.
 func (g *gateway) isRulesToken(secret string) bool {
 	h := sha256.Sum256([]byte(secret))
-	return g.RulesToken != "" && subtle.ConstantTimeCompare(h[:], g.rulesHash[:]) == 1
+	g.cfgMu.RLock()
+	present := g.rulesTokenPresent
+	expected := g.rulesHash
+	g.cfgMu.RUnlock()
+	return present && subtle.ConstantTimeCompare(h[:], expected[:]) == 1
 }
 
 // alerts takes alerts from a token with alerts:send. They are the token's own: the router labels them

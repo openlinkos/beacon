@@ -25,6 +25,7 @@ type Features struct {
 	SSH             bool   `json:"ssh"`
 	SSHPaused       bool   `json:"ssh_paused"`
 	Config          bool   `json:"config"`
+	Settings        bool   `json:"settings"`
 	Status          bool   `json:"status"`
 	ProbeNow        bool   `json:"probe_now"`
 	TeamCredentials bool   `json:"team_credentials"`
@@ -242,6 +243,8 @@ var opDefs = []opDef{
 	{tool: "get_agent", rest: "GET /api/v1/agents/{name}", domain: DomainIdentity, access: "read", scopeMode: "owner_or_self", summary: "Inspect one delegated agent's effective scopes, machines, tokens, OAuth grants and SSH keys."},
 	{tool: "create_agent", rest: "POST /api/v1/agents", domain: DomainIdentity, access: "write", scopeMode: "owner_or_self", summary: "Create a delegated agent bounded by owner role and caller privileges, optionally issuing a token."},
 	{tool: "update_agent", rest: "PATCH /api/v1/agents/{name}", domain: DomainIdentity, access: "write", scopeMode: "owner_or_self", summary: "Update an agent's preset, custom scopes or machine selection within permitted bounds."},
+	{tool: "delete_agent", rest: "DELETE /api/v1/agents/{name}", domain: DomainIdentity, access: "destructive", scopeMode: "owner_or_self", summary: "Delete a delegated agent and revoke all its tokens, OAuth sign-ins and SSH keys."},
+	{tool: "enroll_node", rest: "POST /api/v1/enrolments", domain: DomainIdentity, access: "write", scopes: []string{"machines:write", "config:write"}, scopeMode: "standalone_admin", summary: "Issue or rotate a subject-bound gateway token for a probe location, host, heartbeat sender or rule engine."},
 	{tool: "list_ssh_keys", rest: "GET /api/v1/ssh-keys", domain: DomainIdentity, access: "read", scopes: []string{"machines:ssh"}, summary: "List your registered public SSH keys for Beacon's SSH channel."},
 	{tool: "add_ssh_key", rest: "POST /api/v1/ssh-keys", domain: DomainIdentity, access: "write", scopes: []string{"machines:ssh"}, summary: "Register a public SSH key so native ssh, scp, sftp and rsync work through Beacon."},
 	{tool: "remove_ssh_key", rest: "DELETE /api/v1/ssh-keys", domain: DomainIdentity, access: "destructive", scopes: []string{"machines:ssh"}, summary: "Remove one of your SSH public keys by fingerprint and close matching sessions."},
@@ -249,12 +252,16 @@ var opDefs = []opDef{
 	{tool: "invite_user", rest: "POST /api/v1/users/invitations", domain: DomainIdentity, access: "write", scopes: []string{"accounts:write"}, scopeMode: "standalone_admin", summary: "Generate a one-time 24-hour invitation link for a new team member, within the roles your scopes cover."},
 	{tool: "withdraw_link", rest: "DELETE /api/v1/users/links/{id}", domain: DomainIdentity, access: "destructive", scopes: []string{"accounts:write"}, scopeMode: "standalone_admin", summary: "Withdraw a pending invitation or password reset link so it stops working at once."},
 
-	// Governance: Audit, Share Links & Team Credentials
+	// Governance: Audit, Share Links, System Settings & Team Credentials
 	{tool: "list_audit", rest: "GET /api/v1/audit", domain: DomainGovernance, access: "read", scopes: []string{"status:read"}, summary: "Query the hash-chained audit log of recorded writes, filterable by actor, action and target."},
+	{tool: "get_settings", rest: "GET /api/v1/settings", domain: DomainGovernance, access: "read", scopes: []string{"config:write", "accounts:write"}, scopeMode: "standalone_admin", feature: "settings", summary: "Read runtime system settings and redacted secret flags."},
+	{tool: "update_settings", rest: "PUT /api/v1/settings", domain: DomainGovernance, access: "destructive", scopes: []string{"accounts:write", "config:write"}, scopeMode: "standalone_admin", feature: "settings", summary: "Validate, persist and hot-reload runtime system settings and encrypted secrets."},
+	{tool: "rotate_rules_token", rest: "POST /api/v1/settings/rules-token", domain: DomainGovernance, access: "destructive", scopes: []string{"accounts:write"}, scopeMode: "standalone_admin", feature: "settings", summary: "Rotate the rule engine gateway token and return the new secret once."},
 	{tool: "create_share_link", rest: "POST /api/v1/share-links/{kind}/{id}", domain: DomainGovernance, access: "write", scopes: []string{bridge.ShareScope}, scopeMode: "standalone_admin", feature: "share_links", summary: "Issue a revocable time-limited view-only link for an alert episode or SSH session."},
 	{tool: "revoke_share_links", rest: "POST /api/v1/share-links/{kind}/{id}/revoke", domain: DomainGovernance, access: "destructive", scopes: []string{bridge.ShareScope}, scopeMode: "standalone_admin", feature: "share_links", summary: "Revoke all outstanding share links for an alert group or SSH session."},
-	{tool: "list_team_credentials", rest: "GET /api/v1/team-credentials", domain: DomainGovernance, access: "read", scopes: []string{"secrets:use"}, feature: "team_credentials", summary: "List metadata for team service credentials granted to the caller."},
+	{tool: "list_team_credentials", rest: "GET /api/v1/team-credentials", domain: DomainGovernance, access: "read", scopes: []string{"secrets:use"}, feature: "team_credentials", summary: "List metadata for team credentials granted to the caller."},
 	{tool: "use_team_credential", rest: "POST /api/v1/team-credentials/{id}/use", domain: DomainGovernance, access: "write", scopes: []string{"secrets:use"}, feature: "team_credentials", summary: "Execute the owner-configured HTTPS request for a granted team credential without exposing its secret."},
+	{tool: "read_team_credential", rest: "POST /api/v1/team-credentials/{id}/read", domain: DomainGovernance, access: "write", scopes: []string{"secrets:use"}, feature: "team_credentials", summary: "Read a granted credential's secret when explicitly permitted by owner policy, recording the reason in audit."},
 }
 
 var opIndex = func() map[string]opDef {
@@ -346,6 +353,11 @@ func featureEnabled(f Features, name string) (bool, string) {
 			return false, "database-managed configuration is not enabled on this instance"
 		}
 		return true, ""
+	case "settings":
+		if !f.Settings {
+			return false, "system settings management is not enabled on this instance"
+		}
+		return true, ""
 	case "status":
 		if !f.Status {
 			return false, "public status pages are not enabled on this instance"
@@ -384,6 +396,18 @@ func evaluateOp(p store.Principal, f Features, op opDef) (bool, string) {
 	case "standalone_admin":
 		if p.Agent != "" {
 			return false, "requires a person account or standalone administration credential, not a delegated agent"
+		}
+		if op.tool == "update_settings" || op.tool == "enroll_node" {
+			var missing []string
+			for _, sc := range op.scopes {
+				if !p.Has(sc) {
+					missing = append(missing, sc)
+				}
+			}
+			if len(missing) > 0 {
+				return false, "requires scopes: " + strings.Join(missing, ", ")
+			}
+			return true, ""
 		}
 		if len(op.scopes) > 0 && !slices.ContainsFunc(op.scopes, p.Has) {
 			return false, "requires scope " + strings.Join(op.scopes, " or ")
@@ -567,6 +591,7 @@ func (s *Server) features() Features {
 		SSH:             s.SSH != nil,
 		SSHPaused:       s.SSH != nil && s.SSH.Paused(),
 		Config:          s.Config != nil,
+		Settings:        s.Settings != nil,
 		Status:          s.Status != nil,
 		ProbeNow:        s.Bridge != nil && s.Bridge.CanProbeNow(),
 		TeamCredentials: s.Credentials != nil || s.CredentialsConfigured,

@@ -173,21 +173,10 @@ jobs:
           done
           ref="$(docker images ghcr.io/openlinkos/beacon --format '{{.Repository}}:{{.Tag}}' | grep -- '-amd64$' | head -n 1)"
           docker run --rm "$ref" version
-          config="$(mktemp -d)"
-          chmod 0755 "$config"
-          openssl rand -hex 24 >"$config/rules-token"
-          cat >"$config/beacon.yaml" <<'EOF'
-          listen: ":17001"
-          data_dir: /var/lib/beacon
-          catalog_dir: /etc/beacon/catalog
-          rules:
-            token_file: /config/rules-token
-          victoriametrics:
-            url: http://127.0.0.1:1
-          EOF
-          chmod 0644 "$config/beacon.yaml" "$config/rules-token"
-          container="$(docker run -d --rm -p 127.0.0.1::17001 -v "$config:/config:ro" "$ref" serve -config /config/beacon.yaml)"
-          trap 'docker stop "$container" >/dev/null; rm -rf "$config"' EXIT
+          data="$(mktemp -d)"
+          chmod 0777 "$data"
+          container="$(docker run -d --rm -p 127.0.0.1::17001 -v "$data:/var/lib/beacon" -e BEACON_VM_URL=http://127.0.0.1:1 "$ref" serve)"
+          trap 'docker stop "$container" >/dev/null; rm -rf "$data"' EXIT
           port="$(docker port "$container" 17001/tcp)"
           curl --retry 12 --retry-all-errors --retry-delay 1 --max-time 2 -fsS "http://$port/livez" >/dev/null
           html="$(curl -fsSL "http://$port/console")"

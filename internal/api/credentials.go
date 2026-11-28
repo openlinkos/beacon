@@ -18,6 +18,7 @@ func (s *Server) registerCredentials(mux *http.ServeMux) {
 	}
 	mux.Handle("GET "+teamPath, s.withPrincipal(secrets.UseScope, s.listTeamCredentials))
 	mux.Handle("POST "+teamPath+"/{id}/use", s.withPrincipal(secrets.UseScope, s.useTeamCredential))
+	mux.Handle("POST "+teamPath+"/{id}/read", s.withPrincipal(secrets.UseScope, s.readTeamCredential))
 }
 
 func (s *Server) listTeamCredentials(w http.ResponseWriter, _ *http.Request, p store.Principal) {
@@ -46,6 +47,21 @@ func (s *Server) useTeamCredential(w http.ResponseWriter, r *http.Request, p sto
 		return
 	}
 	out, err := s.Credentials.Use(r.Context(), p, "api", r.PathValue("id"))
+	writeCredentialResult(w, http.StatusOK, out, err)
+}
+
+func (s *Server) readTeamCredential(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	if s.Credentials == nil {
+		teamCredentialError(w, secrets.ErrState)
+		return
+	}
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	out, err := s.Credentials.ReadSecret(r.Context(), p, "api", r.PathValue("id"), in.Reason)
 	writeCredentialResult(w, http.StatusOK, out, err)
 }
 
