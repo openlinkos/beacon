@@ -124,8 +124,8 @@ func (s *Server) bare(r *http.Request, title string) shell {
 	sh := s.baseShell(title)
 	sh.Bare = true
 	sh.Statement = s.t("Sign in to see your services, alerts and servers, and everything your agents did on them.")
-	if s.Pages != nil && s.Pages.PublicURL != "" {
-		sh.Host = strings.TrimPrefix(strings.TrimPrefix(s.Pages.PublicURL, "https://"), "http://")
+	if u := s.Pages.BaseURL(); u != "" {
+		sh.Host = strings.TrimPrefix(strings.TrimPrefix(u, "https://"), "http://")
 	} else {
 		sh.Host = r.Host
 	}

@@ -390,11 +390,12 @@ func (b *Bridge) called(ctx context.Context, g *store.Group, c store.AgentCall, 
 
 // hook is the configured hook called name.
 func (b *Bridge) hook(name string) (config.Agent, bool) {
-	i := slices.IndexFunc(b.d.Config.Agents, func(h config.Agent) bool { return h.Name == name })
+	agents := b.rt().Config.Agents
+	i := slices.IndexFunc(agents, func(h config.Agent) bool { return h.Name == name })
 	if i < 0 {
 		return config.Agent{}, false
 	}
-	return b.d.Config.Agents[i], true
+	return agents[i], true
 }
 
 // resumeWakes takes up the calls a restart interrupted: one still pending is tried again when it was

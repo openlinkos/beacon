@@ -682,6 +682,28 @@ func (b *Bridge) ChangePassword(_ context.Context, who Actor, current, password,
 	return nil
 }
 
+// UpdateProfile updates the signed-in person's own display name.
+func (b *Bridge) UpdateProfile(_ context.Context, who Actor, displayName string) (UserView, error) {
+	p, ok := b.caller(who)
+	if !ok || !p.Person() {
+		return UserView{}, ErrForbidden
+	}
+	displayName = strings.TrimSpace(displayName)
+	a, err := b.d.Store.UpdateAccountRecorded(p.User, func(a *store.Account) error {
+		a.DisplayName = displayName
+		return nil
+	}, func(_, after store.Account) []store.AuditEntry {
+		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_profile", Target: p.User, Detail: after.DisplayName}}
+	})
+	switch {
+	case errors.Is(err, store.ErrUnrecorded):
+		return UserView{}, unrecorded("user_profile", p.User)
+	case err != nil:
+		return UserView{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
+	}
+	return b.userView(a), nil
+}
+
 // ---- agents
 
 func (b *Bridge) agentView(a store.Agent) AgentView {
@@ -935,7 +957,7 @@ func (b *Bridge) issueAgentToken(ctx context.Context, who Actor, a store.Agent, 
 	case err != nil:
 		return AgentCreated{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
 	}
-	b.echo(ctx, b.t("%s gave agent %s a token, expires %s, via %s", who.Name, a.Name, t.Expires.In(b.d.Config.Location).Format(time.DateOnly), b.viaName(who.Via)))
+	b.echo(ctx, b.t("%s gave agent %s a token, expires %s, via %s", who.Name, a.Name, t.Expires.In(b.loc()).Format(time.DateOnly), b.viaName(who.Via)))
 	tv := AgentTokenView{Name: t.Name, Created: t.Created, Expires: t.Expires, Lifetime: store.FormatTTL(t.Lifetime)}
 	a, _ = b.d.Store.Agent(a.Name)
 	return AgentCreated{Agent: b.agentView(a), Token: &tv, Secret: secret, Snippets: b.Snippets(secret, a.Name)}, nil
@@ -1088,7 +1110,7 @@ func (b *Bridge) OAuthAgent(ctx context.Context, who Actor, clientID, clientName
 	case err != nil:
 		return store.Agent{}, store.MachineAccess{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
 	}
-	b.echo(ctx, b.t("%s allowed %s to use Beacon as agent %s (%s) until %s", who.Name, clean(clientName, maxShort, false), a.Name, b.presetName(preset), until.In(b.d.Config.Location).Format(time.DateOnly)))
+	b.echo(ctx, b.t("%s allowed %s to use Beacon as agent %s (%s) until %s", who.Name, clean(clientName, maxShort, false), a.Name, b.presetName(preset), until.In(b.loc()).Format(time.DateOnly)))
 	return a, machines, nil
 }
 
@@ -1281,7 +1303,7 @@ func (b *Bridge) RemoveSSHKey(ctx context.Context, who Actor, agent, fp string) 
 // Snippets are the ready-made ways to connect an agent with a token: Claude Code, Codex, curl, and the SSH
 // configuration when the agent has a key and the channel is on.
 func (b *Bridge) Snippets(secret, agent string) []Snippet {
-	base := strings.TrimSuffix(b.d.Config.PublicURL, "/")
+	base := strings.TrimSuffix(b.rt().Config.PublicURL, "/")
 	if base == "" {
 		base = "https://beacon.example.com"
 	}

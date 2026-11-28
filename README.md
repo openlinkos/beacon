@@ -12,7 +12,7 @@ English | [简体中文](README.zh-CN.md) · Documentation: [beacon.openlinkos.c
 
 Beacon checks your websites and services from several places at once, the way your users reach them, and says why a check fails: DNS, connection, TLS, timeout, status code. When a service goes down, it wakes your AI agent (Claude Code, Codex, or anything that speaks MCP or HTTP) and hands it the evidence in one call: what every location sees, what changed just before, what has already been done. The agent logs in to your servers through Beacon with its own `ssh`, or with Beacon's tools for running commands and editing files, fixes what it can, has every location check again, and leaves a note on the alert. Beacon keeps the machine credentials and records the SSH sessions for replay in a browser. Your users see a status page; the people on call get a card in Feishu and, when nobody answers, a call on their phone.
 
-People use the same console to take over an alert, set up services, plan maintenance and control agent access. They can connect to a machine in their own terminal, with sessions recorded under their own account. An optional [team credential store](docs/guide/team-credentials.md) gives owners and agents audited use of service tokens for fixed HTTPS requests.
+People use the same console to take over an alert, set up services, plan maintenance, manage system settings and control agent access. They can connect to any enrolled machine directly in the browser's SSH terminal or from their local terminal, with every session recorded under their own account. Built-in [credential custody](docs/guide/team-credentials.md) stores encrypted passwords, API keys, SSH keys, database credentials and notes for owners, with scoped HTTPS execution and secret-read grants for agents.
 
 > **Status: early (0.3, release candidates).** Probing, alert routing, Feishu cards and phone escalation, the SSH channel with its recordings, waking agents, evidence, probing on demand, the console and public status pages work end to end, and run the makers' own servers. Until 1.0 the configuration may change between minor versions; the [changelog](CHANGELOG.md) says what to do when it does.
 
@@ -43,8 +43,8 @@ People and agents share the same operations:
 - **Feishu cards** that change in place: what is wrong, since when, which locations fail and why, the agent's notes; buttons to acknowledge and silence; escalation to the Feishu app's urgent notice and to Pushover's emergency priority.
 - **Waking agents**: signed webhooks and GitHub workflow dispatches for new alert groups, and `beacon-oncall`, a small harness that verifies the webhook and starts the agent program you name (wrappers for Claude Code and Codex included).
 - **Public status pages** served by Beacon itself: components from the probe targets, 90 days of history, incidents from the alerts, maintenance windows, JSON, an Atom feed and badges.
-- **The console** at `/console`: alerts with their evidence and timeline, machines, every session with its replay, people and their agents with their tokens, OAuth sign-ins and keys, the configuration and its history, the audit log. The site's root is public.
-- **Configuration through Beacon**: probe locations, targets, modules and status pages live in its database, changed through the API, MCP or the command line, every change a version that can be reverted; files are for import and export, so they can stay in git.
+- **The console** at `/workspace/` (`/console`): Overview, Operations (alerts, service monitors, status pages and planned maintenance), Infrastructure (machines with interactive browser SSH terminal, session replays, SSH keys), Identity & Custody (unified members, agents, tokens, MCP & API hub, and credential custody), and Administration (audit, changes, config history and live system settings), with instant English/Chinese switching. The site's root is public.
+- **Zero local configuration files**: runtime settings, notification credentials, SSH keys, probe locations, targets, modules and status pages all live in Beacon's database, edited live through the console, REST API, MCP or CLI with optimistic version checks and instant hot-reload.
 
 ## Works with
 
@@ -119,7 +119,7 @@ One service, `beacon`, holds the gateway for machines, the alert router, the bri
 
 ## Security
 
-Agents never see a password or a private key: the SSH channel signs a short-lived certificate for every connection and the machines trust only its certificate authority. People sign in with Beacon's own accounts, their passwords kept as argon2id hashes; there is no external sign-in. An agent acts for a person and never does more than that person's role allows, checked on every request. Tokens are stored as SHA-256 hashes, carry scopes and expire; each probe and host can write only as itself. Everything an agent does is audited and echoed to the alert chat. Secrets are read from files and never logged. Report vulnerabilities as [SECURITY.md](SECURITY.md) describes.
+Agents never see a machine password or host key: the SSH channel signs a short-lived certificate for every connection and the machines trust only its certificate authority. People sign in with Beacon's own accounts, their passwords kept as argon2id hashes; there is no external sign-in. An agent acts for a person and never does more than that person's role allows, checked on every request. Tokens are stored as SHA-256 hashes, carry scopes and expire; each probe and host can write only as itself. Everything an agent does is audited and echoed to the alert chat. System secrets and vaulted credentials are encrypted at rest under `master.key` and never logged. Report vulnerabilities as [SECURITY.md](SECURITY.md) describes.
 
 ## Contributing
 

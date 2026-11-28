@@ -120,7 +120,7 @@ func (s *Server) registerConsole(mux *http.ServeMux) {
 		}
 		mux.HandleFunc(method+" "+consolePath(path), entry)
 		if workspacePageRoute(path) {
-			mux.HandleFunc(method+" "+workspacePageRoot+path, workspacePage(h))
+			mux.HandleFunc(method+" "+workspacePageRoot+path, s.workspacePage(h))
 			if method == "GET" && workspaceBuilt(static) {
 				registerWorkspacePageEntry(mux, path)
 			}

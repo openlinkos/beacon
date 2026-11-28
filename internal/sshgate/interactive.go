@@ -1,0 +1,235 @@
+package sshgate
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/openlinkos/beacon/internal/store"
+)
+
+// ShellEvent carries terminal stdin bytes or a dynamic PTY window resize from an interactive client.
+type ShellEvent struct {
+	Input      []byte
+	Resize     bool
+	Cols, Rows int
+}
+
+// ShellIO connects an interactive terminal frontend (such as the console's WebSocket terminal) to
+// a recorded, CA-certified PTY shell session on an enrolled machine.
+type ShellIO struct {
+	Cols, Rows int
+	OnStart    func(sessionID string)
+	Output     func(data []byte) error
+	Events     <-chan ShellEvent
+}
+
+// InteractiveShell opens a CA-certified PTY shell on machineName for who, recording asciicast v3
+// replay and OSC 133 command transcripts identically to direct SSH sessions, and immediately
+// revoking the session if access ends or the channel is paused.
+func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName string, ioStreams ShellIO) (Transcript, error) {
+	if err := g.requireLeader(); err != nil {
+		return Transcript{}, err
+	}
+	m, err := g.machineFor(who, machineName)
+	if err != nil {
+		g.refuseAudit(who, machineName, err)
+		return Transcript{}, err
+	}
+	connID := newID(g.now())
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var ended atomic.Bool
+	stop := func() {
+		ended.Store(true)
+		cancel()
+	}
+	untrack := g.track(stop, who, m.Name, &m)
+	defer untrack()
+
+	if err := g.stillCheck(who, m); err != nil {
+		g.refuseAudit(who, m.Name, err)
+		return Transcript{}, err
+	}
+
+	cl, err := g.dial(ctx, m, who, connID)
+	if err != nil {
+		if ended.Load() {
+			return Transcript{}, g.endedError(who, m)
+		}
+		return Transcript{}, err
+	}
+	defer func() { _ = cl.Close() }()
+
+	tch, treqs, err := cl.OpenChannel("session", nil)
+	if err != nil {
+		return Transcript{}, fmt.Errorf("%w: %v", ErrUnreachable, err) //nolint:errorlint // single wrapped error
+	}
+	defer func() { _ = tch.Close() }()
+
+	cols, rows := clampTermSize(ioStreams.Cols, ioStreams.Rows)
+	s := g.newSession(who, m, connID+"-1")
+	s.cols, s.rows, s.pty = cols, rows, true
+	s.stop = func(why error) {
+		_ = tch.Close()
+		if ioStreams.Output != nil {
+			if errors.Is(why, ErrRecordingLimit) {
+				_ = ioStreams.Output([]byte(fmt.Sprintf("\r\nbeacon: %v (%d MiB)\r\n", why, maxRecording>>20)))
+			} else {
+				_ = ioStreams.Output([]byte(fmt.Sprintf("\r\nbeacon: %v\r\n", why)))
+			}
+		}
+		stop()
+	}
+	if err := s.start("shell", ""); err != nil {
+		return Transcript{}, err
+	}
+
+	// Request a PTY on the remote machine and launch the shell-integrated shell.
+	ptyReq := struct {
+		Term                 string
+		Cols, Rows, Wpx, Hpx uint32
+		Modes                string
+	}{
+		Term:  "xterm-256color",
+		Cols:  uint32(cols),
+		Rows:  uint32(rows),
+		Modes: "",
+	}
+	if ok, err := tch.SendRequest("pty-req", true, ssh.Marshal(&ptyReq)); err != nil || !ok {
+		s.finish(nil, false)
+		return Transcript{}, fmt.Errorf("%w: remote host refused PTY allocation", ErrUnreachable)
+	}
+	execReq := struct{ Command string }{Command: launcher}
+	if ok, err := tch.SendRequest("exec", true, ssh.Marshal(&execReq)); err != nil || !ok {
+		// Fall back to plain "shell" request if "exec" is disabled on the target sshd.
+		if ok2, err2 := tch.SendRequest("shell", true, nil); err2 != nil || !ok2 {
+			s.finish(nil, false)
+			return Transcript{}, fmt.Errorf("%w: remote host refused shell start", ErrUnreachable)
+		}
+	}
+
+	if ioStreams.OnStart != nil {
+		ioStreams.OnStart(s.rec.ID)
+	}
+
+	var exit atomic.Pointer[int]
+	reqsDone := make(chan struct{})
+	go func() {
+		defer close(reqsDone)
+		for r := range treqs {
+			if r.Type == "exit-status" {
+				var p struct{ Status uint32 }
+				if ssh.Unmarshal(r.Payload, &p) == nil {
+					n := int(p.Status)
+					exit.Store(&n)
+				}
+			}
+			if r.WantReply {
+				_ = r.Reply(false, nil)
+			}
+		}
+	}()
+
+	var outMu sync.Mutex
+	writeOut := writerFunc(func(p []byte) error {
+		if ioStreams.Output == nil {
+			return nil
+		}
+		outMu.Lock()
+		defer outMu.Unlock()
+		return ioStreams.Output(p)
+	})
+
+	inputDone := make(chan struct{})
+	go func() {
+		defer close(inputDone)
+		for {
+			select {
+			case <-ctx.Done():
+				_ = tch.Close()
+				return
+			case ev, ok := <-ioStreams.Events:
+				if !ok {
+					_ = tch.CloseWrite()
+					return
+				}
+				if ev.Resize {
+					c, r := clampTermSize(ev.Cols, ev.Rows)
+					if cast, _, _ := s.parts(); cast != nil {
+						if !cast.event("r", fmt.Sprintf("%dx%d", c, r)) {
+							s.halt()
+							return
+						}
+					}
+					win := struct{ Cols, Rows, Wpx, Hpx uint32 }{Cols: uint32(c), Rows: uint32(r)}
+					_, _ = tch.SendRequest("window-change", false, ssh.Marshal(&win))
+					continue
+				}
+				if len(ev.Input) > 0 {
+					if !s.input(ev.Input) {
+						return
+					}
+					if _, werr := tch.Write(ev.Input); werr != nil {
+						return
+					}
+				}
+			}
+		}
+	}()
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		relay(writeOut, tch.Stderr(), func(p []byte) ([]byte, bool) { return s.output(p, true) })
+	}()
+	relay(writeOut, tch, func(p []byte) ([]byte, bool) { return s.output(p, false) })
+	wg.Wait()
+
+	cancel()
+	_ = tch.Close()
+	select {
+	case <-reqsDone:
+	case <-time.After(250 * time.Millisecond):
+	}
+	select {
+	case <-inputDone:
+	case <-time.After(250 * time.Millisecond):
+	}
+
+	t := s.finish(exit.Load(), true)
+	switch {
+	case t.Stopped == store.StoppedRecordingLimit:
+		return t, fmt.Errorf("%w (%d MiB) in session %s", ErrRecordingLimit, maxRecording>>20, t.ID)
+	case t.Stopped == store.StoppedRecordingFailed:
+		return t, fmt.Errorf("%w in session %s", ErrRecordingFailed, t.ID)
+	case ended.Load() && exit.Load() == nil:
+		return t, g.endedError(who, m)
+	}
+	return t, nil
+}
+
+func clampTermSize(cols, rows int) (int, int) {
+	if cols <= 0 {
+		cols = 120
+	} else if cols < 20 {
+		cols = 20
+	} else if cols > 500 {
+		cols = 500
+	}
+	if rows <= 0 {
+		rows = 36
+	} else if rows < 5 {
+		rows = 5
+	} else if rows > 200 {
+		rows = 200
+	}
+	return cols, rows
+}

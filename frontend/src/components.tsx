@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { FeedItem, Label, NavItem, Tone } from './api'
+import type { FeedItem, Label, ListMeta, NavItem, Tone } from './api'
 import { Icon } from './icons'
 import { Link, navigate, workspaceHref } from './navigation'
 import { setTheme } from './theme'
@@ -37,20 +37,100 @@ export function Loading({ t }: { t: Label }) {
   )
 }
 
-export function PageHeading({ title, subtitle, badge, actions }: {
-  title: string; subtitle?: string; badge?: ReactNode; actions?: ReactNode
+// PageHeading renders a crisp title, optional status badge and single-line actions.
+// Subtitles and chatty descriptions are prohibited across the workspace.
+export function PageHeading({ title, badge, backHref, backLabel, actions }: {
+  title: string
+  badge?: ReactNode
+  backHref?: string
+  backLabel?: string
+  actions?: ReactNode
 }) {
   return (
     <header className="page-heading">
-      <div className="page-heading-copy">
-        <div className="page-heading-title">
-          <h1>{title}</h1>
-          {badge}
-        </div>
-        {subtitle && <p className="page-subtitle">{subtitle}</p>}
+      <div className="page-heading-title">
+        {backHref && (
+          <Link className="icon-btn back-btn" href={backHref} title={backLabel} aria-label={backLabel || 'Back'}>
+            <Icon name="arrow-left" size="sm" />
+          </Link>
+        )}
+        <h1>{title}</h1>
+        {badge}
       </div>
       {actions && <div className="page-actions">{actions}</div>}
     </header>
+  )
+}
+
+export type TabSpec = {
+  id: string
+  label: string
+  icon?: string
+  count?: number | string
+}
+
+export function Tabs({ tabs, active, onChange, ariaLabel }: {
+  tabs: TabSpec[]
+  active: string
+  onChange: (id: string) => void
+  ariaLabel?: string
+}) {
+  return (
+    <div className="ws-tabs" role="tablist" aria-label={ariaLabel}>
+      {tabs.map(tab => (
+        <button
+          key={tab.id}
+          type="button"
+          role="tab"
+          aria-selected={active === tab.id}
+          className={`ws-tab${active === tab.id ? ' is-active' : ''}`}
+          onClick={() => onChange(tab.id)}
+        >
+          {tab.icon && <Icon name={tab.icon} size="xs" />}
+          <span>{tab.label}</span>
+          {tab.count !== undefined && tab.count !== '' && tab.count !== 0 && (
+            <span className="tab-count">{tab.count}</span>
+          )}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function Modal({ open, title, onClose, wide = false, children }: {
+  open: boolean
+  title: string
+  onClose: () => void
+  wide?: boolean
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    if (open) {
+      if (!el.open) el.showModal()
+    } else if (el.open) {
+      el.close()
+    }
+  }, [open])
+
+  if (!open) return null
+  return (
+    <dialog
+      ref={ref}
+      className={`ws-modal${wide ? ' ws-modal-wide' : ''}`}
+      onClose={onClose}
+      onClick={e => { if (e.target === ref.current) onClose() }}
+    >
+      <div className="ws-modal-head">
+        <h2>{title}</h2>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="×">
+          <Icon name="x" size="sm" />
+        </button>
+      </div>
+      <div className="ws-modal-body">{children}</div>
+    </dialog>
   )
 }
 
@@ -89,7 +169,7 @@ export function Feed({ rows, empty, icon = 'history' }: { rows: FeedItem[] | nul
         <li key={`${item.Href || item.Title}-${index}`}>
           <div className="feed-main">
             {item.Href ? <Link href={item.Href}>{item.Title}</Link> : <strong>{item.Title}</strong>}
-            {item.Sub && <span>{item.Sub}</span>}
+            {item.Sub && <span className={item.Mono ? 'mono-text' : undefined}>{item.Sub}</span>}
           </div>
           <div className="feed-aside">
             {item.Badge && <Signal tone={item.Tone}>{item.Badge}</Signal>}
@@ -98,6 +178,19 @@ export function Feed({ rows, empty, icon = 'history' }: { rows: FeedItem[] | nul
         </li>
       ))}
     </ul>
+  )
+}
+
+export function PagerBar({ list, t }: { list?: ListMeta; t: Label }) {
+  if (!list?.Pager?.Summary) return null
+  return (
+    <nav className="pager" aria-label={list.Pager.Summary}>
+      <span>{list.Pager.Summary}</span>
+      <div className="pager-btns">
+        {list.Pager.Prev && <Link className="button btn-sm" href={list.Pager.Prev}>{t('prev')}</Link>}
+        {list.Pager.Next && <Link className="button btn-sm" href={list.Pager.Next}>{t('next')}</Link>}
+      </div>
+    </nav>
   )
 }
 
@@ -151,6 +244,7 @@ export function CommandPalette({ open, onClose, navigation, homeHref, docsHref, 
     }
   }
   entries.push(
+    { id: 'mcp-hub', label: t('mcpHub'), group: t('members'), icon: 'layers', action: () => navigate('/workspace/members?tab=mcp') },
     { id: 'theme-light', label: `${t('theme')}: ${t('themeLight')}`, group: t('theme'), icon: 'sun', action: () => setTheme('light') },
     { id: 'theme-dark', label: `${t('theme')}: ${t('themeDark')}`, group: t('theme'), icon: 'moon', action: () => setTheme('dark') },
     { id: 'theme-system', label: `${t('theme')}: ${t('themeSystem')}`, group: t('theme'), icon: 'monitor', action: () => setTheme('system') },

@@ -1,66 +1,63 @@
 package config
 
 import (
-	"os"
+	"context"
+	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/secrets"
+	"github.com/openlinkos/beacon/internal/store"
 )
 
-// secret writes value to a file in dir and returns its path.
-func secret(t *testing.T, dir, name, value string) string {
-	t.Helper()
-	p := filepath.Join(dir, name)
-	if err := os.WriteFile(p, []byte(value+"\n"), 0o600); err != nil {
-		t.Fatal(err)
+func ptr[T any](v T) *T { return &v }
+
+func fullConfig() (Config, Secrets) {
+	c := Defaults()
+	c.PublicURL = "https://status.example.com"
+	c.TrustedProxies = []string{"172.16.0.0/12", "10.0.0.1"}
+	c.VictoriaMetrics.URL = "http://vm:8428"
+	c.Routing = Routing{
+		GroupBy: []string{"alertname", "service", "failure_domain"},
+		Routes: []RouteRule{
+			{Match: map[string]string{"alertname": "MainlandPathDegraded|ServiceDegraded"}, GroupBy: []string{"alertname", "severity"}},
+		},
+		Inhibit: []Inhibit{
+			{Source: map[string]string{"alertname": "HostDown"}, Target: map[string]string{"alertname": "ServiceDown"}, Equal: []string{"failure_domain"}},
+		},
 	}
-	return filepath.ToSlash(p)
+	c.Feishu.ChatID = "oc_123"
+	c.Feishu.OnCall = []OnCaller{{OpenID: "ou_aaa", Name: "Alice"}}
+	c.Escalation = map[string]Policy{
+		"critical": {Channel: "app", Buzz: Duration(10 * time.Minute), Pushover: Duration(15 * time.Minute)},
+		"warning":  {Channel: "app"},
+		"info":     {Channel: "webhook"},
+	}
+	sec := Secrets{
+		RulesToken:       "0123456789abcdef0123456789",
+		FeishuAppID:      "cli_x",
+		FeishuAppSecret:  "s3cret",
+		FeishuWebhookURL: "https://open.feishu.cn/open-apis/bot/v2/hook/x",
+		PushoverUserKey:  "u",
+		PushoverToken:    "t",
+	}
+	return c, sec
 }
 
-func full(t *testing.T) string {
-	t.Helper()
-	d := t.TempDir()
-	return `
-public_url: https://status.example.com
-trusted_proxies: [172.16.0.0/12, 10.0.0.1]
-rules:
-  token_file: ` + secret(t, d, "am", "0123456789abcdef0123456789") + `
-victoriametrics:
-  url: http://vm:8428
-routing:
-  group_by: [alertname, service, failure_domain]
-  routes:
-    - {match: {alertname: MainlandPathDegraded|ServiceDegraded}, group_by: [alertname, severity]}
-  inhibit:
-    - {source: {alertname: HostDown}, target: {alertname: ServiceDown}, equal: [failure_domain]}
-feishu:
-  app_id_file: ` + secret(t, d, "id", "cli_x") + `
-  app_secret_file: ` + secret(t, d, "secret", "s3cret") + `
-  chat_id: oc_123
-  on_call:
-    - {open_id: ou_aaa, name: Alice}
-  webhook_url_file: ` + secret(t, d, "hook", "https://open.feishu.cn/open-apis/bot/v2/hook/x") + `
-pushover:
-  user_key_file: ` + secret(t, d, "pu", "u") + `
-  token_file: ` + secret(t, d, "pt", "t") + `
-escalation:
-  critical: {channel: app, buzz: 10m, pushover: 15m}
-  warning: {channel: app}
-  info: {channel: webhook}
-`
-}
-
-func TestParseFull(t *testing.T) {
-	c, err := Parse([]byte(full(t)))
+func TestCompileFull(t *testing.T) {
+	raw, sec := fullConfig()
+	c, err := Compile(raw, sec)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Listen != ":17001" || c.Language != "zh" || c.Location.String() != "Asia/Shanghai" {
+	if c.Language != "zh" || c.Location.String() != "Asia/Shanghai" {
 		t.Errorf("defaults: %+v", c)
 	}
 	if c.Secrets.FeishuAppSecret != "s3cret" || c.Secrets.PushoverToken != "t" {
-		t.Errorf("secrets not read: %+v", c.Secrets)
+		t.Errorf("secrets not bound: %+v", c.Secrets)
 	}
 	if p := c.Policy("critical"); p.Buzz.D() != 10*time.Minute || p.Pushover.D() != 15*time.Minute {
 		t.Errorf("critical policy: %+v", p)
@@ -74,34 +71,35 @@ func TestParseFull(t *testing.T) {
 	if c.OnCallByID["ou_aaa"].Name != "Alice" {
 		t.Errorf("on-call index: %v", c.OnCallByID)
 	}
-	if len(c.Routing.Routes) != 1 || c.Routing.GroupWait.D() != 30*time.Second || c.Gateway.Listen != ":17006" || c.Secrets.RulesToken == "" {
-		t.Errorf("routing: %+v gateway %+v", c.Routing, c.Gateway)
+	if len(c.Routing.Routes) != 1 || c.Routing.GroupWait.D() != 30*time.Second || c.Secrets.RulesToken == "" {
+		t.Errorf("routing: %+v", c.Routing)
 	}
 }
 
 func TestRoutingErrors(t *testing.T) {
-	d := t.TempDir()
-	rules := "rules: {token_file: " + secret(t, d, "tok", "0123456789abcdef0123456789") + "}\nvictoriametrics: {url: 'http://vm:8428'}\n"
-	for name, y := range map[string]string{
-		"bad regexp":          "routing: {routes: [{match: {alertname: '('}}]}\n",
-		"route no match":      "routing: {routes: [{group_by: [a]}]}\n",
-		"negative route wait": "routing: {routes: [{match: {alertname: A}, group_wait: -1s}]}\n",
-		"inhibit target":      "routing: {inhibit: [{source: {alertname: A}}]}\n",
+	neg := Duration(-time.Second)
+	for name, r := range map[string]Routing{
+		"bad regexp":          {Routes: []RouteRule{{Match: map[string]string{"alertname": "("}}}},
+		"route no match":      {Routes: []RouteRule{{GroupBy: []string{"a"}}}},
+		"negative route wait": {Routes: []RouteRule{{Match: map[string]string{"alertname": "A"}, GroupWait: &neg}}},
+		"inhibit target":      {Inhibit: []Inhibit{{Source: map[string]string{"alertname": "A"}}}},
 	} {
-		if _, err := Parse([]byte(rules + y)); err == nil {
+		cfg := Defaults()
+		cfg.Routing = r
+		if _, err := Compile(cfg, Secrets{}); err == nil {
 			t.Errorf("%s: expected an error", name)
 		}
 	}
 }
 
 func TestRouteGroupWaitOptional(t *testing.T) {
-	d := t.TempDir()
-	rules := "rules: {token_file: " + secret(t, d, "tok", "0123456789abcdef0123456789") + "}\nvictoriametrics: {url: 'http://vm:8428'}\n"
-	c, err := Parse([]byte(rules + `routing:
-  routes:
-    - {match: {severity: critical}, group_wait: 0s}
-    - {match: {severity: warning}}
-`))
+	zero := Duration(0)
+	cfg := Defaults()
+	cfg.Routing.Routes = []RouteRule{
+		{Match: map[string]string{"severity": "critical"}, GroupWait: &zero},
+		{Match: map[string]string{"severity": "warning"}},
+	}
+	c, err := Compile(cfg, Secrets{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,157 +108,254 @@ func TestRouteGroupWaitOptional(t *testing.T) {
 	}
 }
 
-func TestTeamCredentialsRequireOneCentre(t *testing.T) {
-	base := full(t)
-	if c, err := Parse([]byte(base)); err != nil || c.Credentials.Enabled {
-		t.Fatalf("existing config should leave credentials off: %v", err)
+func TestValidationNeverLeaksSecrets(t *testing.T) {
+	const marker = "secret-marker-0123456789abcdef"
+	cases := map[string]func(*Config, *Secrets){
+		"short rules token": func(_ *Config, s *Secrets) {
+			s.RulesToken = "abc"
+		},
+		"app without chat": func(c *Config, s *Secrets) {
+			s.FeishuAppID, s.FeishuAppSecret = marker, marker
+			c.Feishu.OnCall = []OnCaller{{OpenID: "ou_a", Name: "A"}}
+		},
+		"bad open id": func(c *Config, s *Secrets) {
+			s.FeishuAppID, s.FeishuAppSecret = marker, marker
+			c.Feishu.ChatID = "oc_1"
+			c.Feishu.OnCall = []OnCaller{{OpenID: "x", Name: "A"}}
+		},
+		"pushover not configured": func(c *Config, s *Secrets) {
+			s.FeishuWebhookURL = "https://open.feishu.cn/hook/" + marker
+			c.Escalation = map[string]Policy{"critical": {Channel: "webhook", Pushover: Duration(15 * time.Minute)}}
+		},
+		"buzz without app": func(c *Config, s *Secrets) {
+			s.FeishuWebhookURL = "https://open.feishu.cn/hook/" + marker
+			c.Escalation = map[string]Policy{"critical": {Channel: "webhook", Buzz: Duration(10 * time.Minute)}}
+		},
+		"bad severity": func(c *Config, s *Secrets) {
+			s.FeishuWebhookURL = "https://open.feishu.cn/hook/" + marker
+			c.Escalation = map[string]Policy{"page": {Channel: "webhook"}}
+		},
+		"http callback without token": func(c *Config, _ *Secrets) {
+			c.Feishu.Callback = "http"
+		},
+		"http callback without encryption": func(c *Config, s *Secrets) {
+			c.Feishu.Callback = "http"
+			s.FeishuVerificationToken = marker
+		},
+		"vm credentials mismatch": func(c *Config, s *Secrets) {
+			s.VictoriaMetricsPassword = marker
+		},
+		"vm embedded credentials": func(c *Config, _ *Secrets) {
+			c.VictoriaMetrics.URL = "http://ops:" + marker + "@vm:8428"
+		},
 	}
-	block := "\ncredentials: {enabled: true, key_file: /etc/beacon/key, allowed_hosts: [api.example.com]}\n"
-	if c, err := Parse([]byte(base + block)); err != nil || !c.Credentials.Enabled {
-		t.Fatalf("credentials not available to a single centre: %v", err)
-	}
-	ha := "\nha: {enabled: true}\nstorage: {driver: postgres, dsn_file: " +
-		secret(t, t.TempDir(), "dsn", "postgres://example.invalid/testing") + "}\n"
-	if _, err := Parse([]byte(base + block + ha)); err == nil || !strings.Contains(err.Error(), "requires a single centre") {
-		t.Fatalf("HA unexpectedly allowed team credentials with local anchors: %v", err)
-	}
-}
-
-func TestParseErrors(t *testing.T) {
-	d := t.TempDir()
-	tok := secret(t, d, "am", "0123456789abcdef0123456789")
-	cases := map[string]string{
-		"unknown field":  "rules: {token_file: " + tok + "}\nbogus: 1\n",
-		"no rules token": "listen: :1\n",
-		"short token":    "rules: {token_file: " + secret(t, d, "short", "abc") + "}\n",
-		"missing secret": "rules: {token_file: " + filepath.ToSlash(filepath.Join(d, "nope")) + "}\n",
-		"app without chat": "rules: {token_file: " + tok + "}\n" +
-			"feishu: {app_id_file: " + tok + ", app_secret_file: " + tok + ", on_call: [{open_id: ou_a, name: A}]}\n",
-		"bad open id": "rules: {token_file: " + tok + "}\n" +
-			"feishu: {app_id_file: " + tok + ", app_secret_file: " + tok + ", chat_id: oc_1, on_call: [{open_id: x, name: A}]}\n",
-		"pushover not configured": "rules: {token_file: " + tok + "}\n" +
-			"feishu: {webhook_url_file: " + tok + "}\n" +
-			"escalation: {critical: {channel: webhook, pushover: 15m}}\n",
-		"buzz without app": "rules: {token_file: " + tok + "}\n" +
-			"feishu: {webhook_url_file: " + tok + "}\n" +
-			"escalation: {critical: {channel: webhook, buzz: 10m}}\n",
-		"bad duration": "rules: {token_file: " + tok + "}\nack_ttl: soon\n",
-		"bad severity": "rules: {token_file: " + tok + "}\n" +
-			"feishu: {webhook_url_file: " + tok + "}\nescalation: {page: {channel: webhook}}\n",
-		"http callback without token":      "rules: {token_file: " + tok + "}\nfeishu: {callback: http}\n",
-		"http callback without encryption": "rules: {token_file: " + tok + "}\nfeishu: {callback: http, verification_token_file: " + tok + "}\n",
-	}
-	for name, y := range cases {
-		if _, err := Parse([]byte(y)); err == nil {
+	for name, fn := range cases {
+		cfg := Defaults()
+		cfg.Escalation = nil
+		var sec Secrets
+		fn(&cfg, &sec)
+		_, err := Compile(cfg, sec)
+		if err == nil {
 			t.Errorf("%s: expected an error", name)
-		} else if strings.Contains(err.Error(), "0123456789abcdef") {
-			t.Errorf("%s: the error leaks a secret: %v", name, err)
+		} else if strings.Contains(err.Error(), marker) {
+			t.Errorf("%s: error leaked secret: %v", name, err)
 		}
 	}
 }
 
-func TestBranding(t *testing.T) {
-	d := t.TempDir()
-	am := "rules:\n  token_file: " + secret(t, d, "am", "0123456789abcdef0123456789") + "\nvictoriametrics: {url: http://vm:8428}\n"
-	c, err := Parse([]byte(am))
+func TestBrandingAndAutomaticEscalation(t *testing.T) {
+	c, err := Compile(Defaults(), Secrets{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !c.Branding.Powered() || c.Branding.Name() != "Beacon" {
-		t.Errorf("by default the public pages say they run on Beacon, titled Beacon: %+v", c.Branding)
-	}
-	if c, err = Parse([]byte(am + "branding: {title: Example Operations, powered_by: false}\n")); err != nil {
-		t.Fatal(err)
-	}
-	if c.Branding.Powered() || c.Branding.Name() != "Example Operations" {
-		t.Errorf("branding: %+v", c.Branding)
-	}
-	if c, err = Parse([]byte(am + "branding: {powered_by: true}\n")); err != nil || !c.Branding.Powered() {
-		t.Errorf("powered_by: true: %v %+v", err, c)
-	}
-	for _, title := range []string{strings.Repeat("x", 81), `"a\nb"`} {
-		if _, err := Parse([]byte(am + "branding: {title: " + title + "}\n")); err == nil || !strings.Contains(err.Error(), "branding.title") {
-			t.Errorf("title %s: %v", title, err)
-		}
-	}
-}
-
-func TestRecordOnlyAndDefaults(t *testing.T) {
-	d := t.TempDir()
-	am := "rules:\n  token_file: " + secret(t, d, "am", "0123456789abcdef0123456789") + "\nvictoriametrics: {url: http://vm:8428}\n"
-	// no channel at all: alerts are only recorded
-	c, err := Parse([]byte(am))
-	if err != nil {
-		t.Fatal(err)
+		t.Errorf("default branding: %+v", c.Branding)
 	}
 	for _, sev := range Severities {
 		if p := c.Escalation[sev]; p.Channel != "none" || p.Buzz != 0 || p.Pushover != 0 {
 			t.Errorf("%s: %+v", sev, p)
 		}
 	}
-	// the app without the group bot: info goes to the app too (it needs no bot)
-	app := am + "feishu:\n  app_id_file: " + secret(t, d, "id", "cli_x") + "\n  app_secret_file: " + secret(t, d, "s", "y") +
-		"\n  chat_id: oc_1\n  on_call: [{open_id: ou_a, name: A}]\n"
-	if c, err = Parse([]byte(app)); err != nil {
-		t.Fatal(err)
-	}
-	if c.Escalation["info"].Channel != "app" || c.Escalation["critical"].Buzz.D() != 10*time.Minute || c.Escalation["critical"].Pushover != 0 {
-		t.Errorf("app only: %+v", c.Escalation)
-	}
-	// the group bot alone
-	bot := am + "feishu:\n  webhook_url_file: " + secret(t, d, "hook", "https://x") + "\n"
-	if c, err = Parse([]byte(bot)); err != nil {
-		t.Fatal(err)
-	}
-	if c.Escalation["critical"].Channel != "webhook" {
-		t.Errorf("bot only: %+v", c.Escalation)
-	}
-	push := am + "pushover:\n  token_file: " + secret(t, d, "pushover-token", "token") +
-		"\n  user_key_file: " + secret(t, d, "pushover-user", "user") + "\n"
-	if c, err = Parse([]byte(push)); err != nil {
+
+	// Automatic phone-only route when Pushover is configured without chat.
+	raw := Defaults()
+	raw.Escalation = nil
+	c, err = Compile(raw, Secrets{PushoverToken: "tok", PushoverUserKey: "usr"})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if p := c.Policy("critical"); p.Channel != "none" || !p.InitialPushover || p.Pushover.D() != 15*time.Minute {
 		t.Errorf("automatic phone-only route: %+v", p)
 	}
-	if c, err = Parse([]byte(push + "escalation: {critical: {channel: none}}\n")); err != nil {
+}
+
+func TestManagerLifecycleAndEncryptionAtRest(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "beacon.db"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if p := c.Policy("critical"); p.InitialPushover || p.Pushover != 0 {
-		t.Errorf("explicit record-only route: %+v", p)
+	defer func() { _ = st.Close() }()
+
+	masterKey, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr, err := OpenManager(st, masterKey, Seed{
+		PublicURL: "https://status.example.com",
+		Language:  "en",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, ver := mgr.Current()
+	if ver != 1 || cfg.PublicURL != "https://status.example.com" || cfg.Language != "en" {
+		t.Fatalf("seeded settings: ver=%d cfg=%+v", ver, cfg)
+	}
+	initialRulesToken := mgr.RulesToken()
+	if len(initialRulesToken) < 48 {
+		t.Fatalf("expected auto-generated rules token, got %q", initialRulesToken)
+	}
+	host, ca := mgr.SSHSigners()
+	if host == nil || ca == nil {
+		t.Fatal("expected auto-generated SSH host and CA signers")
+	}
+
+	var notified *Config
+	mgr.OnChange(func(next *Config) { notified = next })
+
+	// Update settings from View() without clearing Escalation: auto-selection still picks Slack and survives restart.
+	const secretSlack = "https://hooks.slack.com/services/T000/B000/super-secret-token"
+	nextSettings := mgr.View().Settings
+	nextSettings.Timezone = "UTC"
+	_, view, err := mgr.Update(context.Background(), "alice", "console", SettingsInput{
+		IfVersion: 1,
+		Settings:  &nextSettings,
+		Secrets:   &SecretUpdates{SlackWebhookURL: ptr(secretSlack)},
+		Note:      "configure slack",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Version != 2 || !view.Configured.SlackWebhook || notified == nil || notified.Policy("critical").Channel != SlackChannel {
+		t.Fatalf("updated view: %+v", view)
+	}
+	viewJSON, _ := json.Marshal(view)
+	if strings.Contains(string(viewJSON), "super-secret-token") || strings.Contains(string(viewJSON), initialRulesToken) {
+		t.Fatal("redacted SettingsView leaked secret material")
+	}
+	stored, err := st.LoadSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(stored.Secrets), "super-secret-token") || strings.Contains(string(stored.SSHKeys), "PRIVATE KEY") {
+		t.Fatal("database stored unencrypted secrets")
+	}
+
+	// Optimistic concurrency check rejects stale IfVersion.
+	if _, _, err := mgr.Update(context.Background(), "alice", "api", SettingsInput{IfVersion: 1, Settings: &nextSettings}); !errors.Is(err, ErrSettingsConflict) {
+		t.Fatalf("expected ErrSettingsConflict, got %v", err)
+	}
+
+	// Reopening preserves settings, secrets and SSH keys.
+	mgr2, err := OpenManager(st, masterKey, Seed{PublicURL: "https://ignored-on-reopen.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg2, ver2 := mgr2.Current()
+	if ver2 != 2 || cfg2.PublicURL != "https://status.example.com" || cfg2.Secrets.SlackWebhookURL != secretSlack {
+		t.Fatalf("reopened manager lost state: ver=%d url=%s", ver2, cfg2.PublicURL)
+	}
+	host2, ca2 := mgr2.SSHSigners()
+	if string(host2.PublicKey().Marshal()) != string(host.PublicKey().Marshal()) ||
+		string(ca2.PublicKey().Marshal()) != string(ca.PublicKey().Marshal()) {
+		t.Fatal("SSH signers changed across restart")
 	}
 }
 
-func TestGateway(t *testing.T) {
-	d := t.TempDir()
-	am := "rules:\n  token_file: " + secret(t, d, "am", "0123456789abcdef0123456789") + "\n"
-	if _, err := Parse([]byte(am + "gateway:\n  listen: \":17006\"\n")); err == nil || !strings.Contains(err.Error(), "victoriametrics.url") {
-		t.Errorf("a gateway without VictoriaMetrics: %v", err)
+func TestManagerPushoverEscalationAcrossRestart(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "beacon.db"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	c, err := Parse([]byte(am + "victoriametrics:\n  url: http://vm:17005\ngateway:\n  listen: \":17006\"\n"))
-	if err != nil || c.Gateway.TargetsDir != "/etc/beacon/targets" {
-		t.Fatalf("gateway: %+v %v", c.Gateway, err)
+	defer func() { _ = st.Close() }()
+
+	masterKey, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr, err := OpenManager(st, masterKey, Seed{Language: "en"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := mgr.View().Settings
+	if _, _, err := mgr.Update(context.Background(), "alice", "console", SettingsInput{
+		IfVersion: 1,
+		Settings:  &next,
+		Secrets: &SecretUpdates{
+			PushoverToken:   ptr("push-token-123"),
+			PushoverUserKey: ptr("push-user-456"),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cur, _ := mgr.Current()
+	if !cur.Policy("critical").InitialPushover {
+		t.Fatalf("expected InitialPushover before restart: %+v", cur.Policy("critical"))
+	}
+
+	reopened, err := OpenManager(st, masterKey, Seed{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopenedCfg, ver := reopened.Current()
+	if ver != 2 || !reopenedCfg.Policy("critical").InitialPushover {
+		t.Fatalf("expected InitialPushover after restart: ver=%d policy=%+v", ver, reopenedCfg.Policy("critical"))
 	}
 }
 
-// TestVictoriaMetricsCredentials: VictoriaMetrics' basic auth is a username and a password file, both or
-// neither, and never credentials in the URL.
-func TestVictoriaMetricsCredentials(t *testing.T) {
-	d := t.TempDir()
-	am := "rules:\n  token_file: " + secret(t, d, "am", "0123456789abcdef0123456789") + "\n"
-	c, err := Parse([]byte(am + "victoriametrics:\n  url: http://vm:17005\n  username: beacon\n  password_file: " + secret(t, d, "vm", "s3cret") + "\n"))
-	if err != nil || c.VictoriaMetrics.Username != "beacon" || c.Secrets.VictoriaMetricsPassword != "s3cret" {
-		t.Fatalf("credentials: %+v %v", c.VictoriaMetrics, err)
+func TestOpenManagerSeedsExistingKeysAndTokens(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "beacon.db"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tc := range []struct{ yaml, want string }{
-		{"  url: http://vm:17005\n  username: beacon\n", "go together"},
-		{"  url: http://vm:17005\n  password_file: " + secret(t, d, "vm2", "x") + "\n", "go together"},
-		{"  url: http://beacon:s3cret@vm:17005\n", "without credentials"},
-		{"  url: http://vm:17005\n  username: be:acon\n  password_file: " + secret(t, d, "vm3", "x") + "\n", "colon"},
-		{"  url: http://vm:17005\n  username: beacon\n  password_file: " + filepath.Join(d, "missing") + "\n", "victoriametrics.password_file"},
-	} {
-		if _, err := Parse([]byte(am + "victoriametrics:\n" + tc.yaml)); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%q: %v, want %q", tc.yaml, err, tc.want)
-		}
+	defer func() { _ = st.Close() }()
+
+	pair, err := generateSSHPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	masterKey, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr, err := OpenManager(st, masterKey, Seed{
+		VictoriaMetrics:         "http://127.0.0.1:17005",
+		VictoriaMetricsUser:     "beacon",
+		VictoriaMetricsPassword: "vm-secret-password",
+		SSHHostKeyPEM:           pair.HostKey,
+		SSHCAKeyPEM:             pair.CAKey,
+		RulesToken:              "existing-rules-token-0123456789abcdef",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := mgr.Current()
+	if cfg.VictoriaMetrics.Username != "beacon" || cfg.Secrets.VictoriaMetricsPassword != "vm-secret-password" {
+		t.Fatalf("seeded VM auth mismatch: user=%q", cfg.VictoriaMetrics.Username)
+	}
+	if mgr.RulesToken() != "existing-rules-token-0123456789abcdef" {
+		t.Fatalf("seeded rules token mismatch: %q", mgr.RulesToken())
+	}
+	wantHost, wantCA, _, err := parseSSHPair(pair)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotHost, gotCA := mgr.SSHSigners()
+	if string(gotHost.PublicKey().Marshal()) != string(wantHost.PublicKey().Marshal()) ||
+		string(gotCA.PublicKey().Marshal()) != string(wantCA.PublicKey().Marshal()) {
+		t.Fatal("seeded SSH keys were not preserved")
 	}
 }

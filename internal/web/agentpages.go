@@ -268,8 +268,8 @@ var agentsTmpl = parse("agents.html")
 
 // base is Beacon's public address, for the commands the console shows.
 func (s *Server) base(r *http.Request) string {
-	if s.Pages != nil && s.Pages.PublicURL != "" {
-		return strings.TrimSuffix(s.Pages.PublicURL, "/")
+	if u := s.Pages.BaseURL(); u != "" {
+		return u
 	}
 	return "https://" + r.Host
 }

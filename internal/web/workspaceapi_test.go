@@ -10,7 +10,9 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
 
@@ -169,6 +171,10 @@ func TestWorkspaceAssetsAndDeepLinks(t *testing.T) {
 		{"/workspace/", 200, "no-cache"},
 		{"/workspace/capabilities", 200, "no-cache"},
 		{"/workspace/alerts/example/episodes/id", 200, "no-cache"},
+		{"/workspace/machines/edge-1/terminal", 200, "no-cache"},
+		{"/workspace/members", 200, "no-cache"},
+		{"/workspace/ssh-keys", 200, "no-cache"},
+		{"/workspace/settings", 200, "no-cache"},
 		{"/workspace/assets/app.js", 200, "immutable"},
 		{"/workspace/assets/missing.js", 404, "no-store"},
 		{"/workspace/assets/..%2Findex.html", 404, "no-store"},
@@ -179,5 +185,81 @@ func TestWorkspaceAssetsAndDeepLinks(t *testing.T) {
 		if rec.Code != tc.code || !strings.Contains(rec.Header().Get("Cache-Control"), tc.cache) {
 			t.Errorf("%s: code %d, cache %q", tc.path, rec.Code, rec.Header().Get("Cache-Control"))
 		}
+	}
+}
+
+func TestWorkspaceUnifiedDomainAPIs(t *testing.T) {
+	e := newEnv(t, i18n.EN)
+	master := bytes.Repeat([]byte{0x3c}, 32)
+	mgr, err := config.OpenManager(e.st, master, config.Seed{PublicURL: "https://beacon.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vault, err := secrets.Open(master, secrets.Deps{Store: e.st, AnchorDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv.Settings = mgr
+	e.srv.Credentials = vault
+	e.mux = http.NewServeMux()
+	e.srv.Register(e.mux)
+
+	owner := e.owner()
+	const root = "/console/api/v1"
+
+	jsonDo := func(method, endpoint, csrf, body string) (int, string, []*http.Cookie) {
+		t.Helper()
+		req := httptest.NewRequest(method, endpoint, strings.NewReader(body))
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if csrf != "" {
+			req.Header.Set("X-CSRF-Token", csrf)
+		}
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		for _, c := range owner.cookies {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		e.mux.ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String(), rec.Result().Cookies()
+	}
+
+	// 1. PUT without CSRF must be rejected with 403.
+	if code, _, _ := jsonDo(http.MethodPut, root+"/settings", "", `{"if_version":1}`); code != http.StatusForbidden {
+		t.Fatalf("PUT without CSRF: %d", code)
+	}
+
+	// 2. Language preference cookie switches session & capabilities to Chinese cleanly.
+	code, _, cookies := jsonDo(http.MethodPost, root+"/preferences/language", owner.csrf, `{"language":"zh"}`)
+	if code != http.StatusOK || len(cookies) == 0 {
+		t.Fatalf("set language preference: %d", code)
+	}
+	owner.cookies[cookies[0].Name] = cookies[0]
+	sess := owner.get(root + "/session")
+	if sess.code != http.StatusOK || !strings.Contains(sess.body, `"language":"zh"`) {
+		t.Fatalf("session language switch: %d %s", sess.code, sess.body)
+	}
+
+	// 3. Overview, Monitors, Members, SSH Keys, Audit & Settings endpoints respond 200.
+	for _, ep := range []string{
+		"/overview", "/monitors", "/status-pages", "/machines", "/sessions", "/ssh-keys", "/members", "/credentials", "/audit", "/changes", "/settings",
+	} {
+		resp := owner.get(root + ep)
+		if resp.code != http.StatusOK {
+			t.Fatalf("GET %s: %d %s", ep, resp.code, resp.body)
+		}
+	}
+
+	// 4. Create & reveal a password credential in the vault.
+	code, body, _ := jsonDo(http.MethodPost, root+"/credentials", owner.csrf, `{"name":"Prod Postgres","kind":"database","username":"app","value":"super-secret-pw","policy":"never"}`)
+	if code != http.StatusCreated || strings.Contains(body, "super-secret-pw") {
+		t.Fatalf("create credential: %d %s", code, body)
+	}
+	var created struct{ ID string }
+	_ = json.Unmarshal([]byte(body), &created)
+	code, body, _ = jsonDo(http.MethodPost, root+"/credentials/"+created.ID+"/reveal", owner.csrf, "")
+	if code != http.StatusOK || !strings.Contains(body, "super-secret-pw") {
+		t.Fatalf("reveal credential: %d %s", code, body)
 	}
 }

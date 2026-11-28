@@ -55,7 +55,8 @@ A credential carries one or more scopes. The first nine are for people and agent
 | `machines:write` | Adding, changing and removing machines and connector keys, and deleting tokens that reach machines and agents' tokens, with access to all machines; pausing and resuming agents' access |
 | `sessions:read` | Sessions' transcripts and recordings |
 | `config:write` | Changing what Beacon monitors (the catalogue, target sets and modules) and the status pages, and reading it |
-| `accounts:write` | Managing accounts and everyone's agents, for owner accounts and standalone administration tokens |
+| `accounts:write` | Managing accounts, everyone's agents and system settings, for owner accounts and standalone administration tokens |
+| `secrets:use` | Listing and using or reading delegated credentials in Credential Custody according to each item's grant and policy |
 | `maintenance:write` | Planning and ending maintenance windows, which the status pages announce and which silence their services' alerts |
 | `incidents:write` | Reserved for incidents written by hand on the status pages; no route takes it yet (incidents come from alert groups) |
 | `probe:write` | A probe location: pushing results, fetching its targets, modules and settings, probing on demand. Writes only as its own location |
@@ -213,6 +214,16 @@ What Beacon monitors, each item in the shape of its file ([Monitor a service](..
 
 Read the version and group order from `GET /api/v1/config/targets`. Send the zero-based group index with a JSON body containing `if_version` and either `machine: {"name":"origin-1","registration":"…"}` or `clear: true`. Copy the name and registration from `GET /api/v1/machines`. The caller needs access to all machines, and SSH access to the previous and selected machines, when present. Include an optional `note` in the body.
 
+## System settings {#system-settings}
+
+Runtime operational settings, notification channels, escalation policies, Agent wake hooks and encrypted secrets stored in Beacon's database ([System settings](config.md)). Delegated agent credentials cannot read or modify system settings; only human accounts or standalone administration tokens may call these routes.
+
+| Route | Scope | What |
+| --- | --- | --- |
+| `GET /api/v1/settings` | `config:write` or `accounts:write` | Current settings `version`, `settings` object, boolean `configured_secrets` summary and `ssh_identity` public keys (never secret values) |
+| `PUT /api/v1/settings` | `accounts:write` and `config:write` | Atomically validate, encrypt, store and hot-reload updated `settings` and/or `secrets` against `if_version` (`settings.conflict` on version mismatch, `settings.invalid` on validation error) |
+| `POST /api/v1/settings/rules-token` | `accounts:write` | Generate, store and hot-reload a new bearer token for the rule engine, returning `{"rules_token": "…"}` once |
+
 ## Status pages and maintenance
 
 The public pages themselves need no token ([below](#other-routes-on-port-17001)). These routes give agents the same, and let them plan work ([Status pages](../guide/status-pages.md)).
@@ -246,21 +257,25 @@ A token invites, resets or changes only people whose role's scopes it holds, and
 | `GET /api/v1/agents/{name}` | owner or person (never an agent) | Read one agent's effective scopes, machine access, tokens, OAuth grants and SSH keys |
 | `POST /api/v1/agents` | any credential; the bridge decides | Make an agent: `name`, `owner`, `preset`, `scopes`, `machine_access` (`all` or `named`), `machines`, `expires`. Without `machine_access` and `machines` the agent reaches no machine; only a person gives `all`, and only an owner names a critical machine ([Machine access](permissions.md#machine-access)). Custom scopes need `accounts:write` from a person or a legacy token, never an agent, within the owner's role and within what the caller may do. A caller never gives an agent a scope or a machine it does not hold itself. `expires` (such as `90d`) returns the token's secret once (`agent.exists` when the name is taken) |
 | `PATCH /api/v1/agents/{name}` | any credential; the bridge decides | Change `preset`, `scopes`, or `machine_access` with `machines`. A field left out stays; an empty `machines` list names none, so the agent reaches no machine. Custom scopes follow the same rule. A caller never gives an agent a scope or a machine it does not hold itself; narrowing an agent stays allowed. An unknown name, including a legacy token, is `agent.not_found` |
+| `DELETE /api/v1/agents/{name}` | owner or person (never an agent) | Remove an agent together with its tokens, OAuth sign-ins and SSH keys, closing any open SSH sessions |
+| `POST /api/v1/enrolments` | `machines:write` and `config:write` | Enrol or rotate a gateway node credential (`kind`: `probe`, `host`, `heartbeat` or `rules`, `subject`, `rotate`), returning the token secret once (`enroll.exists` when already enrolled without `rotate`) |
 
 ## Team credentials {#team-credentials}
 
-When the credential store is enabled, these operations let an agent use its [fixed HTTPS credential bindings](../guide/team-credentials.md). The owner's console handles token entry, rotation and granting access.
+Credential Custody is always enabled on single-centre deployments and lets an agent use or read its [delegated credentials](../guide/team-credentials.md) according to each item's policy (`use` or `read`). Owners manage vaults, items, rotation and grants in the console.
 
 | Operation | Scope | What it does |
 | --- | --- | --- |
-| `GET /api/v1/team-credentials` | `secrets:use` | List the agent's current grants |
-| `POST /api/v1/team-credentials/{id}/use` | `secrets:use` | Send the configured request without taking a request body, and return `{status}` after recording the use |
+| `GET /api/v1/team-credentials` | `secrets:use` | List the agent's current grants with their kind, vault and mode (`use` or `read`) |
+| `POST /api/v1/team-credentials/{id}/use` | `secrets:use` | Send the configured HTTPS request without taking a request body, and return `{status}` after recording the use |
+| `POST /api/v1/team-credentials/{id}/read` | `secrets:use` | Read the decrypted secret fields of a credential whose policy and active grant allow `read`, after committing an audit entry |
 
 ### Credential errors
 
 | Code | HTTP | Meaning |
 | --- | --- | --- |
-| `credential.denied` | 403 | The current identity cannot use or change the item |
+| `credential.denied` | 403 | The current identity cannot use, read or change the item |
+| `credential.conflict` | 409 | The credential changed concurrently; reload its current version and retry |
 | `credential.upstream` | 502 | The service could not be reached |
 | `credential.anchor_pending` | 503 | A policy change is awaiting durable verification |
 | `credential.unavailable` | 503 | The store or use record could not be verified |
@@ -285,7 +300,7 @@ Each sends with a token of its own:
 
 - `beacon enroll` makes those of probes, hosts and heartbeats.
 - `beacon token create` makes those of change senders and metrics readers.
-- The rule engine uses the rules token (`rules.token_file`).
+- The rule engine uses the rules token (`beacon config rules-token` or `POST /api/v1/settings/rules-token`).
 
 | Route | Scope | What |
 | --- | --- | --- |
@@ -373,6 +388,10 @@ Each sends with a token of its own:
 | `config.not_found` | 404 | No such configuration item or change |
 | `config.invalid` | 422 | The change would not pass the checks; the message says why, and nothing changed |
 | `config.conflict` | 409 | A later version is in force, or a later change touched the same item; read again and decide afresh |
+| `settings.unavailable` | 503 | System settings storage is unavailable on this instance |
+| `settings.invalid` | 422 | The system settings or secrets update failed validation; nothing changed |
+| `settings.conflict` | 409 | System settings changed since `if_version`; read `GET /api/v1/settings` and retry |
+| `enroll.exists` | 409 | A gateway node with this kind and subject is already enrolled; set `rotate: true` to replace its token |
 | `status.not_found` | 404 | No status page of that name |
 | `maintenance.not_found` | 404 | No maintenance window with this id |
 | `maintenance.ended` | 409 | The maintenance window has ended, or was called off, already |

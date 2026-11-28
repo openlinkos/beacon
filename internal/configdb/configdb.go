@@ -144,6 +144,17 @@ func Open(d Deps) *Service {
 	return s
 }
 
+// UpdateSettings updates the language and chat poster used for echo notifications.
+func (s *Service) UpdateSettings(lang i18n.Lang, bot Poster) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.d.Lang = lang
+	s.d.Bot = bot
+	s.mu.Unlock()
+}
+
 // Reload reads the configuration from the database into memory, as a restart would. A standby
 // that takes over, and a standby that waits, call this so they do not keep serving the catalogue
 // they loaded at start. A read error keeps the catalogue already in memory and is said on the

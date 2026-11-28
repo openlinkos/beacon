@@ -31,7 +31,11 @@ function splitRest(rest: string): [string, string] {
   return [rest.slice(0, space), rest.slice(space + 1)]
 }
 
-export function CapabilitiesHub({ session, t }: { session: WorkspaceSession; t: Label }) {
+export function CapabilitiesHub({ session, t, embedded = false }: {
+  session: WorkspaceSession
+  t: Label
+  embedded?: boolean
+}) {
   const resource = useResource<CapabilitiesData>('/capabilities')
   const [activeDomain, setActiveDomain] = useState('all')
   const [query, setQuery] = useState('')
@@ -81,43 +85,28 @@ export function CapabilitiesHub({ session, t }: { session: WorkspaceSession; t: 
   })
 
   const featureBadges: { label: string; on: boolean; warn?: boolean }[] = [
-    { label: data.features.ssh_paused ? 'SSH (Paused)' : 'SSH', on: data.features.ssh, warn: data.features.ssh_paused },
-    { label: 'Probe Now', on: data.features.probe_now },
-    { label: 'Status Pages', on: data.features.status },
-    { label: 'Config DB', on: data.features.config },
-    { label: 'Share Links', on: data.features.share_links },
-    { label: 'Team Credentials', on: data.features.team_credentials },
+    { label: 'SSH', on: data.features.ssh, warn: data.features.ssh_paused },
+    { label: t('probeNow'), on: data.features.probe_now },
+    { label: t('statusPages'), on: data.features.status },
+    { label: t('monitors'), on: data.features.config },
+    { label: t('settings'), on: Boolean(data.features.settings) },
+    { label: t('credentials'), on: data.features.team_credentials },
   ]
-
-  // every: an owner's own access, every machine with the critical ones; all: every machine that is not
-  // critical, and the critical machines named beside it
-  const machineScopeLabel = data.caller.machine_access === 'every'
-    ? t('everyMachine')
-    : data.caller.machine_scope === 'all'
-      ? [t('allMachines'), ...(data.caller.machines ?? [])].join(' + ')
-      : data.caller.machine_scope === 'none'
-        ? t('noMachines')
-        : (data.caller.machines ?? []).join(', ')
 
   return (
     <div className="hub-stack">
-      <PageHeading
-        title={t('mcpHub')}
-        subtitle={t('mcpHubSubtitle')}
-        badge={<Signal tone="info">{`${availableOps}/${totalOps} ${t('tools')}`}</Signal>}
-        actions={
-          <>
+      {!embedded && (
+        <PageHeading
+          title={t('mcpHub')}
+          badge={<Signal tone="info">{`${availableOps} / ${totalOps}`}</Signal>}
+          actions={
             <a className="button" href={openApiURL} target="_blank" rel="noopener">
               <Icon name="external-link" size="xs" />
               <span>{t('openApiSpec')}</span>
             </a>
-            <a className="button" href={session.docs} target="_blank" rel="noopener">
-              <Icon name="book-open" size="xs" />
-              <span>{t('docs')}</span>
-            </a>
-          </>
-        }
-      />
+          }
+        />
+      )}
 
       <div className="hub-top-grid">
         <section className="hub-card">
@@ -141,7 +130,7 @@ export function CapabilitiesHub({ session, t }: { session: WorkspaceSession; t: 
               copiedLabel={t('copied')}
             />
             <CopyBlock
-              title="REST Discovery"
+              title="REST API"
               label="GET /api/v1/capabilities"
               code={`curl -H "Authorization: Bearer <token>" ${apiBase}/api/v1/capabilities`}
               copyLabel={t('copy')}
@@ -157,8 +146,8 @@ export function CapabilitiesHub({ session, t }: { session: WorkspaceSession; t: 
           </div>
           <div className="hub-identity-meta">
             <div>
-              <span className="meta-label">{t('machineScope')}</span>
-              <strong>{machineScopeLabel}</strong>
+              <span className="meta-label">{t('tools')}</span>
+              <strong>{`${availableOps} / ${totalOps}`}</strong>
             </div>
             <div>
               <span className="meta-label">{t('domains')}</span>
@@ -245,21 +234,12 @@ export function CapabilitiesHub({ session, t }: { session: WorkspaceSession; t: 
               <header className="domain-head">
                 <div className="domain-title-wrap">
                   <span className="domain-icon"><Icon name={domainIcons[d.id] || 'layers'} size="sm" /></span>
-                  <div>
-                    <div className="domain-title-line">
-                      <h3>{d.title}</h3>
-                      <span className="code-card-tag">{d.tag}</span>
-                    </div>
-                    <p>{d.summary}</p>
+                  <div className="domain-title-line">
+                    <h3>{d.title}</h3>
+                    <span className="code-card-tag">{d.tag}</span>
                   </div>
                 </div>
               </header>
-              {d.workflow && (
-                <div className="workflow-callout">
-                  <Icon name="sparkles" size="xs" />
-                  <span><strong>{t('workflow')}:</strong> {d.workflow}</span>
-                </div>
-              )}
               {d.operations.length ? (
                 <div className="table-scroll">
                   <table className="ops-table">
@@ -268,7 +248,7 @@ export function CapabilitiesHub({ session, t }: { session: WorkspaceSession; t: 
                         <th scope="col">{t('mcpTool')}</th>
                         <th scope="col">{t('restEndpoint')}</th>
                         <th scope="col">{t('state')}</th>
-                        <th scope="col">{t('activeScopes')}</th>
+                        <th scope="col">{t('scopes')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -295,7 +275,7 @@ export function CapabilitiesHub({ session, t }: { session: WorkspaceSession; t: 
                               <Signal tone={op.available ? 'success' : 'warning'}>
                                 {op.available ? t('available') : t('restricted')}
                               </Signal>
-                              {!op.available && op.unavailable_reason && <small className="op-reason">{op.unavailable_reason}</small>}
+                              {!op.available && op.unavailable_reason && <span className="op-reason">{op.unavailable_reason}</span>}
                             </td>
                             <td>
                               <div className="pill-row">
@@ -351,15 +331,6 @@ export function CapabilitiesHub({ session, t }: { session: WorkspaceSession; t: 
                   </div>
                   <strong>{prompt.title}</strong>
                   <p>{prompt.description}</p>
-                  {prompt.arguments?.length ? (
-                    <div className="pill-row">
-                      {prompt.arguments.map(arg => (
-                        <code key={arg.name} className="scope-pill">
-                          {arg.name}{arg.required ? '*' : '?'}
-                        </code>
-                      ))}
-                    </div>
-                  ) : null}
                 </li>
               ))}
             </ul>

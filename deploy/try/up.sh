@@ -2,9 +2,10 @@
 # Starts Beacon's try environment on this machine (docs/guide/quickstart.md): five containers, the whole
 # loop, no domain and no certificate, everything on the loopback interface.
 #   sh up.sh
-# Idempotent: it makes what is missing (the secrets, the demo machine's pinned host key), starts what is
-# down, replaces the probe's token, and prints the link that makes the first account (an owner) — or says
-# so, when an account exists already. Stop and forget everything with: docker compose down -v
+# Idempotent: it makes what is missing (the demo machine's host key, the exported rules token and SSH CA
+# public key from Beacon's database), starts what is down, imports the starter catalogue and targets on
+# first start, enrolls the probe, pins the demo machine's host key, and prints the one-time setup link.
+# Stop and forget everything with: docker compose down -v
 set -eu
 
 cd "$(dirname "$0")"
@@ -19,26 +20,17 @@ command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is missing: install the
 # 1. .env: the release to run
 [ -f .env ] || cp .env.example .env
 
-# 2. The secrets, made here and never leaving this machine. They are a laptop trial's throwaway keys and
-#    token, so unlike the reference deployment (deploy/install.sh, which runs as root and gives
-#    everything to Beacon's user 65532 in mode 0400) they stay yours and readable: up.sh runs as you.
+# 2. Local trial mounts for vmalert, probe and the demo container
 mkdir -p secrets
-if [ ! -s secrets/rules-token ]; then
-  t=$(mktemp)
-  head -c 32 /dev/urandom | base64 | tr -d '\n=+/' > "$t" && mv "$t" secrets/rules-token
-fi
-for k in ssh-host-key ssh-ca-key demo-host-key; do
-  [ -s "secrets/$k" ] || ssh-keygen -q -t ed25519 -N '' -C "beacon-try $k" -f "secrets/$k"
-done
+[ -s secrets/demo-host-key ] || ssh-keygen -q -t ed25519 -N '' -C "beacon-try demo-host-key" -f secrets/demo-host-key
+[ -f secrets/rules-token ] || : > secrets/rules-token
+[ -f secrets/ssh-ca-key.pub ] || : > secrets/ssh-ca-key.pub
 [ -f secrets/probe-edge-1.token ] || : > secrets/probe-edge-1.token
-chmod 0644 secrets/rules-token secrets/ssh-host-key secrets/ssh-host-key.pub secrets/ssh-ca-key \
-  secrets/ssh-ca-key.pub secrets/demo-host-key secrets/demo-host-key.pub secrets/probe-edge-1.token
+chmod 0644 secrets/rules-token secrets/ssh-ca-key.pub secrets/demo-host-key secrets/demo-host-key.pub secrets/probe-edge-1.token
 
-# 3. The core: VictoriaMetrics and the rule engine, the demo machine (its sshd trusts Beacon's
-#    certificate authority from the secrets above), then Beacon, which waits for both. The probe waits
-#    for its token (step 4).
-say "Starting the containers (the first run pulls the images and builds the demo machine) …"
-docker compose up -d --build --quiet-pull victoriametrics vmalert demo beacon
+# 3. Start VictoriaMetrics and Beacon first so Beacon initializes its database, SSH CA and rules token
+say "Starting Beacon and VictoriaMetrics …"
+docker compose up -d --quiet-pull victoriametrics beacon
 say "Waiting for Beacon …"
 i=0
 while [ $i -lt 60 ]; do
@@ -49,9 +41,29 @@ done
 [ "$(docker inspect -f '{{.State.Health.Status}}' beacon-try 2>/dev/null)" = healthy ] ||
   die "Beacon is not healthy after 2 minutes: docker compose logs beacon"
 
-# 4. The probe's token — 'beacon enroll' prints the secret once, on stdout alone. It is replaced on every
-#    run (after a 'down -v' the database no longer knows the old one), and the probe starts, or restarts,
-#    with it. Then the demo machine, whose host key 'machine add' pins by dialling it (sshd is up by then).
+docker compose exec -T beacon beacon config rules-token > secrets/rules-token ||
+  die "could not read rules token: docker compose logs beacon"
+docker compose exec -T beacon beacon machine ca > secrets/ssh-ca-key.pub ||
+  die "could not read SSH CA public key: docker compose logs beacon"
+chmod 0644 secrets/rules-token secrets/ssh-ca-key.pub
+
+if [ "$(docker compose exec -T beacon beacon config history -limit 2 | wc -l)" -le 2 ]; then
+  docker compose exec -T beacon beacon config import /etc/beacon -note "try environment" >/dev/null ||
+    die "could not import starter catalogue and targets"
+fi
+
+# 4. Start vmalert and the demo machine (whose sshd trusts secrets/ssh-ca-key.pub), then enroll the probe and pin demo
+say "Starting the rule engine and demo machine …"
+docker compose up -d --build --quiet-pull vmalert demo
+i=0
+while [ $i -lt 30 ]; do
+  [ "$(docker inspect -f '{{.State.Health.Status}}' beacon-try-demo 2>/dev/null)" = healthy ] && break
+  sleep 2
+  i=$((i + 1))
+done
+[ "$(docker inspect -f '{{.State.Health.Status}}' beacon-try-demo 2>/dev/null)" = healthy ] ||
+  die "the demo machine is not healthy: docker compose logs demo"
+
 docker compose exec -T beacon beacon enroll probe edge-1 -rotate > secrets/probe-edge-1.token ||
   die "could not enroll the probe: docker compose logs beacon"
 chmod 0644 secrets/probe-edge-1.token
@@ -64,12 +76,11 @@ else
   say "The demo machine is added already."
 fi
 
-# 5. The entrance, and the first account. 'beacon setup' prints a fresh one-time link while there is no
-#    account; once there is one it refuses, and the console's sign-in is the way in.
+# 5. The entrance, and the first account
 took=$(( $(date +%s) - start ))
 say ""
 say "Beacon's try environment is up (${took}s):"
-say "  http://localhost:17001          the API (/api/v1), MCP (/mcp) and the console (/console)"
+say "  http://localhost:17001          the console (/workspace/), REST API (/api/v1) and MCP (/mcp)"
 say "  http://localhost:18080          the demo service this environment watches"
 if link=$(docker compose exec -T beacon beacon setup 2>/dev/null) && [ -n "$link" ]; then
   say ""

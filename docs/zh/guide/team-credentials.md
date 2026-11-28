@@ -1,37 +1,26 @@
 ---
-sourceHash: sha256-79ce154e
+sourceHash: sha256-bb359f63
 ---
 
 # 使用团队凭据
 
-将服务的访问令牌保存在 Beacon 中，所有者可以用它发出固定的 HTTPS 请求，也可以授权 Agent 发出同样的请求。服务收到令牌，人和 Agent 只收到 HTTP 状态码。每次使用先写入审计日志，再发出请求。
+将密码、API 密钥、服务令牌、SSH 密钥、数据库凭据和安全备忘加密保存在 Beacon 中，供所有者在同一审计保险库中统一管理，并按策略向 Agent 授予受控权限。每次明文查看、HTTPS 代发和 Agent 读取都会先写入审计日志，再返回或发出凭据。
 
-## 启用凭据库 {#enable-the-store}
+## 内置加密与受信主机 {#enable-the-store}
 
-管理员生成一个包含 64 个十六进制字符的专用密钥文件，让 Beacon 进程具有读取权限。更新 `config.yaml` 后重启：
+单中心部署默认启用凭据托管库，使用 `<data-dir>/master.key` 静态加密，并在 `<data-dir>/team-credentials/epochs` 维护独立的防回滚锚点。正式依赖前请按[备份与恢复](../self-hosting/backup.md#restore)同时备份数据库与防回滚记录。
 
-```yaml
-credentials:
-  enabled: true
-  key_file: /etc/beacon/secrets/team-credential-key
-  allowed_hosts: [api.example.com]
-```
+对于需要发出固定 HTTPS 请求（`use_team_credential`）的凭据，请在**系统设置**（`/workspace/settings`）的 `credentials.allowed_hosts` 中填入精确目标主机名（端点显式写了端口时需一并包含端口）。
 
-在使用 SQLite 或 PostgreSQL 的单个 Beacon 中心启用此功能。只批准受团队信任、可以接收访问令牌的主机，使用精确的主机名，并在端点写了端口时列出端口。密钥和最新且可靠的防回滚记录与数据库备份分开保管。依赖凭据库前先按[备份与恢复](../self-hosting/backup.md#restore)验收恢复流程。
+## 录入、查看与测试凭据 {#store-and-use-a-token}
 
-Beacon 无法验证密钥或策略时，凭据库不可用，监控和 SSH 仍照常运行。只写入数据库的变更会显示为等待验证。修复防回滚记录并重新加载控制台，再决定是否重新提交。
-
-## 保存和使用令牌 {#store-and-use-a-token}
-
-1. 用所有者账号登录，打开**团队凭据**。
-2. 填写名称、已批准的 HTTPS 端点（例如 `https://api.example.com/ready`）和访问令牌。直接在控制台录入令牌。端点应省略查询参数、片段和 URL 内的凭据。
-3. 打开凭据，点击**发送测试请求**，以你自己的身份发出经过认证的 GET 请求。返回的状态码说明服务如何响应。点击**查看审计记录**可找到以你的身份发出的请求。
-4. 服务签发新令牌时，点击**替换令牌**。端点保持固定，原有授权继续生效。
+1. 用所有者账号登录，打开**凭据托管**（`/workspace/credentials`）。
+2. 新建凭据，选择所属保险库、凭据类型（`password`、`api`、`token`、`ssh`、`database` 或 `note`）、Agent 策略（`never`、`use` 或 `read`）并填写敏感字段。需要代发 HTTPS 请求的条目同时填写不含查询参数、片段或内嵌账号的固定 HTTPS 端点。
+3. 所有者需要在浏览器核对或复制明文时，点击**查看密钥**，Beacon 会在你名下记录审计事件。配置了受信 HTTPS 端点的条目可点击**测试**，以本人身份发送认证请求并返回上游状态码。
+4. 随时原地轮换或更新密钥字段；凭据版本号递增，已有授权继续受所设策略约束。
 
 ## 授权和撤销 {#delegate-and-revoke}
 
-1. 给一名所有者的自定义 Agent 添加 `secrets:use` 作用域，并为其签发无头令牌。标准 OAuth 登录等已有预设的权限照旧。
-2. 在凭据的**授权使用**区选择 Agent 并设定时长。同一页面可以缩短或撤销授权。
-3. Agent 可调用 `list_team_credentials` 和 `use_team_credential`，或对应的 [REST 接口](../reference/api.md#team-credentials)。授权立即生效。到期、撤销或所有者角色变化后，新的使用会被拒绝。已获准的请求可以继续结束。
-
-部署的所有者都能以本人身份使用团队凭据。首版支持对固定 HTTPS 请求使用服务的访问令牌。向成员授权、查看原始凭据、导入、浏览器自动填充等团队密码管理能力继续单独推进。
+1. 为所有者名下的 Agent 授予 `secrets:use` 作用域并签发凭据。
+2. 在凭据条目的**授权**弹窗中选择 Agent、授权模式（`use` 仅代发固定 HTTPS 请求，`read` 允许读取密钥字段，须受条目策略允许）和有效时长；同一位置可随时缩短或撤销授权。
+3. Agent 调用 `list_team_credentials`（`GET /api/v1/team-credentials`）、`use_team_credential`（`POST /api/v1/team-credentials/{id}/use`）或 `read_team_credential`（`POST /api/v1/team-credentials/{id}/read`）。授权到期、撤销、收紧条目策略或所有者角色变更都会立即阻止后续访问。

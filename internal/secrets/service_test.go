@@ -387,3 +387,90 @@ func TestTeamCredentialDoesNotTrustPreviouslyResolvedAuthority(t *testing.T) {
 		t.Fatalf("the expired session's previously resolved principal could replace a credential: %v", err)
 	}
 }
+
+func TestVaultPasswordSSHReadPolicyAndDelete(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "vault.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	owner, agent := makeIdentity(t, db)
+	ctx := context.Background()
+
+	// Open with empty AllowedHosts (out-of-the-box mode).
+	s, err := Open(bytes.Repeat([]byte{0x77}, keySize), Deps{
+		Store:     db,
+		AnchorDir: filepath.Join(dir, "anchors"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Store a human-only password item (policy = never by default).
+	pwItem, err := s.Create(ctx, owner, "console", NewCredential{
+		Name:     "Production Postgres Admin",
+		Kind:     KindDatabase,
+		Vault:    "production",
+		Username: "postgres",
+		URL:      "postgres://db.example.com:5432/app",
+		Note:     "Primary cluster superuser",
+		Value:    "correct horse battery staple",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pwItem.Policy != PolicyNever || pwItem.Kind != KindDatabase {
+		t.Fatalf("unexpected defaults: %+v", pwItem)
+	}
+	// Agent cannot be granted access while policy is never.
+	if _, err := s.SetGrantWithMode(ctx, owner, "console", pwItem.ID, pwItem.Version, agent.Agent, GrantModeRead, time.Now().Add(time.Hour)); !errors.Is(err, ErrInput) {
+		t.Fatalf("expected ErrInput granting never-policy item: %v", err)
+	}
+	// Owner can reveal, and reveal is recorded in audit and uses log without leaking plaintext.
+	rev, err := s.Reveal(ctx, owner, "console", pwItem.ID)
+	if err != nil || rev.Value != "correct horse battery staple" || rev.Username != "postgres" {
+		t.Fatalf("owner reveal failed: %+v %v", rev, err)
+	}
+	if _, err := s.Reveal(ctx, agent, "mcp", pwItem.ID); !errors.Is(err, ErrAccess) {
+		t.Fatalf("agent must never call Reveal: %v", err)
+	}
+
+	// Switch policy to "read" via Update and grant agent "read" mode.
+	readPol := PolicyRead
+	pwItem, err = s.Update(ctx, owner, "console", pwItem.ID, pwItem.Version, UpdateCredential{Policy: &readPol})
+	if err != nil || pwItem.Policy != PolicyRead {
+		t.Fatalf("update policy failed: %+v %v", pwItem, err)
+	}
+	pwItem, err = s.SetGrantWithMode(ctx, owner, "console", pwItem.ID, pwItem.Version, agent.Agent, GrantModeRead, time.Now().Add(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Agent read requires a non-empty audit reason.
+	if _, err := s.ReadSecret(ctx, agent, "mcp", pwItem.ID, ""); !errors.Is(err, ErrInput) {
+		t.Fatalf("agent read without reason should fail: %v", err)
+	}
+	agentRead, err := s.ReadSecret(ctx, agent, "mcp", pwItem.ID, "verify replica lag during incident")
+	if err != nil || agentRead.Value != "correct horse battery staple" {
+		t.Fatalf("agent read with grant failed: %+v %v", agentRead, err)
+	}
+
+	// History shows both reveal and delegated read, and audit never contains plaintext.
+	hist, err := s.History(owner, pwItem.ID, 20)
+	if err != nil || len(hist) != 2 {
+		t.Fatalf("expected 2 history events, got %d (%v)", len(hist), err)
+	}
+	auditBytes, _ := json.Marshal(db.AuditLog(50))
+	if bytes.Contains(auditBytes, []byte("correct horse battery staple")) {
+		t.Fatal("audit log leaked plaintext password")
+	}
+
+	// Delete removes the item cleanly and prevents further reads.
+	if err := s.Delete(ctx, owner, "console", pwItem.ID, pwItem.Version); err != nil {
+		t.Fatalf("delete failed: %v", err)
+	}
+	if _, err := s.ReadSecret(ctx, agent, "mcp", pwItem.ID, "retry after delete"); !errors.Is(err, ErrAccess) {
+		t.Fatalf("deleted item remained readable: %v", err)
+	}
+}

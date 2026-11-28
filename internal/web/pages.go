@@ -139,10 +139,28 @@ func (s *Server) via(via string) string {
 		return "SSH"
 	case "api":
 		return "API"
+	case "oauth":
+		return "OAuth"
 	case "cli":
 		return s.t("the command line")
 	case "console":
 		return s.t("the console")
+	case "start":
+		return s.t("Startup")
+	case "system":
+		return s.t("Internal system")
+	case "hook":
+		return s.t("Wake hook")
+	case "signal":
+		return s.t("Process signal")
+	case "migration":
+		return s.t("Migration")
+	}
+	if tok, ok := strings.CutPrefix(via, "token:"); ok {
+		return s.t("Token %s", tok)
+	}
+	if gr, ok := strings.CutPrefix(via, "grant:"); ok {
+		return s.t("OAuth grant %s", gr)
 	}
 	return via
 }
@@ -454,7 +472,7 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, tl bridge.Timeli
 		if c.Machine != "" {
 			about = strings.TrimPrefix(about+" "+c.Machine, " ")
 		}
-		p.Changes = append(p.Changes, changeRow{At: s.clock(c.Time), Source: c.Source, Kind: c.Kind, Summary: c.Summary, About: about, Href: external(c.URL)})
+		p.Changes = append(p.Changes, changeRow{At: s.clock(c.Time), Source: c.Source, Kind: s.changeKindText(c.Kind), Summary: c.Summary, About: about, Href: external(c.URL)})
 	}
 	if s.SSH != nil {
 		if t := s.SSH.PausedSince(); !t.IsZero() {
@@ -679,7 +697,7 @@ func (s *Server) events(tl bridge.Timeline, a access, l labels, selectedProbe st
 		case "change":
 			row.Text, row.Detail = s.t("Change by %s", e.By), e.Text
 			if e.Type != "" {
-				row.Text = s.t("Change by %s (%s)", e.By, e.Type)
+				row.Text = s.t("Change by %s (%s)", e.By, s.changeKindText(e.Type))
 			}
 			if u := external(e.URL); u != "" {
 				row.Href, row.HrefText, row.External = u, u, true

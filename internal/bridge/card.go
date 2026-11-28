@@ -18,7 +18,7 @@ import (
 )
 
 // t renders a message in the bridge's language.
-func (b *Bridge) t(format string, args ...any) string { return i18n.T(b.lang, format, args...) }
+func (b *Bridge) t(format string, args ...any) string { return i18n.T(b.rt().Lang, format, args...) }
 
 func (b *Bridge) severityName(sev string) string {
 	switch sev {
@@ -82,10 +82,11 @@ func (b *Bridge) link(tmpl string, g *store.Group) string {
 	if tmpl == "" {
 		return ""
 	}
-	if v := g.Annotations["runbook"]; v != "" && tmpl == b.d.Config.Links.Runbook && fromRuleEngine(g) {
+	cfg := b.rt().Config
+	if v := g.Annotations["runbook"]; v != "" && tmpl == cfg.Links.Runbook && fromRuleEngine(g) {
 		return v
 	}
-	if v := g.Annotations["dashboard"]; v != "" && tmpl == b.d.Config.Links.GrafanaService && fromRuleEngine(g) {
+	if v := g.Annotations["dashboard"]; v != "" && tmpl == cfg.Links.GrafanaService && fromRuleEngine(g) {
 		return v
 	}
 	name := g.Common["alertname"]
@@ -109,7 +110,13 @@ func fromRuleEngine(g *store.Group) bool {
 	return true
 }
 
-func (b *Bridge) clock(t time.Time) string { return t.In(b.d.Config.Location).Format("01-02 15:04") }
+func (b *Bridge) clock(t time.Time) string {
+	loc := b.rt().Config.Location
+	if loc == nil {
+		loc = time.UTC
+	}
+	return t.In(loc).Format("01-02 15:04")
+}
 
 // dur renders a duration roughly, the way people say it.
 func (b *Bridge) dur(d time.Duration) string {
@@ -152,12 +159,13 @@ func cardHash(g *store.Group) string {
 // which network) are for the status page.
 func (b *Bridge) locations(ctx context.Context, g *store.Group) string {
 	svc := b.service(g)
-	if b.d.VM == nil || svc == "" || strings.ContainsAny(svc, `"\`) {
+	vm := b.rt().VM
+	if vm == nil || svc == "" || strings.ContainsAny(svc, `"\`) {
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
-	rows, err := b.d.VM.Query(ctx, fmt.Sprintf(`max by (location) (max_over_time(probe_success{job="probe",service="%s"}[3m]))`, svc))
+	rows, err := vm.Query(ctx, fmt.Sprintf(`max by (location) (max_over_time(probe_success{job="probe",service="%s"}[3m]))`, svc))
 	if err != nil || len(rows) == 0 {
 		return ""
 	}
@@ -358,7 +366,7 @@ func (b *Bridge) plainResolved(g *store.Group) string {
 
 // notificationPage takes the recipient back to the alert after sign-in, without handing out read-only access.
 func (b *Bridge) notificationPage(g *store.Group) string {
-	base, err := url.Parse(b.d.Config.PublicURL)
+	base, err := url.Parse(b.rt().Config.PublicURL)
 	if err != nil {
 		return ""
 	}
@@ -370,5 +378,5 @@ func (b *Bridge) phoneLink(g *store.Group) (string, string) {
 	if u := b.notificationPage(g); u != "" {
 		return u, b.t("Open alert")
 	}
-	return cleanURL(b.link(b.d.Config.Links.Runbook, g)), b.t("Runbook")
+	return cleanURL(b.link(b.rt().Config.Links.Runbook, g)), b.t("Runbook")
 }

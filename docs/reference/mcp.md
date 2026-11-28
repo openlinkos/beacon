@@ -198,6 +198,16 @@ What Beacon monitors, in the shapes of its files ([Monitor a service](../guide/m
 
 Pass the version you read as `if_version`. A change made on top of a later version is refused with `config.conflict`, so an agent never overwrites what someone changed meanwhile. A change that would not pass the checks is refused with `config.invalid` and the reason, and nothing changes.
 
+## System settings {#system-settings}
+
+Runtime operational settings and encrypted secrets stored in Beacon's database ([System settings](config.md)). Only human accounts or standalone administration tokens may call these tools; delegated agent credentials are refused.
+
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `get_settings` | `config:write` or `accounts:write` | Read the current settings version, runtime settings, boolean configured-secret flags and SSH public keys |
+| `update_settings` | `accounts:write` and `config:write` | Atomically validate, encrypt, store and hot-reload runtime `settings` and/or `secrets` against `if_version` |
+| `rotate_rules_token` | `accounts:write` | Generate, store and hot-reload a new bearer token for the rule engine, returning the new token once |
+
 ## Status pages and maintenance
 
 The public status pages are made from the alert groups and the maintenance windows ([Status pages](../guide/status-pages.md)). A note left with `add_note` that begins with `public:` is an update of the incident for the public.
@@ -220,6 +230,8 @@ The public status pages are made from the alert groups and the maintenance windo
 | `get_agent` | owner or person (never an agent) | Inspect one agent by `name`, including its effective scopes, machine access, tokens, OAuth grants and SSH keys |
 | `create_agent` | any credential; the bridge decides | Make an agent (`name`, `owner`, `preset`, `scopes`, `machine_access`, `machines`, `expires`). `machine_access` is `all` or `named`; without it and `machines` the agent reaches no machine. Only a person gives `all`, and only an owner names a critical machine. Custom scopes need `accounts:write` from a person or a legacy token, never an agent, within the owner's role and within what the caller may do. A caller never gives an agent a scope or a machine it does not hold itself. `expires` (such as `90d`) returns a token, its secret shown once |
 | `update_agent` | any credential; the bridge decides | Change an agent's preset, custom scopes or machine access (`name`, and `preset`, `scopes`, `machine_access`, `machines`, each optional). A field left out stays; an empty `machines` list names none. Custom scopes follow the same rule as `create_agent`. A caller never gives an agent a scope or a machine it does not hold itself; narrowing an agent stays allowed |
+| `delete_agent` | owner or person (never an agent) | Remove an agent (`name`) together with its tokens, OAuth sign-ins and SSH keys, closing any open SSH sessions |
+| `enroll_node` | `machines:write` and `config:write` | Enrol or rotate a gateway node token (`kind`: `probe`, `host`, `heartbeat` or `rules`, `subject`, `rotate`), returning the token secret once |
 | `add_ssh_key` | `machines:ssh` | Register your own public key for the SSH channel (`key`, an `authorized_keys` line; `comment`), so that your own ssh, scp, sftp and rsync reach the machines you may reach; `list_machines` then gives the `ssh_config` block. The key belongs to the credential you call with (`via`): it works while that token or OAuth sign-in does and is removed with it. Shown to the person you act for, and echoed to the alert chat |
 | `list_ssh_keys` | `machines:ssh` | Your SSH keys |
 | `remove_ssh_key` | `machines:ssh` | Remove one of your keys (`fingerprint`); connections signed in with it are closed |
@@ -228,12 +240,13 @@ Account administration tools require an owner credential issued independently of
 
 ## Team credentials {#team-credentials}
 
-These tools are offered only when the [team credential store](../guide/team-credentials.md) is enabled. A grant supports repeated uses until it expires or an owner revokes it. Each use returns only an HTTP status code.
+Credential Custody is always enabled on single-centre deployments ([Use a team credential](../guide/team-credentials.md)). A grant supports repeated uses or reads until it expires or an owner revokes it, according to the item's policy (`use` or `read`).
 
 | Tool | Scope | What it does |
 | --- | --- | --- |
-| `list_team_credentials` | `secrets:use` | List the agent's active team credential grants |
+| `list_team_credentials` | `secrets:use` | List the agent's active credential grants with their kind, vault and mode |
 | `use_team_credential` | `secrets:use` | Send the configured HTTPS request under the agent's audited identity |
+| `read_team_credential` | `secrets:use` | Read the decrypted secret fields of a credential whose policy and active grant allow `read`, after recording an audit entry |
 
 People manage credential values and grants from their own console accounts. Use the agent's headless token. The standard OAuth presets keep their existing scopes.
 

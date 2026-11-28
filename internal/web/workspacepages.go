@@ -23,7 +23,7 @@ func workspacePageRoute(route string) bool {
 	return strings.HasSuffix(route, "/share-links")
 }
 
-func workspacePage(handler http.HandlerFunc) http.HandlerFunc {
+func (s *Server) workspacePage(handler http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		headers(w)
 		w.Header().Set("Cache-Control", "private, no-store")
@@ -32,19 +32,21 @@ func workspacePage(handler http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
+		reqSrv := s.forRequest(r)
 		original := r.Clone(r.Context())
 		original.URL.Path = consolePath(strings.TrimPrefix(r.URL.Path, workspacePageRoot))
 		if r.URL.RawPath != "" {
 			original.URL.RawPath = consolePath(strings.TrimPrefix(r.URL.RawPath, workspacePageRoot))
 		}
 		original.RequestURI = original.URL.RequestURI()
-		handler(&workspacePageWriter{ResponseWriter: w}, original)
+		handler(&workspacePageWriter{ResponseWriter: w, labels: reqSrv.workspaceLabelsMap()}, original)
 	}
 }
 
 type workspacePageWriter struct {
 	http.ResponseWriter
-	sent bool
+	labels map[string]string
+	sent   bool
 }
 
 func (w *workspacePageWriter) page(status int, data any) {
@@ -65,9 +67,10 @@ func (w *workspacePageWriter) page(status int, data any) {
 		Kind, Heading, Count, Problem, Toast, ToastTone, Lang string
 		Badges                                                []badge
 		Crumbs                                                []crumb
+		Labels                                                map[string]string
 		Data                                                  any
 	}{kind, header.Heading, header.Count, header.Problem, header.Toast, header.ToastTone,
-		header.Lang, header.Badges, header.Crumbs, data})
+		header.Lang, header.Badges, header.Crumbs, w.labels, data})
 }
 
 func (w *workspacePageWriter) WriteHeader(status int) {

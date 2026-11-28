@@ -19,8 +19,8 @@ networks:
   beacon:
     name: beacon
     # A fixed subnet gives Caddy a fixed address, the only one Beacon takes X-Forwarded-For from
-    # (trusted_proxies in config.yaml). The other containers get addresses from ip_range. If the subnet
-    # is taken on this host, change it here and in config.yaml together.
+    # (BEACON_TRUSTED_PROXIES and trusted_proxies in system settings). The other containers get addresses
+    # from ip_range. If the subnet is taken on this host, change it here and in system settings together.
     ipam:
       config:
         - subnet: 172.30.17.0/24
@@ -38,16 +38,19 @@ services:
     container_name: beacon
     image: ghcr.io/openlinkos/beacon:${BEACON_VERSION:?set BEACON_VERSION in .env}
     restart: unless-stopped
-    command: [serve, -config, /etc/beacon/config.yaml]
+    command: [serve]
+    environment:
+      BEACON_PUBLIC_URL: https://${STATUS_HOST:-status.example.com}
+      BEACON_SSH_PUBLIC_ADDRESS: ${STATUS_HOST:-status.example.com}:17002
+      BEACON_VM_URL: http://victoriametrics:8428
+      BEACON_TRUSTED_PROXIES: 172.30.17.10
     ports:
       - 127.0.0.1:17001:17001
       - 127.0.0.1:17006:17006
       - 17002:17002
     volumes:
-      - ./config.yaml:/etc/beacon/config.yaml:ro
       - ./catalog:/etc/beacon/catalog:ro
       - ./targets:/etc/beacon/targets:ro
-      - ./secrets:/etc/beacon/secrets:ro
       - beacon-data:/var/lib/beacon
     networks: [beacon]
     depends_on:
@@ -143,7 +146,7 @@ services:
       - caddy-config:/config
     networks:
       beacon:
-        ipv4_address: 172.30.17.10 # trusted_proxies in config.yaml
+        ipv4_address: 172.30.17.10 # BEACON_TRUSTED_PROXIES / trusted_proxies in system settings
     mem_limit: 128m
     healthcheck:
       test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:2019/config/]

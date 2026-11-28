@@ -18,9 +18,8 @@ docker exec beacon beacon token list
 
 | Command | What it does |
 | --- | --- |
-| `serve` | Run the service: the console, the API and MCP, the router and the bridge, the gateway and the SSH channel. Takes `-config` (default `/etc/beacon/config.yaml`); the catalogue, target and module files it names are imported into the database at the first start and again on SIGHUP. See [config.yaml](config.md) |
-| `check-config` | Validate the configuration file, the files it names and the configuration in the database, without starting. Takes `-config` |
-| `config` | The configuration in the database: [import, export, history, revert](#beacon-config) |
+| `serve` | Run the service: the console, the API and MCP, the router and the bridge, the gateway and the SSH channel. Takes `-data-dir` (default `/var/lib/beacon`), `-listen` (`:17001`), `-gateway-listen` (`:17006` or `off`), `-ssh-listen` (`:17002` or `off`), `-storage` (`sqlite` or `postgres`), `-postgres-dsn-file`, `-ha`, `-ha-name` and `-ha-id`. All runtime settings live in the database ([System settings](config.md)) |
+| `config` | The configuration in the database and the rule engine's token: [import, export, history, revert, rules-token](#beacon-config) |
 | `setup` | Print the one-time link that makes the first account, an owner, valid 30 minutes |
 | `user` | People: [list, invite, disable, enable, role, machines, reset](#beacon-setup-user-agent) |
 | `agent` | Agents of a person: [add, list, machines, remove](#beacon-setup-user-agent) |
@@ -46,6 +45,7 @@ The catalogue, probe targets and modules live in the database ([Monitor a servic
 | `export` DIR | | Write the configuration there in the same layout, and remove files the configuration does not hold |
 | `history` | `-limit` | The changes: version, time, who, via, action, note. `-limit` (default 20) says how many |
 | `revert` VERSION | `-note` | Go back to a version from `history` |
+| `rules-token` | `-rotate` | Print the rule engine's bearer token on standard output, or generate and store a new one with `-rotate` |
 
 ### beacon setup, user, agent
 
@@ -121,6 +121,7 @@ Machines and the SSH channel ([Give agents a machine](../guide/machines.md)). `a
 | `probe` NAME | `-rotate` | A probe location's token, with the scopes to push results and fetch what to check |
 | `host` NAME | `-rotate` | A host's token, to push its own metrics |
 | `heartbeat` NAME | `-rotate` | A job's token, to push heartbeats |
+| `rules` NAME | `-rotate` | A rule engine sender token with `alerts:send` |
 
 `-rotate` replaces the token of a machine that is enrolled already. The new token, the old one's end and the audit entry are written together: if the audit log cannot be written, nothing changes and the old token keeps working.
 
@@ -134,13 +135,13 @@ Machines and the SSH channel ([Give agents a machine](../guide/machines.md)). `a
 
 ### beacon audit, storage
 
-**`beacon audit`** and **`beacon storage`** read the database itself, without the service and without locking it, so they work while it runs. Both take `-config`:
+**`beacon audit`** and **`beacon storage`** read the database itself, without the service and without locking it, so they work while it runs. Each takes `-data-dir`, `-storage` and `-postgres-dsn-file`:
 
 | Subcommand | Flags | What it does |
 | --- | --- | --- |
 | `audit verify` | `-from-seq` | Walk the audit log's hash chain — from the checkpoint covering `-from-seq`, or over everything still present — and say where it broke (exit 1) or how much it verified |
 | `storage check` | | The database's health: the backend's own check (SQLite's integrity check, or every table on PostgreSQL), what each bucket holds, and the audit chain's verification |
-| `storage migrate` | `-to` | Move the SQLite database into the PostgreSQL one `storage.dsn_file` names, in one transaction with the counts checked before it commits. A genesis record notes the import. The SQLite file is kept, and keeps serving until the configuration names PostgreSQL as the driver. Rolling back is leaving the driver at sqlite (what was written to PostgreSQL after the move is not in the SQLite file). `-to postgres` is the destination today. Stop the service first: the steps are in [Run on PostgreSQL](../self-hosting/postgres.md) |
+| `storage migrate` | `-to`, `-postgres-dsn-file` | Move the SQLite database into the PostgreSQL one `-postgres-dsn-file` names, in one transaction with the counts checked before it commits. A genesis record notes the import. The SQLite file is kept, and keeps serving until `beacon serve` runs with `-storage postgres`. Rolling back is leaving `-storage` at `sqlite` (what was written to PostgreSQL after the move is not in the SQLite file). `-to postgres` is the destination today. Stop the service first: the steps are in [Run on PostgreSQL](../self-hosting/postgres.md) |
 
 **`beacon drill`** — rehearse an outage ([Rehearse an outage](../guide/drills.md)):
 
@@ -191,6 +192,8 @@ The reference harness on the agent's machine ([Agents woken by a webhook](../int
 | `-agent-token-file` | The Agent's existing credential file |
 | `-reporter` | The token name following `token:` in the hook configuration |
 | `-report-token-file` | The harness's separate `alerts:report` token file |
+| `-hook` | Optional loaded hook name to inspect on the centre before dispatch |
+| `-chat` | Optional expected critical chat route when `-hook` is set |
 
 The check exits with status 1 when a credential or the machine does not pass. The signed drill exercises the configured hook and verifies delivery and execution.
 

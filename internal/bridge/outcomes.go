@@ -47,7 +47,7 @@ func (b *Bridge) filterOutcomeSessions(access store.SessionAccess, outcome *stor
 }
 
 func (b *Bridge) outcomeCutoff(now time.Time) time.Time {
-	keep := b.d.Config.Storage.IncidentRetention.D()
+	keep := b.rt().Config.Storage.IncidentRetention.D()
 	if keep == 0 {
 		keep = config.DefaultIncidentRetention
 	}

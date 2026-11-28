@@ -54,8 +54,9 @@ func announceSetup(br *bridge.Bridge, st *store.Store, log *slog.Logger) {
 
 // sshConfig is the ssh configuration for a principal: a block for each machine it reaches and the
 // channel's known_hosts line; empty without the channel's public address.
-func sshConfig(gate *sshgate.Gate, address string) func(string, string) string {
+func sshConfig(gate *sshgate.Gate) func(string, string) string {
 	return func(key, machine string) string {
+		address := gate.PublicAddress()
 		if address == "" {
 			return ""
 		}

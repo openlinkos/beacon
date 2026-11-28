@@ -81,6 +81,7 @@ type Gate struct {
 
 	connectors *connectorSet // machines behind NAT connected out to the channel (connector.go)
 
+	cfgMu    sync.RWMutex
 	leaderMu sync.Mutex
 	leader   func() bool // nil means always leader (no HA)
 }
@@ -163,6 +164,59 @@ func New(d Deps) (*Gate, error) {
 }
 
 func (g *Gate) now() time.Time { return g.d.Now() }
+
+// UpdateSettings updates runtime SSH settings without interrupting active sessions.
+func (g *Gate) UpdateSettings(publicAddr string, sourceAddrs []string, keep time.Duration, lang i18n.Lang, bot Poster) {
+	if g == nil {
+		return
+	}
+	g.cfgMu.Lock()
+	g.d.PublicAddress = publicAddr
+	g.d.SourceAddresses = slices.Clone(sourceAddrs)
+	g.d.Keep = keep
+	g.d.Lang = lang
+	g.d.Bot = bot
+	g.cfgMu.Unlock()
+}
+
+// PublicAddress returns the configured external host:port of the SSH channel.
+func (g *Gate) PublicAddress() string {
+	if g == nil {
+		return ""
+	}
+	g.cfgMu.RLock()
+	a := g.d.PublicAddress
+	g.cfgMu.RUnlock()
+	return a
+}
+
+func (g *Gate) sourceAddresses() []string {
+	g.cfgMu.RLock()
+	out := slices.Clone(g.d.SourceAddresses)
+	g.cfgMu.RUnlock()
+	return out
+}
+
+func (g *Gate) keepDuration() time.Duration {
+	g.cfgMu.RLock()
+	d := g.d.Keep
+	g.cfgMu.RUnlock()
+	return d
+}
+
+func (g *Gate) lang() i18n.Lang {
+	g.cfgMu.RLock()
+	l := g.d.Lang
+	g.cfgMu.RUnlock()
+	return l
+}
+
+func (g *Gate) bot() Poster {
+	g.cfgMu.RLock()
+	b := g.d.Bot
+	g.cfgMu.RUnlock()
+	return b
+}
 
 // SetLeader sets how the channel tells whether this instance holds the HA lease. main calls it
 // after the lease exists; newGate runs earlier. Nil means always leader (no HA).
@@ -351,18 +405,19 @@ func (g *Gate) SetPaused(ctx context.Context, who Actor, paused bool) error {
 	}
 	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: action})
 	if paused {
-		g.post(ctx, i18n.T(g.d.Lang, "%s paused SSH access to machines", who.Name))
+		g.post(ctx, i18n.T(g.lang(), "%s paused SSH access to machines", who.Name))
 	} else {
-		g.post(ctx, i18n.T(g.d.Lang, "%s resumed SSH access to machines", who.Name))
+		g.post(ctx, i18n.T(g.lang(), "%s resumed SSH access to machines", who.Name))
 	}
 	return nil
 }
 
 func (g *Gate) post(ctx context.Context, text string) {
-	if g.d.Bot == nil {
+	bot := g.bot()
+	if bot == nil {
 		return
 	}
-	if err := g.d.Bot.Send(ctx, text); err != nil {
+	if err := bot.Send(ctx, text); err != nil {
 		g.d.Log.Warn("echo to the alert chat failed", "err", err)
 	}
 }
@@ -430,10 +485,9 @@ func (g *Gate) cert(m store.Machine, who Actor, conn string) (ssh.Signer, error)
 		ValidBefore:     uint64(now.Add(certValidity).Unix()),
 		Permissions:     ssh.Permissions{Extensions: map[string]string{"permit-pty": "", "permit-port-forwarding": ""}},
 	}
-	if len(g.d.SourceAddresses) > 0 {
-		src := g.d.SourceAddresses
+	if src := g.sourceAddresses(); len(src) > 0 {
 		if m.Connector() { // its sshd sees the connection come from the connector on the machine itself
-			src = append(slices.Clone(src), "127.0.0.1/32", "::1/128")
+			src = append(src, "127.0.0.1/32", "::1/128")
 		}
 		c.CriticalOptions = map[string]string{"source-address": strings.Join(src, ",")}
 	}

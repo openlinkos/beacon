@@ -152,6 +152,22 @@ func New(cfg Config, st *store.Store, sink Sink, now func() time.Time, log *slog
 		cappedAt: map[string]time.Time{}}
 }
 
+// SetConfig replaces the grouping and inhibition rules in force without dropping active alert groups.
+func (r *Router) SetConfig(cfg Config) {
+	if cfg.GroupInterval <= 0 {
+		cfg.GroupInterval = 2 * time.Minute
+	}
+	if cfg.ResolveTimeout <= 0 {
+		cfg.ResolveTimeout = 5 * time.Minute
+	}
+	r.mu.Lock()
+	if cfg.Capped == nil {
+		cfg.Capped = r.cfg.Capped
+	}
+	r.cfg = cfg
+	r.mu.Unlock()
+}
+
 // Fingerprint identifies an alert by its labels.
 func Fingerprint(labels map[string]string) string {
 	keys := slices.Sorted(maps.Keys(labels))

@@ -63,7 +63,9 @@ const scopes = (): string[] => {
 /** The MCP server's tools. */
 const tools = (): string[] =>
   goFiles('internal/mcpserver').flatMap((src) =>
-    [...src.matchAll(/(?:mcp\.AddTool|registerTool)\(\w+, &mcp\.Tool\{Name: "([a-z_]+)"/g)].map((m) => m[1]),
+    [...src.matchAll(/(?:mcp\.AddTool|registerTool)\(\w+,\s*&mcp\.Tool\{\s*Name:\s*"([a-z_]+)"/g)].map(
+      (m) => m[1],
+    ),
   );
 
 /** The commands a binary's `switch args[0]` (or `switch verb`) takes: the commands of `beacon`,
@@ -94,25 +96,33 @@ const enrollKinds = (): string[] => {
 
 /** Every flag a command defines, from its flag set, with the dash it is written with. */
 const flags = (dir: string): string[] =>
-  goFiles(dir).flatMap((src) =>
-    [...src.matchAll(/\bfs\.(?:String|Bool|Int|Int64|Duration|Float64)\("([a-z0-9-]+)"/g)].map(
+  goFiles(dir).flatMap((src) => [
+    ...[...src.matchAll(/\bfs\.(?:String|Bool|Int|Int64|Duration|Float64)\("([a-z0-9-]+)"/g)].map(
       (m) => `-${m[1]}`,
     ),
-  );
+    ...[
+      ...src.matchAll(
+        /\bfs\.(?:String|Bool|Int|Int64|Duration|Float64)Var\(&[^,]+,\s*"([a-z0-9-]+)"/g,
+      ),
+    ].map((m) => `-${m[1]}`),
+  ]);
 
-/** The yaml tags of internal/config's structs, by type name: a field is {tag, type} or {tag, fields}
- * for a struct written inline. */
+/** The json/yaml tags of internal/config's structs, by type name: a field is {tag, type} or {tag, fields}
+ * for a struct written inline. Empty marker structs carry no leaf keys. */
 const configStructs = (): Map<string, { tag: string | null; type?: string; fields?: unknown[] }[]> => {
   const structs = new Map<string, { tag: string | null; type?: string; fields?: unknown[] }[]>();
   for (const src of goFiles('internal/config')) {
+    for (const empty of src.matchAll(/^type (\w+) struct\s*\{\s*\}$/gm)) {
+      structs.set(empty[1], []);
+    }
     for (const m of src.matchAll(/^type (\w+) struct \{([\s\S]*?)\n\}/gm)) {
       const fields: { tag: string | null; type?: string; fields?: unknown[] }[] = [];
       const stack: typeof fields[] = [fields];
       for (const line of m[2].split('\n')) {
         const l = line.replace(/\/\/.*$/, '').trim();
         const open = /^(\w+) struct \{$/.exec(l);
-        const close = /^\} `yaml:"([^"]+)"`$/.exec(l);
-        const field = /^(\w+)\s+(\S+)\s+`yaml:"([^"]+)"`/.exec(l);
+        const close = /^\} `(?:json|yaml):"([^"]+)"`$/.exec(l);
+        const field = /^(\w+)\s+(\S+)\s+`(?:json|yaml):"([^"]+)"`/.exec(l);
         if (open) {
           const nested: typeof fields = [];
           stack[stack.length - 1].push({ tag: null, fields: nested });
@@ -185,11 +195,11 @@ export const checkReference = (): string[] => {
   expect('scopes', 'api.md', scopes());
   expect('MCP tools', 'mcp.md', tools());
   expect('beacon commands', 'cli.md', [...commands('cmd/beacon'), ...configSubcommands(), ...sshVerbs(), ...enrollKinds()]);
-  expect('beacon flags', 'cli.md', flags('cmd/beacon'));
+  expect('beacon flags', 'cli.md', [...flags('cmd/beacon'), ...flags('internal/config')]);
   expect('beacon-probe commands', 'cli.md', commands('cmd/beacon-probe'));
   expect('beacon-probe flags', 'cli.md', flags('cmd/beacon-probe'));
   expect('beacon-oncall commands', 'cli.md', commands('cmd/beacon-oncall'));
   expect('beacon-oncall flags', 'cli.md', flags('cmd/beacon-oncall'));
-  expect('config.yaml keys', 'config.md', configKeys());
+  expect('settings keys', 'config.md', configKeys());
   return problems;
 };

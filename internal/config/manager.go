@@ -1,0 +1,793 @@
+package config
+
+import (
+	"context"
+	"crypto/cipher"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/openlinkos/beacon/internal/secrets"
+	"github.com/openlinkos/beacon/internal/store"
+)
+
+const (
+	settingsCipherDomain = "beacon/system-settings/v1"
+	secretsAAD           = "beacon/system-settings/secrets/v1"
+	sshKeysAAD           = "beacon/system-settings/ssh/v1"
+)
+
+// ErrSettingsConflict indicates that a concurrent update modified the settings since if_version.
+var ErrSettingsConflict = errors.New("settings changed since if_version")
+
+type storedSecrets struct {
+	RulesToken                string                 `json:"rules_token,omitempty"`
+	FeishuAppID               string                 `json:"feishu_app_id,omitempty"`
+	FeishuAppSecret           string                 `json:"feishu_app_secret,omitempty"`
+	FeishuVerificationToken   string                 `json:"feishu_verification_token,omitempty"`
+	FeishuEncryptKey          string                 `json:"feishu_encrypt_key,omitempty"`
+	FeishuWebhookURL          string                 `json:"feishu_webhook_url,omitempty"`
+	FeishuWebhookSecret       string                 `json:"feishu_webhook_secret,omitempty"`
+	NotificationWebhookURL    string                 `json:"notification_webhook_url,omitempty"`
+	NotificationWebhookSecret string                 `json:"notification_webhook_secret,omitempty"`
+	SlackWebhookURL           string                 `json:"slack_webhook_url,omitempty"`
+	PushoverUserKey           string                 `json:"pushover_user_key,omitempty"`
+	PushoverToken             string                 `json:"pushover_token,omitempty"`
+	BarkURL                   string                 `json:"bark_url,omitempty"`
+	HealthchecksBridgeURL     string                 `json:"healthchecks_bridge_url,omitempty"`
+	S3AccessKeyID             string                 `json:"s3_access_key_id,omitempty"`
+	S3SecretAccessKey         string                 `json:"s3_secret_access_key,omitempty"`
+	VictoriaMetricsPassword   string                 `json:"victoriametrics_password,omitempty"`
+	AgentSecrets              map[string]AgentSecret `json:"agent_secrets,omitempty"`
+}
+
+type storedSSHKeys struct {
+	HostKey string `json:"host_key"`
+	CAKey   string `json:"ca_key"`
+}
+
+// AgentSecretStatus reports whether an agent wake hook has credentials configured, without values.
+type AgentSecretStatus struct {
+	HasSecret   bool     `json:"has_secret"`
+	HeaderNames []string `json:"header_names,omitempty"`
+}
+
+// ConfiguredSecrets reports which credentials are stored in Beacon, never exposing their values.
+type ConfiguredSecrets struct {
+	RulesToken               bool                         `json:"rules_token"`
+	VictoriaMetricsPassword  bool                         `json:"victoriametrics_password"`
+	S3AccessKey              bool                         `json:"s3_access_key"`
+	FeishuApp                bool                         `json:"feishu_app"`
+	FeishuCallbackEncryption bool                         `json:"feishu_callback_encryption"`
+	FeishuGroupBot           bool                         `json:"feishu_group_bot"`
+	FeishuGroupBotSecret     bool                         `json:"feishu_group_bot_secret"`
+	NotificationWebhook      bool                         `json:"notification_webhook"`
+	SlackWebhook             bool                         `json:"slack_webhook"`
+	Pushover                 bool                         `json:"pushover"`
+	Bark                     bool                         `json:"bark"`
+	Healthchecks             bool                         `json:"healthchecks"`
+	AgentSecrets             map[string]AgentSecretStatus `json:"agent_secrets,omitempty"`
+}
+
+// SSHIdentityView exposes the public keys and fingerprints of Beacon's SSH channel and CA.
+type SSHIdentityView struct {
+	HostPublicKey   string `json:"host_public_key"`
+	HostFingerprint string `json:"host_key_fingerprint"`
+	CAPublicKey     string `json:"ca_public_key"`
+	CAFingerprint   string `json:"ca_key_fingerprint"`
+}
+
+// SettingsView is the redacted view of Beacon's runtime settings returned to operators and agents.
+type SettingsView struct {
+	Version    int64             `json:"version"`
+	Settings   Config            `json:"settings"`
+	Configured ConfiguredSecrets `json:"configured_secrets"`
+	SSH        SSHIdentityView   `json:"ssh_identity"`
+}
+
+// AgentSecretUpdate modifies a wake hook's credentials; nil pointers preserve existing values,
+// and an empty string clears them.
+type AgentSecretUpdate struct {
+	Secret  *string           `json:"secret,omitempty"`
+	Headers *string           `json:"headers,omitempty"`
+	Map     map[string]string `json:"header_map,omitempty"`
+}
+
+// SecretUpdates modifies system credentials; nil pointers keep existing values, "" clears them.
+type SecretUpdates struct {
+	RulesToken                *string                      `json:"rules_token,omitempty"`
+	VictoriaMetricsPassword   *string                      `json:"victoriametrics_password,omitempty"`
+	S3AccessKeyID             *string                      `json:"s3_access_key_id,omitempty"`
+	S3SecretAccessKey         *string                      `json:"s3_secret_access_key,omitempty"`
+	FeishuAppID               *string                      `json:"feishu_app_id,omitempty"`
+	FeishuAppSecret           *string                      `json:"feishu_app_secret,omitempty"`
+	FeishuVerificationToken   *string                      `json:"feishu_verification_token,omitempty"`
+	FeishuEncryptKey          *string                      `json:"feishu_encrypt_key,omitempty"`
+	FeishuWebhookURL          *string                      `json:"feishu_webhook_url,omitempty"`
+	FeishuWebhookSecret       *string                      `json:"feishu_webhook_secret,omitempty"`
+	NotificationWebhookURL    *string                      `json:"notification_webhook_url,omitempty"`
+	NotificationWebhookSecret *string                      `json:"notification_webhook_secret,omitempty"`
+	SlackWebhookURL           *string                      `json:"slack_webhook_url,omitempty"`
+	PushoverUserKey           *string                      `json:"pushover_user_key,omitempty"`
+	PushoverToken             *string                      `json:"pushover_token,omitempty"`
+	BarkURL                   *string                      `json:"bark_url,omitempty"`
+	HealthchecksBridgeURL     *string                      `json:"healthchecks_bridge_url,omitempty"`
+	AgentSecrets              map[string]AgentSecretUpdate `json:"agent_secrets,omitempty"`
+}
+
+// SettingsInput updates settings and/or secrets atomically with optimistic concurrency control.
+type SettingsInput struct {
+	IfVersion int64          `json:"if_version,omitempty"`
+	Settings  *Config        `json:"settings,omitempty"`
+	Secrets   *SecretUpdates `json:"secrets,omitempty"`
+	Note      string         `json:"note,omitempty"`
+}
+
+// Manager coordinates reading, encrypting, validating and hot-reloading Beacon's database settings.
+type Manager struct {
+	store *store.Store
+	aead  cipher.AEAD
+
+	mu      sync.RWMutex
+	version int64
+	raw     Config
+	cfg     *Config
+	sec     Secrets
+	hostKey ssh.Signer
+	caKey   ssh.Signer
+	sshView SSHIdentityView
+	hooks   []func(*Config)
+}
+
+// OpenManager loads or seeds settings, encrypted secrets and SSH keys from st using masterKey.
+func OpenManager(st *store.Store, masterKey []byte, seed Seed) (*Manager, error) {
+	aead, err := secrets.DeriveAEAD(masterKey, settingsCipherDomain)
+	if err != nil {
+		return nil, err
+	}
+	m := &Manager{store: st, aead: aead}
+	stored, err := st.LoadSettings()
+	if err != nil {
+		return nil, err
+	}
+
+	var sshPair storedSSHKeys
+	var sshBytes []byte
+	if len(stored.SSHKeys) > 0 {
+		plain, err := secrets.UnsealValue(aead, stored.SSHKeys, sshKeysAAD)
+		if err != nil {
+			return nil, fmt.Errorf("cannot unseal stored SSH keys: %w", err)
+		}
+		if err := json.Unmarshal(plain, &sshPair); err != nil {
+			clear(plain)
+			return nil, fmt.Errorf("invalid stored SSH keys: %w", err)
+		}
+		clear(plain)
+	} else {
+		if strings.TrimSpace(seed.SSHHostKeyPEM) != "" && strings.TrimSpace(seed.SSHCAKeyPEM) != "" {
+			sshPair = storedSSHKeys{HostKey: seed.SSHHostKeyPEM, CAKey: seed.SSHCAKeyPEM}
+		} else {
+			sshPair, err = generateSSHPair()
+			if err != nil {
+				return nil, err
+			}
+		}
+		rawSSH, err := json.Marshal(sshPair)
+		if err != nil {
+			return nil, err
+		}
+		sshBytes, err = secrets.SealValue(aead, rawSSH, sshKeysAAD)
+		clear(rawSSH)
+		if err != nil {
+			return nil, err
+		}
+	}
+	hostSigner, caSigner, sshView, err := parseSSHPair(sshPair)
+	if err != nil {
+		return nil, err
+	}
+
+	var ssec storedSecrets
+	var secretBytes []byte
+	secretsDirty := false
+	if len(stored.Secrets) > 0 {
+		plain, err := secrets.UnsealValue(aead, stored.Secrets, secretsAAD)
+		if err != nil {
+			return nil, fmt.Errorf("cannot unseal stored settings secrets: %w", err)
+		}
+		if err := json.Unmarshal(plain, &ssec); err != nil {
+			clear(plain)
+			return nil, fmt.Errorf("invalid stored settings secrets: %w", err)
+		}
+		clear(plain)
+	} else {
+		if seed.RulesToken != "" {
+			ssec.RulesToken = seed.RulesToken
+			secretsDirty = true
+		}
+		if seed.VictoriaMetricsPassword != "" {
+			ssec.VictoriaMetricsPassword = seed.VictoriaMetricsPassword
+			secretsDirty = true
+		}
+	}
+	if ssec.RulesToken == "" {
+		tok, err := randomHex(24) // 48 hex characters
+		if err != nil {
+			return nil, err
+		}
+		ssec.RulesToken = tok
+		secretsDirty = true
+	}
+	if secretsDirty {
+		secretBytes, err = m.sealSecrets(ssec)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	var rawCfg Config
+	var cfgBytes []byte
+	if stored.Version > 0 && len(stored.Config) > 0 {
+		if err := json.Unmarshal(stored.Config, &rawCfg); err != nil {
+			return nil, fmt.Errorf("invalid stored settings: %w", err)
+		}
+	} else {
+		rawCfg = Defaults()
+		applySeed(&rawCfg, seed)
+		cfgBytes, err = json.Marshal(rawCfg)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	sec := toSecrets(ssec, sshPair)
+	compiled, err := Compile(rawCfg, sec)
+	if err != nil {
+		return nil, err
+	}
+	savedCfg := stripRuntime(*compiled)
+	if rawCfg.Escalation == nil {
+		savedCfg.Escalation = nil
+	}
+	if len(cfgBytes) > 0 {
+		cfgBytes, err = json.Marshal(savedCfg)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	ver := stored.Version
+	if ver == 0 || len(secretBytes) > 0 || len(sshBytes) > 0 {
+		initVer, err := st.InitSettingsSeeds(cfgBytes, secretBytes, sshBytes)
+		if err != nil {
+			return nil, err
+		}
+		if ver == 0 {
+			ver = initVer
+		}
+		if len(stored.Secrets) > 0 && len(secretBytes) > 0 {
+			// RulesToken was backfilled onto an existing secrets blob.
+			if ver2, err := st.CommitSettings("beacon", "start", "initialise rules token", ver, mustJSON(savedCfg), secretBytes); err == nil {
+				ver = ver2
+			}
+		}
+	}
+
+	m.version = ver
+	m.raw = savedCfg
+	m.cfg = compiled
+	m.sec = sec
+	m.hostKey = hostSigner
+	m.caKey = caSigner
+	m.sshView = sshView
+	return m, nil
+}
+
+func applySeed(c *Config, s Seed) {
+	if s.PublicURL != "" {
+		c.PublicURL = s.PublicURL
+	}
+	if s.VictoriaMetrics != "" {
+		c.VictoriaMetrics.URL = s.VictoriaMetrics
+	}
+	if s.VictoriaMetricsUser != "" {
+		c.VictoriaMetrics.Username = s.VictoriaMetricsUser
+	}
+	if s.SSHPublicAddress != "" {
+		c.SSH.PublicAddress = s.SSHPublicAddress
+	}
+	if len(s.TrustedProxies) > 0 {
+		c.TrustedProxies = slicesCloneStrings(s.TrustedProxies)
+	}
+	if s.Language == "zh" || s.Language == "en" {
+		c.Language = s.Language
+	}
+	if s.Timezone != "" {
+		c.Timezone = s.Timezone
+	}
+}
+
+func slicesClone[T any](in []T) []T {
+	if in == nil {
+		return nil
+	}
+	out := make([]T, len(in))
+	copy(out, in)
+	return out
+}
+
+func slicesCloneStrings(in []string) []string {
+	return slicesClone(in)
+}
+
+func stripRuntime(c Config) Config {
+	c.Secrets = Secrets{}
+	c.Location = nil
+	c.Proxies = nil
+	c.OnCallByID = nil
+	c.Agents = slicesClone(c.Agents)
+	for i := range c.Agents {
+		c.Agents[i].Secret = ""
+		c.Agents[i].Headers = nil
+		c.Agents[i].ServiceRe = nil
+	}
+	if c.Escalation != nil {
+		esc := make(map[string]Policy, len(c.Escalation))
+		for k, v := range c.Escalation {
+			v.InitialPushover = false
+			esc[k] = v
+		}
+		c.Escalation = esc
+	}
+	c.TrustedProxies = slicesCloneStrings(c.TrustedProxies)
+	c.SSH.SourceAddresses = slicesCloneStrings(c.SSH.SourceAddresses)
+	c.Credentials.AllowedHosts = slicesCloneStrings(c.Credentials.AllowedHosts)
+	c.Feishu.OnCall = slicesClone(c.Feishu.OnCall)
+	c.Routing.GroupBy = slicesCloneStrings(c.Routing.GroupBy)
+	c.Routing.Routes = slicesClone(c.Routing.Routes)
+	c.Routing.Inhibit = slicesClone(c.Routing.Inhibit)
+	return c
+}
+
+// OnChange registers a listener called synchronously whenever settings or secrets change.
+func (m *Manager) OnChange(fn func(*Config)) {
+	m.mu.Lock()
+	m.hooks = append(m.hooks, fn)
+	m.mu.Unlock()
+}
+
+// Current returns the compiled immutable Config snapshot and its database version.
+func (m *Manager) Current() (*Config, int64) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.cfg, m.version
+}
+
+// SSHSigners returns the channel's Ed25519 host key and certificate authority signers.
+func (m *Manager) SSHSigners() (host, ca ssh.Signer) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.hostKey, m.caKey
+}
+
+// RulesToken returns the current bearer token accepted from the rule engine on /api/v2/alerts.
+func (m *Manager) RulesToken() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.sec.RulesToken
+}
+
+// Reload re-reads settings and secrets from the database (used by PostgreSQL HA standbys).
+func (m *Manager) Reload() error {
+	stored, err := m.store.LoadSettings()
+	if err != nil || stored.Version == 0 {
+		return err
+	}
+	m.mu.RLock()
+	same := stored.Version == m.version
+	sshPair := storedSSHKeys{HostKey: m.sec.SSHHostKey, CAKey: m.sec.SSHCAKey}
+	m.mu.RUnlock()
+	if same {
+		return nil
+	}
+	var rawCfg Config
+	if err := json.Unmarshal(stored.Config, &rawCfg); err != nil {
+		return err
+	}
+	var ssec storedSecrets
+	if len(stored.Secrets) > 0 {
+		plain, err := secrets.UnsealValue(m.aead, stored.Secrets, secretsAAD)
+		if err != nil {
+			return err
+		}
+		err = json.Unmarshal(plain, &ssec)
+		clear(plain)
+		if err != nil {
+			return err
+		}
+	}
+	sec := toSecrets(ssec, sshPair)
+	compiled, err := Compile(rawCfg, sec)
+	if err != nil {
+		return err
+	}
+	savedCfg := stripRuntime(*compiled)
+	if rawCfg.Escalation == nil {
+		savedCfg.Escalation = nil
+	}
+	m.mu.Lock()
+	m.version = stored.Version
+	m.raw = savedCfg
+	m.cfg = compiled
+	m.sec = sec
+	hooks := slicesClone(m.hooks)
+	m.mu.Unlock()
+	for _, fn := range hooks {
+		fn(compiled)
+	}
+	return nil
+}
+
+// View returns a safe, secret-redacted representation of the current settings.
+func (m *Manager) View() SettingsView {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.viewLocked()
+}
+
+func (m *Manager) viewLocked() SettingsView {
+	agentStatus := map[string]AgentSecretStatus{}
+	for _, a := range m.raw.Agents {
+		as := m.sec.AgentSecrets[a.Name]
+		var names []string
+		for k := range as.Headers {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		agentStatus[a.Name] = AgentSecretStatus{
+			HasSecret:   as.Secret != "",
+			HeaderNames: names,
+		}
+	}
+	return SettingsView{
+		Version:  m.version,
+		Settings: stripRuntime(*m.cfg),
+		Configured: ConfiguredSecrets{
+			RulesToken:               m.sec.RulesToken != "",
+			VictoriaMetricsPassword:  m.sec.VictoriaMetricsPassword != "",
+			S3AccessKey:              m.sec.S3AccessKeyID != "" && m.sec.S3SecretAccessKey != "",
+			FeishuApp:                m.sec.FeishuAppID != "" && m.sec.FeishuAppSecret != "",
+			FeishuCallbackEncryption: m.sec.FeishuVerificationToken != "" && m.sec.FeishuEncryptKey != "",
+			FeishuGroupBot:           m.sec.FeishuWebhookURL != "",
+			FeishuGroupBotSecret:     m.sec.FeishuWebhookSecret != "",
+			NotificationWebhook:      m.sec.NotificationWebhookURL != "" && m.sec.NotificationWebhookSecret != "",
+			SlackWebhook:             m.sec.SlackWebhookURL != "",
+			Pushover:                 m.sec.PushoverUserKey != "" && m.sec.PushoverToken != "",
+			Bark:                     m.sec.BarkURL != "",
+			Healthchecks:             m.sec.HealthchecksBridgeURL != "",
+			AgentSecrets:             agentStatus,
+		},
+		SSH: m.sshView,
+	}
+}
+
+func escalationSame(a, b map[string]Policy) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, va := range a {
+		vb, ok := b[k]
+		if !ok || va.Channel != vb.Channel || va.Buzz != vb.Buzz || va.Pushover != vb.Pushover || va.Bark != vb.Bark {
+			return false
+		}
+	}
+	return true
+}
+
+// Update validates, persists, audits and hot-reloads a settings and/or secrets change.
+func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInput) (*Config, SettingsView, error) {
+	_ = ctx
+	m.mu.Lock()
+	if in.IfVersion > 0 && in.IfVersion != m.version {
+		cur := m.version
+		m.mu.Unlock()
+		return nil, SettingsView{}, fmt.Errorf("%w: version %d is in force, not %d", ErrSettingsConflict, cur, in.IfVersion)
+	}
+	nextCfg := stripRuntime(m.raw)
+	if in.Settings != nil {
+		nextCfg = stripRuntime(*in.Settings)
+		// Preserve automatic escalation selection when omitted or unchanged from the auto-derived view.
+		if in.Settings.Escalation == nil || (m.raw.Escalation == nil && m.cfg != nil && escalationSame(in.Settings.Escalation, m.cfg.Escalation)) {
+			nextCfg.Escalation = nil
+		}
+	}
+	nextSec, changedSecrets, err := applySecretUpdates(m.sec, in.Secrets, nextCfg.Agents)
+	if err != nil {
+		m.mu.Unlock()
+		return nil, SettingsView{}, err
+	}
+	compiled, err := Compile(nextCfg, nextSec)
+	if err != nil {
+		m.mu.Unlock()
+		return nil, SettingsView{}, err
+	}
+	cleanCfg := stripRuntime(*compiled)
+	if nextCfg.Escalation == nil {
+		cleanCfg.Escalation = nil
+	}
+	cfgBytes, err := json.Marshal(cleanCfg)
+	if err != nil {
+		m.mu.Unlock()
+		return nil, SettingsView{}, err
+	}
+	ssec := fromSecrets(nextSec)
+	secBytes, err := m.sealSecrets(ssec)
+	if err != nil {
+		m.mu.Unlock()
+		return nil, SettingsView{}, err
+	}
+	detail := buildAuditDetail(in.Settings != nil, changedSecrets, in.Note)
+	expect := m.version
+	ver, err := m.store.CommitSettings(actor, via, detail, expect, cfgBytes, secBytes)
+	if err != nil {
+		m.mu.Unlock()
+		if errors.Is(err, store.ErrConflict) {
+			return nil, SettingsView{}, ErrSettingsConflict
+		}
+		return nil, SettingsView{}, err
+	}
+	m.version = ver
+	m.raw = cleanCfg
+	m.cfg = compiled
+	m.sec = nextSec
+	view := m.viewLocked()
+	hooks := slicesClone(m.hooks)
+	m.mu.Unlock()
+
+	for _, fn := range hooks {
+		fn(compiled)
+	}
+	return compiled, view, nil
+}
+
+// RotateRulesToken generates a fresh 48-character hex rules token, commits it with an audit record,
+// hot-reloads the gateway and returns the new token once.
+func (m *Manager) RotateRulesToken(ctx context.Context, actor, via string) (string, error) {
+	tok, err := randomHex(24)
+	if err != nil {
+		return "", err
+	}
+	_, _, err = m.Update(ctx, actor, via, SettingsInput{
+		Secrets: &SecretUpdates{RulesToken: &tok},
+		Note:    "rotate rules token",
+	})
+	if err != nil {
+		return "", err
+	}
+	return tok, nil
+}
+
+func applySecretUpdates(cur Secrets, up *SecretUpdates, agents []Agent) (Secrets, []string, error) {
+	out := cloneSecrets(cur)
+	if out.AgentSecrets == nil {
+		out.AgentSecrets = map[string]AgentSecret{}
+	}
+	var touched []string
+	apply := func(dst *string, src *string, name string) {
+		if src == nil {
+			return
+		}
+		v := strings.TrimSpace(*src)
+		if v != *dst {
+			*dst = v
+			touched = append(touched, name)
+		}
+	}
+	if up != nil {
+		if up.RulesToken != nil && strings.TrimSpace(*up.RulesToken) == "" {
+			return Secrets{}, nil, errors.New("rules_token cannot be cleared; rotate it instead")
+		}
+		apply(&out.RulesToken, up.RulesToken, "rules_token")
+		apply(&out.VictoriaMetricsPassword, up.VictoriaMetricsPassword, "victoriametrics_password")
+		apply(&out.S3AccessKeyID, up.S3AccessKeyID, "s3_access_key_id")
+		apply(&out.S3SecretAccessKey, up.S3SecretAccessKey, "s3_secret_access_key")
+		apply(&out.FeishuAppID, up.FeishuAppID, "feishu_app_id")
+		apply(&out.FeishuAppSecret, up.FeishuAppSecret, "feishu_app_secret")
+		apply(&out.FeishuVerificationToken, up.FeishuVerificationToken, "feishu_verification_token")
+		apply(&out.FeishuEncryptKey, up.FeishuEncryptKey, "feishu_encrypt_key")
+		apply(&out.FeishuWebhookURL, up.FeishuWebhookURL, "feishu_webhook_url")
+		apply(&out.FeishuWebhookSecret, up.FeishuWebhookSecret, "feishu_webhook_secret")
+		apply(&out.NotificationWebhookURL, up.NotificationWebhookURL, "notification_webhook_url")
+		apply(&out.NotificationWebhookSecret, up.NotificationWebhookSecret, "notification_webhook_secret")
+		apply(&out.SlackWebhookURL, up.SlackWebhookURL, "slack_webhook_url")
+		apply(&out.PushoverUserKey, up.PushoverUserKey, "pushover_user_key")
+		apply(&out.PushoverToken, up.PushoverToken, "pushover_token")
+		apply(&out.BarkURL, up.BarkURL, "bark_url")
+		apply(&out.HealthchecksBridgeURL, up.HealthchecksBridgeURL, "healthchecks_bridge_url")
+
+		for hookName, au := range up.AgentSecrets {
+			as := out.AgentSecrets[hookName]
+			changed := false
+			if au.Secret != nil {
+				v := strings.TrimSpace(*au.Secret)
+				if v != as.Secret {
+					as.Secret = v
+					changed = true
+				}
+			}
+			if au.Headers != nil {
+				hdrs, err := ParseHeaders(*au.Headers)
+				if err != nil {
+					return Secrets{}, nil, fmt.Errorf("agents.%s.headers: %w", hookName, err)
+				}
+				as.Headers = hdrs
+				changed = true
+			} else if au.Map != nil {
+				hdrs, err := ValidateHeadersMap(au.Map)
+				if err != nil {
+					return Secrets{}, nil, fmt.Errorf("agents.%s.headers: %w", hookName, err)
+				}
+				as.Headers = hdrs
+				changed = true
+			}
+			out.AgentSecrets[hookName] = as
+			if changed {
+				touched = append(touched, "agent:"+hookName)
+			}
+		}
+	}
+	// Prune secrets belonging to hooks removed from Settings.Agents.
+	keep := map[string]bool{}
+	for _, a := range agents {
+		keep[a.Name] = true
+	}
+	for name := range out.AgentSecrets {
+		if !keep[name] {
+			delete(out.AgentSecrets, name)
+		}
+	}
+	sort.Strings(touched)
+	return out, touched, nil
+}
+
+func buildAuditDetail(changedSettings bool, changedSecrets []string, note string) string {
+	var parts []string
+	if changedSettings {
+		parts = append(parts, "settings")
+	}
+	if len(changedSecrets) > 0 {
+		parts = append(parts, "secrets("+strings.Join(changedSecrets, ",")+")")
+	}
+	if len(parts) == 0 {
+		parts = append(parts, "settings")
+	}
+	out := strings.Join(parts, "; ")
+	if n := strings.TrimSpace(note); n != "" {
+		out += ": " + n
+	}
+	return out
+}
+
+func (m *Manager) sealSecrets(s storedSecrets) ([]byte, error) {
+	raw, err := json.Marshal(s)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(raw)
+	return secrets.SealValue(m.aead, raw, secretsAAD)
+}
+
+func toSecrets(s storedSecrets, sshPair storedSSHKeys) Secrets {
+	return Secrets{
+		RulesToken:                s.RulesToken,
+		FeishuAppID:               s.FeishuAppID,
+		FeishuAppSecret:           s.FeishuAppSecret,
+		FeishuVerificationToken:   s.FeishuVerificationToken,
+		FeishuEncryptKey:          s.FeishuEncryptKey,
+		FeishuWebhookURL:          s.FeishuWebhookURL,
+		FeishuWebhookSecret:       s.FeishuWebhookSecret,
+		NotificationWebhookURL:    s.NotificationWebhookURL,
+		NotificationWebhookSecret: s.NotificationWebhookSecret,
+		SlackWebhookURL:           s.SlackWebhookURL,
+		PushoverUserKey:           s.PushoverUserKey,
+		PushoverToken:             s.PushoverToken,
+		BarkURL:                   s.BarkURL,
+		HealthchecksBridgeURL:     s.HealthchecksBridgeURL,
+		SSHHostKey:                sshPair.HostKey,
+		SSHCAKey:                  sshPair.CAKey,
+		S3AccessKeyID:             s.S3AccessKeyID,
+		S3SecretAccessKey:         s.S3SecretAccessKey,
+		VictoriaMetricsPassword:   s.VictoriaMetricsPassword,
+		AgentSecrets:              s.AgentSecrets,
+	}
+}
+
+func fromSecrets(s Secrets) storedSecrets {
+	return storedSecrets{
+		RulesToken:                s.RulesToken,
+		FeishuAppID:               s.FeishuAppID,
+		FeishuAppSecret:           s.FeishuAppSecret,
+		FeishuVerificationToken:   s.FeishuVerificationToken,
+		FeishuEncryptKey:          s.FeishuEncryptKey,
+		FeishuWebhookURL:          s.FeishuWebhookURL,
+		FeishuWebhookSecret:       s.FeishuWebhookSecret,
+		NotificationWebhookURL:    s.NotificationWebhookURL,
+		NotificationWebhookSecret: s.NotificationWebhookSecret,
+		SlackWebhookURL:           s.SlackWebhookURL,
+		PushoverUserKey:           s.PushoverUserKey,
+		PushoverToken:             s.PushoverToken,
+		BarkURL:                   s.BarkURL,
+		HealthchecksBridgeURL:     s.HealthchecksBridgeURL,
+		S3AccessKeyID:             s.S3AccessKeyID,
+		S3SecretAccessKey:         s.S3SecretAccessKey,
+		VictoriaMetricsPassword:   s.VictoriaMetricsPassword,
+		AgentSecrets:              s.AgentSecrets,
+	}
+}
+
+func generateSSHPair() (storedSSHKeys, error) {
+	hostPEM, err := generateEd25519PEM("beacon-ssh-host")
+	if err != nil {
+		return storedSSHKeys{}, err
+	}
+	caPEM, err := generateEd25519PEM("beacon-ssh-ca")
+	if err != nil {
+		return storedSSHKeys{}, err
+	}
+	return storedSSHKeys{HostKey: hostPEM, CAKey: caPEM}, nil
+}
+
+func generateEd25519PEM(comment string) (string, error) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return "", err
+	}
+	block, err := ssh.MarshalPrivateKey(priv, comment)
+	if err != nil {
+		return "", err
+	}
+	return string(pem.EncodeToMemory(block)), nil
+}
+
+func parseSSHPair(p storedSSHKeys) (host, ca ssh.Signer, view SSHIdentityView, err error) {
+	host, err = ssh.ParsePrivateKey([]byte(p.HostKey))
+	if err != nil {
+		return nil, nil, SSHIdentityView{}, fmt.Errorf("invalid SSH host key: %w", err)
+	}
+	ca, err = ssh.ParsePrivateKey([]byte(p.CAKey))
+	if err != nil {
+		return nil, nil, SSHIdentityView{}, fmt.Errorf("invalid SSH CA key: %w", err)
+	}
+	if string(host.PublicKey().Marshal()) == string(ca.PublicKey().Marshal()) {
+		return nil, nil, SSHIdentityView{}, errors.New("SSH host key and certificate authority must be distinct keys")
+	}
+	view = SSHIdentityView{
+		HostPublicKey:   strings.TrimSpace(string(ssh.MarshalAuthorizedKey(host.PublicKey()))),
+		HostFingerprint: ssh.FingerprintSHA256(host.PublicKey()),
+		CAPublicKey:     strings.TrimSpace(string(ssh.MarshalAuthorizedKey(ca.PublicKey()))) + " beacon-ca",
+		CAFingerprint:   ssh.FingerprintSHA256(ca.PublicKey()),
+	}
+	return host, ca, view, nil
+}
+
+func randomHex(nBytes int) (string, error) {
+	b := make([]byte, nBytes)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func mustJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}

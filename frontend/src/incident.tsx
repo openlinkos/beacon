@@ -1,195 +1,26 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Action, AdminContext, Field, visit } from './admin'
 import type { Incident as IncidentData, Label } from './api'
-import { APIError, incidentAction } from './api'
-import { Empty, Loading, PageHeading, Signal } from './components'
+import { APIError, incidentAction, mutate } from './api'
+import { CopyBlock, Empty, Loading, Modal, PageHeading, Signal } from './components'
 import { Icon } from './icons'
 import { Link } from './navigation'
 import { useResource } from './resources'
 
 type ActiveIncident = Exclude<IncidentData, { archived: string }>
 
-function Response({ data, t, csrf, reload }: { data: ActiveIncident; t: Label; csrf: string; reload: () => void }) {
-  const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
-  const [bad, setBad] = useState(false)
-  const detail = data.Detail
-  const l = detail.Labels
-  const forms = detail.Actions
-
-  async function apply(action: 'ack' | 'notes' | 'probe-now', text?: string) {
-    setBusy(true)
-    setMessage('')
-    setBad(false)
-    try {
-      await incidentAction(data.ID, action, csrf, { episode: data.Episode, ackVersion: data.Actions.AckVersion, text })
-      setMessage(t('saved'))
-      reload()
-      return true
-    } catch (error) {
-      setBad(true)
-      setMessage(t(error instanceof APIError && error.status === 409 ? 'changed' : 'failed'))
-      return false
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function note(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = event.currentTarget
-    const text = new FormData(form).get('text')
-    if (typeof text === 'string' && await apply('notes', text)) form.reset()
-  }
-
-  return (
-    <aside className="response" aria-labelledby="response">
-      <div className="response-head">
-        <h2 id="response">{t('response')}</h2>
-        <span className="response-when">{data.When}</span>
-      </div>
-      <p className="ownership">{data.Ownership || data.Status}</p>
-      {data.Escalation && <p className="response-escalation">{data.Escalation}</p>}
-      {data.Phone && <a className="response-phone" href="#timeline">{data.Phone}</a>}
-      {detail.PhoneCancellation && (
-        <div className="response-cancel">
-          <Signal tone={detail.PhonePending ? 'warning' : ''}>{detail.PhoneCancellation}</Signal>
-          {detail.PhonePending && (
-            <button className="button" type="button" onClick={reload}>
-              <Icon name="refresh-cw" size="xs" />
-              <span>{l.RefreshStatus}</span>
-            </button>
-          )}
-        </div>
-      )}
-      {detail.Feedback && (
-        <div className="notice" role={detail.FeedbackTone === 'danger' ? 'alert' : 'status'} data-tone={detail.FeedbackTone}>
-          {detail.Feedback}
-        </div>
-      )}
-      {(data.Actions.CanAck || data.Actions.CanProbe) && (
-        <div className="response-buttons">
-          {data.Actions.CanAck && (
-            <button className="button primary" type="button" disabled={busy} onClick={() => void apply('ack')}>
-              <Icon name="check" size="xs" />
-              <span>{t(data.Actions.TakeOver ? 'takeOver' : 'ack')}</span>
-            </button>
-          )}
-          {data.Actions.CanProbe && (
-            <button className="button" type="button" disabled={busy} onClick={() => void apply('probe-now')}>
-              <Icon name="refresh-cw" size="xs" />
-              <span>{t('probeNow')}</span>
-            </button>
-          )}
-        </div>
-      )}
-      {data.Actions.CanAck && (
-        <details className="response-section note-disclosure">
-          <summary>{l.AckNote}</summary>
-          <form
-            className="note-form"
-            onSubmit={event => {
-              event.preventDefault()
-              const text = new FormData(event.currentTarget).get('text')
-              if (typeof text === 'string') void apply('ack', text)
-            }}
-          >
-            <Field label={t('note')}><textarea name="text" rows={3} maxLength={2000} required /></Field>
-            <button className="button primary" disabled={busy}>{data.Actions.TakeOver ? l.TakeOverWithNote : l.AckWithNote}</button>
-          </form>
-        </details>
-      )}
-      {busy && <p className="response-status" role="status">{t('loading')}</p>}
-      {message && <p role={bad ? 'alert' : 'status'} className={bad ? 'operation-error' : 'operation-result'}>{message}</p>}
-
-      {data.LatestCheck && (
-        <div className="response-section">
-          <h3>{t('latestCheck')}</h3>
-          <p>{data.LatestCheck.Summary}</p>
-          {detail.LatestProbeHref && <Link className="text-action" href={detail.LatestProbeHref}>{l.ViewCheck}</Link>}
-        </div>
-      )}
-
-      {data.Machines && (
-        <div className="response-section">
-          <h3>{data.Machines.Title}</h3>
-          {data.Machines.Items?.length ? (
-            <ul className="machine-chips">
-              {data.Machines.Items.map(item => (
-                <li key={item.Href}>
-                  <Link href={item.Href}>
-                    <Icon name="server" size="xs" />
-                    <span>{item.V}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {!data.Machines.Items?.length && data.Machines.Hint && <p>{data.Machines.Hint}</p>}
-        </div>
-      )}
-
-      {(data.Delivery || data.Hook || detail.AgentRun) && (
-        <div className="response-section">
-          {data.Delivery && <p>{data.Delivery}</p>}
-          {data.Hook && <p>{data.Hook}</p>}
-          {detail.AgentRun && (
-            <Link className="agent-run-link" href={'#' + (detail.AgentRun.Anchor || 'timeline')}>
-              <Icon name="bot" size="xs" />
-              <span>{detail.AgentRun.Title}</span>
-              <Signal tone={detail.AgentRun.Tone}>{detail.AgentRun.Status}</Signal>
-            </Link>
-          )}
-        </div>
-      )}
-
-      {detail.Handover.Preview && (
-        <div className="response-section">
-          <h3>{l.AcknowledgementNote}</h3>
-          <p>{detail.Handover.Preview}</p>
-          {detail.Handover.Full && (
-            <details><summary>{l.FullAcknowledgementNote}</summary><p>{detail.Handover.Full}</p></details>
-          )}
-        </div>
-      )}
-
-      {data.Actions.CanNote && (
-        <details className="response-section note-disclosure">
-          <summary>{t('addNote')}</summary>
-          <form className="note-form" onSubmit={note}>
-            <label htmlFor="incident-note">{t('note')}</label>
-            <textarea id="incident-note" name="text" rows={3} maxLength={2000} required />
-            <button className="button primary" type="submit" disabled={busy}>{t('addNote')}</button>
-          </form>
-        </details>
-      )}
-
-      {forms?.Silence && (
-        <details className="response-section note-disclosure">
-          <summary>{l.Silence}</summary>
-          <Action action={forms.Silence} label={l.Silence} hidden={{ expected_episode: forms.Episode, return_episode: forms.ReturnEpisode }}>
-            <Field label={l.SilenceWhy}><input name="comment" maxLength={500} required /></Field>
-            <Field label={l.Duration}>
-              <select name="duration">{forms.Durations?.map(item => <option key={item.K} value={item.K}>{item.V}</option>)}</select>
-            </Field>
-          </Action>
-        </details>
-      )}
-
-      {forms?.Unsilence && (
-        <div className="response-section">
-          <Action action={forms.Unsilence} label={l.EndSilence} compact hidden={{ back: forms.Back }} />
-        </div>
-      )}
-    </aside>
-  )
-}
-
 export function Incident({ path, hash, t, csrf }: { path: string; hash: string; t: Label; csrf: string }) {
   const [revision, setRevision] = useState(0)
   const resource = useResource<IncidentData>(path, revision)
   const data = resource.data
+
+  const [busy, setBusy] = useState(false)
+  const [statusMsg, setStatusMsg] = useState('')
+  const [isError, setIsError] = useState(false)
+  const [noteOpen, setNoteOpen] = useState(false)
+  const [silenceOpen, setSilenceOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
+  const [sharedLink, setSharedLink] = useState<{ url: string; expires_at: string } | null>(null)
 
   useEffect(() => {
     if (data && /^#[a-z\d_-]+$/i.test(hash)) document.getElementById(hash.slice(1))?.scrollIntoView()
@@ -197,38 +28,211 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
 
   if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
   if (!data) return <Loading t={t} />
-  if ('archived' in data) return <Link className="button" href={data.archived}>{t('openHistory')}</Link>
+  if ('archived' in data) return <Link className="button" href={data.archived}>{t('tabIncidentHistory')}</Link>
 
-  const detail = data.Detail
+  const active: ActiveIncident = data
+  const detail = active.Detail
   const l = detail.Labels
 
+  async function apply(action: 'ack' | 'notes' | 'probe-now', text?: string) {
+    setBusy(true)
+    setStatusMsg('')
+    setIsError(false)
+    try {
+      await incidentAction(active.ID, action, csrf, { episode: active.Episode, ackVersion: active.Actions.AckVersion, text })
+      setStatusMsg(t('saved'))
+      setRevision(n => n + 1)
+      return true
+    } catch (err) {
+      setIsError(true)
+      setStatusMsg(t(err instanceof APIError && err.status === 409 ? 'changed' : 'failed'))
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function submitNote(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const text = String(new FormData(e.currentTarget).get('text') || '')
+    if (await apply('notes', text)) setNoteOpen(false)
+  }
+
+  async function submitSilence(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const fd = new FormData(e.currentTarget)
+    setBusy(true)
+    setStatusMsg('')
+    setIsError(false)
+    try {
+      await mutate('POST', `/alerts/${encodeURIComponent(active.ID)}/silence`, csrf, {
+        episode: active.Episode,
+        duration: String(fd.get('duration') || '1h'),
+        comment: String(fd.get('comment') || ''),
+      })
+      setSilenceOpen(false)
+      setRevision(n => n + 1)
+    } catch (err) {
+      setIsError(true)
+      setStatusMsg(err instanceof APIError ? err.message : t('failed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function endSilence() {
+    if (!active.SilenceID) return
+    setBusy(true)
+    try {
+      await mutate('DELETE', `/silences/${encodeURIComponent(active.SilenceID)}`, csrf)
+      setRevision(n => n + 1)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function createShare() {
+    setBusy(true)
+    try {
+      const res = await mutate<{ url: string; expires_at: string }>('POST', `/alerts/${encodeURIComponent(active.ID)}/share-links`, csrf)
+      setSharedLink(res)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function revokeShares() {
+    setBusy(true)
+    try {
+      await mutate('DELETE', `/alerts/${encodeURIComponent(active.ID)}/share-links`, csrf)
+      setSharedLink(null)
+      setStatusMsg(t('saved'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
-    <AdminContext.Provider value={{
-      csrf,
-      t,
-      finish: result => {
-        if (result?.Redirect) visit(result.Redirect)
-        setRevision(value => value + 1)
-      },
-    }}>
+    <div className="page-stack">
       <PageHeading
-        title={data.Title}
-        actions={detail.Share && (
-          <Link className="button" href={detail.Share}>
-            <Icon name="external-link" size="xs" />
-            <span>{l.ShareLinks}</span>
-          </Link>
-        )}
+        title={active.Title}
+        backHref="/workspace/alerts"
+        backLabel={t('alerts')}
+        actions={
+          <>
+            {active.Actions.CanShare && (
+              <button type="button" className="button" onClick={() => setShareOpen(true)}>
+                <Icon name="external-link" size="xs" />
+                <span>{t('shareLink')}</span>
+              </button>
+            )}
+          </>
+        }
       />
 
       <div className="incident-meta">
-        <Signal tone={data.StatusTone} pulse={data.StatusTone === 'danger'}>{data.Status}</Signal>
-        <Signal tone={data.SeverityTone}>{data.Severity}</Signal>
-        {detail.Services?.map(service => <span key={service} className="mono-chip">{service}</span>)}
+        <Signal tone={active.StatusTone} pulse={active.StatusTone === 'danger'}>{active.Status}</Signal>
+        <Signal tone={active.SeverityTone}>{active.Severity}</Signal>
+        {detail.Services?.map(svc => <code key={svc} className="mono-chip">{svc}</code>)}
       </div>
 
       <div className="incident-layout">
-        <Response data={data} t={t} csrf={csrf} reload={() => setRevision(value => value + 1)} />
+        <aside className="response" aria-labelledby="response-heading">
+          <div className="response-head">
+            <h2 id="response-heading">{t('response')}</h2>
+            <span className="response-when">{active.When}</span>
+          </div>
+          <p className="ownership">{active.Ownership || active.Status}</p>
+          {active.Escalation && <p className="response-escalation">{active.Escalation}</p>}
+          {active.Phone && <a className="response-phone" href="#timeline">{active.Phone}</a>}
+          {detail.PhoneCancellation && (
+            <div className="response-cancel">
+              <Signal tone={detail.PhonePending ? 'warning' : ''}>{detail.PhoneCancellation}</Signal>
+            </div>
+          )}
+
+          <div className="response-buttons">
+            {active.Actions.CanAck && (
+              <button className="button primary" type="button" disabled={busy} onClick={() => void apply('ack')}>
+                <Icon name="check" size="xs" />
+                <span>{t(active.Actions.TakeOver ? 'takeOver' : 'ack')}</span>
+              </button>
+            )}
+            {active.Actions.CanProbe && (
+              <button className="button" type="button" disabled={busy} onClick={() => void apply('probe-now')}>
+                <Icon name="refresh-cw" size="xs" />
+                <span>{t('probeNow')}</span>
+              </button>
+            )}
+            {active.Actions.CanNote && (
+              <button className="button" type="button" disabled={busy} onClick={() => setNoteOpen(true)}>
+                <Icon name="plus" size="xs" />
+                <span>{t('addNote')}</span>
+              </button>
+            )}
+            {active.Actions.CanSilence && !active.SilenceID && (
+              <button className="button" type="button" disabled={busy} onClick={() => setSilenceOpen(true)}>
+                <Icon name="timer" size="xs" />
+                <span>{t('silence')}</span>
+              </button>
+            )}
+            {active.SilenceID && active.Actions.CanSilence && (
+              <button className="button danger" type="button" disabled={busy} onClick={() => void endSilence()}>
+                <span>{t('endSilence')}</span>
+              </button>
+            )}
+          </div>
+
+          {statusMsg && (
+            <p role={isError ? 'alert' : 'status'} className={isError ? 'operation-error' : 'operation-result'}>
+              {statusMsg}
+            </p>
+          )}
+
+          {active.LatestCheck && (
+            <div className="response-section">
+              <h3>{t('latestCheck')}</h3>
+              <p>{active.LatestCheck.Summary}</p>
+            </div>
+          )}
+
+          {active.Machines?.Items?.length ? (
+            <div className="response-section">
+              <h3>{active.Machines.Title}</h3>
+              <ul className="machine-chips">
+                {active.Machines.Items.map(item => (
+                  <li key={item.Href}>
+                    <Link href={item.Href}>
+                      <Icon name="server" size="xs" />
+                      <span>{item.V}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {(active.Delivery || active.Hook || detail.AgentRun) && (
+            <div className="response-section">
+              {active.Delivery && <p>{active.Delivery}</p>}
+              {active.Hook && <p>{active.Hook}</p>}
+              {detail.AgentRun && (
+                <a className="agent-run-link" href={'#' + (detail.AgentRun.Anchor || 'timeline')}>
+                  <Icon name="bot" size="xs" />
+                  <span>{detail.AgentRun.Title}</span>
+                  <Signal tone={detail.AgentRun.Tone}>{detail.AgentRun.Status}</Signal>
+                </a>
+              )}
+            </div>
+          )}
+
+          {detail.Handover.Preview && (
+            <div className="response-section">
+              <h3>{l.AcknowledgementNote}</h3>
+              <p>{detail.Handover.Full || detail.Handover.Preview}</p>
+            </div>
+          )}
+        </aside>
 
         <div className="incident-evidence">
           <nav className="evidence-nav" aria-label={t('timeline')}>
@@ -238,32 +242,29 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
             <a href="#notes">{t('notes')}</a>
           </nav>
 
-          {data.Description && <p className="incident-description">{data.Description}</p>}
+          {active.Description && <p className="incident-description">{active.Description}</p>}
 
           <section id="timeline" className="evidence-section">
             <h2>{t('timeline')}</h2>
-            {data.Events?.length ? (
+            {active.Events?.length ? (
               <ol className="timeline">
-                {data.Events.map((row, index) => (
+                {active.Events.map((row, index) => (
                   <li key={`${row.ISO}-${index}`} id={row.Anchor || undefined}>
                     <time dateTime={row.ISO}>{row.At}</time>
                     <div className="timeline-body">
                       <p>{row.Text} {row.Href && <Link href={row.Href}>{row.HrefText}</Link>}</p>
                       {row.Detail && <p className="event-detail">{row.Detail}</p>}
                       {row.Probe && (
-                        <details open={row.Probe.Open || undefined}>
-                          <summary>{row.Probe.Summary}</summary>
-                          {row.Probe.RecoveryHint && <p>{row.Probe.RecoveryHint}</p>}
-                          <div className="probe-inline-list">
-                            {row.Probe.Rows?.map((probe, i) => (
-                              <div className="probe-inline-row" key={`${probe.Location}-${i}`}>
-                                <strong>{probe.Location}</strong>
-                                <Signal tone={probe.Tone}>{probe.State}</Signal>
-                                <span>{probe.Reason}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </details>
+                        <div className="probe-inline-list">
+                          <strong>{row.Probe.Summary}</strong>
+                          {row.Probe.Rows?.map((probe, i) => (
+                            <div className="probe-inline-row" key={`${probe.Location}-${i}`}>
+                              <strong>{probe.Location}</strong>
+                              <Signal tone={probe.Tone}>{probe.State}</Signal>
+                              <span>{probe.Reason}</span>
+                            </div>
+                          ))}
+                        </div>
                       )}
                     </div>
                   </li>
@@ -273,11 +274,8 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
           </section>
 
           <section id="probes" className="evidence-section">
-            <div className="evidence-head">
-              <h2>{t('probes')}</h2>
-              {data.Window && <small>{data.Window}</small>}
-            </div>
-            {data.Probes?.length ? (
+            <h2>{t('probes')}</h2>
+            {active.Probes?.length ? (
               <div className="table-scroll">
                 <table className="resource-table">
                   <thead>
@@ -289,31 +287,31 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
                     </tr>
                   </thead>
                   <tbody>
-                    {data.Probes.map((probe, index) => (
+                    {active.Probes.map((probe, index) => (
                       <tr key={`${probe.Instance}-${index}`}>
                         <td><strong>{probe.Location}</strong></td>
-                        <td data-label={t('result')}><Signal tone={probe.Tone}>{probe.State}</Signal></td>
-                        <td data-label={t('target')}><code>{probe.Instance}</code></td>
-                        <td data-label={t('reason')}>{probe.Reason || probe.Detail || '—'}</td>
+                        <td><Signal tone={probe.Tone}>{probe.State}</Signal></td>
+                        <td><code>{probe.Instance}</code></td>
+                        <td>{probe.Reason || probe.Detail || '—'}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            ) : <Empty icon="globe">{data.ProbesError || t('none')}</Empty>}
+            ) : <Empty icon="globe">{active.ProbesError || t('none')}</Empty>}
           </section>
 
           <section id="sessions" className="evidence-section">
             <h2>{t('sessions')}</h2>
-            {data.Sessions?.length ? (
+            {active.Sessions?.length ? (
               <ul className="evidence-list">
-                {data.Sessions.map(session => (
+                {active.Sessions.map(session => (
                   <li key={session.ID} className="evidence-row">
                     <div>
-                      <Link href={session.Href}><strong>{session.Agent}</strong> / {session.Machine}</Link>
+                      <Link href={session.Href}><strong>{session.Agent}</strong> · {session.Machine}</Link>
                       <p>{session.Started} · {session.Kind}</p>
                     </div>
-                    <Link className="button" href={session.Href}>
+                    <Link className="button btn-sm" href={session.Href}>
                       <Icon name="terminal" size="xs" />
                       <span>{t('replay')}</span>
                     </Link>
@@ -325,9 +323,9 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
 
           <section id="notes" className="evidence-section">
             <h2>{t('notes')}</h2>
-            {data.Notes?.length ? (
+            {active.Notes?.length ? (
               <ul className="evidence-list">
-                {data.Notes.map((note, index) => (
+                {active.Notes.map((note, index) => (
                   <li key={`${note.ISO}-${index}`}>
                     <div className="note-head">
                       <strong>{note.By}</strong>
@@ -339,52 +337,66 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
               </ul>
             ) : <Empty icon="scroll-text">{t('none')}</Empty>}
           </section>
-
-          {detail.Related?.length ? (
-            <section className="evidence-section">
-              <h2>{l.Related}</h2>
-              <ul className="evidence-list">
-                {detail.Related.map(row => (
-                  <li key={row.Href} className="evidence-row">
-                    <Link href={row.Href}>{row.Title}</Link>
-                    <Signal tone={row.SeverityClass}>{row.Severity}</Signal>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-
-          {detail.Changes?.length ? (
-            <section className="evidence-section">
-              <h2>{l.Changes}</h2>
-              <ul className="evidence-list">
-                {detail.Changes.map((row, index) => (
-                  <li key={index}>
-                    {row.Href ? <a href={row.Href}><strong>{row.Summary}</strong></a> : <strong>{row.Summary}</strong>}
-                    <p>{row.At} · {row.Source} · {row.About}</p>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-
-          {(detail.Channel || detail.Agents?.length || detail.Runbook || detail.Dashboard) && (
-            <section className="evidence-section">
-              <h2>{l.Details}</h2>
-              <div className="resource-tools">
-                {detail.Runbook && <a className="button" href={detail.Runbook} target="_blank" rel="noopener"><Icon name="book-open" size="xs" /><span>{l.Runbook}</span></a>}
-                {detail.Dashboard && <a className="button" href={detail.Dashboard} target="_blank" rel="noopener"><Icon name="external-link" size="xs" /><span>{l.Dashboard}</span></a>}
-                {detail.Channel && <Signal tone={detail.Paused ? 'danger' : 'success'}>{detail.Channel}</Signal>}
-              </div>
-              {detail.Agents?.length ? (
-                <div className="pill-row">
-                  {detail.Agents.map(agent => <span key={agent} className="mono-chip">{agent}</span>)}
-                </div>
-              ) : null}
-            </section>
-          )}
         </div>
       </div>
-    </AdminContext.Provider>
+
+      <Modal open={noteOpen} title={t('addNote')} onClose={() => setNoteOpen(false)}>
+        <form className="ws-form" onSubmit={submitNote}>
+          <label className="field">
+            <span>{t('note')}</span>
+            <textarea name="text" rows={4} maxLength={2000} required />
+          </label>
+          <div className="modal-actions">
+            <button type="button" className="button" onClick={() => setNoteOpen(false)}>{t('cancel')}</button>
+            <button type="submit" className="button primary" disabled={busy}>{t('addNote')}</button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={silenceOpen} title={t('silence')} onClose={() => setSilenceOpen(false)}>
+        <form className="ws-form" onSubmit={submitSilence}>
+          <label className="field">
+            <span>{t('duration')}</span>
+            <select name="duration" defaultValue="2h">
+              <option value="1h">1h</option>
+              <option value="2h">2h</option>
+              <option value="4h">4h</option>
+              <option value="8h">8h</option>
+              <option value="24h">24h</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>{t('reason')}</span>
+            <input name="comment" maxLength={500} required />
+          </label>
+          <div className="modal-actions">
+            <button type="button" className="button" onClick={() => setSilenceOpen(false)}>{t('cancel')}</button>
+            <button type="submit" className="button primary" disabled={busy}>{t('silence')}</button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={shareOpen} title={t('shareLink')} onClose={() => setShareOpen(false)}>
+        <div className="ws-form">
+          {sharedLink && (
+            <CopyBlock
+              title={t('shareLink')}
+              label={sharedLink.expires_at}
+              code={sharedLink.url}
+              copyLabel={t('copy')}
+              copiedLabel={t('copied')}
+            />
+          )}
+          <div className="modal-actions">
+            <button type="button" className="button danger" disabled={busy} onClick={() => void revokeShares()}>
+              {t('revokeShareLinks')}
+            </button>
+            <button type="button" className="button primary" disabled={busy} onClick={() => void createShare()}>
+              {t('createShareLink')}
+            </button>
+          </div>
+        </div>
+      </Modal>
+    </div>
   )
 }

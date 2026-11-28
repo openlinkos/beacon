@@ -34,21 +34,21 @@ services:
     container_name: beacon-try
     image: ghcr.io/openlinkos/beacon:${BEACON_VERSION:?set BEACON_VERSION in .env (up.sh copies .env.example)}
     restart: unless-stopped
-    command: [serve, -config, /etc/beacon/config.yaml]
+    command: [serve]
+    environment:
+      BEACON_PUBLIC_URL: http://localhost:17001
+      BEACON_SSH_PUBLIC_ADDRESS: localhost:17002
+      BEACON_VM_URL: http://victoriametrics:8428
     ports:
       - 127.0.0.1:17001:17001
       - 127.0.0.1:17002:17002
     volumes:
-      - ./config.yaml:/etc/beacon/config.yaml:ro
       - ./catalog:/etc/beacon/catalog:ro
       - ./targets:/etc/beacon/targets:ro
-      - ./secrets:/etc/beacon/secrets:ro
       - beacon-data:/var/lib/beacon
     networks: [beacon]
     depends_on:
       victoriametrics:
-        condition: service_healthy
-      demo:
         condition: service_healthy
     mem_limit: 512m
     healthcheck:

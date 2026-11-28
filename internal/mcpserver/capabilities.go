@@ -32,6 +32,7 @@ func serverFeatures(b *bridge.Bridge, g SSH, o options) api.Features {
 		SSH:             g.Gate != nil,
 		SSHPaused:       g.Gate != nil && g.Gate.Paused(),
 		Config:          o.config != nil,
+		Settings:        o.settings != nil,
 		Status:          o.status != nil,
 		ProbeNow:        b != nil && b.CanProbeNow(),
 		TeamCredentials: o.credentials != nil || o.credentialsConfigured,
@@ -58,7 +59,7 @@ func sshStatusView(g SSH) sshStatusOut {
 		if ps := g.Gate.PausedSince(); !ps.IsZero() {
 			out.PausedSince = &ps
 		}
-		out.Address = g.Address
+		out.Address = g.addr()
 		out.HostKey = g.Gate.HostKey()
 		out.TrustedUserCAKey = g.Gate.CAPublicKey()
 	}

@@ -165,7 +165,7 @@ smoke_personal_incident() (
 
   get_page "$machine" > "$personal_dir/machine.html"
   back=$(smoke_personal_html link "$personal_dir/machine.html" "$page" '' '')
-  pinned=$(sudo ssh-keygen -y -f secrets/ssh-host-key | awk '{print $1, $2}')
+  pinned=$(curl -fsS -H "Authorization: Bearer $token" "$status_url/api/v1/ssh" | jq -er '.host_key' | awk '{print $1, $2}')
   test -n "$pinned"
   smoke_personal_html ssh "$personal_dir/machine.html" "$status_host" "$port" "$pinned"
   printf 'beacon %s\n' "$pinned" > "$personal_dir/known_hosts"

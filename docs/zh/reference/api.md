@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-da4cc5ac
+sourceHash: sha256-9543a6bf
 ---
 
 # REST API
@@ -59,7 +59,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 | `machines:write` | 添加、修改和删除机器、设置连接器密钥，删除能上机器的令牌和 Agent 的令牌（都需能访问全部机器）；暂停和恢复 Agent 上机器 |
 | `sessions:read` | 会话的文字记录和录像 |
 | `config:write` | 修改 Beacon 监控的内容（目录、检测目标集和检测模块）和状态页，也能读取 |
-| `accounts:write` | 管理成员账号和所有人的 Agent，供所有者账号或独立管理令牌使用 |
+| `accounts:write` | 管理成员账号、所有人的 Agent 和系统设置，供所有者账号或独立管理令牌使用 |
+| `secrets:use` | 按托管凭据的授权和策略列出、代发或读取凭据托管库中的凭据 |
 | `maintenance:write` | 安排和结束维护窗口：状态页会提前公告，窗口内相关服务的告警会被静默 |
 | `incidents:write` | 留给在状态页上手写事件；目前还没有接口用到（事件来自告警组） |
 | `probe:write` | 检测点：推送结果，获取它的检测目标、检测模块和设置，按需重测。只能以它自己的检测点身份写入 |
@@ -217,6 +218,16 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 
 通过 `GET /api/v1/config/targets` 一并读取版本和分组顺序。路径中的分组编号从零开始。JSON 请求体传 `if_version`，再传 `machine: {"name":"origin-1","registration":"…"}` 或 `clear: true`。机器名称和登记值取自 `GET /api/v1/machines`。调用方需要能访问全部机器，并拥有原有及新选机器的 SSH 权限。可在请求体中附上 `note`。
 
+## 系统设置 {#system-settings}
+
+保存在 Beacon 数据库中的运行参数、通知渠道、升级策略、Agent 唤醒钩子与加密密钥（[系统设置](config.md)）。委托 Agent 凭据不能读取或修改系统设置；仅成员账号或独立管理令牌可调用以下接口。
+
+| 接口 | 作用域 | 做什么 |
+| --- | --- | --- |
+| `GET /api/v1/settings` | `config:write` 或 `accounts:write` | 读取当前设置版本 `version`、`settings` 对象、已配置密钥布尔摘要 `configured_secrets` 和 `ssh_identity` 公钥（从不返回密钥明文） |
+| `PUT /api/v1/settings` | `accounts:write` 和 `config:write` | 基于 `if_version` 原子校验、加密保存并热重载 `settings` 与 `secrets`（版本冲突返回 `settings.conflict`，校验失败返回 `settings.invalid`） |
+| `POST /api/v1/settings/rules-token` | `accounts:write` | 生成、保存并热重载新的规则引擎 bearer 令牌，在响应中返回一次 `{"rules_token": "…"}` |
+
 ## 状态页与维护 {#status-pages-and-maintenance}
 
 公开页面本身不需要令牌（[见下文](#other-routes-on-port-17001)）。这些接口把同样的内容给 Agent，并让它安排维护（[状态页](../guide/status-pages.md)）。
@@ -250,21 +261,25 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | `GET /api/v1/agents/{name}` | 成员本人或管理员（禁止 Agent 调用） | 查看单个 Agent 的有效作用域、主机范围、令牌、OAuth 授权与 SSH 密钥 |
 | `POST /api/v1/agents` | 任何凭据；由 bridge 决定 | 创建一个 Agent：`name`、`owner`、`preset`、`scopes`、`machine_access`（`all` 或 `named`）、`machines`、`expires`。没有 `machine_access` 和 `machines` 时 Agent 一台机器也到不了；只有人能给出 `all`，只有 owner 能点名关键机器（[机器访问](permissions.md#machine-access)）。自定义 scope 需要人或旧式令牌持有 `accounts:write`，绝不是 Agent，且不超过所有者的角色和调用者自己能做的。调用者绝不会给 Agent 一个自己并不持有的 scope 或机器。`expires`（如 `90d`）会把令牌的密钥返回一次（名字已被占用时为 `agent.exists`） |
 | `PATCH /api/v1/agents/{name}` | 任何凭据；由 bridge 决定 | 修改 `preset`、`scopes`，或 `machine_access` 和 `machines`。不填的字段保持原样；空的 `machines` 列表表示一台也不点名，Agent 一台机器也到不了。自定义 scope 遵循同一条规则。调用者绝不会给 Agent 一个自己并不持有的 scope 或机器；收窄 Agent 仍然允许。未知的名字，包括旧式令牌，是 `agent.not_found` |
+| `DELETE /api/v1/agents/{name}` | 成员本人或管理员（禁止 Agent 调用） | 删除一个 Agent 及其全部令牌、OAuth 登录和 SSH 密钥，并立即关闭其打开的机器会话 |
+| `POST /api/v1/enrolments` | `machines:write` 和 `config:write` | 注册或轮换网关节点令牌（`kind`：`probe`、`host`、`heartbeat` 或 `rules`，附 `subject`、`rotate`），只返回一次令牌明文（已存在且未传 `rotate` 时返回 `enroll.exists`） |
 
 ## 团队凭据 {#team-credentials}
 
-启用凭据库后，Agent 可通过这些接口使用[固定 HTTPS 端点的凭据](../guide/team-credentials.md)。所有者在控制台录入、替换令牌和管理授权。
+单中心部署默认开启凭据托管库，Agent 可按凭据策略（`use` 或 `read`）使用或读取获授的[托管凭据](../guide/team-credentials.md)。所有者在控制台管理保险库、凭据条目、密钥轮换与授权。
 
 | 接口 | 作用域 | 做什么 |
 | --- | --- | --- |
-| `GET /api/v1/team-credentials` | `secrets:use` | 列出该 Agent 的有效授权 |
+| `GET /api/v1/team-credentials` | `secrets:use` | 列出该 Agent 的有效授权及其类型、保险库和授权模式（`use` 或 `read`） |
 | `POST /api/v1/team-credentials/{id}/use` | `secrets:use` | 记录并发出已配置的请求，返回 `{status}`。该接口不接收请求体 |
+| `POST /api/v1/team-credentials/{id}/read` | `secrets:use` | 在写入审计记录后，读取策略与有效授权均允许 `read` 的凭据明文字段 |
 
 ### 凭据错误 {#credential-errors}
 
 | 错误码 | HTTP | 含义 |
 | --- | --- | --- |
-| `credential.denied` | 403 | 当前身份无权使用或更改凭据 |
+| `credential.denied` | 403 | 当前身份无权使用、读取或更改该凭据 |
+| `credential.conflict` | 409 | 凭据已被并发修改；请重新读取当前版本后再试 |
 | `credential.upstream` | 502 | 无法连接服务 |
 | `credential.anchor_pending` | 503 | 策略变更等待持久化验证 |
 | `credential.unavailable` | 503 | 无法验证凭据库或写入使用记录 |
@@ -289,7 +304,7 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 
 - 检测点、主机和心跳的令牌由 `beacon enroll` 创建。
 - 变更发送方和指标读取方的令牌由 `beacon token create` 创建。
-- 规则引擎用规则令牌（`rules.token_file`）。
+- 规则引擎用规则令牌（`beacon config rules-token` 或 `POST /api/v1/settings/rules-token`）。
 
 | 接口 | 作用域 | 做什么 |
 | --- | --- | --- |
@@ -377,6 +392,10 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | `config.not_found` | 404 | 没有这个配置项或这次修改 |
 | `config.invalid` | 422 | 修改通不过校验；消息说明原因，什么都没有改 |
 | `config.conflict` | 409 | 已有更新的版本生效，或者之后的修改动过同一项；重新读取，再做决定 |
+| `settings.unavailable` | 503 | 当前实例无法读写系统设置 |
+| `settings.invalid` | 422 | 系统设置或密钥未通过校验；没有写入任何修改 |
+| `settings.conflict` | 409 | 系统设置在 `if_version` 之后已有改动；重新调用 `GET /api/v1/settings` 后重试 |
+| `enroll.exists` | 409 | 同类型与名称的网关节点已注册；传入 `rotate: true` 可轮换其令牌 |
 | `status.not_found` | 404 | 没有这个名字的状态页 |
 | `maintenance.not_found` | 404 | 没有这个 id 的维护窗口 |
 | `maintenance.ended` | 409 | 维护窗口已经结束或已取消 |

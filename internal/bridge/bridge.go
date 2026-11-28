@@ -109,11 +109,26 @@ type Deps struct {
 	Recheck func() int
 }
 
+// RuntimeDeps holds the mutable collaborators swapped atomically by UpdateConfig.
+type RuntimeDeps struct {
+	Config              *config.Config
+	Lang                i18n.Lang
+	Feishu              feishu.API
+	Pushover            Pusher
+	Bark                Barker
+	Bot                 Poster
+	NotificationWebhook WebhookSender
+	Slack               WebhookSender
+	VM                  Querier
+	WSReady             func() bool
+}
+
 // Bridge is the alert bridge.
 type Bridge struct {
 	d       Deps
 	lang    i18n.Lang
 	started time.Time
+	live    atomic.Pointer[RuntimeDeps]
 
 	mu             sync.Mutex // serialises every change to the groups
 	watchdogAt     atomic.Int64
@@ -154,12 +169,14 @@ func New(d Deps) *Bridge {
 	if d.Config.Language == "en" {
 		lang = i18n.EN
 	}
-	b := &Bridge{d: d, lang: lang, started: d.Now()}
-	b.deliveryRoutes = b.notificationRoutes()
-	if d.NotificationWebhook != nil || d.Slack != nil {
-		b.webhookWake = make(chan struct{}, 1)
-		b.webhookActive = make(map[string]bool)
+	b := &Bridge{
+		d:             d,
+		lang:          lang,
+		started:       d.Now(),
+		webhookWake:   make(chan struct{}, 1),
+		webhookActive: make(map[string]bool),
 	}
+	b.deliveryRoutes = b.notificationRoutes()
 	if d.Metrics != nil {
 		d.Metrics.Register("beacon_bridge_ready", "1 when the bridge can deliver alerts", "gauge", func() []metrics.Sample {
 			ok, _ := b.Ready()
@@ -193,6 +210,55 @@ func GroupID(groupKey string) string {
 
 func (b *Bridge) now() time.Time { return b.d.Now() }
 
+func (b *Bridge) rt() RuntimeDeps {
+	if p := b.live.Load(); p != nil {
+		return *p
+	}
+	return RuntimeDeps{
+		Config:              b.d.Config,
+		Lang:                b.lang,
+		Feishu:              b.d.Feishu,
+		Pushover:            b.d.Pushover,
+		Bark:                b.d.Bark,
+		Bot:                 b.d.Bot,
+		NotificationWebhook: b.d.NotificationWebhook,
+		Slack:               b.d.Slack,
+		VM:                  b.d.VM,
+		WSReady:             b.d.WSReady,
+	}
+}
+
+// UpdateConfig atomically swaps runtime settings and notification senders without dropping active groups.
+func (b *Bridge) UpdateConfig(rt RuntimeDeps) {
+	if b == nil {
+		return
+	}
+	if rt.Lang == "" {
+		rt.Lang = i18n.ZH
+		if rt.Config != nil && rt.Config.Language == "en" {
+			rt.Lang = i18n.EN
+		}
+	}
+	b.mu.Lock()
+	b.d.Config = rt.Config
+	b.lang = rt.Lang
+	b.d.Feishu = rt.Feishu
+	b.d.Pushover = rt.Pushover
+	b.d.Bark = rt.Bark
+	b.d.Bot = rt.Bot
+	b.d.NotificationWebhook = rt.NotificationWebhook
+	b.d.Slack = rt.Slack
+	b.d.VM = rt.VM
+	b.d.WSReady = rt.WSReady
+	b.deliveryRoutes = b.notificationRoutes()
+	snap := rt
+	b.live.Store(&snap)
+	b.mu.Unlock()
+	if rt.NotificationWebhook != nil || rt.Slack != nil {
+		b.wakeWebhooks()
+	}
+}
+
 func (b *Bridge) count(channel, result string) {
 	if b.d.Metrics != nil {
 		b.d.Metrics.Inc("beacon_notifications_total", "Notifications sent, by channel and result", metrics.Labels("channel", channel, "result", result))
@@ -203,18 +269,26 @@ func (b *Bridge) count(channel, result string) {
 func (b *Bridge) CountFeishuCall() { b.d.Store.Add(b.quotaKey(), 1) }
 
 func (b *Bridge) quotaKey() string {
-	return "feishu-calls-" + b.now().In(b.d.Config.Location).Format("2006-01")
+	loc := b.rt().Config.Location
+	if loc == nil {
+		loc = time.UTC
+	}
+	return "feishu-calls-" + b.now().In(loc).Format("2006-01")
 }
 
 // quota is the share of the month's Feishu API budget already used.
 func (b *Bridge) quota() float64 {
-	return float64(b.d.Store.Counter(b.quotaKey())) / float64(b.d.Config.Feishu.MonthlyBudget)
+	budget := b.rt().Config.Feishu.MonthlyBudget
+	if budget <= 0 {
+		budget = 10000
+	}
+	return float64(b.d.Store.Counter(b.quotaKey())) / float64(budget)
 }
 
 // appAllowed says whether a card for severity may use the app: above 70% of the budget only critical
 // alerts do, and at 100% none.
 func (b *Bridge) appAllowed(severity string) bool {
-	if b.d.Feishu == nil {
+	if b.rt().Feishu == nil {
 		return false
 	}
 	q := b.quota()
@@ -229,7 +303,7 @@ func (b *Bridge) appAllowed(severity string) bool {
 
 // patchAllowed says whether a card may be updated by an API call (clicks update it for free).
 func (b *Bridge) patchAllowed(g *store.Group, resolving bool) bool {
-	if b.d.Feishu == nil || g.Channel != "app" || g.MessageID == "" {
+	if b.rt().Feishu == nil || g.Channel != "app" || g.MessageID == "" {
 		return false
 	}
 	q := b.quota()
@@ -799,6 +873,7 @@ func (b *Bridge) onCallIDs() []string {
 func (b *Bridge) Ready() (bool, []string) {
 	var why []string
 	now := b.now()
+	rt := b.rt()
 	wd := b.watchdogAt.Load()
 	switch {
 	case wd == 0 && now.Sub(b.started) > watchdogMax:
@@ -806,8 +881,8 @@ func (b *Bridge) Ready() (bool, []string) {
 	case wd != 0 && now.Sub(time.Unix(0, wd)) > watchdogMax:
 		why = append(why, "the Watchdog from the rule engine stopped")
 	}
-	if b.d.Feishu != nil {
-		if b.d.WSReady != nil && !b.d.WSReady() {
+	if rt.Feishu != nil {
+		if rt.WSReady != nil && !rt.WSReady() {
 			why = append(why, "the Feishu long connection is down")
 		}
 		if f := b.feishuFail.Load(); f != 0 && now.Sub(time.Unix(0, f)) < 10*time.Minute {
@@ -817,7 +892,7 @@ func (b *Bridge) Ready() (bool, []string) {
 			why = append(why, "the Feishu API budget for this month is used up")
 		}
 	}
-	if b.d.NotificationWebhook != nil || b.d.Slack != nil {
+	if rt.NotificationWebhook != nil || rt.Slack != nil {
 		failedWebhook, failedSlack := b.failedWebhookDeliveries(now)
 		if failedWebhook {
 			why = append(why, "the notification webhook has a failed delivery waiting to retry")
@@ -841,20 +916,18 @@ func (b *Bridge) Run(ctx context.Context, ping func(ctx context.Context, ok bool
 	}
 	tick := time.NewTicker(upkeepEvery)
 	defer tick.Stop()
-	var escalate <-chan time.Time
-	if b.hasTimedEscalation() {
-		t := time.NewTicker(escalationEvery)
-		defer t.Stop()
-		escalate = t.C
-	}
+	escTicker := time.NewTicker(escalationEvery)
+	defer escTicker.Stop()
 	prune := time.NewTicker(time.Hour)
 	defer prune.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-escalate:
-			b.tick(ctx, false)
+		case <-escTicker.C:
+			if b.hasTimedEscalation() {
+				b.tick(ctx, false)
+			}
 		case <-tick.C:
 			b.Tick(ctx)
 			b.sendWebhooks(ctx, &background)
@@ -867,11 +940,12 @@ func (b *Bridge) Run(ctx context.Context, ping func(ctx context.Context, ok bool
 }
 
 func (b *Bridge) hasTimedEscalation() bool {
-	if b.d.Pushover != nil {
+	rt := b.rt()
+	if rt.Pushover != nil {
 		return true // even an initial push can need a retry
 	}
-	for _, p := range b.d.Config.Escalation {
-		if (b.d.Feishu != nil && p.Buzz > 0) || (b.d.Bark != nil && p.Bark > 0) {
+	for _, p := range rt.Config.Escalation {
+		if (rt.Feishu != nil && p.Buzz > 0) || (rt.Bark != nil && p.Bark > 0) {
 			return true
 		}
 	}
@@ -962,6 +1036,7 @@ func tp(t time.Time) *time.Time {
 }
 
 func (b *Bridge) view(g *store.Group) GroupView {
+	cfg := b.rt().Config
 	firing := 0
 	for _, a := range g.Alerts {
 		if a.Status == "firing" {
@@ -972,7 +1047,7 @@ func (b *Bridge) view(g *store.Group) GroupView {
 		ID: g.ID, Status: g.Status, Severity: g.Severity, Title: b.title(g), Description: g.Annotations["description"],
 		Service: b.service(g), Labels: g.Labels, Alerts: firing, StartsAt: g.StartsAt, ResolvedAt: tp(g.ResolvedAt),
 		Channel: g.Channel, Ack: g.Ack, AckVersion: ackVersion(g), Episode: g.Episode, Silence: g.Silence, Buzzed: tp(g.Buzzed), Pushed: acceptedPushoverAt(g),
-		Runbook: b.link(b.d.Config.Links.Runbook, g), Dashboard: b.link(b.d.Config.Links.GrafanaService, g),
+		Runbook: b.link(cfg.Links.Runbook, g), Dashboard: b.link(cfg.Links.GrafanaService, g),
 		Notes: g.Notes, Agents: g.Agents, Page: b.incidentPage(g), PushoverCancellation: g.PushoverCancelStatus,
 	}
 }
@@ -1032,11 +1107,12 @@ type DeliveryRoute struct {
 
 // Delivery reports the configured routes for a new critical alert.
 func (b *Bridge) Delivery() DeliverySetup {
-	d := DeliverySetup{FeishuApp: b.d.Feishu != nil, GroupBot: b.d.Bot != nil, Pushover: b.d.Pushover != nil,
-		NotificationWebhook: b.d.NotificationWebhook != nil,
-		Slack:               b.d.Slack != nil,
-		Bark:                b.d.Bark != nil, CriticalChat: "none"}
-	pol := b.d.Config.Policy("critical")
+	rt := b.rt()
+	d := DeliverySetup{FeishuApp: rt.Feishu != nil, GroupBot: rt.Bot != nil, Pushover: rt.Pushover != nil,
+		NotificationWebhook: rt.NotificationWebhook != nil,
+		Slack:               rt.Slack != nil,
+		Bark:                rt.Bark != nil, CriticalChat: "none"}
+	pol := rt.Config.Policy("critical")
 	chatSelected := pol.Channel == "app" || pol.Channel == "webhook"
 	switch {
 	case pol.Channel == "app" && d.FeishuApp:
@@ -1084,8 +1160,9 @@ func (b *Bridge) Delivery() DeliverySetup {
 // Summarize returns the summary.
 func (b *Bridge) Summarize() Summary {
 	ok, why := b.Ready()
+	rt := b.rt()
 	s := Summary{Ready: ok, NotReady: why, Firing: map[string]int{}, FeishuCalls: b.d.Store.Counter(b.quotaKey()),
-		FeishuBudget: b.d.Config.Feishu.MonthlyBudget, Delivery: b.Delivery()}
+		FeishuBudget: rt.Config.Feishu.MonthlyBudget, Delivery: b.Delivery()}
 	for _, sev := range config.Severities {
 		s.Firing[sev] = 0
 	}
@@ -1103,10 +1180,11 @@ func (b *Bridge) Summarize() Summary {
 // echo tells the alert chat what someone did, in a plain message that mentions nobody whatever it
 // quotes: titles, notes, comments and names are text from outside Beacon or from people (chatSafe).
 func (b *Bridge) echo(ctx context.Context, text string) {
-	if b.d.Bot == nil {
+	bot := b.rt().Bot
+	if bot == nil {
 		return
 	}
-	if err := b.d.Bot.Send(ctx, chatSafe(text)); err != nil {
+	if err := bot.Send(ctx, chatSafe(text)); err != nil {
 		b.d.Log.Warn("echo to the alert chat failed", "err", err)
 	}
 }

@@ -53,13 +53,14 @@ Domains:
    Every session is recorded for replay (get_session) and posted to the alert chat.
 4. Status & Maintenance (get_status_page, list_maintenance, schedule_maintenance, end_maintenance):
    Inspect public status pages and plan maintenance windows that announce publicly and silence alerts.
-5. Identity & Delegation (describe_capabilities, whoami, renew_token, revoke_token, list_agents,
-   get_agent, create_agent, update_agent, list_ssh_keys, add_ssh_key, remove_ssh_key, list_users, invite_user,
-   withdraw_link):
+5. Identity & Delegation (describe_capabilities, whoami, renew_token, revoke_token, enroll_node,
+   list_agents, get_agent, create_agent, update_agent, delete_agent, list_ssh_keys, add_ssh_key,
+   remove_ssh_key, list_users, invite_user, withdraw_link):
    whoami reports your actor identity, preset, scopes and machine bounds; renew_token rotates static
    tokens (at most once a day). Signed in with OAuth, your client refreshes access automatically.
-6. Governance (list_audit, create_share_link, revoke_share_links, list_team_credentials, use_team_credential):
-   Inspect recorded writes, manage revocable share links and invoke delegated service credentials.
+6. Governance (list_audit, get_settings, update_settings, rotate_rules_token, create_share_link,
+   revoke_share_links, list_team_credentials, use_team_credential, read_team_credential):
+   Inspect recorded writes, manage runtime system settings, issue revocable share links and invoke or read delegated credentials.
 
 Resources & Prompts:
 - Read-only MCP resources are available under beacon://capabilities, beacon://overview,
@@ -78,6 +79,15 @@ func t(b bool) *bool { return &b }
 type SSH struct {
 	Gate    *sshgate.Gate
 	Address string
+}
+
+func (g SSH) addr() string {
+	if g.Gate != nil {
+		if a := g.Gate.PublicAddress(); a != "" {
+			return a
+		}
+	}
+	return g.Address
 }
 
 // principalKey is where the caller's principal is kept in a request's token information.
@@ -445,6 +455,7 @@ func New(b *bridge.Bridge, g SSH, opts ...Option) *mcp.Server {
 	addIncidentEpisodeTool(s, b)
 	addTokenTools(s, b)
 	addRevokeTool(s, b)
+	addEnrollTool(s, b)
 	addPeopleTools(s, b)
 	addShareLinkTools(s, b)
 	addProbeNowTools(s, b)
@@ -452,6 +463,9 @@ func New(b *bridge.Bridge, g SSH, opts ...Option) *mcp.Server {
 	addMachineTools(s, g)
 	if o.config != nil {
 		addConfigTools(s, o.config)
+	}
+	if o.settings != nil {
+		addSettingsTools(s, b, o.settings)
 	}
 	if o.credentials != nil || o.credentialsConfigured {
 		addCredentialTools(s, o.credentials)
@@ -484,7 +498,7 @@ func addMachineTools(s *mcp.Server, g SSH) {
 			if err != nil {
 				return nil, sshgate.Machines{}, err
 			}
-			l, err := g.Gate.List(who, g.Address)
+			l, err := g.Gate.List(who, g.addr())
 			return nil, l, err
 		})
 

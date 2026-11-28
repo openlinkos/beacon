@@ -10,27 +10,44 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
+	"sync/atomic"
 )
 
-// Resolver is immutable and is replaced as a whole when the configuration is reloaded.
+// Resolver resolves client IP addresses and supports atomic updates to its trusted proxy prefixes.
 type Resolver struct {
-	trusted    []netip.Prefix
+	trusted    atomic.Pointer[[]netip.Prefix]
 	useXRealIP bool
 }
 
 // New creates a Resolver. When trusted is empty no proxy is trusted and the TCP source address is
 // used directly.
 func New(trusted []netip.Prefix, useXRealIP bool) *Resolver {
-	return &Resolver{trusted: trusted, useXRealIP: useXRealIP}
+	r := &Resolver{useXRealIP: useXRealIP}
+	r.SetTrusted(trusted)
+	return r
+}
+
+// SetTrusted atomically replaces the trusted proxy ranges.
+func (r *Resolver) SetTrusted(trusted []netip.Prefix) {
+	cp := slices.Clone(trusted)
+	r.trusted.Store(&cp)
 }
 
 // Trusted reports whether a is a trusted proxy.
 func (r *Resolver) Trusted(a netip.Addr) bool { return r.isTrusted(a) }
 
 func (r *Resolver) isTrusted(a netip.Addr) bool {
-	for _, p := range r.trusted {
-		if p.Contains(a) {
+	if r == nil {
+		return false
+	}
+	p := r.trusted.Load()
+	if p == nil {
+		return false
+	}
+	for _, pfx := range *p {
+		if pfx.Contains(a) {
 			return true
 		}
 	}

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-34746843
+sourceHash: sha256-6544c0bd
 ---
 
 # MCP 工具
@@ -202,6 +202,16 @@ Beacon 监控的内容，按文件里的格式读写（[检测一个服务](../g
 
 把读到的版本作为 `if_version` 传回。在更新的版本之上做的修改会被拒绝，返回 `config.conflict`，这样 Agent 不会覆盖期间别人做的修改。通不过校验的修改会被拒绝，返回 `config.invalid` 和原因，什么都不会改。
 
+## 系统设置 {#system-settings}
+
+保存在 Beacon 数据库中的运行参数与加密密钥（[系统设置](config.md)）。仅成员账号或独立管理令牌可调用以下工具；委托 Agent 凭据会被拒绝。
+
+| 工具 | 作用域 | 做什么 |
+| --- | --- | --- |
+| `get_settings` | `config:write` 或 `accounts:write` | 读取当前设置版本、运行参数、已配置密钥布尔标记和 SSH 通道公钥 |
+| `update_settings` | `accounts:write` 和 `config:write` | 基于 `if_version` 原子校验、加密保存并热重载运行参数 `settings` 与密钥 `secrets` |
+| `rotate_rules_token` | `accounts:write` | 生成、保存并热重载新的规则引擎 bearer 令牌，只返回一次新令牌明文 |
+
 ## 状态页与维护 {#status-pages-and-maintenance}
 
 公开状态页由告警组和维护窗口生成（[状态页](../guide/status-pages.md)）。用 `add_note` 留下、以 `public:` 开头的备注，就是这个事件对外公布的进展。
@@ -224,6 +234,8 @@ Beacon 监控的内容，按文件里的格式读写（[检测一个服务](../g
 | `get_agent` | 成员本人或管理员（禁止 Agent 调用） | 按 `name` 查看单个 Agent 的有效作用域、主机范围、令牌、OAuth 授权与 SSH 密钥 |
 | `create_agent` | 任何凭据；由 bridge 决定 | 创建一个 Agent（`name`、`owner`、`preset`、`scopes`、`machine_access`、`machines`、`expires`）。`machine_access` 是 `all` 或 `named`；它和 `machines` 都不给时 Agent 一台机器也到不了。只有人能给出 `all`，只有 owner 能点名关键机器。自定义 scope 需要人或旧式令牌持有 `accounts:write`，绝不是 Agent，且不超过所有者的角色和调用者自己能做的。调用者绝不会给 Agent 一个自己并不持有的 scope 或机器。`expires`（如 `90d`）会返回令牌，密钥只显示一次 |
 | `update_agent` | 任何凭据；由 bridge 决定 | 修改 Agent 的预设、自定义 scope 或机器访问（`name`，以及可选的 `preset`、`scopes`、`machine_access`、`machines`）。不填的字段保持原样；空的 `machines` 列表表示一台也不点名。自定义 scope 的规则与 `create_agent` 相同。调用者绝不会给 Agent 一个自己并不持有的 scope 或机器；收窄 Agent 仍然允许 |
+| `delete_agent` | 成员本人或管理员（禁止 Agent 调用） | 删除一个 Agent（`name`）及其全部令牌、OAuth 登录和 SSH 密钥，并立即关闭其打开的机器会话 |
+| `enroll_node` | `machines:write` 和 `config:write` | 注册或轮换网关节点令牌（`kind`：`probe`、`host`、`heartbeat` 或 `rules`，附 `subject`、`rotate`），只返回一次令牌明文 |
 | `add_ssh_key` | `machines:ssh` | 为 SSH 通道登记你自己的公钥（`key`，一行 `authorized_keys`；`comment`），这样你自己的 ssh、scp、sftp 和 rsync 就能到达你可访问的机器；之后 `list_machines` 会给出 `ssh_config` 片段。密钥属于你调用时所用的凭据（`via`）：那个令牌或 OAuth 登录有效时它才有效，随它一起移除。你所代表的人能看到，也会回显到告警群 |
 | `list_ssh_keys` | `machines:ssh` | 你的 SSH 密钥 |
 | `remove_ssh_key` | `machines:ssh` | 移除你的一个密钥（`fingerprint`）；凭它登录的连接会被关闭 |
@@ -232,12 +244,13 @@ Beacon 监控的内容，按文件里的格式读写（[检测一个服务](../g
 
 ## 团队凭据 {#team-credentials}
 
-启用[团队凭据库](../guide/team-credentials.md)后提供以下工具。授权在到期或被所有者撤销前可重复使用。每次使用只返回 HTTP 状态码。
+单中心部署默认提供[凭据托管库](../guide/team-credentials.md)工具。授权在到期或被所有者撤销前可按凭据策略（`use` 或 `read`）使用或读取。
 
 | 工具 | 作用域 | 做什么 |
 | --- | --- | --- |
-| `list_team_credentials` | `secrets:use` | 列出该 Agent 的有效授权 |
+| `list_team_credentials` | `secrets:use` | 列出该 Agent 的有效凭据授权及其类型、保险库和模式 |
 | `use_team_credential` | `secrets:use` | 以 Agent 身份发出已配置的 HTTPS 请求并记录审计 |
+| `read_team_credential` | `secrets:use` | 在写入审计记录后，读取策略与有效授权均允许 `read` 的凭据明文字段 |
 
 人在本人的控制台账号下管理凭据和授权。Agent 使用无头令牌。标准 OAuth 预设的作用域保持原样。
 
