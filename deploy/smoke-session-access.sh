@@ -1,9 +1,22 @@
 #!/usr/bin/env bash
-# Sourced by smoke.sh. Both machine records lead to the same disposable SSH server.
+# Sourced by smoke.sh. Each machine record leads to its own disposable SSH server and host key.
 
 smoke_session_access() {
   local allowed=$1 addr=$2 other writer run body suffix path="$status_url/api/v1/sessions"
   local missing=20000101-000000-abcdef-1 expected sign_in
+  ssh-keygen -q -t ed25519 -N '' -f "$work/second_target_key"
+  cat > "$work/second_sshd.conf" <<CONFIG
+ListenAddress ${addr%:*}
+Port ${addr##*:}
+HostKey $work/second_target_key
+PidFile $work/second_sshd.pid
+TrustedUserCAKeys /etc/ssh/beacon-reference-ca.pub
+AuthenticationMethods publickey
+PasswordAuthentication no
+PermitRootLogin no
+AllowUsers beacon
+CONFIG
+  sudo /usr/sbin/sshd -f "$work/second_sshd.conf"
   beacon machine add second-target "$addr" >/dev/null
   writer=$(beacon token create smoke-second-machine -scopes machines:ssh -machines second-target -expires 1h)
   printf '::add-mask::%s\n' "$writer"

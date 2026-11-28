@@ -75,6 +75,9 @@ cleanup() {
   if sudo test -s "$work/sshd.pid"; then
     sudo kill "$(sudo cat "$work/sshd.pid")" 2>/dev/null || true
   fi
+  if sudo test -s "$work/second_sshd.pid"; then
+    sudo kill "$(sudo cat "$work/second_sshd.pid")" 2>/dev/null || true
+  fi
   sudo systemctl stop beacon-probe 2>/dev/null || true
   docker compose down -v >/dev/null 2>&1 || true
   if [[ "$private_hook_rule" == true ]]; then
@@ -453,7 +456,7 @@ printf 'Fresh reference install, Agent MCP, SSH recording and recovered drill pa
 if [[ "$version" == v0.3.0-rc.38 ]]; then
   printf 'The pinned release %s predates machine-scoped session reads.\n' "$version"
 else
-  smoke_session_access "$session" "$host:22300"
+  smoke_session_access "$session" "$host:22303"
 fi
 if [[ "$version" == v0.3.0-rc.37 ]]; then
   printf 'The pinned release %s predates revocable page links.\n' "$version"
