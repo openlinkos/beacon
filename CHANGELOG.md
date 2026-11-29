@@ -4,6 +4,10 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+## 0.3.0
+
+### rc.53 (2026-11-29)
+
 - Give each kind of thing in the console its own page, named after it: alerts, incident history, silences, monitors, probe locations, status pages and maintenance; machines and sessions; people, agents, tokens and credentials; MCP and API; the audit log, changes and settings. Your own profile, password and SSH keys are under My account. No page uses tabs to hold different things any more; where a page shows one kind of thing in several states, it has one filter row. Older addresses and `?tab=` links go to the page that now manages that thing.
 - Use one set of words across the console: acknowledge (认领), take over (接手), critical machines (核心机器, never the alert severity's 严重), probe locations (检测点), monitors (监控项); roles, link kinds, token purposes and machine access in words, with scope codes as secondary text; people named as "name (command line)" rather than `cli:name`; English labels in sentence case.
 - Probe and heartbeat reporting tokens are issued and rotated on the probe locations and monitors pages; the tokens page lists only API and service tokens, and "Claim as agent" is now "Convert to agent" with what it does said in the dialog.
@@ -21,8 +25,6 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - Say durations in settings as a number and a unit, audit times in the console's time zone, and audit details in words (an invitation by its role, scopes as what they allow, a machine SSH check by its result). Beacon's own change events read in your language on the overview, Changes and an alert's timeline.
 - The console has its own page-not-found; quick jump finds machines, agents, monitors and status pages by name; lists become stacked cards on a phone; and text in the light theme reaches 4.5:1 contrast.
 - Link the console's and the sign-in page's way to the public site to the first published status page, or to Beacon's home page until one is published. The public pages say Agent, SSH 通道, 机器 and 计划维护 in Chinese, and no headline joins two names with 与 or &.
-
-## 0.3.0
 
 ### rc.52 (2026-11-28)
 
