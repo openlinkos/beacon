@@ -151,16 +151,19 @@ export function TerminalPage({ machine, csrf, t }: { machine: string; csrf: stri
       }
       if (typeof event.data === 'string') {
         try {
-          const msg = JSON.parse(event.data) as { type?: string; session_id?: string; user?: string; message?: string; exit?: number }
+          // The server names the session sessionId and says what failed in error (terminal.go).
+          const msg = JSON.parse(event.data) as { type?: string; sessionId?: string; user?: string; error?: string }
           if (msg.type === 'ready') {
             setStatus('connected')
-            if (msg.session_id) setSessionId(msg.session_id)
+            if (msg.sessionId) setSessionId(msg.sessionId)
             if (msg.user) setOsUser(msg.user)
             inputRef.current?.focus()
           } else if (msg.type === 'error') {
             setStatus('error')
-            setErrorMsg(msg.message || t('failed'))
+            if (msg.sessionId) setSessionId(msg.sessionId)
+            setErrorMsg(msg.error || t('failed'))
           } else if (msg.type === 'exit') {
+            if (msg.sessionId) setSessionId(msg.sessionId)
             setStatus('closed')
           }
         } catch {
@@ -197,21 +200,22 @@ export function TerminalPage({ machine, csrf, t }: { machine: string; csrf: stri
 
   const vt = vtRef.current
   const tone = status === 'connected' ? 'success' : status === 'connecting' ? 'info' : 'danger'
-  const statusLabel = status === 'connected' ? t('terminalConnected') : status === 'connecting' ? t('loading') : t('terminalClosed')
+  const statusLabel = status === 'connected' ? t('terminalConnected') : status === 'connecting' ? t('terminalConnecting') : t('terminalClosed')
 
   return (
     <div className={`term-stage${fullscreen ? ' is-fullscreen' : ''}`}>
       <PageHeading
         title={osUser ? `${osUser}@${machine}` : machine}
         backHref={`/workspace/machines/${encodeURIComponent(machine)}`}
-        backLabel={t('back')}
+        backLabel={machine}
+        crumb={t('browserTerminal')}
         badge={<Signal tone={tone} pulse={status === 'connected'}>{statusLabel}</Signal>}
         actions={
           <>
             {sessionId && (
               <Link className="button" href={`/workspace/sessions/${encodeURIComponent(sessionId)}`}>
                 <Icon name="history" size="xs" />
-                <span>{t('replay')}</span>
+                <span>{t('thisSession')}</span>
               </Link>
             )}
             {status !== 'connected' && status !== 'connecting' && (
@@ -228,7 +232,7 @@ export function TerminalPage({ machine, csrf, t }: { machine: string; csrf: stri
         }
       />
 
-      {errorMsg && <div className="notice" data-tone="danger" role="alert">{errorMsg}</div>}
+      {errorMsg && <div className="operation-error" role="alert">{errorMsg}</div>}
 
       <div
         ref={viewportRef}

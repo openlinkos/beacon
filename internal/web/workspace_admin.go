@@ -13,11 +13,23 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
+// actorText says who acted in words: "cli:alice" (someone at the host's command line) reads
+// "alice (command line)", and Beacon itself reads Beacon. The console's actorName does the same.
+func (s *Server) actorText(raw string) string {
+	if name, ok := strings.CutPrefix(raw, "cli:"); ok {
+		return s.t("%s (command line)", name)
+	}
+	if raw == "beacon" {
+		return "Beacon"
+	}
+	return raw
+}
+
 func (s *Server) workspaceAudit(w http.ResponseWriter, r *http.Request, v *viewer) {
 	entries := s.Store.AuditLog(10000)
 	s.Bridge.FilterSessionAudit(v.Principal, entries)
 	facets := []facet[store.AuditEntry]{
-		{Param: "actor", Title: s.t("Actor"), Value: func(e store.AuditEntry) string { return e.Actor }},
+		{Param: "actor", Title: s.t("Who"), Value: func(e store.AuditEntry) string { return e.Actor }, Label: s.actorText},
 		{Param: "action", Title: s.t("Action"), Value: func(e store.AuditEntry) string { return e.Action }, Label: s.auditActionText},
 		{Param: "via", Title: s.t("Channel"), Value: func(e store.AuditEntry) string { return e.Via }, Label: s.via},
 	}
@@ -29,6 +41,7 @@ func (s *Server) workspaceAudit(w http.ResponseWriter, r *http.Request, v *viewe
 		Time       string `json:"time"`
 		Actor      string `json:"actor"`
 		Via        string `json:"via"`
+		ViaCode    string `json:"viaCode"`
 		Action     string `json:"action"`
 		ActionCode string `json:"actionCode"`
 		Target     string `json:"target"`
@@ -40,6 +53,7 @@ func (s *Server) workspaceAudit(w http.ResponseWriter, r *http.Request, v *viewe
 			Time:       s.clock(e.Time),
 			Actor:      e.Actor,
 			Via:        s.via(e.Via),
+			ViaCode:    e.Via,
 			Action:     s.auditActionText(e.Action),
 			ActionCode: e.Action,
 			Target:     e.Target,
@@ -63,7 +77,7 @@ func (s *Server) workspaceChanges(w http.ResponseWriter, r *http.Request, _ *vie
 	match := func(c store.Change, q string) bool {
 		return contains(q, c.Summary, c.Source, c.Kind, s.changeKindText(c.Kind), c.Service, c.Machine, c.Revision, c.Object)
 	}
-	kept, l := filter(s, "/workspace/audit?tab=changes", r.URL.Query(), all, facets, match)
+	kept, l := filter(s, "/workspace/changes", r.URL.Query(), all, facets, match)
 	rows := make([]changeItem, 0, len(kept))
 	for _, c := range kept {
 		rows = append(rows, changeItem{
@@ -210,13 +224,26 @@ func (s *Server) workspaceGetSettings(w http.ResponseWriter, _ *http.Request, v 
 	if drillActive {
 		drillEnds = s.clock(drillUntil)
 	}
+	// The last drill in words: when it started, when it was due to end and when it did.
+	run := s.Store.DrillRun()
+	drillLast := map[string]string{}
+	if !run.Armed.IsZero() {
+		drillLast["started"] = s.clock(run.Armed)
+	}
+	if !run.Until.IsZero() {
+		drillLast["until"] = s.clock(run.Until)
+	}
+	if !run.Ended.IsZero() {
+		drillLast["ended"] = s.clock(run.Ended)
+	}
 	workspaceJSON(w, http.StatusOK, map[string]any{
 		"view":        s.Settings.View(),
 		"canWrite":    v.owner() && v.has("config:write"),
 		"isOwner":     v.owner(),
 		"drillActive": drillActive,
 		"drillEnds":   drillEnds,
-		"drillRun":    s.Store.DrillRun(),
+		"drillRun":    run,
+		"drillLast":   drillLast,
 		"delivery":    s.Bridge.Delivery(),
 	})
 }
