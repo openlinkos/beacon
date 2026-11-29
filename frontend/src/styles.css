@@ -4058,6 +4058,8 @@ details[open] > summary {
   .facts.facts-3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
 /* monitoring: alerts, incidents, monitors, probe locations, status pages, maintenance, overview */
 .mono-text {
   font-family: var(--font-mono);
