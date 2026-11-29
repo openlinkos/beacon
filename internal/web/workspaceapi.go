@@ -191,12 +191,12 @@ func (s *Server) workspaceNav(v *viewer) []navGroup {
 	// (the browser terminal is part of a machine, an agent's tokens are part of the agent).
 	monitoring := []navItem{
 		{Key: "alerts", Label: s.t("Alerts"), Href: "/workspace/alerts", Icon: "triangle-alert", Count: count(firing)},
-		{Key: "incidents", Label: s.t("Incident History"), Href: "/workspace/incidents", Icon: "history", Scope: "status:read"},
+		{Key: "incidents", Label: s.t("Incident history"), Href: "/workspace/incidents", Icon: "history", Scope: "status:read"},
 		{Key: "silences", Label: s.t("Silences"), Href: "/workspace/silences", Icon: "timer", Scope: "status:read"},
 		{Key: "monitors", Label: s.t("Monitors"), Href: "/workspace/monitors", Icon: "activity", Scope: "status:read"},
-		{Key: "locations", Label: s.t("Probe Locations"), Href: "/workspace/locations", Icon: "radar", Scope: "status:read"},
-		{Key: "status-pages", Label: s.t("Status Pages"), Href: "/workspace/status-pages", Icon: "globe", Scope: "status:read"},
-		{Key: "maintenance", Label: s.t("Planned Maintenance"), Href: "/workspace/maintenance", Icon: "calendar-clock", Count: count(s.plannedWindows()), Scope: "status:read"},
+		{Key: "locations", Label: s.t("Probe locations"), Href: "/workspace/locations", Icon: "radar", Scope: "status:read"},
+		{Key: "status-pages", Label: s.t("Status pages"), Href: "/workspace/status-pages", Icon: "globe", Scope: "status:read"},
+		{Key: "maintenance", Label: s.t("Maintenance"), Href: "/workspace/maintenance", Icon: "calendar-clock", Count: count(s.plannedWindows()), Scope: "status:read"},
 	}
 	infra := []navItem{
 		{Key: "machines", Label: s.t("Machines"), Href: "/workspace/machines", Icon: "server", Scope: "status:read|machines:ssh"},
@@ -391,7 +391,7 @@ func (s *Server) areaName(domain string) string {
 	case api.DomainMachines:
 		return s.t("Machines")
 	case api.DomainStatus:
-		return s.t("Status Pages")
+		return s.t("Status pages")
 	case api.DomainIdentity:
 		return s.t("Access")
 	case api.DomainGovernance:
@@ -426,17 +426,19 @@ func rewriteWorkspaceHref(href string) string {
 	case strings.HasPrefix(href, "/console/monitors/"):
 		return "/workspace/monitors/" + strings.TrimPrefix(href, "/console/monitors/")
 	case strings.HasPrefix(href, "/console/config#locations"):
-		return "/workspace/monitors?tab=locations"
+		return "/workspace/locations"
 	case strings.HasPrefix(href, "/console/machines/"):
 		return "/workspace/machines/" + strings.TrimPrefix(href, "/console/machines/")
 	case href == "/console/machines":
 		return "/workspace/machines"
 	case strings.HasPrefix(href, "/console/sessions/"):
 		return "/workspace/sessions/" + strings.TrimPrefix(href, "/console/sessions/")
+	case strings.HasPrefix(href, "/console/silences#maintenance"):
+		return "/workspace/maintenance"
 	case strings.HasPrefix(href, "/console/silences"):
-		return "/workspace/status-pages?tab=maintenance"
+		return "/workspace/silences"
 	case strings.HasPrefix(href, "/console/monitors#resources"):
-		return "/workspace/monitors?tab=resources"
+		return "/workspace/monitors?type=expiring"
 	default:
 		return href
 	}
@@ -536,9 +538,16 @@ func (s *Server) workspaceOverview(w http.ResponseWriter, r *http.Request, v *vi
 		changes = append(changes, feedItem{Icon: "history", Title: c.Summary, Sub: about, Badge: c.Source, When: s.ago(c.Time)})
 	}
 
-	upcoming := s.coming()
-	for i := range upcoming {
-		upcoming[i].Href = rewriteWorkspaceHref(upcoming[i].Href)
+	// Planned maintenance and expiring resources are different things, shown apart.
+	var maintenance, expiring []feedItem
+	for _, it := range s.coming() {
+		it.Href = rewriteWorkspaceHref(it.Href)
+		if it.Icon == "calendar" {
+			it.Sub = s.resourceKindText(it.Sub)
+			expiring = append(expiring, it)
+		} else {
+			maintenance = append(maintenance, it)
+		}
 	}
 
 	onlineMachines := f.Machines - (f.Connectors - f.Connected)
@@ -574,7 +583,8 @@ func (s *Server) workspaceOverview(w http.ResponseWriter, r *http.Request, v *vi
 		KPIs          workspaceOverviewKPIs `json:"kpis"`
 		Queue         []attentionItem       `json:"queue"`
 		Notifications []deliveryRow         `json:"notifications"`
-		Upcoming      []feedItem            `json:"upcoming"`
+		Maintenance   []feedItem            `json:"maintenance"`
+		Expiring      []feedItem            `json:"expiring"`
 		Sessions      []feedItem            `json:"sessions"`
 		Changes       []feedItem            `json:"changes"`
 	}{
@@ -582,25 +592,103 @@ func (s *Server) workspaceOverview(w http.ResponseWriter, r *http.Request, v *vi
 		KPIs:          kpis,
 		Queue:         queue,
 		Notifications: notifications,
-		Upcoming:      upcoming,
+		Maintenance:   maintenance,
+		Expiring:      expiring,
 		Sessions:      sessions,
 		Changes:       changes,
 	})
 }
 
+// alertView is one value of the alerts page's single filter row: the alerts in one state of
+// ownership, with how many there are.
+type alertView struct {
+	Key, Label, Href, Count string
+	On                      bool
+}
+
+// workspaceAlertViews are the alerts page's filter: firing (the default), firing with nobody on them,
+// resolved and all. Each keeps the search and any service or severity filter.
+func (s *Server) workspaceAlertViews() []struct{ key, label, state, acknowledged, silenced string } {
+	return []struct{ key, label, state, acknowledged, silenced string }{
+		{key: "firing", label: s.t("Firing"), state: "firing"},
+		{key: "unacknowledged", label: s.t("Unacknowledged"), state: "firing", acknowledged: "no", silenced: "no"},
+		{key: "resolved", label: s.t("Resolved"), state: "resolved"},
+		{key: "all", label: s.t("All"), state: "all"},
+	}
+}
+
 func (s *Server) workspaceAlerts(w http.ResponseWriter, r *http.Request, v *viewer) {
-	p := s.alertsData(r, v)
+	q := cloneValues(r.URL.Query())
+	if q.Get("state") == "" && q.Get("acknowledged") == "" && q.Get("silenced") == "" {
+		q.Set("state", "firing")
+	}
+	// read lists the alerts for a query; "all" is no state filter at all.
+	read := func(q url.Values) alertsPage {
+		in := cloneValues(q)
+		if in.Get("state") == "all" {
+			in.Del("state")
+		}
+		req := r.Clone(r.Context())
+		req.URL.RawQuery = in.Encode()
+		return s.alertsData(req, v)
+	}
+	p := read(q)
+	presets := s.workspaceAlertViews()
+	views := make([]alertView, 0, len(presets))
+	for _, view := range presets {
+		target := with(q, "state", view.state)
+		target = with(target, "acknowledged", view.acknowledged)
+		target = with(target, "silenced", view.silenced)
+		target.Del("page")
+		on := q.Get("state") == view.state && q.Get("acknowledged") == view.acknowledged && q.Get("silenced") == view.silenced
+		link := cloneValues(target)
+		if view.key == "firing" {
+			link.Del("state") // the page opens on the firing alerts
+		}
+		views = append(views, alertView{Key: view.key, Label: view.label, On: on,
+			Href: href("/workspace/alerts", link), Count: read(target).List.Total})
+	}
 	for i := range p.Rows {
 		p.Rows[i].Href = rewriteWorkspaceHref(p.Rows[i].Href)
 	}
-	for i := range p.Views {
-		p.Views[i].Href = strings.Replace(p.Views[i].Href, "/console/alerts", "/workspace/alerts", 1)
+	// The filter row already shows the state, ownership and silence; the other filters keep their tags.
+	keep := p.List.Tags[:0]
+	for _, tag := range p.List.Tags {
+		if !strings.HasPrefix(tag.Label, s.t("State")+": ") && !strings.HasPrefix(tag.Label, s.t("Acknowledged")+": ") &&
+			!strings.HasPrefix(tag.Label, s.t("Silenced")+": ") {
+			keep = append(keep, tag)
+		}
 	}
+	p.List.Tags = keep
+	fix := func(link string) string {
+		if link == "" {
+			return ""
+		}
+		u, err := url.Parse(link)
+		if err != nil {
+			return link
+		}
+		values := u.Query()
+		if values.Get("state") == "" && q.Get("state") == "all" {
+			values.Set("state", "all")
+		}
+		if values.Get("state") == "firing" && values.Get("acknowledged") == "" && values.Get("silenced") == "" {
+			values.Del("state")
+		}
+		if e := values.Encode(); e != "" {
+			return "/workspace/alerts?" + e
+		}
+		return "/workspace/alerts"
+	}
+	for i := range p.List.Tags {
+		p.List.Tags[i].Href = fix(p.List.Tags[i].Href)
+	}
+	p.List.Pager.Prev, p.List.Pager.Next = fix(p.List.Pager.Prev), fix(p.List.Pager.Next)
 	workspaceJSON(w, http.StatusOK, struct {
-		Alerts []alertRow   `json:"alerts"`
-		Views  []facetValue `json:"views"`
-		List   list         `json:"list"`
-	}{p.Rows, p.Views, p.List})
+		Alerts []alertRow  `json:"alerts"`
+		Views  []alertView `json:"views"`
+		List   list        `json:"list"`
+	}{p.Rows, views, p.List})
 }
 
 // workspaceActions exposes form concurrency guards only when the current principal
@@ -623,7 +711,7 @@ func (s *Server) workspaceIncident(w http.ResponseWriter, r *http.Request, v *vi
 			if archived, err := s.Bridge.ArchivedIncidentID(id, episode); err == nil {
 				workspaceJSON(w, http.StatusOK, struct {
 					Archived string `json:"archived"`
-				}{"/workspace/alerts?tab=history&outcome=" + url.QueryEscape(archived)})
+				}{"/workspace/incidents/" + url.PathEscape(archived)})
 				return
 			}
 		}
@@ -912,7 +1000,17 @@ func (s *Server) workspaceIncidentOutcomeDetail(w http.ResponseWriter, r *http.R
 		s.workspaceOperationError(w, err)
 		return
 	}
-	workspaceJSON(w, http.StatusOK, out)
+	p := s.outcomeDetail(out.Outcome, v)
+	p.Alert = rewriteWorkspaceHref(p.Alert)
+	for i := range p.Sessions {
+		p.Sessions[i].Href = rewriteWorkspaceHref(p.Sessions[i].Href)
+		p.Sessions[i].MachineHref = rewriteWorkspaceHref(p.Sessions[i].MachineHref)
+	}
+	workspaceJSON(w, http.StatusOK, struct {
+		ID    string `json:"id"`
+		Title string `json:"title"`
+		outcomePage
+	}{out.Outcome.ID, out.Outcome.Title, p})
 }
 
 func (s *Server) workspaceIncidentEpisodes(w http.ResponseWriter, r *http.Request, _ *viewer) {

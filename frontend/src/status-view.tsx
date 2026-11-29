@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import type { Label, Tone } from './api'
 import { APIError, mutate } from './api'
-import { Empty, Loading, Modal, PageHeading, Signal, Tabs } from './components'
+import { Empty, Loading, Modal, PageHeading, Signal } from './components'
 import { Icon } from './icons'
 import { Link, navigate } from './navigation'
 import { useResource } from './resources'
@@ -97,24 +97,27 @@ function defaultMaintWindow(): { starts: string; ends: string } {
   return { starts: fmt(start), ends: fmt(end) }
 }
 
-export function StatusPagesView({ query, csrf, t }: { query: string; csrf: string; t: Label }) {
-  const params = new URLSearchParams(query)
-  const tab = params.get('tab') || 'pages'
+function EmptyWithAction({ icon, text, action }: { icon: string; text: string; action?: ReactNode }) {
+  return (
+    <div className="empty empty-action">
+      <Icon name={icon} size="md" className="empty-icon" />
+      <span>{text}</span>
+      {action}
+    </div>
+  )
+}
+
+// StatusPagesView manages the public status pages.
+export function StatusPagesView({ csrf, t }: { csrf: string; t: Label }) {
   const [rev, setRev] = useState(0)
   const resource = useResource<StatusPagesData>('/status-pages', rev)
-
   const [busy, setBusy] = useState(false)
   const [errMsg, setErrMsg] = useState('')
   const [pageModal, setPageModal] = useState<{ name: string; title: string; publicUrl: string; compName: string; compTitle: string; compService: string } | null>(null)
-  const [maintModal, setMaintModal] = useState<{ title: string; description: string; services: string[]; starts: string; ends: string } | null>(null)
 
   if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
   const data = resource.data
   if (!data) return <Loading t={t} />
-
-  function switchTab(next: string) {
-    navigate(next === 'pages' ? '/workspace/status-pages' : `/workspace/status-pages?tab=${encodeURIComponent(next)}`)
-  }
 
   async function createStatusPage(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -150,208 +153,92 @@ export function StatusPagesView({ query, csrf, t }: { query: string; csrf: strin
     }
   }
 
-  async function scheduleMaint(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    if (!maintModal) return
-    setBusy(true)
-    setErrMsg('')
-    try {
-      await mutate('POST', '/maintenance', csrf, {
-        title: maintModal.title.trim(),
-        description: maintModal.description.trim(),
-        services: maintModal.services,
-        starts_at: new Date(maintModal.starts).toISOString(),
-        ends_at: new Date(maintModal.ends).toISOString(),
-      })
-      setMaintModal(null)
-      setRev(n => n + 1)
-    } catch (err) {
-      setErrMsg(err instanceof APIError ? err.message : t('failed'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function endMaint(id: string) {
-    setBusy(true)
-    try {
-      await mutate('DELETE', `/maintenance/${encodeURIComponent(id)}`, csrf)
-      setRev(n => n + 1)
-    } catch (err) {
-      setErrMsg(err instanceof APIError ? err.message : t('failed'))
-    } finally {
-      setBusy(false)
-    }
-  }
+  const create = data.canWrite ? (
+    <button
+      type="button"
+      className="button primary"
+      onClick={() => {
+        setErrMsg('')
+        setPageModal({
+          name: 'public',
+          title: '',
+          publicUrl: '',
+          compName: 'api',
+          compTitle: 'API',
+          compService: data.availableServices[0] || '',
+        })
+      }}
+    >
+      <Icon name="plus" size="xs" />
+      <span>{t('createStatusPageAction')}</span>
+    </button>
+  ) : undefined
 
   return (
     <div className="page-stack">
-      <PageHeading
-        title={t('statusPages')}
-        actions={
-          <>
-            {tab === 'pages' && data.canWrite && (
-              <button
-                type="button"
-                className="button primary"
-                onClick={() => {
-                  setErrMsg('')
-                  setPageModal({
-                    name: 'public',
-                    title: '',
-                    publicUrl: '',
-                    compName: 'core-api',
-                    compTitle: 'API',
-                    compService: data.availableServices[0] || '',
-                  })
-                }}
-              >
-                <Icon name="plus" size="xs" />
-                <span>{t('createStatusPage')}</span>
-              </button>
-            )}
-            {tab === 'maintenance' && data.canMaintain && (
-              <button
-                type="button"
-                className="button primary"
-                onClick={() => {
-                  setErrMsg('')
-                  const win = defaultMaintWindow()
-                  setMaintModal({
-                    title: '',
-                    description: '',
-                    services: data.availableServices.slice(0, 1),
-                    starts: win.starts,
-                    ends: win.ends,
-                  })
-                }}
-              >
-                <Icon name="plus" size="xs" />
-                <span>{t('scheduleMaintenance')}</span>
-              </button>
-            )}
-          </>
-        }
-      />
+      <PageHeading title={t('statusPages')} actions={data.pages.length ? create : undefined} />
 
-      <Tabs
-        active={tab}
-        onChange={switchTab}
-        ariaLabel={t('statusPages')}
-        tabs={[
-          { id: 'pages', label: t('tabPages'), icon: 'globe', count: data.pages.length },
-          { id: 'maintenance', label: t('tabMaintenance'), icon: 'timer', count: data.maintenance.length },
-        ]}
-      />
+      {errMsg && !pageModal && <div className="operation-error" role="alert">{errMsg}</div>}
 
-      {errMsg && <div className="operation-error" role="alert">{errMsg}</div>}
-
-      {tab === 'pages' ? (
-        data.pages.length ? (
-          <div className="panel table-panel">
-            <div className="table-scroll">
-              <table className="resource-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{t('name')}</th>
-                    <th scope="col">{t('state')}</th>
-                    <th scope="col">{t('components')}</th>
-                    <th scope="col">{t('alerts')}</th>
-                    <th scope="col">{t('publicUrl')}</th>
+      {data.pages.length ? (
+        <div className="panel table-panel">
+          <div className="table-scroll">
+            <table className="resource-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t('name')}</th>
+                  <th scope="col">{t('state')}</th>
+                  <th scope="col">{t('components')}</th>
+                  <th scope="col">{t('openIncidents')}</th>
+                  <th scope="col">{t('publicUrl')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.pages.map(pg => (
+                  <tr key={pg.name}>
+                    <td>
+                      <Link className="row-title" href={`/workspace/status-pages/${encodeURIComponent(pg.name)}`}>
+                        {pg.title}
+                      </Link>
+                      <span className="row-sub mono-text">{pg.name}</span>
+                    </td>
+                    <td><Signal tone={pg.tone}>{pg.state}</Signal></td>
+                    <td>{pg.components}</td>
+                    <td>{pg.incidents}</td>
+                    <td>
+                      <a href={pg.publicPath} target="_blank" rel="noopener" className="text-action">
+                        <span>{pg.url || pg.publicPath}</span>
+                        <Icon name="external-link" size="xs" />
+                      </a>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {data.pages.map(pg => (
-                    <tr key={pg.name}>
-                      <td>
-                        <Link className="row-title" href={`/workspace/status-pages/${encodeURIComponent(pg.name)}`}>
-                          {pg.title}
-                        </Link>
-                        <span className="row-sub"><code>{pg.name}</code></span>
-                      </td>
-                      <td><Signal tone={pg.tone}>{pg.state}</Signal></td>
-                      <td>{pg.components}</td>
-                      <td>{pg.incidents}</td>
-                      <td>
-                        <a href={pg.publicPath} target="_blank" rel="noopener" className="text-action">
-                          <span>{pg.publicPath}</span>
-                          <Icon name="external-link" size="xs" />
-                        </a>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </table>
           </div>
-        ) : <Empty icon="globe">{t('noStatusPages')}</Empty>
-      ) : (
-        data.maintenance.length ? (
-          <div className="panel table-panel">
-            <div className="table-scroll">
-              <table className="resource-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{t('name')}</th>
-                    <th scope="col">{t('state')}</th>
-                    <th scope="col">{t('affectedServices')}</th>
-                    <th scope="col">{t('startsAt')}</th>
-                    <th scope="col">{t('endsAt')}</th>
-                    <th scope="col">{t('actions')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.maintenance.map(m => (
-                    <tr key={m.id}>
-                      <td>
-                        <strong>{m.title}</strong>
-                        {m.description && <span className="row-sub">{m.description}</span>}
-                      </td>
-                      <td><Signal tone={m.tone}>{m.status}</Signal></td>
-                      <td>
-                        <div className="pill-row">
-                          {m.services.map(s => <code key={s} className="mono-chip">{s}</code>)}
-                        </div>
-                      </td>
-                      <td className="cell-when">{m.starts}</td>
-                      <td className="cell-when">{m.ends}</td>
-                      <td>
-                        {m.canEnd ? (
-                          <button type="button" className="button btn-sm danger" disabled={busy} onClick={() => void endMaint(m.id)}>
-                            {t('endMaintenance')}
-                          </button>
-                        ) : <span className="muted-dash">—</span>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ) : <Empty icon="timer">{t('noMaintenance')}</Empty>
-      )}
+        </div>
+      ) : <EmptyWithAction icon="globe" text={t('noStatusPagesYet')} action={create} />}
 
-      {/* Create Status Page Modal */}
-      <Modal open={!!pageModal} title={t('createStatusPage')} onClose={() => setPageModal(null)}>
+      <Modal open={!!pageModal} title={t('createStatusPageAction')} onClose={() => setPageModal(null)}>
         {pageModal && (
           <form className="ws-form" onSubmit={e => void createStatusPage(e)}>
             {errMsg && <p className="operation-error" role="alert">{errMsg}</p>}
             <div className="form-grid">
               <label className="field">
-                <span>{t('name')}</span>
+                <span>{t('pageTitle')}</span>
                 <input
-                  value={pageModal.name}
-                  onChange={e => setPageModal({ ...pageModal, name: e.target.value })}
-                  placeholder="public"
+                  value={pageModal.title}
+                  onChange={e => setPageModal({ ...pageModal, title: e.target.value })}
+                  placeholder="Example status"
                   required
                 />
               </label>
               <label className="field">
-                <span>{t('brandTitle')}</span>
+                <span>{t('idField')}</span>
                 <input
-                  value={pageModal.title}
-                  onChange={e => setPageModal({ ...pageModal, title: e.target.value })}
-                  placeholder="Example Service Status"
+                  value={pageModal.name}
+                  onChange={e => setPageModal({ ...pageModal, name: e.target.value })}
+                  placeholder="public"
                   required
                 />
               </label>
@@ -367,11 +254,11 @@ export function StatusPagesView({ query, csrf, t }: { query: string; csrf: strin
             </label>
             <div className="form-grid">
               <label className="field">
-                <span>{t('addComponent')}</span>
+                <span>{t('firstComponent')}</span>
                 <input
-                  value={pageModal.compName}
-                  onChange={e => setPageModal({ ...pageModal, compName: e.target.value })}
-                  placeholder="api"
+                  value={pageModal.compTitle}
+                  onChange={e => setPageModal({ ...pageModal, compTitle: e.target.value, compName: e.target.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || pageModal.compName })}
+                  placeholder="API"
                   required
                 />
               </label>
@@ -400,39 +287,146 @@ export function StatusPagesView({ query, csrf, t }: { query: string; csrf: strin
           </form>
         )}
       </Modal>
+    </div>
+  )
+}
 
-      {/* Schedule Maintenance Modal */}
-      <Modal open={!!maintModal} title={t('scheduleMaintenance')} onClose={() => setMaintModal(null)}>
+// MaintenanceView manages planned maintenance: while one is in progress, alerts for its services are
+// silenced and its status pages say so.
+export function MaintenanceView({ csrf, t }: { csrf: string; t: Label }) {
+  const [rev, setRev] = useState(0)
+  const resource = useResource<StatusPagesData>('/status-pages', rev)
+  const [busy, setBusy] = useState(false)
+  const [errMsg, setErrMsg] = useState('')
+  const [maintModal, setMaintModal] = useState<{ title: string; description: string; services: string[]; starts: string; ends: string } | null>(null)
+
+  if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
+  const data = resource.data
+  if (!data) return <Loading t={t} />
+
+  async function scheduleMaint(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!maintModal) return
+    setBusy(true)
+    setErrMsg('')
+    try {
+      await mutate('POST', '/maintenance', csrf, {
+        title: maintModal.title.trim(),
+        description: maintModal.description.trim(),
+        services: maintModal.services,
+        starts_at: new Date(maintModal.starts).toISOString(),
+        ends_at: new Date(maintModal.ends).toISOString(),
+      })
+      setMaintModal(null)
+      setRev(n => n + 1)
+    } catch (err) {
+      setErrMsg(err instanceof APIError ? err.message : t('failed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function endMaint(id: string) {
+    setBusy(true)
+    setErrMsg('')
+    try {
+      await mutate('DELETE', `/maintenance/${encodeURIComponent(id)}`, csrf)
+      setRev(n => n + 1)
+    } catch (err) {
+      setErrMsg(err instanceof APIError ? err.message : t('failed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const schedule = data.canMaintain ? (
+    <button
+      type="button"
+      className="button primary"
+      onClick={() => {
+        setErrMsg('')
+        const win = defaultMaintWindow()
+        setMaintModal({ title: '', description: '', services: data.availableServices.slice(0, 1), starts: win.starts, ends: win.ends })
+      }}
+    >
+      <Icon name="plus" size="xs" />
+      <span>{t('scheduleMaintenanceAction')}</span>
+    </button>
+  ) : undefined
+
+  return (
+    <div className="page-stack">
+      <PageHeading title={t('maintenance')} actions={data.maintenance.length ? schedule : undefined} />
+
+      {errMsg && !maintModal && <div className="operation-error" role="alert">{errMsg}</div>}
+
+      {data.maintenance.length ? (
+        <div className="panel table-panel">
+          <div className="table-scroll">
+            <table className="resource-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t('name')}</th>
+                  <th scope="col">{t('state')}</th>
+                  <th scope="col">{t('affectedServicesCol')}</th>
+                  <th scope="col">{t('startsAt')}</th>
+                  <th scope="col">{t('endsAt')}</th>
+                  {data.canMaintain && <th scope="col">{t('actions')}</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {data.maintenance.map(m => (
+                  <tr key={m.id}>
+                    <td>
+                      <strong>{m.title}</strong>
+                      {m.description && <span className="row-sub">{m.description}</span>}
+                    </td>
+                    <td><Signal tone={m.tone}>{m.status}</Signal></td>
+                    <td>
+                      <div className="pill-row">
+                        {m.services.map(s => <code key={s} className="mono-chip">{s}</code>)}
+                      </div>
+                    </td>
+                    <td className="cell-when">{m.starts}</td>
+                    <td className="cell-when">{m.ends}</td>
+                    {data.canMaintain && (
+                      <td>
+                        {m.canEnd && (
+                          <button type="button" className="button btn-sm danger" disabled={busy} onClick={() => void endMaint(m.id)}>
+                            {new Date(m.startsIso) > new Date() ? t('cancel') : t('endNow')}
+                          </button>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : <EmptyWithAction icon="calendar-clock" text={t('noMaintenanceYet')} action={schedule} />}
+
+      <Modal open={!!maintModal} title={t('scheduleMaintenanceAction')} onClose={() => setMaintModal(null)}>
         {maintModal && (
           <form className="ws-form" onSubmit={e => void scheduleMaint(e)}>
             {errMsg && <p className="operation-error" role="alert">{errMsg}</p>}
             <label className="field">
               <span>{t('name')}</span>
-              <input
-                value={maintModal.title}
-                onChange={e => setMaintModal({ ...maintModal, title: e.target.value })}
-                required
-              />
+              <input value={maintModal.title} onChange={e => setMaintModal({ ...maintModal, title: e.target.value })} required />
             </label>
             <label className="field">
               <span>{t('description')}</span>
-              <textarea
-                rows={3}
-                value={maintModal.description}
-                onChange={e => setMaintModal({ ...maintModal, description: e.target.value })}
-              />
+              <textarea rows={3} value={maintModal.description} onChange={e => setMaintModal({ ...maintModal, description: e.target.value })} />
             </label>
             <fieldset>
-              <legend>{t('affectedServices')}</legend>
+              <legend>{t('affectedServicesCol')}</legend>
               {data.availableServices.map(svc => (
                 <label key={svc} className="choice">
                   <input
                     type="checkbox"
                     checked={maintModal.services.includes(svc)}
                     onChange={e => {
-                      const next = e.target.checked
-                        ? [...maintModal.services, svc]
-                        : maintModal.services.filter(x => x !== svc)
+                      const next = e.target.checked ? [...maintModal.services, svc] : maintModal.services.filter(x => x !== svc)
                       setMaintModal({ ...maintModal, services: next })
                     }}
                   />
@@ -443,21 +437,11 @@ export function StatusPagesView({ query, csrf, t }: { query: string; csrf: strin
             <div className="form-grid">
               <label className="field">
                 <span>{t('startsAt')}</span>
-                <input
-                  type="datetime-local"
-                  value={maintModal.starts}
-                  onChange={e => setMaintModal({ ...maintModal, starts: e.target.value })}
-                  required
-                />
+                <input type="datetime-local" value={maintModal.starts} onChange={e => setMaintModal({ ...maintModal, starts: e.target.value })} required />
               </label>
               <label className="field">
                 <span>{t('endsAt')}</span>
-                <input
-                  type="datetime-local"
-                  value={maintModal.ends}
-                  onChange={e => setMaintModal({ ...maintModal, ends: e.target.value })}
-                  required
-                />
+                <input type="datetime-local" value={maintModal.ends} onChange={e => setMaintModal({ ...maintModal, ends: e.target.value })} required />
               </label>
             </div>
             <div className="modal-actions">
@@ -526,7 +510,7 @@ export function StatusPageDetailView({ name, csrf, t }: { name: string; csrf: st
           <>
             <a className="button" href={data.publicPath} target="_blank" rel="noopener">
               <Icon name="external-link" size="xs" />
-              <span>{data.publicPath}</span>
+              <span>{t('viewPublicPage')}</span>
             </a>
             {data.canWrite && (
               <>
@@ -545,7 +529,7 @@ export function StatusPageDetailView({ name, csrf, t }: { name: string; csrf: st
                   }}
                 >
                   <Icon name="plus" size="xs" />
-                  <span>{t('addComponent')}</span>
+                  <span>{t('addComponentAction')}</span>
                 </button>
                 <button
                   type="button"
@@ -573,8 +557,8 @@ export function StatusPageDetailView({ name, csrf, t }: { name: string; csrf: st
 
       <div className="pill-row">
         <a className="mono-chip" href={data.jsonPath} target="_blank" rel="noopener">JSON</a>
-        <a className="mono-chip" href={data.feedPath} target="_blank" rel="noopener">Atom</a>
-        <a className="mono-chip" href={data.badgePath} target="_blank" rel="noopener">{t('svgBadge')}</a>
+        <a className="mono-chip" href={data.feedPath} target="_blank" rel="noopener">{t('atomFeed')}</a>
+        <a className="mono-chip" href={data.badgePath} target="_blank" rel="noopener">{t('svgBadgeLink')}</a>
       </div>
 
       <section className="panel table-panel">
@@ -589,7 +573,7 @@ export function StatusPageDetailView({ name, csrf, t }: { name: string; csrf: st
                   <th scope="col">{t('name')}</th>
                   <th scope="col">{t('componentGroup')}</th>
                   <th scope="col">{t('state')}</th>
-                  <th scope="col">{t('availability90d')}</th>
+                  <th scope="col">{t('availability90')}</th>
                   <th scope="col">{t('service')}</th>
                   {data.canWrite && <th scope="col">{t('actions')}</th>}
                 </tr>
@@ -649,13 +633,13 @@ export function StatusPageDetailView({ name, csrf, t }: { name: string; csrf: st
               </tbody>
             </table>
           </div>
-        ) : <Empty icon="layers">{t('none')}</Empty>}
+        ) : <div className="panel-pad"><Empty icon="layers">{t('noComponents')}</Empty></div>}
       </section>
 
       {/* Component Add/Edit Modal */}
       <Modal
         open={!!compModal}
-        title={compModal && compModal.editIndex >= 0 ? t('edit') : t('addComponent')}
+        title={compModal && compModal.editIndex >= 0 ? t('editComponent') : t('addComponentAction')}
         onClose={() => setCompModal(null)}
       >
         {compModal && (
@@ -687,7 +671,7 @@ export function StatusPageDetailView({ name, csrf, t }: { name: string; csrf: st
                 />
               </label>
               <label className="field">
-                <span>{t('brandTitle')}</span>
+                <span>{t('pageTitle')}</span>
                 <input
                   value={compModal.title}
                   onChange={e => setCompModal({ ...compModal, title: e.target.value })}
@@ -727,7 +711,7 @@ export function StatusPageDetailView({ name, csrf, t }: { name: string; csrf: st
       </Modal>
 
       {/* Edit Status Page Metadata Modal */}
-      <Modal open={!!editPageModal} title={t('editStatusPage')} onClose={() => setEditPageModal(null)}>
+      <Modal open={!!editPageModal} title={t('editStatusPageAction')} onClose={() => setEditPageModal(null)}>
         {editPageModal && (
           <form
             className="ws-form"
@@ -745,7 +729,7 @@ export function StatusPageDetailView({ name, csrf, t }: { name: string; csrf: st
             }}
           >
             <label className="field">
-              <span>{t('brandTitle')}</span>
+              <span>{t('pageTitle')}</span>
               <input value={editPageModal.title} onChange={e => setEditPageModal({ ...editPageModal, title: e.target.value })} required />
             </label>
             <label className="field">
