@@ -5,7 +5,7 @@ Claude Code signs in to Beacon through the browser, with MCP's OAuth. You add Be
 1. **Add Beacon.** On the workstation where Claude Code runs:
 
    ```bash
-   claude mcp add --scope user --transport http beacon https://status.example.com/mcp
+   claude mcp add --transport http --scope user beacon https://status.example.com/mcp
    ```
 
 2. **Sign in.** Run `/mcp` in Claude Code, choose `beacon` and authenticate. Or, from the shell, run `claude mcp login beacon`.
@@ -15,7 +15,7 @@ Claude Code signs in to Beacon through the browser, with MCP's OAuth. You add Be
 
 The browser opens Beacon's consent page, **Claude Code wants to use Beacon as you**. If you were not signed in to the console, you sign in first. The page asks four things:
 
-- **Agent name**: the agent you made earlier for this client, or a new name after it, such as `claude-code`. The form never offers an agent made for another client, or by hand, even one with the client's name: you may type its name to reuse it. The same name later reuses that agent. Another person's agent's name is refused. So when someone else already has a `claude-code`, the form offers `claude-code-alice`, and when you have one made otherwise, `claude-code-2`.
+- **Agent name**: the agent you made earlier for this client, or a new name after it, such as `claude-code`. The form never offers an agent made for another client, or by hand, even one with the client's name: you may type its name to reuse it, as you do for an agent made beforehand with **Create agent** (**Claude Code, Codex and similar**) on the console's **Agents** page, whose page shows these commands. The same name later reuses that agent. Another person's agent's name is refused. So when someone else already has a `claude-code`, the form offers `claude-code-alice`, and when you have one made otherwise, `claude-code-2`.
 - **What it may do**: the presets within your role. The strongest is chosen, or the strongest the client asked for. For an agent you reuse, none is stronger than the agent's own. You may choose less.
 - **Machines**: all of them, or only the ones you tick. For an agent you reuse, only among its own.
 - **For how long**: 1 day, 30 days or 90 days; 30 by default.
