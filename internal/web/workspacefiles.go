@@ -57,6 +57,8 @@ func registerWorkspaceFiles(mux *http.ServeMux, files fs.FS) {
 		"/workspace/members/agents/{name}",
 		"/workspace/settings",
 		"/workspace/capabilities",
+		"/workspace/mcp",
+		"/workspace/api",
 	} {
 		mux.HandleFunc("GET "+route, entry)
 	}

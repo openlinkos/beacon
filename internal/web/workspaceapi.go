@@ -82,8 +82,12 @@ func (s *Server) registerWorkspaceAPI(at func(method, path string, h http.Handle
 	at("POST", root+"/ssh-keys", s.workspace("", (*Server).workspaceAddSSHKey))
 	at("DELETE", root+"/ssh-keys", s.workspace("", (*Server).workspaceRemoveSSHKey))
 
-	// Unified Members & Agents + Credential Custody
+	// People, agents, tokens, one's own account and credentials
 	at("GET", root+"/members", s.workspace("", (*Server).workspaceMembers))
+	at("GET", root+"/account", s.workspace("", (*Server).workspaceAccount))
+	at("GET", root+"/agents", s.workspace("", (*Server).workspaceAgents))
+	at("DELETE", root+"/agents/{name}/tokens/{token}", s.workspace("", (*Server).workspaceRevokeAgentToken))
+	at("GET", root+"/tokens", s.workspace("", (*Server).workspaceTokens))
 	at("POST", root+"/account/profile", s.workspace("", (*Server).workspaceUpdateProfile))
 	at("POST", root+"/account/password", s.workspace("", (*Server).workspaceChangePassword))
 	at("POST", root+"/users/invitations", s.workspace("accounts:write", (*Server).workspaceInviteUser))
@@ -340,9 +344,60 @@ func (s *Server) workspaceFeatures(r *http.Request) api.Features {
 	}
 }
 
+// workspaceCapabilities is what the MCP and API pages show: the tools and endpoints by area, named as
+// the sidebar names them, what the viewer may use in one sentence, and the commands that connect a client.
 func (s *Server) workspaceCapabilities(w http.ResponseWriter, r *http.Request, v *viewer) {
-	caps := api.BuildCapabilities(v.Principal, s.workspaceFeatures(r))
-	workspaceJSON(w, http.StatusOK, s.localizeCapabilities(caps))
+	caps := s.localizeCapabilities(api.BuildCapabilities(v.Principal, s.workspaceFeatures(r)))
+	available, total := 0, 0
+	for i := range caps.Domains {
+		d := &caps.Domains[i]
+		d.Title, d.Tag, d.Summary, d.Workflow = s.areaName(d.ID), "", "", ""
+		for _, op := range d.Operations {
+			total++
+			if op.Available {
+				available++
+			}
+		}
+	}
+	caps.Resources = []api.MCPResourceSpec{}
+	var summary string
+	switch {
+	case v.person() && available == total:
+		summary = s.t("You (%s) can use all %d tools. An agent you connect never gets more than you have.", s.roleName(v.Account.Role), total)
+	case v.person():
+		summary = s.t("You (%s) can use %d of the %d tools. An agent you connect never gets more than you have.", s.roleName(v.Account.Role), available, total)
+	case available == total:
+		summary = s.t("This sign-in can use all %d tools.", total)
+	default:
+		summary = s.t("This sign-in can use %d of the %d tools.", available, total)
+	}
+	base := s.publicBaseURL(r)
+	workspaceJSON(w, http.StatusOK, struct {
+		api.Capabilities
+		Summary   string `json:"summary"`
+		ClaudeCmd string `json:"claudeCmd"`
+		CodexCmd  string `json:"codexCmd"`
+		APIBase   string `json:"apiBase"`
+	}{caps, summary, "claude mcp add --transport http beacon " + base + "/mcp", "codex mcp add beacon --url " + base + "/mcp", base + "/api/v1"})
+}
+
+// areaName names a group of tools and endpoints as the sidebar names the pages they act on.
+func (s *Server) areaName(domain string) string {
+	switch domain {
+	case api.DomainIncidents:
+		return s.t("Alerts")
+	case api.DomainMonitoring:
+		return s.t("Monitoring")
+	case api.DomainMachines:
+		return s.t("Machines")
+	case api.DomainStatus:
+		return s.t("Status Pages")
+	case api.DomainIdentity:
+		return s.t("Access")
+	case api.DomainGovernance:
+		return s.t("Administration")
+	}
+	return domain
 }
 
 type workspaceOverviewKPIs struct {
