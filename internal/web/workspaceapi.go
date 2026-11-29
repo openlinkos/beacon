@@ -206,7 +206,7 @@ func (s *Server) workspaceNav(v *viewer) []navGroup {
 		{Key: "members", Label: s.t("People"), Href: "/workspace/members", Icon: "users"},
 		{Key: "agents", Label: s.t("Agents"), Href: "/workspace/agents", Icon: "bot"},
 		{Key: "tokens", Label: s.t("Tokens"), Href: "/workspace/tokens", Icon: "key-round"},
-		{Key: "ssh-keys", Label: s.t("SSH Keys"), Href: "/workspace/ssh-keys", Icon: "key-square"},
+		{Key: "ssh-keys", Label: s.t("SSH keys"), Href: "/workspace/ssh-keys", Icon: "key-square"},
 	}
 	if (s.Credentials != nil || s.CredentialsConfigured) && v.owner() && v.person() {
 		access = append(access, navItem{Key: "credentials", Label: s.t("Credentials"), Href: "/workspace/credentials", Icon: "shield"})
@@ -216,7 +216,7 @@ func (s *Server) workspaceNav(v *viewer) []navGroup {
 		{Key: "api", Label: s.t("API"), Href: "/workspace/api", Icon: "braces"},
 	}
 	admin := []navItem{
-		{Key: "audit", Label: s.t("Audit Log"), Href: "/workspace/audit", Icon: "scroll-text", Scope: "status:read"},
+		{Key: "audit", Label: s.t("Audit log"), Href: "/workspace/audit", Icon: "scroll-text", Scope: "status:read"},
 		{Key: "changes", Label: s.t("Changes"), Href: "/workspace/changes", Icon: "git-commit", Scope: "status:read"},
 	}
 	if s.Settings != nil && v.Principal.Agent == "" && v.hasAny("config:write|accounts:write") {

@@ -251,13 +251,13 @@ func (s *Server) auditDetailText(detail string) string {
 	case "api":
 		return s.t("HTTPS API")
 	case "token":
-		return s.t("Bearer / API Token")
+		return s.t("API token")
 	case "ssh":
-		return s.t("SSH Private Key / Passphrase")
+		return s.t("SSH private key")
 	case "database":
-		return s.t("Database Credential")
+		return s.t("Database credential")
 	case "note":
-		return s.t("Secure Note")
+		return s.t("Secure note")
 	}
 	if ts, ok := strings.CutPrefix(detail, "until "); ok {
 		return s.t("Valid until %s", ts)
@@ -595,17 +595,17 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"maintenance":       s.t("Maintenance"),
 		"machines":          s.t("Machines"),
 		"sessions":          s.t("Sessions"),
-		"sshKeys":           s.t("SSH Keys"),
+		"sshKeys":           s.t("SSH keys"),
 		"members":           s.t("People"),
 		"agents":            s.t("Agents"),
 		"tokens":            s.t("Tokens"),
 		"credentials":       s.t("Credentials"),
 		"mcp":               s.t("MCP"),
 		"api":               s.t("API"),
-		"audit":             s.t("Audit Log"),
+		"audit":             s.t("Audit log"),
 		"changesNav":        s.t("Changes"),
 		"settings":          s.t("Settings"),
-		"myAccount":         s.t("My Account"),
+		"myAccount":         s.t("My account"),
 		"docs":              s.t("Documentation"),
 		"publicHome":        s.t("Public status"),
 		"menu":              s.t("Menu"),
@@ -663,10 +663,10 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		// Overview
 		"kpiSessionsToday": s.t("Sessions (24h)"),
 		"calm":             s.t("All systems operational"),
-		"notifications":    s.t("Notification Channels"),
-		"recentSessions":   s.t("Recent Sessions"),
+		"notifications":    s.t("Notification channels"),
+		"recentSessions":   s.t("Recent sessions"),
 		"noSessions":       s.t("No recorded sessions"),
-		"changes":          s.t("Recent Changes"),
+		"changes":          s.t("Recent changes"),
 		"noChanges":        s.t("No change events"),
 
 		// Alerts, History & Silences
@@ -732,43 +732,43 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"role":              s.t("Role"),
 		"owner":             s.t("Owner"),
 		"issueToken":        s.t("Issue Token"),
-		"resetPassword":     s.t("Reset Password"),
+		"resetPassword":     s.t("Reset password"),
 		"withdraw":          s.t("Withdraw"),
 		"revoke":            s.t("Revoke"),
 		"username":          s.t("Username"),
-		"displayName":       s.t("Display Name"),
-		"currentPassword":   s.t("Current Password"),
-		"newPassword":       s.t("New Password"),
-		"confirmPassword":   s.t("Confirm Password"),
-		"changePassword":    s.t("Update Password"),
+		"displayName":       s.t("Display name"),
+		"currentPassword":   s.t("Current password"),
+		"newPassword":       s.t("New password"),
+		"confirmPassword":   s.t("Confirm password"),
+		"changePassword":    s.t("Update password"),
 		"oneTimeSecret":     s.t("One-Time Secret"),
-		"mcpHub":            s.t("Connect an Agent"),
+		"mcpHub":            s.t("Connect an agent"),
 		"tools":             s.t("Tools"),
 		"availableOnly":     s.t("Available to me"),
-		"openApiSpec":       s.t("OpenAPI Spec"),
+		"openApiSpec":       s.t("OpenAPI document"),
 		"accessWrite":       s.t("Write"),
 		"accessDestructive": s.t("Destructive"),
 
 		// Credentials
-		"addCredential":  s.t("Add Credential"),
-		"editCredential": s.t("Edit Credential"),
+		"addCredential":  s.t("Add credential"),
+		"editCredential": s.t("Edit credential"),
 		"vault":          s.t("Vault"),
-		"secretValue":    s.t("Secret Value"),
-		"newSecretValue": s.t("New Secret Value (leave blank to keep)"),
+		"secretValue":    s.t("Secret value"),
+		"newSecretValue": s.t("New secret value (leave blank to keep)"),
 		"url":            s.t("Service URL"),
-		"httpsEndpoint":  s.t("HTTPS Endpoint"),
-		"httpMethod":     s.t("HTTP Method"),
-		"headerName":     s.t("Header Name"),
+		"httpsEndpoint":  s.t("HTTPS endpoint"),
+		"httpMethod":     s.t("HTTP method"),
+		"headerName":     s.t("Header name"),
 		"grantAgent":     s.t("Grant Agent"),
-		"grantMode":      s.t("Grant Mode"),
+		"grantMode":      s.t("Grant mode"),
 		"revealSecret":   s.t("Reveal"),
 		"testEndpoint":   s.t("Test HTTPS"),
 		"kindPassword":   s.t("Password"),
 		"kindApi":        s.t("HTTPS API"),
-		"kindToken":      s.t("Bearer / API Token"),
-		"kindSsh":        s.t("SSH Private Key / Passphrase"),
-		"kindDatabase":   s.t("Database Credential"),
-		"kindNote":       s.t("Secure Note"),
+		"kindToken":      s.t("API token"),
+		"kindSsh":        s.t("SSH private key"),
+		"kindDatabase":   s.t("Database credential"),
+		"kindNote":       s.t("Secure note"),
 
 		// Audit & System Settings
 		"actor":            s.t("Actor"),
@@ -803,7 +803,7 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"command":               s.t("Command"),
 		"startedAt":             s.t("Started"),
 		"endedAt":               s.t("Ended"),
-		"customScopes":          s.t("Custom Scopes"),
+		"customScopes":          s.t("Custom scopes"),
 		"feishuOpenId":          s.t("Feishu Open ID"),
 		"passwordMismatch":      s.t("New passwords do not match"),
 		"timezone":              s.t("Timezone"),
@@ -851,7 +851,7 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"ruleEngineToken":       s.t("Rule engine token"),
 		"drillActive":           s.t("Drill running"),
 		"drillIdle":             s.t("Idle"),
-		"loadMore":              s.t("Load More"),
+		"loadMore":              s.t("Load more"),
 		"description":           s.t("Description"),
 		"hours":                 s.t("Duration (hours)"),
 		"feishuDomain":          s.t("Platform"),
@@ -933,7 +933,7 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"modeUse":             s.t("Send HTTPS requests"),
 		"modeRead":            s.t("Read the secret"),
 		"agentsWithAccess":    s.t("Agents allowed"),
-		"accessHistory":       s.t("Access History"),
+		"accessHistory":       s.t("Access history"),
 		"credential":          s.t("Credential"),
 		"noCredentialHistory": s.t("Nobody has used a credential yet."),
 		"connectClient":       s.t("Connect a client"),
@@ -1156,5 +1156,6 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"trustBeaconLocalHelp":    s.t("Beacon answers ssh at %s. Add this line to ~/.ssh/known_hosts and your ssh knows it is Beacon.", "{address}"),
 		"undoConfirm":             s.t("Undo the change made in version %s? The undo is recorded as a new version.", "{n}"),
 		"versionChanges":          s.t("What version %s changed", "{n}"),
+		"metricsUnavailable":      s.t("Probe results can't be read just now: the metrics store did not answer."),
 	}
 }

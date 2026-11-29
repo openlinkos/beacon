@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import type { Label, OptionItem } from './api'
 import { APIError, mutate } from './api'
-import { CopyBlock, Empty, Loading, Modal, PageHeading, Signal } from './components'
+import { CopyBlock, Empty, Loading, Modal, PageHeading, Signal, actorName } from './components'
 import { Icon } from './icons'
 import { Link, navigate } from './navigation'
 import { useResource } from './resources'
@@ -247,7 +247,7 @@ export function PeopleView({ csrf, t }: { csrf: string; t: Label }) {
                         {l.for || <span className="muted-dash">—</span>}
                         {l.note && <span className="row-sub">{l.note}</span>}
                       </td>
-                      <td>{l.createdBy || <span className="muted-dash">—</span>}</td>
+                      <td>{actorName(l.createdBy, t) || <span className="muted-dash">—</span>}</td>
                       <td className="cell-when">{l.expires}</td>
                       <td className="cell-actions">
                         <button
@@ -668,7 +668,7 @@ export function AgentDetailView({ name, csrf, t }: { name: string; csrf: string;
         </div>
         <div><dt>{t('machineAccess')}</dt><dd>{a.machinesText}</dd></div>
         <div><dt>{t('inAuditLog')}</dt><dd><code>{a.actor}</code></dd></div>
-        <div><dt>{t('created')}</dt><dd>{a.created}{a.createdBy ? ` · ${a.createdBy}` : ''}</dd></div>
+        <div><dt>{t('created')}</dt><dd>{a.created}{a.createdBy ? ` · ${actorName(a.createdBy, t)}` : ''}</dd></div>
         <div><dt>{t('lastActive')}</dt><dd>{a.lastActive || '—'}</dd></div>
       </dl>
 
@@ -986,7 +986,7 @@ export function TokensView({ csrf, t }: { csrf: string; t: Label }) {
               <tbody>
                 {data.tokens.map(tok => (
                   <tr key={tok.name}>
-                    <td className="cell-name" title={`${t('created')} ${tok.created}${tok.createdBy ? ` · ${tok.createdBy}` : ''}`}>
+                    <td className="cell-name" title={`${t('created')} ${tok.created}${tok.createdBy ? ` · ${actorName(tok.createdBy, t)}` : ''}`}>
                       <code className="row-title">{tok.name}</code>
                     </td>
                     <td>
