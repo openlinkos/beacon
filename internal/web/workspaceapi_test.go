@@ -183,7 +183,8 @@ func TestWorkspaceAssetsAndDeepLinks(t *testing.T) {
 		{"/workspace/assets/app.js", 200, "immutable"},
 		{"/workspace/assets/missing.js", 404, "no-store"},
 		{"/workspace/assets/..%2Findex.html", 404, "no-store"},
-		{"/workspace/unknown", 404, ""},
+		{"/workspace/unknown", 200, "no-cache"},
+		{"/workspace/machines/edge-1/unknown", 200, "no-cache"},
 	} {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
