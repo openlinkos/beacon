@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import type { Label, ListMeta, Tone } from './api'
 import { APIError, mutate } from './api'
-import { actorName, CopyBlock, Empty, ListFilters, Loading, Modal, PageHeading, PagerBar, Signal } from './components'
+import { actorName, CopyBlock, Empty, ListFilters, Loading, Modal, PageHeading, PagerBar, Signal, useConfirm } from './components'
 import { Icon } from './icons'
 import { Link, navigate } from './navigation'
 import { useResource } from './resources'
@@ -36,7 +36,10 @@ type MachineRow = {
   version: number
   registration: string
   reachable: boolean
+  state: string
+  stateTone?: Tone
   canTerminal: boolean
+  terminalReason?: string
   sessions24h: number
   last?: LastSession
 }
@@ -132,20 +135,6 @@ type SSHKeyRow = {
   canRemove: boolean
 }
 
-type SSHKeysData = {
-  canAddPersonal: boolean
-  personalKeys: SSHKeyRow[]
-  agentKeys: SSHKeyRow[]
-  agentChoices: string[]
-  sshAddress: string
-  hostPublicKey: string
-  hostKeyFP: string
-  caPublicKey: string
-  caKeyFP: string
-  jumpConfig: string
-  jumpConfigPath: string
-}
-
 type ReplayPlayer = { dispose?: () => void; addEventListener?: (event: string, listener: () => void) => void }
 type ReplayLibrary = { create: (src: string, el: HTMLElement, options: object) => ReplayPlayer }
 let playerLibPromise: Promise<ReplayLibrary> | undefined
@@ -219,8 +208,8 @@ function Section({ title, actions, help, children }: { title: string; actions?: 
   )
 }
 
-// CriticalMark is the mark of a critical machine: only those who name it reach it. It is not an alert's
-// severity, so it reads "critical machine" in its own colour.
+// CriticalMark is the mark of a core machine: only those who name it reach it. It is not an alert's
+// severity, so it reads "core" in its own colour.
 function CriticalMark({ t }: { t: Label }) {
   return (
     <span className="machine-mark" title={t('criticalMachine')}>
@@ -234,6 +223,29 @@ function WhoKind({ kind, t }: { kind?: string; t: Label }) {
   if (kind === 'agent') return <span className="who-kind">{t('agentWord')}</span>
   if (kind === 'token') return <span className="who-kind">{t('tokenWord')}</span>
   return null
+}
+
+// TerminalButton opens a machine's browser terminal. It is always there; when the viewer cannot open one
+// now (the machine is not connected, say) it is disabled and says why.
+function TerminalButton({ machine, small = false, t }: { machine: MachineRow; small?: boolean; t: Label }) {
+  const size = small ? ' btn-sm' : ''
+  if (machine.canTerminal) {
+    return (
+      <Link className={`button primary${size}`} href={`/workspace/machines/${encodeURIComponent(machine.name)}/terminal`}>
+        <Icon name="terminal" size="xs" />
+        <span>{t('browserTerminal')}</span>
+      </Link>
+    )
+  }
+  return (
+    <span className="disabled-reason" title={machine.terminalReason}>
+      <button type="button" className={`button${size}`} disabled aria-describedby={`terminal-why-${machine.name}`}>
+        <Icon name="terminal" size="xs" />
+        <span>{t('browserTerminal')}</span>
+      </button>
+      <span className="sr-only" id={`terminal-why-${machine.name}`}>{machine.terminalReason}</span>
+    </span>
+  )
 }
 
 function sessionTone(s: { failed: boolean; open: boolean }): Tone {
@@ -259,22 +271,22 @@ function SessionsTable({ rows, showMachine, details, t }: { rows: SessionRow[]; 
           <tbody>
             {rows.map(s => (
               <tr key={s.id}>
-                <td className="cell-when" title={s.ago}>{s.started}</td>
-                <td className="cell-nowrap">
+                <td className="cell-when" data-label={t('startedAt')} title={s.ago}>{s.started}</td>
+                <td className="cell-nowrap" data-label={t('who')}>
                   <span className="who-line"><strong>{s.who}</strong><WhoKind kind={s.whoKind} t={t} /></span>
                   <span className="row-sub">{s.via}</span>
                 </td>
                 {showMachine && (
-                  <td className="cell-nowrap">
+                  <td className="cell-nowrap" data-label={t('machine')}>
                     <Link href={`/workspace/machines/${encodeURIComponent(s.machine)}`}>{s.machine}</Link>
                   </td>
                 )}
-                <td className="cell-text">
+                <td className="cell-text" data-label={t('what')}>
                   <span>{s.what}</span>
                   {s.command && <code className="row-code">{s.command}</code>}
                 </td>
-                <td className="cell-when">{s.duration || '—'}</td>
-                <td className="cell-nowrap"><Signal tone={sessionTone(s)}>{s.open ? t('sessionOpen') : s.exit || '—'}</Signal></td>
+                <td className="cell-when" data-label={t('duration')}>{s.duration || '—'}</td>
+                <td className="cell-nowrap" data-label={t('result')}><Signal tone={sessionTone(s)}>{s.open ? t('sessionOpen') : s.exit || '—'}</Signal></td>
                 {details && (
                   <td className="cell-actions">
                     {s.href && (
@@ -374,32 +386,33 @@ export function MachinesView({ query, csrf, t }: { query: string; csrf: string; 
     <div className="page-stack">
       <PageHeading
         title={t('machines')}
-        badge={ch.paused ? <Signal tone="danger">{t('sshPausedBanner')}</Signal> : undefined}
-        actions={
-          <>
-            {ch.enabled && ch.paused && ch.canResume && (
-              <button type="button" className="button primary" disabled={busy} onClick={() => void togglePause(false)}>
-                <Icon name="play" size="xs" />
-                <span>{t('resumeAgents')}</span>
-              </button>
-            )}
-            {ch.enabled && !ch.paused && ch.canManage && (
-              <button type="button" className="button danger" disabled={busy} title={t('pauseHint')} onClick={() => void togglePause(true)}>
-                <Icon name="pause" size="xs" />
-                <span>{t('pauseAgents')}</span>
-              </button>
-            )}
-            {ch.enabled && ch.canManage && (data.machines.length > 0 || qParam !== '') && (
-              <button type="button" className={ch.paused ? 'button' : 'button primary'} onClick={openAdd}>
-                <Icon name="plus" size="xs" />
-                <span>{t('addMachine')}</span>
-              </button>
-            )}
-          </>
-        }
+        actions={ch.enabled && ch.canManage && (
+          <button type="button" className="button primary" onClick={openAdd}>
+            <Icon name="plus" size="xs" />
+            <span>{t('addMachine')}</span>
+          </button>
+        )}
       />
 
-      {ch.paused && <p className="page-note">{ch.pausedSince ? `${t('pausedNote')} · ${ch.pausedSince}` : t('pausedNote')}</p>}
+      {ch.enabled && (
+        <div className="status-line" data-tone={ch.paused ? 'danger' : undefined}>
+          <Signal tone={ch.paused ? 'danger' : 'success'}>{ch.paused ? t('agentAccessOff') : t('agentAccessOn')}</Signal>
+          {ch.paused && ch.pausedSince && <span className="status-line-note">{ch.pausedSince}</span>}
+          {!ch.paused && ch.canManage && (
+            <button type="button" className="button btn-sm" disabled={busy} onClick={() => void togglePause(true)}>
+              <Icon name="pause" size="xs" />
+              <span>{t('pauseAction')}</span>
+            </button>
+          )}
+          {ch.paused && ch.canResume && (
+            <button type="button" className="button btn-sm" disabled={busy} onClick={() => void togglePause(false)}>
+              <Icon name="play" size="xs" />
+              <span>{t('resumeAction')}</span>
+            </button>
+          )}
+          <span className="status-line-note">{ch.paused ? t('pausedNote') : t('pauseHint')}</span>
+        </div>
+      )}
       {errMsg && <div className="operation-error" role="alert">{errMsg}</div>}
 
       {!ch.enabled ? (
@@ -414,6 +427,7 @@ export function MachinesView({ query, csrf, t }: { query: string; csrf: string; 
                   <thead>
                     <tr>
                       <th scope="col">{t('name')}</th>
+                      <th scope="col">{t('status')}</th>
                       <th scope="col">{t('address')}</th>
                       <th scope="col">{t('osUser')}</th>
                       <th scope="col">{t('sessions24h')}</th>
@@ -424,21 +438,22 @@ export function MachinesView({ query, csrf, t }: { query: string; csrf: string; 
                   <tbody>
                     {data.machines.map(m => (
                       <tr key={m.name}>
-                        <td>
+                        <td className="cell-head">
                           <div className="cell-signals">
                             <Link className="row-title" href={`/workspace/machines/${encodeURIComponent(m.name)}`}>{m.name}</Link>
                             {m.critical && <CriticalMark t={t} />}
                           </div>
                           {m.note && <span className="row-sub">{m.note}</span>}
                         </td>
-                        <td className="cell-nowrap">
-                          {m.connector
-                            ? <Signal tone={m.connectorTone || (m.connected ? 'success' : 'warning')}>{m.displayAddress}</Signal>
-                            : <code>{m.displayAddress}</code>}
+                        <td className="cell-nowrap" data-label={t('status')}>
+                          <Signal tone={m.stateTone || ''}>{m.state}</Signal>
                         </td>
-                        <td><code>{m.user}</code></td>
-                        <td className="cell-num">{m.sessions24h}</td>
-                        <td className="cell-nowrap">
+                        <td className="cell-nowrap" data-label={t('address')}>
+                          {m.connector ? <span>{m.displayAddress}</span> : <code>{m.displayAddress}</code>}
+                        </td>
+                        <td data-label={t('osUser')}><code>{m.user}</code></td>
+                        <td className="cell-num" data-label={t('sessions24h')}>{m.sessions24h}</td>
+                        <td className="cell-nowrap" data-label={t('lastSession')}>
                           {m.last ? (
                             <>
                               {m.last.id
@@ -453,17 +468,7 @@ export function MachinesView({ query, csrf, t }: { query: string; csrf: string; 
                           ) : <span className="muted-dash">—</span>}
                         </td>
                         <td className="cell-actions">
-                          <div className="row-btns">
-                            {m.canTerminal && (
-                              <Link className="button btn-sm primary" href={`/workspace/machines/${encodeURIComponent(m.name)}/terminal`}>
-                                <Icon name="terminal" size="xs" />
-                                <span>{t('browserTerminal')}</span>
-                              </Link>
-                            )}
-                            <Link className="button btn-sm" href={`/workspace/machines/${encodeURIComponent(m.name)}`}>
-                              {t('details')}
-                            </Link>
-                          </div>
+                          <TerminalButton machine={m} small t={t} />
                         </td>
                       </tr>
                     ))}
@@ -474,15 +479,7 @@ export function MachinesView({ query, csrf, t }: { query: string; csrf: string; 
           ) : qParam ? (
             <Empty icon="search">{t('noMatches')}</Empty>
           ) : (
-            <div className="empty-action">
-              <Empty icon="server">{t('machinesEmpty')}</Empty>
-              {ch.canManage && (
-                <button type="button" className="button primary" onClick={openAdd}>
-                  <Icon name="plus" size="xs" />
-                  <span>{t('addMachine')}</span>
-                </button>
-              )}
-            </div>
+            <Empty icon="server">{t('machinesEmpty')}</Empty>
           )}
         </>
       )}
@@ -528,6 +525,7 @@ export function MachinesView({ query, csrf, t }: { query: string; csrf: string; 
                   spellCheck={false}
                   required
                 />
+                <small className="field-help">{t('connectorKeyHelp')}</small>
               </label>
             )}
             <label className="field">
@@ -575,7 +573,9 @@ export function MachineDetailView({ name, csrf, t }: { name: string; csrf: strin
   const [editModal, setEditModal] = useState<{ user: string; critical: boolean; note: string } | null>(null)
   const [connModal, setConnModal] = useState('')
   const [connOpen, setConnOpen] = useState(false)
+  const [confirm, confirmDialog] = useConfirm(t)
 
+  if (resource.error?.status === 404) return <Empty icon="search">{t('machineNotFound')}</Empty>
   if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
   const data = resource.data
   if (!data) return <Loading t={t} />
@@ -602,9 +602,14 @@ export function MachineDetailView({ name, csrf, t }: { name: string; csrf: strin
     setCheckResult(res)
   })
 
-  const repinHostKey = () => run(async () => {
-    await mutate('POST', `/machines/${encodeURIComponent(name)}/replace-key`, csrf)
-    setRev(n => n + 1)
+  const repinHostKey = () => confirm({
+    title: t('confirmRepinTitle').replace('{name}', m.name),
+    consequence: t('confirmRepinText'),
+    confirmLabel: t('repinHostKey'),
+    run: async () => {
+      await mutate('POST', `/machines/${encodeURIComponent(name)}/replace-key`, csrf)
+      setRev(n => n + 1)
+    },
   })
 
   const restoreVersion = (version: number) => run(async () => {
@@ -612,13 +617,15 @@ export function MachineDetailView({ name, csrf, t }: { name: string; csrf: strin
     setRev(n => n + 1)
   })
 
-  const removeMachine = () => {
-    if (!window.confirm(t('removeMachineConfirm').replace('{name}', m.name))) return
-    void run(async () => {
+  const removeMachine = () => confirm({
+    title: t('confirmRemoveMachineTitle').replace('{name}', m.name),
+    consequence: t('confirmRemoveMachineText'),
+    confirmLabel: t('remove'),
+    run: async () => {
       await mutate('DELETE', `/machines/${encodeURIComponent(name)}`, csrf)
       navigate('/workspace/machines')
-    })
-  }
+    },
+  })
 
   function saveEdit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -653,19 +660,12 @@ export function MachineDetailView({ name, csrf, t }: { name: string; csrf: strin
         badge={
           <>
             {m.critical && <CriticalMark t={t} />}
-            <Signal tone={m.connector ? (m.connectorTone || (m.connected ? 'success' : 'warning')) : (m.reachable ? 'success' : 'warning')}>
-              {m.displayAddress}
-            </Signal>
+            <Signal tone={m.stateTone || ''}>{m.state}</Signal>
           </>
         }
         actions={
           <>
-            {m.canTerminal && (
-              <Link className="button primary" href={`/workspace/machines/${encodeURIComponent(m.name)}/terminal`}>
-                <Icon name="terminal" size="xs" />
-                <span>{t('browserTerminal')}</span>
-              </Link>
-            )}
+            <TerminalButton machine={m} t={t} />
             <button type="button" className="button" onClick={() => setCliOpen(true)}>
               <Icon name="key-round" size="xs" />
               <span>{t('useOwnSsh')}</span>
@@ -698,6 +698,9 @@ export function MachineDetailView({ name, csrf, t }: { name: string; csrf: strin
         }
       />
 
+      {!m.canTerminal && m.terminalReason && (
+        <p className="page-note"><Icon name="plug" size="xs" /><span>{m.terminalReason}</span></p>
+      )}
       {errMsg && !editModal && !connOpen && <div className="operation-error" role="alert">{errMsg}</div>}
       {checkResult && (
         <div className={checkResult.ready ? 'operation-result' : 'operation-error'} role="status">
@@ -727,7 +730,7 @@ export function MachineDetailView({ name, csrf, t }: { name: string; csrf: strin
           <dt>{t('hostKey')}</dt>
           <dd className="fact-mono">{m.hostKey || '—'}</dd>
           {!m.connector && data.canWrite && (
-            <button type="button" className="link-btn fact-action" disabled={busy} onClick={() => void repinHostKey()}>{t('repinHostKey')}</button>
+            <button type="button" className="link-btn fact-action" disabled={busy} onClick={repinHostKey}>{t('repinHostKey')}</button>
           )}
         </div>
         <div>
@@ -769,10 +772,10 @@ export function MachineDetailView({ name, csrf, t }: { name: string; csrf: strin
                   <tbody>
                     {data.commands.map((c, idx) => (
                       <tr key={`${c.Href}-${idx}`}>
-                        <td className="cell-when"><Link href={c.Href}>{c.At}</Link></td>
-                        <td className="cell-nowrap">{c.Agent}</td>
-                        <td className="cell-text"><code>{c.Command}</code></td>
-                        <td className="cell-nowrap">
+                        <td className="cell-when" data-label={t('time')}><Link href={c.Href}>{c.At}</Link></td>
+                        <td className="cell-nowrap" data-label={t('who')}>{c.Agent}</td>
+                        <td className="cell-text" data-label={t('command')}><code>{c.Command}</code></td>
+                        <td className="cell-nowrap" data-label={t('result')}>
                           <Signal tone={c.Failed ? 'danger' : 'success'}>{c.Exit || '—'}</Signal>
                           {c.Took && <span className="row-sub">{c.Took}</span>}
                         </td>
@@ -805,18 +808,18 @@ export function MachineDetailView({ name, csrf, t }: { name: string; csrf: strin
                 <tbody>
                   {data.history.map(row => (
                     <tr key={row.version}>
-                      <td className="cell-nowrap">
+                      <td className="cell-nowrap cell-head">
                         <strong>{t('versionN').replace('{n}', String(row.version))}</strong>
                         {row.version === m.version && <span className="row-sub">{t('currentVersion')}</span>}
                       </td>
-                      <td className="cell-nowrap">{row.change}</td>
-                      <td className="cell-nowrap">
+                      <td className="cell-nowrap" data-label={t('whatChanged')}>{row.change}</td>
+                      <td className="cell-nowrap" data-label={t('who')}>
                         <strong>{actorName(row.who, t)}</strong>
                         <span className="row-sub">{row.time}</span>
                       </td>
-                      <td><code>{row.user}</code></td>
-                      <td>{row.critical ? t('yes') : t('no')}</td>
-                      <td className="cell-text">{row.note || '—'}</td>
+                      <td data-label={t('osUser')}><code>{row.user}</code></td>
+                      <td data-label={t('criticalMachineCol')}>{row.critical ? t('yes') : t('no')}</td>
+                      <td className="cell-text" data-label={t('note')}>{row.note || '—'}</td>
                       {data.canWrite && (
                         <td className="cell-actions">
                           {row.version < m.version && (
@@ -846,7 +849,7 @@ export function MachineDetailView({ name, csrf, t }: { name: string; csrf: strin
             <>
               <p className="field-help">{t('noOwnKey')}</p>
               <div className="modal-actions">
-                <Link className="button primary" href="/workspace/ssh-keys">{t('addSshKey')}</Link>
+                <Link className="button primary" href="/workspace/account#ssh-keys">{t('addSshKey')}</Link>
               </div>
             </>
           )}
@@ -907,6 +910,7 @@ export function MachineDetailView({ name, csrf, t }: { name: string; csrf: strin
           </div>
         </form>
       </Modal>
+      {confirmDialog}
     </div>
   )
 }
@@ -936,6 +940,7 @@ export function SessionDetailView({ id, csrf, t }: { id: string; csrf: string; t
   const [shareOpen, setShareOpen] = useState(false)
   const [sharedLink, setSharedLink] = useState<{ url: string; expires_at: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [confirm, confirmDialog] = useConfirm(t)
 
   if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
   const p = resource.data
@@ -1054,7 +1059,17 @@ export function SessionDetailView({ id, csrf, t }: { id: string; csrf: string; t
             <CopyBlock title={t('shareLink')} label={sharedLink.expires_at} code={sharedLink.url} copyLabel={t('copy')} copiedLabel={t('copied')} />
           )}
           <div className="modal-actions">
-            <button type="button" className="button danger" disabled={busy} onClick={() => void revokeShares()}>
+            <button
+              type="button"
+              className="button danger"
+              disabled={busy}
+              onClick={() => confirm({
+                title: t('confirmRevokeSharesTitle'),
+                consequence: t('confirmRevokeSharesText'),
+                confirmLabel: t('revokeShareLinks'),
+                run: revokeShares,
+              })}
+            >
               {t('revokeShareLinks')}
             </button>
             <button type="button" className="button primary" disabled={busy} onClick={() => void createShare()}>
@@ -1063,36 +1078,32 @@ export function SessionDetailView({ id, csrf, t }: { id: string; csrf: string; t
           </div>
         </div>
       </Modal>
+      {confirmDialog}
     </div>
   )
 }
 
-// ---- SSH keys: yours, your agents', and what makes ssh and machines trust Beacon
+// ---- Your own SSH keys: a section for My account (#ssh-keys). An agent's keys are on the agent's page,
+// and what makes ssh and machines trust Beacon is in Settings › SSH.
 
-// knownHostsLine is the line ~/.ssh/known_hosts needs for Beacon at address (host:port).
-function knownHostsLine(address: string, key: string): string {
-  const match = /^(.*):(\d+)$/.exec(address)
-  if (!match) return `${address} ${key}`
-  if (match[2] === '22') return `${match[1]} ${key}`
-  return `[${match[1]}]:${match[2]} ${key}`
+type PersonalKeysData = {
+  canAddPersonal: boolean
+  personalKeys: SSHKeyRow[]
+  jumpConfig: string
+  jumpConfigPath: string
 }
 
-export function SSHKeysView({ csrf, t }: { csrf: string; t: Label }) {
+export function PersonalSSHKeys({ csrf, t, id = 'ssh-keys' }: { csrf: string; t: Label; id?: string }) {
   const [rev, setRev] = useState(0)
-  const resource = useResource<SSHKeysData>('/ssh-keys', rev)
-
+  const resource = useResource<PersonalKeysData>('/ssh-keys', rev)
+  const [confirm, confirmDialog] = useConfirm(t)
   const [busy, setBusy] = useState(false)
   const [errMsg, setErrMsg] = useState('')
-  const [addModal, setAddModal] = useState<{ agent: string; key: string; comment: string } | null>(null)
+  const [addModal, setAddModal] = useState<{ key: string; comment: string } | null>(null)
 
   if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
   const data = resource.data
   if (!data) return <Loading t={t} />
-
-  function openAdd(agent: string) {
-    setErrMsg('')
-    setAddModal({ agent, key: '', comment: '' })
-  }
 
   async function submitAddKey(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -1100,7 +1111,7 @@ export function SSHKeysView({ csrf, t }: { csrf: string; t: Label }) {
     setBusy(true)
     setErrMsg('')
     try {
-      await mutate('POST', '/ssh-keys', csrf, { agent: addModal.agent, key: addModal.key.trim(), comment: addModal.comment.trim() })
+      await mutate('POST', '/ssh-keys', csrf, { agent: '', key: addModal.key.trim(), comment: addModal.comment.trim() })
       setAddModal(null)
       setRev(n => n + 1)
     } catch (err) {
@@ -1110,164 +1121,76 @@ export function SSHKeysView({ csrf, t }: { csrf: string; t: Label }) {
     }
   }
 
-  async function removeKey(fp: string, agent?: string) {
-    setBusy(true)
-    setErrMsg('')
-    try {
-      const qs = new URLSearchParams({ fingerprint: fp })
-      if (agent) qs.set('agent', agent)
-      await mutate('DELETE', `/ssh-keys?${qs.toString()}`, csrf)
+  const removeKey = (k: SSHKeyRow) => confirm({
+    title: t('confirmRemoveKeyTitle'),
+    consequence: t('confirmRemoveKeyText'),
+    confirmLabel: t('remove'),
+    run: async () => {
+      await mutate('DELETE', `/ssh-keys?${new URLSearchParams({ fingerprint: k.fingerprint }).toString()}`, csrf)
       setRev(n => n + 1)
-    } catch (err) {
-      setErrMsg(err instanceof APIError ? err.message : t('failed'))
-    } finally {
-      setBusy(false)
-    }
-  }
+    },
+  })
 
-  // With no key of one's own the empty list offers to add one; otherwise the heading does.
-  const canAddAny = data.canAddPersonal || data.agentChoices.length > 0
-  const offerInList = data.canAddPersonal && data.personalKeys.length === 0
+  const openAdd = () => { setErrMsg(''); setAddModal({ key: '', comment: '' }) }
 
   return (
-    <div className="page-stack">
-      <PageHeading
-        title={t('sshKeys')}
-        actions={canAddAny && !offerInList && (
-          <button type="button" className="button primary" onClick={() => openAdd(data.canAddPersonal ? '' : data.agentChoices[0] || '')}>
-            <Icon name="plus" size="xs" />
-            <span>{t('addSshKey')}</span>
-          </button>
+    <section className="page-section" id={id}>
+      <div className="section-heading">
+        <h2>{t('personalSshKeys')}</h2>
+        {data.canAddPersonal && (
+          <div className="row-btns">
+            <button type="button" className="button btn-sm" onClick={openAdd}>
+              <Icon name="plus" size="xs" />
+              <span>{t('addSshKey')}</span>
+            </button>
+          </div>
         )}
-      />
-
+      </div>
+      {data.personalKeys.length ? (
+        <div className="panel table-panel">
+          <div className="table-scroll">
+            <table className="resource-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t('fingerprint')}</th>
+                  <th scope="col">{t('note')}</th>
+                  <th scope="col">{t('added')}</th>
+                  <th scope="col" className="cell-actions"><span className="sr-only">{t('actions')}</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.personalKeys.map(k => (
+                  <tr key={k.fingerprint}>
+                    <td data-label={t('fingerprint')} className="cell-break"><code>{k.fingerprint}</code></td>
+                    <td data-label={t('note')}>{k.comment || '—'}</td>
+                    <td data-label={t('added')} className="cell-when">{k.added || '—'}</td>
+                    <td className="cell-actions">
+                      {k.canRemove && (
+                        <button type="button" className="button btn-sm danger" disabled={busy} onClick={() => removeKey(k)}>
+                          {t('remove')}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : <Empty icon="key-round">{t('personalKeysEmpty')}</Empty>}
       {errMsg && !addModal && <div className="operation-error" role="alert">{errMsg}</div>}
 
-      <Section title={t('personalSshKeys')}>
-        {data.personalKeys.length ? (
-          <div className="panel table-panel">
-            <div className="table-scroll">
-              <table className="resource-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{t('fingerprint')}</th>
-                    <th scope="col">{t('note')}</th>
-                    <th scope="col">{t('added')}</th>
-                    <th scope="col" className="cell-actions"><span className="sr-only">{t('actions')}</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.personalKeys.map(k => (
-                    <tr key={k.fingerprint}>
-                      <td><code>{k.fingerprint}</code></td>
-                      <td>{k.comment || '—'}</td>
-                      <td className="cell-when">{k.added || '—'}</td>
-                      <td className="cell-actions">
-                        {k.canRemove && (
-                          <button type="button" className="button btn-sm danger" disabled={busy} onClick={() => void removeKey(k.fingerprint)}>
-                            {t('remove')}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ) : (
-          <div className="empty-action">
-            <Empty icon="key-round">{t('personalKeysEmpty')}</Empty>
-            {offerInList && (
-              <button type="button" className="button primary" onClick={() => openAdd('')}>
-                <Icon name="plus" size="xs" />
-                <span>{t('addSshKey')}</span>
-              </button>
-            )}
-          </div>
-        )}
-      </Section>
-
-      <Section title={t('agentSshKeys')}>
-        {data.agentKeys.length ? (
-          <div className="panel table-panel">
-            <div className="table-scroll">
-              <table className="resource-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{t('agentWord')}</th>
-                    <th scope="col">{t('fingerprint')}</th>
-                    <th scope="col">{t('note')}</th>
-                    <th scope="col">{t('added')}</th>
-                    <th scope="col" className="cell-actions"><span className="sr-only">{t('actions')}</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.agentKeys.map(k => (
-                    <tr key={`${k.agent}-${k.fingerprint}`}>
-                      <td className="cell-nowrap">
-                        {k.agent ? <Link className="row-title" href={`/workspace/agents/${encodeURIComponent(k.agent)}`}>{k.agent}</Link> : <strong>{k.holder}</strong>}
-                        {k.owner && <span className="row-sub">{k.owner}</span>}
-                      </td>
-                      <td><code>{k.fingerprint}</code></td>
-                      <td>{k.comment || '—'}</td>
-                      <td className="cell-when">{k.added || '—'}</td>
-                      <td className="cell-actions">
-                        {k.canRemove && (
-                          <button type="button" className="button btn-sm danger" disabled={busy} onClick={() => void removeKey(k.fingerprint, k.agent)}>
-                            {t('remove')}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ) : <Empty icon="bot">{t('agentKeysEmpty')}</Empty>}
-      </Section>
-
-      {data.hostPublicKey && (
-        <Section
-          title={t('trustBeaconLocal')}
-          help={data.sshAddress
-            ? t('trustBeaconLocalHelp').replace('{address}', data.sshAddress)
-            : <>{t('sshAddressMissing')} <Link href="/workspace/settings#ssh">{t('settings')}</Link></>}
-        >
-          <CopyBlock
-            title={data.sshAddress ? '~/.ssh/known_hosts' : t('hostKey')}
-            label={data.hostKeyFP}
-            code={data.sshAddress ? knownHostsLine(data.sshAddress, data.hostPublicKey) : data.hostPublicKey}
-            copyLabel={t('copy')}
-            copiedLabel={t('copied')}
-          />
-        </Section>
-      )}
-
-      {data.caPublicKey && (
-        <Section title={t('trustBeaconMachines')} help={t('trustBeaconMachinesHelp')}>
-          <CopyBlock title="TrustedUserCAKeys" label={data.caKeyFP} code={data.caPublicKey} copyLabel={t('copy')} copiedLabel={t('copied')} />
-        </Section>
-      )}
-
       {data.jumpConfig && (
-        <Section title={t('localSshConfig')} help={t('localSshConfigHelp').replaceAll('{path}', data.jumpConfigPath)}>
+        <>
+          <p className="field-help">{t('localSshConfigHelp').replaceAll('{path}', data.jumpConfigPath)}</p>
           <CopyBlock title={data.jumpConfigPath} code={data.jumpConfig} copyLabel={t('copy')} copiedLabel={t('copied')} />
-        </Section>
+        </>
       )}
 
       <Modal open={!!addModal} title={t('addSshKey')} onClose={() => setAddModal(null)}>
         {addModal && (
           <form className="ws-form" onSubmit={e => void submitAddKey(e)}>
             {errMsg && <p className="operation-error" role="alert">{errMsg}</p>}
-            <label className="field">
-              <span>{t('keyFor')}</span>
-              <select value={addModal.agent} onChange={e => setAddModal({ ...addModal, agent: e.target.value })}>
-                {data.canAddPersonal && <option value="">{t('forMe')}</option>}
-                {data.agentChoices.map(ag => <option key={ag} value={ag}>{`${t('agentWord')} ${ag}`}</option>)}
-              </select>
-            </label>
             <label className="field">
               <span>{t('publicKey')}</span>
               <textarea
@@ -1291,6 +1214,8 @@ export function SSHKeysView({ csrf, t }: { csrf: string; t: Label }) {
           </form>
         )}
       </Modal>
-    </div>
+      {confirmDialog}
+    </section>
   )
 }
+

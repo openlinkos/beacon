@@ -6,11 +6,11 @@ import { mutate } from './api'
 import { AuditView, ChangesView, SettingsView } from './admin-view'
 import { Alerts, IncidentDetailView, IncidentsView, SilencesView } from './alerts'
 import { ApiPage, McpPage } from './capabilities-page'
-import { CommandPalette, Empty, Signal, useDetailCrumb } from './components'
+import { CommandPalette, PageHeading, Signal, useDetailCrumb } from './components'
 import { BeaconMark, Icon } from './icons'
 import { AccountView, AgentDetailView, AgentsView, CredentialsView, PeopleView, PersonView, TokensView } from './identity-view'
 import { Incident } from './incident'
-import { MachineDetailView, MachinesView, SessionDetailView, SessionsView, SSHKeysView } from './machines-view'
+import { MachineDetailView, MachinesView, SessionDetailView, SessionsView } from './machines-view'
 import { LocationsView, MonitorDetailView, MonitorsView } from './monitoring-view'
 import { base, Link, navigate, useLocation, workspaceHref } from './navigation'
 import { Overview } from './overview'
@@ -93,6 +93,7 @@ function Frame({
 
   let activeLabel = href === base + 'account' ? t('myAccount') : t('overview')
   let activePath = href === base + 'account' ? href : base
+  let activeGroup = ''
   for (const group of session.navigation) {
     for (const item of group.Items) {
       const path = workspaceHref(item.Href)
@@ -100,10 +101,12 @@ function Frame({
       if (isMatch) {
         activeLabel = item.Label
         activePath = path
+        activeGroup = group.Label
       }
     }
   }
-  // The top bar names the page once; a detail page adds where it sits: "Machines / edge-la".
+  // The page's heading names it; the top bar says where it sits: the sidebar group on a page of the
+  // sidebar ("Monitoring"), the way back on a detail page ("Machines / edge-la").
   const detail = useDetailCrumb()
   const initial = (session.name || 'B').trim().slice(0, 1).toUpperCase()
 
@@ -176,8 +179,8 @@ function Frame({
             <button
               type="button"
               className="lang-btn"
-              title={t('language')}
-              aria-label={t('language')}
+              title={t('myLanguage')}
+              aria-label={t('myLanguage')}
               onClick={onToggleLanguage}
             >
               {t('langSwitch')}
@@ -209,9 +212,9 @@ function Frame({
                 <span className="crumb-sep" aria-hidden="true">/</span>
                 <span className="crumb-current" aria-current="page">{detail.title}</span>
               </nav>
-            ) : (
-              <span className="topbar-crumb">{activeLabel}</span>
-            )}
+            ) : activeGroup ? (
+              <span className="topbar-crumb topbar-group">{activeGroup}</span>
+            ) : null}
             {session.sshPaused && (
               <Link href="/workspace/machines">
                 <Signal tone="danger">{t('sshPausedBanner')}</Signal>
@@ -301,7 +304,6 @@ function renderWorkspaceRoute(
     const sid = decodeURIComponent(route.slice('sessions/'.length))
     return <SessionDetailView key={session.language + sid} id={sid} csrf={session.csrf} t={t} />
   }
-  if (route === 'ssh-keys') return <SSHKeysView key={session.language} csrf={session.csrf} t={t} />
   if (route === 'members') return <PeopleView key={session.language} csrf={session.csrf} t={t} />
   if (route === 'agents') return <AgentsView key={session.language + search} query={search} csrf={session.csrf} t={t} />
   if (route.startsWith('agents/') || route.startsWith('members/agents/')) {
@@ -330,7 +332,21 @@ function renderWorkspaceRoute(
   }
   if (route === 'mcp') return <McpPage key={session.language} session={session} t={t} />
   if (route === 'api') return <ApiPage key={session.language} session={session} t={t} />
-  return <Empty icon="search">{t('noMatches')}</Empty>
+  return <NotFound t={t} />
+}
+
+// NotFound is an address the console has no page for: it says so inside the shell, with the way on.
+function NotFound({ t }: { t: Label }) {
+  return (
+    <div className="page-stack">
+      <PageHeading title={t('notFoundTitle')} />
+      <div className="empty empty-action not-found">
+        <Icon name="search" size="md" className="empty-icon" />
+        <span>{t('notFoundText')}</span>
+        <Link className="button" href={base}>{t('goToOverview')}</Link>
+      </div>
+    </div>
+  )
 }
 
 function legacyTarget(route: string, url: URL): string {
@@ -342,6 +358,8 @@ function legacyTarget(route: string, url: URL): string {
   const outcome = route === 'alerts' && tab === 'history' ? url.searchParams.get('outcome') : ''
   if (outcome) return '/workspace/incidents/' + encodeURIComponent(outcome)
   if (route.startsWith('incident-outcomes/')) return '/workspace/incidents/' + route.slice('incident-outcomes/'.length)
+  if (route === 'changes' && url.searchParams.get('view') === 'versions') return '/workspace/changes#versions'
+  if (route === 'settings' && url.hash === '#drill') return '/workspace/alerts'
   if (route === 'silences' && url.hash === '#maintenance') return '/workspace/maintenance'
   if (route === 'monitors' && url.hash === '#resources') return '/workspace/monitors?type=expiring'
   if (route === 'config' && url.hash === '#locations') return '/workspace/locations'
@@ -351,7 +369,8 @@ function legacyTarget(route: string, url: URL): string {
     capabilities: '/workspace/mcp',
     'incident-outcomes': '/workspace/incidents',
     'incident-episodes': '/workspace/incidents',
-    config: '/workspace/changes?view=versions',
+    config: '/workspace/changes#versions',
+    'ssh-keys': '/workspace/account#ssh-keys',
     hooks: '/workspace/settings#notify',
   }
   const tabs: Record<string, Record<string, string>> = {
@@ -359,7 +378,7 @@ function legacyTarget(route: string, url: URL): string {
     credentials: { vault: '/workspace/credentials', history: '/workspace/credentials' },
     alerts: { history: '/workspace/incidents', silences: '/workspace/silences' },
     'status-pages': { maintenance: '/workspace/maintenance' },
-    audit: { changes: '/workspace/changes', versions: '/workspace/changes?view=versions' },
+    audit: { changes: '/workspace/changes', versions: '/workspace/changes#versions' },
     monitors: {
       locations: '/workspace/locations',
       modules: '/workspace/settings#probing',
@@ -368,7 +387,7 @@ function legacyTarget(route: string, url: URL): string {
       heartbeats: '/workspace/monitors?type=heartbeats',
       resources: '/workspace/monitors?type=expiring',
     },
-    settings: { general: '/workspace/settings#general', routing: '/workspace/settings#notify', notify: '/workspace/settings#notify', storage: '/workspace/settings#storage', drill: '/workspace/settings#drill' },
+    settings: { general: '/workspace/settings#general', routing: '/workspace/settings#notify', notify: '/workspace/settings#notify', storage: '/workspace/settings#storage', drill: '/workspace/alerts' },
   }
   const found = paths[route] || (tab && tabs[route]?.[tab]) || ''
   return found && !found.includes('#') ? found + url.hash : found

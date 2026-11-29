@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Label, ListMeta, Tone } from './api'
 import { APIError, mutate } from './api'
-import { actorName, CopyBlock, Empty, ListFilters, Loading, Modal, PageHeading, PagerBar, Signal } from './components'
+import { actorName, CopyBlock, DurationInput, Empty, ListFilters, Loading, Modal, PageHeading, PagerBar, Signal, useConfirm } from './components'
 import { Icon } from './icons'
 import { ProbingSettings } from './monitoring-view'
-import { Link } from './navigation'
 import { useResource } from './resources'
 
 type AuditData = {
@@ -17,7 +16,9 @@ type AuditData = {
     action: string
     actionCode: string
     target: string
+    targetText?: string
     detail: string
+    detailSub?: string
   }[]
   list: ListMeta
 }
@@ -94,14 +95,21 @@ export function AuditView({ query, t }: { query: string; t: Label }) {
               <tbody>
                 {data.entries.map((row, idx) => (
                   <tr key={idx}>
-                    <td className="cell-when">{row.time}</td>
-                    <td className="cell-nowrap">
+                    <td className="cell-when" data-label={t('time')}>{row.time}</td>
+                    <td className="cell-nowrap" data-label={t('who')}>
                       <strong>{actorName(row.actor, t)}</strong>
                       {row.viaCode !== 'cli' && row.via && <span className="row-sub">{row.via}</span>}
                     </td>
-                    <td className="cell-nowrap">{row.action}</td>
-                    <td className="audit-target">{row.target ? <code title={row.target}>{row.target}</code> : '—'}</td>
-                    <td className="cell-text">{row.detail || '—'}</td>
+                    <td className="cell-nowrap cell-head">{row.action}</td>
+                    <td className="audit-target" data-label={t('target')}>
+                      {row.targetText
+                        ? <span title={row.target}>{row.targetText}</span>
+                        : row.target ? <code title={row.target}>{row.target}</code> : '—'}
+                    </td>
+                    <td className="cell-text" data-label={t('detail')}>
+                      {row.detail || (row.detailSub ? '' : '—')}
+                      {row.detailSub && <span className="row-sub scope-codes cell-break">{row.detailSub}</span>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -114,34 +122,38 @@ export function AuditView({ query, t }: { query: string; t: Label }) {
   )
 }
 
-// ---- Changes: deploy changes, and the configuration's versions as the second view of the same row
+// ---- Changes: deploys, then the monitoring configuration's versions, one section under the other
 
 export function ChangesView({ query, csrf, t }: { query: string; csrf: string; t: Label }) {
-  const view = new URLSearchParams(query).get('view') === 'versions' ? 'versions' : 'deploy'
-  const viewSwitch = (
-    <nav className="segmented-tabs" aria-label={t('changesNav')}>
-      <Link href="/workspace/changes" aria-current={view === 'deploy' ? 'page' : undefined}>{t('deployChanges')}</Link>
-      <Link href="/workspace/changes?view=versions" aria-current={view === 'versions' ? 'page' : undefined}>{t('configVersions')}</Link>
-    </nav>
-  )
+  // An address with #versions (or an old ?view=versions) opens at the versions.
+  useEffect(() => {
+    if (location.hash !== '#versions') return
+    const timer = window.setTimeout(() => document.getElementById('versions')?.scrollIntoView(), 300)
+    return () => window.clearTimeout(timer)
+  }, [])
   return (
     <div className="page-stack">
       <PageHeading title={t('changesNav')} />
-      {view === 'deploy'
-        ? <DeployChanges query={query} lead={viewSwitch} t={t} />
-        : <ConfigVersions csrf={csrf} lead={viewSwitch} t={t} />}
+      <section className="page-section" id="deploys" aria-labelledby="deploys-title">
+        <div className="section-heading"><h2 id="deploys-title">{t('deploysSection')}</h2></div>
+        <DeployChanges query={query} t={t} />
+      </section>
+      <section className="page-section" id="versions" aria-labelledby="versions-title">
+        <div className="section-heading"><h2 id="versions-title">{t('configVersionsSection')}</h2></div>
+        <ConfigVersions csrf={csrf} t={t} />
+      </section>
     </div>
   )
 }
 
-function DeployChanges({ query, lead, t }: { query: string; lead: ReactNode; t: Label }) {
+function DeployChanges({ query, t }: { query: string; t: Label }) {
   const resource = useResource<ChangesData>('/changes' + query)
   if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
   const data = resource.data
   if (!data) return <Loading t={t} />
   return (
     <>
-      <ListFilters list={data.list} t={t}>{lead}</ListFilters>
+      {(data.changes.length > 0 || data.list.On > 0) && <ListFilters list={data.list} t={t} />}
       {data.changes.length ? (
         <div className="panel table-panel">
           <div className="table-scroll">
@@ -158,13 +170,13 @@ function DeployChanges({ query, lead, t }: { query: string; lead: ReactNode; t: 
               <tbody>
                 {data.changes.map((c, idx) => (
                   <tr key={idx}>
-                    <td className="cell-when">{c.Time}</td>
-                    <td className="cell-nowrap"><strong>{c.Kind}</strong></td>
-                    <td className="cell-nowrap">{c.Service || c.Machine || '—'}</td>
-                    <td className="cell-text">
+                    <td className="cell-when" data-label={t('time')}>{c.Time}</td>
+                    <td className="cell-nowrap" data-label={t('kind')}><strong>{c.Kind}</strong></td>
+                    <td className="cell-nowrap" data-label={t('target')}>{c.Service || c.Machine || '—'}</td>
+                    <td className="cell-text cell-head">
                       {c.Href ? <a href={c.Href} target="_blank" rel="noopener">{c.Summary}</a> : c.Summary}
                     </td>
-                    <td className="cell-nowrap">
+                    <td className="cell-nowrap" data-label={t('source')}>
                       <code className="mono-chip">{c.Source}</code>
                       {c.PostedBy && c.PostedBy.toLowerCase() !== c.Source.toLowerCase() && (
                         <span className="row-sub">{actorName(c.PostedBy, t)}</span>
@@ -182,36 +194,29 @@ function DeployChanges({ query, lead, t }: { query: string; lead: ReactNode; t: 
   )
 }
 
-function ConfigVersions({ csrf, lead, t }: { csrf: string; lead: ReactNode; t: Label }) {
+function ConfigVersions({ csrf, t }: { csrf: string; t: Label }) {
   const [before, setBefore] = useState(0)
   const [rev, setRev] = useState(0)
   const resource = useResource<ConfigHistoryData>('/config/history' + (before ? `?before=${before}` : ''), rev)
   const [diffVersion, setDiffVersion] = useState(0)
   const diff = useResource<ConfigDiffData>(diffVersion > 0 ? `/config/history/${diffVersion}` : '/session', rev)
-  const [busy, setBusy] = useState(false)
-  const [errMsg, setErrMsg] = useState('')
+  const [confirm, confirmDialog] = useConfirm(t)
 
-  async function undo(version: number) {
-    if (!window.confirm(t('undoConfirm').replace('{n}', String(version)))) return
-    setBusy(true)
-    setErrMsg('')
-    try {
+  const undo = (version: number) => confirm({
+    title: t('confirmUndoTitle').replace('{n}', String(version)),
+    consequence: t('confirmUndoText'),
+    confirmLabel: t('undoChange'),
+    run: async () => {
       await mutate('POST', `/config/history/${version}/revert`, csrf, { note: `Revert #${version}` })
       setDiffVersion(0)
       setBefore(0)
       setRev(n => n + 1)
-    } catch (err) {
-      setErrMsg(err instanceof APIError ? err.message : t('failed'))
-    } finally {
-      setBusy(false)
-    }
-  }
+    },
+  })
 
   const data = resource.data
   return (
     <>
-      <div className="list-filters">{lead}</div>
-      {errMsg && <div className="operation-error" role="alert">{errMsg}</div>}
       {resource.error ? <Empty icon="triangle-alert">{t('loadError')}</Empty>
         : !data ? <Loading t={t} />
         : data.versions.length ? (
@@ -224,28 +229,24 @@ function ConfigVersions({ csrf, lead, t }: { csrf: string; lead: ReactNode; t: L
                     <th scope="col">{t('time')}</th>
                     <th scope="col">{t('who')}</th>
                     <th scope="col">{t('whatChanged')}</th>
-                    <th scope="col" className="cell-actions">{t('actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.versions.map(v => (
                     <tr key={v.version}>
-                      <td className="cell-nowrap"><strong>{t('versionN').replace('{n}', String(v.version))}</strong></td>
-                      <td className="cell-when">{v.time}</td>
-                      <td className="cell-nowrap">
+                      <td className="cell-nowrap cell-head">
+                        <button type="button" className="link-btn row-title" title={t('viewChange')} onClick={() => setDiffVersion(v.version)}>
+                          {t('versionN').replace('{n}', String(v.version))}
+                        </button>
+                      </td>
+                      <td className="cell-when" data-label={t('time')}>{v.time}</td>
+                      <td className="cell-nowrap" data-label={t('who')}>
                         <strong>{actorName(v.who, t)}</strong>
                         {v.via && !v.who.startsWith('cli:') && <span className="row-sub">{v.via}</span>}
                       </td>
-                      <td className="cell-text">
+                      <td className="cell-text" data-label={t('whatChanged')}>
                         <span>{v.action}{v.summary ? ` · ${v.summary}` : ''}</span>
                         {v.note && <span className="row-sub">{v.note}</span>}
-                      </td>
-                      <td className="cell-actions">
-                        <div className="row-btns">
-                          <button type="button" className="button btn-sm" onClick={() => setDiffVersion(v.version)}>
-                            {t('viewChange')}
-                          </button>
-                        </div>
                       </td>
                     </tr>
                   ))}
@@ -286,7 +287,7 @@ function ConfigVersions({ csrf, lead, t }: { csrf: string; lead: ReactNode; t: L
             ))}
             <div className="modal-actions">
               {diff.data.canRevert && (
-                <button type="button" className="button danger" disabled={busy} onClick={() => void undo(diffVersion)}>
+                <button type="button" className="button danger" onClick={() => undo(diffVersion)}>
                   {t('undoChange')}
                 </button>
               )}
@@ -295,6 +296,7 @@ function ConfigVersions({ csrf, lead, t }: { csrf: string; lead: ReactNode; t: L
           </div>
         ) : <Loading t={t} />}
       </Modal>
+      {confirmDialog}
     </>
   )
 }
@@ -373,6 +375,7 @@ type SettingsEnvelope = {
   view: {
     version: number
     settings: RuntimeSettings
+    ssh_identity?: { host_public_key?: string; host_key_fingerprint?: string; ca_public_key?: string; ca_key_fingerprint?: string }
     configured_secrets: {
       rules_token: boolean
       victoriametrics_password: boolean
@@ -391,9 +394,6 @@ type SettingsEnvelope = {
   }
   canWrite: boolean
   isOwner: boolean
-  drillActive: boolean
-  drillEnds: string
-  drillLast: { started?: string; until?: string; ended?: string }
 }
 
 const settingsSections = [
@@ -403,7 +403,6 @@ const settingsSections = [
   { id: 'storage', label: 'settingsStorage' },
   { id: 'security', label: 'settingsSecurity' },
   { id: 'probing', label: 'settingsProbing' },
-  { id: 'drill', label: 'settingsDrill' },
 ]
 
 const secretKeys = [
@@ -425,8 +424,12 @@ const secretKeys = [
   'healthchecks_bridge_url',
 ]
 
-function linesToArray(raw: string): string[] {
-  return raw.split('\n').map(s => s.trim()).filter(Boolean)
+// knownHostsLine is the line ~/.ssh/known_hosts needs for Beacon at address (host:port).
+function knownHostsLine(address: string, key: string): string {
+  const match = /^(.*):(\d+)$/.exec(address)
+  if (!match) return `${address} ${key}`
+  if (match[2] === '22') return `${match[1]} ${key}`
+  return `[${match[1]}]:${match[2]} ${key}`
 }
 
 function SettingsSection({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -522,13 +525,21 @@ export function SettingsView({
   const [toastMsg, setToastMsg] = useState('')
   const [active, pinActive] = useActiveSection(settingsSections.map(s => s.id), Boolean(draft))
   const arrived = useRef(false)
+  const keepDraft = useRef(false)
+  const [confirm, confirmDialog] = useConfirm(t)
+  const [listText, setListText] = useState<Record<string, string>>({})
 
   useEffect(() => {
     if (resource.data?.view?.settings) {
+      if (keepDraft.current) {
+        keepDraft.current = false
+        return
+      }
       setDraft(structuredClone(resource.data.view.settings))
       setSecrets({})
       setClearFlags({})
       setHookSecrets({})
+      setListText({})
     }
   }, [resource.data])
 
@@ -553,6 +564,7 @@ export function SettingsView({
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
     || Object.values(secrets).some(v => v.trim() !== '')
     || Object.values(clearFlags).some(Boolean)
+    || Object.keys(hookSecrets).length > 0
 
   function secretValue(key: string): string | undefined {
     if (clearFlags[key]) return ''
@@ -564,6 +576,8 @@ export function SettingsView({
     setDraft(structuredClone(saved))
     setSecrets({})
     setClearFlags({})
+    setHookSecrets({})
+    setListText({})
     setErrMsg('')
   }
 
@@ -595,47 +609,62 @@ export function SettingsView({
     }
   }
 
-  async function rotateRules() {
-    setBusy(true)
-    setErrMsg('')
-    try {
+  // Rotating the rules token is the one thing here that acts at once, so it asks first. Fields being
+  // edited stay as they are: they still wait for the save bar.
+  const rotateRules = () => confirm({
+    title: t('confirmRotateRulesTitle'),
+    consequence: t('confirmRotateRulesText'),
+    confirmLabel: t('rotateRulesToken'),
+    run: async () => {
       const res = await mutate<{ rules_token: string }>('POST', '/settings/rules-token', csrf)
       setRotatedToken(res.rules_token)
+      keepDraft.current = true
       setRev(n => n + 1)
-    } catch (err) {
-      setErrMsg(err instanceof APIError ? err.message : t('failed'))
-    } finally {
-      setBusy(false)
-    }
+    },
+  })
+
+  // Each field has its label and, where the label alone may not say enough, one line of help under it.
+  function fieldHelp(text?: string) {
+    return text ? <small className="field-help">{text}</small> : null
   }
 
-  async function triggerDrill(duration: string) {
-    setBusy(true)
-    setErrMsg('')
-    try {
-      await mutate('POST', '/drill', csrf, { duration })
-      setRev(n => n + 1)
-    } catch (err) {
-      setErrMsg(err instanceof APIError ? err.message : t('failed'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  function textField(label: string, value: string, change: (v: string) => void, placeholder = '', type = 'text') {
+  function textField(label: string, value: string, change: (v: string) => void, placeholder = '', type = 'text', hint?: string) {
     return (
       <label className="field">
         <span>{label}</span>
         <input type={type} disabled={!canWrite} value={value} onChange={e => change(e.target.value)} placeholder={placeholder} />
+        {fieldHelp(hint)}
       </label>
     )
   }
 
-  function linesField(label: string, value: string[], change: (v: string[]) => void, placeholder: string, rows = 3) {
+  function durationField(id: string, label: string, value: string, change: (v: string) => void, hint?: string) {
     return (
       <label className="field">
         <span>{label}</span>
-        <textarea rows={rows} disabled={!canWrite} value={(value || []).join('\n')} onChange={e => change(linesToArray(e.target.value))} placeholder={placeholder} />
+        <DurationInput id={`setting-${id}`} value={value} onChange={change} disabled={!canWrite} t={t} />
+        {fieldHelp(hint)}
+      </label>
+    )
+  }
+
+  // A list is edited as text (one item per line, or separated by commas); what is typed stays as typed,
+  // so a new line or a comma can be added, and the list it makes goes into the draft.
+  function listField(id: string, label: string, value: string[], change: (v: string[]) => void, placeholder: string, opts: { rows?: number; commas?: boolean; hint?: string } = {}) {
+    const sep = opts.commas ? ', ' : '\n'
+    const shown = listText[id] ?? (value || []).join(sep)
+    const parse = (raw: string) => (opts.commas ? raw.split(',') : raw.split('\n')).map(s => s.trim()).filter(Boolean)
+    const onChange = (raw: string) => {
+      setListText({ ...listText, [id]: raw })
+      change(parse(raw))
+    }
+    return (
+      <label className="field">
+        <span>{label}</span>
+        {opts.commas
+          ? <input disabled={!canWrite} value={shown} onChange={e => onChange(e.target.value)} placeholder={placeholder} />
+          : <textarea rows={opts.rows || 3} disabled={!canWrite} value={shown} onChange={e => onChange(e.target.value)} placeholder={placeholder} />}
+        {fieldHelp(opts.hint)}
       </label>
     )
   }
@@ -707,17 +736,18 @@ export function SettingsView({
                 {textField(t('publicUrl'), d.public_url, v => setDraft({ ...d, public_url: v }), 'https://beacon.example.com', 'url')}
                 <div className="form-grid">
                   <label className="field">
-                    <span>{t('language')}</span>
+                    <span>{t('defaultLanguage')}</span>
                     <select disabled={!canWrite} value={d.language} onChange={e => setDraft({ ...d, language: e.target.value })}>
                       <option value="zh">{t('langZh')}</option>
                       <option value="en">{t('langEn')}</option>
                     </select>
+                    {fieldHelp(t('defaultLanguageHelp'))}
                   </label>
-                  {textField(t('timezone'), d.timezone, v => setDraft({ ...d, timezone: v }), 'Asia/Shanghai')}
+                  {textField(t('timezone'), d.timezone, v => setDraft({ ...d, timezone: v }), 'Asia/Shanghai', 'text', t('timezoneHelp'))}
                 </div>
                 <div className="form-grid">
                   {textField(t('siteTitle'), d.branding.title, v => setDraft({ ...d, branding: { ...d.branding, title: v } }), 'Beacon')}
-                  {textField(t('shareLinkLifetime'), d.pages.link_ttl, v => setDraft({ ...d, pages: { ...d.pages, link_ttl: v } }), '720h')}
+                  {durationField('link-ttl', t('shareLinkLifetime'), d.pages.link_ttl, v => setDraft({ ...d, pages: { ...d.pages, link_ttl: v } }), t('shareLinkLifetimeHelp'))}
                 </div>
                 <label className="choice">
                   <input
@@ -736,21 +766,18 @@ export function SettingsView({
             <SettingsCard title={t('grouping')}>
               <div className="ws-form">
                 <div className="form-grid">
-                  {textField(t('groupBy'), (d.routing.group_by || []).join(', '), v => setDraft({
-                    ...d,
-                    routing: { ...d.routing, group_by: v.split(',').map(s => s.trim()).filter(Boolean) },
-                  }))}
-                  {textField(t('ackLifetime'), d.ack_ttl, v => setDraft({ ...d, ack_ttl: v }), '4h')}
+                  {listField('group-by', t('groupBy'), d.routing.group_by, v => setDraft({ ...d, routing: { ...d.routing, group_by: v } }), 'alertname, service', { commas: true, hint: t('groupByHelp') })}
+                  {durationField('ack-ttl', t('ackLifetime'), d.ack_ttl, v => setDraft({ ...d, ack_ttl: v }), t('ackLifetimeHelp'))}
                 </div>
                 <div className="form-grid form-grid-3">
-                  {textField(t('groupWait'), d.routing.group_wait, v => setDraft({ ...d, routing: { ...d.routing, group_wait: v } }), '30s')}
-                  {textField(t('groupInterval'), d.routing.group_interval, v => setDraft({ ...d, routing: { ...d.routing, group_interval: v } }), '2m')}
-                  {textField(t('resolveTimeout'), d.routing.resolve_timeout, v => setDraft({ ...d, routing: { ...d.routing, resolve_timeout: v } }), '5m')}
+                  {durationField('group-wait', t('groupWait'), d.routing.group_wait, v => setDraft({ ...d, routing: { ...d.routing, group_wait: v } }), t('groupWaitHelp'))}
+                  {durationField('group-interval', t('groupInterval'), d.routing.group_interval, v => setDraft({ ...d, routing: { ...d.routing, group_interval: v } }), t('groupIntervalHelp'))}
+                  {durationField('resolve-timeout', t('resolveTimeout'), d.routing.resolve_timeout, v => setDraft({ ...d, routing: { ...d.routing, resolve_timeout: v } }), t('resolveTimeoutHelp'))}
                 </div>
               </div>
             </SettingsCard>
 
-            <SettingsCard title={t('escalation')} flush>
+            <SettingsCard title={t('escalation')} help={t('escalationHelp')} flush>
               <div className="table-scroll">
                 <table className="resource-table settings-table">
                   <thead>
@@ -768,8 +795,8 @@ export function SettingsView({
                       const update = (patch: Partial<EscalationPolicy>) => setDraft({ ...d, escalation: { ...d.escalation, [sev]: { ...pol, ...patch } } })
                       return (
                         <tr key={sev}>
-                          <td><strong>{severityText(sev)}</strong></td>
-                          <td>
+                          <td className="cell-head"><strong>{severityText(sev)}</strong></td>
+                          <td data-label={t('primaryChannel')}>
                             <select aria-label={t('primaryChannel')} disabled={!canWrite} value={pol.channel} onChange={e => update({ channel: e.target.value })}>
                               <option value="none">{t('channelNone')}</option>
                               <option value="app">{t('feishuApp')}</option>
@@ -778,9 +805,9 @@ export function SettingsView({
                               <option value="notification_webhook">{t('signedWebhook')}</option>
                             </select>
                           </td>
-                          <td><input aria-label={t('feishuBuzzDelay')} disabled={!canWrite} value={pol.buzz} onChange={e => update({ buzz: e.target.value })} placeholder="0s" /></td>
-                          <td><input aria-label={t('pushoverDelay')} disabled={!canWrite} value={pol.pushover} onChange={e => update({ pushover: e.target.value })} placeholder="0s" /></td>
-                          <td><input aria-label={t('barkDelay')} disabled={!canWrite} value={pol.bark} onChange={e => update({ bark: e.target.value })} placeholder="0s" /></td>
+                          <td data-label={t('feishuBuzzDelay')}><DurationInput label={t('feishuBuzzDelay')} disabled={!canWrite} value={pol.buzz} onChange={v => update({ buzz: v })} t={t} /></td>
+                          <td data-label={t('pushoverDelay')}><DurationInput label={t('pushoverDelay')} disabled={!canWrite} value={pol.pushover} onChange={v => update({ pushover: v })} t={t} /></td>
+                          <td data-label={t('barkDelay')}><DurationInput label={t('barkDelay')} disabled={!canWrite} value={pol.bark} onChange={v => update({ bark: v })} t={t} /></td>
                         </tr>
                       )
                     })}
@@ -884,10 +911,10 @@ export function SettingsView({
                     <tbody>
                       {d.agents.map((hk, idx) => (
                         <tr key={hk.name}>
-                          <td><strong>{hk.name}</strong></td>
-                          <td className="cell-nowrap">{hk.kind === 'github' ? t('hookKindGithub') : t('hookKindWebhook')}</td>
-                          <td className="cell-text"><code>{hk.kind === 'github' ? `${hk.repository} · ${hk.workflow}` : hk.url}</code></td>
-                          <td className="cell-nowrap">{(hk.severities || []).map(severityText).join(', ')}</td>
+                          <td className="cell-head"><strong>{hk.name}</strong></td>
+                          <td className="cell-nowrap" data-label={t('kind')}>{hk.kind === 'github' ? t('hookKindGithub') : t('hookKindWebhook')}</td>
+                          <td className="cell-text cell-break" data-label={t('target')}><code>{hk.kind === 'github' ? `${hk.repository} · ${hk.workflow}` : hk.url}</code></td>
+                          <td className="cell-nowrap" data-label={t('severity')}>{(hk.severities || []).map(severityText).join(', ')}</td>
                           {canWrite && (
                             <td className="cell-actions">
                               <div className="row-btns">
@@ -910,7 +937,6 @@ export function SettingsView({
                                   onClick={() => {
                                     const nextHooks = d.agents.filter((_, i) => i !== idx)
                                     setDraft({ ...d, agents: nextHooks })
-                                    void saveAll({ ...d, agents: nextHooks })
                                   }}
                                 >
                                   {t('delete')}
@@ -945,12 +971,41 @@ export function SettingsView({
             <SettingsCard>
               <div className="ws-form">
                 <div className="form-grid">
-                  {textField(t('sshPublicAddress'), d.ssh.public_address, v => setDraft({ ...d, ssh: { ...d.ssh, public_address: v } }), 'ssh.example.com:17002')}
-                  {textField(t('sshRetention'), d.ssh.keep, v => setDraft({ ...d, ssh: { ...d.ssh, keep: v } }), '4320h')}
+                  {textField(t('sshPublicAddress'), d.ssh.public_address, v => setDraft({ ...d, ssh: { ...d.ssh, public_address: v } }), 'ssh.example.com:17002', 'text', t('sshPublicAddressHelp'))}
+                  {durationField('ssh-keep', t('sshRetention'), d.ssh.keep, v => setDraft({ ...d, ssh: { ...d.ssh, keep: v } }), t('sshRetentionHelp'))}
                 </div>
-                {linesField(t('sshSourceCidrs'), d.ssh.source_addresses, v => setDraft({ ...d, ssh: { ...d.ssh, source_addresses: v } }), '203.0.113.0/24', 2)}
+                {listField('ssh-sources', t('sshSourceCidrs'), d.ssh.source_addresses, v => setDraft({ ...d, ssh: { ...d.ssh, source_addresses: v } }), '203.0.113.0/24', { rows: 2, hint: t('sshSourceCidrsHelp') })}
               </div>
             </SettingsCard>
+            {env.view.ssh_identity?.host_public_key && (
+              <SettingsCard
+                title={t('trustBeaconLocal')}
+                help={saved.ssh.public_address
+                  ? t('trustBeaconLocalHelp').replace('{address}', saved.ssh.public_address)
+                  : t('sshAddressMissingHere')}
+              >
+                <CopyBlock
+                  title={saved.ssh.public_address ? '~/.ssh/known_hosts' : t('hostKey')}
+                  label={env.view.ssh_identity.host_key_fingerprint}
+                  code={saved.ssh.public_address
+                    ? knownHostsLine(saved.ssh.public_address, env.view.ssh_identity.host_public_key)
+                    : env.view.ssh_identity.host_public_key}
+                  copyLabel={t('copy')}
+                  copiedLabel={t('copied')}
+                />
+              </SettingsCard>
+            )}
+            {env.view.ssh_identity?.ca_public_key && (
+              <SettingsCard title={t('trustBeaconMachines')} help={t('trustBeaconMachinesHelp')}>
+                <CopyBlock
+                  title="TrustedUserCAKeys"
+                  label={env.view.ssh_identity.ca_key_fingerprint}
+                  code={env.view.ssh_identity.ca_public_key}
+                  copyLabel={t('copy')}
+                  copiedLabel={t('copied')}
+                />
+              </SettingsCard>
+            )}
           </SettingsSection>
 
           <SettingsSection id="storage" title={t('settingsStorage')}>
@@ -988,12 +1043,12 @@ export function SettingsView({
             <SettingsCard title={t('retention')}>
               <div className="ws-form">
                 <div className="form-grid">
-                  {textField(t('auditRetention'), d.storage.audit.retention, v => setDraft({ ...d, storage: { ...d.storage, audit: { ...d.storage.audit, retention: v } } }), '8760h')}
-                  {textField(t('checkpointInterval'), d.storage.audit.checkpoint_interval, v => setDraft({ ...d, storage: { ...d.storage, audit: { ...d.storage.audit, checkpoint_interval: v } } }), '24h')}
+                  {durationField('audit-retention', t('auditRetention'), d.storage.audit.retention, v => setDraft({ ...d, storage: { ...d.storage, audit: { ...d.storage.audit, retention: v } } }), t('auditRetentionHelp'))}
+                  {durationField('checkpoint', t('checkpointInterval'), d.storage.audit.checkpoint_interval, v => setDraft({ ...d, storage: { ...d.storage, audit: { ...d.storage.audit, checkpoint_interval: v } } }), t('checkpointIntervalHelp'))}
                 </div>
                 <div className="form-grid">
-                  {textField(t('incidentRetention'), d.storage.incident_retention, v => setDraft({ ...d, storage: { ...d.storage, incident_retention: v } }), '4320h')}
-                  {textField(t('changesRetention'), d.changes.keep, v => setDraft({ ...d, changes: { keep: v } }), '720h')}
+                  {durationField('incident-retention', t('incidentRetention'), d.storage.incident_retention, v => setDraft({ ...d, storage: { ...d.storage, incident_retention: v } }))}
+                  {durationField('changes-retention', t('changesRetention'), d.changes.keep, v => setDraft({ ...d, changes: { keep: v } }))}
                 </div>
               </div>
             </SettingsCard>
@@ -1002,24 +1057,27 @@ export function SettingsView({
           <SettingsSection id="security" title={t('settingsSecurity')}>
             <SettingsCard>
               <div className="ws-form">
-                {linesField(t('trustedProxies'), d.trusted_proxies, v => setDraft({ ...d, trusted_proxies: v }), '10.0.0.0/8')}
-                {linesField(t('allowedHosts'), d.credentials.allowed_hosts, v => setDraft({ ...d, credentials: { allowed_hosts: v } }), 'api.example.com', 2)}
-                <label className="choice">
-                  <input
-                    type="checkbox"
-                    disabled={!canWrite}
-                    checked={d.oauth.client_id_documents !== false}
-                    onChange={e => setDraft({ ...d, oauth: { ...d.oauth, client_id_documents: e.target.checked } })}
-                  />
-                  <span>{t('oauthClientDocs')}</span>
-                </label>
+                {listField('proxies', t('trustedProxies'), d.trusted_proxies, v => setDraft({ ...d, trusted_proxies: v }), '10.0.0.0/8', { hint: t('trustedProxiesHelp') })}
+                {listField('allowed-hosts', t('allowedHosts'), d.credentials.allowed_hosts, v => setDraft({ ...d, credentials: { allowed_hosts: v } }), 'api.example.com', { rows: 2, hint: t('allowedHostsHelp') })}
+                <div className="field">
+                  <label className="choice">
+                    <input
+                      type="checkbox"
+                      disabled={!canWrite}
+                      checked={d.oauth.client_id_documents !== false}
+                      onChange={e => setDraft({ ...d, oauth: { ...d.oauth, client_id_documents: e.target.checked } })}
+                    />
+                    <span>{t('oauthClientDocs')}</span>
+                  </label>
+                  {fieldHelp(t('oauthClientDocsHelp'))}
+                </div>
               </div>
             </SettingsCard>
             <SettingsCard
               title={t('ruleEngineToken')}
               help={t('rulesTokenHelp')}
               aside={env.isOwner && (
-                <button type="button" className="button btn-sm" disabled={busy} onClick={() => void rotateRules()}>
+                <button type="button" className="button btn-sm" disabled={busy} onClick={rotateRules}>
                   <Icon name="refresh-cw" size="xs" />
                   <span>{t('rotateRulesToken')}</span>
                 </button>
@@ -1033,41 +1091,6 @@ export function SettingsView({
 
           <SettingsSection id="probing" title={t('settingsProbing')}>
             <ProbingSettings csrf={csrf} t={t} />
-          </SettingsSection>
-
-          <SettingsSection id="drill" title={t('settingsDrill')}>
-            <SettingsCard help={t('drillHelp')}>
-              <div className="drill-row">
-                <Signal tone={env.drillActive ? 'warning' : ''} pulse={env.drillActive}>
-                  {env.drillActive ? `${t('drillActive')} · ${t('endsAt')} ${env.drillEnds}` : t('drillIdle')}
-                </Signal>
-                {env.isOwner && (
-                  <div className="row-btns">
-                    {env.drillActive ? (
-                      <button type="button" className="button danger" disabled={busy} onClick={() => void triggerDrill('off')}>
-                        {t('stopDrill')}
-                      </button>
-                    ) : (
-                      <>
-                        <button type="button" className="button primary" disabled={busy} onClick={() => void triggerDrill('5m')}>
-                          {t('drill5')}
-                        </button>
-                        <button type="button" className="button" disabled={busy} onClick={() => void triggerDrill('15m')}>
-                          {t('drill15')}
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-              {env.drillLast?.started && (
-                <dl className="facts facts-3 drill-facts">
-                  <div><dt>{t('lastDrill')}</dt><dd>{env.drillLast.started}</dd></div>
-                  {env.drillLast.until && <div><dt>{t('endsAt')}</dt><dd>{env.drillLast.until}</dd></div>}
-                  {env.drillLast.ended && <div><dt>{t('endedAt')}</dt><dd>{env.drillLast.ended}</dd></div>}
-                </dl>
-              )}
-            </SettingsCard>
           </SettingsSection>
 
           {canWrite && dirty && (
@@ -1110,7 +1133,6 @@ export function SettingsView({
               setDraft({ ...d, agents: nextAgents })
               setHookSecrets(nextHookSec)
               setHookModal(null)
-              void saveAll({ ...d, agents: nextAgents }, nextHookSec)
             }}
           >
             <div className="form-grid">
@@ -1232,13 +1254,15 @@ export function SettingsView({
               />
               <span>{t('sendResolved')}</span>
             </label>
+            <p className="field-help">{t('wakeDoneHelp')}</p>
             <div className="modal-actions">
               <button type="button" className="button" onClick={() => setHookModal(null)}>{t('cancel')}</button>
-              <button type="submit" className="button primary" disabled={busy}>{t('save')}</button>
+              <button type="submit" className="button primary">{t('done')}</button>
             </div>
           </form>
         )}
       </Modal>
+      {confirmDialog}
 
       <Modal open={!!rotatedToken} title={t('ruleEngineToken')} wide onClose={() => setRotatedToken('')}>
         <div className="ws-form">
