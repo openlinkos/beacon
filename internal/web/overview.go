@@ -512,7 +512,7 @@ func (s *Server) overviewData(r *http.Request, v *viewer) overviewPage {
 	}
 	for _, c := range s.Store.Changes(store.ChangeFilter{Limit: 5}) {
 		about := strings.TrimSpace(c.Service + " " + c.Machine)
-		p.Changes = append(p.Changes, feedItem{Icon: "history", Title: c.Summary, Sub: about, Badge: c.Source, When: s.ago(c.Time)})
+		p.Changes = append(p.Changes, feedItem{Icon: "history", Title: s.changeSummaryText(c), Sub: about, Badge: c.Source, When: s.ago(c.Time)})
 	}
 	p.Pages = s.pageFeed(r)
 	p.Coming = s.coming()

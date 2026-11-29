@@ -472,7 +472,7 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, tl bridge.Timeli
 		if c.Machine != "" {
 			about = strings.TrimPrefix(about+" "+c.Machine, " ")
 		}
-		p.Changes = append(p.Changes, changeRow{At: s.clock(c.Time), Source: c.Source, Kind: s.changeKindText(c.Kind), Summary: c.Summary, About: about, Href: external(c.URL)})
+		p.Changes = append(p.Changes, changeRow{At: s.clock(c.Time), Source: c.Source, Kind: s.changeKindText(c.Kind), Summary: s.changeSummaryText(c.Change), About: about, Href: external(c.URL)})
 	}
 	if s.SSH != nil {
 		if t := s.SSH.PausedSince(); !t.IsZero() {
@@ -695,7 +695,7 @@ func (s *Server) events(tl bridge.Timeline, a access, l labels, selectedProbe st
 			row.Anchor = "probe-" + e.ID
 			row.Probe = s.probeEvent(e, l, e.ID == selectedProbe, firing)
 		case "change":
-			row.Text, row.Detail = s.t("Change by %s", e.By), e.Text
+			row.Text, row.Detail = s.t("Change by %s", e.By), s.changeSummaryText(store.Change{Source: e.By, Kind: e.Type, Summary: e.Text})
 			if e.Type != "" {
 				row.Text = s.t("Change by %s (%s)", e.By, s.changeKindText(e.Type))
 			}

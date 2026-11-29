@@ -575,7 +575,7 @@ func (s *Server) workspaceOverview(w http.ResponseWriter, r *http.Request, v *vi
 	var changes []feedItem
 	for _, c := range s.Store.Changes(store.ChangeFilter{Limit: 6}) {
 		about := strings.TrimSpace(c.Service + " " + c.Machine)
-		changes = append(changes, feedItem{Icon: "history", Title: c.Summary, Sub: about, Badge: c.Source, When: s.ago(c.Time)})
+		changes = append(changes, feedItem{Icon: "history", Title: s.changeSummaryText(c), Sub: about, Badge: c.Source, When: s.ago(c.Time)})
 	}
 
 	// Planned maintenance and expiring resources are different things, shown apart.
