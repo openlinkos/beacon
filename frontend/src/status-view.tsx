@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import type { Label, Tone } from './api'
 import { APIError, mutate } from './api'
-import { Empty, Loading, Modal, PageHeading, Signal } from './components'
+import { Empty, Loading, Modal, PageHeading, Signal, useConfirm } from './components'
 import { Icon } from './icons'
 import { Link, navigate } from './navigation'
 import { useResource } from './resources'
@@ -97,12 +97,16 @@ function defaultMaintWindow(): { starts: string; ends: string } {
   return { starts: fmt(start), ends: fmt(end) }
 }
 
-function EmptyWithAction({ icon, text, action }: { icon: string; text: string; action?: ReactNode }) {
+// EmptyState says what a list is for and, when the viewer may add one, repeats the header's add action
+// as a link.
+function EmptyState({ icon, text, actionLabel, onAction }: { icon: string; text: string; actionLabel?: string; onAction?: () => void }) {
   return (
-    <div className="empty empty-action">
+    <div className="empty">
       <Icon name={icon} size="md" className="empty-icon" />
       <span>{text}</span>
-      {action}
+      {actionLabel && onAction && (
+        <button type="button" className="link-btn empty-link" onClick={onAction}>{actionLabel}</button>
+      )}
     </div>
   )
 }
@@ -153,22 +157,20 @@ export function StatusPagesView({ csrf, t }: { csrf: string; t: Label }) {
     }
   }
 
+  function openCreate() {
+    setErrMsg('')
+    setPageModal({
+      name: 'public',
+      title: '',
+      publicUrl: '',
+      compName: 'api',
+      compTitle: 'API',
+      compService: data?.availableServices[0] || '',
+    })
+  }
+
   const create = data.canWrite ? (
-    <button
-      type="button"
-      className="button primary"
-      onClick={() => {
-        setErrMsg('')
-        setPageModal({
-          name: 'public',
-          title: '',
-          publicUrl: '',
-          compName: 'api',
-          compTitle: 'API',
-          compService: data.availableServices[0] || '',
-        })
-      }}
-    >
+    <button type="button" className="button primary" onClick={openCreate}>
       <Icon name="plus" size="xs" />
       <span>{t('createStatusPageAction')}</span>
     </button>
@@ -176,7 +178,7 @@ export function StatusPagesView({ csrf, t }: { csrf: string; t: Label }) {
 
   return (
     <div className="page-stack">
-      <PageHeading title={t('statusPages')} actions={data.pages.length ? create : undefined} />
+      <PageHeading title={t('statusPages')} actions={create} />
 
       {errMsg && !pageModal && <div className="operation-error" role="alert">{errMsg}</div>}
 
@@ -202,10 +204,10 @@ export function StatusPagesView({ csrf, t }: { csrf: string; t: Label }) {
                       </Link>
                       <span className="row-sub mono-text">{pg.name}</span>
                     </td>
-                    <td><Signal tone={pg.tone}>{pg.state}</Signal></td>
-                    <td>{pg.components}</td>
-                    <td>{pg.incidents}</td>
-                    <td>
+                    <td data-label={t('state')}><Signal tone={pg.tone}>{pg.state}</Signal></td>
+                    <td data-label={t('components')}>{pg.components}</td>
+                    <td data-label={t('openIncidents')}>{pg.incidents}</td>
+                    <td data-label={t('publicUrl')}>
                       <a href={pg.publicPath} target="_blank" rel="noopener" className="text-action">
                         <span>{pg.url || pg.publicPath}</span>
                         <Icon name="external-link" size="xs" />
@@ -217,7 +219,7 @@ export function StatusPagesView({ csrf, t }: { csrf: string; t: Label }) {
             </table>
           </div>
         </div>
-      ) : <EmptyWithAction icon="globe" text={t('noStatusPagesYet')} action={create} />}
+      ) : <EmptyState icon="globe" text={t('noStatusPagesYet')} actionLabel={data.canWrite ? t('createStatusPageAction') : undefined} onAction={openCreate} />}
 
       <Modal open={!!pageModal} title={t('createStatusPageAction')} onClose={() => setPageModal(null)}>
         {pageModal && (
@@ -299,6 +301,7 @@ export function MaintenanceView({ csrf, t }: { csrf: string; t: Label }) {
   const [busy, setBusy] = useState(false)
   const [errMsg, setErrMsg] = useState('')
   const [maintModal, setMaintModal] = useState<{ title: string; description: string; services: string[]; starts: string; ends: string } | null>(null)
+  const [confirm, confirmDialog] = useConfirm(t)
 
   if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
   const data = resource.data
@@ -326,29 +329,28 @@ export function MaintenanceView({ csrf, t }: { csrf: string; t: Label }) {
     }
   }
 
-  async function endMaint(id: string) {
-    setBusy(true)
+  // Ending a window in progress, or cancelling one not yet started, is asked first: alerts change at once.
+  function endMaint(m: MaintenanceItem) {
+    const upcoming = new Date(m.startsIso) > new Date()
+    confirm({
+      title: (upcoming ? t('cancelMaintenanceTitle') : t('endMaintenanceTitle')).replace('{name}', m.title),
+      consequence: upcoming ? t('cancelMaintenanceConfirm') : t('endMaintenanceConfirm'),
+      confirmLabel: upcoming ? t('cancelMaintenance') : t('endNow'),
+      run: async () => {
+        await mutate('DELETE', `/maintenance/${encodeURIComponent(m.id)}`, csrf)
+        setRev(n => n + 1)
+      },
+    })
+  }
+
+  function openSchedule() {
     setErrMsg('')
-    try {
-      await mutate('DELETE', `/maintenance/${encodeURIComponent(id)}`, csrf)
-      setRev(n => n + 1)
-    } catch (err) {
-      setErrMsg(err instanceof APIError ? err.message : t('failed'))
-    } finally {
-      setBusy(false)
-    }
+    const win = defaultMaintWindow()
+    setMaintModal({ title: '', description: '', services: data?.availableServices.slice(0, 1) || [], starts: win.starts, ends: win.ends })
   }
 
   const schedule = data.canMaintain ? (
-    <button
-      type="button"
-      className="button primary"
-      onClick={() => {
-        setErrMsg('')
-        const win = defaultMaintWindow()
-        setMaintModal({ title: '', description: '', services: data.availableServices.slice(0, 1), starts: win.starts, ends: win.ends })
-      }}
-    >
+    <button type="button" className="button primary" onClick={openSchedule}>
       <Icon name="plus" size="xs" />
       <span>{t('scheduleMaintenanceAction')}</span>
     </button>
@@ -356,7 +358,7 @@ export function MaintenanceView({ csrf, t }: { csrf: string; t: Label }) {
 
   return (
     <div className="page-stack">
-      <PageHeading title={t('maintenance')} actions={data.maintenance.length ? schedule : undefined} />
+      <PageHeading title={t('maintenance')} actions={schedule} />
 
       {errMsg && !maintModal && <div className="operation-error" role="alert">{errMsg}</div>}
 
@@ -371,7 +373,7 @@ export function MaintenanceView({ csrf, t }: { csrf: string; t: Label }) {
                   <th scope="col">{t('affectedServicesCol')}</th>
                   <th scope="col">{t('startsAt')}</th>
                   <th scope="col">{t('endsAt')}</th>
-                  {data.canMaintain && <th scope="col">{t('actions')}</th>}
+                  {data.canMaintain && <th scope="col" className="cell-actions"><span className="sr-only">{t('actions')}</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -381,19 +383,19 @@ export function MaintenanceView({ csrf, t }: { csrf: string; t: Label }) {
                       <strong>{m.title}</strong>
                       {m.description && <span className="row-sub">{m.description}</span>}
                     </td>
-                    <td><Signal tone={m.tone}>{m.status}</Signal></td>
-                    <td>
+                    <td data-label={t('state')}><Signal tone={m.tone}>{m.status}</Signal></td>
+                    <td data-label={t('affectedServicesCol')}>
                       <div className="pill-row">
                         {m.services.map(s => <code key={s} className="mono-chip">{s}</code>)}
                       </div>
                     </td>
-                    <td className="cell-when">{m.starts}</td>
-                    <td className="cell-when">{m.ends}</td>
+                    <td data-label={t('startsAt')} className="cell-when">{m.starts}</td>
+                    <td data-label={t('endsAt')} className="cell-when">{m.ends}</td>
                     {data.canMaintain && (
-                      <td>
+                      <td className="cell-actions">
                         {m.canEnd && (
-                          <button type="button" className="button btn-sm danger" disabled={busy} onClick={() => void endMaint(m.id)}>
-                            {new Date(m.startsIso) > new Date() ? t('cancel') : t('endNow')}
+                          <button type="button" className="button btn-sm danger" disabled={busy} onClick={() => endMaint(m)}>
+                            {new Date(m.startsIso) > new Date() ? t('cancelMaintenance') : t('endNow')}
                           </button>
                         )}
                       </td>
@@ -404,7 +406,7 @@ export function MaintenanceView({ csrf, t }: { csrf: string; t: Label }) {
             </table>
           </div>
         </div>
-      ) : <EmptyWithAction icon="calendar-clock" text={t('noMaintenanceYet')} action={schedule} />}
+      ) : <EmptyState icon="calendar-clock" text={t('noMaintenanceYet')} actionLabel={data.canMaintain ? t('scheduleMaintenanceAction') : undefined} onAction={openSchedule} />}
 
       <Modal open={!!maintModal} title={t('scheduleMaintenanceAction')} onClose={() => setMaintModal(null)}>
         {maintModal && (
@@ -451,6 +453,7 @@ export function MaintenanceView({ csrf, t }: { csrf: string; t: Label }) {
           </form>
         )}
       </Modal>
+      {confirmDialog}
     </div>
   )
 }
@@ -462,6 +465,7 @@ export function StatusPageDetailView({ name, csrf, t }: { name: string; csrf: st
   const [errMsg, setErrMsg] = useState('')
   const [compModal, setCompModal] = useState<{ editIndex: number; name: string; title: string; group: string; services: string[] } | null>(null)
   const [editPageModal, setEditPageModal] = useState<{ title: string; publicUrl: string } | null>(null)
+  const [confirm, confirmDialog] = useConfirm(t)
 
   if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
   const data = resource.data
@@ -487,16 +491,38 @@ export function StatusPageDetailView({ name, csrf, t }: { name: string; csrf: st
     }
   }
 
-  async function removePage() {
+  function removePage() {
     if (!data) return
-    setBusy(true)
-    try {
-      await mutate('DELETE', `/status-pages/${encodeURIComponent(name)}?if_version=${data.version}`, csrf)
-      navigate('/workspace/status-pages')
-    } catch (err) {
-      setErrMsg(err instanceof APIError ? err.message : t('failed'))
-      setBusy(false)
-    }
+    const version = data.version
+    confirm({
+      title: t('deleteStatusPageTitle').replace('{name}', data.title),
+      consequence: t('deleteStatusPageConfirm'),
+      confirmLabel: t('delete'),
+      run: async () => {
+        await mutate('DELETE', `/status-pages/${encodeURIComponent(name)}?if_version=${version}`, csrf)
+        navigate('/workspace/status-pages')
+      },
+    })
+  }
+
+  function removeComponent(index: number, title: string, component: string) {
+    if (!data) return
+    const def = data.definition
+    const version = data.version
+    confirm({
+      title: t('removeComponentTitle').replace('{name}', title),
+      consequence: t('removeComponentConfirm'),
+      confirmLabel: t('remove'),
+      run: async () => {
+        await mutate('PUT', `/status-pages/${encodeURIComponent(name)}`, csrf, {
+          name,
+          value: { ...def, components: def.components.filter((_, i) => i !== index) },
+          note: `Remove component ${component}`,
+          if_version: version,
+        })
+        setRev(n => n + 1)
+      },
+    })
   }
 
   return (
@@ -544,7 +570,7 @@ export function StatusPageDetailView({ name, csrf, t }: { name: string; csrf: st
                 >
                   {t('edit')}
                 </button>
-                <button type="button" className="button danger" disabled={busy} onClick={() => void removePage()}>
+                <button type="button" className="button danger" disabled={busy} onClick={removePage}>
                   {t('delete')}
                 </button>
               </>
@@ -575,7 +601,7 @@ export function StatusPageDetailView({ name, csrf, t }: { name: string; csrf: st
                   <th scope="col">{t('state')}</th>
                   <th scope="col">{t('availability90')}</th>
                   <th scope="col">{t('service')}</th>
-                  {data.canWrite && <th scope="col">{t('actions')}</th>}
+                  {data.canWrite && <th scope="col" className="cell-actions"><span className="sr-only">{t('actions')}</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -585,16 +611,16 @@ export function StatusPageDetailView({ name, csrf, t }: { name: string; csrf: st
                       <strong>{comp.title}</strong>
                       <span className="row-sub"><code>{comp.name}</code></span>
                     </td>
-                    <td>{comp.group || '—'}</td>
-                    <td><Signal tone={comp.tone}>{comp.state}</Signal></td>
-                    <td>{comp.availability || '—'}</td>
-                    <td>
+                    <td data-label={t('componentGroup')}>{comp.group || '—'}</td>
+                    <td data-label={t('state')}><Signal tone={comp.tone}>{comp.state}</Signal></td>
+                    <td data-label={t('availability90')}>{comp.availability || '—'}</td>
+                    <td data-label={t('service')}>
                       <div className="pill-row">
                         {comp.services.map(s => <code key={s} className="mono-chip">{s}</code>)}
                       </div>
                     </td>
                     {data.canWrite && (
-                      <td>
+                      <td className="cell-actions">
                         <div className="row-btns">
                           <button
                             type="button"
@@ -617,10 +643,7 @@ export function StatusPageDetailView({ name, csrf, t }: { name: string; csrf: st
                               type="button"
                               className="button btn-sm danger"
                               disabled={busy}
-                              onClick={() => {
-                                const nextComps = data.definition.components.filter((_, i) => i !== idx)
-                                void saveDefinition({ ...data.definition, components: nextComps }, `Remove component ${comp.name}`)
-                              }}
+                              onClick={() => removeComponent(idx, comp.title || comp.name, comp.name)}
                             >
                               {t('remove')}
                             </button>
@@ -748,6 +771,7 @@ export function StatusPageDetailView({ name, csrf, t }: { name: string; csrf: st
           </form>
         )}
       </Modal>
+      {confirmDialog}
     </div>
   )
 }

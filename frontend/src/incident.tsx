@@ -2,17 +2,19 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Incident as IncidentData, Label } from './api'
 import { APIError, incidentAction, mutate } from './api'
-import { CopyBlock, Empty, Loading, Modal, PageHeading, Signal } from './components'
+import { CopyBlock, Empty, Loading, Modal, PageHeading, Signal, useConfirm } from './components'
 import { Icon } from './icons'
 import { Link, navigate } from './navigation'
 import { useResource } from './resources'
 
-type ActiveIncident = Exclude<IncidentData, { archived: string }>
+// An alert's page also names its incident record once the incident resolved and was kept.
+type ActiveIncident = Exclude<IncidentData, { archived: string }> & { Record?: string }
 
 export function Incident({ path, hash, t, csrf }: { path: string; hash: string; t: Label; csrf: string }) {
   const [revision, setRevision] = useState(0)
   const resource = useResource<IncidentData>(path, revision)
   const data = resource.data
+  const [confirm, confirmDialog] = useConfirm(t)
 
   const [busy, setBusy] = useState(false)
   const [statusMsg, setStatusMsg] = useState('')
@@ -85,15 +87,18 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
     }
   }
 
-  async function endSilence() {
-    if (!active.SilenceID) return
-    setBusy(true)
-    try {
-      await mutate('DELETE', `/silences/${encodeURIComponent(active.SilenceID)}`, csrf)
-      setRevision(n => n + 1)
-    } finally {
-      setBusy(false)
-    }
+  function endSilence() {
+    const id = active.SilenceID
+    if (!id) return
+    confirm({
+      title: t('endSilenceTitle'),
+      consequence: t('endSilenceConfirm'),
+      confirmLabel: t('endSilence'),
+      run: async () => {
+        await mutate('DELETE', `/silences/${encodeURIComponent(id)}`, csrf)
+        setRevision(n => n + 1)
+      },
+    })
   }
 
   async function createShare() {
@@ -106,15 +111,19 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
     }
   }
 
-  async function revokeShares() {
-    setBusy(true)
-    try {
-      await mutate('DELETE', `/alerts/${encodeURIComponent(active.ID)}/share-links`, csrf)
-      setSharedLink(null)
-      setStatusMsg(t('saved'))
-    } finally {
-      setBusy(false)
-    }
+  function withdrawShares() {
+    setShareOpen(false)
+    confirm({
+      title: t('withdrawShareLinksTitle'),
+      consequence: t('withdrawShareLinksConfirm'),
+      confirmLabel: t('withdrawShareLinks'),
+      run: async () => {
+        await mutate('DELETE', `/alerts/${encodeURIComponent(active.ID)}/share-links`, csrf)
+        setSharedLink(null)
+        setIsError(false)
+        setStatusMsg(t('saved'))
+      },
+    })
   }
 
   return (
@@ -125,6 +134,12 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
         backLabel={t('alerts')}
         actions={
           <>
+            {active.Record && (
+              <Link className="button" href={active.Record}>
+                <Icon name="history" size="xs" />
+                <span>{t('viewIncidentRecord')}</span>
+              </Link>
+            )}
             {active.Actions.CanShare && (
               <button type="button" className="button" onClick={() => setShareOpen(true)}>
                 <Icon name="external-link" size="xs" />
@@ -182,7 +197,7 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
               </button>
             )}
             {active.SilenceID && active.Actions.CanSilence && (
-              <button className="button danger" type="button" disabled={busy} onClick={() => void endSilence()}>
+              <button className="button danger" type="button" disabled={busy} onClick={endSilence}>
                 <span>{t('endSilence')}</span>
               </button>
             )}
@@ -240,7 +255,7 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
         </aside>
 
         <div className="incident-evidence">
-          <nav className="evidence-nav" aria-label={t('timeline')}>
+          <nav className="section-links" aria-label={t('timeline')}>
             <a href="#timeline">{t('timeline')}</a>
             <a href="#probes">{t('checkResults')}</a>
             <a href="#sessions">{t('sessions')}</a>
@@ -295,9 +310,9 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
                     {active.Probes.map((probe, index) => (
                       <tr key={`${probe.Instance}-${index}`}>
                         <td><strong>{probe.Location}</strong></td>
-                        <td><Signal tone={probe.Tone}>{probe.State}</Signal></td>
-                        <td><code>{probe.Instance}</code></td>
-                        <td>{probe.Reason || probe.Detail || '—'}</td>
+                        <td data-label={t('result')}><Signal tone={probe.Tone}>{probe.State}</Signal></td>
+                        <td data-label={t('target')}><code>{probe.Instance}</code></td>
+                        <td data-label={t('reason')}>{probe.Reason || probe.Detail || '—'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -393,8 +408,8 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
             />
           )}
           <div className="modal-actions">
-            <button type="button" className="button danger" disabled={busy} onClick={() => void revokeShares()}>
-              {t('revokeShareLinks')}
+            <button type="button" className="button danger" disabled={busy} onClick={withdrawShares}>
+              {t('withdrawShareLinks')}
             </button>
             <button type="button" className="button primary" disabled={busy} onClick={() => void createShare()}>
               {t('createShareLink')}
@@ -402,6 +417,7 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
           </div>
         </div>
       </Modal>
+      {confirmDialog}
     </div>
   )
 }
