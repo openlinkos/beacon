@@ -183,34 +183,48 @@ func (s *Server) workspaceNav(v *viewer) []navGroup {
 	for _, n := range s.Bridge.Summarize().Firing {
 		firing += n
 	}
-	ops := []navItem{
+	// One page manages one kind of thing and is named after it; what a thing can do lives on its page
+	// (the browser terminal is part of a machine, an agent's tokens are part of the agent).
+	monitoring := []navItem{
 		{Key: "alerts", Label: s.t("Alerts"), Href: "/workspace/alerts", Icon: "triangle-alert", Count: count(firing)},
-		{Key: "monitors", Label: s.t("Service Monitors"), Href: "/workspace/monitors", Icon: "activity", Scope: "status:read"},
-		{Key: "status-pages", Label: s.t("Status Pages"), Href: "/workspace/status-pages", Icon: "globe", Count: count(s.plannedWindows()), Scope: "status:read"},
+		{Key: "incidents", Label: s.t("Incident History"), Href: "/workspace/incidents", Icon: "history", Scope: "status:read"},
+		{Key: "silences", Label: s.t("Silences"), Href: "/workspace/silences", Icon: "timer", Scope: "status:read"},
+		{Key: "monitors", Label: s.t("Monitors"), Href: "/workspace/monitors", Icon: "activity", Scope: "status:read"},
+		{Key: "locations", Label: s.t("Probe Locations"), Href: "/workspace/locations", Icon: "radar", Scope: "status:read"},
+		{Key: "status-pages", Label: s.t("Status Pages"), Href: "/workspace/status-pages", Icon: "globe", Scope: "status:read"},
+		{Key: "maintenance", Label: s.t("Planned Maintenance"), Href: "/workspace/maintenance", Icon: "calendar-clock", Count: count(s.plannedWindows()), Scope: "status:read"},
 	}
 	infra := []navItem{
-		{Key: "machines", Label: s.t("Machines & Terminal"), Href: "/workspace/machines", Icon: "server", Scope: "status:read|machines:ssh"},
-		{Key: "sessions", Label: s.t("Session Replays"), Href: "/workspace/sessions", Icon: "terminal", Scope: "status:read|machines:ssh"},
-		{Key: "ssh-keys", Label: s.t("SSH Keys"), Href: "/workspace/ssh-keys", Icon: "key-round"},
+		{Key: "machines", Label: s.t("Machines"), Href: "/workspace/machines", Icon: "server", Scope: "status:read|machines:ssh"},
+		{Key: "sessions", Label: s.t("Sessions"), Href: "/workspace/sessions", Icon: "terminal", Scope: "status:read|machines:ssh"},
 	}
-	identity := []navItem{
-		{Key: "members", Label: s.t("Members & Agents"), Href: "/workspace/members", Icon: "users"},
+	access := []navItem{
+		{Key: "members", Label: s.t("People"), Href: "/workspace/members", Icon: "users"},
+		{Key: "agents", Label: s.t("Agents"), Href: "/workspace/agents", Icon: "bot"},
+		{Key: "tokens", Label: s.t("Tokens"), Href: "/workspace/tokens", Icon: "key-round"},
+		{Key: "ssh-keys", Label: s.t("SSH Keys"), Href: "/workspace/ssh-keys", Icon: "key-square"},
 	}
 	if (s.Credentials != nil || s.CredentialsConfigured) && v.owner() && v.person() {
-		identity = append(identity, navItem{Key: "credentials", Label: s.t("Credential Custody"), Href: "/workspace/credentials", Icon: "shield"})
+		access = append(access, navItem{Key: "credentials", Label: s.t("Credentials"), Href: "/workspace/credentials", Icon: "shield"})
+	}
+	connect := []navItem{
+		{Key: "mcp", Label: s.t("MCP"), Href: "/workspace/mcp", Icon: "plug"},
+		{Key: "api", Label: s.t("API"), Href: "/workspace/api", Icon: "braces"},
 	}
 	admin := []navItem{
-		{Key: "audit", Label: s.t("Audit & Changes"), Href: "/workspace/audit", Icon: "scroll-text", Scope: "status:read"},
+		{Key: "audit", Label: s.t("Audit Log"), Href: "/workspace/audit", Icon: "scroll-text", Scope: "status:read"},
+		{Key: "changes", Label: s.t("Changes"), Href: "/workspace/changes", Icon: "git-commit", Scope: "status:read"},
 	}
 	if s.Settings != nil && v.Principal.Agent == "" && v.hasAny("config:write|accounts:write") {
-		admin = append(admin, navItem{Key: "settings", Label: s.t("System Settings"), Href: "/workspace/settings", Icon: "settings"})
+		admin = append(admin, navItem{Key: "settings", Label: s.t("Settings"), Href: "/workspace/settings", Icon: "settings"})
 	}
 
 	raw := []navGroup{
 		{Items: []navItem{{Key: "overview", Label: s.t("Overview"), Href: "/workspace/", Icon: "layout-dashboard"}}},
-		{Label: s.t("Operations"), Items: ops},
+		{Label: s.t("Monitoring"), Items: monitoring},
 		{Label: s.t("Infrastructure"), Items: infra},
-		{Label: s.t("Identity & Custody"), Items: identity},
+		{Label: s.t("Access"), Items: access},
+		{Label: s.t("Connect"), Items: connect},
 		{Label: s.t("Administration"), Items: admin},
 	}
 	var out []navGroup
