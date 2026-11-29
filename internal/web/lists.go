@@ -409,7 +409,7 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request, v *viewer) {
 	p.Count = l.Total
 	for _, c := range kept {
 		p.Rows = append(p.Rows, changeItem{Time: s.clock(c.Time), Source: c.Source, Kind: c.Kind, Service: c.Service, Machine: c.Machine,
-			Summary: c.Summary, Href: external(c.URL), PostedBy: c.PostedBy})
+			Summary: s.changeSummaryText(c), Href: external(c.URL), PostedBy: c.PostedBy})
 	}
 	s.render(w, changesTmpl, p)
 }

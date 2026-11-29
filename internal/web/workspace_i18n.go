@@ -1249,7 +1249,7 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"withdrawShareLinksTitle":          s.t("Withdraw this alert's share links?"),
 		"withdrawShareLinksConfirm":        s.t("Every link shared to this alert stops working at once, including links in chat."),
 		"addMonitor":                       s.t("Add a monitor"),
-		"managedInSet":                     s.t("Managed in Settings › Probing › %s", "{set}"),
+		"managedInSet":                     s.t("Defined by target set %s", "{set}"),
 		"deleteMonitorTitle":               s.t("Delete the monitor %s?", "{name}"),
 		"deleteHttpConfirm":                s.t("Beacon stops checking this service, and no new alert comes from it. Its incident history stays."),
 		"deleteHeartbeatTitle":             s.t("Delete the heartbeat %s?", "{name}"),
