@@ -40,9 +40,70 @@ type wsMachineItem struct {
 	Version        int64          `json:"version"`
 	Registration   string         `json:"registration"`
 	Reachable      bool           `json:"reachable"`
+	State          string         `json:"state"`
+	StateTone      string         `json:"stateTone,omitempty"`
 	CanTerminal    bool           `json:"canTerminal"`
+	TerminalReason string         `json:"terminalReason,omitempty"`
 	Sessions24h    int            `json:"sessions24h"`
 	Last           *wsLastSession `json:"last,omitempty"`
+}
+
+// wsMachine is a machine as the console shows it: its address alone (a connector's is that it connects
+// out), its connection state apart from it, and whether the viewer may open a browser terminal to it,
+// with the reason when not.
+func (s *Server) wsMachine(m sshgate.MachineView, v *viewer) wsMachineItem {
+	_, connTone := s.connector(m)
+	conn := !m.Connector || (m.Connected != nil && *m.Connected)
+	address := m.Address
+	state, tone := s.t("Direct connection"), ""
+	if m.Connector {
+		address = s.t("Connects out")
+		state, tone = s.t("Not connected"), "warning"
+		if conn {
+			state, tone = s.t("Connected since %s", s.short(m.ConnectedSince)), "success"
+		}
+	}
+	reason := s.terminalReason(m, v)
+	return wsMachineItem{
+		Name:           m.Name,
+		Address:        m.Address,
+		DisplayAddress: address,
+		Connector:      m.Connector,
+		Connected:      conn,
+		ConnectorTone:  connTone,
+		User:           m.User,
+		Critical:       m.Critical,
+		Note:           m.Note,
+		HostKey:        m.HostKey,
+		Added:          s.clock(m.Added),
+		AddedBy:        m.AddedBy,
+		Version:        m.Version,
+		Registration:   m.Registration,
+		Reachable:      m.Reachable,
+		State:          state,
+		StateTone:      tone,
+		CanTerminal:    reason == "",
+		TerminalReason: reason,
+	}
+}
+
+// terminalReason says why the viewer cannot open a browser terminal to m now ("" when they can).
+func (s *Server) terminalReason(m sshgate.MachineView, v *viewer) string {
+	switch {
+	case s.SSH == nil:
+		return s.t("The SSH channel is off")
+	case !v.person():
+		return s.t("Only a person signed in with their own account opens a browser terminal")
+	case !v.has("machines:ssh"):
+		return s.t("Your role does not sign in to machines")
+	case !m.Reachable && m.Critical:
+		return s.t("A core machine: only people and agents who name it can reach it")
+	case !m.Reachable:
+		return s.t("This machine is outside your machine access")
+	case disconnected(m):
+		return s.t("Machine not connected: start the connector on the machine")
+	}
+	return ""
 }
 
 // wsLastSession is a machine's latest session in words: when, who and what, and its ID when the
@@ -162,28 +223,8 @@ func (s *Server) workspaceMachines(w http.ResponseWriter, r *http.Request, v *vi
 
 	rows := make([]wsMachineItem, 0, len(ms))
 	for _, m := range ms {
-		dispAddr, connTone := s.connector(m)
-		conn := !m.Connector || (m.Connected != nil && *m.Connected)
-		canTerm := s.SSH != nil && v.person() && v.has("machines:ssh") && m.Reachable && conn
-		item := wsMachineItem{
-			Name:           m.Name,
-			Address:        m.Address,
-			DisplayAddress: dispAddr,
-			Connector:      m.Connector,
-			Connected:      conn,
-			ConnectorTone:  connTone,
-			User:           m.User,
-			Critical:       m.Critical,
-			Note:           m.Note,
-			HostKey:        m.HostKey,
-			Added:          s.clock(m.Added),
-			AddedBy:        m.AddedBy,
-			Version:        m.Version,
-			Registration:   m.Registration,
-			Reachable:      m.Reachable,
-			CanTerminal:    canTerm,
-			Sessions24h:    counts[m.Name],
-		}
+		item := s.wsMachine(m, v)
+		item.Sessions24h = counts[m.Name]
 		if rec, ok := last[m.Name]; ok {
 			item.Last = &wsLastSession{Ago: s.ago(rec.Started), Who: rec.Agent, WhoKind: sessionWhoKind(rec.Principal), What: s.kind(rec.Kind)}
 			if permit.Details() {
@@ -244,9 +285,6 @@ func (s *Server) workspaceMachineDetail(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	m := *found
-	dispAddr, connTone := s.connector(m)
-	conn := !m.Connector || (m.Connected != nil && *m.Connected)
-	canTerm := s.SSH != nil && v.person() && v.has("machines:ssh") && m.Reachable && conn
 
 	cliCmd, cliCfg := "", ""
 	if v.person() && m.Reachable && len(v.Account.SSHKeys) > 0 {
@@ -330,24 +368,7 @@ func (s *Server) workspaceMachineDetail(w http.ResponseWriter, r *http.Request, 
 	}
 
 	workspaceJSON(w, http.StatusOK, map[string]any{
-		"machine": wsMachineItem{
-			Name:           m.Name,
-			Address:        m.Address,
-			DisplayAddress: dispAddr,
-			Connector:      m.Connector,
-			Connected:      conn,
-			ConnectorTone:  connTone,
-			User:           m.User,
-			Critical:       m.Critical,
-			Note:           m.Note,
-			HostKey:        m.HostKey,
-			Added:          s.clock(m.Added),
-			AddedBy:        m.AddedBy,
-			Version:        m.Version,
-			Registration:   m.Registration,
-			Reachable:      m.Reachable,
-			CanTerminal:    canTerm,
-		},
+		"machine":        s.wsMachine(m, v),
 		"canWrite":       v.has("machines:write"),
 		"canCheck":       s.SSH != nil && !s.SSH.Paused() && v.person() && v.has("machines:ssh") && m.Reachable,
 		"hasPersonalKey": v.person() && len(v.Account.SSHKeys) > 0,

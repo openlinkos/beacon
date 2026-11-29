@@ -31,8 +31,8 @@
 
   --ink: #0f172a;
   --ink-2: #334155;
-  --muted: #64748b;
-  --muted-2: #94a3b8;
+  --muted: #5b6b80;
+  --muted-2: #64748b;
 
   --border: #e2e8f0;
   --border-strong: #cbd5e1;
@@ -46,13 +46,13 @@
   --ember: #f97316;
   --ember-glow: rgba(249, 115, 22, 0.28);
 
-  --danger: #dc2626;
+  --danger: #c62828;
   --danger-soft: rgba(220, 38, 38, 0.1);
-  --warning: #d97706;
+  --warning: #a3500b;
   --warning-soft: rgba(217, 119, 6, 0.12);
-  --success: #059669;
+  --success: #047857;
   --success-soft: rgba(5, 150, 105, 0.1);
-  --info: #0284c7;
+  --info: #0369a1;
   --info-soft: rgba(2, 132, 199, 0.1);
 
   --code-bg: #0f172a;
@@ -4907,4 +4907,280 @@ code.fingerprint {
 
 .duration-input select {
   width: auto;
+}
+
+/* round 2: machines, administration and shell */
+
+/* The sidebar's group names are written as they read, never in capitals */
+.nav-group-label {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 11.5px;
+}
+
+/* Text that must read at 4.5:1 or better in both themes: scope codes and what is not available to you */
+.scope-codes,
+.tool-item.is-off .tool-name,
+.tool-item.is-off p {
+  color: var(--muted);
+}
+
+/* A filled button keeps white text at 5.2:1 in both themes (the dark theme's lighter blue gave 3.7:1) */
+.button.primary {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.button.primary:hover:not(:disabled) {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+/* The top bar says where a page sits: its sidebar group, or the way back from a detail page */
+.topbar-crumb.topbar-group {
+  color: var(--muted);
+  font-weight: 540;
+}
+
+@media (max-width: 920px) {
+  .topbar-crumb {
+    display: block;
+    min-width: 0;
+  }
+  nav.topbar-crumb {
+    display: flex;
+    gap: 6px;
+  }
+  .topbar-left {
+    flex: 1;
+    min-width: 0;
+  }
+  /* the mark stays as the way home; the breadcrumb takes the room of the name */
+  .mobile-brand span {
+    display: none;
+  }
+}
+
+/* Anchors that scroll within a page (an alert's timeline, checks, sessions, notes) read as links, not as a switch */
+.section-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  font-size: 13px;
+}
+
+.section-links a {
+  color: var(--accent);
+  font-weight: 540;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  text-decoration: none;
+}
+
+.section-links a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The machines page's agent access line: its state, the one switch, and what the switch does */
+.status-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.status-line[data-tone='danger'] {
+  border-color: rgba(220, 38, 38, 0.35);
+  background: var(--danger-soft);
+}
+
+.status-line-note {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* A disabled action says why on hover; the page says it in words where there is room */
+.disabled-reason {
+  display: inline-flex;
+  cursor: not-allowed;
+}
+
+.page-note .icon {
+  color: var(--muted);
+}
+
+/* Fingerprints and keys break anywhere rather than push the page wider */
+.cell-break,
+.cell-break code {
+  overflow-wrap: anywhere;
+  word-break: normal;
+  white-space: normal;
+}
+
+.code-card-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.code-card-head {
+  flex-wrap: wrap;
+}
+
+.code-card-meta {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.code-card-meta strong,
+.code-card-meta .code-card-tag {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* The terminal's failure: what to do in words, the channel's own message small under it */
+.terminal-error {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.terminal-error .error-technical {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* The console's own not-found page */
+.empty.empty-action.not-found {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px 12px;
+}
+
+.empty.empty-action.not-found > .button {
+  margin: 0 0 0 4px;
+  align-self: center;
+}
+
+/* Below 640 px a list's rows are cards: what the row is first, then each value under its column's name */
+@media (max-width: 640px) {
+  .resource-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .resource-table,
+  .resource-table tbody,
+  .resource-table tr,
+  .resource-table td {
+    display: block;
+    width: 100%;
+  }
+  .resource-table tr {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .resource-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .resource-table td,
+  .resource-table td.cell-actions {
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+    min-width: 0;
+    max-width: none;
+  }
+  .resource-table td.cell-head {
+    order: -1;
+    font-weight: 600;
+  }
+  /* the column's name on the left; what the cell holds, one piece under another, on the right */
+  .resource-table td[data-label] {
+    display: grid;
+    grid-template-columns: minmax(84px, 34%) minmax(0, 1fr);
+    column-gap: 10px;
+    row-gap: 0;
+    align-items: baseline;
+    justify-items: start;
+  }
+  .resource-table td[data-label]::before {
+    content: attr(data-label);
+    grid-column: 1;
+    grid-row: 1 / span 6;
+    font-size: 12px;
+    font-weight: 560;
+    color: var(--muted);
+  }
+  .resource-table td[data-label] > * {
+    grid-column: 2;
+    max-width: 100%;
+  }
+  .resource-table td.cell-actions .row-btns,
+  .resource-table td .row-btns {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  .resource-table td.cell-actions {
+    margin-top: 4px;
+  }
+  .resource-table td.cell-actions:empty {
+    display: none;
+  }
+  .resource-table td code,
+  .resource-table td .row-code {
+    overflow-wrap: anywhere;
+    word-break: break-all;
+    white-space: normal;
+  }
+  .resource-table tbody tr:hover {
+    background: transparent;
+  }
+  .resource-table td input,
+  .resource-table td select {
+    max-width: 100%;
+  }
+  .table-scroll {
+    overflow-x: visible;
+  }
+  .audit-target {
+    max-width: none;
+  }
+  /* a page's heading and its actions stack; the actions wrap rather than run off the side */
+  .page-heading {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .page-actions {
+    justify-content: flex-start;
+  }
+  .facts {
+    grid-template-columns: 1fr;
+  }
+  .facts > div.fact-wide {
+    grid-column: auto;
+  }
+  .status-line .status-line-note {
+    flex-basis: 100%;
+  }
 }

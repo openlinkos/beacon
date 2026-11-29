@@ -3,10 +3,12 @@ package web
 import (
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/ctl"
@@ -45,10 +47,13 @@ func (s *Server) workspaceAudit(w http.ResponseWriter, r *http.Request, v *viewe
 		Action     string `json:"action"`
 		ActionCode string `json:"actionCode"`
 		Target     string `json:"target"`
+		TargetText string `json:"targetText,omitempty"` // the target in words, where its recorded form is an ID
 		Detail     string `json:"detail"`
+		DetailSub  string `json:"detailSub,omitempty"` // the codes and fingerprints behind the detail
 	}
 	rows := make([]row, 0, len(kept))
 	for _, e := range kept {
+		target, detail, sub := s.auditWords(e)
 		rows = append(rows, row{
 			Time:       s.clock(e.Time),
 			Actor:      e.Actor,
@@ -57,13 +62,164 @@ func (s *Server) workspaceAudit(w http.ResponseWriter, r *http.Request, v *viewe
 			Action:     s.auditActionText(e.Action),
 			ActionCode: e.Action,
 			Target:     e.Target,
-			Detail:     s.auditDetailText(e.Detail),
+			TargetText: target,
+			Detail:     detail,
+			DetailSub:  sub,
 		})
 	}
 	workspaceJSON(w, http.StatusOK, map[string]any{
 		"entries": rows,
 		"list":    l,
 	})
+}
+
+// auditWords says an audit entry's target and detail in people's words: an invitation by its role
+// rather than its link's ID, scopes as what they let their holder do (the codes beside, muted), machine
+// access, roles and presets in words, a machine's address or connector with its keys' fingerprints
+// beside, a configuration version by number. Target is "" where the recorded target reads as it is.
+func (s *Server) auditWords(e store.AuditEntry) (target, detail, sub string) {
+	raw := strings.TrimSpace(e.Detail)
+	switch e.Action {
+	case "create_token":
+		if scopes, access, ok := strings.Cut(raw, "; machines "); ok {
+			codes := strings.Split(scopes, ",")
+			return "", s.scopePurpose(codes) + " · " + s.machineAccessText(access), strings.Join(codes, " · ")
+		}
+	case "enroll", "enroll_rotate":
+		if raw != "" && !strings.ContainsAny(raw, " ;") {
+			return "", s.scopePurpose([]string{raw}), raw
+		}
+	case "user_invite":
+		role, note, _ := strings.Cut(raw, " ")
+		text := s.t("Role: %s", s.roleName(role))
+		if note = strings.TrimSpace(note); note != "" {
+			text = s.t("%s · note: %s", text, note)
+		}
+		return s.t("Invitation (%s)", s.roleName(role)), text, ""
+	case "user_invite_withdraw":
+		return s.t("Invitation (%s)", s.roleName(raw)), "", ""
+	case "user_reset_withdraw":
+		return "", s.t("Password reset link"), ""
+	case "user_role":
+		if before, after, ok := strings.Cut(raw, " -> "); ok {
+			return "", s.roleName(before) + " → " + s.roleName(after), ""
+		}
+	case "agent_create":
+		if f := strings.Fields(raw); len(f) >= 3 {
+			return "", s.t("For %s", f[0]) + " · " + s.presetName(f[1]) + " · " + s.machineAccessText(strings.Join(f[2:], " ")), ""
+		}
+	case "token_machines":
+		if before, after, ok := strings.Cut(raw, " -> "); ok {
+			return "", s.machineAccessText(before) + " → " + s.machineAccessText(after), ""
+		}
+	case "machine_add":
+		f := strings.Fields(raw)
+		if len(f) >= 2 && f[0] == "connector" {
+			return "", s.t("Connects out to Beacon"), s.keyFingerprints(f[1], f[2:])
+		}
+		if len(f) >= 1 && !strings.HasPrefix(f[0], "SHA256:") {
+			return "", s.t("At %s", f[0]), s.keyFingerprints("", f[1:])
+		}
+	case "machine_connector":
+		if raw != "" {
+			return "", s.t("New connector key"), raw
+		}
+	case "config_import", "config_put", "config_delete", "config_revert", "import", "put", "delete", "revert":
+		if kind, key, ok := strings.Cut(e.Target, " "); ok {
+			target = s.configKindText(kind) + " " + key
+		}
+		if rest, ok := strings.CutPrefix(raw, "version "); ok {
+			n, note, _ := strings.Cut(rest, ": ")
+			if note = strings.TrimSpace(note); note != "" {
+				return target, s.t("Version %s: %s", n, s.auditDetailText(note)), ""
+			}
+			return target, s.t("Version %s", n), ""
+		}
+		return target, s.auditDetailText(raw), ""
+	}
+	return "", s.auditDetailText(raw), ""
+}
+
+// machineAccessText says a machine access, as store.MachineAccess writes it, in words.
+func (s *Server) machineAccessText(raw string) string {
+	raw = strings.TrimSpace(raw)
+	switch raw {
+	case "every machine":
+		return s.t("Machine access: every machine, core ones too")
+	case "all":
+		return s.t("Machine access: all machines that are not core, including ones added later")
+	case "none":
+		return s.t("Machine access: none")
+	}
+	if rest, ok := strings.CutPrefix(raw, "all + "); ok {
+		return s.t("Machine access: all machines that are not core, and %s", s.localTimes(rest))
+	}
+	if rest, ok := strings.CutPrefix(raw, "named "); ok {
+		return s.t("Machine access: %s", s.localTimes(rest))
+	}
+	return s.localTimes(raw)
+}
+
+// keyFingerprints names a connector's key and a machine's host keys by their fingerprints.
+func (s *Server) keyFingerprints(connector string, hostKeys []string) string {
+	var parts []string
+	if connector != "" {
+		parts = append(parts, s.t("Connector key %s", connector))
+	}
+	if len(hostKeys) > 0 {
+		parts = append(parts, s.t("Host key %s", strings.Join(hostKeys, ", ")))
+	}
+	return strings.Join(parts, " · ")
+}
+
+var (
+	utcStamp    = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})`)
+	utcMinute   = regexp.MustCompile(`\d{4}-\d{2}-\d{2} \d{2}:\d{2}Z`)
+	startedFrom = regexp.MustCompile(`^Beacon (\S+) started(?:, after (\S+?))?\.$`)
+)
+
+// localTimes writes the times recorded in UTC within text in the console's time zone and format, the
+// way the audit log's Time column shows them.
+func (s *Server) localTimes(text string) string {
+	text = utcStamp.ReplaceAllStringFunc(text, func(m string) string {
+		t, err := time.Parse(time.RFC3339Nano, m)
+		if err != nil {
+			return m
+		}
+		return s.clock(t)
+	})
+	return utcMinute.ReplaceAllStringFunc(text, func(m string) string {
+		t, err := time.Parse("2006-01-02 15:04Z", m)
+		if err != nil {
+			return m
+		}
+		return t.In(s.loc()).Format("2006-01-02 15:04")
+	})
+}
+
+// changeSummaryText says what a change event was. Beacon's own (it started on another version, a drill
+// began or ended) are said in the viewer's words; a sender's summary is shown as it was sent.
+func (s *Server) changeSummaryText(c store.Change) string {
+	if c.Source != bridge.OwnSource {
+		return c.Summary
+	}
+	switch c.Kind {
+	case "deploy":
+		if m := startedFrom.FindStringSubmatch(c.Summary); m != nil {
+			if m[2] != "" {
+				return s.t("Beacon %s started, after %s", m[1], m[2])
+			}
+			return s.t("Beacon %s started", m[1])
+		}
+	case "drill":
+		if stamp := utcStamp.FindString(c.Summary); stamp != "" {
+			if t, err := time.Parse(time.RFC3339Nano, stamp); err == nil {
+				return s.t("Drill: the drill service fails on purpose until %s, then recovers by itself", s.clock(t))
+			}
+		}
+		return s.t("Drill ended: the drill service answers again")
+	}
+	return c.Summary
 }
 
 func (s *Server) workspaceChanges(w http.ResponseWriter, r *http.Request, _ *viewer) {
@@ -80,13 +236,17 @@ func (s *Server) workspaceChanges(w http.ResponseWriter, r *http.Request, _ *vie
 	kept, l := filter(s, "/workspace/changes", r.URL.Query(), all, facets, match)
 	rows := make([]changeItem, 0, len(kept))
 	for _, c := range kept {
+		source := c.Source
+		if source == bridge.OwnSource {
+			source = "Beacon"
+		}
 		rows = append(rows, changeItem{
 			Time:     s.clock(c.Time),
-			Source:   c.Source,
+			Source:   source,
 			Kind:     s.changeKindText(c.Kind),
 			Service:  c.Service,
 			Machine:  c.Machine,
-			Summary:  c.Summary,
+			Summary:  s.changeSummaryText(c),
 			Href:     external(c.URL),
 			PostedBy: c.PostedBy,
 		})
