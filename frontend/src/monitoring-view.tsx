@@ -1415,3 +1415,8 @@ export function MonitorDetailView({ service, csrf, t }: { service: string; csrf:
     </div>
   )
 }
+
+// Placeholder until the monitoring area's ProbingSettings lands (dropped at merge): its modules and target sets.
+export function ProbingSettings({ t }: { csrf: string; t: Label }) {
+  return <Empty icon="radar">{`${t('tabModules')} · ${t('tabTargetSets')}`}</Empty>
+}

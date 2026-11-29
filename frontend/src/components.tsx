@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import type { FeedItem, Label, ListMeta, NavItem, Tone } from './api'
 import { Icon } from './icons'
 import { Link, navigate, workspaceHref } from './navigation'
@@ -39,13 +39,20 @@ export function Loading({ t }: { t: Label }) {
 
 // PageHeading renders a crisp title, optional status badge and single-line actions.
 // Subtitles and chatty descriptions are prohibited across the workspace.
-export function PageHeading({ title, badge, backHref, backLabel, actions }: {
+export function PageHeading({ title, badge, backHref, backLabel, crumb, actions }: {
   title: string
   badge?: ReactNode
   backHref?: string
   backLabel?: string
+  crumb?: string
   actions?: ReactNode
 }) {
+  // A detail page (one with a way back) names itself in the top bar's breadcrumb.
+  useEffect(() => {
+    if (!backHref) return
+    setDetailCrumb({ parent: backLabel || '', parentHref: backHref, title: crumb || title })
+    return () => setDetailCrumb(null)
+  }, [backHref, backLabel, crumb, title])
   return (
     <header className="page-heading">
       <div className="page-heading-title">
@@ -59,6 +66,94 @@ export function PageHeading({ title, badge, backHref, backLabel, actions }: {
       </div>
       {actions && <div className="page-actions">{actions}</div>}
     </header>
+  )
+}
+
+// DetailCrumb is the detail page on screen, as the top bar's breadcrumb shows it after the page's
+// sidebar name: "Machines / edge-la", or "Machines / edge-la / Browser terminal".
+export type DetailCrumb = { parent: string; parentHref: string; title: string }
+
+let detailCrumb: DetailCrumb | null = null
+const crumbListeners = new Set<() => void>()
+
+function setDetailCrumb(next: DetailCrumb | null) {
+  detailCrumb = next
+  crumbListeners.forEach(listener => listener())
+}
+
+export function useDetailCrumb(): DetailCrumb | null {
+  return useSyncExternalStore(
+    listener => {
+      crumbListeners.add(listener)
+      return () => { crumbListeners.delete(listener) }
+    },
+    () => detailCrumb,
+  )
+}
+
+// actorName says who acted in words: "cli:alice" (someone at the host's command line) reads
+// "alice (command line)", and "beacon" (Beacon itself) reads Beacon. Other names are shown as they are.
+export function actorName(raw: string | undefined, t: Label): string {
+  if (!raw) return ''
+  if (raw.startsWith('cli:')) return t('actorCommandLine').replace('{name}', raw.slice('cli:'.length))
+  if (raw === 'beacon') return 'Beacon'
+  return raw
+}
+
+// ListFilters is a list's one filter row: what comes first (a view switch, say), the search, one
+// drop-down per facet the server offers, and a way to clear them all.
+export function ListFilters({ list, t, children }: { list: ListMeta; t: Label; children?: ReactNode }) {
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const query = new URLSearchParams((list.Hidden || []).map(h => [h.K, h.V]))
+    const value = String(new FormData(event.currentTarget).get('q') || '').trim()
+    if (value) query.set('q', value)
+    const qs = query.toString()
+    navigate(list.Path + (qs ? `?${qs}` : ''))
+  }
+  return (
+    <div className="list-filters">
+      {children}
+      <form className="search-input-wrap" role="search" onSubmit={search} key={list.Query}>
+        <Icon name="search" size="xs" />
+        <input type="search" name="q" defaultValue={list.Query} placeholder={t('search')} aria-label={t('search')} />
+      </form>
+      {(list.Facets || []).map(facet => {
+        const chosen = facet.Values.findIndex(v => v.On)
+        return (
+          <label className="filter-select" data-on={chosen >= 0 ? 'true' : undefined} key={facet.Title}>
+            <span className="filter-select-title">{facet.Title}</span>
+            <span className="filter-select-value">{chosen >= 0 ? facet.Values[chosen].Label : t('all')}</span>
+            <Icon name="chevron-right" size="xs" className="filter-select-caret" />
+            <select
+              aria-label={facet.Title}
+              value={String(chosen)}
+              onChange={event => {
+                const index = Number(event.target.value)
+                if (index < 0) {
+                  if (facet.Clear) navigate(facet.Clear)
+                } else if (!facet.Values[index].On) {
+                  navigate(facet.Values[index].Href)
+                }
+              }}
+            >
+              <option value="-1">{t('all')}</option>
+              {facet.Values.map((value, index) => (
+                <option key={value.Href} value={String(index)}>
+                  {value.Count ? `${value.Label} (${value.Count})` : value.Label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )
+      })}
+      {list.On > 0 && (
+        <Link className="text-action" href={list.Path}>
+          <Icon name="x" size="xs" />
+          <span>{t('clearFilters')}</span>
+        </Link>
+      )}
+    </div>
   )
 }
 

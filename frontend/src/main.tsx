@@ -3,10 +3,10 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Label, WorkspaceSession } from './api'
 import { mutate } from './api'
-import { AuditView, SettingsView } from './admin-view'
+import { AuditView, ChangesView, SettingsView } from './admin-view'
 import { Alerts } from './alerts'
 import { ApiPage, McpPage } from './capabilities-page'
-import { CommandPalette, Empty, Signal } from './components'
+import { CommandPalette, Empty, Signal, useDetailCrumb } from './components'
 import { BeaconMark, Icon } from './icons'
 import { AccountView, AgentDetailView, AgentsView, CredentialsView, PeopleView, TokensView } from './identity-view'
 import { Incident } from './incident'
@@ -92,13 +92,19 @@ function Frame({
   }, [])
 
   let activeLabel = href === base + 'account' ? t('myAccount') : t('overview')
+  let activePath = href === base + 'account' ? href : base
   for (const group of session.navigation) {
     for (const item of group.Items) {
       const path = workspaceHref(item.Href)
       const isMatch = path === base ? href === base : href === path || href.startsWith(path + '/')
-      if (isMatch) activeLabel = item.Label
+      if (isMatch) {
+        activeLabel = item.Label
+        activePath = path
+      }
     }
   }
+  // The top bar names the page once; a detail page adds where it sits: "Machines / edge-la".
+  const detail = useDetailCrumb()
   const initial = (session.name || 'B').trim().slice(0, 1).toUpperCase()
 
   return (
@@ -153,7 +159,7 @@ function Frame({
               onClick={closeMenu}
             >
               <span className="account-avatar" aria-hidden="true">{initial}</span>
-              <span className="account-copy">
+              <span className="account-copy" title={session.whoScopes ? `${session.name} · ${session.whoScopes}` : session.name}>
                 <strong>{session.name}</strong>
                 {session.whoScopes && <small>{session.whoScopes}</small>}
               </span>
@@ -161,23 +167,21 @@ function Frame({
             <form method="post" action="/console/sign-out">
               <input type="hidden" name="csrf" value={session.csrf} />
               <button className="icon-btn" type="submit" title={t('signOut')} aria-label={t('signOut')}>
-                <Icon name="log-out" size="sm" />
+                <Icon name="log-out" size="xs" />
               </button>
             </form>
           </div>
           <div className="sidebar-meta">
-            <div className="sidebar-controls">
-              <ThemeToggle t={t} />
-              <button
-                type="button"
-                className="lang-btn"
-                title={t('language')}
-                aria-label={t('language')}
-                onClick={onToggleLanguage}
-              >
-                {t('langSwitch')}
-              </button>
-            </div>
+            <ThemeToggle t={t} />
+            <button
+              type="button"
+              className="lang-btn"
+              title={t('language')}
+              aria-label={t('language')}
+              onClick={onToggleLanguage}
+            >
+              {t('langSwitch')}
+            </button>
             <div className="sidebar-links">
               <a href={session.homeHref} title={t('publicHome')} aria-label={t('publicHome')}><Icon name="home" size="xs" /></a>
               <a href={session.docs} target="_blank" rel="noopener" title={t('docs')} aria-label={t('docs')}><Icon name="book-open" size="xs" /></a>
@@ -193,7 +197,21 @@ function Frame({
               <Icon name="menu" size="sm" />
             </button>
             <Link className="mobile-brand" href={base}><BeaconMark /><span>Beacon</span></Link>
-            <span className="topbar-crumb">{activeLabel}</span>
+            {detail ? (
+              <nav className="topbar-crumb" aria-label={t('breadcrumb')}>
+                <Link href={activePath}>{activeLabel}</Link>
+                {detail.parentHref !== activePath && detail.parent && (
+                  <>
+                    <span className="crumb-sep" aria-hidden="true">/</span>
+                    <Link href={detail.parentHref}>{detail.parent}</Link>
+                  </>
+                )}
+                <span className="crumb-sep" aria-hidden="true">/</span>
+                <span className="crumb-current" aria-current="page">{detail.title}</span>
+              </nav>
+            ) : (
+              <span className="topbar-crumb">{activeLabel}</span>
+            )}
             {session.sshPaused && (
               <Link href="/workspace/machines">
                 <Signal tone="danger">{t('sshPausedBanner')}</Signal>
@@ -207,7 +225,7 @@ function Frame({
               <kbd>⌘K</kbd>
             </button>
             <Link className="topbar-chip" href="/workspace/mcp">
-              <Icon name="layers" size="xs" />
+              <Icon name="plug" size="xs" />
               <span>{t('mcpHub')}</span>
             </Link>
           </div>
@@ -249,7 +267,6 @@ function renderWorkspaceRoute(
   if (route === 'silences') return <Alerts key={session.language + search + route} query={withTab('silences')} csrf={session.csrf} t={t} />
   if (route === 'locations') return <MonitorsView key={session.language + route} query={withTab('locations')} csrf={session.csrf} t={t} />
   if (route === 'maintenance') return <StatusPagesView key={session.language + route} query={withTab('maintenance')} csrf={session.csrf} t={t} />
-  if (route === 'changes') return <AuditView key={session.language + search + route} query={withTab('changes')} csrf={session.csrf} t={t} />
   if (route === '') return <Overview key={session.language} t={t} />
   if (route === 'alerts') return <Alerts key={session.language + search} query={search} csrf={session.csrf} t={t} />
   if (/^alerts\/[^/]+(?:\/episodes\/[^/]+)?$/.test(route)) {
@@ -290,7 +307,8 @@ function renderWorkspaceRoute(
   if (route === 'tokens') return <TokensView key={session.language} csrf={session.csrf} t={t} />
   if (route === 'account') return <AccountView key={session.language} csrf={session.csrf} onSessionChange={onSessionChange} t={t} />
   if (route === 'credentials') return <CredentialsView key={session.language} csrf={session.csrf} t={t} />
-  if (route === 'audit') return <AuditView key={session.language + search} query={search} csrf={session.csrf} t={t} />
+  if (route === 'audit') return <AuditView key={session.language + search} query={search} t={t} />
+  if (route === 'changes') return <ChangesView key={session.language + search} query={search} csrf={session.csrf} t={t} />
   if (route === 'settings') {
     return (
       <SettingsView
