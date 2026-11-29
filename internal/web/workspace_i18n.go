@@ -541,11 +541,23 @@ func (s *Server) unavailableReasonText(reason string) string {
 	if reason == "" {
 		return ""
 	}
+	// the permissions a tool needs, in words: "machines:ssh or sessions:read" reads "SSH / session recordings"
+	words := func(list, sep string, join func(a, b string) string) string {
+		text := ""
+		for i, sc := range strings.Split(list, sep) {
+			if w := s.scopeWord(strings.TrimSpace(sc)); i == 0 {
+				text = w
+			} else {
+				text = join(text, w)
+			}
+		}
+		return text
+	}
 	if scopes, ok := strings.CutPrefix(reason, "requires scope "); ok {
-		return s.t("Requires permission: %s", strings.ReplaceAll(scopes, " or ", " / "))
+		return s.t("Requires permission: %s", words(scopes, " or ", func(a, b string) string { return a + " / " + b }))
 	}
 	if scopes, ok := strings.CutPrefix(reason, "requires scopes: "); ok {
-		return s.t("Requires permissions: %s", scopes)
+		return s.t("Requires permissions: %s", words(scopes, ",", func(a, b string) string { return s.t("%s, %s", a, b) }))
 	}
 	switch reason {
 	case "the SSH channel is disabled on this Beacon instance":
@@ -607,7 +619,7 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"settings":          s.t("Settings"),
 		"myAccount":         s.t("My account"),
 		"docs":              s.t("Documentation"),
-		"publicHome":        s.t("Public status"),
+		"publicHome":        s.homeLabel(),
 		"menu":              s.t("Menu"),
 		"signOut":           s.t("Sign out"),
 		"skip":              s.t("Skip to content"),
@@ -724,14 +736,14 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"exitFullscreen":     s.t("Exit full screen"),
 		"personalSshKeys":    s.t("Your SSH keys"),
 		"agentSshKeys":       s.t("Agents' SSH keys"),
-		"addSshKey":          s.t("Add SSH Key"),
-		"publicKey":          s.t("Public Key"),
+		"addSshKey":          s.t("Add SSH key"),
+		"publicKey":          s.t("Public key"),
 		"fingerprint":        s.t("Fingerprint"),
 		// People, agents, tokens and connecting
-		"createAgent":       s.t("Create Agent"),
+		"createAgent":       s.t("Create agent"),
 		"role":              s.t("Role"),
 		"owner":             s.t("Owner"),
-		"issueToken":        s.t("Issue Token"),
+		"issueToken":        s.t("Issue token"),
 		"resetPassword":     s.t("Reset password"),
 		"withdraw":          s.t("Withdraw"),
 		"revoke":            s.t("Revoke"),
@@ -741,7 +753,6 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"newPassword":       s.t("New password"),
 		"confirmPassword":   s.t("Confirm password"),
 		"changePassword":    s.t("Update password"),
-		"oneTimeSecret":     s.t("One-Time Secret"),
 		"mcpHub":            s.t("Connect an agent"),
 		"tools":             s.t("Tools"),
 		"availableOnly":     s.t("Available to me"),
@@ -759,7 +770,7 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"httpsEndpoint":  s.t("HTTPS endpoint"),
 		"httpMethod":     s.t("HTTP method"),
 		"headerName":     s.t("Header name"),
-		"grantAgent":     s.t("Grant Agent"),
+		"grantAgent":     s.t("Grant to an agent"),
 		"grantMode":      s.t("Grant mode"),
 		"revealSecret":   s.t("Reveal"),
 		"testEndpoint":   s.t("Test HTTPS"),
@@ -782,13 +793,13 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"stopDrill":        s.t("Stop the drill"),
 		// Sign-in & Extended Labels
 		"signInHeadline":        s.t("Operations infrastructure for people and AI agents"),
-		"signInTagline":         s.t("Unified monitoring, SSH jump host, credential custody and full audit."),
+		"signInTagline":         s.t("Monitoring from many locations, an SSH channel, credential custody and a full audit log."),
 		"highlightProbe":        s.t("Multi-location probing"),
 		"highlightSSH":          s.t("5-min SSH certificates"),
 		"highlightMCP":          s.t("Native MCP + OAuth 2.1"),
 		"connectionInterrupted": s.t("Connection interrupted"),
 		"signIn":                s.t("Sign in"),
-		"backHome":              s.t("Public status"),
+		"backHome":              s.homeLabel(),
 		"severityCritical":      s.t("Critical"),
 		"severityWarning":       s.t("Warning"),
 		"severityInfo":          s.t("Info"),
@@ -853,7 +864,6 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"drillIdle":             s.t("Idle"),
 		"loadMore":              s.t("Load more"),
 		"description":           s.t("Description"),
-		"hours":                 s.t("Duration (hours)"),
 		"feishuDomain":          s.t("Platform"),
 		"feishuCallback":        s.t("Callback mode"),
 		"feishuChatId":          s.t("Alert group chat ID"),
@@ -892,16 +902,13 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"disabled":            s.t("Disabled"),
 		"disableThisAccount":  s.t("Disable this account"),
 		"noAgents":            s.t("No agents yet. An agent acts for one person and never does more than that person's role allows."),
-		"createAgentHint":     s.t("Claude Code and Codex need no token: add Beacon to the client and sign in from it (see the MCP page)."),
 		"agentName":           s.t("Agent name"),
 		"agentNameHint":       s.t("2 to 40 lower-case letters, digits, dots, dashes and underscores; the audit log names it with you, as you / name."),
 		"tokenExpiresAfter":   s.t("Token expires after"),
 		"machineAccess":       s.t("Machine access"),
-		"allMachines":         s.t("All machines that are not critical, including ones added later"),
+		"allMachines":         s.t("All machines except core ones, including ones added later"),
 		"noMachineOptions":    s.t("There are no machines available to select."),
-		"connectsWith":        s.t("Connects with"),
 		"lastActive":          s.t("Last active"),
-		"mayDo":               s.t("What it may do"),
 		"inAuditLog":          s.t("In the audit log"),
 		"renewed":             s.t("Renewed"),
 		"expired":             s.t("Expired"),
@@ -916,14 +923,11 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"agentNoKeys":         s.t("No SSH keys. With one, the agent uses its own ssh, scp and rsync."),
 		"publicKeyHint":       s.t("An authorized_keys line, such as the content of ~/.ssh/id_ed25519.pub; never a private key."),
 		"sshConfigFor":        s.t("For its own ssh, scp and rsync"),
-		"deleteAgent":         s.t("Delete the agent"),
 		"deleteAgentHint":     s.t("Deleting ends every token, OAuth sign-in and key of the agent at once; what it did stays on record."),
 		"purpose":             s.t("Purpose"),
-		"revokeOnHost":        s.t("Revoked on the host"),
 		"convertToAgent":      s.t("Convert to agent"),
 		"convertHelp":         s.t("The token becomes an agent of the person you choose. It keeps its secret and expiry; from then on that person's role limits what it may do."),
-		"noTokens":            s.t("No tokens here. An agent's tokens are on its page; to give a program access, make an agent."),
-		"enrolmentNote":       s.t("The write credentials of probe locations and heartbeats are managed on their pages:"),
+		"enrolmentNote":       s.t("The reporting tokens of probe locations and heartbeats are on their pages:"),
 		"accountSshKeysHelp":  s.t("For ssh, scp and rsync to machines through Beacon."),
 		"accountAgentsHelp":   s.t("Agents act for you and never do more than your role allows."),
 		"agentPolicy":         s.t("Agent access"),
@@ -938,7 +942,7 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"noCredentialHistory": s.t("Nobody has used a credential yet."),
 		"connectClient":       s.t("Connect a client"),
 		"otherClients":        s.t("Other MCP clients"),
-		"mcpTokenHint":        s.t("A program that cannot sign in sends an agent's token in the Authorization header instead; tokens are on each agent's page:"),
+		"mcpTokenHint":        s.t("A program that cannot sign in sends an agent's token in the Authorization header instead; each agent's tokens are on its page."),
 		"notForYou":           s.t("Not available"),
 		"prompts":             s.t("Prompts"),
 		"baseUrl":             s.t("Base URL"),
@@ -947,7 +951,7 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"apiErrorsHint":       s.t("Errors come back as JSON with a message and a stable code; the codes are listed in the OpenAPI document."),
 		"endpoints":           s.t("Endpoints"),
 		"profile":             s.t("Profile"),
-		"preset":              s.t("Permission preset"),
+		"preset":              s.t("Permissions"),
 		"namedMachines":       s.t("Selected machines"),
 		"noCredentials":       s.t("No credentials yet. Keep passwords, keys and API secrets here; agents use one only as you allow."),
 
@@ -1163,5 +1167,43 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"unitHours":   s.t("hours"),
 		"unitDays":    s.t("days"),
 		"unitSeconds": s.t("seconds"),
+		// round 2: access, interfaces and public pages
+		"signsInWith":                      s.t("Signs in with"),
+		"howConnects":                      s.t("How does it connect?"),
+		"connectBrowser":                   s.t("Claude Code, Codex and similar"),
+		"connectBrowserHelp":               s.t("Signs in through the browser, no token"),
+		"connectToken":                     s.t("A script or CI job"),
+		"connectTokenHelp":                 s.t("Needs a token"),
+		"agentOauthHelp":                   s.t("Add Beacon to the client, then sign in from it. When your browser opens here, enter %s as the agent's name and the client signs in as this agent; there is no token to copy.", "{name}"),
+		"mcpAgentsNote":                    s.t("Each client you connect signs in as one of your agents: a new one, or the one whose name you enter in the browser. You can see them and revoke their sign-ins here:"),
+		"personNoAgents":                   s.t("No agents yet."),
+		"serviceTokens":                    s.t("Service tokens"),
+		"serviceTokensHelp":                s.t("Other systems use these to send alerts, read metrics or report changes. The console does not make them; they are made and revoked at the host's command line."),
+		"makeServiceToken":                 s.t("Make one at the command line"),
+		"noServiceTokens":                  s.t("No service tokens yet."),
+		"tokensWithoutAgent":               s.t("Tokens without an agent"),
+		"tokensWithoutAgentBanner":         s.t("No role limits these tokens; convert each to an agent of a person."),
+		"revokeFromCli":                    s.t("Revoke from the command line"),
+		"agentTokensNote":                  s.t("An agent's tokens are on its page:"),
+		"accountSshKeysOff":                s.t("Adding a key needs the SSH channel switched on and a role that reaches machines."),
+		"grantFor":                         s.t("For how long"),
+		"revokeTokenTitle":                 s.t("Revoke token %s?", "{name}"),
+		"revokeTokenConsequence":           s.t("The token stops working at once; programs using it get 401."),
+		"revokeGrantTitle":                 s.t("Revoke the OAuth sign-in of %s?", "{name}"),
+		"revokeGrantConsequence":           s.t("The client is signed out at once and has to sign in again to act as this agent."),
+		"withdrawInviteTitle":              s.t("Withdraw the invitation?"),
+		"withdrawInviteConsequence":        s.t("The link stops working at once; whoever has it can no longer join."),
+		"withdrawResetTitle":               s.t("Withdraw the reset link?"),
+		"withdrawResetConsequence":         s.t("The link stops working at once; the password stays as it is."),
+		"removeKeyTitle":                   s.t("Remove SSH key %s?", "{name}"),
+		"removeOwnKeyConsequence":          s.t("Your ssh, scp and rsync with this key no longer reach machines through Beacon."),
+		"removeAgentKeyConsequence":        s.t("The agent's ssh, scp and rsync with this key no longer reach machines through Beacon."),
+		"deleteAgentTitle":                 s.t("Delete agent %s?", "{name}"),
+		"deleteCredentialTitle":            s.t("Delete credential %s?", "{name}"),
+		"deleteCredentialConsequence":      s.t("The secret is deleted for good, and agents allowed to use it lose access at once."),
+		"revokeCredentialGrantTitle":       s.t("Revoke %s's access to %s?", "{name}", "{credential}"),
+		"revokeCredentialGrantConsequence": s.t("The agent can no longer use this credential."),
+		"createdBySetup":                   s.t("Through the setup link"),
+		"invitedBy":                        s.t("Invited by %s", "{name}"),
 	}
 }

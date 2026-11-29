@@ -74,6 +74,25 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	s.landing(w, r)
 }
 
+// publicHome is where the console's and the sign-in page's link to the public site goes, and what it is
+// called: the default status page, or else the first one, once one is published; Beacon's own home page
+// at / until then.
+func (s *Server) publicHome() (label, href string) {
+	if def, ok := s.Status.Def(""); ok {
+		return s.t("Public status"), s.Status.URL(def, "")
+	}
+	if pages := s.Status.Pages(); len(pages) > 0 {
+		return s.t("Public status"), s.Status.URL(pages[0], "")
+	}
+	return s.t("Beacon home"), "/"
+}
+
+// homeLabel names the link publicHome gives.
+func (s *Server) homeLabel() string {
+	label, _ := s.publicHome()
+	return label
+}
+
 func (s *Server) publicBaseURL(r *http.Request) string {
 	if u := s.Pages.BaseURL(); u != "" {
 		return u
@@ -117,10 +136,11 @@ func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
 	}
 	baseURL := s.publicBaseURL(r)
 	mcpURL := baseURL + "/mcp"
+	claudeCmd, codexCmd := mcpCommands(mcpURL)
 	lv := &landingView{
-		Badge:     i18n.T(l, "Human & AI operations infrastructure"),
+		Badge:     i18n.T(l, "Operations infrastructure for people and AI agents"),
 		Subline:   i18n.T(l, "Multi-location consensus probing, short-lived SSH certificates with browser replay, and a native MCP server — built as one compact Go service you control."),
-		Specs:     []string{i18n.T(l, "Multi-location consensus"), i18n.T(l, "5-min SSH certificates"), i18n.T(l, "Native MCP + OAuth 2.1"), i18n.T(l, "Recorded replays & audit")},
+		Specs:     []string{i18n.T(l, "Multi-location consensus"), i18n.T(l, "5-min SSH certificates"), i18n.T(l, "Native MCP + OAuth 2.1"), i18n.T(l, "Every session recorded")},
 		LoopTitle: i18n.T(l, "Autonomous incident loop"),
 		LoopTag:   "MCP /mcp",
 		LoopSteps: []landingStep{
@@ -139,16 +159,16 @@ func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
 			},
 			{
 				Icon: "terminal", Tag: i18n.T(l, "SSH channel"),
-				Title: i18n.T(l, "Zero-key server access and replay"),
-				Text:  i18n.T(l, "Reach direct hosts or servers behind NAT using native ssh, scp, rsync or MCP tools. Every session uses a 5-minute certificate and records an asciicast replay."),
+				Title: i18n.T(l, "Machines without shared keys, every session replayable"),
+				Text:  i18n.T(l, "Reach machines directly or behind NAT using native ssh, scp, rsync or MCP tools. Every session uses a 5-minute certificate and records an asciicast replay."),
 			},
 			{
-				Icon: "bot", Tag: i18n.T(l, "Agent-native"),
-				Title: i18n.T(l, "First-class MCP server and REST API"),
-				Text:  i18n.T(l, "Six structured operational domains with live capability discovery, read-only resources, operational prompts, OAuth 2.1 browser sign-in and full OpenAPI parity."),
+				Icon: "bot", Tag: i18n.T(l, "Built for agents"),
+				Title: i18n.T(l, "MCP for agents, REST for every other program"),
+				Text:  i18n.T(l, "Tools grouped as the console's pages are, live discovery of what the caller may use, OAuth 2.1 sign-in through the browser, and a REST API that matches MCP, described in OpenAPI."),
 			},
 			{
-				Icon: "shield-check", Tag: i18n.T(l, "Governance"),
+				Icon: "shield-check", Tag: i18n.T(l, "Oversight"),
 				Title: i18n.T(l, "Visibility instead of approval bottlenecks"),
 				Text:  i18n.T(l, "Agents never exceed their owner's role. Review every command and configuration diff in the hash-chained audit log, or halt all agent SSH with one pause switch."),
 			},
@@ -161,7 +181,7 @@ func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
 				Title: i18n.T(l, "Calm operational visibility"),
 				Lead:  i18n.T(l, "Take charge of alerts from Feishu, Slack or your phone, inspect evidence and replay every terminal session in your browser."),
 				Points: []string{
-					i18n.T(l, "Unified incident cockpit with probe matrix, timeline and handover notes"),
+					i18n.T(l, "One incident page with check results, timeline and handover notes"),
 					i18n.T(l, "Personal SSH access recorded under your own account identity"),
 					i18n.T(l, "Public status pages with 90-day uptime history and planned maintenance"),
 				},
@@ -171,7 +191,7 @@ func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
 				Title: i18n.T(l, "Familiar tools, zero guesswork"),
 				Lead:  i18n.T(l, "Claude Code, Codex and any MCP client discover capabilities automatically and operate machines safely within clear boundaries."),
 				Points: []string{
-					i18n.T(l, "describe_capabilities reveals domains, scopes and enabled features in one call"),
+					i18n.T(l, "describe_capabilities says in one call which tools there are and which the caller may use"),
 					i18n.T(l, "Built-in run_command, search_files, read_file, write_file and edit_file tools"),
 					i18n.T(l, "Live beacon:// MCP resources and guided triage, recovery and handover prompts"),
 				},
@@ -180,15 +200,15 @@ func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
 		ConnectTitle: i18n.T(l, "Connect your agent in seconds"),
 		ConnectLead:  i18n.T(l, "Sign in through the browser with MCP OAuth — no static secrets copied between terminals — or query the REST API directly."),
 		Snippets: []landingSnippet{
-			{Icon: "bot", Title: "Claude Code", Label: i18n.T(l, "MCP over HTTP + OAuth"), Code: "claude mcp add --scope user --transport http beacon " + mcpURL},
-			{Icon: "terminal", Title: "Codex CLI", Label: i18n.T(l, "MCP over HTTP + OAuth"), Code: "codex mcp add beacon --url " + mcpURL},
+			{Icon: "bot", Title: "Claude Code", Label: i18n.T(l, "MCP over HTTP + OAuth"), Code: claudeCmd},
+			{Icon: "terminal", Title: "Codex", Label: i18n.T(l, "MCP over HTTP + OAuth"), Code: codexCmd},
 			{Icon: "layers", Title: i18n.T(l, "Capability discovery"), Label: "REST / OpenAPI 3.1", Code: "curl -H \"Authorization: Bearer $BEACON_TOKEN\" " + baseURL + "/api/v1/capabilities"},
 		},
 		PagesTitle:    i18n.T(l, "Published status pages"),
 		PagesLead:     i18n.T(l, "Live service availability and incident updates served by this deployment."),
 		OpenPageLabel: i18n.T(l, "View status page"),
 		NavFeatures:   i18n.T(l, "Capabilities"),
-		NavWorkflow:   i18n.T(l, "People & Agents"),
+		NavWorkflow:   i18n.T(l, "Workspace"),
 		NavConnect:    i18n.T(l, "Connect an agent"),
 		NavStatus:     i18n.T(l, "Status pages"),
 	}
