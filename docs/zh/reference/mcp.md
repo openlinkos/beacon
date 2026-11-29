@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-cd47dd45
+sourceHash: sha256-8d0e07c4
 ---
 
 # MCP 工具
@@ -29,7 +29,7 @@ Claude Code 和 Codex 通过浏览器、用 MCP 的 OAuth 登录（[Claude Code]
 在 Claude Code 里：
 
 ```bash
-claude mcp add --scope user --transport http beacon https://status.example.com/mcp
+claude mcp add --transport http --scope user beacon https://status.example.com/mcp
 ```
 
 然后在 Claude Code 里执行 `/mcp`，选择 `beacon` 并完成认证，也可以在 shell 里执行 `claude mcp login beacon`。在 Codex 里，执行 `codex mcp add beacon --url https://status.example.com/mcp`，然后 `codex mcp login beacon`。

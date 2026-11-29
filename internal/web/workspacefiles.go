@@ -58,6 +58,7 @@ func registerWorkspaceFiles(mux *http.ServeMux, files fs.FS) {
 		"/workspace/sessions/{id}",
 		"/workspace/ssh-keys",
 		"/workspace/members",
+		"/workspace/members/{name}",
 		"/workspace/members/agents/{name}",
 		"/workspace/settings",
 		"/workspace/capabilities",

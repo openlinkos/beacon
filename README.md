@@ -82,7 +82,7 @@ sudo ./install.sh        # asks for the two host names and an e-mail address for
 
 ```bash
 docker exec beacon beacon setup    # a one-time link: open it and choose your username and password
-claude mcp add --scope user --transport http beacon https://status.example.com/mcp
+claude mcp add --transport http --scope user beacon https://status.example.com/mcp
 ```
 
 Then run `/mcp` in Claude Code and sign in through the browser: Beacon asks you to allow Claude Code as one of your agents, with what it may do and for how long, and no token is copied anywhere. Then ask, in any session: *"Is anything failing right now? Look at the evidence, check the machine, and tell me what you would do."* The agent answers from `get_evidence` and the machine itself, and everything it ran is in the console under Sessions. An agent without a browser takes a token instead: `docker exec beacon beacon agent add oncall-bot -owner alice -preset oncall`.

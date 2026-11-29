@@ -13,11 +13,11 @@ import (
 func (s *Server) accessText(a store.MachineAccess) string {
 	switch {
 	case a.IsEvery():
-		return s.t("Every machine, critical ones included")
+		return s.t("Every machine, core ones included")
 	case a.IsAll() && len(a.Machines) == 0:
-		return s.t("All machines that are not critical, including ones added later")
+		return s.t("All machines except core ones, including ones added later")
 	case a.IsAll():
-		return s.t("All machines that are not critical, including ones added later; critical: %s", s.namedText(a))
+		return s.t("All machines except core ones, including ones added later; core: %s", s.namedText(a))
 	case len(a.Machines) == 0:
 		return s.t("No machines")
 	}

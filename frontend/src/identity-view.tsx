@@ -1,14 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import type { Label, OptionItem } from './api'
 import { APIError, mutate } from './api'
-import { CopyBlock, Empty, Loading, Modal, PageHeading, Signal, actorName } from './components'
+import { CopyBlock, DurationInput, Empty, Loading, Modal, PageHeading, Signal, actorName, useConfirm } from './components'
 import { Icon } from './icons'
-import { Link, navigate } from './navigation'
+import { Link, navigate, useLocation } from './navigation'
 import { useResource } from './resources'
 
-// The access pages: people, agents (and one agent), tokens, one's own account and credentials. Each
-// manages one kind of thing; the server says values in people's words and keeps the codes beside them.
+// The access pages: people (and one person), agents (and one agent), tokens, one's own account with
+// one's own SSH keys, and credentials. Each manages one kind of thing; the server says values in
+// people's words and keeps the codes beside them. Whatever cannot be undone asks first (useConfirm).
 
 type Secret = { title: string; code: string; label?: string }
 
@@ -31,6 +32,11 @@ function useActions(t: Label) {
   return { busy, error, setError, run }
 }
 
+// fill puts values into a label's {placeholders}.
+function fill(text: string, values: Record<string, string>): string {
+  return text.replace(/\{(\w+)\}/g, (whole, key: string) => values[key] ?? whole)
+}
+
 function SecretModal({ secret, onClose, t }: { secret: Secret | null; onClose: () => void; t: Label }) {
   return (
     <Modal open={!!secret} title={secret?.title || ''} wide onClose={onClose}>
@@ -51,9 +57,9 @@ function ErrorLine({ text }: { text: string }) {
   return text ? <div className="operation-error" role="alert">{text}</div> : null
 }
 
-function Section({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
+function Section({ id, title, actions, children }: { id?: string; title: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <section className="access-section">
+    <section className="access-section" id={id}>
       <div className="section-heading">
         <h2>{title}</h2>
         {actions && <div className="row-btns">{actions}</div>}
@@ -68,6 +74,31 @@ function ScopeCodes({ scopes }: { scopes: string[] }) {
   return <span className="row-sub scope-codes">{scopes.join(' · ')}</span>
 }
 
+// CommandHint is something done at the host's command line instead of here: what it is, and the command,
+// copied with one click.
+function CommandHint({ label, code, t }: { label: string; code: string; t: Label }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <span className="cli-hint">
+      <span className="cli-hint-label">{label}</span>
+      <button
+        type="button"
+        className="cli-hint-code"
+        title={copied ? t('copied') : t('copy')}
+        onClick={() => {
+          navigator.clipboard.writeText(code).then(() => {
+            setCopied(true)
+            window.setTimeout(() => setCopied(false), 1800)
+          }, () => undefined)
+        }}
+      >
+        <code>{code}</code>
+        <Icon name={copied ? 'check' : 'copy'} size="xs" />
+      </button>
+    </span>
+  )
+}
+
 // ---- People
 
 type PersonRow = {
@@ -75,9 +106,12 @@ type PersonRow = {
   displayName: string
   role: string
   roleLabel: string
+  roleHelp: string
   feishuOpenId?: string
   disabled: boolean
   lastSignIn: string
+  created?: string
+  createdBy?: string
   agents: number
   self: boolean
 }
@@ -99,31 +133,27 @@ type PeopleData = {
   roles: OptionItem[]
 }
 
-export function PeopleView({ csrf, t }: { csrf: string; t: Label }) {
-  const [rev, setRev] = useState(0)
-  const resource = useResource<PeopleData>('/members', rev)
-  const { busy, error, setError, run } = useActions(t)
-  const [secret, setSecret] = useState<Secret | null>(null)
-  const [invite, setInvite] = useState<{ role: string; note: string } | null>(null)
-  const [edit, setEdit] = useState<{ username: string; title: string; role: string; feishuOpenId: string; disabled: boolean; self: boolean } | null>(null)
+type PersonEdit = { username: string; title: string; role: string; feishuOpenId: string; disabled: boolean; self: boolean }
 
-  if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
-  const data = resource.data
-  if (!data) return <Loading t={t} />
-  const roleHelp = (role: string) => data.roles.find(r => r.Value === role)?.Help || ''
+function personEdit(p: PersonRow): PersonEdit {
+  return { username: p.username, title: p.displayName || p.username, role: p.role, feishuOpenId: p.feishuOpenId || '', disabled: p.disabled, self: p.self }
+}
 
-  async function submitInvite(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    if (!invite) return
-    await run(async () => {
-      const res = await mutate<{ url: string }>('POST', '/users/invitations', csrf, { role: invite.role, note: invite.note.trim() })
-      setInvite(null)
-      setSecret({ title: t('inviteLink'), code: res.url })
-      setRev(n => n + 1)
-    })
-  }
+function personHref(username: string): string {
+  return `/workspace/members/${encodeURIComponent(username)}`
+}
 
-  async function submitEdit(e: FormEvent<HTMLFormElement>) {
+function PersonEditModal({ edit, setEdit, roles, csrf, onSaved, t }: {
+  edit: PersonEdit | null
+  setEdit: (e: PersonEdit | null) => void
+  roles: OptionItem[]
+  csrf: string
+  onSaved: () => void
+  t: Label
+}) {
+  const { busy, error, run } = useActions(t)
+  const roleHelp = (role: string) => roles.find(r => r.Value === role)?.Help || ''
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (!edit) return
     await run(async () => {
@@ -133,7 +163,116 @@ export function PeopleView({ csrf, t }: { csrf: string; t: Label }) {
         disabled: edit.disabled,
       })
       setEdit(null)
-      setRev(n => n + 1)
+      onSaved()
+    })
+  }
+  return (
+    <Modal open={!!edit} title={edit?.title || ''} onClose={() => setEdit(null)}>
+      {edit && (
+        <form className="ws-form" onSubmit={e => void submit(e)}>
+          <ErrorLine text={error} />
+          <label className="field">
+            <span>{t('role')}</span>
+            <select value={edit.role} onChange={e => setEdit({ ...edit, role: e.target.value })}>
+              {roles.map(r => <option key={r.Value} value={r.Value}>{r.Label}</option>)}
+            </select>
+            {roleHelp(edit.role) && <small className="field-help">{roleHelp(edit.role)}</small>}
+          </label>
+          <label className="field">
+            <span>{t('feishuOpenId')}</span>
+            <input value={edit.feishuOpenId} onChange={e => setEdit({ ...edit, feishuOpenId: e.target.value })} placeholder="ou_..." />
+          </label>
+          {!edit.self && (
+            <label className="choice">
+              <input type="checkbox" checked={edit.disabled} onChange={e => setEdit({ ...edit, disabled: e.target.checked })} />
+              <span>{t('disableThisAccount')}</span>
+            </label>
+          )}
+          <div className="modal-actions">
+            <button type="button" className="button" onClick={() => setEdit(null)}>{t('cancel')}</button>
+            <button type="submit" className="button primary" disabled={busy}>{t('save')}</button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  )
+}
+
+// LinksTable lists invitation and reset links not used yet; withdrawing one asks first.
+function LinksTable({ links, csrf, onChange, t }: { links: LinkRow[]; csrf: string; onChange: () => void; t: Label }) {
+  const [confirm, confirmDialog] = useConfirm(t)
+  return (
+    <div className="panel table-panel">
+      <div className="table-scroll">
+        <table className="resource-table">
+          <thead>
+            <tr>
+              <th scope="col">{t('kind')}</th>
+              <th scope="col">{t('linkFor')}</th>
+              <th scope="col">{t('createdBy')}</th>
+              <th scope="col">{t('expires')}</th>
+              <th scope="col" className="cell-actions">{t('actions')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {links.map(l => (
+              <tr key={l.id}>
+                <td data-label={t('kind')}>{l.kindLabel}</td>
+                <td data-label={t('linkFor')}>
+                  {l.for || <span className="muted-dash">—</span>}
+                  {l.note && <span className="row-sub">{l.note}</span>}
+                </td>
+                <td data-label={t('createdBy')}>{actorName(l.createdBy, t) || <span className="muted-dash">—</span>}</td>
+                <td data-label={t('expires')} className="cell-when">{l.expires}</td>
+                <td className="cell-actions">
+                  <button
+                    type="button"
+                    className="button btn-sm danger"
+                    onClick={() => confirm({
+                      title: l.kind === 'reset' ? t('withdrawResetTitle') : t('withdrawInviteTitle'),
+                      consequence: l.kind === 'reset' ? t('withdrawResetConsequence') : t('withdrawInviteConsequence'),
+                      confirmLabel: t('withdraw'),
+                      run: async () => {
+                        await mutate('DELETE', `/users/links/${encodeURIComponent(l.id)}`, csrf)
+                        onChange()
+                      },
+                    })}
+                  >
+                    {t('withdraw')}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {confirmDialog}
+    </div>
+  )
+}
+
+export function PeopleView({ csrf, t }: { csrf: string; t: Label }) {
+  const [rev, setRev] = useState(0)
+  const resource = useResource<PeopleData>('/members', rev)
+  const { busy, error, setError, run } = useActions(t)
+  const [secret, setSecret] = useState<Secret | null>(null)
+  const [invite, setInvite] = useState<{ role: string; note: string } | null>(null)
+  const [edit, setEdit] = useState<PersonEdit | null>(null)
+
+  if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
+  const data = resource.data
+  if (!data) return <Loading t={t} />
+  const roleHelp = (role: string) => data.roles.find(r => r.Value === role)?.Help || ''
+  const reload = () => setRev(n => n + 1)
+
+  async function submitInvite(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!invite) return
+    await run(async () => {
+      const res = await mutate<{ url: string }>('POST', '/users/invitations', csrf, { role: invite.role, note: invite.note.trim() })
+      setInvite(null)
+      setSecret({ title: t('inviteLink'), code: res.url })
+      reload()
     })
   }
 
@@ -148,7 +287,7 @@ export function PeopleView({ csrf, t }: { csrf: string; t: Label }) {
           </button>
         )}
       />
-      {!invite && !edit && <ErrorLine text={error} />}
+      {!invite && <ErrorLine text={error} />}
 
       <div className="panel table-panel">
         <div className="table-scroll">
@@ -166,41 +305,25 @@ export function PeopleView({ csrf, t }: { csrf: string; t: Label }) {
               {data.people.map(p => (
                 <tr key={p.username}>
                   <td>
-                    <strong>{p.displayName || p.username}</strong>
+                    <Link className="row-title" href={personHref(p.username)}>{p.displayName || p.username}</Link>
                     {p.displayName && p.displayName !== p.username && <span className="row-sub">{p.username}</span>}
                   </td>
-                  <td>
+                  <td data-label={t('role')}>
                     <div className="cell-signals">
                       <span title={roleHelp(p.role)}>{p.roleLabel}</span>
                       {p.disabled && <Signal tone="danger">{t('disabled')}</Signal>}
                     </div>
                   </td>
-                  <td>
+                  <td data-label={t('agents')}>
                     {p.agents > 0
                       ? <Link href={`/workspace/agents?owner=${encodeURIComponent(p.username)}`}>{p.agents}</Link>
                       : <span className="muted-dash">—</span>}
                   </td>
-                  <td className="cell-when">{p.lastSignIn}</td>
+                  <td data-label={t('lastSignIn')} className="cell-when">{p.lastSignIn}</td>
                   {data.isOwner && (
                     <td className="cell-actions">
                       <div className="row-btns">
-                        <button
-                          type="button"
-                          className="button btn-sm"
-                          onClick={() => {
-                            setError('')
-                            setEdit({
-                              username: p.username,
-                              title: p.displayName || p.username,
-                              role: p.role,
-                              feishuOpenId: p.feishuOpenId || '',
-                              disabled: p.disabled,
-                              self: p.self,
-                            })
-                          }}
-                        >
-                          {t('edit')}
-                        </button>
+                        <button type="button" className="button btn-sm" onClick={() => setEdit(personEdit(p))}>{t('edit')}</button>
                         {!p.self && (
                           <button
                             type="button"
@@ -209,7 +332,7 @@ export function PeopleView({ csrf, t }: { csrf: string; t: Label }) {
                             onClick={() => void run(async () => {
                               const res = await mutate<{ url: string }>('POST', `/users/${encodeURIComponent(p.username)}/reset`, csrf)
                               setSecret({ title: t('resetLink'), label: p.displayName || p.username, code: res.url })
-                              setRev(n => n + 1)
+                              reload()
                             })}
                           >
                             {t('resetPassword')}
@@ -227,47 +350,7 @@ export function PeopleView({ csrf, t }: { csrf: string; t: Label }) {
 
       {data.links.length > 0 && (
         <Section title={t('pendingLinks')}>
-          <div className="panel table-panel">
-            <div className="table-scroll">
-              <table className="resource-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{t('kind')}</th>
-                    <th scope="col">{t('linkFor')}</th>
-                    <th scope="col">{t('createdBy')}</th>
-                    <th scope="col">{t('expires')}</th>
-                    <th scope="col" className="cell-actions">{t('actions')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.links.map(l => (
-                    <tr key={l.id}>
-                      <td>{l.kindLabel}</td>
-                      <td>
-                        {l.for || <span className="muted-dash">—</span>}
-                        {l.note && <span className="row-sub">{l.note}</span>}
-                      </td>
-                      <td>{actorName(l.createdBy, t) || <span className="muted-dash">—</span>}</td>
-                      <td className="cell-when">{l.expires}</td>
-                      <td className="cell-actions">
-                        <button
-                          type="button"
-                          className="button btn-sm danger"
-                          disabled={busy}
-                          onClick={() => void run(async () => {
-                            await mutate('DELETE', `/users/links/${encodeURIComponent(l.id)}`, csrf)
-                            setRev(n => n + 1)
-                          })}
-                        >
-                          {t('withdraw')}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <LinksTable links={data.links} csrf={csrf} onChange={reload} t={t} />
         </Section>
       )}
 
@@ -295,35 +378,108 @@ export function PeopleView({ csrf, t }: { csrf: string; t: Label }) {
         )}
       </Modal>
 
-      <Modal open={!!edit} title={edit?.title || ''} onClose={() => setEdit(null)}>
-        {edit && (
-          <form className="ws-form" onSubmit={e => void submitEdit(e)}>
-            <ErrorLine text={error} />
-            <label className="field">
-              <span>{t('role')}</span>
-              <select value={edit.role} onChange={e => setEdit({ ...edit, role: e.target.value })}>
-                {data.roles.map(r => <option key={r.Value} value={r.Value}>{r.Label}</option>)}
-              </select>
-              {roleHelp(edit.role) && <small className="field-help">{roleHelp(edit.role)}</small>}
-            </label>
-            <label className="field">
-              <span>{t('feishuOpenId')}</span>
-              <input value={edit.feishuOpenId} onChange={e => setEdit({ ...edit, feishuOpenId: e.target.value })} placeholder="ou_..." />
-            </label>
-            {!edit.self && (
-              <label className="choice">
-                <input type="checkbox" checked={edit.disabled} onChange={e => setEdit({ ...edit, disabled: e.target.checked })} />
-                <span>{t('disableThisAccount')}</span>
-              </label>
-            )}
-            <div className="modal-actions">
-              <button type="button" className="button" onClick={() => setEdit(null)}>{t('cancel')}</button>
-              <button type="submit" className="button primary" disabled={busy}>{t('save')}</button>
-            </div>
-          </form>
-        )}
-      </Modal>
+      <PersonEditModal edit={edit} setEdit={setEdit} roles={data.roles} csrf={csrf} onSaved={reload} t={t} />
+      <SecretModal secret={secret} onClose={() => setSecret(null)} t={t} />
+    </div>
+  )
+}
 
+type PersonData = {
+  isOwner: boolean
+  person: PersonRow
+  agents: AgentRow[]
+  links: LinkRow[]
+  roles: OptionItem[]
+}
+
+export function PersonView({ username, csrf, t }: { username: string; csrf: string; t: Label }) {
+  const [rev, setRev] = useState(0)
+  const resource = useResource<PersonData>(`/members/${encodeURIComponent(username)}`, rev)
+  const { busy, error, run } = useActions(t)
+  const [secret, setSecret] = useState<Secret | null>(null)
+  const [edit, setEdit] = useState<PersonEdit | null>(null)
+
+  if (resource.error) {
+    return (
+      <div className="page-stack">
+        <PageHeading title={username} backHref="/workspace/members" backLabel={t('members')} />
+        <Empty icon="triangle-alert">{resource.error.status === 404 ? t('noMatches') : t('loadError')}</Empty>
+      </div>
+    )
+  }
+  const data = resource.data
+  if (!data) return <Loading t={t} />
+  const p = data.person
+  const reload = () => setRev(n => n + 1)
+  const title = p.displayName || p.username
+
+  return (
+    <div className="page-stack">
+      <PageHeading
+        title={title}
+        backHref="/workspace/members"
+        backLabel={t('members')}
+        badge={p.disabled ? <Signal tone="danger">{t('disabled')}</Signal> : undefined}
+        actions={
+          <>
+            {p.self && <Link className="button" href="/workspace/account">{t('myAccount')}</Link>}
+            {data.isOwner && <button type="button" className="button" onClick={() => setEdit(personEdit(p))}>{t('edit')}</button>}
+            {data.isOwner && !p.self && (
+              <button
+                type="button"
+                className="button"
+                disabled={busy}
+                onClick={() => void run(async () => {
+                  const res = await mutate<{ url: string }>('POST', `/users/${encodeURIComponent(p.username)}/reset`, csrf)
+                  setSecret({ title: t('resetLink'), label: title, code: res.url })
+                  reload()
+                })}
+              >
+                {t('resetPassword')}
+              </button>
+            )}
+          </>
+        }
+      />
+      <ErrorLine text={error} />
+
+      <dl className="facts facts-3">
+        <div><dt>{t('username')}</dt><dd><code>{p.username}</code></dd></div>
+        <div className="fact-wide"><dt>{t('role')}</dt><dd>{p.roleLabel}{p.roleHelp && <span className="row-sub">{p.roleHelp}</span>}</dd></div>
+        <div><dt>{t('lastSignIn')}</dt><dd>{p.lastSignIn}</dd></div>
+        <div>
+          <dt>{t('created')}</dt>
+          <dd>
+            {p.created || '—'}
+            {p.createdBy && (
+              <span className="row-sub">
+                {p.createdBy === 'setup' ? t('createdBySetup') : fill(t('invitedBy'), { name: actorName(p.createdBy, t) })}
+              </span>
+            )}
+          </dd>
+        </div>
+        {p.feishuOpenId && <div><dt>{t('feishuOpenId')}</dt><dd><code>{p.feishuOpenId}</code></dd></div>}
+      </dl>
+
+      <Section
+        title={t('agents')}
+        actions={(data.isOwner || p.self) && (
+          <Link className="button btn-sm" href={`/workspace/agents?owner=${encodeURIComponent(p.username)}&new=1`}>
+            <Icon name="plus" size="xs" />
+            <span>{t('createAgent')}</span>
+          </Link>
+        )}
+      >
+        {data.agents.length ? <AgentTable agents={data.agents} showOwner={false} t={t} /> : <Empty icon="bot">{t('personNoAgents')}</Empty>}
+      </Section>
+
+      {data.links.length > 0 && (
+        <Section title={t('pendingLinks')}>
+          <LinksTable links={data.links} csrf={csrf} onChange={reload} t={t} />
+        </Section>
+      )}
+
+      <PersonEditModal edit={edit} setEdit={setEdit} roles={data.roles} csrf={csrf} onSaved={reload} t={t} />
       <SecretModal secret={secret} onClose={() => setSecret(null)} t={t} />
     </div>
   )
@@ -370,6 +526,7 @@ type AgentForm = {
   edit: boolean
   name: string
   owner: string
+  connect: 'browser' | 'token'
   preset: string
   scopes: string[]
   machineAccess: 'all' | 'named'
@@ -379,6 +536,45 @@ type AgentForm = {
 
 function toggle(list: string[], value: string, on: boolean): string[] {
   return on ? [...list, value] : list.filter(x => x !== value)
+}
+
+// AgentTable lists agents: the name opens one; permissions in words, with what they let it do beneath.
+function AgentTable({ agents, showOwner, t }: { agents: AgentRow[]; showOwner: boolean; t: Label }) {
+  return (
+    <div className="panel table-panel">
+      <div className="table-scroll">
+        <table className="resource-table">
+          <thead>
+            <tr>
+              <th scope="col">{t('name')}</th>
+              {showOwner && <th scope="col">{t('owner')}</th>}
+              <th scope="col">{t('preset')}</th>
+              <th scope="col">{t('machineAccess')}</th>
+              <th scope="col">{t('signsInWith')}</th>
+              <th scope="col">{t('lastActive')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {agents.map(a => (
+              <tr key={a.name}>
+                <td>
+                  <Link className="row-title" href={`/workspace/agents/${encodeURIComponent(a.name)}`}>{a.name}</Link>
+                </td>
+                {showOwner && <td data-label={t('owner')}><Link href={personHref(a.owner)}>{a.ownerName}</Link></td>}
+                <td data-label={t('preset')}>
+                  <span title={a.scopes.join(', ')}>{a.presetLabel}</span>
+                  <span className="row-sub">{a.does}</span>
+                </td>
+                <td data-label={t('machineAccess')} className="cell-wrap">{a.machinesText}</td>
+                <td data-label={t('signsInWith')}>{a.connects}</td>
+                <td data-label={t('lastActive')} className="cell-when">{a.lastActive || <span className="muted-dash">—</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
 }
 
 function AgentFormModal({ form, setForm, options, busy, error, onSubmit, t }: {
@@ -398,7 +594,23 @@ function AgentFormModal({ form, setForm, options, busy, error, onSubmit, t }: {
           <ErrorLine text={error} />
           {!form.edit && (
             <>
-              <p className="field-help">{t('createAgentHint')}</p>
+              <fieldset className="choice-cards">
+                <legend>{t('howConnects')}</legend>
+                <label className="choice-card">
+                  <input type="radio" name="connect" checked={form.connect === 'browser'} onChange={() => setForm({ ...form, connect: 'browser' })} />
+                  <span>
+                    <strong>{t('connectBrowser')}</strong>
+                    <small>{t('connectBrowserHelp')}</small>
+                  </span>
+                </label>
+                <label className="choice-card">
+                  <input type="radio" name="connect" checked={form.connect === 'token'} onChange={() => setForm({ ...form, connect: 'token' })} />
+                  <span>
+                    <strong>{t('connectToken')}</strong>
+                    <small>{t('connectTokenHelp')}</small>
+                  </span>
+                </label>
+              </fieldset>
               <div className="form-grid">
                 <label className="field">
                   <span>{t('name')}</span>
@@ -424,7 +636,7 @@ function AgentFormModal({ form, setForm, options, busy, error, onSubmit, t }: {
               </select>
               {presetHelp && <small className="field-help scope-codes">{presetHelp}</small>}
             </label>
-            {!form.edit && (
+            {!form.edit && form.connect === 'token' && (
               <label className="field">
                 <span>{t('tokenExpiresAfter')}</span>
                 <select value={form.expires} onChange={e => setForm({ ...form, expires: e.target.value })}>
@@ -492,16 +704,14 @@ function agentBody(form: AgentForm) {
 }
 
 export function AgentsView({ query, csrf, t }: { query: string; csrf: string; t: Label }) {
-  const owner = new URLSearchParams(query).get('owner') || ''
+  const params = new URLSearchParams(query)
+  const owner = params.get('owner') || ''
   const [rev, setRev] = useState(0)
   const resource = useResource<AgentsData>('/agents' + (owner ? `?owner=${encodeURIComponent(owner)}` : ''), rev)
   const { busy, error, setError, run } = useActions(t)
   const [form, setForm] = useState<AgentForm | null>(null)
   const [secret, setSecret] = useState<Secret | null>(null)
-
-  if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
   const data = resource.data
-  if (!data) return <Loading t={t} />
 
   function openCreate() {
     if (!data) return
@@ -510,6 +720,7 @@ export function AgentsView({ query, csrf, t }: { query: string; csrf: string; t:
       edit: false,
       name: '',
       owner: data.owners.find(o => o.Value === owner)?.Value || data.owners.find(o => o.Selected)?.Value || data.owners[0]?.Value || '',
+      connect: 'browser',
       preset: data.presets.find(p => p.Selected)?.Value || data.presets[0]?.Value || 'readonly',
       scopes: [],
       machineAccess: 'named',
@@ -518,16 +729,34 @@ export function AgentsView({ query, csrf, t }: { query: string; csrf: string; t:
     })
   }
 
+  // a person's page sends here with ?new=1 to make an agent for them
+  const wantsNew = params.get('new') === '1'
+  useEffect(() => {
+    if (!wantsNew || !data?.canCreate) return
+    openCreate()
+    params.delete('new')
+    navigate('/workspace/agents' + (params.toString() ? '?' + params.toString() : ''), true)
+  }, [wantsNew, data?.canCreate])
+
+  if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
+  if (!data) return <Loading t={t} />
+
   async function submit(f: AgentForm) {
+    const name = f.name.trim()
     await run(async () => {
       const res = await mutate<{ token?: string; token_expires?: string }>('POST', '/agents', csrf, {
-        name: f.name.trim(),
+        name,
         owner: f.owner || undefined,
-        expires: f.expires,
+        expires: f.connect === 'token' ? f.expires : undefined,
         ...agentBody(f),
       })
       setForm(null)
-      if (res.token) setSecret({ title: `${t('newToken')}: ${f.name.trim()}`, label: res.token_expires, code: res.token })
+      if (f.connect === 'browser') {
+        // no token: the agent's page says how to add Beacon to the client and sign in as this agent
+        navigate(`/workspace/agents/${encodeURIComponent(name)}`)
+        return
+      }
+      if (res.token) setSecret({ title: `${t('newToken')}: ${name}`, label: res.token_expires, code: res.token })
       setRev(n => n + 1)
     })
   }
@@ -538,7 +767,7 @@ export function AgentsView({ query, csrf, t }: { query: string; csrf: string; t:
     <div className="page-stack">
       <PageHeading
         title={t('agents')}
-        actions={data.canCreate && data.agents.length > 0 && (
+        actions={data.canCreate && (
           <button type="button" className="button primary" onClick={openCreate}>
             <Icon name="plus" size="xs" />
             <span>{t('createAgent')}</span>
@@ -556,42 +785,11 @@ export function AgentsView({ query, csrf, t }: { query: string; csrf: string; t:
       )}
 
       {data.agents.length ? (
-        <div className="panel table-panel">
-          <div className="table-scroll">
-            <table className="resource-table">
-              <thead>
-                <tr>
-                  <th scope="col">{t('name')}</th>
-                  {data.showOwner && <th scope="col">{t('owner')}</th>}
-                  <th scope="col">{t('preset')}</th>
-                  <th scope="col">{t('machineAccess')}</th>
-                  <th scope="col">{t('connectsWith')}</th>
-                  <th scope="col">{t('lastActive')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.agents.map(a => (
-                  <tr key={a.name}>
-                    <td>
-                      <Link className="row-title" href={`/workspace/agents/${encodeURIComponent(a.name)}`}>{a.name}</Link>
-                    </td>
-                    {data.showOwner && <td>{a.ownerName}</td>}
-                    <td>
-                      <span title={a.scopes.join(', ')}>{a.presetLabel}</span>
-                    </td>
-                    <td className="cell-wrap">{a.machinesText}</td>
-                    <td>{a.connects}</td>
-                    <td className="cell-when">{a.lastActive || <span className="muted-dash">—</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <AgentTable agents={data.agents} showOwner={data.showOwner} t={t} />
       ) : (
         <div className="empty-action">
           <Empty icon="bot">{t('noAgents')}</Empty>
-          {data.canCreate && <button type="button" className="button primary" onClick={openCreate}>{t('createAgent')}</button>}
+          {data.canCreate && <button type="button" className="text-action" onClick={openCreate}>{t('createAgent')}</button>}
         </div>
       )}
 
@@ -615,11 +813,11 @@ export function AgentDetailView({ name, csrf, t }: { name: string; csrf: string;
   const [rev, setRev] = useState(0)
   const resource = useResource<AgentDetailData>(`/agents/${encodeURIComponent(name)}`, rev)
   const { busy, error, setError, run } = useActions(t)
+  const [confirm, confirmDialog] = useConfirm(t)
   const [form, setForm] = useState<AgentForm | null>(null)
   const [secret, setSecret] = useState<Secret | null>(null)
   const [tokenModal, setTokenModal] = useState<string | null>(null)
   const [keyModal, setKeyModal] = useState<{ key: string; comment: string } | null>(null)
-  const [confirmDelete, setConfirmDelete] = useState(false)
 
   if (resource.error) {
     return (
@@ -641,7 +839,6 @@ export function AgentDetailView({ name, csrf, t }: { name: string; csrf: string;
         title={a.name}
         backHref="/workspace/agents"
         backLabel={t('agents')}
-        badge={<Signal tone="info">{a.presetLabel}</Signal>}
         actions={
           <>
             <button
@@ -649,26 +846,44 @@ export function AgentDetailView({ name, csrf, t }: { name: string; csrf: string;
               className="button"
               onClick={() => {
                 setError('')
-                setForm({ edit: true, name: a.name, owner: a.owner, preset: a.preset, scopes: a.wanted, machineAccess: a.machineAccess, machines: a.machines, expires: '' })
+                setForm({ edit: true, name: a.name, owner: a.owner, connect: 'browser', preset: a.preset, scopes: a.wanted, machineAccess: a.machineAccess, machines: a.machines, expires: '' })
               }}
             >
               {t('edit')}
             </button>
-            <button type="button" className="button danger" onClick={() => { setError(''); setConfirmDelete(true) }}>{t('delete')}</button>
+            <button
+              type="button"
+              className="button danger"
+              onClick={() => confirm({
+                title: fill(t('deleteAgentTitle'), { name: a.name }),
+                consequence: t('deleteAgentHint'),
+                confirmLabel: t('delete'),
+                run: async () => {
+                  await mutate('DELETE', path, csrf)
+                  navigate('/workspace/agents', true)
+                },
+              })}
+            >
+              {t('delete')}
+            </button>
           </>
         }
       />
-      {!form && !tokenModal && !keyModal && !confirmDelete && <ErrorLine text={error} />}
+      {!form && !tokenModal && !keyModal && <ErrorLine text={error} />}
 
       <dl className="facts facts-3">
-        <div><dt>{t('owner')}</dt><dd>{a.ownerName}</dd></div>
+        <div><dt>{t('owner')}</dt><dd><Link href={personHref(a.owner)}>{a.ownerName}</Link></dd></div>
         <div>
-          <dt>{t('mayDo')}</dt>
-          <dd>{a.does}<ScopeCodes scopes={a.scopes} /></dd>
+          <dt>{t('preset')}</dt>
+          <dd>
+            {a.presetLabel}
+            <span className="row-sub">{a.does}</span>
+            <ScopeCodes scopes={a.scopes} />
+          </dd>
         </div>
         <div><dt>{t('machineAccess')}</dt><dd>{a.machinesText}</dd></div>
         <div><dt>{t('inAuditLog')}</dt><dd><code>{a.actor}</code></dd></div>
-        <div><dt>{t('created')}</dt><dd>{a.created}{a.createdBy ? ` · ${actorName(a.createdBy, t)}` : ''}</dd></div>
+        <div><dt>{t('created')}</dt><dd>{a.created}{a.createdBy && <span className="row-sub">{actorName(a.createdBy, t)}</span>}</dd></div>
         <div><dt>{t('lastActive')}</dt><dd>{a.lastActive || '—'}</dd></div>
       </dl>
 
@@ -700,18 +915,22 @@ export function AgentDetailView({ name, csrf, t }: { name: string; csrf: string;
                         <code>{tok.name}</code>
                         {tok.renewed && <span className="row-sub">{`${t('renewed')} ${tok.renewed}`}</span>}
                       </td>
-                      <td className="cell-when">{tok.created}</td>
-                      <td className="cell-when">
+                      <td data-label={t('created')} className="cell-when">{tok.created}</td>
+                      <td data-label={t('expires')} className="cell-when">
                         {tok.expired ? <Signal tone="danger">{t('expired')}</Signal> : tok.expires}
                       </td>
                       <td className="cell-actions">
                         <button
                           type="button"
                           className="button btn-sm danger"
-                          disabled={busy}
-                          onClick={() => void run(async () => {
-                            await mutate('DELETE', `${path}/tokens/${encodeURIComponent(tok.name)}`, csrf)
-                            reload()
+                          onClick={() => confirm({
+                            title: fill(t('revokeTokenTitle'), { name: tok.name }),
+                            consequence: t('revokeTokenConsequence'),
+                            confirmLabel: t('revoke'),
+                            run: async () => {
+                              await mutate('DELETE', `${path}/tokens/${encodeURIComponent(tok.name)}`, csrf)
+                              reload()
+                            },
                           })}
                         >
                           {t('revoke')}
@@ -727,7 +946,7 @@ export function AgentDetailView({ name, csrf, t }: { name: string; csrf: string;
       </Section>
 
       <Section title={t('oauthSignIns')}>
-        {data.grants.length ? (
+        {data.grants.length > 0 && (
           <div className="panel table-panel">
             <div className="table-scroll">
               <table className="resource-table">
@@ -747,17 +966,21 @@ export function AgentDetailView({ name, csrf, t }: { name: string; csrf: string;
                         <strong>{g.client}</strong>
                         <span className="row-sub">{`${t('created')} ${g.created}`}</span>
                       </td>
-                      <td className="cell-wrap">{g.allowed}</td>
-                      <td className="cell-when">{g.lastUsed || '—'}</td>
-                      <td className="cell-when">{g.expires}</td>
+                      <td data-label={t('allowed')} className="cell-wrap">{g.allowed}</td>
+                      <td data-label={t('lastUsed')} className="cell-when">{g.lastUsed || '—'}</td>
+                      <td data-label={t('expires')} className="cell-when">{g.expires}</td>
                       <td className="cell-actions">
                         <button
                           type="button"
                           className="button btn-sm danger"
-                          disabled={busy}
-                          onClick={() => void run(async () => {
-                            await mutate('DELETE', `${path}/grants/${encodeURIComponent(g.id)}`, csrf)
-                            reload()
+                          onClick={() => confirm({
+                            title: fill(t('revokeGrantTitle'), { name: g.client }),
+                            consequence: t('revokeGrantConsequence'),
+                            confirmLabel: t('revoke'),
+                            run: async () => {
+                              await mutate('DELETE', `${path}/grants/${encodeURIComponent(g.id)}`, csrf)
+                              reload()
+                            },
                           })}
                         >
                           {t('revoke')}
@@ -769,15 +992,14 @@ export function AgentDetailView({ name, csrf, t }: { name: string; csrf: string;
               </table>
             </div>
           </div>
-        ) : (
-          <div className="access-connect">
-            <p className="field-help">{t('oauthHelp')}</p>
-            <div className="hub-snippets">
-              <CopyBlock title="Claude Code" code={data.claudeCmd} copyLabel={t('copy')} copiedLabel={t('copied')} />
-              <CopyBlock title="Codex" code={data.codexCmd} copyLabel={t('copy')} copiedLabel={t('copied')} />
-            </div>
-          </div>
         )}
+        <div className="access-connect">
+          <p className="field-help">{fill(t('agentOauthHelp'), { name: a.name })}</p>
+          <div className="hub-snippets">
+            <CopyBlock title="Claude Code" code={data.claudeCmd} copyLabel={t('copy')} copiedLabel={t('copied')} />
+            <CopyBlock title="Codex" code={data.codexCmd} copyLabel={t('copy')} copiedLabel={t('copied')} />
+          </div>
+        </div>
       </Section>
 
       <Section
@@ -790,43 +1012,20 @@ export function AgentDetailView({ name, csrf, t }: { name: string; csrf: string;
         }
       >
         {data.keys.length ? (
-          <div className="panel table-panel">
-            <div className="table-scroll">
-              <table className="resource-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{t('fingerprint')}</th>
-                    <th scope="col">{t('note')}</th>
-                    <th scope="col">{t('added')}</th>
-                    <th scope="col" className="cell-actions">{t('actions')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.keys.map(k => (
-                    <tr key={k.fingerprint}>
-                      <td><code>{k.fingerprint}</code></td>
-                      <td>{k.comment || <span className="muted-dash">—</span>}</td>
-                      <td className="cell-when">{k.added || '—'}</td>
-                      <td className="cell-actions">
-                        <button
-                          type="button"
-                          className="button btn-sm danger"
-                          disabled={busy}
-                          onClick={() => void run(async () => {
-                            const q = new URLSearchParams({ agent: a.name, fingerprint: k.fingerprint })
-                            await mutate('DELETE', `/ssh-keys?${q.toString()}`, csrf)
-                            reload()
-                          })}
-                        >
-                          {t('remove')}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <KeysTable
+            keys={data.keys}
+            onRemove={k => confirm({
+              title: fill(t('removeKeyTitle'), { name: k.comment || k.fingerprint }),
+              consequence: t('removeAgentKeyConsequence'),
+              confirmLabel: t('remove'),
+              run: async () => {
+                const q = new URLSearchParams({ agent: a.name, fingerprint: k.fingerprint })
+                await mutate('DELETE', `/ssh-keys?${q.toString()}`, csrf)
+                reload()
+              },
+            })}
+            t={t}
+          />
         ) : <Empty icon="key-square">{t('agentNoKeys')}</Empty>}
         {data.keys.length > 0 && data.sshConfig && (
           <CopyBlock title={t('sshConfigFor')} code={data.sshConfig} copyLabel={t('copy')} copiedLabel={t('copied')} />
@@ -876,60 +1075,91 @@ export function AgentDetailView({ name, csrf, t }: { name: string; csrf: string;
         )}
       </Modal>
 
-      <Modal open={!!keyModal} title={t('addSshKey')} wide onClose={() => setKeyModal(null)}>
-        {keyModal && (
-          <form
-            className="ws-form"
-            onSubmit={e => {
-              e.preventDefault()
-              void run(async () => {
-                await mutate('POST', '/ssh-keys', csrf, { agent: a.name, key: keyModal.key.trim(), comment: keyModal.comment.trim() })
-                setKeyModal(null)
-                reload()
-              })
-            }}
-          >
-            <ErrorLine text={error} />
-            <label className="field">
-              <span>{t('publicKey')}</span>
-              <textarea className="mono-textarea" rows={3} value={keyModal.key} onChange={e => setKeyModal({ ...keyModal, key: e.target.value })} spellCheck={false} required />
-              <small className="field-help">{t('publicKeyHint')}</small>
-            </label>
-            <label className="field">
-              <span>{t('note')}</span>
-              <input value={keyModal.comment} onChange={e => setKeyModal({ ...keyModal, comment: e.target.value })} />
-            </label>
-            <div className="modal-actions">
-              <button type="button" className="button" onClick={() => setKeyModal(null)}>{t('cancel')}</button>
-              <button type="submit" className="button primary" disabled={busy}>{t('addSshKey')}</button>
-            </div>
-          </form>
-        )}
-      </Modal>
+      <KeyModal
+        open={!!keyModal}
+        value={keyModal}
+        setValue={setKeyModal}
+        busy={busy}
+        error={error}
+        onSubmit={k => void run(async () => {
+          await mutate('POST', '/ssh-keys', csrf, { agent: a.name, key: k.key.trim(), comment: k.comment.trim() })
+          setKeyModal(null)
+          reload()
+        })}
+        t={t}
+      />
 
-      <Modal open={confirmDelete} title={`${t('deleteAgent')}: ${a.name}`} onClose={() => setConfirmDelete(false)}>
-        <div className="ws-form">
-          <ErrorLine text={error} />
-          <p>{t('deleteAgentHint')}</p>
-          <div className="modal-actions">
-            <button type="button" className="button" onClick={() => setConfirmDelete(false)}>{t('cancel')}</button>
-            <button
-              type="button"
-              className="button danger"
-              disabled={busy}
-              onClick={() => void run(async () => {
-                await mutate('DELETE', path, csrf)
-                navigate('/workspace/agents', true)
-              })}
-            >
-              {t('deleteAgent')}
-            </button>
-          </div>
-        </div>
-      </Modal>
-
+      {confirmDialog}
       <SecretModal secret={secret} onClose={() => setSecret(null)} t={t} />
     </div>
+  )
+}
+
+// ---- SSH keys (an agent's on its page, one's own on My account)
+
+type KeyRow = { fingerprint: string; comment?: string; added?: string }
+
+function KeysTable({ keys, onRemove, t }: { keys: KeyRow[]; onRemove: (k: KeyRow) => void; t: Label }) {
+  return (
+    <div className="panel table-panel">
+      <div className="table-scroll">
+        <table className="resource-table">
+          <thead>
+            <tr>
+              <th scope="col">{t('note')}</th>
+              <th scope="col">{t('fingerprint')}</th>
+              <th scope="col">{t('added')}</th>
+              <th scope="col" className="cell-actions">{t('actions')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {keys.map(k => (
+              <tr key={k.fingerprint}>
+                <td>{k.comment ? <strong>{k.comment}</strong> : <span className="muted-dash">—</span>}</td>
+                <td data-label={t('fingerprint')} className="cell-wrap"><code className="fingerprint">{k.fingerprint}</code></td>
+                <td data-label={t('added')} className="cell-when">{k.added || '—'}</td>
+                <td className="cell-actions">
+                  <button type="button" className="button btn-sm danger" onClick={() => onRemove(k)}>{t('remove')}</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+function KeyModal({ open, value, setValue, busy, error, onSubmit, t }: {
+  open: boolean
+  value: { key: string; comment: string } | null
+  setValue: (v: { key: string; comment: string } | null) => void
+  busy: boolean
+  error: string
+  onSubmit: (v: { key: string; comment: string }) => void
+  t: Label
+}) {
+  return (
+    <Modal open={open} title={t('addSshKey')} wide onClose={() => setValue(null)}>
+      {value && (
+        <form className="ws-form" onSubmit={e => { e.preventDefault(); onSubmit(value) }}>
+          <ErrorLine text={error} />
+          <label className="field">
+            <span>{t('publicKey')}</span>
+            <textarea className="mono-textarea" rows={3} value={value.key} onChange={e => setValue({ ...value, key: e.target.value })} spellCheck={false} required />
+            <small className="field-help">{t('publicKeyHint')}</small>
+          </label>
+          <label className="field">
+            <span>{t('note')}</span>
+            <input value={value.comment} onChange={e => setValue({ ...value, comment: e.target.value })} />
+          </label>
+          <div className="modal-actions">
+            <button type="button" className="button" onClick={() => setValue(null)}>{t('cancel')}</button>
+            <button type="submit" className="button primary" disabled={busy}>{t('addSshKey')}</button>
+          </div>
+        </form>
+      )}
+    </Modal>
   )
 }
 
@@ -945,8 +1175,10 @@ type TokenRow = {
   expires: string
   expired: boolean
   self: boolean
+  service: boolean
   canRevoke: boolean
   canConvert: boolean
+  revokeCmd: string
   presets?: OptionItem[]
 }
 
@@ -955,94 +1187,148 @@ type TokensData = {
   owners: OptionItem[]
 }
 
+const serviceTokenCmd = 'beacon token create ci-deploys -scopes changes:write -expires 365d'
+
 export function TokensView({ csrf, t }: { csrf: string; t: Label }) {
   const [rev, setRev] = useState(0)
   const resource = useResource<TokensData>('/tokens', rev)
   const { busy, error, setError, run } = useActions(t)
+  const [confirm, confirmDialog] = useConfirm(t)
   const [convert, setConvert] = useState<{ token: TokenRow; owner: string; agent: string; preset: string } | null>(null)
 
   if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
   const data = resource.data
   if (!data) return <Loading t={t} />
+  const reload = () => setRev(n => n + 1)
+  const service = data.tokens.filter(tok => tok.service)
+  const loose = data.tokens.filter(tok => !tok.service)
+
+  const expiresCell = (tok: TokenRow) => (
+    <td data-label={t('expires')} className="cell-when">{tok.expired ? <Signal tone="danger">{t('expired')}</Signal> : tok.expires}</td>
+  )
+  const nameCell = (tok: TokenRow) => (
+    <td className="cell-name">
+      <code className="row-title">{tok.name}</code>
+      <span className="row-sub">{tok.createdBy ? `${tok.created} · ${actorName(tok.createdBy, t)}` : tok.created}</span>
+    </td>
+  )
+  const revokeButton = (tok: TokenRow) => (
+    <button
+      type="button"
+      className="button btn-sm danger"
+      onClick={() => confirm({
+        title: fill(t('revokeTokenTitle'), { name: tok.name }),
+        consequence: t('revokeTokenConsequence'),
+        confirmLabel: t('revoke'),
+        run: async () => {
+          await mutate('DELETE', `/tokens/${encodeURIComponent(tok.name)}`, csrf)
+          reload()
+        },
+      })}
+    >
+      {t('revoke')}
+    </button>
+  )
 
   return (
     <div className="page-stack">
       <PageHeading title={t('tokens')} />
       {!convert && <ErrorLine text={error} />}
 
-      {data.tokens.length ? (
-        <div className="panel table-panel">
-          <div className="table-scroll">
-            <table className="resource-table">
-              <thead>
-                <tr>
-                  <th scope="col">{t('name')}</th>
-                  <th scope="col">{t('purpose')}</th>
-                  <th scope="col">{t('machineAccess')}</th>
-                  <th scope="col">{t('expires')}</th>
-                  <th scope="col" className="cell-actions">{t('actions')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.tokens.map(tok => (
-                  <tr key={tok.name}>
-                    <td className="cell-name" title={`${t('created')} ${tok.created}${tok.createdBy ? ` · ${actorName(tok.createdBy, t)}` : ''}`}>
-                      <code className="row-title">{tok.name}</code>
-                    </td>
-                    <td>
-                      {tok.purpose}
-                      <ScopeCodes scopes={tok.scopes} />
-                    </td>
-                    <td className="cell-wrap">{tok.machines || <span className="muted-dash">—</span>}</td>
-                    <td className="cell-when">{tok.expired ? <Signal tone="danger">{t('expired')}</Signal> : tok.expires}</td>
-                    <td className="cell-actions">
-                      <div className="row-btns">
-                        {tok.canConvert && (
-                          <button
-                            type="button"
-                            className="button btn-sm"
-                            onClick={() => {
-                              setError('')
-                              setConvert({
-                                token: tok,
-                                owner: data.owners.find(o => o.Selected)?.Value || data.owners[0]?.Value || '',
-                                agent: tok.name,
-                                preset: tok.presets?.find(p => p.Selected)?.Value || 'custom',
-                              })
-                            }}
-                          >
-                            {t('convertToAgent')}
-                          </button>
-                        )}
-                        {tok.canRevoke && !tok.self && (
-                          <button
-                            type="button"
-                            className="button btn-sm danger"
-                            disabled={busy}
-                            onClick={() => void run(async () => {
-                              await mutate('DELETE', `/tokens/${encodeURIComponent(tok.name)}`, csrf)
-                              setRev(n => n + 1)
-                            })}
-                          >
-                            {t('revoke')}
-                          </button>
-                        )}
-                        {!tok.canRevoke && !tok.canConvert && (
-                          <span className="muted-text" title={`beacon token revoke ${tok.name}`}>{t('revokeOnHost')}</span>
-                        )}
-                      </div>
-                    </td>
+      <Section title={t('serviceTokens')}>
+        <p className="field-help">{t('serviceTokensHelp')}</p>
+        <CommandHint label={t('makeServiceToken')} code={serviceTokenCmd} t={t} />
+        {service.length > 0 ? (
+          <div className="panel table-panel">
+            <div className="table-scroll">
+              <table className="resource-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{t('name')}</th>
+                    <th scope="col">{t('purpose')}</th>
+                    <th scope="col">{t('expires')}</th>
+                    <th scope="col" className="cell-actions">{t('actions')}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {service.map(tok => (
+                    <tr key={tok.name}>
+                      {nameCell(tok)}
+                      <td data-label={t('purpose')}>
+                        {tok.purpose}
+                        <ScopeCodes scopes={tok.scopes} />
+                      </td>
+                      {expiresCell(tok)}
+                      <td className="cell-actions">
+                        {tok.canRevoke && !tok.self ? revokeButton(tok) : <CommandHint label={t('revokeFromCli')} code={tok.revokeCmd} t={t} />}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
-      ) : (
-        <div className="empty-action">
-          <Empty icon="key-round">{t('noTokens')}</Empty>
-          <Link className="button primary" href="/workspace/agents">{t('createAgent')}</Link>
-        </div>
+        ) : <Empty icon="key-round">{t('noServiceTokens')}</Empty>}
+      </Section>
+
+      {loose.length > 0 && (
+        <Section title={t('tokensWithoutAgent')}>
+          <div className="access-banner" role="note">
+            <Icon name="triangle-alert" size="xs" />
+            <span>{t('tokensWithoutAgentBanner')}</span>
+          </div>
+          <div className="panel table-panel">
+            <div className="table-scroll">
+              <table className="resource-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{t('name')}</th>
+                    <th scope="col">{t('purpose')}</th>
+                    <th scope="col">{t('machineAccess')}</th>
+                    <th scope="col">{t('expires')}</th>
+                    <th scope="col" className="cell-actions">{t('actions')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loose.map(tok => (
+                    <tr key={tok.name}>
+                      {nameCell(tok)}
+                      <td data-label={t('purpose')}>
+                        {tok.purpose}
+                        <ScopeCodes scopes={tok.scopes} />
+                      </td>
+                      <td data-label={t('machineAccess')} className="cell-wrap">{tok.machines || <span className="muted-dash">—</span>}</td>
+                      {expiresCell(tok)}
+                      <td className="cell-actions">
+                        <div className="row-btns">
+                          {tok.canConvert && (
+                            <button
+                              type="button"
+                              className="button btn-sm"
+                              onClick={() => {
+                                setError('')
+                                setConvert({
+                                  token: tok,
+                                  owner: data.owners.find(o => o.Selected)?.Value || data.owners[0]?.Value || '',
+                                  agent: tok.name,
+                                  preset: tok.presets?.find(p => p.Selected)?.Value || 'custom',
+                                })
+                              }}
+                            >
+                              {t('convertToAgent')}
+                            </button>
+                          )}
+                          {tok.canRevoke && !tok.self && revokeButton(tok)}
+                          {!tok.canRevoke && <CommandHint label={t('revokeFromCli')} code={tok.revokeCmd} t={t} />}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </Section>
       )}
 
       <p className="page-note">
@@ -1050,6 +1336,9 @@ export function TokensView({ csrf, t }: { csrf: string; t: Label }) {
         <Link href="/workspace/locations">{t('locations')}</Link>
         <span aria-hidden="true">·</span>
         <Link href="/workspace/monitors">{t('monitors')}</Link>
+        <span aria-hidden="true">·</span>
+        <span>{t('agentTokensNote')}</span>
+        <Link href="/workspace/agents">{t('agents')}</Link>
       </p>
 
       <Modal open={!!convert} title={`${t('convertToAgent')}: ${convert?.token.name || ''}`} onClose={() => setConvert(null)}>
@@ -1095,6 +1384,7 @@ export function TokensView({ csrf, t }: { csrf: string; t: Label }) {
           </form>
         )}
       </Modal>
+      {confirmDialog}
     </div>
   )
 }
@@ -1110,7 +1400,8 @@ type AccountData = {
   roleHelp?: string
   created?: string
   lastSignIn?: string
-  sshKeys?: number
+  keys?: KeyRow[]
+  canAddKey?: boolean
   agents?: number
   token?: string
   does?: string
@@ -1122,14 +1413,25 @@ export function AccountView({ csrf, onSessionChange, t }: { csrf: string; onSess
   const resource = useResource<AccountData>('/account', rev)
   const profile = useActions(t)
   const password = useActions(t)
+  const keys = useActions(t)
+  const [confirm, confirmDialog] = useConfirm(t)
   const [displayName, setDisplayName] = useState<string | null>(null)
   const [savedProfile, setSavedProfile] = useState(false)
   const [savedPassword, setSavedPassword] = useState(false)
   const [pw, setPw] = useState({ current: '', next: '', again: '' })
+  const [keyModal, setKeyModal] = useState<{ key: string; comment: string } | null>(null)
+  const hash = new URL(useLocation()).hash
+  const loaded = !!resource.data
+
+  // /workspace/account#ssh-keys (where the old SSH keys page now sends) opens at the keys
+  useEffect(() => {
+    if (loaded && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' })
+  }, [loaded, hash])
 
   if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
   const data = resource.data
   if (!data) return <Loading t={t} />
+  const reload = () => setRev(n => n + 1)
 
   if (!data.person) {
     return (
@@ -1137,7 +1439,7 @@ export function AccountView({ csrf, onSessionChange, t }: { csrf: string; onSess
         <PageHeading title={t('myAccount')} />
         <dl className="facts">
           <div><dt>{t('name')}</dt><dd><code>{data.token}</code></dd></div>
-          <div><dt>{t('mayDo')}</dt><dd>{data.does}</dd></div>
+          <div><dt>{t('preset')}</dt><dd>{data.does}</dd></div>
           {data.expires && <div><dt>{t('expires')}</dt><dd>{data.expires}</dd></div>}
         </dl>
       </div>
@@ -1165,7 +1467,7 @@ export function AccountView({ csrf, onSessionChange, t }: { csrf: string; onSess
               void profile.run(async () => {
                 await mutate('POST', '/account/profile', csrf, { displayName: (displayName ?? data.displayName ?? '').trim() })
                 setSavedProfile(true)
-                setRev(n => n + 1)
+                reload()
                 onSessionChange()
               })
             }}
@@ -1223,17 +1525,36 @@ export function AccountView({ csrf, onSessionChange, t }: { csrf: string; onSess
         </section>
       </div>
 
+      <Section
+        id="ssh-keys"
+        title={t('sshKeys')}
+        actions={data.canAddKey && (
+          <button type="button" className="button btn-sm" onClick={() => { keys.setError(''); setKeyModal({ key: '', comment: '' }) }}>
+            <Icon name="plus" size="xs" />
+            <span>{t('addSshKey')}</span>
+          </button>
+        )}
+      >
+        {!data.canAddKey ? <p className="field-help">{t('accountSshKeysOff')}</p> : data.keys?.length ? <p className="field-help">{t('accountSshKeysHelp')}</p> : null}
+        {!keyModal && <ErrorLine text={keys.error} />}
+        {data.keys?.length ? (
+          <KeysTable
+            keys={data.keys}
+            onRemove={k => confirm({
+              title: fill(t('removeKeyTitle'), { name: k.comment || k.fingerprint }),
+              consequence: t('removeOwnKeyConsequence'),
+              confirmLabel: t('remove'),
+              run: async () => {
+                await mutate('DELETE', `/ssh-keys?${new URLSearchParams({ fingerprint: k.fingerprint }).toString()}`, csrf)
+                reload()
+              },
+            })}
+            t={t}
+          />
+        ) : <Empty icon="key-square">{t('personalKeysEmpty')}</Empty>}
+      </Section>
+
       <section className="panel account-links">
-        <div className="inline-between">
-          <span>
-            <strong>{t('sshKeys')}</strong>
-            <span className="row-sub">{t('accountSshKeysHelp')}</span>
-          </span>
-          <Link className="button" href="/workspace/ssh-keys">
-            <span>{`${t('sshKeys')} (${data.sshKeys ?? 0})`}</span>
-            <Icon name="chevron-right" size="xs" />
-          </Link>
-        </div>
         <div className="inline-between">
           <span>
             <strong>{t('agents')}</strong>
@@ -1245,6 +1566,21 @@ export function AccountView({ csrf, onSessionChange, t }: { csrf: string; onSess
           </Link>
         </div>
       </section>
+
+      <KeyModal
+        open={!!keyModal}
+        value={keyModal}
+        setValue={setKeyModal}
+        busy={keys.busy}
+        error={keys.error}
+        onSubmit={k => void keys.run(async () => {
+          await mutate('POST', '/ssh-keys', csrf, { agent: '', key: k.key.trim(), comment: k.comment.trim() })
+          setKeyModal(null)
+          reload()
+        })}
+        t={t}
+      />
+      {confirmDialog}
     </div>
   )
 }
@@ -1308,14 +1644,23 @@ type CredentialForm = {
   value: string
 }
 
+// hoursOf reads the duration DurationInput gives ("24h", "90m") as whole hours, at least one.
+function hoursOf(duration: string): number {
+  const m = /^(\d+)(h|m|s)$/.exec(duration)
+  if (!m) return 24
+  const seconds = Number(m[1]) * (m[2] === 'h' ? 3600 : m[2] === 'm' ? 60 : 1)
+  return Math.max(1, Math.round(seconds / 3600))
+}
+
 export function CredentialsView({ csrf, t }: { csrf: string; t: Label }) {
   const [rev, setRev] = useState(0)
   const resource = useResource<CredentialsData>('/credentials', rev)
   const { busy, error, setError, run } = useActions(t)
+  const [confirm, confirmDialog] = useConfirm(t)
   const [result, setResult] = useState('')
   const [secret, setSecret] = useState<Secret | null>(null)
   const [form, setForm] = useState<CredentialForm | null>(null)
-  const [grant, setGrant] = useState<{ cred: CredentialItem; agent: string; mode: string; hours: number } | null>(null)
+  const [grant, setGrant] = useState<{ cred: CredentialItem; agent: string; mode: string; duration: string } | null>(null)
 
   if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
   const data = resource.data
@@ -1397,12 +1742,12 @@ export function CredentialsView({ csrf, t }: { csrf: string; t: Label }) {
     <div className="page-stack">
       <PageHeading
         title={t('credentials')}
-        actions={data.credentials.length > 0 && (
+        actions={
           <button type="button" className="button primary" onClick={openNew}>
             <Icon name="plus" size="xs" />
             <span>{t('addCredential')}</span>
           </button>
-        )}
+        }
       />
       {!form && !grant && <ErrorLine text={error} />}
       {result && <div className="operation-result" role="status">{result}</div>}
@@ -1427,14 +1772,14 @@ export function CredentialsView({ csrf, t }: { csrf: string; t: Label }) {
                   return (
                     <tr key={c.id}>
                       <td>
-                        <strong>{c.name}</strong>
+                        <button type="button" className="text-action row-title" onClick={() => openEdit(c)}>{c.name}</button>
                         {meta && <span className="row-sub">{meta}</span>}
                       </td>
-                      <td>{kindLabel(kindOf(c))}</td>
-                      <td>
+                      <td data-label={t('kind')}>{kindLabel(kindOf(c))}</td>
+                      <td data-label={t('agentPolicy')}>
                         <Signal tone={policy === 'never' ? '' : policy === 'read' ? 'warning' : 'info'}>{policyLabel(policy)}</Signal>
                       </td>
-                      <td>
+                      <td data-label={t('agentsWithAccess')}>
                         <div className="pill-row">
                           {c.access.map(g => (
                             <span key={g.agent} className="mono-chip grant-chip" title={`${g.modeLabel} · ${g.until}`}>
@@ -1443,10 +1788,14 @@ export function CredentialsView({ csrf, t }: { csrf: string; t: Label }) {
                                 type="button"
                                 aria-label={`${t('revoke')} ${g.agent}`}
                                 title={t('revoke')}
-                                disabled={busy}
-                                onClick={() => void run(async () => {
-                                  await mutate('DELETE', `/credentials/${encodeURIComponent(c.id)}/grants/${encodeURIComponent(g.agent)}`, csrf, { version: c.version })
-                                  reload()
+                                onClick={() => confirm({
+                                  title: fill(t('revokeCredentialGrantTitle'), { name: g.agent, credential: c.name }),
+                                  consequence: t('revokeCredentialGrantConsequence'),
+                                  confirmLabel: t('revoke'),
+                                  run: async () => {
+                                    await mutate('DELETE', `/credentials/${encodeURIComponent(c.id)}/grants/${encodeURIComponent(g.agent)}`, csrf, { version: c.version })
+                                    reload()
+                                  },
                                 })}
                               >
                                 <Icon name="x" size="xs" />
@@ -1459,7 +1808,7 @@ export function CredentialsView({ csrf, t }: { csrf: string; t: Label }) {
                               className="text-action grant-add"
                               onClick={() => {
                                 setError('')
-                                setGrant({ cred: c, agent: data.agentChoices[0], mode: policy === 'read' ? 'read' : 'use', hours: 24 })
+                                setGrant({ cred: c, agent: data.agentChoices[0], mode: policy === 'read' ? 'read' : 'use', duration: '24h' })
                               }}
                             >
                               {t('grantAgent')}
@@ -1469,21 +1818,18 @@ export function CredentialsView({ csrf, t }: { csrf: string; t: Label }) {
                         </div>
                       </td>
                       <td className="cell-actions">
-                        <div className="row-btns">
-                          <button
-                            type="button"
-                            className="button btn-sm"
-                            disabled={busy}
-                            onClick={() => void run(async () => {
-                              const res = await mutate<{ value: string }>('POST', `/credentials/${encodeURIComponent(c.id)}/reveal`, csrf)
-                              setSecret({ title: c.name, label: [c.username, c.endpoint || c.url].filter(Boolean).join(' · ') || undefined, code: res.value })
-                              reload()
-                            })}
-                          >
-                            {t('revealSecret')}
-                          </button>
-                          <button type="button" className="button btn-sm" onClick={() => openEdit(c)}>{t('edit')}</button>
-                        </div>
+                        <button
+                          type="button"
+                          className="button btn-sm"
+                          disabled={busy}
+                          onClick={() => void run(async () => {
+                            const res = await mutate<{ value: string }>('POST', `/credentials/${encodeURIComponent(c.id)}/reveal`, csrf)
+                            setSecret({ title: c.name, label: [c.username, c.endpoint || c.url].filter(Boolean).join(' · ') || undefined, code: res.value })
+                            reload()
+                          })}
+                        >
+                          {t('revealSecret')}
+                        </button>
                       </td>
                     </tr>
                   )
@@ -1495,7 +1841,7 @@ export function CredentialsView({ csrf, t }: { csrf: string; t: Label }) {
       ) : (
         <div className="empty-action">
           <Empty icon="shield">{t('noCredentials')}</Empty>
-          <button type="button" className="button primary" onClick={openNew}>{t('addCredential')}</button>
+          <button type="button" className="text-action" onClick={openNew}>{t('addCredential')}</button>
         </div>
       )}
 
@@ -1518,14 +1864,14 @@ export function CredentialsView({ csrf, t }: { csrf: string; t: Label }) {
                   {data.history.map((h, i) => (
                     <tr key={`${h.objectId}-${i}`}>
                       <td className="cell-when">{h.time}</td>
-                      <td>
-                        <strong>{h.actor}</strong>
-                        {h.onBehalf && <span className="row-sub">{h.onBehalf}</span>}
+                      <td data-label={t('actor')}>
+                        <strong>{actorName(h.actor, t)}</strong>
+                        {h.onBehalf && <span className="row-sub">{actorName(h.onBehalf, t)}</span>}
                       </td>
-                      <td>{h.action}</td>
-                      <td>{h.objectName || <code>{h.objectId.slice(0, 8)}</code>}</td>
-                      <td>{h.via}</td>
-                      <td>{h.detail || <span className="muted-dash">—</span>}</td>
+                      <td data-label={t('action')}>{h.action}</td>
+                      <td data-label={t('credential')}>{h.objectName || <code>{h.objectId.slice(0, 8)}</code>}</td>
+                      <td data-label={t('via')}>{h.via}</td>
+                      <td data-label={t('detail')}>{h.detail || <span className="muted-dash">—</span>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1620,17 +1966,21 @@ export function CredentialsView({ csrf, t }: { csrf: string; t: Label }) {
               <span>{t('note')}</span>
               <input value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} />
             </label>
-            <div className="modal-actions modal-actions-split">
+            <div className={editing ? 'modal-actions modal-actions-split' : 'modal-actions'}>
               {editing && (
                 <div className="row-btns">
                   <button
                     type="button"
                     className="button danger"
-                    disabled={busy}
-                    onClick={() => void run(async () => {
-                      await mutate('DELETE', `/credentials/${encodeURIComponent(editing.id)}`, csrf, { version: editing.version })
-                      setForm(null)
-                      reload()
+                    onClick={() => confirm({
+                      title: fill(t('deleteCredentialTitle'), { name: editing.name }),
+                      consequence: t('deleteCredentialConsequence'),
+                      confirmLabel: t('delete'),
+                      run: async () => {
+                        await mutate('DELETE', `/credentials/${encodeURIComponent(editing.id)}`, csrf, { version: editing.version })
+                        setForm(null)
+                        reload()
+                      },
                     })}
                   >
                     {t('delete')}
@@ -1672,7 +2022,7 @@ export function CredentialsView({ csrf, t }: { csrf: string; t: Label }) {
                   version: grant.cred.version,
                   agent: grant.agent,
                   mode: grant.mode,
-                  hours: grant.hours,
+                  hours: hoursOf(grant.duration),
                 })
                 setGrant(null)
                 reload()
@@ -1694,10 +2044,10 @@ export function CredentialsView({ csrf, t }: { csrf: string; t: Label }) {
                   {policyOf(grant.cred) === 'read' && <option value="read">{t('modeRead')}</option>}
                 </select>
               </label>
-              <label className="field">
-                <span>{t('hours')}</span>
-                <input type="number" min={1} max={8760} value={grant.hours} onChange={e => setGrant({ ...grant, hours: Number(e.target.value) || 24 })} required />
-              </label>
+              <div className="field">
+                <span>{t('grantFor')}</span>
+                <DurationInput value={grant.duration} onChange={v => setGrant({ ...grant, duration: v })} t={t} allowZero={false} />
+              </div>
             </div>
             <div className="modal-actions">
               <button type="button" className="button" onClick={() => setGrant(null)}>{t('cancel')}</button>
@@ -1707,6 +2057,7 @@ export function CredentialsView({ csrf, t }: { csrf: string; t: Label }) {
         )}
       </Modal>
 
+      {confirmDialog}
       <SecretModal secret={secret} onClose={() => setSecret(null)} t={t} />
     </div>
   )

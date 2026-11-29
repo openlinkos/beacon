@@ -8,6 +8,12 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - Use one set of words across the console: acknowledge (认领), take over (接手), critical machines (核心机器, never the alert severity's 严重), probe locations (检测点), monitors (监控项); roles, link kinds, token purposes and machine access in words, with scope codes as secondary text; people named as "name (command line)" rather than `cli:name`; English labels in sentence case.
 - Probe and heartbeat write tokens are issued and rotated on the probe locations and monitors pages; the tokens page lists only API and service tokens, and "Claim as agent" is now "Convert to agent" with what it does said in the dialog.
 - Settings are one page in sections (general, notifications, SSH, storage, security, probing, drills) with a save bar while something is unsaved. Probe modules and target sets moved there.
+- Ask before what cannot be undone on the access pages, and say what happens: revoking a token or an OAuth sign-in, withdrawing an invitation or a reset link, removing an SSH key, deleting an agent or a credential, and ending an agent's access to a credential.
+- Split the tokens page into service tokens, which it shows how to make and revoke with `beacon token` on the host, and tokens without an agent, which no role limits until each is converted to an agent of a person.
+- Ask first, when creating an agent, how it connects: Claude Code, Codex and similar sign in through the browser and get no token, and the agent's page shows how to add Beacon to them; a script or CI job gets a token. Agents' presets are named as permissions (read-only, on-call, operator or custom access), so that they are not read as a person's role.
+- Give each person a page of their own, opened by their name on People, with their role, agents and reset links. Your own SSH keys are added and removed on My account.
+- Show on the MCP page why a tool is not available to you, beside the tool, and say that each client you connect signs in as one of your agents. The landing page, the MCP page and an agent's page give the same commands: `claude mcp add --transport http --scope user beacon …` and `codex mcp add beacon --url …`.
+- Link the console's and the sign-in page's way to the public site to the first published status page, or to Beacon's home page until one is published. The public pages say Agent, SSH 通道, 机器 and 计划维护 in Chinese, and no headline joins two names with 与 or &.
 
 ## 0.3.0
 

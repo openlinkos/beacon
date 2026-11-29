@@ -82,7 +82,7 @@ sudo ./install.sh        # 会问两个域名和一个用于申请证书的邮�
 
 ```bash
 docker exec beacon beacon setup    # 一次性链接：打开它，设置你的用户名和密码
-claude mcp add --scope user --transport http beacon https://status.example.com/mcp
+claude mcp add --transport http --scope user beacon https://status.example.com/mcp
 ```
 
 然后在 Claude Code 里执行 `/mcp`，在浏览器里登录：Beacon 会请你把 Claude Code 允许为你的一个 Agent，并选好它能做什么、有效多久，全程不用复制任何令牌。之后在任意会话里问：*「现在有什么在报错吗？看一下证据，上机器查一查，告诉我你打算怎么处理。」* Agent 会根据 `get_evidence` 和机器上的实际情况回答，它执行过的一切都在控制台的「会话」里。没有浏览器的 Agent 改用令牌：`docker exec beacon beacon agent add oncall-bot -owner alice -preset oncall`。

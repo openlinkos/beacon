@@ -84,6 +84,7 @@ func (s *Server) registerWorkspaceAPI(at func(method, path string, h http.Handle
 
 	// People, agents, tokens, one's own account and credentials
 	at("GET", root+"/members", s.workspace("", (*Server).workspaceMembers))
+	at("GET", root+"/members/{name}", s.workspace("", (*Server).workspaceMember))
 	at("GET", root+"/account", s.workspace("", (*Server).workspaceAccount))
 	at("GET", root+"/agents", s.workspace("", (*Server).workspaceAgents))
 	at("DELETE", root+"/agents/{name}/tokens/{token}", s.workspace("", (*Server).workspaceRevokeAgentToken))
@@ -275,6 +276,7 @@ func (s *Server) workspaceSession(w http.ResponseWriter, r *http.Request, v *vie
 	if s.Lang == i18n.ZH {
 		langCode = "zh"
 	}
+	_, homeHref := s.publicHome() // its name is the publicHome label
 	workspaceJSON(w, http.StatusOK, struct {
 		Language    string            `json:"language"`
 		Name        string            `json:"name"`
@@ -318,7 +320,7 @@ func (s *Server) workspaceSession(w http.ResponseWriter, r *http.Request, v *vie
 		Version:     proj.Version,
 		MCPEndpoint: baseURL + "/mcp",
 		OpenAPIHref: "/api/v1/openapi.yaml",
-		HomeHref:    "/",
+		HomeHref:    homeHref,
 		SSHEnabled:  s.SSH != nil,
 		SSHPaused:   s.SSH != nil && s.SSH.Paused(),
 		Navigation:  s.workspaceNav(v),
@@ -371,13 +373,14 @@ func (s *Server) workspaceCapabilities(w http.ResponseWriter, r *http.Request, v
 		summary = s.t("This sign-in can use %d of the %d tools.", available, total)
 	}
 	base := s.publicBaseURL(r)
+	claudeCmd, codexCmd := mcpCommands(base + "/mcp")
 	workspaceJSON(w, http.StatusOK, struct {
 		api.Capabilities
 		Summary   string `json:"summary"`
 		ClaudeCmd string `json:"claudeCmd"`
 		CodexCmd  string `json:"codexCmd"`
 		APIBase   string `json:"apiBase"`
-	}{caps, summary, "claude mcp add --transport http beacon " + base + "/mcp", "codex mcp add beacon --url " + base + "/mcp", base + "/api/v1"})
+	}{caps, summary, claudeCmd, codexCmd, base + "/api/v1"})
 }
 
 // areaName names a group of tools and endpoints as the sidebar names the pages they act on.

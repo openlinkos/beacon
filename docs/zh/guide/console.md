@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-54e1d73c
+sourceHash: sha256-5c703cfd
 ---
 
 # 运维控制台
@@ -52,11 +52,11 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 
 - **监控**：**告警**、**故障记录**、**静默**、**监控项**（HTTP 检测、心跳和到期提醒）、**检测点**、**状态页**和**计划维护**。
 - **基础设施**：**机器**和**会话**。
-- **访问**：**成员**、**Agent**、**令牌**、**SSH 密钥**，所有者还有**凭据**。
+- **访问**：**成员**、**Agent**、**令牌**，所有者还有**凭据**。
 - **接入**：**MCP** 和 **API**，Agent 和程序怎么连到 Beacon。
 - **管理**：**审计日志**、**变更记录**和**设置**。
 
-自己的资料和密码在**我的账号**里，点侧栏底部的名字进入。
+自己的资料、密码和 SSH 密钥在**我的账号**里，点侧栏底部的名字进入。旁边的房子图标、页脚和登录页都链接到公开站点：第一个已发布的状态页；还没有发布状态页时，链接到 Beacon 的主页（**Beacon 主页**）。
 
 | 页面 | 显示什么 |
 | --- | --- |
@@ -70,15 +70,14 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 | `/workspace/maintenance` | 计划维护窗口 |
 | `/workspace/machines`、`/workspace/machines/{name}`、`/workspace/machines/{name}/terminal` | 已登记的机器和 NAT 后的机器、SSH 检测、网页终端、会话、近期命令和设置历史（[见下](#machine-settings-history)），以及暂停 Agent 访问的开关 |
 | `/workspace/sessions`、`/workspace/sessions/{id}` | 成员和 Agent 的 SSH 会话，含录像和命令记录（[见下](#the-sessions-page-and-its-replay)） |
-| `/workspace/members` | 成员，以及待使用的邀请和重设密码链接（[邀请你的团队](people.md)） |
-| `/workspace/agents`、`/workspace/agents/{name}` | Agent、各自能做什么、能到哪些机器；Agent 的令牌、OAuth 登录和 SSH 密钥 |
-| `/workspace/tokens` | 不属于 Agent 的令牌：API 令牌和服务令牌（例如发送告警、读取指标）。检测点和心跳的上报令牌在它们自己的页面里 |
-| `/workspace/ssh-keys` | 你的 SSH 密钥、Agent 的 SSH 密钥，以及让本机 ssh 和机器信任 Beacon 的方法 |
+| `/workspace/members`、`/workspace/members/{username}` | 成员，以及待使用的邀请和重设密码链接；每个成员自己的页面：角色、Agent 和重设链接（[邀请你的团队](people.md)） |
+| `/workspace/agents`、`/workspace/agents/{name}` | Agent、各自的权限（只读、值班、操作员或自定义权限）、登录方式、能到哪些机器；Agent 的令牌、OAuth 登录和 SSH 密钥 |
+| `/workspace/tokens` | 服务令牌（发送告警、读取指标、上报变更），在中心上用 `beacon token` 创建和吊销；以及不属于任何 Agent 的令牌，每个都应转为某个成员的 Agent。检测点和心跳的上报令牌在它们自己的页面里 |
 | `/workspace/credentials` | 加密保存的凭据：密码、API 密钥、令牌、SSH 密钥、数据库和备忘，以及访问记录（[见下](#team-credentials)） |
-| `/workspace/mcp`、`/workspace/api` | 怎么接入 Claude Code、Codex 和其他 MCP 客户端；REST API 和它的 OpenAPI 文档 |
+| `/workspace/mcp`、`/workspace/api` | 怎么连接 Claude Code、Codex 和其他 MCP 客户端（每个都以你的一个 Agent 登录）、按区域分组的工具及某个工具为什么对你不可用；REST API 和它的 OpenAPI 文档 |
 | `/workspace/audit`、`/workspace/changes` | 哈希链审计日志；部署变更和配置版本（可对比和撤销） |
 | `/workspace/settings` | 存在数据库里的设置，分为常规、通知、SSH、存储、安全、探测配置和演练 |
-| `/workspace/account` | 你的资料、密码和 SSH 密钥 |
+| `/workspace/account` | 你的资料、密码和 SSH 密钥（`/workspace/ssh-keys` 也打开这里） |
 | `/console/setup`、`/console/join`、`/console/reset`、`/oauth/authorize` | 一次性初始化、邀请与重置密码页面，以及 MCP 客户端的 OAuth 2.1 授权页 |
 
 ### 概览 {#the-overview}
