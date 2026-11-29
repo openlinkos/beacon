@@ -13,8 +13,12 @@ function PanelLink({ href, label }: { href: string; label: string }) {
   )
 }
 
+// The heading link of "needs attention" opens the list that holds what is listed, when it is all of one
+// kind; each item links to where it is handled.
+type OverviewPage = OverviewData & { queueLink: { Label: string; Href: string } | null }
+
 export function Overview({ t }: { t: Label }) {
-  const resource = useResource<OverviewData>('/overview')
+  const resource = useResource<OverviewPage>('/overview')
   if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
   const data = resource.data
   if (!data) return <Loading t={t} />
@@ -59,7 +63,7 @@ export function Overview({ t }: { t: Label }) {
               <h2 id="attention-title">{t('needsAttention')}</h2>
               {queue.length > 0 && <span className="count-pill">{queue.length}</span>}
             </div>
-            <PanelLink href="/workspace/alerts" label={t('viewAlerts')} />
+            {data.queueLink && <PanelLink href={data.queueLink.Href} label={data.queueLink.Label} />}
           </div>
           {queue.length ? (
             <ul className="attention-list">

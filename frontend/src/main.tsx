@@ -272,7 +272,7 @@ function renderWorkspaceRoute(
   if (route === 'locations') return <LocationsView key={session.language} csrf={session.csrf} t={t} />
   if (route === 'maintenance') return <MaintenanceView key={session.language} csrf={session.csrf} t={t} />
   if (route === '') return <Overview key={session.language} t={t} />
-  if (route === 'alerts') return <Alerts key={session.language + search} query={search} t={t} />
+  if (route === 'alerts') return <Alerts key={session.language + search} query={search} csrf={session.csrf} t={t} />
   if (/^alerts\/[^/]+(?:\/episodes\/[^/]+)?$/.test(route)) {
     return <Incident key={session.language + route} path={'/' + route + search} hash={hash} t={t} csrf={session.csrf} />
   }
