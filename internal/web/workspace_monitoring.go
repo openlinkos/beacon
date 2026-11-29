@@ -40,6 +40,7 @@ type wsMonitorServiceRow struct {
 	Pages        []pageRef      `json:"pages,omitempty"`
 	Editable     bool           `json:"editable"`
 	EditInput    *wsMonitorEdit `json:"editInput,omitempty"`
+	Sets         []string       `json:"sets,omitempty"` // the target sets that define a monitor not edited here
 }
 
 type wsMonitorEdit struct {
@@ -172,6 +173,8 @@ func (s *Server) workspaceMonitoring(w http.ResponseWriter, r *http.Request, v *
 					Severity: in.Severity,
 					Machine:  machVal,
 				}
+			} else {
+				row.Sets = serviceTargetSets(sc.state, svc)
 			}
 		}
 		services = append(services, row)
@@ -400,8 +403,11 @@ func (s *Server) workspaceMonitorDetail(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 	var edit *wsMonitorEdit
+	var sets []string
 	if sc.state != nil && v.has("config:write") {
+		sets = serviceTargetSets(sc.state, svc)
 		if in, ok := simpleMonitor(sc.state, svc); ok {
+			sets = nil
 			edit = &wsMonitorEdit{
 				Service:  in.Service,
 				URL:      in.URL,
@@ -434,6 +440,7 @@ func (s *Server) workspaceMonitorDetail(w http.ResponseWriter, r *http.Request, 
 		"alerts":     alerts,
 		"editable":   edit != nil,
 		"editInput":  edit,
+		"sets":       sets,
 		"machines":   s.monitorMachineOptions(v, nil),
 	})
 }
@@ -940,4 +947,22 @@ func (s *Server) resourceKindText(kind string) string {
 		return s.t("Service")
 	}
 	return kind
+}
+
+// serviceTargetSets names the target sets with a group that checks svc, in file order: where a monitor
+// that the console does not edit is managed (Settings › Probing).
+func serviceTargetSets(st *configdb.State, svc string) []string {
+	if st == nil {
+		return nil
+	}
+	var sets []string
+	for _, file := range st.Targets.Files() {
+		for _, group := range st.Targets.Groups(file) {
+			if group.Labels["service"] == svc {
+				sets = append(sets, strings.TrimSuffix(file, ".yaml"))
+				break
+			}
+		}
+	}
+	return sets
 }

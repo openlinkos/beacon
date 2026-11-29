@@ -5184,3 +5184,110 @@ code.fingerprint {
     flex-basis: 100%;
   }
 }
+
+/* round 2: monitoring */
+.empty > .empty-link {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.add-menu {
+  position: relative;
+}
+
+.add-menu-caret {
+  transform: rotate(90deg);
+}
+
+.add-menu-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 100%;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.18));
+}
+
+.add-menu-list button {
+  padding: 7px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.add-menu-list button:hover:not(:disabled),
+.add-menu-list button:focus-visible {
+  background: var(--surface-hover);
+}
+
+.add-menu-list button:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.monitor-types .tab-count {
+  min-width: 1.7em;
+  text-align: center;
+}
+
+.notice.drill-notice {
+  margin-bottom: 0;
+}
+
+.resource-table td.cell-actions .managed-in-set {
+  display: inline-block;
+  max-width: 240px;
+  white-space: normal;
+  text-align: right;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.target-machine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.target-machine select {
+  width: auto;
+  min-width: 160px;
+}
+
+.advanced-json {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.advanced-json > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--ink-2);
+}
+
+.advanced-json[open] > summary {
+  margin-bottom: 8px;
+}
+
+.advanced-json > .field-help {
+  margin-bottom: 8px;
+}
+
+.advanced-json > textarea {
+  width: 100%;
+}
