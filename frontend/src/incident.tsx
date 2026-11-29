@@ -4,7 +4,7 @@ import type { Incident as IncidentData, Label } from './api'
 import { APIError, incidentAction, mutate } from './api'
 import { CopyBlock, Empty, Loading, Modal, PageHeading, Signal } from './components'
 import { Icon } from './icons'
-import { Link } from './navigation'
+import { Link, navigate } from './navigation'
 import { useResource } from './resources'
 
 type ActiveIncident = Exclude<IncidentData, { archived: string }>
@@ -26,9 +26,14 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
     if (data && /^#[a-z\d_-]+$/i.test(hash)) document.getElementById(hash.slice(1))?.scrollIntoView()
   }, [data, hash])
 
+  // An episode that is no longer live is kept in the incident history
+  useEffect(() => {
+    if (data && 'archived' in data) navigate(data.archived, true)
+  }, [data])
+
   if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
   if (!data) return <Loading t={t} />
-  if ('archived' in data) return <Link className="button" href={data.archived}>{t('tabIncidentHistory')}</Link>
+  if ('archived' in data) return <Loading t={t} />
 
   const active: ActiveIncident = data
   const detail = active.Detail
@@ -139,7 +144,7 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
       <div className="incident-layout">
         <aside className="response" aria-labelledby="response-heading">
           <div className="response-head">
-            <h2 id="response-heading">{t('response')}</h2>
+            <h2 id="response-heading">{t('incidentResponse')}</h2>
             <span className="response-when">{active.When}</span>
           </div>
           <p className="ownership">{active.Ownership || active.Status}</p>
@@ -161,7 +166,7 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
             {active.Actions.CanProbe && (
               <button className="button" type="button" disabled={busy} onClick={() => void apply('probe-now')}>
                 <Icon name="refresh-cw" size="xs" />
-                <span>{t('probeNow')}</span>
+                <span>{t('checkNow')}</span>
               </button>
             )}
             {active.Actions.CanNote && (
@@ -191,7 +196,7 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
 
           {active.LatestCheck && (
             <div className="response-section">
-              <h3>{t('latestCheck')}</h3>
+              <h3>{t('lastCheckedAt')}</h3>
               <p>{active.LatestCheck.Summary}</p>
             </div>
           )}
@@ -237,7 +242,7 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
         <div className="incident-evidence">
           <nav className="evidence-nav" aria-label={t('timeline')}>
             <a href="#timeline">{t('timeline')}</a>
-            <a href="#probes">{t('probes')}</a>
+            <a href="#probes">{t('checkResults')}</a>
             <a href="#sessions">{t('sessions')}</a>
             <a href="#notes">{t('notes')}</a>
           </nav>
@@ -274,7 +279,7 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
           </section>
 
           <section id="probes" className="evidence-section">
-            <h2>{t('probes')}</h2>
+            <h2>{t('checkResults')}</h2>
             {active.Probes?.length ? (
               <div className="table-scroll">
                 <table className="resource-table">
@@ -298,7 +303,7 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
                   </tbody>
                 </table>
               </div>
-            ) : <Empty icon="globe">{active.ProbesError || t('none')}</Empty>}
+            ) : <Empty icon="globe">{active.ProbesError || t('noCheckResults')}</Empty>}
           </section>
 
           <section id="sessions" className="evidence-section">
@@ -318,7 +323,7 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
                   </li>
                 ))}
               </ul>
-            ) : <Empty icon="terminal">{t('none')}</Empty>}
+            ) : <Empty icon="terminal">{t('noIncidentSessions')}</Empty>}
           </section>
 
           <section id="notes" className="evidence-section">
@@ -335,7 +340,7 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
                   </li>
                 ))}
               </ul>
-            ) : <Empty icon="scroll-text">{t('none')}</Empty>}
+            ) : <Empty icon="scroll-text">{t('noNotesYet')}</Empty>}
           </section>
         </div>
       </div>
@@ -356,13 +361,13 @@ export function Incident({ path, hash, t, csrf }: { path: string; hash: string; 
       <Modal open={silenceOpen} title={t('silence')} onClose={() => setSilenceOpen(false)}>
         <form className="ws-form" onSubmit={submitSilence}>
           <label className="field">
-            <span>{t('duration')}</span>
+            <span>{t('silenceFor')}</span>
             <select name="duration" defaultValue="2h">
-              <option value="1h">1h</option>
-              <option value="2h">2h</option>
-              <option value="4h">4h</option>
-              <option value="8h">8h</option>
-              <option value="24h">24h</option>
+              <option value="1h">{t('hour1')}</option>
+              <option value="2h">{t('hours2')}</option>
+              <option value="4h">{t('hours4')}</option>
+              <option value="8h">{t('hours8')}</option>
+              <option value="24h">{t('hours24')}</option>
             </select>
           </label>
           <label className="field">

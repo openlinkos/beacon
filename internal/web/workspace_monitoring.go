@@ -75,26 +75,29 @@ type wsModuleRow struct {
 }
 
 type wsHeartbeatRow struct {
-	Name        string `json:"name"`
-	Machine     string `json:"machine,omitempty"`
-	MaxAge      string `json:"maxAge"`
-	MaxAgeRaw   string `json:"maxAgeRaw"`
-	Last        string `json:"last,omitempty"`
-	State       string `json:"state"`
-	Tone        string `json:"tone"`
-	Severity    string `json:"severity"`
-	SeverityRaw string `json:"severityRaw"`
-	Description string `json:"description,omitempty"`
-	Enrolled    bool   `json:"enrolled"`
+	Name         string `json:"name"`
+	Machine      string `json:"machine,omitempty"`
+	MaxAge       string `json:"maxAge"`
+	MaxAgeRaw    string `json:"maxAgeRaw"`
+	Last         string `json:"last,omitempty"`
+	State        string `json:"state"`
+	Tone         string `json:"tone"`
+	Severity     string `json:"severity"`
+	SeverityRaw  string `json:"severityRaw"`
+	SeverityTone string `json:"severityTone"`
+	Description  string `json:"description,omitempty"`
+	Enrolled     bool   `json:"enrolled"`
+	TokenExpires string `json:"tokenExpires,omitempty"`
 }
 
 type wsResourceRow struct {
-	Name    string `json:"name"`
-	Kind    string `json:"kind"`
-	Expires string `json:"expires"`
-	Left    string `json:"left,omitempty"`
-	Tone    string `json:"tone,omitempty"`
-	Note    string `json:"note,omitempty"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	KindLabel string `json:"kindLabel"`
+	Expires   string `json:"expires"`
+	Left      string `json:"left,omitempty"`
+	Tone      string `json:"tone,omitempty"`
+	Note      string `json:"note,omitempty"`
 }
 
 func (s *Server) workspaceMonitoring(w http.ResponseWriter, r *http.Request, v *viewer) {
@@ -186,6 +189,7 @@ func (s *Server) workspaceMonitoring(w http.ResponseWriter, r *http.Request, v *
 
 	// Heartbeats with clean localized duration instead of Go's 24h0m0s
 	var heartbeats []wsHeartbeatRow
+	heartbeatErr := ""
 	if s.Config != nil {
 		hbs := s.Config.Catalog().Heartbeats
 		names := make([]string, 0, len(hbs))
@@ -193,22 +197,29 @@ func (s *Server) workspaceMonitoring(w http.ResponseWriter, r *http.Request, v *
 			names = append(names, h.Name)
 		}
 		last, problem := s.Bridge.LastSuccess(r.Context(), names)
+		if len(names) > 0 {
+			heartbeatErr = problem // said once for the list, not on every row
+		}
 		for _, h := range hbs {
-			_, enrolled := tokensByName["heartbeat-"+h.Name]
+			tok, enrolled := tokensByName["heartbeat-"+h.Name]
 			row := wsHeartbeatRow{
-				Name:        h.Name,
-				Machine:     h.Machine,
-				MaxAge:      s.dur(h.MaxAge.D()),
-				MaxAgeRaw:   h.MaxAge.String(),
-				Severity:    s.severity(h.Severity),
-				SeverityRaw: h.Severity,
-				Description: h.Description,
-				Enrolled:    enrolled,
+				Name:         h.Name,
+				Machine:      h.Machine,
+				MaxAge:       s.dur(h.MaxAge.D()),
+				MaxAgeRaw:    h.MaxAge.String(),
+				Severity:     s.severity(h.Severity),
+				SeverityRaw:  h.Severity,
+				SeverityTone: tone(h.Severity),
+				Description:  h.Description,
+				Enrolled:     enrolled,
+			}
+			if enrolled {
+				row.TokenExpires = s.day(tok.Expires)
 			}
 			t, ok := last[h.Name]
 			switch {
 			case problem != "":
-				row.State, row.Last = s.t("Unknown"), problem
+				row.State = s.t("Unknown")
 			case !ok:
 				row.State, row.Tone = s.t("No success in 31 days"), "warning"
 			case now.Sub(t) > h.MaxAge.D():
@@ -226,8 +237,19 @@ func (s *Server) workspaceMonitoring(w http.ResponseWriter, r *http.Request, v *
 
 	// Expiring resources
 	var resources []wsResourceRow
-	for _, rState := range s.resourceStates(now) {
-		resources = append(resources, wsResourceRow(rState))
+	for _, x := range s.resourceStates(now) {
+		row := wsResourceRow{Name: x.Name, Kind: x.Kind, KindLabel: s.resourceKindText(x.Kind),
+			Expires: x.Expires, Left: x.Left, Tone: x.Tone, Note: x.Note}
+		// the same thresholds as ResourceExpiring: a warning 30 days before, critical 7 days before
+		if at, err := time.Parse(time.DateOnly, x.Expires); err == nil && row.Tone == "" {
+			switch left := at.Sub(now); {
+			case left < 7*24*time.Hour:
+				row.Tone = "danger"
+			case left < expiringWithin:
+				row.Tone = "warning"
+			}
+		}
+		resources = append(resources, row)
 	}
 	if resources == nil {
 		resources = []wsResourceRow{}
@@ -303,19 +325,20 @@ func (s *Server) workspaceMonitoring(w http.ResponseWriter, r *http.Request, v *
 	draft := s.monitorDraft()
 	machines := s.monitorMachineOptions(v, nil)
 	workspaceJSON(w, http.StatusOK, map[string]any{
-		"version":     version,
-		"canWrite":    s.Config != nil && v.has("config:write"),
-		"canEnroll":   v.Principal.Agent == "" && v.has("machines:write") && v.has("config:write"),
-		"probeError":  probeErr,
-		"services":    services,
-		"heartbeats":  heartbeats,
-		"resources":   resources,
-		"locations":   locations,
-		"modules":     modules,
-		"targets":     targetMap,
-		"scopes":      draft.scopes,
-		"httpModules": draft.modules,
-		"machines":    machines,
+		"version":        version,
+		"canWrite":       s.Config != nil && v.has("config:write"),
+		"canEnroll":      v.Principal.Agent == "" && v.has("machines:write") && v.has("config:write"),
+		"probeError":     probeErr,
+		"heartbeatError": heartbeatErr,
+		"services":       services,
+		"heartbeats":     heartbeats,
+		"resources":      resources,
+		"locations":      locations,
+		"modules":        modules,
+		"targets":        targetMap,
+		"scopes":         draft.scopes,
+		"httpModules":    draft.modules,
+		"machines":       machines,
 	})
 }
 
@@ -406,7 +429,7 @@ func (s *Server) workspaceMonitorDetail(w http.ResponseWriter, r *http.Request, 
 		"expected":   checks.expected,
 		"probeError": pe.Error,
 		"probes":     probes,
-		"targets":    s.monitorTargetGroups(sc.state, v, svc),
+		"targets":    s.workspaceTargetGroups(sc.state, v, svc),
 		"pages":      pages,
 		"alerts":     alerts,
 		"editable":   edit != nil,
@@ -857,4 +880,64 @@ func (s *Server) workspaceEndMaintenance(w http.ResponseWriter, r *http.Request,
 	default:
 		s.workspaceOperationError(w, err)
 	}
+}
+
+// wsTargetGroup is one target group of an HTTP monitor: what is checked, from which probe locations,
+// and the machine responders are pointed to.
+type wsTargetGroup struct {
+	Set              string   `json:"set"`
+	Group            int      `json:"group"`
+	Scope            string   `json:"scope"`
+	Module           string   `json:"module"`
+	Targets          []string `json:"targets"`
+	Machine          string   `json:"machine,omitempty"`
+	MachineHref      string   `json:"machineHref,omitempty"`
+	CanEditMachine   bool     `json:"canEditMachine"`
+	MachineSelection string   `json:"machineSelection"`
+}
+
+func (s *Server) workspaceTargetGroups(st *configdb.State, v *viewer, svc string) []wsTargetGroup {
+	if st == nil {
+		return nil
+	}
+	scopes := map[string]string{}
+	for _, o := range s.monitorDraft().scopes {
+		scopes[o.Value] = o.Label
+	}
+	views := s.monitorTargetGroups(st, v, svc)
+	out := make([]wsTargetGroup, 0, len(views))
+	for _, file := range st.Targets.Files() {
+		set := strings.TrimSuffix(file, ".yaml")
+		for i, group := range st.Targets.Groups(file) {
+			if group.Labels["service"] != svc || len(views) == 0 {
+				continue
+			}
+			view := views[0]
+			views = views[1:]
+			row := wsTargetGroup{Set: set, Group: i, Scope: cmp.Or(scopes[view.Scope], view.Scope), Module: view.Module,
+				Targets: view.Targets, Machine: view.Machine, CanEditMachine: view.Edit != "", MachineSelection: monitorMachineValue(group.Machine)}
+			if group.Machine != nil && v.Principal.Reaches(group.Machine.Name) {
+				row.MachineHref = "/workspace/machines/" + url.PathEscape(group.Machine.Name)
+			}
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+// resourceKindText is an expiring resource's kind in people's words.
+func (s *Server) resourceKindText(kind string) string {
+	switch kind {
+	case "vps":
+		return s.t("Server")
+	case "domain":
+		return s.t("Domain")
+	case "cert":
+		return s.t("Certificate")
+	case "token":
+		return s.t("Token")
+	case "service":
+		return s.t("Service")
+	}
+	return kind
 }

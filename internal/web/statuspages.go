@@ -42,7 +42,7 @@ func (s *Server) pageState(state string) (string, string) {
 	case status.Down:
 		return s.t("Outage"), "danger"
 	case status.Maintenance:
-		return s.t("Maintenance"), "info"
+		return s.t("Under maintenance"), "info"
 	}
 	return s.t("No data"), ""
 }

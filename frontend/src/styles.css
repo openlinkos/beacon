@@ -3802,3 +3802,162 @@ details[open] > summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* monitoring: alerts, incidents, monitors, probe locations, status pages, maintenance, overview */
+.mono-text {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.muted-text {
+  color: var(--muted);
+}
+
+.small-text {
+  font-size: 12px;
+}
+
+.row-block {
+  display: block;
+}
+
+.section-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.segmented-tabs a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.empty.empty-action {
+  flex-wrap: wrap;
+}
+
+.empty.empty-action > .button,
+.empty > .text-action {
+  margin-left: auto;
+}
+
+.token-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.form-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.fact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.fact-grid > div {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fact-grid dt {
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--muted);
+}
+
+.fact-grid dd {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 540;
+  overflow-wrap: anywhere;
+}
+
+.outcome-check {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13.5px;
+}
+
+.subsection-title {
+  margin: 6px 0 0;
+  font-size: 13px;
+  font-weight: 620;
+}
+
+.outcome-delivery {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.attention-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.attention-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 2px;
+  border-top: 1px solid var(--border);
+}
+
+.attention-list li:first-child {
+  border-top: 0;
+  padding-top: 2px;
+}
+
+.attention-list li.unclaimed .row-title {
+  color: var(--danger);
+}
+
+.attention-main {
+  min-width: 0;
+}
+
+.attention-aside {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.page-stack > .segmented-tabs {
+  align-self: flex-start;
+}
+
+.panel p.muted-text {
+  margin: 0;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+/* Column headers and response headings read in sentence case, in both languages */
+.alerts-table th, .resource-table th, .ops-table th, .response-section h3 {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
+}
