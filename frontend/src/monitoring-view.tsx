@@ -572,8 +572,8 @@ export function MonitorsView({ query, csrf, t }: { query: string; csrf: string; 
         ))}
       </nav>
 
-      {type === 'http' && data.probeError && <div className="operation-error" role="alert">{data.probeError}</div>}
-      {type === 'heartbeats' && data.heartbeatError && <div className="operation-error" role="alert">{data.heartbeatError}</div>}
+      {type === 'http' && data.probeError && <MetricsUnavailable detail={data.probeError} t={t} />}
+      {type === 'heartbeats' && data.heartbeatError && <MetricsUnavailable detail={data.heartbeatError} t={t} />}
       {pageError && <div className="operation-error" role="alert">{pageError}</div>}
 
       {body}
@@ -1281,6 +1281,16 @@ export function MonitorDetailView({ service, csrf, t }: { service: string; csrf:
           </form>
         )}
       </Modal>
+    </div>
+  )
+}
+
+// MetricsUnavailable says in words that results can't be read just now, with the technical reason small below.
+function MetricsUnavailable({ detail, t }: { detail: string; t: Label }) {
+  return (
+    <div className="operation-error" role="alert">
+      <div>{t('metricsUnavailable')}</div>
+      <div className="scope-codes">{detail}</div>
     </div>
   )
 }

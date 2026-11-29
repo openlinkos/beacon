@@ -189,7 +189,7 @@ func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
 		OpenPageLabel: i18n.T(l, "View status page"),
 		NavFeatures:   i18n.T(l, "Capabilities"),
 		NavWorkflow:   i18n.T(l, "People & Agents"),
-		NavConnect:    i18n.T(l, "Connect an Agent"),
+		NavConnect:    i18n.T(l, "Connect an agent"),
 		NavStatus:     i18n.T(l, "Status pages"),
 	}
 	if v.Powered != nil {
