@@ -12,6 +12,7 @@ import (
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/ctl"
+	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -123,6 +124,16 @@ func (s *Server) auditWords(e store.AuditEntry) (target, detail, sub string) {
 	case "machine_connector":
 		if raw != "" {
 			return "", s.t("New connector key"), raw
+		}
+	case "machine_ssh_check":
+		if id, status, ok := strings.Cut(raw, " "); ok {
+			return "", s.sshCheckOutcome(status), id
+		}
+	case "silence":
+		if span, comment, ok := strings.Cut(raw, ": "); ok {
+			if d, err := time.ParseDuration(span); err == nil {
+				return "", s.t("For %s: %s", s.dur(d), comment), ""
+			}
 		}
 	case "config_import", "config_put", "config_delete", "config_revert", "import", "put", "delete", "revert":
 		if kind, key, ok := strings.Cut(e.Target, " "); ok {
@@ -493,4 +504,38 @@ func (s *Server) workspaceDrill(w http.ResponseWriter, r *http.Request, v *viewe
 		"drillEnds":   s.clock(until),
 		"drillRun":    s.Store.DrillRun(),
 	})
+}
+
+// sshCheckOutcome says in a few words how a machine SSH check ended, as the audit log lists it; the
+// machine's page says what to do about each.
+func (s *Server) sshCheckOutcome(status string) string {
+	switch sshgate.SSHCheckStatus(status) {
+	case "started":
+		return s.t("Check started")
+	case sshgate.SSHCheckReady:
+		return s.t("Machine SSH is ready")
+	case sshgate.SSHCheckDisconnected:
+		return s.t("Connector offline")
+	case sshgate.SSHCheckConnectorBusy:
+		return s.t("Connector busy with an earlier check")
+	case sshgate.SSHCheckForwardFailed:
+		return s.t("Connector could not reach the SSH service")
+	case sshgate.SSHCheckUnreachable:
+		return s.t("Address unreachable")
+	case sshgate.SSHCheckHostKeyUnavailable:
+		return s.t("No pinned host key")
+	case sshgate.SSHCheckHostKeyMismatch:
+		return s.t("Different host key")
+	case sshgate.SSHCheckHandshakeFailed:
+		return s.t("SSH handshake failed")
+	case sshgate.SSHCheckAuthenticationIncomplete:
+		return s.t("Certificate login did not complete")
+	case sshgate.SSHCheckAuthenticationSkipped:
+		return s.t("Signed in without the certificate")
+	case sshgate.SSHCheckTimedOut:
+		return s.t("Timed out")
+	case "interrupted":
+		return s.t("Interrupted")
+	}
+	return status
 }

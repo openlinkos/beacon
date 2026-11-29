@@ -39,7 +39,8 @@ When the sign-in fails, the form says why. [Signing in to the console fails](../
 Every page has the same frame:
 
 - a task-based sidebar, opened with the menu button on a phone;
-- breadcrumbs above the page title and its main actions, with an on-demand filter sheet on **Alerts**;
+- a top bar that names the page's group, or, on an item's own page, the way back to its list;
+- the page title with its main actions, one **add** button at the right;
 - at the foot, Beacon's version, with links to the documentation, the code and where to report an issue.
 
 Lists show the newest first, 50 to a page. Every filter is a link, so every view has a URL you can share.
@@ -49,7 +50,7 @@ Use the **Overview** to check what needs attention. Each page in the sidebar man
 - **Monitoring**: **Alerts**, **Incident history**, **Silences**, **Monitors** (HTTP checks, heartbeats and expiring resources), **Probe locations**, **Status pages** and **Maintenance**.
 - **Infrastructure**: **Machines** and **Sessions**.
 - **Access**: **People**, **Agents**, **Tokens** and, for owners, **Credentials**.
-- **Connect**: **MCP** and **API**, how agents and programs reach Beacon.
+- **Interfaces**: **MCP** and **API**, how agents and programs reach Beacon.
 - **Administration**: **Audit log**, **Changes** and **Settings**.
 
 Your own profile, password and SSH keys are under **My account**, from your name at the foot of the sidebar. The house icon beside it, the footer and the sign-in page link to the public site: the first published status page, or Beacon's home page (**Beacon home**) until one is published.
@@ -57,11 +58,11 @@ Your own profile, password and SSH keys are under **My account**, from your name
 | Page | What it shows |
 | --- | --- |
 | `/workspace/` (`/console`) | Overview: firing alerts, monitored services, reporting probe locations, online machines, what needs attention, planned maintenance, expiring resources and recent sessions ([below](#the-overview)) |
-| `/workspace/alerts`, `/workspace/alerts/{id}` | Alert groups with one filter row (firing, awaiting acknowledgement, resolved, all). Each alert's page ([below](#the-alerts-page)) handles acknowledgement, handover notes, silences, on-demand probing and share links |
+| `/workspace/alerts`, `/workspace/alerts/{id}` | Alert groups with one filter row (firing, unacknowledged, silenced); resolved ones are incidents, in **Incident history**. Owners start the alert drill here (**Start a drill**, after a confirmation). Each alert's page ([below](#the-alerts-page)) handles acknowledgement, handover notes, silences, on-demand probing and share links, and links to its incident record once it resolves |
 | `/workspace/incidents`, `/workspace/incidents/{id}` | Resolved incidents and their outcomes |
-| `/workspace/silences` | Active and pending silences; an alert is silenced from its own page |
-| `/workspace/monitors`, `/workspace/monitors/{service}` | HTTP checks, heartbeats (with their write tokens) and expiring resources, one type at a time ([below](#monitors-and-status-pages)) |
-| `/workspace/locations` | Probe locations, whether each is reporting, and their write tokens (enrol and rotate) |
+| `/workspace/silences` | Active and pending silences. **New silence** silences a service or an alert name for up to 24 hours, with a reason; an alert is also silenced from its own page |
+| `/workspace/monitors`, `/workspace/monitors/{service}` | HTTP checks, heartbeats (with their reporting tokens) and expiring resources, one type at a time, added from one **Add a monitor** menu. A check that a target set defines links to it in **Settings › Probing** ([below](#monitors-and-status-pages)) |
+| `/workspace/locations` | Probe locations, whether each is reporting, and their reporting tokens (issue and rotate) |
 | `/workspace/status-pages`, `/workspace/status-pages/{name}` | Public status pages with publication preview ([below](#monitors-and-status-pages)) |
 | `/workspace/maintenance` | Planned maintenance windows |
 | `/workspace/machines`, `/workspace/machines/{name}`, `/workspace/machines/{name}/terminal` | Enrolled machines and machines behind NAT, SSH checks, the browser terminal, sessions, recent commands and settings history ([below](#machine-settings-history)), and the switch that pauses agents' access |
@@ -72,7 +73,7 @@ Your own profile, password and SSH keys are under **My account**, from your name
 | `/workspace/credentials` | Encrypted credentials for passwords, API keys, tokens, SSH keys, databases and notes, and their access history ([below](#team-credentials)) |
 | `/workspace/mcp`, `/workspace/api` | How to connect Claude Code, Codex and other MCP clients (each signs in as one of your agents), the tools by area with why one is not available to you, and the REST API with its OpenAPI document |
 | `/workspace/audit`, `/workspace/changes` | The hash-chained audit log; deploy change events and configuration versions with diff and undo |
-| `/workspace/settings` | Database-backed settings in sections: general, notifications, SSH, storage, security, probing and drills |
+| `/workspace/settings` | Database-backed settings in sections: general, notifications, SSH, storage, security, and probing (check profiles and target sets) |
 | `/workspace/account` | Your profile, password and SSH keys (`/workspace/ssh-keys` opens them) |
 | `/console/setup`, `/console/join`, `/console/reset`, `/oauth/authorize` | One-time setup, invitation and password-reset flows, and the OAuth 2.1 consent page for MCP clients |
 
@@ -82,7 +83,7 @@ Your own profile, password and SSH keys are under **My account**, from your name
 
 The response queue follows the summary on every screen. Expand **System details** for machine connectivity, today's SSH sessions, the channel state and the configuration version.
 
-**Needs attention** lists the alerts firing, the worst first. Those someone acknowledged or silenced come after the rest. A Pushover device acknowledgement can pause new escalations. The active, unsilenced alert stays in **Alerts → Needs a responder** until someone takes over. Next, **Needs attention** lists what Beacon sees going wrong that no firing alert names:
+**Needs attention** lists the alerts firing, the worst first. Those someone acknowledged or silenced come after the rest. A Pushover device acknowledgement can pause new escalations. The active, unsilenced alert stays in **Alerts → Unacknowledged** until someone takes over. Next, **Needs attention** lists what Beacon sees going wrong that no firing alert names:
 
 - a service failing;
 - a probe location gone quiet;
@@ -181,7 +182,7 @@ When you reopen the incident or take over from another person, **Latest on-deman
 
 Open **Started episodes** to review everything that began in a chosen UTC period, including incidents still open. Filter by severity and origin, then open each episode to see its evidence. The rows show hook acceptance, programme reports, passing checks and recorded participation together. Phone device responses remain in the incident’s notification history. Older rows with no recorded opening severity show the latest available severity. The view shows the earliest retained recovery time for resolved records.
 
-From **Alerts**, open **Incident history** to revisit each resolved episode, including when the same group fired again. The outcome records when Beacon marked the alert resolved, the latest alert action associated with each known kind of actor, and the latest on-demand check's counts by target and location. Standalone credentials appear as unattributed. A delivered hook alone does not make an agent a participant.
+Open **Incident history** to revisit each resolved episode, including when the same group fired again. The outcome records when Beacon marked the alert resolved, the latest alert action associated with each known kind of actor, and the latest on-demand check's counts by target and location. Standalone credentials appear as unattributed. A delivered hook alone does not make an agent a participant.
 
 Use **Severity**, **Resolved within** and **Evidence** to narrow the retained history. For a shift review, select **Critical** and **No passing check recorded** to find incidents with no complete pass retained near rule recovery. Each row shows which evidence is recorded and keeps the latest on-demand result separate. A passing check can be retained even when a later check failed or missed observations.
 

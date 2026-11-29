@@ -137,7 +137,7 @@ Beacon 一并提交故障复测结果和审计条目。存储写入失败时，�
 | `POST /api/v1/ssh/pause` | `machines:write` | 关掉所有 Agent 在机器上的会话，并拒绝新会话 |
 | `POST /api/v1/ssh/resume` | `machines:write` | 让 Agent 重新能上机器。只有人能恢复通道；Agent 或令牌的凭据得到 `ssh.resume_forbidden`（主机上的 `beacon ssh resume` 也能恢复） |
 | `GET /api/v1/machines` | `status:read` 或 `machines:ssh` | 机器列表、调用者能否到达每台机器、连接器的状态（`connector`、`connected`、`connected_since`），以及给 Agent 自己的 ssh 用的一段 `ssh_config` 和一行 `known_hosts` |
-| `POST /api/v1/machines` | `machines:write` | 添加一台机器并固定它的主机密钥；NAT 后面的机器用 `address: connector`，带上它连出来用的密钥。返回机器上需要做的设置。这一条和下面每一种修改机器的操作都需要能访问全部机器；关键机器或 `critical` 标记需要 owner，`user` 需要人（改成 `root` 只能由主机上的 `beacon`），新机器的 `user` 不是 `beacon` 时也一样；Beacon 自己主机上的地址（回环、链路本地、`localhost`）需要主机上的 `beacon`，否则为 `machine.forbidden`。在另一台机器的地址上、或用另一台机器名下的任何一把主机密钥添加，返回 `machine.alias`（[修改机器](permissions.md#changing-machines)）。只和审计条目一起写入（否则为 `audit.not_recorded`），下面的连接器密钥和经连接器学到的主机密钥也一样 |
+| `POST /api/v1/machines` | `machines:write` | 添加一台机器并固定它的主机密钥；NAT 后面的机器用 `address: connector`，带上它连出来用的密钥。返回机器上需要做的设置。这一条和下面每一种修改机器的操作都需要能访问全部机器；核心机器或 `critical` 标记需要 owner，`user` 需要人（改成 `root` 只能由主机上的 `beacon`），新机器的 `user` 不是 `beacon` 时也一样；Beacon 自己主机上的地址（回环、链路本地、`localhost`）需要主机上的 `beacon`，否则为 `machine.forbidden`。在另一台机器的地址上、或用另一台机器名下的任何一把主机密钥添加，返回 `machine.alias`（[修改机器](permissions.md#changing-machines)）。只和审计条目一起写入（否则为 `audit.not_recorded`），下面的连接器密钥和经连接器学到的主机密钥也一样 |
 | `PATCH /api/v1/machines/{name}` | `machines:write` | 修改机器的 `note`、`critical` 或 `user`。不填的字段保持原样。可用 `if_version` 防止覆盖较新的设置。主机密钥和地址不变 |
 | `GET /api/v1/machines/{name}/history` | `status:read` 或 `machines:ssh` | 查看当前设置版本和变更历史。用 `before`（不含该版本）及 `limit`（默认 30，最多 100）翻页 |
 | `POST /api/v1/machines/{name}/restore` | `machines:write` | 将早期 `version` 的设置复制到新版本，并传入当前 `if_version`；不一致时返回 `409 machine.changed` |
@@ -259,7 +259,7 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | `DELETE /api/v1/ssh-keys` | `machines:ssh` | 移除一个，`?fingerprint=SHA256:…`；凭它登录的连接会被关闭 |
 | `GET /api/v1/agents` | 成员本人或管理员（禁止 Agent 调用） | 列出可见的 Agent 及其所有者、预设、有效作用域与主机范围（管理员可用 `?owner=` 筛选） |
 | `GET /api/v1/agents/{name}` | 成员本人或管理员（禁止 Agent 调用） | 查看单个 Agent 的有效作用域、主机范围、令牌、OAuth 授权与 SSH 密钥 |
-| `POST /api/v1/agents` | 任何凭据；由 bridge 决定 | 创建一个 Agent：`name`、`owner`、`preset`、`scopes`、`machine_access`（`all` 或 `named`）、`machines`、`expires`。没有 `machine_access` 和 `machines` 时 Agent 一台机器也到不了；只有人能给出 `all`，只有 owner 能点名关键机器（[机器访问](permissions.md#machine-access)）。自定义 scope 需要人或旧式令牌持有 `accounts:write`，绝不是 Agent，且不超过所有者的角色和调用者自己能做的。调用者绝不会给 Agent 一个自己并不持有的 scope 或机器。`expires`（如 `90d`）会把令牌的密钥返回一次（名字已被占用时为 `agent.exists`） |
+| `POST /api/v1/agents` | 任何凭据；由 bridge 决定 | 创建一个 Agent：`name`、`owner`、`preset`、`scopes`、`machine_access`（`all` 或 `named`）、`machines`、`expires`。没有 `machine_access` 和 `machines` 时 Agent 一台机器也到不了；只有人能给出 `all`，只有 owner 能点名核心机器（[机器访问](permissions.md#machine-access)）。自定义 scope 需要人或旧式令牌持有 `accounts:write`，绝不是 Agent，且不超过所有者的角色和调用者自己能做的。调用者绝不会给 Agent 一个自己并不持有的 scope 或机器。`expires`（如 `90d`）会把令牌的密钥返回一次（名字已被占用时为 `agent.exists`） |
 | `PATCH /api/v1/agents/{name}` | 任何凭据；由 bridge 决定 | 修改 `preset`、`scopes`，或 `machine_access` 和 `machines`。不填的字段保持原样；空的 `machines` 列表表示一台也不点名，Agent 一台机器也到不了。自定义 scope 遵循同一条规则。调用者绝不会给 Agent 一个自己并不持有的 scope 或机器；收窄 Agent 仍然允许。未知的名字，包括旧式令牌，是 `agent.not_found` |
 | `DELETE /api/v1/agents/{name}` | 成员本人或管理员（禁止 Agent 调用） | 删除一个 Agent 及其全部令牌、OAuth 登录和 SSH 密钥，并立即关闭其打开的机器会话 |
 | `POST /api/v1/enrolments` | `machines:write` 和 `config:write` | 注册或轮换网关节点令牌（`kind`：`probe`、`host`、`heartbeat` 或 `rules`，附 `subject`、`rotate`），只返回一次令牌明文（已存在且未传 `rotate` 时返回 `enroll.exists`） |
