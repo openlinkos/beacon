@@ -1552,6 +1552,7 @@ export function AccountView({ csrf, onSessionChange, t }: { csrf: string; onSess
             t={t}
           />
         ) : <Empty icon="key-square">{t('personalKeysEmpty')}</Empty>}
+        <LocalSshConfig t={t} />
       </Section>
 
       <section className="panel account-links">
@@ -1582,6 +1583,20 @@ export function AccountView({ csrf, onSessionChange, t }: { csrf: string; onSess
       />
       {confirmDialog}
     </div>
+  )
+}
+
+// LocalSshConfig is the ssh configuration that lets your own ssh, scp and rsync reach machines through Beacon.
+function LocalSshConfig({ t }: { t: Label }) {
+  const resource = useResource<{ jumpConfig?: string; jumpConfigPath?: string }>('/ssh-keys', 0)
+  const data = resource.data
+  if (!data?.jumpConfig) return null
+  const path = data.jumpConfigPath || ''
+  return (
+    <>
+      <p className="field-help">{t('localSshConfigHelp').replaceAll('{path}', path)}</p>
+      <CopyBlock title={path} code={data.jumpConfig} copyLabel={t('copy')} copiedLabel={t('copied')} />
+    </>
   )
 }
 
