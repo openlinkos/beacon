@@ -3799,6 +3799,514 @@ details[open] > summary {
   }
 }
 
+/* machines and administration: the shell, machines, sessions, SSH keys, audit log, changes and settings */
+
+/* The sidebar fits a 900-pixel-high window: shorter rows, and a footer of two short rows */
+@media (min-width: 921px) {
+  .sidebar {
+    width: var(--sidebar-w);
+  }
+}
+
+.sidebar-nav {
+  padding: 8px 10px 10px;
+  gap: 6px;
+}
+
+.nav-item {
+  min-height: 27px;
+  padding: 3px 10px;
+}
+
+.nav-group-label {
+  padding: 0 10px 2px;
+  line-height: 16px;
+}
+
+.sidebar-footer {
+  padding: 8px 10px;
+  gap: 4px;
+}
+
+.sidebar-footer .account-card {
+  padding: 2px 0 2px 2px;
+  border: 0;
+  background: none;
+  gap: 4px;
+}
+
+.sidebar-footer .account-identity {
+  gap: 8px;
+  padding: 2px 4px 2px 0;
+  border-radius: var(--radius-sm);
+}
+
+.sidebar-footer .account-identity:hover strong {
+  color: var(--accent);
+}
+
+.sidebar-footer .account-avatar {
+  width: 26px;
+  height: 26px;
+  font-size: 11.5px;
+}
+
+.sidebar-footer .account-copy {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.sidebar-footer .account-copy small {
+  flex-shrink: 0;
+}
+
+.sidebar-footer .account-card .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.sidebar-footer .sidebar-meta {
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 0 0 0 2px;
+}
+
+.sidebar-footer .sidebar-links {
+  margin-left: auto;
+  gap: 2px;
+}
+
+.sidebar-footer .theme-btn {
+  width: 24px;
+  height: 22px;
+}
+
+.sidebar-footer .sidebar-links a {
+  width: 26px;
+  height: 26px;
+}
+
+/* The top bar names the page once; a detail page adds where it sits */
+nav.topbar-crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+nav.topbar-crumb a {
+  color: var(--muted);
+  font-weight: 520;
+  white-space: nowrap;
+}
+
+nav.topbar-crumb a:hover {
+  color: var(--ink);
+}
+
+.crumb-sep {
+  color: var(--muted-2);
+  font-weight: 400;
+}
+
+.crumb-current {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 920px) {
+  nav.topbar-crumb {
+    display: none;
+  }
+}
+
+.sidebar-footer .lang-btn {
+  height: 26px;
+}
+
+/* A focused tab shows a ring inside it, not lines at its sides cut off by the tab strip */
+.ws-tab:focus {
+  outline: none;
+}
+
+.ws-tab:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: -5px;
+  border-radius: var(--radius-sm);
+}
+
+/* Column headers are written as they read, never in capitals */
+.queue-table th {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
+}
+
+/* A list's one filter row: a view switch, the search and a drop-down per facet */
+.list-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.list-filters .search-input-wrap {
+  flex: 0 1 280px;
+}
+
+.list-filters .search-input-wrap input {
+  height: 32px;
+  min-height: 32px;
+}
+
+.list-filters .segmented-tabs {
+  padding: 2px;
+}
+
+.list-filters .segmented-tabs a {
+  padding: 4px 12px;
+}
+
+/* The pill shows the facet and its value; the native select lies over it, unseen, so the pill fits its value */
+.filter-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color 140ms var(--ease), background 140ms var(--ease);
+}
+
+.filter-select:hover {
+  border-color: var(--muted-2);
+}
+
+.filter-select-title {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.filter-select-value {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-weight: 560;
+}
+
+.filter-select-caret {
+  width: 12px;
+  height: 12px;
+  color: var(--muted);
+  transform: rotate(90deg);
+}
+
+.filter-select select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.filter-select:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.filter-select[data-on='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.filter-select[data-on='true'] .filter-select-value,
+.filter-select[data-on='true'] .filter-select-caret {
+  color: var(--accent);
+}
+
+/* Stacked sections of a page: a heading, then its table or cards */
+.page-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.page-section > .section-heading {
+  margin-bottom: 0;
+}
+
+.page-section > .facts,
+.page-section > .code-card {
+  margin: 0;
+}
+
+.page-stack > .facts {
+  margin-bottom: 0;
+}
+
+/* A page's title sits closer to what follows it: its filter row, its facts or its first section */
+.page-stack > .page-heading {
+  margin-bottom: 4px;
+}
+
+/* A critical machine's mark, apart from alert severities */
+.machine-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px 1px 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.machine-mark .icon {
+  width: 12px;
+  height: 12px;
+  color: var(--muted);
+}
+
+.who-line {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.row-sub.who-line {
+  display: flex;
+  gap: 4px;
+}
+
+.who-kind {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--surface-hover);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 560;
+  line-height: 18px;
+}
+
+.row-code {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.resource-table td.cell-text {
+  min-width: 200px;
+  overflow-wrap: anywhere;
+}
+
+.cell-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.facts .fact-action {
+  align-self: flex-start;
+  margin-top: 4px;
+  font-size: 12.5px;
+  font-weight: 560;
+}
+
+.fact-sub {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.facts dd.fact-mono {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 450;
+  word-break: break-all;
+}
+
+.page-stack > .page-section {
+  margin-top: 6px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice-list legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--ink-2);
+}
+
+.field > small.field-help {
+  font-size: 12px;
+}
+
+/* Settings: one page, its sections listed on the left */
+.settings-layout {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.settings-nav {
+  position: sticky;
+  top: calc(var(--topbar-h) + 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-nav a {
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 520;
+}
+
+.settings-nav a:hover {
+  color: var(--ink);
+  background: var(--surface-hover);
+}
+
+.settings-nav a[aria-current='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 620;
+}
+
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+  min-width: 0;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scroll-margin-top: calc(var(--topbar-h) + 24px);
+}
+
+.settings-section > h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 660;
+  letter-spacing: -0.015em;
+}
+
+.settings-card .panel-head h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 630;
+}
+
+.settings-card.table-panel > .settings-card-help {
+  padding: 12px 18px 0;
+}
+
+.settings-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.form-grid.form-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.settings-table td {
+  vertical-align: middle;
+}
+
+.settings-table input, .settings-table select {
+  min-width: 90px;
+}
+
+.settings-savebar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px 10px 18px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--accent);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.drill-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.settings-card .facts {
+  margin: 0;
+}
+
+@media (max-width: 1120px) {
+  .settings-layout {
+    grid-template-columns: 1fr;
+  }
+  .settings-nav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .settings-pair, .form-grid.form-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* access and connect: people, agents, tokens, account, credentials, MCP and API */
 .access-section {
   display: flex;
