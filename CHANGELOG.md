@@ -4,6 +4,11 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- Give each kind of thing in the console its own page, named after it: alerts, incident history, silences, monitors, probe locations, status pages and maintenance; machines and sessions; people, agents, tokens, SSH keys and credentials; MCP and API; the audit log, changes and settings. Your own profile and password are under My account. No page uses tabs to hold different things any more; where a page shows one kind of thing in several states, it has one filter row. Older addresses and `?tab=` links go to the page that now manages that thing.
+- Use one set of words across the console: acknowledge (认领), take over (接手), critical machines (核心机器, never the alert severity's 严重), probe locations (检测点), monitors (监控项); roles, link kinds, token purposes and machine access in words, with scope codes as secondary text; people named as "name (command line)" rather than `cli:name`; English labels in sentence case.
+- Probe and heartbeat write tokens are issued and rotated on the probe locations and monitors pages; the tokens page lists only API and service tokens, and "Claim as agent" is now "Convert to agent" with what it does said in the dialog.
+- Settings are one page in sections (general, notifications, SSH, storage, security, probing, drills) with a save bar while something is unsaved. Probe modules and target sets moved there.
+
 ## 0.3.0
 
 ### rc.52 (2026-11-28)

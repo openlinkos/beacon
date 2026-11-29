@@ -14,7 +14,7 @@ To give colleagues their own accounts, [invite your team](people.md).
 
 Beacon serves the console itself, at `/console` on port 17001, beside the API and MCP, under `public_url`. The site's root `/` is public ([Publish a status page](status-pages.md)).
 
-In a release build, `/console` opens the React console at `/workspace/`. The overview, alerts, people, agents, **MCP & API** capability hub (`/workspace/capabilities`), machines, monitoring, configuration and replay use one navigation layout, light/dark/system theme switching, `⌘K` quick jump, and the same account permissions. Beacon serves the built frontend and its session API in one container. When no default public status page sits at `/`, the root renders a public product showcase introducing Beacon's probing, SSH channel, MCP server and published status pages.
+In a release build, `/console` opens the React console at `/workspace/`. The overview, alerts, monitors, machines, people, agents, MCP and API pages, settings and replay use one navigation layout, light/dark/system theme switching, `⌘K` quick jump, and the same account permissions. Beacon serves the built frontend and its session API in one container. When no default public status page sits at `/`, the root renders a public product showcase introducing Beacon's probing, SSH channel, MCP server and published status pages.
 
 ## Sign in {#signing-in}
 
@@ -44,25 +44,37 @@ Every page has the same frame:
 
 Lists show the newest first, 50 to a page. Every filter is a link, so every view has a URL you can share.
 
-Use the **Overview** to check what needs attention. The sidebar groups the rest into four domains:
+Use the **Overview** to check what needs attention. Each page in the sidebar manages one kind of thing and is named after it; what a thing can do is on its own page (the browser terminal is part of a machine, an agent's tokens are part of the agent). The sidebar groups the pages:
 
-- **Operations** opens **Alerts** (active alerts, incident history, started episodes and silences), **Service Monitors** (HTTP/TCP/RDAP monitors, locations, heartbeats, expiring resources and probe modules), and **Status Pages** (public status pages and planned maintenance).
-- **Infrastructure** opens **Machines & Terminal** (enrolled machines, SSH checks, settings history and an interactive browser WebSocket SSH terminal), **Session Replays** (`asciicast v3` recordings and command transcripts), and **SSH Keys** (personal SSH keys, Agent SSH keys and platform CA public keys).
-- **Identity & Custody** opens **Members & Agents** (human accounts, invitations, delegated agents, gateway node tokens, the **MCP & API** capability hub and your own profile) and **Credential Custody** (encrypted vaults, secret rotation, audited reveal and Agent grants).
-- **Administration** opens **Audit & Changes** (the hash-chained audit log, CI/Flux change events and versioned configuration history) and **System Settings** (live database settings, notification channels, escalation policies and Agent wake hooks).
+- **Monitoring**: **Alerts**, **Incident history**, **Silences**, **Monitors** (HTTP checks, heartbeats and expiring resources), **Probe locations**, **Status pages** and **Maintenance**.
+- **Infrastructure**: **Machines** and **Sessions**.
+- **Access**: **People**, **Agents**, **Tokens**, **SSH keys** and, for owners, **Credentials**.
+- **Connect**: **MCP** and **API**, how agents and programs reach Beacon.
+- **Administration**: **Audit log**, **Changes** and **Settings**.
+
+Your own profile and password are under **My account**, from your name at the foot of the sidebar.
 
 | Page | What it shows |
 | --- | --- |
-| `/workspace/` (`/console`) | Overview: firing alerts, monitored services, reporting probe locations, online machines, attention queue, critical notification routes and recent sessions ([below](#the-overview)) |
-| `/workspace/alerts`, `/workspace/alerts/{id}` | Alert groups, incident history, started episodes and silences. Each alert's page ([below](#the-alerts-page)) handles acknowledgement, handover notes, silences, on-demand probing and share links |
-| `/workspace/monitors`, `/workspace/monitors/{service}` | Service monitors, probe locations, heartbeats, expiring resources and probe modules, with inline creation and editing ([below](#monitors-and-status-pages)) |
-| `/workspace/status-pages`, `/workspace/status-pages/{name}` | Public status pages with publication preview, and planned maintenance windows ([below](#monitors-and-status-pages)) |
-| `/workspace/machines`, `/workspace/machines/{name}`, `/workspace/machines/{name}/terminal` | Enrolled machines, NAT connectors, SSH route checks, machine settings history ([below](#machine-settings-history)), interactive browser SSH terminal, and the global SSH pause switch |
-| `/workspace/sessions`, `/workspace/sessions/{id}` | Personal and Agent SSH sessions with `asciinema-player` replay and structured command transcripts ([below](#the-sessions-page-and-its-replay)) |
-| `/workspace/ssh-keys` | Your personal SSH public keys and `~/.ssh/beacon-personal.conf` jump-host snippet, delegated Agent SSH keys, and Beacon's Host and User CA keys |
-| `/workspace/members`, `/workspace/capabilities` | Human accounts and invitations ([Invite your team](people.md)), delegated Agents and presets, gateway node enrolments, the **MCP & API** hub, and personal account settings |
-| `/workspace/credentials` | Built-in encrypted Credential Custody for passwords, API keys, tokens, SSH keys, databases and notes ([below](#team-credentials)) |
-| `/workspace/audit`, `/workspace/settings` | Hash-chained audit log, CI/Flux change events, configuration version diffs and revert, and live database-backed System Settings |
+| `/workspace/` (`/console`) | Overview: firing alerts, monitored services, reporting probe locations, online machines, what needs attention, planned maintenance, expiring resources and recent sessions ([below](#the-overview)) |
+| `/workspace/alerts`, `/workspace/alerts/{id}` | Alert groups with one filter row (firing, awaiting acknowledgement, resolved, all). Each alert's page ([below](#the-alerts-page)) handles acknowledgement, handover notes, silences, on-demand probing and share links |
+| `/workspace/incidents`, `/workspace/incidents/{id}` | Resolved incidents and their outcomes |
+| `/workspace/silences` | Active and pending silences; an alert is silenced from its own page |
+| `/workspace/monitors`, `/workspace/monitors/{service}` | HTTP checks, heartbeats (with their write tokens) and expiring resources, one type at a time ([below](#monitors-and-status-pages)) |
+| `/workspace/locations` | Probe locations, whether each is reporting, and their write tokens (enrol and rotate) |
+| `/workspace/status-pages`, `/workspace/status-pages/{name}` | Public status pages with publication preview ([below](#monitors-and-status-pages)) |
+| `/workspace/maintenance` | Planned maintenance windows |
+| `/workspace/machines`, `/workspace/machines/{name}`, `/workspace/machines/{name}/terminal` | Enrolled machines and machines behind NAT, SSH checks, the browser terminal, sessions, recent commands and settings history ([below](#machine-settings-history)), and the switch that pauses agents' access |
+| `/workspace/sessions`, `/workspace/sessions/{id}` | People's and agents' SSH sessions with their recording and command transcript ([below](#the-sessions-page-and-its-replay)) |
+| `/workspace/members` | People and pending invitation and reset links ([Invite your team](people.md)) |
+| `/workspace/agents`, `/workspace/agents/{name}` | Agents, what each may do and which machines it reaches; an agent's tokens, OAuth sign-ins and SSH keys |
+| `/workspace/tokens` | Tokens that are not an agent's: API tokens and service tokens such as alert senders and metrics readers. Probe and heartbeat write tokens are on their own pages |
+| `/workspace/ssh-keys` | Your SSH keys, agents' SSH keys, and how your ssh and your machines come to trust Beacon |
+| `/workspace/credentials` | Encrypted credentials for passwords, API keys, tokens, SSH keys, databases and notes, and their access history ([below](#team-credentials)) |
+| `/workspace/mcp`, `/workspace/api` | How to connect Claude Code, Codex and other MCP clients, and the REST API with its OpenAPI document |
+| `/workspace/audit`, `/workspace/changes` | The hash-chained audit log; deploy change events and configuration versions with diff and undo |
+| `/workspace/settings` | Database-backed settings in sections: general, notifications, SSH, storage, security, probing and drills |
+| `/workspace/account` | Your profile, password and SSH keys |
 | `/console/setup`, `/console/join`, `/console/reset`, `/oauth/authorize` | One-time setup, invitation and password-reset flows, and the OAuth 2.1 consent page for MCP clients |
 
 ### The overview {#the-overview}
