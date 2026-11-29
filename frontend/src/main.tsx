@@ -148,7 +148,7 @@ function Frame({
           <div className="account-card">
             <Link
               className="account-identity"
-              href="/workspace/members?tab=account"
+              href="/workspace/account"
               aria-label={t('tabMyAccount')}
               onClick={closeMenu}
             >
@@ -206,7 +206,7 @@ function Frame({
               <span>{t('quickJump')}</span>
               <kbd>⌘K</kbd>
             </button>
-            <Link className="topbar-chip" href="/workspace/members?tab=mcp">
+            <Link className="topbar-chip" href="/workspace/mcp">
               <Icon name="layers" size="xs" />
               <span>{t('mcpHub')}</span>
             </Link>
@@ -244,6 +244,24 @@ function renderWorkspaceRoute(
   onSessionChange: () => void,
   t: Label,
 ): ReactNode {
+  const withTab = (tab: string) => '?' + new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(search)), tab }).toString()
+  if (route === 'incidents') return <Alerts key={session.language + search + route} query={withTab('history')} csrf={session.csrf} t={t} />
+  if (route === 'silences') return <Alerts key={session.language + search + route} query={withTab('silences')} csrf={session.csrf} t={t} />
+  if (route === 'locations') return <MonitorsView key={session.language + route} query={withTab('locations')} csrf={session.csrf} t={t} />
+  if (route === 'maintenance') return <StatusPagesView key={session.language + route} query={withTab('maintenance')} csrf={session.csrf} t={t} />
+  if (route === 'changes') return <AuditView key={session.language + search + route} query={withTab('changes')} csrf={session.csrf} t={t} />
+  if (route === 'agents' || route === 'tokens' || route === 'account') {
+    return (
+      <MembersView
+        key={session.language + route}
+        query={withTab(route === 'agents' ? 'members' : route)}
+        session={session}
+        csrf={session.csrf}
+        onSessionChange={onSessionChange}
+        t={t}
+      />
+    )
+  }
   if (route === '') return <Overview key={session.language} t={t} />
   if (route === 'alerts') return <Alerts key={session.language + search} query={search} csrf={session.csrf} t={t} />
   if (/^alerts\/[^/]+(?:\/episodes\/[^/]+)?$/.test(route)) {
@@ -302,8 +320,29 @@ function renderWorkspaceRoute(
       />
     )
   }
-  if (route === 'capabilities') return <CapabilitiesHub key={session.language} session={session} t={t} />
+  if (route === 'capabilities' || route === 'mcp' || route === 'api') return <CapabilitiesHub key={session.language + route} session={session} t={t} />
   return <Empty icon="search">{t('noMatches')}</Empty>
+}
+
+function legacyTarget(route: string, tab: string): string {
+  const paths: Record<string, string> = {
+    people: '/workspace/members',
+    capabilities: '/workspace/mcp',
+    'incident-outcomes': '/workspace/incidents',
+    'incident-episodes': '/workspace/incidents',
+    config: '/workspace/changes?view=versions',
+    hooks: '/workspace/settings#notify',
+  }
+  if (paths[route]) return paths[route]
+  const tabs: Record<string, Record<string, string>> = {
+    members: { tokens: '/workspace/tokens', mcp: '/workspace/mcp', account: '/workspace/account', members: '/workspace/members' },
+    alerts: { history: '/workspace/incidents', silences: '/workspace/silences' },
+    'status-pages': { maintenance: '/workspace/maintenance' },
+    audit: { changes: '/workspace/changes', versions: '/workspace/changes?view=versions' },
+    monitors: { locations: '/workspace/locations', modules: '/workspace/settings#probing', targets: '/workspace/settings#probing' },
+    settings: { general: '/workspace/settings#general', routing: '/workspace/settings#notify', notify: '/workspace/settings#notify', storage: '/workspace/settings#storage', drill: '/workspace/settings#drill' },
+  }
+  return (tab && tabs[route]?.[tab]) || ''
 }
 
 function App() {
@@ -315,24 +354,12 @@ function App() {
   const publicEntry = ['sign-in', 'setup', 'join', 'reset'].includes(route)
   const signIn = '/workspace/sign-in?next=' + encodeURIComponent(url.pathname + url.search + url.hash)
 
-  // Redirect legacy /workspace/<old-route> paths to unified destinations
+  // Older addresses (a path, or a page with ?tab=) go to the page that now manages that thing
   useEffect(() => {
-    const legacyMap: Record<string, string> = {
-      people: '/workspace/members',
-      agents: '/workspace/members',
-      tokens: '/workspace/members?tab=tokens',
-      account: '/workspace/members?tab=account',
-      silences: '/workspace/alerts?tab=silences',
-      'incident-outcomes': '/workspace/alerts?tab=history',
-      'incident-episodes': '/workspace/alerts?tab=history',
-      changes: '/workspace/audit?tab=changes',
-      config: '/workspace/audit?tab=versions',
-      hooks: '/workspace/settings?tab=notify',
-    }
-    if (legacyMap[route]) {
-      navigate(legacyMap[route], true)
-    }
-  }, [route])
+    const tab = url.searchParams.get('tab') || ''
+    const target = legacyTarget(route, tab)
+    if (target) navigate(target + url.hash, true)
+  }, [route, url.search])
 
   useEffect(() => {
     if (session) document.documentElement.lang = session.language

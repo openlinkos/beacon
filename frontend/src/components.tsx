@@ -244,11 +244,11 @@ export function CommandPalette({ open, onClose, navigation, homeHref, docsHref, 
     }
   }
   entries.push(
-    { id: 'mcp-hub', label: t('mcpHub'), group: t('members'), icon: 'layers', action: () => navigate('/workspace/members?tab=mcp') },
+    { id: 'my-account', label: t('myAccount'), group: 'Beacon', icon: 'user', action: () => navigate('/workspace/account') },
     { id: 'theme-light', label: `${t('theme')}: ${t('themeLight')}`, group: t('theme'), icon: 'sun', action: () => setTheme('light') },
     { id: 'theme-dark', label: `${t('theme')}: ${t('themeDark')}`, group: t('theme'), icon: 'moon', action: () => setTheme('dark') },
     { id: 'theme-system', label: `${t('theme')}: ${t('themeSystem')}`, group: t('theme'), icon: 'monitor', action: () => setTheme('system') },
-    { id: 'openapi', label: t('openApiSpec'), group: t('mcpHub'), icon: 'external-link', action: () => window.open(openApiHref, '_blank', 'noopener') },
+    { id: 'openapi', label: t('openApiSpec'), group: t('api'), icon: 'external-link', action: () => window.open(openApiHref, '_blank', 'noopener') },
     { id: 'home', label: t('publicHome'), group: 'Beacon', icon: 'home', action: () => location.assign(homeHref) },
     { id: 'docs', label: t('docs'), group: 'Beacon', icon: 'book-open', action: () => window.open(docsHref, '_blank', 'noopener') },
   )
