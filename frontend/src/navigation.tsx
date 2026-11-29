@@ -34,8 +34,12 @@ export function workspaceHref(href: string): string {
   if (href.startsWith('/console/tokens')) return '/workspace/tokens'
   if (href.startsWith('/console/account')) return '/workspace/account'
   if (href.startsWith('/console/capabilities')) return '/workspace/mcp'
+  if (href.startsWith('/console/silences#maintenance')) return '/workspace/maintenance'
   if (href.startsWith('/console/silences')) return '/workspace/silences'
+  if (href.startsWith('/console/incident-outcomes/')) return '/workspace/incidents/' + href.slice('/console/incident-outcomes/'.length)
   if (href.startsWith('/console/incident-outcomes') || href.startsWith('/console/incident-episodes')) return '/workspace/incidents'
+  if (href.startsWith('/console/config#locations')) return '/workspace/locations'
+  if (href.startsWith('/console/monitors#resources')) return '/workspace/monitors?type=expiring'
   if (href.startsWith('/console/changes')) return '/workspace/changes'
   if (href.startsWith('/console/config')) return '/workspace/changes?view=versions'
   if (href.startsWith('/console/hooks')) return '/workspace/settings#notify'

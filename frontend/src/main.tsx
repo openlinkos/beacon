@@ -4,19 +4,19 @@ import type { ReactNode } from 'react'
 import type { Label, WorkspaceSession } from './api'
 import { mutate } from './api'
 import { AuditView, SettingsView } from './admin-view'
-import { Alerts } from './alerts'
+import { Alerts, IncidentDetailView, IncidentsView, SilencesView } from './alerts'
 import { CapabilitiesHub } from './capabilities-page'
 import { CommandPalette, Empty, Signal } from './components'
 import { BeaconMark, Icon } from './icons'
 import { CredentialsView, MembersView } from './identity-view'
 import { Incident } from './incident'
 import { MachineDetailView, MachinesView, SessionDetailView, SessionsView, SSHKeysView } from './machines-view'
-import { MonitorDetailView, MonitorsView } from './monitoring-view'
+import { LocationsView, MonitorDetailView, MonitorsView } from './monitoring-view'
 import { base, Link, navigate, useLocation, workspaceHref } from './navigation'
 import { Overview } from './overview'
 import { PublicAuthPage } from './public-auth'
 import { useResource } from './resources'
-import { StatusPageDetailView, StatusPagesView } from './status-view'
+import { MaintenanceView, StatusPageDetailView, StatusPagesView } from './status-view'
 import { TerminalPage } from './terminal-page'
 import { useTheme } from './theme'
 import type { ThemeMode } from './theme'
@@ -245,10 +245,14 @@ function renderWorkspaceRoute(
   t: Label,
 ): ReactNode {
   const withTab = (tab: string) => '?' + new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(search)), tab }).toString()
-  if (route === 'incidents') return <Alerts key={session.language + search + route} query={withTab('history')} csrf={session.csrf} t={t} />
-  if (route === 'silences') return <Alerts key={session.language + search + route} query={withTab('silences')} csrf={session.csrf} t={t} />
-  if (route === 'locations') return <MonitorsView key={session.language + route} query={withTab('locations')} csrf={session.csrf} t={t} />
-  if (route === 'maintenance') return <StatusPagesView key={session.language + route} query={withTab('maintenance')} csrf={session.csrf} t={t} />
+  if (route === 'incidents') return <IncidentsView key={session.language + search} query={search} t={t} />
+  if (route.startsWith('incidents/')) {
+    const id = decodeURIComponent(route.slice('incidents/'.length))
+    return <IncidentDetailView key={session.language + id} id={id} t={t} />
+  }
+  if (route === 'silences') return <SilencesView key={session.language} csrf={session.csrf} t={t} />
+  if (route === 'locations') return <LocationsView key={session.language} csrf={session.csrf} t={t} />
+  if (route === 'maintenance') return <MaintenanceView key={session.language} csrf={session.csrf} t={t} />
   if (route === 'changes') return <AuditView key={session.language + search + route} query={withTab('changes')} csrf={session.csrf} t={t} />
   if (route === 'agents' || route === 'tokens' || route === 'account') {
     return (
@@ -263,16 +267,16 @@ function renderWorkspaceRoute(
     )
   }
   if (route === '') return <Overview key={session.language} t={t} />
-  if (route === 'alerts') return <Alerts key={session.language + search} query={search} csrf={session.csrf} t={t} />
+  if (route === 'alerts') return <Alerts key={session.language + search} query={search} t={t} />
   if (/^alerts\/[^/]+(?:\/episodes\/[^/]+)?$/.test(route)) {
     return <Incident key={session.language + route} path={'/' + route + search} hash={hash} t={t} csrf={session.csrf} />
   }
-  if (route === 'monitors') return <MonitorsView key={session.language} query={search} csrf={session.csrf} t={t} />
+  if (route === 'monitors') return <MonitorsView key={session.language + search} query={search} csrf={session.csrf} t={t} />
   if (route.startsWith('monitors/')) {
     const svc = decodeURIComponent(route.slice('monitors/'.length))
     return <MonitorDetailView key={session.language + svc} service={svc} csrf={session.csrf} t={t} />
   }
-  if (route === 'status-pages') return <StatusPagesView key={session.language} query={search} csrf={session.csrf} t={t} />
+  if (route === 'status-pages') return <StatusPagesView key={session.language} csrf={session.csrf} t={t} />
   if (route.startsWith('status-pages/')) {
     const pg = decodeURIComponent(route.slice('status-pages/'.length))
     return <StatusPageDetailView key={session.language + pg} name={pg} csrf={session.csrf} t={t} />
@@ -324,7 +328,16 @@ function renderWorkspaceRoute(
   return <Empty icon="search">{t('noMatches')}</Empty>
 }
 
-function legacyTarget(route: string, tab: string): string {
+function legacyTarget(route: string, url: URL): string {
+  const tab = url.searchParams.get('tab') || ''
+  // Monitoring: an incident kept in history, the old tabs and anchors of the alerts, monitors and configuration pages
+  const outcome = route === 'alerts' && tab === 'history' ? url.searchParams.get('outcome') : ''
+  if (outcome) return '/workspace/incidents/' + encodeURIComponent(outcome)
+  if (route.startsWith('incident-outcomes/')) return '/workspace/incidents/' + route.slice('incident-outcomes/'.length)
+  if (route === 'silences' && url.hash === '#maintenance') return '/workspace/maintenance'
+  if (route === 'monitors' && url.hash === '#resources') return '/workspace/monitors?type=expiring'
+  if (route === 'config' && url.hash === '#locations') return '/workspace/locations'
+  if (route === 'config' && (url.hash === '#modules' || url.hash === '#targets')) return '/workspace/settings#probing'
   const paths: Record<string, string> = {
     people: '/workspace/members',
     capabilities: '/workspace/mcp',
@@ -333,16 +346,23 @@ function legacyTarget(route: string, tab: string): string {
     config: '/workspace/changes?view=versions',
     hooks: '/workspace/settings#notify',
   }
-  if (paths[route]) return paths[route]
   const tabs: Record<string, Record<string, string>> = {
     members: { tokens: '/workspace/tokens', mcp: '/workspace/mcp', account: '/workspace/account', members: '/workspace/members' },
     alerts: { history: '/workspace/incidents', silences: '/workspace/silences' },
     'status-pages': { maintenance: '/workspace/maintenance' },
     audit: { changes: '/workspace/changes', versions: '/workspace/changes?view=versions' },
-    monitors: { locations: '/workspace/locations', modules: '/workspace/settings#probing', targets: '/workspace/settings#probing' },
+    monitors: {
+      locations: '/workspace/locations',
+      modules: '/workspace/settings#probing',
+      targets: '/workspace/settings#probing',
+      http: '/workspace/monitors',
+      heartbeats: '/workspace/monitors?type=heartbeats',
+      resources: '/workspace/monitors?type=expiring',
+    },
     settings: { general: '/workspace/settings#general', routing: '/workspace/settings#notify', notify: '/workspace/settings#notify', storage: '/workspace/settings#storage', drill: '/workspace/settings#drill' },
   }
-  return (tab && tabs[route]?.[tab]) || ''
+  const found = paths[route] || (tab && tabs[route]?.[tab]) || ''
+  return found && !found.includes('#') ? found + url.hash : found
 }
 
 function App() {
@@ -356,10 +376,9 @@ function App() {
 
   // Older addresses (a path, or a page with ?tab=) go to the page that now manages that thing
   useEffect(() => {
-    const tab = url.searchParams.get('tab') || ''
-    const target = legacyTarget(route, tab)
-    if (target) navigate(target + url.hash, true)
-  }, [route, url.search])
+    const target = legacyTarget(route, url)
+    if (target) navigate(target, true)
+  }, [route, url.search, url.hash])
 
   useEffect(() => {
     if (session) document.documentElement.lang = session.language
