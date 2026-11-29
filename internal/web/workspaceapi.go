@@ -43,6 +43,7 @@ func (s *Server) registerWorkspaceAPI(at func(method, path string, h http.Handle
 	at("GET", root+"/incident-outcomes/{id}", s.workspace("status:read", (*Server).workspaceIncidentOutcomeDetail))
 	at("GET", root+"/incident-episodes", s.workspace("status:read", (*Server).workspaceIncidentEpisodes))
 	at("GET", root+"/silences", s.workspace("status:read", (*Server).workspaceSilences))
+	at("POST", root+"/silences", s.workspace("alerts:write", (*Server).workspaceCreateSilence))
 	at("DELETE", root+"/silences/{id}", s.workspace("alerts:write", (*Server).workspaceExpireSilence))
 
 	// Service Monitoring, Configuration & Status Pages
@@ -621,6 +622,7 @@ func (s *Server) workspaceOverview(w http.ResponseWriter, r *http.Request, v *vi
 		Health        health                `json:"health"`
 		KPIs          workspaceOverviewKPIs `json:"kpis"`
 		Queue         []attentionItem       `json:"queue"`
+		QueueLink     *pageRef              `json:"queueLink"`
 		Notifications []deliveryRow         `json:"notifications"`
 		Maintenance   []feedItem            `json:"maintenance"`
 		Expiring      []feedItem            `json:"expiring"`
@@ -630,6 +632,7 @@ func (s *Server) workspaceOverview(w http.ResponseWriter, r *http.Request, v *vi
 		Health:        hl,
 		KPIs:          kpis,
 		Queue:         queue,
+		QueueLink:     s.queueLink(queue),
 		Notifications: notifications,
 		Maintenance:   maintenance,
 		Expiring:      expiring,
@@ -646,13 +649,13 @@ type alertView struct {
 }
 
 // workspaceAlertViews are the alerts page's filter: firing (the default), firing with nobody on them,
-// resolved and all. Each keeps the search and any service or severity filter.
+// and firing but silenced. Resolved alerts are incidents, kept in the incident history. Each view keeps
+// the search and any service or severity filter.
 func (s *Server) workspaceAlertViews() []struct{ key, label, state, acknowledged, silenced string } {
 	return []struct{ key, label, state, acknowledged, silenced string }{
 		{key: "firing", label: s.t("Firing"), state: "firing"},
 		{key: "unacknowledged", label: s.t("Unacknowledged"), state: "firing", acknowledged: "no", silenced: "no"},
-		{key: "resolved", label: s.t("Resolved"), state: "resolved"},
-		{key: "all", label: s.t("All"), state: "all"},
+		{key: "silenced", label: s.t("Silenced"), state: "firing", silenced: "yes"},
 	}
 }
 
@@ -727,7 +730,8 @@ func (s *Server) workspaceAlerts(w http.ResponseWriter, r *http.Request, v *view
 		Alerts []alertRow  `json:"alerts"`
 		Views  []alertView `json:"views"`
 		List   list        `json:"list"`
-	}{p.Rows, views, p.List})
+		Drill  alertsDrill `json:"drill"`
+	}{p.Rows, views, p.List, s.alertsDrill(v)})
 }
 
 // workspaceActions exposes form concurrency guards only when the current principal
@@ -785,7 +789,7 @@ func (s *Server) workspaceIncident(w http.ResponseWriter, r *http.Request, v *vi
 	workspaceJSON(w, http.StatusOK, struct {
 		ID, Episode, Title, Description, Status, StatusTone, Severity, SeverityTone, When string
 		Ownership, Escalation, Phone, Delivery, Hook, ProbesError, Window, Legacy         string
-		SilenceID                                                                         string
+		SilenceID, Record                                                                 string
 		Actions                                                                           workspaceActions
 		Machines                                                                          *alertMachineLinks
 		Events                                                                            []eventRow
@@ -805,6 +809,7 @@ func (s *Server) workspaceIncident(w http.ResponseWriter, r *http.Request, v *vi
 			}
 			return ""
 		}(),
+		Record:  s.incidentRecordHref(id, g),
 		Actions: actions, Machines: p.Machines, Events: p.Events, Probes: p.Probes, Sessions: p.Sessions, Notes: p.Notes, LatestCheck: p.LatestProbe,
 		Detail: workspaceIncidentDetails{
 			Labels: p.L, Related: p.Related, Changes: p.Changes, Agents: p.Agents, Channel: p.Channel, Paused: p.Paused,
@@ -971,7 +976,7 @@ func (s *Server) workspaceSilences(w http.ResponseWriter, r *http.Request, v *vi
 		}
 		out = append(out, it)
 	}
-	workspaceJSON(w, http.StatusOK, map[string]any{"silences": out, "error": problem})
+	workspaceJSON(w, http.StatusOK, map[string]any{"silences": out, "error": problem, "choices": s.silenceChoices(v)})
 }
 
 func (s *Server) workspaceExpireSilence(w http.ResponseWriter, r *http.Request, v *viewer) {
