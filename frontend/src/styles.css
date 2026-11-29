@@ -4726,3 +4726,30 @@ nav.topbar-crumb a:hover {
   letter-spacing: 0;
   font-size: 12px;
 }
+
+/* shared controls: confirmation, duration */
+.confirm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 460px;
+}
+
+.confirm-consequence {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.duration-input {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.duration-input input {
+  width: 96px;
+}
+
+.duration-input select {
+  width: auto;
+}

@@ -206,7 +206,6 @@ func (s *Server) workspaceNav(v *viewer) []navGroup {
 		{Key: "members", Label: s.t("People"), Href: "/workspace/members", Icon: "users"},
 		{Key: "agents", Label: s.t("Agents"), Href: "/workspace/agents", Icon: "bot"},
 		{Key: "tokens", Label: s.t("Tokens"), Href: "/workspace/tokens", Icon: "key-round"},
-		{Key: "ssh-keys", Label: s.t("SSH keys"), Href: "/workspace/ssh-keys", Icon: "key-square"},
 	}
 	if (s.Credentials != nil || s.CredentialsConfigured) && v.owner() && v.person() {
 		access = append(access, navItem{Key: "credentials", Label: s.t("Credentials"), Href: "/workspace/credentials", Icon: "shield"})
@@ -228,7 +227,7 @@ func (s *Server) workspaceNav(v *viewer) []navGroup {
 		{Label: s.t("Monitoring"), Items: monitoring},
 		{Label: s.t("Infrastructure"), Items: infra},
 		{Label: s.t("Access"), Items: access},
-		{Label: s.t("Connect"), Items: connect},
+		{Label: s.t("Interfaces"), Items: connect},
 		{Label: s.t("Administration"), Items: admin},
 	}
 	var out []navGroup
