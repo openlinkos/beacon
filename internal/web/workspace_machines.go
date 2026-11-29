@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -24,25 +25,91 @@ type wsChannelState struct {
 }
 
 type wsMachineItem struct {
-	Name           string `json:"name"`
-	Address        string `json:"address"`
-	DisplayAddress string `json:"displayAddress"`
-	Connector      bool   `json:"connector"`
-	Connected      bool   `json:"connected"`
-	ConnectorTone  string `json:"connectorTone,omitempty"`
-	User           string `json:"user"`
-	Critical       bool   `json:"critical"`
-	Note           string `json:"note,omitempty"`
-	HostKey        string `json:"hostKey,omitempty"`
-	Added          string `json:"added"`
-	AddedBy        string `json:"addedBy,omitempty"`
-	Version        int64  `json:"version"`
-	Registration   string `json:"registration"`
-	Reachable      bool   `json:"reachable"`
-	CanTerminal    bool   `json:"canTerminal"`
-	Sessions24h    int    `json:"sessions24h"`
-	LastSession    string `json:"lastSession,omitempty"`
-	LastSessionID  string `json:"lastSessionId,omitempty"`
+	Name           string         `json:"name"`
+	Address        string         `json:"address"`
+	DisplayAddress string         `json:"displayAddress"`
+	Connector      bool           `json:"connector"`
+	Connected      bool           `json:"connected"`
+	ConnectorTone  string         `json:"connectorTone,omitempty"`
+	User           string         `json:"user"`
+	Critical       bool           `json:"critical"`
+	Note           string         `json:"note,omitempty"`
+	HostKey        string         `json:"hostKey,omitempty"`
+	Added          string         `json:"added"`
+	AddedBy        string         `json:"addedBy,omitempty"`
+	Version        int64          `json:"version"`
+	Registration   string         `json:"registration"`
+	Reachable      bool           `json:"reachable"`
+	CanTerminal    bool           `json:"canTerminal"`
+	Sessions24h    int            `json:"sessions24h"`
+	Last           *wsLastSession `json:"last,omitempty"`
+}
+
+// wsLastSession is a machine's latest session in words: when, who and what, and its ID when the
+// viewer may open it.
+type wsLastSession struct {
+	ID      string `json:"id,omitempty"`
+	Ago     string `json:"ago"`
+	Who     string `json:"who"`
+	WhoKind string `json:"whoKind,omitempty"`
+	What    string `json:"what"`
+}
+
+// wsSessionRow is a session as the console lists it, in people's words: who (a person, an agent or a
+// token), how they came (the browser terminal, their own ssh, MCP or the API) and what they did.
+type wsSessionRow struct {
+	ID       string `json:"id"`
+	Href     string `json:"href,omitempty"`
+	Who      string `json:"who"`
+	WhoKind  string `json:"whoKind,omitempty"`
+	Via      string `json:"via"`
+	Machine  string `json:"machine"`
+	What     string `json:"what"`
+	Command  string `json:"command,omitempty"`
+	Started  string `json:"started"`
+	Ago      string `json:"ago"`
+	Duration string `json:"duration,omitempty"`
+	Exit     string `json:"exit,omitempty"`
+	Failed   bool   `json:"failed"`
+	Open     bool   `json:"open"`
+}
+
+// sessionWhoKind is the kind of principal that held a session: person, agent or token ("" when
+// unknown).
+func sessionWhoKind(principal string) string {
+	kind, _, _ := strings.Cut(principal, ":")
+	switch kind {
+	case "user":
+		return "person"
+	case "agent", "token":
+		return kind
+	}
+	return ""
+}
+
+// sessionViaText says how a session came to the machine: the console's browser terminal, or the
+// person's or agent's own ssh, MCP or the API.
+func (s *Server) sessionViaText(via string) string {
+	if via == "console" {
+		return s.t("Browser terminal")
+	}
+	return s.via(via)
+}
+
+func (s *Server) wsSessionRow(rec store.SessionRecord, details bool) wsSessionRow {
+	row := wsSessionRow{
+		ID: rec.ID, Who: rec.Agent, WhoKind: sessionWhoKind(rec.Principal), Via: s.sessionViaText(rec.Via),
+		Machine: rec.Machine, What: s.kind(rec.Kind), Started: s.clock(rec.Started), Ago: s.ago(rec.Started),
+		Exit: s.exit(rec.Exit), Failed: rec.Exit != nil && *rec.Exit != 0, Open: rec.Ended.IsZero(),
+	}
+	if details {
+		row.Href = "/workspace/sessions/" + url.PathEscape(rec.ID)
+		row.Command = shorten(rec.Command, 160)
+	}
+	if !rec.Ended.IsZero() {
+		row.Duration = s.dur(rec.Ended.Sub(rec.Started))
+	}
+	return row
 }
 
 func (s *Server) wsChannel(v *viewer) wsChannelState {
@@ -118,9 +185,9 @@ func (s *Server) workspaceMachines(w http.ResponseWriter, r *http.Request, v *vi
 			Sessions24h:    counts[m.Name],
 		}
 		if rec, ok := last[m.Name]; ok {
-			item.LastSession = s.t("%s by %s", s.ago(rec.Started), rec.Agent)
+			item.Last = &wsLastSession{Ago: s.ago(rec.Started), Who: rec.Agent, WhoKind: sessionWhoKind(rec.Principal), What: s.kind(rec.Kind)}
 			if permit.Details() {
-				item.LastSessionID = rec.ID
+				item.Last.ID = rec.ID
 			}
 		}
 		rows = append(rows, item)
@@ -198,12 +265,10 @@ func (s *Server) workspaceMachineDetail(w http.ResponseWriter, r *http.Request, 
 	recs := s.Store.Sessions(50, func(rec store.SessionRecord) bool {
 		return rec.Machine == name && permit.Visible(rec)
 	})
-	var sessions []sessionItem
+	sessions := make([]wsSessionRow, 0, len(recs))
 	var commands []commandItem
 	for i, rec := range recs {
-		it := s.sessionItem(rec, details)
-		it.Href = rewriteWorkspaceHref(it.Href)
-		sessions = append(sessions, it)
+		sessions = append(sessions, s.wsSessionRow(rec, details))
 		if !details || i >= 20 {
 			continue
 		}
@@ -236,9 +301,6 @@ func (s *Server) workspaceMachineDetail(w http.ResponseWriter, r *http.Request, 
 			}
 		}
 	}
-	if sessions == nil {
-		sessions = []sessionItem{}
-	}
 	if commands == nil {
 		commands = []commandItem{}
 	}
@@ -246,6 +308,25 @@ func (s *Server) workspaceMachineDetail(w http.ResponseWriter, r *http.Request, 
 	var history store.MachineHistory
 	if s.SSH != nil {
 		history, _ = s.SSH.MachineHistory(name, 0, 30)
+	}
+	// Each version of the machine's settings in words: what changed, who changed it and when.
+	type revisionRow struct {
+		Version  int64  `json:"version"`
+		Time     string `json:"time"`
+		Who      string `json:"who"`
+		Via      string `json:"via,omitempty"`
+		Change   string `json:"change"`
+		User     string `json:"user"`
+		Critical bool   `json:"critical"`
+		Note     string `json:"note,omitempty"`
+	}
+	revisions := make([]revisionRow, 0, len(history.Revisions))
+	for _, rev := range history.Revisions {
+		revisions = append(revisions, revisionRow{
+			Version: rev.Version, Time: s.clock(rev.At), Who: rev.Actor, Via: s.via(rev.Via),
+			Change: s.machineRevisionName(rev.Action, rev.Restored),
+			User:   rev.Metadata.User, Critical: rev.Metadata.Critical, Note: rev.Metadata.Note,
+		})
 	}
 
 	workspaceJSON(w, http.StatusOK, map[string]any{
@@ -276,7 +357,7 @@ func (s *Server) workspaceMachineDetail(w http.ResponseWriter, r *http.Request, 
 		"sessionDetails": details,
 		"sessions":       sessions,
 		"commands":       commands,
-		"history":        history.Revisions,
+		"history":        revisions,
 	})
 }
 
@@ -438,20 +519,17 @@ func (s *Server) workspaceSessions(w http.ResponseWriter, r *http.Request, v *vi
 		{Param: "agent", Title: s.t("Who"), Value: func(r store.SessionRecord) string { return r.Agent }},
 		{Param: "machine", Title: s.t("Machine"), Value: func(r store.SessionRecord) string { return r.Machine }},
 		{Param: "kind", Title: s.t("Kind"), Value: func(r store.SessionRecord) string { return r.Kind }, Label: s.kind},
-		{Param: "via", Title: s.t("Via"), Value: func(r store.SessionRecord) string { return r.Via }, Label: s.via},
-		{Param: "exit", Title: s.t("Exit status"), Value: s.exitClass, Order: []string{"ok", "failed", "open", "none"}, Label: func(val string) string { return exits[val] }},
+		{Param: "via", Title: s.t("Via"), Value: func(r store.SessionRecord) string { return r.Via }, Label: s.sessionViaText},
+		{Param: "exit", Title: s.t("Result"), Value: s.exitClass, Order: []string{"ok", "failed", "open", "none"}, Label: func(val string) string { return exits[val] }},
 		{Param: "day", Title: s.t("Day"), Value: func(r store.SessionRecord) string { return s.day(r.Started) }, Order: days(recs, s.day)},
 	}
 	match := func(rec store.SessionRecord, q string) bool {
 		return contains(q, rec.ID, rec.Agent, rec.Machine) || (details && contains(q, rec.Command))
 	}
 	kept, l := filter(s, "/workspace/sessions", r.URL.Query(), recs, facets, match)
-	rows := make([]sessionItem, 0, len(kept))
+	rows := make([]wsSessionRow, 0, len(kept))
 	for _, rec := range kept {
-		it := s.sessionItem(rec, details)
-		it.Href = rewriteWorkspaceHref(it.Href)
-		it.MachineHref = rewriteWorkspaceHref(it.MachineHref)
-		rows = append(rows, it)
+		rows = append(rows, s.wsSessionRow(rec, details))
 	}
 	workspaceJSON(w, http.StatusOK, map[string]any{
 		"sessions": rows,
@@ -474,25 +552,29 @@ func (s *Server) workspaceSessionDetail(w http.ResponseWriter, r *http.Request, 
 	a := access{OK: true, Viewer: v, Principal: v.Principal, SessionDetail: true}
 	p := s.sessionPage(r, tr, a)
 	workspaceJSON(w, http.StatusOK, map[string]any{
-		"id":              p.ID,
-		"agent":           p.Agent,
-		"actorLabel":      p.ActorLabel,
-		"via":             p.Via,
-		"machine":         p.Machine,
-		"kind":            p.Kind,
-		"command":         p.Command,
-		"started":         p.Started,
-		"ended":           p.Ended,
-		"duration":        p.Duration,
-		"exit":            p.Exit,
-		"failed":          p.Failed,
-		"open":            p.Open,
-		"commands":        p.Commands,
-		"outputs":         p.Outputs,
-		"recordingUrl":    p.Recording,
-		"recordingState":  p.RecordingState,
-		"transcriptState": p.TranscriptState,
-		"canShare":        v.owner() && v.person() && s.Pages != nil && s.Pages.Signer != nil,
+		"id":                p.ID,
+		"heading":           s.t("%s's session on %s", p.Agent, p.Machine),
+		"agent":             p.Agent,
+		"whoKind":           sessionWhoKind(tr.Principal),
+		"via":               s.sessionViaText(tr.Via),
+		"recordingNote":     p.RecordingNote,
+		"recordingReadNote": p.RecordingReadNote,
+		"transcriptNote":    p.TranscriptNote,
+		"machine":           p.Machine,
+		"kind":              p.Kind,
+		"command":           p.Command,
+		"started":           p.Started,
+		"ended":             p.Ended,
+		"duration":          p.Duration,
+		"exit":              p.Exit,
+		"failed":            p.Failed,
+		"open":              p.Open,
+		"commands":          p.Commands,
+		"outputs":           p.Outputs,
+		"recordingUrl":      p.Recording,
+		"recordingState":    p.RecordingState,
+		"transcriptState":   p.TranscriptState,
+		"canShare":          v.owner() && v.person() && s.Pages != nil && s.Pages.Signer != nil,
 	})
 }
 

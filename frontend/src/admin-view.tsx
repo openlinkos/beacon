@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import type { Label, ListMeta, Tone } from './api'
 import { APIError, mutate } from './api'
-import { CopyBlock, Empty, Loading, Modal, PageHeading, PagerBar, Signal, Tabs } from './components'
+import { actorName, CopyBlock, Empty, ListFilters, Loading, Modal, PageHeading, PagerBar, Signal } from './components'
 import { Icon } from './icons'
-import { Link, navigate } from './navigation'
+import { ProbingSettings } from './monitoring-view'
+import { Link } from './navigation'
 import { useResource } from './resources'
 
 type AuditData = {
@@ -12,6 +13,7 @@ type AuditData = {
     time: string
     actor: string
     via: string
+    viaCode: string
     action: string
     actionCode: string
     target: string
@@ -64,44 +66,139 @@ type ConfigDiffData = {
   canRevert: boolean
 }
 
-export function AuditView({ query, csrf, t }: { query: string; csrf: string; t: Label }) {
-  const params = new URLSearchParams(query)
-  const tab = params.get('tab') || 'audit'
-  const cleanParams = new URLSearchParams(query)
-  cleanParams.delete('tab')
-  const qs = cleanParams.toString() ? `?${cleanParams.toString()}` : ''
+// ---- Audit log: one kind of thing, filtered in one row
 
+export function AuditView({ query, t }: { query: string; t: Label }) {
+  const resource = useResource<AuditData>('/audit' + query)
+  if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
+  const data = resource.data
+  if (!data) return <Loading t={t} />
+
+  return (
+    <div className="page-stack">
+      <PageHeading title={t('audit')} />
+      <ListFilters list={data.list} t={t} />
+      {data.entries.length ? (
+        <div className="panel table-panel">
+          <div className="table-scroll">
+            <table className="resource-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t('time')}</th>
+                  <th scope="col">{t('who')}</th>
+                  <th scope="col">{t('action')}</th>
+                  <th scope="col">{t('target')}</th>
+                  <th scope="col">{t('detail')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.entries.map((row, idx) => (
+                  <tr key={idx}>
+                    <td className="cell-when">{row.time}</td>
+                    <td className="cell-nowrap">
+                      <strong>{actorName(row.actor, t)}</strong>
+                      {row.viaCode !== 'cli' && row.via && <span className="row-sub">{row.via}</span>}
+                    </td>
+                    <td className="cell-nowrap">{row.action}</td>
+                    <td className="audit-target">{row.target ? <code title={row.target}>{row.target}</code> : '—'}</td>
+                    <td className="cell-text">{row.detail || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : <Empty icon="scroll-text">{data.list.On ? t('noMatches') : t('auditEmpty')}</Empty>}
+      <PagerBar list={data.list} t={t} />
+    </div>
+  )
+}
+
+// ---- Changes: deploy changes, and the configuration's versions as the second view of the same row
+
+export function ChangesView({ query, csrf, t }: { query: string; csrf: string; t: Label }) {
+  const view = new URLSearchParams(query).get('view') === 'versions' ? 'versions' : 'deploy'
+  const viewSwitch = (
+    <nav className="segmented-tabs" aria-label={t('changesNav')}>
+      <Link href="/workspace/changes" aria-current={view === 'deploy' ? 'page' : undefined}>{t('deployChanges')}</Link>
+      <Link href="/workspace/changes?view=versions" aria-current={view === 'versions' ? 'page' : undefined}>{t('configVersions')}</Link>
+    </nav>
+  )
+  return (
+    <div className="page-stack">
+      <PageHeading title={t('changesNav')} />
+      {view === 'deploy'
+        ? <DeployChanges query={query} lead={viewSwitch} t={t} />
+        : <ConfigVersions csrf={csrf} lead={viewSwitch} t={t} />}
+    </div>
+  )
+}
+
+function DeployChanges({ query, lead, t }: { query: string; lead: ReactNode; t: Label }) {
+  const resource = useResource<ChangesData>('/changes' + query)
+  if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
+  const data = resource.data
+  if (!data) return <Loading t={t} />
+  return (
+    <>
+      <ListFilters list={data.list} t={t}>{lead}</ListFilters>
+      {data.changes.length ? (
+        <div className="panel table-panel">
+          <div className="table-scroll">
+            <table className="resource-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t('time')}</th>
+                  <th scope="col">{t('kind')}</th>
+                  <th scope="col">{t('target')}</th>
+                  <th scope="col">{t('detail')}</th>
+                  <th scope="col">{t('source')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.changes.map((c, idx) => (
+                  <tr key={idx}>
+                    <td className="cell-when">{c.Time}</td>
+                    <td className="cell-nowrap"><strong>{c.Kind}</strong></td>
+                    <td className="cell-nowrap">{c.Service || c.Machine || '—'}</td>
+                    <td className="cell-text">
+                      {c.Href ? <a href={c.Href} target="_blank" rel="noopener">{c.Summary}</a> : c.Summary}
+                    </td>
+                    <td className="cell-nowrap">
+                      <code className="mono-chip">{c.Source}</code>
+                      {c.PostedBy && c.PostedBy.toLowerCase() !== c.Source.toLowerCase() && (
+                        <span className="row-sub">{actorName(c.PostedBy, t)}</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : <Empty icon="history">{data.list.On ? t('noMatches') : t('changesEmpty')}</Empty>}
+      <PagerBar list={data.list} t={t} />
+    </>
+  )
+}
+
+function ConfigVersions({ csrf, lead, t }: { csrf: string; lead: ReactNode; t: Label }) {
+  const [before, setBefore] = useState(0)
   const [rev, setRev] = useState(0)
-  const auditRes = useResource<AuditData>(tab === 'audit' ? `/audit${qs}` : '/session', rev)
-  const changesRes = useResource<ChangesData>(tab === 'changes' ? `/changes${qs}` : '/session', rev)
-  const versionsRes = useResource<ConfigHistoryData>(tab === 'versions' ? '/config/history' : '/session', rev)
-
-  const [diffVersion, setDiffVersion] = useState<number>(0)
-  const diffRes = useResource<ConfigDiffData>(diffVersion > 0 ? `/config/history/${diffVersion}` : '/session', rev)
+  const resource = useResource<ConfigHistoryData>('/config/history' + (before ? `?before=${before}` : ''), rev)
+  const [diffVersion, setDiffVersion] = useState(0)
+  const diff = useResource<ConfigDiffData>(diffVersion > 0 ? `/config/history/${diffVersion}` : '/session', rev)
   const [busy, setBusy] = useState(false)
   const [errMsg, setErrMsg] = useState('')
 
-  function switchTab(next: string) {
-    navigate(next === 'audit' ? '/workspace/audit' : `/workspace/audit?tab=${encodeURIComponent(next)}`)
-  }
-
-  function onSearch(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const next = new URLSearchParams(query)
-    next.delete('page')
-    const val = String(new FormData(e.currentTarget).get('q') || '').trim()
-    if (val) next.set('q', val)
-    else next.delete('q')
-    const s = next.toString()
-    navigate('/workspace/audit' + (s ? `?${s}` : ''))
-  }
-
-  async function revertConfig(version: number) {
+  async function undo(version: number) {
+    if (!window.confirm(t('undoConfirm').replace('{n}', String(version)))) return
     setBusy(true)
     setErrMsg('')
     try {
       await mutate('POST', `/config/history/${version}/revert`, csrf, { note: `Revert #${version}` })
       setDiffVersion(0)
+      setBefore(0)
       setRev(n => n + 1)
     } catch (err) {
       setErrMsg(err instanceof APIError ? err.message : t('failed'))
@@ -110,138 +207,14 @@ export function AuditView({ query, csrf, t }: { query: string; csrf: string; t: 
     }
   }
 
+  const data = resource.data
   return (
-    <div className="page-stack">
-      <PageHeading title={t('audit')} />
-      <Tabs
-        active={tab}
-        onChange={switchTab}
-        ariaLabel={t('audit')}
-        tabs={[
-          { id: 'audit', label: t('tabAuditLog'), icon: 'scroll-text' },
-          { id: 'changes', label: t('tabDeployChanges'), icon: 'history' },
-          { id: 'versions', label: t('tabConfigVersions'), icon: 'layers' },
-        ]}
-      />
-
+    <>
+      <div className="list-filters">{lead}</div>
       {errMsg && <div className="operation-error" role="alert">{errMsg}</div>}
-
-      {tab === 'audit' && (
-        auditRes.error ? <Empty icon="triangle-alert">{t('loadError')}</Empty>
-        : !auditRes.data ? <Loading t={t} />
-        : (
-          <div className="list-stack">
-            <div className="toolbar-row">
-              <form className="search-bar" role="search" onSubmit={onSearch} key={auditRes.data.list.Query}>
-                <div className="search-input-wrap">
-                  <Icon name="search" size="xs" />
-                  <input type="search" name="q" defaultValue={auditRes.data.list.Query} placeholder={t('search')} aria-label={t('search')} />
-                </div>
-                <button type="submit" className="button">{t('search')}</button>
-              </form>
-            </div>
-            {auditRes.data.list.Facets?.length ? (
-              <div className="facet-bar">
-                {auditRes.data.list.Facets.map(f => (
-                  <div className="facet-group" key={f.Title}>
-                    <span className="facet-title">{f.Title}:</span>
-                    {f.Values.slice(0, 6).map(v => (
-                      <Link key={v.Href} href={v.Href} className={`facet-chip${v.On ? ' is-active' : ''}`}>
-                        <span>{v.Label}</span>
-                      </Link>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            ) : null}
-            {auditRes.data.entries.length ? (
-              <div className="panel table-panel">
-                <div className="table-scroll">
-                  <table className="resource-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">{t('time')}</th>
-                        <th scope="col">{t('actor')}</th>
-                        <th scope="col">{t('action')}</th>
-                        <th scope="col">{t('target')}</th>
-                        <th scope="col">{t('via')}</th>
-                        <th scope="col">{t('detail')}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {auditRes.data.entries.map((row, idx) => (
-                        <tr key={idx}>
-                          <td className="cell-when">{row.time}</td>
-                          <td className="cell-nowrap"><strong>{row.actor}</strong></td>
-                          <td className="cell-nowrap">{row.action}</td>
-                          <td className="audit-target">{row.target ? <code title={row.target}>{row.target}</code> : '—'}</td>
-                          <td className="cell-nowrap">{row.via}</td>
-                          <td>{row.detail || '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            ) : <Empty icon="scroll-text">{t('noMatches')}</Empty>}
-            <PagerBar list={auditRes.data.list} t={t} />
-          </div>
-        )
-      )}
-
-      {tab === 'changes' && (
-        changesRes.error ? <Empty icon="triangle-alert">{t('loadError')}</Empty>
-        : !changesRes.data ? <Loading t={t} />
-        : (
-          <div className="list-stack">
-            <div className="toolbar-row">
-              <form className="search-bar" role="search" onSubmit={onSearch} key={changesRes.data.list.Query}>
-                <div className="search-input-wrap">
-                  <Icon name="search" size="xs" />
-                  <input type="search" name="q" defaultValue={changesRes.data.list.Query} placeholder={t('search')} aria-label={t('search')} />
-                </div>
-                <button type="submit" className="button">{t('search')}</button>
-              </form>
-            </div>
-            {changesRes.data.changes.length ? (
-              <div className="panel table-panel">
-                <div className="table-scroll">
-                  <table className="resource-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">{t('time')}</th>
-                        <th scope="col">{t('kind')}</th>
-                        <th scope="col">{t('service')}</th>
-                        <th scope="col">{t('detail')}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {changesRes.data.changes.map((c, idx) => (
-                        <tr key={idx}>
-                          <td className="cell-when">{c.Time}</td>
-                          <td><code className="mono-chip">{c.Source}</code> {c.Kind}</td>
-                          <td>{c.Service || c.Machine || '—'}</td>
-                          <td>
-                            {c.Href ? (
-                              <a href={c.Href} target="_blank" rel="noopener">{c.Summary}</a>
-                            ) : c.Summary}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            ) : <Empty icon="history">{t('noChanges')}</Empty>}
-            <PagerBar list={changesRes.data.list} t={t} />
-          </div>
-        )
-      )}
-
-      {tab === 'versions' && (
-        versionsRes.error ? <Empty icon="triangle-alert">{t('loadError')}</Empty>
-        : !versionsRes.data ? <Loading t={t} />
-        : versionsRes.data.versions.length ? (
+      {resource.error ? <Empty icon="triangle-alert">{t('loadError')}</Empty>
+        : !data ? <Loading t={t} />
+        : data.versions.length ? (
           <div className="panel table-panel">
             <div className="table-scroll">
               <table className="resource-table">
@@ -249,33 +222,29 @@ export function AuditView({ query, csrf, t }: { query: string; csrf: string; t: 
                   <tr>
                     <th scope="col">{t('version')}</th>
                     <th scope="col">{t('time')}</th>
-                    <th scope="col">{t('actor')}</th>
-                    <th scope="col">{t('action')}</th>
-                    <th scope="col">{t('detail')}</th>
-                    <th scope="col">{t('actions')}</th>
+                    <th scope="col">{t('who')}</th>
+                    <th scope="col">{t('whatChanged')}</th>
+                    <th scope="col" className="cell-actions">{t('actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {versionsRes.data.versions.map(v => (
+                  {data.versions.map(v => (
                     <tr key={v.version}>
-                      <td className="cell-nowrap"><code>#{v.version}</code></td>
+                      <td className="cell-nowrap"><strong>{t('versionN').replace('{n}', String(v.version))}</strong></td>
                       <td className="cell-when">{v.time}</td>
-                      <td className="cell-nowrap"><strong>{v.who}</strong> · {v.via}</td>
-                      <td className="cell-nowrap">{v.action}</td>
-                      <td>
-                        <span>{v.summary}</span>
+                      <td className="cell-nowrap">
+                        <strong>{actorName(v.who, t)}</strong>
+                        {v.via && !v.who.startsWith('cli:') && <span className="row-sub">{v.via}</span>}
+                      </td>
+                      <td className="cell-text">
+                        <span>{v.action}{v.summary ? ` · ${v.summary}` : ''}</span>
                         {v.note && <span className="row-sub">{v.note}</span>}
                       </td>
-                      <td>
+                      <td className="cell-actions">
                         <div className="row-btns">
                           <button type="button" className="button btn-sm" onClick={() => setDiffVersion(v.version)}>
-                            {t('viewDiff')}
+                            {t('viewChange')}
                           </button>
-                          {versionsRes.data?.canRevert && (
-                            <button type="button" className="button btn-sm" disabled={busy} onClick={() => void revertConfig(v.version)}>
-                              {t('revert')}
-                            </button>
-                          )}
                         </div>
                       </td>
                     </tr>
@@ -284,17 +253,30 @@ export function AuditView({ query, csrf, t }: { query: string; csrf: string; t: 
               </table>
             </div>
           </div>
-        ) : <Empty icon="layers">{t('noMatches')}</Empty>
+        ) : <Empty icon="layers">{t('noMatches')}</Empty>}
+      {data && (before > 0 || data.nextBefore > 0) && (
+        <nav className="pager">
+          <span />
+          <div className="pager-btns">
+            {before > 0 && <button type="button" className="button btn-sm" onClick={() => setBefore(0)}>{t('newestVersions')}</button>}
+            {data.nextBefore > 0 && (
+              <button type="button" className="button btn-sm" onClick={() => setBefore(data.nextBefore)}>{t('olderVersions')}</button>
+            )}
+          </div>
+        </nav>
       )}
 
-      <Modal open={diffVersion > 0} title={`#${diffVersion}`} wide onClose={() => setDiffVersion(0)}>
-        {diffVersion > 0 && diffRes.data ? (
+      <Modal
+        open={diffVersion > 0}
+        title={t('versionChanges').replace('{n}', String(diffVersion))}
+        wide
+        onClose={() => setDiffVersion(0)}
+      >
+        {diffVersion > 0 && diff.data ? (
           <div className="ws-form">
-            {diffRes.data.items.map((it, idx) => (
+            {diff.data.items.map((it, idx) => (
               <div key={idx} className="diff-block">
-                <div className="inline-between">
-                  <strong>{`${it.opLabel} · ${it.kindLabel}: ${it.key}`}</strong>
-                </div>
+                <strong>{`${it.opLabel} · ${it.kindLabel}: ${it.key}`}</strong>
                 <pre className="change-diff">
                   {it.lines.map((ln, lIdx) => (
                     <span key={lIdx} data-tone={ln.Tone || undefined}>{ln.Text}</span>
@@ -303,9 +285,9 @@ export function AuditView({ query, csrf, t }: { query: string; csrf: string; t: 
               </div>
             ))}
             <div className="modal-actions">
-              {diffRes.data.canRevert && (
-                <button type="button" className="button danger" disabled={busy} onClick={() => void revertConfig(diffVersion)}>
-                  {t('revert')}
+              {diff.data.canRevert && (
+                <button type="button" className="button danger" disabled={busy} onClick={() => void undo(diffVersion)}>
+                  {t('undoChange')}
                 </button>
               )}
               <button type="button" className="button primary" onClick={() => setDiffVersion(0)}>{t('close')}</button>
@@ -313,11 +295,11 @@ export function AuditView({ query, csrf, t }: { query: string; csrf: string; t: 
           </div>
         ) : <Loading t={t} />}
       </Modal>
-    </div>
+    </>
   )
 }
 
-// ---- Database-Driven System Settings View
+// ---- Settings: one page, sections by what they affect
 
 type EscalationPolicy = {
   channel: string
@@ -411,26 +393,116 @@ type SettingsEnvelope = {
   isOwner: boolean
   drillActive: boolean
   drillEnds: string
-  drillRun: unknown
+  drillLast: { started?: string; until?: string; ended?: string }
 }
+
+const settingsSections = [
+  { id: 'general', label: 'settingsGeneral' },
+  { id: 'notify', label: 'settingsNotify' },
+  { id: 'ssh', label: 'settingsSsh' },
+  { id: 'storage', label: 'settingsStorage' },
+  { id: 'security', label: 'settingsSecurity' },
+  { id: 'probing', label: 'settingsProbing' },
+  { id: 'drill', label: 'settingsDrill' },
+]
+
+const secretKeys = [
+  'victoriametrics_password',
+  's3_access_key_id',
+  's3_secret_access_key',
+  'feishu_app_id',
+  'feishu_app_secret',
+  'feishu_verification_token',
+  'feishu_encrypt_key',
+  'feishu_webhook_url',
+  'feishu_webhook_secret',
+  'notification_webhook_url',
+  'notification_webhook_secret',
+  'slack_webhook_url',
+  'pushover_user_key',
+  'pushover_token',
+  'bark_url',
+  'healthchecks_bridge_url',
+]
 
 function linesToArray(raw: string): string[] {
   return raw.split('\n').map(s => s.trim()).filter(Boolean)
 }
 
+function SettingsSection({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section id={id} className="settings-section" aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`}>{title}</h2>
+      {children}
+    </section>
+  )
+}
+
+function SettingsCard({ title, aside, help, flush = false, children }: {
+  title?: string
+  aside?: ReactNode
+  help?: string
+  flush?: boolean
+  children: ReactNode
+}) {
+  return (
+    <div className={`panel settings-card${flush ? ' table-panel' : ''}`}>
+      {(title || aside) && (
+        <div className="panel-head">
+          {title && <h3>{title}</h3>}
+          {aside}
+        </div>
+      )}
+      {help && <p className="field-help settings-card-help">{help}</p>}
+      {children}
+    </div>
+  )
+}
+
+// useActiveSection follows the reader down the page: the section whose heading last passed the top bar.
+function useActiveSection(ids: string[], ready: boolean): [string, (id: string) => void] {
+  const [active, setActive] = useState(ids[0])
+  const pinned = useRef(0)
+  useEffect(() => {
+    if (!ready) return
+    let frame = 0
+    function measure() {
+      frame = 0
+      if (Date.now() < pinned.current) return
+      let current = ids[0]
+      for (const id of ids) {
+        const el = document.getElementById(id)
+        if (el && el.getBoundingClientRect().top <= 120) current = id
+      }
+      if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) current = ids[ids.length - 1]
+      setActive(current)
+    }
+    function onScroll() {
+      if (!frame) frame = requestAnimationFrame(measure)
+    }
+    measure()
+    addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      removeEventListener('scroll', onScroll)
+      if (frame) cancelAnimationFrame(frame)
+    }
+  }, [ready])
+  return [active, (id: string) => {
+    pinned.current = Date.now() + 800
+    setActive(id)
+  }]
+}
+
 export function SettingsView({
-  query,
   csrf,
   onSessionChange,
   t,
 }: {
-  query: string
+  query?: string
   csrf: string
   onSessionChange: () => void
   t: Label
 }) {
-  const params = new URLSearchParams(query)
-  const tab = params.get('tab') || 'general'
   const [rev, setRev] = useState(0)
   const resource = useResource<SettingsEnvelope>('/settings', rev)
 
@@ -448,33 +520,51 @@ export function SettingsView({
   const [busy, setBusy] = useState(false)
   const [errMsg, setErrMsg] = useState('')
   const [toastMsg, setToastMsg] = useState('')
+  const [active, pinActive] = useActiveSection(settingsSections.map(s => s.id), Boolean(draft))
+  const arrived = useRef(false)
 
   useEffect(() => {
     if (resource.data?.view?.settings) {
-      setDraft( structuredClone(resource.data.view.settings) )
+      setDraft(structuredClone(resource.data.view.settings))
       setSecrets({})
       setClearFlags({})
       setHookSecrets({})
     }
   }, [resource.data])
 
+  // An address with a section (settings#notify, or an old settings?tab=notify) opens at that section.
+  useEffect(() => {
+    if (!draft || arrived.current) return
+    arrived.current = true
+    const id = location.hash.slice(1)
+    if (id && settingsSections.some(s => s.id === id)) {
+      document.getElementById(id)?.scrollIntoView()
+      pinActive(id)
+    }
+  }, [draft])
+
   if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
   if (!resource.data || !draft) return <Loading t={t} />
 
   const env = resource.data
+  const saved = env.view.settings
   const configured = env.view.configured_secrets
   const canWrite = env.canWrite
-
-  function switchTab(next: string) {
-    setErrMsg('')
-    setToastMsg('')
-    navigate(next === 'general' ? '/workspace/settings' : `/workspace/settings?tab=${encodeURIComponent(next)}`)
-  }
+  const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
+    || Object.values(secrets).some(v => v.trim() !== '')
+    || Object.values(clearFlags).some(Boolean)
 
   function secretValue(key: string): string | undefined {
     if (clearFlags[key]) return ''
     if (secrets[key] && secrets[key].trim() !== '') return secrets[key].trim()
     return undefined
+  }
+
+  function discard() {
+    setDraft(structuredClone(saved))
+    setSecrets({})
+    setClearFlags({})
+    setErrMsg('')
   }
 
   async function saveAll(nextSettings: RuntimeSettings = draft!, extraAgentSecrets = hookSecrets) {
@@ -483,25 +573,7 @@ export function SettingsView({
     setToastMsg('')
     try {
       const secPayload: Record<string, unknown> = {}
-      const keys = [
-        'victoriametrics_password',
-        's3_access_key_id',
-        's3_secret_access_key',
-        'feishu_app_id',
-        'feishu_app_secret',
-        'feishu_verification_token',
-        'feishu_encrypt_key',
-        'feishu_webhook_url',
-        'feishu_webhook_secret',
-        'notification_webhook_url',
-        'notification_webhook_secret',
-        'slack_webhook_url',
-        'pushover_user_key',
-        'pushover_token',
-        'bark_url',
-        'healthchecks_bridge_url',
-      ]
-      for (const k of keys) {
+      for (const k of secretKeys) {
         const v = secretValue(k)
         if (v !== undefined) secPayload[k] = v
       }
@@ -550,7 +622,25 @@ export function SettingsView({
     }
   }
 
-  function renderSecretField(label: string, key: string, isConfigured: boolean, placeholder = '') {
+  function textField(label: string, value: string, change: (v: string) => void, placeholder = '', type = 'text') {
+    return (
+      <label className="field">
+        <span>{label}</span>
+        <input type={type} disabled={!canWrite} value={value} onChange={e => change(e.target.value)} placeholder={placeholder} />
+      </label>
+    )
+  }
+
+  function linesField(label: string, value: string[], change: (v: string[]) => void, placeholder: string, rows = 3) {
+    return (
+      <label className="field">
+        <span>{label}</span>
+        <textarea rows={rows} disabled={!canWrite} value={(value || []).join('\n')} onChange={e => change(linesToArray(e.target.value))} placeholder={placeholder} />
+      </label>
+    )
+  }
+
+  function secretField(label: string, key: string, isConfigured: boolean, placeholder = '') {
     return (
       <div className="field" key={key}>
         <div className="inline-between">
@@ -559,6 +649,7 @@ export function SettingsView({
         </div>
         <input
           type="password"
+          aria-label={label}
           disabled={!canWrite || Boolean(clearFlags[key])}
           value={secrets[key] || ''}
           onChange={e => setSecrets({ ...secrets, [key]: e.target.value })}
@@ -580,413 +671,189 @@ export function SettingsView({
   }
 
   const severities: ('critical' | 'warning' | 'info')[] = ['critical', 'warning', 'info']
+  const severityText = (sev: string) => sev === 'critical' ? t('severityCritical') : sev === 'warning' ? t('severityWarning') : t('severityInfo')
+  const d = draft
 
   return (
     <div className="page-stack">
-      <PageHeading
-        title={t('settings')}
-        badge={<code className="mono-chip">{`v${env.view.version}`}</code>}
-        actions={
-          canWrite && tab !== 'drill' && (
-            <button type="button" className="button primary" disabled={busy} onClick={() => void saveAll()}>
-              <Icon name="check" size="xs" />
-              <span>{t('save')}</span>
-            </button>
-          )
-        }
-      />
-
-      <Tabs
-        active={tab}
-        onChange={switchTab}
-        ariaLabel={t('settings')}
-        tabs={[
-          { id: 'general', label: t('tabGeneralSettings'), icon: 'sliders' },
-          { id: 'routing', label: t('tabRoutingSettings'), icon: 'activity' },
-          { id: 'notify', label: t('tabNotifySettings'), icon: 'bell' },
-          { id: 'storage', label: t('tabStorageSettings'), icon: 'server' },
-          { id: 'drill', label: t('tabDrill'), icon: 'shield-check' },
-        ]}
-      />
+      <PageHeading title={t('settings')} />
 
       {errMsg && <div className="operation-error" role="alert">{errMsg}</div>}
-      {toastMsg && <div className="operation-result" role="status">{toastMsg}</div>}
+      {toastMsg && !dirty && <div className="operation-result" role="status">{toastMsg}</div>}
 
-      {tab === 'general' && (
-        <div className="settings-grid">
-          <section className="panel">
-            <div className="panel-head"><h2>{t('tabGeneralSettings')}</h2></div>
-            <div className="ws-form">
-              <label className="field">
-                <span>{t('publicUrl')}</span>
-                <input
-                  type="url"
-                  disabled={!canWrite}
-                  value={draft.public_url}
-                  onChange={e => setDraft({ ...draft, public_url: e.target.value })}
-                  placeholder="https://beacon.example.com"
-                />
-              </label>
-              <div className="form-grid">
-                <label className="field">
-                  <span>{t('language')}</span>
-                  <select
-                    disabled={!canWrite}
-                    value={draft.language}
-                    onChange={e => setDraft({ ...draft, language: e.target.value })}
-                  >
-                    <option value="zh">{t('langZh')}</option>
-                    <option value="en">{t('langEn')}</option>
-                  </select>
-                </label>
-                <label className="field">
-                  <span>{t('timezone')}</span>
-                  <input
-                    disabled={!canWrite}
-                    value={draft.timezone}
-                    onChange={e => setDraft({ ...draft, timezone: e.target.value })}
-                    placeholder="Asia/Shanghai"
-                  />
-                </label>
-              </div>
-              <div className="form-grid">
-                <label className="field">
-                  <span>{t('brandTitle')}</span>
-                  <input
-                    disabled={!canWrite}
-                    value={draft.branding.title}
-                    onChange={e => setDraft({ ...draft, branding: { ...draft.branding, title: e.target.value } })}
-                    placeholder="Beacon"
-                  />
-                </label>
-                <label className="field">
-                  <span>{t('shareLinkTtl')}</span>
-                  <input
-                    disabled={!canWrite}
-                    value={draft.pages.link_ttl}
-                    onChange={e => setDraft({ ...draft, pages: { ...draft.pages, link_ttl: e.target.value } })}
-                    placeholder="720h"
-                  />
-                </label>
-              </div>
-              <label className="choice">
-                <input
-                  type="checkbox"
-                  disabled={!canWrite}
-                  checked={draft.branding.powered_by !== false}
-                  onChange={e => setDraft({ ...draft, branding: { ...draft.branding, powered_by: e.target.checked } })}
-                />
-                <span>{t('poweredBy')}</span>
-              </label>
-              <label className="choice">
-                <input
-                  type="checkbox"
-                  disabled={!canWrite}
-                  checked={draft.oauth.client_id_documents !== false}
-                  onChange={e => setDraft({ ...draft, oauth: { ...draft.oauth, client_id_documents: e.target.checked } })}
-                />
-                <span>{t('oauthClientDocs')}</span>
-              </label>
-              <label className="field">
-                <span>{t('trustedProxies')}</span>
-                <textarea
-                  rows={3}
-                  disabled={!canWrite}
-                  value={(draft.trusted_proxies || []).join('\n')}
-                  onChange={e => setDraft({ ...draft, trusted_proxies: linesToArray(e.target.value) })}
-                  placeholder="10.0.0.0/8"
-                />
-              </label>
-            </div>
-          </section>
+      <div className="settings-layout">
+        <nav className="settings-nav" aria-label={t('settings')}>
+          {settingsSections.map(s => (
+            <a
+              key={s.id}
+              href={`#${s.id}`}
+              aria-current={active === s.id ? 'true' : undefined}
+              onClick={e => {
+                e.preventDefault()
+                document.getElementById(s.id)?.scrollIntoView({ behavior: 'smooth' })
+                history.replaceState(history.state, '', `#${s.id}`)
+                pinActive(s.id)
+              }}
+            >
+              {t(s.label)}
+            </a>
+          ))}
+        </nav>
 
-          <section className="panel">
-            <div className="panel-head"><h2>{t('sshAndVm')}</h2></div>
-            <div className="ws-form">
-              <label className="field">
-                <span>{t('sshPublicAddress')}</span>
-                <input
-                  disabled={!canWrite}
-                  value={draft.ssh.public_address}
-                  onChange={e => setDraft({ ...draft, ssh: { ...draft.ssh, public_address: e.target.value } })}
-                  placeholder="ssh.example.com:17002"
-                />
-              </label>
-              <label className="field">
-                <span>{t('sshSourceCidrs')}</span>
-                <textarea
-                  rows={2}
-                  disabled={!canWrite}
-                  value={(draft.ssh.source_addresses || []).join('\n')}
-                  onChange={e => setDraft({ ...draft, ssh: { ...draft.ssh, source_addresses: linesToArray(e.target.value) } })}
-                  placeholder="203.0.113.0/24"
-                />
-              </label>
-              <label className="field">
-                <span>{t('vmUrl')}</span>
-                <input
-                  type="url"
-                  disabled={!canWrite}
-                  value={draft.victoriametrics.url}
-                  onChange={e => setDraft({ ...draft, victoriametrics: { ...draft.victoriametrics, url: e.target.value } })}
-                />
-              </label>
-              <label className="field">
-                <span>{t('vmUsername')}</span>
-                <input
-                  disabled={!canWrite}
-                  value={draft.victoriametrics.username}
-                  onChange={e => setDraft({ ...draft, victoriametrics: { ...draft.victoriametrics, username: e.target.value } })}
-                />
-              </label>
-              {renderSecretField(t('vmPassword'), 'victoriametrics_password', configured.victoriametrics_password)}
-              <label className="field">
-                <span>{t('allowedHosts')}</span>
-                <textarea
-                  rows={2}
-                  disabled={!canWrite}
-                  value={(draft.credentials.allowed_hosts || []).join('\n')}
-                  onChange={e => setDraft({ ...draft, credentials: { allowed_hosts: linesToArray(e.target.value) } })}
-                  placeholder="api.example.com"
-                />
-              </label>
-              <div className="form-grid">
-                <label className="field">
-                  <span>{t('grafanaUrl')}</span>
-                  <input
-                    disabled={!canWrite}
-                    value={draft.links.grafana_service}
-                    onChange={e => setDraft({ ...draft, links: { ...draft.links, grafana_service: e.target.value } })}
-                  />
-                </label>
-                <label className="field">
-                  <span>{t('runbookUrl')}</span>
-                  <input
-                    disabled={!canWrite}
-                    value={draft.links.runbook}
-                    onChange={e => setDraft({ ...draft, links: { ...draft.links, runbook: e.target.value } })}
-                  />
-                </label>
-              </div>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {tab === 'routing' && (
-        <div className="list-stack">
-          <section className="panel">
-            <div className="panel-head"><h2>{t('tabRoutingSettings')}</h2></div>
-            <div className="ws-form">
-              <div className="form-grid">
-                <label className="field">
-                  <span>{t('groupBy')}</span>
-                  <input
-                    disabled={!canWrite}
-                    value={(draft.routing.group_by || []).join(', ')}
-                    onChange={e =>
-                      setDraft({
-                        ...draft,
-                        routing: {
-                          ...draft.routing,
-                          group_by: e.target.value.split(',').map(s => s.trim()).filter(Boolean),
-                        },
-                      })
-                    }
-                  />
-                </label>
-                <label className="field">
-                  <span>{t('ackTtl')}</span>
-                  <input
-                    disabled={!canWrite}
-                    value={draft.ack_ttl}
-                    onChange={e => setDraft({ ...draft, ack_ttl: e.target.value })}
-                    placeholder="4h"
-                  />
-                </label>
-              </div>
-              <div className="form-grid">
-                <label className="field">
-                  <span>{t('groupWait')}</span>
-                  <input
-                    disabled={!canWrite}
-                    value={draft.routing.group_wait}
-                    onChange={e => setDraft({ ...draft, routing: { ...draft.routing, group_wait: e.target.value } })}
-                    placeholder="30s"
-                  />
-                </label>
-                <label className="field">
-                  <span>{t('groupInterval')}</span>
-                  <input
-                    disabled={!canWrite}
-                    value={draft.routing.group_interval}
-                    onChange={e => setDraft({ ...draft, routing: { ...draft.routing, group_interval: e.target.value } })}
-                    placeholder="2m"
-                  />
-                </label>
-                <label className="field">
-                  <span>{t('resolveTimeout')}</span>
-                  <input
-                    disabled={!canWrite}
-                    value={draft.routing.resolve_timeout}
-                    onChange={e => setDraft({ ...draft, routing: { ...draft.routing, resolve_timeout: e.target.value } })}
-                    placeholder="5m"
-                  />
-                </label>
-              </div>
-            </div>
-          </section>
-
-          <section className="panel table-panel">
-            <div className="panel-head"><h2>{t('escalationPolicy')}</h2></div>
-            <div className="table-scroll">
-              <table className="resource-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{t('severity')}</th>
-                    <th scope="col">{t('primaryChannel')}</th>
-                    <th scope="col">{t('feishuBuzzDelay')}</th>
-                    <th scope="col">{t('pushoverDelay')}</th>
-                    <th scope="col">{t('barkDelay')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {severities.map(sev => {
-                    const pol = draft.escalation?.[sev] || { channel: 'none', buzz: '0s', pushover: '0s', bark: '0s' }
-                    const updatePol = (patch: Partial<EscalationPolicy>) => {
-                      setDraft({
-                        ...draft,
-                        escalation: { ...draft.escalation, [sev]: { ...pol, ...patch } },
-                      })
-                    }
-                    return (
-                      <tr key={sev}>
-                        <td>
-                          <strong>
-                            {sev === 'critical' ? t('severityCritical') : sev === 'warning' ? t('severityWarning') : t('severityInfo')}
-                          </strong>
-                        </td>
-                        <td>
-                          <select disabled={!canWrite} value={pol.channel} onChange={e => updatePol({ channel: e.target.value })}>
-                            <option value="none">{t('channelNone')}</option>
-                            <option value="app">{t('feishuApp')}</option>
-                            <option value="webhook">{t('feishuGroupBot')}</option>
-                            <option value="slack">{t('slackWebhook')}</option>
-                            <option value="notification_webhook">{t('signedWebhook')}</option>
-                          </select>
-                        </td>
-                        <td>
-                          <input disabled={!canWrite} value={pol.buzz} onChange={e => updatePol({ buzz: e.target.value })} placeholder="0s" />
-                        </td>
-                        <td>
-                          <input disabled={!canWrite} value={pol.pushover} onChange={e => updatePol({ pushover: e.target.value })} placeholder="0s" />
-                        </td>
-                        <td>
-                          <input disabled={!canWrite} value={pol.bark} onChange={e => updatePol({ bark: e.target.value })} placeholder="0s" />
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {tab === 'notify' && (
-        <div className="list-stack">
-          <div className="settings-grid">
-            {/* Feishu App */}
-            <section className="panel">
-              <div className="panel-head">
-                <h2>{t('feishuApp')}</h2>
-                <Signal tone={configured.feishu_app ? 'success' : ''}>
-                  {configured.feishu_app ? t('configured') : t('notConfigured')}
-                </Signal>
-              </div>
+        <div className="settings-body">
+          <SettingsSection id="general" title={t('settingsGeneral')}>
+            <SettingsCard>
               <div className="ws-form">
+                {textField(t('publicUrl'), d.public_url, v => setDraft({ ...d, public_url: v }), 'https://beacon.example.com', 'url')}
                 <div className="form-grid">
                   <label className="field">
+                    <span>{t('language')}</span>
+                    <select disabled={!canWrite} value={d.language} onChange={e => setDraft({ ...d, language: e.target.value })}>
+                      <option value="zh">{t('langZh')}</option>
+                      <option value="en">{t('langEn')}</option>
+                    </select>
+                  </label>
+                  {textField(t('timezone'), d.timezone, v => setDraft({ ...d, timezone: v }), 'Asia/Shanghai')}
+                </div>
+                <div className="form-grid">
+                  {textField(t('siteTitle'), d.branding.title, v => setDraft({ ...d, branding: { ...d.branding, title: v } }), 'Beacon')}
+                  {textField(t('shareLinkLifetime'), d.pages.link_ttl, v => setDraft({ ...d, pages: { ...d.pages, link_ttl: v } }), '720h')}
+                </div>
+                <label className="choice">
+                  <input
+                    type="checkbox"
+                    disabled={!canWrite}
+                    checked={d.branding.powered_by !== false}
+                    onChange={e => setDraft({ ...d, branding: { ...d.branding, powered_by: e.target.checked } })}
+                  />
+                  <span>{t('poweredBy')}</span>
+                </label>
+              </div>
+            </SettingsCard>
+          </SettingsSection>
+
+          <SettingsSection id="notify" title={t('settingsNotify')}>
+            <SettingsCard title={t('grouping')}>
+              <div className="ws-form">
+                <div className="form-grid">
+                  {textField(t('groupBy'), (d.routing.group_by || []).join(', '), v => setDraft({
+                    ...d,
+                    routing: { ...d.routing, group_by: v.split(',').map(s => s.trim()).filter(Boolean) },
+                  }))}
+                  {textField(t('ackLifetime'), d.ack_ttl, v => setDraft({ ...d, ack_ttl: v }), '4h')}
+                </div>
+                <div className="form-grid form-grid-3">
+                  {textField(t('groupWait'), d.routing.group_wait, v => setDraft({ ...d, routing: { ...d.routing, group_wait: v } }), '30s')}
+                  {textField(t('groupInterval'), d.routing.group_interval, v => setDraft({ ...d, routing: { ...d.routing, group_interval: v } }), '2m')}
+                  {textField(t('resolveTimeout'), d.routing.resolve_timeout, v => setDraft({ ...d, routing: { ...d.routing, resolve_timeout: v } }), '5m')}
+                </div>
+              </div>
+            </SettingsCard>
+
+            <SettingsCard title={t('escalation')} flush>
+              <div className="table-scroll">
+                <table className="resource-table settings-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">{t('severity')}</th>
+                      <th scope="col">{t('primaryChannel')}</th>
+                      <th scope="col">{t('feishuBuzzDelay')}</th>
+                      <th scope="col">{t('pushoverDelay')}</th>
+                      <th scope="col">{t('barkDelay')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {severities.map(sev => {
+                      const pol = d.escalation?.[sev] || { channel: 'none', buzz: '0s', pushover: '0s', bark: '0s' }
+                      const update = (patch: Partial<EscalationPolicy>) => setDraft({ ...d, escalation: { ...d.escalation, [sev]: { ...pol, ...patch } } })
+                      return (
+                        <tr key={sev}>
+                          <td><strong>{severityText(sev)}</strong></td>
+                          <td>
+                            <select aria-label={t('primaryChannel')} disabled={!canWrite} value={pol.channel} onChange={e => update({ channel: e.target.value })}>
+                              <option value="none">{t('channelNone')}</option>
+                              <option value="app">{t('feishuApp')}</option>
+                              <option value="webhook">{t('feishuGroupBot')}</option>
+                              <option value="slack">{t('slackWebhook')}</option>
+                              <option value="notification_webhook">{t('signedWebhook')}</option>
+                            </select>
+                          </td>
+                          <td><input aria-label={t('feishuBuzzDelay')} disabled={!canWrite} value={pol.buzz} onChange={e => update({ buzz: e.target.value })} placeholder="0s" /></td>
+                          <td><input aria-label={t('pushoverDelay')} disabled={!canWrite} value={pol.pushover} onChange={e => update({ pushover: e.target.value })} placeholder="0s" /></td>
+                          <td><input aria-label={t('barkDelay')} disabled={!canWrite} value={pol.bark} onChange={e => update({ bark: e.target.value })} placeholder="0s" /></td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </SettingsCard>
+
+            <div className="settings-pair">
+              <SettingsCard
+                title={t('feishuApp')}
+                aside={<Signal tone={configured.feishu_app ? 'success' : ''}>{configured.feishu_app ? t('configured') : t('notConfigured')}</Signal>}
+              >
+                <div className="ws-form">
+                  <label className="field">
                     <span>{t('feishuDomain')}</span>
-                    <select
-                      disabled={!canWrite}
-                      value={draft.feishu.domain}
-                      onChange={e => setDraft({ ...draft, feishu: { ...draft.feishu, domain: e.target.value } })}
-                    >
+                    <select disabled={!canWrite} value={d.feishu.domain} onChange={e => setDraft({ ...d, feishu: { ...d.feishu, domain: e.target.value } })}>
                       <option value="feishu">{t('feishuCn')}</option>
                       <option value="lark">{t('feishuLark')}</option>
                     </select>
                   </label>
                   <label className="field">
                     <span>{t('feishuCallback')}</span>
-                    <select
-                      disabled={!canWrite}
-                      value={draft.feishu.callback}
-                      onChange={e => setDraft({ ...draft, feishu: { ...draft.feishu, callback: e.target.value } })}
-                    >
+                    <select disabled={!canWrite} value={d.feishu.callback} onChange={e => setDraft({ ...d, feishu: { ...d.feishu, callback: e.target.value } })}>
                       <option value="websocket">{t('cbWebsocket')}</option>
                       <option value="http">{t('cbHttp')}</option>
                     </select>
                   </label>
+                  <div className="form-grid">
+                    {textField(t('feishuChatId'), d.feishu.chat_id, v => setDraft({ ...d, feishu: { ...d.feishu, chat_id: v } }), 'oc_...')}
+                    <label className="field">
+                      <span>{t('monthlyBudget')}</span>
+                      <input
+                        type="number"
+                        min={100}
+                        disabled={!canWrite}
+                        value={d.feishu.monthly_budget}
+                        onChange={e => setDraft({ ...d, feishu: { ...d.feishu, monthly_budget: Number(e.target.value) || 10000 } })}
+                      />
+                    </label>
+                  </div>
+                  {secretField(t('feishuAppId'), 'feishu_app_id', configured.feishu_app)}
+                  {secretField(t('feishuAppSecret'), 'feishu_app_secret', configured.feishu_app)}
+                  {d.feishu.callback === 'http' && (
+                    <>
+                      {secretField(t('verificationToken'), 'feishu_verification_token', configured.feishu_callback_encryption)}
+                      {secretField(t('encryptKey'), 'feishu_encrypt_key', configured.feishu_callback_encryption)}
+                    </>
+                  )}
                 </div>
-                <div className="form-grid">
-                  <label className="field">
-                    <span>{t('feishuChatId')}</span>
-                    <input
-                      disabled={!canWrite}
-                      value={draft.feishu.chat_id}
-                      onChange={e => setDraft({ ...draft, feishu: { ...draft.feishu, chat_id: e.target.value } })}
-                      placeholder="oc_..."
-                    />
-                  </label>
-                  <label className="field">
-                    <span>{t('monthlyBudget')}</span>
-                    <input
-                      type="number"
-                      min={100}
-                      disabled={!canWrite}
-                      value={draft.feishu.monthly_budget}
-                      onChange={e => setDraft({ ...draft, feishu: { ...draft.feishu, monthly_budget: Number(e.target.value) || 10000 } })}
-                    />
-                  </label>
+              </SettingsCard>
+
+              <SettingsCard title={t('otherChannels')}>
+                <div className="ws-form">
+                  {secretField(t('feishuGroupBot') + ' URL', 'feishu_webhook_url', configured.feishu_group_bot, 'https://open.feishu.cn/open-apis/bot/v2/hook/...')}
+                  {secretField(t('feishuGroupBot') + ' · ' + t('signingSecret'), 'feishu_webhook_secret', configured.feishu_group_bot_secret)}
+                  {secretField(t('slackWebhook'), 'slack_webhook_url', configured.slack_webhook, 'https://hooks.slack.com/services/...')}
+                  {secretField(t('signedWebhook') + ' URL', 'notification_webhook_url', configured.notification_webhook, 'https://ops.example.com/beacon/alerts')}
+                  {secretField(t('signedWebhook') + ' · ' + t('signingSecret'), 'notification_webhook_secret', configured.notification_webhook)}
+                  {secretField(t('pushoverUserKey'), 'pushover_user_key', configured.pushover)}
+                  {secretField(t('pushoverApiToken'), 'pushover_token', configured.pushover)}
+                  {secretField(t('bark') + ' URL', 'bark_url', configured.bark)}
                 </div>
-                {renderSecretField(t('feishuAppId'), 'feishu_app_id', configured.feishu_app)}
-                {renderSecretField(t('feishuAppSecret'), 'feishu_app_secret', configured.feishu_app)}
-                {draft.feishu.callback === 'http' && (
-                  <>
-                    {renderSecretField(t('verificationToken'), 'feishu_verification_token', configured.feishu_callback_encryption)}
-                    {renderSecretField(t('encryptKey'), 'feishu_encrypt_key', configured.feishu_callback_encryption)}
-                  </>
-                )}
-              </div>
-            </section>
+              </SettingsCard>
+            </div>
 
-            {/* Webhooks & Push */}
-            <section className="panel">
-              <div className="panel-head"><h2>{t('notifications')}</h2></div>
-              <div className="ws-form">
-                {renderSecretField(t('feishuGroupBot') + ' URL', 'feishu_webhook_url', configured.feishu_group_bot, 'https://open.feishu.cn/open-apis/bot/v2/hook/...')}
-                {renderSecretField(t('feishuGroupBot') + ' · ' + t('signingSecret'), 'feishu_webhook_secret', configured.feishu_group_bot_secret)}
-                {renderSecretField(t('slackWebhook'), 'slack_webhook_url', configured.slack_webhook, 'https://hooks.slack.com/services/...')}
-                {renderSecretField(t('signedWebhook') + ' URL', 'notification_webhook_url', configured.notification_webhook, 'https://ops.example.com/beacon/alerts')}
-                {renderSecretField(t('signedWebhook') + ' · ' + t('signingSecret'), 'notification_webhook_secret', configured.notification_webhook)}
-                {renderSecretField(t('pushoverUserKey'), 'pushover_user_key', configured.pushover)}
-                {renderSecretField(t('pushoverApiToken'), 'pushover_token', configured.pushover)}
-                {renderSecretField(t('bark') + ' URL', 'bark_url', configured.bark)}
-                {renderSecretField(t('healthchecks') + ' URL', 'healthchecks_bridge_url', configured.healthchecks)}
-              </div>
-            </section>
-          </div>
-
-          {/* Agent Wake Hooks */}
-          <section className="panel table-panel">
-            <div className="panel-head">
-              <h2>{t('wakeHooks')}</h2>
-              {canWrite && (
+            <SettingsCard
+              title={t('agentWakeups')}
+              flush
+              aside={canWrite && (
                 <button
                   type="button"
-                  className="button btn-sm primary"
+                  className="button btn-sm"
                   onClick={() => {
                     setErrMsg('')
                     setHookModal({
@@ -1001,247 +868,223 @@ export function SettingsView({
                   <span>{t('addWakeHook')}</span>
                 </button>
               )}
-            </div>
-            {(draft.agents || []).length ? (
-              <div className="table-scroll">
-                <table className="resource-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">{t('name')}</th>
-                      <th scope="col">{t('kind')}</th>
-                      <th scope="col">{t('target')}</th>
-                      <th scope="col">{t('severity')}</th>
-                      {canWrite && <th scope="col">{t('actions')}</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {draft.agents.map((hk, idx) => (
-                      <tr key={hk.name}>
-                        <td><strong>{hk.name}</strong></td>
-                        <td><code className="mono-chip">{hk.kind}</code></td>
-                        <td><code>{hk.kind === 'github' ? `${hk.repository}:${hk.workflow}` : hk.url}</code></td>
-                        <td>{(hk.severities || []).join(', ')}</td>
-                        {canWrite && (
-                          <td>
-                            <div className="row-btns">
-                              <button
-                                type="button"
-                                className="button btn-sm"
-                                onClick={() => {
-                                  setHookModal({
+            >
+              {(d.agents || []).length ? (
+                <div className="table-scroll">
+                  <table className="resource-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">{t('name')}</th>
+                        <th scope="col">{t('kind')}</th>
+                        <th scope="col">{t('target')}</th>
+                        <th scope="col">{t('severity')}</th>
+                        {canWrite && <th scope="col" className="cell-actions">{t('actions')}</th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {d.agents.map((hk, idx) => (
+                        <tr key={hk.name}>
+                          <td><strong>{hk.name}</strong></td>
+                          <td className="cell-nowrap">{hk.kind === 'github' ? t('hookKindGithub') : t('hookKindWebhook')}</td>
+                          <td className="cell-text"><code>{hk.kind === 'github' ? `${hk.repository} · ${hk.workflow}` : hk.url}</code></td>
+                          <td className="cell-nowrap">{(hk.severities || []).map(severityText).join(', ')}</td>
+                          {canWrite && (
+                            <td className="cell-actions">
+                              <div className="row-btns">
+                                <button
+                                  type="button"
+                                  className="button btn-sm"
+                                  onClick={() => setHookModal({
                                     editIndex: idx,
                                     hook: { ...hk },
                                     secret: hookSecrets[hk.name]?.secret || '',
                                     headers: hookSecrets[hk.name]?.headers || '',
-                                  })
-                                }}
-                              >
-                                {t('edit')}
-                              </button>
-                              <button
-                                type="button"
-                                className="button btn-sm danger"
-                                disabled={busy}
-                                onClick={() => {
-                                  const nextHooks = draft.agents.filter((_, i) => i !== idx)
-                                  setDraft({ ...draft, agents: nextHooks })
-                                  void saveAll({ ...draft, agents: nextHooks })
-                                }}
-                              >
-                                {t('delete')}
-                              </button>
-                            </div>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : <Empty icon="bot">{t('none')}</Empty>}
-          </section>
-        </div>
-      )}
-
-      {tab === 'storage' && (
-        <div className="settings-grid">
-          <section className="panel">
-            <div className="panel-head"><h2>{t('tabStorageSettings')}</h2></div>
-            <div className="ws-form">
-              <div className="form-grid">
-                <label className="field">
-                  <span>{t('sshRetention')}</span>
-                  <input
-                    disabled={!canWrite}
-                    value={draft.ssh.keep}
-                    onChange={e => setDraft({ ...draft, ssh: { ...draft.ssh, keep: e.target.value } })}
-                    placeholder="4320h"
-                  />
-                </label>
-                <label className="field">
-                  <span>{t('incidentRetention')}</span>
-                  <input
-                    disabled={!canWrite}
-                    value={draft.storage.incident_retention}
-                    onChange={e => setDraft({ ...draft, storage: { ...draft.storage, incident_retention: e.target.value } })}
-                    placeholder="4320h"
-                  />
-                </label>
-              </div>
-              <div className="form-grid">
-                <label className="field">
-                  <span>{t('auditRetention')}</span>
-                  <input
-                    disabled={!canWrite}
-                    value={draft.storage.audit.retention}
-                    onChange={e =>
-                      setDraft({
-                        ...draft,
-                        storage: { ...draft.storage, audit: { ...draft.storage.audit, retention: e.target.value } },
-                      })
-                    }
-                    placeholder="8760h"
-                  />
-                </label>
-                <label className="field">
-                  <span>{t('checkpointInterval')}</span>
-                  <input
-                    disabled={!canWrite}
-                    value={draft.storage.audit.checkpoint_interval}
-                    onChange={e =>
-                      setDraft({
-                        ...draft,
-                        storage: { ...draft.storage, audit: { ...draft.storage.audit, checkpoint_interval: e.target.value } },
-                      })
-                    }
-                    placeholder="24h"
-                  />
-                </label>
-              </div>
-              <label className="field">
-                <span>{t('changesRetention')}</span>
-                <input
-                  disabled={!canWrite}
-                  value={draft.changes.keep}
-                  onChange={e => setDraft({ ...draft, changes: { keep: e.target.value } })}
-                  placeholder="720h"
-                />
-              </label>
-            </div>
-          </section>
-
-          <section className="panel">
-            <div className="panel-head"><h2>{t('s3Storage')}</h2></div>
-            <div className="ws-form">
-              <label className="field">
-                <span>{t('kind')}</span>
-                <select
-                  disabled={!canWrite}
-                  value={draft.ssh.recordings}
-                  onChange={e => setDraft({ ...draft, ssh: { ...draft.ssh, recordings: e.target.value } })}
-                >
-                  <option value="dir">{t('localStorage')}</option>
-                  <option value="s3">{t('s3Storage')}</option>
-                </select>
-              </label>
-              {draft.ssh.recordings === 's3' && (
-                <>
-                  <label className="field">
-                    <span>{t('httpsEndpoint')}</span>
-                    <input
-                      type="url"
-                      disabled={!canWrite}
-                      value={draft.ssh.recordings_s3.endpoint}
-                      onChange={e =>
-                        setDraft({
-                          ...draft,
-                          ssh: { ...draft.ssh, recordings_s3: { ...draft.ssh.recordings_s3, endpoint: e.target.value } },
-                        })
-                      }
-                      placeholder="https://s3.example.com"
-                    />
-                  </label>
-                  <div className="form-grid">
-                    <label className="field">
-                      <span>{t('region')}</span>
-                      <input
-                        disabled={!canWrite}
-                        value={draft.ssh.recordings_s3.region}
-                        onChange={e =>
-                          setDraft({
-                            ...draft,
-                            ssh: { ...draft.ssh, recordings_s3: { ...draft.ssh.recordings_s3, region: e.target.value } },
-                          })
-                        }
-                      />
-                    </label>
-                    <label className="field">
-                      <span>{t('s3Bucket')}</span>
-                      <input
-                        disabled={!canWrite}
-                        value={draft.ssh.recordings_s3.bucket}
-                        onChange={e =>
-                          setDraft({
-                            ...draft,
-                            ssh: { ...draft.ssh, recordings_s3: { ...draft.ssh.recordings_s3, bucket: e.target.value } },
-                          })
-                        }
-                      />
-                    </label>
-                  </div>
-                  {renderSecretField(t('s3AccessKeyId'), 's3_access_key_id', configured.s3_access_key)}
-                  {renderSecretField(t('s3SecretAccessKey'), 's3_secret_access_key', configured.s3_access_key)}
-                </>
-              )}
-              <hr className="divider" />
-              <div className="inline-between">
-                <div>
-                  <strong>{t('ruleEngineToken')}</strong>
+                                  })}
+                                >
+                                  {t('edit')}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="button btn-sm danger"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    const nextHooks = d.agents.filter((_, i) => i !== idx)
+                                    setDraft({ ...d, agents: nextHooks })
+                                    void saveAll({ ...d, agents: nextHooks })
+                                  }}
+                                >
+                                  {t('delete')}
+                                </button>
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
+              ) : <div className="panel-pad"><Empty icon="bot">{t('wakeEmpty')}</Empty></div>}
+            </SettingsCard>
+
+            <div className="settings-pair">
+              <SettingsCard title={t('alertLinks')}>
+                <div className="ws-form">
+                  {textField(t('grafanaUrl'), d.links.grafana_service, v => setDraft({ ...d, links: { ...d.links, grafana_service: v } }), 'https://grafana.example.com/d/service?var-service={service}')}
+                  {textField(t('runbookUrl'), d.links.runbook, v => setDraft({ ...d, links: { ...d.links, runbook: v } }), 'https://wiki.example.com/runbooks/{service}')}
+                </div>
+              </SettingsCard>
+              <SettingsCard title={t('livenessPing')} help={t('livenessHelp')}>
+                <div className="ws-form">
+                  {secretField(t('pingUrl'), 'healthchecks_bridge_url', configured.healthchecks, 'https://hc-ping.com/...')}
+                </div>
+              </SettingsCard>
+            </div>
+          </SettingsSection>
+
+          <SettingsSection id="ssh" title={t('settingsSsh')}>
+            <SettingsCard>
+              <div className="ws-form">
+                <div className="form-grid">
+                  {textField(t('sshPublicAddress'), d.ssh.public_address, v => setDraft({ ...d, ssh: { ...d.ssh, public_address: v } }), 'ssh.example.com:17002')}
+                  {textField(t('sshRetention'), d.ssh.keep, v => setDraft({ ...d, ssh: { ...d.ssh, keep: v } }), '4320h')}
+                </div>
+                {linesField(t('sshSourceCidrs'), d.ssh.source_addresses, v => setDraft({ ...d, ssh: { ...d.ssh, source_addresses: v } }), '203.0.113.0/24', 2)}
+              </div>
+            </SettingsCard>
+          </SettingsSection>
+
+          <SettingsSection id="storage" title={t('settingsStorage')}>
+            <div className="settings-pair">
+              <SettingsCard title={t('metricsStorage')}>
+                <div className="ws-form">
+                  {textField(t('vmUrl'), d.victoriametrics.url, v => setDraft({ ...d, victoriametrics: { ...d.victoriametrics, url: v } }), 'http://127.0.0.1:8428', 'url')}
+                  {textField(t('vmUsername'), d.victoriametrics.username, v => setDraft({ ...d, victoriametrics: { ...d.victoriametrics, username: v } }))}
+                  {secretField(t('vmPassword'), 'victoriametrics_password', configured.victoriametrics_password)}
+                </div>
+              </SettingsCard>
+              <SettingsCard title={t('recordingStorage')}>
+                <div className="ws-form">
+                  <label className="field">
+                    <span>{t('kind')}</span>
+                    <select disabled={!canWrite} value={d.ssh.recordings} onChange={e => setDraft({ ...d, ssh: { ...d.ssh, recordings: e.target.value } })}>
+                      <option value="dir">{t('localStorage')}</option>
+                      <option value="s3">{t('s3Storage')}</option>
+                    </select>
+                  </label>
+                  {d.ssh.recordings === 's3' && (
+                    <>
+                      {textField(t('httpsEndpoint'), d.ssh.recordings_s3.endpoint, v => setDraft({ ...d, ssh: { ...d.ssh, recordings_s3: { ...d.ssh.recordings_s3, endpoint: v } } }), 'https://s3.example.com', 'url')}
+                      <div className="form-grid">
+                        {textField(t('region'), d.ssh.recordings_s3.region, v => setDraft({ ...d, ssh: { ...d.ssh, recordings_s3: { ...d.ssh.recordings_s3, region: v } } }))}
+                        {textField(t('s3Bucket'), d.ssh.recordings_s3.bucket, v => setDraft({ ...d, ssh: { ...d.ssh, recordings_s3: { ...d.ssh.recordings_s3, bucket: v } } }))}
+                      </div>
+                      {secretField(t('s3AccessKeyId'), 's3_access_key_id', configured.s3_access_key)}
+                      {secretField(t('s3SecretAccessKey'), 's3_secret_access_key', configured.s3_access_key)}
+                    </>
+                  )}
+                </div>
+              </SettingsCard>
+            </div>
+            <SettingsCard title={t('retention')}>
+              <div className="ws-form">
+                <div className="form-grid">
+                  {textField(t('auditRetention'), d.storage.audit.retention, v => setDraft({ ...d, storage: { ...d.storage, audit: { ...d.storage.audit, retention: v } } }), '8760h')}
+                  {textField(t('checkpointInterval'), d.storage.audit.checkpoint_interval, v => setDraft({ ...d, storage: { ...d.storage, audit: { ...d.storage.audit, checkpoint_interval: v } } }), '24h')}
+                </div>
+                <div className="form-grid">
+                  {textField(t('incidentRetention'), d.storage.incident_retention, v => setDraft({ ...d, storage: { ...d.storage, incident_retention: v } }), '4320h')}
+                  {textField(t('changesRetention'), d.changes.keep, v => setDraft({ ...d, changes: { keep: v } }), '720h')}
+                </div>
+              </div>
+            </SettingsCard>
+          </SettingsSection>
+
+          <SettingsSection id="security" title={t('settingsSecurity')}>
+            <SettingsCard>
+              <div className="ws-form">
+                {linesField(t('trustedProxies'), d.trusted_proxies, v => setDraft({ ...d, trusted_proxies: v }), '10.0.0.0/8')}
+                {linesField(t('allowedHosts'), d.credentials.allowed_hosts, v => setDraft({ ...d, credentials: { allowed_hosts: v } }), 'api.example.com', 2)}
+                <label className="choice">
+                  <input
+                    type="checkbox"
+                    disabled={!canWrite}
+                    checked={d.oauth.client_id_documents !== false}
+                    onChange={e => setDraft({ ...d, oauth: { ...d.oauth, client_id_documents: e.target.checked } })}
+                  />
+                  <span>{t('oauthClientDocs')}</span>
+                </label>
+              </div>
+            </SettingsCard>
+            <SettingsCard
+              title={t('ruleEngineToken')}
+              help={t('rulesTokenHelp')}
+              aside={env.isOwner && (
+                <button type="button" className="button btn-sm" disabled={busy} onClick={() => void rotateRules()}>
+                  <Icon name="refresh-cw" size="xs" />
+                  <span>{t('rotateRulesToken')}</span>
+                </button>
+              )}
+            >
+              <div>
+                <Signal tone={configured.rules_token ? 'success' : ''}>{configured.rules_token ? t('configured') : t('notConfigured')}</Signal>
+              </div>
+            </SettingsCard>
+          </SettingsSection>
+
+          <SettingsSection id="probing" title={t('settingsProbing')}>
+            <ProbingSettings csrf={csrf} t={t} />
+          </SettingsSection>
+
+          <SettingsSection id="drill" title={t('settingsDrill')}>
+            <SettingsCard help={t('drillHelp')}>
+              <div className="drill-row">
+                <Signal tone={env.drillActive ? 'warning' : ''} pulse={env.drillActive}>
+                  {env.drillActive ? `${t('drillActive')} · ${t('endsAt')} ${env.drillEnds}` : t('drillIdle')}
+                </Signal>
                 {env.isOwner && (
-                  <button type="button" className="button" disabled={busy} onClick={() => void rotateRules()}>
-                    {t('rotateRulesToken')}
-                  </button>
+                  <div className="row-btns">
+                    {env.drillActive ? (
+                      <button type="button" className="button danger" disabled={busy} onClick={() => void triggerDrill('off')}>
+                        {t('stopDrill')}
+                      </button>
+                    ) : (
+                      <>
+                        <button type="button" className="button primary" disabled={busy} onClick={() => void triggerDrill('5m')}>
+                          {t('drill5')}
+                        </button>
+                        <button type="button" className="button" disabled={busy} onClick={() => void triggerDrill('15m')}>
+                          {t('drill15')}
+                        </button>
+                      </>
+                    )}
+                  </div>
                 )}
               </div>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {tab === 'drill' && (
-        <section className="panel">
-          <div className="panel-head">
-            <h2>{t('tabDrill')}</h2>
-            <Signal tone={env.drillActive ? 'warning' : 'success'}>
-              {env.drillActive ? `${t('drillActive')} (${env.drillEnds})` : t('drillIdle')}
-            </Signal>
-          </div>
-          {env.isOwner && (
-            <div className="form-actions">
-              {env.drillActive ? (
-                <button type="button" className="button danger" disabled={busy} onClick={() => void triggerDrill('off')}>
-                  {t('stopDrill')}
-                </button>
-              ) : (
-                <>
-                  <button type="button" className="button primary" disabled={busy} onClick={() => void triggerDrill('5m')}>
-                    {`${t('startDrill')} (5m)`}
-                  </button>
-                  <button type="button" className="button" disabled={busy} onClick={() => void triggerDrill('15m')}>
-                    {`${t('startDrill')} (15m)`}
-                  </button>
-                </>
+              {env.drillLast?.started && (
+                <dl className="facts facts-3 drill-facts">
+                  <div><dt>{t('lastDrill')}</dt><dd>{env.drillLast.started}</dd></div>
+                  {env.drillLast.until && <div><dt>{t('endsAt')}</dt><dd>{env.drillLast.until}</dd></div>}
+                  {env.drillLast.ended && <div><dt>{t('endedAt')}</dt><dd>{env.drillLast.ended}</dd></div>}
+                </dl>
               )}
+            </SettingsCard>
+          </SettingsSection>
+
+          {canWrite && dirty && (
+            <div className="settings-savebar" role="region" aria-label={t('unsavedChanges')}>
+              <span>{t('unsavedChanges')}</span>
+              <div className="row-btns">
+                <button type="button" className="button" disabled={busy} onClick={discard}>{t('discardChanges')}</button>
+                <button type="button" className="button primary" disabled={busy} onClick={() => void saveAll()}>
+                  <Icon name="check" size="xs" />
+                  <span>{t('save')}</span>
+                </button>
+              </div>
             </div>
           )}
-          {Boolean(env.drillRun) && (
-            <pre className="json-viewer">{JSON.stringify(env.drillRun, null, 2)}</pre>
-          )}
-        </section>
-      )}
+        </div>
+      </div>
 
-      {/* Wake Hook Add/Edit Modal */}
       <Modal
         open={!!hookModal}
         title={hookModal && hookModal.editIndex >= 0 ? t('editWakeHook') : t('addWakeHook')}
@@ -1254,7 +1097,7 @@ export function SettingsView({
             onSubmit={e => {
               e.preventDefault()
               const hk = hookModal.hook
-              const nextAgents = [...(draft.agents || [])]
+              const nextAgents = [...(d.agents || [])]
               if (hookModal.editIndex >= 0) nextAgents[hookModal.editIndex] = hk
               else nextAgents.push(hk)
               const nextHookSec = { ...hookSecrets }
@@ -1264,10 +1107,10 @@ export function SettingsView({
                   headers: hookModal.headers.trim() || undefined,
                 }
               }
-              setDraft({ ...draft, agents: nextAgents })
+              setDraft({ ...d, agents: nextAgents })
               setHookSecrets(nextHookSec)
               setHookModal(null)
-              void saveAll({ ...draft, agents: nextAgents }, nextHookSec)
+              void saveAll({ ...d, agents: nextAgents }, nextHookSec)
             }}
           >
             <div className="form-grid">
@@ -1285,12 +1128,7 @@ export function SettingsView({
                 <span>{t('kind')}</span>
                 <select
                   value={hookModal.hook.kind}
-                  onChange={e =>
-                    setHookModal({
-                      ...hookModal,
-                      hook: { ...hookModal.hook, kind: e.target.value as 'webhook' | 'github' },
-                    })
-                  }
+                  onChange={e => setHookModal({ ...hookModal, hook: { ...hookModal.hook, kind: e.target.value as 'webhook' | 'github' } })}
                 >
                   <option value="webhook">{t('hookKindWebhook')}</option>
                   <option value="github">{t('hookKindGithub')}</option>
@@ -1351,7 +1189,7 @@ export function SettingsView({
                   </label>
                 </div>
                 <label className="field">
-                  <span>{t('signingSecret')}</span>
+                  <span>{t('githubToken')}</span>
                   <input
                     type="password"
                     value={hookModal.secret}
@@ -1382,7 +1220,7 @@ export function SettingsView({
                       setHookModal({ ...hookModal, hook: { ...hookModal.hook, severities: next } })
                     }}
                   />
-                  <span>{sev === 'critical' ? t('severityCritical') : sev === 'warning' ? t('severityWarning') : t('severityInfo')}</span>
+                  <span>{severityText(sev)}</span>
                 </label>
               ))}
             </fieldset>
@@ -1402,9 +1240,9 @@ export function SettingsView({
         )}
       </Modal>
 
-      {/* Rotated Rules Token Modal */}
       <Modal open={!!rotatedToken} title={t('ruleEngineToken')} wide onClose={() => setRotatedToken('')}>
         <div className="ws-form">
+          <p className="field-help">{t('rulesTokenHelp')}</p>
           <CopyBlock title="rules_token" code={rotatedToken} copyLabel={t('copy')} copiedLabel={t('copied')} />
           <div className="modal-actions">
             <button type="button" className="button primary" onClick={() => setRotatedToken('')}>{t('close')}</button>
