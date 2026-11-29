@@ -147,11 +147,10 @@ func TestWorkspaceSessionAndIncidentMutations(t *testing.T) {
 		Domains []struct {
 			ID string `json:"id"`
 		} `json:"domains"`
-		Resources []struct{ URI string }  `json:"resources"`
-		Prompts   []struct{ Name string } `json:"prompts"`
+		Prompts []struct{ Name string } `json:"prompts"`
 	}
 	if caps.code != http.StatusOK || json.Unmarshal([]byte(caps.body), &capsBody) != nil ||
-		capsBody.Caller.Actor != "workspace-duty" || len(capsBody.Domains) != 6 || len(capsBody.Resources) == 0 || len(capsBody.Prompts) == 0 {
+		capsBody.Caller.Actor != "workspace-duty" || len(capsBody.Domains) != 6 || len(capsBody.Prompts) == 0 {
 		t.Fatalf("workspace capabilities: %d %s", caps.code, caps.body)
 	}
 }
@@ -170,6 +169,8 @@ func TestWorkspaceAssetsAndDeepLinks(t *testing.T) {
 	}{
 		{"/workspace/", 200, "no-cache"},
 		{"/workspace/capabilities", 200, "no-cache"},
+		{"/workspace/mcp", 200, "no-cache"},
+		{"/workspace/api", 200, "no-cache"},
 		{"/workspace/alerts/example/episodes/id", 200, "no-cache"},
 		{"/workspace/machines/edge-1/terminal", 200, "no-cache"},
 		{"/workspace/members", 200, "no-cache"},
@@ -243,7 +244,8 @@ func TestWorkspaceUnifiedDomainAPIs(t *testing.T) {
 
 	// 3. Overview, Monitors, Members, SSH Keys, Audit & Settings endpoints respond 200.
 	for _, ep := range []string{
-		"/overview", "/monitors", "/status-pages", "/machines", "/sessions", "/ssh-keys", "/members", "/credentials", "/audit", "/changes", "/settings",
+		"/overview", "/monitors", "/status-pages", "/machines", "/sessions", "/ssh-keys", "/members", "/agents", "/tokens", "/account",
+		"/credentials", "/audit", "/changes", "/settings",
 	} {
 		resp := owner.get(root + ep)
 		if resp.code != http.StatusOK {

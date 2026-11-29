@@ -41,7 +41,7 @@ func (s *Server) registerAccounts(at func(method, path string, h http.HandlerFun
 func (s *Server) roleName(role string) string {
 	switch role {
 	case "viewer":
-		return s.t("Viewer")
+		return s.t("Read only")
 	case "oncall":
 		return s.t("On call")
 	case "operator":
