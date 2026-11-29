@@ -49,7 +49,7 @@ Any other client that speaks MCP over HTTP connects in one of these two ways. Wh
 
 ## Capability discovery, domains, resources and prompts {#capabilities}
 
-Beacon organises all operations into six canonical domains — `incidents`, `monitoring`, `machines`, `status`, `identity` and `governance` — shared across MCP tools, OpenAPI tags, `GET /api/v1/capabilities` and the console's **MCP & API** view. Every registered MCP tool carries structured `_meta` fields (`domain`, `access`, `rest` and `scopes`) so clients can inspect access level and REST parity without parsing prose.
+Beacon organises all operations into six canonical domains — `incidents`, `monitoring`, `machines`, `status`, `identity` and `governance` — shared across MCP tools, OpenAPI tags, `GET /api/v1/capabilities` and the console's **MCP** and **API** pages. Every registered MCP tool carries structured `_meta` fields (`domain`, `access`, `rest` and `scopes`) so clients can inspect access level and REST parity without parsing prose.
 
 Call `describe_capabilities` first in a new session to discover your active scopes, effective machine scope, enabled server subsystems and which operations are currently available to your credential.
 

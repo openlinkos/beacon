@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-6544c0bd
+sourceHash: sha256-cd47dd45
 ---
 
 # MCP 工具
@@ -53,7 +53,7 @@ bearer_token_env_var = "BEACON_TOKEN"
 
 ## 能力发现、运维域、资源与提示词 {#capabilities}
 
-Beacon 将所有操作归入六个标准运维域——`incidents`、`monitoring`、`machines`、`status`、`identity` 与 `governance`——统一贯穿 MCP 工具、OpenAPI 标签、`GET /api/v1/capabilities` 以及控制台的 **MCP 与 API** 视图。每个注册的 MCP 工具都附带结构化 `_meta` 元数据（`domain`、`access`、`rest`、`scopes`），客户端无需解析自然语言即可判断访问级别与 REST 对等路径。
+Beacon 将所有操作归入六个标准运维域——`incidents`、`monitoring`、`machines`、`status`、`identity` 与 `governance`——统一贯穿 MCP 工具、OpenAPI 标签、`GET /api/v1/capabilities` 以及控制台的 **MCP** 和 **API** 页面。每个注册的 MCP 工具都附带结构化 `_meta` 元数据（`domain`、`access`、`rest`、`scopes`），客户端无需解析自然语言即可判断访问级别与 REST 对等路径。
 
 新会话建议首先调用 `describe_capabilities`，一次获取当前调用方身份、有效作用域、主机范围、已启用子系统以及每个操作的实时可用状态。
 
