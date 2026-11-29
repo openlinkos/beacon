@@ -25,7 +25,7 @@ Claude Code and Codex sign in through the browser, with MCP's OAuth ([Claude Cod
 In Claude Code:
 
 ```bash
-claude mcp add --scope user --transport http beacon https://status.example.com/mcp
+claude mcp add --transport http --scope user beacon https://status.example.com/mcp
 ```
 
 Then run `/mcp` inside Claude Code, choose `beacon` and authenticate, or run `claude mcp login beacon` from the shell. In Codex, run `codex mcp add beacon --url https://status.example.com/mcp`, then `codex mcp login beacon`.

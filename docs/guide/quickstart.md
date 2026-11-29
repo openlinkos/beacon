@@ -60,7 +60,7 @@ The link works once. If it expires, `docker compose exec beacon beacon setup` pr
 1. **Add Beacon to Claude Code.**
 
    ```bash
-   claude mcp add --transport http beacon http://localhost:17001/mcp
+   claude mcp add --transport http --scope user beacon http://localhost:17001/mcp
    ```
 
 2. **Sign in.** In Claude Code, type `/mcp` and choose `beacon`. Your browser opens Beacon's consent page, **Claude Code wants to use Beacon as you**. You are signed in already.

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-76bea1bf
+sourceHash: sha256-6973413d
 ---
 
 # 装在服务器上
@@ -236,7 +236,7 @@ On the machine, as root, if not done yet (Beacon's certificates are trusted for 
 **接入 Agent 的 MCP 客户端。** 如果你用 Codex，请在工作站按 [Codex 的 MCP 登录流程](../integrations/codex.md)操作。使用 Claude Code 时，在工作站上添加 Beacon，通过浏览器登录。
 
 ```bash
-claude mcp add --scope user --transport http beacon https://status.example.com/mcp
+claude mcp add --transport http --scope user beacon https://status.example.com/mcp
 claude mcp login beacon
 ```
 

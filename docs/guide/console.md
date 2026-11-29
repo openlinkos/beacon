@@ -48,11 +48,11 @@ Use the **Overview** to check what needs attention. Each page in the sidebar man
 
 - **Monitoring**: **Alerts**, **Incident history**, **Silences**, **Monitors** (HTTP checks, heartbeats and expiring resources), **Probe locations**, **Status pages** and **Maintenance**.
 - **Infrastructure**: **Machines** and **Sessions**.
-- **Access**: **People**, **Agents**, **Tokens**, **SSH keys** and, for owners, **Credentials**.
+- **Access**: **People**, **Agents**, **Tokens** and, for owners, **Credentials**.
 - **Connect**: **MCP** and **API**, how agents and programs reach Beacon.
 - **Administration**: **Audit log**, **Changes** and **Settings**.
 
-Your own profile and password are under **My account**, from your name at the foot of the sidebar.
+Your own profile, password and SSH keys are under **My account**, from your name at the foot of the sidebar. The house icon beside it, the footer and the sign-in page link to the public site: the first published status page, or Beacon's home page (**Beacon home**) until one is published.
 
 | Page | What it shows |
 | --- | --- |
@@ -66,15 +66,14 @@ Your own profile and password are under **My account**, from your name at the fo
 | `/workspace/maintenance` | Planned maintenance windows |
 | `/workspace/machines`, `/workspace/machines/{name}`, `/workspace/machines/{name}/terminal` | Enrolled machines and machines behind NAT, SSH checks, the browser terminal, sessions, recent commands and settings history ([below](#machine-settings-history)), and the switch that pauses agents' access |
 | `/workspace/sessions`, `/workspace/sessions/{id}` | People's and agents' SSH sessions with their recording and command transcript ([below](#the-sessions-page-and-its-replay)) |
-| `/workspace/members` | People and pending invitation and reset links ([Invite your team](people.md)) |
-| `/workspace/agents`, `/workspace/agents/{name}` | Agents, what each may do and which machines it reaches; an agent's tokens, OAuth sign-ins and SSH keys |
-| `/workspace/tokens` | Tokens that are not an agent's: API tokens and service tokens such as alert senders and metrics readers. Probe and heartbeat write tokens are on their own pages |
-| `/workspace/ssh-keys` | Your SSH keys, agents' SSH keys, and how your ssh and your machines come to trust Beacon |
+| `/workspace/members`, `/workspace/members/{username}` | People and pending invitation and reset links; a person's own page with their role, agents and reset links ([Invite your team](people.md)) |
+| `/workspace/agents`, `/workspace/agents/{name}` | Agents, their permissions (read-only, on-call, operator or custom access), how they sign in and which machines they reach; an agent's tokens, OAuth sign-ins and SSH keys |
+| `/workspace/tokens` | Service tokens (alert senders, metrics readers, change senders), made and revoked with `beacon token` on the centre, and tokens without an agent, each to convert to an agent of a person. Probe locations' and heartbeats' reporting tokens are on their own pages |
 | `/workspace/credentials` | Encrypted credentials for passwords, API keys, tokens, SSH keys, databases and notes, and their access history ([below](#team-credentials)) |
-| `/workspace/mcp`, `/workspace/api` | How to connect Claude Code, Codex and other MCP clients, and the REST API with its OpenAPI document |
+| `/workspace/mcp`, `/workspace/api` | How to connect Claude Code, Codex and other MCP clients (each signs in as one of your agents), the tools by area with why one is not available to you, and the REST API with its OpenAPI document |
 | `/workspace/audit`, `/workspace/changes` | The hash-chained audit log; deploy change events and configuration versions with diff and undo |
 | `/workspace/settings` | Database-backed settings in sections: general, notifications, SSH, storage, security, probing and drills |
-| `/workspace/account` | Your profile, password and SSH keys |
+| `/workspace/account` | Your profile, password and SSH keys (`/workspace/ssh-keys` opens them) |
 | `/console/setup`, `/console/join`, `/console/reset`, `/oauth/authorize` | One-time setup, invitation and password-reset flows, and the OAuth 2.1 consent page for MCP clients |
 
 ### The overview {#the-overview}
