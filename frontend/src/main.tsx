@@ -5,10 +5,10 @@ import type { Label, WorkspaceSession } from './api'
 import { mutate } from './api'
 import { AuditView, SettingsView } from './admin-view'
 import { Alerts } from './alerts'
-import { CapabilitiesHub } from './capabilities-page'
+import { ApiPage, McpPage } from './capabilities-page'
 import { CommandPalette, Empty, Signal } from './components'
 import { BeaconMark, Icon } from './icons'
-import { CredentialsView, MembersView } from './identity-view'
+import { AccountView, AgentDetailView, AgentsView, CredentialsView, PeopleView, TokensView } from './identity-view'
 import { Incident } from './incident'
 import { MachineDetailView, MachinesView, SessionDetailView, SessionsView, SSHKeysView } from './machines-view'
 import { MonitorDetailView, MonitorsView } from './monitoring-view'
@@ -91,7 +91,7 @@ function Frame({
     return () => removeEventListener('keydown', onKeyDown)
   }, [])
 
-  let activeLabel = t('overview')
+  let activeLabel = href === base + 'account' ? t('myAccount') : t('overview')
   for (const group of session.navigation) {
     for (const item of group.Items) {
       const path = workspaceHref(item.Href)
@@ -149,7 +149,7 @@ function Frame({
             <Link
               className="account-identity"
               href="/workspace/account"
-              aria-label={t('tabMyAccount')}
+              aria-label={t('myAccount')}
               onClick={closeMenu}
             >
               <span className="account-avatar" aria-hidden="true">{initial}</span>
@@ -250,18 +250,6 @@ function renderWorkspaceRoute(
   if (route === 'locations') return <MonitorsView key={session.language + route} query={withTab('locations')} csrf={session.csrf} t={t} />
   if (route === 'maintenance') return <StatusPagesView key={session.language + route} query={withTab('maintenance')} csrf={session.csrf} t={t} />
   if (route === 'changes') return <AuditView key={session.language + search + route} query={withTab('changes')} csrf={session.csrf} t={t} />
-  if (route === 'agents' || route === 'tokens' || route === 'account') {
-    return (
-      <MembersView
-        key={session.language + route}
-        query={withTab(route === 'agents' ? 'members' : route)}
-        session={session}
-        csrf={session.csrf}
-        onSessionChange={onSessionChange}
-        t={t}
-      />
-    )
-  }
   if (route === '') return <Overview key={session.language} t={t} />
   if (route === 'alerts') return <Alerts key={session.language + search} query={search} csrf={session.csrf} t={t} />
   if (/^alerts\/[^/]+(?:\/episodes\/[^/]+)?$/.test(route)) {
@@ -293,21 +281,15 @@ function renderWorkspaceRoute(
     return <SessionDetailView key={session.language + sid} id={sid} csrf={session.csrf} t={t} />
   }
   if (route === 'ssh-keys') return <SSHKeysView key={session.language} csrf={session.csrf} t={t} />
-  if (route === 'members' || route.startsWith('members/')) {
-    return (
-      <MembersView
-        key={session.language}
-        query={search}
-        session={session}
-        csrf={session.csrf}
-        onSessionChange={onSessionChange}
-        t={t}
-      />
-    )
+  if (route === 'members') return <PeopleView key={session.language} csrf={session.csrf} t={t} />
+  if (route === 'agents') return <AgentsView key={session.language + search} query={search} csrf={session.csrf} t={t} />
+  if (route.startsWith('agents/') || route.startsWith('members/agents/')) {
+    const agent = decodeURIComponent(route.slice(route.lastIndexOf('/') + 1))
+    return <AgentDetailView key={session.language + agent} name={agent} csrf={session.csrf} t={t} />
   }
-  if (route === 'credentials' || route.startsWith('credentials/')) {
-    return <CredentialsView key={session.language} query={search} csrf={session.csrf} t={t} />
-  }
+  if (route === 'tokens') return <TokensView key={session.language} csrf={session.csrf} t={t} />
+  if (route === 'account') return <AccountView key={session.language} csrf={session.csrf} onSessionChange={onSessionChange} t={t} />
+  if (route === 'credentials') return <CredentialsView key={session.language} csrf={session.csrf} t={t} />
   if (route === 'audit') return <AuditView key={session.language + search} query={search} csrf={session.csrf} t={t} />
   if (route === 'settings') {
     return (
@@ -320,11 +302,14 @@ function renderWorkspaceRoute(
       />
     )
   }
-  if (route === 'capabilities' || route === 'mcp' || route === 'api') return <CapabilitiesHub key={session.language + route} session={session} t={t} />
+  if (route === 'mcp') return <McpPage key={session.language} session={session} t={t} />
+  if (route === 'api') return <ApiPage key={session.language} session={session} t={t} />
   return <Empty icon="search">{t('noMatches')}</Empty>
 }
 
-function legacyTarget(route: string, tab: string): string {
+function legacyTarget(route: string, tab: string, params: URLSearchParams): string {
+  const agent = params.get('agent')
+  if ((route === 'members' || route === 'agents') && agent) return '/workspace/agents/' + encodeURIComponent(agent)
   const paths: Record<string, string> = {
     people: '/workspace/members',
     capabilities: '/workspace/mcp',
@@ -335,7 +320,8 @@ function legacyTarget(route: string, tab: string): string {
   }
   if (paths[route]) return paths[route]
   const tabs: Record<string, Record<string, string>> = {
-    members: { tokens: '/workspace/tokens', mcp: '/workspace/mcp', account: '/workspace/account', members: '/workspace/members' },
+    members: { tokens: '/workspace/tokens', mcp: '/workspace/mcp', account: '/workspace/account', members: '/workspace/members', agents: '/workspace/agents' },
+    credentials: { vault: '/workspace/credentials', history: '/workspace/credentials' },
     alerts: { history: '/workspace/incidents', silences: '/workspace/silences' },
     'status-pages': { maintenance: '/workspace/maintenance' },
     audit: { changes: '/workspace/changes', versions: '/workspace/changes?view=versions' },
@@ -357,7 +343,7 @@ function App() {
   // Older addresses (a path, or a page with ?tab=) go to the page that now manages that thing
   useEffect(() => {
     const tab = url.searchParams.get('tab') || ''
-    const target = legacyTarget(route, tab)
+    const target = legacyTarget(route, tab, url.searchParams)
     if (target) navigate(target + url.hash, true)
   }, [route, url.search])
 

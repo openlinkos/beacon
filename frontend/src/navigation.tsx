@@ -29,8 +29,7 @@ export function workspaceHref(href: string): string {
   if (!href) return ''
   if (href === '/console' || href === '/console/') return base
   if (href.startsWith('/console/people')) return '/workspace/members'
-  if (href.startsWith('/console/agents/')) return '/workspace/agents?agent=' + encodeURIComponent(href.slice('/console/agents/'.length))
-  if (href.startsWith('/console/agents')) return '/workspace/agents'
+  if (href.startsWith('/console/agents')) return '/workspace' + href.slice('/console'.length)
   if (href.startsWith('/console/tokens')) return '/workspace/tokens'
   if (href.startsWith('/console/account')) return '/workspace/account'
   if (href.startsWith('/console/capabilities')) return '/workspace/mcp'

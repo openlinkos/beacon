@@ -300,17 +300,6 @@ func (s *Server) regionText(region string) string {
 	}
 }
 
-func (s *Server) tokenKindText(kind string) string {
-	switch kind {
-	case "agent":
-		return s.t("Agent token")
-	case "node":
-		return s.t("Gateway node")
-	default:
-		return s.t("Standalone token")
-	}
-}
-
 func (s *Server) changeKindText(kind string) string {
 	switch kind {
 	case "deploy":
@@ -366,87 +355,14 @@ func (s *Server) configOpText(op string) string {
 	}
 }
 
-// localizeCapabilities translates domain, tool, resource and prompt texts when the active language is Chinese.
+// localizeCapabilities says the tools' and prompts' texts in the console's words and language.
 func (s *Server) localizeCapabilities(caps api.Capabilities) api.Capabilities {
-	if s.Lang != i18n.ZH {
-		return caps
-	}
 	for i := range caps.Domains {
 		d := &caps.Domains[i]
-		switch d.ID {
-		case api.DomainIncidents:
-			d.Title = s.t("Alerts & Incident Response")
-			d.Tag = s.t("Incidents")
-			d.Summary = s.t("Live alert groups, multi-location failure evidence, timelines, notes, acknowledgements, silences, change events and retained incident history.")
-			d.Workflow = s.t("Query firing alerts, inspect multi-location evidence and timeline, record notes, and acknowledge or silence alerts.")
-		case api.DomainMonitoring:
-			d.Title = s.t("Monitoring & Probe Configuration")
-			d.Tag = s.t("Monitoring")
-			d.Summary = s.t("On-demand multi-location probing and versioned configuration for probe locations, target sets, modules, heartbeats and expiring resources.")
-			d.Workflow = s.t("Read current configuration and version, update items with optimistic locking, verify immediately with probe_now, and revert versions when needed.")
-		case api.DomainMachines:
-			d.Title = s.t("Machines & SSH Jump Channel")
-			d.Tag = s.t("Machines & SSH")
-			d.Summary = s.t("Enrolled hosts, SSH certificate readiness checks, command execution, file operations, recorded sessions and global SSH pause.")
-			d.Workflow = s.t("List reachable machines, verify SSH readiness, run commands or edit files, and review recorded session transcripts.")
-		case api.DomainStatus:
-			d.Title = s.t("Status Pages & Maintenance")
-			d.Tag = s.t("Status & Maintenance")
-			d.Summary = s.t("Public status pages with 90-day availability history and scheduled maintenance windows.")
-			d.Workflow = s.t("Inspect live status page state, schedule maintenance windows to silence planned work, or end windows early.")
-		case api.DomainIdentity:
-			d.Title = s.t("Identity, Members & Agents")
-			d.Tag = s.t("Identity & Agents")
-			d.Summary = s.t("Caller introspection, capability discovery, human accounts, delegated agents, gateway node enrolment and SSH public keys.")
-			d.Workflow = s.t("Inspect active permissions via whoami, register SSH public keys, manage delegated agents, or enrol gateway nodes.")
-		case api.DomainGovernance:
-			d.Title = s.t("Audit, Settings & Credential Custody")
-			d.Tag = s.t("Governance")
-			d.Summary = s.t("Hash-chained audit log, live system settings, revocable share links and encrypted credential custody.")
-			d.Workflow = s.t("Query recorded audit events, update runtime system settings, manage share links, and invoke or read authorised credentials.")
-		}
 		for j := range d.Operations {
 			op := &d.Operations[j]
 			op.Summary = s.toolSummaryText(op.Tool, op.Summary)
 			op.UnavailableReason = s.unavailableReasonText(op.UnavailableReason)
-		}
-	}
-	for i := range caps.Resources {
-		res := &caps.Resources[i]
-		switch res.Name {
-		case "capabilities":
-			res.Title = s.t("Capabilities & domain catalog")
-			res.Description = s.t("Operational domains, enabled subsystems and caller-scoped tool availability.")
-		case "overview":
-			res.Title = s.t("Operational health overview")
-			res.Description = s.t("Live alerting summary, notification routes and SSH channel state.")
-		case "firing_alerts":
-			res.Title = s.t("Firing alerts")
-			res.Description = s.t("Active firing alert groups ordered by severity and start time.")
-		case "machines":
-			res.Title = s.t("Enrolled machines & SSH config")
-			res.Description = s.t("Enrolled machines, NAT connector status and SSH jump configuration.")
-		case "silences":
-			res.Title = s.t("Active silences")
-			res.Description = s.t("Active and pending alert silences.")
-		case "maintenance":
-			res.Title = s.t("Maintenance windows")
-			res.Description = s.t("Scheduled, active and recently completed maintenance windows.")
-		case "alert_evidence":
-			res.Title = s.t("Alert evidence bundle")
-			res.Description = s.t("Diagnostic evidence for an alert group ID.")
-		case "alert_timeline":
-			res.Title = s.t("Alert timeline")
-			res.Description = s.t("Chronological event timeline for an alert group ID.")
-		case "session_transcript":
-			res.Title = s.t("SSH session transcript")
-			res.Description = s.t("Recorded transcript and command index for an SSH session ID.")
-		case "status_page":
-			res.Title = s.t("Public status page")
-			res.Description = s.t("Public status page state, 90-day history and active incidents.")
-		case "config_kind":
-			res.Title = s.t("Configuration section")
-			res.Description = s.t("Configuration items by kind: locations, heartbeats, resources, targets, modules or status_pages.")
 		}
 	}
 	for i := range caps.Prompts {
@@ -467,21 +383,6 @@ func (s *Server) localizeCapabilities(caps api.Capabilities) api.Capabilities {
 		case "onboard_monitor":
 			pr.Title = s.t("Onboard HTTP monitor")
 			pr.Description = s.t("Add or update an HTTP monitor with version locking and verify via on-demand probing.")
-		}
-		for k := range pr.Arguments {
-			arg := &pr.Arguments[k]
-			switch arg.Name {
-			case "alert_id":
-				arg.Description = s.t("Alert group ID")
-			case "expected_episode":
-				arg.Description = s.t("Incident episode ID")
-			case "hours":
-				arg.Description = s.t("Lookback window in hours (default 8)")
-			case "service":
-				arg.Description = s.t("Service identifier (e.g. api.example.com)")
-			case "url":
-				arg.Description = s.t("Target URL (e.g. https://api.example.com/healthz)")
-			}
 		}
 	}
 	return caps
@@ -582,25 +483,25 @@ func (s *Server) toolSummaryText(tool, fallback string) string {
 	case "end_maintenance":
 		return s.t("End an active maintenance window or cancel a scheduled one.")
 	case "describe_capabilities":
-		return s.t("Discover operational domains, enabled features, MCP resources/prompts and caller permissions.")
+		return s.t("Describe what Beacon offers and which of it the caller may use.")
 	case "whoami":
 		return s.t("Inspect caller identity, owner, preset, effective scopes, machines and credential expiry.")
 	case "renew_token":
-		return s.t("Rotate your static token with a 10-minute grace window.")
+		return s.t("Renew your token for a new secret; the old one keeps working for 10 minutes.")
 	case "revoke_token":
 		return s.t("Revoke an agent or SSH token within your access bounds.")
 	case "enroll_node":
-		return s.t("Issue or rotate a gateway token for a probe location, host, heartbeat or rule engine.")
+		return s.t("Issue or rotate the write credential of a probe location, a host or a heartbeat, or the rule engine's token.")
 	case "list_agents":
-		return s.t("List delegated agents you own or administer.")
+		return s.t("List the agents you own or manage.")
 	case "get_agent":
-		return s.t("Inspect one delegated agent's scopes, machines, tokens, OAuth grants and SSH keys.")
+		return s.t("Read one agent's permissions, machine access, tokens, OAuth sign-ins and SSH keys.")
 	case "create_agent":
-		return s.t("Create a delegated agent within owner and caller bounds.")
+		return s.t("Make an agent within its owner's role and your own access.")
 	case "update_agent":
-		return s.t("Update a delegated agent's preset, custom scopes or machine access.")
+		return s.t("Change an agent's preset, custom permissions or machine access.")
 	case "delete_agent":
-		return s.t("Delete a delegated agent and revoke all its credentials.")
+		return s.t("Delete an agent and end all its tokens, sign-ins and keys at once.")
 	case "list_ssh_keys":
 		return s.t("List your registered SSH public keys.")
 	case "add_ssh_key":
@@ -620,7 +521,7 @@ func (s *Server) toolSummaryText(tool, fallback string) string {
 	case "update_settings":
 		return s.t("Validate, save and hot-reload runtime system settings and secrets.")
 	case "rotate_rules_token":
-		return s.t("Rotate the rule engine gateway token.")
+		return s.t("Rotate the rule engine's token.")
 	case "create_share_link":
 		return s.t("Create a revocable view-only share link for an alert or session.")
 	case "revoke_share_links":
@@ -664,9 +565,9 @@ func (s *Server) unavailableReasonText(reason string) string {
 	case "agent SSH access is currently paused":
 		return s.t("Agent SSH access is paused")
 	case "requires a person account or standalone administration credential, not a delegated agent":
-		return s.t("Not available to delegated agents")
+		return s.t("Not available to agents")
 	case "delegated agents cannot manage agent identities":
-		return s.t("Delegated agents cannot manage agents")
+		return s.t("Agents cannot manage agents")
 	case "requires a person account or a standalone credential with accounts:write":
 		return s.t("Requires a member account or accounts:write")
 	case "requires a person signed in, or beacon on the host":
@@ -748,7 +649,6 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"since":             s.t("Since"),
 		"expires":           s.t("Expires"),
 		"created":           s.t("Created"),
-		"updated":           s.t("Updated"),
 		"version":           s.t("Version"),
 		"none":              s.t("None"),
 		"yes":               s.t("Yes"),
@@ -897,58 +797,29 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"noMachines":         s.t("No enrolled machines"),
 		"noSshKeys":          s.t("No SSH public keys"),
 
-		// Unified Members & Agents + MCP/API
-		"tabMembersAndAgents": s.t("Members & Agents"),
-		"tabNodeTokens":       s.t("Gateway & Node Tokens"),
-		"tabMcpApi":           s.t("MCP & API"),
-		"tabMyAccount":        s.t("Account Settings"),
-		"inviteMember":        s.t("Invite Member"),
-		"createAgent":         s.t("Create Agent"),
-		"role":                s.t("Role"),
-		"owner":               s.t("Owner"),
-		"preset":              s.t("Permission Preset"),
-		"scopes":              s.t("Scopes"),
-		"machineScope":        s.t("Machine Scope"),
-		"delegatedAgents":     s.t("Delegated Agents"),
-		"pendingLinks":        s.t("Pending Invitations & Resets"),
-		"issueToken":          s.t("Issue Token"),
-		"resetPassword":       s.t("Reset Password"),
-		"disableAccount":      s.t("Disable"),
-		"enableAccount":       s.t("Enable"),
-		"withdraw":            s.t("Withdraw"),
-		"claimToken":          s.t("Claim as Agent"),
-		"revoke":              s.t("Revoke"),
-		"username":            s.t("Username"),
-		"displayName":         s.t("Display Name"),
-		"currentPassword":     s.t("Current Password"),
-		"newPassword":         s.t("New Password"),
-		"confirmPassword":     s.t("Confirm Password"),
-		"changePassword":      s.t("Update Password"),
-		"oneTimeSecret":       s.t("One-Time Secret"),
-		"mcpHub":              s.t("Connect an Agent"),
-		"domains":             s.t("Domains"),
-		"tools":               s.t("Tools"),
-		"resources":           s.t("MCP Resources"),
-		"prompts":             s.t("MCP Prompts"),
-		"available":           s.t("Available"),
-		"restricted":          s.t("Restricted"),
-		"availableOnly":       s.t("Available to me"),
-		"allDomains":          s.t("All domains"),
-		"connectAgent":        s.t("Connect AI Agent"),
-		"openApiSpec":         s.t("OpenAPI Spec"),
-		"callerIdentity":      s.t("Caller"),
-		"activeScopes":        s.t("Active Scopes"),
-		"enabledFeatures":     s.t("Subsystems"),
-		"accessRead":          s.t("Read"),
-		"accessWrite":         s.t("Write"),
-		"accessDestructive":   s.t("Destructive"),
-		"restEndpoint":        s.t("REST"),
-		"mcpTool":             s.t("MCP Tool"),
-		"workflow":            s.t("Workflow"),
+		// People, agents, tokens and connecting
+		"createAgent":       s.t("Create Agent"),
+		"role":              s.t("Role"),
+		"owner":             s.t("Owner"),
+		"issueToken":        s.t("Issue Token"),
+		"resetPassword":     s.t("Reset Password"),
+		"withdraw":          s.t("Withdraw"),
+		"revoke":            s.t("Revoke"),
+		"username":          s.t("Username"),
+		"displayName":       s.t("Display Name"),
+		"currentPassword":   s.t("Current Password"),
+		"newPassword":       s.t("New Password"),
+		"confirmPassword":   s.t("Confirm Password"),
+		"changePassword":    s.t("Update Password"),
+		"oneTimeSecret":     s.t("One-Time Secret"),
+		"mcpHub":            s.t("Connect an Agent"),
+		"tools":             s.t("Tools"),
+		"availableOnly":     s.t("Available to me"),
+		"openApiSpec":       s.t("OpenAPI Spec"),
+		"accessWrite":       s.t("Write"),
+		"accessDestructive": s.t("Destructive"),
 
-		// Credential Custody
-		"tabVault":       s.t("Vault"),
-		"tabAccessLog":   s.t("Access History"),
+		// Credentials
 		"addCredential":  s.t("Add Credential"),
 		"editCredential": s.t("Edit Credential"),
 		"vault":          s.t("Vault"),
@@ -958,16 +829,9 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"httpsEndpoint":  s.t("HTTPS Endpoint"),
 		"httpMethod":     s.t("HTTP Method"),
 		"headerName":     s.t("Header Name"),
-		"agentPolicy":    s.t("Agent Policy"),
-		"policyNever":    s.t("Human Custody Only"),
-		"policyUse":      s.t("Proxy HTTPS Request Only"),
-		"policyRead":     s.t("Audited Plaintext Read Allowed"),
 		"grantAgent":     s.t("Grant Agent"),
 		"grantMode":      s.t("Grant Mode"),
-		"modeUse":        s.t("Proxy Use"),
-		"modeRead":       s.t("Audited Read"),
 		"revealSecret":   s.t("Reveal"),
-		"hideSecret":     s.t("Hide"),
 		"testEndpoint":   s.t("Test HTTPS"),
 		"kindPassword":   s.t("Password"),
 		"kindApi":        s.t("HTTPS API"),
@@ -975,7 +839,6 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"kindSsh":        s.t("SSH Private Key / Passphrase"),
 		"kindDatabase":   s.t("Database Credential"),
 		"kindNote":       s.t("Secure Note"),
-		"noCredentials":  s.t("No stored credentials"),
 
 		// Audit & System Settings
 		"tabAuditLog":        s.t("Audit Log"),
@@ -1034,18 +897,7 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"exitCode":              s.t("Exit"),
 		"startedAt":             s.t("Started"),
 		"endedAt":               s.t("Ended"),
-		"allMachines":           s.t("All Non-Critical Machines"),
-		"namedMachines":         s.t("Selected Machines"),
 		"customScopes":          s.t("Custom Scopes"),
-		"oauthGrants":           s.t("OAuth Grants"),
-		"agentTokens":           s.t("Static Tokens"),
-		"nodeKind":              s.t("Node Type"),
-		"nodeProbe":             s.t("Probe Node"),
-		"nodeHost":              s.t("Host Metrics"),
-		"nodeHeartbeat":         s.t("Heartbeat"),
-		"nodeRules":             s.t("Rule Engine"),
-		"subject":               s.t("Subject"),
-		"saveProfile":           s.t("Save Profile"),
 		"feishuOpenId":          s.t("Feishu Open ID"),
 		"passwordMismatch":      s.t("New passwords do not match"),
 		"timezone":              s.t("Timezone"),
@@ -1131,5 +983,77 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"cbHttp":                s.t("HTTP callback"),
 		"svgBadge":              s.t("SVG Badge"),
 		"min24Chars":            s.t("At least 24 characters"),
+
+		// access and connect
+		"inviteMember":        s.t("Invite a person"),
+		"inviteHelp":          s.t("The link works once, within 24 hours. Send it to the person yourself."),
+		"inviteLink":          s.t("Invitation link"),
+		"resetLink":           s.t("Password reset link"),
+		"shownOnce":           s.t("Shown only this once; Beacon keeps only a hash of it."),
+		"pendingLinks":        s.t("Pending links"),
+		"linkFor":             s.t("For"),
+		"createdBy":           s.t("Made by"),
+		"lastSignIn":          s.t("Last sign-in"),
+		"disabled":            s.t("Disabled"),
+		"disableThisAccount":  s.t("Disable this account"),
+		"noAgents":            s.t("No agents yet. An agent acts for one person and never does more than that person's role allows."),
+		"createAgentHint":     s.t("Claude Code and Codex need no token: add Beacon to the client and sign in from it (see the MCP page)."),
+		"agentName":           s.t("Agent name"),
+		"agentNameHint":       s.t("2 to 40 lower-case letters, digits, dots, dashes and underscores; the audit log names it with you, as you / name."),
+		"tokenExpiresAfter":   s.t("Token expires after"),
+		"machineAccess":       s.t("Machine access"),
+		"allMachines":         s.t("All machines that are not critical, including ones added later"),
+		"noMachineOptions":    s.t("There are no machines available to select."),
+		"connectsWith":        s.t("Connects with"),
+		"lastActive":          s.t("Last active"),
+		"mayDo":               s.t("What it may do"),
+		"inAuditLog":          s.t("In the audit log"),
+		"renewed":             s.t("Renewed"),
+		"expired":             s.t("Expired"),
+		"newToken":            s.t("New token"),
+		"agentNoTokens":       s.t("No tokens. A script or a CI job needs one; Claude Code and Codex sign in instead."),
+		"oauthSignIns":        s.t("OAuth sign-ins"),
+		"oauthHelp":           s.t("Add Beacon to the client, then sign in from it: your browser opens here and you allow it as one of your agents. No token to copy."),
+		"client":              s.t("Client"),
+		"allowed":             s.t("Allowed"),
+		"lastUsed":            s.t("Last used"),
+		"added":               s.t("Added"),
+		"agentNoKeys":         s.t("No SSH keys. With one, the agent uses its own ssh, scp and rsync."),
+		"publicKeyHint":       s.t("An authorized_keys line, such as the content of ~/.ssh/id_ed25519.pub; never a private key."),
+		"sshConfigFor":        s.t("For its own ssh, scp and rsync"),
+		"deleteAgent":         s.t("Delete the agent"),
+		"deleteAgentHint":     s.t("Deleting ends every token, OAuth sign-in and key of the agent at once; what it did stays on record."),
+		"purpose":             s.t("Purpose"),
+		"revokeOnHost":        s.t("Revoked on the host"),
+		"convertToAgent":      s.t("Convert to agent"),
+		"convertHelp":         s.t("The token becomes an agent of the person you choose. It keeps its secret and expiry; from then on that person's role limits what it may do."),
+		"noTokens":            s.t("No tokens here. An agent's tokens are on its page; to give a program access, make an agent."),
+		"enrolmentNote":       s.t("The write credentials of probe locations and heartbeats are managed on their pages:"),
+		"accountSshKeysHelp":  s.t("For ssh, scp and rsync to machines through Beacon."),
+		"accountAgentsHelp":   s.t("Agents act for you and never do more than your role allows."),
+		"agentPolicy":         s.t("Agent access"),
+		"policyNever":         s.t("Agents may not use it"),
+		"policyUse":           s.t("Agents may send HTTPS requests with it"),
+		"policyRead":          s.t("Agents may read it (recorded)"),
+		"modeUse":             s.t("Send HTTPS requests"),
+		"modeRead":            s.t("Read the secret"),
+		"agentsWithAccess":    s.t("Agents allowed"),
+		"accessHistory":       s.t("Access History"),
+		"credential":          s.t("Credential"),
+		"noCredentialHistory": s.t("Nobody has used a credential yet."),
+		"connectClient":       s.t("Connect a client"),
+		"otherClients":        s.t("Other MCP clients"),
+		"mcpTokenHint":        s.t("A program that cannot sign in sends an agent's token in the Authorization header instead; tokens are on each agent's page:"),
+		"notForYou":           s.t("Not available"),
+		"prompts":             s.t("Prompts"),
+		"baseUrl":             s.t("Base URL"),
+		"example":             s.t("Example"),
+		"apiAuthHint":         s.t("Every request sends a token in the Authorization header. An agent's token is on its page; other tokens are on the Tokens page:"),
+		"apiErrorsHint":       s.t("Errors come back as JSON with a message and a stable code; the codes are listed in the OpenAPI document."),
+		"endpoints":           s.t("Endpoints"),
+		"profile":             s.t("Profile"),
+		"preset":              s.t("Permission preset"),
+		"namedMachines":       s.t("Selected machines"),
+		"noCredentials":       s.t("No credentials yet. Keep passwords, keys and API secrets here; agents use one only as you allow."),
 	}
 }
