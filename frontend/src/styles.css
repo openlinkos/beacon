@@ -4328,7 +4328,7 @@ nav.topbar-crumb a:hover {
 .scope-codes {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--muted);
 }
 
 .resource-table th.cell-actions, .resource-table td.cell-actions {
@@ -4490,7 +4490,7 @@ nav.topbar-crumb a:hover {
 }
 
 .tool-item.is-off .tool-name, .tool-item.is-off p {
-  color: var(--muted-2);
+  color: var(--muted);
 }
 
 .tool-line {
@@ -4554,6 +4554,161 @@ nav.topbar-crumb a:hover {
   min-width: 52px;
   margin-right: 8px;
   text-align: center;
+}
+
+/* something done at the host's command line: what, and the command, copied with one click */
+.cli-hint {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  max-width: 100%;
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: normal;
+}
+
+.cli-hint-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.cli-hint-code code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.cli-hint-code:hover {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.access-section > .cli-hint {
+  align-self: flex-start;
+}
+
+.cell-actions .cli-hint {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.cell-actions .cli-hint-code code {
+  overflow-wrap: normal;
+}
+
+.access-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--warning-soft);
+  background: var(--warning-soft);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.access-banner .icon {
+  margin-top: 2px;
+  color: var(--warning);
+  flex: none;
+}
+
+.choice-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice-cards > legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.choice-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.choice-card:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft, var(--surface-hover));
+}
+
+.choice-card input {
+  margin-top: 3px;
+}
+
+.choice-card strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.choice-card small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.tool-item .tool-off {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.text-action.row-title {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-size: inherit;
+  color: var(--ink);
+  text-align: left;
+}
+
+.text-action.row-title:hover {
+  color: var(--accent);
+}
+
+code.fingerprint {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .choice-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 1120px) {

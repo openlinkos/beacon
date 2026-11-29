@@ -39,13 +39,15 @@ func (s *Server) workspacePage(handler http.HandlerFunc) http.HandlerFunc {
 			original.URL.RawPath = consolePath(strings.TrimPrefix(r.URL.RawPath, workspacePageRoot))
 		}
 		original.RequestURI = original.URL.RequestURI()
-		handler(&workspacePageWriter{ResponseWriter: w, labels: reqSrv.workspaceLabelsMap()}, original)
+		_, home := reqSrv.publicHome()
+		handler(&workspacePageWriter{ResponseWriter: w, labels: reqSrv.workspaceLabelsMap(), home: home}, original)
 	}
 }
 
 type workspacePageWriter struct {
 	http.ResponseWriter
 	labels map[string]string
+	home   string // where the page's link to the public site goes; the backHome label names it
 	sent   bool
 }
 
@@ -68,9 +70,10 @@ func (w *workspacePageWriter) page(status int, data any) {
 		Badges                                                []badge
 		Crumbs                                                []crumb
 		Labels                                                map[string]string
+		HomeHref                                              string
 		Data                                                  any
 	}{kind, header.Heading, header.Count, header.Problem, header.Toast, header.ToastTone,
-		header.Lang, header.Badges, header.Crumbs, w.labels, data})
+		header.Lang, header.Badges, header.Crumbs, w.labels, w.home, data})
 }
 
 func (w *workspacePageWriter) WriteHeader(status int) {

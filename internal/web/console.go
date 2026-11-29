@@ -372,6 +372,7 @@ func formOK(r *http.Request) bool {
 
 // signInForm shows the password form, or the token form, with a fresh secret of its own.
 func (s *Server) signInForm(w http.ResponseWriter, r *http.Request, status int, next string, withToken bool, username, problem string) {
+	s = s.forRequest(r) // in the language the reader chose, as the page around the form is
 	p := signInPage{shell: s.bare(r, s.t("Sign in")), L: s.signInLabels(), Next: next, Form: s.formSecret(w), Error: problem,
 		WithToken: withToken, NoAccounts: !s.Store.HasAccounts(), Username: username,
 		TokenHref:    consolePath("/sign-in") + "?with=token&next=" + url.QueryEscape(next),

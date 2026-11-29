@@ -87,7 +87,7 @@ func (s *Server) consentLabels() consentLabels {
 		Agent: s.t("Agent name"), AgentHint: s.t("Its name in the audit log and the chat, after yours. The same name later reuses the agent."),
 		Preset: s.t("What it may do"), Machines: s.t("Machines"), Some: s.t("Only these"),
 		Duration: s.t("For how long"), Allow: s.t("Allow"), Deny: s.t("Deny"), SignOut: s.t("Sign out"),
-		All:             s.t("All machines that are not critical, including ones added later"),
+		All:             s.t("All machines except core ones, including ones added later"),
 		Critical:        s.t("Critical machines"),
 		CriticalHint:    s.t("Critical machines are reached only when named. Tick only those this client must reach; it reaches them for %d days at most, and never longer than the agent does.", int(store.CriticalGrantTTL.Hours()/24)),
 		CriticalConfirm: s.t("I confirm this client may reach the critical machines ticked"),

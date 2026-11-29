@@ -167,6 +167,19 @@ body {
   flex-wrap: wrap;
   gap: 0.65rem;
 }
+/* the landing hero follows the theme, light or dark, unlike the family's dark hero panel */
+.bc-landing-hero .ol-btn-secondary {
+  --ol-btn-bg: var(--ol-color-surface);
+  --ol-btn-bg-hover: var(--ol-color-bg-subtle);
+  --ol-btn-bg-active: var(--ol-color-bg-subtle);
+  --ol-btn-fg: var(--ol-color-fg);
+  --ol-btn-border: var(--ol-color-border);
+}
+.bc-landing-hero .ol-btn-ghost {
+  --ol-btn-bg-hover: var(--ol-color-bg-subtle);
+  --ol-btn-bg-active: var(--ol-color-bg-subtle);
+  --ol-btn-fg: var(--ol-color-fg-muted);
+}
 .bc-landing-docs {
   border: 1px solid transparent;
 }
@@ -454,15 +467,15 @@ body {
   font-size: 0.76rem;
   line-height: 1.5;
   overflow-x: auto;
-  white-space: pre;
+  white-space: pre-wrap;
   word-break: normal;
-  overflow-wrap: normal;
+  overflow-wrap: anywhere;
   scrollbar-width: thin;
 }
 .bc-snippet-code code {
-  white-space: pre;
+  white-space: pre-wrap;
   word-break: normal;
-  overflow-wrap: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Published Status Pages Directory on Landing */

@@ -43,6 +43,7 @@ type PageEnvelope<T> = {
   Problem: string
   Lang: string
   Labels?: Record<string, string>
+  HomeHref?: string
   Data: T
   Redirect?: string
   error?: string
@@ -53,7 +54,7 @@ function pageEndpoint(path: string): string {
   return '/console/api/v1/page' + url.pathname.slice('/console'.length) + url.search
 }
 
-function AuthLayout({ t, children }: { t: Label; children: ReactNode }) {
+function AuthLayout({ t, home, children }: { t: Label; home: string; children: ReactNode }) {
   return (
     <div className="auth-shell">
       <div className="auth-split">
@@ -63,7 +64,7 @@ function AuthLayout({ t, children }: { t: Label; children: ReactNode }) {
               <BeaconMark />
               <span>Beacon</span>
             </a>
-            <a href="/" className="auth-home-link">
+            <a href={home} className="auth-home-link">
               <Icon name="home" size="xs" />
               <span>{t('backHome')}</span>
             </a>
@@ -169,12 +170,14 @@ export function PublicAuthPage({ route, search, t }: { route: string; search: st
   }
   if (!envelope) return <Loading t={t} />
   const lt: Label = key => envelope.Labels?.[key] ?? t(key)
+  // the public site: the first published status page, or Beacon's home page until there is one
+  const home = envelope.HomeHref || '/'
 
   if (route === 'sign-in') {
     const p = envelope.Data as SignInPayload
     const l = p.L
     return (
-      <AuthLayout t={lt}>
+      <AuthLayout t={lt} home={home}>
         <div className="auth-card-head">
           <div className="auth-brand-inline"><BeaconMark /><span>Beacon</span></div>
           <h1>{l.Submit}</h1>
@@ -219,7 +222,7 @@ export function PublicAuthPage({ route, search, t }: { route: string; search: st
   const p = envelope.Data as OneTimePayload
   const l = p.L
   return (
-    <AuthLayout t={lt}>
+    <AuthLayout t={lt} home={home}>
       <div className="auth-card-head">
         <div className="auth-brand-inline"><BeaconMark /><span>Beacon</span></div>
         <h1>{p.Heading}</h1>
