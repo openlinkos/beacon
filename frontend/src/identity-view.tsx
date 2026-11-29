@@ -509,7 +509,7 @@ export function AgentsView({ query, csrf, t }: { query: string; csrf: string; t:
     setForm({
       edit: false,
       name: '',
-      owner: data.owners.find(o => o.Selected)?.Value || data.owners[0]?.Value || '',
+      owner: data.owners.find(o => o.Value === owner)?.Value || data.owners.find(o => o.Selected)?.Value || data.owners[0]?.Value || '',
       preset: data.presets.find(p => p.Selected)?.Value || data.presets[0]?.Value || 'readonly',
       scopes: [],
       machineAccess: 'named',
@@ -621,7 +621,14 @@ export function AgentDetailView({ name, csrf, t }: { name: string; csrf: string;
   const [keyModal, setKeyModal] = useState<{ key: string; comment: string } | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
-  if (resource.error) return <Empty icon="triangle-alert">{resource.error.status === 404 ? t('noMatches') : t('loadError')}</Empty>
+  if (resource.error) {
+    return (
+      <div className="page-stack">
+        <PageHeading title={name} backHref="/workspace/agents" backLabel={t('agents')} />
+        <Empty icon="triangle-alert">{resource.error.status === 404 ? t('noMatches') : t('loadError')}</Empty>
+      </div>
+    )
+  }
   const data = resource.data
   if (!data) return <Loading t={t} />
   const a = data.agent
