@@ -5142,6 +5142,7 @@ code.fingerprint {
     white-space: normal;
   }
   .resource-table td.cell-actions {
+    width: auto;
     margin-top: 4px;
   }
   .resource-table td.cell-actions:empty {
