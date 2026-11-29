@@ -93,7 +93,7 @@ export function TerminalPage({ machine, csrf, t }: { machine: string; csrf: stri
 
   const [, setTick] = useState(0)
   const [status, setStatus] = useState<'connecting' | 'connected' | 'closed' | 'error'>('connecting')
-  const [errorMsg, setErrorMsg] = useState('')
+  const [errorMsg, setErrorMsg] = useState<{ text: string; technical?: string } | null>(null)
   const [sessionId, setSessionId] = useState('')
   const [osUser, setOsUser] = useState('')
   const [focused, setFocused] = useState(true)
@@ -125,7 +125,7 @@ export function TerminalPage({ machine, csrf, t }: { machine: string; csrf: stri
     const vt = new VT100(cols, rows)
     vtRef.current = vt
     setStatus('connecting')
-    setErrorMsg('')
+    setErrorMsg(null)
     setSessionId('')
 
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -152,7 +152,7 @@ export function TerminalPage({ machine, csrf, t }: { machine: string; csrf: stri
       if (typeof event.data === 'string') {
         try {
           // The server names the session sessionId and says what failed in error (terminal.go).
-          const msg = JSON.parse(event.data) as { type?: string; sessionId?: string; user?: string; error?: string }
+          const msg = JSON.parse(event.data) as { type?: string; sessionId?: string; user?: string; error?: string; message?: string }
           if (msg.type === 'ready') {
             setStatus('connected')
             if (msg.sessionId) setSessionId(msg.sessionId)
@@ -161,7 +161,7 @@ export function TerminalPage({ machine, csrf, t }: { machine: string; csrf: stri
           } else if (msg.type === 'error') {
             setStatus('error')
             if (msg.sessionId) setSessionId(msg.sessionId)
-            setErrorMsg(msg.error || t('failed'))
+            setErrorMsg({ text: msg.message || t('terminalFailed'), technical: msg.error })
           } else if (msg.type === 'exit') {
             if (msg.sessionId) setSessionId(msg.sessionId)
             setStatus('closed')
@@ -172,7 +172,11 @@ export function TerminalPage({ machine, csrf, t }: { machine: string; csrf: stri
       }
     }
 
+    let opened = false
+    ws.onopen = () => { opened = true }
     ws.onerror = () => {
+      // Refused before it opened (signed out, or no permission): say so rather than show a blank screen.
+      if (!opened) setErrorMsg(cur => cur || { text: t('terminalFailed') })
       setStatus(prev => (prev === 'connected' ? 'closed' : 'error'))
     }
     ws.onclose = () => {
@@ -232,7 +236,12 @@ export function TerminalPage({ machine, csrf, t }: { machine: string; csrf: stri
         }
       />
 
-      {errorMsg && <div className="operation-error" role="alert">{errorMsg}</div>}
+      {errorMsg && (
+        <div className="operation-error terminal-error" role="alert">
+          <strong>{errorMsg.text}</strong>
+          {errorMsg.technical && <small className="error-technical">{errorMsg.technical}</small>}
+        </div>
+      )}
 
       <div
         ref={viewportRef}

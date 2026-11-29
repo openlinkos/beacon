@@ -66,6 +66,9 @@ func registerWorkspaceFiles(mux *http.ServeMux, files fs.FS) {
 	} {
 		mux.HandleFunc("GET "+route, entry)
 	}
+	// Any other address in the console is the console's too: it says the page is not there, with the
+	// sidebar and a way back, rather than a bare 404 with no way on.
+	mux.HandleFunc("GET /workspace/", entry)
 	mux.HandleFunc("GET /workspace/assets/{file}", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
 	assets, _ := fs.ReadDir(files, workspaceRoot+"assets")
 	for _, asset := range assets {

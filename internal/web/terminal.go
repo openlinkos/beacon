@@ -49,7 +49,26 @@ type terminalServerMessage struct {
 	SessionID string `json:"sessionId,omitempty"`
 	Machine   string `json:"machine,omitempty"`
 	ExitCode  *int   `json:"exitCode,omitempty"`
-	Error     string `json:"error,omitempty"`
+	Error     string `json:"error,omitempty"`   // what failed, as the SSH channel says it
+	Code      string `json:"code,omitempty"`    // what failed, as a stable code (the API's error codes)
+	Message   string `json:"message,omitempty"` // what failed, in the viewer's words and language
+}
+
+// terminalFailure says why a browser terminal could not open a session, as a code and in words.
+func (s *Server) terminalFailure(err error) (code, message string) {
+	switch {
+	case errors.Is(err, sshgate.ErrDisconnected):
+		return "machine.disconnected", s.t("Machine not connected: start the connector on the machine")
+	case errors.Is(err, sshgate.ErrUnreachable):
+		return "machine.unreachable", s.t("Beacon could not reach the machine: check its address, firewall and SSH service")
+	case errors.Is(err, sshgate.ErrPaused):
+		return "ssh.paused", s.t("Access to machines is paused")
+	case errors.Is(err, sshgate.ErrNoMachine), errors.Is(err, sshgate.ErrForbidden):
+		return "machine.forbidden", s.t("This machine is outside your machine access")
+	case errors.Is(err, sshgate.ErrDisabled):
+		return "ssh.disabled", s.t("The SSH channel is off")
+	}
+	return "failed", s.t("The browser terminal could not open a session on the machine")
 }
 
 // workspaceTerminal upgrades a same-origin console request from a signed-in human account with
@@ -130,11 +149,14 @@ func (s *Server) workspaceTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if shellErr != nil && ctx.Err() == nil {
+		code, message := s.forRequest(r).terminalFailure(shellErr)
 		_ = ws.writeJSON(terminalServerMessage{
 			Type:      "error",
 			SessionID: sid,
 			Machine:   machineName,
 			Error:     shellErr.Error(),
+			Code:      code,
+			Message:   message,
 		})
 		return
 	}

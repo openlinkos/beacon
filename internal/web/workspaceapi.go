@@ -26,6 +26,7 @@ func (s *Server) registerWorkspaceAPI(at func(method, path string, h http.Handle
 	at("GET", root+"/session", s.workspace("", (*Server).workspaceSession))
 	at("POST", root+"/preferences/language", s.workspace("", (*Server).workspaceSetLanguage))
 	at("GET", root+"/capabilities", s.workspace("", (*Server).workspaceCapabilities))
+	at("GET", root+"/jump", s.workspace("", (*Server).workspaceJump))
 	at("GET", root+"/overview", s.workspace("status:read", (*Server).workspaceOverview))
 
 	// Alerts, Incident History, Episodes, Silences & Share Links
@@ -324,6 +325,42 @@ func (s *Server) workspaceSession(w http.ResponseWriter, r *http.Request, v *vie
 		Navigation:  s.workspaceNav(v),
 		Labels:      s.workspaceLabelsMap(),
 	})
+}
+
+// workspaceJump is what quick jump finds besides the pages: the machines, agents, monitors and status
+// pages the viewer may open, by name, each with its page.
+func (s *Server) workspaceJump(w http.ResponseWriter, _ *http.Request, v *viewer) {
+	type item struct {
+		Kind string `json:"kind"` // machine, agent, monitor or statusPage
+		Name string `json:"name"`
+		Sub  string `json:"sub,omitempty"`
+		Href string `json:"href"`
+	}
+	items := []item{}
+	if v.hasAny("status:read|machines:ssh") {
+		for _, m := range s.machineList(v) {
+			items = append(items, item{Kind: "machine", Name: m.Name, Sub: m.Note, Href: "/workspace/machines/" + url.PathEscape(m.Name)})
+		}
+	}
+	if agents, err := s.Bridge.Agents(v.actor(), ""); err == nil {
+		for _, a := range agents {
+			items = append(items, item{Kind: "agent", Name: a.Name, Sub: a.Owner, Href: "/workspace/agents/" + url.PathEscape(a.Name)})
+		}
+	}
+	if v.has("status:read") {
+		sc := s.serviceConfig()
+		for _, svc := range sc.names {
+			if len(sc.targets[svc]) > 0 {
+				items = append(items, item{Kind: "monitor", Name: svc, Href: "/workspace/monitors/" + url.PathEscape(svc)})
+			}
+		}
+		if s.Status != nil {
+			for _, def := range s.Status.Pages() {
+				items = append(items, item{Kind: "statusPage", Name: s.pageTitle(def), Sub: def.Name, Href: "/workspace/status-pages/" + url.PathEscape(def.Name)})
+			}
+		}
+	}
+	workspaceJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (s *Server) workspaceFeatures(r *http.Request) api.Features {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import type { FeedItem, Label, ListMeta, NavItem, Tone } from './api'
+import { request } from './api'
 import { Icon } from './icons'
 import { Link, navigate, workspaceHref } from './navigation'
 import { setTheme } from './theme'
@@ -53,14 +54,10 @@ export function PageHeading({ title, badge, backHref, backLabel, crumb, actions 
     setDetailCrumb({ parent: backLabel || '', parentHref: backHref, title: crumb || title })
     return () => setDetailCrumb(null)
   }, [backHref, backLabel, crumb, title])
+  // The way back is the top bar's breadcrumb, so the heading carries only the page's name.
   return (
     <header className="page-heading">
       <div className="page-heading-title">
-        {backHref && (
-          <Link className="icon-btn back-btn" href={backHref} title={backLabel} aria-label={backLabel || 'Back'}>
-            <Icon name="arrow-left" size="sm" />
-          </Link>
-        )}
         <h1>{title}</h1>
         {badge}
       </div>
@@ -289,6 +286,8 @@ export function PagerBar({ list, t }: { list?: ListMeta; t: Label }) {
   )
 }
 
+type JumpThing = { kind: string; name: string; sub?: string; href: string }
+
 type JumpEntry = {
   id: string
   label: string
@@ -311,6 +310,7 @@ export function CommandPalette({ open, onClose, navigation, homeHref, docsHref, 
   const input = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(0)
+  const [things, setThings] = useState<JumpThing[]>([])
 
   useEffect(() => {
     const el = dialog.current
@@ -320,6 +320,8 @@ export function CommandPalette({ open, onClose, navigation, homeHref, docsHref, 
       setSelected(0)
       if (!el.open) el.showModal()
       window.setTimeout(() => input.current?.focus(), 20)
+      // The machines, agents, monitors and status pages it finds by name, read afresh each time it opens.
+      request<{ items: JumpThing[] }>('/jump').then(res => setThings(res.items || []), () => undefined)
     } else if (el.open) {
       el.close()
     }
@@ -349,8 +351,25 @@ export function CommandPalette({ open, onClose, navigation, homeHref, docsHref, 
   )
 
   const q = query.trim().toLowerCase()
+  const kinds: Record<string, { group: string; icon: string }> = {
+    machine: { group: t('machines'), icon: 'server' },
+    agent: { group: t('agents'), icon: 'bot' },
+    monitor: { group: t('monitors'), icon: 'activity' },
+    statusPage: { group: t('statusPages'), icon: 'globe' },
+  }
+  const found: JumpEntry[] = q
+    ? things
+      .filter(it => it.name.toLowerCase().includes(q) || (it.sub || '').toLowerCase().includes(q))
+      .map(it => ({
+        id: `${it.kind}:${it.href}`,
+        label: it.sub && it.kind !== 'agent' ? `${it.name} · ${it.sub}` : it.name,
+        group: kinds[it.kind]?.group || it.kind,
+        icon: kinds[it.kind]?.icon || 'chevron-right',
+        action: () => navigate(it.href),
+      }))
+    : []
   const filtered = q
-    ? entries.filter(e => e.label.toLowerCase().includes(q) || e.group.toLowerCase().includes(q) || e.id.toLowerCase().includes(q))
+    ? [...entries.filter(e => e.label.toLowerCase().includes(q) || e.group.toLowerCase().includes(q) || e.id.toLowerCase().includes(q)), ...found]
     : entries
 
   const activeIndex = Math.min(selected, Math.max(0, filtered.length - 1))
@@ -481,16 +500,18 @@ function parseDuration(raw: string): [number, string] | null {
   return [seconds, m[2]]
 }
 
-export function DurationInput({ value, onChange, t, id, allowZero = true }: {
+export function DurationInput({ value, onChange, t, id, allowZero = true, disabled = false, label }: {
   value: string
   onChange: (next: string) => void
   t: Label
   id?: string
   allowZero?: boolean
+  disabled?: boolean
+  label?: string // names the number field where no <label> does (in a table cell, say)
 }) {
   const parsed = parseDuration(value)
   if (!parsed) {
-    return <input id={id} className="input" value={value} onChange={e => onChange(e.target.value)} />
+    return <input id={id} className="input" aria-label={label} disabled={disabled} value={value} onChange={e => onChange(e.target.value)} />
   }
   const [amount, unit] = parsed
   const emit = (n: number, u: string) => {
@@ -508,10 +529,12 @@ export function DurationInput({ value, onChange, t, id, allowZero = true }: {
         className="input"
         type="number"
         min={allowZero ? 0 : 1}
+        aria-label={label}
+        disabled={disabled}
         value={amount}
         onChange={e => emit(Number(e.target.value), unit)}
       />
-      <select className="input" value={unit} onChange={e => emit(amount, e.target.value)} aria-label={t('unit')}>
+      <select className="input" value={unit} disabled={disabled} onChange={e => emit(amount, e.target.value)} aria-label={t('unit')}>
         <option value="m">{t('unitMinutes')}</option>
         <option value="h">{t('unitHours')}</option>
         <option value="d">{t('unitDays')}</option>
