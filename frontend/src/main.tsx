@@ -8,7 +8,7 @@ import { Alerts, IncidentDetailView, IncidentsView, SilencesView } from './alert
 import { ApiPage, McpPage } from './capabilities-page'
 import { CommandPalette, Empty, Signal, useDetailCrumb } from './components'
 import { BeaconMark, Icon } from './icons'
-import { AccountView, AgentDetailView, AgentsView, CredentialsView, PeopleView, TokensView } from './identity-view'
+import { AccountView, AgentDetailView, AgentsView, CredentialsView, PeopleView, PersonView, TokensView } from './identity-view'
 import { Incident } from './incident'
 import { MachineDetailView, MachinesView, SessionDetailView, SessionsView, SSHKeysView } from './machines-view'
 import { LocationsView, MonitorDetailView, MonitorsView } from './monitoring-view'
@@ -26,9 +26,9 @@ const publicFallbackLabels: Record<string, string> = {
   failed: 'Request failed',
   loadError: 'Failed to load data',
   loading: 'Loading...',
-  backHome: 'Public status',
+  backHome: 'Beacon home',
   signInHeadline: 'Operations infrastructure for people and AI agents',
-  signInTagline: 'Unified monitoring, SSH jump host, credential custody and full audit.',
+  signInTagline: 'Monitoring from many locations, an SSH channel, credential custody and a full audit log.',
   highlightProbe: 'Multi-location probing',
   highlightSSH: '5-min SSH certificates',
   highlightMCP: 'Native MCP + OAuth 2.1',
@@ -307,6 +307,10 @@ function renderWorkspaceRoute(
   if (route.startsWith('agents/') || route.startsWith('members/agents/')) {
     const agent = decodeURIComponent(route.slice(route.lastIndexOf('/') + 1))
     return <AgentDetailView key={session.language + agent} name={agent} csrf={session.csrf} t={t} />
+  }
+  if (route.startsWith('members/')) {
+    const person = decodeURIComponent(route.slice('members/'.length))
+    return <PersonView key={session.language + person} username={person} csrf={session.csrf} t={t} />
   }
   if (route === 'tokens') return <TokensView key={session.language} csrf={session.csrf} t={t} />
   if (route === 'account') return <AccountView key={session.language} csrf={session.csrf} onSessionChange={onSessionChange} t={t} />

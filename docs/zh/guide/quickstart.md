@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-11fab8af
+sourceHash: sha256-e3ed6b1a
 ---
 # 在本机试一试
 
@@ -63,7 +63,7 @@ Make the first account (an owner): open this one-time link within 30 minutes:
 1. **把 Beacon 加进 Claude Code。**
 
    ```bash
-   claude mcp add --transport http beacon http://localhost:17001/mcp
+   claude mcp add --transport http --scope user beacon http://localhost:17001/mcp
    ```
 
 2. **登录。** 在 Claude Code 里输入 `/mcp`，选择 `beacon`。浏览器会打开 Beacon 的授权页：**Claude Code wants to use Beacon as you**。你已经登录了。

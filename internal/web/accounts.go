@@ -67,17 +67,18 @@ func (s *Server) roleHelp(role string) string {
 	return ""
 }
 
-// presetName is how the console names an agent's preset.
+// presetName is how the console names an agent's preset: a set of permissions, never a role's name, so
+// that an agent's "on-call access" is not read as a person on call.
 func (s *Server) presetName(preset string) string {
 	switch preset {
 	case "readonly":
-		return s.t("Read only")
+		return s.t("Read-only access")
 	case "oncall":
-		return s.t("On call")
+		return s.t("On-call access")
 	case "operator":
-		return s.t("Operator")
+		return s.t("Operator access")
 	case store.PresetCustom:
-		return s.t("Custom")
+		return s.t("Custom access")
 	}
 	return preset
 }

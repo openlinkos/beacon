@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-bd2ea9e7
+sourceHash: sha256-67ba172b
 ---
 
 # Claude Code
@@ -9,7 +9,7 @@ Claude Code 通过浏览器、用 MCP 的 OAuth 登录 Beacon。添加 Beacon �
 1. **添加 Beacon**。在运行 Claude Code 的工作站上：
 
    ```bash
-   claude mcp add --scope user --transport http beacon https://status.example.com/mcp
+   claude mcp add --transport http --scope user beacon https://status.example.com/mcp
    ```
 
 2. **登录**。在 Claude Code 里执行 `/mcp`，选中 `beacon` 完成认证。也可以在 shell 里执行 `claude mcp login beacon`。
@@ -19,7 +19,7 @@ Claude Code 通过浏览器、用 MCP 的 OAuth 登录 Beacon。添加 Beacon �
 
 浏览器会打开 Beacon 的授权页面「Claude Code 想以你的身份使用 Beacon」。没登录控制台的话，先登录。页面问四件事：
 
-- **Agent 名称**：你之前为这个客户端创建的 Agent，或以它命名的新名字，例如 `claude-code`。表单从不默认给出为别的客户端创建的、或手动创建的 Agent，即使它和客户端同名：你可以手动填写它的名字来沿用它。以后用同一个名字会沿用这个 Agent。别人 Agent 的名字会被拒绝。所以别人已经有一个 `claude-code` 时，表单给出的是 `claude-code-alice`；你自己有一个以别的方式创建的 `claude-code` 时，给出的是 `claude-code-2`。
+- **Agent 名称**：你之前为这个客户端创建的 Agent，或以它命名的新名字，例如 `claude-code`。表单从不默认给出为别的客户端创建的、或手动创建的 Agent，即使它和客户端同名：你可以手动填写它的名字来沿用它；在控制台“Agent”页面用“创建 Agent”（“Claude Code、Codex 等”）预先创建的 Agent 也是这样，它的页面上就有这些命令。以后用同一个名字会沿用这个 Agent。别人 Agent 的名字会被拒绝。所以别人已经有一个 `claude-code` 时，表单给出的是 `claude-code-alice`；你自己有一个以别的方式创建的 `claude-code` 时，给出的是 `claude-code-2`。
 - **可以做什么**：你的角色范围内的预设。默认选最强的那个，或客户端申请的预设中最强的那个。沿用已有的 Agent 时，不会比这个 Agent 自己的预设更强。你可以选更弱的。
 - **机器**：全部，或只限你勾选的。沿用已有的 Agent 时，只能在它自己的机器里选。
 - **有效多久**：1 天、30 天或 90 天，默认 30 天。

@@ -232,7 +232,7 @@ For a separate page or an installation with no status pages, follow [Create a pu
 **Connect the agent's MCP client.** On the workstation, follow [Codex's MCP sign-in](../integrations/codex.md) if you use Codex. For Claude Code, add the server and sign in through the browser.
 
 ```bash
-claude mcp add --scope user --transport http beacon https://status.example.com/mcp
+claude mcp add --transport http --scope user beacon https://status.example.com/mcp
 claude mcp login beacon
 ```
 

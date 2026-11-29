@@ -114,3 +114,104 @@ func TestWorkspaceTokensLeaveOutEnrolments(t *testing.T) {
 		t.Errorf("invitation row: %+v", l)
 	}
 }
+
+// The tokens page has two kinds: service tokens, revoked at the command line, and tokens no agent
+// holds; each says the command that revokes it on the host.
+func TestWorkspaceTokenKinds(t *testing.T) {
+	e := newEnv(t, i18n.EN)
+	owner := e.owner()
+	if _, _, err := e.st.CreateToken("ci-sender", []string{"alerts:send"}, time.Hour, "cli:alice"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.st.CreateToken("old-duty", []string{"status:read", "alerts:write"}, time.Hour, "cli:alice"); err != nil {
+		t.Fatal(err)
+	}
+	var tokens struct {
+		Tokens []struct {
+			Name, RevokeCmd    string
+			Service, CanRevoke bool
+		} `json:"tokens"`
+	}
+	if err := json.Unmarshal([]byte(owner.get("/console/api/v1/tokens").body), &tokens); err != nil || len(tokens.Tokens) != 2 {
+		t.Fatalf("tokens: %v %+v", err, tokens)
+	}
+	for _, tok := range tokens.Tokens {
+		if tok.Service != (tok.Name == "ci-sender") || tok.RevokeCmd != "beacon token revoke "+tok.Name {
+			t.Errorf("token %s: %+v", tok.Name, tok)
+		}
+		if tok.Name == "ci-sender" && tok.CanRevoke {
+			t.Error("a service token is revocable from the console")
+		}
+	}
+}
+
+// A person has a page of their own: an owner opens anyone's, anyone else only their own. An agent's
+// permissions are named as permissions, not as a role.
+func TestWorkspacePersonPage(t *testing.T) {
+	e := newEnv(t, i18n.EN)
+	alice := e.owner()
+	bob := e.invite(alice, "bob", "oncall")
+	if _, err := e.st.CreateAgent(store.Agent{Name: "bob-claude", Owner: "bob", Preset: "oncall"}); err != nil {
+		t.Fatal(err)
+	}
+	const root = "/console/api/v1/members/"
+	var page struct {
+		Person struct{ Username, RoleLabel, CreatedBy string } `json:"person"`
+		Agents []struct{ Name, PresetLabel string }            `json:"agents"`
+	}
+	a := alice.get(root + "bob")
+	if err := json.Unmarshal([]byte(a.body), &page); a.code != http.StatusOK || err != nil {
+		t.Fatalf("bob's page for alice: %d %s", a.code, a.body)
+	}
+	if page.Person.Username != "bob" || page.Person.RoleLabel != "On call" || page.Person.CreatedBy != "alice" ||
+		len(page.Agents) != 1 || page.Agents[0].PresetLabel != "On-call access" {
+		t.Errorf("bob's page: %+v", page)
+	}
+	if a := bob.get(root + "bob"); a.code != http.StatusOK {
+		t.Errorf("bob's own page: %d", a.code)
+	}
+	for _, name := range []string{"alice", "nobody"} {
+		if a := bob.get(root + name); a.code != http.StatusNotFound {
+			t.Errorf("bob opens %s's page: %d", name, a.code)
+		}
+	}
+}
+
+// Until a status page is published the console's link to the public site is Beacon's home page, and
+// every way to connect a client shows the same commands.
+func TestWorkspacePublicHomeAndConnectCommands(t *testing.T) {
+	e := newEnv(t, i18n.EN)
+	alice := e.owner()
+	var session struct {
+		HomeHref string            `json:"homeHref"`
+		Labels   map[string]string `json:"labels"`
+	}
+	if err := json.Unmarshal([]byte(alice.get("/console/api/v1/session").body), &session); err != nil {
+		t.Fatal(err)
+	}
+	if session.HomeHref != "/" || session.Labels["publicHome"] != "Beacon home" {
+		t.Errorf("home link without a status page: %q %q", session.HomeHref, session.Labels["publicHome"])
+	}
+	if _, err := e.st.CreateAgent(store.Agent{Name: "codex", Owner: "alice", Preset: "oncall"}); err != nil {
+		t.Fatal(err)
+	}
+	var caps, agent struct{ ClaudeCmd, CodexCmd string }
+	if err := json.Unmarshal([]byte(alice.get("/console/api/v1/capabilities").body), &caps); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(alice.get("/console/api/v1/agents/codex").body), &agent); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(caps.ClaudeCmd, "claude mcp add --transport http --scope user beacon ") || caps != agent {
+		t.Errorf("the MCP page and the agent's page differ: %+v %+v", caps, agent)
+	}
+	if landing := e.browser().get("/"); !strings.Contains(landing.body, caps.ClaudeCmd) || !strings.Contains(landing.body, caps.CodexCmd) {
+		t.Error("the landing page shows other commands")
+	}
+
+	s := newStatusEnv(t)
+	label, href := s.srv.publicHome()
+	if label != "Public status" || href != "https://uptime.example.com/" {
+		t.Errorf("home link with a status page: %q %q", label, href)
+	}
+}

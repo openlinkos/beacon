@@ -52,7 +52,7 @@ func (s *Server) tokens(w http.ResponseWriter, r *http.Request, v *viewer) {
 		RevokeHint: s.t("Revoking ends the token at once: its SSH sessions are refused from then on and its console sign-ins end."),
 		Subject:    s.t("Writes as"), Agent: s.t("Agent"), Legacy: s.t("Legacy"), Claim: s.t("Claim"),
 		ClaimHint: s.t("Make it an agent of a person: it keeps its secret and expiry, and may do from then on what the agent's preset allows within that person's role."),
-		Owner:     s.t("Owner"), AgentName: s.t("Agent name"), Preset: s.t("Preset"), KeepScopes: s.t("Keep its scopes (custom)"),
+		Owner:     s.t("Owner"), AgentName: s.t("Agent name"), Preset: s.t("Preset"), KeepScopes: s.t("Keep its own permissions (custom access)"),
 	}}
 	p.Note = s.t("People's agents have their tokens on the Agents page. Machines' tokens are made with beacon enroll and beacon token create on the host and revoked there, since they keep monitoring running. A legacy token, from before accounts, keeps working; an owner can claim it as an agent of a person.")
 	if v.owner() {

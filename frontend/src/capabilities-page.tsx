@@ -74,8 +74,9 @@ export function McpPage({ session, t }: { session: WorkspaceSession; t: Label })
           <CopyBlock title={t('otherClients')} label="Streamable HTTP" code={mcpURL} copyLabel={t('copy')} copiedLabel={t('copied')} />
         </div>
         <p className="field-help">
-          {t('mcpTokenHint')} <Link href="/workspace/agents">{t('agents')}</Link>
+          {t('mcpAgentsNote')} <Link href="/workspace/agents">{t('agents')}</Link>
         </p>
+        <p className="field-help">{t('mcpTokenHint')}</p>
       </section>
 
       <section className="access-section">
@@ -103,13 +104,18 @@ export function McpPage({ session, t }: { session: WorkspaceSession; t: Label })
                 </h3>
                 <ul className="tool-grid">
                   {area.operations.map(op => (
-                    <li key={op.tool} className={op.available ? 'tool-item' : 'tool-item is-off'} title={op.available ? undefined : op.unavailable_reason}>
+                    <li key={op.tool} className={op.available ? 'tool-item' : 'tool-item is-off'}>
                       <div className="tool-line">
                         <code className="tool-name">{op.tool}</code>
                         {accessLabel(op.access, t) && <span className="tool-tag" data-access={op.access}>{accessLabel(op.access, t)}</span>}
-                        {!op.available && <span className="tool-tag">{t('notForYou')}</span>}
                       </div>
                       <p>{op.summary}</p>
+                      {!op.available && (
+                        <p className="tool-off">
+                          <Icon name="lock" size="xs" />
+                          <span>{op.unavailable_reason || t('notForYou')}</span>
+                        </p>
+                      )}
                     </li>
                   ))}
                 </ul>

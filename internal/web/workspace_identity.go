@@ -19,20 +19,23 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// The access pages, one kind of thing each: people (with their pending invitations and reset links),
-// agents (each with its tokens, OAuth sign-ins and SSH keys), tokens of their own (API and service
-// tokens; never an agent's, never a probe's, host's or heartbeat's write credential, which belong to the
-// probe location or monitor they write for) and one's own account. Values are in people's words, with
-// the codes beside them.
+// The access pages, one kind of thing each: people (each with a page of their own, and the invitations
+// and reset links not used yet), agents (each with its tokens, OAuth sign-ins and SSH keys), tokens of
+// their own (service tokens, and tokens no agent holds; never an agent's, never a probe's, host's or
+// heartbeat's reporting token, which belong to the probe location or monitor they report for) and one's
+// own account with one's own SSH keys. Values are in people's words, with the codes beside them.
 
 type wsPersonRow struct {
 	Username     string `json:"username"`
 	DisplayName  string `json:"displayName"`
 	Role         string `json:"role"`
 	RoleLabel    string `json:"roleLabel"`
+	RoleHelp     string `json:"roleHelp"`
 	FeishuOpenID string `json:"feishuOpenId,omitempty"`
 	Disabled     bool   `json:"disabled"`
 	LastSignIn   string `json:"lastSignIn"`
+	Created      string `json:"created,omitempty"`
+	CreatedBy    string `json:"createdBy,omitempty"`
 	Agents       int    `json:"agents"`
 	Self         bool   `json:"self"`
 }
@@ -53,9 +56,12 @@ func (s *Server) personRow(a store.Account, agents int, v *viewer) wsPersonRow {
 		DisplayName:  a.DisplayName,
 		Role:         a.Role,
 		RoleLabel:    s.roleName(a.Role),
+		RoleHelp:     s.roleHelp(a.Role),
 		FeishuOpenID: a.FeishuOpenID,
 		Disabled:     a.Disabled,
 		LastSignIn:   s.clockOr(a.LastSignIn, s.t("Never")),
+		Created:      s.clockOr(a.Created, ""),
+		CreatedBy:    a.CreatedBy,
 		Agents:       agents,
 		Self:         v.person() && v.Account.Username == a.Username,
 	}
@@ -93,7 +99,7 @@ func (s *Server) workspaceMembers(w http.ResponseWriter, _ *http.Request, v *vie
 		if err == nil {
 			for _, u := range users {
 				a := store.Account{Username: u.Username, DisplayName: u.DisplayName, Role: u.Role, FeishuOpenID: u.FeishuOpenID,
-					Disabled: u.Disabled, LastSignIn: u.LastSignIn}
+					Disabled: u.Disabled, LastSignIn: u.LastSignIn, Created: u.Created, CreatedBy: u.CreatedBy}
 				people = append(people, s.personRow(a, len(u.Agents), v))
 			}
 			for _, l := range invitations {
@@ -113,6 +119,41 @@ func (s *Server) workspaceMembers(w http.ResponseWriter, _ *http.Request, v *vie
 		"people":  people,
 		"links":   links,
 		"roles":   s.roleOptions("oncall"),
+	})
+}
+
+// workspaceMember is one person's page: their account, their agents and the reset links of theirs not
+// used yet. An owner opens anyone's; anyone else only their own.
+func (s *Server) workspaceMember(w http.ResponseWriter, r *http.Request, v *viewer) {
+	name := r.PathValue("name")
+	a, ok := s.Store.Account(name)
+	if !ok || (!v.owner() && (!v.person() || v.Account.Username != name)) {
+		workspaceError(w, http.StatusNotFound, "user.not_found", "no such person")
+		return
+	}
+	agents := []wsAgentRow{}
+	if list, err := s.Bridge.Agents(v.actor(), name); err == nil {
+		activity := s.agentActivity()
+		for _, ag := range list {
+			agents = append(agents, s.agentRow(ag, activity[ag.Name]))
+		}
+	}
+	links := []wsLinkRow{}
+	if v.owner() {
+		if resets, err := s.Bridge.ResetLinks(v.actor()); err == nil {
+			for _, l := range resets {
+				if l.User == name {
+					links = append(links, s.linkRow(l))
+				}
+			}
+		}
+	}
+	workspaceJSON(w, http.StatusOK, map[string]any{
+		"isOwner": v.owner(),
+		"person":  s.personRow(a, len(agents), v),
+		"agents":  agents,
+		"links":   links,
+		"roles":   s.roleOptions(a.Role),
 	})
 }
 
@@ -249,7 +290,7 @@ func (s *Server) agentFormOptions(v *viewer, role, preset string) map[string]any
 	for _, m := range s.Store.Machines() {
 		switch {
 		case m.Critical && v.owner():
-			machines = append(machines, option{Value: m.Name, Label: s.t("%s (critical)", m.Name)})
+			machines = append(machines, option{Value: m.Name, Label: s.t("%s (core)", m.Name)})
 		case !m.Critical && v.Principal.Covers(m.Name):
 			machines = append(machines, option{Value: m.Name, Label: m.Name})
 		}
@@ -290,9 +331,10 @@ func (s *Server) workspaceAgents(w http.ResponseWriter, r *http.Request, v *view
 	workspaceJSON(w, http.StatusOK, out)
 }
 
-// scopePurpose says in a few words what scopes let their holder do.
-func (s *Server) scopePurpose(scopes []string) string {
-	words := []struct{ scope, word string }{
+// scopeWords name what each scope that writes, or reads more than the status, lets its holder do, in the
+// order scopePurpose lists them.
+func (s *Server) scopeWords() []struct{ scope, word string } {
+	return []struct{ scope, word string }{
 		{"machines:ssh", s.t("SSH")},
 		{"alerts:write", s.t("alerts")},
 		{"maintenance:write", s.t("maintenance")},
@@ -307,9 +349,29 @@ func (s *Server) scopePurpose(scopes []string) string {
 		{"probe:write", s.t("probe results")},
 		{"host:write", s.t("host metrics")},
 		{"heartbeat:write", s.t("heartbeats")},
+		{"sessions:read", s.t("session recordings")},
+		{"incidents:write", s.t("incident records")},
+		{"status:read", s.t("reading status")},
 	}
+}
+
+// scopeWord names one scope in a few words, or gives the scope back when it has none.
+func (s *Server) scopeWord(scope string) string {
+	for _, w := range s.scopeWords() {
+		if w.scope == scope {
+			return w.word
+		}
+	}
+	return scope
+}
+
+// scopePurpose says in a few words what scopes let their holder do.
+func (s *Server) scopePurpose(scopes []string) string {
 	var parts []string
-	for _, w := range words {
+	for _, w := range s.scopeWords() {
+		if w.scope == "sessions:read" || w.scope == "incidents:write" || w.scope == "status:read" {
+			continue // reading is what every scope gives; these name a permission on its own
+		}
 		if slices.Contains(scopes, w.scope) {
 			parts = append(parts, w.word)
 		}
@@ -412,15 +474,20 @@ func (s *Server) workspaceAgentDetail(w http.ResponseWriter, r *http.Request, v 
 	if v.owner() && v.person() {
 		out["scopes"] = s.scopeOptions(a.Wanted)
 	}
-	base := s.publicBaseURL(r)
 	out["agent"] = s.agentRow(a, s.agentActivity()[a.Name])
 	out["tokens"] = tokens
 	out["grants"] = grants
 	out["keys"] = keys
 	out["sshConfig"] = s.Bridge.SSHConfig(a.Name)
-	out["claudeCmd"] = "claude mcp add --transport http beacon " + base + "/mcp"
-	out["codexCmd"] = "codex mcp add beacon --url " + base + "/mcp"
+	out["claudeCmd"], out["codexCmd"] = mcpCommands(s.publicBaseURL(r) + "/mcp")
 	workspaceJSON(w, http.StatusOK, out)
+}
+
+// mcpCommands are the commands that add Beacon at mcpURL to Claude Code (for every project of the
+// person's) and to Codex: the same on the landing page, the MCP page and an agent's page, and in the
+// docs. Both sign in through the browser on first use.
+func mcpCommands(mcpURL string) (claude, codex string) {
+	return "claude mcp add --transport http --scope user beacon " + mcpURL, "codex mcp add beacon --url " + mcpURL
 }
 
 type wsTokenRow struct {
@@ -433,8 +500,10 @@ type wsTokenRow struct {
 	Expires    string   `json:"expires"`
 	Expired    bool     `json:"expired"`
 	Self       bool     `json:"self"`
+	Service    bool     `json:"service"` // a service's token (sends alerts, reads metrics, reports changes), not a person's
 	CanRevoke  bool     `json:"canRevoke"`
 	CanConvert bool     `json:"canConvert"`
+	RevokeCmd  string   `json:"revokeCmd"` // the command that revokes it on the host, for one the console does not
 	Presets    []option `json:"presets,omitempty"`
 }
 
@@ -448,7 +517,7 @@ func enrolment(t store.Token) bool {
 // preset no wider than them, its closest selected. Converting never widens a token.
 func (s *Server) convertPresets(t store.Token) []option {
 	closest := store.ClosestPreset(t.Scopes)
-	out := []option{{Value: store.PresetCustom, Label: s.t("Keep its scopes (custom)"), Selected: closest == store.PresetCustom}}
+	out := []option{{Value: store.PresetCustom, Label: s.t("Keep its own permissions (custom access)"), Selected: closest == store.PresetCustom}}
 	for _, p := range store.Presets {
 		if slices.ContainsFunc(store.PresetScopes(p), func(sc string) bool { return !t.Has(sc) }) {
 			continue
@@ -458,9 +527,11 @@ func (s *Server) convertPresets(t store.Token) []option {
 	return out
 }
 
-// workspaceTokens lists the tokens of their own: API tokens that are no agent's and service tokens
-// (alert senders, metrics readers, change senders). Agents' tokens are on their agents' pages; probes',
-// hosts' and heartbeats' write credentials stay out of this list and its data.
+// workspaceTokens lists the tokens of their own, in two kinds: service tokens (alert senders, metrics
+// readers, change senders), made and revoked at the host's command line, and tokens with only people's
+// scopes that no agent holds, which no role limits until each becomes an agent of a person. Agents'
+// tokens are on their agents' pages; probes', hosts' and heartbeats' reporting tokens stay out of this
+// list and its data.
 func (s *Server) workspaceTokens(w http.ResponseWriter, _ *http.Request, v *viewer) {
 	all := s.Store.Tokens()
 	sort.SliceStable(all, func(i, j int) bool { return all[i].Created.After(all[j].Created) })
@@ -472,7 +543,8 @@ func (s *Server) workspaceTokens(w http.ResponseWriter, _ *http.Request, v *view
 		}
 		row := wsTokenRow{Name: t.Name, Purpose: s.scopePurpose(t.Scopes), Scopes: append([]string{}, t.Scopes...), CreatedBy: t.CreatedBy,
 			Created: s.clock(t.Created), Expires: s.clock(t.Expires), Expired: !now.Before(t.Expires), Self: v.Token != nil && t.Name == v.Token.Name,
-			CanRevoke: bridge.Revocable(t) && v.has("machines:write"), CanConvert: store.Legacy(t) && v.owner()}
+			Service: !store.Legacy(t), CanRevoke: bridge.Revocable(t) && v.has("machines:write"), CanConvert: store.Legacy(t) && v.owner(),
+			RevokeCmd: "beacon token revoke " + t.Name}
 		if t.Has("machines:ssh") || t.Has("machines:write") {
 			row.Machines = s.accessText(t.Live(now))
 		}
@@ -487,7 +559,8 @@ func (s *Server) workspaceTokens(w http.ResponseWriter, _ *http.Request, v *view
 	})
 }
 
-// workspaceAccount is the viewer's own account: a person's profile, or the token a sign-in used.
+// workspaceAccount is the viewer's own account: a person's profile and SSH keys, or the token a
+// sign-in used.
 func (s *Server) workspaceAccount(w http.ResponseWriter, _ *http.Request, v *viewer) {
 	if !v.person() {
 		out := map[string]any{"person": false, "token": v.name(), "does": s.scopePurpose(v.Principal.Scopes)}
@@ -498,7 +571,12 @@ func (s *Server) workspaceAccount(w http.ResponseWriter, _ *http.Request, v *vie
 		return
 	}
 	a := v.Account
-	keys, _ := s.Bridge.SSHKeys(v.actor(), "")
+	keys := []wsAgentKey{}
+	if list, err := s.Bridge.SSHKeys(v.actor(), ""); err == nil {
+		for _, k := range list {
+			keys = append(keys, wsAgentKey{Fingerprint: k.Fingerprint, Comment: k.Comment, Added: s.clockOr(k.Added, "")})
+		}
+	}
 	workspaceJSON(w, http.StatusOK, map[string]any{
 		"person":      true,
 		"username":    a.Username,
@@ -508,7 +586,8 @@ func (s *Server) workspaceAccount(w http.ResponseWriter, _ *http.Request, v *vie
 		"roleHelp":    s.roleHelp(a.Role),
 		"created":     s.clock(a.Created),
 		"lastSignIn":  s.clockOr(a.LastSignIn, s.t("Never")),
-		"sshKeys":     len(keys),
+		"keys":        keys,
+		"canAddKey":   s.SSH != nil && v.has("machines:ssh"),
 		"agents":      len(s.Store.Agents(a.Username)),
 	})
 }
