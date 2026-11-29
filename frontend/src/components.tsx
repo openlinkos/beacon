@@ -413,3 +413,110 @@ export function CommandPalette({ open, onClose, navigation, homeHref, docsHref, 
     </dialog>
   )
 }
+
+// Confirm asks before an action that cannot be undone or that others feel at once: it names the action,
+// says what happens, and runs it only on the confirming button. Every destructive or irreversible action
+// in the console goes through it, so they all ask the same way.
+export type ConfirmRequest = {
+  title: string
+  consequence: string
+  confirmLabel: string
+  danger?: boolean
+  run: () => Promise<void> | void
+}
+
+export function useConfirm(t: Label): [(request: ConfirmRequest) => void, ReactNode] {
+  const [request, setRequest] = useState<ConfirmRequest | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const close = () => { if (!busy) { setRequest(null); setError('') } }
+  const dialog = (
+    <Modal open={request !== null} title={request?.title ?? ''} onClose={close}>
+      {request && (
+        <div className="confirm-body">
+          <p className="confirm-consequence">{request.consequence}</p>
+          {error && <p className="operation-error" role="alert">{error}</p>}
+          <div className="modal-actions">
+            <button type="button" className="button" onClick={close} disabled={busy}>{t('cancel')}</button>
+            <button
+              type="button"
+              className={request.danger === false ? 'button primary' : 'button danger'}
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                setError('')
+                try {
+                  await request.run()
+                  setRequest(null)
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : String(err))
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              {request.confirmLabel}
+            </button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  )
+  return [setRequest, dialog]
+}
+
+// DurationInput edits a Go duration ("720h", "30m", "0s") as a number and a unit, and gives back the
+// same string form the server stores. A value it cannot read is shown as it is, for the person to fix.
+const durationUnits: [string, number][] = [['d', 86400], ['h', 3600], ['m', 60], ['s', 1]]
+
+function parseDuration(raw: string): [number, string] | null {
+  const m = /^(\d+)(d|h|m|s)$/.exec(raw.trim())
+  if (!m) return raw.trim() === '' ? [0, 'h'] : null
+  let seconds = Number(m[1]) * (durationUnits.find(u => u[0] === m[2])?.[1] ?? 1)
+  if (m[2] === 's' && seconds === 0) return [0, 'm']
+  for (const [unit, size] of durationUnits) {
+    if (seconds % size === 0 && seconds >= size) return [seconds / size, unit]
+  }
+  seconds = Number(m[1])
+  return [seconds, m[2]]
+}
+
+export function DurationInput({ value, onChange, t, id, allowZero = true }: {
+  value: string
+  onChange: (next: string) => void
+  t: Label
+  id?: string
+  allowZero?: boolean
+}) {
+  const parsed = parseDuration(value)
+  if (!parsed) {
+    return <input id={id} className="input" value={value} onChange={e => onChange(e.target.value)} />
+  }
+  const [amount, unit] = parsed
+  const emit = (n: number, u: string) => {
+    const size = durationUnits.find(x => x[0] === u)?.[1] ?? 1
+    const seconds = Math.max(0, Math.round(n)) * size
+    // the server reads Go durations, which have no day unit
+    if (seconds % 3600 === 0 && seconds > 0) onChange(`${seconds / 3600}h`)
+    else if (seconds % 60 === 0 && seconds > 0) onChange(`${seconds / 60}m`)
+    else onChange(`${seconds}s`)
+  }
+  return (
+    <span className="duration-input">
+      <input
+        id={id}
+        className="input"
+        type="number"
+        min={allowZero ? 0 : 1}
+        value={amount}
+        onChange={e => emit(Number(e.target.value), unit)}
+      />
+      <select className="input" value={unit} onChange={e => emit(amount, e.target.value)} aria-label={t('unit')}>
+        <option value="m">{t('unitMinutes')}</option>
+        <option value="h">{t('unitHours')}</option>
+        <option value="d">{t('unitDays')}</option>
+        {unit === 's' && <option value="s">{t('unitSeconds')}</option>}
+      </select>
+    </span>
+  )
+}

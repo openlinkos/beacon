@@ -1704,12 +1704,11 @@ var zh = map[string]string{ //nolint:gosec // G101: translations, some of which 
 	"Revert version":                  "回滚",
 	"At least 24 characters":          "至少 24 个字符",
 	"Access":                          "访问",
-	"Connect":                         "接入",
 	"MCP":                             "MCP",
 	"API":                             "API",
 	"Settings":                        "设置",
 	"My account":                      "我的账号",
-	"Connect an agent":                "接入 Agent",
+	"Connect an agent":                "连接 Agent",
 
 	// access and connect
 	"%d OAuth sign-ins": "%d 个 OAuth 登录",
@@ -2007,4 +2006,10 @@ var zh = map[string]string{ //nolint:gosec // G101: translations, some of which 
 	"New sessions are refused until a person resumes access.":                                            "在有成员恢复访问之前，新会话都会被拒绝。",
 	"Beacon's public SSH address is not set yet, so here is its host key on its own. Set the address in": "Beacon 的 SSH 公开地址还没有设置，这里先只显示它的主机公钥。设置地址请前往",
 	"Probe results can't be read just now: the metrics store did not answer.":                            "暂时读不到检测结果：指标存储没有响应。",
+	"Unit":       "单位",
+	"minutes":    "分钟",
+	"hours":      "小时",
+	"days":       "天",
+	"seconds":    "秒",
+	"Interfaces": "接口",
 }

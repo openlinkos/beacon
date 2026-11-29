@@ -584,7 +584,7 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"navOperations":     s.t("Monitoring"),
 		"navInfrastructure": s.t("Infrastructure"),
 		"navIdentity":       s.t("Access"),
-		"navConnect":        s.t("Connect"),
+		"navConnect":        s.t("Interfaces"),
 		"navAdministration": s.t("Administration"),
 		"alerts":            s.t("Alerts"),
 		"incidents":         s.t("Incident history"),
@@ -1157,5 +1157,11 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"undoConfirm":             s.t("Undo the change made in version %s? The undo is recorded as a new version.", "{n}"),
 		"versionChanges":          s.t("What version %s changed", "{n}"),
 		"metricsUnavailable":      s.t("Probe results can't be read just now: the metrics store did not answer."),
+		// shared controls
+		"unit":        s.t("Unit"),
+		"unitMinutes": s.t("minutes"),
+		"unitHours":   s.t("hours"),
+		"unitDays":    s.t("days"),
+		"unitSeconds": s.t("seconds"),
 	}
 }
