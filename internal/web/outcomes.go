@@ -293,13 +293,20 @@ func (s *Server) incidentOutcome(w http.ResponseWriter, r *http.Request, v *view
 		return
 	}
 	o := result.Outcome
-	p := outcomePage{
-		shell: s.shellFor(r, v, "incident-outcomes", o.Title, crumb{Label: s.t("Incident history"), Href: consolePath("/incident-outcomes")}),
-		L:     s.outcomeLabels(), Incident: s.outcomeRow(o), Group: o.Group,
-		Audit: consolePath("/audit") + "?outcome=" + url.QueryEscape(o.ID),
-	}
+	p := s.outcomeDetail(o, v)
+	p.shell = s.shellFor(r, v, "incident-outcomes", o.Title, crumb{Label: s.t("Incident history"), Href: consolePath("/incident-outcomes")})
 	if problem := r.URL.Query().Get("error"); problem == "incident_changed" || problem == "ack_changed" {
 		p.Problem = s.t("This incident has changed. Review the alert before taking action.")
+	}
+	s.render(w, outcomeTmpl, p)
+}
+
+// outcomeDetail is one retained incident: its facts, checks, agent deliveries, participation and the
+// sessions the viewer may see.
+func (s *Server) outcomeDetail(o store.IncidentOutcome, v *viewer) outcomePage {
+	p := outcomePage{
+		L: s.outcomeLabels(), Incident: s.outcomeRow(o), Group: o.Group,
+		Audit: consolePath("/audit") + "?outcome=" + url.QueryEscape(o.ID),
 	}
 	if g, err := s.Bridge.Group(o.Group); err == nil && g.ResolvedAt != nil && g.ResolvedAt.Equal(o.Resolved) && g.StartsAt.Equal(o.Started) && o.AuditUntil.IsZero() {
 		p.Alert = link.IncidentPath(o.Group, g.Episode)
@@ -328,7 +335,7 @@ func (s *Server) incidentOutcome(w http.ResponseWriter, r *http.Request, v *view
 			}
 		}
 	}
-	s.render(w, outcomeTmpl, p)
+	return p
 }
 
 func (s *Server) participationAction(action string) string {

@@ -39,7 +39,7 @@ func statusLabelsIn(l i18n.Lang) statusLabels {
 		ActiveIncidents: i18n.T(l, "Active incidents"), Ongoing: i18n.T(l, "Ongoing"), Scheduled: i18n.T(l, "Scheduled"),
 		Past: i18n.T(l, "The last 30 days"), NoPast: i18n.T(l, "No incidents in the last 30 days."), Updates: i18n.T(l, "Updates"),
 		Operational: i18n.T(l, "Operational"), Degraded: i18n.T(l, "Partial outage"), Down: i18n.T(l, "Outage"),
-		InMaintenance: i18n.T(l, "Maintenance"), NoData: i18n.T(l, "No data"), Resolved: i18n.T(l, "Resolved"),
+		InMaintenance: i18n.T(l, "Under maintenance"), NoData: i18n.T(l, "No data"), Resolved: i18n.T(l, "Resolved"),
 		Detected: i18n.T(l, "Detected"), Acknowledged: i18n.T(l, "Investigating"), Update: i18n.T(l, "Update"),
 		ByAgent: i18n.T(l, "Agent"), ByPerson: i18n.T(l, "Person"), Affected: i18n.T(l, "Affected"),
 		Started: i18n.T(l, "Started"), Ended: i18n.T(l, "Ended"), Lasted: i18n.T(l, "Lasted"), Back: i18n.T(l, "All components"),

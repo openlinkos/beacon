@@ -154,7 +154,8 @@ export type OverviewData = {
   }
   queue: QueueItem[] | null
   notifications: Notification[] | null
-  upcoming: FeedItem[] | null
+  maintenance: FeedItem[] | null
+  expiring: FeedItem[] | null
   sessions: FeedItem[] | null
   changes: FeedItem[] | null
 }
