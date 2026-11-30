@@ -13,6 +13,7 @@ import { AccountPage } from './account'
 import { GroupsPage } from './groups'
 import { AuditPage, SignInsPage } from './logs'
 import { PeoplePage } from './people'
+import { SettingsPage } from './settings'
 import { SignInPage } from './signin'
 import { TokensPage } from './tokens'
 import { msg } from '../../lib/i18n'
@@ -82,13 +83,19 @@ export const platform: Area = {
     { path: '/sign-ins', render: () => <SignInsPage /> },
     { path: '/changes', render: legacy((l, ctx) => <ChangesView key={l.session.language + search(ctx)} query={search(ctx)} csrf={l.csrf} t={l.t} />) },
     {
-      path: '/settings',
-      render: legacy((l, ctx) => <SettingsView key={l.session.language} query={search(ctx)} csrf={l.csrf} onSessionChange={l.reload} t={l.t} />),
+      path: '/settings/:section',
+      render: legacy((l, ctx) => (
+        <SettingsPage
+          section={ctx.params.section}
+          legacy={<SettingsView key={l.session.language} query={search(ctx)} csrf={l.csrf} onSessionChange={l.reload} t={l.t} />}
+        />
+      )),
     },
     { path: '/mcp', render: legacy(l => <McpPage key={l.session.language} session={l.session} t={l.t} />) },
     { path: '/api', render: legacy(l => <ApiPage key={l.session.language} session={l.session} t={l.t} />) },
   ],
   redirects: [
+    { from: '/settings', to: '/settings/general' },
     { from: '/members', to: '/people' },
     { from: '/members/agents/:name', to: '/agents/:name' },
     { from: '/members/:name', to: '/people/:name' },
