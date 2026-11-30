@@ -78,6 +78,8 @@ type Account struct {
 	PasswordChanged time.Time `json:"password_changed,omitzero"`
 	Disabled        bool      `json:"disabled,omitempty"`
 	SSHKeys         []SSHKey  `json:"ssh_keys,omitempty"`
+	// TwoFactor is the account's second factor for signing in, if any (twofactor.go).
+	TwoFactor *TwoFactor `json:"two_factor,omitempty"`
 
 	CriticalMachines []string             `json:"critical_machines,omitempty"`
 	CriticalUntil    map[string]time.Time `json:"critical_until,omitempty"`
@@ -343,8 +345,8 @@ func owners(tx kv.Tx, except string) int {
 	return n
 }
 
-// UpdateAccount changes the account called username with change, which cannot alter its username or
-// password (SetPassword does). A change that would leave no enabled owner is refused. A role lowered or
+// UpdateAccount changes the account called username with change, which cannot alter its username,
+// password (SetPassword does) or second factor (twofactor.go). A change that would leave no enabled owner is refused. A role lowered or
 // an account disabled limits its sessions and its agents at once: they are read afresh on every request.
 func (s *Store) UpdateAccount(username string, change func(*Account) error) (Account, error) {
 	return s.updateAccount(username, change, nil)
@@ -357,7 +359,7 @@ func (s *Store) updateAccount(username string, change func(*Account) error, reco
 		if !ok {
 			return ErrNotFound
 		}
-		hash, created := a.PasswordHash, a.Created
+		hash, created, tf := a.PasswordHash, a.Created, a.TwoFactor
 		if err := change(&a); err != nil {
 			return err
 		}
@@ -368,7 +370,7 @@ func (s *Store) updateAccount(username string, change func(*Account) error, reco
 		if err != nil {
 			return err
 		}
-		a.Username, a.PasswordHash, a.Created, a.DisplayName = username, hash, created, dn
+		a.Username, a.PasswordHash, a.Created, a.DisplayName, a.TwoFactor = username, hash, created, dn, tf
 		prev, _ := getAccount(tx, username)
 		if (a.Role != "owner" || a.Disabled) && owners(tx, username) == 0 && prev.Role == "owner" && !prev.Disabled {
 			return ErrLastOwner
@@ -960,4 +962,59 @@ func (s *Store) ResetAccount(code, password string) (Account, []SSHKey, error) {
 	}
 	s.DeleteAccountSessions(a.Username, "")
 	return a, keys, nil
+}
+
+// DeleteAccount removes a person: their account with its SSH keys and second factor, their agents with
+// every credential those have (DeleteAgent), their console sessions, the links they made and the reset
+// links for them. It returns the account and the names of the agents that went. Beacon keeps an enabled
+// owner (ErrLastOwner). What they did stays on record. record gives the audit entries written with the
+// account's removal.
+func (s *Store) DeleteAccount(username string, record func(Account, []string) []AuditEntry) (Account, []string, error) {
+	a, ok := s.Account(username)
+	if !ok {
+		return Account{}, nil, ErrNotFound
+	}
+	err := s.db.View(func(tx kv.Tx) error {
+		if a.Role == "owner" && !a.Disabled && owners(tx, username) == 0 {
+			return ErrLastOwner
+		}
+		return nil
+	})
+	if err != nil {
+		return Account{}, nil, err
+	}
+	var agents []string
+	for _, ag := range s.Agents(username) {
+		if err := s.DeleteAgent(ag.Name); err != nil && !errors.Is(err, ErrNotFound) {
+			return Account{}, agents, err
+		}
+		agents = append(agents, ag.Name)
+	}
+	err = s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
+		cur, ok := getAccount(tx, username)
+		if !ok {
+			return ErrNotFound
+		}
+		if cur.Role == "owner" && !cur.Disabled && owners(tx, username) == 0 {
+			return ErrLastOwner
+		}
+		if err := deleteLinks(tx, func(l AccountLink) bool {
+			return l.Maker == "user:"+username || l.Kind == LinkReset && l.User == username
+		}); err != nil {
+			return err
+		}
+		if err := tx.Delete(bucketAccounts, []byte(username)); err != nil {
+			return err
+		}
+		a = cur
+		if record != nil {
+			return s.appendRecords(raw, record(cur, agents))
+		}
+		return nil
+	})
+	if err != nil {
+		return Account{}, agents, err
+	}
+	s.DeleteAccountSessions(username, "")
+	return a, agents, nil
 }

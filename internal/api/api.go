@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -54,7 +53,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerConfig(mux)
 	s.registerSettings(mux)
 	s.registerCredentials(mux)
-	mux.Handle("GET /api/v1/bridge", s.with("status:read", s.bridgeSummary))
 	mux.Handle("GET /api/v1/alerts", s.with("status:read", s.listAlerts))
 	mux.Handle("GET /api/v1/alerts/{id}", s.with("status:read", s.getAlert))
 	mux.Handle("POST /api/v1/alerts/{id}/ack", s.with("alerts:write", s.ackAlert))
@@ -91,6 +89,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/sessions/{id}", s.withPrincipal("sessions:read|machines:ssh", s.getSession))
 	mux.Handle("GET /api/v1/sessions/{id}/recording", s.withPrincipal("sessions:read|machines:ssh", s.getRecording))
 	s.registerToken(mux)
+	s.registerAccount(mux)
 	s.registerPeople(mux)
 	s.registerAgents(mux)
 	s.registerShareLinks(mux)
@@ -101,7 +100,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 
 // Routes lists the authenticated routes, for the test that keeps the OpenAPI description in step.
 var Routes = []string{
-	"GET /api/v1/bridge", "GET /api/v1/alerts", "GET /api/v1/alerts/{id}", "POST /api/v1/alerts/{id}/ack",
+	"GET /api/v1/alerts", "GET /api/v1/alerts/{id}", "POST /api/v1/alerts/{id}/ack",
 	"GET /api/v1/silences", "POST /api/v1/silences", "DELETE /api/v1/silences/{id}", "GET /api/v1/audit",
 	"GET /api/v1/ssh", "POST /api/v1/ssh/pause", "POST /api/v1/ssh/resume",
 	"GET /api/v1/machines", "POST /api/v1/machines", "PATCH /api/v1/machines/{name}", "DELETE /api/v1/machines/{name}", "POST /api/v1/machines/{name}/run",
@@ -215,10 +214,6 @@ func (s *Server) opError(w http.ResponseWriter, err error) {
 	}
 }
 
-func (s *Server) bridgeSummary(w http.ResponseWriter, _ *http.Request, _ bridge.Actor) {
-	writeJSON(w, http.StatusOK, s.Bridge.Summarize())
-}
-
 func (s *Server) listAlerts(w http.ResponseWriter, r *http.Request, _ bridge.Actor) {
 	state := r.URL.Query().Get("state")
 	if state != "" && state != "firing" && state != "all" {
@@ -295,38 +290,13 @@ func (s *Server) expireSilence(w http.ResponseWriter, r *http.Request, who bridg
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// audit reads the audit log: actor, action, target (the object touched), from and to (RFC 3339), limit
+// (1 to 1000, 100 by default) and offset; newest first, with the total that match.
 func (s *Server) audit(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	limit := 100
-	if v := r.URL.Query().Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 1000 {
-			writeError(w, http.StatusBadRequest, "bad_input", "limit is 1 to 1000")
-			return
-		}
-		limit = n
-	}
-	offset := 0
-	if v := r.URL.Query().Get("offset"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 0 {
-			writeError(w, http.StatusBadRequest, "bad_input", "offset is 0 or more")
-			return
-		}
-		offset = n
-	}
-	f := store.AuditFilter{Limit: limit, Offset: offset,
-		Actor:  r.URL.Query().Get("actor"),
-		Action: r.URL.Query().Get("action"),
-		Target: r.URL.Query().Get("target")}
-	for name, to := range map[string]*time.Time{"from": &f.From, "to": &f.To} {
-		if v := r.URL.Query().Get(name); v != "" {
-			t, err := time.Parse(time.RFC3339, v)
-			if err != nil {
-				writeError(w, http.StatusBadRequest, "bad_input", name+" is an RFC 3339 time")
-				return
-			}
-			*to = t
-		}
+	q := r.URL.Query()
+	f := store.AuditFilter{Limit: 100, Actor: q.Get("actor"), Action: q.Get("action"), Target: q.Get("target")}
+	if !pageParams(w, q, &f.Limit, &f.Offset) || !timeParams(w, q, &f.From, &f.To) {
+		return
 	}
 	entries, total, err := s.Bridge.AuditQuery(f)
 	if err != nil {

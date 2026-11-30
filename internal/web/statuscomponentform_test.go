@@ -13,6 +13,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/status"
+	"github.com/openlinkos/beacon/internal/store"
 )
 
 func TestConsoleStatusComponentPublication(t *testing.T) {
@@ -30,7 +31,7 @@ func TestConsoleStatusComponentPublication(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		id, session, err := e.st.CreateConsoleSession(token, time.Hour)
+		id, session, err := e.st.CreateConsoleSession(token, time.Hour, store.SessionInfo{})
 		if err != nil {
 			t.Fatal(err)
 		}

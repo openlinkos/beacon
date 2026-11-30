@@ -1,0 +1,213 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"maps"
+	"net/http"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/config"
+	"github.com/openlinkos/beacon/internal/store"
+)
+
+// The settings by section, as the console's Settings page shows them: each section is a few of the
+// settings' top-level keys and the secrets that go with them. GET /api/v1/settings/{section} reads one;
+// PATCH applies a JSON merge patch (RFC 7386) to its keys, with if_version, so that a form changes what
+// it shows and nothing else. Notification channels are not a section here: they live with monitoring.
+
+type settingsSection struct {
+	keys    []string // top-level keys of the settings
+	secrets []string // keys of config.SecretUpdates
+}
+
+// SettingsSections are the sections and the settings in each.
+var SettingsSections = map[string]settingsSection{
+	"general":  {keys: []string{"public_url", "trusted_proxies", "language", "timezone", "branding", "links", "pages", "oauth"}},
+	"security": {keys: []string{"security"}},
+	"ssh":      {keys: []string{"ssh"}, secrets: []string{"s3_access_key_id", "s3_secret_access_key"}},
+	"storage":  {keys: []string{"storage", "victoriametrics", "gateway"}, secrets: []string{"victoriametrics_password"}},
+}
+
+func init() {
+	Routes = append(Routes, "GET /api/v1/settings/{section}", "PATCH /api/v1/settings/{section}")
+}
+
+func (s *Server) registerSettingsSections(mux *http.ServeMux) {
+	mux.Handle("GET /api/v1/settings/{section}", s.withPrincipal("config:write|accounts:write", s.getSettingsSection))
+	mux.Handle("PATCH /api/v1/settings/{section}", s.withPrincipal("accounts:write", s.patchSettingsSection))
+}
+
+// SectionView is one section: the settings' version, the section's keys and values, and which of its
+// secrets are set (never their values).
+type SectionView struct {
+	Version    int64           `json:"version"`
+	Section    string          `json:"section"`
+	Settings   map[string]any  `json:"settings"`
+	Configured map[string]bool `json:"configured_secrets,omitempty"`
+}
+
+// section reads the section named in the path, answering an unknown one.
+func (s *Server) section(w http.ResponseWriter, r *http.Request, p store.Principal) (string, settingsSection, bool) {
+	if p.Agent != "" {
+		writeError(w, http.StatusForbidden, "auth.scope", "delegated agents cannot read or change system settings")
+		return "", settingsSection{}, false
+	}
+	if s.Settings == nil {
+		writeError(w, http.StatusServiceUnavailable, "settings.unavailable", "system settings are unavailable on this instance")
+		return "", settingsSection{}, false
+	}
+	name := r.PathValue("section")
+	sec, ok := SettingsSections[name]
+	if !ok {
+		names := slices.Collect(maps.Keys(SettingsSections))
+		sort.Strings(names)
+		writeError(w, http.StatusNotFound, "settings.no_section", "no settings section "+name+"; the sections are "+strings.Join(names, ", "))
+		return "", settingsSection{}, false
+	}
+	return name, sec, true
+}
+
+func sectionView(name string, sec settingsSection, view config.SettingsView) (SectionView, error) {
+	all, err := toMap(view.Settings)
+	if err != nil {
+		return SectionView{}, err
+	}
+	out := SectionView{Version: view.Version, Section: name, Settings: map[string]any{}}
+	for _, k := range sec.keys {
+		out.Settings[k] = all[k]
+	}
+	if len(sec.secrets) > 0 {
+		c := view.Configured
+		out.Configured = map[string]bool{}
+		for _, k := range sec.secrets {
+			switch k {
+			case "s3_access_key_id", "s3_secret_access_key":
+				out.Configured["s3_access_key"] = c.S3AccessKey
+			case "victoriametrics_password":
+				out.Configured[k] = c.VictoriaMetricsPassword
+			}
+		}
+	}
+	return out, nil
+}
+
+func toMap(v any) (map[string]any, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]any
+	return m, json.Unmarshal(b, &m)
+}
+
+// mergePatch applies an RFC 7386 merge patch to target.
+func mergePatch(target, patch any) any {
+	p, ok := patch.(map[string]any)
+	if !ok {
+		return patch
+	}
+	t, ok := target.(map[string]any)
+	if !ok {
+		t = map[string]any{}
+	}
+	for k, v := range p {
+		if v == nil {
+			delete(t, k)
+			continue
+		}
+		t[k] = mergePatch(t[k], v)
+	}
+	return t
+}
+
+func (s *Server) getSettingsSection(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	name, sec, ok := s.section(w, r, p)
+	if !ok {
+		return
+	}
+	out, err := sectionView(name, sec, s.Settings.View())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "settings.unavailable", "the settings cannot be read")
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// patchSettingsSection changes one section: {if_version, settings: {key: merge patch}, secrets: {key:
+// value, "" clears}, note}. Keys outside the section are refused.
+func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	name, sec, ok := s.section(w, r, p)
+	if !ok {
+		return
+	}
+	if !p.Has("config:write") {
+		writeError(w, http.StatusForbidden, "auth.scope", "changing system settings requires an owner or standalone credential with accounts:write and config:write")
+		return
+	}
+	var in struct {
+		IfVersion int64             `json:"if_version"`
+		Settings  map[string]any    `json:"settings"`
+		Secrets   map[string]string `json:"secrets"`
+		Note      string            `json:"note"`
+	}
+	if !readBody(w, r, &in, 256<<10) {
+		return
+	}
+	for k := range in.Settings {
+		if !slices.Contains(sec.keys, k) {
+			writeError(w, http.StatusBadRequest, "settings.not_in_section", k+" is not in the "+name+" section")
+			return
+		}
+	}
+	for k := range in.Secrets {
+		if !slices.Contains(sec.secrets, k) {
+			writeError(w, http.StatusBadRequest, "settings.not_in_section", "the secret "+k+" is not in the "+name+" section")
+			return
+		}
+	}
+	view := s.Settings.View()
+	all, err := toMap(view.Settings)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "settings.unavailable", "the settings cannot be read")
+		return
+	}
+	for k, v := range in.Settings {
+		all[k] = mergePatch(all[k], v)
+	}
+	b, _ := json.Marshal(all)
+	var cfg config.Config
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "settings.invalid", err.Error())
+		return
+	}
+	upd := config.SettingsInput{IfVersion: in.IfVersion, Settings: &cfg, Note: in.Note}
+	if len(in.Secrets) > 0 {
+		var su config.SecretUpdates
+		sb, _ := json.Marshal(in.Secrets)
+		if err := json.Unmarshal(sb, &su); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+			return
+		}
+		upd.Secrets = &su
+	}
+	who := bridge.ActorOf(p, "api")
+	_, after, err := s.Settings.Update(r.Context(), who.Name, "api", upd)
+	switch {
+	case err == nil:
+		if s.Bridge != nil {
+			s.Bridge.AnnounceSettingsChange(r.Context(), who, after.Version)
+		}
+		out, _ := sectionView(name, sec, after)
+		writeJSON(w, http.StatusOK, out)
+	case errors.Is(err, config.ErrSettingsConflict):
+		writeError(w, http.StatusConflict, "settings.conflict", err.Error())
+	case errors.Is(err, store.ErrUnrecorded):
+		writeError(w, http.StatusServiceUnavailable, "audit.not_recorded", err.Error())
+	default:
+		writeError(w, http.StatusUnprocessableEntity, "settings.invalid", err.Error())
+	}
+}

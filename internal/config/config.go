@@ -47,6 +47,7 @@ type Config struct {
 	Branding        Branding        `json:"branding"`
 	Credentials     Credentials     `json:"credentials"`
 	OAuth           OAuth           `json:"oauth"`
+	Security        Security        `json:"security"`
 
 	Feishu              Feishu              `json:"feishu"`
 	NotificationWebhook NotificationWebhook `json:"notification_webhook"`
@@ -407,6 +408,7 @@ func (c *Config) defaults(sec Secrets) {
 	if c.Pages.LinkTTL == 0 {
 		c.Pages.LinkTTL = Duration(30 * 24 * time.Hour)
 	}
+	c.Security.defaults()
 	c.agentDefaults()
 	if c.Escalation == nil {
 		ch := "none"
@@ -670,6 +672,7 @@ func (c *Config) validate() error {
 	if ttl := c.Pages.LinkTTL.D(); ttl < time.Hour || ttl > 366*24*time.Hour {
 		bad("pages.link_ttl must be between 1h and 366 days (8784h)")
 	}
+	errs = append(errs, c.Security.validate()...)
 	errs = append(errs, c.validateAgents()...)
 	return errors.Join(errs...)
 }

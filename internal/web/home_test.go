@@ -9,6 +9,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
 
@@ -22,7 +23,7 @@ func (e *statusEnv) signedInCookie() map[string]string {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	id, _, err := e.st.CreateConsoleSession(tok, time.Hour)
+	id, _, err := e.st.CreateConsoleSession(tok, time.Hour, store.SessionInfo{})
 	if err != nil {
 		e.t.Fatal(err)
 	}

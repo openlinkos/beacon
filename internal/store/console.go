@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/kv"
@@ -23,7 +24,9 @@ var bucketConsole = []byte("console_sessions")
 // is what the account's role allows, read afresh each time, and disabling the account ends it. Or Token
 // and TokenCreated name the token it is bound to (signing in with a token): the session lasts while that
 // very token does (a token revoked, or replaced by another of the same name, ends it), and may do what
-// the token may. CSRF is the secret every form of the session carries.
+// the token may. CSRF is the secret every form of the session carries. Address, UserAgent and Method
+// say where it signed in from and how; LastSeen when it was last used (to the minute); Confirmed when the
+// person last entered their password again for a sensitive action (ConfirmConsoleSession).
 type ConsoleSession struct {
 	Hash         string    `json:"hash"`
 	User         string    `json:"user,omitempty"`
@@ -32,6 +35,29 @@ type ConsoleSession struct {
 	Created      time.Time `json:"created"`
 	Expires      time.Time `json:"expires"`
 	CSRF         string    `json:"csrf"`
+	Address      string    `json:"address,omitempty"`
+	UserAgent    string    `json:"user_agent,omitempty"`
+	Method       string    `json:"method,omitempty"`
+	LastSeen     time.Time `json:"last_seen,omitzero"`
+	Confirmed    time.Time `json:"confirmed,omitzero"`
+}
+
+// ID names a session without its secret: the start of its hash, for listing and ending it.
+func (c ConsoleSession) ID() string {
+	if len(c.Hash) < 16 {
+		return c.Hash
+	}
+	return c.Hash[:16]
+}
+
+// ConfirmedWithin reports whether the person entered their password again within d of now.
+func (c ConsoleSession) ConfirmedWithin(now time.Time, d time.Duration) bool {
+	return !c.Confirmed.IsZero() && now.Sub(c.Confirmed) < d
+}
+
+// SessionInfo is where and how a sign-in came: the client's address, its user agent, the method.
+type SessionInfo struct {
+	Address, UserAgent, Method string
 }
 
 // ErrNoSession means the console session is unknown or has ended.
@@ -54,13 +80,16 @@ func hashSession(id string) string {
 // CreateConsoleSession signs t in to the console for ttl, or until t expires if that comes first, and
 // returns the session's id, which is not stored and goes into the person's cookie. Sessions that ended
 // are forgotten on the way.
-func (s *Store) CreateConsoleSession(t Token, ttl time.Duration) (string, ConsoleSession, error) {
-	return s.createConsoleSession(ConsoleSession{Token: t.Name, TokenCreated: t.Created}, ttl, t.Expires)
+func (s *Store) CreateConsoleSession(t Token, ttl time.Duration, info SessionInfo) (string, ConsoleSession, error) {
+	return s.createConsoleSession(ConsoleSession{Token: t.Name, TokenCreated: t.Created, Address: info.Address,
+		UserAgent: clip(info.UserAgent, 256), Method: MethodToken}, ttl, t.Expires)
 }
 
-// CreateAccountSession signs the account in to the console for ttl.
-func (s *Store) CreateAccountSession(a Account, ttl time.Duration) (string, ConsoleSession, error) {
-	return s.createConsoleSession(ConsoleSession{User: a.Username}, ttl, time.Time{})
+// CreateAccountSession signs the account in to the console for ttl. A sign-in counts as a confirmation
+// of the password (ConfirmedWithin) from its start.
+func (s *Store) CreateAccountSession(a Account, ttl time.Duration, info SessionInfo) (string, ConsoleSession, error) {
+	return s.createConsoleSession(ConsoleSession{User: a.Username, Address: info.Address, UserAgent: clip(info.UserAgent, 256),
+		Method: info.Method, Confirmed: s.now().UTC()}, ttl, time.Time{})
 }
 
 func (s *Store) createConsoleSession(cs ConsoleSession, ttl time.Duration, until time.Time) (string, ConsoleSession, error) {
@@ -73,7 +102,7 @@ func (s *Store) createConsoleSession(cs ConsoleSession, ttl time.Duration, until
 		return "", ConsoleSession{}, err
 	}
 	now := s.now().UTC()
-	cs.Hash, cs.Created, cs.Expires, cs.CSRF = hashSession(id), now, now.Add(ttl), csrf
+	cs.Hash, cs.Created, cs.Expires, cs.CSRF, cs.LastSeen = hashSession(id), now, now.Add(ttl), csrf, now
 	if !until.IsZero() && until.Before(cs.Expires) {
 		cs.Expires = until.UTC()
 	}
@@ -112,6 +141,85 @@ func (s *Store) ConsoleSessionByID(id string) (ConsoleSession, error) {
 	}
 	return cs, nil
 }
+
+// touchEvery is how often a session's LastSeen is written: once a minute at most.
+const touchEvery = time.Minute
+
+// TouchConsoleSession notes that the session whose id this is was used now, at most once a minute.
+func (s *Store) TouchConsoleSession(cs ConsoleSession) {
+	now := s.now().UTC()
+	if now.Sub(cs.LastSeen) < touchEvery {
+		return
+	}
+	s.changeSession(cs.Hash, func(x *ConsoleSession) { x.LastSeen = now })
+}
+
+// ConfirmConsoleSession notes that the person of the session whose id this is entered their password
+// (and code) again now, for sensitive actions that ask for a recent sign-in.
+func (s *Store) ConfirmConsoleSession(id string) (ConsoleSession, error) {
+	var out ConsoleSession
+	ok := s.changeSession(hashSession(id), func(x *ConsoleSession) { x.Confirmed = s.now().UTC(); out = *x })
+	if !ok {
+		return ConsoleSession{}, ErrNoSession
+	}
+	return out, nil
+}
+
+// changeSession changes the stored session with this hash, if it is there.
+func (s *Store) changeSession(hash string, change func(*ConsoleSession)) bool {
+	found := false
+	_ = s.db.Update(func(tx kv.Tx) error {
+		v := tx.Get(bucketConsole, []byte(hash))
+		var x ConsoleSession
+		if v == nil {
+			return nil
+		}
+		if err := json.Unmarshal(v, &x); err != nil {
+			return err
+		}
+		change(&x)
+		found = true
+		b, err := json.Marshal(x)
+		if err != nil {
+			return err
+		}
+		return tx.Put(bucketConsole, []byte(hash), b)
+	})
+	return found
+}
+
+// AccountSessions lists the account's console sessions that have not ended, the newest first.
+func (s *Store) AccountSessions(username string) []ConsoleSession {
+	var out []ConsoleSession
+	now := s.now()
+	_ = s.db.View(func(tx kv.Tx) error {
+		tx.Range(bucketConsole, kv.Range{}, func(_, v []byte) bool {
+			var x ConsoleSession
+			if json.Unmarshal(v, &x) == nil && x.User == username && now.Before(x.Expires) {
+				out = append(out, x)
+			}
+			return true
+		})
+		return nil
+	})
+	slices.SortFunc(out, func(a, b ConsoleSession) int { return b.Created.Compare(a.Created) })
+	return out
+}
+
+// EndAccountSession ends one of the account's sessions, by its ID (ConsoleSession.ID).
+func (s *Store) EndAccountSession(username, id string) error {
+	n := 0
+	if len(id) == 16 {
+		n = s.deleteSessions(func(x ConsoleSession) bool { return x.User == username && x.ID() == id })
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SessionHash is the stored hash of a session id, for telling the current session among the others.
+func SessionHash(id string) string { return hashSession(id) }
 
 // DeleteConsoleSession ends the session whose id this is; an unknown one is no error.
 func (s *Store) DeleteConsoleSession(id string) error {

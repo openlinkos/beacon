@@ -29,7 +29,7 @@ func TestMCPTeamCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner, _ := e.Store.AccountPrincipal("alice")
-	sessionID, _, err := e.Store.CreateAccountSession(account, time.Hour)
+	sessionID, _, err := e.Store.CreateAccountSession(account, time.Hour, store.SessionInfo{})
 	if err != nil {
 		t.Fatal(err)
 	}
