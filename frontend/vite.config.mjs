@@ -6,10 +6,10 @@ export default defineConfig({
   base: '/workspace/',
   server: {
     host: 'localhost',
-    proxy: { '/console': { target: backend }, '/static': { target: backend } },
+    proxy: { '/console': { target: backend }, '/api': { target: backend }, '/static': { target: backend } },
   },
   preview: {
     host: 'localhost',
-    proxy: { '/console': { target: backend }, '/static': { target: backend } },
+    proxy: { '/console': { target: backend }, '/api': { target: backend }, '/static': { target: backend } },
   },
 })

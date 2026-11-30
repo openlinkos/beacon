@@ -183,7 +183,15 @@ func (s *Server) catalogue(w http.ResponseWriter, r *http.Request) {
 	}
 	answer, cached := catalogues.Load(lang)
 	if !cached {
-		body, err := json.Marshal(map[string]any{"language": lang, "entries": i18n.Catalogue(lang)})
+		type language struct {
+			Code string `json:"code"`
+			Name string `json:"name"` // in that language, as a menu of languages shows it
+		}
+		var languages []language
+		for _, l := range i18n.Langs {
+			languages = append(languages, language{Code: string(l), Name: l.Name()})
+		}
+		body, err := json.Marshal(map[string]any{"language": lang, "entries": i18n.Catalogue(lang), "languages": languages})
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "upstream", "the catalogue cannot be encoded")
 			return
