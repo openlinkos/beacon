@@ -8,7 +8,7 @@ import { Alerts, IncidentDetailView, IncidentsView, SilencesView } from './alert
 import { ApiPage, McpPage } from './capabilities-page'
 import { CommandPalette, PageHeading, Signal, useDetailCrumb } from './components'
 import { BeaconMark, Icon } from './icons'
-import { AccountView, AgentDetailView, AgentsView, CredentialsView, PeopleView, PersonView, TokensView } from './identity-view'
+import { AccountView, AgentDetailView, AgentsView, PeopleView, PersonView, TokensView } from './identity-view'
 import { Incident } from './incident'
 import { MachineDetailView, MachinesView, SessionDetailView, SessionsView } from './machines-view'
 import { LocationsView, MonitorDetailView, MonitorsView } from './monitoring-view'
@@ -28,7 +28,7 @@ const publicFallbackLabels: Record<string, string> = {
   loading: 'Loading...',
   backHome: 'Beacon home',
   signInHeadline: 'Operations infrastructure for people and AI agents',
-  signInTagline: 'Monitoring from many locations, an SSH channel, credential custody and a full audit log.',
+  signInTagline: 'Monitoring from many locations, an SSH channel, a password vault and a full audit log.',
   highlightProbe: 'Multi-location probing',
   highlightSSH: '5-min SSH certificates',
   highlightMCP: 'Native MCP + OAuth 2.1',
@@ -316,7 +316,6 @@ function renderWorkspaceRoute(
   }
   if (route === 'tokens') return <TokensView key={session.language} csrf={session.csrf} t={t} />
   if (route === 'account') return <AccountView key={session.language} csrf={session.csrf} onSessionChange={onSessionChange} t={t} />
-  if (route === 'credentials') return <CredentialsView key={session.language} csrf={session.csrf} t={t} />
   if (route === 'audit') return <AuditView key={session.language + search} query={search} t={t} />
   if (route === 'changes') return <ChangesView key={session.language + search} query={search} csrf={session.csrf} t={t} />
   if (route === 'settings') {
@@ -375,7 +374,6 @@ function legacyTarget(route: string, url: URL): string {
   }
   const tabs: Record<string, Record<string, string>> = {
     members: { tokens: '/workspace/tokens', mcp: '/workspace/mcp', account: '/workspace/account', members: '/workspace/members', agents: '/workspace/agents' },
-    credentials: { vault: '/workspace/credentials', history: '/workspace/credentials' },
     alerts: { history: '/workspace/incidents', silences: '/workspace/silences' },
     'status-pages': { maintenance: '/workspace/maintenance' },
     audit: { changes: '/workspace/changes', versions: '/workspace/changes#versions' },

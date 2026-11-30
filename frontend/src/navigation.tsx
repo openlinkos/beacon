@@ -45,7 +45,7 @@ export function workspaceHref(href: string): string {
   if (href.startsWith('/console/sessions/') && !href.includes('/recording')) {
     return '/workspace/' + href.slice('/console/'.length)
   }
-  if (/^\/console\/(?:sign-in|setup|join|reset|alerts|machines|monitors|sessions|status-pages|credentials|audit)(?:[/?#]|$)/.test(href)) {
+  if (/^\/console\/(?:sign-in|setup|join|reset|alerts|machines|monitors|sessions|status-pages|audit)(?:[/?#]|$)/.test(href)) {
     return base + href.slice('/console/'.length)
   }
   return href

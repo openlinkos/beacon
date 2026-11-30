@@ -1,0 +1,448 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vault"
+)
+
+// The vault's routes (vault.Service): people with their console session, agents with a token or an
+// OAuth grant holding secrets:use; the service checks who may do what. A Send's access is public.
+
+type vaultHandler func(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service)
+
+type vaultRoute struct {
+	pattern string
+	h       vaultHandler
+}
+
+const vaultPath = "/api/v1/vault"
+
+var vaultRoutes = []vaultRoute{
+	{"GET " + vaultPath, vaultStatus},
+	{"POST " + vaultPath + "/verify", vaultVerify},
+	{"GET " + vaultPath + "/items", vaultListItems},
+	{"POST " + vaultPath + "/items", vaultCreateItem},
+	{"GET " + vaultPath + "/items/{id}", vaultGetItem},
+	{"PATCH " + vaultPath + "/items/{id}", vaultUpdateItem},
+	{"DELETE " + vaultPath + "/items/{id}", vaultTrashItem},
+	{"POST " + vaultPath + "/items/{id}/restore", vaultRestoreItem},
+	{"POST " + vaultPath + "/items/{id}/purge", vaultPurgeItem},
+	{"POST " + vaultPath + "/items/{id}/reveal", vaultRevealItem},
+	{"POST " + vaultPath + "/items/{id}/totp", vaultItemTOTP},
+	{"GET " + vaultPath + "/items/{id}/history", vaultItemHistory},
+	{"POST " + vaultPath + "/items/{id}/use", vaultUseItem},
+	{"GET " + vaultPath + "/folders", vaultFolders},
+	{"POST " + vaultPath + "/folders", vaultCreateFolder},
+	{"PATCH " + vaultPath + "/folders/{id}", vaultRenameFolder},
+	{"DELETE " + vaultPath + "/folders/{id}", vaultDeleteFolder},
+	{"GET " + vaultPath + "/collections", vaultCollections},
+	{"POST " + vaultPath + "/collections", vaultCreateCollection},
+	{"GET " + vaultPath + "/collections/{id}", vaultCollection},
+	{"PATCH " + vaultPath + "/collections/{id}", vaultUpdateCollection},
+	{"DELETE " + vaultPath + "/collections/{id}", vaultDeleteCollection},
+	{"GET " + vaultPath + "/grants", vaultGrants},
+	{"POST " + vaultPath + "/grants", vaultCreateGrant},
+	{"DELETE " + vaultPath + "/grants/{id}", vaultRevokeGrant},
+	{"POST " + vaultPath + "/generate", vaultGenerate},
+	{"GET " + vaultPath + "/sends", vaultSends},
+	{"POST " + vaultPath + "/sends", vaultCreateSend},
+	{"PATCH " + vaultPath + "/sends/{id}", vaultUpdateSend},
+	{"DELETE " + vaultPath + "/sends/{id}", vaultDeleteSend},
+	{"POST " + vaultPath + "/import/preview", vaultImportPreview},
+	{"POST " + vaultPath + "/import", vaultImport},
+	{"POST " + vaultPath + "/export", vaultExport},
+	{"GET " + vaultPath + "/reports", vaultReports},
+}
+
+// vaultPublicRoute is the one route without a credential: a Send's recipient opening its link.
+const vaultPublicRoute = "POST " + vaultPath + "/sends/{id}/access"
+
+func init() {
+	Routes = append(Routes, vaultPublicRoute)
+	for _, rt := range vaultRoutes {
+		Routes = append(Routes, rt.pattern)
+	}
+}
+
+func (s *Server) registerVault(mux *http.ServeMux) {
+	if s.Vault == nil && !s.VaultConfigured {
+		return
+	}
+	for _, rt := range vaultRoutes {
+		mux.Handle(rt.pattern, s.withPrincipal("", s.vaultHandle(rt.h)))
+	}
+	mux.HandleFunc(vaultPublicRoute, s.accessSend)
+}
+
+func (s *Server) vaultHandle(h vaultHandler) func(http.ResponseWriter, *http.Request, store.Principal) {
+	return func(w http.ResponseWriter, r *http.Request, p store.Principal) {
+		if s.Vault == nil {
+			vaultError(w, vault.ErrState)
+			return
+		}
+		h(w, r, p, s.Vault)
+	}
+}
+
+func vaultError(w http.ResponseWriter, err error) {
+	type answer struct {
+		status int
+		code   string
+	}
+	for target, a := range map[error]answer{
+		vault.ErrNotFound:          {http.StatusNotFound, "vault.not_found"},
+		vault.ErrDenied:            {http.StatusForbidden, "vault.denied"},
+		vault.ErrConflict:          {http.StatusConflict, "vault.conflict"},
+		vault.ErrReauth:            {http.StatusForbidden, "vault.reauth_required"},
+		vault.ErrPassword:          {http.StatusForbidden, "vault.password_wrong"},
+		vault.ErrRateLimited:       {http.StatusTooManyRequests, "vault.rate_limited"},
+		vault.ErrNotEmpty:          {http.StatusConflict, "vault.collection_not_empty"},
+		vault.ErrExposedOff:        {http.StatusConflict, "vault.exposed_check_off"},
+		vault.ErrUpstream:          {http.StatusBadGateway, "vault.upstream"},
+		vault.ErrAnchorPending:     {http.StatusServiceUnavailable, "vault.anchor_pending"},
+		vault.ErrSendGone:          {http.StatusNotFound, "send.not_found"},
+		vault.ErrSendPassword:      {http.StatusUnauthorized, "send.password_required"},
+		vault.ErrSendWrongPassword: {http.StatusForbidden, "send.password_wrong"},
+	} {
+		if errors.Is(err, target) {
+			writeError(w, a.status, a.code, target.Error())
+			return
+		}
+	}
+	if errors.Is(err, vault.ErrInput) {
+		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+		return
+	}
+	writeError(w, http.StatusServiceUnavailable, "vault.unavailable", vault.ErrState.Error())
+}
+
+func vaultAnswer(w http.ResponseWriter, code int, v any, err error) {
+	if err != nil {
+		vaultError(w, err)
+		return
+	}
+	if v == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, code, v)
+}
+
+// readBig is readJSON for the vault's larger bodies (an import file).
+func readBig(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		writeError(w, http.StatusUnsupportedMediaType, "bad_input", "send JSON (Content-Type: application/json)")
+		return false
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, limit))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_input", "the body is not valid JSON for this request: "+err.Error())
+		return false
+	}
+	return true
+}
+
+// readOptional reads a body that may be empty.
+func readOptional(w http.ResponseWriter, r *http.Request, v any) bool {
+	if r.ContentLength == 0 {
+		return true
+	}
+	return readJSON(w, r, v)
+}
+
+func vaultStatus(w http.ResponseWriter, _ *http.Request, p store.Principal, v *vault.Service) {
+	until := v.VerifiedUntil(p)
+	out := map[string]any{
+		"available":             true,
+		"recent_window_seconds": int(vault.RecentWindow / time.Second),
+		"exposed_check":         v.ExposedCheckOn(),
+		"import_formats":        vault.ImportFormats,
+		"types":                 vault.Types,
+		"permissions":           vault.Permissions,
+	}
+	if !until.IsZero() {
+		out["verified_until"] = until
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func vaultVerify(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in struct {
+		Password string `json:"password"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	until, err := v.Verify(p, in.Password)
+	vaultAnswer(w, http.StatusOK, map[string]any{"verified_until": until}, err)
+}
+
+func vaultListItems(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	q := r.URL.Query()
+	f := vault.Filter{Type: q.Get("type"), Folder: q.Get("folder"), Collection: q.Get("collection"), Search: q.Get("search"),
+		Favourite: q.Get("favourite") == "true", Trash: q.Get("trash") == "true"}
+	items, err := v.List(p, f)
+	vaultAnswer(w, http.StatusOK, map[string]any{"items": items}, err)
+}
+
+func vaultCreateItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.ItemInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	it, err := v.CreateItem(r.Context(), p, "api", in)
+	vaultAnswer(w, http.StatusCreated, it, err)
+}
+
+func vaultGetItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	it, err := v.Get(p, r.PathValue("id"))
+	vaultAnswer(w, http.StatusOK, it, err)
+}
+
+func vaultUpdateItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.ItemInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	it, err := v.UpdateItem(r.Context(), p, "api", r.PathValue("id"), in)
+	vaultAnswer(w, http.StatusOK, it, err)
+}
+
+func vaultTrashItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	it, err := v.Trash(r.Context(), p, "api", r.PathValue("id"))
+	vaultAnswer(w, http.StatusOK, it, err)
+}
+
+func vaultRestoreItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	it, err := v.Restore(r.Context(), p, "api", r.PathValue("id"))
+	vaultAnswer(w, http.StatusOK, it, err)
+}
+
+func vaultPurgeItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	vaultAnswer(w, http.StatusNoContent, nil, v.Purge(r.Context(), p, "api", r.PathValue("id")))
+}
+
+func vaultRevealItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.RevealInput
+	if !readOptional(w, r, &in) {
+		return
+	}
+	it, err := v.Reveal(r.Context(), p, "api", r.PathValue("id"), in)
+	vaultAnswer(w, http.StatusOK, it, err)
+}
+
+func vaultItemTOTP(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in struct {
+		Password string `json:"password,omitempty"`
+	}
+	if !readOptional(w, r, &in) {
+		return
+	}
+	code, err := v.ItemTOTP(r.Context(), p, "api", r.PathValue("id"), in.Password)
+	vaultAnswer(w, http.StatusOK, code, err)
+}
+
+func vaultItemHistory(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	hist, err := v.History(p, r.PathValue("id"), limit)
+	vaultAnswer(w, http.StatusOK, map[string]any{"activity": hist}, err)
+}
+
+func vaultUseItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.UseInput
+	if !readOptional(w, r, &in) {
+		return
+	}
+	res, err := v.Use(r.Context(), p, "api", r.PathValue("id"), in)
+	vaultAnswer(w, http.StatusOK, res, err)
+}
+
+func vaultFolders(w http.ResponseWriter, _ *http.Request, p store.Principal, v *vault.Service) {
+	fs, err := v.Folders(p)
+	vaultAnswer(w, http.StatusOK, map[string]any{"folders": fs}, err)
+}
+
+type folderBody struct {
+	Name string `json:"name"`
+}
+
+func vaultCreateFolder(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in folderBody
+	if !readJSON(w, r, &in) {
+		return
+	}
+	f, err := v.CreateFolder(r.Context(), p, "api", in.Name)
+	vaultAnswer(w, http.StatusCreated, f, err)
+}
+
+func vaultRenameFolder(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in folderBody
+	if !readJSON(w, r, &in) {
+		return
+	}
+	f, err := v.RenameFolder(r.Context(), p, "api", r.PathValue("id"), in.Name)
+	vaultAnswer(w, http.StatusOK, f, err)
+}
+
+func vaultDeleteFolder(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	vaultAnswer(w, http.StatusNoContent, nil, v.DeleteFolder(r.Context(), p, "api", r.PathValue("id")))
+}
+
+func vaultCollections(w http.ResponseWriter, _ *http.Request, p store.Principal, v *vault.Service) {
+	cs, err := v.Collections(p)
+	vaultAnswer(w, http.StatusOK, map[string]any{"collections": cs}, err)
+}
+
+func vaultCreateCollection(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.CollectionInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	c, err := v.CreateCollection(r.Context(), p, "api", in)
+	vaultAnswer(w, http.StatusCreated, c, err)
+}
+
+func vaultCollection(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	c, err := v.Collection(p, r.PathValue("id"))
+	vaultAnswer(w, http.StatusOK, c, err)
+}
+
+func vaultUpdateCollection(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.CollectionInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	c, err := v.UpdateCollection(r.Context(), p, "api", r.PathValue("id"), in)
+	vaultAnswer(w, http.StatusOK, c, err)
+}
+
+func vaultDeleteCollection(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	vaultAnswer(w, http.StatusNoContent, nil, v.DeleteCollection(r.Context(), p, "api", r.PathValue("id")))
+}
+
+func vaultGrants(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	q := r.URL.Query()
+	gs, err := v.Grants(p, vault.GrantFilter{Item: q.Get("item"), Collection: q.Get("collection"), Agent: q.Get("agent")})
+	vaultAnswer(w, http.StatusOK, map[string]any{"grants": gs}, err)
+}
+
+func vaultCreateGrant(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.GrantInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	g, err := v.CreateGrant(r.Context(), p, "api", in)
+	vaultAnswer(w, http.StatusCreated, g, err)
+}
+
+func vaultRevokeGrant(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	vaultAnswer(w, http.StatusNoContent, nil, v.RevokeGrant(r.Context(), p, "api", r.PathValue("id")))
+}
+
+func vaultGenerate(w http.ResponseWriter, r *http.Request, _ store.Principal, _ *vault.Service) {
+	var in vault.GeneratorInput
+	if !readOptional(w, r, &in) {
+		return
+	}
+	g, err := vault.Generate(in)
+	vaultAnswer(w, http.StatusOK, g, err)
+}
+
+func vaultSends(w http.ResponseWriter, _ *http.Request, p store.Principal, v *vault.Service) {
+	ss, err := v.Sends(p)
+	vaultAnswer(w, http.StatusOK, map[string]any{"sends": ss}, err)
+}
+
+func vaultCreateSend(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.SendInput
+	if !readBig(w, r, &in, 128<<10) {
+		return
+	}
+	snd, err := v.CreateSend(r.Context(), p, "api", in)
+	vaultAnswer(w, http.StatusCreated, snd, err)
+}
+
+func vaultUpdateSend(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.SendInput
+	if !readBig(w, r, &in, 128<<10) {
+		return
+	}
+	snd, err := v.UpdateSend(r.Context(), p, "api", r.PathValue("id"), in)
+	vaultAnswer(w, http.StatusOK, snd, err)
+}
+
+func vaultDeleteSend(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	vaultAnswer(w, http.StatusNoContent, nil, v.DeleteSend(r.Context(), p, "api", r.PathValue("id")))
+}
+
+// accessSend answers a Send's recipient, with no credential: the link is the key.
+func (s *Server) accessSend(w http.ResponseWriter, r *http.Request) {
+	if s.Vault == nil {
+		vaultError(w, vault.ErrState)
+		return
+	}
+	var in struct {
+		Password string `json:"password,omitempty"`
+	}
+	if !readOptional(w, r, &in) {
+		return
+	}
+	from := r.RemoteAddr
+	if s.Auth != nil && s.Auth.IP != nil {
+		client, _ := s.Auth.IP.ClientIP(r)
+		from = client.String()
+	}
+	out, err := s.Vault.AccessSend(r.Context(), r.PathValue("id"), in.Password, from)
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	vaultAnswer(w, http.StatusOK, out, err)
+}
+
+func vaultImportPreview(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	vaultImportWith(w, r, p, v, true)
+}
+
+func vaultImport(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	vaultImportWith(w, r, p, v, false)
+}
+
+func vaultImportWith(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service, preview bool) {
+	var in vault.ImportInput
+	if !readBig(w, r, &in, 3*vault.MaxImport/2) {
+		return
+	}
+	out, err := v.Import(r.Context(), p, "api", in, preview)
+	vaultAnswer(w, http.StatusOK, out, err)
+}
+
+func vaultExport(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.ExportInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	out, err := v.Export(r.Context(), p, "api", in)
+	vaultAnswer(w, http.StatusOK, out, err)
+}
+
+func vaultReports(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	q := r.URL.Query()
+	in := vault.ReportInput{Exposed: q.Get("exposed") == "true"}
+	if d := q.Get("old_days"); d != "" {
+		n, err := strconv.Atoi(d)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_input", "old_days is a number of days")
+			return
+		}
+		in.OldDays = n
+	}
+	out, err := v.Reports(r.Context(), p, "api", in)
+	vaultAnswer(w, http.StatusOK, out, err)
+}

@@ -60,6 +60,7 @@ import (
 	"github.com/openlinkos/beacon/internal/server"
 	"github.com/openlinkos/beacon/internal/status"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vault"
 	"github.com/openlinkos/beacon/internal/version"
 	"github.com/openlinkos/beacon/internal/vm"
 	"github.com/openlinkos/beacon/internal/web"
@@ -456,55 +457,56 @@ func serve(args []string, stderr io.Writer) int {
 	}
 	pagesOut := status.New(sdeps)
 
-	var credentials *secrets.Service
+	var vlt *vault.Service
 	if !boot.HAEnabled {
-		vaultDeps := secrets.Deps{
+		vaultDeps := vault.Deps{
 			Store:        st,
 			AnchorDir:    filepath.Join(boot.DataDir, "team-credentials"),
 			AllowedHosts: cfg.Credentials.AllowedHosts,
+			ExposedCheck: cfg.Credentials.ExposedPasswordCheck,
 			Lang:         lang,
 			Log:          log,
 		}
 		if bot != nil {
 			vaultDeps.Bot = bot
 		}
-		credentials, err = secrets.Open(masterKey, vaultDeps)
+		vlt, err = vault.Open(masterKey, vaultDeps)
 		if err != nil {
-			log.Error("credential custody is unavailable", "err", err)
+			log.Error("the vault is unavailable", "err", err)
 		}
 	}
 
 	apiSrv := &api.Server{
-		Bridge:                br,
-		SSH:                   gate,
-		SSHAddress:            cfg.SSH.PublicAddress,
-		Auth:                  auth,
-		Log:                   log,
-		Config:                cdb,
-		Settings:              mgr,
-		Status:                pagesOut,
-		Credentials:           credentials,
-		CredentialsConfigured: !boot.HAEnabled,
+		Bridge:          br,
+		SSH:             gate,
+		SSHAddress:      cfg.SSH.PublicAddress,
+		Auth:            auth,
+		Log:             log,
+		Config:          cdb,
+		Settings:        mgr,
+		Status:          pagesOut,
+		Vault:           vlt,
+		VaultConfigured: !boot.HAEnabled,
 	}
 	webSrv := &web.Server{
-		Bridge:                br,
-		SSH:                   gate,
-		Auth:                  auth,
-		Pages:                 pages,
-		Lang:                  lang,
-		Location:              cfg.Location,
-		Log:                   log,
-		Store:                 st,
-		Config:                cdb,
-		Settings:              mgr,
-		Hooks:                 cfg.Agents,
-		Version:               version.Version,
-		Status:                pagesOut,
-		Branding:              cfg.Branding,
-		OAuth:                 oa,
-		Credentials:           credentials,
-		CredentialsConfigured: !boot.HAEnabled,
-		DefaultWorkspace:      true,
+		Bridge:           br,
+		SSH:              gate,
+		Auth:             auth,
+		Pages:            pages,
+		Lang:             lang,
+		Location:         cfg.Location,
+		Log:              log,
+		Store:            st,
+		Config:           cdb,
+		Settings:         mgr,
+		Hooks:            cfg.Agents,
+		Version:          version.Version,
+		Status:           pagesOut,
+		Branding:         cfg.Branding,
+		OAuth:            oa,
+		Vault:            vlt,
+		VaultConfigured:  !boot.HAEnabled,
+		DefaultWorkspace: true,
 	}
 	if boot.GatewayListen != "" {
 		webSrv.Reporting = web.ReportingFrom(m)
@@ -513,7 +515,7 @@ func serve(args []string, stderr io.Writer) int {
 	sd := server.Deps{
 		Bridge:   br,
 		API:      apiSrv,
-		MCP:      mcpserver.Handler(br, mcpserver.SSH{Gate: gate, Address: cfg.SSH.PublicAddress}, auth, log, mcpserver.WithConfig(cdb), mcpserver.WithSettings(mgr), mcpserver.WithStatus(pagesOut), mcpserver.WithResourceMetadata(oa.ResourceMetadataURL), mcpserver.WithTeamCredentials(credentials, !boot.HAEnabled)),
+		MCP:      mcpserver.Handler(br, mcpserver.SSH{Gate: gate, Address: cfg.SSH.PublicAddress}, auth, log, mcpserver.WithConfig(cdb), mcpserver.WithSettings(mgr), mcpserver.WithStatus(pagesOut), mcpserver.WithResourceMetadata(oa.ResourceMetadataURL), mcpserver.WithVault(vlt, !boot.HAEnabled)),
 		Metrics:  m,
 		DrillRun: st.DrillRun,
 		Exercise: drillProof,
@@ -532,6 +534,9 @@ func serve(args []string, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go gate.RunPending(ctx)
+	if vlt != nil {
+		go vlt.Run(ctx)
+	}
 
 	var gwRuntime *gateway.Runtime
 	var leaderCtx atomic.Pointer[context.Context]
@@ -606,11 +611,11 @@ func serve(args []string, stderr io.Writer) int {
 		} else {
 			pagesOut.UpdateSettings(next.PublicURL, next.Location, nil)
 		}
-		if credentials != nil {
+		if vlt != nil {
 			if nbot != nil {
-				credentials.UpdateSettings(next.Credentials.AllowedHosts, nextLang, nbot)
+				vlt.UpdateSettings(next.Credentials.AllowedHosts, next.Credentials.ExposedPasswordCheck, nextLang, nbot)
 			} else {
-				credentials.UpdateSettings(next.Credentials.AllowedHosts, nextLang, nil)
+				vlt.UpdateSettings(next.Credentials.AllowedHosts, next.Credentials.ExposedPasswordCheck, nextLang, nil)
 			}
 		}
 		if gwRuntime != nil {

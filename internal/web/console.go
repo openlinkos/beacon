@@ -131,7 +131,6 @@ func (s *Server) registerConsole(mux *http.ServeMux) {
 	at("POST", "/sign-out", s.action("", s.signOut))
 	s.registerWorkspaceAPI(at)
 	s.registerAccounts(at)
-	s.registerCredentials(at)
 	alertShares := s.shareLinksForm("alerts", "alert")
 	sessionShares := s.shareLinksForm("sessions", "session")
 	at("GET", "/alerts/{id}/share-links", s.console(bridge.ShareScope, alertShares))
