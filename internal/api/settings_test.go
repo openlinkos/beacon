@@ -102,7 +102,7 @@ func TestSettingsEnrollDeleteAgentAndCredentialRead(t *testing.T) {
 
 	// 3. Policy-gated audited credential read for an agent.
 	aliceAcc, _ := e.Store.Account("alice")
-	sessID, _, err := e.Store.CreateAccountSession(aliceAcc, time.Hour)
+	sessID, _, err := e.Store.CreateAccountSession(aliceAcc, time.Hour, store.SessionInfo{})
 	if err != nil {
 		t.Fatal(err)
 	}

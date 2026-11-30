@@ -529,8 +529,8 @@ function LabelsEditor({ labels, onChange }: { labels: [string, string][]; onChan
     <div className="row-editor">
       {labels.map(([k, v], i) => (
         <div key={i} className="row-editor-row">
-          <input aria-label={t('Key')} value={k} placeholder="env" spellCheck={false} onChange={e => onChange(labels.map((x, n) => (n === i ? [e.target.value.trim().toLowerCase(), x[1]] : x)))} />
-          <input aria-label={t('Value')} value={v} placeholder="prod" onChange={e => onChange(labels.map((x, n) => (n === i ? [x[0], e.target.value] : x)))} />
+          <input aria-label={t('Label key')} value={k} placeholder="env" spellCheck={false} onChange={e => onChange(labels.map((x, n) => (n === i ? [e.target.value.trim().toLowerCase(), x[1]] : x)))} />
+          <input aria-label={t('Label value')} value={v} placeholder="prod" onChange={e => onChange(labels.map((x, n) => (n === i ? [x[0], e.target.value] : x)))} />
           <button type="button" className="button btn-sm icon-only" aria-label={t('Remove {name}', { name: k })} onClick={() => onChange(labels.filter((_, n) => n !== i))}><Icon name="x" size="xs" /></button>
         </div>
       ))}

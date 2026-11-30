@@ -4,19 +4,20 @@ The REST API is for scripts, bots and agents that work with Beacon over HTTP. Th
 
 With the API, they read alerts and their evidence, leave notes, have the probes check again, work on machines, and change what Beacon monitors. It answers on port 17001 under `/api/v1` (`https://status.example.com/api/v1` in the reference deployment), in JSON.
 
-Every operation here is also an [MCP tool](mcp.md) that calls the same method. A credential that works here works for MCP too, and the SSH channel signs the same agent in by its key.
+The operations agents work with are also [MCP tools](mcp.md) that call the same methods. Administration (people, agents, tokens, SSH keys, settings, share links, the sign-in log) is here and on the console only. A credential that works here works for MCP too, and the SSH channel signs the same agent in by its key. The console calls this API too, with a person's session.
 
-The contract, with every field, is the OpenAPI document: `internal/api/openapi.yaml` in the repository, or `GET /api/v1/openapi.yaml` on a running Beacon. Every operation in the specification is tagged under one of six domains (`Incidents`, `Monitoring`, `Machines & SSH`, `Status & Maintenance`, `Identity & Agents`, `Governance`), and any authenticated credential can call `GET /api/v1/capabilities` to discover its live permissions, enabled subsystems and matching MCP tools, resources and prompts.
+The contract, with every field, is the OpenAPI document: `internal/api/openapi.yaml` in the repository, or `GET /api/v1/openapi.yaml` on a running Beacon. `GET /api/v1/capabilities` shows any credential the MCP tools by area (identity, alerts, monitors, machines, sessions, vault), with the REST route each matches and whether the caller may use it now.
 
 ## Getting a credential
 
-Every route but `GET /api/v1/openapi.yaml` and `GET /api/v1/i18n` needs a bearer credential, sent as `Authorization: Bearer …`. Which one depends on who calls:
+Every route but `GET /api/v1/openapi.yaml`, `GET /api/v1/i18n` and [signing in](#signing-in) needs a credential: a bearer credential, sent as `Authorization: Bearer …`, or a person's console session. Which one depends on who calls:
 
 | Who calls | Credential | Where it comes from |
 | --- | --- | --- |
 | An agent that runs alone, a script, a CI job | An agent's token, `lbt_…` | The console's **Agents** page, or `beacon agent add` on the centre ([Headless agents and CI](../integrations/headless.md#make-an-agent-and-its-token)) |
 | An MCP client a person signed in, such as Claude Code | An OAuth access token, `lba_…`, valid for an hour; the client refreshes it | Signing in through the browser ([Claude Code](../integrations/claude-code.md)) |
 | A machine or a service (probes, hosts, heartbeats, change senders, metrics readers), or an expert | A token with scopes by name, `lbt_…` | `beacon enroll`, or `beacon token create NAME -scopes … -expires …` on the centre |
+| A person, in the console | The console's session cookie, with its CSRF secret in `X-CSRF-Token` on every change | [Signing in](#signing-in) with the account's password, and a code when two-factor sign-in is on |
 
 For a script that works alerts:
 
@@ -26,7 +27,7 @@ docker exec beacon beacon agent add ops-script -owner alice -preset oncall > ops
 
 The secret, `lbt_` and 52 more characters, is printed once on standard output. The commands that use it go to standard error. Beacon keeps only the secret's SHA-256 hash.
 
-A token expires (365 days by default) and renews itself before it does with `POST /api/v1/token/renew` ([The token](#the-token)). `beacon token list` shows every token, and `beacon token revoke NAME` ends one at once. What an agent's credential may do is its [preset within its owner's role](#scopes).
+A token expires (365 days by default) and renews itself before it does with `POST /api/v1/tokens/{name}/renew` ([The token](#the-token)). `beacon token list` shows every token, and `beacon token revoke NAME` ends one at once. What an agent's credential may do is its [preset within its owner's role](#scopes).
 
 The console calls the same routes with the person's signed-in session instead of a credential: the session cookie, taken only from Beacon's own pages (`auth.cross_origin` otherwise), and, for anything but a read, the session's CSRF secret in the `X-CSRF-Token` header (`auth.csrf` otherwise), which `GET /api/v1/me` gives. The session may do what the person's role allows, read afresh on every request, and its writes are audited as `via` `console`. A bearer credential, when a request has one, is what counts.
 
@@ -72,20 +73,19 @@ People get their scopes from their role. An agent gets them from its preset, wit
 
 An agent may use a scope when its preset or its custom list gives it, and its owner's role does too. This is checked on every request, so demoting or disabling the owner limits the agent at once. An OAuth sign-in is also held to the preset and machines the person allowed it. A refusal (`auth.scope`) says what the agent's preset within its owner's role allows.
 
-`GET /api/v1/token` and `POST /api/v1/token/renew` take any scope: the token itself is the credential.
+`GET /api/v1/tokens` and `POST /api/v1/tokens/{name}/renew` take any scope: a credential lists what it may see and renews itself.
 
 ## Alerts
 
 | Route | Scope | What |
 | --- | --- | --- |
-| `GET /api/v1/bridge` | `status:read` | Alerting pipeline health (`ready`, with reasons in `not_ready`), human notification configuration (`delivery`), firing groups by severity, acknowledgement counts and the Feishu API budget |
 | `GET /api/v1/alerts` | `status:read` | Alert groups, firing first, newest first; `?state=all` adds those resolved in the last seven days |
 | `GET /api/v1/alerts/{id}` | `status:read` | One group: labels, runbook and dashboard, acknowledgement, silence, escalation, notes, the agents woken, and `page`, the signed link to its page in the console |
 | `POST /api/v1/alerts/{id}/ack` | `alerts:write` | Acknowledge a firing group, with an optional `note`: escalation to phones stops for `ack_ttl` (4 hours by default) |
 | `GET /api/v1/silences` | `status:read` | Silences active or pending, ending soonest first |
 | `POST /api/v1/silences` | `alerts:write` | Silence a firing group: `alert`, `duration` (at most 24 hours) and a required `comment`. Also acknowledges it. An agent's or a token's silence is recorded but people are still notified |
 | `DELETE /api/v1/silences/{id}` | `alerts:write` | End a silence now; the alerts it covered notify again |
-| `GET /api/v1/audit` | `status:read` | The latest writes, newest first, with who made them and through what (`limit`, 100 by default, at most 1000) |
+| `GET /api/v1/audit` | `status:read` | The writes, newest first, with who made them and through what, and how many match: `actor`, `action`, `target` (the object touched), `from` and `to` (RFC 3339), `limit` (100 by default, at most 1000) and `offset` |
 
 ## Working an alert
 
@@ -260,6 +260,8 @@ Runtime operational settings, notification channels, escalation policies, Agent 
 | `GET /api/v1/settings` | `config:write` or `accounts:write` | Current settings `version`, `settings` object, boolean `configured_secrets` summary and `ssh_identity` public keys (never secret values) |
 | `PUT /api/v1/settings` | `accounts:write` and `config:write` | Atomically validate, encrypt, store and hot-reload updated `settings` and/or `secrets` against `if_version` (`settings.conflict` on version mismatch, `settings.invalid` on validation error) |
 | `POST /api/v1/settings/rules-token` | `accounts:write` | Generate, store and hot-reload a new bearer token for the rule engine, returning `{"rules_token": "…"}` once |
+| `GET /api/v1/settings/{section}` | `config:write` or `accounts:write` | One section as the console's Settings page shows it: `general` (public URL, proxies, language, time zone, branding, links, share-link lifetime, OAuth), `security` (two-factor sign-in required, session lifetime, recent sign-in), `ssh` or `storage`; its secrets only as set or not (`settings.no_section` for another name) |
+| `PATCH /api/v1/settings/{section}` | `accounts:write` and `config:write` | Change one section: `settings` is a JSON merge patch of the section's keys, `secrets` sets its secrets, `if_version` guards against a change made meanwhile (`settings.not_in_section` for a key of another section) |
 
 ## Status pages and maintenance
 
@@ -272,21 +274,52 @@ The public pages themselves need no token ([below](#other-routes-on-port-17001))
 | `POST /api/v1/maintenance` | `maintenance:write` | Plan a window: `services`, `starts_at` (now when left out), `ends_at` (at most 7 days later), `title`, `description`. The pages announce it, and a silence per service keeps its alerts from paging people |
 | `DELETE /api/v1/maintenance/{id}` | `maintenance:write` | End a window now, or call it off before it begins |
 
+## Signing in {#signing-in}
+
+People sign in with their account. The console does it through these routes, and so can a person's own script; agents use their own credentials instead. Signing in sets the console's session cookie (`__Host-beacon-console`, HttpOnly, Secure, SameSite=Strict) for the session lifetime in the security settings, 12 hours by default. Every change made with the session sends its CSRF secret in `X-CSRF-Token`; a browser that says the request came from another site is refused (`auth.csrf`).
+
+With two-factor sign-in on the account, the first step answers `{"status": "two_factor", "challenge": …}` and the second takes the code from the authenticator app, or one of the ten recovery codes. When the owner requires two-factor sign-in (`security.require_two_factor`) and the person has none yet, the first step answers `two_factor_setup` with the new authenticator's `secret` and `otpauth_uri` (show it as a QR code), and the second step takes its first code and answers the recovery codes, shown once. Wrong passwords and codes count per address and per username, as for tokens. Every attempt goes to the sign-in log.
+
+| Route | Who | What |
+| --- | --- | --- |
+| `POST /api/v1/sign-in` | anyone | The first step: `username`, `password`, and `next` (a path on this site; `/oauth/authorize…` marks a sign-in for an MCP client's consent). Answers the finished sign-in (`status: signed_in`, the `user`, `csrf`, `expires`, the `session`) or the second step (`auth.bad_credentials`, `auth.disabled`, `auth.too_many_failures`) |
+| `POST /api/v1/sign-in/two-factor` | anyone | The second step: `challenge` and `code`. A code works once; a wrong one is `auth.bad_code`, and after five, or five minutes, the challenge ends (`auth.challenge_expired`) |
+| `POST /api/v1/sign-out` | the session | End this session |
+| `POST /api/v1/sign-in/confirm` | the session | Enter the `password` again, with a `code` under two-factor sign-in: sensitive actions then work in this session for the recent sign-in window (`security.recent_sign_in`, 10 minutes by default). Before it they answer `auth.recent_sign_in` |
+| `PATCH /api/v1/me` | the session | Change your `display_name` |
+| `PUT /api/v1/me/password` | the session | Change your password (`current_password`, `new_password`); your other sessions end, and your agents' OAuth sign-ins (`auth.bad_password`, `password.weak`) |
+| `GET /api/v1/me/two-factor` | the session | Whether two-factor sign-in is on, since when, how many recovery codes are left, and whether the owner requires it |
+| `POST /api/v1/me/two-factor` | the session | Set up an authenticator, with the `password` (and a `code` from the current one, to replace it): answers its `secret` and `otpauth_uri`. Nothing changes until it is confirmed, within 30 minutes |
+| `POST /api/v1/me/two-factor/confirm` | the session | The new authenticator's first `code`: two-factor sign-in is on, and the answer holds ten recovery codes, shown once |
+| `POST /api/v1/me/two-factor/recovery-codes` | the session | New recovery codes, with the `password` and a `code`; the old ones stop working |
+| `DELETE /api/v1/me/two-factor` | the session | Turn it off, with the `password` and a `code`; not while the owner requires it (`two_factor.required`) |
+| `GET /api/v1/me/sessions` | the session | Your sessions: device (`user_agent`), `address`, how it signed in, when, when last used, and which is this one |
+| `DELETE /api/v1/me/sessions/{id}` | the session | End one of your sessions |
+| `DELETE /api/v1/me/sessions` | the session | Sign out everywhere else |
+| `GET /api/v1/sign-ins` | an owner, `accounts:write`, or a person for their own | The sign-in log, newest first: `username`, `kind` (`console`, `oauth`, `ssh`), `result` (`success`, `wrong_password`, `wrong_code`, `locked`, `disabled`, `refused`), `from`, `to`, `limit`, `offset`. Each attempt has its time, method, address and user agent. Agents read none |
+
 ## People and SSH keys
 
 The people who sign in to Beacon, for an owner's credential, and the caller's own SSH keys for the SSH channel ([Invite your team](../guide/people.md)).
 
-Account and Agent administration requires an owner account, an independent token with `accounts:write`, or the local administrator command line. An Agent credential cannot administer accounts or Agent identities, even when an older custom scope includes `accounts:write`. Agents with SSH access can manage their own SSH keys. Password resets have no MCP tool.
+Account and Agent administration requires an owner account, an independent token with `accounts:write`, or the local administrator command line. An Agent credential cannot administer accounts or Agent identities, even when an older custom scope includes `accounts:write`. Agents with SSH access can manage their own SSH keys here. None of this is an MCP tool.
 
 A token invites, resets or changes only people whose role's scopes it holds, and gives only such roles; anything else is `auth.scope` ([Roles, presets and scopes](permissions.md#presets)).
 
 | Route | Scope | What |
 | --- | --- | --- |
-| `GET /api/v1/users` | `accounts:write` | The people (username, display name, role, last sign-in, whether disabled, their agents; never a password or its hash), the invitations not yet used, and the password reset links not yet used (`reset_links`), never with their codes |
-| `POST /api/v1/users/invitations` | `accounts:write` | Invite someone with a `role` and a `note`: a one-time link, valid for 24 hours, in the answer only |
+| `GET /api/v1/users` | `accounts:write` | The people (username, display name, role, last sign-in, whether disabled, whether they use two-factor sign-in, their agents; never a password or its hash), the invitations not yet used, and the password reset links not yet used (`reset_links`), never with their codes |
+| `GET /api/v1/users/{name}` | `accounts:write`, or the person | One person |
 | `PATCH /api/v1/users/{name}` | `accounts:write` | Change a person's `role`, `display_name` or `feishu_open_id` (a contact field, never used to sign in), or set `disabled`; it takes effect at once on their sessions and agents. Beacon always keeps an enabled owner (`user.last_owner`) |
-| `POST /api/v1/users/{name}/reset` | `accounts:write` | A one-time password reset link, valid for 30 minutes, in the answer only. The new password ends the person's console sign-ins and their agents' OAuth sign-ins, and removes the person's own SSH keys |
-| `DELETE /api/v1/users/links/{id}` | `accounts:write` | Withdraw a pending invitation or reset link by its `id` (`link.not_found` when none is pending) |
+| `DELETE /api/v1/users/{name}` | `accounts:write` | Remove a person with their agents and every credential those have, their sessions and the links they made; what they did stays on record. Nobody removes their own account, and Beacon keeps an enabled owner |
+| `POST /api/v1/users/{name}/reset` | `accounts:write` | A one-time password reset link, valid for 30 minutes, in the answer only. The new password ends the person's console sign-ins and their agents' OAuth sign-ins, and removes the person's own SSH keys; a person with two-factor sign-in still signs in with a code afterwards |
+| `DELETE /api/v1/users/{name}/reset` | `accounts:write` | Withdraw the person's pending reset links |
+| `DELETE /api/v1/users/{name}/two-factor` | `accounts:write` | Reset two-factor sign-in for someone who lost their authenticator and recovery codes; their sessions end (`two_factor.off` when they have none) |
+| `GET /api/v1/users/{name}/sessions` | `accounts:write` | The person's console sessions |
+| `DELETE /api/v1/users/{name}/sessions` | `accounts:write` | Sign the person out everywhere; they may sign in again |
+| `GET /api/v1/invitations` | `accounts:write` | The invitations not yet used, never with their codes |
+| `POST /api/v1/invitations` | `accounts:write` | Invite someone with a `role` and a `note`: a one-time link, valid for 24 hours, in the answer only |
+| `DELETE /api/v1/invitations/{id}` | `accounts:write` | Withdraw a pending invitation or reset link by its `id` (`link.not_found` when none is pending) |
 | `GET /api/v1/groups` | `status:read` | The user groups: teams of people that access rules and shared vault collections name at once, each with its `name`, `description` and `members` (usernames) |
 | `GET /api/v1/groups/{name}` | `status:read` | One group (`group.not_found` when there is none) |
 | `POST /api/v1/groups` | `accounts:write` | Make a group: `name` (lower-case; it never changes, `group.exists` when taken), `description`, `members` (`group.member_unknown` for a username that names nobody) |
@@ -302,6 +335,11 @@ A token invites, resets or changes only people whose role's scopes it holds, and
 | `POST /api/v1/agents` | any credential; the bridge decides | Make an agent: `name`, `owner`, `preset`, `scopes`, `machine_access` (`all` or `named`), `machines`, `expires`. Without `machine_access` and `machines` the agent reaches no machine; only a person gives `all`, and only an owner names a critical machine ([Machine access](permissions.md#machine-access)). Custom scopes need `accounts:write` from a person or a legacy token, never an agent, within the owner's role and within what the caller may do. A caller never gives an agent a scope or a machine it does not hold itself. `expires` (such as `90d`) returns the token's secret once (`agent.exists` when the name is taken) |
 | `PATCH /api/v1/agents/{name}` | any credential; the bridge decides | Change `preset`, `scopes`, or `machine_access` with `machines`. A field left out stays; an empty `machines` list names none, so the agent reaches no machine. Custom scopes follow the same rule. A caller never gives an agent a scope or a machine it does not hold itself; narrowing an agent stays allowed. An unknown name, including a legacy token, is `agent.not_found` |
 | `DELETE /api/v1/agents/{name}` | owner or person (never an agent) | Remove an agent together with its tokens, OAuth sign-ins and SSH keys, closing any open SSH sessions |
+| `POST /api/v1/agents/{name}/tokens` | the agent's owner, or an owner | Another token for the agent (`expires`, 30 days by default): the secret is in the answer only |
+| `DELETE /api/v1/agents/{name}/grants/{id}` | the agent's owner, or an owner | End one of the agent's OAuth sign-ins (`grant.not_found` for one that is not this agent's) |
+| `GET /api/v1/agents/{name}/ssh-keys` | the agent's owner, an owner, or the agent | The agent's SSH keys |
+| `POST /api/v1/agents/{name}/ssh-keys` | the agent's owner, or an owner | Register a public key for the agent (`key`, `comment`): how an MCP client signed in through the browser gets one for its own ssh, scp and rsync |
+| `DELETE /api/v1/agents/{name}/ssh-keys` | the agent's owner, an owner, or the agent | Remove one, `?fingerprint=SHA256:…`; connections signed in with it close |
 | `POST /api/v1/enrolments` | `machines:write` and `config:write` | Enrol or rotate a gateway node credential (`kind`: `probe`, `host`, `heartbeat` or `rules`, `subject`, `rotate`), returning the token secret once (`enroll.exists` when already enrolled without `rotate`) |
 
 ## Vault {#vault}
@@ -369,10 +407,12 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 
 | Route | Scope | What |
 | --- | --- | --- |
-| `GET /api/v1/capabilities` | any | Structured capability catalogue across all six domains, evaluated for the caller's scopes and enabled server subsystems, including matching MCP tools, resources and prompts |
-| `GET /api/v1/token` | any | The caller: who it is (`actor`, `user`, `agent`, `preset`), its credential (`token`, or `oauth` with the `client`), what it may do now, its machine access (`machine_access`: `all`, `named` or `none`, with `machines`, `machine_until` and `machine_summary`; `machine_scope` says the same as `all`, `listed` or `none`), SSH key fingerprints, expiry, lifetime, the last renewal, whether and when it may renew; never the secret |
-| `POST /api/v1/token/renew` | any | A new secret, shown once, expiring the token's lifetime from now; the old secret keeps working for ten minutes. At most once every 24 hours; never for an enrolled machine's token, nor for an OAuth access token, which its client refreshes |
-| `DELETE /api/v1/tokens/{name}` | `machines:write` | Delete a token that reaches machines (`machines:ssh`), or an agent's; what it has open on machines is closed at once, and an agent keeps its other credentials. The caller needs access to all machines (`token.forbidden` otherwise, before any token is looked up); a token of its own is deleted only by a caller holding every scope and machine it holds, an agent's token only by that agent, its owner or an owner ([Deleting tokens](permissions.md#deleting-tokens)). The tokens of probes, hosts, heartbeats, the rule engine, change senders and metrics readers are revoked on the centre only. A token the caller may not delete gets the same answer as one that does not exist (`token.not_found`) |
+| `GET /api/v1/capabilities` | any | The MCP tools by area, each with its REST route and whether the caller may use it now, the caller's scopes and machine access, and the prompts |
+| `GET /api/v1/token` | any | The caller: who it is (`actor`, `user`, `agent`, `preset`), its credential (`token`, or `oauth` with the `client`), what it may do now, its machine access (`machine_access`: `all`, `named` or `none`, with `machines`, `machine_until` and `machine_summary`; `machine_scope` says the same as `all`, `listed` or `none`), SSH key fingerprints, expiry, lifetime, the last renewal, whether and when it may renew; never the secret. Kept for the released on-call harness; `GET /api/v1/me` replaces it |
+| `GET /api/v1/tokens` | any | The tokens the caller may see: an owner every token; a person their agents'; an agent its own; a token of its own itself. Each with its `kind` (`agent`, `machine`, `standalone`), scopes, machine access, expiry, whether it is the caller's (`current`) and whether the caller may delete it (`revocable`); never a secret |
+| `POST /api/v1/tokens/{name}/renew` | the token itself | A new secret, shown once, expiring the token's lifetime from now; the old secret keeps working for ten minutes. Sent with the token it names (`token.not_yours` otherwise). At most once every 24 hours; never for an enrolled machine's token, nor for an OAuth access token, which its client refreshes |
+| `POST /api/v1/tokens/{name}/claim` | `accounts:write` | Make a legacy token an agent's (`owner`, `agent`, `preset`), never widening what it may do |
+| `DELETE /api/v1/tokens/{name}` | the agent, its owner or an owner for an agent's token; `machines:write` otherwise | Delete a token. An agent's token is deleted by the agent itself, its owner or an owner, as on the agent's page. A token of its own is deleted here only when it reaches machines (`machines:ssh`), by a caller with `machines:write` and access to all machines that holds every scope and machine it holds ([Deleting tokens](permissions.md#deleting-tokens)). What it has open on machines is closed at once, and an agent keeps its other credentials. The tokens of probes, hosts, heartbeats, the rule engine, change senders and metrics readers are revoked on the centre only. A token the caller may not delete gets the same answer as one that does not exist (`token.not_found`) |
 | `GET /api/v1/me` | any, or the console's session | The caller: `kind` (`person`, `agent` or `token`), `username`, `display_name`, `role`, `scopes`, machine access, the person's `groups`, `language`, which `features` are on, `version`, `links` to the documentation, this API's description and the MCP endpoint, and with the console's session its `csrf` secret and when it ends |
 | `PUT /api/v1/me/preferences` | a person, or the console's session | Keep the person's console `language` (`en` or `zh`) on their account and in the browser; an agent or a token has none (`auth.person_required`) |
 | `GET /api/v1/i18n` | none | The catalogue the console looks its words up in, for `?lang=`, else the browser's console language: `language`, `entries` keyed by the English, and the `languages`, each named in itself |
@@ -433,8 +473,22 @@ Each sends with a token of its own:
 | `auth.required` | 401 | No bearer token was sent |
 | `auth.invalid` | 401 | The token is unknown or has expired |
 | `auth.scope` | 403 | The credential lacks the scope the route needs; the message names it, and for an agent says what its preset within its owner's role allows |
-| `auth.too_many_failures` | 429 | Too many failed attempts from this address; the message says how long to wait, and the response carries `Retry-After` |
+| `auth.too_many_failures` | 429 | Too many failed attempts from this address, or for this username; the message says how long to wait, and the response carries `Retry-After` |
+| `auth.bad_credentials` | 401 | Signing in: wrong username or password (the answer does not say which) |
+| `auth.bad_code` | 401, 400 | The code from the authenticator, or the recovery code, is wrong or was used already |
+| `auth.bad_password` | 403 | The password given to confirm a change is wrong |
+| `auth.challenge_expired` | 401 | The second step of a sign-in is over (five minutes, or five wrong codes): sign in again with the password |
+| `auth.disabled` | 403 | The account is disabled; an owner can enable it |
 | `auth.csrf` | 403 | A write with the console's session lacks its CSRF secret in `X-CSRF-Token`, or sends another; reload the console |
+| `auth.failed` | 500 | Signing in failed on Beacon's side; try again |
+| `auth.recent_sign_in` | 403 | A sensitive action needs the password again: `POST /api/v1/sign-in/confirm` |
+| `two_factor.unavailable` | 503 | Beacon cannot seal authenticator secrets now |
+| `two_factor.not_pending` | 409 | There is no new authenticator to confirm, or it waited more than 30 minutes; set it up again |
+| `two_factor.off` | 409 | The account has no two-factor sign-in |
+| `two_factor.required` | 409 | The owner requires two-factor sign-in, so it cannot be turned off; set up a new authenticator instead |
+| `two_factor.failed` | 500 | The two-factor change failed on Beacon's side |
+| `password.weak` | 400 | The new password is shorter than 10 characters, is the username, or is one of the commonest |
+| `sign_ins.unavailable` | 500 | The sign-in log cannot be read |
 | `auth.cross_origin` | 403 | The console's session came from a page that is not Beacon's own; other clients send a bearer credential |
 | `auth.person_required` | 403 | Only a person has this: an agent or a token has no preferences |
 | `bad_input` | 400, 415 | The request is not what the route takes: not JSON, an unknown field, a value out of range. The message says which |
@@ -495,6 +549,8 @@ Each sends with a token of its own:
 | `settings.unavailable` | 503 | System settings storage is unavailable on this instance |
 | `settings.invalid` | 422 | The system settings or secrets update failed validation; nothing changed |
 | `settings.conflict` | 409 | System settings changed since `if_version`; read `GET /api/v1/settings` and retry |
+| `settings.no_section` | 404 | No settings section of that name; the sections are `general`, `security`, `ssh` and `storage` |
+| `settings.not_in_section` | 400 | A key or secret that belongs to another section |
 | `enroll.exists` | 409 | A gateway node with this kind and subject is already enrolled; set `rotate: true` to replace its token |
 | `status.not_found` | 404 | No status page of that name |
 | `maintenance.not_found` | 404 | No maintenance window with this id |
@@ -504,6 +560,8 @@ Each sends with a token of its own:
 | `token.not_found` | 404 | No token of that name that the caller may delete here; machines' and services' tokens are revoked with `beacon token revoke` on the centre |
 | `token.not_revocable` | 403 | Kept for older clients; deleting now answers `token.not_found` instead |
 | `token.forbidden` | 403 | The caller may delete no token: it lacks `machines:write`, or names its machines rather than reaching all of them |
+| `token.not_yours` | 403 | A token renews only itself: send the request with the token the path names |
+| `grant.not_found` | 404 | No such OAuth sign-in of this agent |
 | `user.not_found` | 404 | No person of that name |
 | `user.last_owner` | 409 | The change would leave Beacon without an enabled owner; make someone else owner first |
 | `link.not_found` | 404 | No pending invitation or reset link with that ID |

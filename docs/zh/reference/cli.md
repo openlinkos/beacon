@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-7c5c4ef7
+sourceHash: sha256-d29724cf
 ---
 
 # 命令行
@@ -68,6 +68,7 @@ docker exec beacon beacon token list
 | `disable` NAME、`enable` NAME | | 停用或恢复某人的登录 |
 | `role` NAME ROLE | | 改角色；其会话和 Agent 随即跟上 |
 | `reset` NAME | | 选择新密码的一次性链接；届时其在控制台的登录和其 Agent 的 OAuth 登录都会结束，其 Agent 的令牌除非吊销仍然有效 |
+| `two-factor-reset` NAME | | 为丢失了身份验证器和恢复码的人关闭两步验证；其控制台会话随之结束，所有者要求两步验证时，他下次登录会重新设置 |
 | `machines` NAME LIST | | 不是 owner 的人在全部非核心机器之外还能到的核心机器。LIST 点名机器，每个可带 `@END`；`none` 全部收回。人点名的机器不给期限就不过期 |
 
 **`beacon agent`** —— 成员名下的 Agent：

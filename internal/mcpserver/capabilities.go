@@ -1,17 +1,13 @@
 package mcpserver
 
 import (
-	"context"
-	"time"
-
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/openlinkos/beacon/internal/api"
-	"github.com/openlinkos/beacon/internal/bridge"
 )
 
-// registerTool registers an MCP tool and enriches it with canonical domain, access,
-// REST parity and required scope metadata from the shared capability catalogue.
+// registerTool registers an MCP tool with the metadata the tool registry gives it (api.ToolMeta): its
+// area, whether it reads or changes, the REST route that does the same, and the scopes it needs.
 func registerTool[In, Out any](s *mcp.Server, tool *mcp.Tool, h mcp.ToolHandlerFor[In, Out]) {
 	if meta := api.ToolMeta(tool.Name); meta != nil {
 		if tool.Meta == nil {
@@ -25,63 +21,4 @@ func registerTool[In, Out any](s *mcp.Server, tool *mcp.Tool, h mcp.ToolHandlerF
 		}
 	}
 	mcp.AddTool(s, tool, h)
-}
-
-func serverFeatures(b *bridge.Bridge, g SSH, o options) api.Features {
-	return api.Features{
-		SSH:         g.Gate != nil,
-		SSHPaused:   g.Gate != nil && g.Gate.Paused(),
-		Config:      o.config != nil,
-		Settings:    o.settings != nil,
-		Status:      o.status != nil,
-		ProbeNow:    b != nil && b.CanProbeNow(),
-		Vault:       o.vault != nil || o.vaultConfigured,
-		ShareLinks:  b != nil && b.AlertPage("probe") != "",
-		MCPEndpoint: "/mcp",
-		OpenAPIURL:  "/api/v1/openapi.yaml",
-		DocsURL:     api.DocsURL,
-	}
-}
-
-type sshStatusOut struct {
-	Enabled          bool       `json:"enabled"`
-	Paused           bool       `json:"paused"`
-	PausedSince      *time.Time `json:"paused_since,omitempty"`
-	Address          string     `json:"address,omitempty"`
-	HostKey          string     `json:"host_key,omitempty"`
-	TrustedUserCAKey string     `json:"trusted_user_ca_key,omitempty"`
-}
-
-func sshStatusView(g SSH) sshStatusOut {
-	out := sshStatusOut{Enabled: g.Gate != nil}
-	if g.Gate != nil {
-		out.Paused = g.Gate.Paused()
-		if ps := g.Gate.PausedSince(); !ps.IsZero() {
-			out.PausedSince = &ps
-		}
-		out.Address = g.addr()
-		out.HostKey = g.Gate.HostKey()
-		out.TrustedUserCAKey = g.Gate.CAPublicKey()
-	}
-	return out
-}
-
-func addCapabilityTools(s *mcp.Server, b *bridge.Bridge, g SSH, o options) {
-	read := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: t(false)}
-
-	registerTool(s, &mcp.Tool{
-		Name:        "describe_capabilities",
-		Title:       "Discover Beacon domains and caller capabilities",
-		Annotations: read,
-		Description: "Return Beacon's six operational domains (incidents, monitoring, machines, status, identity, governance), " +
-			"enabled instance features, MCP resources and prompts, and every tool/REST operation marked with whether your current " +
-			"credential and scopes allow calling it right now. Call this first when connecting to an unfamiliar Beacon deployment.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, api.Capabilities, error) {
-		p, err := caller(ctx)
-		if err != nil {
-			return nil, api.Capabilities{}, err
-		}
-		return nil, api.BuildCapabilities(p, serverFeatures(b, g, o)), nil
-	})
-
 }

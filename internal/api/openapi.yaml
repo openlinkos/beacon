@@ -6,8 +6,9 @@ info:
     Alerts, acknowledgements, silences and notes of Beacon, the evidence and timeline of an alert, the
     change events around it, probing a target again on demand, and the SSH channel: the machines agents reach,
     tools that run commands and read and edit files on them, and the recorded sessions. Every route
-    except this description needs a bearer token (`Authorization: Bearer lbt_…`), or an OAuth access token
-    (`lba_…`) that an MCP client got when a person allowed it, with the scope listed on the operation. An
+    except this description and signing in needs a bearer token (`Authorization: Bearer lbt_…`), an OAuth
+    access token (`lba_…`) that an MCP client got when a person allowed it, or a person's console session
+    (POST /sign-in sets it; changes send its CSRF secret in X-CSRF-Token), with the scope listed on the operation. An
     agent's credential may use a scope when its preset gives it and its owner's role does too, checked on
     every request; people are under /users, agents under /agents, and SSH keys under /ssh-keys. Writes and sessions are recorded in the audit log and echoed to the alert chat.
 
@@ -64,7 +65,10 @@ components:
         error: {type: string}
         code:
           type: string
-          enum: [auth.required, auth.invalid, auth.scope, auth.too_many_failures, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
+          enum: [auth.required, auth.invalid, auth.scope, auth.too_many_failures, auth.bad_credentials, auth.bad_code, auth.bad_password,
+            auth.challenge_expired, auth.disabled, auth.failed, auth.recent_sign_in,
+            two_factor.unavailable, two_factor.not_pending, two_factor.off, two_factor.required, two_factor.failed, password.weak,
+            sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
             ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, machine.not_found, machine.forbidden, machine.unreachable, machine.exists, machine.alias,
             machine.changed, machine.version_not_found,
             file.not_found, file.not_regular, file.binary, file.too_large, file.changed, edit.no_match, edit.ambiguous,
@@ -1508,6 +1512,7 @@ components:
         created_by: {type: string}
         last_sign_in: {type: string, format: date-time}
         disabled: {type: boolean}
+        two_factor: {type: boolean, description: Signs in with a code from an authenticator app too}
         agents: {type: array, items: {type: string}, description: The agents the person owns}
         machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine that is not critical, including machines added later, and the critical machines in machines; named: only the machines in machines; none: no machine; every: every machine, critical ones included (an owner's own)"}
         machines: {type: array, items: {type: string}, description: "The machines named: with all, the critical machines it also reaches"}
@@ -1634,6 +1639,101 @@ components:
         complete: {type: boolean, description: Every expected result arrived}
         summary: {type: string, description: "One line, such as 7 OK, 2 failing (dns)"}
         untrusted: {$ref: "#/components/schemas/Untrusted"}
+    SignInStep:
+      type: object
+      description: "The second step a sign-in asks for: a code (two_factor), or setting up an authenticator and its first code (two_factor_setup)"
+      required: [status, challenge, expires]
+      properties:
+        status: {type: string, enum: [two_factor, two_factor_setup]}
+        challenge: {type: string, description: "For POST /sign-in/two-factor; five minutes and five codes at most"}
+        expires: {type: string, format: date-time}
+        secret: {type: string, description: "two_factor_setup: the new authenticator's secret, base32"}
+        otpauth_uri: {type: string, description: "two_factor_setup: the same as an otpauth URI, for a QR code"}
+    SignedIn:
+      type: object
+      description: A finished sign-in; the console's session cookie is set with it
+      required: [status, user, expires, csrf, session]
+      properties:
+        status: {type: string, enum: [signed_in]}
+        user: {$ref: "#/components/schemas/User"}
+        expires: {type: string, format: date-time}
+        csrf: {type: string, description: "Send it as X-CSRF-Token with every change in this session"}
+        next: {type: string, description: "The next path that was asked for, when it is on this site"}
+        recovery_codes: {type: array, items: {type: string}, description: "After setting up two-factor sign-in on the way: shown this once"}
+        session: {$ref: "#/components/schemas/ConsoleSession"}
+    PasswordAndCode:
+      type: object
+      required: [password]
+      properties:
+        password: {type: string}
+        code: {type: string, description: "With two-factor sign-in: the current code, or a recovery code"}
+    TwoFactorStatus:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        since: {type: string, format: date-time}
+        recovery_codes_left: {type: integer}
+        required: {type: boolean, description: The owner requires two-factor sign-in of everyone}
+    RecoveryCodes:
+      type: object
+      properties:
+        recovery_codes: {type: array, items: {type: string}, examples: [["abcde-fghjk"]], description: "Ten codes, each signing in once"}
+    ConsoleSession:
+      type: object
+      description: A console sign-in; never its secret
+      properties:
+        id: {type: string}
+        current: {type: boolean, description: The session the request came with}
+        address: {type: string}
+        user_agent: {type: string}
+        method: {type: string, enum: [password, totp, recovery_code, token]}
+        created: {type: string, format: date-time}
+        last_seen: {type: string, format: date-time}
+        expires: {type: string, format: date-time}
+    SignInEntry:
+      type: object
+      description: One attempt to sign in
+      properties:
+        seq: {type: integer}
+        time: {type: string, format: date-time}
+        username: {type: string, description: "The name given, or the person an agent belongs to"}
+        agent: {type: string}
+        kind: {type: string, enum: [console, oauth, ssh]}
+        method: {type: string, examples: [password, totp, recovery_code, token, public_key, certificate]}
+        result: {type: string, enum: [success, wrong_password, wrong_code, locked, disabled, refused]}
+        address: {type: string}
+        user_agent: {type: string}
+        detail: {type: string}
+    TokenItem:
+      type: object
+      description: A token as a list shows it; never its secret
+      properties:
+        name: {type: string}
+        kind: {type: string, enum: [agent, machine, standalone]}
+        agent: {type: string}
+        owner: {type: string}
+        subject: {type: string}
+        scopes: {type: array, items: {type: string}, description: "A token of its own's; an agent's follow the agent"}
+        legacy: {type: boolean}
+        machine_access: {type: string, enum: [all, named, none, every]}
+        machines: {type: array, items: {type: string}}
+        machine_until: {type: object, additionalProperties: {type: string, format: date-time}}
+        machine_summary: {type: string}
+        created_by: {type: string}
+        created: {type: string, format: date-time}
+        expires: {type: string, format: date-time}
+        lifetime: {type: string}
+        renewed: {type: string, format: date-time}
+        expired: {type: boolean}
+        current: {type: boolean}
+        revocable: {type: boolean}
+    SettingsSection:
+      type: object
+      properties:
+        version: {type: integer}
+        section: {type: string, enum: [general, security, ssh, storage]}
+        settings: {type: object, additionalProperties: true}
+        configured_secrets: {type: object, additionalProperties: {type: boolean}}
   parameters:
     Note:
       name: note
@@ -2268,6 +2368,52 @@ paths:
                 properties:
                   rules_token: {type: string}
         default: {$ref: "#/components/responses/Error"}
+  /settings/{section}:
+    get:
+      tags: [Governance]
+      summary: One section of the system settings
+      description: >-
+        Scope: config:write or accounts:write; not an agent. The sections are general (public URL, proxies,
+        language, time zone, branding, links, share-link lifetime, OAuth), security (two-factor sign-in required
+        of everyone, session lifetime, recent sign-in window), ssh and storage. Notification channels live with
+        monitoring. Secrets are shown only as configured or not.
+      parameters:
+        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage]}}
+      responses:
+        "200":
+          description: The section
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SettingsSection"}
+        default: {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [Governance]
+      summary: Change one section of the system settings
+      description: >-
+        Scopes: accounts:write and config:write; not an agent. settings is a JSON merge patch (RFC 7386) of the
+        section's keys (settings.not_in_section, 400, for another key); secrets sets the section's secrets
+        ("" clears one). With if_version, a change made meanwhile is settings.conflict (409). Validated
+        (settings.invalid, 422), audited, applied at once and echoed to the alert chat.
+      parameters:
+        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                if_version: {type: integer}
+                settings: {type: object, additionalProperties: true, examples: [{security: {require_two_factor: true}}]}
+                secrets: {type: object, additionalProperties: {type: string}}
+                note: {type: string}
+      responses:
+        "200":
+          description: The section after the change
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SettingsSection"}
+        default: {$ref: "#/components/responses/Error"}
   /enrolments:
     post:
       tags: [Identity & Agents]
@@ -2323,49 +2469,6 @@ paths:
                   domains: {type: array, items: {type: object}}
                   resources: {type: array, items: {type: object}}
                   prompts: {type: array, items: {type: object}}
-        default: {$ref: "#/components/responses/Error"}
-  /bridge:
-    get:
-      tags: [Incidents]
-      summary: Alerting pipeline health, notification configuration, and alerts firing by severity
-      description: "Scope: status:read"
-      responses:
-        "200":
-          description: Summary
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ready: {type: boolean, description: Readiness of the Watchdog, Feishu checks and notification webhook queue}
-                  not_ready: {type: array, items: {type: string}}
-                  delivery:
-                    type: object
-                    description: Configuration of human notifications. An actual alert delivery verifies the route.
-                    properties:
-                      critical_to_people: {type: boolean, description: A human notification route for critical alerts is configured}
-                      feishu_app: {type: boolean}
-                      group_bot: {type: boolean}
-                      pushover: {type: boolean}
-                      bark: {type: boolean}
-                      notification_webhook: {type: boolean, description: The general-purpose notification receiver is configured}
-                      slack: {type: boolean, description: A Slack incoming webhook is configured}
-                      critical_chat: {type: string, enum: [app, webhook, notification_webhook, slack, none], description: Configured chat route for critical alerts}
-                      critical_phone_escalation: {type: array, items: {type: string, enum: [Pushover, Bark]}, description: Phone services with a delay configured for unacknowledged critical alerts}
-                      critical_routes:
-                        type: array
-                        description: Notification routes configured for critical alerts.
-                        items:
-                          type: object
-                          required: [channel]
-                          properties:
-                            channel: {type: string, enum: [app, webhook, notification_webhook, slack, feishu-buzz, pushover, bark]}
-                            initial: {type: string, enum: [primary, fallback], description: How the route may be used when the alert opens}
-                            after: {type: string, description: Delay before attempting the route for an unacknowledged alert}
-                  firing: {type: object, additionalProperties: {type: integer}}
-                  acknowledged: {type: integer, description: Firing groups whose acknowledgement stops escalation to people}
-                  feishu_api_calls_this_month: {type: integer}
-                  feishu_api_budget: {type: integer}
         default: {$ref: "#/components/responses/Error"}
   /alerts:
     get:
@@ -4185,6 +4288,9 @@ paths:
                   display_name: {type: string}
                   agent: {type: string}
                   token: {type: string, description: The token the caller came with}
+                  preset: {type: string, enum: [readonly, oncall, operator, custom], description: "An agent's preset"}
+                  credential: {type: string, enum: [token, oauth, console], description: "What the caller came with; MCP's whoami gives this same view"}
+                  client: {type: string, description: "The OAuth client's name, for an OAuth sign-in"}
                   role: {type: string, enum: [viewer, oncall, operator, owner], description: "The person's role; for an agent, its owner's"}
                   admin: {type: boolean, description: "Manages people and everyone's agents"}
                   scopes: {type: array, items: {type: string}}
@@ -4217,6 +4323,26 @@ paths:
                   expires: {type: string, format: date-time, description: "When the credential, or the console's session, ends"}
                   csrf: {type: string, description: "The console session's CSRF secret; only with the console's session"}
                   groups: {type: array, items: {type: string}, description: "The person's user groups; for an agent, its owner's"}
+        default: {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [Identity & Agents]
+      summary: Change your display name
+      description: "The console session, with X-CSRF-Token. Audited (user_profile)."
+      security: [{console: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name: {type: string, maxLength: 64}
+      responses:
+        "200":
+          description: Your account
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/User"}
         default: {$ref: "#/components/responses/Error"}
   /me/preferences:
     put:
@@ -4413,55 +4539,345 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/UserGroup"}
         default: {$ref: "#/components/responses/Error"}
+  /sign-in:
+    post:
+      tags: [Identity & Agents]
+      summary: Sign a person in, first step
+      description: >-
+        No credential. The username and the password, from Beacon's own pages (a browser marking the request as
+        from another site gets auth.csrf, 403). When the account has two-factor sign-in, the answer is
+        status two_factor and a challenge for POST /sign-in/two-factor; when the owner requires two-factor
+        sign-in and the person has none yet, status two_factor_setup with a new authenticator's secret and
+        otpauth URI (show it as a QR code) and a challenge. Otherwise the person is signed in: the answer is
+        status signed_in and sets the console's session cookie (__Host-beacon-console, HttpOnly, Secure,
+        SameSite=Strict) for the session lifetime in the security settings. Wrong passwords count per address
+        and per username (auth.too_many_failures, 429, with Retry-After); a wrong username and a wrong password get the
+        same answer (auth.bad_credentials, 401); a disabled account auth.disabled (403) once the password is right.
+        Every attempt is in the sign-in log.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string}
+                password: {type: string}
+                next: {type: string, description: "A path on this site to go on to; /oauth/authorize… marks a sign-in for an MCP client's consent"}
+      responses:
+        "200":
+          description: Signed in, or the second step to take
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {$ref: "#/components/schemas/SignedIn"}
+                  - {$ref: "#/components/schemas/SignInStep"}
+        default: {$ref: "#/components/responses/Error"}
+  /sign-in/two-factor:
+    post:
+      tags: [Identity & Agents]
+      summary: Sign a person in, second step
+      description: >-
+        No credential. The challenge from POST /sign-in and the current code from the authenticator app, or one
+        of the recovery codes (each works once); when setting up, the new authenticator's first code, and the
+        answer carries the recovery codes, shown this once. A code is accepted once. A wrong code is
+        auth.bad_code (401) and counts like a wrong password; after five the challenge ends
+        (auth.challenge_expired, 401: sign in again with the password), as it does after five minutes.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge, code]
+              properties:
+                challenge: {type: string}
+                code: {type: string, description: "Six digits, or a recovery code such as abcde-fghjk"}
+                next: {type: string}
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SignedIn"}
+        default: {$ref: "#/components/responses/Error"}
+  /sign-out:
+    post:
+      tags: [Identity & Agents]
+      summary: End this console session
+      description: "The console session, with its CSRF secret in X-CSRF-Token."
+      security: [{console: []}]
+      responses:
+        "200": {description: Signed out}
+        default: {$ref: "#/components/responses/Error"}
+  /sign-in/confirm:
+    post:
+      tags: [Identity & Agents]
+      summary: Enter the password again, for sensitive actions
+      description: >-
+        The console session, with X-CSRF-Token. The password, and a code when the person has two-factor
+        sign-in. Sensitive actions (revealing a secret, exporting, changing two-factor sign-in) then work in
+        this session for the recent sign-in window in the security settings (10 minutes by default); before it,
+        they answer auth.recent_sign_in (403). A sign-in counts as recent from its start. Wrong answers count
+        like a wrong password and are in the sign-in log.
+      security: [{console: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PasswordAndCode"}
+      responses:
+        "200":
+          description: Confirmed until
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  confirmed: {type: string, format: date-time}
+                  until: {type: string, format: date-time}
+        default: {$ref: "#/components/responses/Error"}
+  /me/password:
+    put:
+      tags: [Identity & Agents]
+      summary: Change your password
+      description: >-
+        The console session, with X-CSRF-Token. At least 10 characters, not the username, not one of the
+        commonest (password.weak, 400). A wrong current password is auth.bad_password (403) and counts like a
+        failed sign-in. Your other console sessions end, and the OAuth sign-ins of your agents; this session
+        and your agents' tokens stay. Audited (user_password).
+      security: [{console: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password: {type: string}
+                new_password: {type: string}
+      responses:
+        "200": {description: Changed}
+        default: {$ref: "#/components/responses/Error"}
+  /me/two-factor:
+    get:
+      tags: [Identity & Agents]
+      summary: Your two-factor sign-in
+      security: [{console: []}]
+      responses:
+        "200":
+          description: Whether it is on, since when, how many recovery codes are left, whether the owner requires it
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TwoFactorStatus"}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Identity & Agents]
+      summary: Set up an authenticator app
+      description: >-
+        The console session, with X-CSRF-Token; the password, and a code from the current authenticator when
+        two-factor sign-in is on already (replacing it). Answers a new secret and its otpauth URI: show the URI as
+        a QR code. Nothing changes until POST /me/two-factor/confirm, within 30 minutes.
+      security: [{console: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PasswordAndCode"}
+      responses:
+        "200":
+          description: The new authenticator
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  secret: {type: string, description: "Base32, for typing into the app"}
+                  otpauth_uri: {type: string, examples: ["otpauth://totp/Beacon%20%28status.example.com%29:alice?secret=…&issuer=…&algorithm=SHA1&digits=6&period=30"]}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Identity & Agents]
+      summary: Turn two-factor sign-in off
+      description: >-
+        The console session, with X-CSRF-Token; the password and a code. Refused while the owner requires
+        two-factor sign-in (two_factor.required, 409): set up a new authenticator instead. Audited
+        (two_factor_disable).
+      security: [{console: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PasswordAndCode"}
+      responses:
+        "200": {description: Turned off}
+        default: {$ref: "#/components/responses/Error"}
+  /me/two-factor/confirm:
+    post:
+      tags: [Identity & Agents]
+      summary: Confirm the new authenticator with its first code
+      description: >-
+        The console session, with X-CSRF-Token. Turns two-factor sign-in on (or moves it to the new
+        authenticator) and answers ten recovery codes, shown this once; Beacon keeps only their hashes.
+        Audited (two_factor_enable, two_factor_replace).
+      security: [{console: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: {type: string}
+      responses:
+        "200":
+          description: The recovery codes
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RecoveryCodes"}
+        default: {$ref: "#/components/responses/Error"}
+  /me/two-factor/recovery-codes:
+    post:
+      tags: [Identity & Agents]
+      summary: Replace your recovery codes
+      description: "The console session, with X-CSRF-Token; the password and a code. The old codes stop working. Audited (two_factor_recovery_codes)."
+      security: [{console: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PasswordAndCode"}
+      responses:
+        "200":
+          description: The new recovery codes, shown this once
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RecoveryCodes"}
+        default: {$ref: "#/components/responses/Error"}
+  /me/sessions:
+    get:
+      tags: [Identity & Agents]
+      summary: Your console sessions
+      description: "The console session. Each with its device (user agent), address, how it signed in, when, when last used, and whether it is this one."
+      security: [{console: []}]
+      responses:
+        "200":
+          description: Your sessions, the newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessions: {type: array, items: {$ref: "#/components/schemas/ConsoleSession"}}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Identity & Agents]
+      summary: Sign out everywhere else
+      description: "The console session, with X-CSRF-Token. Ends every other session of yours. Audited (console_sign_out)."
+      security: [{console: []}]
+      responses:
+        "200":
+          description: How many ended
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ended: {type: integer}
+        default: {$ref: "#/components/responses/Error"}
+  /me/sessions/{id}:
+    delete:
+      tags: [Identity & Agents]
+      summary: End one of your sessions
+      description: "The console session, with X-CSRF-Token. session.not_found (404) for an ID that is not one of yours. Audited (console_sign_out)."
+      security: [{console: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Ended}
+        default: {$ref: "#/components/responses/Error"}
+  /sign-ins:
+    get:
+      tags: [Governance]
+      summary: The sign-in log
+      description: >-
+        Every attempt to sign in, to the console (with a password, a code, a token), for an MCP client's
+        consent, and to the SSH channel, whether it worked or not. An owner, or a standalone token with
+        accounts:write, reads everyone's; a person reads their own, whatever username says; agents read none
+        (auth.scope, 403). Newest first, with the total that match.
+      parameters:
+        - {name: username, in: query, schema: {type: string}}
+        - {name: kind, in: query, schema: {type: string, enum: [console, oauth, ssh]}}
+        - {name: result, in: query, schema: {type: string, enum: [success, wrong_password, wrong_code, locked, disabled, refused]}}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 100}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+      responses:
+        "200":
+          description: The attempts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sign_ins: {type: array, items: {$ref: "#/components/schemas/SignInEntry"}}
+                  total: {type: integer}
+        default: {$ref: "#/components/responses/Error"}
   /token:
     get:
       tags: [Identity & Agents]
-      summary: "The caller's own token: what it may do, when it expires, whether it may renew itself"
-      description: "Any scope: the token itself is the credential."
+      summary: "The caller's own credential: what it may do, when it expires, whether it may renew itself"
+      description: "Any credential. Kept for the released on-call harness's drill check; GET /me replaces it."
+      deprecated: true
       responses:
         "200":
-          description: The token
+          description: The credential
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Token"}
         default: {$ref: "#/components/responses/Error"}
-  /token/renew:
-    post:
+  /tokens:
+    get:
       tags: [Identity & Agents]
-      summary: Give the caller's token a new secret before it expires
+      summary: The tokens the caller may see
       description: >-
-        Any scope. The token keeps its name, scopes, subject, machines and SSH keys and expires its lifetime from
-        now; the secret it had keeps working for ten minutes, so a client can swap its token file without a race.
-        At most once every 24 hours (token.too_soon, 429); never for an enrolled machine's token, which
-        `beacon enroll -rotate` replaces, nor for an OAuth access token, which its client refreshes
-        (token.not_renewable, 403). Renewed only with its audit entry (token_renew; audit.not_recorded, 503,
-        otherwise, and the token keeps its secret), and echoed to the alert chat.
+        Any credential. An owner or a standalone token with accounts:write sees every token; a person their
+        agents'; an agent its own; a token of its own itself. Never a secret or a hash. revocable says whether
+        the caller may delete it with DELETE /tokens/{name}.
       responses:
         "200":
-          description: The new secret, shown once, and the token
+          description: The tokens, the newest first
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Renewed"}
+              schema:
+                type: object
+                properties:
+                  tokens: {type: array, items: {$ref: "#/components/schemas/TokenItem"}}
+        default: {$ref: "#/components/responses/Error"}
   /tokens/{name}:
     delete:
       tags: [Identity & Agents]
-      summary: Delete a token that reaches machines
+      summary: Delete a token
       description: >-
-        Scope: machines:write, with access to all machines (a caller without them deletes no token:
-        token.forbidden, 403, before any token is looked up). Deletes the token: its open sessions on
-        machines are closed and its requests are refused from now on; an agent keeps its other credentials.
-        Only a token with machines:ssh, or an agent's token, may be deleted here: the tokens of probes,
-        hosts, heartbeats, the rule engine, change senders and metrics readers stay with
-        `beacon token revoke` on the host, so that no alert is lost by a click. A token of its own is
-        deleted only by a caller holding every scope it holds and reaching every machine it reaches; an
-        agent's token by the agent itself, its owner, or an owner. A token that does not exist and one the caller
-        may not delete get the same answer, token.not_found (404). Audited (revoke_token) and echoed to the
-        alert chat.
+        An agent's token is deleted by the agent itself, its owner, or an owner (as on the agent's page). Any
+        other token here only when it reaches machines (machines:ssh), by a caller with machines:write and access
+        to all machines that holds every scope the token holds and reaches every machine it reaches: the tokens
+        of probes, hosts, heartbeats, the rule engine, change senders and metrics readers stay with
+        `beacon token revoke` on the host, so that no alert is lost by a click.
+        Its open sessions on machines close and its requests are refused from now on; an agent keeps its other
+        credentials. A token that does not exist and one the caller may not delete get the same answer,
+        token.not_found (404). Audited (revoke_token) and echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:
         "200":
-          description: Revoked
+          description: Deleted
           content:
             application/json:
               schema:
@@ -4469,6 +4885,54 @@ paths:
                 properties:
                   ok: {type: boolean}
                   name: {type: string}
+        default: {$ref: "#/components/responses/Error"}
+  /tokens/{name}/renew:
+    post:
+      tags: [Identity & Agents]
+      summary: Give your token a new secret before it expires
+      description: >-
+        Sent with the token named in the path (token.not_yours, 403, otherwise). The token keeps its name,
+        scopes, subject, machines and SSH keys and expires its lifetime from now; the secret it had keeps
+        working for ten minutes, so a client can swap its token file without a race. At most once every 24 hours
+        (token.too_soon, 429); never for an enrolled machine's token, which `beacon enroll -rotate` replaces,
+        nor for an OAuth access token, which its client refreshes (token.not_renewable, 403). Renewed only with
+        its audit entry (token_renew; audit.not_recorded, 503, otherwise), and echoed to the alert chat.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The new secret, shown once, and the token
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Renewed"}
+        default: {$ref: "#/components/responses/Error"}
+  /tokens/{name}/claim:
+    post:
+      tags: [Identity & Agents]
+      summary: Make a legacy token an agent's
+      description: >-
+        Scope: accounts:write. A token from before agents becomes the token of an agent of owner, with a preset
+        no wider than its own scopes (custom keeps them). Claiming never widens what it may do. Audited and
+        echoed to the alert chat.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [owner, agent]
+              properties:
+                owner: {type: string}
+                agent: {type: string}
+                preset: {type: string, enum: [readonly, oncall, operator, custom]}
+      responses:
+        "200":
+          description: The agent
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Agent"}
         default: {$ref: "#/components/responses/Error"}
   /agents:
     get:
@@ -4594,13 +5058,102 @@ paths:
                   ok: {type: boolean}
                   name: {type: string}
         default: {$ref: "#/components/responses/Error"}
+  /agents/{name}/tokens:
+    post:
+      tags: [Identity & Agents]
+      summary: Give an agent another token
+      description: >-
+        The agent's owner, an owner, or a caller that holds every scope the agent's preset asks for and reaches
+        every machine it reaches. expires such as 90d (30 days by default; 1 hour to 2 years). The secret is in
+        the answer only, with snippets that use it. Audited (agent_token) and echoed to the alert chat.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expires: {type: string, examples: ["90d"]}
+      responses:
+        "201":
+          description: The agent and the new token's secret
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AgentCreated"}
+        default: {$ref: "#/components/responses/Error"}
+  /agents/{name}/ssh-keys:
+    get:
+      tags: [Identity & Agents]
+      summary: An agent's SSH keys
+      description: "The agent's owner, an owner, or the agent itself."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The keys
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  keys: {type: array, items: {$ref: "#/components/schemas/SSHKey"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Identity & Agents]
+      summary: Register a public key for an agent
+      description: >-
+        The agent's owner, an owner, or a caller that holds every scope the agent's preset asks for and reaches
+        every machine it reaches. With it the agent's own ssh, scp, sftp and rsync reach the machines it may reach;
+        an MCP client signed in through the browser gets its key this way. A key belongs to one account, agent or
+        token and is never a machine's connector key (key.exists, 409). Audited (ssh_key_add) and echoed to the alert chat.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key]
+              properties:
+                key: {type: string, description: "An authorized_keys line"}
+                comment: {type: string, maxLength: 100}
+      responses:
+        "201":
+          description: The key
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SSHKey"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Identity & Agents]
+      summary: Remove one of an agent's SSH keys
+      description: "The agent's owner, an owner, or the agent itself. Connections signed in with the key close. Audited (ssh_key_remove) and echoed to the alert chat."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: fingerprint, in: query, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Removed}
+        default: {$ref: "#/components/responses/Error"}
+  /agents/{name}/grants/{id}:
+    delete:
+      tags: [Identity & Agents]
+      summary: End one of an agent's OAuth sign-ins
+      description: "The agent's owner or an owner. The MCP client's access and refresh tokens stop working at once (grant.not_found, 404, for a sign-in that is not this agent's). Audited and echoed to the alert chat."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Ended}
+        default: {$ref: "#/components/responses/Error"}
   /users:
     get:
       tags: [Identity & Agents]
       summary: The people who sign in to Beacon, and the invitations and password reset links not yet used
       description: >-
-        Scope: accounts:write, held by a standalone administration token. A pending link is listed only while
-        whoever made it could still make it; its code is never shown again.
+        Scope: accounts:write (an owner, or a standalone administration token). A pending link is listed only
+        while whoever made it could still make it; its code is never shown again.
       responses:
         "200":
           description: The people and the pending links
@@ -4613,57 +5166,25 @@ paths:
                   invitations: {type: array, items: {$ref: "#/components/schemas/Link"}}
                   reset_links: {type: array, items: {$ref: "#/components/schemas/Link"}}
         default: {$ref: "#/components/responses/Error"}
-  /users/links/{id}:
-    delete:
+  /users/{name}:
+    get:
       tags: [Identity & Agents]
-      summary: Withdraw a pending invitation or password reset link
-      description: >-
-        Scope: accounts:write, held by a standalone administration token. The link stops working at once
-        (link.not_found, 404, when no pending link has the ID). Audited (user_invite_withdraw,
-        user_reset_withdraw) and echoed to the alert chat. Also the MCP tool withdraw_link.
+      summary: One person
+      description: "An owner, a standalone token with accounts:write, or the person themself."
       parameters:
-        - {name: id, in: path, required: true, schema: {type: string}, description: "The link's ID, as GET /users lists it"}
+        - {name: name, in: path, required: true, schema: {type: string}}
       responses:
         "200":
-          description: The withdrawn link, without its code
+          description: The account
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Link"}
+              schema: {$ref: "#/components/schemas/User"}
         default: {$ref: "#/components/responses/Error"}
-  /users/invitations:
-    post:
-      tags: [Identity & Agents]
-      summary: Invite a person
-      description: >-
-        Scope: accounts:write, held by a standalone administration token, which must also hold every scope of the role and reach what the
-        role reaches (auth.scope, 403, otherwise): a role with machines:ssh needs access to all machines, and the owner role is given only by
-        an owner or on the host, never by a token. A one-time link, valid for 24 hours, with which the person joins with the role,
-        choosing their username and password. The link is in the answer only; Beacon keeps a hash of its code.
-        It works only while whoever made it could still make it. Made only with its audit entry (audit.not_recorded, 503, otherwise);
-        audited (user_invite) and echoed to the alert chat, without the link.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [role]
-              properties:
-                role: {type: string, enum: [viewer, oncall, operator, owner]}
-                note: {type: string, maxLength: 200, description: Who it is for}
-      responses:
-        "201":
-          description: The invitation, with its link
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Link"}
-        default: {$ref: "#/components/responses/Error"}
-  /users/{name}:
     patch:
       tags: [Identity & Agents]
       summary: Change a person's role, display name or contact, or disable or enable them
       description: >-
-        Scope: accounts:write, held by a standalone administration token, which must also hold every scope of the person's role and of the role
+        Scope: accounts:write. A standalone token must also hold every scope of the person's role and of the role
         it gives, and reach what those roles reach (auth.scope, 403, otherwise): a role with machines:ssh needs access to all machines; an
         owner, and a person with critical machines named, are changed only by an owner or on the host, never by a token. A lowered role or a
         disabled account limits the person's sessions and agents
@@ -4691,22 +5212,167 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/User"}
         default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Identity & Agents]
+      summary: Remove a person
+      description: >-
+        Scope: accounts:write, within the person's role as for a change. Removes the account with its SSH keys
+        and two-factor sign-in, the person's agents with every credential they have, their console sessions,
+        the links they made and the reset links for them; what they did stays on record. Nobody removes their
+        own account (auth.scope, 403), and Beacon keeps an enabled owner (user.last_owner, 409). Written only
+        with its audit entry (user_delete); echoed to the alert chat.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Removed, with the agents that went too
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  username: {type: string}
+                  agents: {type: array, items: {type: string}}
+        default: {$ref: "#/components/responses/Error"}
   /users/{name}/reset:
     post:
       tags: [Identity & Agents]
       summary: Make a password reset link for a person
       description: >-
-        Scope: accounts:write, held by a standalone administration token, which must also hold every scope of the person's role and reach what
-        the person reaches (auth.scope, 403, otherwise), as for a change of the person. A one-time link, valid for 30 minutes, with which the
-        person chooses a new password. Their console sign-ins and the OAuth sign-ins of their agents end then, with the other reset links for
-        them, and the links they made, and their own SSH keys are removed; their agents' tokens keep working unless they revoke them on the
-        reset page. The link works only while whoever made it could still make it. Not offered over MCP. Made only with its audit entry
-        (audit.not_recorded, 503, otherwise); audited (user_reset_link) and echoed to the alert chat, without the link.
+        Scope: accounts:write, within the person's role as for a change. A one-time link, valid for 30 minutes,
+        with which the person chooses a new password. Their console sign-ins and the OAuth sign-ins of their
+        agents end then, with the other reset links for them, and the links they made, and their own SSH keys
+        are removed; their agents' tokens keep working unless they revoke them on the reset page. A person with
+        two-factor sign-in still signs in with their code afterwards. The link works only while whoever made it
+        could still make it. Made only with its audit entry (audit.not_recorded, 503, otherwise); audited
+        (user_reset_link) and echoed to the alert chat, without the link.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:
         "201":
           description: The reset link
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Link"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Identity & Agents]
+      summary: Withdraw the pending password reset links for a person
+      description: "Scope: accounts:write. Audited (user_reset_withdraw) and echoed to the alert chat."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: How many were withdrawn
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  withdrawn: {type: integer}
+        default: {$ref: "#/components/responses/Error"}
+  /users/{name}/two-factor:
+    delete:
+      tags: [Identity & Agents]
+      summary: Reset a person's two-factor sign-in
+      description: >-
+        Scope: accounts:write, within the person's role as for a change. For someone who lost their
+        authenticator and their recovery codes: they sign in with their password alone next, and set it up
+        again when the owner requires it. Their console sessions end. two_factor.off (409) when they have none.
+        Written only with its audit entry (two_factor_reset); echoed to the alert chat.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Reset}
+        default: {$ref: "#/components/responses/Error"}
+  /users/{name}/sessions:
+    get:
+      tags: [Identity & Agents]
+      summary: A person's console sessions
+      description: "Scope: accounts:write, within the person's role as for a change."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The sessions, the newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessions: {type: array, items: {$ref: "#/components/schemas/ConsoleSession"}}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Identity & Agents]
+      summary: Sign a person out everywhere
+      description: "Scope: accounts:write, within the person's role as for a change. They may sign in again. Audited (user_sessions_end) and echoed to the alert chat."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: How many ended
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ended: {type: integer}
+        default: {$ref: "#/components/responses/Error"}
+  /invitations:
+    get:
+      tags: [Identity & Agents]
+      summary: The invitations not yet used
+      description: "Scope: accounts:write. Never their codes."
+      responses:
+        "200":
+          description: The pending invitations, the newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  invitations: {type: array, items: {$ref: "#/components/schemas/Link"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Identity & Agents]
+      summary: Invite a person
+      description: >-
+        Scope: accounts:write. A standalone token must also hold every scope of the role and reach what the
+        role reaches (auth.scope, 403, otherwise): a role with machines:ssh needs access to all machines, and the owner role is given only by
+        an owner or on the host, never by a token. A one-time link, valid for 24 hours, with which the person joins with the role,
+        choosing their username and password. The link is in the answer only; Beacon keeps a hash of its code.
+        It works only while whoever made it could still make it. Made only with its audit entry (audit.not_recorded, 503, otherwise);
+        audited (user_invite) and echoed to the alert chat, without the link.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: {type: string, enum: [viewer, oncall, operator, owner]}
+                note: {type: string, maxLength: 200, description: Who it is for}
+      responses:
+        "201":
+          description: The invitation, with its link
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Link"}
+        default: {$ref: "#/components/responses/Error"}
+  /invitations/{id}:
+    delete:
+      tags: [Identity & Agents]
+      summary: Withdraw a pending invitation or password reset link
+      description: >-
+        Scope: accounts:write. The link stops working at once (link.not_found, 404, when no pending link has the
+        ID). Audited (user_invite_withdraw, user_reset_withdraw) and echoed to the alert chat.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: "The link's ID, as GET /users and GET /invitations list it"}
+      responses:
+        "200":
+          description: The withdrawn link, without its code
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Link"}

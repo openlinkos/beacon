@@ -283,6 +283,14 @@ func serve(args []string, stderr io.Writer) int {
 	}
 	defer clear(masterKey)
 
+	// People's TOTP secrets are sealed with a key of their own, derived from the master key.
+	twoFactorKey, err := secrets.DeriveAEAD(masterKey, "beacon/two-factor/v1")
+	if err != nil {
+		log.Error("cannot derive the two-factor key", "err", err)
+		return 1
+	}
+	st.SetTwoFactorKey(twoFactorKey)
+
 	mgr, err := config.OpenManager(st, masterKey, boot.Seed)
 	if err != nil {
 		log.Error("cannot load settings from database", "err", err)
@@ -330,6 +338,11 @@ func serve(args []string, stderr io.Writer) int {
 			log.Warn("the audit log could not be pruned", "err", err)
 		} else if n > 0 {
 			log.Info("the audit log was pruned", "entries", n)
+		}
+		if n, err := st.PruneSignIns(curCfg.Storage.Audit.Retention.D()); err != nil {
+			log.Warn("the sign-in log could not be pruned", "err", err)
+		} else if n > 0 {
+			log.Info("the sign-in log was pruned", "entries", n)
 		}
 	}
 	pruneAudit()
@@ -477,7 +490,10 @@ func serve(args []string, stderr io.Writer) int {
 	announceSetup(br, st, log)
 
 	ipResolver := clientip.New(cfg.Proxies, false)
-	auth := &api.Auth{Store: st, IP: ipResolver}
+	auth := &api.Auth{Store: st, IP: ipResolver, Policy: func() api.SignInPolicy {
+		c, _ := mgr.Current()
+		return api.PolicyOf(c)
+	}}
 	oa := &oauth.Server{Store: st, Bridge: br, Auth: auth, PublicURL: cfg.PublicURL, Log: log, NoDocuments: !cfg.OAuth.Documents()}
 	lang := language(cfg)
 
@@ -546,7 +562,7 @@ func serve(args []string, stderr io.Writer) int {
 	sd := server.Deps{
 		Bridge:   br,
 		API:      apiSrv,
-		MCP:      mcpserver.Handler(br, mcpserver.SSH{Gate: gate, Address: cfg.SSH.PublicAddress}, auth, log, mcpserver.WithConfig(cdb), mcpserver.WithSettings(mgr), mcpserver.WithStatus(pagesOut), mcpserver.WithResourceMetadata(oa.ResourceMetadataURL), mcpserver.WithVault(vlt, !boot.HAEnabled)),
+		MCP:      mcpserver.Handler(br, mcpserver.SSH{Gate: gate, Address: cfg.SSH.PublicAddress}, auth, log, mcpserver.WithConfig(cdb), mcpserver.WithStatus(pagesOut), mcpserver.WithResourceMetadata(oa.ResourceMetadataURL), mcpserver.WithMe(func(p store.Principal) api.Me { return apiSrv.MeOf(p, "") }), mcpserver.WithVault(vlt, !boot.HAEnabled)),
 		Metrics:  m,
 		DrillRun: st.DrillRun,
 		Exercise: drillProof,

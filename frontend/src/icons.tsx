@@ -331,6 +331,47 @@ const paths: Record<string, ReactNode> = {
     <rect x="6" y="4" width="4" height="16" />
     <rect x="14" y="4" width="4" height="16" />
   </>,
+  // the vault's
+  'star': <>
+    <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2Z" />
+  </>,
+  'credit-card': <>
+    <rect x="2" y="5" width="20" height="14" rx="2" />
+    <path d="M2 10h20" />
+  </>,
+  'id-card': <>
+    <rect x="2" y="5" width="20" height="14" rx="2" />
+    <circle cx="9" cy="11" r="2" />
+    <path d="M6.17 15a3 3 0 0 1 5.66 0" />
+    <path d="M16 10h2" />
+    <path d="M16 14h2" />
+  </>,
+  'file-text': <>
+    <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+    <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+    <path d="M16 13H8" />
+    <path d="M16 17H8" />
+    <path d="M10 9H8" />
+  </>,
+  'send': <>
+    <path d="m22 2-7 20-4-9-9-4Z" />
+    <path d="M22 2 11 13" />
+  </>,
+  'wand': <>
+    <path d="m3 21 9-9" />
+    <path d="M15 4V2" />
+    <path d="M15 16v-2" />
+    <path d="M8 9h2" />
+    <path d="M20 9h2" />
+    <path d="M17.8 11.8 19 13" />
+    <path d="M17.8 6.2 19 5" />
+    <path d="M12.2 6.2 11 5" />
+  </>,
+  'upload': <>
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <path d="m17 8-5-5-5 5" />
+    <path d="M12 3v12" />
+  </>,
 }
 
 export function Icon({ name, size = 'sm', className = '' }: IconProps) {

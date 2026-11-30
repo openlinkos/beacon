@@ -206,8 +206,8 @@ func TestSignInAndAccounts(t *testing.T) {
 	PasswordParams = old
 
 	// sessions end when the account is disabled or its password changes
-	id1, _, _ := s.CreateAccountSession(b, 12*time.Hour)
-	id2, _, _ := s.CreateAccountSession(b, 12*time.Hour)
+	id1, _, _ := s.CreateAccountSession(b, 12*time.Hour, SessionInfo{})
+	id2, _, _ := s.CreateAccountSession(b, 12*time.Hour, SessionInfo{})
 	if err := s.ChangePassword("bob", "wrong", "a brand new password", id1); !errors.Is(err, ErrBadCredentials) {
 		t.Errorf("change without the current password: %v", err)
 	}

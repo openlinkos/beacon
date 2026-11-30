@@ -88,6 +88,30 @@ The tokens of the person's agents keep working. The reset page names them, and *
 
 **People** lists the reset links not yet used, and **Withdraw** ends one.
 
+## Two-factor sign-in {#two-factor-sign-in}
+
+A person may sign in with a code from an authenticator app too (any app that reads `otpauth://` QR codes: 1Password, Google Authenticator, Microsoft Authenticator and the like). On **My account**, under **Two-factor sign-in**, give your password, scan the code the page shows, and enter the six digits the app then shows. The page gives you ten **recovery codes**: keep them somewhere safe. Each signs you in once if you lose the app, and they are not shown again.
+
+From then on the sign-in page asks for the code after the password. A code works once. Wrong codes count against the same limits as wrong passwords. Turning two-factor sign-in off, or making new recovery codes, takes your password and a code.
+
+An owner can require it of everyone, in **Settings**, **Security** (`security.require_two_factor`). Someone without it then sets it up at their next sign-in, before the console opens, and nobody can turn theirs off. Sessions already open run to their end.
+
+Someone who lost both the app and the recovery codes asks an owner, who uses **Reset two-factor sign-in** on their page on **People** (`DELETE /api/v1/users/{name}/two-factor`), or on the centre:
+
+```bash
+docker exec beacon beacon user two-factor-reset bob
+```
+
+They then sign in with their password alone, and set it up again when the owner requires it. A password reset link alone never passes the second factor.
+
+Before a sensitive action, such as revealing a secret or exporting, the console asks for your password (and a code) again when you signed in more than ten minutes ago (`security.recent_sign_in`).
+
+## Sessions and the sign-in log {#sessions-and-the-sign-in-log}
+
+**My account** lists your console sessions: the browser and device, the address, how you signed in, and when each was last used. **Sign out** ends one; **Sign out everywhere else** ends all but this one. A new password ends the others too. An owner signs someone out everywhere from their page on **People**. A sign-in lasts 12 hours (`security.session_lifetime`).
+
+The **Sign-ins** page is the sign-in log: every attempt to sign in to the console, for an MCP client's consent, and to the SSH channel, whether it worked or not, with the time, the username, the address, the browser and how. An owner sees everyone's; anyone else sees their own. It is kept as long as the audit log.
+
 ## Change a role, disable someone {#change-a-role-disable-someone}
 
 On the **People** page, or on the centre:
@@ -171,11 +195,10 @@ A program that runs alone gets a token, made on the console's **Agents** page (*
 
 ## SSH keys {#ssh-keys}
 
-The SSH channel signs an agent in by its public key. A person adds it on the agent's page (**Add an SSH key**), or the agent registers its own key through the API, with the token it already has, so nobody copies a key anywhere. The routes all need `machines:ssh`:
+The SSH channel signs an agent in by its public key. A headless agent registers its own key through the API, with the token it already has; an MCP client signed in through the browser gets its key from its person, on the agent's page. The routes:
 
-- `POST /api/v1/ssh-keys`;
-- `GET /api/v1/ssh-keys`;
-- `DELETE /api/v1/ssh-keys`.
+- `POST /api/v1/ssh-keys`, `GET` and `DELETE` (`machines:ssh`): the caller's own keys;
+- `POST /api/v1/agents/{name}/ssh-keys`, `GET` and `DELETE`: an agent's keys, for its owner or an owner.
 
 Your own keys are on **My account**, under **SSH keys**: add one there to use your own ssh, scp and rsync. An agent's keys are on the agent's page. Removing a key asks first.
 
@@ -256,6 +279,7 @@ The commands for people and agents:
 - `beacon user role NAME ROLE`
 - `beacon user disable` and `beacon user enable NAME`
 - `beacon user reset NAME`
+- `beacon user two-factor-reset NAME`
 - `beacon user machines NAME a,b|none`
 - `beacon agent add NAME -owner USER [-preset P] [-scopes a,b] [-machines all|a,b] [-expires 365d] [-ssh-key KEY]`
 - `beacon agent list`
@@ -265,7 +289,7 @@ The commands for people and agents:
 
 `ROLE` is `viewer`, `oncall`, `operator` or `owner`. A preset is `readonly`, `oncall`, `operator` or `custom`. Every subcommand and flag is in the command-line reference: [Command line](../reference/cli.md).
 
-The same operations are on the REST API under `/api/v1/users` and `/api/v1/agents` ([REST API](../reference/api.md#people-and-ssh-keys)), with `accounts:write` for owner accounts and standalone administration tokens. An Agent credential can manage its own SSH keys within its SSH access. Changing roles, disabling people and password resets are not offered through MCP. Listing and withdrawing pending links are: `list_users` and `withdraw_link`.
+The same operations are on the REST API under `/api/v1/users` and `/api/v1/agents` ([REST API](../reference/api.md#people-and-ssh-keys)), with `accounts:write` for owner accounts and standalone administration tokens. An Agent credential can manage its own SSH keys within its SSH access. None of this is offered through MCP: administration is the console's, the API's and the command line's.
 
 ## Security {#security}
 

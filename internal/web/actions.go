@@ -270,24 +270,6 @@ func (s *Server) pause(paused bool) func(http.ResponseWriter, *http.Request, *vi
 	}
 }
 
-func (s *Server) revoke(w http.ResponseWriter, r *http.Request, v *viewer) {
-	name := r.PathValue("name")
-	err := s.Bridge.RevokeToken(r.Context(), v.actor(), name)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		s.missing(w, r, v)
-	case errors.Is(err, bridge.ErrBadInput):
-		back(w, r, consolePath("/tokens"), "error", "not_revocable")
-	case err != nil:
-		s.failed(w, r, consolePath("/tokens"), "revoke", err)
-	case v.Token != nil && name == v.Token.Name: // its own token: the sign-in ended with it
-		http.SetCookie(w, s.cookie(sessionCookie, "", time.Time{}))
-		http.Redirect(w, r, consolePath("/sign-in"), http.StatusSeeOther)
-	default:
-		back(w, r, consolePath("/tokens"), "done", "revoked")
-	}
-}
-
 func (s *Server) revert(w http.ResponseWriter, r *http.Request, v *viewer) {
 	n, err := strconv.ParseInt(r.PathValue("version"), 10, 64)
 	if err != nil || n < 1 || s.Config == nil {

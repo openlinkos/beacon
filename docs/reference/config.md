@@ -2,7 +2,7 @@
 
 Every runtime setting and secret key stored in Beacon's database. Beacon uses no local `config.yaml` file: `beacon serve` opens its database (`-data-dir`, default `/var/lib/beacon`), generates or loads `<data-dir>/master.key`, and reads all operational settings and AES-256-GCM encrypted secrets from the database.
 
-Settings are edited live in the console's **System Settings** page (`/workspace/settings`), through `GET /api/v1/settings` and `PUT /api/v1/settings`, or with the MCP tools `get_settings` and `update_settings` ([Configuration](../self-hosting/configuration.md)). Every update checks `if_version`, validates all fields, commits an audit entry, and hot-reloads the running service without a restart.
+Settings are edited live in the console's **System Settings** page (`/workspace/settings`), through `GET /api/v1/settings` and `PUT /api/v1/settings`, or one section at a time with `GET` and `PATCH /api/v1/settings/{section}` ([Configuration](../self-hosting/configuration.md)). Every update checks `if_version`, validates all fields, commits an audit entry, and hot-reloads the running service without a restart.
 
 Two rules hold the settings contract together:
 
@@ -86,6 +86,16 @@ Beacon automatically generates and encrypts distinct Ed25519 host and certificat
 | `branding.title` | string | `Beacon` | The deployment's name on the page at `/` when there is no status page. One line, at most 80 characters |
 | `branding.powered_by` | bool | `true` | `false` leaves "Powered by Beacon, open source" out of the public pages' footer |
 | `oauth.client_id_documents` | bool | `true` | Take MCP clients by the metadata document their `client_id` names (Claude Code's and Codex's do), which Beacon fetches from the internet. `false` when Beacon cannot reach the internet: clients then register themselves |
+
+## Signing in {#signing-in}
+
+How people sign in to the console ([Two-factor sign-in](../guide/people.md#two-factor-sign-in)).
+
+| Key | Type | Default | What it is |
+| --- | --- | --- | --- |
+| `security.require_two_factor` | bool | `false` | Every person signs in with a code from an authenticator app too. Someone without one sets it up at their next sign-in, before the console opens; nobody can turn theirs off while this holds. Sessions already open run to their end |
+| `security.session_lifetime` | duration | `12h` | How long a sign-in to the console lasts. Between `1h` and 30 days (`720h`) |
+| `security.recent_sign_in` | duration | `10m` | How long a sign-in, or entering the password again, counts as recent for sensitive actions such as revealing a secret or exporting. Between `1m` and `12h` |
 
 ## Vault {#vault}
 

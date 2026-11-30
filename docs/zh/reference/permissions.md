@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ed315715
+sourceHash: sha256-ce41a999
 ---
 
 # 角色、预设与权限 {#roles-presets-and-scopes}
@@ -63,7 +63,7 @@ OAuth 登录（Claude Code、Codex）还另外受限于这个人在授权页上�
 | `machines:write` | operator 及以上 | 增删改机器和连接器密钥（需能访问全部机器）；删除不超出自己权限的令牌；暂停 Agent 的访问 |
 | `config:write` | owner | 改 Beacon 监控什么：目录、目标集合、模块、状态页 |
 | `accounts:write` | 所有者账号或独立管理令牌 | 在凭据自身 scope 覆盖的角色内管理成员账号，以及管理所有人的 Agent |
-| `secrets:use` | owner；仅自定义 Agent | Agent 使用密码库：授权给它的条目和集合（[密码库](#vault)） |
+| `secrets:use` | 每个 Agent 的预设都带有它，无论主人是什么角色；自定义 Agent 选上时才有 | Agent 使用密码库：授权给它的条目和集合（[密码库](#vault)） |
 | `alerts:report` | 独立令牌或 owner 的自定义 Agent | 为 `agents[].reporter` 指定给该身份的投递回报执行情况 |
 | `probe:write` | 机器的令牌，来自 `beacon enroll probe <location>` | 推送结果、取目标与设置；需要主体，只以自己的检测点身份写入 |
 | `host:write` | 机器的令牌，来自 `beacon enroll host <name>` | 推送主机指标；需要主体，只以自己的主机身份写入 |
@@ -74,7 +74,7 @@ OAuth 登录（Claude Code、Codex）还另外受限于这个人在授权页上�
 
 独立的令牌按名字带 scope，创建时就定死。Agent 的凭据则跟着 Agent 走。无论它出示哪个令牌或 OAuth 登录，能做的都是 Agent 所要的（预设或自定义清单）与其所有者角色此刻都允许的。
 
-`GET /api/v1/token` 和 `POST /api/v1/token/renew` 接受任何 scope：令牌本身就是凭据。
+`GET /api/v1/tokens` 和 `POST /api/v1/tokens/{name}/renew` 接受任何 scope：凭据列出自己能看到的令牌，并给自己续期。
 
 ## 机器 {#machines}
 
@@ -133,7 +133,7 @@ OAuth 登录（Claude Code、Codex）还另外受限于这个人在授权页上�
 
 ### 删除令牌 {#deleting-tokens}
 
-`DELETE /api/v1/tokens/{name}`、`revoke_token` 和控制台的**令牌**页删除能连机器的令牌，或 Agent 的令牌。它们需要 `machines:write` 并能访问全部机器。独立令牌只能由持有它全部 scope、能到它能到的全部机器的调用者删除。Agent 的令牌由这个 Agent 自己、它的所有者，或能管理该所有者 Agent 的管理员（owner，或带 `accounts:write` 的独立令牌）删除，与 Agent 页面相同；其他人、其他 Agent 和令牌都不行。删除立即结束这个令牌；Agent 保留它的其他凭据。Agent 的所有者在 Agent 页面删除它的令牌，不需要 `machines:write`。
+`DELETE /api/v1/tokens/{name}` 和控制台的**令牌**页删除能连机器的令牌，或 Agent 的令牌。它们需要 `machines:write` 并能访问全部机器。独立令牌只能由持有它全部 scope、能到它能到的全部机器的调用者删除。Agent 的令牌由这个 Agent 自己、它的所有者，或能管理该所有者 Agent 的管理员（owner，或带 `accounts:write` 的独立令牌）删除，与 Agent 页面相同；其他人、其他 Agent 和令牌都不行。删除立即结束这个令牌；Agent 保留它的其他凭据。Agent 的所有者在 Agent 页面删除它的令牌，不需要 `machines:write`。
 
 机器访问改为明确之前的凭据保持原来能到的机器。升级后的 Beacon 第一次启动时，把没有点名机器的令牌、Agent 和 OAuth 登录改为 `all`，并点名当时所有的核心机器；已经点名机器的列表保持点名。每个不是 owner 的人，账号上点名当时的核心机器。每一项改动都记入审计日志（`machine_access_migrate`）。
 
@@ -154,4 +154,4 @@ OAuth 登录（Claude Code、Codex）还另外受限于这个人在授权页上�
 
 一个人对某个条目的权限，取它所在各集合中最强的那个。查看密钥、TOTP 验证码和授权需要在 15 分钟内登录过或再次输入密码；导出和设置了每次输入密码的条目则每次都要输入密码。
 
-Agent 只能通过授权得到条目或集合：`use` 模式（发送 API 凭据的请求，看不到密钥）或 `read` 模式（读取密钥，需说明理由），有效期最长 365 天。Agent 需要 `secrets:use`（只有所有者的 Agent 才有），得到的永远不会超过它的主人：主人能看到该条目时 `use` 才有效，主人能看到它的密钥时 `read` 才有效。命令行的 `beacon vault` 在主机上管理集合，从不触及个人密码库（[密码库](../guide/vault.md)）。
+Agent 只能通过授权得到条目或集合：`use` 模式（发送 API 凭据的请求，看不到密钥）或 `read` 模式（读取密钥，需说明理由），有效期最长 365 天。Agent 需要 `secrets:use`（无论主人是什么角色，每个预设都带有它；自定义 Agent 需要选上它），得到的永远不会超过它的主人：主人能看到该条目时 `use` 才有效，主人能看到它的密钥时 `read` 才有效。命令行的 `beacon vault` 在主机上管理集合，从不触及个人密码库（[密码库](../guide/vault.md)）。

@@ -232,7 +232,7 @@ Nothing but the token itself is needed: both routes take any scope. An interacti
 | Route, tool | What |
 | --- | --- |
 | `GET /api/v1/token`, `whoami` | Who the caller is and its credential as its holder sees it: `name`, `actor` (as the audit log names it, `alice / claude-oncall`), `user`, `agent`, `preset`, `credential` (`token` or `oauth`, with `client`), `scopes` (what it may do now, within its owner's role), `machines`, `ssh_keys` (fingerprints), `created`, `expires`, `lifetime`, `renewed` (the last renewal), `renewable` and `renewable_at`; never the secret |
-| `POST /api/v1/token/renew`, `renew_token` | A new secret (`secret`, shown once) and the token; `old_secret_valid_until` says how long the one it replaced keeps working |
+| `POST /api/v1/tokens/{name}/renew` | A new secret (`secret`, shown once) and the token; `old_secret_valid_until` says how long the one it replaced keeps working |
 
 - **No race.** The old secret stays valid for ten minutes after a renewal, so a client can swap its token file and a process that read the file a moment before keeps working.
 - **At most once a day.** A token renews itself at most once every 24 hours (`token.too_soon`, `429`).
@@ -250,7 +250,8 @@ A harness runs something like this once a day, from cron or a systemd timer. The
 set -eu
 TOKEN_FILE=${TOKEN_FILE:-/etc/beacon-oncall/beacon-token}
 BEACON=${BEACON:-https://status.example.com}
-resp=$(curl -sS -w '\n%{http_code}' -X POST -H "Authorization: Bearer $(cat "$TOKEN_FILE")" "$BEACON/api/v1/token/renew")
+NAME=$(curl -sS -H "Authorization: Bearer $(cat "$TOKEN_FILE")" "$BEACON/api/v1/tokens" | jq -r '.tokens[] | select(.current) | .name')
+resp=$(curl -sS -w '\n%{http_code}' -X POST -H "Authorization: Bearer $(cat "$TOKEN_FILE")" "$BEACON/api/v1/tokens/$NAME/renew")
 code=$(printf '%s\n' "$resp" | tail -n 1)
 case $code in
   200) ;;

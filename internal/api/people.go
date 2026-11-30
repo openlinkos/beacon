@@ -8,22 +8,35 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// People and the caller's SSH keys. Managing accounts needs a standalone administration token with accounts:write: listing them,
-// inviting people, changing roles, disabling, making password reset links, withdrawing pending links.
-// Invitations, resets and changes reach only the roles whose scopes the caller holds. Any credential with
-// machines:ssh manages its own SSH keys: an agent's are its agent's, shown to its owner.
+// People, invitations and the caller's SSH keys. Managing people needs an owner account or a standalone
+// administration token with accounts:write (the bridge checks it, and that the caller covers the role
+// of whoever it acts on): listing them, inviting, changing roles, disabling, making and withdrawing
+// password reset links, resetting two-factor sign-in, ending their sessions, removing them. A person
+// reads their own account; any credential with machines:ssh manages its own SSH keys (an agent's are its
+// agent's, shown to its owner).
 
 func init() {
-	Routes = append(Routes, "GET /api/v1/users", "POST /api/v1/users/invitations", "PATCH /api/v1/users/{name}", "POST /api/v1/users/{name}/reset",
-		"DELETE /api/v1/users/links/{id}", "GET /api/v1/ssh-keys", "POST /api/v1/ssh-keys", "DELETE /api/v1/ssh-keys")
+	Routes = append(Routes,
+		"GET /api/v1/users", "GET /api/v1/users/{name}", "PATCH /api/v1/users/{name}", "DELETE /api/v1/users/{name}",
+		"POST /api/v1/users/{name}/reset", "DELETE /api/v1/users/{name}/reset", "DELETE /api/v1/users/{name}/two-factor",
+		"GET /api/v1/users/{name}/sessions", "DELETE /api/v1/users/{name}/sessions",
+		"GET /api/v1/invitations", "POST /api/v1/invitations", "DELETE /api/v1/invitations/{id}",
+		"GET /api/v1/ssh-keys", "POST /api/v1/ssh-keys", "DELETE /api/v1/ssh-keys")
 }
 
 func (s *Server) registerPeople(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/users", s.with("accounts:write", s.listUsers))
-	mux.Handle("POST /api/v1/users/invitations", s.with("accounts:write", s.inviteUser))
+	mux.Handle("GET /api/v1/users/{name}", s.with("", s.getUser))
 	mux.Handle("PATCH /api/v1/users/{name}", s.with("accounts:write", s.updateUser))
+	mux.Handle("DELETE /api/v1/users/{name}", s.with("accounts:write", s.deleteUser))
 	mux.Handle("POST /api/v1/users/{name}/reset", s.with("accounts:write", s.resetUser))
-	mux.Handle("DELETE /api/v1/users/links/{id}", s.with("accounts:write", s.withdrawLink))
+	mux.Handle("DELETE /api/v1/users/{name}/reset", s.with("accounts:write", s.withdrawReset))
+	mux.Handle("DELETE /api/v1/users/{name}/two-factor", s.with("accounts:write", s.resetTwoFactor))
+	mux.Handle("GET /api/v1/users/{name}/sessions", s.with("accounts:write", s.userSessions))
+	mux.Handle("DELETE /api/v1/users/{name}/sessions", s.with("accounts:write", s.endUserSessions))
+	mux.Handle("GET /api/v1/invitations", s.with("accounts:write", s.listInvitations))
+	mux.Handle("POST /api/v1/invitations", s.with("accounts:write", s.inviteUser))
+	mux.Handle("DELETE /api/v1/invitations/{id}", s.with("accounts:write", s.withdrawInvitation))
 	mux.Handle("GET /api/v1/ssh-keys", s.with("machines:ssh", s.listKeys))
 	mux.Handle("POST /api/v1/ssh-keys", s.with("machines:ssh", s.addKey))
 	mux.Handle("DELETE /api/v1/ssh-keys", s.with("machines:ssh", s.removeKey))
@@ -41,9 +54,11 @@ func (s *Server) peopleError(w http.ResponseWriter, err error, notFound string) 
 		writeError(w, http.StatusConflict, "key.exists", err.Error())
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, notFound, err.Error())
-	case errors.Is(err, bridge.ErrBadInput):
+	case errors.Is(err, store.ErrTwoFactorOff):
+		writeError(w, http.StatusConflict, "two_factor.off", err.Error())
+	case errors.Is(err, bridge.ErrBadInput), errors.Is(err, store.ErrBadDisplayName):
 		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
-	case errors.Is(err, bridge.ErrUnrecorded):
+	case errors.Is(err, bridge.ErrUnrecorded), errors.Is(err, store.ErrUnrecorded):
 		writeError(w, http.StatusServiceUnavailable, "audit.not_recorded", err.Error())
 	default:
 		s.Log.Error("people operation failed", "err", err)
@@ -51,6 +66,8 @@ func (s *Server) peopleError(w http.ResponseWriter, err error, notFound string) 
 	}
 }
 
+// listUsers answers {users, invitations, reset_links}: everyone, the pending invitations and the pending
+// password reset links (never their codes).
 func (s *Server) listUsers(w http.ResponseWriter, _ *http.Request, who bridge.Actor) {
 	users, invs, err := s.Bridge.Users(who)
 	if err != nil {
@@ -65,16 +82,97 @@ func (s *Server) listUsers(w http.ResponseWriter, _ *http.Request, who bridge.Ac
 	writeJSON(w, http.StatusOK, map[string]any{"users": users, "invitations": invs, "reset_links": resets})
 }
 
-// withdrawLink withdraws a pending invitation or password reset link by its ID.
-func (s *Server) withdrawLink(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	l, err := s.Bridge.WithdrawLink(r.Context(), who, r.PathValue("id"))
+// getUser is one person, for an administrator or the person themself.
+func (s *Server) getUser(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	u, err := s.Bridge.User(who, r.PathValue("name"))
+	if err != nil {
+		s.peopleError(w, err, "user.not_found")
+		return
+	}
+	writeJSON(w, http.StatusOK, u)
+}
+
+func (s *Server) updateUser(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in bridge.UserChange
+	if !readJSON(w, r, &in) {
+		return
+	}
+	u, err := s.Bridge.UpdateUser(r.Context(), who, r.PathValue("name"), in)
+	if err != nil {
+		s.peopleError(w, err, "user.not_found")
+		return
+	}
+	writeJSON(w, http.StatusOK, u)
+}
+
+// deleteUser removes a person with their agents; answers the agents that went with them.
+func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	name := r.PathValue("name")
+	agents, err := s.Bridge.DeleteUser(r.Context(), who, name)
+	if err != nil {
+		s.peopleError(w, err, "user.not_found")
+		return
+	}
+	if agents == nil {
+		agents = []string{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "username": name, "agents": agents})
+}
+
+func (s *Server) resetUser(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	l, err := s.Bridge.ResetLink(r.Context(), who, r.PathValue("name"))
+	if err != nil {
+		s.peopleError(w, err, "user.not_found")
+		return
+	}
+	writeJSON(w, http.StatusCreated, l)
+}
+
+func (s *Server) withdrawReset(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	n, err := s.Bridge.WithdrawResetLinks(r.Context(), who, r.PathValue("name"))
 	if err != nil {
 		s.peopleError(w, err, "link.not_found")
 		return
 	}
-	writeJSON(w, http.StatusOK, l)
+	writeJSON(w, http.StatusOK, map[string]int{"withdrawn": n})
 }
 
+func (s *Server) resetTwoFactor(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	if err := s.Bridge.ResetTwoFactor(r.Context(), who, r.PathValue("name")); err != nil {
+		s.peopleError(w, err, "user.not_found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) userSessions(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	list, err := s.Bridge.UserSessions(who, r.PathValue("name"))
+	if err != nil {
+		s.peopleError(w, err, "user.not_found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sessions": list})
+}
+
+func (s *Server) endUserSessions(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	n, err := s.Bridge.EndUserSessions(r.Context(), who, r.PathValue("name"))
+	if err != nil {
+		s.peopleError(w, err, "user.not_found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"ended": n})
+}
+
+func (s *Server) listInvitations(w http.ResponseWriter, _ *http.Request, who bridge.Actor) {
+	_, invs, err := s.Bridge.Users(who)
+	if err != nil {
+		s.peopleError(w, err, "user.not_found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"invitations": invs})
+}
+
+// inviteUser makes an invitation: {role, note}. The answer's url carries the code, shown this once.
 func (s *Server) inviteUser(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	var in struct {
 		Role string `json:"role"`
@@ -91,26 +189,14 @@ func (s *Server) inviteUser(w http.ResponseWriter, r *http.Request, who bridge.A
 	writeJSON(w, http.StatusCreated, l)
 }
 
-func (s *Server) updateUser(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	var in bridge.UserChange
-	if !readJSON(w, r, &in) {
-		return
-	}
-	u, err := s.Bridge.UpdateUser(r.Context(), who, r.PathValue("name"), in)
+// withdrawInvitation withdraws a pending invitation, or a pending password reset link, by its ID.
+func (s *Server) withdrawInvitation(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	l, err := s.Bridge.WithdrawLink(r.Context(), who, r.PathValue("id"))
 	if err != nil {
-		s.peopleError(w, err, "user.not_found")
+		s.peopleError(w, err, "link.not_found")
 		return
 	}
-	writeJSON(w, http.StatusOK, u)
-}
-
-func (s *Server) resetUser(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	l, err := s.Bridge.ResetLink(r.Context(), who, r.PathValue("name"))
-	if err != nil {
-		s.peopleError(w, err, "user.not_found")
-		return
-	}
-	writeJSON(w, http.StatusCreated, l)
+	writeJSON(w, http.StatusOK, l)
 }
 
 func (s *Server) listKeys(w http.ResponseWriter, _ *http.Request, who bridge.Actor) {

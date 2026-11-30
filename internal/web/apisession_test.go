@@ -44,7 +44,7 @@ func newAPIEnv(t *testing.T) *apiEnv {
 	}
 	ae := &apiEnv{env: e}
 	for who, a := range map[*string]store.Account{&ae.owner: owner, &ae.viewer: viewer} {
-		id, _, err := e.st.CreateAccountSession(a, time.Hour)
+		id, _, err := e.st.CreateAccountSession(a, time.Hour, store.SessionInfo{})
 		if err != nil {
 			t.Fatal(err)
 		}

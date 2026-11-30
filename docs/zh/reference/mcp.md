@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-89825981
+sourceHash: sha256-90984c35
 ---
 
 # MCP 工具
@@ -13,7 +13,9 @@ Agent 可以是 Claude Code、Codex，或者任何支持 HTTP 上 MCP 的客户�
 - 在机器上执行命令、改文件；
 - 安排维护；
 - 在多台机器上或在后台执行命令，并跟进它；
-- 给自己的令牌续期。
+- 使用授予它的团队凭据。
+
+管理类操作（成员、Agent、令牌、SSH 密钥、设置、分享链接、审计日志和登录日志）不在这里：由成员在控制台、[REST API](api.md) 和命令行上完成。
 
 server 在 17001 端口的 `/mcp`（参考部署里是 `https://status.example.com/mcp`）。它用 streamable HTTP，无状态。凭据和作用域与 [REST API](api.md) 相同，每个工具调用的都是对应 REST 接口的同一个方法。
 
@@ -52,44 +54,18 @@ bearer_token_env_var = "BEACON_TOKEN"
 - **server 自带的说明**。它告诉 Agent 每组工具是做什么的，以及写工具要怎样谨慎地用。
 - **缺少作用域**。每个凭据都能看到全部工具，但调用时缺少所需的作用域会被拒绝。消息里写明缺的是哪个。对 Agent，还会说明它的预设在所有者角色范围内允许什么（`alice / claude-code may not use the config:write scope: its preset (oncall) within its owner's role allows status:read, sessions:read, alerts:write, machines:ssh; …`）。
 
-## 能力发现、运维域、资源与提示词 {#capabilities}
+## 领域与提示词 {#capabilities}
 
-Beacon 将所有操作归入六个标准运维域——`incidents`、`monitoring`、`machines`、`status`、`identity` 与 `governance`——统一贯穿 MCP 工具、OpenAPI 标签、`GET /api/v1/capabilities` 以及控制台的 **MCP** 和 **API** 页面。每个注册的 MCP 工具都附带结构化 `_meta` 元数据（`domain`、`access`、`rest`、`scopes`），客户端无需解析自然语言即可判断访问级别与 REST 对等路径。
-
-新会话建议首先调用 `describe_capabilities`，一次获取当前调用方身份、有效作用域、主机范围、已启用子系统以及每个操作的实时可用状态。
-
-| 工具 | 作用域 | 做什么 |
-| --- | --- | --- |
-| `describe_capabilities` | 不限 | 返回当前调用方的实时能力目录：身份、有效作用域、主机范围、已启用子系统、六大运维域及逐项可用性、MCP 资源与运维提示词 |
-
-### MCP 资源 {#resources}
-
-通过 MCP `resources/list`、`resources/templates/list` 和 `resources/read` 暴露的只读快照与资源模板，执行与工具完全一致的权限校验：
-
-| URI | 作用域 | 返回内容 |
-| --- | --- | --- |
-| `beacon://capabilities` | 不限 | 与 `describe_capabilities` 相同的 JSON 能力目录 |
-| `beacon://overview` | `status:read` | 告警链路健康、人工通知配置、触发中数量与 API 额度 |
-| `beacon://alerts/firing` | `status:read` | 当前触发中的告警组 |
-| `beacon://machines` | `status:read` 或 `machines:ssh` | 已登记机器、连接器状态与 SSH 配置 |
-| `beacon://silences` | `status:read` | 生效中和待生效的静默 |
-| `beacon://maintenance` | `status:read` | 进行中、计划中和近期结束的维护窗口 |
-| `beacon://alerts/{id}/evidence` | `status:read` | 单个告警组的完整诊断证据 |
-| `beacon://alerts/{id}/timeline` | `status:read` | 单个告警组的时间线 |
-| `beacon://status/{name}` | `status:read` | 单个公开状态页的计算 JSON（启用状态页时提供） |
-| `beacon://config/{kind}` | `status:read` 或 `config:write` | 指定分类的配置项：`locations`、`heartbeats`、`resources`、`targets`、`modules` 或 `status_pages`（启用配置库时提供） |
+工具分为六个领域：`identity`、`alerts`、`monitors`、`machines`、`sessions` 和 `vault`。每个工具都带 `_meta` 字段（`domain`、`access`、`rest` 和 `scopes`），客户端不用读说明文字，就能知道它是读还是改、对应哪个 REST 接口、需要哪些作用域。`whoami` 告诉调用者自己是谁、现在能做什么；`GET /api/v1/capabilities` 以及控制台的 **MCP** 和 **API** 页面列出每个工具，以及调用者能否使用。
 
 ### MCP 提示词 {#prompts}
 
-通过 MCP `prompts/list` 和 `prompts/get` 暴露的复用运维剧本：
+成员在自己的 MCP 客户端里发起的两个工作流程（在 Claude Code 里是斜杠命令），与值班程序交给被唤醒的 Agent 的步骤相同：
 
-| 提示词 | 参数 | 运维域 | 用途 |
+| 提示词 | 参数 | 领域 | 用途 |
 | --- | --- | --- | --- |
-| `triage_alert` | `alert_id`（必填） | `incidents` | 串联 `get_evidence`、`get_timeline`、`list_machines`、只读排查与交接备注的故障分诊流程 |
-| `verify_recovery` | `alert_id`（必填）、`summary`（可选） | `incidents` | 发起绑定轮次的 `probe_now` 多地复测并记录结构化验证备注 |
-| `fleet_health` | — | `monitoring` | 巡检触发中告警、检测点覆盖、机器连接器、SSH 通道状态与近期维护 |
-| `shift_handover` | `window`（可选，默认 `12h`） | `incidents` | 汇总未闭环告警、近期故障轮次、变更事件、SSH 会话与后续维护，生成值班交接单 |
-| `onboard_monitor` | `service`（必填）、`url`（必填） | `monitoring` | 读取现有配置并通过乐观锁版本校验安全提交 `put_config` 变更 |
+| `triage_alert` | `alert_id`（必填） | `alerts` | 用 `get_alert` 读告警的证据，查看证据点名的机器，再用 `add_note` 留下结论 |
+| `verify_recovery` | `alert_id`（必填）、`expected_episode`（可选） | `alerts` | 用 `probe_now` 让每个检测点针对这次故障重测，并记录各地一致的结果 |
 
 ## 告警 {#alerts}
 
@@ -99,7 +75,6 @@ Beacon 将所有操作归入六个标准运维域——`incidents`、`monitoring
 | `list_alerts` | `status:read` | 告警组，正在触发的在前、新的在前，带上谁认领或静默了、升级到了哪一步。`state: all` 加上最近七天恢复的 |
 | `get_alert` | `status:read` | 按 `id` 取一个告警组：标签、处理手册和面板、认领、静默、升级、备注、唤醒过的 Agent，以及它在控制台里那一页的签名链接 |
 | `list_silences` | `status:read` | 生效中和待生效的静默，最先结束的在前 |
-| `list_audit` | `status:read` | 最近的写操作，带操作者和途径，新的在前（`limit`，1 到 200，默认 50） |
 | `ack_alert` | `alerts:write` | 认领一个正在触发的告警组（`id`、`note`）：升级到手机暂停 `ack_ttl` 这么久（默认 4 小时）。在备注里写明正在做什么 |
 | `silence_alert` | `alerts:write` | 静默一个正在触发的告警组（`id`、最长 24 小时的 `duration`、必填的 `comment`）；同时认领它。Agent 或令牌的静默会被记录，但仍会通知人 |
 | `expire_silence` | `alerts:write` | 立即结束一个静默（`silence_id`），它覆盖的告警重新开始通知 |
@@ -112,10 +87,8 @@ Beacon 将所有操作归入六个标准运维域——`incidents`、`monitoring
 | `get_timeline` | `status:read` | 告警组的来龙去脉，按时间排列：开始、通知、加急、Pushover、认领、备注、静默、唤醒 Agent、变更、会话及其中的命令、恢复 |
 | `list_incident_outcomes` | `status:read` | 内部已恢复的故障记录（`group`、`severity`、`since`、`origin`、`evidence`、`before`、`limit` 默认 50、最多 200）。用返回的游标作为 `before` 继续翻页 |
 | `list_incident_episodes` | `status:read` | 按开始时间列出仍在告警和已恢复的故障（`since`、`until`、`group`、`severity`、`origin`、`before` 和 `limit`） |
-| `get_incident_outcome` | `status:read` | 按故障摘要 ID 查询参与记录、最近一次复测，以及可用时规则恢复前后保留的完整通过复测。用 `list_audit` 按告警组（`target`）和该次故障的时间范围查找相关审计 |
+| `get_incident_outcome` | `status:read` | 按故障摘要 ID 查询参与记录、最近一次复测，以及可用时规则恢复前后保留的完整通过复测。相关审计记录在 `GET /api/v1/audit` 中按告警组（`target`）和该次故障的时间范围查找 |
 | `add_note` | `alerts:write` | 给告警组留一条备注，正在触发和已恢复的都可以（`id`、最多 2000 字符的 `text`）：发现了什么、做了什么、接下来做什么。值班的人在卡片上能看到；以 `public:` 开头的备注同时是状态页上的一条进展。备注不算认领 |
-| `check_drill_hook` | `alerts:report` | 检查分配给当前回报方的钩子 `name` 的生效设置，包括签名、是否匹配 `drill` 的严重告警、是否限于该服务，以及配置的严重告警群聊渠道。期间不发送通知或唤醒 |
-| `report_agent_run` | `alerts:report` | 为告警 `id` 和钩子投递 `delivery` 记录观测到的 `status` 及已知的 `exit_code`。该凭据的身份必须是投递时指定的回报方，且钩子仍将其配置为回报方。迟到的回报可更新仍保留原故障摘要及回报方绑定的投递记录 |
 | `list_changes` | `status:read` | 变更事件，新的在前：部署、配置修改和 Flux 的同步（`service`、`machine`、`source`、`since`，默认 24 小时，`limit`，默认 100，最多 1000）。`untrusted` 列出存放发送方文字的字段 |
 | `probe_now` | `alerts:write` | 让检测某个目标的每个检测点立刻重测，在等待时间内拿到每个检测点的结果（`alert_id`、`target` 可以带 `module`，或者 `service`；`wait` 秒数，默认 45，最多 90）。修好之后用它验证，不必等下一个检测周期 |
 
@@ -172,15 +145,6 @@ Beacon 一并提交故障复测结果和审计条目。存储写入失败时，�
 
 没有记录的内容不会经过会话。录像达到 16 MiB 上限（按实际经过的字节计）的机器操作会被停止，并返回 `ssh.recording_limit`，其中指明会话；该会话的 `stopped` 为 `recording_limit`。命令的文字记录除了输出，也保留它的 `stdin`。shell 的 `commands` 按输出中的 shell 集成标记切分，会话里的程序也能打印这些标记，所以 `commands_advisory` 标明它们只作参考：录像保留了键入和输出的内容。
 
-## 管理分享链接 {#manage-share-links}
-
-两个工具均接受 `kind`（`alert` 或 `session`）和 `id`（告警组 ID 或 SSH 会话 ID）。它们需要具有 `accounts:write` 的独立凭据。生成会话分享还需要会话详情作用域，以及对应机器登记的访问权限。请将返回的 URL 视为凭据。审计日志和值班群记录操作及目标。
-
-| 工具 | 做什么 |
-| --- | --- |
-| `create_share_link` | 为当前故障，或为一个会话及其录像生成 `url` 和 `expires_at`。 |
-| `revoke_share_links` | 撤销告警组所有故障的现有链接，或该会话及其录像的现有链接。 |
-
 ## 配置 {#configuration}
 
 Beacon 监控的内容，按文件里的格式读写（[检测一个服务](../guide/monitoring.md)）。`kind` 是 `locations`、`heartbeats`、`resources`、`targets`、`modules` 或 `status_pages`（[状态页](../guide/status-pages.md)）。`key` 指定其中一项。
@@ -197,16 +161,6 @@ Beacon 监控的内容，按文件里的格式读写（[检测一个服务](../g
 
 把读到的版本作为 `if_version` 传回。在更新的版本之上做的修改会被拒绝，返回 `config.conflict`，这样 Agent 不会覆盖期间别人做的修改。通不过校验的修改会被拒绝，返回 `config.invalid` 和原因，什么都不会改。
 
-## 系统设置 {#system-settings}
-
-保存在 Beacon 数据库中的运行参数与加密密钥（[系统设置](config.md)）。仅成员账号或独立管理令牌可调用以下工具；委托 Agent 凭据会被拒绝。
-
-| 工具 | 作用域 | 做什么 |
-| --- | --- | --- |
-| `get_settings` | `config:write` 或 `accounts:write` | 读取当前设置版本、运行参数、已配置密钥布尔标记和 SSH 通道公钥 |
-| `update_settings` | `accounts:write` 和 `config:write` | 基于 `if_version` 原子校验、加密保存并热重载运行参数 `settings` 与密钥 `secrets` |
-| `rotate_rules_token` | `accounts:write` | 生成、保存并热重载新的规则引擎 bearer 令牌，只返回一次新令牌明文 |
-
 ## 状态页与维护 {#status-pages-and-maintenance}
 
 公开状态页由告警组和维护窗口生成（[状态页](../guide/status-pages.md)）。用 `add_note` 留下、以 `public:` 开头的备注，就是这个事件对外公布的进展。
@@ -218,24 +172,13 @@ Beacon 监控的内容，按文件里的格式读写（[检测一个服务](../g
 | `schedule_maintenance` | `maintenance:write` | 安排一个维护窗口（`services`、`starts_at`、`ends_at`、`title`、`description`）：状态页提前公告，窗口内这些服务的告警会被静默。最长 7 天，必须在 90 天内开始，不能从过去开始。Agent 或令牌安排的窗口和 Agent 的静默一样：照样通知人，状态页照样显示中断 |
 | `end_maintenance` | `maintenance:write` | 立即结束一个维护窗口，或在开始前取消（`id`）：它的静默随之结束，状态页上也会显示 |
 
-## 成员与 SSH 密钥 {#people-and-ssh-keys}
+## 管理 {#administration}
 
-| 工具 | 作用域 | 做什么 |
-| --- | --- | --- |
-| `list_users` | `accounts:write` | 登录 Beacon 的成员（用户名、显示名、角色、最近登录、是否停用、他们的 Agent）、尚未使用的邀请和尚未使用的重设密码链接，都不带链接的 code |
-| `invite_user` | `accounts:write` | 一个一次性链接，24 小时内有效，一个人凭它以某个 `role` 加入（`note` 说明是给谁的）；只交给那个人。令牌必须持有这个角色的全部 scope；值班和运维角色还需要能访问全部机器，所有者角色只能由所有者或在中心上授予 |
-| `withdraw_link` | `accounts:write` | 按 `list_users` 给出的 `id` 撤回一条待用的邀请或重设密码链接；它立即失效 |
-| `list_agents` | 成员本人或管理员（禁止 Agent 调用） | 列出可见的 Agent 及其所有者、预设、生效作用域与主机范围（管理员可按 `owner` 筛选） |
-| `get_agent` | 成员本人或管理员（禁止 Agent 调用） | 按 `name` 查看单个 Agent 的有效作用域、主机范围、令牌、OAuth 授权与 SSH 密钥 |
-| `create_agent` | 任何凭据；由 bridge 决定 | 创建一个 Agent（`name`、`owner`、`preset`、`scopes`、`machine_access`、`machines`、`expires`）。`machine_access` 是 `all` 或 `named`；它和 `machines` 都不给时 Agent 一台机器也到不了。只有人能给出 `all`，只有 owner 能点名核心机器。自定义 scope 需要人或旧式令牌持有 `accounts:write`，绝不是 Agent，且不超过所有者的角色和调用者自己能做的。调用者绝不会给 Agent 一个自己并不持有的 scope 或机器。`expires`（如 `90d`）会返回令牌，密钥只显示一次 |
-| `update_agent` | 任何凭据；由 bridge 决定 | 修改 Agent 的预设、自定义 scope 或机器访问（`name`，以及可选的 `preset`、`scopes`、`machine_access`、`machines`）。不填的字段保持原样；空的 `machines` 列表表示一台也不点名。自定义 scope 的规则与 `create_agent` 相同。调用者绝不会给 Agent 一个自己并不持有的 scope 或机器；收窄 Agent 仍然允许 |
-| `delete_agent` | 成员本人或管理员（禁止 Agent 调用） | 删除一个 Agent（`name`）及其全部令牌、OAuth 登录和 SSH 密钥，并立即关闭其打开的机器会话 |
-
-账号管理工具需要独立于 Agent 签发的所有者管理凭据。即使旧的自定义权限含有 `accounts:write`，Agent 凭据也不能管理成员账号或 Agent 身份。Agent 通过 REST API（`/api/v1/ssh-keys`）或控制台登记自己的 SSH 密钥。成员可通过控制台、REST 或中心命令行更改角色、停用账号和重设密码。
+成员、邀请、Agent 及其令牌、OAuth 登录和 SSH 密钥、设置、分享链接，以及审计日志和登录日志，都属于管理：由成员在控制台、[REST API](api.md#people-and-ssh-keys) 或命令行上完成，Agent 不能通过 MCP 来做。通过浏览器登录的 MCP 客户端，要让自己的 ssh、scp 和 rsync 可用，由它的所有者在 Agent 页面上或用 `POST /api/v1/agents/{name}/ssh-keys` 为它登记 SSH 密钥。Agent 的令牌用 `POST /api/v1/tokens/{name}/renew` 给自己续期。值班程序通过 REST 检查演练钩子、回报程序的运行情况。
 
 ## 密码库 {#vault}
 
-Agent 使用[密码库](../guide/vault.md)的工具。它们需要 `secrets:use`（只有所有者的 Agent 才有），以及管理该条目或其所在集合的人授予的、针对该条目或集合的授权；Agent 得到的永远不会超过它的主人能看到的。每次调用都有记录。
+Agent 使用[密码库](../guide/vault.md)的工具。它们需要 `secrets:use`（无论主人是什么角色，每个预设都带有它；自定义 Agent 需要选上它），以及管理该条目或其所在集合的人授予的、针对该条目或集合的授权；Agent 得到的永远不会超过它的主人能看到的。每次调用都有记录。
 
 | 工具 | 作用域 | 做什么 |
 | --- | --- | --- |
@@ -250,8 +193,6 @@ Agent 使用[密码库](../guide/vault.md)的工具。它们需要 `secrets:use`
 | 工具 | 作用域 | 做什么 |
 | --- | --- | --- |
 | `whoami` | 不限 | 你在 Beacon 眼里是谁：审计日志给你的名字（`alice / claude-code`）、你代表的人、你的预设以及它在那个人的角色范围内现在给你的作用域、你能到达的机器、你的 SSH 密钥，还有你的凭据：令牌（到期时间、有效期长度、能否续期以及何时可以续期），或者由客户端自己刷新的 OAuth 登录 |
-| `renew_token` | 不限 | 一个新的密钥，有效期从现在起重新算，名字、作用域、机器和 SSH 密钥都不变。只显示一次；旧密钥还能用十分钟。每天最多一次，登记的机器的令牌不能续期，OAuth 登录也不能，它由客户端刷新 |
-| `revoke_token` | `machines:write` | 删除一个能上机器的令牌，或 Agent 的令牌：它在机器上打开着的一切立即关闭，之后的请求一律拒绝；Agent 保留它的其他凭据。需要能访问全部机器；独立令牌只能在调用者的 scope 和机器范围内删除，Agent 的令牌只能由这个 Agent、它的所有者或 owner 删除（[删除令牌](permissions.md#deleting-tokens)）。机器和服务的令牌只能在中心上吊销 |
 
 `whoami` 的 `machine_scope` 为 `all`、`listed` 或 `none`。为 `listed` 时，`machines` 给出实际生效的机器范围。OAuth 授权与 Agent 的机器范围没有交集时，返回 `none`。
 
