@@ -84,7 +84,7 @@ func TestMonitorRoutes(t *testing.T) {
 		t.Errorf("a bad status: %d %v", code, out)
 	}
 	code, out = c.do("GET", "/api/v1/monitors/example-web", read, "")
-	if code != 200 || len(out["locations"].([]any)) != 1 || out["locations"].([]any)[0].(map[string]any)["name"] != "Los Angeles" ||
+	if code != 200 || len(out["location_results"].([]any)) != 1 || out["location_results"].([]any)[0].(map[string]any)["name"] != "Los Angeles" ||
 		len(out["state"].(map[string]any)["beats"].([]any)) != 2 {
 		t.Fatalf("detail: %d %v", code, out)
 	}

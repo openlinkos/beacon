@@ -1,13 +1,29 @@
-// Monitoring: monitors, alerts, status pages, maintenance and probe locations. The alert pages here are
-// the older ones until the monitoring area moves them onto the REST API.
-import { Alerts, IncidentDetailView, IncidentsView, SilencesView } from '../../alerts'
-import { Incident } from '../../incident'
-import { legacy, search, useLegacyCount } from '../../legacy'
+// Monitoring: monitors, alerts, status pages, maintenance, probe locations and notification channels,
+// and the overview, all on the REST API (/api/v1). Each page's module says what it shows.
+import { api, useResource } from '../../lib/api'
 import { msg } from '../../lib/i18n'
+import { href } from '../../lib/router'
 import type { Area } from '../../lib/router'
+import { AlertPage, AlertsPage } from './alerts'
+import type { Alert } from './alerts'
+import { LocationsPage } from './locations'
+import { MaintenancePage } from './maintenance'
+import { MonitorFormPage } from './monitor-form'
+import { MonitorsPage } from './monitors'
+import { NotificationsPage } from './notifications'
+import { OverviewPage } from './overview'
+import { StatusPageEditor, StatusPagesPage } from './status-pages'
+import type { MonitorList } from './shared'
 
 function AlertsCount() {
-  const n = useLegacyCount('alerts')
+  const r = useResource<{ counts: Record<string, number> }>('/alerts', { interval: 30_000, query: { limit: 1 } })
+  const n = r.data?.counts.firing ?? 0
+  return n ? <span className="nav-count" data-tone="danger">{n}</span> : null
+}
+
+function DownCount() {
+  const r = useResource<MonitorList>('/monitors', { interval: 30_000 })
+  const n = (r.data?.counts.down ?? 0) + (r.data?.counts.degraded ?? 0)
   return n ? <span className="nav-count" data-tone="danger">{n}</span> : null
 }
 
@@ -16,24 +32,49 @@ export const monitoring: Area = {
   nav: [{
     group: 'monitoring',
     items: [
-      { key: 'alerts', label: msg('Alerts'), path: '/alerts', icon: 'triangle-alert', badge: AlertsCount },
-      // Until Alerts shows resolved and silenced alerts as views of its own.
-      { key: 'incidents', label: msg('Incident history'), path: '/incidents', icon: 'history', scope: 'status:read' },
-      { key: 'silences', label: msg('Silences'), path: '/silences', icon: 'timer', scope: 'status:read' },
+      { key: 'monitors', label: msg('Monitors'), path: '/monitors', icon: 'activity', scope: 'status:read|config:write', badge: DownCount },
+      { key: 'alerts', label: msg('Alerts'), path: '/alerts', icon: 'triangle-alert', scope: 'status:read', badge: AlertsCount },
+      { key: 'status-pages', label: msg('Status pages'), path: '/status-pages', icon: 'globe', scope: 'status:read|config:write' },
+      { key: 'maintenance', label: msg('Maintenance'), path: '/maintenance', icon: 'wrench', scope: 'status:read' },
+      { key: 'locations', label: msg('Probe locations'), path: '/locations', icon: 'map-pin', scope: 'status:read|config:write' },
+      { key: 'notifications', label: msg('Notification channels'), path: '/notifications', icon: 'bell', scope: 'status:read|config:write' },
     ],
   }],
   routes: [
-    { path: '/alerts', render: legacy((l, ctx) => <Alerts key={l.session.language + search(ctx)} query={search(ctx)} csrf={l.csrf} t={l.t} />) },
-    {
-      path: '/alerts/:id',
-      render: legacy((l, ctx) => <Incident key={l.session.language + ctx.path} path={ctx.path + search(ctx)} hash={ctx.hash} t={l.t} csrf={l.csrf} />),
-    },
-    {
-      path: '/alerts/:id/episodes/:episode',
-      render: legacy((l, ctx) => <Incident key={l.session.language + ctx.path} path={ctx.path + search(ctx)} hash={ctx.hash} t={l.t} csrf={l.csrf} />),
-    },
-    { path: '/incidents', render: legacy((l, ctx) => <IncidentsView key={l.session.language + search(ctx)} query={search(ctx)} t={l.t} />) },
-    { path: '/incidents/:id', render: legacy((l, ctx) => <IncidentDetailView key={l.session.language + ctx.params.id} id={ctx.params.id} t={l.t} />) },
-    { path: '/silences', render: legacy(l => <SilencesView key={l.session.language} csrf={l.csrf} t={l.t} />) },
+    { path: '/', render: () => <OverviewPage /> },
+    { path: '/monitors', scope: 'status:read|config:write', render: ({ query }) => <MonitorsPage query={query} /> },
+    { path: '/monitors/new', scope: 'config:write', render: () => <MonitorFormPage /> },
+    { path: '/monitors/:id/edit', scope: 'config:write', render: ({ params }) => <MonitorFormPage id={params.id} /> },
+    { path: '/monitors/:id', scope: 'status:read|config:write', render: ({ params, query }) => <MonitorsPage selected={params.id} query={query} /> },
+    { path: '/alerts', scope: 'status:read', render: ({ query }) => <AlertsPage query={query} /> },
+    { path: '/alerts/:id', scope: 'status:read', render: ({ params }) => <AlertPage key={params.id} id={params.id} /> },
+    { path: '/status-pages', scope: 'status:read|config:write', render: () => <StatusPagesPage /> },
+    { path: '/status-pages/:name', scope: 'status:read|config:write', render: ({ params }) => <StatusPageEditor key={params.name} name={params.name} /> },
+    { path: '/maintenance', scope: 'status:read', render: () => <MaintenancePage /> },
+    { path: '/locations', scope: 'status:read|config:write', render: () => <LocationsPage /> },
+    { path: '/locations/:id', scope: 'status:read|config:write', render: ({ params }) => <LocationsPage selected={params.id} /> },
+    { path: '/notifications', scope: 'status:read|config:write', render: () => <NotificationsPage /> },
+    { path: '/notifications/:id', scope: 'status:read|config:write', render: ({ params }) => <NotificationsPage selected={params.id} /> },
   ],
+  redirects: [
+    { from: '/alerts/:id/episodes/:episode', to: '/alerts/:id' },
+    { from: '/incidents', to: '/alerts?view=resolved' },
+    { from: '/incidents/:id', to: '/alerts?view=resolved' },
+    { from: '/silences', to: '/alerts?view=silences' },
+    { from: '/checks/:id', to: '/monitors/:id' },
+    { from: '/probes', to: '/locations' },
+    { from: '/settings/notifications', to: '/notifications' },
+  ],
+  palette: [{
+    id: 'monitors',
+    scope: 'status:read|config:write',
+    search: async (q, { t, signal }) => (await api.get<MonitorList>('/monitors', { signal, query: { q } })).monitors
+      .slice(0, 12)
+      .map(m => ({ id: m.id, label: m.name, sub: m.target || m.id, group: t('Monitors'), icon: 'activity', href: href('/monitors/' + encodeURIComponent(m.id)) })),
+  }, {
+    id: 'alerts',
+    scope: 'status:read',
+    search: async (q, { t, signal }) => (await api.get<{ alerts: Alert[] }>('/alerts', { signal, query: { state: 'all', q, limit: 12 } })).alerts
+      .map(a => ({ id: a.id, label: a.title, sub: a.service, group: t('Alerts'), icon: 'triangle-alert', href: href('/alerts/' + encodeURIComponent(a.id)) })),
+  }],
 }

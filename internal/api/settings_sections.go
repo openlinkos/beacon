@@ -18,6 +18,7 @@ import (
 // settings' top-level keys and the secrets that go with them. GET /api/v1/settings/{section} reads one;
 // PATCH applies a JSON merge patch (RFC 7386) to its keys, with if_version, so that a form changes what
 // it shows and nothing else. Notification channels are not a section here: they live with monitoring.
+// The alerting section is the on-call path to people beside them.
 
 type settingsSection struct {
 	keys    []string // top-level keys of the settings
@@ -30,6 +31,12 @@ var SettingsSections = map[string]settingsSection{
 	"security": {keys: []string{"security"}},
 	"ssh":      {keys: []string{"ssh"}, secrets: []string{"s3_access_key_id", "s3_secret_access_key"}},
 	"storage":  {keys: []string{"storage", "victoriametrics", "gateway"}, secrets: []string{"victoriametrics_password"}},
+	// alerting is the way to the people on call (monitoring's): grouping, escalation, the Feishu app and
+	// its group bot, Pushover, Bark, the healthchecks.io ping, the agents' hooks and change events, and
+	// the older webhook and Slack settings that notification channels replace.
+	"alerting": {keys: []string{"routing", "escalation", "ack_ttl", "feishu", "pushover", "bark", "healthchecks", "agents", "changes", "notification_webhook", "slack"},
+		secrets: []string{"feishu_app_id", "feishu_app_secret", "feishu_verification_token", "feishu_encrypt_key", "feishu_webhook_url", "feishu_webhook_secret",
+			"pushover_user_key", "pushover_token", "bark_url", "healthchecks_bridge_url", "notification_webhook_url", "notification_webhook_secret", "slack_webhook_url"}},
 }
 
 func init() {
@@ -89,6 +96,24 @@ func sectionView(name string, sec settingsSection, view config.SettingsView) (Se
 				out.Configured["s3_access_key"] = c.S3AccessKey
 			case "victoriametrics_password":
 				out.Configured[k] = c.VictoriaMetricsPassword
+			case "feishu_app_id", "feishu_app_secret":
+				out.Configured["feishu_app"] = c.FeishuApp
+			case "feishu_verification_token", "feishu_encrypt_key":
+				out.Configured["feishu_callback_encryption"] = c.FeishuCallbackEncryption
+			case "feishu_webhook_url":
+				out.Configured["feishu_group_bot"] = c.FeishuGroupBot
+			case "feishu_webhook_secret":
+				out.Configured["feishu_group_bot_secret"] = c.FeishuGroupBotSecret
+			case "pushover_user_key", "pushover_token":
+				out.Configured["pushover"] = c.Pushover
+			case "bark_url":
+				out.Configured["bark"] = c.Bark
+			case "healthchecks_bridge_url":
+				out.Configured["healthchecks"] = c.Healthchecks
+			case "notification_webhook_url", "notification_webhook_secret":
+				out.Configured["notification_webhook"] = c.NotificationWebhook
+			case "slack_webhook_url":
+				out.Configured["slack_webhook"] = c.SlackWebhook
 			}
 		}
 	}

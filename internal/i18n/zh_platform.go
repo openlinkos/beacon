@@ -241,9 +241,8 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Writes as {subject}": "以 {subject} 的身份写入",
 
 	// Settings by section.
-	"A sign-in lasts":            "一次登录的有效期",
-	"Addresses machines see":     "机器看到的来源地址",
-	"Alerting and notifications": "告警与通知",
+	"A sign-in lasts":        "一次登录的有效期",
+	"Addresses machines see": "机器看到的来源地址",
 	"Beacon behind its proxy, such as https://status.example.com: the links it hands out and the address MCP clients sign in at.": "Beacon 在代理后的地址，例如 https://status.example.com：它发出的链接和 MCP 客户端登录用的地址。",
 	"Discard":          "放弃修改",
 	"From 1h to 720h.": "介于 1h 与 720h 之间。",

@@ -1,56 +1,11 @@
 package web
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/i18n"
 )
-
-// probeReasonText localizes raw probe failure codes (e.g. status_503, connection_refused)
-// so that neither English nor Chinese views display raw snake_case identifiers.
-func (s *Server) probeReasonText(reason string) string {
-	reason = strings.TrimSpace(reason)
-	if reason == "" {
-		return ""
-	}
-	if code, ok := strings.CutPrefix(reason, "status_"); ok {
-		if n, err := strconv.Atoi(code); err == nil && n >= 100 && n <= 599 {
-			return s.t("HTTP %d", n)
-		}
-	}
-	switch reason {
-	case "connection_refused":
-		return s.t("Connection refused")
-	case "connection_reset":
-		return s.t("Connection reset")
-	case "dns_failed":
-		return s.t("DNS lookup failed")
-	case "timeout":
-		return s.t("Request timed out")
-	case "tls_expired":
-		return s.t("TLS certificate expired")
-	case "tls_failed":
-		return s.t("TLS handshake failed")
-	case "body_mismatch":
-		return s.t("Response body mismatch")
-	case "header_mismatch":
-		return s.t("Response header mismatch")
-	case "redirect_loop":
-		return s.t("Too many redirects")
-	case "network_unreachable":
-		return s.t("Network unreachable")
-	case "host_unreachable":
-		return s.t("Host unreachable")
-	case "protocol_error":
-		return s.t("Protocol error")
-	case "bad_status":
-		return s.t("Unexpected status code")
-	default:
-		return strings.ReplaceAll(reason, "_", " ")
-	}
-}
 
 // auditDetailText says an audit detail in words, with its UTC times in the console's time zone and format.
 func (s *Server) auditDetailText(detail string) string {
@@ -195,26 +150,18 @@ func (s *Server) localizeCapabilities(caps api.Capabilities) api.Capabilities {
 
 func (s *Server) toolSummaryText(tool, fallback string) string {
 	switch tool {
-	case "status_summary":
-		return s.t("Alerting pipeline state, notification routes and firing counts by severity.")
 	case "list_alerts":
-		return s.t("List firing alert groups or all groups from the last 7 days.")
+		return s.t("List alert groups by state: firing, unacknowledged, silenced or resolved.")
 	case "get_alert":
-		return s.t("Read one alert group's labels, acknowledgement, silence, notes and hook calls.")
-	case "get_evidence":
-		return s.t("Gather multi-location probe failures, linked machines, related alerts, changes and sessions.")
-	case "get_timeline":
-		return s.t("Read chronological incident events including changes, sessions, notifications, notes and checks.")
-	case "list_incident_episodes":
-		return s.t("List open and resolved alert episodes by start time within up to 31 days.")
-	case "list_incident_outcomes":
-		return s.t("List retained resolved incident records filtered by severity, time, origin and evidence.")
-	case "get_incident_outcome":
-		return s.t("Inspect one resolved episode's participation, hook deliveries and passing checks.")
-	case "list_changes":
-		return s.t("List reported deployment, CI and Flux change events.")
-	case "list_silences":
-		return s.t("List active and pending alert silences.")
+		return s.t("Read one alert group with its evidence from every location, timeline, silences and outcomes.")
+	case "list_monitors":
+		return s.t("List monitors with their state, failing locations and 24-hour uptime.")
+	case "get_monitor":
+		return s.t("Read one monitor's settings, latest checks, uptime, locations and events.")
+	case "save_monitor":
+		return s.t("Add or change a monitor, checked and versioned.")
+	case "delete_monitor":
+		return s.t("Remove a monitor; its alerts resolve.")
 	case "ack_alert":
 		return s.t("Acknowledge a firing alert group with an optional note.")
 	case "add_note":
@@ -223,24 +170,8 @@ func (s *Server) toolSummaryText(tool, fallback string) string {
 		return s.t("Silence a firing alert group for up to 24 hours with a reason.")
 	case "expire_silence":
 		return s.t("End an active silence immediately.")
-	case "report_agent_run":
-		return s.t("Report execution state and exit code for an assigned on-call wake delivery.")
 	case "probe_now":
 		return s.t("Trigger immediate multi-location checks for an alert, target or service.")
-	case "get_config":
-		return s.t("Read monitoring configuration items and current version.")
-	case "put_config":
-		return s.t("Create or update one monitoring configuration item with version check.")
-	case "set_target_machine":
-		return s.t("Assign or clear the designated machine for an HTTP target group.")
-	case "delete_config":
-		return s.t("Delete one monitoring configuration item.")
-	case "list_config_changes":
-		return s.t("List versioned monitoring configuration changes.")
-	case "get_config_change":
-		return s.t("Inspect before/after values of one configuration version.")
-	case "revert_config_change":
-		return s.t("Revert a configuration version as a new audited commit.")
 	case "get_ssh_status":
 		return s.t("Read SSH channel state, public address, host key and user CA public key.")
 	case "list_machines":
@@ -277,10 +208,6 @@ func (s *Server) toolSummaryText(tool, fallback string) string {
 		return s.t("Pause agent SSH access and close active agent sessions immediately.")
 	case "resume_ssh":
 		return s.t("Resume agent SSH access (requires a signed-in person).")
-	case "get_status_page":
-		return s.t("Read live state, 90-day component availability, incidents and maintenance of a status page.")
-	case "list_maintenance":
-		return s.t("List scheduled, active and completed maintenance windows.")
 	case "schedule_maintenance":
 		return s.t("Schedule a maintenance window and silence affected services.")
 	case "end_maintenance":
@@ -352,10 +279,8 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"overview":     s.t("Overview"),
 		"alerts":       s.t("Alerts"),
 		"incidents":    s.t("Incident history"),
-		"silencesNav":  s.t("Silences"),
 		"monitors":     s.t("Monitors"),
 		"locations":    s.t("Probe locations"),
-		"statusPages":  s.t("Status pages"),
 		"maintenance":  s.t("Maintenance"),
 		"machines":     s.t("Machines"),
 		"sessions":     s.t("Sessions"),
@@ -371,7 +296,6 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"menu":         s.t("Menu"),
 		"skip":         s.t("Skip to content"),
 		"search":       s.t("Search"),
-		"theme":        s.t("Theme"),
 		"loading":      s.t("Loading…"),
 		"loadError":    s.t("Failed to load data"),
 		"saved":        s.t("Saved"),
@@ -400,53 +324,40 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"yes":          s.t("Yes"),
 		"no":           s.t("No"),
 		"all":          s.t("All"),
-		"filters":      s.t("Filters"),
 		"clearFilters": s.t("Clear"),
 		"prev":         s.t("Previous"),
 		"next":         s.t("Next"),
 		"noMatches":    s.t("No matching records"),
 		"failed":       s.t("Request failed"),
 		// Overview
-		"calm":       s.t("All systems operational"),
-		"noSessions": s.t("No recorded sessions"),
-		"changes":    s.t("Recent changes"),
-		"noChanges":  s.t("No change events"),
+		"changes": s.t("Recent changes"),
 
 		// Alerts, History & Silences
-		"title":             s.t("Alert"),
-		"severity":          s.t("Severity"),
-		"service":           s.t("Service"),
-		"timeline":          s.t("Timeline"),
-		"notes":             s.t("Notes"),
-		"ack":               s.t("Acknowledge"),
-		"takeOver":          s.t("Take over"),
-		"silence":           s.t("Silence"),
-		"endSilence":        s.t("End silence"),
-		"addNote":           s.t("Post note"),
-		"silenced":          s.t("Silenced"),
-		"acknowledged":      s.t("Acknowledged"),
-		"duration":          s.t("Duration"),
-		"reason":            s.t("Reason"),
-		"location":          s.t("Location"),
-		"result":            s.t("Result"),
-		"target":            s.t("Target"),
-		"shareLink":         s.t("Share link"),
-		"createShareLink":   s.t("Create share link"),
-		"revokeShareLinks":  s.t("Revoke share links"),
-		"noIncidentHistory": s.t("No resolved incidents"),
-		"changed":           s.t("Incident state changed; reload before retrying."),
+		"title":            s.t("Alert"),
+		"severity":         s.t("Severity"),
+		"service":          s.t("Service"),
+		"timeline":         s.t("Timeline"),
+		"notes":            s.t("Notes"),
+		"ack":              s.t("Acknowledge"),
+		"silence":          s.t("Silence"),
+		"silenced":         s.t("Silenced"),
+		"acknowledged":     s.t("Acknowledged"),
+		"duration":         s.t("Duration"),
+		"reason":           s.t("Reason"),
+		"location":         s.t("Location"),
+		"result":           s.t("Result"),
+		"target":           s.t("Target"),
+		"shareLink":        s.t("Share link"),
+		"createShareLink":  s.t("Create share link"),
+		"revokeShareLinks": s.t("Revoke share links"),
+		"changed":          s.t("Incident state changed; reload before retrying."),
 
 		// Service Monitors & Configuration
-		"endpointUrl": s.t("Endpoint URL"),
-		"region":      s.t("Region"),
-		"network":     s.t("Network"),
-		"reporting":   s.t("Reporting"),
-		"standby":     s.t("Standby"),
-		"timeout":     s.t("Timeout"),
+		"region":  s.t("Region"),
+		"network": s.t("Network"),
+		"timeout": s.t("Timeout"),
 		// Status Pages & Maintenance
 		"components": s.t("Components"),
-		"publicUrl":  s.t("Public URL"),
-		"startsAt":   s.t("Starts"),
 		"endsAt":     s.t("Ends"),
 		// Machines, Web Terminal, Sessions & SSH Keys
 		"addMachine":   s.t("Add machine"),
@@ -463,7 +374,6 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		// People, agents, tokens and connecting
 		"role":              s.t("Role"),
 		"owner":             s.t("Owner"),
-		"issueToken":        s.t("Issue token"),
 		"username":          s.t("Username"),
 		"tools":             s.t("Tools"),
 		"availableOnly":     s.t("Available to me"),
@@ -472,114 +382,35 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"accessDestructive": s.t("Destructive"),
 
 		// Credentials
-		"url":           s.t("Service URL"),
-		"httpsEndpoint": s.t("HTTPS endpoint"),
-		"httpMethod":    s.t("HTTP method"),
+		"url": s.t("Service URL"),
 
 		// Audit & System Settings
-		"actor":            s.t("Actor"),
-		"action":           s.t("Action"),
-		"via":              s.t("Channel"),
-		"detail":           s.t("Detail"),
-		"configured":       s.t("Configured"),
-		"notConfigured":    s.t("Not set"),
-		"clearSecret":      s.t("Clear stored secret"),
-		"rotateRulesToken": s.t("Rotate the token"),
+		"actor":  s.t("Actor"),
+		"action": s.t("Action"),
+		"via":    s.t("Channel"),
+		"detail": s.t("Detail"),
 		// Sign-in & Extended Labels
-		"signInHeadline":     s.t("Operations infrastructure for people and AI agents"),
-		"signInTagline":      s.t("Monitoring from many locations, an SSH channel, a password vault and a full audit log."),
-		"highlightProbe":     s.t("Multi-location probing"),
-		"highlightSSH":       s.t("5-min SSH certificates"),
-		"highlightMCP":       s.t("Native MCP + OAuth 2.1"),
-		"backHome":           s.homeLabel(),
-		"severityCritical":   s.t("Critical"),
-		"severityWarning":    s.t("Warning"),
-		"severityInfo":       s.t("Info"),
-		"addHeartbeat":       s.t("Add heartbeat"),
-		"editHeartbeat":      s.t("Edit heartbeat"),
-		"addTargetSet":       s.t("Add target set"),
-		"editTargetSet":      s.t("Edit target set"),
-		"componentGroup":     s.t("Group"),
-		"machineHistory":     s.t("Settings history"),
-		"restoreVersion":     s.t("Restore"),
-		"recentCommands":     s.t("Recent commands"),
-		"command":            s.t("Command"),
-		"startedAt":          s.t("Started"),
-		"endedAt":            s.t("Ended"),
-		"timezone":           s.t("Timezone"),
-		"trustedProxies":     s.t("Trusted reverse proxies (CIDR, one per line)"),
-		"sshPublicAddress":   s.t("Public SSH address (host:port)"),
-		"sshSourceCidrs":     s.t("Networks allowed to connect (CIDR, one per line)"),
-		"sshRetention":       s.t("Session retention"),
-		"poweredBy":          s.t("Show Beacon on status pages"),
-		"vmUrl":              s.t("VictoriaMetrics URL"),
-		"vmUsername":         s.t("VictoriaMetrics username"),
-		"vmPassword":         s.t("VictoriaMetrics password"),
-		"oauthClientDocs":    s.t("Let MCP clients name themselves by a web address"),
-		"allowedHosts":       s.t("Hosts a credential may be sent to (one per line)"),
-		"grafanaUrl":         s.t("Grafana dashboard link for a service"),
-		"runbookUrl":         s.t("Runbook link for a service"),
-		"groupBy":            s.t("Alerts grouped by"),
-		"groupWait":          s.t("Wait before the first notification"),
-		"groupInterval":      s.t("Wait between updates to a group"),
-		"resolveTimeout":     s.t("Resolved once no longer sent for"),
-		"primaryChannel":     s.t("Primary channel"),
-		"channelNone":        s.t("None"),
-		"feishuBuzzDelay":    s.t("Feishu buzz delay"),
-		"pushoverDelay":      s.t("Pushover delay"),
-		"barkDelay":          s.t("Bark delay"),
-		"feishuApp":          s.t("Feishu app"),
-		"feishuGroupBot":     s.t("Feishu group bot"),
-		"slackWebhook":       s.t("Slack incoming webhook"),
-		"signedWebhook":      s.t("Signed notification webhook"),
-		"bark":               s.t("Bark push"),
-		"addWakeHook":        s.t("Add a wake-up"),
-		"editWakeHook":       s.t("Edit the wake-up"),
-		"hookKindWebhook":    s.t("Signed webhook"),
-		"hookKindGithub":     s.t("GitHub workflow dispatch"),
-		"signingSecret":      s.t("Signing secret"),
-		"customHeaders":      s.t("Custom headers (Name: value)"),
-		"servicePattern":     s.t("Services (regular expression)"),
-		"sendResolved":       s.t("Also notify on recovery"),
-		"s3Storage":          s.t("S3 object storage"),
-		"localStorage":       s.t("Local directory"),
-		"auditRetention":     s.t("Audit log retention"),
-		"checkpointInterval": s.t("Sign the audit log every"),
-		"incidentRetention":  s.t("Incident history retention"),
-		"changesRetention":   s.t("Deploy change retention"),
-		"ruleEngineToken":    s.t("Rule engine token"),
-		"description":        s.t("Description"),
-		"feishuDomain":       s.t("Platform"),
-		"feishuCallback":     s.t("Callback mode"),
-		"feishuChatId":       s.t("Alert group chat ID"),
-		"monthlyBudget":      s.t("Monthly API budget"),
-		"feishuAppId":        s.t("Feishu app ID"),
-		"feishuAppSecret":    s.t("Feishu app secret"),
-		"verificationToken":  s.t("Verification token"),
-		"encryptKey":         s.t("Encryption key"),
-		"pushoverUserKey":    s.t("Pushover user key"),
-		"pushoverApiToken":   s.t("Pushover app token"),
-		"s3Bucket":           s.t("Bucket"),
-		"s3AccessKeyId":      s.t("S3 access key ID"),
-		"s3SecretAccessKey":  s.t("S3 secret access key"),
-		"ghRepository":       s.t("GitHub repository"),
-		"ghWorkflow":         s.t("Workflow file"),
-		"resDomain":          s.t("Domain"),
-		"resCert":            s.t("Certificate"),
-		"langZh":             s.t("Chinese (zh)"),
-		"langEn":             s.t("English (en)"),
-		"feishuCn":           s.t("Feishu (open.feishu.cn)"),
-		"feishuLark":         s.t("Lark (open.larksuite.com)"),
-		"cbWebsocket":        s.t("Long connection (WebSocket)"),
-		"cbHttp":             s.t("HTTP callback"),
-		"min24Chars":         s.t("At least 24 characters"),
+		"signInHeadline": s.t("Operations infrastructure for people and AI agents"),
+		"signInTagline":  s.t("Monitoring from many locations, an SSH channel, a password vault and a full audit log."),
+		"highlightProbe": s.t("Multi-location probing"),
+		"highlightSSH":   s.t("5-min SSH certificates"),
+		"highlightMCP":   s.t("Native MCP + OAuth 2.1"),
+		"backHome":       s.homeLabel(),
+		"machineHistory": s.t("Settings history"),
+		"restoreVersion": s.t("Restore"),
+		"recentCommands": s.t("Recent commands"),
+		"command":        s.t("Command"),
+		"startedAt":      s.t("Started"),
+		"endedAt":        s.t("Ended"),
+		"timezone":       s.t("Timezone"),
+		"bark":           s.t("Bark push"),
+		"description":    s.t("Description"),
 
 		// access and connect
 		"createdBy":     s.t("Made by"),
 		"disabled":      s.t("Disabled"),
 		"renewed":       s.t("Renewed"),
 		"expired":       s.t("Expired"),
-		"newToken":      s.t("New token"),
 		"oauthHelp":     s.t("Add Beacon to the client, then sign in from it: your browser opens here and you allow it as one of your agents. No token to copy."),
 		"client":        s.t("Client"),
 		"added":         s.t("Added"),
@@ -597,287 +428,80 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"preset":        s.t("Permissions"),
 
 		// monitoring
-		"noFiringAlerts":            s.t("No firing alerts"),
-		"noUnacknowledgedAlerts":    s.t("No unacknowledged alerts"),
-		"incident":                  s.t("Incident"),
-		"resolvedAt":                s.t("Resolved at"),
-		"latestRecheck":             s.t("Latest on-demand check"),
-		"allSeverities":             s.t("All severities"),
-		"resolvedWithin":            s.t("Resolved within"),
-		"allRetained":               s.t("All retained incidents"),
-		"last7Days":                 s.t("Last 7 days"),
-		"last30Days":                s.t("Last 30 days"),
-		"newestIncidents":           s.t("Newest incidents"),
-		"olderIncidents":            s.t("Older incidents"),
-		"exercise":                  s.t("Verified exercise"),
-		"incidentGone":              s.t("This incident is no longer kept in history"),
-		"noSilencesYet":             s.t("No active silences. A silence keeps a service's or an alert's notifications from people for a while, such as during planned work."),
-		"incidentResponse":          s.t("Incident response"),
-		"checkNow":                  s.t("Check now"),
-		"checkResults":              s.t("Check results"),
-		"noCheckResults":            s.t("No check results yet"),
-		"noIncidentSessions":        s.t("No sessions during this incident"),
-		"noNotesYet":                s.t("No notes yet"),
-		"silenceFor":                s.t("Silence for"),
-		"hour1":                     s.t("1 hour"),
-		"hours2":                    s.t("2 hours"),
-		"hours4":                    s.t("4 hours"),
-		"hours8":                    s.t("8 hours"),
-		"hours24":                   s.t("24 hours"),
-		"typeHttp":                  s.t("HTTP"),
-		"heartbeats":                s.t("Heartbeats"),
-		"expiringResources":         s.t("Expiring resources"),
-		"addHttpMonitor":            s.t("Add HTTP monitor"),
-		"editHttpMonitor":           s.t("Edit HTTP monitor"),
-		"serviceName":               s.t("Service name"),
-		"checkProfile":              s.t("Check profile"),
-		"designatedMachineCol":      s.t("Designated machine"),
-		"designatedMachineOptional": s.t("Designated machine (optional)"),
-		"lastCheckedAt":             s.t("Last checked"),
-		"noHttpMonitors":            s.t("No HTTP monitors yet. Add one to check a URL from your probe locations."),
-		"noHttpMonitorsNoLocations": s.t("No HTTP monitors yet. Add a probe location first: HTTP monitors are checked from there."),
-		"maxInterval":               s.t("Max interval"),
-		"lastSuccessAt":             s.t("Last success"),
-		"machineOptional":           s.t("Machine (optional)"),
-		"noHeartbeatsYet":           s.t("No heartbeats yet. Add one for a scheduled job that must report success in time."),
-		"rotateToken":               s.t("Rotate token"),
-		"tokenOnce":                 s.t("Copy the token now: it is not shown again."),
-		"probeInstallHint":          s.t("On the probe location's machine, save the token as /etc/beacon-probe/token, then start beacon-probe against Beacon's gateway (port 17006):"),
-		"heartbeatReportHint":       s.t("When the job succeeds, report it with this token:"),
-		"addExpiring":               s.t("Add expiring resource"),
-		"editExpiring":              s.t("Edit expiring resource"),
-		"expiryDate":                s.t("Expiry date"),
-		"resServer":                 s.t("Server"),
-		"resToken":                  s.t("Token"),
-		"resService":                s.t("Service"),
-		"noExpiringYet":             s.t("No expiring resources yet. Add a domain, certificate or server to be warned before it lapses."),
-		"checkCoverage":             s.t("Check coverage"),
-		"checkedTargets":            s.t("Checked targets"),
-		"addProbeLocation":          s.t("Add probe location"),
-		"editProbeLocation":         s.t("Edit probe location"),
-		"idField":                   s.t("ID"),
-		"regionMainland":            s.t("Mainland China"),
-		"regionOverseas":            s.t("Overseas"),
-		"notReporting":              s.t("Not reporting"),
-		"lastReport":                s.t("Last report"),
-		"noLocationsYet":            s.t("No probe locations yet. Add one, then issue its reporting token for the machine that checks from there."),
-		"checkProfiles":             s.t("Check profiles"),
-		"targetSets":                s.t("Target sets"),
-		"addCheckProfile":           s.t("Add check profile"),
-		"editCheckProfile":          s.t("Edit check profile"),
-		"configJson":                s.t("Configuration (JSON)"),
-		"noCheckProfiles":           s.t("No check profiles yet. Add one to say how targets are checked."),
-		"noTargetSets":              s.t("No target sets yet. Add one to say what the probe locations check."),
-		"createStatusPageAction":    s.t("Create status page"),
-		"editStatusPageAction":      s.t("Edit status page"),
-		"viewPublicPage":            s.t("View public page"),
-		"pageTitle":                 s.t("Title"),
-		"firstComponent":            s.t("First component"),
-		"openIncidents":             s.t("Open incidents"),
-		"noStatusPagesYet":          s.t("No status pages yet. Create one to show the public how your services are doing."),
-		"addComponentAction":        s.t("Add component"),
-		"editComponent":             s.t("Edit component"),
-		"noComponents":              s.t("This page has no components yet"),
-		"availability90":            s.t("90-day availability"),
-		"atomFeed":                  s.t("Atom feed"),
-		"svgBadgeLink":              s.t("SVG badge"),
-		"scheduleMaintenanceAction": s.t("Schedule maintenance"),
-		"endNow":                    s.t("End now"),
-		"affectedServicesCol":       s.t("Affected services"),
-		"noMaintenanceYet":          s.t("No maintenance scheduled. Schedule one to silence its services' alerts during planned work."),
-		"kpiFiring":                 s.t("Firing alerts"),
-		"kpiHealthy":                s.t("Healthy services"),
-		"kpiReporting":              s.t("Probe locations reporting"),
-		"kpiOnline":                 s.t("Machines online"),
-		"kpiSessions24h":            s.t("Sessions in 24 hours"),
-		"needsAttention":            s.t("Needs attention"),
-		"criticalNotifications":     s.t("Critical notifications"),
-		"viewAll":                   s.t("View all"),
-		"noMaintenanceSoon":         s.t("No maintenance scheduled"),
-		"noExpiringSoon":            s.t("Nothing expires in the next 30 days"),
-		"latestSessions":            s.t("Recent sessions"),
-		"latestChanges":             s.t("Recent changes"),
+		"incident":   s.t("Incident"),
+		"exercise":   s.t("Verified exercise"),
+		"heartbeats": s.t("Heartbeats"),
 
 		// machines and administration
-		"machine":                 s.t("Machine"),
-		"browserTerminal":         s.t("Browser terminal"),
-		"criticalMark":            s.t("core"),
-		"criticalMachine":         s.t("Core machine: only people and agents who name it can reach it"),
-		"pauseHint":               s.t("Closes every open session and refuses new ones until a person resumes access."),
-		"sshOff":                  s.t("The SSH channel is off, so there are no machines to show."),
-		"machinesEmpty":           s.t("No machines yet. Add one, and people and agents sign in to it through Beacon; every session is recorded."),
-		"sessions24h":             s.t("Sessions in 24 h"),
-		"lastSession":             s.t("Last session"),
-		"agentWord":               s.t("Agent"),
-		"tokenWord":               s.t("Token"),
-		"howToConnect":            s.t("How Beacon reaches it"),
-		"modeDirectText":          s.t("Beacon connects to its SSH at an address"),
-		"modeConnectorText":       s.t("It connects out to Beacon (behind NAT, no inbound port)"),
-		"connectMachine":          s.t("Connect the machine to Beacon"),
-		"trustBeacon":             s.t("Make the machine trust Beacon"),
-		"setupHelp":               s.t("Put this on the machine, as root, before agents use it. The machines guide covers sudo and PerSourcePenaltyExemptList."),
-		"useOwnSsh":               s.t("Use your own ssh"),
-		"noOwnKey":                s.t("Add an SSH key of yours first; then your own ssh signs you in through Beacon."),
-		"localSshConfig":          s.t("ssh configuration for this computer"),
-		"machineSettings":         s.t("Machine settings"),
-		"replaceConnectorKey":     s.t("Replace the connector key"),
-		"allSessionsHere":         s.t("All its sessions"),
-		"machineNoSessions":       s.t("Nobody has signed in to this machine through Beacon yet."),
-		"noCommands":              s.t("No commands recorded yet."),
-		"currentVersion":          s.t("Current"),
-		"who":                     s.t("Who"),
-		"what":                    s.t("What"),
-		"sessionOpen":             s.t("Not ended"),
-		"sessionsEmpty":           s.t("No sessions yet. Each time a person or an agent signs in to a machine through Beacon, the session is recorded here."),
-		"viaWord":                 s.t("Via"),
-		"recording":               s.t("Recording"),
-		"downloadRecording":       s.t("Download recording"),
-		"trustBeaconLocal":        s.t("Make your ssh trust Beacon"),
-		"trustBeaconMachines":     s.t("Make machines trust Beacon"),
-		"trustBeaconMachinesHelp": s.t("A machine's sshd accepts Beacon's 5-minute certificates once it trusts this key (TrustedUserCAKeys). The script on each machine's page sets this up."),
-		"source":                  s.t("Source"),
-		"changesEmpty":            s.t("No deploy changes yet. CI and Flux send them to Beacon, and each alert shows the changes made around it."),
-		"whatChanged":             s.t("What changed"),
-		"viewChange":              s.t("View the change"),
-		"undoChange":              s.t("Undo this change"),
-		"olderVersions":           s.t("Older versions"),
-		"newestVersions":          s.t("Newest versions"),
-		"settingsGeneral":         s.t("General"),
-		"settingsNotify":          s.t("Notifications"),
-		"settingsSsh":             s.t("SSH"),
-		"settingsStorage":         s.t("Storage"),
-		"settingsSecurity":        s.t("Security"),
-		"settingsProbing":         s.t("Probing"),
-		"siteTitle":               s.t("Name shown in the console and on status pages"),
-		"shareLinkLifetime":       s.t("Share link lifetime"),
-		"grouping":                s.t("Grouping"),
-		"ackLifetime":             s.t("How long an acknowledgement lasts"),
-		"escalation":              s.t("Escalation"),
-		"otherChannels":           s.t("Other channels"),
-		"agentWakeups":            s.t("Agent wake-ups"),
-		"wakeEmpty":               s.t("No agent is woken yet. Add a wake-up and Beacon calls it when an alert starts, so an agent can look first."),
-		"alertLinks":              s.t("Links on alerts"),
-		"livenessPing":            s.t("Liveness ping"),
-		"livenessHelp":            s.t("While Beacon can deliver alerts it pings this address (Healthchecks or a similar service), which tells you when the pings stop."),
-		"pingUrl":                 s.t("Ping URL"),
-		"metricsStorage":          s.t("Metrics storage"),
-		"recordingStorage":        s.t("Where recordings are kept"),
-		"retention":               s.t("Retention"),
-		"rulesTokenHelp":          s.t("The rule engine (vmalert) sends alerts with this token. A new one is shown once when you rotate it; then update the rule engine's configuration."),
-		"unsavedChanges":          s.t("Unsaved changes"),
-		"discardChanges":          s.t("Discard changes"),
-		"githubToken":             s.t("GitHub token"),
-		"criticalMachineCol":      s.t("Core machine"),
-		"pausedNote":              s.t("New sessions are refused until a person resumes access."),
-		"actorCommandLine":        s.t("%s (command line)", "{name}"),
-		"versionN":                s.t("Version %s", "{n}"),
-		"trustBeaconLocalHelp":    s.t("Beacon answers ssh at %s. Add this line to ~/.ssh/known_hosts and your ssh knows it is Beacon.", "{address}"),
-		"versionChanges":          s.t("What version %s changed", "{n}"),
-		"metricsUnavailable":      s.t("Probe results can't be read just now: the metrics store did not answer."),
+		"machine":             s.t("Machine"),
+		"browserTerminal":     s.t("Browser terminal"),
+		"criticalMark":        s.t("core"),
+		"criticalMachine":     s.t("Core machine: only people and agents who name it can reach it"),
+		"pauseHint":           s.t("Closes every open session and refuses new ones until a person resumes access."),
+		"sshOff":              s.t("The SSH channel is off, so there are no machines to show."),
+		"machinesEmpty":       s.t("No machines yet. Add one, and people and agents sign in to it through Beacon; every session is recorded."),
+		"sessions24h":         s.t("Sessions in 24 h"),
+		"lastSession":         s.t("Last session"),
+		"agentWord":           s.t("Agent"),
+		"tokenWord":           s.t("Token"),
+		"howToConnect":        s.t("How Beacon reaches it"),
+		"modeDirectText":      s.t("Beacon connects to its SSH at an address"),
+		"modeConnectorText":   s.t("It connects out to Beacon (behind NAT, no inbound port)"),
+		"connectMachine":      s.t("Connect the machine to Beacon"),
+		"trustBeacon":         s.t("Make the machine trust Beacon"),
+		"setupHelp":           s.t("Put this on the machine, as root, before agents use it. The machines guide covers sudo and PerSourcePenaltyExemptList."),
+		"useOwnSsh":           s.t("Use your own ssh"),
+		"noOwnKey":            s.t("Add an SSH key of yours first; then your own ssh signs you in through Beacon."),
+		"localSshConfig":      s.t("ssh configuration for this computer"),
+		"machineSettings":     s.t("Machine settings"),
+		"replaceConnectorKey": s.t("Replace the connector key"),
+		"allSessionsHere":     s.t("All its sessions"),
+		"machineNoSessions":   s.t("Nobody has signed in to this machine through Beacon yet."),
+		"noCommands":          s.t("No commands recorded yet."),
+		"currentVersion":      s.t("Current"),
+		"who":                 s.t("Who"),
+		"what":                s.t("What"),
+		"sessionOpen":         s.t("Not ended"),
+		"sessionsEmpty":       s.t("No sessions yet. Each time a person or an agent signs in to a machine through Beacon, the session is recorded here."),
+		"viaWord":             s.t("Via"),
+		"recording":           s.t("Recording"),
+		"downloadRecording":   s.t("Download recording"),
+		"source":              s.t("Source"),
+		"changesEmpty":        s.t("No deploy changes yet. CI and Flux send them to Beacon, and each alert shows the changes made around it."),
+		"whatChanged":         s.t("What changed"),
+		"viewChange":          s.t("View the change"),
+		"undoChange":          s.t("Undo this change"),
+		"olderVersions":       s.t("Older versions"),
+		"newestVersions":      s.t("Newest versions"),
+		"criticalMachineCol":  s.t("Core machine"),
+		"pausedNote":          s.t("New sessions are refused until a person resumes access."),
+		"actorCommandLine":    s.t("%s (command line)", "{name}"),
+		"versionN":            s.t("Version %s", "{n}"),
+		"versionChanges":      s.t("What version %s changed", "{n}"),
 		// shared controls
 		"unit":        s.t("Unit"),
 		"unitMinutes": s.t("minutes"),
 		"unitHours":   s.t("hours"),
 		"unitDays":    s.t("days"),
 		"unitSeconds": s.t("seconds"),
-		// round 2: access, interfaces and public pages
-		// round 2: machines, administration and shell
 		// round 2: monitoring
-		"mcpAgentsNote":               s.t("Each client you connect signs in as one of your agents: a new one, or the one whose name you enter in the browser. You can see them and revoke their sign-ins here:"),
-		"agentAccessOn":               s.t("Agent access to machines: normal"),
-		"agentAccessOff":              s.t("Agent access to machines: paused"),
-		"pauseAction":                 s.t("Pause"),
-		"resumeAction":                s.t("Resume"),
-		"machineNotFound":             s.t("There is no such machine, or it is outside your machine access."),
-		"connectorKeyHelp":            s.t("The public key the connector on the machine signs in to Beacon with, such as the content of its .pub file."),
-		"confirmRemoveMachineTitle":   s.t("Remove %s?", "{name}"),
-		"confirmRemoveMachineText":    s.t("People and agents can no longer reach it through Beacon. Its sessions and recordings stay on record."),
-		"confirmRepinTitle":           s.t("Re-pin the host key of %s?", "{name}"),
-		"confirmRepinText":            s.t("Beacon will trust whatever host key the machine presents now. Check the fingerprint on the machine first."),
-		"confirmRevokeSharesTitle":    s.t("Revoke the share links?"),
-		"confirmRevokeSharesText":     s.t("Everyone who has a link to this session loses access to it at once."),
-		"deploysSection":              s.t("Deploys"),
-		"configVersionsSection":       s.t("Monitoring configuration versions"),
-		"confirmUndoTitle":            s.t("Undo the change made in version %s?", "{n}"),
-		"confirmUndoText":             s.t("The monitoring configuration goes back to what it was before this version. The undo is recorded as a new version."),
-		"defaultLanguage":             s.t("Default language (cards and notifications)"),
-		"defaultLanguageHelp":         s.t("For chat cards, notifications and anyone who has not chosen their own language in the sidebar."),
-		"timezoneHelp":                s.t("Times in the console, cards and notifications are shown in this time zone."),
-		"shareLinkLifetimeHelp":       s.t("How long a share link to an alert or a session keeps working."),
-		"groupByHelp":                 s.t("Alerts with the same values of these labels form one group and one notification, such as alertname, service."),
-		"ackLifetimeHelp":             s.t("After this, an acknowledged alert that still fires asks for a person again."),
-		"groupWaitHelp":               s.t("A new group waits this long for related alerts before it notifies, so they arrive together."),
-		"groupIntervalHelp":           s.t("A group waits this long before it notifies again about alerts added to it."),
-		"resolveTimeoutHelp":          s.t("An alert the rule engine stops sending counts as resolved after this long."),
-		"escalationHelp":              s.t("Each delay counts from the first notification; at zero that step is not used."),
-		"sshPublicAddressHelp":        s.t("The address people and agents give their own ssh to reach Beacon."),
-		"sshRetentionHelp":            s.t("Recordings and transcripts older than this are deleted."),
-		"sshSourceCidrsHelp":          s.t("Leave empty to allow any network."),
-		"sshAddressMissingHere":       s.t("The public SSH address above is not set yet, so here is Beacon's host key on its own."),
-		"auditRetentionHelp":          s.t("Audit records older than this are pruned; the signed checkpoints keep the chain verifiable."),
-		"checkpointIntervalHelp":      s.t("Beacon signs the audit log's hash chain this often, so a later change to an old record shows."),
-		"trustedProxiesHelp":          s.t("Beacon takes a client's address from X-Forwarded-For only when the request comes through one of these networks."),
-		"allowedHostsHelp":            s.t("Agents may send a credential only to these hosts."),
-		"oauthClientDocsHelp":         s.t("Clients such as Claude Code then name themselves with the HTTPS address of a document describing them, instead of registering first."),
-		"confirmRotateRulesTitle":     s.t("Rotate the rule engine's token?"),
-		"confirmRotateRulesText":      s.t("The current token stops working at once: the rule engine cannot send alerts until its configuration has the new one."),
-		"done":                        s.t("Done"),
-		"wakeDoneHelp":                s.t("Done keeps the wake-up on the page; the Save button at the bottom saves it."),
-		"noSilencedAlerts":            s.t("No silenced alerts"),
-		"startDrill":                  s.t("Start a drill"),
-		"startDrillTitle":             s.t("Start a drill?"),
-		"startDrillConfirm":           s.t("For 5 minutes a real alert goes to the chat, on-call phones and agents."),
-		"drillRunningUntil":           s.t("A drill is running until %s; its alert goes to the chat, on-call phones and agents.", "{time}"),
-		"endDrill":                    s.t("End the drill"),
-		"viewIncidentRecord":          s.t("View the incident record"),
-		"newSilence":                  s.t("New silence"),
-		"silenceWhat":                 s.t("What to silence"),
-		"silenceByService":            s.t("By service"),
-		"silenceByAlertname":          s.t("By alert name"),
-		"alertName":                   s.t("Alert name"),
-		"newSilenceHelp":              s.t("Until the silence ends, people are not notified of matching alerts; the alerts still show in the console."),
-		"endSilenceTitle":             s.t("End this silence?"),
-		"endSilenceConfirm":           s.t("Matching alerts notify people again at once."),
-		"withdrawShareLinks":          s.t("Withdraw share links"),
-		"withdrawShareLinksTitle":     s.t("Withdraw this alert's share links?"),
-		"withdrawShareLinksConfirm":   s.t("Every link shared to this alert stops working at once, including links in chat."),
-		"addMonitor":                  s.t("Add a monitor"),
-		"managedInSet":                s.t("Defined by target set %s", "{set}"),
-		"deleteMonitorTitle":          s.t("Delete the monitor %s?", "{name}"),
-		"deleteHttpConfirm":           s.t("Beacon stops checking this service, and no new alert comes from it. Its incident history stays."),
-		"deleteHeartbeatTitle":        s.t("Delete the heartbeat %s?", "{name}"),
-		"deleteHeartbeatConfirm":      s.t("Beacon stops expecting this job to report, and no alert comes from it any more."),
-		"deleteExpiringTitle":         s.t("Delete the reminder for %s?", "{name}"),
-		"deleteExpiringConfirm":       s.t("Beacon no longer reminds you before it expires."),
-		"deleteLocationTitle":         s.t("Delete the probe location %s?", "{name}"),
-		"deleteLocationConfirm":       s.t("Beacon no longer expects this probe location to report, and the checks assigned to it stop."),
-		"deleteProfileTitle":          s.t("Delete the check profile %s?", "{name}"),
-		"deleteProfileConfirm":        s.t("Monitors that use this check profile must use another before Beacon can check them again."),
-		"deleteTargetSetTitle":        s.t("Delete the target set %s?", "{name}"),
-		"deleteTargetSetConfirm":      s.t("Beacon stops checking every target in this set."),
-		"rotateTokenTitle":            s.t("Rotate the reporting token of %s?", "{name}"),
-		"rotateLocationTokenConfirm":  s.t("The old token stops working at once; the location reports nothing until its machine has the new one."),
-		"rotateHeartbeatTokenConfirm": s.t("The old token stops working at once; the job's reports fail until it uses the new one."),
-		"reportingToken":              s.t("Reporting token"),
-		"notIssued":                   s.t("Not issued"),
-		"designatedMachineHelp":       s.t("The machine this service runs on: its alerts link to it, so whoever responds can open it at once."),
-		"maxIntervalHelp":             s.t("Beacon alerts when no success is reported for this long."),
-		"proberKind":                  s.t("Check type"),
-		"validStatusCodes":            s.t("Expected status codes"),
-		"validStatusCodesHelp":        s.t("Separated by commas. Empty accepts any 2xx."),
-		"advanced":                    s.t("Advanced"),
-		"profileJsonHelp":             s.t("The whole check profile in the Blackbox Exporter's form; the fields above are part of it."),
-		"profileJsonInvalid":          s.t("The advanced settings are not valid JSON."),
-		"removeComponentTitle":        s.t("Remove component %s?", "{name}"),
-		"removeComponentConfirm":      s.t("It disappears from the public page at once."),
-		"deleteStatusPageTitle":       s.t("Delete the status page %s?", "{name}"),
-		"deleteStatusPageConfirm":     s.t("Its public address stops answering at once."),
-		"endMaintenanceTitle":         s.t("End maintenance %s now?", "{name}"),
-		"endMaintenanceConfirm":       s.t("Alerts for its services notify people again at once, and status pages show it as completed."),
-		"cancelMaintenance":           s.t("Cancel maintenance"),
-		"cancelMaintenanceTitle":      s.t("Cancel maintenance %s?", "{name}"),
-		"cancelMaintenanceConfirm":    s.t("It will not start, and alerts for its services keep notifying people."),
-		"proberRegistry":              s.t("Container registry"),
-		"proberRdap":                  s.t("Domain expiry (RDAP)"),
+		"mcpAgentsNote":             s.t("Each client you connect signs in as one of your agents: a new one, or the one whose name you enter in the browser. You can see them and revoke their sign-ins here:"),
+		"agentAccessOn":             s.t("Agent access to machines: normal"),
+		"agentAccessOff":            s.t("Agent access to machines: paused"),
+		"pauseAction":               s.t("Pause"),
+		"resumeAction":              s.t("Resume"),
+		"machineNotFound":           s.t("There is no such machine, or it is outside your machine access."),
+		"connectorKeyHelp":          s.t("The public key the connector on the machine signs in to Beacon with, such as the content of its .pub file."),
+		"confirmRemoveMachineTitle": s.t("Remove %s?", "{name}"),
+		"confirmRemoveMachineText":  s.t("People and agents can no longer reach it through Beacon. Its sessions and recordings stay on record."),
+		"confirmRepinTitle":         s.t("Re-pin the host key of %s?", "{name}"),
+		"confirmRepinText":          s.t("Beacon will trust whatever host key the machine presents now. Check the fingerprint on the machine first."),
+		"confirmRevokeSharesTitle":  s.t("Revoke the share links?"),
+		"confirmRevokeSharesText":   s.t("Everyone who has a link to this session loses access to it at once."),
+		"deploysSection":            s.t("Deploys"),
+		"configVersionsSection":     s.t("Monitoring configuration versions"),
+		"confirmUndoTitle":          s.t("Undo the change made in version %s?", "{n}"),
+		"confirmUndoText":           s.t("The monitoring configuration goes back to what it was before this version. The undo is recorded as a new version."),
+		"done":                      s.t("Done"),
 	}
 }

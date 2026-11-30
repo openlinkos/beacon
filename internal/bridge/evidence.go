@@ -270,7 +270,8 @@ func (b *Bridge) apiURL(path string) string {
 func (b *Bridge) links(g *store.Group) AlertLinks {
 	cfg := b.rt().Config
 	base := "/api/v1/alerts/" + g.ID
-	return AlertLinks{Alert: b.apiURL(base), Evidence: b.apiURL(base + "/evidence"), Timeline: b.apiURL(base + "/timeline"),
+	// Evidence and Timeline name the alert itself, which holds both, for harnesses that still read them.
+	return AlertLinks{Alert: b.apiURL(base), Evidence: b.apiURL(base), Timeline: b.apiURL(base),
 		MCP: b.apiURL("/mcp"), Runbook: cleanURL(b.link(cfg.Links.Runbook, g)), Dashboard: cleanURL(b.link(cfg.Links.GrafanaService, g)),
 		Page: b.incidentPage(g)}
 }
