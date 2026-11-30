@@ -19,12 +19,12 @@ type ConnectData = CapabilitiesData & {
 type Operation = CapabilitiesData['domains'][number]['operations'][number]
 
 const areaIcons: Record<string, string> = {
-  incidents: 'triangle-alert',
-  monitoring: 'activity',
-  machines: 'server',
-  status: 'globe',
   identity: 'users',
-  governance: 'settings',
+  alerts: 'triangle-alert',
+  monitors: 'activity',
+  machines: 'server',
+  sessions: 'terminal',
+  vault: 'lock',
 }
 
 function useConnect(t: Label) {

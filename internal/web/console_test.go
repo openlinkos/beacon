@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/i18n"
@@ -153,7 +154,7 @@ func TestSignIn(t *testing.T) {
 	}
 	c := b.cookies[sessionCookie]
 	if c == nil || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode || c.Path != "/" || c.Domain != "" ||
-		!strings.HasPrefix(c.Name, "__Host-") || c.MaxAge <= 0 || c.MaxAge > int(sessionTTL.Seconds()) {
+		!strings.HasPrefix(c.Name, "__Host-") || c.MaxAge <= 0 || c.MaxAge > int(api.DefaultPolicy.SessionLifetime.Seconds()) {
 		t.Fatalf("the session cookie: %+v", c)
 	}
 	if strings.Contains(c.Value, secret) || strings.Contains(c.Value, "lbt_") {
@@ -251,7 +252,6 @@ func (e *env) writes() map[string]url.Values {
 		"/console/alerts/" + e.id + "/probe-now": {},
 		"/console/machines/pause":                {},
 		"/console/machines/resume":               {},
-		"/console/tokens/agent-1/revoke":         {},
 		"/console/config/history/1/revert":       {"note": {"undo"}},
 		"/console/sign-out":                      {},
 	}
@@ -327,9 +327,6 @@ func TestScopes(t *testing.T) {
 	if a := reader.get("/console/machines"); strings.Contains(a.body, `action="/console/machines/pause"`) {
 		t.Error("the machines' page offers a reader the pause switch")
 	}
-	if a := reader.get("/console/tokens"); strings.Contains(a.body, "/revoke") {
-		t.Error("the tokens' page offers a reader to revoke")
-	}
 
 	// with alerts:write: acknowledge, silence, add a note, each audited and echoed as the console's
 	w := e.signedIn("writer", "status:read", "alerts:write")
@@ -396,36 +393,6 @@ func TestScopes(t *testing.T) {
 	if a := alice.post("/console/machines/resume", nil); a.code != http.StatusSeeOther || e.srv.SSH.Paused() || !audited(e.st, "alice", "ssh_resume") {
 		t.Errorf("a person resumes: %d %q", a.code, a.header.Get("Location"))
 	}
-	tokens := m.get("/console/tokens")
-	if !strings.Contains(tokens.body, `action="/console/tokens/agent-1/revoke"`) || strings.Contains(tokens.body, `action="/console/tokens/probe-edge-1/revoke"`) {
-		t.Error("the tokens' page offers the wrong tokens to revoke")
-	}
-	if a := m.post("/console/tokens/probe-edge-1/revoke", nil); a.header.Get("Location") != "/console/tokens?error=not_revocable" {
-		t.Errorf("revoking a probe's token: %q", a.header.Get("Location"))
-	}
-	// a token is deleted only by someone holding everything it holds: not by this one, which lacks
-	// machines:ssh; not by an operator who does not reach its critical machine; by one who does
-	if a := m.post("/console/tokens/agent-1/revoke", nil); a.header.Get("Location") != "/console/tokens?error=forbidden" {
-		t.Errorf("a token revokes a stronger token: %d %q", a.code, a.header.Get("Location"))
-	}
-	carol := e.invite(alice, "carol", "operator")
-	if a := carol.post("/console/tokens/agent-1/revoke", nil); a.header.Get("Location") != "/console/tokens?error=forbidden" {
-		t.Errorf("an operator revokes a token that reaches a critical machine she does not: %d %q", a.code, a.header.Get("Location"))
-	}
-	if _, _, err := e.st.SetCriticalMachines("carol", store.NamedAccess("edge-1")); err != nil {
-		t.Fatal(err)
-	}
-	if a := carol.post("/console/tokens/agent-1/revoke", nil); a.code != http.StatusSeeOther || a.header.Get("Location") != "/console/tokens?done=revoked" {
-		t.Errorf("revoking: %d %q", a.code, a.header.Get("Location"))
-	}
-	names := map[string]bool{}
-	for _, tk := range e.st.Tokens() {
-		names[tk.Name] = true
-	}
-	if names["agent-1"] || !names["probe-edge-1"] || !audited(e.st, "carol", "revoke_token") || !e.bot.told("carol", "agent-1", "via the console") {
-		t.Errorf("after revoking: %v", names)
-	}
-
 	// with config:write: revert a version
 	c := e.signedIn("configurer", "status:read", "config:write")
 	if page := c.get("/console/config/history/2"); !strings.Contains(page.body, `action="/console/config/history/2/revert"`) {
@@ -464,12 +431,9 @@ func (e *env) consolePages() map[string][]string {
 		"/console/sessions":                {"claude-code", "codex", "uptime", "interactive shell", "2026-11-02"},
 		"/console/sessions?agent=codex":    {"uptime", "Who: codex"},
 		link.SessionPath(sessionID):        {"claude-code on edge-1", "systemctl restart relay", `id="player"`},
-		"/console/tokens":                  {"root", "status:read", "All machines"},
 		"/console/config":                  {"edge-1", "Europe - Frankfurt", "Asia - Shanghai", "alice", "new location &lt;script&gt;"},
 		"/console/config/history/1":        {"location edge-1", "Europe - Frankfurt", `data-op="add"`},
 		"/console/hooks":                   {"oncall", "hooks.example.com", "202", "Delivered"},
-		"/console/agents":                  {"Connect Claude Code or Codex", "claude mcp add --transport http beacon https://beacon.example.com/mcp"},
-		"/console/audit":                   {"add_note", "claude-code", "console_sign_in"},
 		"/console/changes":                 {"relay 1.2.3 &lt;script&gt;", "flux", "deploy"},
 		"/console/monitors":                {"No monitored services yet", "Heartbeats", "Resources"},
 		"/console/status-pages":            {"No status pages"},

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-a61a821c
+sourceHash: sha256-b08827bd
 ---
 
 # 无头 Agent 与 CI
@@ -236,7 +236,7 @@ sudo -u beacon-oncall -H env PATH="$oncall_path" codex login status
 | 接口、工具 | 内容 |
 | --- | --- |
 | `GET /api/v1/token`、`whoami` | 调用者是谁，以及持有者看到的凭据信息：`name`、`actor`（审计日志里的称呼，如 `alice / claude-oncall`）、`user`、`agent`、`preset`、`credential`（`token` 或 `oauth`，后者带 `client`）、`scopes`（现在能做的，不超出所有者的角色）、`machines`、`ssh_keys`（指纹）、`created`、`expires`、`lifetime`、`renewed`（上次续期时间）、`renewable` 和 `renewable_at`；从不包含密钥本身 |
-| `POST /api/v1/token/renew`、`renew_token` | 新的密钥（`secret`，只显示这一次）和令牌信息；`old_secret_valid_until` 说明被替换的旧密钥还能用到什么时候 |
+| `POST /api/v1/tokens/{name}/renew` | 新的密钥（`secret`，只显示这一次）和令牌信息；`old_secret_valid_until` 说明被替换的旧密钥还能用到什么时候 |
 
 - **没有竞争问题。** 续期后旧密钥还能用十分钟，客户端可以从容替换令牌文件，刚读过旧文件的进程也不受影响。
 - **每天最多一次。** 一个令牌每 24 小时最多续期一次（`token.too_soon`，`429`）。
@@ -254,7 +254,8 @@ harness 每天运行一次类似下面的脚本，用 cron 或 systemd 定时器
 set -eu
 TOKEN_FILE=${TOKEN_FILE:-/etc/beacon-oncall/beacon-token}
 BEACON=${BEACON:-https://status.example.com}
-resp=$(curl -sS -w '\n%{http_code}' -X POST -H "Authorization: Bearer $(cat "$TOKEN_FILE")" "$BEACON/api/v1/token/renew")
+NAME=$(curl -sS -H "Authorization: Bearer $(cat "$TOKEN_FILE")" "$BEACON/api/v1/tokens" | jq -r '.tokens[] | select(.current) | .name')
+resp=$(curl -sS -w '\n%{http_code}' -X POST -H "Authorization: Bearer $(cat "$TOKEN_FILE")" "$BEACON/api/v1/tokens/$NAME/renew")
 code=$(printf '%s\n' "$resp" | tail -n 1)
 case $code in
   200) ;;

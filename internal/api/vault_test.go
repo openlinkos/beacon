@@ -40,7 +40,7 @@ func vaultServer(t *testing.T) (*httptest.Server, map[string]store.Principal, st
 		if err != nil {
 			t.Fatal(err)
 		}
-		sid, _, _ := db.CreateAccountSession(a, time.Hour)
+		sid, _, _ := db.CreateAccountSession(a, time.Hour, store.SessionInfo{})
 		p, _ := db.AccountPrincipal(name)
 		people[name] = p.InConsoleSession(sid)
 	}

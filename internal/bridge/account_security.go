@@ -1,0 +1,158 @@
+package bridge
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/store"
+)
+
+// What an administrator does about a person's sign-ins: resetting their two-factor sign-in when they
+// lost their authenticator, ending their console sessions, removing them; and who may read the sign-in
+// log. Each is checked like the other changes to people (admin, withinRole), audited and echoed.
+
+// SignInSessionView is a console sign-in as its person and the administrators see it: never its secret.
+type SignInSessionView struct {
+	ID        string    `json:"id"`
+	Current   bool      `json:"current"`
+	Address   string    `json:"address,omitempty"`
+	UserAgent string    `json:"user_agent,omitempty"`
+	Method    string    `json:"method,omitempty"`
+	Created   time.Time `json:"created"`
+	LastSeen  time.Time `json:"last_seen,omitzero"`
+	Expires   time.Time `json:"expires"`
+}
+
+// SignInSessionViews lists the person's console sessions; current is the hash of the caller's own, if any.
+func SignInSessionViews(list []store.ConsoleSession, current string) []SignInSessionView {
+	out := make([]SignInSessionView, 0, len(list))
+	for _, cs := range list {
+		out = append(out, SignInSessionView{ID: cs.ID(), Current: cs.Hash == current, Address: cs.Address, UserAgent: cs.UserAgent, Method: cs.Method,
+			Created: cs.Created, LastSeen: cs.LastSeen, Expires: cs.Expires})
+	}
+	return out
+}
+
+// actOnPerson checks that who may act on the account called username: an admin, within the account's
+// role (withinRole). It returns the account.
+func (b *Bridge) actOnPerson(who Actor, username, what string) (store.Account, error) {
+	if !b.admin(who) {
+		return store.Account{}, fmt.Errorf("%w: %s needs an owner account or a standalone token with accounts:write", ErrForbidden, what)
+	}
+	a, ok := b.d.Store.Account(username)
+	if !ok {
+		return store.Account{}, fmt.Errorf("%w: no account %q", store.ErrNotFound, username)
+	}
+	if err := b.withinRole(who, a.Role, &a); err != nil {
+		return store.Account{}, err
+	}
+	return a, nil
+}
+
+// ResetTwoFactor takes a person's second factor off their account, for someone who lost their
+// authenticator and their recovery codes. They sign in with their password alone next, and are asked to
+// set it up again when the owner requires it. Their console sessions end.
+func (b *Bridge) ResetTwoFactor(ctx context.Context, who Actor, username string) error {
+	if _, err := b.actOnPerson(who, username, "resetting two-factor sign-in"); err != nil {
+		return err
+	}
+	_, err := b.d.Store.RemoveTwoFactor(username, func(_, _ store.Account) []store.AuditEntry {
+		return store.TwoFactorAudit(b.now(), who.Name, who.Via, "two_factor_reset", username, "")
+	})
+	switch {
+	case errors.Is(err, store.ErrUnrecorded):
+		return unrecorded("two_factor_reset", username)
+	case err != nil:
+		return err
+	}
+	b.d.Store.DeleteAccountSessions(username, "")
+	b.echo(ctx, b.t("%s reset the two-factor sign-in of %s via %s", who.Name, username, b.viaName(who.Via)))
+	return nil
+}
+
+// UserSessions lists a person's console sessions, for an administrator.
+func (b *Bridge) UserSessions(who Actor, username string) ([]SignInSessionView, error) {
+	if _, err := b.actOnPerson(who, username, "listing someone's sessions"); err != nil {
+		return nil, err
+	}
+	return SignInSessionViews(b.d.Store.AccountSessions(username), ""), nil
+}
+
+// EndUserSessions ends every console session of a person, and reports how many there were. What they
+// may do is unchanged: they can sign in again.
+func (b *Bridge) EndUserSessions(ctx context.Context, who Actor, username string) (int, error) {
+	if _, err := b.actOnPerson(who, username, "ending someone's sessions"); err != nil {
+		return 0, err
+	}
+	n := b.d.Store.DeleteAccountSessions(username, "")
+	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_sessions_end", Target: username, Detail: fmt.Sprint(n)})
+	if n > 0 {
+		b.echo(ctx, b.t("%s signed %s out everywhere via %s", who.Name, username, b.viaName(who.Via)))
+	}
+	return n, nil
+}
+
+// DeleteUser removes a person with their agents and every credential those have (store.DeleteAccount);
+// what they did stays on record. Nobody removes their own account here, and Beacon keeps an owner.
+func (b *Bridge) DeleteUser(ctx context.Context, who Actor, username string) ([]string, error) {
+	if _, err := b.actOnPerson(who, username, "removing people"); err != nil {
+		return nil, err
+	}
+	if p, ok := b.caller(who); ok && p.Person() && p.User == username {
+		return nil, fmt.Errorf("%w: you cannot remove your own account; another owner can", ErrForbidden)
+	}
+	_, agents, err := b.d.Store.DeleteAccount(username, func(a store.Account, agents []string) []store.AuditEntry {
+		detail := a.Role
+		if len(agents) > 0 {
+			detail += ", with agents " + strings.Join(agents, ", ")
+		}
+		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_delete", Target: username, Detail: detail}}
+	})
+	b.Recheck() // what they and their agents had open on machines closes
+	switch {
+	case errors.Is(err, store.ErrUnrecorded):
+		return agents, unrecorded("user_delete", username)
+	case err != nil:
+		return agents, err
+	}
+	b.echo(ctx, b.t("%s removed %s from Beacon via %s", who.Name, username, b.viaName(who.Via)))
+	return agents, nil
+}
+
+// WithdrawResetLinks withdraws the pending password reset links for a person, and reports how many there
+// were. Withdrawing only takes access away, so any administrator may.
+func (b *Bridge) WithdrawResetLinks(ctx context.Context, who Actor, username string) (int, error) {
+	if !b.admin(who) {
+		return 0, fmt.Errorf("%w: withdrawing a link needs an owner account or a standalone token with accounts:write", ErrForbidden)
+	}
+	n := 0
+	for _, l := range b.d.Store.ResetLinks() {
+		if l.User == username {
+			if err := b.withdraw(ctx, who, l.ID(), b.d.Store.WithdrawLink); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return n, err
+			}
+			n++
+		}
+	}
+	return n, nil
+}
+
+// SignIns reads the sign-in log: an administrator (an owner, a standalone token with accounts:write)
+// reads everyone's; a person only their own, whatever the filter names. Agents read none.
+func (b *Bridge) SignIns(who Actor, f store.SignInFilter) ([]store.SignIn, int, error) {
+	if !b.admin(who) {
+		p, ok := b.caller(who)
+		if !ok || !p.Person() {
+			return nil, 0, fmt.Errorf("%w: the sign-in log is for people and administrators", ErrForbidden)
+		}
+		f.Username = p.User
+	}
+	out, total, err := b.d.Store.SignIns(f)
+	if out == nil {
+		out = []store.SignIn{}
+	}
+	return out, total, err
+}

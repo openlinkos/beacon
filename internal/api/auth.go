@@ -34,12 +34,15 @@ type Auth struct {
 	Store *store.Store
 	IP    *clientip.Resolver
 	Now   func() time.Time
+	// Policy is the sign-in policy from the settings (signin.go); nil is DefaultPolicy.
+	Policy func() SignInPolicy
 
 	mu            sync.Mutex
 	fails         windows[netip.Prefix]
 	userFails     windows[string]
 	userAddrFails windows[userAddr]
-	good          seen[goodKey] // secrets accepted from an address
+	good          seen[goodKey]  // secrets accepted from an address
+	lockNoted     seen[userAddr] // refusals by a lockout last written to the sign-in log
 }
 
 type window struct {
@@ -162,7 +165,7 @@ func (a *Auth) client(r *http.Request) netip.Addr {
 // Separate is an Auth on the same store and client addresses that counts its failures apart. The
 // machines' gateway keeps its own, so that what people's and agents' clients get wrong never stops
 // monitoring data, and the other way round.
-func (a *Auth) Separate() *Auth { return &Auth{Store: a.Store, IP: a.IP, Now: a.Now} }
+func (a *Auth) Separate() *Auth { return &Auth{Store: a.Store, IP: a.IP, Now: a.Now, Policy: a.Policy} }
 
 // BlockedFor reports how much of the address's lockout is left, and whether there is one: how long
 // the client must wait before trying again with anything but a credential that already worked from

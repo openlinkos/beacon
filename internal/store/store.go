@@ -50,7 +50,7 @@ var Buckets = [][]byte{bucketGroups, bucketTokens, bucketMeta, bucketSilences, b
 	bucketSessions, bucketAccounts, bucketLinks, bucketAgents, bucketClients, bucketGrants,
 	bucketAccess, bucketChanges, bucketConfig, bucketConfigChanges, bucketConsole,
 	bucketIncidents, bucketMaintenance, bucketMachineRevisions, bucketOutcomes, bucketOutcomeDeliveries, bucketConsoleTargets, bucketSlackNotices, bucketPageLinkGenerations,
-	bucketRetired, bucketSettings, bucketUserGroups}
+	bucketRetired, bucketSettings, bucketUserGroups, bucketChallenges}
 
 // ErrLocked means another process holds the database (the service is running).
 var ErrLocked = errors.New("another process has the database open")
@@ -279,6 +279,8 @@ type Store struct {
 	recheck func() bool          // read a cached token again before accepting it (recheck.go)
 
 	auditFailed atomic.Pointer[func(AuditEntry, error)] // audit_failure.go
+	twoFactor   atomic.Pointer[twoFactorKey]            // twofactor.go
+	signIns     *events.Log                             // signins.go
 }
 
 // Options is how the database is opened. The zero options beside Path (SQLite) or DSN (PostgreSQL)
@@ -396,7 +398,12 @@ func openBackend(o Options, ro bool) (*Store, kv.SQL, error) {
 		_ = db.Close()
 		return nil, nil, err
 	}
-	s.audit, s.uses = audit, uses
+	signIns, err := events.Open(db.Handle(), write, "sign_ins", eo)
+	if err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
+	s.audit, s.uses, s.signIns = audit, uses, signIns
 	return s, db, nil
 }
 
@@ -434,6 +441,7 @@ func (s *Store) SetClock(now func() time.Time) {
 	s.now = now
 	s.audit.SetClock(now)
 	s.uses.SetClock(now)
+	s.signIns.SetClock(now)
 }
 
 // RefreshTokens re-reads every token from the database into the in-memory cache, replacing what it
@@ -481,6 +489,7 @@ func (s *Store) SetWriteGuard(fn func(context.Context, *sql.Tx) error) {
 	}
 	s.audit.SetGuard(fn)
 	s.uses.SetGuard(fn)
+	s.signIns.SetGuard(fn)
 }
 
 // ---- Groups

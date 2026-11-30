@@ -9,6 +9,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
 
@@ -22,7 +23,7 @@ func (e *statusEnv) signedInCookie() map[string]string {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	id, _, err := e.st.CreateConsoleSession(tok, time.Hour)
+	id, _, err := e.st.CreateConsoleSession(tok, time.Hour, store.SessionInfo{})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -294,7 +295,7 @@ func TestConsoleFooter(t *testing.T) {
   <a href="https://github.com/openlinkos/beacon/issues/new/choose">` + i18n.T(c.lang, "Report an issue") + `</a>
 </footer>`
 		b := e.signedIn("alice", "status:read", "sessions:read")
-		for _, path := range []string{"/console", "/console/alerts", "/console/tokens", link.AlertPath(e.id), "/console/machines/nowhere"} {
+		for _, path := range []string{"/console", "/console/alerts", "/console/silences", link.AlertPath(e.id), "/console/machines/nowhere"} {
 			if a := b.get(path); !strings.Contains(a.body, footer) {
 				t.Errorf("%s %s: no footer with the version and the project's links", c.lang, path)
 			}
