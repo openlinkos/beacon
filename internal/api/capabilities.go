@@ -22,17 +22,17 @@ const (
 
 // Features describes which optional Beacon subsystems are enabled on this instance.
 type Features struct {
-	SSH             bool   `json:"ssh"`
-	SSHPaused       bool   `json:"ssh_paused"`
-	Config          bool   `json:"config"`
-	Settings        bool   `json:"settings"`
-	Status          bool   `json:"status"`
-	ProbeNow        bool   `json:"probe_now"`
-	TeamCredentials bool   `json:"team_credentials"`
-	ShareLinks      bool   `json:"share_links"`
-	MCPEndpoint     string `json:"mcp_endpoint,omitempty"`
-	OpenAPIURL      string `json:"openapi_url,omitempty"`
-	DocsURL         string `json:"docs_url,omitempty"`
+	SSH         bool   `json:"ssh"`
+	SSHPaused   bool   `json:"ssh_paused"`
+	Config      bool   `json:"config"`
+	Settings    bool   `json:"settings"`
+	Status      bool   `json:"status"`
+	ProbeNow    bool   `json:"probe_now"`
+	Vault       bool   `json:"vault"`
+	ShareLinks  bool   `json:"share_links"`
+	MCPEndpoint string `json:"mcp_endpoint,omitempty"`
+	OpenAPIURL  string `json:"openapi_url,omitempty"`
+	DocsURL     string `json:"docs_url,omitempty"`
 }
 
 // CallerCapabilities summarises who the authenticated caller is and what boundaries apply right now.
@@ -171,11 +171,11 @@ var domainDefs = []domainDef{
 	},
 	{
 		id:      DomainGovernance,
-		title:   "Audit, Sharing & Team Credentials",
+		title:   "Audit, Sharing & Vault",
 		tag:     "Governance",
-		summary: "Immutable hash-chained audit trail, revocable view-only share links for alerts and sessions, and owner-delegated service credentials.",
+		summary: "Immutable hash-chained audit trail, revocable view-only share links for alerts and sessions, and vault secrets granted to agents.",
 		workflow: "Query recorded writes with list_audit, create or revoke scoped view-only share links with create_share_link / revoke_share_links, " +
-			"and invoke authorised team service endpoints via list_team_credentials / use_team_credential without exposing secrets.",
+			"and use granted vault secrets via list_secrets / use_secret without seeing them, or read_secret where a read grant allows.",
 	},
 }
 
@@ -252,16 +252,16 @@ var opDefs = []opDef{
 	{tool: "invite_user", rest: "POST /api/v1/users/invitations", domain: DomainIdentity, access: "write", scopes: []string{"accounts:write"}, scopeMode: "standalone_admin", summary: "Generate a one-time 24-hour invitation link for a new team member, within the roles your scopes cover."},
 	{tool: "withdraw_link", rest: "DELETE /api/v1/users/links/{id}", domain: DomainIdentity, access: "destructive", scopes: []string{"accounts:write"}, scopeMode: "standalone_admin", summary: "Withdraw a pending invitation or password reset link so it stops working at once."},
 
-	// Governance: Audit, Share Links, System Settings & Team Credentials
+	// Governance: Audit, Share Links, System Settings & Vault
 	{tool: "list_audit", rest: "GET /api/v1/audit", domain: DomainGovernance, access: "read", scopes: []string{"status:read"}, summary: "Query the hash-chained audit log of recorded writes, filterable by actor, action and target."},
 	{tool: "get_settings", rest: "GET /api/v1/settings", domain: DomainGovernance, access: "read", scopes: []string{"config:write", "accounts:write"}, scopeMode: "standalone_admin", feature: "settings", summary: "Read runtime system settings and redacted secret flags."},
 	{tool: "update_settings", rest: "PUT /api/v1/settings", domain: DomainGovernance, access: "destructive", scopes: []string{"accounts:write", "config:write"}, scopeMode: "standalone_admin", feature: "settings", summary: "Validate, persist and hot-reload runtime system settings and encrypted secrets."},
 	{tool: "rotate_rules_token", rest: "POST /api/v1/settings/rules-token", domain: DomainGovernance, access: "destructive", scopes: []string{"accounts:write"}, scopeMode: "standalone_admin", feature: "settings", summary: "Rotate the rule engine gateway token and return the new secret once."},
 	{tool: "create_share_link", rest: "POST /api/v1/share-links/{kind}/{id}", domain: DomainGovernance, access: "write", scopes: []string{bridge.ShareScope}, scopeMode: "standalone_admin", feature: "share_links", summary: "Issue a revocable time-limited view-only link for an alert episode or SSH session."},
 	{tool: "revoke_share_links", rest: "POST /api/v1/share-links/{kind}/{id}/revoke", domain: DomainGovernance, access: "destructive", scopes: []string{bridge.ShareScope}, scopeMode: "standalone_admin", feature: "share_links", summary: "Revoke all outstanding share links for an alert group or SSH session."},
-	{tool: "list_team_credentials", rest: "GET /api/v1/team-credentials", domain: DomainGovernance, access: "read", scopes: []string{"secrets:use"}, feature: "team_credentials", summary: "List metadata for team credentials granted to the caller."},
-	{tool: "use_team_credential", rest: "POST /api/v1/team-credentials/{id}/use", domain: DomainGovernance, access: "write", scopes: []string{"secrets:use"}, feature: "team_credentials", summary: "Execute the owner-configured HTTPS request for a granted team credential without exposing its secret."},
-	{tool: "read_team_credential", rest: "POST /api/v1/team-credentials/{id}/read", domain: DomainGovernance, access: "write", scopes: []string{"secrets:use"}, feature: "team_credentials", summary: "Read a granted credential's secret when explicitly permitted by owner policy, recording the reason in audit."},
+	{tool: "list_secrets", rest: "GET /api/v1/vault/items", domain: DomainGovernance, access: "read", scopes: []string{"secrets:use"}, feature: "vault", summary: "List the vault items granted to the caller, without their secrets."},
+	{tool: "use_secret", rest: "POST /api/v1/vault/items/{id}/use", domain: DomainGovernance, access: "write", scopes: []string{"secrets:use"}, feature: "vault", summary: "Send a granted API credential's request with its secret, which the caller never sees."},
+	{tool: "read_secret", rest: "POST /api/v1/vault/items/{id}/reveal", domain: DomainGovernance, access: "write", scopes: []string{"secrets:use"}, feature: "vault", summary: "Read a vault item's secrets and current TOTP code under a read grant, recording the reason in audit."},
 }
 
 var opIndex = func() map[string]opDef {
@@ -368,9 +368,9 @@ func featureEnabled(f Features, name string) (bool, string) {
 			return false, "on-demand probing requires the probe gateway on this instance"
 		}
 		return true, ""
-	case "team_credentials":
-		if !f.TeamCredentials {
-			return false, "the team credential store is not enabled on this instance"
+	case "vault":
+		if !f.Vault {
+			return false, "the vault is not enabled on this instance"
 		}
 		return true, ""
 	case "share_links":
@@ -588,14 +588,14 @@ func (s *Server) registerCapabilities(mux *http.ServeMux) {
 
 func (s *Server) features() Features {
 	return Features{
-		SSH:             s.SSH != nil,
-		SSHPaused:       s.SSH != nil && s.SSH.Paused(),
-		Config:          s.Config != nil,
-		Settings:        s.Settings != nil,
-		Status:          s.Status != nil,
-		ProbeNow:        s.Bridge != nil && s.Bridge.CanProbeNow(),
-		TeamCredentials: s.Credentials != nil || s.CredentialsConfigured,
-		ShareLinks:      s.Bridge != nil && s.Bridge.AlertPage("probe") != "",
+		SSH:        s.SSH != nil,
+		SSHPaused:  s.SSH != nil && s.SSH.Paused(),
+		Config:     s.Config != nil,
+		Settings:   s.Settings != nil,
+		Status:     s.Status != nil,
+		ProbeNow:   s.Bridge != nil && s.Bridge.CanProbeNow(),
+		Vault:      s.Vault != nil || s.VaultConfigured,
+		ShareLinks: s.Bridge != nil && s.Bridge.AlertPage("probe") != "",
 	}
 }
 

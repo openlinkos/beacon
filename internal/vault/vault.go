@@ -681,5 +681,8 @@ func (st *state) echo(w who, action string, it *itemRow, via string) {
 	st.tell(i18n.T(st.lang, "%s performed %s on vault item %s via %s", w.name(), action, name, via))
 }
 
-// Available reports whether the vault is open: a nil service is configured but unavailable.
-func (s *Service) Available() bool { return s != nil }
+// ExposedCheckOn reports whether an owner switched the exposed-password check on.
+func (s *Service) ExposedCheckOn() bool {
+	_, _, on := s.settings()
+	return on
+}
