@@ -42,7 +42,8 @@ func TestMonitorTools(t *testing.T) {
 	if res, text := call(t, write, "save_monitor", bad); !res.IsError || !strings.Contains(text, "config.invalid") {
 		t.Errorf("an invalid change: %s", text)
 	}
-	if res, text := call(t, read, "list_monitors", map[string]any{"q": "shop"}); res.IsError || !strings.Contains(text, `"total":1`) || !strings.Contains(text, `"status":"unknown"`) {
+	if res, text := call(t, read, "list_monitors", map[string]any{"q": "shop"}); res.IsError || !strings.Contains(text, `"total":1`) || !strings.Contains(text, `"status":"unknown"`) ||
+		!strings.Contains(text, `"maintenance":[]`) || !strings.Contains(text, `"firing":{"critical":1`) || !strings.Contains(text, `"ready":true`) {
 		t.Errorf("list_monitors: %s", text)
 	}
 	if res, text := call(t, read, "get_monitor", map[string]any{"id": "shop"}); res.IsError || !strings.Contains(text, `"stats":{`) || !strings.Contains(text, `"name":"Los Angeles"`) {
