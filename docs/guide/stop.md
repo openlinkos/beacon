@@ -37,11 +37,11 @@ Pause the SSH channel to stop access for people and agents at once. It closes op
 docker exec beacon beacon ssh pause     # or: ssh resume
 ```
 
-You will see `agents' access to machines is paused since …`. `ssh status` says which, and so does the switch above the machines on the console's **Machines** page.
+You will see `access to machines is paused since …`. `ssh status` says which, and so does the switch above the machines on the console's **Machines** page.
 
 While the channel is paused:
 
-- an agent's own ssh gets `beacon: agents' access to machines is paused since …; a person resumes it with beacon ssh resume`;
+- ssh, a person's or an agent's, gets `beacon: access to machines is paused since …; a person resumes it with beacon ssh resume`;
 - the MCP tools and the API are refused with the same words;
 - monitoring is not touched: the probes keep reporting, and alerts keep arriving.
 

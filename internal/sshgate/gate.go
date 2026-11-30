@@ -104,10 +104,10 @@ type Actor struct {
 // Errors the API and MCP turn into answers. They are wrapped with details.
 var (
 	ErrDisabled    = errors.New("the SSH channel is not configured")
-	ErrPaused      = errors.New("agents' access to machines is paused")
+	ErrPaused      = errors.New("access to machines is paused")
 	ErrStandby     = errors.New("this instance is the standby; tools run on the primary")
 	ErrNoMachine   = errors.New("no such machine")
-	ErrForbidden   = errors.New("this agent may not reach the machine")
+	ErrForbidden   = errors.New("you may not reach the machine")
 	ErrUnreachable = errors.New("the machine cannot be reached")
 	ErrExists      = errors.New("a machine with this name exists")
 	ErrBadInput    = errors.New("bad input")
@@ -164,7 +164,7 @@ func New(d Deps) (*Gate, error) {
 			defer g.mu.Unlock()
 			return []metrics.Sample{{Value: float64(len(g.open))}}
 		})
-		m.Register("beacon_ssh_paused", "1 while agents' access to machines is paused", "gauge", func() []metrics.Sample {
+		m.Register("beacon_ssh_paused", "1 while access to machines is paused", "gauge", func() []metrics.Sample {
 			return []metrics.Sample{{Value: map[bool]float64{true: 1, false: 0}[g.Paused()]}}
 		})
 		m.Register("beacon_ssh_machines", "Machines the SSH channel reaches", "gauge", func() []metrics.Sample {
@@ -502,9 +502,9 @@ func (g *Gate) machineFor(who Actor, name string) (store.Machine, store.Principa
 			list = "none"
 		}
 		if !found {
-			return store.Machine{}, store.Principal{}, fmt.Errorf("%w called %q; machines this agent reaches: %s", ErrNoMachine, name, list)
+			return store.Machine{}, store.Principal{}, fmt.Errorf("%w called %q; machines you reach: %s", ErrNoMachine, name, list)
 		}
-		return store.Machine{}, store.Principal{}, fmt.Errorf("%w %s; machines this agent reaches: %s", ErrForbidden, name, list)
+		return store.Machine{}, store.Principal{}, fmt.Errorf("%w %s; machines you reach: %s", ErrForbidden, name, list)
 	}
 	return m, t, nil
 }
