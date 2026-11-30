@@ -69,59 +69,6 @@ type ConfigDiffData = {
 
 // ---- Audit log: one kind of thing, filtered in one row
 
-export function AuditView({ query, t }: { query: string; t: Label }) {
-  const resource = useResource<AuditData>('/audit' + query)
-  if (resource.error) return <Empty icon="triangle-alert">{t('loadError')}</Empty>
-  const data = resource.data
-  if (!data) return <Loading t={t} />
-
-  return (
-    <div className="page-stack">
-      <PageHeading title={t('audit')} />
-      <ListFilters list={data.list} t={t} />
-      {data.entries.length ? (
-        <div className="panel table-panel">
-          <div className="table-scroll">
-            <table className="resource-table">
-              <thead>
-                <tr>
-                  <th scope="col">{t('time')}</th>
-                  <th scope="col">{t('who')}</th>
-                  <th scope="col">{t('action')}</th>
-                  <th scope="col">{t('target')}</th>
-                  <th scope="col">{t('detail')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.entries.map((row, idx) => (
-                  <tr key={idx}>
-                    <td className="cell-when" data-label={t('time')}>{row.time}</td>
-                    <td className="cell-nowrap" data-label={t('who')}>
-                      <strong>{actorName(row.actor, t)}</strong>
-                      {row.viaCode !== 'cli' && row.via && <span className="row-sub">{row.via}</span>}
-                    </td>
-                    <td className="cell-nowrap cell-head">{row.action}</td>
-                    <td className="audit-target" data-label={t('target')}>
-                      {row.targetText
-                        ? <span title={row.target}>{row.targetText}</span>
-                        : row.target ? <code title={row.target}>{row.target}</code> : '—'}
-                    </td>
-                    <td className="cell-text" data-label={t('detail')}>
-                      {row.detail || (row.detailSub ? '' : '—')}
-                      {row.detailSub && <span className="row-sub scope-codes cell-break">{row.detailSub}</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : <Empty icon="scroll-text">{data.list.On ? t('noMatches') : t('auditEmpty')}</Empty>}
-      <PagerBar list={data.list} t={t} />
-    </div>
-  )
-}
-
 // ---- Changes: deploys, then the monitoring configuration's versions, one section under the other
 
 export function ChangesView({ query, csrf, t }: { query: string; csrf: string; t: Label }) {
