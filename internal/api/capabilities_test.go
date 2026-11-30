@@ -138,7 +138,7 @@ func TestOpenAPIAllOperationsTagged(t *testing.T) {
 
 func TestCapabilityCatalogCoversAllOpDefs(t *testing.T) {
 	caps := BuildCapabilities(store.Principal{User: "alice", Scopes: store.PeopleScopes}, Features{
-		SSH: true, Config: true, Status: true, ProbeNow: true, TeamCredentials: true, ShareLinks: true,
+		SSH: true, Config: true, Status: true, ProbeNow: true, Vault: true, ShareLinks: true,
 	})
 	seen := map[string]bool{}
 	for _, d := range caps.Domains {

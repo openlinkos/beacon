@@ -17,10 +17,10 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/configdb"
-	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/status"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vault"
 )
 
 //go:embed openapi.yaml
@@ -32,17 +32,17 @@ func OpenAPI() []byte { return openAPI }
 // Server serves the API. SSH is nil when the SSH channel is off; SSHAddress is where agents reach it.
 // Config is the configuration Beacon holds (its routes are in config.go); nil leaves them out.
 type Server struct {
-	Bridge                *bridge.Bridge
-	SSH                   *sshgate.Gate
-	SSHAddress            string
-	Auth                  *Auth
-	Log                   *slog.Logger
-	Config                *configdb.Service
-	Settings              *config.Manager
-	Status                *status.Service // the public status pages (status.go); nil: none
-	Credentials           *secrets.Service
-	CredentialsConfigured bool    // configured but temporarily unavailable when Credentials is nil
-	Console               Console // the console's signed-in sessions (session.go); nil: bearer credentials only
+	Bridge          *bridge.Bridge
+	SSH             *sshgate.Gate
+	SSHAddress      string
+	Auth            *Auth
+	Log             *slog.Logger
+	Config          *configdb.Service
+	Settings        *config.Manager
+	Status          *status.Service // the public status pages (status.go); nil: none
+	Vault           *vault.Service
+	VaultConfigured bool    // configured but temporarily unavailable when Vault is nil
+	Console         Console // the console's signed-in sessions (session.go); nil: bearer credentials only
 }
 
 // Register adds the API's routes to mux.
@@ -54,7 +54,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerCapabilities(mux)
 	s.registerConfig(mux)
 	s.registerSettings(mux)
-	s.registerCredentials(mux)
+	s.registerVault(mux)
 	mux.Handle("GET /api/v1/alerts", s.with("status:read", s.listAlerts))
 	mux.Handle("GET /api/v1/alerts/{id}", s.with("status:read", s.getAlert))
 	mux.Handle("POST /api/v1/alerts/{id}/ack", s.with("alerts:write", s.ackAlert))
@@ -118,7 +118,6 @@ var Routes = []string{
 	"PUT /api/v1/machines/{name}/connector",
 	"POST /api/v1/probe-now",
 	"POST /api/v1/share-links/{kind}/{id}", "POST /api/v1/share-links/{kind}/{id}/revoke",
-	"GET /api/v1/team-credentials", "POST /api/v1/team-credentials/{id}/use", "POST /api/v1/team-credentials/{id}/read",
 }
 
 type handler func(w http.ResponseWriter, r *http.Request, who bridge.Actor)

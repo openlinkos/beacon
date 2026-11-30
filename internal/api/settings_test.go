@@ -12,9 +12,9 @@ import (
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/config"
-	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/vault"
 )
 
 func TestSettingsEnrollDeleteAgentAndCredentialRead(t *testing.T) {
@@ -26,18 +26,18 @@ func TestSettingsEnrollDeleteAgentAndCredentialRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vault, err := secrets.Open(master, secrets.Deps{Store: e.Store, AnchorDir: t.TempDir()})
+	vlt, err := vault.Open(master, vault.Deps{Store: e.Store, AnchorDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	mux := http.NewServeMux()
 	(&Server{
-		Bridge:      e.Bridge,
-		Auth:        &Auth{Store: e.Store},
-		Log:         slog.Default(),
-		Settings:    mgr,
-		Credentials: vault,
+		Bridge:   e.Bridge,
+		Auth:     &Auth{Store: e.Store},
+		Log:      slog.Default(),
+		Settings: mgr,
+		Vault:    vlt,
 	}).Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -108,20 +108,25 @@ func TestSettingsEnrollDeleteAgentAndCredentialRead(t *testing.T) {
 	}
 	ownerPrincipal, _ := e.Store.AccountPrincipal("alice")
 	ownerPrincipal = ownerPrincipal.InConsoleSession(sessID)
-	cred, err := vault.Create(context.Background(), ownerPrincipal, "console", secrets.NewCredential{
-		Name: "DB Password", Kind: secrets.KindDatabase, Username: "app", Value: "s3cr3t-db-pw", Policy: secrets.PolicyRead,
-	})
+	name, pw, user := "DB Password", "s3cr3t-db-pw", "app"
+	coll, err := vlt.CreateCollection(context.Background(), ownerPrincipal, "console", vault.CollectionInput{Name: &name})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := vault.SetGrantWithMode(context.Background(), ownerPrincipal, "console", cred.ID, cred.Version, "ops-agent", secrets.GrantModeRead, time.Now().Add(time.Hour)); err != nil {
+	cred, err := vlt.CreateItem(context.Background(), ownerPrincipal, "console", vault.ItemInput{Type: vault.TypeLogin, Name: &name,
+		CollectionIDs: &[]string{coll.ID}, Content: vault.Content{Login: &vault.Login{Username: &user, Password: &pw}}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if code, _ := c.do("POST", "/api/v1/team-credentials/"+cred.ID+"/read", botCreated.Secret, `{"reason":""}`); code != http.StatusBadRequest {
+	if _, err := vlt.CreateGrant(context.Background(), ownerPrincipal, "console", vault.GrantInput{Agent: "ops-agent", ItemID: cred.ID,
+		Mode: vault.ModeRead, Until: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := c.do("POST", "/api/v1/vault/items/"+cred.ID+"/reveal", botCreated.Secret, `{"reason":""}`); code != http.StatusBadRequest {
 		t.Fatalf("agent read without reason must fail: %d", code)
 	}
-	code, out = c.do("POST", "/api/v1/team-credentials/"+cred.ID+"/read", botCreated.Secret, `{"reason":"diagnose replica lag"}`)
-	if code != http.StatusOK || out["value"] != "s3cr3t-db-pw" {
+	code, out = c.do("POST", "/api/v1/vault/items/"+cred.ID+"/reveal", botCreated.Secret, `{"reason":"diagnose replica lag"}`)
+	if login, _ := out["login"].(map[string]any); code != http.StatusOK || login["password"] != "s3cr3t-db-pw" {
 		t.Fatalf("agent permitted read: %d %v", code, out)
 	}
 

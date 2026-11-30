@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-8e530d14
+sourceHash: sha256-665f12ec
 ---
 
 # MCP 工具
@@ -180,17 +180,17 @@ Beacon 监控的内容，按文件里的格式读写（[检测一个服务](../g
 
 成员、邀请、Agent 及其令牌、OAuth 登录和 SSH 密钥、设置、分享链接，以及审计日志和登录日志，都属于管理：由成员在控制台、[REST API](api.md#people-and-ssh-keys) 或命令行上完成，Agent 不能通过 MCP 来做。通过浏览器登录的 MCP 客户端，要让自己的 ssh、scp 和 rsync 可用，由它的所有者在 Agent 页面上或用 `POST /api/v1/agents/{name}/ssh-keys` 为它登记 SSH 密钥。Agent 的令牌用 `POST /api/v1/tokens/{name}/renew` 给自己续期。值班程序通过 REST 检查演练钩子、回报程序的运行情况。
 
-## 团队凭据 {#team-credentials}
+## 密码库 {#vault}
 
-单中心部署默认提供[凭据托管库](../guide/team-credentials.md)工具。授权在到期或被所有者撤销前可按凭据策略（`use` 或 `read`）使用或读取。
+Agent 使用[密码库](../guide/vault.md)的工具。它们需要 `secrets:use`（只有所有者的 Agent 才有），以及管理该条目或其所在集合的人授予的、针对该条目或集合的授权；Agent 得到的永远不会超过它的主人能看到的。每次调用都有记录。
 
 | 工具 | 作用域 | 做什么 |
 | --- | --- | --- |
-| `list_team_credentials` | `secrets:use` | 列出该 Agent 的有效凭据授权及其类型、保险库和模式 |
-| `use_team_credential` | `secrets:use` | 以 Agent 身份发出已配置的 HTTPS 请求并记录审计 |
-| `read_team_credential` | `secrets:use` | 在写入审计记录后，读取策略与有效授权均允许 `read` 的凭据明文字段 |
+| `list_secrets` | `secrets:use` | 你的授权给了你哪些条目，不含密钥：类型、摘要（用户名、地址、API 凭据的端点和方法），以及你的授权模式和到期时间。`search` 和 `type` 用来缩小列表 |
+| `use_secret` | `secrets:use` | 发送 API 凭据的请求：Beacon 把密钥放进请求头，按条目设定的方法把请求发往它的端点，附上你给的 `path`、`query` 和 `body`，返回状态码和去掉了密钥的响应文本。你始终看不到密钥。需要 `use` 或 `read` 授权 |
+| `read_secret` | `secrets:use` | 给出 `reason`，读取整个条目（密码、TOTP 密钥和当前验证码、卡号、私钥、API 密钥、隐藏字段、密码历史），在密钥解封之前先记录。需要 `read` 授权 |
 
-人在本人的控制台账号下管理凭据和授权。Agent 使用无头令牌。标准 OAuth 预设的作用域保持原样。
+人在控制台或通过 [REST](api.md#vault) 管理条目、集合和授权。
 
 ## 你的令牌 {#your-token}
 

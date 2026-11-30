@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-5658e1e0
+sourceHash: sha256-d15f1ed7
 ---
 
 # 命令行
@@ -32,6 +32,7 @@ docker exec beacon beacon token list
 | `ssh` | SSH 通道：[pause、resume、status](#beacon-machine-ssh) |
 | `enroll` | 机器的网关令牌：[probe、host 或 heartbeat](#beacon-enroll-silence-drill) |
 | `silence` | 静默：[create、list、expire](#beacon-enroll-silence-drill) |
+| `vault` | 主机上的密码库集合：[import、export、purge](#beacon-vault) |
 | `drill` | 演练一次故障：[fail、off、status](#beacon-enroll-silence-drill) |
 | `audit` | 审计日志的链：[verify](#beacon-audit-storage) |
 | `storage` | 数据库的健康检查：[check](#beacon-audit-storage)；搬去 PostgreSQL：[migrate](#beacon-audit-storage) |
@@ -137,6 +138,16 @@ docker exec beacon beacon token list
 | `create` | `-matchers`、`-alert`、`-duration`、`-comment` | 不再通知带指定标签的告警：`-matchers` 写成 `alertname=X,service=Y`，或 `-alert` 给告警组的 id。`-duration`（至多 24h）和 `-comment` 必填 |
 | `list` | | 生效和待生效的静默，先结束的在前 |
 | `expire` ID | | 立即结束一条静默，它盖住的告警恢复通知 |
+
+### beacon vault {#beacon-vault}
+
+**`beacon vault`** —— 运维者不用控制台、在主机上对[密码库](../guide/vault.md)要做的事。它只操作集合，以命令行用户的身份记录，从不触及个人密码库：
+
+| 子命令 | 参数 | 作用 |
+| --- | --- | --- |
+| `import` FILE | `-collection`、`-format`、`-password-file` | 把文件导入指定名称（或 id）的集合：`-format` 为 `bitwarden_json`、`bitwarden_csv`、`1password_csv`、`chrome_csv`、`firefox_csv` 或 `keepass_xml`；`-password-file` 存放受密码保护的 Bitwarden 导出文件的密码。读不了的记录会列出并跳过 |
+| `export` | `-collection`、`-password-file`、`-out` | 把集合以 Bitwarden 受密码保护的 JSON 写到 `-out`，用 `-password-file` 中的密码加密 |
+| `purge` | | 立即删除每小时清理本会删除的内容：在回收站里满 30 天的条目、结束满 30 天的授权，以及超过删除日期的 Send |
 
 ### beacon audit、storage {#beacon-audit-storage}
 

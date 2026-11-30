@@ -133,7 +133,6 @@ func (s *Server) registerConsole(mux *http.ServeMux) {
 	s.registerWorkspaceAPI(at)
 	s.registerAccounts(at)
 	s.registerMovedPages(mux)
-	s.registerCredentials(at)
 	alertShares := s.shareLinksForm("alerts", "alert")
 	sessionShares := s.shareLinksForm("sessions", "session")
 	at("GET", "/alerts/{id}/share-links", s.console(bridge.ShareScope, alertShares))

@@ -19,7 +19,7 @@ A person's role, weakest first. Each may do what the one before it may, and more
 | `viewer` | `status:read`, `sessions:read` | Seeing what happens: alerts, evidence, sessions, the console |
 | `oncall` | + `alerts:write`, `machines:ssh` | Working an alert: acknowledging, silencing, notes, and reaching machines through the SSH channel |
 | `operator` | + `maintenance:write`, `incidents:write`, `machines:write` | Changing what is run: maintenance windows, machines and their keys |
-| `owner` | + `config:write`, `accounts:write`, `secrets:use`, `alerts:report` | Deployment configuration, people, team credentials and delegation of execution reporting |
+| `owner` | + `config:write`, `accounts:write`, `secrets:use`, `alerts:report` | Deployment configuration, people, every vault collection and delegation of execution reporting |
 
 ## Presets
 
@@ -59,7 +59,7 @@ People's and agents' scopes cover the REST API, MCP and the SSH channel. Machine
 | `machines:write` | operator and above | Adding, changing and removing machines and connector keys, with access to all machines; deleting tokens within the caller's own access; pausing agents' access |
 | `config:write` | owner | Changing what Beacon monitors: the catalogue, target sets, modules, status pages |
 | `accounts:write` | owner account or standalone administration token | Managing people, within the roles the credential's own scopes cover, and everyone's agents |
-| `secrets:use` | owner; custom agents only | Listing and using the team credentials explicitly granted to that agent |
+| `secrets:use` | owner; custom agents only | An agent's use of the vault: the items and collections granted to it ([Vault](#vault)) |
 | `alerts:report` | standalone token or custom agent of an owner | Reporting execution for the deliveries assigned to this reporter in `agents[].reporter` |
 | `probe:write` | a machine's token, from `beacon enroll probe <location>` | Pushing results, fetching targets and settings; needs a subject, writes only as its own location |
 | `host:write` | a machine's token, from `beacon enroll host <name>` | Pushing host metrics; needs a subject, writes only as its own host |
@@ -120,3 +120,18 @@ Credentials from before machine access was explicit keep what they reached. On i
 Tokens are `lbt_` and 52 more characters, and Beacon keeps only their SHA-256. A token expires between 1 hour and 2 years from its making. A revoked token stops working at once.
 
 Its holder renews it before it expires, at most once a day. Renewing gives a new secret with the same name, scopes, subject, machine access and keys, and the old secret works for ten minutes more. An enrolled machine's token is replaced with `beacon enroll -rotate` instead.
+
+## Vault {#vault}
+
+Every person has a personal vault that only they can see, owners included. Shared items live in collections; owners create collections and manage all of them, and each collection gives its members (people and groups) one of these permissions:
+
+| Permission | May |
+| --- | --- |
+| `view_without_secrets` | See items without their secrets; send an API credential's request |
+| `view` | Also reveal and copy secrets and see TOTP codes |
+| `edit` | Also add, change, trash and restore items, and move them in or out of the collection |
+| `manage` | Also delete items for good, rename the collection, change its members, delete it, and grant it or its items to agents |
+
+A person's permission on an item is the strongest of its collections. Revealing, TOTP codes and grants need a sign-in or the password entered again within 15 minutes; exporting and reprompt items need the password every time.
+
+An agent gets an item or a collection only by a grant, in `use` mode (send an API credential's request without seeing the secret) or `read` mode (read the secrets, giving a reason), until a time within 365 days. It needs `secrets:use`, which only an owner's agents hold, and never gets more than its owner: `use` works while the owner sees the item, `read` while the owner may see its secrets. The command line's `beacon vault` manages collections on the host and never reaches personal vaults ([The vault](../guide/vault.md)).

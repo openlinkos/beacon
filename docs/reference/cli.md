@@ -28,6 +28,7 @@ docker exec beacon beacon token list
 | `ssh` | The SSH channel: [pause, resume, status](#beacon-machine-ssh) |
 | `enroll` | A machine's gateway token: [probe, host or heartbeat](#beacon-enroll-silence-drill) |
 | `silence` | Silences: [create, list, expire](#beacon-enroll-silence-drill) |
+| `vault` | The vault's collections on the host: [import, export, purge](#beacon-vault) |
 | `drill` | Rehearse an outage: [fail, off, status](#beacon-enroll-silence-drill) |
 | `audit` | The audit log's chain: [verify](#beacon-audit-storage) |
 | `storage` | The database's health: [check](#beacon-audit-storage); the move to PostgreSQL: [migrate](#beacon-audit-storage) |
@@ -133,6 +134,16 @@ Machines and the SSH channel ([Give agents a machine](../guide/machines.md)). `a
 | `create` | `-matchers`, `-alert`, `-duration`, `-comment` | Stop notifying alerts that carry the given labels: `-matchers` as `alertname=X,service=Y`, or `-alert` with an alert group's id. `-duration` (at most 24h) and `-comment` are required |
 | `list` | | Silences active and pending, ending soonest first |
 | `expire` ID | | End a silence now, so the alerts it covered notify again |
+
+### beacon vault {#beacon-vault}
+
+**`beacon vault`** — what an operator needs of the [vault](../guide/vault.md) without the console. It works on collections, recorded as the command line's user, and never reaches people's personal vaults:
+
+| Subcommand | Flags | What it does |
+| --- | --- | --- |
+| `import` FILE | `-collection`, `-format`, `-password-file` | Import a file into the collection named (or its id): `-format` is `bitwarden_json`, `bitwarden_csv`, `1password_csv`, `chrome_csv`, `firefox_csv` or `keepass_xml`; `-password-file` holds a password-protected Bitwarden export's password. Records that cannot be read are listed and skipped |
+| `export` | `-collection`, `-password-file`, `-out` | Write the collection to `-out` in Bitwarden's password-protected JSON, sealed with the password in `-password-file` |
+| `purge` | | Delete now what the hourly sweep would: items in the trash for 30 days, grants that ended 30 days ago and Sends past their deletion date |
 
 ### beacon audit, storage
 

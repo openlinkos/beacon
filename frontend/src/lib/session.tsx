@@ -23,7 +23,7 @@ export type Me = {
     settings: boolean
     status: boolean
     probe_now: boolean
-    team_credentials: boolean
+    vault: boolean
     share_links: boolean
   }
   version: string
