@@ -111,7 +111,7 @@ export function MaintenancePage() {
   )
 }
 
-function describe(t: (s: string, v?: Record<string, string | number>) => string, m: Maintenance): string {
+export function describe(t: (s: string, v?: Record<string, string | number>) => string, m: Maintenance): string {
   const s = m.schedule
   if (!s || s.strategy === 'once') return t(strategyWords.once)
   const tz = s.timezone ? ' (' + s.timezone + ')' : ''

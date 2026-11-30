@@ -16,6 +16,11 @@
 .mon-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .mon-chips .facet-chip { cursor: pointer; }
 .mon-select, .mon-tag-filter { height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font-size: 13px; }
+.mon-card p { margin: 0; }
+.mon-monitor .stat-row { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
+.mon-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
+.mon-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.mon-legend li::before { content: ''; width: 10px; height: 3px; border-radius: 2px; background: var(--swatch); }
 .mon-section-title { margin: 0 0 10px; font-size: 13.5px; font-weight: 650; color: var(--ink); }
 .mon-card { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); min-width: 0; }
 .mon-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -42,6 +47,7 @@
 .mon-list-head { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border); }
 .mon-list-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mon-list-title h1 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; }
+.mon-list-head > * { flex: none; }
 .mon-list-head .search-input-wrap { width: 100%; }
 .mon-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .mon-rows { flex: 1 1 auto; min-height: 0; list-style: none; margin: 0; padding: 4px; overflow-y: auto; max-height: calc(100vh - var(--topbar-h) - 220px); }

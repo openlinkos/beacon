@@ -9,6 +9,7 @@ import { href, navigate } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { EmptyState, PageHeader, SkeletonRows, StatCard } from '../../ui'
 import type { Alert } from './alerts'
+import { describe } from './maintenance'
 import { EventList } from './monitors'
 import { severityTone, severityWords } from './shared'
 import type { MonitorEvent, MonitorList } from './shared'
@@ -95,7 +96,7 @@ export function OverviewPage() {
                   <li key={w.id}>
                     <Icon name="wrench" size="xs" /> <strong>{w.title}</strong>
                     <small className="muted-text">
-                      {' '}{new Date(w.starts_at).getTime() <= now ? t('in progress') : format.dateTime(w.starts_at)} · {w.services.map(s => names.get(s) ?? s).join(', ')}
+                      {' '}{w.schedule && w.schedule.strategy !== 'once' ? describe(t, w) : new Date(w.starts_at).getTime() <= now ? t('in progress') : format.dateTime(w.starts_at)} · {w.services.map(s => names.get(s) ?? s).join(', ')}
                     </small>
                   </li>
                 ))}
