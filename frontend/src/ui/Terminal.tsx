@@ -2,7 +2,9 @@
 // on the console's terminal WebSocket (internal/web/terminal.go). The server opens a recorded session
 // on the machine as the signed-in person and answers {type: ready|error|exit} in text frames and the
 // session's output in binary frames; keystrokes go back as binary frames and the size as
-// {type: "resize", cols, rows}. It fits its box, follows the theme, finds text, and opens links.
+// {type: "resize", cols, rows}. It fits its box, follows the theme, finds text, and opens links. With
+// watch it shows a live session read-only instead, at the session's own size. What goes wrong is said
+// through onEvent, for the page to show beside the terminal: never written into it.
 import { lazy, Suspense } from 'react'
 
 export type TerminalStatus = 'connecting' | 'connected' | 'closed' | 'error'
@@ -24,6 +26,7 @@ export type TerminalHandle = {
 
 export type TerminalProps = {
   machine: string
+  watch?: string // a live session's ID: show it as it happens, read-only (GET /api/v1/sessions/{id}/live)
   csrf: string // the session's CSRF secret
   account?: string // the account on the machine, when the person chooses one
   fontSize?: number // default 13

@@ -1,33 +1,69 @@
-// Machines: the machines people and agents reach, the browser terminal and the recorded sessions. The
-// pages here are the older ones until the access area moves them onto the REST API.
-import { MachineDetailView, MachinesView, SessionDetailView, SessionsView } from '../../machines-view'
-import { TerminalPage } from '../../terminal-page'
-import { jumpThings, legacy, search } from '../../legacy'
+// Machines: the bastion. The machines people and agents reach, by group; who may reach what (access
+// rules) and which commands are refused or flagged (command rules); the browser terminal with its file
+// manager; the sessions, live and recorded; every command and file transfer; and jobs on several
+// machines. Every page reads and writes through the REST API.
+import { api } from '../../lib/api'
 import { msg } from '../../lib/i18n'
+import { href } from '../../lib/router'
 import type { Area } from '../../lib/router'
+import { MachinesPage } from './machines'
+import { AccessRulesPage, CommandRulesPage } from './rules'
+import { CommandRecordsPage, JobsPage, TransfersPage } from './records'
+import { LiveSessionPage, SessionPage, SessionsPage } from './sessions'
+import { TerminalWorkspace } from './terminal'
+import { enc } from './types'
+import type { MachineList, Session } from './types'
+
+const read = 'status:read|machines:ssh'
+const records = 'sessions:read|machines:ssh'
 
 export const access: Area = {
   id: 'access',
   nav: [{
     group: 'machines',
     items: [
-      { key: 'machines', label: msg('Machines'), path: '/machines', icon: 'server', scope: 'status:read|machines:ssh' },
-      { key: 'sessions', label: msg('Sessions'), path: '/sessions', icon: 'terminal', scope: 'status:read|machines:ssh' },
+      { key: 'machines', label: msg('Machines'), path: '/machines', icon: 'server', scope: read },
+      { key: 'terminal', label: msg('Terminal'), path: '/terminal', icon: 'terminal', scope: 'machines:ssh', when: me => me.kind === 'person' },
+      { key: 'sessions', label: msg('Sessions'), path: '/sessions', icon: 'history', scope: read },
+      { key: 'commands', label: msg('Command records'), path: '/commands', icon: 'scroll-text', scope: records },
+      { key: 'file-transfers', label: msg('File transfers'), path: '/file-transfers', icon: 'folder', scope: records },
+      { key: 'jobs', label: msg('Jobs'), path: '/jobs', icon: 'layers', scope: records },
+      { key: 'access-rules', label: msg('Access rules'), path: '/access-rules', icon: 'shield', scope: 'status:read' },
+      { key: 'command-rules', label: msg('Command rules'), path: '/command-rules', icon: 'shield-check', scope: 'status:read' },
     ],
   }],
   routes: [
-    { path: '/machines', render: legacy((l, ctx) => <MachinesView key={l.session.language + search(ctx)} query={search(ctx)} csrf={l.csrf} t={l.t} />) },
-    { path: '/machines/:name/terminal', render: legacy((l, ctx) => <TerminalPage key={ctx.params.name} machine={ctx.params.name} csrf={l.csrf} />) },
-    { path: '/machines/:name', render: legacy((l, ctx) => <MachineDetailView key={l.session.language + ctx.params.name} name={ctx.params.name} csrf={l.csrf} t={l.t} />) },
-    { path: '/machines/:name/history', render: legacy((l, ctx) => <MachineDetailView key={l.session.language + ctx.params.name} name={ctx.params.name} csrf={l.csrf} t={l.t} />) },
-    { path: '/sessions', render: legacy((l, ctx) => <SessionsView key={l.session.language + search(ctx)} query={search(ctx)} t={l.t} />) },
-    { path: '/sessions/:id', render: legacy((l, ctx) => <SessionDetailView key={l.session.language + ctx.params.id} id={ctx.params.id} csrf={l.csrf} t={l.t} />) },
+    { path: '/machines', scope: read, render: () => <MachinesPage /> },
+    { path: '/machines/:name', scope: read, render: ({ params }) => <MachinesPage selected={params.name} /> },
+    { path: '/terminal', scope: 'machines:ssh', render: () => <TerminalWorkspace /> },
+    { path: '/sessions', scope: read, render: () => <SessionsPage /> },
+    { path: '/sessions/:id', scope: records, render: ({ params }) => <SessionPage key={params.id} id={params.id} /> },
+    { path: '/sessions/:id/live', scope: records, render: ({ params }) => <LiveSessionPage key={params.id} id={params.id} /> },
+    { path: '/commands', scope: records, render: () => <CommandRecordsPage /> },
+    { path: '/file-transfers', scope: records, render: () => <TransfersPage /> },
+    { path: '/jobs', scope: records, render: () => <JobsPage /> },
+    { path: '/jobs/:id', scope: records, render: ({ params }) => <JobsPage selected={params.id} /> },
+    { path: '/access-rules', scope: 'status:read', render: () => <AccessRulesPage /> },
+    { path: '/command-rules', scope: 'status:read', render: () => <CommandRulesPage /> },
+  ],
+  redirects: [
+    { from: '/machines/:name/terminal', to: '/terminal?machine=:name' },
+    { from: '/machines/:name/history', to: '/machines/:name' },
   ],
   palette: [{
     id: 'machines',
-    scope: 'status:read|machines:ssh',
-    search: async (q, { t }) => (await jumpThings())
-      .filter(it => it.kind === 'machine' && (it.name.toLowerCase().includes(q) || (it.sub ?? '').toLowerCase().includes(q)))
-      .map(it => ({ id: it.href, label: it.name, sub: it.sub, group: t('Machines'), icon: 'server', href: it.href })),
+    scope: read,
+    search: async (q, { t, signal }) => (await api.get<MachineList>('/machines', { signal })).machines
+      .filter(m => m.name.includes(q) || (m.note ?? '').toLowerCase().includes(q) || Object.entries(m.labels).some(([k, v]) => (k + '=' + v).includes(q)))
+      .slice(0, 20)
+      .map(m => ({ id: m.name, label: m.name, sub: m.note || m.address, group: t('Machines'), icon: 'server', href: href('/machines/' + enc(m.name)) })),
+  }, {
+    id: 'sessions',
+    scope: read,
+    minQuery: 2,
+    search: async (q, { t, signal }) => (await api.get<{ sessions: Session[] }>('/sessions', { signal, query: { limit: 200 } })).sessions
+      .filter(s => s.id.includes(q) || s.machine.includes(q) || s.agent.toLowerCase().includes(q) || (s.command ?? '').toLowerCase().includes(q))
+      .slice(0, 10)
+      .map(s => ({ id: s.id, label: s.machine + ' · ' + s.agent, sub: s.command || s.kind, group: t('Sessions'), icon: 'history', href: href('/sessions/' + enc(s.id)) })),
   }],
 }

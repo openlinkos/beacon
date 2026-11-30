@@ -1,0 +1,268 @@
+// The terminal workspace: the machines one may open a shell on, as a tree with search, and the open
+// sessions as tabs, each on a machine as one of its accounts, with reconnect, paste, find and a file
+// manager over SFTP. /terminal?machine=NAME&account=ACCOUNT opens a tab. Each tab is a recorded session.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+import { Icon } from '../../icons'
+import { api, apiURL, csrf, errorText, useResource } from '../../lib/api'
+import { useI18n } from '../../lib/i18n'
+import { href, setQuery, useQueryParam } from '../../lib/router'
+import { Drawer, EmptyState, Terminal, Tree, toast, useConfirm } from '../../ui'
+import type { TerminalEvent, TerminalHandle, TreeNode } from '../../ui'
+import { groupTree } from './machines'
+import { enc } from './types'
+import type { Listing, Machine, MachineGroup, MachineList } from './types'
+
+type Tab = { id: number; machine: string; account: string; key: number; event: TerminalEvent }
+
+let nextTab = 1
+
+const shellAccounts = (m?: Machine) => (m?.access ?? []).filter(a => a.actions.includes('shell')).map(a => a.account)
+
+export function TerminalWorkspace() {
+  const { t } = useI18n()
+  const list = useResource<MachineList>('/machines', { interval: 60_000 })
+  const groups = useResource<{ groups: MachineGroup[] }>('/machine-groups')
+  const wantMachine = useQueryParam('machine')
+  const wantAccount = useQueryParam('account')
+  const [tabs, setTabs] = useState<Tab[]>([])
+  const [active, setActive] = useState(0)
+  const [fontSize, setFontSize] = useState(() => Number(localStorage.getItem('beacon.terminal.font')) || 13)
+  const [files, setFiles] = useState(false)
+  const [find, setFind] = useState('')
+  const handles = useRef(new Map<number, TerminalHandle>())
+
+  const reachable = useMemo(() => (list.data?.machines ?? []).filter(m => shellAccounts(m).length > 0), [list.data])
+  const byName = useMemo(() => new Map(reachable.map(m => [m.name, m])), [reachable])
+  const nodes = useMemo(() => {
+    const tree = groupTree(groups.data?.groups ?? [], reachable, t('All machines'), t('Not in a group'))
+    // leaves: the machines under each group
+    const attach = (n: TreeNode): TreeNode => {
+      const kids = (n.children ?? []).map(attach)
+      const here = n.id === '*' ? reachable.filter(m => m.groups.length === 0) : n.id === '-' ? reachable.filter(m => m.groups.length === 0) : reachable.filter(m => m.groups.includes(n.id))
+      return { ...n, children: [...kids, ...(n.id === '-' ? [] : here.map(m => ({ id: 'm:' + m.name + ':' + n.id, label: m.name, icon: 'server' })))] }
+    }
+    return tree.filter(n => n.id !== '-').map(attach)
+  }, [groups.data, reachable, t])
+
+  function open(machine: string, account?: string) {
+    const m = byName.get(machine)
+    const acc = account && shellAccounts(m).includes(account) ? account : shellAccounts(m)[0] ?? ''
+    const id = nextTab++
+    setTabs(ts => [...ts, { id, machine, account: acc, key: 0, event: { status: 'connecting' } }])
+    setActive(id)
+  }
+
+  useEffect(() => {
+    if (wantMachine && list.data) {
+      open(wantMachine, wantAccount)
+      setQuery({ machine: null, account: null })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantMachine, list.data])
+
+  useEffect(() => { localStorage.setItem('beacon.terminal.font', String(fontSize)) }, [fontSize])
+
+  const update = (id: number, change: Partial<Tab>) => setTabs(ts => ts.map(x => (x.id === id ? { ...x, ...change } : x)))
+  const close = (id: number) => {
+    setTabs(ts => {
+      const rest = ts.filter(x => x.id !== id)
+      if (active === id) setActive(rest[rest.length - 1]?.id ?? 0)
+      return rest
+    })
+    handles.current.delete(id)
+  }
+  const current = tabs.find(x => x.id === active)
+  const statusText = (e: TerminalEvent) => ({ connecting: t('Connecting…'), connected: t('Connected'), closed: t('Closed'), error: t('Failed') } as Record<string, string>)[e.status]
+
+  async function paste() {
+    try {
+      const text = await navigator.clipboard.readText()
+      if (current) handles.current.get(current.id)?.paste(text)
+    } catch {
+      toast(t('The browser did not let Beacon read the clipboard; paste with Ctrl+Shift+V or the context menu.'), 'info')
+    }
+  }
+
+  return (
+    <div className="terminal-workspace">
+      <aside className="terminal-tree" aria-label={t('Machines you may open a shell on')}>
+        <h1>{t('Terminal')}</h1>
+        {list.data && reachable.length === 0
+          ? <p className="muted-text">{t('You may open a shell on no machine. An access rule with the shell action gives you one.')}</p>
+          : <Tree nodes={nodes} label={t('Machines')} onSelect={id => { if (id.startsWith('m:')) open(id.split(':')[1]) }} defaultExpanded={['*']} />}
+      </aside>
+      <section className="terminal-main">
+        <div className="terminal-tabs" role="tablist" aria-label={t('Open sessions')}>
+          {tabs.map(x => (
+            <div key={x.id} role="tab" aria-selected={x.id === active} tabIndex={0} className={'terminal-tab ' + x.event.status} onClick={() => setActive(x.id)}
+              onKeyDown={e => { if (e.key === 'Enter') setActive(x.id) }}>
+              <span className={'dot ' + x.event.status} aria-hidden="true" />
+              <span>{x.machine}</span><small>{x.account}</small>
+              <button type="button" className="tab-close" aria-label={t('Close {name}', { name: x.machine })} onClick={e => { e.stopPropagation(); close(x.id) }}><Icon name="x" size="xs" /></button>
+            </div>
+          ))}
+        </div>
+        {current && (
+          <div className="terminal-toolbar">
+            <label>
+              <span className="sr-only">{t('Account')}</span>
+              <select value={current.account} aria-label={t('Account')} onChange={e => update(current.id, { account: e.target.value, key: current.key + 1 })}>
+                {shellAccounts(byName.get(current.machine)).map(a => <option key={a} value={a}>{a}</option>)}
+              </select>
+            </label>
+            <span className={'pill-status ' + (current.event.status === 'connected' ? 'success' : current.event.status === 'error' ? 'danger' : 'neutral')}>{statusText(current.event)}</span>
+            {current.event.sessionId && <a href={href('/sessions/' + enc(current.event.sessionId))} className="muted-text">{current.event.sessionId}</a>}
+            <span className="toolbar-gap" />
+            <form className="terminal-find" onSubmit={(e: FormEvent) => { e.preventDefault(); handles.current.get(current.id)?.findNext(find) }}>
+              <input type="search" value={find} placeholder={t('Find')} aria-label={t('Find in the terminal')} onChange={e => setFind(e.target.value)} />
+            </form>
+            <button type="button" className="button btn-sm" onClick={() => void paste()} title={t('Paste')}><Icon name="copy" size="xs" /><span>{t('Paste')}</span></button>
+            <button type="button" className="button btn-sm icon-only" aria-label={t('Smaller text')} onClick={() => setFontSize(f => Math.max(10, f - 1))}><Icon name="minus" size="xs" /></button>
+            <span className="font-size" aria-live="polite">{fontSize}</span>
+            <button type="button" className="button btn-sm icon-only" aria-label={t('Larger text')} onClick={() => setFontSize(f => Math.min(24, f + 1))}><Icon name="plus" size="xs" /></button>
+            <button type="button" className="button btn-sm" onClick={() => update(current.id, { key: current.key + 1, event: { status: 'connecting' } })}><Icon name="refresh-cw" size="xs" /><span>{t('Reconnect')}</span></button>
+            <button type="button" className="button btn-sm" onClick={() => setFiles(true)}><Icon name="folder" size="xs" /><span>{t('Files')}</span></button>
+          </div>
+        )}
+        {current?.event.status === 'error' && current.event.error && (
+          <div className="terminal-banner" role="alert">
+            <Icon name="circle-alert" size="xs" />
+            <span>{current.event.error.text}</span>
+            {current.event.error.code && <code className="mono-text">{current.event.error.code}</code>}
+          </div>
+        )}
+        <div className="terminal-stage">
+          {tabs.length === 0 && (
+            <EmptyState icon="terminal" title={t('No session open')}>{t('Choose a machine on the left to open a shell on it. Every session is recorded and can be replayed.')}</EmptyState>
+          )}
+          {tabs.map(x => (
+            <div key={x.id} className="terminal-slot" hidden={x.id !== active}>
+              <Terminal machine={x.machine} account={x.account} csrf={csrf()} fontSize={fontSize} connectKey={x.key}
+                label={t('SSH terminal on {name}', { name: x.machine })}
+                failedText={t('The browser terminal could not open a session on the machine')}
+                onEvent={e => update(x.id, { event: e })}
+                onHandle={h => { if (h) handles.current.set(x.id, h); else handles.current.delete(x.id) }} />
+            </div>
+          ))}
+        </div>
+      </section>
+      {files && current && <FileManager machine={current.machine} account={current.account} onClose={() => setFiles(false)} />}
+    </div>
+  )
+}
+
+function size(n: number): string {
+  if (n < 1024) return n + ' B'
+  if (n < 1 << 20) return (n / 1024).toFixed(1) + ' KiB'
+  if (n < 1 << 30) return (n / (1 << 20)).toFixed(1) + ' MiB'
+  return (n / (1 << 30)).toFixed(1) + ' GiB'
+}
+
+function join(dir: string, name: string): string {
+  return (dir.endsWith('/') ? dir : dir + '/') + name
+}
+
+// FileManager browses a machine's files over SFTP as an account: open directories, download, upload,
+// make a directory, rename and remove; each is a file transfer on record.
+export function FileManager({ machine, account, onClose }: { machine: string; account: string; onClose: () => void }) {
+  const { t, format } = useI18n()
+  const [path, setPath] = useState('')
+  const [listing, setListing] = useState<Listing | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [confirm, confirmDialog] = useConfirm()
+  const upload = useRef<HTMLInputElement>(null)
+  const base = '/machines/' + enc(machine) + '/files'
+
+  async function load(p: string) {
+    setBusy(true)
+    setError('')
+    try {
+      const l = await api.get<Listing>(base, { query: { path: p, account } })
+      setListing(l)
+      setPath(l.path)
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  useEffect(() => { void load('') }, [machine, account])
+
+  async function op(body: Record<string, string>, done: string) {
+    try {
+      await api.post(base, { ...body, account })
+      toast(done)
+      await load(path)
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    }
+  }
+  async function send(file: File) {
+    setBusy(true)
+    try {
+      const r = await fetch(apiURL(base + '/content', { path: join(path, file.name), account }), {
+        method: 'PUT', body: file, credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf(), 'Content-Type': 'application/octet-stream' },
+      })
+      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? r.statusText)
+      toast(t('Uploaded {name}', { name: file.name }))
+      await load(path)
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const parent = path.replace(/\/[^/]+\/?$/, '') || '/'
+  return (
+    <Drawer open wide title={t('Files on {name}', { name: machine })} subtitle={t('As {account}; every file moved is on record.', { account })} onClose={onClose}>
+      <div className="file-toolbar">
+        <form onSubmit={e => { e.preventDefault(); void load(path) }} className="file-path">
+          <button type="button" className="button btn-sm icon-only" aria-label={t('Up')} onClick={() => void load(parent)} disabled={path === '/'}><Icon name="arrow-up" size="xs" /></button>
+          <input value={path} aria-label={t('Path')} spellCheck={false} onChange={e => setPath(e.target.value)} />
+        </form>
+        <button type="button" className="button btn-sm" onClick={() => {
+          const name = prompt(t('Name of the new directory'))
+          if (name) void op({ op: 'mkdir', path: join(path, name) }, t('Directory {name} made', { name }))
+        }}><Icon name="plus" size="xs" /><span>{t('New directory')}</span></button>
+        <button type="button" className="button btn-sm" onClick={() => upload.current?.click()} disabled={busy}><Icon name="arrow-up" size="xs" /><span>{t('Upload')}</span></button>
+        <input ref={upload} type="file" hidden onChange={e => { const f = e.target.files?.[0]; if (f) void send(f); e.target.value = '' }} />
+      </div>
+      {error && <p className="operation-error" role="alert">{error}</p>}
+      <table className="mini-table file-table">
+        <thead><tr><th>{t('Name')}</th><th>{t('Size')}</th><th>{t('Modified')}</th><th>{t('Mode')}</th><th /></tr></thead>
+        <tbody>
+          {(listing?.entries ?? []).map(f => (
+            <tr key={f.name}>
+              <td>
+                {f.type === 'dir'
+                  ? <button type="button" className="link-button" onClick={() => void load(join(path, f.name))}><Icon name="folder" size="xs" /> {f.name}</button>
+                  : <span><Icon name={f.type === 'link' ? 'external-link' : 'scroll-text'} size="xs" /> {f.name}</span>}
+              </td>
+              <td>{f.type === 'dir' ? '' : size(f.size)}</td>
+              <td>{f.modified ? format.dateTime(f.modified) : ''}</td>
+              <td><code className="mono-text">{f.mode}</code></td>
+              <td className="file-actions">
+                {f.type === 'file' && <a className="button btn-sm icon-only" aria-label={t('Download {name}', { name: f.name })} href={apiURL(base + '/content', { path: join(path, f.name), account })} download={f.name}><Icon name="download" size="xs" /></a>}
+                <button type="button" className="button btn-sm icon-only" aria-label={t('Rename {name}', { name: f.name })} onClick={() => {
+                  const to = prompt(t('New name'), f.name)
+                  if (to && to !== f.name) void op({ op: 'rename', path: join(path, f.name), to: join(path, to) }, t('{name} renamed', { name: f.name }))
+                }}><Icon name="edit" size="xs" /></button>
+                <button type="button" className="button btn-sm icon-only danger" aria-label={t('Delete {name}', { name: f.name })} onClick={() => confirm({
+                  title: t('Delete {name}?', { name: f.name }),
+                  consequence: f.type === 'dir' ? t('Only an empty directory is deleted.') : t('The file is deleted from the machine; this cannot be undone.'),
+                  confirmLabel: t('Delete'),
+                  run: () => op({ op: 'remove', path: join(path, f.name) }, t('{name} deleted', { name: f.name })),
+                })}><Icon name="trash" size="xs" /></button>
+              </td>
+            </tr>
+          ))}
+          {listing && listing.entries.length === 0 && <tr><td colSpan={5} className="muted-text">{t('The directory is empty.')}</td></tr>}
+          {!listing && busy && <tr><td colSpan={5} className="muted-text">{t('Loading…')}</td></tr>}
+        </tbody>
+      </table>
+      {confirmDialog}
+    </Drawer>
+  )
+}

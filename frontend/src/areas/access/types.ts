@@ -1,0 +1,205 @@
+// The bastion's resources as the REST API answers them (internal/api/openapi.yaml).
+
+export type Action = 'shell' | 'exec' | 'upload' | 'download' | 'forward'
+export const actions: Action[] = ['shell', 'exec', 'upload', 'download', 'forward']
+
+export type AccountGrant = { account: string; actions: Action[] }
+export type MachineAccount = { name: string; note?: string }
+
+export type LastSession = { id: string; started: string; actor: string; kind: string; live: boolean }
+
+export type Machine = {
+  name: string
+  metadata_version: number
+  address: string
+  user: string
+  host_key_fingerprint: string
+  critical?: boolean
+  note?: string
+  added: string
+  added_by?: string
+  accounts: MachineAccount[]
+  platform: string
+  labels: Record<string, string>
+  groups: string[]
+  reachable: boolean
+  access: AccountGrant[]
+  connector?: boolean
+  connected?: boolean
+  connected_since?: string
+  last_session?: LastSession
+}
+
+export type MachineList = { machines: Machine[]; ssh_config?: string; known_hosts?: string }
+
+export type MachineDetail = {
+  machine: Machine
+  ssh_config?: string
+  known_hosts?: string
+  setup?: string
+  connector?: { script: string; host_key_pending?: boolean }
+  group_paths: Record<string, string>
+}
+
+export type MachineGroup = { id: string; name: string; parent?: string; note?: string; path: string; machines: number; created: string; created_by?: string }
+
+export type Subject = { kind: 'person' | 'group' | 'everyone' | 'agent' | 'token'; name?: string }
+export type LabelSelector = { key: string; value?: string }
+export type MachineSelector = { all?: boolean; names?: string[]; groups?: string[]; labels?: LabelSelector[] }
+
+export type AccessRule = {
+  id: string
+  name: string
+  description?: string
+  subjects: Subject[]
+  machines: MachineSelector
+  accounts?: string[]
+  actions: Action[]
+  valid_from?: string
+  valid_until?: string
+  enabled: boolean
+  state: 'active' | 'scheduled' | 'expired' | 'disabled'
+  direct: boolean
+  origin?: string
+  machine_until?: Record<string, string>
+  version: number
+  created: string
+  created_by?: string
+  updated?: string
+  updated_by?: string
+}
+
+export type CommandRule = {
+  id: string
+  name: string
+  description?: string
+  pattern: string
+  action: 'block' | 'alert' | 'allow'
+  priority: number
+  subjects?: Subject[]
+  machines: MachineSelector
+  message?: string
+  disabled?: boolean
+  version: number
+  created: string
+  created_by?: string
+  updated?: string
+  updated_by?: string
+}
+
+export type Reacher = { subject: string; name: string; kind: 'person' | 'agent' | 'token'; owner?: boolean; access: AccountGrant[]; rules: string[] }
+
+export type Session = {
+  id: string
+  agent: string
+  principal?: string
+  via: string
+  machine: string
+  account?: string
+  kind: string
+  command?: string
+  started: string
+  ended?: string
+  exit?: number
+  commands?: number
+  bytes_in: number
+  bytes_out: number
+  recording?: string
+  recording_state?: string
+  transcript_state?: string
+  stopped?: string
+  stopped_by?: string
+  stop_reason?: string
+  risk?: string
+  job?: string
+  live: boolean
+  page?: string
+}
+
+export type SessionCommand = { command: string; offset: number; exit?: number; started: string; ms: number; risk?: string }
+
+export type Transcript = Session & {
+  stdin?: string
+  stdout?: string
+  stderr?: string
+  commands?: (SessionCommand & { output?: string })[]
+  recording_available?: boolean
+}
+
+export type CommandRecord = {
+  seq: number
+  time: string
+  session: string
+  offset: number
+  actor: string
+  person?: string
+  agent?: string
+  via: string
+  kind: string
+  machine: string
+  account?: string
+  command: string
+  exit?: number
+  duration_ms?: number
+  risk?: string
+  rule?: string
+}
+
+export type TransferRecord = {
+  seq: number
+  time: string
+  session: string
+  actor: string
+  via: string
+  machine: string
+  account?: string
+  operation: string
+  path: string
+  to?: string
+  size: number
+  result: 'ok' | 'failed' | 'denied'
+  error?: string
+  protocol: string
+}
+
+export type JobResult = {
+  machine: string
+  account?: string
+  state: string
+  exit_code?: number
+  session?: string
+  started?: string
+  ended?: string
+  duration_ms?: number
+  output?: string
+  truncated?: boolean
+  error?: string
+  code?: string
+}
+
+export type Job = {
+  id: string
+  command: string
+  cwd?: string
+  timeout: number
+  actor: string
+  via: string
+  background?: boolean
+  state: 'running' | 'done' | 'stopped' | 'interrupted'
+  created: string
+  ended?: string
+  stopped_by?: string
+  results: JobResult[]
+}
+
+export type FileEntry = { name: string; type: 'file' | 'dir' | 'link' | 'other'; size: number; mode: string; modified?: string }
+export type Listing = { machine: string; account: string; path: string; entries: FileEntry[]; session: string }
+
+export function subjectKey(s: Subject): string {
+  if (s.kind === 'everyone') return 'everyone'
+  return (s.kind === 'person' ? 'user' : s.kind) + ':' + (s.name ?? '')
+}
+
+export function enc(s: string): string {
+  return encodeURIComponent(s)
+}
