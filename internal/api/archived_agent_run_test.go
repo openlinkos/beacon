@@ -78,7 +78,8 @@ func TestLateAgentReportRemainsOnTheOriginatingIncident(t *testing.T) {
 	if !g.Firing() || g.Ack == nil || g.Ack.By != "operator" || len(g.Agents) != 0 {
 		t.Fatalf("an older report changed the replacement incident: %+v", g)
 	}
-	code, body := c.do(http.MethodGet, "/api/v1/incident-outcomes?group="+group, readonly, "")
+	code, full := c.do(http.MethodGet, "/api/v1/alerts?state=resolved&limit=200", readonly, "")
+	body, _ := full["history"].(map[string]any)
 	if code != 200 {
 		t.Fatalf("read compact history: %d %v", code, body)
 	}

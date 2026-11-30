@@ -58,7 +58,8 @@ func TestEvidenceRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, out := c.do("GET", "/api/v1/alerts/"+id+"/evidence", read, "")
+	code, full := c.do("GET", "/api/v1/alerts/"+id, read, "")
+	out, _ := full["evidence"].(map[string]any)
 	if code != 200 || out["untrusted"] == nil || out["probes"] == nil {
 		t.Fatalf("evidence: %d %v", code, out)
 	}
@@ -68,10 +69,10 @@ func TestEvidenceRoutes(t *testing.T) {
 	if changes, _ := out["changes"].([]any); len(changes) != 1 || changes[0].(map[string]any)["related"] != "service" {
 		t.Errorf("changes: %v", out["changes"])
 	}
-	if code, out := c.do("GET", "/api/v1/alerts/"+id+"/evidence?before=forever", read, ""); code != 400 || out["code"] != "bad_input" {
+	if code, out := c.do("GET", "/api/v1/alerts/"+id+"?before=forever", read, ""); code != 400 || out["code"] != "bad_input" {
 		t.Errorf("bad before: %d %v", code, out)
 	}
-	if code, out := c.do("GET", "/api/v1/alerts/nope/evidence", read, ""); code != 404 || out["code"] != "alert.not_found" {
+	if code, out := c.do("GET", "/api/v1/alerts/nope", read, ""); code != 404 || out["code"] != "alert.not_found" {
 		t.Errorf("unknown alert: %d %v", code, out)
 	}
 
@@ -89,7 +90,8 @@ func TestEvidenceRoutes(t *testing.T) {
 		t.Errorf("echo: %v", e.Bot.Texts)
 	}
 
-	code, out = c.do("GET", "/api/v1/alerts/"+id+"/timeline", read, "")
+	code, full = c.do("GET", "/api/v1/alerts/"+id, read, "")
+	out, _ = full["timeline"].(map[string]any)
 	events, _ := out["events"].([]any)
 	var kinds []string
 	for _, ev := range events {
@@ -133,7 +135,7 @@ func TestEvidenceReturnsOnlyCurrentDesignatedMachineWithinScope(t *testing.T) {
 	if err := e.Store.PutGroup(g); err != nil {
 		t.Fatal(err)
 	}
-	path := "/api/v1/alerts/" + id + "/evidence"
+	path := "/api/v1/alerts/" + id
 	allowed := e.Token(t, "allowed", "status:read", "machines:ssh")
 	outside := e.Token(t, "other-machine", "status:read", "machines:ssh")
 	if _, err := e.Store.UpdateToken("other-machine", func(tok *store.Token) error {
@@ -144,7 +146,7 @@ func TestEvidenceReturnsOnlyCurrentDesignatedMachineWithinScope(t *testing.T) {
 	}
 	reader := e.Token(t, "reader", "status:read")
 
-	code, out := c.do("GET", path, allowed, "")
+	code, out := evidenceGet(c, path, allowed)
 	links, ok := out["designated_machines"].([]any)
 	if code != 200 || !ok || len(links) != 1 {
 		t.Fatalf("the authorised responder cannot discover the current designation: %d %v", code, out["designated_machines"])
@@ -154,7 +156,7 @@ func TestEvidenceReturnsOnlyCurrentDesignatedMachineWithinScope(t *testing.T) {
 		t.Fatalf("wrong public designation metadata: %v", link)
 	}
 	for _, token := range []string{outside, reader} {
-		if code, out := c.do("GET", path, token, ""); code != 200 || out["designated_machines"] != nil {
+		if code, out := evidenceGet(c, path, token); code != 200 || out["designated_machines"] != nil {
 			t.Errorf("a token without SSH access could see the designation: %d %v", code, out["designated_machines"])
 		}
 	}
@@ -163,7 +165,14 @@ func TestEvidenceReturnsOnlyCurrentDesignatedMachineWithinScope(t *testing.T) {
 	if err := e.Store.PutMachine(m); err != nil {
 		t.Fatal(err)
 	}
-	if code, out := c.do("GET", path, allowed, ""); code != 200 || out["designated_machines"] != nil {
+	if code, out := evidenceGet(c, path, allowed); code != 200 || out["designated_machines"] != nil {
 		t.Errorf("an older incident pointed to a replacement registration: %d %v", code, out["designated_machines"])
 	}
+}
+
+// evidenceGet reads an alert and answers its evidence.
+func evidenceGet(c client, path, token string) (int, map[string]any) {
+	code, out := c.do("GET", path, token, "")
+	ev, _ := out["evidence"].(map[string]any)
+	return code, ev
 }

@@ -133,17 +133,17 @@ var domainDefs = []domainDef{
 		id:      DomainIncidents,
 		title:   "Alerts & Incident Response",
 		tag:     "Incidents",
-		summary: "Live alert groups, multi-location failure evidence, timelines, notes, acknowledgements, silences, change events and retained incident history.",
-		workflow: "Start with status_summary or list_alerts, call get_evidence and get_timeline for full context in one step, " +
-			"record findings with add_note, coordinate ownership with ack_alert or silence_alert, and inspect history via list_incident_episodes / list_incident_outcomes.",
+		summary: "Alert groups by state, multi-location failure evidence, timelines, notes, acknowledgements, silences and the retained history of resolved incidents.",
+		workflow: "Start with list_alerts, call get_alert for the evidence, timeline, silences and outcomes in one step, " +
+			"record findings with add_note, coordinate ownership with ack_alert or silence_alert, and verify a fix from every location with probe_now.",
 	},
 	{
 		id:      DomainMonitoring,
-		title:   "Monitoring, Probing & Configuration",
+		title:   "Monitors",
 		tag:     "Monitoring",
-		summary: "On-demand probing across locations plus versioned configuration for locations, targets, modules, heartbeats, expiring resources and status page definitions.",
-		workflow: "Inspect current definitions with get_config (capturing version for if_version), verify service fixes immediately with probe_now, " +
-			"assign response machines with set_target_machine, and audit or undo changes with list_config_changes / revert_config_change.",
+		summary: "HTTP, TCP, ping, DNS, push, registry, git, RDAP and group monitors checked from several locations, with their state per location, uptime, response times and events.",
+		workflow: "See what is up or down with list_monitors, read one with get_monitor (latest checks, locations, events), add or change one with save_monitor " +
+			"(pass the version you read as if_version), and remove one with delete_monitor.",
 	},
 	{
 		id:      DomainMachines,
@@ -157,8 +157,8 @@ var domainDefs = []domainDef{
 		id:      DomainStatus,
 		title:   "Status Pages & Maintenance",
 		tag:     "Status & Maintenance",
-		summary: "Public status pages with 90-day component history and scheduled maintenance windows that announce publicly and silence affected alerts.",
-		workflow: "Read live public state with get_status_page, schedule planned work ahead of time with schedule_maintenance, end or cancel windows via end_maintenance, " +
+		summary: "Public status pages with 90-day component history, and maintenance (one window, recurring or manual) that quiets its monitors and is announced publicly.",
+		workflow: "Schedule planned work ahead of time with schedule_maintenance, end or cancel it via end_maintenance, " +
 			"and prefix alert notes with 'public:' to publish incident updates.",
 	},
 	{
@@ -181,32 +181,19 @@ var domainDefs = []domainDef{
 
 var opDefs = []opDef{
 	// Incidents
-	{tool: "status_summary", rest: "GET /api/v1/bridge", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "Alerting pipeline health, human notification routes, firing counts by severity and Feishu budget."},
-	{tool: "list_alerts", rest: "GET /api/v1/alerts", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "List firing alert groups (or all groups including resolved in the last 7 days)."},
-	{tool: "get_alert", rest: "GET /api/v1/alerts/{id}", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "Get one alert group's labels, acknowledgement, silence, notes, agent calls and signed page link."},
-	{tool: "get_evidence", rest: "GET /api/v1/alerts/{id}/evidence", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "Gather full alert evidence in one call: per-location probe failures, service machines, related alerts, changes and sessions."},
-	{tool: "get_timeline", rest: "GET /api/v1/alerts/{id}/timeline", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "Chronological incident timeline combining pre-alert changes, sessions, notifications, notes and checks."},
-	{tool: "list_incident_episodes", rest: "GET /api/v1/incident-episodes", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "List open and resolved alert episodes by start time within a window up to 31 days."},
-	{tool: "list_incident_outcomes", rest: "GET /api/v1/incident-outcomes", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "List retained resolved incident summaries filterable by severity, recovery time, origin and evidence."},
-	{tool: "get_incident_outcome", rest: "GET /api/v1/incident-outcomes/{id}", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "Inspect one resolved episode's participation, hook deliveries, programme reports and passing checks."},
-	{tool: "list_changes", rest: "GET /api/v1/changes", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "List reported deployment, configuration and Flux change events."},
-	{tool: "list_silences", rest: "GET /api/v1/silences", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "List active and pending alert silences."},
+	{tool: "list_alerts", rest: "GET /api/v1/alerts", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "List alert groups by state (firing, unacknowledged, silenced, resolved with retained history) and filters."},
+	{tool: "get_alert", rest: "GET /api/v1/alerts/{id}", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "One alert group with its evidence (per-location results and reasons, related alerts, changes, what was done), timeline, silences and outcomes."},
 	{tool: "ack_alert", rest: "POST /api/v1/alerts/{id}/ack", domain: DomainIncidents, access: "write", scopes: []string{"alerts:write"}, summary: "Acknowledge a firing alert group with an optional handover note."},
 	{tool: "add_note", rest: "POST /api/v1/alerts/{id}/notes", domain: DomainIncidents, access: "write", scopes: []string{"alerts:write"}, summary: "Leave a note on an alert group (prefix with 'public:' for public status page updates)."},
-	{tool: "silence_alert", rest: "POST /api/v1/silences", domain: DomainIncidents, access: "write", scopes: []string{"alerts:write"}, summary: "Silence a firing alert group for up to 24 hours with a required reason."},
+	{tool: "silence_alert", rest: "POST /api/v1/alerts/{id}/silence", domain: DomainIncidents, access: "write", scopes: []string{"alerts:write"}, summary: "Silence a firing alert group for up to 24 hours with a required reason."},
 	{tool: "expire_silence", rest: "DELETE /api/v1/silences/{id}", domain: DomainIncidents, access: "destructive", scopes: []string{"alerts:write"}, summary: "End an active silence immediately so alerts notify again."},
-	{tool: "check_drill_hook", rest: "GET /api/v1/agent-hooks/{name}/first-drill", domain: DomainIncidents, access: "read", scopes: []string{bridge.AgentRunScope}, summary: "Verify a named first-drill hook's signing secret, selector filters and critical chat route."},
-	{tool: "report_agent_run", rest: "PUT /api/v1/alerts/{id}/agent-runs/{delivery}", domain: DomainIncidents, access: "write", scopes: []string{bridge.AgentRunScope}, summary: "Report observed execution state and exit code for an assigned on-call hook delivery."},
+	{tool: "probe_now", rest: "POST /api/v1/probe-now", domain: DomainIncidents, access: "write", scopes: []string{"alerts:write"}, feature: "probe_now", summary: "Have every location re-check an alert's targets, a monitor or a target now and return each location's result."},
 
-	// Monitoring & Configuration
-	{tool: "probe_now", rest: "POST /api/v1/probe-now", domain: DomainMonitoring, access: "write", scopes: []string{"alerts:write"}, feature: "probe_now", summary: "Run immediate multi-location checks for an alert episode, target or service and return per-location results."},
-	{tool: "get_config", rest: "GET /api/v1/config", domain: DomainMonitoring, access: "read", scopes: []string{"status:read", "config:write"}, feature: "config", summary: "Read current configuration (locations, heartbeats, resources, targets, modules, status pages) and version."},
-	{tool: "put_config", rest: "PUT /api/v1/config/{kind}/{key}", domain: DomainMonitoring, access: "destructive", scopes: []string{"config:write"}, feature: "config", summary: "Validate and atomically create or update one configuration item using optimistic if_version locking."},
-	{tool: "set_target_machine", rest: "PUT /api/v1/config/targets/{name}/groups/{group}/machine", domain: DomainMonitoring, access: "write", scopes: []string{"config:write", "machines:write"}, scopeMode: "all", feature: "config", summary: "Assign or clear the response machine linked to an HTTP target group."},
-	{tool: "delete_config", rest: "DELETE /api/v1/config/{kind}/{key}", domain: DomainMonitoring, access: "destructive", scopes: []string{"config:write"}, feature: "config", summary: "Validate and remove one configuration item."},
-	{tool: "list_config_changes", rest: "GET /api/v1/config/history", domain: DomainMonitoring, access: "read", scopes: []string{"status:read", "config:write"}, feature: "config", summary: "List versioned configuration changes with actor, timestamp and touched items."},
-	{tool: "get_config_change", rest: "GET /api/v1/config/history/{version}", domain: DomainMonitoring, access: "read", scopes: []string{"status:read", "config:write"}, feature: "config", summary: "Inspect one configuration version's exact before and after values."},
-	{tool: "revert_config_change", rest: "POST /api/v1/config/history/{version}/revert", domain: DomainMonitoring, access: "destructive", scopes: []string{"config:write"}, feature: "config", summary: "Revert a configuration change as a new audited version."},
+	// Monitors
+	{tool: "list_monitors", rest: "GET /api/v1/monitors", domain: DomainMonitoring, access: "read", scopes: []string{"status:read", "config:write"}, feature: "config", summary: "List monitors with their state per monitor and per location, 24-hour uptime and active maintenance."},
+	{tool: "get_monitor", rest: "GET /api/v1/monitors/{id}", domain: DomainMonitoring, access: "read", scopes: []string{"status:read", "config:write"}, feature: "config", summary: "One monitor's settings, latest checks, uptime, response time, locations and events."},
+	{tool: "save_monitor", rest: "PUT /api/v1/monitors/{id}", domain: DomainMonitoring, access: "write", scopes: []string{"config:write"}, feature: "config", summary: "Add or change a monitor (HTTP, TCP, ping, DNS, push, registry, git, RDAP or group), checked and versioned."},
+	{tool: "delete_monitor", rest: "DELETE /api/v1/monitors/{id}", domain: DomainMonitoring, access: "destructive", scopes: []string{"config:write"}, feature: "config", summary: "Remove a monitor; its alerts resolve and a push monitor's token is revoked."},
 
 	// Machines & SSH Channel
 	{tool: "get_ssh_status", rest: "GET /api/v1/ssh", domain: DomainMachines, access: "read", scopes: []string{"status:read", "machines:ssh"}, summary: "Check whether the SSH channel is enabled, paused, its address, host key and certificate authority."},
@@ -229,9 +216,7 @@ var opDefs = []opDef{
 	{tool: "resume_ssh", rest: "POST /api/v1/ssh/resume", domain: DomainMachines, access: "write", scopes: []string{"machines:write"}, scopeMode: "person", feature: "ssh", summary: "Re-enable agent SSH access after pause_ssh; a person, or beacon on the host, resumes it."},
 
 	// Status Pages & Maintenance
-	{tool: "get_status_page", rest: "GET /api/v1/status/{name}", domain: DomainStatus, access: "read", scopes: []string{"status:read"}, feature: "status", summary: "Fetch a public status page's current state, 90-day component history, incidents and maintenance."},
-	{tool: "list_maintenance", rest: "GET /api/v1/maintenance", domain: DomainStatus, access: "read", scopes: []string{"status:read"}, summary: "List planned, ongoing and recently completed maintenance windows."},
-	{tool: "schedule_maintenance", rest: "POST /api/v1/maintenance", domain: DomainStatus, access: "write", scopes: []string{"maintenance:write"}, summary: "Schedule a public maintenance window and automatically silence affected services."},
+	{tool: "schedule_maintenance", rest: "POST /api/v1/maintenance", domain: DomainStatus, access: "write", scopes: []string{"maintenance:write"}, summary: "Schedule maintenance (one window, recurring or manual) that quiets its monitors and shows on the status pages."},
 	{tool: "end_maintenance", rest: "DELETE /api/v1/maintenance/{id}", domain: DomainStatus, access: "write", scopes: []string{"maintenance:write"}, summary: "End an ongoing maintenance window early or cancel an upcoming one."},
 
 	// Identity, Agents & Delegation
@@ -289,55 +274,9 @@ func ToolMeta(name string) map[string]any {
 	return meta
 }
 
-// MCPPrompts returns the canonical catalog of operational MCP prompts offered by Beacon.
-func MCPPrompts() []MCPPromptSpec {
-	return []MCPPromptSpec{
-		{
-			Name:        "triage_alert",
-			Title:       "Triage a firing alert",
-			Domain:      DomainIncidents,
-			Description: "Investigate a firing alert end to end: collect evidence and timeline, correlate recent changes, inspect response machines read-only, and post a structured finding note.",
-			Arguments: []MCPPromptArg{
-				{Name: "alert_id", Description: "Alert group ID from list_alerts or the wake payload", Required: true},
-			},
-		},
-		{
-			Name:        "verify_recovery",
-			Title:       "Verify service recovery",
-			Domain:      DomainMonitoring,
-			Description: "Trigger multi-location probe_now verification bound to an incident episode, evaluate probe consensus and leave a clear handover note.",
-			Arguments: []MCPPromptArg{
-				{Name: "alert_id", Description: "Alert group ID to verify", Required: true},
-				{Name: "expected_episode", Description: "Incident episode ID from alert.episode (optional but recommended)", Required: false},
-			},
-		},
-		{
-			Name:        "fleet_health",
-			Title:       "Fleet health review",
-			Domain:      DomainMachines,
-			Description: "Produce a concise operational health report across alerts, probe locations, enrolled machines, silences, maintenance windows and recent changes.",
-		},
-		{
-			Name:        "shift_handover",
-			Title:       "Prepare shift handover",
-			Domain:      DomainIncidents,
-			Description: "Summarise active incidents, recent episodes, machine sessions, changes and upcoming maintenance for the incoming on-call engineer.",
-			Arguments: []MCPPromptArg{
-				{Name: "hours", Description: "Lookback window in hours (default 8)", Required: false},
-			},
-		},
-		{
-			Name:        "onboard_monitor",
-			Title:       "Onboard a service monitor",
-			Domain:      DomainMonitoring,
-			Description: "Safely add or update an HTTP service monitor in Beacon's versioned configuration using if_version and verify immediately with probe_now.",
-			Arguments: []MCPPromptArg{
-				{Name: "service", Description: "Logical service identifier (e.g. api.example.com)", Required: true},
-				{Name: "url", Description: "Target URL to probe (e.g. https://api.example.com/healthz)", Required: true},
-			},
-		},
-	}
-}
+// MCPPrompts returns the MCP prompts Beacon offers: none, as get_alert and the monitor tools say in one call what
+// the prompts used to walk through.
+func MCPPrompts() []MCPPromptSpec { return []MCPPromptSpec{} }
 
 func featureEnabled(f Features, name string) (bool, string) {
 	switch name {
@@ -514,59 +453,15 @@ func BuildCapabilities(p store.Principal, f Features) Capabilities {
 			Description: "Structured operational domains, enabled features and caller-scoped tool availability.",
 		},
 		{
-			URI: "beacon://overview", Name: "overview", Title: "Operational health overview",
-			Domain: DomainIncidents, Scopes: []string{"status:read"}, Available: p.Has("status:read"),
-			Description: "Live alerting summary, notification routes and SSH channel posture.",
-		},
-		{
-			URI: "beacon://alerts/firing", Name: "firing_alerts", Title: "Currently firing alerts",
-			Domain: DomainIncidents, Scopes: []string{"status:read"}, Available: p.Has("status:read"),
-			Description: "Active firing alert groups ordered by severity and start time.",
-		},
-		{
 			URI: "beacon://machines", Name: "machines", Title: "Enrolled machines & SSH config",
 			Domain: DomainMachines, Scopes: []string{"status:read", "machines:ssh"}, Available: f.SSH && (p.Has("status:read") || p.Has("machines:ssh")),
 			Description: "Enrolled machines, NAT connector status and ready-to-use ssh_config block.",
-		},
-		{
-			URI: "beacon://silences", Name: "silences", Title: "Active alert silences",
-			Domain: DomainIncidents, Scopes: []string{"status:read"}, Available: p.Has("status:read"),
-			Description: "Currently active and pending alert silences.",
-		},
-		{
-			URI: "beacon://maintenance", Name: "maintenance", Title: "Maintenance windows",
-			Domain: DomainStatus, Scopes: []string{"status:read"}, Available: p.Has("status:read"),
-			Description: "Scheduled, active and recently ended maintenance windows.",
-		},
-		{
-			URI: "beacon://alerts/{id}/evidence", Template: true, Name: "alert_evidence", Title: "Alert evidence bundle",
-			Domain: DomainIncidents, Scopes: []string{"status:read"}, Available: p.Has("status:read"),
-			Description: "Full diagnostic evidence for one alert group ID.",
-		},
-		{
-			URI: "beacon://alerts/{id}/timeline", Template: true, Name: "alert_timeline", Title: "Alert timeline",
-			Domain: DomainIncidents, Scopes: []string{"status:read"}, Available: p.Has("status:read"),
-			Description: "Chronological event timeline for one alert group ID.",
 		},
 		{
 			URI: "beacon://sessions/{id}", Template: true, Name: "session_transcript", Title: "SSH session transcript",
 			Domain: DomainMachines, Scopes: []string{"sessions:read", "machines:ssh"}, Available: f.SSH && (p.Has("sessions:read") || p.Has("machines:ssh")),
 			Description: "Retained transcript and command index for one SSH session ID.",
 		},
-	}
-	if f.Status {
-		resources = append(resources, MCPResourceSpec{
-			URI: "beacon://status/{name}", Template: true, Name: "status_page", Title: "Public status page",
-			Domain: DomainStatus, Scopes: []string{"status:read"}, Available: p.Has("status:read"),
-			Description: "Computed public status page state, 90-day component history and incidents.",
-		})
-	}
-	if f.Config {
-		resources = append(resources, MCPResourceSpec{
-			URI: "beacon://config/{kind}", Template: true, Name: "config_kind", Title: "Configuration section",
-			Domain: DomainMonitoring, Scopes: []string{"status:read", "config:write"}, Available: p.Has("status:read") || p.Has("config:write"),
-			Description: "Configuration items for one kind: locations, heartbeats, resources, targets, modules or status_pages.",
-		})
 	}
 
 	return Capabilities{

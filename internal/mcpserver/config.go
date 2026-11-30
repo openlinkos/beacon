@@ -4,20 +4,18 @@ import (
 	"net/http"
 
 	"github.com/openlinkos/beacon/internal/config"
-	"github.com/openlinkos/beacon/internal/configdb"
+	"github.com/openlinkos/beacon/internal/monitors"
 	"github.com/openlinkos/beacon/internal/secrets"
-	"github.com/openlinkos/beacon/internal/status"
 )
 
 // Option changes what the server offers.
 type Option func(*options)
 
 type options struct {
-	config                *configdb.Service
+	monitors              *monitors.Service
 	settings              *config.Manager
 	credentials           *secrets.Service
 	credentialsConfigured bool
-	status                *status.Service
 	metadata              func(*http.Request) string
 }
 
@@ -31,5 +29,5 @@ func WithResourceMetadata(url func(*http.Request) string) Option {
 // would not describe.
 var object = map[string]any{"type": "object"}
 
-// WithConfig adds the monitor tools, which read and change the monitors Beacon holds.
-func WithConfig(c *configdb.Service) Option { return func(o *options) { o.config = c } }
+// WithMonitors adds the monitor tools, which read and change the monitors Beacon holds.
+func WithMonitors(m *monitors.Service) Option { return func(o *options) { o.monitors = m } }
