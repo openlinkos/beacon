@@ -1581,7 +1581,7 @@ paths:
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema: {type: object, properties: {password: {type: string}, field: {type: string}, purpose: {type: string, enum: [view, copy]}, reason: {type: string, maxLength: 240}}}
@@ -1600,7 +1600,7 @@ paths:
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema: {type: object, properties: {password: {type: string}}}
@@ -1634,7 +1634,7 @@ paths:
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema: {type: object, properties: {path: {type: string, description: "Appended under the endpoint; no .."}, query: {type: string}, body: {type: string, maxLength: 65536}, content_type: {type: string}}}
@@ -1818,7 +1818,7 @@ paths:
       summary: Generate a password or a passphrase
       description: "Any person or agent. crypto/rand; a passphrase from the EFF large word list."
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema: {type: object, properties: {type: {type: string, enum: [password, passphrase]}, length: {type: integer, minimum: 5, maximum: 128}, uppercase: {type: boolean}, lowercase: {type: boolean}, digits: {type: boolean}, symbols: {type: boolean}, avoid_ambiguous: {type: boolean}, min_digits: {type: integer}, min_symbols: {type: integer}, words: {type: integer, minimum: 3, maximum: 20}, separator: {type: string, maxLength: 3}, capitalise: {type: boolean}, include_number: {type: boolean}}}
@@ -1893,7 +1893,7 @@ paths:
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema: {type: object, properties: {password: {type: string}}}

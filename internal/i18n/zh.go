@@ -1918,7 +1918,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"MCP for agents, REST for every other program":           "Agent 用 MCP，其他程序用 REST",
 	"Machines without shared keys, every session replayable": "不发密钥也能登录机器，每次会话都能回放",
 	"Make one at the command line":                           "用命令行创建",
-	"Monitoring from many locations, an SSH channel, a password vault and a full audit log.": "多地监控、SSH 通道、密码保险库和完整的审计日志，集于一体。",
+	"Monitoring from many locations, an SSH channel, a password vault and a full audit log.": "多地监控、SSH 通道、密码库和完整的审计日志，集于一体。",
 	"Needs a token": "需要令牌",
 	"No role limits these tokens; convert each to an agent of a person.": "这些令牌不受任何角色限制；转为 Agent 后由所选成员的角色限制。",
 	"No service tokens yet.": "还没有服务令牌。",
