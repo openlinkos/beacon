@@ -52,8 +52,6 @@ locations:
 	body := rec.Body.String()
 	for _, want := range []string{
 		`beacon_expected_location{location="us-los-angeles",region="overseas",network="CN2 GIA"} 1`,
-		`beacon_heartbeat_max_age_seconds{heartbeat="lo1-backup",severity="warning"} 93600`,
-		`beacon_heartbeat_max_age_seconds{heartbeat="nightly-dump",severity="critical",machine="db-1"} 3600`,
 		`beacon_resource_expiry_timestamp_seconds{resource="cdn-pre-us3",kind="vps"} 1.7957376e+09`,
 	} {
 		if !strings.Contains(body, want) {

@@ -1,0 +1,333 @@
+package monitor
+
+import (
+	"maps"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/router"
+)
+
+type memStore struct {
+	mu sync.Mutex
+	m  map[string][]byte
+}
+
+func (s *memStore) MonitorStates() (map[string][]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.m), nil
+}
+
+func (s *memStore) PutMonitorStates(in map[string][]byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.m == nil {
+		s.m = map[string][]byte{}
+	}
+	for k, v := range in {
+		if v == nil {
+			delete(s.m, k)
+		} else {
+			s.m[k] = v
+		}
+	}
+	return nil
+}
+
+type harness struct {
+	t        *testing.T
+	now      time.Time
+	monitors []Monitor
+	locs     map[string]string
+	maint    map[string]bool
+	posted   []router.Postable
+	store    *memStore
+	e        *Evaluator
+}
+
+func newHarness(t *testing.T, ms ...Monitor) *harness {
+	h := &harness{t: t, now: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC), locs: map[string]string{"us": "overseas", "de": "overseas", "sg": "overseas", "cn": "mainland"},
+		maint: map[string]bool{}, store: &memStore{}}
+	for i := range ms {
+		ms[i].Normalize()
+	}
+	h.monitors = ms
+	h.e = h.evaluator()
+	return h
+}
+
+func (h *harness) evaluator() *Evaluator {
+	return New(Deps{
+		Monitors:    func() []Monitor { return h.monitors },
+		Locations:   func() map[string]string { return h.locs },
+		Maintenance: func(id string, _ time.Time) bool { return h.maint[id] },
+		Post: func(sender string, a []router.Postable) error {
+			if sender != "" {
+				h.t.Errorf("posted as %q, not as the rule engine", sender)
+			}
+			h.posted = append(h.posted, a...)
+			return nil
+		},
+		Store: h.store,
+		Now:   func() time.Time { return h.now },
+	})
+}
+
+// check sends one result from each location given (true: passes) and ticks.
+func (h *harness) check(id string, results map[string]bool) {
+	h.t.Helper()
+	h.now = h.now.Add(time.Minute)
+	var rs []Result
+	for loc, ok := range results {
+		r := Result{Monitor: id, Location: loc, At: h.now, OK: ok, Latency: 120 * time.Millisecond}
+		if !ok {
+			r.Reason = "timeout"
+		}
+		rs = append(rs, r)
+	}
+	h.e.Observe(rs)
+	h.posted = nil
+	h.e.Tick()
+}
+
+func (h *harness) status(id string) string {
+	h.t.Helper()
+	for _, m := range h.monitors {
+		if m.ID == id {
+			return h.e.Summary(m, 0).Status
+		}
+	}
+	h.t.Fatalf("no monitor %s", id)
+	return ""
+}
+
+// firing is the alert named name that the last tick posted as firing, if any.
+func (h *harness) firing(name string) (router.Postable, bool) {
+	for _, a := range h.posted {
+		if a.Labels["alertname"] == name && a.EndsAt.After(h.now) {
+			return a, true
+		}
+	}
+	return router.Postable{}, false
+}
+
+func (h *harness) resolved(name string) bool {
+	for _, a := range h.posted {
+		if a.Labels["alertname"] == name && !a.EndsAt.After(h.now) {
+			return true
+		}
+	}
+	return false
+}
+
+func web(retries int) Monitor {
+	return Monitor{ID: "web", Name: "Website", Type: TypeHTTP, Target: "https://example.com/", Retries: retries, Severity: "critical",
+		FailureDomain: "origin-1", Labels: map[string]string{"page": "public"}}
+}
+
+func TestDownAfterRetriesUpOnFirstSuccess(t *testing.T) {
+	h := newHarness(t, web(1))
+	h.check("web", map[string]bool{"us": true})
+	if s := h.status("web"); s != StatusUp {
+		t.Fatalf("first: %s", s)
+	}
+	h.check("web", map[string]bool{"us": false})
+	if s := h.status("web"); s != StatusPending {
+		t.Fatalf("a failure within the retries is pending: %s", s)
+	}
+	if _, ok := h.firing(AlertDown); ok {
+		t.Fatal("no alert while retrying")
+	}
+	h.check("web", map[string]bool{"us": false})
+	if s := h.status("web"); s != StatusDown {
+		t.Fatalf("past the retries: %s", s)
+	}
+	a, ok := h.firing(AlertDown)
+	if !ok || a.Labels["service"] != "web" || a.Labels["monitor"] != "web" || a.Labels["severity"] != "critical" ||
+		a.Labels["failure_domain"] != "origin-1" || a.Labels["page"] != "public" || a.Labels["module"] != "" ||
+		!strings.Contains(a.Annotations["description"], "from us: timeout") || a.Annotations["reason"] != "timeout" {
+		t.Fatalf("ServiceDown: %+v", a)
+	}
+	down := a.StartsAt
+	h.posted = nil
+	h.now = h.now.Add(10 * time.Second)
+	h.e.Tick()
+	if again, ok := h.firing(AlertDown); !ok || !again.StartsAt.Equal(down) {
+		t.Fatal("a firing alert is posted again every tick, with the same start")
+	}
+	h.check("web", map[string]bool{"us": true})
+	if s := h.status("web"); s != StatusUp || !h.resolved(AlertDown) {
+		t.Fatalf("up on the first success, the alert resolved: %s %+v", s, h.posted)
+	}
+	evs := h.e.Events("web", 10)
+	if len(evs) != 3 || evs[0].Status != StatusUp || evs[0].Previous != StatusDown || evs[0].DurationSeconds != 70 || evs[2].Previous != StatusUnknown ||
+		evs[1].Status != StatusDown || evs[1].Reason != "timeout" || strings.Join(evs[1].Locations, ",") != "us" {
+		t.Fatalf("events: %+v", evs)
+	}
+	beats := h.e.Heartbeats("web", "", 10)
+	if len(beats) != 4 || beats[0].Status != StatusUp || beats[1].Status != StatusDown || beats[2].Status != StatusPending || beats[1].OK {
+		t.Fatalf("beats, newest first: %+v", beats)
+	}
+	// a batch sent again changes nothing
+	h.e.Observe([]Result{{Monitor: "web", Location: "us", At: h.now.Add(-time.Minute), OK: false}})
+	if s := h.status("web"); s != StatusUp || len(h.e.Heartbeats("web", "", 10)) != 4 {
+		t.Fatal("an old result is not judged again")
+	}
+	st := h.e.Stats(h.monitors[0])
+	if st.Uptime24h == nil || *st.Uptime24h != 0.75 || st.Checks24h != 4 || st.DownChecks24h != 1 || st.AvgLatency24hMS == nil {
+		t.Errorf("stats: %+v", st)
+	}
+}
+
+func TestQuorumOfLocations(t *testing.T) {
+	h := newHarness(t, web(0))
+	h.check("web", map[string]bool{"us": true, "de": true, "sg": true, "cn": true})
+	h.check("web", map[string]bool{"us": false, "de": true, "sg": true, "cn": true})
+	if s := h.status("web"); s != StatusDegraded {
+		t.Fatalf("one location of four: %s", s)
+	}
+	if _, ok := h.firing(AlertDown); ok {
+		t.Fatal("one location's failure pages nobody")
+	}
+	h.check("web", map[string]bool{"us": false, "de": false, "sg": true, "cn": true})
+	if s := h.status("web"); s != StatusDown {
+		t.Fatalf("two of four: %s", s)
+	}
+	// two locations failing for five minutes, but fewer than half: degraded, a warning
+	h.check("web", map[string]bool{"us": true, "de": true, "sg": true, "cn": true})
+	h.locs["jp"], h.locs["kr"] = "overseas", "overseas"
+	for range 6 {
+		h.check("web", map[string]bool{"us": false, "de": false, "sg": true, "cn": true, "jp": true, "kr": true})
+	}
+	if s := h.status("web"); s != StatusDegraded {
+		t.Fatalf("two of six: %s", s)
+	}
+	if a, ok := h.firing(AlertDegraded); !ok || a.Labels["severity"] != "warning" || a.Labels["service"] != "web" {
+		t.Fatalf("ServiceDegraded after five minutes: %+v", h.posted)
+	}
+	// every mainland location fails while the overseas ones pass
+	for range 6 {
+		h.check("web", map[string]bool{"us": true, "de": true, "sg": true, "cn": false, "jp": true, "kr": true})
+	}
+	if _, ok := h.firing(AlertMainland); !ok {
+		t.Fatalf("MainlandPathDegraded: %+v", h.posted)
+	}
+	// a location that stops reporting stops counting
+	h.check("web", map[string]bool{"us": true})
+	h.now = h.now.Add(10 * time.Minute)
+	h.check("web", map[string]bool{"us": false})
+	if s := h.status("web"); s != StatusDown {
+		t.Fatalf("the one location still reporting decides: %s", s)
+	}
+	locs := h.e.Locations(h.monitors[0])
+	if len(locs) != 6 || locs[0].Location != "cn" || locs[0].Status != StatusStale {
+		t.Errorf("locations: %+v", locs)
+	}
+}
+
+func TestUpsideDownPauseMaintenance(t *testing.T) {
+	m := web(0)
+	m.UpsideDown = true
+	h := newHarness(t, m)
+	h.check("web", map[string]bool{"us": false})
+	if s := h.status("web"); s != StatusUp {
+		t.Fatalf("upside down, a failure is up: %s", s)
+	}
+	h.check("web", map[string]bool{"us": true})
+	if s := h.status("web"); s != StatusDown {
+		t.Fatalf("upside down, a success is down: %s", s)
+	}
+	if a, _ := h.firing(AlertDown); a.Annotations["reason"] != "upside_down" {
+		t.Errorf("reason: %+v", a)
+	}
+	h.maint["web"] = true
+	h.check("web", map[string]bool{"us": true})
+	if s := h.status("web"); s != StatusMaintenance || !h.resolved(AlertDown) {
+		t.Fatalf("maintenance quiets it: %s %+v", s, h.posted)
+	}
+	h.maint["web"] = false
+	h.monitors[0].Paused = true
+	h.check("web", map[string]bool{"us": true})
+	if s := h.status("web"); s != StatusPaused || len(h.posted) != 0 {
+		t.Fatalf("paused: %s %+v", s, h.posted)
+	}
+}
+
+func TestPushMonitor(t *testing.T) {
+	job := Monitor{ID: "backup", Type: TypePush, Interval: 3600, Severity: "warning"}
+	h := newHarness(t, job)
+	h.e.Tick()
+	if s := h.status("backup"); s != StatusUnknown {
+		t.Fatalf("before any push: %s", s)
+	}
+	h.now = h.now.Add(30 * time.Minute)
+	h.e.Observe([]Result{{Monitor: "backup", At: h.now, OK: true, Message: "42 files"}})
+	h.e.Tick()
+	if s := h.status("backup"); s != StatusUp {
+		t.Fatalf("pushed: %s", s)
+	}
+	h.now = h.now.Add(61 * time.Minute)
+	h.posted = nil
+	h.e.Tick()
+	a, ok := h.firing(AlertDown)
+	if s := h.status("backup"); s != StatusDown || !ok || a.Labels["heartbeat"] != "backup" || a.Annotations["reason"] != "no_push" {
+		t.Fatalf("an hour without a push: %s %+v", s, a)
+	}
+	h.e.Observe([]Result{{Monitor: "backup", At: h.now, OK: true}})
+	h.posted = nil
+	h.e.Tick()
+	if s := h.status("backup"); s != StatusUp || !h.resolved(AlertDown) {
+		t.Fatalf("a push brings it back: %s", s)
+	}
+	h.e.Observe([]Result{{Monitor: "backup", At: h.now.Add(time.Second), OK: false, Reason: "disk full"}})
+	if s := h.status("backup"); s != StatusDown {
+		t.Fatalf("a push that says down: %s", s)
+	}
+	if b := h.e.Heartbeats("backup", "", 1); len(b) != 1 || b[0].Reason != "disk full" {
+		t.Errorf("beats: %+v", b)
+	}
+}
+
+func TestGroupsCertificatesAndPersistence(t *testing.T) {
+	child := web(0)
+	child.Parent = "site"
+	child.CertExpiryDays = 14
+	h := newHarness(t, Monitor{ID: "site", Type: TypeGroup}, child, Monitor{ID: "drill", Type: TypeHTTP, Target: "https://example.com/drill"})
+	h.now = h.now.Add(time.Minute)
+	h.e.Observe([]Result{{Monitor: "web", Location: "us", At: h.now, OK: false, Reason: "http_status", CertExpiry: h.now.Add(10 * 24 * time.Hour)},
+		{Monitor: "drill", Location: "us", At: h.now, OK: false, Reason: "http_status"}})
+	h.posted = nil
+	h.e.Tick()
+	if s := h.status("site"); s != StatusDown {
+		t.Fatalf("a group is down with its member: %s", s)
+	}
+	if a, ok := h.firing(AlertCert); !ok || a.Labels["severity"] != "warning" || !strings.Contains(a.Annotations["summary"], "10 days") {
+		t.Fatalf("certificate: %+v", h.posted)
+	}
+	if a, ok := h.firing(AlertDown); !ok {
+		t.Fatal("down")
+	} else {
+		for _, x := range h.posted {
+			if x.Labels["service"] == "drill" && x.Annotations["beacon_rule_active_at"] == "" {
+				t.Error("the drill's alert says when it became active")
+			}
+		}
+		_ = a
+	}
+	h.e.Flush()
+	again := h.evaluator()
+	if s := again.Summary(h.monitors[1], 0); s.Status != StatusDown || s.CertDays == nil || *s.CertDays != 10 {
+		t.Fatalf("a new leader carries on: %+v", s)
+	}
+	// a removed monitor's alerts resolve
+	h.e = again
+	h.monitors = h.monitors[:1]
+	h.posted = nil
+	h.e.Tick()
+	if !h.resolved(AlertDown) || !h.resolved(AlertCert) {
+		t.Fatalf("removed: %+v", h.posted)
+	}
+}

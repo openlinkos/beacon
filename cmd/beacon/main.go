@@ -329,6 +329,7 @@ func serve(args []string, stderr io.Writer) int {
 	m.Register("beacon_alerts_firing", "Firing alerts the router holds", "gauge", func() []metrics.Sample {
 		return []metrics.Sample{{Value: float64(rt.Firing())}}
 	})
+	monitors := newEvaluator(cdb, st, rt, log)
 
 	pageKey, err := st.Secret("pages")
 	if err != nil {
@@ -505,6 +506,7 @@ func serve(args []string, stderr io.Writer) int {
 	if boot.GatewayListen != "" {
 		webSrv.Reporting = web.ReportingFrom(m)
 	}
+	webSrv.MonitorStatus = monitorStatus(cdb, monitors)
 
 	sd := server.Deps{
 		Bridge:   br,
@@ -744,6 +746,7 @@ func serve(args []string, stderr io.Writer) int {
 		rt.Restore(st.Groups())
 		rt.Run(lctx)
 	})
+	single(func(lctx context.Context) { monitors.Run(lctx, evaluateEvery) })
 	inv := &inventory.Checker{Catalog: cdb.Catalog}
 	inv.Register(m)
 	go inv.Run(ctx)
@@ -816,6 +819,7 @@ func serve(args []string, stderr io.Writer) int {
 			Log:            log,
 			Requests:       board,
 			Exercise:       drillProof,
+			Results:        monitors.Observe,
 			ExerciseTarget: cfg.Gateway.ExerciseTarget,
 		}
 		if lease != nil {
