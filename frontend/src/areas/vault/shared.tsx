@@ -1,0 +1,302 @@
+// What the vault's pages share: the API's shapes (GET /api/v1/vault/items and friends), the item
+// types, asking for the password when the vault wants it again, and the password generator, which runs
+// in the browser with crypto.getRandomValues.
+import { useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+import { Icon } from '../../icons'
+import { api, ApiError, errorText } from '../../lib/api'
+import { msg, useI18n } from '../../lib/i18n'
+import { Field, Modal } from '../../ui'
+
+export type ItemType = 'login' | 'note' | 'card' | 'identity' | 'ssh_key' | 'api'
+export type Permission = 'view_without_secrets' | 'view' | 'edit' | 'manage'
+
+export type URIEntry = { uri: string; match?: string }
+export type CustomField = { name: string; type: 'text' | 'hidden' | 'boolean'; value?: string }
+export type Login = { username?: string; password?: string; totp?: string; uris?: URIEntry[] }
+export type Card = { cardholder_name?: string; brand?: string; number?: string; exp_month?: string; exp_year?: string; code?: string }
+export type Identity = {
+  title?: string; first_name?: string; middle_name?: string; last_name?: string
+  address1?: string; address2?: string; address3?: string; city?: string; state?: string; postal_code?: string; country?: string
+  company?: string; email?: string; phone?: string; username?: string; ssn?: string; passport_number?: string; license_number?: string
+}
+export type SSHKey = { private_key?: string; public_key?: string; fingerprint?: string }
+export type APICredential = { endpoint?: string; method?: string; header_name?: string; secret?: string }
+export type TOTPCode = { code: string; period: number; remaining: number; digits: number }
+
+export type Content = {
+  notes?: string
+  fields?: CustomField[]
+  login?: Login
+  card?: Card
+  identity?: Identity
+  ssh_key?: SSHKey
+  api?: APICredential
+  password_history?: { password: string; last_used: string }[]
+}
+
+export type Item = Content & {
+  id: string
+  type: ItemType
+  name: string
+  owner?: string
+  collection_ids: string[]
+  folder_id?: string
+  favourite: boolean
+  reprompt: boolean
+  permission?: Permission
+  summary: {
+    username?: string; uris?: URIEntry[]; card_brand?: string; card_last4?: string; identity_name?: string
+    fingerprint?: string; endpoint?: string; method?: string; header_name?: string; has_password?: boolean; has_totp?: boolean
+  }
+  revision: number
+  created_at: string
+  created_by?: string
+  updated_at: string
+  updated_by?: string
+  password_changed_at?: string
+  deleted_at?: string
+  deleted_by?: string
+  password_history_count?: number
+  totp?: TOTPCode
+}
+
+export type Folder = { id: string; name: string; items: number }
+export type Member = { kind: 'person' | 'group'; name: string; permission: Permission }
+export type Collection = {
+  id: string; name: string; description?: string; members: Member[]; permission: Permission; items: number; revision: number
+  created_at: string; created_by?: string; updated_at: string
+}
+export type Grant = {
+  id: string; agent: string; owner: string; item_id?: string; item_name?: string; collection_id?: string; collection_name?: string
+  mode: 'use' | 'read'; until: string; expired: boolean; created_at: string; created_by?: string
+}
+export type VaultStatus = { available: boolean; verified_until?: string; exposed_check: boolean; import_formats: string[] }
+
+export const itemTypes: { type: ItemType; label: string; icon: string }[] = [
+  { type: 'login', label: msg('Login'), icon: 'globe' },
+  { type: 'card', label: msg('Card'), icon: 'credit-card' },
+  { type: 'identity', label: msg('Identity'), icon: 'id-card' },
+  { type: 'note', label: msg('Secure note'), icon: 'file-text' },
+  { type: 'ssh_key', label: msg('SSH key'), icon: 'key-square' },
+  { type: 'api', label: msg('API credential'), icon: 'plug' },
+]
+
+export function typeOf(type: ItemType) {
+  return itemTypes.find(x => x.type === type) ?? itemTypes[0]
+}
+
+export const permissionLabels: Record<Permission, string> = {
+  view_without_secrets: msg('View, without secrets'),
+  view: msg('View'),
+  edit: msg('Edit'),
+  manage: msg('Manage'),
+}
+
+const rank: Record<Permission, number> = { view_without_secrets: 1, view: 2, edit: 3, manage: 4 }
+
+// may reports whether permission p reaches need.
+export function may(p: Permission | undefined, need: Permission): boolean {
+  return !!p && rank[p] >= rank[need]
+}
+
+// subtitle is what a list shows under an item's name.
+export function subtitle(item: Item): string {
+  const s = item.summary
+  switch (item.type) {
+    case 'login': return s.username || hostOf(s.uris?.[0]?.uri) || ''
+    case 'card': return [s.card_brand, s.card_last4 ? '•••• ' + s.card_last4 : ''].filter(Boolean).join(', ')
+    case 'identity': return s.identity_name || ''
+    case 'ssh_key': return s.fingerprint || ''
+    case 'api': return [s.method || 'GET', hostOf(s.endpoint)].filter(Boolean).join(' ')
+  }
+  return ''
+}
+
+export function hostOf(uri?: string): string {
+  if (!uri) return ''
+  try {
+    return new URL(uri.includes('://') ? uri : 'https://' + uri).host
+  } catch {
+    return uri
+  }
+}
+
+// ItemIcon is an item's type icon, or the first letter of a login's site.
+export function ItemIcon({ item, size = 'md' }: { item: Pick<Item, 'type' | 'name'>; size?: 'sm' | 'md' }) {
+  const meta = typeOf(item.type)
+  return (
+    <span className={`vault-item-icon vault-type-${item.type} vault-icon-${size}`} aria-hidden="true">
+      {item.type === 'login' ? <span>{(item.name.trim()[0] || '?').toUpperCase()}</span> : <Icon name={meta.icon} size="sm" />}
+    </span>
+  )
+}
+
+// ---- asking for the password again
+
+type Ask = { reason: 'reauth' | 'reprompt' | 'export'; resolve: (password: string | null) => void }
+
+// usePassword asks the person for their password when the vault needs it: again after 15 minutes
+// (vault.reauth_required, then POST /vault/verify), or every time for a reprompt item. unlock runs call
+// with the password a reprompt item needs, asking first, and verifies and runs it again when the vault
+// wants a recent sign-in. It resolves to null when the person cancels.
+export function usePassword(): [<T>(call: (password?: string) => Promise<T>, reprompt?: boolean) => Promise<T | null>, ReactNode] {
+  const [ask, setAsk] = useState<Ask | null>(null)
+  const prompt = (reason: Ask['reason']) => new Promise<string | null>(resolve => setAsk({ reason, resolve }))
+
+  async function unlock<T>(call: (password?: string) => Promise<T>, reprompt = false): Promise<T | null> {
+    let password: string | undefined
+    if (reprompt) {
+      const p = await prompt('reprompt')
+      if (p === null) return null
+      password = p
+    }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await call(password)
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err
+        if (err.code === 'vault.reauth_required') {
+          const p = await prompt('reauth')
+          if (p === null) return null
+          await api.post('/vault/verify', { password: p })
+          continue
+        }
+        if (err.code === 'vault.password_wrong' && password !== undefined) {
+          const p = await prompt('reprompt')
+          if (p === null) return null
+          password = p
+          continue
+        }
+        throw err
+      }
+    }
+    return null
+  }
+
+  const dialog = ask && <PasswordDialog reason={ask.reason} onDone={p => { ask.resolve(p); setAsk(null) }} />
+  return [unlock, dialog]
+}
+
+function PasswordDialog({ reason, onDone }: { reason: Ask['reason']; onDone: (password: string | null) => void }) {
+  const { t } = useI18n()
+  const [password, setPassword] = useState('')
+  const [problem, setProblem] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (reason !== 'reauth') {
+      onDone(password)
+      return
+    }
+    setBusy(true)
+    setProblem('')
+    try {
+      await api.post('/vault/verify', { password })
+      onDone(password)
+    } catch (err) {
+      setProblem(err instanceof ApiError && err.code === 'vault.password_wrong' ? t('The password is not right.') : errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const text = reason === 'reprompt'
+    ? t('This item asks for your password every time its secrets are shown or copied.')
+    : t('Secrets need a recent sign-in. Enter your password to keep going for 15 minutes.')
+  return (
+    <Modal open title={t('Enter your password')} onClose={() => onDone(null)}
+      footer={(
+        <>
+          <button type="button" className="button" onClick={() => onDone(null)} disabled={busy}>{t('Cancel')}</button>
+          <button type="submit" form="vault-password-form" className="button primary" disabled={busy || password === ''}>{t('Continue')}</button>
+        </>
+      )}>
+      <form id="vault-password-form" className="ws-form" onSubmit={submit}>
+        <p className="muted-text">{text}</p>
+        <Field label={t('Password')} htmlFor="vault-password" error={problem || undefined}>
+          <input id="vault-password" type="password" autoComplete="current-password" autoFocus value={password} onChange={e => setPassword(e.target.value)} />
+        </Field>
+      </form>
+    </Modal>
+  )
+}
+
+// ---- the generator
+
+export type PasswordOptions = {
+  length: number; uppercase: boolean; lowercase: boolean; digits: boolean; symbols: boolean
+  avoid_ambiguous: boolean; min_digits: number; min_symbols: number
+}
+
+export const defaultPasswordOptions: PasswordOptions = {
+  length: 20, uppercase: true, lowercase: true, digits: true, symbols: true, avoid_ambiguous: false, min_digits: 1, min_symbols: 1,
+}
+
+const symbolSet = '!@#$%^&*-_=+?'
+
+function randomBelow(n: number): number {
+  const limit = Math.floor(0x100000000 / n) * n
+  const buf = new Uint32Array(1)
+  for (;;) {
+    crypto.getRandomValues(buf)
+    if (buf[0] < limit) return buf[0] % n
+  }
+}
+
+// generatePassword makes a password in the browser as the server's generator does, or null when the
+// options cannot be met.
+export function generatePassword(o: PasswordOptions): { value: string; bits: number } | null {
+  const upper = o.avoid_ambiguous ? 'ABCDEFGHJKLMNPQRSTUVWXYZ' : 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+  const lower = o.avoid_ambiguous ? 'abcdefghijkmnopqrstuvwxyz' : 'abcdefghijklmnopqrstuvwxyz'
+  const digits = o.avoid_ambiguous ? '23456789' : '0123456789'
+  const sets: string[] = []
+  const required: string[] = []
+  if (o.uppercase) { sets.push(upper); required.push(upper) }
+  if (o.lowercase) { sets.push(lower); required.push(lower) }
+  if (o.digits) { sets.push(digits); for (let i = 0; i < Math.max(o.min_digits, 1); i++) required.push(digits) }
+  if (o.symbols) { sets.push(symbolSet); for (let i = 0; i < Math.max(o.min_symbols, 1); i++) required.push(symbolSet) }
+  if (!sets.length || o.length < 5 || o.length > 128 || required.length > o.length) return null
+  const all = sets.join('')
+  const out = required.map(set => set[randomBelow(set.length)])
+  while (out.length < o.length) out.push(all[randomBelow(all.length)])
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = randomBelow(i + 1);
+    [out[i], out[j]] = [out[j], out[i]]
+  }
+  return { value: out.join(''), bits: Math.round(o.length * Math.log2(all.length)) }
+}
+
+// strengthOf is a rough word for bits of entropy.
+export function strengthOf(bits: number): { label: string; tone: 'danger' | 'warning' | 'success' } {
+  if (bits < 45) return { label: msg('Weak'), tone: 'danger' }
+  if (bits < 64) return { label: msg('Fair'), tone: 'warning' }
+  return { label: msg('Strong'), tone: 'success' }
+}
+
+// downloadText saves text as a file in the browser.
+export function downloadText(filename: string, text: string, type = 'application/json') {
+  const url = URL.createObjectURL(new Blob([text], { type }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+// base64url without padding, as the Send API takes it.
+export function toBase64URL(bytes: Uint8Array): string {
+  let s = ''
+  bytes.forEach(b => { s += String.fromCharCode(b) })
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+export function fromBase64URL(text: string): Uint8Array<ArrayBuffer> {
+  const s = atob(text.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((text.length + 3) % 4))
+  const out = new Uint8Array(new ArrayBuffer(s.length))
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i)
+  return out
+}
