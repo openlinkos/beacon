@@ -70,7 +70,7 @@ export function PeoplePage({ selected }: { selected?: string }) {
     : <span className="state-pill" data-tone="success">{t('Active')}</span>
   const columns: Column<User>[] = [
     {
-      key: 'username', header: t('Person'), primary: true, value: u => u.username + ' ' + u.display_name,
+      key: 'username', header: t('Name'), primary: true, value: u => u.username + ' ' + u.display_name,
       render: u => <span className="group-name"><strong>{u.display_name || u.username}</strong><small>{u.username}</small></span>,
     },
     { key: 'role', header: t('Role'), value: u => roleName(t, u.role), width: '120px' },
