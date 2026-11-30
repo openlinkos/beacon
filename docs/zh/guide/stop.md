@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4ff1954c
+sourceHash: sha256-04dbca3e
 ---
 
 # 停下 Agent，暂停一切
@@ -21,7 +21,7 @@ sourceHash: sha256-4ff1954c
 | --- | --- | --- |
 | 吊销令牌 | Agent 页面上的**Revoke**，或 `beacon token revoke NAME`。控制台的**Tokens**页删除能到达机器的令牌，限持有 `machines:write`、并持有该令牌全部权限的人（[删除令牌](../reference/permissions.md#deleting-tokens)） | 令牌从下一个请求起被拒绝。用它打开的东西（连接、转发端口、工具调用）立刻关闭，Agent 用它登记的密钥一并消失 |
 | 吊销 OAuth 登录 | Agent 页面上的**Revoke**，或客户端自己登出（`claude mcp logout beacon`） | 同上，作用于这次登录打开的东西。客户端得重新登录 |
-| 删除 SSH 密钥 | `remove_ssh_key`，或 Agent 的页面 | 用这把密钥登录的连接关闭 |
+| 删除 SSH 密钥 | `DELETE /api/v1/ssh-keys`，或 Agent 的页面 | 用这把密钥登录的连接关闭 |
 | 删除 Agent | `beacon agent remove NAME`，或它的页面 | 它的全部凭据（令牌、登录、密钥），及这些凭据打开的一切。它做过的事留在记录里 |
 | 收窄 Agent | 它的页面，或中心上的 `beacon agent`：从其机器清单里去掉一台，或把预设降到 `machines:ssh` 以下 | 它在不再能到达的机器上打开的东西关闭。其余照常 |
 | 停用个人 SSH 密钥 | 在**你的账号 → 个人 SSH 密钥**下点**移除** | 用这把密钥登录的连接关闭 |
@@ -49,7 +49,7 @@ docker exec beacon beacon ssh pause     # 恢复是 ssh resume
 - MCP 工具和 API 也被同样的话拒绝；
 - 监控不受影响：检测点照常汇报，告警照常到达。
 
-暂停记入审计日志。API 路由是 `POST /api/v1/ssh/pause` 和 `/resume`，MCP 工具是 `pause_ssh` 和 `resume_ssh`。两者都要 `machines:write`，恢复还要是人，并都回显到告警群，所以通道暂停不会没人注意到。
+暂停记入审计日志。API 路由是 `POST /api/v1/ssh/pause` 和 `/resume`，主机上是 `beacon ssh pause` 和 `resume`；控制台的开关调用的就是它们。两者都要 `machines:write`，恢复还要是人，并都回显到告警群，所以通道暂停不会没人注意到。
 
 暂停是整个机群的刹车。上面的开关只停一个 Agent，不停别人。
 

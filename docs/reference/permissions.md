@@ -76,26 +76,42 @@ A token of its own carries its scopes by name, fixed when it was made. An agent'
 
 `probe:write`, `host:write` and `heartbeat:write` need a **subject**: the location, host or heartbeat the token writes as. The gateway labels everything they write with it, and with `job` set to the kind of token (`probe`, `host`, `heartbeat`), in place of anything the sender says about itself. So a probe cannot speak for another, a host cannot pass for a probe, and a heartbeat token writes only its own heartbeat. A token whose machine has expired (a `vps` in the catalogue past its date) can no longer write.
 
+### Access rules {#access-rules}
+
+Who reaches which machine on the SSH channel, as which account, to do what, is said by **access rules**. A rule has:
+
+- **subjects**: people (`person`), groups of people (`group`), every person (`everyone`), agents (`agent`) and tokens of their own (`token`);
+- **machines**: all of them (`all`: every machine that is not critical, machines added later included), machines by name, machine groups (a group and every group under it) and labels (`key=value`, or a key with any value);
+- **accounts**: the machines' accounts it allows, or every account;
+- **actions**: `shell` (an interactive shell: the console's terminal, `ssh` with a terminal, the menu), `exec` (a command: `ssh host command`, `run_command`, jobs), `upload` (SFTP and scp to the machine, `write_file`), `download` (SFTP and scp from it, `read_file`, `search_files`; `edit_file` takes both), `forward` (`ssh -L`);
+- a validity (`valid_from`, `valid_until`) and a switch (`enabled`).
+
+What a subject reaches is the union of the live rules it matches; each SFTP operation, command, shell, transfer and forwarded port is checked as it starts, and what is open is checked again whenever a rule, a machine or a credential changes. A machine marked **critical** (shown as *core* in the console) is selected only by name: `all`, groups and labels never select one. An **owner** reaches every machine as every account. An **agent** reaches only what its own rules and its owner's both allow, read afresh on every request; an OAuth sign-in no more than the machines its consent named. A person's rules (their own, their groups' and everyone's) do not apply to their agents, which need rules of their own.
+
+Command rules, beside them, refuse (`block`) or flag (`alert`) commands by a regular expression; see [Give agents a machine](../guide/machines.md#command-rules).
+
+Access and command rules are changed by a person with `machines:write` and access to all machines, or `beacon access` on the host; a rule that names a critical machine, by an owner. Each change is audited and echoed to the chat.
+
 ### Machine access {#machine-access}
 
-Every token of its own, agent and OAuth sign-in says which machines it reaches on the SSH channel. The choice is always explicit:
+Every token of its own, agent and person also has its **own machine access**: a rule of its own (`direct`, with `origin` naming the subject), which `beacon agent machines`, `beacon token machines`, `beacon user machines`, the agent's page and the consent page set, and which is changed only through the subject. It is written as before:
 
 | Machine access | Reaches |
 | --- | --- |
 | `all` | Every machine that is not critical, including machines added later, and the critical machines it names |
 | `named` | Only the machines it names |
 
-Nothing else reaches a machine. A credential given no machine access, an empty list or a value Beacon does not know reaches none. `beacon token create` and `beacon agent add` make a credential with no machines unless `-machines` names them or says `all`.
+It gives every account and every action on those machines. A credential given no machine access, an empty list or a value Beacon does not know has no rule of its own. `beacon token create` and `beacon agent add` make a credential with no machines unless `-machines` names them or says `all`.
 
-A machine marked **critical** (shown as *core* in the console) is reached only by a credential that names it: `all` alone never reaches one. A critical machine named for an agent's credential (an agent, a token of its own or an OAuth sign-in) is reached for 30 days unless whoever names it gives another end. The command line takes `name@72h`, `name@2026-12-31` or `name@never`. A person's own named machines do not end unless an end is given. Access stops at the end on the next request, and within a minute Beacon removes the name, records it in the audit log (`machine_access_end`) and closes what was open on it.
+A critical machine named for an agent's credential (an agent, a token of its own or an OAuth sign-in) is reached for 30 days unless whoever names it gives another end. The command line takes `name@72h`, `name@2026-12-31` or `name@never`. A person's own named machines do not end unless an end is given. Access stops at the end on the next request, and within a minute Beacon removes the name, records it in the audit log (`machine_access_end`) and closes what was open on it.
 
-When a machine becomes critical (it is marked, or added or registered again as critical), the tokens, agents and OAuth sign-ins that named it before keep it for 30 days from then at the latest; a shorter end stays. Each change is in the audit log (`machine_access_critical`), and the alert chat lists the credentials that keep it. An owner names it again, with another end, for those that should keep it longer. People's own accounts are not changed, and what credentials with `all` had open on it closes.
+When a machine becomes critical (it is marked, or added or registered again as critical), every rule that names it for an agent or a token, and every OAuth sign-in that names it, keeps it for 30 days from then at the latest; a shorter end stays. Each change is in the audit log (`machine_access_critical`), and the alert chat lists those that keep it. An owner names it again, with another end, for those that should keep it longer. Rules for people alone are not changed, and what rules with `all` had open on it closes.
 
-People reach machines by their account. An owner reaches every machine, critical ones included. Anyone else reaches every machine that is not critical, and the critical machines an owner named on their account (`beacon user machines`). An agent never reaches more than its owner, and an OAuth sign-in never more than its agent. What each reaches is what every layer allows, read afresh on every request.
+When access rules came in, Beacon moved each token's, agent's and person's machine access onto its own rule, with the same ends, and gave every person a rule, `everyone-machines`, for every machine that is not critical, which their role gave them before: nobody reaches more or less than before. Each move is in the audit log (`access_rule_migrate`). Narrow or remove that rule to give people only the machines their rules name.
 
 Who may give machine access:
 
-- Only a person, within their role, or `beacon` on the host gives `all`. A token or an agent names machines, and only machines it reaches itself.
+- Only a person, within their role, or `beacon` on the host gives `all`, in a rule or as a subject's own access. A token or an agent names machines, and only machines it reaches itself.
 - Only an owner or `beacon` on the host names a critical machine, for an agent, a token, an OAuth sign-in or a person. On the consent page critical machines are offered to owners alone, apart from the others and unticked, and ticking one takes a confirmation.
 - A change that gives nothing new (fewer machines, or an earlier end) is not held to the caller.
 

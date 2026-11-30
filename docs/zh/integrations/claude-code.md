@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-67ba172b
+sourceHash: sha256-4b3ad5b8
 ---
 
 # Claude Code
@@ -54,7 +54,7 @@ Agent 能做什么，由它的预设和你的角色决定，每次请求时重�
    ssh-keygen -t ed25519 -f ~/.ssh/beacon-claude-code
    ```
 
-   请 Claude Code *「用 `add_ssh_key` 将 `~/.ssh/beacon-claude-code.pub` 的公钥登记到 Beacon」*。私钥留在工作站。若设置了口令，先运行 `ssh-add ~/.ssh/beacon-claude-code`，在已运行的 `ssh-agent` 中解锁密钥，再请 Claude Code 连接。
+   在控制台的 Agent 页面上添加 `~/.ssh/beacon-claude-code.pub` 的公钥（**添加 SSH 密钥**）。私钥留在工作站。若设置了口令，先运行 `ssh-add ~/.ssh/beacon-claude-code`，在已运行的 `ssh-agent` 中解锁密钥，再请 Claude Code 连接。
 2. **取得机器列表**。`list_machines`（MCP）或 `GET /api/v1/machines` 返回机器列表，以及 Agent 能否连每台机器。它还给出一段 `ssh_config` 和一行 `known_hosts`。
 3. **把配置段保存到 `~/.ssh/beacon-claude-code.conf`**，把主机密钥行加入 `~/.ssh/known_hosts`。在每台机器的 `Host` 段中添加 `IdentityFile` 和 `IdentitiesOnly`，让客户端选用 Agent 的密钥。`edge-1` 的完整示例如下。
 
