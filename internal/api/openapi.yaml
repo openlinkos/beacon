@@ -71,7 +71,7 @@ components:
             session.not_found, session.recording_unavailable,
             config.not_found, config.invalid, config.conflict, status.not_found, maintenance.not_found, maintenance.ended,
             token.too_soon, token.not_renewable, token.not_found, token.not_revocable, token.forbidden, machine.disconnected,
-            probe.busy, probe.not_found, probe.unavailable, probe.not_recorded, user.not_found, user.last_owner, link.not_found, key.not_found, key.exists,
+            probe.busy, probe.not_found, probe.unavailable, probe.not_recorded, user.not_found, user.last_owner, group.not_found, group.exists, group.member_unknown, group.not_member, link.not_found, key.not_found, key.exists,
             agent.not_found, agent.exists,
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             credential.denied, credential.upstream, credential.unavailable, credential.anchor_pending,
@@ -1017,6 +1017,17 @@ components:
         token: {$ref: "#/components/schemas/Token"}
         secret: {type: string, description: The new secret, shown once}
         old_secret_valid_until: {type: string, format: date-time, description: The secret that was replaced works until then (ten minutes)}
+    UserGroup:
+      type: object
+      required: [name, members, created, updated]
+      properties:
+        name: {type: string, description: "Never changes"}
+        description: {type: string}
+        members: {type: array, items: {type: string}, description: "People's usernames, sorted"}
+        created: {type: string, format: date-time}
+        created_by: {type: string}
+        updated: {type: string, format: date-time}
+        updated_by: {type: string}
     User:
       type: object
       description: A person's account; never its password or its hash
@@ -2607,6 +2618,7 @@ paths:
                       repo: {type: string, format: uri}
                   expires: {type: string, format: date-time, description: "When the credential, or the console's session, ends"}
                   csrf: {type: string, description: "The console session's CSRF secret; only with the console's session"}
+                  groups: {type: array, items: {type: string}, description: "The person's user groups; for an agent, its owner's"}
         default: {$ref: "#/components/responses/Error"}
   /me/preferences:
     put:
@@ -2662,6 +2674,147 @@ paths:
                     description: The languages Beacon speaks, each named in itself, as a menu of languages shows them
                     items: {type: object, properties: {code: {type: string}, name: {type: string}}}
         "304": {description: Unchanged since the ETag the client sent}
+  /groups:
+    get:
+      tags: [Identity & Agents]
+      summary: The user groups, teams of people that access rules and vault collections name
+      description: Scope status:read. Each group with its members by username, sorted.
+      responses:
+        "200":
+          description: The groups, by name
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [groups]
+                properties:
+                  groups: {type: array, items: {$ref: "#/components/schemas/UserGroup"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Identity & Agents]
+      summary: Make a user group
+      description: >-
+        Scope: accounts:write, held by an owner or a standalone administration token (auth.scope, 403, otherwise).
+        The name never changes, so that what names the group keeps meaning it (group.exists, 409, when it is taken).
+        Members are people's usernames (group.member_unknown, 400, for one that names nobody). Made only with its
+        audit entry (group_create; audit.not_recorded, 503, otherwise) and echoed to the alert chat.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, pattern: "^[a-z0-9][a-z0-9._-]{1,63}$"}
+                description: {type: string, maxLength: 200}
+                members: {type: array, items: {type: string}}
+      responses:
+        "201":
+          description: The group
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UserGroup"}
+        default: {$ref: "#/components/responses/Error"}
+  /groups/{name}:
+    get:
+      tags: [Identity & Agents]
+      summary: One user group
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      description: Scope status:read. group.not_found, 404, when no group has the name.
+      responses:
+        "200":
+          description: The group
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UserGroup"}
+        default: {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [Identity & Agents]
+      summary: Change a user group's description, or its members as a whole
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      description: >-
+        Scope: accounts:write, held by an owner or a standalone administration token. A field left out stays as it
+        is. Audited (group_update, with the members before and after) and echoed to the alert chat.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                description: {type: string, maxLength: 200}
+                members: {type: array, items: {type: string}}
+      responses:
+        "200":
+          description: The group
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UserGroup"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Identity & Agents]
+      summary: Delete a user group
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      description: >-
+        Scope: accounts:write, held by an owner or a standalone administration token. Whatever named the group no
+        longer reaches anyone through it. Audited (group_delete) and echoed to the alert chat.
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  name: {type: string}
+        default: {$ref: "#/components/responses/Error"}
+  /groups/{name}/members:
+    post:
+      tags: [Identity & Agents]
+      summary: Add people to a user group
+      description: >-
+        Scope: accounts:write, held by an owner or a standalone administration token. People in the group already
+        stay as they are. Audited (group_member_add) and echoed to the alert chat.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [usernames]
+              properties:
+                usernames: {type: array, minItems: 1, items: {type: string}}
+      responses:
+        "200":
+          description: The group
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UserGroup"}
+        default: {$ref: "#/components/responses/Error"}
+  /groups/{name}/members/{username}:
+    delete:
+      tags: [Identity & Agents]
+      summary: Take a person out of a user group
+      description: >-
+        Scope: accounts:write, held by an owner or a standalone administration token. group.not_member, 404, when
+        they are not in it. Audited (group_member_remove) and echoed to the alert chat.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: username, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The group
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UserGroup"}
+        default: {$ref: "#/components/responses/Error"}
   /token:
     get:
       tags: [Identity & Agents]
