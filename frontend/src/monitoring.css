@@ -104,7 +104,7 @@
 
 /* ---- the monitor form */
 .mon-form-page { max-width: 920px; }
-.mon-form-section { margin: 0; }
+.mon-form-section { margin: 0; flex-wrap: nowrap; } /* the global fieldset wraps, which stretched these sections */
 .mon-form-section legend { float: left; width: 100%; padding: 0; }
 .mon-form-section > legend + * { clear: both; }
 .mon-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
