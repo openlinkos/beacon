@@ -99,7 +99,7 @@ func TestMachineWritesRefusedThroughTheAPI(t *testing.T) {
 			t.Errorf("%s %s %s: %d %v", r.method, r.path, r.body, code, out)
 		}
 	}
-	if m, ok := e.Store.Machine("edge-1"); !ok || m != before {
+	if m, ok := e.Store.Machine("edge-1"); !ok || !store.MachineEqual(m, before) {
 		t.Fatalf("a refused write changed the machine: %+v", m)
 	}
 	if _, ok := e.Store.Machine("edge-9"); ok {

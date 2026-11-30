@@ -90,7 +90,7 @@ func TestLockMCPUpdateMachine(t *testing.T) {
 	if res, text := call(t, op, "update_machine", map[string]any{"name": "edge-1", "note": "moved", "critical": true}); !res.IsError || !strings.Contains(text, "owner") {
 		t.Errorf("a token marks a machine critical: %v %s", res.IsError, text)
 	}
-	if m, _ := e.Store.Machine("edge-1"); m != before {
+	if m, _ := e.Store.Machine("edge-1"); !store.MachineEqual(m, before) {
 		t.Fatalf("a refused update changed the machine: %+v", m)
 	}
 	if res, text := call(t, op, "update_machine", map[string]any{"name": "edge-1", "note": "moved"}); res.IsError {

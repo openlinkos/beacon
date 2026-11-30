@@ -30,6 +30,9 @@ func (s *Store) rechecked(t Token, h string) (Token, bool) {
 		if err := json.Unmarshal(v, &fresh); err != nil {
 			return err
 		}
+		if fresh.Agent == "" {
+			fresh.MachineAccess = directAccess(tx, "token:"+fresh.Name)
+		}
 		found = true
 		return nil
 	})

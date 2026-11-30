@@ -50,7 +50,8 @@ var Buckets = [][]byte{bucketGroups, bucketTokens, bucketMeta, bucketSilences, b
 	bucketSessions, bucketAccounts, bucketLinks, bucketAgents, bucketClients, bucketGrants,
 	bucketAccess, bucketChanges, bucketConfig, bucketConfigChanges, bucketConsole,
 	bucketIncidents, bucketMaintenance, bucketMachineRevisions, bucketOutcomes, bucketOutcomeDeliveries, bucketConsoleTargets, bucketSlackNotices, bucketPageLinkGenerations,
-	bucketRetired, bucketSettings}
+	bucketRetired, bucketSettings,
+	bucketMachineGroups, bucketAccessRules, bucketCommandRules, bucketJobs}
 
 // ErrLocked means another process holds the database (the service is running).
 var ErrLocked = errors.New("another process has the database open")
@@ -269,6 +270,8 @@ type Store struct {
 	db      kv.SQL
 	audit   *events.Log
 	uses    *events.Log
+	cmds    *events.Log // commands run on machines (ssh_records.go)
+	moves   *events.Log // files moved to and from machines (ssh_records.go)
 	now     func() time.Time
 	dialect events.Dialect
 
@@ -326,6 +329,10 @@ func OpenWith(o Options) (*Store, error) {
 		return nil, err
 	}
 	if err := s.load(db, o); err != nil {
+		return nil, err
+	}
+	if err := s.seedAccessRules(); err != nil {
+		_ = db.Close()
 		return nil, err
 	}
 	return s, nil
@@ -397,6 +404,14 @@ func openBackend(o Options, ro bool) (*Store, kv.SQL, error) {
 		return nil, nil, err
 	}
 	s.audit, s.uses = audit, uses
+	if s.cmds, err = events.Open(db.Handle(), write, "ssh_commands", eo); err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
+	if s.moves, err = events.Open(db.Handle(), write, "ssh_transfers", eo); err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
 	return s, db, nil
 }
 
@@ -413,6 +428,7 @@ func (s *Store) load(db kv.SQL, _ Options) error {
 			}
 			return true
 		})
+		fillTokens(tx, s.tokens)
 		s.retired = readRetired(tx)
 		return nil
 	})
@@ -434,6 +450,8 @@ func (s *Store) SetClock(now func() time.Time) {
 	s.now = now
 	s.audit.SetClock(now)
 	s.uses.SetClock(now)
+	s.cmds.SetClock(now)
+	s.moves.SetClock(now)
 }
 
 // RefreshTokens re-reads every token from the database into the in-memory cache, replacing what it
@@ -458,6 +476,7 @@ func (s *Store) RefreshTokens() error {
 			}
 			return true
 		})
+		fillTokens(tx, tokens)
 		retired = readRetired(tx)
 		return nil
 	})
@@ -481,6 +500,8 @@ func (s *Store) SetWriteGuard(fn func(context.Context, *sql.Tx) error) {
 	}
 	s.audit.SetGuard(fn)
 	s.uses.SetGuard(fn)
+	s.cmds.SetGuard(fn)
+	s.moves.SetGuard(fn)
 }
 
 // ---- Groups
@@ -709,6 +730,9 @@ func (s *Store) createToken(name, subject string, scopes []string, ttl time.Dura
 			if err := dropKeys(tx, "token:"+name); err != nil {
 				return err
 			}
+			if err := dropSubject(tx, "token:"+name); err != nil { // the new token reaches no machine until given some
+				return err
+			}
 		}
 		if err := tx.Put(bucketTokens, []byte(name), b); err != nil {
 			return err
@@ -772,6 +796,9 @@ func (s *Store) RevokeToken(name string) error {
 		if err := deleteLinks(tx, func(l AccountLink) bool { return l.Maker == "token:"+name }); err != nil {
 			return err
 		}
+		if err := dropSubject(tx, "token:"+name); err != nil { // so that a later token of the same name does not inherit its rules
+			return err
+		}
 		return dropKeys(tx, "token:"+name) // the keys an agent added with this token go with it
 	})
 	if err != nil {
@@ -811,6 +838,10 @@ func (s *Store) updateTokenRecorded(name string, change func(kv.Tx, *Token) erro
 		if err := json.Unmarshal(v, &before); err != nil {
 			return err
 		}
+		if t.Agent == "" { // its machine access is its own rule's (access_rules.go)
+			t.MachineAccess = directAccess(tx, "token:"+name)
+			before.MachineAccess = t.clone()
+		}
 		if t.Lifetime == 0 {
 			t.Lifetime = t.Expires.Sub(t.Created)
 		}
@@ -824,8 +855,15 @@ func (s *Store) updateTokenRecorded(name string, change func(kv.Tx, *Token) erro
 			if err := t.check(); err != nil {
 				return err
 			}
+			if !sameAccess(before.MachineAccess, t.MachineAccess) {
+				if err := putDirectAccess(tx, "token:"+name, t.MachineAccess, s.now().UTC()); err != nil {
+					return err
+				}
+			}
 		}
-		b, err := json.Marshal(t)
+		stored := t
+		stored.MachineAccess = MachineAccess{}
+		b, err := json.Marshal(stored)
 		if err != nil {
 			return err
 		}
@@ -970,6 +1008,13 @@ type Machine struct {
 	MetadataVersion      int64     `json:"metadata_version,omitempty"`
 	HistoryStart         int64     `json:"history_start,omitempty"`
 	LegacyHistory        bool      `json:"legacy_history,omitempty"` // history began after the enrolment
+
+	// Accounts, Platform, Labels and Groups are the machine's assets (assets.go): its accounts, User
+	// first; linux or other; labels; the machine groups it sits in.
+	Accounts []MachineAccount  `json:"accounts,omitempty"`
+	Platform string            `json:"platform,omitempty"`
+	Labels   map[string]string `json:"labels,omitempty"`
+	Groups   []string          `json:"groups,omitempty"`
 }
 
 // MachineName is what a machine may be called: its host name, as probe locations are.

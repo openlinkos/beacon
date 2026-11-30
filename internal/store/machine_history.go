@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,13 +43,25 @@ type MonitorMachine struct {
 
 // MachineMetadata is the restorable part of a registration.
 type MachineMetadata struct {
-	User     string `json:"user"`
-	Critical bool   `json:"critical"`
-	Note     string `json:"note"`
+	User     string            `json:"user"`
+	Critical bool              `json:"critical"`
+	Note     string            `json:"note"`
+	Accounts []MachineAccount  `json:"accounts,omitempty"`
+	Platform string            `json:"platform,omitempty"`
+	Labels   map[string]string `json:"labels,omitempty"`
+	Groups   []string          `json:"groups,omitempty"`
 }
 
 func (m Machine) metadata() MachineMetadata {
-	return MachineMetadata{User: m.User, Critical: m.Critical, Note: m.Note}
+	normalAssets(&m)
+	return MachineMetadata{User: m.User, Critical: m.Critical, Note: m.Note, Accounts: m.Accounts, Platform: m.Platform,
+		Labels: m.Labels, Groups: m.Groups}
+}
+
+// apply sets the machine's restorable settings to md's. Groups that no longer exist are left out.
+func (md MachineMetadata) apply(tx kv.Tx, m *Machine) {
+	m.User, m.Critical, m.Note, m.Accounts, m.Platform, m.Labels = md.User, md.Critical, md.Note, slices.Clone(md.Accounts), md.Platform, maps.Clone(md.Labels)
+	m.Groups = slices.DeleteFunc(slices.Clone(md.Groups), func(id string) bool { return tx.Get(bucketMachineGroups, []byte(id)) == nil })
 }
 
 type MachineRevision struct {
@@ -66,10 +80,14 @@ type MachineHistory struct {
 }
 
 type MachineMetadataUpdate struct {
-	Note      *string `json:"note,omitempty"`
-	Critical  *bool   `json:"critical,omitempty"`
-	User      *string `json:"user,omitempty"`
-	IfVersion *int64  `json:"if_version,omitempty"`
+	Note      *string            `json:"note,omitempty"`
+	Critical  *bool              `json:"critical,omitempty"`
+	User      *string            `json:"user,omitempty"` // the default account
+	Accounts  *[]MachineAccount  `json:"accounts,omitempty"`
+	Platform  *string            `json:"platform,omitempty"`
+	Labels    *map[string]string `json:"labels,omitempty"`
+	Groups    *[]string          `json:"groups,omitempty"`
+	IfVersion *int64             `json:"if_version,omitempty"`
 }
 
 func machineIn(tx kv.Tx, name string) (Machine, error) {
@@ -83,6 +101,7 @@ func machineIn(tx kv.Tx, name string) (Machine, error) {
 }
 
 func writeMachine(tx kv.Tx, m Machine) error {
+	normalAssets(&m)
 	if !MachineName.MatchString(m.Name) {
 		return fmt.Errorf("machine name %q: use lower case letters, digits and dashes", m.Name)
 	}
@@ -138,10 +157,14 @@ func (s *Store) registerMachine(m Machine, previous *Machine, via string, record
 			return err
 		case previous == nil && err == nil:
 			return ErrExists
-		case previous != nil && (err != nil || old != *previous):
+		case previous != nil && (err != nil || !MachineEqual(old, *previous)):
 			return ErrConflict
 		}
 		if err := checkAlias(tx, m); err != nil {
+			return err
+		}
+		normalAssets(&m)
+		if err := checkAssets(tx, m); err != nil {
 			return err
 		}
 		if err := s.startMachineHistory(tx, &m, "registered", via); err != nil {
@@ -270,15 +293,19 @@ func (s *Store) PatchMachineMetadata(name string, patch MachineMetadataUpdate, r
 			if err := json.Unmarshal(b, &prev); err != nil {
 				return err
 			}
-			after.User, after.Critical, after.Note = prev.Metadata.User, prev.Metadata.Critical, prev.Metadata.Note
+			prev.Metadata.apply(tx, &after)
 			rev.Action = "restored"
 		} else {
 			patch.apply(&after)
 		}
+		normalAssets(&after)
 		if (restore > 0 || patch.User != nil) && !ValidMachineUser(after.User) {
 			return ErrMachineUser
 		}
-		if after.metadata() == before.metadata() {
+		if err := checkAssets(tx, after); err != nil {
+			return err
+		}
+		if machineMetadataEqual(after.metadata(), before.metadata()) {
 			return nil
 		}
 		if check != nil {
@@ -322,13 +349,44 @@ func machineMetadataAudit(before, after Machine, rev MachineRevision) events.Eve
 	} else {
 		event.Detail = fmt.Sprintf("version %d; note %q -> %q; critical %v -> %v; user %s -> %s", after.MetadataVersion,
 			before.Note, after.Note, before.Critical, after.Critical, before.User, after.User)
+		if a, b := strings.Join(before.AccountNames(), ","), strings.Join(after.AccountNames(), ","); a != b {
+			event.Detail += "; accounts " + a + " -> " + b
+		}
+		if a, b := strings.Join(before.Groups, ","), strings.Join(after.Groups, ","); a != b {
+			event.Detail += "; groups " + a + " -> " + b
+		}
+		if !maps.Equal(before.Labels, after.Labels) {
+			event.Detail += "; labels " + labelText(before.Labels) + " -> " + labelText(after.Labels)
+		}
+		if before.PlatformName() != after.PlatformName() {
+			event.Detail += "; platform " + before.PlatformName() + " -> " + after.PlatformName()
+		}
 	}
 	return event
 }
 
 func (p MachineMetadataUpdate) apply(m *Machine) {
+	if p.Accounts != nil {
+		m.Accounts = slices.Clone(*p.Accounts)
+		if len(m.Accounts) > 0 && !slices.ContainsFunc(m.Accounts, func(a MachineAccount) bool { return a.Name == m.User }) {
+			m.User = m.Accounts[0].Name // the default account went: the first listed is the default now
+		}
+	}
 	if p.User != nil {
+		m.Accounts = m.AccountList()
+		if !slices.ContainsFunc(m.Accounts, func(a MachineAccount) bool { return a.Name == *p.User }) {
+			m.Accounts[0] = MachineAccount{Name: *p.User} // a new default account takes the old default's place
+		}
 		m.User = *p.User
+	}
+	if p.Platform != nil {
+		m.Platform = *p.Platform
+	}
+	if p.Labels != nil {
+		m.Labels = maps.Clone(*p.Labels)
+	}
+	if p.Groups != nil {
+		m.Groups = slices.Clone(*p.Groups)
 	}
 	if p.Note != nil {
 		m.Note = strings.TrimSpace(*p.Note)
