@@ -23,7 +23,7 @@ func TestTokenRoutes(t *testing.T) {
 		t.Errorf("an unknown token has no identity: %d %v", code, out)
 	}
 
-	code, out = c.do("POST", "/api/v1/token/renew", secret, "")
+	code, out = c.do("POST", "/api/v1/tokens/claude-code/renew", secret, "")
 	renewed, _ := out["secret"].(string)
 	tok, _ := out["token"].(map[string]any)
 	if code != 200 || !strings.HasPrefix(renewed, store.TokenPrefix) || renewed == secret || tok["name"] != "claude-code" || out["old_secret_valid_until"] == nil {
@@ -35,7 +35,7 @@ func TestTokenRoutes(t *testing.T) {
 	if code, out := c.do("GET", "/api/v1/alerts", secret, ""); code != 200 {
 		t.Errorf("the old secret works during the grace period: %d %v", code, out)
 	}
-	if code, out := c.do("POST", "/api/v1/token/renew", renewed, ""); code != 429 || out["code"] != "token.too_soon" {
+	if code, out := c.do("POST", "/api/v1/tokens/claude-code/renew", renewed, ""); code != 429 || out["code"] != "token.too_soon" {
 		t.Errorf("renewing twice in a day: %d %v", code, out)
 	}
 	if a := e.Store.AuditLog(1); a[0].Action != "token_renew" || a[0].Actor != "claude-code" || a[0].Via != "api" || strings.Contains(a[0].Detail, renewed) {
@@ -53,7 +53,7 @@ func TestTokenRoutes(t *testing.T) {
 	if code, out := c.do("GET", "/api/v1/token", probe, ""); code != 200 || out["renewable"] != false || out["renewable_at"] != nil {
 		t.Errorf("a machine's token is not renewable: %d %v", code, out)
 	}
-	if code, out := c.do("POST", "/api/v1/token/renew", probe, ""); code != 403 || out["code"] != "token.not_renewable" {
+	if code, out := c.do("POST", "/api/v1/tokens/probe-edge-1/renew", probe, ""); code != 403 || out["code"] != "token.not_renewable" {
 		t.Errorf("a machine's token renewing: %d %v", code, out)
 	}
 }

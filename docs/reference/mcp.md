@@ -8,7 +8,9 @@ The agent may be Claude Code, Codex, or any client that speaks MCP over HTTP. Wi
 - have the probes check again;
 - run commands and edit files on machines;
 - plan maintenance;
-- register its own SSH key, and keep its own token alive.
+- use the team credentials granted to it.
+
+Administration (people, agents, tokens, SSH keys, settings, share links, the audit and sign-in logs) is not here: people do it on the console, through the [REST API](api.md) and on the command line.
 
 The server is at `/mcp` on port 17001 (`https://status.example.com/mcp` in the reference deployment). It speaks streamable HTTP and is stateless. It takes the same credentials and scopes as the [REST API](api.md), and each tool calls the same method as its REST route.
 
@@ -47,45 +49,18 @@ Any other client that speaks MCP over HTTP connects in one of these two ways. Wh
 - **The server's instructions.** They tell the agent what each group of tools is for, and how to use the write tools with care.
 - **A missing scope.** A credential sees every tool, but a call without the scope it needs is refused. The message names the scope. For an agent, it also says what its preset within its owner's role allows (`alice / claude-code may not use the config:write scope: its preset (oncall) within its owner's role allows status:read, sessions:read, alerts:write, machines:ssh; …`).
 
-## Capability discovery, domains, resources and prompts {#capabilities}
+## Areas and prompts {#capabilities}
 
-Beacon organises all operations into six canonical domains — `incidents`, `monitoring`, `machines`, `status`, `identity` and `governance` — shared across MCP tools, OpenAPI tags, `GET /api/v1/capabilities` and the console's **MCP** and **API** pages. Every registered MCP tool carries structured `_meta` fields (`domain`, `access`, `rest` and `scopes`) so clients can inspect access level and REST parity without parsing prose.
-
-Call `describe_capabilities` first in a new session to discover your active scopes, effective machine scope, enabled server subsystems and which operations are currently available to your credential.
-
-| Tool | Scope | What it does |
-| --- | --- | --- |
-| `describe_capabilities` | any | Live capability catalogue for the caller: identity, active scopes, machine scope, enabled subsystems, all six operational domains with per-operation availability, MCP resources and operational prompts |
-
-### MCP resources {#resources}
-
-Read-only snapshots and templates exposed via MCP `resources/list`, `resources/templates/list` and `resources/read`, enforcing the same scope checks as tools:
-
-| URI | Scope | What it returns |
-| --- | --- | --- |
-| `beacon://capabilities` | any | Same JSON payload as `describe_capabilities` |
-| `beacon://overview` | `status:read` | Bridge readiness, configured human routes, firing counts and API budget |
-| `beacon://alerts/firing` | `status:read` | Currently firing alert groups |
-| `beacon://machines` | `status:read` or `machines:ssh` | Enrolled machines, connector state and SSH config |
-| `beacon://silences` | `status:read` | Active and pending silences |
-| `beacon://maintenance` | `status:read` | Active, planned and recent maintenance windows |
-| `beacon://alerts/{id}/evidence` | `status:read` | Full diagnostic evidence for one alert group |
-| `beacon://alerts/{id}/timeline` | `status:read` | Chronological event timeline for one alert group |
-| `beacon://sessions/{id}` | `sessions:read` or `machines:ssh` | Transcript and command index for one SSH session |
-| `beacon://status/{name}` | `status:read` | Computed public status page JSON (when status pages are enabled) |
-| `beacon://config/{kind}` | `status:read` or `config:write` | Configuration items for `locations`, `heartbeats`, `resources`, `targets`, `modules` or `status_pages` (when configuration storage is enabled) |
+The tools fall into six areas: `identity`, `alerts`, `monitors`, `machines`, `sessions` and `vault`. Every tool carries `_meta` fields (`domain`, `access`, `rest` and `scopes`), so a client can see whether it reads or changes, which REST route does the same and which scopes it needs, without reading prose. `whoami` says who the caller is and what it may do now; `GET /api/v1/capabilities` and the console's **MCP** and **API** pages show every tool with whether the caller may use it.
 
 ### MCP prompts {#prompts}
 
-Reusable operational playbooks exposed via MCP `prompts/list` and `prompts/get`:
+Two workflows a person starts from their MCP client (a slash command in Claude Code), the same steps the on-call harness gives an agent it wakes:
 
-| Prompt | Arguments | Domain | Purpose |
+| Prompt | Arguments | Area | Purpose |
 | --- | --- | --- | --- |
-| `triage_alert` | `alert_id` (required) | `incidents` | Guided diagnostic workflow using `get_evidence`, `get_timeline`, `check_machine_ssh`, read-only inspection and handover notes |
-| `verify_recovery` | `alert_id` (required), `summary` (optional) | `incidents` | Run episode-bound `probe_now` across locations and record a structured verification note |
-| `fleet_health` | — | `monitoring` | Audit firing alerts, probe readiness, machine connectors, SSH channel posture and upcoming maintenance |
-| `shift_handover` | `window` (optional, default `12h`) | `incidents` | Summarise open alerts, recent episodes, deployments, SSH sessions and upcoming maintenance for the next shift |
-| `onboard_monitor` | `service` (required), `url` (required) | `monitoring` | Inspect existing configuration and safely stage an optimistic-concurrency `put_config` change |
+| `triage_alert` | `alert_id` (required) | `alerts` | Read the alert's evidence with `get_alert`, look at the machines it names, and leave a finding with `add_note` |
+| `verify_recovery` | `alert_id` (required), `expected_episode` (optional) | `alerts` | Have every location check again with `probe_now` for the alert's episode, and record what they agree on |
 
 ## Alerts
 
@@ -95,7 +70,6 @@ Reusable operational playbooks exposed via MCP `prompts/list` and `prompts/get`:
 | `list_alerts` | `status:read` | Alert groups, firing first and newest first, with who acknowledged or silenced them and how far escalation went. `state: all` adds those resolved in the last seven days |
 | `get_alert` | `status:read` | One group by `id`: labels, runbook and dashboard, acknowledgement, silence, escalation, notes, the agents woken, and the signed link to its page in the console |
 | `list_silences` | `status:read` | Silences active or pending, ending soonest first |
-| `list_audit` | `status:read` | The latest writes with who made them and through what, newest first (`limit`, 1 to 200, 50 by default) |
 | `ack_alert` | `alerts:write` | Acknowledge a firing group (`id`, `note`): escalation to phones stops for `ack_ttl` (4 hours by default). Say what is being done in the note |
 | `silence_alert` | `alerts:write` | Silence a firing group (`id`, `duration` of at most 24 hours, a required `comment`); it also acknowledges the group. An agent's or a token's silence is recorded but people are still notified |
 | `expire_silence` | `alerts:write` | End a silence now (`silence_id`), so the alerts it covered notify again |
@@ -108,10 +82,8 @@ Reusable operational playbooks exposed via MCP `prompts/list` and `prompts/get`:
 | `get_timeline` | `status:read` | The group's story in time order: started, notified, buzzed, Pushover, acknowledged, notes, silences, agents woken, changes, sessions and their commands, resolved |
 | `list_incident_outcomes` | `status:read` | Private resolved episodes (`group`, `severity`, `since`, `origin`, `evidence`, `before`, `limit` default 50, up to 200). Pass the returned cursor as `before` to continue |
 | `list_incident_episodes` | `status:read` | Open and resolved episodes by start time (`since`, `until`, `group`, `severity`, `origin`, `before` and `limit`) |
-| `get_incident_outcome` | `status:read` | Read one retained outcome by episode ID with participation, the latest on-demand check and the retained complete pass near rule recovery when available. To find related audit entries use `list_audit` with `target` set to its group and the episode's dates |
+| `get_incident_outcome` | `status:read` | Read one retained outcome by episode ID with participation, the latest on-demand check and the retained complete pass near rule recovery when available. Related audit entries are in `GET /api/v1/audit`, with `target` set to its group and the episode's dates |
 | `add_note` | `alerts:write` | Leave a note on a group, firing or resolved (`id`, `text` of at most 2000 characters): what was found, what was done, what is next. People on call see it on the card; a note that begins with `public:` is also an update on the status pages. It does not acknowledge |
-| `check_drill_hook` | `alerts:report` | Check the loaded settings of a named hook assigned to this reporter (`name`), including signature setup, whether it matches a critical alert for `drill`, whether its service filter is limited to `drill`, and the configured critical chat route. Sends no delivery |
-| `report_agent_run` | `alerts:report` | Record the observed `status` and any known `exit_code` for an alert's `id` and hook `delivery`. This credential must resolve to the delivery's original and still-configured reporter. A late report can update the delivery while its original outcome and reporter binding are retained |
 | `list_changes` | `status:read` | Change events, newest first: deployments, configuration changes and Flux reconciliations (`service`, `machine`, `source`, `since`, 24 hours by default, `limit`, 100 by default, at most 1000). `untrusted` lists the fields that hold the senders' text |
 | `probe_now` | `alerts:write` | Have every location that probes a target probe it again at once, and get each location's answer within the wait (`alert_id`, `target` with an optional `module`, or `service`; `wait` seconds, 45 by default, at most 90). Use it after a fix, instead of waiting for the next cycle |
 
@@ -173,15 +145,6 @@ Beacon refuses a new machine action with `ssh.evidence_unavailable` when it cann
 
 Nothing passes a session unrecorded. A machine action whose recording reaches its 16 MiB limit, counted as the bytes that passed, is stopped and returns `ssh.recording_limit`, naming the session; the session's `stopped` is `recording_limit`. A command's transcript keeps its `stdin` as well as its output. A shell's `commands` are split by shell-integration marks in its output, which programs in the session can also print, so `commands_advisory` marks them as a guide: the recording keeps what was typed and printed.
 
-## Manage share links
-
-Both tools take `kind` (`alert` or `session`) and `id` (the alert group ID or SSH session ID). They need a standalone credential with `accounts:write`. Creating a session share also needs a session-detail scope and access to the enrolment. The returned URL is a credential. The audit log and alert chat record the action and its target.
-
-| Tool | What it does |
-| --- | --- |
-| `create_share_link` | Return `url` and `expires_at` for the current incident, or for a session and its recording. |
-| `revoke_share_links` | Revoke every outstanding link for the alert group's incidents, or for the session and its recording. |
-
 ## Configuration
 
 What Beacon monitors, in the shapes of its files ([Monitor a service](../guide/monitoring.md)). `kind` is `locations`, `heartbeats`, `resources`, `targets`, `modules` or `status_pages` ([Status pages](../guide/status-pages.md)). `key` names one item.
@@ -198,16 +161,6 @@ What Beacon monitors, in the shapes of its files ([Monitor a service](../guide/m
 
 Pass the version you read as `if_version`. A change made on top of a later version is refused with `config.conflict`, so an agent never overwrites what someone changed meanwhile. A change that would not pass the checks is refused with `config.invalid` and the reason, and nothing changes.
 
-## System settings {#system-settings}
-
-Runtime operational settings and encrypted secrets stored in Beacon's database ([System settings](config.md)). Only human accounts or standalone administration tokens may call these tools; delegated agent credentials are refused.
-
-| Tool | Scope | What it does |
-| --- | --- | --- |
-| `get_settings` | `config:write` or `accounts:write` | Read the current settings version, runtime settings, boolean configured-secret flags and SSH public keys |
-| `update_settings` | `accounts:write` and `config:write` | Atomically validate, encrypt, store and hot-reload runtime `settings` and/or `secrets` against `if_version` |
-| `rotate_rules_token` | `accounts:write` | Generate, store and hot-reload a new bearer token for the rule engine, returning the new token once |
-
 ## Status pages and maintenance
 
 The public status pages are made from the alert groups and the maintenance windows ([Status pages](../guide/status-pages.md)). A note left with `add_note` that begins with `public:` is an update of the incident for the public.
@@ -219,24 +172,9 @@ The public status pages are made from the alert groups and the maintenance windo
 | `schedule_maintenance` | `maintenance:write` | Plan a window (`services`, `starts_at`, `ends_at`, `title`, `description`): the pages announce it, and the services' alerts are silenced for it. At most 7 days, starting within 90, never in the past. An agent's or a token's window silences as an agent's silence does: people are still paged, and the pages still show an outage |
 | `end_maintenance` | `maintenance:write` | End a window now, or call it off before it begins (`id`): its silences end and the pages say so |
 
-## People and SSH keys
+## Administration {#administration}
 
-| Tool | Scope | What it does |
-| --- | --- | --- |
-| `list_users` | `accounts:write` | The people who sign in to Beacon (username, display name, role, last sign-in, whether disabled, their agents), the invitations not yet used and the password reset links not yet used, never with their codes |
-| `invite_user` | `accounts:write` | A one-time link, valid for 24 hours, with which a person joins with a `role` (and a `note` saying who it is for); hand it to that person only. The token must hold every scope of the role; for the on-call and operator roles it needs access to all machines, and the owner role is given only by an owner or on the centre |
-| `withdraw_link` | `accounts:write` | Withdraw a pending invitation or password reset link by its `id`, as `list_users` gives it; it stops working at once |
-| `list_agents` | owner or person (never an agent) | List agents with their owner, preset, effective scopes and machine access (optional `owner` filter for administrators) |
-| `get_agent` | owner or person (never an agent) | Inspect one agent by `name`, including its effective scopes, machine access, tokens, OAuth grants and SSH keys |
-| `create_agent` | any credential; the bridge decides | Make an agent (`name`, `owner`, `preset`, `scopes`, `machine_access`, `machines`, `expires`). `machine_access` is `all` or `named`; without it and `machines` the agent reaches no machine. Only a person gives `all`, and only an owner names a critical machine. Custom scopes need `accounts:write` from a person or a legacy token, never an agent, within the owner's role and within what the caller may do. A caller never gives an agent a scope or a machine it does not hold itself. `expires` (such as `90d`) returns a token, its secret shown once |
-| `update_agent` | any credential; the bridge decides | Change an agent's preset, custom scopes or machine access (`name`, and `preset`, `scopes`, `machine_access`, `machines`, each optional). A field left out stays; an empty `machines` list names none. Custom scopes follow the same rule as `create_agent`. A caller never gives an agent a scope or a machine it does not hold itself; narrowing an agent stays allowed |
-| `delete_agent` | owner or person (never an agent) | Remove an agent (`name`) together with its tokens, OAuth sign-ins and SSH keys, closing any open SSH sessions |
-| `enroll_node` | `machines:write` and `config:write` | Enrol or rotate a gateway node token (`kind`: `probe`, `host`, `heartbeat` or `rules`, `subject`, `rotate`), returning the token secret once |
-| `add_ssh_key` | `machines:ssh` | Register your own public key for the SSH channel (`key`, an `authorized_keys` line; `comment`), so that your own ssh, scp, sftp and rsync reach the machines you may reach; `list_machines` then gives the `ssh_config` block. The key belongs to the credential you call with (`via`): it works while that token or OAuth sign-in does and is removed with it. Shown to the person you act for, and echoed to the alert chat |
-| `list_ssh_keys` | `machines:ssh` | Your SSH keys |
-| `remove_ssh_key` | `machines:ssh` | Remove one of your keys (`fingerprint`); connections signed in with it are closed |
-
-Account administration tools require an owner credential issued independently of any Agent. Existing custom Agent credentials with `accounts:write` cannot administer accounts or Agent identities. Agents with SSH access can manage their own SSH keys. People change roles, disable accounts and reset passwords in the console, through REST or on the centre.
+People, invitations, agents and their tokens, OAuth sign-ins and SSH keys, the settings, share links and the audit and sign-in logs are administration: a person does it on the console, through the [REST API](api.md#people-and-ssh-keys) or on the command line, never an agent through MCP. An MCP client signed in through the browser gets an SSH key for its own ssh, scp and rsync from its person, on the agent's page or with `POST /api/v1/agents/{name}/ssh-keys`. An agent's token renews itself with `POST /api/v1/tokens/{name}/renew`. The on-call harness checks a drill hook and reports a programme's run over REST.
 
 ## Vault {#vault}
 
@@ -255,8 +193,6 @@ People manage items, collections and grants in the console or through [REST](api
 | Tool | Scope | What it does |
 | --- | --- | --- |
 | `whoami` | any | Who you are to Beacon: the name the audit log gives you (`alice / claude-code`), the person you act for, your preset and the scopes it gives you now within that person's role, the machines you reach, your SSH keys, and your credential: a token (expiry, lifetime, whether and when it may renew) or an OAuth sign-in, which your client refreshes |
-| `renew_token` | any | A new secret, expiring the token's lifetime from now, with the same name, scopes, machines and keys. Shown once; the old secret keeps working for ten minutes. At most once a day, never for an enrolled machine's token, nor for an OAuth sign-in, which its client refreshes |
-| `revoke_token` | `machines:write` | Delete a token that reaches machines, or an agent's: what it has open on machines is closed at once and its requests are refused from now on; an agent keeps its other credentials. Needs access to all machines; a token of its own only within the caller's scopes and machines, an agent's token only by that agent, its owner or an owner ([Deleting tokens](permissions.md#deleting-tokens)). Machines' and services' tokens are revoked on the centre only |
 
 `whoami` reports `machine_scope` as `all`, `listed` or `none`. In `listed`, `machines` names the effective selection. Disjoint OAuth and agent selections return `none`.
 

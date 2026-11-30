@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ac1f5b68
+sourceHash: sha256-694b4caf
 ---
 
 # 角色、预设与权限 {#roles-presets-and-scopes}
@@ -74,7 +74,7 @@ OAuth 登录（Claude Code、Codex）还另外受限于这个人在授权页上�
 
 独立的令牌按名字带 scope，创建时就定死。Agent 的凭据则跟着 Agent 走。无论它出示哪个令牌或 OAuth 登录，能做的都是 Agent 所要的（预设或自定义清单）与其所有者角色此刻都允许的。
 
-`GET /api/v1/token` 和 `POST /api/v1/token/renew` 接受任何 scope：令牌本身就是凭据。
+`GET /api/v1/tokens` 和 `POST /api/v1/tokens/{name}/renew` 接受任何 scope：凭据列出自己能看到的令牌，并给自己续期。
 
 ## 机器 {#machines}
 
@@ -117,7 +117,7 @@ OAuth 登录（Claude Code、Codex）还另外受限于这个人在授权页上�
 
 ### 删除令牌 {#deleting-tokens}
 
-`DELETE /api/v1/tokens/{name}`、`revoke_token` 和控制台的**令牌**页删除能连机器的令牌，或 Agent 的令牌。它们需要 `machines:write` 并能访问全部机器。独立令牌只能由持有它全部 scope、能到它能到的全部机器的调用者删除。Agent 的令牌由这个 Agent 自己、它的所有者，或能管理该所有者 Agent 的管理员（owner，或带 `accounts:write` 的独立令牌）删除，与 Agent 页面相同；其他人、其他 Agent 和令牌都不行。删除立即结束这个令牌；Agent 保留它的其他凭据。Agent 的所有者在 Agent 页面删除它的令牌，不需要 `machines:write`。
+`DELETE /api/v1/tokens/{name}` 和控制台的**令牌**页删除能连机器的令牌，或 Agent 的令牌。它们需要 `machines:write` 并能访问全部机器。独立令牌只能由持有它全部 scope、能到它能到的全部机器的调用者删除。Agent 的令牌由这个 Agent 自己、它的所有者，或能管理该所有者 Agent 的管理员（owner，或带 `accounts:write` 的独立令牌）删除，与 Agent 页面相同；其他人、其他 Agent 和令牌都不行。删除立即结束这个令牌；Agent 保留它的其他凭据。Agent 的所有者在 Agent 页面删除它的令牌，不需要 `machines:write`。
 
 机器访问改为明确之前的凭据保持原来能到的机器。升级后的 Beacon 第一次启动时，把没有点名机器的令牌、Agent 和 OAuth 登录改为 `all`，并点名当时所有的核心机器；已经点名机器的列表保持点名。每个不是 owner 的人，账号上点名当时的核心机器。每一项改动都记入审计日志（`machine_access_migrate`）。
 

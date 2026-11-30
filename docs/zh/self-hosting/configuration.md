@@ -1,12 +1,12 @@
 ---
-sourceHash: sha256-869a1c60
+sourceHash: sha256-9f5a9e17
 ---
 
 # 配置
 
 Beacon 将所有运行配置和加密密钥保存在自身数据库中，不再使用需要手工维护和重启生效的本地 `config.yaml` 文件：
 
-- **系统设置与密钥**：公开访问地址、受信任代理、告警路由、VictoriaMetrics 地址、SSH 通道选项、飞书/Slack/Webhook/手机通知渠道、升级策略与 Agent 唤醒钩子。统一由 `<data-dir>/master.key` 加密存储在数据库中，可通过控制台**系统设置**页面（`/workspace/settings`）、`GET /api/v1/settings` 与 `PUT /api/v1/settings`，或 MCP 工具 `get_settings` 与 `update_settings` 在线修改并热重载。
+- **系统设置与密钥**：公开访问地址、受信任代理、告警路由、VictoriaMetrics 地址、SSH 通道选项、飞书/Slack/Webhook/手机通知渠道、升级策略与 Agent 唤醒钩子。统一由 `<data-dir>/master.key` 加密存储在数据库中，可通过控制台**系统设置**页面（`/workspace/settings`）、`GET /api/v1/settings` 与 `PUT /api/v1/settings`，或用 `PATCH /api/v1/settings/{section}` 逐个分区在线修改并热重载。
 - **目录、检测目标和模块**：检测什么、从哪里检测。按版本保存在数据库中，可在**服务监控**（`/workspace/monitors`）、**状态页**（`/workspace/status-pages`）、REST、MCP 或 `beacon config` 中修改。详见[检测一个服务](../guide/monitoring.md)。
 
 示例以[装在服务器上](install.md)里的参考部署为准。
@@ -34,7 +34,7 @@ Beacon 将所有运行配置和加密密钥保存在自身数据库中，不再�
 
 ## 让改动生效 {#applying-a-change}
 
-在**系统设置**、`PUT /api/v1/settings` 或 `update_settings` 中保存的修改立即热重载生效，无需重启容器：
+在**系统设置**、`PUT /api/v1/settings` 或 `PATCH /api/v1/settings/{section}` 中保存的修改立即热重载生效，无需重启容器：
 
 1. **打开 `/workspace/settings`**（以所有者账号登录），或先调用 `GET /api/v1/settings` 读取当前版本号。
 2. **修改通知渠道、路由规则或唤醒钩子**并保存。Beacon 会核对 `if_version` 并校验全部字段后再落盘。

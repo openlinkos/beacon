@@ -59,7 +59,7 @@ func person(t *testing.T, db *store.Store, name, role string) store.Principal {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, _, err := db.CreateAccountSession(a, 800*24*time.Hour)
+	session, _, err := db.CreateAccountSession(a, 800*24*time.Hour, store.SessionInfo{})
 	if err != nil {
 		t.Fatal(err)
 	}

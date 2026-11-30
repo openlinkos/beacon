@@ -8,8 +8,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/bridge"
-	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/status"
 	"github.com/openlinkos/beacon/internal/store"
@@ -32,12 +32,15 @@ type Option func(*options)
 
 type options struct {
 	config          *configdb.Service
-	settings        *config.Manager
 	vault           *vault.Service
 	vaultConfigured bool
 	status          *status.Service
 	metadata        func(*http.Request) string
+	me              func(store.Principal) api.Me
 }
+
+// WithMe gives whoami the view GET /api/v1/me gives (api.Server.MeOf).
+func WithMe(fn func(store.Principal) api.Me) Option { return func(o *options) { o.me = fn } }
 
 // WithResourceMetadata names, for a request, the protected resource metadata (RFC 9728) that a 401
 // points to, so that an MCP client can find where to sign in (package oauth).

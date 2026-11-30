@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d7214af5
+sourceHash: sha256-12e1a31b
 ---
 
 # Webhook {#webhooks}
@@ -123,7 +123,7 @@ func Genuine(secret, body []byte, signature string) bool {
 
 ## 回报执行情况 {#report-execution}
 
-接收端观测到程序开始或结束时，可调用 `PUT /api/v1/alerts/{id}/agent-runs/{delivery}` 或 `report_agent_run`。当前身份需要 `alerts:report`，且在发出投递和收到回报时都是钩子配置的 `reporter`。
+接收端观测到程序开始或结束时，可调用 `PUT /api/v1/alerts/{id}/agent-runs/{delivery}`。当前身份需要 `alerts:report`，且在发出投递和收到回报时都是钩子配置的 `reporter`。
 
 `status` 可用 `running`、`succeeded`、`failed`、`timed_out` 或 `not_started`。`succeeded` 要带 `exit_code: 0`。`failed` 在已知非零退出码时带上它。其他状态省略退出码。重复提交相同的最终状态和退出码，或稍后提交 `running`，都会返回已有的最终结果。冲突的结果返回 `agent_run.conflict`。旧告警周期的投递回报会被拒绝。
 

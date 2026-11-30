@@ -63,6 +63,7 @@ People's own accounts and their agents ([Invite your team](../guide/people.md)).
 | `disable` NAME, `enable` NAME | | Stop or restore someone's sign-in |
 | `role` NAME ROLE | | Change the role; their sessions and agents follow at once |
 | `reset` NAME | | A one-time link to choose a new password; their console sign-ins and their agents' OAuth sign-ins end then, and their agents' tokens keep working unless revoked |
+| `two-factor-reset` NAME | | Take two-factor sign-in off the account of someone who lost their authenticator and recovery codes; their console sessions end, and they set it up again at their next sign-in when the owner requires it |
 | `machines` NAME LIST | | The critical machines a person who is not an owner reaches, beside every machine that is not critical. LIST names machines, each with `@END` optionally; `none` takes them all away. A person's named machines do not end unless given an end |
 
 **`beacon agent`** — a person's agents:

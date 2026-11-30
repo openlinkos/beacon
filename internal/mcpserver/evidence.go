@@ -6,7 +6,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/openlinkos/beacon/internal/bridge"
-	"github.com/openlinkos/beacon/internal/store"
 )
 
 // The tools for working an alert: its evidence in one call, its timeline, a note on it, and the change
@@ -118,38 +117,5 @@ func addEvidenceTools(s *mcp.Server, b *bridge.Bridge) {
 			}
 			g, err := b.AddNote(ctx, in.ID, who, in.Text)
 			return nil, g, err
-		})
-
-	registerTool(s, &mcp.Tool{Name: "check_drill_hook", Title: "Check first-drill hook configuration", Annotations: read,
-		Description: "Check the named hook's loaded signing configuration, firing filters and critical chat route. Requires alerts:report and the hook's assigned reporter. This sends no delivery.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
-		Name string `json:"name" jsonschema:"the named first-drill hook"`
-	}) (*mcp.CallToolResult, bridge.DrillHookCheck, error) {
-		who, err := need(ctx, bridge.AgentRunScope)
-		if err != nil {
-			return nil, bridge.DrillHookCheck{}, err
-		}
-		out, err := b.CheckDrillHook(in.Name, who)
-		return nil, out, err
-	})
-
-	type agentRunIn struct {
-		ID       string `json:"id" jsonschema:"alert group id"`
-		Delivery string `json:"delivery" jsonschema:"delivery id from the signed wake"`
-		Status   string `json:"status" jsonschema:"running, succeeded, failed, timed_out or not_started"`
-		ExitCode *int   `json:"exit_code,omitempty" jsonschema:"exit status from 0 to 255, when known"`
-	}
-	registerTool(s, &mcp.Tool{Name: "report_agent_run", Title: "Report an on-call programme's execution",
-		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), IdempotentHint: true, OpenWorldHint: t(false)},
-		Description: "Report the start or outcome of the programme for a hook delivery where this credential is the configured reporter. " +
-			"A retained delivery stays with its original incident and reporter after the group fires again. " +
-			"Requires alerts:report. Record the actual observed status and exit code only. This leaves ownership, escalation and recovery to their existing controls."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in agentRunIn) (*mcp.CallToolResult, store.AgentRun, error) {
-			who, err := need(ctx, bridge.AgentRunScope)
-			if err != nil {
-				return nil, store.AgentRun{}, err
-			}
-			run, err := b.ReportAgentRun(ctx, in.ID, in.Delivery, who, bridge.AgentRunInput{Status: in.Status, ExitCode: in.ExitCode})
-			return nil, run, err
 		})
 }

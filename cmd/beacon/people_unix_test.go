@@ -106,6 +106,12 @@ func TestPeopleCommands(t *testing.T) {
 	if code, out, _ := cli("user", "reset", "alice"); code != 0 || !strings.HasPrefix(out, "https://status.example.com/console/reset?code=") {
 		t.Errorf("reset: %d %s", code, out)
 	}
+	if code, _, errOut := cli("user", "two-factor-reset", "alice"); code != 1 || !strings.Contains(errOut, "not set up") {
+		t.Errorf("resetting a second factor alice does not have: %d %s", code, errOut)
+	}
+	if code, _, errOut := cli("user", "two-factor-reset", "nobody"); code != 1 || !strings.Contains(errOut, "no account") {
+		t.Errorf("resetting nobody's second factor: %d %s", code, errOut)
+	}
 
 	code, out, errOut = cli("agent", "add", "ci-bot", "-owner", "alice", "-preset", "oncall", "-machines", "edge-1", "-expires", "90d")
 	secret := strings.TrimSpace(out)

@@ -19,8 +19,11 @@ func (s *Server) APISession(r *http.Request) (api.ConsoleSession, bool) {
 	if v == nil {
 		return api.ConsoleSession{}, false
 	}
-	// The principal carries the session it came with, so that the vault can recheck it in its own transaction.
-	return api.ConsoleSession{Principal: v.Principal.InConsoleSession(v.ID), CSRF: v.Session.CSRF, Expires: v.Session.Expires}, true
+	p := v.Principal
+	if v.person() {
+		p = p.InConsoleSession(v.ID) // which session: recent sign-in (api.Auth.Recent) is the session's
+	}
+	return api.ConsoleSession{Principal: p, CSRF: v.Session.CSRF, Expires: v.Session.Expires}, true
 }
 
 // Language is the language the console shows the request's browser.

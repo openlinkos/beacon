@@ -52,184 +52,6 @@ func (s *Server) probeReasonText(reason string) string {
 	}
 }
 
-// auditActionText maps raw audit action identifiers to rigorous, localized operational terms.
-func (s *Server) auditActionText(action string) string {
-	switch action {
-	case "ack":
-		return s.t("Acknowledge alert")
-	case "silence":
-		return s.t("Silence alert")
-	case "expire_silence":
-		return s.t("End silence")
-	case "note", "add_note":
-		return s.t("Add alert note")
-	case "probe_now":
-		return s.t("On-demand probe")
-	case "console_sign_in":
-		return s.t("Console sign-in")
-	case "setup":
-		return s.t("Initialise owner account")
-	case "setup_link":
-		return s.t("Create setup link")
-	case "user_join":
-		return s.t("Account joined")
-	case "user_invite":
-		return s.t("Invite member")
-	case "user_invite_withdraw":
-		return s.t("Withdraw invitation")
-	case "user_reset":
-		return s.t("Password reset")
-	case "user_reset_link":
-		return s.t("Create reset link")
-	case "user_reset_withdraw":
-		return s.t("Withdraw reset link")
-	case "user_role":
-		return s.t("Change member role")
-	case "user_update":
-		return s.t("Update member")
-	case "user_machines":
-		return s.t("Update member machine scope")
-	case "user_enable":
-		return s.t("Enable member")
-	case "user_disable":
-		return s.t("Disable member")
-	case "user_password":
-		return s.t("Change password")
-	case "user_profile":
-		return s.t("Update profile")
-	case "agent_create":
-		return s.t("Create agent")
-	case "agent_update":
-		return s.t("Update agent")
-	case "agent_delete":
-		return s.t("Delete agent")
-	case "agent_token":
-		return s.t("Issue agent token")
-	case "oauth_allow":
-		return s.t("Authorize OAuth client")
-	case "oauth_deny":
-		return s.t("Deny OAuth client")
-	case "oauth_revoke":
-		return s.t("Revoke OAuth grant")
-	case "oauth_token_revoke":
-		return s.t("Revoke OAuth token")
-	case "oauth_replay":
-		return s.t("OAuth token replay blocked")
-	case "ssh_key_add":
-		return s.t("Add SSH key")
-	case "ssh_key_remove":
-		return s.t("Remove SSH key")
-	case "token_ssh_key_add":
-		return s.t("Add token SSH key")
-	case "token_ssh_key_remove":
-		return s.t("Remove token SSH key")
-	case "token_machines":
-		return s.t("Update token machine scope")
-	case "token_renew":
-		return s.t("Renew token")
-	case "token_claim":
-		return s.t("Convert token to agent")
-	case "revoke_token":
-		return s.t("Revoke token")
-	case "create_token":
-		return s.t("Create token")
-	case "enroll":
-		return s.t("Issue reporting token")
-	case "enroll_rotate":
-		return s.t("Rotate reporting token")
-	case "machine_add":
-		return s.t("Add machine")
-	case "machine_update":
-		return s.t("Update machine")
-	case "machine_restore":
-		return s.t("Restore machine settings")
-	case "machine_remove":
-		return s.t("Remove machine")
-	case "machine_connector":
-		return s.t("Update connector key")
-	case "machine_ssh_check":
-		return s.t("Check machine SSH")
-	case "machine_host_key":
-		return s.t("Pin machine host key")
-	case "machine_host_key_refused":
-		return s.t("Machine host key mismatch")
-	case "machine_access_critical":
-		return s.t("Grant critical machine access")
-	case "machine_access_end":
-		return s.t("End machine access")
-	case "machine_access_migrate":
-		return s.t("Migrate machine access")
-	case "ssh_pause":
-		return s.t("Pause agent access")
-	case "ssh_resume":
-		return s.t("Resume agent access")
-	case "ssh_exec":
-		return s.t("Run SSH command")
-	case "ssh_exec_refused":
-		return s.t("Refuse SSH command")
-	case "ssh_refused":
-		return s.t("Refuse SSH connection")
-	case "ssh_subsystem":
-		return s.t("Open SSH subsystem")
-	case "maintenance_schedule", "maintenance":
-		return s.t("Schedule maintenance")
-	case "maintenance_end", "end_maintenance":
-		return s.t("End maintenance")
-	case "share_create", "create_page_link":
-		return s.t("Create share link")
-	case "share_revoke", "revoke_page_links":
-		return s.t("Revoke share links")
-	case "config_import", "import":
-		return s.t("Import monitoring configuration")
-	case "config_put", "put":
-		return s.t("Update monitoring configuration")
-	case "config_delete", "delete":
-		return s.t("Delete monitoring configuration")
-	case "config_revert", "revert":
-		return s.t("Revert monitoring configuration")
-	case "update_settings", "settings.update":
-		return s.t("Update system settings")
-	case "rotate_rules_token", "settings.rotate_rules_token":
-		return s.t("Rotate rule engine token")
-	case "credential.create":
-		return s.t("Create credential")
-	case "credential.update":
-		return s.t("Update credential")
-	case "credential.rotate":
-		return s.t("Rotate credential secret")
-	case "credential.delete":
-		return s.t("Delete credential")
-	case "credential.grant":
-		return s.t("Grant credential to agent")
-	case "credential.revoke":
-		return s.t("Revoke credential grant")
-	case "credential.use", "secrets_item_use":
-		return s.t("Use credential")
-	case "credential.reveal":
-		return s.t("Reveal credential")
-	case "credential.read":
-		return s.t("Agent read credential")
-	case "report_agent_run":
-		return s.t("Report agent execution")
-	case "wake_agent":
-		return s.t("Wake an agent")
-	case "notify_people":
-		return s.t("Send alert notification")
-	case "pushover_cancel":
-		return s.t("Cancel Pushover emergency")
-	case "migrate":
-		return s.t("Migrate database")
-	case "drill":
-		return s.t("Drill")
-	case "drill_start":
-		return s.t("Start alert drill")
-	case "drill_stop":
-		return s.t("Stop alert drill")
-	default:
-		return action
-	}
-}
-
 // auditDetailText says an audit detail in words, with its UTC times in the console's time zone and format.
 func (s *Server) auditDetailText(detail string) string {
 	return s.localTimes(s.auditDetailWords(detail))
@@ -379,15 +201,6 @@ func (s *Server) localizeCapabilities(caps api.Capabilities) api.Capabilities {
 		case "verify_recovery":
 			pr.Title = s.t("Verify service recovery")
 			pr.Description = s.t("Run multi-location on-demand checks bound to the incident episode and record verification notes.")
-		case "fleet_health":
-			pr.Title = s.t("Fleet health review")
-			pr.Description = s.t("Review active alerts, probe locations, enrolled machines, silences, maintenance and recent changes.")
-		case "shift_handover":
-			pr.Title = s.t("Shift handover summary")
-			pr.Description = s.t("Summarise active alerts, recent episodes, machine sessions, changes and upcoming maintenance.")
-		case "onboard_monitor":
-			pr.Title = s.t("Onboard HTTP monitor")
-			pr.Description = s.t("Add or update an HTTP monitor with version locking and verify via on-demand probing.")
 		}
 	}
 	return caps
@@ -423,8 +236,6 @@ func (s *Server) toolSummaryText(tool, fallback string) string {
 		return s.t("Silence a firing alert group for up to 24 hours with a reason.")
 	case "expire_silence":
 		return s.t("End an active silence immediately.")
-	case "check_drill_hook":
-		return s.t("Verify a named wake hook's signing secret, filters and critical chat route.")
 	case "report_agent_run":
 		return s.t("Report execution state and exit code for an assigned on-call wake delivery.")
 	case "probe_now":
@@ -487,50 +298,10 @@ func (s *Server) toolSummaryText(tool, fallback string) string {
 		return s.t("Schedule a maintenance window and silence affected services.")
 	case "end_maintenance":
 		return s.t("End an active maintenance window or cancel a scheduled one.")
-	case "describe_capabilities":
-		return s.t("Describe what Beacon offers and which of it the caller may use.")
 	case "whoami":
 		return s.t("Inspect caller identity, owner, preset, effective scopes, machines and credential expiry.")
-	case "renew_token":
-		return s.t("Renew your token for a new secret; the old one keeps working for 10 minutes.")
 	case "revoke_token":
 		return s.t("Revoke an agent or SSH token within your access bounds.")
-	case "enroll_node":
-		return s.t("Issue or rotate the write credential of a probe location, a host or a heartbeat, or the rule engine's token.")
-	case "list_agents":
-		return s.t("List the agents you own or manage.")
-	case "get_agent":
-		return s.t("Read one agent's permissions, machine access, tokens, OAuth sign-ins and SSH keys.")
-	case "create_agent":
-		return s.t("Make an agent within its owner's role and your own access.")
-	case "update_agent":
-		return s.t("Change an agent's preset, custom permissions or machine access.")
-	case "delete_agent":
-		return s.t("Delete an agent and end all its tokens, sign-ins and keys at once.")
-	case "list_ssh_keys":
-		return s.t("List your registered SSH public keys.")
-	case "add_ssh_key":
-		return s.t("Register an SSH public key for native ssh, scp, sftp and rsync.")
-	case "remove_ssh_key":
-		return s.t("Remove an SSH public key by fingerprint.")
-	case "list_users":
-		return s.t("List member accounts, pending invitations and reset links.")
-	case "invite_user":
-		return s.t("Create a 24-hour invitation link for a new member.")
-	case "withdraw_link":
-		return s.t("Withdraw a pending invitation or password reset link.")
-	case "list_audit":
-		return s.t("Query the hash-chained audit log of recorded operations.")
-	case "get_settings":
-		return s.t("Read runtime system settings and configured secret status.")
-	case "update_settings":
-		return s.t("Validate, save and hot-reload runtime system settings and secrets.")
-	case "rotate_rules_token":
-		return s.t("Rotate the rule engine's token.")
-	case "create_share_link":
-		return s.t("Create a revocable view-only share link for an alert or session.")
-	case "revoke_share_links":
-		return s.t("Revoke outstanding share links for an alert or session.")
 	case "list_secrets":
 		return s.t("List the vault items granted to the caller, without their secrets.")
 	case "use_secret":
@@ -581,12 +352,6 @@ func (s *Server) unavailableReasonText(reason string) string {
 		return s.t("Share links are unavailable")
 	case "agent SSH access is currently paused":
 		return s.t("Agent SSH access is paused")
-	case "requires a person account or standalone administration credential, not a delegated agent":
-		return s.t("Not available to agents")
-	case "delegated agents cannot manage agent identities":
-		return s.t("Agents cannot manage agents")
-	case "requires a person account or a standalone credential with accounts:write":
-		return s.t("Requires a member account or accounts:write")
 	case "requires a person signed in, or beacon on the host":
 		return s.t("Requires a signed-in member")
 	default:
@@ -597,75 +362,63 @@ func (s *Server) unavailableReasonText(reason string) string {
 func (s *Server) workspaceLabelsMap() map[string]string {
 	return map[string]string{
 		// Shell & Navigation
-		"overview":        s.t("Overview"),
-		"alerts":          s.t("Alerts"),
-		"incidents":       s.t("Incident history"),
-		"silencesNav":     s.t("Silences"),
-		"monitors":        s.t("Monitors"),
-		"locations":       s.t("Probe locations"),
-		"statusPages":     s.t("Status pages"),
-		"maintenance":     s.t("Maintenance"),
-		"machines":        s.t("Machines"),
-		"sessions":        s.t("Sessions"),
-		"sshKeys":         s.t("SSH keys"),
-		"members":         s.t("People"),
-		"agents":          s.t("Agents"),
-		"tokens":          s.t("Tokens"),
-		"mcp":             s.t("MCP"),
-		"api":             s.t("API"),
-		"audit":           s.t("Audit log"),
-		"changesNav":      s.t("Changes"),
-		"settings":        s.t("Settings"),
-		"myAccount":       s.t("My account"),
-		"docs":            s.t("Documentation"),
-		"publicHome":      s.homeLabel(),
-		"menu":            s.t("Menu"),
-		"signOut":         s.t("Sign out"),
-		"skip":            s.t("Skip to content"),
-		"search":          s.t("Search"),
-		"quickJump":       s.t("Quick jump"),
-		"jumpPlaceholder": s.t("Search pages, machines or tools…"),
-		"noJumpResults":   s.t("No matching items"),
-		"theme":           s.t("Theme"),
-		"themeLight":      s.t("Light"),
-		"themeDark":       s.t("Dark"),
-		"themeSystem":     s.t("System"),
-		"langSwitch":      s.t("EN / ZH"),
-		"sshPausedBanner": s.t("Agent SSH access is paused"),
-		"loading":         s.t("Loading…"),
-		"loadError":       s.t("Failed to load data"),
-		"saved":           s.t("Saved"),
-		"copied":          s.t("Copied"),
-		"copy":            s.t("Copy"),
-		"save":            s.t("Save"),
-		"cancel":          s.t("Cancel"),
-		"create":          s.t("Create"),
-		"add":             s.t("Add"),
-		"edit":            s.t("Edit"),
-		"delete":          s.t("Delete"),
-		"remove":          s.t("Remove"),
-		"close":           s.t("Close"),
-		"actions":         s.t("Actions"),
-		"status":          s.t("Status"),
-		"state":           s.t("State"),
-		"name":            s.t("Name"),
-		"kind":            s.t("Type"),
-		"note":            s.t("Note"),
-		"time":            s.t("Time"),
-		"since":           s.t("Since"),
-		"expires":         s.t("Expires"),
-		"created":         s.t("Created"),
-		"version":         s.t("Version"),
-		"none":            s.t("None"),
-		"yes":             s.t("Yes"),
-		"no":              s.t("No"),
-		"all":             s.t("All"),
-		"filters":         s.t("Filters"),
-		"clearFilters":    s.t("Clear"),
-		"prev":            s.t("Previous"),
-		"next":            s.t("Next"),
-		"noMatches":       s.t("No matching records"),
-		"failed":          s.t("Request failed"),
+		"overview":     s.t("Overview"),
+		"alerts":       s.t("Alerts"),
+		"incidents":    s.t("Incident history"),
+		"silencesNav":  s.t("Silences"),
+		"monitors":     s.t("Monitors"),
+		"locations":    s.t("Probe locations"),
+		"statusPages":  s.t("Status pages"),
+		"maintenance":  s.t("Maintenance"),
+		"machines":     s.t("Machines"),
+		"sessions":     s.t("Sessions"),
+		"members":      s.t("People"),
+		"agents":       s.t("Agents"),
+		"tokens":       s.t("Tokens"),
+		"mcp":          s.t("MCP"),
+		"api":          s.t("API"),
+		"audit":        s.t("Audit log"),
+		"changesNav":   s.t("Changes"),
+		"settings":     s.t("Settings"),
+		"docs":         s.t("Documentation"),
+		"menu":         s.t("Menu"),
+		"skip":         s.t("Skip to content"),
+		"search":       s.t("Search"),
+		"theme":        s.t("Theme"),
+		"loading":      s.t("Loading…"),
+		"loadError":    s.t("Failed to load data"),
+		"saved":        s.t("Saved"),
+		"copied":       s.t("Copied"),
+		"copy":         s.t("Copy"),
+		"save":         s.t("Save"),
+		"cancel":       s.t("Cancel"),
+		"create":       s.t("Create"),
+		"add":          s.t("Add"),
+		"edit":         s.t("Edit"),
+		"delete":       s.t("Delete"),
+		"remove":       s.t("Remove"),
+		"close":        s.t("Close"),
+		"actions":      s.t("Actions"),
+		"status":       s.t("Status"),
+		"state":        s.t("State"),
+		"name":         s.t("Name"),
+		"kind":         s.t("Type"),
+		"note":         s.t("Note"),
+		"time":         s.t("Time"),
+		"since":        s.t("Since"),
+		"expires":      s.t("Expires"),
+		"created":      s.t("Created"),
+		"version":      s.t("Version"),
+		"none":         s.t("None"),
+		"yes":          s.t("Yes"),
+		"no":           s.t("No"),
+		"all":          s.t("All"),
+		"filters":      s.t("Filters"),
+		"clearFilters": s.t("Clear"),
+		"prev":         s.t("Previous"),
+		"next":         s.t("Next"),
+		"noMatches":    s.t("No matching records"),
+		"failed":       s.t("Request failed"),
 		// Overview
 		"calm":       s.t("All systems operational"),
 		"noSessions": s.t("No recorded sessions"),
@@ -709,38 +462,22 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"startsAt":   s.t("Starts"),
 		"endsAt":     s.t("Ends"),
 		// Machines, Web Terminal, Sessions & SSH Keys
-		"addMachine":         s.t("Add machine"),
-		"checkSsh":           s.t("Check SSH"),
-		"address":            s.t("Address"),
-		"osUser":             s.t("OS account"),
-		"hostKey":            s.t("Host key"),
-		"connectorKey":       s.t("Connector public key"),
-		"repinHostKey":       s.t("Re-pin the host key"),
-		"replay":             s.t("Replay"),
-		"transcript":         s.t("Transcript"),
-		"terminalConnected":  s.t("Connected"),
-		"terminalClosed":     s.t("Disconnected"),
-		"terminalReconnect":  s.t("Reconnect"),
-		"terminalFullscreen": s.t("Full screen"),
-		"exitFullscreen":     s.t("Exit full screen"),
-		"addSshKey":          s.t("Add SSH key"),
-		"publicKey":          s.t("Public key"),
-		"fingerprint":        s.t("Fingerprint"),
+		"addMachine":   s.t("Add machine"),
+		"checkSsh":     s.t("Check SSH"),
+		"address":      s.t("Address"),
+		"osUser":       s.t("OS account"),
+		"hostKey":      s.t("Host key"),
+		"connectorKey": s.t("Connector public key"),
+		"repinHostKey": s.t("Re-pin the host key"),
+		"replay":       s.t("Replay"),
+		"transcript":   s.t("Transcript"),
+		"addSshKey":    s.t("Add SSH key"),
+		"fingerprint":  s.t("Fingerprint"),
 		// People, agents, tokens and connecting
-		"createAgent":       s.t("Create agent"),
 		"role":              s.t("Role"),
 		"owner":             s.t("Owner"),
 		"issueToken":        s.t("Issue token"),
-		"resetPassword":     s.t("Reset password"),
-		"withdraw":          s.t("Withdraw"),
-		"revoke":            s.t("Revoke"),
 		"username":          s.t("Username"),
-		"displayName":       s.t("Display name"),
-		"currentPassword":   s.t("Current password"),
-		"newPassword":       s.t("New password"),
-		"confirmPassword":   s.t("Confirm password"),
-		"changePassword":    s.t("Update password"),
-		"mcpHub":            s.t("Connect an agent"),
 		"tools":             s.t("Tools"),
 		"availableOnly":     s.t("Available to me"),
 		"openApiSpec":       s.t("OpenAPI document"),
@@ -782,9 +519,6 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"command":            s.t("Command"),
 		"startedAt":          s.t("Started"),
 		"endedAt":            s.t("Ended"),
-		"customScopes":       s.t("Custom scopes"),
-		"feishuOpenId":       s.t("Feishu Open ID"),
-		"passwordMismatch":   s.t("New passwords do not match"),
 		"timezone":           s.t("Timezone"),
 		"trustedProxies":     s.t("Trusted reverse proxies (CIDR, one per line)"),
 		"sshPublicAddress":   s.t("Public SSH address (host:port)"),
@@ -854,59 +588,26 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"min24Chars":         s.t("At least 24 characters"),
 
 		// access and connect
-		"inviteMember":       s.t("Invite a person"),
-		"inviteHelp":         s.t("The link works once, within 24 hours. Send it to the person yourself."),
-		"inviteLink":         s.t("Invitation link"),
-		"resetLink":          s.t("Password reset link"),
-		"shownOnce":          s.t("Shown only this once; Beacon keeps only a hash of it."),
-		"pendingLinks":       s.t("Pending links"),
-		"linkFor":            s.t("For"),
-		"createdBy":          s.t("Made by"),
-		"lastSignIn":         s.t("Last sign-in"),
-		"disabled":           s.t("Disabled"),
-		"disableThisAccount": s.t("Disable this account"),
-		"noAgents":           s.t("No agents yet. An agent acts for one person and never does more than that person's role allows."),
-		"agentName":          s.t("Agent name"),
-		"agentNameHint":      s.t("2 to 40 lower-case letters, digits, dots, dashes and underscores; the audit log names it with you, as you / name."),
-		"tokenExpiresAfter":  s.t("Token expires after"),
-		"machineAccess":      s.t("Machine access"),
-		"allMachines":        s.t("All machines except core ones, including ones added later"),
-		"noMachineOptions":   s.t("There are no machines available to select."),
-		"lastActive":         s.t("Last active"),
-		"inAuditLog":         s.t("In the audit log"),
-		"renewed":            s.t("Renewed"),
-		"expired":            s.t("Expired"),
-		"newToken":           s.t("New token"),
-		"agentNoTokens":      s.t("No tokens. A script or a CI job needs one; Claude Code and Codex sign in instead."),
-		"oauthSignIns":       s.t("OAuth sign-ins"),
-		"oauthHelp":          s.t("Add Beacon to the client, then sign in from it: your browser opens here and you allow it as one of your agents. No token to copy."),
-		"client":             s.t("Client"),
-		"allowed":            s.t("Allowed"),
-		"lastUsed":           s.t("Last used"),
-		"added":              s.t("Added"),
-		"agentNoKeys":        s.t("No SSH keys. With one, the agent uses its own ssh, scp and rsync."),
-		"publicKeyHint":      s.t("An authorized_keys line, such as the content of ~/.ssh/id_ed25519.pub; never a private key."),
-		"sshConfigFor":       s.t("For its own ssh, scp and rsync"),
-		"deleteAgentHint":    s.t("Deleting ends every token, OAuth sign-in and key of the agent at once; what it did stays on record."),
-		"purpose":            s.t("Purpose"),
-		"convertToAgent":     s.t("Convert to agent"),
-		"convertHelp":        s.t("The token becomes an agent of the person you choose. It keeps its secret and expiry; from then on that person's role limits what it may do."),
-		"enrolmentNote":      s.t("The reporting tokens of probe locations and heartbeats are on their pages:"),
-		"accountSshKeysHelp": s.t("For ssh, scp and rsync to machines through Beacon."),
-		"accountAgentsHelp":  s.t("Agents act for you and never do more than your role allows."),
-		"connectClient":      s.t("Connect a client"),
-		"otherClients":       s.t("Other MCP clients"),
-		"mcpTokenHint":       s.t("A program that cannot sign in sends an agent's token in the Authorization header instead; each agent's tokens are on its page."),
-		"notForYou":          s.t("Not available"),
-		"prompts":            s.t("Prompts"),
-		"baseUrl":            s.t("Base URL"),
-		"example":            s.t("Example"),
-		"apiAuthHint":        s.t("Every request sends a token in the Authorization header. An agent's token is on its page; other tokens are on the Tokens page:"),
-		"apiErrorsHint":      s.t("Errors come back as JSON with a message and a stable code; the codes are listed in the OpenAPI document."),
-		"endpoints":          s.t("Endpoints"),
-		"profile":            s.t("Profile"),
-		"preset":             s.t("Permissions"),
-		"namedMachines":      s.t("Selected machines"),
+		"createdBy":     s.t("Made by"),
+		"disabled":      s.t("Disabled"),
+		"renewed":       s.t("Renewed"),
+		"expired":       s.t("Expired"),
+		"newToken":      s.t("New token"),
+		"oauthHelp":     s.t("Add Beacon to the client, then sign in from it: your browser opens here and you allow it as one of your agents. No token to copy."),
+		"client":        s.t("Client"),
+		"added":         s.t("Added"),
+		"connectClient": s.t("Connect a client"),
+		"otherClients":  s.t("Other MCP clients"),
+		"mcpTokenHint":  s.t("A program that cannot sign in sends an agent's token in the Authorization header instead; each agent's tokens are on its page."),
+		"notForYou":     s.t("Not available"),
+		"prompts":       s.t("Prompts"),
+		"baseUrl":       s.t("Base URL"),
+		"example":       s.t("Example"),
+		"apiAuthHint":   s.t("Every request sends a token in the Authorization header. An agent's token is on its page; other tokens are on the Tokens page:"),
+		"apiErrorsHint": s.t("Errors come back as JSON with a message and a stable code; the codes are listed in the OpenAPI document."),
+		"endpoints":     s.t("Endpoints"),
+		"profile":       s.t("Profile"),
+		"preset":        s.t("Permissions"),
 
 		// monitoring
 		"noFiringAlerts":            s.t("No firing alerts"),
@@ -1011,7 +712,6 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"latestChanges":             s.t("Recent changes"),
 
 		// machines and administration
-		"breadcrumb":              s.t("Breadcrumb"),
 		"machine":                 s.t("Machine"),
 		"browserTerminal":         s.t("Browser terminal"),
 		"criticalMark":            s.t("core"),
@@ -1045,13 +745,9 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"viaWord":                 s.t("Via"),
 		"recording":               s.t("Recording"),
 		"downloadRecording":       s.t("Download recording"),
-		"thisSession":             s.t("This session"),
-		"terminalConnecting":      s.t("Connecting…"),
-		"personalKeysEmpty":       s.t("No SSH keys of yours yet. With one, your own ssh, scp and rsync reach machines through Beacon."),
 		"trustBeaconLocal":        s.t("Make your ssh trust Beacon"),
 		"trustBeaconMachines":     s.t("Make machines trust Beacon"),
 		"trustBeaconMachinesHelp": s.t("A machine's sshd accepts Beacon's 5-minute certificates once it trusts this key (TrustedUserCAKeys). The script on each machine's page sets this up."),
-		"auditEmpty":              s.t("Nothing recorded yet. Every change a person or an agent makes is recorded here."),
 		"source":                  s.t("Source"),
 		"changesEmpty":            s.t("No deploy changes yet. CI and Flux send them to Beacon, and each alert shows the changes made around it."),
 		"whatChanged":             s.t("What changed"),
@@ -1087,7 +783,6 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"criticalMachineCol":      s.t("Core machine"),
 		"pausedNote":              s.t("New sessions are refused until a person resumes access."),
 		"actorCommandLine":        s.t("%s (command line)", "{name}"),
-		"localSshConfigHelp":      s.t("Save it as %s; then ssh -F %s beacon-<machine> signs you in through Beacon.", "{path}", "{path}"),
 		"versionN":                s.t("Version %s", "{n}"),
 		"trustBeaconLocalHelp":    s.t("Beacon answers ssh at %s. Add this line to ~/.ssh/known_hosts and your ssh knows it is Beacon.", "{address}"),
 		"versionChanges":          s.t("What version %s changed", "{n}"),
@@ -1101,43 +796,7 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		// round 2: access, interfaces and public pages
 		// round 2: machines, administration and shell
 		// round 2: monitoring
-		"signsInWith":                 s.t("Signs in with"),
-		"howConnects":                 s.t("How does it connect?"),
-		"connectBrowser":              s.t("Claude Code, Codex and similar"),
-		"connectBrowserHelp":          s.t("Signs in through the browser, no token"),
-		"connectToken":                s.t("A script or CI job"),
-		"connectTokenHelp":            s.t("Needs a token"),
-		"agentOauthHelp":              s.t("Add Beacon to the client, then sign in from it. When your browser opens here, enter %s as the agent's name and the client signs in as this agent; there is no token to copy.", "{name}"),
 		"mcpAgentsNote":               s.t("Each client you connect signs in as one of your agents: a new one, or the one whose name you enter in the browser. You can see them and revoke their sign-ins here:"),
-		"personNoAgents":              s.t("No agents yet."),
-		"serviceTokens":               s.t("Service tokens"),
-		"serviceTokensHelp":           s.t("Other systems use these to send alerts, read metrics or report changes. The console does not make them; they are made and revoked at the host's command line."),
-		"makeServiceToken":            s.t("Make one at the command line"),
-		"noServiceTokens":             s.t("No service tokens yet."),
-		"tokensWithoutAgent":          s.t("Tokens without an agent"),
-		"tokensWithoutAgentBanner":    s.t("No role limits these tokens; convert each to an agent of a person."),
-		"revokeFromCli":               s.t("Revoke from the command line"),
-		"agentTokensNote":             s.t("An agent's tokens are on its page:"),
-		"accountSshKeysOff":           s.t("Adding a key needs the SSH channel switched on and a role that reaches machines."),
-		"grantFor":                    s.t("For how long"),
-		"revokeTokenTitle":            s.t("Revoke token %s?", "{name}"),
-		"revokeTokenConsequence":      s.t("The token stops working at once; programs using it get 401."),
-		"revokeGrantTitle":            s.t("Revoke the OAuth sign-in of %s?", "{name}"),
-		"revokeGrantConsequence":      s.t("The client is signed out at once and has to sign in again to act as this agent."),
-		"withdrawInviteTitle":         s.t("Withdraw the invitation?"),
-		"withdrawInviteConsequence":   s.t("The link stops working at once; whoever has it can no longer join."),
-		"withdrawResetTitle":          s.t("Withdraw the reset link?"),
-		"withdrawResetConsequence":    s.t("The link stops working at once; the password stays as it is."),
-		"removeKeyTitle":              s.t("Remove SSH key %s?", "{name}"),
-		"removeOwnKeyConsequence":     s.t("Your ssh, scp and rsync with this key no longer reach machines through Beacon."),
-		"removeAgentKeyConsequence":   s.t("The agent's ssh, scp and rsync with this key no longer reach machines through Beacon."),
-		"deleteAgentTitle":            s.t("Delete agent %s?", "{name}"),
-		"createdBySetup":              s.t("Through the setup link"),
-		"invitedBy":                   s.t("Invited by %s", "{name}"),
-		"myLanguage":                  s.t("My language"),
-		"notFoundTitle":               s.t("Page not found"),
-		"notFoundText":                s.t("There is no page at this address. It may be an old link, or mistyped."),
-		"goToOverview":                s.t("Go to the overview"),
 		"agentAccessOn":               s.t("Agent access to machines: normal"),
 		"agentAccessOff":              s.t("Agent access to machines: paused"),
 		"pauseAction":                 s.t("Pause"),
@@ -1150,7 +809,6 @@ func (s *Server) workspaceLabelsMap() map[string]string {
 		"confirmRepinText":            s.t("Beacon will trust whatever host key the machine presents now. Check the fingerprint on the machine first."),
 		"confirmRevokeSharesTitle":    s.t("Revoke the share links?"),
 		"confirmRevokeSharesText":     s.t("Everyone who has a link to this session loses access to it at once."),
-		"terminalFailed":              s.t("The browser terminal could not open a session on the machine"),
 		"deploysSection":              s.t("Deploys"),
 		"configVersionsSection":       s.t("Monitoring configuration versions"),
 		"confirmUndoTitle":            s.t("Undo the change made in version %s?", "{n}"),
