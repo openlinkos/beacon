@@ -514,6 +514,7 @@ func serve(args []string, stderr io.Writer) int {
 		CredentialsConfigured: !boot.HAEnabled,
 		DefaultWorkspace:      true,
 	}
+	apiSrv.Console = webSrv // the console calls the API with its session
 	if boot.GatewayListen != "" {
 		webSrv.Reporting = web.ReportingFrom(m)
 	}

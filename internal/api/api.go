@@ -1,5 +1,6 @@
 // Package api is the REST API under /api/v1. Reads and writes need a bearer token with the right
-// scope; the OpenAPI description is public. Errors are JSON {"error", "code"} with stable codes.
+// scope, or the console's signed-in session (session.go); the OpenAPI description is public. Errors are
+// JSON {"error", "code"} with stable codes.
 package api
 
 import (
@@ -41,7 +42,8 @@ type Server struct {
 	Settings              *config.Manager
 	Status                *status.Service // the public status pages (status.go); nil: none
 	Credentials           *secrets.Service
-	CredentialsConfigured bool // configured but temporarily unavailable when Credentials is nil
+	CredentialsConfigured bool    // configured but temporarily unavailable when Credentials is nil
+	Console               Console // the console's signed-in sessions (session.go); nil: bearer credentials only
 }
 
 // Register adds the API's routes to mux.
@@ -74,6 +76,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 
 	s.registerBastion(mux) // bastion.go: machines, rules, sessions, records, jobs, the pause switch
 	s.registerToken(mux)
+	s.registerMe(mux)
+	s.registerGroups(mux)
 	s.registerPeople(mux)
 	s.registerAgents(mux)
 	s.registerShareLinks(mux)
@@ -122,12 +126,13 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 // the scopes in "a|b"; h is given who it is, as the audit log names it.
 func (s *Server) with(scope string, h handler) http.Handler {
 	return s.withPrincipal(scope, func(w http.ResponseWriter, r *http.Request, p store.Principal) {
-		h(w, r, bridge.ActorOf(p, "api"))
+		h(w, r, bridge.ActorOf(p, viaOf(r)))
 	})
 }
 
 // withPrincipal is with for a handler that needs the principal itself (token.go); an empty scope admits
-// any credential.
+// any credential. A request without a bearer credential may come with the console's session instead
+// (session.go).
 func (s *Server) withPrincipal(scope string, h func(w http.ResponseWriter, r *http.Request, p store.Principal)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		lockedOut := func(d time.Duration) {
@@ -136,6 +141,10 @@ func (s *Server) withPrincipal(scope string, h func(w http.ResponseWriter, r *ht
 		}
 		secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok || secret == "" {
+			if cs, signedIn := s.consoleSession(r); signedIn {
+				s.serveSession(w, r, cs, scope, h)
+				return
+			}
 			if d, blocked := s.Auth.BlockedFor(r); blocked {
 				lockedOut(d)
 				return

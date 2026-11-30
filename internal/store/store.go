@@ -50,7 +50,7 @@ var Buckets = [][]byte{bucketGroups, bucketTokens, bucketMeta, bucketSilences, b
 	bucketSessions, bucketAccounts, bucketLinks, bucketAgents, bucketClients, bucketGrants,
 	bucketAccess, bucketChanges, bucketConfig, bucketConfigChanges, bucketConsole,
 	bucketIncidents, bucketMaintenance, bucketMachineRevisions, bucketOutcomes, bucketOutcomeDeliveries, bucketConsoleTargets, bucketSlackNotices, bucketPageLinkGenerations,
-	bucketRetired, bucketSettings,
+	bucketRetired, bucketSettings, bucketUserGroups,
 	bucketMachineGroups, bucketAccessRules, bucketCommandRules, bucketJobs}
 
 // ErrLocked means another process holds the database (the service is running).

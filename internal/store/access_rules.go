@@ -960,9 +960,17 @@ func everyoneRule(now time.Time) AccessRule {
 
 // ---- groups of people
 
-// memberGroups lists the groups of people username belongs to. Groups of people are the platform's;
-// until they exist a person belongs to none.
-func memberGroups(_ kv.Tx, _ string) []string { return nil }
+// memberGroups lists the groups of people (user_groups.go) username belongs to.
+func memberGroups(tx kv.Tx, username string) []string {
+	var out []string
+	tx.Range(bucketUserGroups, kv.Range{}, func(k, _ []byte) bool {
+		if g, ok := getUserGroup(tx, string(k)); ok && slices.Contains(g.Members, username) {
+			out = append(out, g.Name)
+		}
+		return true
+	})
+	return out
+}
 
 // groupExists reports whether a group of people called name exists.
-func groupExists(_ kv.Tx, name string) bool { return subjectRe.MatchString(name) }
+func groupExists(tx kv.Tx, name string) bool { return tx.Get(bucketUserGroups, []byte(name)) != nil }
