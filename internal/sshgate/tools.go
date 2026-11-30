@@ -48,34 +48,47 @@ func (f writerFunc) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// execute runs command on the machine as one recorded session and returns its transcript. Label is what
-// the record calls it (the command itself, or "read /etc/hosts" for a file tool). A command still
-// running at the timeout is sent SIGKILL and abandoned; its transcript has no exit status. So is one whose
-// access ends while it runs (the pause switch, a revocation, the machine changed, this instance lost the
-// channel), and one whose recording reaches its cap; both return an error saying so, with the session
+// run is one call of a tool on a machine: what the record calls it (Kind, Label: the command itself, or
+// "read /etc/hosts" for a file tool), the command, its stdin, how long it may run, the actions the access
+// rules must allow for it, and optionally where its output goes as it comes (a job's) and the job it is for.
+type run struct {
+	kind, label, command string
+	actions              []string
+	stdin                []byte
+	timeout              time.Duration
+	tap                  func(p []byte, stderr bool)
+	job                  string
+	risk                 string
+	started              func(session string)
+}
+
+// execute runs a tool's command on the machine (its User the account to sign in as) as one recorded
+// session and returns its transcript. A command still running at the timeout is sent SIGKILL and
+// abandoned; its transcript has no exit status. So is one whose access ends while it runs (the pause
+// switch, a revocation, a rule changed, the machine changed, this instance lost the channel), one someone
+// terminates, and one whose recording reaches its cap; each returns an error saying so, with the session
 // filed as far as it went.
-func (g *Gate) execute(ctx context.Context, who Actor, m store.Machine, kind, label, command string, stdin []byte,
-	timeout time.Duration) (Transcript, bool, error) {
+func (g *Gate) execute(ctx context.Context, who Actor, m store.Machine, x run) (Transcript, bool, error) {
 	if err := g.requireLeader(); err != nil {
 		return Transcript{}, false, err
 	}
 	conn := newID(g.now())
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, x.timeout)
 	defer cancel()
 	var ended atomic.Bool // closed by the channel: access ended, or the recording is full
 	stop := func() { ended.Store(true); cancel() }
-	untrack := g.track(stop, who, m.Name, &m)
+	untrack := g.track(stop, who, m.Name, &m, x.actions...)
 	defer untrack()
 	// Read access again now that it is tracked: a pause or a revocation that came after the caller's
 	// check closes it from here on, and one that came before is seen here. An edit's write, a call of
 	// its own, is checked again this way after its read.
-	if err := g.stillCheck(who, m); err != nil {
+	if err := g.stillCheck(who, m, x.actions...); err != nil {
 		return Transcript{}, false, err
 	}
 	cl, err := g.dial(ctx, m, who, conn)
 	if err != nil {
 		if ended.Load() {
-			return Transcript{}, false, g.endedError(who, m)
+			return Transcript{}, false, g.endedError(who, m, x.actions...)
 		}
 		return Transcript{}, false, err
 	}
@@ -85,26 +98,38 @@ func (g *Gate) execute(ctx context.Context, who Actor, m store.Machine, kind, la
 		return Transcript{}, false, fmt.Errorf("%w: %v", ErrUnreachable, err) //nolint:errorlint // one wrapped error is enough
 	}
 	s := g.newSession(who, m, conn+"-1")
+	s.rec.Job, s.rec.Risk = x.job, x.risk
 	s.stop = func(error) { stop() }
-	if err := s.start(kind, label); err != nil {
+	s.terminate = func() { stop() }
+	if err := s.start(x.kind, x.label); err != nil {
 		_ = sess.Close()
 		return Transcript{}, false, err
 	}
-	sess.Stdout = writerFunc(func(p []byte) error { return s.recorded(s.output(p, false)) })
-	sess.Stderr = writerFunc(func(p []byte) error { return s.recorded(s.output(p, true)) })
-	if stdin != nil {
-		sess.Stdin = recordedReader{bytes.NewReader(stdin), s.input}
+	if x.started != nil {
+		x.started(s.rec.ID)
+	}
+	out := func(p []byte, stderr bool) error {
+		err := s.recorded(s.output(p, stderr))
+		if err == nil && x.tap != nil {
+			x.tap(p, stderr)
+		}
+		return err
+	}
+	sess.Stdout = writerFunc(func(p []byte) error { return out(p, false) })
+	sess.Stderr = writerFunc(func(p []byte) error { return out(p, true) })
+	if x.stdin != nil {
+		sess.Stdin = recordedReader{bytes.NewReader(x.stdin), s.input}
 	}
 	if ctx.Err() != nil { // closed before it could start: nothing runs
 		_ = sess.Close()
 		s.finish(nil, false)
 		if ended.Load() {
-			return Transcript{}, false, g.endedError(who, m)
+			return Transcript{}, false, g.endedError(who, m, x.actions...)
 		}
 		return Transcript{}, false, ctx.Err()
 	}
 	done := make(chan error, 1)
-	go func() { done <- sess.Run(command) }()
+	go func() { done <- sess.Run(x.command) }()
 	timedOut := false
 	select {
 	case err = <-done:
@@ -132,8 +157,10 @@ func (g *Gate) execute(ctx context.Context, who Actor, m store.Machine, kind, la
 			ErrRecordingLimit, maxRecording>>20, t.ID)
 	case t.Stopped == store.StoppedRecordingFailed:
 		return t, false, fmt.Errorf("%w in session %s", ErrRecordingFailed, t.ID)
+	case t.Stopped == store.StoppedTerminated:
+		return t, false, fmt.Errorf("%w: %s ended session %s: %s", ErrTerminated, t.StoppedBy, t.ID, t.StopReason)
 	case ended.Load():
-		return t, false, g.endedError(who, m)
+		return t, false, g.endedError(who, m, x.actions...)
 	case !timedOut && exit == nil:
 		return t, false, fmt.Errorf("%w: %v", ErrUnreachable, err) //nolint:errorlint // one wrapped error is enough
 	}
@@ -141,8 +168,8 @@ func (g *Gate) execute(ctx context.Context, who Actor, m store.Machine, kind, la
 }
 
 // endedError says why the channel closed work that who had open on m.
-func (g *Gate) endedError(who Actor, m store.Machine) error {
-	if err := g.stillCheck(who, m); err != nil {
+func (g *Gate) endedError(who Actor, m store.Machine, actions ...string) error {
+	if err := g.stillCheck(who, m, actions...); err != nil {
 		return err
 	}
 	return fmt.Errorf("%w: access to %s ended while the call ran", ErrForbidden, m.Name)
@@ -162,17 +189,20 @@ func cut(s string, t Transcript) (string, bool) {
 	return string(r[:head]) + "\n[... " + note + " ...]\n" + string(r[len(r)-tail:]), true
 }
 
-// RunInput runs a command. Timeout is in seconds (default 120, at most 600).
+// RunInput runs a command. Timeout is in seconds (default 120, at most 600). Account is the machine's
+// account to run it as; none is the default one the access rules allow.
 type RunInput struct {
 	Command string `json:"command"`
 	Cwd     string `json:"cwd,omitempty"`
 	Stdin   string `json:"stdin,omitempty"`
 	Timeout int    `json:"timeout,omitempty"`
+	Account string `json:"account,omitempty"`
 }
 
 // RunResult is what a command did. ExitCode is -1 when it timed out.
 type RunResult struct {
 	Machine   string `json:"machine"`
+	Account   string `json:"account,omitempty"`
 	ExitCode  int    `json:"exit_code"`
 	Stdout    string `json:"stdout"`
 	Stderr    string `json:"stderr"`
@@ -185,14 +215,41 @@ type RunResult struct {
 	TranscriptState store.EvidenceState `json:"transcript_state,omitempty"`
 }
 
-// Run runs a command on a machine, as the machine's user, in a shell without a terminal.
+// Run runs a command on a machine, as one of its accounts, in a shell without a terminal.
 func (g *Gate) Run(ctx context.Context, who Actor, machine string, in RunInput) (RunResult, error) {
-	m, err := g.machineFor(who, machine)
+	t, timedOut, err := g.runCommand(ctx, who, machine, in, run{})
 	if err != nil {
 		return RunResult{}, err
 	}
+	out := RunResult{Machine: t.Machine, Account: t.Account, ExitCode: -1, TimedOut: timedOut, Truncated: t.textTruncated, Ms: t.Ended.Sub(t.Started).Milliseconds(), Session: t.ID,
+		RecordingState: t.RecordingState, TranscriptState: t.TranscriptState}
+	if t.Exit != nil {
+		out.ExitCode = *t.Exit
+	}
+	var c1, c2 bool
+	out.Stdout, c1 = cut(t.Stdout, t)
+	out.Stderr, c2 = cut(t.Stderr, t)
+	out.Truncated = out.Truncated || c1 || c2
+	return out, nil
+}
+
+// runCommand admits, checks against the command rules, runs and records a command: the work Run and the
+// jobs share. x carries a job's tap, its ID and its record kind.
+func (g *Gate) runCommand(ctx context.Context, who Actor, machine string, in RunInput, x run) (Transcript, bool, error) {
 	if strings.TrimSpace(in.Command) == "" {
-		return RunResult{}, fmt.Errorf("%w: command is empty", ErrBadInput)
+		return Transcript{}, false, fmt.Errorf("%w: command is empty", ErrBadInput)
+	}
+	m, err := g.admit(who, machine, in.Account, store.ActionExec)
+	if err != nil {
+		return Transcript{}, false, err
+	}
+	kind := "exec"
+	if x.job != "" {
+		kind = "job"
+	}
+	verdict, err := g.commandVerdict(ctx, who, m, kind, in.Command)
+	if err != nil {
+		return Transcript{}, false, err
 	}
 	timeout := defaultTimeout
 	if in.Timeout > 0 {
@@ -206,20 +263,12 @@ func (g *Gate) Run(ctx context.Context, who Actor, machine string, in RunInput) 
 	if in.Stdin != "" {
 		stdin = []byte(in.Stdin)
 	}
-	t, timedOut, err := g.execute(ctx, who, m, "exec", in.Command, cmd, stdin, timeout)
-	if err != nil {
-		return RunResult{}, err
+	x.kind, x.label, x.command, x.actions, x.stdin, x.timeout, x.risk = "exec", in.Command, cmd, []string{store.ActionExec}, stdin, timeout, verdict.risk
+	t, timedOut, err := g.execute(ctx, who, m, x)
+	if t.ID != "" {
+		g.recordCommand(who, t.SessionRecord, kind, in.Command, 0, t.Exit, t.Ended.Sub(t.Started).Milliseconds(), verdict)
 	}
-	out := RunResult{Machine: m.Name, ExitCode: -1, TimedOut: timedOut, Truncated: t.textTruncated, Ms: t.Ended.Sub(t.Started).Milliseconds(), Session: t.ID,
-		RecordingState: t.RecordingState, TranscriptState: t.TranscriptState}
-	if t.Exit != nil {
-		out.ExitCode = *t.Exit
-	}
-	var c1, c2 bool
-	out.Stdout, c1 = cut(t.Stdout, t)
-	out.Stderr, c2 = cut(t.Stderr, t)
-	out.Truncated = out.Truncated || c1 || c2
-	return out, nil
+	return t, timedOut, err
 }
 
 // fileError turns the exit status of a file script into an error.
@@ -268,7 +317,7 @@ type FileView struct {
 // ReadFile reads lines of a text file, from line offset (1 is the first), at most limit (default 2000).
 // Lines longer than 2000 characters are cut.
 func (g *Gate) ReadFile(ctx context.Context, who Actor, machine, path string, offset, limit int) (FileView, error) {
-	m, err := g.machineFor(who, machine)
+	m, err := g.admit(who, machine, "", store.ActionDownload)
 	if err != nil {
 		return FileView{}, err
 	}
@@ -283,13 +332,16 @@ func (g *Gate) ReadFile(ctx context.Context, who Actor, machine, path string, of
 	}
 	limit = min(limit, 10000)
 	body := checkFile + `awk -v a="$2" -v n="$3" 'NR>=a && NR<a+n { l=$0; if (length(l)>2000) l=substr(l,1,2000) "..."; printf "%6d\t%s\n", NR, l } END { printf "%d\n", NR > "/dev/stderr" }' < "$f"`
-	t, _, err := g.execute(ctx, who, m, "file", "read "+path, script(body, path, strconv.Itoa(offset), strconv.Itoa(limit)), nil, time.Minute)
+	t, _, err := g.execute(ctx, who, m, run{kind: "file", label: "read " + path, command: script(body, path, strconv.Itoa(offset), strconv.Itoa(limit)),
+		actions: []string{store.ActionDownload}, timeout: time.Minute})
 	if err != nil {
 		return FileView{}, err
 	}
 	if err := fileError(t, path); err != nil {
+		g.recordTransfer(who, t.SessionRecord, "download", path, 0, err)
 		return FileView{}, err
 	}
+	g.recordTransfer(who, t.SessionRecord, "download", path, int64(len(t.raw)), nil)
 	total, _ := strconv.Atoi(strings.TrimSpace(lastLine(t.Stderr)))
 	content, _ := cut(t.Stdout, t)
 	shown := strings.Count(t.Stdout, "\n")
@@ -320,7 +372,7 @@ type Written struct {
 // WriteFile writes content to a file, making its directory if needed. An existing file keeps its owner
 // and mode.
 func (g *Gate) WriteFile(ctx context.Context, who Actor, machine, path, content string) (Written, error) {
-	m, err := g.machineFor(who, machine)
+	m, err := g.admit(who, machine, "", store.ActionUpload)
 	if err != nil {
 		return Written{}, err
 	}
@@ -334,13 +386,16 @@ func (g *Gate) WriteFile(ctx context.Context, who Actor, machine, path, content 
 d=$(dirname -- "$f")
 if [ ! -d "$d" ]; then mkdir -p -- "$d" || exit 73; fi
 cat > "$f" || exit 74`
-	t, _, err := g.execute(ctx, who, m, "file", "write "+path, script(body, path), []byte(content), time.Minute)
+	t, _, err := g.execute(ctx, who, m, run{kind: "file", label: "write " + path, command: script(body, path), stdin: []byte(content),
+		actions: []string{store.ActionUpload}, timeout: time.Minute})
 	if err != nil {
 		return Written{}, err
 	}
 	if err := fileError(t, path); err != nil {
+		g.recordTransfer(who, t.SessionRecord, "upload", path, 0, err)
 		return Written{}, err
 	}
+	g.recordTransfer(who, t.SessionRecord, "upload", path, int64(len(content)), nil)
 	return Written{Machine: m.Name, Path: path, Bytes: len(content), Session: t.ID,
 		RecordingState: t.RecordingState, TranscriptState: t.TranscriptState}, nil
 }
@@ -357,7 +412,7 @@ type EditInput struct {
 // EditFile edits a text file by exact replacement, as an agent's own edit tool does. It fails rather
 // than overwrite a file that changed after it was read.
 func (g *Gate) EditFile(ctx context.Context, who Actor, machine string, in EditInput) (Written, error) {
-	m, err := g.machineFor(who, machine)
+	m, err := g.admit(who, machine, "", store.ActionDownload, store.ActionUpload)
 	if err != nil {
 		return Written{}, err
 	}
@@ -372,7 +427,8 @@ func (g *Gate) EditFile(ctx context.Context, who Actor, machine string, in EditI
 	read := checkFile + `if [ "$(wc -c < "$f")" -gt 1048576 ]; then exit 68; fi
 cksum < "$f" >&2
 cat < "$f"`
-	t, _, err := g.execute(ctx, who, m, "file", "read "+in.Path, script(read, in.Path), nil, time.Minute)
+	t, _, err := g.execute(ctx, who, m, run{kind: "file", label: "read " + in.Path, command: script(read, in.Path),
+		actions: []string{store.ActionDownload, store.ActionUpload}, timeout: time.Minute})
 	if err != nil {
 		return Written{}, err
 	}
@@ -395,13 +451,16 @@ cat < "$f"`
 	write := `f=$1
 if [ "$(cksum < "$f")" != "$2" ]; then echo "the file changed since it was read" >&2; exit 75; fi
 cat > "$f" || exit 74`
-	w, _, err := g.execute(ctx, who, m, "file", "edit "+in.Path, script(write, in.Path, sum), []byte(next), time.Minute)
+	w, _, err := g.execute(ctx, who, m, run{kind: "file", label: "edit " + in.Path, command: script(write, in.Path, sum), stdin: []byte(next),
+		actions: []string{store.ActionDownload, store.ActionUpload}, timeout: time.Minute})
 	if err != nil {
 		return Written{}, err
 	}
 	if err := fileError(w, in.Path); err != nil {
+		g.recordTransfer(who, w.SessionRecord, "upload", in.Path, 0, err)
 		return Written{}, err
 	}
+	g.recordTransfer(who, w.SessionRecord, "upload", in.Path, int64(len(next)), nil)
 	if !in.ReplaceAll {
 		n = 1
 	}
