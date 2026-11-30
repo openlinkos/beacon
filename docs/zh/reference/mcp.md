@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f3dd10aa
+sourceHash: sha256-89825981
 ---
 
 # MCP 工具
@@ -12,11 +12,12 @@ Agent 可以是 Claude Code、Codex，或者任何支持 HTTP 上 MCP 的客户�
 - 让检测点重测；
 - 在机器上执行命令、改文件；
 - 安排维护；
-- 登记自己的 SSH 密钥，给自己的令牌续期。
+- 在多台机器上或在后台执行命令，并跟进它；
+- 给自己的令牌续期。
 
 server 在 17001 端口的 `/mcp`（参考部署里是 `https://status.example.com/mcp`）。它用 streamable HTTP，无状态。凭据和作用域与 [REST API](api.md) 相同，每个工具调用的都是对应 REST 接口的同一个方法。
 
-机器工具沿用 Agent 自带工具的名字和行为（执行命令、读文件、写文件、改文件）。结果是结构化的，不夹终端控制字符。长输出会截断，并说明怎么取全文。每次写操作和每次会话都连同调用者的名字记录下来（Agent 记为 `alice / claude-code`，其他令牌记为令牌自己的名字），并回显到告警群。
+机器工具沿用 Agent 自带工具的名字和行为（执行命令、读文件、写文件、改文件、搜索、后台作业）。结果是结构化的，不夹终端控制字符。长输出会截断，并说明怎么取全文。每次写操作和每次会话都连同调用者的名字记录下来（Agent 记为 `alice / claude-code`，其他令牌记为令牌自己的名字），并回显到告警群。
 
 ## 接入 {#connecting}
 
@@ -75,7 +76,6 @@ Beacon 将所有操作归入六个标准运维域——`incidents`、`monitoring
 | `beacon://maintenance` | `status:read` | 进行中、计划中和近期结束的维护窗口 |
 | `beacon://alerts/{id}/evidence` | `status:read` | 单个告警组的完整诊断证据 |
 | `beacon://alerts/{id}/timeline` | `status:read` | 单个告警组的时间线 |
-| `beacon://sessions/{id}` | `sessions:read` 或 `machines:ssh` | 单个 SSH 会话的文字记录与命令索引 |
 | `beacon://status/{name}` | `status:read` | 单个公开状态页的计算 JSON（启用状态页时提供） |
 | `beacon://config/{kind}` | `status:read` 或 `config:write` | 指定分类的配置项：`locations`、`heartbeats`、`resources`、`targets`、`modules` 或 `status_pages`（启用配置库时提供） |
 
@@ -85,7 +85,7 @@ Beacon 将所有操作归入六个标准运维域——`incidents`、`monitoring
 
 | 提示词 | 参数 | 运维域 | 用途 |
 | --- | --- | --- | --- |
-| `triage_alert` | `alert_id`（必填） | `incidents` | 串联 `get_evidence`、`get_timeline`、`check_machine_ssh`、只读排查与交接备注的故障分诊流程 |
+| `triage_alert` | `alert_id`（必填） | `incidents` | 串联 `get_evidence`、`get_timeline`、`list_machines`、只读排查与交接备注的故障分诊流程 |
 | `verify_recovery` | `alert_id`（必填）、`summary`（可选） | `incidents` | 发起绑定轮次的 `probe_now` 多地复测并记录结构化验证备注 |
 | `fleet_health` | — | `monitoring` | 巡检触发中告警、检测点覆盖、机器连接器、SSH 通道状态与近期维护 |
 | `shift_handover` | `window`（可选，默认 `12h`） | `incidents` | 汇总未闭环告警、近期故障轮次、变更事件、SSH 会话与后续维护，生成值班交接单 |
@@ -142,28 +142,23 @@ Beacon 一并提交故障复测结果和审计条目。存储写入失败时，�
 
 ## 机器 {#machines}
 
+你在一台机器上能做什么，取决于访问规则给你的权限：它的账号，以及以每个账号能做的动作 `shell`、`exec`、`upload`、`download` 和 `forward`（[访问规则](permissions.md#access-rules)）。`list_machines` 对每台机器写明这些（`access`）。命令规则可能拒绝一条命令（`command.blocked`）或把它标记为高危。管理（机器分组、访问规则和命令规则、历史、连接器密钥、SSH 密钥、暂停开关）在控制台、[REST API](api.md#machines-and-sessions) 和命令行里做。
+
 | 工具 | 作用域 | 做什么 |
 | --- | --- | --- |
-| `list_machines` | `status:read` 或 `machines:ssh` | 机器列表、你能否到达每台机器，以及给 Agent 自己的 ssh、scp 和 rsync 用的一段 `ssh_config` 和一行 `known_hosts` |
-| `get_ssh_status` | `status:read` 或 `machines:ssh` | SSH 通道状态（是否暂停及暂停时间）、通道主机密钥以及机器信任的 CA 公钥 |
-| `check_machine_ssh` | `machines:ssh` | 检查有权访问的已登记机器 `machine` 的连接路径、固定主机密钥和证书验证，返回观察结果与审计 ID |
-| `run_command` | `machines:ssh` | 在机器上执行一条 shell 命令（`machine`、`command`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600），以机器上的用户身份、不分配终端：退出码、stdout 和 stderr 都是纯文本。某一路输出超过 30,000 字符时，保留开头和结尾，中间用一行说明截掉了多少；`get_session` 能取到全部 |
+| `list_machines` | `status:read` 或 `machines:ssh` | 机器列表，带账号、分组和标签、你在每台机器上能做什么（`access`），以及给 Agent 自己的 ssh、scp 和 rsync 用的一段 `ssh_config` 和一行 `known_hosts`。可按 `group`、`label`（`KEY` 或 `KEY=VALUE`）和 `query` 筛选 |
+| `run_command` | `machines:ssh` | 在机器上执行一条 shell 命令（`machine`、`command`、`account`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600），不分配终端：退出码、stdout 和 stderr 都是纯文本。某一路输出超过 30,000 字符时，保留开头和结尾，中间用一行说明截掉了多少；`get_session` 能取到保留的全部。给出 `machines` 或 `groups` 时在每台机器上执行，每次 10 台，返回一个作业（`job`、`state`、`results`）；给出 `background` 时立即返回作业，由 `get_job` 跟进 |
+| `get_job` | `sessions:read` 或 `machines:ssh` | 一个作业（`id`）：它的状态，以及每台机器的状态、退出码和目前为止的输出（最近 64 KiB）。`wait` 最多等 60 秒让它结束；`stop` 停止它 |
 | `search_files` | `machines:ssh` | 在一台已登记的 `machine` 上，从明确指定的绝对路径 `directory` 搜索字面文本 `query`，区分大小写，`limit` 可选。返回路径、行号、摘录和会话 ID |
 | `read_file` | `machines:ssh` | 文本文件的若干行（`machine`、`path`、`offset`、`limit`：默认 2000 行，最多 10,000 行），每行是行号、一个制表符和这一行内容，和 `cat -n` 一样；超过 2000 字符的行会截断。结果里写明文件共有多少行、后面还有没有 |
 | `write_file` | `machines:ssh` | 写入整个文件（`machine`、`path`、最多 1 MiB 的 `content`），需要时创建目录；已有的文件保持原来的属主和权限 |
 | `edit_file` | `machines:ssh` | 替换文本文件里一段完全一致的文本（`machine`、`path`、`old_string`、`new_string`、`replace_all`）。没设 `replace_all` 时，`old_string` 必须只出现一次；期间文件变过则拒绝，不会覆盖 |
-| `list_sessions` | `status:read` 或 `machines:ssh` | 通过 SSH 通道和工具产生的会话，新的在前（`machine`、`agent`、`limit`，默认 50）。Beacon 先按凭据的机器范围筛选，再应用条数限制。仅有 `status:read` 权限时返回会话元数据 |
-| `get_session` | `sessions:read` 或 `machines:ssh` | 查询可见会话（`id`），包括已保留的命令输出、可用的交互命令与退出状态或会话元数据。`page` 字段指向控制台登录入口 |
-| `add_machine` | `machines:write` | 添加一台机器并固定它的主机密钥（`name`、`address`、`user`、`critical`、`note`、`replace`）；NAT 后面的机器用 `address: connector`，带上 `connector_key`，可选 `host_key`。结果说明机器上需要做什么。这一个和其他修改机器的工具都需要能访问全部机器；核心机器或 `critical` 标记需要 owner，`user` 需要人（[修改机器](permissions.md#changing-machines)） |
-| `update_machine` | `machines:write` | 修改机器的备注、是否核心和账户（`name`，以及可选的 `note`、`critical`、`user`）。不填的字段保持原样。可选的 `if_version` 防止覆盖较新的设置。主机密钥和地址不变 |
-| `machine_history` | `status:read` 或 `machines:ssh` | 读取 `name` 的设置历史。用 `before`（不含该版本）和 `limit` 翻页 |
-| `restore_machine` | `machines:write` | 恢复 `name` 的早期设置 `version`，并提供当前 `if_version`。将账户、核心机器标记和备注复制到新版本 |
-| `set_machine_connector` | `machines:write` | 设置或更换 NAT 后面的机器连出来用的密钥（`name`、`key`）；用旧密钥建立的连接会被关掉 |
+| `list_sessions` | `status:read` 或 `machines:ssh` | 通过 SSH 通道和工具产生的会话，新的在前（`machine`、`agent`、`state` 为 live 或 ended、`limit`，默认 50）。Beacon 先按凭据的机器范围筛选，再应用条数限制。仅有 `status:read` 权限时返回会话元数据 |
+| `get_session` | `sessions:read` 或 `machines:ssh` | 查询可见会话（`id`），包括已保留的命令输出、可用的交互命令与退出状态及其在录像中的 `offset`，或会话元数据。`page` 字段指向控制台登录入口 |
+| `save_machine` | `machines:write` | 添加一台机器（`name`、`address`，可选 `user`、`accounts`、`platform`、`labels`、`groups`、`critical`、`note`、`replace`；NAT 后面的机器用 `address: connector`，带上 `connector_key`，可选 `host_key`）并固定它的主机密钥：结果里的 `setup` 说明机器上需要做什么。不给 `address` 时修改已有的机器；不填的字段保持原样，`if_version` 防止覆盖较新的设置。修改机器都需要能访问全部机器；核心机器或 `critical` 标记需要 owner，`beacon` 以外的账号需要人（[修改机器](permissions.md#changing-machines)） |
 | `remove_machine` | `machines:write` | 移除一台机器（`name`）；它的会话记录保留 |
-| `pause_ssh` | `machines:write` | 立刻停止所有 Agent 上机器：关掉打开的会话，在 `resume_ssh` 之前拒绝新会话 |
-| `resume_ssh` | `machines:write` | 让 Agent 重新能上机器。只有人，或主机上的 `beacon ssh resume`，才能恢复：Agent 或令牌会被拒绝 |
 
-`check_machine_ssh` 不会打开远程会话。仅 `status: ready` 表示主机密钥匹配且机器接受了 Beacon 的证书。[API 的机器一节](api.md#machines-and-sessions)说明了这些检查结果。首次设置 Agent 时，检查后用 `run_command` 执行 `hostname`，确认命令执行成功并查看该会话。
+首次设置 Agent 时，用 `run_command` 执行 `hostname`，确认命令执行成功并查看该会话。
 
 调用方拥有 `sessions:read` 或 `machines:ssh` 时，告警证据和时间线才包含命令正文和需登录的会话页面链接。只有 `status:read` 的调用方仍可在这些位置读取权限范围内的会话元数据。
 
@@ -235,12 +230,8 @@ Beacon 监控的内容，按文件里的格式读写（[检测一个服务](../g
 | `create_agent` | 任何凭据；由 bridge 决定 | 创建一个 Agent（`name`、`owner`、`preset`、`scopes`、`machine_access`、`machines`、`expires`）。`machine_access` 是 `all` 或 `named`；它和 `machines` 都不给时 Agent 一台机器也到不了。只有人能给出 `all`，只有 owner 能点名核心机器。自定义 scope 需要人或旧式令牌持有 `accounts:write`，绝不是 Agent，且不超过所有者的角色和调用者自己能做的。调用者绝不会给 Agent 一个自己并不持有的 scope 或机器。`expires`（如 `90d`）会返回令牌，密钥只显示一次 |
 | `update_agent` | 任何凭据；由 bridge 决定 | 修改 Agent 的预设、自定义 scope 或机器访问（`name`，以及可选的 `preset`、`scopes`、`machine_access`、`machines`）。不填的字段保持原样；空的 `machines` 列表表示一台也不点名。自定义 scope 的规则与 `create_agent` 相同。调用者绝不会给 Agent 一个自己并不持有的 scope 或机器；收窄 Agent 仍然允许 |
 | `delete_agent` | 成员本人或管理员（禁止 Agent 调用） | 删除一个 Agent（`name`）及其全部令牌、OAuth 登录和 SSH 密钥，并立即关闭其打开的机器会话 |
-| `enroll_node` | `machines:write` 和 `config:write` | 注册或轮换网关节点令牌（`kind`：`probe`、`host`、`heartbeat` 或 `rules`，附 `subject`、`rotate`），只返回一次令牌明文 |
-| `add_ssh_key` | `machines:ssh` | 为 SSH 通道登记你自己的公钥（`key`，一行 `authorized_keys`；`comment`），这样你自己的 ssh、scp、sftp 和 rsync 就能到达你可访问的机器；之后 `list_machines` 会给出 `ssh_config` 片段。密钥属于你调用时所用的凭据（`via`）：那个令牌或 OAuth 登录有效时它才有效，随它一起移除。你所代表的人能看到，也会回显到告警群 |
-| `list_ssh_keys` | `machines:ssh` | 你的 SSH 密钥 |
-| `remove_ssh_key` | `machines:ssh` | 移除你的一个密钥（`fingerprint`）；凭它登录的连接会被关闭 |
 
-账号管理工具需要独立于 Agent 签发的所有者管理凭据。即使旧的自定义权限含有 `accounts:write`，Agent 凭据也不能管理成员账号或 Agent 身份。有 SSH 权限的 Agent 可以管理自己的 SSH 密钥。成员可通过控制台、REST 或中心命令行更改角色、停用账号和重设密码。
+账号管理工具需要独立于 Agent 签发的所有者管理凭据。即使旧的自定义权限含有 `accounts:write`，Agent 凭据也不能管理成员账号或 Agent 身份。Agent 通过 REST API（`/api/v1/ssh-keys`）或控制台登记自己的 SSH 密钥。成员可通过控制台、REST 或中心命令行更改角色、停用账号和重设密码。
 
 ## 密码库 {#vault}
 

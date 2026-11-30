@@ -171,11 +171,11 @@ A program that runs alone gets a token, made on the console's **Agents** page (*
 
 ## SSH keys {#ssh-keys}
 
-The SSH channel signs an agent in by its public key. An agent registers its own key through MCP or the API, with the credential it already has, so nobody copies a key anywhere. The tools all need `machines:ssh`:
+The SSH channel signs an agent in by its public key. A person adds it on the agent's page (**Add an SSH key**), or the agent registers its own key through the API, with the token it already has, so nobody copies a key anywhere. The routes all need `machines:ssh`:
 
-- `add_ssh_key` (`POST /api/v1/ssh-keys`);
-- `list_ssh_keys`;
-- `remove_ssh_key`.
+- `POST /api/v1/ssh-keys`;
+- `GET /api/v1/ssh-keys`;
+- `DELETE /api/v1/ssh-keys`.
 
 Your own keys are on **My account**, under **SSH keys**: add one there to use your own ssh, scp and rsync. An agent's keys are on the agent's page. Removing a key asks first.
 

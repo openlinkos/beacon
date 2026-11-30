@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-151eb2da
+sourceHash: sha256-4a49b582
 ---
 
 # 邀请你的团队
@@ -177,9 +177,9 @@ Agent 页面的**OAuth sign-ins**下列出每次登录：客户端、被允许�
 
 SSH 通道按公钥让 Agent 登录。Agent 用手里已有的凭据、经 MCP 或 API 自己登记公钥，谁都不用把密钥复制到任何地方。这些工具都要 `machines:ssh`：
 
-- `add_ssh_key`（`POST /api/v1/ssh-keys`）；
-- `list_ssh_keys`；
-- `remove_ssh_key`。
+- `POST /api/v1/ssh-keys`；
+- `GET /api/v1/ssh-keys`；
+- `DELETE /api/v1/ssh-keys`。
 
 你自己的密钥在**我的账号**的**SSH 密钥**一节：在那里添加一把，就能用自己的 ssh、scp 和 rsync。Agent 的密钥在 Agent 的页面上。移除密钥前会先确认。
 

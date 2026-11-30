@@ -17,7 +17,7 @@ Pick the switch by how much you want to stop:
 | --- | --- | --- |
 | Revoke a token | **Revoke** on the agent's page, or `beacon token revoke NAME`. The console's **Tokens** page deletes a token that reaches machines, for a person with `machines:write` who holds everything the token holds ([Deleting tokens](../reference/permissions.md#deleting-tokens)) | The token is refused from its next request on. What was opened with it (connections, forwarded ports, tool calls) closes at once, and the keys the agent registered with it go |
 | Revoke an OAuth sign-in | **Revoke** on the agent's page, or the client logging out (`claude mcp logout beacon`) | The same, for what that sign-in opened. The client has to sign in again |
-| Remove an SSH key | `remove_ssh_key`, or the agent's page | The connections signed in with that key close |
+| Remove an SSH key | `DELETE /api/v1/ssh-keys`, or the agent's page | The connections signed in with that key close |
 | Delete the agent | `beacon agent remove NAME`, or its page | Every credential of its (tokens, sign-ins, keys) and what they had open. What it did stays on record |
 | Narrow the agent | Its page, or `beacon agent` on the centre: take a machine from its list, or lower its preset below `machines:ssh` | What it has open on the machines it may no longer reach closes. The rest keeps working |
 | Stop a person's SSH key | **Remove** under **Your account → Personal SSH keys** | Connections signed in with that key close |
@@ -45,7 +45,7 @@ While the channel is paused:
 - the MCP tools and the API are refused with the same words;
 - monitoring is not touched: the probes keep reporting, and alerts keep arriving.
 
-A pause is recorded in the audit log. The API route is `POST /api/v1/ssh/pause` and `/resume`, and the MCP tools are `pause_ssh` and `resume_ssh`. Both need `machines:write`, resuming a person as well, and both echo to the alert chat, so a paused channel does not go unnoticed.
+A pause is recorded in the audit log. The API route is `POST /api/v1/ssh/pause` and `/resume`, and `beacon ssh pause` and `resume` on the host; the console's switch calls them. Both need `machines:write`, resuming a person as well, and both echo to the alert chat, so a paused channel does not go unnoticed.
 
 The pause is the brake for the whole fleet. The switches above stop one agent without stopping the others.
 
