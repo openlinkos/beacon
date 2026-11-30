@@ -93,6 +93,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/sessions/{id}", s.withPrincipal("sessions:read|machines:ssh", s.getSession))
 	mux.Handle("GET /api/v1/sessions/{id}/recording", s.withPrincipal("sessions:read|machines:ssh", s.getRecording))
 	s.registerToken(mux)
+	s.registerMe(mux)
 	s.registerPeople(mux)
 	s.registerAgents(mux)
 	s.registerShareLinks(mux)
