@@ -70,7 +70,7 @@ People's and agents' scopes cover the REST API, MCP and the SSH channel. Machine
 
 A token of its own carries its scopes by name, fixed when it was made. An agent's credentials follow the agent instead. Whichever of its tokens or OAuth sign-ins it presents, it may do what the agent asks for, its preset or its custom list, and what its owner's role allows now.
 
-`GET /api/v1/token` and `POST /api/v1/token/renew` take any scope: the token itself is the credential.
+`GET /api/v1/tokens` and `POST /api/v1/tokens/{name}/renew` take any scope: a credential lists the tokens it may see and renews itself.
 
 ## Machines
 
@@ -113,7 +113,7 @@ A target set's response machine (the `machine` of a group) is set, cleared or mo
 
 ### Deleting tokens {#deleting-tokens}
 
-`DELETE /api/v1/tokens/{name}`, `revoke_token` and the console's **Tokens** page delete a token that reaches machines, or an agent's token. They need `machines:write` and access to all machines. A token of its own is deleted only by a caller that holds every scope it holds and reaches every machine it reaches. An agent's token is deleted by the agent itself, its owner, or an administrator who manages that owner's agents (an owner, or a standalone token with `accounts:write`), as on the agent's page; never by another person, another agent or another token. Deleting ends that token at once; the agent keeps its other credentials. An agent's owner deletes its tokens on the agent's page without `machines:write`.
+`DELETE /api/v1/tokens/{name}` and the console's **Tokens** page delete a token that reaches machines, or an agent's token. They need `machines:write` and access to all machines. A token of its own is deleted only by a caller that holds every scope it holds and reaches every machine it reaches. An agent's token is deleted by the agent itself, its owner, or an administrator who manages that owner's agents (an owner, or a standalone token with `accounts:write`), as on the agent's page; never by another person, another agent or another token. Deleting ends that token at once; the agent keeps its other credentials. An agent's owner deletes its tokens on the agent's page without `machines:write`.
 
 Credentials from before machine access was explicit keep what they reached. On its first start an upgraded Beacon gives each token, agent and OAuth sign-in that named no machines `all`, with every machine critical then named. A list that named machines stays named. Each person who is not an owner gets the critical machines of then named on their account. Each change is in the audit log (`machine_access_migrate`).
 

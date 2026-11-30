@@ -17,7 +17,8 @@ import (
 
 func init() {
 	Routes = append(Routes, "GET /api/v1/agents", "POST /api/v1/agents", "GET /api/v1/agents/{name}", "PATCH /api/v1/agents/{name}", "DELETE /api/v1/agents/{name}",
-		"POST /api/v1/agents/{name}/tokens", "DELETE /api/v1/agents/{name}/grants/{id}")
+		"POST /api/v1/agents/{name}/tokens", "DELETE /api/v1/agents/{name}/grants/{id}",
+		"GET /api/v1/agents/{name}/ssh-keys", "POST /api/v1/agents/{name}/ssh-keys", "DELETE /api/v1/agents/{name}/ssh-keys")
 }
 
 func (s *Server) registerAgents(mux *http.ServeMux) {
@@ -28,6 +29,9 @@ func (s *Server) registerAgents(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/v1/agents/{name}", s.with("", s.deleteAgent))
 	mux.Handle("POST /api/v1/agents/{name}/tokens", s.with("", s.newAgentToken))
 	mux.Handle("DELETE /api/v1/agents/{name}/grants/{id}", s.with("", s.revokeAgentGrant))
+	mux.Handle("GET /api/v1/agents/{name}/ssh-keys", s.with("", s.agentKeys))
+	mux.Handle("POST /api/v1/agents/{name}/ssh-keys", s.with("", s.addAgentKey))
+	mux.Handle("DELETE /api/v1/agents/{name}/ssh-keys", s.with("", s.removeAgentKey))
 }
 
 type agentBody struct {
@@ -188,4 +192,47 @@ func (s *Server) revokeAgentGrant(w http.ResponseWriter, r *http.Request, who br
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+}
+
+// agentKeys lists an agent's SSH keys, for its owner or an administrator: the keys with which the agent's
+// own ssh, scp and rsync reach the machines it may reach (an MCP client signed in through the browser
+// cannot register one itself).
+func (s *Server) agentKeys(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	keys, err := s.Bridge.SSHKeys(who, r.PathValue("name"))
+	if err != nil {
+		s.peopleError(w, err, "agent.not_found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"keys": keys})
+}
+
+// addAgentKey registers a public key for an agent: {key, comment}.
+func (s *Server) addAgentKey(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in struct {
+		Key     string `json:"key"`
+		Comment string `json:"comment"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	k, err := s.Bridge.AddSSHKey(r.Context(), who, r.PathValue("name"), in.Key, in.Comment)
+	if err != nil {
+		s.peopleError(w, err, "agent.not_found")
+		return
+	}
+	writeJSON(w, http.StatusCreated, k)
+}
+
+// removeAgentKey removes one of an agent's keys, ?fingerprint=SHA256:…; what it had open closes.
+func (s *Server) removeAgentKey(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	fp := r.URL.Query().Get("fingerprint")
+	if fp == "" {
+		writeError(w, http.StatusBadRequest, "bad_input", "give the key's fingerprint: ?fingerprint=SHA256:…")
+		return
+	}
+	if err := s.Bridge.RemoveSSHKey(r.Context(), who, r.PathValue("name"), fp); err != nil {
+		s.peopleError(w, err, "key.not_found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "fingerprint": fp})
 }

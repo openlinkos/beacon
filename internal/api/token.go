@@ -89,8 +89,6 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request, who bridge.
 		writeError(w, http.StatusNotFound, "token.not_found", err.Error())
 	case errors.Is(err, bridge.ErrForbidden):
 		writeError(w, http.StatusForbidden, "token.forbidden", err.Error())
-	case errors.Is(err, bridge.ErrBadInput):
-		writeError(w, http.StatusBadRequest, "token.not_revocable", err.Error())
 	default:
 		s.Log.Error("revoke token failed", "err", err)
 		writeError(w, http.StatusBadGateway, "upstream", err.Error())
