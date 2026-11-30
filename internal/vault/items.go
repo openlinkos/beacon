@@ -1,0 +1,737 @@
+package vault
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/openlinkos/beacon/internal/secrets"
+	"github.com/openlinkos/beacon/internal/store"
+)
+
+const schema = 2
+
+// itemRow is an item as stored: what lists show in the clear, the rest sealed.
+type itemRow struct {
+	ID              string    `json:"id"`
+	Schema          int       `json:"schema"`
+	Type            string    `json:"type"`
+	Name            string    `json:"name"`
+	Owner           string    `json:"owner,omitempty"`
+	Collections     []string  `json:"collections,omitempty"`
+	Summary         Summary   `json:"summary"`
+	Reprompt        bool      `json:"reprompt,omitempty"`
+	Version         int64     `json:"version"`
+	Created         time.Time `json:"created"`
+	CreatedBy       string    `json:"created_by,omitempty"`
+	Updated         time.Time `json:"updated"`
+	UpdatedBy       string    `json:"updated_by,omitempty"`
+	PasswordChanged time.Time `json:"password_changed,omitzero"`
+	Deleted         time.Time `json:"deleted,omitzero"`
+	DeletedBy       string    `json:"deleted_by,omitempty"`
+	Sealed          []byte    `json:"sealed"`
+}
+
+func sealContext(id, typ string) string { return "beacon/vault/item/v2\x00" + id + "\x00" + typ }
+
+func (s *Service) seal(it *itemRow, c *Content) error {
+	b, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	defer clear(b)
+	it.Sealed, err = secrets.SealValue(s.aead, b, sealContext(it.ID, it.Type))
+	return err
+}
+
+func (s *Service) unseal(it *itemRow) (Content, error) {
+	b, err := secrets.UnsealValue(s.aead, it.Sealed, sealContext(it.ID, it.Type))
+	if err != nil {
+		return Content{}, ErrState
+	}
+	defer clear(b)
+	var c Content
+	if json.Unmarshal(b, &c) != nil {
+		return Content{}, ErrState
+	}
+	return c, nil
+}
+
+// Item is an item as people and agents see it. A list leaves out Content; a detail has it without
+// secrets; a reveal has it whole.
+type Item struct {
+	ID                   string     `json:"id"`
+	Type                 string     `json:"type"`
+	Name                 string     `json:"name"`
+	Owner                string     `json:"owner,omitempty"`
+	CollectionIDs        []string   `json:"collection_ids"`
+	FolderID             string     `json:"folder_id,omitempty"`
+	Favourite            bool       `json:"favourite"`
+	Reprompt             bool       `json:"reprompt"`
+	Permission           string     `json:"permission,omitempty"`
+	Grant                *GrantMode `json:"grant,omitempty"`
+	Summary              Summary    `json:"summary"`
+	Revision             int64      `json:"revision"`
+	CreatedAt            time.Time  `json:"created_at"`
+	CreatedBy            string     `json:"created_by,omitempty"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+	UpdatedBy            string     `json:"updated_by,omitempty"`
+	PasswordChangedAt    time.Time  `json:"password_changed_at,omitzero"`
+	DeletedAt            time.Time  `json:"deleted_at,omitzero"`
+	DeletedBy            string     `json:"deleted_by,omitempty"`
+	PasswordHistoryCount int        `json:"password_history_count,omitempty"`
+	TOTP                 *TOTPCode  `json:"totp,omitempty"` // a reveal's current code
+	*Content
+}
+
+// GrantMode is how an agent holds an item.
+type GrantMode struct {
+	Mode  string    `json:"mode"`
+	Until time.Time `json:"until"`
+}
+
+type prefs struct {
+	Folder    string `json:"folder,omitempty"`
+	Favourite bool   `json:"favourite,omitempty"`
+}
+
+func prefKey(user, id string) []byte   { return []byte(user + "\x00i\x00" + id) }
+func folderKey(user, id string) []byte { return []byte(user + "\x00f\x00" + id) }
+
+func (st *state) prefs(user, id string) prefs {
+	var p prefs
+	if b := st.tx.Get(personal, prefKey(user, id)); b != nil {
+		_ = json.Unmarshal(b, &p)
+	}
+	return p
+}
+
+func (st *state) setPrefs(user, id string, p prefs) error {
+	if p == (prefs{}) {
+		return st.tx.Delete(personal, prefKey(user, id))
+	}
+	b, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	return st.tx.Put(personal, prefKey(user, id), b)
+}
+
+func (st *state) view(w who, it *itemRow) Item {
+	v := Item{ID: it.ID, Type: it.Type, Name: it.Name, Owner: it.Owner, CollectionIDs: slices.Clone(it.Collections),
+		Reprompt: it.Reprompt, Summary: it.Summary, Revision: it.Version, CreatedAt: it.Created, CreatedBy: it.CreatedBy,
+		UpdatedAt: it.Updated, UpdatedBy: it.UpdatedBy, PasswordChangedAt: it.PasswordChanged, DeletedAt: it.Deleted, DeletedBy: it.DeletedBy}
+	if v.CollectionIDs == nil {
+		v.CollectionIDs = []string{}
+	}
+	if w.agent != nil {
+		if g, ok := st.agentGrant(w.agent, it); ok {
+			v.Grant = &GrantMode{Mode: g.Mode, Until: g.Until}
+		}
+		return v
+	}
+	r := st.itemRank(w, it)
+	v.Permission = permName(r)
+	if r < rankView {
+		v.Summary.HasTOTP = false
+	}
+	p := st.prefs(w.user, it.ID)
+	v.FolderID, v.Favourite = p.Folder, p.Favourite
+	return v
+}
+
+// ---- reading
+
+// Filter narrows a list of items.
+type Filter struct {
+	Type       string
+	Folder     string // a folder id, or "none" for items in no folder
+	Collection string // a collection id, or "personal" for the caller's own vault
+	Favourite  bool
+	Trash      bool
+	Search     string
+}
+
+func (f Filter) admits(v Item, it *itemRow) bool {
+	if f.Trash != !it.Deleted.IsZero() {
+		return false
+	}
+	switch {
+	case f.Type != "" && v.Type != f.Type,
+		f.Favourite && !v.Favourite,
+		f.Folder == "none" && v.FolderID != "",
+		f.Folder != "" && f.Folder != "none" && v.FolderID != f.Folder,
+		f.Collection == "personal" && v.Owner == "",
+		f.Collection != "" && f.Collection != "personal" && !slices.Contains(v.CollectionIDs, f.Collection):
+		return false
+	}
+	if q := strings.ToLower(strings.TrimSpace(f.Search)); q != "" {
+		hay := strings.ToLower(strings.Join([]string{v.Name, v.Summary.Username, v.Summary.Endpoint, v.Summary.IdentityName,
+			v.Summary.CardBrand, v.Summary.Fingerprint}, "\x00"))
+		for _, u := range v.Summary.URIs {
+			hay += "\x00" + strings.ToLower(u.URI)
+		}
+		if !strings.Contains(hay, q) {
+			return false
+		}
+	}
+	return true
+}
+
+// List returns the items p may see that f admits, by name: a person's own and their collections'; an
+// agent's, only those a live grant gives it (never the trash).
+func (s *Service) List(p store.Principal, f Filter) ([]Item, error) {
+	out := []Item{}
+	err := s.read(p, func(st *state, w who) error {
+		if w.agent != nil && f.Trash {
+			return nil
+		}
+		st.eachItem(func(it *itemRow) {
+			if !st.visible(w, it) {
+				return
+			}
+			v := st.view(w, it)
+			if f.admits(v, it) {
+				out = append(out, v)
+			}
+		})
+		return nil
+	})
+	slices.SortFunc(out, func(a, b Item) int {
+		if n := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); n != 0 {
+			return n
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, err
+}
+
+func (st *state) visible(w who, it *itemRow) bool {
+	if w.agent != nil {
+		_, ok := st.agentGrant(w.agent, it)
+		return ok
+	}
+	return st.itemRank(w, it) > rankNone
+}
+
+// Get returns one item with its content, without secrets.
+func (s *Service) Get(p store.Principal, id string) (Item, error) {
+	var out Item
+	err := s.read(p, func(st *state, w who) error {
+		it := st.item(id)
+		if it == nil || !st.visible(w, it) {
+			return ErrNotFound
+		}
+		c, err := s.unseal(it)
+		if err != nil {
+			return err
+		}
+		out = st.view(w, it)
+		visible := withoutSecrets(c)
+		out.Content = &visible
+		out.PasswordHistoryCount = len(c.PasswordHistory)
+		return nil
+	})
+	return out, err
+}
+
+// ---- writing
+
+// ItemInput creates or changes an item. On a change, what is left out stays as it is; an empty string
+// clears a field. A hidden custom field sent without a value keeps the value of the field of that name.
+type ItemInput struct {
+	Type          string    `json:"type,omitempty"`
+	Name          *string   `json:"name,omitempty"`
+	Reprompt      *bool     `json:"reprompt,omitempty"`
+	CollectionIDs *[]string `json:"collection_ids,omitempty"`
+	FolderID      *string   `json:"folder_id,omitempty"`
+	Favourite     *bool     `json:"favourite,omitempty"`
+	GenerateKey   bool      `json:"generate_key,omitempty"` // an SSH key item: make a new Ed25519 pair
+	Revision      int64     `json:"revision,omitempty"`
+	Content
+}
+
+func (in ItemInput) contentOnly() bool {
+	return in.Name == nil && in.Reprompt == nil && in.CollectionIDs == nil && !in.GenerateKey &&
+		reflect.ValueOf(in.Content).IsZero()
+}
+
+// CreateItem adds an item to the person's own vault, or to collections they may edit.
+func (s *Service) CreateItem(ctx context.Context, p store.Principal, via string, in ItemInput) (Item, error) {
+	if !slices.Contains(Types, in.Type) {
+		return Item{}, inputErr("the type is login, note, card, identity, ssh_key or api")
+	}
+	name, err := validName(str(in.Name))
+	if err != nil {
+		return Item{}, err
+	}
+	c := in.Content
+	c.PasswordHistory = nil
+	if in.GenerateKey {
+		if in.Type != TypeSSHKey {
+			return Item{}, inputErr("only an SSH key item can generate a key")
+		}
+		c.SSHKey, err = generateSSHKey()
+		if err != nil {
+			return Item{}, err
+		}
+	}
+	if err := s.validate(in.Type, &c); err != nil {
+		return Item{}, err
+	}
+	var out Item
+	err = s.write(ctx, &p, func(st *state, w who) error {
+		if !w.person() {
+			return ErrDenied
+		}
+		it := &itemRow{ID: newID(), Schema: schema, Type: in.Type, Name: name, Created: st.now, CreatedBy: w.name(),
+			Updated: st.now, UpdatedBy: w.name(), Version: 1}
+		if in.Reprompt != nil {
+			it.Reprompt = *in.Reprompt
+		}
+		if err := st.place(w, it, in.CollectionIDs); err != nil {
+			return err
+		}
+		if secretOf(&c) != "" {
+			it.PasswordChanged = st.now
+		}
+		if err := st.finish(it, &c); err != nil {
+			return err
+		}
+		if err := st.setItemPrefs(w, it.ID, prefs{}, in.FolderID, in.Favourite); err != nil {
+			return err
+		}
+		st.record(w.event(via, "vault.item.create", it.ID, it.Name))
+		st.echo(w, "vault.item.create", it, via)
+		out = st.view(w, it)
+		return nil
+	})
+	return out, err
+}
+
+// place puts a new item in the person's vault or in collections they may edit.
+func (st *state) place(w who, it *itemRow, collections *[]string) error {
+	if collections == nil || len(*collections) == 0 {
+		it.Owner = w.user
+		return nil
+	}
+	ids := slices.Compact(slices.Sorted(slices.Values(*collections)))
+	for _, id := range ids {
+		if st.colls[id] == nil {
+			return ErrNotFound
+		}
+		if st.collRank(w, id) < rankEdit {
+			return ErrDenied
+		}
+	}
+	it.Collections = ids
+	return nil
+}
+
+// finish seals c into it, refreshes the summary, and saves it.
+func (st *state) finish(it *itemRow, c *Content) error {
+	it.Summary = summarise(it.Type, c)
+	if secretsInPlainSight(it.Name, it.Summary, c) {
+		return inputErr("a secret appears in the name, username, URI or endpoint")
+	}
+	if err := st.s.seal(it, c); err != nil {
+		return err
+	}
+	return st.saveItem(it)
+}
+
+func (st *state) setItemPrefs(w who, id string, p prefs, folder *string, favourite *bool) error {
+	if folder != nil {
+		if *folder != "" && st.tx.Get(personal, folderKey(w.user, *folder)) == nil {
+			return ErrNotFound
+		}
+		p.Folder = *folder
+	}
+	if favourite != nil {
+		p.Favourite = *favourite
+	}
+	return st.setPrefs(w.user, id, p)
+}
+
+func secretOf(c *Content) string {
+	switch {
+	case c.Login != nil:
+		return str(c.Login.Password)
+	case c.API != nil:
+		return str(c.API.Secret)
+	}
+	return ""
+}
+
+// UpdateItem changes an item at its current revision. Folder and favourite are the person's own and
+// need only that they see the item; the rest needs edit.
+func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id string, in ItemInput) (Item, error) {
+	var out Item
+	err := s.write(ctx, &p, func(st *state, w who) error {
+		it := st.item(id)
+		if !w.person() || it == nil || !st.visible(w, it) {
+			return ErrNotFound
+		}
+		r := st.itemRank(w, it)
+		if in.contentOnly() {
+			if err := st.setItemPrefs(w, it.ID, st.prefs(w.user, it.ID), in.FolderID, in.Favourite); err != nil {
+				return err
+			}
+			out = st.view(w, it)
+			return nil
+		}
+		switch {
+		case r < rankEdit:
+			return ErrDenied
+		case !it.Deleted.IsZero():
+			return inputErr("restore the item from the trash before changing it")
+		case in.Revision != it.Version:
+			return ErrConflict
+		case in.Type != "" && in.Type != it.Type:
+			return inputErr("an item's type cannot change")
+		case in.GenerateKey && it.Type != TypeSSHKey:
+			return inputErr("only an SSH key item can generate a key")
+		}
+		next := *it
+		if in.Name != nil {
+			name, err := validName(*in.Name)
+			if err != nil {
+				return err
+			}
+			next.Name = name
+		}
+		if in.Reprompt != nil {
+			next.Reprompt = *in.Reprompt
+		}
+		if in.CollectionIDs != nil {
+			if err := st.move(w, &next, *in.CollectionIDs); err != nil {
+				return err
+			}
+		}
+		old, err := s.unseal(it)
+		if err != nil {
+			return err
+		}
+		c := merge(old, in.Content)
+		if in.GenerateKey {
+			if c.SSHKey, err = generateSSHKey(); err != nil {
+				return err
+			}
+		}
+		if err := s.validate(it.Type, &c); err != nil {
+			return err
+		}
+		if was, now := secretOf(&old), secretOf(&c); was != now {
+			next.PasswordChanged = st.now
+			if was != "" {
+				c.PasswordHistory = append([]PasswordHistory{{Password: was, LastUsed: st.now}}, c.PasswordHistory...)
+				c.PasswordHistory = c.PasswordHistory[:min(len(c.PasswordHistory), historyKeep)]
+			}
+		}
+		next.Version++
+		next.Updated, next.UpdatedBy = st.now, w.name()
+		if err := st.finish(&next, &c); err != nil {
+			return err
+		}
+		if err := st.setItemPrefs(w, it.ID, st.prefs(w.user, it.ID), in.FolderID, in.Favourite); err != nil {
+			return err
+		}
+		st.record(w.event(via, "vault.item.update", it.ID, next.Name))
+		st.echo(w, "vault.item.update", &next, via)
+		out = st.view(w, &next)
+		return nil
+	})
+	return out, err
+}
+
+// move changes a shared item's collections: each one added or removed needs edit there; a personal
+// item may go to collections (shared), but a shared one never back to a personal vault.
+func (st *state) move(w who, it *itemRow, ids []string) error {
+	ids = slices.Compact(slices.Sorted(slices.Values(ids)))
+	if len(ids) == 0 {
+		if it.Owner != "" {
+			return nil
+		}
+		return inputErr("a shared item stays in at least one collection; clone it to keep a personal copy")
+	}
+	for _, id := range ids {
+		if st.colls[id] == nil {
+			return ErrNotFound
+		}
+	}
+	changed := slices.Concat(ids, it.Collections)
+	for _, id := range changed {
+		if slices.Contains(ids, id) && slices.Contains(it.Collections, id) {
+			continue
+		}
+		if st.collRank(w, id) < rankEdit {
+			return ErrDenied
+		}
+	}
+	it.Owner, it.Collections = "", ids
+	return nil
+}
+
+// merge applies a change's content to the old content.
+func merge(old Content, ch Content) Content {
+	c := old
+	if ch.Notes != nil {
+		c.Notes = ch.Notes
+	}
+	if ch.Fields != nil {
+		fields := make([]Field, 0, len(ch.Fields))
+		for _, f := range ch.Fields {
+			if f.Type == FieldHidden && f.Value == nil {
+				for _, o := range old.Fields {
+					if o.Type == FieldHidden && o.Name == strings.TrimSpace(f.Name) {
+						f.Value = o.Value
+						break
+					}
+				}
+			}
+			fields = append(fields, f)
+		}
+		c.Fields = fields
+	}
+	if ch.Login != nil {
+		l := Login{}
+		if old.Login != nil {
+			l = *old.Login
+		}
+		mergePtrs(&l, ch.Login)
+		if ch.Login.URIs != nil {
+			l.URIs = ch.Login.URIs
+		}
+		c.Login = &l
+	}
+	c.Card = mergeSection(old.Card, ch.Card)
+	c.Identity = mergeSection(old.Identity, ch.Identity)
+	c.SSHKey = mergeSection(old.SSHKey, ch.SSHKey)
+	c.API = mergeSection(old.API, ch.API)
+	return c
+}
+
+func mergeSection[T any](old, ch *T) *T {
+	if ch == nil {
+		return old
+	}
+	var out T
+	if old != nil {
+		out = *old
+	}
+	mergePtrs(&out, ch)
+	return &out
+}
+
+// mergePtrs copies each non-nil *string field of src into dst.
+func mergePtrs(dst, src any) {
+	d, sv := reflect.ValueOf(dst).Elem(), reflect.ValueOf(src).Elem()
+	for i := range d.NumField() {
+		if f := sv.Field(i); f.Kind() == reflect.Pointer && !f.IsNil() {
+			d.Field(i).Set(f)
+		}
+	}
+}
+
+// Trash moves an item to the trash; agents lose it at once. Restore brings it back.
+func (s *Service) Trash(ctx context.Context, p store.Principal, via, id string) (Item, error) {
+	return s.trashState(ctx, p, via, id, true)
+}
+
+// Restore brings an item back from the trash.
+func (s *Service) Restore(ctx context.Context, p store.Principal, via, id string) (Item, error) {
+	return s.trashState(ctx, p, via, id, false)
+}
+
+func (s *Service) trashState(ctx context.Context, p store.Principal, via, id string, trash bool) (Item, error) {
+	var out Item
+	err := s.write(ctx, &p, func(st *state, w who) error {
+		it := st.item(id)
+		if !w.person() || it == nil || !st.visible(w, it) {
+			return ErrNotFound
+		}
+		if st.itemRank(w, it) < rankEdit {
+			return ErrDenied
+		}
+		if trash == !it.Deleted.IsZero() {
+			out = st.view(w, it)
+			return nil
+		}
+		next := *it
+		action := "vault.item.restore"
+		if trash {
+			next.Deleted, next.DeletedBy, action = st.now, w.name(), "vault.item.trash"
+		} else {
+			next.Deleted, next.DeletedBy = time.Time{}, ""
+		}
+		next.Version++
+		next.Updated, next.UpdatedBy = st.now, w.name()
+		if err := st.saveItem(&next); err != nil {
+			return err
+		}
+		st.record(w.event(via, action, it.ID, it.Name))
+		st.echo(w, action, &next, via)
+		out = st.view(w, &next)
+		return nil
+	})
+	return out, err
+}
+
+// Purge deletes a trashed item for good, with its grants and everyone's folder and favourite marks.
+func (s *Service) Purge(ctx context.Context, p store.Principal, via, id string) error {
+	return s.write(ctx, &p, func(st *state, w who) error {
+		it := st.item(id)
+		if !w.person() || it == nil || !st.visible(w, it) {
+			return ErrNotFound
+		}
+		if st.itemRank(w, it) < rankManage {
+			return ErrDenied
+		}
+		if it.Deleted.IsZero() {
+			return inputErr("move the item to the trash before deleting it for good")
+		}
+		st.purgeItem(it)
+		st.record(w.event(via, "vault.item.purge", it.ID, it.Name))
+		st.echo(w, "vault.item.purge", it, via)
+		return nil
+	})
+}
+
+func (st *state) purgeItem(it *itemRow) {
+	st.drop(it.ID)
+	delete(st.items, it.ID)
+	for id, g := range st.grants {
+		if g.Item == it.ID {
+			st.drop(grantKey + id)
+			delete(st.grants, id)
+		}
+	}
+	var stale [][]byte
+	suffix := "\x00i\x00" + it.ID
+	st.tx.Range(personal, kvRangeAll, func(k, _ []byte) bool {
+		if strings.HasSuffix(string(k), suffix) {
+			stale = append(stale, slices.Clone(k))
+		}
+		return true
+	})
+	for _, k := range stale {
+		_ = st.tx.Delete(personal, k)
+	}
+}
+
+// ---- reveal
+
+// RevealInput asks for an item's secrets: a person gives their password for a reprompt item and may
+// name the field they copy; an agent gives its reason.
+type RevealInput struct {
+	Password string `json:"password,omitempty"`
+	Field    string `json:"field,omitempty"`
+	Purpose  string `json:"purpose,omitempty"` // view (default) or copy
+	Reason   string `json:"reason,omitempty"`
+}
+
+// Reveal returns an item whole, with its password history and current TOTP code, after its audit
+// record is committed. A person needs view and a recent sign-in (and their password again for a
+// reprompt item); an agent needs a live read grant and gives a reason.
+func (s *Service) Reveal(ctx context.Context, p store.Principal, via, id string, in RevealInput) (Item, error) {
+	in.Reason = strings.TrimSpace(in.Reason)
+	if in.Purpose == "" {
+		in.Purpose = "view"
+	}
+	if in.Purpose != "view" && in.Purpose != "copy" || !lineOK(in.Field, 200) {
+		return Item{}, inputErr("purpose is view or copy")
+	}
+	if !p.Person() && (in.Reason == "" || len(in.Reason) > 240 || strings.ContainsFunc(in.Reason, unicode.IsControl)) {
+		return Item{}, inputErr("give the reason you need the secret (at most 240 characters); it is recorded in the audit log")
+	}
+	if err := s.limits.take("reveal:"+p.Key(), 60, 10*time.Minute); err != nil {
+		return Item{}, err
+	}
+	if err := s.gate(p, id, in.Password); err != nil {
+		return Item{}, err
+	}
+	var out Item
+	var row itemRow
+	err := s.write(ctx, &p, func(st *state, w who) error {
+		it := st.item(id)
+		if it == nil || !st.visible(w, it) {
+			return ErrNotFound
+		}
+		action, detail := "vault.item.reveal", in.Field
+		if w.person() {
+			if st.itemRank(w, it) < rankView {
+				return ErrDenied
+			}
+			if in.Purpose == "copy" {
+				action = "vault.item.copy"
+			}
+		} else {
+			g, _ := st.agentGrant(w.agent, it)
+			if g.Mode != ModeRead {
+				return ErrDenied
+			}
+			action, detail = "vault.item.read", in.Reason
+		}
+		st.uses = true
+		st.record(w.event(via, action, it.ID, detail))
+		if w.agent != nil {
+			st.echo(w, action, it, via)
+		}
+		out, row = st.view(w, it), *it
+		return nil
+	})
+	if err != nil {
+		return Item{}, err
+	}
+	c, err := s.unseal(&row)
+	if err != nil {
+		return Item{}, err
+	}
+	out.Content = &c
+	out.PasswordHistoryCount = len(c.PasswordHistory)
+	if c.Login != nil && c.Login.TOTP != nil {
+		if code, err := s.totpNow(*c.Login.TOTP); err == nil {
+			out.TOTP = &code
+		}
+	}
+	return out, nil
+}
+
+// gate checks what a person must prove before a secret leaves the vault: a recent sign-in, and their
+// password again for a reprompt item.
+func (s *Service) gate(p store.Principal, id, password string) error {
+	if !p.Person() {
+		return nil
+	}
+	var reprompt bool
+	err := s.read(p, func(st *state, w who) error {
+		it := st.item(id)
+		if it == nil || !st.visible(w, it) {
+			return ErrNotFound
+		}
+		reprompt = it.Reprompt
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if reprompt {
+		if password == "" {
+			return ErrPassword
+		}
+		_, err := s.checkPassword(p, password)
+		return err
+	}
+	if password != "" {
+		_, err := s.checkPassword(p, password)
+		return err
+	}
+	if !s.recent(p) {
+		return ErrReauth
+	}
+	return nil
+}

@@ -78,6 +78,18 @@ func DeriveAEAD(key []byte, domain string) (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
+// DeriveKey derives a domain-separated 256-bit key from a 256-bit root key.
+func DeriveKey(key []byte, domain string) ([]byte, error) {
+	if len(key) != keySize {
+		return nil, errKey
+	}
+	k, err := hkdf.Key(sha256.New, key, nil, domain, keySize)
+	if err != nil {
+		return nil, errKey
+	}
+	return k, nil
+}
+
 // SealValue encrypts plain with AES-256-GCM and binds context as additional authenticated data.
 func SealValue(a cipher.AEAD, plain []byte, context string) ([]byte, error) {
 	return seal(a, plain, context)
