@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4a49b582
+sourceHash: sha256-e074b9a4
 ---
 
 # 邀请你的团队
@@ -92,6 +92,30 @@ sourceHash: sha256-4a49b582
 
 **People**页列出尚未使用的重设链接，**Withdraw**可以撤回一条。
 
+## 两步验证 {#two-factor-sign-in}
+
+成员登录时还可以输入身份验证器应用中的验证码（任何能读 `otpauth://` 二维码的应用都行：1Password、Google Authenticator、Microsoft Authenticator 等）。在**我的账号**的**两步验证**一节，输入密码，扫描页面上的二维码，再输入应用随后显示的六位数字。页面会给你十个**恢复码**：请保存在安全的地方。丢了应用时，每个恢复码可以登录一次，它们不会再显示。
+
+此后登录页在密码之后还会要验证码。每个验证码只能用一次。输错验证码与输错密码计入同样的限制。关闭两步验证或生成新的恢复码，需要密码和验证码。
+
+所有者可以在**设置**的**安全**一节要求每个人都使用（`security.require_two_factor`）。还没有设置的人下次登录时先设置好，才能进入控制台；谁也不能关闭自己的两步验证。已经打开的会话持续到各自结束。
+
+应用和恢复码都丢了的人，请所有者在**成员**页上此人的页面里使用**重置两步验证**（`DELETE /api/v1/users/{name}/two-factor`），或在中心上：
+
+```bash
+docker exec beacon beacon user two-factor-reset bob
+```
+
+此后他只用密码登录；所有者要求两步验证时，他会重新设置。仅凭重设密码链接永远绕不过第二步。
+
+做显示密钥、导出这类敏感操作之前，如果你登录已超过十分钟（`security.recent_sign_in`），控制台会要你再输入一次密码（和验证码）。
+
+## 会话与登录日志 {#sessions-and-the-sign-in-log}
+
+**我的账号**列出你的控制台会话：浏览器和设备、地址、登录方式，以及各自最后使用的时间。**退出**结束其中一个；**在其他所有地方退出**结束除当前之外的全部会话。设置新密码也会结束其他会话。所有者可以在**成员**页上某人的页面里让此人在所有地方退出登录。一次登录有效 12 小时（`security.session_lifetime`）。
+
+**登录日志**页记录每一次登录尝试，包括控制台、为 MCP 客户端授权，以及 SSH 通道，无论成功与否，附时间、用户名、地址、浏览器和方式。所有者看到所有人的，其他人只看到自己的。保留时间与审计日志相同。
+
 ## 改角色、停用某个成员 {#change-a-role-disable-someone}
 
 在**People**页上，或在中心上：
@@ -175,11 +199,10 @@ Agent 页面的**OAuth sign-ins**下列出每次登录：客户端、被允许�
 
 ## SSH 密钥 {#ssh-keys}
 
-SSH 通道按公钥让 Agent 登录。Agent 用手里已有的凭据、经 MCP 或 API 自己登记公钥，谁都不用把密钥复制到任何地方。这些工具都要 `machines:ssh`：
+SSH 通道按公钥让 Agent 登录。无界面 Agent 用手里已有的令牌、经 API 自己登记公钥；通过浏览器登录的 MCP 客户端，由它的所有者在 Agent 页面上为它登记。接口：
 
-- `POST /api/v1/ssh-keys`；
-- `GET /api/v1/ssh-keys`；
-- `DELETE /api/v1/ssh-keys`。
+- `POST /api/v1/ssh-keys`，以及 `GET` 和 `DELETE`（`machines:ssh`）：调用者自己的密钥；
+- `POST /api/v1/agents/{name}/ssh-keys`，以及 `GET` 和 `DELETE`：Agent 的密钥，供它的所有者或 owner 使用。
 
 你自己的密钥在**我的账号**的**SSH 密钥**一节：在那里添加一把，就能用自己的 ssh、scp 和 rsync。Agent 的密钥在 Agent 的页面上。移除密钥前会先确认。
 
@@ -260,6 +283,7 @@ token claude-code is agent alice / claude-code's now (oncall, may do status:read
 - `beacon user role NAME ROLE`
 - `beacon user disable` 和 `beacon user enable NAME`
 - `beacon user reset NAME`
+- `beacon user two-factor-reset NAME`
 - `beacon user machines NAME a,b|none`
 - `beacon agent add NAME -owner USER [-preset P] [-scopes a,b] [-machines all|a,b] [-expires 365d] [-ssh-key KEY]`
 - `beacon agent list`
@@ -269,7 +293,7 @@ token claude-code is agent alice / claude-code's now (oncall, may do status:read
 
 `ROLE` 是 `viewer`、`oncall`、`operator` 或 `owner`。预设是 `readonly`、`oncall`、`operator` 或 `custom`。每个子命令和参数见命令行参考：[命令行](../reference/cli.md)。
 
-同样的操作在 REST API 的 `/api/v1/users` 和 `/api/v1/agents` 下（[REST API](../reference/api.md#people-and-ssh-keys)）。以所有者账号或独立管理令牌管理成员账号需要 `accounts:write`。Agent 凭据可以在现有 SSH 权限内管理自己的 SSH 密钥。改角色、停用成员和重置密码不经 MCP 提供。列出和撤回待用的链接经 MCP 提供：`list_users` 和 `withdraw_link`。
+同样的操作在 REST API 的 `/api/v1/users` 和 `/api/v1/agents` 下（[REST API](../reference/api.md#people-and-ssh-keys)）。以所有者账号或独立管理令牌管理成员账号需要 `accounts:write`。Agent 凭据可以在现有 SSH 权限内管理自己的 SSH 密钥。这些都不经 MCP 提供：管理属于控制台、API 和命令行。
 
 ## 安全 {#security}
 

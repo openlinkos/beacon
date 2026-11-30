@@ -231,7 +231,7 @@ export function FileManager({ machine, account, onClose }: { machine: string; ac
       </div>
       {error && <p className="operation-error" role="alert">{error}</p>}
       <table className="mini-table file-table">
-        <thead><tr><th>{t('Name')}</th><th>{t('Size')}</th><th>{t('Modified')}</th><th>{t('Mode')}</th><th /></tr></thead>
+        <thead><tr><th>{t('Name')}</th><th>{t('Size')}</th><th>{t('Modified')}</th><th>{t('Permissions')}</th><th /></tr></thead>
         <tbody>
           {(listing?.entries ?? []).map(f => (
             <tr key={f.name}>

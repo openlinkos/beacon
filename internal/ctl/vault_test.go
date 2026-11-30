@@ -25,7 +25,7 @@ func TestVaultHandler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sid, _, _ := db.CreateAccountSession(a, time.Hour)
+	sid, _, _ := db.CreateAccountSession(a, time.Hour, store.SessionInfo{})
 	alice, _ := db.AccountPrincipal("alice")
 	alice = alice.InConsoleSession(sid)
 	v, err := vault.Open(bytes.Repeat([]byte{9}, 32), vault.Deps{Store: db, AnchorDir: t.TempDir()})

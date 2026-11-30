@@ -63,37 +63,13 @@ func (s *Server) registerWorkspaceAPI(at func(method, path string, h http.Handle
 	at("POST", root+"/maintenance", s.workspace("maintenance:write", (*Server).workspaceCreateMaintenance))
 	at("DELETE", root+"/maintenance/{id}", s.workspace("maintenance:write", (*Server).workspaceEndMaintenance))
 
-	// The browser terminal (its WebSocket) and SSH keys; machines and sessions are the REST API's
+	// The browser terminal (its WebSocket); machines, sessions and SSH keys are the REST API's
 	at("GET", root+"/machines/{name}/terminal", s.workspaceTerminal)
-	at("GET", root+"/ssh-keys", s.workspace("", (*Server).workspaceSSHKeys))
-	at("POST", root+"/ssh-keys", s.workspace("", (*Server).workspaceAddSSHKey))
-	at("DELETE", root+"/ssh-keys", s.workspace("", (*Server).workspaceRemoveSSHKey))
 
 	// People, agents, tokens and one's own account
-	at("GET", root+"/members", s.workspace("", (*Server).workspaceMembers))
-	at("GET", root+"/members/{name}", s.workspace("", (*Server).workspaceMember))
-	at("GET", root+"/account", s.workspace("", (*Server).workspaceAccount))
-	at("GET", root+"/agents", s.workspace("", (*Server).workspaceAgents))
-	at("DELETE", root+"/agents/{name}/tokens/{token}", s.workspace("", (*Server).workspaceRevokeAgentToken))
-	at("GET", root+"/tokens", s.workspace("", (*Server).workspaceTokens))
-	at("POST", root+"/account/profile", s.workspace("", (*Server).workspaceUpdateProfile))
-	at("POST", root+"/account/password", s.workspace("", (*Server).workspaceChangePassword))
-	at("POST", root+"/users/invitations", s.workspace("accounts:write", (*Server).workspaceInviteUser))
-	at("PATCH", root+"/users/{name}", s.workspace("accounts:write", (*Server).workspaceUpdateUser))
-	at("POST", root+"/users/{name}/reset", s.workspace("accounts:write", (*Server).workspaceResetUser))
-	at("DELETE", root+"/users/links/{id}", s.workspace("accounts:write", (*Server).workspaceWithdrawLink))
-	at("POST", root+"/agents", s.workspace("", (*Server).workspaceCreateAgent))
-	at("GET", root+"/agents/{name}", s.workspace("", (*Server).workspaceAgentDetail))
-	at("PATCH", root+"/agents/{name}", s.workspace("", (*Server).workspaceUpdateAgent))
-	at("DELETE", root+"/agents/{name}", s.workspace("", (*Server).workspaceDeleteAgent))
-	at("POST", root+"/agents/{name}/tokens", s.workspace("", (*Server).workspaceIssueAgentToken))
-	at("DELETE", root+"/agents/{name}/grants/{id}", s.workspace("", (*Server).workspaceRevokeAgentGrant))
 	at("POST", root+"/enrolments", s.workspace("machines:write", (*Server).workspaceEnrollNode))
-	at("POST", root+"/tokens/{name}/claim", s.workspace("accounts:write", (*Server).workspaceClaimToken))
-	at("DELETE", root+"/tokens/{name}", s.workspace("machines:write", (*Server).workspaceRevokeToken))
 
 	// Audit, Change Events, Config Versions & System Settings
-	at("GET", root+"/audit", s.workspace("status:read", (*Server).workspaceAudit))
 	at("GET", root+"/changes", s.workspace("status:read", (*Server).workspaceChanges))
 	at("GET", root+"/config/history", s.workspace("status:read|config:write", (*Server).workspaceConfigHistory))
 	at("GET", root+"/config/history/{version}", s.workspace("status:read|config:write", (*Server).workspaceConfigVersion))
@@ -372,7 +348,6 @@ func (s *Server) workspaceCapabilities(w http.ResponseWriter, r *http.Request, v
 			}
 		}
 	}
-	caps.Resources = []api.MCPResourceSpec{}
 	var summary string
 	switch {
 	case v.person() && available == total:
@@ -398,18 +373,18 @@ func (s *Server) workspaceCapabilities(w http.ResponseWriter, r *http.Request, v
 // areaName names a group of tools and endpoints as the sidebar names the pages they act on.
 func (s *Server) areaName(domain string) string {
 	switch domain {
-	case api.DomainIncidents:
+	case api.DomainIdentity:
+		return s.t("Identity")
+	case api.DomainAlerts:
 		return s.t("Alerts")
-	case api.DomainMonitoring:
-		return s.t("Monitoring")
+	case api.DomainMonitors:
+		return s.t("Monitors")
 	case api.DomainMachines:
 		return s.t("Machines")
-	case api.DomainStatus:
-		return s.t("Status pages")
-	case api.DomainIdentity:
-		return s.t("Access")
-	case api.DomainGovernance:
-		return s.t("Administration")
+	case api.DomainSessions:
+		return s.t("Sessions")
+	case api.DomainVault:
+		return s.t("Vault")
 	}
 	return domain
 }

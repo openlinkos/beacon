@@ -867,8 +867,21 @@ func agentPrincipal(tx kv.Tx, name string, now time.Time, extra ...MachineAccess
 	if !ok || owner.Disabled {
 		return Principal{}, false
 	}
-	p := Principal{User: a.Owner, Agent: a.Name, Preset: a.Preset, Scopes: intersect(a.Wanted(), RoleScopes(owner.Role))}
+	p := Principal{User: a.Owner, Agent: a.Name, Preset: a.Preset, Scopes: intersect(withVault(a.Preset, a.Wanted()), withVault("", RoleScopes(owner.Role)))}
 	return resolveRules(tx, p, now, []accessLayer{layerFor(tx, "agent:"+a.Name, now), personLayer(tx, owner, now)}, extra...), true
+}
+
+// VaultScope is an agent's use of the vault. Every agent's preset gives it, whatever its owner's role:
+// it reaches only the items someone granted that agent, and the vault caps each grant by the owner's
+// own permission on the item. A custom agent has it when chosen.
+const VaultScope = "secrets:use"
+
+// withVault adds VaultScope to scopes, unless preset is custom.
+func withVault(preset string, scopes []string) []string {
+	if preset == PresetCustom || slices.Contains(scopes, VaultScope) {
+		return scopes
+	}
+	return append(slices.Clone(scopes), VaultScope)
 }
 
 // grantPrincipal resolves an agent reached through one of its OAuth grants: the agent, within the
@@ -880,7 +893,7 @@ func grantPrincipal(tx kv.Tx, g Grant, now time.Time) (Principal, bool) {
 		return Principal{}, false
 	}
 	if g.Preset != "" {
-		p.Scopes = intersect(p.Scopes, PresetScopes(g.Preset))
+		p.Scopes = intersect(p.Scopes, withVault(g.Preset, PresetScopes(g.Preset)))
 	}
 	p.Grant, p.Client = g.ID, g.ClientName
 	return p, true

@@ -59,7 +59,7 @@ func TestAgentsAndPrincipals(t *testing.T) {
 	if _, err := s.UpdateAccount("bob", func(x *Account) error { x.Role = "viewer"; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ := s.Authenticate(secret); p.Has("machines:ssh") || !p.Has("status:read") || !slices.Equal(p.Scopes, []string{"status:read", "sessions:read"}) {
+	if p, _ := s.Authenticate(secret); p.Has("machines:ssh") || !p.Has("status:read") || !slices.Equal(p.Scopes, []string{"status:read", "sessions:read", VaultScope}) {
 		t.Errorf("after demoting the owner: %v", p.Scopes)
 	}
 	if p, ok := s.Principal("agent:claude-code"); !ok || p.Has("machines:ssh") {

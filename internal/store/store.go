@@ -50,7 +50,7 @@ var Buckets = [][]byte{bucketGroups, bucketTokens, bucketMeta, bucketSilences, b
 	bucketSessions, bucketAccounts, bucketLinks, bucketAgents, bucketClients, bucketGrants,
 	bucketAccess, bucketChanges, bucketConfig, bucketConfigChanges, bucketConsole,
 	bucketIncidents, bucketMaintenance, bucketMachineRevisions, bucketOutcomes, bucketOutcomeDeliveries, bucketConsoleTargets, bucketSlackNotices, bucketPageLinkGenerations,
-	bucketRetired, bucketSettings, bucketUserGroups,
+	bucketRetired, bucketSettings, bucketUserGroups, bucketChallenges,
 	bucketMachineGroups, bucketAccessRules, bucketCommandRules, bucketJobs}
 
 // ErrLocked means another process holds the database (the service is running).
@@ -282,6 +282,8 @@ type Store struct {
 	recheck func() bool          // read a cached token again before accepting it (recheck.go)
 
 	auditFailed atomic.Pointer[func(AuditEntry, error)] // audit_failure.go
+	twoFactor   atomic.Pointer[twoFactorKey]            // twofactor.go
+	signIns     *events.Log                             // signins.go
 }
 
 // Options is how the database is opened. The zero options beside Path (SQLite) or DSN (PostgreSQL)
@@ -403,7 +405,6 @@ func openBackend(o Options, ro bool) (*Store, kv.SQL, error) {
 		_ = db.Close()
 		return nil, nil, err
 	}
-	s.audit, s.uses = audit, uses
 	if s.cmds, err = events.Open(db.Handle(), write, "ssh_commands", eo); err != nil {
 		_ = db.Close()
 		return nil, nil, err
@@ -412,6 +413,12 @@ func openBackend(o Options, ro bool) (*Store, kv.SQL, error) {
 		_ = db.Close()
 		return nil, nil, err
 	}
+	signIns, err := events.Open(db.Handle(), write, "sign_ins", eo)
+	if err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
+	s.audit, s.uses, s.signIns = audit, uses, signIns
 	return s, db, nil
 }
 
@@ -452,6 +459,7 @@ func (s *Store) SetClock(now func() time.Time) {
 	s.uses.SetClock(now)
 	s.cmds.SetClock(now)
 	s.moves.SetClock(now)
+	s.signIns.SetClock(now)
 }
 
 // RefreshTokens re-reads every token from the database into the in-memory cache, replacing what it
@@ -502,6 +510,7 @@ func (s *Store) SetWriteGuard(fn func(context.Context, *sql.Tx) error) {
 	s.uses.SetGuard(fn)
 	s.cmds.SetGuard(fn)
 	s.moves.SetGuard(fn)
+	s.signIns.SetGuard(fn)
 }
 
 // ---- Groups

@@ -5,39 +5,31 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/openlinkos/beacon/internal/api"
+	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
 )
 
-func TestTokenTools(t *testing.T) {
+func TestWhoami(t *testing.T) {
 	e := testutil.New(t)
-	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default()))
+	apiSrv := &api.Server{Bridge: e.Bridge, Auth: &api.Auth{Store: e.Store}, Log: slog.Default()}
+	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default(), WithMe(func(p store.Principal) api.Me { return apiSrv.MeOf(p, "") })))
 	defer srv.Close()
 
 	cs := connect(t, srv.URL, e.Token(t, "codex", "status:read"))
-	if res, text := call(t, cs, "whoami", nil); res.IsError || !strings.Contains(text, `"name":"codex"`) || !strings.Contains(text, `"via":"mcp"`) ||
-		!strings.Contains(text, `"renewable":true`) || strings.Contains(text, `"hash"`) {
+	if res, text := call(t, cs, "whoami", nil); res.IsError || !strings.Contains(text, `"name":"codex"`) || !strings.Contains(text, `"kind":"token"`) ||
+		!strings.Contains(text, `"scopes":["status:read"]`) || strings.Contains(text, `"hash"`) || strings.Contains(text, `"csrf"`) {
 		t.Fatalf("whoami: %s", text)
 	}
-	res, text := call(t, cs, "renew_token", nil)
-	if res.IsError || !strings.Contains(text, `"secret":"lbt_`) || !strings.Contains(text, `"old_secret_valid_until"`) {
-		t.Fatalf("renew_token: %s", text)
-	}
-	if res, text := call(t, cs, "renew_token", nil); !res.IsError || !strings.Contains(text, "24 hours") {
-		t.Errorf("renewing twice in a day: %s", text)
-	}
-	if a := e.Store.AuditLog(1); a[0].Action != "token_renew" || a[0].Via != "mcp" || a[0].Actor != "codex" {
-		t.Errorf("audit: %+v", a[0])
-	}
-
-	probe, _, err := e.Store.CreateSubjectToken("probe-edge-1", "edge-1", []string{"probe:write"}, time.Hour, "test")
+	tools, err := cs.ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	machine := connect(t, srv.URL, probe)
-	if res, text := call(t, machine, "renew_token", nil); !res.IsError || !strings.Contains(text, "enroll -rotate") {
-		t.Errorf("a machine's token renewing: %s", text)
+	for _, tool := range tools.Tools {
+		switch tool.Name {
+		case "renew_token", "revoke_token", "list_users", "invite_user", "create_agent", "list_audit", "get_settings", "describe_capabilities", "create_share_link":
+			t.Errorf("administration over MCP: %s", tool.Name)
+		}
 	}
 }

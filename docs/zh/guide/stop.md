@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-04dbca3e
+sourceHash: sha256-a43b4b0d
 ---
 
 # 停下 Agent，暂停一切
@@ -21,7 +21,7 @@ sourceHash: sha256-04dbca3e
 | --- | --- | --- |
 | 吊销令牌 | Agent 页面上的**Revoke**，或 `beacon token revoke NAME`。控制台的**Tokens**页删除能到达机器的令牌，限持有 `machines:write`、并持有该令牌全部权限的人（[删除令牌](../reference/permissions.md#deleting-tokens)） | 令牌从下一个请求起被拒绝。用它打开的东西（连接、转发端口、工具调用）立刻关闭，Agent 用它登记的密钥一并消失 |
 | 吊销 OAuth 登录 | Agent 页面上的**Revoke**，或客户端自己登出（`claude mcp logout beacon`） | 同上，作用于这次登录打开的东西。客户端得重新登录 |
-| 删除 SSH 密钥 | `DELETE /api/v1/ssh-keys`，或 Agent 的页面 | 用这把密钥登录的连接关闭 |
+| 删除 SSH 密钥 | Agent 的页面，或 `DELETE /api/v1/agents/{name}/ssh-keys` | 用这把密钥登录的连接关闭 |
 | 删除 Agent | `beacon agent remove NAME`，或它的页面 | 它的全部凭据（令牌、登录、密钥），及这些凭据打开的一切。它做过的事留在记录里 |
 | 收窄 Agent | 它的页面，或中心上的 `beacon agent`：从其机器清单里去掉一台，或把预设降到 `machines:ssh` 以下 | 它在不再能到达的机器上打开的东西关闭。其余照常 |
 | 停用个人 SSH 密钥 | 在**你的账号 → 个人 SSH 密钥**下点**移除** | 用这把密钥登录的连接关闭 |
