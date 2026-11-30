@@ -7,6 +7,9 @@ import { AccountView, AgentDetailView, AgentsView, PeopleView, PersonView, Token
 import { Overview } from '../../overview'
 import { PublicAuthPage } from '../../public-auth'
 import { jumpThings, legacy, search } from '../../legacy'
+import { api } from '../../lib/api'
+import { href } from '../../lib/router'
+import { GroupsPage } from './groups'
 import { msg } from '../../lib/i18n'
 import type { Area, RouteDef } from '../../lib/router'
 
@@ -40,6 +43,7 @@ export const platform: Area = {
       group: 'administration',
       items: [
         { key: 'people', label: msg('People'), path: '/people', icon: 'users' },
+        { key: 'groups', label: msg('Groups'), path: '/groups', icon: 'group', scope: 'status:read' },
         { key: 'agents', label: msg('Agents'), path: '/agents', icon: 'bot' },
         { key: 'tokens', label: msg('Tokens'), path: '/tokens', icon: 'key-round' },
         { key: 'audit', label: msg('Audit log'), path: '/audit', icon: 'scroll-text', scope: 'status:read' },
@@ -62,6 +66,8 @@ export const platform: Area = {
     { path: '/', render: legacy(l => <Overview key={l.session.language} t={l.t} />) },
     { path: '/people', render: legacy(l => <PeopleView key={l.session.language} csrf={l.csrf} t={l.t} />) },
     { path: '/people/:name', render: legacy((l, ctx) => <PersonView key={l.session.language + ctx.params.name} username={ctx.params.name} csrf={l.csrf} t={l.t} />) },
+    { path: '/groups', scope: 'status:read', render: () => <GroupsPage /> },
+    { path: '/groups/:name', scope: 'status:read', render: ({ params }) => <GroupsPage selected={params.name} /> },
     { path: '/agents', render: legacy((l, ctx) => <AgentsView key={l.session.language + search(ctx)} query={search(ctx)} csrf={l.csrf} t={l.t} />) },
     { path: '/agents/:name', render: legacy((l, ctx) => <AgentDetailView key={l.session.language + ctx.params.name} name={ctx.params.name} csrf={l.csrf} t={l.t} />) },
     { path: '/tokens', render: legacy(l => <TokensView key={l.session.language} csrf={l.csrf} t={l.t} />) },
@@ -81,6 +87,18 @@ export const platform: Area = {
     { from: '/members/:name', to: '/people/:name' },
   ],
   palette: [{
+    id: 'groups',
+    scope: 'status:read',
+    search: async (q, { t, signal }) => (await api.get<{ groups: { name: string; description?: string }[] }>('/groups', { signal })).groups
+      .filter(g => g.name.includes(q) || (g.description ?? '').toLowerCase().includes(q))
+      .map(g => ({ id: g.name, label: g.name, sub: g.description, group: t('Groups'), icon: 'group', href: href('/groups/' + encodeURIComponent(g.name)) })),
+  }, {
+    id: 'people',
+    scope: 'accounts:write',
+    search: async (q, { t, signal }) => (await api.get<{ users: { username: string; display_name: string }[] }>('/users', { signal })).users
+      .filter(p => p.username.includes(q) || p.display_name.toLowerCase().includes(q))
+      .map(p => ({ id: p.username, label: p.display_name || p.username, sub: p.username, group: t('People'), icon: 'user', href: href('/people/' + encodeURIComponent(p.username)) })),
+  }, {
     id: 'agents',
     search: async (q, { t }) => (await jumpThings())
       .filter(it => it.kind === 'agent' && it.name.toLowerCase().includes(q))

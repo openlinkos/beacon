@@ -5434,8 +5434,14 @@ dialog.drawer[open] {
   color: var(--ink-2);
 }
 
-.form-field input, .form-field textarea, .form-field select {
+.form-field > input, .form-field > textarea, .form-field > select {
   width: 100%;
+}
+
+/* A search box in a column (a form, a tree) takes the column's width, not the toolbar's basis. */
+.form-field .search-input-wrap, .tree-search {
+  flex: none;
+  max-width: none;
 }
 
 .form-field-help {
@@ -5759,7 +5765,13 @@ dialog.drawer[open] {
   max-width: 360px;
 }
 
+.data-search input {
+  padding-right: 30px;
+}
+
 .data-search kbd {
+  position: absolute;
+  right: 9px;
   padding: 0 5px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -5798,8 +5810,9 @@ dialog.drawer[open] {
   flex: 1;
 }
 
+/* clip rather than scroll, so that the header sticks under the top bar as the page scrolls */
 .data-scroll {
-  overflow-x: auto;
+  overflow-x: clip;
 }
 
 .data-grid {
@@ -5859,6 +5872,19 @@ dialog.drawer[open] {
 .data-check {
   width: 36px;
   padding-right: 0 !important;
+}
+
+.data-grid .menu > .button.icon-only {
+  width: 28px;
+  min-height: 28px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.data-grid .menu > .button.icon-only:hover, .data-grid .menu > .button[aria-expanded='true'] {
+  border-color: var(--border-strong);
+  background: var(--surface);
 }
 
 .data-sort {
@@ -6217,6 +6243,21 @@ dialog.drawer[open] {
   }
 
   .data-grid td[data-phone='hide'] {
+    display: none;
+  }
+
+  /* A row's "…" menu sits in the card's corner. */
+  .data-grid td:has(> .data-cell > .menu) {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+  }
+
+  .data-grid tr:has(.menu) td[data-primary='true'] {
+    padding-right: 36px;
+  }
+
+  .data-search kbd {
     display: none;
   }
 

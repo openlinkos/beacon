@@ -2,7 +2,7 @@ package i18n
 
 // zhPlatform holds the Chinese for accounts, groups, sign-in, agents, tokens, settings and audit, and
 // for the console's shared frame and components (frontend/src/shell.tsx, frontend/src/ui).
-var zhPlatform = map[string]string{
+var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some of which mention accounts; no credential here
 	// The console's frame and command palette.
 	"Go to":                             "前往",
 	"Go to…":                            "前往…",
@@ -33,6 +33,42 @@ var zhPlatform = map[string]string{
 	"Up":                               "正常",
 	"Down":                             "故障",
 	"Last {count} checks, {down} down": "最近 {count} 次检测，{down} 次故障",
+
+	// User groups: the chat's echoes and the console's Groups page.
+	"%s created the group %s via %s":                                                   "%[1]s 经%[3]s创建了用户组 %[2]s",
+	"%s changed the group %s via %s":                                                   "%[1]s 经%[3]s修改了用户组 %[2]s",
+	"%s added %s to the group %s via %s":                                               "%[1]s 经%[4]s把 %[2]s 加入用户组 %[3]s",
+	"%s removed %s from the group %s via %s":                                           "%[1]s 经%[4]s把 %[2]s 移出用户组 %[3]s",
+	"%s deleted the group %s via %s":                                                   "%[1]s 经%[3]s删除了用户组 %[2]s",
+	"Teams of people that access rules and shared vault collections can name at once.": "一组人员，授权规则和共享密码库集合可以一次指定整个团队。",
+	"Add group":          "添加用户组",
+	"Search groups":      "搜索用户组",
+	"Members":            "成员",
+	"Members ({count})":  "成员（{count}）",
+	"No members":         "没有成员",
+	"+{count} more":      "还有 {count} 人",
+	"Actions for {name}": "{name} 的操作",
+	"No groups yet":      "还没有用户组",
+	"Make a group for each team, so that access to machines and shared credentials can be given to the team rather than to each person.": "为每个团队建一个用户组，机器访问和共享凭据就可以授予整个团队，而不必逐人授予。",
+	"Delete the group {name}?": "删除用户组 {name}？",
+	"Delete {count} groups?":   "删除 {count} 个用户组？",
+	"Access rules and vault collections that name a deleted group no longer reach its members through it. The people themselves are not changed.": "指定了被删除用户组的授权规则和密码库集合，将不再通过它覆盖其成员。成员本身的账号不受影响。",
+	"Delete group":                     "删除用户组",
+	"Delete groups":                    "删除用户组",
+	"Group {name} added":               "已添加用户组 {name}",
+	"Group {name} saved":               "已保存用户组 {name}",
+	"Group {name} deleted":             "已删除用户组 {name}",
+	"{count} groups deleted":           "已删除 {count} 个用户组",
+	"There is no group called {name}.": "没有名为 {name} 的用户组。",
+	"It may have been deleted.":        "它可能已被删除。",
+	"Updated {when} by {who}":          "{who} 于 {when} 更新",
+	"Lower-case, such as ops or db-admins. It cannot be changed later.":                                        "用小写字母，例如 ops 或 db-admins。创建后不能修改。",
+	"Use 2 to 64 lower-case letters, digits, dots, dashes and underscores, starting with a letter or a digit.": "使用 2 到 64 个小写字母、数字、点、短横线或下划线，以字母或数字开头。",
+	"A group with this name exists already.":                                                                   "已有同名的用户组。",
+	"Someone chosen no longer has an account; reload the page.":                                                "所选的人中有人已没有账号，请刷新页面。",
+	"Search people":              "搜索成员",
+	"Loading people…":            "正在加载成员…",
+	"Nobody matches the search.": "没有符合搜索的人。",
 
 	// The browser terminal.
 	"SSH terminal on {machine}": "{machine} 上的 SSH 终端",

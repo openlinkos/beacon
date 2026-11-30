@@ -53,6 +53,7 @@ type Me struct {
 	Links    MeLinks   `json:"links"`
 	Expires  time.Time `json:"expires,omitzero"` // when the credential, or the console's session, ends
 	CSRF     string    `json:"csrf,omitempty"`   // the console session's CSRF secret, for its writes
+	Groups   []string  `json:"groups"`           // the person's user groups; for an agent, its owner's
 }
 
 // MeLinks are where the console points people for more.
@@ -78,9 +79,11 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	case p.User != "":
 		out.Kind = "person"
 	}
+	out.Groups = []string{}
 	acc, hasAccount := s.Bridge.OwnAccount(p)
 	if hasAccount {
 		out.Role = acc.Role
+		out.Groups = append(out.Groups, s.Bridge.UserGroupsOf(acc.Username)...)
 		if p.Person() {
 			out.DisplayName = acc.DisplayName
 		}
