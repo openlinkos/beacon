@@ -1,0 +1,409 @@
+package vault
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/kv"
+	"github.com/openlinkos/beacon/internal/secrets"
+	"github.com/openlinkos/beacon/internal/signedhead"
+)
+
+func TestTOTPVectors(t *testing.T) {
+	// RFC 6238 appendix B, eight digits
+	secret := base32NoPad("12345678901234567890")
+	for _, c := range []struct {
+		at   int64
+		code string
+		alg  string
+		key  string
+	}{
+		{59, "94287082", "SHA1", secret},
+		{1111111109, "07081804", "SHA1", secret},
+		{20000000000, "65353130", "SHA1", secret},
+		{59, "46119246", "SHA256", base32NoPad("12345678901234567890123456789012")},
+		{59, "90693936", "SHA512", base32NoPad("1234567890123456789012345678901234567890123456789012345678901234")},
+	} {
+		uri := fmt.Sprintf("otpauth://totp/Example:alice?secret=%s&algorithm=%s&digits=8&period=30", c.key, c.alg)
+		tp, err := ParseTOTP(uri)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := tp.At(time.Unix(c.at, 0)); got.Code != c.code {
+			t.Errorf("%s at %d: %s, want %s", c.alg, c.at, got.Code, c.code)
+		}
+	}
+	if tp, err := ParseTOTP("jbsw y3dp ehpk 3pxp"); err != nil || tp.Digits != 6 || tp.Period != 30 {
+		t.Fatal(tp, err)
+	}
+	if _, err := ParseTOTP("not base32!"); err == nil {
+		t.Fatal("bad secret accepted")
+	}
+}
+
+func base32NoPad(s string) string {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+	var out strings.Builder
+	bits, n := 0, 0
+	for _, c := range []byte(s) {
+		bits = bits<<8 | int(c)
+		n += 8
+		for n >= 5 {
+			out.WriteByte(alphabet[(bits>>(n-5))&31])
+			n -= 5
+		}
+	}
+	if n > 0 {
+		out.WriteByte(alphabet[(bits<<(5-n))&31])
+	}
+	return out.String()
+}
+
+func TestGenerator(t *testing.T) {
+	g, err := Generate(GeneratorInput{Length: 32, MinDigits: 4, MinSymbols: 3, AvoidAmbiguous: true})
+	if err != nil || len(g.Value) != 32 || g.EntropyBits < 150 {
+		t.Fatal(g, err)
+	}
+	digits, symbols := 0, 0
+	for _, c := range g.Value {
+		switch {
+		case strings.ContainsRune("0123456789", c):
+			digits++
+		case strings.ContainsRune(symbolSet, c):
+			symbols++
+		}
+		if strings.ContainsRune("Il1O0o", c) && c != 'o' {
+			t.Fatalf("ambiguous %q in %s", c, g.Value)
+		}
+	}
+	if digits < 4 || symbols < 3 {
+		t.Fatalf("minimums: %s", g.Value)
+	}
+	only := false
+	if g, err := Generate(GeneratorInput{Length: 12, Uppercase: &only, Lowercase: &only, Symbols: &only}); err != nil || strings.Trim(g.Value, "0123456789") != "" {
+		t.Fatal(g, err)
+	}
+	for _, bad := range []GeneratorInput{{Length: 4}, {Length: 129}, {Uppercase: &only, Lowercase: &only, Digits: &only, Symbols: &only},
+		{Length: 5, MinDigits: 4, MinSymbols: 2}, {Type: "pin"}} {
+		if _, err := Generate(bad); !errors.Is(err, ErrInput) {
+			t.Errorf("%+v accepted", bad)
+		}
+	}
+	sep := " "
+	p, err := Generate(GeneratorInput{Type: "passphrase", Words: 5, Separator: &sep, Capitalise: true, IncludeNumber: true})
+	if err != nil || len(strings.Split(p.Value, " ")) != 5 || p.Value[0] < 'A' || p.Value[0] > 'Z' || !strings.ContainsAny(p.Value, "0123456789") {
+		t.Fatal(p, err)
+	}
+	if len(words()) != 7776 {
+		t.Fatalf("the EFF list has %d words", len(words()))
+	}
+}
+
+func TestStrength(t *testing.T) {
+	for _, c := range []struct {
+		pw   string
+		max  int
+		min  int
+		hint string
+	}{
+		{"password", 0, 0, ""}, {"123456", 0, 0, ""}, {"Summer2024", 2, 0, ""}, {"aaaaaaaa", 1, 0, ""},
+		{"alice2024", 1, 0, "alice"}, {"abcdefgh", 1, 0, ""},
+		{"x7#Kq9!vR2$mPz", 4, 4, ""}, {"correct-horse-battery-staple", 4, 3, ""},
+	} {
+		got := Strength(c.pw, c.hint)
+		if got > c.max || got < c.min {
+			t.Errorf("%q: %d, want %d..%d", c.pw, got, c.min, c.max)
+		}
+	}
+}
+
+func TestSends(t *testing.T) {
+	e := newEnv(t)
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	block, _ := aes.NewCipher(key)
+	gcm, _ := cipher.NewGCM(block)
+	iv := make([]byte, 12)
+	_, _ = rand.Read(iv)
+	ct := gcm.Seal(nil, iv, []byte(`{"text":"the vault door code is 4711"}`), nil)
+	b64 := base64.RawURLEncoding.EncodeToString
+	in := SendInput{Name: s("door"), Ciphertext: s(b64(ct)), IV: s(b64(iv)), Password: s("open sesame"), MaxViews: intp(2),
+		DeletionAt: timep(e.clock().Add(48 * time.Hour)), ExpiresAt: timep(e.clock().Add(24 * time.Hour))}
+	snd, err := e.v.CreateSend(e.ctx, e.bob, "console", in)
+	if err != nil || !snd.HasPassword || !snd.Available || len(snd.ID) != 22 {
+		t.Fatal(snd, err)
+	}
+	_, err = e.v.CreateSend(e.ctx, e.agent, "mcp", in)
+	want(t, err, ErrDenied, "agents make no Sends")
+	_, err = e.v.AccessSend(e.ctx, snd.ID, "", "192.0.2.1")
+	want(t, err, ErrSendPassword, "no password")
+	_, err = e.v.AccessSend(e.ctx, snd.ID, "wrong", "192.0.2.1")
+	want(t, err, ErrSendWrongPassword, "wrong password")
+	got, err := e.v.AccessSend(e.ctx, snd.ID, "open sesame", "192.0.2.1")
+	if err != nil || got.Sender != "bob" || *got.ViewsLeft != 1 {
+		t.Fatal(got, err)
+	}
+	ct2, _ := base64.RawURLEncoding.DecodeString(got.Ciphertext)
+	iv2, _ := base64.RawURLEncoding.DecodeString(got.IV)
+	if plain, err := gcm.Open(nil, iv2, ct2, nil); err != nil || !strings.Contains(string(plain), "4711") {
+		t.Fatal("decrypt", err)
+	}
+	if _, err := e.v.AccessSend(e.ctx, snd.ID, "open sesame", "192.0.2.1"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.v.AccessSend(e.ctx, snd.ID, "open sesame", "192.0.2.1")
+	want(t, err, ErrSendGone, "past max views")
+	list, _ := e.v.Sends(e.bob)
+	if len(list) != 1 || list[0].Views != 2 || list[0].Available {
+		t.Fatalf("list: %+v", list)
+	}
+	if list, _ := e.v.Sends(e.alice); len(list) != 0 {
+		t.Fatal("Sends are their owner's")
+	}
+	err = e.v.DeleteSend(e.ctx, e.alice, "console", snd.ID)
+	want(t, err, ErrNotFound, "delete another's Send")
+	// expiry and deletion
+	other, _ := e.v.CreateSend(e.ctx, e.bob, "console", SendInput{Ciphertext: s(b64(ct)), IV: s(b64(iv)), DeletionAt: timep(e.clock().Add(time.Hour))})
+	e.advance(2 * time.Hour)
+	_, err = e.v.AccessSend(e.ctx, other.ID, "", "192.0.2.2")
+	want(t, err, ErrSendGone, "after deletion date")
+	if res, _ := e.v.Sweep(e.ctx); res.Sends != 1 {
+		t.Fatalf("sweep: %+v", res)
+	}
+	_, err = e.v.CreateSend(e.ctx, e.bob, "console", SendInput{Ciphertext: s("bad"), IV: s(b64(iv))})
+	want(t, err, ErrInput, "bad ciphertext")
+}
+
+func intp(n int) *int              { return &n }
+func timep(t time.Time) *time.Time { return &t }
+
+func TestImportExportRoundTrip(t *testing.T) {
+	e := newEnv(t)
+	c := e.collection("Shared", Member{Kind: MemberPerson, Name: "bob", Permission: PermEdit})
+	bw := `{"encrypted":false,"folders":[{"id":"f1","name":"Work"}],"items":[
+	 {"id":"1","folderId":"f1","type":1,"reprompt":0,"name":"Mail","notes":"n","favorite":true,
+	  "fields":[{"name":"pin","value":"1234","type":1},{"name":"admin","value":"true","type":2}],
+	  "login":{"uris":[{"match":0,"uri":"https://mail.example.com"}],"username":"bob","password":"pw-one-1","totp":"JBSWY3DPEHPK3PXP"},
+	  "passwordHistory":[{"lastUsedDate":"2026-01-01T00:00:00Z","password":"pw-zero"}]},
+	 {"id":"2","type":2,"name":"Note","notes":"secret note","secureNote":{"type":0}},
+	 {"id":"3","type":3,"name":"Visa","card":{"cardholderName":"Bob","brand":"Visa","number":"4111111111111111","expMonth":"12","expYear":"2030","code":"123"}},
+	 {"id":"4","type":4,"name":"Me","identity":{"firstName":"Bob","lastName":"Example","ssn":"000-00-0000"}},
+	 {"id":"5","type":9,"name":"Odd"},
+	 {"id":"6","type":1,"name":"Gone","deletedDate":"2026-01-01T00:00:00Z"}]}`
+	pre, err := e.v.Import(e.ctx, e.bob, "console", ImportInput{Format: FormatBitwardenJSON, Content: bw}, true)
+	if err != nil || pre.Total != 4 || pre.ByType[TypeLogin] != 1 || len(pre.Problems) != 1 || pre.Imported != 0 {
+		t.Fatalf("preview: %+v %v", pre, err)
+	}
+	if list, _ := e.v.List(e.bob, Filter{}); len(list) != 0 {
+		t.Fatal("a preview imports nothing")
+	}
+	done, err := e.v.Import(e.ctx, e.bob, "console", ImportInput{Format: FormatBitwardenJSON, Content: bw}, false)
+	if err != nil || done.Imported != 4 {
+		t.Fatal(done, err)
+	}
+	list, _ := e.v.List(e.bob, Filter{Favourite: true})
+	if len(list) != 1 || list[0].FolderID == "" || list[0].Summary.Username != "bob" {
+		t.Fatalf("imported: %+v", list)
+	}
+	r, _ := e.v.Reveal(e.ctx, e.bob, "console", list[0].ID, RevealInput{})
+	if str(r.Login.Password) != "pw-one-1" || len(r.PasswordHistory) != 1 || len(r.Fields) != 2 || str(r.Fields[0].Value) != "1234" {
+		t.Fatalf("revealed: %+v", r.Content)
+	}
+	// export the personal vault, protected, and import it again into the collection
+	_, err = e.v.Export(e.ctx, e.bob, "console", ExportInput{Format: ExportEncryptedJSON, Password: "wrong", ExportPassword: "export-pass"})
+	want(t, err, ErrPassword, "export with a wrong account password")
+	ex, err := e.v.Export(e.ctx, e.bob, "console", ExportInput{Format: ExportEncryptedJSON, Password: "password-of-bob", ExportPassword: "export-pass"})
+	if err != nil || ex.Items != 4 || strings.Contains(ex.Content, "pw-one-1") || !strings.Contains(ex.Content, `"passwordProtected": true`) {
+		t.Fatalf("export: %v %v", ex.Items, err)
+	}
+	_, err = e.v.Import(e.ctx, e.bob, "console", ImportInput{Format: FormatBitwardenJSON, Content: ex.Content, Password: "nope", CollectionID: c.ID}, true)
+	want(t, err, ErrPassword, "wrong export password")
+	back, err := e.v.Import(e.ctx, e.bob, "console", ImportInput{Format: FormatBitwardenJSON, Content: ex.Content, Password: "export-pass", CollectionID: c.ID}, false)
+	if err != nil || back.Imported != 4 {
+		t.Fatal(back, err)
+	}
+	shared, _ := e.v.List(e.alice, Filter{Collection: c.ID, Type: TypeCard})
+	if len(shared) != 1 || shared[0].Summary.CardLast4 != "1111" {
+		t.Fatalf("round trip: %+v", shared)
+	}
+	// an API item survives a plain export through Beacon's extension
+	api, _ := e.v.CreateItem(e.ctx, e.alice, "console", ItemInput{Type: TypeAPI, Name: s("API"), CollectionIDs: &[]string{c.ID},
+		Content: Content{API: &API{Endpoint: s("https://api.example.com"), Method: s("post"), HeaderName: s("X-Key"), Secret: s("k-0123456789")}}})
+	_, err = e.v.Export(e.ctx, e.bob, "console", ExportInput{Format: ExportJSON, Password: "password-of-bob", CollectionID: c.ID})
+	want(t, err, ErrDenied, "export a collection one only edits")
+	plain, err := e.v.Export(e.ctx, e.alice, "console", ExportInput{Format: ExportJSON, Password: "password-of-alice", CollectionID: c.ID})
+	if err != nil || !strings.Contains(plain.Content, `"headerName": "X-Key"`) || !strings.Contains(plain.Content, "k-0123456789") {
+		t.Fatalf("plain export: %v", err)
+	}
+	var doc bwExport
+	if json.Unmarshal([]byte(plain.Content), &doc) != nil || len(doc.Collections) != 1 || doc.Items[0].OrganizationID == nil {
+		t.Fatal("organisation export shape")
+	}
+	recs, _, err := parseBitwardenJSON([]byte(plain.Content), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, r := range recs {
+		if str(r.in.Name) == "API" && r.in.Type == TypeAPI && str(r.in.API.Method) == "POST" && str(r.in.API.Secret) == "k-0123456789" {
+			found = true
+		}
+	}
+	if !found || api.ID == "" {
+		t.Fatal("the API item did not round-trip")
+	}
+}
+
+func TestCSVAndKeePassImports(t *testing.T) {
+	cases := map[string]struct {
+		format, content string
+		n               int
+	}{
+		"bitwarden": {FormatBitwardenCSV, "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n" +
+			"Work,1,login,Mail,,\"pin: 1\",0,\"https://a.example.com,https://b.example.com\",bob,pw,\nWork,,note,Memo,hello,,,,,,\n", 2},
+		"1password": {FormatOnePasswordCSV, "Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\nMail,https://mail.example.com,bob,pw,,true,false,Work,n\nOld,,,x,,false,true,,\n", 1},
+		"chrome":    {FormatChromeCSV, "name,url,username,password,note\nmail.example.com,https://mail.example.com/,bob,pw,\n", 1},
+		"firefox": {FormatFirefoxCSV, `"url","username","password","httpRealm","formActionOrigin","guid","timeCreated","timeLastUsed","timePasswordChanged"` +
+			"\n\"https://mail.example.com\",\"bob\",\"pw\",,\"\",\"{x}\",\"1\",\"1\",\"1\"\n", 1},
+		"keepass": {FormatKeePassXML, `<?xml version="1.0" encoding="utf-8"?><KeePassFile><Root><Group><Name>Root</Name>
+			<Entry><String><Key>Title</Key><Value>Mail</Value></String><String><Key>UserName</Key><Value>bob</Value></String>
+			<String><Key>Password</Key><Value ProtectInMemory="True">pw</Value></String><String><Key>API key</Key><Value Protected="True">k</Value></String>
+			<History><Entry><String><Key>Title</Key><Value>Old title</Value></String></Entry></History></Entry>
+			<Group><Name>Servers</Name><Entry><String><Key>Title</Key><Value>db</Value></String></Entry></Group>
+			<Group><Name>Recycle Bin</Name><Entry><String><Key>Title</Key><Value>gone</Value></String></Entry></Group>
+			</Group></Root></KeePassFile>`, 2},
+	}
+	for name, c := range cases {
+		recs, problems, err := parseImport(ImportInput{Format: c.format, Content: c.content})
+		if err != nil || len(recs) != c.n || len(problems) != 0 {
+			t.Errorf("%s: %d records, %v problems, %v", name, len(recs), problems, err)
+			continue
+		}
+		if c.format != FormatKeePassXML && c.format != FormatBitwardenCSV && str(recs[0].in.Login.Username) != "bob" {
+			t.Errorf("%s: %+v", name, recs[0].in.Login)
+		}
+	}
+	recs, _, _ := parseImport(ImportInput{Format: FormatKeePassXML, Content: cases["keepass"].content})
+	if recs[1].folder != "Servers" || len(recs[0].in.Fields) != 1 || recs[0].in.Fields[0].Type != FieldHidden {
+		t.Fatalf("keepass: %+v", recs)
+	}
+	if _, _, err := parseImport(ImportInput{Format: FormatChromeCSV, Content: "a,b\n1,2\n"}); !errors.Is(err, ErrInput) {
+		t.Fatal("wrong columns accepted")
+	}
+}
+
+func TestReports(t *testing.T) {
+	e := newEnv(t)
+	mk := func(name, pw, uri string) Item {
+		it, err := e.v.CreateItem(e.ctx, e.bob, "console", ItemInput{Type: TypeLogin, Name: s(name),
+			Content: Content{Login: &Login{Username: s("bob"), Password: s(pw), URIs: []URI{{URI: uri}}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return it
+	}
+	weak := mk("Router", "password", "http://192.0.2.1")
+	mk("Wiki", "x7#Kq9!vR2$mPz-long", "https://wiki.example.com")
+	mk("Chat", "x7#Kq9!vR2$mPz-long", "https://chat.example.com")
+	r, err := e.v.Reports(e.ctx, e.bob, "console", ReportInput{})
+	if err != nil || r.Checked != 3 || len(r.Weak) != 1 || r.Weak[0].ID != weak.ID || len(r.Reused) != 1 || r.Reused[0].Count != 2 ||
+		len(r.Unsecured) != 1 || len(r.Old) != 0 || r.ExposedEnabled {
+		t.Fatalf("report: %+v %v", r, err)
+	}
+	e.advance(400 * 24 * time.Hour)
+	if r, _ := e.v.Reports(e.ctx, e.bob, "console", ReportInput{}); len(r.Old) != 3 {
+		t.Fatalf("old: %+v", r.Old)
+	}
+	_, err = e.v.Reports(e.ctx, e.bob, "console", ReportInput{Exposed: true})
+	want(t, err, ErrExposedOff, "exposed check off")
+
+	var asked []string
+	hibp := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		sum := sha1.Sum([]byte("password"))
+		h := strings.ToUpper(hex.EncodeToString(sum[:]))
+		_, _ = fmt.Fprintf(w, "%s:42\r\n0000000000000000000000000000000000A:0\r\n", h[5:])
+	}))
+	defer hibp.Close()
+	e.v.http, e.v.d.HIBP = hibp.Client(), hibp.URL
+	e.v.UpdateSettings(nil, true, "", nil)
+	r, err = e.v.Reports(e.ctx, e.bob, "console", ReportInput{Exposed: true})
+	if err != nil || len(r.Exposed) != 1 || r.Exposed[0].Count != 42 {
+		t.Fatalf("exposed: %+v %v", r.Exposed, err)
+	}
+	for _, a := range asked {
+		if len(strings.TrimPrefix(a, "/range/")) != 5 {
+			t.Fatalf("more than the prefix left Beacon: %s", a)
+		}
+	}
+}
+
+func TestMigrationFromTeamCredentials(t *testing.T) {
+	e := newEnv(t)
+	// write two credentials the way earlier versions did, under the same signed head
+	legacy := func(id, kind, vault, endpoint, value, policy string, grants []legacyGrant) []byte {
+		box, err := secrets.SealValue(e.v.aead, []byte(value), "beacon/team-credential/value/v1\x00"+id+"\x00"+endpoint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(legacyRow{ID: id, Name: "legacy " + kind, Kind: kind, Vault: vault, Username: "svc", Endpoint: endpoint,
+			Note: "from before", Policy: policy, Version: 3, Updated: e.clock().Add(-time.Hour), Grants: grants, Ciphertext: box})
+		return b
+	}
+	agentRec, _ := e.db.Agent("duty-agent")
+	apiID, pwID := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	rows := map[string][]byte{
+		apiID: legacy(apiID, "api", "", "https://api.example.com/v1", "tok-0123456789", "",
+			[]legacyGrant{{Agent: "duty-agent", Owner: "alice", Created: agentRec.Created, Mode: "use", Until: e.clock().Add(time.Hour)}}),
+		pwID: legacy(pwID, "database", "prod", "", "db-secret-pw", "read",
+			[]legacyGrant{{Agent: "duty-agent", Owner: "alice", Created: agentRec.Created, Mode: "read", Until: e.clock().Add(time.Hour)}}),
+	}
+	var head signedhead.Head
+	err := e.db.Storage().Update(func(tx kv.Tx) error {
+		for k, v := range rows {
+			if err := tx.Put(bucket, []byte(k), v); err != nil {
+				return err
+			}
+		}
+		var err error
+		head, err = e.v.head.Commit(tx, rows, nil)
+		return err
+	})
+	if err != nil || e.v.head.AfterCommit(head) != nil {
+		t.Fatal(err)
+	}
+	v := e.open() // migrates
+	cs, _ := v.Collections(e.alice)
+	if len(cs) != 2 || cs[0].Name != "prod" || cs[1].Name != "Team credentials" {
+		t.Fatalf("collections: %+v", cs)
+	}
+	got, err := v.Get(e.alice, apiID)
+	if err != nil || got.Type != TypeAPI || got.Summary.Endpoint != "https://api.example.com/v1" || got.Revision != 4 {
+		t.Fatalf("api item: %+v %v", got, err)
+	}
+	list, _ := v.List(e.agent, Filter{})
+	if len(list) != 2 {
+		t.Fatalf("grants kept: %+v", list)
+	}
+	r, err := v.Reveal(e.ctx, e.agent, "mcp", pwID, RevealInput{Reason: "migration check"})
+	if err != nil || r.Type != TypeLogin || str(r.Login.Password) != "db-secret-pw" || str(r.Login.Username) != "svc" || str(r.Notes) != "from before" {
+		t.Fatalf("login item: %+v %v", r, err)
+	}
+	// opening again migrates nothing more
+	v2 := e.open()
+	if cs, _ := v2.Collections(e.alice); len(cs) != 2 {
+		t.Fatal("migrated twice")
+	}
+}

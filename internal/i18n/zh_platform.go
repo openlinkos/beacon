@@ -79,4 +79,5 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Find in the terminal":      "在终端中查找",
 	"Previous match":            "上一个匹配",
 	"Next match":                "下一个匹配",
+	"Updated":                   "更新于",
 }

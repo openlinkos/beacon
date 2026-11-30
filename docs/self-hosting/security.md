@@ -40,6 +40,14 @@ Equally deliberate is what it does not do:
 
 The brakes are the pause switch ([Pause the whole channel](../guide/stop.md#pause-the-whole-channel)) and each machine's access. Beacon calls no model, anywhere.
 
+## The vault {#the-vault}
+
+- **The server can decrypt.** Vault items are sealed with AES-256-GCM under a key derived from `master.key`, so a copy of the database alone reveals nothing. Beacon holds that key and can decrypt: sending an API credential for an agent that may not see it needs that. A Bitwarden server, by contrast, never sees a key. Protect `master.key` and the host as you would the secrets themselves. [The vault](../guide/vault.md#security).
+- **Send is end to end.** A Send's text is encrypted in the browser, and its key goes only in the link's fragment, which browsers never send to a server. Beacon stores ciphertext it cannot read.
+- **Who may see what is signed.** Items, collections and agents' grants sit under a signed head anchored in a file beside the database: editing or rolling back the database cannot widen anyone's access.
+- **Secrets leave on purpose and on record.** A reveal needs a recent sign-in, a reprompt item and an export the password every time; an agent needs a `read` grant and a reason. Each is in the audit log before the secret is unsealed, and secret values never appear in logs, errors or audit details. Personal vaults are private to their owner, owners included.
+- **Nothing outside unless switched on.** The exposed-password report asks the Have I Been Pwned range API, with five hexadecimal digits of each password's SHA-1, only when an owner switches it on.
+
 ## Text from outside Beacon
 
 Much of the evidence an alert carries is text set by probes, rule engines, the probed services and CI. Any of it could hold instructions meant for an agent. Beacon:

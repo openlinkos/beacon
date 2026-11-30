@@ -80,7 +80,7 @@ const parts = (zh: boolean): Part[] => {
           'The team and permissions',
           '团队与权限',
           p('/guide/people', 'Invite your team', '邀请你的团队'),
-          p('/guide/team-credentials', 'Use a team credential', '使用团队凭据'),
+          p('/guide/vault', 'The vault', '保险库'),
         ),
       ],
     },

@@ -85,3 +85,32 @@ func (s *Store) TeamAgent(tx kv.Tx, name string) (Principal, Agent, bool) {
 	a, ok := getAgent(tx, name)
 	return p, a, ok
 }
+
+// ConsoleProof is the hash of the console session a person came with (InConsoleSession), or "": the
+// vault keys a person's recent re-authentication by it.
+func (p Principal) ConsoleProof() string {
+	if p.proof.kind == proofConsole && p.Person() {
+		return p.proof.hash
+	}
+	return ""
+}
+
+// SignedInAt is when the console session p came with began; zero when p has none or it has ended.
+func (s *Store) SignedInAt(tx kv.Tx, p Principal) time.Time {
+	var cs ConsoleSession
+	if p.proof.kind != proofConsole || !decodeKey(tx, bucketConsole, []byte(p.proof.hash), &cs) ||
+		cs.User != p.User || !s.now().Before(cs.Expires) {
+		return time.Time{}
+	}
+	return cs.Created
+}
+
+// TeamPerson resolves an enabled account as a person from the current transaction: whose access the
+// vault measures an agent's against.
+func (s *Store) TeamPerson(tx kv.Tx, username string) (Principal, bool) {
+	a, ok := getAccount(tx, username)
+	if !ok || a.Disabled {
+		return Principal{}, false
+	}
+	return personPrincipal(tx, a, s.now()), true
+}
