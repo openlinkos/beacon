@@ -41,7 +41,7 @@ An agent gets nothing in the vault until someone with `manage` gives it a grant 
 - **`use`**: the agent may send an API credential's request. Beacon puts the secret in the header, sends the item's method to its endpoint (with a path and a query the agent adds), and returns the answer with the secret taken out. The agent never sees the secret.
 - **`read`**: the agent may also read the item whole, giving a reason that is recorded before the secret is unsealed.
 
-An agent never gets more than its owner: a grant works only while the agent holds `secrets:use` (which only an owner's agents can) and while its owner can see the item themselves (and its secrets, for `read`). A demoted owner, an agent removed from a group's collection or an expired grant stops access at the next request. Trashed items are out of every agent's reach.
+An agent never gets more than its owner: a grant works only while the agent holds `secrets:use` (every preset gives it, whatever the owner's role; a custom agent must choose it) and while its owner can see the item themselves (and its secrets, for `read`). A demoted owner, an agent removed from a group's collection or an expired grant stops access at the next request. Trashed items are out of every agent's reach.
 
 Agents use the MCP tools [`list_secrets`, `use_secret` and `read_secret`](../reference/mcp.md#vault) or the same operations of the [REST API](../reference/api.md#vault). An API credential's endpoint must be on a host in `credentials.allowed_hosts` when that list is set, and is never a loopback, private or link-local address.
 

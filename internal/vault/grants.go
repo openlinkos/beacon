@@ -155,7 +155,7 @@ func (s *Service) CreateGrant(ctx context.Context, p store.Principal, via string
 			return inputErr("there is no agent called " + quoteName(in.Agent))
 		}
 		if !recipient.Has(UseScope) {
-			return inputErr("the agent needs the secrets:use scope, which only an owner's agent can hold")
+			return inputErr("the agent needs the secrets:use scope: every preset gives it, and a custom agent must choose it")
 		}
 		owner, ok := s.personWho(st.tx, a.Owner)
 		need := rankViewWithoutSecrets
