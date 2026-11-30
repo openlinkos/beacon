@@ -70,6 +70,9 @@ func registerWorkspaceFiles(mux *http.ServeMux, files fs.FS) {
 	// Any other address in the console is the console's too: it says the page is not there, with the
 	// sidebar and a way back, rather than a bare 404 with no way on.
 	mux.HandleFunc("GET /workspace/", entry)
+	// A Send's link opens outside the console (the vault area's public page); its key stays in the
+	// fragment, which never reaches Beacon.
+	mux.HandleFunc("GET /send/{id}", entry)
 	mux.HandleFunc("GET /workspace/assets/{file}", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
 	assets, _ := fs.ReadDir(files, workspaceRoot+"assets")
 	for _, asset := range assets {
