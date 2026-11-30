@@ -1,0 +1,9 @@
+Beacon
+Copyright the Beacon authors. Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes third-party material:
+
+- internal/vault/wordlist/eff_large.txt: the EFF Large Wordlist for Passphrases by the Electronic
+  Frontier Foundation (https://www.eff.org/dice), licensed under the Creative Commons Attribution
+  3.0 United States licence (https://creativecommons.org/licenses/by/3.0/us/). The dice numbers of
+  the original file are left out; the words are unchanged.

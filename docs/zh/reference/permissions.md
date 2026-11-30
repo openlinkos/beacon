@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-1eefc007
+sourceHash: sha256-e61c835e
 ---
 
 # 角色、预设与权限 {#roles-presets-and-scopes}
@@ -23,7 +23,7 @@ sourceHash: sha256-1eefc007
 | `viewer` | `status:read`、`sessions:read` | 看发生了什么：告警、证据、会话、控制台 |
 | `oncall` | + `alerts:write`、`machines:ssh` | 处理告警：认领、静默、备注，以及经 SSH 通道上机器 |
 | `operator` | + `maintenance:write`、`incidents:write`、`machines:write` | 改运行的东西：维护窗口、机器和它们的密钥 |
-| `owner` | + `config:write`、`accounts:write`、`secrets:use`、`alerts:report` | 管理部署配置、成员、团队凭据和执行回报的委托 |
+| `owner` | + `config:write`、`accounts:write`、`secrets:use`、`alerts:report` | 管理部署配置、成员、所有密码库集合和执行回报的委托 |
 
 ## 预设 {#presets}
 
@@ -63,7 +63,7 @@ OAuth 登录（Claude Code、Codex）还另外受限于这个人在授权页上�
 | `machines:write` | operator 及以上 | 增删改机器和连接器密钥（需能访问全部机器）；删除不超出自己权限的令牌；暂停 Agent 的访问 |
 | `config:write` | owner | 改 Beacon 监控什么：目录、目标集合、模块、状态页 |
 | `accounts:write` | 所有者账号或独立管理令牌 | 在凭据自身 scope 覆盖的角色内管理成员账号，以及管理所有人的 Agent |
-| `secrets:use` | owner；仅自定义 Agent | 列出和使用明确授权给该 Agent 的团队凭据 |
+| `secrets:use` | owner；仅自定义 Agent | Agent 使用密码库：授权给它的条目和集合（[密码库](#vault)） |
 | `alerts:report` | 独立令牌或 owner 的自定义 Agent | 为 `agents[].reporter` 指定给该身份的投递回报执行情况 |
 | `probe:write` | 机器的令牌，来自 `beacon enroll probe <location>` | 推送结果、取目标与设置；需要主体，只以自己的检测点身份写入 |
 | `host:write` | 机器的令牌，来自 `beacon enroll host <name>` | 推送主机指标；需要主体，只以自己的主机身份写入 |
@@ -124,3 +124,18 @@ OAuth 登录（Claude Code、Codex）还另外受限于这个人在授权页上�
 令牌是 `lbt_` 加 52 个字符，Beacon 只存它们的 SHA-256。令牌在创建后 1 小时到 2 年之间过期。吊销的令牌立即失效。
 
 持有者在过期前续期，至多一天一次。续期得到一个新的 secret，名字、scope、主体、机器访问和密钥都不变，旧 secret 还能再用十分钟。注册的机器令牌不续期，用 `beacon enroll -rotate` 换新。
+
+## 密码库 {#vault}
+
+每个人都有一个只有自己能看到的个人密码库，所有者也不例外。共享的条目放在集合里；所有者创建集合并管理全部集合，每个集合给它的成员（人和组）以下权限之一：
+
+| 权限 | 可以 |
+| --- | --- |
+| `view_without_secrets` | 查看条目，但看不到密钥；发送 API 凭据的请求 |
+| `view` | 还能查看和复制密钥，看到 TOTP 验证码 |
+| `edit` | 还能添加、修改、移入回收站和恢复条目，把条目移入或移出集合 |
+| `manage` | 还能永久删除条目、重命名集合、更改成员、删除集合，以及把集合或其中的条目授权给 Agent |
+
+一个人对某个条目的权限，取它所在各集合中最强的那个。查看密钥、TOTP 验证码和授权需要在 15 分钟内登录过或再次输入密码；导出和设置了每次输入密码的条目则每次都要输入密码。
+
+Agent 只能通过授权得到条目或集合：`use` 模式（发送 API 凭据的请求，看不到密钥）或 `read` 模式（读取密钥，需说明理由），有效期最长 365 天。Agent 需要 `secrets:use`（只有所有者的 Agent 才有），得到的永远不会超过它的主人：主人能看到该条目时 `use` 才有效，主人能看到它的密钥时 `read` 才有效。命令行的 `beacon vault` 在主机上管理集合，从不触及个人密码库（[密码库](../guide/vault.md)）。
