@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-95dd5821
+sourceHash: sha256-c196c938
 ---
 
 # REST API
@@ -155,6 +155,10 @@ Beacon 一并提交故障复测结果和审计条目。存储写入失败时，�
 | `GET /api/v1/machines/{name}/file` | `machines:ssh` | 文本文件的若干行，带行号（`path`、`offset`、`limit`：默认 2000 行）。需要 `download` |
 | `PUT /api/v1/machines/{name}/file` | `machines:ssh` | 写入整个文件，最多 1 MiB，需要时创建目录。需要 `upload` |
 | `PATCH /api/v1/machines/{name}/file` | `machines:ssh` | 替换一段完全一致的文本，一处或全部（`old_string`、`new_string`、`replace_all`）；读取之后文件变过则拒绝。需要 `download` 和 `upload` |
+| `GET /api/v1/machines/{name}/files` | `machines:ssh` | 文件管理：经 SFTP 列出一个目录（`path`，默认为账号的主目录；`account`），目录在前。需要 `upload` 或 `download` |
+| `POST /api/v1/machines/{name}/files` | `machines:ssh` | 创建目录、重命名或删除（`op`：`mkdir`、`rename`、`remove`；`path`、`to`、`account`）。需要 `upload`；记为文件传输 |
+| `GET /api/v1/machines/{name}/files/content` | `machines:ssh` | 下载文件（`path`、`account`），流式传输。需要 `download`；记为文件传输 |
+| `PUT /api/v1/machines/{name}/files/content` | `machines:ssh` | 上传文件：请求体（最多 1 GiB）替换 `path`。需要 `upload`；记为文件传输 |
 | `GET /api/v1/machine-groups` | `status:read` 或 `machines:ssh` | 机器树：每个分组的 `id`、`name`、`parent`、`path` 和其中机器的数量 |
 | `POST /api/v1/machine-groups` | `machines:write` | 添加分组（`name`、`parent`、`note`），需能访问全部机器 |
 | `PATCH /api/v1/machine-groups/{id}` | `machines:write` | 重命名、移动分组或修改备注；分组不能放到自己下面 |

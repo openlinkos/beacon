@@ -151,6 +151,10 @@ What a credential may do on a machine is what the access rules give it ([Access 
 | `GET /api/v1/machines/{name}/file` | `machines:ssh` | Lines of a text file, numbered (`path`, `offset`, `limit`: 2000 lines by default). Takes `download` |
 | `PUT /api/v1/machines/{name}/file` | `machines:ssh` | Write a whole file, at most 1 MiB, making its directory if needed. Takes `upload` |
 | `PATCH /api/v1/machines/{name}/file` | `machines:ssh` | Replace an exact string, once or everywhere (`old_string`, `new_string`, `replace_all`); refused if the file changed since it was read. Takes `download` and `upload` |
+| `GET /api/v1/machines/{name}/files` | `machines:ssh` | The file manager: a directory (`path`, the account's home by default; `account`) over SFTP, directories first. Takes `upload` or `download` |
+| `POST /api/v1/machines/{name}/files` | `machines:ssh` | Make a directory, rename or remove (`op`: `mkdir`, `rename`, `remove`; `path`, `to`, `account`). Takes `upload`; recorded as a file transfer |
+| `GET /api/v1/machines/{name}/files/content` | `machines:ssh` | Download a file (`path`, `account`), streamed. Takes `download`; recorded as a file transfer |
+| `PUT /api/v1/machines/{name}/files/content` | `machines:ssh` | Upload a file: the body, at most 1 GiB, replaces `path`. Takes `upload`; recorded as a file transfer |
 | `GET /api/v1/machine-groups` | `status:read` or `machines:ssh` | The machine tree: each group's `id`, `name`, `parent`, `path` and how many machines sit in it |
 | `POST /api/v1/machine-groups` | `machines:write` | Add a group (`name`, `parent`, `note`), with access to all machines |
 | `PATCH /api/v1/machine-groups/{id}` | `machines:write` | Rename, move or note a group; a group never sits under itself |
