@@ -16,7 +16,7 @@ func TestConsoleSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	id, cs, err := s.CreateConsoleSession(tok, 12*time.Hour)
+	id, cs, err := s.CreateConsoleSession(tok, 12*time.Hour, SessionInfo{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,20 +49,20 @@ func TestConsoleSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, bcs, err := s.CreateConsoleSession(short, 12*time.Hour)
+	_, bcs, err := s.CreateConsoleSession(short, 12*time.Hour, SessionInfo{})
 	if err != nil || !bcs.Expires.Equal(short.Expires) {
 		t.Fatalf("short token: %v %v, want %v", err, bcs.Expires, short.Expires)
 	}
 
 	// signing out ends one session; revoking ends every session of the token
-	id2, _, _ := s.CreateConsoleSession(tok, 12*time.Hour)
+	id2, _, _ := s.CreateConsoleSession(tok, 12*time.Hour, SessionInfo{})
 	if err := s.DeleteConsoleSession(id2); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.ConsoleSessionByID(id2); err == nil {
 		t.Error("a deleted session lives on")
 	}
-	id3, _, _ := s.CreateConsoleSession(tok, 12*time.Hour)
+	id3, _, _ := s.CreateConsoleSession(tok, 12*time.Hour, SessionInfo{})
 	if n := s.DeleteConsoleSessions("alice"); n != 2 {
 		t.Errorf("deleted %d of alice's sessions, want 2", n)
 	}
@@ -74,7 +74,7 @@ func TestConsoleSessions(t *testing.T) {
 
 	// sessions that ended are forgotten when the next one starts
 	s.now = func() time.Time { return now.Add(3 * time.Hour) }
-	if _, _, err := s.CreateConsoleSession(tok, 12*time.Hour); err != nil {
+	if _, _, err := s.CreateConsoleSession(tok, 12*time.Hour, SessionInfo{}); err != nil {
 		t.Fatal(err)
 	}
 	if n := s.DeleteConsoleSessions("bob"); n != 0 {

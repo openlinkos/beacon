@@ -61,7 +61,7 @@ func TestPeopleRoutes(t *testing.T) {
 	// a token is held to the roles within its own scopes: accounts:write alone invites, resets or
 	// changes nobody
 	for _, req := range []struct{ method, path, body string }{
-		{"POST", "/api/v1/users/invitations", `{"role": "viewer"}`},
+		{"POST", "/api/v1/invitations", `{"role": "viewer"}`},
 		{"POST", "/api/v1/users/bob/reset", ""},
 		{"PATCH", "/api/v1/users/bob", `{"display_name": "Bob"}`},
 		{"PATCH", "/api/v1/users/alice", `{"disabled": true}`},
@@ -79,11 +79,11 @@ func TestPeopleRoutes(t *testing.T) {
 	if code != 200 || len(out["users"].([]any)) != 2 || strings.Contains(strings.ToLower(jsonText(out)), "password") {
 		t.Fatalf("users: %d %v", code, out)
 	}
-	code, out = c.do("POST", "/api/v1/users/invitations", owner, `{"role": "viewer", "note": "carol"}`)
+	code, out = c.do("POST", "/api/v1/invitations", owner, `{"role": "viewer", "note": "carol"}`)
 	if code != 201 || !strings.Contains(out["url"].(string), "/console/join?code=") || out["role"] != "viewer" {
 		t.Errorf("invite: %d %v", code, out)
 	}
-	if code, out := c.do("POST", "/api/v1/users/invitations", owner, `{"role": "root"}`); code != 400 || out["code"] != "bad_input" {
+	if code, out := c.do("POST", "/api/v1/invitations", owner, `{"role": "root"}`); code != 400 || out["code"] != "bad_input" {
 		t.Errorf("an unknown role: %d %v", code, out)
 	}
 	if code, out := c.do("PATCH", "/api/v1/users/bob", owner, `{"role": "viewer"}`); code != 200 || out["role"] != "viewer" {
@@ -110,13 +110,13 @@ func TestPeopleRoutes(t *testing.T) {
 		t.Fatalf("pending reset links: %d %v", code, out)
 	}
 	id := resets[0].(map[string]any)["id"].(string)
-	if code, out := c.do("DELETE", "/api/v1/users/links/"+id, weak, ""); code != 200 || out["kind"] != "reset" || out["user"] != "bob" {
+	if code, out := c.do("DELETE", "/api/v1/invitations/"+id, weak, ""); code != 200 || out["kind"] != "reset" || out["user"] != "bob" {
 		t.Errorf("withdraw: %d %v", code, out)
 	}
-	if code, out := c.do("DELETE", "/api/v1/users/links/"+id, owner, ""); code != 404 || out["code"] != "link.not_found" {
+	if code, out := c.do("DELETE", "/api/v1/invitations/"+id, owner, ""); code != 404 || out["code"] != "link.not_found" {
 		t.Errorf("withdraw twice: %d %v", code, out)
 	}
-	if code, out := c.do("DELETE", "/api/v1/users/links/"+id, agent, ""); code != 403 || out["code"] != "auth.scope" {
+	if code, out := c.do("DELETE", "/api/v1/invitations/"+id, agent, ""); code != 403 || out["code"] != "auth.scope" {
 		t.Errorf("an agent withdraws: %d %v", code, out)
 	}
 	if !hasEntry(e.Store.AuditLog(20), "accounts-script", "user_reset_withdraw", "bob") {

@@ -359,32 +359,11 @@ func (s *Server) hooks(w http.ResponseWriter, r *http.Request, v *viewer) {
 	s.render(w, hooksTmpl, p)
 }
 
-// ---- the audit log
-
-type auditRow struct{ Time, Actor, Via, Action, Target, Detail string }
+// ---- the audit log, as an incident's related entries show it (outcomes.go)
 
 var auditTmpl = parse("audit.html")
 
-func (s *Server) audit(w http.ResponseWriter, r *http.Request, v *viewer) {
-	if id := r.URL.Query().Get("outcome"); id != "" {
-		s.outcomeAudit(w, r, v, id)
-		return
-	}
-	entries := s.Store.AuditLog(10000)
-	s.Bridge.FilterSessionAudit(v.Principal, entries)
-	facets := []facet[store.AuditEntry]{
-		{Param: "actor", Title: s.t("Who"), Value: func(e store.AuditEntry) string { return e.Actor }},
-		{Param: "action", Title: s.t("Action"), Value: func(e store.AuditEntry) string { return e.Action }},
-		{Param: "via", Title: s.t("Via"), Value: func(e store.AuditEntry) string { return e.Via }, Label: s.via},
-	}
-	match := func(e store.AuditEntry, q string) bool { return contains(q, e.Actor, e.Action, e.Target, e.Detail) }
-	kept, l := filter(s, consolePath("/audit"), r.URL.Query(), entries, facets, match)
-	l.SearchHint = s.t("Who, what or detail")
-	p := auditPage{listPage: listPage[auditRow]{shell: s.shellFor(r, v, "audit", s.t("Audit log")), L: s.listLabels(), List: l}}
-	p.Count = l.Total
-	p.Rows = s.auditRows(kept)
-	s.render(w, auditTmpl, p)
-}
+type auditRow struct{ Time, Actor, Via, Action, Target, Detail string }
 
 // ---- change events
 

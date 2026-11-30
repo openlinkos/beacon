@@ -107,7 +107,7 @@ An agent acts for a person, its owner. It never does more than its owner's role 
   - what people and agents have done.
 - **Probing on demand.** `probe_now` puts a request on a board in memory. Every probe long-polls the board through the gateway, up to 55 seconds a poll. The locations that probe the target do so at once, push the samples as in their cycle, and post their answers. The call returns them within its wait: 45 seconds by default, at most 90.
 - **Machines** are reached through the SSH channel (next section).
-- **Its credentials** look after themselves. A token renews itself before it expires (`renew_token`, at most once a day). An OAuth client refreshes its own access token. So nobody has to hand an agent a long-lived one.
+- **Its credentials** look after themselves. A token renews itself before it expires (`POST /api/v1/tokens/{name}/renew`, at most once a day). An OAuth client refreshes its own access token. So nobody has to hand an agent a long-lived one.
 
 Text that comes from outside Beacon (labels, probed services' answers, change events, what machines print) is cleaned of control and invisible characters, and cut when long. Every answer that carries such text names it in an `untrusted` object.
 

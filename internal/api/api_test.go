@@ -179,9 +179,6 @@ func TestOperations(t *testing.T) {
 	if code, out = c.do("GET", "/api/v1/audit?target="+id, read, ""); code != 200 || out["total"] != float64(2) { // the ack and the silence; the expired silence names the silence
 		t.Errorf("audit by target: %d %v", code, out)
 	}
-	if code, out := c.do("GET", "/api/v1/bridge", read, ""); code != 200 || out["firing"] == nil {
-		t.Errorf("bridge: %d %v", code, out)
-	}
 	if len(e.Bot.Texts) < 4 { // the alert itself, then ack, silence and expire echoed
 		t.Errorf("echoes: %v", e.Bot.Texts)
 	}
@@ -201,7 +198,7 @@ func TestOpenAPIInStep(t *testing.T) {
 			documented[strings.ToUpper(m)+" /api/v1"+p] = true
 		}
 	}
-	for _, r := range Routes {
+	for _, r := range append(append([]string{}, Routes...), PublicRoutes...) {
 		if !documented[r] {
 			t.Errorf("%s is not in openapi.yaml", r)
 		}

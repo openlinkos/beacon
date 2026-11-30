@@ -9,18 +9,25 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// The caller's own credential: GET /api/v1/token says who it is, what it may do and when it expires
-// (whoami), and POST /api/v1/token/renew gives a token a new secret before it expires. Both are open to
-// any credential: it acts on nothing but itself.
+// Tokens. GET /api/v1/tokens lists what the caller may see (an administrator every token; a person
+// their agents'; an agent its own; a token of its own itself). A token renews itself before it expires
+// (POST /api/v1/tokens/{name}/renew, its own name only). Deleting a token takes the agent itself, its
+// owner or an administrator for an agent's token, and machines:write with access to all machines for
+// one that reaches machines (bridge.DeleteToken). An owner makes a legacy token an agent's (claim).
 
 func init() {
-	Routes = append(Routes, "GET /api/v1/token", "POST /api/v1/token/renew", "DELETE /api/v1/tokens/{name}")
+	Routes = append(Routes, "GET /api/v1/token", "GET /api/v1/tokens", "DELETE /api/v1/tokens/{name}", "POST /api/v1/tokens/{name}/renew",
+		"POST /api/v1/tokens/{name}/claim")
 }
 
 func (s *Server) registerToken(mux *http.ServeMux) {
+	// GET /api/v1/token is the caller's own credential (whoami), which the released on-call harness's
+	// drill check reads; it gives way to GET /api/v1/me.
 	mux.Handle("GET /api/v1/token", s.withPrincipal("", s.whoami))
-	mux.Handle("POST /api/v1/token/renew", s.withPrincipal("", s.renewToken))
-	mux.Handle("DELETE /api/v1/tokens/{name}", s.with("machines:write", s.revokeToken))
+	mux.Handle("GET /api/v1/tokens", s.with("", s.listTokens))
+	mux.Handle("DELETE /api/v1/tokens/{name}", s.with("", s.revokeToken))
+	mux.Handle("POST /api/v1/tokens/{name}/renew", s.withPrincipal("", s.renewToken))
+	mux.Handle("POST /api/v1/tokens/{name}/claim", s.with("accounts:write", s.claimToken))
 }
 
 // ScopeProblem says why p may not use scope ("a|b"): for an agent, what its preset within its owner's
@@ -50,7 +57,21 @@ func (s *Server) whoami(w http.ResponseWriter, r *http.Request, p store.Principa
 	writeJSON(w, http.StatusOK, v)
 }
 
+func (s *Server) listTokens(w http.ResponseWriter, _ *http.Request, who bridge.Actor) {
+	list, err := s.Bridge.Tokens(who)
+	if err != nil {
+		writeError(w, http.StatusForbidden, "auth.scope", "the token list is for people, agents and tokens")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tokens": list})
+}
+
+// renewToken gives the caller's own token a new secret, shown once; the old one works ten minutes more.
 func (s *Server) renewToken(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	if p.Token == "" || p.Token != r.PathValue("name") {
+		writeError(w, http.StatusForbidden, "token.not_yours", "a token renews only itself: send this request with the token named in the path")
+		return
+	}
 	out, err := s.Bridge.RenewToken(r.Context(), p, viaOf(r))
 	if err != nil {
 		s.tokenError(w, err)
@@ -59,15 +80,11 @@ func (s *Server) renewToken(w http.ResponseWriter, r *http.Request, p store.Prin
 	writeJSON(w, http.StatusOK, out)
 }
 
-// revokeToken deletes another token: one that reaches machines (machines:ssh), or an agent's. The caller
-// needs machines:write and access to all machines (token.forbidden, before any token is looked up), and
-// may delete only a token within its own scopes and machines, or, for an agent's token, be a person or
-// that agent (bridge.RevokeToken). The tokens of machines and services stay with the admin socket
-// (bridge.Revocable). A token the caller may not delete gets the same answer as one that does not
-// exist (bridge.TokenRefusal).
+// revokeToken deletes a token (bridge.DeleteToken). A token the caller may not delete gets the same
+// answer as one that does not exist (bridge.TokenRefusal).
 func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	name := r.PathValue("name")
-	err := bridge.TokenRefusal(s.Bridge.RevokeToken(r.Context(), who, name), name)
+	err := bridge.TokenRefusal(s.Bridge.DeleteToken(r.Context(), who, name), name)
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": name})
@@ -79,6 +96,24 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request, who bridge.
 		s.Log.Error("revoke token failed", "err", err)
 		writeError(w, http.StatusBadGateway, "upstream", err.Error())
 	}
+}
+
+// claimToken makes a legacy token an agent's: {owner, agent, preset}.
+func (s *Server) claimToken(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in struct {
+		Owner  string `json:"owner"`
+		Agent  string `json:"agent"`
+		Preset string `json:"preset"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	v, err := s.Bridge.ClaimToken(r.Context(), who, r.PathValue("name"), in.Owner, in.Agent, in.Preset)
+	if err != nil {
+		s.agentError(w, err, "token.not_found")
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 // tokenError maps the token operations' errors to HTTP answers.

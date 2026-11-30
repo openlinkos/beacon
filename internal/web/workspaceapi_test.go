@@ -20,22 +20,23 @@ func TestWorkspacePageAccess(t *testing.T) {
 	const root = "/console/api/v1/page"
 	owner := e.owner()
 	reader := e.invite(owner, "workspace-page-reader", "viewer")
-	if a := reader.get(root + "/people"); a.code != http.StatusForbidden {
-		t.Fatalf("viewer people page: %d", a.code)
+	shares := root + "/sessions/" + sessionID + "/share-links"
+	if a := reader.get(shares); a.code != http.StatusForbidden {
+		t.Fatalf("viewer share links form: %d", a.code)
 	}
 	owner.headers["Sec-Fetch-Site"] = "cross-site"
-	if a := owner.get(root + "/people"); a.code != http.StatusForbidden {
-		t.Fatalf("cross-site people page: %d", a.code)
+	if a := owner.get(shares); a.code != http.StatusForbidden {
+		t.Fatalf("cross-site share links form: %d", a.code)
 	}
 	delete(owner.headers, "Sec-Fetch-Site")
-	if a := owner.get(root + "/people"); a.code != http.StatusOK ||
+	if a := owner.get(shares); a.code != http.StatusOK ||
 		!strings.Contains(a.header.Get("Content-Type"), "application/json") ||
 		!strings.Contains(a.header.Get("Cache-Control"), "no-store") ||
 		strings.Contains(a.body, owner.cookies[sessionCookie].Value) {
-		t.Fatalf("owner people page: %d", a.code)
+		t.Fatalf("owner share links form: %d", a.code)
 	}
-	if a := owner.post(root+"/people/invite", url.Values{"csrf": {"wrong"}, "role": {"viewer"}}); a.code != http.StatusForbidden {
-		t.Fatalf("unguarded invitation: %d", a.code)
+	if a := owner.post(shares, url.Values{"csrf": {"wrong"}, "action": {"create"}}); a.code != http.StatusForbidden {
+		t.Fatalf("unguarded share link: %d", a.code)
 	}
 	signedSession := strings.Replace(e.link(link.SessionPath(sessionID)), "/console/", root+"/", 1)
 	if a := e.browser().get(signedSession); a.code != http.StatusOK ||
@@ -243,8 +244,7 @@ func TestWorkspaceUnifiedDomainAPIs(t *testing.T) {
 
 	// 3. Overview, Monitors, Members, SSH Keys, Audit & Settings endpoints respond 200.
 	for _, ep := range []string{
-		"/overview", "/machines", "/sessions", "/ssh-keys", "/members", "/agents", "/tokens", "/account",
-		"/audit", "/changes", "/settings",
+		"/overview", "/machines", "/sessions", "/changes", "/settings",
 	} {
 		resp := owner.get(root + ep)
 		if resp.code != http.StatusOK {

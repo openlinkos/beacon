@@ -7,7 +7,6 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"tag":     "标签",
 
 	// Monitor states.
-	"Unknown":  "未知",
 	"Degraded": "部分故障",
 
 	// Notification channels.

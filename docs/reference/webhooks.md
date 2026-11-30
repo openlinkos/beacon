@@ -119,7 +119,7 @@ A restart takes up a call that is still pending if it was made in the last ten m
 
 ## Report execution
 
-When the receiver observes the programme starting or finishing, it may use `PUT /api/v1/alerts/{id}/agent-runs/{delivery}` or `report_agent_run`. The principal needs `alerts:report` and must match the hook's configured `reporter` when the delivery was made and when the report arrives.
+When the receiver observes the programme starting or finishing, it may use `PUT /api/v1/alerts/{id}/agent-runs/{delivery}`. The principal needs `alerts:report` and must match the hook's configured `reporter` when the delivery was made and when the report arrives.
 
 Send `status` as `running`, `succeeded`, `failed`, `timed_out` or `not_started`. Use `exit_code: 0` for `succeeded`. For `failed`, include the non-zero exit code when known. Other phases omit it. Repeating a terminal status with the same code, or sending a late `running` report, returns the existing terminal result. A conflicting outcome returns `agent_run.conflict`. Reports on a delivery from an earlier episode are refused.
 

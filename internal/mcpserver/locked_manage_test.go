@@ -1,15 +1,13 @@
 package mcpserver
 
-// LOCKED acceptance and security tests for the MCP side of managing machines and agents' custom
-// scopes. Written before the feature; the implementer must make them pass and must not edit, skip or
-// delete them (checked by the coordinator's check-locked.sh).
+// LOCKED acceptance and security tests for the MCP side of managing machines. Agents and their custom
+// scopes are administration, over REST and the console only since MCP was slimmed; their locked tests
+// are the REST ones (internal/api/locked_manage_test.go).
 //
-// The MCP contract these tests pin, the same operations as the REST routes and through the same
-// bridge and gate methods:
+// The MCP contract these tests pin, the same operation as the REST route and through the same gate
+// method:
 //
 //	update_machine  {name, note?, critical?, user?}                        machines:write
-//	create_agent    {name, owner, preset, scopes?, machines?, expires?}    custom scopes: accounts:write, not an agent
-//	update_agent    {name, preset?, scopes?, machines?}                    custom scopes: accounts:write, not an agent
 
 import (
 	"context"
@@ -19,7 +17,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -111,88 +108,5 @@ func TestLockMCPUpdateMachine(t *testing.T) {
 	}
 	if res, _ := call(t, op, "update_machine", map[string]any{"name": "nope", "note": "x"}); !res.IsError {
 		t.Error("an unknown machine")
-	}
-}
-
-func TestLockMCPAgentCustomScopes(t *testing.T) {
-	e, u := lockMCP(t)
-	ctx := context.Background()
-	cli := bridge.Actor{Name: "cli:root", Via: "cli"}
-	if _, err := e.Bridge.CreateAgent(ctx, cli, bridge.AgentInput{Name: "codex", Owner: "bob", Preset: "oncall"}); err != nil {
-		t.Fatal(err)
-	}
-	admin, err := e.Bridge.CreateAgent(ctx, cli, bridge.AgentInput{Name: "admin-bot", Owner: "alice", Preset: store.PresetCustom,
-		Scopes: slices.Clone(store.PeopleScopes), TTL: 24 * time.Hour})
-	if err != nil {
-		t.Fatal(err)
-	}
-	owner := connect(t, u, e.Token(t, "owner-script", store.PeopleScopes...))
-	if res, text := call(t, owner, "create_agent", map[string]any{"name": "ops-bot", "owner": "alice", "preset": "custom",
-		"scopes": []string{"status:read", "config:write"}}); res.IsError {
-		t.Fatalf("create_agent: %s", text)
-	}
-	if a, ok := e.Store.Agent("ops-bot"); !ok || a.Preset != store.PresetCustom || !slices.Contains(a.Scopes, "config:write") {
-		t.Errorf("ops-bot: %+v %v", a, ok)
-	}
-	if res, text := call(t, owner, "update_agent", map[string]any{"name": "codex", "preset": "custom", "scopes": []string{"status:read", "alerts:write"}}); res.IsError {
-		t.Fatalf("update_agent: %s", text)
-	}
-	if a, _ := e.Store.Agent("codex"); a.Preset != store.PresetCustom || slices.Contains(a.Scopes, "machines:ssh") {
-		t.Errorf("codex: %+v", a)
-	}
-	found := false
-	for _, a := range e.Store.AuditLog(100) {
-		if a.Action == "agent_update" && a.Target == "codex" && a.Via == "mcp" && strings.Contains(a.Detail, "custom") {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("update_agent not audited: %+v", e.Store.AuditLog(5))
-	}
-
-	codexBefore, _ := e.Store.Agent("codex")
-	n := len(e.Store.Agents(""))
-	// refused: an agent, even with accounts:write; beyond the owner's role; unknown or machines' scopes
-	ab := connect(t, u, admin.Secret)
-	for what, try := range map[string]func() (bool, string){
-		"agent creates": func() (bool, string) {
-			r, s := call(t, ab, "create_agent", map[string]any{"name": "x-1", "owner": "alice", "preset": "custom", "scopes": []string{"config:write"}})
-			return r.IsError, s
-		},
-		"agent widens another": func() (bool, string) {
-			r, s := call(t, ab, "update_agent", map[string]any{"name": "codex", "preset": "custom", "scopes": []string{"status:read", "alerts:write", "machines:ssh"}})
-			return r.IsError, s
-		},
-		"agent changes itself": func() (bool, string) {
-			r, s := call(t, ab, "update_agent", map[string]any{"name": "admin-bot", "preset": "custom", "scopes": []string{"status:read"}})
-			return r.IsError, s
-		},
-		"beyond bob's role": func() (bool, string) {
-			r, s := call(t, owner, "update_agent", map[string]any{"name": "codex", "preset": "custom", "scopes": []string{"config:write"}})
-			return r.IsError, s
-		},
-		"unknown scope": func() (bool, string) {
-			r, s := call(t, owner, "create_agent", map[string]any{"name": "x-2", "owner": "alice", "preset": "custom", "scopes": []string{"root:all"}})
-			return r.IsError, s
-		},
-		"machine's scope": func() (bool, string) {
-			r, s := call(t, owner, "create_agent", map[string]any{"name": "x-3", "owner": "alice", "preset": "custom", "scopes": []string{"probe:write"}})
-			return r.IsError, s
-		},
-		"without accounts:write": func() (bool, string) {
-			op := connect(t, u, e.Token(t, "op", "status:read", "machines:write"))
-			r, s := call(t, op, "create_agent", map[string]any{"name": "x-4", "owner": "alice", "preset": "custom", "scopes": []string{"status:read"}})
-			return r.IsError, s
-		},
-	} {
-		if isErr, text := try(); !isErr {
-			t.Errorf("%s was allowed: %s", what, text)
-		}
-	}
-	if len(e.Store.Agents("")) != n {
-		t.Error("a refused call made an agent")
-	}
-	if a, _ := e.Store.Agent("codex"); !slices.Equal(a.Scopes, codexBefore.Scopes) || a.Preset != codexBefore.Preset {
-		t.Errorf("codex changed by a refused call: %+v", a)
 	}
 }

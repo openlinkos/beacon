@@ -9,15 +9,25 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// Canonical operational domain identifiers shared across REST (/api/v1/capabilities),
-// OpenAPI tags, the MCP server (_meta, resources, prompts) and the operations workspace.
+// The tool registry: every MCP tool with the area it belongs to, whether it reads or changes, the REST
+// route that does the same, the scopes it needs and what it is for. MCP gives each tool this as _meta
+// (ToolMeta); the console's MCP and API pages show it with whether the caller may use each tool now.
+// Each area keeps its own entries in opDefs; the registry's shape is the platform's.
+
+// Areas group the tools as the MCP server and the console do.
 const (
-	DomainIncidents  = "incidents"
-	DomainMonitoring = "monitoring"
-	DomainMachines   = "machines"
-	DomainStatus     = "status"
-	DomainIdentity   = "identity"
-	DomainGovernance = "governance"
+	DomainIdentity = "identity"
+	DomainAlerts   = "alerts"
+	DomainMonitors = "monitors"
+	DomainMachines = "machines"
+	DomainSessions = "sessions"
+	DomainVault    = "vault"
+
+	// The older names, while the areas move their entries.
+	DomainIncidents  = DomainAlerts
+	DomainMonitoring = DomainMonitors
+	DomainStatus     = DomainMonitors
+	DomainGovernance = DomainVault
 )
 
 // Features describes which optional Beacon subsystems are enabled on this instance.
@@ -55,7 +65,7 @@ type Operation struct {
 	Domain            string   `json:"domain"`
 	Access            string   `json:"access"` // read, write, destructive
 	Scopes            []string `json:"scopes"`
-	ScopeMode         string   `json:"scope_mode,omitempty"` // any (default), all, standalone_admin, owner_or_self, person
+	ScopeMode         string   `json:"scope_mode,omitempty"` // any (default), all, person
 	Summary           string   `json:"summary"`
 	Available         bool     `json:"available"`
 	UnavailableReason string   `json:"unavailable_reason,omitempty"`
@@ -69,18 +79,6 @@ type Domain struct {
 	Summary    string      `json:"summary"`
 	Workflow   string      `json:"workflow"`
 	Operations []Operation `json:"operations"`
-}
-
-// MCPResourceSpec describes a read-only MCP resource or RFC 6570 resource template.
-type MCPResourceSpec struct {
-	URI         string   `json:"uri"`
-	Template    bool     `json:"template,omitempty"`
-	Name        string   `json:"name"`
-	Title       string   `json:"title"`
-	Domain      string   `json:"domain"`
-	Scopes      []string `json:"scopes"`
-	Description string   `json:"description"`
-	Available   bool     `json:"available"`
 }
 
 // MCPPromptArg describes one argument of an operational MCP prompt.
@@ -99,14 +97,13 @@ type MCPPromptSpec struct {
 	Arguments   []MCPPromptArg `json:"arguments,omitempty"`
 }
 
-// Capabilities is the live discovery payload returned by GET /api/v1/capabilities,
-// the MCP describe_capabilities tool, beacon://capabilities and the console's Agent & MCP Hub.
+// Capabilities is who the caller is and what it may use now, by area: GET /api/v1/capabilities and the
+// console's MCP and API pages.
 type Capabilities struct {
-	Caller    CallerCapabilities `json:"caller"`
-	Features  Features           `json:"features"`
-	Domains   []Domain           `json:"domains"`
-	Resources []MCPResourceSpec  `json:"resources"`
-	Prompts   []MCPPromptSpec    `json:"prompts"`
+	Caller   CallerCapabilities `json:"caller"`
+	Features Features           `json:"features"`
+	Domains  []Domain           `json:"domains"`
+	Prompts  []MCPPromptSpec    `json:"prompts"`
 }
 
 type opDef struct {
@@ -130,70 +127,54 @@ type domainDef struct {
 
 var domainDefs = []domainDef{
 	{
-		id:      DomainIncidents,
-		title:   "Alerts & Incident Response",
-		tag:     "Incidents",
-		summary: "Alert groups by state, multi-location failure evidence, timelines, notes, acknowledgements, silences and the retained history of resolved incidents.",
-		workflow: "Start with list_alerts, call get_alert for the evidence, timeline, silences and outcomes in one step, " +
-			"record findings with add_note, coordinate ownership with ack_alert or silence_alert, and verify a fix from every location with probe_now.",
+		id: DomainIdentity, title: "Identity", tag: "Identity & Agents",
+		summary:  "Who the caller is: the person an agent acts for, its preset and scopes now, the machines it reaches, its credential.",
+		workflow: "Call whoami first. People, agents, tokens, SSH keys and settings are administration, on the console, the REST API and the command line.",
 	},
 	{
-		id:      DomainMonitoring,
-		title:   "Monitors",
-		tag:     "Monitoring",
-		summary: "HTTP, TCP, ping, DNS, push, registry, git, RDAP and group monitors checked from several locations, with their state per location, uptime, response times and events.",
-		workflow: "See what is up or down with list_monitors, read one with get_monitor (latest checks, locations, events), add or change one with save_monitor " +
-			"(pass the version you read as if_version), and remove one with delete_monitor.",
+		id: DomainAlerts, title: "Alerts", tag: "Incidents",
+		summary:  "Alert groups with their evidence from every probe location, timeline, outcome and silences; notes, acknowledgements and probing again on demand.",
+		workflow: "list_alerts, then get_alert for the evidence; leave findings with add_note; after a fix, probe_now until every location agrees.",
 	},
 	{
-		id:      DomainMachines,
-		title:   "Machines & SSH Channel",
-		tag:     "Machines & SSH",
-		summary: "Enrolled hosts (direct or behind NAT), SSH readiness checks, command execution, file search/read/write/edit, recorded sessions and the global SSH pause switch.",
-		workflow: "Check channel posture with get_ssh_status and list_machines, verify connectivity via check_machine_ssh, inspect or edit files with search_files / read_file / edit_file / write_file " +
-			"and execute commands via run_command, then audit replays and transcripts through list_sessions / get_session.",
+		id: DomainMonitors, title: "Monitors", tag: "Monitoring",
+		summary:  "What Beacon checks, from where, and the maintenance windows that pause it.",
+		workflow: "list_monitors and get_monitor to read; save_monitor and delete_monitor to change; schedule_maintenance and end_maintenance around planned work.",
 	},
 	{
-		id:      DomainStatus,
-		title:   "Status Pages & Maintenance",
-		tag:     "Status & Maintenance",
-		summary: "Public status pages with 90-day component history, and maintenance (one window, recurring or manual) that quiets its monitors and is announced publicly.",
-		workflow: "Schedule planned work ahead of time with schedule_maintenance, end or cancel it via end_maintenance, " +
-			"and prefix alert notes with 'public:' to publish incident updates.",
+		id: DomainMachines, title: "Machines", tag: "Machines & SSH",
+		summary:  "Enrolled machines reached through the SSH channel without a machine key: commands, files, search.",
+		workflow: "list_machines, then run_command, read_file, edit_file, write_file and search_files on the machines the evidence names.",
 	},
 	{
-		id:      DomainIdentity,
-		title:   "Identity, Agents & Delegation",
-		tag:     "Identity & Agents",
-		summary: "Self-introspection, capability discovery, agent delegation presets and machine boundaries, SSH keys, token lifecycle and team accounts.",
-		workflow: "Call whoami and describe_capabilities to inspect active scopes and machine access. Register your public key via add_ssh_key for native ssh/scp/rsync, " +
-			"rotate static tokens with renew_token, or manage agents and invitations within your role.",
+		id: DomainSessions, title: "Sessions", tag: "Machines & SSH",
+		summary:  "Every session on a machine, recorded: who, where, the commands and the transcript.",
+		workflow: "list_sessions to find a session, get_session for its transcript and commands.",
 	},
 	{
-		id:      DomainGovernance,
-		title:   "Audit, Sharing & Vault",
-		tag:     "Governance",
-		summary: "Immutable hash-chained audit trail, revocable view-only share links for alerts and sessions, and vault secrets granted to agents.",
-		workflow: "Query recorded writes with list_audit, create or revoke scoped view-only share links with create_share_link / revoke_share_links, " +
-			"and use granted vault secrets via list_secrets / use_secret without seeing them, or read_secret where a read grant allows.",
+		id: DomainVault, title: "Vault", tag: "Governance",
+		summary:  "Secrets an agent may use without seeing them, or read where the grant allows.",
+		workflow: "list_secrets, then use_secret for a request with the secret, or read_secret where allowed.",
 	},
 }
 
 var opDefs = []opDef{
-	// Incidents
-	{tool: "list_alerts", rest: "GET /api/v1/alerts", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "List alert groups by state (firing, unacknowledged, silenced, resolved with retained history) and filters."},
-	{tool: "get_alert", rest: "GET /api/v1/alerts/{id}", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "One alert group with its evidence (per-location results and reasons, related alerts, changes, what was done), timeline, silences and outcomes."},
-	{tool: "ack_alert", rest: "POST /api/v1/alerts/{id}/ack", domain: DomainIncidents, access: "write", scopes: []string{"alerts:write"}, summary: "Acknowledge a firing alert group with an optional handover note."},
-	{tool: "add_note", rest: "POST /api/v1/alerts/{id}/notes", domain: DomainIncidents, access: "write", scopes: []string{"alerts:write"}, summary: "Leave a note on an alert group (prefix with 'public:' for public status page updates)."},
-	{tool: "silence_alert", rest: "POST /api/v1/alerts/{id}/silence", domain: DomainIncidents, access: "write", scopes: []string{"alerts:write"}, summary: "Silence a firing alert group for up to 24 hours with a required reason."},
-	{tool: "expire_silence", rest: "DELETE /api/v1/silences/{id}", domain: DomainIncidents, access: "destructive", scopes: []string{"alerts:write"}, summary: "End an active silence immediately so alerts notify again."},
-	{tool: "probe_now", rest: "POST /api/v1/probe-now", domain: DomainIncidents, access: "write", scopes: []string{"alerts:write"}, feature: "probe_now", summary: "Have every location re-check an alert's targets, a monitor or a target now and return each location's result."},
+	// Alerts
+	{tool: "list_alerts", rest: "GET /api/v1/alerts", domain: DomainAlerts, access: "read", scopes: []string{"status:read"}, summary: "List alert groups by state (firing, unacknowledged, silenced, resolved with retained history) and filters."},
+	{tool: "get_alert", rest: "GET /api/v1/alerts/{id}", domain: DomainAlerts, access: "read", scopes: []string{"status:read"}, summary: "One alert group with its evidence (per-location results and reasons, related alerts, changes, what was done), timeline, silences and outcomes."},
+	{tool: "ack_alert", rest: "POST /api/v1/alerts/{id}/ack", domain: DomainAlerts, access: "write", scopes: []string{"alerts:write"}, summary: "Acknowledge a firing alert group with an optional handover note."},
+	{tool: "add_note", rest: "POST /api/v1/alerts/{id}/notes", domain: DomainAlerts, access: "write", scopes: []string{"alerts:write"}, summary: "Leave a note on an alert group (prefix with 'public:' for public status page updates)."},
+	{tool: "silence_alert", rest: "POST /api/v1/alerts/{id}/silence", domain: DomainAlerts, access: "write", scopes: []string{"alerts:write"}, summary: "Silence a firing alert group for up to 24 hours with a required reason."},
+	{tool: "expire_silence", rest: "DELETE /api/v1/silences/{id}", domain: DomainAlerts, access: "destructive", scopes: []string{"alerts:write"}, summary: "End an active silence immediately so alerts notify again."},
+	{tool: "probe_now", rest: "POST /api/v1/probe-now", domain: DomainAlerts, access: "write", scopes: []string{"alerts:write"}, feature: "probe_now", summary: "Have every location re-check an alert's targets, a monitor or a target now and return each location's result."},
 
 	// Monitors
-	{tool: "list_monitors", rest: "GET /api/v1/monitors", domain: DomainMonitoring, access: "read", scopes: []string{"status:read", "config:write"}, feature: "config", summary: "List monitors with their state per monitor and per location, 24-hour uptime and active maintenance."},
-	{tool: "get_monitor", rest: "GET /api/v1/monitors/{id}", domain: DomainMonitoring, access: "read", scopes: []string{"status:read", "config:write"}, feature: "config", summary: "One monitor's settings, latest checks, uptime, response time, locations and events."},
-	{tool: "save_monitor", rest: "PUT /api/v1/monitors/{id}", domain: DomainMonitoring, access: "write", scopes: []string{"config:write"}, feature: "config", summary: "Add or change a monitor (HTTP, TCP, ping, DNS, push, registry, git, RDAP or group), checked and versioned."},
-	{tool: "delete_monitor", rest: "DELETE /api/v1/monitors/{id}", domain: DomainMonitoring, access: "destructive", scopes: []string{"config:write"}, feature: "config", summary: "Remove a monitor; its alerts resolve and a push monitor's token is revoked."},
+	{tool: "list_monitors", rest: "GET /api/v1/monitors", domain: DomainMonitors, access: "read", scopes: []string{"status:read", "config:write"}, feature: "config", summary: "List monitors with their state per monitor and per location, 24-hour uptime, active maintenance and the alerting pipeline's health."},
+	{tool: "get_monitor", rest: "GET /api/v1/monitors/{id}", domain: DomainMonitors, access: "read", scopes: []string{"status:read", "config:write"}, feature: "config", summary: "One monitor's settings, latest checks, uptime, response time, locations and events."},
+	{tool: "save_monitor", rest: "PUT /api/v1/monitors/{id}", domain: DomainMonitors, access: "write", scopes: []string{"config:write"}, feature: "config", summary: "Add or change a monitor (HTTP, TCP, ping, DNS, push, registry, git, RDAP or group), checked and versioned."},
+	{tool: "delete_monitor", rest: "DELETE /api/v1/monitors/{id}", domain: DomainMonitors, access: "destructive", scopes: []string{"config:write"}, feature: "config", summary: "Remove a monitor; its alerts resolve and a push monitor's token is revoked."},
+	{tool: "schedule_maintenance", rest: "POST /api/v1/maintenance", domain: DomainMonitors, access: "write", scopes: []string{"maintenance:write"}, summary: "Schedule maintenance (one window, recurring or manual) that quiets its monitors and shows on the status pages."},
+	{tool: "end_maintenance", rest: "DELETE /api/v1/maintenance/{id}", domain: DomainMonitors, access: "write", scopes: []string{"maintenance:write"}, summary: "End ongoing maintenance early or call off planned maintenance."},
 
 	// Machines & SSH Channel
 	{tool: "get_ssh_status", rest: "GET /api/v1/ssh", domain: DomainMachines, access: "read", scopes: []string{"status:read", "machines:ssh"}, summary: "Check whether the SSH channel is enabled, paused, its address, host key and certificate authority."},
@@ -204,8 +185,8 @@ var opDefs = []opDef{
 	{tool: "read_file", rest: "GET /api/v1/machines/{name}/file", domain: DomainMachines, access: "read", scopes: []string{"machines:ssh"}, feature: "ssh", summary: "Read numbered lines from a text file on a machine with offset and limit pagination."},
 	{tool: "write_file", rest: "PUT /api/v1/machines/{name}/file", domain: DomainMachines, access: "destructive", scopes: []string{"machines:ssh"}, feature: "ssh", summary: "Write an entire text file (up to 1 MiB) on a machine, preserving existing owner and mode."},
 	{tool: "edit_file", rest: "PATCH /api/v1/machines/{name}/file", domain: DomainMachines, access: "destructive", scopes: []string{"machines:ssh"}, feature: "ssh", summary: "Apply an exact string replacement to a file with optimistic conflict detection."},
-	{tool: "list_sessions", rest: "GET /api/v1/sessions", domain: DomainMachines, access: "read", scopes: []string{"status:read", "machines:ssh"}, feature: "ssh", summary: "List recorded SSH and tool sessions within your machine visibility scope."},
-	{tool: "get_session", rest: "GET /api/v1/sessions/{id}", domain: DomainMachines, access: "read", scopes: []string{"sessions:read", "machines:ssh"}, feature: "ssh", summary: "Retrieve retained session transcript, indexed commands and recording availability."},
+	{tool: "list_sessions", rest: "GET /api/v1/sessions", domain: DomainSessions, access: "read", scopes: []string{"status:read", "machines:ssh"}, feature: "ssh", summary: "List recorded SSH and tool sessions within your machine visibility scope."},
+	{tool: "get_session", rest: "GET /api/v1/sessions/{id}", domain: DomainSessions, access: "read", scopes: []string{"sessions:read", "machines:ssh"}, feature: "ssh", summary: "Retrieve retained session transcript, indexed commands and recording availability."},
 	{tool: "add_machine", rest: "POST /api/v1/machines", domain: DomainMachines, access: "write", scopes: []string{"machines:write"}, feature: "ssh", summary: "Enrol a direct or NAT connector machine, pin its host key and return CA setup instructions."},
 	{tool: "update_machine", rest: "PATCH /api/v1/machines/{name}", domain: DomainMachines, access: "write", scopes: []string{"machines:write"}, feature: "ssh", summary: "Update a machine's OS user, critical flag or note with optional if_version check."},
 	{tool: "machine_history", rest: "GET /api/v1/machines/{name}/history", domain: DomainMachines, access: "read", scopes: []string{"status:read", "machines:ssh"}, feature: "ssh", summary: "List versioned metadata history for a machine's current enrolment."},
@@ -215,38 +196,13 @@ var opDefs = []opDef{
 	{tool: "pause_ssh", rest: "POST /api/v1/ssh/pause", domain: DomainMachines, access: "destructive", scopes: []string{"machines:write"}, feature: "ssh", summary: "Emergency brake: immediately close open agent SSH sessions and refuse new ones."},
 	{tool: "resume_ssh", rest: "POST /api/v1/ssh/resume", domain: DomainMachines, access: "write", scopes: []string{"machines:write"}, scopeMode: "person", feature: "ssh", summary: "Re-enable agent SSH access after pause_ssh; a person, or beacon on the host, resumes it."},
 
-	// Status Pages & Maintenance
-	{tool: "schedule_maintenance", rest: "POST /api/v1/maintenance", domain: DomainStatus, access: "write", scopes: []string{"maintenance:write"}, summary: "Schedule maintenance (one window, recurring or manual) that quiets its monitors and shows on the status pages."},
-	{tool: "end_maintenance", rest: "DELETE /api/v1/maintenance/{id}", domain: DomainStatus, access: "write", scopes: []string{"maintenance:write"}, summary: "End an ongoing maintenance window early or cancel an upcoming one."},
+	// Identity
+	{tool: "whoami", rest: "GET /api/v1/token", domain: DomainIdentity, access: "read", summary: "Who you act for, your preset and scopes now, the machines you reach and your credential's expiry."},
 
-	// Identity, Agents & Delegation
-	{tool: "describe_capabilities", rest: "GET /api/v1/capabilities", domain: DomainIdentity, access: "read", summary: "Discover Beacon's operational domains, enabled features, MCP resources/prompts and caller-available operations."},
-	{tool: "whoami", rest: "GET /api/v1/token", domain: DomainIdentity, access: "read", summary: "Inspect current actor identity, owner, preset, effective scopes, machine boundaries and credential expiry."},
-	{tool: "renew_token", rest: "POST /api/v1/token/renew", domain: DomainIdentity, access: "write", summary: "Rotate your static token for a new secret with a 10-minute grace window (at most once per day)."},
-	{tool: "revoke_token", rest: "DELETE /api/v1/tokens/{name}", domain: DomainIdentity, access: "destructive", scopes: []string{"machines:write"}, summary: "Delete an agent's or an SSH-capable token within your own access, and close its active sessions."},
-	{tool: "list_agents", rest: "GET /api/v1/agents", domain: DomainIdentity, access: "read", scopeMode: "owner_or_self", summary: "List delegated agents you own (or all agents for an administrator), with presets, scopes and machines."},
-	{tool: "get_agent", rest: "GET /api/v1/agents/{name}", domain: DomainIdentity, access: "read", scopeMode: "owner_or_self", summary: "Inspect one delegated agent's effective scopes, machines, tokens, OAuth grants and SSH keys."},
-	{tool: "create_agent", rest: "POST /api/v1/agents", domain: DomainIdentity, access: "write", scopeMode: "owner_or_self", summary: "Create a delegated agent bounded by owner role and caller privileges, optionally issuing a token."},
-	{tool: "update_agent", rest: "PATCH /api/v1/agents/{name}", domain: DomainIdentity, access: "write", scopeMode: "owner_or_self", summary: "Update an agent's preset, custom scopes or machine selection within permitted bounds."},
-	{tool: "delete_agent", rest: "DELETE /api/v1/agents/{name}", domain: DomainIdentity, access: "destructive", scopeMode: "owner_or_self", summary: "Delete a delegated agent and revoke all its tokens, OAuth sign-ins and SSH keys."},
-	{tool: "enroll_node", rest: "POST /api/v1/enrolments", domain: DomainIdentity, access: "write", scopes: []string{"machines:write", "config:write"}, scopeMode: "standalone_admin", summary: "Issue or rotate a subject-bound gateway token for a probe location, host, heartbeat sender or rule engine."},
-	{tool: "list_ssh_keys", rest: "GET /api/v1/ssh-keys", domain: DomainIdentity, access: "read", scopes: []string{"machines:ssh"}, summary: "List your registered public SSH keys for Beacon's SSH channel."},
-	{tool: "add_ssh_key", rest: "POST /api/v1/ssh-keys", domain: DomainIdentity, access: "write", scopes: []string{"machines:ssh"}, summary: "Register a public SSH key so native ssh, scp, sftp and rsync work through Beacon."},
-	{tool: "remove_ssh_key", rest: "DELETE /api/v1/ssh-keys", domain: DomainIdentity, access: "destructive", scopes: []string{"machines:ssh"}, summary: "Remove one of your SSH public keys by fingerprint and close matching sessions."},
-	{tool: "list_users", rest: "GET /api/v1/users", domain: DomainIdentity, access: "read", scopes: []string{"accounts:write"}, scopeMode: "standalone_admin", summary: "List Beacon accounts, pending invitations and pending password reset links (standalone owner credential required)."},
-	{tool: "invite_user", rest: "POST /api/v1/users/invitations", domain: DomainIdentity, access: "write", scopes: []string{"accounts:write"}, scopeMode: "standalone_admin", summary: "Generate a one-time 24-hour invitation link for a new team member, within the roles your scopes cover."},
-	{tool: "withdraw_link", rest: "DELETE /api/v1/users/links/{id}", domain: DomainIdentity, access: "destructive", scopes: []string{"accounts:write"}, scopeMode: "standalone_admin", summary: "Withdraw a pending invitation or password reset link so it stops working at once."},
-
-	// Governance: Audit, Share Links, System Settings & Vault
-	{tool: "list_audit", rest: "GET /api/v1/audit", domain: DomainGovernance, access: "read", scopes: []string{"status:read"}, summary: "Query the hash-chained audit log of recorded writes, filterable by actor, action and target."},
-	{tool: "get_settings", rest: "GET /api/v1/settings", domain: DomainGovernance, access: "read", scopes: []string{"config:write", "accounts:write"}, scopeMode: "standalone_admin", feature: "settings", summary: "Read runtime system settings and redacted secret flags."},
-	{tool: "update_settings", rest: "PUT /api/v1/settings", domain: DomainGovernance, access: "destructive", scopes: []string{"accounts:write", "config:write"}, scopeMode: "standalone_admin", feature: "settings", summary: "Validate, persist and hot-reload runtime system settings and encrypted secrets."},
-	{tool: "rotate_rules_token", rest: "POST /api/v1/settings/rules-token", domain: DomainGovernance, access: "destructive", scopes: []string{"accounts:write"}, scopeMode: "standalone_admin", feature: "settings", summary: "Rotate the rule engine gateway token and return the new secret once."},
-	{tool: "create_share_link", rest: "POST /api/v1/share-links/{kind}/{id}", domain: DomainGovernance, access: "write", scopes: []string{bridge.ShareScope}, scopeMode: "standalone_admin", feature: "share_links", summary: "Issue a revocable time-limited view-only link for an alert episode or SSH session."},
-	{tool: "revoke_share_links", rest: "POST /api/v1/share-links/{kind}/{id}/revoke", domain: DomainGovernance, access: "destructive", scopes: []string{bridge.ShareScope}, scopeMode: "standalone_admin", feature: "share_links", summary: "Revoke all outstanding share links for an alert group or SSH session."},
-	{tool: "list_secrets", rest: "GET /api/v1/vault/items", domain: DomainGovernance, access: "read", scopes: []string{"secrets:use"}, feature: "vault", summary: "List the vault items granted to the caller, without their secrets."},
-	{tool: "use_secret", rest: "POST /api/v1/vault/items/{id}/use", domain: DomainGovernance, access: "write", scopes: []string{"secrets:use"}, feature: "vault", summary: "Send a granted API credential's request with its secret, which the caller never sees."},
-	{tool: "read_secret", rest: "POST /api/v1/vault/items/{id}/reveal", domain: DomainGovernance, access: "write", scopes: []string{"secrets:use"}, feature: "vault", summary: "Read a vault item's secrets and current TOTP code under a read grant, recording the reason in audit."},
+	// Vault
+	{tool: "list_secrets", rest: "GET /api/v1/vault/items", domain: DomainVault, access: "read", scopes: []string{"secrets:use"}, feature: "vault", summary: "List the vault items granted to the caller, without their secrets."},
+	{tool: "use_secret", rest: "POST /api/v1/vault/items/{id}/use", domain: DomainVault, access: "write", scopes: []string{"secrets:use"}, feature: "vault", summary: "Send a granted API credential's request with its secret, which the caller never sees."},
+	{tool: "read_secret", rest: "POST /api/v1/vault/items/{id}/reveal", domain: DomainVault, access: "write", scopes: []string{"secrets:use"}, feature: "vault", summary: "Read a vault item's secrets and current TOTP code under a read grant, recording the reason in audit."},
 }
 
 var opIndex = func() map[string]opDef {
@@ -274,9 +230,25 @@ func ToolMeta(name string) map[string]any {
 	return meta
 }
 
-// MCPPrompts returns the MCP prompts Beacon offers: none, as get_alert and the monitor tools say in one call what
-// the prompts used to walk through.
-func MCPPrompts() []MCPPromptSpec { return []MCPPromptSpec{} }
+// MCPPrompts are the MCP prompts: workflows a person starts from their MCP client (a slash command in
+// Claude Code), the same steps the on-call harness gives an agent it wakes.
+func MCPPrompts() []MCPPromptSpec {
+	return []MCPPromptSpec{
+		{
+			Name: "triage_alert", Title: "Triage a firing alert", Domain: DomainAlerts,
+			Description: "Investigate an alert from its evidence, look at the machines it names, and leave a finding note.",
+			Arguments:   []MCPPromptArg{{Name: "alert_id", Description: "The alert group's id, from list_alerts or the wake", Required: true}},
+		},
+		{
+			Name: "verify_recovery", Title: "Verify recovery", Domain: DomainAlerts,
+			Description: "Have every probe location check again for an alert's episode and record what they agree on.",
+			Arguments: []MCPPromptArg{
+				{Name: "alert_id", Description: "The alert group's id", Required: true},
+				{Name: "expected_episode", Description: "The episode from get_alert, so a newer episode is not mistaken for this one", Required: false},
+			},
+		},
+	}
+}
 
 func featureEnabled(f Features, name string) (bool, string) {
 	switch name {
@@ -332,34 +304,6 @@ func evaluateOp(p store.Principal, f Features, op opDef) (bool, string) {
 		}
 	}
 	switch op.scopeMode {
-	case "standalone_admin":
-		if p.Agent != "" {
-			return false, "requires a person account or standalone administration credential, not a delegated agent"
-		}
-		if op.tool == "update_settings" || op.tool == "enroll_node" {
-			var missing []string
-			for _, sc := range op.scopes {
-				if !p.Has(sc) {
-					missing = append(missing, sc)
-				}
-			}
-			if len(missing) > 0 {
-				return false, "requires scopes: " + strings.Join(missing, ", ")
-			}
-			return true, ""
-		}
-		if len(op.scopes) > 0 && !slices.ContainsFunc(op.scopes, p.Has) {
-			return false, "requires scope " + strings.Join(op.scopes, " or ")
-		}
-		return true, ""
-	case "owner_or_self":
-		if p.Agent != "" {
-			return false, "delegated agents cannot manage agent identities"
-		}
-		if !p.Person() && !p.Has("accounts:write") {
-			return false, "requires a person account or a standalone credential with accounts:write"
-		}
-		return true, ""
 	case "person":
 		if !p.Person() {
 			return false, "requires a person signed in, or beacon on the host"
@@ -446,30 +390,11 @@ func BuildCapabilities(p store.Principal, f Features) Capabilities {
 		})
 	}
 
-	resources := []MCPResourceSpec{
-		{
-			URI: "beacon://capabilities", Name: "capabilities", Title: "Beacon capabilities & domain catalog",
-			Domain: DomainIdentity, Scopes: []string{}, Available: true,
-			Description: "Structured operational domains, enabled features and caller-scoped tool availability.",
-		},
-		{
-			URI: "beacon://machines", Name: "machines", Title: "Enrolled machines & SSH config",
-			Domain: DomainMachines, Scopes: []string{"status:read", "machines:ssh"}, Available: f.SSH && (p.Has("status:read") || p.Has("machines:ssh")),
-			Description: "Enrolled machines, NAT connector status and ready-to-use ssh_config block.",
-		},
-		{
-			URI: "beacon://sessions/{id}", Template: true, Name: "session_transcript", Title: "SSH session transcript",
-			Domain: DomainMachines, Scopes: []string{"sessions:read", "machines:ssh"}, Available: f.SSH && (p.Has("sessions:read") || p.Has("machines:ssh")),
-			Description: "Retained transcript and command index for one SSH session ID.",
-		},
-	}
-
 	return Capabilities{
-		Caller:    caller,
-		Features:  f,
-		Domains:   domains,
-		Resources: resources,
-		Prompts:   MCPPrompts(),
+		Caller:   caller,
+		Features: f,
+		Domains:  domains,
+		Prompts:  MCPPrompts(),
 	}
 }
 

@@ -35,6 +35,7 @@ type UserView struct {
 	CreatedBy    string    `json:"created_by,omitempty"`
 	LastSignIn   time.Time `json:"last_sign_in,omitzero"`
 	Disabled     bool      `json:"disabled"`
+	TwoFactor    bool      `json:"two_factor"` // signs in with a code from an authenticator app too
 	Agents       []string  `json:"agents,omitempty"`
 	// The person's own machine access: every machine for an owner; every machine that is not critical,
 	// and the critical machines named on the account, for anyone else.
@@ -347,12 +348,15 @@ func linkView(l store.AccountLink, u string) LinkView {
 
 func (b *Bridge) userView(a store.Account) UserView {
 	v := UserView{Username: a.Username, DisplayName: a.DisplayName, Role: a.Role, FeishuOpenID: a.FeishuOpenID, Created: a.Created,
-		CreatedBy: a.CreatedBy, LastSignIn: a.LastSignIn, Disabled: a.Disabled, MachineAccessView: AccessView(a.MachineAccess().Live(b.now()))}
+		CreatedBy: a.CreatedBy, LastSignIn: a.LastSignIn, Disabled: a.Disabled, TwoFactor: a.TwoFactorEnabled(), MachineAccessView: AccessView(a.MachineAccess().Live(b.now()))}
 	for _, ag := range b.d.Store.Agents(a.Username) {
 		v.Agents = append(v.Agents, ag.Name)
 	}
 	return v
 }
+
+// UserViewOf is an account as the API shows it.
+func (b *Bridge) UserViewOf(a store.Account) UserView { return b.userView(a) }
 
 // ---- accounts
 

@@ -1,15 +1,21 @@
 // The platform: the overview, administration (people, agents, tokens, audit, settings, MCP and the
 // API), one's own account, and signing in. Most pages here are the older ones until they move onto the
 // REST API.
-import { AuditView, ChangesView, SettingsView } from '../../admin-view'
+import { ChangesView, SettingsView } from '../../admin-view'
 import { ApiPage, McpPage } from '../../capabilities-page'
-import { AccountView, AgentDetailView, AgentsView, PeopleView, PersonView, TokensView } from '../../identity-view'
 import { Overview } from '../../overview'
 import { PublicAuthPage } from '../../public-auth'
-import { jumpThings, legacy, search } from '../../legacy'
+import { legacy, search } from '../../legacy'
 import { api } from '../../lib/api'
 import { href } from '../../lib/router'
+import { AccountPage } from './account'
+import { AgentsPage } from './agents'
 import { GroupsPage } from './groups'
+import { AuditPage, SignInsPage } from './logs'
+import { PeoplePage } from './people'
+import { SettingsPage } from './settings'
+import { SignInPage } from './signin'
+import { TokensPage } from './tokens'
 import { msg } from '../../lib/i18n'
 import type { Area, RouteDef } from '../../lib/router'
 
@@ -42,11 +48,12 @@ export const platform: Area = {
     {
       group: 'administration',
       items: [
-        { key: 'people', label: msg('People'), path: '/people', icon: 'users' },
+        { key: 'people', label: msg('People'), path: '/people', icon: 'users', scope: 'accounts:write', when: me => me.kind !== 'agent' },
         { key: 'groups', label: msg('Groups'), path: '/groups', icon: 'group', scope: 'status:read' },
         { key: 'agents', label: msg('Agents'), path: '/agents', icon: 'bot' },
         { key: 'tokens', label: msg('Tokens'), path: '/tokens', icon: 'key-round' },
         { key: 'audit', label: msg('Audit log'), path: '/audit', icon: 'scroll-text', scope: 'status:read' },
+        { key: 'sign-ins', label: msg('Sign-ins'), path: '/sign-ins', icon: 'log-in', when: me => me.kind === 'person' || me.admin },
         // Until configuration history and change events find their places.
         { key: 'changes', label: msg('Changes'), path: '/changes', icon: 'git-commit', scope: 'status:read' },
         {
@@ -59,29 +66,36 @@ export const platform: Area = {
     },
   ],
   routes: [
-    publicAuth('sign-in'),
+    { path: '/sign-in', public: true, render: ctx => <SignInPage next={ctx.query.get('next')} /> },
     publicAuth('setup'),
     publicAuth('join'),
     publicAuth('reset'),
     { path: '/', render: legacy(l => <Overview key={l.session.language} t={l.t} />) },
-    { path: '/people', render: legacy(l => <PeopleView key={l.session.language} csrf={l.csrf} t={l.t} />) },
-    { path: '/people/:name', render: legacy((l, ctx) => <PersonView key={l.session.language + ctx.params.name} username={ctx.params.name} csrf={l.csrf} t={l.t} />) },
+    { path: '/people', scope: 'accounts:write', render: () => <PeoplePage /> },
+    { path: '/people/:name', scope: 'accounts:write', render: ({ params }) => <PeoplePage selected={params.name} /> },
     { path: '/groups', scope: 'status:read', render: () => <GroupsPage /> },
     { path: '/groups/:name', scope: 'status:read', render: ({ params }) => <GroupsPage selected={params.name} /> },
-    { path: '/agents', render: legacy((l, ctx) => <AgentsView key={l.session.language + search(ctx)} query={search(ctx)} csrf={l.csrf} t={l.t} />) },
-    { path: '/agents/:name', render: legacy((l, ctx) => <AgentDetailView key={l.session.language + ctx.params.name} name={ctx.params.name} csrf={l.csrf} t={l.t} />) },
-    { path: '/tokens', render: legacy(l => <TokensView key={l.session.language} csrf={l.csrf} t={l.t} />) },
-    { path: '/account', render: legacy(l => <AccountView key={l.session.language} csrf={l.csrf} onSessionChange={l.reload} t={l.t} />) },
-    { path: '/audit', render: legacy((l, ctx) => <AuditView key={l.session.language + search(ctx)} query={search(ctx)} t={l.t} />) },
+    { path: '/agents', render: () => <AgentsPage /> },
+    { path: '/agents/:name', render: ({ params }) => <AgentsPage selected={params.name} /> },
+    { path: '/tokens', render: () => <TokensPage /> },
+    { path: '/account', render: () => <AccountPage /> },
+    { path: '/audit', scope: 'status:read', render: () => <AuditPage /> },
+    { path: '/sign-ins', render: () => <SignInsPage /> },
     { path: '/changes', render: legacy((l, ctx) => <ChangesView key={l.session.language + search(ctx)} query={search(ctx)} csrf={l.csrf} t={l.t} />) },
     {
-      path: '/settings',
-      render: legacy((l, ctx) => <SettingsView key={l.session.language} query={search(ctx)} csrf={l.csrf} onSessionChange={l.reload} t={l.t} />),
+      path: '/settings/:section',
+      render: legacy((l, ctx) => (
+        <SettingsPage
+          section={ctx.params.section}
+          legacy={<SettingsView key={l.session.language} query={search(ctx)} csrf={l.csrf} onSessionChange={l.reload} t={l.t} />}
+        />
+      )),
     },
     { path: '/mcp', render: legacy(l => <McpPage key={l.session.language} session={l.session} t={l.t} />) },
     { path: '/api', render: legacy(l => <ApiPage key={l.session.language} session={l.session} t={l.t} />) },
   ],
   redirects: [
+    { from: '/settings', to: '/settings/general' },
     { from: '/members', to: '/people' },
     { from: '/members/agents/:name', to: '/agents/:name' },
     { from: '/members/:name', to: '/people/:name' },
@@ -100,8 +114,8 @@ export const platform: Area = {
       .map(p => ({ id: p.username, label: p.display_name || p.username, sub: p.username, group: t('People'), icon: 'user', href: href('/people/' + encodeURIComponent(p.username)) })),
   }, {
     id: 'agents',
-    search: async (q, { t }) => (await jumpThings())
-      .filter(it => it.kind === 'agent' && it.name.toLowerCase().includes(q))
-      .map(it => ({ id: it.href, label: it.name, group: t('Agents'), icon: 'bot', href: it.href })),
+    search: async (q, { t, signal }) => (await api.get<{ agents: { name: string; owner: string }[] }>('/agents', { signal }).catch(() => ({ agents: [] }))).agents
+      .filter(a => a.name.includes(q) || a.owner.includes(q))
+      .map(a => ({ id: a.name, label: a.name, sub: a.owner, group: t('Agents'), icon: 'bot', href: href('/agents/' + encodeURIComponent(a.name)) })),
   }],
 }

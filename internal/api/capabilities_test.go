@@ -48,8 +48,8 @@ func TestCapabilitiesAndAgentReadRoutes(t *testing.T) {
 	if len(caps.Domains) != 6 {
 		t.Fatalf("expected 6 domains, got %d", len(caps.Domains))
 	}
-	if len(caps.Resources) != 3 || len(caps.Prompts) != 0 {
-		t.Fatalf("expected 3 MCP resources and no prompts, got %d resources %d prompts", len(caps.Resources), len(caps.Prompts))
+	if len(caps.Prompts) != 2 {
+		t.Fatalf("expected 2 prompts, got %d", len(caps.Prompts))
 	}
 	ops := map[string]Operation{}
 	for _, d := range caps.Domains {
@@ -60,11 +60,13 @@ func TestCapabilitiesAndAgentReadRoutes(t *testing.T) {
 	if !ops["get_alert"].Available {
 		t.Error("oncall agent should have get_alert available")
 	}
-	if ops["invite_user"].Available {
-		t.Error("delegated agent must not have invite_user available")
+	if !ops["whoami"].Available || ops["whoami"].Domain != DomainIdentity {
+		t.Errorf("whoami: %+v", ops["whoami"])
 	}
-	if ops["list_agents"].Available {
-		t.Error("delegated agent must not have list_agents available")
+	for _, admin := range []string{"invite_user", "list_agents", "create_agent", "renew_token", "list_audit", "update_settings", "create_share_link"} {
+		if _, ok := ops[admin]; ok {
+			t.Errorf("administration in the tool registry: %s", admin)
+		}
 	}
 
 	// Standalone admin can list and inspect agents; delegated agent cannot.

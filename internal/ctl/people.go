@@ -28,6 +28,7 @@ type People interface {
 	ClaimToken(ctx context.Context, who bridge.Actor, token, owner, agent, preset string) (bridge.AgentView, error)
 	UpdateAgent(ctx context.Context, who bridge.Actor, name string, up bridge.AgentUpdate) (bridge.AgentView, error)
 	SetCriticalMachines(ctx context.Context, who bridge.Actor, username string, named store.MachineAccess) (bridge.UserView, error)
+	ResetTwoFactor(ctx context.Context, who bridge.Actor, username string) error
 }
 
 // InviteRequest invites someone with a role.
@@ -136,6 +137,13 @@ func PeopleHandler(p People) http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusCreated, l)
+	})
+	mux.HandleFunc("DELETE /v1/users/{name}/two-factor", func(w http.ResponseWriter, r *http.Request) {
+		if err := p.ResetTwoFactor(r.Context(), who(r), r.PathValue("name")); err != nil {
+			peopleFail(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("GET /v1/agents", func(w http.ResponseWriter, r *http.Request) {
 		list, err := p.Agents(who(r), r.URL.Query().Get("owner"))
@@ -253,6 +261,11 @@ func (c *Client) UpdateUser(ctx context.Context, name string, ch bridge.UserChan
 	var out bridge.UserView
 	err := c.do(ctx, http.MethodPatch, "/v1/users/"+url.PathEscape(name), ch, &out)
 	return out, err
+}
+
+// ResetTwoFactor takes a person's two-factor sign-in off their account.
+func (c *Client) ResetTwoFactor(ctx context.Context, name string) error {
+	return c.do(ctx, http.MethodDelete, "/v1/users/"+url.PathEscape(name)+"/two-factor", nil, nil)
 }
 
 // ResetUser makes a password reset link.

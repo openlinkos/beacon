@@ -57,6 +57,10 @@ func MigrateToPostgres(src, dst Options) (bool, error) {
 		_ = pg.Close()
 		return false, fmt.Errorf("%w: %w", ErrMigrating, err)
 	}
+	if _, err := events.Open(pg.Handle(), pg.WriteHandle(), "sign_ins", migOpts); err != nil {
+		_ = pg.Close()
+		return false, fmt.Errorf("%w: %w", ErrMigrating, err)
+	}
 	if _, err := events.Open(pg.Handle(), pg.WriteHandle(), "secret_uses", migOpts); err != nil {
 		_ = pg.Close()
 		return false, fmt.Errorf("%w: %w", ErrMigrating, err)
@@ -155,7 +159,10 @@ func copyEventTables(src *kv.SQLite, raw *sql.Tx) error {
 		}
 		return rows.Err()
 	}
-	for _, t := range []string{"audit_events", "secret_uses"} {
+	for _, t := range []string{"audit_events", "secret_uses", "sign_ins"} {
+		if !hasTable(src, t) { // a database from before the sign-in log
+			continue
+		}
 		if err := copyRows(t, eventCols); err != nil {
 			return err
 		}
@@ -164,6 +171,13 @@ func copyEventTables(src *kv.SQLite, raw *sql.Tx) error {
 		return err
 	}
 	return copyKeys(src, raw)
+}
+
+// hasTable reports whether the SQLite database has the table.
+func hasTable(db *kv.SQLite, name string) bool {
+	var n int
+	err := db.Handle().QueryRowContext(context.Background(), `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, name).Scan(&n)
+	return err == nil && n > 0
 }
 
 // copyKeys adopts the source's signer keys over the ones the destination generated when it opened:
@@ -229,7 +243,10 @@ func checkMigratedCounts(tx kv.Tx, raw *sql.Tx, src kv.Reader, sqlite *kv.SQLite
 		return err
 	}
 	ctx := context.Background()
-	for _, table := range []string{"audit_events", "secret_uses", "event_checkpoints", "event_keys"} {
+	for _, table := range []string{"audit_events", "secret_uses", "sign_ins", "event_checkpoints", "event_keys"} {
+		if !hasTable(sqlite, table) {
+			continue
+		}
 		var want, got int64
 		if err := sqlite.Handle().QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table).Scan(&want); err != nil {
 			return err

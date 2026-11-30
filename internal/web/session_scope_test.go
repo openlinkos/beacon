@@ -70,9 +70,6 @@ func TestConsoleSessionMachineScope(t *testing.T) {
 	if a := restricted.get(machinePath(outside.Name)); a.code == http.StatusOK && strings.Contains(a.body, other.ID) {
 		t.Fatal("an out-of-scope machine page exposed a session")
 	}
-	if a := restricted.get(consolePath("/audit")); a.code != http.StatusOK || strings.Contains(a.body, other.Command) {
-		t.Fatalf("scoped audit exposed a legacy SSH command: %d", a.code)
-	}
 	if a := restricted.get(list); !strings.Contains(a.body, "Sessions shown here are limited") {
 		t.Fatal("machine selection is missing from the list explanation")
 	}
