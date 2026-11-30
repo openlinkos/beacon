@@ -50,7 +50,7 @@ What the agent may do follows from its preset and your role, read afresh on ever
    ssh-keygen -t ed25519 -f ~/.ssh/beacon-claude-code
    ```
 
-   Ask Claude Code to *"register the public key from `~/.ssh/beacon-claude-code.pub` with Beacon using `add_ssh_key`"*. Keep the private key on the workstation. If you set a passphrase, unlock the key in your running `ssh-agent` with `ssh-add ~/.ssh/beacon-claude-code` before asking Claude Code to connect.
+   Add the public key from `~/.ssh/beacon-claude-code.pub` on the agent's page in the console (**Add an SSH key**), or with `POST /api/v1/agents/{name}/ssh-keys`. Keep the private key on the workstation. If you set a passphrase, unlock the key in your running `ssh-agent` with `ssh-add ~/.ssh/beacon-claude-code` before asking Claude Code to connect.
 2. **Get the machines.** `list_machines` (MCP) or `GET /api/v1/machines` returns the machines and whether the agent reaches each. It also returns an `ssh_config` block and a `known_hosts` line.
 3. **Put the block in `~/.ssh/beacon-claude-code.conf`** and the line in `~/.ssh/known_hosts`. Add `IdentityFile` and `IdentitiesOnly` to each machine's `Host` block so the client uses the agent's key. The block below shows the result for `edge-1`.
 

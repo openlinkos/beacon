@@ -1,12 +1,12 @@
 ---
-sourceHash: sha256-d9baa25d
+sourceHash: sha256-d48debaf
 ---
 
 # 系统设置
 
 保存在 Beacon 数据库中的每一个运行参数和密钥字段。Beacon 不使用本地 `config.yaml` 文件：`beacon serve` 打开数据目录（`-data-dir`，默认 `/var/lib/beacon`），生成或加载 `<data-dir>/master.key`，并从数据库中读取全部运行设置和 AES-256-GCM 加密密钥。
 
-所有设置均可在控制台的**系统设置**页面（`/workspace/settings`）、`GET /api/v1/settings` 与 `PUT /api/v1/settings`，或 MCP 工具 `get_settings` 与 `update_settings` 中在线修改（见[配置](../self-hosting/configuration.md)）。每次更新都会核对 `if_version`、校验全部字段、写入审计记录，并热重载到运行中的服务，无需重启。
+所有设置均可在控制台的**系统设置**页面（`/workspace/settings`）、`GET /api/v1/settings` 与 `PUT /api/v1/settings`，或用 `GET` 与 `PATCH /api/v1/settings/{section}` 逐个分区在线修改（见[配置](../self-hosting/configuration.md)）。每次更新都会核对 `if_version`、校验全部字段、写入审计记录，并热重载到运行中的服务，无需重启。
 
 两条规则贯穿整个设置契约：
 
@@ -90,6 +90,16 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 | `branding.title` | 字符串 | `Beacon` | 没有状态页时 `/` 上那页对部署的称呼。一行，至多 80 个字符 |
 | `branding.powered_by` | 布尔 | `true` | `false` 则公共页脚不写 "Powered by Beacon, open source" |
 | `oauth.client_id_documents` | 布尔 | `true` | 按 `client_id` 所指名的元数据文档接纳 MCP 客户端（Claude Code 和 Codex 都是），Beacon 需从互联网取它。Beacon 上不了网时设 `false`：客户端改为自行注册 |
+
+## 登录 {#signing-in}
+
+成员如何登录控制台（[两步验证](../guide/people.md#two-factor-sign-in)）。
+
+| 键 | 类型 | 默认值 | 含义 |
+| --- | --- | --- | --- |
+| `security.require_two_factor` | 布尔 | `false` | 每个人登录时都还要输入身份验证器应用中的验证码。还没有设置的人，下次登录时先设置好，才能进入控制台；开启期间谁也不能关闭自己的两步验证。已经打开的会话持续到各自结束 |
+| `security.session_lifetime` | 时长 | `12h` | 一次控制台登录的有效期。介于 `1h` 与 30 天（`720h`）之间 |
+| `security.recent_sign_in` | 时长 | `10m` | 登录或再次输入密码之后，多长时间内算作"最近登录"，可以做显示密钥、导出这类敏感操作。介于 `1m` 与 `12h` 之间 |
 
 ## 团队凭据 {#team-credentials}
 

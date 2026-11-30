@@ -4,6 +4,14 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- Sign in with a code from an authenticator app too (two-factor sign-in, RFC 6238): set it up on My account by scanning a code, keep ten one-time recovery codes, and turn it off or make new codes with your password and a code. An owner can require it of everyone (`security.require_two_factor`): people without it set it up at their next sign-in. An owner resets it for someone who lost their authenticator, in the console, with `DELETE /api/v1/users/{name}/two-factor` or `beacon user two-factor-reset NAME`. The secrets are sealed with a key derived from `master.key`; wrong codes count against the same lockouts as wrong passwords.
+- Record every sign-in attempt in a sign-in log (console, an MCP client's consent, and the SSH channel), with the time, username, address, browser, method and result, kept as long as the audit log: `GET /api/v1/sign-ins`, everyone's for an owner and your own for anyone else.
+- List your console sessions with their device, address and last use, and sign out of one or everywhere else; owners sign someone out everywhere. A new password ends your other sessions. The session lifetime is a setting (`security.session_lifetime`, 12 hours by default), and sensitive actions ask for the password again after `security.recent_sign_in` (10 minutes).
+- People sign in over REST (`POST /api/v1/sign-in`, then `POST /api/v1/sign-in/two-factor`), with the console's session cookie and its CSRF secret; their own account is under `/api/v1/me`.
+- One set of REST resources for administration: `/users/{name}` gains get, delete, sessions, two-factor and reset-link withdrawal; invitations move to `/invitations`; `/tokens` lists the tokens you may see and renews yours (`POST /api/v1/tokens/{name}/renew`, replacing `/token/renew`); agents gain `/tokens`, `/grants/{id}` and `/ssh-keys`; settings can be read and changed by section (`/settings/{section}`). `GET /api/v1/bridge`, `POST /api/v1/token/renew`, `POST /api/v1/users/invitations` and `DELETE /api/v1/users/links/{id}` are gone; `GET /api/v1/token` stays until `GET /api/v1/me` replaces it for the on-call harness.
+- MCP keeps the tools agents work with. People, invitations, agents, SSH keys, tokens, settings, share links, the audit log, capability discovery, the drill hook check and run reports are no longer MCP tools (the on-call harness uses REST); the `beacon://` resources are gone, and two prompts remain, `triage_alert` and `verify_recovery`. The tool registry groups tools by identity, alerts, monitors, machines, sessions and vault.
+- The server-rendered pages for people, agents, tokens, your account and the audit log are gone; their old addresses open the console's.
+
 ## 0.3.0
 
 ### rc.53 (2026-11-29)

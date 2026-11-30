@@ -396,6 +396,15 @@ func TestPeopleAdministration(t *testing.T) {
 		t.Fatalf("renewing another token: %d %v", code, out)
 	}
 
+	// an agent's SSH keys: its owner registers one for it (an OAuth client cannot itself)
+	bobSession := bridge.Actor{Name: "bob", Via: "console", Key: "user:bob"}
+	if _, err := e.Bridge.AddSSHKey(context.Background(), bobSession, "codex", pubKey(t), "laptop"); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := c.do("GET", "/api/v1/agents/codex/ssh-keys", owner, ""); code != 200 || len(out["keys"].([]any)) != 1 {
+		t.Fatalf("the agent's keys: %d %v", code, out)
+	}
+
 	// the sign-in log: an administrator reads everyone's; agents none
 	_ = e.Store.RecordSignIn(store.SignIn{Username: "bob", Kind: store.SignInConsole, Method: store.MethodPassword, Result: store.SignInWrongPassword})
 	if code, out := c.do("GET", "/api/v1/sign-ins?username=bob", owner, ""); code != 200 || out["total"] != float64(1) {

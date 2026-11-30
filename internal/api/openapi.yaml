@@ -2998,7 +2998,7 @@ paths:
         other token here only when it reaches machines (machines:ssh), by a caller with machines:write and access
         to all machines that holds every scope the token holds and reaches every machine it reaches: the tokens
         of probes, hosts, heartbeats, the rule engine, change senders and metrics readers stay with
-        `beacon token revoke` on the host (token.not_revocable, 400), so that no alert is lost by a click.
+        `beacon token revoke` on the host, so that no alert is lost by a click.
         Its open sessions on machines close and its requests are refused from now on; an agent keeps its other
         credentials. A token that does not exist and one the caller may not delete get the same answer,
         token.not_found (404). Audited (revoke_token) and echoed to the alert chat.
@@ -3210,6 +3210,60 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/AgentCreated"}
+        default: {$ref: "#/components/responses/Error"}
+  /agents/{name}/ssh-keys:
+    get:
+      tags: [Identity & Agents]
+      summary: An agent's SSH keys
+      description: "The agent's owner, an owner, or the agent itself."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The keys
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  keys: {type: array, items: {$ref: "#/components/schemas/SSHKey"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Identity & Agents]
+      summary: Register a public key for an agent
+      description: >-
+        The agent's owner, an owner, or a caller that holds every scope the agent's preset asks for and reaches
+        every machine it reaches. With it the agent's own ssh, scp, sftp and rsync reach the machines it may reach;
+        an MCP client signed in through the browser gets its key this way. A key belongs to one account, agent or
+        token and is never a machine's connector key (key.exists, 409). Audited (ssh_key_add) and echoed to the alert chat.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key]
+              properties:
+                key: {type: string, description: "An authorized_keys line"}
+                comment: {type: string, maxLength: 100}
+      responses:
+        "201":
+          description: The key
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SSHKey"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Identity & Agents]
+      summary: Remove one of an agent's SSH keys
+      description: "The agent's owner, an owner, or the agent itself. Connections signed in with the key close. Audited (ssh_key_remove) and echoed to the alert chat."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: fingerprint, in: query, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Removed}
         default: {$ref: "#/components/responses/Error"}
   /agents/{name}/grants/{id}:
     delete:

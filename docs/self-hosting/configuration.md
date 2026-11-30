@@ -2,7 +2,7 @@
 
 Beacon keeps all runtime configuration and encrypted secrets in its database. There is no local `config.yaml` file to edit or restart for:
 
-- **System settings and secrets**: public URLs, trusted proxies, alert routing, VictoriaMetrics connection, SSH channel options, Feishu/Slack/webhook/phone notification channels, escalation policies and Agent wake hooks. Stored in Beacon's database, encrypted under `<data-dir>/master.key`, and edited live in the console's **System Settings** page (`/workspace/settings`), through `GET /api/v1/settings` and `PUT /api/v1/settings`, or with MCP's `get_settings` and `update_settings`.
+- **System settings and secrets**: public URLs, trusted proxies, alert routing, VictoriaMetrics connection, SSH channel options, Feishu/Slack/webhook/phone notification channels, escalation policies and Agent wake hooks. Stored in Beacon's database, encrypted under `<data-dir>/master.key`, and edited live in the console's **System Settings** page (`/workspace/settings`), through `GET /api/v1/settings` and `PUT /api/v1/settings`, or a section at a time with `PATCH /api/v1/settings/{section}`.
 - **The catalogue, probe targets and modules**: what is checked and from where. Stored in Beacon's database as versioned items and edited in **Service Monitors** (`/workspace/monitors`), **Status Pages** (`/workspace/status-pages`), REST, MCP or `beacon config`. [Monitor a service](../guide/monitoring.md) covers them in detail.
 
 The examples assume the reference deployment from [On a server](install.md).
@@ -30,7 +30,7 @@ On first start Beacon generates `<data-dir>/master.key` (mode `0600`), its SSH c
 
 ## Applying a change
 
-Changes saved in **System Settings**, `PUT /api/v1/settings` or `update_settings` take effect immediately without restarting the container:
+Changes saved in **System Settings**, `PUT /api/v1/settings` or `PATCH /api/v1/settings/{section}` take effect immediately without restarting the container:
 
 1. **Open `/workspace/settings`** signed in as an owner, or read the current version with `GET /api/v1/settings`.
 2. **Update the channel, routing rule or hook** and save. Beacon validates every field against the current `if_version` before writing.
