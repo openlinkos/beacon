@@ -1,4 +1,13 @@
-"""Run with a local Beacon executable. All credentials, state and listeners are disposable."""
+"""Run with a local Beacon executable. All credentials, state and listeners are disposable.
+
+python3 deploy/smoke-notification-webhook.py /path/to/beacon
+    A signed webhook notification channel: a wrong signing secret shows on the channel, a refused firing is
+    retried after a restart with the same delivery and body, recovery follows, both link to the incident,
+    the Test button reaches the channel, and a changed address is contacted only by an alert or a test.
+python3 deploy/smoke-notification-webhook.py /path/to/beacon --pushover-cancellation
+    Phone escalation through Pushover: a person's acknowledgement cancels the exact emergency receipt,
+    the cancellation is retried after a restart, and recovery cancels the replacement incident's own.
+"""
 
 import contextlib
 from datetime import datetime, timedelta, timezone
@@ -19,7 +28,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 
@@ -30,18 +39,26 @@ class NoRedirect(HTTPRedirectHandler):
 
 client = build_opener(ProxyHandler({}), NoRedirect())
 fixture_labels = {"alertname": "ServiceDown", "service": "notification-smoke", "severity": "critical"}
+channel_events = ("firing", "resolved", "test")
 
 
 def signature(secret, body):
     return "sha256=" + hmac.new(secret, body, sha256).hexdigest()
 
 
-def uses_legacy_config(binary):
-    probe = subprocess.run([binary, "serve", "-h"], capture_output=True, text=True, timeout=10)
-    return "-config" in (probe.stdout + probe.stderr)
+def timestamp(value):
+    """An RFC 3339 time with its zone, with Go's nanoseconds cut to what Python reads."""
+    value = re.sub(r"(\.\d{6})\d+", r"\1", value.replace("Z", "+00:00"))
+    parsed = datetime.fromisoformat(value)
+    if parsed.utcoffset() is None:
+        raise ValueError("missing time zone")
+    return parsed
 
 
 class Receiver(BaseHTTPRequestHandler):
+    """A webhook channel's endpoint: checks the signature and the version 2 payload, refuses the first
+    signed request once, and keeps each accepted delivery once."""
+
     def do_POST(self):
         self.server.paths.add(self.path)
         if self.path not in ("/notifications", "/replacement"):
@@ -65,12 +82,19 @@ class Receiver(BaseHTTPRequestHandler):
             return
         try:
             event = json.loads(body)
-            if type(event["version"]) is not int or event["version"] != 1:
+            if type(event["version"]) is not int or event["version"] != 2:
                 raise ValueError("unexpected version")
-            if event["event"] not in ("firing", "resolved") or not isinstance(event["delivery"], str) or not event["delivery"]:
+            if event["event"] not in channel_events or not isinstance(event["delivery"], str) or not event["delivery"]:
                 raise ValueError("unexpected delivery")
-            if datetime.fromisoformat(event["at"].replace("Z", "+00:00")).utcoffset() is None:
-                raise ValueError("missing event timestamp zone")
+            if self.headers.get("X-Beacon-Delivery") != event["delivery"]:
+                raise ValueError("the delivery header does not name the payload's delivery")
+            if not isinstance(event["title"], str) or not event["title"]:
+                raise ValueError("missing title")
+            timestamp(event["at"])
+            if event["event"] != "test":
+                incident = event["alert"]
+                if not isinstance(incident["id"], str) or not incident["id"] or not isinstance(incident["episode"], str):
+                    raise ValueError("missing incident")
         except (AttributeError, KeyError, TypeError, ValueError):
             self.send_error(400)
             return
@@ -83,7 +107,7 @@ class Receiver(BaseHTTPRequestHandler):
             self.server.accepted[delivery] = event
         self.send_response(code)
         self.end_headers()
-        self.server.attempts.put((code, duplicate, event, body))
+        self.server.attempts.put((code, duplicate, event, body, self.path))
 
     def log_message(self, *_):
         pass
@@ -141,13 +165,13 @@ def request(url, *, data=None, headers=None, method=None):
         return r.read()
 
 
-def console_overview(base, headers):
-    try:
-        return request(base + "/console", headers=headers)
-    except HTTPError as err:
-        if err.code != 302 or err.headers.get("Location") != "/workspace/":
-            raise
-    return request(base + "/console/api/v1/overview", headers=headers)
+def api(base, token, path, payload=None, method=None):
+    headers = {"Authorization": "Bearer " + token}
+    data = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(payload).encode()
+    return json.loads(request(base + "/api/v1" + path, data=data, headers=headers, method=method))
 
 
 def wait_for(description, condition, seconds=20):
@@ -222,9 +246,13 @@ def cookie_header(headers):
     return "; ".join(f"{name}={c.coded_value}" for name, c in cookies.items() if c.value)
 
 
-def owner_session(binary, state, base):
-    setup = subprocess.run([binary, "setup"], env={**os.environ, "BEACON_DATA_DIR": str(state)},
+def cli(binary, state, *args):
+    return subprocess.run([binary, *args], env={**os.environ, "BEACON_DATA_DIR": str(state)},
         capture_output=True, check=True, text=True, timeout=10).stdout.strip()
+
+
+def owner_session(binary, state, base):
+    setup = cli(binary, state, "setup")
     with client.open(setup, timeout=4) as page:
         form = re.search(r'name="form" value="([^"]+)"', page.read().decode())
         setup_cookie = cookie_header(page.headers)
@@ -255,52 +283,43 @@ def put_database_settings(base, admin_token, mutate_settings=None, secrets_updat
     request(base + "/api/v1/settings", data=json.dumps(payload).encode(), headers=headers, method="PUT")
 
 
-def exercise(binary, work, receiver, rules_token, episode_links, *, legacy=False, mismatched_secret=False, verify_destination=False):
+def routing_only(cfg, base, vm_url):
+    """Fast grouping, and no chat or phone of the bridge's own: the channel is the only way out."""
+    cfg["language"] = "en"
+    cfg["public_url"] = base
+    cfg["victoriametrics"]["url"] = vm_url
+    cfg["routing"] = {
+        "group_by": ["alertname", "service"],
+        "group_wait": "1s",
+        "group_interval": "2m",
+        "resolve_timeout": "5m",
+        "routes": [],
+        "inhibit": [],
+    }
+    quiet = {"channel": "none", "buzz": "0s", "pushover": "0s", "bark": "0s"}
+    cfg["escalation"] = {"critical": dict(quiet), "warning": dict(quiet), "info": dict(quiet)}
+
+
+def channel_secrets_hidden(view, values):
+    text = json.dumps(view)
+    return all(value not in text for value in values)
+
+
+def exercise(binary, work, receiver, *, mismatched_secret=False):
     with port_reservation() as console_socket, port_reservation() as gateway_socket:
         console = f"127.0.0.1:{console_socket.getsockname()[1]}"
         gateway = f"127.0.0.1:{gateway_socket.getsockname()[1]}"
     base, gateway_base = f"http://{console}", f"http://{gateway}"
     receiver_base = f"http://127.0.0.1:{receiver.server_port}"
     endpoint = receiver_base + "/notifications"
+    replacement = receiver_base + "/replacement"
     state = work / "data"
     state.mkdir()
     signing_secret = (receiver.secret + b"-mismatch" if mismatched_secret else receiver.secret).decode()
-
-    if legacy:
-        config_path = work / "config.yaml"
-        rules = work / "rules-token"
-        url_file = work / "notification-url"
-        secret_file = work / "notification-secret"
-        for path, value in ((rules, rules_token.encode()), (url_file, endpoint.encode()), (secret_file, signing_secret.encode())):
-            path.touch(0o600)
-            path.write_bytes(value + b"\n")
-        config_path.write_text(
-            'language: en\n'
-            f'listen: "{console}"\n'
-            f'data_dir: {json.dumps(str(state))}\n'
-            f'public_url: {json.dumps(base)}\n'
-            f'rules: {{token_file: {json.dumps(str(rules))}}}\n'
-            f'gateway: {{listen: "{gateway}"}}\n'
-            f'victoriametrics: {{url: {json.dumps(receiver_base)}}}\n'
-            'routing: {group_by: [alertname, service], group_wait: 1s}\n'
-            f'notification_webhook: {{url_file: {json.dumps(str(url_file))}, secret_file: {json.dumps(str(secret_file))}}}\n',
-            encoding="utf-8",
-        )
-        checked = subprocess.run(
-            [binary, "check-config", "-config", config_path], capture_output=True, text=True, timeout=10,
-        )
-        require(checked.returncode == 0, f"Invalid test configuration: {checked.stderr.strip()}")
-        require("notification webhook configured" in checked.stdout, "check-config did not report the channel")
-        require(receiver.rejected_signatures.empty() and receiver.attempts.empty(), "check-config sent a notification")
-        serve_args = ["-config", str(config_path)]
-        serve_env = {}
-    else:
-        serve_args = ["-data-dir", str(state), "-listen", console, "-gateway-listen", gateway, "-ssh-listen", "off"]
-        serve_env = {"BEACON_PUBLIC_URL": base, "BEACON_LANGUAGE": "en", "BEACON_VM_URL": receiver_base}
-
+    serve_args = ["-data-dir", str(state), "-listen", console, "-gateway-listen", gateway, "-ssh-listen", "off"]
+    serve_env = {"BEACON_PUBLIC_URL": base, "BEACON_LANGUAGE": "en", "BEACON_VM_URL": receiver_base}
     start = datetime.now(timezone.utc) - timedelta(seconds=1)
-    active_rules = [rules_token]
-    admin_tokens = []
+    rules = []
 
     def report(ends_at):
         post = {
@@ -312,53 +331,29 @@ def exercise(binary, work, receiver, rules_token, episode_links, *, legacy=False
         request(
             gateway_base + "/api/v2/alerts",
             data=json.dumps([post]).encode(),
-            headers={"Content-Type": "application/json", "Authorization": "Bearer " + active_rules[0]},
+            headers={"Content-Type": "application/json", "Authorization": "Bearer " + rules[0]},
         )
 
     log = work / "beacon.log"
     with beacon(binary, serve_args, log, base, env=serve_env):
-        if not legacy:
-            active_rules[0] = subprocess.run(
-                [binary, "config", "rules-token"],
-                env={**os.environ, "BEACON_DATA_DIR": str(state)},
-                capture_output=True, check=True, text=True, timeout=10,
-            ).stdout.strip()
-            admin_token = subprocess.run(
-                [binary, "token", "create", "notification-admin", "-scopes", "accounts:write,config:write"],
-                env={**os.environ, "BEACON_DATA_DIR": str(state)},
-                capture_output=True, check=True, text=True, timeout=10,
-            ).stdout.strip()
-            admin_tokens.append(admin_token)
+        rules.append(cli(binary, state, "config", "rules-token"))
+        admin_token = cli(binary, state, "token", "create", "notification-admin", "-scopes", "accounts:write,config:write")
+        read_token = cli(binary, state, "token", "create", "notification-smoke", "-scopes", "status:read")
+        put_database_settings(base, admin_token, lambda cfg: routing_only(cfg, base, receiver_base))
+        channel = api(base, admin_token, "/notification-channels", {
+            "name": "Notification smoke", "type": "webhook", "default": True,
+            "secrets": {"url": endpoint, "signing_secret": signing_secret},
+        })
+        channel_id = channel["id"]
+        require(channel["type"] == "webhook" and channel["default"] and channel["settings"] == {} and
+                sorted(channel["secrets_set"]) == ["signing_secret", "url"] and channel["pending"] == 0,
+                "The new channel did not keep its address and signing secret as secrets")
+        require(channel_secrets_hidden(channel, (endpoint, signing_secret)), "The channel showed a secret value")
+        require(receiver.rejected_signatures.empty() and receiver.attempts.empty(), "Saving the channel sent a notification")
 
-            def configure_initial(cfg):
-                cfg["language"] = "en"
-                cfg["public_url"] = base
-                cfg["victoriametrics"]["url"] = receiver_base
-                cfg["routing"] = {
-                    "group_by": ["alertname", "service"],
-                    "group_wait": "1s",
-                    "group_interval": "2m",
-                    "resolve_timeout": "5m",
-                    "routes": [],
-                    "inhibit": [],
-                }
-                cfg["escalation"] = {
-                    "critical": {"channel": "notification_webhook", "buzz": "0s", "pushover": "0s", "bark": "0s"},
-                    "warning": {"channel": "notification_webhook", "buzz": "0s", "pushover": "0s", "bark": "0s"},
-                    "info": {"channel": "notification_webhook", "buzz": "0s", "pushover": "0s", "bark": "0s"},
-                }
+        def channel_view():
+            return api(base, read_token, f"/notification-channels/{channel_id}")
 
-            put_database_settings(base, admin_token, configure_initial, {
-                "notification_webhook_url": endpoint,
-                "notification_webhook_secret": signing_secret,
-            })
-            require(receiver.rejected_signatures.empty() and receiver.attempts.empty(), "settings update sent a notification")
-
-        read_token = subprocess.run(
-            [binary, "token", "create", "notification-smoke", "-scopes", "status:read"],
-            env={**os.environ, "BEACON_DATA_DIR": str(state)},
-            capture_output=True, check=True, text=True, timeout=10,
-        ).stdout.strip()
         report(start + timedelta(minutes=10))
         if mismatched_secret:
             try:
@@ -367,67 +362,65 @@ def exercise(binary, work, receiver, rules_token, episode_links, *, legacy=False
                 raise RuntimeError("The receiver did not observe the rejected signature") from err
             require(rejected == 401, "The receiver accepted the wrong signing secret")
 
-            def rejection_recorded():
-                headers = {"Authorization": "Bearer " + read_token}
-                alerts = json.loads(request(base + "/api/v1/alerts", headers=headers))["alerts"]
-                for alert in alerts:
-                    events = json.loads(request(base + f"/api/v1/alerts/{alert['id']}/timeline", headers=headers))["events"]
-                    if any(e.get("via") == "notification_webhook" and e.get("result") == "failed" for e in events):
-                        return True
-                return False
+            def rejection_shown():
+                view = channel_view()
+                return view["pending"] >= 1 and view.get("last_error") == "webhook: HTTP 401"
 
-            wait_for("the rejected delivery on the incident timeline", rejection_recorded)
+            wait_for("the rejected delivery on the channel", rejection_shown)
+            require(channel_secrets_hidden(channel_view(), (endpoint, signing_secret)),
+                    "The channel's error showed its address or secret")
             require(receiver.attempts.empty(), "A delivery was accepted with the wrong signing secret")
-            print("A mismatched signing secret passed configuration validation, then the receiver rejected delivery with HTTP 401.", flush=True)
+            print("A mismatched signing secret was accepted as a setting, then the receiver's HTTP 401 showed on the channel.",
+                  flush=True)
             return
-        code, duplicate, first, first_body = attempt(receiver, "the first signed firing", 30)
+
+        code, duplicate, first, first_body, _ = attempt(receiver, "the first signed firing", 30)
         refused_at = time.monotonic()
         require(code == 503 and not duplicate and first["event"] == "firing", "Expected the first firing to be refused")
+        group, episode = first["alert"]["id"], first["alert"]["episode"]
+        require(re.fullmatch(r"[0-9a-f]{12}", group) and re.fullmatch(r"[0-9a-f]{16}", episode),
+                "Missing incident or episode ID")
+        wait_for("the refusal on the channel", lambda: channel_view().get("last_error") == "webhook: HTTP 503")
         report(start)
 
         def resolved_in_beacon():
-            body = request(
-                base + "/api/v1/alerts?state=all",
-                headers={"Authorization": "Bearer " + read_token},
-            )
-            return any(
-                a["id"] == first["alert"]["id"] and a["status"] == "resolved"
-                for a in json.loads(body)["alerts"]
-            )
+            alert = api(base, read_token, f"/alerts/{group}")["alert"]
+            return alert["status"] == "resolved" and alert["episode"] == episode
 
         wait_for("the resolved incident to be recorded before restart", resolved_in_beacon)
         print("Receiver refused a signed firing; Beacon recorded recovery before restart.", flush=True)
 
+    deliveries = {}
     with beacon(binary, serve_args, log, base, env=serve_env):
-        code, duplicate, retry, raw = attempt(receiver, "the durable firing retry", 100)
-        require(code == 204 and not duplicate and retry["event"] == "firing", "Firing must be accepted before recovery")
+        while "firing" not in deliveries or "resolved" not in deliveries:
+            code, duplicate, event, raw, path = attempt(receiver, "the firing retry and the recovery", 100)
+            require(code == 204 and not duplicate and path == "/notifications" and event["event"] in ("firing", "resolved") and
+                    event["event"] not in deliveries, "Expected one accepted firing and one accepted recovery")
+            deliveries[event["event"]] = (event, raw, time.monotonic())
+        retry, raw, retried_at = deliveries["firing"]
+        resolved, _, recovered_at = deliveries["resolved"]
         require(retry["delivery"] == first["delivery"], "Retry changed the firing delivery ID")
         require(raw == first_body, "Retry changed the signed firing payload")
-        elapsed = time.monotonic() - refused_at
+        elapsed = retried_at - refused_at
         require(elapsed >= 55, "Failed delivery retried before the one-minute retry interval")
         print(f"Firing retry accepted after {elapsed:.1f}s with the same delivery ID and payload.", flush=True)
-        code, duplicate, resolved, _ = attempt(receiver, "the recovery notification", 35)
-        require(code == 204 and not duplicate and resolved["event"] == "resolved", "Expected a separate accepted recovery")
+        require(retried_at < recovered_at, "The channel delivered the recovery before the retried firing it ends")
+        require(timestamp(retry["at"]) <= timestamp(resolved["at"]), "The recovery is dated before the firing it ends")
         require(resolved["delivery"] != first["delivery"], "Recovery reused the firing delivery ID")
-        group = first["alert"]["id"]
-        episode = first["alert"]["episode"]
-        require(group and episode, "Missing incident or episode ID")
-        incident_path = f"/console/alerts/{group}"
-        if episode_links:
-            incident_path += f"/episodes/{episode}"
+        incident_path = f"/console/alerts/{group}/episodes/{episode}"
+        incident_url = f"{base}/console/sign-in?next={quote(incident_path, safe='')}"
         for event in (first, retry, resolved):
             incident = event["alert"]
             require(incident["id"] == group and incident["episode"] == episode, "Delivery changed incident or episode")
-            require(incident["severity"] == "critical" and incident["title"] == "Notification smoke test", "Wrong incident details")
-            target = urlsplit(incident["url"])
-            require(
-                (target.scheme, target.netloc, target.path) == ("http", console, "/console/sign-in")
-                and parse_qs(target.query).get("next") == [incident_path],
-                "Notification must link to the incident through sign-in",
-            )
-        headers = {"Content-Type": "application/json", "X-Beacon-Signature": signature(receiver.secret, raw)}
+            require(incident["severity"] == "critical" and incident["service"] == fixture_labels["service"] and
+                    "Notification smoke test" in event["title"], "Wrong incident details")
+            require(incident["url"] == incident_url, "Notification must link to the incident through sign-in")
+        target = urlsplit(incident_url)
+        require(parse_qs(target.query).get("next") == [incident_path], "The sign-in link must name the incident page")
+        headers = {"Content-Type": "application/json", "X-Beacon-Signature": signature(receiver.secret, raw),
+                   "X-Beacon-Delivery": retry["delivery"]}
         request(endpoint, data=raw, headers=headers)
-        code, duplicate, _, _ = attempt(receiver, "local duplicate replay", 5)
+        code, duplicate, _, _, _ = attempt(receiver, "local duplicate replay", 5)
         require(code == 204 and duplicate and len(receiver.accepted) == 2, "Receiver processed an already accepted delivery again")
         try:
             request(endpoint, data=raw + b" ", headers=headers)
@@ -435,45 +428,44 @@ def exercise(binary, work, receiver, rules_token, episode_links, *, legacy=False
             require(err.code == 401, "Receiver returned the wrong status for a modified signed body")
         else:
             raise RuntimeError("Receiver accepted a modified signed body")
-        if verify_destination:
-            overview_headers = {"Cookie": owner_session(binary, state, base)}
 
-            def both_results_recorded():
-                events = json.loads(request(base + f"/api/v1/alerts/{group}/timeline",
-                    headers={"Authorization": "Bearer " + read_token}))["events"]
-                return sum(e.get("kind") == "notification" and e.get("via") == "notification_webhook" and
-                    e.get("result") == "ok" for e in events) == 2
+        def delivered():
+            view = channel_view()
+            return view["pending"] == 0 and not view.get("last_error")
 
-            wait_for("both acceptance records", both_results_recorded)
-    if verify_destination:
-        with beacon(binary, serve_args, log, base, env=serve_env):
-            overview = console_overview(base, overview_headers)
-            require(b"Provider accepted" in overview or b"Delivered" in overview,
-                "Restart lost the result for the unchanged destination")
-            if not legacy:
-                put_database_settings(base, admin_tokens[0], None, {
-                    "notification_webhook_url": receiver_base + "/replacement",
-                })
-        if legacy:
-            url_file.write_text(receiver_base + "/replacement\n", encoding="utf-8")
-        with beacon(binary, serve_args, log, base, env=serve_env):
-            overview = console_overview(base, overview_headers)
-            require(
-                b"Previous configuration" in overview
-                and b"Provider accepted" not in overview
-                and b"Delivered" not in overview,
-                "Historical acceptance verified the replacement destination",
-            )
-            require("/replacement" not in receiver.paths, "Beacon contacted the new receiver without an alert")
-        print("Overview retained acceptance across restart and marked it historical after the destination changed.")
-    print("Signed firing and recovery passed across restart with matching incident links and idempotent acceptance.")
+        wait_for("the channel to have nothing pending", delivered)
+        print("Signed firing and recovery passed across restart with matching incident links and idempotent acceptance.",
+              flush=True)
+
+    with beacon(binary, serve_args, log, base, env=serve_env):
+        require(api(base, read_token, f"/alerts/{group}")["alert"]["status"] == "resolved", "Restart reopened the incident")
+        view = channel_view()
+        require(view["pending"] == 0 and not view.get("last_error") and channel_secrets_hidden(view, (endpoint, signing_secret)),
+                "Restart brought back a delivered notice or an error")
+        result = api(base, admin_token, f"/notification-channels/{channel_id}/test", {}, method="POST")
+        require(result["ok"] is True and not result.get("error"), "The channel's test did not reach the receiver")
+        code, duplicate, test, _, path = attempt(receiver, "the channel's test", 5)
+        require(code == 204 and not duplicate and test["event"] == "test" and path == "/notifications",
+                "The receiver did not accept the signed test")
+        changed = api(base, admin_token, f"/notification-channels/{channel_id}", {
+            "name": "Notification smoke", "default": True, "secrets": {"url": replacement},
+        }, method="PUT")
+        require(sorted(changed["secrets_set"]) == ["signing_secret", "url"] and
+                channel_secrets_hidden(changed, (replacement, signing_secret)),
+                "Changing the address lost the signing secret or showed a secret")
+        time.sleep(6)
+        require("/replacement" not in receiver.paths and receiver.attempts.empty(),
+                "Beacon contacted the new address without an alert or a test")
+        result = api(base, admin_token, f"/notification-channels/{channel_id}/test", {}, method="POST")
+        require(result["ok"] is True, "The test of the changed address failed")
+        code, _, test, _, path = attempt(receiver, "the test at the changed address", 5)
+        require(code == 204 and test["event"] == "test" and path == "/replacement",
+                "The test did not reach the changed address with the kept signing secret")
+    print("The channel kept nothing pending across restart; its test reached the address, and a changed address "
+          "heard nothing until it was tested.", flush=True)
 
 
 def main(binary):
-    version = subprocess.check_output([binary, "version"], text=True, timeout=10).split()
-    legacy = uses_legacy_config(binary)
-    episode_links = version[:2] != ["beacon", "0.3.0-rc.34"]
-    verify_destination = version[:2] not in (["beacon", "0.3.0-rc.34"], ["beacon", "0.3.0-rc.35"])
     with TemporaryDirectory(prefix="beacon-notifications-") as tmp, HTTPServer(("127.0.0.1", 0), Receiver) as receiver:
         work = Path(tmp)
         receiver.secret = secrets.token_hex(32).encode()
@@ -482,17 +474,16 @@ def main(binary):
         receiver.accepted = {}
         receiver.paths = set()
         receiver.rejected_first = False
-        rules_token = secrets.token_hex(32)
         thread = Thread(target=receiver.serve_forever, daemon=True)
         thread.start()
         try:
             mismatch = work / "mismatch"
             mismatch.mkdir()
-            exercise(binary, mismatch, receiver, rules_token, episode_links, legacy=legacy, mismatched_secret=True)
-            exercise(binary, work, receiver, rules_token, episode_links, legacy=legacy, verify_destination=verify_destination)
+            exercise(binary, mismatch, receiver, mismatched_secret=True)
+            exercise(binary, work, receiver)
         except Exception:
             for log in (work / "beacon.log", work / "mismatch/beacon.log"):
-                show_fixture_log(log, (rules_token, receiver.secret.decode()))
+                show_fixture_log(log, (receiver.secret.decode(),))
             raise
         finally:
             receiver.shutdown()
@@ -517,7 +508,7 @@ def acknowledge_as_owner(binary, state, base, incident):
     raise RuntimeError("The acknowledgement form did not redirect")
 
 
-def exercise_pushover(binary, work, receiver, rules_token, *, legacy=False):
+def exercise_pushover(binary, work, receiver):
     with port_reservation() as console_socket, port_reservation() as gateway_socket:
         console = f"127.0.0.1:{console_socket.getsockname()[1]}"
         gateway = f"127.0.0.1:{gateway_socket.getsockname()[1]}"
@@ -525,36 +516,9 @@ def exercise_pushover(binary, work, receiver, rules_token, *, legacy=False):
     receiver_base = f"http://127.0.0.1:{receiver.server_port}"
     state = work / "data"
     state.mkdir()
-
-    if legacy:
-        config_path, rules, token_file, user_file = (work / name for name in ("config.yaml", "rules", "token", "user"))
-        for path, value in ((rules, rules_token), (token_file, receiver.token), (user_file, receiver.user)):
-            path.touch(0o600)
-            path.write_text(value + "\n", encoding="utf-8")
-        config_path.write_text(
-            'language: en\n'
-            f'listen: "{console}"\n'
-            f'data_dir: {json.dumps(str(state))}\n'
-            f'public_url: "{base}"\n'
-            f'rules: {{token_file: {json.dumps(str(rules))}}}\n'
-            f'gateway: {{listen: "{gateway}"}}\n'
-            'victoriametrics: {url: "http://127.0.0.1:1"}\n'
-            'routing: {group_by: [alertname, service], group_wait: 1s, group_interval: 1s}\n'
-            'pushover:\n'
-            f'  api: "{receiver_base}"\n'
-            f'  token_file: {json.dumps(str(token_file))}\n'
-            f'  user_key_file: {json.dumps(str(user_file))}\n'
-            '  retry: 30s\n'
-            '  expire: 10m\n',
-            encoding="utf-8",
-        )
-        serve_args = ["-config", str(config_path)]
-        serve_env = {}
-    else:
-        serve_args = ["-data-dir", str(state), "-listen", console, "-gateway-listen", gateway, "-ssh-listen", "off"]
-        serve_env = {"BEACON_PUBLIC_URL": base, "BEACON_LANGUAGE": "en", "BEACON_VM_URL": "http://127.0.0.1:1"}
-
-    active_rules = [rules_token]
+    serve_args = ["-data-dir", str(state), "-listen", console, "-gateway-listen", gateway, "-ssh-listen", "off"]
+    serve_env = {"BEACON_PUBLIC_URL": base, "BEACON_LANGUAGE": "en", "BEACON_VM_URL": "http://127.0.0.1:1"}
+    rules = []
 
     def report(start, firing):
         post = {
@@ -564,7 +528,7 @@ def exercise_pushover(binary, work, receiver, rules_token, *, legacy=False):
             "endsAt": (start + timedelta(minutes=10) if firing else start).isoformat(),
         }
         request(gateway_base + "/api/v2/alerts", data=json.dumps([post]).encode(),
-                headers={"Content-Type": "application/json", "Authorization": "Bearer " + active_rules[0]})
+                headers={"Content-Type": "application/json", "Authorization": "Bearer " + rules[0]})
 
     def current():
         data = json.loads(request(base + "/api/v1/alerts?state=all", headers=headers))
@@ -572,43 +536,30 @@ def exercise_pushover(binary, work, receiver, rules_token, *, legacy=False):
 
     log = work / "beacon.log"
     with beacon(binary, serve_args, log, base, env=serve_env):
-        if not legacy:
-            active_rules[0] = subprocess.run(
-                [binary, "config", "rules-token"],
-                env={**os.environ, "BEACON_DATA_DIR": str(state)},
-                capture_output=True, check=True, text=True, timeout=10,
-            ).stdout.strip()
-            admin_token = subprocess.run(
-                [binary, "token", "create", "phone-admin", "-scopes", "accounts:write,config:write"],
-                env={**os.environ, "BEACON_DATA_DIR": str(state)},
-                capture_output=True, check=True, text=True, timeout=10,
-            ).stdout.strip()
+        rules.append(cli(binary, state, "config", "rules-token"))
+        admin_token = cli(binary, state, "token", "create", "phone-admin", "-scopes", "accounts:write,config:write")
 
-            def configure_pushover(cfg):
-                cfg["language"] = "en"
-                cfg["public_url"] = base
-                cfg["victoriametrics"]["url"] = "http://127.0.0.1:1"
-                cfg["routing"] = {
-                    "group_by": ["alertname", "service"],
-                    "group_wait": "1s",
-                    "group_interval": "1s",
-                    "resolve_timeout": "5m",
-                    "routes": [],
-                    "inhibit": [],
-                }
-                cfg["pushover"] = {"api": receiver_base, "retry": "30s", "expire": "10m"}
-                cfg["escalation"] = None
+        def configure_pushover(cfg):
+            cfg["language"] = "en"
+            cfg["public_url"] = base
+            cfg["victoriametrics"]["url"] = "http://127.0.0.1:1"
+            cfg["routing"] = {
+                "group_by": ["alertname", "service"],
+                "group_wait": "1s",
+                "group_interval": "1s",
+                "resolve_timeout": "5m",
+                "routes": [],
+                "inhibit": [],
+            }
+            cfg["pushover"] = {"api": receiver_base, "retry": "30s", "expire": "10m"}
+            cfg["escalation"] = None
 
-            put_database_settings(base, admin_token, configure_pushover, {
-                "pushover_token": receiver.token,
-                "pushover_user_key": receiver.user,
-            })
+        put_database_settings(base, admin_token, configure_pushover, {
+            "pushover_token": receiver.token,
+            "pushover_user_key": receiver.user,
+        })
 
-        token = subprocess.run(
-            [binary, "token", "create", "phone-smoke", "-scopes", "status:read"],
-            env={**os.environ, "BEACON_DATA_DIR": str(state)},
-            capture_output=True, check=True, text=True, timeout=10,
-        ).stdout.strip()
+        token = cli(binary, state, "token", "create", "phone-smoke", "-scopes", "status:read")
         headers = {"Authorization": "Bearer " + token}
         start = datetime.now(timezone.utc) - timedelta(seconds=1)
         report(start, True)
@@ -662,19 +613,18 @@ def exercise_pushover(binary, work, receiver, rules_token, *, legacy=False):
 
 
 def pushover_main(binary):
-    legacy = uses_legacy_config(binary)
     with TemporaryDirectory(prefix="beacon-phone-cancellation-") as tmp, HTTPServer(("127.0.0.1", 0), PushoverReceiver) as receiver:
         work = Path(tmp)
-        receiver.token, receiver.user, rules = (secrets.token_hex(15) for _ in range(3))
+        receiver.token, receiver.user = (secrets.token_hex(15) for _ in range(2))
         receiver.attempts = Queue()
         receiver.receipts = set()
         receiver.rejected_first_cancel = False
         thread = Thread(target=receiver.serve_forever, daemon=True)
         thread.start()
         try:
-            exercise_pushover(binary, work, receiver, rules, legacy=legacy)
+            exercise_pushover(binary, work, receiver)
         except Exception:
-            show_fixture_log(work / "beacon.log", (receiver.token, receiver.user, rules, *receiver.receipts))
+            show_fixture_log(work / "beacon.log", (receiver.token, receiver.user, *receiver.receipts))
             raise
         finally:
             receiver.shutdown()
