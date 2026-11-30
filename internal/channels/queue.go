@@ -128,7 +128,9 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// Deliver sends the notices that are due, a few at a time.
+// Deliver sends the notices that are due, a few at a time, in the order they were queued: a notice
+// waits behind an earlier one of the same alert to the same channel, so that a channel never hears of
+// a recovery before the firing it ends.
 func (s *Service) Deliver(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -138,11 +140,17 @@ func (s *Service) Deliver(ctx context.Context) {
 	for _, c := range s.d.Store.Channels() {
 		channels[c.ID] = c
 	}
+	waiting := map[string]bool{} // channel and group with an earlier notice not delivered yet
 	for _, n := range s.d.Store.Notices() {
 		if sent >= atOnce || ctx.Err() != nil {
 			return
 		}
+		key := n.Channel + "\x00" + n.Group
+		if waiting[key] {
+			continue
+		}
 		if n.NextAt.After(now) {
+			waiting[key] = true
 			continue
 		}
 		c, ok := channels[n.Channel]
@@ -168,6 +176,7 @@ func (s *Service) Deliver(ctx context.Context) {
 			_ = s.d.Store.FinishNotice(n, true)
 			continue
 		}
+		waiting[key] = true
 		n.Attempts++
 		n.LastErr = err.Error()
 		wait := firstRetry << min(n.Attempts-1, 6)
