@@ -2,6 +2,7 @@
 // ones, with what each may do and when it expires. Revoke where the API says the caller may (revocable);
 // an owner turns a legacy token into an agent's (POST /tokens/{name}/claim). Machines' tokens are made
 // and revoked with beacon enroll and beacon token on the host, as the page says.
+import { machineAccessText, scopeText } from '../../lib/words'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, errorText, useResource } from '../../lib/api'
@@ -13,7 +14,7 @@ import type { Column } from '../../ui'
 
 type Token = {
   name: string; kind: 'agent' | 'machine' | 'standalone'; agent?: string; owner?: string; subject?: string; scopes: string[]; legacy?: boolean
-  machine_summary?: string; created_by?: string; created: string; expires: string; lifetime: string; renewed?: string
+  machine_summary?: string; machine_access?: string; machines?: string[]; created_by?: string; created: string; expires: string; lifetime: string; renewed?: string
   expired: boolean; current: boolean; revocable: boolean
 }
 type Person = { username: string; display_name: string; role: string }
@@ -72,9 +73,9 @@ export function TokensPage() {
     { key: 'kind', header: t('Kind'), width: '110px', value: tk => kinds[tk.kind] ?? tk.kind },
     {
       key: 'scopes', header: t('May do'), phone: false, value: tk => tk.scopes.join(' '),
-      render: tk => tk.kind === 'agent' ? <span className="muted-text">{t('What its agent may')}</span> : <span className="tag-list">{tk.scopes.map(s => <code key={s} className="scope-pill">{s}</code>)}</span>,
+      render: tk => tk.kind === 'agent' ? <span className="muted-text">{t('What its agent may')}</span> : <span className="tag-list">{tk.scopes.map(s => <span key={s} className="scope-pill" title={s}>{scopeText(t, s)}</span>)}</span>,
     },
-    { key: 'machines', header: t('Machines'), phone: false, value: tk => tk.machine_summary ?? '', render: tk => tk.machine_summary || '—' },
+    { key: 'machines', header: t('Machines'), phone: false, value: tk => tk.machine_access ? machineAccessText(t, tk.machine_access, tk.machines) : '' },
     {
       key: 'expires', header: t('Expires'), width: '150px', value: tk => tk.expires,
       render: tk => tk.expired

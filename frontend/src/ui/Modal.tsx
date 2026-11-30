@@ -50,10 +50,11 @@ export function Modal({ open, title, onClose, wide = false, footer, children }: 
   )
 }
 
-export function Drawer({ open, title, subtitle, onClose, footer, wide = false, children }: {
+export function Drawer({ open, title, subtitle, actions, onClose, footer, wide = false, children }: {
   open: boolean
   title: ReactNode
   subtitle?: ReactNode
+  actions?: ReactNode // beside the close button: the object's "…" menu, a status
   onClose: () => void
   footer?: ReactNode // the actions, bottom right: Save last
   wide?: boolean
@@ -77,6 +78,7 @@ export function Drawer({ open, title, subtitle, onClose, footer, wide = false, c
             <h2 id="drawer-title">{title}</h2>
             {subtitle && <p>{subtitle}</p>}
           </div>
+          {actions && <div className="drawer-actions">{actions}</div>}
           <button type="button" className="icon-btn" onClick={onClose} aria-label={t('Close')}>
             <Icon name="x" size="sm" />
           </button>
