@@ -5400,6 +5400,10 @@ dialog.drawer[open] {
   border-bottom: 1px solid var(--border);
 }
 
+.drawer-title { flex: 1; min-width: 0; }
+
+.drawer-actions { display: flex; align-items: center; gap: 6px; }
+
 .drawer-title h2 {
   margin: 0;
   font-size: 16px;
@@ -6282,4 +6286,20 @@ dialog.drawer[open] {
   .term-find input {
     width: 100%;
   }
+}
+
+/* A small table with nothing in it says so inside its frame, with room to breathe. */
+.data-table > p.field-help {
+  margin: 0;
+  padding: 14px 16px;
+}
+
+/* What a credential may do, one phrase per line. */
+.fact-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }

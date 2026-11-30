@@ -23,7 +23,7 @@ func TestMachineHistoryLegacyAndIdentity(t *testing.T) {
 		t.Fatalf("first edit: %+v %v", after, err)
 	}
 	h, err = s.MachineMetadataHistory(original.Name, after.MetadataVersion, 1)
-	if err != nil || len(h.Revisions) != 1 || h.Revisions[0].Metadata != original.metadata() || h.Revisions[0].Action != "baseline" {
+	if err != nil || len(h.Revisions) != 1 || !machineMetadataEqual(h.Revisions[0].Metadata, original.metadata()) || h.Revisions[0].Action != "baseline" {
 		t.Fatalf("first page before edit: %+v %v", h, err)
 	}
 	baseline := h.Revisions[0].Version
@@ -33,7 +33,7 @@ func TestMachineHistoryLegacyAndIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, restored, err := s.PatchMachineMetadata(original.Name, MachineMetadataUpdate{IfVersion: &after.MetadataVersion}, baseline, "alice", "console", nil)
-	if err != nil || restored.metadata() != original.metadata() || restored.ConnectorKey != "new" || restored.ConnectorFingerprint != "new-fp" || restored.HostKey != "new-host" || restored.Address != ConnectorAddress {
+	if err != nil || !machineMetadataEqual(restored.metadata(), original.metadata()) || restored.ConnectorKey != "new" || restored.ConnectorFingerprint != "new-fp" || restored.HostKey != "new-host" || restored.Address != ConnectorAddress {
 		t.Fatalf("restore must only copy metadata: %+v %v", restored, err)
 	}
 	if restored.MetadataVersion <= after.MetadataVersion {

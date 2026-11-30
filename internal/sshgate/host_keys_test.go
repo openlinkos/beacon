@@ -207,7 +207,7 @@ func TestMachineWritesNeedTheirRecord(t *testing.T) {
 	if _, err := e.g.Add(ctx, cli, MachineInput{Name: "box", Address: box.Address, Replace: true}); !errors.Is(err, store.ErrUnrecorded) {
 		t.Errorf("a machine registered again without its record: %v", err)
 	}
-	if m, _ := e.st.Machine("box"); m != box {
+	if m, _ := e.st.Machine("box"); !store.MachineEqual(m, box) {
 		t.Errorf("box changed: %+v", m)
 	}
 	if _, err := e.g.Add(ctx, cli, MachineInput{Name: "nat-new", Address: store.ConnectorAddress, ConnectorKey: authorized(signer(t))}); !errors.Is(err, store.ErrUnrecorded) {

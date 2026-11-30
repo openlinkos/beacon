@@ -288,5 +288,6 @@ func Handler(s Service, active func(location string) error, m Machines) http.Han
 		w.WriteHeader(http.StatusNoContent)
 	})
 	machineRoutes(mux, s, m, actor, decode)
+	bastionRoutes(mux, m, actor, decode)
 	return mux
 }

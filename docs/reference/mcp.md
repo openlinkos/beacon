@@ -9,13 +9,14 @@ The agent may be Claude Code, Codex, or any client that speaks MCP over HTTP. Wi
 - read and change what Beacon monitors;
 - run commands and edit files on machines;
 - plan maintenance;
+- run a command on several machines, or in the background, and follow it;
 - use the team credentials granted to it.
 
 Administration (people, agents, tokens, SSH keys, settings, share links, the audit and sign-in logs) is not here: people do it on the console, through the [REST API](api.md) and on the command line.
 
 The server is at `/mcp` on port 17001 (`https://status.example.com/mcp` in the reference deployment). It speaks streamable HTTP and is stateless. It takes the same credentials and scopes as the [REST API](api.md), and each tool calls the same method as its REST route.
 
-The machine tools take the names and the behaviour of an agent's own tools (run a command, read a file, write a file, edit a file). Results are structured and free of terminal control codes. Long output is cut, with a way to get the rest. Every write and every session is recorded with the caller's name (`alice / claude-code` for an agent, a token's own name otherwise) and echoed to the alert chat.
+The machine tools take the names and the behaviour of an agent's own tools (run a command, read a file, write a file, edit a file, search, background jobs). Results are structured and free of terminal control codes. Long output is cut, with a way to get the rest. Every write and every session is recorded with the caller's name (`alice / claude-code` for an agent, a token's own name otherwise) and echoed to the alert chat.
 
 ## Connecting
 
@@ -103,28 +104,23 @@ What Beacon checks ([Monitor a service](../guide/monitoring.md)), and the work p
 
 ## Machines
 
+What you may do on a machine is what the access rules give you: its accounts and, as each, the actions `shell`, `exec`, `upload`, `download` and `forward` ([Access rules](permissions.md#access-rules)). `list_machines` says it for each machine (`access`). A command rule may refuse a command (`command.blocked`) or flag it high risk. Administration (machine groups, access and command rules, history, connector keys, SSH keys, the pause switch) is the console's, the [REST API](api.md#machines-and-sessions)'s and the command line's.
+
 | Tool | Scope | What it does |
 | --- | --- | --- |
-| `list_machines` | `status:read` or `machines:ssh` | The machines, whether you reach each, and an `ssh_config` block with a `known_hosts` line for the agent's own ssh, scp and rsync |
-| `get_ssh_status` | `status:read` or `machines:ssh` | The SSH channel state (paused or active, pause time), channel host key and the certificate authority public key machines trust |
-| `check_machine_ssh` | `machines:ssh` | Check the registered route, pinned host key and certificate authentication for an enrolled `machine` you may reach. Returns the observation and audit ID |
-| `run_command` | `machines:ssh` | Run a shell command on a machine (`machine`, `command`, `cwd`, `stdin`, `timeout` in seconds, 120 by default, at most 600), as its user, without a terminal: exit code, stdout and stderr as plain text. A stream over 30,000 characters keeps its start and end, with a line saying how much was cut; `get_session` reads what was retained |
+| `list_machines` | `status:read` or `machines:ssh` | The machines with their accounts, groups and labels, what you may do on each (`access`), and an `ssh_config` block with a `known_hosts` line for the agent's own ssh, scp and rsync. Filters `group`, `label` (`KEY` or `KEY=VALUE`) and `query` |
+| `run_command` | `machines:ssh` | Run a shell command on a machine (`machine`, `command`, `account`, `cwd`, `stdin`, `timeout` in seconds, 120 by default, at most 600), without a terminal: exit code, stdout and stderr as plain text. A stream over 30,000 characters keeps its start and end, with a line saying how much was cut; `get_session` reads what was retained. With `machines` or `groups` it runs on each, ten at a time, and answers with a job (`job`, `state`, `results`); with `background` it answers at once with the job, for `get_job` to follow |
+| `get_job` | `sessions:read` or `machines:ssh` | A job (`id`): its state and, for each machine, its state, exit code and output so far, the latest 64 KiB. `wait` gives it up to 60 seconds to end; `stop` stops it |
 | `search_files` | `machines:ssh` | Find literal, case-sensitive text on one enrolled `machine` under an explicit absolute `directory`, with `query` and optional `limit`. Returns paths, line numbers, excerpts and the session ID |
 | `read_file` | `machines:ssh` | Lines of a text file (`machine`, `path`, `offset`, `limit`: 2000 lines by default, at most 10,000), each as its number, a tab and the line, like `cat -n`; lines over 2000 characters are cut. The answer says how many lines the file has and whether more follow |
 | `write_file` | `machines:ssh` | Write a whole file (`machine`, `path`, `content` of at most 1 MiB), making its directory if needed; an existing file keeps its owner and mode |
 | `edit_file` | `machines:ssh` | Replace an exact string in a text file (`machine`, `path`, `old_string`, `new_string`, `replace_all`). `old_string` must occur once unless `replace_all` is set; refused, rather than overwrite, if the file changed meanwhile |
-| `list_sessions` | `status:read` or `machines:ssh` | Sessions through the SSH channel and the tools, newest first (`machine`, `agent`, `limit`, 50 by default). Beacon applies the credential's machine restrictions before the limit. Readers with `status:read` alone receive metadata |
-| `get_session` | `sessions:read` or `machines:ssh` | A visible session’s evidence (`id`): retained command output, indexed commands and exit status when available, or session metadata. The `page` field leads to console sign-in |
-| `add_machine` | `machines:write` | Add a machine, pinning its host key (`name`, `address`, `user`, `critical`, `note`, `replace`); `address: connector` for one behind NAT, with `connector_key` and optionally `host_key`. The result says what the machine needs. This and every other machine change takes access to all machines; a critical machine or the `critical` flag takes an owner, and `user` a person ([Changing machines](permissions.md#changing-machines)) |
-| `update_machine` | `machines:write` | Change a machine's note, whether it is critical, and the account on it (`name`, and `note`, `critical`, `user`, each optional). A field left out stays. The optional `if_version` guards against concurrent edits. The host key and the address stay |
-| `machine_history` | `status:read` or `machines:ssh` | Read the settings history for `name`. Use `before` (exclusive) and `limit` to page |
-| `restore_machine` | `machines:write` | Restore an earlier settings `version` for `name`. Supply the current `if_version`. Copies the account, critical flag and note into a new version |
-| `set_machine_connector` | `machines:write` | Set or change the key a machine behind NAT connects out with (`name`, `key`); a connection made with the old key is closed |
+| `list_sessions` | `status:read` or `machines:ssh` | Sessions through the SSH channel and the tools, newest first (`machine`, `agent`, `state` live or ended, `limit`, 50 by default). Beacon applies the credential's machine restrictions before the limit. Readers with `status:read` alone receive metadata |
+| `get_session` | `sessions:read` or `machines:ssh` | A visible session’s evidence (`id`): retained command output, indexed commands with exit status and `offset` in the recording when available, or session metadata. The `page` field leads to console sign-in |
+| `save_machine` | `machines:write` | Add a machine (`name`, `address`, and optionally `user`, `accounts`, `platform`, `labels`, `groups`, `critical`, `note`, `replace`; `address: connector` for one behind NAT, with `connector_key` and optionally `host_key`), pinning its host key: the result's `setup` says what the machine needs. Without `address`, change an existing one; a field left out stays, `if_version` guards against concurrent edits. Every machine change takes access to all machines; a critical machine or the `critical` flag takes an owner, and accounts other than `beacon` a person ([Changing machines](permissions.md#changing-machines)) |
 | `remove_machine` | `machines:write` | Forget a machine (`name`); its sessions stay on record |
-| `pause_ssh` | `machines:write` | Stop every agent's access to machines now: open sessions are closed and new ones refused until `resume_ssh` |
-| `resume_ssh` | `machines:write` | Let agents reach machines again. Only a person, or `beacon ssh resume` on the host, resumes: an agent or a token is refused |
 
-`check_machine_ssh` opens no remote session. Only `status: ready` indicates that the host key matched and the machine accepted Beacon's certificate. See [the API's machine section](api.md#machines-and-sessions) for these observations. For the first agent setup, use `run_command` with `hostname` after the check to verify command execution and inspect its session.
+For the first agent setup, use `run_command` with `hostname` to verify command execution and inspect its session.
 
 Alert evidence and timeline in `get_alert` contain command text and links to the signed-in session page only with `sessions:read` or `machines:ssh`. Callers with only `status:read` can still read permitted session metadata there.
 
