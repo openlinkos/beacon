@@ -326,6 +326,7 @@ func serve(args []string, stderr io.Writer) int {
 		log.Error("cannot start", "err", err)
 		return 1
 	}
+	rcfg.Maintenance = func(service string, now time.Time) bool { return inMaintenance(st, service, now) }
 	rcfg.Capped = func(sender, reason string) {
 		m.Inc("beacon_router_alerts_capped_total", "Firing alerts from an alerts:send token dropped because it held as many firing alerts or groups as a sender may",
 			metrics.Labels("sender", sender, "reason", reason))

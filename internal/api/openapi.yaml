@@ -1369,6 +1369,23 @@ components:
         ended: {type: string, format: date-time, description: When it was ended early}
         cancelled: {type: boolean, description: Called off before it began}
         by_agent: {type: boolean, description: "Scheduled by an agent or a standalone token, not a person: its silences mute nothing, so people are still paged, and the status pages announce it without covering what happens meanwhile"}
+        schedule: {$ref: "#/components/schemas/MaintenanceSchedule"}
+        active: {type: boolean, description: "In the list: whether it covers its monitors now"}
+        next_start: {type: string, format: date-time, description: "In the list: the start of the occurrence now, or of the next one"}
+        next_end: {type: string, format: date-time}
+    MaintenanceSchedule:
+      type: object
+      description: "How maintenance recurs: manual (until ended), weekly on weekdays (0 Sunday to 6), monthly on days of the month (-1 the last), or by a cron expression of five fields; each occurrence lasts minutes, from start_time (HH:MM) in timezone"
+      additionalProperties: false
+      required: [strategy]
+      properties:
+        strategy: {type: string, enum: [once, manual, weekly, monthly, cron]}
+        weekdays: {type: array, items: {type: integer, minimum: 0, maximum: 6}}
+        days_of_month: {type: array, items: {type: integer, minimum: -1, maximum: 31}}
+        start_time: {type: string, examples: ["02:30"]}
+        cron: {type: string, examples: ["0 2 * * 0"]}
+        minutes: {type: integer, minimum: 1, maximum: 10080}
+        timezone: {type: string, examples: ["Asia/Shanghai"]}
     Config:
       type: object
       description: The configuration, or one kind of it, with the version in force
@@ -4196,13 +4213,14 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [services, ends_at, title]
+              required: [services, title]
               properties:
-                services: {type: array, items: {type: string}, minItems: 1, maxItems: 50, description: "Service labels"}
+                services: {type: array, items: {type: string}, minItems: 1, maxItems: 50, description: "The monitors it touches, by id"}
                 starts_at: {type: string, format: date-time}
-                ends_at: {type: string, format: date-time}
+                ends_at: {type: string, format: date-time, description: "A single window's end (at most 7 days on); for manual and recurring maintenance, when it stops recurring (a year when left out)"}
                 title: {type: string, maxLength: 200, description: "What is done, for the public pages"}
                 description: {type: string, description: "What people will notice"}
+                schedule: {$ref: "#/components/schemas/MaintenanceSchedule"}
       responses:
         "201":
           description: The window
