@@ -107,18 +107,12 @@ func TestMCP(t *testing.T) {
 
 	read := connect(t, srv.URL, e.Token(t, "reader", "status:read"))
 	tools, err := read.ListTools(context.Background(), nil)
-	if err != nil || len(tools.Tools) != 57 {
+	if err != nil || len(tools.Tools) != 37 {
 		t.Fatalf("tools: %d %v", len(tools.Tools), err)
 	}
 	for _, tool := range tools.Tools {
 		if tool.Annotations == nil || tool.Description == "" {
 			t.Errorf("%s needs annotations and a description", tool.Name)
-		}
-	}
-	for _, name := range []string{"create_share_link", "revoke_share_links"} {
-		res, details := call(t, read, name, map[string]any{"kind": "alert", "id": testutil.GroupID()})
-		if !res.IsError || !strings.Contains(details, "accounts:write") {
-			t.Errorf("%s allowed a status-only credential", name)
 		}
 	}
 	if _, text := call(t, read, "list_alerts", nil); !strings.Contains(text, testutil.GroupID()) || !strings.Contains(text, "hub.example.com is down") {
@@ -145,12 +139,8 @@ func TestMCP(t *testing.T) {
 	if res.IsError || !strings.Contains(text, `"via":"mcp"`) || !strings.Contains(text, `"by":"claude-code"`) {
 		t.Fatalf("silence_alert: %s", text)
 	}
-	if _, text := call(t, write, "list_audit", map[string]any{"limit": 5}); !strings.Contains(text, `"via":"mcp"`) || !strings.Contains(text, `"total":`) {
-		t.Errorf("audit: %s", text)
-	}
-	// the filter the event table makes possible
-	if _, text := call(t, write, "list_audit", map[string]any{"action": "ack"}); !strings.Contains(text, `"total":0`) {
-		t.Errorf("audit by action: %s", text) // nothing was acknowledged in this test
+	if a := e.Store.AuditLog(1); a[0].Via != "mcp" || a[0].Actor != "claude-code" {
+		t.Errorf("audit: %+v", a[0])
 	}
 	if res, _ := call(t, write, "expire_silence", map[string]any{"silence_id": "sil-1"}); res.IsError || len(e.AM.Expired) != 1 {
 		t.Errorf("expire_silence failed")

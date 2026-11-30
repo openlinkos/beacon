@@ -9,7 +9,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/openlinkos/beacon/internal/bridge"
-	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/status"
@@ -32,7 +31,6 @@ type Option func(*options)
 
 type options struct {
 	config                *configdb.Service
-	settings              *config.Manager
 	credentials           *secrets.Service
 	credentialsConfigured bool
 	status                *status.Service

@@ -80,16 +80,6 @@ export type CapabilitiesData = {
       unavailable_reason?: string
     }[]
   }[]
-  resources: {
-    uri: string
-    template?: boolean
-    name: string
-    title: string
-    domain: string
-    scopes: string[]
-    description: string
-    available: boolean
-  }[]
   prompts: {
     name: string
     title: string

@@ -398,7 +398,6 @@ func (s *Server) workspaceCapabilities(w http.ResponseWriter, r *http.Request, v
 			}
 		}
 	}
-	caps.Resources = []api.MCPResourceSpec{}
 	var summary string
 	switch {
 	case v.person() && available == total:
@@ -424,18 +423,18 @@ func (s *Server) workspaceCapabilities(w http.ResponseWriter, r *http.Request, v
 // areaName names a group of tools and endpoints as the sidebar names the pages they act on.
 func (s *Server) areaName(domain string) string {
 	switch domain {
-	case api.DomainIncidents:
+	case api.DomainIdentity:
+		return s.t("Identity")
+	case api.DomainAlerts:
 		return s.t("Alerts")
-	case api.DomainMonitoring:
-		return s.t("Monitoring")
+	case api.DomainMonitors:
+		return s.t("Monitors")
 	case api.DomainMachines:
 		return s.t("Machines")
-	case api.DomainStatus:
-		return s.t("Status pages")
-	case api.DomainIdentity:
-		return s.t("Access")
-	case api.DomainGovernance:
-		return s.t("Administration")
+	case api.DomainSessions:
+		return s.t("Sessions")
+	case api.DomainVault:
+		return s.t("Vault")
 	}
 	return domain
 }
