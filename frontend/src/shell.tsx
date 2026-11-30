@@ -14,12 +14,13 @@ import type { PaletteItem } from './ui/CommandPalette'
 import { setTheme, useTheme } from './theme'
 import type { ThemeMode } from './theme'
 
-const groupOrder: NavGroupKey[] = ['top', 'monitoring', 'machines', 'vault', 'administration']
+const groupOrder: NavGroupKey[] = ['top', 'monitoring', 'machines', 'vault', 'audit', 'administration']
 const groupLabels: Record<NavGroupKey, string> = {
   top: '',
   monitoring: msg('Monitoring'),
   machines: msg('Machines'),
   vault: msg('Vault'),
+  audit: msg('Audit'),
   administration: msg('Administration'),
 }
 
@@ -37,7 +38,7 @@ export function useNavigation(areas: Area[]): Group[] {
       }
     }
     return groupOrder
-      .map(key => ({ key, label: groupLabels[key], items: groups.get(key) ?? [] }))
+      .map(key => ({ key, label: groupLabels[key], items: [...(groups.get(key) ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) }))
       .filter(g => g.items.length > 0)
   }, [areas, me])
 }

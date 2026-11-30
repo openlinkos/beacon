@@ -24,12 +24,17 @@ export const access: Area = {
     items: [
       { key: 'machines', label: msg('Machines'), path: '/machines', icon: 'server', scope: read },
       { key: 'terminal', label: msg('Terminal'), path: '/terminal', icon: 'terminal', scope: 'machines:ssh', when: me => me.kind === 'person' },
-      { key: 'sessions', label: msg('Sessions'), path: '/sessions', icon: 'history', scope: read },
-      { key: 'commands', label: msg('Command records'), path: '/commands', icon: 'scroll-text', scope: records },
-      { key: 'file-transfers', label: msg('File transfers'), path: '/file-transfers', icon: 'folder', scope: records },
       { key: 'jobs', label: msg('Jobs'), path: '/jobs', icon: 'layers', scope: records },
       { key: 'access-rules', label: msg('Access rules'), path: '/access-rules', icon: 'shield', scope: 'status:read' },
       { key: 'command-rules', label: msg('Command rules'), path: '/command-rules', icon: 'shield-check', scope: 'status:read' },
+    ],
+  }, {
+    // What was done on the machines, beside the other records, as JumpServer keeps its audits.
+    group: 'audit',
+    items: [
+      { key: 'sessions', label: msg('Sessions'), path: '/sessions', icon: 'history', scope: read, order: 1 },
+      { key: 'commands', label: msg('Command records'), path: '/commands', icon: 'scroll-text', scope: records, order: 2 },
+      { key: 'file-transfers', label: msg('File transfers'), path: '/file-transfers', icon: 'folder', scope: records, order: 3 },
     ],
   }],
   routes: [

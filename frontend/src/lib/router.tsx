@@ -48,9 +48,10 @@ export type NavItem = {
   scope?: string // 'a|b'; the item shows only to whoever has one of them
   when?: (me: Me) => boolean // any other condition, such as a person rather than a token
   badge?: ComponentType // a count beside the label, which reads its own data
+  order?: number // its place in a group that several areas fill; the rest keep the areas' order
 }
 
-export type NavGroupKey = 'top' | 'monitoring' | 'machines' | 'vault' | 'administration'
+export type NavGroupKey = 'top' | 'monitoring' | 'machines' | 'vault' | 'audit' | 'administration'
 
 export type Area = {
   id: string
