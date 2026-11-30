@@ -526,6 +526,7 @@ func serve(args []string, stderr io.Writer) int {
 		webSrv.Reporting = web.ReportingFrom(m)
 	}
 	webSrv.MonitorStatus = monitorStatus(cdb, evaluator)
+	webSrv.MonitorFigures = monitorFigures(cdb, evaluator)
 
 	sd := server.Deps{
 		Bridge:   br,

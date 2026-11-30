@@ -46,6 +46,11 @@ type Page struct {
 	Incidents   []Incident  `json:"incidents"`
 	Maintenance []Window    `json:"maintenance"`
 	Links       Links       `json:"links"`
+	// Logo, Footer and Pinned are the page's own: an image for its header, a line for its foot, and an
+	// announcement at its top.
+	Logo   string        `json:"logo,omitempty"`
+	Footer string        `json:"footer,omitempty"`
+	Pinned *Announcement `json:"pinned,omitempty"`
 
 	all     []Incident // every incident kept, as far back as the history: the incident pages
 	version int64      // of the configuration it was computed from
@@ -148,4 +153,11 @@ func (p *Page) Component(name string) (Component, bool) {
 		}
 	}
 	return Component{}, false
+}
+
+// Announcement is a note pinned to the top of a page.
+type Announcement struct {
+	Title string `json:"title"`
+	Body  string `json:"body,omitempty"`
+	Style string `json:"style"` // info, warning, danger, success
 }

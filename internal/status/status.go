@@ -239,6 +239,14 @@ func (s *Service) compute(ctx context.Context, def catalog.StatusPage, lang stri
 		Components: []Component{}, Groups: []Group{}, Incidents: []Incident{}, Maintenance: []Window{}, version: st.Version}
 	p.Links = Links{Feed: s.URL(def, "feed.atom"), JSON: s.URL(def, ".json"), Badge: s.URL(def, "badge.svg"),
 		Home: def.Links.Home, Docs: def.Links.Docs, Abuse: def.Links.Abuse, Privacy: def.Links.Privacy}
+	p.Logo, p.Footer = def.Logo, def.Footer.In(lang)
+	if a := def.Pinned; a != nil {
+		style := a.Style
+		if style == "" {
+			style = "info"
+		}
+		p.Pinned = &Announcement{Title: a.Title.In(lang), Body: a.Body.In(lang), Style: style}
+	}
 	group := map[string]string{}
 	for _, g := range def.Groups {
 		p.Groups = append(p.Groups, Group{Title: g.Title.In(lang), Description: g.Description.In(lang), Components: slices.Clone(g.Components)})

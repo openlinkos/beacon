@@ -95,7 +95,9 @@ type Server struct {
 	Hooks           []config.Agent
 	Reporting       func() map[string]time.Time
 	// MonitorStatus is every monitor's state, for the overview (nil: none known).
-	MonitorStatus    func() []MonitorStatus
+	MonitorStatus func() []MonitorStatus
+	// MonitorFigures are a monitor's figures for its public badges (monitor_badges.go); nil: no badges.
+	MonitorFigures   func(id string) (MonitorFigures, bool)
 	Version          string
 	DefaultWorkspace bool
 

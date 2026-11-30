@@ -7,10 +7,19 @@
       <a class="ol-status bc-status-pill{{if .Tone}} ol-status-{{.Tone}}{{end}}" href="#components"><span class="ol-dot bc-live-dot"></span><span>{{.P.Summary}}</span></a>
       {{if .Locations}}<span class="bc-meta-chip">{{iconSm "signal"}}<span>{{.Locations}} {{.L.Locations}}</span></span>{{end}}
     </div>
+    {{if .P.Logo}}<img class="bc-status-logo" src="{{.P.Logo}}" alt="" height="40" referrerpolicy="no-referrer">{{end}}
     <h1 class="ol-hero-title" id="hero-title">{{.P.Title}}</h1>
+    {{if .P.Description}}<p class="ol-text-pre bc-status-description">{{.P.Description}}</p>{{end}}
     <p class="ol-hero-meta bc-status-updated">{{iconSm "clock"}}<time datetime="{{.P.Updated.Format "2006-01-02T15:04:05Z07:00"}}">{{.Updated}}</time></p>
   </div>
 </section>
+
+{{with .P.Pinned}}<section class="ol-site-section" aria-labelledby="pinned-title">
+  <article class="ol-panel bc-pinned" data-tone="{{.Style}}">
+    <div class="ol-panel-header"><h2 class="ol-panel-title" id="pinned-title">{{iconSm "circle-help"}}{{.Title}}</h2></div>
+    {{if .Body}}<div class="ol-panel-body"><p class="ol-text-pre">{{.Body}}</p></div>{{end}}
+  </article>
+</section>{{end}}
 
 {{if .Active}}<section class="ol-site-section" id="incidents" aria-labelledby="incidents-title">
   <div class="ol-site-section-header"><h2 class="ol-site-section-title" id="incidents-title">{{iconSm "triangle-alert"}}{{.L.ActiveIncidents}}</h2></div>
@@ -85,4 +94,5 @@
   </li>{{end}}
   </ul>{{else}}<div class="ol-empty bc-past-empty">{{icon "circle-check"}}<p class="ol-empty-title">{{.L.NoPast}}</p></div>{{end}}
 </section>
+{{if .P.Footer}}<p class="ol-muted ol-text-sm ol-text-pre bc-status-footer">{{.P.Footer}}</p>{{end}}
 {{end}}
