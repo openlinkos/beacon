@@ -3,13 +3,13 @@
 // REST API.
 import { ChangesView, SettingsView } from '../../admin-view'
 import { ApiPage, McpPage } from '../../capabilities-page'
-import { AgentDetailView, AgentsView } from '../../identity-view'
 import { Overview } from '../../overview'
 import { PublicAuthPage } from '../../public-auth'
-import { jumpThings, legacy, search } from '../../legacy'
+import { legacy, search } from '../../legacy'
 import { api } from '../../lib/api'
 import { href } from '../../lib/router'
 import { AccountPage } from './account'
+import { AgentsPage } from './agents'
 import { GroupsPage } from './groups'
 import { AuditPage, SignInsPage } from './logs'
 import { PeoplePage } from './people'
@@ -75,8 +75,8 @@ export const platform: Area = {
     { path: '/people/:name', scope: 'accounts:write', render: ({ params }) => <PeoplePage selected={params.name} /> },
     { path: '/groups', scope: 'status:read', render: () => <GroupsPage /> },
     { path: '/groups/:name', scope: 'status:read', render: ({ params }) => <GroupsPage selected={params.name} /> },
-    { path: '/agents', render: legacy((l, ctx) => <AgentsView key={l.session.language + search(ctx)} query={search(ctx)} csrf={l.csrf} t={l.t} />) },
-    { path: '/agents/:name', render: legacy((l, ctx) => <AgentDetailView key={l.session.language + ctx.params.name} name={ctx.params.name} csrf={l.csrf} t={l.t} />) },
+    { path: '/agents', render: () => <AgentsPage /> },
+    { path: '/agents/:name', render: ({ params }) => <AgentsPage selected={params.name} /> },
     { path: '/tokens', render: () => <TokensPage /> },
     { path: '/account', render: () => <AccountPage /> },
     { path: '/audit', scope: 'status:read', render: () => <AuditPage /> },
@@ -114,8 +114,8 @@ export const platform: Area = {
       .map(p => ({ id: p.username, label: p.display_name || p.username, sub: p.username, group: t('People'), icon: 'user', href: href('/people/' + encodeURIComponent(p.username)) })),
   }, {
     id: 'agents',
-    search: async (q, { t }) => (await jumpThings())
-      .filter(it => it.kind === 'agent' && it.name.toLowerCase().includes(q))
-      .map(it => ({ id: it.href, label: it.name, group: t('Agents'), icon: 'bot', href: it.href })),
+    search: async (q, { t, signal }) => (await api.get<{ agents: { name: string; owner: string }[] }>('/agents', { signal }).catch(() => ({ agents: [] }))).agents
+      .filter(a => a.name.includes(q) || a.owner.includes(q))
+      .map(a => ({ id: a.name, label: a.name, sub: a.owner, group: t('Agents'), icon: 'bot', href: href('/agents/' + encodeURIComponent(a.name)) })),
   }],
 }
