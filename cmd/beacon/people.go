@@ -26,7 +26,8 @@ user invite -role viewer|oncall|operator|owner [-note TEXT]
 user disable NAME | user enable NAME
 user role NAME viewer|oncall|operator|owner
 user machines NAME a,b|none     (the critical machines a person who is not an owner reaches; name@72h for an end)
-user reset NAME`
+user reset NAME
+user two-factor-reset NAME          (for someone who lost their authenticator and recovery codes)`
 
 const agentUsage = `agent add NAME -owner USER [-preset readonly|oncall|operator] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
 agent add NAME -owner USER -scopes a,b    (custom scopes, still within USER's role)
@@ -201,6 +202,17 @@ func userCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(stderr, "With this link %s chooses a new password, once, until %s. Their console sign-ins and their agents' OAuth sign-ins end then, and their own SSH keys are removed; their agents' tokens keep working unless revoked:\n", l.User, l.Expires.Local().Format(time.DateTime))
 		fmt.Fprintln(stdout, l.URL)
+		return 0
+	case "two-factor-reset":
+		if len(args) != 2 {
+			fmt.Fprintln(stderr, "user two-factor-reset NAME")
+			return 2
+		}
+		if err := c.ResetTwoFactor(ctx, args[1]); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		fmt.Fprintf(stderr, "%s signs in with the password alone now, and sets up two-factor sign-in again when the owner requires it. Their console sessions ended.\n", args[1])
 		return 0
 	}
 	fmt.Fprintln(stderr, userUsage)
