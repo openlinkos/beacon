@@ -4,6 +4,12 @@ Beacon's vault keeps a team's passwords, keys and service secrets: each person h
 
 The model follows Bitwarden's, so a team that keeps its passwords in Vaultwarden or Bitwarden finds the same items, collections, Send links, imports and exports.
 
+## In the console {#in-the-console}
+
+**Vault › Items** is laid out as Bitwarden's web vault: filters on the left (all items, favourites, the trash, each type, your folders and the collections), the list in the middle with the username and password a click away, and the open item on the right. There you copy or show each field, watch the TOTP code count down, open a website, see who can see the item and which agents have it, and read what was done with it. **New item** asks for the type first; the password field has the generator beside it. When a secret needs your password again, the console asks for it and carries on.
+
+**Collections** lists the collections you are in, with their members, permissions and agents. **Send**, **Generator**, **Import**, **Export** and **Reports** are the pages of the same names; an owner switches the exposed-password check on, and sets the hosts API credentials may go to, under **Reports**. ⌘ K finds an item by name.
+
 ## What it holds {#items}
 
 | Type | Fields (secrets in bold) |
