@@ -120,11 +120,11 @@ export function AuditPage() {
       <Drawer open={open !== null} title={open?.action ?? ''} subtitle={open ? format.dateTime(open.time) : ''} onClose={() => setOpen(null)}>
         {open && (
           <dl className="facts">
-            <dt>{t('Who')}</dt><dd>{open.actor}</dd>
-            <dt>{t('Via')}</dt><dd>{open.via}</dd>
-            <dt>{t('Action')}</dt><dd><Mono>{open.action}</Mono></dd>
-            <dt>{t('Object')}</dt><dd>{open.target ? <Mono>{open.target}</Mono> : '—'}</dd>
-            <dt>{t('Detail')}</dt><dd className="pre-wrap">{open.detail || '—'}</dd>
+            <div><dt>{t('Who')}</dt><dd>{open.actor}</dd></div>
+            <div><dt>{t('Via')}</dt><dd>{open.via}</dd></div>
+            <div><dt>{t('Action')}</dt><dd><Mono>{open.action}</Mono></dd></div>
+            <div><dt>{t('Object')}</dt><dd>{open.target ? <Mono>{open.target}</Mono> : '—'}</dd></div>
+            <div><dt>{t('Detail')}</dt><dd className="pre-wrap">{open.detail || '—'}</dd></div>
           </dl>
         )}
       </Drawer>
@@ -207,12 +207,12 @@ export function SignInsPage() {
       <Drawer open={open !== null} title={open ? open.username + (open.agent ? ' / ' + open.agent : '') : ''} subtitle={open ? format.dateTime(open.time) : ''} onClose={() => setOpen(null)}>
         {open && (
           <dl className="facts">
-            <dt>{t('Result')}</dt><dd>{resultName(open.result).label}</dd>
-            <dt>{t('To')}</dt><dd>{kinds[open.kind] ?? open.kind}</dd>
-            <dt>{t('Method')}</dt><dd>{methodName(open.method)}</dd>
-            <dt>{t('Address')}</dt><dd>{open.address ? <Mono>{open.address}</Mono> : '—'}</dd>
-            <dt>{t('Browser')}</dt><dd className="pre-wrap">{open.user_agent || '—'}</dd>
-            {open.detail && <><dt>{t('Detail')}</dt><dd>{open.detail}</dd></>}
+            <div><dt>{t('Result')}</dt><dd>{resultName(open.result).label}</dd></div>
+            <div><dt>{t('To')}</dt><dd>{kinds[open.kind] ?? open.kind}</dd></div>
+            <div><dt>{t('Method')}</dt><dd>{methodName(open.method)}</dd></div>
+            <div><dt>{t('Address')}</dt><dd>{open.address ? <Mono>{open.address}</Mono> : '—'}</dd></div>
+            <div><dt>{t('Browser')}</dt><dd className="pre-wrap">{open.user_agent || '—'}</dd></div>
+            {open.detail && <><div><dt>{t('Detail')}</dt><dd>{open.detail}</dd></div></>}
           </dl>
         )}
       </Drawer>

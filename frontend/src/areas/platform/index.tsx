@@ -3,7 +3,7 @@
 // REST API.
 import { ChangesView, SettingsView } from '../../admin-view'
 import { ApiPage, McpPage } from '../../capabilities-page'
-import { AgentDetailView, AgentsView, PeopleView, PersonView, TokensView } from '../../identity-view'
+import { AgentDetailView, AgentsView, TokensView } from '../../identity-view'
 import { Overview } from '../../overview'
 import { PublicAuthPage } from '../../public-auth'
 import { jumpThings, legacy, search } from '../../legacy'
@@ -12,6 +12,7 @@ import { href } from '../../lib/router'
 import { AccountPage } from './account'
 import { GroupsPage } from './groups'
 import { AuditPage, SignInsPage } from './logs'
+import { PeoplePage } from './people'
 import { SignInPage } from './signin'
 import { msg } from '../../lib/i18n'
 import type { Area, RouteDef } from '../../lib/router'
@@ -45,7 +46,7 @@ export const platform: Area = {
     {
       group: 'administration',
       items: [
-        { key: 'people', label: msg('People'), path: '/people', icon: 'users' },
+        { key: 'people', label: msg('People'), path: '/people', icon: 'users', scope: 'accounts:write', when: me => me.kind !== 'agent' },
         { key: 'groups', label: msg('Groups'), path: '/groups', icon: 'group', scope: 'status:read' },
         { key: 'agents', label: msg('Agents'), path: '/agents', icon: 'bot' },
         { key: 'tokens', label: msg('Tokens'), path: '/tokens', icon: 'key-round' },
@@ -68,8 +69,8 @@ export const platform: Area = {
     publicAuth('join'),
     publicAuth('reset'),
     { path: '/', render: legacy(l => <Overview key={l.session.language} t={l.t} />) },
-    { path: '/people', render: legacy(l => <PeopleView key={l.session.language} csrf={l.csrf} t={l.t} />) },
-    { path: '/people/:name', render: legacy((l, ctx) => <PersonView key={l.session.language + ctx.params.name} username={ctx.params.name} csrf={l.csrf} t={l.t} />) },
+    { path: '/people', scope: 'accounts:write', render: () => <PeoplePage /> },
+    { path: '/people/:name', scope: 'accounts:write', render: ({ params }) => <PeoplePage selected={params.name} /> },
     { path: '/groups', scope: 'status:read', render: () => <GroupsPage /> },
     { path: '/groups/:name', scope: 'status:read', render: ({ params }) => <GroupsPage selected={params.name} /> },
     { path: '/agents', render: legacy((l, ctx) => <AgentsView key={l.session.language + search(ctx)} query={search(ctx)} csrf={l.csrf} t={l.t} />) },
