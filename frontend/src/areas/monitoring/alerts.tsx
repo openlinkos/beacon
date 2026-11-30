@@ -11,7 +11,9 @@ import { href, navigate, setQuery } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, EmptyState, Field, Menu, Modal, Mono, PageHeader, SkeletonRows, Tag, copyText, toast, useConfirm } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
-import { Chips, reasonText, severityTone, severityWords } from './shared'
+import { LocationTable } from './monitors'
+import type { LocationResult } from './monitors'
+import { Chips, reasonText, severityTone, severityWords, useLocations } from './shared'
 
 type Ack = { by: string; via: string; note?: string; at: string; kind?: string }
 type Note = { by: string; via: string; text: string; at: string }
@@ -355,7 +357,7 @@ export function AlertPage({ id }: { id: string }) {
       <section className="mon-card">
         <h2 className="mon-section-title">{t('What each location sees')}</h2>
         {results.length === 0
-          ? <p className="muted-text">{t('No probe results for this alert.')}</p>
+          ? (a.service ? <MonitorResults id={a.service} /> : <p className="muted-text">{t('No probe results for this alert.')}</p>)
           : (
             <div className="mon-table-wrap">
               <table className="mon-table">
@@ -492,6 +494,17 @@ export function AlertPage({ id }: { id: string }) {
       {confirmDialog}
     </div>
   )
+}
+
+// MonitorResults shows the alert's monitor's latest result from each location, when the metrics store
+// holds none for the alert.
+function MonitorResults({ id }: { id: string }) {
+  const { t } = useI18n()
+  const { locations } = useLocations()
+  const m = useResource<{ location_results: LocationResult[] }>('/monitors/' + encodeURIComponent(id), { interval: 15_000, query: { beats: 0 } })
+  if (m.error || (m.data && m.data.location_results.length === 0)) return <p className="muted-text">{t('No probe results for this alert.')}</p>
+  if (!m.data) return <SkeletonRows rows={3} />
+  return <LocationTable rows={m.data.location_results} locations={locations} />
 }
 
 function SilenceModal({ id, onClose, onDone }: { id: string; onClose: () => void; onDone: () => void }) {

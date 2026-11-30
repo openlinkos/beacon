@@ -19,7 +19,7 @@ import type { Beat, Maintenance, MonitorEvent, MonitorItem, MonitorList, Locatio
 
 type Detail = MonitorItem & {
   stats: Stats
-  location_results: (LocationRow & { name?: string; region?: string })[]
+  location_results: LocationResult[]
   events: MonitorEvent[]
   maintenance: Maintenance[]
   status_pages: { name: string; title: string }[]
@@ -35,6 +35,8 @@ type LocationRow = {
   failures?: number
   cert_expires_at?: string
 }
+
+export type LocationResult = LocationRow & { name?: string; region?: string }
 
 type Stats = {
   uptime_24h?: number
@@ -56,6 +58,9 @@ type Stats = {
 type ResponseTimes = { range: string; step_seconds: number; source: string; series: { location: string; points: [number, number][] }[] }
 
 const ranges = ['1h', '3h', '6h', '24h', '7d'] as const
+
+// legendColours are the chart's colours, in its order (ui/chart-uplot.tsx).
+const legendColours = ['--accent', '--success', '--warning', '--danger', '--info', '--ember']
 
 export function MonitorsPage({ selected, query }: { selected?: string; query: URLSearchParams }) {
   const { t } = useI18n()
@@ -253,6 +258,7 @@ export function EventList({ events, names, format }: {
   format: { dateTime: (d: string) => string; duration: (ms: number) => string; relative: (d: string) => string }
 }) {
   const { t } = useI18n()
+  const { locations } = useLocations()
   if (!events) return <SkeletonRows rows={3} />
   if (!events.length) return <p className="muted-text">{t('No changes of state yet.')}</p>
   return (
@@ -266,7 +272,7 @@ export function EventList({ events, names, format }: {
                 {names.get(e.monitor) ?? e.monitor}
               </a>
             )}
-            <span>{[reasonText(t, e.reason), e.locations?.length ? e.locations.join(', ') : ''].filter(Boolean).join(' · ')}</span>
+            <span>{[reasonText(t, e.reason), e.locations?.length ? e.locations.map(l => locationName(locations, l)).join(', ') : ''].filter(Boolean).join(' · ')}</span>
             {e.duration_seconds ? <small className="muted-text">{t('after {duration} {state}', { duration: format.duration(e.duration_seconds * 1000), state: t(statusWord(e.previous ?? '')) })}</small> : null}
           </span>
           <time dateTime={e.at} title={format.dateTime(e.at)}>{format.relative(e.at)}</time>
@@ -471,7 +477,14 @@ function MonitorDetail({ id, colours, onChanged }: { id: string; colours: Map<st
             </div>
           </div>
           {chart.times.length > 1
-            ? <Chart label={t('Response time by location')} times={chart.times} series={chart.series.map(s => ({ ...s, label: locationName(locations, s.label) }))} format={v => format.number(Math.round(v)) + ' ms'} />
+            ? (
+              <>
+                <Chart label={t('Response time by location')} times={chart.times} series={chart.series.map(s => ({ ...s, label: locationName(locations, s.label) }))} format={v => format.number(Math.round(v)) + ' ms'} />
+                <ul className="mon-legend" aria-hidden="true">
+                  {chart.series.map((s, i) => <li key={s.label} style={{ ['--swatch' as string]: `var(${legendColours[i % legendColours.length]})` }}>{locationName(locations, s.label)}</li>)}
+                </ul>
+              </>
+            )
             : <p className="muted-text mon-chart-empty">{rt.loading ? t('Loading…') : t('No response times in this range yet.')}</p>}
         </section>
       )}
@@ -541,7 +554,7 @@ function chartData(series: ResponseTimes['series']) {
   }
 }
 
-function LocationTable({ rows, locations }: { rows: Detail['location_results']; locations: Location[] }) {
+export function LocationTable({ rows, locations }: { rows: LocationResult[]; locations: Location[] }) {
   const { t, format } = useI18n()
   return (
     <div className="mon-table-wrap">
