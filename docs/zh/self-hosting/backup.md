@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-72e1ddc9
+sourceHash: sha256-393930fb
 ---
 
 # 备份与恢复
@@ -14,11 +14,11 @@ sourceHash: sha256-72e1ddc9
 
 | 东西 | 位置 | 丢了会怎样 |
 | --- | --- | --- |
-| Beacon 的状态 | `beacon-data` 卷，`beacon` 容器内的 `/var/lib/beacon`：`master.key`（用于加密数据库系统设置、SSH 密钥与团队凭据的 32 字节主密钥）、`beacon.db`（一个 SQLite 数据库，运行时旁边有 `-wal` 和 `-shm` 文件）和 `recordings/`（会话的录像 asciicast v3 与文字稿，按天一个目录） | 账号、Agent 和令牌；运行时系统设置与 SSH 密钥；目录、检测目标和模块（在数据库里，不只是那几个文件）；告警组和备注；审计日志；会话索引；录像 |
+| Beacon 的状态 | `beacon-data` 卷，`beacon` 容器内的 `/var/lib/beacon`：`master.key`（用于加密数据库系统设置、SSH 密钥与密码库的 32 字节主密钥）、`beacon.db`（一个 SQLite 数据库，运行时旁边有 `-wal` 和 `-shm` 文件）和 `recordings/`（会话的录像 asciicast v3 与文字稿，按天一个目录） | 账号、Agent 和令牌；运行时系统设置与 SSH 密钥；目录、检测目标和模块（在数据库里，不只是那几个文件）；告警组和备注；审计日志；会话索引；录像 |
 | 指标 | `victoriametrics-data` 卷，`beacon-victoriametrics` 容器内的 `/storage`；保留 400 天 | 状态页 90 天历史条背后的数据，证据里的检测窗口 |
 | 证书 | `caddy-data` 卷 | 不要紧：Caddy 会再向 Let's Encrypt 申请 |
 | 部署 | `/opt/beacon`：`.env`、`secrets/`、`catalog/`、`targets/`、`rules/` | `.env` 域名配置、规则引擎令牌副本与本地规则 |
-| 团队凭据策略 | 状态数据库中的加密记录，以及 Beacon 数据目录的 `team-credentials/epochs` | 验证当前策略所需的防回滚记录。将最新版本另存一份受保护的独立副本 |
+| 密码库访问权限 | 状态数据库中的加密记录，以及 Beacon 数据目录的 `team-credentials/epochs` | 验证谁能访问哪些条目所需的防回滚记录。将最新版本另存一份受保护的独立副本 |
 
 当 `ssh.recordings` 设为 `s3` 时，备份共享存储桶和每个中心的本地状态。等待上传的已封存证据位于原中心的 `recordings/` 目录。重启后，Beacon 会继续上传已封存的文件。旧版遗留且没有封存标记的文件，在会话保留期内仍可在原中心读取。
 
@@ -49,7 +49,7 @@ Beacon 运行期间一直打开并锁着 `beacon.db`。在它底下拷出来的�
        tar -czf /backup/beacon-$(date +%F).tgz "$@"'
    ```
 
-   存储[团队凭据](../guide/team-credentials.md)后，在受保护的独立存储中保留最新且已验证的 `team-credentials/epochs`。每次凭据策略变更经确认后都更新这份独立副本，撤销授权也一样，无需等到下次数据库备份。同时妥善保护好 `master.key`（使用 `BEACON_MASTER_KEY_FILE` 时另行离线备份）。
+   [密码库](../guide/vault.md)中存有条目时，在受保护的独立存储中保留最新且已验证的 `team-credentials/epochs`。每次访问策略变更经确认后都更新这份独立副本，撤销授权也一样，无需等到下次数据库备份。同时妥善保护好 `master.key`（使用 `BEACON_MASTER_KEY_FILE` 时另行离线备份）。
 
 2. **备份指标**，同样的做法。拷多久取决于数据有多大：这是大头。
 
@@ -93,7 +93,7 @@ Beacon 运行期间一直打开并锁着 `beacon.db`。在它底下拷出来的�
 
    `install.sh` 只生成缺失的密钥。所以恢复出来的 `ssh-host-key` 和 `ssh-ca-key` 会留下来，Agent 对机器的访问也就扛过了重建。它会在空卷上启动一切；下一步把状态倒回去。
 
-2. **恢复状态和录像。** 如果原来启用了团队凭据库，从独立存储中取出最新且可靠的防回滚记录，选用与该记录匹配或更新的数据库备份。存档可能早于后续的授权撤销。解包时跳过存档附带的防回滚记录。
+2. **恢复状态和录像。** 如果密码库中存有条目，从独立存储中取出最新且可靠的防回滚记录，选用与该记录匹配或更新的数据库备份。存档可能早于后续的授权撤销。解包时跳过存档附带的防回滚记录。
 
    ```bash
    docker compose stop beacon &&
@@ -103,7 +103,7 @@ Beacon 运行期间一直打开并锁着 `beacon.db`。在它底下拷出来的�
 
    让 Beacon 保持停止。服务运行期间数据库会被锁住。恢复时无需带上服务的管理套接字 `ctl.sock`。
 
-   **如果原来启用了团队凭据库**，将独立保存的防回滚记录放到 `/opt/beacon-backups/team-credential-epochs`，只允许 root 访问。启动 Beacon 之前，将这份记录恢复到数据卷，确保容器内的服务账户可以读取和更新它。
+   **如果密码库中存有条目**，将独立保存的防回滚记录放到 `/opt/beacon-backups/team-credential-epochs`，只允许 root 访问。启动 Beacon 之前，将这份记录恢复到数据卷，确保容器内的服务账户可以读取和更新它。
 
    ```bash
    sudo docker run --rm --volumes-from beacon -v /opt/beacon-backups:/backup:ro alpine \
@@ -113,7 +113,7 @@ Beacon 运行期间一直打开并锁着 `beacon.db`。在它底下拷出来的�
        sync'
    ```
 
-   如果找不到最新且可靠的防回滚记录，或没有匹配的数据库，Beacon 仍会正常启动监控与 SSH 通道，同时将团队凭据库置于安全保护模式（返回 `503 credential.unavailable`）。恢复上游服务的访问令牌后再重新授权。使用 PostgreSQL 的单中心部署除了数据库备份，也需要一并保存 `master.key` 与独立留存的防回滚记录。
+   如果找不到最新且可靠的防回滚记录，或没有匹配的数据库，Beacon 仍会正常启动监控与 SSH 通道，同时将密码库置于安全保护模式（返回 `503 vault.unavailable`）。恢复上游服务的访问令牌后再重新授权。使用 PostgreSQL 的单中心部署除了数据库备份，也需要一并保存 `master.key` 与独立留存的防回滚记录。
 
    **启动 Beacon。** 先恢复 `master.key`、独立的防回滚记录及其匹配的状态。
 
@@ -128,7 +128,7 @@ Beacon 运行期间一直打开并锁着 `beacon.db`。在它底下拷出来的�
    - 用原来的账号登录控制台。告警、静默、钩子都还是原样。
    - `docker exec beacon beacon config history` 列出你记得的那些版本。
    - 之前的一次会话，在控制台的**会话**页里还能打开回放。
-   - 如果恢复了团队凭据库，以所有者身份打开**团队凭据**，向已批准的服务发出测试请求。核对授权列表，并确认被撤销授权的 Agent 仍无法使用该凭据。
+   - 如果恢复了密码库，查看一个你能看到的条目的密钥，并用一个 API 凭据向已批准的服务发出请求。核对授权列表，并确认被撤销授权的 Agent 仍无法使用该凭据。
    - 检测点什么都不用做。它们的令牌没变，中心停着的这段时间它们把结果暂存在磁盘上。一分钟内总览里就能看到它们重新上报。
 
 Linux 参考部署的烟测会将已停止的 SQLite 服务恢复到新卷。测试覆盖所有者重新登录、告警备注和 SSH 回放，以及恢复独立防回滚记录后，被撤销授权的 Agent 仍无法使用凭据。

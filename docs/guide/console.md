@@ -70,7 +70,6 @@ Your own profile, password and SSH keys are under **My account**, from your name
 | `/workspace/groups`, `/workspace/groups/{name}` | User groups and their members ([below](#groups)) |
 | `/workspace/agents`, `/workspace/agents/{name}` | Agents, their permissions (read-only, on-call, operator or custom access), how they sign in and which machines they reach; an agent's tokens, OAuth sign-ins and SSH keys |
 | `/workspace/tokens` | Service tokens (alert senders, metrics readers, change senders), made and revoked with `beacon token` on the centre, and tokens without an agent, each to convert to an agent of a person. Probe locations' and heartbeats' reporting tokens are on their own pages |
-| `/workspace/credentials` | Encrypted credentials for passwords, API keys, tokens, SSH keys, databases and notes, and their access history ([below](#team-credentials)) |
 | `/workspace/mcp`, `/workspace/api` | How to connect Claude Code, Codex and other MCP clients (each signs in as one of your agents), the tools by area with why one is not available to you, and the REST API with its OpenAPI document |
 | `/workspace/audit`, `/workspace/changes` | The hash-chained audit log; deploy change events and configuration versions with diff and undo |
 | `/workspace/settings` | Database-backed settings in sections: general, notifications, SSH, storage, security, and probing (check profiles and target sets) |
@@ -147,10 +146,6 @@ What each role may do:
 The console's forms are the API's and the command line's operations, on the same scopes. They are done as the signed-in person, with `via` `console`. Like every other write, each is recorded in the audit log and echoed to the alert chat.
 
 A form the person's role does not allow is not offered, and is refused if sent anyway. A page your role does not allow says "Not with your role", with the scope it needs and your role.
-
-### Team credentials {#team-credentials}
-
-On installations with the credential store enabled, owners can store and replace a bearer token, send a test request as themselves, and delegate or revoke the same request for an agent. See [Use a team credential](team-credentials.md).
 
 ### Groups {#groups}
 
