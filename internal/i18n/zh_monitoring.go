@@ -330,7 +330,7 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Set. Leave empty to keep it.":           "已设置。留空则保持不变。",
 	"Share link copied":                      "已复制分享链接",
 	"Share links revoked":                    "已撤销分享链接",
-	"Show certificate expiry":                "显示证书到期时间",
+	"Add a group of components":              "添加分组",
 	"Shown on the public status pages.":      "显示在公开状态页上。",
 	"Shown on the status pages: a place and a network, never a vendor.":                                                             "显示在状态页上：写地点和网络，不写供应商。",
 	"Shown once. Give it to beacon-probe agent at this location with -token-file.":                                                  "只显示一次。在此检测点通过 -token-file 交给 beacon-probe agent。",
