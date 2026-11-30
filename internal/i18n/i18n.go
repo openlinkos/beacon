@@ -8,6 +8,7 @@ package i18n
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
@@ -123,6 +124,15 @@ func (m Message) In(l Lang) string {
 		return ""
 	}
 	return render(l, m.format, m.args)
+}
+
+// Catalogue is the translations into l, keyed by the English text, for the console to look its own text
+// up in (GET /api/v1/i18n): a copy of the Chinese catalogue for Chinese, nothing for English.
+func Catalogue(l Lang) map[string]string {
+	if l != ZH {
+		return map[string]string{}
+	}
+	return maps.Clone(zh)
 }
 
 // T renders a format string and its arguments in l.

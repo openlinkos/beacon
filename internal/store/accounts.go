@@ -80,6 +80,7 @@ type Account struct {
 	SSHKeys         []SSHKey  `json:"ssh_keys,omitempty"`
 	// TwoFactor is the account's second factor for signing in, if any (twofactor.go).
 	TwoFactor *TwoFactor `json:"two_factor,omitempty"`
+	Language  string     `json:"language,omitempty"` // the console's language for them (en, zh); none: Beacon's
 
 	CriticalMachines []string             `json:"critical_machines,omitempty"`
 	CriticalUntil    map[string]time.Time `json:"critical_until,omitempty"`

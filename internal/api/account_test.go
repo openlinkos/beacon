@@ -119,7 +119,7 @@ func TestSignInWithTwoFactor(t *testing.T) {
 		t.Fatalf("an unknown username: %d %v", code, out)
 	}
 	other := &browser{c: c, headers: map[string]string{"Sec-Fetch-Site": "cross-site"}}
-	if code, out := other.do("POST", "/api/v1/sign-in", `{"username": "alice", "password": "correct horse battery"}`); code != 403 || out["code"] != "auth.csrf" {
+	if code, out := other.do("POST", "/api/v1/sign-in", `{"username": "alice", "password": "correct horse battery"}`); code != 403 || out["code"] != "auth.cross_origin" {
 		t.Fatalf("from another site: %d %v", code, out)
 	}
 	code, out := alice.do("POST", "/api/v1/sign-in", `{"username": "Alice", "password": "correct horse battery", "next": "//evil.example.com"}`)

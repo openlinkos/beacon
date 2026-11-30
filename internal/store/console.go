@@ -289,3 +289,28 @@ func (s *Store) EachSession(fn func(SessionRecord) bool) {
 		return nil
 	})
 }
+
+// SessionOf is the console session the principal came with (Principal.InConsoleSession), if it is a
+// person's and has not ended.
+func (s *Store) SessionOf(p Principal) (ConsoleSession, bool) {
+	if p.proof.kind != proofConsole || !p.Person() {
+		return ConsoleSession{}, false
+	}
+	var cs ConsoleSession
+	found := false
+	_ = s.db.View(func(tx kv.Tx) error {
+		found = decodeKey(tx, bucketConsole, []byte(p.proof.hash), &cs)
+		return nil
+	})
+	if !found || cs.User != p.User || !s.now().Before(cs.Expires) {
+		return ConsoleSession{}, false
+	}
+	return cs, true
+}
+
+// RecentSignIn reports whether the person signed in to the console session they came with, or entered
+// their password again in it (ConfirmConsoleSession), within d. A bearer credential never is recent.
+func (s *Store) RecentSignIn(p Principal, d time.Duration) bool {
+	cs, ok := s.SessionOf(p)
+	return ok && cs.ConfirmedWithin(s.now(), d)
+}

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"crypto/subtle"
 	"errors"
 	"net/http"
 	"net/url"
@@ -71,13 +70,6 @@ type Session struct {
 // actor is who the session is to the bridge.
 func (c Session) actor() bridge.Actor { return bridge.ActorOf(c.Principal, "console") }
 
-// sameSite reports whether the browser says the request came from Beacon's own pages; a client that
-// says nothing is judged by the CSRF secret and the cookie's SameSite alone.
-func sameSite(r *http.Request) bool {
-	site := r.Header.Get("Sec-Fetch-Site")
-	return site == "" || site == "same-origin"
-}
-
 // ConsoleSessionOf returns the console session the request carries, if it is a person's that has not
 // ended and whose account may still act.
 func (s *Server) ConsoleSessionOf(r *http.Request) (Session, bool) {
@@ -108,12 +100,13 @@ func (s *Server) withSession(h func(w http.ResponseWriter, r *http.Request, c Se
 			writeError(w, http.StatusUnauthorized, "auth.required", "sign in to Beacon")
 			return
 		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			got := r.Header.Get(CSRFHeader)
-			if !sameSite(r) || got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(c.Session.CSRF)) != 1 {
-				writeError(w, http.StatusForbidden, "auth.csrf", "the request lacks this session's CSRF token; reload the page")
-				return
-			}
+		switch {
+		case !sameOrigin(r):
+			writeError(w, http.StatusForbidden, "auth.cross_origin", "the console's session is accepted only from Beacon's own pages")
+			return
+		case !safeMethod(r.Method) && !equalSecret(r.Header.Get(CSRFHeader), c.Session.CSRF):
+			writeError(w, http.StatusForbidden, "auth.csrf", "the X-CSRF-Token header is missing or does not match the session; reload the console and try again")
+			return
 		}
 		s.Auth.Store.TouchConsoleSession(c.Session)
 		h(w, r, c)
@@ -126,11 +119,22 @@ func (s *Server) withSession(h func(w http.ResponseWriter, r *http.Request, c Se
 // call it. A bearer credential is never recent: only a person types a password.
 func (s *Server) RequireRecentSignIn(w http.ResponseWriter, r *http.Request) bool {
 	c, ok := s.ConsoleSessionOf(r)
-	if ok && c.Session.ConfirmedWithin(s.Auth.now(), s.Auth.policy().RecentSignIn) {
+	if ok && s.Auth.Recent(c.Principal.InConsoleSession(c.ID), 0) {
 		return true
 	}
 	writeError(w, http.StatusForbidden, "auth.recent_sign_in", "enter your password again to do this (POST /api/v1/sign-in/confirm)")
 	return false
+}
+
+// Recent reports whether p, a person in a console session (store.Principal.InConsoleSession), signed in
+// or entered their password again within the security settings' recent sign-in window, or within, when
+// that is shorter. The vault takes it as its vault.Reauth.
+func (a *Auth) Recent(p store.Principal, within time.Duration) bool {
+	d := a.policy().RecentSignIn
+	if within > 0 && within < d {
+		d = within
+	}
+	return a.Store.RecentSignIn(p, d)
 }
 
 func (s *Server) sessionCookie(id string, expires time.Time) *http.Cookie {
@@ -214,11 +218,11 @@ func (s *Server) finish(w http.ResponseWriter, r *http.Request, step Step, next 
 		Next: next, RecoveryCodes: step.RecoveryCodes, Session: views[0]})
 }
 
-// fromBrowserOrClient refuses a request a browser marks as coming from another site: signing in sets the
+// fromSameSite refuses a request a browser marks as coming from another site: signing in sets the
 // session's cookie, and no other site may sign a person in with an account of its choosing.
 func fromSameSite(w http.ResponseWriter, r *http.Request) bool {
-	if !sameSite(r) {
-		writeError(w, http.StatusForbidden, "auth.csrf", "sign in from Beacon's own pages")
+	if !sameOrigin(r) {
+		writeError(w, http.StatusForbidden, "auth.cross_origin", "sign in from Beacon's own pages")
 		return false
 	}
 	return true

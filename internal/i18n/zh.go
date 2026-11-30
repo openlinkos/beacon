@@ -5,7 +5,7 @@ package i18n
 
 const zhName = "简体中文"
 
-var zh = map[string]string{ //nolint:gosec // G101: translations, some of which mention tokens; no credential here
+var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of which mention tokens; no credential here
 	// Incident starts and resolved outcomes.
 	"Started episodes":                    "按开始时间查看故障",
 	"Started at or after (UTC)":           "起始时间（UTC，含）",
@@ -619,7 +619,8 @@ var zh = map[string]string{ //nolint:gosec // G101: translations, some of which 
 	"Maximum age":        "最长间隔",
 	"Description":        "说明",
 	"Probed by":          "检测方",
-	"Groups":             "分组",
+	"Groups":             "用户组",
+	"Target groups":      "分组",
 	"Targets":            "目标数",
 	"Prober":             "检测器",
 	"Items":              "条目",
@@ -1512,7 +1513,7 @@ var zh = map[string]string{ //nolint:gosec // G101: translations, some of which 
 	"Update profile":         "更新个人资料",
 	"Update system settings": "更新系统设置",
 	"Use credential":         "代发调用凭据",
-	"Vault":                  "凭据库",
+	"Vault":                  "密码库",
 	"Verify route, pinned host key and certificate authentication on a machine.": "校验目标机器的路由可达性、固定主机密钥与证书登录。",
 	"Verify service recovery": "服务恢复验证",
 	"VictoriaMetrics URL":     "VictoriaMetrics 地址",

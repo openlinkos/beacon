@@ -13,6 +13,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -566,6 +567,9 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, step api.S
 		return
 	}
 	_ = s.Store.Audit(store.AuditEntry{Time: s.now(), Actor: step.Account.Username, Via: "console", Action: "console_sign_in", Detail: step.Method + ", until " + cs.Expires.UTC().Format(time.RFC3339)})
+	if l, ok := i18n.Parse(step.Account.Language); ok { // the language the person chose, in this browser too
+		s.SetLanguage(w, l)
+	}
 	http.SetCookie(w, s.cookie(signInCookie, "", time.Time{}))
 	http.SetCookie(w, s.cookie(sessionCookie, id, cs.Expires))
 	if len(step.RecoveryCodes) > 0 {
