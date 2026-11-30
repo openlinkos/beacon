@@ -56,7 +56,7 @@ export type CapabilitiesData = {
     settings?: boolean
     status: boolean
     probe_now: boolean
-    team_credentials: boolean
+    vault: boolean
     share_links: boolean
     mcp_endpoint?: string
     openapi_url?: string
