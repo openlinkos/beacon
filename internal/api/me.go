@@ -36,14 +36,19 @@ const siteURL = "https://beacon.openlinkos.com/"
 
 // Me is the caller as GET /api/v1/me shows it.
 type Me struct {
-	Kind         string   `json:"kind"`                   // person, agent or token
-	Name         string   `json:"name"`                   // as the audit log names the caller
-	Username     string   `json:"username,omitempty"`     // the person; for an agent, the person it acts for
-	DisplayName  string   `json:"display_name,omitempty"` // the person's
-	Agent        string   `json:"agent,omitempty"`
-	Token        string   `json:"token,omitempty"` // the token the caller came with
-	Role         string   `json:"role,omitempty"`  // the person's role; for an agent, its owner's
-	Admin        bool     `json:"admin"`           // manages people and everyone's agents
+	Kind        string `json:"kind"`                   // person, agent or token
+	Name        string `json:"name"`                   // as the audit log names the caller
+	Username    string `json:"username,omitempty"`     // the person; for an agent, the person it acts for
+	DisplayName string `json:"display_name,omitempty"` // the person's
+	Agent       string `json:"agent,omitempty"`
+	Preset      string `json:"preset,omitempty"` // an agent's preset
+	Token       string `json:"token,omitempty"`  // the token the caller came with
+	// Credential is what the caller came with: a token, an OAuth sign-in (with its Client), or the
+	// console's session.
+	Credential   string   `json:"credential"`
+	Client       string   `json:"client,omitempty"`
+	Role         string   `json:"role,omitempty"` // the person's role; for an agent, its owner's
+	Admin        bool     `json:"admin"`          // manages people and everyone's agents
 	Scopes       []string `json:"scopes"`
 	MachineScope string   `json:"machine_scope"` // all, listed or none
 	bridge.MachineAccessView
@@ -66,13 +71,31 @@ type MeLinks struct {
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	acc, _ := s.Bridge.OwnAccount(p)
+	out := s.MeOf(p, s.callerLanguage(r, acc))
+	if cs, ok := sessionOf(r); ok {
+		out.CSRF, out.Expires = cs.CSRF, cs.Expires
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// MeOf is who p is, as GET /api/v1/me shows it, in lang; MCP's whoami gives the same view.
+func (s *Server) MeOf(p store.Principal, lang i18n.Lang) Me {
 	scopes := slices.Clone(p.Scopes)
 	if scopes == nil {
 		scopes = []string{}
 	}
-	out := Me{Kind: "token", Name: p.Name(), Username: p.User, Agent: p.Agent, Token: p.Token, Scopes: scopes,
+	out := Me{Kind: "token", Name: p.Name(), Username: p.User, Agent: p.Agent, Preset: p.Preset, Token: p.Token, Scopes: scopes, Client: p.Client,
 		Admin: p.Agent == "" && p.Has("accounts:write"), MachineScope: bridge.MachineScope(p.MachineAccess),
 		MachineAccessView: bridge.AccessView(p.MachineAccess), Features: s.features(), Version: buildinfo.Version, Expires: p.Expires}
+	switch {
+	case p.Grant != "":
+		out.Credential = "oauth"
+	case p.Token != "":
+		out.Credential = "token"
+	default:
+		out.Credential = "console"
+	}
 	switch {
 	case p.Agent != "":
 		out.Kind = "agent"
@@ -88,16 +111,18 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, p store.Principal) {
 			out.DisplayName = acc.DisplayName
 		}
 	}
-	lang := s.callerLanguage(r, acc)
-	out.Language = string(lang)
-	if cs, ok := sessionOf(r); ok {
-		out.CSRF, out.Expires = cs.CSRF, cs.Expires
+	if lang == "" {
+		lang = i18n.EN
+		if l, ok := i18n.Parse(acc.Language); ok {
+			lang = l
+		}
 	}
+	out.Language = string(lang)
 	out.Links = MeLinks{Docs: siteURL, API: DocsURL, OpenAPI: "/api/v1/openapi.yaml", MCP: s.mcpURL(), Repo: buildinfo.Repo}
 	if lang == i18n.ZH {
 		out.Links.Docs, out.Links.API = siteURL+"zh/", strings.Replace(DocsURL, siteURL, siteURL+"zh/", 1)
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out
 }
 
 // mcpURL is the MCP endpoint at Beacon's public address, or on this site when none is configured.

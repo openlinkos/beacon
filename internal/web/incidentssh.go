@@ -26,21 +26,10 @@ func incidentMachinePath(name, registration, ref string) string {
 	return href(machinePath(name), url.Values{"registration": {registration}, sshIncidentParam: {ref}}) + "#ssh-connect"
 }
 
+// incidentKeyReturn is where adding an SSH key on one's account goes back to: the incident, and the
+// machine whose connection was being set up.
 type incidentKeyReturn struct {
 	Ref, Machine, Registration string
-}
-
-// incidentKeyReturn keeps the incident when the machine or the person's access changes during setup.
-func (s *Server) incidentKeyReturn(v *viewer, q url.Values) incidentKeyReturn {
-	ref := q.Get(sshIncidentParam)
-	if !v.person() || !v.has("machines:ssh") || sshIncidentPath(ref) == "" {
-		return incidentKeyReturn{}
-	}
-	out := incidentKeyReturn{Ref: ref}
-	if machine, ok := s.Store.Machine(q.Get("ssh_machine")); ok && machine.Registration() == q.Get("registration") && v.Principal.Reaches(machine.Name) {
-		out.Machine, out.Registration = machine.Name, machine.Registration()
-	}
-	return out
 }
 
 func (p incidentKeyReturn) accountPath() string {

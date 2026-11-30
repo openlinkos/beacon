@@ -58,23 +58,9 @@ func TestIncidentFirstKeySetupKeepsMachineAndEpisode(t *testing.T) {
 	if code, body, _ := e.get(e.link(episode), ""); code != http.StatusOK || strings.Contains(body, "ssh-connect") {
 		t.Fatalf("anonymous alert received the personal SSH hand-off: %d", code)
 	}
-	assertLink(oncall.get(request(account)), ssh)
-	fields := url.Values{"incident": {ref}, "ssh_machine": {m.Name}, "registration": {registration}, "key": {"invalid"}}
-	retry := oncall.post("/console/account/keys", fields)
-	u, err := url.Parse(retry.header.Get("Location"))
-	if err != nil || retry.code != http.StatusSeeOther || u.Query().Get("error") != "bad_key" || u.Query().Get("registration") != registration ||
-		u.Query().Get("incident") != ref || u.Fragment != "ssh-keys" {
-		t.Fatalf("retry lost its context: %d, %q", retry.code, retry.header.Get("Location"))
+	if _, err := e.b.AddSSHKey(context.Background(), bridge.Actor{Name: "first-duty", Via: "console", Key: "user:first-duty"}, "", lockPubKey(t), ""); err != nil {
+		t.Fatal(err)
 	}
-	assertLink(oncall.get(u.RequestURI()), ssh)
-	fields.Set("key", lockPubKey(t))
-	added := oncall.post("/console/account/keys", fields)
-	u, err = url.Parse(added.header.Get("Location"))
-	if err != nil || added.code != http.StatusSeeOther || u.Query().Get("done") != "key_added" || u.Query().Get("registration") != registration ||
-		u.Query().Get("incident") != ref || u.Fragment != "ssh-keys" {
-		t.Fatalf("adding a key lost its context: %d, %q", added.code, added.header.Get("Location"))
-	}
-	assertLink(oncall.get(u.RequestURI()), ssh)
 
 	hook := alertmanager.Webhook{GroupKey: groupKey, Status: "resolved", CommonLabels: g.Labels}
 	e.now = e.now.Add(time.Minute)
@@ -98,18 +84,12 @@ func TestIncidentFirstKeySetupKeepsMachineAndEpisode(t *testing.T) {
 	if err := e.st.PutMachine(m); err != nil {
 		t.Fatal(err)
 	}
-	assertLink(oncall.get(request(account)), episode)
-	if page := oncall.get(request(account)); strings.Contains(page.body, "Back to SSH setup for") ||
-		strings.Contains(page.body, "ssh_machine") {
-		t.Fatal("key setup offered to connect to a replacement machine")
-	}
 	if page := oncall.get(request(ssh)); page.code != http.StatusNotFound {
 		t.Fatalf("pinned machine link opened a new registration: %d", page.code)
 	}
 	for _, ref := range []string{"https://other.example/ssh", "//other.example", g.ID + ".invalid"} {
-		failed := oncall.post("/console/account/keys", url.Values{"incident": {ref}, "ssh_machine": {m.Name}, "key": {"invalid"}})
-		if failed.code != http.StatusSeeOther || failed.header.Get("Location") != "/console/account?error=bad_key" {
-			t.Fatalf("the key form accepted an invalid return reference %q", ref)
+		if sshIncidentPath(ref) != "" {
+			t.Fatalf("an invalid return reference %q", ref)
 		}
 	}
 }

@@ -1,14 +1,14 @@
 package web
 
 import (
-	"html"
+	"context"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -28,18 +28,7 @@ func TestResetSaysWhatEndsAndOffersTheTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := alice.post("/console/people/bob/reset", nil)
-	if r.code != http.StatusCreated || !strings.Contains(r.body, "the OAuth sign-ins of their agents end then") || !strings.Contains(r.body, "codex") {
-		t.Fatalf("the reset link's page: %d %s", r.code, r.body)
-	}
-	reset := shownLink(t, r.body)
-	people := alice.get("/console/people")
-	if !strings.Contains(people.body, "Password reset links not yet used") || !strings.Contains(people.body, `action="/console/people/links/`) {
-		t.Fatalf("the People page lists no reset link: %s", people.body)
-	}
-	if strings.Contains(people.body, "code=") {
-		t.Error("the People page shows a link's code")
-	}
+	reset := e.aliceLink("", "bob")
 
 	b := e.browser()
 	page := b.get(reset)
@@ -54,15 +43,10 @@ func TestResetSaysWhatEndsAndOffersTheTokens(t *testing.T) {
 		t.Error("the agent's token outlives a reset that revokes it")
 	}
 
-	// withdrawn from the People page: it stops at once
-	r = alice.post("/console/people/bob/reset", nil)
-	reset = shownLink(t, r.body)
-	m := regexp.MustCompile(`action="(/console/people/links/[^"]+/withdraw)"`).FindStringSubmatch(alice.get("/console/people").body)
-	if m == nil {
-		t.Fatal("no withdraw action")
-	}
-	if a := alice.post(html.UnescapeString(m[1]), nil); !strings.Contains(a.header.Get("Location"), "link_withdrawn") {
-		t.Fatalf("withdraw: %d %q", a.code, a.header.Get("Location"))
+	// withdrawn: it stops at once
+	reset = e.aliceLink("", "bob")
+	if _, err := e.b.WithdrawResetLinks(context.Background(), bridge.Actor{Name: "alice", Via: "console", Key: "user:alice"}, "bob"); err != nil {
+		t.Fatal(err)
 	}
 	if p := e.browser().get(reset); !strings.Contains(p.body, "used already, or it is wrong") {
 		t.Errorf("a withdrawn reset link: %s", p.body)

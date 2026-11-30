@@ -63,7 +63,7 @@ func TestGrantsNeedTheirRecord(t *testing.T) {
 	if a, _ := e.Store.Agent("codex"); len(a.SSHKeys) != 0 {
 		t.Errorf("the key stayed: %+v", a.SSHKeys)
 	}
-	code, out = c.do("POST", "/api/v1/token/renew", renewing, "")
+	code, out = c.do("POST", "/api/v1/tokens/renewing/renew", renewing, "")
 	if code != 503 || out["code"] != "audit.not_recorded" {
 		t.Errorf("a renewal without its record: %d %v", code, out)
 	}

@@ -156,7 +156,6 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Mode":                          "方式",
 	"Use without seeing":            "使用但看不到",
 	"Read the secrets":              "读取密钥",
-	"{count} days":                  "{count} 天",
 	"Give access":                   "授权",
 	"Send":                          "Send",
 	"Generator":                     "生成器",
@@ -299,8 +298,6 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 
 	"Login":                 "登录信息",
 	"Card":                  "银行卡",
-	"Identity":              "身份信息",
-	"SSH key":               "SSH 密钥",
 	"API credential":        "API 凭据",
 	"View, without secrets": "查看，不含密钥",
 
@@ -309,7 +306,6 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Secrets need a recent sign-in. Enter your password to keep going for 15 minutes.": "查看密钥需要最近登录过。输入密码后 15 分钟内无需再输入。",
 
 	"Enter your password": "输入你的密码",
-	"Continue":            "继续",
 	"Weak":                "弱",
 	"Fair":                "一般",
 	"Strong":              "强",
@@ -356,7 +352,6 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 
 	"At least 8 characters; needed to import the file.": "至少 8 个字符；导入文件时需要它。",
 	"Export password again":                             "再次输入导出密码",
-	"Your password":                                     "你的密码",
 	"An export always asks for it.":                     "每次导出都需要输入。",
 	"Nothing to do.":                                    "没有需要处理的。",
 

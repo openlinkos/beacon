@@ -20,7 +20,7 @@ func TestAccountRoutesRejectAgentAdministrator(t *testing.T) {
 	}
 	for _, req := range []struct{ Method, Path, Body string }{
 		{http.MethodGet, "/api/v1/users", ""},
-		{http.MethodPost, "/api/v1/users/invitations", `{"role":"viewer"}`},
+		{http.MethodPost, "/api/v1/invitations", `{"role":"viewer"}`},
 		{http.MethodPatch, "/api/v1/users/alice", `{"display_name":"New name"}`},
 		{http.MethodPost, "/api/v1/users/alice/reset", ""},
 	} {
