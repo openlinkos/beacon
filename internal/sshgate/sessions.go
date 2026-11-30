@@ -36,10 +36,12 @@ type Transcript struct {
 	textTruncated bool
 }
 
-// SessionView is a session as the API and MCP list it: its record and the link to its page.
+// SessionView is a session as the API and MCP list it: its record, the link to its page, and whether it
+// is open now.
 type SessionView struct {
 	store.SessionRecord
 	Page string `json:"page,omitempty"`
+	Live bool   `json:"live"`
 }
 
 // page is the signed link to a session's page; "" without a public URL.
@@ -72,6 +74,11 @@ type SessionFilter struct {
 	Machine string
 	Agent   string
 	Limit   int
+	// State is live (open now) or ended; Kind exec, shell, sftp, forward, file…; Risk high; From and To
+	// bound when it started; Before is a session ID to list from (the next page).
+	State, Kind, Risk string
+	From, To          time.Time
+	Before            string
 }
 
 // Sessions lists sessions for a trusted caller, newest first.
@@ -96,12 +103,17 @@ func (g *Gate) sessionViews(f SessionFilter, access *store.SessionAccess) []Sess
 		f.Limit = 50
 	}
 	rs := g.d.Store.Sessions(min(f.Limit, 1000), func(r store.SessionRecord) bool {
+		live := g.Live(r.ID)
 		return (f.Machine == "" || r.Machine == f.Machine) && (f.Agent == "" || RanBy(r.Agent, f.Agent)) &&
+			(f.Kind == "" || r.Kind == f.Kind) && (f.Risk == "" || r.Risk == f.Risk) &&
+			(f.State == "" || f.State == "live" && live || f.State == "ended" && !live) &&
+			(f.From.IsZero() || !r.Started.Before(f.From)) && (f.To.IsZero() || r.Started.Before(f.To)) &&
+			(f.Before == "" || r.ID < f.Before) &&
 			(access == nil || access.Visible(r))
 	})
 	out := make([]SessionView, 0, len(rs))
 	for _, r := range rs {
-		view := SessionView{SessionRecord: r}
+		view := SessionView{SessionRecord: r, Live: g.Live(r.ID)}
 		switch {
 		case access == nil:
 			view.Page = g.page(r.ID)

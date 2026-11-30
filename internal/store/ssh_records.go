@@ -83,7 +83,17 @@ func (f RecordFilter) events() events.Filter {
 
 // CommandRecords returns the command records matching f, newest first, and how many match in all.
 func (s *Store) CommandRecords(f RecordFilter) ([]CommandRecord, int, error) {
-	got, total, err := s.cmds.Query(f.events())
+	return s.CommandRecordsOn(f, nil)
+}
+
+// CommandRecordsOn is CommandRecords on the machines named only (nil: any machine).
+func (s *Store) CommandRecordsOn(f RecordFilter, machines []string) ([]CommandRecord, int, error) {
+	if machines != nil && len(machines) == 0 {
+		return []CommandRecord{}, 0, nil
+	}
+	ef := f.events()
+	ef.Objects = machines
+	got, total, err := s.cmds.Query(ef)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -154,7 +164,17 @@ func (s *Store) RecordTransfer(r TransferRecord) error {
 // TransferRecords returns the file transfers matching f (Kind is the operation, Risk the result),
 // newest first, and how many match in all.
 func (s *Store) TransferRecords(f RecordFilter) ([]TransferRecord, int, error) {
-	got, total, err := s.moves.Query(f.events())
+	return s.TransferRecordsOn(f, nil)
+}
+
+// TransferRecordsOn is TransferRecords on the machines named only (nil: any machine).
+func (s *Store) TransferRecordsOn(f RecordFilter, machines []string) ([]TransferRecord, int, error) {
+	if machines != nil && len(machines) == 0 {
+		return []TransferRecord{}, 0, nil
+	}
+	ef := f.events()
+	ef.Objects = machines
+	got, total, err := s.moves.Query(ef)
 	if err != nil {
 		return nil, 0, err
 	}

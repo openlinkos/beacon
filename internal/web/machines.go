@@ -452,7 +452,7 @@ func (s *Server) machineErr(w http.ResponseWriter, r *http.Request, path string,
 
 // dialSetup is what a machine Beacon dials needs, as root, before agents use it.
 func dialSetup(ca, user string) string {
-	return fmt.Sprintf("echo '%s' > /etc/ssh/beacon_ca.pub\n", ca) + sshgate.TrustOneAccount(user, ">") +
+	return fmt.Sprintf("echo '%s' > /etc/ssh/beacon_ca.pub\n", ca) + sshgate.TrustAccounts([]string{user}, ">") +
 		fmt.Sprintf("id %s >/dev/null 2>&1 || useradd -m -s /bin/bash -p '*' %s\n"+
 			"systemctl reload ssh\n", user, user)
 }

@@ -65,7 +65,9 @@ components:
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             credential.denied, credential.upstream, credential.unavailable, credential.anchor_pending,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
-            share.not_found, share.unavailable]
+            share.not_found, share.unavailable,
+            access.denied, command.blocked, rule.not_found, rule.changed, rule.direct, group.not_found, subject.not_found,
+            session.not_live, session.terminate_forbidden, session.terminated, job.not_found, records.unavailable]
         docs:
           type: string
           format: uri
@@ -489,9 +491,23 @@ components:
     Machine:
       type: object
       properties:
-        name: {type: string, description: The machine's host name; also the user name agents give the SSH channel}
+        name: {type: string, description: "The machine's host name; also the user name agents give the SSH channel (MACHINE, or ACCOUNT@MACHINE)"}
         address: {type: string, description: "host:port Beacon connects to, or connector for a machine behind NAT that connects out to the channel itself"}
-        user: {type: string, description: The account on the machine}
+        user: {type: string, description: The default account on the machine}
+        accounts: {type: array, items: {$ref: "#/components/schemas/MachineAccount"}, description: "The accounts the machine accepts Beacon's certificates for, the default first"}
+        platform: {type: string, enum: [linux, other]}
+        labels: {type: object, additionalProperties: {type: string}}
+        groups: {type: array, items: {type: string}, description: IDs of the machine groups it sits in}
+        access: {type: array, items: {$ref: "#/components/schemas/AccountGrant"}, description: What the caller may do there, account by account}
+        last_session:
+          type: object
+          description: The latest session on it the caller may see (in lists and on GET /machines/{name})
+          properties:
+            id: {type: string}
+            started: {type: string, format: date-time}
+            actor: {type: string}
+            kind: {type: string}
+            live: {type: boolean}
         metadata_version: {type: integer, description: Current settings version (0 for an unversioned machine)}
         registration: {type: string, description: Current enrolment for a response-machine assignment. Returned when the caller can change the designation and reach this machine.}
         host_key_fingerprint: {type: string, description: "SHA256 fingerprint of the host key pinned when the machine was added; empty for a connector machine whose key is learned when it first connects"}
@@ -499,7 +515,7 @@ components:
         note: {type: string}
         added: {type: string, format: date-time}
         added_by: {type: string}
-        reachable: {type: boolean, description: Whether the caller's token reaches it}
+        reachable: {type: boolean, description: Whether the caller may do anything there through the channel}
         connector: {type: boolean, description: The machine connects out to the channel (ssh -R) rather than being dialled; only on such machines}
         connected: {type: boolean, description: Whether the connector is connected right now; only on connector machines}
         connected_since: {type: string, format: date-time}
@@ -527,6 +543,204 @@ components:
                   user: {type: string}
                   critical: {type: boolean}
                   note: {type: string}
+                  accounts: {type: array, items: {$ref: "#/components/schemas/MachineAccount"}}
+                  platform: {type: string}
+                  labels: {type: object, additionalProperties: {type: string}}
+                  groups: {type: array, items: {type: string}}
+    MachineAccount:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, description: The login name}
+        note: {type: string, description: What it may do there}
+    AccountGrant:
+      type: object
+      required: [account, actions]
+      properties:
+        account: {type: string}
+        actions: {type: array, items: {$ref: "#/components/schemas/Action"}}
+    Action:
+      type: string
+      enum: [shell, exec, upload, download, forward]
+      description: "shell: an interactive shell; exec: a command (run_command, jobs, ssh host command); upload and download: files (SFTP, scp, rsync, write_file, read_file; edit_file takes both); forward: ssh -L"
+    Subject:
+      type: object
+      required: [kind]
+      properties:
+        kind: {type: string, enum: [person, group, everyone, agent, token]}
+        name: {type: string, description: "The person's username, the group's, the agent's or the token's name; none for everyone"}
+    MachineSelector:
+      type: object
+      properties:
+        all: {type: boolean, description: Every machine that is not critical, machines added later included}
+        names: {type: array, items: {type: string}, description: Machines by name; the only way a rule selects a critical machine}
+        groups: {type: array, items: {type: string}, description: Machine group IDs; a group selects the groups under it too}
+        labels:
+          type: array
+          items:
+            type: object
+            required: [key]
+            properties:
+              key: {type: string}
+              value: {type: string, description: "None: any value"}
+    MachineGroup:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        parent: {type: string, description: "The group it sits under; none at the top"}
+        note: {type: string}
+        path: {type: string, description: "Its names from the top: Production / Databases"}
+        machines: {type: integer, description: Machines directly in it}
+        created: {type: string, format: date-time}
+        created_by: {type: string}
+    AccessRule:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        description: {type: string}
+        subjects: {type: array, items: {$ref: "#/components/schemas/Subject"}}
+        machines: {$ref: "#/components/schemas/MachineSelector"}
+        accounts: {type: array, items: {type: string}, description: "None: every account of the machines selected"}
+        actions: {type: array, items: {$ref: "#/components/schemas/Action"}}
+        valid_from: {type: string, format: date-time}
+        valid_until: {type: string, format: date-time}
+        enabled: {type: boolean}
+        state: {type: string, enum: [active, scheduled, expired, disabled]}
+        direct: {type: boolean, description: "A subject's own machine access (origin): changed through the agent, the token or the person, never here"}
+        origin: {type: string}
+        machine_until: {type: object, additionalProperties: {type: string, format: date-time}, description: When access to a named machine ends (a critical machine named for an agent or a token)}
+        version: {type: integer}
+        created: {type: string, format: date-time}
+        created_by: {type: string}
+        updated: {type: string, format: date-time}
+        updated_by: {type: string}
+    AccessRuleInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {type: string}
+        description: {type: string}
+        subjects: {type: array, items: {$ref: "#/components/schemas/Subject"}}
+        machines: {$ref: "#/components/schemas/MachineSelector"}
+        accounts: {type: array, items: {type: string}}
+        actions: {type: array, items: {$ref: "#/components/schemas/Action"}}
+        valid_from: {type: string, description: "RFC 3339, or an empty string for none"}
+        valid_until: {type: string, description: "RFC 3339, or an empty string for none"}
+        enabled: {type: boolean}
+        if_version: {type: integer, description: Refuse the change if the rule's version has changed (rule.changed)}
+    CommandRule:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        description: {type: string}
+        pattern: {type: string, description: A regular expression (RE2) matched against the command line}
+        action: {type: string, enum: [block, alert, allow]}
+        priority: {type: integer, description: Lowest first; the first rule that applies decides}
+        subjects: {type: array, items: {$ref: "#/components/schemas/Subject"}, description: "None: everyone, agents and tokens included; a person's rules apply to their agents too"}
+        machines: {$ref: "#/components/schemas/MachineSelector"}
+        message: {type: string, description: What whoever is refused reads}
+        disabled: {type: boolean}
+        version: {type: integer}
+        created: {type: string, format: date-time}
+        created_by: {type: string}
+        updated: {type: string, format: date-time}
+        updated_by: {type: string}
+    CommandRuleInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {type: string}
+        description: {type: string}
+        pattern: {type: string}
+        action: {type: string, enum: [block, alert, allow]}
+        priority: {type: integer, minimum: 0, maximum: 10000}
+        subjects: {type: array, items: {$ref: "#/components/schemas/Subject"}}
+        machines: {$ref: "#/components/schemas/MachineSelector"}
+        message: {type: string}
+        enabled: {type: boolean}
+        if_version: {type: integer}
+    Reach:
+      type: object
+      properties:
+        machine: {type: string}
+        critical: {type: boolean}
+        access: {type: array, items: {$ref: "#/components/schemas/AccountGrant"}}
+        rules: {type: array, items: {type: string}, description: The rules of the subject's own that give it (an agent's, not its owner's)}
+    CommandRecord:
+      type: object
+      properties:
+        seq: {type: integer}
+        time: {type: string, format: date-time}
+        session: {type: string}
+        offset: {type: number, description: Seconds into the session's recording where it starts}
+        actor: {type: string, description: "person, person / agent, or a token's name"}
+        person: {type: string}
+        agent: {type: string}
+        principal: {type: string}
+        via: {type: string}
+        kind: {type: string, enum: [shell, exec, job]}
+        machine: {type: string}
+        account: {type: string}
+        command: {type: string}
+        exit: {type: integer}
+        duration_ms: {type: integer}
+        risk: {type: string, enum: [high, blocked]}
+        rule: {type: string, description: The command rule that flagged or refused it}
+    TransferRecord:
+      type: object
+      properties:
+        seq: {type: integer}
+        time: {type: string, format: date-time}
+        session: {type: string}
+        actor: {type: string}
+        person: {type: string}
+        agent: {type: string}
+        principal: {type: string}
+        via: {type: string}
+        machine: {type: string}
+        account: {type: string}
+        operation: {type: string, enum: [upload, download, remove, rename, mkdir, rmdir]}
+        path: {type: string}
+        to: {type: string, description: A rename's new path}
+        size: {type: integer, description: Bytes moved, as far as they went}
+        result: {type: string, enum: [ok, failed, denied]}
+        error: {type: string}
+        protocol: {type: string, enum: [sftp, scp, rsync, tool]}
+    Job:
+      type: object
+      properties:
+        id: {type: string}
+        command: {type: string}
+        cwd: {type: string}
+        timeout: {type: integer, description: Seconds each machine's run may take}
+        actor: {type: string}
+        principal: {type: string}
+        via: {type: string}
+        background: {type: boolean}
+        state: {type: string, enum: [running, done, stopped, interrupted]}
+        created: {type: string, format: date-time}
+        ended: {type: string, format: date-time}
+        stopped_by: {type: string}
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              machine: {type: string}
+              account: {type: string}
+              state: {type: string, enum: [pending, running, ok, failed, timed_out, refused, stopped, interrupted]}
+              exit_code: {type: integer}
+              session: {type: string}
+              started: {type: string, format: date-time}
+              ended: {type: string, format: date-time}
+              duration_ms: {type: integer}
+              output: {type: string, description: "What it printed, stdout and stderr as they came, the latest 64 KiB; left out of lists"}
+              truncated: {type: boolean, description: Earlier output was cut; the session's transcript keeps it}
+              error: {type: string}
+              code: {type: string, description: "The stable error code of a refused run"}
     Machines:
       type: object
       properties:
@@ -550,6 +764,7 @@ components:
       type: object
       properties:
         machine: {type: string}
+        account: {type: string}
         exit_code: {type: integer, description: -1 when the command timed out}
         stdout: {type: string, description: Plain text, terminal codes removed; long output keeps its start and end}
         stderr: {type: string}
@@ -636,7 +851,13 @@ components:
         recording: {type: string}
         recording_state: {$ref: "#/components/schemas/SessionEvidenceState"}
         transcript_state: {$ref: "#/components/schemas/SessionEvidenceState"}
-        stopped: {type: string, enum: [recording_limit, recording_failed], description: "Beacon closed the session itself: recording_limit when its recording reached its 16 MiB limit (of the bytes that passed), recording_failed when its recording could not be written"}
+        stopped: {type: string, enum: [recording_limit, recording_failed, terminated, blocked], description: "Beacon closed the session itself: recording_limit when its recording reached its 16 MiB limit (of the bytes that passed), recording_failed when its recording could not be written, terminated when a person ended it"}
+        stopped_by: {type: string}
+        stop_reason: {type: string}
+        account: {type: string, description: The machine's account it signed in as}
+        job: {type: string, description: The job it ran for}
+        risk: {type: string, enum: [high], description: A command rule flagged one of its commands}
+        live: {type: boolean, description: Open now}
         page: {type: string, format: uri, description: "Sign in to the console to open this session and its replay. Provided when public_url is configured and the caller may read the session."}
     Transcript:
       allOf:
@@ -657,6 +878,8 @@ components:
                 type: object
                 properties:
                   command: {type: string}
+                  offset: {type: number, description: Seconds into the recording where it starts}
+                  risk: {type: string, enum: [high]}
                   inputs: {type: array, items: {type: string}, description: Lines typed into the program while it ran}
                   output: {type: string}
                   exit: {type: integer}
@@ -1835,6 +2058,11 @@ paths:
       tags: [Machines & SSH]
       summary: Machines, and an ssh configuration for the ones the caller reaches
       description: "Scope: status:read or machines:ssh"
+      parameters:
+        - {name: group, in: query, schema: {type: string}, description: A machine group's ID; the groups under it count}
+        - {name: label, in: query, schema: {type: string}, description: "KEY or KEY=VALUE"}
+        - {name: state, in: query, schema: {type: string, enum: [connected, disconnected, core, reachable]}}
+        - {name: q, in: query, schema: {type: string}, description: A part of the name, address or note}
       responses:
         "200":
           description: Machines by name
@@ -1863,6 +2091,10 @@ paths:
                 replace: {type: boolean, description: Pin the host key again (and, for a connector machine, change its keys)}
                 connector_key: {type: string, description: "Connector machines: the public key the machine signs in with (an authorized_keys line); it may be set later with PUT /machines/{name}/connector"}
                 host_key: {type: string, description: "Connector machines: the machine's sshd host key (its /etc/ssh/ssh_host_ed25519_key.pub); left out, Beacon learns it when the connector first connects"}
+                accounts: {type: array, items: {$ref: "#/components/schemas/MachineAccount"}, description: "The accounts; the first is the default unless user names another. An account other than beacon takes a person, root beacon on the host"}
+                platform: {type: string, enum: [linux, other]}
+                labels: {type: object, additionalProperties: {type: string}}
+                groups: {type: array, items: {type: string}}
       responses:
         "201":
           description: The machine, the line for its TrustedUserCAKeys file and, for a connector machine, its setup
@@ -1873,6 +2105,7 @@ paths:
                 properties:
                   machine: {$ref: "#/components/schemas/Machine"}
                   trusted_user_ca_key: {type: string}
+                  setup: {type: string, description: "What to run on a machine Beacon dials, as root: the CA, trusted for its accounts alone, and the accounts"}
                   connector:
                     type: object
                     description: What a machine behind NAT needs on its side; only for connector machines
@@ -1884,9 +2117,30 @@ paths:
                       host_key_pending: {type: boolean, description: The host key is not pinned yet; it is learned when the connector first connects}
         default: {$ref: "#/components/responses/Error"}
   /machines/{name}:
+    get:
+      tags: [Machines & SSH]
+      summary: A machine, how the caller connects to it, and what it needs to trust Beacon
+      description: "Scope: status:read or machines:ssh. setup and connector are given to credentials with machines:write."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The machine
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  machine: {$ref: "#/components/schemas/Machine"}
+                  ssh_config: {type: string, description: The caller's Host block for its own ssh, when it reaches the machine}
+                  known_hosts: {type: string}
+                  setup: {type: string}
+                  connector: {type: object, description: "A machine behind NAT: its setup, as POST /machines answers it"}
+                  group_paths: {type: object, additionalProperties: {type: string}, description: Each of its groups' path}
+        default: {$ref: "#/components/responses/Error"}
     patch:
       tags: [Machines & SSH]
-      summary: Change a machine's note, whether it is critical, and the account on it
+      summary: Change a machine's note, whether it is critical, its accounts, platform, labels and groups
       description: "Scope: machines:write, with access to all machines. A critical machine, or a change of the critical flag, needs an owner; a change of user a person, and root beacon on the host (machine.forbidden). The host key and the address stay. A field left out stays as it is."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -1900,7 +2154,11 @@ paths:
               properties:
                 note: {type: string}
                 critical: {type: boolean}
-                user: {type: string, description: The account on the machine}
+                user: {type: string, description: The default account; a new one takes the old default's place}
+                accounts: {type: array, items: {$ref: "#/components/schemas/MachineAccount"}, description: "Every account, replacing the list; a change of accounts takes a person, root beacon on the host. What was open as an account taken away closes"}
+                platform: {type: string, enum: [linux, other]}
+                labels: {type: object, additionalProperties: {type: string}, description: Every label, replacing them}
+                groups: {type: array, items: {type: string}, description: Every group, replacing them}
                 if_version: {type: integer, minimum: 0, description: Refuse the edit if the current metadata version has changed}
       responses:
         "200":
@@ -1922,7 +2180,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: List metadata revisions for the current registration
-      description: "Scope: status:read or machines:ssh. Only the account, critical flag and note are recorded."
+      description: "Scope: status:read or machines:ssh. The accounts, critical flag, note, platform, labels and groups are recorded."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: before, in: query, schema: {type: integer, minimum: 0}, description: Return versions older than this one}
@@ -1963,7 +2221,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Run a command on a machine
-      description: "Scope: machines:ssh. Runs as the machine's user, in sh without a terminal. Beacon returns ssh.evidence_unavailable if it cannot start the required session record or, having stopped the command, cannot write it; and ssh.recording_limit, having stopped the command, when its recording reached its 16 MiB limit."
+      description: "Scope: machines:ssh, and an access rule that allows exec there as the account. Runs as the account (none: the default one the rules allow), in sh without a terminal. A command rule may refuse it (command.blocked) or flag it high risk. Beacon returns ssh.evidence_unavailable if it cannot start the required session record or, having stopped the command, cannot write it; and ssh.recording_limit, having stopped the command, when its recording reached its 16 MiB limit."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -1979,6 +2237,7 @@ paths:
                 cwd: {type: string}
                 stdin: {type: string}
                 timeout: {type: integer, description: Seconds, default 120, at most 600}
+                account: {type: string, description: "The machine's account to run as"}
       responses:
         "200":
           description: What the command did
@@ -2099,8 +2358,14 @@ paths:
       summary: Sessions on machines, newest first
       description: "Scope: status:read or machines:ssh. Machine restrictions apply before the limit. A credential with status:read alone sees session metadata on the machines it may see."
       parameters:
+        - {name: state, in: query, schema: {type: string, enum: [live, ended]}}
         - {name: machine, in: query, schema: {type: string}}
-        - {name: agent, in: query, schema: {type: string}}
+        - {name: actor, in: query, schema: {type: string}, description: "Who ran them: person / agent, the agent, the person or a token's name (agent= is the same)"}
+        - {name: kind, in: query, schema: {type: string}}
+        - {name: risk, in: query, schema: {type: string, enum: [high]}}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: before, in: query, schema: {type: string}, description: "A session ID: list those that started before it (next)"}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 50}}
       responses:
         "200":
@@ -2111,6 +2376,7 @@ paths:
                 type: object
                 properties:
                   sessions: {type: array, items: {$ref: "#/components/schemas/Session"}}
+                  next: {type: string, description: "The before of the next page; empty on the last"}
         default: {$ref: "#/components/responses/Error"}
   /sessions/{id}:
     get:
@@ -2138,6 +2404,540 @@ paths:
           description: asciicast v3
           content:
             application/x-asciicast: {}
+        default: {$ref: "#/components/responses/Error"}
+  /sessions/{id}/commands:
+    get:
+      tags: [Machines & SSH]
+      summary: A session's commands, each with where it starts in the recording
+      description: "Scope: sessions:read or machines:ssh. A shell's from its shell integration (or the lines typed, without it), a command's own."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Commands
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  commands:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        command: {type: string}
+                        offset: {type: number}
+                        exit: {type: integer}
+                        started: {type: string, format: date-time}
+                        ms: {type: integer}
+                        risk: {type: string}
+        default: {$ref: "#/components/responses/Error"}
+  /sessions/{id}/transfers:
+    get:
+      tags: [Machines & SSH]
+      summary: A session's file transfers
+      description: "Scope: sessions:read or machines:ssh"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: File transfers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  transfers: {type: array, items: {$ref: "#/components/schemas/TransferRecord"}}
+        default: {$ref: "#/components/responses/Error"}
+  /sessions/{id}/terminate:
+    post:
+      tags: [Machines & SSH]
+      summary: End a live session now, with a reason
+      description: "Scope: machines:write or machines:ssh: a person with machines:write who may see the session, or the session's own principal (session.terminate_forbidden otherwise). What it runs on the machine is closed; its record, the audit log (ssh_terminate) and the chat say who ended it and why. A session that has ended gets session.not_live."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: {type: string, description: One line, at most 300 characters}
+      responses:
+        "200":
+          description: Ended
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: {type: string}
+                  terminated: {type: boolean}
+        default: {$ref: "#/components/responses/Error"}
+  /sessions/{id}/live:
+    get:
+      tags: [Machines & SSH]
+      summary: Watch a live session (WebSocket)
+      description: |
+        Scope: sessions:read or machines:ssh, and the session visible in detail. Same-origin only. Upgrades to
+        a WebSocket on which the server sends JSON text messages: first
+        `{"type":"header","session":{…Session},"cols":120,"rows":40}`, then the output so far (up to 256 KiB)
+        and each event as it comes: `{"type":"o","t":12.345,"data":"…"}` (output; t is seconds since the
+        session started, as in its recording), `{"type":"r","t":…,"data":"132x43"}` (resize),
+        `{"type":"m","t":…,"data":"systemctl status nginx"}` (a command starts), `{"type":"x","t":…,"data":"0"}`
+        (exit status), and `{"type":"end"}` when the session ends. What is typed is not sent. The client sends
+        nothing; closing the socket stops watching. A session that is not open gets session.not_live.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "101": {description: Switching protocols}
+        default: {$ref: "#/components/responses/Error"}
+  /commands:
+    get:
+      tags: [Machines & SSH]
+      summary: Command records across sessions, newest first
+      description: "Scope: sessions:read or machines:ssh. Every command run on a machine: a shell's (as its integration reports them, or as typed), a command's, a job's; on the machines the caller covers (an owner: all, those of removed machines included)."
+      parameters:
+        - {name: person, in: query, schema: {type: string}, description: A person and their agents}
+        - {name: actor, in: query, schema: {type: string}, description: "Exactly who: person, person / agent, a token's name"}
+        - {name: machine, in: query, schema: {type: string}}
+        - {name: kind, in: query, schema: {type: string, enum: [shell, exec, job]}}
+        - {name: risk, in: query, schema: {type: string, enum: [high, blocked]}}
+        - {name: q, in: query, schema: {type: string}, description: A part of the command}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 50}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+      responses:
+        "200":
+          description: Command records
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  commands: {type: array, items: {$ref: "#/components/schemas/CommandRecord"}}
+                  total: {type: integer}
+        default: {$ref: "#/components/responses/Error"}
+  /file-transfers:
+    get:
+      tags: [Machines & SSH]
+      summary: Files moved to and from machines, newest first
+      description: "Scope: sessions:read or machines:ssh. SFTP operations one by one, scp and rsync copies, and the file tools; on the machines the caller covers."
+      parameters:
+        - {name: person, in: query, schema: {type: string}}
+        - {name: actor, in: query, schema: {type: string}}
+        - {name: machine, in: query, schema: {type: string}}
+        - {name: operation, in: query, schema: {type: string, enum: [upload, download, remove, rename, mkdir, rmdir]}}
+        - {name: result, in: query, schema: {type: string, enum: [ok, failed, denied]}}
+        - {name: q, in: query, schema: {type: string}, description: A part of the path}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 50}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+      responses:
+        "200":
+          description: File transfers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  transfers: {type: array, items: {$ref: "#/components/schemas/TransferRecord"}}
+                  total: {type: integer}
+        default: {$ref: "#/components/responses/Error"}
+  /jobs:
+    get:
+      tags: [Machines & SSH]
+      summary: Jobs, newest first
+      description: "Scope: sessions:read or machines:ssh. The caller's own, and those whose machines' sessions it may see. Lists leave each machine's output out."
+      parameters:
+        - {name: state, in: query, schema: {type: string, enum: [running, done, stopped, interrupted]}}
+        - {name: actor, in: query, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 50}}
+      responses:
+        "200":
+          description: Jobs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jobs: {type: array, items: {$ref: "#/components/schemas/Job"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Machines & SSH]
+      summary: Run a command on several machines
+      description: "Scope: machines:ssh. Runs on the machines named and on those in the groups that the caller reaches (at most 100), ten at a time, each a recorded session checked as run_command is: a machine it may not run on is refused, with its code, and the others go on. Answers at once; follow it with GET /jobs/{id}."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [command]
+              properties:
+                command: {type: string}
+                machines: {type: array, items: {type: string}}
+                groups: {type: array, items: {type: string}}
+                account: {type: string}
+                cwd: {type: string}
+                timeout: {type: integer, minimum: 1, maximum: 600, default: 120, description: Seconds each machine's run may take}
+      responses:
+        "202":
+          description: The job as it starts
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Job"}
+        default: {$ref: "#/components/responses/Error"}
+  /jobs/{id}:
+    get:
+      tags: [Machines & SSH]
+      summary: A job, with each machine's output so far
+      description: "Scope: sessions:read or machines:ssh"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The job
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Job"}
+        default: {$ref: "#/components/responses/Error"}
+  /jobs/{id}/stop:
+    post:
+      tags: [Machines & SSH]
+      summary: Stop a running job
+      description: "Scope: machines:ssh or machines:write: whoever started it, or a person with machines:write who may see it. What still runs is killed; what has not started does not."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The job as it stopped
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Job"}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/{name}/access:
+    get:
+      tags: [Machines & SSH]
+      summary: Who reaches a machine, as which accounts, to do what, through which rules
+      description: "Scope: status:read or machines:ssh, and a person or machines:write"
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Who reaches it
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  machine: {type: string}
+                  reachers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        subject: {type: string, description: "user:NAME, agent:NAME or token:NAME"}
+                        name: {type: string}
+                        kind: {type: string, enum: [person, agent, token]}
+                        owner: {type: boolean}
+                        access: {type: array, items: {$ref: "#/components/schemas/AccountGrant"}}
+                        rules: {type: array, items: {type: string}}
+        default: {$ref: "#/components/responses/Error"}
+  /machine-groups:
+    get:
+      tags: [Machines & SSH]
+      summary: The machine tree, by path
+      description: "Scope: status:read or machines:ssh"
+      responses:
+        "200":
+          description: Groups
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  groups: {type: array, items: {$ref: "#/components/schemas/MachineGroup"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Machines & SSH]
+      summary: Add a machine group
+      description: "Scope: machines:write, with access to all machines. Its ID is made from its name."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: {type: string}
+                parent: {type: string}
+                note: {type: string}
+      responses:
+        "201":
+          description: The group
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MachineGroup"}
+        default: {$ref: "#/components/responses/Error"}
+  /machine-groups/{id}:
+    patch:
+      tags: [Machines & SSH]
+      summary: Rename, move or note a machine group
+      description: "Scope: machines:write, with access to all machines. A group cannot sit under itself or a group under it."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: {type: string}
+                parent: {type: string}
+                note: {type: string}
+      responses:
+        "200":
+          description: The group
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MachineGroup"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Machines & SSH]
+      summary: Remove a machine group with no groups under it
+      description: "Scope: machines:write, with access to all machines. Its machines leave it; rules that select it stop doing so."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "204": {description: Removed}
+        default: {$ref: "#/components/responses/Error"}
+  /machine-groups/{id}/machines:
+    post:
+      tags: [Machines & SSH]
+      summary: Put machines in a group and take others out
+      description: "Scope: machines:write, with access to all machines; a critical machine takes an owner. Each is a change of that machine's settings, in its history."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                add: {type: array, items: {type: string}}
+                remove: {type: array, items: {type: string}}
+      responses:
+        "200":
+          description: The group
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MachineGroup"}
+        default: {$ref: "#/components/responses/Error"}
+  /access-rules:
+    get:
+      tags: [Machines & SSH]
+      summary: Access rules
+      description: "Scope: status:read. People's rules by name, then subjects' own machine access."
+      responses:
+        "200":
+          description: Rules
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rules: {type: array, items: {$ref: "#/components/schemas/AccessRule"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Machines & SSH]
+      summary: Add an access rule
+      description: "Scope: machines:write, a person with access to all machines; naming a critical machine takes an owner. Made with its audit entry; what is open on the channel is checked again at once."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AccessRuleInput"}
+      responses:
+        "201":
+          description: The rule
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AccessRule"}
+        default: {$ref: "#/components/responses/Error"}
+  /access-rules/{id}:
+    get:
+      tags: [Machines & SSH]
+      summary: An access rule
+      description: "Scope: status:read"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The rule
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AccessRule"}
+        default: {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [Machines & SSH]
+      summary: Change an access rule, or switch it on or off (enabled)
+      description: "Scope: machines:write, as for adding one. A field left out stays. A subject's own rule gets rule.direct. What is open on the channel and no longer allowed closes."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AccessRuleInput"}
+      responses:
+        "200":
+          description: The rule
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AccessRule"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Machines & SSH]
+      summary: Remove an access rule
+      description: "Scope: machines:write, as for adding one. What it allowed that is open closes."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "204": {description: Removed}
+        default: {$ref: "#/components/responses/Error"}
+  /access:
+    get:
+      tags: [Machines & SSH]
+      summary: What a subject reaches now, machine by machine
+      description: "Scope: status:read or machines:ssh. Without subject, the caller; another subject takes a person with machines:write."
+      parameters:
+        - {name: subject, in: query, schema: {type: string}, description: "user:NAME, agent:NAME or token:NAME"}
+      responses:
+        "200":
+          description: Reach
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  subject: {type: string}
+                  name: {type: string}
+                  every: {type: boolean, description: "An owner: every machine as every account"}
+                  all: {type: boolean, description: Every machine that is not critical}
+                  machines: {type: array, items: {$ref: "#/components/schemas/Reach"}}
+        default: {$ref: "#/components/responses/Error"}
+  /command-rules:
+    get:
+      tags: [Machines & SSH]
+      summary: Command rules, in the order they are applied
+      description: "Scope: status:read"
+      responses:
+        "200":
+          description: Rules
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rules: {type: array, items: {$ref: "#/components/schemas/CommandRule"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Machines & SSH]
+      summary: Add a command rule
+      description: "Scope: machines:write, a person with access to all machines."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CommandRuleInput"}
+      responses:
+        "201":
+          description: The rule
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CommandRule"}
+        default: {$ref: "#/components/responses/Error"}
+  /command-rules/{id}:
+    get:
+      tags: [Machines & SSH]
+      summary: A command rule
+      description: "Scope: status:read"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The rule
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CommandRule"}
+        default: {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [Machines & SSH]
+      summary: Change a command rule, or switch it on or off
+      description: "Scope: machines:write, a person with access to all machines."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CommandRuleInput"}
+      responses:
+        "200":
+          description: The rule
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CommandRule"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Machines & SSH]
+      summary: Remove a command rule
+      description: "Scope: machines:write, a person with access to all machines."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "204": {description: Removed}
+        default: {$ref: "#/components/responses/Error"}
+  /command-rules/check:
+    post:
+      tags: [Machines & SSH]
+      summary: What the command rules would do with a command
+      description: "Scope: status:read or machines:ssh"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [command, machine]
+              properties:
+                command: {type: string}
+                machine: {type: string}
+                subject: {type: string, description: "user:NAME, agent:NAME or token:NAME; none: the caller"}
+      responses:
+        "200":
+          description: The verdict
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  action: {type: string, enum: [block, alert, allow]}
+                  rule: {$ref: "#/components/schemas/CommandRule"}
         default: {$ref: "#/components/responses/Error"}
   /share-links/{kind}/{id}:
     post:

@@ -1,0 +1,787 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/sshgate"
+	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/wsconn"
+)
+
+// The bastion's routes: machines and their groups, access and command rules, sessions (live and
+// recorded), command records, file transfers and jobs, and the pause switch.
+
+func init() { Routes = append(Routes, bastionRoutes...) }
+
+var bastionRoutes = []string{
+	"GET /api/v1/ssh", "POST /api/v1/ssh/pause", "POST /api/v1/ssh/resume",
+	"GET /api/v1/machines", "POST /api/v1/machines", "GET /api/v1/machines/{name}", "PATCH /api/v1/machines/{name}", "DELETE /api/v1/machines/{name}",
+	"GET /api/v1/machines/{name}/history", "POST /api/v1/machines/{name}/restore", "PUT /api/v1/machines/{name}/connector",
+	"POST /api/v1/machines/{name}/check", "GET /api/v1/machines/{name}/access",
+	"POST /api/v1/machines/{name}/run", "POST /api/v1/machines/{name}/search",
+	"GET /api/v1/machines/{name}/file", "PUT /api/v1/machines/{name}/file", "PATCH /api/v1/machines/{name}/file",
+	"GET /api/v1/machine-groups", "POST /api/v1/machine-groups", "PATCH /api/v1/machine-groups/{id}", "DELETE /api/v1/machine-groups/{id}",
+	"POST /api/v1/machine-groups/{id}/machines",
+	"GET /api/v1/access-rules", "POST /api/v1/access-rules", "GET /api/v1/access-rules/{id}", "PATCH /api/v1/access-rules/{id}",
+	"DELETE /api/v1/access-rules/{id}", "GET /api/v1/access",
+	"GET /api/v1/command-rules", "POST /api/v1/command-rules", "GET /api/v1/command-rules/{id}", "PATCH /api/v1/command-rules/{id}",
+	"DELETE /api/v1/command-rules/{id}", "POST /api/v1/command-rules/check",
+	"GET /api/v1/sessions", "GET /api/v1/sessions/{id}", "GET /api/v1/sessions/{id}/recording", "GET /api/v1/sessions/{id}/commands",
+	"GET /api/v1/sessions/{id}/transfers", "POST /api/v1/sessions/{id}/terminate", "GET /api/v1/sessions/{id}/live",
+	"GET /api/v1/commands", "GET /api/v1/file-transfers",
+	"GET /api/v1/jobs", "POST /api/v1/jobs", "GET /api/v1/jobs/{id}", "POST /api/v1/jobs/{id}/stop",
+}
+
+func (s *Server) registerBastion(mux *http.ServeMux) {
+	mux.Handle("GET /api/v1/ssh", s.with("status:read|machines:ssh", s.sshState))
+	mux.Handle("POST /api/v1/ssh/pause", s.with("machines:write", s.sshPause(true)))
+	mux.Handle("POST /api/v1/ssh/resume", s.with("machines:write", s.sshPause(false)))
+
+	mux.Handle("GET /api/v1/machines", s.withPrincipal("status:read|machines:ssh", s.listMachines))
+	mux.Handle("POST /api/v1/machines", s.with("machines:write", s.addMachine))
+	mux.Handle("GET /api/v1/machines/{name}", s.withPrincipal("status:read|machines:ssh", s.getMachine))
+	mux.Handle("PATCH /api/v1/machines/{name}", s.with("machines:write", s.updateMachine))
+	mux.Handle("DELETE /api/v1/machines/{name}", s.with("machines:write", s.removeMachine))
+	mux.Handle("GET /api/v1/machines/{name}/history", s.with("status:read|machines:ssh", s.machineHistory))
+	mux.Handle("POST /api/v1/machines/{name}/restore", s.with("machines:write", s.restoreMachine))
+	mux.Handle("PUT /api/v1/machines/{name}/connector", s.with("machines:write", s.setConnector))
+	mux.Handle("POST /api/v1/machines/{name}/check", s.with("machines:ssh", s.checkMachineSSH))
+	mux.Handle("GET /api/v1/machines/{name}/access", s.withPrincipal("status:read|machines:ssh", s.machineAccess))
+	mux.Handle("POST /api/v1/machines/{name}/run", s.with("machines:ssh", s.runCommand))
+	mux.Handle("POST /api/v1/machines/{name}/search", s.with("machines:ssh", s.searchFiles))
+	mux.Handle("GET /api/v1/machines/{name}/file", s.with("machines:ssh", s.readFile))
+	mux.Handle("PUT /api/v1/machines/{name}/file", s.with("machines:ssh", s.writeFile))
+	mux.Handle("PATCH /api/v1/machines/{name}/file", s.with("machines:ssh", s.editFile))
+
+	mux.Handle("GET /api/v1/machine-groups", s.with("status:read|machines:ssh", s.listGroups))
+	mux.Handle("POST /api/v1/machine-groups", s.with("machines:write", s.saveGroup))
+	mux.Handle("PATCH /api/v1/machine-groups/{id}", s.with("machines:write", s.saveGroup))
+	mux.Handle("DELETE /api/v1/machine-groups/{id}", s.with("machines:write", s.deleteGroup))
+	mux.Handle("POST /api/v1/machine-groups/{id}/machines", s.with("machines:write", s.groupMachines))
+
+	mux.Handle("GET /api/v1/access-rules", s.with("status:read", s.listAccessRules))
+	mux.Handle("POST /api/v1/access-rules", s.with("machines:write", s.saveAccessRule))
+	mux.Handle("GET /api/v1/access-rules/{id}", s.with("status:read", s.getAccessRule))
+	mux.Handle("PATCH /api/v1/access-rules/{id}", s.with("machines:write", s.saveAccessRule))
+	mux.Handle("DELETE /api/v1/access-rules/{id}", s.with("machines:write", s.deleteAccessRule))
+	mux.Handle("GET /api/v1/access", s.with("status:read|machines:ssh", s.subjectAccess))
+
+	mux.Handle("GET /api/v1/command-rules", s.with("status:read", s.listCommandRules))
+	mux.Handle("POST /api/v1/command-rules", s.with("machines:write", s.saveCommandRule))
+	mux.Handle("GET /api/v1/command-rules/{id}", s.with("status:read", s.getCommandRule))
+	mux.Handle("PATCH /api/v1/command-rules/{id}", s.with("machines:write", s.saveCommandRule))
+	mux.Handle("DELETE /api/v1/command-rules/{id}", s.with("machines:write", s.deleteCommandRule))
+	mux.Handle("POST /api/v1/command-rules/check", s.with("status:read|machines:ssh", s.checkCommand))
+
+	mux.Handle("GET /api/v1/sessions", s.withPrincipal("status:read|machines:ssh", s.listSessions))
+	mux.Handle("GET /api/v1/sessions/{id}", s.withPrincipal("sessions:read|machines:ssh", s.getSession))
+	mux.Handle("GET /api/v1/sessions/{id}/recording", s.withPrincipal("sessions:read|machines:ssh", s.getRecording))
+	mux.Handle("GET /api/v1/sessions/{id}/commands", s.withPrincipal("sessions:read|machines:ssh", s.sessionCommands))
+	mux.Handle("GET /api/v1/sessions/{id}/transfers", s.withPrincipal("sessions:read|machines:ssh", s.sessionTransfers))
+	mux.Handle("POST /api/v1/sessions/{id}/terminate", s.with("machines:write|machines:ssh", s.terminateSession))
+	mux.Handle("GET /api/v1/sessions/{id}/live", s.withPrincipal("sessions:read|machines:ssh", s.watchSession))
+	mux.Handle("GET /api/v1/commands", s.withPrincipal("sessions:read|machines:ssh", s.commandRecords))
+	mux.Handle("GET /api/v1/file-transfers", s.withPrincipal("sessions:read|machines:ssh", s.transferRecords))
+
+	mux.Handle("GET /api/v1/jobs", s.withPrincipal("sessions:read|machines:ssh", s.listJobs))
+	mux.Handle("POST /api/v1/jobs", s.with("machines:ssh", s.startJob))
+	mux.Handle("GET /api/v1/jobs/{id}", s.withPrincipal("sessions:read|machines:ssh", s.getJob))
+	mux.Handle("POST /api/v1/jobs/{id}/stop", s.with("machines:ssh|machines:write", s.stopJob))
+}
+
+// ---- machines
+
+// lastSession is a machine's latest session the caller may see.
+type lastSession struct {
+	ID      string    `json:"id"`
+	Started time.Time `json:"started"`
+	Actor   string    `json:"actor"`
+	Kind    string    `json:"kind"`
+	Live    bool      `json:"live"`
+}
+
+// machineItem is a machine in a list: its view and its latest session.
+type machineItem struct {
+	sshgate.MachineView
+	LastSession *lastSession `json:"last_session,omitempty"`
+}
+
+// lastSessions is each machine's latest session p may see, among the latest thousand.
+func (s *Server) lastSessions(p store.Principal) map[string]*lastSession {
+	out := map[string]*lastSession{}
+	ss, err := s.SSH.SessionsFor(p, sshgate.SessionFilter{Limit: 1000})
+	if err != nil {
+		return out
+	}
+	for _, v := range ss {
+		if _, seen := out[v.Machine]; !seen {
+			out[v.Machine] = &lastSession{ID: v.ID, Started: v.Started, Actor: v.Agent, Kind: v.Kind, Live: v.Live}
+		}
+	}
+	return out
+}
+
+// machineFilter reads ?group=ID (and the groups under it), ?label=KEY or KEY=VALUE, ?state=connected,
+// disconnected, core or reachable, and ?q= (a part of the name, address or note).
+func (s *Server) machineFilter(r *http.Request) (func(sshgate.MachineView) bool, error) {
+	q := r.URL.Query()
+	var groups []string
+	if id := q.Get("group"); id != "" {
+		ids, ok := store.GroupDescendants(s.SSH.Store().MachineGroups())[id]
+		if !ok {
+			return nil, sshgate.ErrNoGroup
+		}
+		groups = ids
+	}
+	lk, lv, _ := strings.Cut(q.Get("label"), "=")
+	state, text := q.Get("state"), strings.ToLower(q.Get("q"))
+	switch state {
+	case "", "connected", "disconnected", "core", "reachable":
+	default:
+		return nil, errors.New("state is connected, disconnected, core or reachable")
+	}
+	return func(v sshgate.MachineView) bool {
+		switch {
+		case groups != nil && !slices.ContainsFunc(v.Groups, func(g string) bool { return slices.Contains(groups, g) }):
+			return false
+		case lk != "" && (v.Labels[lk] == "" || lv != "" && v.Labels[lk] != lv):
+			return false
+		case state == "connected" && (v.Connected == nil || !*v.Connected):
+			return false
+		case state == "disconnected" && (v.Connected == nil || *v.Connected):
+			return false
+		case state == "core" && !v.Critical:
+			return false
+		case state == "reachable" && !v.Reachable:
+			return false
+		case text != "" && !strings.Contains(v.Name, text) && !strings.Contains(strings.ToLower(v.Address), text) && !strings.Contains(strings.ToLower(v.Note), text):
+			return false
+		}
+		return true
+	}, nil
+}
+
+func (s *Server) listMachines(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	who := gateActor(bridge.ActorOf(p, "api"))
+	l, err := s.SSH.List(who, s.sshAddr())
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	keep, err := s.machineFilter(r)
+	if err != nil {
+		if errors.Is(err, sshgate.ErrNoGroup) {
+			s.gateError(w, err)
+			return
+		}
+		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+		return
+	}
+	last := s.lastSessions(p)
+	items := []machineItem{}
+	for _, v := range l.Machines {
+		if keep(v) {
+			items = append(items, machineItem{MachineView: v, LastSession: last[v.Name]})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"machines": items, "ssh_config": l.SSHConfig, "known_hosts": l.KnownHosts})
+}
+
+// machineDetail is one machine: its view, its latest session, how the caller connects to it with its own
+// ssh, and, for whoever may change machines, what the machine needs to trust Beacon.
+type machineDetail struct {
+	Machine     machineItem             `json:"machine"`
+	SSHConfig   string                  `json:"ssh_config,omitempty"`
+	KnownHosts  string                  `json:"known_hosts,omitempty"`
+	Setup       string                  `json:"setup,omitempty"`
+	Connector   *sshgate.ConnectorSetup `json:"connector,omitempty"`
+	GroupsPaths map[string]string       `json:"group_paths"`
+}
+
+func (s *Server) getMachine(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	who := gateActor(bridge.ActorOf(p, "api"))
+	d, err := s.SSH.Detail(who, r.PathValue("name"), s.sshAddr())
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	out := machineDetail{Machine: machineItem{MachineView: d.Machine, LastSession: s.lastSessions(p)[d.Machine.Name]}, SSHConfig: d.SSHConfig,
+		KnownHosts: d.KnownHosts, GroupsPaths: map[string]string{}}
+	if p.Has("machines:write") {
+		out.Setup, out.Connector = d.Setup, d.Connector
+	}
+	for _, g := range s.SSH.MachineGroups() {
+		if slices.Contains(d.Machine.Groups, g.ID) {
+			out.GroupsPaths[g.ID] = g.Path
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// machineAccess lists who reaches a machine: for a person, or a credential with machines:write.
+func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	if !p.Person() && !p.Has("machines:write") {
+		writeError(w, http.StatusForbidden, "auth.scope", "who reaches a machine is shown to people and to credentials with machines:write")
+		return
+	}
+	who := gateActor(bridge.ActorOf(p, "api"))
+	if _, err := s.SSH.Detail(who, r.PathValue("name"), ""); err != nil {
+		s.gateError(w, err)
+		return
+	}
+	out, err := s.SSH.Reachers(r.PathValue("name"))
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"machine": r.PathValue("name"), "reachers": out})
+}
+
+// ---- machine groups
+
+func (s *Server) listGroups(w http.ResponseWriter, _ *http.Request, _ bridge.Actor) {
+	writeJSON(w, http.StatusOK, map[string]any{"groups": s.SSH.MachineGroups()})
+}
+
+func (s *Server) saveGroup(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in struct {
+		Name   *string `json:"name"`
+		Parent *string `json:"parent"`
+		Note   *string `json:"note"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	g := store.MachineGroup{ID: r.PathValue("id")}
+	if g.ID != "" {
+		old, ok := s.SSH.Store().MachineGroup(g.ID)
+		if !ok {
+			s.gateError(w, sshgate.ErrNoGroup)
+			return
+		}
+		g = old
+	}
+	if in.Name != nil {
+		g.Name = *in.Name
+	}
+	if in.Parent != nil {
+		g.Parent = *in.Parent
+	}
+	if in.Note != nil {
+		g.Note = *in.Note
+	}
+	v, err := s.SSH.SaveMachineGroup(r.Context(), gateActor(who), g)
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	status := http.StatusOK
+	if r.Method == http.MethodPost {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, v)
+}
+
+func (s *Server) deleteGroup(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	if err := s.SSH.DeleteMachineGroup(r.Context(), gateActor(who), r.PathValue("id")); err != nil {
+		s.gateError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) groupMachines(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in struct {
+		Add    []string `json:"add"`
+		Remove []string `json:"remove"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	v, err := s.SSH.SetGroupMachines(r.Context(), gateActor(who), r.PathValue("id"), in.Add, in.Remove)
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// ---- access rules
+
+func (s *Server) listAccessRules(w http.ResponseWriter, _ *http.Request, _ bridge.Actor) {
+	writeJSON(w, http.StatusOK, map[string]any{"rules": s.SSH.AccessRules()})
+}
+
+func (s *Server) getAccessRule(w http.ResponseWriter, r *http.Request, _ bridge.Actor) {
+	v, err := s.SSH.AccessRule(r.PathValue("id"))
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// optionalTime reads an RFC 3339 time sent to set (a time) or clear ("") a validity bound.
+func optionalTime(v *string, into *time.Time) error {
+	if v == nil {
+		return nil
+	}
+	if *v == "" {
+		*into = time.Time{}
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339, *v)
+	if err != nil {
+		return errors.New("times are RFC 3339, or \"\" for none")
+	}
+	*into = t
+	return nil
+}
+
+// ruleInput is an access rule as POST sends it whole and PATCH sends what changes.
+type ruleInput struct {
+	Name        *string                `json:"name"`
+	Description *string                `json:"description"`
+	Subjects    *[]store.Subject       `json:"subjects"`
+	Machines    *store.MachineSelector `json:"machines"`
+	Accounts    *[]string              `json:"accounts"`
+	Actions     *[]string              `json:"actions"`
+	ValidFrom   *string                `json:"valid_from"`
+	ValidUntil  *string                `json:"valid_until"`
+	Enabled     *bool                  `json:"enabled"`
+	IfVersion   int64                  `json:"if_version"`
+}
+
+func (s *Server) saveAccessRule(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in ruleInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	var rule store.AccessRule
+	if id := r.PathValue("id"); id != "" {
+		old, err := s.SSH.AccessRule(id)
+		if err != nil {
+			s.gateError(w, err)
+			return
+		}
+		rule = old.AccessRule
+	}
+	set := func(p *string, to *string) {
+		if p != nil {
+			*to = *p
+		}
+	}
+	set(in.Name, &rule.Name)
+	set(in.Description, &rule.Description)
+	if in.Subjects != nil {
+		rule.Subjects = *in.Subjects
+	}
+	if in.Machines != nil {
+		rule.Machines = *in.Machines
+	}
+	if in.Accounts != nil {
+		rule.Accounts = *in.Accounts
+	}
+	if in.Actions != nil {
+		rule.Actions = *in.Actions
+	}
+	if in.Enabled != nil {
+		rule.Disabled = !*in.Enabled
+	}
+	if err := errors.Join(optionalTime(in.ValidFrom, &rule.ValidFrom), optionalTime(in.ValidUntil, &rule.ValidUntil)); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+		return
+	}
+	v, err := s.SSH.SaveAccessRule(r.Context(), gateActor(who), rule, in.IfVersion)
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	status := http.StatusOK
+	if r.Method == http.MethodPost {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, v)
+}
+
+func (s *Server) deleteAccessRule(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	if err := s.SSH.DeleteAccessRule(r.Context(), gateActor(who), r.PathValue("id")); err != nil {
+		s.gateError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// subjectAccess answers what a subject reaches: ?subject=user:NAME, agent:NAME or token:NAME, or the
+// caller itself.
+func (s *Server) subjectAccess(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	out, err := s.SSH.Access(gateActor(who), r.URL.Query().Get("subject"))
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// ---- command rules
+
+func (s *Server) listCommandRules(w http.ResponseWriter, _ *http.Request, _ bridge.Actor) {
+	writeJSON(w, http.StatusOK, map[string]any{"rules": s.SSH.CommandRules()})
+}
+
+func (s *Server) getCommandRule(w http.ResponseWriter, r *http.Request, _ bridge.Actor) {
+	v, err := s.SSH.CommandRule(r.PathValue("id"))
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) saveCommandRule(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in struct {
+		Name        *string                `json:"name"`
+		Description *string                `json:"description"`
+		Pattern     *string                `json:"pattern"`
+		Action      *string                `json:"action"`
+		Priority    *int                   `json:"priority"`
+		Subjects    *[]store.Subject       `json:"subjects"`
+		Machines    *store.MachineSelector `json:"machines"`
+		Message     *string                `json:"message"`
+		Enabled     *bool                  `json:"enabled"`
+		IfVersion   int64                  `json:"if_version"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	var rule store.CommandRule
+	if id := r.PathValue("id"); id != "" {
+		old, err := s.SSH.CommandRule(id)
+		if err != nil {
+			s.gateError(w, err)
+			return
+		}
+		rule = old
+	}
+	for _, f := range []struct {
+		from *string
+		to   *string
+	}{{in.Name, &rule.Name}, {in.Description, &rule.Description}, {in.Pattern, &rule.Pattern}, {in.Action, &rule.Action}, {in.Message, &rule.Message}} {
+		if f.from != nil {
+			*f.to = *f.from
+		}
+	}
+	if in.Priority != nil {
+		rule.Priority = *in.Priority
+	}
+	if in.Subjects != nil {
+		rule.Subjects = *in.Subjects
+	}
+	if in.Machines != nil {
+		rule.Machines = *in.Machines
+	}
+	if in.Enabled != nil {
+		rule.Disabled = !*in.Enabled
+	}
+	v, err := s.SSH.SaveCommandRule(r.Context(), gateActor(who), rule, in.IfVersion)
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	status := http.StatusOK
+	if r.Method == http.MethodPost {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, v)
+}
+
+func (s *Server) deleteCommandRule(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	if err := s.SSH.DeleteCommandRule(r.Context(), gateActor(who), r.PathValue("id")); err != nil {
+		s.gateError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// checkCommand says what the command rules would do with a command: by the caller, or by a subject.
+func (s *Server) checkCommand(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in struct {
+		Command string `json:"command"`
+		Machine string `json:"machine"`
+		Subject string `json:"subject"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Subject == "" {
+		in.Subject = who.Key
+	}
+	out, err := s.SSH.CheckCommand(in.Subject, in.Machine, in.Command)
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// ---- sessions
+
+func (s *Server) listSessions(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	q := r.URL.Query()
+	limit := 50
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 1000 {
+			writeError(w, http.StatusBadRequest, "bad_input", "limit is 1 to 1000")
+			return
+		}
+		limit = n
+	}
+	f := sshgate.SessionFilter{Machine: q.Get("machine"), Agent: q.Get("actor"), Limit: limit, State: q.Get("state"), Kind: q.Get("kind"),
+		Risk: q.Get("risk"), Before: q.Get("before")}
+	if f.Agent == "" {
+		f.Agent = q.Get("agent")
+	}
+	if f.State != "" && f.State != "live" && f.State != "ended" {
+		writeError(w, http.StatusBadRequest, "bad_input", "state is live or ended")
+		return
+	}
+	if !readTimes(w, q, &f.From, &f.To) {
+		return
+	}
+	ss, err := s.SSH.SessionsFor(p, f)
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	next := ""
+	if len(ss) == limit {
+		next = ss[len(ss)-1].ID
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sessions": ss, "next": next})
+}
+
+// readTimes reads ?from= and ?to=, RFC 3339.
+func readTimes(w http.ResponseWriter, q map[string][]string, from, to *time.Time) bool {
+	for name, into := range map[string]*time.Time{"from": from, "to": to} {
+		if v := firstOf(q[name]); v != "" {
+			t, err := time.Parse(time.RFC3339, v)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "bad_input", name+" is an RFC 3339 time")
+				return false
+			}
+			*into = t
+		}
+	}
+	return true
+}
+
+func firstOf(v []string) string {
+	if len(v) == 0 {
+		return ""
+	}
+	return v[0]
+}
+
+func (s *Server) getSession(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	t, err := s.SSH.SessionDetailFor(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		sshgate.Transcript
+		Live bool `json:"live"`
+	}{t, s.SSH.Live(t.ID)})
+}
+
+func (s *Server) sessionCommands(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	out, err := s.SSH.SessionCommands(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"commands": out})
+}
+
+func (s *Server) sessionTransfers(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	out, err := s.SSH.SessionTransfers(p, r.PathValue("id"))
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"transfers": out})
+}
+
+func (s *Server) terminateSession(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if err := s.SSH.Terminate(r.Context(), gateActor(who), r.PathValue("id"), in.Reason); err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"session": r.PathValue("id"), "terminated": true})
+}
+
+// watchSession follows a live session over a WebSocket: a header message, the output so far, then each
+// event as it comes, and end. The client sends nothing; closing the socket stops watching.
+func (s *Server) watchSession(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	if !wsconn.SameOrigin(r) {
+		writeError(w, http.StatusForbidden, "auth.forbidden", "the request must be same-origin")
+		return
+	}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	header, events, err := s.SSH.Watch(ctx, p, r.PathValue("id"))
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	ws, err := wsconn.Upgrade(w, r)
+	if err != nil {
+		var pr *wsconn.Problem
+		if errors.As(err, &pr) {
+			writeError(w, pr.Status, pr.Code, pr.Message)
+		}
+		return
+	}
+	defer func() { _ = ws.Close(1000, "") }()
+	go func() { // the client sends nothing but its close; reading answers pings too
+		for {
+			if _, _, err := ws.ReadMessage(); err != nil {
+				cancel()
+				return
+			}
+		}
+	}()
+	go ws.PingLoop(ctx, cancel)
+	if ws.WriteJSON(header) != nil {
+		return
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev, ok := <-events:
+			if !ok {
+				_ = ws.WriteJSON(sshgate.LiveEvent{Type: "end"})
+				return
+			}
+			if ws.WriteJSON(ev) != nil {
+				return
+			}
+			if ev.Type == "end" {
+				return
+			}
+		}
+	}
+}
+
+// ---- command records and file transfers
+
+// recordFilter reads the filters the record lists share.
+func recordFilter(w http.ResponseWriter, r *http.Request, kind, risk string) (store.RecordFilter, bool) {
+	q := r.URL.Query()
+	f := store.RecordFilter{Person: q.Get("person"), Actor: q.Get("actor"), Machine: q.Get("machine"), Kind: q.Get(kind), Risk: q.Get(risk),
+		Search: q.Get("q"), Limit: 50}
+	for name, into := range map[string]*int{"limit": &f.Limit, "offset": &f.Offset} {
+		if v := q.Get(name); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 || name == "limit" && (n < 1 || n > 1000) {
+				writeError(w, http.StatusBadRequest, "bad_input", "limit is 1 to 1000 and offset 0 or more")
+				return f, false
+			}
+			*into = n
+		}
+	}
+	return f, readTimes(w, q, &f.From, &f.To)
+}
+
+func (s *Server) commandRecords(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	f, ok := recordFilter(w, r, "kind", "risk")
+	if !ok {
+		return
+	}
+	out, total, err := s.SSH.CommandRecords(p, f)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "records.unavailable", "the command records cannot be read")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"commands": out, "total": total})
+}
+
+func (s *Server) transferRecords(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	f, ok := recordFilter(w, r, "operation", "result")
+	if !ok {
+		return
+	}
+	out, total, err := s.SSH.TransferRecords(p, f)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "records.unavailable", "the file transfers cannot be read")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"transfers": out, "total": total})
+}
+
+// ---- jobs
+
+func (s *Server) listJobs(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	q := r.URL.Query()
+	f := sshgate.JobFilter{State: q.Get("state"), Actor: q.Get("actor")}
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 500 {
+			writeError(w, http.StatusBadRequest, "bad_input", "limit is 1 to 500")
+			return
+		}
+		f.Limit = n
+	}
+	out, err := s.SSH.Jobs(p, f)
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"jobs": out})
+}
+
+func (s *Server) startJob(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in sshgate.JobInput
+	if !readBody(w, r, &in, 2<<20) {
+		return
+	}
+	j, err := s.SSH.StartJob(r.Context(), gateActor(who), in)
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, j)
+}
+
+func (s *Server) getJob(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	j, err := s.SSH.Job(p, r.PathValue("id"))
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, j)
+}
+
+func (s *Server) stopJob(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	j, err := s.SSH.StopJob(r.Context(), gateActor(who), r.PathValue("id"))
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, j)
+}

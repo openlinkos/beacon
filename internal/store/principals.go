@@ -993,6 +993,18 @@ func (s *Store) AgentPrincipal(name string) (Principal, bool) {
 	return p, true
 }
 
+// AgentPrincipalAnyway resolves an agent by name as it would be with a live credential, whether or not it
+// has one: for showing what it reaches.
+func (s *Store) AgentPrincipalAnyway(name string) (Principal, bool) {
+	var p Principal
+	ok := false
+	_ = s.db.View(func(tx kv.Tx) error {
+		p, ok = agentPrincipal(tx, name, s.now())
+		return nil
+	})
+	return p, ok
+}
+
 // Principal resolves a key made by Principal.Key, afresh.
 func (s *Store) Principal(key string) (Principal, bool) {
 	kind, name, ok := strings.Cut(key, ":")
