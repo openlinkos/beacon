@@ -6,8 +6,8 @@ import { Icon } from '../../icons'
 import { api, apiURL, csrf, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, navigate, setQuery, useQueryParam } from '../../lib/router'
-import { useCan } from '../../lib/session'
-import { DataTable, EmptyState, Field, Modal, PageHeader, Tag, Terminal, toast } from '../../ui'
+import { useCan, useMe } from '../../lib/session'
+import { DataTable, EmptyState, Field, Menu, Modal, PageHeader, Tag, Terminal, copyText, toast, useConfirm } from '../../ui'
 import type { Column, TerminalEvent } from '../../ui'
 import { enc } from './types'
 import type { Session, SessionCommand, Transcript, TransferRecord } from './types'
@@ -162,6 +162,52 @@ function Terminate({ id, onDone }: { id: string; onDone: () => void }) {
   )
 }
 
+// Share gives an owner a signed link to the session and its recording for someone without an account,
+// and revokes every link given before.
+function Share({ id }: { id: string }) {
+  const { t, format } = useI18n()
+  const me = useMe()
+  const owner = useCan('accounts:write')
+  const [link, setLink] = useState<{ url: string; expires_at: string } | null>(null)
+  const [confirm, confirmDialog] = useConfirm()
+  if (!owner || me.kind !== 'person' || !me.features.share_links) return null
+  const path = '/share-links/session/' + enc(id)
+  async function create() {
+    try {
+      setLink(await api.post<{ url: string; expires_at: string }>(path))
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    }
+  }
+  function revoke() {
+    confirm({
+      title: t('Revoke the share links?'),
+      consequence: t('Earlier share links to this session and its recording will stop working, including links in chat.'),
+      confirmLabel: t('Revoke all share links'),
+      run: async () => {
+        await api.post(path + '/revoke')
+        setLink(null)
+        toast(t('Share links revoked.'))
+      },
+    })
+  }
+  return (
+    <>
+      <Menu label={t('Share this session')} items={[
+        { label: t('Create share link'), onSelect: () => void create() },
+        { label: t('Revoke all share links'), danger: true, onSelect: revoke },
+      ]} />
+      <Modal open={link !== null} title={t('Share link ready')} onClose={() => setLink(null)}
+        footer={<button type="button" className="button primary" onClick={() => void copyText(link!.url, t('Link copied.'))}><Icon name="copy" size="xs" /><span>{t('Copy link')}</span></button>}>
+        <p>{t('Anyone with a share link can view this session and download its recording until the link expires or is revoked.')}</p>
+        <input className="mono-input" readOnly value={link?.url ?? ''} onFocus={e => e.currentTarget.select()} aria-label={t('Share link ready')} />
+        {link && <p className="muted-text">{t('Until {when}', { when: format.dateTime(link.expires_at) })}</p>}
+      </Modal>
+      {confirmDialog}
+    </>
+  )
+}
+
 export function SessionPage({ id }: { id: string }) {
   const { t, format } = useI18n()
   const writer = useCan('machines:write')
@@ -185,6 +231,7 @@ export function SessionPage({ id }: { id: string }) {
           {s.live && <a className="button" href={href('/sessions/' + enc(id) + '/live')}><Icon name="eye" size="xs" /><span>{t('Watch live')}</span></a>}
           {s.live && writer && <Terminate id={id} onDone={() => void session.reload()} />}
           {replayable && <a className="button" href={apiURL('/sessions/' + enc(id) + '/recording')} download={id + '.cast'}><Icon name="download" size="xs" /><span>{t('Recording')}</span></a>}
+          <Share id={id} />
         </>} />
       <dl className="facts facts-3">
         <div><dt>{t('Started')}</dt><dd>{format.dateTime(s.started)}</dd></div>

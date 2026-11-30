@@ -10,7 +10,7 @@ import { href, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, Menu, Modal, PageHeader, Tag, Tree, copyText, toast, useConfirm } from '../../ui'
 import type { Column, TreeNode } from '../../ui'
-import { enc } from './types'
+import { actionText, enc } from './types'
 import type { MachineAccount, MachineDetail, MachineGroup, MachineList, Machine, Reacher, SSHState } from './types'
 
 const ALL = '*'
@@ -105,14 +105,13 @@ export function MachinesPage({ selected }: { selected?: string }) {
       ),
       value: m => m.name + ' ' + (m.note ?? '') + ' ' + Object.entries(m.labels).map(([k, v]) => k + '=' + v).join(' '),
     },
-    { key: 'address', header: t('Address'), render: m => m.connector ? <span className="muted-text">{t('Behind NAT')}</span> : <code className="mono-text">{m.address}</code>, value: m => m.address },
-    { key: 'platform', header: t('Platform'), width: '90px', phone: false, render: m => (m.platform === 'linux' ? 'Linux' : t('Other')), value: m => m.platform },
+    { key: 'address', header: t('Address'), width: '150px', render: m => m.connector ? <span className="muted-text nowrap">{t('Behind NAT')}</span> : <code className="mono-text nowrap">{m.address}</code>, value: m => m.address },
     {
       key: 'accounts', header: t('Accounts'), searchable: true,
       value: m => m.accounts.map(a => a.name).join(' '),
       render: m => (
-        <span className="tag-list">
-          {m.accounts.map(a => <Tag key={a.name} name={a.name} color={m.access.some(g => g.account === a.name) ? undefined : 'var(--muted)'} />)}
+        <span className="account-names">
+          {m.accounts.map(a => <code key={a.name} className={m.access.some(g => g.account === a.name) ? undefined : 'muted-text'} title={a.note}>{a.name}</code>)}
         </span>
       ),
     },
@@ -229,7 +228,7 @@ export function MachinesPage({ selected }: { selected?: string }) {
           <Tree nodes={nodes} selected={group} label={t('Machine groups')} onSelect={id => setQuery({ group: id === ALL ? null : id })} defaultExpanded={[ALL]} />
           {writer && (
             <div className="tree-actions">
-              <button type="button" className="button btn-sm" onClick={() => setGroupForm('new')}><Icon name="plus" size="xs" /><span>{t('Add group')}</span></button>
+              <button type="button" className="button btn-sm" onClick={() => setGroupForm('new')}><Icon name="plus" size="xs" /><span>{t('Add machine group')}</span></button>
               {current && (
                 <Menu label={t('Actions for {name}', { name: current.name })} items={[
                   { label: t('Rename or move'), icon: 'edit', onSelect: () => setGroupForm(current) },
@@ -314,10 +313,10 @@ function GroupForm({ group, parent, groups, onClose, onSaved }: {
     }
   }
   return (
-    <Modal open title={group ? t('Rename or move {name}', { name: group.name }) : t('Add group')} onClose={onClose}
+    <Modal open title={group ? t('Rename or move {name}', { name: group.name }) : t('Add machine group')} onClose={onClose}
       footer={<>
         <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
-        <button type="submit" form="machine-group-form" className="button primary" disabled={busy || !name.trim()}>{group ? t('Save') : t('Add group')}</button>
+        <button type="submit" form="machine-group-form" className="button primary" disabled={busy || !name.trim()}>{group ? t('Save') : t('Add machine group')}</button>
       </>}>
       <form id="machine-group-form" className="ws-form" onSubmit={save}>
         <Field label={t('Name')} htmlFor="mg-name"><input id="mg-name" value={name} autoFocus maxLength={64} onChange={e => setName(e.target.value)} /></Field>
@@ -420,7 +419,7 @@ function MachineDrawer({ name, groups, paths, onClose, onChanged }: {
           <dl className="facts">
             <div><dt>{t('Address')}</dt><dd className="fact-mono">{m.connector ? t('Behind NAT') : m.address}</dd></div>
             <div><dt>{t('Connection')}</dt><dd><ConnectionPill m={m} /></dd></div>
-            <div><dt>{t('Platform')}</dt><dd>{m.platform === 'linux' ? 'Linux' : t('Other')}</dd></div>
+            <div><dt>{t('Operating system')}</dt><dd>{m.platform === 'linux' ? 'Linux' : t('Other')}</dd></div>
             <div><dt>{t('Core')}</dt><dd>{m.critical ? t('Yes: reached only by rules that name it') : t('No')}</dd></div>
             <div className="fact-wide"><dt>{t('Host key')}</dt><dd className="fact-mono">{m.host_key_fingerprint || t('Learned when it first connects')}</dd></div>
             <div><dt>{t('Added')}</dt><dd>{format.dateTime(m.added)}{m.added_by ? ' · ' + m.added_by : ''}</dd></div>
@@ -441,7 +440,7 @@ function MachineDrawer({ name, groups, paths, onClose, onChanged }: {
                     {i === 0 && <Tag name={t('Default')} />}
                     {a.note && <span className="muted-text">{a.note}</span>}
                     <span className="account-actions">
-                      {g ? g.actions.map(x => <Tag key={x} name={x} />) : <span className="muted-text">{t('You may not use it')}</span>}
+                      {g ? g.actions.map(x => <Tag key={x} name={actionText(t, x)} />) : <span className="muted-text">{t('You may not use it')}</span>}
                     </span>
                   </li>
                 )
@@ -464,7 +463,7 @@ function MachineDrawer({ name, groups, paths, onClose, onChanged }: {
                   {reachers.data.reachers.map(r => (
                     <tr key={r.subject}>
                       <td><Icon name={r.kind === 'agent' ? 'bot' : r.kind === 'token' ? 'key-round' : 'user'} size="xs" /> {r.name}</td>
-                      <td>{r.access.map(a => <div key={a.account}><code className="mono-text">{a.account}</code> <span className="muted-text">{a.actions.join(', ')}</span></div>)}</td>
+                      <td>{r.access.map(a => <div key={a.account}><code className="mono-text">{a.account}</code> <span className="muted-text">{a.actions.map(x => actionText(t, x)).join(t(', '))}</span></div>)}</td>
                       <td>{r.owner ? t('Owner') : r.rules.map(id => <a key={id} href={href('/access-rules?rule=' + enc(id))}>{id}</a>)}</td>
                     </tr>
                   ))}
@@ -604,7 +603,7 @@ function EditMachine({ machine, groups, onClose, onSaved }: { machine: Machine; 
         </Field>
         <Field label={t('Groups')}><GroupPicker groups={groups} value={picked} onChange={setPicked} /></Field>
         <Field label={t('Labels')}><LabelsEditor labels={labels} onChange={setLabels} /></Field>
-        <Field label={t('Platform')} htmlFor="em-platform">
+        <Field label={t('Operating system')} htmlFor="em-platform">
           <select id="em-platform" value={platform} onChange={e => setPlatform(e.target.value)}><option value="linux">Linux</option><option value="other">{t('Other')}</option></select>
         </Field>
         {me.role === 'owner' && (
@@ -686,7 +685,7 @@ function AddMachine({ groups, onClose, onAdded }: { groups: MachineGroup[]; onCl
         <Field label={t('Accounts')} help={t('The first is the default. An account other than beacon takes a person.')}><AccountsEditor accounts={accounts} onChange={setAccounts} /></Field>
         <Field label={t('Groups')}><GroupPicker groups={groups} value={picked} onChange={setPicked} /></Field>
         <Field label={t('Labels')}><LabelsEditor labels={labels} onChange={setLabels} /></Field>
-        <Field label={t('Platform')} htmlFor="am-platform">
+        <Field label={t('Operating system')} htmlFor="am-platform">
           <select id="am-platform" value={platform} onChange={e => setPlatform(e.target.value)}><option value="linux">Linux</option><option value="other">{t('Other')}</option></select>
         </Field>
         <Field label={t('Note')} htmlFor="am-note"><input id="am-note" value={note} onChange={e => setNote(e.target.value)} /></Field>

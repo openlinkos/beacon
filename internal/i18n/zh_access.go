@@ -242,4 +242,13 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Label value":                                                                             "标签值",
 	"Every machine, core ones included":                                                       "所有机器，包括核心机器",
 	"Remove machine":                                                                          "移除机器",
+	"Add machine group":                                                                       "添加机器分组",
+	"Operating system":                                                                        "操作系统",
+	"User group":                                                                              "用户组",
+	"Member":                                                                                  "成员",
+	"Remove directory":                                                                        "删除目录",
+	"Interrupted":                                                                             "已中断",
+	"Waiting":                                                                                 "等待中",
+	"{subject}: own machine access":                                                           "{subject} 自己的机器访问",
+	"Everyone: machines that are not critical":                                                "所有人：非核心机器",
 }

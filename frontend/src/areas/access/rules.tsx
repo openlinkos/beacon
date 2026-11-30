@@ -10,7 +10,7 @@ import { setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, PageHeader, Tag, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
-import { actions, enc, subjectKey } from './types'
+import { actionText, actions, enc, ruleTitle, subjectKey } from './types'
 import type { AccessRule, Action, CommandRule, MachineGroup, MachineList, MachineSelector, Subject } from './types'
 
 type Person = { username: string; display_name: string }
@@ -62,13 +62,13 @@ export function AccessRulesPage() {
   const columns: Column<AccessRule>[] = [
     {
       key: 'name', header: t('Rule'), primary: true, width: '24%',
-      render: r => <span className="machine-name"><strong>{r.name}</strong>{r.direct && <small>{t('A subject\'s own machine access')}</small>}</span>,
-      value: r => r.name + ' ' + (r.description ?? ''),
+      render: r => <span className="machine-name"><strong>{ruleTitle(t, r)}</strong>{r.direct && <small>{t('A subject\'s own machine access')}</small>}</span>,
+      value: r => ruleTitle(t, r) + ' ' + (r.description ?? ''),
     },
     { key: 'subjects', header: t('Who'), value: r => r.subjects.map(subjectKey).join(' '), render: r => <span className="tag-list">{r.subjects.map(s => <SubjectText key={subjectKey(s)} s={s} />)}</span> },
     { key: 'machines', header: t('Machines'), value: r => selectorText(r.machines, paths, t).join(' '), render: r => <span className="tag-list">{selectorText(r.machines, paths, t).map(x => <Tag key={x} name={x} />)}</span> },
     { key: 'accounts', header: t('As'), phone: false, value: r => (r.accounts ?? []).join(' '), render: r => r.accounts?.length ? r.accounts.join(', ') : <span className="muted-text">{t('Every account')}</span> },
-    { key: 'actions', header: t('May'), value: r => r.actions.join(' '), render: r => <span className="tag-list">{r.actions.map(a => <Tag key={a} name={a} />)}</span> },
+    { key: 'actions', header: t('May'), value: r => r.actions.join(' '), render: r => <span className="tag-list">{r.actions.map(a => <Tag key={a} name={actionText(t, a)} />)}</span> },
     {
       key: 'state', header: t('State'), width: '120px', value: r => r.state,
       render: r => <span className={'pill-status ' + stateTone[r.state]} title={r.valid_until ? t('Until {when}', { when: format.dateTime(r.valid_until) }) : undefined}>{stateLabel(r.state)}</span>,
@@ -105,16 +105,17 @@ function SubjectsPicker({ value, onChange }: { value: Subject[]; onChange: (v: S
     if (!value.some(x => subjectKey(x) === subjectKey(s))) onChange([...value, s])
     setName('')
   }
+  const kindText: Record<string, string> = { person: t('Member'), group: t('User group'), agent: t('Agent'), token: t('Token'), everyone: t('Everyone') }
   return (
     <div className="row-editor">
       <span className="tag-list">
-        {value.map(s => <Tag key={subjectKey(s)} name={s.kind === 'everyone' ? t('Everyone') : s.kind + ': ' + s.name} onRemove={() => onChange(value.filter(x => subjectKey(x) !== subjectKey(s)))} removeLabel={t('Remove')} />)}
+        {value.map(s => <Tag key={subjectKey(s)} name={s.kind === 'everyone' ? t('Everyone') : kindText[s.kind] + ': ' + s.name} onRemove={() => onChange(value.filter(x => subjectKey(x) !== subjectKey(s)))} removeLabel={t('Remove')} />)}
         {value.length === 0 && <span className="muted-text">{t('Nobody yet')}</span>}
       </span>
       <div className="row-editor-row">
         <select aria-label={t('Kind')} value={kind} onChange={e => setKind(e.target.value as Subject['kind'])}>
-          <option value="group">{t('Group')}</option>
-          <option value="person">{t('Person')}</option>
+          <option value="group">{t('User group')}</option>
+          <option value="person">{t('Member')}</option>
           <option value="agent">{t('Agent')}</option>
           <option value="token">{t('Token')}</option>
           <option value="everyone">{t('Everyone')}</option>
@@ -141,7 +142,7 @@ export function SelectorPicker({ value, onChange, allLabel }: { value: MachineSe
         <summary>{t('Or choose machine groups, machines and labels')}</summary>
         <div className="picker-columns">
           <div>
-            <h4>{t('Groups')}</h4>
+            <h4>{t('Machine groups')}</h4>
             <ul className="member-list">
               {(groups.data?.groups ?? []).map(g => <li key={g.id}><label><input type="checkbox" checked={!!value.groups?.includes(g.id)} onChange={e => onChange({ ...value, groups: toggle(value.groups, g.id, e.target.checked) })} /> {g.path}</label></li>)}
               {groups.data?.groups.length === 0 && <li className="muted-text">{t('No machine groups')}</li>}
@@ -188,7 +189,6 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirm, confirmDialog] = useConfirm()
-  const actionLabel: Record<Action, string> = { shell: t('Shell'), exec: t('Run commands'), upload: t('Upload'), download: t('Download'), forward: t('Port forwarding') }
   async function save(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
@@ -219,7 +219,7 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
     })
   }
   return (
-    <Drawer open wide title={rule ? rule.name : t('Add rule')} subtitle={rule ? t('Version {version}, updated {when}', { version: rule.version, when: format.dateTime(rule.updated || rule.created) }) : undefined} onClose={onClose}
+    <Drawer open wide title={rule ? ruleTitle(t, rule) : t('Add rule')} subtitle={rule ? t('Version {version}, updated {when}', { version: rule.version, when: format.dateTime(rule.updated || rule.created) }) : undefined} onClose={onClose}
       footer={editable ? <>
         {rule && <button type="button" className="button danger drawer-foot-start" onClick={remove} disabled={busy}><Icon name="trash" size="xs" /><span>{t('Delete rule')}</span></button>}
         <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
@@ -235,7 +235,7 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
           <Field label={t('Accounts')} htmlFor="ar-accounts" help={t('Comma-separated; empty for every account of the machines.')}><input id="ar-accounts" value={accounts} spellCheck={false} placeholder="deploy, beacon" onChange={e => setAccounts(e.target.value)} /></Field>
           <Field label={t('Actions')}>
             <div className="check-grid">
-              {actions.map(a => <label key={a} className="check-line"><input type="checkbox" checked={acts.includes(a)} onChange={e => setActs(e.target.checked ? [...acts, a] : acts.filter(x => x !== a))} /> {actionLabel[a]}</label>)}
+              {actions.map(a => <label key={a} className="check-line"><input type="checkbox" checked={acts.includes(a)} onChange={e => setActs(e.target.checked ? [...acts, a] : acts.filter(x => x !== a))} /> {actionText(t, a)}</label>)}
             </div>
           </Field>
           <div className="field-pair">
@@ -256,6 +256,8 @@ export function CommandRulesPage() {
   const me = useMe()
   const writer = useCan('machines:write') && me.kind === 'person'
   const rules = useResource<{ rules: CommandRule[] }>('/command-rules', { interval: 60_000 })
+  const groups = useResource<{ groups: MachineGroup[] }>('/machine-groups')
+  const paths = useMemo(() => new Map((groups.data?.groups ?? []).map(g => [g.id, g.path])), [groups.data])
   const open = useQueryParam('rule')
   const [adding, setAdding] = useState(false)
   const selected = rules.data?.rules.find(r => r.id === open)
@@ -267,6 +269,12 @@ export function CommandRulesPage() {
     { key: 'pattern', header: t('Pattern'), render: r => <code className="mono-text">{r.pattern}</code> },
     { key: 'action', header: t('Action'), width: '110px', render: r => <span className={'pill-status ' + actionTone[r.action]}>{actionLabel[r.action]}</span>, value: r => r.action },
     { key: 'subjects', header: t('Who'), phone: false, value: r => (r.subjects ?? []).map(subjectKey).join(' '), render: r => r.subjects?.length ? <span className="tag-list">{r.subjects.map(s => <SubjectText key={subjectKey(s)} s={s} />)}</span> : <span className="muted-text">{t('Everyone, agents included')}</span> },
+    {
+      key: 'machines', header: t('Machines'), phone: false, value: r => (r.machines ? selectorText(r.machines, paths, t) : []).join(' '),
+      render: r => r.machines && selectorText(r.machines, paths, t).length
+        ? <span className="tag-list">{selectorText(r.machines, paths, t).map(x => <Tag key={x} name={x} />)}</span>
+        : <span className="muted-text">{t('Every machine, core ones included')}</span>,
+    },
   ]
   return (
     <div className="page-stack">
