@@ -39,7 +39,12 @@ type secretFile struct{ field, name string }
 // secretFiles lists the module's file fields: every *_file a module may carry. A new one goes here, and
 // nowhere else, to be checked and read through the secrets directory.
 func (m *Module) secretFiles() []secretFile {
-	return []secretFile{{"registry.password_file", m.Registry.PasswordFile}, {"git.password_file", m.Git.PasswordFile}}
+	out := []secretFile{{"registry.password_file", m.Registry.PasswordFile}, {"git.password_file", m.Git.PasswordFile},
+		{"http.bearer_token_file", m.HTTP.BearerTokenFile}}
+	if m.HTTP.BasicAuth != nil {
+		out = append(out, secretFile{"http.basic_auth.password_file", m.HTTP.BasicAuth.PasswordFile})
+	}
+	return out
 }
 
 // CheckSecretFiles checks every module's file fields with SecretName. The centre refuses a module file

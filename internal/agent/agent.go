@@ -57,6 +57,8 @@ type Agent struct {
 	mods     *probe.Modules
 	groups   []targets.Group // the cycle's alone
 	settings targets.Settings
+	due      map[string]time.Time // when each job is next due, by jobKey; the cycle's alone
+	skipped  string               // the modules last skipped as unreadable, so that they are logged once
 
 	pushMu     sync.Mutex // one push and queue drain at a time
 	pushErrors atomic.Int64
@@ -93,7 +95,9 @@ func New(cfg Config) *Agent {
 func (a *Agent) queueDir() string { return filepath.Join(a.cfg.StateDir, "queue") }
 
 // Run runs a cycle every interval until ctx ends, starting at once, and polls for requests to probe on
-// demand beside it; it returns once both have stopped.
+// demand beside it; it returns once both have stopped. Between cycles it wakes for the targets whose
+// groups ask to be checked more often than every cycle (Group.IntervalSeconds), probes those that are
+// due and pushes what they found.
 func (a *Agent) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -102,28 +106,49 @@ func (a *Agent) Run(ctx context.Context) {
 		a.poll(ctx)
 	}()
 	defer wg.Wait()
+	next := time.Time{}
 	for {
 		start := a.cfg.Now()
-		if err := a.Cycle(ctx); err != nil && ctx.Err() == nil {
+		full := !start.Before(next)
+		if full {
+			next = start.Add(a.cfg.Interval)
+		}
+		if err := a.step(ctx, full, false); err != nil && ctx.Err() == nil {
 			a.cfg.Log.Warn("cycle", "err", err)
 		}
-		wait := a.cfg.Interval - a.cfg.Now().Sub(start)
+		wake := next
+		for _, at := range a.due {
+			if at.Before(wake) {
+				wake = at
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(max(wait, time.Second)):
+		case <-time.After(max(wake.Sub(a.cfg.Now()), time.Second)):
 		}
 	}
 }
 
-// Cycle fetches, probes, collects and pushes once.
-func (a *Agent) Cycle(ctx context.Context) error {
-	a.refresh(ctx)
+// Cycle fetches, probes every target, collects and pushes once.
+func (a *Agent) Cycle(ctx context.Context) error { return a.step(ctx, true, true) }
+
+// step is one wake of the agent: with full, a cycle (fetch what to check, the host's and the agent's own
+// metrics); then the targets that are due, or all of them; then a push of what there is.
+func (a *Agent) step(ctx context.Context, full, all bool) error {
+	if full {
+		a.refresh(ctx)
+	}
 	at := a.cfg.Now()
 	var b bytes.Buffer
-	receipt := a.probeAll(ctx, &b, at)
-	a.host(&b, at)
-	a.self(&b, at)
+	receipt := a.probeDue(ctx, &b, at, all)
+	if full {
+		a.host(&b, at)
+		a.self(&b, at)
+	}
+	if b.Len() == 0 {
+		return nil
+	}
 	if err := a.push(ctx, b.Bytes()); err != nil {
 		return err
 	}
@@ -171,16 +196,21 @@ func (a *Agent) refresh(ctx context.Context) {
 		use         func([]byte) error
 		optional    bool // a gateway older than the agent may not have it: then the defaults, quietly
 	}{
-		{"/api/v1/modules", "modules.yml", func(b []byte) error {
-			m, err := probe.ParseModules(b)
-			if err == nil {
-				a.mu.Lock()
-				a.mods = m
-				a.mu.Unlock()
+		{"/api/v1/modules?protocol=" + strconv.Itoa(probe.Protocol), "modules.yml", func(b []byte) error {
+			m, errs := probe.ParseModulesLenient(b)
+			if m == nil {
+				return errors.Join(errs...)
 			}
-			return err
+			if s := fmt.Sprint(errs); len(errs) > 0 && s != a.skipped {
+				a.cfg.Log.Warn("skipping modules this probe cannot read; upgrade it to check their targets", "err", errors.Join(errs...))
+				a.skipped = s
+			}
+			a.mu.Lock()
+			a.mods = m
+			a.mu.Unlock()
+			return nil
 		}, false},
-		{"/api/v1/targets", "targets.json", func(b []byte) error {
+		{"/api/v1/targets?protocol=" + strconv.Itoa(probe.Protocol), "targets.json", func(b []byte) error {
 			var gs []targets.Group
 			err := json.Unmarshal(b, &gs)
 			if err == nil {
@@ -239,16 +269,65 @@ type job struct {
 	target string
 }
 
-// probeAll probes the cycle's targets and writes their samples.
-func (a *Agent) probeAll(ctx context.Context, w *bytes.Buffer, at time.Time) string {
-	jobs, results, attempts := a.probeGroups(ctx, a.groups, at)
+func jobKey(g targets.Group, target string) string { return g.Labels["module"] + "\x00" + target }
+
+// probeDue probes the targets that are due (all of them with all), writes their samples and works out
+// when each is due next: its group's interval later, or its retry interval after a failure.
+func (a *Agent) probeDue(ctx context.Context, w *bytes.Buffer, at time.Time, all bool) string {
+	if a.due == nil {
+		a.due = map[string]time.Time{}
+	}
+	var groups []targets.Group
+	keep := map[string]bool{}
+	for _, g := range a.groups {
+		sel := g
+		sel.Targets = nil
+		for _, t := range g.Targets {
+			k := jobKey(g, t)
+			keep[k] = true
+			if all || !at.Before(a.due[k]) {
+				sel.Targets = append(sel.Targets, t)
+			}
+		}
+		if len(sel.Targets) > 0 {
+			groups = append(groups, sel)
+		}
+	}
+	for k := range a.due {
+		if !keep[k] {
+			delete(a.due, k)
+		}
+	}
+	jobs, results, attempts := a.probeGroups(ctx, groups, at)
 	a.writeResults(w, jobs, results, attempts, at)
+	i := 0
+	for _, g := range groups {
+		every := secondsOr(g.IntervalSeconds, a.cfg.Interval)
+		retry := secondsOr(g.RetryIntervalSeconds, every)
+		for _, t := range g.Targets {
+			wait := every
+			if !results[i].Success {
+				wait = retry
+			}
+			// a little early, so that a target due with the cycle is probed with it
+			a.due[jobKey(g, t)] = at.Add(wait - time.Second)
+			i++
+		}
+	}
 	for _, r := range results {
 		if r.ExerciseReceipt != "" {
 			return r.ExerciseReceipt
 		}
 	}
 	return ""
+}
+
+// secondsOr is s seconds, or d when s is not positive; never under five seconds.
+func secondsOr(s float64, d time.Duration) time.Duration {
+	if s <= 0 {
+		return d
+	}
+	return max(time.Duration(s*float64(time.Second)), 5*time.Second)
 }
 
 // probeGroups probes every target of the groups, up to Parallel at once, and returns the jobs with each

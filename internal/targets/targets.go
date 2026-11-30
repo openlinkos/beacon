@@ -32,6 +32,11 @@ type Group struct {
 	Targets []string          `yaml:"targets" json:"targets"`
 	Labels  map[string]string `yaml:"labels" json:"labels"`
 	Machine *MachineBinding   `yaml:"machine,omitempty" json:"machine,omitempty"`
+	// IntervalSeconds is how often a probe checks the group's targets (0: every cycle, a minute), and
+	// RetryIntervalSeconds how soon after a failed check (0: the interval). Added with probe protocol
+	// 2; an older probe ignores them and checks every cycle.
+	IntervalSeconds      float64 `yaml:"-" json:"interval_seconds,omitempty"`
+	RetryIntervalSeconds float64 `yaml:"-" json:"retry_interval_seconds,omitempty"`
 }
 
 // MachineBinding designates a machine registration for a monitored service. It is control-plane
