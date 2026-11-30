@@ -7,9 +7,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
-
-	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/metrics"
 	"github.com/openlinkos/beacon/internal/store"
@@ -48,25 +45,56 @@ type session struct {
 	pty        bool
 
 	// stop closes the session when its recording is full or its file failed, and tells the agent why
-	// (ErrRecordingLimit or ErrRecordingFailed); set before it starts.
-	stop func(why error)
+	// (ErrRecordingLimit or ErrRecordingFailed); set before it starts. terminate closes it when a person
+	// ends it (live.go), and notify tells whoever is on its terminal something; either may be nil.
+	stop      func(why error)
+	terminate func()
+	notify    func(msg string)
+	// who is the actor whose session it is, for the command records of its shell.
+	who Actor
 
-	mu       sync.Mutex
-	started  bool
-	finished bool
-	stopped  string // closed by Beacon, and why: store.StoppedRecordingLimit or StoppedRecordingFailed
-	cast     *recorder
-	shell    *shellLog
-	stdin    strings.Builder
-	stdout   strings.Builder
-	stderr   strings.Builder
-	cut      bool
-	in, out  atomic.Int64
+	mu         sync.Mutex
+	started    bool
+	finished   bool
+	stopped    string // closed by Beacon, and why: store.StoppedRecordingLimit, StoppedRecordingFailed, StoppedTerminated
+	stoppedBy  string
+	stopReason string
+	cast       *recorder
+	shell      *shellLog
+	stdin      strings.Builder
+	stdout     strings.Builder
+	stderr     strings.Builder
+	cut        bool
+	in, out    atomic.Int64
 }
 
+// newSession makes a session on m, as admitted: its User is the account signed in as.
 func (g *Gate) newSession(who Actor, m store.Machine, id string) *session {
-	return &session{g: g, rec: store.SessionRecord{ID: id, Agent: who.Name, Principal: who.Key, Credential: who.Cred,
-		Via: who.Via, Machine: m.Name, MachineRegistration: m.Registration(), Critical: m.Critical, Started: g.now().UTC()}}
+	return &session{g: g, who: who, rec: store.SessionRecord{ID: id, Agent: who.Name, Principal: who.Key, Credential: who.Cred,
+		Via: who.Via, Machine: m.Name, Account: m.User, MachineRegistration: m.Registration(), Critical: m.Critical, Started: g.now().UTC()}}
+}
+
+// record is the session's record as it stands.
+func (s *session) record() store.SessionRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.rec
+}
+
+// offset is how far into the session's recording now is, in seconds.
+func (s *session) offset() float64 {
+	cast, _, _ := s.parts()
+	return cast.offset()
+}
+
+// flag marks the session high risk when risk says so.
+func (s *session) flag(risk string) {
+	if risk != store.RiskHigh {
+		return
+	}
+	s.mu.Lock()
+	s.rec.Risk = store.RiskHigh
+	s.mu.Unlock()
 }
 
 // start makes the local header and initial index durable before any remote operation starts.
@@ -113,8 +141,37 @@ func (s *session) start(kind, command string) error {
 	s.rec, s.cast, s.started = rec, cast, true
 	if kind == "shell" && pty {
 		s.shell = &shellLog{rec: s.cast, now: s.g.now}
+		s.watchShell()
 	}
+	s.g.goLive(s, cast)
 	return nil
+}
+
+// watchShell has the shell's commands, as its integration reports them, checked by the alert rules as
+// they start and recorded as they end. s.mu is held.
+func (s *session) watchShell() {
+	g, who := s.g, s.who
+	machine := func() store.Machine {
+		m, _ := g.d.Store.Machine(s.rec.Machine)
+		m.User = s.rec.Account
+		return m
+	}
+	s.shell.started = func(cmd string) string {
+		r, ok := g.d.Store.CommandVerdict(who.Key, machine(), cmd)
+		if !ok || r.Action != store.CommandAlert {
+			return ""
+		}
+		v, _ := g.commandVerdictAsync(who, machine(), "shell", cmd, r, "", 0)
+		go s.flag(v.risk)
+		return v.risk
+	}
+	s.shell.ended = func(c Command) {
+		rec := s.rec // mu is not held here: the shell's lock is
+		go func() {
+			v := verdict{risk: c.Risk}
+			g.recordCommand(who, rec, "shell", c.Command, c.Offset, c.Exit, c.Ms, v)
+		}()
+	}
 }
 
 func metadataOnlyRecording(kind string) bool { return kind == "sftp" || kind == "forward" }
@@ -282,8 +339,9 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 	s.finished = true
 	rec, cast, shell, cut := s.rec, s.cast, s.shell, s.cut
 	raw, stderr, stdin := s.stdout.String(), s.stderr.String(), s.stdin.String()
-	rec.Stopped = s.stopped
+	rec.Stopped, rec.StoppedBy, rec.StopReason = s.stopped, s.stoppedBy, s.stopReason
 	s.mu.Unlock()
+	defer s.g.endLive(rec.ID)
 
 	rec.Ended = s.g.now().UTC()
 	rec.Exit = exit
@@ -376,227 +434,4 @@ func relay(dst io.Writer, src io.Reader, f func([]byte) ([]byte, bool)) {
 			return
 		}
 	}
-}
-
-// session relays one session channel between the agent and the machine.
-func (c *conn) session(nc ssh.NewChannel) {
-	tc, err := c.target()
-	if err != nil {
-		refuse(nc, err)
-		return
-	}
-	tch, treqs, err := tc.OpenChannel("session", nil)
-	if err != nil {
-		refuse(nc, fmt.Errorf("%w: %v", ErrUnreachable, err)) //nolint:errorlint // one wrapped error is enough
-		return
-	}
-	ach, areqs, err := nc.Accept()
-	if err != nil {
-		_ = tch.Close()
-		return
-	}
-	s := c.g.newSession(c.who, c.machine, c.next())
-	// When the recording is full or cannot be written, stop ends the operation on the machine, then tells
-	// the agent why; stopping is held meanwhile, so that the end of the agent's output does not overtake
-	// the reason.
-	var stopping sync.Mutex
-	s.stop = func(why error) {
-		stopping.Lock()
-		defer stopping.Unlock()
-		_ = tch.Close()
-		if errors.Is(why, ErrRecordingLimit) {
-			_, _ = fmt.Fprintf(ach.Stderr(), "beacon: %v (%d MiB)\n", why, maxRecording>>20)
-		} else {
-			_, _ = fmt.Fprintf(ach.Stderr(), "beacon: %v\n", why)
-		}
-	}
-	// The target can close as soon as it accepts a short command. Keep that close behind
-	// the acknowledgement of any request already sent to it.
-	var replyMu sync.Mutex
-	var reachedTarget atomic.Bool
-	admitted, done := make(chan struct{}), make(chan struct{})
-	requestsDone := make(chan struct{})
-	go func() {
-		defer close(requestsDone)
-		operationSent := false
-		for r := range areqs {
-			typ, payload := r.Type, r.Payload
-			startsOperation := typ == "shell" || typ == "exec" || typ == "subsystem"
-			if startsOperation && operationSent {
-				if r.WantReply {
-					_ = r.Reply(false, nil)
-				}
-				continue
-			}
-			var startErr error
-			switch typ {
-			case "env": // the machine's own locale and environment, not the agent's
-				if r.WantReply {
-					_ = r.Reply(false, nil)
-				}
-				continue
-			case "pty-req":
-				var p struct {
-					Term                 string
-					Cols, Rows, Wpx, Hpx uint32
-					Modes                string
-				}
-				if ssh.Unmarshal(payload, &p) == nil {
-					s.cols, s.rows, s.pty = int(p.Cols), int(p.Rows), true
-				}
-			case "window-change":
-				var p struct{ Cols, Rows, Wpx, Hpx uint32 }
-				if cast, _, _ := s.parts(); ssh.Unmarshal(payload, &p) == nil && !cast.event("r", fmt.Sprintf("%dx%d", p.Cols, p.Rows)) {
-					s.halt()
-					if r.WantReply {
-						_ = r.Reply(false, nil)
-					}
-					continue
-				}
-			case "shell":
-				startErr = s.start("shell", "")
-				if s.pty {
-					typ, payload = "exec", ssh.Marshal(struct{ Command string }{launcher})
-				}
-			case "exec":
-				var p struct{ Command string }
-				_ = ssh.Unmarshal(payload, &p)
-				startErr = s.start("exec", p.Command)
-			case "subsystem":
-				var p struct{ Name string }
-				_ = ssh.Unmarshal(payload, &p)
-				startErr = s.start(subsystemKind(p.Name), short(p.Name, 100))
-			}
-			if startErr != nil {
-				replyMu.Lock()
-				refuseSessionRequest(ach, r, startErr)
-				replyMu.Unlock()
-				_ = tch.Close()
-				return
-			}
-			if startsOperation {
-				operationSent = true
-				close(admitted)
-			}
-			if r.WantReply {
-				replyMu.Lock()
-			}
-			ok, err := tch.SendRequest(typ, r.WantReply, payload)
-			if startsOperation && err == nil && (!r.WantReply || ok) {
-				reachedTarget.Store(true)
-			}
-			if r.WantReply {
-				_ = r.Reply(ok && err == nil, nil)
-				replyMu.Unlock()
-			}
-		}
-	}()
-	var exit atomic.Pointer[int]
-	copied := make(chan struct{})
-	go func() {
-		defer close(done)
-		for r := range treqs {
-			if r.Type == "exit-status" {
-				var p struct{ Status uint32 }
-				if ssh.Unmarshal(r.Payload, &p) == nil {
-					n := int(p.Status)
-					exit.Store(&n)
-				}
-			}
-			ok, _ := ach.SendRequest(r.Type, r.WantReply, r.Payload)
-			if r.WantReply {
-				_ = r.Reply(ok, nil)
-			}
-		}
-		<-copied
-		replyMu.Lock()
-		_ = ach.Close()
-		replyMu.Unlock()
-	}()
-	inputDone := make(chan struct{})
-	go func() {
-		defer close(inputDone)
-		select {
-		case <-admitted:
-			_, _ = io.Copy(tch, recordedReader{ach, s.input})
-			_ = tch.CloseWrite()
-		case <-requestsDone:
-			_ = tch.Close()
-		case <-done:
-		}
-	}()
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		relay(ach.Stderr(), tch.Stderr(), func(p []byte) ([]byte, bool) { return s.output(p, true) })
-	}()
-	relay(ach, tch, func(p []byte) ([]byte, bool) { return s.output(p, false) })
-	wg.Wait()
-	stopping.Lock()
-	_ = ach.CloseWrite()
-	stopping.Unlock()
-	close(copied)
-	<-done
-	_ = tch.Close()
-	// Channel.Close sends the closing packet, but a peer can leave its input reader blocked
-	// by never acknowledging. Join normal teardown without delaying evidence indefinitely.
-	select {
-	case <-inputDone:
-	case <-time.After(250 * time.Millisecond):
-	}
-	s.finish(exit.Load(), reachedTarget.Load())
-}
-
-// forward relays a forwarded port (ssh -L) to the machine and files where it went.
-func (c *conn) forward(nc ssh.NewChannel) {
-	var p struct {
-		Host     string
-		Port     uint32
-		OrigHost string
-		OrigPort uint32
-	}
-	_ = ssh.Unmarshal(nc.ExtraData(), &p)
-	s := c.g.newSession(c.who, c.machine, c.next())
-	if err := s.start("forward", fmt.Sprintf("%s:%d", p.Host, p.Port)); err != nil {
-		refuse(nc, err)
-		return
-	}
-	tc, err := c.target()
-	if err != nil {
-		refuse(nc, err)
-		s.finish(nil, false)
-		return
-	}
-	tch, treqs, err := tc.OpenChannel("direct-tcpip", nc.ExtraData())
-	if err != nil {
-		_ = nc.Reject(ssh.ConnectionFailed, err.Error())
-		s.finish(nil, false)
-		return
-	}
-	ach, areqs, err := nc.Accept()
-	if err != nil {
-		_ = tch.Close()
-		s.finish(nil, false)
-		return
-	}
-	go ssh.DiscardRequests(areqs)
-	go ssh.DiscardRequests(treqs)
-	done := make(chan struct{})
-	go func() {
-		n, _ := io.Copy(tch, ach)
-		s.in.Add(n)
-		_ = tch.CloseWrite()
-		close(done)
-	}()
-	n, _ := io.Copy(ach, tch)
-	s.out.Add(n)
-	_ = ach.CloseWrite()
-	select {
-	case <-done:
-	case <-time.After(time.Minute):
-	}
-	_ = ach.Close()
-	_ = tch.Close()
-	s.finish(nil, true)
 }

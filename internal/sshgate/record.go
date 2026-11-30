@@ -29,13 +29,15 @@ const (
 // interval counted from the previous event. Codes: o output, i input, r resize, m marker (a command
 // starts), x exit status.
 type recorder struct {
-	mu   sync.Mutex
-	f    io.WriteCloser
-	last time.Time
-	used int64 // of maxRecording: the header, then each event's data as it passed and its framing
-	full bool
-	err  error // the first write that failed; nothing more is recorded, so nothing more passes
-	now  func() time.Time
+	mu    sync.Mutex
+	f     io.WriteCloser
+	start time.Time
+	last  time.Time
+	used  int64 // of maxRecording: the header, then each event's data as it passed and its framing
+	full  bool
+	err   error // the first write that failed; nothing more is recorded, so nothing more passes
+	now   func() time.Time
+	tap   func(LiveEvent) // watchers of the live session (live.go): every event but what is typed
 }
 
 // newRecorder writes the asciicast to w, whose making and closing (a file under the recordings
@@ -44,7 +46,8 @@ func newRecorder(w io.WriteCloser, cols, rows int, command, title string, now fu
 	hdr, _ := json.Marshal(map[string]any{"version": 3, "term": map[string]any{"cols": cols, "rows": rows, "type": "xterm-256color"},
 		"timestamp": now().Unix(), "command": command, "title": title})
 	hdr = append(hdr, '\n')
-	r := &recorder{f: w, last: now(), now: now}
+	r := &recorder{f: w, start: now(), now: now}
+	r.last = r.start
 	r.write(hdr, int64(len(hdr)), false)
 	if r.err != nil {
 		return nil, r.err
@@ -135,7 +138,18 @@ func (r *recorder) add(code, data string, last bool) bool {
 		return false
 	}
 	r.last = now
+	if r.tap != nil && code != "i" {
+		r.tap(LiveEvent{Type: code, T: math.Round(now.Sub(r.start).Seconds()*1e3) / 1e3, Data: data})
+	}
 	return true
+}
+
+// offset is how far into the recording now is, in seconds.
+func (r *recorder) offset() float64 {
+	if r == nil {
+		return 0
+	}
+	return math.Round(r.now().Sub(r.start).Seconds()*1e3) / 1e3
 }
 
 // eventLine is one event's line of the recording, and what it costs of the cap: its framing, and its
@@ -184,6 +198,8 @@ type Command struct {
 	Exit    *int      `json:"exit,omitempty"`
 	Started time.Time `json:"started"`
 	Ms      int64     `json:"ms"`
+	Offset  float64   `json:"offset"`         // where it starts in the recording, in seconds
+	Risk    string    `json:"risk,omitempty"` // high when an alert rule matched it
 }
 
 // maxText caps the text a transcript keeps of one stream or one command's output.
@@ -196,6 +212,7 @@ const maxText = 1 << 20
 type shellLog struct {
 	mu       sync.Mutex
 	state    byte // 0 idle, 'B' typing a command, 'C' a command runs
+	marked   bool // a mark has come: the shell integration works
 	typed    strings.Builder
 	line     strings.Builder
 	cur      *Command
@@ -204,6 +221,24 @@ type shellLog struct {
 	rec      *recorder
 	now      func() time.Time
 	commands []Command
+	// started is told each command as it starts and returns its risk (the command rules); ended each
+	// command as it ends. Either may be nil. They are called with mu held.
+	started func(command string) string
+	ended   func(Command)
+}
+
+// integrated reports whether the shell integration's marks have come.
+func (l *shellLog) integrated() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.marked
+}
+
+// atPrompt reports whether what is typed now is a command line at the prompt.
+func (l *shellLog) atPrompt() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.state != 'C'
 }
 
 var markStart = []byte("\x1b]133;")
@@ -264,6 +299,7 @@ func (l *shellLog) plain(b []byte) []byte {
 }
 
 func (l *shellLog) mark(body string) {
+	l.marked = true
 	switch {
 	case body == "A": // a new prompt; a prompt redrawn (after a resize, say) repeats only B
 		l.state = 'B'
@@ -275,7 +311,10 @@ func (l *shellLog) mark(body string) {
 		if body == "C" || cmd == "" {
 			cmd = strings.TrimSpace(strings.ReplaceAll(l.typed.String(), "\r", "\n"))
 		}
-		l.cur = &Command{Command: cmd, Started: l.now()}
+		l.cur = &Command{Command: cmd, Started: l.now(), Offset: l.rec.offset()}
+		if l.started != nil {
+			l.cur.Risk = l.started(cmd)
+		}
 		l.state = 'C'
 		l.line.Reset()
 		l.rec.event("m", cmd)
@@ -287,6 +326,9 @@ func (l *shellLog) mark(body string) {
 			l.cur.Ms = l.now().Sub(l.cur.Started).Milliseconds()
 			l.cur.Output = clean(l.cur.Output)
 			l.commands = append(l.commands, *l.cur)
+			if l.ended != nil {
+				l.ended(*l.cur)
+			}
 			l.cur = nil
 		}
 		l.state = 0

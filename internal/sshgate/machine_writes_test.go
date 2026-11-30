@@ -116,7 +116,7 @@ func TestMachineWritesNeedAllMachines(t *testing.T) {
 		t.Fatal("a refused machine was added")
 	}
 	// it still uses the machine it names
-	if _, err := e.g.machineFor(boxed, "box"); err != nil {
+	if _, _, err := e.g.machineFor(boxed, "box"); err != nil {
 		t.Errorf("the credential no longer reaches its machine: %v", err)
 	}
 
