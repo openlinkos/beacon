@@ -295,7 +295,7 @@ func TestConsoleFooter(t *testing.T) {
   <a href="https://github.com/openlinkos/beacon/issues/new/choose">` + i18n.T(c.lang, "Report an issue") + `</a>
 </footer>`
 		b := e.signedIn("alice", "status:read", "sessions:read")
-		for _, path := range []string{"/console", "/console/alerts", "/console/tokens", link.AlertPath(e.id), "/console/machines/nowhere"} {
+		for _, path := range []string{"/console", "/console/alerts", "/console/silences", link.AlertPath(e.id), "/console/machines/nowhere"} {
 			if a := b.get(path); !strings.Contains(a.body, footer) {
 				t.Errorf("%s %s: no footer with the version and the project's links", c.lang, path)
 			}

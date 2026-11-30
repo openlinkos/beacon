@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -99,10 +98,7 @@ func TestWorkspaceTokensLeaveOutEnrolments(t *testing.T) {
 	}
 
 	// People: an invitation says what it is, for whom and until when.
-	owner.get("/console/people")
-	if a := owner.post("/console/people/invite", url.Values{"role": {"oncall"}}); a.code != http.StatusCreated {
-		t.Fatalf("invite: %d", a.code)
-	}
+	e.aliceLink("oncall", "")
 	people := owner.get(root + "/members")
 	var links struct {
 		Links []struct{ KindLabel, For, Expires string } `json:"links"`
