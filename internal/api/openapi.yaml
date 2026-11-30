@@ -4562,6 +4562,11 @@ paths:
                   counts: {type: object, additionalProperties: {type: integer}, description: "Monitors in each state, of all of them"}
                   total: {type: integer}
                   version: {type: integer}
+                  maintenance: {type: array, items: {$ref: "#/components/schemas/Maintenance"}, description: "Maintenance in force now or still to come"}
+                  alerting:
+                    type: object
+                    description: "How the way to people stands: ready (with not_ready reasons), firing (alerts by severity), acknowledged, the chat's API calls this month and budget, and delivery (the configured routes)"
+                    additionalProperties: true
         default: {$ref: "#/components/responses/Error"}
     post:
       tags: [Monitoring]

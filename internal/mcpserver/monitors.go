@@ -103,7 +103,7 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 
 	registerTool(s, &mcp.Tool{Name: "list_monitors", Title: "List monitors", Annotations: read,
 		Description: "Every monitor with its state (up, down, pending, degraded, maintenance, paused, unknown), since when, why it fails and from which " +
-			"locations, its last latency and 24-hour uptime, and the count of each state; with beats, its latest checks. Narrow by state, tag, type and text."},
+			"locations, its last latency and 24-hour uptime, and the count of each state; with beats, its latest checks. Also the maintenance in force or to come, and how alerting stands (ready, alerts firing by severity, acknowledged, the routes to people, the chat budget). Narrow by state, tag, type and text."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in listMonitorsIn) (*mcp.CallToolResult, monitors.List, error) {
 			if _, err := need(ctx, "status:read", "config:write"); err != nil {
 				return nil, monitors.List{}, err

@@ -67,6 +67,11 @@ type List struct {
 	Counts   map[string]int `json:"counts"`
 	Total    int            `json:"total"`
 	Version  int64          `json:"version"`
+	// Maintenance is the maintenance in force now or still to come (ended maintenance is left out);
+	// Alerting how the way to people stands: whether it is ready, the alerts firing by severity, the
+	// configured routes and the chat's budget.
+	Maintenance []store.Maintenance `json:"maintenance"`
+	Alerting    *bridge.Summary     `json:"alerting,omitempty"`
 }
 
 // Filter chooses monitors: by state, tag (name, or name:value), type, group and a text found in the
@@ -123,6 +128,17 @@ func (s *Service) List(f Filter) List {
 		out.Monitors = append(out.Monitors, s.item(m, sum))
 	}
 	slices.SortStableFunc(out.Monitors, func(a, b Item) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	out.Maintenance = []store.Maintenance{}
+	if s.Bridge != nil {
+		now := s.now()
+		for _, w := range s.Bridge.MaintenanceWindows() {
+			if w.End().After(now) {
+				out.Maintenance = append(out.Maintenance, w)
+			}
+		}
+		sum := s.Bridge.Summarize()
+		out.Alerting = &sum
+	}
 	return out
 }
 
