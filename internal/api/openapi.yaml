@@ -3351,6 +3351,98 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Job"}
         default: {$ref: "#/components/responses/Error"}
+  /machines/{name}/files:
+    get:
+      tags: [Machines & SSH]
+      summary: List a directory on a machine (the file manager)
+      description: "Scope: machines:ssh, and upload or download there as the account. Over SFTP to the machine, a session of its own."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: path, in: query, schema: {type: string}, description: "None: the account's home"}
+        - {name: account, in: query, schema: {type: string}}
+      responses:
+        "200":
+          description: The directory, directories first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  machine: {type: string}
+                  account: {type: string}
+                  path: {type: string}
+                  session: {type: string}
+                  entries:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: {type: string}
+                        type: {type: string, enum: [file, dir, link, other]}
+                        size: {type: integer}
+                        mode: {type: string}
+                        modified: {type: string, format: date-time}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Machines & SSH]
+      summary: Make a directory, rename or remove (the file manager)
+      description: "Scope: machines:ssh, and upload there as the account. Recorded as a file transfer."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [op, path]
+              properties:
+                op: {type: string, enum: [mkdir, rename, remove]}
+                path: {type: string}
+                to: {type: string}
+                account: {type: string}
+      responses:
+        "200":
+          description: Done
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean}}}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/{name}/files/content:
+    get:
+      tags: [Machines & SSH]
+      summary: Download a file of a machine (the file manager)
+      description: "Scope: machines:ssh, and download there as the account. Streamed; recorded as a file transfer."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: path, in: query, required: true, schema: {type: string}}
+        - {name: account, in: query, schema: {type: string}}
+      responses:
+        "200":
+          description: The file
+          content:
+            application/octet-stream: {}
+        default: {$ref: "#/components/responses/Error"}
+    put:
+      tags: [Machines & SSH]
+      summary: Upload a file to a machine (the file manager)
+      description: "Scope: machines:ssh, and upload there as the account. The body is the file, at most 1 GiB; it replaces what is there. Recorded as a file transfer."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: path, in: query, required: true, schema: {type: string}}
+        - {name: account, in: query, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: {}
+      responses:
+        "200":
+          description: Written
+          content:
+            application/json:
+              schema: {type: object, properties: {path: {type: string}, bytes: {type: integer}}}
+        default: {$ref: "#/components/responses/Error"}
   /machines/{name}/access:
     get:
       tags: [Machines & SSH]
