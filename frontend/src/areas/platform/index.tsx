@@ -1,7 +1,7 @@
 // The platform: the overview, administration (people, agents, tokens, audit, settings, MCP and the
 // API), one's own account, and signing in. Most pages here are the older ones until they move onto the
 // REST API.
-import { AuditView, ChangesView, SettingsView } from '../../admin-view'
+import { ChangesView, SettingsView } from '../../admin-view'
 import { ApiPage, McpPage } from '../../capabilities-page'
 import { AgentDetailView, AgentsView, PeopleView, PersonView, TokensView } from '../../identity-view'
 import { Overview } from '../../overview'
@@ -11,6 +11,7 @@ import { api } from '../../lib/api'
 import { href } from '../../lib/router'
 import { AccountPage } from './account'
 import { GroupsPage } from './groups'
+import { AuditPage, SignInsPage } from './logs'
 import { SignInPage } from './signin'
 import { msg } from '../../lib/i18n'
 import type { Area, RouteDef } from '../../lib/router'
@@ -49,6 +50,7 @@ export const platform: Area = {
         { key: 'agents', label: msg('Agents'), path: '/agents', icon: 'bot' },
         { key: 'tokens', label: msg('Tokens'), path: '/tokens', icon: 'key-round' },
         { key: 'audit', label: msg('Audit log'), path: '/audit', icon: 'scroll-text', scope: 'status:read' },
+        { key: 'sign-ins', label: msg('Sign-ins'), path: '/sign-ins', icon: 'log-in', when: me => me.kind === 'person' || me.admin },
         // Until configuration history and change events find their places.
         { key: 'changes', label: msg('Changes'), path: '/changes', icon: 'git-commit', scope: 'status:read' },
         {
@@ -74,7 +76,8 @@ export const platform: Area = {
     { path: '/agents/:name', render: legacy((l, ctx) => <AgentDetailView key={l.session.language + ctx.params.name} name={ctx.params.name} csrf={l.csrf} t={l.t} />) },
     { path: '/tokens', render: legacy(l => <TokensView key={l.session.language} csrf={l.csrf} t={l.t} />) },
     { path: '/account', render: () => <AccountPage /> },
-    { path: '/audit', render: legacy((l, ctx) => <AuditView key={l.session.language + search(ctx)} query={search(ctx)} t={l.t} />) },
+    { path: '/audit', scope: 'status:read', render: () => <AuditPage /> },
+    { path: '/sign-ins', render: () => <SignInsPage /> },
     { path: '/changes', render: legacy((l, ctx) => <ChangesView key={l.session.language + search(ctx)} query={search(ctx)} csrf={l.csrf} t={l.t} />) },
     {
       path: '/settings',
