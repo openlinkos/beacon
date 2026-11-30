@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4439fc04
+sourceHash: sha256-687aa41b
 ---
 
 # 运维控制台
@@ -74,7 +74,6 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 | `/workspace/members`、`/workspace/members/{username}` | 成员，以及待使用的邀请和重设密码链接；每个成员自己的页面：角色、Agent 和重设链接（[邀请你的团队](people.md)） |
 | `/workspace/agents`、`/workspace/agents/{name}` | Agent、各自的权限（只读、值班、操作员或自定义权限）、登录方式、能到哪些机器；Agent 的令牌、OAuth 登录和 SSH 密钥 |
 | `/workspace/tokens` | 服务令牌（发送告警、读取指标、上报变更），在中心上用 `beacon token` 创建和吊销；以及不属于任何 Agent 的令牌，每个都应转为某个成员的 Agent。检测点和心跳的上报令牌在它们自己的页面里 |
-| `/workspace/credentials` | 加密保存的凭据：密码、API 密钥、令牌、SSH 密钥、数据库和备忘，以及访问记录（[见下](#team-credentials)） |
 | `/workspace/mcp`、`/workspace/api` | 怎么连接 Claude Code、Codex 和其他 MCP 客户端（每个都以你的一个 Agent 登录）、按区域分组的工具及某个工具为什么对你不可用；REST API 和它的 OpenAPI 文档 |
 | `/workspace/audit`、`/workspace/changes` | 哈希链审计日志；部署变更和配置版本（可对比和撤销） |
 | `/workspace/settings` | 存在数据库里的设置，分为常规、通知、SSH、存储、安全和检测配置（检测方案和检测目标组） |
@@ -151,10 +150,6 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 控制台的表单就是 API 和命令行的操作，scope 相同。它们以登录成员的身份执行，`via` 记作 `console`。和每一次写入一样，都记入审计日志并回显到告警群。
 
 角色不允许的表单不会出现，强行提交也会被拒绝。角色不允许的页面显示「Not with your role」，并说明需要哪个 scope、你是什么角色。
-
-### 团队凭据 {#team-credentials}
-
-启用凭据库后，所有者可以保存或替换访问令牌，以本人身份发送测试请求，也能将同样的请求授权给 Agent 或撤销授权。参见[使用团队凭据](team-credentials.md)。
 
 ## 告警页 {#the-alerts-page}
 

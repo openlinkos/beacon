@@ -4,6 +4,13 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- Add a password vault in the Bitwarden model: logins, secure notes, cards, identities, SSH keys (Beacon can generate an Ed25519 pair) and API credentials, with custom fields, a password history of five, TOTP codes, a reprompt switch, per-person folders and favourites, and a trash that empties after 30 days. Each person has a personal vault; owners make shared collections whose members, people or groups, get view without secrets, view, edit or manage. REST under `/api/v1/vault`; the guide is "The vault".
+- Agents get grants on vault items or whole collections, in `use` mode (Beacon sends an API credential's request with the secret, which the agent never sees, and takes the secret out of the answer) or `read` mode (with a reason, recorded first), until a time within 365 days, never beyond their owner's own access. The MCP tools are now `list_secrets`, `use_secret` and `read_secret`; `use_secret` takes a path, query and body and returns the answer's text.
+- Generate passwords and EFF-word-list passphrases, share a text by a Send link encrypted in the browser (expiry, deletion date, maximum views, password), import Bitwarden JSON and CSV, 1Password CSV, Chromium and Firefox CSV and KeePass 2 XML with a preview, export Bitwarden JSON plain or password-protected, and read reports of weak, reused, unsecured and old passwords. The exposed-password report asks the Have I Been Pwned range API only when an owner switches `credentials.exposed_password_check` on.
+- Revealing or copying a secret, a TOTP code and granting to an agent need a sign-in or the password again within 15 minutes; exports and reprompt items need the password every time. Every reveal, copy, use, export and grant is in the audit log before the secret is unsealed.
+- `beacon vault import`, `export` and `purge` work on collections from the host.
+- **Upgrade:** team credentials become vault items on the first start, keeping their ids: each goes into a collection named after its old vault (`Team credentials` when it had none) and keeps its grants in the mode its policy allowed. `GET /api/v1/team-credentials` and its `use` and `read` routes, the MCP tools `list_team_credentials`, `use_team_credential` and `read_team_credential`, the `credential.*` error codes and the console's credentials page are gone: agents call the vault's routes and tools instead. The capabilities feature `team_credentials` is now `vault`.
+
 ## 0.3.0
 
 ### rc.53 (2026-11-29)
