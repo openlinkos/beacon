@@ -207,36 +207,41 @@ type serviceHealth struct {
 	Problem   string
 }
 
-func (s *Server) serviceHealth(ctx context.Context) serviceHealth {
-	sc := s.serviceConfig()
-	h := serviceHealth{Total: len(sc.names)}
-	if h.Total == 0 {
-		return h
+func (s *Server) serviceHealth(_ context.Context) serviceHealth {
+	if s.Config == nil || s.MonitorStatus == nil {
+		return serviceHealth{}
 	}
-	now := s.now()
-	pe := s.Bridge.Probes(ctx, sc.names, bridge.Window{From: now.Add(-monitorWindow), To: now}, maxMonitorResults)
-	h.Problem = pe.Error
-	current := sc.checksByService(pe, now)
-	for _, svc := range sc.names {
-		checks := current[svc]
-		ps := checks.sampleState()
-		state, tn := s.monitorState(checks, ps, pe)
-		switch tn {
-		case "success":
+	h := serviceHealth{}
+	for _, m := range s.MonitorStatus() {
+		h.Total++
+		switch m.Tone {
+		case "success", "":
 			h.OK++
 		case "danger", "warning":
-			it := attentionItem{Icon: "activity", Tone: tn, Title: svc, Href: consolePath("/monitors/") + url.PathEscape(svc), Sub: state,
-				Badge: s.t("Service"), BadgeTone: tn, kind: "service"}
-			if ps != nil && ps.reason != "" {
-				it.Sub = state + ": " + ps.reason
-			}
-			if ps != nil && ps.since != nil {
-				it.When = s.ago(*ps.since)
-			}
-			h.Trouble = append(h.Trouble, it)
+			h.Trouble = append(h.Trouble, attentionItem{Icon: "activity", Tone: m.Tone, Title: m.ID, Href: consolePath("/monitors/") + url.PathEscape(m.ID),
+				Sub: m.State, Badge: s.t("Service"), BadgeTone: m.Tone, When: s.ago(m.Since), kind: "service"})
 		}
 	}
 	return h
+}
+
+// MonitorStatus is one monitor's state as the overview shows it.
+type MonitorStatus struct {
+	ID, State, Tone string
+	Since           time.Time
+}
+
+// toneRank orders tones from the worst.
+func toneRank(t string) int {
+	switch t {
+	case "danger":
+		return 3
+	case "warning":
+		return 2
+	case "":
+		return 0
+	}
+	return 1
 }
 
 // attention is what needs someone now, the most urgent first: the alerts firing, then what Beacon sees
@@ -454,7 +459,7 @@ func (s *Server) overviewData(r *http.Request, v *viewer) overviewPage {
 		p.Workspace = kvLink{V: s.t("Open workspace"), Href: "/workspace/"}
 	}
 	if s.Config != nil && v.has("config:write") {
-		p.AddMonitor = kvLink{V: s.t("Add HTTP monitor"), Href: consolePath(monitorFormPath)}
+		p.AddMonitor = kvLink{V: s.t("Add monitor"), Href: "/workspace/monitors/new"}
 	}
 	p.Attention = s.attention(v, f, sh)
 	p.Health = s.healthOf(p.Attention, sh)

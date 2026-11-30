@@ -46,23 +46,6 @@ func (s *Server) registerWorkspaceAPI(at func(method, path string, h http.Handle
 	at("POST", root+"/silences", s.workspace("alerts:write", (*Server).workspaceCreateSilence))
 	at("DELETE", root+"/silences/{id}", s.workspace("alerts:write", (*Server).workspaceExpireSilence))
 
-	// Service Monitoring, Configuration & Status Pages
-	at("GET", root+"/monitors", s.workspace("status:read", (*Server).workspaceMonitoring))
-	at("POST", root+"/monitors", s.workspace("config:write", (*Server).workspaceSaveMonitor))
-	at("GET", root+"/monitors/{service}", s.workspace("status:read", (*Server).workspaceMonitorDetail))
-	at("PUT", root+"/monitors/{service}", s.workspace("config:write", (*Server).workspaceSaveMonitor))
-	at("DELETE", root+"/monitors/{service}", s.workspace("config:write", (*Server).workspaceDeleteMonitor))
-	at("PUT", root+"/monitors/{service}/targets/{set}/{group}/machine", s.workspace("config:write", (*Server).workspaceSetTargetMachine))
-	at("PUT", root+"/config/{kind}/{key}", s.workspace("config:write", (*Server).workspacePutConfig))
-	at("DELETE", root+"/config/{kind}/{key}", s.workspace("config:write", (*Server).workspaceDeleteConfig))
-	at("GET", root+"/status-pages", s.workspace("status:read", (*Server).workspaceStatusPages))
-	at("POST", root+"/status-pages", s.workspace("config:write", (*Server).workspaceSaveStatusPage))
-	at("GET", root+"/status-pages/{name}", s.workspace("status:read", (*Server).workspaceStatusPageDetail))
-	at("PUT", root+"/status-pages/{name}", s.workspace("config:write", (*Server).workspaceSaveStatusPage))
-	at("DELETE", root+"/status-pages/{name}", s.workspace("config:write", (*Server).workspaceDeleteStatusPage))
-	at("POST", root+"/maintenance", s.workspace("maintenance:write", (*Server).workspaceCreateMaintenance))
-	at("DELETE", root+"/maintenance/{id}", s.workspace("maintenance:write", (*Server).workspaceEndMaintenance))
-
 	// Machines, Browser SSH Terminal, Sessions & SSH Keys
 	at("GET", root+"/machines", s.workspace("status:read|machines:ssh", (*Server).workspaceMachines))
 	at("POST", root+"/machines", s.workspace("machines:write", (*Server).workspaceAddMachine))
@@ -351,11 +334,8 @@ func (s *Server) workspaceJump(w http.ResponseWriter, _ *http.Request, v *viewer
 		}
 	}
 	if v.has("status:read") {
-		sc := s.serviceConfig()
-		for _, svc := range sc.names {
-			if len(sc.targets[svc]) > 0 {
-				items = append(items, item{Kind: "monitor", Name: svc, Href: "/workspace/monitors/" + url.PathEscape(svc)})
-			}
+		for _, svc := range s.monitorIDs() {
+			items = append(items, item{Kind: "monitor", Name: svc, Href: "/workspace/monitors/" + url.PathEscape(svc)})
 		}
 		if s.Status != nil {
 			for _, def := range s.Status.Pages() {

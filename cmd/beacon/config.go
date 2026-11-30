@@ -19,73 +19,6 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-const defaultProbeModules = `modules:
-  http_2xx:
-    prober: http
-    timeout: 20s
-    http:
-      method: GET
-      follow_redirects: false
-      preferred_ip_protocol: ip4
-      ip_protocol_fallback: false
-  http_head:
-    prober: http
-    timeout: 20s
-    http:
-      method: HEAD
-      valid_status_codes: [200]
-      follow_redirects: false
-      fail_if_not_ssl: true
-      preferred_ip_protocol: ip4
-      ip_protocol_fallback: false
-      headers:
-        Connection: close
-        User-Agent: Beacon-Probe/1.0 (+https://github.com/openlinkos/beacon)
-  http_get_200:
-    prober: http
-    timeout: 20s
-    http:
-      method: GET
-      valid_status_codes: [200]
-      follow_redirects: false
-      fail_if_not_ssl: true
-      preferred_ip_protocol: ip4
-      ip_protocol_fallback: false
-      headers:
-        Connection: close
-        User-Agent: Beacon-Probe/1.0 (+https://github.com/openlinkos/beacon)
-  http_get_healthy:
-    prober: http
-    timeout: 20s
-    http:
-      method: GET
-      valid_status_codes: [200]
-      follow_redirects: false
-      fail_if_not_ssl: true
-      fail_if_body_not_matches_regexp: ['"status":\s*"(ok|pass|healthy)"']
-      preferred_ip_protocol: ip4
-      ip_protocol_fallback: false
-      headers:
-        Connection: close
-        User-Agent: Beacon-Probe/1.0 (+https://github.com/openlinkos/beacon)
-  tcp_connect:
-    prober: tcp
-    timeout: 10s
-    tcp:
-      preferred_ip_protocol: ip4
-      ip_protocol_fallback: false
-  tcp_tls:
-    prober: tcp
-    timeout: 10s
-    tcp:
-      tls: true
-      preferred_ip_protocol: ip4
-      ip_protocol_fallback: false
-  rdap_domain:
-    prober: rdap
-    timeout: 20s
-`
-
 func language(cfg *config.Config) i18n.Lang {
 	if cfg != nil && cfg.Language == "en" {
 		return i18n.EN
@@ -93,24 +26,28 @@ func language(cfg *config.Config) i18n.Lang {
 	return i18n.ZH
 }
 
-// openConfig opens the monitoring catalogue, probe targets and modules in the database, seeding
-// standard probe modules on the very first start when the database is empty.
-func openConfig(ctx context.Context, cfg *config.Config, st *store.Store, bot *notify.GroupBot, log *slog.Logger) (*configdb.Service, error) {
+// openConfig opens the monitoring catalogue and the monitors in the database.
+func openConfig(cfg *config.Config, st *store.Store, bot *notify.GroupBot, log *slog.Logger) *configdb.Service {
 	d := configdb.Deps{Store: st, Lang: language(cfg), Log: log}
 	if bot != nil {
 		d.Bot = bot
 	}
-	cdb := configdb.Open(d)
-	if cdb.Version() == 0 {
-		ch, err := cdb.Import(ctx, configdb.Actor{Name: "beacon", Via: "start"}, configdb.Files{
-			"targets/modules.yml": defaultProbeModules,
-		}, "seed default probe modules", false)
-		if err != nil {
-			return nil, fmt.Errorf("seeding default probe modules: %w", err)
-		}
-		log.Info("seeded default probe modules in database", "version", ch.Version, "items", len(ch.Items))
+	return configdb.Open(d)
+}
+
+// migrateMonitors stores heartbeats, target sets and modules from before monitors as monitors, once;
+// the instance that leads does it, and it changes nothing afterwards.
+func migrateMonitors(ctx context.Context, cdb *configdb.Service, log *slog.Logger) {
+	ch, notes, err := cdb.Migrate(ctx)
+	switch {
+	case err != nil:
+		log.Error("heartbeats, target sets and modules could not be stored as monitors; they are served as monitors meanwhile", "err", err)
+	case !ch.Unchanged:
+		log.Info("heartbeats, target sets and modules are now monitors", "version", ch.Version, "items", len(ch.Items))
 	}
-	return cdb, nil
+	for _, n := range notes {
+		log.Warn("migrating to monitors", "note", n)
+	}
 }
 
 func warningLines(ws []string) string {

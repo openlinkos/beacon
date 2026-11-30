@@ -94,8 +94,10 @@ type Server struct {
 	CredentialsConfigured bool
 	Hooks                 []config.Agent
 	Reporting             func() map[string]time.Time
-	Version               string
-	DefaultWorkspace      bool
+	// MonitorStatus is every monitor's state, for the overview (nil: none known).
+	MonitorStatus    func() []MonitorStatus
+	Version          string
+	DefaultWorkspace bool
 
 	// Status computes the public status pages (status.go); nil leaves them out.
 	Status   *status.Service

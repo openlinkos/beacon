@@ -84,23 +84,13 @@ func (st *State) checkComponentServices(previous, selected []string) error {
 	if len(selected) == 0 {
 		return nil
 	}
-	known := make(map[string]bool)
-	if st.Targets != nil {
-		for _, file := range st.Targets.Files() {
-			for _, group := range st.Targets.Groups(file) {
-				if service := group.Labels["service"]; service != "" && len(group.Targets) > 0 {
-					known[service] = true
-				}
-			}
-		}
-	}
 	seen := make(map[string]bool, len(selected))
 	for _, service := range selected {
 		if seen[service] {
-			return fmt.Errorf("%w: service %q is selected twice", ErrBadInput, service)
+			return fmt.Errorf("%w: monitor %q is selected twice", ErrBadInput, service)
 		}
-		if !known[service] && !slices.Contains(previous, service) {
-			return fmt.Errorf("%w: service %q has no probe target", ErrBadInput, service)
+		if _, ok := st.Monitor(service); !ok && !slices.Contains(previous, service) {
+			return fmt.Errorf("%w: there is no monitor %q", ErrBadInput, service)
 		}
 		seen[service] = true
 	}

@@ -13,8 +13,6 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/catalog"
 	"github.com/openlinkos/beacon/internal/config"
-	"github.com/openlinkos/beacon/internal/configdb"
-	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
 	"github.com/openlinkos/beacon/internal/vm"
@@ -82,27 +80,5 @@ func TestHeartbeatEvidenceTools(t *testing.T) {
 		if res.IsError || !strings.Contains(text, want) {
 			t.Errorf("get_timeline lacks %s: %s", want, text)
 		}
-	}
-}
-
-// put_config takes a heartbeat's machine, once the machine is enrolled.
-func TestPutHeartbeatMachine(t *testing.T) {
-	e := testutil.New(t)
-	cfg := configdb.Open(configdb.Deps{Store: e.Store, Bot: e.Bot, Lang: i18n.EN})
-	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default(), WithConfig(cfg)))
-	defer srv.Close()
-	w := connect(t, srv.URL, e.Token(t, "codex", "config:write"))
-	in := map[string]any{"kind": "heartbeats", "key": "nas-backup", "value": map[string]any{"max_age": "26h", "severity": "warning", "machine": "nas-1"}}
-	if res, text := call(t, w, "put_config", in); !res.IsError || !strings.Contains(text, `machine "nas-1" is not enrolled on the SSH channel`) {
-		t.Errorf("a machine not enrolled: %s", text)
-	}
-	if err := e.Store.PutMachine(store.Machine{Name: "nas-1", Address: "nas-1.example.com:22", User: "beacon"}); err != nil {
-		t.Fatal(err)
-	}
-	if res, text := call(t, w, "put_config", in); res.IsError || !strings.Contains(text, `"machine":"nas-1"`) {
-		t.Fatalf("put_config: %s", text)
-	}
-	if h, ok := cfg.Catalog().Heartbeat("nas-backup"); !ok || h.Machine != "nas-1" {
-		t.Errorf("in force: %+v", h)
 	}
 }

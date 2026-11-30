@@ -166,8 +166,8 @@ func TestAlertLinksCatalogueHeartbeatMachine(t *testing.T) {
 	path := link.AlertPath(e.id)
 	e.srv.Bridge = bridge.New(bridge.Deps{Config: &config.Config{Location: time.UTC}, Store: e.st, Pages: e.srv.Pages, Catalog: e.cdb.Catalog,
 		Now: func() time.Time { return e.now }})
-	_, err := e.cdb.Put(context.Background(), configdb.Actor{Name: "alice", Via: "api"}, "heartbeats", "job-one",
-		json.RawMessage(`{"max_age":"2h","severity":"warning","machine":"edge-2"}`), "")
+	_, err := e.cdb.Put(context.Background(), configdb.Actor{Name: "alice", Via: "api"}, "monitors", "job-one",
+		json.RawMessage(`{"type":"push","interval":7200,"severity":"warning","machine":{"name":"edge-2"}}`), "")
 	if err != nil {
 		t.Fatal(err)
 	}

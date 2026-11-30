@@ -46,8 +46,12 @@ type Deps struct {
 	Auth    *api.Auth
 	Catalog func() *catalog.Catalog
 	Targets func() *targets.Set
-	Modules func() []byte // the probe module file, handed to probes as is
-	VM      *url.URL
+	// Modules is the probe module file for a probe of the protocol it asks with (0: the first): the
+	// modules it can read. ModuleProtocol says which protocol a module needs, so that a probe gets only
+	// the targets whose modules it has; nil: every module is of the first protocol.
+	Modules        func(protocol int) []byte
+	ModuleProtocol func(name string) int
+	VM             *url.URL
 	// VMTransport carries what the gateway sends to VM, such as VictoriaMetrics' basic auth
 	// (vm.BasicAuth); nil is http.DefaultTransport.
 	VMTransport    http.RoundTripper
@@ -424,7 +428,7 @@ func (g *gateway) agent(w http.ResponseWriter, _ *http.Request, t store.Token) {
 	_ = json.NewEncoder(w).Encode(settings)
 }
 
-func (g *gateway) targets(w http.ResponseWriter, _ *http.Request, t store.Token) {
+func (g *gateway) targets(w http.ResponseWriter, r *http.Request, t store.Token) {
 	cat, l, ok := g.active(w, t)
 	if !ok {
 		return
@@ -433,9 +437,26 @@ func (g *gateway) targets(w http.ResponseWriter, _ *http.Request, t store.Token)
 	for _, x := range cat.Locations {
 		ids = append(ids, x.ID)
 	}
+	groups := g.Targets().For(l.ID, l.Region, ids)
+	if p := protocol(r); g.ModuleProtocol != nil {
+		kept := groups[:0]
+		for _, gr := range groups {
+			if g.ModuleProtocol(gr.Labels["module"]) <= max(p, 1) {
+				kept = append(kept, gr)
+			}
+		}
+		groups = kept
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(g.Targets().For(l.ID, l.Region, ids))
+	_ = json.NewEncoder(w).Encode(groups)
+}
+
+// protocol is the probe protocol a probe asks with (?protocol=2); 0 when it names none, as a probe
+// older than the second protocol does.
+func protocol(r *http.Request) int {
+	p, _ := strconv.Atoi(r.URL.Query().Get("protocol"))
+	return max(p, 0)
 }
 
 // importText takes samples in the Prometheus text format (what beacon-probe pushes, and heartbeats),
@@ -501,14 +522,14 @@ func refused(w http.ResponseWriter, err error) bool {
 	return true
 }
 
-func (g *gateway) modules(w http.ResponseWriter, _ *http.Request, _ store.Token) {
+func (g *gateway) modules(w http.ResponseWriter, r *http.Request, _ store.Token) {
 	if g.Modules == nil {
 		fail(w, http.StatusNotFound, "not_found", "no module file here")
 		return
 	}
 	w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(g.Modules())
+	_, _ = w.Write(g.Modules(protocol(r)))
 }
 
 // readName is what a read route's wildcard takes: a label name, or a status page's name. Nothing that

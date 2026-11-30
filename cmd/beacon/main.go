@@ -274,11 +274,7 @@ func serve(args []string, stderr io.Writer) int {
 		cfg, log, func() { br.CountFeishuCall() },
 	)
 
-	cdb, err := openConfig(context.Background(), cfg, st, bot, log)
-	if err != nil {
-		log.Error("cannot start", "err", err)
-		return 1
-	}
+	cdb := openConfig(cfg, st, bot, log)
 	m := metrics.New(version.Version)
 	st.OnAuditFailure(func(e store.AuditEntry, err error) {
 		log.Error("audit entry not written", "action", e.Action, "target", e.Target, "via", e.Via, "err", err)
@@ -740,6 +736,7 @@ func serve(args []string, stderr io.Writer) int {
 	go pagesOut.Run(ctx)
 	single(func(lctx context.Context) {
 		cdb.Reload()
+		migrateMonitors(lctx, cdb, log)
 		_ = mgr.Reload()
 		if err := st.RefreshTokens(); err != nil {
 			log.Warn("token cache was not refreshed", "err", err)
@@ -808,7 +805,8 @@ func serve(args []string, stderr io.Writer) int {
 			Auth:           auth,
 			Catalog:        cdb.Catalog,
 			Targets:        cdb.Targets,
-			Modules:        cdb.Modules,
+			Modules:        cdb.ModulesFor,
+			ModuleProtocol: cdb.ModuleProtocol,
 			VM:             vmURL,
 			VMTransport:    vmTransport,
 			Alerts:         rt.Ingest,

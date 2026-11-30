@@ -1,19 +1,20 @@
 // Package configdb keeps what Beacon monitors in its database: the catalogue (probe locations,
-// heartbeats, expiring resources), the probe targets in named sets that keep the meaning of the file
-// names they came from (all-, overseas-, mainland-, <location>-), and the probe module file. People and
-// agents change it through the API, MCP and the command line; every change is a version that records
-// who made it, when, through what, and each item's value before and after, so the history can be
-// listed and a change reverted. Files are for import and export.
+// expiring resources, public status pages), the monitors and their tags. People and agents change it
+// through the API, the console and the command line; every change is a version that records who made
+// it, when, through what, and each item's value before and after, so the history can be listed and a
+// change reverted. Files are for import and export.
 //
-// Every change is checked whole, with the checks the files always had (packages catalog, targets and
-// probe), and takes effect at once: the gateway, the catalogue's metrics and the rotation check read
-// the state held here, so nothing needs a reload.
+// Every change is checked whole and takes effect at once: the monitors compile to the target groups
+// and modules the probes read (package monitor), and the gateway, the catalogue's metrics and the
+// monitors' evaluation read the state held here, so nothing needs a reload.
+//
+// A database from before monitors holds heartbeats, target sets and a module file instead. They are
+// read as monitors (monitor.FromLegacy), and Migrate replaces them with those monitors as one change.
 package configdb
 
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -26,29 +27,33 @@ import (
 
 	"github.com/openlinkos/beacon/internal/catalog"
 	"github.com/openlinkos/beacon/internal/i18n"
-	"github.com/openlinkos/beacon/internal/probe"
+	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
 )
 
 // The kinds of item, in the order they are listed.
 const (
-	KindLocation  = "location"
-	KindHeartbeat = "heartbeat"
-	KindResource  = "resource"
-	KindTargets   = "targets" // a target set, once a file in the targets directory
-	KindModule    = "module"
-	KindStatus    = "status_page" // a public status page, in the catalogue (statuspages.go)
+	KindLocation = "location"
+	KindResource = "resource"
+	KindMonitor  = "monitor"
+	KindTag      = "tag"
+	KindStatus   = "status_page" // a public status page, in the catalogue (statuspages.go)
+
+	// What a database from before monitors holds, read only to become monitors.
+	kindHeartbeat = "heartbeat"
+	kindTargets   = "targets"
+	kindModule    = "module"
 )
 
-var kinds = []string{KindLocation, KindHeartbeat, KindResource, KindTargets, KindModule, KindStatus}
+var kinds = []string{KindLocation, KindResource, KindMonitor, KindTag, KindStatus}
 
 // Lists are the names of the kinds' lists in the files and the API.
-var Lists = map[string]string{KindLocation: "locations", KindHeartbeat: "heartbeats", KindResource: "resources",
-	KindTargets: "targets", KindModule: "modules", KindStatus: "status_pages"}
+var Lists = map[string]string{KindLocation: "locations", KindResource: "resources", KindMonitor: "monitors",
+	KindTag: "tags", KindStatus: "status_pages"}
 
 // kindsHint says what a kind may be, for the errors that refuse one.
-const kindsHint = "kind is one of locations, heartbeats, resources, targets, modules, status_pages"
+const kindsHint = "kind is one of locations, resources, monitors, tags, status_pages"
 
 // Kind reads a kind as people write it, singular or plural: location or locations.
 func Kind(s string) (string, bool) {
@@ -61,19 +66,20 @@ func Kind(s string) (string, bool) {
 	return "", false
 }
 
-// Errors the API, MCP and the admin socket turn into answers. They are wrapped with details.
+// Errors the API and the admin socket turn into answers. They are wrapped with details.
 var (
 	ErrBadInput = errors.New("bad input")
 	ErrNotFound = errors.New("not found")
 	ErrInvalid  = errors.New("the configuration would not pass its checks")
 	ErrConflict = errors.New("the configuration changed")
+	// ErrMachineScope means the caller may not designate, or clear, a monitor's response machine.
+	ErrMachineScope = errors.New("changing a monitor's response machine takes config:write, machines:write and access to the machine")
 )
 
 // Actor is who changes the configuration: a token's name or the person at the command line, and how
-// (api, mcp, cli; start and signal when the service imports its files itself). Principal is what a
-// change through the API, MCP or the console is held to: one that changes a service's response machine
-// needs what the dedicated route needs (machine_bindings.go). The command line and Beacon itself have
-// none.
+// (api, console, cli; start and signal when the service imports its files itself). Principal is what a
+// change through the API or the console is held to: one that changes a monitor's response machine needs
+// access to that machine. The command line and Beacon itself have none.
 type Actor struct {
 	Name      string
 	Via       string
@@ -96,15 +102,21 @@ type Deps struct {
 
 // State is the configuration in force.
 type State struct {
-	Version int64
-	Catalog *catalog.Catalog
-	Targets *targets.Set
-	Modules []byte // the module file, handed to probes as it is; nil when there is none
+	Version  int64
+	Catalog  *catalog.Catalog
+	Monitors []monitor.Monitor // by id
+	Tags     []monitor.TagDef  // by name
+	Targets  *targets.Set      // what the monitors compile to
+	Modules  []byte            // the module file of every monitor, for probes of protocol 2
 
 	entries        map[string][]byte // as stored, by key; never changed once built
 	problem        error             // why the state does not pass the checks, if it does not
-	consoleTargets map[string]bool
-	probeModules   *probe.Modules
+	monitorIdx     map[string]int
+	legacyModules  []byte         // the modules every probe reads (protocol 1)
+	moduleProtocol map[string]int // by module name
+	legacy         bool           // read from heartbeats, target sets and modules; Migrate stores it as monitors
+	renamed        map[string][]string
+	legacyNotes    []string
 }
 
 // Service holds the configuration.
@@ -125,7 +137,7 @@ func Open(d Deps) *Service {
 		d.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	s := &Service{d: d}
-	entries, console, version, err := d.Store.ConfigWithConsoleTargets()
+	entries, version, err := d.Store.Config()
 	if err != nil {
 		d.Log.Error("the configuration could not be read from the database", "err", err)
 		st := build(map[string][]byte{})
@@ -135,7 +147,6 @@ func Open(d Deps) *Service {
 	}
 	st := build(entries)
 	st.Version = version
-	s.loadConsoleTargets(st, console)
 	if st.problem != nil {
 		d.Log.Error("the configuration in the database does not pass its checks; serving it until it is put right",
 			"version", version, "err", st.problem)
@@ -166,7 +177,7 @@ func (s *Service) Reload() {
 }
 
 func (s *Service) reloadLocked() {
-	entries, console, version, err := s.d.Store.ConfigWithConsoleTargets()
+	entries, version, err := s.d.Store.Config()
 	if err != nil {
 		s.d.Log.Error("the configuration could not be reloaded from the database; keeping the catalogue in memory", "err", err)
 		if s.d.Bot != nil {
@@ -179,7 +190,6 @@ func (s *Service) reloadLocked() {
 	}
 	st := build(entries)
 	st.Version = version
-	s.loadConsoleTargets(st, console)
 	if st.problem != nil {
 		s.d.Log.Error("the configuration in the database does not pass its checks; serving it until it is put right",
 			"version", version, "err", st.problem)
@@ -190,11 +200,24 @@ func (s *Service) reloadLocked() {
 // Catalog is the catalogue in force.
 func (s *Service) Catalog() *catalog.Catalog { return s.state.Load().Catalog }
 
-// Targets are the probe targets in force.
+// Targets are the probe targets in force: what the monitors compile to.
 func (s *Service) Targets() *targets.Set { return s.state.Load().Targets }
 
-// Modules is the probe module file in force, as probes get it; nil when there is none.
+// Modules is the probe module file in force, as probes of protocol 2 get it.
 func (s *Service) Modules() []byte { return s.state.Load().Modules }
+
+// ModulesFor is the module file for a probe that speaks protocol (0 and 1: the first protocol): the
+// modules it can read.
+func (s *Service) ModulesFor(protocol int) []byte {
+	st := s.state.Load()
+	if protocol >= 2 {
+		return st.Modules
+	}
+	return st.legacyModules
+}
+
+// ModuleProtocol is the probe protocol a module needs (0: no such module).
+func (s *Service) ModuleProtocol(name string) int { return s.state.Load().moduleProtocol[name] }
 
 // Version is the version in force: 0 until the configuration is first changed.
 func (s *Service) Version() int64 { return s.state.Load().Version }
@@ -207,68 +230,33 @@ func (s *Service) Summary() string { return s.state.Load().Summary() }
 
 // Summary counts what the state holds.
 func (st *State) Summary() string {
-	n := 0
-	if len(st.Modules) > 0 {
-		if mods, err := moduleList(st.Modules); err == nil {
-			n = len(mods)
-		}
-	}
-	out := fmt.Sprintf("%d probe locations, %d heartbeats, %d resources, %d probe targets in %d sets, %d modules",
-		len(st.Catalog.Locations), len(st.Catalog.Heartbeats), len(st.Catalog.Resources), st.Targets.Count(), len(st.Targets.Files()), n)
+	out := fmt.Sprintf("%d probe locations, %d monitors, %d resources", len(st.Catalog.Locations), len(st.Monitors), len(st.Catalog.Resources))
 	if p := len(st.Catalog.StatusPages); p > 0 {
 		out += fmt.Sprintf(", %d status pages", p)
 	}
 	return out
 }
 
-// commit makes next the configuration, if it passes the checks and changes anything, as one version.
-// The caller holds s.mu. With dryRun the change is worked out but not made. An import is exact: files
-// that differ only in what is not an item (the module file's comments, say) are a change too, with no
-// items, so that probes get the module file as it was imported.
-func (s *Service) commit(ctx context.Context, who Actor, action, note string, reverts int64, next map[string][]byte, dryRun bool) (store.ConfigChange, error) {
-	return s.commitWithConsoleTargets(ctx, who, action, note, reverts, next, dryRun, nil, 0, nil)
-}
-
-func (s *Service) commitWithConsoleTargets(ctx context.Context, who Actor, action, note string, reverts int64,
-	next map[string][]byte, dryRun bool, owned map[string]bool, expectVersion int64, maintenance *uint64,
-) (store.ConfigChange, error) {
-	return s.commitChecked(ctx, who, action, note, reverts, next, dryRun, owned, expectVersion, maintenance, nil)
-}
-
+// commitChecked makes next the configuration, if it passes the checks and changes anything, as one
+// version. The caller holds s.mu. With dryRun the change is worked out but not made. An import is exact.
+// expectVersion (0: none) is the version the change must be made on; maintenance, when set, the status
+// content revision a status page change was reviewed at.
 func (s *Service) commitChecked(ctx context.Context, who Actor, action, note string, reverts int64,
-	next map[string][]byte, dryRun bool, owned map[string]bool, expectVersion int64, maintenance *uint64, machine *targets.MachineBinding,
+	next map[string][]byte, dryRun bool, expectVersion int64, maintenance *uint64,
 ) (store.ConfigChange, error) {
 	cur := s.state.Load()
 	st := build(next)
 	if st.problem != nil {
 		return store.ConfigChange{}, fmt.Errorf("%w: %w", ErrInvalid, st.problem)
 	}
-	if who.Principal != nil {
-		if err := s.checkBindings(*who.Principal, cur.Targets, st.Targets); err != nil {
-			return store.ConfigChange{}, err
-		}
+	pin, err := s.checkMachines(who, cur, st)
+	if err != nil {
+		return store.ConfigChange{}, err
 	}
 	items := diff(cur.entries, next)
-	st.consoleTargets = maps.Clone(cur.consoleTargets)
-	if st.consoleTargets == nil {
-		st.consoleTargets = map[string]bool{}
-	}
-	for i := range items {
-		item := &items[i]
-		if item.Kind != KindTargets {
-			continue
-		}
-		item.ConsoleTracked = true
-		item.ConsoleBefore, item.ConsoleAfter = cur.consoleTargets[item.Key], owned[item.Key] && item.After != nil
-		if item.ConsoleAfter {
-			st.consoleTargets[item.Key] = true
-		} else {
-			delete(st.consoleTargets, item.Key)
-		}
-	}
 	ch := store.ConfigChange{Time: s.d.Now().UTC(), Actor: who.Name, Via: who.Via, Action: action, Reverts: reverts,
 		Note: strings.TrimSpace(note), Items: items}
-	warnings := append(s.unenrolled(st.Catalog), pageWarnings(st)...)
+	warnings := append(s.unenrolled(st), pageWarnings(st)...)
 	exact := action == "import"
 	if len(items) == 0 && (!exact || maps.EqualFunc(cur.entries, next, bytes.Equal)) {
 		return store.ConfigChange{Version: cur.Version, Action: action, Items: []store.ConfigItem{}, Unchanged: true, Warnings: warnings}, nil
@@ -288,12 +276,11 @@ func (s *Service) commitChecked(ctx context.Context, who Actor, action, note str
 			writes = append(writes, store.ConfigWrite{Key: k, Was: was})
 		}
 	}
-	var err error
 	switch {
 	case maintenance != nil:
 		ch, err = s.d.Store.CommitConfigWithMaintenance(ch, writes, expectVersion, *maintenance)
-	case machine != nil:
-		ch, err = s.d.Store.CommitConfigWithMachine(ch, writes, expectVersion, machine.Name, machine.Registration)
+	case pin != nil:
+		ch, err = s.d.Store.CommitConfigWithMachine(ch, writes, expectVersion, pin.Name, pin.Registration)
 	default:
 		ch, err = s.d.Store.CommitConfigAtVersion(ch, writes, expectVersion)
 	}
@@ -305,6 +292,9 @@ func (s *Service) commitChecked(ctx context.Context, who Actor, action, note str
 			}
 		}
 		return store.ConfigChange{}, fmt.Errorf("%w meanwhile; read it again and retry", ErrConflict)
+	}
+	if errors.Is(err, store.ErrConfigMachineChanged) {
+		return store.ConfigChange{}, fmt.Errorf("%w: %w", ErrConflict, err)
 	}
 	if err != nil {
 		return store.ConfigChange{}, err
@@ -319,46 +309,74 @@ func (s *Service) commitChecked(ctx context.Context, who Actor, action, note str
 	return ch, nil
 }
 
-// Warnings lists what the configuration in force names that Beacon does not know: heartbeats whose
-// machine is not enrolled on the SSH channel, and status page components whose services no probe
-// target has. They stop no change; check-config reports them.
+// Warnings lists what the configuration in force names that Beacon does not know: push monitors whose
+// machine is not enrolled on the SSH channel, and status page components whose services no monitor has.
+// They stop no change.
 func (s *Service) Warnings() []string {
 	st := s.state.Load()
-	return append(s.unenrolled(st.Catalog), pageWarnings(st)...)
+	return append(s.unenrolled(st), pageWarnings(st)...)
 }
 
-// unenrolled lists, as warnings, the heartbeats in c whose machine the SSH channel does not have.
-//
-// An import and a revert take such a heartbeat: files kept elsewhere are imported at the first start,
-// before anyone could enrol a machine, and a revert restores what was there before. A put refuses one
-// (checkMachine), so that a mistyped name is caught where it is made.
-func (s *Service) unenrolled(c *catalog.Catalog) []string {
+// unenrolled lists, as warnings, the monitors in st whose machine the SSH channel does not have.
+func (s *Service) unenrolled(st *State) []string {
 	var out []string
-	for _, h := range c.Heartbeats {
-		if h.Machine == "" {
+	for _, m := range st.Monitors {
+		if m.Machine == nil {
 			continue
 		}
-		if _, ok := s.d.Store.Machine(h.Machine); !ok {
-			out = append(out, fmt.Sprintf("heartbeat %q names machine %q, which is not enrolled on the SSH channel; "+
-				"until it is (beacon machine add, or add_machine), the evidence for its alerts names a machine no agent can reach", h.Name, h.Machine))
+		if _, ok := s.d.Store.Machine(m.Machine.Name); !ok {
+			out = append(out, fmt.Sprintf("monitor %q names machine %q, which is not enrolled on the SSH channel; "+
+				"until it is, the evidence for its alerts names a machine no agent can reach", m.ID, m.Machine.Name))
 		}
 	}
 	return out
 }
 
-// checkMachine refuses a put of heartbeat key naming a machine that is not enrolled on the SSH channel,
-// unless the heartbeat named that machine already, so that it can still be changed after its machine was
-// removed. A name that is not a machine's at all is left to the catalogue's checks, which say so.
-func (s *Service) checkMachine(cur *State, next map[string][]byte, key string) error {
-	var was, now catalog.Heartbeat
-	_ = json.Unmarshal(cur.entries[entryKey(KindHeartbeat, key)], &was) // absent when the heartbeat is new
-	_ = json.Unmarshal(next[entryKey(KindHeartbeat, key)], &now)        // set has just written it
-	if now.Machine == "" || now.Machine == was.Machine || !store.MachineName.MatchString(now.Machine) {
-		return nil
+// checkMachines refuses a change of a monitor's response machine that who may not make, or that names
+// a machine not enrolled at the registration given; and returns the one newly designated machine whose
+// registration the commit pins, if there is one. Changes by the command line and by Beacon itself (no
+// principal) are only warned about (unenrolled), as files imported at the first start name machines
+// enrolled later.
+func (s *Service) checkMachines(who Actor, cur, next *State) (*targets.MachineBinding, error) {
+	if who.Principal == nil {
+		return nil, nil
 	}
-	if _, ok := s.d.Store.Machine(now.Machine); ok {
-		return nil
+	p := *who.Principal
+	var changed []*targets.MachineBinding
+	var pin *targets.MachineBinding
+	for _, m := range next.Monitors {
+		was, _ := cur.Monitor(m.ID)
+		if sameBinding(was.Machine, m.Machine) {
+			continue
+		}
+		changed = append(changed, was.Machine, m.Machine)
+		if b := m.Machine; b != nil && b.Registration != "" {
+			if mc, ok := s.d.Store.Machine(b.Name); !ok || mc.Registration() != b.Registration {
+				return nil, fmt.Errorf("%w: %w (%s)", ErrConflict, store.ErrConfigMachineChanged, b.Name)
+			}
+			pin = b
+		}
 	}
-	return fmt.Errorf("%w: heartbeat %q: machine %q is not enrolled on the SSH channel; enrol it first (beacon machine add, "+
-		"or add_machine), name one that list_machines shows, or leave machine out", ErrInvalid, key, now.Machine)
+	for _, m := range cur.Monitors {
+		if _, ok := next.Monitor(m.ID); !ok && m.Machine != nil {
+			changed = append(changed, m.Machine)
+		}
+	}
+	for _, b := range changed {
+		if b == nil {
+			continue
+		}
+		if !p.Has("config:write") || !p.Has("machines:write") || !p.Reaches(b.Name) {
+			return nil, fmt.Errorf("%w: the change designates or clears machine %s", ErrMachineScope, b.Name)
+		}
+	}
+	return pin, nil
+}
+
+func sameBinding(a, b *targets.MachineBinding) bool {
+	switch {
+	case a == nil || b == nil:
+		return a == b
+	}
+	return *a == *b
 }

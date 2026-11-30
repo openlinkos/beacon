@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -16,24 +17,32 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/openlinkos/beacon/internal/catalog"
+	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/probe"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
 )
 
 // Files is a configuration as files, by their path in an import or export directory, with forward
-// slashes: catalog/*.yaml (the catalogue, which may be split over several files), targets/*.yaml (one
-// file per target set, named as the set) and targets/modules.yml (the module file). It is the layout
-// a deployment has always had in /etc/beacon.
+// slashes: catalog/*.yaml (probe locations, resources and status pages, which may be split over several
+// files) and monitors/*.yaml (monitors and tags, under the keys monitors and tags). An import also reads
+// the layout from before monitors, targets/*.yaml (target sets), targets/modules.yml (the module file)
+// and heartbeats in the catalogue, and turns it into monitors (monitor.FromLegacy).
 type Files map[string]string
 
-// ModulesFile is the module file's path in Files.
+// ModulesFile is the path of the module file of the layout from before monitors.
 const ModulesFile = "targets/modules.yml"
 
-// fileIn reports the directory (catalog or targets) and the name of a *.yaml file at path, or false.
+// MonitorsFile is where an export writes the monitors and tags.
+const MonitorsFile = "monitors/monitors.yaml"
+
+var fileDirs = []string{"catalog", "monitors", "targets"}
+
+// fileIn reports the directory (catalog, monitors or targets) and the name of a *.yaml file at path,
+// or false.
 func fileIn(path string) (dir, name string, ok bool) {
 	dir, name, _ = strings.Cut(path, "/")
-	if (dir != "catalog" && dir != "targets") || !strings.HasSuffix(name, ".yaml") || len(name) == len(".yaml") ||
+	if !slices.Contains(fileDirs, dir) || !strings.HasSuffix(name, ".yaml") || len(name) == len(".yaml") ||
 		strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, ".") || strings.ContainsFunc(name, unicode.IsControl) {
 		return "", "", false
 	}
@@ -41,17 +50,33 @@ func fileIn(path string) (dir, name string, ok bool) {
 }
 
 func badPath(p string) error {
-	return fmt.Errorf("%w: %s: an import holds catalog/*.yaml, targets/*.yaml and %s", ErrBadInput, p, ModulesFile)
+	return fmt.Errorf("%w: %s: an import holds catalog/*.yaml and monitors/*.yaml (or, from before monitors, targets/*.yaml and %s)",
+		ErrBadInput, p, ModulesFile)
 }
 
-// entries checks the files with the checks they always had, and returns what the database holds.
+// monitorFile is what a file in monitors/ holds.
+type monitorFile struct {
+	Monitors []monitor.Monitor `yaml:"monitors,omitempty"`
+	Tags     []monitor.TagDef  `yaml:"tags,omitempty"`
+}
+
+// entries checks the files, turns what they hold from before monitors into monitors, and returns what
+// the database holds.
 func (f Files) entries() (map[string][]byte, error) {
 	cat, tgt := map[string][]byte{}, map[string][]byte{}
-	var mods []byte
-	hasMods := false
+	var mods *probe.Modules
+	var mf monitorFile
+	var errs []error
 	for _, p := range sortedKeys(f) {
 		if p == ModulesFile {
-			mods, hasMods = []byte(f[p]), true
+			ms, err := probe.ParseModules([]byte(f[p]))
+			if err == nil {
+				err = probe.CheckSecretFiles(ms)
+			}
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", ModulesFile, err))
+			}
+			mods = ms
 			continue
 		}
 		dir, name, ok := fileIn(p)
@@ -60,15 +85,24 @@ func (f Files) entries() (map[string][]byte, error) {
 			return nil, badPath(p)
 		case dir == "catalog":
 			cat[name] = []byte(f[p])
-		default:
+		case dir == "targets":
 			tgt[name] = []byte(f[p])
+		default:
+			var part monitorFile
+			dec := yaml.NewDecoder(strings.NewReader(f[p]))
+			dec.KnownFields(true)
+			if err := dec.Decode(&part); err != nil && !errors.Is(err, io.EOF) {
+				errs = append(errs, fmt.Errorf("%s: %w", p, err))
+				continue
+			}
+			mf.Monitors = append(mf.Monitors, part.Monitors...)
+			mf.Tags = append(mf.Tags, part.Tags...)
 		}
 	}
 	c, err := catalog.Parse(cat)
 	if c == nil {
 		return nil, fmt.Errorf("%w: catalogue: %w", ErrInvalid, err)
 	}
-	var errs []error
 	if err != nil {
 		errs = append(errs, fmt.Errorf("catalogue: %w", err))
 	}
@@ -76,18 +110,18 @@ func (f Files) entries() (map[string][]byte, error) {
 	if err != nil {
 		errs = append(errs, fmt.Errorf("targets: %w", err))
 	}
-	if hasMods {
-		ms, err := probe.ParseModules(mods)
-		if err == nil {
-			err = probe.CheckSecretFiles(ms)
-		}
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", ModulesFile, err))
-		}
-	}
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("%w: %w", ErrInvalid, errors.Join(errs...))
 	}
+	legacy := monitor.Legacy{Sets: map[string][]targets.Group{}, Modules: mods, Heartbeats: c.Heartbeats, Locations: locationIDs(c)}
+	for _, file := range set.Files() {
+		legacy.Sets[strings.TrimSuffix(file, ".yaml")] = set.Groups(file)
+	}
+	taken := map[string]bool{}
+	for _, m := range mf.Monitors {
+		taken[m.ID] = true
+	}
+	converted, renamed, _ := monitor.FromLegacy(legacy, taken)
 	out := map[string][]byte{}
 	put := func(key string, v any) {
 		b, _ := json.Marshal(v)
@@ -96,24 +130,32 @@ func (f Files) entries() (map[string][]byte, error) {
 	for _, l := range c.Locations {
 		put(entryKey(KindLocation, l.ID), l)
 	}
-	for _, h := range c.Heartbeats {
-		put(entryKey(KindHeartbeat, h.Name), h)
-	}
 	for _, r := range c.Resources {
 		put(entryKey(KindResource, r.Name), r)
 	}
 	for _, p := range c.StatusPages {
+		for i := range p.Components {
+			var svcs []string
+			for _, s := range p.Components[i].Services {
+				if ids, ok := renamed[s]; ok {
+					svcs = append(svcs, ids...)
+				} else {
+					svcs = append(svcs, s)
+				}
+			}
+			p.Components[i].Services = svcs
+		}
 		put(entryKey(KindStatus, p.Name), p)
 	}
-	for _, file := range set.Files() {
-		gs := set.Groups(file)
-		if gs == nil {
-			gs = []targets.Group{}
+	for _, m := range append(mf.Monitors, converted...) {
+		m.Normalize()
+		if _, dup := out[entryKey(KindMonitor, m.ID)]; dup {
+			return nil, fmt.Errorf("%w: monitor %s is listed twice", ErrInvalid, m.ID)
 		}
-		put(entryKey(KindTargets, strings.TrimSuffix(file, ".yaml")), gs)
+		put(entryKey(KindMonitor, m.ID), m)
 	}
-	if hasMods {
-		put(modulesKey, string(mods))
+	for _, t := range mf.Tags {
+		put(entryKey(KindTag, t.Name), t)
 	}
 	return out, nil
 }
@@ -137,38 +179,13 @@ func (s *Service) Import(ctx context.Context, who Actor, f Files, note string, d
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.commit(ctx, who, "import", note, 0, next, dryRun)
-}
-
-// Signal is who imports the files when the service gets SIGHUP.
-var Signal = Actor{Name: "beacon", Via: "signal"}
-
-// ImportOnSignal imports the files on SIGHUP, but only when nothing was changed through Beacon since
-// the last import, so that files cannot silently undo what people and agents changed. Otherwise it
-// says how to go on.
-func (s *Service) ImportOnSignal(ctx context.Context, f Files) (store.ConfigChange, error) {
-	next, err := f.entries()
-	if err != nil {
-		return store.ConfigChange{}, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if last := s.d.Store.ConfigChanges(0, 1, nil); len(last) == 1 && last[0].Action != "import" {
-		l := last[0]
-		return store.ConfigChange{}, fmt.Errorf("%w through Beacon since the last import (version %d: %s by %s via %s); "+
-			"keep it with beacon config export DIR, or replace it with beacon config import DIR", ErrConflict, l.Version, l.Action, l.Actor, l.Via)
-	}
-	return s.commit(ctx, Signal, "import", "", 0, next, false)
+	return s.commitChecked(ctx, who, "import", note, 0, next, dryRun, 0, nil)
 }
 
 // Export writes the configuration in force as files, in the layout Import reads, so that importing
-// them changes nothing. Lists are in the order of their ids and names; comments in the files the
-// catalogue and targets were imported from are not kept (the module file keeps its own).
+// them changes nothing. Lists are in the order of their ids and names.
 func (s *Service) Export() (Files, int64, error) {
-	v, err := s.Get("", "")
-	if err != nil {
-		return nil, 0, err
-	}
+	st := s.state.Load()
 	f := Files{}
 	write := func(path string, x any) error {
 		var buf bytes.Buffer
@@ -184,33 +201,32 @@ func (s *Service) Export() (Files, int64, error) {
 		return nil
 	}
 	var errs []error
-	if len(v.Locations) > 0 {
-		errs = append(errs, write("catalog/locations.yaml", catalog.Catalog{Locations: v.Locations}))
+	if len(st.Catalog.Locations) > 0 {
+		errs = append(errs, write("catalog/locations.yaml", catalog.Catalog{Locations: st.Catalog.Locations}))
 	}
-	if len(v.Heartbeats) > 0 {
-		errs = append(errs, write("catalog/heartbeats.yaml", catalog.Catalog{Heartbeats: v.Heartbeats}))
+	if len(st.Catalog.Resources) > 0 {
+		errs = append(errs, write("catalog/resources.yaml", catalog.Catalog{Resources: st.Catalog.Resources}))
 	}
-	if len(v.Resources) > 0 {
-		errs = append(errs, write("catalog/resources.yaml", catalog.Catalog{Resources: v.Resources}))
+	if len(st.Catalog.StatusPages) > 0 {
+		errs = append(errs, write("catalog/status_pages.yaml", catalog.Catalog{StatusPages: st.Catalog.StatusPages}))
 	}
-	if len(v.StatusPages) > 0 {
-		errs = append(errs, write("catalog/status_pages.yaml", catalog.Catalog{StatusPages: v.StatusPages}))
+	if len(st.Monitors) > 0 || len(st.Tags) > 0 {
+		errs = append(errs, write(MonitorsFile, monitorFile{Monitors: st.Monitors, Tags: st.Tags}))
 	}
-	for _, t := range v.Targets {
-		errs = append(errs, write("targets/"+t.Name+".yaml", t.Groups))
-	}
-	if m := s.Modules(); m != nil {
-		f[ModulesFile] = string(m)
-	}
-	return f, v.Version, errors.Join(errs...)
+	return f, st.Version, errors.Join(errs...)
 }
 
-// ReadFiles reads a configuration where the service's configuration file names it: every *.yaml in
-// catalogDir and targetsDir, and the module file. What does not exist is left out.
-func ReadFiles(catalogDir, targetsDir, modulesFile string) (Files, error) {
+// ReadDir reads an import directory: dir/catalog/*.yaml and dir/monitors/*.yaml, or from before
+// monitors dir/targets/*.yaml and dir/targets/modules.yml.
+func ReadDir(dir string) (Files, error) {
+	if fi, err := os.Stat(dir); err != nil {
+		return nil, err
+	} else if !fi.IsDir() {
+		return nil, fmt.Errorf("%s is not a directory", dir)
+	}
 	f := Files{}
-	for _, d := range []struct{ dir, as string }{{catalogDir, "catalog/"}, {targetsDir, "targets/"}} {
-		entries, err := os.ReadDir(d.dir)
+	for _, sub := range fileDirs {
+		entries, err := os.ReadDir(filepath.Join(dir, sub))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -221,52 +237,41 @@ func ReadFiles(catalogDir, targetsDir, modulesFile string) (Files, error) {
 			if e.IsDir() || !strings.HasSuffix(e.Name(), ".yaml") {
 				continue
 			}
-			b, err := os.ReadFile(filepath.Join(d.dir, e.Name()))
+			b, err := os.ReadFile(filepath.Join(dir, sub, e.Name())) //nolint:gosec // inside the directory the operator names
 			if err != nil {
 				return nil, err
 			}
-			f[d.as+e.Name()] = string(b)
+			f[sub+"/"+e.Name()] = string(b)
 		}
 	}
-	b, err := os.ReadFile(modulesFile) //nolint:gosec // the operator names the file
+	b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(ModulesFile))) //nolint:gosec // the operator names the directory
 	switch {
 	case err == nil:
 		f[ModulesFile] = string(b)
 	case !errors.Is(err, fs.ErrNotExist):
 		return nil, err
 	}
+	if len(f) == 0 {
+		return nil, fmt.Errorf("%s holds no configuration: an import directory has catalog/*.yaml and monitors/*.yaml", dir)
+	}
 	return f, nil
 }
 
-// ReadDir reads an import directory: dir/catalog/*.yaml, dir/targets/*.yaml, dir/targets/modules.yml.
-func ReadDir(dir string) (Files, error) {
-	if fi, err := os.Stat(dir); err != nil {
-		return nil, err
-	} else if !fi.IsDir() {
-		return nil, fmt.Errorf("%s is not a directory", dir)
-	}
-	f, err := ReadFiles(filepath.Join(dir, "catalog"), filepath.Join(dir, "targets"), filepath.Join(dir, filepath.FromSlash(ModulesFile)))
-	if err == nil && len(f) == 0 {
-		err = fmt.Errorf("%s holds no configuration: an import directory has catalog/*.yaml, targets/*.yaml and %s", dir, ModulesFile)
-	}
-	return f, err
-}
-
-// WriteDir writes an export into dir, in the layout ReadDir reads, and removes the *.yaml files (and
-// the module file) there that the export does not hold, so that importing dir again gives the same
-// configuration. It returns the paths written and removed.
+// WriteDir writes an export into dir, in the layout ReadDir reads, and removes the *.yaml files there
+// (and a module file from before monitors) that the export does not hold, so that importing dir again
+// gives the same configuration. It returns the paths written and removed.
 func WriteDir(dir string, f Files) (written, removed []string, err error) {
 	for p := range f {
-		if _, _, ok := fileIn(p); !ok && p != ModulesFile {
+		if _, _, ok := fileIn(p); !ok {
 			return nil, nil, badPath(p)
 		}
 	}
-	for _, sub := range []string{"catalog", "targets"} {
+	for _, sub := range fileDirs {
 		d := filepath.Join(dir, sub)
-		if err := os.MkdirAll(d, 0o750); err != nil {
-			return nil, nil, err
-		}
 		entries, err := os.ReadDir(d)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -285,7 +290,11 @@ func WriteDir(dir string, f Files) (written, removed []string, err error) {
 		}
 	}
 	for _, p := range sortedKeys(f) {
-		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(p)), []byte(f[p]), 0o640); err != nil { //nolint:gosec // the operator names the directory
+		path := filepath.Join(dir, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			return nil, nil, err
+		}
+		if err := os.WriteFile(path, []byte(f[p]), 0o640); err != nil { //nolint:gosec // the operator names the directory
 			return nil, nil, err
 		}
 		written = append(written, p)
