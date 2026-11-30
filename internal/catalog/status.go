@@ -41,7 +41,23 @@ type StatusPage struct {
 	Notes       string            `yaml:"notes,omitempty" json:"notes,omitempty"`
 	Links       StatusLinks       `yaml:"links,omitempty" json:"links,omitzero"`
 	Menu        StatusMenu        `yaml:"menu,omitempty" json:"menu,omitzero"`
+	// Logo is an https address of an image shown in the header; Footer a line of text at the foot;
+	// ShowCertExpiry shows each component's certificate days; Pinned is an announcement at the top.
+	Logo           string              `yaml:"logo,omitempty" json:"logo,omitempty"`
+	Footer         Text                `yaml:"footer,omitempty" json:"footer,omitempty"`
+	ShowCertExpiry bool                `yaml:"show_cert_expiry,omitempty" json:"show_cert_expiry,omitempty"`
+	Pinned         *StatusAnnouncement `yaml:"pinned,omitempty" json:"pinned,omitempty"`
 }
+
+// StatusAnnouncement is a note pinned to the top of a page, such as a known problem being worked on.
+type StatusAnnouncement struct {
+	Title Text   `yaml:"title" json:"title"`
+	Body  Text   `yaml:"body,omitempty" json:"body,omitempty"`
+	Style string `yaml:"style,omitempty" json:"style,omitempty"` // info (default), warning, danger, success
+}
+
+// AnnouncementStyles are the styles a pinned announcement may have.
+var AnnouncementStyles = []string{"info", "warning", "danger", "success"}
 
 // StatusComponent is one line of a status page: a title and a description for the public, and the
 // services whose probes say how it does, named by their service label (Services) or by a page label on
@@ -312,6 +328,19 @@ func (c *Catalog) validateStatusPages(bad func(string, ...any)) {
 			}
 		}
 		checkText("title", p.Title, 120, true)
+		checkText("footer", p.Footer, 500, false)
+		if p.Logo != "" {
+			if u, err := url.Parse(p.Logo); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || len(p.Logo) > 1000 {
+				bad("%s: logo is an https:// address of an image", where)
+			}
+		}
+		if a := p.Pinned; a != nil {
+			checkText("pinned.title", a.Title, 200, true)
+			checkText("pinned.body", a.Body, 4000, false)
+			if a.Style != "" && !slices.Contains(AnnouncementStyles, a.Style) {
+				bad("%s: pinned.style is one of %s", where, strings.Join(AnnouncementStyles, ", "))
+			}
+		}
 		checkText("description", p.Description, 1000, false)
 		if p.Host != "" {
 			if !hostRe.MatchString(p.Host) || len(p.Host) > 253 {

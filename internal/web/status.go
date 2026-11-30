@@ -42,9 +42,9 @@ var (
 	statusIncidentTmpl = parseStatus("incident.html")
 )
 
-// statusCSP is the status pages' Content-Security-Policy: styles, fonts and images from Beacon only, no
-// script at all, no forms.
-const statusCSP = "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; " +
+// statusCSP is the status pages' Content-Security-Policy: styles and fonts from Beacon only, images from Beacon
+// and the page's https logo, no script at all, no forms.
+const statusCSP = "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data: https:; base-uri 'none'; " +
 	"form-action 'none'; frame-ancestors 'none'"
 
 // statusMaxAge is how long browsers and caches may keep a status page, its JSON, feed and badges.
@@ -72,6 +72,7 @@ func (s *Server) registerStatus(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /status/{name}/feed.atom", func(w http.ResponseWriter, r *http.Request) { s.statusFeed(w, r, r.PathValue("name"), false) })
 	mux.HandleFunc("GET /status/{name}/badge.svg", func(w http.ResponseWriter, r *http.Request) { s.statusBadge(w, r, r.PathValue("name"), "") })
+	mux.HandleFunc("GET /status/{name}/monitors/{monitor}/badge.svg", s.monitorBadge)
 	mux.HandleFunc("GET /status/{name}/components/{component}/badge.svg", func(w http.ResponseWriter, r *http.Request) {
 		s.statusBadge(w, r, r.PathValue("name"), r.PathValue("component"))
 	})

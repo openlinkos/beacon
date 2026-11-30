@@ -83,6 +83,19 @@ func inMaintenance(st *store.Store, id string, at time.Time) bool {
 	return false
 }
 
+// monitorFigures are a monitor's figures for its public badges.
+func monitorFigures(cdb *configdb.Service, e *monitor.Evaluator) func(id string) (web.MonitorFigures, bool) {
+	return func(id string) (web.MonitorFigures, bool) {
+		m, ok := cdb.Monitor(id)
+		if !ok {
+			return web.MonitorFigures{}, false
+		}
+		sum, st := e.Summary(m, 0), e.Stats(m)
+		return web.MonitorFigures{Name: m.Name, Status: sum.Status, Uptime24h: st.Uptime24h, Uptime30d: st.Uptime30d,
+			LatencyMS: sum.LatencyMS, CertDays: sum.CertDays}, true
+	}
+}
+
 // monitorStatus is every monitor's state for the console's overview.
 func monitorStatus(cdb *configdb.Service, e *monitor.Evaluator) func() []web.MonitorStatus {
 	return func() []web.MonitorStatus {
