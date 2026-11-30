@@ -76,14 +76,6 @@ type option struct {
 	Selected           bool
 }
 
-func (s *Server) roleOptions(selected string) []option {
-	var out []option
-	for _, r := range store.Roles {
-		out = append(out, option{Value: r, Label: s.roleName(r), Help: s.roleHelp(r), Selected: r == selected})
-	}
-	return out
-}
-
 // accountProblem says what went wrong with an account form, in the console's words. kind is the link's,
 // so an expired setup link can say to run beacon setup: there is no owner yet to ask.
 func (s *Server) accountProblem(kind string, err error) string {
