@@ -418,4 +418,10 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Without a group": "未分组",
 	"Without the app, alerts go to a group bot.":                                        "没有应用时，告警发给群机器人。",
 	"Your role does not include reading the monitors. The menu shows what you can use.": "你的角色不能查看监控项。菜单中列出了你可以使用的功能。",
+	// the overview across the three products
+	"{count} behind NAT not connected":     "{count} 台 NAT 后的机器未连接",
+	"{count} machines":                     "{count} 台机器",
+	"Nobody is on a machine now.":          "现在没有人在机器上。",
+	"Passwords checked":                    "已检查的密码",
+	"The vault's health is not available.": "暂时看不到密码库的健康状况。",
 }
