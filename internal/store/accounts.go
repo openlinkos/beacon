@@ -763,8 +763,8 @@ func resetCheck(username string) func(tx kv.Tx) error {
 	}
 }
 
-// Link returns the link whose code this is, if it is of kind, has not been used or expired, and whoever
-// made it could make it now (ErrLinkWithdrawn otherwise).
+// Link returns the link whose code this is, if it is of kind ("" for any), has not been used or expired,
+// and whoever made it could make it now (ErrLinkWithdrawn otherwise).
 func (s *Store) Link(kind, code string) (AccountLink, error) {
 	var l AccountLink
 	found := false
@@ -776,7 +776,7 @@ func (s *Store) Link(kind, code string) (AccountLink, error) {
 		}
 		return nil
 	})
-	if !found || l.Kind != kind {
+	if !found || (kind != "" && l.Kind != kind) {
 		return AccountLink{}, ErrBadLink
 	}
 	if !now.Before(l.Expires) {

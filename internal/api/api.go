@@ -78,6 +78,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerToken(mux)
 	s.registerMe(mux)
 	s.registerAccount(mux)
+	s.registerLinks(mux)
 	s.registerGroups(mux)
 	s.registerPeople(mux)
 	s.registerAgents(mux)

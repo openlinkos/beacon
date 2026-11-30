@@ -18,6 +18,11 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"There is no page at this address.": "这个地址没有页面。",
 	"This page needs {scope}, which your role does not give.": "这个页面需要 {scope} 权限，你的角色没有。",
 
+	// The pages one-time links open: setting up, joining, a new password.
+	"{by} invites you as {role}: {help}": "{by} 邀请你加入，角色为{role}：{help}",
+	"For {user}. Every console sign-in of this account ends, and so does every OAuth sign-in of its agents. The account's own SSH keys are removed, and what was open with them closes: add a key again afterwards.": "为 {user} 设置。这个账号在控制台的所有登录都会结束，它的 Agent 的所有 OAuth 登录也会结束。这个账号自己的 SSH 密钥会被移除，用它们打开的连接随之关闭：之后请重新添加密钥。",
+	"These tokens of its agents keep working unless you revoke them: {tokens}.": "它的 Agent 的这些令牌仍然有效，除非你吊销：{tokens}。",
+
 	// Shared components: tables, trees, menus, toasts, heartbeats.
 	"{count} selected":                 "已选 {count} 项",
 	"{from}–{to} of {total}":           "第 {from}–{to} 项，共 {total} 项",
@@ -105,9 +110,8 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Connections signed in with it close, and it no longer signs you in.": "用它登录的连接会关闭，此后它不能再让你登录。",
 	"Copy the codes": "复制恢复码",
 	"Device":         "设备",
-	"Every other browser signed in as you has to sign in again. This one stays.":               "以你的身份登录的其他浏览器都要重新登录，当前这个不受影响。",
-	"How the console shows you; the audit log keeps your username, {username}.":                "控制台显示你的方式；审计日志仍记你的用户名 {username}。",
-	"Monitoring from many locations, an SSH channel, credential custody and a full audit log.": "多地监控、SSH 通道、凭据托管和完整的审计日志。",
+	"Every other browser signed in as you has to sign in again. This one stays.": "以你的身份登录的其他浏览器都要重新登录，当前这个不受影响。",
+	"How the console shows you; the audit log keeps your username, {username}.":  "控制台显示你的方式；审计日志仍记你的用户名 {username}。",
 	"Move to a new authenticator": "换用新的身份验证器",
 	"New authenticator":           "换身份验证器",
 	"New password again":          "再次输入新密码",

@@ -365,7 +365,7 @@ func TestPeopleAdministration(t *testing.T) {
 
 	// invitations are a resource of their own
 	code, out := c.do("POST", "/api/v1/invitations", owner, `{"role": "viewer", "note": "carol"}`)
-	if code != 201 || !strings.Contains(out["url"].(string), "/console/join?code=") {
+	if code != 201 || !strings.Contains(out["url"].(string), "/workspace/join?code=") {
 		t.Fatalf("invite: %d %v", code, out)
 	}
 	id := out["id"].(string)

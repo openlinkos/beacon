@@ -309,6 +309,8 @@ With two-factor sign-in on the account, the first step answers `{"status": "two_
 | `POST /api/v1/sign-in` | anyone | The first step: `username`, `password`, and `next` (a path on this site; `/oauth/authorize…` marks a sign-in for an MCP client's consent). Answers the finished sign-in (`status: signed_in`, the `user`, `csrf`, `expires`, the `session`) or the second step (`auth.bad_credentials`, `auth.disabled`, `auth.too_many_failures`) |
 | `POST /api/v1/sign-in/two-factor` | anyone | The second step: `challenge` and `code`. A code works once; a wrong one is `auth.bad_code`, and after five, or five minutes, the challenge ends (`auth.challenge_expired`) |
 | `POST /api/v1/sign-out` | the session | End this session |
+| `GET /api/v1/links/{code}` | anyone | What a one-time link is for, without its code: a setup link (`beacon setup`), an invitation (its `role`, `note`, `invited_by`) or a password reset (the `user`, and the `tokens` of their agents a new password leaves working). One that does not work is `link.not_found` (and counts as a failed attempt), `link.expired`, `link.withdrawn` or, once Beacon has an account, `setup.done` |
+| `POST /api/v1/links/{code}` | anyone | Use it: `username`, `display_name` and `password` to set up or join, `password` and `revoke_tokens` to reset. Answers the finished sign-in, or `status: sign_in` when the account has two-factor sign-in or the owner requires it (`user.bad_username`, `user.reserved`, `user.exists`, `password.weak`) |
 | `POST /api/v1/sign-in/confirm` | the session | Enter the `password` again, with a `code` under two-factor sign-in: sensitive actions then work in this session for the recent sign-in window (`security.recent_sign_in`, 10 minutes by default). Before it they answer `auth.recent_sign_in` |
 | `PATCH /api/v1/me` | the session | Change your `display_name` |
 | `PUT /api/v1/me/password` | the session | Change your password (`current_password`, `new_password`); your other sessions end, and your agents' OAuth sign-ins (`auth.bad_password`, `password.weak`) |
@@ -596,7 +598,14 @@ Each sends with a token of its own:
 | `grant.not_found` | 404 | No such OAuth sign-in of this agent |
 | `user.not_found` | 404 | No person of that name |
 | `user.last_owner` | 409 | The change would leave Beacon without an enabled owner; make someone else owner first |
-| `link.not_found` | 404 | No pending invitation or reset link with that ID |
+| `link.not_found` | 404 | No pending invitation or reset link with that ID; a one-time link that was used already, or is wrong |
+| `link.expired` | 410 | The one-time link's time is up; ask for a new one (`beacon setup` for a setup link) |
+| `link.withdrawn` | 410 | Whoever made the link may no longer make such a link, so it no longer works |
+| `link.failed` | 500 | Using the link failed on Beacon's side; try again |
+| `setup.done` | 409 | Beacon has an account already: sign in, or ask an owner for an invitation |
+| `user.bad_username` | 400 | The username is not 2 to 32 lower-case letters, digits, dots, dashes and underscores, starting with a letter or a digit |
+| `user.reserved` | 400 | The username is reserved |
+| `user.exists` | 409 | Someone has this username |
 | `group.not_found` | 404 | No user group with this name |
 | `group.exists` | 409 | A user group with this name exists |
 | `group.member_unknown` | 400 | A member's username names nobody with an account |

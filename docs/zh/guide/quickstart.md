@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-244f975e
+sourceHash: sha256-ea72c8f6
 ---
 # 在本机试一试
 
@@ -47,7 +47,7 @@ Beacon's try environment is up (…s):
   http://localhost:18080          the demo service this environment watches
 
 Make the first account (an owner): open this one-time link within 30 minutes:
-  http://localhost:17001/console/setup?code=…
+  http://localhost:17001/workspace/setup?code=…
 ```
 
 出了问题，`docker compose logs beacon` 会说原因。[常见问题](../self-hosting/troubleshooting.md)里有各种常见情形。

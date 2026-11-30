@@ -50,7 +50,7 @@ A link works once, and none works once Beacon has an account. From then on, peop
 
    ```
    An invitation to join as oncall, until 2026-11-03 09:00:00. Send the link to that person only; it works once:
-   https://status.example.com/console/join?code=…
+   https://status.example.com/workspace/join?code=…
    ```
 
 2. **Send the link to that person only.** It is shown only then, and works once, for 24 hours. The person opens it, chooses a username and a password, and is signed in with the role the invitation gives.

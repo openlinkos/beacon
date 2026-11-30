@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e074b9a4
+sourceHash: sha256-16ab974d
 ---
 
 # 邀请你的团队
@@ -54,7 +54,7 @@ sourceHash: sha256-e074b9a4
 
    ```
    An invitation to join as oncall, until 2026-11-03 09:00:00. Send the link to that person only; it works once:
-   https://status.example.com/console/join?code=…
+   https://status.example.com/workspace/join?code=…
    ```
 
 2. **只把链接发给那个人。** 链接只在那时显示一次，只生效一次，有效期 24 小时。对方打开它，选好用户名和密码，就以邀请写明的角色登录了。

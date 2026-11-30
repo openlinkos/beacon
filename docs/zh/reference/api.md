@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b66ee15e
+sourceHash: sha256-21cf37e4
 ---
 
 # REST API
@@ -313,6 +313,8 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/sign-in` | 任何人 | 第一步：`username`、`password` 和 `next`（本站路径；`/oauth/authorize…` 表示为 MCP 客户端授权而登录）。回答已完成的登录（`status: signed_in`、`user`、`csrf`、`expires`、`session`）或第二步（`auth.bad_credentials`、`auth.disabled`、`auth.too_many_failures`） |
 | `POST /api/v1/sign-in/two-factor` | 任何人 | 第二步：`challenge` 和 `code`。每个验证码只能用一次；输错返回 `auth.bad_code`，错满五次或过了五分钟，这次登录就结束（`auth.challenge_expired`） |
 | `POST /api/v1/sign-out` | 本会话 | 结束这个会话 |
+| `GET /api/v1/links/{code}` | 任何人 | 一次性链接是做什么的（不含其代码）：初始化链接（`beacon setup`）、邀请（`role`、`note`、`invited_by`）或重设密码（`user`，以及新密码不会让其失效的、此人 Agent 的 `tokens`）。不能用的链接返回 `link.not_found`（并计为一次失败尝试）、`link.expired`、`link.withdrawn`，Beacon 已有账号时初始化链接返回 `setup.done` |
+| `POST /api/v1/links/{code}` | 任何人 | 使用链接：初始化或加入时给 `username`、`display_name` 和 `password`，重设时给 `password` 和 `revoke_tokens`。回答已完成的登录；账号开启了两步验证或所有者要求两步验证时回答 `status: sign_in`（`user.bad_username`、`user.reserved`、`user.exists`、`password.weak`） |
 | `POST /api/v1/sign-in/confirm` | 本会话 | 再输入一次 `password`，开启两步验证时再加 `code`：此后在最近登录窗口内（`security.recent_sign_in`，默认 10 分钟），这个会话可以做敏感操作。窗口之外，敏感操作回答 `auth.recent_sign_in` |
 | `PATCH /api/v1/me` | 本会话 | 修改你的 `display_name` |
 | `PUT /api/v1/me/password` | 本会话 | 修改你的密码（`current_password`、`new_password`）；你的其他会话和你的 Agent 的 OAuth 登录随之结束（`auth.bad_password`、`password.weak`） |
@@ -600,7 +602,14 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `grant.not_found` | 404 | 这个 Agent 没有这样的 OAuth 登录 |
 | `user.not_found` | 404 | 没有这个名字的成员 |
 | `user.last_owner` | 409 | 这样改会让 Beacon 没有启用的所有者；先让另一个人成为所有者 |
-| `link.not_found` | 404 | 没有这个 ID 的待用邀请或重设链接 |
+| `link.not_found` | 404 | 没有这个 ID 的待用邀请或重设链接；一次性链接已被用过，或不对 |
+| `link.expired` | 410 | 一次性链接已过期；请索取新链接（初始化链接用 `beacon setup`） |
+| `link.withdrawn` | 410 | 生成链接的人已不能再生成这样的链接，链接随之失效 |
+| `link.failed` | 500 | Beacon 这边使用链接失败；请重试 |
+| `setup.done` | 409 | Beacon 已有账号：请登录，或请所有者发邀请 |
+| `user.bad_username` | 400 | 用户名不是 2 到 32 个小写字母、数字、点、短横线和下划线，或不以字母或数字开头 |
+| `user.reserved` | 400 | 这个用户名是保留的 |
+| `user.exists` | 409 | 已有人用这个用户名 |
 | `group.not_found` | 404 | 没有这个名称的用户组 |
 | `group.exists` | 409 | 已有这个名称的用户组 |
 | `group.member_unknown` | 400 | 某个成员的用户名不对应任何有账号的人 |

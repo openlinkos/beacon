@@ -131,7 +131,7 @@ func (s *Server) registerConsole(mux *http.ServeMux) {
 	at("POST", "/sign-in", s.signIn)
 	at("POST", "/sign-out", s.action("", s.signOut))
 	s.registerWorkspaceAPI(at)
-	s.registerAccounts(at)
+	s.registerAccounts(mux)
 	s.registerMovedPages(mux)
 	alertShares := s.shareLinksForm("alerts", "alert")
 	sessionShares := s.shareLinksForm("sessions", "session")
