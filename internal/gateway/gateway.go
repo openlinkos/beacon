@@ -32,6 +32,7 @@ import (
 	"github.com/openlinkos/beacon/internal/catalog"
 	"github.com/openlinkos/beacon/internal/exercise"
 	"github.com/openlinkos/beacon/internal/metrics"
+	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/probenow"
 	"github.com/openlinkos/beacon/internal/router"
 	"github.com/openlinkos/beacon/internal/store"
@@ -67,6 +68,8 @@ type Deps struct {
 	// Leader, when set, is whether this instance holds the HA lease. Writes are refused on a
 	// standby; reads of targets and modules still answer.
 	Leader func() bool
+	// Results takes the monitors' results as probes and jobs push them (results.go); nil drops them.
+	Results func([]monitor.Result)
 }
 
 // MaxBody is the largest request body accepted (a remote-write batch is compressed and far smaller).
@@ -154,6 +157,9 @@ func New(d Deps) (*Runtime, http.Handler) {
 	mux.HandleFunc("POST /api/v2/alerts", g.rulesAlerts)
 	mux.Handle("POST /api/v1/changes", g.with("changes", []string{"changes:write"}, g.change))
 	mux.Handle("POST /api/v1/changes/flux", g.with("changes", []string{"changes:write"}, g.fluxChange))
+	mux.HandleFunc("GET /api/v1/push/{token}", g.push)
+	mux.HandleFunc("POST /api/v1/push/{token}", g.push)
+	mux.HandleFunc("POST /api/v1/push", g.push)
 	mux.Handle("GET /api/v1/agent/requests", g.with("requests", []string{"probe:write"}, g.requests))
 	mux.Handle("POST /api/v1/agent/requests/{id}", g.with("answers", []string{"probe:write"}, g.answer))
 	if d.Exercise != nil {
@@ -469,6 +475,8 @@ func (g *gateway) importText(w http.ResponseWriter, r *http.Request, t store.Tok
 		return
 	}
 	q := url.Values{}
+	var results *collector
+	var body io.Reader
 	if t.Has("probe:write") || t.Has("host:write") {
 		labels, why := g.labels(t)
 		if why != "" {
@@ -478,7 +486,14 @@ func (g *gateway) importText(w http.ResponseWriter, r *http.Request, t store.Tok
 		for _, l := range labels {
 			q.Add("extra_label", l[0]+"="+l[1])
 		}
-		body, err := importBody(r, importLimits{bytes: maxImportBytes, samples: maxImportSamples, forced: names(labels), check: g.machineCheck(t), drop: g.dropped(t)})
+		location := ""
+		if t.Has("probe:write") {
+			location = t.Subject
+		}
+		results = newCollector(location, "", g.Now())
+		var err error
+		body, err = importBody(r, importLimits{bytes: maxImportBytes, samples: maxImportSamples, forced: names(labels), check: g.machineCheck(t),
+			drop: g.dropped(t), observe: results.observe})
 		if refused(w, err) {
 			return
 		}
@@ -492,7 +507,9 @@ func (g *gateway) importText(w http.ResponseWriter, r *http.Request, t store.Tok
 			return
 		}
 		labels := [][2]string{{"job", "heartbeat"}, {"heartbeat", t.Subject}, {"source", "heartbeat"}, {"sender", t.Subject}}
-		b, err := readImport(r, importLimits{bytes: maxHeartbeatBytes, samples: maxHeartbeatSamples, forced: names(labels), check: heartbeatOnly, refuse: heartbeatRefusal})
+		results = newCollector("", t.Subject, g.Now())
+		b, err := readImport(r, importLimits{bytes: maxHeartbeatBytes, samples: maxHeartbeatSamples, forced: names(labels), check: heartbeatOnly,
+			refuse: heartbeatRefusal, observe: results.observe})
 		if refused(w, err) {
 			return
 		}
@@ -506,6 +523,13 @@ func (g *gateway) importText(w http.ResponseWriter, r *http.Request, t store.Tok
 	r.Header.Del("Content-Encoding")
 	r.URL.Path, r.URL.RawQuery = "/api/v1/import/prometheus", q.Encode()
 	g.serveVM(w, r)
+	if body != nil {
+		// what VictoriaMetrics did not read (it failed, or is not there) still has results in it
+		_, _ = io.Copy(io.Discard, body)
+	}
+	if g.Results != nil {
+		g.Results(results.results())
+	}
 }
 
 // refused answers an import's error, if there is one, and reports whether it did.
