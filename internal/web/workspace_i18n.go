@@ -129,8 +129,6 @@ func (s *Server) auditActionText(action string) string {
 		return s.t("Renew token")
 	case "token_claim":
 		return s.t("Convert token to agent")
-	case "revoke_token":
-		return s.t("Revoke token")
 	case "create_token":
 		return s.t("Create token")
 	case "enroll":
@@ -209,8 +207,6 @@ func (s *Server) auditActionText(action string) string {
 		return s.t("Reveal credential")
 	case "credential.read":
 		return s.t("Agent read credential")
-	case "report_agent_run":
-		return s.t("Report agent execution")
 	case "wake_agent":
 		return s.t("Wake an agent")
 	case "notify_people":
@@ -379,15 +375,6 @@ func (s *Server) localizeCapabilities(caps api.Capabilities) api.Capabilities {
 		case "verify_recovery":
 			pr.Title = s.t("Verify service recovery")
 			pr.Description = s.t("Run multi-location on-demand checks bound to the incident episode and record verification notes.")
-		case "fleet_health":
-			pr.Title = s.t("Fleet health review")
-			pr.Description = s.t("Review active alerts, probe locations, enrolled machines, silences, maintenance and recent changes.")
-		case "shift_handover":
-			pr.Title = s.t("Shift handover summary")
-			pr.Description = s.t("Summarise active alerts, recent episodes, machine sessions, changes and upcoming maintenance.")
-		case "onboard_monitor":
-			pr.Title = s.t("Onboard HTTP monitor")
-			pr.Description = s.t("Add or update an HTTP monitor with version locking and verify via on-demand probing.")
 		}
 	}
 	return caps
@@ -423,8 +410,6 @@ func (s *Server) toolSummaryText(tool, fallback string) string {
 		return s.t("Silence a firing alert group for up to 24 hours with a reason.")
 	case "expire_silence":
 		return s.t("End an active silence immediately.")
-	case "check_drill_hook":
-		return s.t("Verify a named wake hook's signing secret, filters and critical chat route.")
 	case "report_agent_run":
 		return s.t("Report execution state and exit code for an assigned on-call wake delivery.")
 	case "probe_now":
@@ -487,50 +472,10 @@ func (s *Server) toolSummaryText(tool, fallback string) string {
 		return s.t("Schedule a maintenance window and silence affected services.")
 	case "end_maintenance":
 		return s.t("End an active maintenance window or cancel a scheduled one.")
-	case "describe_capabilities":
-		return s.t("Describe what Beacon offers and which of it the caller may use.")
 	case "whoami":
 		return s.t("Inspect caller identity, owner, preset, effective scopes, machines and credential expiry.")
-	case "renew_token":
-		return s.t("Renew your token for a new secret; the old one keeps working for 10 minutes.")
 	case "revoke_token":
 		return s.t("Revoke an agent or SSH token within your access bounds.")
-	case "enroll_node":
-		return s.t("Issue or rotate the write credential of a probe location, a host or a heartbeat, or the rule engine's token.")
-	case "list_agents":
-		return s.t("List the agents you own or manage.")
-	case "get_agent":
-		return s.t("Read one agent's permissions, machine access, tokens, OAuth sign-ins and SSH keys.")
-	case "create_agent":
-		return s.t("Make an agent within its owner's role and your own access.")
-	case "update_agent":
-		return s.t("Change an agent's preset, custom permissions or machine access.")
-	case "delete_agent":
-		return s.t("Delete an agent and end all its tokens, sign-ins and keys at once.")
-	case "list_ssh_keys":
-		return s.t("List your registered SSH public keys.")
-	case "add_ssh_key":
-		return s.t("Register an SSH public key for native ssh, scp, sftp and rsync.")
-	case "remove_ssh_key":
-		return s.t("Remove an SSH public key by fingerprint.")
-	case "list_users":
-		return s.t("List member accounts, pending invitations and reset links.")
-	case "invite_user":
-		return s.t("Create a 24-hour invitation link for a new member.")
-	case "withdraw_link":
-		return s.t("Withdraw a pending invitation or password reset link.")
-	case "list_audit":
-		return s.t("Query the hash-chained audit log of recorded operations.")
-	case "get_settings":
-		return s.t("Read runtime system settings and configured secret status.")
-	case "update_settings":
-		return s.t("Validate, save and hot-reload runtime system settings and secrets.")
-	case "rotate_rules_token":
-		return s.t("Rotate the rule engine's token.")
-	case "create_share_link":
-		return s.t("Create a revocable view-only share link for an alert or session.")
-	case "revoke_share_links":
-		return s.t("Revoke outstanding share links for an alert or session.")
 	case "list_team_credentials":
 		return s.t("List metadata for credentials granted to the caller.")
 	case "use_team_credential":
@@ -581,12 +526,6 @@ func (s *Server) unavailableReasonText(reason string) string {
 		return s.t("Share links are unavailable")
 	case "agent SSH access is currently paused":
 		return s.t("Agent SSH access is paused")
-	case "requires a person account or standalone administration credential, not a delegated agent":
-		return s.t("Not available to agents")
-	case "delegated agents cannot manage agent identities":
-		return s.t("Agents cannot manage agents")
-	case "requires a person account or a standalone credential with accounts:write":
-		return s.t("Requires a member account or accounts:write")
 	case "requires a person signed in, or beacon on the host":
 		return s.t("Requires a signed-in member")
 	default:

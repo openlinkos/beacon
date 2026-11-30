@@ -18,6 +18,9 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations that me
 	"The code is wrong or has been used. Enter the current code from your authenticator app, or a recovery code.":                "验证码错误或已被使用。请输入身份验证器应用当前显示的验证码，或一个恢复码。",
 	"The sign-in has expired; sign in again with your password.":                                                                 "登录已过期，请重新输入密码登录。",
 
+	// The tool registry's areas, on the console's MCP and API pages.
+	"Identity": "身份",
+
 	// What administrators do about people's sign-ins, echoed to the chat.
 	"%s reset the two-factor sign-in of %s via %s": "%[1]s 经%[3]s重置了 %[2]s 的两步验证登录",
 	"%s signed %s out everywhere via %s":           "%[1]s 经%[3]s让 %[2]s 在所有设备上退出登录",
