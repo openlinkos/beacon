@@ -1,3 +1,6 @@
+// Package secrets holds Beacon's master key (master.key in the data directory) and the sealing that
+// the settings and the vault (package vault) build on: AES-256-GCM under keys derived with HKDF, each
+// bound to its context.
 package secrets
 
 import (
@@ -15,7 +18,7 @@ import (
 
 const keySize = 32
 
-var errKey = errors.New("the team's credential key is invalid or does not match the database")
+var errKey = errors.New("the master key is invalid or does not match the database")
 
 // ReadKey reads a 256-bit key from path, encoded as 64 hexadecimal digits.
 func ReadKey(path string) ([]byte, error) {
@@ -78,6 +81,18 @@ func DeriveAEAD(key []byte, domain string) (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
+// DeriveKey derives a domain-separated 256-bit key from a 256-bit root key.
+func DeriveKey(key []byte, domain string) ([]byte, error) {
+	if len(key) != keySize {
+		return nil, errKey
+	}
+	k, err := hkdf.Key(sha256.New, key, nil, domain, keySize)
+	if err != nil {
+		return nil, errKey
+	}
+	return k, nil
+}
+
 // SealValue encrypts plain with AES-256-GCM and binds context as additional authenticated data.
 func SealValue(a cipher.AEAD, plain []byte, context string) ([]byte, error) {
 	return seal(a, plain, context)
@@ -86,22 +101,6 @@ func SealValue(a cipher.AEAD, plain []byte, context string) ([]byte, error) {
 // UnsealValue decrypts box with AES-256-GCM and verifies context as additional authenticated data.
 func UnsealValue(a cipher.AEAD, box []byte, context string) ([]byte, error) {
 	return unseal(a, box, context)
-}
-
-// The AES-GCM envelope and separated HKDF policy key follow the vault's existing key design.
-func derives(key []byte) (cipher.AEAD, []byte, error) {
-	if len(key) != keySize {
-		return nil, nil, errKey
-	}
-	a, err := DeriveAEAD(key, "beacon/team-credential/encryption/v1")
-	if err != nil {
-		return nil, nil, err
-	}
-	mac, err := hkdf.Key(sha256.New, key, nil, "beacon/team-credential/policy/v1", keySize)
-	if err != nil {
-		return nil, nil, errKey
-	}
-	return a, mac, err
 }
 
 func seal(a cipher.AEAD, value []byte, context string) ([]byte, error) {

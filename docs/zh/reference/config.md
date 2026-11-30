@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d48debaf
+sourceHash: sha256-e2cfc884
 ---
 
 # 系统设置
@@ -101,13 +101,14 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 | `security.session_lifetime` | 时长 | `12h` | 一次控制台登录的有效期。介于 `1h` 与 30 天（`720h`）之间 |
 | `security.recent_sign_in` | 时长 | `10m` | 登录或再次输入密码之后，多长时间内算作"最近登录"，可以做显示密钥、导出这类敏感操作。介于 `1m` 与 `12h` 之间 |
 
-## 团队凭据 {#team-credentials}
+## 密码库 {#vault}
 
-单中心部署默认启用[凭据托管库](../guide/team-credentials.md)，由 `<data-dir>/master.key` 加密保存。
+单中心部署始终启用[密码库](../guide/vault.md)，由 `<data-dir>/master.key` 加密保存。
 
 | 配置项 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
-| `credentials.allowed_hosts` | 字符串列表 | — | 允许 `use_team_credential` 发出 HTTPS 请求的精确主机名。端点写了端口时也要列出端口 |
+| `credentials.allowed_hosts` | 字符串列表 | — | API 凭据的请求可以发往的精确主机名（端点写了端口时也要列出端口）。留空：任何公网主机都可以，但绝不允许回环、私有或链路本地地址 |
+| `credentials.exposed_password_check` | 布尔 | `false` | 让密码库的报告查询 Have I Been Pwned 的范围 API，检查密码是否出现在已知的泄露事件中。每个密码只有其 SHA-1 的五位十六进制数字会离开 Beacon。关闭时：Beacon 不调用任何外部服务 |
 
 ## 飞书 {#feishu}
 

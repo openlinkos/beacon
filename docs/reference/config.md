@@ -97,13 +97,14 @@ How people sign in to the console ([Two-factor sign-in](../guide/people.md#two-f
 | `security.session_lifetime` | duration | `12h` | How long a sign-in to the console lasts. Between `1h` and 30 days (`720h`) |
 | `security.recent_sign_in` | duration | `10m` | How long a sign-in, or entering the password again, counts as recent for sensitive actions such as revealing a secret or exporting. Between `1m` and `12h` |
 
-## Team credentials {#team-credentials}
+## Vault {#vault}
 
-Credential Custody is always enabled on single-centre deployments ([Use a team credential](../guide/team-credentials.md)), encrypted under `<data-dir>/master.key`.
+The [vault](../guide/vault.md) is always on in single-centre deployments, encrypted under `<data-dir>/master.key`.
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `credentials.allowed_hosts` | list of strings | — | Exact approved HTTPS host names for outbound `use_team_credential` requests. Include the port when the endpoint writes it explicitly |
+| `credentials.allowed_hosts` | list of strings | — | The exact host names an API credential's requests may go to (with the port when the endpoint writes it). Empty: any public host, never a loopback, private or link-local address |
+| `credentials.exposed_password_check` | bool | `false` | Let the vault's reports ask the Have I Been Pwned range API whether passwords appear in known breaches. Only five hexadecimal digits of each password's SHA-1 leave Beacon. Off: Beacon calls nothing outside |
 
 ## Feishu
 

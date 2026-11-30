@@ -116,9 +116,12 @@ type Pages struct {
 	LinkTTL Duration `json:"link_ttl"`
 }
 
-// Credentials configures optional outbound host allowlists for credential HTTP execution.
+// Credentials configures the vault: the hosts an API credential may be sent to, and the exposed-password check.
 type Credentials struct {
 	AllowedHosts []string `json:"allowed_hosts"`
+	// ExposedPasswordCheck lets the vault's reports ask the Have I Been Pwned range API about passwords
+	// (five hexadecimal digits of each SHA-1); off unless an owner switches it on.
+	ExposedPasswordCheck bool `json:"exposed_password_check,omitempty"`
 }
 
 // Branding configures public status page titles and attribution.

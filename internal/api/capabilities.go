@@ -32,17 +32,17 @@ const (
 
 // Features describes which optional Beacon subsystems are enabled on this instance.
 type Features struct {
-	SSH             bool   `json:"ssh"`
-	SSHPaused       bool   `json:"ssh_paused"`
-	Config          bool   `json:"config"`
-	Settings        bool   `json:"settings"`
-	Status          bool   `json:"status"`
-	ProbeNow        bool   `json:"probe_now"`
-	TeamCredentials bool   `json:"team_credentials"`
-	ShareLinks      bool   `json:"share_links"`
-	MCPEndpoint     string `json:"mcp_endpoint,omitempty"`
-	OpenAPIURL      string `json:"openapi_url,omitempty"`
-	DocsURL         string `json:"docs_url,omitempty"`
+	SSH         bool   `json:"ssh"`
+	SSHPaused   bool   `json:"ssh_paused"`
+	Config      bool   `json:"config"`
+	Settings    bool   `json:"settings"`
+	Status      bool   `json:"status"`
+	ProbeNow    bool   `json:"probe_now"`
+	Vault       bool   `json:"vault"`
+	ShareLinks  bool   `json:"share_links"`
+	MCPEndpoint string `json:"mcp_endpoint,omitempty"`
+	OpenAPIURL  string `json:"openapi_url,omitempty"`
+	DocsURL     string `json:"docs_url,omitempty"`
 }
 
 // CallerCapabilities summarises who the authenticated caller is and what boundaries apply right now.
@@ -215,9 +215,9 @@ var opDefs = []opDef{
 	{tool: "whoami", rest: "GET /api/v1/token", domain: DomainIdentity, access: "read", summary: "Who you act for, your preset and scopes now, the machines you reach and your credential's expiry."},
 
 	// Vault
-	{tool: "list_team_credentials", rest: "GET /api/v1/team-credentials", domain: DomainGovernance, access: "read", scopes: []string{"secrets:use"}, feature: "team_credentials", summary: "List metadata for team credentials granted to the caller."},
-	{tool: "use_team_credential", rest: "POST /api/v1/team-credentials/{id}/use", domain: DomainGovernance, access: "write", scopes: []string{"secrets:use"}, feature: "team_credentials", summary: "Execute the owner-configured HTTPS request for a granted team credential without exposing its secret."},
-	{tool: "read_team_credential", rest: "POST /api/v1/team-credentials/{id}/read", domain: DomainGovernance, access: "write", scopes: []string{"secrets:use"}, feature: "team_credentials", summary: "Read a granted credential's secret when explicitly permitted by owner policy, recording the reason in audit."},
+	{tool: "list_secrets", rest: "GET /api/v1/vault/items", domain: DomainVault, access: "read", scopes: []string{"secrets:use"}, feature: "vault", summary: "List the vault items granted to the caller, without their secrets."},
+	{tool: "use_secret", rest: "POST /api/v1/vault/items/{id}/use", domain: DomainVault, access: "write", scopes: []string{"secrets:use"}, feature: "vault", summary: "Send a granted API credential's request with its secret, which the caller never sees."},
+	{tool: "read_secret", rest: "POST /api/v1/vault/items/{id}/reveal", domain: DomainVault, access: "write", scopes: []string{"secrets:use"}, feature: "vault", summary: "Read a vault item's secrets and current TOTP code under a read grant, recording the reason in audit."},
 }
 
 var opIndex = func() map[string]opDef {
@@ -294,9 +294,9 @@ func featureEnabled(f Features, name string) (bool, string) {
 			return false, "on-demand probing requires the probe gateway on this instance"
 		}
 		return true, ""
-	case "team_credentials":
-		if !f.TeamCredentials {
-			return false, "the team credential store is not enabled on this instance"
+	case "vault":
+		if !f.Vault {
+			return false, "the vault is not enabled on this instance"
 		}
 		return true, ""
 	case "share_links":
@@ -423,14 +423,14 @@ func (s *Server) registerCapabilities(mux *http.ServeMux) {
 
 func (s *Server) features() Features {
 	return Features{
-		SSH:             s.SSH != nil,
-		SSHPaused:       s.SSH != nil && s.SSH.Paused(),
-		Config:          s.Config != nil,
-		Settings:        s.Settings != nil,
-		Status:          s.Status != nil,
-		ProbeNow:        s.Bridge != nil && s.Bridge.CanProbeNow(),
-		TeamCredentials: s.Credentials != nil || s.CredentialsConfigured,
-		ShareLinks:      s.Bridge != nil && s.Bridge.AlertPage("probe") != "",
+		SSH:        s.SSH != nil,
+		SSHPaused:  s.SSH != nil && s.SSH.Paused(),
+		Config:     s.Config != nil,
+		Settings:   s.Settings != nil,
+		Status:     s.Status != nil,
+		ProbeNow:   s.Bridge != nil && s.Bridge.CanProbeNow(),
+		Vault:      s.Vault != nil || s.VaultConfigured,
+		ShareLinks: s.Bridge != nil && s.Bridge.AlertPage("probe") != "",
 	}
 }
 

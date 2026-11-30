@@ -11,9 +11,9 @@ import (
 	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/configdb"
-	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/status"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vault"
 )
 
 // ConfigInstructions follow Instructions when the server has the configuration tools.
@@ -31,12 +31,12 @@ password_file is the name of a file in the probe's secrets directory, never a pa
 type Option func(*options)
 
 type options struct {
-	config                *configdb.Service
-	credentials           *secrets.Service
-	credentialsConfigured bool
-	status                *status.Service
-	metadata              func(*http.Request) string
-	me                    func(store.Principal) api.Me
+	config          *configdb.Service
+	vault           *vault.Service
+	vaultConfigured bool
+	status          *status.Service
+	metadata        func(*http.Request) string
+	me              func(store.Principal) api.Me
 }
 
 // WithMe gives whoami the view GET /api/v1/me gives (api.Server.MeOf).

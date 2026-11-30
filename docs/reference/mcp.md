@@ -176,17 +176,17 @@ The public status pages are made from the alert groups and the maintenance windo
 
 People, invitations, agents and their tokens, OAuth sign-ins and SSH keys, the settings, share links and the audit and sign-in logs are administration: a person does it on the console, through the [REST API](api.md#people-and-ssh-keys) or on the command line, never an agent through MCP. An MCP client signed in through the browser gets an SSH key for its own ssh, scp and rsync from its person, on the agent's page or with `POST /api/v1/agents/{name}/ssh-keys`. An agent's token renews itself with `POST /api/v1/tokens/{name}/renew`. The on-call harness checks a drill hook and reports a programme's run over REST.
 
-## Team credentials {#team-credentials}
+## Vault {#vault}
 
-Credential Custody is always enabled on single-centre deployments ([Use a team credential](../guide/team-credentials.md)). A grant supports repeated uses or reads until it expires or an owner revokes it, according to the item's policy (`use` or `read`).
+An agent's tools for the [vault](../guide/vault.md). They need `secrets:use` (which only an owner's agents hold) and a grant on the item or its collection, given by someone who manages it; an agent never gets more than its owner can see. Every call is recorded.
 
 | Tool | Scope | What it does |
 | --- | --- | --- |
-| `list_team_credentials` | `secrets:use` | List the agent's active credential grants with their kind, vault and mode |
-| `use_team_credential` | `secrets:use` | Send the configured HTTPS request under the agent's audited identity |
-| `read_team_credential` | `secrets:use` | Read the decrypted secret fields of a credential whose policy and active grant allow `read`, after recording an audit entry |
+| `list_secrets` | `secrets:use` | The items your grants give you, without their secrets: type, summary (username, addresses, an API credential's endpoint and method) and your grant's mode and end. `search` and `type` narrow the list |
+| `use_secret` | `secrets:use` | Send an API credential's request: Beacon adds the secret in its header, sends the item's method to its endpoint with your `path`, `query` and `body`, and returns the status and the answer's text with the secret taken out. You never see the secret. A `use` or `read` grant |
+| `read_secret` | `secrets:use` | Read an item whole (password, TOTP secret and the current code, card number, private key, API secret, hidden fields, password history) with a `reason`, recorded before the secret is unsealed. A `read` grant |
 
-People manage credential values and grants from their own console accounts. Use the agent's headless token. The standard OAuth presets keep their existing scopes.
+People manage items, collections and grants in the console or through [REST](api.md#vault).
 
 ## Your token
 
