@@ -1,5 +1,8 @@
 /dist/
 /bin/
+/beacon
+/beacon-probe
+/beacon-oncall
 *.test
 *.out
 /coverage.*
