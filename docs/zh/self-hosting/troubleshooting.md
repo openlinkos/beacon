@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d1ded71d
+sourceHash: sha256-c8407ee1
 ---
 
 # 常见问题
@@ -13,7 +13,7 @@ Beacon 的提示会说明出了什么问题，通常也会说明怎么解决。�
 大多数问题，看这三个地方就能找到答案：
 
 - **日志**。`docker compose logs beacon`（服务日志，每行一个 JSON）和 `docker compose logs vmalert`。检测点机器上是 `journalctl -u beacon-probe -n 50`。
-- **`GET /api/v1/bridge`**，或者 MCP 工具 `status_summary`：告警现在能不能送到人，不能的话为什么。在中心上，`curl http://127.0.0.1:17001/readyz` 不用令牌也能看到同样的原因。参考部署没有通过 Caddy 开放 `/readyz`。
+- **`GET /api/v1/monitors` 里的 `alerting`**，或者 MCP 工具 `list_monitors`：告警现在能不能送到人，不能的话为什么。在中心上，`curl http://127.0.0.1:17001/readyz` 不用令牌也能看到同样的原因。参考部署没有通过 Caddy 开放 `/readyz`。
 - **VictoriaMetrics 的界面**，中心上的 `http://127.0.0.1:8428/vmui`：检测点实际发来了什么。
 
 ## 安装 {#installing}
@@ -78,13 +78,7 @@ vmui 里这个检测点没有 `probe_success` 序列，或者控制台总览里�
 
 **登记失败**。登记时也会检查目录。目录里还没有 `edge-2` 时，`beacon enroll probe edge-2` 会报 `location edge-2 is not in the catalogue`。第二次登记会报 `probe-edge-2 is enrolled already; enroll it with -rotate to replace its token`。
 
-**检测点在上报，但你的某个目标不在其中**。由谁检测，取决于目标集的名字（见[检测目标](../guide/monitoring.md#targets)）：
-
-- `all-…`：所有检测点；
-- `overseas-…` 和 `mainland-…`：对应地区的检测点；
-- `<location id>-…`：只有那一个检测点。
-
-改动在一分钟内生效。
+**检测点在上报，但你的某个监控不在其中**。由谁检测，取决于监控的 `locations` 和 `regions`（见[从哪里检测](../guide/monitoring.md#targets)）：两者都不写就是所有检测点。比监控所在版本更旧的检测点会跳过 ping、DNS 和较新的 HTTP 选项；请升级它。改动在一分钟内生效。
 
 **数据来得晚，或者一阵一阵地来**。检查检测点机器的时钟。检测结果带时间戳，时钟没有和 NTP 同步时，`probe/install.sh` 会给出警告。
 
@@ -92,21 +86,21 @@ vmui 里这个检测点没有 `probe_success` 序列，或者控制台总览里�
 
 浏览器里能打开的目标，`probe_success` 却一直是 0。
 
-**原因**。原因在 `probe_failure_info{reason}` 和证据里：`dns`、`connect`、`timeout`、`tls`、`not_ssl`、`http_status`、`body`、`banner`、`protocol`、`auth`、`manifest` 或 `config`。检测程序每次失败也会记一条 `probe failed` 日志，带上模块、目标、原因和细节。
+**原因**。原因在监控的页面、`probe_failure_info{reason}` 和证据里（见[检测为什么失败](../guide/monitoring.md#reasons)）。检测程序每次失败也会记一条 `probe failed` 日志，带上模块（`monitor-<id>`）、目标、原因和细节。
 
 **亲眼看看**。在检测点机器上，用它拿到的模块文件手动检测一次：
 
 ```bash
-sudo -u beacon-probe /opt/beacon-probe/bin/beacon-probe run -modules /var/lib/beacon-probe/state/modules.yml http_head https://example.com/
+sudo -u beacon-probe /opt/beacon-probe/bin/beacon-probe run -modules /var/lib/beacon-probe/state/modules.yml monitor-shop https://shop.example.com/healthz
 ```
 
 它打印检测结果的指标；失败时还会打印 `failed: <reason>: <detail>`。
 
 **常见原因：**
 
-- 模块要求 200，服务却返回重定向（`http_status`；看 `follow_redirects` 和 `valid_status_codes`）；
-- 服务不接受 `HEAD` 请求；
-- 模块用了 `password_file`，检测程序的密钥目录里却没有这个文件（`config`）；
+- 监控不接受服务返回的状态码，或不允许重定向（`http_status`、`redirects`；看 `accepted_status` 和 `max_redirects`）；
+- 服务不接受这个请求方法；
+- 监控用了 `password_file`，检测程序的密钥目录里却没有这个文件（`config`）；
 - 只有从这个检测点出发的线路慢（`timeout`；看检测点的 `probe.timeout` 和 `probe.retries`）。
 
 ## 告警 {#alerts}
@@ -117,7 +111,7 @@ sudo -u beacon-probe /opt/beacon-probe/bin/beacon-probe run -modules /var/lib/be
 
 1. **失败的检测点够不够**？至少两个检测点失败，并且失败的至少占有数据的检测点的一半，才算服务故障。只有一个检测点失败，什么都不会触发，这是有意设计的。在 vmui 里查 `probe_success{service="…"}`，能看到每个检测点的结果。
 2. **失败的时间够不够长**？检测点连续失败 3 分钟才算失败。参考 `ServiceDown` 规则还需要满足检测点数量和比例要求并持续 40 秒。`ServiceDegraded`（至少两个但不到一半的检测点失败）和 `MainlandPathDegraded` 要等 5 分钟。
-3. **规则引擎连得上 Beacon 吗**？收不到 vmalert 的告警时，`GET /api/v1/bridge` 会显示 `no Watchdog from the rule engine since start` 或 `the Watchdog from the rule engine stopped`。然后看 `docker compose logs vmalert`。它的 notifier 必须指向网关（`-notifier.url=http://beacon:17006`），并带上规则令牌（`rules.token_file`）。有 `alerts:send` 的令牌发的是它自己的告警，它的 Watchdog 不算数。
+3. **规则引擎连得上 Beacon 吗**？收不到 vmalert 的告警时，`GET /api/v1/monitors` 里的 `alerting` 会显示 `no Watchdog from the rule engine since start` 或 `the Watchdog from the rule engine stopped`。然后看 `docker compose logs vmalert`。它的 notifier 必须指向网关（`-notifier.url=http://beacon:17006`），并带上规则令牌（`rules.token_file`）。有 `alerts:send` 的令牌发的是它自己的告警，它的 Watchdog 不算数。
 4. **是不是被压下去了**？匹配这条告警的静默会让它不发通知：看 `beacon silence list`。维护窗口也会创建这样的静默，备注以 `maintenance:` 开头。抑制规则会在另一条告警触发时压住这一条。参考部署里，同一服务的 `ServiceDown` 会压住 `ServiceDegraded` 和 `MainlandPathDegraded`。
 
 **演练期间**，`curl -i https://status.example.com/drill/healthz` 应该返回 `503` 和 `drill`。`beacon drill status` 显示演练到什么时候结束。
@@ -127,7 +121,7 @@ sudo -u beacon-probe /opt/beacon-probe/bin/beacon-probe run -modules /var/lib/be
 `list_alerts` 里有这条告警，但没有卡片、没有消息、手机也没响。
 
 - **没有配置通知渠道**。没有 `feishu:` 段，也没有 `pushover:` 时，告警只记录、只显示。日志里写着 `alert recorded; no notification channel is configured`。按[配置飞书应用](../integrations/feishu.md)配好，再重启 Beacon。
-- **通知渠道出错了**。日志里有 `feishu card failed; falling back` 或 `alert could not be delivered by any channel`。`GET /api/v1/bridge` 会列出 `the Feishu long connection is down`、`a Feishu API call failed in the last 10 minutes` 或 `the Feishu API budget for this month is used up`。
+- **通知渠道出错了**。日志里有 `feishu card failed; falling back` 或 `alert could not be delivered by any channel`。`GET /api/v1/monitors` 里的 `alerting` 会列出 `the Feishu long connection is down`、`a Feishu API call failed in the last 10 minutes` 或 `the Feishu API budget for this month is used up`。
 - **发给了自定义机器人**。`info` 级别的告警发给群里的自定义机器人，是纯文本消息，不是卡片。应用用掉 `feishu.monthly_budget` 的 70% 之后，警告级别的告警也是这样。
 - **还未收到紧急通知**。按参考配置，严重告警没有被人认领且没有静默时，会在 10 分钟后向飞书提交加急通知，15 分钟后向 Pushover 提交紧急通知。符合升级条件期间，提交失败会每分钟重试。告警时间线会记录渠道 API 何时接收请求，设备上的认领是单独的事件。人认领后，升级通知暂停 `ack_ttl`（默认 4 小时）。
 
@@ -192,7 +186,7 @@ API 或 MCP 返回 401 或 403。或者 MCP 客户端说连不上，或者要求
 
 - **检测点缺席**，是因为它在 `wait` 时间内没有回答。它的检测程序挂了（见[检测点没有数据](#a-probe-location-shows-no-data)），或者它的 `beacon-probe` 版本太旧，还不支持按需重测。
 - **`probe.busy`（429）**：这个目标不到 15 秒前刚按需重测过，或者这个令牌已经有三个请求在进行。等一会儿再试。
-- **`probe.not_found`（404）**：没有在用的检测点检测这个目标。检查目标有没有拼错，以及它所在目标集的名字。
+- **`probe.not_found`（404）**：没有在用的检测点检测这个目标。检查目标有没有拼错，以及它的监控的检测点和地区。
 
 ## 控制台与状态页 {#the-console-and-status-pages}
 
@@ -254,7 +248,7 @@ API 或 MCP 返回 401 或 403。或者 MCP 客户端说连不上，或者要求
 
 ### 修改被拒绝：config.conflict 或 config.invalid {#a-change-is-refused-with-configconflict-or-configinvalid}
 
-- **`config.conflict`（409）**。这次修改基于一个旧版本（`if_version`），而现在生效的是更新的版本。或者要撤销的修改所涉及的条目，后来又被别的修改动过。重新读一遍（`GET /api/v1/config`、`get_config`），再重新决定。
-- **`config.invalid`（422）**。这次修改通不过校验，提示会写明哪一条，配置没有任何改变。常见的一种：只要还有目标集以某个检测点命名，这个检测点就不能删除。
+- **`config.conflict`（409）**。这次修改基于一个旧版本（`if_version`），而现在生效的是更新的版本。或者要撤销的修改所涉及的条目，后来又被别的修改动过。重新读一遍（`GET /api/v1/config`、`get_monitor`），再重新决定。
+- **`config.invalid`（422）**。这次修改通不过校验，提示会写明哪一条，配置没有任何改变。常见的一种：只要还有监控指定了某个检测点，这个检测点就不能删除。
 
 规则详见[检测一个服务](../guide/monitoring.md)。

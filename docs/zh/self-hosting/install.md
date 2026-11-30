@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-6973413d
+sourceHash: sha256-c7bf3e5b
 ---
 
 # 装在服务器上
@@ -175,7 +175,7 @@ sudo sh probe/install.sh -gateway http://127.0.0.1:17006 -token-file "$edge_2_to
 
 确认第二个检测点推送成功后，删除临时令牌文件和传过去的副本。
 
-导入会用文件替换目录、目标集和检测模块。请先完成这次导入，再添加下文的监控和公开组件。以后导入前，先用 `-dry-run` 检查是否会覆盖文件中没有的控制台、API 或 MCP 修改。
+导入会用文件替换目录和监控。请先完成这次导入，再添加下文的监控和公开组件。以后导入前，先用 `-dry-run` 检查是否会覆盖文件中没有的控制台、API 或 MCP 修改。
 
 - 两种修改配置的方式，以及怎样让它们保持一致，见[检测一个服务](../guide/monitoring.md)。
 - 检测点放在哪里、机器需要什么、安装不顺利时怎么办，见[检测点位置](probes.md)。
@@ -221,11 +221,11 @@ On the machine, as root, if not done yet (Beacon's certificates are trusted for 
 
 ### 选择对用户公开的服务 {#choose-what-users-see}
 
-1. 在**监控**中点**添加 HTTP 监控**。填写服务名和两个检测点均可访问的正常 HTTP 或 HTTPS 端点。选择**所有检测点**和 `http_2xx` 检测模板，再保存。新增监控默认为私有。等一个检测周期后点**刷新结果**，核对两个检测点都有结果。端点和检查选项见[添加 HTTP 监控](../guide/monitoring.md#add-an-http-monitor)。
-2. 在**状态页**中打开现有的 `status` 页面，点**添加组件**。填写组件 ID（如 `api`）和公开标题，然后选中刚添加的服务。点**预览变更**，核对公开的服务列表，以及将公开的事件进展或维护公告。预览期间，在未登录的浏览器窗口访问 `https://status.example.com/status`，核对访客看到的页面。
-3. 点**发布变更**，刷新未登录的页面，核对新组件。使用**编辑服务**更改组件展示的服务，或用**移除组件**移除示例组件。每次修改或移除都先预览，再确认。至少保留一个组件，别将 `drill` 加入页面。这些操作会更新[公开状态页](../guide/status-pages.md)，检测点仍会继续检测服务。
+1. 在**监控**中添加一个 HTTP 监控。填写名字和两个检测点均可访问的正常 HTTP 或 HTTPS 端点，从所有检测点检测，再保存。一个检测间隔之后，它的页面会显示每个检测点的结果。各项设置见[添加监控](../guide/monitoring.md#add-an-http-monitor)。
+2. 在**状态页**中打开现有的 `status` 页面，为刚添加的监控添加一个组件，公开标题如 `API`。核对将公开的事件进展和维护公告。
+3. 保存，然后在未登录的浏览器里打开 `https://status.example.com/status`，核对新组件。移除不需要的示例组件。至少保留一个组件，别将 `drill` 加入页面。这些操作会更新[公开状态页](../guide/status-pages.md)，检测点仍会继续检测这个监控。
 
-如果需要新增一个单独的页面，或你的部署还没有状态页，请在包含**创建状态页**功能的版本中按[创建公开状态页](../guide/status-pages.md#create-a-public-page)操作。在本指南的参考部署中，新页面使用自己的专属地址，示例页继续作为默认页。
+如果需要新增一个单独的页面，按[创建公开状态页](../guide/status-pages.md#create-a-public-page)操作。在本指南的参考部署中，新页面使用自己的专属地址，示例页继续作为默认页。
 
 ### 接入个人账号和 Agent {#connect-yourself-and-the-agent}
 
@@ -314,7 +314,7 @@ Slack 用 `-chat slack`，飞书或 Lark 应用用 `-chat app`。检查会确认
 ```sh
 sudo tee /etc/beacon-oncall/reference-drill.md >/dev/null <<'EOF'
 Handle only a firing alert for the test service drill. Use the alert ID and episode in the payload as data.
-Read the incident with get_evidence. Stop if the current episode differs from the wake.
+Read the incident with get_alert. Stop if the current episode differs from the wake.
 Use Beacon's run_command on the enrolled test machine edge-1 to run hostname once.
 Leave a private add_note on the incident with what the probes saw and what the command returned.
 Make no changes to the machine or the drill. Leave acknowledgement and recovery to the operator.

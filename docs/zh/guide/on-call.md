@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-61da65eb
+sourceHash: sha256-e835cf23
 ---
 
 # 让 Agent 值班
@@ -127,9 +127,9 @@ docker compose exec -T caddy wget -q -O - "http://$beacon_gateway:17007/healthz"
 
 ## 证据 {#the-evidence}
 
-一次调用拿到 Agent 判断告警所需的全部信息：`GET /api/v1/alerts/{id}/evidence`，或 MCP 工具 `get_evidence`（作用域 `status:read`）。
+一次调用拿到 Agent 判断告警所需的全部信息：`GET /api/v1/alerts/{id}`，或 MCP 工具 `get_alert`（作用域 `status:read`）。应答里有告警本身、它的证据、时间线、覆盖它的静默，以及它已恢复各次故障的结果。
 
-下面是一个删减过的例子。两个检测点连不上 `git.example.com`。四分钟前这个服务刚部署过一次。再早一点，部署脚本在这个服务的机器上执行 reload 失败了。
+下面是删减过的证据部分。两个检测点连不上 `git.example.com`。四分钟前这个服务刚部署过一次。再早一点，部署脚本在这个服务的机器上执行 reload 失败了。
 
 ```jsonc
 {
@@ -148,14 +148,14 @@ docker compose exec -T caddy wget -q -O - "http://$beacon_gateway:17007/healthz"
 }
 ```
 
-- **probes** 是告警组的服务在每个检测点的一条结果：是否正常、从什么时候开始失败、为什么失败（`dns`、`connect`、`timeout`、`tls` 等）。心跳的告警还会加上心跳的条目和要去的机器（[心跳](heartbeats.md)）。
+- **probes** 是告警组的服务在每个检测点的一条结果：是否正常、从什么时候开始失败、为什么失败（`dns`、`connect`、`timeout`、`tls` 等）。推送监控的告警还会加上任务的监控和要去的机器（[推送监控](heartbeats.md)）。
 - **designated_machines** 列出故障开启时为服务指定的机器。原登记仍有效且调用方有该机器的 SSH 权限时，Beacon 会返回这项绑定，供处置时查找机器。
 - **related** 是同一故障域里其他正在触发的告警组。
 - **changes** 是窗口内的[变更事件](#change-events)。
 - **done** 是人和 Agent 已经做过的事，包括告警所在机器上的会话。每条标着 `before`、`during` 或 `after`，即在告警之前、期间还是之后。
 - **时间窗口**从告警组开始前 30 分钟起（`?before=2h` 可加长，最多 24 小时），所以造成告警的那次会话也在答案里。
 
-同一件事按时间排列就是 `GET /api/v1/alerts/{id}/timeline`，或 `get_timeline`。告警、钩子、变更、会话和备注的事件各占一行。控制台的告警页面把时间线和证据并排显示。
+同一件事按时间排列就是应答里的 `timeline`。告警、钩子、变更、会话和备注的事件各占一行。控制台的告警页面把时间线和证据并排显示。
 
 这些答案里来自外部的文本怎样被清理，见安全模型（[来自 Beacon 之外的文字](../self-hosting/security.md#text-from-outside-beacon)）。
 
@@ -199,7 +199,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: applicatio
 ## 检查一下 {#check-it}
 
 1. **第 4 步的演练结束后，问 Agent** *「上一个告警你做了什么？」*
-2. **把 `get_timeline` 和控制台的告警页对着看。** 钩子的调用、机器上的会话、`probe_now` 的结果和备注都应该在。
+2. **把 `get_alert` 里的时间线和控制台的告警页对着看。** 钩子的调用、机器上的会话、`probe_now` 的结果和备注都应该在。
 3. **打开 Hook 页面**（`/console/hooks`）。每次调用都应该是 202，没有重试。
 
 不工作时：

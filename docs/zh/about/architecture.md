@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-392e0a63
+sourceHash: sha256-333cba23
 ---
 
 # 架构
@@ -32,8 +32,8 @@ Agent ──▶ ssh、scp、sftp、rsync（17002 端口）──▶ SSH 通道 �
 
 图里有三股流向：
 
-- **结果往上走**。每个检测点推送给网关，网关写进 VictoriaMetrics。
-- **告警往回走**。vmalert 计算规则，把触发的告警发给网关。路由把它们分组，桥通知人、叫醒 Agent。
+- **结果往上走**。每个检测点推送给网关，网关写进 VictoriaMetrics，并把每条结果交给 Beacon 自己对监控的判断。
+- **告警往回走**。Beacon 判断每个监控，把触发的告警交给路由，就像 vmalert 经网关送来其他规则的告警一样。路由把它们分组，桥通知人、通知渠道和 Agent。
 - **Agent 从外面进来**：通过 REST 和 MCP 取证据、写备注，通过 SSH 通道上机器。
 
 ## 什么跑在哪里 {#what-runs-where}
@@ -76,17 +76,17 @@ Agent ──▶ ssh、scp、sftp、rsync（17002 端口）──▶ SSH 通道 �
   - 审计日志：一张带哈希链和签名检查点的事件表。
 - **SSH 会话的录像**：放在它旁边的 `recordings/YYYY/MM/DD/` 下，保留 `ssh.keep` 这么久（默认 180 天）。
 - **管理套接字**：同一目录下的 `ctl.sock`，权限 0600。命令行通过它连到运行中的服务，所以 `setup`、`user`、`agent`、`token`、`enroll`、`machine`、`ssh`、`silence`、`config` 和 `drill` 既不需要网络，也不需要令牌。只有服务自己的用户和 root 能连上。机器的令牌在这里创建，创建第一个账号用的初始化链接也从这里来。
-- **指标和规则不归 Beacon 管**：检测结果由 VictoriaMetrics 存储和查询（参考部署保留 400 天），规则由 vmalert 计算。
+- **指标和规则不归 Beacon 管**：检测结果由 VictoriaMetrics 存储和查询（参考部署保留 400 天），监控以外的规则由 vmalert 计算。每个监控的状态、最近的检测、事件和可用率计数由 Beacon 自己保存。
 
 ## 一条告警走过的路 {#an-alerts-path}
 
 从服务出故障，到人和 Agent 知道这件事。下面按参考规则和默认设置来讲：
 
 1. **检测点推送**。`beacon-probe agent` 每分钟检测一遍网关下发的检测目标，把样本按 Prometheus 文本格式推上来；断网时先存进磁盘队列。它的令牌写明了它是哪个检测点。网关按目录给它写入的所有数据打上检测点、地区、网络和主机标签，再按令牌的种类打上 `job="probe"`。所以一个检测点冒充不了另一个，主机或心跳也冒充不了检测点，机器已经到期的检测点根本写不进来（`location.inactive`）。
-2. **规则判断**。vmalert 每 30 秒计算一次规则。
-   - 某个检测点对一个服务连续失败 3 分钟，才算这个检测点失败。
-   - 至少两个检测点失败，并且不少于有数据的检测点的一半，服务才算故障。
-   - 参考规则中，这个状态持续 40 秒后，`ServiceDown` 触发。vmalert 用规则令牌，按 Alertmanager 的格式把它发到网关的 `POST /api/v2/alerts`。送达时间还受检测周期、指标摄取和告警路由影响。
+2. **Beacon 判断**。检测结果一到就判断每个监控，之后每 10 秒再判断一次。
+   - 某个检测点对一个监控连续失败的次数超过监控的重试次数，才算这个检测点失败。
+   - 至少两个检测点失败，并且不少于有数据的检测点的一半（或者只有一个检测点有数据），监控才算故障。
+   - `ServiceDown` 立即触发，像规则引擎的告警一样交给路由。送达时间还受检测周期和告警路由影响。vmalert 仍然计算其他规则，用规则令牌把触发的告警发到网关的 `POST /api/v2/alerts`。
 3. **路由分组**。Alertmanager 的活由 Beacon 自己做：
    - 告警按 `alertname` 和 `service` 分组，路由规则另有规定的除外。
    - 新的告警组先等 `group_wait`（30 秒），看还有没有别的告警进来，再发出去。之后最多每 `group_interval`（2 分钟）更新一次。
@@ -104,7 +104,7 @@ Agent ──▶ ssh、scp、sftp、rsync（17002 端口）──▶ SSH 通道 �
 
 Agent 代表一个人行事，这个人是它的所有者。它能做的事绝不超出所有者的角色，每次请求都重新读取。不管是被钩子叫醒，还是被人叫来，它只登录一次：通过浏览器用 MCP 的 OAuth，或者用令牌。这个身份进得了每一扇门：
 
-- **REST 和 MCP** 调用同样的桥方法。`add_note`、`ack_alert` 和 `silence_alert` 是写操作，每次写操作都记入审计日志，并回显到告警群。`get_evidence` 一次给全以下内容，时间窗口从告警开始前 30 分钟算起：
+- **REST 和 MCP** 调用同样的桥方法。`add_note`、`ack_alert` 和 `silence_alert` 是写操作，每次写操作都记入审计日志，并回显到告警群。`get_alert` 一次给全以下内容，时间窗口从告警开始前 30 分钟算起：
   - 每个检测点的结果和失败原因（来自 VictoriaMetrics）；
   - 同一故障域里的其他告警；
   - 故障前刚发生的变更事件；
@@ -141,7 +141,7 @@ Beacon 连不到的机器，用普通的 `ssh -R` 和为它登记的密钥自己
 ## 配置 {#configuration}
 
 - **配置文件**（`/etc/beacon/config.yaml`）写明其他一切：端口、VictoriaMetrics、告警群、钩子、SSH 通道。密钥在里面只以 `*_file` 路径出现。这个文件在服务启动时读取。
-- **Beacon 监控什么**存在数据库里：目录（检测点、心跳、到期资源、状态页）、检测目标集和检测模块。它们通过 API、MCP 和命令行修改。每次修改都像以前校验文件一样校验，立即生效。每次修改都是一个版本，记下谁改的、改前改后的值，可以撤销。保留最近 10,000 次修改。
+- **Beacon 监控什么**存在数据库里：监控和目录（检测点、到期资源、状态页）。监控编译成检测点读取的检测目标和模块。它们通过控制台、API、MCP 和命令行修改。每次修改都像以前校验文件一样校验，立即生效。每次修改都是一个版本，记下谁改的、改前改后的值，可以撤销。保留最近 10,000 次修改。
 - **文件只用来导入和导出**。数据库里还没有配置时，第一次启动导入这些文件。收到 `SIGHUP` 时，只有上次导入之后没人通过 Beacon 改过，才会再导入。`beacon config import DIR` 随时可以导入一个目录，`config export DIR` 把配置写回成文件。
 
 ## 代码包 {#packages}
@@ -166,7 +166,7 @@ Beacon 连不到的机器，用普通的 `ssh -R` 和为它登记的密钥自己
 | `internal/store` | 在它们之上的状态：告警组（带备注和唤醒记录）、静默、账号和一次性链接、Agent 及其预设、令牌（只存哈希，带作用域、主体、有效期、SSH 密钥和机器）、OAuth 客户端和授权、机器、SSH 会话的索引、变更事件、控制台登录、审计日志、演练 |
 | `internal/ctl` | 数据目录里的管理套接字，命令行的 `setup`、`user`、`agent`、`token`、`enroll`、`machine`、`ssh`、`silence`、`config` 和 `drill` 都通过它 |
 | `internal/catalog`、`internal/targets` | 检测点、心跳、到期资源和状态页；检测目标文件和检测协议的类型；每次修改都要通过的校验 |
-| `internal/configdb` | 数据库里的目录、检测目标集和检测模块文件：带版本的修改、历史和撤销、导入和导出、网关读取的当前配置 |
+| `internal/configdb` | 数据库里的监控和目录：带版本的修改、历史和撤销、导入和导出、网关下发的检测目标和模块 |
 | `internal/probe`、`internal/hostmetrics`、`internal/agent` | 各种检测器（兼容 Blackbox，另有镜像仓库、HTTP 上的 Git 和 RDAP），带失败原因；从 `/proc` 读取的主机指标；检测程序的周期和磁盘队列 |
 | `internal/inventory` | 对照集群的 DNS 轮转核对 CDN 节点 |
 | `internal/config`、`internal/i18n`、`internal/metrics`、`internal/vm`、`internal/clientip`、`internal/version` | 配置和密钥；翻译；`/metrics` 输出；VictoriaMetrics 查询；客户端地址；构建信息 |

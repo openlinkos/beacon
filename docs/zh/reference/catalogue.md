@@ -1,25 +1,25 @@
 ---
-sourceHash: sha256-7ce83b03
+sourceHash: sha256-6038236d
 ---
 
 # 目录文件格式 {#the-catalogue}
 
-目录、检测目标和模块文件的格式，逐个字段列出，以及每一处修改无论从哪里进来都要通过的校验。
+目录文件和监控文件的格式，逐个字段列出，以及每一处修改无论从哪里进来都要通过的校验。
 
-Beacon 监控什么放在它的数据库里，经 API、MCP 和命令行修改。文件用于导入导出，也用于首次启动。它们沿用部署一直使用的 `/etc/beacon` 布局（[检测一个服务](../guide/monitoring.md)）。
+Beacon 监控什么放在它的数据库里，在控制台、经 API、MCP 和命令行修改。文件用于导入导出，也用于首次启动（[检测一个服务](../guide/monitoring.md#files-import-and-export)）。
 
 API 和 MCP 收发的也是同样的形状，只是用 JSON。通不过的修改以 `config.invalid` 和原因拒绝，什么都不会变。
 
-| 文件 | 放什么 | 配置键 |
-| --- | --- | --- |
-| `catalog/*.yaml` | 目录：检测点位置、心跳、到期资源、状态页 | `catalog_dir` |
-| `targets/*.yaml` | 检测目标，一个集合一个文件，文件名即集合名 | `gateway.targets_dir` |
-| `targets/modules.yml` | 检测模块 | `gateway.modules_file` |
+| 文件 | 放什么 |
+| --- | --- |
+| `catalog/*.yaml` | 目录：检测点位置、到期资源、状态页 |
+| `monitors/*.yaml` | 监控和标签颜色，放在 `monitors` 和 `tags` 下 |
+| `targets/*.yaml`、`targets/modules.yml` | 只有导入会读：有监控之前的检测目标集合和模块，转换成监控（[有监控之前](#before-monitors)） |
 
 三条规则贯穿所有文件：
 
-- **不认未知字段。** 目录文件和目标文件按严格模式读取：下表没有列出的字段会让整个文件校验失败，写错一个键不会悄悄溜过去。走 API 时，同样的检查拒绝 JSON 请求体里的未知字段。
-- **目录可以拆成多个文件。** 目录下的每个 `*.yaml` 都会被读取，列表按文件名顺序合并。`catalog/locations.yaml`、`catalog/heartbeats.yaml` 是惯例，不是要求。
+- **不认未知字段。** 文件按严格模式读取：下表没有列出的字段会让整个文件校验失败，写错一个键不会悄悄溜过去。走 API 时，同样的检查拒绝 JSON 请求体里的未知字段。
+- **一个目录可以有多个文件。** 目录下的每个 `*.yaml` 都会被读取，列表按文件名顺序合并。`catalog/locations.yaml`、`monitors/monitors.yaml` 是惯例，不是要求。
 - **导入是全量的。** `beacon config import DIR` 让目录里的文件成为全部配置，文件里没有的条目会被删掉。先跑 `-dry-run` 看会改什么（[命令行](cli.md#beacon-config)）。
 
 ## 位置 {#locations}
@@ -50,26 +50,51 @@ locations:
 | `probe.timeout` | 时长 | 该位置任何一次检测至少有这么多时间，0 到 `1m`（agent 的周期）；零表示沿用各模块的超时 |
 | `probe.retries` | 0、1 或 2 | 没有得到应答的失败（`dns`、`connect`、`timeout`）立刻再试这么多次；有应答的失败从不重试 |
 
-## 心跳 {#heartbeats}
+## 监控 {#monitors}
 
 ```yaml
-heartbeats:
-  - name: nas-backup          # lower-case letters, digits and dashes
-    max_age: 26h              # at least 1m
-    severity: warning         # critical, warning or info
-    description: Nightly backup of the NAS
-    machine: nas-1            # optional: the machine the job runs on, as the SSH channel names it
+monitors:
+  - id: shop                    # 小写字母、数字、点、下划线和连字符
+    name: Shop
+    type: http                  # http、tcp、ping、dns、push、registry、git、rdap 或 group
+    target: https://shop.example.com/healthz
+    interval: 60                # 两次检测之间的秒数
+    retries: 2                  # 连续失败多少次后，一个检测点才判定失败
+    regions: [overseas]         # 或 locations: [edge-1, edge-2]；都不写就是所有检测点
+    severity: critical
+    tags: [{name: team, value: web}]
+    channels: [ops-slack]
+    cert_expiry_days: 14
+    http:
+      accepted_status: ["200-299"]
+      keyword: ok
+tags:
+  - {name: team, color: "#2563eb"}
 ```
 
 | 字段 | 类型 | 规则 |
 | --- | --- | --- |
-| `name` | 字符串 | 小写字母、数字和连字符，至多 63 个字符；不得重复 |
-| `max_age` | 时长 | 至少 `1m`；成功过多久还不上报就触发 `HeartbeatStale` |
-| `severity` | `critical`、`warning` 或 `info` | 告警的级别 |
-| `description` | 字符串 | 自由文本 |
-| `machine` | 字符串 | 可选；机器名，小写字母、数字和连字符。写入（API、MCP）会拒绝 SSH 通道没有的机器，除非心跳本来就叫这台；导入和回退接受，附一条警告。只有这里是检测点的位置 id 或主机的名字时，那个检测点或主机才能写这个心跳；没有写 `machine` 的心跳只能由它自己的心跳令牌写入 |
+| `id` | 字符串 | 小写字母、数字、点、下划线和连字符，至多 63 字符；不得重复。不写时用名字生成。是监控的结果和告警的 `service` 标签 |
+| `name`、`description` | 字符串 | 给人读的；至多 150 和 2000 字符 |
+| `type` | 字符串 | 必填：`http`、`tcp`、`ping`、`dns`、`push`、`registry`、`git`、`rdap` 或 `group` |
+| `target` | 字符串 | `http` 或 `https` URL（`http`、`registry`、`git`）、`host:port`（`tcp`）、主机（`ping`）、名字（`dns`）或域名（`rdap`）；`push` 和 `group` 没有 |
+| `parent` | 字符串 | 它所属的 `group` 监控；分组不能成环 |
+| `interval` | 秒 | 默认 60；至少 20，至多一天（`push` 监控至多 31 天） |
+| `timeout` | 秒 | 默认 20，短于间隔，至多 120 |
+| `retries`、`retry_interval` | 整数、秒 | 重试至多 10 次；重试间隔默认同检测间隔 |
+| `resend_interval` | 整数 | 持续故障期间，每隔这么多次检测再提醒一次通知渠道；0 表示不提醒 |
+| `locations`、`regions` | 列表 | 检测点 id，以及 `overseas` 或 `mainland`；都不写就是所有检测点 |
+| `tags` | 列表 | 至多 20 个，每个是 `name` 加可选的 `value` |
+| `channels` | 列表 | 通知渠道的 id |
+| `paused`、`upside_down` | 布尔 | 不检测；失败算正常 |
+| `cert_expiry_days` | 整数 | 证书（`rdap`：域名）到期前这么多天预警，至多 365；0 表示不预警 |
+| `severity` | `critical`、`warning` 或 `info` | 告警的级别；默认 `critical` |
+| `failure_domain`、`labels` | 字符串、映射 | 结果和告警上的更多标签，比如 `page` 和 `visibility`；至多 20 个，不能是 Beacon 自己设的 |
+| `machine` | `name`、`registration` | 指定的机器；除 `push` 外都要写 `registration` |
+| `ip_version` | `ip4` 或 `ip6` | 使用哪种地址 |
+| `http`、`tcp`、`ping`、`dns`、`registry`、`git`、`rdap` | 映射 | 该类型的设置，见[监控类型](../guide/monitoring.md#types)；其他类型的设置会被丢掉 |
 
-任务怎么上报成功、心跳怎么变成 Agent 能着手的东西，见[心跳与到期资源](../guide/heartbeats.md)。
+标签的 `color` 是 `#rrggbb`。每个监控都编译成检测点读取的内容：一个检测目标和一个模块 `monitor-<id>`，放在目标集合 `all-monitors`、`<region>-monitors` 或 `<location>-monitors` 里。
 
 ## 资源 {#resources}
 
@@ -97,99 +122,34 @@ resources:
 | 字段 | 类型 | 规则 |
 | --- | --- | --- |
 | `name` | 字符串 | 小写字母、数字和连字符；不得重复；页面地址 `/status/<name>` |
-| `title`、`description` | 文本 | 一个字符串，或按语言各一份（`{en: …, zh: …}`）；title 必填，至多 120 字符；description 至多 1000 |
+| `title`、`description`、`footer` | 文本 | 一个字符串，或按语言各一份（`{en: …, zh: …}`）；title 必填，至多 120 字符；description 至多 1000；footer 至多 500 |
+| `logo` | URL | 可选；页头图片的 `https` 地址 |
+| `pinned` | 公告 | 可选；`title`（至多 200 字符）、`body`（至多 4000）和 `style`：`info`（默认）、`warning`、`danger` 或 `success` |
 | `host` | 主机名 | 可选；也以这个主机在 `/` 提供页面；不带端口、不带协议、不得与其他页重复 |
 | `default` | 布尔 | 至多一页是 `default` |
 | `brand` | `beacon`、`linkos`、`linkos-status`、`linkos-mirrors`、`openlinkos` | 穿哪套设计系统的品牌 |
 | `languages` | 列表 | `en` 和 `zh`，各一次，第一个是默认 |
-| `components` | 列表 | 至少一个；每个要有 `name` 和 `title`，以及 `services`（其检测目标的 service 标签）或 `page`（目标上的一个 page 标签） |
+| `components` | 列表 | 至少一个；每个要有 `name` 和 `title`，以及 `services`（监控 id）或 `page`（监控上的 `page` 标签） |
 | `groups` | 列表 | 可选的分组标题；每组只能列页面自己的组件，每个组件至多归入一组 |
 | `alerts` | 告警名列表 | 哪些告警算事件；默认是可用性告警 |
 | `notes` | `public` 或 `all` | 哪些备注作为更新发布：以 `public:` 开头的（默认）或全部 |
 | `links`、`menu` | 链接 | 只接受 `https`、`http` 或 `mailto` 链接 |
 
-## 目标集合 {#target-sets}
+## 检测结果 {#probe-results}
 
-目标集合是 Prometheus file service discovery 格式的组列表：目标，加上它们共享的标签。每个集合是目标目录下的一个文件，文件名是集合名加 `.yaml`。
+结果沿用 Blackbox Exporter 的指标名（`probe_success`、`probe_duration_seconds`、`probe_http_status_code`、`probe_ssl_earliest_cert_expiry`）。另有两个说明检测为什么失败（`probe_failure_info{reason}`）和试了几次（`beacon_probe_attempts`）。原因见[检测为什么失败](../guide/monitoring.md#reasons)。
 
-```yaml
-- targets: [https://example.com/healthz]
-  labels: {module: http_head, service: example.com, severity: critical}
-```
+`password_file` 和 `bearer_token_file` 写的是检测程序密钥目录里的文件名，比如 `git-password`，绝不是路径。目录是 `/etc/beacon-probe/secrets`，除非 `beacon-probe` 启动时带了 `-secrets-dir`。带路径分隔符或 `..`、绝对路径、控制字符的值会被拒绝（`config.invalid`）。所以有 `config:write` 也无法让检测点读取它机器上的任意文件。旧版 Beacon 交给检测点这样的模块时，检测点拒绝每一次要读它的检测，什么都不读。
 
-| 字段 | 类型 | 规则 |
-| --- | --- | --- |
-| `targets` | 列表 | 必填；空组会让文件校验失败 |
-| `labels.module` | 字符串 | 必填；模块文件里的一个名字 |
-| `labels.service` | 字符串 | 必填；结果归属什么：告警、卡片和状态页都按服务说话 |
-| 其他标签 | 字符串 | 保留：`severity`（`critical`、`warning` 或 `info`）成为告警级别，`failure_domain` 指明什么会一起坏 |
+## 有监控之前 {#before-monitors}
 
-集合名决定哪些位置检测它（API 里显示为 `probed_by`）。别的名字一律失败，写错不会让检测悄悄停掉：
+有监控之前，Beacon 读取检测目标集合（`targets/*.yaml`，Prometheus 文件服务发现格式的分组，集合名决定由哪些检测点检测）、Blackbox Exporter 格式的模块文件（`targets/modules.yml`）和目录里的心跳。导入仍然读这种布局；有监控的版本首次启动时，也会把数据库里原有的内容转换一次：
 
-| 集合名（文件名） | 谁来检测 |
-| --- | --- |
-| `all-…` | 每个位置 |
-| `overseas-…`、`mainland-…` | 该地区的位置 |
-| `<位置 id>-…` | 只有那个位置；最长的匹配 id 优先 |
+- 每个目标变成模块所说类型（`http`、`tcp`、`registry`、`git` 或 `rdap`）的监控，带上它的设置，从集合名指定的检测点检测（`all-…`、地区或检测点 id）；
+- 只有一个目标的服务，用服务名做监控的 id；有多个目标的服务，每个目标一个监控，状态页组件会点名所有这些监控；
+- 每个心跳变成 `push` 监控，名字做 id，`max_age` 做间隔，级别、描述和机器照搬。
 
-## 模块 {#modules}
-
-模块文件在下面这些部分沿用 [Blackbox Exporter 的格式](https://github.com/prometheus/blackbox_exporter/blob/master/CONFIGURATION.md)，现成的模块可以直接用。Beacon 另有三个自己的 prober。
-
-结果沿用 Blackbox Exporter 的指标名（`probe_success`、`probe_duration_seconds`、`probe_http_status_code`、`probe_ssl_earliest_cert_expiry`）。另有两个指标，分别说明失败原因（`probe_failure_info{reason}`）和试了几次（`beacon_probe_attempts`）。
-
-| Prober | 字段 |
-| --- | --- |
-| `http` | `method`、`valid_status_codes`、`follow_redirects`、`fail_if_not_ssl`、`fail_if_body_not_matches_regexp`、`headers`、`preferred_ip_protocol`、`ip_protocol_fallback` |
-| `tcp` | `tls`、`query_response`（`expect`、`send`），以及 IP 相关字段 |
-| `registry` | 容器仓库：`/v2/`，需要时取 token，再 HEAD 一个 manifest，不拉层。`repository`、`reference`、`username`、`password_file` |
-| `git` | HTTP 上的 Git：`info/refs?service=git-upload-pack`。`username`、`password_file` |
-| `rdap` | 从 RDAP 查域名到期：`server`（默认 `https://rdap.org`） |
-
-```yaml
-modules:
-  http_head:
-    prober: http
-    timeout: 20s
-    http:
-      method: HEAD
-      valid_status_codes: [200]
-      follow_redirects: false
-      fail_if_not_ssl: true
-      preferred_ip_protocol: ip4
-      ip_protocol_fallback: false
-```
-
-每个模块都有 `timeout`（默认 `10s`），位置的 `probe.timeout` 可以加长。每个模块里：
-
-- `prober` 必须是这五个之一；
-- `preferred_ip_protocol` 只能是 `ip4` 或 `ip6`；
-- 正则必须能编译。
-
-失败的检测会说明原因，写在 `probe_failure_info{reason}`：
-
-| 原因 | 发生了什么 |
-| --- | --- |
-| `dns` | 名字没有解析 |
-| `connect` | 连接被拒绝或重置 |
-| `timeout` | 没有按时应答 |
-| `tls` | TLS 握手或证书失败 |
-| `not_ssl` | 要求 HTTPS 的地方是明文 HTTP |
-| `http_status` | 状态码不符合预期 |
-| `body` | 响应体不匹配 |
-| `banner` | TCP 服务端说的不是预期的内容 |
-| `protocol` | 应答类型不对（content type、JSON） |
-| `auth` | 拿不到仓库 token |
-| `manifest` | 仓库里没有这个 manifest |
-| `config` | 模块或目标本身有错 |
-
-`password_file` 指检测程序密钥目录里的一个文件：只写名字，如 `git-password`，永远不写路径。这个目录默认是 `/etc/beacon-probe/secrets`，除非 `beacon-probe` 以 `-secrets-dir` 启动。
-
-带路径分隔符或 `..`、绝对路径或控制字符的值，在写入或导入模块时被拒绝（`config.invalid`）。这样 `config:write` 的持有者无法让检测程序读它机器上的任意文件。由旧版 Beacon 下发的这种模块，检测程序会拒绝每一次要读它的检测，别的什么都不读。
-
-模块文件按导入时的原样保存，注释也在，检测程序逐字节拿到它。改一个模块会以标准布局重写文件，保留其余模块和它们的注释。
-
-`beacon-probe check -modules <file>` 在任何机器上校验模块文件，`beacon-probe run -modules <file> <module> <target>` 手动跑一次检测（[命令行](cli.md#beacon-probe)）。
+再次转换同样的文件不会改动任何东西。修改里的一条说明会写出哪些没能原样转换。
 
 ## 校验 {#the-checks}
 
@@ -198,11 +158,12 @@ modules:
 | 校验 | 结果 |
 | --- | --- |
 | 文件或请求体里有未知字段 | 拒绝，`config.invalid`，什么都不会变 |
-| 位置、心跳、资源或状态页列出两次 | 拒绝，`config.invalid` |
-| 目标集合的名字不以 `all-`、地区或位置 id 开头 | 拒绝，`config.invalid`。删除一个有集合单独以它命名的位置会在这里失败，直到删除或改名那个集合 |
-| 心跳写了 SSH 通道没有的机器（写入；导入和回退接受） | 写入被拒绝，导入或回退附一条警告 |
-| 模块的 `password_file` 不是纯文件名 | 拒绝，`config.invalid` |
+| 检测点、监控、资源或状态页列出两次 | 拒绝，`config.invalid` |
+| 监控的目标与类型不符，或设置超出范围 | 拒绝，`config.invalid`，并写明字段 |
+| 监控写了不存在的检测点或分组 | 拒绝，`config.invalid` |
+| `password_file` 或 `bearer_token_file` 不是纯文件名 | 拒绝，`config.invalid` |
+| 指定了 SSH 通道没有的机器（写入；导入和回退接受） | 写入被拒绝，导入或回退附一条警告 |
 
 通过的修改立即生效，不用重载，也不用重新部署检测程序。它成为历史里的一个版本，记着谁、什么时候、通过什么、为什么改的。这个版本可以回退。
 
-警告不会拦住修改：心跳的机器没有注册、状态页组件的服务没有任何目标。`beacon check-config` 两类都会报告，什么也不改。
+警告不会拦住修改：指定的机器没有登记、状态页组件的监控不存在。`beacon check-config` 两类都会报告，什么也不改。

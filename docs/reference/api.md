@@ -51,20 +51,20 @@ A credential carries one or more scopes. The first nine are for people and agent
 
 | Scope | What it allows |
 | --- | --- |
-| `status:read` | Reading: alerts, the evidence and timeline, change events, silences, the audit log, machines and sessions, the configuration, the status pages and maintenance windows |
+| `status:read` | Reading: alerts with their evidence and timeline, change events, silences, the audit log, monitors, notification channels, machines and sessions, the configuration, the status pages and maintenance |
 | `alerts:write` | Working an alert: acknowledging, silencing and ending silences, notes, probing on demand |
 | `alerts:report` | Record execution for deliveries and check first-drill configuration for hooks assigned to this reporter |
 | `machines:ssh` | The SSH channel with the agent's own keys, the machine tools (run, read, write, edit), the machines it reaches and their sessions |
 | `machines:write` | Adding, changing and removing machines and connector keys, and deleting tokens that reach machines and agents' tokens, with access to all machines; pausing and resuming agents' access |
 | `sessions:read` | Sessions' transcripts and recordings |
-| `config:write` | Changing what Beacon monitors (the catalogue, target sets and modules) and the status pages, and reading it |
+| `config:write` | Changing what Beacon monitors (monitors, tags, notification channels, probe locations and resources) and the status pages, and reading it |
 | `accounts:write` | Managing accounts, everyone's agents and system settings, for owner accounts and standalone administration tokens |
 | `secrets:use` | An agent's use of the vault: listing, using and reading the items its grants give it |
-| `maintenance:write` | Planning and ending maintenance windows, which the status pages announce and which silence their services' alerts |
+| `maintenance:write` | Planning and ending maintenance, which the status pages announce and which keeps its monitors quiet |
 | `incidents:write` | Reserved for incidents written by hand on the status pages; no route takes it yet (incidents come from alert groups) |
 | `probe:write` | A probe location: pushing results, fetching its targets, modules and settings, probing on demand. Writes only as its own location |
 | `host:write` | A host: pushing its metrics. Writes only as its own host |
-| `heartbeat:write` | A heartbeat: pushing its sample. Writes only its own heartbeat |
+| `heartbeat:write` | A push monitor's job: reporting in. Writes only its own monitor |
 | `metrics:read` | Metric queries through the gateway |
 | `alerts:send` | Posting alerts of its own, as the rule engine does: labelled with the token's name, at most 120 posts a minute of 200 alerts each, and 500 firing alerts in 50 groups at once |
 | `changes:write` | Posting change events |
@@ -79,11 +79,12 @@ An agent may use a scope when its preset or its custom list gives it, and its ow
 
 | Route | Scope | What |
 | --- | --- | --- |
-| `GET /api/v1/alerts` | `status:read` | Alert groups, firing first, newest first; `?state=all` adds those resolved in the last seven days |
-| `GET /api/v1/alerts/{id}` | `status:read` | One group: labels, runbook and dashboard, acknowledgement, silence, escalation, notes, the agents woken, and `page`, the signed link to its page in the console |
+| `GET /api/v1/alerts` | `status:read` | Alert groups in a `state`, the newest first, with `counts` of every state: `firing` (the default), `unacknowledged` (firing, nobody took it, not silenced), `silenced`, `resolved` or `all`. `severity`, `service` (a monitor's id), `q` (text in the title or the service), `since` and `limit` (at most 500) narrow it. With `resolved`, `history` pages through every retained resolved episode with its outcome; pass its `before` for the next page |
+| `GET /api/v1/alerts/{id}` | `status:read` | Everything to judge a group in one answer: `alert` (labels, runbook, acknowledgement, silence, escalation, notes, the agents woken, `episode` and `page`, the signed link to its page in the console), `evidence`, `timeline`, the `silences` that cover it and the `outcomes` of its resolved episodes ([Put an agent on call](../guide/on-call.md#the-evidence)). The window opens 30 minutes before the group started; `before` widens it, at most `24h` |
 | `POST /api/v1/alerts/{id}/ack` | `alerts:write` | Acknowledge a firing group, with an optional `note`: escalation to phones stops for `ack_ttl` (4 hours by default) |
+| `POST /api/v1/alerts/{id}/silence` | `alerts:write` | Silence a firing group: `duration` (at most 24 hours) and a required `comment`. Also acknowledges it. An agent's or a token's silence is recorded but people are still notified |
 | `GET /api/v1/silences` | `status:read` | Silences active or pending, ending soonest first |
-| `POST /api/v1/silences` | `alerts:write` | Silence a firing group: `alert`, `duration` (at most 24 hours) and a required `comment`. Also acknowledges it. An agent's or a token's silence is recorded but people are still notified |
+| `POST /api/v1/silences` | `alerts:write` | The same silence by `alert` id in the body, for older clients |
 | `DELETE /api/v1/silences/{id}` | `alerts:write` | End a silence now; the alerts it covered notify again |
 | `GET /api/v1/audit` | `status:read` | The writes, newest first, with who made them and through what, and how many match: `actor`, `action`, `target` (the object touched), `from` and `to` (RFC 3339), `limit` (100 by default, at most 1000) and `offset` |
 
@@ -91,41 +92,79 @@ An agent may use a scope when its preset or its custom list gives it, and its ow
 
 | Route | Scope | What |
 | --- | --- | --- |
-| `GET /api/v1/alerts/{id}/evidence` | `status:read` | Everything to judge a group in one answer: each location's result and failure reason, designated service machines within the caller's SSH scope, related groups, change events, what was done, links ([Put an agent on call](../guide/on-call.md#the-evidence)). The window opens 30 minutes before the group started; `before` widens it, at most `24h` |
-| `GET /api/v1/alerts/{id}/timeline` | `status:read` | The group's story in time order, over the evidence's window |
-| `GET /api/v1/incident-episodes` | `status:read` | Open and resolved episodes ordered by start time, filtered by `since`, `until`, `group`, `severity` and `origin` |
-| `GET /api/v1/incident-outcomes` | `status:read` | Private outcomes of resolved episodes, newest first (`group`, `severity`, `since`, `origin`, `evidence`, `before`, `limit` default 50, up to 200). Pass the returned `before` cursor to get the next page |
-| `GET /api/v1/incident-outcomes/{id}` | `status:read` | One retained outcome by ID, including alert resolution, recorded participation, the latest check and a retained passing check near rule recovery when available |
 | `POST /api/v1/alerts/{id}/notes` | `alerts:write` | Leave a note, `text` of at most 2000 characters, on a firing or resolved group. It does not acknowledge |
 | `GET /api/v1/agent-hooks/{name}/first-drill` | `alerts:report` | Check a hook assigned to this reporter. Returns `signed_webhook`, `matches_drill`, `drill_only` and `critical_chat` from loaded configuration. Sends no delivery |
 | `PUT /api/v1/alerts/{id}/agent-runs/{delivery}` | `alerts:report` | Record a programme's status and exit code for this hook delivery. Repeating an identical report keeps its original time. A report after the group fires again can update the retained delivery in its original incident, with that outcome's ID as the audit target |
 | `GET /api/v1/changes` | `status:read` | Change events, newest first, by `service`, `machine`, `source` and `since` (`2h`, `7d` or a time; the last day by default), `limit` at most 1000. `untrusted` lists the fields that hold the senders' text |
-| `POST /api/v1/probe-now` | `alerts:write` | Have every location that probes a target probe it again now, and get each location's answer: `alert_id`, `target` (with an optional `module`) or `service`; `wait` seconds, 45 by default, at most 90 |
+| `POST /api/v1/probe-now` | `alerts:write` | Have every location that checks a target check it again now, and get each location's answer: `alert_id`, `target` (with an optional `module`) or `service` (a monitor's id); `wait` seconds, 45 by default, at most 90 |
 
-For incident verification, pair `alert_id` with `expected_episode`. Copy the `episode` from the alert or `alert.episode` from the evidence, timeline or signed wake for the incident you are verifying. If another episode replaces it before the check is recorded, Beacon returns `409 incident.changed`. Read the current evidence before deciding whether to run another check. Omit the field to continue selecting the current episode by group ID. A check by `target` or `service` is independent of the incident timeline. An alert-bound check uses the current targets matching each alert member’s known labels, including its failure domain. A member with no matching active targets returns `probe.no_targets`.
+For incident verification, pair `alert_id` with `expected_episode`. Copy the `episode` from the alert, or from the signed wake, for the incident you are verifying. If another episode replaces it before the check is recorded, Beacon returns `409 incident.changed`. Read the alert again before deciding whether to run another check. Omit the field to continue selecting the current episode by group ID. A check by `target` or `service` is independent of the incident timeline. An alert-bound check uses the current targets matching each alert member’s known labels, including its failure domain. A member with no matching active targets returns `probe.no_targets`.
 
 Beacon commits the incident check together with its audit entry. If storage rejects the write, the call returns `503 probe.not_recorded`. Retry once storage is available.
 
-In an incident outcome, `verification` shows the latest recorded on-demand check. The optional `passing_check` shows the last complete pass at or before `resolved_at`, or the first complete pass after it if none came before. A complete pass requires at least one expected target-location observation and a successful result for each. The `at` timestamp records when Beacon finished collecting results, and `actor_kind` is available when Beacon recorded the caller's kind. Older incidents may lack a passing check if their detailed results have already been removed.
-
-For a start-time review, use `incident-episodes` with an inclusive `since` and an exclusive `until` in RFC 3339. It defaults to the last 24 hours and accepts windows up to 31 days. Pass the returned `since`, `until` and `before` with the same filters to continue. The `group` and `episode` identify the same record as its state changes from `open` to `resolved`. Resolved records with recovery times before `retained_from` may have been pruned. The severity filter uses `opening_severity` when available. Older episodes report `opening_severity: unknown` and the filter uses their last recorded severity.
-
-In this view, `wake: accepted` means Beacon recorded hook acceptance for the firing alert. A programme report, a person's alert action and a passing check each record their own observation. Unclassified incident origins and missing hook acceptance are reported as `unknown`.
-
-Filter resolved outcomes by `severity` (`critical`, `warning` or `info`), `since` (such as `7d` or an RFC 3339 time), and `evidence` before paging. This time filter uses rule recovery, within the configured retention period.
-
-- `agent_report` matches a programme report for a firing delivery, including `not_started`. A report for a recovery delivery does not qualify.
-- `human_ack` matches an identified person's explicit acknowledgement. The outcome's `human_acknowledgement` keeps the person's name, source and time. Device receipts, silences and notes are recorded separately.
-- `passing_check` matches a retained complete passing check, even when the latest check has missing results.
-- `agent_passing_check` requires that the retained complete pass was requested by an identified Agent.
-
-The corresponding `no_agent_report`, `no_human_ack` and `no_passing_check` mean the retained episode has no such evidence. Older records may be incomplete. These fields are insufficient to establish who repaired the incident.
-
-Filter with `origin=exercise` for outcomes whose first failing rule quorum is supported by verified exercise observations. The outcome includes `exercise_run`. `origin=unknown` selects older or unclassified outcomes, where `origin` and `exercise_run` are absent.
+In an incident outcome, `verification` shows the latest recorded on-demand check. The optional `passing_check` shows the last complete pass at or before `resolved_at`, or the first complete pass after it if none came before. A complete pass requires at least one expected target-location observation and a successful result for each. `agent_deliveries` keeps each hook's delivery status and any reported programme status, start and exit code for the same episode: `status: ok` names hook acceptance, and the optional `run` describes what the runner reported. Older records may omit these fields.
 
 The caller's machine selection also limits session records in the alert evidence, the timeline and the related sessions of retained outcomes. A command preview in an SSH audit entry requires unrestricted machine selection and a session-detail scope, because those audit entries carry a machine name without an enrolment identifier.
 
-`agent_deliveries` in an outcome keeps each hook's delivery status and any reported programme status, start and exit code for the same episode. `status: ok` names hook acceptance. The optional `run` describes what the runner reported. Older archived episodes may omit these records.
+## Monitors
+
+What Beacon checks, as monitors ([Monitor a service](../guide/monitoring.md)). Reads take `status:read` or `config:write`; changes take `config:write`. A change is checked with the whole configuration (`config.invalid` says what to put right), takes effect at the probes at once, is a version in the history and is echoed to the alert chat. `PUT`, `PATCH` and `DELETE` take `?note=` and `?if_version=` as the [configuration](#configuration) does.
+
+| Route | Scope | What |
+| --- | --- | --- |
+| `GET /api/v1/monitors` | `status:read` or `config:write` | Every monitor with its `state` (`up`, `down`, `pending`, `degraded`, `maintenance`, `paused` or `unknown`, since when, the reason, the failing locations, latency and 24-hour uptime), the `counts` of each state, the configuration's `version`, the `maintenance` in force or to come, and `alerting`: whether the way to people is ready, alerts firing by severity, acknowledgements, the routes and the chat budget. `status` (comma-separated), `tag` (`name` or `name:value`), `type`, `group` and `q` narrow it; `beats` adds each monitor's latest checks, up to 100 |
+| `POST /api/v1/monitors` | `config:write` | Add a monitor; the answer is `monitor`, `version`, `change` and, for a push monitor, its `push_token`, shown once. An id in use is `config.conflict` |
+| `GET /api/v1/monitors/events` | `status:read` or `config:write` | Every monitor's changes of state since `from` (a week ago by default), the newest first, `limit` at most 500 |
+| `POST /api/v1/monitors/bulk` | `config:write` | `pause`, `resume` or `delete` the monitors in `ids`, as one change |
+| `GET /api/v1/monitors/{id}` | `status:read` or `config:write` | One monitor with its state, latest checks (`beats`, 20 by default), `stats`, each location's latest result (`location_results`), `events`, the `maintenance` that covers it, the `status_pages` that show it, a group's `children` and its designated machine |
+| `PUT /api/v1/monitors/{id}` | `config:write` | Replace a monitor whole |
+| `PATCH /api/v1/monitors/{id}` | `config:write` | Change some fields: a JSON merge patch, where `null` removes a field |
+| `DELETE /api/v1/monitors/{id}` | `config:write` | Remove a monitor; its alerts resolve and a push monitor's token is revoked |
+| `GET /api/v1/monitors/{id}/heartbeats` | `status:read` or `config:write` | Its latest checks, the newest first, at most 100; `location` narrows them to one location |
+| `GET /api/v1/monitors/{id}/stats` | `status:read` or `config:write` | Uptime over 24 hours, 30 days and a year, average latency, certificate and domain expiry, daily uptime, and `response_time` by location over `range` (`1h`, `3h`, `6h`, `24h` by default, or `7d`) |
+| `GET /api/v1/monitors/{id}/events` | `status:read` or `config:write` | Its changes of state, the newest first, each with how long the state it left had lasted |
+| `POST /api/v1/monitors/{id}/pause` | `config:write` | Pause it: the probes stop checking it and its alerts resolve |
+| `POST /api/v1/monitors/{id}/resume` | `config:write` | Resume a paused monitor |
+| `POST /api/v1/monitors/{id}/clone` | `config:write` | Add a paused copy, with an optional new `id` and `name` |
+| `POST /api/v1/monitors/{id}/probe` | `alerts:write` | Have every location that checks it check it again now, as `POST /api/v1/probe-now`; `monitor.not_probed` for a push, group or paused monitor |
+| `POST /api/v1/monitors/{id}/push-token` | `config:write` | Issue a push monitor's token anew, shown once; the old one stops working. `push_path` says where its job reports |
+| `GET /api/v1/tags` | `status:read` or `config:write` | Tags, with their colours and how many monitors carry each |
+| `PUT /api/v1/tags/{name}` | `config:write` | Set a tag's `color` (`#rrggbb`), or rename it on every monitor with a new `name` |
+| `DELETE /api/v1/tags/{name}` | `config:write` | Remove a tag from every monitor |
+
+A monitor, as `POST` and `PUT` take it:
+
+```json
+{
+  "id": "shop",
+  "name": "Shop",
+  "type": "http",
+  "target": "https://shop.example.com/healthz",
+  "interval": 60,
+  "retries": 2,
+  "regions": ["overseas"],
+  "severity": "critical",
+  "tags": [{"name": "team", "value": "web"}],
+  "channels": ["ops-slack"],
+  "cert_expiry_days": 14,
+  "http": {"accepted_status": ["200-299"], "keyword": "ok"}
+}
+```
+
+Every field is in the OpenAPI document's `Monitor` schema, and explained in [Monitor a service](../guide/monitoring.md#types).
+
+## Notification channels
+
+Where alerts are told besides the on-call people ([Notification channels](../guide/monitoring.md#channels)). Reads take `status:read` or `config:write`. Changes take `config:write`, from a person or a standalone credential, never a delegated agent, since a channel sends alerts out of Beacon. A channel's secrets are written, never read back: the answer lists which are set (`secrets_set`).
+
+| Route | Scope | What |
+| --- | --- | --- |
+| `GET /api/v1/notification-channels` | `status:read` or `config:write` | The channels, with how many monitors name each, what waits to be delivered and the last error; `types` and `providers` give every provider's fields |
+| `POST /api/v1/notification-channels` | `config:write` | Add a channel: `name`, `type`, `settings`, `secrets`, `default` (new monitors and alerts of no monitor get it), `disabled`, and `apply_to_all` to add it to every monitor |
+| `GET /api/v1/notification-channels/{id}` | `status:read` or `config:write` | One channel |
+| `PUT /api/v1/notification-channels/{id}` | `config:write` | Change a channel; a secret left out keeps its value, one given as `""` is cleared, and the type stays |
+| `DELETE /api/v1/notification-channels/{id}` | `config:write` | Remove a channel and what waits for it |
+| `POST /api/v1/notification-channels/{id}/test` | `config:write` | Send a test message now: `ok`, `error` (the provider's answer, never an address or a secret) and `duration_ms` |
 
 ## Machines and sessions
 
@@ -178,43 +217,28 @@ Both routes require a standalone credential with `accounts:write`. Use `alert` o
 
 ## Configuration
 
-What Beacon monitors, each item in the shape of its file ([Monitor a service](../guide/monitoring.md)). Reads take `status:read` or `config:write`, and changes take `config:write`.
+The probe locations, expiring resources and status pages, each item in the shape of its file, and the history of every change, monitors included ([Monitor a service](../guide/monitoring.md)). Reads take `status:read` or `config:write`, and changes take `config:write`.
 
 `PUT` and `DELETE` take `?note=`, which is kept with the change and shown in the chat. They also take `?if_version=`: the change is refused with `config.conflict` when a later version is in force. A change that would not pass the checks is refused with `config.invalid`, and nothing changes.
 
 | Route | Scope | What |
 | --- | --- | --- |
-| `GET /api/v1/config` | `status:read` or `config:write` | Everything, with the version in force |
+| `GET /api/v1/config` | `status:read` or `config:write` | Everything, with the version in force: locations, monitors, tags, resources and status pages |
 | `GET /api/v1/config/locations` | `status:read` or `config:write` | Probe locations, by id |
 | `GET /api/v1/config/locations/{id}` | `status:read` or `config:write` | One location |
 | `PUT /api/v1/config/locations/{id}` | `config:write` | Add or replace a location |
-| `DELETE /api/v1/config/locations/{id}` | `config:write` | Remove a location; refused while a target set is named after it alone |
-| `GET /api/v1/config/heartbeats` | `status:read` or `config:write` | Heartbeats, by name |
-| `GET /api/v1/config/heartbeats/{name}` | `status:read` or `config:write` | One heartbeat |
-| `PUT /api/v1/config/heartbeats/{name}` | `config:write` | Add or replace a heartbeat |
-| `DELETE /api/v1/config/heartbeats/{name}` | `config:write` | Remove a heartbeat |
+| `DELETE /api/v1/config/locations/{id}` | `config:write` | Remove a location |
 | `GET /api/v1/config/resources` | `status:read` or `config:write` | Expiring resources, by name |
 | `GET /api/v1/config/resources/{name}` | `status:read` or `config:write` | One resource |
 | `PUT /api/v1/config/resources/{name}` | `config:write` | Add or replace a resource |
 | `DELETE /api/v1/config/resources/{name}` | `config:write` | Remove a resource |
-| `GET /api/v1/config/targets` | `status:read` or `config:write` | Probe target sets, by name, with the locations that probe each |
-| `GET /api/v1/config/targets/{name}` | `status:read` or `config:write` | One target set's groups |
-| `PUT /api/v1/config/targets/{name}` | `config:write` | Add or replace a target set; the probes have it within a minute |
-| `DELETE /api/v1/config/targets/{name}` | `config:write` | Remove a target set |
-| `PUT /api/v1/config/targets/{name}/groups/{group}/machine` | `config:write` and `machines:write` | Set or clear an HTTP group’s response machine with its reviewed configuration version |
-| `GET /api/v1/config/modules` | `status:read` or `config:write` | Probe modules, by name |
-| `GET /api/v1/config/modules/{name}` | `status:read` or `config:write` | One module |
-| `PUT /api/v1/config/modules/{name}` | `config:write` | Add or replace a module; the module file keeps its other modules and their comments |
-| `DELETE /api/v1/config/modules/{name}` | `config:write` | Remove a module |
 | `GET /api/v1/config/status_pages` | `status:read` or `config:write` | The public status pages, by name ([Status pages](../guide/status-pages.md)) |
 | `GET /api/v1/config/status_pages/{name}` | `status:read` or `config:write` | One status page's definition |
-| `PUT /api/v1/config/status_pages/{name}` | `config:write` | Add or replace a status page; components whose services no target has are taken, with a warning |
+| `PUT /api/v1/config/status_pages/{name}` | `config:write` | Add or replace a status page; components whose monitors do not exist are taken, with a warning |
 | `DELETE /api/v1/config/status_pages/{name}` | `config:write` | Remove a status page |
 | `GET /api/v1/config/history` | `status:read` or `config:write` | Changes, newest first, without their values (`kind`, `key`, `before` a version, `limit` at most 1000); the latest 10,000 are kept |
 | `GET /api/v1/config/history/{version}` | `status:read` or `config:write` | One change, with every item's value before and after |
 | `POST /api/v1/config/history/{version}/revert` | `config:write` | Undo one change as a new change; `config.conflict` when a later change touched one of its items |
-
-Read the version and group order from `GET /api/v1/config/targets`. Send the zero-based group index with a JSON body containing `if_version` and either `machine: {"name":"origin-1","registration":"…"}` or `clear: true`. Copy the name and registration from `GET /api/v1/machines`. The caller needs access to all machines, and SSH access to the previous and selected machines, when present. Include an optional `note` in the body.
 
 ## System settings {#system-settings}
 
@@ -225,7 +249,7 @@ Runtime operational settings, notification channels, escalation policies, Agent 
 | `GET /api/v1/settings` | `config:write` or `accounts:write` | Current settings `version`, `settings` object, boolean `configured_secrets` summary and `ssh_identity` public keys (never secret values) |
 | `PUT /api/v1/settings` | `accounts:write` and `config:write` | Atomically validate, encrypt, store and hot-reload updated `settings` and/or `secrets` against `if_version` (`settings.conflict` on version mismatch, `settings.invalid` on validation error) |
 | `POST /api/v1/settings/rules-token` | `accounts:write` | Generate, store and hot-reload a new bearer token for the rule engine, returning `{"rules_token": "…"}` once |
-| `GET /api/v1/settings/{section}` | `config:write` or `accounts:write` | One section as the console's Settings page shows it: `general` (public URL, proxies, language, time zone, branding, links, share-link lifetime, OAuth), `security` (two-factor sign-in required, session lifetime, recent sign-in), `ssh` or `storage`; its secrets only as set or not (`settings.no_section` for another name) |
+| `GET /api/v1/settings/{section}` | `config:write` or `accounts:write` | One section as the console's Settings page shows it: `general` (public URL, proxies, language, time zone, branding, links, share-link lifetime, OAuth), `security` (two-factor sign-in required, session lifetime, recent sign-in), `alerting` (routing, escalation, acknowledgement, the Feishu app, Pushover, Bark, healthchecks.io, agents' hooks, change events, and the older notification webhook and Slack settings), `ssh` or `storage`; its secrets only as set or not (`settings.no_section` for another name) |
 | `PATCH /api/v1/settings/{section}` | `accounts:write` and `config:write` | Change one section: `settings` is a JSON merge patch of the section's keys, `secrets` sets its secrets, `if_version` guards against a change made meanwhile (`settings.not_in_section` for a key of another section) |
 
 ## Status pages and maintenance
@@ -235,9 +259,9 @@ The public pages themselves need no token ([below](#other-routes-on-port-17001))
 | Route | Scope | What |
 | --- | --- | --- |
 | `GET /api/v1/status/{name}` | `status:read` | A status page as its public JSON has it: each component's state now and over 90 days, the incidents and their public updates, the maintenance windows; `?lang=` |
-| `GET /api/v1/maintenance` | `status:read` | The maintenance windows, the latest to start first, ended ones kept for 91 days |
-| `POST /api/v1/maintenance` | `maintenance:write` | Plan a window: `services`, `starts_at` (now when left out), `ends_at` (at most 7 days later), `title`, `description`. The pages announce it, and a silence per service keeps its alerts from paging people |
-| `DELETE /api/v1/maintenance/{id}` | `maintenance:write` | End a window now, or call it off before it begins |
+| `GET /api/v1/maintenance` | `status:read` | Maintenance, the latest to start first, with whether it is `active` now and its `next_start` and `next_end`; ended maintenance is kept for 91 days |
+| `POST /api/v1/maintenance` | `maintenance:write` | Plan maintenance on some monitors: `services` (their ids), `title`, `description`, `starts_at` (now when left out), `ends_at`, and an optional `schedule`. Without one it is a single window of at most 7 days; `schedule.strategy` is `manual` (until ended), `weekly` (`weekdays`, 0 for Sunday), `monthly` (`days_of_month`, -1 for the last) or `cron` (five fields), each occurrence lasting `minutes` from `start_time` in `timezone`. The pages announce it, and a person's maintenance keeps its monitors quiet |
+| `DELETE /api/v1/maintenance/{id}` | `maintenance:write` | End maintenance now, or call it off before it begins |
 
 ## Signing in {#signing-in}
 
@@ -399,12 +423,14 @@ Each sends with a token of its own:
 | --- | --- | --- |
 | `POST /api/v1/import/prometheus` | `probe:write`, `host:write`, `heartbeat:write` | Samples in the Prometheus text format (what `beacon-probe` pushes), and heartbeats, labelled with the token's subject and kind (`job`); at most 200,000 samples an import. Lines the gateway does not pass are dropped ([Sources](sources.md#what-the-gateway-passes)) |
 | `POST /api/v1/write` | `probe:write`, `host:write` | Prometheus remote write, version 1, compressed with snappy; at most 16 MiB decompressed |
-| `GET /api/v1/targets` | `probe:write` | The targets this probe's location checks |
-| `GET /api/v1/modules` | `probe:write` | The probe module file, byte for byte |
+| `GET /api/v1/targets` | `probe:write` | The targets this probe's location checks, with each group's interval. A probe that asks with `?protocol=2` gets every target; an older one only those whose modules it can read |
+| `GET /api/v1/modules` | `probe:write` | The probe module file the monitors compile to, for the protocol the probe asks with |
 | `GET /api/v1/agent` | `probe:write` | The location's settings: its id, probe timeout and retries |
 | `GET /api/v1/agent/requests` | `probe:write` | Probing on demand: a long-poll (`?wait=25s`, at most 55 seconds) for targets to probe now |
 | `POST /api/v1/agent/requests/{id}` | `probe:write` | What the probe found for a request |
 | `POST /api/v1/agent/exercise-observations` | `probe:write` | The enrolled probe submits the receipt from a deliberate response at its assigned built-in drill target |
+| `GET /api/v1/push/{token}`, `POST /api/v1/push/{token}` | a push monitor's token (`heartbeat:write`) | A job reports in for its push monitor: `status` (`up`, the default, or `down`), `msg` and `ping` (milliseconds), in the query or a form. Answers `{"ok": true}` |
+| `POST /api/v1/push` | a push monitor's token (`heartbeat:write`) | The same, with the token as a bearer instead of in the path |
 | `POST /api/v2/alerts` | the rules token, or `alerts:send` | Alerts, in Alertmanager's API v2 form. An `alerts:send` token's are labelled `sender` with its name, at most 120 posts a minute and 200 alerts a post; it holds at most 500 firing alerts in 50 groups at once ([Sources](sources.md#the-rule-engine)) |
 | `POST /api/v1/changes` | `changes:write` | A change event: a deployment, a configuration change. At most 60 a minute per token |
 | `POST /api/v1/changes/flux` | `changes:write` | Flux's notification-controller events, from its `generic` provider |
@@ -423,6 +449,7 @@ Each sends with a token of its own:
 | `GET /alerts/{id}`, `GET /sessions/{id}`, `GET /sign-in` and the console's other old paths | `308` to the same path under `/console`, with the query; a link signed for the old path gets a signature for the new one, expiring when it did |
 | `GET /status`, `GET /status/{name}`, `GET /status/{name}/incidents/{id}` | The public status pages and their incidents, without a token ([Status pages](../guide/status-pages.md)); on a page's own host name, `/` and `/incidents/{id}` |
 | `GET /status.json`, `GET /status/{name}.json`, `GET /status/{name}/feed.atom`, `GET /status/{name}/badge.svg`, `GET /status/{name}/components/{component}/badge.svg` | A page's JSON, Atom feed and badges, public and cacheable |
+| `GET /status/{name}/monitors/{monitor}/badge.svg` | A badge of one monitor the page shows: `?kind=` `status` (the default), `uptime` (24 hours), `uptime-30d`, `response` or `cert` (days left) |
 | `GET /robots.txt` | Lets search engines read `/`, `/status` and `/static/`, and keeps them out of `/console`, `/api/`, `/mcp`, `/alerts/` and `/sessions/` |
 | `GET /healthz` | For the load balancer: `ok` on the leader, `503 standby` on a standby |
 | `GET /livez` | For Docker's health check: `ok` on the leader, `standby` (200) on a healthy standby, `503 unhealthy` when this instance cannot reach PostgreSQL |
@@ -495,13 +522,18 @@ Each sends with a token of its own:
 | `edit.ambiguous` | 422 | `old_string` occurs more than once; give more context, or set `replace_all` |
 | `session.not_found` | 404 | No visible session with this ID |
 | `session.recording_unavailable` | 404 | The visible session’s recording cannot be opened |
+| `monitor.not_found` | 404 | No monitor with this id |
+| `monitor.unavailable` | 503 | This Beacon cannot do that for monitors now, such as issue a push token without its bridge |
+| `monitor.not_probed` | 409 | A push, group or paused monitor cannot be checked on demand |
+| `channel.not_found` | 404 | No notification channel with this id |
+| `channel.exists` | 409 | A notification channel has this id |
 | `config.not_found` | 404 | No such configuration item or change |
 | `config.invalid` | 422 | The change would not pass the checks; the message says why, and nothing changed |
 | `config.conflict` | 409 | A later version is in force, or a later change touched the same item; read again and decide afresh |
 | `settings.unavailable` | 503 | System settings storage is unavailable on this instance |
 | `settings.invalid` | 422 | The system settings or secrets update failed validation; nothing changed |
 | `settings.conflict` | 409 | System settings changed since `if_version`; read `GET /api/v1/settings` and retry |
-| `settings.no_section` | 404 | No settings section of that name; the sections are `general`, `security`, `ssh` and `storage` |
+| `settings.no_section` | 404 | No settings section of that name; the sections are `general`, `security`, `alerting`, `ssh` and `storage` |
 | `settings.not_in_section` | 400 | A key or secret that belongs to another section |
 | `enroll.exists` | 409 | A gateway node with this kind and subject is already enrolled; set `rotate: true` to replace its token |
 | `status.not_found` | 404 | No status page of that name |
@@ -533,10 +565,10 @@ Each sends with a token of its own:
 | `changes.too_many` | 429 | Gateway: the token posted more than 60 change events this minute |
 | `alerts.too_many` | 429 | Gateway: the `alerts:send` token posted alerts more than 120 times this minute |
 | `import.too_large` | 400 | Gateway: the import carries more samples or text than one import may (200,000 samples and 64 MiB; a heartbeat's 100 samples and 64 KiB), or a remote-write request holds more than 16 MiB once decompressed |
-| `heartbeat.metric` | 400 | Gateway: a heartbeat token sent a metric other than `beacon_heartbeat_last_success_timestamp_seconds`, or named its metric with a `__name__` label |
+| `heartbeat.metric` | 400 | Gateway: a push monitor's token sent a metric other than `beacon_heartbeat_last_success_timestamp_seconds`, or named its metric with a `__name__` label |
 | `write.encoding` | 415 | Gateway: remote write compressed other than with snappy, such as VictoriaMetrics' own protocol; vmagent goes back to Prometheus' on this answer |
 | `write.protocol` | 415 | Gateway: remote write in a protocol other than version 1, such as remote write 2.0 (`proto=io.prometheus.write.v2.Request`); nothing of it is stored |
-| `heartbeat.unnamed` | 403 | Gateway: the heartbeat token names no heartbeat; enrol it with `beacon enroll heartbeat <name>` |
+| `heartbeat.unnamed` | 403 | Gateway: the token names no push monitor; issue one with `POST /api/v1/monitors/{id}/push-token`, or `beacon enroll heartbeat <id>` on the centre |
 | `request.not_found` | 404 | Gateway: the probing request is unknown or has expired |
 | `exercise.invalid_receipt` | 400 | Gateway: the drill receipt is invalid or expired for this probe and target |
 | `exercise.not_current` | 409 | Gateway: the drill changed while recording the observation or reached its observation limit |

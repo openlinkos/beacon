@@ -6,6 +6,7 @@ The agent may be Claude Code, Codex, or any client that speaks MCP over HTTP. Wi
 
 - read the alerts and their evidence, and leave notes;
 - have the probes check again;
+- read and change what Beacon monitors;
 - run commands and edit files on machines;
 - plan maintenance;
 - use the team credentials granted to it.
@@ -66,47 +67,39 @@ Two workflows a person starts from their MCP client (a slash command in Claude C
 
 | Tool | Scope | What it does |
 | --- | --- | --- |
-| `status_summary` | `status:read` | Alerting pipeline health, configured human notification routes, firing groups by severity, acknowledgement counts and the Feishu API budget |
-| `list_alerts` | `status:read` | Alert groups, firing first and newest first, with who acknowledged or silenced them and how far escalation went. `state: all` adds those resolved in the last seven days |
-| `get_alert` | `status:read` | One group by `id`: labels, runbook and dashboard, acknowledgement, silence, escalation, notes, the agents woken, and the signed link to its page in the console |
-| `list_silences` | `status:read` | Silences active or pending, ending soonest first |
-| `ack_alert` | `alerts:write` | Acknowledge a firing group (`id`, `note`): escalation to phones stops for `ack_ttl` (4 hours by default). Say what is being done in the note |
+| `list_alerts` | `status:read` | Alert groups in a `state`, the newest first, with who acknowledged or silenced them, how far escalation went and the count of each state: `firing` (the default), `unacknowledged` (firing, nobody took it, not silenced), `silenced`, `resolved` (with a page of the retained history of resolved incidents and their outcomes; `before` pages on) or `all`. `severity`, `service` (a monitor's id), `q`, `since` and `limit` (100 by default, at most 500) narrow it |
+| `get_alert` | `status:read` | Everything to judge a group in one call (`id`, `before`: the window opens 30 minutes before the group started, at most 24 hours). The group: labels, runbook, acknowledgement, silence, escalation, notes, the agents woken, its `episode` and the signed link to its page in the console. The evidence: each location's result now, since when it fails and why (`dns`, `connect`, `timeout`, `tls`, `http_status`, `keyword`, `json_query`, `no_push`, …), the duration, HTTP status, attempts and certificate expiry; a push monitor's job and its machine; designated service machines within the caller's SSH scope; related groups in the same failure domain; change events; what people and agents have done. Then the timeline in time order, the silences that cover it and the outcomes of its resolved episodes |
+| `ack_alert` | `alerts:write` | Acknowledge a firing group (`id`, `note`). An agent's or a token's acknowledgement is recorded and leaves escalation to people in effect; only a person's stops escalation to phones, for `ack_ttl` (4 hours by default). Say what is being done in the note |
 | `silence_alert` | `alerts:write` | Silence a firing group (`id`, `duration` of at most 24 hours, a required `comment`); it also acknowledges the group. An agent's or a token's silence is recorded but people are still notified |
-| `expire_silence` | `alerts:write` | End a silence now (`silence_id`), so the alerts it covered notify again |
+| `expire_silence` | `alerts:write` | End a silence now (`silence_id`, as `get_alert` lists it), so the alerts it covered notify again |
 
 ## Working an alert
 
 | Tool | Scope | What it does |
 | --- | --- | --- |
-| `get_evidence` | `status:read` | Everything to judge a group in one call (`id`, `before`: the window opens 30 minutes before the group started, at most 24 hours): each location's result now, since when it fails and why, the duration, HTTP status, attempts and certificate expiry; designated service machines within the caller's SSH scope; related groups in the same failure domain; change events; what people and agents have done; links |
-| `get_timeline` | `status:read` | The group's story in time order: started, notified, buzzed, Pushover, acknowledged, notes, silences, agents woken, changes, sessions and their commands, resolved |
-| `list_incident_outcomes` | `status:read` | Private resolved episodes (`group`, `severity`, `since`, `origin`, `evidence`, `before`, `limit` default 50, up to 200). Pass the returned cursor as `before` to continue |
-| `list_incident_episodes` | `status:read` | Open and resolved episodes by start time (`since`, `until`, `group`, `severity`, `origin`, `before` and `limit`) |
-| `get_incident_outcome` | `status:read` | Read one retained outcome by episode ID with participation, the latest on-demand check and the retained complete pass near rule recovery when available. Related audit entries are in `GET /api/v1/audit`, with `target` set to its group and the episode's dates |
 | `add_note` | `alerts:write` | Leave a note on a group, firing or resolved (`id`, `text` of at most 2000 characters): what was found, what was done, what is next. People on call see it on the card; a note that begins with `public:` is also an update on the status pages. It does not acknowledge |
-| `list_changes` | `status:read` | Change events, newest first: deployments, configuration changes and Flux reconciliations (`service`, `machine`, `source`, `since`, 24 hours by default, `limit`, 100 by default, at most 1000). `untrusted` lists the fields that hold the senders' text |
-| `probe_now` | `alerts:write` | Have every location that probes a target probe it again at once, and get each location's answer within the wait (`alert_id`, `target` with an optional `module`, or `service`; `wait` seconds, 45 by default, at most 90). Use it after a fix, instead of waiting for the next cycle |
+| `probe_now` | `alerts:write` | Have every location that checks an alert's targets, a monitor or a target check it again at once, and get each location's answer within the wait (`alert_id` with `expected_episode`, `monitor`, or `target` with an optional `module`; `wait` seconds, 45 by default, at most 90). Use it after a fix, instead of waiting for the next check; the probes also push the fresh results, so the alert resolves sooner |
 
-To verify a specific incident with `probe_now`, pass `alert_id` and set `expected_episode` to the `episode` from `list_alerts`, or `alert.episode` from `get_evidence`, `get_timeline` or the signed wake. A replaced episode produces a tool error beginning with `incident.changed`. Read the current evidence before deciding whether to repeat the check. Omitting `expected_episode` continues to select the current episode. Checks by `target` or `service` are independent of incident verification. Incident checks use each alert member’s known labels, including its failure domain. The tool reports when any member has no matching target at an active location.
+To verify a specific incident with `probe_now`, pass `alert_id` and set `expected_episode` to the `episode` from `list_alerts`, `get_alert` or the signed wake. A replaced episode produces a tool error beginning with `incident.changed`. Read the alert again with `get_alert` before deciding whether to repeat the check. Omitting `expected_episode` continues to select the current episode. Checks by `monitor` or `target` are independent of incident verification. Incident checks use each alert member's known labels, including its failure domain. The tool reports when any member has no matching target at an active location. A target is checked on demand at most every 15 seconds, and a token has at most three requests in flight.
 
 Beacon commits the incident check together with its audit entry. If storage rejects the write, the tool returns an error beginning with `probe.not_recorded`. Retry once storage is available.
 
-Use `list_incident_episodes` for a start-time review, including episodes still open. Supply RFC 3339 `since` (inclusive) and `until` (exclusive) for a window up to 31 days. The default is the last 24 hours. Repeat the returned `since` and `until` with `before` and the same filters when paging. The returned `retained_from` gives the recovery-time retention boundary for resolved records. Hook acceptance, programme reports, human participation and passing checks carry separate evidence.
+An outcome in `get_alert` or the resolved history keeps the latest on-demand check (`verification`), the retained complete pass near recovery (`passing_check`), and each hook's delivery with any programme report (`agent_deliveries`). The caller's machine selection also limits session records in the evidence, the timeline and retained outcomes. Change events (`GET /api/v1/changes`) and the audit log (`GET /api/v1/audit`) stay on [REST](api.md).
 
-Filter resolved outcomes by `severity` (`critical`, `warning` or `info`), `since` (such as `7d` or an RFC 3339 time), and `evidence` before paging. This time filter uses rule recovery, within the configured retention period.
+## Monitors and maintenance
 
-- `agent_report` matches a programme report for a firing delivery, including `not_started`. A report for a recovery delivery does not qualify.
-- `human_ack` matches an identified person's explicit acknowledgement. The outcome's `human_acknowledgement` keeps the person's name, source and time. Device receipts, silences and notes are recorded separately.
-- `passing_check` matches a retained complete passing check, even when the latest check has missing results.
-- `agent_passing_check` matches a retained complete pass requested by an identified Agent. It filters by who requested verification.
+What Beacon checks ([Monitor a service](../guide/monitoring.md)), and the work planned on it.
 
-The corresponding `no_agent_report`, `no_human_ack` and `no_passing_check` mean the retained episode has no such evidence. Older records may be incomplete. These fields are insufficient to establish who repaired the incident.
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `list_monitors` | `status:read` or `config:write` | Every monitor with its state (`up`, `down`, `pending`, `degraded`, `maintenance`, `paused`, `unknown`), since when, why it fails and from which locations, its last latency and 24-hour uptime, and the count of each state; with `beats`, its latest checks. Also the maintenance in force or to come, and `alerting`: whether the way to people is ready, the alerts firing by severity, acknowledgements, the configured routes and the chat budget. `status`, `tag`, `type` and `q` narrow it |
+| `get_monitor` | `status:read` or `config:write` | One monitor (`id`, `beats`: 20 by default, at most 100): its settings, state, latest checks with location, latency and reason, each location's latest result, uptime over 24 hours, 30 days and a year, average latency, certificate and domain expiry, its recent changes of state, the maintenance that covers it and the status pages that show it |
+| `save_monitor` | `config:write` | Add a monitor, or replace one whole (`monitor`, `if_version`, `note`). Read it with `get_monitor` first and change what you were asked to. It is checked with the whole configuration (`config.invalid` says what to put right) and every probe location picks it up at once. A new push monitor's token is in the answer, shown once |
+| `delete_monitor` | `config:write` | Remove a monitor (`id`, `note`): the probes stop checking it, its alerts resolve and a push monitor's token is revoked. The change is in the history and can be reverted |
+| `schedule_maintenance` | `maintenance:write` | Plan work on some `monitors` (`title`, `description`, `starts_at`, `ends_at`): `strategy` `once` (the default, a window of at most 7 days starting within 90), `manual` (until ended), `weekly` (`weekdays`), `monthly` (`days_of_month`) or `cron`, each occurrence lasting `minutes` from `start_time` in `timezone`. The pages announce it. A person's maintenance keeps its monitors quiet; an agent's or a token's is announced but quiets nothing, so people are still paged for what breaks meanwhile |
+| `end_maintenance` | `maintenance:write` | End maintenance now, or call it off before it begins (`id`): its monitors alert again and the pages say so |
 
-For `origin`, `exercise` selects episodes with verified exercise observations at the first failing quorum. `unknown` includes episodes with no verified origin.
-
-The caller's machine selection also limits session records in the alert evidence, the timeline and retained outcomes. SSH audit entries carry a machine name without an enrolment identifier. Their command previews require unrestricted machine selection and a session-detail scope.
-
-An outcome's `agent_deliveries` gives the hook status and any programme report for that exact alert episode. `status: ok` records hook acceptance. An optional `run` records the runner's observed programme state and exit code when available. Older archived outcomes may have no delivery records.
+`save_monitor` takes the monitor as `POST /api/v1/monitors` does ([Monitors](api.md#monitors)). Pass the version `list_monitors` returned as `if_version`: a change made on top of a later version is refused with `config.conflict`, so an agent never overwrites what someone changed meanwhile. Secrets for HTTP authentication are file names in the probes' secrets directory, never values. Notification channels, tags, probe locations and status pages are changed by people, on the console or through [REST](api.md).
 
 ## Machines
 
@@ -133,7 +126,7 @@ An outcome's `agent_deliveries` gives the hook status and any programme report f
 
 `check_machine_ssh` opens no remote session. Only `status: ready` indicates that the host key matched and the machine accepted Beacon's certificate. See [the API's machine section](api.md#machines-and-sessions) for these observations. For the first agent setup, use `run_command` with `hostname` after the check to verify command execution and inspect its session.
 
-Alert evidence and timeline contain command text and links to the signed-in session page only with `sessions:read` or `machines:ssh`. Callers with only `status:read` can still read permitted session metadata there.
+Alert evidence and timeline in `get_alert` contain command text and links to the signed-in session page only with `sessions:read` or `machines:ssh`. Callers with only `status:read` can still read permitted session metadata there.
 
 Each session reports `recording_state` and `transcript_state` independently. `complete` means the evidence was kept, `truncated` means it reached its own size limit, and `unavailable` means it could not be kept or read. `capturing` means Beacon has yet to record the end of capture. `metadata_only` describes activity with no replay or structured transcript for that artifact. Older records may omit the states. Forwarded ports and SFTP record session metadata. Interactive command indexing needs a supported Bash shell with terminal integration.
 
@@ -144,33 +137,6 @@ File search skips hidden entries, symbolic links and non-regular files. It uses 
 Beacon refuses a new machine action with `ssh.evidence_unavailable` when it cannot start the required record. A recording that cannot be written while the action runs stops it with the same code, naming the session, whose `stopped` is `recording_failed`. If storage fails only as the evidence is sealed, after the action ended, its actual result and the evidence states are returned separately. The tool response's `truncated` concerns its output. Check the session for what was retained.
 
 Nothing passes a session unrecorded. A machine action whose recording reaches its 16 MiB limit, counted as the bytes that passed, is stopped and returns `ssh.recording_limit`, naming the session; the session's `stopped` is `recording_limit`. A command's transcript keeps its `stdin` as well as its output. A shell's `commands` are split by shell-integration marks in its output, which programs in the session can also print, so `commands_advisory` marks them as a guide: the recording keeps what was typed and printed.
-
-## Configuration
-
-What Beacon monitors, in the shapes of its files ([Monitor a service](../guide/monitoring.md)). `kind` is `locations`, `heartbeats`, `resources`, `targets`, `modules` or `status_pages` ([Status pages](../guide/status-pages.md)). `key` names one item.
-
-| Tool | Scope | What it does |
-| --- | --- | --- |
-| `get_config` | `status:read` or `config:write` | The configuration with the version in force; `kind` narrows it to one list, `kind` and `key` to one item |
-| `put_config` | `config:write` | Add or replace one item (`kind`, `key`, `value`, `note`, `if_version`). The whole configuration is checked and the change takes effect at once; the result is the change, with its version and the values before and after |
-| `set_target_machine` | `config:write` and `machines:write` | Set or clear the response machine of an HTTP target group (`set`, zero-based `group`, `if_version`, optional `note`, and `machine` from `list_machines` or `clear: true`). Requires access to all machines, and SSH access to the previous and selected machines, when present |
-| `delete_config` | `config:write` | Remove one item (`kind`, `key`, `note`, `if_version`) |
-| `list_config_changes` | `status:read` or `config:write` | Changes, newest first (`kind`, `key`, `before`, `limit`, 20 by default, at most 200): version, when, who, through what, why, and the items added, changed or removed |
-| `get_config_change` | `status:read` or `config:write` | One change (`version`), with every item's value before and after |
-| `revert_config_change` | `config:write` | Undo one change as a new change (`version`, `note`); refused when a later change touched one of its items |
-
-Pass the version you read as `if_version`. A change made on top of a later version is refused with `config.conflict`, so an agent never overwrites what someone changed meanwhile. A change that would not pass the checks is refused with `config.invalid` and the reason, and nothing changes.
-
-## Status pages and maintenance
-
-The public status pages are made from the alert groups and the maintenance windows ([Status pages](../guide/status-pages.md)). A note left with `add_note` that begins with `public:` is an update of the incident for the public.
-
-| Tool | Scope | What it does |
-| --- | --- | --- |
-| `get_status_page` | `status:read` | A status page as its public JSON has it (`name`, `language`): the overall state, each component's state now and over 90 days, the incidents (active, then the last 30 days) with their public updates, the maintenance windows |
-| `list_maintenance` | `status:read` | The maintenance windows, the latest to start first, ended ones kept for 91 days: services, when, title, who planned them, their silences |
-| `schedule_maintenance` | `maintenance:write` | Plan a window (`services`, `starts_at`, `ends_at`, `title`, `description`): the pages announce it, and the services' alerts are silenced for it. At most 7 days, starting within 90, never in the past. An agent's or a token's window silences as an agent's silence does: people are still paged, and the pages still show an outage |
-| `end_maintenance` | `maintenance:write` | End a window now, or call it off before it begins (`id`): its silences end and the pages say so |
 
 ## Administration {#administration}
 

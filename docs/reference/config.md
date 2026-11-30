@@ -126,7 +126,7 @@ The self-built app (cards, button callbacks, buzz) and the group's custom bot ([
 
 ## Notification webhook
 
-Send firing and recovery notifications to [a receiver you run](../integrations/notification-webhook.md). Set both secrets to enable the channel.
+Send firing and recovery notifications to [a receiver you run](../integrations/notification-webhook.md). Set both secrets to enable the channel. A notification channel of type `webhook` with the same address and secret was made from these on the first start of the release with channels; it stays quiet while these are set, and takes over once they are cleared in the alerting settings ([Notification channels](../guide/monitoring.md#channels)).
 
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |
@@ -134,6 +134,8 @@ Send firing and recovery notifications to [a receiver you run](../integrations/n
 | `secrets.notification_webhook_secret` | secret | — | The shared secret used to sign each request |
 
 ## Slack
+
+A notification channel of type `slack` was made from this setting in the same way, and stays quiet while it is set.
 
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |

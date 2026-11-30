@@ -24,11 +24,11 @@ Beacon serves the pages itself, and readers do not sign in.
 
 ## Create a public page {#create-a-public-page}
 
-1. Sign in at `/console` on Beacon's main host. Open **Status pages** and choose **Create status page**. Enter a unique **Page ID** such as `customer-status` for the URL and a **Public page title** your users will recognise. Select the monitored services you want to show. The new page puts them in one component.
-2. Choose **Preview changes** and check the public address and services. Review the incident updates and the maintenance titles, descriptions and dates that will become visible. The page can show availability incidents for the selected services, with updates from notes that begin with `public:`. The preview stays in the signed-in console. Open the named public address in a signed-out browser to confirm it still returns 404.
-3. Choose **Publish status page**, then open `/status/customer-status` in a signed-out browser and check its title, services, incidents and maintenance. A browser may cache the earlier response for up to 30 seconds. If the configuration or the content to be published changes, Beacon asks you to review a fresh preview. You can revert the publication in **Configuration** history, which records a new version.
+1. Sign in at `/console` on Beacon's main host and open **Status pages**. Create a page: a name such as `customer-status` for its address, a title your users will recognise, and the monitors to show. Each becomes a component; give it a public title of its own when its monitor's name is internal.
+2. Edit the page in place: its description, logo, footer, groups of components and a pinned announcement. Review the incident updates and maintenance announcements the page will make public: it shows incidents on its monitors, with updates from notes that begin with `public:`.
+3. Save, then open `/status/customer-status` in a signed-out browser and check its title, components, incidents and maintenance. A browser may cache the earlier response for up to 30 seconds. The change is a version in the configuration history and can be reverted.
 
-On an installation with no status pages, publication also makes this the default page at `/` and `/status`. An additional page has its own `/status/<name>` address and keeps the existing default in place. If your current default was picked by name because no page has `default: true`, first set that flag on the page you want to keep as the default [in the configuration](#define-your-own-page). A separate host also uses the configuration.
+On an installation with no status pages, the first page is the default at `/` and `/status`. An additional page has its own `/status/<name>` address and keeps the existing default in place; set `default: true` on the page you want as the default [in its definition](#define-your-own-page).
 
 ## The page you already have
 
@@ -51,18 +51,16 @@ The pages are on the family's site design (`@openlinkos/ui`), in English, Chines
 
 ## Manage components {#manage-components}
 
-In the console, open **Status pages** and choose the public page. Use **Add component** to give a monitored service its own public title, or **Edit services** to change what an existing component includes. A new component's title is shown in each of the page's languages. Any configured label selector continues to supply its automatically included services. **Remove component** removes a row from the page.
+In the console, open the page under **Status pages**. Add a component for a monitor, change the monitors a component is made of, put components under group headings and order them, or remove one. Any label selector (`page`) a component has keeps adding the monitors that carry the label.
 
-Choose **Preview changes** before publishing. It shows which services become visible, which leave the page and which remain visible through any component. Review the existing maintenance titles, descriptions and dates, and the incident updates that the page's policy will make public. If the content to be published changes, Beacon asks for a fresh confirmation. Choose **Publish changes** or **Remove component** after reviewing the effect.
-
-After publishing, open the public link in a signed-out browser to check what visitors see. Browser caches can take up to 30 seconds to refresh. The change has its own entry in **Configuration** history and can be reverted there.
+Before saving, check which monitors become visible and which leave the page. After saving, open the public link in a signed-out browser to check what visitors see. Browser caches can take up to 30 seconds to refresh. The change has its own entry in the configuration history and can be reverted there.
 
 ## Define your own page
 
-A page is part of the catalogue, under `status_pages`, beside the locations, heartbeats and resources. A page is:
+A page is part of the catalogue, under `status_pages`, beside the locations and resources. A page is:
 
 - imported from the catalogue's files at the first start, and with `beacon config import`;
-- changed through the API, MCP and the command line;
+- changed in the console, through the API and on the command line;
 - checked with the rest of the configuration;
 - a version in the history, which can be reverted.
 
@@ -71,6 +69,12 @@ status_pages:
   - name: public                     # lower-case letters, digits and dashes: /status/public
     title: Example Status            # a text is one string, or one per language: {en: …, zh: …}
     description: Whether Example's public services work, from where their users are.
+    logo: https://example.com/logo.svg   # an https image for the header
+    footer: Questions? Write to support@example.com.
+    pinned:                          # an announcement at the top, until removed
+      title: New sign-in page from Monday
+      body: Sign-in moves to https://example.com/login.
+      style: info                    # info, warning, danger or success
     default: true                    # the page at / and /status (else the first by name)
     host: uptime.example.com         # optional: served at / on this host name (and no longer at Beacon's /)
     brand: beacon                    # the design system's brand it wears
@@ -78,10 +82,10 @@ status_pages:
     components:
       - name: website
         title: Website
-        services: [example.com, www.example.com]   # the service labels of its probe targets
+        services: [example.com, www.example.com]   # the ids of its monitors
       - name: mirrors
         title: {en: Container mirrors}
-        page: mirrors                # every service with a target labelled page: mirrors
+        page: mirrors                # every monitor labelled page: mirrors
     groups:                          # optional headings over components
       - title: Registries
         components: [mirrors]
@@ -102,12 +106,14 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
   -d '{"title": "Example Status", "components": [{"name": "website", "title": "Website", "services": ["example.com"]}]}'
 ```
 
-You will see the new version and the page's entry, and the change is echoed to the alert chat. Through MCP, the tools are `get_config`, `put_config` and `delete_config`, with `kind: status_pages`.
+You will see the new version and the page's entry, and the change is echoed to the alert chat. Status pages are changed by people; an agent reads a page with `GET /api/v1/status/<name>`.
 
 A page is refused unless it passes these checks:
 
 - names in the right form, and unique;
-- a title, of at most 120 characters, and a description of at most 1000;
+- a title, of at most 120 characters, a description of at most 1000 and a footer of at most 500;
+- a logo that is an `https` address;
+- a pinned announcement with a title of at most 200 characters, a body of at most 4000, and a style of `info`, `warning`, `danger` or `success`;
 - at least one component;
 - every component backed by `services` or a `page` label;
 - groups that name the page's own components, each component in one group at most;
@@ -119,14 +125,16 @@ A `menu` gives the page the family menu in its header and the columns of its foo
 
 ### Components and labels
 
-A component is backed by the probe targets of some services. It names them in one of two ways:
+A component is backed by some monitors. It names them in one of two ways:
 
-- **`services`** names them by the targets' `service` label, the one every target has ([Targets](monitoring.md#targets)).
-- **`page`** names them by another label. A component with `page: mirrors` is backed by every service with a target labelled `page: mirrors`. Adding a mirror to the targets then adds it to the page.
+- **`services`** names them by id ([Monitor a service](monitoring.md#add-an-http-monitor)).
+- **`page`** names them by a label. A component with `page: mirrors` is backed by every monitor whose `labels` hold `page: mirrors`. Adding a mirror's monitor then adds it to the page.
 
-A target labelled `visibility: internal` never backs a component through `page`.
+A monitor labelled `visibility: internal` never backs a component through `page`.
 
-A component whose services no target has is taken, with a warning, because targets are often added after the page that shows them. The warning is in the change's `warnings`, and `check-config` gives it too. It reads like this: `status page "public": component "website" names service "www.example.com", which no probe target has; it shows no data until one does`.
+A component whose monitors do not exist is taken, with a warning, because monitors are often added after the page that shows them. The warning is in the change's `warnings`, and `check-config` gives it too. It reads like this: `status page "public": component "website" names monitor "www.example.com", which does not exist; it shows no data until it does`.
+
+When a service of the layout from before monitors became several monitors, the components that named it name them all.
 
 ### Languages
 
@@ -145,7 +153,7 @@ A component's state now is the worst of:
 
 - **maintenance**, while a maintenance window covers one of its services; a window an agent or a token planned does not hide an outage, which shows instead;
 - the **incidents** firing on its services: `ServiceDown` is an outage, the other alerts a partial outage;
-- the **probes' agreement** in the last minutes, by the reference rules' logic (`deploy/rules/probes.yml`).
+- the **probes' agreement** in the last minutes.
 
 The probes' agreement works like this:
 
@@ -154,9 +162,9 @@ The probes' agreement works like this:
 - It is **partly down** when at least two fail, but fewer than half.
 - One location's hiccup is never shown.
 
-So a page never says a service works while an alert about it fires. The probes' agreement can show an outage before the alert fires. The reference rule confirms the sustained quorum for 40 seconds. A component of several services takes the worst of them.
+So a page never says a service works while an alert about it fires. The probes' agreement can show an outage a little before the alert fires, while the monitor's retries run. A component of several monitors takes the worst of them.
 
-Nothing reporting is **no data**: no probe has sent a result for the component's services in the last minutes. The causes and what to do are in [A status page shows no data](../self-hosting/troubleshooting.md#a-status-page-shows-no-data).
+Nothing reporting is **no data**: no probe has sent a result for the component's monitors in the last minutes. The causes and what to do are in [A status page shows no data](../self-hosting/troubleshooting.md#a-status-page-shows-no-data).
 
 Each day of the bar is the same agreement, minute by minute, with the incidents and the maintenance windows laid over it. Availability is the share of the minutes with results, outside maintenance, that were not down.
 
@@ -168,7 +176,7 @@ Days begin at midnight in the configuration's `timezone`. Beacon computes:
 
 ## Incidents and updates
 
-An incident is an alert group on the page's services. It is critical or warning, and its alert is one the page counts (`alerts`).
+An incident is an alert group on the page's monitors. It is critical or warning, and its alert is one the page counts (`alerts`).
 
 By default, the page counts `ServiceDown`, `ServiceDegraded` and `MainlandPathDegraded`, the availability alerts of the reference rules. So an expiring certificate is not a public incident.
 
@@ -195,16 +203,14 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 ## Maintenance
 
-A maintenance window is planned work on some services. The pages announce it ahead of time, show its components in maintenance while it lasts, and mark those days.
-
-In the console, open **Silences and maintenance** and choose **Schedule maintenance**. Preview the public announcement and the affected services before scheduling. The preview lists the pages and components that currently show those services.
+Maintenance is planned work on some monitors ([Maintenance](monitoring.md#maintenance)): once, until ended, or recurring weekly, monthly or by a cron expression. The pages announce it ahead of time, show its components in maintenance while it is in force, and mark those days. Recurring maintenance shows its next occurrence.
 
 | To | REST | MCP tool |
 | --- | --- | --- |
-| Plan a window | `POST /api/v1/maintenance` | `schedule_maintenance` |
+| Plan maintenance | `POST /api/v1/maintenance` | `schedule_maintenance` |
 | End it early, or call it off | `DELETE /api/v1/maintenance/{id}` | `end_maintenance` |
 
-Both take the scope `maintenance:write`. To plan one:
+Both take the scope `maintenance:write`. To plan one window:
 
 ```bash
 curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -213,11 +219,9 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
        "title": "Database upgrade", "description": "The site is read-only for a few minutes."}'
 ```
 
-A window lasts at most 7 days and starts within 90. A start in the past is now, so that a window never covers what already happened.
+A single window lasts at most 7 days and starts within 90. A start in the past is now, so that a window never covers what already happened. While a person's maintenance is in force, its monitors raise no alerts, so what the work breaks pages nobody. Ending it brings the alerts back.
 
-For each service, the window makes a silence for its length, with the comment `maintenance: <title>`. So what the work breaks pages nobody. Ending the window ends the silences.
-
-A window an agent or a standalone token plans is an agent's, as its silence is ([Take over an alert](on-call.md#take-over-an-alert)). Its silences are recorded and mute nothing, so people are still paged for what breaks. The pages announce it, and show its components in maintenance while they work, but an outage meanwhile shows as an outage and counts against availability. Only a person's window keeps alerts from paging and covers what happens during it. `GET /api/v1/maintenance` and `list_maintenance` mark such a window `by_agent`.
+Maintenance an agent or a standalone token plans is an agent's, as its silence is ([Take over an alert](on-call.md#take-over-an-alert)). It quiets nothing, so people are still paged for what breaks. The pages announce it, and show its components in maintenance while they work, but an outage meanwhile shows as an outage and counts against availability. `GET /api/v1/maintenance` marks it `by_agent`.
 
 A silence a person made another way (`POST /api/v1/silences`, `beacon silence create`) is shown as maintenance too, if its comment begins with `maintenance:`. An agent's or a token's silence is not. Planning and ending are recorded in the audit log and echoed to the alert chat.
 
@@ -254,10 +258,11 @@ In the reference deployment:
 | `/status/<name>.json` (`/status.json` for the default page) | The page's state: components with their state and 90 days of history, the incidents with their updates, the maintenance windows, the links. Its shape is stable: fields are added, never changed or removed |
 | `/status/<name>/feed.atom` | The incidents and maintenance windows as an Atom feed |
 | `/status/<name>/badge.svg` and `/status/<name>/components/<component>/badge.svg` | A badge with the page's, or one component's, state, in the design system's colours |
+| `/status/<name>/monitors/<id>/badge.svg?kind=…` | A badge of one monitor the page shows: its state, uptime over 24 hours or 30 days, response time or certificate days ([Badges](monitoring.md#badges)) |
 
 They take `?lang=` as the page does. Other sites may embed and fetch them (`Access-Control-Allow-Origin: *`).
 
-An agent gets the same JSON with `GET /api/v1/status/<name>` (`status:read`) or the MCP tool `get_status_page`. It names no service label and no token: what is public is the page's own text.
+An agent gets the same JSON with `GET /api/v1/status/<name>` (`status:read`). It names no monitor id and no token: what is public is the page's own text. The JSON carries the page's `logo`, `footer` and `pinned` announcement too.
 
 ## Branding
 

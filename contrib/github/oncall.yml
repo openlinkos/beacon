@@ -55,7 +55,7 @@ jobs:
           {
             echo 'prompt<<PROMPT_END'
             cat .github/oncall/prompt.md
-            printf '\n## This alert\n\nEvent: %s\nAlert id: %s\n\nEverything else comes from get_evidence.\n' "$EVENT" "$ALERT"
+            printf '\n## This alert\n\nEvent: %s\nAlert id: %s\n\nEverything else comes from get_alert.\n' "$EVENT" "$ALERT"
             echo 'PROMPT_END'
           } >>"$GITHUB_OUTPUT"
           # Beacon's MCP server. Claude Code expands ${BEACON_TOKEN} from its environment when it loads the

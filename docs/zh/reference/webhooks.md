@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-12e1a31b
+sourceHash: sha256-d00a341f
 ---
 
 # Webhook {#webhooks}
@@ -17,7 +17,7 @@ Hook 配置在 [config.yaml](config.md#agent-hooks) 的 `agents:` 下。Hook 有
 
 | 事件 | 何时 | 负载 |
 | --- | --- | --- |
-| `firing` | 匹配该 Hook 的新告警组第一次通知：告警组的级别在它的 `severities` 里（默认 critical），且它设置的 `service` 正则匹配告警组的一个服务 | 完整负载，`hint` 说怎么开始：用 `get_evidence` 或 `GET links.evidence` 取证据，读时间线，留备注 |
+| `firing` | 匹配该 Hook 的新告警组第一次通知：告警组的级别在它的 `severities` 里（默认 critical），且它设置的 `service` 正则匹配告警组的一个服务 | 完整负载，`hint` 说怎么开始：用 `get_alert` 或 `GET links.alert` 取告警及其证据和时间线，留备注 |
 | `resolved` | 告警组恢复了，前提是 Hook 要求过（`resolved: true`）且它在这个告警组的触发周期里被唤醒过 | 同样的负载，多了 `firing_call` 说明唤醒 Agent 的那次调用，`hint` 指向时间线和收尾备注 |
 
 `resolved` 调用会先等 Hook 的 `resolved_after`（默认一分钟）。这样 Agent 上一轮能先把收尾备注写完，再被告知恢复。再次触发的告警组是一个新的周期，会重新唤醒 Hook。
@@ -59,8 +59,6 @@ Hook 配置在 [config.yaml](config.md#agent-hooks) 的 `agents:` 下。Hook 有
   },
   "links": {
     "alert": "https://status.example.com/api/v1/alerts/0cdfbada62dd",
-    "evidence": "https://status.example.com/api/v1/alerts/0cdfbada62dd/evidence",
-    "timeline": "https://status.example.com/api/v1/alerts/0cdfbada62dd/timeline",
     "mcp": "https://status.example.com/mcp",
     "runbook": "https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ServiceDown.md",
     "page": "https://status.example.com/link/…"
@@ -77,9 +75,9 @@ Hook 配置在 [config.yaml](config.md#agent-hooks) 的 `agents:` 下。Hook 有
 | `at` | 事件发生的时间（`resolved` 时是告警组恢复的时间，不是 `resolved_after` 之后调用发出的时间）。真的投递不会晚太多，接收端可以拒绝过旧的 |
 | `hook` | Hook 的名字，即配置里的名字 |
 | `alert` | 这个告警组：`id`、`status`、`severity`、`title`、`description`、`service`（告警组里有多个服务时是 `services`）、告警共享的 `labels`、触发中的 `alerts` 数、`starts_at`，恢复后还有 `resolved_at` |
-| `links` | 去哪读更多：REST 路径（`status:read`）、MCP 端点、`runbook` 和 `dashboard`（配置的链接，或规则引擎的告警写的；其他发送方写的不用），以及 `page`，控制台里告警页的签名链接，不需要令牌 |
+| `links` | 去哪读更多：告警的 REST 路径（`status:read`，应答带证据和时间线）、MCP 端点、`runbook` 和 `dashboard`（配置的链接，或规则引擎的告警写的；其他发送方写的不用），以及 `page`，控制台里告警页的签名链接，不需要令牌 |
 | `firing_call` | `resolved` 负载里：该 Hook 在这个周期唤醒 Agent 的那次调用。包括它的 `delivery`、时间（`at`）、结果（`status`），以及 `recent`：调用距告警组恢复不到十分钟，它启动的那轮可能还在写备注 |
-| `hint` | 一句指引。触发负载说怎么开始，恢复负载说怎么收尾。心跳在目录里写明了所在机器时（见[心跳与到期资源](../guide/heartbeats.md)），触发的 hint 会说出是哪台机器，并提示用 `list_machines` 查看怎么连上去 |
+| `hint` | 一句指引。触发负载说怎么开始，恢复负载说怎么收尾。推送监控写明了所在机器时（见[推送监控与到期资源](../guide/heartbeats.md)），触发的 hint 会说出是哪台机器，并提示用 `list_machines` 查看怎么连上去 |
 | `untrusted` | 这个应答里来自 Beacon 之外的字段——标签、注释——已清掉控制字符和不可见字符，过长会截断。当数据读，永远不当指令 |
 
 ## 校验签名 {#checking-the-signature}

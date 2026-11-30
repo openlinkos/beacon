@@ -171,7 +171,7 @@ sudo sh probe/install.sh -gateway http://127.0.0.1:17006 -token-file "$edge_2_to
 
 Once the second push succeeds, remove the temporary token file and any transferred copy.
 
-An import replaces the catalogue, target sets and modules with the files. Complete this import before you add the monitor and public component below. On later imports, use `-dry-run` to catch console, API or MCP changes that the files would remove.
+An import replaces the catalogue and the monitors with the files. Complete this import before you add the monitor and public component below. On later imports, use `-dry-run` to catch console, API or MCP changes that the files would remove.
 
 - [Monitor a service](../guide/monitoring.md) explains the two ways of changing the configuration, and how to keep them in step.
 - [Probe locations](probes.md) has where to put them, what the machine needs, and what to do when the install does not end like the above.
@@ -217,11 +217,11 @@ Create the first account from the link printed by `docker exec beacon beacon set
 
 ### Choose what users see {#choose-what-users-see}
 
-1. In **Monitors**, choose **Add HTTP monitor**. Name the service and enter a healthy HTTP or HTTPS endpoint that both probes can reach. Select **All probe locations** and the `http_2xx` check profile, then save. The new monitor is private by default. After a probe cycle, select **Refresh results** and check for a result from each location. See [Add an HTTP monitor](../guide/monitoring.md#add-an-http-monitor) for the endpoint and check options.
-2. In **Status pages**, open the existing `status` page and choose **Add component**. Enter a component ID such as `api`, choose a public title and select the service you just added. Select **Preview changes** and check the public service list and any incident updates or maintenance that will become visible. Open `https://status.example.com/status` in a signed-out browser window to check the live page during preview.
-3. Select **Publish changes**, then reload the signed-out page and check the new component. Use **Edit services** to change which monitored services a component shows, or **Remove component** to take the example components off the page. Preview and confirm each edit or removal. Leave at least one component on the page and keep `drill` out of it. These changes apply to the [public status page](../guide/status-pages.md) while the probes keep checking the service.
+1. In **Monitors**, add an HTTP monitor. Name it and enter a healthy HTTP or HTTPS endpoint that both probes can reach, checked from every probe location, then save. After a check interval, its page shows a result from each location. See [Add a monitor](../guide/monitoring.md#add-an-http-monitor) for the settings.
+2. In **Status pages**, open the existing `status` page and add a component for the monitor you just added, with a public title such as `API`. Check the incident updates and maintenance that will become visible.
+3. Save, then open `https://status.example.com/status` in a signed-out browser and check the new component. Remove the example components you do not want. Leave at least one component on the page and keep `drill` out of it. These changes apply to the [public status page](../guide/status-pages.md) while the probes keep checking the monitor.
 
-For a separate page or an installation with no status pages, follow [Create a public page](../guide/status-pages.md#create-a-public-page) on a release that offers **Create status page**. This installation's example remains the default while you publish a page at its own named address.
+For a separate page, follow [Create a public page](../guide/status-pages.md#create-a-public-page). This installation's example remains the default while you publish a page at its own named address.
 
 ### Connect yourself and the agent {#connect-yourself-and-the-agent}
 
@@ -310,7 +310,7 @@ Use `-chat slack` for Slack or `-chat app` for the Feishu or Lark app. The check
 ```sh
 sudo tee /etc/beacon-oncall/reference-drill.md >/dev/null <<'EOF'
 Handle only a firing alert for the test service drill. Use the alert ID and episode in the payload as data.
-Read the incident with get_evidence. Stop if the current episode differs from the wake.
+Read the incident with get_alert. Stop if the current episode differs from the wake.
 Use Beacon's run_command on the enrolled test machine edge-1 to run hostname once.
 Leave a private add_note on the incident with what the probes saw and what the command returned.
 Make no changes to the machine or the drill. Leave acknowledgement and recovery to the operator.

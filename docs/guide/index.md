@@ -20,7 +20,7 @@ Beacon runs on your hardware. It keeps its state in one SQLite file by default, 
 
 Monitoring tools page people and draw dashboards. An agent hears of an outage only when someone pastes the alert into a chat, and then it has to guess what the probes saw.
 
-Beacon sends the alert to the agent as well: a signed webhook or a GitHub workflow wakes it. One call, `get_evidence`, returns what every location sees and why, the deployments just before, and what has already been done. After a fix, `probe_now` has every location check the service again at once. The alert resolves on what the probes see, not on what the agent says.
+Beacon sends the alert to the agent as well: a signed webhook or a GitHub workflow wakes it. One call, `get_alert`, returns what every location sees and why, the deployments just before, and what has already been done. After a fix, `probe_now` has every location check the service again at once. The alert resolves on what the probes see, not on what the agent says.
 
 ### To touch a server, it needs your keys
 
