@@ -325,4 +325,5 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Send probe results":                "发送检测结果",
 	"Use vault items granted to it":     "使用授权给它的密码库条目",
 	"Watch sessions":                    "查看会话",
+	"Audit":                             "审计",
 }

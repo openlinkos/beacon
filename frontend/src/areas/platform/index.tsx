@@ -46,16 +46,20 @@ export const platform: Area = {
   nav: [
     { group: 'top', items: [{ key: 'overview', label: msg('Overview'), path: '/', icon: 'layout-dashboard' }] },
     {
+      group: 'audit',
+      items: [
+        { key: 'sign-ins', label: msg('Sign-ins'), path: '/sign-ins', icon: 'log-in', when: me => me.kind === 'person' || me.admin, order: 4 },
+        { key: 'audit', label: msg('Audit log'), path: '/audit', icon: 'file-text', scope: 'status:read', order: 5 },
+        { key: 'changes', label: msg('Changes'), path: '/changes', icon: 'git-commit', scope: 'status:read', order: 6 },
+      ],
+    },
+    {
       group: 'administration',
       items: [
         { key: 'people', label: msg('People'), path: '/people', icon: 'users', scope: 'accounts:write', when: me => me.kind !== 'agent' },
         { key: 'groups', label: msg('Groups'), path: '/groups', icon: 'group', scope: 'status:read' },
         { key: 'agents', label: msg('Agents'), path: '/agents', icon: 'bot' },
         { key: 'tokens', label: msg('Tokens'), path: '/tokens', icon: 'key-round' },
-        { key: 'audit', label: msg('Audit log'), path: '/audit', icon: 'scroll-text', scope: 'status:read' },
-        { key: 'sign-ins', label: msg('Sign-ins'), path: '/sign-ins', icon: 'log-in', when: me => me.kind === 'person' || me.admin },
-        // Until configuration history and change events find their places.
-        { key: 'changes', label: msg('Changes'), path: '/changes', icon: 'git-commit', scope: 'status:read' },
         {
           key: 'settings', label: msg('Settings'), path: '/settings', icon: 'settings', scope: 'config:write|accounts:write',
           when: me => me.features.settings && me.kind !== 'agent',
