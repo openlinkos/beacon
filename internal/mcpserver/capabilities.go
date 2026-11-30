@@ -31,9 +31,9 @@ func serverFeatures(b *bridge.Bridge, g SSH, o options) api.Features {
 	return api.Features{
 		SSH:             g.Gate != nil,
 		SSHPaused:       g.Gate != nil && g.Gate.Paused(),
-		Config:          o.config != nil,
+		Config:          o.monitors != nil,
 		Settings:        o.settings != nil,
-		Status:          o.status != nil,
+		Status:          o.monitors != nil,
 		ProbeNow:        b != nil && b.CanProbeNow(),
 		TeamCredentials: o.credentials != nil || o.credentialsConfigured,
 		ShareLinks:      b != nil && b.AlertPage("probe") != "",

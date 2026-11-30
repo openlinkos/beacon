@@ -150,7 +150,7 @@ func TestWorkspaceSessionAndIncidentMutations(t *testing.T) {
 		Prompts []struct{ Name string } `json:"prompts"`
 	}
 	if caps.code != http.StatusOK || json.Unmarshal([]byte(caps.body), &capsBody) != nil ||
-		capsBody.Caller.Actor != "workspace-duty" || len(capsBody.Domains) != 6 || len(capsBody.Prompts) == 0 {
+		capsBody.Caller.Actor != "workspace-duty" || len(capsBody.Domains) != 6 {
 		t.Fatalf("workspace capabilities: %d %s", caps.code, caps.body)
 	}
 }

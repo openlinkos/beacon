@@ -30,7 +30,7 @@ func TestSessionDetailsRespectTheCallersScope(t *testing.T) {
 	}
 	metadata := e.token("metadata", "status:read")
 	detail := e.token("session-detail", "status:read", "sessions:read")
-	for _, path := range []string{"/api/v1/sessions", "/api/v1/alerts/" + e.id + "/evidence", "/api/v1/alerts/" + e.id + "/timeline"} {
+	for _, path := range []string{"/api/v1/sessions", "/api/v1/alerts/" + e.id} {
 		code, payload, _ := e.get(path, metadata)
 		if code != http.StatusOK || !strings.Contains(payload, sessionID) || strings.Contains(payload, fixture) || strings.Contains(payload, link.SessionPath(sessionID)+"?s=") {
 			t.Errorf("%s did not keep command text and signed playback within the session scope: %d", path, code)

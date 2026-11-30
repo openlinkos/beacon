@@ -58,14 +58,10 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerSettings(mux)
 	s.registerCredentials(mux)
 	mux.Handle("GET /api/v1/bridge", s.with("status:read", s.bridgeSummary))
-	mux.Handle("GET /api/v1/alerts", s.with("status:read", s.listAlerts))
-	mux.Handle("GET /api/v1/alerts/{id}", s.with("status:read", s.getAlert))
+	mux.Handle("GET /api/v1/alerts", s.withPrincipal("status:read", s.listAlerts))
+	mux.Handle("GET /api/v1/alerts/{id}", s.withPrincipal("status:read", s.getAlert))
+	mux.Handle("POST /api/v1/alerts/{id}/silence", s.with("alerts:write", s.silenceAlert))
 	mux.Handle("POST /api/v1/alerts/{id}/ack", s.with("alerts:write", s.ackAlert))
-	mux.Handle("GET /api/v1/alerts/{id}/evidence", s.withPrincipal("status:read", s.evidence))
-	mux.Handle("GET /api/v1/alerts/{id}/timeline", s.withPrincipal("status:read", s.timeline))
-	mux.Handle("GET /api/v1/incident-outcomes", s.withPrincipal("status:read", s.incidentOutcomes))
-	mux.Handle("GET /api/v1/incident-outcomes/{id}", s.withPrincipal("status:read", s.incidentOutcome))
-	mux.Handle("GET /api/v1/incident-episodes", s.with("status:read", s.incidentEpisodes))
 	mux.Handle("POST /api/v1/alerts/{id}/notes", s.with("alerts:write", s.addNote))
 	mux.Handle("PUT /api/v1/alerts/{id}/agent-runs/{delivery}", s.with(bridge.AgentRunScope, s.reportAgentRun))
 	mux.Handle("GET /api/v1/agent-hooks/{name}/first-drill", s.with(bridge.AgentRunScope, s.checkDrillHook))
@@ -111,10 +107,8 @@ var Routes = []string{
 	"GET /api/v1/machines/{name}/history", "POST /api/v1/machines/{name}/restore",
 	"POST /api/v1/machines/{name}/check", "POST /api/v1/machines/{name}/search", "GET /api/v1/machines/{name}/file", "PUT /api/v1/machines/{name}/file", "PATCH /api/v1/machines/{name}/file",
 	"GET /api/v1/sessions", "GET /api/v1/sessions/{id}", "GET /api/v1/sessions/{id}/recording",
-	"GET /api/v1/alerts/{id}/evidence", "GET /api/v1/alerts/{id}/timeline", "POST /api/v1/alerts/{id}/notes", "GET /api/v1/changes",
+	"POST /api/v1/alerts/{id}/silence", "POST /api/v1/alerts/{id}/notes", "GET /api/v1/changes",
 	"PUT /api/v1/alerts/{id}/agent-runs/{delivery}", "GET /api/v1/agent-hooks/{name}/first-drill",
-	"GET /api/v1/incident-outcomes", "GET /api/v1/incident-outcomes/{id}",
-	"GET /api/v1/incident-episodes",
 	"PUT /api/v1/machines/{name}/connector",
 	"POST /api/v1/probe-now",
 	"POST /api/v1/share-links/{kind}/{id}", "POST /api/v1/share-links/{kind}/{id}/revoke",
@@ -220,28 +214,6 @@ func (s *Server) opError(w http.ResponseWriter, err error) {
 
 func (s *Server) bridgeSummary(w http.ResponseWriter, _ *http.Request, _ bridge.Actor) {
 	writeJSON(w, http.StatusOK, s.Bridge.Summarize())
-}
-
-func (s *Server) listAlerts(w http.ResponseWriter, r *http.Request, _ bridge.Actor) {
-	state := r.URL.Query().Get("state")
-	if state != "" && state != "firing" && state != "all" {
-		writeError(w, http.StatusBadRequest, "bad_input", "state is firing or all")
-		return
-	}
-	alerts := s.Bridge.Groups(state != "all")
-	if alerts == nil {
-		alerts = []bridge.GroupView{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"alerts": alerts})
-}
-
-func (s *Server) getAlert(w http.ResponseWriter, r *http.Request, _ bridge.Actor) {
-	g, err := s.Bridge.Group(r.PathValue("id"))
-	if err != nil {
-		s.opError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, g)
 }
 
 func (s *Server) ackAlert(w http.ResponseWriter, r *http.Request, who bridge.Actor) {

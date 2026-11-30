@@ -48,8 +48,8 @@ func TestCapabilitiesAndAgentReadRoutes(t *testing.T) {
 	if len(caps.Domains) != 6 {
 		t.Fatalf("expected 6 domains, got %d", len(caps.Domains))
 	}
-	if len(caps.Resources) < 9 || len(caps.Prompts) != 5 {
-		t.Fatalf("expected MCP resources and 5 prompts, got %d resources %d prompts", len(caps.Resources), len(caps.Prompts))
+	if len(caps.Resources) != 3 || len(caps.Prompts) != 0 {
+		t.Fatalf("expected 3 MCP resources and no prompts, got %d resources %d prompts", len(caps.Resources), len(caps.Prompts))
 	}
 	ops := map[string]Operation{}
 	for _, d := range caps.Domains {
@@ -57,8 +57,8 @@ func TestCapabilitiesAndAgentReadRoutes(t *testing.T) {
 			ops[op.Tool] = op
 		}
 	}
-	if !ops["get_evidence"].Available {
-		t.Error("oncall agent should have get_evidence available")
+	if !ops["get_alert"].Available {
+		t.Error("oncall agent should have get_alert available")
 	}
 	if ops["invite_user"].Available {
 		t.Error("delegated agent must not have invite_user available")

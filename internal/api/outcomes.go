@@ -3,42 +3,11 @@ package api
 import (
 	"errors"
 	"net/http"
-	"strconv"
 
 	"github.com/openlinkos/beacon/internal/bridge"
-	"github.com/openlinkos/beacon/internal/store"
 )
 
-func (s *Server) incidentOutcomes(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	q := r.URL.Query()
-	limit := 0
-	if raw := q.Get("limit"); raw != "" {
-		var err error
-		if limit, err = strconv.Atoi(raw); err != nil || limit < 1 {
-			writeError(w, http.StatusBadRequest, "bad_input", "limit is 1 to 200")
-			return
-		}
-	}
-	out, err := s.Bridge.IncidentOutcomesFor(p, bridge.OutcomeQuery{
-		Group: q.Get("group"), Before: q.Get("before"), Severity: q.Get("severity"),
-		Since: q.Get("since"), Origin: q.Get("origin"), Evidence: q.Get("evidence"), Limit: limit,
-	})
-	if err != nil {
-		s.outcomeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-func (s *Server) incidentOutcome(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	out, err := s.Bridge.IncidentOutcomeFor(p, r.PathValue("id"))
-	if err != nil {
-		s.outcomeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
+// outcomeError answers the errors of reading the history of resolved alerts.
 func (s *Server) outcomeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, bridge.ErrOutcomeNotFound):
