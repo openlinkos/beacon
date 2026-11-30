@@ -1,0 +1,741 @@
+// Items: the vault in Bitwarden's layout. Filters on the left (all items, favourites, trash, types,
+// folders, collections), the list in the middle with quick copy, and the open item on the right, with
+// copy, show, the TOTP code counting down, its addresses, who can see it and what was done with it.
+// The address carries the filter (?type=login) and the open item (/vault/items/{id}); below 900 px the
+// open item is a page of its own with a way back.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { Icon } from '../../icons'
+import { api, errorText, useResource } from '../../lib/api'
+import { msg, useI18n } from '../../lib/i18n'
+import { href, navigate } from '../../lib/router'
+import { useMe } from '../../lib/session'
+import { EmptyState, Menu, PageHeader, SkeletonRows, Tag, copyText, toast, useConfirm } from '../../ui'
+import { ItemEditor } from './editor'
+import { GrantsPanel } from './grants'
+import { ItemIcon, hostOf, itemTypes, may, permissionLabels, subtitle, typeOf, usePassword } from './shared'
+import type { Collection, Folder, Item, ItemType, TOTPCode } from './shared'
+
+const filterKeys = ['type', 'folder', 'collection', 'favourite', 'trash', 'q'] as const
+
+function filterQuery(query: URLSearchParams): string {
+  const out = new URLSearchParams()
+  for (const k of filterKeys) {
+    const v = query.get(k)
+    if (v) out.set(k, v)
+  }
+  const s = out.toString()
+  return s ? '?' + s : ''
+}
+
+export function ItemsPage({ selected, query }: { selected?: string; query: URLSearchParams }) {
+  const { t } = useI18n()
+  const qs = filterQuery(query)
+  const filter = {
+    type: query.get('type') ?? '', folder: query.get('folder') ?? '', collection: query.get('collection') ?? '',
+    favourite: query.get('favourite') === '1', trash: query.get('trash') === '1', search: query.get('q') ?? '',
+  }
+  const items = useResource<{ items: Item[] }>('/vault/items', {
+    interval: 60_000,
+    query: { type: filter.type, folder: filter.folder, collection: filter.collection, favourite: filter.favourite || undefined, trash: filter.trash || undefined, search: filter.search },
+  })
+  const folders = useResource<{ folders: Folder[] }>('/vault/folders')
+  const collections = useResource<{ collections: Collection[] }>('/vault/collections')
+  const [editing, setEditing] = useState<{ item?: Item; type?: ItemType } | null>(null)
+  const [search, setSearch] = useState(filter.search)
+  const searchBox = useRef<HTMLInputElement>(null)
+
+  useEffect(() => setSearch(filter.search), [filter.search])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === '/' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
+        e.preventDefault()
+        searchBox.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // go shows the items one filter admits, keeping the search.
+  const go = (changes: Record<string, string>) => {
+    const next = new URLSearchParams()
+    if (filter.search) next.set('q', filter.search)
+    for (const [k, v] of Object.entries(changes)) if (v) next.set(k, v)
+    const s = next.toString()
+    navigate(href('/vault') + (s ? '?' + s : ''))
+  }
+  const open = (id: string) => navigate(href('/vault/items/' + encodeURIComponent(id)) + qs)
+  const back = () => navigate(href('/vault') + qs)
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      if (search !== filter.search) {
+        const next = new URLSearchParams(qs)
+        if (search) next.set('q', search)
+        else next.delete('q')
+        const s = next.toString()
+        navigate(href(selected ? '/vault/items/' + encodeURIComponent(selected) : '/vault') + (s ? '?' + s : ''), true)
+      }
+    }, 250)
+    return () => window.clearTimeout(id)
+  }, [search]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const editable = (collections.data?.collections ?? []).filter(c => may(c.permission, 'edit'))
+  const list = items.data?.items ?? []
+  const heading = filter.trash ? t('Trash') : filter.favourite ? t('Favourites')
+    : filter.type ? t(typeOf(filter.type as ItemType).label)
+      : filter.folder ? (filter.folder === 'none' ? t('No folder') : folders.data?.folders.find(f => f.id === filter.folder)?.name ?? t('Folder'))
+        : filter.collection ? (filter.collection === 'personal' ? t('My vault') : collections.data?.collections.find(c => c.id === filter.collection)?.name ?? t('Collection'))
+          : t('All items')
+
+  const newButton = (
+    <Menu
+      label={t('New item')}
+      items={itemTypes.map(x => ({ label: t(x.label), icon: x.icon, onSelect: () => setEditing({ type: x.type }) }))}
+    />
+  )
+
+  return (
+    <div className="vault-page" data-open={selected ? 'true' : undefined}>
+      <PageHeader title={t('Items')} subtitle={t('Your own vault and the collections shared with you.')}
+        actions={(
+          <span className="vault-new">
+            <button type="button" className="button primary" onClick={() => setEditing({ type: (filter.type as ItemType) || 'login' })}>
+              <Icon name="plus" size="xs" />
+              <span>{t('New item')}</span>
+            </button>
+            {newButton}
+          </span>
+        )} />
+      <div className="vault-layout">
+        <VaultFilters filter={filter} folders={folders.data?.folders} collections={collections.data?.collections} onFolders={folders.reload} go={go} />
+        <section className="vault-list" aria-label={heading}>
+          <div className="vault-list-head">
+            <label className="search-input-wrap">
+              <Icon name="search" size="xs" />
+              <input ref={searchBox} type="search" value={search} placeholder={t('Search the vault')} aria-label={t('Search the vault')}
+                onChange={e => setSearch(e.target.value)} />
+            </label>
+            <small className="muted-text">{heading} · {list.length}</small>
+          </div>
+          {items.loading && <SkeletonRows rows={8} />}
+          {items.error && <p className="operation-error">{errorText(items.error)}</p>}
+          {!items.loading && list.length === 0 && !items.error && (
+            <EmptyState icon={filter.trash ? 'trash' : 'lock'} title={filter.trash ? t('The trash is empty') : t('No items here')}>
+              {filter.trash ? t('Deleted items stay here for 30 days.') : t('Keep logins, cards, notes, SSH keys and API credentials here. Agents use them only as you allow.')}
+            </EmptyState>
+          )}
+          <ul className="vault-rows">
+            {list.map(item => (
+              <ItemRow key={item.id} item={item} active={item.id === selected} onOpen={() => open(item.id)} />
+            ))}
+          </ul>
+        </section>
+        <section className="vault-detail">
+          {selected
+            ? (
+              <ItemDetail key={selected} id={selected} folders={folders.data?.folders ?? []} collections={collections.data?.collections ?? []}
+                onBack={back} onEdit={item => setEditing({ item })} onChanged={() => void items.reload()} />
+            )
+            : <EmptyState icon="lock" title={t('No item open')}>{t('Choose an item to see it, or add a new one.')}</EmptyState>}
+        </section>
+      </div>
+      {editing && (
+        <ItemEditor
+          item={editing.item}
+          type={editing.type}
+          folders={folders.data?.folders ?? []}
+          collections={editable}
+          defaults={{ folder_id: filter.folder && filter.folder !== 'none' ? filter.folder : undefined, collection_id: filter.collection && filter.collection !== 'personal' ? filter.collection : undefined }}
+          onClose={() => setEditing(null)}
+          onSaved={async saved => {
+            setEditing(null)
+            await items.reload()
+            await folders.reload()
+            navigate(href('/vault/items/' + encodeURIComponent(saved.id)) + qs)
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+// ---- filters
+
+function VaultFilters({ filter, folders, collections, onFolders, go }: {
+  filter: { type: string; folder: string; collection: string; favourite: boolean; trash: boolean }
+  folders?: Folder[]
+  collections?: Collection[]
+  onFolders: () => Promise<void>
+  go: (changes: Record<string, string>) => void
+}) {
+  const { t } = useI18n()
+  const [confirm, confirmDialog] = useConfirm()
+  const none = !filter.type && !filter.folder && !filter.collection && !filter.favourite && !filter.trash
+  const entry = (key: string, label: string, icon: string, current: boolean, changes: Record<string, string>, extra?: ReactNode) => (
+    <li key={key}>
+      <button type="button" className="vault-filter" aria-current={current ? 'true' : undefined} onClick={() => go(changes)}>
+        <Icon name={icon} size="xs" />
+        <span>{label}</span>
+      </button>
+      {extra}
+    </li>
+  )
+
+  async function addFolder() {
+    const name = window.prompt(t('Name of the new folder'))?.trim()
+    if (!name) return
+    try {
+      await api.post('/vault/folders', { name })
+      await onFolders()
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    }
+  }
+  async function renameFolder(f: Folder) {
+    const name = window.prompt(t('New name of the folder'), f.name)?.trim()
+    if (!name || name === f.name) return
+    try {
+      await api.patch(`/vault/folders/${encodeURIComponent(f.id)}`, { name })
+      await onFolders()
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    }
+  }
+  function deleteFolder(f: Folder) {
+    confirm({
+      title: t('Delete the folder {name}?', { name: f.name }),
+      consequence: t('Its items stay in the vault, in no folder.'),
+      confirmLabel: t('Delete folder'),
+      run: async () => {
+        await api.del(`/vault/folders/${encodeURIComponent(f.id)}`)
+        if (filter.folder === f.id) go({})
+        await onFolders()
+      },
+    })
+  }
+
+  return (
+    <nav className="vault-filters" aria-label={t('Filters')}>
+      <ul>
+        {entry('all', t('All items'), 'lock', none, {})}
+        {entry('favourites', t('Favourites'), 'star', filter.favourite, { favourite: '1' })}
+        {entry('trash', t('Trash'), 'trash', filter.trash, { trash: '1' })}
+      </ul>
+      <h3>{t('Types')}</h3>
+      <ul>
+        {itemTypes.map(x => entry(x.type, t(x.label), x.icon, filter.type === x.type, { type: x.type }))}
+      </ul>
+      <h3>
+        <span>{t('Folders')}</span>
+        <button type="button" className="icon-button" onClick={addFolder} aria-label={t('Add folder')} title={t('Add folder')}>
+          <Icon name="plus" size="xs" />
+        </button>
+      </h3>
+      <ul>
+        {(folders ?? []).map(f => entry('folder-' + f.id, f.name, 'folder', filter.folder === f.id, { folder: f.id }, (
+          <Menu label={t('Actions for {name}', { name: f.name })} items={[
+            { label: t('Rename'), icon: 'edit', onSelect: () => void renameFolder(f) },
+            { label: t('Delete'), icon: 'trash', danger: true, onSelect: () => deleteFolder(f) },
+          ]} />
+        )))}
+        {entry('folder-none', t('No folder'), 'folder', filter.folder === 'none', { folder: 'none' })}
+      </ul>
+      <h3>{t('Collections')}</h3>
+      <ul>
+        {entry('personal', t('My vault'), 'user', filter.collection === 'personal', { collection: 'personal' })}
+        {(collections ?? []).map(c => entry('c-' + c.id, c.name, 'layers', filter.collection === c.id, { collection: c.id }))}
+      </ul>
+      {confirmDialog}
+    </nav>
+  )
+}
+
+// ---- list rows, with quick copy
+
+function ItemRow({ item, active, onOpen }: { item: Item; active: boolean; onOpen: () => void }) {
+  const { t } = useI18n()
+  const [unlock, passwordDialog] = usePassword()
+  const sub = subtitle(item)
+  const canSecrets = may(item.permission, 'view') && !item.deleted_at
+
+  async function copyPassword() {
+    try {
+      const revealed = await unlock(password => api.post<Item>(`/vault/items/${item.id}/reveal`, { field: 'password', purpose: 'copy', password }), item.reprompt)
+      const value = revealed?.login?.password ?? revealed?.api?.secret
+      if (value) await copyText(value, t('Password copied; the clipboard clears in 30 seconds'), true)
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    }
+  }
+
+  return (
+    <li className="vault-row" aria-current={active ? 'true' : undefined}>
+      <button type="button" className="vault-row-main" onClick={onOpen}>
+        <ItemIcon item={item} />
+        <span className="vault-row-text">
+          <strong>
+            {item.name}
+            {item.favourite && <Icon name="star" size="xs" className="vault-star" />}
+          </strong>
+          {sub && <small>{sub}</small>}
+        </span>
+        {item.collection_ids.length > 0 && <Icon name="layers" size="xs" className="vault-shared" />}
+      </button>
+      <span className="vault-row-actions">
+        {item.summary.username && (
+          <button type="button" className="icon-button" title={t('Copy username')} aria-label={t('Copy username')}
+            onClick={() => void copyText(item.summary.username!, t('Username copied'))}>
+            <Icon name="user" size="xs" />
+          </button>
+        )}
+        {canSecrets && item.summary.has_password && (
+          <button type="button" className="icon-button" title={t('Copy password')} aria-label={t('Copy password')} onClick={() => void copyPassword()}>
+            <Icon name="key-round" size="xs" />
+          </button>
+        )}
+      </span>
+      {passwordDialog}
+    </li>
+  )
+}
+
+// ---- the open item
+
+type Activity = { time: string; actor: string; via: string; action: string; detail?: string }
+
+const actionWords: Record<string, string> = {
+  'vault.item.create': msg('Created'),
+  'vault.item.update': msg('Changed'),
+  'vault.item.trash': msg('Moved to the trash'),
+  'vault.item.restore': msg('Restored'),
+  'vault.item.reveal': msg('Revealed'),
+  'vault.item.copy': msg('Copied'),
+  'vault.item.read': msg('Read by an agent'),
+  'vault.item.use': msg('Used'),
+  'vault.item.totp': msg('TOTP code shown'),
+}
+
+function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged }: {
+  id: string
+  folders: Folder[]
+  collections: Collection[]
+  onBack: () => void
+  onEdit: (item: Item) => void
+  onChanged: () => void
+}) {
+  const { t, format } = useI18n()
+  const me = useMe()
+  const detail = useResource<Item>('/vault/items/' + encodeURIComponent(id))
+  const [revealed, setRevealed] = useState<Item | null>(null)
+  const [shown, setShown] = useState<Record<string, boolean>>({})
+  const [unlock, passwordDialog] = usePassword()
+  const [confirm, confirmDialog] = useConfirm()
+  const [section, setSection] = useState<'' | 'history' | 'access'>('')
+  const [test, setTest] = useState<string>('')
+  const item = detail.data
+
+  useEffect(() => {
+    setRevealed(null)
+    setShown({})
+  }, [id, item?.revision])
+
+  if (detail.loading) return <SkeletonRows rows={6} />
+  if (detail.error || !item) {
+    return (
+      <EmptyState icon="search" title={t('This item is not here')}>
+        {detail.error ? errorText(detail.error) : t('It may have been deleted, or it is no longer shared with you.')}
+      </EmptyState>
+    )
+  }
+
+  const canSecrets = may(item.permission, 'view')
+  const canEdit = may(item.permission, 'edit')
+  const canManage = may(item.permission, 'manage')
+  const trashed = !!item.deleted_at
+
+  async function reveal(field: string, purpose: 'view' | 'copy'): Promise<Item | null> {
+    if (!item) return null
+    if (purpose === 'view' && revealed) return revealed
+    try {
+      const out = await unlock(password => api.post<Item>(`/vault/items/${item.id}/reveal`, { field, purpose, password }), item.reprompt)
+      if (out) setRevealed(out)
+      return out
+    } catch (err) {
+      toast(errorText(err), 'danger')
+      return null
+    }
+  }
+
+  async function toggle(key: string, field: string) {
+    if (shown[key]) {
+      setShown(s => ({ ...s, [key]: false }))
+      return
+    }
+    if (await reveal(field, 'view')) setShown(s => ({ ...s, [key]: true }))
+  }
+
+  async function copySecret(field: string, pick: (i: Item) => string | undefined) {
+    const out = await reveal(field, 'copy')
+    const value = out && pick(out)
+    if (value) await copyText(value, t('Copied; the clipboard clears in 30 seconds'), true)
+  }
+
+  const favourite = async () => {
+    try {
+      await api.patch(`/vault/items/${item.id}`, { favourite: !item.favourite })
+      await detail.reload()
+      onChanged()
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    }
+  }
+
+  const setFolder = async (folder: string) => {
+    try {
+      await api.patch(`/vault/items/${item.id}`, { folder_id: folder })
+      await detail.reload()
+      onChanged()
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    }
+  }
+
+  const trash = () => confirm({
+    title: t('Move {name} to the trash?', { name: item.name }),
+    consequence: t('Agents lose it at once. It can be restored for 30 days, then it is deleted for good.'),
+    confirmLabel: t('Move to trash'),
+    run: async () => {
+      await api.del(`/vault/items/${item.id}`)
+      toast(t('Moved to the trash'))
+      await detail.reload()
+      onChanged()
+    },
+  })
+  const restore = async () => {
+    try {
+      await api.post(`/vault/items/${item.id}/restore`)
+      toast(t('Restored'))
+      await detail.reload()
+      onChanged()
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    }
+  }
+  const purge = () => confirm({
+    title: t('Delete {name} for good?', { name: item.name }),
+    consequence: t('It cannot be brought back, and its agents\' grants go with it.'),
+    confirmLabel: t('Delete for good'),
+    run: async () => {
+      await api.post(`/vault/items/${item.id}/purge`)
+      toast(t('Deleted for good'))
+      onChanged()
+      onBack()
+    },
+  })
+
+  const sendTest = async () => {
+    setTest(t('Sending…'))
+    try {
+      const out = await api.post<{ status: number }>(`/vault/items/${item.id}/use`)
+      setTest(t('The service answered HTTP {status}', { status: out.status }))
+    } catch (err) {
+      setTest(errorText(err))
+    }
+  }
+
+  const r = revealed ?? item
+  const secretRow = (key: string, label: string, field: string, value: (i: Item) => string | undefined, present: boolean, mono = true) => present && (
+    <Row label={label} key={key}>
+      <span className={mono ? 'vault-value mono' : 'vault-value'}>{shown[key] ? value(r) ?? '' : '••••••••••'}</span>
+      {canSecrets && !trashed && (
+        <span className="vault-value-actions">
+          <IconButton icon={shown[key] ? 'eye-off' : 'eye'} label={shown[key] ? t('Hide') : t('Show')} onClick={() => void toggle(key, field)} />
+          <IconButton icon="copy" label={t('Copy {what}', { what: label })} onClick={() => void copySecret(field, value)} />
+        </span>
+      )}
+    </Row>
+  )
+  const plainRow = (label: string, value?: string, copy = true, mono = false) => value ? (
+    <Row label={label} key={label}>
+      <span className={mono ? 'vault-value mono' : 'vault-value'}>{value}</span>
+      {copy && <span className="vault-value-actions"><IconButton icon="copy" label={t('Copy {what}', { what: label })} onClick={() => void copyText(value, t('Copied'))} /></span>}
+    </Row>
+  ) : null
+
+  const inCollections = collections.filter(c => item.collection_ids.includes(c.id))
+  return (
+    <article className="vault-item">
+      <header className="vault-item-head">
+        <button type="button" className="icon-button vault-back" onClick={onBack} aria-label={t('Back to the list')}>
+          <Icon name="arrow-left" size="sm" />
+        </button>
+        <ItemIcon item={item} />
+        <div className="vault-item-title">
+          <h2>{item.name}</h2>
+          <span className="tag-list">
+            <Tag name={t(typeOf(item.type).label)} />
+            {item.owner ? <Tag name={t('My vault')} /> : inCollections.map(c => <Tag key={c.id} name={c.name} />)}
+            {item.permission && item.permission !== 'manage' && <Tag name={t(permissionLabels[item.permission])} />}
+            {item.reprompt && <Tag name={t('Asks for the password')} />}
+            {trashed && <Tag name={t('In the trash')} />}
+          </span>
+        </div>
+        <div className="vault-item-actions">
+          {!trashed && (
+            <button type="button" className="icon-button" onClick={() => void favourite()} aria-pressed={item.favourite}
+              aria-label={item.favourite ? t('Remove from favourites') : t('Add to favourites')} title={item.favourite ? t('Remove from favourites') : t('Add to favourites')}>
+              <Icon name="star" size="sm" className={item.favourite ? 'vault-star' : ''} />
+            </button>
+          )}
+          {canEdit && !trashed && (
+            <button type="button" className="button" onClick={() => onEdit(item)}>
+              <Icon name="edit" size="xs" />
+              <span>{t('Edit')}</span>
+            </button>
+          )}
+          {canEdit && trashed && <button type="button" className="button" onClick={() => void restore()}>{t('Restore')}</button>}
+          <Menu label={t('More actions')} items={[
+            ...(canEdit && !trashed ? [{ label: t('Move to trash'), icon: 'trash', danger: true, onSelect: trash }] : []),
+            ...(canManage && trashed ? [{ label: t('Delete for good'), icon: 'trash', danger: true, onSelect: purge }] : []),
+            { label: t('What was done with it'), icon: 'history', onSelect: () => setSection('history') },
+            { label: t('Who can see it'), icon: 'users', onSelect: () => setSection('access') },
+          ]} />
+        </div>
+      </header>
+
+      <dl className="vault-fields">
+        {item.type === 'login' && item.login && (
+          <>
+            {plainRow(t('Username'), item.login.username)}
+            {secretRow('password', t('Password'), 'password', i => i.login?.password, !!item.summary.has_password)}
+            {item.summary.has_totp && canSecrets && !trashed && <TOTPRow item={item} unlock={unlock} />}
+            {(item.login.uris ?? []).map((u, i) => (
+              <Row key={'uri' + i} label={i === 0 ? t('Website') : ''}>
+                <span className="vault-value">{u.uri}</span>
+                <span className="vault-value-actions">
+                  {/^https?:\/\//i.test(u.uri) && (
+                    <a className="icon-button" href={u.uri} target="_blank" rel="noopener noreferrer" title={t('Open')} aria-label={t('Open {site}', { site: hostOf(u.uri) })}>
+                      <Icon name="external-link" size="xs" />
+                    </a>
+                  )}
+                  <IconButton icon="copy" label={t('Copy {what}', { what: u.uri })} onClick={() => void copyText(u.uri, t('Copied'))} />
+                </span>
+              </Row>
+            ))}
+          </>
+        )}
+        {item.type === 'card' && item.card && (
+          <>
+            {plainRow(t('Cardholder'), item.card.cardholder_name)}
+            {plainRow(t('Brand'), item.card.brand, false)}
+            {secretRow('number', t('Number'), 'number', i => i.card?.number, !!item.summary.card_last4)}
+            {plainRow(t('Expires'), [item.card.exp_month, item.card.exp_year].filter(Boolean).join(' / '), false)}
+            {secretRow('code', t('Security code'), 'code', i => i.card?.code, true)}
+          </>
+        )}
+        {item.type === 'identity' && item.identity && (
+          <>
+            {plainRow(t('Name'), [item.identity.title, item.identity.first_name, item.identity.middle_name, item.identity.last_name].filter(Boolean).join(' '))}
+            {plainRow(t('Username'), item.identity.username)}
+            {plainRow(t('Company'), item.identity.company)}
+            {plainRow(t('Email'), item.identity.email)}
+            {plainRow(t('Phone'), item.identity.phone)}
+            {plainRow(t('Address'), [item.identity.address1, item.identity.address2, item.identity.address3,
+              [item.identity.postal_code, item.identity.city].filter(Boolean).join(' '), item.identity.state, item.identity.country].filter(Boolean).join(', '))}
+            {secretRow('ssn', t('National insurance or social security number'), 'ssn', i => i.identity?.ssn, true)}
+            {secretRow('passport', t('Passport number'), 'passport_number', i => i.identity?.passport_number, true)}
+            {secretRow('licence', t('Licence number'), 'license_number', i => i.identity?.license_number, true)}
+          </>
+        )}
+        {item.type === 'ssh_key' && item.ssh_key && (
+          <>
+            {plainRow(t('Public key'), item.ssh_key.public_key, true, true)}
+            {plainRow(t('Fingerprint'), item.ssh_key.fingerprint, true, true)}
+            {secretRow('private', t('Private key'), 'private_key', i => i.ssh_key?.private_key, true)}
+          </>
+        )}
+        {item.type === 'api' && item.api && (
+          <>
+            {plainRow(t('Endpoint'), item.api.endpoint, true, true)}
+            {plainRow(t('Method'), item.api.method || 'GET', false)}
+            {plainRow(t('Header'), item.api.header_name || 'Authorization: Bearer', false, true)}
+            {secretRow('secret', t('Secret'), 'secret', i => i.api?.secret, !!item.summary.has_password)}
+            {item.api.endpoint && !trashed && (
+              <Row label={t('Test')}>
+                <span className="vault-value">{test || t('Send the request once, as yourself, without seeing the secret.')}</span>
+                <span className="vault-value-actions"><button type="button" className="button btn-sm" onClick={() => void sendTest()}>{t('Send')}</button></span>
+              </Row>
+            )}
+          </>
+        )}
+        {(item.fields ?? []).map((f, i) => f.type === 'hidden'
+          ? secretRow('field' + i, f.name, f.name, x => x.fields?.[i]?.value, true)
+          : plainRow(f.name, f.type === 'boolean' ? (f.value === 'true' ? t('Yes') : t('No')) : f.value, f.type === 'text'))}
+      </dl>
+
+      {item.notes && (
+        <section className="vault-notes">
+          <h3>{t('Notes')}</h3>
+          <p>{item.notes}</p>
+        </section>
+      )}
+
+      {(item.password_history_count ?? 0) > 0 && canSecrets && (
+        <section className="vault-notes">
+          <h3>{t('Password history')}</h3>
+          {shown.history && revealed?.password_history
+            ? (
+              <ul className="vault-history">
+                {revealed.password_history.map((h, i) => (
+                  <li key={i}><span className="mono">{h.password}</span><small className="muted-text">{t('Replaced {when}', { when: format.dateTime(h.last_used) })}</small></li>
+                ))}
+              </ul>
+            )
+            : (
+              <button type="button" className="button btn-sm" onClick={() => void toggle('history', 'password_history')}>
+                {t('Show {count} earlier passwords', { count: item.password_history_count ?? 0 })}
+              </button>
+            )}
+        </section>
+      )}
+
+      {!trashed && folders.length > 0 && (
+        <section className="vault-notes">
+          <h3>{t('Folder')}</h3>
+          <select value={item.folder_id ?? ''} aria-label={t('Folder')} onChange={e => void setFolder(e.target.value)}>
+            <option value="">{t('No folder')}</option>
+            {folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+          </select>
+        </section>
+      )}
+
+      {section === 'access' && (
+        <section className="vault-notes">
+          <h3>{t('Who can see it')}</h3>
+          {item.owner
+            ? <p className="muted-text">{item.owner === me.username ? t('Only you: it is in your own vault.') : item.owner}</p>
+            : inCollections.map(c => (
+              <div key={c.id} className="vault-access">
+                <strong>{c.name}</strong>
+                <span className="tag-list">
+                  {me.role === 'owner' && <Tag name={t('Owners manage every collection')} />}
+                  {c.members.map(m => <Tag key={m.kind + m.name} name={(m.kind === 'group' ? t('Group') + ' ' : '') + m.name} value={t(permissionLabels[m.permission])} />)}
+                </span>
+              </div>
+            ))}
+          <h3>{t('Agents')}</h3>
+          <GrantsPanel target={{ item_id: item.id }} manage={canManage && !trashed} />
+        </section>
+      )}
+      {section === 'history' && <ItemHistory id={item.id} />}
+
+      <footer className="vault-item-meta muted-text">
+        <span>{t('Created {when} by {who}', { when: format.dateTime(item.created_at), who: item.created_by || '–' })}</span>
+        <span>{t('Changed {when} by {who}', { when: format.dateTime(item.updated_at), who: item.updated_by || '–' })}</span>
+        {item.password_changed_at && <span>{t('Password changed {when}', { when: format.dateTime(item.password_changed_at) })}</span>}
+        {item.deleted_at && <span>{t('Moved to the trash {when} by {who}', { when: format.dateTime(item.deleted_at), who: item.deleted_by || '–' })}</span>}
+      </footer>
+      {passwordDialog}
+      {confirmDialog}
+    </article>
+  )
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="vault-field">
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  )
+}
+
+function IconButton({ icon, label, onClick }: { icon: string; label: string; onClick: () => void }) {
+  return (
+    <button type="button" className="icon-button" onClick={onClick} title={label} aria-label={label}>
+      <Icon name={icon} size="xs" />
+    </button>
+  )
+}
+
+// TOTPRow shows the current code with the seconds it still holds, once asked, and fetches the next one
+// when it runs out.
+function TOTPRow({ item, unlock }: { item: Item; unlock: <T>(call: (password?: string) => Promise<T>, reprompt?: boolean) => Promise<T | null> }) {
+  const { t } = useI18n()
+  const [code, setCode] = useState<{ totp: TOTPCode; at: number } | null>(null)
+  const [now, setNow] = useState(Date.now())
+  const password = useRef<string | undefined>(undefined)
+
+  const fetchCode = async () => {
+    try {
+      const out = await unlock(async p => {
+        if (p !== undefined) password.current = p
+        return api.post<TOTPCode>(`/vault/items/${item.id}/totp`, password.current ? { password: password.current } : undefined)
+      }, item.reprompt && password.current === undefined)
+      if (out) setCode({ totp: out, at: Date.now() })
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    }
+  }
+
+  useEffect(() => {
+    if (!code) return
+    const id = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [code])
+
+  const left = code ? code.totp.remaining - Math.floor((now - code.at) / 1000) : 0
+  useEffect(() => {
+    if (code && left <= 0) void fetchCode()
+  }, [left <= 0]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!code) {
+    return (
+      <Row label={t('Verification code (TOTP)')}>
+        <span className="vault-value muted-text">••• •••</span>
+        <span className="vault-value-actions"><button type="button" className="button btn-sm" onClick={() => void fetchCode()}>{t('Show code')}</button></span>
+      </Row>
+    )
+  }
+  const c = code.totp.code
+  const split = c.length === 6 ? c.slice(0, 3) + ' ' + c.slice(3) : c
+  const fraction = Math.max(0, left) / code.totp.period
+  return (
+    <Row label={t('Verification code (TOTP)')}>
+      <span className="vault-value mono vault-totp">{split}</span>
+      <span className="vault-value-actions">
+        <span className="vault-countdown" data-low={left <= 5 || undefined} title={t('{count} seconds left', { count: Math.max(0, left) })}>
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <circle cx="18" cy="18" r="15" />
+            <circle cx="18" cy="18" r="15" strokeDasharray={`${(fraction * 94.2).toFixed(1)} 94.2`} />
+          </svg>
+          <span>{Math.max(0, left)}</span>
+        </span>
+        <IconButton icon="copy" label={t('Copy the code')} onClick={() => void copyText(c, t('Code copied'), true)} />
+      </span>
+    </Row>
+  )
+}
+
+function ItemHistory({ id }: { id: string }) {
+  const { t, format } = useI18n()
+  const history = useResource<{ activity: Activity[] }>(`/vault/items/${encodeURIComponent(id)}/history`)
+  const list = useMemo(() => history.data?.activity ?? [], [history.data])
+  return (
+    <section className="vault-notes">
+      <h3>{t('What was done with it')}</h3>
+      {history.error && <p className="operation-error">{errorText(history.error)}</p>}
+      <ul className="vault-activity">
+        {list.map((a, i) => (
+          <li key={i}>
+            <time dateTime={a.time} title={format.dateTime(a.time)}>{format.relative(a.time)}</time>
+            <span><strong>{a.actor}</strong> {actionWords[a.action] ? t(actionWords[a.action]) : a.action}</span>
+            {a.detail && <small className="muted-text">{a.detail}</small>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

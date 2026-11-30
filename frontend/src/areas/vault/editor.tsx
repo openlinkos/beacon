@@ -1,0 +1,410 @@
+// The add and edit form for an item, by type, with the password generator beside the password. On a
+// change, a secret field left empty keeps its value (the API leaves out what is not sent), and a
+// hidden custom field keeps its value unless a new one is typed.
+import { useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+import { Icon } from '../../icons'
+import { api, ApiError, errorText } from '../../lib/api'
+import { useI18n } from '../../lib/i18n'
+import { Field, Modal, toast } from '../../ui'
+import { defaultPasswordOptions, generatePassword, itemTypes, strengthOf, typeOf } from './shared'
+import type { APICredential, Card, Collection, CustomField, Folder, Identity, Item, ItemType, Login, PasswordOptions, SSHKey, URIEntry } from './shared'
+
+type Draft = {
+  type: ItemType
+  name: string
+  notes: string
+  reprompt: boolean
+  favourite: boolean
+  folder_id: string
+  collection_ids: string[]
+  fields: CustomField[]
+  login: Login & { uris: URIEntry[] }
+  card: Card
+  identity: Identity
+  ssh_key: SSHKey
+  api: APICredential
+  generate_key: boolean
+}
+
+const matches = ['', 'domain', 'host', 'starts_with', 'exact', 'regex', 'never']
+
+function draftOf(item: Item | undefined, type: ItemType, defaults: { folder_id?: string; collection_id?: string }): Draft {
+  const strip = <T extends object>(o: T | undefined, secrets: (keyof T)[]): T => {
+    const out = { ...(o ?? {}) } as T
+    for (const k of secrets) delete out[k]
+    return out
+  }
+  return {
+    type: item?.type ?? type,
+    name: item?.name ?? '',
+    notes: item?.notes ?? '',
+    reprompt: item?.reprompt ?? false,
+    favourite: item?.favourite ?? false,
+    folder_id: item ? item.folder_id ?? '' : defaults.folder_id ?? '',
+    collection_ids: item ? item.collection_ids : defaults.collection_id ? [defaults.collection_id] : [],
+    fields: (item?.fields ?? []).map(f => ({ ...f, value: f.type === 'hidden' ? undefined : f.value })),
+    login: { ...strip(item?.login, ['password', 'totp']), uris: item?.login?.uris ?? [{ uri: '' }] },
+    card: strip(item?.card, ['number', 'code']),
+    identity: strip(item?.identity, ['ssn', 'passport_number', 'license_number']),
+    ssh_key: strip(item?.ssh_key, ['private_key']),
+    api: strip(item?.api, ['secret']),
+    generate_key: !item && type === 'ssh_key',
+  }
+}
+
+export function ItemEditor({ item, type = 'login', folders, collections, defaults, onClose, onSaved }: {
+  item?: Item
+  type?: ItemType
+  folders: Folder[]
+  collections: Collection[] // those the person may edit
+  defaults: { folder_id?: string; collection_id?: string }
+  onClose: () => void
+  onSaved: (item: Item) => void | Promise<void>
+}) {
+  const { t } = useI18n()
+  const [d, setD] = useState<Draft>(() => draftOf(item, type, defaults))
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  const [generator, setGenerator] = useState(false)
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD(x => ({ ...x, [k]: v }))
+  const setIn = <S extends 'login' | 'card' | 'identity' | 'ssh_key' | 'api'>(section: S, k: keyof Draft[S], v: string) =>
+    setD(x => ({ ...x, [section]: { ...x[section], [k]: v } }))
+  const editing = !!item
+  const secretHint = editing ? t('Leave empty to keep the current value') : undefined
+  const shared = item ? item.collection_ids.length > 0 : d.collection_ids.length > 0
+
+  function body() {
+    const out: Record<string, unknown> = {
+      name: d.name.trim(), notes: d.notes, reprompt: d.reprompt, favourite: d.favourite, folder_id: d.folder_id,
+      fields: d.fields.filter(f => f.name.trim() !== '').map(f => (f.type === 'hidden' && !f.value ? { name: f.name, type: f.type } : f)),
+    }
+    if (!editing) {
+      out.type = d.type
+      out.collection_ids = d.collection_ids
+    } else {
+      out.revision = item!.revision
+      if (d.collection_ids.join() !== item!.collection_ids.join() && d.collection_ids.length > 0) out.collection_ids = d.collection_ids
+    }
+    const clean = <T extends object>(o: T, secrets: (keyof T)[]): T => {
+      const c = { ...o }
+      for (const k of secrets) if (!c[k]) delete c[k]
+      return c
+    }
+    switch (d.type) {
+      case 'login': out.login = clean({ ...d.login, uris: d.login.uris.filter(u => u.uri.trim() !== '') }, ['password', 'totp']); break
+      case 'card': out.card = clean(d.card, ['number', 'code']); break
+      case 'identity': out.identity = clean(d.identity, ['ssn', 'passport_number', 'license_number']); break
+      case 'ssh_key':
+        if (d.generate_key) out.generate_key = true
+        else out.ssh_key = clean(d.ssh_key, ['private_key'])
+        break
+      case 'api': out.api = clean(d.api, ['secret']); break
+    }
+    return out
+  }
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setProblem('')
+    try {
+      const saved = editing
+        ? await api.patch<Item>(`/vault/items/${item!.id}`, body())
+        : await api.post<Item>('/vault/items', body())
+      toast(editing ? t('{name} saved', { name: saved.name }) : t('{name} added', { name: saved.name }))
+      await onSaved(saved)
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'vault.conflict') setProblem(t('Someone changed this item meanwhile. Close the form and open it again.'))
+      else setProblem(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const input = (id: string, label: string, value: string | undefined, onChange: (v: string) => void, extra: { type?: string; mono?: boolean; help?: string; placeholder?: string; auto?: string } = {}) => (
+    <Field label={label} htmlFor={id} help={extra.help}>
+      <input id={id} type={extra.type ?? 'text'} className={extra.mono ? 'mono' : undefined} value={value ?? ''} placeholder={extra.placeholder}
+        autoComplete={extra.auto ?? 'off'} spellCheck={false} onChange={e => onChange(e.target.value)} />
+    </Field>
+  )
+
+  return (
+    <Modal open wide title={editing ? t('Edit {name}', { name: item!.name }) : t('New item')} onClose={onClose}
+      footer={(
+        <>
+          <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+          <button type="submit" form="vault-item-form" className="button primary" disabled={busy || d.name.trim() === ''}>{editing ? t('Save') : t('Add item')}</button>
+        </>
+      )}>
+      <form id="vault-item-form" className="ws-form vault-editor" onSubmit={save}>
+        {!editing && (
+          <div className="vault-type-switch" role="radiogroup" aria-label={t('Type')}>
+            {itemTypes.map(x => (
+              <button key={x.type} type="button" role="radio" aria-checked={d.type === x.type} className="vault-type-choice"
+                onClick={() => setD(prev => ({ ...prev, type: x.type, generate_key: x.type === 'ssh_key' }))}>
+                <Icon name={x.icon} size="xs" />
+                <span>{t(x.label)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {input('vi-name', t('Name'), d.name, v => set('name', v))}
+
+        {d.type === 'login' && (
+          <Section title={t(typeOf('login').label)}>
+            {input('vi-username', t('Username'), d.login.username, v => setIn('login', 'username', v), { auto: 'off' })}
+            <Field label={t('Password')} htmlFor="vi-password" help={secretHint}>
+              <div className="vault-input-with">
+                <input id="vi-password" type="password" className="mono" value={d.login.password ?? ''} autoComplete="new-password"
+                  onChange={e => setIn('login', 'password', e.target.value)} />
+                <button type="button" className="button" onClick={() => setGenerator(g => !g)} aria-expanded={generator}>
+                  <Icon name="wand" size="xs" />
+                  <span>{t('Generate')}</span>
+                </button>
+              </div>
+            </Field>
+            {generator && <GeneratorInline onUse={v => { setIn('login', 'password', v); setGenerator(false) }} />}
+            {input('vi-totp', t('TOTP secret or otpauth:// address'), d.login.totp, v => setIn('login', 'totp', v), { mono: true, help: secretHint })}
+            <Field label={t('Websites')}>
+              <div className="vault-uris">
+                {d.login.uris.map((u, i) => (
+                  <div key={i} className="vault-uri">
+                    <input value={u.uri} placeholder="https://example.com" aria-label={t('Website')} spellCheck={false}
+                      onChange={e => setD(x => ({ ...x, login: { ...x.login, uris: x.login.uris.map((y, j) => (j === i ? { ...y, uri: e.target.value } : y)) } }))} />
+                    <select value={u.match ?? ''} aria-label={t('Match')}
+                      onChange={e => setD(x => ({ ...x, login: { ...x.login, uris: x.login.uris.map((y, j) => (j === i ? { ...y, match: e.target.value } : y)) } }))}>
+                      {matches.map(m => <option key={m} value={m}>{m === '' ? t('Default match') : m}</option>)}
+                    </select>
+                    <button type="button" className="icon-button" aria-label={t('Remove')}
+                      onClick={() => setD(x => ({ ...x, login: { ...x.login, uris: x.login.uris.filter((_, j) => j !== i) } }))}>
+                      <Icon name="x" size="xs" />
+                    </button>
+                  </div>
+                ))}
+                <button type="button" className="button btn-sm" onClick={() => setD(x => ({ ...x, login: { ...x.login, uris: [...x.login.uris, { uri: '' }] } }))}>
+                  <Icon name="plus" size="xs" /><span>{t('Add website')}</span>
+                </button>
+              </div>
+            </Field>
+          </Section>
+        )}
+        {d.type === 'card' && (
+          <Section title={t(typeOf('card').label)}>
+            {input('vi-holder', t('Cardholder'), d.card.cardholder_name, v => setIn('card', 'cardholder_name', v))}
+            {input('vi-brand', t('Brand'), d.card.brand, v => setIn('card', 'brand', v), { placeholder: 'Visa' })}
+            {input('vi-number', t('Number'), d.card.number, v => setIn('card', 'number', v), { mono: true, help: secretHint })}
+            <div className="form-row">
+              {input('vi-month', t('Expiry month'), d.card.exp_month, v => setIn('card', 'exp_month', v), { placeholder: '12' })}
+              {input('vi-year', t('Expiry year'), d.card.exp_year, v => setIn('card', 'exp_year', v), { placeholder: '2030' })}
+              {input('vi-code', t('Security code'), d.card.code, v => setIn('card', 'code', v), { type: 'password', help: secretHint })}
+            </div>
+          </Section>
+        )}
+        {d.type === 'identity' && (
+          <Section title={t(typeOf('identity').label)}>
+            <div className="form-row">
+              {input('vi-title', t('Title'), d.identity.title, v => setIn('identity', 'title', v))}
+              {input('vi-first', t('First name'), d.identity.first_name, v => setIn('identity', 'first_name', v))}
+              {input('vi-middle', t('Middle name'), d.identity.middle_name, v => setIn('identity', 'middle_name', v))}
+              {input('vi-last', t('Last name'), d.identity.last_name, v => setIn('identity', 'last_name', v))}
+            </div>
+            <div className="form-row">
+              {input('vi-email', t('Email'), d.identity.email, v => setIn('identity', 'email', v))}
+              {input('vi-phone', t('Phone'), d.identity.phone, v => setIn('identity', 'phone', v))}
+              {input('vi-company', t('Company'), d.identity.company, v => setIn('identity', 'company', v))}
+              {input('vi-iuser', t('Username'), d.identity.username, v => setIn('identity', 'username', v))}
+            </div>
+            {input('vi-a1', t('Address'), d.identity.address1, v => setIn('identity', 'address1', v))}
+            {input('vi-a2', t('Address, line 2'), d.identity.address2, v => setIn('identity', 'address2', v))}
+            <div className="form-row">
+              {input('vi-city', t('City'), d.identity.city, v => setIn('identity', 'city', v))}
+              {input('vi-state', t('State or county'), d.identity.state, v => setIn('identity', 'state', v))}
+              {input('vi-post', t('Postcode'), d.identity.postal_code, v => setIn('identity', 'postal_code', v))}
+              {input('vi-country', t('Country'), d.identity.country, v => setIn('identity', 'country', v))}
+            </div>
+            <div className="form-row">
+              {input('vi-ssn', t('National insurance or social security number'), d.identity.ssn, v => setIn('identity', 'ssn', v), { help: secretHint })}
+              {input('vi-passport', t('Passport number'), d.identity.passport_number, v => setIn('identity', 'passport_number', v), { help: secretHint })}
+              {input('vi-licence', t('Licence number'), d.identity.license_number, v => setIn('identity', 'license_number', v), { help: secretHint })}
+            </div>
+          </Section>
+        )}
+        {d.type === 'ssh_key' && (
+          <Section title={t(typeOf('ssh_key').label)}>
+            <label className="checkbox-row">
+              <input type="checkbox" checked={d.generate_key} onChange={e => set('generate_key', e.target.checked)} />
+              <span>{editing ? t('Replace it with a new Ed25519 key pair') : t('Generate a new Ed25519 key pair')}</span>
+            </label>
+            {!d.generate_key && (
+              <>
+                <Field label={t('Private key')} htmlFor="vi-private" help={secretHint}>
+                  <textarea id="vi-private" className="mono" rows={5} value={d.ssh_key.private_key ?? ''} spellCheck={false}
+                    placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" onChange={e => setIn('ssh_key', 'private_key', e.target.value)} />
+                </Field>
+                {input('vi-public', t('Public key'), d.ssh_key.public_key, v => setIn('ssh_key', 'public_key', v), { mono: true, help: t('Worked out from the private key when left empty') })}
+              </>
+            )}
+          </Section>
+        )}
+        {d.type === 'api' && (
+          <Section title={t(typeOf('api').label)}>
+            {input('vi-endpoint', t('Endpoint'), d.api.endpoint, v => setIn('api', 'endpoint', v), { mono: true, placeholder: 'https://api.example.com/v1',
+              help: t('Agents with a grant can send requests here, under this address, without seeing the secret.') })}
+            <div className="form-row">
+              <Field label={t('Method')} htmlFor="vi-method">
+                <select id="vi-method" value={d.api.method ?? 'GET'} onChange={e => setIn('api', 'method', e.target.value)}>
+                  {['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].map(m => <option key={m}>{m}</option>)}
+                </select>
+              </Field>
+              {input('vi-header', t('Header'), d.api.header_name, v => setIn('api', 'header_name', v), { mono: true, placeholder: 'Authorization', help: t('Empty: Authorization: Bearer') })}
+            </div>
+            {input('vi-secret', t('Secret'), d.api.secret, v => setIn('api', 'secret', v), { type: 'password', mono: true, help: secretHint, auto: 'new-password' })}
+          </Section>
+        )}
+
+        <Section title={t('Custom fields')}>
+          {d.fields.map((f, i) => (
+            <div key={i} className="vault-custom-field">
+              <input value={f.name} placeholder={t('Name')} aria-label={t('Field name')} onChange={e => set('fields', d.fields.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+              <select value={f.type} aria-label={t('Field type')} onChange={e => set('fields', d.fields.map((x, j) => (j === i ? { ...x, type: e.target.value as CustomField['type'], value: '' } : x)))}>
+                <option value="text">{t('Text')}</option>
+                <option value="hidden">{t('Hidden')}</option>
+                <option value="boolean">{t('Yes or no')}</option>
+              </select>
+              {f.type === 'boolean'
+                ? (
+                  <select value={f.value ?? 'false'} aria-label={t('Value')} onChange={e => set('fields', d.fields.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))}>
+                    <option value="true">{t('Yes')}</option>
+                    <option value="false">{t('No')}</option>
+                  </select>
+                )
+                : (
+                  <input type={f.type === 'hidden' ? 'password' : 'text'} value={f.value ?? ''} aria-label={t('Value')}
+                    placeholder={f.type === 'hidden' && editing ? t('Unchanged') : ''} autoComplete="off"
+                    onChange={e => set('fields', d.fields.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
+                )}
+              <button type="button" className="icon-button" aria-label={t('Remove')} onClick={() => set('fields', d.fields.filter((_, j) => j !== i))}>
+                <Icon name="x" size="xs" />
+              </button>
+            </div>
+          ))}
+          <button type="button" className="button btn-sm" onClick={() => set('fields', [...d.fields, { name: '', type: 'text', value: '' }])}>
+            <Icon name="plus" size="xs" /><span>{t('Add field')}</span>
+          </button>
+        </Section>
+
+        <Field label={t('Notes')} htmlFor="vi-notes">
+          <textarea id="vi-notes" rows={4} value={d.notes} onChange={e => set('notes', e.target.value)} />
+        </Field>
+
+        <Section title={t('Where it lives')}>
+          <div className="form-row">
+            <Field label={t('Folder')} htmlFor="vi-folder" help={t('Your own; others file it their way.')}>
+              <select id="vi-folder" value={d.folder_id} onChange={e => set('folder_id', e.target.value)}>
+                <option value="">{t('No folder')}</option>
+                {folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+              </select>
+            </Field>
+            <Field label={t('Owner')}>
+              <div className="vault-collections-choice">
+                {(!editing || !shared) && (
+                  <label className="checkbox-row">
+                    <input type="radio" name="vi-owner" checked={d.collection_ids.length === 0} onChange={() => set('collection_ids', [])} />
+                    <span>{t('My vault, only for me')}</span>
+                  </label>
+                )}
+                {collections.map(c => (
+                  <label key={c.id} className="checkbox-row">
+                    <input type="checkbox" checked={d.collection_ids.includes(c.id)}
+                      onChange={e => set('collection_ids', e.target.checked ? [...d.collection_ids, c.id] : d.collection_ids.filter(x => x !== c.id))} />
+                    <span>{c.name}</span>
+                  </label>
+                ))}
+                {collections.length === 0 && <small className="muted-text">{t('No collection you may add to.')}</small>}
+              </div>
+            </Field>
+          </div>
+          <label className="checkbox-row">
+            <input type="checkbox" checked={d.favourite} onChange={e => set('favourite', e.target.checked)} />
+            <span>{t('Favourite')}</span>
+          </label>
+          <label className="checkbox-row">
+            <input type="checkbox" checked={d.reprompt} onChange={e => set('reprompt', e.target.checked)} />
+            <span>{t('Ask for my password every time its secrets are shown or copied')}</span>
+          </label>
+        </Section>
+        {problem && <p className="operation-error" role="alert">{problem}</p>}
+      </form>
+    </Modal>
+  )
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <fieldset className="vault-section">
+      <legend>{title}</legend>
+      {children}
+    </fieldset>
+  )
+}
+
+// GeneratorInline makes a password in the browser, beside the password field.
+function GeneratorInline({ onUse }: { onUse: (value: string) => void }) {
+  const { t } = useI18n()
+  const [o, setO] = useState<PasswordOptions>(defaultPasswordOptions)
+  const [out, setOut] = useState(() => generatePassword(defaultPasswordOptions))
+  const update = (next: PasswordOptions) => {
+    setO(next)
+    setOut(generatePassword(next))
+  }
+  const strength = out ? strengthOf(out.bits) : null
+  return (
+    <div className="vault-generator-inline">
+      <div className="vault-generated">
+        <span className="mono">{out?.value ?? t('These options cannot be met.')}</span>
+        <button type="button" className="icon-button" aria-label={t('Generate again')} title={t('Generate again')} onClick={() => setOut(generatePassword(o))}>
+          <Icon name="refresh-cw" size="xs" />
+        </button>
+      </div>
+      <PasswordOptionsForm o={o} onChange={update} />
+      <div className="vault-generated-foot">
+        {strength && <span className={'vault-strength tone-' + strength.tone}>{t(strength.label)} · {t('{bits} bits', { bits: out!.bits })}</span>}
+        <button type="button" className="button primary btn-sm" disabled={!out} onClick={() => out && onUse(out.value)}>{t('Use this password')}</button>
+      </div>
+    </div>
+  )
+}
+
+export function PasswordOptionsForm({ o, onChange }: { o: PasswordOptions; onChange: (o: PasswordOptions) => void }) {
+  const { t } = useI18n()
+  const toggle = (k: 'uppercase' | 'lowercase' | 'digits' | 'symbols' | 'avoid_ambiguous', label: string) => (
+    <label className="checkbox-row">
+      <input type="checkbox" checked={o[k]} onChange={e => onChange({ ...o, [k]: e.target.checked })} />
+      <span>{label}</span>
+    </label>
+  )
+  return (
+    <div className="vault-generator-options">
+      <label className="vault-length">
+        <span>{t('Length')} <strong>{o.length}</strong></span>
+        <input type="range" min={5} max={128} value={o.length} onChange={e => onChange({ ...o, length: Number(e.target.value) })} />
+      </label>
+      <div className="vault-generator-checks">
+        {toggle('uppercase', 'A–Z')}
+        {toggle('lowercase', 'a–z')}
+        {toggle('digits', '0–9')}
+        {toggle('symbols', '!@#$%^&*')}
+        {toggle('avoid_ambiguous', t('Avoid look-alike characters'))}
+      </div>
+      <div className="form-row">
+        <Field label={t('At least this many digits')} htmlFor="gen-min-digits">
+          <input id="gen-min-digits" type="number" min={0} max={20} value={o.min_digits} onChange={e => onChange({ ...o, min_digits: Number(e.target.value) })} />
+        </Field>
+        <Field label={t('At least this many symbols')} htmlFor="gen-min-symbols">
+          <input id="gen-min-symbols" type="number" min={0} max={20} value={o.min_symbols} onChange={e => onChange({ ...o, min_symbols: Number(e.target.value) })} />
+        </Field>
+      </div>
+    </div>
+  )
+}

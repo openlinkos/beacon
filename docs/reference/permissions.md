@@ -59,7 +59,7 @@ People's and agents' scopes cover the REST API, MCP and the SSH channel. Machine
 | `machines:write` | operator and above | Adding, changing and removing machines and connector keys, with access to all machines; deleting tokens within the caller's own access; pausing agents' access |
 | `config:write` | owner | Changing what Beacon monitors: the catalogue, target sets, modules, status pages |
 | `accounts:write` | owner account or standalone administration token | Managing people, within the roles the credential's own scopes cover, and everyone's agents |
-| `secrets:use` | owner; custom agents only | An agent's use of the vault: the items and collections granted to it ([Vault](#vault)) |
+| `secrets:use` | every agent's preset, whatever its owner's role; custom agents when chosen | An agent's use of the vault: the items and collections granted to it ([Vault](#vault)) |
 | `alerts:report` | standalone token or custom agent of an owner | Reporting execution for the deliveries assigned to this reporter in `agents[].reporter` |
 | `probe:write` | a machine's token, from `beacon enroll probe <location>` | Pushing results, fetching targets and settings; needs a subject, writes only as its own location |
 | `host:write` | a machine's token, from `beacon enroll host <name>` | Pushing host metrics; needs a subject, writes only as its own host |
@@ -134,4 +134,4 @@ Every person has a personal vault that only they can see, owners included. Share
 
 A person's permission on an item is the strongest of its collections. Revealing, TOTP codes and grants need a sign-in or the password entered again within 15 minutes; exporting and reprompt items need the password every time.
 
-An agent gets an item or a collection only by a grant, in `use` mode (send an API credential's request without seeing the secret) or `read` mode (read the secrets, giving a reason), until a time within 365 days. It needs `secrets:use`, which only an owner's agents hold, and never gets more than its owner: `use` works while the owner sees the item, `read` while the owner may see its secrets. The command line's `beacon vault` manages collections on the host and never reaches personal vaults ([The vault](../guide/vault.md)).
+An agent gets an item or a collection only by a grant, in `use` mode (send an API credential's request without seeing the secret) or `read` mode (read the secrets, giving a reason), until a time within 365 days. It needs `secrets:use`, which every preset gives whatever the owner's role (a custom agent must choose it), and never gets more than its owner: `use` works while the owner sees the item, `read` while the owner may see its secrets. The command line's `beacon vault` manages collections on the host and never reaches personal vaults ([The vault](../guide/vault.md)).

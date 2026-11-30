@@ -240,7 +240,7 @@ Account administration tools require an owner credential issued independently of
 
 ## Vault {#vault}
 
-An agent's tools for the [vault](../guide/vault.md). They need `secrets:use` (which only an owner's agents hold) and a grant on the item or its collection, given by someone who manages it; an agent never gets more than its owner can see. Every call is recorded.
+An agent's tools for the [vault](../guide/vault.md). They need `secrets:use` (every preset gives it, whatever the owner's role; a custom agent must choose it) and a grant on the item or its collection, given by someone who manages it; an agent never gets more than its owner can see. Every call is recorded.
 
 | Tool | Scope | What it does |
 | --- | --- | --- |

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-7cc8544f
+sourceHash: sha256-4dee7833
 ---
 
 # 运维控制台
@@ -72,6 +72,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 | `/workspace/sessions`、`/workspace/sessions/{id}` | 成员和 Agent 的 SSH 会话，含录像和命令记录（[见下](#the-sessions-page-and-its-replay)） |
 | `/workspace/people`、`/workspace/people/{username}` | 成员，以及待使用的邀请和重设密码链接；每个成员自己的页面：角色、Agent 和重设链接（[邀请你的团队](people.md)）。旧的 `/workspace/members` 地址会转到这里 |
 | `/workspace/groups`、`/workspace/groups/{name}` | 用户组及其成员（[见下](#groups)） |
+| `/workspace/vault`、`/workspace/vault/items/{id}` | 密码库条目：筛选、可快速复制的列表和打开的条目（[密码库](vault.md#in-the-console)）；旁边还有 `/workspace/vault/collections`、`/sends`、`/generator`、`/import`、`/export` 和 `/reports`。Send 链接在控制台之外的 `/send/{id}` 打开 |
 | `/workspace/agents`、`/workspace/agents/{name}` | Agent、各自的权限（只读、值班、操作员或自定义权限）、登录方式、能到哪些机器；Agent 的令牌、OAuth 登录和 SSH 密钥 |
 | `/workspace/tokens` | 服务令牌（发送告警、读取指标、上报变更），在中心上用 `beacon token` 创建和吊销；以及不属于任何 Agent 的令牌，每个都应转为某个成员的 Agent。检测点和心跳的上报令牌在它们自己的页面里 |
 | `/workspace/mcp`、`/workspace/api` | 怎么连接 Claude Code、Codex 和其他 MCP 客户端（每个都以你的一个 Agent 登录）、按区域分组的工具及某个工具为什么对你不可用；REST API 和它的 OpenAPI 文档 |
