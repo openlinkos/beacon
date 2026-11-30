@@ -308,11 +308,10 @@ function Editor({ page, version, onSaved }: { page: Page; version: number; onSav
           </section>
         ))}
         <button type="button" className="button btn-sm" onClick={() => commitGroups([...groups.filter(g => plain(g.title) !== ''), { title: t('New group'), components: [] }, ...groups.filter(g => plain(g.title) === '')])}>
-          <Icon name="plus" size="xs" /><span>{t('Add group')}</span>
+          <Icon name="plus" size="xs" /><span>{t('Add a group of components')}</span>
         </button>
 
         <footer className="sp-foot">
-          <Check label={t('Show certificate expiry')} checked={!!p.show_cert_expiry} onChange={v => set('show_cert_expiry', v || undefined)} />
           <TextInput label={t('Footer')} multiline value={p.footer} onChange={v => set('footer', v)} />
           <Inline label={t('Custom domain')}>
             <input value={p.host ?? ''} placeholder="status.example.com" onChange={e => set('host', e.target.value || undefined)} />
