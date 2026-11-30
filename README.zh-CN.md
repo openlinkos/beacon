@@ -2,7 +2,7 @@
   <img alt="Beacon · 烽火" src="https://openlinkos.com/brand/beacon/github/readme.svg" height="56">
 </h1>
 
-**人和 AI Agent 共用的自托管运维基础设施。**
+**监控告警、跳板机和密码库合在一个自托管服务里，给人和受人委托的 AI Agent 一起用。**
 
 [![CI](https://github.com/openlinkos/beacon/actions/workflows/ci.yml/badge.svg)](https://github.com/openlinkos/beacon/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/openlinkos/beacon?include_prereleases&sort=semver)](https://github.com/openlinkos/beacon/releases)
@@ -10,41 +10,44 @@
 
 [English](README.md) | 简体中文 · 文档：[beacon.openlinkos.com/zh/](https://beacon.openlinkos.com/zh/)
 
-Beacon 从多个地方同时检测你的网站和服务，走的是用户访问时的那条路，并说清每次检测失败的原因：解析、连接、TLS、超时还是状态码。服务出问题时，它叫醒你的 AI Agent（Claude Code、Codex，或任何会用 MCP 或 HTTP 的 Agent），一次调用就把证据交给它：每个检测点看到了什么、故障前刚改过什么、已经有谁做过什么。Agent 经 Beacon 用自己的 `ssh` 登上服务器，或者用 Beacon 提供的执行命令、改文件的工具，把能修的修好，让各检测点立刻重测，再在告警上留一条备注。机器凭据由 Beacon 保管，经 Beacon 建立的 SSH 会话可以在浏览器中回放。用户看状态页；值班的人在飞书里收到卡片，没人响应时手机会响。
+Beacon 是共用一套身份、一份记录的三个产品：
 
-人可以在同一个控制台接手告警、接入服务、安排维护、修改系统设置并管理 Agent 权限，也能直接在浏览器 Web SSH 终端或本地终端连接机器，每次会话都记在自己的账号下并完整录像。内置的[密码库](docs/zh/guide/vault.md)把团队的登录信息、备忘、银行卡、身份信息、SSH 密钥和 API 凭据存放在个人密码库和共享集合中，支持与 Bitwarden 兼容的导入导出；Agent 可以在请求中使用 API 凭据，而自始至终看不到它。
+- **监控告警**，以 [Uptime Kuma](https://github.com/louislam/uptime-kuma) 为标准：常见的监控类型都有，从多个地方同时检测，有心跳条、可用率和响应时间历史、通知渠道、状态页和维护窗口。
+- **管理机器的跳板机**，以 [JumpServer](https://github.com/jumpserver/jumpserver) 为标准：机器分组、授权规则、带多标签和文件管理的网页终端、可实时查看和强制断开的在线会话、命令记录、文件传输和批量作业，每次会话都录像。
+- **密码库**，以 [Vaultwarden](https://github.com/dani-garcia/vaultwarden) 为标准：登录、银行卡、身份、笔记、SSH 密钥和 API 凭据放在个人密码库和共享集合里，有 TOTP 验证码、生成器、Send 链接、导入导出和安全报告。
 
-> **状态：早期（0.3，预发布版）。** 检测、告警路由、飞书卡片和手机升级、带录像的 SSH 通道、唤醒 Agent、证据、按需重测、控制台和公开状态页都已打通，做它的人自己的服务器就由它管着。1.0 之前，小版本之间配置可能变化，[更新日志](CHANGELOG.md)会写清楚怎么改。
+用惯了其中任何一个的人，日常用到的东西在这里一样不少；另外还有它们都没有的：**AI Agent 是一等用户**。故障发生时，Beacon 叫醒你的 Agent（Claude Code、Codex，或任何会用 MCP 或 HTTP 的 Agent），一次调用交给它全部证据；Agent 经 Beacon 用自己的 `ssh` 或 Beacon 的工具上机器，从不拿到任何密钥；它能在请求里用密码库里的密钥却看不到；它做的每件事，人都看得到、能回放、能叫停。Agent 能做的从不超过它所代表的那个人。
 
-## 为什么
+> **状态：早期（0.3，预发布版）。** 做它的人自己的服务器就由它管着。1.0 之前，小版本之间配置可能变化，[更新日志](CHANGELOG.md)会写清楚怎么改。
 
-AI 编程 Agent 已经很会做运维活：读日志、找出配置里错的那一行、重启该重启的服务。让人不敢放手的，是活儿以外的那些事：
+## 监控告警
 
-- **Agent 不知道出事了**。监控工具给人发告警、画面板。Agent 要等有人把告警贴进对话框才知道出了事，还得去猜检测点看到了什么。
-- **要碰服务器，就得给它你的密钥**。通常的做法是把 SSH 私钥或 root 密码交给 Agent。从此它能从任何地方进这些密钥能开的每一台机器，执行了什么没有任何记录。
-- **事后说不清发生了什么**。Agent 的命令在一个没人看的终端里滚过去了。想复盘只能问 Agent，而它在会话之间什么都不记得。
+- **常见的监控类型都有**：HTTP(s)（状态码、关键字、JSON 查询）、TCP 端口、Ping、DNS 记录、Push（心跳）、证书和域名到期、容器镜像仓库和 Git，以及监控项分组。每项有自己的检测间隔、重试次数、重试间隔、提醒、标签、通知渠道、暂停和反转。
+- **从用户所在的地方检测。** 不到 20 MB 的检测程序装在任何小机器上，从它所在的位置检测，并说清失败原因：解析、连接、TLS、超时、状态码、关键字。多个检测点一致才算故障，一个检测点网络不好不会吵醒任何人。
+- **Uptime Kuma 式的控制台**：左边是带心跳条和 24 小时可用率的监控项列表，右边是选中项的响应时间、24 小时、30 天和一年的可用率、按检测点分线的响应时间图、各检测点的状态和事件；所有类型一张表单；可以克隆、批量暂停和恢复。
+- **通知渠道**：webhook（带签名）、Slack、Discord、Telegram、Microsoft Teams、邮件、飞书、钉钉、企业微信、Pushover、Bark、ntfy、Gotify 和 Matrix，每个都有**测试**按钮，发送队列重启不丢；飞书卡片可以认领和静默，没人响应时升级到手机。
+- **状态页、维护和徽章**：公开状态页就地编辑，有分组、logo、置顶公告和 90 天历史；维护可以一次性、每周、每月或按 cron 安排，支持任意时区；状态、可用率、响应时间和证书的 SVG 徽章。
 
-人和 Agent 共用同一套运维能力：
+## 管理机器的跳板机
 
-- **从用户所在的地方检测**。一个不到 20 MB 的检测程序，装在任何小机器上，检测 HTTP、TLS、TCP、镜像仓库、Git 和域名到期，并记下每次失败的原因。只有多个检测点都说坏了才算故障，单个检测点网络不好不会吵醒任何人。
-- **叫醒 Agent 时证据一并给齐**。签名的 webhook 或 GitHub workflow 叫醒你指定的 Agent。一次 `get_alert` 调用返回每个检测点的结果、同一故障域里的其他告警、故障前刚做的部署，以及人和 Agent 已经做过的事。
-- **上服务器不用交出密钥**。Agent 经 Beacon 用自己的 `ssh`、`scp`、`rsync`，或者用 MCP 工具。每次连接 Beacon 签一张五分钟有效的证书，服务器只信任 Beacon。可以单独吊销一个 Agent，也可以一个开关停下所有 Agent。
-- **复查处置过程**。SSH 会话可在浏览器中回放。受支持的 Shell 集成会标记交互会话中的命令和退出码。告警保留处理备注、已启用的执行回报和恢复检查。
-- **修好要再测一遍**。修完 Agent 让所有检测点立刻重测（`probe_now`），一分钟内看到各自的结果。
-- **人一直在场**。给用户看的公开状态页，给团队用的控制台，能在飞书卡片上直接认领和静默的告警，没人响应时经 Pushover 升级到手机。
-- **小，而且是你自己的**。一个 Go 服务、一个检测程序，跑在 VictoriaMetrics 上；2 核 4 GB 的机器绰绰有余。Apache-2.0 许可。Beacon 不调用任何模型，也不需要任何云账号。
+- **机器按分组树组织**，带标签，每台可有多个登录账号，NAT 后面的机器也行：用普通的 `ssh -R` 连出来。机器只信任 Beacon 签的五分钟证书，谁都不用交出密码或密钥。
+- **授权规则**：面向人、用户组和 Agent，按名字、分组或标签选机器，规定账号、动作（Shell、执行命令、上传、下载、端口转发）和有效期；核心机器只能点名。**命令规则**拦截或标记命令。
+- **网页终端**（xterm.js）：左边是机器树，右边多标签，还有基于 SFTP 的文件管理；也可以用自己的 `ssh`、`scp`、`sftp`、`rsync` 和 `ssh -L`，不指定机器时给出机器菜单。
+- **审计**：在线会话可实时查看和强制断开，录像可回放，每条命令和退出码、每次文件传输、登录日志和审计日志都有记录。**作业**一次在多台机器上执行命令。
 
-## 功能
+## 密码库
 
-- **MCP 服务器**（`/mcp`）提供 [Agent 日常用到的工具](docs/zh/reference/mcp.md)：告警及其证据、按需重测、监控项与维护、机器（执行命令，读、写、改、搜文件）、会话和团队凭据，每个工具的 `_meta` 写明对应的 REST 接口和作用域，另有两个提示词（`triage_alert`、`verify_recovery`）。Claude Code 和 Codex 通过浏览器用 MCP 的 OAuth 2.1 登录。管理类操作（成员、Agent、令牌、设置）由控制台和 REST API 提供。
-- **SSH 通道**（17002 端口）：`ssh`、`scp`、`sftp`、`rsync` 和 `ssh -L` 到任何登记过的机器，用户名就是机器名；NAT 后面的机器用普通的 `ssh -R` 自己连出来。
-- **检测程序**（`beacon-probe`）：和 Blackbox Exporter 兼容的检测并给出失败原因，主机指标和心跳，断网时先存进磁盘队列；检测目标和模块由中心下发，改检测内容不用重新部署。
-- **告警路由**，不需要 Alertmanager：分组、抑制、静默和死信开关都在服务里；vmalert 像发给 Alertmanager 一样把告警发给 Beacon。
-- **飞书卡片**原地更新：什么坏了、从什么时候、哪些检测点失败及原因、Agent 的备注；卡片上的按钮可以认领和静默；没人响应时升级到飞书加急和 Pushover 紧急通知。
-- **唤醒 Agent**：新告警组触发签名 webhook 或 GitHub workflow；还有 `beacon-oncall`，一个小的接收程序，验证 webhook 后启动你指定的 Agent 程序（附 Claude Code 和 Codex 的包装脚本）。
-- **公开状态页**由 Beacon 自己提供：组件来自检测目标，90 天历史，事件来自告警，维护窗口，JSON、Atom 订阅和徽章。
-- **控制台**（`/workspace/`、`/console`）：每类要管理的东西一个页面——告警、故障记录、静默、监控项、检测点、状态页、计划维护；机器（含网页终端）和会话；成员、Agent、令牌、SSH 密钥和凭据；MCP 和 API；审计日志、变更记录和设置——中英文随时切换。站点根路径对外公开。
-- **零本地配置文件**：运行参数、通知密钥、SSH 通道密钥、检测点、检测目标、模块和状态页全部存储在 Beacon 数据库中，通过控制台、REST API、MCP 或命令行在线修改并热重载生效。
+- **六类条目**，带自定义字段、密码历史、收藏、文件夹和回收站；**TOTP 验证码**带倒计时；**生成器**生成密码和密码短语。
+- **共享集合**面向人和用户组，分只看、看不到密码、编辑和管理四种权限；Agent 获得“使用”或“读取”授权，使用 API 凭据时看不到它。
+- **Send** 链接在浏览器里加密；从 Bitwarden、1Password、浏览器和 KeePass **导入**，按 Bitwarden 格式**导出**；**安全报告**列出弱密码、重复密码、不安全的网址和很久没换的密码。
+
+## 给 Agent 用
+
+- **MCP 服务**在 `/mcp`，[28 个工具](docs/zh/reference/mcp.md)按 Agent 本来就会做的事命名：列出和查看告警、认领、备注、静默、立即检测；列出、查看和保存监控项、安排维护；列出机器、执行命令（可以多台、可以放到后台）、读写改和搜索文件；列出和查看会话；列出、使用和读取密钥。Claude Code 和 Codex 用 MCP 的 OAuth 2.1 在浏览器里登录。
+- **一套 REST API** 在 `/api/v1`（[OpenAPI](internal/api/openapi.yaml)），覆盖所有功能，控制台自己也用它。
+- **带着证据叫醒**：新告警通过带签名的 webhook 和 GitHub workflow 触发，`beacon-oncall` 这个小程序负责启动你指定的 Agent 程序。`get_alert` 返回每个检测点的结果、故障前的变更，以及人和 Agent 已经做过的事；`probe_now` 让所有检测点在一分钟内复查修复结果。
+
+**小，而且是你自己的。** 一个 Go 服务加一个检测程序，跑在 VictoriaMetrics 上；2 核 4 GB 的机器绰绰有余。所有设置和密钥都加密存在 Beacon 的数据库里；登录支持两步验证。Apache-2.0。Beacon 不调用任何模型，也不需要云账号。
 
 ## 支持哪些 Agent
 
@@ -95,8 +98,9 @@ claude mcp add --transport http --scope user beacon https://status.example.com/m
 - [装在服务器上](docs/zh/self-hosting/install.md)：从一台空机器到第一个检测点、第一台机器、第一个 Agent 和第一次演练
 - [成员和 Agent](docs/zh/guide/people.md)：账号和角色、Claude Code 和 Codex 通过浏览器接入、无界面 Agent 和它的令牌
 - [让 Agent 值班](docs/zh/guide/on-call.md)：叫醒 Agent、证据、备注、时间线、按需重测、`beacon-oncall`
-- [SSH 通道](docs/zh/guide/machines.md)：Agent 不拿密钥怎么上机器、录像、NAT 后面的机器
-- [目录、检测目标和模块](docs/zh/guide/monitoring.md)：检测什么、从哪里检测、怎么配置
+- [监控一个服务](docs/zh/guide/monitoring.md)：监控项及其类型、检测点、通知渠道、维护和徽章
+- [机器和访问](docs/zh/guide/machines.md)：接入机器、授权规则和命令规则、终端、会话、记录和作业、NAT 后面的机器
+- [密码库](docs/zh/guide/vault.md)：条目、集合、与人和 Agent 共享、Send、导入导出和安全报告
 - [状态页](docs/zh/guide/status-pages.md#create-a-public-page)：预览和发布用户可见的服务，以及相关事件、维护公告和徽章
 - [控制台](docs/zh/guide/console.md)：人看到什么，以及卡片打开的链接
 - [飞书](docs/zh/integrations/feishu.md)：应用、卡片、群机器人
@@ -107,19 +111,18 @@ claude mcp add --transport http --scope user beacon https://status.example.com/m
 ## 工作原理
 
 ```
-beacon-probe（各检测点）──结果──▶ 网关 ──▶ VictoriaMetrics ◀── vmalert（规则）
-CI、Flux ──变更事件──▶ 网关                                        │ 告警
-                                                                   ▼
-人 ◀── 飞书卡片、手机、状态页 ◀── beacon（路由、桥）──▶ Agent 的 webhook
-Agent ──▶ MCP 和 REST（证据、备注、probe_now）──▶ beacon
-Agent ──▶ ssh、scp、rsync（17002 端口）──▶ SSH 通道 ──▶ 你的服务器（五分钟证书，每次会话都录像）
+beacon-probe（各检测点）──结果──▶ 网关 ──▶ Beacon 判断监控项 ──▶ 告警
+                                      └──▶ VictoriaMetrics ◀── vmalert（主机规则）──▶ 告警
+人 ◀── 控制台、通知渠道、手机、状态页 ◀── beacon（路由、桥）──▶ Agent 的 webhook
+人、Agent ──▶ 控制台、REST /api/v1、MCP /mcp ──▶ beacon（监控项、机器、密码库、审计）
+人、Agent ──▶ 网页终端、ssh、scp、sftp、rsync（17002 端口）──▶ 跳板机 ──▶ 机器（五分钟证书，每次会话都录像）
 ```
 
-一个服务 `beacon` 包括给机器用的网关、告警路由、通往人和 Agent 的桥、API 和 MCP、控制台和状态页，以及 SSH 通道；状态存在一个 SQLite 数据库里，会话录像放在旁边。指标和规则交给 VictoriaMetrics 和 vmalert。各部分见[架构](docs/zh/about/architecture.md)。
+一个服务 `beacon` 包括给检测点和机器用的网关、判断监控项的部分、告警路由、通往人和 Agent 的桥、密码库、API 和 MCP、控制台和状态页，以及跳板机；状态存在一个 SQLite 数据库里，会话录像放在旁边。指标和规则交给 VictoriaMetrics 和 vmalert。各部分见[架构](docs/zh/about/architecture.md)。
 
 ## 安全
 
-Agent 从不接触机器密码和主机私钥：SSH 通道每次连接签一张短期证书，机器只信任它的 CA。人用 Beacon 自带的账号登录，密码只存 argon2id 哈希，不接外部登录。Agent 代表某个人行事，能做的事绝不超出这个人的角色，每次请求都重新核对。令牌只存 SHA-256 哈希，有作用域、会过期；每个检测点和主机只能以自己的身份写入。Agent 做的每件事都记入审计并回显到告警群。系统密钥与托管凭据由 `master.key` 静态加密保存，从不写进日志。漏洞报告方式见 [SECURITY.md](SECURITY.md)。
+Agent 从不接触机器密码和主机私钥：SSH 通道每次连接签一张短期证书，机器只信任它的 CA。人用 Beacon 自带的账号登录，密码只存 argon2id 哈希，支持所有者可以强制开启的两步验证；每次登录都有记录。Agent 代表某个人行事，能做的事绝不超出这个人的角色，每次请求都重新核对。令牌只存 SHA-256 哈希，有作用域、会过期；每个检测点和主机只能以自己的身份写入。Agent 做的每件事都记入审计并回显到告警群。系统密钥和密码库条目由 `master.key` 静态加密保存，从不写进日志；每次查看都先记录，Send 链接在浏览器里加密。漏洞报告方式见 [SECURITY.md](SECURITY.md)。
 
 ## 参与贡献
 
