@@ -2653,10 +2653,14 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [language, entries]
+                required: [language, entries, languages]
                 properties:
                   language: {type: string, enum: [en, zh]}
                   entries: {type: object, additionalProperties: {type: string}}
+                  languages:
+                    type: array
+                    description: The languages Beacon speaks, each named in itself, as a menu of languages shows them
+                    items: {type: object, properties: {code: {type: string}, name: {type: string}}}
         "304": {description: Unchanged since the ETag the client sent}
   /token:
     get:

@@ -175,12 +175,13 @@ func verbs(f string) (map[int]byte, error) {
 }
 
 // The console's own text (frontend/src): English passed as a literal to t(), t('Add group') or
-// t('Delete {name}?', {name}), looked up in this catalogue (GET /api/v1/i18n). Placeholders are {name},
-// not Go's verbs, and the translation has the same ones. The text is a quoted literal or a template
-// literal without interpolation, so that this test can read it; a literal that is a key of the older
-// pages' label map (internal/web/workspace_i18n.go) is not text, and is left to that map.
+// t('Delete {name}?', {name}), or marked in data with msg('Groups'), looked up in this catalogue (GET
+// /api/v1/i18n; frontend/src/lib/i18n.tsx). Placeholders are {name}, not Go's verbs, and the translation
+// has the same ones. The text is a quoted literal or a template literal without interpolation, so that
+// this test can read it; comment lines are skipped, and a literal that is a key of the older pages'
+// label map (internal/web/workspace_i18n.go) is not text, and is left to that map.
 var (
-	frontendCall = regexp.MustCompile("(?:^|[^A-Za-z0-9_$])t\\(\\s*(?:'((?:[^'\\\\\\n]|\\\\.)*)'|\"((?:[^\"\\\\\\n]|\\\\.)*)\"|`([^`\\\\]*)`)")
+	frontendCall = regexp.MustCompile("(?:^|[^A-Za-z0-9_$])(?:t|msg)\\(\\s*(?:'((?:[^'\\\\\\n]|\\\\.)*)'|\"((?:[^\"\\\\\\n]|\\\\.)*)\"|`([^`\\\\]*)`)")
 	legacyLabel  = regexp.MustCompile(`"([A-Za-z0-9]+)":\s+s\.`)
 	placeholder  = regexp.MustCompile(`\{([A-Za-z0-9_]+)\}`)
 	jsEscape     = strings.NewReplacer(`\'`, "'", `\"`, `"`, "\\`", "`", `\\`, `\`, `\n`, "\n")
@@ -206,6 +207,9 @@ func frontendTexts(t *testing.T) map[string][]string {
 			return err
 		}
 		for i, line := range strings.Split(string(b), "\n") {
+			if l := strings.TrimSpace(line); strings.HasPrefix(l, "//") || strings.HasPrefix(l, "*") || strings.HasPrefix(l, "/*") {
+				continue // a comment: examples are not text
+			}
 			for _, m := range frontendCall.FindAllStringSubmatch(line, -1) {
 				text := jsEscape.Replace(m[1] + m[2])
 				if m[3] != "" {
