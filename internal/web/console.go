@@ -131,6 +131,7 @@ func (s *Server) registerConsole(mux *http.ServeMux) {
 	at("POST", "/sign-out", s.action("", s.signOut))
 	s.registerWorkspaceAPI(at)
 	s.registerAccounts(at)
+	s.registerMovedPages(mux)
 	s.registerCredentials(at)
 	alertShares := s.shareLinksForm("alerts", "alert")
 	sessionShares := s.shareLinksForm("sessions", "session")
@@ -200,20 +201,50 @@ func (s *Server) registerConsole(mux *http.ServeMux) {
 	at("GET", "/maintenance/new", s.console("maintenance:write", s.maintenanceForm))
 	at("POST", "/maintenance", s.action("maintenance:write", s.planMaintenance))
 	at("POST", "/maintenance/{id}/end", s.action("maintenance:write", s.endMaintenance))
-	at("GET", "/tokens", s.console("", s.tokens))
-	at("POST", "/tokens/{name}/revoke", s.action("machines:write", s.revoke))
-	at("POST", "/tokens/{name}/claim", s.action("accounts:write", s.claim))
 	at("GET", "/config", s.console("status:read|config:write", s.configPage))
 	at("GET", "/config/history/{version}", s.console("status:read|config:write", s.versionPage))
 	at("POST", "/config/history/{version}/revert", s.action("config:write", s.revert))
-	s.registerAgents(at)
 	at("GET", "/hooks", s.console("", s.hooks))
-	at("GET", "/audit", s.console("", s.audit))
 	at("GET", "/changes", s.console("", s.changes))
 	if s.OAuth != nil {
 		mux.HandleFunc("GET /oauth/authorize", s.authorize)
 		mux.HandleFunc("POST /oauth/authorize", s.consent)
 	}
+}
+
+// registerMovedPages sends the old pages of people, agents, tokens, one's account and the audit log on to
+// the console's (/workspace), keeping an agent's name. An incident's related audit entries
+// (/console/audit?outcome=ID) stay where the incident history links them.
+func (s *Server) registerMovedPages(mux *http.ServeMux) {
+	moved := func(to func(*http.Request) string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			headers(w)
+			next := to(r)
+			if r.URL.RawQuery != "" {
+				next += "?" + r.URL.RawQuery
+			}
+			redirectLocal(w, next, http.StatusMovedPermanently)
+		}
+	}
+	fixed := func(to string) http.HandlerFunc { return moved(func(*http.Request) string { return to }) }
+	mux.HandleFunc("GET "+consolePath("/people"), fixed("/workspace/members"))
+	mux.HandleFunc("GET "+consolePath("/tokens"), fixed("/workspace/tokens"))
+	mux.HandleFunc("GET "+consolePath("/account"), fixed("/workspace/account"))
+	mux.HandleFunc("GET "+consolePath("/agents"), fixed("/workspace/agents"))
+	mux.HandleFunc("GET "+consolePath("/agents/{name}"), moved(func(r *http.Request) string {
+		return "/workspace/agents/" + url.PathEscape(r.PathValue("name"))
+	}))
+	toAudit := fixed("/workspace/audit")
+	related := s.console("", func(w http.ResponseWriter, r *http.Request, v *viewer) {
+		s.outcomeAudit(w, r, v, r.URL.Query().Get("outcome"))
+	})
+	mux.HandleFunc("GET "+consolePath("/audit"), func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("outcome") != "" {
+			related(w, r)
+			return
+		}
+		toAudit(w, r)
+	})
 }
 
 // toOverview sends /console/ to /console, where the overview is.

@@ -138,9 +138,14 @@ func TestConsoleTeamCredentialWorkflow(t *testing.T) {
 	if a := user.do(http.MethodPost, apiPath, nil); a.code != http.StatusForbidden {
 		t.Fatalf("agent kept access after revocation: %d", a.code)
 	}
-	a = owner.get("/console/audit?q=" + id)
-	if a.code != http.StatusOK || !strings.Contains(a.body, "alice / duty-agent") || !strings.Contains(a.body, "credential.use") ||
-		!strings.Contains(a.body, "credential.revoke") || strings.Contains(a.body, fixtureTeamToken) {
-		t.Fatalf("audit missing safe provenance: %d", a.code)
+	var trail strings.Builder
+	for _, entry := range e.st.AuditLog(1000) {
+		if entry.Target == id {
+			trail.WriteString(entry.Actor + " " + entry.Action + " " + entry.Detail + "\n")
+		}
+	}
+	if got := trail.String(); !strings.Contains(got, "alice / duty-agent") || !strings.Contains(got, "credential.use") ||
+		!strings.Contains(got, "credential.revoke") || strings.Contains(got, fixtureTeamToken) {
+		t.Fatalf("audit missing safe provenance: %s", got)
 	}
 }
