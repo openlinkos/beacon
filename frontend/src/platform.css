@@ -158,3 +158,22 @@
   justify-content: center;
   padding: 12px 0;
 }
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent, #2563eb);
+  font: inherit;
+  cursor: pointer;
+  text-align: start;
+}
+.link-button:hover { text-decoration: underline; }
+.cell-clip {
+  display: inline-block;
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.pre-wrap { white-space: pre-wrap; word-break: break-word; }
