@@ -47,35 +47,40 @@ Lists show the newest first, 50 to a page. Every filter is a link, so every view
 
 Use the **Overview** to check what needs attention. Each page in the sidebar manages one kind of thing and is named after it; what a thing can do is on its own page (the browser terminal is part of a machine, an agent's tokens are part of the agent). The sidebar groups the pages:
 
-- **Monitoring**: **Monitors** (HTTP checks, heartbeats and expiring resources), **Alerts**, **Incident history**, **Silences**, **Status pages**, **Maintenance** and **Probe locations**.
-- **Machines**: **Machines** and **Sessions**.
-- **Vault**: for owners, **Credentials**.
-- **Administration**: **People**, **Groups**, **Agents**, **Tokens**, **Audit log**, **Changes**, **Settings**, and **MCP** and **API**, how agents and programs reach Beacon.
+- **Monitoring**: **Monitors**, **Alerts** (with silences and resolved alerts as views), **Status pages**, **Maintenance**, **Probe locations** and **Notification channels**.
+- **Machines**: **Machines**, **Terminal**, **Jobs**, **Access rules** and **Command rules**.
+- **Vault**: **Items**, **Collections**, **Send**, **Tools** (the generator, import and export) and **Reports**.
+- **Audit**: **Sessions**, **Command records**, **File transfers**, **Sign-ins**, the **Audit log** and **Changes**.
+- **Administration**: **People**, **Groups**, **Agents**, **Tokens**, **Settings**, and **MCP** and **API**, how agents and programs reach Beacon.
+
+Groups fold away; the one holding the current page stays open.
 
 Your own profile, password and SSH keys are under **My account**, from your name at the foot of the sidebar. The house icon beside it, the footer and the sign-in page link to the public site: the first published status page, or Beacon's home page (**Beacon home**) until one is published.
 
 | Page | What it shows |
 | --- | --- |
 | `/workspace/` (`/console`) | Overview: firing alerts, monitors up, down, paused and in maintenance, reporting probe locations, online machines, what needs attention, planned maintenance, expiring resources and recent sessions ([below](#the-overview)) |
-| `/workspace/alerts`, `/workspace/alerts/{id}` | Alert groups with one filter row (firing, unacknowledged, silenced); resolved ones are incidents, in **Incident history**. Owners start the alert drill here (**Start a drill**, after a confirmation). Each alert's page ([below](#the-alerts-page)) handles acknowledgement, handover notes, silences, on-demand probing and share links, and links to its incident record once it resolves |
-| `/workspace/incidents`, `/workspace/incidents/{id}` | Resolved incidents and their outcomes |
-| `/workspace/silences` | Active and pending silences. **New silence** silences a service or an alert name for up to 24 hours, with a reason; an alert is also silenced from its own page |
-| `/workspace/monitors`, `/workspace/monitors/{id}` | Monitors of every type with their state, latest checks, uptime, response times, locations and events; add, edit, clone, pause, resume and remove them ([below](#monitors-and-status-pages)) |
-| `/workspace/locations` | Probe locations, whether each is reporting, and their reporting tokens (issue and rotate) |
+| `/workspace/alerts`, `/workspace/alerts/{id}` | Alerts in views: firing, unacknowledged, silenced and resolved (`?view=`), with silences managed here; each alert's page ([below](#the-alerts-page)) handles acknowledgement, notes, silences, probing on demand and share links. `/workspace/incidents` and `/workspace/silences` lead here |
+| `/workspace/monitors`, `/workspace/monitors/{id}`, `/workspace/monitors/new` | Monitors of every type with their state, heartbeats, uptime, response times, locations and events; add, edit, clone, pause, resume and remove them ([below](#monitors-and-status-pages)) |
 | `/workspace/status-pages`, `/workspace/status-pages/{name}` | Public status pages, edited in place ([below](#monitors-and-status-pages)) |
 | `/workspace/maintenance` | Maintenance: once, until ended, weekly, monthly or by cron |
+| `/workspace/locations` | Probe locations, whether each is reporting, and their reporting tokens (issue and rotate) |
 | `/workspace/notifications` | Notification channels, each with its provider's settings and **Test** |
-| `/workspace/machines`, `/workspace/machines/{name}`, `/workspace/machines/{name}/terminal` | Enrolled machines and machines behind NAT, SSH checks, the browser terminal (with its text size and find), sessions, recent commands and settings history ([below](#machine-settings-history)), and the switch that pauses agents' access |
-| `/workspace/sessions`, `/workspace/sessions/{id}` | People's and agents' SSH sessions with their recording and command transcript ([below](#the-sessions-page-and-its-replay)) |
-| `/workspace/people`, `/workspace/people/{username}` | People and pending invitation and reset links; a person's own page with their role, agents and reset links ([Invite your team](people.md)). Older `/workspace/members` addresses lead here |
+| `/workspace/machines`, `/workspace/machines/{name}` | Machines in their tree of groups, with labels, accounts, connection and last session; a machine's drawer with who can reach it, its SSH check, connector and settings history ([Machines and access](machines.md)) |
+| `/workspace/terminal` | The web terminal: your machines in a tree, a tab per session, the account to use, and a file manager over SFTP (`?machine=` opens one) |
+| `/workspace/jobs`, `/workspace/jobs/{id}` | A command run on several machines at once, with each machine's output and exit code |
+| `/workspace/access-rules`, `/workspace/command-rules` | Who may reach which machines, as which account and for what; the commands that are blocked or flagged |
+| `/workspace/sessions`, `/workspace/sessions/{id}`, `/workspace/sessions/{id}/live` | People's and agents' SSH sessions: live ones to watch or end, ended ones to replay with their commands and file transfers ([below](#the-sessions-page-and-its-replay)) |
+| `/workspace/commands`, `/workspace/file-transfers` | Every command run through Beacon with who, where and its exit code; every file uploaded or downloaded |
+| `/workspace/vault`, `/workspace/vault/items/{id}` | The vault's items: filters, the list with quick copy and the open item ([The vault](vault.md#in-the-console)); `/workspace/vault/collections`, `/sends`, `/tools/generator`, `/tools/import`, `/tools/export` and `/reports` are its other pages |
+| `/workspace/people`, `/workspace/people/{username}` | People and pending invitation and reset links; a person's drawer with their role, two-factor, sessions, agents and reset links ([Invite your team](people.md)). Older `/workspace/members` addresses lead here |
 | `/workspace/groups`, `/workspace/groups/{name}` | User groups and their members ([below](#groups)) |
-| `/workspace/vault`, `/workspace/vault/items/{id}` | The vault's items: filters, the list with quick copy and the open item ([The vault](vault.md#in-the-console)); `/workspace/vault/collections`, `/sends`, `/generator`, `/import`, `/export` and `/reports` beside it. A Send's link opens at `/send/{id}`, outside the console |
 | `/workspace/agents`, `/workspace/agents/{name}` | Agents, their permissions (read-only, on-call, operator or custom access), how they sign in and which machines they reach; an agent's tokens, OAuth sign-ins and SSH keys |
-| `/workspace/tokens` | Service tokens (alert senders, metrics readers, change senders), made and revoked with `beacon token` on the centre, and tokens without an agent, each to convert to an agent of a person. Probe locations' and heartbeats' reporting tokens are on their own pages |
-| `/workspace/mcp`, `/workspace/api` | How to connect Claude Code, Codex and other MCP clients (each signs in as one of your agents), the tools by area with why one is not available to you, and the REST API with its OpenAPI document |
-| `/workspace/audit`, `/workspace/changes` | The hash-chained audit log; deploy change events and configuration versions with diff and undo |
-| `/workspace/settings` | Database-backed settings in sections: general, security, alerting (routing, escalation and the providers that page people), SSH and storage |
-| `/workspace/account` | Your profile, password and SSH keys (`/workspace/ssh-keys` opens them) |
+| `/workspace/tokens` | Service tokens (alert senders, metrics readers, change senders), made and revoked with `beacon token` on the centre, and tokens without an agent, each to convert to an agent of a person |
+| `/workspace/sign-ins`, `/workspace/audit`, `/workspace/changes` | Every sign-in to the console, OAuth and SSH, accepted or refused; the hash-chained audit log; deploy change events and configuration versions with diff and undo |
+| `/workspace/settings` | Settings in sections: general, security (two-factor, session lifetime), alerting (routing, escalation and the providers that page people), SSH and storage |
+| `/workspace/mcp`, `/workspace/api` | How to connect Claude Code, Codex and other MCP clients (each signs in as one of your agents), the tools, and the REST API with its OpenAPI description |
+| `/workspace/account` | Your profile, password, two-factor sign-in, sign-in sessions and SSH keys |
 | `/console/setup`, `/console/join`, `/console/reset`, `/oauth/authorize` | One-time setup, invitation and password-reset flows, and the OAuth 2.1 consent page for MCP clients |
 
 ### The overview {#the-overview}

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-1377e99e
+sourceHash: sha256-86539118
 ---
 
 # 运维控制台
@@ -51,35 +51,40 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 
 先在**概览**查看需要处理的事项。侧栏里每个页面只管一类东西，并以它命名；一样东西能做的事都在它自己的页面里（网页终端在机器里，Agent 的令牌在 Agent 里）。侧栏的分组：
 
-- **监控**：**监控项**（HTTP 检测、心跳和到期提醒）、**告警**、**故障记录**、**静默**、**状态页**、**计划维护**和**检测点**。
-- **机器**：**机器**和**会话**。
-- **密码库**：所有者可见的**凭据**。
-- **管理**：**成员**、**用户组**、**Agent**、**令牌**、**审计日志**、**变更记录**、**设置**，以及 **MCP** 和 **API**，即 Agent 和程序怎么连到 Beacon。
+- **监控**：**监控项**、**告警**（静默和已恢复的告警是它的视图）、**状态页**、**计划维护**、**检测点**和**通知渠道**。
+- **机器**：**机器**、**终端**、**作业**、**授权规则**和**命令规则**。
+- **密码库**：**条目**、**集合**、**Send**、**工具**（生成器、导入和导出）和**安全报告**。
+- **审计**：**会话**、**命令记录**、**文件传输**、**登录日志**、**审计日志**和**变更记录**。
+- **管理**：**成员**、**用户组**、**Agent**、**令牌**、**设置**，以及 **MCP** 和 **API**，即 Agent 和程序怎么连到 Beacon。
+
+分组可以折叠；当前页面所在的分组始终展开。
 
 自己的资料、密码和 SSH 密钥在**我的账号**里，点侧栏底部的名字进入。旁边的房子图标、页脚和登录页都链接到公开站点：第一个已发布的状态页；还没有发布状态页时，链接到 Beacon 的主页（**Beacon 主页**）。
 
 | 页面 | 显示什么 |
 | --- | --- |
 | `/workspace/`（`/console`） | 概览：触发中的告警、正常、故障、暂停和维护中的监控数、正在上报的检测点、在线机器、需要处理的事、计划维护、到期提醒和近期会话（[见下](#the-overview)） |
-| `/workspace/alerts`、`/workspace/alerts/{id}` | 告警组，一行筛选（触发中、待认领、已静默）；已恢复的是故障，在**故障记录**里。所有者在这里发起告警演练（**发起演练**，先确认）。告警详情页（[见下](#the-alerts-page)）提供认领、交接备注、静默、立即检测和分享链接，恢复后链接到它的故障记录 |
-| `/workspace/incidents`、`/workspace/incidents/{id}` | 已恢复的故障及其处置结果 |
-| `/workspace/silences` | 生效中和待生效的静默。**新建静默**按服务或告警名静默最多 24 小时，需要填写原因；告警也可以在自己的页面里静默 |
-| `/workspace/monitors`、`/workspace/monitors/{id}` | 各种类型的监控，带状态、最近的检测、可用率、响应时间、检测点和事件；可以添加、编辑、复制、暂停、恢复和删除（[见下](#monitors-and-status-pages)） |
-| `/workspace/locations` | 检测点、各自是否在上报，以及它们的上报令牌（签发和更换） |
+| `/workspace/alerts`、`/workspace/alerts/{id}` | 按视图列出告警：触发中、待认领、已静默和已恢复（`?view=`），静默也在这里管理；每个告警自己的页面（[见下](#the-alerts-page)）处理认领、备注、静默、按需检测和分享链接。`/workspace/incidents` 和 `/workspace/silences` 会转到这里 |
+| `/workspace/monitors`、`/workspace/monitors/{id}`、`/workspace/monitors/new` | 各种类型的监控项，带状态、心跳、可用率、响应时间、检测点和事件；可以添加、编辑、克隆、暂停、恢复和删除（[见下](#monitors-and-status-pages)） |
 | `/workspace/status-pages`、`/workspace/status-pages/{name}` | 公开状态页，就地编辑（[见下](#monitors-and-status-pages)） |
 | `/workspace/maintenance` | 维护：一次性、直到手动结束、每周、每月或按 cron |
+| `/workspace/locations` | 检测点、各自是否在上报，以及它们的上报令牌（签发和更换） |
 | `/workspace/notifications` | 通知渠道，各带服务商的设置和**测试** |
-| `/workspace/machines`、`/workspace/machines/{name}`、`/workspace/machines/{name}/terminal` | 已登记的机器和 NAT 后的机器、SSH 检测、网页终端（可调字号、可查找）、会话、近期命令和设置历史（[见下](#machine-settings-history)），以及暂停 Agent 访问的开关 |
-| `/workspace/sessions`、`/workspace/sessions/{id}` | 成员和 Agent 的 SSH 会话，含录像和命令记录（[见下](#the-sessions-page-and-its-replay)） |
-| `/workspace/people`、`/workspace/people/{username}` | 成员，以及待使用的邀请和重设密码链接；每个成员自己的页面：角色、Agent 和重设链接（[邀请你的团队](people.md)）。旧的 `/workspace/members` 地址会转到这里 |
+| `/workspace/machines`、`/workspace/machines/{name}` | 按分组树排列的机器，带标签、账号、连接状态和最近会话；机器的抽屉里有谁能访问它、SSH 检查、连接器和设置历史（[机器和访问](machines.md)） |
+| `/workspace/terminal` | 网页终端：左边是你能访问的机器树，每个会话一个标签，可选登录账号，还有基于 SFTP 的文件管理（`?machine=` 直接打开某台机器） |
+| `/workspace/jobs`、`/workspace/jobs/{id}` | 在多台机器上同时执行的命令，以及每台机器的输出和退出码 |
+| `/workspace/access-rules`、`/workspace/command-rules` | 谁能以哪个账号、为做什么访问哪些机器；哪些命令会被拦截或标记 |
+| `/workspace/sessions`、`/workspace/sessions/{id}`、`/workspace/sessions/{id}/live` | 成员和 Agent 的 SSH 会话：在线的可以实时查看或强制断开，结束的可以回放，带命令和文件传输（[见下](#the-sessions-page-and-its-replay)） |
+| `/workspace/commands`、`/workspace/file-transfers` | 经 Beacon 执行的每条命令，以及谁、在哪台机器、退出码；每次上传和下载的文件 |
+| `/workspace/vault`、`/workspace/vault/items/{id}` | 密码库条目：筛选、可快速复制的列表和打开的条目（[密码库](vault.md#in-the-console)）；`/workspace/vault/collections`、`/sends`、`/tools/generator`、`/tools/import`、`/tools/export` 和 `/reports` 是它的其他页面 |
+| `/workspace/people`、`/workspace/people/{username}` | 成员，以及待使用的邀请和重设密码链接；成员的抽屉里有角色、两步验证、登录会话、Agent 和重设链接（[邀请你的团队](people.md)）。旧的 `/workspace/members` 地址会转到这里 |
 | `/workspace/groups`、`/workspace/groups/{name}` | 用户组及其成员（[见下](#groups)） |
-| `/workspace/vault`、`/workspace/vault/items/{id}` | 密码库条目：筛选、可快速复制的列表和打开的条目（[密码库](vault.md#in-the-console)）；旁边还有 `/workspace/vault/collections`、`/sends`、`/generator`、`/import`、`/export` 和 `/reports`。Send 链接在控制台之外的 `/send/{id}` 打开 |
 | `/workspace/agents`、`/workspace/agents/{name}` | Agent、各自的权限（只读、值班、操作员或自定义权限）、登录方式、能到哪些机器；Agent 的令牌、OAuth 登录和 SSH 密钥 |
-| `/workspace/tokens` | 服务令牌（发送告警、读取指标、上报变更），在中心上用 `beacon token` 创建和吊销；以及不属于任何 Agent 的令牌，每个都应转为某个成员的 Agent。检测点和心跳的上报令牌在它们自己的页面里 |
-| `/workspace/mcp`、`/workspace/api` | 怎么连接 Claude Code、Codex 和其他 MCP 客户端（每个都以你的一个 Agent 登录）、按区域分组的工具及某个工具为什么对你不可用；REST API 和它的 OpenAPI 文档 |
-| `/workspace/audit`、`/workspace/changes` | 哈希链审计日志；部署变更和配置版本（可对比和撤销） |
-| `/workspace/settings` | 存在数据库里的设置，分为常规、安全、告警（路由、升级和通知到人的服务商）、SSH 和存储 |
-| `/workspace/account` | 你的资料、密码和 SSH 密钥（`/workspace/ssh-keys` 也打开这里） |
+| `/workspace/tokens` | 服务令牌（发送告警、读取指标、上报变更），在中心上用 `beacon token` 创建和吊销；以及不属于任何 Agent 的令牌，每个都应转为某个成员的 Agent |
+| `/workspace/sign-ins`、`/workspace/audit`、`/workspace/changes` | 控制台、OAuth 和 SSH 的每次登录，成功和被拒的都有；哈希链审计日志；部署变更和配置版本（可对比和撤销） |
+| `/workspace/settings` | 分区的设置：常规、安全（两步验证、会话时长）、告警（路由、升级和通知到人的服务商）、SSH 和存储 |
+| `/workspace/mcp`、`/workspace/api` | 怎么连接 Claude Code、Codex 和其他 MCP 客户端（每个都以你的一个 Agent 登录）、各个工具，以及 REST API 和它的 OpenAPI 描述 |
+| `/workspace/account` | 你的资料、密码、两步验证、登录会话和 SSH 密钥 |
 | `/console/setup`、`/console/join`、`/console/reset`、`/oauth/authorize` | 一次性初始化、邀请与重置密码页面，以及 MCP 客户端的 OAuth 2.1 授权页 |
 
 ### 概览 {#the-overview}
