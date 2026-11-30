@@ -522,6 +522,7 @@ func serve(args []string, stderr io.Writer) int {
 		CredentialsConfigured: !boot.HAEnabled,
 		DefaultWorkspace:      true,
 	}
+	apiSrv.Console = webSrv // the console calls the API with its session
 	if boot.GatewayListen != "" {
 		webSrv.Reporting = web.ReportingFrom(m)
 	}
@@ -529,7 +530,7 @@ func serve(args []string, stderr io.Writer) int {
 	sd := server.Deps{
 		Bridge:   br,
 		API:      apiSrv,
-		MCP:      mcpserver.Handler(br, mcpserver.SSH{Gate: gate, Address: cfg.SSH.PublicAddress}, auth, log, mcpserver.WithConfig(cdb), mcpserver.WithStatus(pagesOut), mcpserver.WithResourceMetadata(oa.ResourceMetadataURL), mcpserver.WithTeamCredentials(credentials, !boot.HAEnabled)),
+		MCP:      mcpserver.Handler(br, mcpserver.SSH{Gate: gate, Address: cfg.SSH.PublicAddress}, auth, log, mcpserver.WithConfig(cdb), mcpserver.WithStatus(pagesOut), mcpserver.WithResourceMetadata(oa.ResourceMetadataURL), mcpserver.WithMe(func(p store.Principal) api.Me { return apiSrv.MeOf(p, "") }), mcpserver.WithTeamCredentials(credentials, !boot.HAEnabled)),
 		Metrics:  m,
 		DrillRun: st.DrillRun,
 		Exercise: drillProof,

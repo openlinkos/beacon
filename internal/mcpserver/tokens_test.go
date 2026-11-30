@@ -7,17 +7,19 @@ import (
 	"testing"
 
 	"github.com/openlinkos/beacon/internal/api"
+	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 func TestWhoami(t *testing.T) {
 	e := testutil.New(t)
-	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default()))
+	apiSrv := &api.Server{Bridge: e.Bridge, Auth: &api.Auth{Store: e.Store}, Log: slog.Default()}
+	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default(), WithMe(func(p store.Principal) api.Me { return apiSrv.MeOf(p, "") })))
 	defer srv.Close()
 
 	cs := connect(t, srv.URL, e.Token(t, "codex", "status:read"))
-	if res, text := call(t, cs, "whoami", nil); res.IsError || !strings.Contains(text, `"name":"codex"`) || !strings.Contains(text, `"via":"mcp"`) ||
-		!strings.Contains(text, `"renewable":true`) || strings.Contains(text, `"hash"`) {
+	if res, text := call(t, cs, "whoami", nil); res.IsError || !strings.Contains(text, `"name":"codex"`) || !strings.Contains(text, `"kind":"token"`) ||
+		!strings.Contains(text, `"scopes":["status:read"]`) || strings.Contains(text, `"hash"`) || strings.Contains(text, `"csrf"`) {
 		t.Fatalf("whoami: %s", text)
 	}
 	tools, err := cs.ListTools(t.Context(), nil)

@@ -253,8 +253,8 @@ func (br *browser) fetcher(choices url.Values) auth.AuthorizationCodeFetcher {
 }
 
 type whoami struct {
-	Actor      string   `json:"actor"`
-	User       string   `json:"user"`
+	Actor      string   `json:"name"`
+	User       string   `json:"username"`
 	Agent      string   `json:"agent"`
 	Preset     string   `json:"preset"`
 	Credential string   `json:"credential"`

@@ -399,7 +399,12 @@ func New(b *bridge.Bridge, g SSH, opts ...Option) *mcp.Server {
 			}
 			return nil, okOut{OK: true}, nil
 		})
-	addWhoami(s, b)
+	me := o.me
+	if me == nil {
+		view := &api.Server{Bridge: b, Log: slog.Default()}
+		me = func(p store.Principal) api.Me { return view.MeOf(p, "") }
+	}
+	addWhoami(s, me)
 	addSSHStatusTool(s, g)
 	addEvidenceTools(s, b)
 	addIncidentEpisodeTool(s, b)

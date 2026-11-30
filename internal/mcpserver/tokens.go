@@ -6,7 +6,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -22,15 +22,17 @@ func caller(ctx context.Context) (store.Principal, error) {
 	return p, nil
 }
 
-func addWhoami(s *mcp.Server, b *bridge.Bridge) {
+func addWhoami(s *mcp.Server, me func(store.Principal) api.Me) {
 	registerTool(s, &mcp.Tool{Name: "whoami", Title: "Who you are to Beacon", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: t(false)},
-		Description: "Who you are to Beacon and what you may do: the name the audit log gives you (the person you act for and your agent's name), your preset and the scopes it gives you now within that person's role, the machines you reach, your SSH keys, and your credential: a token (when it expires, its lifetime, whether and when it may renew itself) or an OAuth sign-in (which your client refreshes)."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, bridge.TokenView, error) {
+		Description: "Who you are to Beacon and what you may do, as GET /api/v1/me says it: the name the audit log gives you (the person you act for and your agent's name), whether you are a person, an agent or a token, the scopes you may use now within that person's role, the machines you reach, the person's groups, when your credential expires, and which of Beacon's features are on."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, api.Me, error) {
 			who, err := caller(ctx)
 			if err != nil {
-				return nil, bridge.TokenView{}, err
+				return nil, api.Me{}, err
 			}
-			v, err := b.Whoami(who, "mcp")
-			return nil, v, err
+			if me == nil {
+				return nil, api.Me{}, errors.New("whoami is not available on this server")
+			}
+			return nil, me(who), nil
 		})
 }
