@@ -74,7 +74,7 @@ export function legacyTarget(route: string, url: URL): string {
   }
   const tabs: Record<string, Record<string, string>> = {
     members: { tokens: '/workspace/tokens', mcp: '/workspace/mcp', account: '/workspace/account', members: '/workspace/people', agents: '/workspace/agents' },
-    credentials: { vault: '/workspace/credentials', history: '/workspace/credentials' },
+    credentials: { vault: '/workspace/vault', history: '/workspace/vault' },
     alerts: { history: '/workspace/incidents', silences: '/workspace/silences' },
     'status-pages': { maintenance: '/workspace/maintenance' },
     audit: { changes: '/workspace/changes', versions: '/workspace/changes#versions' },

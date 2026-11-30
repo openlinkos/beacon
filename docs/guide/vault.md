@@ -4,6 +4,12 @@ Beacon's vault keeps a team's passwords, keys and service secrets: each person h
 
 The model follows Bitwarden's, so a team that keeps its passwords in Vaultwarden or Bitwarden finds the same items, collections, Send links, imports and exports.
 
+## In the console {#in-the-console}
+
+**Vault › Items** is laid out as Bitwarden's web vault: filters on the left (all items, favourites, the trash, each type, your folders and the collections), the list in the middle with the username and password a click away, and the open item on the right. There you copy or show each field, watch the TOTP code count down, open a website, see who can see the item and which agents have it, and read what was done with it. **New item** asks for the type first; the password field has the generator beside it. When a secret needs your password again, the console asks for it and carries on.
+
+**Collections** lists the collections you are in, with their members, permissions and agents. **Send**, **Generator**, **Import**, **Export** and **Reports** are the pages of the same names; an owner switches the exposed-password check on, and sets the hosts API credentials may go to, under **Reports**. ⌘ K finds an item by name.
+
 ## What it holds {#items}
 
 | Type | Fields (secrets in bold) |
@@ -41,7 +47,7 @@ An agent gets nothing in the vault until someone with `manage` gives it a grant 
 - **`use`**: the agent may send an API credential's request. Beacon puts the secret in the header, sends the item's method to its endpoint (with a path and a query the agent adds), and returns the answer with the secret taken out. The agent never sees the secret.
 - **`read`**: the agent may also read the item whole, giving a reason that is recorded before the secret is unsealed.
 
-An agent never gets more than its owner: a grant works only while the agent holds `secrets:use` (which only an owner's agents can) and while its owner can see the item themselves (and its secrets, for `read`). A demoted owner, an agent removed from a group's collection or an expired grant stops access at the next request. Trashed items are out of every agent's reach.
+An agent never gets more than its owner: a grant works only while the agent holds `secrets:use` (every preset gives it, whatever the owner's role; a custom agent must choose it) and while its owner can see the item themselves (and its secrets, for `read`). A demoted owner, an agent removed from a group's collection or an expired grant stops access at the next request. Trashed items are out of every agent's reach.
 
 Agents use the MCP tools [`list_secrets`, `use_secret` and `read_secret`](../reference/mcp.md#vault) or the same operations of the [REST API](../reference/api.md#vault). An API credential's endpoint must be on a host in `credentials.allowed_hosts` when that list is set, and is never a loopback, private or link-local address.
 

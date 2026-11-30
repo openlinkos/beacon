@@ -178,6 +178,9 @@ func Open(key []byte, d Deps) (*Service, error) {
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
+	if d.Groups == nil {
+		d.Groups = StoreGroups{Store: d.Store}
+	}
 	if d.HIBP == "" {
 		d.HIBP = "https://api.pwnedpasswords.com"
 	}
