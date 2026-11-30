@@ -113,6 +113,9 @@ func (s *Store) renewToken(name string, record func(Token) []AuditEntry) (string
 		if err != nil {
 			return err
 		}
+		if t.Agent == "" {
+			t.MachineAccess = directAccess(tx, "token:"+t.Name) // for the cache; its rule holds it
+		}
 		if err := tx.Put(bucketTokens, []byte(name), b); err != nil {
 			return err
 		}

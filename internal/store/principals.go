@@ -179,10 +179,17 @@ func checkAgent(tx kv.Tx, a Agent) error {
 func getAgent(tx kv.Tx, name string) (Agent, bool) {
 	var a Agent
 	v := tx.Get(bucketAgents, []byte(name))
-	return a, v != nil && json.Unmarshal(v, &a) == nil
+	if v == nil || json.Unmarshal(v, &a) != nil {
+		return a, false
+	}
+	a.MachineAccess = directAccess(tx, "agent:"+a.Name) // its own rule holds it (access_rules.go)
+	return a, true
 }
 
+// putAgent stores the agent without its machine access, which its own rule holds: putDirectAccess
+// changes that.
 func putAgent(tx kv.Tx, a Agent) error {
+	a.MachineAccess = MachineAccess{}
 	v, err := json.Marshal(a)
 	if err != nil {
 		return err
@@ -223,6 +230,9 @@ func (s *Store) createAgent(a Agent, keys []SSHKey, record func(Agent) []AuditEn
 			}
 		}
 		if err := putAgent(tx, a); err != nil {
+			return err
+		}
+		if err := putDirectAccess(tx, "agent:"+a.Name, a.MachineAccess, a.Created); err != nil {
 			return err
 		}
 		if record != nil {
@@ -267,6 +277,9 @@ func (s *Store) Agents(owner string) []Agent {
 			}
 			return true
 		})
+		for i := range out {
+			out[i].MachineAccess = directAccess(tx, "agent:"+out[i].Name)
+		}
 		return nil
 	})
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -303,6 +316,11 @@ func (s *Store) updateAgent(name string, change func(*Agent) error, record Recor
 		out = a
 		if err := putAgent(tx, a); err != nil {
 			return err
+		}
+		if !sameAccess(before.MachineAccess, a.MachineAccess) {
+			if err := putDirectAccess(tx, "agent:"+name, a.MachineAccess, s.now().UTC()); err != nil {
+				return err
+			}
 		}
 		if record != nil {
 			return s.appendRecords(raw, record(before, a))
@@ -341,6 +359,9 @@ func (s *Store) DeleteAgent(name string) error {
 			return err
 		}
 		if err := deleteGrants(tx, now, func(g Grant) bool { return g.Agent == name }); err != nil {
+			return err
+		}
+		if err := dropSubject(tx, "agent:"+name); err != nil { // its rule, and its place in others
 			return err
 		}
 		return tx.Delete(bucketAgents, []byte(name))
@@ -563,6 +584,7 @@ func (s *Store) ClaimToken(name, owner, agentName, preset, by string) (Agent, To
 		if err := json.Unmarshal(v, &t); err != nil {
 			return err
 		}
+		t.MachineAccess = directAccess(tx, "token:"+name)
 		if !Legacy(t) {
 			return fmt.Errorf("token %s is not a legacy token: it is an agent's already, or a machine's", name)
 		}
@@ -608,6 +630,12 @@ func (s *Store) ClaimToken(name, owner, agentName, preset, by string) (Agent, To
 		if err := putAgent(tx, a); err != nil {
 			return err
 		}
+		if err := putDirectAccess(tx, "agent:"+a.Name, a.MachineAccess, s.now().UTC()); err != nil {
+			return err
+		}
+		if err := dropSubject(tx, "token:"+t.Name); err != nil { // it reaches what its agent does now
+			return err
+		}
 		t.Agent, t.Scopes, t.MachineAccess, t.SSHKeys = agentName, nil, MachineAccess{}, nil
 		b, _ := json.Marshal(t)
 		return tx.Put(bucketTokens, []byte(t.Name), b)
@@ -644,6 +672,9 @@ type Principal struct {
 	proof    credentialProof
 	owner    bool            // a person whose role is owner
 	critical map[string]bool // the machines critical when it was resolved
+	layers   []accessLayer   // what each layer's rules allow: its own, its owner's (access_rules.go)
+	facts    MachineFacts
+	at       time.Time // when it was resolved
 }
 
 // Name is how the audit log, the chat and the console name the principal: the person, "person / agent"
@@ -797,9 +828,36 @@ func intersect(a, b []string) []string {
 	return out
 }
 
+// resolveRules finishes a principal from its layers of access rules (access_rules.go), within ceilings
+// (an OAuth sign-in's consent): its machine access is what every layer and ceiling allows now.
+func resolveRules(tx kv.Tx, p Principal, now time.Time, layers []accessLayer, ceilings ...MachineAccess) Principal {
+	machines, facts := machineFacts(tx)
+	critical := map[string]bool{}
+	for _, m := range machines {
+		if m.Critical {
+			critical[m.Name] = true
+		}
+	}
+	coarse := make([]MachineAccess, 0, len(layers)+len(ceilings))
+	for _, l := range layers {
+		coarse = append(coarse, l.coarse(machines, facts, now))
+	}
+	p = resolved(p, critical, now, append(coarse, ceilings...)...)
+	p.layers, p.facts, p.at = layers, facts, now
+	return p
+}
+
+// personLayer is a person's layer: every machine for an owner, their rules for anyone else.
+func personLayer(tx kv.Tx, a Account, now time.Time) accessLayer {
+	if a.Role == "owner" {
+		return accessLayer{every: true}
+	}
+	return layerFor(tx, "user:"+a.Username, now)
+}
+
 // agentPrincipal resolves an agent: its owner must exist and be enabled; it may do what its preset and
-// its owner's role both allow, on the machines both it and its owner reach, and within extra layers (a
-// grant's) as well.
+// its owner's role both allow, on the machines both its rules and its owner's allow, and within extra
+// ceilings (a grant's) as well.
 func agentPrincipal(tx kv.Tx, name string, now time.Time, extra ...MachineAccess) (Principal, bool) {
 	a, ok := getAgent(tx, name)
 	if !ok {
@@ -810,7 +868,7 @@ func agentPrincipal(tx kv.Tx, name string, now time.Time, extra ...MachineAccess
 		return Principal{}, false
 	}
 	p := Principal{User: a.Owner, Agent: a.Name, Preset: a.Preset, Scopes: intersect(withVault(a.Preset, a.Wanted()), withVault("", RoleScopes(owner.Role)))}
-	return resolved(p, criticalIn(tx), now, append([]MachineAccess{a.MachineAccess, accountAccess(owner)}, extra...)...), true
+	return resolveRules(tx, p, now, []accessLayer{layerFor(tx, "agent:"+a.Name, now), personLayer(tx, owner, now)}, extra...), true
 }
 
 // VaultScope is an agent's use of the vault. Every agent's preset gives it, whatever its owner's role:
@@ -885,9 +943,9 @@ func (s *Store) AccountPrincipal(username string) (Principal, bool) {
 	return p, ok
 }
 
-// personPrincipal is a person, who may do what their role allows on the machines they reach.
+// personPrincipal is a person, who may do what their role allows on the machines their rules reach.
 func personPrincipal(tx kv.Tx, a Account, now time.Time) Principal {
-	p := resolved(Principal{User: a.Username, Scopes: RoleScopes(a.Role)}, criticalIn(tx), now, accountAccess(a))
+	p := resolveRules(tx, Principal{User: a.Username, Scopes: RoleScopes(a.Role)}, now, []accessLayer{personLayer(tx, a, now)})
 	p.owner = a.Role == "owner"
 	return p
 }
@@ -904,7 +962,7 @@ func (s *Store) TokenPrincipal(t Token) (Principal, bool) {
 			return resolved(p, nil, now, NamedAccess()), true
 		}
 		_ = s.db.View(func(tx kv.Tx) error {
-			p = resolved(p, criticalIn(tx), now, t.MachineAccess)
+			p = resolveRules(tx, p, now, []accessLayer{layerFor(tx, "token:"+t.Name, now)})
 			return nil
 		})
 		return p, true
@@ -946,6 +1004,18 @@ func (s *Store) AgentPrincipal(name string) (Principal, bool) {
 		return Principal{}, false
 	}
 	return p, true
+}
+
+// AgentPrincipalAnyway resolves an agent by name as it would be with a live credential, whether or not it
+// has one: for showing what it reaches.
+func (s *Store) AgentPrincipalAnyway(name string) (Principal, bool) {
+	var p Principal
+	ok := false
+	_ = s.db.View(func(tx kv.Tx) error {
+		p, ok = agentPrincipal(tx, name, s.now())
+		return nil
+	})
+	return p, ok
 }
 
 // Principal resolves a key made by Principal.Key, afresh.

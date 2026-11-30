@@ -297,7 +297,8 @@ func TestIdleConnectionsLoseTheirSlotBeforeSignIn(t *testing.T) {
 
 // TestRefusedKeysAnswerAsUnknown: a key whose credential may not sign in, for want of machines:ssh or of a
 // live credential, is refused when it is offered, before the client is asked to sign, as a key Beacon
-// does not know is: someone holding only the public key learns nothing, and nothing is put on record.
+// does not know is: someone holding only the public key learns nothing, and nothing goes to the audit
+// log. The sign-in log has each refusal.
 func TestRefusedKeysAnswerAsUnknown(t *testing.T) {
 	e := setup(t)
 	if _, _, err := e.st.CreateToken("dashboards", []string{"status:read"}, 24*time.Hour, "test"); err != nil {
@@ -330,6 +331,17 @@ func TestRefusedKeysAnswerAsUnknown(t *testing.T) {
 		_ = cl.Close()
 		t.Error("a key without machines:ssh signed in")
 	}
+	refusals := func(n int) { // the channel's side of each attempt is over once its refusal is on record
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if _, total, _ := e.st.SignIns(store.SignInFilter{Kind: store.SignInSSH, Result: store.SignInRefused}); total == n {
+				return
+			}
+		}
+		t.Fatalf("not %d refusals in the sign-in log", n)
+	}
+	// the live key the client never signed with is no refusal: Beacon took it
+	refusals(3)
 	e.st.SetClock(func() time.Time { return time.Now().Add(48 * time.Hour) }) // past the tokens' expiry
 	if offered(e.agentKey) {
 		t.Error("an expired token's key was taken when offered")
@@ -338,7 +350,7 @@ func TestRefusedKeysAnswerAsUnknown(t *testing.T) {
 		_ = cl.Close()
 		t.Error("an expired token's key signed in")
 	}
-	time.Sleep(200 * time.Millisecond)
+	refusals(5)
 	if n := countAudit(e.st, "ssh_refused"); n != 0 {
 		t.Errorf("%d refused key sign-ins audited", n)
 	}

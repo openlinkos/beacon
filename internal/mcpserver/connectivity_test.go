@@ -73,22 +73,8 @@ func TestMachineSSHCheckRESTAndMCP(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &rest); err != nil || rest.Route != "connector" || rest.Status != sshgate.SSHCheckDisconnected {
 		t.Fatalf("REST connector observation = %s, %v", body, err)
 	}
-	connection := connect(t, srv.URL+"/mcp", secret)
-	if response, _ := call(t, connection, "check_machine_ssh", map[string]any{"machine": "outside"}); response == nil || !response.IsError {
-		t.Fatal("MCP escaped the machine ceiling")
-	}
-	response, body := call(t, connection, "check_machine_ssh", map[string]any{"machine": "inside"})
-	var mcp sshgate.SSHCheck
-	if response == nil || response.IsError {
-		t.Fatalf("MCP connector observation = %s", body)
-	}
-	data, err := json.Marshal(response.StructuredContent)
-	if err != nil || json.Unmarshal(data, &mcp) != nil || mcp.Machine != rest.Machine || mcp.Status != rest.Status {
-		t.Fatalf("MCP connector observation = %s", body)
-	}
 	audit, _, err := e.Store.AuditQuery(store.AuditFilter{Action: "machine_ssh_check"})
-	if err != nil || len(audit) != 4 || audit[0].Via != "mcp" || audit[0].Detail != mcp.ID+" connector_disconnected" ||
-		audit[2].Via != "api" || audit[2].Detail != rest.ID+" connector_disconnected" {
+	if err != nil || len(audit) != 2 || audit[0].Via != "api" || audit[0].Detail != rest.ID+" connector_disconnected" {
 		t.Fatalf("only the permitted checks should be audited: %+v, %v", audit, err)
 	}
 }

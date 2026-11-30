@@ -243,7 +243,7 @@ func TestWorkspaceUnifiedDomainAPIs(t *testing.T) {
 
 	// 3. Overview, Monitors, Members, SSH Keys, Audit & Settings endpoints respond 200.
 	for _, ep := range []string{
-		"/overview", "/monitors", "/status-pages", "/machines", "/sessions", "/changes", "/settings",
+		"/overview", "/monitors", "/status-pages", "/changes", "/settings",
 	} {
 		resp := owner.get(root + ep)
 		if resp.code != http.StatusOK {

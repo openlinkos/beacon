@@ -143,8 +143,8 @@ var domainDefs = []domainDef{
 	},
 	{
 		id: DomainMachines, title: "Machines", tag: "Machines & SSH",
-		summary:  "Enrolled machines reached through the SSH channel without a machine key: commands, files, search.",
-		workflow: "list_machines, then run_command, read_file, edit_file, write_file and search_files on the machines the evidence names.",
+		summary:  "Machines (accounts, groups, labels) reached through the bastion under access rules, without a machine key: commands on one machine or many, files, search.",
+		workflow: "list_machines (each machine's accounts and what you may do there), then run_command, read_file, edit_file, write_file and search_files on the machines the evidence names; run_command on several machines or in the background gives a job to follow with get_job.",
 	},
 	{
 		id: DomainSessions, title: "Sessions", tag: "Machines & SSH",
@@ -186,24 +186,17 @@ var opDefs = []opDef{
 	{tool: "revert_config_change", rest: "POST /api/v1/config/history/{version}/revert", domain: DomainMonitoring, access: "destructive", scopes: []string{"config:write"}, feature: "config", summary: "Revert a configuration change as a new audited version."},
 
 	// Machines & SSH Channel
-	{tool: "get_ssh_status", rest: "GET /api/v1/ssh", domain: DomainMachines, access: "read", scopes: []string{"status:read", "machines:ssh"}, summary: "Check whether the SSH channel is enabled, paused, its address, host key and certificate authority."},
-	{tool: "list_machines", rest: "GET /api/v1/machines", domain: DomainMachines, access: "read", scopes: []string{"status:read", "machines:ssh"}, feature: "ssh", summary: "List enrolled machines, reachability, NAT connector status and ready-to-use ssh_config block."},
-	{tool: "check_machine_ssh", rest: "POST /api/v1/machines/{name}/check", domain: DomainMachines, access: "read", scopes: []string{"machines:ssh"}, feature: "ssh", summary: "Verify route, pinned host key and certificate login for a machine without executing a command."},
-	{tool: "run_command", rest: "POST /api/v1/machines/{name}/run", domain: DomainMachines, access: "destructive", scopes: []string{"machines:ssh"}, feature: "ssh", summary: "Execute a shell command on an enrolled machine with structured stdout/stderr and recorded session evidence."},
+	{tool: "list_machines", rest: "GET /api/v1/machines", domain: DomainMachines, access: "read", scopes: []string{"status:read", "machines:ssh"}, feature: "ssh", summary: "List machines with their accounts, groups and labels, what you may do on each, NAT connector status and a ready-to-use ssh_config block."},
+	{tool: "run_command", rest: "POST /api/v1/machines/{name}/run", domain: DomainMachines, access: "destructive", scopes: []string{"machines:ssh"}, feature: "ssh", summary: "Run a shell command on one machine, or on several or in the background as a job, with structured output and recorded session evidence."},
+	{tool: "get_job", rest: "GET /api/v1/jobs/{id}", domain: DomainMachines, access: "read", scopes: []string{"sessions:read", "machines:ssh"}, feature: "ssh", summary: "Follow a job: each machine's state, exit code and output so far; stop it."},
 	{tool: "search_files", rest: "POST /api/v1/machines/{name}/search", domain: DomainMachines, access: "read", scopes: []string{"machines:ssh"}, feature: "ssh", summary: "Search literal text inside regular text files under an explicit absolute directory on a machine."},
 	{tool: "read_file", rest: "GET /api/v1/machines/{name}/file", domain: DomainMachines, access: "read", scopes: []string{"machines:ssh"}, feature: "ssh", summary: "Read numbered lines from a text file on a machine with offset and limit pagination."},
 	{tool: "write_file", rest: "PUT /api/v1/machines/{name}/file", domain: DomainMachines, access: "destructive", scopes: []string{"machines:ssh"}, feature: "ssh", summary: "Write an entire text file (up to 1 MiB) on a machine, preserving existing owner and mode."},
 	{tool: "edit_file", rest: "PATCH /api/v1/machines/{name}/file", domain: DomainMachines, access: "destructive", scopes: []string{"machines:ssh"}, feature: "ssh", summary: "Apply an exact string replacement to a file with optimistic conflict detection."},
 	{tool: "list_sessions", rest: "GET /api/v1/sessions", domain: DomainSessions, access: "read", scopes: []string{"status:read", "machines:ssh"}, feature: "ssh", summary: "List recorded SSH and tool sessions within your machine visibility scope."},
 	{tool: "get_session", rest: "GET /api/v1/sessions/{id}", domain: DomainSessions, access: "read", scopes: []string{"sessions:read", "machines:ssh"}, feature: "ssh", summary: "Retrieve retained session transcript, indexed commands and recording availability."},
-	{tool: "add_machine", rest: "POST /api/v1/machines", domain: DomainMachines, access: "write", scopes: []string{"machines:write"}, feature: "ssh", summary: "Enrol a direct or NAT connector machine, pin its host key and return CA setup instructions."},
-	{tool: "update_machine", rest: "PATCH /api/v1/machines/{name}", domain: DomainMachines, access: "write", scopes: []string{"machines:write"}, feature: "ssh", summary: "Update a machine's OS user, critical flag or note with optional if_version check."},
-	{tool: "machine_history", rest: "GET /api/v1/machines/{name}/history", domain: DomainMachines, access: "read", scopes: []string{"status:read", "machines:ssh"}, feature: "ssh", summary: "List versioned metadata history for a machine's current enrolment."},
-	{tool: "restore_machine", rest: "POST /api/v1/machines/{name}/restore", domain: DomainMachines, access: "destructive", scopes: []string{"machines:write"}, feature: "ssh", summary: "Restore a machine's user, critical flag and note from an earlier metadata version."},
-	{tool: "set_machine_connector", rest: "PUT /api/v1/machines/{name}/connector", domain: DomainMachines, access: "write", scopes: []string{"machines:write"}, feature: "ssh", summary: "Set or rotate the outbound SSH public key for a NAT connector machine."},
+	{tool: "save_machine", rest: "POST /api/v1/machines", domain: DomainMachines, access: "write", scopes: []string{"machines:write"}, feature: "ssh", summary: "Enrol a direct or NAT connector machine (pinning its host key, with its setup), or change its accounts, groups, labels, note or critical flag."},
 	{tool: "remove_machine", rest: "DELETE /api/v1/machines/{name}", domain: DomainMachines, access: "destructive", scopes: []string{"machines:write"}, feature: "ssh", summary: "Unenrol a machine while keeping its recorded session history."},
-	{tool: "pause_ssh", rest: "POST /api/v1/ssh/pause", domain: DomainMachines, access: "destructive", scopes: []string{"machines:write"}, feature: "ssh", summary: "Emergency brake: immediately close open agent SSH sessions and refuse new ones."},
-	{tool: "resume_ssh", rest: "POST /api/v1/ssh/resume", domain: DomainMachines, access: "write", scopes: []string{"machines:write"}, scopeMode: "person", feature: "ssh", summary: "Re-enable agent SSH access after pause_ssh; a person, or beacon on the host, resumes it."},
 
 	// Status Pages & Maintenance
 	{tool: "get_status_page", rest: "GET /api/v1/status/{name}", domain: DomainStatus, access: "read", scopes: []string{"status:read"}, feature: "status", summary: "Fetch a public status page's current state, 90-day component history, incidents and maintenance."},
@@ -313,7 +306,7 @@ func evaluateOp(p store.Principal, f Features, op opDef) (bool, string) {
 	if ok, reason := featureEnabled(f, op.feature); !ok {
 		return false, reason
 	}
-	if op.tool == "run_command" || op.tool == "search_files" || op.tool == "read_file" || op.tool == "write_file" || op.tool == "edit_file" || op.tool == "check_machine_ssh" {
+	if op.tool == "run_command" || op.tool == "search_files" || op.tool == "read_file" || op.tool == "write_file" || op.tool == "edit_file" {
 		if f.SSHPaused && p.Agent != "" {
 			return false, "agent SSH access is currently paused"
 		}

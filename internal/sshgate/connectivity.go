@@ -50,7 +50,7 @@ type SSHCheck struct {
 // CheckSSH checks a single enrolled machine through the ordinary SSH authorization and pause
 // policy. A nonempty registration binds the console form to the page that offered the check.
 func (g *Gate) CheckSSH(ctx context.Context, who Actor, machine, registration string) (SSHCheck, error) {
-	m, err := g.machineFor(who, machine)
+	m, err := g.admit(who, machine, "")
 	if err != nil {
 		return SSHCheck{}, err
 	}
@@ -106,11 +106,14 @@ func (g *Gate) CheckSSH(ctx context.Context, who Actor, machine, registration st
 	return result, nil
 }
 
-// stillCheck reports why who may no longer work on m as it was when the work began; nil while it may.
-// The pause switch, the credential, the machine's access and its identity are read afresh, and this
-// instance must still hold the channel.
-func (g *Gate) stillCheck(who Actor, m store.Machine) error {
-	current, err := g.machineFor(who, m.Name)
+// stillCheck reports why who may no longer work on m as it was when the work began (its User the
+// account signed in as), doing actions; nil while it may. The pause switch, the credential, the access
+// rules and the machine's identity are read afresh, and this instance must still hold the channel.
+func (g *Gate) stillCheck(who Actor, m store.Machine, actions ...string) error {
+	if cur, ok := g.d.Store.Machine(m.Name); ok && !cur.HasAccount(m.User) {
+		return ErrMachineChanged // the account it signed in as is no longer the machine's
+	}
+	current, err := g.admit(who, m.Name, m.User, actions...)
 	if err != nil {
 		return err
 	}

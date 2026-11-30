@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d5a0e246
+sourceHash: sha256-ef2e23ae
 ---
 
 # REST API
@@ -58,8 +58,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 | `status:read` | 读取：告警、证据和时间线、变更事件、静默、审计日志、机器和会话、配置、状态页和维护窗口 |
 | `alerts:write` | 处理告警：认领、静默和结束静默、备注、按需重测 |
 | `alerts:report` | 为分配给该回报方的钩子投递记录执行结果，并检查首次演练配置 |
-| `machines:ssh` | 用 Agent 自己的密钥登录 SSH 通道，使用机器工具（执行、读、写、改），查看它能到达的机器和这些机器上的会话 |
-| `machines:write` | 添加、修改和删除机器、设置连接器密钥，删除能上机器的令牌和 Agent 的令牌（都需能访问全部机器）；暂停和恢复 Agent 上机器 |
+| `machines:ssh` | 用 Agent 自己的密钥登录 SSH 通道，使用机器工具（执行、读、写、改）和作业，在访问规则给它的机器上、以给它的账号；查看这些机器上的会话 |
+| `machines:write` | 添加、修改和删除机器、机器分组和连接器密钥，删除能上机器的令牌和 Agent 的令牌（都需能访问全部机器）；对人而言，还有访问规则、命令规则和结束会话；暂停和恢复 Agent 上机器 |
 | `sessions:read` | 会话的文字记录和录像 |
 | `config:write` | 修改 Beacon 监控的内容（目录、检测目标集和检测模块）和状态页，也能读取 |
 | `accounts:write` | 管理成员账号、所有人的 Agent 和系统设置，供所有者账号或独立管理令牌使用 |
@@ -133,27 +133,62 @@ Beacon 一并提交故障复测结果和审计条目。存储写入失败时，�
 
 ## 机器与会话 {#machines-and-sessions}
 
+一个凭据在机器上能做什么，取决于访问规则给它的权限（[访问规则](permissions.md#access-rules)）：每台机器的账号，以及以每个账号能做的动作 `shell`、`exec`、`upload`、`download` 和 `forward`。机器的视图在 `access` 里写明。
+
 | 接口 | 作用域 | 做什么 |
 | --- | --- | --- |
 | `GET /api/v1/ssh` | `status:read` 或 `machines:ssh` | SSH 通道的状态（是否暂停）、它的主机密钥，以及机器信任的 CA 公钥 |
 | `POST /api/v1/ssh/pause` | `machines:write` | 关掉所有 Agent 在机器上的会话，并拒绝新会话 |
 | `POST /api/v1/ssh/resume` | `machines:write` | 让 Agent 重新能上机器。只有人能恢复通道；Agent 或令牌的凭据得到 `ssh.resume_forbidden`（主机上的 `beacon ssh resume` 也能恢复） |
-| `GET /api/v1/machines` | `status:read` 或 `machines:ssh` | 机器列表、调用者能否到达每台机器、连接器的状态（`connector`、`connected`、`connected_since`），以及给 Agent 自己的 ssh 用的一段 `ssh_config` 和一行 `known_hosts` |
-| `POST /api/v1/machines` | `machines:write` | 添加一台机器并固定它的主机密钥；NAT 后面的机器用 `address: connector`，带上它连出来用的密钥。返回机器上需要做的设置。这一条和下面每一种修改机器的操作都需要能访问全部机器；核心机器或 `critical` 标记需要 owner，`user` 需要人（改成 `root` 只能由主机上的 `beacon`），新机器的 `user` 不是 `beacon` 时也一样；Beacon 自己主机上的地址（回环、链路本地、`localhost`）需要主机上的 `beacon`，否则为 `machine.forbidden`。在另一台机器的地址上、或用另一台机器名下的任何一把主机密钥添加，返回 `machine.alias`（[修改机器](permissions.md#changing-machines)）。只和审计条目一起写入（否则为 `audit.not_recorded`），下面的连接器密钥和经连接器学到的主机密钥也一样 |
-| `PATCH /api/v1/machines/{name}` | `machines:write` | 修改机器的 `note`、`critical` 或 `user`。不填的字段保持原样。可用 `if_version` 防止覆盖较新的设置。主机密钥和地址不变 |
+| `GET /api/v1/machines` | `status:read` 或 `machines:ssh` | 机器列表，带 `accounts`、`platform`、`labels`、`groups`、调用者能做什么（`access`）、连接器的状态（`connector`、`connected`、`connected_since`）和最近一次会话（`last_session`），以及给调用者自己的 ssh 用的一段 `ssh_config` 和一行 `known_hosts`。筛选：`group`（含下级分组）、`label`（`KEY` 或 `KEY=VALUE`）、`state`（`connected`、`disconnected`、`core`、`reachable`）、`q` |
+| `POST /api/v1/machines` | `machines:write` | 添加一台机器并固定它的主机密钥，可带 `accounts`、`labels`、`groups` 和 `platform`；NAT 后面的机器用 `address: connector`，带上它连出来用的密钥。返回机器上需要做的设置（`setup`，NAT 后面的机器是 `connector`）。这一条和下面每一种修改机器的操作都需要能访问全部机器；核心机器或 `critical` 标记需要 owner，`beacon` 以外的账号需要人（`root` 只能由主机上的 `beacon`）；Beacon 自己主机上的地址（回环、链路本地、`localhost`）需要主机上的 `beacon`，否则为 `machine.forbidden`。在另一台机器的地址上、或用另一台机器名下的任何一把主机密钥添加，返回 `machine.alias`（[修改机器](permissions.md#changing-machines)）。只和审计条目一起写入（否则为 `audit.not_recorded`），下面的连接器密钥和经连接器学到的主机密钥也一样 |
+| `GET /api/v1/machines/{name}` | `status:read` 或 `machines:ssh` | 一台机器、调用者连它用的 `ssh_config`、所在分组的路径；有 `machines:write` 时还有 `setup` |
+| `PATCH /api/v1/machines/{name}` | `machines:write` | 修改机器的 `note`、`critical`、`user`（默认账号）、`accounts`、`platform`、`labels` 或 `groups`。不填的字段保持原样。可用 `if_version` 防止覆盖较新的设置。主机密钥和地址不变。以被移除的账号打开的连接会关掉 |
 | `GET /api/v1/machines/{name}/history` | `status:read` 或 `machines:ssh` | 查看当前设置版本和变更历史。用 `before`（不含该版本）及 `limit`（默认 30，最多 100）翻页 |
 | `POST /api/v1/machines/{name}/restore` | `machines:write` | 将早期 `version` 的设置复制到新版本，并传入当前 `if_version`；不一致时返回 `409 machine.changed` |
 | `DELETE /api/v1/machines/{name}` | `machines:write` | 移除一台机器；它的会话记录保留 |
 | `PUT /api/v1/machines/{name}/connector` | `machines:write` | 设置或更换 NAT 后面的机器连出来用的密钥；用旧密钥建立的连接会被关掉 |
 | `POST /api/v1/machines/{name}/check` | `machines:ssh` | 检查有权访问的机器的登记路径、主机密钥和证书验证。无需请求正文，也无需打开远程会话 |
-| `POST /api/v1/machines/{name}/run` | `machines:ssh` | 以机器上的用户身份，在 `sh` 里、不分配终端执行一条命令（`command`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600）：返回退出码、stdout 和 stderr |
-| `POST /api/v1/machines/{name}/search` | `machines:ssh` | 在指定的物理项目目录按字面、区分大小写搜索文本。返回路径、行号、摘录、完整性和会话 ID |
-| `GET /api/v1/machines/{name}/file` | `machines:ssh` | 文本文件的若干行，带行号（`path`、`offset`、`limit`：默认 2000 行） |
-| `PUT /api/v1/machines/{name}/file` | `machines:ssh` | 写入整个文件，最多 1 MiB，需要时创建目录 |
-| `PATCH /api/v1/machines/{name}/file` | `machines:ssh` | 替换一段完全一致的文本，一处或全部（`old_string`、`new_string`、`replace_all`）；读取之后文件变过则拒绝 |
-| `GET /api/v1/sessions` | `status:read` 或 `machines:ssh` | 有权查看的机器上的会话，新的在前，可按 `machine` 和 `agent` 筛选（`limit`，默认 50，最多 1000）。仅有 `status:read` 权限时返回会话元数据 |
-| `GET /api/v1/sessions/{id}` | `sessions:read` 或 `machines:ssh` | 会话的文字记录：命令的输出，或者交互 shell 的每条命令及其输出和退出码 |
+| `GET /api/v1/machines/{name}/access` | `status:read` 或 `machines:ssh`，并且是人或有 `machines:write` | 谁能到达这台机器：每个人、Agent 和令牌，以哪些账号、能做什么、经由哪些规则 |
+| `POST /api/v1/machines/{name}/run` | `machines:ssh` | 以机器的某个账号（`account`；不填则用规则允许的默认账号），在 `sh` 里、不分配终端执行一条命令（`command`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600）：返回退出码、stdout 和 stderr。需要 `exec`；命令规则可能拒绝它（`command.blocked`）或标记为高危 |
+| `POST /api/v1/machines/{name}/search` | `machines:ssh` | 在指定的物理项目目录按字面、区分大小写搜索文本。返回路径、行号、摘录、完整性和会话 ID。需要 `download` |
+| `GET /api/v1/machines/{name}/file` | `machines:ssh` | 文本文件的若干行，带行号（`path`、`offset`、`limit`：默认 2000 行）。需要 `download` |
+| `PUT /api/v1/machines/{name}/file` | `machines:ssh` | 写入整个文件，最多 1 MiB，需要时创建目录。需要 `upload` |
+| `PATCH /api/v1/machines/{name}/file` | `machines:ssh` | 替换一段完全一致的文本，一处或全部（`old_string`、`new_string`、`replace_all`）；读取之后文件变过则拒绝。需要 `download` 和 `upload` |
+| `GET /api/v1/machines/{name}/files` | `machines:ssh` | 文件管理：经 SFTP 列出一个目录（`path`，默认为账号的主目录；`account`），目录在前。需要 `upload` 或 `download` |
+| `POST /api/v1/machines/{name}/files` | `machines:ssh` | 创建目录、重命名或删除（`op`：`mkdir`、`rename`、`remove`；`path`、`to`、`account`）。需要 `upload`；记为文件传输 |
+| `GET /api/v1/machines/{name}/files/content` | `machines:ssh` | 下载文件（`path`、`account`），流式传输。需要 `download`；记为文件传输 |
+| `PUT /api/v1/machines/{name}/files/content` | `machines:ssh` | 上传文件：请求体（最多 1 GiB）替换 `path`。需要 `upload`；记为文件传输 |
+| `GET /api/v1/machine-groups` | `status:read` 或 `machines:ssh` | 机器树：每个分组的 `id`、`name`、`parent`、`path` 和其中机器的数量 |
+| `POST /api/v1/machine-groups` | `machines:write` | 添加分组（`name`、`parent`、`note`），需能访问全部机器 |
+| `PATCH /api/v1/machine-groups/{id}` | `machines:write` | 重命名、移动分组或修改备注；分组不能放到自己下面 |
+| `DELETE /api/v1/machine-groups/{id}` | `machines:write` | 删除没有下级分组的分组；其中的机器离开它，规则不再选中它 |
+| `POST /api/v1/machine-groups/{id}/machines` | `machines:write` | 把机器放进分组（`add`）或移出（`remove`），每一项都是那台机器设置的一次修改 |
+| `GET /api/v1/access-rules` | `status:read` | 访问规则，带各自的 `state`（`active`、`scheduled`、`expired`、`disabled`）；主体自己的机器访问是单独一条规则（`direct`） |
+| `POST /api/v1/access-rules` | `machines:write` | 添加规则：`name`、`subjects`、`machines`（`all`、`names`、`groups`、`labels`）、`accounts`、`actions`、`valid_from`、`valid_until`。需要能访问全部机器的人；写明核心机器需要 owner |
+| `GET /api/v1/access-rules/{id}` | `status:read` | 一条规则 |
+| `PATCH /api/v1/access-rules/{id}` | `machines:write` | 修改规则，或启用、停用（`enabled`），可带 `if_version`；主体自己的规则返回 `rule.direct`。不再被允许的已打开连接会关掉 |
+| `DELETE /api/v1/access-rules/{id}` | `machines:write` | 删除规则；它允许的已打开连接会关掉 |
+| `GET /api/v1/access` | `status:read` 或 `machines:ssh` | 一个主体现在能到达什么（`subject=user:NAME`、`agent:NAME`、`token:NAME`；不填则为调用者），逐台机器列出账号、动作和规则。查询别人需要有 `machines:write` 的人 |
+| `GET /api/v1/command-rules` | `status:read` | 命令规则，按应用顺序 |
+| `POST /api/v1/command-rules` | `machines:write` | 添加命令规则：`name`、`pattern`（RE2）、`action`（`block`、`alert`、`allow`）、`priority`、`subjects`、`machines`、`message`。需要能访问全部机器的人 |
+| `GET /api/v1/command-rules/{id}` | `status:read` | 一条命令规则 |
+| `PATCH /api/v1/command-rules/{id}` | `machines:write` | 修改命令规则，或启用、停用 |
+| `DELETE /api/v1/command-rules/{id}` | `machines:write` | 删除命令规则 |
+| `POST /api/v1/command-rules/check` | `status:read` 或 `machines:ssh` | 规则会怎样处理某个 `subject`（默认为调用者）在 `machine` 上执行的 `command` |
+| `GET /api/v1/sessions` | `status:read` 或 `machines:ssh` | 有权查看的机器上的会话，新的在前，可按 `state`（`live`、`ended`）、`machine`、`actor`、`kind`、`risk`、`from`、`to` 筛选，`before` 取下一页（`limit`，默认 50，最多 1000）。仅有 `status:read` 权限时返回会话元数据 |
+| `GET /api/v1/sessions/{id}` | `sessions:read` 或 `machines:ssh` | 会话的文字记录：命令的输出，或者交互 shell 的每条命令及其输出、退出码和在录像中的 `offset` |
 | `GET /api/v1/sessions/{id}/recording` | `sessions:read` 或 `machines:ssh` | 录像文件，asciicast v3，可以用 asciinema 回放 |
+| `GET /api/v1/sessions/{id}/commands` | `sessions:read` 或 `machines:ssh` | 会话的命令，每条带在录像中的起点、退出码和风险 |
+| `GET /api/v1/sessions/{id}/transfers` | `sessions:read` 或 `machines:ssh` | 会话的文件传输 |
+| `POST /api/v1/sessions/{id}/terminate` | `machines:write` 或 `machines:ssh` | 立即结束一个进行中的会话，需给出 `reason`：可由有 `machines:write` 且能看到它的人，或会话自己的主体结束。会话记录、审计日志和聊天会写明是谁、为什么 |
+| `GET /api/v1/sessions/{id}/live` | `sessions:read` 或 `machines:ssh` | 通过 WebSocket（同源）实时观看会话：先是 `header` 消息和已有输出，然后是每个事件（`o` 输出、`r` 调整大小、`m` 命令、`x` 退出）和 `end`。键入的内容不发送 |
+| `GET /api/v1/commands` | `sessions:read` 或 `machines:ssh` | 跨会话的命令记录，新的在前：时间、谁、机器、账号、命令、退出码、风险（`high`、`blocked`）。可按 `person`（含其 Agent）、`actor`、`machine`、`kind`、`risk`、`q`、`from`、`to` 筛选；`limit` 和 `offset`，带 `total` |
+| `GET /api/v1/file-transfers` | `sessions:read` 或 `machines:ssh` | 传到机器上和从机器上取下的文件：SFTP 逐个操作、scp 和 rsync 的拷贝、文件工具，带方向、路径、大小和结果（`ok`、`failed`、`denied`）。筛选同命令记录，另有 `operation` 和 `result` |
+| `GET /api/v1/jobs` | `sessions:read` 或 `machines:ssh` | 作业，新的在前：调用者自己的，以及能看到其机器会话的作业 |
+| `POST /api/v1/jobs` | `machines:ssh` | 在多台 `machines` 和 `groups` 里的机器上（最多 100 台）执行 `command`，每次 10 台，每台都是一次记录在案的会话，检查与 `run` 相同。立即返回 `202` |
+| `GET /api/v1/jobs/{id}` | `sessions:read` 或 `machines:ssh` | 一个作业，带每台机器的状态、退出码和目前为止的输出（最近 64 KiB） |
+| `POST /api/v1/jobs/{id}/stop` | `machines:ssh` 或 `machines:write` | 停止作业：由启动它的人或有 `machines:write` 的人 |
 
 设有机器范围的凭据只能看到其有权访问的机器在本次注册期间产生的会话。Beacon 先按机器范围筛选，再应用 `limit`。请求无权读取的文字记录或录像时，与请求不存在的会话一样，返回 `404 session.not_found`。`page` 字段指向控制台的登录入口。
 
@@ -485,6 +520,19 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | `machine.not_found` | 404 | 没有这个名字的机器 |
 | `machine.version_not_found` | 404 | 该机器设置版本无法访问 |
 | `machine.forbidden` | 403 | 调用者不能到达这台机器，或不能对它做这项修改 |
+| `access.denied` | 403 | 访问规则不允许以这个账号或做这个动作；消息里写明调用者在这台机器上能做什么 |
+| `command.blocked` | 403 | 命令规则拒绝了这条命令；消息里给出规则的说明和名称 |
+| `rule.not_found` | 404 | 没有这个 ID 的访问规则或命令规则 |
+| `rule.changed` | 409 | 规则在读取后被修改过；请重新读取 |
+| `rule.direct` | 409 | 这条规则是某个主体自己的机器访问；请通过那个 Agent、令牌或人修改 |
+| `group.not_found` | 404 | 没有这个 ID 的机器分组 |
+| `subject.not_found` | 404 | 没有这个键对应的人、Agent 或令牌 |
+| `session.not_live` | 409 | 会话没有在进行中 |
+| `session.terminate_forbidden` | 403 | 结束这个会话需要有 `machines:write` 且能看到它的人，或会话自己的主体 |
+| `session.terminated` | 409 | 调用所在的会话被人结束了 |
+| `job.not_found` | 404 | 没有这个 ID、且调用者能看到的作业 |
+| `records.unavailable` | 503 | 命令记录或文件传输暂时无法读取 |
+| `auth.forbidden` | 403 | 请求不是同源的，而 WebSocket 必须同源 |
 | `machine.unreachable` | 502 | Beacon 连不上这台机器 |
 | `machine.disconnected` | 502 | 机器在 NAT 后面，它的连接器没有连上 |
 | `machine.exists` | 409 | 已有同名机器；要替换请明确指定 |

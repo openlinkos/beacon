@@ -254,12 +254,8 @@ func (s *Server) toolSummaryText(tool, fallback string) string {
 		return s.t("Inspect before/after values of one configuration version.")
 	case "revert_config_change":
 		return s.t("Revert a configuration version as a new audited commit.")
-	case "get_ssh_status":
-		return s.t("Read SSH channel state, public address, host key and user CA public key.")
 	case "list_machines":
 		return s.t("List enrolled machines, reachability, connector status and SSH jump configuration.")
-	case "check_machine_ssh":
-		return s.t("Verify route, pinned host key and certificate authentication on a machine.")
 	case "run_command":
 		return s.t("Run a shell command on an enrolled machine with recorded session output.")
 	case "search_files":
@@ -274,22 +270,12 @@ func (s *Server) toolSummaryText(tool, fallback string) string {
 		return s.t("List recorded SSH and tool sessions within your machine scope.")
 	case "get_session":
 		return s.t("Read session transcript, command index and recording state.")
-	case "add_machine":
-		return s.t("Enrol a direct or NAT connector machine and pin its host key.")
-	case "update_machine":
-		return s.t("Update machine OS account, critical flag or note.")
-	case "machine_history":
-		return s.t("List metadata version history for an enrolled machine.")
-	case "restore_machine":
-		return s.t("Restore machine metadata from a previous version.")
-	case "set_machine_connector":
-		return s.t("Set or rotate the outbound SSH public key for a NAT connector machine.")
 	case "remove_machine":
 		return s.t("Remove an enrolled machine while keeping recorded sessions.")
-	case "pause_ssh":
-		return s.t("Pause agent SSH access and close active agent sessions immediately.")
-	case "resume_ssh":
-		return s.t("Resume agent SSH access (requires a signed-in person).")
+	case "save_machine":
+		return s.t("Add a machine, or change its accounts, groups, labels, note or critical flag.")
+	case "get_job":
+		return s.t("Follow a job on several machines: each one's output so far; stop it.")
 	case "get_status_page":
 		return s.t("Read live state, 90-day component availability, incidents and maintenance of a status page.")
 	case "list_maintenance":

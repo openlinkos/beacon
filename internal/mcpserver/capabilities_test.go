@@ -64,13 +64,9 @@ func TestMCPToolMetadataAndPrompts(t *testing.T) {
 		}
 	}
 
-	// 2. get_ssh_status; no capability discovery tool, no resources: whoami and the tools' metadata say it.
-	res, text := call(t, admin, "get_ssh_status", nil)
-	if res.IsError || !strings.Contains(text, `"enabled":false`) {
-		t.Fatalf("get_ssh_status: %v %s", res.IsError, text)
-	}
+	// 2. No capability discovery or SSH status tool, no resources: whoami and the tools' metadata say it.
 	for _, tool := range tools.Tools {
-		if tool.Name == "describe_capabilities" || tool.Name == "list_agents" || tool.Name == "get_agent" {
+		if tool.Name == "describe_capabilities" || tool.Name == "get_ssh_status" || tool.Name == "list_agents" || tool.Name == "get_agent" {
 			t.Errorf("administration over MCP: %s", tool.Name)
 		}
 	}

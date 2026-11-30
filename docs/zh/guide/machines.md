@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-71869452
+sourceHash: sha256-68b5068c
 ---
 
 # 给 Agent 一台机器
@@ -135,14 +135,14 @@ docker exec beacon beacon agent add claude-oncall -owner alice -preset oncall \
   -machines edge-1,edge-2 -ssh-key "ssh-ed25519 AAAA… agent@workstation"
 ```
 
-`-machines` 点名 Agent 能连的机器，或写 `all`：全部非核心机器，含以后接入的。不给就一台也连不了。核心机器只有点名才能到（`-machines all,ca-1`），只有 owner 或主机上的 `beacon` 能点名；Agent 对它的访问默认 30 天后到期，可以另给期限（`ca-1@72h`、`ca-1@never`）。之后用 `beacon agent machines NAME …` 修改。同一份凭据也用于 MCP 工具和 REST API。独立令牌的公钥和机器记在令牌上（`token ssh-key`、`token machines`）。规则见[机器访问](../reference/permissions.md#machine-access)。
+`-machines` 给 Agent 它自己的机器访问，即一条属于它自己的规则：点名的机器，或写 `all`：全部非核心机器，含以后接入的。不给就一台也连不了。核心机器只有点名才能到（`-machines all,ca-1`），只有 owner 或主机上的 `beacon` 能点名；Agent 对它的访问默认 30 天后到期，可以另给期限（`ca-1@72h`、`ca-1@never`）。之后用 `beacon agent machines NAME …` 修改。同一份凭据也用于 MCP 工具和 REST API。独立令牌的公钥和机器记在令牌上（`token ssh-key`、`token machines`）。规则见[机器访问](../reference/permissions.md#machine-access)；[访问规则](#access-rules)可以按分组或标签、以某些账号或为某些动作给它更多。
 
 ## 让 Agent 连上来 {#let-the-agent-connect}
 
 两种方式，凭据相同：
 
 - **用它自己的 ssh。** `list_machines` 会给出一段 `ssh_config` 和一行 `known_hosts`。它们供 Agent 自己的 `ssh`、`scp`、`sftp`、`rsync` 以及 `ssh -L` 端口转发使用。怎样放到位，见[接入 Claude Code](../integrations/claude-code.md#connect-with-your-own-ssh-scp-and-rsync)。
-- **用 Beacon 的工具。** `run_command`、`read_file`、`write_file` 和 `edit_file` 的名字和用法都照着 Agent 自己的工具来。`list_machines` 列出机器，以及 Agent 能否连每台。每个参数见 [MCP 工具](../reference/mcp.md)。每次工具调用都单独算一次会话，和其他会话一样录下来。
+- **用 Beacon 的工具。** `run_command`、`read_file`、`write_file` 和 `edit_file` 的名字和用法都照着 Agent 自己的工具来。`list_machines` 列出机器，以及 Agent 在每台上以各个账号能做什么。每个参数见 [MCP 工具](../reference/mcp.md)。每次工具调用都单独算一次会话，和其他会话一样录下来。
 
 Beacon 为命令、shell、文件传输、端口转发和每次工具调用保留会话记录。采集内容取决于会话类型。
 
@@ -163,13 +163,45 @@ shell 的命令和退出状态按输出里的 shell 集成标记切分。shell �
 
 没有终端的会话，例如工具调用或 `ssh 主机 命令`，送来的行以单独的 `\n` 结尾。回放时按终端的显示方式换成 `\r\n`。文件和文字记录保留原样。
 
+## 账号、分组和访问规则 {#access-rules}
+
+一台机器可以为多个**账号**接受 Beacon 的证书，每个账号带一句说明它在那里能做什么（`deploy`：部署网站；`beacon`：只读）。第一个是默认账号。`beacon machine add … -accounts deploy:deploys` 添加账号，`beacon machine set NAME -accounts …` 修改，Beacon 打印的配置只为这些账号信任它的 CA。机器还可以带**标签**（`env=prod`），并放在**机器分组**里，分组是一棵树（`Production / Databases`）；一台机器可以在多个分组里。
+
+**访问规则**决定谁能以哪些账号到达哪些机器、做什么：`shell`、`exec`、`upload`、`download`、`forward`。规则写明人、人组成的分组、所有人、Agent 或令牌，按名字、分组或标签选择机器，还可以限定时间。核心机器只能按名字选中。详见[访问规则](../reference/permissions.md#access-rules)。
+
+```bash
+docker exec beacon beacon machine group add Production
+docker exec beacon beacon machine group put production edge-1 edge-2
+docker exec beacon beacon access add -name "Ops deploy" -subjects group:ops,agent:claude-oncall \
+  -machines group:production -accounts deploy -actions shell,exec,upload,download
+docker exec beacon beacon access reach agent:claude-oncall
+```
+
+Agent 只能到达它自己的规则和它的所有者的规则都允许的。`beacon machine who edge-1` 列出谁能到达一台机器；控制台的机器页面也显示同样的内容。
+
+用 `ssh -l deploy@edge-1 -p 17002 beacon.example.com` 或 `ssh -p 17002 deploy@edge-1@beacon.example.com` 以某个账号登录；只写机器名时，以规则允许的默认账号登录。用自己的名字代替机器名登录，`ssh -p 17002 alice@beacon.example.com`，会打开一个**菜单**，列出你能打开 shell 的机器：输入文字搜索，用方向键或输入编号选择，按 Enter，规则允许多个账号时再选账号。这个 shell 和其他会话一样；结束后回到菜单。不带终端时（`ssh -p 17002 alice@beacon.example.com list`）它打印机器列表和每台的连接方式。
+
+## 命令规则 {#command-rules}
+
+**命令规则**是对在机器上执行的命令的正则表达式（RE2），按优先级从小到大应用：第一条适用的规则说了算。`block` 拒绝命令并给出规则的说明（工具得到 `command.blocked`）；`alert` 放行，把这条命令和它的会话标为高危并通知聊天；`allow` 放行，作为它下面某条规则的例外。规则适用于它的主体（不写主体则为所有人；人的规则也适用于他的 Agent），在它选中的机器上（不选机器则为所有机器，包括核心机器）。
+
+对命令它们精确适用：`ssh host command`、`run_command` 和作业。在交互 shell 里，尽可能在每一行回车时检查：被拒绝的行不会提交，终端会说明原因。通道看到的是按键，而不是 shell 将要执行的那一行，所以用 Tab 补全、历史、别名、粘贴的文本或行编辑器的移动拼出来的行，只能按键入的内容检查，可能漏掉；在 Beacon 启动 bash 时带上的 shell 集成下，只在提示符处检查，`alert` 规则看到的是 shell 报告的命令。把命令规则当作防止失误的刹车，而不是边界：账号在机器上能做什么才是边界。
+
+## 会话、命令和传输 {#sessions}
+
+每个会话进行中都可以实时观看（控制台显示它的输出，或用 `GET /api/v1/sessions/{id}/live`），并可由有 `machines:write` 且能看到它的人带着原因结束（`beacon ssh terminate SESSION -reason TEXT`）：会话记录、审计日志和聊天会写明是谁、为什么。shell 的命令列出时带着各自在录像中的起点，回放可以跳到那里。
+
+在机器上执行的每条命令都是一条**命令记录**：时间、谁（人，或人的 Agent）、机器、账号、命令、退出码和风险，可以跨会话搜索。每个移动的文件都是一条**文件传输**：SFTP 逐个操作（每个都对照 `upload` 和 `download` 检查）、`scp` 和 `rsync` 的拷贝、文件工具，带方向、路径、大小和结果（被规则拒绝时为 `denied`）。两者保留的时间与会话相同。
+
+**作业**在多台机器、或一个分组的所有机器上执行同一条命令，每次 10 台，每台都是一次记录在案的会话：控制台的批量命令，或带 `machines` 的 `run_command`；带 `background` 时立即返回，`get_job` 返回每台机器目前为止的输出，或停止它。
+
 ## 暂停，或停下某一个 Agent {#pause-or-stop-one-agent}
 
 `beacon ssh pause` 立刻关闭所有正在进行的会话，并拒绝新的会话，直到 `beacon ssh resume`。`ssh status` 显示当前状态。有 `machines:write` 的都能暂停通道；只有人，或主机上的 `beacon ssh resume`，才能恢复。
 
 只想停下某一个 Agent，就在它的页面上吊销凭据或删除它，或者执行 `beacon token revoke NAME`。它在机器上打开着的一切立即关闭。还有哪些开关有同样的效果，见[停下 Agent，暂停一切](stop.md)。
 
-连接始终绑定在它打开时的那台机器上。删除机器、重新添加机器或修改它的登录账号，都会关闭在它上面打开着的一切；多路复用的连接也不会在改动后的机器上打开新会话。
+连接始终绑定在它打开时的那台机器上。删除机器、重新添加机器或去掉它登录用的账号，都会关闭在它上面打开着的一切，不再允许它所做之事的规则也一样；多路复用的连接也不会在改动后的机器上打开新会话。
 
 ## NAT 后面的机器 {#machines-behind-nat}
 

@@ -259,7 +259,7 @@ func TestLockConsoleMachineEdit(t *testing.T) {
 	if a := op.post("/console/machines/web-1/edit", url.Values{"note": {"second"}, "critical": {"on"}, "user": {"ops"}}); !lockRefused(a) {
 		t.Fatalf("a token marks critical and changes the account: %d %q", a.code, a.header.Get("Location"))
 	}
-	if m, _ := e.st.Machine("web-1"); m != before {
+	if m, _ := e.st.Machine("web-1"); !store.MachineEqual(m, before) {
 		t.Fatalf("a refused edit changed the machine: %+v", m)
 	}
 	a := op.post("/console/machines/web-1/edit", url.Values{"note": {"second"}, "user": {"beacon"}})

@@ -1,0 +1,73 @@
+package mcpserver
+
+import (
+	"log/slog"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/api"
+	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/sshgate"
+	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
+)
+
+// TestMachineTools: list_machines filters and shows what the caller may do; run_command on several
+// machines, or in the background, answers with a job that get_job follows; save_machine changes a
+// machine.
+func TestMachineTools(t *testing.T) {
+	e := testutil.New(t)
+	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: lockSigner(t), CA: lockSigner(t), Dir: filepath.Join(t.TempDir(), "rec"),
+		Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []store.Machine{
+		{Name: "web-1", Address: "127.0.0.1:1", User: "deploy", Labels: map[string]string{"env": "prod"}},
+		{Name: "web-2", Address: "127.0.0.1:2", User: "deploy"},
+	} {
+		if err := e.Store.PutMachine(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := httptest.NewServer(Handler(e.Bridge, SSH{Gate: gate}, &api.Auth{Store: e.Store}, slog.Default()))
+	t.Cleanup(srv.Close)
+	op := connect(t, srv.URL, e.Token(t, "op", "status:read", "sessions:read", "machines:ssh", "machines:write"))
+
+	res, text := call(t, op, "list_machines", map[string]any{"label": "env=prod"})
+	if res.IsError || !strings.Contains(text, `"web-1"`) || strings.Contains(text, `"web-2"`) || !strings.Contains(text, `"actions":["shell","exec","upload","download","forward"]`) {
+		t.Errorf("list_machines: %s", text)
+	}
+
+	res, text = call(t, op, "run_command", map[string]any{"machines": []string{"web-1", "web-2"}, "command": "uptime"})
+	if res.IsError || !strings.Contains(text, `"job":"`) || !strings.Contains(text, `"state":"done"`) || strings.Count(text, `"code":"machine.unreachable"`) < 2 {
+		t.Errorf("run_command on two machines: %s", text)
+	}
+	res, text = call(t, op, "run_command", map[string]any{"machine": "web-1", "command": "uptime", "background": true})
+	if res.IsError || !strings.Contains(text, `"job":"`) {
+		t.Fatalf("run_command in the background: %s", text)
+	}
+	id := text[strings.Index(text, `"job":"`)+7:]
+	id = id[:strings.IndexByte(id, '"')]
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		res, text = call(t, op, "get_job", map[string]any{"id": id, "wait": 5})
+		if res.IsError || strings.Contains(text, `"state":"done"`) || time.Now().After(deadline) {
+			break
+		}
+	}
+	if res.IsError || !strings.Contains(text, `"state":"done"`) {
+		t.Errorf("get_job: %s", text)
+	}
+
+	res, text = call(t, op, "save_machine", map[string]any{"name": "web-1", "labels": map[string]string{"env": "staging"}, "note": "the first"})
+	if res.IsError || !strings.Contains(text, `"env":"staging"`) || !strings.Contains(text, "the first") {
+		t.Errorf("save_machine: %s", text)
+	}
+	if m, _ := e.Store.Machine("web-1"); m.Labels["env"] != "staging" {
+		t.Errorf("the machine: %+v", m)
+	}
+}
