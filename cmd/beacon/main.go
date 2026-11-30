@@ -111,6 +111,10 @@ func usage(w io.Writer) {
   beacon silence create -matchers 'alertname=X,service=Y' -duration 4h -comment TEXT
                                               stop notifying alerts with these labels (or -alert GROUP_ID)
   beacon silence list | silence expire ID
+  beacon vault import -collection NAME -format FORMAT [-password-file FILE] FILE
+  beacon vault export -collection NAME -password-file FILE -out FILE
+                                              a collection, without the console (password-protected)
+  beacon vault purge                          delete what the trash held for 30 days and expired Sends now
   beacon audit verify [-data-dir DIR] [-from-seq N]
                                               check the audit log's hash chain from a checkpoint (default: all)
   beacon storage check [-data-dir DIR]        the database's health: integrity, buckets, audit chain
@@ -153,6 +157,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return sshCmd(args[1:], stdout, stderr)
 	case "silence":
 		return silenceCmd(args[1:], stdout, stderr)
+	case "vault":
+		return vaultCmd(args[1:], stdout, stderr)
 	case "audit":
 		return auditCmd(args[1:], stdout, stderr)
 	case "storage":
@@ -785,6 +791,9 @@ func serve(args []string, stderr io.Writer) int {
 			socket.Handle(p, people)
 		}
 		socket.Handle("/v1/drill", ctl.DrillHandler(st, br.RecordDrill))
+		if vlt != nil {
+			socket.Handle("/v1/vault/", ctl.VaultHandler(vlt))
+		}
 		socket.Handle("/", ctl.Handler(st, active, machines))
 		cs := &http.Server{Handler: socket, ReadHeaderTimeout: 5 * time.Second, ConnContext: ctl.ConnContext}
 		go func() { _ = cs.Serve(ln) }()
