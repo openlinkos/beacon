@@ -4,9 +4,15 @@
 // needs: every failure says why (probe_failure_info{reason}), and multi-step checks for a container
 // registry (token, then manifest), a Git repository over HTTP and a domain's expiry (RDAP).
 //
-// The module file is the Blackbox Exporter's format for the http and tcp probers (the subset this
-// package implements; anything else is an error rather than silently ignored), plus the registry, git
-// and rdap probers.
+// The module file is the Blackbox Exporter's format for the http, tcp and icmp probers (the subset this
+// package implements; anything else is an error rather than silently ignored), plus Beacon's dns,
+// registry, git and rdap probers and a few fields of its own (json_query, max_redirects).
+//
+// Monitors compile to modules (package monitor). A module that uses a prober or a field added after the
+// first probe protocol is of protocol 2 (Module.Protocol): the gateway hands it, and the targets that use
+// it, only to a probe that asks with ?protocol=2, so that an older probe, which refuses a module file
+// with fields it does not know, keeps checking everything else. A probe of this version reads each
+// module on its own (ParseModulesLenient) and skips one it cannot read.
 package probe
 
 import (
@@ -23,7 +29,14 @@ import (
 )
 
 // Probers are the kinds of check.
-var Probers = []string{"http", "tcp", "registry", "git", "rdap"}
+var Probers = []string{"http", "tcp", "icmp", "dns", "registry", "git", "rdap"}
+
+// LegacyProbers are the probers of the first probe protocol, which every probe understands.
+var LegacyProbers = []string{"http", "tcp", "registry", "git", "rdap"}
+
+// Protocol is the newest probe protocol this package speaks: a probe asks the gateway for its modules
+// and targets with ?protocol=Protocol.
+const Protocol = 2
 
 // Modules are the named ways to probe a target.
 type Modules struct {
@@ -33,73 +46,132 @@ type Modules struct {
 // Module is one way to probe a target.
 type Module struct {
 	Prober   string         `yaml:"prober"`
-	Timeout  Duration       `yaml:"timeout"`
-	HTTP     HTTPModule     `yaml:"http"`
-	TCP      TCPModule      `yaml:"tcp"`
-	Registry RegistryModule `yaml:"registry"`
-	Git      GitModule      `yaml:"git"`
-	RDAP     RDAPModule     `yaml:"rdap"`
+	Timeout  Duration       `yaml:"timeout,omitempty"`
+	HTTP     HTTPModule     `yaml:"http,omitempty"`
+	TCP      TCPModule      `yaml:"tcp,omitempty"`
+	ICMP     ICMPModule     `yaml:"icmp,omitempty"`
+	DNS      DNSModule      `yaml:"dns,omitempty"`
+	Registry RegistryModule `yaml:"registry,omitempty"`
+	Git      GitModule      `yaml:"git,omitempty"`
+	RDAP     RDAPModule     `yaml:"rdap,omitempty"`
 }
 
 // IPConfig chooses the address family: ip4 or ip6 (default ip6, as in the Blackbox Exporter), with or
 // without falling back to the other one.
 type IPConfig struct {
-	PreferredIPProtocol string `yaml:"preferred_ip_protocol"`
-	IPProtocolFallback  *bool  `yaml:"ip_protocol_fallback"`
+	PreferredIPProtocol string `yaml:"preferred_ip_protocol,omitempty"`
+	IPProtocolFallback  *bool  `yaml:"ip_protocol_fallback,omitempty"`
 }
 
 // HTTPModule is an HTTP request and what its answer must look like. Without valid_status_codes any
 // 2xx is success.
 type HTTPModule struct {
 	IPConfig                   `yaml:",inline"`
-	Method                     string            `yaml:"method"`
-	ValidStatusCodes           []int             `yaml:"valid_status_codes"`
-	FollowRedirects            *bool             `yaml:"follow_redirects"`
-	FailIfNotSSL               bool              `yaml:"fail_if_not_ssl"`
-	FailIfBodyNotMatchesRegexp []string          `yaml:"fail_if_body_not_matches_regexp"`
-	Headers                    map[string]string `yaml:"headers"`
+	Method                     string            `yaml:"method,omitempty"`
+	ValidStatusCodes           []int             `yaml:"valid_status_codes,omitempty"`
+	FollowRedirects            *bool             `yaml:"follow_redirects,omitempty"`
+	FailIfNotSSL               bool              `yaml:"fail_if_not_ssl,omitempty"`
+	FailIfBodyNotMatchesRegexp []string          `yaml:"fail_if_body_not_matches_regexp,omitempty"`
+	Headers                    map[string]string `yaml:"headers,omitempty"`
 
-	bodyRe []*regexp.Regexp
+	// Protocol 2. Body is sent with the request; FailIfBodyMatchesRegexp fails a body that matches (a
+	// keyword that must be absent); BasicAuth and BearerTokenFile authenticate with a secret read from
+	// the probe's secrets directory; TLSConfig can skip certificate verification; MaxRedirects bounds
+	// the redirects followed (0: 10); JSONQuery checks one value of a JSON body.
+	Body                    string     `yaml:"body,omitempty"`
+	FailIfBodyMatchesRegexp []string   `yaml:"fail_if_body_matches_regexp,omitempty"`
+	BasicAuth               *BasicAuth `yaml:"basic_auth,omitempty"`
+	BearerTokenFile         string     `yaml:"bearer_token_file,omitempty"`
+	TLSConfig               *TLSConfig `yaml:"tls_config,omitempty"`
+	MaxRedirects            int        `yaml:"max_redirects,omitempty"`
+	JSONQuery               *JSONQuery `yaml:"json_query,omitempty"`
+
+	bodyRe, bodyNotRe []*regexp.Regexp
 }
+
+// BasicAuth is HTTP basic authentication with a password from the probe's secrets directory.
+type BasicAuth struct {
+	Username     string `yaml:"username"`
+	PasswordFile string `yaml:"password_file,omitempty"`
+}
+
+// TLSConfig changes how a server's certificate is checked.
+type TLSConfig struct {
+	InsecureSkipVerify bool `yaml:"insecure_skip_verify,omitempty"`
+}
+
+// JSONQuery reads one value from a JSON body by a path such as data.items[0].status ($ or "" is the
+// whole document) and compares it with Value: ==, !=, <, <=, >, >= (as numbers when both are numbers)
+// or contains.
+type JSONQuery struct {
+	Path     string `yaml:"path"`
+	Operator string `yaml:"operator,omitempty"`
+	Value    string `yaml:"value"`
+}
+
+// JSONOperators are the comparisons a JSON query may make.
+var JSONOperators = []string{"==", "!=", "<", "<=", ">", ">=", "contains"}
 
 // TCPModule connects, optionally over TLS, and checks what the server says.
 type TCPModule struct {
 	IPConfig      `yaml:",inline"`
-	TLS           bool            `yaml:"tls"`
-	QueryResponse []QueryResponse `yaml:"query_response"`
+	TLS           bool            `yaml:"tls,omitempty"`
+	QueryResponse []QueryResponse `yaml:"query_response,omitempty"`
+	// TLSConfig (protocol 2) can skip certificate verification.
+	TLSConfig *TLSConfig `yaml:"tls_config,omitempty"`
 }
 
 // QueryResponse sends a line, or waits for a line matching Expect.
 type QueryResponse struct {
-	Expect string `yaml:"expect"`
-	Send   string `yaml:"send"`
+	Expect string `yaml:"expect,omitempty"`
+	Send   string `yaml:"send,omitempty"`
 
 	re *regexp.Regexp
 }
+
+// ICMPModule sends echo requests (ping) to the target, a host name or an address. Packets is how many
+// (default 1, at most 10), a second apart; the probe succeeds when one is answered.
+type ICMPModule struct {
+	IPConfig `yaml:",inline"`
+	Packets  int `yaml:"packets,omitempty"`
+}
+
+// DNSModule resolves the target, a name, with the probe's resolver or Server (host or host:port), and
+// checks that there is an answer of QueryType (A, AAAA, CNAME, MX, NS, TXT, SRV or PTR; PTR takes an
+// address) and, with Expect, that one answer is one of those listed (compared without case and the
+// final dot).
+type DNSModule struct {
+	Server    string   `yaml:"server,omitempty"`
+	QueryType string   `yaml:"query_type,omitempty"`
+	Expect    []string `yaml:"expect,omitempty"`
+}
+
+// DNSTypes are the record types a DNS probe asks for.
+var DNSTypes = []string{"A", "AAAA", "CNAME", "MX", "NS", "TXT", "SRV", "PTR"}
 
 // RegistryModule pulls a manifest the way a container client does: /v2/, then a token from the
 // realm the registry names (anonymously, or with the credentials), then HEAD the manifest. Nothing
 // is downloaded. The target is the registry's base URL.
 type RegistryModule struct {
 	IPConfig     `yaml:",inline"`
-	Repository   string `yaml:"repository"` // such as library/busybox
-	Reference    string `yaml:"reference"`  // a tag or digest; default latest
-	Username     string `yaml:"username"`
-	PasswordFile string `yaml:"password_file"`
+	Repository   string `yaml:"repository,omitempty"` // such as library/busybox
+	Reference    string `yaml:"reference,omitempty"`  // a tag or digest; default latest
+	Username     string `yaml:"username,omitempty"`
+	PasswordFile string `yaml:"password_file,omitempty"`
 }
 
 // GitModule asks a repository for its refs over smart HTTP (what git clone does first). The target is
 // the repository URL.
 type GitModule struct {
 	IPConfig     `yaml:",inline"`
-	Username     string `yaml:"username"`
-	PasswordFile string `yaml:"password_file"`
+	Username     string `yaml:"username,omitempty"`
+	PasswordFile string `yaml:"password_file,omitempty"`
 }
 
 // RDAPModule looks up a domain's expiry. The target is the domain.
 type RDAPModule struct {
 	IPConfig `yaml:",inline"`
-	Server   string `yaml:"server"` // default https://rdap.org, which redirects to the registry's server
+	Server   string `yaml:"server,omitempty"` // default https://rdap.org, which redirects to the registry's server
 }
 
 // Duration is a time.Duration written as "20s" in YAML.
@@ -113,6 +185,26 @@ func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
 	}
 	*d = Duration(v)
 	return nil
+}
+
+// MarshalYAML writes "20s".
+func (d Duration) MarshalYAML() (any, error) { return time.Duration(d).String(), nil }
+
+// IsZero lets omitempty leave out a zero duration.
+func (d Duration) IsZero() bool { return d == 0 }
+
+// Protocol is the probe protocol a probe needs to run the module: 1 for what every probe knows, 2 for a
+// prober or a field added since.
+func (m *Module) Protocol() int {
+	h := m.HTTP
+	switch {
+	case !slices.Contains(LegacyProbers, m.Prober),
+		h.Body != "", len(h.FailIfBodyMatchesRegexp) > 0, h.BasicAuth != nil, h.BearerTokenFile != "",
+		h.TLSConfig != nil, h.MaxRedirects != 0, h.JSONQuery != nil,
+		m.TCP.TLSConfig != nil, m.ICMP != (ICMPModule{}), len(m.DNS.Expect) > 0 || m.DNS.Server != "" || m.DNS.QueryType != "":
+		return 2
+	}
+	return 1
 }
 
 // LoadModules reads and checks a module file.
@@ -145,6 +237,43 @@ func ParseModules(b []byte) (*Modules, error) {
 	return ms, errors.Join(errs...)
 }
 
+// ParseModulesLenient reads a module file a module at a time, as a probe does: a module it cannot read
+// (a newer gateway's prober or field) is left out, and said in the errors, while the others are kept.
+// Only a file that is not a module file at all is an error with no modules.
+func ParseModulesLenient(b []byte) (*Modules, []error) {
+	var doc struct {
+		Modules map[string]yaml.Node `yaml:"modules"`
+	}
+	if err := yaml.Unmarshal(b, &doc); err != nil {
+		return nil, []error{fmt.Errorf("modules: %w", err)}
+	}
+	ms := &Modules{Modules: map[string]*Module{}}
+	var errs []error
+	for name, node := range doc.Modules {
+		out, err := yaml.Marshal(&node)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("module %s: %w", name, err))
+			continue
+		}
+		m := &Module{}
+		dec := yaml.NewDecoder(strings.NewReader(string(out)))
+		dec.KnownFields(true)
+		if err := dec.Decode(m); err != nil && !errors.Is(err, io.EOF) {
+			errs = append(errs, fmt.Errorf("module %s: %w", name, err))
+			continue
+		}
+		if err := m.check(); err != nil {
+			errs = append(errs, fmt.Errorf("module %s: %w", name, err))
+			continue
+		}
+		ms.Modules[name] = m
+	}
+	return ms, errs
+}
+
+// Check checks a module made in code (package monitor compiles them) as ParseModules checks a file's.
+func (m *Module) Check() error { return m.check() }
+
 func (m *Module) check() error {
 	if !slices.Contains(Probers, m.Prober) {
 		return fmt.Errorf("prober must be one of %s, not %q", strings.Join(Probers, ", "), m.Prober)
@@ -152,17 +281,42 @@ func (m *Module) check() error {
 	if m.Timeout == 0 {
 		m.Timeout = Duration(10 * time.Second)
 	}
-	for _, ip := range []IPConfig{m.HTTP.IPConfig, m.TCP.IPConfig, m.Registry.IPConfig, m.Git.IPConfig, m.RDAP.IPConfig} {
+	for _, ip := range []IPConfig{m.HTTP.IPConfig, m.TCP.IPConfig, m.ICMP.IPConfig, m.Registry.IPConfig, m.Git.IPConfig, m.RDAP.IPConfig} {
 		if p := ip.PreferredIPProtocol; p != "" && p != "ip4" && p != "ip6" {
 			return fmt.Errorf("preferred_ip_protocol must be ip4 or ip6, not %q", p)
 		}
 	}
+	m.HTTP.bodyRe, m.HTTP.bodyNotRe = nil, nil
 	for _, s := range m.HTTP.FailIfBodyNotMatchesRegexp {
 		re, err := regexp.Compile(s)
 		if err != nil {
 			return fmt.Errorf("fail_if_body_not_matches_regexp %q: %w", s, err)
 		}
 		m.HTTP.bodyRe = append(m.HTTP.bodyRe, re)
+	}
+	for _, s := range m.HTTP.FailIfBodyMatchesRegexp {
+		re, err := regexp.Compile(s)
+		if err != nil {
+			return fmt.Errorf("fail_if_body_matches_regexp %q: %w", s, err)
+		}
+		m.HTTP.bodyNotRe = append(m.HTTP.bodyNotRe, re)
+	}
+	if q := m.HTTP.JSONQuery; q != nil {
+		if q.Operator == "" {
+			q.Operator = "=="
+		}
+		if !slices.Contains(JSONOperators, q.Operator) {
+			return fmt.Errorf("json_query.operator must be one of %s, not %q", strings.Join(JSONOperators, " "), q.Operator)
+		}
+		if _, err := parseJSONPath(q.Path); err != nil {
+			return fmt.Errorf("json_query.path %q: %w", q.Path, err)
+		}
+	}
+	if m.HTTP.MaxRedirects < 0 || m.HTTP.MaxRedirects > 30 {
+		return errors.New("max_redirects must be between 0 and 30")
+	}
+	if m.HTTP.BasicAuth != nil && m.HTTP.BasicAuth.Username == "" {
+		return errors.New("basic_auth needs a username")
 	}
 	for i := range m.TCP.QueryResponse {
 		q := &m.TCP.QueryResponse[i]
@@ -172,6 +326,18 @@ func (m *Module) check() error {
 				return fmt.Errorf("query_response expect %q: %w", q.Expect, err)
 			}
 			q.re = re
+		}
+	}
+	if m.ICMP.Packets < 0 || m.ICMP.Packets > 10 {
+		return errors.New("icmp.packets must be between 1 and 10")
+	}
+	if m.Prober == "dns" {
+		if m.DNS.QueryType == "" {
+			m.DNS.QueryType = "A"
+		}
+		m.DNS.QueryType = strings.ToUpper(m.DNS.QueryType)
+		if !slices.Contains(DNSTypes, m.DNS.QueryType) {
+			return fmt.Errorf("dns.query_type must be one of %s, not %q", strings.Join(DNSTypes, ", "), m.DNS.QueryType)
 		}
 	}
 	if m.Prober == "registry" && m.Registry.Repository == "" {

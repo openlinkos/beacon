@@ -27,11 +27,25 @@ func statusSample(code int) Sample {
 
 func (p *Prober) http(ctx context.Context, m HTTPModule, target, challenge string, at time.Time) Result {
 	follow := m.FollowRedirects == nil || *m.FollowRedirects
-	req, err := p.request(ctx, m.Method, target, m.Headers)
+	req, err := p.requestBody(ctx, m.Method, target, m.Headers, m.Body)
 	if err != nil {
 		return fail(ReasonConfig, err)
 	}
-	client := p.client(m.IPConfig, follow)
+	if a := m.BasicAuth; a != nil {
+		password, err := p.secret("http.basic_auth.password_file", a.PasswordFile)
+		if err != nil {
+			return fail(ReasonConfig, err)
+		}
+		req.SetBasicAuth(a.Username, password)
+	}
+	if m.BearerTokenFile != "" {
+		token, err := p.secret("http.bearer_token_file", m.BearerTokenFile)
+		if err != nil {
+			return fail(ReasonConfig, err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	client := p.clientWith(m.IPConfig, follow, m.MaxRedirects, m.TLSConfig != nil && m.TLSConfig.InsecureSkipVerify)
 	if challenge != "" {
 		req.Header.Set(exercise.ChallengeHeader, challenge)
 		req.Header.Set(exercise.SampleHeader, strconv.FormatInt(at.UnixMilli(), 10))
@@ -69,6 +83,16 @@ func (p *Prober) http(ctx context.Context, m HTTPModule, target, challenge strin
 				break
 			}
 		}
+		for _, re := range m.bodyNotRe {
+			if r.Success && re.Match(body) {
+				r.Success, r.Reason, r.Detail = false, ReasonKeyword, "body matches "+re.String()
+			}
+		}
+		if q := m.JSONQuery; r.Success && q != nil {
+			if err := q.check(body); err != nil {
+				r.Success, r.Reason, r.Detail = false, ReasonJSON, err.Error()
+			}
+		}
 	}
 	if challenge != "" && r.Reason == ReasonHTTPStatus && resp.StatusCode == http.StatusServiceUnavailable && resp.Request.Response == nil {
 		if receipt := resp.Header.Get(exercise.ReceiptHeader); len(receipt) <= exercise.MaxToken {
@@ -92,7 +116,8 @@ func (p *Prober) tcp(ctx context.Context, m TCPModule, target string) Result {
 	var r Result
 	if m.TLS {
 		host, _, _ := net.SplitHostPort(target)
-		tc := tls.Client(conn, &tls.Config{ServerName: host, RootCAs: p.RootCAs, MinVersion: tls.VersionTLS12})
+		insecure := m.TLSConfig != nil && m.TLSConfig.InsecureSkipVerify
+		tc := tls.Client(conn, &tls.Config{ServerName: host, RootCAs: p.RootCAs, MinVersion: tls.VersionTLS12, InsecureSkipVerify: insecure}) //nolint:gosec // G402: only when the module asks for it
 		if err := tc.HandshakeContext(ctx); err != nil {
 			return fail(classify(ctx, err), err)
 		}

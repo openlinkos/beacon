@@ -74,7 +74,7 @@ func TestParseModules(t *testing.T) {
 		t.Fatalf("modules %+v", ms.Modules)
 	}
 	for name, bad := range map[string]string{
-		"unknown prober": "modules: {x: {prober: icmp}}",
+		"unknown prober": "modules: {x: {prober: smtp}}",
 		"unknown field":  "modules: {x: {prober: http, http: {method: GET, fail_if_ssl: true}}}",
 		"bad regexp":     "modules: {x: {prober: http, http: {fail_if_body_not_matches_regexp: ['(']}}}",
 		"registry repo":  "modules: {x: {prober: registry}}",
