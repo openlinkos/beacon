@@ -1,0 +1,291 @@
+// What the monitoring pages share: the REST shapes they read (internal/api/openapi.yaml), the words
+// and tones of the states, small pieces (a status pill, chips, a tag list) and the probe locations.
+import type { ReactNode } from 'react'
+import { Icon } from '../../icons'
+import { useResource } from '../../lib/api'
+import { msg, useI18n } from '../../lib/i18n'
+import { Tag } from '../../ui'
+import type { BeatStatus, Tone } from '../../ui'
+
+export type MonitorType = 'http' | 'tcp' | 'ping' | 'dns' | 'push' | 'registry' | 'git' | 'rdap' | 'group'
+export type Status = 'up' | 'down' | 'pending' | 'degraded' | 'maintenance' | 'paused' | 'unknown'
+
+export type MonitorTag = { name: string; value?: string }
+export type TagView = { name: string; color: string; monitors: number }
+
+export type HTTPSettings = {
+  method?: string
+  headers?: Record<string, string>
+  body?: string
+  accepted_status?: string[]
+  keyword?: string
+  keyword_absent?: boolean
+  keyword_regex?: boolean
+  json_query?: { path: string; operator?: string; value: string }
+  basic_auth?: { username: string; password_file?: string }
+  bearer_token_file?: string
+  max_redirects?: number
+  ignore_tls?: boolean
+  require_tls?: boolean
+}
+
+export type Monitor = {
+  id: string
+  name: string
+  type: MonitorType
+  target?: string
+  description?: string
+  parent?: string
+  interval: number
+  timeout?: number
+  retries: number
+  retry_interval?: number
+  resend_interval?: number
+  locations?: string[]
+  regions?: string[]
+  tags?: MonitorTag[]
+  channels?: string[]
+  paused?: boolean
+  upside_down?: boolean
+  cert_expiry_days?: number
+  severity: string
+  failure_domain?: string
+  labels?: Record<string, string>
+  ip_version?: string
+  http?: HTTPSettings
+  tcp?: { tls?: boolean; ignore_tls?: boolean; query_response?: { expect?: string; send?: string }[] }
+  ping?: { packets?: number }
+  dns?: { record_type?: string; resolver?: string; expected?: string[] }
+  registry?: { repository: string; reference?: string; username?: string; password_file?: string }
+  git?: { username?: string; password_file?: string }
+  rdap?: { server?: string }
+}
+
+export type Beat = { at: string; status: string; ok: boolean; location?: string; latency_ms?: number; reason?: string; message?: string }
+
+export type MonitorState = {
+  status: Status
+  since?: string
+  reason?: string
+  failing?: string[]
+  last_check?: string
+  latency_ms?: number
+  uptime_24h?: number
+  cert_days_left?: number
+  domain_days_left?: number
+  beats?: Beat[]
+}
+
+export type MonitorItem = Monitor & { state: MonitorState; push_path?: string; has_push_token?: boolean }
+
+export type Maintenance = {
+  id: string
+  title: string
+  description?: string
+  services: string[]
+  starts_at: string
+  ends_at: string
+  created_by: string
+  via: string
+  created: string
+  ended?: string
+  cancelled?: boolean
+  by_agent?: boolean
+  schedule?: {
+    strategy: string
+    weekdays?: number[]
+    days_of_month?: number[]
+    start_time?: string
+    cron?: string
+    minutes?: number
+    timezone?: string
+  }
+}
+
+export type MonitorList = {
+  monitors: MonitorItem[]
+  counts: Record<string, number>
+  total: number
+  version: number
+  maintenance: Maintenance[]
+  alerting?: { ready: boolean; not_ready?: string[]; firing: Record<string, number>; acknowledged: number }
+}
+
+export type MonitorEvent = {
+  at: string
+  status: string
+  previous?: string
+  reason?: string
+  locations?: string[]
+  duration_seconds?: number
+  monitor?: string
+  name?: string
+}
+
+export type Location = {
+  id: string
+  name: string
+  region: string
+  network?: string
+  standby?: boolean
+  probe?: { timeout?: string; retries?: number }
+}
+
+// The states, in the order the console lists them, with their words and tones.
+export const statuses: Status[] = ['down', 'degraded', 'pending', 'up', 'maintenance', 'paused', 'unknown']
+
+const statusWords: Record<Status, string> = {
+  up: msg('Up'),
+  down: msg('Down'),
+  pending: msg('Pending'),
+  degraded: msg('Degraded'),
+  maintenance: msg('Maintenance'),
+  paused: msg('Paused'),
+  unknown: msg('Unknown'),
+}
+
+const statusTones: Record<Status, Tone> = {
+  up: 'success', down: 'danger', pending: 'warning', degraded: 'warning', maintenance: 'info', paused: 'neutral', unknown: 'neutral',
+}
+
+const statusIcons: Record<Status, string> = {
+  up: 'check-circle', down: 'circle-alert', pending: 'clock', degraded: 'triangle-alert', maintenance: 'wrench', paused: 'pause', unknown: 'minus',
+}
+
+export function statusWord(s: string): string {
+  return statusWords[s as Status] ?? s
+}
+
+export function statusTone(s: string): Tone {
+  return statusTones[s as Status] ?? 'neutral'
+}
+
+// StatusPill shows a state in its colour, with its icon and word: never colour alone.
+export function StatusPill({ status, children }: { status: string; children?: ReactNode }) {
+  const { t } = useI18n()
+  return (
+    <span className="mon-pill" data-tone={statusTone(status)}>
+      <Icon name={statusIcons[status as Status] ?? 'minus'} size="xs" />
+      <span>{children ?? t(statusWord(status))}</span>
+    </span>
+  )
+}
+
+// beatStatus is the heartbeat bar's word for a check.
+export function beatStatus(b: Beat): BeatStatus {
+  switch (b.status) {
+    case 'up':
+    case 'down':
+    case 'pending':
+    case 'maintenance':
+      return b.status
+    case 'degraded':
+      return 'pending'
+  }
+  return b.ok ? 'up' : 'unknown'
+}
+
+export const typeWords: Record<MonitorType, string> = {
+  http: msg('HTTP(s)'),
+  tcp: msg('TCP port'),
+  ping: msg('Ping'),
+  dns: msg('DNS'),
+  push: msg('Push'),
+  registry: msg('Container registry'),
+  git: msg('Git repository'),
+  rdap: msg('Domain expiry'),
+  group: msg('Group'),
+}
+
+export const monitorTypes = Object.keys(typeWords) as MonitorType[]
+
+// reasonWords say a failure's reason (probe_failure_info{reason}) in words.
+const reasonWords: Record<string, string> = {
+  dns: msg('DNS lookup failed'),
+  connect: msg('Connection failed'),
+  timeout: msg('Timed out'),
+  tls: msg('TLS handshake failed'),
+  not_ssl: msg('Not served over TLS'),
+  http_status: msg('Unexpected HTTP status'),
+  body: msg('Body did not match'),
+  keyword: msg('Keyword check failed'),
+  json_query: msg('JSON query did not match'),
+  no_push: msg('No push received'),
+  failed: msg('The job reported a failure'),
+  no_reply: msg('No echo reply'),
+  dns_answer: msg('Unexpected DNS answer'),
+  auth: msg('Authentication failed'),
+  banner: msg('Unexpected reply'),
+  manifest: msg('Manifest not found'),
+  protocol: msg('Protocol error'),
+  redirects: msg('Too many redirects'),
+  config: msg('Check misconfigured'),
+  certificate: msg('Certificate expiring'),
+  domain: msg('Domain expiring'),
+}
+
+export function reasonText(t: (s: string) => string, reason?: string): string {
+  if (!reason) return ''
+  const w = reasonWords[reason]
+  return w ? t(w) : reason
+}
+
+export function percent(fmt: { percent: (f: number, d?: number) => string }, v?: number | null): string {
+  return v === undefined || v === null ? '–' : fmt.percent(v, v >= 0.9999 || v === 0 ? 0 : 2)
+}
+
+export function ms(fmt: { number: (n: number, o?: Intl.NumberFormatOptions) => string }, v?: number | null): string {
+  return v === undefined || v === null ? '–' : fmt.number(Math.round(v)) + ' ms'
+}
+
+// Chips is a row of choices, one current, that live in the address or in state.
+export function Chips<T extends string>({ value, options, onChange, label }: {
+  value: T
+  options: { value: T; label: string; count?: number }[]
+  onChange: (v: T) => void
+  label: string
+}) {
+  return (
+    <div className="mon-chips" role="group" aria-label={label}>
+      {options.map(o => (
+        <button
+          key={o.value}
+          type="button"
+          className={'facet-chip' + (o.value === value ? ' is-active' : '')}
+          aria-pressed={o.value === value}
+          onClick={() => onChange(o.value)}
+        >
+          <span>{o.label}</span>
+          {o.count !== undefined && <span className="facet-count">{o.count}</span>}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+// Tags shows a monitor's tags in their colours.
+export function Tags({ tags, colours }: { tags?: MonitorTag[]; colours?: Map<string, string> }) {
+  if (!tags?.length) return null
+  return (
+    <span className="tag-list">
+      {tags.map(tg => <Tag key={tg.name + (tg.value ?? '')} name={tg.name} value={tg.value} color={colours?.get(tg.name)} />)}
+    </span>
+  )
+}
+
+// useLocations reads the probe locations, for names and pickers.
+export function useLocations() {
+  const r = useResource<{ version: number; locations?: Location[] }>('/config/locations')
+  return { ...r, locations: r.data?.locations ?? [] }
+}
+
+export function locationName(locations: Location[], id: string): string {
+  return locations.find(l => l.id === id)?.name || id
+}
+
+export const severities = ['critical', 'warning', 'info'] as const
+export const severityWords: Record<string, string> = { critical: msg('Critical'), warning: msg('Warning'), info: msg('Info') }
+
+export function severityTone(s: string): Tone {
+  return s === 'critical' ? 'danger' : s === 'warning' ? 'warning' : 'info'
+}

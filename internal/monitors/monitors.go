@@ -158,15 +158,15 @@ type PageRef struct {
 // Detail is a monitor with everything its page shows.
 type Detail struct {
 	Item
-	Stats       monitor.Stats         `json:"stats"`
-	Locations   []LocationView        `json:"locations"`
-	Events      []monitor.Event       `json:"events"`
-	Maintenance []store.Maintenance   `json:"maintenance"`
-	StatusPages []PageRef             `json:"status_pages"`
-	Children    []string              `json:"children,omitempty"`
-	Machine     *store.MonitorMachine `json:"designated_machine,omitempty"`
-	Labels      map[string]string     `json:"result_labels"`
-	Version     int64                 `json:"version"`
+	Stats           monitor.Stats         `json:"stats"`
+	LocationResults []LocationView        `json:"location_results"` // each location's latest result; locations names the chosen ones
+	Events          []monitor.Event       `json:"events"`
+	Maintenance     []store.Maintenance   `json:"maintenance"`
+	StatusPages     []PageRef             `json:"status_pages"`
+	Children        []string              `json:"children,omitempty"`
+	Machine         *store.MonitorMachine `json:"designated_machine,omitempty"`
+	Labels          map[string]string     `json:"result_labels"`
+	Version         int64                 `json:"version"`
 }
 
 // Get is one monitor with its state, latest checks (beats of them), figures, locations, events, the
@@ -179,7 +179,7 @@ func (s *Service) Get(id string, beats int) (Detail, error) {
 	}
 	beats = min(max(beats, 0), 100)
 	sum := s.summaries([]monitor.Monitor{m}, beats)[m.ID]
-	d := Detail{Item: s.item(m, sum), Locations: []LocationView{}, Events: []monitor.Event{}, Maintenance: []store.Maintenance{},
+	d := Detail{Item: s.item(m, sum), LocationResults: []LocationView{}, Events: []monitor.Event{}, Maintenance: []store.Maintenance{},
 		StatusPages: []PageRef{}, Labels: m.ResultLabels(), Version: st.Version}
 	if s.Eval != nil {
 		d.Stats = s.Eval.Stats(m)
@@ -187,7 +187,7 @@ func (s *Service) Get(id string, beats int) (Detail, error) {
 		seen := map[string]bool{}
 		for _, l := range s.Eval.Locations(m) {
 			seen[l.Location] = true
-			d.Locations = append(d.Locations, s.locationView(l))
+			d.LocationResults = append(d.LocationResults, s.locationView(l))
 		}
 		if m.Probes() {
 			regions := map[string]string{}
@@ -196,7 +196,7 @@ func (s *Service) Get(id string, beats int) (Detail, error) {
 			}
 			for _, l := range st.Catalog.Locations {
 				if !seen[l.ID] && m.CheckedFrom(l.ID, regions) {
-					d.Locations = append(d.Locations, s.locationView(monitor.LocationState{Location: l.ID, Status: monitor.StatusUnknown}))
+					d.LocationResults = append(d.LocationResults, s.locationView(monitor.LocationState{Location: l.ID, Status: monitor.StatusUnknown}))
 				}
 			}
 		}

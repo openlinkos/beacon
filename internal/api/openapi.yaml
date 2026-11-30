@@ -1141,7 +1141,7 @@ components:
         - type: object
           properties:
             stats: {$ref: "#/components/schemas/MonitorStats"}
-            locations:
+            location_results:
               type: array
               items:
                 type: object
@@ -1736,7 +1736,7 @@ components:
       type: object
       properties:
         version: {type: integer}
-        section: {type: string, enum: [general, security, ssh, storage]}
+        section: {type: string, enum: [general, security, ssh, storage, alerting]}
         settings: {type: object, additionalProperties: true}
         configured_secrets: {type: object, additionalProperties: {type: boolean}}
   parameters:
@@ -2385,10 +2385,12 @@ paths:
       description: >-
         Scope: config:write or accounts:write; not an agent. The sections are general (public URL, proxies,
         language, time zone, branding, links, share-link lifetime, OAuth), security (two-factor sign-in required
-        of everyone, session lifetime, recent sign-in window), ssh and storage. Notification channels live with
+        of everyone, session lifetime, recent sign-in window), ssh, storage and alerting (grouping, escalation, the
+        Feishu app and group bot, Pushover, Bark, the healthchecks.io ping, agent hooks, change events and the older
+        webhook and Slack settings). Notification channels live with
         monitoring. Secrets are shown only as configured or not.
       parameters:
-        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage]}}
+        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, alerting]}}
       responses:
         "200":
           description: The section
@@ -2405,7 +2407,7 @@ paths:
         ("" clears one). With if_version, a change made meanwhile is settings.conflict (409). Validated
         (settings.invalid, 422), audited, applied at once and echoed to the alert chat.
       parameters:
-        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage]}}
+        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, alerting]}}
       requestBody:
         required: true
         content:
