@@ -4,6 +4,13 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- Group people into teams on **Administration › Groups**: a group has a name that never changes, a description and members, and access rules and shared vault collections will name it to reach the whole team. Owners add, change and delete groups in a drawer beside the list, several at once from a selection; everyone else sees them. REST: `GET`/`POST /api/v1/groups`, `GET`/`PATCH`/`DELETE /api/v1/groups/{name}`, `POST /api/v1/groups/{name}/members` and `DELETE /api/v1/groups/{name}/members/{username}`; every change is audited and echoed to the alert chat.
+- Go anywhere with the command palette (<kbd>⌘</kbd>/<kbd>Ctrl</kbd> <kbd>K</kbd>, or **Go to…**): every page, your account, theme and language, and machines, monitors, status pages, groups, agents and people by name. On a page with a list, <kbd>/</kbd> goes to its search.
+- The console's sidebar groups are Monitoring, Machines, Vault and Administration, and each folds away. People are at `/workspace/people`; older `/workspace/members` addresses lead there.
+- Each person's console language is kept on their account (`PUT /api/v1/me/preferences`), so it follows them to every browser they sign in to.
+- The browser terminal runs on xterm.js: faster, with the text size kept between sessions, find in the scrollback, and links that open in a new tab.
+- The REST API takes the console's signed-in session as well as bearer credentials: from Beacon's own pages only (`auth.cross_origin`), and with the session's CSRF secret in `X-CSRF-Token` for writes (`auth.csrf`). `GET /api/v1/me` says who the caller is, what it may do and what Beacon offers it; `GET /api/v1/i18n` serves the console's translations.
+
 ## 0.3.0
 
 ### rc.53 (2026-11-29)

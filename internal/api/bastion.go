@@ -60,10 +60,10 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("PUT /api/v1/machines/{name}/file", s.with("machines:ssh", s.writeFile))
 	mux.Handle("PATCH /api/v1/machines/{name}/file", s.with("machines:ssh", s.editFile))
 
-	mux.Handle("GET /api/v1/machine-groups", s.with("status:read|machines:ssh", s.listGroups))
-	mux.Handle("POST /api/v1/machine-groups", s.with("machines:write", s.saveGroup))
-	mux.Handle("PATCH /api/v1/machine-groups/{id}", s.with("machines:write", s.saveGroup))
-	mux.Handle("DELETE /api/v1/machine-groups/{id}", s.with("machines:write", s.deleteGroup))
+	mux.Handle("GET /api/v1/machine-groups", s.with("status:read|machines:ssh", s.listMachineGroups))
+	mux.Handle("POST /api/v1/machine-groups", s.with("machines:write", s.saveMachineGroup))
+	mux.Handle("PATCH /api/v1/machine-groups/{id}", s.with("machines:write", s.saveMachineGroup))
+	mux.Handle("DELETE /api/v1/machine-groups/{id}", s.with("machines:write", s.deleteMachineGroup))
 	mux.Handle("POST /api/v1/machine-groups/{id}/machines", s.with("machines:write", s.groupMachines))
 
 	mux.Handle("GET /api/v1/access-rules", s.with("status:read", s.listAccessRules))
@@ -246,11 +246,11 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request, p store.P
 
 // ---- machine groups
 
-func (s *Server) listGroups(w http.ResponseWriter, _ *http.Request, _ bridge.Actor) {
+func (s *Server) listMachineGroups(w http.ResponseWriter, _ *http.Request, _ bridge.Actor) {
 	writeJSON(w, http.StatusOK, map[string]any{"groups": s.SSH.MachineGroups()})
 }
 
-func (s *Server) saveGroup(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+func (s *Server) saveMachineGroup(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	var in struct {
 		Name   *string `json:"name"`
 		Parent *string `json:"parent"`
@@ -289,7 +289,7 @@ func (s *Server) saveGroup(w http.ResponseWriter, r *http.Request, who bridge.Ac
 	writeJSON(w, status, v)
 }
 
-func (s *Server) deleteGroup(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+func (s *Server) deleteMachineGroup(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	if err := s.SSH.DeleteMachineGroup(r.Context(), gateActor(who), r.PathValue("id")); err != nil {
 		s.gateError(w, err)
 		return

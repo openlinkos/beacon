@@ -78,6 +78,7 @@ type Account struct {
 	PasswordChanged time.Time `json:"password_changed,omitzero"`
 	Disabled        bool      `json:"disabled,omitempty"`
 	SSHKeys         []SSHKey  `json:"ssh_keys,omitempty"`
+	Language        string    `json:"language,omitempty"` // the console's language for them (en, zh); none: Beacon's
 
 	CriticalMachines []string             `json:"critical_machines,omitempty"`
 	CriticalUntil    map[string]time.Time `json:"critical_until,omitempty"`

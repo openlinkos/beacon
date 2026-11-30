@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4439fc04
+sourceHash: sha256-96ea3ec7
 ---
 
 # 运维控制台
@@ -42,7 +42,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 
 每个页面同一个框架：
 
-- 按任务组织的侧栏，手机上通过菜单按钮打开；
+- 按分组排列页面的侧栏，每个分组都可以折叠，手机上通过菜单按钮打开；
 - 顶栏写着页面所属的分组；在单个条目的页面上，是回到它所在列表的路径；
 - 页面标题和主要操作，**添加**类按钮统一在右侧；
 - 页面底部 Beacon 的版本，以及指向文档、源码、问题反馈的链接。
@@ -51,11 +51,10 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 
 先在**概览**查看需要处理的事项。侧栏里每个页面只管一类东西，并以它命名；一样东西能做的事都在它自己的页面里（网页终端在机器里，Agent 的令牌在 Agent 里）。侧栏的分组：
 
-- **监控**：**告警**、**故障记录**、**静默**、**监控项**（HTTP 检测、心跳和到期提醒）、**检测点**、**状态页**和**计划维护**。
-- **基础设施**：**机器**和**会话**。
-- **访问**：**成员**、**Agent**、**令牌**，所有者还有**凭据**。
-- **接口**：**MCP** 和 **API**，Agent 和程序怎么连到 Beacon。
-- **管理**：**审计日志**、**变更记录**和**设置**。
+- **监控**：**监控项**（HTTP 检测、心跳和到期提醒）、**告警**、**故障记录**、**静默**、**状态页**、**计划维护**和**检测点**。
+- **机器**：**机器**和**会话**。
+- **密码库**：所有者可见的**凭据**。
+- **管理**：**成员**、**用户组**、**Agent**、**令牌**、**审计日志**、**变更记录**、**设置**，以及 **MCP** 和 **API**，即 Agent 和程序怎么连到 Beacon。
 
 自己的资料、密码和 SSH 密钥在**我的账号**里，点侧栏底部的名字进入。旁边的房子图标、页脚和登录页都链接到公开站点：第一个已发布的状态页；还没有发布状态页时，链接到 Beacon 的主页（**Beacon 主页**）。
 
@@ -69,9 +68,10 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 | `/workspace/locations` | 检测点、各自是否在上报，以及它们的上报令牌（签发和更换） |
 | `/workspace/status-pages`、`/workspace/status-pages/{name}` | 公开状态页，含发布前预览（[见下](#monitors-and-status-pages)） |
 | `/workspace/maintenance` | 计划维护窗口 |
-| `/workspace/machines`、`/workspace/machines/{name}`、`/workspace/machines/{name}/terminal` | 已登记的机器和 NAT 后的机器、SSH 检测、网页终端、会话、近期命令和设置历史（[见下](#machine-settings-history)），以及暂停 Agent 访问的开关 |
+| `/workspace/machines`、`/workspace/machines/{name}`、`/workspace/machines/{name}/terminal` | 已登记的机器和 NAT 后的机器、SSH 检测、网页终端（可调字号、可查找）、会话、近期命令和设置历史（[见下](#machine-settings-history)），以及暂停 Agent 访问的开关 |
 | `/workspace/sessions`、`/workspace/sessions/{id}` | 成员和 Agent 的 SSH 会话，含录像和命令记录（[见下](#the-sessions-page-and-its-replay)） |
-| `/workspace/members`、`/workspace/members/{username}` | 成员，以及待使用的邀请和重设密码链接；每个成员自己的页面：角色、Agent 和重设链接（[邀请你的团队](people.md)） |
+| `/workspace/people`、`/workspace/people/{username}` | 成员，以及待使用的邀请和重设密码链接；每个成员自己的页面：角色、Agent 和重设链接（[邀请你的团队](people.md)）。旧的 `/workspace/members` 地址会转到这里 |
+| `/workspace/groups`、`/workspace/groups/{name}` | 用户组及其成员（[见下](#groups)） |
 | `/workspace/agents`、`/workspace/agents/{name}` | Agent、各自的权限（只读、值班、操作员或自定义权限）、登录方式、能到哪些机器；Agent 的令牌、OAuth 登录和 SSH 密钥 |
 | `/workspace/tokens` | 服务令牌（发送告警、读取指标、上报变更），在中心上用 `beacon token` 创建和吊销；以及不属于任何 Agent 的令牌，每个都应转为某个成员的 Agent。检测点和心跳的上报令牌在它们自己的页面里 |
 | `/workspace/credentials` | 加密保存的凭据：密码、API 密钥、令牌、SSH 密钥、数据库和备忘，以及访问记录（[见下](#team-credentials)） |
@@ -155,6 +155,16 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 ### 团队凭据 {#team-credentials}
 
 启用凭据库后，所有者可以保存或替换访问令牌，以本人身份发送测试请求，也能将同样的请求授权给 Agent 或撤销授权。参见[使用团队凭据](team-credentials.md)。
+
+### 用户组 {#groups}
+
+用户组是一组人员，授权规则和共享密码库集合可以直接指定整个团队，不必逐人指定。**管理 › 用户组**列出各个组及其成员：可以搜索、排序，也可以选中几个一次删除。点开一个组，它在列表旁边打开，地址是 `/workspace/groups/{name}`，显示说明和成员。
+
+所有者可以创建、修改和删除用户组（**添加用户组**）；其他能用控制台的人可以查看。组名用小写，创建后不能改，指定了这个组的地方因此一直指向它。成员必须是有账号的人：账号不在了，就会从所有组里移出。每次改动都记入审计日志（`group_create`、`group_update`、`group_member_add`、`group_member_remove`、`group_delete`），并回显到告警群。脚本使用 `/api/v1/groups`（[REST API](../reference/api.md#people-and-ssh-keys)）。
+
+### 命令面板 {#the-command-palette}
+
+按 <kbd>⌘</kbd> <kbd>K</kbd>（Windows 和 Linux 上是 <kbd>Ctrl</kbd> <kbd>K</kbd>），或者点顶栏的**前往…**，输入几个字就能去任何地方：侧栏的每个页面、你的账号、主题和语言、文档；随着输入，还能按名称找到机器、监控项、状态页、用户组、Agent，所有者还能找到成员。方向键移动，<kbd>Enter</kbd> 打开，<kbd>Esc</kbd> 关闭。在有列表的页面上，按 <kbd>/</kbd> 跳到它的搜索框。
 
 ## 告警页 {#the-alerts-page}
 
@@ -254,7 +264,7 @@ Beacon 在数据库中保存撤销记录。恢复较早的备份也会恢复当�
 - **不从别处取任何东西。** 样式表、字体和播放器的代码都嵌在 Beacon 的二进制里。`Content-Security-Policy` 只允许来自 Beacon 的脚本、样式、字体和表单。
 - **一套页面适配所有屏幕**，全靠 CSS：1200px 起完整侧栏，860px 起图标栏，手机宽度下列表重排成卡片。
 - **外来文字经过清理。** 来自 Beacon 之外的文字（告警注解、备注、命令）经 bridge 清理，输出时转义。
-- **语言和配色。** 控制台跟随配置的语言（中文或英文），以及系统的深浅色。
+- **语言和配色。** 控制台使用每个人自己选的语言（中文或英文，保存在账号里；没选之前用配置的语言），以及自己选的深浅色或系统的深浅色。
 - **不被索引。** 页面带 `noindex`，因为页面链接里带着签名。
 
 它不做的两件事：

@@ -27,6 +27,9 @@ func (s *Server) registerToken(mux *http.ServeMux) {
 // role allows, so that it knows whom to ask.
 func ScopeProblem(p store.Principal, scope string) string {
 	want := strings.ReplaceAll(scope, "|", " or ")
+	if p.Person() {
+		return p.User + "'s role does not give the " + want + " scope; an owner can change it on the console's People page"
+	}
 	if p.Agent == "" {
 		return "the token lacks the " + want + " scope"
 	}
@@ -38,8 +41,8 @@ func ScopeProblem(p store.Principal, scope string) string {
 		"; its owner can change the preset on the console's Agents page"
 }
 
-func (s *Server) whoami(w http.ResponseWriter, _ *http.Request, p store.Principal) {
-	v, err := s.Bridge.Whoami(p, "api")
+func (s *Server) whoami(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	v, err := s.Bridge.Whoami(p, viaOf(r))
 	if err != nil {
 		s.tokenError(w, err)
 		return
@@ -48,7 +51,7 @@ func (s *Server) whoami(w http.ResponseWriter, _ *http.Request, p store.Principa
 }
 
 func (s *Server) renewToken(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	out, err := s.Bridge.RenewToken(r.Context(), p, "api")
+	out, err := s.Bridge.RenewToken(r.Context(), p, viaOf(r))
 	if err != nil {
 		s.tokenError(w, err)
 		return

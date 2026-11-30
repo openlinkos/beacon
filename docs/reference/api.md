@@ -10,7 +10,7 @@ The contract, with every field, is the OpenAPI document: `internal/api/openapi.y
 
 ## Getting a credential
 
-Every route but `GET /api/v1/openapi.yaml` needs a bearer credential, sent as `Authorization: Bearer …`. Which one depends on who calls:
+Every route but `GET /api/v1/openapi.yaml` and `GET /api/v1/i18n` needs a bearer credential, sent as `Authorization: Bearer …`. Which one depends on who calls:
 
 | Who calls | Credential | Where it comes from |
 | --- | --- | --- |
@@ -27,6 +27,8 @@ docker exec beacon beacon agent add ops-script -owner alice -preset oncall > ops
 The secret, `lbt_` and 52 more characters, is printed once on standard output. The commands that use it go to standard error. Beacon keeps only the secret's SHA-256 hash.
 
 A token expires (365 days by default) and renews itself before it does with `POST /api/v1/token/renew` ([The token](#the-token)). `beacon token list` shows every token, and `beacon token revoke NAME` ends one at once. What an agent's credential may do is its [preset within its owner's role](#scopes).
+
+The console calls the same routes with the person's signed-in session instead of a credential: the session cookie, taken only from Beacon's own pages (`auth.cross_origin` otherwise), and, for anything but a read, the session's CSRF secret in the `X-CSRF-Token` header (`auth.csrf` otherwise), which `GET /api/v1/me` gives. The session may do what the person's role allows, read afresh on every request, and its writes are audited as `via` `console`. A bearer credential, when a request has one, is what counts.
 
 ## Requests and answers
 
@@ -250,6 +252,13 @@ A token invites, resets or changes only people whose role's scopes it holds, and
 | `PATCH /api/v1/users/{name}` | `accounts:write` | Change a person's `role`, `display_name` or `feishu_open_id` (a contact field, never used to sign in), or set `disabled`; it takes effect at once on their sessions and agents. Beacon always keeps an enabled owner (`user.last_owner`) |
 | `POST /api/v1/users/{name}/reset` | `accounts:write` | A one-time password reset link, valid for 30 minutes, in the answer only. The new password ends the person's console sign-ins and their agents' OAuth sign-ins, and removes the person's own SSH keys |
 | `DELETE /api/v1/users/links/{id}` | `accounts:write` | Withdraw a pending invitation or reset link by its `id` (`link.not_found` when none is pending) |
+| `GET /api/v1/groups` | `status:read` | The user groups: teams of people that access rules and shared vault collections name at once, each with its `name`, `description` and `members` (usernames) |
+| `GET /api/v1/groups/{name}` | `status:read` | One group (`group.not_found` when there is none) |
+| `POST /api/v1/groups` | `accounts:write` | Make a group: `name` (lower-case; it never changes, `group.exists` when taken), `description`, `members` (`group.member_unknown` for a username that names nobody) |
+| `PATCH /api/v1/groups/{name}` | `accounts:write` | Change a group's `description`, or its `members` as a whole; a field left out stays |
+| `DELETE /api/v1/groups/{name}` | `accounts:write` | Delete a group; what named it no longer reaches anyone through it |
+| `POST /api/v1/groups/{name}/members` | `accounts:write` | Add people by `usernames`; those in it already stay |
+| `DELETE /api/v1/groups/{name}/members/{username}` | `accounts:write` | Take a person out of a group (`group.not_member` when they are not in it) |
 | `GET /api/v1/ssh-keys` | `machines:ssh` | The caller's own SSH keys; an agent's are its agent's, whichever of its credentials asks, and a key the agent registered itself says through which (`via`: `token:NAME` or `grant:ID`) |
 | `POST /api/v1/ssh-keys` | `machines:ssh` | Register a public key: `key` (an `authorized_keys` line) and `comment`. An agent's key belongs to the credential it came with: it works while that token or OAuth sign-in does, and is removed with it. A key belongs to one agent or token, never to a machine's connector (`key.exists`) |
 | `DELETE /api/v1/ssh-keys` | `machines:ssh` | Remove one, `?fingerprint=SHA256:…`; connections signed in with it are closed |
@@ -288,6 +297,9 @@ Credential Custody is always enabled on single-centre deployments and lets an ag
 | `GET /api/v1/token` | any | The caller: who it is (`actor`, `user`, `agent`, `preset`), its credential (`token`, or `oauth` with the `client`), what it may do now, its machine access (`machine_access`: `all`, `named` or `none`, with `machines`, `machine_until` and `machine_summary`; `machine_scope` says the same as `all`, `listed` or `none`), SSH key fingerprints, expiry, lifetime, the last renewal, whether and when it may renew; never the secret |
 | `POST /api/v1/token/renew` | any | A new secret, shown once, expiring the token's lifetime from now; the old secret keeps working for ten minutes. At most once every 24 hours; never for an enrolled machine's token, nor for an OAuth access token, which its client refreshes |
 | `DELETE /api/v1/tokens/{name}` | `machines:write` | Delete a token that reaches machines (`machines:ssh`), or an agent's; what it has open on machines is closed at once, and an agent keeps its other credentials. The caller needs access to all machines (`token.forbidden` otherwise, before any token is looked up); a token of its own is deleted only by a caller holding every scope and machine it holds, an agent's token only by that agent, its owner or an owner ([Deleting tokens](permissions.md#deleting-tokens)). The tokens of probes, hosts, heartbeats, the rule engine, change senders and metrics readers are revoked on the centre only. A token the caller may not delete gets the same answer as one that does not exist (`token.not_found`) |
+| `GET /api/v1/me` | any, or the console's session | The caller: `kind` (`person`, `agent` or `token`), `username`, `display_name`, `role`, `scopes`, machine access, the person's `groups`, `language`, which `features` are on, `version`, `links` to the documentation, this API's description and the MCP endpoint, and with the console's session its `csrf` secret and when it ends |
+| `PUT /api/v1/me/preferences` | a person, or the console's session | Keep the person's console `language` (`en` or `zh`) on their account and in the browser; an agent or a token has none (`auth.person_required`) |
+| `GET /api/v1/i18n` | none | The catalogue the console looks its words up in, for `?lang=`, else the browser's console language: `language`, `entries` keyed by the English, and the `languages`, each named in itself |
 | `GET /api/v1/openapi.yaml` | none | The OpenAPI document |
 
 `machine_scope` is `all`, `listed` or `none`. In `listed`, `machines` names the effective selection. `none` includes an OAuth grant and an agent whose selections have no machine in common. Each operation still requires its own scope.
@@ -346,6 +358,9 @@ Each sends with a token of its own:
 | `auth.invalid` | 401 | The token is unknown or has expired |
 | `auth.scope` | 403 | The credential lacks the scope the route needs; the message names it, and for an agent says what its preset within its owner's role allows |
 | `auth.too_many_failures` | 429 | Too many failed attempts from this address; the message says how long to wait, and the response carries `Retry-After` |
+| `auth.csrf` | 403 | A write with the console's session lacks its CSRF secret in `X-CSRF-Token`, or sends another; reload the console |
+| `auth.cross_origin` | 403 | The console's session came from a page that is not Beacon's own; other clients send a bearer credential |
+| `auth.person_required` | 403 | Only a person has this: an agent or a token has no preferences |
 | `bad_input` | 400, 415 | The request is not what the route takes: not JSON, an unknown field, a value out of range. The message says which |
 | `upstream` | 502, 503 | Something Beacon relies on did not answer (VictoriaMetrics, the store), or this Beacon does not take the request |
 | `share.not_found` | 404 | No alert group or SSH session with this ID |
@@ -403,6 +418,10 @@ Each sends with a token of its own:
 | `user.not_found` | 404 | No person of that name |
 | `user.last_owner` | 409 | The change would leave Beacon without an enabled owner; make someone else owner first |
 | `link.not_found` | 404 | No pending invitation or reset link with that ID |
+| `group.not_found` | 404 | No user group with this name |
+| `group.exists` | 409 | A user group with this name exists |
+| `group.member_unknown` | 400 | A member's username names nobody with an account |
+| `group.not_member` | 404 | The person is not in the group |
 | `key.not_found` | 404 | The caller has no SSH key with that fingerprint |
 | `key.exists` | 409 | The key belongs to another agent or token, or is a machine's connector key |
 | `agent.not_found` | 404 | No agent with this name. A legacy token is not an agent, and this route does not widen it |
