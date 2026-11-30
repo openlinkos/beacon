@@ -240,7 +240,6 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Your own ssh":                                                                            "你自己的 ssh",
 	"Label key":                                                                               "标签键",
 	"Label value":                                                                             "标签值",
-	"Every machine, core ones included":                                                       "所有机器，包括核心机器",
 	"Remove machine":                                                                          "移除机器",
 	"Add machine group":                                                                       "添加机器分组",
 	"Operating system":                                                                        "操作系统",
