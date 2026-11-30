@@ -7,7 +7,7 @@ package mcpserver
 // The MCP contract these tests pin, the same operations as the REST routes and through the same
 // bridge and gate methods:
 //
-//	update_machine  {name, note?, critical?, user?}                        machines:write
+//	save_machine    {name, note?, critical?, user?, …}                     machines:write
 //	create_agent    {name, owner, preset, scopes?, machines?, expires?}    custom scopes: accounts:write, not an agent
 //	update_agent    {name, preset?, scopes?, machines?}                    custom scopes: accounts:write, not an agent
 
@@ -79,7 +79,7 @@ func TestLockMCPUpdateMachine(t *testing.T) {
 	e, u := lockMCP(t)
 	before, _ := e.Store.Machine("edge-1")
 	reader := connect(t, u, e.Token(t, "reader", "status:read", "machines:ssh"))
-	if res, text := call(t, reader, "update_machine", map[string]any{"name": "edge-1", "note": "x"}); !res.IsError || !strings.Contains(text, "machines:write") {
+	if res, text := call(t, reader, "save_machine", map[string]any{"name": "edge-1", "note": "x"}); !res.IsError || !strings.Contains(text, "machines:write") {
 		t.Errorf("without machines:write: %v %s", res.IsError, text)
 	}
 	if m, _ := e.Store.Machine("edge-1"); m.Note != "relay" {
@@ -87,18 +87,18 @@ func TestLockMCPUpdateMachine(t *testing.T) {
 	}
 	op := connect(t, u, e.Token(t, "op-script", "status:read", "machines:write"))
 	// a token marks no machine critical: an owner or beacon on the host does
-	if res, text := call(t, op, "update_machine", map[string]any{"name": "edge-1", "note": "moved", "critical": true}); !res.IsError || !strings.Contains(text, "owner") {
+	if res, text := call(t, op, "save_machine", map[string]any{"name": "edge-1", "note": "moved", "critical": true}); !res.IsError || !strings.Contains(text, "owner") {
 		t.Errorf("a token marks a machine critical: %v %s", res.IsError, text)
 	}
 	if m, _ := e.Store.Machine("edge-1"); !store.MachineEqual(m, before) {
 		t.Fatalf("a refused update changed the machine: %+v", m)
 	}
-	if res, text := call(t, op, "update_machine", map[string]any{"name": "edge-1", "note": "moved"}); res.IsError {
-		t.Fatalf("update_machine: %s", text)
+	if res, text := call(t, op, "save_machine", map[string]any{"name": "edge-1", "note": "moved"}); res.IsError {
+		t.Fatalf("save_machine: %s", text)
 	}
 	m, _ := e.Store.Machine("edge-1")
 	if m.Note != "moved" || m.Critical || m.HostKey != before.HostKey || m.User != "beacon" {
-		t.Errorf("after update_machine: %+v", m)
+		t.Errorf("after save_machine: %+v", m)
 	}
 	found := false
 	for _, a := range e.Store.AuditLog(100) {
@@ -107,9 +107,9 @@ func TestLockMCPUpdateMachine(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Errorf("update_machine is not audited as MCP's: %+v", e.Store.AuditLog(5))
+		t.Errorf("save_machine is not audited as MCP's: %+v", e.Store.AuditLog(5))
 	}
-	if res, _ := call(t, op, "update_machine", map[string]any{"name": "nope", "note": "x"}); !res.IsError {
+	if res, _ := call(t, op, "save_machine", map[string]any{"name": "nope", "note": "x"}); !res.IsError {
 		t.Error("an unknown machine")
 	}
 }

@@ -69,10 +69,6 @@ func TestMCPCapabilitiesMetadataResourcesAndPrompts(t *testing.T) {
 	if res.IsError || !strings.Contains(text, `"incidents"`) || !strings.Contains(text, `"triage_alert"`) {
 		t.Fatalf("describe_capabilities: %v %s", res.IsError, text)
 	}
-	res, text = call(t, admin, "get_ssh_status", nil)
-	if res.IsError || !strings.Contains(text, `"enabled":false`) {
-		t.Fatalf("get_ssh_status: %v %s", res.IsError, text)
-	}
 
 	// 3. list_agents and get_agent work for standalone admin and refuse delegated agents.
 	res, text = call(t, admin, "list_agents", map[string]any{"owner": "alice"})
@@ -95,7 +91,7 @@ func TestMCPCapabilitiesMetadataResourcesAndPrompts(t *testing.T) {
 		t.Fatalf("ListResources: %v %+v", err, resources)
 	}
 	templates, err := admin.ListResourceTemplates(ctx, nil)
-	if err != nil || len(templates.ResourceTemplates) != 5 {
+	if err != nil || len(templates.ResourceTemplates) != 4 {
 		t.Fatalf("ListResourceTemplates: %v %+v", err, templates)
 	}
 	for _, tc := range []struct {

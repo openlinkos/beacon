@@ -118,10 +118,20 @@ func machine(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx := context.Background()
 	switch args[0] {
+	case "group":
+		return machineGroupCmd(args[1:], stdout, stderr)
+	case "set":
+		return machineSetCmd(args[1:], stdout, stderr)
+	case "who":
+		return machineWhoCmd(args[1:], stdout, stderr)
 	case "add":
 		fs := flag.NewFlagSet("machine add", flag.ContinueOnError)
 		fs.SetOutput(stderr)
-		user := fs.String("user", "beacon", "the account on the machine, the principal of Beacon's certificates")
+		user := fs.String("user", "beacon", "the default account on the machine, the principal of Beacon's certificates")
+		accounts := fs.String("accounts", "", "more accounts the machine accepts Beacon's certificates for: name or name:note, comma-separated")
+		labels := fs.String("labels", "", "labels: key=value, comma-separated")
+		groups := fs.String("groups", "", "the machine groups it sits in, comma-separated")
+		platform := fs.String("platform", "", "linux (the default) or other")
 		critical := fs.Bool("critical", false, "mark the machine critical, for whoever works on it")
 		note := fs.String("note", "", "what the machine is")
 		replace := fs.Bool("replace", false, "pin the host key of a machine that is added already again")
@@ -132,8 +142,17 @@ func machine(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		if len(pos) != 2 {
-			fmt.Fprintln(stderr, "machine add NAME HOST[:PORT]|connector [-user beacon] [-critical] [-note TEXT] [-replace] [-key KEY|@FILE] [-host-key KEY|@FILE]")
+			fmt.Fprintln(stderr, "machine add NAME HOST[:PORT]|connector [-user beacon] [-accounts a,b:note] [-labels k=v] [-groups g] [-platform linux] [-critical] [-note TEXT] [-replace] [-key KEY|@FILE] [-host-key KEY|@FILE]")
 			return 2
+		}
+		lbl, err := labelsArg(*labels)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		more := accountsArg(*accounts)
+		if len(more) > 0 {
+			more = append([]store.MachineAccount{{Name: *user}}, more...)
 		}
 		ck, err := keyArg(*key)
 		if err == nil {
@@ -148,7 +167,7 @@ func machine(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		a, err := c.AddMachine(ctx, sshgate.MachineInput{Name: pos[0], Address: pos[1], User: *user, Critical: *critical, Note: *note, Replace: *replace,
-			ConnectorKey: ck, HostKey: *hostKey})
+			ConnectorKey: ck, HostKey: *hostKey, Accounts: more, Labels: lbl, Groups: list(*groups), Platform: *platform})
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
@@ -157,13 +176,16 @@ func machine(args []string, stdout, stderr io.Writer) int {
 			printConnector(stdout, a)
 			return 0
 		}
-		fmt.Fprintf(stdout, "added %s at %s as %s; its host key is %s\n", a.Machine.Name, a.Machine.Address, a.Machine.User, a.Machine.HostKey)
-		fmt.Fprintf(stdout, "On the machine, as root, if not done yet (Beacon's certificates are trusted for %s alone):\n"+
-			"  echo '%s' > /etc/ssh/beacon_ca.pub\n"+
-			"  %s"+
-			"  id %s >/dev/null 2>&1 || useradd -m -s /bin/bash -p '*' %s\n"+
-			"  systemctl reload ssh\n(see docs/guide/machines.md for sudo and for PerSourcePenaltyExemptList)\n",
-			a.Machine.User, a.TrustedUserCAKey, sshgate.TrustAccounts(store.Machine{User: a.Machine.User, Accounts: a.Machine.Accounts}.AccountNames(), ">"), a.Machine.User, a.Machine.User)
+		var names []string
+		for _, acc := range a.Machine.Accounts {
+			names = append(names, acc.Name)
+		}
+		fmt.Fprintf(stdout, "added %s at %s as %s; its host key is %s\n", a.Machine.Name, a.Machine.Address, strings.Join(names, ","), a.Machine.HostKey)
+		fmt.Fprintf(stdout, "On the machine, as root, if not done yet (Beacon's certificates are trusted for %s alone):\n", strings.Join(names, ", "))
+		for _, line := range strings.Split(strings.TrimRight(a.Setup, "\n"), "\n") {
+			fmt.Fprintf(stdout, "  %s\n", line)
+		}
+		fmt.Fprintln(stdout, "(see docs/guide/machines.md for sudo and for PerSourcePenaltyExemptList)")
 		return 0
 	case "connector":
 		fs := flag.NewFlagSet("machine connector", flag.ContinueOnError)
@@ -204,7 +226,7 @@ func machine(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "NAME\tADDRESS\tUSER\tHOST KEY\tADDED\tNOTE")
+		fmt.Fprintln(tw, "NAME\tADDRESS\tACCOUNTS\tGROUPS\tHOST KEY\tADDED\tNOTE")
 		for _, m := range l.Machines {
 			name, addr, hk := m.Name, m.Address, m.HostKey
 			if m.Critical {
@@ -216,7 +238,11 @@ func machine(args []string, stdout, stderr io.Writer) int {
 					hk = "(learned at its first connection)"
 				}
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", name, addr, m.User, hk, m.Added.Local().Format(time.DateOnly), m.Note)
+			var accounts []string
+			for _, a := range m.Accounts {
+				accounts = append(accounts, a.Name)
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", name, addr, strings.Join(accounts, ","), strings.Join(m.Groups, ","), hk, m.Added.Local().Format(time.DateOnly), m.Note)
 		}
 		_ = tw.Flush()
 		return 0
@@ -287,8 +313,28 @@ func printConnector(stdout io.Writer, a sshgate.Added) {
 }
 
 func sshCmd(args []string, stdout, stderr io.Writer) int {
+	if len(args) >= 2 && args[0] == "terminate" {
+		fs := flag.NewFlagSet("ssh terminate", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		reason := fs.String("reason", "", "why, as the session's record, the audit log and the chat will say")
+		pos, ok := positional(fs, args[1:])
+		if !ok || len(pos) != 1 || *reason == "" {
+			fmt.Fprintln(stderr, "ssh terminate SESSION -reason TEXT")
+			return 2
+		}
+		c, ok := dial(stderr)
+		if !ok {
+			return 1
+		}
+		if err := c.Terminate(context.Background(), pos[0], *reason); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "session %s ended\n", pos[0])
+		return 0
+	}
 	if len(args) != 1 || (args[0] != "pause" && args[0] != "resume" && args[0] != "status") {
-		fmt.Fprintln(stderr, "ssh pause | ssh resume | ssh status")
+		fmt.Fprintln(stderr, "ssh pause | ssh resume | ssh status | ssh terminate SESSION -reason TEXT")
 		return 2
 	}
 	c, ok := dial(stderr)

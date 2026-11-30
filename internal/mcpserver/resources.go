@@ -202,34 +202,6 @@ func addResources(s *mcp.Server, b *bridge.Bridge, g SSH, o options) {
 		return jsonResource(req.Params.URI, tl)
 	})
 
-	s.AddResourceTemplate(&mcp.ResourceTemplate{
-		URITemplate: "beacon://sessions/{id}",
-		Name:        "session_transcript",
-		Title:       "SSH session transcript",
-		MIMEType:    "application/json",
-		Description: "Retained evidence, transcript and indexed commands for one SSH session ID.",
-	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		p, err := needPrincipal(ctx, "sessions:read", "machines:ssh")
-		if err != nil {
-			return nil, err
-		}
-		if g.Gate == nil {
-			return nil, fmt.Errorf("ssh.disabled: %w", sshgate.ErrDisabled)
-		}
-		id, ok := parseTemplateSegment(req.Params.URI, "beacon://sessions/", "")
-		if !ok {
-			return nil, mcp.ResourceNotFoundError(req.Params.URI)
-		}
-		tr, err := g.Gate.SessionDetailFor(ctx, p, id)
-		if err != nil {
-			if errors.Is(err, sshgate.ErrNoSession) {
-				return nil, mcp.ResourceNotFoundError(req.Params.URI)
-			}
-			return nil, err
-		}
-		return jsonResource(req.Params.URI, tr)
-	})
-
 	if o.status != nil {
 		s.AddResourceTemplate(&mcp.ResourceTemplate{
 			URITemplate: "beacon://status/{name}",

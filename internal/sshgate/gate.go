@@ -668,6 +668,7 @@ func (g *Gate) Serve(ctx context.Context, ln net.Listener) error {
 		ServerVersion: "SSH-2.0-Beacon",
 	}
 	cfg.AddHostKey(g.d.HostKey)
+	g.InterruptJobs() // this instance holds the channel now: what ran before it did, on any instance, ran no further
 	context.AfterFunc(ctx, func() {
 		_ = ln.Close()
 		if n := g.closeAll(); n > 0 {

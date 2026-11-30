@@ -12,7 +12,7 @@ import (
 
 // People and the caller's SSH keys, as the REST routes under /api/v1/users and /api/v1/ssh-keys offer
 // them: list_users, invite_user and withdraw_link for an owner's credential (accounts:write);
-// list_ssh_keys, add_ssh_key and remove_ssh_key for any credential with machines:ssh, on its own keys.
+// SSH keys are registered in the console and through the API (/ssh-keys), not here.
 // Password resets and role changes are not offered here: they are for people, on the console or the
 // host. Withdrawing a pending link only takes access away, so it is.
 
@@ -28,20 +28,6 @@ type (
 	inviteIn struct {
 		Role string `json:"role" jsonschema:"what the person may do: viewer, oncall, operator or owner"`
 		Note string `json:"note,omitempty" jsonschema:"who the invitation is for, as people will see it on the console"`
-	}
-	keysOut struct {
-		Keys []bridge.SSHKeyView `json:"keys"`
-	}
-	addKeyIn struct {
-		Key     string `json:"key" jsonschema:"your public key, an authorized_keys line (ssh-ed25519 AAAA... comment), such as the content of ~/.ssh/id_ed25519.pub; never the private key"`
-		Comment string `json:"comment,omitempty" jsonschema:"what the key is, such as the machine and harness it is on; the key line's own comment otherwise"`
-	}
-	removeKeyIn struct {
-		Fingerprint string `json:"fingerprint" jsonschema:"the key's SHA256 fingerprint, as list_ssh_keys gives it"`
-	}
-	okKeyOut struct {
-		OK          bool   `json:"ok"`
-		Fingerprint string `json:"fingerprint"`
 	}
 	listAgentsIn struct {
 		Owner string `json:"owner,omitempty" jsonschema:"only this owner's agents; omitted returns your own agents or all agents for an administrator"`
@@ -108,43 +94,6 @@ func addPeopleTools(s *mcp.Server, b *bridge.Bridge) {
 			}
 			l, err := b.WithdrawLink(ctx, who, in.ID)
 			return nil, l, err
-		})
-
-	registerTool(s, &mcp.Tool{Name: "list_ssh_keys", Title: "Your SSH keys", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: t(false)},
-		Description: "The public keys you sign in to Beacon's SSH channel with, for your own ssh, scp, sftp and rsync."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, keysOut, error) {
-			who, err := need(ctx, "machines:ssh")
-			if err != nil {
-				return nil, keysOut{}, err
-			}
-			keys, err := b.SSHKeys(who, "")
-			return nil, keysOut{Keys: keys}, err
-		})
-
-	registerTool(s, &mcp.Tool{Name: "add_ssh_key", Title: "Register your SSH key",
-		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), IdempotentHint: true, OpenWorldHint: t(false)},
-		Description: "Register your public key for Beacon's SSH channel, so that your own ssh, scp, sftp and rsync reach the machines you may reach (list_machines gives the ssh_config block). Give the public key only; your private key never leaves your machine. A key belongs to one agent. Shown to the person you act for and echoed to the alert chat."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in addKeyIn) (*mcp.CallToolResult, bridge.SSHKeyView, error) {
-			who, err := need(ctx, "machines:ssh")
-			if err != nil {
-				return nil, bridge.SSHKeyView{}, err
-			}
-			k, err := b.AddSSHKey(ctx, who, "", in.Key, in.Comment)
-			return nil, k, err
-		})
-
-	registerTool(s, &mcp.Tool{Name: "remove_ssh_key", Title: "Remove your SSH key",
-		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(true), IdempotentHint: true, OpenWorldHint: t(false)},
-		Description: "Remove one of your public keys from Beacon's SSH channel, by its fingerprint. Echoed to the alert chat."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in removeKeyIn) (*mcp.CallToolResult, okKeyOut, error) {
-			who, err := need(ctx, "machines:ssh")
-			if err != nil {
-				return nil, okKeyOut{}, err
-			}
-			if err := b.RemoveSSHKey(ctx, who, "", in.Fingerprint); err != nil {
-				return nil, okKeyOut{}, err
-			}
-			return nil, okKeyOut{OK: true, Fingerprint: in.Fingerprint}, nil
 		})
 
 	registerTool(s, &mcp.Tool{Name: "list_agents", Title: "List agents",

@@ -84,15 +84,4 @@ func addCapabilityTools(s *mcp.Server, b *bridge.Bridge, g SSH, o options) {
 		return nil, api.BuildCapabilities(p, serverFeatures(b, g, o)), nil
 	})
 
-	registerTool(s, &mcp.Tool{
-		Name:        "get_ssh_status",
-		Title:       "Get SSH channel status",
-		Annotations: read,
-		Description: "Check whether Beacon's SSH channel is enabled or paused, and retrieve its public address, server host key and certificate authority public key.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, sshStatusOut, error) {
-		if _, err := need(ctx, "status:read", "machines:ssh"); err != nil {
-			return nil, sshStatusOut{}, err
-		}
-		return nil, sshStatusView(g), nil
-	})
 }

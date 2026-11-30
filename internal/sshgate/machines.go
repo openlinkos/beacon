@@ -380,7 +380,7 @@ func (g *Gate) MachineHistory(name string, before int64, limit int) (store.Machi
 
 type MachineRestore struct {
 	Version   int64 `json:"version" jsonschema:"the earlier metadata version to restore"`
-	IfVersion int64 `json:"if_version" jsonschema:"the current metadata version seen in machine_history"`
+	IfVersion int64 `json:"if_version" jsonschema:"the current metadata version, as the machine's history gives it"`
 }
 
 // RestoreMachine copies an earlier snapshot into a fresh version without changing identity fields.

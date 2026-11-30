@@ -381,6 +381,14 @@ func (g *Gate) prune() {
 	if n > 0 {
 		g.d.Log.Info("old SSH sessions forgotten", "sessions", n)
 	}
+	if gone, err := g.d.Store.PruneSSHRecords(keep); err != nil {
+		g.d.Log.Warn("old command records and file transfers were not pruned", "err", err)
+	} else if gone > 0 {
+		g.d.Log.Info("old command records and file transfers forgotten", "records", gone)
+	}
+	if jobs := g.d.Store.PruneJobs(g.now().Add(-keep)); jobs > 0 {
+		g.d.Log.Info("old jobs forgotten", "jobs", jobs)
+	}
 }
 
 // RunPending publishes sealed evidence when the files store supports it. Every instance runs the
