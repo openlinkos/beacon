@@ -256,7 +256,7 @@ type ItemInput struct {
 }
 
 func (in ItemInput) contentOnly() bool {
-	return in.Name == nil && in.Reprompt == nil && in.CollectionIDs == nil && !in.GenerateKey &&
+	return in.Type == "" && in.Name == nil && in.Reprompt == nil && in.CollectionIDs == nil && !in.GenerateKey &&
 		reflect.ValueOf(in.Content).IsZero()
 }
 
