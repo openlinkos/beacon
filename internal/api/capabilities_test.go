@@ -48,7 +48,7 @@ func TestCapabilitiesAndAgentReadRoutes(t *testing.T) {
 	if len(caps.Domains) != 6 {
 		t.Fatalf("expected 6 domains, got %d", len(caps.Domains))
 	}
-	if len(caps.Resources) < 9 || len(caps.Prompts) != 5 {
+	if len(caps.Resources) < 8 || len(caps.Prompts) != 5 {
 		t.Fatalf("expected MCP resources and 5 prompts, got %d resources %d prompts", len(caps.Resources), len(caps.Prompts))
 	}
 	ops := map[string]Operation{}

@@ -443,12 +443,8 @@ func (s *Server) toolSummaryText(tool, fallback string) string {
 		return s.t("Inspect before/after values of one configuration version.")
 	case "revert_config_change":
 		return s.t("Revert a configuration version as a new audited commit.")
-	case "get_ssh_status":
-		return s.t("Read SSH channel state, public address, host key and user CA public key.")
 	case "list_machines":
 		return s.t("List enrolled machines, reachability, connector status and SSH jump configuration.")
-	case "check_machine_ssh":
-		return s.t("Verify route, pinned host key and certificate authentication on a machine.")
 	case "run_command":
 		return s.t("Run a shell command on an enrolled machine with recorded session output.")
 	case "search_files":
@@ -463,22 +459,12 @@ func (s *Server) toolSummaryText(tool, fallback string) string {
 		return s.t("List recorded SSH and tool sessions within your machine scope.")
 	case "get_session":
 		return s.t("Read session transcript, command index and recording state.")
-	case "add_machine":
-		return s.t("Enrol a direct or NAT connector machine and pin its host key.")
-	case "update_machine":
-		return s.t("Update machine OS account, critical flag or note.")
-	case "machine_history":
-		return s.t("List metadata version history for an enrolled machine.")
-	case "restore_machine":
-		return s.t("Restore machine metadata from a previous version.")
-	case "set_machine_connector":
-		return s.t("Set or rotate the outbound SSH public key for a NAT connector machine.")
 	case "remove_machine":
 		return s.t("Remove an enrolled machine while keeping recorded sessions.")
-	case "pause_ssh":
-		return s.t("Pause agent SSH access and close active agent sessions immediately.")
-	case "resume_ssh":
-		return s.t("Resume agent SSH access (requires a signed-in person).")
+	case "save_machine":
+		return s.t("Add a machine, or change its accounts, groups, labels, note or critical flag.")
+	case "get_job":
+		return s.t("Follow a job on several machines: each one's output so far; stop it.")
 	case "get_status_page":
 		return s.t("Read live state, 90-day component availability, incidents and maintenance of a status page.")
 	case "list_maintenance":
@@ -495,8 +481,6 @@ func (s *Server) toolSummaryText(tool, fallback string) string {
 		return s.t("Renew your token for a new secret; the old one keeps working for 10 minutes.")
 	case "revoke_token":
 		return s.t("Revoke an agent or SSH token within your access bounds.")
-	case "enroll_node":
-		return s.t("Issue or rotate the write credential of a probe location, a host or a heartbeat, or the rule engine's token.")
 	case "list_agents":
 		return s.t("List the agents you own or manage.")
 	case "get_agent":
@@ -507,12 +491,6 @@ func (s *Server) toolSummaryText(tool, fallback string) string {
 		return s.t("Change an agent's preset, custom permissions or machine access.")
 	case "delete_agent":
 		return s.t("Delete an agent and end all its tokens, sign-ins and keys at once.")
-	case "list_ssh_keys":
-		return s.t("List your registered SSH public keys.")
-	case "add_ssh_key":
-		return s.t("Register an SSH public key for native ssh, scp, sftp and rsync.")
-	case "remove_ssh_key":
-		return s.t("Remove an SSH public key by fingerprint.")
 	case "list_users":
 		return s.t("List member accounts, pending invitations and reset links.")
 	case "invite_user":

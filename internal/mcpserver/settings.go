@@ -15,12 +15,6 @@ func WithSettings(m *config.Manager) Option {
 	return func(o *options) { o.settings = m }
 }
 
-type enrollIn struct {
-	Kind    string `json:"kind" jsonschema:"probe, host, heartbeat or rules"`
-	Subject string `json:"subject" jsonschema:"the location id, host name, heartbeat sender name or rules identifier"`
-	Rotate  bool   `json:"rotate,omitempty" jsonschema:"replace an already-enrolled subject's token"`
-}
-
 type rulesTokenOut struct {
 	RulesToken string `json:"rules_token"`
 }
@@ -102,24 +96,5 @@ func addSettingsTools(s *mcp.Server, b *bridge.Bridge, m *config.Manager) {
 			b.AnnounceRulesTokenRotated(ctx, who)
 		}
 		return nil, rulesTokenOut{RulesToken: tok}, nil
-	})
-}
-
-func addEnrollTool(s *mcp.Server, b *bridge.Bridge) {
-	registerTool(s, &mcp.Tool{
-		Name:        "enroll_node",
-		Title:       "Enroll a gateway node",
-		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(false)},
-		Description: "Issue or rotate a subject-bound gateway token for a probe location, host, heartbeat sender or rule engine. Requires machines:write and config:write on a person or standalone credential.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in enrollIn) (*mcp.CallToolResult, bridge.EnrolledNode, error) {
-		p, err := needPrincipal(ctx, "machines:write")
-		if err != nil {
-			return nil, bridge.EnrolledNode{}, err
-		}
-		if p.Agent != "" || !p.Has("config:write") {
-			return nil, bridge.EnrolledNode{}, errors.New("enrolling gateway nodes requires machines:write and config:write on a non-agent credential")
-		}
-		out, err := b.EnrollNode(ctx, bridge.ActorOf(p, "mcp"), in.Kind, in.Subject, in.Rotate)
-		return nil, out, err
 	})
 }

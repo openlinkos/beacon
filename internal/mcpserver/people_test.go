@@ -60,21 +60,8 @@ func TestKeyAndPeopleTools(t *testing.T) {
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
 	k, _ := ssh.NewPublicKey(pub)
 	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k)))
-	res, text := call(t, cs, "add_ssh_key", map[string]any{"key": line, "comment": "on alice's laptop"})
-	if res.IsError || !strings.Contains(text, "SHA256:") || !strings.Contains(text, "on alice's laptop") {
-		t.Fatalf("add_ssh_key: %s", text)
-	}
-	if a, _ := e.Store.Agent("claude-code"); len(a.SSHKeys) != 1 {
-		t.Errorf("the agent's keys: %+v", a.SSHKeys)
-	}
-	if !strings.Contains(strings.Join(e.Bot.Texts, "\n"), "alice / claude-code added SSH key "+ssh.FingerprintSHA256(k)+" to alice / claude-code via MCP") {
-		t.Errorf("chat: %v", e.Bot.Texts)
-	}
-	if res, text := call(t, cs, "add_ssh_key", map[string]any{"key": "-----BEGIN OPENSSH PRIVATE KEY-----"}); !res.IsError || !strings.Contains(text, "not a public key") {
-		t.Errorf("a private key: %s", text)
-	}
-	if _, text := call(t, cs, "list_ssh_keys", nil); !strings.Contains(text, ssh.FingerprintSHA256(k)) {
-		t.Errorf("list_ssh_keys: %s", text)
+	if _, err := e.Bridge.AddSSHKey(ctx, bridge.Actor{Name: "alice / claude-code", Via: "api", Key: "agent:claude-code"}, "", line, "on alice's laptop"); err != nil {
+		t.Fatal(err)
 	}
 	if _, text := call(t, cs, "whoami", nil); !strings.Contains(text, `"actor":"alice / claude-code"`) || !strings.Contains(text, ssh.FingerprintSHA256(k)) {
 		t.Errorf("whoami: %s", text)
@@ -82,19 +69,13 @@ func TestKeyAndPeopleTools(t *testing.T) {
 	if res, text := call(t, cs, "list_users", nil); !res.IsError || !strings.Contains(text, "alice / claude-code may not use the accounts:write scope") {
 		t.Errorf("an agent lists people: %s", text)
 	}
-	if res, _ := call(t, cs, "remove_ssh_key", map[string]any{"fingerprint": ssh.FingerprintSHA256(k)}); res.IsError {
-		t.Error("remove_ssh_key")
-	}
-	if a, _ := e.Store.Agent("claude-code"); len(a.SSHKeys) != 0 {
-		t.Errorf("the key outlives removing it: %+v", a.SSHKeys)
-	}
 
 	// an owner's credential (a token made on the host with accounts:write) lists people and invites
 	owner := connect(t, srv.URL, e.Token(t, "owner-script", "status:read", "sessions:read", "alerts:write", "machines:ssh", "accounts:write"))
 	if _, text := call(t, owner, "list_users", nil); !strings.Contains(text, `"username":"alice"`) || strings.Contains(text, "argon2") {
 		t.Errorf("list_users: %s", text)
 	}
-	res, text = call(t, owner, "invite_user", map[string]any{"role": "oncall", "note": "bob"})
+	res, text := call(t, owner, "invite_user", map[string]any{"role": "oncall", "note": "bob"})
 	if res.IsError || !strings.Contains(text, "/console/join?code=") {
 		t.Fatalf("invite_user: %s", text)
 	}
