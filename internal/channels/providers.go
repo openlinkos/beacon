@@ -1,0 +1,349 @@
+package channels
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net"
+	"net/http"
+	"net/smtp"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/notify"
+	"github.com/openlinkos/beacon/internal/version"
+)
+
+// Message is what a channel is told.
+type Message struct {
+	Event    string    `json:"event"` // firing, resolved, reminder or test
+	Title    string    `json:"title"` // one line
+	Text     string    `json:"text"`  // a few lines for people
+	Severity string    `json:"severity,omitempty"`
+	Alert    string    `json:"alert,omitempty"`
+	Episode  string    `json:"episode,omitempty"`
+	Monitor  string    `json:"monitor,omitempty"`
+	Service  string    `json:"service,omitempty"`
+	Reason   string    `json:"reason,omitempty"`
+	URL      string    `json:"url,omitempty"`
+	At       time.Time `json:"at"`
+	Delivery string    `json:"delivery"`
+}
+
+// Field is one field of a provider's form: a setting, or a secret kept sealed.
+type Field struct {
+	Name     string   `json:"name"`
+	Secret   bool     `json:"secret,omitempty"`
+	Required bool     `json:"required,omitempty"`
+	Kind     string   `json:"kind,omitempty"` // url, email, number, choice
+	Choices  []string `json:"choices,omitempty"`
+	Default  string   `json:"default,omitempty"`
+}
+
+// Providers are the kinds of channel and their fields.
+var Providers = map[string][]Field{
+	"webhook":  {{Name: "url", Secret: true, Required: true, Kind: "url"}, {Name: "signing_secret", Secret: true, Required: true}},
+	"slack":    {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
+	"discord":  {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
+	"telegram": {{Name: "bot_token", Secret: true, Required: true}, {Name: "chat_id", Required: true}, {Name: "api_url", Kind: "url", Default: "https://api.telegram.org"}},
+	"teams":    {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
+	"email": {{Name: "host", Required: true}, {Name: "port", Kind: "number", Default: "587"}, {Name: "security", Kind: "choice", Choices: []string{"starttls", "tls", "none"}, Default: "starttls"},
+		{Name: "username"}, {Name: "password", Secret: true}, {Name: "from", Required: true, Kind: "email"}, {Name: "to", Required: true}},
+	"feishu":   {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}, {Name: "sign_secret", Secret: true}},
+	"dingtalk": {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}, {Name: "sign_secret", Secret: true}},
+	"wecom":    {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
+	"pushover": {{Name: "user_key", Secret: true, Required: true}, {Name: "app_token", Secret: true, Required: true},
+		{Name: "priority", Kind: "choice", Choices: []string{"-2", "-1", "0", "1"}, Default: "0"}, {Name: "api_url", Kind: "url", Default: "https://api.pushover.net"}},
+	"bark":   {{Name: "device_url", Secret: true, Required: true, Kind: "url"}},
+	"ntfy":   {{Name: "server_url", Kind: "url", Default: "https://ntfy.sh"}, {Name: "topic", Required: true}, {Name: "token", Secret: true}, {Name: "priority", Kind: "choice", Choices: []string{"1", "2", "3", "4", "5"}, Default: "4"}},
+	"gotify": {{Name: "server_url", Required: true, Kind: "url"}, {Name: "app_token", Secret: true, Required: true}, {Name: "priority", Kind: "number", Default: "8"}},
+	"matrix": {{Name: "homeserver_url", Required: true, Kind: "url"}, {Name: "room_id", Required: true}, {Name: "access_token", Secret: true, Required: true}},
+}
+
+// Types lists the kinds of channel, in the order the console offers them.
+var Types = []string{"webhook", "slack", "discord", "telegram", "teams", "email", "feishu", "dingtalk", "wecom", "pushover", "bark", "ntfy", "gotify", "matrix"}
+
+var client = &http.Client{
+	Timeout:       15 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// errSend is a provider's refusal, said without anything it answered or any address (which may hold a
+// token).
+type errSend struct {
+	provider string
+	status   int
+	reason   string
+}
+
+func (e *errSend) Error() string {
+	if e.status > 0 {
+		return e.provider + ": HTTP " + strconv.Itoa(e.status)
+	}
+	return e.provider + ": " + e.reason
+}
+
+func get(m map[string]string, name, def string) string {
+	if v := strings.TrimSpace(m[name]); v != "" {
+		return v
+	}
+	return def
+}
+
+// post sends a body and wants a 2xx; ok, when set, also reads the answer.
+func post(ctx context.Context, provider, method, u, contentType string, body []byte, headers map[string]string, ok func([]byte) bool) error {
+	req, err := http.NewRequestWithContext(ctx, method, u, bytes.NewReader(body))
+	if err != nil {
+		return &errSend{provider: provider, reason: "invalid endpoint"}
+	}
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("User-Agent", version.UserAgent())
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		switch {
+		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+			return &errSend{provider: provider, reason: "timed out"}
+		}
+		return &errSend{provider: provider, reason: "request failed"}
+	}
+	defer func() { _ = resp.Body.Close() }()
+	reply, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode/100 != 2 {
+		return &errSend{provider: provider, status: resp.StatusCode}
+	}
+	if ok != nil && !ok(reply) {
+		return &errSend{provider: provider, reason: "the answer says it was not sent"}
+	}
+	return nil
+}
+
+func jsonOK(field string, want any) func([]byte) bool {
+	return func(b []byte) bool {
+		var v map[string]any
+		return json.Unmarshal(b, &v) == nil && fmt.Sprint(v[field]) == fmt.Sprint(want)
+	}
+}
+
+func asJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+func hmacBase64(secret, text string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte(text))
+	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// line is the message as one block of plain text.
+func line(m Message) string {
+	out := m.Title
+	if m.Text != "" {
+		out += "\n" + m.Text
+	}
+	if m.URL != "" {
+		out += "\n" + m.URL
+	}
+	return out
+}
+
+// Send delivers a message through a channel of type with its settings and secrets.
+func Send(ctx context.Context, typ string, settings, secrets map[string]string, m Message) error {
+	all := map[string]string{}
+	for k, v := range settings {
+		all[k] = v
+	}
+	for k, v := range secrets {
+		all[k] = v
+	}
+	text := line(m)
+	switch typ {
+	case "webhook":
+		body := asJSON(map[string]any{"version": 2, "delivery": m.Delivery, "event": m.Event, "at": m.At, "title": m.Title, "text": m.Text,
+			"alert": map[string]any{"id": m.Alert, "episode": m.Episode, "severity": m.Severity, "monitor": m.Monitor, "service": m.Service,
+				"reason": m.Reason, "url": m.URL}})
+		if !notify.ValidWebhookURL(all["url"]) {
+			return &errSend{provider: "webhook", reason: "invalid endpoint"}
+		}
+		return post(ctx, "webhook", http.MethodPost, all["url"], "application/json", body,
+			map[string]string{"X-Beacon-Signature": notify.SignWebhook(all["signing_secret"], body), "X-Beacon-Delivery": m.Delivery}, nil)
+	case "slack":
+		return post(ctx, "slack", http.MethodPost, all["webhook_url"], "application/json", notify.SlackMessage(m.Title+"\n"+m.Text, m.URL, "Open"), nil, nil)
+	case "discord":
+		return post(ctx, "discord", http.MethodPost, all["webhook_url"], "application/json",
+			asJSON(map[string]any{"content": trunc(text, 1900), "allowed_mentions": map[string]any{"parse": []string{}}}), nil, nil)
+	case "telegram":
+		u := strings.TrimSuffix(get(all, "api_url", "https://api.telegram.org"), "/") + "/bot" + all["bot_token"] + "/sendMessage"
+		return post(ctx, "telegram", http.MethodPost, u, "application/json",
+			asJSON(map[string]any{"chat_id": all["chat_id"], "text": trunc(text, 4000), "disable_web_page_preview": true}), nil, jsonOK("ok", true))
+	case "teams":
+		return post(ctx, "teams", http.MethodPost, all["webhook_url"], "application/json", asJSON(map[string]any{"text": trunc(text, 20000)}), nil, nil)
+	case "feishu":
+		body := map[string]any{"msg_type": "text", "content": map[string]any{"text": trunc(text, 4000)}}
+		if s := all["sign_secret"]; s != "" {
+			ts := strconv.FormatInt(m.At.Unix(), 10)
+			body["timestamp"], body["sign"] = ts, hmacBase64(ts+"\n"+s, "")
+		}
+		return post(ctx, "feishu", http.MethodPost, all["webhook_url"], "application/json", asJSON(body), nil, func(b []byte) bool {
+			var v struct {
+				Code int `json:"code"`
+			}
+			return json.Unmarshal(b, &v) == nil && v.Code == 0
+		})
+	case "dingtalk":
+		u := all["webhook_url"]
+		if s := all["sign_secret"]; s != "" {
+			ts := strconv.FormatInt(m.At.UnixMilli(), 10)
+			sep := "?"
+			if strings.Contains(u, "?") {
+				sep = "&"
+			}
+			u += sep + "timestamp=" + ts + "&sign=" + url.QueryEscape(hmacBase64(s, ts+"\n"+s))
+		}
+		return post(ctx, "dingtalk", http.MethodPost, u, "application/json",
+			asJSON(map[string]any{"msgtype": "text", "text": map[string]any{"content": trunc(text, 4000)}}), nil, jsonOK("errcode", 0))
+	case "wecom":
+		return post(ctx, "wecom", http.MethodPost, all["webhook_url"], "application/json",
+			asJSON(map[string]any{"msgtype": "text", "text": map[string]any{"content": trunc(text, 2000)}}), nil, jsonOK("errcode", 0))
+	case "pushover":
+		form := url.Values{"token": {all["app_token"]}, "user": {all["user_key"]}, "title": {trunc(m.Title, 250)},
+			"message": {trunc(m.Text, 1000)}, "priority": {get(all, "priority", "0")}}
+		if m.URL != "" {
+			form.Set("url", m.URL)
+		}
+		if form.Get("message") == "" {
+			form.Set("message", trunc(m.Title, 1000))
+		}
+		return post(ctx, "pushover", http.MethodPost, strings.TrimSuffix(get(all, "api_url", "https://api.pushover.net"), "/")+"/1/messages.json",
+			"application/x-www-form-urlencoded", []byte(form.Encode()), nil, jsonOK("status", 1))
+	case "bark":
+		return post(ctx, "bark", http.MethodPost, all["device_url"], "application/json",
+			asJSON(map[string]any{"title": trunc(m.Title, 200), "body": trunc(m.Text, 1000), "url": m.URL}), nil, nil)
+	case "ntfy":
+		h := map[string]string{"Title": encodeHeader(m.Title), "Priority": get(all, "priority", "4"), "Tags": m.Event}
+		if m.URL != "" {
+			h["Click"] = m.URL
+		}
+		if t := all["token"]; t != "" {
+			h["Authorization"] = "Bearer " + t
+		}
+		u := strings.TrimSuffix(get(all, "server_url", "https://ntfy.sh"), "/") + "/" + url.PathEscape(all["topic"])
+		return post(ctx, "ntfy", http.MethodPost, u, "text/plain; charset=utf-8", []byte(trunc(m.Text+"\n"+m.URL, 4000)), h, nil)
+	case "gotify":
+		prio, _ := strconv.Atoi(get(all, "priority", "8"))
+		u := strings.TrimSuffix(all["server_url"], "/") + "/message"
+		return post(ctx, "gotify", http.MethodPost, u, "application/json",
+			asJSON(map[string]any{"title": m.Title, "message": trunc(m.Text+"\n"+m.URL, 4000), "priority": prio}), map[string]string{"X-Gotify-Key": all["app_token"]}, nil)
+	case "matrix":
+		var txn [8]byte
+		_, _ = rand.Read(txn[:])
+		u := strings.TrimSuffix(all["homeserver_url"], "/") + "/_matrix/client/v3/rooms/" + url.PathEscape(all["room_id"]) +
+			"/send/m.room.message/" + hex.EncodeToString(txn[:])
+		return post(ctx, "matrix", http.MethodPut, u, "application/json", asJSON(map[string]any{"msgtype": "m.text", "body": trunc(text, 8000)}),
+			map[string]string{"Authorization": "Bearer " + all["access_token"]}, nil)
+	case "email":
+		return sendMail(ctx, all, m)
+	}
+	return &errSend{provider: typ, reason: "unknown channel type"}
+}
+
+func trunc(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}
+
+// encodeHeader keeps a header's value to printable ASCII (RFC 2047 when it is not).
+func encodeHeader(s string) string {
+	for _, r := range s {
+		if r > 126 || r < 32 {
+			return mime.QEncoding.Encode("utf-8", s)
+		}
+	}
+	return s
+}
+
+// sendMail sends the message by SMTP, with STARTTLS, implicit TLS or neither.
+func sendMail(ctx context.Context, f map[string]string, m Message) error {
+	host, port := f["host"], get(f, "port", "587")
+	addr := net.JoinHostPort(host, port)
+	security := get(f, "security", "starttls")
+	d := net.Dialer{Timeout: 15 * time.Second}
+	var conn net.Conn
+	var err error
+	if security == "tls" {
+		conn, err = (&tls.Dialer{NetDialer: &d, Config: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}}).DialContext(ctx, "tcp", addr)
+	} else {
+		conn, err = d.DialContext(ctx, "tcp", addr)
+	}
+	if err != nil {
+		return &errSend{provider: "email", reason: "cannot connect to the mail server"}
+	}
+	if dl, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(dl)
+	} else {
+		_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+	}
+	c, err := smtp.NewClient(conn, host)
+	if err != nil {
+		_ = conn.Close()
+		return &errSend{provider: "email", reason: "the mail server did not greet"}
+	}
+	defer func() { _ = c.Close() }()
+	if security == "starttls" {
+		if err := c.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
+			return &errSend{provider: "email", reason: "STARTTLS failed"}
+		}
+	}
+	if u := f["username"]; u != "" {
+		if err := c.Auth(smtp.PlainAuth("", u, f["password"], host)); err != nil {
+			return &errSend{provider: "email", reason: "the mail server refused the sign-in"}
+		}
+	}
+	from := f["from"]
+	var to []string
+	for _, a := range strings.Split(f["to"], ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			to = append(to, a)
+		}
+	}
+	if err := c.Mail(from); err != nil {
+		return &errSend{provider: "email", reason: "the mail server refused the sender"}
+	}
+	for _, a := range to {
+		if err := c.Rcpt(a); err != nil {
+			return &errSend{provider: "email", reason: "the mail server refused a recipient"}
+		}
+	}
+	w, err := c.Data()
+	if err != nil {
+		return &errSend{provider: "email", reason: "the mail server refused the message"}
+	}
+	msg := "From: " + from + "\r\nTo: " + strings.Join(to, ", ") + "\r\nSubject: " + mime.QEncoding.Encode("utf-8", m.Title) +
+		"\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\nDate: " +
+		m.At.UTC().Format(time.RFC1123Z) + "\r\n\r\n" + strings.ReplaceAll(m.Text+"\n"+m.URL, "\n", "\r\n") + "\r\n"
+	if _, err := io.WriteString(w, msg); err != nil {
+		return &errSend{provider: "email", reason: "the message could not be written"}
+	}
+	if err := w.Close(); err != nil {
+		return &errSend{provider: "email", reason: "the mail server refused the message"}
+	}
+	_ = c.Quit()
+	return nil
+}

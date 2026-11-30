@@ -481,7 +481,12 @@ func serve(args []string, stderr io.Writer) int {
 		}
 	}
 
-	monitorService := &monitors.Service{Config: cdb, Eval: evaluator, Bridge: br}
+	notifyChannels, err := newChannels(st, br, masterKey, cdb, mgr, log)
+	if err != nil {
+		log.Error("cannot start", "err", err)
+		return 1
+	}
+	monitorService := &monitors.Service{Config: cdb, Eval: evaluator, Bridge: br, DefaultChannels: notifyChannels.Defaults}
 	apiSrv := &api.Server{
 		Bridge:          br,
 		SSH:             gate,
@@ -492,6 +497,7 @@ func serve(args []string, stderr io.Writer) int {
 		Settings:        mgr,
 		Status:          pagesOut,
 		Monitors:        monitorService,
+		Channels:        notifyChannels,
 		Vault:           vlt,
 		VaultConfigured: !boot.HAEnabled,
 	}
@@ -763,6 +769,7 @@ func serve(args []string, stderr io.Writer) int {
 		rt.Run(lctx)
 	})
 	single(func(lctx context.Context) { evaluator.Run(lctx, evaluateEvery) })
+	single(func(lctx context.Context) { runChannels(lctx, notifyChannels, mgr) })
 	inv := &inventory.Checker{Catalog: cdb.Catalog}
 	inv.Register(m)
 	go inv.Run(ctx)

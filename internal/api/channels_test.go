@@ -1,0 +1,49 @@
+package api
+
+import (
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/openlinkos/beacon/internal/channels"
+	"github.com/openlinkos/beacon/internal/testutil"
+)
+
+func TestChannelRoutes(t *testing.T) {
+	e := testutil.New(t)
+	ch, err := channels.New(channels.Deps{Store: e.Store, Key: make([]byte, 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	(&Server{Bridge: e.Bridge, Auth: &Auth{Store: e.Store}, Log: slog.Default(), Channels: ch}).Register(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c := client{t, srv}
+	read := e.Token(t, "reader", "status:read")
+	write := e.Token(t, "admin", "status:read", "config:write")
+
+	body := `{"name": "Ops chat", "type": "telegram", "settings": {"chat_id": "-100123"}, "secrets": {"bot_token": "123:ABC"}}`
+	if code, out := c.do("POST", "/api/v1/notification-channels", read, body); code != 403 {
+		t.Errorf("a reader cannot add one: %d %v", code, out)
+	}
+	code, out := c.do("POST", "/api/v1/notification-channels", write, body)
+	if code != 201 || out["id"] != "ops-chat" || out["secrets_set"].([]any)[0] != "bot_token" {
+		t.Fatalf("create: %d %v", code, out)
+	}
+	code, raw := c.raw("GET", "/api/v1/notification-channels", read)
+	if code != 200 || strings.Contains(raw, "123:ABC") || !strings.Contains(raw, `"telegram"`) {
+		t.Fatalf("list: %d %s", code, raw)
+	}
+	if code, out := c.do("POST", "/api/v1/notification-channels", write, `{"name": "x", "type": "carrier-pigeon"}`); code != 400 || out["code"] != "bad_input" {
+		t.Errorf("an unknown type: %d %v", code, out)
+	}
+	if code, out := c.do("POST", "/api/v1/notification-channels/nope/test", write, ""); code != 404 || out["code"] != "channel.not_found" {
+		t.Errorf("unknown channel: %d %v", code, out)
+	}
+	if code, _ := c.do("DELETE", "/api/v1/notification-channels/ops-chat", write, ""); code != 204 {
+		t.Errorf("delete: %d", code)
+	}
+}

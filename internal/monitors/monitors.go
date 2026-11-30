@@ -32,7 +32,9 @@ type Service struct {
 	Config *configdb.Service
 	Eval   *monitor.Evaluator
 	Bridge *bridge.Bridge
-	Now    func() time.Time
+	// DefaultChannels are the notification channels a new monitor gets when it names none.
+	DefaultChannels func() []string
+	Now             func() time.Time
 }
 
 func (s *Service) now() time.Time {
@@ -234,6 +236,9 @@ func (s *Service) Create(ctx context.Context, who configdb.Actor, actor bridge.A
 		m.ID = s.freeID(st, monitor.Slug(m.Name))
 	} else if _, taken := st.Monitor(strings.TrimSpace(m.ID)); taken {
 		return Saved{}, fmt.Errorf("%w: monitor %q exists; put it to change it", configdb.ErrConflict, m.ID)
+	}
+	if len(m.Channels) == 0 && m.Type != monitor.TypeGroup && s.DefaultChannels != nil {
+		m.Channels = s.DefaultChannels()
 	}
 	saved, ch, err := s.Config.SaveMonitor(ctx, who, m, note, 0)
 	if err != nil {
