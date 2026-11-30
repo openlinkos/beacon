@@ -58,7 +58,7 @@ export function CommandRecordsPage() {
   const { res, offset, setOffset } = usePaged('/commands', { q, machine, person, risk })
   const rows = res.data?.commands as CommandRecord[] | undefined
   const columns: Column<CommandRecord>[] = [
-    { key: 'time', header: t('Time'), width: '150px', render: c => <time dateTime={c.time} title={format.dateTime(c.time)}>{format.dateTime(c.time)}</time> },
+    { key: 'time', header: t('Time'), width: '170px', render: c => <time className="nowrap" dateTime={c.time}>{format.dateTime(c.time)}</time> },
     { key: 'actor', header: t('Who'), render: c => <span className="subject"><Icon name={c.agent ? 'bot' : 'user'} size="xs" />{c.actor}</span> },
     { key: 'machine', header: t('Machine'), render: c => <span><strong>{c.machine}</strong>{c.account && <small className="muted-text"> {c.account}</small>}</span> },
     { key: 'command', header: t('Command'), primary: true, render: c => <code className="mono-text command-cell">{c.command}</code> },
@@ -80,7 +80,7 @@ export function CommandRecordsPage() {
       </form>
       <DataTable label={t('Command records')} rows={rows} loading={res.loading} error={res.error && errorText(res.error)} columns={columns} rowKey={c => String(c.seq)}
         search={false} pageSize={0}
-        filters={<>{chip('high', t('High risk'))}{chip('blocked', t('Blocked'))}<Filters fields={[{ key: 'machine', label: t('Machine') }, { key: 'person', label: t('Person') }]} /></>}
+        filters={<>{chip('high', t('High risk'))}{chip('blocked', t('Blocked'))}<Filters fields={[{ key: 'machine', label: t('Machine') }, { key: 'person', label: t('Who') }]} /></>}
         onRowClick={c => c.session && navigate(href('/sessions/' + enc(c.session)) + '#t=' + c.offset)}
         empty={<EmptyState icon="terminal" title={t('No commands recorded')}>{t('Commands appear here as people and agents run them on machines.')}</EmptyState>} />
       <Pager offset={offset} total={res.data?.total ?? 0} setOffset={setOffset} />
@@ -105,14 +105,18 @@ export function TransfersPage() {
   const rows = res.data?.transfers as TransferRecord[] | undefined
   const tone: Record<string, string> = { ok: 'success', failed: 'danger', denied: 'warning' }
   const resultText: Record<string, string> = { ok: t('Done'), failed: t('Failed'), denied: t('Denied') }
+  const operationText: Record<string, string> = {
+    upload: t('Upload'), download: t('Download'), remove: t('Delete'), rename: t('Rename'), mkdir: t('New directory'), rmdir: t('Remove directory'),
+  }
+  const protocolText: Record<string, string> = { sftp: 'SFTP', scp: 'scp', tool: t('File tool') }
   const columns: Column<TransferRecord>[] = [
-    { key: 'time', header: t('Time'), width: '150px', render: x => format.dateTime(x.time) },
+    { key: 'time', header: t('Time'), width: '170px', render: x => <time className="nowrap" dateTime={x.time}>{format.dateTime(x.time)}</time> },
     { key: 'actor', header: t('Who'), render: x => x.actor },
     { key: 'machine', header: t('Machine'), render: x => <span><strong>{x.machine}</strong>{x.account && <small className="muted-text"> {x.account}</small>}</span> },
-    { key: 'operation', header: t('Operation'), width: '110px', render: x => <Tag name={x.operation} /> },
+    { key: 'operation', header: t('Operation'), width: '110px', render: x => <Tag name={operationText[x.operation] ?? x.operation} /> },
     { key: 'path', header: t('Path'), primary: true, render: x => <code className="mono-text">{x.path}{x.to ? ' → ' + x.to : ''}</code> },
     { key: 'size', header: t('Size'), width: '90px', render: x => (x.operation === 'upload' || x.operation === 'download' ? bytes(x.size) : '') },
-    { key: 'protocol', header: t('By'), width: '70px', phone: false, render: x => x.protocol },
+    { key: 'protocol', header: t('Through'), width: '90px', phone: false, render: x => protocolText[x.protocol] ?? x.protocol },
     { key: 'result', header: t('Result'), width: '100px', render: x => <span className={'pill-status ' + tone[x.result]} title={x.error}>{resultText[x.result]}</span> },
   ]
   const chip = (key: string, value: string, text: string, cur: string) => (
@@ -132,7 +136,7 @@ export function TransfersPage() {
           {chip('operation', 'download', t('Downloads'), operation)}
           {chip('result', 'denied', t('Denied'), result)}
           {chip('result', 'failed', t('Failed'), result)}
-          <Filters fields={[{ key: 'machine', label: t('Machine') }, { key: 'person', label: t('Person') }]} />
+          <Filters fields={[{ key: 'machine', label: t('Machine') }, { key: 'person', label: t('Who') }]} />
         </>}
         onRowClick={x => x.session && navigate(href('/sessions/' + enc(x.session)))}
         empty={<EmptyState icon="folder" title={t('No file transfers')}>{t('Files moved to and from machines appear here.')}</EmptyState>} />
@@ -143,17 +147,25 @@ export function TransfersPage() {
 
 const jobTone: Record<string, string> = { running: 'info', done: 'success', stopped: 'neutral', interrupted: 'warning', ok: 'success', failed: 'danger', refused: 'danger', timed_out: 'warning', pending: 'neutral' }
 
+// jobState names a job's state, or one machine's in it, in words.
+function jobState(t: (s: string) => string, state: string): string {
+  return ({
+    running: t('Running'), done: t('Done'), stopped: t('Stopped'), interrupted: t('Interrupted'), ok: t('Succeeded'), failed: t('Failed'),
+    refused: t('Refused'), timed_out: t('Timed out'), pending: t('Waiting'),
+  } as Record<string, string>)[state] ?? state
+}
+
 export function JobsPage({ selected }: { selected?: string }) {
   const { t, format } = useI18n()
   const ssh = useCan('machines:ssh')
   const jobs = useResource<{ jobs: Job[] }>('/jobs', { interval: 10_000 })
   const [adding, setAdding] = useState(false)
   const columns: Column<Job>[] = [
-    { key: 'created', header: t('Started'), width: '150px', value: j => j.created, render: j => format.dateTime(j.created) },
+    { key: 'created', header: t('Started'), width: '170px', value: j => j.created, render: j => <time className="nowrap" dateTime={j.created}>{format.dateTime(j.created)}</time> },
     { key: 'command', header: t('Command'), primary: true, render: j => <code className="mono-text command-cell">{j.command}</code> },
     { key: 'actor', header: t('Who'), render: j => j.actor },
     { key: 'machines', header: t('Machines'), value: j => j.results.length, render: j => t('{ok} of {count} succeeded', { ok: j.results.filter(r => r.state === 'ok').length, count: j.results.length }) },
-    { key: 'state', header: t('State'), width: '120px', render: j => <span className={'pill-status ' + jobTone[j.state]}>{j.state}</span> },
+    { key: 'state', header: t('State'), width: '120px', render: j => <span className={'pill-status ' + jobTone[j.state]}>{jobState(t, j.state)}</span> },
   ]
   return (
     <div className="page-stack">
@@ -252,7 +264,7 @@ function JobDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void
               <header>
                 <strong>{r.machine}</strong>
                 {r.account && <small className="muted-text">{r.account}</small>}
-                <span className={'pill-status ' + (jobTone[r.state] ?? 'neutral')}>{r.state}{r.exit_code !== undefined ? ' · ' + r.exit_code : ''}</span>
+                <span className={'pill-status ' + (jobTone[r.state] ?? 'neutral')}>{jobState(t, r.state)}{r.exit_code !== undefined ? ' · ' + t('Exit {code}', { code: r.exit_code }) : ''}</span>
                 {r.duration_ms !== undefined && <span className="muted-text">{format.duration(r.duration_ms)}</span>}
                 {r.session && <a href={href('/sessions/' + enc(r.session))}>{t('Session')}</a>}
               </header>

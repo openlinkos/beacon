@@ -206,3 +206,19 @@ export function subjectKey(s: Subject): string {
 export function enc(s: string): string {
   return encodeURIComponent(s)
 }
+
+type Translate = (key: string, vars?: Record<string, string | number>) => string
+
+// actionText names an action the access rules allow, in words.
+export function actionText(t: Translate, a: string): string {
+  return ({ shell: t('Shell'), exec: t('Run commands'), upload: t('Upload'), download: t('Download'), forward: t('Port forwarding') } as Record<string, string>)[a] ?? a
+}
+
+// ruleTitle is how the console names an access rule: a subject's own machine access and the rule for
+// everyone that Beacon made are named in the reader's language; others by the name given them.
+export function ruleTitle(t: Translate, r: AccessRule): string {
+  const s = r.subjects[0]
+  if (r.direct && s) return t('{subject}: own machine access', { subject: s.name ?? '' })
+  if (r.id === 'everyone-machines' && r.name === 'Everyone: machines that are not critical') return t('Everyone: machines that are not critical')
+  return r.name
+}

@@ -60,6 +60,9 @@
 .tree-actions { display: flex; gap: 6px; align-items: center; padding: 8px 4px 2px; border-top: 1px solid var(--border); margin-top: 8px; }
 .table-pane { min-width: 0; }
 
+.nowrap { white-space: nowrap; }
+.account-names { display: inline-flex; flex-wrap: wrap; gap: 2px 8px; font-family: var(--font-mono); font-size: 12.5px; }
+.account-names code { background: none; padding: 0; }
 .machine-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .machine-name strong { font-weight: 600; }
 .machine-name small { flex-basis: 100%; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -104,6 +107,7 @@
 
 /* Forms */
 .row-editor { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.row-editor > details, .row-editor > .row-editor-row { align-self: stretch; }
 .row-editor-row { display: flex; gap: 6px; width: 100%; }
 .row-editor-row input, .row-editor-row select { flex: 1; min-width: 0; }
 .check-line { display: flex; align-items: center; gap: 8px; font-weight: 400; }
