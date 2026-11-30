@@ -171,3 +171,89 @@ func TestAPIBearerBesideCookie(t *testing.T) {
 		t.Errorf("a wrong token beside a cookie: %d %v", code, out)
 	}
 }
+
+func TestAPIMe(t *testing.T) {
+	e := newAPIEnv(t)
+	code, me := e.call("GET", "/api/v1/me", e.owner, "")
+	if code != http.StatusOK || me["kind"] != "person" || me["username"] != "olivia" || me["display_name"] != "Olivia" || me["role"] != "owner" ||
+		me["admin"] != true || me["csrf"] != e.csrf(e.owner) || me["machine_scope"] != "all" || me["language"] != "en" || me["expires"] == nil {
+		t.Fatalf("the owner's session: %d %v", code, me)
+	}
+	if links, _ := me["links"].(map[string]any); links["openapi"] != "/api/v1/openapi.yaml" || links["mcp"] != "/mcp" {
+		t.Errorf("links: %v", me["links"])
+	}
+	if features, _ := me["features"].(map[string]any); features["ssh"] != false {
+		t.Errorf("features: %v", me["features"])
+	}
+	code, me = e.call("GET", "/api/v1/me", e.viewer, "")
+	if code != http.StatusOK || me["role"] != "viewer" || me["admin"] != false || me["display_name"] != "victor" {
+		t.Errorf("the viewer: %d %v", code, me)
+	}
+	// A token is told who it is, without any CSRF secret: it needs none.
+	code, me = e.call("GET", "/api/v1/me", "", "", "Authorization", "Bearer "+e.token("reader", "status:read"))
+	if code != http.StatusOK || me["kind"] != "token" || me["token"] != "reader" || me["csrf"] != nil || me["admin"] != false {
+		t.Errorf("a token: %d %v", code, me)
+	}
+}
+
+func TestAPIPreferences(t *testing.T) {
+	e := newAPIEnv(t)
+	if code, out := e.call("PUT", "/api/v1/me/preferences", e.viewer, `{"language":"fr"}`, "X-CSRF-Token", e.csrf(e.viewer)); code != http.StatusBadRequest || out["code"] != "bad_input" {
+		t.Errorf("an unknown language: %d %v", code, out)
+	}
+	req := httptest.NewRequest("PUT", "https://beacon.example.com/api/v1/me/preferences", strings.NewReader(`{"language":"zh"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CSRF-Token", e.csrf(e.viewer))
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: e.viewer})
+	rec := httptest.NewRecorder()
+	e.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("choosing Chinese: %d %s", rec.Code, rec.Body)
+	}
+	kept := false
+	for _, c := range rec.Result().Cookies() {
+		kept = kept || c.Name == langCookie && c.Value == "zh"
+	}
+	if a, _ := e.st.Account("victor"); a.Language != "zh" || !kept {
+		t.Errorf("the choice is kept on the account (%q) and in the browser (%v)", a.Language, kept)
+	}
+	if !audited(e.st, "victor", "preferences") {
+		t.Error("the preference is not audited")
+	}
+	// The console's language for the browser follows its cookie.
+	code, me := e.call("GET", "/api/v1/me", "", "", "Cookie", langCookie+"=zh; "+sessionCookie+"="+e.viewer)
+	if code != http.StatusOK || me["language"] != "zh" {
+		t.Errorf("me in Chinese: %d %v", code, me)
+	}
+	if code, out := e.call("PUT", "/api/v1/me/preferences", "", `{"language":"zh"}`, "Authorization", "Bearer "+e.token("reader", "status:read")); code != http.StatusForbidden || out["code"] != "auth.person_required" {
+		t.Errorf("a token has no preferences: %d %v", code, out)
+	}
+}
+
+func TestAPICatalogue(t *testing.T) {
+	e := newAPIEnv(t)
+	get := func(headers ...string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", "https://beacon.example.com/api/v1/i18n", nil)
+		for i := 0; i+1 < len(headers); i += 2 {
+			req.Header.Set(headers[i], headers[i+1])
+		}
+		rec := httptest.NewRecorder()
+		e.mux.ServeHTTP(rec, req)
+		return rec
+	}
+	var out struct {
+		Language string            `json:"language"`
+		Entries  map[string]string `json:"entries"`
+	}
+	rec := get()
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); rec.Code != http.StatusOK || err != nil || out.Language != "en" || len(out.Entries) != 0 {
+		t.Fatalf("English, without signing in: %d %s", rec.Code, rec.Body)
+	}
+	rec = get("Cookie", langCookie+"=zh")
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); rec.Code != http.StatusOK || err != nil || out.Language != "zh" || out.Entries["Sign in"] != i18n.T(i18n.ZH, "Sign in") {
+		t.Fatalf("Chinese for a browser that chose it: %d %.200s", rec.Code, rec.Body)
+	}
+	if again := get("Cookie", langCookie+"=zh", "If-None-Match", rec.Header().Get("ETag")); again.Code != http.StatusNotModified {
+		t.Errorf("unchanged since the ETag: %d", again.Code)
+	}
+}

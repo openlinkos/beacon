@@ -64,7 +64,7 @@ components:
         error: {type: string}
         code:
           type: string
-          enum: [auth.required, auth.invalid, auth.scope, auth.too_many_failures, auth.csrf, auth.cross_origin, bad_input, alert.not_found, alert.not_firing, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
+          enum: [auth.required, auth.invalid, auth.scope, auth.too_many_failures, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
             ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, machine.not_found, machine.forbidden, machine.unreachable, machine.exists, machine.alias,
             machine.changed, machine.version_not_found,
             file.not_found, file.not_regular, file.binary, file.too_large, file.changed, edit.no_match, edit.ambiguous,
@@ -2551,6 +2551,113 @@ paths:
       responses:
         "200": {$ref: "#/components/responses/ConfigChange"}
         default: {$ref: "#/components/responses/Error"}
+  /me:
+    get:
+      tags: [Identity & Agents]
+      summary: Who the caller is, what it may do, and what Beacon offers it
+      description: >-
+        Any credential, or the console's session. A person, an agent (with the person it acts for) or a token; the
+        role, scopes and machine access as they stand now; the language for the caller; which features are on; the
+        version; and where the documentation, this API's description and the MCP endpoint are. With the console's
+        session it also gives the session's CSRF secret, which the console sends in the X-CSRF-Token header of its
+        writes, and when the session ends.
+      responses:
+        "200":
+          description: The caller
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [kind, name, admin, scopes, machine_scope, machine_access, language, features, version, links]
+                properties:
+                  kind: {type: string, enum: [person, agent, token]}
+                  name: {type: string, description: As the audit log names the caller}
+                  username: {type: string, description: "The person; for an agent, the person it acts for"}
+                  display_name: {type: string}
+                  agent: {type: string}
+                  token: {type: string, description: The token the caller came with}
+                  role: {type: string, enum: [viewer, oncall, operator, owner], description: "The person's role; for an agent, its owner's"}
+                  admin: {type: boolean, description: "Manages people and everyone's agents"}
+                  scopes: {type: array, items: {type: string}}
+                  machine_scope: {type: string, enum: [all, listed, none]}
+                  machine_access: {type: string}
+                  machines: {type: array, items: {type: string}}
+                  machine_until: {type: object, additionalProperties: {type: string, format: date-time}}
+                  machine_summary: {type: string}
+                  language: {type: string, enum: [en, zh]}
+                  features:
+                    type: object
+                    properties:
+                      ssh: {type: boolean}
+                      ssh_paused: {type: boolean}
+                      config: {type: boolean}
+                      settings: {type: boolean}
+                      status: {type: boolean}
+                      probe_now: {type: boolean}
+                      team_credentials: {type: boolean}
+                      share_links: {type: boolean}
+                  version: {type: string}
+                  links:
+                    type: object
+                    properties:
+                      docs: {type: string, format: uri}
+                      api: {type: string, format: uri}
+                      openapi: {type: string}
+                      mcp: {type: string}
+                      repo: {type: string, format: uri}
+                  expires: {type: string, format: date-time, description: "When the credential, or the console's session, ends"}
+                  csrf: {type: string, description: "The console session's CSRF secret; only with the console's session"}
+        default: {$ref: "#/components/responses/Error"}
+  /me/preferences:
+    put:
+      tags: [Identity & Agents]
+      summary: Keep a person's language
+      description: >-
+        A person's own credential, or the console's session. The console shows itself in this language from then on,
+        in every browser the person signs in to. An agent or a token has no preferences (auth.person_required, 403).
+        Audited (preferences).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [language]
+              properties:
+                language: {type: string, enum: [en, zh]}
+      responses:
+        "200":
+          description: The preferences
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  language: {type: string, enum: [en, zh]}
+        default: {$ref: "#/components/responses/Error"}
+  /i18n:
+    get:
+      tags: [Identity & Agents]
+      summary: The translations the console looks its text up in
+      description: >-
+        Public: the catalogue is part of Beacon's source, and the sign-in page needs it. Keyed by the English text;
+        values use the same placeholders, Go's verbs (%s, %d) or the console's {name}. The language is lang when
+        given, else the console's for the browser. English has no entries: the text is its own translation.
+      security: []
+      parameters:
+        - {name: lang, in: query, schema: {type: string, enum: [en, zh]}}
+      responses:
+        "200":
+          description: The catalogue
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [language, entries]
+                properties:
+                  language: {type: string, enum: [en, zh]}
+                  entries: {type: object, additionalProperties: {type: string}}
+        "304": {description: Unchanged since the ETag the client sent}
   /token:
     get:
       tags: [Identity & Agents]

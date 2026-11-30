@@ -1,0 +1,204 @@
+package api
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/store"
+	buildinfo "github.com/openlinkos/beacon/internal/version"
+)
+
+// The caller itself: GET /api/v1/me says who it is, what it may do and what Beacon offers it, which is
+// what the console starts from; PUT /api/v1/me/preferences keeps a person's language. GET /api/v1/i18n
+// is the catalogue the console looks its own text up in, public like the pages it translates.
+
+func init() {
+	Routes = append(Routes, "GET /api/v1/me", "PUT /api/v1/me/preferences", "GET /api/v1/i18n")
+}
+
+func (s *Server) registerMe(mux *http.ServeMux) {
+	mux.Handle("GET /api/v1/me", s.withPrincipal("", s.me))
+	mux.Handle("PUT /api/v1/me/preferences", s.withPrincipal("", s.setPreferences))
+	mux.HandleFunc("GET /api/v1/i18n", s.catalogue)
+}
+
+// siteURL is Beacon's documentation.
+const siteURL = "https://beacon.openlinkos.com/"
+
+// Me is the caller as GET /api/v1/me shows it.
+type Me struct {
+	Kind         string   `json:"kind"`                   // person, agent or token
+	Name         string   `json:"name"`                   // as the audit log names the caller
+	Username     string   `json:"username,omitempty"`     // the person; for an agent, the person it acts for
+	DisplayName  string   `json:"display_name,omitempty"` // the person's
+	Agent        string   `json:"agent,omitempty"`
+	Token        string   `json:"token,omitempty"` // the token the caller came with
+	Role         string   `json:"role,omitempty"`  // the person's role; for an agent, its owner's
+	Admin        bool     `json:"admin"`           // manages people and everyone's agents
+	Scopes       []string `json:"scopes"`
+	MachineScope string   `json:"machine_scope"` // all, listed or none
+	bridge.MachineAccessView
+	Language string    `json:"language"` // en or zh: the console's language for the caller
+	Features Features  `json:"features"`
+	Version  string    `json:"version"`
+	Links    MeLinks   `json:"links"`
+	Expires  time.Time `json:"expires,omitzero"` // when the credential, or the console's session, ends
+	CSRF     string    `json:"csrf,omitempty"`   // the console session's CSRF secret, for its writes
+}
+
+// MeLinks are where the console points people for more.
+type MeLinks struct {
+	Docs    string `json:"docs"`    // the documentation, in the caller's language
+	API     string `json:"api"`     // the API's reference
+	OpenAPI string `json:"openapi"` // this API's description
+	MCP     string `json:"mcp"`     // the MCP endpoint
+	Repo    string `json:"repo"`    // the source
+}
+
+func (s *Server) me(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	scopes := slices.Clone(p.Scopes)
+	if scopes == nil {
+		scopes = []string{}
+	}
+	out := Me{Kind: "token", Name: p.Name(), Username: p.User, Agent: p.Agent, Token: p.Token, Scopes: scopes,
+		Admin: p.Agent == "" && p.Has("accounts:write"), MachineScope: bridge.MachineScope(p.MachineAccess),
+		MachineAccessView: bridge.AccessView(p.MachineAccess), Features: s.features(), Version: buildinfo.Version, Expires: p.Expires}
+	switch {
+	case p.Agent != "":
+		out.Kind = "agent"
+	case p.User != "":
+		out.Kind = "person"
+	}
+	acc, hasAccount := s.Bridge.OwnAccount(p)
+	if hasAccount {
+		out.Role = acc.Role
+		if p.Person() {
+			out.DisplayName = acc.DisplayName
+		}
+	}
+	lang := s.callerLanguage(r, acc)
+	out.Language = string(lang)
+	if cs, ok := sessionOf(r); ok {
+		out.CSRF, out.Expires = cs.CSRF, cs.Expires
+	}
+	out.Links = MeLinks{Docs: siteURL, API: DocsURL, OpenAPI: "/api/v1/openapi.yaml", MCP: s.mcpURL(), Repo: buildinfo.Repo}
+	if lang == i18n.ZH {
+		out.Links.Docs, out.Links.API = siteURL+"zh/", strings.Replace(DocsURL, siteURL, siteURL+"zh/", 1)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// mcpURL is the MCP endpoint at Beacon's public address, or on this site when none is configured.
+func (s *Server) mcpURL() string {
+	if s.Settings != nil {
+		if cfg, _ := s.Settings.Current(); cfg != nil && cfg.PublicURL != "" {
+			return strings.TrimSuffix(cfg.PublicURL, "/") + "/mcp"
+		}
+	}
+	return "/mcp"
+}
+
+// callerLanguage is the language for the caller: the console's for its session; else the person's
+// own choice, then what the client asks for, then English.
+func (s *Server) callerLanguage(r *http.Request, acc store.Account) i18n.Lang {
+	if _, ok := sessionOf(r); ok && s.Console != nil {
+		return s.Console.Language(r)
+	}
+	if l, ok := i18n.Parse(acc.Language); ok {
+		return l
+	}
+	if prefs := i18n.Preferred(r.Header.Get("Accept-Language")); len(prefs) > 0 {
+		return prefs[0]
+	}
+	return i18n.EN
+}
+
+func (s *Server) setPreferences(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	var in struct {
+		Language string `json:"language"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	lang, ok := i18n.Parse(in.Language)
+	if !ok || strings.ContainsRune(in.Language, '-') {
+		writeError(w, http.StatusBadRequest, "bad_input", "language is en or zh")
+		return
+	}
+	_, console := sessionOf(r)
+	if !p.Person() && !console {
+		writeError(w, http.StatusForbidden, "auth.person_required", "preferences belong to people's accounts; an agent or a token has none")
+		return
+	}
+	if p.Person() {
+		err := s.Bridge.SetLanguage(p, viaOf(r), lang)
+		switch {
+		case errors.Is(err, bridge.ErrUnrecorded):
+			writeError(w, http.StatusServiceUnavailable, "audit.not_recorded", err.Error())
+			return
+		case err != nil:
+			s.Log.Error("saving preferences failed", "err", err)
+			writeError(w, http.StatusBadGateway, "upstream", err.Error())
+			return
+		}
+	}
+	if console && s.Console != nil {
+		s.Console.SetLanguage(w, lang)
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"language": string(lang)})
+}
+
+// catalogues holds each language's answer to GET /api/v1/i18n and its ETag, made once: the catalogue is
+// part of the build.
+var catalogues sync.Map // i18n.Lang -> catalogueAnswer
+
+type catalogueAnswer struct {
+	body []byte
+	etag string
+}
+
+// catalogue serves the translations for the caller's language (?lang=, else the console's for the
+// browser, else what the client asks for), to anyone: the sign-in page needs them too, and they are
+// part of Beacon's source.
+func (s *Server) catalogue(w http.ResponseWriter, r *http.Request) {
+	lang, ok := i18n.Parse(r.URL.Query().Get("lang"))
+	switch {
+	case ok:
+	case s.Console != nil:
+		lang = s.Console.Language(r)
+	default:
+		lang = i18n.EN
+		if prefs := i18n.Preferred(r.Header.Get("Accept-Language")); len(prefs) > 0 {
+			lang = prefs[0]
+		}
+	}
+	answer, cached := catalogues.Load(lang)
+	if !cached {
+		body, err := json.Marshal(map[string]any{"language": lang, "entries": i18n.Catalogue(lang)})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "upstream", "the catalogue cannot be encoded")
+			return
+		}
+		sum := sha256.Sum256(body)
+		answer, _ = catalogues.LoadOrStore(lang, catalogueAnswer{body: body, etag: `"` + hex.EncodeToString(sum[:12]) + `"`})
+	}
+	a := answer.(catalogueAnswer)
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("ETag", a.etag)
+	w.Header().Set("Vary", "Cookie, Accept-Language")
+	if r.Header.Get("If-None-Match") == a.etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_, _ = w.Write(a.body)
+}
