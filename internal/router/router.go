@@ -45,6 +45,9 @@ type Config struct {
 	// Capped, when set, is told of each alert from an alerts:send token dropped because the token
 	// already holds as many firing alerts (reason "alerts") or groups ("groups") as a sender may.
 	Capped func(sender, reason string)
+	// Maintenance, when set, says whether maintenance covers an alert of the service (its service label)
+	// now: such an alert is muted, as a silence would.
+	Maintenance func(service string, now time.Time) bool
 }
 
 // Route can override grouping and the initial wait; the first matching route wins.
@@ -161,6 +164,9 @@ func (r *Router) SetConfig(cfg Config) {
 		cfg.ResolveTimeout = 5 * time.Minute
 	}
 	r.mu.Lock()
+	if cfg.Maintenance == nil {
+		cfg.Maintenance = r.cfg.Maintenance
+	}
 	if cfg.Capped == nil {
 		cfg.Capped = r.cfg.Capped
 	}
@@ -475,7 +481,7 @@ func (r *Router) Flush(ctx context.Context) {
 	}
 	muted := map[string]bool{}
 	for _, a := range firing {
-		if r.muted(a, firing, silences) {
+		if r.muted(a, firing, silences) || r.cfg.Maintenance != nil && a.labels["service"] != "" && r.cfg.Maintenance(a.labels["service"], now) {
 			muted[a.fp] = true
 		}
 	}

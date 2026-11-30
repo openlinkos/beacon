@@ -180,7 +180,13 @@ func (s *Service) windows(p *Page, now time.Time, source store.MaintenanceSnapsh
 		for _, id := range m.Silences {
 			planned[id] = true
 		}
-		if !m.Cancelled {
+		switch {
+		case m.Cancelled:
+		case m.Schedule != nil: // manual or recurring: the occurrence now, or the next one
+			if start, end, ok := m.Occurrence(now); ok {
+				add(m.ID, m.Title, m.Description, componentsOf(p, m.Services), start, end, !m.ByAgent)
+			}
+		default:
 			add(m.ID, m.Title, m.Description, componentsOf(p, m.Services), m.StartsAt, m.End(), !m.ByAgent)
 		}
 	}

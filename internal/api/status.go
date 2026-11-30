@@ -3,9 +3,11 @@ package api
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/status"
+	"github.com/openlinkos/beacon/internal/store"
 )
 
 // The public status pages for agents: a page's state as its public JSON has it, and the maintenance
@@ -40,8 +42,25 @@ func (s *Server) statusPage(w http.ResponseWriter, r *http.Request, _ bridge.Act
 	writeJSON(w, http.StatusOK, p)
 }
 
+// maintenanceView is maintenance with whether it is active now and its current or next occurrence.
+type maintenanceView struct {
+	store.Maintenance
+	Active    bool       `json:"active"`
+	NextStart *time.Time `json:"next_start,omitempty"`
+	NextEnd   *time.Time `json:"next_end,omitempty"`
+}
+
 func (s *Server) listMaintenance(w http.ResponseWriter, _ *http.Request, _ bridge.Actor) {
-	writeJSON(w, http.StatusOK, map[string]any{"maintenance": s.Bridge.MaintenanceWindows()})
+	now := time.Now()
+	out := []maintenanceView{}
+	for _, m := range s.Bridge.MaintenanceWindows() {
+		v := maintenanceView{Maintenance: m, Active: m.ActiveAt(now)}
+		if start, end, ok := m.Occurrence(now); ok {
+			v.NextStart, v.NextEnd = &start, &end
+		}
+		out = append(out, v)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"maintenance": out, "strategies": store.MaintenanceStrategies})
 }
 
 func (s *Server) scheduleMaintenance(w http.ResponseWriter, r *http.Request, who bridge.Actor) {

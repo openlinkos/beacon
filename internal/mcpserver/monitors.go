@@ -54,9 +54,16 @@ type (
 	scheduleIn struct {
 		Monitors    []string `json:"monitors" jsonschema:"the monitors the work touches, by id"`
 		StartsAt    string   `json:"starts_at,omitempty" jsonschema:"when the work begins, RFC 3339 such as 2026-11-03T02:00:00Z, within 90 days; now when left out"`
-		EndsAt      string   `json:"ends_at" jsonschema:"when it ends, RFC 3339; at most 7 days after it begins"`
+		EndsAt      string   `json:"ends_at,omitempty" jsonschema:"when a single window ends, RFC 3339, at most 7 days after it begins; for manual and recurring maintenance, when it stops (a year when left out)"`
 		Title       string   `json:"title" jsonschema:"what is done, for the public status pages"`
 		Description string   `json:"description,omitempty" jsonschema:"more for the public: what people will notice"`
+		Strategy    string   `json:"strategy,omitempty" jsonschema:"once (the default: one window), manual (until end_maintenance), weekly, monthly or cron"`
+		Weekdays    []int    `json:"weekdays,omitempty" jsonschema:"weekly: 0 (Sunday) to 6"`
+		DaysOfMonth []int    `json:"days_of_month,omitempty" jsonschema:"monthly: 1 to 31, or -1 for the last day"`
+		StartTime   string   `json:"start_time,omitempty" jsonschema:"weekly and monthly: HH:MM in the time zone"`
+		Cron        string   `json:"cron,omitempty" jsonschema:"cron: five fields, minute hour day-of-month month day-of-week, such as 0 2 * * 0"`
+		Minutes     int      `json:"minutes,omitempty" jsonschema:"weekly, monthly and cron: how long each occurrence lasts"`
+		TimeZone    string   `json:"timezone,omitempty" jsonschema:"an IANA time zone such as Asia/Shanghai; UTC when left out"`
 	}
 	maintenanceIDIn struct {
 		ID string `json:"id" jsonschema:"the maintenance window's id, as get_monitor or list_monitors shows it"`
@@ -163,8 +170,8 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 
 	registerTool(s, &mcp.Tool{Name: "schedule_maintenance", Title: "Plan maintenance",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(false)},
-		Description: "Plan work on some monitors: the public status pages show it ahead of time and while it lasts, and the monitors are quiet for the window " +
-			"(at most 7 days, starting within 90). It cannot start in the past. Maintenance an agent or a standalone token plans is announced but quiets " +
+		Description: "Plan work on some monitors, once (a window of at most 7 days, starting within 90), until ended (manual), or recurring weekly, monthly or by cron in a time zone: " +
+			"the public status pages show it ahead of time and while it lasts, and the monitors are quiet meanwhile. Maintenance an agent or a standalone token plans is announced but quiets " +
 			"nothing, so people are still paged for what breaks meanwhile."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in scheduleIn) (*mcp.CallToolResult, store.Maintenance, error) {
 			who, err := need(ctx, "maintenance:write")
@@ -179,8 +186,12 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 			if err != nil {
 				return nil, store.Maintenance{}, err
 			}
-			m, err := b.ScheduleMaintenance(ctx, who, bridge.MaintenanceInput{Services: in.Monitors, StartsAt: start, EndsAt: end,
-				Title: in.Title, Description: in.Description})
+			mi := bridge.MaintenanceInput{Services: in.Monitors, StartsAt: start, EndsAt: end, Title: in.Title, Description: in.Description}
+			if in.Strategy != "" && in.Strategy != store.MaintenanceOnce {
+				mi.Schedule = &store.MaintenanceSchedule{Strategy: in.Strategy, Weekdays: in.Weekdays, DaysOfMonth: in.DaysOfMonth,
+					StartTime: in.StartTime, Cron: in.Cron, Minutes: in.Minutes, TimeZone: in.TimeZone}
+			}
+			m, err := b.ScheduleMaintenance(ctx, who, mi)
 			return nil, m, err
 		})
 

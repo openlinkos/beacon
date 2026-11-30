@@ -42,7 +42,7 @@ func newEvaluator(cdb *configdb.Service, st *store.Store, rt *router.Router, log
 // window is announced but quiets nothing.
 func inMaintenance(st *store.Store, id string, at time.Time) bool {
 	for _, w := range st.MaintenanceWindows() {
-		if !w.ByAgent && !w.Cancelled && !at.Before(w.StartsAt) && at.Before(w.End()) && slices.Contains(w.Services, id) {
+		if !w.ByAgent && slices.Contains(w.Services, id) && w.ActiveAt(at) {
 			return true
 		}
 	}
