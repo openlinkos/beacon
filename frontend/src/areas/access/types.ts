@@ -32,6 +32,9 @@ export type Machine = {
 
 export type MachineList = { machines: Machine[]; ssh_config?: string; known_hosts?: string }
 
+// GET /api/v1/ssh: whether the SSH channel is on and whether the pause switch is thrown.
+export type SSHState = { enabled: boolean; paused?: boolean; paused_since?: string; address?: string }
+
 export type MachineDetail = {
   machine: Machine
   ssh_config?: string
