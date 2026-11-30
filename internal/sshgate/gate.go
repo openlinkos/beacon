@@ -716,11 +716,22 @@ func (g *Gate) serveConn(ctx context.Context, nc net.Conn, cfg *ssh.ServerConfig
 		_ = nc.SetDeadline(start.Add(signIn))
 		return ""
 	}
+	refusedAs := "" // the SSH user a key was refused for, for the sign-in log when none is accepted
+	conf.AuthLogCallback = func(cm ssh.ConnMetadata, method string, err error) {
+		if method == "publickey" && err != nil {
+			refusedAs = cm.User()
+		}
+	}
 	sc, chans, reqs, err := ssh.NewServerConn(rc, &conf)
 	release()
 	if err != nil {
 		if failedHandshake(rc, err) {
 			g.fail(addr)
+		}
+		var auth *ssh.ServerAuthError
+		if refusedAs != "" && errors.As(err, &auth) {
+			g.signedIn(store.SignIn{Username: refusedAs, Method: "public_key", Result: store.SignInRefused,
+				Address: remoteIP(nc), Detail: "no key Beacon knows"})
 		}
 		return
 	}
@@ -732,6 +743,7 @@ func (g *Gate) serveConn(ctx context.Context, nc net.Conn, cfg *ssh.ServerConfig
 	}
 	who := Actor{Name: sc.Permissions.Extensions["name"], Via: "ssh", Key: sc.Permissions.Extensions["principal"], Cred: sc.Permissions.Extensions["cred"]}
 	if g.menuTarget(who, sc.User()) {
+		g.signedIn(sshSignIn(sc, remoteIP(nc), "menu", nil))
 		g.serveMenu(ctx, sc, chans, reqs, who)
 		return
 	}
@@ -749,6 +761,7 @@ func (g *Gate) serveConn(ctx context.Context, nc net.Conn, cfg *ssh.ServerConfig
 	if merr != nil {
 		g.refuseAudit(who, machine, merr)
 	}
+	g.signedIn(sshSignIn(sc, remoteIP(nc), sc.User(), merr))
 
 	go func() {
 		for r := range reqs { // global requests: keepalives yes, remote forwarding never for agents (a token's key registers no forward)

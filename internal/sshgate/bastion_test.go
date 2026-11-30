@@ -433,3 +433,44 @@ func TestMenuList(t *testing.T) {
 		t.Errorf("keys: %+v", k)
 	}
 }
+
+// TestSSHSignIns: the sign-in log has every attempt on the SSH channel: a known key's, to a machine or
+// the menu, accepted or refused for the machine, and a key nobody holds, refused.
+func TestSSHSignIns(t *testing.T) {
+	needShell(t)
+	e := setup(t)
+	if _, _, code := e.run(t, "box", "true"); code != 0 {
+		t.Fatal("run")
+	}
+	if _, _, code := e.run(t, "claude-code", "list"); code != 0 {
+		t.Fatal("the menu")
+	}
+	if _, stderr, code := e.run(t, "nope", "true"); code != 1 || !strings.Contains(stderr, "nope") {
+		t.Fatalf("no such machine: %q %d", stderr, code)
+	}
+	if cl, err := e.client(t, "box", signer(t)); err == nil {
+		cl.Close()
+		t.Fatal("a key nobody holds signed in")
+	}
+	var got []store.SignIn
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if got, _, _ = e.st.SignIns(store.SignInFilter{Kind: store.SignInSSH}); len(got) >= 4 {
+			break
+		}
+	}
+	if len(got) != 4 {
+		t.Fatalf("sign-ins: %+v", got)
+	}
+	want := []struct{ user, result, detail string }{ // newest first
+		{"box", store.SignInRefused, "no key Beacon knows"},
+		{"claude-code", store.SignInRefused, "nope: no such machine"},
+		{"claude-code", store.SignInSuccess, "menu"},
+		{"claude-code", store.SignInSuccess, "box"},
+	}
+	for i, w := range want {
+		s := got[i]
+		if s.Username != w.user || s.Result != w.result || s.Detail != w.detail || s.Method != "public_key" || s.Address != "127.0.0.1" {
+			t.Errorf("sign-in %d: %+v, want %+v", i, s, w)
+		}
+	}
+}
