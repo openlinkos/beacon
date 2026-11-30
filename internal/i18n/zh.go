@@ -475,6 +475,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Overview":                             "概览",
 	"Alerts":                               "告警",
 	"Machines":                             "机器",
+	"Manage":                               "管理",
 	"Audit log":                            "审计日志",
 	"Configuration":                        "配置",
 	"The SSH channel":                      "SSH 通道",
