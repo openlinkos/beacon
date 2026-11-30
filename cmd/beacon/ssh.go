@@ -357,7 +357,7 @@ func sshCmd(args []string, stdout, stderr io.Writer) int {
 	case !st.Enabled:
 		fmt.Fprintln(stdout, "the SSH channel is off")
 	case !st.PausedSince.IsZero():
-		fmt.Fprintf(stdout, "agents' access to machines is paused since %s\n", st.PausedSince.Local().Format(time.DateTime))
+		fmt.Fprintf(stdout, "access to machines is paused since %s\n", st.PausedSince.Local().Format(time.DateTime))
 	default:
 		fmt.Fprintf(stdout, "agents reach machines; the channel's host key is %s\n", st.HostKey)
 	}

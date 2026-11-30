@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b9a6c7ea
+sourceHash: sha256-89e91663
 ---
 
 # Claude Code
@@ -72,7 +72,7 @@ Agent 能做什么，由它的预设和你的角色决定，每次请求时重�
 
 用户名告诉 Beacon 要去哪台机器。会话在机器上以 `beacon` 账户运行。`HostKeyAlias beacon` 让 ssh 校验 Beacon 自己的主机密钥，所有机器都是同一把。每台机器固定下来的主机密钥，由 Beacon 自己校验。
 
-通道拒绝连接时，Agent 的 ssh 会打印原因并以 1 退出。比如：`beacon: this agent may not reach the machine edge-2; machines this agent reaches: edge-1`。
+通道拒绝连接时，Agent 的 ssh 会打印原因并以 1 退出。比如：`beacon: you may not reach the machine edge-2; machines you reach: edge-1`。
 
 各种提示及处理方法见[常见问题](../self-hosting/troubleshooting.md#the-agent-cannot-reach-a-machine)。关于通道的更多内容：
 

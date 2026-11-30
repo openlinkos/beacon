@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-a43b4b0d
+sourceHash: sha256-2ae6a41a
 ---
 
 # 停下 Agent，暂停一切
@@ -41,11 +41,11 @@ Beacon 每分钟还会检查一遍期间过期的凭据。所以过了有效期�
 docker exec beacon beacon ssh pause     # 恢复是 ssh resume
 ```
 
-你会看到 `agents' access to machines is paused since …`。`ssh status` 显示当前状态，控制台**Machines**页机器列表上方的开关也一样。
+你会看到 `access to machines is paused since …`。`ssh status` 显示当前状态，控制台**Machines**页机器列表上方的开关也一样。
 
 暂停期间：
 
-- Agent 自己的 ssh 会收到 `beacon: agents' access to machines is paused since …; a person resumes it with beacon ssh resume`；
+- ssh（人的或 Agent 的）会收到 `beacon: access to machines is paused since …; a person resumes it with beacon ssh resume`；
 - MCP 工具和 API 也被同样的话拒绝；
 - 监控不受影响：检测点照常汇报，告警照常到达。
 
