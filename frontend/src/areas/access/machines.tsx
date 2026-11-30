@@ -11,7 +11,7 @@ import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, Menu, Modal, PageHeader, Tag, Tree, copyText, toast, useConfirm } from '../../ui'
 import type { Column, TreeNode } from '../../ui'
 import { enc } from './types'
-import type { MachineAccount, MachineDetail, MachineGroup, MachineList, Machine, Reacher } from './types'
+import type { MachineAccount, MachineDetail, MachineGroup, MachineList, Machine, Reacher, SSHState } from './types'
 
 const ALL = '*'
 const NONE = '-'
@@ -70,6 +70,8 @@ export function MachinesPage({ selected }: { selected?: string }) {
   const [adding, setAdding] = useState(false)
   const [groupForm, setGroupForm] = useState<MachineGroup | 'new' | null>(null)
   const [confirm, confirmDialog] = useConfirm()
+  const channel = useResource<SSHState>('/ssh')
+  const me = useMe()
 
   const machines = list.data?.machines ?? []
   const allGroups = groups.data?.groups ?? []
@@ -157,17 +159,64 @@ export function MachinesPage({ selected }: { selected?: string }) {
     })
   }
 
+  // The pause switch closes what is open on every machine and refuses new sessions; only a person resumes.
+  // The whole console shows it, so the page reloads once it is thrown.
+  const paused = channel.data?.paused ?? me.features.ssh_paused
+  function pause() {
+    confirm({
+      title: t('Pause all SSH access'),
+      consequence: t('Closes every open session and refuses new ones until a person resumes access.'),
+      confirmLabel: t('Pause'),
+      run: async () => {
+        await api.post('/ssh/pause')
+        location.reload()
+      },
+    })
+  }
+  async function resume() {
+    try {
+      await api.post('/ssh/resume')
+      location.reload()
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    }
+  }
+
   return (
     <div className="page-stack">
       <PageHeader
         title={t('Machines')}
         subtitle={t('The machines people and agents reach through the bastion, by group.')}
         actions={writer && (
-          <button type="button" className="button primary" onClick={() => setAdding(true)}>
-            <Icon name="plus" size="xs" /><span>{t('Add machine')}</span>
-          </button>
+          <>
+            {!paused && channel.data?.enabled && (
+              <button type="button" className="button" onClick={pause}>
+                <Icon name="pause" size="xs" /><span>{t('Pause all SSH access')}</span>
+              </button>
+            )}
+            <button type="button" className="button primary" onClick={() => setAdding(true)}>
+              <Icon name="plus" size="xs" /><span>{t('Add machine')}</span>
+            </button>
+          </>
         )}
       />
+      {paused && (
+        <div className="paused-banner" role="status">
+          <Icon name="pause" size="sm" />
+          <div>
+            <strong>{t('SSH access is paused for all machines.')}</strong>
+            <p>
+              {channel.data?.paused_since && <>{t('Paused')} {format.dateTime(channel.data.paused_since)} · </>}
+              {t('Only a person, or beacon ssh resume on the host, resumes SSH access.')}
+            </p>
+          </div>
+          {writer && me.kind === 'person' && (
+            <button type="button" className="button" onClick={() => void resume()}>
+              <Icon name="play" size="xs" /><span>{t('Resume SSH access')}</span>
+            </button>
+          )}
+        </div>
+      )}
       <div className="tree-table">
         <aside className="tree-pane" aria-label={t('Machine groups')}>
           <label className="tree-select">
