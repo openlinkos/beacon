@@ -2,6 +2,7 @@
 // yet used; a row opens a drawer (/people/:name) to change the role, disable, make a reset link, reset
 // two-factor sign-in, sign them out everywhere or remove them. Invitations: POST /invitations, the link
 // shown once. Everything is REST, and the API's error codes say what is wrong.
+import { machineAccessText } from '../../lib/words'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
@@ -16,7 +17,7 @@ import type { SessionRow } from './account'
 
 type User = {
   username: string; display_name: string; role: string; created: string; created_by?: string; last_sign_in?: string
-  disabled: boolean; two_factor: boolean; agents?: string[]; machine_summary?: string
+  disabled: boolean; two_factor: boolean; agents?: string[]; machine_summary?: string; machine_access?: string; machines?: string[]
 }
 type Link = { id: string; kind: string; role?: string; note?: string; user?: string; url?: string; created: string; created_by?: string; expires: string }
 type Users = { users: User[]; invitations: Link[]; reset_links: Link[] }
@@ -238,7 +239,7 @@ function PersonDrawer({ user, self, onClose, onChanged, onLink }: {
           <div><dt>{t('Two-factor sign-in')}</dt><dd>{user.two_factor ? t('On') : t('Off')}</dd></div>
           <div><dt>{t('Last sign-in')}</dt><dd>{user.last_sign_in ? format.dateTime(user.last_sign_in) : t('Never')}</dd></div>
           <div><dt>{t('Joined')}</dt><dd>{format.date(user.created)}{user.created_by && user.created_by !== 'setup' ? ' · ' + t('invited by {name}', { name: user.created_by }) : ''}</dd></div>
-          <div><dt>{t('Machines')}</dt><dd>{user.machine_summary || '—'}</dd></div>
+          <div><dt>{t('Machines')}</dt><dd>{user.machine_access ? machineAccessText(t, user.machine_access, user.machines) : '—'}</dd></div>
           <div><dt>{t('Agents')}</dt><dd>{user.agents?.length ? user.agents.join(', ') : t('None')}</dd></div>
         </dl>
         <section>

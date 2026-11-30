@@ -131,14 +131,14 @@ docker exec beacon beacon agent add claude-oncall -owner alice -preset oncall \
   -machines edge-1,edge-2 -ssh-key "ssh-ed25519 AAAA… agent@workstation"
 ```
 
-`-machines` names the machines the agent reaches, or says `all`: every machine that is not critical, including machines added later. Without it, the agent reaches none. A critical machine is reached only when named (`-machines all,ca-1`), only an owner or `beacon` on the host names one, and an agent's access to it ends after 30 days unless another end is given (`ca-1@72h`, `ca-1@never`). `beacon agent machines NAME …` changes it later. The same credentials work for the MCP tools and the REST API. A token of its own keeps its keys and machines on the token (`token ssh-key`, `token machines`). [Machine access](../reference/permissions.md#machine-access) has the rules.
+`-machines` gives the agent its own machine access, a rule of its own: the machines it names, or `all`: every machine that is not critical, including machines added later. Without it, the agent reaches none. A critical machine is reached only when named (`-machines all,ca-1`), only an owner or `beacon` on the host names one, and an agent's access to it ends after 30 days unless another end is given (`ca-1@72h`, `ca-1@never`). `beacon agent machines NAME …` changes it later. The same credentials work for the MCP tools and the REST API. A token of its own keeps its keys and machines on the token (`token ssh-key`, `token machines`). [Machine access](../reference/permissions.md#machine-access) has the rules; [access rules](#access-rules) give it more, by group or label, as some accounts or for some actions.
 
 ## Let the agent connect
 
 Either way, with the same credentials:
 
 - **Its own ssh.** `list_machines` returns an `ssh_config` block and a `known_hosts` line. They are for the agent's own `ssh`, `scp`, `sftp` and `rsync`, with `ssh -L` port forwarding. How to put them in place is in [Claude Code](../integrations/claude-code.md#connect-with-your-own-ssh-scp-and-rsync).
-- **Beacon's tools.** `run_command`, `read_file`, `write_file` and `edit_file` take the names and behaviour of an agent's own tools. `list_machines` lists the machines and whether the agent reaches each. Every parameter is in [MCP tools](../reference/mcp.md). Each tool call is a session of its own, recorded like any other.
+- **Beacon's tools.** `run_command`, `read_file`, `write_file` and `edit_file` take the names and behaviour of an agent's own tools. `list_machines` lists the machines and what the agent may do on each, account by account. Every parameter is in [MCP tools](../reference/mcp.md). Each tool call is a session of its own, recorded like any other.
 
 Beacon keeps a session record for commands, shells, transfers, forwarded ports and each tool call. Capture depends on the session type.
 
@@ -159,13 +159,45 @@ A shell's commands and exit statuses are split by the shell-integration marks in
 
 A session without a terminal, such as a tool call or `ssh host command`, sends lines ending in a bare `\n`. The replay shows them as a terminal would, with `\r\n`. The file and the transcript keep what was sent.
 
+## Accounts, groups and access rules {#access-rules}
+
+A machine can accept Beacon's certificates for several **accounts**, each with a note on what it may do there (`deploy`: deploys the site; `beacon`: read only). The first is its default. `beacon machine add … -accounts deploy:deploys` adds them, `beacon machine set NAME -accounts …` changes them, and the setup Beacon prints trusts its certificate authority for those accounts alone. A machine also carries **labels** (`env=prod`) and sits in **machine groups**, a tree (`Production / Databases`); a machine may sit in several.
+
+**Access rules** say who reaches which machines, as which accounts, to do what: `shell`, `exec`, `upload`, `download`, `forward`. A rule names people, groups of people, everyone, agents or tokens, selects machines by name, by group or by label, and may be limited in time. A critical machine is selected only by name. [Access rules](../reference/permissions.md#access-rules) has the details.
+
+```bash
+docker exec beacon beacon machine group add Production
+docker exec beacon beacon machine group put production edge-1 edge-2
+docker exec beacon beacon access add -name "Ops deploy" -subjects group:ops,agent:claude-oncall \
+  -machines group:production -accounts deploy -actions shell,exec,upload,download
+docker exec beacon beacon access reach agent:claude-oncall
+```
+
+An agent reaches only what its own rules and its owner's both allow. `beacon machine who edge-1` lists who reaches a machine; the console's machine page shows the same.
+
+Sign in as an account with `ssh -l deploy@edge-1 -p 17002 beacon.example.com`, or `ssh -p 17002 deploy@edge-1@beacon.example.com`; the machine's name alone signs in as the default account the rules allow. Signing in with your own name instead of a machine's, `ssh -p 17002 alice@beacon.example.com`, opens a **menu** of the machines you may open a shell on: type to search, move with the arrow keys or type a number, press Enter, and choose the account when the rules allow several. The shell is a session like any other; when it ends, the menu is back. Without a terminal (`ssh -p 17002 alice@beacon.example.com list`) it prints the machines and how to reach each.
+
+## Command rules {#command-rules}
+
+**Command rules** are regular expressions (RE2) on the commands run on machines, applied in priority order, lowest first: the first rule that applies decides. `block` refuses the command with the rule's message (`command.blocked` for the tools); `alert` lets it run, marks it and its session high risk and tells the chat; `allow` lets it run, an exception to a rule below it. A rule applies to its subjects (everyone when it names none; a person's rules apply to their agents too) on the machines it selects (every machine, critical ones included, when it selects none).
+
+They are applied exactly to commands: `ssh host command`, `run_command` and jobs. In an interactive shell they are applied, as far as can be told, to each line when it is entered: a blocked line is not entered, and the terminal says why. The channel sees keys, not the line the shell will run, so a line made with tab completion, history, aliases, pasted text or a line editor's moves is checked as typed, and can be missed; with the shell integration Beacon starts bash with, lines are checked at the prompt only, and an alert rule sees the command the shell reports. Treat command rules as a brake against mistakes, not as a boundary: what an account may do on the machine is the boundary.
+
+## Sessions, commands and transfers {#sessions}
+
+Every session can be watched while it runs (the console streams its output, or `GET /api/v1/sessions/{id}/live`) and ended by a person with `machines:write` who may see it, with a reason (`beacon ssh terminate SESSION -reason TEXT`): its record, the audit log and the chat say who and why. A shell's commands are listed with where each starts in the recording, so the replay seeks to them.
+
+Every command run on a machine is a **command record**: time, who (a person, or the person's agent), machine, account, command, exit status and risk, searchable across sessions. Every file moved is a **file transfer**: SFTP operation by operation (each checked against `upload` and `download`), `scp` and `rsync` copies, and the file tools, with direction, path, size and result (`denied` when a rule refused it). Both are kept as long as sessions are.
+
+A **job** runs one command on several machines, or every machine of a group, ten at a time, each a recorded session: the console's batch commands, or `run_command` with `machines`; with `background` it answers at once, and `get_job` returns each machine's output so far or stops it.
+
 ## Pause, or stop one agent
 
 `beacon ssh pause` closes every open session at once, and refuses new ones until `beacon ssh resume`. `ssh status` says which. Anyone with `machines:write` may pause the channel; only a person, or `beacon ssh resume` on the host, resumes it.
 
 To stop one agent rather than all, revoke its credentials or delete it on its page, or run `beacon token revoke NAME`. What it has open on machines closes at once. [Stop an agent, pause everything](stop.md) lists every switch that does the same.
 
-A connection stays bound to the machine as it was when it opened. Removing the machine, adding it again, or changing its account closes what is open on it, and a multiplexed connection opens no new session on the changed machine.
+A connection stays bound to the machine as it was when it opened. Removing the machine, adding it again, or taking away the account it signed in as closes what is open on it, and so does a rule that no longer allows what it does, and a multiplexed connection opens no new session on the changed machine.
 
 ## Machines behind NAT {#machines-behind-nat}
 

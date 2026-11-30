@@ -100,15 +100,29 @@ func usage(w io.Writer) {
   beacon token machines NAME all|a,b|none     all: every machine that is not critical, machines added later
                                               included; a critical machine only when named (name@72h,
                                               name@2026-12-31, name@never; 30 days by default)
-  beacon machine add NAME HOST[:PORT] [-user beacon] [-critical] [-note TEXT] [-replace]
+  beacon machine add NAME HOST[:PORT] [-user beacon] [-accounts a,b:note] [-labels k=v] [-groups g]
+         [-platform linux] [-critical] [-note TEXT] [-replace]
                                               pin a machine's host key; prints what the machine needs
   beacon machine add NAME connector -key KEY|@FILE [-host-key KEY|@FILE] [...]
                                               a machine behind NAT, which connects out with ssh -R
   beacon machine connector NAME -key KEY|@FILE
                                               set or change the key it connects out with
   beacon machine list | machine remove NAME | machine ca
+  beacon machine set NAME [-accounts a,b:note] [-labels k=v,…] [-groups g,…] [-platform P] [-note T] [-critical B]
+  beacon machine who NAME                     who reaches it, as which accounts, through which rules
+  beacon machine group list | add NAME [-parent ID] | remove ID | put ID MACHINE… | take ID MACHINE…
+  beacon access list | access remove ID | access enable ID | access disable ID
+  beacon access add -name N -subjects everyone,user:U,group:G,agent:A,token:T -machines all,NAME,group:ID,label:K=V
+         [-accounts a,b] [-actions shell,exec,upload,download,forward] [-from T] [-until T]
+                                              who reaches which machines, as which accounts, to do what
+  beacon access reach user:NAME|agent:NAME|token:NAME
+                                              what a subject reaches now
+  beacon access commands list | add -name N -pattern RE [-action block|alert|allow] [-priority 100]
+         [-subjects …] [-machines …] [-message TEXT] | remove ID
+                                              command rules: refuse or flag commands, first match decides
   beacon ssh pause | ssh resume | ssh status
                                               stop or allow agents' access to machines
+  beacon ssh terminate SESSION -reason TEXT   end a live session now
   beacon silence create -matchers 'alertname=X,service=Y' -duration 4h -comment TEXT
                                               stop notifying alerts with these labels (or -alert GROUP_ID)
   beacon silence list | silence expire ID
@@ -156,6 +170,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return machine(args[1:], stdout, stderr)
 	case "ssh":
 		return sshCmd(args[1:], stdout, stderr)
+	case "access":
+		return accessCmd(args[1:], stdout, stderr)
 	case "silence":
 		return silenceCmd(args[1:], stdout, stderr)
 	case "vault":
@@ -178,11 +194,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return 2
 }
 
-// migrateMachineAccess makes legacy implicit machine access explicit once and logs each change.
+// migrateMachineAccess makes legacy implicit machine access explicit once, then moves machine access
+// onto access rules once, and logs each change.
 func migrateMachineAccess(st *store.Store, log *slog.Logger) error {
 	moved, err := st.MigrateMachineAccess()
 	for _, c := range moved {
 		log.Warn("machine access made explicit; review whether it should keep reaching these machines", "kind", c.Kind, "name", c.Name, "access", c.Access.String())
+	}
+	if err != nil {
+		return err
+	}
+	rules, err := st.MigrateAccessRules()
+	for _, r := range rules {
+		log.Info("machine access moved onto an access rule", "rule", r.ID, "summary", store.RuleSummary(r))
 	}
 	return err
 }

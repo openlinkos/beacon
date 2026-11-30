@@ -158,8 +158,8 @@ func TestWorkspaceUnifiedDomainAPIs(t *testing.T) {
 	}
 
 	// 1. A write without CSRF must be rejected with 403.
-	if code, _, _ := jsonDo(http.MethodPatch, root+"/machines/web-1", "", `{}`); code != http.StatusForbidden {
-		t.Fatalf("PATCH without CSRF: %d", code)
+	if code, _, _ := jsonDo(http.MethodPost, root+"/config/history/1/revert", "", `{}`); code != http.StatusForbidden {
+		t.Fatalf("a write without CSRF: %d", code)
 	}
 
 	// 2. Language preference cookie switches session & capabilities to Chinese cleanly.
@@ -175,7 +175,7 @@ func TestWorkspaceUnifiedDomainAPIs(t *testing.T) {
 
 	// 3. Overview, Monitors, Members, SSH Keys, Audit & Settings endpoints respond 200.
 	for _, ep := range []string{
-		"/machines", "/sessions", "/changes",
+		"/changes",
 	} {
 		resp := owner.get(root + ep)
 		if resp.code != http.StatusOK {

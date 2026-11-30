@@ -127,6 +127,9 @@ type Filter struct {
 	ExactRelatedObject              string // when Object is set, include this exact object regardless of From and To
 	From, To                        time.Time
 	Limit, Offset                   int
+	Reason                          string   // exactly
+	DetailContains                  string   // a substring of the detail, as typed
+	Objects                         []string // any of these objects (none: any object)
 }
 
 // Options is how a Log is opened.
@@ -585,6 +588,20 @@ func (l *Log) Query(f Filter) ([]Event, int, error) {
 	}
 	if f.OnBehalf != "" {
 		where, args = append(where, "on_behalf = ?"), append(args, f.OnBehalf)
+	}
+	if f.Reason != "" {
+		where, args = append(where, "reason = ?"), append(args, f.Reason)
+	}
+	if len(f.Objects) > 0 {
+		marks := strings.TrimSuffix(strings.Repeat("?,", len(f.Objects)), ",")
+		where = append(where, "object IN ("+marks+")")
+		for _, o := range f.Objects {
+			args = append(args, o)
+		}
+	}
+	if f.DetailContains != "" {
+		esc := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(f.DetailContains)
+		where, args = append(where, `detail LIKE ? ESCAPE '\'`), append(args, "%"+esc+"%")
 	}
 	if f.Action != "" {
 		where, args = append(where, "action = ?"), append(args, f.Action)

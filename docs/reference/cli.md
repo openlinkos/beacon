@@ -24,8 +24,9 @@ docker exec beacon beacon token list
 | `user` | People: [list, invite, disable, enable, role, machines, reset](#beacon-setup-user-agent) |
 | `agent` | Agents of a person: [add, list, machines, remove](#beacon-setup-user-agent) |
 | `token` | Credentials: [create, list, revoke, ssh-key, machines, claim](#beacon-token) |
-| `machine` | Machines: [add, connector, list, remove, ca](#beacon-machine-ssh) |
-| `ssh` | The SSH channel: [pause, resume, status](#beacon-machine-ssh) |
+| `machine` | Machines: [add, set, who, group, connector, list, remove, ca](#beacon-machine-ssh) |
+| `access` | Access rules and command rules: [list, add, remove, enable, disable, reach, commands](#beacon-machine-ssh) |
+| `ssh` | The SSH channel: [pause, resume, status, terminate](#beacon-machine-ssh) |
 | `enroll` | A machine's gateway token: [probe, host or heartbeat](#beacon-enroll-silence-drill) |
 | `silence` | Silences: [create, list, expire](#beacon-enroll-silence-drill) |
 | `vault` | The vault's collections on the host: [import, export, purge](#beacon-vault) |
@@ -93,26 +94,40 @@ Credentials with scopes by name, for machines and for experts. Agents' tokens co
 
 ### beacon machine, ssh
 
-Machines and the SSH channel ([Give agents a machine](../guide/machines.md)). `add` prints what the machine needs on its side.
+Machines, their groups, access and command rules, and the SSH channel ([Give agents a machine](../guide/machines.md)), as `beacon` on the host: it may do all of it, critical machines and rules included. `add` prints what the machine needs on its side.
 
 **`beacon machine`**:
 
 | Subcommand | Flags | What it does |
 | --- | --- | --- |
-| `add` NAME HOST[:PORT] | `-user`, `-critical`, `-note`, `-replace`, `-key`, `-host-key` | Pin a machine's host key and reach it at its address. `-user` is the account on the machine (default `beacon`; the setup it prints trusts Beacon's certificates for that account alone); `-critical` marks it critical, reached only by credentials that name it and by owners; `-note` says what it is; `-replace` pins the host key of a machine that is added already |
+| `add` NAME HOST[:PORT] | `-user`, `-accounts`, `-labels`, `-groups`, `-platform`, `-critical`, `-note`, `-replace`, `-key`, `-host-key` | Pin a machine's host key and reach it at its address. `-user` is the default account on the machine (default `beacon`); `-accounts` more accounts, `name` or `name:note`, comma-separated (the setup it prints trusts Beacon's certificates for those accounts alone); `-labels` `key=value` pairs; `-groups` the machine groups it sits in; `-platform` `linux` or `other`; `-critical` marks it critical, reached only by rules that name it and by owners; `-note` says what it is; `-replace` pins the host key of a machine that is added already |
 | `add` NAME connector | the same | A machine behind NAT, which connects out to Beacon with `ssh -R`; `-key` is the public key it connects with, `-host-key` its host key (learned at its first connection when left out) |
+| `set` NAME | `-accounts`, `-labels`, `-groups`, `-platform`, `-note`, `-critical` | Change a machine's settings: each flag given replaces that setting (`-labels -` and `-groups -` clear them; `-critical true` or `false`) |
+| `who` NAME | | Who reaches the machine: each person, agent and token, as which accounts, to do what, through which rules |
+| `group` | `-parent` | The machine tree: `group list`, `group add NAME [-parent ID]`, `group remove ID`, `group put ID MACHINE…` and `group take ID MACHINE…` |
 | `connector` NAME | `-key` | Set or change the key a connector machine connects out with |
-| `list` | | Every machine: address, account, host key, whether a connector is connected |
+| `list` | | Every machine: address, accounts, groups, host key, whether a connector is connected |
 | `remove` NAME | | Remove a machine |
 | `ca` | | The certificate authority key machines trust (`TrustedUserCAKeys`) |
+
+**`beacon access`** — who reaches which machines, as which accounts, to do what ([Access rules](permissions.md#access-rules)):
+
+| Subcommand | Flags | What it does |
+| --- | --- | --- |
+| `list` | | Every access rule: subjects, machines, accounts, actions, state |
+| `add` | `-name`, `-subjects`, `-machines`, `-accounts`, `-actions`, `-from`, `-until` | A rule. `-subjects` is `everyone`, `user:NAME`, `group:NAME`, `agent:NAME`, `token:NAME`, comma-separated; `-machines` is `all`, machine names, `group:ID`, `label:KEY=VALUE` (a critical machine only by name); `-accounts` the accounts it allows (every one when left out); `-actions` from `shell`, `exec`, `upload`, `download`, `forward` (all by default); `-from` and `-until` RFC 3339 times |
+| `remove` ID, `enable` ID, `disable` ID | | Remove a rule, or switch it on or off |
+| `reach` SUBJECT | | What a subject (`user:NAME`, `agent:NAME`, `token:NAME`) reaches now, machine by machine |
+| `commands` | `-name`, `-pattern`, `-action`, `-priority`, `-subjects`, `-machines`, `-message` | Command rules: `commands list`, `commands add` (a regular expression `-pattern`; `-action` `block`, `alert` or `allow`; `-priority`, lowest first; `-message`, what whoever is refused reads) and `commands remove ID` |
 
 **`beacon ssh`** — the brake on agents' access to machines:
 
 | Subcommand | What it does |
 | --- | --- |
-| `pause` | Stop agents' access to every machine, at once; the brake besides each machine's access |
+| `pause` | Stop agents' access to every machine, at once; the brake besides access and command rules |
 | `resume` | Allow it again |
 | `status` | Whether the channel is on, paused since when, and its host key |
+| `terminate` SESSION `-reason` TEXT | End a live session now; its record, the audit log and the chat say why |
 
 ### beacon enroll, silence, drill
 

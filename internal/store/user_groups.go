@@ -208,6 +208,9 @@ func (s *Store) DeleteUserGroup(name string, record func(UserGroup) []AuditEntry
 		if err := tx.Delete(bucketUserGroups, []byte(name)); err != nil {
 			return err
 		}
+		if err := dropSubject(tx, "group:"+name); err != nil { // its place in access and command rules
+			return err
+		}
 		if record != nil {
 			return s.appendRecords(raw, record(g))
 		}

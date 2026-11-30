@@ -117,7 +117,7 @@ func TestLockAPIMachineUpdate(t *testing.T) {
 			t.Errorf("%s by a token: %d %v", body, code, out)
 		}
 	}
-	if m, _ := e.Store.Machine("edge-1"); m != before {
+	if m, _ := e.Store.Machine("edge-1"); !store.MachineEqual(m, before) {
 		t.Fatalf("a refused update changed the machine: %+v", m)
 	}
 	code, out := c.do("PATCH", "/api/v1/machines/edge-1", op, `{"note": "the relay, moved"}`)

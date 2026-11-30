@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-07a341ef
+sourceHash: sha256-5fb7f79d
 ---
 
 # MCP 工具
@@ -13,13 +13,14 @@ Agent 可以是 Claude Code、Codex，或者任何支持 HTTP 上 MCP 的客户�
 - 读取和修改 Beacon 监控的内容；
 - 在机器上执行命令、改文件；
 - 安排维护；
+- 在多台机器上或在后台执行命令，并跟进它；
 - 使用授予它的团队凭据。
 
 管理类操作（成员、Agent、令牌、SSH 密钥、设置、分享链接、审计日志和登录日志）不在这里：由成员在控制台、[REST API](api.md) 和命令行上完成。
 
 server 在 17001 端口的 `/mcp`（参考部署里是 `https://status.example.com/mcp`）。它用 streamable HTTP，无状态。凭据和作用域与 [REST API](api.md) 相同，每个工具调用的都是对应 REST 接口的同一个方法。
 
-机器工具沿用 Agent 自带工具的名字和行为（执行命令、读文件、写文件、改文件）。结果是结构化的，不夹终端控制字符。长输出会截断，并说明怎么取全文。每次写操作和每次会话都连同调用者的名字记录下来（Agent 记为 `alice / claude-code`，其他令牌记为令牌自己的名字），并回显到告警群。
+机器工具沿用 Agent 自带工具的名字和行为（执行命令、读文件、写文件、改文件、搜索、后台作业）。结果是结构化的，不夹终端控制字符。长输出会截断，并说明怎么取全文。每次写操作和每次会话都连同调用者的名字记录下来（Agent 记为 `alice / claude-code`，其他令牌记为令牌自己的名字），并回显到告警群。
 
 ## 接入 {#connecting}
 
@@ -107,28 +108,23 @@ Beacon 检测的内容（[检测一个服务](../guide/monitoring.md)），以�
 
 ## 机器 {#machines}
 
+你在一台机器上能做什么，取决于访问规则给你的权限：它的账号，以及以每个账号能做的动作 `shell`、`exec`、`upload`、`download` 和 `forward`（[访问规则](permissions.md#access-rules)）。`list_machines` 对每台机器写明这些（`access`）。命令规则可能拒绝一条命令（`command.blocked`）或把它标记为高危。管理（机器分组、访问规则和命令规则、历史、连接器密钥、SSH 密钥、暂停开关）在控制台、[REST API](api.md#machines-and-sessions) 和命令行里做。
+
 | 工具 | 作用域 | 做什么 |
 | --- | --- | --- |
-| `list_machines` | `status:read` 或 `machines:ssh` | 机器列表、你能否到达每台机器，以及给 Agent 自己的 ssh、scp 和 rsync 用的一段 `ssh_config` 和一行 `known_hosts` |
-| `get_ssh_status` | `status:read` 或 `machines:ssh` | SSH 通道状态（是否暂停及暂停时间）、通道主机密钥以及机器信任的 CA 公钥 |
-| `check_machine_ssh` | `machines:ssh` | 检查有权访问的已登记机器 `machine` 的连接路径、固定主机密钥和证书验证，返回观察结果与审计 ID |
-| `run_command` | `machines:ssh` | 在机器上执行一条 shell 命令（`machine`、`command`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600），以机器上的用户身份、不分配终端：退出码、stdout 和 stderr 都是纯文本。某一路输出超过 30,000 字符时，保留开头和结尾，中间用一行说明截掉了多少；`get_session` 能取到全部 |
+| `list_machines` | `status:read` 或 `machines:ssh` | 机器列表，带账号、分组和标签、你在每台机器上能做什么（`access`），以及给 Agent 自己的 ssh、scp 和 rsync 用的一段 `ssh_config` 和一行 `known_hosts`。可按 `group`、`label`（`KEY` 或 `KEY=VALUE`）和 `query` 筛选 |
+| `run_command` | `machines:ssh` | 在机器上执行一条 shell 命令（`machine`、`command`、`account`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600），不分配终端：退出码、stdout 和 stderr 都是纯文本。某一路输出超过 30,000 字符时，保留开头和结尾，中间用一行说明截掉了多少；`get_session` 能取到保留的全部。给出 `machines` 或 `groups` 时在每台机器上执行，每次 10 台，返回一个作业（`job`、`state`、`results`）；给出 `background` 时立即返回作业，由 `get_job` 跟进 |
+| `get_job` | `sessions:read` 或 `machines:ssh` | 一个作业（`id`）：它的状态，以及每台机器的状态、退出码和目前为止的输出（最近 64 KiB）。`wait` 最多等 60 秒让它结束；`stop` 停止它 |
 | `search_files` | `machines:ssh` | 在一台已登记的 `machine` 上，从明确指定的绝对路径 `directory` 搜索字面文本 `query`，区分大小写，`limit` 可选。返回路径、行号、摘录和会话 ID |
 | `read_file` | `machines:ssh` | 文本文件的若干行（`machine`、`path`、`offset`、`limit`：默认 2000 行，最多 10,000 行），每行是行号、一个制表符和这一行内容，和 `cat -n` 一样；超过 2000 字符的行会截断。结果里写明文件共有多少行、后面还有没有 |
 | `write_file` | `machines:ssh` | 写入整个文件（`machine`、`path`、最多 1 MiB 的 `content`），需要时创建目录；已有的文件保持原来的属主和权限 |
 | `edit_file` | `machines:ssh` | 替换文本文件里一段完全一致的文本（`machine`、`path`、`old_string`、`new_string`、`replace_all`）。没设 `replace_all` 时，`old_string` 必须只出现一次；期间文件变过则拒绝，不会覆盖 |
-| `list_sessions` | `status:read` 或 `machines:ssh` | 通过 SSH 通道和工具产生的会话，新的在前（`machine`、`agent`、`limit`，默认 50）。Beacon 先按凭据的机器范围筛选，再应用条数限制。仅有 `status:read` 权限时返回会话元数据 |
-| `get_session` | `sessions:read` 或 `machines:ssh` | 查询可见会话（`id`），包括已保留的命令输出、可用的交互命令与退出状态或会话元数据。`page` 字段指向控制台登录入口 |
-| `add_machine` | `machines:write` | 添加一台机器并固定它的主机密钥（`name`、`address`、`user`、`critical`、`note`、`replace`）；NAT 后面的机器用 `address: connector`，带上 `connector_key`，可选 `host_key`。结果说明机器上需要做什么。这一个和其他修改机器的工具都需要能访问全部机器；核心机器或 `critical` 标记需要 owner，`user` 需要人（[修改机器](permissions.md#changing-machines)） |
-| `update_machine` | `machines:write` | 修改机器的备注、是否核心和账户（`name`，以及可选的 `note`、`critical`、`user`）。不填的字段保持原样。可选的 `if_version` 防止覆盖较新的设置。主机密钥和地址不变 |
-| `machine_history` | `status:read` 或 `machines:ssh` | 读取 `name` 的设置历史。用 `before`（不含该版本）和 `limit` 翻页 |
-| `restore_machine` | `machines:write` | 恢复 `name` 的早期设置 `version`，并提供当前 `if_version`。将账户、核心机器标记和备注复制到新版本 |
-| `set_machine_connector` | `machines:write` | 设置或更换 NAT 后面的机器连出来用的密钥（`name`、`key`）；用旧密钥建立的连接会被关掉 |
+| `list_sessions` | `status:read` 或 `machines:ssh` | 通过 SSH 通道和工具产生的会话，新的在前（`machine`、`agent`、`state` 为 live 或 ended、`limit`，默认 50）。Beacon 先按凭据的机器范围筛选，再应用条数限制。仅有 `status:read` 权限时返回会话元数据 |
+| `get_session` | `sessions:read` 或 `machines:ssh` | 查询可见会话（`id`），包括已保留的命令输出、可用的交互命令与退出状态及其在录像中的 `offset`，或会话元数据。`page` 字段指向控制台登录入口 |
+| `save_machine` | `machines:write` | 添加一台机器（`name`、`address`，可选 `user`、`accounts`、`platform`、`labels`、`groups`、`critical`、`note`、`replace`；NAT 后面的机器用 `address: connector`，带上 `connector_key`，可选 `host_key`）并固定它的主机密钥：结果里的 `setup` 说明机器上需要做什么。不给 `address` 时修改已有的机器；不填的字段保持原样，`if_version` 防止覆盖较新的设置。修改机器都需要能访问全部机器；核心机器或 `critical` 标记需要 owner，`beacon` 以外的账号需要人（[修改机器](permissions.md#changing-machines)） |
 | `remove_machine` | `machines:write` | 移除一台机器（`name`）；它的会话记录保留 |
-| `pause_ssh` | `machines:write` | 立刻停止所有 Agent 上机器：关掉打开的会话，在 `resume_ssh` 之前拒绝新会话 |
-| `resume_ssh` | `machines:write` | 让 Agent 重新能上机器。只有人，或主机上的 `beacon ssh resume`，才能恢复：Agent 或令牌会被拒绝 |
 
-`check_machine_ssh` 不会打开远程会话。仅 `status: ready` 表示主机密钥匹配且机器接受了 Beacon 的证书。[API 的机器一节](api.md#machines-and-sessions)说明了这些检查结果。首次设置 Agent 时，检查后用 `run_command` 执行 `hostname`，确认命令执行成功并查看该会话。
+首次设置 Agent 时，用 `run_command` 执行 `hostname`，确认命令执行成功并查看该会话。
 
 调用方拥有 `sessions:read` 或 `machines:ssh` 时，`get_alert` 里的告警证据和时间线才包含命令正文和需登录的会话页面链接。只有 `status:read` 的调用方仍可在这些位置读取权限范围内的会话元数据。
 

@@ -50,6 +50,17 @@ func (s *Server) gateError(w http.ResponseWriter, err error) {
 		{sshgate.ErrNoSession, http.StatusNotFound, "session.not_found"},
 		{sshgate.ErrRecordingUnavailable, http.StatusNotFound, "session.recording_unavailable"},
 		{sshgate.ErrBadInput, http.StatusBadRequest, "bad_input"},
+		{sshgate.ErrDenied, http.StatusForbidden, "access.denied"},
+		{sshgate.ErrBlocked, http.StatusForbidden, "command.blocked"},
+		{sshgate.ErrNoRule, http.StatusNotFound, "rule.not_found"},
+		{sshgate.ErrRuleChanged, http.StatusConflict, "rule.changed"},
+		{sshgate.ErrDirectRule, http.StatusConflict, "rule.direct"},
+		{sshgate.ErrNoGroup, http.StatusNotFound, "group.not_found"},
+		{sshgate.ErrNoSubject, http.StatusNotFound, "subject.not_found"},
+		{sshgate.ErrNotLive, http.StatusConflict, "session.not_live"},
+		{sshgate.ErrTerminateForbidden, http.StatusForbidden, "session.terminate_forbidden"},
+		{sshgate.ErrTerminated, http.StatusConflict, "session.terminated"},
+		{sshgate.ErrNoJob, http.StatusNotFound, "job.not_found"},
 		{sshgate.ErrDisconnected, http.StatusBadGateway, "machine.disconnected"},
 		{store.ErrUnrecorded, http.StatusServiceUnavailable, "audit.not_recorded"},
 	} {
@@ -99,15 +110,6 @@ func (s *Server) sshPause(paused bool) handler {
 		}
 		s.sshState(w, r, who)
 	}
-}
-
-func (s *Server) listMachines(w http.ResponseWriter, _ *http.Request, who bridge.Actor) {
-	l, err := s.SSH.List(gateActor(who), s.sshAddr())
-	if err != nil {
-		s.gateError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, l)
 }
 
 func (s *Server) checkMachineSSH(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
@@ -292,34 +294,6 @@ func (s *Server) editFile(w http.ResponseWriter, r *http.Request, who bridge.Act
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
-}
-
-func (s *Server) listSessions(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	q := r.URL.Query()
-	limit := 50
-	if v := q.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 1000 {
-			writeError(w, http.StatusBadRequest, "bad_input", "limit is 1 to 1000")
-			return
-		}
-		limit = n
-	}
-	ss, err := s.SSH.SessionsFor(p, sshgate.SessionFilter{Machine: q.Get("machine"), Agent: q.Get("agent"), Limit: limit})
-	if err != nil {
-		s.gateError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"sessions": ss})
-}
-
-func (s *Server) getSession(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	t, err := s.SSH.SessionDetailFor(r.Context(), p, r.PathValue("id"))
-	if err != nil {
-		s.gateError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, t)
 }
 
 func (s *Server) getRecording(w http.ResponseWriter, r *http.Request, p store.Principal) {

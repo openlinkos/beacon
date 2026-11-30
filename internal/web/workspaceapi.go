@@ -2,7 +2,6 @@ package web
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -11,7 +10,6 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/api"
-	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/i18n"
 )
 
@@ -25,26 +23,8 @@ func (s *Server) registerWorkspaceAPI(at func(method, path string, h http.Handle
 	at("GET", root+"/capabilities", s.workspace("", (*Server).workspaceCapabilities))
 	at("GET", root+"/jump", s.workspace("", (*Server).workspaceJump))
 
-	// Machines, Browser SSH Terminal, Sessions & SSH Keys
-	at("GET", root+"/machines", s.workspace("status:read|machines:ssh", (*Server).workspaceMachines))
-	at("POST", root+"/machines", s.workspace("machines:write", (*Server).workspaceAddMachine))
-	at("GET", root+"/machines/{name}", s.workspace("status:read|machines:ssh", (*Server).workspaceMachineDetail))
-	at("PATCH", root+"/machines/{name}", s.workspace("machines:write", (*Server).workspaceUpdateMachine))
-	at("POST", root+"/machines/{name}/replace-key", s.workspace("machines:write", (*Server).workspaceReplaceMachineKey))
-	at("PUT", root+"/machines/{name}/connector", s.workspace("machines:write", (*Server).workspaceSetMachineConnector))
-	at("POST", root+"/machines/{name}/check", s.workspace("machines:ssh", (*Server).workspaceCheckMachineSSH))
-	at("POST", root+"/machines/{name}/restore", s.workspace("machines:write", (*Server).workspaceRestoreMachine))
-	at("DELETE", root+"/machines/{name}", s.workspace("machines:write", (*Server).workspaceRemoveMachine))
+	// The browser terminal (its WebSocket); machines, sessions and SSH keys are the REST API's
 	at("GET", root+"/machines/{name}/terminal", s.workspaceTerminal)
-	at("POST", root+"/ssh/pause", s.workspace("machines:write", s.workspaceSSHPause(true)))
-	at("POST", root+"/ssh/resume", s.workspace("machines:write", s.workspaceSSHPause(false)))
-	at("GET", root+"/sessions", s.workspace("status:read|machines:ssh", (*Server).workspaceSessions))
-	at("GET", root+"/sessions/{id}", s.workspace("sessions:read|machines:ssh", (*Server).workspaceSessionDetail))
-	at("POST", root+"/sessions/{id}/share-links", s.workspace(bridge.ShareScope, s.workspaceShareLinkCreate("session")))
-	at("DELETE", root+"/sessions/{id}/share-links", s.workspace(bridge.ShareScope, s.workspaceShareLinkRevoke("session")))
-
-	// People, agents, tokens and one's own account
-	at("POST", root+"/enrolments", s.workspace("machines:write", (*Server).workspaceEnrollNode))
 
 	// Change events and configuration versions
 	at("GET", root+"/changes", s.workspace("status:read", (*Server).workspaceChanges))
@@ -357,60 +337,4 @@ func (s *Server) areaName(domain string) string {
 		return s.t("Vault")
 	}
 	return domain
-}
-
-func (s *Server) workspaceShareLinkCreate(kind string) func(*Server, http.ResponseWriter, *http.Request, *viewer) {
-	return func(s *Server, w http.ResponseWriter, r *http.Request, v *viewer) {
-		if !v.owner() || !v.person() {
-			workspaceError(w, http.StatusForbidden, "auth.forbidden", "owner sign-in required")
-			return
-		}
-		shared, err := s.Bridge.CreateShareLink(r.Context(), v.actor(), kind, r.PathValue("id"))
-		if err != nil {
-			s.workspaceOperationError(w, err)
-			return
-		}
-		workspaceJSON(w, http.StatusCreated, shared)
-	}
-}
-
-func (s *Server) workspaceShareLinkRevoke(kind string) func(*Server, http.ResponseWriter, *http.Request, *viewer) {
-	return func(s *Server, w http.ResponseWriter, r *http.Request, v *viewer) {
-		if !v.owner() || !v.person() {
-			workspaceError(w, http.StatusForbidden, "auth.forbidden", "owner sign-in required")
-			return
-		}
-		err := s.Bridge.RevokeShareLinks(r.Context(), v.actor(), kind, r.PathValue("id"))
-		s.workspaceOperationResult(w, err)
-	}
-}
-
-func (s *Server) workspaceOperationResult(w http.ResponseWriter, err error) {
-	if err == nil {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	s.workspaceOperationError(w, err)
-}
-
-func (s *Server) workspaceOperationError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, bridge.ErrNotFound):
-		workspaceError(w, http.StatusNotFound, "not_found", "incident not found")
-	case errors.Is(err, bridge.ErrAckChanged), errors.Is(err, bridge.ErrEpisodeChanged), errors.Is(err, bridge.ErrNotFiring):
-		workspaceError(w, http.StatusConflict, problemCode(err), "incident state changed")
-	case errors.Is(err, bridge.ErrBadInput), errors.Is(err, bridge.ErrProbeNotFound):
-		workspaceError(w, http.StatusBadRequest, "bad_input", err.Error())
-	case errors.Is(err, bridge.ErrForbidden):
-		workspaceError(w, http.StatusForbidden, "auth.forbidden", err.Error())
-	case errors.Is(err, bridge.ErrProbeUnavailable), errors.Is(err, bridge.ErrProbeBusy), errors.Is(err, bridge.ErrProbeNotRecorded):
-		workspaceError(w, http.StatusServiceUnavailable, "probe_unavailable", "the check could not be completed and recorded")
-	case errors.Is(err, bridge.ErrShareDisabled):
-		workspaceError(w, http.StatusServiceUnavailable, "share.unavailable", err.Error())
-	case errors.Is(err, bridge.ErrShareNotFound):
-		workspaceError(w, http.StatusNotFound, "share.not_found", err.Error())
-	default:
-		s.log().Error("workspace operation failed", "err", err)
-		workspaceError(w, http.StatusInternalServerError, "failed", "the requested operation failed")
-	}
 }

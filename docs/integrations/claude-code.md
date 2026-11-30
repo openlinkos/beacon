@@ -68,7 +68,7 @@ What the agent may do follows from its preset and your role, read afresh on ever
 
 The user name tells Beacon which machine. On the machine, the session runs as `beacon`. `HostKeyAlias beacon` makes ssh check Beacon's own host key, the same for every machine. Beacon checks each machine's pinned key itself.
 
-When the channel refuses, the agent's ssh prints why and exits with 1. For example: `beacon: this agent may not reach the machine edge-2; machines this agent reaches: edge-1`.
+When the channel refuses, the agent's ssh prints why and exits with 1. For example: `beacon: you may not reach the machine edge-2; machines you reach: edge-1`.
 
 [Troubleshooting](../self-hosting/troubleshooting.md#the-agent-cannot-reach-a-machine) lists the messages and what to do about each. More about the channel:
 

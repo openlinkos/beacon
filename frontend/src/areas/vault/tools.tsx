@@ -5,7 +5,7 @@ import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
-import { href } from '../../lib/router'
+import { href, Link, useLocation, workspacePath } from '../../lib/router'
 import { useMe } from '../../lib/session'
 import { EmptyState, Field, PageHeader, StatCard, copyText, toast } from '../../ui'
 import { PasswordOptionsForm } from './editor'
@@ -13,6 +13,23 @@ import { defaultPasswordOptions, downloadText, generatePassword, may, strengthOf
 import type { Collection, PasswordOptions } from './shared'
 
 // ---- generator
+
+// ToolsNav moves between the vault's tools, which share one place in the sidebar as Bitwarden's do.
+function ToolsNav() {
+  const { t } = useI18n()
+  useLocation() // render again when the address changes
+  const path = workspacePath(location.pathname)
+  const tools = [
+    { path: '/vault/tools/generator', label: t('Generator') },
+    { path: '/vault/tools/import', label: t('Import') },
+    { path: '/vault/tools/export', label: t('Export') },
+  ]
+  return (
+    <nav className="segmented-tabs" aria-label={t('Tools')}>
+      {tools.map(x => <Link key={x.path} href={href(x.path)} aria-current={path === x.path ? 'page' : undefined}>{x.label}</Link>)}
+    </nav>
+  )
+}
 
 export function GeneratorPage() {
   const { t } = useI18n()
@@ -47,6 +64,7 @@ export function GeneratorPage() {
   return (
     <div className="page-stack vault-narrow">
       <PageHeader title={t('Generator')} subtitle={t('Passwords are made in your browser; passphrases come from the EFF word list on the server. Neither is kept.')} />
+      <ToolsNav />
       <section className="panel panel-pad vault-generator">
         <div className="vault-type-switch" role="radiogroup" aria-label={t('Kind')}>
           {(['password', 'passphrase'] as const).map(k => (
@@ -151,6 +169,7 @@ export function ImportPage() {
   return (
     <div className="page-stack vault-narrow">
       <PageHeader title={t('Import')} subtitle={t('Bring items from another password manager. You see what the file holds before anything is added.')} />
+      <ToolsNav />
       <form className="panel panel-pad ws-form" onSubmit={e => void run(e, false)}>
         <div className="form-row">
           <Field label={t('From')} htmlFor="imp-format">
@@ -244,6 +263,7 @@ export function ExportPage() {
   return (
     <div className="page-stack vault-narrow">
       <PageHeader title={t('Export')} subtitle={t('Download your vault, or a collection you manage, in Bitwarden\'s format. Exports are recorded.')} />
+      <ToolsNav />
       <form className="panel panel-pad ws-form" onSubmit={run}>
         <div className="form-row">
           <Field label={t('What')} htmlFor="exp-scope">

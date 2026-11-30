@@ -81,7 +81,10 @@ function themeFor(mode: 'light' | 'dark'): ITheme {
 
 type Server = { type?: string; sessionId?: string; user?: string; error?: string; code?: string; message?: string }
 
-export default function XTermView({ machine, csrf, account, fontSize = 13, connectKey = 0, label, failedText, onEvent, onHandle }: TerminalProps) {
+// A monospace stack with CJK monospace fallbacks, so that Chinese cells keep their width.
+const cjkMono = '"Sarasa Mono SC", "Noto Sans Mono CJK SC", "Source Han Mono SC", "PingFang SC", "Microsoft YaHei UI", monospace'
+
+export default function XTermView({ machine, watch, csrf, account, fontSize = 13, connectKey = 0, label, failedText, onEvent, onHandle }: TerminalProps) {
   const host = useRef<HTMLDivElement>(null)
   const term = useRef<XTerm | null>(null)
   const fit = useRef<FitAddon | null>(null)
@@ -97,7 +100,7 @@ export default function XTermView({ machine, csrf, account, fontSize = 13, conne
     allowStyleAttributes()
     const css = getComputedStyle(document.documentElement)
     const t = new XTerm({
-      fontFamily: css.getPropertyValue('--font-mono').trim() || 'monospace',
+      fontFamily: (css.getPropertyValue('--font-mono').trim() || 'monospace') + ', ' + cjkMono,
       fontSize,
       cursorBlink: true,
       scrollback: 5000,
@@ -126,6 +129,7 @@ export default function XTermView({ machine, csrf, account, fontSize = 13, conne
       if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'resize', cols, rows }))
     })
     const observer = new ResizeObserver(() => {
+      if (watch) return // a watched session keeps its own size
       try {
         fitAddon.fit()
       } catch {
@@ -168,10 +172,56 @@ export default function XTermView({ machine, csrf, account, fontSize = 13, conne
     }
   }, [fontSize])
 
+  // Watching a live session: its output as it comes, at its size; nothing typed goes anywhere.
+  useEffect(() => {
+    const t = term.current
+    if (!t || !watch) return
+    t.reset()
+    t.options.disableStdin = true
+    const report = events.current ?? (() => undefined)
+    report({ status: 'connecting' })
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const ws = new WebSocket(`${proto}//${location.host}/api/v1/sessions/${encodeURIComponent(watch)}/live`)
+    let opened = false
+    let ended = false
+    ws.onopen = () => { opened = true }
+    ws.onmessage = event => {
+      let msg: { type?: string; data?: string; cols?: number; rows?: number }
+      try {
+        msg = JSON.parse(String(event.data))
+      } catch {
+        return
+      }
+      if (msg.type === 'header') {
+        if (msg.cols && msg.rows) t.resize(msg.cols, msg.rows)
+        report({ status: 'connected', sessionId: watch })
+      } else if (msg.type === 'o' && msg.data) {
+        t.write(msg.data)
+      } else if (msg.type === 'r' && msg.data) {
+        const [c, r] = msg.data.split('x').map(Number)
+        if (c && r) t.resize(c, r)
+      } else if (msg.type === 'end') {
+        ended = true
+        report({ status: 'closed', sessionId: watch })
+      }
+    }
+    ws.onerror = () => {
+      if (!opened) report({ status: 'error', error: { text: failedText } })
+    }
+    ws.onclose = () => {
+      if (opened && !ended) report({ status: 'closed', sessionId: watch })
+    }
+    return () => {
+      ws.onclose = null
+      ws.onerror = null
+      ws.close()
+    }
+  }, [watch, connectKey, failedText])
+
   // One connection per machine, account and connectKey.
   useEffect(() => {
     const t = term.current
-    if (!t) return
+    if (!t || watch) return
     try {
       fit.current?.fit()
     } catch {
@@ -207,7 +257,6 @@ export default function XTermView({ machine, csrf, account, fontSize = 13, conne
         t.focus()
       } else if (msg.type === 'error') {
         failed = true
-        t.write(`\r\n\x1b[31m${msg.message || failedText}\x1b[0m\r\n`)
         report({ status: 'error', sessionId: session, error: { text: msg.message || failedText, code: msg.code, technical: msg.error } })
       } else if (msg.type === 'exit') {
         report({ status: 'closed', sessionId: session })
@@ -217,7 +266,6 @@ export default function XTermView({ machine, csrf, account, fontSize = 13, conne
       // Refused before it opened (signed out, or no permission): say so rather than show a blank screen.
       if (!opened && !failed) {
         failed = true
-        t.write(`\x1b[31m${failedText}\x1b[0m\r\n`)
         report({ status: 'error', error: { text: failedText } })
       }
     }
@@ -230,7 +278,7 @@ export default function XTermView({ machine, csrf, account, fontSize = 13, conne
       ws.close()
       if (socket.current === ws) socket.current = null
     }
-  }, [machine, csrf, account, connectKey, failedText])
+  }, [machine, watch, csrf, account, connectKey, failedText])
 
   return <div className="terminal" ref={host} />
 }

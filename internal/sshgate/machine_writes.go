@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"golang.org/x/crypto/ssh"
@@ -81,8 +82,8 @@ func cli(who Actor) bool { return who.Key == "" && who.Via == "cli" }
 // machineChange is what a write does to a machine, for mayChange.
 type machineChange struct {
 	critical bool // the machine is critical before or after: the mark is set or cleared, or it is critical
-	user     bool // the account changes, or a new machine is to be reached as root
-	newUser  string
+	user     bool // the accounts change, or a new machine is to be reached as another account than beacon
+	root     bool // root is among the accounts it is to have, and was not
 }
 
 // mayChange reports whether who may make the change: nil for the command line, ErrForbidden with the
@@ -108,7 +109,7 @@ func (g *Gate) mayChange(who Actor, c machineChange) error {
 	if c.critical && !p.Owner() {
 		return fmt.Errorf("%w: only an owner, or beacon machine on the host, marks a machine critical or changes a critical one", ErrForbidden)
 	}
-	if c.user && c.newUser == rootUser {
+	if c.root {
 		return fmt.Errorf("%w: only beacon machine on the host has Beacon sign in to a machine as root", ErrForbidden)
 	}
 	if c.user && !p.Person() {
@@ -120,8 +121,11 @@ func (g *Gate) mayChange(who Actor, c machineChange) error {
 // mayRegister checks a new machine, or one registered again in place of old (exists): a new machine's
 // account other than beacon is a change of account, as is another account for one registered again.
 func (g *Gate) mayRegister(who Actor, in MachineInput, old store.Machine, exists bool) error {
+	names := in.accountNames()
+	other := slices.ContainsFunc(names, func(a string) bool { return a != defaultUser })
 	return g.mayChange(who, machineChange{critical: in.Critical || exists && old.Critical,
-		user: !exists && in.User != defaultUser || exists && old.User != in.User, newUser: in.User})
+		user: !exists && other || exists && !slices.Equal(old.AccountNames(), names),
+		root: slices.Contains(names, rootUser) && (!exists || !old.HasAccount(rootUser))})
 }
 
 // mayGiveHostKey checks a host key given for a connector machine: anything but Ed25519 takes a person or
@@ -153,7 +157,9 @@ func registrationError(name string, err error) error {
 
 // mayEdit checks a change of a machine's settings from before to after.
 func (g *Gate) mayEdit(who Actor, before, after store.Machine) error {
-	return g.mayChange(who, machineChange{critical: before.Critical || after.Critical, user: before.User != after.User, newUser: after.User})
+	return g.mayChange(who, machineChange{critical: before.Critical || after.Critical,
+		user: !slices.Equal(before.AccountNames(), after.AccountNames()),
+		root: after.HasAccount(rootUser) && !before.HasAccount(rootUser)})
 }
 
 // TidyMachineAccess forgets the named machines whose access ended, on every credential and account, each

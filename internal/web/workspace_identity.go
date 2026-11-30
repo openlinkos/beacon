@@ -1,13 +1,5 @@
 package web
 
-import (
-	"errors"
-	"net/http"
-
-	"github.com/openlinkos/beacon/internal/bridge"
-	"github.com/openlinkos/beacon/internal/store"
-)
-
 // The access pages, one kind of thing each: people (each with a page of their own, and the invitations
 // and reset links not used yet), agents (each with its tokens, OAuth sign-ins and SSH keys), tokens of
 // their own (service tokens, and tokens no agent holds; never an agent's, never a probe's, host's or
@@ -53,32 +45,4 @@ func (s *Server) scopeWord(scope string) string {
 // docs. Both sign in through the browser on first use.
 func mcpCommands(mcpURL string) (claude, codex string) {
 	return "claude mcp add --transport http --scope user beacon " + mcpURL, "codex mcp add beacon --url " + mcpURL
-}
-
-func (s *Server) workspaceEnrollNode(w http.ResponseWriter, r *http.Request, v *viewer) {
-	var in struct {
-		Kind    string `json:"kind"`
-		Subject string `json:"subject"`
-		Rotate  bool   `json:"rotate"`
-	}
-	if !readWorkspaceJSON(w, r, &in) {
-		return
-	}
-	out, err := s.Bridge.EnrollNode(r.Context(), v.actor(), in.Kind, in.Subject, in.Rotate)
-	switch {
-	case err == nil:
-		workspaceJSON(w, http.StatusCreated, map[string]any{
-			"name":    out.Token.Name,
-			"token":   out.Secret,
-			"kind":    in.Kind,
-			"subject": in.Subject,
-			"expires": s.clock(out.Token.Expires),
-		})
-	case errors.Is(err, store.ErrExists):
-		workspaceError(w, http.StatusConflict, "enroll.exists", err.Error())
-	case errors.Is(err, bridge.ErrForbidden):
-		workspaceError(w, http.StatusForbidden, "auth.forbidden", err.Error())
-	default:
-		workspaceError(w, http.StatusBadRequest, "bad_input", err.Error())
-	}
 }
