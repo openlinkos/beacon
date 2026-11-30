@@ -1,31 +1,102 @@
 # Monitor a service
 
-By the end of this page, a service of yours is checked from every probe location you run, and each failure carries its reason.
+By the end of this page, a service of yours is checked from every probe location you choose, Beacon judges whether it is down, and each failure carries its reason.
 
-What Beacon watches lives in its database as versions. Every change is checked before it takes effect, takes effect at once (no probe to redeploy) and can be reverted. Jobs that must report in and things that expire are on the next page: [Heartbeats and expiring resources](heartbeats.md).
+A monitor is the one thing you add and edit: what to check, how often, from where, when it counts as down and who hears of it. Monitors live in Beacon's database as versions. Every change is checked before it takes effect, reaches the probes at once (no probe to redeploy) and can be reverted. Jobs that report in and things that expire are on the next page: [Push monitors and expiring resources](heartbeats.md).
 
 **You need:**
 
 - A centre with at least one probe location reporting. To add one, see [Probe locations](../self-hosting/probes.md).
-- A console account or token with `config:write`. Reads take `status:read`.
+- A console account or credential with `config:write`. Reads take `status:read`.
 
 The reference deployment runs commands as `docker exec beacon beacon …`.
 
-## Add an HTTP monitor {#add-an-http-monitor}
+## Add a monitor {#add-an-http-monitor}
 
-For a monitor created here, open the service's **Edit HTTP monitor** to change its endpoint, probe locations, check profile or alert severity, or to remove the check. Changes to probe locations move the target set in one version, with the service name and its history intact. Configuration history can revert the change. Manage target sets supplied through files or the configuration API at their existing entry points.
+In the console, open **Monitors** and add one. Choose its type, give it a name and a target, and choose the probe locations, how often it is checked and how many failures in a row it takes to count as down. The form shows each type's own settings. Saving takes effect at once: the monitor's page fills with checks within an interval.
 
-In the console, open **Monitors** and select **Add HTTP monitor**. Give the service a name and its HTTP or HTTPS endpoint. Choose an existing GET or HEAD check profile, the locations that should probe it and its alert severity. Use an endpoint without a query, fragment or credentials.
+Through the API, with a `config:write` credential:
 
-If a service has one machine operators should open during an outage, an owner can select its enrolled SSH registration as the **Designated machine**. Use **All probe locations**, or another scope with at least two locations, for the reference service outage rule. When a new `ServiceDown` incident reports this service, the signed-in alert page can link to the machine that was designated when the alert started. Reassigning the monitor applies to later incidents. If the registration is removed or replaced, select the new enrolment in the monitor for future alerts. SSH still requires the operator's own account permissions and personal key. People with session access can return to the incident and open recordings captured on that enrolment.
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  "https://status.example.com/api/v1/monitors?note=the+shop" \
+  -d '{"name": "Shop", "type": "http", "target": "https://shop.example.com/healthz",
+       "interval": 60, "retries": 2, "http": {"keyword": "ok"}}'
+```
 
-After saving, the service page lists the checks expected from the current probe locations. Select **Refresh results** after a probe cycle. A check with no sample is waiting. A check whose last stored sample is too old is stale. The check time comes from the stored sample. A failed check has a result and shows its reason when available. The service summary uses the current endpoint, check profile and locations. Each new monitor has its own versioned target set and can be reverted from **Configuration**. Existing rules evaluate the results. Public status pages show the service when explicitly configured to include it.
+You will see the monitor, the new version and the change, which is echoed to the alert chat. Without an `id`, Beacon makes one from the name (`shop`). The id is the `service` label of everything about the monitor: its results, its alerts, status page components and silences. An agent does the same with the MCP tool `save_monitor`.
 
-## Assign a response machine to an imported monitor {#assign-a-response-machine}
+On the monitor's page you see its state, a bar of its latest checks, uptime over 24 hours, 30 days and a year, response times by location over an hour to a week, each location's latest result and reason, and its changes of state. A clone is a paused copy to start from; several monitors can be paused, resumed or removed at once.
 
-Open the service in **Monitors** and choose the target group that should lead responders to the machine. An owner can assign or clear its response machine. The target set and its probe settings continue to be managed where they were defined. With file-managed targets, export the revised configuration if you want a later full import to keep the designation.
+If a service has one machine operators should open during an outage, set the monitor's designated machine (`machine`) to its enrolled SSH registration; this takes access to that machine. A new `ServiceDown` alert then links to the machine. SSH still takes the operator's own account and key.
 
-For HTTP monitors, a new `ServiceDown` incident can show the selected machine when the alert scope and the configuration at the start of the incident point to the same current enrolment. Beacon checks the service, severity and the failure domain, page and visibility when the rule sends them. When a rule combines groups, each matching group needs the same designation. A rule can also name an explicit `machine` if the service warrants a different response target. A designation helps a responder find the machine to check. The incident still uses the responder’s own SSH access.
+## Monitor types {#types}
+
+| Type | Target | What passes | Its settings |
+| --- | --- | --- | --- |
+| `http` | An `http` or `https` URL | An accepted status code (`200-299` by default), and the keyword or JSON query when set | `http`: `method`, `headers`, `body`, `accepted_status` (codes and ranges such as `200-299`, `301`), `keyword` (with `keyword_absent` it must not appear, with `keyword_regex` it is a regular expression), `json_query` (`path`, `operator` `==`, `!=`, `<`, `<=`, `>`, `>=` or `contains`, `value`), `basic_auth`, `bearer_token_file`, `max_redirects` (10 by default, 0 for none), `ignore_tls`, `require_tls` |
+| `tcp` | `host:port` | The port accepts a connection | `tcp`: `tls`, `ignore_tls`, `query_response` (lines to `send` and to `expect`, a regular expression, in turn) |
+| `ping` | A host name or address | An ICMP echo is answered | `ping`: `packets` (1 to 10) |
+| `dns` | The name to resolve | The name resolves, to one of `expected` when given | `dns`: `record_type` (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `SRV` or `PTR`), `resolver` (each probe's own by default), `expected` |
+| `push` | None | A job reports in at least every interval | A token, shown once ([Push monitors](heartbeats.md)) |
+| `registry` | The registry's `https` URL | The registry serves the image's manifest | `registry`: `repository`, `reference`, `username`, `password_file` |
+| `git` | The repository's `https` URL | The repository answers with its refs | `git`: `username`, `password_file` |
+| `rdap` | A domain | The domain is registered; its expiry is read | `rdap`: `server` (`https://rdap.org` by default) |
+| `group` | None | Every monitor in the group (`parent`) is up | Down when one of its monitors is down or degraded |
+
+Every type shares:
+
+- `name`, `description` and `tags` (a name with an optional value, such as `team: web`; each tag's colour is set once for all monitors);
+- `interval` (seconds between checks, 60 by default, at least 20), `timeout` (20 seconds by default, shorter than the interval), `retries` and `retry_interval`;
+- `locations` and `regions`: [where it is checked from](#targets);
+- `severity` (`critical` by default, `warning` or `info`), `failure_domain` and `labels` for its alerts;
+- `channels`, the [notification channels](#channels) that hear of it, and `resend_interval`;
+- `paused`, `upside_down`, `cert_expiry_days`, `ip_version` (`ip4` or `ip6`) and `parent`, the group it belongs to.
+
+**Passwords and tokens** for HTTP authentication, registries and Git are never in the monitor. `password_file` and `bearer_token_file` name a file in each probe's secrets directory (`/etc/beacon-probe/secrets` by default), by name only. A value with a path in it is refused with `config.invalid`, so `config:write` cannot have a probe read any file on its machine.
+
+**Ping** needs no extra software on the probe. It uses an unprivileged ICMP socket where the system allows one (Linux within `net.ipv4.ping_group_range`, macOS, the BSDs), and a raw socket otherwise, which needs root or `CAP_NET_RAW`. Where neither opens, the check fails with the reason `config` and says why.
+
+## When a monitor is down {#evaluation}
+
+Beacon judges every monitor itself, from the results the probes push:
+
+- **A location fails** a monitor once it has failed more times in a row than the monitor's `retries`. After a failure, the location checks again after `retry_interval` (the interval by default). Meanwhile the monitor is **pending**.
+- **The monitor is down** when the locations failing are at least two and at least half of those reporting, or the only one reporting. One location's hiccup pages nobody.
+- **It is degraded** when some locations fail it, but too few to call it down.
+- **It is up again** on the first success that breaks that.
+- A location that has reported nothing for three intervals (and at least two minutes) is not counted.
+- **A push monitor** is down once its job has missed more intervals than its `retries`, or has reported `down` that many times in a row.
+- **A group** takes the worst state of its monitors; a degraded member makes the group down.
+
+The states are `up`, `down`, `pending`, `degraded`, `maintenance`, `paused` and `unknown` (no result yet).
+
+| Alert | When | Severity |
+| --- | --- | --- |
+| `ServiceDown` | The monitor is down | The monitor's |
+| `ServiceDegraded` | At least two locations fail it, fewer than half, for 5 minutes | `warning` |
+| `MainlandPathDegraded` | Every mainland location fails it while the overseas ones succeed, for 5 minutes: most likely the path, not the service | `warning` |
+| `CertificateExpiring` | The certificate expires within `cert_expiry_days` | `warning`, `critical` within 7 days |
+| `DomainExpiring` | An `rdap` monitor's domain expires within `cert_expiry_days` | `warning`, `critical` within 7 days |
+
+The alerts go to the on-call people, cards, agents' hooks and the [notification channels](#channels), and resolve when the monitor recovers. Each carries the reason and the failing locations, and [the evidence](on-call.md#the-evidence) shows each location's result.
+
+- **Upside-down** (`upside_down: true`) turns each check round: a failing check counts as up, a passing one as down. Use it for something that must stay unreachable.
+- **Paused** monitors are not checked, and their alerts resolve.
+- **Maintenance** a person planned keeps its monitors in the `maintenance` state and quiet ([Maintenance](#maintenance)).
+- **Reminders**: with `resend_interval` set, the notification channels are told again every so many checks while the monitor stays down.
+
+The rule engine keeps `ProbeLocationDown` (a probe location stops reporting) and `ResourceExpiring` ([expiring resources](heartbeats.md#watch-things-that-expire)), and any rules of your own.
+
+## Where it is checked from {#targets}
+
+- **`locations`** names probe locations by id.
+- **`regions`** names regions, `overseas` or `mainland`: every location in them.
+- With neither, every location checks the monitor.
+
+A push or group monitor is not probed. The probes pick up a change on their next fetch, within a minute, and check each monitor at its own interval.
+
+Probes older than this release understand the first probe protocol. They keep checking the HTTP, TCP, registry, Git and RDAP monitors they can describe, at their own interval, and skip the rest: ping, DNS, keyword and JSON queries, request bodies, authentication and TLS options. Upgrade `beacon-probe` on a location to have it check those.
 
 ## Add a probe location {#locations}
 
@@ -37,68 +108,111 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
   -d '{"name": "Germany - Frankfurt", "region": "overseas", "network": "BGP", "probe": {"timeout": "30s"}}'
 ```
 
-You will see the new version and the item, and the change is echoed to the alert chat.
+You will see the new version and the item, and the change is echoed to the alert chat. The console's **Probe locations** page lists them with when each last reported.
 
 The gateway labels everything a probe writes with `location`, `region`, `network` and `host` from the catalogue, and `job="probe"`. These take the place of anything the probe says about itself.
 
-- `region` (`overseas` or `mainland`) lets the rules tell a path problem from an outage.
+- `region` (`overseas` or `mainland`) lets Beacon tell a path problem from an outage.
 - `name` is public, shown on the [status pages](status-pages.md). Name locations by place and network, never by vendor.
 
 Every field of the entry is in the catalogue reference: [The catalogue](../reference/catalogue.md).
 
-## Add a target set {#targets}
+## Why a check failed {#reasons}
 
-A target is what gets checked: a URL, a `host:port`, a registry repository or a domain. Targets come in named sets, and the set's name says which locations probe it.
+Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_failure_info{reason}` in VictoriaMetrics give it:
 
-A set is a list of groups in the format of Prometheus file service discovery. Each group has its targets and the labels they share:
+| Reason | What happened |
+| --- | --- |
+| `dns` | The name did not resolve |
+| `dns_answer` | The name resolved, but not to what was expected |
+| `connect` | The connection was refused or reset |
+| `timeout` | No answer in time |
+| `tls` | The TLS handshake or the certificate failed |
+| `not_ssl` | Plain HTTP where HTTPS was required |
+| `redirects` | More redirects than allowed |
+| `http_status` | A status code the monitor does not accept |
+| `body`, `keyword` | The keyword is missing, or one that must be absent is there |
+| `json_query` | The JSON query did not hold |
+| `protocol` | An answer of the wrong kind |
+| `banner` | A TCP server did not say what was expected |
+| `no_reply` | No echo reply to a ping |
+| `auth`, `manifest` | A registry refused the credentials, or has no such manifest |
+| `config` | The monitor or the probe cannot run the check |
+| `no_push` | A push monitor's job did not report in time |
+
+To check a monitor again without waiting for its interval, check it from its page, with `POST /api/v1/monitors/{id}/probe` or with the MCP tool `probe_now`: every location checks it at once and answers within the wait. When a monitor always fails from one location only, [A target always fails](../self-hosting/troubleshooting.md#a-target-always-fails) walks the reasons.
+
+## Notification channels {#channels}
+
+Besides the on-call people (cards, the incident chat, phone escalation), alerts can go to notification channels. In the console, open **Notification channels**, add one and use **Test** to send a message at once. A channel is one of:
+
+| Type | What it needs |
+| --- | --- |
+| `webhook` | A URL and a signing secret: signed JSON like the [notification webhook](../integrations/notification-webhook.md)'s, at `version` 2, with `title`, `text` and the alert's `monitor`, `service` and `reason` |
+| `slack`, `discord`, `teams`, `wecom` | The incoming webhook URL |
+| `feishu`, `dingtalk` | The group bot's webhook URL, and its signing secret when set |
+| `telegram` | A bot token and a chat id |
+| `email` | An SMTP host, port, security (`starttls`, `tls` or `none`), username, password, sender and recipients |
+| `pushover` | A user key, an application token and a priority |
+| `bark` | The device URL |
+| `ntfy` | A server (`https://ntfy.sh` by default), a topic, a token when needed and a priority |
+| `gotify` | A server, an application token and a priority |
+| `matrix` | A homeserver, a room id and an access token |
+
+- **Secrets** (URLs with tokens in them, passwords, bot tokens) are sealed with the master key and never shown again. The console shows only which are set. A change that leaves a secret out keeps it.
+- **Which channels hear of an alert**: the monitor's `channels`. An alert of a monitor that names none, or of no monitor at all, goes to the **default** channels. A new monitor gets the default channels unless it names its own. **Apply to all** adds a channel to every monitor.
+- **What they say**: firing and recovery, in the configured language, with the monitor, the reason and a link to the incident; and reminders while the monitor stays down, when it asks for them.
+- **Delivery**: messages wait in a queue in the database. One that fails is tried again after a minute, then after doubling pauses up to an hour, and given up after a day. A restart loses nothing. The channel's page shows what waits and the last error.
+
+Channels are changed by a person, or a standalone credential, with `config:write`; an agent cannot, since a channel sends alerts out of Beacon. The REST routes are in [Notification channels](../reference/api.md#notification-channels).
+
+The notification webhook and Slack settings from before channels became default channels of their kind on the first start, with the same address and secret. While the older setting is still in force, Beacon keeps sending through it, and its channel stays quiet. Clear the setting in the **Alerting** section of **Settings** (or `PATCH /api/v1/settings/alerting` with its secret as `""`) to let the channel take over.
+
+## Maintenance {#maintenance}
+
+Maintenance is planned work on some monitors. In the console, open **Maintenance**, choose the monitors and a strategy:
+
+| Strategy | When it is in force |
+| --- | --- |
+| `once` | One window, at most 7 days long, starting within 90 days |
+| `manual` | From its start until someone ends it |
+| `weekly` | On the chosen weekdays, from a time of day, for so many minutes |
+| `monthly` | On the chosen days of the month (or the last day), from a time of day, for so many minutes |
+| `cron` | At the times a cron expression of five fields gives, for so many minutes |
+
+Recurring maintenance takes a time zone (UTC by default) and an end date, a year on when left out. Through the API:
 
 ```bash
-curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  https://status.example.com/api/v1/config/targets/all-web \
-  -d '[{"targets": ["https://example.com/healthz"], "labels": {"module": "http_head", "service": "example.com"}}]'
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  https://status.example.com/api/v1/maintenance \
+  -d '{"services": ["shop"], "title": "Weekly database backup", "description": "The shop is read-only for a few minutes.",
+       "schedule": {"strategy": "weekly", "weekdays": [0], "start_time": "02:00", "minutes": 30, "timezone": "Europe/Berlin"}}'
 ```
 
-- `module` names a module. `service` says what the result belongs to: alerts, cards and status pages speak of services. Both are required.
-- `severity` (`critical`, `warning` or `info`) becomes the alert's level.
-- `failure_domain` names what fails together, so related alerts show side by side in the [evidence](on-call.md#the-evidence).
-- The name decides who probes it: `all-…` every location, `overseas-…` and `mainland-…` those regions, `<location id>-…` that location only. Anything else is refused, so a typo cannot silently stop a check.
+While it is in force, its monitors are in the `maintenance` state and raise no alerts, and the [status pages](status-pages.md#maintenance) announce it ahead of time and show it. Ending it, or calling it off before it begins, brings the alerts back. Planning and ending are recorded in the audit log and echoed to the alert chat.
 
-A probe picks up the change on its next fetch, within a minute. `GET /api/v1/config/targets` shows every set with who probes it (`probed_by`).
+Maintenance an agent or a standalone token plans is announced but quiets nothing: people are still paged for what breaks meanwhile. Only a person's maintenance keeps monitors quiet.
 
-## Check a target by hand
+## Badges {#badges}
 
-A failed check says why, in `probe_failure_info{reason}`: `dns`, `connect`, `timeout`, `tls`, `not_ssl`, `http_status`, `body` and a few more.
+A monitor that a public status page shows has badges for a README or a wiki:
 
-To try a module once before handing it to every probe, run it on any machine with `beacon-probe`:
-
-```bash
-beacon-probe run -modules modules.yml http_head https://example.com/healthz
+```
+https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime
 ```
 
-You will see the result's metrics, and on failure `failed: <reason>: <detail>`. When a target always fails from one location only, [A target always fails](../self-hosting/troubleshooting.md#a-target-always-fails) walks the reasons.
-
-## Modules
-
-A module says how to check. The reference deployment ships `http_head`, `http_get_200`, `http_get_healthy`, `tcp_tls` and `rdap_domain`.
-
-- **The format.** The file format is the [Blackbox Exporter's](https://github.com/prometheus/blackbox_exporter/blob/master/CONFIGURATION.md) for `http` and `tcp`, plus Beacon's own `registry`, `git` and `rdap` probers.
-- **The timeout.** Every module has a `timeout`, 10 seconds by default. A location's `probe.timeout` can lengthen it.
-- **Passwords.** `password_file` names a file in the probe's secrets directory (`/etc/beacon-probe/secrets` by default), by name only. A value with a path in it is refused with `config.invalid`, so `config:write` cannot have a probe read any file on its machine.
-
-Put a module through the same `/api/v1/config/modules/{name}` route. Every field of every prober is in the catalogue reference: [The catalogue](../reference/catalogue.md).
+`kind` is `status` (the default), `uptime` (24 hours), `uptime-30d`, `response` (milliseconds) or `cert` (days the certificate has left). A badge says no more than the page does, so a monitor no public page shows has none. `?lang=zh` gives the words in Chinese.
 
 ## Change it without stepping on anyone
 
-Every change, whatever it comes through, is checked as the files always were. One that would not pass is refused with `config.invalid`, and nothing changes.
-
-Changes take `config:write`. Give it only to those you would let edit these files ([Scopes](../reference/api.md#scopes)).
+Every change, whatever it comes through, is checked with the whole configuration. One that would not pass is refused with `config.invalid`, and nothing changes. Changes take `config:write`. Give it only to those you would let edit what Beacon monitors ([Scopes](../reference/api.md#scopes)).
 
 1. **Say which version you are changing.** An agent that reads, thinks and then writes should pass `if_version`. It then never overwrites what someone changed meanwhile:
 
    ```bash
-   curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-     "https://status.example.com/api/v1/config/targets/all-web?if_version=12" \
-     -d '[{"targets": ["https://example.com/healthz", "https://www.example.com/"], "labels": {"module": "http_head", "service": "example.com"}}]'
+   curl -X PATCH -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     "https://status.example.com/api/v1/monitors/shop?if_version=12" \
+     -d '{"retries": 3}'
    ```
 
    If a later version is in force, the change is refused with `config.conflict`. Read again and decide afresh.
@@ -114,7 +228,7 @@ Changes take `config:write`. Give it only to those you would let edit these file
 
 ## Files, import and export
 
-The catalogue, the target sets and the module file also exist as files, for import and export: `catalog/*.yaml`, `targets/*.yaml` and `targets/modules.yml`.
+The configuration also exists as files, for import and export: `catalog/*.yaml` (probe locations, resources and status pages) and `monitors/*.yaml` (monitors and tags, under the keys `monitors` and `tags`). An export writes `monitors/monitors.yaml`.
 
 An import makes the files the whole configuration. **Items the files do not hold are removed**, so always look first:
 
@@ -128,28 +242,21 @@ docker exec beacon beacon config import /etc/beacon -note "ops repository at 4f2
 - either the files are the source, and every change is an import;
 - or Beacon is the source, and the files are an export.
 
+An import also reads the layout from before monitors: target sets (`targets/*.yaml`), the module file (`targets/modules.yml`) and heartbeats in the catalogue. It turns each target into a monitor of the type its module says, checked from the locations its set's name gives, and each heartbeat into a push monitor. A service with one target keeps its name as the monitor's id, so status pages, silences and alert history still find it. A service with several targets gets a monitor for each, and status page components follow. The first start of this release does the same once for what the database held, as one change in the history; starting again changes nothing.
+
 When Beacon starts with an empty database, it imports the files once. After that, a `SIGHUP` imports them only when nothing was changed through Beacon since the last import ([Configuration](../self-hosting/configuration.md)).
-
-## Heartbeats {#heartbeats}
-
-Jobs that must report in, and things that expire, are watched by their dates rather than probed: [Heartbeats and expiring resources](heartbeats.md).
 
 ## Check it
 
-A minute after the target set goes in, query what the probes sent. Use VictoriaMetrics on the centre, at `http://127.0.0.1:8428/vmui`:
+A minute after adding a monitor, open its page. Each location you chose shows a result, and the monitor is **Up**. Or ask the API:
 
+```bash
+curl -H "Authorization: Bearer $TOKEN" "https://status.example.com/api/v1/monitors/shop?beats=5"
 ```
-probe_success{service="example.com"}
-```
 
-You will see one line per location, each 1 while the service answers.
+You will see `"status": "up"` in `state`, and one entry per location in `location_results`.
 
-With the reference rules, a service counts as down only when, after 3 minutes:
-
-- at least two locations fail it, and
-- they are at least half of those reporting.
-
-So a check from one location alone never pages anyone ([How Beacon works](concepts.md#an-alerts-path)).
+To see the alert side work, point a monitor at a URL that answers 503, or use [Rehearse an outage](drills.md). After its retries, the monitor is down from every location, `ServiceDown` fires with the reason `http_status`, and its channels hear of it.
 
 When it does not work:
 
@@ -160,6 +267,6 @@ When it does not work:
 
 ## Next
 
-- [Heartbeats and expiring resources](heartbeats.md): the jobs and the expiry dates Beacon watches by their dates.
+- [Push monitors and expiring resources](heartbeats.md): the jobs that report in, and the dates Beacon watches.
 - [Publish a status page](status-pages.md): what the probes agree on, public.
 - [Put an agent on call](on-call.md): who the resulting alerts wake.

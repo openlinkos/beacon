@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e8f91233
+sourceHash: sha256-07a341ef
 ---
 
 # MCP 工具
@@ -10,6 +10,7 @@ Agent 可以是 Claude Code、Codex，或者任何支持 HTTP 上 MCP 的客户�
 
 - 读告警和证据，留备注；
 - 让检测点重测；
+- 读取和修改 Beacon 监控的内容；
 - 在机器上执行命令、改文件；
 - 安排维护；
 - 使用授予它的团队凭据。
@@ -70,47 +71,39 @@ bearer_token_env_var = "BEACON_TOKEN"
 
 | 工具 | 作用域 | 做什么 |
 | --- | --- | --- |
-| `status_summary` | `status:read` | 告警链路健康、人工通知配置、各级别告警组数量、已认领数量与飞书 API 额度 |
-| `list_alerts` | `status:read` | 告警组，正在触发的在前、新的在前，带上谁认领或静默了、升级到了哪一步。`state: all` 加上最近七天恢复的 |
-| `get_alert` | `status:read` | 按 `id` 取一个告警组：标签、处理手册和面板、认领、静默、升级、备注、唤醒过的 Agent，以及它在控制台里那一页的签名链接 |
-| `list_silences` | `status:read` | 生效中和待生效的静默，最先结束的在前 |
-| `ack_alert` | `alerts:write` | 认领一个正在触发的告警组（`id`、`note`）：升级到手机暂停 `ack_ttl` 这么久（默认 4 小时）。在备注里写明正在做什么 |
-| `silence_alert` | `alerts:write` | 静默一个正在触发的告警组（`id`、最长 24 小时的 `duration`、必填的 `comment`）；同时认领它。Agent 或令牌的静默会被记录，但仍会通知人 |
-| `expire_silence` | `alerts:write` | 立即结束一个静默（`silence_id`），它覆盖的告警重新开始通知 |
+| `list_alerts` | `status:read` | 某个 `state` 下的告警组，新的在前，带认领人或静默人、升级到了哪一步，以及各状态的数量：`firing`（默认）、`unacknowledged`（正在触发、没人认领、也没被静默）、`silenced`、`resolved`（附上保留的已恢复故障及其结果的一页历史；用 `before` 翻页）或 `all`。可用 `severity`、`service`（监控的 id）、`q`、`since` 和 `limit`（默认 100，最多 500）缩小范围 |
+| `get_alert` | `status:read` | 判断一个告警组需要的一切，一次给全（`id`；`before`：时间窗口从告警组开始前 30 分钟算起，最多 24 小时）。告警组本身：标签、处理手册、认领、静默、升级、备注、唤醒过的 Agent、它的 `episode`，以及它在控制台里那一页的签名链接。证据：每个检测点现在的结果、从什么时候开始失败、为什么失败（`dns`、`connect`、`timeout`、`tls`、`http_status`、`keyword`、`json_query`、`no_push` 等）、耗时、HTTP 状态码、尝试次数和证书到期时间；推送监控的任务和它所在的机器；调用方 SSH 权限范围内为服务指定的机器；同一故障域里的相关告警组；变更事件；人和 Agent 已经做了什么。然后是按时间排列的时间线、覆盖它的静默，以及它已恢复各次故障的结果 |
+| `ack_alert` | `alerts:write` | 认领一个正在触发的告警组（`id`、`note`）。Agent 或令牌的认领会被记录，对人的升级照常进行；只有人的认领才会让升级到手机暂停 `ack_ttl` 这么久（默认 4 小时）。在备注里说明正在做什么 |
+| `silence_alert` | `alerts:write` | 静默一个正在触发的告警组（`id`、最长 24 小时的 `duration`、必填的 `comment`），同时认领它。Agent 或令牌的静默会被记录，但仍会通知人 |
+| `expire_silence` | `alerts:write` | 立即结束一个静默（`silence_id`，即 `get_alert` 列出的那个），它覆盖的告警重新开始通知 |
 
 ## 处理告警 {#working-an-alert}
 
 | 工具 | 作用域 | 做什么 |
 | --- | --- | --- |
-| `get_evidence` | `status:read` | 判断一个告警组需要的一切，一次调用给全（`id`、`before`：时间窗口从告警组开始前 30 分钟算起，最多往前 24 小时）：每个检测点现在的结果、从什么时候开始失败、为什么失败，耗时、HTTP 状态码、尝试次数和证书到期时间；调用方 SSH 权限范围内为服务指定的机器；同一故障域里的相关告警组；变更事件；人和 Agent 已经做过的事；链接 |
-| `get_timeline` | `status:read` | 告警组的来龙去脉，按时间排列：开始、通知、加急、Pushover、认领、备注、静默、唤醒 Agent、变更、会话及其中的命令、恢复 |
-| `list_incident_outcomes` | `status:read` | 内部已恢复的故障记录（`group`、`severity`、`since`、`origin`、`evidence`、`before`、`limit` 默认 50、最多 200）。用返回的游标作为 `before` 继续翻页 |
-| `list_incident_episodes` | `status:read` | 按开始时间列出仍在告警和已恢复的故障（`since`、`until`、`group`、`severity`、`origin`、`before` 和 `limit`） |
-| `get_incident_outcome` | `status:read` | 按故障摘要 ID 查询参与记录、最近一次复测，以及可用时规则恢复前后保留的完整通过复测。相关审计记录在 `GET /api/v1/audit` 中按告警组（`target`）和该次故障的时间范围查找 |
-| `add_note` | `alerts:write` | 给告警组留一条备注，正在触发和已恢复的都可以（`id`、最多 2000 字符的 `text`）：发现了什么、做了什么、接下来做什么。值班的人在卡片上能看到；以 `public:` 开头的备注同时是状态页上的一条进展。备注不算认领 |
-| `list_changes` | `status:read` | 变更事件，新的在前：部署、配置修改和 Flux 的同步（`service`、`machine`、`source`、`since`，默认 24 小时，`limit`，默认 100，最多 1000）。`untrusted` 列出存放发送方文字的字段 |
-| `probe_now` | `alerts:write` | 让检测某个目标的每个检测点立刻重测，在等待时间内拿到每个检测点的结果（`alert_id`、`target` 可以带 `module`，或者 `service`；`wait` 秒数，默认 45，最多 90）。修好之后用它验证，不必等下一个检测周期 |
+| `add_note` | `alerts:write` | 在告警组上留一条备注，正在触发或已恢复的都可以（`id`、最多 2000 字的 `text`）：发现了什么、做了什么、接下来做什么。值班的人在卡片上看得到；以 `public:` 开头的备注同时是状态页上的一条进展。备注不等于认领 |
+| `probe_now` | `alerts:write` | 让检测某个告警的目标、某个监控或某个目标的每个检测点立即重测，在等待时间内拿到每个检测点的结果（`alert_id` 加 `expected_episode`、`monitor`，或 `target` 加可选的 `module`；`wait` 秒，默认 45，最多 90）。修好之后用它验证，不必等下一轮检测；检测点也会推送新结果，告警会更快恢复 |
 
-用 `probe_now` 验证某次故障时，传入 `alert_id`，并将 `expected_episode` 设为 `list_alerts` 返回的 `episode`，或 `get_evidence`、`get_timeline`、签名唤醒消息中的 `alert.episode`。故障被下一轮替代时，工具返回以 `incident.changed` 开头的错误。请先读取当前故障证据，再决定是否重测。省略 `expected_episode` 时，仍选择当前这次故障。按 `target` 或 `service` 发起的检查独立于故障验证。故障复测按每个告警条目的已知标签（含故障域）匹配目标。任何条目在有效检测点都没有匹配目标时，工具会返回错误。
+要用 `probe_now` 验证某次故障，传 `alert_id`，并把 `expected_episode` 设为 `list_alerts`、`get_alert` 或签名唤醒里的 `episode`。这次故障已被取代时，工具报错，错误以 `incident.changed` 开头。先用 `get_alert` 重新读取告警，再决定是否再测一次。不传 `expected_episode`，就继续选当前这次故障。按 `monitor` 或 `target` 的检测与故障验证无关。故障检测使用每个告警成员已知的标签，包括故障域。有成员在在用的检测点上没有匹配的目标时，工具会说明。每个目标最多每 15 秒按需检测一次，每个令牌同时最多有三个请求。
 
-Beacon 一并提交故障复测结果和审计条目。存储写入失败时，工具返回以 `probe.not_recorded` 开头的错误。请在存储恢复可用后重试。
+Beacon 把故障检测和它的审计记录一起提交。存储拒绝写入时，工具报错，错误以 `probe.not_recorded` 开头。等存储恢复后再试。
 
-按开始时间复盘时，使用 `list_incident_episodes`，仍在告警的故障也会列出。按 RFC 3339 传入 `since`（含）和 `until`（不含），默认最近 24 小时，单次查询的时间范围最多 31 天。翻页时传回响应中的 `since`、`until` 和 `before`，并沿用筛选条件。返回的 `retained_from` 是已恢复故障按恢复时间计算的保留边界。钩子接收、程序回报、人工参与和通过复测各自有独立记录。
+`get_alert` 或已恢复历史里的故障结果保留最近一次按需检测（`verification`）、恢复前后保留的完整通过检测（`passing_check`），以及每个钩子的投递和程序回报（`agent_deliveries`）。调用方的机器范围同样限制证据、时间线和保留结果里的会话记录。变更事件（`GET /api/v1/changes`）和审计日志（`GET /api/v1/audit`）仍在 [REST](api.md) 上。
 
-已恢复故障按规则恢复时间查询。用 `severity`（`critical`、`warning` 或 `info`）、`since`（如 `7d` 或 RFC 3339 时间）和 `evidence` 筛选，再用游标翻页。最早只能查到仍在保留期内的故障。
+## 监控与维护 {#monitors-and-maintenance}
 
-- `agent_report` 查找告警触发时的程序回报。包含 `not_started`，即使程序没有启动。仅为告警恢复发送的回报不计入。
-- `human_ack` 查找由可识别人员主动做出的确认。归档中的 `human_acknowledgement` 保留姓名、来源和时间。手机设备回执、静默和备注各自有独立记录。
-- `passing_check` 查找保留的完整通过复测。即使最近一次复测缺少结果，仍可以查到已保留的完整结果。
-- `agent_passing_check` 查找由身份已确认的 Agent 发起并保留的完整通过复测。筛选依据是复测发起方。
+Beacon 检测的内容（[检测一个服务](../guide/monitoring.md)），以及在它上面安排的工作。
 
-对应的 `no_agent_report`、`no_human_ack` 和 `no_passing_check` 表示故障历史里没有此类证据。旧记录可能缺少证据，单靠这些字段无法判断故障由谁修复。
+| 工具 | 作用域 | 做什么 |
+| --- | --- | --- |
+| `list_monitors` | `status:read` 或 `config:write` | 每个监控和它的状态（`up`、`down`、`pending`、`degraded`、`maintenance`、`paused`、`unknown`）、从何时起、为什么失败、从哪些检测点失败、最近一次延迟和 24 小时可用率，以及各状态的数量；带 `beats` 时附上最近的检测。还有正在进行或即将开始的维护，以及 `alerting`：通知到人的路径是否就绪、按级别统计的正在触发告警、认领数、配置的通知路由和群消息额度。可用 `status`、`tag`、`type` 和 `q` 缩小范围 |
+| `get_monitor` | `status:read` 或 `config:write` | 一个监控（`id`；`beats` 默认 20，最多 100）：它的设置、状态、带检测点、延迟和原因的最近检测、每个检测点的最新结果、24 小时、30 天和一年的可用率、平均延迟、证书和域名到期时间、最近的状态变化、覆盖它的维护，以及展示它的状态页 |
+| `save_monitor` | `config:write` | 添加一个监控，或整个替换一个（`monitor`、`if_version`、`note`）。先用 `get_monitor` 读出来，只改被要求改的部分。它和整份配置一起校验（`config.invalid` 会说明哪里要改），每个检测点立即拿到。新推送监控的令牌在应答里，只显示一次 |
+| `delete_monitor` | `config:write` | 删除一个监控（`id`、`note`）：检测点不再检测它，它的告警随之恢复，推送监控的令牌被吊销。这次修改留在历史里，可以撤销 |
+| `schedule_maintenance` | `maintenance:write` | 为一些 `monitors` 安排工作（`title`、`description`、`starts_at`、`ends_at`）：`strategy` 可以是 `once`（默认，一个最长 7 天、90 天内开始的窗口）、`manual`（直到手动结束）、`weekly`（`weekdays`）、`monthly`（`days_of_month`）或 `cron`，每次从 `timezone` 时区的 `start_time` 开始，持续 `minutes` 分钟。状态页会公告它。人安排的维护让相关监控保持安静；Agent 或令牌安排的只公告、不让任何东西安静，期间出的问题照样叫醒人 |
+| `end_maintenance` | `maintenance:write` | 立即结束一次维护，或在开始前取消（`id`）：相关监控重新告警，状态页也会说明 |
 
-对 `origin` 使用 `exercise`，可查找首次故障判定有演练观测证据的记录。使用 `unknown` 可查找来源未确认的记录。
-
-调用方的机器范围也适用于告警证据、时间线与归档故障中的会话记录。SSH 审计条目只记录机器名称，查看其中的命令预览需要会话详情权限和不限机器的选择范围。
-
-故障记录中的 `agent_deliveries` 给出该次告警的钩子状态及程序回报。`status: ok` 表示钩子受理。可选的 `run` 是执行器观测到的程序状态和已知的退出码。较早已归档的记录可能没有投递数据。
+`save_monitor` 接受的监控与 `POST /api/v1/monitors` 相同（[监控](api.md#monitors)）。把 `list_monitors` 返回的版本作为 `if_version` 传入：基于更旧版本的修改会被拒绝，返回 `config.conflict`，这样 Agent 不会覆盖别人在此期间做的修改。HTTP 认证用的密钥是检测点密钥目录里的文件名，不是密钥本身。通知渠道、标签、检测点和状态页由人在控制台或通过 [REST](api.md) 修改。
 
 ## 机器 {#machines}
 
@@ -137,7 +130,7 @@ Beacon 一并提交故障复测结果和审计条目。存储写入失败时，�
 
 `check_machine_ssh` 不会打开远程会话。仅 `status: ready` 表示主机密钥匹配且机器接受了 Beacon 的证书。[API 的机器一节](api.md#machines-and-sessions)说明了这些检查结果。首次设置 Agent 时，检查后用 `run_command` 执行 `hostname`，确认命令执行成功并查看该会话。
 
-调用方拥有 `sessions:read` 或 `machines:ssh` 时，告警证据和时间线才包含命令正文和需登录的会话页面链接。只有 `status:read` 的调用方仍可在这些位置读取权限范围内的会话元数据。
+调用方拥有 `sessions:read` 或 `machines:ssh` 时，`get_alert` 里的告警证据和时间线才包含命令正文和需登录的会话页面链接。只有 `status:read` 的调用方仍可在这些位置读取权限范围内的会话元数据。
 
 会话分别用 `recording_state` 和 `transcript_state` 表示录像与文字记录。 `complete` 表示证据已保留，`truncated` 表示已达到该项证据自身的大小上限，`unavailable` 表示无法保留或读取，`capturing` 表示 Beacon 尚未记录采集结束，`metadata_only` 表示该项只保留会话元数据。旧记录可能省略这些字段。端口转发和 SFTP 保留会话元数据。交互式命令索引需要受支持的 Bash 终端集成。
 
@@ -148,33 +141,6 @@ Beacon 一并提交故障复测结果和审计条目。存储写入失败时，�
 如果无法开始所需的会话记录，Beacon 会用 `ssh.evidence_unavailable` 拒绝启动机器操作。操作进行中录像无法写入时，Beacon 停止操作并返回同一个代码，其中指明会话，该会话的 `stopped` 为 `recording_failed`。如果操作结束后、封存证据时才发生存储故障，Beacon 会分别返回实际结果和证据状态。工具响应里的 `truncated` 说明响应输出被裁剪，可以查看会话中的保留结果。
 
 没有记录的内容不会经过会话。录像达到 16 MiB 上限（按实际经过的字节计）的机器操作会被停止，并返回 `ssh.recording_limit`，其中指明会话；该会话的 `stopped` 为 `recording_limit`。命令的文字记录除了输出，也保留它的 `stdin`。shell 的 `commands` 按输出中的 shell 集成标记切分，会话里的程序也能打印这些标记，所以 `commands_advisory` 标明它们只作参考：录像保留了键入和输出的内容。
-
-## 配置 {#configuration}
-
-Beacon 监控的内容，按文件里的格式读写（[检测一个服务](../guide/monitoring.md)）。`kind` 是 `locations`、`heartbeats`、`resources`、`targets`、`modules` 或 `status_pages`（[状态页](../guide/status-pages.md)）。`key` 指定其中一项。
-
-| 工具 | 作用域 | 做什么 |
-| --- | --- | --- |
-| `get_config` | `status:read` 或 `config:write` | 配置和当前生效的版本；给 `kind` 只看一个列表，给 `kind` 和 `key` 只看一项 |
-| `put_config` | `config:write` | 添加或替换一项（`kind`、`key`、`value`、`note`、`if_version`）。整个配置都要校验，修改立即生效；结果是这次修改，带版本号和改前改后的值 |
-| `set_target_machine` | `config:write` 和 `machines:write` | 指定或清除 HTTP 目标分组的响应机器。传入 `set`、从零开始的 `group`、`if_version`，以及从 `list_machines` 取得的 `machine` 或 `clear: true`。可附加 `note`。要求能访问全部机器，并对已有或新选机器有 SSH 权限 |
-| `delete_config` | `config:write` | 删除一项（`kind`、`key`、`note`、`if_version`） |
-| `list_config_changes` | `status:read` 或 `config:write` | 修改记录，新的在前（`kind`、`key`、`before`、`limit`，默认 20，最多 200）：版本、时间、谁、通过什么途径、为什么，以及增加、修改或删除了哪些项 |
-| `get_config_change` | `status:read` 或 `config:write` | 一次修改（`version`），带每一项改前和改后的值 |
-| `revert_config_change` | `config:write` | 以一次新修改的方式撤销某次修改（`version`、`note`）；之后的修改动过其中某一项时拒绝 |
-
-把读到的版本作为 `if_version` 传回。在更新的版本之上做的修改会被拒绝，返回 `config.conflict`，这样 Agent 不会覆盖期间别人做的修改。通不过校验的修改会被拒绝，返回 `config.invalid` 和原因，什么都不会改。
-
-## 状态页与维护 {#status-pages-and-maintenance}
-
-公开状态页由告警组和维护窗口生成（[状态页](../guide/status-pages.md)）。用 `add_note` 留下、以 `public:` 开头的备注，就是这个事件对外公布的进展。
-
-| 工具 | 作用域 | 做什么 |
-| --- | --- | --- |
-| `get_status_page` | `status:read` | 一个状态页，内容和它的公开 JSON 一样（`name`、`language`）：整体状态，每个组件现在和 90 天来的状态，事件（先是进行中的，再是最近 30 天的）及其公开进展，维护窗口 |
-| `list_maintenance` | `status:read` | 维护窗口，开始得越晚越靠前，结束的保留 91 天：服务、时间、标题、谁安排的、对应的静默 |
-| `schedule_maintenance` | `maintenance:write` | 安排一个维护窗口（`services`、`starts_at`、`ends_at`、`title`、`description`）：状态页提前公告，窗口内这些服务的告警会被静默。最长 7 天，必须在 90 天内开始，不能从过去开始。Agent 或令牌安排的窗口和 Agent 的静默一样：照样通知人，状态页照样显示中断 |
-| `end_maintenance` | `maintenance:write` | 立即结束一个维护窗口，或在开始前取消（`id`）：它的静默随之结束，状态页上也会显示 |
 
 ## 管理 {#administration}
 

@@ -41,7 +41,7 @@ Remote write is Prometheus' protocol, version 1, compressed with snappy, as Prom
 
 ## Heartbeats
 
-A job that must report success at least every `max_age` (a backup, a scheduled task) pushes one sample when it succeeds, with a token from `beacon enroll heartbeat <name>`:
+A job that must report in at least every interval (a backup, a scheduled task) has a push monitor ([Push monitors](../guide/heartbeats.md)). It reports with the monitor's token: `GET /api/v1/push/<token>?status=up&msg=OK` on the gateway, or, as before monitors, one sample with a token from `beacon enroll heartbeat <id>`:
 
 ```bash
 curl -fsS -H "Authorization: Bearer $TOKEN" --data-binary \
@@ -49,9 +49,9 @@ curl -fsS -H "Authorization: Bearer $TOKEN" --data-binary \
   https://metrics.example.com/api/v1/import/prometheus
 ```
 
-The token writes that heartbeat and nothing else. The gateway labels the sample with `heartbeat`, the name the token was enrolled for, and `job="heartbeat"`, whatever the sample says. It refuses any other metric with `heartbeat.metric`, more than 100 samples at once with `import.too_large`, and a heartbeat token that names no heartbeat with `heartbeat.unnamed`. Each heartbeat needs its own token.
+The token writes that monitor's heartbeat and nothing else. The gateway labels the sample with `heartbeat`, the monitor's id, and `job="heartbeat"`, whatever the sample says. It refuses any other metric with `heartbeat.metric`, more than 100 samples at once with `import.too_large`, and a token that names no push monitor with `heartbeat.unnamed`. Each push monitor has its own token.
 
-On a machine with the probe agent, the job writes the same line into the agent's textfile directory instead. That sample counts only for a heartbeat the catalogue gives that machine: its `machine` is the probe's location, or the name the host's token was enrolled for. A heartbeat that names no machine is written by its own heartbeat token alone. The heartbeat itself, its `max_age` and severity, is in the catalogue ([Heartbeats](catalogue.md#heartbeats)).
+On a machine with the probe agent, the job writes the same line into the agent's textfile directory instead. That sample counts only for a push monitor that names that machine: its `machine` is the probe's location, or the name the host's token was enrolled for. A push monitor that names no machine is written by its own token alone. The monitor itself, its interval and severity, is in the configuration ([Monitors](catalogue.md#monitors)).
 
 The agent sends from the textfile directory only lines of its own: it leaves out probe results (`probe_…`) and Beacon's metrics (`beacon_…`) other than the heartbeat, which the agent alone reports, and the names the rule engine keeps for itself (any with a colon, `ALERTS` and `ALERTS_FOR_STATE`). It adds `job` to a line that has none; the gateway sets `job` in any case.
 

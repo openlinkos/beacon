@@ -28,8 +28,8 @@ agents ──▶ ssh, scp, sftp, rsync (port 17002) ──▶ SSH channel ──
 
 Read it as three flows:
 
-- **Results go up.** Each probe pushes to the gateway, which writes to VictoriaMetrics.
-- **Alerts come back.** vmalert evaluates the rules and posts what fires to the gateway. The router groups it, and the bridge tells people and wakes agents.
+- **Results go up.** Each probe pushes to the gateway, which writes to VictoriaMetrics and hands every result to Beacon's own judgement of the monitors.
+- **Alerts come back.** Beacon judges each monitor and posts what fires to the router, as vmalert does for the other rules through the gateway. The router groups it, and the bridge tells people, the notification channels and agents.
 - **Agents come in**: over REST and MCP for the evidence and the notes, and over the SSH channel to the machines.
 
 ## What runs where
@@ -72,17 +72,17 @@ In the reference deployment, Caddy serves 17001 as `https://status.example.com` 
   - the audit log: an event table with a hash chain and signed checkpoints.
 - **Recordings** of SSH sessions, as files beside it under `recordings/YYYY/MM/DD/`, kept for `ssh.keep` (180 days by default).
 - **The admin socket**, `ctl.sock` in the same directory, mode 0600. The command line reaches the running service through it, so `setup`, `user`, `agent`, `token`, `enroll`, `machine`, `ssh`, `silence`, `config` and `drill` need no network and no token. Only the service's own user and root may connect. Machines' tokens are made there, and so is the setup link that makes the first account.
-- **Metrics and rules are not Beacon's**: VictoriaMetrics stores and queries the probes' results (400 days in the reference deployment), and vmalert evaluates the rules.
+- **Metrics and rules are not Beacon's**: VictoriaMetrics stores and queries the probes' results (400 days in the reference deployment), and vmalert evaluates the rules other than the monitors'. Beacon keeps each monitor's state, latest checks, events and uptime counters itself.
 
 ## An alert's path
 
 From a service breaking to people and agents hearing of it, with the reference rules and the default settings:
 
 1. **Probes push.** Every minute, `beacon-probe agent` probes the targets the gateway handed it. It pushes the samples in the Prometheus text format, and keeps a queue on disk for when the network is down. Its token names its location. The gateway labels everything it writes with the location, region, network and host from the catalogue, and with `job="probe"`, the kind of its token. So a probe cannot speak for another, a host or a heartbeat cannot pass for a probe, and a location whose machine has expired cannot write at all (`location.inactive`).
-2. **Rules decide.** vmalert evaluates the rules every 30 seconds.
-   - A location counts as failing a service once it has failed it for 3 minutes.
-   - The service is down when at least two locations fail it, and they are at least half of those reporting.
-   - `ServiceDown` fires after that has held for 40 seconds in the reference rules. vmalert posts it to the gateway's `POST /api/v2/alerts`, in Alertmanager's form, with the rules token. Delivery also depends on probe cadence, ingestion and the alert route.
+2. **Beacon decides.** It judges every monitor as results arrive, and again every 10 seconds.
+   - A location counts as failing a monitor once it has failed more times in a row than the monitor's retries.
+   - The monitor is down when at least two locations fail it, and they are at least half of those reporting (or the only one reporting).
+   - `ServiceDown` fires at once, and goes to the router as the rule engine's alerts do. Delivery also depends on probe cadence and the alert route. vmalert still evaluates the other rules and posts what fires to the gateway's `POST /api/v2/alerts` with the rules token.
 3. **The router groups.** It does Alertmanager's job inside Beacon:
    - Alerts are grouped by `alertname` and `service`, unless a route says otherwise.
    - A new group waits `group_wait` (30 seconds) for more alerts before it is sent. It is then updated at most every `group_interval` (2 minutes).
@@ -100,7 +100,7 @@ From a service breaking to people and agents hearing of it, with the reference r
 
 An agent acts for a person, its owner. It never does more than its owner's role allows, read afresh on every request. Woken by a hook or asked by a person, it signs in once: through the browser with MCP's OAuth, or with a token. That identity opens every door:
 
-- **REST and MCP** call the same bridge methods. `add_note`, `ack_alert` and `silence_alert` write, and every write is in the audit log and echoed to the alert chat. `get_evidence` gathers in one answer, over a window that opens 30 minutes before the alert started:
+- **REST and MCP** call the same bridge methods. `add_note`, `ack_alert` and `silence_alert` write, and every write is in the audit log and echoed to the alert chat. `get_alert` gathers in one answer, over a window that opens 30 minutes before the alert started:
   - each location's result and reason (from VictoriaMetrics);
   - the other alerts in the same failure domain;
   - the change events just before;
@@ -137,7 +137,7 @@ A machine Beacon cannot reach connects out with plain `ssh -R` and a key registe
 ## Configuration
 
 - **The configuration file** (`/etc/beacon/config.yaml`) names everything else: ports, VictoriaMetrics, the chat, hooks, the SSH channel. It names secrets only as `*_file` paths, and is read when the service starts.
-- **What Beacon monitors** lives in the database: the catalogue (probe locations, heartbeats, expiring resources, status pages), the probe target sets and the probe modules. It is changed through the API, MCP and the command line. Every change is checked as the files always were, and takes effect at once. Each change is a version, with who made it and the values before and after, and can be reverted. The latest 10,000 changes are kept.
+- **What Beacon monitors** lives in the database: the monitors and the catalogue (probe locations, expiring resources, status pages). Monitors compile to the targets and modules the probes read. It is changed in the console, through the API, MCP and the command line. Every change is checked as the files always were, and takes effect at once. Each change is a version, with who made it and the values before and after, and can be reverted. The latest 10,000 changes are kept.
 - **Files are for import and export.** The first start imports them into a database that holds no configuration yet. `SIGHUP` imports them again, but only when nothing was changed through Beacon since the last import. `beacon config import DIR` imports a directory at any time, and `config export DIR` writes the configuration back as files.
 
 ## Packages
@@ -162,7 +162,7 @@ A machine Beacon cannot reach connects out with plain `ssh -R` and a key registe
 | `internal/store` | The state on top of them: groups (with notes and agent calls), silences, accounts and one-time links, agents and their presets, tokens (hashed, with scopes, subjects, expiry, SSH keys and machines), OAuth clients and grants, machines, the index of SSH sessions, change events, console sign-ins, the audit log, the drill |
 | `internal/ctl` | The admin socket in the data directory, behind the command line's `setup`, `user`, `agent`, `token`, `enroll`, `machine`, `ssh`, `silence`, `config` and `drill` |
 | `internal/catalog`, `internal/targets` | Locations, heartbeats, resources and status pages; the target files and the probe protocol's types; the checks every change passes |
-| `internal/configdb` | The catalogue, target sets and module file in the database: changes with versions, history and revert, import and export, the state the gateway reads |
+| `internal/configdb` | The monitors and the catalogue in the database: changes with versions, history and revert, import and export, the targets and modules the gateway serves |
 | `internal/probe`, `internal/hostmetrics`, `internal/agent` | The probers (Blackbox-compatible, plus container registries, Git over HTTP and RDAP) with failure reasons; host metrics from `/proc`; the agent's cycle and disk queue |
 | `internal/inventory` | CDN nodes against their clusters' DNS rotations |
 | `internal/config`, `internal/i18n`, `internal/metrics`, `internal/vm`, `internal/clientip`, `internal/version` | Configuration and secrets; translations; the `/metrics` writer; VictoriaMetrics queries; client addresses; build information |

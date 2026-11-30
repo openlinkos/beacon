@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d15f1ed7
+sourceHash: sha256-83500bfa
 ---
 
 # 命令行
@@ -42,11 +42,11 @@ docker exec beacon beacon token list
 
 ### beacon config
 
-目录、检测目标和模块放在数据库里（[检测一个服务](../guide/monitoring.md)）。这些命令把它们作为一个带版本的变更修改。`import` 读 `DIR/catalog`、`DIR/targets` 和 `DIR/targets/modules.yml`，也就是 `export` 写出的布局。
+目录和监控放在数据库里（[检测一个服务](../guide/monitoring.md)）。这些命令把它们作为一个带版本的变更修改。`import` 读 `DIR/catalog` 和 `DIR/monitors`，也就是 `export` 写出的布局；也读有监控之前的布局（`DIR/targets` 和 `DIR/targets/modules.yml`），并转换成监控。
 
 | 子命令 | 参数 | 作用 |
 | --- | --- | --- |
-| `import` DIR | `-dry-run`、`-note` | 把 DIR 下的文件作为一次变更设为目录、目标和模块。`-dry-run` 只说会改什么，不改动；`-note` 写明原因，随变更保存并显示在告警群 |
+| `import` DIR | `-dry-run`、`-note` | 把 DIR 下的文件作为一次变更设为目录和监控。`-dry-run` 只说会改什么，不改动；`-note` 写明原因，随变更保存并显示在告警群 |
 | `export` DIR | | 把配置按同样布局写到该目录，并删除配置里已不存在的文件 |
 | `history` | `-limit` | 变更列表：版本、时间、谁、途径、动作、备注。`-limit`（默认 20）定条数 |
 | `revert` VERSION | `-note` | 回到 `history` 里的某个版本 |

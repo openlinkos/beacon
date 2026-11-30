@@ -9,7 +9,7 @@ The commands assume the reference deployment, run from `/opt/beacon` on the cent
 Three places answer most questions:
 
 - **The logs.** `docker compose logs beacon` (the service's log, in JSON lines) and `docker compose logs vmalert`. On a probe machine, `journalctl -u beacon-probe -n 50`.
-- **`GET /api/v1/bridge`**, or the MCP tool `status_summary`: whether alerts can reach people now, and why not. On the centre, `curl http://127.0.0.1:17001/readyz` gives the same reasons without a token. The reference deployment does not publish `/readyz` through Caddy.
+- **`alerting` in `GET /api/v1/monitors`**, or the MCP tool `list_monitors`: whether alerts can reach people now, and why not. On the centre, `curl http://127.0.0.1:17001/readyz` gives the same reasons without a token. The reference deployment does not publish `/readyz` through Caddy.
 - **VictoriaMetrics' UI**, `http://127.0.0.1:8428/vmui` on the centre: what the probes have actually sent.
 
 ## Installing
@@ -74,13 +74,7 @@ On the probe machine, `journalctl -u beacon-probe -n 50` says why:
 
 **Enrolling fails.** Enrolling also checks the catalogue. `beacon enroll probe edge-2` fails with `location edge-2 is not in the catalogue` until it is there. The second time, it fails with `probe-edge-2 is enrolled already; enroll it with -rotate to replace its token`.
 
-**A location reports, but one of your targets is missing from it.** The target set's name decides who probes it ([Targets](../guide/monitoring.md#targets)):
-
-- `all-…`: every location;
-- `overseas-…` and `mainland-…`: the locations of that region;
-- `<location id>-…`: that location only.
-
-A probe picks up a change within a minute.
+**A location reports, but one of your monitors is missing from it.** The monitor's `locations` and `regions` decide who checks it ([Where it is checked from](../guide/monitoring.md#targets)): neither is every location. A probe older than the monitors' release skips ping, DNS and the newer HTTP options; upgrade it. A probe picks up a change within a minute.
 
 **Results arrive late or in bursts.** Check the probe machine's clock. Results carry timestamps, and `probe/install.sh` warns when the clock is not synchronised with NTP.
 
@@ -88,21 +82,21 @@ A probe picks up a change within a minute.
 
 `probe_success` is 0 for a target that works in your browser.
 
-**Why.** The reason is in `probe_failure_info{reason}` and in the evidence: `dns`, `connect`, `timeout`, `tls`, `not_ssl`, `http_status`, `body`, `banner`, `protocol`, `auth`, `manifest` or `config`. The probe also logs each failure as `probe failed`, with the module, the target, the reason and a detail.
+**Why.** The reason is on the monitor's page, in `probe_failure_info{reason}` and in the evidence ([Why a check failed](../guide/monitoring.md#reasons)). The probe also logs each failure as `probe failed`, with the module (`monitor-<id>`), the target, the reason and a detail.
 
 **See it for yourself.** Run the probe once by hand on the probe machine, with the module file it was handed:
 
 ```bash
-sudo -u beacon-probe /opt/beacon-probe/bin/beacon-probe run -modules /var/lib/beacon-probe/state/modules.yml http_head https://example.com/
+sudo -u beacon-probe /opt/beacon-probe/bin/beacon-probe run -modules /var/lib/beacon-probe/state/modules.yml monitor-shop https://shop.example.com/healthz
 ```
 
 It prints the result's metrics and, when it fails, `failed: <reason>: <detail>`.
 
 **Common causes:**
 
-- a module that expects 200 where the service redirects (`http_status`; see `follow_redirects` and `valid_status_codes`);
-- a `HEAD` the service refuses;
-- a module that names a `password_file` the probe's secrets directory does not hold (`config`);
+- a monitor that does not accept the status the service answers with, or allows no redirects (`http_status`, `redirects`; see `accepted_status` and `max_redirects`);
+- a method the service refuses;
+- a monitor that names a `password_file` the probe's secrets directory does not hold (`config`);
 - a path that is slow from that location only (`timeout`; see the location's `probe.timeout` and `probe.retries`).
 
 ## Alerts
@@ -113,7 +107,7 @@ You expected an alert, and `GET /api/v1/alerts` (or `list_alerts`) has none. Fol
 
 1. **Do enough locations fail?** A service is down only when at least two locations fail it, and they are at least half of those reporting. One location's failure never fires anything, by design. In vmui, `probe_success{service="…"}` shows each location's results.
 2. **Long enough?** A location counts as failing after 3 minutes of failures. The reference `ServiceDown` rule requires its quorum to hold for 40 seconds after that. `ServiceDegraded` (at least two locations but fewer than half) and `MainlandPathDegraded` wait 5 minutes.
-3. **Does the rule engine reach Beacon?** When vmalert's alerts do not arrive, `GET /api/v1/bridge` says `no Watchdog from the rule engine since start` or `the Watchdog from the rule engine stopped`. Then read `docker compose logs vmalert`. Its notifier must point at the gateway (`-notifier.url=http://beacon:17006`) with the rules token (`rules.token_file`). A token with `alerts:send` posts alerts of its own, and its Watchdog does not count.
+3. **Does the rule engine reach Beacon?** When vmalert's alerts do not arrive, `alerting` in `GET /api/v1/monitors` says `no Watchdog from the rule engine since start` or `the Watchdog from the rule engine stopped`. Then read `docker compose logs vmalert`. Its notifier must point at the gateway (`-notifier.url=http://beacon:17006`) with the rules token (`rules.token_file`). A token with `alerts:send` posts alerts of its own, and its Watchdog does not count.
 4. **Is it muted?** A silence matching the alert keeps it from notifying: `beacon silence list`. A maintenance window makes such silences, with comments that begin with `maintenance:`. An inhibition rule mutes an alert while another fires. In the reference deployment, `ServiceDown` mutes `ServiceDegraded` and `MainlandPathDegraded` for the same service.
 
 **During a drill**, `curl -i https://status.example.com/drill/healthz` must answer `503` with `drill` while it runs. `beacon drill status` says until when.
@@ -123,7 +117,7 @@ You expected an alert, and `GET /api/v1/alerts` (or `list_alerts`) has none. Fol
 The alert is in `list_alerts`, but no card, no message and no phone call came.
 
 - **No channel configured.** Without a `feishu:` section or `pushover:`, alerts are recorded and shown, and nothing else. The log says `alert recorded; no notification channel is configured`. [Set up the Feishu app](../integrations/feishu.md), then restart Beacon.
-- **A channel failed.** The log says `feishu card failed; falling back` or `alert could not be delivered by any channel`. `GET /api/v1/bridge` lists `the Feishu long connection is down`, `a Feishu API call failed in the last 10 minutes` or `the Feishu API budget for this month is used up`.
+- **A channel failed.** The log says `feishu card failed; falling back` or `alert could not be delivered by any channel`. `alerting` in `GET /api/v1/monitors` lists `the Feishu long connection is down`, `a Feishu API call failed in the last 10 minutes` or `the Feishu API budget for this month is used up`.
 - **It went to the custom bot.** `info` alerts go to the group's custom bot, as plain messages, not cards. So do warnings, once the app has used 70% of `feishu.monthly_budget`.
 - **No page yet.** With the reference delays, a critical alert without a human acknowledgement or an active silence submits a Feishu urgent alert after 10 minutes and a Pushover page after 15. Failed escalation submissions retry at one-minute intervals while the alert remains eligible. The alert timeline shows when the provider's API accepted a submission. The device acknowledgement is a separate event. A human acknowledgement pauses escalation for `ack_ttl` (4 hours by default).
 
@@ -188,7 +182,7 @@ The API or MCP answers 401 or 403. Or the MCP client says it cannot connect, or 
 
 - **A location is missing** when it did not answer within `wait`. Its probe is down (see [A probe location shows no data](#a-probe-location-shows-no-data)), or it runs a `beacon-probe` older than probing on demand.
 - **`probe.busy` (429)**: the target was probed on demand less than 15 seconds ago, or the token has three requests in flight. Wait and ask again.
-- **`probe.not_found` (404)**: no active location probes that target. Check the target's spelling and its set's name.
+- **`probe.not_found` (404)**: no active location probes that target. Check the target's spelling, and the locations and regions of its monitor.
 
 ## The console and status pages
 
@@ -250,7 +244,7 @@ You edited the catalogue or target files, and the change is not in force.
 
 ### A change is refused with config.conflict or config.invalid
 
-- **`config.conflict` (409).** The change was based on an older version (`if_version`) and a later one is in force. Or a revert touches an item a later change touched. Read the item again (`GET /api/v1/config`, `get_config`) and decide afresh.
-- **`config.invalid` (422).** The change would not pass the checks, and the message says which; nothing changed. A common one: a location cannot go while a target set is named after it alone.
+- **`config.conflict` (409).** The change was based on an older version (`if_version`) and a later one is in force. Or a revert touches an item a later change touched. Read the item again (`GET /api/v1/config`, `get_monitor`) and decide afresh.
+- **`config.invalid` (422).** The change would not pass the checks, and the message says which; nothing changed. A common one: a location cannot go while a monitor names it.
 
 [Monitor a service](../guide/monitoring.md) has the rules.

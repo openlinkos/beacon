@@ -27,7 +27,7 @@ AI 编程 Agent 已经很会做运维活：读日志、找出配置里错的那�
 人和 Agent 共用同一套运维能力：
 
 - **从用户所在的地方检测**。一个不到 20 MB 的检测程序，装在任何小机器上，检测 HTTP、TLS、TCP、镜像仓库、Git 和域名到期，并记下每次失败的原因。只有多个检测点都说坏了才算故障，单个检测点网络不好不会吵醒任何人。
-- **叫醒 Agent 时证据一并给齐**。签名的 webhook 或 GitHub workflow 叫醒你指定的 Agent。一次 `get_evidence` 调用返回每个检测点的结果、同一故障域里的其他告警、故障前刚做的部署，以及人和 Agent 已经做过的事。
+- **叫醒 Agent 时证据一并给齐**。签名的 webhook 或 GitHub workflow 叫醒你指定的 Agent。一次 `get_alert` 调用返回每个检测点的结果、同一故障域里的其他告警、故障前刚做的部署，以及人和 Agent 已经做过的事。
 - **上服务器不用交出密钥**。Agent 经 Beacon 用自己的 `ssh`、`scp`、`rsync`，或者用 MCP 工具。每次连接 Beacon 签一张五分钟有效的证书，服务器只信任 Beacon。可以单独吊销一个 Agent，也可以一个开关停下所有 Agent。
 - **复查处置过程**。SSH 会话可在浏览器中回放。受支持的 Shell 集成会标记交互会话中的命令和退出码。告警保留处理备注、已启用的执行回报和恢复检查。
 - **修好要再测一遍**。修完 Agent 让所有检测点立刻重测（`probe_now`），一分钟内看到各自的结果。
@@ -85,7 +85,7 @@ docker exec beacon beacon setup    # 一次性链接：打开它，设置你的�
 claude mcp add --transport http --scope user beacon https://status.example.com/mcp
 ```
 
-然后在 Claude Code 里执行 `/mcp`，在浏览器里登录：Beacon 会请你把 Claude Code 允许为你的一个 Agent，并选好它能做什么、有效多久，全程不用复制任何令牌。之后在任意会话里问：*「现在有什么在报错吗？看一下证据，上机器查一查，告诉我你打算怎么处理。」* Agent 会根据 `get_evidence` 和机器上的实际情况回答，它执行过的一切都在控制台的「会话」里。没有浏览器的 Agent 改用令牌：`docker exec beacon beacon agent add oncall-bot -owner alice -preset oncall`。
+然后在 Claude Code 里执行 `/mcp`，在浏览器里登录：Beacon 会请你把 Claude Code 允许为你的一个 Agent，并选好它能做什么、有效多久，全程不用复制任何令牌。之后在任意会话里问：*「现在有什么在报错吗？看一下证据，上机器查一查，告诉我你打算怎么处理。」* Agent 会根据 `get_alert` 和机器上的实际情况回答，它执行过的一切都在控制台的「会话」里。没有浏览器的 Agent 改用令牌：`docker exec beacon beacon agent add oncall-bot -owner alice -preset oncall`。
 
 ## 文档
 

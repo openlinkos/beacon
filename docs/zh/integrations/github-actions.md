@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-771197e4
+sourceHash: sha256-c1f4293e
 ---
 
 # GitHub Actions
@@ -24,7 +24,7 @@ jobs:
           BEACON_TOKEN: ${{ secrets.BEACON_TOKEN }}
         run: |
           curl -fsS -H "Authorization: Bearer $BEACON_TOKEN" \
-            "https://status.example.com/api/v1/alerts/$ALERT/evidence" > evidence.json
+            "https://status.example.com/api/v1/alerts/$ALERT" > evidence.json
       # 接下来是 Agent 自己的步骤，带上 Beacon 的 MCP server 和它自己的令牌
 ```
 

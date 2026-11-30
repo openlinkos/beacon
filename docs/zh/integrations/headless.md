@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b08827bd
+sourceHash: sha256-ea2da13e
 ---
 
 # 无头 Agent 与 CI
@@ -197,10 +197,10 @@ sudo -u beacon-oncall -H env PATH="$oncall_path" codex login status
 
 `contrib/oncall/prompt.md` 是两者共用的提示词。它只有一页，全文见[值班提示词](on-call-prompt.md)。它按顺序告诉被叫醒的 Agent：
 
-1. 先拿证据（`get_evidence`）。
+1. 先拿证据（`get_alert`）。
 2. 再查证据指向的机器：用 Beacon 的工具（`run_command`、`read_file`、`list_machines`），或者用 `list_machines` 返回的 `ssh_config` 走 Agent 自己的 ssh。
 3. 修能安全修好的部分。
-4. 验证：能用 `probe_now` 就用，否则再调用一次 `get_evidence`。
+4. 验证：能用 `probe_now` 就用，否则再调用一次 `get_alert`。
 5. 最后用 `add_note` 写明结论、做了什么、还剩什么。
 
 还有几条规则：
