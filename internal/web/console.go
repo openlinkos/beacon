@@ -13,6 +13,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -131,7 +132,6 @@ func (s *Server) registerConsole(mux *http.ServeMux) {
 	at("POST", "/sign-out", s.action("", s.signOut))
 	s.registerWorkspaceAPI(at)
 	s.registerAccounts(at)
-	s.registerCredentials(at)
 	alertShares := s.shareLinksForm("alerts", "alert")
 	sessionShares := s.shareLinksForm("sessions", "session")
 	at("GET", "/alerts/{id}/share-links", s.console(bridge.ShareScope, alertShares))
@@ -446,6 +446,9 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, a store.Ac
 		return
 	}
 	_ = s.Store.Audit(store.AuditEntry{Time: s.now(), Actor: a.Username, Via: "console", Action: "console_sign_in", Detail: "until " + cs.Expires.UTC().Format(time.RFC3339)})
+	if l, ok := i18n.Parse(a.Language); ok { // the language the person chose, in this browser too
+		s.SetLanguage(w, l)
+	}
 	http.SetCookie(w, s.cookie(signInCookie, "", time.Time{}))
 	http.SetCookie(w, s.cookie(sessionCookie, id, cs.Expires))
 	http.Redirect(w, r, next, http.StatusSeeOther) //nolint:gosec // G710: next went through local, which keeps it on this site

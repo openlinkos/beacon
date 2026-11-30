@@ -1,0 +1,688 @@
+// Package vault is Beacon's password vault: logins, notes, cards, identities, SSH keys and API
+// credentials in personal vaults and shared collections, with folders, favourites, a trash, a
+// generator, TOTP codes, Send links encrypted in the browser, import, export and health reports.
+//
+// Items are sealed with AES-256-GCM under a key derived from master.key; the server can decrypt them,
+// because an agent's "use" of a secret needs the server to send it. The rows that decide who may do
+// what (items, collections and agents' grants) sit under a signed head anchored in a file beside the
+// database, so editing or rolling back the database file cannot widen anyone's access. Every reveal,
+// read, use, export and grant commits its audit record before the secret is unsealed.
+package vault
+
+import (
+	"context"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/x509"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/events"
+	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/kv"
+	"github.com/openlinkos/beacon/internal/secrets"
+	"github.com/openlinkos/beacon/internal/signedhead"
+	"github.com/openlinkos/beacon/internal/store"
+)
+
+// UseScope is the scope an agent needs to use or read a secret it has been granted.
+const UseScope = "secrets:use"
+
+// Permissions in a collection, weakest first.
+const (
+	PermViewWithoutSecrets = "view_without_secrets"
+	PermView               = "view"
+	PermEdit               = "edit"
+	PermManage             = "manage"
+)
+
+// Permissions lists the collection permissions, weakest first.
+var Permissions = []string{PermViewWithoutSecrets, PermView, PermEdit, PermManage}
+
+// Grant modes for agents.
+const (
+	ModeUse  = "use"  // the server sends the secret in the API item's request; the agent never sees it
+	ModeRead = "read" // the agent may read the item's secrets, giving a reason each time
+)
+
+const (
+	rankNone = iota
+	rankViewWithoutSecrets
+	rankView
+	rankEdit
+	rankManage
+)
+
+func rank(perm string) int { return slices.Index(Permissions, perm) + 1 }
+
+func permName(r int) string {
+	if r <= 0 {
+		return ""
+	}
+	return Permissions[r-1]
+}
+
+// Limits and windows.
+const (
+	RecentWindow  = 15 * time.Minute    // how recently a person must have signed in or re-entered their password
+	TrashKeep     = 30 * 24 * time.Hour // trashed items are purged after this
+	MaxGrant      = 365 * 24 * time.Hour
+	historyKeep   = 5
+	checkContext  = "beacon/team-credential/key-check/v1"
+	tableName     = "team-credentials"
+	collectionKey = "c/"
+	grantKey      = "g/"
+)
+
+var (
+	ErrNotFound      = errors.New("no such vault item, collection, folder or grant, or it is not shared with you")
+	ErrDenied        = errors.New("your permission does not allow this")
+	ErrInput         = errors.New("the vault request is invalid")
+	ErrConflict      = errors.New("it changed meanwhile; reload it and try again")
+	ErrReauth        = errors.New("enter your password again: this needs a recent sign-in")
+	ErrPassword      = errors.New("the password is not right")
+	ErrRateLimited   = errors.New("too many attempts; wait a few minutes and try again")
+	ErrState         = errors.New("the vault cannot be verified or is unavailable")
+	ErrAnchorPending = errors.New("the vault change was written to the database; its rollback anchor is awaiting verification")
+	ErrUpstream      = errors.New("the configured service could not be reached")
+	ErrNotEmpty      = errors.New("items are only in this collection; move or delete them first")
+	ErrExposedOff    = errors.New("the exposed-password check is switched off in settings")
+
+	bucket      = []byte("team_credentials")
+	personal    = []byte("vault_personal")
+	checkKeyRow = []byte("key-check")
+	headKey     = []byte("signed-head")
+	idRE        = regexp.MustCompile(`^[a-f0-9]{32}$`)
+	headerRE    = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$")
+	methods     = []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
+)
+
+type inputError struct{ msg string }
+
+func (e inputError) Error() string        { return e.msg }
+func (e inputError) Is(target error) bool { return target == ErrInput }
+
+// inputErr is ErrInput with a message that says what to put right; it never carries a secret.
+func inputErr(msg string) error { return inputError{msg} }
+
+// Bot echoes vault actions to the alert chat.
+type Bot interface {
+	Send(context.Context, string) error
+}
+
+// Groups is where the vault learns people's groups, for collections shared with a group.
+type Groups interface {
+	GroupsOf(username string) []string
+	GroupExists(name string) bool
+}
+
+// Reauth says whether a person proved who they are recently: their sign-in, or their password
+// entered again. The vault has its own (Verify); the platform's can replace it.
+type Reauth interface {
+	Recent(p store.Principal, within time.Duration) bool
+}
+
+// Deps is what the vault needs.
+type Deps struct {
+	Store        *store.Store
+	AnchorDir    string
+	AllowedHosts []string
+	ExposedCheck bool // the HIBP range check; off unless an owner switches it on
+	Groups       Groups
+	Reauth       Reauth
+	Bot          Bot
+	Lang         i18n.Lang
+	Log          *slog.Logger
+	Now          func() time.Time
+	RootCAs      *x509.CertPool // nil uses the system trust store
+	HIBP         string         // the range API's base address; tests set it
+}
+
+// Service is the vault.
+type Service struct {
+	d    Deps
+	aead cipher.AEAD
+	head signedhead.Table
+	http *http.Client
+
+	mu            sync.Mutex // serialises the signed head and its anchor
+	pendingAnchor signedhead.Head
+
+	smu     sync.RWMutex // guards the settings below and those in d
+	allowed map[string]bool
+
+	limits   *limiter
+	verified sync.Map // console proof -> time.Time of the last Verify
+	totpSeen sync.Map // principal key + item -> time.Time of the last audited TOTP look
+	hibp     sync.Map // SHA-1 prefix -> hibpCache
+}
+
+// Open opens the vault in Deps.Store, checks the key against the database, and migrates the team
+// credentials of earlier versions into items.
+func Open(key []byte, d Deps) (*Service, error) {
+	if d.Store == nil || d.AnchorDir == "" {
+		return nil, ErrInput
+	}
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	if d.Log == nil {
+		d.Log = slog.Default()
+	}
+	if d.HIBP == "" {
+		d.HIBP = "https://api.pwnedpasswords.com"
+	}
+	a, err := secrets.DeriveAEAD(key, "beacon/team-credential/encryption/v1")
+	if err != nil {
+		return nil, err
+	}
+	mac, err := secrets.DeriveKey(key, "beacon/team-credential/policy/v1")
+	if err != nil {
+		return nil, err
+	}
+	allowed, err := parseAllowedHosts(d.AllowedHosts)
+	if err != nil {
+		return nil, err
+	}
+	s := &Service{d: d, aead: a, allowed: allowed, http: httpClient(d.RootCAs), limits: newLimiter(d.Now)}
+	s.head = signedhead.Table{
+		Name: tableName, Bucket: bucket, HeadKey: headKey, SK: func() []byte { return mac },
+		Anchor: signedhead.FileAnchor{Dir: d.AnchorDir},
+		Alert:  func(msg string) { d.Log.Error("the vault cannot be verified", "reason", msg) },
+	}
+	if err := s.checkKey(); err != nil {
+		return nil, err
+	}
+	if err := s.migrate(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// UpdateSettings applies settings saved at run time.
+func (s *Service) UpdateSettings(allowedHosts []string, exposedCheck bool, lang i18n.Lang, bot Bot) {
+	if s == nil {
+		return
+	}
+	allowed, err := parseAllowedHosts(allowedHosts)
+	if err != nil {
+		return
+	}
+	s.smu.Lock()
+	s.allowed, s.d.ExposedCheck, s.d.Lang, s.d.Bot = allowed, exposedCheck, lang, bot
+	s.smu.Unlock()
+}
+
+// SetGroups connects the vault to people's groups.
+func (s *Service) SetGroups(g Groups) {
+	s.smu.Lock()
+	s.d.Groups = g
+	s.smu.Unlock()
+}
+
+func (s *Service) groups() Groups {
+	s.smu.RLock()
+	defer s.smu.RUnlock()
+	return s.d.Groups
+}
+
+func (s *Service) settings() (lang i18n.Lang, bot Bot, exposed bool) {
+	s.smu.RLock()
+	defer s.smu.RUnlock()
+	return s.d.Lang, s.d.Bot, s.d.ExposedCheck
+}
+
+func (s *Service) checkKey() error {
+	return s.d.Store.Storage().Update(func(tx kv.Tx) error {
+		tracked, err := s.head.Anchor.Tracks(s.head.Name)
+		if err != nil || !tracked && tx.Get(bucket, headKey) != nil {
+			return ErrState
+		}
+		if !tracked {
+			if err := s.head.Anchor.Record(s.head.Name, 0); err != nil {
+				return ErrState
+			}
+		}
+		h := s.loadHead(tx)
+		if h.Status == signedhead.StatusFailsafe {
+			return ErrState
+		}
+		if box := tx.Get(bucket, checkKeyRow); len(box) != 0 {
+			p, err := secrets.UnsealValue(s.aead, box, checkContext)
+			clear(p)
+			if err != nil {
+				return ErrState
+			}
+			return nil
+		}
+		if h.Status != signedhead.StatusEmpty {
+			return ErrState
+		}
+		box, err := secrets.SealValue(s.aead, []byte(checkContext), checkContext)
+		if err != nil {
+			return err
+		}
+		return tx.Put(bucket, checkKeyRow, box)
+	})
+}
+
+func (s *Service) loadHead(tx kv.Tx) signedhead.LoadResult {
+	if tracked, err := s.head.Anchor.Tracks(s.head.Name); err != nil || !tracked {
+		s.d.Log.Error("the vault's rollback anchor is absent or unreadable")
+		return signedhead.LoadResult{Status: signedhead.StatusFailsafe}
+	}
+	return s.head.Load(tx)
+}
+
+func (s *Service) repairAnchor() error {
+	if s.pendingAnchor.Epoch == 0 {
+		return nil
+	}
+	if err := s.head.AfterCommit(s.pendingAnchor); err != nil {
+		return ErrAnchorPending
+	}
+	s.pendingAnchor = signedhead.Head{}
+	return nil
+}
+
+func newID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// ---- who is asking
+
+// who is the principal as revalidated in the transaction that acts.
+type who struct {
+	cli    string // the command line's actor
+	p      store.Principal
+	user   string       // the person, or the agent's owner
+	agent  *store.Agent // set for an agent
+	owner  bool         // a person whose role is owner: manages every collection
+	groups []string
+}
+
+func (w who) name() string {
+	if w.cli != "" {
+		return w.cli
+	}
+	return w.p.Name()
+}
+
+func (w who) person() bool { return w.agent == nil }
+
+func (w who) event(via, action, object, detail string) events.Event {
+	if w.cli != "" {
+		via = "cli"
+	}
+	e := events.Event{Actor: w.name(), Via: via, Action: action, Object: object, Detail: detail}
+	if w.agent != nil {
+		e.OnBehalf = w.user
+	}
+	return e
+}
+
+// resolve revalidates p in tx: a person signed in to the console, or an agent with its token or OAuth
+// grant and the secrets:use scope. Anyone else has no vault.
+func (s *Service) resolve(tx kv.Tx, p store.Principal) (who, error) {
+	current, a, ok := s.d.Store.TeamPrincipal(tx, p)
+	if !ok {
+		return who{}, ErrDenied
+	}
+	if current.Agent == "" {
+		w := who{p: current, user: current.User, owner: current.Owner()}
+		if g := s.groups(); g != nil {
+			w.groups = g.GroupsOf(current.User)
+		}
+		return w, nil
+	}
+	if !current.Has(UseScope) || !p.Has(UseScope) {
+		return who{}, ErrDenied
+	}
+	return who{p: current, user: current.User, agent: &a}, nil
+}
+
+// personWho is username as a person, for measuring an agent's access against its owner's.
+func (s *Service) personWho(tx kv.Tx, username string) (who, bool) {
+	p, ok := s.d.Store.TeamPerson(tx, username)
+	if !ok {
+		return who{}, false
+	}
+	w := who{p: p, user: username, owner: p.Owner()}
+	if g := s.groups(); g != nil {
+		w.groups = g.GroupsOf(username)
+	}
+	return w, true
+}
+
+// ---- the state a transaction sees
+
+type state struct {
+	s      *Service
+	tx     kv.Tx
+	h      signedhead.LoadResult
+	now    time.Time
+	lang   i18n.Lang
+	items  map[string]*itemRow
+	colls  map[string]*Collection
+	grants map[string]*Grant
+	owners map[string]*who // agents' owners, as people
+
+	put   map[string][]byte
+	del   []string
+	audit []events.Event
+	uses  bool // the audit records also go to the uses log
+	tells []string
+}
+
+func (s *Service) newState(tx kv.Tx) (*state, error) {
+	h := s.loadHead(tx)
+	if h.Status == signedhead.StatusFailsafe {
+		return nil, ErrState
+	}
+	lang, _, _ := s.settings()
+	st := &state{s: s, tx: tx, h: h, now: s.d.Now().UTC(), lang: lang, items: map[string]*itemRow{}, colls: map[string]*Collection{},
+		grants: map[string]*Grant{}, owners: map[string]*who{}, put: map[string][]byte{}}
+	for key := range h.Head.Entries {
+		switch {
+		case strings.HasPrefix(key, collectionKey):
+			var c Collection
+			if st.verified(key, &c) && c.ID == key[len(collectionKey):] {
+				st.colls[c.ID] = &c
+			}
+		case strings.HasPrefix(key, grantKey):
+			var g Grant
+			if st.verified(key, &g) && g.ID == key[len(grantKey):] {
+				st.grants[g.ID] = &g
+			}
+		}
+	}
+	return st, nil
+}
+
+func (st *state) verified(key string, v any) bool {
+	b := st.tx.Get(bucket, []byte(key))
+	if !signedhead.Accept(st.h, key, b) || json.Unmarshal(b, v) != nil {
+		st.s.d.Log.Warn("ignored an unverified vault row")
+		return false
+	}
+	return true
+}
+
+// item loads an item row verified against the head; nil when there is none.
+func (st *state) item(id string) *itemRow {
+	if it, ok := st.items[id]; ok {
+		return it
+	}
+	if !idRE.MatchString(id) {
+		return nil
+	}
+	if _, named := st.h.Head.Entries[id]; !named {
+		return nil
+	}
+	var it itemRow
+	if !st.verified(id, &it) || it.ID != id || it.Schema != schema {
+		return nil
+	}
+	st.items[id] = &it
+	return &it
+}
+
+func (st *state) eachItem(fn func(*itemRow)) {
+	ids := make([]string, 0, len(st.h.Head.Entries))
+	for key := range st.h.Head.Entries {
+		if idRE.MatchString(key) {
+			ids = append(ids, key)
+		}
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		if it := st.item(id); it != nil {
+			fn(it)
+		}
+	}
+}
+
+func (st *state) save(key string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	st.put[key] = b
+	return nil
+}
+
+func (st *state) saveItem(it *itemRow) error {
+	st.items[it.ID] = it
+	return st.save(it.ID, it)
+}
+
+func (st *state) drop(key string) {
+	delete(st.put, key)
+	st.del = append(st.del, key)
+}
+
+func (st *state) record(e events.Event) { st.audit = append(st.audit, e) }
+
+func (st *state) tell(text string) { st.tells = append(st.tells, text) }
+
+// collRank is w's permission in collection id.
+func (st *state) collRank(w who, id string) int {
+	c := st.colls[id]
+	if c == nil || w.agent != nil {
+		return rankNone
+	}
+	if w.owner {
+		return rankManage
+	}
+	best := rankNone
+	for _, m := range c.Members {
+		if m.Kind == MemberPerson && m.Name == w.user || m.Kind == MemberGroup && slices.Contains(w.groups, m.Name) {
+			best = max(best, rank(m.Permission))
+		}
+	}
+	return best
+}
+
+// itemRank is a person's permission on an item: the owner of a personal item manages it; a shared
+// item gives the best of its collections.
+func (st *state) itemRank(w who, it *itemRow) int {
+	if w.agent != nil {
+		return rankNone
+	}
+	if it.Owner != "" {
+		if it.Owner == w.user {
+			return rankManage
+		}
+		return rankNone
+	}
+	best := rankNone
+	for _, c := range it.Collections {
+		best = max(best, st.collRank(w, c))
+	}
+	return best
+}
+
+func (st *state) ownerOf(a *store.Agent) *who {
+	if w, ok := st.owners[a.Owner]; ok {
+		return w
+	}
+	var out *who
+	if w, ok := st.s.personWho(st.tx, a.Owner); ok {
+		out = &w
+	}
+	st.owners[a.Owner] = out
+	return out
+}
+
+// agentGrant is the live grant that gives agent a the item, in the strongest mode its owner's own
+// permission allows: read needs the owner to see secrets, use only to see the item.
+func (st *state) agentGrant(a *store.Agent, it *itemRow) (Grant, bool) {
+	if !it.Deleted.IsZero() {
+		return Grant{}, false
+	}
+	owner := st.ownerOf(a)
+	if owner == nil {
+		return Grant{}, false
+	}
+	ownerRank := st.itemRank(*owner, it)
+	var best Grant
+	found := false
+	for _, g := range st.grants {
+		if !g.matches(a) || !st.now.Before(g.Until) || g.Item != it.ID && (g.Collection == "" || !slices.Contains(it.Collections, g.Collection)) {
+			continue
+		}
+		mode := g.Mode
+		if mode == ModeRead && ownerRank < rankView {
+			mode = ModeUse
+		}
+		if ownerRank < rankViewWithoutSecrets {
+			continue
+		}
+		if !found || mode == ModeRead && best.Mode != ModeRead || mode == best.Mode && g.Until.After(best.Until) {
+			best, found = *g, true
+			best.Mode = mode
+		}
+	}
+	return best, found
+}
+
+// ---- transactions
+
+// write runs fn in one transaction with the caller revalidated (nil: Beacon itself), then commits the
+// head, the audit records and the anchor, and echoes to the chat.
+func (s *Service) write(ctx context.Context, p *store.Principal, fn func(*state, who) error) error {
+	return s.writeWith(ctx, func(st *state) (who, error) {
+		if p == nil {
+			return who{}, nil
+		}
+		return s.resolve(st.tx, *p)
+	}, fn)
+}
+
+// writeAs runs fn for the command line: an operator on the server, who manages every collection and
+// sees no personal vault.
+func (s *Service) writeAs(ctx context.Context, actor string, fn func(*state, who) error) error {
+	return s.writeWith(ctx, func(*state) (who, error) { return who{cli: actor, owner: true}, nil }, fn)
+}
+
+func (s *Service) writeWith(ctx context.Context, resolve func(*state) (who, error), fn func(*state, who) error) error {
+	s.mu.Lock()
+	if err := s.repairAnchor(); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	var head signedhead.Head
+	var tells []string
+	err := s.d.Store.Storage().UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
+		st, err := s.newState(tx)
+		if err != nil {
+			return err
+		}
+		w, err := resolve(st)
+		if err != nil {
+			return err
+		}
+		if err := fn(st, w); err != nil {
+			return err
+		}
+		if len(st.put) > 0 || len(st.del) > 0 {
+			for k, v := range st.put {
+				if err := tx.Put(bucket, []byte(k), v); err != nil {
+					return err
+				}
+			}
+			for _, k := range st.del {
+				if err := tx.Delete(bucket, []byte(k)); err != nil {
+					return err
+				}
+			}
+			if head, err = s.head.CommitFrom(tx, st.h, st.put, st.del); err != nil {
+				return ErrState
+			}
+		}
+		for _, e := range st.audit {
+			e.Time = st.now
+			if err := s.d.Store.AppendAuditTx(raw, e); err != nil {
+				return err
+			}
+			if st.uses {
+				if err := s.d.Store.UsesLog().AppendTx(raw, &e); err != nil {
+					return err
+				}
+			}
+		}
+		tells = st.tells
+		return nil
+	})
+	if err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	if head.Epoch != 0 {
+		if err := s.head.AfterCommit(head); err != nil {
+			s.d.Log.ErrorContext(ctx, "could not anchor the vault change", "err", err)
+			s.pendingAnchor = head
+			s.mu.Unlock()
+			return ErrAnchorPending
+		}
+	}
+	s.mu.Unlock()
+	if _, bot, _ := s.settings(); bot != nil {
+		for _, t := range tells {
+			if err := bot.Send(ctx, t); err != nil {
+				s.d.Log.WarnContext(ctx, "could not echo the vault action")
+			}
+		}
+	}
+	return nil
+}
+
+// read runs fn in a read-only transaction with the caller revalidated.
+func (s *Service) read(p store.Principal, fn func(*state, who) error) error {
+	s.mu.Lock()
+	err := s.repairAnchor()
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return s.d.Store.Storage().View(func(tx kv.Tx) error {
+		w, err := s.resolve(tx, p)
+		if err != nil {
+			return err
+		}
+		st, err := s.newState(tx)
+		if err != nil {
+			return err
+		}
+		return fn(st, w)
+	})
+}
+
+// echo is the chat line for an action on a shared item; personal vaults stay out of the chat.
+func (st *state) echo(w who, action string, it *itemRow, via string) {
+	if it != nil && it.Owner != "" {
+		return
+	}
+	name := ""
+	if it != nil {
+		name = it.Name
+	}
+	st.tell(i18n.T(st.lang, "%s performed %s on vault item %s via %s", w.name(), action, name, via))
+}
+
+// ExposedCheckOn reports whether an owner switched the exposed-password check on.
+func (s *Service) ExposedCheckOn() bool {
+	_, _, on := s.settings()
+	return on
+}

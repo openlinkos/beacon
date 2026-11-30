@@ -1,0 +1,45 @@
+// Terminal is an interactive SSH session in the browser: xterm.js (loaded only when a page opens one)
+// on the console's terminal WebSocket (internal/web/terminal.go). The server opens a recorded session
+// on the machine as the signed-in person and answers {type: ready|error|exit} in text frames and the
+// session's output in binary frames; keystrokes go back as binary frames and the size as
+// {type: "resize", cols, rows}. It fits its box, follows the theme, finds text, and opens links.
+import { lazy, Suspense } from 'react'
+
+export type TerminalStatus = 'connecting' | 'connected' | 'closed' | 'error'
+
+export type TerminalEvent = {
+  status: TerminalStatus
+  sessionId?: string // the recorded session, once the server names it
+  user?: string // the account on the machine
+  error?: { text: string; code?: string; technical?: string } // what failed, in the person's words
+}
+
+export type TerminalHandle = {
+  focus: () => void
+  findNext: (text: string) => boolean
+  findPrevious: (text: string) => boolean
+  clearSearch: () => void
+  paste: (text: string) => void
+}
+
+export type TerminalProps = {
+  machine: string
+  csrf: string // the session's CSRF secret
+  account?: string // the account on the machine, when the person chooses one
+  fontSize?: number // default 13
+  connectKey?: number // change it to connect again
+  label: string // for screen readers: "SSH terminal on edge-1"
+  failedText: string // what to say when the connection is refused before it opens
+  onEvent?: (event: TerminalEvent) => void
+  onHandle?: (handle: TerminalHandle | null) => void
+}
+
+const XTerm = lazy(() => import('./terminal-xterm'))
+
+export function Terminal(props: TerminalProps) {
+  return (
+    <Suspense fallback={<div className="terminal terminal-loading" aria-hidden="true" />}>
+      <XTerm {...props} />
+    </Suspense>
+  )
+}

@@ -12,7 +12,6 @@ import (
 
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/i18n"
-	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
 
@@ -201,12 +200,7 @@ func TestWorkspaceUnifiedDomainAPIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vault, err := secrets.Open(master, secrets.Deps{Store: e.st, AnchorDir: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
 	e.srv.Settings = mgr
-	e.srv.Credentials = vault
 	e.mux = http.NewServeMux()
 	e.srv.Register(e.mux)
 
@@ -250,23 +244,11 @@ func TestWorkspaceUnifiedDomainAPIs(t *testing.T) {
 	// 3. Overview, Monitors, Members, SSH Keys, Audit & Settings endpoints respond 200.
 	for _, ep := range []string{
 		"/overview", "/machines", "/sessions", "/ssh-keys", "/members", "/agents", "/tokens", "/account",
-		"/credentials", "/audit", "/changes", "/settings",
+		"/audit", "/changes", "/settings",
 	} {
 		resp := owner.get(root + ep)
 		if resp.code != http.StatusOK {
 			t.Fatalf("GET %s: %d %s", ep, resp.code, resp.body)
 		}
-	}
-
-	// 4. Create & reveal a password credential in the vault.
-	code, body, _ := jsonDo(http.MethodPost, root+"/credentials", owner.csrf, `{"name":"Prod Postgres","kind":"database","username":"app","value":"super-secret-pw","policy":"never"}`)
-	if code != http.StatusCreated || strings.Contains(body, "super-secret-pw") {
-		t.Fatalf("create credential: %d %s", code, body)
-	}
-	var created struct{ ID string }
-	_ = json.Unmarshal([]byte(body), &created)
-	code, body, _ = jsonDo(http.MethodPost, root+"/credentials/"+created.ID+"/reveal", owner.csrf, "")
-	if code != http.StatusOK || !strings.Contains(body, "super-secret-pw") {
-		t.Fatalf("reveal credential: %d %s", code, body)
 	}
 }

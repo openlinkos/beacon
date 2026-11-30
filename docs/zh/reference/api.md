@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-9543a6bf
+sourceHash: sha256-2936a6db
 ---
 
 # REST API
@@ -14,7 +14,7 @@ REST API 面向通过 HTTP 使用 Beacon 的脚本、机器人和 Agent。这一
 
 ## 获取凭据 {#getting-a-credential}
 
-除了 `GET /api/v1/openapi.yaml`，每个接口都需要 bearer 凭据，放在 `Authorization: Bearer …` 里。用哪一种，取决于谁来调用：
+除了 `GET /api/v1/openapi.yaml` 和 `GET /api/v1/i18n`，每个接口都需要 bearer 凭据，放在 `Authorization: Bearer …` 里。用哪一种，取决于谁来调用：
 
 | 谁来调用 | 凭据 | 从哪里来 |
 | --- | --- | --- |
@@ -31,6 +31,8 @@ docker exec beacon beacon agent add ops-script -owner alice -preset oncall > ops
 密钥是 `lbt_` 加 52 个字符，只在标准输出打印这一次。使用它的命令打印在标准错误里。Beacon 只保存密钥的 SHA-256 哈希。
 
 令牌到期失效（默认 365 天），到期前可以用 `POST /api/v1/token/renew` 给自己续期（[令牌](#the-token)）。`beacon token list` 列出所有令牌，`beacon token revoke NAME` 立即作废一个。Agent 的凭据能做什么，取决于它的[预设和所有者的角色](#scopes)。
+
+控制台调用同样的接口，用的不是凭据，而是成员已登录的会话：会话 cookie 只接受来自 Beacon 自己页面的请求（否则返回 `auth.cross_origin`）；除了读取，还要在 `X-CSRF-Token` 头里带上会话的 CSRF 密钥（否则返回 `auth.csrf`），这个密钥由 `GET /api/v1/me` 给出。会话能做的就是成员的角色允许的事，每次请求重新读取；它的写入在审计日志里记作 `via` `console`。请求带了 bearer 凭据时，以凭据为准。
 
 ## 请求与应答 {#requests-and-answers}
 
@@ -60,7 +62,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 | `sessions:read` | 会话的文字记录和录像 |
 | `config:write` | 修改 Beacon 监控的内容（目录、检测目标集和检测模块）和状态页，也能读取 |
 | `accounts:write` | 管理成员账号、所有人的 Agent 和系统设置，供所有者账号或独立管理令牌使用 |
-| `secrets:use` | 按托管凭据的授权和策略列出、代发或读取凭据托管库中的凭据 |
+| `secrets:use` | Agent 使用密码库：列出、使用和读取授权给它的条目 |
 | `maintenance:write` | 安排和结束维护窗口：状态页会提前公告，窗口内相关服务的告警会被静默 |
 | `incidents:write` | 留给在状态页上手写事件；目前还没有接口用到（事件来自告警组） |
 | `probe:write` | 检测点：推送结果，获取它的检测目标、检测模块和设置，按需重测。只能以它自己的检测点身份写入 |
@@ -254,6 +256,13 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | `PATCH /api/v1/users/{name}` | `accounts:write` | 修改成员的 `role`、`display_name` 或 `feishu_open_id`（联系信息，从不用于登录），或设置 `disabled`；立即作用于他的会话和 Agent。Beacon 始终保留一个启用的所有者（`user.last_owner`） |
 | `POST /api/v1/users/{name}/reset` | `accounts:write` | 一个一次性的重设密码链接，30 分钟内有效，只在应答里出现。设置新密码会结束此人在控制台的登录和其 Agent 的 OAuth 登录，并移除此人自己的 SSH 密钥 |
 | `DELETE /api/v1/users/links/{id}` | `accounts:write` | 按 `id` 撤回一条待用的邀请或重设链接（没有待用的链接时返回 `link.not_found`） |
+| `GET /api/v1/groups` | `status:read` | 用户组：授权规则和共享密码库集合可以一次指定的一组人员，每个带 `name`、`description` 和 `members`（用户名） |
+| `GET /api/v1/groups/{name}` | `status:read` | 一个用户组（没有时返回 `group.not_found`） |
+| `POST /api/v1/groups` | `accounts:write` | 创建用户组：`name`（小写，创建后不能改，重名时返回 `group.exists`）、`description`、`members`（用户名不对应任何人时返回 `group.member_unknown`） |
+| `PATCH /api/v1/groups/{name}` | `accounts:write` | 修改用户组的 `description`，或整体替换 `members`；没给的字段保持不变 |
+| `DELETE /api/v1/groups/{name}` | `accounts:write` | 删除用户组；指定了它的地方不再通过它覆盖任何人 |
+| `POST /api/v1/groups/{name}/members` | `accounts:write` | 按 `usernames` 加入成员；已在组里的保持不变 |
+| `DELETE /api/v1/groups/{name}/members/{username}` | `accounts:write` | 把一个人移出用户组（不在组里时返回 `group.not_member`） |
 | `GET /api/v1/ssh-keys` | `machines:ssh` | 调用者自己的 SSH 密钥；Agent 的密钥属于它的 Agent，无论哪个凭据来问，Agent 自己登记的密钥会写明经由哪个凭据（`via`：`token:NAME` 或 `grant:ID`） |
 | `POST /api/v1/ssh-keys` | `machines:ssh` | 登记一个公钥：`key`（一行 `authorized_keys`）和 `comment`。Agent 的密钥属于它登记时所用的凭据：那个令牌或 OAuth 登录有效时它才有效，随它一起移除。一个密钥只属于一个 Agent 或令牌，绝不会是机器的连接器密钥（`key.exists`） |
 | `DELETE /api/v1/ssh-keys` | `machines:ssh` | 移除一个，`?fingerprint=SHA256:…`；凭它登录的连接会被关闭 |
@@ -264,25 +273,66 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | `DELETE /api/v1/agents/{name}` | 成员本人或管理员（禁止 Agent 调用） | 删除一个 Agent 及其全部令牌、OAuth 登录和 SSH 密钥，并立即关闭其打开的机器会话 |
 | `POST /api/v1/enrolments` | `machines:write` 和 `config:write` | 注册或轮换网关节点令牌（`kind`：`probe`、`host`、`heartbeat` 或 `rules`，附 `subject`、`rotate`），只返回一次令牌明文（已存在且未传 `rotate` 时返回 `enroll.exists`） |
 
-## 团队凭据 {#team-credentials}
+## 密码库 {#vault}
 
-单中心部署默认开启凭据托管库，Agent 可按凭据策略（`use` 或 `read`）使用或读取获授的[托管凭据](../guide/team-credentials.md)。所有者在控制台管理保险库、凭据条目、密钥轮换与授权。
+[密码库](../guide/vault.md)：人用控制台的登录会话访问它，Agent 则需要持有 `secrets:use` 的令牌或 OAuth 登录，以及针对该条目或其所在集合的授权。每项权限都由 Beacon 自己检查；Agent 得到的永远不会超过它的主人。
 
-| 接口 | 作用域 | 做什么 |
+| 接口 | 谁 | 做什么 |
 | --- | --- | --- |
-| `GET /api/v1/team-credentials` | `secrets:use` | 列出该 Agent 的有效授权及其类型、保险库和授权模式（`use` 或 `read`） |
-| `POST /api/v1/team-credentials/{id}/use` | `secrets:use` | 记录并发出已配置的请求，返回 `{status}`。该接口不接收请求体 |
-| `POST /api/v1/team-credentials/{id}/read` | `secrets:use` | 在写入审计记录后，读取策略与有效授权均允许 `read` 的凭据明文字段 |
+| `GET /api/v1/vault` | 人或 Agent | 近期登录是否仍有效（`verified_until`）、有效窗口、支持的导入格式，以及泄露密码检查是否开启 |
+| `POST /api/v1/vault/verify` | 人 | 再次输入密码（`password`）；查看密钥、TOTP 验证码和授权都需要在 15 分钟内登录过或做过这一步 |
+| `GET /api/v1/vault/items` | 人或 Agent | 不含内容的条目，按名称排列；`?type=`、`?folder=`（或 `none`）、`?collection=`（或 `personal`）、`?favourite=true`、`?trash=true`、`?search=`。Agent 只能看到授权给它的条目，永远看不到回收站 |
+| `POST /api/v1/vault/items` | 人 | 在自己的密码库或自己可以编辑的集合中添加条目（`type`、`name`、`notes`、`fields`、`login`、`card`、`identity`、`ssh_key`、`api`、`reprompt`、`collection_ids`、`folder_id`、`favourite`、`generate_key`） |
+| `GET /api/v1/vault/items/{id}` | 人或 Agent | 单个条目及其内容，不含密钥 |
+| `PATCH /api/v1/vault/items/{id}` | 有 `edit` 权限的人 | 在给定的 `revision` 上修改条目；没有给出的字段保持不变。修改文件夹和收藏只需要此人能看到该条目 |
+| `DELETE /api/v1/vault/items/{id}` | 有 `edit` 权限的人 | 移入回收站 |
+| `POST /api/v1/vault/items/{id}/restore` | 有 `edit` 权限的人 | 从回收站恢复 |
+| `POST /api/v1/vault/items/{id}/purge` | 有 `manage` 权限的人 | 永久删除回收站里的条目 |
+| `POST /api/v1/vault/items/{id}/reveal` | 有 `view` 权限的人，或有 `read` 授权的 Agent | 完整的条目，连同密码历史和当前的 TOTP 验证码。人要给出 `field` 和 `purpose`（`view` 或 `copy`），每次输入密码的条目还要给出 `password`；Agent 要给出 `reason` |
+| `POST /api/v1/vault/items/{id}/totp` | 有 `view` 权限的人 | 当前验证码、周期和剩余秒数 |
+| `GET /api/v1/vault/items/{id}/history` | 人 | 对该条目做过的操作，最新的在前 |
+| `POST /api/v1/vault/items/{id}/use` | 人，或有 `use` 或 `read` 授权的 Agent | 带上密钥发送 API 凭据的请求（`path`、`query`、`body`、`content_type`）；返回 `status`、`content_type` 和去掉了密钥的响应文本 |
+| `GET /api/v1/vault/folders` | 人 | 自己的文件夹，及每个文件夹里有多少条目 |
+| `POST /api/v1/vault/folders` | 人 | 添加文件夹（`name`） |
+| `PATCH /api/v1/vault/folders/{id}` | 人 | 重命名 |
+| `DELETE /api/v1/vault/folders/{id}` | 人 | 删除文件夹；里面的条目保留，不再属于任何文件夹 |
+| `GET /api/v1/vault/collections` | 人 | 自己所在的集合（所有者：全部），及其权限和成员 |
+| `POST /api/v1/vault/collections` | 所有者 | 添加集合（`name`、`description`、`members`） |
+| `GET /api/v1/vault/collections/{id}` | 集合成员 | 单个集合 |
+| `PATCH /api/v1/vault/collections/{id}` | 有 `manage` 权限的人 | 在给定的 `revision` 上重命名集合，或替换它的 `members`（`kind` 为 `person` 或 `group`，以及 `name`、`permission`） |
+| `DELETE /api/v1/vault/collections/{id}` | 有 `manage` 权限的人 | 删除集合及其授权；前提是没有条目只在这个集合里 |
+| `GET /api/v1/vault/grants` | 人 | 给 Agent 的、针对自己所管理内容的授权，以及给自己的 Agent 的授权；`?item=`、`?collection=`、`?agent=` |
+| `POST /api/v1/vault/grants` | 有 `manage` 权限的人 | 以 `use` 或 `read` 模式把一个条目（`item_id`）或集合（`collection_id`）授权给 Agent（`agent`），有效至 `until`，最长 365 天 |
+| `DELETE /api/v1/vault/grants/{id}` | 有 `manage` 权限的人，或该 Agent 的主人 | 立即结束授权 |
+| `POST /api/v1/vault/generate` | 人或 Agent | 生成密码（`length`、`uppercase`、`lowercase`、`digits`、`symbols`、`avoid_ambiguous`、`min_digits`、`min_symbols`）或口令短语（`type: passphrase`、`words`、`separator`、`capitalise`、`include_number`），附带其熵值 |
+| `GET /api/v1/vault/sends` | 人 | 自己的 Send |
+| `POST /api/v1/vault/sends` | 人 | 保存一个浏览器已加密的 Send（`ciphertext`、`iv`、`name`、`password`、`hide_sender`、`disabled`、`max_views`、`expires_at`、`deletion_at`） |
+| `PATCH /api/v1/vault/sends/{id}` | 创建它的人 | 在给定的 `revision` 上修改 |
+| `DELETE /api/v1/vault/sends/{id}` | 创建它的人 | 删除；链接随即失效 |
+| `POST /api/v1/vault/sends/{id}/access` | 不需要 | 打开 Send：返回 `ciphertext`、`iv`、`sender`（未隐藏时）、日期和剩余查看次数。计一次查看 |
+| `POST /api/v1/vault/import/preview` | 人 | 文件（`format`、`content`、`collection_id`、`password`）里有什么、哪些无法导入，不做任何改动 |
+| `POST /api/v1/vault/import` | 人 | 导入到自己的密码库或自己可以编辑的集合 |
+| `POST /api/v1/vault/export` | 人 | 以 Bitwarden 的 JSON 导出自己的密码库或自己管理的集合（`format` 为 `json`，或 `encrypted_json` 并附 `export_password`）；需要 `password` |
+| `GET /api/v1/vault/reports` | 人 | 弱密码、重复使用的密码、不安全的密码和旧密码；检查开启时，用 `?exposed=true` 查看已泄露的密码。`?old_days=`（默认 365） |
 
-### 凭据错误 {#credential-errors}
+### 密码库错误 {#vault-errors}
 
 | 错误码 | HTTP | 含义 |
 | --- | --- | --- |
-| `credential.denied` | 403 | 当前身份无权使用、读取或更改该凭据 |
-| `credential.conflict` | 409 | 凭据已被并发修改；请重新读取当前版本后再试 |
-| `credential.upstream` | 502 | 无法连接服务 |
-| `credential.anchor_pending` | 503 | 策略变更等待持久化验证 |
-| `credential.unavailable` | 503 | 无法验证凭据库或写入使用记录 |
+| `vault.not_found` | 404 | 没有这个条目、集合、文件夹或授权，或它没有共享给调用者 |
+| `vault.denied` | 403 | 调用者的权限不允许这样做，或调用者没有密码库（独立的令牌、没有 `secrets:use` 的 Agent） |
+| `vault.conflict` | 409 | 它在给定的 `revision` 之后已被修改；请重新读取 |
+| `vault.reauth_required` | 403 | 这需要在 15 分钟内登录过或再次输入密码（`POST /api/v1/vault/verify`） |
+| `vault.password_wrong` | 403 | 密码不对 |
+| `vault.rate_limited` | 429 | 查看密钥、使用或输错密码的次数过多；请等几分钟 |
+| `vault.collection_not_empty` | 409 | 有条目只在这个集合里；请先移走或删除它们 |
+| `vault.exposed_check_off` | 409 | 所有者还没有开启 `credentials.exposed_password_check` |
+| `vault.upstream` | 502 | 无法连接 API 凭据对应的服务 |
+| `vault.anchor_pending` | 503 | 变更已写入，它的防回滚锚点正在等待验证 |
+| `vault.unavailable` | 503 | 无法验证密码库，或这个 Beacon 上没有密码库 |
+| `send.not_found` | 404 | Send 不存在或已不再可用 |
+| `send.password_required` | 401 | Send 受密码保护 |
+| `send.password_wrong` | 403 | Send 的密码不对 |
 
 ## 令牌 {#the-token}
 
@@ -291,6 +341,9 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | `GET /api/v1/capabilities` | 不限 | 六大运维域的结构化能力目录，按调用方作用域与已启用子系统实时计算，并包含对应 MCP 工具、资源与提示词 |
 | `GET /api/v1/token` | 不限 | 调用者：是谁（`actor`、`user`、`agent`、`preset`），用的什么凭据（`token`，或带 `client` 的 `oauth`），现在能做什么、机器访问（`machine_access`：`all`、`named` 或 `none`，附 `machines`、`machine_until` 和 `machine_summary`；`machine_scope` 以 `all`、`listed` 或 `none` 说同一件事）、SSH 密钥指纹、到期时间、有效期长度、上次续期、能否续期以及何时可以续期；从不返回密钥本身 |
 | `POST /api/v1/token/renew` | 不限 | 一个新的密钥，只显示一次，有效期从现在起重新算；旧密钥还能用十分钟。每 24 小时最多一次；登记的机器的令牌不能续期，OAuth 访问令牌也不能，它由客户端刷新 |
+| `GET /api/v1/me` | 不限，或控制台会话 | 调用方：`kind`（`person`、`agent` 或 `token`）、`username`、`display_name`、`role`、`scopes`、机器访问范围、成员所在的 `groups`、`language`、启用了哪些 `features`、`version`、指向文档、本 API 描述和 MCP 端点的 `links`；用控制台会话调用时还有 `csrf` 密钥和会话到期时间 |
+| `PUT /api/v1/me/preferences` | 成员本人，或控制台会话 | 把成员的控制台语言 `language`（`en` 或 `zh`）保存在账号和浏览器里；Agent 和令牌没有偏好（`auth.person_required`） |
+| `GET /api/v1/i18n` | 无 | 控制台查找文字用的词表，语言按 `?lang=`，否则按浏览器的控制台语言：`language`、以英文为键的 `entries`，以及各自用本语言命名的 `languages` |
 | `DELETE /api/v1/tokens/{name}` | `machines:write` | 删除一个能上机器的令牌（`machines:ssh`），或 Agent 的令牌；它在机器上打开着的会话立即关闭，Agent 保留它的其他凭据。调用者需要能访问全部机器（否则在查找任何令牌之前就回答 `token.forbidden`）；独立令牌只能由持有它全部 scope 和机器的调用者删除，Agent 的令牌只能由这个 Agent、它的所有者或 owner 删除（[删除令牌](permissions.md#deleting-tokens)）。检测点、主机、心跳、规则引擎、变更发送方和指标读取方的令牌只能在中心上吊销。调用者无权删除的令牌，和不存在的令牌得到同样的回答（`token.not_found`） |
 | `GET /api/v1/openapi.yaml` | 不需要 | OpenAPI 文档 |
 
@@ -350,6 +403,9 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | `auth.invalid` | 401 | 令牌不存在或已过期 |
 | `auth.scope` | 403 | 凭据缺少这个接口需要的作用域；消息里写明是哪个，对 Agent 还会说明它的预设在所有者角色范围内允许什么 |
 | `auth.too_many_failures` | 429 | 这个地址失败次数太多；消息里写明还要等多久，响应带 `Retry-After` |
+| `auth.csrf` | 403 | 用控制台会话写入时，`X-CSRF-Token` 里没有会话的 CSRF 密钥，或带的不对；刷新控制台 |
+| `auth.cross_origin` | 403 | 控制台会话来自不是 Beacon 自己的页面；其他客户端请用 bearer 凭据 |
+| `auth.person_required` | 403 | 只有成员本人才有：Agent 和令牌没有偏好 |
 | `bad_input` | 400、415 | 请求不符合这个接口的要求：不是 JSON、有不认识的字段、值超出范围。消息里写明是哪一处 |
 | `upstream` | 502、503 | Beacon 依赖的东西没有回应（VictoriaMetrics、存储），或者这个 Beacon 不接收这类请求 |
 | `share.not_found` | 404 | 找不到该告警组或 SSH 会话 |
@@ -407,6 +463,10 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | `user.not_found` | 404 | 没有这个名字的成员 |
 | `user.last_owner` | 409 | 这样改会让 Beacon 没有启用的所有者；先让另一个人成为所有者 |
 | `link.not_found` | 404 | 没有这个 ID 的待用邀请或重设链接 |
+| `group.not_found` | 404 | 没有这个名称的用户组 |
+| `group.exists` | 409 | 已有这个名称的用户组 |
+| `group.member_unknown` | 400 | 某个成员的用户名不对应任何有账号的人 |
+| `group.not_member` | 404 | 这个人不在组里 |
 | `key.not_found` | 404 | 调用者没有这个指纹的 SSH 密钥 |
 | `key.exists` | 409 | 这个密钥属于另一个 Agent 或令牌，或者是某台机器的连接器密钥 |
 | `agent.not_found` | 404 | 没有这个名字的 Agent。旧式令牌不是 Agent，这条路径也不会放大它的权限 |

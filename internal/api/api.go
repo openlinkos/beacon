@@ -1,5 +1,6 @@
 // Package api is the REST API under /api/v1. Reads and writes need a bearer token with the right
-// scope; the OpenAPI description is public. Errors are JSON {"error", "code"} with stable codes.
+// scope, or the console's signed-in session (session.go); the OpenAPI description is public. Errors are
+// JSON {"error", "code"} with stable codes.
 package api
 
 import (
@@ -18,10 +19,10 @@ import (
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/monitors"
-	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/status"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vault"
 )
 
 //go:embed openapi.yaml
@@ -33,17 +34,18 @@ func OpenAPI() []byte { return openAPI }
 // Server serves the API. SSH is nil when the SSH channel is off; SSHAddress is where agents reach it.
 // Config is the configuration Beacon holds (its routes are in config.go); nil leaves them out.
 type Server struct {
-	Bridge                *bridge.Bridge
-	SSH                   *sshgate.Gate
-	SSHAddress            string
-	Auth                  *Auth
-	Log                   *slog.Logger
-	Config                *configdb.Service
-	Settings              *config.Manager
-	Status                *status.Service   // the public status pages (status.go); nil: none
-	Monitors              *monitors.Service // the monitors (monitors.go); nil: none
-	Credentials           *secrets.Service
-	CredentialsConfigured bool // configured but temporarily unavailable when Credentials is nil
+	Bridge          *bridge.Bridge
+	SSH             *sshgate.Gate
+	SSHAddress      string
+	Auth            *Auth
+	Log             *slog.Logger
+	Config          *configdb.Service
+	Settings        *config.Manager
+	Status          *status.Service // the public status pages (status.go); nil: none
+	Vault           *vault.Service
+	VaultConfigured bool              // configured but temporarily unavailable when Vault is nil
+	Monitors        *monitors.Service // the monitors (monitors.go); nil: none
+	Console         Console           // the console's signed-in sessions (session.go); nil: bearer credentials only
 }
 
 // Register adds the API's routes to mux.
@@ -56,7 +58,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerConfig(mux)
 	s.registerMonitors(mux)
 	s.registerSettings(mux)
-	s.registerCredentials(mux)
+	s.registerVault(mux)
 	mux.Handle("GET /api/v1/bridge", s.with("status:read", s.bridgeSummary))
 	mux.Handle("GET /api/v1/alerts", s.withPrincipal("status:read", s.listAlerts))
 	mux.Handle("GET /api/v1/alerts/{id}", s.withPrincipal("status:read", s.getAlert))
@@ -90,6 +92,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/sessions/{id}", s.withPrincipal("sessions:read|machines:ssh", s.getSession))
 	mux.Handle("GET /api/v1/sessions/{id}/recording", s.withPrincipal("sessions:read|machines:ssh", s.getRecording))
 	s.registerToken(mux)
+	s.registerMe(mux)
+	s.registerGroups(mux)
 	s.registerPeople(mux)
 	s.registerAgents(mux)
 	s.registerShareLinks(mux)
@@ -112,7 +116,6 @@ var Routes = []string{
 	"PUT /api/v1/machines/{name}/connector",
 	"POST /api/v1/probe-now",
 	"POST /api/v1/share-links/{kind}/{id}", "POST /api/v1/share-links/{kind}/{id}/revoke",
-	"GET /api/v1/team-credentials", "POST /api/v1/team-credentials/{id}/use", "POST /api/v1/team-credentials/{id}/read",
 }
 
 type handler func(w http.ResponseWriter, r *http.Request, who bridge.Actor)
@@ -143,12 +146,13 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 // the scopes in "a|b"; h is given who it is, as the audit log names it.
 func (s *Server) with(scope string, h handler) http.Handler {
 	return s.withPrincipal(scope, func(w http.ResponseWriter, r *http.Request, p store.Principal) {
-		h(w, r, bridge.ActorOf(p, "api"))
+		h(w, r, bridge.ActorOf(p, viaOf(r)))
 	})
 }
 
 // withPrincipal is with for a handler that needs the principal itself (token.go); an empty scope admits
-// any credential.
+// any credential. A request without a bearer credential may come with the console's session instead
+// (session.go).
 func (s *Server) withPrincipal(scope string, h func(w http.ResponseWriter, r *http.Request, p store.Principal)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		lockedOut := func(d time.Duration) {
@@ -157,6 +161,10 @@ func (s *Server) withPrincipal(scope string, h func(w http.ResponseWriter, r *ht
 		}
 		secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok || secret == "" {
+			if cs, signedIn := s.consoleSession(r); signedIn {
+				s.serveSession(w, r, cs, scope, h)
+				return
+			}
 			if d, blocked := s.Auth.BlockedFor(r); blocked {
 				lockedOut(d)
 				return

@@ -31,7 +31,7 @@ func (s *Server) configLabels() configLabels {
 		Modules: s.t("Modules"), History: s.t("History"), ID: s.t("Id"), Name: s.t("Name"), Region: s.t("Region"), Network: s.t("Network"),
 		Standby: s.t("Standby"), Expected: s.t("Expected"), MaxAge: s.t("Maximum age"), Severity: s.t("Severity"),
 		Description: s.t("Description"), Kind: s.t("Kind"), Expires: s.t("Expires"), Note: s.t("Note"), ProbedBy: s.t("Probed by"),
-		Groups: s.t("Groups"), TargetsN: s.t("Targets"), Services: s.t("Services"), Prober: s.t("Prober"), Version: s.t("Version"),
+		Groups: s.t("Target groups"), TargetsN: s.t("Targets"), Services: s.t("Services"), Prober: s.t("Prober"), Version: s.t("Version"),
 		Time: s.t("Time"), Who: s.t("Who"), Via: s.t("Via"), Action: s.t("Action"), Items: s.t("Items"), Yes: s.t("Yes"), No: s.t("No"),
 		Empty: s.t("None"), Older: s.t("Older versions"), Revert: s.t("Revert this change"),
 		RevertHint: s.t("Reverting gives every item this change touched its value from before, as a new version, if no later change touched it."),

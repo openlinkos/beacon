@@ -5,18 +5,18 @@ import (
 
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/monitors"
-	"github.com/openlinkos/beacon/internal/secrets"
+	"github.com/openlinkos/beacon/internal/vault"
 )
 
 // Option changes what the server offers.
 type Option func(*options)
 
 type options struct {
-	monitors              *monitors.Service
-	settings              *config.Manager
-	credentials           *secrets.Service
-	credentialsConfigured bool
-	metadata              func(*http.Request) string
+	monitors        *monitors.Service
+	settings        *config.Manager
+	vault           *vault.Service
+	vaultConfigured bool
+	metadata        func(*http.Request) string
 }
 
 // WithResourceMetadata names, for a request, the protected resource metadata (RFC 9728) that a 401
