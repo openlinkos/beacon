@@ -31,20 +31,15 @@ func TestStatusPageItems(t *testing.T) {
 	if err != nil || len(v.StatusPages) != 1 || v.StatusPages[0].Name != "public" || v.StatusPages[0].Title.In("zh") != "Example Status (zh)" {
 		t.Fatalf("get: %+v %v", v, err)
 	}
-	if all, _ := e.s.Get("", ""); len(all.StatusPages) != 1 {
+	if all, _ := e.s.Get("", ""); len(all.StatusPages) != 2 {
 		t.Errorf("everything holds the page: %+v", all.StatusPages)
 	}
-	if !strings.Contains(e.s.Summary(), ", 1 status pages") {
+	if !strings.Contains(e.s.Summary(), ", 2 status pages") {
 		t.Errorf("summary: %s", e.s.Summary())
 	}
 
-	// a target labelled with the page backs the component, unless it is internal
-	_, err = e.s.Put(ctx, api, "targets", "all-nodes", json.RawMessage(`[
-		{"targets": ["https://n1.example/"], "labels": {"module": "http_head", "service": "n1", "page": "nodes"}},
-		{"targets": ["https://n2.example/"], "labels": {"module": "http_head", "service": "n2", "page": "nodes", "visibility": "internal"}}]`), "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	// a monitor labelled with the page backs the component, unless it is internal
+	putPageMonitors(t, e, "n1", "n2")
 	st := e.s.State()
 	p, _ := st.Catalog.StatusPage("public")
 	if got := st.PageServices(p.Components[1]); !slices.Equal(got, []string{"n1"}) {
@@ -83,10 +78,10 @@ func TestStatusPageItems(t *testing.T) {
 
 	// removed, and the removal reverted
 	del, err := e.s.Delete(ctx, api, "status_page", "public", "")
-	if err != nil || len(e.s.Catalog().StatusPages) != 0 {
+	if err != nil || len(e.s.Catalog().StatusPages) != 1 {
 		t.Fatalf("delete: %v", err)
 	}
-	if _, err := e.s.Revert(ctx, api, del.Version, ""); err != nil || len(e.s.Catalog().StatusPages) != 1 {
+	if _, err := e.s.Revert(ctx, api, del.Version, ""); err != nil || len(e.s.Catalog().StatusPages) != 2 {
 		t.Errorf("revert: %v", err)
 	}
 	if _, err := e.s.Get("pages", ""); !errors.Is(err, ErrBadInput) || !strings.Contains(err.Error(), "status_pages") {

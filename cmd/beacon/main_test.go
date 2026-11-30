@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"os"
@@ -20,7 +21,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestOpenConfigSeedsDefaultModulesOnce(t *testing.T) {
+func TestOpenConfigMigratesOnce(t *testing.T) {
 	d := t.TempDir()
 	st, err := store.Open(filepath.Join(d, "s.db"))
 	if err != nil {
@@ -31,17 +32,26 @@ func TestOpenConfigSeedsDefaultModulesOnce(t *testing.T) {
 	ctx := context.Background()
 	cfg := config.Defaults()
 
-	cdb, err := openConfig(ctx, &cfg, st, nil, log)
-	if err != nil || cdb.Version() != 1 || cdb.Modules() == nil {
-		t.Fatalf("first start should seed default probe modules: ver=%d err=%v", cdb.Version(), err)
+	cdb := openConfig(&cfg, st, nil, log)
+	if cdb.Version() != 0 || len(cdb.Monitors()) != 0 {
+		t.Fatalf("a first start holds nothing: ver=%d", cdb.Version())
 	}
-	if h, _ := cdb.History(configdb.HistoryFilter{}); len(h) == 0 || h[0].Via != "start" || h[0].Actor != "beacon" {
-		t.Errorf("history: %+v", h)
+	migrateMonitors(ctx, cdb, log)
+	if cdb.Version() != 0 {
+		t.Errorf("nothing to migrate makes no version: %d", cdb.Version())
 	}
-	// Reopening does not create another version.
-	cdb2, err := openConfig(ctx, &cfg, st, nil, log)
-	if err != nil || cdb2.Version() != 1 {
-		t.Errorf("second open should keep version 1: ver=%d err=%v", cdb2.Version(), err)
+	set, _ := json.Marshal([]map[string]any{{"targets": []string{"https://example.com/"}, "labels": map[string]string{"module": "m", "service": "example.com"}}})
+	if _, err := st.CommitConfig(store.ConfigChange{Action: "import"}, []store.ConfigWrite{{Key: "targets/all-web", Value: set}}); err != nil {
+		t.Fatal(err)
+	}
+	cdb = openConfig(&cfg, st, nil, log)
+	migrateMonitors(ctx, cdb, log)
+	if h, _ := cdb.History(configdb.HistoryFilter{}); len(h) != 2 || h[0].Action != "migrate" || h[0].Via != "start" || h[0].Actor != "beacon" {
+		t.Fatalf("history: %+v", h)
+	}
+	migrateMonitors(ctx, openConfig(&cfg, st, nil, log), log)
+	if cdb2 := openConfig(&cfg, st, nil, log); cdb2.Version() != 2 || len(cdb2.Monitors()) != 1 {
+		t.Errorf("a restart migrates nothing more: ver=%d", cdb2.Version())
 	}
 }
 

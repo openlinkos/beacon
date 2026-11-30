@@ -60,7 +60,7 @@ func TestProbeNowEndToEnd(t *testing.T) {
 	vmURL, _ := url.Parse(sink.server(t).URL)
 	modules := "modules:\n  http_2xx:\n    prober: http\n    timeout: 5s\n    http: {preferred_ip_protocol: ip4}\n"
 	gw := httptest.NewServer(Handler(Deps{Auth: auth, Catalog: func() *catalog.Catalog { return cat }, Targets: func() *targets.Set { return set },
-		Modules: func() []byte { return []byte(modules) }, VM: vmURL, Requests: board}))
+		Modules: func(int) []byte { return []byte(modules) }, VM: vmURL, Requests: board}))
 	t.Cleanup(gw.Close)
 
 	// the API agents call

@@ -70,7 +70,7 @@ func TestExerciseObservationThroughTheRegularProbeCycle(t *testing.T) {
 	vmURL, _ := url.Parse(sink.server(t).URL)
 	gw := httptest.NewServer(Handler(Deps{
 		Auth: auth, Catalog: func() *catalog.Catalog { return cat }, Targets: func() *targets.Set { return set },
-		Modules: func() []byte {
+		Modules: func(int) []byte {
 			return []byte("modules:\n  http_2xx:\n    prober: http\n    timeout: 5s\n    http: {preferred_ip_protocol: ip4}\n")
 		},
 		VM: vmURL, Log: slog.Default(), ExerciseTarget: targetURL, Exercise: authority,

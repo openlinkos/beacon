@@ -32,7 +32,7 @@ func TestConfig(t *testing.T) {
 	}
 
 	dry, err := c.ImportConfig(ctx, ImportRequest{Files: files, DryRun: true})
-	if err != nil || dry.Version != 0 || len(dry.Items) != 3 || cfg.Version() != 0 {
+	if err != nil || dry.Version != 0 || len(dry.Items) != 2 || cfg.Version() != 0 {
 		t.Fatalf("dry run: %+v %v", dry, err)
 	}
 	ch, err := c.ImportConfig(ctx, ImportRequest{Files: files, Note: "from the ops repository"})
@@ -44,7 +44,7 @@ func TestConfig(t *testing.T) {
 		t.Errorf("an import that fails the checks says why: %v", err)
 	}
 	out, err := c.ExportConfig(ctx)
-	if err != nil || out.Version != 1 || out.Files[configdb.ModulesFile] != files[configdb.ModulesFile] || len(out.Files) != 3 {
+	if err != nil || out.Version != 1 || !strings.Contains(out.Files[configdb.MonitorsFile], "id: linkos.org") || len(out.Files) != 2 {
 		t.Fatalf("export: %+v %v", out, err)
 	}
 	if again, err := c.ImportConfig(ctx, ImportRequest{Files: out.Files}); err != nil || !again.Unchanged {
@@ -54,7 +54,7 @@ func TestConfig(t *testing.T) {
 		t.Errorf("check: %+v %v", state, err)
 	}
 	r, err := c.RevertConfig(ctx, RevertRequest{Version: 1})
-	if err != nil || r.Reverts != 1 || cfg.Summary() != "0 probe locations, 0 heartbeats, 0 resources, 0 probe targets in 0 sets, 0 modules" {
+	if err != nil || r.Reverts != 1 || cfg.Summary() != "0 probe locations, 0 monitors, 0 resources" {
 		t.Fatalf("revert: %+v %v", r, err)
 	}
 	if _, err := c.RevertConfig(ctx, RevertRequest{Version: 9}); err == nil || !strings.Contains(err.Error(), "no change made version 9") {

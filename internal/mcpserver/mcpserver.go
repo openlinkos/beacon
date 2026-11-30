@@ -327,9 +327,6 @@ func New(b *bridge.Bridge, g SSH, opts ...Option) *mcp.Server {
 		f(&o)
 	}
 	instructions := Instructions
-	if o.config != nil {
-		instructions += "\n\n" + ConfigInstructions
-	}
 	if o.status != nil {
 		instructions += "\n\n" + StatusInstructions
 	}
@@ -461,9 +458,6 @@ func New(b *bridge.Bridge, g SSH, opts ...Option) *mcp.Server {
 	addProbeNowTools(s, b)
 	addStatusTools(s, b, o.status)
 	addMachineTools(s, g)
-	if o.config != nil {
-		addConfigTools(s, o.config)
-	}
 	if o.settings != nil {
 		addSettingsTools(s, b, o.settings)
 	}

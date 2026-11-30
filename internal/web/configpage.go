@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -107,28 +106,8 @@ func (s *Server) configPage(w http.ResponseWriter, r *http.Request, v *viewer) {
 		}
 		p.Locations = append(p.Locations, row)
 	}
-	for _, h := range view.Heartbeats {
-		p.Heartbeats = append(p.Heartbeats, heartbeatRow{Name: h.Name, MaxAge: h.MaxAge.D().String(), Severity: s.severity(h.Severity), Description: h.Description})
-	}
 	for _, x := range view.Resources {
 		p.Resources = append(p.Resources, resourceRow{Name: x.Name, Kind: x.Kind, Expires: x.Expires, Note: x.Note})
-	}
-	for _, ts := range view.Targets {
-		n, modules, services := 0, map[string]bool{}, map[string]bool{}
-		for _, g := range ts.Groups {
-			n += len(g.Targets)
-			modules[g.Labels["module"]] = true
-			services[g.Labels["service"]] = true
-		}
-		p.Targets = append(p.Targets, targetSetRow{Name: ts.Name, ProbedBy: ts.ProbedBy, Groups: num(len(ts.Groups)), Targets: num(n),
-			Modules: joinKeys(modules), Services: joinKeys(services)})
-	}
-	for _, name := range sortedNames(view.Modules) {
-		row := moduleRow{Name: name}
-		if m, ok := view.Modules[name].(map[string]any); ok {
-			row.Prober, _ = m["prober"].(string)
-		}
-		p.Modules = append(p.Modules, row)
 	}
 	f := configHistoryFilter(perPage)
 	if b, err := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64); err == nil && b > 1 {
@@ -156,26 +135,6 @@ func (s *Server) versionRow(ch store.ConfigChange) versionRow {
 		row.Action = ch.Action + " " + strconv.FormatInt(ch.Reverts, 10)
 	}
 	return row
-}
-
-func joinKeys(m map[string]bool) string {
-	var out []string
-	for k := range m {
-		if k != "" {
-			out = append(out, k)
-		}
-	}
-	sort.Strings(out)
-	return shorten(strings.Join(out, ", "), 120)
-}
-
-func sortedNames(m map[string]any) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // ---- one version

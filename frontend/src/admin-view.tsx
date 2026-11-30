@@ -4,7 +4,6 @@ import type { Label, ListMeta, Tone } from './api'
 import { APIError, mutate } from './api'
 import { actorName, CopyBlock, DurationInput, Empty, ListFilters, Loading, Modal, PageHeading, PagerBar, Signal, useConfirm } from './components'
 import { Icon } from './icons'
-import { ProbingSettings } from './monitoring-view'
 import { useResource } from './resources'
 
 type AuditData = {
@@ -1087,10 +1086,6 @@ export function SettingsView({
                 <Signal tone={configured.rules_token ? 'success' : ''}>{configured.rules_token ? t('configured') : t('notConfigured')}</Signal>
               </div>
             </SettingsCard>
-          </SettingsSection>
-
-          <SettingsSection id="probing" title={t('settingsProbing')}>
-            <ProbingSettings csrf={csrf} t={t} />
           </SettingsSection>
 
           {canWrite && dirty && (

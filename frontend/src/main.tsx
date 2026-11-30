@@ -11,12 +11,10 @@ import { BeaconMark, Icon } from './icons'
 import { AccountView, AgentDetailView, AgentsView, CredentialsView, PeopleView, PersonView, TokensView } from './identity-view'
 import { Incident } from './incident'
 import { MachineDetailView, MachinesView, SessionDetailView, SessionsView } from './machines-view'
-import { LocationsView, MonitorDetailView, MonitorsView } from './monitoring-view'
 import { base, Link, navigate, useLocation, workspaceHref } from './navigation'
 import { Overview } from './overview'
 import { PublicAuthPage } from './public-auth'
 import { useResource } from './resources'
-import { MaintenanceView, StatusPageDetailView, StatusPagesView } from './status-view'
 import { TerminalPage } from './terminal-page'
 import { useTheme } from './theme'
 import type { ThemeMode } from './theme'
@@ -272,22 +270,10 @@ function renderWorkspaceRoute(
     return <IncidentDetailView key={session.language + id} id={id} t={t} />
   }
   if (route === 'silences') return <SilencesView key={session.language} csrf={session.csrf} t={t} />
-  if (route === 'locations') return <LocationsView key={session.language} csrf={session.csrf} t={t} />
-  if (route === 'maintenance') return <MaintenanceView key={session.language} csrf={session.csrf} t={t} />
   if (route === '') return <Overview key={session.language} t={t} />
   if (route === 'alerts') return <Alerts key={session.language + search} query={search} csrf={session.csrf} t={t} />
   if (/^alerts\/[^/]+(?:\/episodes\/[^/]+)?$/.test(route)) {
     return <Incident key={session.language + route} path={'/' + route + search} hash={hash} t={t} csrf={session.csrf} />
-  }
-  if (route === 'monitors') return <MonitorsView key={session.language + search} query={search} csrf={session.csrf} t={t} />
-  if (route.startsWith('monitors/')) {
-    const svc = decodeURIComponent(route.slice('monitors/'.length))
-    return <MonitorDetailView key={session.language + svc} service={svc} csrf={session.csrf} t={t} />
-  }
-  if (route === 'status-pages') return <StatusPagesView key={session.language} csrf={session.csrf} t={t} />
-  if (route.startsWith('status-pages/')) {
-    const pg = decodeURIComponent(route.slice('status-pages/'.length))
-    return <StatusPageDetailView key={session.language + pg} name={pg} csrf={session.csrf} t={t} />
   }
   if (route === 'machines') return <MachinesView key={session.language + search} query={search} csrf={session.csrf} t={t} />
   const termMatch = /^machines\/([^/]+)\/terminal$/.exec(route)

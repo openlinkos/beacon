@@ -16,6 +16,54 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
+func (s *Server) workspaceConfigResult(w http.ResponseWriter, ch store.ConfigChange, err error) {
+	switch {
+	case err == nil:
+		workspaceJSON(w, http.StatusOK, ch)
+	case errors.Is(err, configdb.ErrMachineScope):
+		workspaceError(w, http.StatusForbidden, "auth.forbidden", err.Error())
+	case errors.Is(err, configdb.ErrNotFound):
+		workspaceError(w, http.StatusNotFound, "config.not_found", err.Error())
+	case errors.Is(err, configdb.ErrConflict):
+		workspaceError(w, http.StatusConflict, "config.conflict", err.Error())
+	case errors.Is(err, configdb.ErrInvalid):
+		workspaceError(w, http.StatusUnprocessableEntity, "config.invalid", err.Error())
+	case errors.Is(err, configdb.ErrBadInput):
+		workspaceError(w, http.StatusBadRequest, "bad_input", err.Error())
+	default:
+		s.log().Error("workspace configuration mutation failed", "err", err)
+		workspaceError(w, http.StatusInternalServerError, "failed", err.Error())
+	}
+}
+
+func (s *Server) resourceKindText(kind string) string {
+	switch kind {
+	case "vps":
+		return s.t("Server")
+	case "domain":
+		return s.t("Domain")
+	case "cert":
+		return s.t("Certificate")
+	case "token":
+		return s.t("Token")
+	case "service":
+		return s.t("Service")
+	}
+	return kind
+}
+
+// monitorIDs are the ids of the monitors Beacon holds.
+func (s *Server) monitorIDs() []string {
+	if s.Config == nil {
+		return nil
+	}
+	var out []string
+	for _, m := range s.Config.Monitors() {
+		out = append(out, m.ID)
+	}
+	return out
+}
+
 // actorText says who acted in words: "cli:alice" (someone at the host's command line) reads
 // "alice (command line)", and Beacon itself reads Beacon. The console's actorName does the same.
 func (s *Server) actorText(raw string) string {

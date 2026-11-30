@@ -292,19 +292,6 @@ func (s *Server) auditDetailWords(detail string) string {
 	return detail
 }
 
-func (s *Server) regionText(region string) string {
-	switch strings.ToLower(strings.TrimSpace(region)) {
-	case "overseas":
-		return s.t("Overseas")
-	case "mainland":
-		return s.t("Mainland China")
-	case "international", "global":
-		return s.t("Global")
-	default:
-		return region
-	}
-}
-
 func (s *Server) changeKindText(kind string) string {
 	switch kind {
 	case "deploy":

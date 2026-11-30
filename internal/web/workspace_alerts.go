@@ -78,7 +78,7 @@ type silenceChoices struct {
 
 func (s *Server) silenceChoices(v *viewer) silenceChoices {
 	c := silenceChoices{CanCreate: v.has("alerts:write"), Services: []string{}, AlertNames: []string{}}
-	c.Services = append(c.Services, s.serviceConfig().names...)
+	c.Services = append(c.Services, s.monitorIDs()...)
 	for _, g := range s.Bridge.Groups(false) {
 		if g.Service != "" {
 			c.Services = append(c.Services, g.Service)

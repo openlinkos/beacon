@@ -74,16 +74,16 @@ func (s *Service) kind(k string) string {
 	switch k {
 	case KindLocation:
 		return i18n.T(s.d.Lang, "location")
-	case KindHeartbeat:
-		return i18n.T(s.d.Lang, "heartbeat")
 	case KindResource:
 		return i18n.T(s.d.Lang, "resource")
-	case KindTargets:
-		return i18n.T(s.d.Lang, "target set")
+	case KindMonitor:
+		return i18n.T(s.d.Lang, "monitor")
+	case KindTag:
+		return i18n.T(s.d.Lang, "tag")
 	case KindStatus:
 		return i18n.T(s.d.Lang, "status page")
 	}
-	return i18n.T(s.d.Lang, "module")
+	return k
 }
 
 func (s *Service) via(v string) string {
