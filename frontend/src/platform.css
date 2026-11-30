@@ -177,3 +177,8 @@
   vertical-align: bottom;
 }
 .pre-wrap { white-space: pre-wrap; word-break: break-word; }
+.choice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
