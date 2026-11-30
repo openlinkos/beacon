@@ -99,7 +99,7 @@ func TestPublicComponentReviewsExistingMaintenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cookie, _, err := e.st.CreateConsoleSession(configOnly, time.Hour)
+	cookie, _, err := e.st.CreateConsoleSession(configOnly, time.Hour, store.SessionInfo{})
 	if err != nil {
 		t.Fatal(err)
 	}

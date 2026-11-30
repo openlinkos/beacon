@@ -17,6 +17,11 @@ type SignInPayload = {
   TokenHref: string
   PasswordHref: string
   Username: string
+  Challenge?: string
+  Setup?: boolean
+  Secret?: string
+  URI?: string
+  RecoveryCodes?: string[] | null
 }
 
 type OneTimePayload = {
@@ -184,6 +189,40 @@ export function PublicAuthPage({ route, search, t }: { route: string; search: st
         </div>
         {(p.Error || submitErr) && <p className="operation-error" role="alert">{p.Error || submitErr}</p>}
         {p.NoAccounts && <p className="notice" role="status">{l.NoAccounts}</p>}
+        {p.RecoveryCodes?.length ? (
+          <>
+            <p>{l.Help}</p>
+            <pre className="code-card-body">{p.RecoveryCodes.join('\n')}</pre>
+            <div className="form-actions">
+              <a className="button primary" href={workspaceHref(p.Next)}>{l.Continue}</a>
+            </div>
+          </>
+        ) : p.Challenge ? (
+          <>
+            <p>{l.Help}</p>
+            {p.Setup && (
+              <div className="field">
+                <span>{l.SetupKey}</span>
+                <pre className="code-card-body">{p.Secret}</pre>
+                <small className="mono-text">{p.URI}</small>
+              </div>
+            )}
+            <form className="admin-form" onSubmit={e => void handleSubmit('/console/sign-in', e)} aria-busy={submitting}>
+              <input type="hidden" name="next" value={p.Next} readOnly />
+              <input type="hidden" name="form" value={p.Form} readOnly />
+              <input type="hidden" name="challenge" value={p.Challenge} readOnly />
+              {p.Setup && <input type="hidden" name="secret" value={p.Secret} readOnly />}
+              {p.Setup && <input type="hidden" name="uri" value={p.URI} readOnly />}
+              <label className="field">
+                <span>{l.Code}</span>
+                <input name="code" autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} required maxLength={32} autoFocus />
+              </label>
+              <div className="form-actions">
+                <button type="submit" className="button primary" disabled={submitting}>{l.Verify}</button>
+              </div>
+            </form>
+          </>
+        ) : (
         <form className="admin-form" onSubmit={e => void handleSubmit('/console/sign-in', e)} aria-busy={submitting}>
           <input type="hidden" name="next" value={p.Next} readOnly />
           <input type="hidden" name="form" value={p.Form} readOnly />
@@ -208,7 +247,8 @@ export function PublicAuthPage({ route, search, t }: { route: string; search: st
             <button type="submit" className="button primary" disabled={submitting}>{l.Submit}</button>
           </div>
         </form>
-        {!p.NoAccounts && (
+        )}
+        {!p.NoAccounts && !p.Challenge && !p.RecoveryCodes?.length && (
           <div className="auth-alt">
             <Link href={p.WithToken ? p.PasswordHref : p.TokenHref}>
               {p.WithToken ? l.WithPassword : l.WithToken}

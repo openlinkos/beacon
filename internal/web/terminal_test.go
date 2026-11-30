@@ -68,7 +68,7 @@ func TestWorkspaceTerminalSecurityAndWebSocketSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessID, sess, err := e.st.CreateAccountSession(acc, time.Hour)
+	sessID, sess, err := e.st.CreateAccountSession(acc, time.Hour, store.SessionInfo{})
 	if err != nil {
 		t.Fatal(err)
 	}

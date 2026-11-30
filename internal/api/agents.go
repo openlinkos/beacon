@@ -16,7 +16,8 @@ import (
 // and within what the caller itself may do.
 
 func init() {
-	Routes = append(Routes, "GET /api/v1/agents", "POST /api/v1/agents", "GET /api/v1/agents/{name}", "PATCH /api/v1/agents/{name}", "DELETE /api/v1/agents/{name}")
+	Routes = append(Routes, "GET /api/v1/agents", "POST /api/v1/agents", "GET /api/v1/agents/{name}", "PATCH /api/v1/agents/{name}", "DELETE /api/v1/agents/{name}",
+		"POST /api/v1/agents/{name}/tokens", "DELETE /api/v1/agents/{name}/grants/{id}")
 }
 
 func (s *Server) registerAgents(mux *http.ServeMux) {
@@ -25,6 +26,8 @@ func (s *Server) registerAgents(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/agents/{name}", s.with("", s.getAgent))
 	mux.Handle("PATCH /api/v1/agents/{name}", s.with("", s.updateAgent))
 	mux.Handle("DELETE /api/v1/agents/{name}", s.with("", s.deleteAgent))
+	mux.Handle("POST /api/v1/agents/{name}/tokens", s.with("", s.newAgentToken))
+	mux.Handle("DELETE /api/v1/agents/{name}/grants/{id}", s.with("", s.revokeAgentGrant))
 }
 
 type agentBody struct {
@@ -145,4 +148,44 @@ func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request, who bridge.
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": name})
+}
+
+// newAgentToken gives an agent another token: {expires} (such as 90d; 30 days by default). The secret is
+// in the answer, shown this once, with snippets that use it.
+func (s *Server) newAgentToken(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in struct {
+		Expires string `json:"expires"`
+	}
+	if r.ContentLength != 0 && !readJSON(w, r, &in) {
+		return
+	}
+	ttl := 30 * 24 * time.Hour
+	if in.Expires != "" {
+		d, err := ctl.ParseTTL(in.Expires)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+			return
+		}
+		ttl = d
+	}
+	out, err := s.Bridge.NewAgentToken(r.Context(), who, r.PathValue("name"), ttl)
+	if err != nil {
+		s.agentError(w, err, "agent.not_found")
+		return
+	}
+	writeJSON(w, http.StatusCreated, out)
+}
+
+// revokeAgentGrant ends one of an agent's OAuth sign-ins (an MCP client a person allowed).
+func (s *Server) revokeAgentGrant(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	id := r.PathValue("id")
+	if g, ok := s.Auth.Store.Grant(id); !ok || g.Agent != r.PathValue("name") {
+		writeError(w, http.StatusNotFound, "grant.not_found", "no such sign-in of this agent")
+		return
+	}
+	if err := s.Bridge.RevokeGrant(r.Context(), who, id); err != nil {
+		s.agentError(w, err, "grant.not_found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }

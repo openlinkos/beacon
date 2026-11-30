@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -270,7 +271,13 @@ func (s *Server) accountFormPost(kind string) http.HandlerFunc {
 			s.accountForm(w, r, http.StatusBadRequest, kind, code, username, display, s.accountProblem(kind, err))
 			return
 		}
-		s.startSession(w, r, a, consolePath(""))
+		// With two-factor sign-in on the account, or required of everyone, the person signs in with the
+		// new password and the second step: a reset link alone never passes the second factor.
+		if s.Auth == nil || a.TwoFactorEnabled() || s.Auth.SignInPolicyNow().RequireTwoFactor {
+			http.Redirect(w, r, consolePath("/sign-in"), http.StatusSeeOther)
+			return
+		}
+		s.startSession(w, r, api.Step{Status: api.StepSignedIn, Account: a, Method: store.MethodPassword, Kind: store.SignInConsole}, consolePath(""))
 	}
 }
 

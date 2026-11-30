@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/i18n"
@@ -153,7 +154,7 @@ func TestSignIn(t *testing.T) {
 	}
 	c := b.cookies[sessionCookie]
 	if c == nil || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode || c.Path != "/" || c.Domain != "" ||
-		!strings.HasPrefix(c.Name, "__Host-") || c.MaxAge <= 0 || c.MaxAge > int(sessionTTL.Seconds()) {
+		!strings.HasPrefix(c.Name, "__Host-") || c.MaxAge <= 0 || c.MaxAge > int(api.DefaultPolicy.SessionLifetime.Seconds()) {
 		t.Fatalf("the session cookie: %+v", c)
 	}
 	if strings.Contains(c.Value, secret) || strings.Contains(c.Value, "lbt_") {

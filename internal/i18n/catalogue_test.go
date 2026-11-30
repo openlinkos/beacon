@@ -216,6 +216,7 @@ var hanExempt = []string{
 	"frontend/dist/",
 	"internal/web/static/workspace/",
 	"internal/i18n/zh.go",
+	"internal/i18n/zh_platform.go",
 	"internal/i18n/i18n_test.go", // tests the translations
 	"internal/ui/vendor/",
 }

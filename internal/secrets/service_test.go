@@ -36,7 +36,7 @@ func makeIdentity(t *testing.T, db *store.Store) (store.Principal, store.Princip
 	if !ok {
 		t.Fatal("owner not available")
 	}
-	session, _, err := db.CreateAccountSession(account, time.Hour)
+	session, _, err := db.CreateAccountSession(account, time.Hour, store.SessionInfo{})
 	if err != nil {
 		t.Fatal(err)
 	}

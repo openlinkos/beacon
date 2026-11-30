@@ -23,6 +23,7 @@ func (s *Server) registerSettings(mux *http.ServeMux) {
 	mux.Handle("PUT /api/v1/settings", s.withPrincipal("accounts:write", s.updateSettings))
 	mux.Handle("POST /api/v1/settings/rules-token", s.withPrincipal("accounts:write", s.rotateRulesToken))
 	mux.Handle("POST /api/v1/enrolments", s.withPrincipal("machines:write", s.enrollNode))
+	s.registerSettingsSections(mux)
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, _ *http.Request, p store.Principal) {
