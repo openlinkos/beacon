@@ -1,9 +1,8 @@
-// The platform: the overview, administration (people, agents, tokens, audit, settings, MCP and the
+// The platform: administration (people, agents, tokens, audit, settings, MCP and the
 // API), one's own account, and signing in. Most pages here are the older ones until they move onto the
 // REST API.
-import { ChangesView, SettingsView } from '../../admin-view'
+import { ChangesView } from '../../admin-view'
 import { ApiPage, McpPage } from '../../capabilities-page'
-import { Overview } from '../../overview'
 import { PublicAuthPage } from '../../public-auth'
 import { legacy, search } from '../../legacy'
 import { api } from '../../lib/api'
@@ -74,7 +73,6 @@ export const platform: Area = {
     publicAuth('setup'),
     publicAuth('join'),
     publicAuth('reset'),
-    { path: '/', render: legacy(l => <Overview key={l.session.language} t={l.t} />) },
     { path: '/people', scope: 'accounts:write', render: () => <PeoplePage /> },
     { path: '/people/:name', scope: 'accounts:write', render: ({ params }) => <PeoplePage selected={params.name} /> },
     { path: '/groups', scope: 'status:read', render: () => <GroupsPage /> },
@@ -86,15 +84,7 @@ export const platform: Area = {
     { path: '/audit', scope: 'status:read', render: () => <AuditPage /> },
     { path: '/sign-ins', render: () => <SignInsPage /> },
     { path: '/changes', render: legacy((l, ctx) => <ChangesView key={l.session.language + search(ctx)} query={search(ctx)} csrf={l.csrf} t={l.t} />) },
-    {
-      path: '/settings/:section',
-      render: legacy((l, ctx) => (
-        <SettingsPage
-          section={ctx.params.section}
-          legacy={<SettingsView key={l.session.language} query={search(ctx)} csrf={l.csrf} onSessionChange={l.reload} t={l.t} />}
-        />
-      )),
-    },
+    { path: '/settings/:section', render: ({ params }) => <SettingsPage section={params.section} /> },
     { path: '/mcp', render: legacy(l => <McpPage key={l.session.language} session={l.session} t={l.t} />) },
     { path: '/api', render: legacy(l => <ApiPage key={l.session.language} session={l.session} t={l.t} />) },
   ],

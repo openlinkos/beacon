@@ -39,11 +39,11 @@ docker exec beacon beacon token list
 
 ### beacon config
 
-The catalogue, probe targets and modules live in the database ([Monitor a service](../guide/monitoring.md)). These commands change them as one versioned change. `import` reads `DIR/catalog`, `DIR/targets` and `DIR/targets/modules.yml`, the layout `export` writes.
+The catalogue and the monitors live in the database ([Monitor a service](../guide/monitoring.md)). These commands change them as one versioned change. `import` reads `DIR/catalog` and `DIR/monitors`, the layout `export` writes, and also the layout from before monitors (`DIR/targets` and `DIR/targets/modules.yml`), turned into monitors.
 
 | Subcommand | Flags | What it does |
 | --- | --- | --- |
-| `import` DIR | `-dry-run`, `-note` | Make DIR's files the catalogue, targets and modules, as one change. `-dry-run` says what would change and changes nothing; `-note` says why, kept with the change and shown in the alert chat |
+| `import` DIR | `-dry-run`, `-note` | Make DIR's files the catalogue and the monitors, as one change. `-dry-run` says what would change and changes nothing; `-note` says why, kept with the change and shown in the alert chat |
 | `export` DIR | | Write the configuration there in the same layout, and remove files the configuration does not hold |
 | `history` | `-limit` | The changes: version, time, who, via, action, note. `-limit` (default 20) says how many |
 | `revert` VERSION | `-note` | Go back to a version from `history` |

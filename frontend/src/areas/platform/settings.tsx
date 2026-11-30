@@ -1,9 +1,10 @@
 // Settings by section: a list of sections on the left, the section's form on the right (/settings/:section).
 // Each form reads GET /settings/{section} and saves a merge patch of what changed with PATCH
 // /settings/{section} and if_version, so a change made meanwhile is refused rather than overwritten.
-// Notifications and alerting are monitoring's; until that page exists, its old form is the last section.
+// The alerting section (monitoring's) is the on-call path to people; notification channels have a page
+// of their own (/notifications).
 import { useEffect, useMemo, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import type { FormEvent } from 'react'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, Link } from '../../lib/router'
@@ -93,12 +94,35 @@ function useSections() {
           { path: '', label: t('VictoriaMetrics password'), kind: 'secret', secret: 'victoriametrics_password', configured: 'victoriametrics_password' },
         ],
       },
+      // monitoring: the way to the people on call
+      {
+        id: 'alerting', title: t('Alerting'), subtitle: t('How the people on call are reached: the chat, phones and how long an acknowledgement holds. Other destinations are notification channels.'),
+        fields: [
+          { path: 'feishu.domain', label: t('Feishu or Lark'), kind: 'select', options: [['feishu', 'Feishu'], ['lark', 'Lark']] },
+          { path: 'feishu.chat_id', label: t('Alert chat ID'), help: t('The group the app posts alert cards to.'), kind: 'text' },
+          { path: '', label: t('App ID'), kind: 'secret', secret: 'feishu_app_id', configured: 'feishu_app' },
+          { path: '', label: t('App secret'), kind: 'secret', secret: 'feishu_app_secret', configured: 'feishu_app' },
+          { path: '', label: t('Group bot webhook URL'), help: t('Without the app, alerts go to a group bot.'), kind: 'secret', secret: 'feishu_webhook_url', configured: 'feishu_group_bot' },
+          { path: '', label: t('Group bot signing secret'), kind: 'secret', secret: 'feishu_webhook_secret', configured: 'feishu_group_bot_secret' },
+          { path: 'escalation.critical.channel', label: t('Critical alerts go to'), kind: 'select', options: [['app', t('The Feishu app')], ['webhook', t('The group bot')], ['none', t('Nobody (channels only)')]] },
+          { path: 'escalation.critical.buzz', label: t('Buzz the people on call after'), help: t('Unacknowledged, a critical alert buzzes them in Feishu.'), kind: 'duration' },
+          { path: 'escalation.critical.pushover', label: t('Call phones with Pushover after'), kind: 'duration' },
+          { path: 'escalation.critical.bark', label: t('Notify phones with Bark after'), kind: 'duration' },
+          { path: 'ack_ttl', label: t('An acknowledgement holds for'), kind: 'duration' },
+          { path: '', label: t('Pushover user key'), kind: 'secret', secret: 'pushover_user_key', configured: 'pushover' },
+          { path: '', label: t('Pushover application token'), kind: 'secret', secret: 'pushover_token', configured: 'pushover' },
+          { path: 'pushover.retry', label: t('Pushover repeats every'), kind: 'duration' },
+          { path: 'pushover.expire', label: t('Pushover stops after'), kind: 'duration' },
+          { path: '', label: t('Bark device URL'), kind: 'secret', secret: 'bark_url', configured: 'bark' },
+          { path: '', label: t('healthchecks.io ping URL'), help: t('Beacon pings it while alerting works, so that you hear when Beacon itself stops.'), kind: 'secret', secret: 'healthchecks_bridge_url', configured: 'healthchecks' },
+        ],
+      },
     ]
     return sections
   }, [t, languages])
 }
 
-export function SettingsPage({ section, legacy }: { section: string; legacy: ReactNode }) {
+export function SettingsPage({ section }: { section: string }) {
   const { t } = useI18n()
   const sections = useSections()
   const current = sections.find(s => s.id === section)
@@ -108,10 +132,12 @@ export function SettingsPage({ section, legacy }: { section: string; legacy: Rea
       <div className="settings-layout">
         <nav className="settings-nav" aria-label={t('Settings')}>
           {sections.map(s => <Link key={s.id} href={href('/settings/' + s.id)} aria-current={s.id === section ? 'true' : undefined}>{s.title}</Link>)}
-          <Link href={href('/settings/alerting')} aria-current={section === 'alerting' ? 'true' : undefined}>{t('Alerting and notifications')}</Link>
+          <Link href={href('/notifications')}>{t('Notification channels')}</Link>
         </nav>
         <div className="settings-body">
-          {current ? <SectionForm key={current.id} id={current.id} title={current.title} subtitle={current.subtitle} fields={current.fields} /> : legacy}
+          {current
+            ? <SectionForm key={current.id} id={current.id} title={current.title} subtitle={current.subtitle} fields={current.fields} />
+            : <p className="field-help">{t('There is no such section of the settings.')}</p>}
         </div>
       </div>
     </div>

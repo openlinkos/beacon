@@ -57,8 +57,8 @@ func TestCapabilitiesAndAgentReadRoutes(t *testing.T) {
 			ops[op.Tool] = op
 		}
 	}
-	if !ops["get_evidence"].Available {
-		t.Error("oncall agent should have get_evidence available")
+	if !ops["get_alert"].Available {
+		t.Error("oncall agent should have get_alert available")
 	}
 	if !ops["whoami"].Available || ops["whoami"].Domain != DomainIdentity {
 		t.Errorf("whoami: %+v", ops["whoami"])

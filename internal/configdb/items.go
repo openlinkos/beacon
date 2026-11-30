@@ -9,19 +9,23 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/openlinkos/beacon/internal/catalog"
+	"github.com/openlinkos/beacon/internal/config"
+	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/probe"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
 )
 
-// The store holds one entry per location, heartbeat, resource and target set, under kind/key, as JSON
-// in the shape of its file; and the module file as it is, as a JSON string, under modulesKey. Modules
-// are items in their own right for the API and the history, but they live in that file, so that
-// probes get it byte for byte as it was imported.
+// The store holds one entry per item, under kind/key, as JSON in the shape of its file. Before
+// monitors it also held heartbeats, target sets and the module file (under modulesKey); such entries
+// are read as monitors (monitor.FromLegacy) until Migrate replaces them.
 const modulesKey = "modules"
 
 func entryKey(kind, key string) string { return kind + "/" + key }
@@ -29,9 +33,9 @@ func entryKey(kind, key string) string { return kind + "/" + key }
 // build makes the state from entries. It is always usable; problem says why it does not pass the
 // checks, if it does not.
 func build(entries map[string][]byte) *State {
-	st := &State{entries: entries, Catalog: &catalog.Catalog{}}
+	st := &State{entries: entries, Catalog: &catalog.Catalog{}, monitorIdx: map[string]int{}, moduleProtocol: map[string]int{}}
 	var errs []error
-	sets := map[string][]targets.Group{}
+	legacy := monitor.Legacy{Sets: map[string][]targets.Group{}}
 	for _, k := range sortedKeys(entries) {
 		v := entries[k]
 		if k == modulesKey {
@@ -40,7 +44,11 @@ func build(entries map[string][]byte) *State {
 				errs = append(errs, fmt.Errorf("the module file: %w", err))
 				continue
 			}
-			st.Modules = []byte(text)
+			ms, err := probe.ParseModules([]byte(text))
+			if err != nil {
+				errs = append(errs, fmt.Errorf("the module file: %w", err))
+			}
+			legacy.Modules = ms
 			continue
 		}
 		kind, key, _ := strings.Cut(k, "/")
@@ -51,25 +59,35 @@ func build(entries map[string][]byte) *State {
 			if err = json.Unmarshal(v, &l); err == nil {
 				st.Catalog.Locations = append(st.Catalog.Locations, l)
 			}
-		case KindHeartbeat:
-			var h catalog.Heartbeat
-			if err = json.Unmarshal(v, &h); err == nil {
-				st.Catalog.Heartbeats = append(st.Catalog.Heartbeats, h)
-			}
 		case KindResource:
 			var r catalog.Resource
 			if err = json.Unmarshal(v, &r); err == nil {
 				st.Catalog.Resources = append(st.Catalog.Resources, r)
 			}
-		case KindTargets:
-			var gs []targets.Group
-			if err = json.Unmarshal(v, &gs); err == nil {
-				sets[key+".yaml"] = gs
-			}
 		case KindStatus:
 			var p catalog.StatusPage
 			if err = json.Unmarshal(v, &p); err == nil {
 				st.Catalog.StatusPages = append(st.Catalog.StatusPages, p)
+			}
+		case KindMonitor:
+			var m monitor.Monitor
+			if err = json.Unmarshal(v, &m); err == nil {
+				st.Monitors = append(st.Monitors, m)
+			}
+		case KindTag:
+			var t monitor.TagDef
+			if err = json.Unmarshal(v, &t); err == nil {
+				st.Tags = append(st.Tags, t)
+			}
+		case kindHeartbeat:
+			var h catalog.Heartbeat
+			if err = json.Unmarshal(v, &h); err == nil {
+				legacy.Heartbeats = append(legacy.Heartbeats, h)
+			}
+		case kindTargets:
+			var gs []targets.Group
+			if err = json.Unmarshal(v, &gs); err == nil {
+				legacy.Sets[key] = gs
 			}
 		default:
 			err = errors.New("not a kind of item Beacon knows")
@@ -81,23 +99,110 @@ func build(entries map[string][]byte) *State {
 	if err := st.Catalog.Validate(); err != nil {
 		errs = append(errs, err)
 	}
-	set, err := targets.Build(sets, locationIDs(st.Catalog))
+	if !legacy.Empty() {
+		legacy.Locations = locationIDs(st.Catalog)
+		taken := map[string]bool{}
+		for _, m := range st.Monitors {
+			taken[m.ID] = true
+		}
+		converted, renamed, notes := monitor.FromLegacy(legacy, taken)
+		st.Monitors = append(st.Monitors, converted...)
+		st.legacy, st.renamed, st.legacyNotes = true, renamed, notes
+	}
+	errs = append(errs, st.index()...)
+	st.problem = errors.Join(errs...)
+	return st
+}
+
+// index sorts and checks the monitors and tags, compiles what the probes read, and gives the catalogue
+// the heartbeats of the push monitors (for the gateway, which lets a machine report for the push
+// monitors whose machine it is).
+func (st *State) index() []error {
+	var errs []error
+	slices.SortFunc(st.Monitors, func(a, b monitor.Monitor) int { return strings.Compare(a.ID, b.ID) })
+	slices.SortFunc(st.Tags, func(a, b monitor.TagDef) int { return strings.Compare(a.Name, b.Name) })
+	regions := map[string]string{}
+	for _, l := range st.Catalog.Locations {
+		regions[l.ID] = l.Region
+	}
+	known := monitor.Known{Locations: regions, Monitors: map[string]string{}}
+	for i, m := range st.Monitors {
+		if _, dup := st.monitorIdx[m.ID]; dup {
+			errs = append(errs, fmt.Errorf("monitor %s is listed twice", m.ID))
+		}
+		st.monitorIdx[m.ID] = i
+		known.Monitors[m.ID] = m.Type
+	}
+	for i := range st.Monitors {
+		m := st.Monitors[i]
+		if err := m.Check(known); err != nil {
+			errs = append(errs, fmt.Errorf("monitor %s: %w", m.ID, err))
+		}
+	}
+	errs = append(errs, st.checkGroups()...)
+	seen := map[string]bool{}
+	for _, t := range st.Tags {
+		switch {
+		case !monitor.ValidTagName(t.Name):
+			errs = append(errs, fmt.Errorf("tag %q: a name of 1 to 40 characters on one line", t.Name))
+		case !monitor.ValidColor(t.Color):
+			errs = append(errs, fmt.Errorf("tag %q: the colour is #rrggbb", t.Name))
+		case seen[t.Name]:
+			errs = append(errs, fmt.Errorf("tag %q is listed twice", t.Name))
+		}
+		seen[t.Name] = true
+	}
+	compiled, err := monitor.Compile(st.Monitors, regions)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	set, err := targets.Build(compiled.Sets, locationIDs(st.Catalog))
 	st.Targets = set
 	if err != nil {
 		errs = append(errs, err)
 	}
-	if st.Modules != nil {
-		ms, err := probe.ParseModules(st.Modules)
-		if err == nil {
-			st.probeModules = ms
-			err = probe.CheckSecretFiles(ms) // a module reads files only from the probe's secrets directory
-		}
-		if err != nil {
-			errs = append(errs, err)
+	legacyMods := map[string]*probe.Module{}
+	for name, m := range compiled.Modules {
+		st.moduleProtocol[name] = m.Protocol()
+		if m.Protocol() <= 1 {
+			legacyMods[name] = m
 		}
 	}
-	st.problem = errors.Join(errs...)
-	return st
+	st.Modules, _ = yaml.Marshal(&probe.Modules{Modules: compiled.Modules})
+	st.legacyModules, _ = yaml.Marshal(&probe.Modules{Modules: legacyMods})
+	for _, m := range st.Monitors {
+		if m.Type != monitor.TypePush {
+			continue
+		}
+		h := catalog.Heartbeat{Name: m.ID, Severity: m.Severity, Description: m.Description,
+			MaxAge: config.Duration(time.Duration(m.Interval) * time.Second)}
+		if m.Machine != nil {
+			h.Machine = m.Machine.Name
+		}
+		st.Catalog.Heartbeats = append(st.Catalog.Heartbeats, h)
+	}
+	return errs
+}
+
+// checkGroups refuses a group monitor that is, through its parents, its own parent.
+func (st *State) checkGroups() []error {
+	var errs []error
+	for _, m := range st.Monitors {
+		seen := map[string]bool{m.ID: true}
+		for p := m.Parent; p != ""; {
+			if seen[p] {
+				errs = append(errs, fmt.Errorf("monitor %s: its groups make a loop through %s", m.ID, p))
+				break
+			}
+			seen[p] = true
+			i, ok := st.monitorIdx[p]
+			if !ok {
+				break
+			}
+			p = st.Monitors[i].Parent
+		}
+	}
+	return errs
 }
 
 func locationIDs(c *catalog.Catalog) []string {
@@ -112,35 +217,19 @@ func sortedKeys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys
 
 type itemKey struct{ kind, key string }
 
-// items is every item with its value as JSON: the entries, and each module of the module file. A
-// module file that cannot be read has no modules here; the checks report it.
+// items is every item with its value as JSON: the entries (the module file of a configuration from
+// before monitors is one item, module modules.yml).
 func items(entries map[string][]byte) map[itemKey][]byte {
 	out := map[itemKey][]byte{}
 	for k, v := range entries {
 		if k == modulesKey {
-			for _, m := range modulesOf(entries) {
-				out[itemKey{KindModule, m.name}] = m.value
-			}
+			out[itemKey{kindModule, "modules.yml"}] = v
 			continue
 		}
 		kind, key, _ := strings.Cut(k, "/")
 		out[itemKey{kind, key}] = v
 	}
 	return out
-}
-
-// modulesOf lists the modules of the module file in entries, in the file's order.
-func modulesOf(entries map[string][]byte) []namedModule {
-	mods, _ := moduleList(moduleText(entries))
-	return mods
-}
-
-func moduleText(entries map[string][]byte) []byte {
-	var text string
-	if v, ok := entries[modulesKey]; ok && json.Unmarshal(v, &text) == nil {
-		return []byte(text)
-	}
-	return nil
 }
 
 // diff lists the items whose values differ between two sets of entries, by kind and key.
@@ -152,8 +241,17 @@ func diff(old, next map[string][]byte) []store.ConfigItem {
 			keys = append(keys, k)
 		}
 	}
+	order := func(k string) int {
+		if i := slices.Index(kinds, k); i >= 0 {
+			return i
+		}
+		return len(kinds)
+	}
 	slices.SortFunc(keys, func(x, y itemKey) int {
-		if c := slices.Index(kinds, x.kind) - slices.Index(kinds, y.kind); c != 0 {
+		if c := order(x.kind) - order(y.kind); c != 0 {
+			return c
+		}
+		if c := strings.Compare(x.kind, y.kind); c != 0 {
 			return c
 		}
 		return strings.Compare(x.key, y.key)
@@ -174,42 +272,26 @@ func diff(old, next map[string][]byte) []store.ConfigItem {
 	return out
 }
 
-// normalKey is an item's key as stored: a target set may be named by its file name, all-web.yaml.
-func normalKey(kind, key string) string {
-	if kind == KindTargets {
-		return strings.TrimSuffix(key, ".yaml")
-	}
-	return key
-}
-
-// checkKey refuses keys that cannot name an item, or a file for a target set, before the checks of
-// the item itself (an id's form, a set name's prefix) say more.
+// checkKey refuses keys that cannot name an item.
 func checkKey(kind, key string) error {
 	switch {
 	case key == "":
 		return fmt.Errorf("%w: name the %s", ErrBadInput, kind)
-	case len(key) > 200 || !utf8.ValidString(key) || strings.ContainsFunc(key, unicode.IsControl):
+	case len(key) > 200 || !utf8.ValidString(key) || strings.ContainsFunc(key, unicode.IsControl) || strings.ContainsAny(key, `/\`):
 		return fmt.Errorf("%w: %q cannot name a %s", ErrBadInput, key, kind)
-	case kind == KindTargets && (strings.ContainsAny(key, `/\`) || strings.HasPrefix(key, ".")):
-		return fmt.Errorf("%w: a target set's name is a file name without .yaml, such as all-web", ErrBadInput)
 	}
 	return nil
 }
 
 // set puts one item into entries, given as JSON in the shape of its file; nil removes it. The item is
-// read strictly (unknown fields are refused, as in the files) and stored in a canonical form.
+// read strictly (unknown fields are refused, as in the files) and stored in a canonical form; a monitor
+// is normalised first (monitor.Normalize).
 func set(entries map[string][]byte, kind, key string, raw json.RawMessage) error {
 	if err := checkKey(kind, key); err != nil {
 		return err
 	}
-	if kind == KindModule {
-		text, err := setModule(moduleText(entries), key, raw)
-		if err != nil {
-			return err
-		}
-		b, _ := json.Marshal(string(text))
-		entries[modulesKey] = b
-		return nil
+	if kind == kindHeartbeat || kind == kindTargets || kind == kindModule {
+		return fmt.Errorf("%w: heartbeats, target sets and modules are monitors now; put a monitor", ErrBadInput)
 	}
 	k := entryKey(kind, key)
 	if raw == nil {
@@ -236,18 +318,6 @@ func set(entries map[string][]byte, kind, key string, raw json.RawMessage) error
 			return err
 		}
 		v = l
-	case KindHeartbeat:
-		var h catalog.Heartbeat
-		if err := strict(raw, kind, &h); err != nil {
-			return err
-		}
-		if h.Name == "" {
-			h.Name = key
-		}
-		if err := same("name", h.Name); err != nil {
-			return err
-		}
-		v = h
 	case KindResource:
 		var r catalog.Resource
 		if err := strict(raw, kind, &r); err != nil {
@@ -260,15 +330,31 @@ func set(entries map[string][]byte, kind, key string, raw json.RawMessage) error
 			return err
 		}
 		v = r
-	case KindTargets:
-		gs := []targets.Group{}
-		if err := strict(raw, "target set (a list of groups such as [{\"targets\": [...], \"labels\": {...}}])", &gs); err != nil {
+	case KindMonitor:
+		var m monitor.Monitor
+		if err := strict(raw, "monitor {id, name, type, target, ...}", &m); err != nil {
 			return err
 		}
-		if gs == nil {
-			gs = []targets.Group{}
+		if m.ID == "" {
+			m.ID = key
 		}
-		v = gs
+		if err := same("id", m.ID); err != nil {
+			return err
+		}
+		m.Normalize()
+		v = m
+	case KindTag:
+		var t monitor.TagDef
+		if err := strict(raw, "tag {name, color}", &t); err != nil {
+			return err
+		}
+		if t.Name == "" {
+			t.Name = key
+		}
+		if err := same("name", t.Name); err != nil {
+			return err
+		}
+		v = t
 	case KindStatus:
 		p, err := statusPage(raw, key)
 		if err != nil {
@@ -299,22 +385,13 @@ func strict(raw json.RawMessage, what string, v any) error {
 	return nil
 }
 
-// TargetSet is a named list of target groups, what a file in the targets directory held. Its name's
-// prefix says which locations probe it (ProbedBy): all, overseas, mainland or a location id.
-type TargetSet struct {
-	Name     string          `json:"name"`
-	ProbedBy string          `json:"probed_by"`
-	Groups   []targets.Group `json:"groups"`
-}
-
 // View is the configuration, or a part of it, in the shapes of its files, with the version in force.
 type View struct {
 	Version     int64                `json:"version"`
 	Locations   []catalog.Location   `json:"locations,omitzero"`
-	Heartbeats  []catalog.Heartbeat  `json:"heartbeats,omitzero"`
 	Resources   []catalog.Resource   `json:"resources,omitzero"`
-	Targets     []TargetSet          `json:"targets,omitzero"`
-	Modules     map[string]any       `json:"modules,omitzero"`
+	Monitors    []monitor.Monitor    `json:"monitors,omitzero"`
+	Tags        []monitor.TagDef     `json:"tags,omitzero"`
 	StatusPages []catalog.StatusPage `json:"status_pages,omitzero"`
 }
 
@@ -325,7 +402,7 @@ func (s *Service) Get(kind, key string) (View, error) {
 		if !ok {
 			return View{}, fmt.Errorf("%w: "+kindsHint, ErrBadInput)
 		}
-		kind, key = k, normalKey(k, key)
+		kind = k
 	} else if key != "" {
 		return View{}, fmt.Errorf("%w: name the kind of the item too", ErrBadInput)
 	}
@@ -334,69 +411,43 @@ func (s *Service) Get(kind, key string) (View, error) {
 	pick := func(k string) bool { return key == "" || key == k }
 	v := View{Version: st.Version}
 	found := false
-	decode := func(entry string, into any) bool {
-		if json.Unmarshal(st.entries[entry], into) != nil {
-			return false
-		}
-		found = true
-		return true
-	}
 	if want(KindLocation) {
 		v.Locations = []catalog.Location{}
-	}
-	if want(KindHeartbeat) {
-		v.Heartbeats = []catalog.Heartbeat{}
+		for _, l := range st.Catalog.Locations {
+			if pick(l.ID) {
+				v.Locations, found = append(v.Locations, l), true
+			}
+		}
 	}
 	if want(KindResource) {
 		v.Resources = []catalog.Resource{}
+		for _, r := range st.Catalog.Resources {
+			if pick(r.Name) {
+				v.Resources, found = append(v.Resources, r), true
+			}
+		}
 	}
-	if want(KindTargets) {
-		v.Targets = []TargetSet{}
+	if want(KindMonitor) {
+		v.Monitors = []monitor.Monitor{}
+		for _, m := range st.Monitors {
+			if pick(m.ID) {
+				v.Monitors, found = append(v.Monitors, m), true
+			}
+		}
+	}
+	if want(KindTag) {
+		v.Tags = []monitor.TagDef{}
+		for _, t := range st.Tags {
+			if pick(t.Name) {
+				v.Tags, found = append(v.Tags, t), true
+			}
+		}
 	}
 	if want(KindStatus) {
 		v.StatusPages = []catalog.StatusPage{}
-	}
-	ids := locationIDs(st.Catalog)
-	for _, e := range sortedKeys(st.entries) {
-		k, name, _ := strings.Cut(e, "/")
-		if !want(k) || !pick(name) {
-			continue
-		}
-		switch k {
-		case KindLocation:
-			var l catalog.Location
-			if decode(e, &l) {
-				v.Locations = append(v.Locations, l)
-			}
-		case KindHeartbeat:
-			var h catalog.Heartbeat
-			if decode(e, &h) {
-				v.Heartbeats = append(v.Heartbeats, h)
-			}
-		case KindResource:
-			var r catalog.Resource
-			if decode(e, &r) {
-				v.Resources = append(v.Resources, r)
-			}
-		case KindTargets:
-			var gs []targets.Group
-			if decode(e, &gs) {
-				v.Targets = append(v.Targets, TargetSet{Name: name, ProbedBy: targets.Scope(name+".yaml", ids), Groups: gs})
-			}
-		case KindStatus:
-			var p catalog.StatusPage
-			if decode(e, &p) {
-				v.StatusPages = append(v.StatusPages, p)
-			}
-		}
-	}
-	if want(KindModule) {
-		v.Modules = map[string]any{}
-		for _, m := range modulesOf(st.entries) {
-			var x any
-			if pick(m.name) && json.Unmarshal(m.value, &x) == nil {
-				v.Modules[m.name] = x
-				found = true
+		for _, p := range st.Catalog.StatusPages {
+			if pick(p.Name) {
+				v.StatusPages, found = append(v.StatusPages, p), true
 			}
 		}
 	}
@@ -412,8 +463,7 @@ func (s *Service) Item(kind, key string) (json.RawMessage, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: "+kindsHint, ErrBadInput)
 	}
-	key = normalKey(k, key)
-	if v, ok := items(s.state.Load().entries)[itemKey{k, key}]; ok {
+	if v, ok := s.state.Load().entries[entryKey(k, key)]; ok {
 		return v, nil
 	}
 	return nil, fmt.Errorf("%w: no %s %q", ErrNotFound, k, key)
@@ -455,15 +505,10 @@ func (s *Service) putIf(ctx context.Context, who Actor, kind, key string, value 
 	if next == nil {
 		next = map[string][]byte{}
 	}
-	if err := set(next, k, normalKey(k, key), value); err != nil {
+	if err := set(next, k, key, value); err != nil {
 		return store.ConfigChange{}, err
 	}
-	if k == KindHeartbeat {
-		if err := s.checkMachine(cur, next, normalKey(k, key)); err != nil {
-			return store.ConfigChange{}, err
-		}
-	}
-	return s.commitWithConsoleTargets(ctx, who, "put", note, 0, next, false, nil, version, maintenance)
+	return s.commitChecked(ctx, who, "put", note, 0, next, false, version, maintenance)
 }
 
 // Delete removes one item.
@@ -477,21 +522,20 @@ func (s *Service) DeleteIf(ctx context.Context, who Actor, kind, key, note strin
 	if !ok {
 		return store.ConfigChange{}, fmt.Errorf("%w: "+kindsHint, ErrBadInput)
 	}
-	key = normalKey(k, key)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cur := s.state.Load()
 	if err := expect(cur, version); err != nil {
 		return store.ConfigChange{}, err
 	}
-	if _, ok := items(cur.entries)[itemKey{k, key}]; !ok {
+	if _, ok := cur.entries[entryKey(k, key)]; !ok {
 		return store.ConfigChange{}, fmt.Errorf("%w: no %s %q", ErrNotFound, k, key)
 	}
 	next := maps.Clone(cur.entries)
 	if err := set(next, k, key, nil); err != nil {
 		return store.ConfigChange{}, err
 	}
-	return s.commit(ctx, who, "delete", note, 0, next, false)
+	return s.commitChecked(ctx, who, "delete", note, 0, next, false, version, nil)
 }
 
 // expect checks the version a caller's change is based on against the one in force (0: it says none).
@@ -506,7 +550,8 @@ func expect(cur *State, version int64) error {
 }
 
 // Revert undoes the change that made version v, as a new change: every item it touched gets back its
-// value from before, provided no later change touched it.
+// value from before, provided no later change touched it. A change from before monitors (of heartbeats,
+// target sets or modules) cannot be reverted.
 func (s *Service) Revert(ctx context.Context, who Actor, v int64, note string) (store.ConfigChange, error) {
 	ch, ok := s.d.Store.ConfigChangeAt(v)
 	if !ok {
@@ -518,8 +563,7 @@ func (s *Service) Revert(ctx context.Context, who Actor, v int64, note string) (
 	now := items(cur.entries)
 	var conflicts []string
 	for _, it := range ch.Items {
-		if !bytes.Equal(now[itemKey{it.Kind, it.Key}], it.After) ||
-			(it.ConsoleTracked && cur.ConsoleTarget(it.Key) != it.ConsoleAfter) {
+		if !bytes.Equal(now[itemKey{it.Kind, it.Key}], it.After) {
 			later := s.d.Store.ConfigChanges(0, 1, func(c store.ConfigChange) bool { return c.Version > v && touches(c, it.Kind, it.Key) })
 			at := ""
 			if len(later) == 1 {
@@ -536,17 +580,12 @@ func (s *Service) Revert(ctx context.Context, who Actor, v int64, note string) (
 	if next == nil {
 		next = map[string][]byte{}
 	}
-	owned := map[string]bool{}
 	for _, it := range ch.Items {
 		if err := set(next, it.Kind, it.Key, it.Before); err != nil {
 			return store.ConfigChange{}, fmt.Errorf("%s %s: %w", it.Kind, it.Key, err)
 		}
-		if it.ConsoleBefore || (!it.ConsoleTracked && it.Kind == KindTargets && cur.ConsoleTarget(it.Key) &&
-			legacyMonitorChange(ch, it, "Edit HTTP monitor ") && it.Before != nil) {
-			owned[it.Key] = true
-		}
 	}
-	return s.commitWithConsoleTargets(ctx, who, "revert", note, v, next, false, owned, 0, nil)
+	return s.commitChecked(ctx, who, "revert", note, v, next, false, 0, nil)
 }
 
 func touches(c store.ConfigChange, kind, key string) bool {
@@ -569,7 +608,7 @@ func (s *Service) History(f HistoryFilter) ([]store.ConfigChange, error) {
 		if !ok {
 			return nil, fmt.Errorf("%w: "+kindsHint, ErrBadInput)
 		}
-		f.Kind, f.Key = k, normalKey(k, f.Key)
+		f.Kind = k
 	} else if f.Key != "" {
 		return nil, fmt.Errorf("%w: name the kind of the item too", ErrBadInput)
 	}

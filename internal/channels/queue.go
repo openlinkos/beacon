@@ -1,0 +1,217 @@
+package channels
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/monitor"
+	"github.com/openlinkos/beacon/internal/store"
+)
+
+// Delivery: a transition becomes one notice per channel of its monitor (or the default channels), in
+// the queue in the database; the leading instance sends what is due every few seconds, and a notice
+// that fails is tried again after a minute, then after growing pauses, until a day has passed.
+
+const (
+	giveUpAfter = 24 * time.Hour
+	firstRetry  = time.Minute
+	maxRetry    = time.Hour
+	atOnce      = 8
+)
+
+// routes are the channels a transition goes to: its monitor's, or the default ones; never a disabled
+// channel or a twin whose setting is still in force.
+func (s *Service) routes(t bridge.Transition) []store.NotificationChannel {
+	var named []string
+	m, ok := s.monitor(t)
+	if ok {
+		named = m.Channels
+	}
+	twins := s.twins()
+	var out []store.NotificationChannel
+	for _, c := range s.d.Store.Channels() {
+		if c.Disabled || (c.Twin != "" && twins[c.Twin]) {
+			continue
+		}
+		if (len(named) > 0 && slices.Contains(named, c.ID)) || (len(named) == 0 && c.Default) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (s *Service) monitor(t bridge.Transition) (monitor.Monitor, bool) {
+	if s.d.Monitors == nil {
+		return monitor.Monitor{}, false
+	}
+	id := t.Monitor
+	if id == "" {
+		id = t.Service
+	}
+	for _, m := range s.d.Monitors() {
+		if m.ID == id {
+			return m, true
+		}
+	}
+	return monitor.Monitor{}, false
+}
+
+// message is what channels are told of a transition, in the chat's language.
+func (s *Service) message(t bridge.Transition) Message {
+	m := Message{Event: t.Event, Severity: t.Severity, Alert: t.Group, Episode: t.Episode, Monitor: t.Monitor, Service: t.Service,
+		Reason: t.Reason, URL: t.URL, At: s.d.Now(), Delivery: newID()}
+	severity := s.severity(t.Severity)
+	switch t.Event {
+	case "resolved":
+		m.Title = i18n.T(s.lang(), "[Resolved] %s", t.Title)
+		m.Text = i18n.T(s.lang(), "Resolved after %s.", (t.ResolvedAt.Sub(t.StartsAt)).Round(time.Second).String())
+	case "reminder":
+		m.Title = i18n.T(s.lang(), "[Still firing] %s", t.Title)
+		m.Text = i18n.T(s.lang(), "%s since %s.", severity, t.StartsAt.UTC().Format("2006-01-02 15:04 UTC"))
+	default:
+		m.Title = i18n.T(s.lang(), "[Firing] %s", t.Title)
+		m.Text = severity
+		if t.Reason != "" {
+			m.Text += " · " + t.Reason
+		}
+	}
+	return m
+}
+
+// Notify queues a transition for its channels; the bridge calls it (Bridge.OnTransition).
+func (s *Service) Notify(t bridge.Transition) {
+	chs := s.routes(t)
+	if len(chs) == 0 {
+		return
+	}
+	msg := s.message(t)
+	body, _ := json.Marshal(msg)
+	now := s.d.Now()
+	ns := make([]store.ChannelNotice, 0, len(chs))
+	for _, c := range chs {
+		ns = append(ns, store.ChannelNotice{ID: now.UTC().Format("20060102T150405.000000000") + "-" + newID(), Channel: c.ID, Event: t.Event,
+			Group: t.Group, Body: body, Created: now, NextAt: now})
+	}
+	if err := s.d.Store.QueueNotices(ns); err != nil {
+		s.d.Log.Error("notification channel notices could not be queued", "group", t.Group, "err", err)
+		return
+	}
+	switch t.Event {
+	case "firing":
+		_ = s.d.Store.SetReminded(t.Group, now)
+	case "resolved":
+		_ = s.d.Store.SetReminded(t.Group, time.Time{})
+	}
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Run delivers what is due and sends reminders, until ctx ends. The leading instance runs it.
+func (s *Service) Run(ctx context.Context) {
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		s.Deliver(ctx)
+		s.remind()
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-s.wake:
+		}
+	}
+}
+
+// Deliver sends the notices that are due, a few at a time.
+func (s *Service) Deliver(ctx context.Context) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.d.Now()
+	sent := 0
+	channels := map[string]store.NotificationChannel{}
+	for _, c := range s.d.Store.Channels() {
+		channels[c.ID] = c
+	}
+	for _, n := range s.d.Store.Notices() {
+		if sent >= atOnce || ctx.Err() != nil {
+			return
+		}
+		if n.NextAt.After(now) {
+			continue
+		}
+		c, ok := channels[n.Channel]
+		if !ok || now.Sub(n.Created) > giveUpAfter {
+			if ok {
+				s.d.Log.Warn("a notification channel notice was given up after a day", "channel", n.Channel, "event", n.Event, "last_error", n.LastErr)
+				_ = s.d.Store.Audit(store.AuditEntry{Time: now, Actor: "beacon", Via: "channel", Action: "channel_give_up", Target: n.Channel,
+					Detail: n.Event + " " + n.Group + ": " + n.LastErr})
+			}
+			_ = s.d.Store.FinishNotice(n, true)
+			continue
+		}
+		var m Message
+		_ = json.Unmarshal(n.Body, &m)
+		sec, err := s.unseal(c)
+		if err == nil {
+			sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			err = Send(sctx, c.Type, c.Settings, sec, m)
+			cancel()
+		}
+		sent++
+		if err == nil {
+			_ = s.d.Store.FinishNotice(n, true)
+			continue
+		}
+		n.Attempts++
+		n.LastErr = err.Error()
+		wait := firstRetry << min(n.Attempts-1, 6)
+		n.NextAt = now.Add(min(wait, maxRetry))
+		_ = s.d.Store.FinishNotice(n, false)
+		s.d.Log.Warn("a notification channel did not take a notice; trying again", "channel", n.Channel, "event", n.Event,
+			"attempts", n.Attempts, "err", err)
+	}
+}
+
+func (s *Service) severity(sev string) string {
+	switch sev {
+	case "critical":
+		return i18n.T(s.lang(), "Critical")
+	case "warning":
+		return i18n.T(s.lang(), "Warning")
+	case "info":
+		return i18n.T(s.lang(), "Info")
+	}
+	return sev
+}
+
+// remind queues a reminder for each firing alert of a monitor that asks for reminders (every so many
+// checks while it is down) once that long has passed since its channels were last told.
+func (s *Service) remind() {
+	if s.d.Bridge == nil || s.d.Monitors == nil {
+		return
+	}
+	now := s.d.Now()
+	for _, g := range s.d.Bridge.Groups(true) {
+		t := s.d.Bridge.TransitionOf(g)
+		m, ok := s.monitor(t)
+		if !ok || m.ResendInterval <= 0 || m.Paused {
+			continue
+		}
+		every := time.Duration(m.ResendInterval*m.Interval) * time.Second
+		last := s.d.Store.Reminded(g.ID)
+		if last.IsZero() {
+			last = g.StartsAt
+		}
+		if now.Sub(last) < every {
+			continue
+		}
+		s.Notify(t)
+		_ = s.d.Store.SetReminded(g.ID, now)
+	}
+}

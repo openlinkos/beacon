@@ -8,7 +8,7 @@ A page gives what you need, the steps, how to check the result, and what to read
 
 What Beacon checks, from where, and what it tells your users.
 
-1. [Monitor a service](monitoring.md): probe locations, target sets and modules. Every change is checked, takes effect at once and can be reverted.
+1. [Monitor a service](monitoring.md): monitors of every type, checked from your probe locations, with notification channels and maintenance. Every change is checked, takes effect at once and can be reverted.
 2. [Heartbeats and expiring resources](heartbeats.md): jobs that must report success often enough, and domains and machines that expire.
 3. [Publish a status page](status-pages.md): what the probes agree on, made public, with incidents and maintenance windows.
 

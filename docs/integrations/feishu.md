@@ -109,7 +109,7 @@ docker exec beacon beacon drill fail 15m
 If something does not work:
 
 - **The long connection never gets ready.** Check the App ID, App Secret, domain and outbound access. With HTTP callbacks there is no long-connection log.
-- **`/readyz` returns 503.** Read its `not_ready` reasons. They can include the long connection, a recent Feishu API failure, monthly quota, or a missing rule-engine Watchdog. A token with `status:read` can also read the reasons and API usage in `GET /api/v1/bridge` or MCP `status_summary`. The card’s receipt and acknowledgement verify delivery in your group.
+- **`/readyz` returns 503.** Read its `not_ready` reasons. They can include the long connection, a recent Feishu API failure, monthly quota, or a missing rule-engine Watchdog. A token with `status:read` can also read the reasons and API usage in `alerting` from `GET /api/v1/monitors` or the MCP tool `list_monitors`. The card’s receipt and acknowledgement verify delivery in your group.
 - **A card arrives but the acknowledgement fails.** Check that `card.action.trigger` is in the published callback subscription and that the responder’s `ou_…` came from this app’s member lookup. If another instance uses the same app, it can receive the click instead.
 
 ## Quota

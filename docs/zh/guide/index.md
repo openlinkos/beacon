@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-aa1b8d57
+sourceHash: sha256-4bc6231c
 ---
 
 # Beacon 是什么
@@ -24,7 +24,7 @@ Beacon 跑在你自己的硬件上。它默认把状态放在一个 SQLite 文�
 
 监控工具给人发告警、画面板。Agent 要等有人把告警贴进对话框才知道出了事，还得去猜检测点看到了什么。
 
-Beacon 也把告警送给 Agent：签名的 webhook 或 GitHub workflow 叫醒它。一次 `get_evidence` 调用，给出每个检测点看到了什么、为什么失败、故障前刚做过的部署，以及已经有谁做过什么。修好之后，`probe_now` 让所有检测点立刻重测。告警按检测结果恢复，而不是按 Agent 的说法。
+Beacon 也把告警送给 Agent：签名的 webhook 或 GitHub workflow 叫醒它。一次 `get_alert` 调用，给出每个检测点看到了什么、为什么失败、故障前刚做过的部署，以及已经有谁做过什么。修好之后，`probe_now` 让所有检测点立刻重测。告警按检测结果恢复，而不是按 Agent 的说法。
 
 ### 要碰服务器，就得给它你的密钥 {#to-touch-a-server-it-needs-your-keys}
 

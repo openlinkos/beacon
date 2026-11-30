@@ -57,7 +57,7 @@ People's and agents' scopes cover the REST API, MCP and the SSH channel. Machine
 | `maintenance:write` | operator and above | Planning and ending maintenance windows |
 | `incidents:write` | operator and above | Reserved for incidents written by hand; no route takes it yet |
 | `machines:write` | operator and above | Adding, changing and removing machines and connector keys, with access to all machines; deleting tokens within the caller's own access; pausing agents' access |
-| `config:write` | owner | Changing what Beacon monitors: the catalogue, target sets, modules, status pages |
+| `config:write` | owner | Changing what Beacon monitors: monitors, tags, notification channels, the catalogue, status pages |
 | `accounts:write` | owner account or standalone administration token | Managing people, within the roles the credential's own scopes cover, and everyone's agents |
 | `secrets:use` | every agent's preset, whatever its owner's role; custom agents when chosen | An agent's use of the vault: the items and collections granted to it ([Vault](#vault)) |
 | `alerts:report` | standalone token or custom agent of an owner | Reporting execution for the deliveries assigned to this reporter in `agents[].reporter` |
@@ -125,7 +125,7 @@ One machine has one record. A machine is not added, or added again with `replace
 
 Adding a machine takes `machines:write` and access to all machines, not an owner: agents that provision machines may enrol them. A machine is reached only once it trusts Beacon's certificate authority, which takes root on it. When you retire a machine, remove that trust from it as well as its record in Beacon.
 
-A target set's response machine (the `machine` of a group) is set, cleared or moved only with `machines:write`, access to all machines and SSH access to the machine before and after, whichever route changes it: the dedicated route, a put of the whole target set, a delete or a revert. A designation is the machine with the group it answers for: its file, targets and labels. A change that keeps the machine in its place but gives its group another service's labels moves it. Moving an unchanged group within its file moves nothing.
+A monitor's designated machine (its `machine`) is set, cleared or moved only with `config:write`, `machines:write` and access to the machine before and after, whichever route changes it: a put or patch of the monitor, its removal, an import or a revert.
 
 ### Deleting tokens {#deleting-tokens}
 

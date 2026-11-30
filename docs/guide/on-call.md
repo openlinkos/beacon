@@ -123,9 +123,9 @@ Use a drill to [verify real phone delivery and a two-person handover](drills.md#
 
 ## The evidence {#the-evidence}
 
-One call gathers what an agent needs to judge an alert: `GET /api/v1/alerts/{id}/evidence`, or the MCP tool `get_evidence` (scope `status:read`).
+One call gathers what an agent needs to judge an alert: `GET /api/v1/alerts/{id}`, or the MCP tool `get_alert` (scope `status:read`). It answers with the alert, its evidence, its timeline, the silences on it and the outcomes of its resolved episodes.
 
-Here is one, trimmed. Two locations cannot connect to `git.example.com`. A deployment went out four minutes before. Just before that, a deploy script's reload on the service's machine failed.
+Here is the evidence, trimmed. Two locations cannot connect to `git.example.com`. A deployment went out four minutes before. Just before that, a deploy script's reload on the service's machine failed.
 
 ```jsonc
 {
@@ -144,14 +144,14 @@ Here is one, trimmed. Two locations cannot connect to `git.example.com`. A deplo
 }
 ```
 
-- **probes** is one result per location for the group's service: whether it works, since when it fails, and why (`dns`, `connect`, `timeout`, `tls`, …). For a heartbeat's alert it adds the heartbeat's entry and the machine to reach ([Heartbeats](heartbeats.md)).
+- **probes** is one result per location for the group's service: whether it works, since when it fails, and why (`dns`, `connect`, `timeout`, `tls`, …). For a push monitor's alert it adds the job's monitor and the machine to reach ([Push monitors](heartbeats.md)).
 - **designated_machines** lists the service machines selected when the episode opened. Beacon includes each machine while its original enrolment still matches and the caller’s SSH scope includes it. The designation identifies the machine chosen for triage.
 - **related** are the other groups firing in the same failure domain.
 - **changes** are the [change events](#change-events) in the window.
 - **done** is what people and agents have already done, the sessions on the alert's machines included. Each is marked `before`, `during` or `after` the alert.
 - **The window** opens 30 minutes before the group started (`?before=2h`, at most 24 hours), so the session that caused the alert is in the answer.
 
-The same story in time order is `GET /api/v1/alerts/{id}/timeline`, or `get_timeline`. It gives the events of the alert, the hooks, the changes, the sessions and the notes, one line each. The console's alert page shows the timeline and the evidence side by side.
+The same story in time order is the answer's `timeline`. It gives the events of the alert, the hooks, the changes, the sessions and the notes, one line each. The console's alert page shows the timeline and the evidence side by side.
 
 How Beacon cleans the outside text these answers carry is in the security model ([Text from outside Beacon](../self-hosting/security.md#text-from-outside-beacon)).
 
@@ -195,7 +195,7 @@ A headless agent's token renews itself before it expires, so nobody has to hand 
 ## Check it
 
 1. **Ask the agent** *"what did you do with the last alert?"* after the drill in step 4.
-2. **Read `get_timeline` next to the console's alert page.** The hook's call, the session on the machine, the `probe_now` result and the note should all be there.
+2. **Read the timeline from `get_alert` next to the console's alert page.** The hook's call, the session on the machine, the `probe_now` result and the note should all be there.
 3. **Open the Hooks page** (`/console/hooks`). Every call should have status 202 and no retries.
 
 When it does not work:

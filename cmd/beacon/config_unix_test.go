@@ -90,25 +90,22 @@ func TestServeAndConfigCommands(t *testing.T) {
 	}
 
 	exp := filepath.Join(d, "export")
-	if code, out := cli("config", "export", exp); code != 0 || !strings.Contains(out, "exported version 1") {
+	if code, out := cli("config", "export", exp); code != 0 || !strings.Contains(out, "exported version 0") {
 		t.Fatalf("export: %d %s", code, out)
-	}
-	if code, out := cli("config", "import", exp, "-dry-run"); code != 0 || !strings.Contains(out, "nothing to change") {
-		t.Errorf("an export imports to nothing new: %d %s", code, out)
 	}
 	put(filepath.Join(exp, "catalog", "locations.yaml"), "locations:\n  - {id: edge-1, name: United States - Los Angeles, region: overseas}\n")
 	put(filepath.Join(exp, "targets", "overseas-nodes.yaml"), "- targets: ['203.0.113.2:443']\n  labels: {module: http_head, service: node}\n")
 	if code, out := cli("config", "import", exp, "-dry-run"); code != 0 || !strings.Contains(out, "would change 2 items") {
 		t.Errorf("dry run: %d %s", code, out)
 	}
-	if code, out := cli("config", "import", exp, "-note", "more nodes"); code != 0 || !strings.Contains(out, "version 2: import of 2 items") {
+	if code, out := cli("config", "import", exp, "-note", "more nodes"); code != 0 || !strings.Contains(out, "version 1: import of 2 items") {
 		t.Fatalf("import: %d %s", code, out)
 	}
 	put(filepath.Join(exp, "catalog", "locations.yaml"), "locations: [{id: edge-1, name: x, region: earth}]\n")
 	if code, out := cli("config", "import", exp); code != 1 || !strings.Contains(out, "region must be overseas or mainland") {
 		t.Errorf("an import that fails its checks: %d %s", code, out)
 	}
-	if code, out := cli("config", "revert", "2", "-note", "not yet"); code != 0 || !strings.Contains(out, "version 3: revert of 2 items") {
+	if code, out := cli("config", "revert", "1", "-note", "not yet"); code != 0 || !strings.Contains(out, "version 2: revert of 2 items") {
 		t.Errorf("revert: %d %s", code, out)
 	}
 

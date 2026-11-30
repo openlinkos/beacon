@@ -145,7 +145,7 @@ func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
 		LoopTag:   "MCP /mcp",
 		LoopSteps: []landingStep{
 			{Number: "01", Badge: i18n.T(l, "Probe"), Tone: "danger", Text: i18n.T(l, "Edge probes reach quorum: api.example.com failed with tls_expired across multiple locations.")},
-			{Number: "02", Badge: i18n.T(l, "Wake"), Tone: "info", Text: i18n.T(l, "Signed webhook wakes your AI agent; get_evidence returns probe reasons, changes and machines in one call.")},
+			{Number: "02", Badge: i18n.T(l, "Wake"), Tone: "info", Text: i18n.T(l, "Signed webhook wakes your AI agent; get_alert returns probe reasons, changes and machines in one call.")},
 			{Number: "03", Badge: i18n.T(l, "SSH"), Tone: "warning", Text: i18n.T(l, "Agent connects via 5-minute certificate without holding keys; commands and terminal output are recorded.")},
 			{Number: "04", Badge: i18n.T(l, "Verify"), Tone: "success", Text: i18n.T(l, "probe_now re-checks every location on demand, posts the handover note and updates public status.")},
 		},

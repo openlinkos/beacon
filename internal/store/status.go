@@ -139,6 +139,9 @@ type Maintenance struct {
 	// its silences mute nothing, and the status pages announce it without letting it cover what happens
 	// meanwhile.
 	ByAgent bool `json:"by_agent,omitempty"`
+	// Schedule makes it recur, or last until ended (maintenance_schedule.go); without one it is the
+	// single window from StartsAt to EndsAt.
+	Schedule *MaintenanceSchedule `json:"schedule,omitempty"`
 }
 
 // End is when the window ends: when it was ended early, or as planned.

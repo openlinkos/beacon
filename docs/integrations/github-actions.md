@@ -20,7 +20,7 @@ jobs:
           BEACON_TOKEN: ${{ secrets.BEACON_TOKEN }}
         run: |
           curl -fsS -H "Authorization: Bearer $BEACON_TOKEN" \
-            "https://status.example.com/api/v1/alerts/$ALERT/evidence" > evidence.json
+            "https://status.example.com/api/v1/alerts/$ALERT" > evidence.json
       # then the agent's own step, with Beacon's MCP server and its own token
 ```
 

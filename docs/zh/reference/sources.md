@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-23b4f847
+sourceHash: sha256-8379a2b0
 ---
 
 # 数据来源
@@ -45,7 +45,7 @@ remote write 用的是 Prometheus 的协议第 1 版，snappy 压缩，Prometheu
 
 ## 心跳 {#heartbeats}
 
-必须至少每隔 `max_age` 报告一次成功的任务（备份、定时任务）在成功时推送一个样本，令牌来自 `beacon enroll heartbeat <名字>`：
+必须至少每个间隔上报一次的任务（备份、定时任务）有一个推送监控（[推送监控](../guide/heartbeats.md)）。它用监控的令牌上报：在网关上 `GET /api/v1/push/<token>?status=up&msg=OK`，或者像有监控之前那样，用 `beacon enroll heartbeat <id>` 得到的令牌推送一个样本：
 
 ```bash
 curl -fsS -H "Authorization: Bearer $TOKEN" --data-binary \
@@ -53,9 +53,9 @@ curl -fsS -H "Authorization: Bearer $TOKEN" --data-binary \
   https://metrics.example.com/api/v1/import/prometheus
 ```
 
-这个令牌只能写这一个心跳。网关给样本打上 `heartbeat` 标签（即令牌登记时的名字）和 `job="heartbeat"`，不管样本里写的是什么。其他指标会被拒绝，返回 `heartbeat.metric`；一次超过 100 个样本返回 `import.too_large`；没有登记心跳名字的心跳令牌返回 `heartbeat.unnamed`。每个心跳各用一个令牌。
+这个令牌只能写这一个监控的心跳。网关给样本打上 `heartbeat` 标签（即监控的 id）和 `job="heartbeat"`，不管样本里写的是什么。其他指标会被拒绝，返回 `heartbeat.metric`；一次超过 100 个样本返回 `import.too_large`；没有指向任何推送监控的令牌返回 `heartbeat.unnamed`。每个推送监控各有一个令牌。
 
-在装了检测程序的机器上，任务改为把同样一行写进检测程序的 textfile 目录。这个样本只对目录分给这台机器的心跳算数：心跳的 `machine` 是这个检测点的位置，或者主机令牌登记时的名字。没有写 `machine` 的心跳只能由它自己的心跳令牌写入。心跳本身、它的 `max_age` 和级别写在目录里（[心跳](catalogue.md#heartbeats)）。
+在装了检测程序的机器上，任务改为把同样一行写进检测程序的 textfile 目录。这个样本只对指定了这台机器的推送监控算数：监控的 `machine` 是这个检测点的位置，或者主机令牌登记时的名字。没有写 `machine` 的推送监控只能由它自己的令牌写入。监控本身、它的间隔和级别写在配置里（[监控](catalogue.md#monitors)）。
 
 检测程序只从 textfile 目录发送它自己的行：检测结果（`probe_…`）和心跳以外的 Beacon 指标（`beacon_…`）只由检测程序自己报告，规则引擎留给自己的指标名（带冒号的名字、`ALERTS` 和 `ALERTS_FOR_STATE`）也不归它，目录里的这些行会被略过。没有 `job` 的行由它加上 `job`；网关无论如何都会设置 `job`。
 

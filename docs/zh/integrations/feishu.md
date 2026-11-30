@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ee19e29f
+sourceHash: sha256-f9d4360b
 ---
 
 # 配置飞书应用
@@ -113,7 +113,7 @@ docker exec beacon beacon drill fail 15m
 如果某一步没有按预期发生：
 
 - **长连接一直没就绪。** 检查 App ID、App Secret、域名和出站网络。HTTP 回调模式不会打印长连接日志。
-- **`/readyz` 返回 503。** 查看 `not_ready` 列出的原因，可能涉及长连接、最近的飞书 API 调用失败、每月额度或未收到规则引擎的 Watchdog。也可以用有 `status:read` 权限的令牌，通过 `GET /api/v1/bridge` 或 MCP 的 `status_summary` 查看原因和 API 用量。收到卡片并能认领，才能验证你们群内的送达。
+- **`/readyz` 返回 503。** 查看 `not_ready` 列出的原因，可能涉及长连接、最近的飞书 API 调用失败、每月额度或未收到规则引擎的 Watchdog。也可以用有 `status:read` 权限的令牌，通过 `GET /api/v1/monitors` 或 MCP 的 `list_monitors` 返回的 `alerting` 查看原因和 API 用量。收到卡片并能认领，才能验证你们群内的送达。
 - **卡片到了，但认领失败。** 检查已发布的回调订阅是否包含 `card.action.trigger`，值班人的 `ou_…` 是否由这个应用查到。若另一个实例复用同一应用，它可能收到这次点击。
 
 ## 额度 {#quota}

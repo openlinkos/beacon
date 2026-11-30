@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4dee7833
+sourceHash: sha256-1377e99e
 ---
 
 # 运维控制台
@@ -60,14 +60,15 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 
 | 页面 | 显示什么 |
 | --- | --- |
-| `/workspace/`（`/console`） | 概览：触发中的告警、正常的服务、正在上报的检测点、在线机器、需要处理的事、计划维护、到期提醒和近期会话（[见下](#the-overview)） |
+| `/workspace/`（`/console`） | 概览：触发中的告警、正常、故障、暂停和维护中的监控数、正在上报的检测点、在线机器、需要处理的事、计划维护、到期提醒和近期会话（[见下](#the-overview)） |
 | `/workspace/alerts`、`/workspace/alerts/{id}` | 告警组，一行筛选（触发中、待认领、已静默）；已恢复的是故障，在**故障记录**里。所有者在这里发起告警演练（**发起演练**，先确认）。告警详情页（[见下](#the-alerts-page)）提供认领、交接备注、静默、立即检测和分享链接，恢复后链接到它的故障记录 |
 | `/workspace/incidents`、`/workspace/incidents/{id}` | 已恢复的故障及其处置结果 |
 | `/workspace/silences` | 生效中和待生效的静默。**新建静默**按服务或告警名静默最多 24 小时，需要填写原因；告警也可以在自己的页面里静默 |
-| `/workspace/monitors`、`/workspace/monitors/{service}` | HTTP 检测、心跳（含上报令牌）和到期提醒，按类型分别查看，从同一个**添加监控项**菜单添加。由检测目标组定义的检测会链接到**设置 › 检测配置**（[见下](#monitors-and-status-pages)） |
+| `/workspace/monitors`、`/workspace/monitors/{id}` | 各种类型的监控，带状态、最近的检测、可用率、响应时间、检测点和事件；可以添加、编辑、复制、暂停、恢复和删除（[见下](#monitors-and-status-pages)） |
 | `/workspace/locations` | 检测点、各自是否在上报，以及它们的上报令牌（签发和更换） |
-| `/workspace/status-pages`、`/workspace/status-pages/{name}` | 公开状态页，含发布前预览（[见下](#monitors-and-status-pages)） |
-| `/workspace/maintenance` | 计划维护窗口 |
+| `/workspace/status-pages`、`/workspace/status-pages/{name}` | 公开状态页，就地编辑（[见下](#monitors-and-status-pages)） |
+| `/workspace/maintenance` | 维护：一次性、直到手动结束、每周、每月或按 cron |
+| `/workspace/notifications` | 通知渠道，各带服务商的设置和**测试** |
 | `/workspace/machines`、`/workspace/machines/{name}`、`/workspace/machines/{name}/terminal` | 已登记的机器和 NAT 后的机器、SSH 检测、网页终端（可调字号、可查找）、会话、近期命令和设置历史（[见下](#machine-settings-history)），以及暂停 Agent 访问的开关 |
 | `/workspace/sessions`、`/workspace/sessions/{id}` | 成员和 Agent 的 SSH 会话，含录像和命令记录（[见下](#the-sessions-page-and-its-replay)） |
 | `/workspace/people`、`/workspace/people/{username}` | 成员，以及待使用的邀请和重设密码链接；每个成员自己的页面：角色、Agent 和重设链接（[邀请你的团队](people.md)）。旧的 `/workspace/members` 地址会转到这里 |
@@ -77,7 +78,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 | `/workspace/tokens` | 服务令牌（发送告警、读取指标、上报变更），在中心上用 `beacon token` 创建和吊销；以及不属于任何 Agent 的令牌，每个都应转为某个成员的 Agent。检测点和心跳的上报令牌在它们自己的页面里 |
 | `/workspace/mcp`、`/workspace/api` | 怎么连接 Claude Code、Codex 和其他 MCP 客户端（每个都以你的一个 Agent 登录）、按区域分组的工具及某个工具为什么对你不可用；REST API 和它的 OpenAPI 文档 |
 | `/workspace/audit`、`/workspace/changes` | 哈希链审计日志；部署变更和配置版本（可对比和撤销） |
-| `/workspace/settings` | 存在数据库里的设置，分为常规、通知、SSH、存储、安全和检测配置（检测方案和检测目标组） |
+| `/workspace/settings` | 存在数据库里的设置，分为常规、安全、告警（路由、升级和通知到人的服务商）、SSH 和存储 |
 | `/workspace/account` | 你的资料、密码和 SSH 密钥（`/workspace/ssh-keys` 也打开这里） |
 | `/console/setup`、`/console/join`、`/console/reset`、`/oauth/authorize` | 一次性初始化、邀请与重置密码页面，以及 MCP 客户端的 OAuth 2.1 授权页 |
 
@@ -106,24 +107,17 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 
 ### 监控和状态页 {#monitors-and-status-pages}
 
-`/console/monitors` 显示监控了什么、现在怎么样：
+**监控**列出每个监控，故障和部分故障的在前，带状态、最近检测的条形图、24 小时可用率和标签；可以搜索，按状态、标签和类型筛选。选中一个，列表旁边会显示：
 
-- **每个服务**：目标集检测的每个服务，有问题的在前，带它在各检测点的状态、检测目标、显示它的状态页和正在触发的告警；
-- **每个心跳**，带最近一次成功的时间；
-- **每项资源**，带到期时间。
+- 它的状态和原因、24 小时、30 天和一年的可用率、延迟，以及证书或域名到期时间；
+- 一小时到一周内按检测点的响应时间，以及每个检测点的最新结果和原因；
+- 它的状态变化、覆盖它的维护和展示它的状态页。
 
-单个服务的页面有各检测点最近 30 分钟对它的目标的检测结果和原因。还有它的目标及所属目标集，以及它的告警。
+有 `config:write` 时，可以添加、编辑、复制、暂停、恢复和删除监控，一次一个或一次多个。表单显示所选类型的设置。每次修改都是配置历史里的一个版本。参见[检测一个服务](monitoring.md#add-an-http-monitor)。
 
-有 `config:write` 时，点击**添加 HTTP 监控**，选择检测地址、方案和位置。保存后立即打开服务页，可以查看首次检测结果。改动会进入**配置**历史。参见[检测一个服务](monitoring.md#add-an-http-monitor)。
+**通知渠道**、**维护**和**检测点**各有自己的页面（[通知渠道](monitoring.md#channels)、[维护](monitoring.md#maintenance)）。渠道页面有**测试**，立即发一条消息。
 
-对于导入的 HTTP 监控，具有 `config:write` 和 `machines:write` 的已登录人员可以在**检测目标**中为符合条件的组选择**更改指定机器**。保存前请核对目标集、检测位置、故障域、页面标签、可见性和端点。可选择一台已登记的机器，也可通过**不指定机器**清除选择。此操作只修改应急处置使用的机器。目标集仍由原配置来源管理，再次导入前请在那里保留指定信息。若一个告警涵盖多个分组，所有这些分组指定同一项机器登记时才会关联机器。重新指定机器会影响新故障。仍在告警的故障若后来加入了冲突的告警条目，已有的机器关联可能会撤下。
-
-`/console/status-pages` 显示公众现在看到的状态页：每个页面的地址、状态、组件、进行中的事件和维护窗口。单个页面的视图有：
-
-- 各组件，及背后的服务、它们的状态和 90 天可用率；
-- 它的事件，各自链接到对应告警；
-- 它的维护；
-- 页面本身、JSON、订阅和徽章的链接，即 Beacon 在 `/status/<name>` 下提供的那份。
+**状态页**显示公众现在看到的状态页：每个页面的地址、状态、组件、进行中的事件和维护。有 `config:write` 时，可以就地编辑页面：标题、描述、logo、页脚、组件和分组，以及置顶公告（[发布状态页](status-pages.md)）。
 
 ### 机器设置历史 {#machine-settings-history}
 
@@ -133,14 +127,14 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 
 ### 静默和维护 {#silences-and-maintenance}
 
-`/console/silences` 显示让告警不去通知人的东西：
+**告警**把静默和告警放在一起，**维护**列出计划的工作；它们一起决定哪些告警不去通知人：
 
-- **维护窗口。** 进行中和计划中的在前，然后是最近结束的 20 个。各带服务、时间和计划人。
+- **维护。** 正在进行和计划中的在前，然后是已经结束的。各带监控、策略和下一次时间，以及计划人。
 - **静默**：生效中或即将生效的，即 Alertmanager 里的那些。各自显示匹配什么、备注、谁建的、何时结束、静默的是哪条告警。Agent 或令牌的静默会作为 Agent 的静默单独标出：它只被记录，仍会通知人。
 
 谁能结束什么：
 
-- 有 `maintenance:write` 的人可以安排维护、提前结束窗口，或在开始前取消。
+- 有 `maintenance:write` 的人可以安排维护、提前结束，或在开始前取消。
 - 能静默的人（`alerts:write`）可以结束静默。
 - 维护窗口的静默随窗口一起结束。
 
@@ -170,7 +164,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 
 告警证据中的会话结束后，飞书应用会更新原有卡片。**已结束的 SSH 会话**列出会话数、机器数、命令数和最近一次会话的结束时间。从**时间线**可以打开回放。Beacon 会合并同一卡片上的会话更新，每次至少间隔五分钟，并把飞书额度的最后 10% 留给紧急通知。
 
-登录后，处置区的**关联机器**会链接到规则的 `machine` 标签或心跳目录明确指定的已登记机器。有 SSH 权限的成员会看到如何以自己的身份连接。其他成员可查看机器详情。回到告警页，从**会话**打开记录，再到**备注**记录交班信息。
+登录后，处置区的**关联机器**会链接到规则的 `machine` 标签或推送监控指定的已登记机器。有 SSH 权限的成员会看到如何以自己的身份连接。其他成员可查看机器详情。回到告警页，从**会话**打开记录，再到**备注**记录交班信息。
 
 首次从事件连接机器时，选择**添加 SSH 密钥**，保存公钥后选择返回该机器的 **SSH 设置**。选择**返回事件**即可回到同一次故障，继续复测与交班。
 
@@ -178,11 +172,11 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 
 - **告警本身**：标题、状态、严重程度、起始时间、标签、runbook。
 - **通知与处置**区显示渠道接收、提交失败、认领记录和静默。渠道接收表示提供方的 API 已接收发往配置目的地的请求。Pushover 会报告设备是否回应了紧急通知。处置区会显示设备回应何时暂停了新的升级通知，人员接手后仍保留此前的设备回应。控制台认领后，Beacon 暂停发起新的升级通知。此前发出的 Pushover 紧急通知在等待取消时仍可能重复响铃。处置区会显示正在取消、Pushover 已确认取消或重试时限已结束。选择 **刷新状态** 可以查看 Pushover 是否已确认取消，或重试时限是否已结束。对于无法确认取消的通知，或没有取消结果记录的旧通知，处置区也会给出提示。时间线分别展示提交和取消尝试。可以用按钮结束静默。
-- **Probes**：告警服务在每个检测点的最新结果和原因，与 `get_evidence` 给的一致。
+- **Probes**：告警服务在每个检测点的最新结果和原因，与 `get_alert` 给的一致。
 - 同一故障域里的**相关告警**。
 - **Agent**：能否使用机器、各钩子的通知投递状态，以及一行「N sessions on M machines, K commands」。
 - **会话**：告警时间窗内相关机器的会话，按当前机器访问权限筛选。有会话详情权限时可点**回放**进入会话。
-- **Notes**、**Changes**和**Timeline**：以上一切按时间排好，与 `get_timeline` 给的一致。
+- **Notes**、**Changes**和**Timeline**：以上一切按时间排好，与 `get_alert` 里的时间线一致。
 
 时间窗从告警开始前 30 分钟起，与[证据](on-call.md#the-evidence)相同。**立即复测**最多等待 45 秒，随即打开时间线上的结果，按检测点和目标显示失败或缺失的结果。
 
@@ -268,7 +262,7 @@ Beacon 在数据库中保存撤销记录。恢复较早的备份也会恢复当�
 - **不从任何别处登录。** Beacon 自己的账号是唯一的入口。
 - **没有审批流。** 表单就是成员角色经 API 本来就允许的操作，刹车是暂停开关。
 
-高级检测、目录和状态页定义通过文件、API、MCP 的 `put_config` 或命令行配置。所有入口的配置改动都会经过检查、保留版本并记录改动者。
+检测点、到期资源和状态页定义通过文件、API 或命令行配置。所有入口的配置改动都会经过检查、保留版本并记录改动者。
 
 ## 检查一下 {#check-it}
 
@@ -277,7 +271,7 @@ Beacon 在数据库中保存撤销记录。恢复较早的备份也会恢复当�
 1. **打开一条告警**，从卡片或 `/console/alerts` 进去。
 2. **读它的检测点和时间线。** 你会看到每个检测点的最新结果及其原因，以及按时间排好的各事件。
 3. **打开权限范围内的一次会话回放。** 在**会话**中选择**回放**。
-4. **确认记录完整。** 把 `get_timeline`（或 API 的 `GET /api/v1/alerts/{id}/timeline`）与告警页对照。两边应是同样的事件：钩子的调用、会话、`probe_now` 的结果和备注。
+4. **确认记录完整。** 把 `get_alert` 里的时间线（或 API 的 `GET /api/v1/alerts/{id}`）与告警页对照。两边应是同样的事件：钩子的调用、会话、`probe_now` 的结果和备注。
 
 ## 下一步 {#next}
 

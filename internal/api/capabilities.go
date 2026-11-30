@@ -159,31 +159,22 @@ var domainDefs = []domainDef{
 }
 
 var opDefs = []opDef{
-	// Incidents
-	{tool: "status_summary", rest: "GET /api/v1/alerts", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "Alerting pipeline health, human notification routes, firing counts by severity and Feishu budget."},
-	{tool: "list_alerts", rest: "GET /api/v1/alerts", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "List firing alert groups (or all groups including resolved in the last 7 days)."},
-	{tool: "get_alert", rest: "GET /api/v1/alerts/{id}", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "Get one alert group's labels, acknowledgement, silence, notes, agent calls and signed page link."},
-	{tool: "get_evidence", rest: "GET /api/v1/alerts/{id}/evidence", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "Gather full alert evidence in one call: per-location probe failures, service machines, related alerts, changes and sessions."},
-	{tool: "get_timeline", rest: "GET /api/v1/alerts/{id}/timeline", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "Chronological incident timeline combining pre-alert changes, sessions, notifications, notes and checks."},
-	{tool: "list_incident_episodes", rest: "GET /api/v1/incident-episodes", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "List open and resolved alert episodes by start time within a window up to 31 days."},
-	{tool: "list_incident_outcomes", rest: "GET /api/v1/incident-outcomes", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "List retained resolved incident summaries filterable by severity, recovery time, origin and evidence."},
-	{tool: "get_incident_outcome", rest: "GET /api/v1/incident-outcomes/{id}", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "Inspect one resolved episode's participation, hook deliveries, programme reports and passing checks."},
-	{tool: "list_changes", rest: "GET /api/v1/changes", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "List reported deployment, configuration and Flux change events."},
-	{tool: "list_silences", rest: "GET /api/v1/silences", domain: DomainIncidents, access: "read", scopes: []string{"status:read"}, summary: "List active and pending alert silences."},
-	{tool: "ack_alert", rest: "POST /api/v1/alerts/{id}/ack", domain: DomainIncidents, access: "write", scopes: []string{"alerts:write"}, summary: "Acknowledge a firing alert group with an optional handover note."},
-	{tool: "add_note", rest: "POST /api/v1/alerts/{id}/notes", domain: DomainIncidents, access: "write", scopes: []string{"alerts:write"}, summary: "Leave a note on an alert group (prefix with 'public:' for public status page updates)."},
-	{tool: "silence_alert", rest: "POST /api/v1/silences", domain: DomainIncidents, access: "write", scopes: []string{"alerts:write"}, summary: "Silence a firing alert group for up to 24 hours with a required reason."},
-	{tool: "expire_silence", rest: "DELETE /api/v1/silences/{id}", domain: DomainIncidents, access: "destructive", scopes: []string{"alerts:write"}, summary: "End an active silence immediately so alerts notify again."},
+	// Alerts
+	{tool: "list_alerts", rest: "GET /api/v1/alerts", domain: DomainAlerts, access: "read", scopes: []string{"status:read"}, summary: "List alert groups by state (firing, unacknowledged, silenced, resolved with retained history) and filters."},
+	{tool: "get_alert", rest: "GET /api/v1/alerts/{id}", domain: DomainAlerts, access: "read", scopes: []string{"status:read"}, summary: "One alert group with its evidence (per-location results and reasons, related alerts, changes, what was done), timeline, silences and outcomes."},
+	{tool: "ack_alert", rest: "POST /api/v1/alerts/{id}/ack", domain: DomainAlerts, access: "write", scopes: []string{"alerts:write"}, summary: "Acknowledge a firing alert group with an optional handover note."},
+	{tool: "add_note", rest: "POST /api/v1/alerts/{id}/notes", domain: DomainAlerts, access: "write", scopes: []string{"alerts:write"}, summary: "Leave a note on an alert group (prefix with 'public:' for public status page updates)."},
+	{tool: "silence_alert", rest: "POST /api/v1/alerts/{id}/silence", domain: DomainAlerts, access: "write", scopes: []string{"alerts:write"}, summary: "Silence a firing alert group for up to 24 hours with a required reason."},
+	{tool: "expire_silence", rest: "DELETE /api/v1/silences/{id}", domain: DomainAlerts, access: "destructive", scopes: []string{"alerts:write"}, summary: "End an active silence immediately so alerts notify again."},
+	{tool: "probe_now", rest: "POST /api/v1/probe-now", domain: DomainAlerts, access: "write", scopes: []string{"alerts:write"}, feature: "probe_now", summary: "Have every location re-check an alert's targets, a monitor or a target now and return each location's result."},
 
-	// Monitoring & Configuration
-	{tool: "probe_now", rest: "POST /api/v1/probe-now", domain: DomainMonitoring, access: "write", scopes: []string{"alerts:write"}, feature: "probe_now", summary: "Run immediate multi-location checks for an alert episode, target or service and return per-location results."},
-	{tool: "get_config", rest: "GET /api/v1/config", domain: DomainMonitoring, access: "read", scopes: []string{"status:read", "config:write"}, feature: "config", summary: "Read current configuration (locations, heartbeats, resources, targets, modules, status pages) and version."},
-	{tool: "put_config", rest: "PUT /api/v1/config/{kind}/{key}", domain: DomainMonitoring, access: "destructive", scopes: []string{"config:write"}, feature: "config", summary: "Validate and atomically create or update one configuration item using optimistic if_version locking."},
-	{tool: "set_target_machine", rest: "PUT /api/v1/config/targets/{name}/groups/{group}/machine", domain: DomainMonitoring, access: "write", scopes: []string{"config:write", "machines:write"}, scopeMode: "all", feature: "config", summary: "Assign or clear the response machine linked to an HTTP target group."},
-	{tool: "delete_config", rest: "DELETE /api/v1/config/{kind}/{key}", domain: DomainMonitoring, access: "destructive", scopes: []string{"config:write"}, feature: "config", summary: "Validate and remove one configuration item."},
-	{tool: "list_config_changes", rest: "GET /api/v1/config/history", domain: DomainMonitoring, access: "read", scopes: []string{"status:read", "config:write"}, feature: "config", summary: "List versioned configuration changes with actor, timestamp and touched items."},
-	{tool: "get_config_change", rest: "GET /api/v1/config/history/{version}", domain: DomainMonitoring, access: "read", scopes: []string{"status:read", "config:write"}, feature: "config", summary: "Inspect one configuration version's exact before and after values."},
-	{tool: "revert_config_change", rest: "POST /api/v1/config/history/{version}/revert", domain: DomainMonitoring, access: "destructive", scopes: []string{"config:write"}, feature: "config", summary: "Revert a configuration change as a new audited version."},
+	// Monitors
+	{tool: "list_monitors", rest: "GET /api/v1/monitors", domain: DomainMonitors, access: "read", scopes: []string{"status:read", "config:write"}, feature: "config", summary: "List monitors with their state per monitor and per location, 24-hour uptime, active maintenance and the alerting pipeline's health."},
+	{tool: "get_monitor", rest: "GET /api/v1/monitors/{id}", domain: DomainMonitors, access: "read", scopes: []string{"status:read", "config:write"}, feature: "config", summary: "One monitor's settings, latest checks, uptime, response time, locations and events."},
+	{tool: "save_monitor", rest: "PUT /api/v1/monitors/{id}", domain: DomainMonitors, access: "write", scopes: []string{"config:write"}, feature: "config", summary: "Add or change a monitor (HTTP, TCP, ping, DNS, push, registry, git, RDAP or group), checked and versioned."},
+	{tool: "delete_monitor", rest: "DELETE /api/v1/monitors/{id}", domain: DomainMonitors, access: "destructive", scopes: []string{"config:write"}, feature: "config", summary: "Remove a monitor; its alerts resolve and a push monitor's token is revoked."},
+	{tool: "schedule_maintenance", rest: "POST /api/v1/maintenance", domain: DomainMonitors, access: "write", scopes: []string{"maintenance:write"}, summary: "Schedule maintenance (one window, recurring or manual) that quiets its monitors and shows on the status pages."},
+	{tool: "end_maintenance", rest: "DELETE /api/v1/maintenance/{id}", domain: DomainMonitors, access: "write", scopes: []string{"maintenance:write"}, summary: "End ongoing maintenance early or call off planned maintenance."},
 
 	// Machines & SSH Channel
 	{tool: "list_machines", rest: "GET /api/v1/machines", domain: DomainMachines, access: "read", scopes: []string{"status:read", "machines:ssh"}, feature: "ssh", summary: "List machines with their accounts, groups and labels, what you may do on each, NAT connector status and a ready-to-use ssh_config block."},
@@ -197,12 +188,6 @@ var opDefs = []opDef{
 	{tool: "get_session", rest: "GET /api/v1/sessions/{id}", domain: DomainSessions, access: "read", scopes: []string{"sessions:read", "machines:ssh"}, feature: "ssh", summary: "Retrieve retained session transcript, indexed commands and recording availability."},
 	{tool: "save_machine", rest: "POST /api/v1/machines", domain: DomainMachines, access: "write", scopes: []string{"machines:write"}, feature: "ssh", summary: "Enrol a direct or NAT connector machine (pinning its host key, with its setup), or change its accounts, groups, labels, note or critical flag."},
 	{tool: "remove_machine", rest: "DELETE /api/v1/machines/{name}", domain: DomainMachines, access: "destructive", scopes: []string{"machines:write"}, feature: "ssh", summary: "Unenrol a machine while keeping its recorded session history."},
-
-	// Status Pages & Maintenance
-	{tool: "get_status_page", rest: "GET /api/v1/status/{name}", domain: DomainStatus, access: "read", scopes: []string{"status:read"}, feature: "status", summary: "Fetch a public status page's current state, 90-day component history, incidents and maintenance."},
-	{tool: "list_maintenance", rest: "GET /api/v1/maintenance", domain: DomainStatus, access: "read", scopes: []string{"status:read"}, summary: "List planned, ongoing and recently completed maintenance windows."},
-	{tool: "schedule_maintenance", rest: "POST /api/v1/maintenance", domain: DomainStatus, access: "write", scopes: []string{"maintenance:write"}, summary: "Schedule a public maintenance window and automatically silence affected services."},
-	{tool: "end_maintenance", rest: "DELETE /api/v1/maintenance/{id}", domain: DomainStatus, access: "write", scopes: []string{"maintenance:write"}, summary: "End an ongoing maintenance window early or cancel an upcoming one."},
 
 	// Identity
 	{tool: "whoami", rest: "GET /api/v1/token", domain: DomainIdentity, access: "read", summary: "Who you act for, your preset and scopes now, the machines you reach and your credential's expiry."},

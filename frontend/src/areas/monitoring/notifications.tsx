@@ -1,0 +1,332 @@
+// Notification channels: where alerts go besides the people on call (Slack, Telegram, e-mail, a signed
+// webhook and the rest). A table page whose rows open a drawer with the provider's own fields; secrets
+// are written, never shown again (a channel says which are set). Test sends a message at once.
+// REST: /notification-channels (with the providers and their fields), /notification-channels/{id}/test.
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+import { Icon } from '../../icons'
+import { api, ApiError, errorText, useResource } from '../../lib/api'
+import { msg, useI18n } from '../../lib/i18n'
+import { href, navigate } from '../../lib/router'
+import { useCan, useMe } from '../../lib/session'
+import { DataTable, Drawer, EmptyState, Field, Menu, PageHeader, Tag, toast, useConfirm } from '../../ui'
+import type { Column } from '../../ui'
+import { Check } from './monitor-form'
+
+type ProviderField = { name: string; secret?: boolean; required?: boolean; kind?: string; choices?: string[]; default?: string }
+
+type Channel = {
+  id: string
+  name: string
+  type: string
+  settings: Record<string, string>
+  secrets_set: string[] | null
+  default: boolean
+  disabled: boolean
+  replaces_setting?: string
+  quiet?: boolean
+  monitors: number
+  pending: number
+  last_error?: string
+  created: string
+  updated: string
+  by?: string
+}
+
+type ChannelList = { channels: Channel[]; providers: Record<string, ProviderField[]>; types: string[] }
+
+export const providerWords: Record<string, string> = {
+  webhook: msg('Webhook (signed JSON)'),
+  slack: msg('Slack'),
+  discord: msg('Discord'),
+  telegram: msg('Telegram'),
+  teams: msg('Microsoft Teams'),
+  email: msg('E-mail (SMTP)'),
+  feishu: msg('Feishu group bot'),
+  dingtalk: msg('DingTalk'),
+  wecom: msg('WeCom'),
+  pushover: msg('Pushover'),
+  bark: msg('Bark'),
+  ntfy: msg('ntfy'),
+  gotify: msg('Gotify'),
+  matrix: msg('Matrix'),
+}
+
+const fieldWords: Record<string, string> = {
+  url: msg('URL'),
+  signing_secret: msg('Signing secret'),
+  webhook_url: msg('Webhook URL'),
+  bot_token: msg('Bot token'),
+  chat_id: msg('Chat ID'),
+  api_url: msg('API address'),
+  host: msg('SMTP server'),
+  port: msg('Port'),
+  security: msg('Security'),
+  username: msg('User'),
+  password: msg('Password'),
+  from: msg('From'),
+  to: msg('To'),
+  sign_secret: msg('Signing secret'),
+  user_key: msg('User key'),
+  app_token: msg('Application token'),
+  priority: msg('Priority'),
+  device_url: msg('Device URL'),
+  server_url: msg('Server address'),
+  topic: msg('Topic'),
+  token: msg('Access token'),
+  homeserver_url: msg('Homeserver address'),
+  room_id: msg('Room ID'),
+  access_token: msg('Access token'),
+}
+
+export function NotificationsPage({ selected }: { selected?: string }) {
+  const { t, format } = useI18n()
+  const me = useMe()
+  const canWrite = useCan('config:write') && me.kind !== 'agent'
+  const list = useResource<ChannelList>('/notification-channels', { interval: 30_000 })
+  const [adding, setAdding] = useState(false)
+  const close = () => navigate(href('/notifications'))
+  const open = selected ? list.data?.channels.find(c => c.id === selected) : undefined
+
+  const columns: Column<Channel>[] = [
+    {
+      key: 'name', header: t('Name'), primary: true, value: c => c.name + ' ' + c.type,
+      render: c => (
+        <span className="mon-alert-title">
+          <strong>{c.name}</strong>
+          <small className="muted-text">{t(providerWords[c.type] ?? c.type)}</small>
+        </span>
+      ),
+    },
+    {
+      key: 'state', header: t('State'), sortable: false, searchable: false,
+      render: c => (
+        <span className="tag-list">
+          {c.default && <Tag name={t('Default')} color="var(--accent)" />}
+          {c.disabled && <Tag name={t('Off')} />}
+          {c.quiet && <Tag name={t('Quiet while the old setting is in force')} color="var(--warning)" />}
+          {c.pending > 0 && <Tag name={t('{count} waiting', { count: c.pending })} color="var(--warning)" />}
+          {c.last_error && <Tag name={t('Last delivery failed')} color="var(--danger)" />}
+        </span>
+      ),
+    },
+    { key: 'monitors', header: t('Monitors'), width: '110px', value: c => c.monitors },
+    {
+      key: 'updated', header: t('Updated'), width: '150px', value: c => c.updated, phone: false,
+      render: c => <time dateTime={c.updated} title={format.dateTime(c.updated)}>{format.relative(c.updated)}</time>,
+    },
+  ]
+
+  const add = canWrite && (
+    <button type="button" className="button primary" onClick={() => setAdding(true)}>
+      <Icon name="plus" size="xs" />
+      <span>{t('Add channel')}</span>
+    </button>
+  )
+
+  return (
+    <div className="page-stack">
+      <PageHeader title={t('Notification channels')} subtitle={t('Where alerts go besides the people on call: chat, e-mail, push and webhooks.')} actions={add} />
+      <DataTable
+        label={t('Notification channels')}
+        rows={list.data?.channels}
+        loading={list.loading}
+        error={list.error && errorText(list.error)}
+        columns={columns}
+        rowKey={c => c.id}
+        defaultSort={{ key: 'name', dir: 'asc' }}
+        searchPlaceholder={t('Search channels')}
+        onRowClick={c => navigate(href('/notifications/' + encodeURIComponent(c.id)))}
+        activeKey={selected}
+        empty={
+          <EmptyState icon="bell" title={t('No notification channels yet')} action={add}>
+            {t('Add a channel to tell a chat, an inbox or a phone when a monitor goes down and when it recovers.')}
+          </EmptyState>
+        }
+      />
+      {adding && list.data && (
+        <ChannelDrawer providers={list.data.providers} types={list.data.types} editable onClose={() => setAdding(false)}
+          onSaved={async c => { setAdding(false); await list.reload(); navigate(href('/notifications/' + encodeURIComponent(c.id))) }} />
+      )}
+      {selected && list.data && (open
+        ? <ChannelDrawer key={open.id} channel={open} providers={list.data.providers} types={list.data.types} editable={canWrite} onClose={close}
+          onSaved={async () => { await list.reload() }} onDeleted={async () => { close(); await list.reload() }} />
+        : (
+          <Drawer open title={selected} onClose={close}>
+            <EmptyState icon="search" title={t('There is no channel {id}.', { id: selected })}>{t('It may have been removed.')}</EmptyState>
+          </Drawer>
+        ))}
+    </div>
+  )
+}
+
+function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, onDeleted }: {
+  channel?: Channel
+  providers: Record<string, ProviderField[]>
+  types: string[]
+  editable: boolean
+  onClose: () => void
+  onSaved: (c: Channel) => void | Promise<void>
+  onDeleted?: () => void | Promise<void>
+}) {
+  const { t, format } = useI18n()
+  const [type, setType] = useState(channel?.type ?? 'slack')
+  const [name, setName] = useState(channel?.name ?? '')
+  const [settings, setSettings] = useState<Record<string, string>>(channel?.settings ?? {})
+  const [secrets, setSecrets] = useState<Record<string, string>>({})
+  const [isDefault, setDefault] = useState(channel?.default ?? false)
+  const [disabled, setDisabled] = useState(channel?.disabled ?? false)
+  const [applyAll, setApplyAll] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  const [test, setTest] = useState<{ ok: boolean; error?: string; duration_ms: number } | null>(null)
+  const [confirm, confirmDialog] = useConfirm()
+  const fields = providers[type] ?? []
+  const set = channel?.secrets_set ?? []
+  const changed = !channel || name !== channel.name || isDefault !== channel.default || disabled !== channel.disabled || applyAll
+    || Object.keys(secrets).length > 0 || JSON.stringify(settings) !== JSON.stringify(channel.settings)
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setProblem('')
+    try {
+      const body = {
+        name: name.trim(), type,
+        settings: Object.fromEntries(fields.filter(f => !f.secret).map(f => [f.name, settings[f.name] ?? '']).filter(([, v]) => v !== '')),
+        secrets, default: isDefault, disabled, apply_to_all: applyAll || undefined,
+      }
+      const saved = channel
+        ? await api.put<Channel>('/notification-channels/' + encodeURIComponent(channel.id), body)
+        : await api.post<Channel>('/notification-channels', body)
+      toast(channel ? t('Channel {name} saved', { name: saved.name }) : t('Channel {name} added', { name: saved.name }))
+      setSecrets({})
+      setApplyAll(false)
+      await onSaved(saved)
+    } catch (err) {
+      setProblem(err instanceof ApiError && err.code === 'channel.exists' ? t('A channel with this name exists already.') : errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function sendTest() {
+    if (!channel) return
+    setBusy(true)
+    setTest(null)
+    try {
+      setTest(await api.post('/notification-channels/' + encodeURIComponent(channel.id) + '/test'))
+    } catch (err) {
+      setTest({ ok: false, error: errorText(err), duration_ms: 0 })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // clearOld clears the older setting this channel replaces, so that the channel sends from now on.
+  async function clearOld() {
+    if (!channel?.replaces_setting) return
+    setBusy(true)
+    try {
+      const current = await api.get<{ version: number }>('/settings/alerting')
+      const secrets: Record<string, string> = channel.replaces_setting === 'slack'
+        ? { slack_webhook_url: '' }
+        : { notification_webhook_url: '', notification_webhook_secret: '' }
+      await api.patch('/settings/alerting', { if_version: current.version, secrets })
+      toast(t('The older setting is cleared; this channel sends from now on.'))
+      await onSaved(channel)
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remove = () => confirm({
+    title: t('Remove the channel {name}?', { name: channel!.name }),
+    consequence: t('Monitors stop sending to it, and notices still waiting for it are dropped.'),
+    confirmLabel: t('Remove channel'),
+    run: async () => {
+      await api.del('/notification-channels/' + encodeURIComponent(channel!.id))
+      toast(t('Channel {name} removed', { name: channel!.name }))
+      await onDeleted?.()
+    },
+  })
+
+  return (
+    <Drawer
+      open
+      title={channel ? channel.name : t('Add channel')}
+      subtitle={channel ? t('Updated {when} by {who}', { when: format.dateTime(channel.updated), who: channel.by || '–' }) : undefined}
+      onClose={onClose}
+      footer={editable && (
+        <>
+          {channel && <span className="drawer-foot-start"><Menu items={[{ label: t('Remove channel'), icon: 'trash', danger: true, onSelect: remove }]} /></span>}
+          {channel && <button type="button" className="button" disabled={busy || changed} onClick={() => void sendTest()}>{t('Send a test')}</button>}
+          <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+          <button type="submit" form="channel-form" className="button primary" disabled={busy || !changed || !name.trim()}>{channel ? t('Save') : t('Add channel')}</button>
+        </>
+      )}
+    >
+      <form id="channel-form" className="ws-form" onSubmit={save}>
+        <fieldset disabled={!editable} className="mon-fieldset">
+          {!channel && (
+            <Field label={t('Kind')} htmlFor="channel-type">
+              <select id="channel-type" value={type} onChange={e => { setType(e.target.value); setSettings({}); setSecrets({}) }}>
+                {types.map(x => <option key={x} value={x}>{t(providerWords[x] ?? x)}</option>)}
+              </select>
+            </Field>
+          )}
+          <Field label={t('Name')} htmlFor="channel-name">
+            <input id="channel-name" required maxLength={100} value={name} onChange={e => setName(e.target.value)} />
+          </Field>
+          {fields.map(f => {
+            const id = 'channel-' + f.name
+            const label = t(fieldWords[f.name] ?? f.name) + (f.required ? '' : ' ' + t('(optional)'))
+            if (f.secret) {
+              const isSet = set.includes(f.name)
+              return (
+                <Field key={f.name} label={label} htmlFor={id} help={isSet ? t('Set. Leave empty to keep it.') : undefined}>
+                  <input id={id} type="password" autoComplete="new-password" required={f.required && !isSet} value={secrets[f.name] ?? ''}
+                    placeholder={isSet ? '••••••••' : ''} onChange={e => setSecrets(s => ({ ...s, [f.name]: e.target.value }))} />
+                </Field>
+              )
+            }
+            if (f.kind === 'choice') {
+              return (
+                <Field key={f.name} label={label} htmlFor={id}>
+                  <select id={id} value={settings[f.name] ?? f.default ?? ''} onChange={e => setSettings(s => ({ ...s, [f.name]: e.target.value }))}>
+                    {f.choices?.map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </Field>
+              )
+            }
+            return (
+              <Field key={f.name} label={label} htmlFor={id} help={f.name === 'to' ? t('Comma-separated addresses.') : undefined}>
+                <input id={id} type={f.kind === 'number' ? 'number' : f.kind === 'email' ? 'email' : f.kind === 'url' ? 'url' : 'text'} required={f.required}
+                  value={settings[f.name] ?? ''} placeholder={f.default ?? ''} spellCheck={false} onChange={e => setSettings(s => ({ ...s, [f.name]: e.target.value }))} />
+              </Field>
+            )
+          })}
+          <Check label={t('Default: new monitors use this channel')} checked={isDefault} onChange={setDefault} />
+          <Check label={t('Add it to every monitor now')} checked={applyAll} onChange={setApplyAll} />
+          {channel && <Check label={t('Off: send nothing')} checked={disabled} onChange={setDisabled} />}
+        </fieldset>
+        {channel?.quiet && (
+          <div className="callout callout-warning">
+            <p>{t('This channel came from the older notification setting. It stays quiet while that setting is in force; clear the setting to let this channel send.')}</p>
+            {editable && <button type="button" className="button btn-sm" disabled={busy} onClick={() => void clearOld()}>{t('Clear the older setting')}</button>}
+          </div>
+        )}
+        {channel?.last_error && <p className="operation-error">{t('Last delivery failed: {error}', { error: channel.last_error })}</p>}
+        {test && (
+          <p className={test.ok ? 'callout' : 'operation-error'} role="status">
+            {test.ok ? t('Test sent in {ms} ms.', { ms: test.duration_ms }) : t('Test failed: {error}', { error: test.error ?? '' })}
+          </p>
+        )}
+        {problem && <p className="operation-error" role="alert">{problem}</p>}
+      </form>
+      {confirmDialog}
+    </Drawer>
+  )
+}

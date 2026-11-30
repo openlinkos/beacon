@@ -17,6 +17,8 @@ type textSample struct {
 	name   string
 	labels [][2]string
 	end    int
+	value  float64
+	ts     int64 // milliseconds; 0 when the line gives none
 }
 
 // label is the value of the label called name, and whether the line has it.
@@ -89,15 +91,18 @@ func parseSample(b []byte) (textSample, bool) {
 	}
 	// the value, then perhaps a timestamp
 	v, i := token(b, i)
-	if _, err := strconv.ParseFloat(string(v), 64); err != nil {
+	f, err := strconv.ParseFloat(string(v), 64)
+	if err != nil {
 		return s, false
 	}
+	s.value = f
 	s.end = i
 	if i = skipBlank(b, i); i < len(b) && b[i] != '#' {
 		ts, j := token(b, i)
 		if !integer(ts) {
 			return s, false
 		}
+		s.ts, _ = strconv.ParseInt(string(ts), 10, 64)
 		s.end = j
 		i = skipBlank(b, j)
 	}

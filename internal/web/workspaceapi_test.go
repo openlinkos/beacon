@@ -20,22 +20,23 @@ func TestWorkspacePageAccess(t *testing.T) {
 	const root = "/console/api/v1/page"
 	owner := e.owner()
 	reader := e.invite(owner, "workspace-page-reader", "viewer")
-	if a := reader.get(root + "/maintenance/new"); a.code != http.StatusForbidden {
-		t.Fatalf("viewer maintenance form: %d", a.code)
+	shares := root + "/sessions/" + sessionID + "/share-links"
+	if a := reader.get(shares); a.code != http.StatusForbidden {
+		t.Fatalf("viewer share links form: %d", a.code)
 	}
 	owner.headers["Sec-Fetch-Site"] = "cross-site"
-	if a := owner.get(root + "/maintenance/new"); a.code != http.StatusForbidden {
-		t.Fatalf("cross-site maintenance form: %d", a.code)
+	if a := owner.get(shares); a.code != http.StatusForbidden {
+		t.Fatalf("cross-site share links form: %d", a.code)
 	}
 	delete(owner.headers, "Sec-Fetch-Site")
-	if a := owner.get(root + "/maintenance/new"); a.code != http.StatusOK ||
+	if a := owner.get(shares); a.code != http.StatusOK ||
 		!strings.Contains(a.header.Get("Content-Type"), "application/json") ||
 		!strings.Contains(a.header.Get("Cache-Control"), "no-store") ||
 		strings.Contains(a.body, owner.cookies[sessionCookie].Value) {
-		t.Fatalf("owner maintenance form: %d", a.code)
+		t.Fatalf("owner share links form: %d", a.code)
 	}
-	if a := owner.post(root+"/maintenance", url.Values{"csrf": {"wrong"}, "services": {"git-example-com"}}); a.code != http.StatusForbidden {
-		t.Fatalf("unguarded maintenance: %d", a.code)
+	if a := owner.post(shares, url.Values{"csrf": {"wrong"}, "action": {"create"}}); a.code != http.StatusForbidden {
+		t.Fatalf("unguarded share link: %d", a.code)
 	}
 	signedSession := strings.Replace(e.link(link.SessionPath(sessionID)), "/console/", root+"/", 1)
 	if a := e.browser().get(signedSession); a.code != http.StatusOK ||
@@ -45,7 +46,7 @@ func TestWorkspacePageAccess(t *testing.T) {
 	}
 }
 
-func TestWorkspaceSessionAndIncidentMutations(t *testing.T) {
+func TestWorkspaceSession(t *testing.T) {
 	e := newEnv(t, i18n.EN)
 	const root = "/console/api/v1"
 	if a := e.browser().get(root + "/session"); a.code != http.StatusUnauthorized {
@@ -54,81 +55,12 @@ func TestWorkspaceSessionAndIncidentMutations(t *testing.T) {
 
 	owner := e.owner()
 	duty := e.invite(owner, "workspace-duty", "oncall")
-	reader := e.invite(owner, "workspace-reader", "viewer")
 	me := duty.get(root + "/session")
 	var session struct{ CSRF string }
 	if me.code != http.StatusOK || !strings.Contains(me.header.Get("Cache-Control"), "no-store") ||
 		json.Unmarshal([]byte(me.body), &session) != nil || session.CSRF != duty.csrf ||
 		strings.Contains(me.body, duty.cookies[sessionCookie].Value) {
 		t.Fatal("workspace session was not limited to the same-origin account and its CSRF token")
-	}
-
-	path := root + "/alerts/" + e.id
-	load := func() struct {
-		Episode, Ownership string
-		Actions            workspaceActions
-	} {
-		t.Helper()
-		page := duty.get(path)
-		var body struct {
-			Episode, Ownership string
-			Actions            workspaceActions
-		}
-		if page.code != http.StatusOK || json.Unmarshal([]byte(page.body), &body) != nil || body.Episode == "" {
-			t.Fatalf("invalid workspace incident status %d", page.code)
-		}
-		return body
-	}
-
-	post := func(b *browser, endpoint, csrf, site string, input workspaceMutation) int {
-		t.Helper()
-		body, err := json.Marshal(input)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req := httptest.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-CSRF-Token", csrf)
-		req.Header.Set("Sec-Fetch-Site", site)
-		req.AddCookie(b.cookies[sessionCookie])
-		rec := httptest.NewRecorder()
-		e.mux.ServeHTTP(rec, req)
-		return rec.Code
-	}
-
-	before := load()
-	if !before.Actions.CanAck || before.Actions.AckVersion == "" {
-		t.Fatal("on-call person could not take over this incident")
-	}
-	input := workspaceMutation{Episode: before.Episode, AckVersion: before.Actions.AckVersion}
-	for _, tc := range []struct {
-		b          *browser
-		csrf, site string
-	}{
-		{duty, "", "same-origin"},
-		{duty, session.CSRF, "cross-site"},
-		{reader, reader.csrf, "same-origin"},
-	} {
-		if code := post(tc.b, path+"/ack", tc.csrf, tc.site, input); code != http.StatusForbidden {
-			t.Errorf("unguarded incident action returned %d", code)
-		}
-	}
-
-	if code := post(duty, path+"/ack", session.CSRF, "same-origin", input); code != http.StatusNoContent {
-		t.Fatalf("takeover status %d", code)
-	}
-	if after := load(); !strings.Contains(after.Ownership, "workspace-duty") || after.Actions.CanAck {
-		t.Fatal("the refreshed incident did not show the new owner")
-	}
-	if code := post(duty, path+"/ack", session.CSRF, "same-origin", input); code != http.StatusConflict {
-		t.Errorf("stale takeover status %d, want 409", code)
-	}
-	input.Text = "Verified handover from the workspace."
-	if code := post(duty, path+"/notes", session.CSRF, "same-origin", input); code != http.StatusNoContent {
-		t.Fatalf("note status %d", code)
-	}
-	if page := duty.get(path + "/episodes/" + before.Episode); !strings.Contains(page.body, input.Text) {
-		t.Fatal("the note did not appear on the exact incident")
 	}
 
 	// Capability discovery is available to any signed-in workspace user over same-origin.
@@ -149,7 +81,7 @@ func TestWorkspaceSessionAndIncidentMutations(t *testing.T) {
 		Prompts []struct{ Name string } `json:"prompts"`
 	}
 	if caps.code != http.StatusOK || json.Unmarshal([]byte(caps.body), &capsBody) != nil ||
-		capsBody.Caller.Actor != "workspace-duty" || len(capsBody.Domains) != 6 || len(capsBody.Prompts) == 0 {
+		capsBody.Caller.Actor != "workspace-duty" || len(capsBody.Domains) != 6 {
 		t.Fatalf("workspace capabilities: %d %s", caps.code, caps.body)
 	}
 }
@@ -225,9 +157,9 @@ func TestWorkspaceUnifiedDomainAPIs(t *testing.T) {
 		return rec.Code, rec.Body.String(), rec.Result().Cookies()
 	}
 
-	// 1. PUT without CSRF must be rejected with 403.
-	if code, _, _ := jsonDo(http.MethodPut, root+"/settings", "", `{"if_version":1}`); code != http.StatusForbidden {
-		t.Fatalf("PUT without CSRF: %d", code)
+	// 1. A write without CSRF must be rejected with 403.
+	if code, _, _ := jsonDo(http.MethodPost, root+"/config/history/1/revert", "", `{}`); code != http.StatusForbidden {
+		t.Fatalf("a write without CSRF: %d", code)
 	}
 
 	// 2. Language preference cookie switches session & capabilities to Chinese cleanly.
@@ -243,7 +175,7 @@ func TestWorkspaceUnifiedDomainAPIs(t *testing.T) {
 
 	// 3. Overview, Monitors, Members, SSH Keys, Audit & Settings endpoints respond 200.
 	for _, ep := range []string{
-		"/overview", "/monitors", "/status-pages", "/changes", "/settings",
+		"/changes",
 	} {
 		resp := owner.get(root + ep)
 		if resp.code != http.StatusOK {

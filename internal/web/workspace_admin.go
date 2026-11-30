@@ -9,11 +9,41 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
-	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/configdb"
-	"github.com/openlinkos/beacon/internal/ctl"
 	"github.com/openlinkos/beacon/internal/store"
 )
+
+func (s *Server) workspaceConfigResult(w http.ResponseWriter, ch store.ConfigChange, err error) {
+	switch {
+	case err == nil:
+		workspaceJSON(w, http.StatusOK, ch)
+	case errors.Is(err, configdb.ErrMachineScope):
+		workspaceError(w, http.StatusForbidden, "auth.forbidden", err.Error())
+	case errors.Is(err, configdb.ErrNotFound):
+		workspaceError(w, http.StatusNotFound, "config.not_found", err.Error())
+	case errors.Is(err, configdb.ErrConflict):
+		workspaceError(w, http.StatusConflict, "config.conflict", err.Error())
+	case errors.Is(err, configdb.ErrInvalid):
+		workspaceError(w, http.StatusUnprocessableEntity, "config.invalid", err.Error())
+	case errors.Is(err, configdb.ErrBadInput):
+		workspaceError(w, http.StatusBadRequest, "bad_input", err.Error())
+	default:
+		s.log().Error("workspace configuration mutation failed", "err", err)
+		workspaceError(w, http.StatusInternalServerError, "failed", err.Error())
+	}
+}
+
+// monitorIDs are the ids of the monitors Beacon holds.
+func (s *Server) monitorIDs() []string {
+	if s.Config == nil {
+		return nil
+	}
+	var out []string
+	for _, m := range s.Config.Monitors() {
+		out = append(out, m.ID)
+	}
+	return out
+}
 
 var (
 	utcStamp    = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})`)
@@ -211,129 +241,3 @@ func (s *Server) workspaceRevertConfig(w http.ResponseWriter, r *http.Request, v
 }
 
 // ---- System Settings & Built-in Alert Drill
-
-func (s *Server) workspaceGetSettings(w http.ResponseWriter, _ *http.Request, v *viewer) {
-	if v.Principal.Agent != "" {
-		workspaceError(w, http.StatusForbidden, "auth.forbidden", "delegated agents cannot read system settings")
-		return
-	}
-	if s.Settings == nil {
-		workspaceError(w, http.StatusServiceUnavailable, "settings.unavailable", "system settings are unavailable")
-		return
-	}
-	drillUntil := s.Store.Time(ctl.DrillKey)
-	drillActive := drillUntil.After(s.now())
-	drillEnds := ""
-	if drillActive {
-		drillEnds = s.clock(drillUntil)
-	}
-	// The last drill in words: when it started, when it was due to end and when it did.
-	run := s.Store.DrillRun()
-	drillLast := map[string]string{}
-	if !run.Armed.IsZero() {
-		drillLast["started"] = s.clock(run.Armed)
-	}
-	if !run.Until.IsZero() {
-		drillLast["until"] = s.clock(run.Until)
-	}
-	if !run.Ended.IsZero() {
-		drillLast["ended"] = s.clock(run.Ended)
-	}
-	workspaceJSON(w, http.StatusOK, map[string]any{
-		"view":        s.Settings.View(),
-		"canWrite":    v.owner() && v.has("config:write"),
-		"isOwner":     v.owner(),
-		"drillActive": drillActive,
-		"drillEnds":   drillEnds,
-		"drillRun":    run,
-		"drillLast":   drillLast,
-		"delivery":    s.Bridge.Delivery(),
-	})
-}
-
-func (s *Server) workspaceUpdateSettings(w http.ResponseWriter, r *http.Request, v *viewer) {
-	if !v.owner() || !v.has("config:write") {
-		workspaceError(w, http.StatusForbidden, "auth.forbidden", "owner permissions required")
-		return
-	}
-	if s.Settings == nil {
-		workspaceError(w, http.StatusServiceUnavailable, "settings.unavailable", "system settings are unavailable")
-		return
-	}
-	var in config.SettingsInput
-	if !readWorkspaceJSON(w, r, &in) {
-		return
-	}
-	who := v.actor()
-	_, view, err := s.Settings.Update(r.Context(), who.Name, "console", in)
-	switch {
-	case err == nil:
-		s.Bridge.AnnounceSettingsChange(r.Context(), who, view.Version)
-		workspaceJSON(w, http.StatusOK, view)
-	case errors.Is(err, config.ErrSettingsConflict):
-		workspaceError(w, http.StatusConflict, "settings.conflict", err.Error())
-	case errors.Is(err, store.ErrUnrecorded):
-		workspaceError(w, http.StatusServiceUnavailable, "audit.not_recorded", err.Error())
-	default:
-		workspaceError(w, http.StatusUnprocessableEntity, "settings.invalid", err.Error())
-	}
-}
-
-func (s *Server) workspaceRotateRulesToken(w http.ResponseWriter, r *http.Request, v *viewer) {
-	if !v.owner() {
-		workspaceError(w, http.StatusForbidden, "auth.forbidden", "owner permissions required")
-		return
-	}
-	if s.Settings == nil {
-		workspaceError(w, http.StatusServiceUnavailable, "settings.unavailable", "system settings are unavailable")
-		return
-	}
-	who := v.actor()
-	tok, err := s.Settings.RotateRulesToken(r.Context(), who.Name, "console")
-	if err != nil {
-		workspaceError(w, http.StatusInternalServerError, "settings.unavailable", err.Error())
-		return
-	}
-	s.Bridge.AnnounceRulesTokenRotated(r.Context(), who)
-	workspaceJSON(w, http.StatusOK, map[string]string{"rules_token": tok})
-}
-
-func (s *Server) workspaceDrill(w http.ResponseWriter, r *http.Request, v *viewer) {
-	if !v.owner() {
-		workspaceError(w, http.StatusForbidden, "auth.forbidden", "owner permissions required")
-		return
-	}
-	var in struct {
-		Duration string `json:"duration"` // e.g. "5m", "15m" or "off"
-	}
-	if !readWorkspaceJSON(w, r, &in) {
-		return
-	}
-	durStr := strings.TrimSpace(in.Duration)
-	now := s.now()
-	if durStr == "off" || durStr == "" || durStr == "0" {
-		if err := s.Store.SetTime(ctl.DrillKey, time.Time{}); err != nil {
-			workspaceError(w, http.StatusInternalServerError, "failed", err.Error())
-			return
-		}
-		_ = s.Store.Audit(store.AuditEntry{Time: now, Actor: v.name(), Via: "console", Action: "drill_stop"})
-		workspaceJSON(w, http.StatusOK, map[string]any{"drillActive": false})
-		return
-	}
-	d, err := time.ParseDuration(durStr)
-	if err != nil || d <= 0 || d > ctl.MaxDrill {
-		workspaceError(w, http.StatusBadRequest, "bad_input", "duration must be between 1s and 2h (or 'off')")
-		return
-	}
-	until := now.Add(d)
-	if err := s.Store.SetTime(ctl.DrillKey, until); err != nil {
-		workspaceError(w, http.StatusInternalServerError, "failed", err.Error())
-		return
-	}
-	_ = s.Store.Audit(store.AuditEntry{Time: now, Actor: v.name(), Via: "console", Action: "drill_start", Detail: durStr})
-	workspaceJSON(w, http.StatusOK, map[string]any{
-		"drillActive": true,
-		"drillEnds":   s.clock(until),
-		"drillRun":    s.Store.DrillRun(),
-	})
-}

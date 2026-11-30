@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b24dda9c
+sourceHash: sha256-045d0ee3
 ---
 
 # 演练一次故障
@@ -23,7 +23,7 @@ sourceHash: sha256-b24dda9c
 
 ## 演练服务 {#the-drill-service}
 
-Beacon 自带一个供演练用的服务。`/drill/healthz` 平时回答 200，直到你下令改变。每个检测点都把它作为 critical 服务 `drill` 来检测（`targets/all-drill.yaml`）。请让 `drill` 留在用户可访问的状态页组件之外。
+Beacon 自带一个供演练用的服务。`/drill/healthz` 平时回答 200，直到你下令改变。每个检测点都把它作为 critical 监控 `drill` 来检测，参考部署自带这个监控（`targets/all-drill.yaml`，导入为监控）。请让 `drill` 留在用户可访问的状态页组件之外。
 
 ## 弄坏它 {#break-it}
 
@@ -56,7 +56,7 @@ docker exec beacon beacon drill fail 15m
 
 先什么都不接，自己当钩子。问你的 Agent：*「现在有什么在告警吗？看看证据，检查一下机器，告诉我你打算怎么做。」*
 
-它用 `list_alerts` 找到告警，再读 `get_evidence`。这一个答案里就有每个检测点的结果和原因（`http_status`，503）。Agent 按检测点看到的情况回答。被唤醒的 Agent 也是这么工作的：钩子只是代替了那个开口问的人。
+它用 `list_alerts` 找到告警，再读 `get_alert`。这一个答案里就有每个检测点的结果和原因（`http_status`，503）。Agent 按检测点看到的情况回答。被唤醒的 Agent 也是这么工作的：钩子只是代替了那个开口问的人。
 
 然后让它逐步动手，一次练一环：
 
@@ -113,5 +113,5 @@ escalation:
 ## 下一步 {#next}
 
 - [让 Agent 值班](on-call.md)：由钩子在真实告警时唤醒 Agent，不用人问。
-- [检测一个服务](monitoring.md)：演练借用的目标和规则，换成你自己的服务。
+- [检测一个服务](monitoring.md)：演练借用的监控和告警，换成你自己的服务。
 - [发布状态页](status-pages.md)：选择要向用户展示的监控服务。

@@ -1,21 +1,21 @@
 # The catalogue
 
-The shapes of the catalogue, target and module files, field by field, and the checks every change passes, whatever it comes through.
+The shapes of the catalogue and monitor files, field by field, and the checks every change passes, whatever it comes through.
 
-What Beacon watches is held in its database and changed through the API, MCP and the command line. The files are for import and export, and for the first start. They keep the layout deployments have always had in `/etc/beacon` ([Monitor a service](../guide/monitoring.md)).
+What Beacon watches is held in its database and changed in the console, through the API, MCP and the command line. The files are for import and export, and for the first start ([Monitor a service](../guide/monitoring.md#files-import-and-export)).
 
 The API and MCP take and return the same shapes, as JSON. A change that would not pass is refused with `config.invalid` and the reason, and nothing changes.
 
-| Files | Hold | Configuration keys |
-| --- | --- | --- |
-| `catalog/*.yaml` | The catalogue: probe locations, heartbeats, expiring resources, status pages | `catalog_dir` |
-| `targets/*.yaml` | Probe targets, one file per set, the file named as the set | `gateway.targets_dir` |
-| `targets/modules.yml` | The probe modules | `gateway.modules_file` |
+| Files | Hold |
+| --- | --- |
+| `catalog/*.yaml` | The catalogue: probe locations, expiring resources, status pages |
+| `monitors/*.yaml` | The monitors and the tags' colours, under `monitors` and `tags` |
+| `targets/*.yaml`, `targets/modules.yml` | Read by an import only: target sets and modules from before monitors, turned into monitors ([Before monitors](#before-monitors)) |
 
 Three rules hold the files together:
 
-- **No unknown fields.** The catalogue and target files are read strictly: a field the tables below do not list fails the file, so a typo does not go unnoticed. Through the API the same check refuses unknown fields of the JSON body.
-- **A catalogue may be split over several files.** Every `*.yaml` in the directory is read and their lists are joined, in file name order. `catalog/locations.yaml` and `catalog/heartbeats.yaml` are conventions, not requirements.
+- **No unknown fields.** The files are read strictly: a field the tables below do not list fails the file, so a typo does not go unnoticed. Through the API the same check refuses unknown fields of the JSON body.
+- **A directory may hold several files.** Every `*.yaml` in it is read and their lists are joined, in file name order. `catalog/locations.yaml` and `monitors/monitors.yaml` are conventions, not requirements.
 - **Import is whole.** `beacon config import DIR` makes the directory's files the entire configuration, and items the files do not hold are removed. `-dry-run` says what would change first ([Command line](cli.md#beacon-config)).
 
 ## Locations
@@ -46,26 +46,51 @@ locations:
 | `probe.timeout` | duration | The least time any probe gets at this location, 0 to `1m` (the agent's interval); zero keeps the modules' timeouts |
 | `probe.retries` | 0, 1 or 2 | How many more times a probe that fails without an answer (`dns`, `connect`, `timeout`) is tried at once; a failure with an answer is never retried |
 
-## Heartbeats
+## Monitors
 
 ```yaml
-heartbeats:
-  - name: nas-backup          # lower-case letters, digits and dashes
-    max_age: 26h              # at least 1m
-    severity: warning         # critical, warning or info
-    description: Nightly backup of the NAS
-    machine: nas-1            # optional: the machine the job runs on, as the SSH channel names it
+monitors:
+  - id: shop                    # lower-case letters, digits, dots, underscores and dashes
+    name: Shop
+    type: http                  # http, tcp, ping, dns, push, registry, git, rdap or group
+    target: https://shop.example.com/healthz
+    interval: 60                # seconds between checks
+    retries: 2                  # failed checks in a row before a location fails it
+    regions: [overseas]         # or locations: [edge-1, edge-2]; neither is every location
+    severity: critical
+    tags: [{name: team, value: web}]
+    channels: [ops-slack]
+    cert_expiry_days: 14
+    http:
+      accepted_status: ["200-299"]
+      keyword: ok
+tags:
+  - {name: team, color: "#2563eb"}
 ```
 
 | Field | Type | Rules |
 | --- | --- | --- |
-| `name` | string | Lower-case letters, digits and dashes, at most 63 characters; unique |
-| `max_age` | duration | At least `1m`; how old a success may get before `HeartbeatStale` fires |
-| `severity` | `critical`, `warning` or `info` | The alert's level |
-| `description` | string | Free text |
-| `machine` | string | Optional; a machine's name, lower-case letters, digits and dashes. A put (API, MCP) refuses a machine the SSH channel does not have, unless the heartbeat named it already; an import and a revert take one, with a warning. A probe or a host writes the heartbeat only when this is its location's id or its host's name; a heartbeat with no machine is written by its own heartbeat token alone |
+| `id` | string | Lower-case letters, digits, dots, underscores and dashes, at most 63 characters; unique. Made from the name when left out. The `service` label of the monitor's results and alerts |
+| `name`, `description` | string | What people read; at most 150 and 2000 characters |
+| `type` | string | Required: `http`, `tcp`, `ping`, `dns`, `push`, `registry`, `git`, `rdap` or `group` |
+| `target` | string | An `http` or `https` URL (`http`, `registry`, `git`), `host:port` (`tcp`), a host (`ping`), a name (`dns`) or a domain (`rdap`); none for `push` and `group` |
+| `parent` | string | The `group` monitor it belongs to; groups may not loop |
+| `interval` | seconds | 60 by default; at least 20, at most a day (a `push` monitor's, 31 days) |
+| `timeout` | seconds | 20 by default, shorter than the interval, at most 120 |
+| `retries`, `retry_interval` | integer, seconds | At most 10 retries; the retry interval is the interval by default |
+| `resend_interval` | integer | Remind the channels every so many checks while down; 0 does not |
+| `locations`, `regions` | lists | Probe location ids, and `overseas` or `mainland`; neither is every location |
+| `tags` | list | At most 20, each a `name` and an optional `value` |
+| `channels` | list | Notification channel ids |
+| `paused`, `upside_down` | bool | Not checked; a failing check counts as up |
+| `cert_expiry_days` | integer | Warn this many days before the certificate (`rdap`: the domain) expires, at most 365; 0 does not |
+| `severity` | `critical`, `warning` or `info` | The alert's level; `critical` by default |
+| `failure_domain`, `labels` | string, map | More labels on its results and alerts, such as `page` and `visibility`; at most 20, never one Beacon sets |
+| `machine` | `name`, `registration` | The designated machine; `registration` is needed except for `push` |
+| `ip_version` | `ip4` or `ip6` | Which address family to use |
+| `http`, `tcp`, `ping`, `dns`, `registry`, `git`, `rdap` | maps | The type's settings, as [Monitor types](../guide/monitoring.md#types) lists them; those of another type are dropped |
 
-How a job reports success, and how the heartbeat becomes something an agent can act on, is in [Heartbeats and expiring resources](../guide/heartbeats.md).
+A tag's `color` is `#rrggbb`. Every monitor compiles to what the probes read: a target and a module `monitor-<id>`, in the target sets `all-monitors`, `<region>-monitors` or `<location>-monitors`.
 
 ## Resources
 
@@ -93,99 +118,34 @@ A status page is part of the catalogue, under `status_pages`, so it is changed, 
 | Field | Type | Rules |
 | --- | --- | --- |
 | `name` | string | Lower-case letters, digits and dashes; unique; the page's address `/status/<name>` |
-| `title`, `description` | text | One string, or one per language (`{en: …, zh: …}`); title required, at most 120 characters; description at most 1000 |
+| `title`, `description`, `footer` | text | One string, or one per language (`{en: …, zh: …}`); title required, at most 120 characters; description at most 1000; footer at most 500 |
+| `logo` | URL | Optional; an `https` address of an image for the header |
+| `pinned` | announcement | Optional; `title` (at most 200 characters), `body` (at most 4000) and `style`: `info` (the default), `warning`, `danger` or `success` |
 | `host` | host name | Optional; served at `/` on this host too; no port, no scheme, no other page's |
 | `default` | bool | At most one page is `default` |
 | `brand` | `beacon`, `linkos`, `linkos-status`, `linkos-mirrors`, `openlinkos` | The design system's brand it wears |
 | `languages` | list | `en` and `zh`, each once, the default first |
-| `components` | list | At least one; each needs a `name` and `title`, and `services` (the service labels of its probe targets) or `page` (a page label on them) |
+| `components` | list | At least one; each needs a `name` and `title`, and `services` (monitor ids) or `page` (a `page` label on monitors) |
 | `groups` | list | Optional headings; each names the page's own components, each component in one group at most |
 | `alerts` | list of alert names | The alerts that count as incidents; the availability alerts by default |
 | `notes` | `public` or `all` | Which notes are published as updates: those that begin with `public:` (the default), or all |
 | `links`, `menu` | links | `https`, `http` or `mailto` links only |
 
-## Target sets
+## Probe results
 
-A target set is a list of groups in the format of Prometheus file service discovery: the targets, and the labels they share. Each set is one file in the targets directory, named as the set with `.yaml`.
+Results use the Blackbox Exporter's metric names (`probe_success`, `probe_duration_seconds`, `probe_http_status_code`, `probe_ssl_earliest_cert_expiry`). Two more say why a check failed (`probe_failure_info{reason}`) and how many tries it took (`beacon_probe_attempts`). The reasons are in [Why a check failed](../guide/monitoring.md#reasons).
 
-```yaml
-- targets: [https://example.com/healthz]
-  labels: {module: http_head, service: example.com, severity: critical}
-```
+`password_file` and `bearer_token_file` name a file in the probe's secrets directory: a name such as `git-password`, never a path. The directory is `/etc/beacon-probe/secrets`, unless `beacon-probe` is started with `-secrets-dir`. A value with a path separator or `..`, an absolute path, or a control character is refused (`config.invalid`). So `config:write` cannot have a probe read any file on its machine. A probe handed such a module by an older Beacon refuses each probe that would read it, and reads nothing.
 
-| Field | Type | Rules |
-| --- | --- | --- |
-| `targets` | list | Required; a group with none fails the file |
-| `labels.module` | string | Required; a name in the module file |
-| `labels.service` | string | Required; what the result belongs to: alerts, cards and status pages speak of services |
-| other labels | strings | Kept: `severity` (`critical`, `warning` or `info`) becomes the alert's level, `failure_domain` names what fails together |
+## Before monitors {#before-monitors}
 
-The set's name says which locations probe it (the API shows it as `probed_by`). Any other name fails, so a typo does not silently stop a check:
+Before monitors, Beacon read target sets (`targets/*.yaml`, Prometheus file service discovery groups whose set name said which locations probe them), a module file in the Blackbox Exporter's format (`targets/modules.yml`) and heartbeats in the catalogue. An import still reads that layout, and the first start of a release with monitors converts what the database held, once:
 
-| Set name (file name) | Probed by |
-| --- | --- |
-| `all-…` | every location |
-| `overseas-…`, `mainland-…` | the locations of that region |
-| `<location id>-…` | that location only; the longest matching id wins |
+- each target becomes a monitor of the type its module says (`http`, `tcp`, `registry`, `git` or `rdap`), with its settings, checked from the locations its set's name gave (`all-…`, a region or a location id);
+- a service with one target keeps its name as the monitor's id; one with several gets a monitor for each, and status page components name them all;
+- each heartbeat becomes a `push` monitor with its name as the id, its `max_age` as the interval, and its severity, description and machine.
 
-## Modules
-
-For the parts below, the module file has the format of the [Blackbox Exporter's](https://github.com/prometheus/blackbox_exporter/blob/master/CONFIGURATION.md), so existing modules keep working. Beacon adds three probers of its own.
-
-Results use the Blackbox Exporter's metric names (`probe_success`, `probe_duration_seconds`, `probe_http_status_code`, `probe_ssl_earliest_cert_expiry`). Two more say why a check failed (`probe_failure_info{reason}`) and how many tries it took (`beacon_probe_attempts`).
-
-| Prober | Fields |
-| --- | --- |
-| `http` | `method`, `valid_status_codes`, `follow_redirects`, `fail_if_not_ssl`, `fail_if_body_not_matches_regexp`, `headers`, `preferred_ip_protocol`, `ip_protocol_fallback` |
-| `tcp` | `tls`, `query_response` (`expect`, `send`), and the IP fields |
-| `registry` | A container registry: `/v2/`, a token if asked for, then HEAD of a manifest without pulling layers. `repository`, `reference`, `username`, `password_file` |
-| `git` | Git over HTTP: `info/refs?service=git-upload-pack`. `username`, `password_file` |
-| `rdap` | A domain's expiry from RDAP: `server` (default `https://rdap.org`) |
-
-```yaml
-modules:
-  http_head:
-    prober: http
-    timeout: 20s
-    http:
-      method: HEAD
-      valid_status_codes: [200]
-      follow_redirects: false
-      fail_if_not_ssl: true
-      preferred_ip_protocol: ip4
-      ip_protocol_fallback: false
-```
-
-Every module has a `timeout` (default `10s`), which a location's `probe.timeout` can lengthen. In every module:
-
-- `prober` must be one of the five;
-- `preferred_ip_protocol` must be `ip4` or `ip6`;
-- the regular expressions must compile.
-
-A failed check says why, in `probe_failure_info{reason}`:
-
-| Reason | What happened |
-| --- | --- |
-| `dns` | The name did not resolve |
-| `connect` | The connection was refused or reset |
-| `timeout` | No answer in time |
-| `tls` | The TLS handshake or the certificate failed |
-| `not_ssl` | Plain HTTP where HTTPS was required |
-| `http_status` | An unexpected status code |
-| `body` | The body did not match |
-| `banner` | A TCP server did not say what was expected |
-| `protocol` | An answer of the wrong kind (content type, JSON) |
-| `auth` | A registry token could not be obtained |
-| `manifest` | The registry has no such manifest |
-| `config` | The module or the target is wrong |
-
-`password_file` names a file in the probe's secrets directory: a name such as `git-password`, never a path. The directory is `/etc/beacon-probe/secrets`, unless `beacon-probe` is started with `-secrets-dir`.
-
-A value with a path separator or `..`, an absolute path, or a control character is refused when the module is put or imported (`config.invalid`). So `config:write` cannot have a probe read any file on its machine. A probe handed such a module by an older Beacon refuses each probe that would read it, and reads nothing.
-
-The module file is kept as it was imported, comments and all, and probes get it byte for byte. Changing one module rewrites the file in a standard layout, keeping the others and their comments.
-
-`beacon-probe check -modules <file>` validates a module file on any machine, and `beacon-probe run -modules <file> <module> <target>` runs one probe by hand ([Command line](cli.md#beacon-probe)).
+Converting the same files again changes nothing. A note in the change says what could not be carried over exactly.
 
 ## The checks
 
@@ -194,11 +154,12 @@ Every change passes these checks, whatever it comes through: a put, a delete, an
 | Check | Outcome |
 | --- | --- |
 | An unknown field in a file or a body | Refused, `config.invalid`, nothing changes |
-| A location, heartbeat, resource or status page listed twice | Refused, `config.invalid` |
-| A target set whose name starts with none of `all-`, a region or a location id | Refused, `config.invalid`. Removing a location that a set is named after alone fails here, until the set goes or is renamed |
-| A heartbeat naming a machine the SSH channel does not have (a put; an import and a revert take one) | Refused for a put, a warning for an import or a revert |
-| A module's `password_file` that is not a plain file name | Refused, `config.invalid` |
+| A location, monitor, resource or status page listed twice | Refused, `config.invalid` |
+| A monitor's target that does not fit its type, or a setting out of range | Refused, `config.invalid`, with the field |
+| A monitor naming a location or a group that does not exist | Refused, `config.invalid` |
+| A `password_file` or `bearer_token_file` that is not a plain file name | Refused, `config.invalid` |
+| A designated machine the SSH channel does not have (a put; an import and a revert take one) | Refused for a put, a warning for an import or a revert |
 
 A change that passes takes effect at once, with nothing to reload and no probe to redeploy. It becomes a version in the history, with who changed what, when, through what and why. The version can be reverted.
 
-Warnings stop no change: a heartbeat whose machine is not enrolled, a status page component whose services no target has. `beacon check-config` reports both kinds without changing anything.
+Warnings stop no change: a designated machine that is not enrolled, a status page component whose monitors do not exist. `beacon check-config` reports both kinds without changing anything.

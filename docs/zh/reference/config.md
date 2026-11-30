@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e2cfc884
+sourceHash: sha256-71fee946
 ---
 
 # 系统设置
@@ -130,7 +130,7 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 
 ## 通知 Webhook {#notification-webhook}
 
-将触发和恢复通知发送到[你运行的接收端](../integrations/notification-webhook.md)。两项密钥均配置后渠道生效。
+将触发和恢复通知发送到[你运行的接收端](../integrations/notification-webhook.md)。两项密钥均配置后渠道生效。在有通知渠道的版本首次启动时，会用同样的地址和密钥建一个 `webhook` 类型的通知渠道；这两项还设置着时它保持安静，在告警设置里清除它们后由它接手（[通知渠道](../guide/monitoring.md#channels)）。
 
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
@@ -138,6 +138,8 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 | `secrets.notification_webhook_secret` | 密钥 | — | 用于给每次请求签名的共享密钥 |
 
 ## Slack
+
+同样会用这项设置建一个 `slack` 类型的通知渠道，这项设置还在时它保持安静。
 
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |

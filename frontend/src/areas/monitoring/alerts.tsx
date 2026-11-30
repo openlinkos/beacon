@@ -1,0 +1,550 @@
+// Alerts: a table page of alert groups in a state (firing, unacknowledged, silenced, resolved with the
+// retained history), and the silences as a view of their own; one alert's page with what each probe
+// location saw and why, related alerts, changes and sessions around it, notes, its timeline and the
+// acknowledgement, silence and check-again actions. REST: /alerts, /alerts/{id}, /silences, /probe-now.
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+import { Icon } from '../../icons'
+import { api, ApiError, errorText, useResource } from '../../lib/api'
+import { useI18n } from '../../lib/i18n'
+import { href, navigate, setQuery } from '../../lib/router'
+import { useCan, useMe } from '../../lib/session'
+import { DataTable, EmptyState, Field, Menu, Modal, Mono, PageHeader, SkeletonRows, Tag, copyText, toast, useConfirm } from '../../ui'
+import type { Column, MenuItem } from '../../ui'
+import { LocationTable } from './monitors'
+import type { LocationResult } from './monitors'
+import { Chips, reasonText, severityTone, severityWords, useLocations } from './shared'
+
+type Ack = { by: string; via: string; note?: string; at: string; kind?: string }
+type Note = { by: string; via: string; text: string; at: string }
+type AgentCall = { hook: string; kind: string; event: string; status: string; attempts: number; error?: string; at: string }
+
+export type Alert = {
+  id: string
+  status: string
+  severity: string
+  title: string
+  description?: string
+  service?: string
+  labels: Record<string, string>
+  alerts: number
+  starts_at: string
+  resolved_at?: string
+  ack?: Ack
+  episode?: string
+  silence?: { id: string; by: string; until: string; kind?: string }
+  runbook?: string
+  dashboard?: string
+  notes?: Note[]
+  agents?: AgentCall[]
+}
+
+type Outcome = { id: string; group: string; title: string; severity: string; services: string[]; started_at: string; resolved_at: string }
+
+type AlertList = { alerts: Alert[]; counts: Record<string, number>; history?: { outcomes: Outcome[]; before?: string } }
+
+type Silence = { id: string; matchers: { name: string; value: string }[]; startsAt: string; endsAt: string; createdBy: string; comment: string; status: { state: string } }
+
+type ProbeResult = {
+  location: string
+  service?: string
+  instance: string
+  ok: boolean
+  stale?: boolean
+  failing_since?: string
+  reason?: string
+  duration_seconds?: number
+  http_status?: number
+  attempts?: number
+  cert_expires?: string
+  last_seen?: string
+}
+
+type TimelineEvent = { at: string; kind: string; by?: string; via?: string; text?: string; machine?: string; service?: string; id?: string; url?: string; result?: string; exit?: number }
+
+type Detail = {
+  alert: Alert
+  evidence: {
+    probes: { services: string[]; locations: number; failing: string[]; results: ProbeResult[] }
+    designated_machines?: { name: string; service: string }[]
+    related: { id: string; title: string; severity: string; service?: string; starts_at: string; why: string }[]
+    changes: { id: string; time: string; source: string; kind: string; service?: string; machine?: string; summary: string; url?: string; phase: string }[]
+    done: { sessions: { id: string; agent: string; machine: string; kind: string; command?: string; started: string; exit?: number }[] }
+  }
+  timeline: { events: TimelineEvent[] }
+  silences: Silence[]
+  outcomes: Outcome[]
+}
+
+const views = ['firing', 'unacknowledged', 'silenced', 'resolved', 'silences'] as const
+type View = (typeof views)[number]
+
+export function AlertsPage({ query }: { query: URLSearchParams }) {
+  const { t, format } = useI18n()
+  const view = (views as readonly string[]).includes(query.get('view') ?? '') ? query.get('view') as View : 'firing'
+  const severity = query.get('severity') ?? ''
+  const state = view === 'silences' ? 'firing' : view
+  const list = useResource<AlertList>('/alerts', { interval: 15_000, query: { state, severity } })
+  const [older, setOlder] = useState<Outcome[]>([])
+  const [cursor, setCursor] = useState<string | undefined>()
+  const counts = list.data?.counts ?? {}
+  const viewWords: Record<View, string> = {
+    firing: t('Firing'), unacknowledged: t('Unacknowledged'), silenced: t('Silenced'), resolved: t('Resolved'), silences: t('Silences'),
+  }
+  const open = (id: string) => navigate(href('/alerts/' + encodeURIComponent(id)))
+
+  const columns: Column<Alert>[] = [
+    {
+      key: 'severity', header: t('Severity'), width: '110px', value: a => ['critical', 'warning', 'info'].indexOf(a.severity),
+      render: a => <span className="mon-pill" data-tone={severityTone(a.severity)}>{t(severityWords[a.severity] ?? a.severity)}</span>,
+    },
+    {
+      key: 'title', header: t('Alert'), primary: true, value: a => a.title + ' ' + (a.service ?? ''),
+      render: a => (
+        <span className="mon-alert-title">
+          <strong>{a.title}</strong>
+          {a.service && <small className="muted-text">{a.service}</small>}
+        </span>
+      ),
+    },
+    {
+      key: 'state', header: t('State'), sortable: false, searchable: false,
+      render: a => <AlertState a={a} />,
+    },
+    {
+      key: 'starts_at', header: t('Started'), width: '150px', value: a => a.starts_at,
+      render: a => <time dateTime={a.starts_at} title={format.dateTime(a.starts_at)}>{format.relative(a.starts_at)}</time>,
+    },
+  ]
+
+  const history = [...(list.data?.history?.outcomes ?? []), ...older]
+  async function more() {
+    const before = cursor ?? list.data?.history?.before
+    if (!before) return
+    const page = await api.get<AlertList>('/alerts', { query: { state: 'resolved', severity, before } })
+    setOlder(o => [...o, ...(page.history?.outcomes ?? [])])
+    setCursor(page.history?.before ?? '')
+  }
+
+  return (
+    <div className="page-stack">
+      <PageHeader title={t('Alerts')} subtitle={t('What the probes agree is wrong, who has it, and what was done.')} />
+      <Chips
+        label={t('View')}
+        value={view}
+        onChange={v => { setOlder([]); setCursor(undefined); setQuery({ view: v === 'firing' ? '' : v }) }}
+        options={views.map(v => ({ value: v, label: viewWords[v], count: v === 'silences' || v === 'resolved' ? undefined : counts[v] }))}
+      />
+      {view === 'silences'
+        ? <SilencesView />
+        : (
+          <>
+            <DataTable
+              label={t('Alerts')}
+              rows={list.data?.alerts}
+              loading={list.loading}
+              error={list.error && errorText(list.error)}
+              columns={columns}
+              rowKey={a => a.id}
+              urlState
+              defaultSort={{ key: 'starts_at', dir: 'desc' }}
+              searchPlaceholder={t('Search alerts')}
+              filters={(
+                <select className="mon-select" value={severity} aria-label={t('Severity')} onChange={e => setQuery({ severity: e.target.value })}>
+                  <option value="">{t('Every severity')}</option>
+                  {['critical', 'warning', 'info'].map(s => <option key={s} value={s}>{t(severityWords[s])}</option>)}
+                </select>
+              )}
+              onRowClick={a => open(a.id)}
+              empty={
+                <EmptyState icon="check-circle" title={view === 'resolved' ? t('Nothing resolved recently') : t('Nothing is firing')}>
+                  {t('Alerts appear here when the probes agree a monitor is down, or a rule fires.')}
+                </EmptyState>
+              }
+            />
+            {view === 'resolved' && history.length > 0 && (
+              <section className="mon-card">
+                <h2 className="mon-section-title">{t('Incident history')}</h2>
+                <ul className="mon-history">
+                  {history.map(o => (
+                    <li key={o.id}>
+                      <span className="mon-pill" data-tone={severityTone(o.severity)}>{t(severityWords[o.severity] ?? o.severity)}</span>
+                      <a href={href('/alerts/' + encodeURIComponent(o.group))} onClick={e => { e.preventDefault(); open(o.group) }}>{o.title}</a>
+                      <small className="muted-text">
+                        {format.dateTime(o.started_at)} · {t('lasted {duration}', { duration: format.duration(new Date(o.resolved_at).getTime() - new Date(o.started_at).getTime()) })}
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+                {(cursor ?? list.data?.history?.before) ? <button type="button" className="button btn-sm" onClick={() => void more()}>{t('Load more')}</button> : null}
+              </section>
+            )}
+          </>
+        )}
+    </div>
+  )
+}
+
+function AlertState({ a }: { a: Alert }) {
+  const { t, format } = useI18n()
+  if (a.status === 'resolved') return <span className="mon-pill" data-tone="success"><Icon name="check-circle" size="xs" /><span>{t('Resolved')}</span></span>
+  return (
+    <span className="mon-alert-state">
+      <span className="mon-pill" data-tone="danger"><Icon name="circle-alert" size="xs" /><span>{t('Firing')}</span></span>
+      {a.ack && <small className="muted-text">{t('Acknowledged by {who}', { who: a.ack.by })}</small>}
+      {a.silence && <small className="muted-text">{t('Silenced until {when}', { when: format.time(a.silence.until) })}</small>}
+    </span>
+  )
+}
+
+function SilencesView() {
+  const { t, format } = useI18n()
+  const canWrite = useCan('alerts:write')
+  const list = useResource<{ silences: Silence[] }>('/silences', { interval: 30_000 })
+  const [confirm, confirmDialog] = useConfirm()
+  const columns: Column<Silence>[] = [
+    { key: 'matchers', header: t('Covers'), primary: true, value: s => s.matchers.map(m => m.name + '=' + m.value).join(' '), render: s => <span className="tag-list">{s.matchers.map(m => <Tag key={m.name} name={m.name} value={m.value} />)}</span> },
+    { key: 'comment', header: t('Why') },
+    { key: 'createdBy', header: t('By') },
+    { key: 'endsAt', header: t('Until'), value: s => s.endsAt, render: s => <time dateTime={s.endsAt} title={format.dateTime(s.endsAt)}>{format.relative(s.endsAt)}</time> },
+  ]
+  if (canWrite) {
+    columns.push({
+      key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '120px',
+      render: s => (
+        <button type="button" className="button btn-sm" onClick={() => confirm({
+          title: t('End this silence now?'),
+          consequence: t('The alerts it covers notify people again.'),
+          confirmLabel: t('End silence'),
+          run: async () => {
+            await api.del('/silences/' + encodeURIComponent(s.id))
+            toast(t('Silence ended'))
+            await list.reload()
+          },
+        })}>{t('End')}</button>
+      ),
+    })
+  }
+  return (
+    <>
+      <DataTable
+        label={t('Silences')}
+        rows={list.data?.silences}
+        loading={list.loading}
+        error={list.error && errorText(list.error)}
+        columns={columns}
+        rowKey={s => s.id}
+        empty={<EmptyState icon="timer" title={t('No silences')}>{t('Silence a firing alert from its page while someone works on it.')}</EmptyState>}
+      />
+      {confirmDialog}
+    </>
+  )
+}
+
+export function AlertPage({ id }: { id: string }) {
+  const { t, format } = useI18n()
+  const me = useMe()
+  const canWrite = useCan('alerts:write')
+  const canShare = useCan('accounts:write') && me.features.share_links && me.kind !== 'agent'
+  const d = useResource<Detail>('/alerts/' + encodeURIComponent(id), { interval: 15_000 })
+  const [silencing, setSilencing] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  const [confirm, confirmDialog] = useConfirm()
+
+  if (d.error) {
+    return (
+      <div className="page-stack">
+        <PageHeader title={t('Alerts')} />
+        <EmptyState icon="search" title={d.error.status === 404 ? t('There is no alert {id}.', { id }) : t('The alert could not be read.')}>{errorText(d.error)}</EmptyState>
+      </div>
+    )
+  }
+  if (!d.data) return <SkeletonRows rows={10} />
+  const { alert: a, evidence, timeline } = d.data
+  const firing = a.status === 'firing'
+  const path = '/alerts/' + encodeURIComponent(a.id)
+
+  async function act(fn: () => Promise<unknown>, done: string) {
+    setBusy(true)
+    try {
+      await fn()
+      toast(done)
+      await d.reload()
+    } catch (err) {
+      toast(err instanceof ApiError && err.code === 'incident.changed' ? t('The alert changed meanwhile; read it again.') : errorText(err), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function addNote(e: FormEvent) {
+    e.preventDefault()
+    if (!note.trim()) return
+    await act(() => api.post(path + '/notes', { text: note.trim() }), t('Note added'))
+    setNote('')
+  }
+
+  const menu: MenuItem[] = []
+  if (canShare) {
+    menu.push({
+      label: t('Copy a share link'), icon: 'external-link', onSelect: () => void (async () => {
+        try {
+          const out = await api.post<{ url: string }>('/share-links/alert/' + encodeURIComponent(a.id))
+          await copyText(out.url, t('Share link copied'))
+        } catch (err) { toast(errorText(err), 'danger') }
+      })(),
+    })
+    menu.push({
+      label: t('Revoke share links'), icon: 'x', danger: true, onSelect: () => confirm({
+        title: t('Revoke every share link to this alert?'),
+        consequence: t('Links already given out stop working at once.'),
+        confirmLabel: t('Revoke links'),
+        run: async () => { await api.post('/share-links/alert/' + encodeURIComponent(a.id) + '/revoke'); toast(t('Share links revoked')) },
+      }),
+    })
+  }
+
+  const results = evidence.probes.results
+  return (
+    <div className="page-stack mon-alert">
+      <header className="mon-head">
+        <button type="button" className="icon-button" onClick={() => navigate(href('/alerts'))} aria-label={t('Back to the alerts')}>
+          <Icon name="arrow-left" size="sm" />
+        </button>
+        <div className="mon-head-title">
+          <h1>{a.title}</h1>
+          <div className="mon-head-meta">
+            <span className="mon-pill" data-tone={severityTone(a.severity)}>{t(severityWords[a.severity] ?? a.severity)}</span>
+            <AlertState a={a} />
+            {a.service && (
+              <a href={href('/monitors/' + encodeURIComponent(a.service))} onClick={e => { e.preventDefault(); navigate(href('/monitors/' + encodeURIComponent(a.service!))) }}>{a.service}</a>
+            )}
+            <span className="muted-text">
+              {t('Started {when}', { when: format.dateTime(a.starts_at) })}
+              {a.resolved_at ? ' · ' + t('resolved {when}', { when: format.dateTime(a.resolved_at) }) : ''}
+            </span>
+          </div>
+          {a.description && <p className="muted-text">{a.description}</p>}
+        </div>
+        <div className="mon-head-actions">
+          {canWrite && firing && (
+            <button type="button" className="button" disabled={busy} onClick={() => void act(() => api.post('/probe-now', { alert_id: a.id, ...(a.episode ? { expected_episode: a.episode } : {}), wait: 45 }), t('Every location checked again'))}>
+              <Icon name="refresh-cw" size="xs" /><span>{t('Check again')}</span>
+            </button>
+          )}
+          {canWrite && firing && !a.silence && (
+            <button type="button" className="button" disabled={busy} onClick={() => setSilencing(true)}>
+              <Icon name="timer" size="xs" /><span>{t('Silence')}</span>
+            </button>
+          )}
+          {canWrite && firing && !a.ack && (
+            <button type="button" className="button primary" disabled={busy} onClick={() => void act(() => api.post(path + '/ack', {}), t('Acknowledged'))}>
+              <Icon name="check" size="xs" /><span>{t('Acknowledge')}</span>
+            </button>
+          )}
+          {menu.length > 0 && <Menu items={menu} />}
+        </div>
+      </header>
+
+      {(a.runbook || a.dashboard) && (
+        <p className="mon-links">
+          {a.runbook && <a href={a.runbook} target="_blank" rel="noopener noreferrer"><Icon name="book-open" size="xs" /> {t('Runbook')}</a>}
+          {a.dashboard && <a href={a.dashboard} target="_blank" rel="noopener noreferrer"><Icon name="activity" size="xs" /> {t('Dashboard')}</a>}
+        </p>
+      )}
+
+      <section className="mon-card">
+        <h2 className="mon-section-title">{t('What each location sees')}</h2>
+        {results.length === 0
+          ? (a.service ? <MonitorResults id={a.service} /> : <p className="muted-text">{t('No probe results for this alert.')}</p>)
+          : (
+            <div className="mon-table-wrap">
+              <table className="mon-table">
+                <thead><tr><th>{t('Location')}</th><th>{t('Result')}</th><th>{t('Why')}</th><th>{t('Failing since')}</th><th>{t('Response')}</th></tr></thead>
+                <tbody>
+                  {results.map((r, i) => (
+                    <tr key={i}>
+                      <td><strong>{r.location}</strong>{r.service && <small className="muted-text"> {r.service}</small>}</td>
+                      <td>
+                        <span className="mon-pill" data-tone={r.ok ? 'success' : r.stale ? 'neutral' : 'danger'}>
+                          {r.ok ? t('Passing') : r.stale ? t('No recent result') : t('Failing')}
+                        </span>
+                      </td>
+                      <td>{reasonText(t, r.reason) || '–'}{r.http_status ? <small className="muted-text"> HTTP {r.http_status}</small> : null}</td>
+                      <td>{r.failing_since ? format.dateTime(r.failing_since) : '–'}</td>
+                      <td>{r.duration_seconds !== undefined ? format.number(Math.round(r.duration_seconds * 1000)) + ' ms' : '–'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        {evidence.designated_machines?.length ? (
+          <p className="mon-machines">
+            {t('Machines for this service:')}{' '}
+            {evidence.designated_machines.map(m => (
+              <a key={m.name} href={href('/machines/' + encodeURIComponent(m.name))} onClick={e => { e.preventDefault(); navigate(href('/machines/' + encodeURIComponent(m.name))) }}><Mono>{m.name}</Mono></a>
+            ))}
+          </p>
+        ) : null}
+      </section>
+
+      <div className="mon-two">
+        <section className="mon-card">
+          <h2 className="mon-section-title">{t('Notes')}</h2>
+          {a.notes?.length
+            ? <ul className="mon-notes">{a.notes.map((n, i) => <li key={i}><p className="pre-wrap">{n.text}</p><small className="muted-text">{n.by} · {format.dateTime(n.at)}</small></li>)}</ul>
+            : <p className="muted-text">{t('No notes yet.')}</p>}
+          {canWrite && (
+            <form className="mon-note-form" onSubmit={addNote}>
+              <Field label={t('Add a note')} htmlFor="alert-note" help={t('What you found or did. Begin with public: to show it on the status pages.')}>
+                <textarea id="alert-note" rows={2} maxLength={2000} value={note} onChange={e => setNote(e.target.value)} />
+              </Field>
+              <button type="submit" className="button btn-sm" disabled={busy || !note.trim()}>{t('Add note')}</button>
+            </form>
+          )}
+        </section>
+        <section className="mon-card">
+          <h2 className="mon-section-title">{t('Around it')}</h2>
+          {evidence.related.length === 0 && evidence.changes.length === 0 && evidence.done.sessions.length === 0 && (
+            <p className="muted-text">{t('No related alerts, changes or sessions.')}</p>
+          )}
+          {evidence.related.length > 0 && (
+            <ul className="mon-plain">
+              {evidence.related.map(r => (
+                <li key={r.id}>
+                  <a href={href('/alerts/' + encodeURIComponent(r.id))} onClick={e => { e.preventDefault(); navigate(href('/alerts/' + encodeURIComponent(r.id))) }}>{r.title}</a>
+                  <small className="muted-text"> {r.why}</small>
+                </li>
+              ))}
+            </ul>
+          )}
+          {evidence.changes.length > 0 && (
+            <ul className="mon-plain">
+              {evidence.changes.slice(0, 10).map(c => (
+                <li key={c.id}>
+                  <Icon name="git-commit" size="xs" /> {c.url ? <a href={c.url} target="_blank" rel="noopener noreferrer">{c.summary}</a> : c.summary}
+                  <small className="muted-text"> {c.source} · {format.dateTime(c.time)}</small>
+                </li>
+              ))}
+            </ul>
+          )}
+          {evidence.done.sessions.length > 0 && (
+            <ul className="mon-plain">
+              {evidence.done.sessions.map(s => (
+                <li key={s.id}>
+                  <Icon name="terminal" size="xs" />{' '}
+                  <a href={href('/sessions/' + encodeURIComponent(s.id))} onClick={e => { e.preventDefault(); navigate(href('/sessions/' + encodeURIComponent(s.id))) }}>{s.agent} @ {s.machine}</a>
+                  {s.command && <> <Mono>{s.command}</Mono></>}
+                  <small className="muted-text"> {format.dateTime(s.started)}</small>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      <section className="mon-card">
+        <h2 className="mon-section-title">{t('Timeline')}</h2>
+        <ol className="mon-timeline">
+          {timeline.events.map((e, i) => (
+            <li key={i} data-kind={e.kind}>
+              <time dateTime={e.at}>{format.dateTime(e.at)}</time>
+              <span>
+                <strong>{e.kind}</strong>
+                {e.by && <span className="muted-text"> · {e.by}</span>}
+                {e.via && <span className="muted-text"> ({e.via})</span>}
+                {e.text && <span className="mon-timeline-text"> {e.text}</span>}
+                {e.machine && <span className="muted-text"> · {e.machine}</span>}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {d.data.silences.length > 0 && (
+        <section className="mon-card">
+          <h2 className="mon-section-title">{t('Silences')}</h2>
+          <ul className="mon-plain">
+            {d.data.silences.map(s => (
+              <li key={s.id}>
+                {s.comment} <small className="muted-text">{s.createdBy} · {t('until {when}', { when: format.dateTime(s.endsAt) })}</small>
+                {canWrite && s.status.state === 'active' && (
+                  <button type="button" className="button btn-sm" onClick={() => void act(() => api.del('/silences/' + encodeURIComponent(s.id)), t('Silence ended'))}>{t('End')}</button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {d.data.outcomes.length > 0 && (
+        <section className="mon-card">
+          <h2 className="mon-section-title">{t('Earlier incidents')}</h2>
+          <ul className="mon-plain">
+            {d.data.outcomes.map(o => (
+              <li key={o.id}>{format.dateTime(o.started_at)} – {format.dateTime(o.resolved_at)}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {silencing && <SilenceModal id={a.id} onClose={() => setSilencing(false)} onDone={() => { setSilencing(false); void d.reload() }} />}
+      {confirmDialog}
+    </div>
+  )
+}
+
+// MonitorResults shows the alert's monitor's latest result from each location, when the metrics store
+// holds none for the alert.
+function MonitorResults({ id }: { id: string }) {
+  const { t } = useI18n()
+  const { locations } = useLocations()
+  const m = useResource<{ location_results: LocationResult[] }>('/monitors/' + encodeURIComponent(id), { interval: 15_000, query: { beats: 0 } })
+  if (m.error || (m.data && m.data.location_results.length === 0)) return <p className="muted-text">{t('No probe results for this alert.')}</p>
+  if (!m.data) return <SkeletonRows rows={3} />
+  return <LocationTable rows={m.data.location_results} locations={locations} />
+}
+
+function SilenceModal({ id, onClose, onDone }: { id: string; onClose: () => void; onDone: () => void }) {
+  const { t } = useI18n()
+  const [duration, setDuration] = useState('1h')
+  const [comment, setComment] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setProblem('')
+    try {
+      await api.post('/alerts/' + encodeURIComponent(id) + '/silence', { duration, comment })
+      toast(t('Alert silenced'))
+      onDone()
+    } catch (err) {
+      setProblem(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal open title={t('Silence this alert')} onClose={onClose} footer={(
+      <>
+        <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+        <button type="submit" form="silence-form" className="button primary" disabled={busy || !comment.trim()}>{t('Silence')}</button>
+      </>
+    )}>
+      <form id="silence-form" className="ws-form" onSubmit={save}>
+        <Field label={t('For')} htmlFor="silence-for">
+          <select id="silence-for" value={duration} onChange={e => setDuration(e.target.value)}>
+            {['30m', '1h', '2h', '4h', '8h', '24h'].map(x => <option key={x} value={x}>{x}</option>)}
+          </select>
+        </Field>
+        <Field label={t('Why')} htmlFor="silence-why" help={t('It also acknowledges the alert. People are not notified until it ends.')}>
+          <input id="silence-why" required value={comment} onChange={e => setComment(e.target.value)} />
+        </Field>
+        {problem && <p className="operation-error" role="alert">{problem}</p>}
+      </form>
+    </Modal>
+  )
+}

@@ -267,19 +267,6 @@ func Register(m *metrics.Metrics, cat func() *Catalog) {
 		}
 		return out
 	})
-	// A heartbeat that names its machine has it as a label too. The rules aggregate by (heartbeat,
-	// severity), so the label changes no alert; it is there for a rule or a dashboard that wants it.
-	m.Register("beacon_heartbeat_max_age_seconds", "How old a heartbeat may get before it alerts", "gauge", func() []metrics.Sample {
-		var out []metrics.Sample
-		for _, h := range cat().Heartbeats {
-			kv := []string{"heartbeat", h.Name, "severity", h.Severity}
-			if h.Machine != "" {
-				kv = append(kv, "machine", h.Machine)
-			}
-			out = append(out, metrics.Sample{Labels: metrics.Labels(kv...), Value: h.MaxAge.D().Seconds()})
-		}
-		return out
-	})
 	m.Register("beacon_resource_expiry_timestamp_seconds", "When a server, domain, certificate or token expires", "gauge", func() []metrics.Sample {
 		var out []metrics.Sample
 		for _, r := range cat().Resources {

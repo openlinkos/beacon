@@ -435,8 +435,6 @@ func (e *env) consolePages() map[string][]string {
 		"/console/config/history/1":        {"location edge-1", "Europe - Frankfurt", `data-op="add"`},
 		"/console/hooks":                   {"oncall", "hooks.example.com", "202", "Delivered"},
 		"/console/changes":                 {"relay 1.2.3 &lt;script&gt;", "flux", "deploy"},
-		"/console/monitors":                {"No monitored services yet", "Heartbeats", "Resources"},
-		"/console/status-pages":            {"No status pages"},
 		"/console/silences":                {"Maintenance windows", "No maintenance is planned.", "Nothing is silenced."},
 	}
 }
@@ -611,7 +609,7 @@ func TestOverviewMonitorActionMatchesConfigurationScope(t *testing.T) {
 		{name: "operator", scopes: []string{"status:read", "config:write"}, canAdd: true},
 	} {
 		page := e.signedIn(tc.name, tc.scopes...).get("/console")
-		if page.code != http.StatusOK || strings.Contains(page.body, `href="/console/monitors/add/"`) != tc.canAdd {
+		if page.code != http.StatusOK || strings.Contains(page.body, `href="/workspace/monitors/new"`) != tc.canAdd {
 			t.Errorf("%s: overview status %d, want monitor action visible: %t", tc.name, page.code, tc.canAdd)
 		}
 		if strings.Contains(page.body, `class="ol-btn ol-btn-primary" href=""`) {
