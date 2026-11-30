@@ -174,13 +174,91 @@ func verbs(f string) (map[int]byte, error) {
 	return out, nil
 }
 
+// The console's own text (frontend/src): English passed as a literal to t(), t('Add group') or
+// t('Delete {name}?', {name}), or marked in data with msg('Groups'), looked up in this catalogue (GET
+// /api/v1/i18n; frontend/src/lib/i18n.tsx). Placeholders are {name}, not Go's verbs, and the translation
+// has the same ones. The text is a quoted literal or a template literal without interpolation, so that
+// this test can read it; comment lines are skipped, and a literal that is a key of the older pages'
+// label map (internal/web/workspace_i18n.go) is not text, and is left to that map.
+var (
+	frontendCall = regexp.MustCompile("(?:^|[^A-Za-z0-9_$])(?:t|msg)\\(\\s*(?:'((?:[^'\\\\\\n]|\\\\.)*)'|\"((?:[^\"\\\\\\n]|\\\\.)*)\"|`([^`\\\\]*)`)")
+	legacyLabel  = regexp.MustCompile(`"([A-Za-z0-9]+)":\s+s\.`)
+	placeholder  = regexp.MustCompile(`\{([A-Za-z0-9_]+)\}`)
+	jsEscape     = strings.NewReplacer(`\'`, "'", `\"`, `"`, "\\`", "`", `\\`, `\`, `\n`, "\n")
+)
+
+// frontendTexts collects the text the console passes to t(), with the place each one is used.
+func frontendTexts(t *testing.T) map[string][]string {
+	t.Helper()
+	legacy := map[string]bool{}
+	if b, err := os.ReadFile(filepath.Join(repoRoot, "internal/web/workspace_i18n.go")); err == nil {
+		for _, m := range legacyLabel.FindAllStringSubmatch(string(b), -1) {
+			legacy[m[1]] = true
+		}
+	}
+	found := map[string][]string{}
+	src := filepath.Join(repoRoot, "frontend", "src")
+	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".ts") && !strings.HasSuffix(path, ".tsx") {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			if l := strings.TrimSpace(line); strings.HasPrefix(l, "//") || strings.HasPrefix(l, "*") || strings.HasPrefix(l, "/*") {
+				continue // a comment: examples are not text
+			}
+			for _, m := range frontendCall.FindAllStringSubmatch(line, -1) {
+				text := jsEscape.Replace(m[1] + m[2])
+				if m[3] != "" {
+					text = m[3]
+				}
+				if text == "" || legacy[text] || strings.Contains(text, "${") {
+					continue
+				}
+				found[text] = append(found[text], fmt.Sprintf("%s:%d", filepath.ToSlash(path), i+1))
+			}
+		}
+		return nil
+	})
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return found
+}
+
+func placeholders(s string) string {
+	var out []string
+	for _, m := range placeholder.FindAllStringSubmatch(s, -1) {
+		out = append(out, m[1])
+	}
+	slices.Sort(out)
+	return strings.Join(slices.Compact(out), ",")
+}
+
 func TestCatalogue(t *testing.T) {
-	used := formats(t)
+	inGo := formats(t)
+	inConsole := frontendTexts(t)
+	used := map[string][]string{}
+	for f, places := range inGo {
+		used[f] = places
+	}
+	for f, places := range inConsole {
+		used[f] = append(used[f], places...)
+	}
 	var missing []string
 	for f, places := range used {
 		tr, ok := zh[f]
 		if !ok {
 			missing = append(missing, fmt.Sprintf("%q (%s)", f, places[0]))
+			continue
+		}
+		if _, ok := inConsole[f]; ok && placeholders(f) != placeholders(tr) {
+			t.Errorf("%q: the translation has other placeholders: {%s}, want {%s}", f, placeholders(tr), placeholders(f))
+		}
+		if _, ok := inGo[f]; !ok {
 			continue
 		}
 		ve, err1 := verbs(f)

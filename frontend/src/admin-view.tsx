@@ -353,7 +353,7 @@ type RuntimeSettings = {
   links: { grafana_service: string; runbook: string }
   pages: { link_ttl: string }
   branding: { title: string; powered_by?: boolean }
-  credentials: { allowed_hosts: string[] }
+  credentials: { allowed_hosts: string[]; exposed_password_check?: boolean }
   oauth: { client_id_documents?: boolean }
   feishu: {
     domain: string
@@ -1057,7 +1057,7 @@ export function SettingsView({
             <SettingsCard>
               <div className="ws-form">
                 {listField('proxies', t('trustedProxies'), d.trusted_proxies, v => setDraft({ ...d, trusted_proxies: v }), '10.0.0.0/8', { hint: t('trustedProxiesHelp') })}
-                {listField('allowed-hosts', t('allowedHosts'), d.credentials.allowed_hosts, v => setDraft({ ...d, credentials: { allowed_hosts: v } }), 'api.example.com', { rows: 2, hint: t('allowedHostsHelp') })}
+                {listField('allowed-hosts', t('allowedHosts'), d.credentials.allowed_hosts, v => setDraft({ ...d, credentials: { ...d.credentials, allowed_hosts: v } }), 'api.example.com', { rows: 2, hint: t('allowedHostsHelp') })}
                 <div className="field">
                   <label className="choice">
                     <input

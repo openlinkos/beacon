@@ -39,10 +39,10 @@ import (
 	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/oauth"
-	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/status"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vault"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
 
@@ -87,13 +87,13 @@ type Server struct {
 	Log      *slog.Logger
 	Now      func() time.Time
 
-	Store                 *store.Store
-	Config                *configdb.Service
-	Settings              *config.Manager
-	Credentials           *secrets.Service
-	CredentialsConfigured bool
-	Hooks                 []config.Agent
-	Reporting             func() map[string]time.Time
+	Store           *store.Store
+	Config          *configdb.Service
+	Settings        *config.Manager
+	Vault           *vault.Service // its console page calls the REST API; this says whether it is on
+	VaultConfigured bool
+	Hooks           []config.Agent
+	Reporting       func() map[string]time.Time
 	// MonitorStatus is every monitor's state, for the overview (nil: none known).
 	MonitorStatus    func() []MonitorStatus
 	Version          string

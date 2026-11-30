@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import type { FeedItem, Label, ListMeta, NavItem, Tone } from './api'
-import { request } from './api'
+import type { FeedItem, Label, ListMeta, Tone } from './api'
 import { Icon } from './icons'
-import { Link, navigate, workspaceHref } from './navigation'
-import { setTheme } from './theme'
+import { Link, navigate } from './navigation'
+import { useConfirm as useConfirmDialog } from './ui/Modal'
+import type { ConfirmRequest } from './ui/Modal'
 
 export function Signal({ children, tone = '', pulse = false }: { children: ReactNode; tone?: Tone; pulse?: boolean }) {
   return (
@@ -189,42 +189,8 @@ export function Tabs({ tabs, active, onChange, ariaLabel }: {
   )
 }
 
-export function Modal({ open, title, onClose, wide = false, children }: {
-  open: boolean
-  title: string
-  onClose: () => void
-  wide?: boolean
-  children: ReactNode
-}) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    if (open) {
-      if (!el.open) el.showModal()
-    } else if (el.open) {
-      el.close()
-    }
-  }, [open])
-
-  if (!open) return null
-  return (
-    <dialog
-      ref={ref}
-      className={`ws-modal${wide ? ' ws-modal-wide' : ''}`}
-      onClose={onClose}
-      onClick={e => { if (e.target === ref.current) onClose() }}
-    >
-      <div className="ws-modal-head">
-        <h2>{title}</h2>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="×">
-          <Icon name="x" size="sm" />
-        </button>
-      </div>
-      <div className="ws-modal-body">{children}</div>
-    </dialog>
-  )
-}
+// Modal is the console's one modal dialog (ui/Modal.tsx).
+export { Modal } from './ui/Modal'
 
 export function CopyBlock({ code, title, label, copyLabel = 'Copy', copiedLabel = 'Copied' }: {
   code: string; title?: string; label?: string; copyLabel?: string; copiedLabel?: string
@@ -286,202 +252,11 @@ export function PagerBar({ list, t }: { list?: ListMeta; t: Label }) {
   )
 }
 
-type JumpThing = { kind: string; name: string; sub?: string; href: string }
-
-type JumpEntry = {
-  id: string
-  label: string
-  group: string
-  icon: string
-  count?: string
-  action: () => void
-}
-
-export function CommandPalette({ open, onClose, navigation, homeHref, docsHref, openApiHref, t }: {
-  open: boolean
-  onClose: () => void
-  navigation: { Label: string; Items: NavItem[] }[]
-  homeHref: string
-  docsHref: string
-  openApiHref: string
-  t: Label
-}) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const input = useRef<HTMLInputElement>(null)
-  const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState(0)
-  const [things, setThings] = useState<JumpThing[]>([])
-
-  useEffect(() => {
-    const el = dialog.current
-    if (!el) return
-    if (open) {
-      setQuery('')
-      setSelected(0)
-      if (!el.open) el.showModal()
-      window.setTimeout(() => input.current?.focus(), 20)
-      // The machines, agents, monitors and status pages it finds by name, read afresh each time it opens.
-      request<{ items: JumpThing[] }>('/jump').then(res => setThings(res.items || []), () => undefined)
-    } else if (el.open) {
-      el.close()
-    }
-  }, [open])
-
-  const entries: JumpEntry[] = []
-  for (const group of navigation) {
-    for (const item of group.Items) {
-      entries.push({
-        id: item.Key,
-        label: item.Label,
-        group: group.Label || t('overview'),
-        icon: item.Icon || 'chevron-right',
-        count: item.Count,
-        action: () => navigate(workspaceHref(item.Href)),
-      })
-    }
-  }
-  entries.push(
-    { id: 'my-account', label: t('myAccount'), group: 'Beacon', icon: 'user', action: () => navigate('/workspace/account') },
-    { id: 'theme-light', label: `${t('theme')}: ${t('themeLight')}`, group: t('theme'), icon: 'sun', action: () => setTheme('light') },
-    { id: 'theme-dark', label: `${t('theme')}: ${t('themeDark')}`, group: t('theme'), icon: 'moon', action: () => setTheme('dark') },
-    { id: 'theme-system', label: `${t('theme')}: ${t('themeSystem')}`, group: t('theme'), icon: 'monitor', action: () => setTheme('system') },
-    { id: 'openapi', label: t('openApiSpec'), group: t('api'), icon: 'external-link', action: () => window.open(openApiHref, '_blank', 'noopener') },
-    { id: 'home', label: t('publicHome'), group: 'Beacon', icon: 'home', action: () => location.assign(homeHref) },
-    { id: 'docs', label: t('docs'), group: 'Beacon', icon: 'book-open', action: () => window.open(docsHref, '_blank', 'noopener') },
-  )
-
-  const q = query.trim().toLowerCase()
-  const kinds: Record<string, { group: string; icon: string }> = {
-    machine: { group: t('machines'), icon: 'server' },
-    agent: { group: t('agents'), icon: 'bot' },
-    monitor: { group: t('monitors'), icon: 'activity' },
-    statusPage: { group: t('statusPages'), icon: 'globe' },
-  }
-  const found: JumpEntry[] = q
-    ? things
-      .filter(it => it.name.toLowerCase().includes(q) || (it.sub || '').toLowerCase().includes(q))
-      .map(it => ({
-        id: `${it.kind}:${it.href}`,
-        label: it.sub && it.kind !== 'agent' ? `${it.name} · ${it.sub}` : it.name,
-        group: kinds[it.kind]?.group || it.kind,
-        icon: kinds[it.kind]?.icon || 'chevron-right',
-        action: () => navigate(it.href),
-      }))
-    : []
-  const filtered = q
-    ? [...entries.filter(e => e.label.toLowerCase().includes(q) || e.group.toLowerCase().includes(q) || e.id.toLowerCase().includes(q)), ...found]
-    : entries
-
-  const activeIndex = Math.min(selected, Math.max(0, filtered.length - 1))
-
-  function run(entry: JumpEntry) {
-    onClose()
-    entry.action()
-  }
-
-  return (
-    <dialog
-      ref={dialog}
-      className="palette"
-      aria-label={t('quickJump')}
-      onClose={onClose}
-      onClick={e => { if (e.target === dialog.current) onClose() }}
-    >
-      <div className="palette-head">
-        <Icon name="search" size="sm" />
-        <input
-          ref={input}
-          type="text"
-          value={query}
-          onChange={e => { setQuery(e.target.value); setSelected(0) }}
-          onKeyDown={e => {
-            if (e.key === 'ArrowDown') {
-              e.preventDefault()
-              setSelected(i => Math.min(filtered.length - 1, i + 1))
-            } else if (e.key === 'ArrowUp') {
-              e.preventDefault()
-              setSelected(i => Math.max(0, i - 1))
-            } else if (e.key === 'Enter' && filtered[activeIndex]) {
-              e.preventDefault()
-              run(filtered[activeIndex])
-            }
-          }}
-          placeholder={t('jumpPlaceholder')}
-          aria-label={t('quickJump')}
-        />
-        <kbd>ESC</kbd>
-      </div>
-      <div className="palette-list" role="listbox">
-        {filtered.length ? filtered.map((entry, idx) => (
-          <button
-            key={entry.id}
-            type="button"
-            role="option"
-            aria-selected={idx === activeIndex}
-            className={`palette-item${idx === activeIndex ? ' is-active' : ''}`}
-            onMouseEnter={() => setSelected(idx)}
-            onClick={() => run(entry)}
-          >
-            <Icon name={entry.icon} size="sm" />
-            <span className="palette-label">{entry.label}</span>
-            <span className="palette-group">{entry.group}</span>
-            {entry.count && <span className="nav-count">{entry.count}</span>}
-          </button>
-        )) : <p className="palette-empty">{t('noJumpResults')}</p>}
-      </div>
-    </dialog>
-  )
-}
-
-// Confirm asks before an action that cannot be undone or that others feel at once: it names the action,
-// says what happens, and runs it only on the confirming button. Every destructive or irreversible action
-// in the console goes through it, so they all ask the same way.
-export type ConfirmRequest = {
-  title: string
-  consequence: string
-  confirmLabel: string
-  danger?: boolean
-  run: () => Promise<void> | void
-}
+// useConfirm is ui/Modal's confirm dialog for the older pages, which name their labels by key.
+export type { ConfirmRequest } from './ui/Modal'
 
 export function useConfirm(t: Label): [(request: ConfirmRequest) => void, ReactNode] {
-  const [request, setRequest] = useState<ConfirmRequest | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const close = () => { if (!busy) { setRequest(null); setError('') } }
-  const dialog = (
-    <Modal open={request !== null} title={request?.title ?? ''} onClose={close}>
-      {request && (
-        <div className="confirm-body">
-          <p className="confirm-consequence">{request.consequence}</p>
-          {error && <p className="operation-error" role="alert">{error}</p>}
-          <div className="modal-actions">
-            <button type="button" className="button" onClick={close} disabled={busy}>{t('cancel')}</button>
-            <button
-              type="button"
-              className={request.danger === false ? 'button primary' : 'button danger'}
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true)
-                setError('')
-                try {
-                  await request.run()
-                  setRequest(null)
-                } catch (err) {
-                  setError(err instanceof Error ? err.message : String(err))
-                } finally {
-                  setBusy(false)
-                }
-              }}
-            >
-              {request.confirmLabel}
-            </button>
-          </div>
-        </div>
-      )}
-    </Modal>
-  )
-  return [setRequest, dialog]
+  return useConfirmDialog(t('cancel'))
 }
 
 // DurationInput edits a Go duration ("720h", "30m", "0s") as a number and a unit, and gives back the

@@ -67,7 +67,7 @@ func (s *Server) registerWorkspaceAPI(at func(method, path string, h http.Handle
 	at("POST", root+"/ssh-keys", s.workspace("", (*Server).workspaceAddSSHKey))
 	at("DELETE", root+"/ssh-keys", s.workspace("", (*Server).workspaceRemoveSSHKey))
 
-	// People, agents, tokens, one's own account and credentials
+	// People, agents, tokens and one's own account
 	at("GET", root+"/members", s.workspace("", (*Server).workspaceMembers))
 	at("GET", root+"/members/{name}", s.workspace("", (*Server).workspaceMember))
 	at("GET", root+"/account", s.workspace("", (*Server).workspaceAccount))
@@ -89,14 +89,6 @@ func (s *Server) registerWorkspaceAPI(at func(method, path string, h http.Handle
 	at("POST", root+"/enrolments", s.workspace("machines:write", (*Server).workspaceEnrollNode))
 	at("POST", root+"/tokens/{name}/claim", s.workspace("accounts:write", (*Server).workspaceClaimToken))
 	at("DELETE", root+"/tokens/{name}", s.workspace("machines:write", (*Server).workspaceRevokeToken))
-	at("GET", root+"/credentials", s.workspace("accounts:write", (*Server).workspaceCredentials))
-	at("POST", root+"/credentials", s.workspace("accounts:write", (*Server).workspaceCreateCredential))
-	at("PATCH", root+"/credentials/{id}", s.workspace("accounts:write", (*Server).workspaceUpdateCredential))
-	at("DELETE", root+"/credentials/{id}", s.workspace("accounts:write", (*Server).workspaceDeleteCredential))
-	at("POST", root+"/credentials/{id}/reveal", s.workspace("accounts:write", (*Server).workspaceRevealCredential))
-	at("POST", root+"/credentials/{id}/test", s.workspace("accounts:write", (*Server).workspaceTestCredential))
-	at("POST", root+"/credentials/{id}/grants", s.workspace("accounts:write", (*Server).workspaceGrantCredential))
-	at("DELETE", root+"/credentials/{id}/grants/{agent}", s.workspace("accounts:write", (*Server).workspaceRevokeCredential))
 
 	// Audit, Change Events, Config Versions & System Settings
 	at("GET", root+"/audit", s.workspace("status:read", (*Server).workspaceAudit))
@@ -192,9 +184,6 @@ func (s *Server) workspaceNav(v *viewer) []navGroup {
 		{Key: "members", Label: s.t("People"), Href: "/workspace/members", Icon: "users"},
 		{Key: "agents", Label: s.t("Agents"), Href: "/workspace/agents", Icon: "bot"},
 		{Key: "tokens", Label: s.t("Tokens"), Href: "/workspace/tokens", Icon: "key-round"},
-	}
-	if (s.Credentials != nil || s.CredentialsConfigured) && v.owner() && v.person() {
-		access = append(access, navItem{Key: "credentials", Label: s.t("Credentials"), Href: "/workspace/credentials", Icon: "shield"})
 	}
 	connect := []navItem{
 		{Key: "mcp", Label: s.t("MCP"), Href: "/workspace/mcp", Icon: "plug"},
@@ -349,17 +338,17 @@ func (s *Server) workspaceJump(w http.ResponseWriter, _ *http.Request, v *viewer
 func (s *Server) workspaceFeatures(r *http.Request) api.Features {
 	baseURL := s.publicBaseURL(r)
 	return api.Features{
-		SSH:             s.SSH != nil,
-		SSHPaused:       s.SSH != nil && s.SSH.Paused(),
-		Config:          s.Config != nil,
-		Settings:        s.Settings != nil,
-		Status:          s.Status != nil,
-		ProbeNow:        s.Bridge != nil && s.Bridge.CanProbeNow(),
-		TeamCredentials: s.Credentials != nil || s.CredentialsConfigured,
-		ShareLinks:      s.Bridge != nil && s.Bridge.AlertPage("probe") != "",
-		MCPEndpoint:     baseURL + "/mcp",
-		OpenAPIURL:      baseURL + "/api/v1/openapi.yaml",
-		DocsURL:         docsURL(s.Lang),
+		SSH:         s.SSH != nil,
+		SSHPaused:   s.SSH != nil && s.SSH.Paused(),
+		Config:      s.Config != nil,
+		Settings:    s.Settings != nil,
+		Status:      s.Status != nil,
+		ProbeNow:    s.Bridge != nil && s.Bridge.CanProbeNow(),
+		Vault:       s.Vault != nil || s.VaultConfigured,
+		ShareLinks:  s.Bridge != nil && s.Bridge.AlertPage("probe") != "",
+		MCPEndpoint: baseURL + "/mcp",
+		OpenAPIURL:  baseURL + "/api/v1/openapi.yaml",
+		DocsURL:     docsURL(s.Lang),
 	}
 }
 

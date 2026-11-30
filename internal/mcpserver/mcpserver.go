@@ -55,8 +55,8 @@ Domains:
    whoami reports your actor identity, preset, scopes and machine bounds; renew_token rotates static
    tokens (at most once a day). Signed in with OAuth, your client refreshes access automatically.
 6. Governance (list_audit, get_settings, update_settings, rotate_rules_token, create_share_link,
-   revoke_share_links, list_team_credentials, use_team_credential, read_team_credential):
-   Inspect recorded writes, manage runtime system settings, issue revocable share links and invoke or read delegated credentials.
+   revoke_share_links, list_secrets, use_secret, read_secret):
+   Inspect recorded writes, manage runtime system settings, issue revocable share links, and use vault secrets without seeing them (or read them under a read grant).
 
 Resources: beacon://capabilities, beacon://machines and the template beacon://sessions/{id}.
 
@@ -337,8 +337,8 @@ func New(b *bridge.Bridge, g SSH, opts ...Option) *mcp.Server {
 	if o.settings != nil {
 		addSettingsTools(s, b, o.settings)
 	}
-	if o.credentials != nil || o.credentialsConfigured {
-		addCredentialTools(s, o.credentials)
+	if o.vault != nil || o.vaultConfigured {
+		addVaultTools(s, o.vault)
 	}
 	addResources(s, b, g, o)
 	return s
