@@ -240,7 +240,7 @@ func (e *Evaluator) Stats(m Monitor) Stats {
 	out := Stats{UptimeSource: "beacon"}
 	locs := e.locations()
 	for id := range locs {
-		if m.checkedFrom(id, locs) {
+		if m.CheckedFrom(id, locs) {
 			out.ExpectedLocations++
 		}
 	}
@@ -284,7 +284,7 @@ func (e *Evaluator) Stats(m Monitor) Stats {
 		}
 	}
 	for id, l := range s.Locations {
-		if now.Sub(l.At) <= m.staleAfter() && (id == "" || m.checkedFrom(id, locs)) {
+		if now.Sub(l.At) <= m.staleAfter() && (id == "" || m.CheckedFrom(id, locs)) {
 			out.ReportingLocations++
 		}
 	}

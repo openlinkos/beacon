@@ -24,6 +24,11 @@ func (s *Server) probeNow(w http.ResponseWriter, r *http.Request, who bridge.Act
 	}
 	out, err := s.Bridge.ProbeNow(r.Context(), who, bridge.ProbeNowInput{AlertID: in.AlertID, Episode: in.ExpectedEpisode,
 		Target: in.Target, Module: in.Module, Service: in.Service, Wait: in.Wait})
+	s.probeAnswer(w, out, err)
+}
+
+// probeAnswer answers a probe on demand.
+func (s *Server) probeAnswer(w http.ResponseWriter, out bridge.ProbeNow, err error) {
 	switch {
 	case errors.Is(err, bridge.ErrEpisodeChanged):
 		writeError(w, http.StatusConflict, "incident.changed", "the alert incident changed. Read its current evidence before retrying")

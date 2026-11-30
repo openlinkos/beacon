@@ -204,7 +204,7 @@ func (e *Evaluator) Observe(results []Result) {
 			e.observePush(m, s, r, now)
 			continue
 		}
-		if r.Location == "" || !m.checkedFrom(r.Location, locs) {
+		if r.Location == "" || !m.CheckedFrom(r.Location, locs) {
 			continue
 		}
 		l := s.Locations[r.Location]
@@ -257,8 +257,8 @@ func (m *Monitor) judge(ok bool, reason string) (bool, string) {
 	return ok, reason
 }
 
-// checkedFrom reports whether the location checks the monitor and is expected to report.
-func (m *Monitor) checkedFrom(loc string, locs map[string]string) bool {
+// CheckedFrom reports whether the location (id to region in locs) checks the monitor and is expected to report.
+func (m *Monitor) CheckedFrom(loc string, locs map[string]string) bool {
 	region, ok := locs[loc]
 	if !ok {
 		return false
@@ -361,7 +361,7 @@ func (e *Evaluator) judgeState(m Monitor, s *state, at time.Time, locs map[strin
 	reporting, failing, retrying := 0, []string{}, false
 	reasons := map[string]int{}
 	for id, l := range s.Locations {
-		if locs != nil && !m.checkedFrom(id, locs) || at.Sub(l.At) > m.staleAfter() {
+		if locs != nil && !m.CheckedFrom(id, locs) || at.Sub(l.At) > m.staleAfter() {
 			continue
 		}
 		reporting++

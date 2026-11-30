@@ -17,6 +17,7 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/configdb"
+	"github.com/openlinkos/beacon/internal/monitors"
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/status"
@@ -39,7 +40,8 @@ type Server struct {
 	Log                   *slog.Logger
 	Config                *configdb.Service
 	Settings              *config.Manager
-	Status                *status.Service // the public status pages (status.go); nil: none
+	Status                *status.Service   // the public status pages (status.go); nil: none
+	Monitors              *monitors.Service // the monitors (monitors.go); nil: none
 	Credentials           *secrets.Service
 	CredentialsConfigured bool // configured but temporarily unavailable when Credentials is nil
 }
@@ -52,6 +54,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	})
 	s.registerCapabilities(mux)
 	s.registerConfig(mux)
+	s.registerMonitors(mux)
 	s.registerSettings(mux)
 	s.registerCredentials(mux)
 	mux.Handle("GET /api/v1/bridge", s.with("status:read", s.bridgeSummary))
