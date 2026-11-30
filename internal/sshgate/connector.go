@@ -542,6 +542,7 @@ func (g *Gate) addConnector(ctx context.Context, who Actor, in MachineInput) (Ad
 	}
 	m := store.Machine{Name: in.Name, Address: store.ConnectorAddress, User: in.User, Critical: in.Critical,
 		Note: strings.TrimSpace(in.Note), Added: g.now().UTC(), AddedBy: who.Name}
+	in.assets(&m)
 	if in.ConnectorKey != "" {
 		key, fp, err := g.parseConnectorKey(in.Name, in.ConnectorKey)
 		if err != nil {
@@ -637,11 +638,12 @@ func (g *Gate) SetConnector(ctx context.Context, who Actor, name, key string) (M
 	return g.view(m, t), nil
 }
 
-// TrustOneAccount is the shell line that has the machine's sshd trust Beacon's certificate authority for
-// the one account Beacon signs in as, and for no other (root included), appending (>>) or writing (>)
-// sshd's drop-in file. A change of the account in Beacon then takes this line run again on the machine.
-func TrustOneAccount(user, redirect string) string {
-	return fmt.Sprintf("printf 'Match User %s\\n  TrustedUserCAKeys /etc/ssh/beacon_ca.pub\\nMatch all\\n' %s /etc/ssh/sshd_config.d/beacon.conf\n", user, redirect)
+// TrustAccounts is the shell line that has the machine's sshd trust Beacon's certificate authority for
+// the accounts Beacon signs in as, and for no other (root included unless listed), appending (>>) or
+// writing (>) sshd's drop-in file. A change of the accounts in Beacon then takes this line run again on
+// the machine.
+func TrustAccounts(users []string, redirect string) string {
+	return fmt.Sprintf("printf 'Match User %s\\n  TrustedUserCAKeys /etc/ssh/beacon_ca.pub\\nMatch all\\n' %s /etc/ssh/sshd_config.d/beacon.conf\n", strings.Join(users, ","), redirect)
 }
 
 // ConnectorSetup is what a machine behind NAT needs on its side, as machine add prints it.
@@ -686,8 +688,10 @@ func (g *Gate) connectorSetup(m store.Machine) *ConnectorSetup {
 	sb.WriteString(note)
 	fmt.Fprintf(&sb, "echo '%s' > /etc/ssh/beacon_ca.pub\n", g.CAPublicKey())
 	sb.WriteString("echo 'PerSourcePenaltyExemptList 127.0.0.1,::1' > /etc/ssh/sshd_config.d/beacon.conf\n")
-	sb.WriteString(TrustOneAccount(m.User, ">>"))
-	fmt.Fprintf(&sb, "id %s >/dev/null 2>&1 || useradd -m -s /bin/bash -p '*' %s\n", m.User, m.User)
+	sb.WriteString(TrustAccounts(m.AccountNames(), ">>"))
+	for _, a := range m.AccountNames() {
+		fmt.Fprintf(&sb, "id %s >/dev/null 2>&1 || useradd -m -s /bin/bash -p '*' %s\n", a, a)
+	}
 	sb.WriteString("systemctl reload ssh\n")
 	fmt.Fprintf(&sb, "echo '%s' > %s\n", kh, connectorHostsPath)
 	fmt.Fprintf(&sb, "id %s >/dev/null 2>&1 || useradd -r -M -s /usr/sbin/nologin %s\n", connectorUser, connectorUser)

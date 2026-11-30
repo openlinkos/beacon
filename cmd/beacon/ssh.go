@@ -163,7 +163,7 @@ func machine(args []string, stdout, stderr io.Writer) int {
 			"  %s"+
 			"  id %s >/dev/null 2>&1 || useradd -m -s /bin/bash -p '*' %s\n"+
 			"  systemctl reload ssh\n(see docs/guide/machines.md for sudo and for PerSourcePenaltyExemptList)\n",
-			a.Machine.User, a.TrustedUserCAKey, sshgate.TrustOneAccount(a.Machine.User, ">"), a.Machine.User, a.Machine.User)
+			a.Machine.User, a.TrustedUserCAKey, sshgate.TrustAccounts(store.Machine{User: a.Machine.User, Accounts: a.Machine.Accounts}.AccountNames(), ">"), a.Machine.User, a.Machine.User)
 		return 0
 	case "connector":
 		fs := flag.NewFlagSet("machine connector", flag.ContinueOnError)

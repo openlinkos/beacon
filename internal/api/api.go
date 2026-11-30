@@ -72,29 +72,11 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/v1/silences/{id}", s.with("alerts:write", s.expireSilence))
 	mux.Handle("GET /api/v1/audit", s.withPrincipal("status:read", s.audit))
 
-	mux.Handle("GET /api/v1/ssh", s.with("status:read|machines:ssh", s.sshState))
-	mux.Handle("POST /api/v1/ssh/pause", s.with("machines:write", s.sshPause(true)))
-	mux.Handle("POST /api/v1/ssh/resume", s.with("machines:write", s.sshPause(false)))
-	mux.Handle("GET /api/v1/machines", s.with("status:read|machines:ssh", s.listMachines))
-	mux.Handle("POST /api/v1/machines", s.with("machines:write", s.addMachine))
-	mux.Handle("PATCH /api/v1/machines/{name}", s.with("machines:write", s.updateMachine))
-	mux.Handle("GET /api/v1/machines/{name}/history", s.with("status:read|machines:ssh", s.machineHistory))
-	mux.Handle("POST /api/v1/machines/{name}/restore", s.with("machines:write", s.restoreMachine))
-	mux.Handle("DELETE /api/v1/machines/{name}", s.with("machines:write", s.removeMachine))
-	mux.Handle("POST /api/v1/machines/{name}/run", s.with("machines:ssh", s.runCommand))
-	mux.Handle("POST /api/v1/machines/{name}/check", s.with("machines:ssh", s.checkMachineSSH))
-	mux.Handle("POST /api/v1/machines/{name}/search", s.with("machines:ssh", s.searchFiles))
-	mux.Handle("GET /api/v1/machines/{name}/file", s.with("machines:ssh", s.readFile))
-	mux.Handle("PUT /api/v1/machines/{name}/file", s.with("machines:ssh", s.writeFile))
-	mux.Handle("PATCH /api/v1/machines/{name}/file", s.with("machines:ssh", s.editFile))
-	mux.Handle("GET /api/v1/sessions", s.withPrincipal("status:read|machines:ssh", s.listSessions))
-	mux.Handle("GET /api/v1/sessions/{id}", s.withPrincipal("sessions:read|machines:ssh", s.getSession))
-	mux.Handle("GET /api/v1/sessions/{id}/recording", s.withPrincipal("sessions:read|machines:ssh", s.getRecording))
+	s.registerBastion(mux) // bastion.go: machines, rules, sessions, records, jobs, the pause switch
 	s.registerToken(mux)
 	s.registerPeople(mux)
 	s.registerAgents(mux)
 	s.registerShareLinks(mux)
-	mux.Handle("PUT /api/v1/machines/{name}/connector", s.with("machines:write", s.setConnector))
 	mux.Handle("POST /api/v1/probe-now", s.with("alerts:write", s.probeNow))
 	s.registerStatus(mux)
 }
@@ -103,16 +85,10 @@ func (s *Server) Register(mux *http.ServeMux) {
 var Routes = []string{
 	"GET /api/v1/bridge", "GET /api/v1/alerts", "GET /api/v1/alerts/{id}", "POST /api/v1/alerts/{id}/ack",
 	"GET /api/v1/silences", "POST /api/v1/silences", "DELETE /api/v1/silences/{id}", "GET /api/v1/audit",
-	"GET /api/v1/ssh", "POST /api/v1/ssh/pause", "POST /api/v1/ssh/resume",
-	"GET /api/v1/machines", "POST /api/v1/machines", "PATCH /api/v1/machines/{name}", "DELETE /api/v1/machines/{name}", "POST /api/v1/machines/{name}/run",
-	"GET /api/v1/machines/{name}/history", "POST /api/v1/machines/{name}/restore",
-	"POST /api/v1/machines/{name}/check", "POST /api/v1/machines/{name}/search", "GET /api/v1/machines/{name}/file", "PUT /api/v1/machines/{name}/file", "PATCH /api/v1/machines/{name}/file",
-	"GET /api/v1/sessions", "GET /api/v1/sessions/{id}", "GET /api/v1/sessions/{id}/recording",
 	"GET /api/v1/alerts/{id}/evidence", "GET /api/v1/alerts/{id}/timeline", "POST /api/v1/alerts/{id}/notes", "GET /api/v1/changes",
 	"PUT /api/v1/alerts/{id}/agent-runs/{delivery}", "GET /api/v1/agent-hooks/{name}/first-drill",
 	"GET /api/v1/incident-outcomes", "GET /api/v1/incident-outcomes/{id}",
 	"GET /api/v1/incident-episodes",
-	"PUT /api/v1/machines/{name}/connector",
 	"POST /api/v1/probe-now",
 	"POST /api/v1/share-links/{kind}/{id}", "POST /api/v1/share-links/{kind}/{id}/revoke",
 	"GET /api/v1/team-credentials", "POST /api/v1/team-credentials/{id}/use", "POST /api/v1/team-credentials/{id}/read",

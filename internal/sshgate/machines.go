@@ -33,14 +33,22 @@ type MachineView struct {
 	Registration        string    `json:"-"`
 	MonitorRegistration string    `json:"registration,omitempty"`
 	Address             string    `json:"address"`
-	User                string    `json:"user"`
+	User                string    `json:"user"` // the default account
 	HostKey             string    `json:"host_key_fingerprint"`
 	Critical            bool      `json:"critical,omitempty"`
 	Note                string    `json:"note,omitempty"`
 	Added               time.Time `json:"added"`
 	AddedBy             string    `json:"added_by,omitempty"`
-	// Reachable says whether the caller's token reaches it through the channel.
-	Reachable bool `json:"reachable"`
+	// Accounts are the machine's accounts, the default first; Platform linux or other; Labels its
+	// labels; Groups the IDs of the machine groups it sits in.
+	Accounts []store.MachineAccount `json:"accounts"`
+	Platform string                 `json:"platform"`
+	Labels   map[string]string      `json:"labels"`
+	Groups   []string               `json:"groups"`
+	// Reachable says whether the caller reaches it through the channel; Access what the caller may do
+	// there, account by account.
+	Reachable bool                 `json:"reachable"`
+	Access    []store.AccountGrant `json:"access"`
 	// Connector says the machine connects out to the channel itself (behind NAT); Connected and
 	// ConnectedSince say whether and since when it is connected right now. Both are left out for
 	// machines Beacon dials.
@@ -52,7 +60,18 @@ type MachineView struct {
 // view is a machine as the API shows it to t.
 func (g *Gate) view(m store.Machine, t store.Principal) MachineView {
 	v := MachineView{Name: m.Name, Version: m.MetadataVersion, Address: m.Address, User: m.User, HostKey: fingerprint(m.HostKey), Critical: m.Critical,
-		Note: m.Note, Added: m.Added, AddedBy: m.AddedBy, Reachable: t.Reaches(m.Name), Registration: m.Registration()}
+		Note: m.Note, Added: m.Added, AddedBy: m.AddedBy, Reachable: t.Reaches(m.Name), Registration: m.Registration(),
+		Accounts: m.AccountList(), Platform: m.PlatformName(), Labels: m.Labels, Groups: m.Groups, Access: t.Grants(m)}
+	if v.Labels == nil {
+		v.Labels = map[string]string{}
+	}
+	if v.Groups == nil {
+		v.Groups = []string{}
+	}
+	if v.Access == nil {
+		v.Access = []store.AccountGrant{}
+	}
+	v.Reachable = v.Reachable && len(v.Access) > 0
 	if v.Reachable && t.Has("config:write") && t.Has("machines:write") {
 		v.MonitorRegistration = v.Registration
 	}
@@ -111,6 +130,41 @@ func (g *Gate) List(who Actor, address string) (Machines, error) {
 	return out, nil
 }
 
+// Store is the store the channel keeps its machines in.
+func (g *Gate) Store() *store.Store { return g.d.Store }
+
+// MachineDetail is one machine as its page shows it: the machine, how the caller connects to it with its
+// own ssh (when it may), and what the machine needs to trust Beacon.
+type MachineDetail struct {
+	Machine    MachineView
+	SSHConfig  string
+	KnownHosts string
+	Setup      string
+	Connector  *ConnectorSetup
+}
+
+// Detail returns one machine for who; address is where agents reach the channel, for the ssh
+// configuration.
+func (g *Gate) Detail(who Actor, name, address string) (MachineDetail, error) {
+	if g == nil {
+		return MachineDetail{}, ErrDisabled
+	}
+	m, ok := g.d.Store.Machine(name)
+	if !ok {
+		return MachineDetail{}, fmt.Errorf("%w called %q", ErrNoMachine, name)
+	}
+	t, _ := g.principal(who)
+	d := MachineDetail{Machine: g.view(m, t), Setup: g.machineSetup(m)}
+	if m.Connector() {
+		d.Connector = g.connectorSetup(m)
+	}
+	if host, port, err := net.SplitHostPort(address); err == nil && host != "" && d.Machine.Reachable {
+		d.SSHConfig = sshHostConfig(m.Name, m.Name, host, port)
+		d.KnownHosts = "beacon " + g.HostKey()
+	}
+	return d, nil
+}
+
 func sshHostConfig(alias, machine, host, port string) string {
 	return fmt.Sprintf("Host %s\n  HostName %s\n  Port %s\n  User %s\n  HostKeyAlias beacon", alias, host, port, machine)
 }
@@ -148,6 +202,23 @@ type MachineInput struct {
 	Replace      bool   `json:"replace,omitempty"`
 	ConnectorKey string `json:"connector_key,omitempty"`
 	HostKey      string `json:"host_key,omitempty"`
+	// Accounts are the machine's accounts (the first the default, unless User names another); Platform
+	// linux or other; Labels its labels; Groups the machine groups it sits in.
+	Accounts []store.MachineAccount `json:"accounts,omitempty"`
+	Platform string                 `json:"platform,omitempty"`
+	Labels   map[string]string      `json:"labels,omitempty"`
+	Groups   []string               `json:"groups,omitempty"`
+}
+
+// assets gives m the input's accounts, platform, labels and groups.
+func (in MachineInput) assets(m *store.Machine) {
+	m.Accounts, m.Platform, m.Labels, m.Groups = in.Accounts, in.Platform, in.Labels, in.Groups
+}
+
+// accountNames are the accounts a new machine is to have.
+func (in MachineInput) accountNames() []string {
+	m := store.Machine{User: in.User, Accounts: in.Accounts}
+	return m.AccountNames()
 }
 
 // Added is a machine just added, with what it needs before agents can use it.
@@ -155,6 +226,9 @@ type Added struct {
 	Machine MachineView `json:"machine"`
 	// TrustedUserCAKey is the line for the machine's TrustedUserCAKeys file.
 	TrustedUserCAKey string `json:"trusted_user_ca_key"`
+	// Setup is what to run on the machine, as root, for a machine Beacon dials: the certificate
+	// authority, trusted for the machine's accounts alone, and the accounts.
+	Setup string `json:"setup,omitempty"`
 	// Connector is the machine-side setup of a machine behind NAT; nil for a machine Beacon dials.
 	Connector *ConnectorSetup `json:"connector,omitempty"`
 }
@@ -166,6 +240,9 @@ func (g *Gate) Add(ctx context.Context, who Actor, in MachineInput) (Added, erro
 	}
 	if !store.MachineName.MatchString(in.Name) {
 		return Added{}, fmt.Errorf("%w: a machine's name is its host name: lower case letters, digits and dashes", ErrBadInput)
+	}
+	if in.User == "" && len(in.Accounts) > 0 {
+		in.User = in.Accounts[0].Name
 	}
 	if in.User == "" {
 		in.User = defaultUser
@@ -210,6 +287,7 @@ func (g *Gate) Add(ctx context.Context, who Actor, in MachineInput) (Added, erro
 	}
 	m := store.Machine{Name: in.Name, Address: addr, User: in.User, HostKey: keys.pinned(), HostKeys: keys.lines(),
 		Critical: in.Critical, Note: strings.TrimSpace(in.Note), Added: g.now().UTC(), AddedBy: who.Name}
+	in.assets(&m)
 	m, err = g.registerMachine(who, m, old, exists, func(_, m store.Machine) []store.AuditEntry {
 		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Action: "machine_add", Target: m.Name, Detail: addr + " " + keys.fingerprints()}}
 	})
@@ -225,7 +303,20 @@ func (g *Gate) Add(ctx context.Context, who Actor, in MachineInput) (Added, erro
 		g.postCriticalNames(ctx, m.Name)
 	}
 	t, _ := g.principal(who)
-	return Added{Machine: g.view(m, t), TrustedUserCAKey: g.CAPublicKey()}, nil
+	return Added{Machine: g.view(m, t), TrustedUserCAKey: g.CAPublicKey(), Setup: g.machineSetup(m)}, nil
+}
+
+// machineSetup is what a machine Beacon dials needs, as root: the certificate authority, trusted for
+// the machine's accounts alone, and each account.
+func (g *Gate) machineSetup(m store.Machine) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "echo '%s' > /etc/ssh/beacon_ca.pub\n", g.CAPublicKey())
+	sb.WriteString(TrustAccounts(m.AccountNames(), ">"))
+	for _, a := range m.AccountNames() {
+		fmt.Fprintf(&sb, "id %s >/dev/null 2>&1 || useradd -m -s /bin/bash -p '*' %s\n", a, a)
+	}
+	sb.WriteString("sshd -t && systemctl reload ssh\n")
+	return sb.String()
 }
 
 // MachineUpdate changes only the restorable metadata. A nil field keeps the current value.
@@ -342,6 +433,13 @@ func (g *Gate) postCriticalNames(ctx context.Context, machine string) {
 // Remove forgets a machine; its sessions stay on record. What is open on it closes, and a connector
 // machine's connection too.
 func (g *Gate) Remove(ctx context.Context, who Actor, name string) error {
+	if g == nil {
+		return ErrDisabled
+	}
+	return g.remove(ctx, who, name)
+}
+
+func (g *Gate) remove(ctx context.Context, who Actor, name string) error {
 	if g == nil {
 		return ErrDisabled
 	}
