@@ -471,7 +471,7 @@ func TestAgentGrants(t *testing.T) {
 		t.Fatalf("the replaced grant is gone: %v", err)
 	}
 
-	// the owner demoted: the agent loses secrets:use at once
+	// the owner demoted: the agent keeps secrets:use but loses what only its owner's role reached
 	if _, err := e.db.UpdateAccount("bob", func(a *store.Account) error { a.Role = "owner"; return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -479,7 +479,7 @@ func TestAgentGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = e.v.Use(e.ctx, e.agent, "mcp", api.ID, UseInput{})
-	want(t, err, ErrDenied, "use after the owner's demotion")
+	want(t, err, ErrNotFound, "use after the owner's demotion: an operator does not manage the collection, so neither does the agent")
 }
 
 func TestTrashSweepAndHistory(t *testing.T) {

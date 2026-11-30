@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ad512a11
+sourceHash: sha256-e9415a75
 ---
 
 # 密码库
@@ -45,7 +45,7 @@ Beacon 的密码库存放团队的密码、密钥和服务凭据：每个人都�
 - **`use`**：Agent 可以发送 API 凭据的请求。Beacon 把密钥放进请求头，按条目设定的方法把请求发往它的端点（附上 Agent 添加的路径和查询参数），返回去掉了密钥的响应。Agent 始终看不到密钥。
 - **`read`**：Agent 还可以读取整个条目，但要给出理由，理由会在密钥解封之前记录下来。
 
-Agent 得到的永远不会超过它的主人：只有当 Agent 持有 `secrets:use`（只有所有者的 Agent 才能有），并且它的主人自己能看到该条目（`read` 还要求能看到其中的密钥）时，授权才有效。所有者被降级、Agent 失去经由某个组获得的集合，或授权到期，访问都会在下一次请求时停止。回收站里的条目任何 Agent 都够不到。
+Agent 得到的永远不会超过它的主人：只有当 Agent 持有 `secrets:use`（无论主人是什么角色，每个预设都带有它；自定义 Agent 需要选上它），并且它的主人自己能看到该条目（`read` 还要求能看到其中的密钥）时，授权才有效。所有者被降级、Agent 失去经由某个组获得的集合，或授权到期，访问都会在下一次请求时停止。回收站里的条目任何 Agent 都够不到。
 
 Agent 使用 MCP 工具 [`list_secrets`、`use_secret` 和 `read_secret`](../reference/mcp.md#vault)，或 [REST API](../reference/api.md#vault) 中的相同操作。设置了 `credentials.allowed_hosts` 时，API 凭据的端点必须在其中列出的主机上；端点也绝不能是回环、私有或链路本地地址。
 
