@@ -1,0 +1,124 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"slices"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/channels"
+	"github.com/openlinkos/beacon/internal/config"
+	"github.com/openlinkos/beacon/internal/configdb"
+	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/monitor"
+	"github.com/openlinkos/beacon/internal/router"
+	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/web"
+)
+
+// evaluateEvery is how often the monitors are judged on time alone (pushes that did not come, locations
+// that went quiet) and their alerts posted again; results are judged as they arrive.
+const evaluateEvery = 10 * time.Second
+
+// newEvaluator judges the monitors from what the probes and jobs push, and posts their alerts to the
+// router as the rule engine's.
+func newEvaluator(cdb *configdb.Service, st *store.Store, rt *router.Router, log *slog.Logger) *monitor.Evaluator {
+	return monitor.New(monitor.Deps{
+		Monitors: cdb.Monitors,
+		Locations: func() map[string]string {
+			c, now := cdb.Catalog(), time.Now()
+			out := map[string]string{}
+			for _, l := range c.Locations {
+				if c.Expected(l, now) {
+					out[l.ID] = l.Region
+				}
+			}
+			return out
+		},
+		Maintenance: func(id string, at time.Time) bool { return inMaintenance(st, id, at) },
+		Post:        rt.Ingest,
+		Store:       st,
+		Log:         log,
+	})
+}
+
+// newChannels opens the notification channels and has the bridge tell them of every firing and
+// recovery. The older webhook and Slack settings count as in force while they are set.
+func newChannels(st *store.Store, br *bridge.Bridge, key []byte, cdb *configdb.Service, mgr *config.Manager, log *slog.Logger) (*channels.Service, error) {
+	ch, err := channels.New(channels.Deps{Store: st, Bridge: br, Key: key, Monitors: cdb.Monitors, Log: log,
+		Lang: func() i18n.Lang { c, _ := mgr.Current(); return language(c) },
+		Apply: func(ctx context.Context, who channels.Actor, id string) error {
+			_, err := cdb.AddChannel(ctx, configdb.Actor{Name: who.Name, Via: who.Via}, id)
+			return err
+		},
+		Twins: func() map[string]bool {
+			c, _ := mgr.Current()
+			return map[string]bool{channels.TwinWebhook: c.Secrets.NotificationWebhookURL != "", channels.TwinSlack: c.Secrets.SlackWebhookURL != ""}
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	br.OnTransition(ch.Notify)
+	return ch, nil
+}
+
+// runChannels makes channels of the older settings once, then delivers until the lead is lost.
+func runChannels(ctx context.Context, ch *channels.Service, mgr *config.Manager) {
+	c, _ := mgr.Current()
+	ch.MigrateSettings(ctx, channels.Older{WebhookURL: c.Secrets.NotificationWebhookURL, WebhookSecret: c.Secrets.NotificationWebhookSecret,
+		SlackURL: c.Secrets.SlackWebhookURL})
+	ch.Run(ctx)
+}
+
+// inMaintenance reports whether a person's maintenance window covers the monitor at a time. An agent's
+// window is announced but quiets nothing.
+func inMaintenance(st *store.Store, id string, at time.Time) bool {
+	for _, w := range st.MaintenanceWindows() {
+		if !w.ByAgent && slices.Contains(w.Services, id) && w.ActiveAt(at) {
+			return true
+		}
+	}
+	return false
+}
+
+// monitorFigures are a monitor's figures for its public badges.
+func monitorFigures(cdb *configdb.Service, e *monitor.Evaluator) func(id string) (web.MonitorFigures, bool) {
+	return func(id string) (web.MonitorFigures, bool) {
+		m, ok := cdb.Monitor(id)
+		if !ok {
+			return web.MonitorFigures{}, false
+		}
+		sum, st := e.Summary(m, 0), e.Stats(m)
+		return web.MonitorFigures{Name: m.Name, Status: sum.Status, Uptime24h: st.Uptime24h, Uptime30d: st.Uptime30d,
+			LatencyMS: sum.LatencyMS, CertDays: sum.CertDays}, true
+	}
+}
+
+// monitorStatus is every monitor's state for the console's overview.
+func monitorStatus(cdb *configdb.Service, e *monitor.Evaluator) func() []web.MonitorStatus {
+	return func() []web.MonitorStatus {
+		ms := cdb.Monitors()
+		sums := e.Summaries(ms, 0)
+		out := make([]web.MonitorStatus, 0, len(ms))
+		for _, m := range ms {
+			s := sums[m.ID]
+			tone := ""
+			switch s.Status {
+			case monitor.StatusUp:
+				tone = "success"
+			case monitor.StatusDown:
+				tone = "danger"
+			case monitor.StatusDegraded, monitor.StatusPending:
+				tone = "warning"
+			}
+			ms := web.MonitorStatus{ID: m.ID, State: s.Status, Tone: tone}
+			if s.Since != nil {
+				ms.Since = *s.Since
+			}
+			out = append(out, ms)
+		}
+		return out
+	}
+}

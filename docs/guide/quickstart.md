@@ -78,7 +78,7 @@ In Claude Code:
 What is alerting on Beacon right now?
 ```
 
-The agent calls `status_summary` and answers with what it returns. Nothing is firing: the demo service is up and the probe location is reporting.
+The agent calls `list_monitors` and answers with what it returns. Nothing is firing: the demo service is up and the probe location is reporting.
 
 This is the agent's normal view. The same question works at 3 a.m., and then the answer is the alert you are about to make.
 
@@ -100,7 +100,7 @@ demo-web is down. Use Beacon: get the evidence, repair the service on the machin
 
 You will see the agent work the loop Beacon exists for:
 
-1. `get_evidence` returns the alert with the probe's result: location `edge-1`, reason `connect`, connection refused. The agent leaves a first note.
+1. `get_alert` returns the alert with the probe's result: location `edge-1`, reason `connect`, connection refused. The agent leaves a first note.
 2. `run_command` on the machine `demo` finds the web server down, and starts it again with `start-web`. The connection uses a five-minute certificate, and the agent never holds a key.
 3. `probe_now` makes the location probe the target again at once. The result comes back a success.
 4. `add_note` leaves what was wrong, what the agent did, and that nothing remains for a person.

@@ -33,7 +33,17 @@ const (
 	ReasonAuth       = "auth"        // a registry token could not be obtained
 	ReasonManifest   = "manifest"    // the registry has no such manifest
 	ReasonConfig     = "config"      // the module or target is wrong
+	ReasonKeyword    = "keyword"     // a keyword that must be absent is in the body
+	ReasonJSON       = "json_query"  // the JSON query did not hold
+	ReasonNoReply    = "no_reply"    // no echo reply to a ping
+	ReasonDNSAnswer  = "dns_answer"  // the name resolved, but not to what was expected
+	ReasonRedirects  = "redirects"   // more redirects than allowed
 )
+
+// Reasons lists every failure reason, for the console's filters and the documentation.
+var Reasons = []string{ReasonDNS, ReasonConnect, ReasonTimeout, ReasonTLS, ReasonNotSSL, ReasonHTTPStatus, ReasonBody,
+	ReasonBanner, ReasonProtocol, ReasonAuth, ReasonManifest, ReasonConfig, ReasonKeyword, ReasonJSON, ReasonNoReply,
+	ReasonDNSAnswer, ReasonRedirects}
 
 // Sample is one line of the result: name{labels} value. Type is gauge unless set (counter).
 type Sample struct {
@@ -84,6 +94,10 @@ func (p *Prober) run(ctx context.Context, m *Module, target, challenge string, a
 		r = p.http(ctx, m.HTTP, target, challenge, at)
 	case "tcp":
 		r = p.tcp(ctx, m.TCP, target)
+	case "icmp":
+		r = p.icmp(ctx, m.ICMP, target)
+	case "dns":
+		r = p.dns(ctx, m.DNS, target)
 	case "registry":
 		r = p.registry(ctx, m.Registry, target)
 	case "git":
@@ -131,46 +145,28 @@ func classify(ctx context.Context, err error) string {
 	if errors.As(err, &ne) && ne.Timeout() {
 		return ReasonTimeout
 	}
+	if errors.Is(err, errTooManyRedirects) {
+		return ReasonRedirects
+	}
 	if strings.Contains(err.Error(), "tls:") || strings.Contains(err.Error(), "x509:") {
 		return ReasonTLS
 	}
 	return ReasonConnect
 }
 
+var errTooManyRedirects = errors.New("too many redirects")
+
 // dial resolves host itself (to tell a DNS failure from a connection failure, and to keep to one
 // address family) and connects.
 func (p *Prober) dial(ip IPConfig) func(ctx context.Context, network, addr string) (net.Conn, error) {
-	res := p.Resolver
-	if res == nil {
-		res = net.DefaultResolver
-	}
 	return func(ctx context.Context, _, addr string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(addr)
 		if err != nil {
 			return nil, &stepError{ReasonConfig, err}
 		}
-		first, second := "ip6", "ip4"
-		if ip.PreferredIPProtocol == "ip4" {
-			first, second = "ip4", "ip6"
-		}
-		fallback := ip.IPProtocolFallback == nil || *ip.IPProtocolFallback
-		var ips []net.IP
-		if a := net.ParseIP(host); a != nil {
-			ips = []net.IP{a}
-		} else {
-			ips, err = res.LookupIP(ctx, first, host)
-			if (err != nil || len(ips) == 0) && fallback {
-				ips, err = res.LookupIP(ctx, second, host)
-			}
-			if err != nil || len(ips) == 0 {
-				if ctx.Err() != nil {
-					return nil, &stepError{ReasonTimeout, ctx.Err()}
-				}
-				if err == nil {
-					err = errors.New("no address")
-				}
-				return nil, &stepError{ReasonDNS, err}
-			}
+		ips, err := p.resolve(ctx, ip, host)
+		if err != nil {
+			return nil, err
 		}
 		var d net.Dialer
 		var last error
@@ -191,24 +187,77 @@ func (p *Prober) dial(ip IPConfig) func(ctx context.Context, network, addr strin
 	}
 }
 
+// resolve looks host up in the preferred address family, then (unless told not to) the other one; an
+// address is itself. The error is a *stepError with the reason dns or timeout.
+func (p *Prober) resolve(ctx context.Context, ip IPConfig, host string) ([]net.IP, error) {
+	if a := net.ParseIP(host); a != nil {
+		return []net.IP{a}, nil
+	}
+	res := p.Resolver
+	if res == nil {
+		res = net.DefaultResolver
+	}
+	first, second := "ip6", "ip4"
+	if ip.PreferredIPProtocol == "ip4" {
+		first, second = "ip4", "ip6"
+	}
+	fallback := ip.IPProtocolFallback == nil || *ip.IPProtocolFallback
+	ips, err := res.LookupIP(ctx, first, host)
+	if (err != nil || len(ips) == 0) && fallback {
+		ips, err = res.LookupIP(ctx, second, host)
+	}
+	if err != nil || len(ips) == 0 {
+		if ctx.Err() != nil {
+			return nil, &stepError{ReasonTimeout, ctx.Err()}
+		}
+		if err == nil {
+			err = errors.New("no address")
+		}
+		return nil, &stepError{ReasonDNS, err}
+	}
+	return ips, nil
+}
+
 // client is an HTTP client that connects through dial, verifies TLS against the prober's roots, and
 // keeps no connection open between probes.
 func (p *Prober) client(ip IPConfig, follow bool) *http.Client {
+	return p.clientWith(ip, follow, 0, false)
+}
+
+// clientWith is client with at most maxRedirects redirects (0: 10) and, with insecure, no check of the
+// server's certificate.
+func (p *Prober) clientWith(ip IPConfig, follow bool, maxRedirects int, insecure bool) *http.Client {
 	tr := &http.Transport{
 		DialContext:       p.dial(ip),
-		TLSClientConfig:   &tls.Config{RootCAs: p.RootCAs, MinVersion: tls.VersionTLS12},
+		TLSClientConfig:   &tls.Config{RootCAs: p.RootCAs, MinVersion: tls.VersionTLS12, InsecureSkipVerify: insecure}, //nolint:gosec // G402: only when the module asks for it
 		DisableKeepAlives: true,
 		ForceAttemptHTTP2: true,
 	}
 	c := &http.Client{Transport: tr}
-	if !follow {
+	switch {
+	case !follow:
 		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	case maxRedirects > 0:
+		c.CheckRedirect = func(_ *http.Request, via []*http.Request) error {
+			if len(via) > maxRedirects {
+				return errTooManyRedirects
+			}
+			return nil
+		}
 	}
 	return c
 }
 
 func (p *Prober) request(ctx context.Context, method, url string, headers map[string]string) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, method, url, nil) //nolint:gosec // G704: requesting the configured target is what a probe is for
+	return p.requestBody(ctx, method, url, headers, "")
+}
+
+func (p *Prober) requestBody(ctx context.Context, method, url string, headers map[string]string, body string) (*http.Request, error) {
+	var rd io.Reader
+	if body != "" {
+		rd = strings.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, url, rd) //nolint:gosec // G704: requesting the configured target is what a probe is for
 	if err != nil {
 		return nil, err
 	}

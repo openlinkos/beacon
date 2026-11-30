@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/openlinkos/beacon/internal/catalog"
+	"github.com/openlinkos/beacon/internal/monitor"
 )
 
 const componentEditorPage = `{
@@ -36,13 +37,21 @@ func statusComponentState(t *testing.T) *env {
 	if _, err := e.s.Put(ctx, api, KindStatus, "public", json.RawMessage(componentEditorPage), ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.s.Put(ctx, api, KindTargets, "all-nodes", json.RawMessage(`[
-		{"targets":["https://node.example/"],"labels":{"module":"http_head","service":"derived","page":"nodes"}},
-		{"targets":["https://private.example/"],"labels":{"module":"http_head","service":"internal","page":"nodes","visibility":"internal"}}
-	]`), ""); err != nil {
-		t.Fatal(err)
-	}
+	putPageMonitors(t, e, "derived", "internal")
 	return e
+}
+
+// putPageMonitors adds HTTP monitors labelled page: nodes; the second is labelled visibility: internal.
+func putPageMonitors(t *testing.T, e *env, public, internal string) {
+	t.Helper()
+	for _, m := range []monitor.Monitor{
+		{ID: public, Type: monitor.TypeHTTP, Target: "https://" + public + ".example/", Labels: map[string]string{"page": "nodes"}},
+		{ID: internal, Type: monitor.TypeHTTP, Target: "https://" + internal + ".example/", Labels: map[string]string{"page": "nodes", "visibility": "internal"}},
+	} {
+		if _, _, err := e.s.SaveMonitor(ctx, api, m, "", 0); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func statusDraftJSON(t *testing.T, p catalog.StatusPage) json.RawMessage {
@@ -183,7 +192,7 @@ func TestStatusComponentDraftRequiresCurrentDatabaseVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.s.Delete(ctx, api, KindTargets, "all-web-x", ""); err != nil {
+	if _, err := e.s.DeleteMonitors(ctx, api, []string{"x"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.s.Put(ctx, api, KindStatus, "other", json.RawMessage(`{"title":"Changed concurrently","components":[{"name":"main","title":"Main","services":["linkos.org"]}]}`), ""); err != nil {

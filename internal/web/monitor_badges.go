@@ -1,0 +1,128 @@
+package web
+
+import (
+	"fmt"
+	"net/http"
+	"slices"
+	"unicode/utf8"
+
+	"github.com/openlinkos/beacon/internal/i18n"
+)
+
+// Badges of one monitor, for a README or a wiki: its state, its uptime over a day or 30 days, its
+// response time and the days its certificate has left. A badge is public, so it is served only for a
+// monitor a public status page shows, at /status/<page>/monitors/<id>/badge.svg?kind=…, and says no more
+// than the page does.
+
+// MonitorFigures are what a monitor's badges show.
+type MonitorFigures struct {
+	Name, Status         string
+	Uptime24h, Uptime30d *float64
+	LatencyMS            *float64
+	CertDays             *int
+}
+
+// BadgeKinds are the kinds of monitor badge.
+var BadgeKinds = []string{"status", "uptime", "uptime-30d", "response", "cert"}
+
+var monitorBadgeColours = map[string][2]string{
+	"up": {"#15803d", "#ffffff"}, "down": {"#dc2626", "#ffffff"}, "degraded": {"#f5a524", "#452a00"}, "pending": {"#f5a524", "#452a00"},
+	"maintenance": {"#2563eb", "#ffffff"}, "paused": {"#8b8d98", "#ffffff"}, "unknown": {"#8b8d98", "#ffffff"},
+}
+
+func (s *Server) monitorBadge(w http.ResponseWriter, r *http.Request) {
+	page, id, kind := r.PathValue("name"), r.PathValue("monitor"), r.URL.Query().Get("kind")
+	if kind == "" {
+		kind = "status"
+	}
+	if s.Status == nil || s.Config == nil || s.MonitorFigures == nil || !slices.Contains(BadgeKinds, kind) || !s.pageShows(page, id) {
+		statusNotFound(w)
+		return
+	}
+	f, ok := s.MonitorFigures(id)
+	if !ok {
+		statusNotFound(w)
+		return
+	}
+	lang := i18n.Lang(r.URL.Query().Get("lang"))
+	if lang != i18n.ZH {
+		lang = i18n.EN
+	}
+	label := f.Name
+	if utf8.RuneCountInString(label) > 40 {
+		label = string([]rune(label)[:39]) + "…"
+	}
+	value, col := i18n.T(lang, "No data"), monitorBadgeColours["unknown"]
+	share := func(v *float64) {
+		if v != nil {
+			value = fmt.Sprintf("%.2f%%", *v*100)
+			switch {
+			case *v >= 0.999:
+				col = monitorBadgeColours["up"]
+			case *v >= 0.99:
+				col = monitorBadgeColours["degraded"]
+			default:
+				col = monitorBadgeColours["down"]
+			}
+		}
+	}
+	switch kind {
+	case "status":
+		col = monitorBadgeColours[f.Status]
+		value = s.monitorStateText(lang, f.Status)
+	case "uptime":
+		label += " · 24h"
+		share(f.Uptime24h)
+	case "uptime-30d":
+		label += " · 30d"
+		share(f.Uptime30d)
+	case "response":
+		if f.LatencyMS != nil {
+			value, col = fmt.Sprintf("%.0f ms", *f.LatencyMS), monitorBadgeColours["up"]
+		}
+	case "cert":
+		if f.CertDays != nil {
+			value, col = i18n.T(lang, "%d days", *f.CertDays), monitorBadgeColours["up"]
+			if *f.CertDays < 14 {
+				col = monitorBadgeColours["degraded"]
+			}
+			if *f.CertDays < 7 {
+				col = monitorBadgeColours["down"]
+			}
+		}
+	}
+	public(w, r, "image/svg+xml; charset=utf-8", []byte(badgeSVG(label, value, col)+"\n"), true)
+}
+
+func (s *Server) monitorStateText(lang i18n.Lang, st string) string {
+	switch st {
+	case "up":
+		return i18n.T(lang, "Up")
+	case "down":
+		return i18n.T(lang, "Down")
+	case "degraded":
+		return i18n.T(lang, "Degraded")
+	case "pending":
+		return i18n.T(lang, "Pending")
+	case "maintenance":
+		return i18n.T(lang, "Under maintenance")
+	case "paused":
+		return i18n.T(lang, "Paused")
+	}
+	return i18n.T(lang, "No data")
+}
+
+// pageShows reports whether the status page shows the monitor in one of its components.
+func (s *Server) pageShows(page, id string) bool {
+	st := s.Config.State()
+	p, ok := st.Catalog.StatusPage(page)
+	if !ok {
+		return false
+	}
+	for _, c := range p.Components {
+		if slices.Contains(st.PageServices(c), id) {
+			return true
+		}
+	}
+	return false
+}

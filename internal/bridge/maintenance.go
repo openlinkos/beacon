@@ -45,10 +45,16 @@ var (
 type MaintenanceInput struct {
 	Services    []string  `json:"services"`
 	StartsAt    time.Time `json:"starts_at,omitzero"`
-	EndsAt      time.Time `json:"ends_at"`
+	EndsAt      time.Time `json:"ends_at,omitzero"`
 	Title       string    `json:"title"`
 	Description string    `json:"description,omitempty"`
+	// Schedule makes it last until ended (manual) or recur (weekly, monthly, cron) between StartsAt
+	// and EndsAt (a year when left out); nil or once is the single window.
+	Schedule *store.MaintenanceSchedule `json:"schedule,omitempty"`
 }
+
+// maxRecurring is how long a recurring or manual maintenance may run before it is planned again.
+const maxRecurring = 366 * 24 * time.Hour
 
 // PreviewMaintenance checks and normalises the details exactly as scheduling does. It changes nothing.
 func (b *Bridge) PreviewMaintenance(in MaintenanceInput) (MaintenanceInput, error) {
@@ -68,6 +74,32 @@ func prepareMaintenance(now time.Time, in MaintenanceInput) (MaintenanceInput, e
 		}
 	}
 	slices.Sort(svcs)
+	sched := in.Schedule
+	if sched != nil && sched.Strategy == store.MaintenanceOnce {
+		sched = nil
+	}
+	if sched != nil {
+		if err := sched.Check(); err != nil {
+			return MaintenanceInput{}, fmt.Errorf("%w: %w", ErrBadInput, err)
+		}
+		if end.IsZero() {
+			end = start.Add(maxRecurring)
+		}
+		switch {
+		case title == "":
+			return MaintenanceInput{}, fmt.Errorf("%w: give the maintenance a title: what is done, for the status pages", ErrBadInput)
+		case len(svcs) == 0 || len(svcs) > maxMaintenanceSvcs:
+			return MaintenanceInput{}, fmt.Errorf("%w: name the monitors the work touches (1 to %d)", ErrBadInput, maxMaintenanceSvcs)
+		case slices.ContainsFunc(svcs, func(s string) bool { return !safeValue(s) }):
+			return MaintenanceInput{}, fmt.Errorf("%w: a monitor is named by its id, without quotes, backslashes or control characters", ErrBadInput)
+		case !end.After(start) || end.Sub(start) > maxRecurring:
+			return MaintenanceInput{}, fmt.Errorf("%w: ends_at is after starts_at, within a year", ErrBadInput)
+		case start.Sub(now) > maxMaintenanceAhead:
+			return MaintenanceInput{}, fmt.Errorf("%w: it starts within 90 days", ErrBadInput)
+		}
+		s := *sched
+		return MaintenanceInput{Title: title, Description: desc, Services: svcs, StartsAt: start, EndsAt: end, Schedule: &s}, nil
+	}
 	switch {
 	case title == "":
 		return MaintenanceInput{}, fmt.Errorf("%w: give the window a title: what is done, for the status pages", ErrBadInput)
@@ -101,7 +133,7 @@ func (b *Bridge) ScheduleMaintenance(ctx context.Context, who Actor, in Maintena
 	}
 	m := store.Maintenance{ID: "m-" + hex.EncodeToString(raw), Title: next.Title, Description: next.Description,
 		Services: next.Services, StartsAt: next.StartsAt, EndsAt: next.EndsAt,
-		CreatedBy: who.Name, Via: who.Via, Created: now, ByAgent: !pausesPeople(who)}
+		CreatedBy: who.Name, Via: who.Via, Created: now, ByAgent: !pausesPeople(who), Schedule: next.Schedule}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	undo := func() {
@@ -113,7 +145,12 @@ func (b *Bridge) ScheduleMaintenance(ctx context.Context, who Actor, in Maintena
 			}
 		}
 	}
+	// A single window silences its services' alerts for its time; manual and recurring maintenance
+	// quiets them while it is active (InMaintenance), as the monitors and the router ask.
 	for _, s := range m.Services {
+		if m.Schedule != nil {
+			break
+		}
 		id, err := b.createSilence(ctx, map[string]string{"service": s}, m.StartsAt, m.EndsAt, who, MaintenancePrefix+" "+m.Title)
 		if err != nil {
 			undo()
@@ -169,6 +206,17 @@ func (b *Bridge) MaintenanceWindows() []store.Maintenance {
 		out = []store.Maintenance{}
 	}
 	return out
+}
+
+// InMaintenance reports whether a person's maintenance covers the monitor (a service label's value) at
+// a time. Maintenance an agent planned is announced but quiets nothing.
+func (b *Bridge) InMaintenance(id string, at time.Time) bool {
+	for _, w := range b.d.Store.MaintenanceWindows() {
+		if !w.ByAgent && slices.Contains(w.Services, id) && w.ActiveAt(at) {
+			return true
+		}
+	}
+	return false
 }
 
 // when is a time as the chat reads it, where the configuration says Beacon is.

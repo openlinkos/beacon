@@ -76,6 +76,8 @@ type importLimits struct {
 	// of the reason; otherwise the line is dropped and drop, when set, is told why.
 	refuse func(reason string, s textSample, line []byte) *importError
 	drop   func(reason string)
+	// observe, when set, is shown every sample that passes (results.go).
+	observe func(textSample)
 }
 
 // importBody is the request's text, decompressed, as a reader that fails with an *importError once the
@@ -189,6 +191,9 @@ func (s *samples) line(chunk []byte) ([]byte, *importError) {
 	}
 	if reason != "" {
 		return nil, s.reject(reason, smp, t)
+	}
+	if s.lim.observe != nil {
+		s.lim.observe(smp)
 	}
 	if smp.end == len(t) {
 		return chunk[len(chunk)-len(t)-len(brk):], nil

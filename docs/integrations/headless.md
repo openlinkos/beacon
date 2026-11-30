@@ -193,10 +193,10 @@ If you use an API key and your `sudo` policy allows passing a named environment 
 
 `contrib/oncall/prompt.md` is the prompt both use. It is one page, shown in full at [The on-call prompt](on-call-prompt.md). It tells the woken agent, in order:
 
-1. Get the evidence first (`get_evidence`).
+1. Get the evidence first (`get_alert`).
 2. Look at the machines the evidence names: through Beacon's tools (`run_command`, `read_file`, `list_machines`), or through the agent's own ssh with the `ssh_config` that `list_machines` returns.
 3. Fix what is safe.
-4. Verify, with `probe_now` where available and `get_evidence` again otherwise.
+4. Verify, with `probe_now` where available and `get_alert` again otherwise.
 5. Finish with `add_note`, saying the conclusion, what was done and what remains.
 
 And its rules:

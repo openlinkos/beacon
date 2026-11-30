@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ce41a999
+sourceHash: sha256-c27157ec
 ---
 
 # 角色、预设与权限 {#roles-presets-and-scopes}
@@ -61,7 +61,7 @@ OAuth 登录（Claude Code、Codex）还另外受限于这个人在授权页上�
 | `maintenance:write` | operator 及以上 | 安排和结束维护窗口 |
 | `incidents:write` | operator 及以上 | 为手工写事件预留；还没有路径用它 |
 | `machines:write` | operator 及以上 | 增删改机器和连接器密钥（需能访问全部机器）；删除不超出自己权限的令牌；暂停 Agent 的访问 |
-| `config:write` | owner | 改 Beacon 监控什么：目录、目标集合、模块、状态页 |
+| `config:write` | owner | 改 Beacon 监控什么：监控、标签、通知渠道、目录、状态页 |
 | `accounts:write` | 所有者账号或独立管理令牌 | 在凭据自身 scope 覆盖的角色内管理成员账号，以及管理所有人的 Agent |
 | `secrets:use` | 每个 Agent 的预设都带有它，无论主人是什么角色；自定义 Agent 选上时才有 | Agent 使用密码库：授权给它的条目和集合（[密码库](#vault)） |
 | `alerts:report` | 独立令牌或 owner 的自定义 Agent | 为 `agents[].reporter` 指定给该身份的投递回报执行情况 |
@@ -129,7 +129,7 @@ OAuth 登录（Claude Code、Codex）还另外受限于这个人在授权页上�
 
 添加机器需要 `machines:write` 和对全部机器的访问，不需要 owner：负责开机器的 Agent 可以把机器接进来。机器要先信任 Beacon 的证书颁发机构才能被访问，而这需要它上面的 root。退役一台机器时，除了在 Beacon 里移除它的记录，也要在机器上去掉这份信任。
 
-目标集合的响应机器（某组的 `machine`），无论经哪条路径设置、清除或移动（专门的路径、整组目标集合的 put、删除或回滚），都需要 `machines:write`、对全部机器的访问，以及对改前和改后机器的 SSH 访问。一项指定是机器连同它所应答的组：组所在的文件、目标和标签。保留机器的位置、却把它所在组换成另一个服务的标签，就是移动了它。在文件里挪动一个没有改动的组，什么也没有移动。
+监控指定的机器（它的 `machine`），无论经哪条路径设置、清除或移动（监控的 put 或 patch、删除监控、导入或回滚），都需要 `config:write`、`machines:write`，以及对改前和改后机器的访问。
 
 ### 删除令牌 {#deleting-tokens}
 

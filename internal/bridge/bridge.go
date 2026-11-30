@@ -129,6 +129,8 @@ type Bridge struct {
 	lang    i18n.Lang
 	started time.Time
 	live    atomic.Pointer[RuntimeDeps]
+	// onTransition, when set, is told of every new firing episode and recovery (transitions.go).
+	onTransition atomic.Pointer[func(Transition)]
 
 	mu             sync.Mutex // serialises every change to the groups
 	watchdogAt     atomic.Int64
@@ -393,6 +395,7 @@ func (b *Bridge) HandleWebhook(ctx context.Context, w alertmanager.Webhook) erro
 			}
 			b.notifyNew(ctx, &g)
 			b.wake(&g, "firing")
+			b.transition(&g, "firing")
 		} else {
 			b.refresh(ctx, &g)
 		}
@@ -411,6 +414,7 @@ func (b *Bridge) HandleWebhook(ctx context.Context, w alertmanager.Webhook) erro
 			b.queueWebhook(&g, config.SlackChannel, "resolved")
 		}
 		b.wake(&g, "resolved")
+		b.transition(&g, "resolved")
 		if err := b.saveGroup(g); err != nil {
 			return err
 		}

@@ -87,13 +87,17 @@ type Server struct {
 	Log      *slog.Logger
 	Now      func() time.Time
 
-	Store            *store.Store
-	Config           *configdb.Service
-	Settings         *config.Manager
-	Vault            *vault.Service // its console page calls the REST API; this says whether it is on
-	VaultConfigured  bool
-	Hooks            []config.Agent
-	Reporting        func() map[string]time.Time
+	Store           *store.Store
+	Config          *configdb.Service
+	Settings        *config.Manager
+	Vault           *vault.Service // its console page calls the REST API; this says whether it is on
+	VaultConfigured bool
+	Hooks           []config.Agent
+	Reporting       func() map[string]time.Time
+	// MonitorStatus is every monitor's state, for the overview (nil: none known).
+	MonitorStatus func() []MonitorStatus
+	// MonitorFigures are a monitor's figures for its public badges (monitor_badges.go); nil: no badges.
+	MonitorFigures   func(id string) (MonitorFigures, bool)
 	Version          string
 	DefaultWorkspace bool
 

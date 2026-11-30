@@ -4,30 +4,68 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// The routes for working an alert: its evidence in one answer, its timeline, notes on it, and the
-// change events around it.
+// The routes for working an alert: the alerts in a state (and the history of resolved ones), one alert
+// with its evidence, timeline, silences and outcomes in one answer, notes on it, and the change events
+// around it. MCP's list_alerts and get_alert call the same bridge methods.
 
-func (s *Server) evidence(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	ev, err := s.Bridge.EvidenceFor(r.Context(), p, r.PathValue("id"), r.URL.Query().Get("before"))
-	if err != nil {
-		s.opError(w, err)
+func (s *Server) listAlerts(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	q := r.URL.Query()
+	f := bridge.AlertFilter{State: q.Get("state"), Severity: q.Get("severity"), Service: q.Get("service"), Query: q.Get("q")}
+	if v := q.Get("since"); v != "" {
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_input", "since is an RFC 3339 time")
+			return
+		}
+		f.Since = t
+	}
+	limit, ok := intParam(w, r, "limit", 100, 1, 500)
+	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, ev)
+	f.Limit = limit
+	out, err := s.Bridge.ListAlerts(p, f, q.Get("before"))
+	if err != nil {
+		s.outcomeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Server) timeline(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	tl, err := s.Bridge.TimelineFor(r.Context(), p, r.PathValue("id"), r.URL.Query().Get("before"))
+func (s *Server) getAlert(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	d, err := s.Bridge.AlertDetail(r.Context(), p, r.PathValue("id"), r.URL.Query().Get("before"))
 	if err != nil {
 		s.opError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, tl)
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (s *Server) silenceAlert(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in struct {
+		Duration string `json:"duration"`
+		Comment  string `json:"comment"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	d, err := time.ParseDuration(in.Duration)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_input", "duration is like 30m or 4h")
+		return
+	}
+	g, err := s.Bridge.Silence(r.Context(), r.PathValue("id"), d, who, in.Comment)
+	if err != nil {
+		s.opError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, g)
 }
 
 func (s *Server) addNote(w http.ResponseWriter, r *http.Request, who bridge.Actor) {

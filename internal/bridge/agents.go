@@ -89,13 +89,13 @@ type FiringCall struct {
 const recentFiring = 10 * time.Minute
 
 const (
-	hintFiring = "Beacon woke you for this alert group. Get its evidence in one call: the MCP tool get_evidence with " +
-		"alert.id, or GET links.evidence with a token that has status:read. get_timeline shows what happened in order; " +
-		"add_note leaves what you find or do on the alert, for people to see. Beacon does not decide what to do: you do."
-	hintResolved = "This alert group has resolved. get_timeline shows what happened; add_note leaves a closing note for people to see."
+	hintFiring = "Beacon woke you for this alert group. Get its evidence and timeline in one call: the MCP tool get_alert with " +
+		"alert.id, or GET links.alert with a token that has status:read. add_note leaves what you find or do on the alert, " +
+		"for people to see; probe_now checks again from every location after a fix. Beacon does not decide what to do: you do."
+	hintResolved = "This alert group has resolved. get_alert shows what happened, in its timeline; add_note leaves a closing note for people to see."
 	// hintResolvedSoon is the hint when the firing call is recent: the agent's earlier run may still be at work.
 	hintResolvedSoon = "This alert group has resolved soon after Beacon woke you for it (firing_call), so the run that call started " +
-		"may still be finishing its notes. Read get_timeline first, the notes included, and leave a closing note with add_note only " +
+		"may still be finishing its notes. Read get_alert first, its notes and timeline included, and leave a closing note with add_note only " +
 		"if what it says is not there yet."
 )
 

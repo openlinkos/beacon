@@ -56,14 +56,15 @@ Your own profile, password and SSH keys are under **My account**, from your name
 
 | Page | What it shows |
 | --- | --- |
-| `/workspace/` (`/console`) | Overview: firing alerts, monitored services, reporting probe locations, online machines, what needs attention, planned maintenance, expiring resources and recent sessions ([below](#the-overview)) |
+| `/workspace/` (`/console`) | Overview: firing alerts, monitors up, down, paused and in maintenance, reporting probe locations, online machines, what needs attention, planned maintenance, expiring resources and recent sessions ([below](#the-overview)) |
 | `/workspace/alerts`, `/workspace/alerts/{id}` | Alert groups with one filter row (firing, unacknowledged, silenced); resolved ones are incidents, in **Incident history**. Owners start the alert drill here (**Start a drill**, after a confirmation). Each alert's page ([below](#the-alerts-page)) handles acknowledgement, handover notes, silences, on-demand probing and share links, and links to its incident record once it resolves |
 | `/workspace/incidents`, `/workspace/incidents/{id}` | Resolved incidents and their outcomes |
 | `/workspace/silences` | Active and pending silences. **New silence** silences a service or an alert name for up to 24 hours, with a reason; an alert is also silenced from its own page |
-| `/workspace/monitors`, `/workspace/monitors/{service}` | HTTP checks, heartbeats (with their reporting tokens) and expiring resources, one type at a time, added from one **Add a monitor** menu. A check that a target set defines links to it in **Settings › Probing** ([below](#monitors-and-status-pages)) |
+| `/workspace/monitors`, `/workspace/monitors/{id}` | Monitors of every type with their state, latest checks, uptime, response times, locations and events; add, edit, clone, pause, resume and remove them ([below](#monitors-and-status-pages)) |
 | `/workspace/locations` | Probe locations, whether each is reporting, and their reporting tokens (issue and rotate) |
-| `/workspace/status-pages`, `/workspace/status-pages/{name}` | Public status pages with publication preview ([below](#monitors-and-status-pages)) |
-| `/workspace/maintenance` | Planned maintenance windows |
+| `/workspace/status-pages`, `/workspace/status-pages/{name}` | Public status pages, edited in place ([below](#monitors-and-status-pages)) |
+| `/workspace/maintenance` | Maintenance: once, until ended, weekly, monthly or by cron |
+| `/workspace/notifications` | Notification channels, each with its provider's settings and **Test** |
 | `/workspace/machines`, `/workspace/machines/{name}`, `/workspace/machines/{name}/terminal` | Enrolled machines and machines behind NAT, SSH checks, the browser terminal (with its text size and find), sessions, recent commands and settings history ([below](#machine-settings-history)), and the switch that pauses agents' access |
 | `/workspace/sessions`, `/workspace/sessions/{id}` | People's and agents' SSH sessions with their recording and command transcript ([below](#the-sessions-page-and-its-replay)) |
 | `/workspace/people`, `/workspace/people/{username}` | People and pending invitation and reset links; a person's own page with their role, agents and reset links ([Invite your team](people.md)). Older `/workspace/members` addresses lead here |
@@ -73,7 +74,7 @@ Your own profile, password and SSH keys are under **My account**, from your name
 | `/workspace/tokens` | Service tokens (alert senders, metrics readers, change senders), made and revoked with `beacon token` on the centre, and tokens without an agent, each to convert to an agent of a person. Probe locations' and heartbeats' reporting tokens are on their own pages |
 | `/workspace/mcp`, `/workspace/api` | How to connect Claude Code, Codex and other MCP clients (each signs in as one of your agents), the tools by area with why one is not available to you, and the REST API with its OpenAPI document |
 | `/workspace/audit`, `/workspace/changes` | The hash-chained audit log; deploy change events and configuration versions with diff and undo |
-| `/workspace/settings` | Database-backed settings in sections: general, notifications, SSH, storage, security, and probing (check profiles and target sets) |
+| `/workspace/settings` | Database-backed settings in sections: general, security, alerting (routing, escalation and the providers that page people), SSH and storage |
 | `/workspace/account` | Your profile, password and SSH keys (`/workspace/ssh-keys` opens them) |
 | `/console/setup`, `/console/join`, `/console/reset`, `/oauth/authorize` | One-time setup, invitation and password-reset flows, and the OAuth 2.1 consent page for MCP clients |
 
@@ -102,24 +103,17 @@ The overview also shows:
 
 ### Monitors and status pages {#monitors-and-status-pages}
 
-`/console/monitors` shows what is monitored and how it is doing now:
+**Monitors** lists every monitor, down and degraded first, with its state, a bar of its latest checks, its 24-hour uptime and its tags; search and filter by state, tag and type. Choose one to see beside the list:
 
-- **every service** the target sets probe, failing first, with its state across the locations, its targets, the status pages that show it and its firing alert;
-- **every heartbeat**, with its last success;
-- **every resource**, with when it expires.
+- its state and why, uptime over 24 hours, 30 days and a year, its latency and certificate or domain expiry;
+- its response times by location over an hour to a week, and each location's latest result and reason;
+- its changes of state, the maintenance that covers it and the status pages that show it.
 
-A service's page has what each location saw of its targets in the last 30 minutes, with the reasons. It also lists its targets with their target sets, and its alerts.
+With `config:write`, add, edit, clone, pause, resume and remove monitors, one at a time or several at once. The form shows the settings of the chosen type. Every change is a version in the configuration history. See [Monitor a service](monitoring.md#add-an-http-monitor).
 
-With `config:write`, use **Add HTTP monitor** to select an endpoint, its check profile and its probe locations. The new service opens immediately so you can see when its first results arrive. The change appears in **Configuration** history. See [Monitor a service](monitoring.md#add-an-http-monitor).
+**Notification channels**, **Maintenance** and **Probe locations** have pages of their own ([Notification channels](monitoring.md#channels), [Maintenance](monitoring.md#maintenance)). A channel's page has **Test**, which sends a message at once.
 
-On an imported HTTP monitor, a signed-in person with `config:write` and `machines:write` can choose **Change designated machine** beside an eligible group under **Probe targets**. Check the target set, probe locations, failure domain, page label, visibility and endpoints before saving. Choose an enrolled machine or **No designated machine** to clear the selection. This only changes the response machine. The target set remains managed by its existing configuration source, which should retain the designation if it will be imported again. If an alert covers several groups, it links to a machine only if those groups agree on its enrolment. Reassigning a group applies to new incidents. An open incident can lose its recorded link if a later alert member conflicts with it.
-
-`/console/status-pages` shows the status pages as the public sees them now: each page's address, state, components, active incidents and maintenance windows. One page's view has:
-
-- its components, with the services behind each, their state and 90-day availability;
-- its incidents, each linking to its alert;
-- its maintenance;
-- links to the page, its JSON, feed and badge, as Beacon serves them under `/status/<name>`.
+**Status pages** shows the status pages as the public sees them now: each page's address, state, components, active incidents and maintenance. With `config:write`, edit a page in place: its title, description, logo, footer, components and groups, and a pinned announcement ([Publish a status page](status-pages.md)).
 
 ### Machine settings history {#machine-settings-history}
 
@@ -129,14 +123,14 @@ Enrolling or explicitly replacing a machine starts a new history. Restoring sett
 
 ### Silences and maintenance {#silences-and-maintenance}
 
-`/console/silences` shows what keeps alerts from paging people:
+**Alerts** shows the silences beside the alerts, and **Maintenance** the planned work; together they are what keeps alerts from paging people:
 
-- **The maintenance windows.** Those in progress and planned come first, then the last 20 that ended. Each shows its services, its times and who planned it.
+- **Maintenance.** What is in force and planned comes first, then what ended. Each shows its monitors, its strategy and next occurrence, and who planned it.
 - **The silences** in force or to come, as Alertmanager holds them. Each shows what it matches, its comment, who made it, when it ends and the alert it silences. An agent's or a token's silence is marked as an agent's: it is recorded but still lets people be notified.
 
 What each role may do:
 
-- With `maintenance:write`, schedule a window, end it early, or call it off before it starts.
+- With `maintenance:write`, plan maintenance, end it early, or call it off before it starts.
 - Whoever may silence (`alerts:write`) can end a silence.
 - A window's silences end with the window.
 
@@ -166,7 +160,7 @@ A new notification opens the incident it describes, even when the same service h
 
 The Feishu app card updates in place when sessions in the alert's evidence close. **Finished SSH sessions** shows session, machine and command counts and the most recent finish time. Open **Timeline** to find the replays. Beacon batches session updates and spaces them at least five minutes apart per card. It reserves the last 10% of the Feishu budget for urgent delivery.
 
-After signing in, **Linked machines** takes you to an enrolled machine named by the rule's explicit `machine` label or by the catalogue entry for a heartbeat. If your account can use SSH, the link opens the instructions for connecting with your own key. Otherwise it opens the machine details. Open the recorded session from the alert's **Sessions**, then add the handover in **Notes**.
+After signing in, **Linked machines** takes you to an enrolled machine named by the rule's explicit `machine` label or by a push monitor's machine. If your account can use SSH, the link opens the instructions for connecting with your own key. Otherwise it opens the machine details. Open the recorded session from the alert's **Sessions**, then add the handover in **Notes**.
 
 For your first connection from an incident, choose **Add an SSH key**, save your public key, then use **Back to SSH setup** for that machine. **Back to incident** returns to the same episode for rechecking and handover.
 
@@ -174,11 +168,11 @@ For your first connection from an incident, choose **Add an SSH key**, save your
 
 - **The alert itself**: title, status, severity, since when, labels, runbook.
 - **Notifications and response** shows provider acceptances, failed submissions, acknowledgement history and silences. Provider acceptance records receipt by the API for the configured destination. Pushover reports whether a device acknowledged a page. The response panel shows when the device acknowledgement pauses new escalations and keeps the device response visible after a person takes over. When Beacon pauses new escalations after a console acknowledgement, an earlier Pushover page may still repeat while cancellation is pending. The response panel shows pending cancellation, confirmation from Pushover, or the end of the retry window. Choose **Refresh status** to check whether Pushover has confirmed cancellation or the retry window has ended. The response panel also identifies cancellations that cannot be verified and older pages with no recorded cancellation result. The timeline records cancellation attempts separately from submissions. A button ends the silence.
-- **Probes**: for the alert's service, each location's latest result and reason, as `get_evidence` returns it.
+- **Probes**: for the alert's service, each location's latest result and reason, as `get_alert` returns it.
 - **Related alerts** in the same failure domain.
 - **Agents**: whether they reach machines, delivery to each hook, and one line "N sessions on M machines, K commands".
 - **Sessions**: records on related machines in the alert's window, filtered by your current machine access. With session detail permission, **Replay** opens the session.
-- **Notes**, **Changes** and the **Timeline**: everything in time order, as `get_timeline` returns it.
+- **Notes**, **Changes** and the **Timeline**: everything in time order, as the timeline of `get_alert` has it.
 
 The window opens 30 minutes before the alert started, as for the [evidence](on-call.md#the-evidence). **Probe again now** waits up to 45 seconds and opens the result on the timeline, including failures and missing results by location and target.
 
@@ -264,7 +258,7 @@ Two things it does not do:
 - **No sign-in from anywhere else.** Beacon's own accounts are the only way in.
 - **No approval workflow.** The forms are what the person's role already allows through the API, and the pause switch is the brake.
 
-Use the files, the API, MCP's `put_config` or the command line for advanced checks, catalogue and status page definitions. Configuration changes from every entry point are checked, versioned and attributed.
+Use the files, the API or the command line for probe locations, resources and status page definitions. Configuration changes from every entry point are checked, versioned and attributed.
 
 ## Check it
 
@@ -273,7 +267,7 @@ Run the loop once as a person:
 1. **Open an alert** from the card or `/console/alerts`.
 2. **Read its probes and its timeline.** You will see each location's latest result with its reason, and the events in time order.
 3. **Open a permitted session's replay from it.** Use **Replay** under **Sessions**.
-4. **Check the record is complete.** Put `get_timeline` (or the API's `GET /api/v1/alerts/{id}/timeline`) next to the alert's page. Both should show the same events: the hook's call, the sessions, the `probe_now` result and the notes.
+4. **Check the record is complete.** Put the timeline from `get_alert` (or the API's `GET /api/v1/alerts/{id}`) next to the alert's page. Both should show the same events: the hook's call, the sessions, the `probe_now` result and the notes.
 
 ## Next
 

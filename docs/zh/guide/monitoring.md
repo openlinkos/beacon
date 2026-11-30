@@ -1,39 +1,110 @@
 ---
-sourceHash: sha256-ec9115e2
+sourceHash: sha256-f427d5c2
 ---
 
 # 检测一个服务
 
-读完这一页，你的一个服务会由你运行的每个检测点来检测，每次失败都带着原因。
+读完这一页，你的一个服务会由你选的每个检测点来检测，由 Beacon 判断它是否故障，每次失败都带着原因。
 
-Beacon 监控的内容以版本的形式存在数据库里。每次修改先校验再生效，而且立即生效（不用重新部署检测点），也都能撤销。必须按时报到的任务和会到期的东西在下一页：[心跳与到期资源](heartbeats.md)。
+监控是你唯一需要添加和编辑的东西：检测什么、多久检测一次、从哪里检测、什么时候算故障、通知谁。监控以版本的形式存在 Beacon 的数据库里。每次修改先校验再生效，立即到达检测点（不用重新部署检测点），也都能撤销。按时上报的任务和会到期的东西在下一页：[推送监控与到期资源](heartbeats.md)。
 
 **你需要：**
 
 - 一个至少有一个检测点在上报的中心。添加检测点见[检测点](../self-hosting/probes.md)。
-- 一个有 `config:write` 的控制台账号或令牌。读取需要 `status:read`。
+- 一个有 `config:write` 的控制台账号或凭据。读取需要 `status:read`。
 
 参考部署里命令都通过 `docker exec beacon beacon …` 执行。
 
-## 添加 HTTP 监控 {#add-an-http-monitor}
+## 添加监控 {#add-an-http-monitor}
 
-要管理从控制台新建的监控，在服务页打开**编辑 HTTP 监控**。可以更改地址、检测位置、检测方案和告警级别，也可以移除检测。调整检测位置时，目标集会在同一个版本中迁移，服务名称和历史保留。可以从配置历史回退。通过文件或配置 API 提供的目标集继续从相应入口管理。
+在控制台打开**监控**，添加一个。选择类型，填写名字和目标，再选择检测点、检测间隔，以及连续失败多少次算故障。表单会显示每种类型自己的设置。保存后立即生效：一个间隔之内，监控页面就会有检测结果。
 
-进入控制台的**监控**，然后选择**添加 HTTP 监控**。为服务填写名称和 HTTP 或 HTTPS 地址，选择已有的 GET 或 HEAD 检测方案、检测位置和告警级别。地址应省略查询参数、片段和凭据。
+通过 API，用有 `config:write` 的凭据：
 
-如果服务有一台机器供值班人员在中断时登录，所有者可以选中它的 SSH 登记作为**指定机器**。要使用参考部署的服务中断规则，请选择**所有检测点**，或另一个至少包含两个检测点的范围。服务新触发 `ServiceDown` 事故时，登录后的告警页可链接到告警开始时的指定机器。更改指定机器只影响后续事故。如果机器登记已移除或替换，请在监控设置中重新选择登记。SSH 仍要求值班人员自己的账号权限和个人密钥。有权查看会话的人员可以回到事故页，打开这次机器登记下录制的会话。
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  "https://status.example.com/api/v1/monitors?note=the+shop" \
+  -d '{"name": "Shop", "type": "http", "target": "https://shop.example.com/healthz",
+       "interval": 60, "retries": 2, "http": {"keyword": "ok"}}'
+```
 
-保存后，服务页会列出当前检测点应完成的检测。等一个检测周期，再选择**刷新结果**。没有样本的检测显示为等待结果，最近一次实际上报的样本过久时，检测显示为过期。检测时间取自该样本。检测失败时会显示结果和已有的失败原因。服务摘要按当前地址、检测方案和检测点计算。每项新监控有独立的目标集和版本历史，可以从**配置**中撤销。已有告警规则会评估检测结果。只有明确配置为显示该服务的公开状态页才展示它。
+你会看到这个监控、新的版本号和这次修改，修改也会回显到告警群。不写 `id` 时，Beacon 用名字生成一个（`shop`）。id 是这个监控一切数据的 `service` 标签：它的结果、告警、状态页组件和静默。Agent 用 MCP 工具 `save_monitor` 做同样的事。
 
-## 为导入监控指定响应机器 {#assign-a-response-machine}
+监控页面上有它的状态、最近检测的条形图、24 小时、30 天和一年的可用率、一小时到一周内按检测点的响应时间、每个检测点的最新结果和原因，以及它的状态变化。复制会得到一个暂停状态的副本，方便从它改起；多个监控可以一起暂停、恢复或删除。
 
-在**监控**中打开服务，再选择需要关联机器的目标分组。所有者可以指定或清除响应机器。目标集和探测参数继续由它们原来的配置入口管理。若目标通过文件管理，导出本次修改后的配置即可让下次完整导入保留这项绑定。
+如果服务有一台机器供值班人员在中断时登录，把监控指定的机器（`machine`）设为它的 SSH 登记；这需要能访问那台机器。之后新触发的 `ServiceDown` 告警会链接到这台机器。SSH 仍要求值班人员自己的账号和密钥。
 
-HTTP 监控触发新的 `ServiceDown` 时，如果告警范围和故障开始时的配置指向同一台仍在登记的机器，故障页会显示该机器。Beacon 核对服务、严重级别，以及规则保留的故障域、页面和可见性。当规则合并多个目标分组时，每个匹配分组都需要绑定到同一台机器。需要不同的响应入口时，规则也可以显式提供 `machine`。这项绑定帮助值班人找到要检查的机器，SSH 连接仍按值班人自己的权限执行。
+## 监控类型 {#types}
+
+| 类型 | 目标 | 什么算通过 | 它的设置 |
+| --- | --- | --- | --- |
+| `http` | `http` 或 `https` URL | 状态码在接受范围内（默认 `200-299`），设置了关键字或 JSON 查询时也要满足 | `http`：`method`、`headers`、`body`、`accepted_status`（状态码和范围，如 `200-299`、`301`）、`keyword`（加 `keyword_absent` 表示不能出现，加 `keyword_regex` 表示是正则表达式）、`json_query`（`path`、`operator`（`==`、`!=`、`<`、`<=`、`>`、`>=` 或 `contains`）、`value`）、`basic_auth`、`bearer_token_file`、`max_redirects`（默认 10，0 表示不跟随）、`ignore_tls`、`require_tls` |
+| `tcp` | `host:port` | 端口接受连接 | `tcp`：`tls`、`ignore_tls`、`query_response`（依次 `send` 的行和 `expect` 的正则表达式） |
+| `ping` | 主机名或地址 | ICMP echo 有回应 | `ping`：`packets`（1 到 10） |
+| `dns` | 要解析的名字 | 名字能解析；给了 `expected` 时解析结果要是其中之一 | `dns`：`record_type`（`A`、`AAAA`、`CNAME`、`MX`、`NS`、`TXT`、`SRV` 或 `PTR`）、`resolver`（默认用各检测点自己的）、`expected` |
+| `push` | 无 | 任务至少每个间隔上报一次 | 一个令牌，只显示一次（[推送监控](heartbeats.md)） |
+| `registry` | 镜像仓库的 `https` URL | 仓库能给出镜像的 manifest | `registry`：`repository`、`reference`、`username`、`password_file` |
+| `git` | 仓库的 `https` URL | 仓库返回它的 refs | `git`：`username`、`password_file` |
+| `rdap` | 域名 | 域名已注册；读出它的到期时间 | `rdap`：`server`（默认 `https://rdap.org`） |
+| `group` | 无 | 组里（`parent`）的每个监控都正常 | 有一个成员故障或部分故障，组就算故障 |
+
+每种类型都有：
+
+- `name`、`description` 和 `tags`（名字加可选的值，如 `team: web`；每个标签的颜色统一设置一次）；
+- `interval`（两次检测之间的秒数，默认 60，至少 20）、`timeout`（默认 20 秒，要短于间隔）、`retries` 和 `retry_interval`；
+- `locations` 和 `regions`：[从哪里检测](#targets)；
+- 告警用的 `severity`（默认 `critical`，或 `warning`、`info`）、`failure_domain` 和 `labels`；
+- `channels`，即接收它通知的[通知渠道](#channels)，以及 `resend_interval`；
+- `paused`、`upside_down`、`cert_expiry_days`、`ip_version`（`ip4` 或 `ip6`），以及它所属的分组 `parent`。
+
+**HTTP 认证、镜像仓库和 Git 的密码与令牌**从不写进监控。`password_file` 和 `bearer_token_file` 只写各检测点密钥目录（默认 `/etc/beacon-probe/secrets`）里的文件名。带路径的值会被拒绝，返回 `config.invalid`，所以有 `config:write` 也无法让检测点读取它机器上的任意文件。
+
+**Ping** 不需要在检测点上装额外的软件。系统允许时它用非特权 ICMP 套接字（Linux 上在 `net.ipv4.ping_group_range` 范围内的用户、macOS、BSD），否则用原始套接字，这需要 root 或 `CAP_NET_RAW`。两者都打不开时，检测失败，原因为 `config`，并说明为什么。
+
+## 监控什么时候算故障 {#evaluation}
+
+Beacon 根据检测点推送的结果，自己判断每个监控：
+
+- **一个检测点判定失败**：它对这个监控连续失败的次数超过监控的 `retries`。失败后，这个检测点隔 `retry_interval`（默认同检测间隔）再检测一次。期间监控处于 **pending**。
+- **监控算故障**：失败的检测点至少两个，并且不少于有数据的检测点的一半；或者它是唯一有数据的检测点。单个检测点的抖动不会叫醒任何人。
+- **部分故障**：有检测点失败，但还不够算故障。
+- **恢复**：第一次成功打破上面的条件，就算恢复。
+- 连续三个间隔（且至少两分钟）没有任何上报的检测点不计入。
+- **推送监控**：任务错过的间隔数超过 `retries`，或连续这么多次上报 `down`，就算故障。
+- **分组**取成员里最差的状态；成员部分故障时，分组算故障。
+
+状态有 `up`、`down`、`pending`、`degraded`、`maintenance`、`paused` 和 `unknown`（还没有结果）。
+
+| 告警 | 何时 | 级别 |
+| --- | --- | --- |
+| `ServiceDown` | 监控故障 | 监控自己的级别 |
+| `ServiceDegraded` | 至少两个检测点失败，但不到一半，持续 5 分钟 | `warning` |
+| `MainlandPathDegraded` | 所有大陆检测点失败而海外的成功，持续 5 分钟：多半是线路问题，不是服务 | `warning` |
+| `CertificateExpiring` | 证书在 `cert_expiry_days` 天内到期 | `warning`，7 天内转 `critical` |
+| `DomainExpiring` | `rdap` 监控的域名在 `cert_expiry_days` 天内到期 | `warning`，7 天内转 `critical` |
+
+这些告警发给值班的人、卡片、Agent 的钩子和[通知渠道](#channels)，监控恢复时随之恢复。每条都带原因和失败的检测点，[证据](on-call.md#the-evidence)里有每个检测点的结果。
+
+- **反向**（`upside_down: true`）把每次检测反过来：失败算正常，通过算故障。用于必须保持不可达的东西。
+- **暂停**的监控不检测，它的告警随之恢复。
+- 人安排的**维护**期间，相关监控处于 `maintenance` 状态并保持安静（[维护](#maintenance)）。
+- **提醒**：设置了 `resend_interval` 时，监控持续故障期间，每隔这么多次检测就再通知一次通知渠道。
+
+规则引擎保留 `ProbeLocationDown`（检测点不再上报）和 `ResourceExpiring`（[到期资源](heartbeats.md#watch-things-that-expire)），以及你自己的规则。
+
+## 从哪里检测 {#targets}
+
+- **`locations`** 按 id 指定检测点。
+- **`regions`** 指定地区，`overseas` 或 `mainland`：其中所有检测点。
+- 两者都不写，所有检测点都检测这个监控。
+
+推送和分组监控不由检测点检测。检测点在下一次拉取时（一分钟内）拿到修改，并按每个监控自己的间隔检测。
+
+比这个版本更旧的检测点只懂第一版检测协议。它们继续检测自己能描述的 HTTP、TCP、镜像仓库、Git 和 RDAP 监控（按它们自己的间隔），跳过其余的：ping、DNS、关键字和 JSON 查询、请求体、认证和 TLS 选项。升级某个检测点上的 `beacon-probe`，它就会检测这些。
 
 ## 添加检测点 {#locations}
 
-一个检测点就是一台运行 `beacon-probe agent` 的机器。先把它加进目录，再在那台机器上安装检测程序。目录里没有的 id，登记时会失败。
+一个检测点就是一台运行 `beacon-probe agent` 的机器。先把它加进目录，再到那台机器上安装检测程序。登记一个目录里没有的 id 会失败。
 
 ```bash
 curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -41,129 +112,165 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
   -d '{"name": "Germany - Frankfurt", "region": "overseas", "network": "BGP", "probe": {"timeout": "30s"}}'
 ```
 
-你会看到新的版本号和这一项，修改也会回显到告警群。
+你会看到新的版本号和这个条目，修改也会回显到告警群。控制台的**检测点**页面列出所有检测点，以及各自最近一次上报的时间。
 
-网关给检测点写入的所有数据打上目录里的 `location`、`region`、`network` 和 `host` 标签，以及 `job="probe"`。检测点自己报的一概不用。
+网关给检测点写入的所有数据打上目录里的 `location`、`region`、`network` 和 `host` 标签，以及 `job="probe"`。这些会覆盖检测点自报的任何同名标签。
 
-- `region`（`overseas` 或 `mainland`）让规则分得清线路问题和故障。
-- `name` 是公开的，显示在[状态页](status-pages.md)上。所以按地点和网络命名，不写厂商。
+- `region`（`overseas` 或 `mainland`）让 Beacon 能区分线路问题和服务中断。
+- `name` 是公开的，显示在[状态页](status-pages.md)上。按地点和网络命名检测点，不要写服务商。
 
 条目的每个字段见目录参考：[目录](../reference/catalogue.md)。
 
-## 添加目标集 {#targets}
+## 检测为什么失败 {#reasons}
 
-检测目标是被检测的对象：一个 URL、一个 `host:port`、镜像仓库里的一个仓库，或一个域名。目标按目标集分组，目标集的名字决定由哪些检测点来测。
+每次失败的检测都保留原因。监控页面、`get_alert` 和 VictoriaMetrics 里的 `probe_failure_info{reason}` 都给出它：
 
-一个目标集是一组列表，格式和 Prometheus 的文件服务发现相同。每一组是一些目标，加上它们共用的标签：
+| 原因 | 发生了什么 |
+| --- | --- |
+| `dns` | 名字解析不出来 |
+| `dns_answer` | 名字解析出来了，但不是预期的结果 |
+| `connect` | 连接被拒绝或被重置 |
+| `timeout` | 没有按时应答 |
+| `tls` | TLS 握手或证书出错 |
+| `not_ssl` | 要求 HTTPS，却是明文 HTTP |
+| `redirects` | 重定向次数超过允许值 |
+| `http_status` | 监控不接受的状态码 |
+| `body`、`keyword` | 缺少关键字，或者出现了必须不存在的关键字 |
+| `json_query` | JSON 查询不成立 |
+| `protocol` | 应答的类型不对 |
+| `banner` | TCP 服务没说出预期的内容 |
+| `no_reply` | ping 没有收到 echo 回应 |
+| `auth`、`manifest` | 镜像仓库拒绝了凭据，或者没有这个 manifest |
+| `config` | 监控或检测点无法执行这次检测 |
+| `no_push` | 推送监控的任务没有按时上报 |
+
+不想等下一个间隔，可以在监控页面重测、调用 `POST /api/v1/monitors/{id}/probe`，或用 MCP 工具 `probe_now`：所有检测点立即检测，在等待时间内给出结果。某个监控只在一个检测点总是失败时，[某个目标一直失败](../self-hosting/troubleshooting.md#a-target-always-fails)逐个讲解原因。
+
+## 通知渠道 {#channels}
+
+除了值班的人（卡片、事故群、电话升级），告警还可以发到通知渠道。在控制台打开**通知渠道**，添加一个，用**测试**立即发一条消息。渠道可以是：
+
+| 类型 | 需要什么 |
+| --- | --- |
+| `webhook` | 一个 URL 和签名密钥：签名的 JSON，与[通知 Webhook](../integrations/notification-webhook.md) 的格式相同，`version` 为 2，并带 `title`、`text` 以及告警的 `monitor`、`service` 和 `reason` |
+| `slack`、`discord`、`teams`、`wecom` | 传入 Webhook 的 URL |
+| `feishu`、`dingtalk` | 群机器人的 Webhook URL，设置了签名时还有签名密钥 |
+| `telegram` | 机器人令牌和 chat id |
+| `email` | SMTP 主机、端口、加密方式（`starttls`、`tls` 或 `none`）、用户名、密码、发件人和收件人 |
+| `pushover` | 用户 key、应用令牌和优先级 |
+| `bark` | 设备 URL |
+| `ntfy` | 服务器（默认 `https://ntfy.sh`）、主题、需要时的令牌和优先级 |
+| `gotify` | 服务器、应用令牌和优先级 |
+| `matrix` | homeserver、房间 id 和访问令牌 |
+
+- **密钥**（带令牌的 URL、密码、机器人令牌）用主密钥封存，之后不再显示。控制台只显示哪些已设置。修改时没给出的密钥保持不变。
+- **哪些渠道收到告警**：监控的 `channels`。没有指定渠道的监控的告警，以及不属于任何监控的告警，发到**默认**渠道。新监控没有指定自己的渠道时，会用默认渠道。**应用到全部**把一个渠道加到所有监控上。
+- **说什么**：触发和恢复，用配置的语言，带监控、原因和事故链接；监控要求时，持续故障期间还会发提醒。
+- **投递**：消息在数据库里的队列中等待。失败的消息一分钟后重试，之后间隔翻倍，最长一小时，一天后放弃。重启不会丢消息。渠道页面显示待投递的消息和最近一次错误。
+
+渠道由人或独立凭据用 `config:write` 修改；Agent 不行，因为渠道会把告警发出 Beacon。REST 接口见[通知渠道](../reference/api.md#notification-channels)。
+
+有通知渠道之前的通知 Webhook 和 Slack 设置，在首次启动时变成了同类型的默认渠道，地址和密钥不变。旧设置还生效时，Beacon 继续通过它发送，它对应的渠道保持安静。在**设置**的**告警**分区清除这项设置（或者 `PATCH /api/v1/settings/alerting`，把它的密钥设为 `""`），渠道就会接手。
+
+## 维护 {#maintenance}
+
+维护是对一些监控的计划内工作。在控制台打开**维护**，选择监控和策略：
+
+| 策略 | 何时生效 |
+| --- | --- |
+| `once` | 一个窗口，最长 7 天，90 天内开始 |
+| `manual` | 从开始起，直到有人结束它 |
+| `weekly` | 在选定的星期几，从某个时刻起，持续若干分钟 |
+| `monthly` | 在每月选定的日子（或最后一天），从某个时刻起，持续若干分钟 |
+| `cron` | 在五个字段的 cron 表达式给出的时刻，持续若干分钟 |
+
+周期性的维护有时区（默认 UTC）和结束日期，不写就是一年后。通过 API：
 
 ```bash
-curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  https://status.example.com/api/v1/config/targets/all-web \
-  -d '[{"targets": ["https://example.com/healthz"], "labels": {"module": "http_head", "service": "example.com"}}]'
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  https://status.example.com/api/v1/maintenance \
+  -d '{"services": ["shop"], "title": "Weekly database backup", "description": "The shop is read-only for a few minutes.",
+       "schedule": {"strategy": "weekly", "weekdays": [0], "start_time": "02:00", "minutes": 30, "timezone": "Europe/Berlin"}}'
 ```
 
-- `module` 说明用哪个模块。`service` 说明结果属于哪个服务：告警、卡片和状态页都按服务来说。两者必填。
-- `severity`（`critical`、`warning` 或 `info`）就是告警的级别。
-- `failure_domain` 标明哪些东西会一起坏，相关的告警会在[证据](on-call.md#the-evidence)里并排显示。
-- 名字决定谁来测：`all-…` 是所有检测点，`overseas-…` 和 `mainland-…` 是该地区，`<检测点 id>-…` 只有这个检测点。其他名字一律拒绝，名字打错不会让某项检测悄悄停掉。
+维护生效期间，它的监控处于 `maintenance` 状态，不发告警；[状态页](status-pages.md#maintenance)会提前公告并显示它。结束维护，或在开始前取消，告警就恢复。安排和结束都记入审计日志，并回显到告警群。
 
-检测点下次拉取时就会拿到修改，最多一分钟。`GET /api/v1/config/targets` 列出每个目标集和检测它的检测点（`probed_by`）。
+Agent 或独立令牌安排的维护只公告、不让任何东西安静：期间出的问题照样叫醒人。只有人安排的维护才会让监控保持安静。
 
-## 手动测一次目标 {#check-a-target-by-hand}
+## 徽章 {#badges}
 
-检测失败时，`probe_failure_info{reason}` 给出原因：`dns`、`connect`、`timeout`、`tls`、`not_ssl`、`http_status`、`body` 等。
+公开状态页展示的监控有徽章，可以放进 README 或 wiki：
 
-想把一个模块先试一遍再发给所有检测点，就在任何装了 `beacon-probe` 的机器上运行：
-
-```bash
-beacon-probe run -modules modules.yml http_head https://example.com/healthz
+```
+https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime
 ```
 
-你会看到这次结果的指标，失败时是 `failed: <原因>: <细节>`。只有某一个检测点总是测不通时，[目标总是失败](../self-hosting/troubleshooting.md#a-target-always-fails)逐条讲了原因。
+`kind` 是 `status`（默认）、`uptime`（24 小时）、`uptime-30d`、`response`（毫秒）或 `cert`（证书剩余天数）。徽章说的不会比状态页多，所以没有公开状态页展示的监控没有徽章。`?lang=zh` 用中文显示文字。
 
-## 模块 {#modules}
+## 修改时不踩到别人 {#change-it-without-stepping-on-anyone}
 
-模块规定怎么检测。参考部署自带 `http_head`、`http_get_200`、`http_get_healthy`、`tcp_tls` 和 `rdap_domain` 五个。
+每次修改，不管从哪个入口来，都和整份配置一起校验。通不过的修改被拒绝，返回 `config.invalid`，什么都不会改。修改需要 `config:write`。只把它给你愿意让他修改 Beacon 监控内容的人（[作用域](../reference/api.md#scopes)）。
 
-- **格式。** 文件格式在 `http` 和 `tcp` 上与 [Blackbox Exporter](https://github.com/prometheus/blackbox_exporter/blob/master/CONFIGURATION.md) 相同，另有 Beacon 自己的 `registry`、`git` 和 `rdap` 检测方式。
-- **超时。** 每个模块都有 `timeout`，默认 10 秒。检测点的 `probe.timeout` 可以把它加长。
-- **密码。** `password_file` 只能写检测点密钥目录（默认 `/etc/beacon-probe/secrets`）里的文件名。值里带路径就会被拒绝，返回 `config.invalid`，所以拿着 `config:write` 的人没法让检测点读它机器上的任意文件。
-
-模块同样走 `/api/v1/config/modules/{name}`。每种检测方式的每个字段见目录参考：[目录](../reference/catalogue.md)。
-
-## 改动不踩到别人 {#change-it-without-stepping-on-anyone}
-
-不管通过什么途径，每次修改都按文件一贯的规则校验。通不过的返回 `config.invalid`，什么都不改。
-
-修改需要 `config:write`。只把它给你愿意让他改这些文件的人（[作用域](../reference/api.md#scopes)）。
-
-1. **写明你基于哪个版本。** 先读、想好、再写入的 Agent 应当带上 `if_version`。这样它永远不会覆盖别人在这期间做的修改：
+1. **写明你改的是哪个版本。** 先读、再想、再写的 Agent 应该传 `if_version`。这样它永远不会覆盖别人在此期间做的修改：
 
    ```bash
-   curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-     "https://status.example.com/api/v1/config/targets/all-web?if_version=12" \
-     -d '[{"targets": ["https://example.com/healthz", "https://www.example.com/"], "labels": {"module": "http_head", "service": "example.com"}}]'
+   curl -X PATCH -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     "https://status.example.com/api/v1/monitors/shop?if_version=12" \
+     -d '{"retries": 3}'
    ```
 
-   生效的已是更新的版本时，修改返回 `config.conflict`。重新读一遍，再做决定。
+   如果已有更新的版本生效，修改被拒绝，返回 `config.conflict`。重新读一遍，再重新决定。
 
-2. **看历史，撤销修改。** 每次修改都是一个版本，记着谁、通过什么和备注。最近 10,000 次都保留：
+2. **看历史，撤销修改。** 每次修改都是一个版本，记下谁改的、经哪个入口、备注是什么。保留最近 10,000 个：
 
    ```bash
    docker exec beacon beacon config history
    docker exec beacon beacon config revert 12
    ```
 
-   之后另一次修改又动过其中某一项时，撤销返回 `config.conflict`。先撤销那一次。
+   之后的修改动过其中某一项时，撤销会被拒绝，返回 `config.conflict`。先撤销那一次。
 
 ## 文件的导入与导出 {#files-import-and-export}
 
-目录、目标集和模块文件也可以是文件，用于导入和导出：`catalog/*.yaml`、`targets/*.yaml`、`targets/modules.yml`。
+配置也以文件的形式存在，用于导入和导出：`catalog/*.yaml`（检测点、到期资源和状态页）和 `monitors/*.yaml`（监控和标签，放在 `monitors` 和 `tags` 两个键下）。导出写到 `monitors/monitors.yaml`。
 
-导入把文件当作完整的配置。**文件里没有的项会被删除**，所以每次都先看一眼：
+导入会把这些文件当作全部配置。**文件里没有的条目会被删除**，所以一定先看一眼：
 
 ```bash
 docker exec beacon beacon config import /etc/beacon -dry-run
 docker exec beacon beacon config import /etc/beacon -note "ops repository at 4f2c1e0"
 ```
 
-`config export DIR` 把当前生效的配置写回一个目录。两种做法选一种并坚持下去：
+`config export DIR` 把当前生效的配置写回一个目录。选一种工作方式，坚持下去：
 
-- 要么以文件为准，每次修改都是一次导入；
-- 要么以 Beacon 为准，文件只是导出的结果。
+- 要么文件是源头，每次修改都是一次导入；
+- 要么 Beacon 是源头，文件是导出的结果。
 
-数据库为空时，Beacon 第一次启动会导入一次文件。此后收到 `SIGHUP`，只在上次导入之后没有通过 Beacon 改过配置时才导入（[配置](../self-hosting/configuration.md)）。
+导入也能读有监控之前的布局：检测目标集（`targets/*.yaml`）、模块文件（`targets/modules.yml`）和目录里的心跳。它按模块把每个目标变成对应类型的监控，从目标集名字指定的检测点检测；把每个心跳变成推送监控。只有一个目标的服务，用服务名做监控的 id，状态页、静默和告警历史都还能找到它。有多个目标的服务，每个目标一个监控，状态页组件随之更新。这个版本首次启动时，也会把数据库里原有的内容这样转换一次，作为历史里的一次修改；再次启动不会改动任何东西。
 
-## 心跳 {#heartbeats}
-
-必须按时报到的任务和会到期的东西，靠日期而不是检测来盯：见[心跳与到期资源](heartbeats.md)。
+Beacon 用空数据库启动时，会导入一次这些文件。之后，只有自上次导入以来没有通过 Beacon 做过任何修改，`SIGHUP` 才会重新导入（[配置](../self-hosting/configuration.md)）。
 
 ## 检查一下 {#check-it}
 
-目标集写入一分钟后，查检测点发来的数据。用中心的 VictoriaMetrics，地址是 `http://127.0.0.1:8428/vmui`：
+添加监控一分钟后，打开它的页面。你选的每个检测点都有结果，监控显示**正常**。或者问 API：
 
+```bash
+curl -H "Authorization: Bearer $TOKEN" "https://status.example.com/api/v1/monitors/shop?beats=5"
 ```
-probe_success{service="example.com"}
-```
 
-你会看到每个检测点一行，服务正常应答时都是 1。
+你会在 `state` 里看到 `"status": "up"`，`location_results` 里每个检测点一条。
 
-按参考规则，持续 3 分钟满足下面两条，服务才算故障：
-
-- 至少两个检测点失败；
-- 并且不少于有数据的检测点的一半。
-
-所以单个检测点的检查不会惊动任何人（[Beacon 如何工作](concepts.md#an-alerts-path)）。
+要看告警这一侧，把一个监控指向返回 503 的 URL，或者[演练一次故障](drills.md)。重试次数用完后，所有检测点都判定失败，`ServiceDown` 触发，原因是 `http_status`，它的通知渠道也会收到。
 
 不工作时：
 
-- [检测点没有数据](../self-hosting/troubleshooting.md#a-probe-location-shows-no-data)
-- [目标总是失败](../self-hosting/troubleshooting.md#a-target-always-fails)
+- [某个检测点没有数据](../self-hosting/troubleshooting.md#a-probe-location-shows-no-data)
+- [某个目标一直失败](../self-hosting/troubleshooting.md#a-target-always-fails)
 - [导入或 SIGHUP 没有改变配置](../self-hosting/troubleshooting.md#an-import-or-sighup-did-not-change-the-configuration)
-- [修改被 config.conflict 或 config.invalid 拒绝](../self-hosting/troubleshooting.md#a-change-is-refused-with-configconflict-or-configinvalid)
+- [修改被拒绝，返回 config.conflict 或 config.invalid](../self-hosting/troubleshooting.md#a-change-is-refused-with-configconflict-or-configinvalid)
 
 ## 下一步 {#next}
 
-- [心跳与到期资源](heartbeats.md)：Beacon 按日期盯着的任务和到期日。
-- [发布状态页](status-pages.md)：检测点的共识，公之于众。
-- [让 Agent 值班](on-call.md)：由此产生的告警叫醒谁。
+- [推送监控与到期资源](heartbeats.md)：按时上报的任务，以及 Beacon 盯着的日期。
+- [发布状态页](status-pages.md)：检测点的共识，公开出来。
+- [让 Agent 值班](on-call.md)：这些告警会叫醒谁。

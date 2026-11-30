@@ -3,7 +3,7 @@
 Beacon keeps all runtime configuration and encrypted secrets in its database. There is no local `config.yaml` file to edit or restart for:
 
 - **System settings and secrets**: public URLs, trusted proxies, alert routing, VictoriaMetrics connection, SSH channel options, Feishu/Slack/webhook/phone notification channels, escalation policies and Agent wake hooks. Stored in Beacon's database, encrypted under `<data-dir>/master.key`, and edited live in the console's **System Settings** page (`/workspace/settings`), through `GET /api/v1/settings` and `PUT /api/v1/settings`, or a section at a time with `PATCH /api/v1/settings/{section}`.
-- **The catalogue, probe targets and modules**: what is checked and from where. Stored in Beacon's database as versioned items and edited in **Service Monitors** (`/workspace/monitors`), **Status Pages** (`/workspace/status-pages`), REST, MCP or `beacon config`. [Monitor a service](../guide/monitoring.md) covers them in detail.
+- **Monitors and the catalogue**: what is checked and from where, notification channels, maintenance and status pages. Stored in Beacon's database as versioned items and edited in **Monitors** (`/workspace/monitors`), **Status pages** (`/workspace/status-pages`), REST, MCP or `beacon config`. [Monitor a service](../guide/monitoring.md) covers them in detail.
 
 The examples assume the reference deployment from [On a server](install.md).
 
@@ -40,10 +40,10 @@ If you rotate the rule engine's bearer token (`POST /api/v1/settings/rules-token
 
 ## Importing and exporting catalogue files
 
-Starter probe locations, targets, modules and status pages in `deploy/catalog` and `deploy/targets` are imported once on initial installation (`beacon config import /etc/beacon`). From then on the database is the source of truth:
+Starter probe locations, monitors and status pages in `deploy/catalog` and `deploy/targets` are imported once on initial installation (`beacon config import /etc/beacon`); target sets and modules in the layout from before monitors become monitors. From then on the database is the source of truth:
 
 - **`beacon config import DIR`** imports a directory as one versioned change (`-dry-run` previews what would change).
-- **`beacon config export DIR`** writes the active catalogue, targets and modules to files so you can commit snapshots to git.
+- **`beacon config export DIR`** writes the active catalogue and monitors to files (`catalog/*.yaml`, `monitors/monitors.yaml`) so you can commit snapshots to git.
 - **`beacon config history`** and **`beacon config revert VERSION`** inspect and undo changes.
 
 [Files, import and export](../guide/monitoring.md#files-import-and-export) explains how full-directory imports treat omitted items.

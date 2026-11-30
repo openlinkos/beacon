@@ -17,6 +17,18 @@ const paths: Record<string, ReactNode> = {
     <circle cx="12" cy="12" r="2" />
     <path d="m13.41 10.59 5.66-5.66" />
   </>,
+  // monitoring: notification channels, maintenance, probe locations
+  'bell': <>
+    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+  </>,
+  'wrench': <>
+    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+  </>,
+  'map-pin': <>
+    <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+    <circle cx="12" cy="10" r="3" />
+  </>,
   'plug': <>
     <path d="M12 22v-5" />
     <path d="M9 8V2" />

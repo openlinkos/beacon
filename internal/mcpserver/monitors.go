@@ -1,0 +1,209 @@
+package mcpserver
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/configdb"
+	"github.com/openlinkos/beacon/internal/monitor"
+	"github.com/openlinkos/beacon/internal/monitors"
+	"github.com/openlinkos/beacon/internal/store"
+)
+
+// The monitor tools: list monitors with their states, read one with its checks, add or change one,
+// remove one, and plan or end maintenance. They call the same methods as REST (package monitors).
+
+// MonitorInstructions follow Instructions when the server has the monitors.
+const MonitorInstructions = `Monitors are what Beacon checks (docs/guide/monitoring.md): HTTP(s), TCP, ping, DNS, push (a job reports in),
+registry, git, RDAP (a domain's expiry) and groups of monitors, each checked from the probe locations it names. Beacon
+judges them itself: down after more failed checks in a row than the monitor's retries, from at least two locations and
+half of those reporting, up on the first success. list_monitors shows each one's state and failing locations;
+get_monitor its latest checks, uptime, locations and events. save_monitor adds or changes one (pass the version you read
+as if_version) and the probes pick it up at once; delete_monitor removes one. Plan work with schedule_maintenance, which
+quiets the monitors it names and is shown on the status pages; end_maintenance ends it early or calls it off.`
+
+type (
+	listMonitorsIn struct {
+		Status string `json:"status,omitempty" jsonschema:"only monitors in these states, comma-separated: up, down, pending, degraded, maintenance, paused, unknown"`
+		Tag    string `json:"tag,omitempty" jsonschema:"only monitors with this tag (name, or name:value)"`
+		Type   string `json:"type,omitempty" jsonschema:"only monitors of this type: http, tcp, ping, dns, push, registry, git, rdap, group"`
+		Query  string `json:"q,omitempty" jsonschema:"text in the id, name, target or description"`
+		Beats  int    `json:"beats,omitempty" jsonschema:"with each monitor, its latest checks, up to 50"`
+	}
+	getMonitorIn struct {
+		ID    string `json:"id" jsonschema:"the monitor's id, as list_monitors gives it"`
+		Beats int    `json:"beats,omitempty" jsonschema:"its latest checks, up to 100; default 20"`
+	}
+	saveMonitorIn struct {
+		Monitor   map[string]any `json:"monitor" jsonschema:"the whole monitor: type, target, name, interval, retries, locations, tags, settings of its type (http, tcp, ping, dns, registry, git, rdap); without an id a new one gets one from its name"`
+		IfVersion int64          `json:"if_version,omitempty" jsonschema:"the version you last saw (list_monitors returns it): refused with config.conflict when a later one is in force"`
+		Note      string         `json:"note,omitempty" jsonschema:"why; kept with the change and shown in the alert chat"`
+	}
+	deleteMonitorIn struct {
+		ID   string `json:"id" jsonschema:"the monitor's id"`
+		Note string `json:"note,omitempty" jsonschema:"why"`
+	}
+	scheduleIn struct {
+		Monitors    []string `json:"monitors" jsonschema:"the monitors the work touches, by id"`
+		StartsAt    string   `json:"starts_at,omitempty" jsonschema:"when the work begins, RFC 3339 such as 2026-11-03T02:00:00Z, within 90 days; now when left out"`
+		EndsAt      string   `json:"ends_at,omitempty" jsonschema:"when a single window ends, RFC 3339, at most 7 days after it begins; for manual and recurring maintenance, when it stops (a year when left out)"`
+		Title       string   `json:"title" jsonschema:"what is done, for the public status pages"`
+		Description string   `json:"description,omitempty" jsonschema:"more for the public: what people will notice"`
+		Strategy    string   `json:"strategy,omitempty" jsonschema:"once (the default: one window), manual (until end_maintenance), weekly, monthly or cron"`
+		Weekdays    []int    `json:"weekdays,omitempty" jsonschema:"weekly: 0 (Sunday) to 6"`
+		DaysOfMonth []int    `json:"days_of_month,omitempty" jsonschema:"monthly: 1 to 31, or -1 for the last day"`
+		StartTime   string   `json:"start_time,omitempty" jsonschema:"weekly and monthly: HH:MM in the time zone"`
+		Cron        string   `json:"cron,omitempty" jsonschema:"cron: five fields, minute hour day-of-month month day-of-week, such as 0 2 * * 0"`
+		Minutes     int      `json:"minutes,omitempty" jsonschema:"weekly, monthly and cron: how long each occurrence lasts"`
+		TimeZone    string   `json:"timezone,omitempty" jsonschema:"an IANA time zone such as Asia/Shanghai; UTC when left out"`
+	}
+	maintenanceIDIn struct {
+		ID string `json:"id" jsonschema:"the maintenance window's id, as get_monitor or list_monitors shows it"`
+	}
+)
+
+func parseTime(field, s string) (time.Time, error) {
+	if strings.TrimSpace(s) == "" {
+		return time.Time{}, nil
+	}
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(s))
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%s is a time in RFC 3339, such as 2026-11-03T02:00:00Z", field)
+	}
+	return t, nil
+}
+
+// monitorError says a monitor error with its code first, as REST answers it.
+func monitorError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, monitors.ErrNotFound):
+		return fmt.Errorf("monitor.not_found: %w", err)
+	case errors.Is(err, configdb.ErrConflict):
+		return fmt.Errorf("config.conflict: %w", err)
+	case errors.Is(err, configdb.ErrInvalid):
+		return fmt.Errorf("config.invalid: %w", err)
+	case errors.Is(err, configdb.ErrMachineScope):
+		return fmt.Errorf("auth.scope: %w", err)
+	}
+	return err
+}
+
+func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
+	read := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: t(false)}
+
+	registerTool(s, &mcp.Tool{Name: "list_monitors", Title: "List monitors", Annotations: read,
+		Description: "Every monitor with its state (up, down, pending, degraded, maintenance, paused, unknown), since when, why it fails and from which " +
+			"locations, its last latency and 24-hour uptime, and the count of each state; with beats, its latest checks. Also the maintenance in force or to come, and how alerting stands (ready, alerts firing by severity, acknowledged, the routes to people, the chat budget). Narrow by state, tag, type and text."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in listMonitorsIn) (*mcp.CallToolResult, monitors.List, error) {
+			if _, err := need(ctx, "status:read", "config:write"); err != nil {
+				return nil, monitors.List{}, err
+			}
+			return nil, ms.List(monitors.Filter{Status: in.Status, Tag: in.Tag, Type: in.Type, Query: in.Query, Beats: min(max(in.Beats, 0), 50)}), nil
+		})
+
+	registerTool(s, &mcp.Tool{Name: "get_monitor", Title: "Get a monitor", Annotations: read,
+		Description: "One monitor: its settings, state, latest checks (with location, latency and reason), each location's latest result, " +
+			"uptime over 24 hours, 30 days and a year, average latency, certificate and domain expiry, its recent changes of state, the " +
+			"maintenance that covers it and the status pages that show it."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in getMonitorIn) (*mcp.CallToolResult, monitors.Detail, error) {
+			if _, err := need(ctx, "status:read", "config:write"); err != nil {
+				return nil, monitors.Detail{}, err
+			}
+			beats := in.Beats
+			if beats == 0 {
+				beats = 20
+			}
+			d, err := ms.Get(in.ID, beats)
+			return nil, d, monitorError(err)
+		})
+
+	registerTool(s, &mcp.Tool{Name: "save_monitor", Title: "Add or change a monitor", OutputSchema: object,
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(true), IdempotentHint: true, OpenWorldHint: t(false)},
+		Description: "Add a monitor, or replace one whole (read it with get_monitor first and change what you were asked to). It is checked with the whole " +
+			"configuration (config.invalid says what to put right) and every probe location picks it up at once. A new push monitor's token is in the " +
+			"answer, shown once: its job reports with GET /api/v1/push/<token> on the gateway. Secrets for HTTP authentication are file names in the " +
+			"probes' secrets directory, never values."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in saveMonitorIn) (*mcp.CallToolResult, monitors.Saved, error) {
+			p, err := needPrincipal(ctx, "config:write")
+			if err != nil {
+				return nil, monitors.Saved{}, err
+			}
+			actor := bridge.ActorOf(p, "mcp")
+			who := configdb.Actor{Name: actor.Name, Via: actor.Via, Principal: &p}
+			var m monitor.Monitor
+			raw, _ := json.Marshal(in.Monitor)
+			dec := json.NewDecoder(bytes.NewReader(raw))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&m); err != nil {
+				return nil, monitors.Saved{}, fmt.Errorf("bad_input: not a monitor: %w", err)
+			}
+			if _, exists := ms.Config.Monitor(strings.TrimSpace(m.ID)); m.ID != "" && exists {
+				out, err := ms.Replace(ctx, who, m.ID, m, in.Note, in.IfVersion)
+				return nil, out, monitorError(err)
+			}
+			out, err := ms.Create(ctx, who, actor, m, in.Note)
+			return nil, out, monitorError(err)
+		})
+
+	registerTool(s, &mcp.Tool{Name: "delete_monitor", Title: "Remove a monitor", OutputSchema: object,
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(true), IdempotentHint: true, OpenWorldHint: t(false)},
+		Description: "Remove a monitor: the probes stop checking it, its alerts resolve and a push monitor's token is revoked. The change is in the history and can be reverted."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in deleteMonitorIn) (*mcp.CallToolResult, store.ConfigChange, error) {
+			p, err := needPrincipal(ctx, "config:write")
+			if err != nil {
+				return nil, store.ConfigChange{}, err
+			}
+			actor := bridge.ActorOf(p, "mcp")
+			ch, err := ms.Delete(ctx, configdb.Actor{Name: actor.Name, Via: actor.Via, Principal: &p}, []string{in.ID}, in.Note)
+			return nil, ch, monitorError(err)
+		})
+
+	registerTool(s, &mcp.Tool{Name: "schedule_maintenance", Title: "Plan maintenance",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(false)},
+		Description: "Plan work on some monitors, once (a window of at most 7 days, starting within 90), until ended (manual), or recurring weekly, monthly or by cron in a time zone: " +
+			"the public status pages show it ahead of time and while it lasts, and the monitors are quiet meanwhile. Maintenance an agent or a standalone token plans is announced but quiets " +
+			"nothing, so people are still paged for what breaks meanwhile."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in scheduleIn) (*mcp.CallToolResult, store.Maintenance, error) {
+			who, err := need(ctx, "maintenance:write")
+			if err != nil {
+				return nil, store.Maintenance{}, err
+			}
+			start, err := parseTime("starts_at", in.StartsAt)
+			if err != nil {
+				return nil, store.Maintenance{}, err
+			}
+			end, err := parseTime("ends_at", in.EndsAt)
+			if err != nil {
+				return nil, store.Maintenance{}, err
+			}
+			mi := bridge.MaintenanceInput{Services: in.Monitors, StartsAt: start, EndsAt: end, Title: in.Title, Description: in.Description}
+			if in.Strategy != "" && in.Strategy != store.MaintenanceOnce {
+				mi.Schedule = &store.MaintenanceSchedule{Strategy: in.Strategy, Weekdays: in.Weekdays, DaysOfMonth: in.DaysOfMonth,
+					StartTime: in.StartTime, Cron: in.Cron, Minutes: in.Minutes, TimeZone: in.TimeZone}
+			}
+			m, err := b.ScheduleMaintenance(ctx, who, mi)
+			return nil, m, err
+		})
+
+	registerTool(s, &mcp.Tool{Name: "end_maintenance", Title: "End maintenance",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), IdempotentHint: true, OpenWorldHint: t(false)},
+		Description: "End maintenance now, or call it off before it begins: its monitors alert again and the status pages say so."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in maintenanceIDIn) (*mcp.CallToolResult, store.Maintenance, error) {
+			who, err := need(ctx, "maintenance:write")
+			if err != nil {
+				return nil, store.Maintenance{}, err
+			}
+			m, err := b.EndMaintenance(ctx, in.ID, who)
+			return nil, m, err
+		})
+}

@@ -29,7 +29,7 @@ func TestProbeNowTool(t *testing.T) {
 		t.Errorf("a read token cannot probe: %s", text)
 	}
 	write := connect(t, srv.URL, e.Token(t, "claude-code", "status:read", "alerts:write"))
-	if res, text := call(t, write, "probe_now", map[string]any{"service": "nope", "wait": 1}); !res.IsError || !strings.Contains(text, "no target set has service nope") {
+	if res, text := call(t, write, "probe_now", map[string]any{"monitor": "nope", "wait": 1}); !res.IsError || !strings.Contains(text, "no target set has service nope") {
 		t.Errorf("unknown service: %s", text)
 	}
 	// edge-1 answers; edge-2 does not in time
@@ -92,18 +92,15 @@ func TestProbeNowRejectsEarlierEpisodeAcrossRESTAndMCP(t *testing.T) {
 	}
 	group := testutil.GroupID()
 	path := "/api/v1/alerts/" + group
-	var observed bridge.GroupView
-	if status := request(http.MethodGet, path, "", &observed); status != http.StatusOK || !link.ValidEpisode(observed.Episode) {
-		t.Fatalf("REST alert did not expose its episode: %d, %q", status, observed.Episode)
+	var detail struct {
+		Alert bridge.GroupView `json:"alert"`
 	}
-	var evidence bridge.Evidence
-	if status := request(http.MethodGet, path+"/evidence", "", &evidence); status != http.StatusOK || evidence.Alert.Episode != observed.Episode {
-		t.Fatalf("REST evidence did not expose the same episode: %d, %q", status, evidence.Alert.Episode)
+	if status := request(http.MethodGet, path, "", &detail); status != http.StatusOK || !link.ValidEpisode(detail.Alert.Episode) {
+		t.Fatalf("REST alert did not expose its episode: %d, %q", status, detail.Alert.Episode)
 	}
-	for _, tool := range []string{"get_evidence", "get_timeline"} {
-		if result, wire := call(t, c, tool, map[string]any{"id": group}); result.IsError || !strings.Contains(wire, `"episode":"`+observed.Episode+`"`) {
-			t.Fatalf("%s did not expose the same episode: %s", tool, wire)
-		}
+	observed := detail.Alert
+	if result, wire := call(t, c, "get_alert", map[string]any{"id": group}); result.IsError || !strings.Contains(wire, `"episode":"`+observed.Episode+`"`) {
+		t.Fatalf("get_alert did not expose the same episode: %s", wire)
 	}
 
 	received := alertmanager.Webhook{GroupKey: testutil.GroupKey, Status: "resolved", CommonLabels: observed.Labels}

@@ -1,54 +1,60 @@
-# Heartbeats and expiring resources
+# Push monitors and expiring resources
 
-By the end of this page, a scheduled job of yours (a backup, a cleanup) must report success often enough, or an alert fires. Things that expire (a domain, a rented machine) warn you before they lapse.
+By the end of this page, a scheduled job of yours (a backup, a cleanup) must report in often enough, or an alert fires. Things that expire (a domain, a rented machine) warn you before they lapse.
 
-Neither is probed: Beacon watches their dates. This page follows [Monitor a service](monitoring.md), which covers targets and modules.
+Neither is probed. A job reports in to a push monitor, and Beacon watches the dates of what expires. This page follows [Monitor a service](monitoring.md), which covers monitors and how Beacon judges them.
 
 **You need:**
 
 - Beacon running.
 - A job to watch.
-- A credential with `config:write`: the console's **Configuration** page, or a token.
+- A credential with `config:write`: the console, or a token.
 
-## Make a heartbeat
+## Make a push monitor
 
-1. **List the job in the catalogue.** `max_age` is how often it must succeed, at least a minute. `severity` is the alert's level:
-
-   ```bash
-   curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-     https://status.example.com/api/v1/config/heartbeats/nas-backup \
-     -d '{"max_age": "26h", "severity": "warning", "description": "Nightly backup of the NAS"}'
-   ```
-
-   You will see the new version and the item. When the job is late, `HeartbeatStale` fires. When a listed heartbeat has never reported, `HeartbeatMissing` fires after a day.
-
-2. **Make the job report.** On a machine with the probe agent, end the job with the `beacon-heartbeat` script that the reference deployment installs. It writes one sample into the directory the agent reads:
+1. **Add a monitor of type `push`.** Its `interval` is how often the job must report, from 20 seconds to 31 days. Its `retries` is how many intervals it may miss before it is down:
 
    ```bash
-   restic backup … && beacon-heartbeat nas-backup
+   curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     https://status.example.com/api/v1/monitors \
+     -d '{"id": "nas-backup", "type": "push", "interval": 93600, "severity": "warning", "description": "Nightly backup of the NAS"}'
    ```
 
-   This sample counts only when the catalogue names the agent's machine for the heartbeat: put the probe's location, or the host's name, in `machine` (step 3). The gateway drops a heartbeat that a probe or a host sends for another machine, or for none.
+   The answer holds `push_token.secret`, shown once, and `push_path`. Keep the secret where the job runs. `POST /api/v1/monitors/nas-backup/push-token` issues a new one; the old one then stops working.
 
-   A job elsewhere pushes one sample with a token of its own, which reports this heartbeat and nothing else. Make the token on the centre with `beacon enroll heartbeat nas-backup`:
+2. **Make the job report.** End it with a request to the gateway, with the token in the path:
 
    ```bash
-   curl -fsS -H "Authorization: Bearer $TOKEN" --data-binary \
-     "beacon_heartbeat_last_success_timestamp_seconds{heartbeat=\"nas-backup\"} $(date +%s)" \
-     https://metrics.example.com/api/v1/import/prometheus
+   restic backup … && curl -fsS "https://metrics.example.com/api/v1/push/$PUSH_TOKEN?status=up&msg=OK"
    ```
 
-3. **Name its machine**, when the job runs on one the [SSH channel](machines.md) reaches:
+   `status` is `up` (the default) or `down`, `msg` a line of text the monitor's page shows, and `ping` a duration in milliseconds. `POST /api/v1/push` takes the token as a bearer instead, for a job that keeps it out of URLs. A job that fails can report `status=down`: after its retries, the monitor is down at once, without waiting for the interval.
+
+3. **Name its machine**, when the job runs on one the [SSH channel](machines.md) reaches. Set the monitor's `machine` to the enrolled machine:
 
    ```bash
-   curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-     "https://status.example.com/api/v1/config/heartbeats/nas-backup?note=names+the+machine" \
-     -d '{"max_age": "26h", "severity": "warning", "machine": "nas-1", "description": "Nightly backup of the NAS"}'
+   curl -X PATCH -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     "https://status.example.com/api/v1/monitors/nas-backup?note=names+the+machine" \
+     -d '{"machine": {"name": "nas-1"}}'
    ```
 
-   This turns a late heartbeat into something an agent can act on. The [evidence](on-call.md#the-evidence) for `HeartbeatStale` then names the machine. It lists the sessions and changes on it, including those just before the alert: the session that stopped the job's timer, say.
+   This turns a late job into something an agent can act on. The [evidence](on-call.md#the-evidence) of its alert then names the machine. It lists the sessions and changes on it, including those just before the alert: the session that stopped the job's timer, say.
 
-   A put refuses a machine the channel does not have, with `config.invalid`. An import or a revert takes one, with a warning, since files are often imported before machines are enrolled.
+When the job misses its interval, the monitor is pending; when it has missed more intervals than its `retries`, it is down with the reason `no_push`, and `ServiceDown` fires. The next report brings it back up.
+
+## Heartbeats from before monitors {#heartbeats}
+
+Heartbeats in the catalogue became push monitors on the first start of this release, with the heartbeat's name as the monitor's id, its `max_age` as the interval, and its severity, description and machine. What sent them keeps working:
+
+- A heartbeat's token (`beacon enroll heartbeat nas-backup`) reports to the push monitor of that name, with the push routes or by importing the sample as before:
+
+  ```bash
+  curl -fsS -H "Authorization: Bearer $TOKEN" --data-binary \
+    "beacon_heartbeat_last_success_timestamp_seconds{heartbeat=\"nas-backup\"} $(date +%s)" \
+    https://metrics.example.com/api/v1/import/prometheus
+  ```
+
+- On a machine with the probe agent, the `beacon-heartbeat` script the reference deployment installs writes the sample into the directory the agent reads (`restic backup … && beacon-heartbeat nas-backup`). It counts only when the push monitor's `machine` names the agent's machine: the probe's location, or the host's name. The gateway drops a sample a probe or a host sends for another machine, or for none.
 
 ## Watch things that expire
 
@@ -66,29 +72,31 @@ A `vps` named like a probe location also bounds that location. Past the date, th
 
 Renew the resource, or let it lapse on purpose. Then put the new date in, so the alert ends.
 
+A domain or a certificate can also be read rather than written down: an `rdap` monitor reads a domain's expiry, and an HTTPS or TLS monitor its certificate's. With `cert_expiry_days` set, `DomainExpiring` or `CertificateExpiring` warns that many days before ([When a monitor is down](monitoring.md#evaluation)).
+
 ## Check it
 
-After the job runs once, query what it sent. Use VictoriaMetrics on the centre, at `http://127.0.0.1:8428/vmui`:
+After the job runs once, open the push monitor's page. It is **Up**, with the job's message and when it last reported. Or ask the API:
 
-```
-beacon_heartbeat_last_success_timestamp_seconds{heartbeat="nas-backup"}
+```bash
+curl -H "Authorization: Bearer $TOKEN" "https://status.example.com/api/v1/monitors/nas-backup/heartbeats?limit=1"
 ```
 
-You will see one sample with a fresh timestamp.
+You will see one check with `ok: true` and the message.
 
 To see the alert side work without waiting a night:
 
-1. **Put a heartbeat with `max_age: 1m`** next to a job that runs every few minutes.
-2. **Stop the job.** `HeartbeatStale` fires within minutes, with the machine in its evidence.
+1. **Add a push monitor with `interval: 60`** next to a job that runs every minute.
+2. **Stop the job.** The monitor is pending after a minute and down after its retries, and `ServiceDown` fires with the machine in its evidence.
 
 When it does not work:
 
-- **A heartbeat never reports.** The job does not end with `beacon-heartbeat`, or it pushes with the wrong token.
-- **A heartbeat from the probe agent never reports.** The heartbeat names no machine, or another one. Set `machine` to the agent's location or host; `beacon_gateway_samples_dropped_total{reason="heartbeat"}` on the centre counts what was dropped.
+- **A push monitor never reports.** The job does not reach the gateway, or uses an old token. A push with the wrong token is refused with `auth.invalid`.
+- **A heartbeat from the probe agent never reports.** The push monitor names no machine, or another one. Set `machine` to the agent's location or host; `beacon_gateway_samples_dropped_total{reason="heartbeat"}` on the centre counts what was dropped.
 - **A change is refused with `config.invalid`.** It is usually a machine the channel does not have: [A change is refused with config.conflict or config.invalid](../self-hosting/troubleshooting.md#a-change-is-refused-with-configconflict-or-configinvalid).
 - **An alert never arrives at all.** See [An alert never arrives](../self-hosting/troubleshooting.md#an-alert-never-arrives).
 
 ## Next
 
-- [Put an agent on call](on-call.md): a stale heartbeat wakes an agent that already knows which machine to check.
-- [Monitor a service](monitoring.md): targets and modules, checked from where your users are.
+- [Put an agent on call](on-call.md): a late job wakes an agent that already knows which machine to check.
+- [Monitor a service](monitoring.md): monitors checked from where your users are.

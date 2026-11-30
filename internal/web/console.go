@@ -174,32 +174,8 @@ func (s *Server) registerConsole(mux *http.ServeMux) {
 	at("POST", "/machines/pause", s.action("machines:write", s.pause(true)))
 	at("POST", "/machines/resume", s.action("machines:write", s.pause(false)))
 	at("GET", "/sessions", s.console("status:read|machines:ssh", s.sessionsList))
-	at("GET", "/monitors", s.console("status:read", s.monitors))
-	at("GET", "/monitors/add/{$}", s.console("config:write", s.monitorForm))
-	at("POST", "/monitors", s.action("config:write", s.addMonitor))
-	at("GET", "/monitors/{service}", s.console("status:read", s.monitor))
-	at("GET", "/monitors/{service}/edit", s.console("config:write", s.editMonitorForm))
-	at("POST", "/monitors/{service}/edit", s.action("config:write", s.addMonitor))
-	at("POST", "/monitors/{service}/remove", s.action("config:write", s.removeMonitor))
-	at("GET", "/monitors/{service}/response-machine/{set}/{group}", s.console("config:write", s.responseMachine))
-	at("POST", "/monitors/{service}/response-machine/{set}/{group}", s.action("config:write", s.responseMachine))
-	at("GET", "/status-pages", s.console("status:read", s.pageList))
-	at("GET", statusPageCreatePath+"{$}", s.console("config:write", s.createStatusPage))
-	at("POST", statusPageCreatePath+"{$}", s.action("config:write", s.createStatusPage))
-	at("GET", "/status-pages/{name}", s.console("status:read", s.pageDetail))
-	for _, mode := range []string{"add", "edit", "remove"} {
-		path := "/status-pages/{name}/components/" + mode
-		if mode != "add" {
-			path = "/status-pages/{name}/components/{component}/" + mode
-		}
-		form := s.statusComponentForm(mode)
-		at("GET", path, s.console("config:write", form))
-		at("POST", path, s.action("config:write", form))
-	}
 	at("GET", "/silences", s.console("status:read", s.silencesPage))
 	at("POST", "/silences/{id}/expire", s.action("alerts:write", s.expireSilence))
-	at("GET", "/maintenance/new", s.console("maintenance:write", s.maintenanceForm))
-	at("POST", "/maintenance", s.action("maintenance:write", s.planMaintenance))
 	at("POST", "/maintenance/{id}/end", s.action("maintenance:write", s.endMaintenance))
 	at("GET", "/config", s.console("status:read|config:write", s.configPage))
 	at("GET", "/config/history/{version}", s.console("status:read|config:write", s.versionPage))

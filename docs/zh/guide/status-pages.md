@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-66f36584
+sourceHash: sha256-b27c0bdc
 ---
 
 # 发布状态页
@@ -28,11 +28,11 @@ sourceHash: sha256-66f36584
 
 ## 创建公开状态页 {#create-a-public-page}
 
-1. 在 Beacon 主域名的 `/console` 登录。打开**状态页**，选择**创建状态页**。填写用于网址且未被使用的**状态页标识**，例如 `customer-status`，并填写用户能识别的**公开页面标题**。选中准备展示的监控服务。新页面会用一个组件展示这些服务。
-2. 选择**预览变更**，核对发布地址和服务。检查将公开的事件进展，以及维护公告的标题、说明和时间。该页可能展示所选服务的可用性事件，并公开以 `public:` 开头的事件备注。预览只在登录后的控制台中显示。用未登录的浏览器打开该页面的专属地址，确认它仍返回 404。
-3. 选择**发布状态页**。在未登录的浏览器中打开 `/status/customer-status`，核对标题、服务、事件和维护公告。浏览器可能缓存发布前的响应最多 30 秒。如果配置或将公开的内容发生变化，Beacon 会要求你重新核对预览。你可以在**配置**历史中回退此次发布，回退会生成一个新版本。
+1. 在 Beacon 主域名的 `/console` 登录，打开**状态页**。新建一个页面：名字用于地址，例如 `customer-status`；标题要让用户认得出；再选要展示的监控。每个监控成为一个组件；监控的名字是内部名字时，给组件起一个公开的标题。
+2. 就地编辑页面：描述、logo、页脚、组件分组和置顶公告。核对页面会公开的事件进展和维护公告：它展示这些监控上的事件，以 `public:` 开头的备注作为进展。
+3. 保存，然后在未登录的浏览器中打开 `/status/customer-status`，核对标题、组件、事件和维护。浏览器可能缓存之前的响应最多 30 秒。这次修改是配置历史里的一个版本，可以回退。
 
-此前没有状态页时，新页面发布后就会成为 `/` 和 `/status` 的默认页。新增页面使用自己的 `/status/<name>`，原默认页会继续提供服务。如果此前没有设置 `default: true`，Beacon 会按名称选默认页。请先在[配置](#define-your-own-page)中给要保留为默认页的页面设置 `default: true`。独立域名也通过配置设置。
+此前没有状态页时，第一个页面就是 `/` 和 `/status` 的默认页。新增页面使用自己的 `/status/<name>`，原默认页保持不变；要换默认页，在[页面定义](#define-your-own-page)里给它设置 `default: true`。
 
 ## 你已经有了的状态页 {#the-page-you-already-have}
 
@@ -55,18 +55,16 @@ sourceHash: sha256-66f36584
 
 ## 管理组件 {#manage-components}
 
-在控制台打开**状态页**并选择要管理的公开页。用**添加组件**为监控服务设置公开名称，或用**编辑服务**调整现有组件包含的服务。新组件的名称会用于页面启用的每种语言。组件已有的标签选择器会继续自动纳入匹配的服务。用**移除组件**可从页面移除一行。
+在控制台的**状态页**里打开要管理的页面。为一个监控添加组件，修改组件包含的监控，把组件放到分组标题下并调整顺序，或者移除组件。组件已有的标签选择器（`page`）会继续纳入带这个标签的监控。
 
-发布前选择**预览变更**。预览会列出将公开的服务、将停止公开的服务，以及通过任一组件仍可见的服务。核对将公开的已有维护公告标题、说明和时间，以及按该页规则会公开的事件进展。如果将公开的内容发生变化，Beacon 会要求你重新确认。核对公开范围后，选择**发布变更**或**移除组件**。
-
-发布后，在退出登录的浏览器中打开公开链接，查看访客看到的内容。浏览器缓存可能需要最多 30 秒刷新。此变更可在**配置**历史里查询和回退。
+保存前，核对哪些监控会公开、哪些会离开页面。保存后，在退出登录的浏览器中打开公开链接，查看访客看到的内容。浏览器缓存可能需要最多 30 秒刷新。此变更在配置历史里有自己的条目，可以在那里回退。
 
 ## 定义你自己的页面 {#define-your-own-page}
 
-页面属于目录，放在 `status_pages` 下，与检测点、心跳、资源并列。一个页面：
+页面属于目录，放在 `status_pages` 下，与检测点、资源并列。一个页面：
 
 - 首次启动和 `beacon config import` 时从目录文件导入；
-- 可以经 API、MCP 和命令行修改；
+- 可以在控制台、经 API 和命令行修改；
 - 与整个配置一起检查；
 - 是历史里的一个版本，可以回退。
 
@@ -75,6 +73,12 @@ status_pages:
   - name: public                     # 小写字母、数字和连字符：/status/public
     title: Example Status            # 文本可以是一个字符串，也可以按语言各给一个：{en: …, zh: …}
     description: Whether Example's public services work, from where their users are.
+    logo: https://example.com/logo.svg   # 页头的 https 图片
+    footer: Questions? Write to support@example.com.
+    pinned:                          # 页面顶部的公告，直到被移除
+      title: New sign-in page from Monday
+      body: Sign-in moves to https://example.com/login.
+      style: info                    # info、warning、danger 或 success
     default: true                    # 在 / 和 /status 上的那一页（否则按名字排第一的）
     host: uptime.example.com         # 可选：在该域名的 / 上提供这页（Beacon 自己的 / 就不再是它）
     brand: beacon                    # 页面采用的家族品牌
@@ -82,10 +86,10 @@ status_pages:
     components:
       - name: website
         title: Website
-        services: [example.com, www.example.com]   # 检测目标上的 service 标签
+        services: [example.com, www.example.com]   # 监控的 id
       - name: mirrors
         title: {en: Container mirrors}
-        page: mirrors                # 所有带 page: mirrors 标签的目标所在的服务
+        page: mirrors                # 所有带 page: mirrors 标签的监控
     groups:                          # 可选：组件之上的小标题
       - title: Registries
         components: [mirrors]
@@ -106,12 +110,14 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
   -d '{"title": "Example Status", "components": [{"name": "website", "title": "Website", "services": ["example.com"]}]}'
 ```
 
-你会看到新的版本号和这一页的条目，改动也会回显到告警群。走 MCP 时，工具是 `get_config`、`put_config` 和 `delete_config`，带 `kind: status_pages`。
+你会看到新的版本号和这一页的条目，改动也会回显到告警群。状态页由人修改；Agent 用 `GET /api/v1/status/<name>` 读取页面。
 
 一个页面要通过这些检查才会被接受：
 
 - 名字形式正确，且不重复；
-- 有标题，至多 120 字符；描述至多 1000 字符；
+- 有标题，至多 120 字符；描述至多 1000 字符；页脚至多 500 字符；
+- logo 是 `https` 地址；
+- 置顶公告的标题至多 200 字符、正文至多 4000 字符，样式是 `info`、`warning`、`danger` 或 `success`；
 - 至少一个组件；
 - 每个组件由 `services` 或 `page` 标签支撑；
 - 分组引用本页自己的组件，每个组件至多属于一组；
@@ -123,14 +129,16 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 
 ### 组件与标签 {#components-and-labels}
 
-组件由若干服务的检测目标支撑。它有两种方式点名这些服务：
+组件由若干监控支撑。它有两种方式点名这些监控：
 
-- **`services`** 按目标的 `service` 标签点名，那是每个目标都有的标签（[目标](monitoring.md#targets)）。
-- **`page`** 按另一个标签点名。`page: mirrors` 的组件，由所有带 `page: mirrors` 标签的目标所在的服务支撑。这样往目标里加一个镜像，页面就多一个镜像。
+- **`services`** 按 id 点名（[检测一个服务](monitoring.md#add-an-http-monitor)）。
+- **`page`** 按标签点名。`page: mirrors` 的组件，由所有 `labels` 里有 `page: mirrors` 的监控支撑。这样加一个镜像的监控，页面就多一个镜像。
 
-带 `visibility: internal` 标签的目标，永远不会经 `page` 支撑组件。
+带 `visibility: internal` 标签的监控，永远不会经 `page` 支撑组件。
 
-组件点名的服务一个目标都没有时，这个组件照样被接受，但带一条警告，因为目标常常在页面之后才加上。警告在改动的 `warnings` 里，`check-config` 也会给出。它是这样的：`status page "public": component "website" names service "www.example.com", which no probe target has; it shows no data until one does`。
+组件点名的监控不存在时，这个组件照样被接受，但带一条警告，因为监控常常在页面之后才加上。警告在改动的 `warnings` 里，`check-config` 也会给出。它是这样的：`status page "public": component "website" names monitor "www.example.com", which does not exist; it shows no data until it does`。
+
+有监控之前的一个服务变成多个监控时，点名它的组件会点名所有这些监控。
 
 ### 语言 {#languages}
 
@@ -149,7 +157,7 @@ JSON、订阅源和徽章是给程序读的。除非 `?lang=` 另有指定，它
 
 - **维护**：维护窗口正覆盖它的某个服务；Agent 或令牌安排的窗口不会掩盖中断，中断照样显示；
 - 其服务上**正在告警的事件**：`ServiceDown` 算中断，其余告警算部分中断；
-- 最近几分钟**检测点的一致判断**，按参考规则的逻辑（`deploy/rules/probes.yml`）。
+- 最近几分钟**检测点的一致判断**。
 
 检测点的一致判断是这样算的：
 
@@ -158,9 +166,9 @@ JSON、订阅源和徽章是给程序读的。除非 `?lang=` 另有指定，它
 - 至少两个失败但不到一半，算**部分中断**。
 - 单个检测点的抖动永远不会显示。
 
-所以只要关于某服务的告警还在，页面就不会说它正常。检测点一致看到的故障可能早于告警显示在页面上。参考规则会继续确认检测点满足条件 40 秒。多个服务的组件，取其中最坏的。
+所以只要关于某服务的告警还在，页面就不会说它正常。在监控的重试进行期间，检测点一致看到的故障可能略早于告警显示在页面上。多个监控的组件，取其中最坏的。
 
-什么都没有汇报是**暂无数据**：最近几分钟没有任何检测点给该组件的服务发过结果。原因和处理见[状态页显示无数据](../self-hosting/troubleshooting.md#a-status-page-shows-no-data)。
+什么都没有汇报是**暂无数据**：最近几分钟没有任何检测点给该组件的监控发过结果。原因和处理见[状态页显示无数据](../self-hosting/troubleshooting.md#a-status-page-shows-no-data)。
 
 长条里的每一天，是同样的一致判断逐分钟算出的，再叠上事件和维护窗口。可用率是有结果的分钟里（维护除外）不中断的占比。
 
@@ -172,7 +180,7 @@ JSON、订阅源和徽章是给程序读的。除非 `?lang=` 另有指定，它
 
 ## 事件与进展 {#incidents-and-updates}
 
-事件是页面服务上的一个告警组。它是 critical 或 warning，其告警在页面计入之列（`alerts`）。
+事件是页面监控上的一个告警组。它是 critical 或 warning，其告警在页面计入之列（`alerts`）。
 
 默认计入 `ServiceDown`、`ServiceDegraded` 和 `MainlandPathDegraded`，即参考规则里的可用性告警。所以一张快过期的证书不会变成公开事件。
 
@@ -199,13 +207,11 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 ## 维护 {#maintenance}
 
-维护窗口是对某些服务的计划内工作。页面提前公告，进行期间把相关组件显示为维护中，并把那些天标出来。
-
-打开控制台的**静默与维护**，选择**安排维护**。安排前可以预览公开公告及受影响的服务。预览会列出当前展示这些服务的公开状态页和组件。
+维护是对一些监控的计划内工作（[维护](monitoring.md#maintenance)）：一次性的、直到手动结束的，或者每周、每月、按 cron 表达式周期进行的。页面提前公告，生效期间把相关组件显示为维护中，并把那些天标出来。周期性的维护显示下一次的时间。
 
 | 要做的事 | REST | MCP 工具 |
 | --- | --- | --- |
-| 安排一个窗口 | `POST /api/v1/maintenance` | `schedule_maintenance` |
+| 安排维护 | `POST /api/v1/maintenance` | `schedule_maintenance` |
 | 提前结束或整个取消 | `DELETE /api/v1/maintenance/{id}` | `end_maintenance` |
 
 两者都需要作用域 `maintenance:write`。安排一个窗口：
@@ -217,11 +223,9 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
        "title": "Database upgrade", "description": "The site is read-only for a few minutes."}'
 ```
 
-一个窗口至多 7 天，至多提前 90 天。开始时间在过去就按现在算，窗口不会覆盖已经发生的事。
+一个窗口至多 7 天，至多提前 90 天。开始时间在过去就按现在算，窗口不会覆盖已经发生的事。人安排的维护生效期间，相关监控不发告警，施工碰坏的东西不会吵醒任何人。结束维护，告警就恢复。
 
-窗口会为每个服务建一条同样时长的静默，备注是 `maintenance: <标题>`。这样施工碰坏的东西不会吵醒任何人。窗口结束，静默也结束。
-
-Agent 或独立令牌安排的窗口属于 Agent，和它的静默一样（[接手告警](on-call.md#take-over-an-alert)）。它的静默只记录、不屏蔽任何告警，施工碰坏的东西照样通知人。状态页照样公告它，施工期间组件显示为维护，但期间的中断照样显示为中断，也计入可用率。只有人安排的窗口才会让告警不通知人，并覆盖期间发生的事。`GET /api/v1/maintenance` 和 `list_maintenance` 给这样的窗口标上 `by_agent`。
+Agent 或独立令牌安排的维护属于 Agent，和它的静默一样（[接手告警](on-call.md#take-over-an-alert)）。它不让任何东西安静，施工碰坏的东西照样通知人。状态页照样公告它，施工期间组件显示为维护，但期间的中断照样显示为中断，也计入可用率。`GET /api/v1/maintenance` 给它标上 `by_agent`。
 
 人用其他方式建的静默（`POST /api/v1/silences`、`beacon silence create`），只要备注以 `maintenance:` 开头，也会显示为维护。Agent 或令牌的静默不会。安排和结束都记入审计日志并回显到告警群。
 
@@ -258,10 +262,11 @@ Beacon 的其他一切都不在这个域名上应答：控制台、API、MCP 都
 | `/status/<name>.json`（默认页是 `/status.json`） | 页面的状态：各组件的当前状态和 90 天历史、事件及其进展、维护窗口、链接。格式是稳定的：只加字段，不改不删 |
 | `/status/<name>/feed.atom` | 事件和维护窗口的 Atom 订阅 |
 | `/status/<name>/badge.svg` 和 `/status/<name>/components/<component>/badge.svg` | 一枚徽章，页面或单个组件的状态，用设计系统的配色 |
+| `/status/<name>/monitors/<id>/badge.svg?kind=…` | 页面展示的某个监控的徽章：状态、24 小时或 30 天可用率、响应时间或证书剩余天数（[徽章](monitoring.md#badges)） |
 
 它们与页面一样接受 `?lang=`。其他站点可以嵌入、取用它们（`Access-Control-Allow-Origin: *`）。
 
-Agent 拿同一份 JSON，走 `GET /api/v1/status/<name>`（`status:read`）或 MCP 工具 `get_status_page`。里面没有服务标签，也没有令牌：公开的只有页面自己的文字。
+Agent 拿同一份 JSON，走 `GET /api/v1/status/<name>`（`status:read`）。里面没有监控 id，也没有令牌：公开的只有页面自己的文字。JSON 里也有页面的 `logo`、`footer` 和置顶公告 `pinned`。
 
 ## 品牌标识 {#branding}
 

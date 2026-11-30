@@ -1,0 +1,739 @@
+package monitor
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/router"
+)
+
+// Beacon judges its monitors itself, from the results the probes push through the gateway (and the
+// pushes of jobs), rather than leaving it to rules in the time-series database: a monitor's retries,
+// interval, pause, upside-down mode and maintenance are its own, and no rule language says them well.
+// Its alerts go to the router as the rule engine's do, so cards, escalation, agents' hooks, silences
+// and the evidence work as they always have; the rule engine stays for host metrics and custom rules.
+//
+// One location's result counts as failing once it has failed more times in a row than the monitor's
+// retries. The monitor is down when the locations failing are at least two and at least half of those
+// reporting (one, when only one reports), as the reference rules always had it, so that one location's
+// hiccup pages nobody; it is up again on the first success that breaks that. A location reporting
+// nothing for three intervals (and at least two minutes) is not counted. A push monitor is down once
+// its job has missed as many intervals as its retries allow.
+
+// Result is one check of a monitor: from a probe location, or a push (Location empty).
+type Result struct {
+	Monitor      string
+	Location     string
+	At           time.Time
+	OK           bool // as checked, before upside-down
+	Reason       string
+	Latency      time.Duration
+	HTTPStatus   int
+	CertExpiry   time.Time
+	DomainExpiry time.Time
+	Message      string
+}
+
+// StateStore keeps the evaluator's state; *store.Store has it.
+type StateStore interface {
+	MonitorStates() (map[string][]byte, error)
+	PutMonitorStates(map[string][]byte) error
+}
+
+// Deps are what the evaluator needs. Locations are the probe locations expected to report now, by id,
+// with their region; Maintenance says whether a person's maintenance window covers a monitor at a time;
+// Post takes the monitors' alerts (the router's Ingest as the rule engine). Store, Maintenance, Post,
+// Now and Log may be nil.
+type Deps struct {
+	Monitors    func() []Monitor
+	Locations   func() map[string]string
+	Maintenance func(id string, at time.Time) bool
+	Post        func(sender string, alerts []router.Postable) error
+	Store       StateStore
+	Now         func() time.Time
+	Log         *slog.Logger
+	// Runbooks is where an alert's runbook lives: the alert's name and .md are added.
+	Runbooks string
+}
+
+// Evaluator holds every monitor's state.
+type Evaluator struct {
+	d      Deps
+	mu     sync.Mutex
+	states map[string]*state
+	dirty  map[string]bool
+}
+
+// New makes an evaluator with the states the store holds.
+func New(d Deps) *Evaluator {
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	if d.Log == nil {
+		d.Log = slog.New(slog.DiscardHandler)
+	}
+	if d.Runbooks == "" {
+		d.Runbooks = "https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/"
+	}
+	e := &Evaluator{d: d, states: map[string]*state{}, dirty: map[string]bool{}}
+	e.Reload()
+	return e
+}
+
+// Reload reads the states from the store, as a new leader does.
+func (e *Evaluator) Reload() {
+	if e.d.Store == nil {
+		return
+	}
+	raw, err := e.d.Store.MonitorStates()
+	if err != nil {
+		e.d.Log.Error("monitor states could not be read; starting from what is in memory", "err", err)
+		return
+	}
+	states := map[string]*state{}
+	for id, b := range raw {
+		s := &state{}
+		if err := json.Unmarshal(b, s); err != nil {
+			e.d.Log.Warn("a monitor's stored state could not be read; it starts afresh", "monitor", id, "err", err)
+			continue
+		}
+		if s.Locations == nil {
+			s.Locations = map[string]*locState{}
+		}
+		if s.Alerts == nil {
+			s.Alerts = map[string]*alertState{}
+		}
+		states[id] = s
+	}
+	e.mu.Lock()
+	e.states, e.dirty = states, map[string]bool{}
+	e.mu.Unlock()
+}
+
+// Flush stores the states that changed.
+func (e *Evaluator) Flush() {
+	if e.d.Store == nil {
+		return
+	}
+	e.mu.Lock()
+	out := make(map[string][]byte, len(e.dirty))
+	for id := range e.dirty {
+		if s, ok := e.states[id]; ok {
+			out[id], _ = json.Marshal(s)
+		} else {
+			out[id] = nil
+		}
+	}
+	e.dirty = map[string]bool{}
+	e.mu.Unlock()
+	if err := e.d.Store.PutMonitorStates(out); err != nil {
+		e.d.Log.Error("monitor states could not be stored", "err", err)
+		e.mu.Lock()
+		for id := range out {
+			e.dirty[id] = true
+		}
+		e.mu.Unlock()
+	}
+}
+
+// Run evaluates every tick, posts the alerts and stores what changed, until ctx ends. The leading
+// instance runs it.
+func (e *Evaluator) Run(ctx context.Context, tick time.Duration) {
+	e.Reload()
+	t := time.NewTicker(tick)
+	defer t.Stop()
+	flush := time.NewTicker(30 * time.Second)
+	defer flush.Stop()
+	defer e.Flush()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			e.Tick()
+		case <-flush.C:
+			e.Flush()
+		}
+	}
+}
+
+func (e *Evaluator) monitors() map[string]Monitor {
+	out := map[string]Monitor{}
+	for _, m := range e.d.Monitors() {
+		out[m.ID] = m
+	}
+	return out
+}
+
+// get is the state of m, made when there is none; e.mu is held.
+func (e *Evaluator) get(id string, now time.Time) *state {
+	s, ok := e.states[id]
+	if !ok {
+		s = newState(now)
+		e.states[id] = s
+	}
+	return s
+}
+
+// Observe takes results as they arrive and judges their monitors at once.
+func (e *Evaluator) Observe(results []Result) {
+	if len(results) == 0 {
+		return
+	}
+	ms := e.monitors()
+	now := e.d.Now()
+	locs := e.locations()
+	slices.SortStableFunc(results, func(a, b Result) int { return a.At.Compare(b.At) })
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, r := range results {
+		m, ok := ms[r.Monitor]
+		if !ok || m.Paused || m.Type == TypeGroup {
+			continue
+		}
+		s := e.get(m.ID, now)
+		if m.Type == TypePush {
+			e.observePush(m, s, r, now)
+			continue
+		}
+		if r.Location == "" || !m.CheckedFrom(r.Location, locs) {
+			continue
+		}
+		l := s.Locations[r.Location]
+		if l == nil {
+			l = &locState{}
+			s.Locations[r.Location] = l
+		}
+		if !r.At.After(l.At) {
+			continue // a batch sent again, or one queued while a newer one went through
+		}
+		ok, reason := m.judge(r.OK, r.Reason)
+		l.At, l.OK, l.Reason, l.HTTPStatus = r.At, ok, reason, r.HTTPStatus
+		l.LatencyMS = float64(r.Latency) / float64(time.Millisecond)
+		if !r.CertExpiry.IsZero() {
+			l.CertExpiry = r.CertExpiry
+		}
+		if !r.DomainExpiry.IsZero() {
+			l.DomainExpiry = r.DomainExpiry
+		}
+		if ok {
+			l.Failures = 0
+		} else {
+			l.Failures++
+		}
+		e.settle(m, s, r.At, locs)
+		b := Beat{At: r.At, Status: s.Status, OK: ok, Location: r.Location, Reason: reason}
+		if r.Latency > 0 {
+			ms := l.LatencyMS
+			b.LatencyMS = &ms
+		}
+		s.addBeat(b)
+		e.dirty[m.ID] = true
+	}
+}
+
+// judge is a check's outcome as the monitor counts it: inverted when it is upside down.
+func (m *Monitor) judge(ok bool, reason string) (bool, string) {
+	if m.UpsideDown {
+		if ok {
+			return false, "upside_down"
+		}
+		return true, ""
+	}
+	if !ok && reason == "" {
+		reason = "failed"
+	}
+	if ok {
+		reason = ""
+	}
+	return ok, reason
+}
+
+// CheckedFrom reports whether the location (id to region in locs) checks the monitor and is expected to report.
+func (m *Monitor) CheckedFrom(loc string, locs map[string]string) bool {
+	region, ok := locs[loc]
+	if !ok {
+		return false
+	}
+	if len(m.Locations) == 0 && len(m.Regions) == 0 {
+		return true
+	}
+	return slices.Contains(m.Locations, loc) || slices.Contains(m.Regions, region)
+}
+
+func (e *Evaluator) locations() map[string]string {
+	if e.d.Locations == nil {
+		return map[string]string{}
+	}
+	return e.d.Locations()
+}
+
+// staleAfter is how long a location's last result counts.
+func (m *Monitor) staleAfter() time.Duration {
+	return max(3*time.Duration(m.RetryEvery())*time.Second, time.Duration(m.Interval)*time.Second+2*time.Minute)
+}
+
+func (e *Evaluator) observePush(m Monitor, s *state, r Result, now time.Time) {
+	if r.At.IsZero() {
+		r.At = now
+	}
+	ok, reason := m.judge(r.OK, r.Reason)
+	if ok {
+		if !r.At.After(s.LastPush) {
+			return
+		}
+		s.LastPush = r.At
+	}
+	l := s.Locations[""]
+	if l == nil {
+		l = &locState{}
+		s.Locations[""] = l
+	}
+	l.At, l.OK, l.Reason = r.At, ok, reason
+	l.LatencyMS = float64(r.Latency) / float64(time.Millisecond)
+	if ok {
+		l.Failures = 0
+	} else {
+		l.Failures++
+	}
+	e.settle(m, s, r.At, nil)
+	b := Beat{At: r.At, Status: s.Status, OK: ok, Reason: reason, Message: clip(r.Message, 200)}
+	if r.Latency > 0 {
+		v := l.LatencyMS
+		b.LatencyMS = &v
+	}
+	s.addBeat(b)
+	e.dirty[m.ID] = true
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}
+
+// settle works out the monitor's state at time at from its locations (or pushes), and records a
+// change; e.mu is held.
+func (e *Evaluator) settle(m Monitor, s *state, at time.Time, locs map[string]string) {
+	next, reason, failing := e.judgeState(m, s, at, locs)
+	if next == "" {
+		return
+	}
+	s.Failing = failing
+	if next == s.Status {
+		if next == StatusDown || next == StatusDegraded {
+			s.Reason = reason
+		}
+		return
+	}
+	ev := Event{At: at, Status: next, Previous: s.Status, Reason: reason, Locations: failing}
+	if !s.Since.IsZero() && s.Status != StatusUnknown {
+		ev.DurationSeconds = at.Sub(s.Since).Seconds()
+	}
+	// A retry is not news; nor is a recovery from one.
+	if next != StatusPending && (s.Status != StatusPending || next != StatusUp) {
+		s.addEvent(ev)
+	}
+	s.Status, s.Since, s.Reason = next, at, reason
+}
+
+// judgeState is the state the monitor's results put it in at time at, why, and the locations failing;
+// "" keeps the state it has (no fresh result to judge from).
+func (e *Evaluator) judgeState(m Monitor, s *state, at time.Time, locs map[string]string) (string, string, []string) {
+	switch {
+	case m.Paused:
+		return StatusPaused, "", nil
+	case e.d.Maintenance != nil && e.d.Maintenance(m.ID, at):
+		return StatusMaintenance, "", nil
+	}
+	if m.Type == TypePush {
+		return e.judgePush(m, s, at)
+	}
+	reporting, failing, retrying := 0, []string{}, false
+	reasons := map[string]int{}
+	for id, l := range s.Locations {
+		if locs != nil && !m.CheckedFrom(id, locs) || at.Sub(l.At) > m.staleAfter() {
+			continue
+		}
+		reporting++
+		switch {
+		case l.Failures > m.Retries:
+			failing = append(failing, id)
+			reasons[l.Reason]++
+		case l.Failures > 0:
+			retrying = true
+		}
+	}
+	slices.Sort(failing)
+	if reporting == 0 {
+		return "", "", nil
+	}
+	reason := topReason(reasons)
+	switch n := len(failing); {
+	case n > 0 && (reporting == 1 || n >= 2 && n*2 >= reporting):
+		return StatusDown, reason, failing
+	case n > 0:
+		return StatusDegraded, reason, failing
+	case retrying:
+		return StatusPending, "", nil
+	}
+	return StatusUp, "", nil
+}
+
+// topReason is the most frequent reason, the first by name on a tie.
+func topReason(reasons map[string]int) string {
+	best, n := "", 0
+	for _, r := range slices.Sorted(maps.Keys(reasons)) {
+		if reasons[r] > n {
+			best, n = r, reasons[r]
+		}
+	}
+	return best
+}
+
+// judgePush is a push monitor's state at time at: down once its last push said down past the retries,
+// or once it has missed more intervals than its retries allow.
+func (e *Evaluator) judgePush(m Monitor, s *state, at time.Time) (string, string, []string) {
+	every := time.Duration(m.Interval) * time.Second
+	since := s.LastPush
+	if since.IsZero() {
+		since = s.FirstSeen
+	}
+	l := s.Locations[""]
+	missed := int(at.Sub(since) / every)
+	switch {
+	case l != nil && !l.OK && l.Failures > m.Retries:
+		return StatusDown, l.Reason, nil
+	case missed > m.Retries:
+		return StatusDown, "no_push", nil
+	case l != nil && !l.OK, missed > 0:
+		return StatusPending, "", nil
+	case s.LastPush.IsZero():
+		return StatusUnknown, "", nil
+	}
+	return StatusUp, "", nil
+}
+
+// Tick judges what time alone changes (push monitors that missed their interval, locations that went
+// quiet, maintenance and pause, groups) and posts every monitor's alerts.
+func (e *Evaluator) Tick() {
+	ms := e.monitors()
+	now := e.d.Now()
+	locs := e.locations()
+	var out []router.Postable
+	e.mu.Lock()
+	for id := range e.states {
+		if _, ok := ms[id]; !ok {
+			out = append(out, e.resolveAll(e.states[id], now)...)
+			delete(e.states, id)
+			e.dirty[id] = true
+		}
+	}
+	ids := slices.Sorted(maps.Keys(ms))
+	// groups last, so that they see their members' states of this tick
+	slices.SortStableFunc(ids, func(a, b string) int {
+		ga, gb := ms[a].Type == TypeGroup, ms[b].Type == TypeGroup
+		switch {
+		case ga == gb:
+			return 0
+		case ga:
+			return 1
+		}
+		return -1
+	})
+	for _, id := range ids {
+		m := ms[id]
+		s := e.get(id, now)
+		before := s.Status
+		if m.Type == TypeGroup {
+			e.settleGroup(m, s, ms, now)
+		} else {
+			e.settle(m, s, now, locs)
+		}
+		if s.Status != before {
+			if m.Type == TypePush || m.Type == TypeGroup || s.Status == StatusPaused || s.Status == StatusMaintenance {
+				s.addBeat(Beat{At: now, Status: s.Status, OK: s.Status != StatusDown, Reason: s.Reason})
+			}
+			e.dirty[id] = true
+		}
+		out = append(out, e.alerts(m, s, now, locs)...)
+	}
+	e.mu.Unlock()
+	if len(out) > 0 && e.d.Post != nil {
+		if err := e.d.Post("", out); err != nil {
+			e.d.Log.Error("monitor alerts could not be posted", "err", err)
+		}
+	}
+}
+
+// settleGroup gives a group the worst state of its members.
+func (e *Evaluator) settleGroup(m Monitor, s *state, ms map[string]Monitor, now time.Time) {
+	switch {
+	case m.Paused:
+		e.setState(s, StatusPaused, "", nil, now)
+		return
+	case e.d.Maintenance != nil && e.d.Maintenance(m.ID, now):
+		e.setState(s, StatusMaintenance, "", nil, now)
+		return
+	}
+	worst, members, reason := StatusUnknown, []string{}, ""
+	rank := func(st string) int { return len(Statuses) - slices.Index(Statuses, st) }
+	for _, c := range ms {
+		if c.Parent != m.ID {
+			continue
+		}
+		cs := e.states[c.ID]
+		if cs == nil {
+			continue
+		}
+		st := cs.Status
+		if st == StatusMaintenance || st == StatusPaused {
+			continue
+		}
+		if st == StatusDown || st == StatusDegraded {
+			members = append(members, c.ID)
+		}
+		if worst == StatusUnknown || rank(st) > rank(worst) {
+			worst, reason = st, cs.Reason
+		}
+	}
+	slices.Sort(members)
+	if worst == StatusDegraded {
+		worst = StatusDown // a group is down when one of its monitors is
+	}
+	e.setState(s, worst, reason, members, now)
+}
+
+func (e *Evaluator) setState(s *state, next, reason string, failing []string, at time.Time) {
+	s.Failing = failing
+	if next == s.Status {
+		s.Reason = reason
+		return
+	}
+	ev := Event{At: at, Status: next, Previous: s.Status, Reason: reason, Locations: failing}
+	if !s.Since.IsZero() && s.Status != StatusUnknown {
+		ev.DurationSeconds = at.Sub(s.Since).Seconds()
+	}
+	s.addEvent(ev)
+	s.Status, s.Since, s.Reason = next, at, reason
+}
+
+// The alerts a monitor raises, by name.
+const (
+	AlertDown       = "ServiceDown"
+	AlertDegraded   = "ServiceDegraded"
+	AlertMainland   = "MainlandPathDegraded"
+	AlertCert       = "CertificateExpiring"
+	AlertDomain     = "DomainExpiring"
+	degradedFor     = 5 * time.Minute
+	alertLife       = 3 * time.Minute // a firing alert not posted again within this resolves
+	criticalExpiry  = 7 * 24 * time.Hour
+	expiryFreshness = 2 * time.Hour // how recent a certificate's or domain's date must be
+)
+
+// alerts are what the monitor raises now, firing and those it resolves; e.mu is held.
+func (e *Evaluator) alerts(m Monitor, s *state, now time.Time, locs map[string]string) []router.Postable {
+	want := map[string]router.Postable{}
+	base := m.ResultLabels()
+	delete(base, "module")
+	if m.Type == TypePush {
+		base["heartbeat"] = m.ID
+	}
+	desc := m.Name
+	if desc == "" {
+		desc = m.ID
+	}
+	where := ""
+	if len(s.Failing) > 0 && m.Type != TypeGroup {
+		where = " from " + strings.Join(s.Failing, ", ")
+	} else if len(s.Failing) > 0 {
+		where = ": " + strings.Join(s.Failing, ", ")
+	}
+	quiet := s.Status == StatusMaintenance || s.Status == StatusPaused
+	if s.Status == StatusDown && !quiet {
+		a := router.Postable{Labels: withName(base, AlertDown), Annotations: map[string]string{
+			"summary":     desc + " is down",
+			"description": fmt.Sprintf("%s is down%s: %s.", desc, where, reasonOr(s.Reason)),
+			"runbook":     e.d.Runbooks + AlertDown + ".md",
+			"reason":      s.Reason,
+			"monitor":     m.ID,
+		}}
+		if m.ID == "drill" {
+			a.Annotations["beacon_rule_active_at"] = strconv.FormatInt(s.Since.UnixMilli(), 10)
+		}
+		want[AlertDown] = a
+	}
+	// partial failures, and the mainland's path: warnings, after five minutes
+	failing := len(s.Failing)
+	if s.Status == StatusDegraded && failing >= 2 && !quiet {
+		if s.DegradedSince.IsZero() {
+			s.DegradedSince = now
+		}
+		if now.Sub(s.DegradedSince) >= degradedFor {
+			want[AlertDegraded] = router.Postable{Labels: warning(base, AlertDegraded), Annotations: map[string]string{
+				"summary":     desc + " fails from some probe locations",
+				"description": fmt.Sprintf("%s fails%s, fewer than half of the locations that check it: %s.", desc, where, reasonOr(s.Reason)),
+				"runbook":     e.d.Runbooks + AlertDegraded + ".md", "monitor": m.ID,
+			}}
+		}
+	} else {
+		s.DegradedSince = time.Time{}
+	}
+	if m.Type != TypePush && m.Type != TypeGroup && !quiet && s.Status != StatusDown && mainlandOnly(m, s, now, locs) {
+		if s.MainlandSince.IsZero() {
+			s.MainlandSince = now
+		}
+		if now.Sub(s.MainlandSince) >= degradedFor {
+			want[AlertMainland] = router.Postable{Labels: warning(base, AlertMainland), Annotations: map[string]string{
+				"summary":     desc + " is unreachable from mainland China",
+				"description": "Every mainland probe location fails " + desc + " while the overseas ones succeed: most likely the path from mainland China, not the service itself.",
+				"runbook":     e.d.Runbooks + AlertMainland + ".md", "monitor": m.ID,
+			}}
+		}
+	} else {
+		s.MainlandSince = time.Time{}
+	}
+	if m.CertExpiryDays > 0 && !m.Paused {
+		cert, domain := s.expiries(now)
+		warn := time.Duration(m.CertExpiryDays) * 24 * time.Hour
+		for name, at := range map[string]time.Time{AlertCert: cert, AlertDomain: domain} {
+			if at.IsZero() || at.Sub(now) >= warn {
+				continue
+			}
+			sev := "warning"
+			if at.Sub(now) < criticalExpiry {
+				sev = "critical"
+			}
+			what := "certificate"
+			if name == AlertDomain {
+				what = "domain"
+			}
+			labels := withName(base, name)
+			labels["severity"] = sev
+			want[name] = router.Postable{Labels: labels, Annotations: map[string]string{
+				"summary":     fmt.Sprintf("The %s of %s expires in %s", what, desc, days(at.Sub(now))),
+				"description": fmt.Sprintf("The %s of %s expires on %s. Renew it, or say what renews it.", what, desc, at.UTC().Format(time.DateOnly)),
+				"runbook":     e.d.Runbooks + map[string]string{AlertCert: "CertificateExpiring", AlertDomain: "ResourceExpiring"}[name] + ".md",
+				"monitor":     m.ID,
+			}}
+		}
+	}
+	var out []router.Postable
+	for name, a := range want {
+		st := s.Alerts[name]
+		if st == nil || !st.Resolved.IsZero() || !maps.Equal(st.Labels, a.Labels) {
+			if st != nil && st.Resolved.IsZero() && !maps.Equal(st.Labels, a.Labels) {
+				out = append(out, router.Postable{Labels: st.Labels, StartsAt: st.Starts, EndsAt: now})
+			}
+			start := now
+			if name == AlertDown {
+				start = s.Since
+			}
+			st = &alertState{Name: name, Labels: a.Labels, Starts: start}
+			s.Alerts[name] = st
+			e.dirty[m.ID] = true
+		}
+		a.StartsAt, a.EndsAt = st.Starts, now.Add(alertLife)
+		out = append(out, a)
+	}
+	for name, st := range s.Alerts {
+		if _, firing := want[name]; firing || !st.Resolved.IsZero() {
+			continue
+		}
+		st.Resolved = now
+		e.dirty[m.ID] = true
+		out = append(out, router.Postable{Labels: st.Labels, StartsAt: st.Starts, EndsAt: now})
+	}
+	return out
+}
+
+// resolveAll resolves what a removed monitor still raised.
+func (e *Evaluator) resolveAll(s *state, now time.Time) []router.Postable {
+	var out []router.Postable
+	for _, st := range s.Alerts {
+		if st.Resolved.IsZero() {
+			out = append(out, router.Postable{Labels: st.Labels, StartsAt: st.Starts, EndsAt: now})
+		}
+	}
+	return out
+}
+
+func withName(base map[string]string, name string) map[string]string {
+	l := maps.Clone(base)
+	l["alertname"] = name
+	return l
+}
+
+// warning is the labels of a partial-failure alert: always a warning, of the service and its failure
+// domain, as the reference rules had them.
+func warning(base map[string]string, name string) map[string]string {
+	l := map[string]string{"alertname": name, "service": base["service"], "monitor": base["monitor"], "severity": "warning"}
+	if fd := base["failure_domain"]; fd != "" {
+		l["failure_domain"] = fd
+	}
+	return l
+}
+
+func reasonOr(r string) string {
+	if r == "" {
+		return "no reason given"
+	}
+	return r
+}
+
+func days(d time.Duration) string {
+	n := int(d.Hours() / 24)
+	if n == 1 {
+		return "1 day"
+	}
+	return strconv.Itoa(n) + " days"
+}
+
+// expiries are the earliest certificate and domain expiry the locations saw lately.
+func (s *state) expiries(now time.Time) (cert, domain time.Time) {
+	for _, l := range s.Locations {
+		if now.Sub(l.At) > expiryFreshness {
+			continue
+		}
+		if !l.CertExpiry.IsZero() && (cert.IsZero() || l.CertExpiry.Before(cert)) {
+			cert = l.CertExpiry
+		}
+		if !l.DomainExpiry.IsZero() && (domain.IsZero() || l.DomainExpiry.Before(domain)) {
+			domain = l.DomainExpiry
+		}
+	}
+	return cert, domain
+}
+
+// mainlandOnly reports whether every mainland location reporting fails the monitor while no overseas
+// one does.
+func mainlandOnly(m Monitor, s *state, now time.Time, locs map[string]string) bool {
+	mainland, failing := 0, 0
+	for id, l := range s.Locations {
+		if now.Sub(l.At) > m.staleAfter() {
+			continue
+		}
+		down := l.Failures > m.Retries
+		switch locs[id] {
+		case "mainland":
+			mainland++
+			if down {
+				failing++
+			}
+		case "overseas":
+			if down {
+				return false
+			}
+		}
+	}
+	return mainland > 0 && failing == mainland
+}

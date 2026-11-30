@@ -1,0 +1,152 @@
+package channels
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/monitor"
+	"github.com/openlinkos/beacon/internal/notify"
+	"github.com/openlinkos/beacon/internal/store"
+)
+
+type receiver struct {
+	mu     sync.Mutex
+	bodies []string
+	sigs   []string
+	fail   bool
+}
+
+func (r *receiver) server(t *testing.T) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		b, _ := io.ReadAll(req.Body)
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.fail {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		r.bodies = append(r.bodies, string(b))
+		r.sigs = append(r.sigs, req.Header.Get("X-Beacon-Signature"))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func newService(t *testing.T, ms []monitor.Monitor, twins map[string]bool) (*Service, *store.Store, *time.Time) {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	now := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	key := make([]byte, 32)
+	s, err := New(Deps{Store: st, Key: key, Monitors: func() []monitor.Monitor { return ms }, Now: func() time.Time { return now },
+		Twins: func() map[string]bool { return twins }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, st, &now
+}
+
+func TestChannelsDeliverAndRetry(t *testing.T) {
+	ms := []monitor.Monitor{{ID: "web", Channels: []string{"ops-hook"}}, {ID: "quiet"}}
+	s, st, now := newService(t, ms, map[string]bool{})
+	ctx := context.Background()
+	who := Actor{Name: "alice", Via: "api"}
+	rcv := &receiver{}
+	srv := rcv.server(t)
+
+	if _, err := s.Save(ctx, who, Input{Name: "Ops hook", Type: "webhook", Settings: map[string]string{"url": "x"}}, false); !errors.Is(err, ErrBadInput) {
+		t.Errorf("a secret given as a setting: %v", err)
+	}
+	if _, err := s.Save(ctx, who, Input{Name: "Ops hook", Type: "webhook", Secrets: map[string]string{"url": srv.URL}}, false); !errors.Is(err, ErrBadInput) {
+		t.Errorf("a webhook needs its signing secret: %v", err)
+	}
+	v, err := s.Save(ctx, who, Input{Name: "Ops hook", Type: "webhook", Secrets: map[string]string{"url": srv.URL, "signing_secret": "s3cret"}}, false)
+	if err != nil || v.ID != "ops-hook" || strings.Join(v.SecretFields, ",") != "signing_secret,url" || v.Monitors != 1 {
+		t.Fatalf("save: %+v %v", v, err)
+	}
+	raw, _ := json.Marshal(s.List())
+	if strings.Contains(string(raw), "s3cret") || strings.Contains(string(raw), srv.URL) {
+		t.Fatalf("secrets are never read back: %s", raw)
+	}
+	if _, err := s.Save(ctx, who, Input{ID: "ops-hook", Name: "Ops hook (renamed)"}, true); err != nil {
+		t.Fatalf("a change keeps the secrets left out: %v", err)
+	}
+	def, err := s.Save(ctx, who, Input{Name: "Default", Type: "discord", Default: true, Secrets: map[string]string{"webhook_url": srv.URL}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Defaults(); len(got) != 1 || got[0] != def.ID {
+		t.Errorf("defaults: %v", got)
+	}
+
+	res, err := s.Test(ctx, who, "ops-hook")
+	if err != nil || !res.OK || len(rcv.bodies) != 1 || !strings.Contains(rcv.bodies[0], `"event":"test"`) ||
+		rcv.sigs[0] != notify.SignWebhook("s3cret", []byte(rcv.bodies[0])) {
+		t.Fatalf("test: %+v %v %v", res, err, rcv.bodies)
+	}
+
+	// a monitor's alert goes to its channels; one without channels to the defaults
+	rcv.fail = true
+	s.Notify(bridge.Transition{Event: "firing", Group: "g1", Severity: "critical", Title: "Website is down", Monitor: "web", Reason: "timeout", StartsAt: *now})
+	s.Notify(bridge.Transition{Event: "firing", Group: "g2", Severity: "warning", Title: "Quiet is down", Monitor: "quiet", StartsAt: *now})
+	byGroup := func() map[string]store.ChannelNotice {
+		out := map[string]store.ChannelNotice{}
+		for _, n := range st.Notices() {
+			out[n.Group] = n
+		}
+		return out
+	}
+	if n := byGroup(); len(n) != 2 || n["g1"].Channel != "ops-hook" || n["g2"].Channel != def.ID {
+		t.Fatalf("routes: %+v", n)
+	}
+	s.Deliver(ctx)
+	if n := byGroup(); len(n) != 2 || n["g1"].Attempts != 1 || !n["g1"].NextAt.After(*now) || n["g1"].LastErr != "webhook: HTTP 502" {
+		t.Fatalf("a failure waits for another try: %+v", n)
+	}
+	// a restart keeps them; once the receiver is back, the next round delivers
+	again, err := New(Deps{Store: st, Key: make([]byte, 32), Now: func() time.Time { return now.Add(2 * time.Minute) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rcv.fail = false
+	again.Deliver(ctx)
+	if n := st.Notices(); len(n) != 0 || len(rcv.bodies) != 3 || !strings.Contains(strings.Join(rcv.bodies, ""), "Website is down") || !strings.Contains(strings.Join(rcv.bodies, ""), `"reason":"timeout"`) {
+		t.Fatalf("delivered: %+v %v", n, rcv.bodies)
+	}
+	if err := s.Delete(ctx, who, def.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Get(def.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("deleted: %v", err)
+	}
+}
+
+func TestOlderSettingsBecomeQuietTwins(t *testing.T) {
+	twins := map[string]bool{TwinWebhook: true}
+	s, st, now := newService(t, nil, twins)
+	ctx := context.Background()
+	old := Older{WebhookURL: "https://hooks.example.com/beacon", WebhookSecret: "s3cret", SlackURL: "https://hooks.slack.com/services/A/B/C"}
+	s.MigrateSettings(ctx, old)
+	s.MigrateSettings(ctx, old)
+	list := s.List()
+	if len(list) != 2 || !list[0].Quiet || list[0].Twin != TwinWebhook || list[1].Quiet || !list[1].Default {
+		t.Fatalf("twins: %+v", list)
+	}
+	s.Notify(bridge.Transition{Event: "firing", Group: "g", Title: "x", StartsAt: *now})
+	if n := st.Notices(); len(n) != 1 || n[0].Channel != "slack" {
+		t.Fatalf("a twin stays quiet while its setting is in force: %+v", n)
+	}
+}

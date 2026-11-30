@@ -148,7 +148,7 @@ heartbeats:
 		Metrics: e.m, Now: func() time.Time { return now }})
 	e.auth = &api.Auth{Store: st, Now: func() time.Time { return now }}
 	e.deps = Deps{Auth: e.auth, Catalog: func() *catalog.Catalog { return c },
-		Targets: func() *targets.Set { return set }, Modules: func() []byte { return []byte("modules: {}\n") }, VM: vmURL, Alerts: alerts, RulesToken: "rules-0123456789abcdef0123456789",
+		Targets: func() *targets.Set { return set }, Modules: func(int) []byte { return []byte("modules: {}\n") }, VM: vmURL, Alerts: alerts, RulesToken: "rules-0123456789abcdef0123456789",
 		Metrics: e.m, Now: func() time.Time { return now }, Requests: e.board}
 	e.h = Handler(e.deps)
 	return e

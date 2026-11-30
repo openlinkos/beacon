@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ef2e23ae
+sourceHash: sha256-b66ee15e
 ---
 
 # REST API
@@ -55,20 +55,20 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 | 作用域 | 允许做什么 |
 | --- | --- |
-| `status:read` | 读取：告警、证据和时间线、变更事件、静默、审计日志、机器和会话、配置、状态页和维护窗口 |
+| `status:read` | 读取：告警及其证据和时间线、变更事件、静默、审计日志、监控、通知渠道、机器和会话、配置、状态页和维护 |
 | `alerts:write` | 处理告警：认领、静默和结束静默、备注、按需重测 |
 | `alerts:report` | 为分配给该回报方的钩子投递记录执行结果，并检查首次演练配置 |
 | `machines:ssh` | 用 Agent 自己的密钥登录 SSH 通道，使用机器工具（执行、读、写、改）和作业，在访问规则给它的机器上、以给它的账号；查看这些机器上的会话 |
 | `machines:write` | 添加、修改和删除机器、机器分组和连接器密钥，删除能上机器的令牌和 Agent 的令牌（都需能访问全部机器）；对人而言，还有访问规则、命令规则和结束会话；暂停和恢复 Agent 上机器 |
 | `sessions:read` | 会话的文字记录和录像 |
-| `config:write` | 修改 Beacon 监控的内容（目录、检测目标集和检测模块）和状态页，也能读取 |
+| `config:write` | 修改 Beacon 监控的内容（监控、标签、通知渠道、检测点和到期资源）和状态页，也能读取 |
 | `accounts:write` | 管理成员账号、所有人的 Agent 和系统设置，供所有者账号或独立管理令牌使用 |
 | `secrets:use` | Agent 使用密码库：列出、使用和读取授权给它的条目 |
-| `maintenance:write` | 安排和结束维护窗口：状态页会提前公告，窗口内相关服务的告警会被静默 |
+| `maintenance:write` | 安排和结束维护：状态页会公告它，维护期间相关监控保持安静 |
 | `incidents:write` | 留给在状态页上手写事件；目前还没有接口用到（事件来自告警组） |
 | `probe:write` | 检测点：推送结果，获取它的检测目标、检测模块和设置，按需重测。只能以它自己的检测点身份写入 |
 | `host:write` | 主机：推送它的指标。只能以它自己的主机身份写入 |
-| `heartbeat:write` | 心跳：推送它的样本。只能写它自己的心跳 |
+| `heartbeat:write` | 推送监控的任务：上报。只能写它自己的监控 |
 | `metrics:read` | 通过网关查询指标 |
 | `alerts:send` | 像规则引擎一样发送它自己的告警：打上令牌的名字，每分钟最多 120 次、每次最多 200 条，同时最多 500 条正在告警、50 个告警组 |
 | `changes:write` | 发送变更事件 |
@@ -83,11 +83,12 @@ Agent 要用一个作用域，得它的预设或自定义清单给了它，它�
 
 | 接口 | 作用域 | 做什么 |
 | --- | --- | --- |
-| `GET /api/v1/alerts` | `status:read` | 告警组，正在触发的在前，新的在前；`?state=all` 加上最近七天恢复的 |
-| `GET /api/v1/alerts/{id}` | `status:read` | 一个告警组：标签、处理手册和面板、认领、静默、升级、备注、唤醒过的 Agent，以及 `page`，即它在控制台里那一页的签名链接 |
+| `GET /api/v1/alerts` | `status:read` | 某个 `state` 下的告警组，新的在前，并带上各状态的数量 `counts`：`firing`（默认）、`unacknowledged`（正在触发、没人认领、也没被静默）、`silenced`、`resolved` 或 `all`。可用 `severity`、`service`（监控的 id）、`q`（标题或服务里的文字）、`since` 和 `limit`（最多 500）缩小范围。取 `resolved` 时，`history` 分页列出保留的每次已恢复故障及其结果；下一页传它的 `before` |
+| `GET /api/v1/alerts/{id}` | `status:read` | 判断一个告警组需要的一切，一次给全：`alert`（标签、处理手册、认领、静默、升级、备注、唤醒过的 Agent、`episode`，以及 `page`，即它在控制台里那一页的签名链接）、`evidence`、`timeline`、覆盖它的 `silences`，以及它已恢复各次故障的 `outcomes`（[让 Agent 值班](../guide/on-call.md#the-evidence)）。时间窗口从告警组开始前 30 分钟算起；`before` 可以往前放宽，最多 `24h` |
 | `POST /api/v1/alerts/{id}/ack` | `alerts:write` | 认领一个正在触发的告警组，可以带 `note`：升级到手机暂停 `ack_ttl` 这么久（默认 4 小时） |
+| `POST /api/v1/alerts/{id}/silence` | `alerts:write` | 静默一个正在触发的告警组：`duration`（最长 24 小时）和必填的 `comment`。同时认领它。Agent 或令牌的静默会被记录，但仍会通知人 |
 | `GET /api/v1/silences` | `status:read` | 生效中和待生效的静默，最先结束的在前 |
-| `POST /api/v1/silences` | `alerts:write` | 静默一个正在触发的告警组：`alert`、`duration`（最长 24 小时）和必填的 `comment`。同时认领它。Agent 或令牌的静默会被记录，但仍会通知人 |
+| `POST /api/v1/silences` | `alerts:write` | 同样的静默，在请求体里用 `alert` 指明告警组，供旧客户端使用 |
 | `DELETE /api/v1/silences/{id}` | `alerts:write` | 立即结束一个静默；它覆盖的告警重新开始通知 |
 | `GET /api/v1/audit` | `status:read` | 写操作，新的在前，带操作者、途径和匹配总数：`actor`、`action`、`target`（被操作的对象）、`from` 和 `to`（RFC 3339）、`limit`（默认 100，最多 1000）和 `offset` |
 
@@ -95,41 +96,79 @@ Agent 要用一个作用域，得它的预设或自定义清单给了它，它�
 
 | 接口 | 作用域 | 做什么 |
 | --- | --- | --- |
-| `GET /api/v1/alerts/{id}/evidence` | `status:read` | 判断一个告警组需要的一切，一次给全：每个检测点的结果和失败原因、调用方 SSH 权限范围内为服务指定的机器、相关告警组、变更事件、已经做了什么、链接（[让 Agent 值班](../guide/on-call.md#the-evidence)）。时间窗口从告警组开始前 30 分钟算起；`before` 可以往前放宽，最多 `24h` |
-| `GET /api/v1/alerts/{id}/timeline` | `status:read` | 告警组的来龙去脉，按时间排列，覆盖证据的时间窗口 |
-| `GET /api/v1/incident-episodes` | `status:read` | 按开始时间列出仍在告警和已恢复的故障。可用 `since`、`until`、`group`、`severity` 和 `origin` 筛选 |
-| `GET /api/v1/incident-outcomes` | `status:read` | 内部故障历史，最新的在前（`group`、`severity`、`since`、`origin`、`evidence`、`before`、`limit` 默认 50、最多 200）。用返回的 `before` 取下一页 |
-| `GET /api/v1/incident-outcomes/{id}` | `status:read` | 用故障摘要 ID 查询告警恢复时间、参与记录、最近一次复测，以及可用时规则恢复前后保留的通过复测 |
-| `POST /api/v1/alerts/{id}/notes` | `alerts:write` | 留一条备注，`text` 最多 2000 字符，正在触发和已恢复的告警组都可以。备注不算认领 |
-| `GET /api/v1/agent-hooks/{name}/first-drill` | `alerts:report` | 检查分配给当前回报方的钩子。返回已加载配置中的 `signed_webhook`、`matches_drill`、`drill_only` 和 `critical_chat`，期间不发送通知或唤醒 |
-| `PUT /api/v1/alerts/{id}/agent-runs/{delivery}` | `alerts:report` | 记录这次钩子投递对应的程序状态和退出码。重复提交相同回报时保留原记录时间。告警组再次触发后，新的回报仍可更新原故障中保留的投递记录，审计目标为该故障摘要的 ID |
-| `GET /api/v1/changes` | `status:read` | 变更事件，新的在前，可以按 `service`、`machine`、`source` 和 `since`（`2h`、`7d` 或一个时间；默认最近一天）筛选，`limit` 最多 1000。`untrusted` 列出存放发送方文字的字段 |
-| `POST /api/v1/probe-now` | `alerts:write` | 让检测某个目标的每个检测点立刻重测，并拿到每个检测点的结果：`alert_id`、`target`（可以带 `module`）或 `service`；`wait` 秒数，默认 45，最多 90 |
+| `POST /api/v1/alerts/{id}/notes` | `alerts:write` | 在告警组上留一条备注，`text` 最多 2000 字，正在触发或已恢复的都可以。备注不等于认领 |
+| `GET /api/v1/agent-hooks/{name}/first-drill` | `alerts:report` | 检查分配给该回报方的钩子。根据已加载的配置返回 `signed_webhook`、`matches_drill`、`drill_only` 和 `critical_chat`。不会发出投递 |
+| `PUT /api/v1/alerts/{id}/agent-runs/{delivery}` | `alerts:report` | 为这次钩子投递记录程序的状态和退出码。重复提交相同的报告时保留最初的时间。告警组再次触发后提交的报告，可以更新原故障里保留的那次投递，审计目标是该结果的 ID |
+| `GET /api/v1/changes` | `status:read` | 变更事件，新的在前，可按 `service`、`machine`、`source` 和 `since`（`2h`、`7d` 或一个时间；默认最近一天）筛选，`limit` 最多 1000。`untrusted` 列出哪些字段是发送方写的文字 |
+| `POST /api/v1/probe-now` | `alerts:write` | 让检测某个目标的每个检测点立即重测，并拿到每个检测点的结果：`alert_id`、`target`（可选 `module`）或 `service`（监控的 id）；`wait` 秒，默认 45，最多 90 |
 
-验证一次故障时，将 `alert_id` 与 `expected_episode` 一起传入。使用该次告警的 `episode`，或证据、时间线、签名唤醒消息中的 `alert.episode`。如果检查写入前该告警组已进入新一轮故障，Beacon 返回 `409 incident.changed`。请先读取当前故障证据，再决定是否重测。省略此字段时，仍按告警组 ID 选择当前这次故障。按 `target` 或 `service` 发起的检查独立于故障时间线。故障复测按每个告警条目的已知标签匹配当前目标，包括故障域。有条目没有匹配的有效目标时，返回 `probe.no_targets`。
+验证某次故障时，把 `alert_id` 和 `expected_episode` 一起传。`expected_episode` 取告警或签名唤醒里你要验证的那次故障的 `episode`。如果在检测记录下来之前已有另一次故障取代了它，Beacon 返回 `409 incident.changed`。先重新读取告警，再决定是否再测一次。不传这个字段，就按告警组 ID 选当前这次故障。按 `target` 或 `service` 的检测与故障时间线无关。绑定告警的检测使用与每个告警成员已知标签（包括故障域）相匹配的当前目标。某个成员没有匹配的在用目标时返回 `probe.no_targets`。
 
-Beacon 一并提交故障复测结果和审计条目。存储写入失败时，接口返回 `503 probe.not_recorded`。请在存储恢复可用后重试。
+Beacon 把故障检测和它的审计记录一起提交。存储拒绝写入时，调用返回 `503 probe.not_recorded`。等存储恢复后再试。
 
-故障摘要中的 `verification` 显示最近记录的一次按需复测。可选字段 `passing_check` 显示在 `resolved_at` 时刻或之前完成的最后一次全通过复测。如果此前没有全通过的复测，则保留规则恢复后第一次全通过的复测。复测至少需要一项预期观测，每项预期的目标与检测点组合都需要收到通过结果。`at` 记录 Beacon 收集完结果的时间。Beacon 记录了发起方类型时会提供 `actor_kind`。如果旧故障的详细结果已被清理，摘要可能没有全通过记录。
+在故障结果里，`verification` 是最近一次记录的按需检测。可选的 `passing_check` 是 `resolved_at` 当时或之前最后一次完整通过的检测；之前没有时，取之后第一次完整通过的检测。完整通过至少要有一个预期的目标与检测点观测，并且每个都成功。`agent_deliveries` 保留同一次故障里每个钩子的投递状态，以及回报的程序状态、开始时间和退出码：`status: ok` 表示钩子已接收，可选的 `run` 描述运行方回报的内容。较早的记录可能没有这些字段。
 
-按故障开始时间复盘时，使用 `incident-episodes`，传入 RFC 3339 格式的起始时间 `since`（含）和截止时间 `until`（不含）。默认最近 24 小时，单次查询的时间范围最多 31 天。翻页时传回响应中的 `since`、`until` 和 `before`，并沿用筛选条件。故障从 `open` 变为 `resolved` 时，`group` 和 `episode` 保持不变。恢复时间早于 `retained_from` 的历史可能已清理。已记录初始级别时，按 `opening_severity` 筛选。旧故障的 `opening_severity` 显示为 `unknown`，筛选使用最后记录的级别。
+调用方的机器范围同样限制告警证据、时间线和保留结果里相关会话的记录。SSH 审计记录里的命令预览要求机器范围不受限，并且有查看会话详情的作用域，因为这些审计记录只带机器名，不带登记标识。
 
-在这个视图中，`wake: accepted` 表示已记录钩子接收触发告警。程序回报、人工操作与通过复测分别对应各自的观测结果。来源未分类或没有钩子接收记录时，相应字段显示 `unknown`。
+## 监控 {#monitors}
 
-已恢复故障按规则恢复时间查询。用 `severity`（`critical`、`warning` 或 `info`）、`since`（如 `7d` 或 RFC 3339 时间）和 `evidence` 筛选，再用游标翻页。最早只能查到仍在保留期内的故障。
+Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guide/monitoring.md)）。读取需要 `status:read` 或 `config:write`，修改需要 `config:write`。每次修改都和整份配置一起校验（`config.invalid` 会说明哪里要改），立即在检测点生效，成为历史里的一个版本，并回显到告警群。`PUT`、`PATCH` 和 `DELETE` 和[配置](#configuration)一样接受 `?note=` 和 `?if_version=`。
 
-- `agent_report` 查找告警触发时的程序回报。包含 `not_started`，即使程序没有启动。仅为告警恢复发送的回报不计入。
-- `human_ack` 查找由可识别人员主动做出的确认。归档中的 `human_acknowledgement` 保留姓名、来源和时间。手机设备回执、静默和备注各自有独立记录。
-- `passing_check` 查找保留的完整通过复测。即使最近一次复测缺少结果，仍可以查到已保留的完整结果。
-- `agent_passing_check` 查找由身份已确认的 Agent 发起并保留的完整通过复测。
+| 接口 | 作用域 | 做什么 |
+| --- | --- | --- |
+| `GET /api/v1/monitors` | `status:read` 或 `config:write` | 每个监控和它的 `state`（`up`、`down`、`pending`、`degraded`、`maintenance`、`paused` 或 `unknown`，从何时起、原因、失败的检测点、延迟和 24 小时可用率），各状态的数量 `counts`，配置的 `version`，正在进行或即将开始的 `maintenance`，以及 `alerting`：通知到人的路径是否就绪、按级别统计的正在触发告警、认领数、通知路由和群消息额度。可用 `status`（逗号分隔）、`tag`（`name` 或 `name:value`）、`type`、`group` 和 `q` 缩小范围；`beats` 附上每个监控最近的检测，最多 100 次 |
+| `POST /api/v1/monitors` | `config:write` | 添加一个监控；应答是 `monitor`、`version`、`change`，推送监控还有它的 `push_token`，只显示一次。id 已被占用时返回 `config.conflict` |
+| `GET /api/v1/monitors/events` | `status:read` 或 `config:write` | 自 `from`（默认一周前）以来所有监控的状态变化，新的在前，`limit` 最多 500 |
+| `POST /api/v1/monitors/bulk` | `config:write` | 对 `ids` 里的监控执行 `pause`、`resume` 或 `delete`，作为一次修改 |
+| `GET /api/v1/monitors/{id}` | `status:read` 或 `config:write` | 一个监控，带它的状态、最近的检测（`beats`，默认 20）、`stats`、每个检测点的最新结果（`location_results`）、`events`、覆盖它的 `maintenance`、展示它的 `status_pages`、分组的 `children` 和指定的机器 |
+| `PUT /api/v1/monitors/{id}` | `config:write` | 整个替换一个监控 |
+| `PATCH /api/v1/monitors/{id}` | `config:write` | 修改部分字段：JSON merge patch，`null` 删除一个字段 |
+| `DELETE /api/v1/monitors/{id}` | `config:write` | 删除一个监控；它的告警随之恢复，推送监控的令牌被吊销 |
+| `GET /api/v1/monitors/{id}/heartbeats` | `status:read` 或 `config:write` | 最近的检测，新的在前，最多 100 次；`location` 只看一个检测点 |
+| `GET /api/v1/monitors/{id}/stats` | `status:read` 或 `config:write` | 24 小时、30 天和一年的可用率，平均延迟，证书和域名到期时间，每日可用率，以及在 `range`（`1h`、`3h`、`6h`、默认 `24h` 或 `7d`）内按检测点的 `response_time` |
+| `GET /api/v1/monitors/{id}/events` | `status:read` 或 `config:write` | 它的状态变化，新的在前，每条带离开的那个状态持续了多久 |
+| `POST /api/v1/monitors/{id}/pause` | `config:write` | 暂停：检测点不再检测它，它的告警随之恢复 |
+| `POST /api/v1/monitors/{id}/resume` | `config:write` | 恢复一个暂停的监控 |
+| `POST /api/v1/monitors/{id}/clone` | `config:write` | 添加一个暂停状态的副本，可选新的 `id` 和 `name` |
+| `POST /api/v1/monitors/{id}/probe` | `alerts:write` | 让检测它的每个检测点立即重测，同 `POST /api/v1/probe-now`；推送、分组或暂停的监控返回 `monitor.not_probed` |
+| `POST /api/v1/monitors/{id}/push-token` | `config:write` | 为推送监控重新签发令牌，只显示一次；旧令牌随即失效。`push_path` 说明任务往哪里上报 |
+| `GET /api/v1/tags` | `status:read` 或 `config:write` | 标签，带颜色和带这个标签的监控数 |
+| `PUT /api/v1/tags/{name}` | `config:write` | 设置标签的 `color`（`#rrggbb`），或用新的 `name` 在所有监控上改名 |
+| `DELETE /api/v1/tags/{name}` | `config:write` | 从所有监控上去掉一个标签 |
 
-对应的 `no_agent_report`、`no_human_ack` 和 `no_passing_check` 表示故障历史里没有此类证据。旧记录可能缺少证据，单靠这些字段无法判断故障由谁修复。
+`POST` 和 `PUT` 接受的监控长这样：
 
-用 `origin=exercise` 查找首次故障判定有演练观测证据的记录。结果包含 `exercise_run`。用 `origin=unknown` 查找较早或来源未确认的记录，其结果中省略 `origin` 和 `exercise_run`。
+```json
+{
+  "id": "shop",
+  "name": "Shop",
+  "type": "http",
+  "target": "https://shop.example.com/healthz",
+  "interval": 60,
+  "retries": 2,
+  "regions": ["overseas"],
+  "severity": "critical",
+  "tags": [{"name": "team", "value": "web"}],
+  "channels": ["ops-slack"],
+  "cert_expiry_days": 14,
+  "http": {"accepted_status": ["200-299"], "keyword": "ok"}
+}
+```
 
-调用方的机器范围也适用于告警证据、时间线与归档故障所关联的会话。SSH 审计条目只记录机器名称，查看其中的命令预览需要会话详情权限和不限机器的选择范围。
+每个字段都在 OpenAPI 文档的 `Monitor` 结构里，含义见[检测一个服务](../guide/monitoring.md#types)。
 
-故障记录的 `agent_deliveries` 保留该次故障中每个钩子的投递状态，以及程序上报的状态、启动时间和退出码。`status: ok` 表示钩子受理。可选的 `run` 是执行器的回报。较早已归档的故障可能缺少这些记录。
+## 通知渠道 {#notification-channels}
+
+除了值班的人，告警还会发到这些地方（[通知渠道](../guide/monitoring.md#channels)）。读取需要 `status:read` 或 `config:write`。修改需要 `config:write`，并且只能由人或独立凭据来做，委派的 Agent 不行，因为渠道会把告警发出 Beacon。渠道的密钥只写不读：应答只列出哪些已设置（`secrets_set`）。
+
+| 接口 | 作用域 | 做什么 |
+| --- | --- | --- |
+| `GET /api/v1/notification-channels` | `status:read` 或 `config:write` | 所有渠道，带引用它的监控数、待投递的通知和最近一次错误；`types` 和 `providers` 给出每种渠道的字段 |
+| `POST /api/v1/notification-channels` | `config:write` | 添加一个渠道：`name`、`type`、`settings`、`secrets`、`default`（新监控和不属于任何监控的告警会用它）、`disabled`，以及把它加到所有监控上的 `apply_to_all` |
+| `GET /api/v1/notification-channels/{id}` | `status:read` 或 `config:write` | 一个渠道 |
+| `PUT /api/v1/notification-channels/{id}` | `config:write` | 修改一个渠道；没给出的密钥保留原值，给出 `""` 的被清除，类型不能改 |
+| `DELETE /api/v1/notification-channels/{id}` | `config:write` | 删除一个渠道和等着发给它的通知 |
+| `POST /api/v1/notification-channels/{id}/test` | `config:write` | 立即发一条测试消息：`ok`、`error`（服务商的应答，不含地址或密钥）和 `duration_ms` |
 
 ## 机器与会话 {#machines-and-sessions}
 
@@ -217,43 +256,28 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 
 ## 配置 {#configuration}
 
-Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测一个服务](../guide/monitoring.md)）。读取需要 `status:read` 或 `config:write`，修改需要 `config:write`。
+检测点、到期资源和状态页，每一项都按它在文件里的格式读写；还有包括监控在内的每次修改的历史（[检测一个服务](../guide/monitoring.md)）。读取需要 `status:read` 或 `config:write`，修改需要 `config:write`。
 
 `PUT` 和 `DELETE` 接受 `?note=`，它随修改保存，并显示在告警群里。它们还接受 `?if_version=`：已有更新的版本生效时，修改被拒绝，返回 `config.conflict`。通不过校验的修改会被拒绝，返回 `config.invalid`，什么都不会改。
 
 | 接口 | 作用域 | 做什么 |
 | --- | --- | --- |
-| `GET /api/v1/config` | `status:read` 或 `config:write` | 全部配置，带当前生效的版本 |
+| `GET /api/v1/config` | `status:read` 或 `config:write` | 全部配置，带当前生效的版本：检测点、监控、标签、到期资源和状态页 |
 | `GET /api/v1/config/locations` | `status:read` 或 `config:write` | 检测点，按 id |
 | `GET /api/v1/config/locations/{id}` | `status:read` 或 `config:write` | 一个检测点 |
 | `PUT /api/v1/config/locations/{id}` | `config:write` | 添加或替换一个检测点 |
-| `DELETE /api/v1/config/locations/{id}` | `config:write` | 删除一个检测点；还有只以它命名的检测目标集时拒绝 |
-| `GET /api/v1/config/heartbeats` | `status:read` 或 `config:write` | 心跳，按名字 |
-| `GET /api/v1/config/heartbeats/{name}` | `status:read` 或 `config:write` | 一个心跳 |
-| `PUT /api/v1/config/heartbeats/{name}` | `config:write` | 添加或替换一个心跳 |
-| `DELETE /api/v1/config/heartbeats/{name}` | `config:write` | 删除一个心跳 |
+| `DELETE /api/v1/config/locations/{id}` | `config:write` | 删除一个检测点 |
 | `GET /api/v1/config/resources` | `status:read` 或 `config:write` | 到期资源，按名字 |
 | `GET /api/v1/config/resources/{name}` | `status:read` 或 `config:write` | 一项资源 |
 | `PUT /api/v1/config/resources/{name}` | `config:write` | 添加或替换一项资源 |
 | `DELETE /api/v1/config/resources/{name}` | `config:write` | 删除一项资源 |
-| `GET /api/v1/config/targets` | `status:read` 或 `config:write` | 检测目标集，按名字，带上检测每一集的检测点 |
-| `GET /api/v1/config/targets/{name}` | `status:read` 或 `config:write` | 一个检测目标集里的各个分组 |
-| `PUT /api/v1/config/targets/{name}` | `config:write` | 添加或替换一个检测目标集；检测点在一分钟内拿到 |
-| `DELETE /api/v1/config/targets/{name}` | `config:write` | 删除一个检测目标集 |
-| `PUT /api/v1/config/targets/{name}/groups/{group}/machine` | `config:write` 和 `machines:write` | 按已核对的配置版本，为 HTTP 目标分组指定或清除响应机器 |
-| `GET /api/v1/config/modules` | `status:read` 或 `config:write` | 检测模块，按名字 |
-| `GET /api/v1/config/modules/{name}` | `status:read` 或 `config:write` | 一个检测模块 |
-| `PUT /api/v1/config/modules/{name}` | `config:write` | 添加或替换一个检测模块；模块文件里的其他模块和注释保持不变 |
-| `DELETE /api/v1/config/modules/{name}` | `config:write` | 删除一个检测模块 |
 | `GET /api/v1/config/status_pages` | `status:read` 或 `config:write` | 公开状态页，按名字（[状态页](../guide/status-pages.md)） |
 | `GET /api/v1/config/status_pages/{name}` | `status:read` 或 `config:write` | 一个状态页的定义 |
-| `PUT /api/v1/config/status_pages/{name}` | `config:write` | 添加或替换一个状态页；组件对应的服务还没有检测目标时照样接受，并给出警告 |
+| `PUT /api/v1/config/status_pages/{name}` | `config:write` | 添加或替换一个状态页；组件引用的监控还不存在时照样接受，并给出警告 |
 | `DELETE /api/v1/config/status_pages/{name}` | `config:write` | 删除一个状态页 |
 | `GET /api/v1/config/history` | `status:read` 或 `config:write` | 修改记录，新的在前，不带具体的值（`kind`、`key`、`before` 一个版本号、`limit` 最多 1000）；保留最近 10,000 次 |
 | `GET /api/v1/config/history/{version}` | `status:read` 或 `config:write` | 一次修改，带每一项改前和改后的值 |
 | `POST /api/v1/config/history/{version}/revert` | `config:write` | 以一次新修改的方式撤销某次修改；之后的修改动过其中某一项时返回 `config.conflict` |
-
-通过 `GET /api/v1/config/targets` 一并读取版本和分组顺序。路径中的分组编号从零开始。JSON 请求体传 `if_version`，再传 `machine: {"name":"origin-1","registration":"…"}` 或 `clear: true`。机器名称和登记值取自 `GET /api/v1/machines`。调用方需要能访问全部机器，并拥有原有及新选机器的 SSH 权限。可在请求体中附上 `note`。
 
 ## 系统设置 {#system-settings}
 
@@ -264,7 +288,7 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | `GET /api/v1/settings` | `config:write` 或 `accounts:write` | 读取当前设置版本 `version`、`settings` 对象、已配置密钥布尔摘要 `configured_secrets` 和 `ssh_identity` 公钥（从不返回密钥明文） |
 | `PUT /api/v1/settings` | `accounts:write` 和 `config:write` | 基于 `if_version` 原子校验、加密保存并热重载 `settings` 与 `secrets`（版本冲突返回 `settings.conflict`，校验失败返回 `settings.invalid`） |
 | `POST /api/v1/settings/rules-token` | `accounts:write` | 生成、保存并热重载新的规则引擎 bearer 令牌，在响应中返回一次 `{"rules_token": "…"}` |
-| `GET /api/v1/settings/{section}` | `config:write` 或 `accounts:write` | 控制台设置页上的一个分区：`general`（公开地址、代理、语言、时区、品牌、链接、分享链接有效期、OAuth）、`security`（是否要求两步验证、会话有效期、最近登录窗口）、`ssh` 或 `storage`；其中的密钥只显示是否已设置（其他名字返回 `settings.no_section`） |
+| `GET /api/v1/settings/{section}` | `config:write` 或 `accounts:write` | 控制台设置页上的一个分区：`general`（公开地址、代理、语言、时区、品牌、链接、分享链接有效期、OAuth）、`security`（是否要求两步验证、会话有效期、最近登录窗口）、`alerting`（路由、升级、认领、飞书应用、Pushover、Bark、healthchecks.io、Agent 的钩子、变更事件，以及旧的通知 Webhook 和 Slack 设置）、`ssh` 或 `storage`；其中的密钥只显示是否已设置（其他名字返回 `settings.no_section`） |
 | `PATCH /api/v1/settings/{section}` | `accounts:write` 和 `config:write` | 修改一个分区：`settings` 是该分区各键的 JSON merge patch，`secrets` 设置该分区的密钥，`if_version` 防止覆盖期间别人的修改（其他分区的键返回 `settings.not_in_section`） |
 
 ## 状态页与维护 {#status-pages-and-maintenance}
@@ -274,9 +298,9 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | 接口 | 作用域 | 做什么 |
 | --- | --- | --- |
 | `GET /api/v1/status/{name}` | `status:read` | 状态页的公开 JSON：每个组件现在和 90 天来的状态、事件及其公开进展、维护窗口；`?lang=` |
-| `GET /api/v1/maintenance` | `status:read` | 维护窗口，开始得越晚越靠前；结束的保留 91 天 |
-| `POST /api/v1/maintenance` | `maintenance:write` | 安排一个窗口：`services`、`starts_at`（不填就是现在）、`ends_at`（最多 7 天后）、`title`、`description`。状态页会公告它，每个服务一条静默，窗口内的告警不会叫醒人 |
-| `DELETE /api/v1/maintenance/{id}` | `maintenance:write` | 立即结束一个窗口，或在开始前取消 |
+| `GET /api/v1/maintenance` | `status:read` | 维护，开始得越晚越靠前，带现在是否生效 `active`，以及 `next_start` 和 `next_end`；结束的保留 91 天 |
+| `POST /api/v1/maintenance` | `maintenance:write` | 为一些监控安排维护：`services`（监控的 id）、`title`、`description`、`starts_at`（不填就是现在）、`ends_at`，以及可选的 `schedule`。不带 `schedule` 时是一个最长 7 天的窗口；`schedule.strategy` 可以是 `manual`（直到手动结束）、`weekly`（`weekdays`，0 是周日）、`monthly`（`days_of_month`，-1 是最后一天）或 `cron`（五个字段），每次从 `timezone` 时区的 `start_time` 开始，持续 `minutes` 分钟。状态页会公告它，人安排的维护期间相关监控保持安静 |
+| `DELETE /api/v1/maintenance/{id}` | `maintenance:write` | 立即结束一次维护，或在开始前取消 |
 
 ## 登录 {#signing-in}
 
@@ -438,12 +462,14 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | --- | --- | --- |
 | `POST /api/v1/import/prometheus` | `probe:write`、`host:write`、`heartbeat:write` | Prometheus 文本格式的样本（`beacon-probe` 推送的就是这种），以及心跳；打上令牌的主体和种类（`job`）标签，一次导入最多 200,000 个样本。网关不放行的行会被丢弃（[数据来源](sources.md#what-the-gateway-passes)） |
 | `POST /api/v1/write` | `probe:write`、`host:write` | Prometheus remote write 第 1 版，snappy 压缩；解压后最多 16 MiB |
-| `GET /api/v1/targets` | `probe:write` | 这个检测点要检测的目标 |
-| `GET /api/v1/modules` | `probe:write` | 检测模块文件，逐字节原样返回 |
+| `GET /api/v1/targets` | `probe:write` | 这个检测点要检测的目标，带每个分组的检测间隔。用 `?protocol=2` 请求的检测点拿到全部目标；旧检测点只拿到它能读懂的模块对应的目标 |
+| `GET /api/v1/modules` | `probe:write` | 由监控编译出的检测模块文件，按检测点请求的协议版本给出 |
 | `GET /api/v1/agent` | `probe:write` | 检测点的设置：它的 id、检测超时和重试次数 |
 | `GET /api/v1/agent/requests` | `probe:write` | 按需重测：长轮询（`?wait=25s`，最长 55 秒），等待要立刻检测的目标 |
 | `POST /api/v1/agent/requests/{id}` | `probe:write` | 检测点交回某个请求的检测结果 |
 | `POST /api/v1/agent/exercise-observations` | `probe:write` | 已登记的检测点交回被分配的内置目标所返回的演练响应凭据 |
+| `GET /api/v1/push/{token}`、`POST /api/v1/push/{token}` | 推送监控的令牌（`heartbeat:write`） | 任务为它的推送监控上报：`status`（`up`，默认，或 `down`）、`msg` 和 `ping`（毫秒），放在查询参数或表单里。应答 `{"ok": true}` |
+| `POST /api/v1/push` | 推送监控的令牌（`heartbeat:write`） | 同上，但令牌作为 bearer 发送，不放在路径里 |
 | `POST /api/v2/alerts` | 规则令牌，或 `alerts:send` | 告警，Alertmanager API v2 的格式。`alerts:send` 令牌发的告警打上 `sender`（它的名字），每分钟最多 120 次、每次最多 200 条；它同时最多有 500 条正在告警、50 个告警组（[数据来源](sources.md#the-rule-engine)） |
 | `POST /api/v1/changes` | `changes:write` | 一个变更事件：一次部署、一次配置修改。每个令牌每分钟最多 60 个 |
 | `POST /api/v1/changes/flux` | `changes:write` | Flux notification-controller 的事件，来自它的 `generic` provider |
@@ -462,6 +488,7 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | `GET /alerts/{id}`、`GET /sessions/{id}`、`GET /sign-in` 以及控制台的其他旧路径 | `308` 转到 `/console` 下的同一路径，带着查询参数；为旧路径签名的链接换成新路径的签名，到期时间不变 |
 | `GET /status`、`GET /status/{name}`、`GET /status/{name}/incidents/{id}` | 公开状态页和其中的事件，不需要令牌（[状态页](../guide/status-pages.md)）；在状态页自己的域名上是 `/` 和 `/incidents/{id}` |
 | `GET /status.json`、`GET /status/{name}.json`、`GET /status/{name}/feed.atom`、`GET /status/{name}/badge.svg`、`GET /status/{name}/components/{component}/badge.svg` | 状态页的 JSON、Atom 订阅和徽章，公开，可以缓存 |
+| `GET /status/{name}/monitors/{monitor}/badge.svg` | 状态页展示的某个监控的徽章：`?kind=` 取 `status`（默认）、`uptime`（24 小时）、`uptime-30d`、`response` 或 `cert`（剩余天数） |
 | `GET /robots.txt` | 允许搜索引擎读取 `/`、`/status` 和 `/static/`，不让它们进 `/console`、`/api/`、`/mcp`、`/alerts/` 和 `/sessions/` |
 | `GET /healthz` | 给负载均衡：主机 `ok`，备机 `503 standby` |
 | `GET /livez` | 给 Docker 健康检查：主机 `ok`，健康的备机 `standby`（200），本实例连不上 PostgreSQL 时 `503 unhealthy` |
@@ -547,13 +574,18 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | `edit.ambiguous` | 422 | `old_string` 出现了不止一次；多带一些上下文，或者设置 `replace_all` |
 | `session.not_found` | 404 | 没有这个 ID 的可见会话 |
 | `session.recording_unavailable` | 404 | 会话可见，录像当前无法打开 |
+| `monitor.not_found` | 404 | 没有这个 id 的监控 |
+| `monitor.unavailable` | 503 | 这个 Beacon 现在做不了这件事，比如没有 bridge 时签发推送令牌 |
+| `monitor.not_probed` | 409 | 推送、分组或暂停的监控不能按需重测 |
+| `channel.not_found` | 404 | 没有这个 id 的通知渠道 |
+| `channel.exists` | 409 | 已有这个 id 的通知渠道 |
 | `config.not_found` | 404 | 没有这个配置项或这次修改 |
 | `config.invalid` | 422 | 修改通不过校验；消息说明原因，什么都没有改 |
 | `config.conflict` | 409 | 已有更新的版本生效，或者之后的修改动过同一项；重新读取，再做决定 |
 | `settings.unavailable` | 503 | 当前实例无法读写系统设置 |
 | `settings.invalid` | 422 | 系统设置或密钥未通过校验；没有写入任何修改 |
 | `settings.conflict` | 409 | 系统设置在 `if_version` 之后已有改动；重新调用 `GET /api/v1/settings` 后重试 |
-| `settings.no_section` | 404 | 没有这个名字的设置分区；分区有 `general`、`security`、`ssh` 和 `storage` |
+| `settings.no_section` | 404 | 没有这个名字的设置分区；分区有 `general`、`security`、`alerting`、`ssh` 和 `storage` |
 | `settings.not_in_section` | 400 | 属于另一个分区的键或密钥 |
 | `enroll.exists` | 409 | 同类型与名称的网关节点已注册；传入 `rotate: true` 可轮换其令牌 |
 | `status.not_found` | 404 | 没有这个名字的状态页 |
@@ -585,10 +617,10 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | `changes.too_many` | 429 | 网关：这个令牌这一分钟发了超过 60 个变更事件 |
 | `alerts.too_many` | 429 | 网关：这个 `alerts:send` 令牌这一分钟发告警超过 120 次 |
 | `import.too_large` | 400 | 网关：这次导入的样本或文本超过一次导入的上限（200,000 个样本、64 MiB；心跳为 100 个样本、64 KiB），或一个 remote write 请求解压后超过 16 MiB |
-| `heartbeat.metric` | 400 | 网关：心跳令牌发了 `beacon_heartbeat_last_success_timestamp_seconds` 以外的指标，或者用 `__name__` 标签写指标名 |
+| `heartbeat.metric` | 400 | 网关：推送监控的令牌发了 `beacon_heartbeat_last_success_timestamp_seconds` 以外的指标，或者用 `__name__` 标签写指标名 |
 | `write.encoding` | 415 | 网关：remote write 不是用 snappy 压缩的，例如 VictoriaMetrics 自己的协议；vmagent 收到这个回答会改用 Prometheus 的协议 |
 | `write.protocol` | 415 | 网关：remote write 用的不是第 1 版协议，例如 remote write 2.0（`proto=io.prometheus.write.v2.Request`）；其中的样本一个也不存 |
-| `heartbeat.unnamed` | 403 | 网关：心跳令牌没有登记心跳名字；用 `beacon enroll heartbeat <name>` 登记 |
+| `heartbeat.unnamed` | 403 | 网关：令牌没有指向任何推送监控；用 `POST /api/v1/monitors/{id}/push-token` 签发一个，或在中心上运行 `beacon enroll heartbeat <id>` |
 | `request.not_found` | 404 | 网关：没有这个检测请求，或者它已经过期 |
 | `exercise.invalid_receipt` | 400 | 网关：演练响应凭据对此检测点或目标无效，或已经过期 |
 | `exercise.not_current` | 409 | 网关：记录观测结果时演练已切换，或已达到观测记录上限 |

@@ -1,0 +1,592 @@
+// Monitors: Uptime Kuma's two panes. The list on the left (search, state chips, tag filter, the last
+// checks of each as a heartbeat bar, bulk pause, resume and remove); the selected monitor on the right
+// (its state, stat cards, heartbeat bar, response times by location, each location's latest result,
+// its changes of state, maintenance and status pages). The address carries the selection
+// (/monitors/shop) and the filters (?status=down&tag=env:prod&q=shop). REST: /monitors, /tags.
+import { useMemo, useState } from 'react'
+import { Icon } from '../../icons'
+import { api, ApiError, errorText, useResource } from '../../lib/api'
+import { useI18n } from '../../lib/i18n'
+import { href, navigate, setQuery } from '../../lib/router'
+import { useCan } from '../../lib/session'
+import { Chart, EmptyState, HeartbeatBar, Menu, Mono, SkeletonRows, StatCard, copyText, toast, useConfirm } from '../../ui'
+import type { MenuItem } from '../../ui'
+import {
+  beatStatus, Chips, locationName, ms, percent, reasonText, severityWords, statuses, StatusPill, statusWord, Tags,
+  typeWords, useLocations,
+} from './shared'
+import type { Beat, Maintenance, MonitorEvent, MonitorItem, MonitorList, Location, TagView } from './shared'
+
+type Detail = MonitorItem & {
+  stats: Stats
+  location_results: LocationResult[]
+  events: MonitorEvent[]
+  maintenance: Maintenance[]
+  status_pages: { name: string; title: string }[]
+}
+
+type LocationRow = {
+  location: string
+  status: string
+  at?: string
+  latency_ms?: number
+  reason?: string
+  http_status?: number
+  failures?: number
+  cert_expires_at?: string
+}
+
+export type LocationResult = LocationRow & { name?: string; region?: string }
+
+type Stats = {
+  uptime_24h?: number
+  uptime_30d?: number
+  uptime_1y?: number
+  avg_latency_24h_ms?: number
+  latency_ms?: number
+  cert_expires_at?: string
+  cert_days_left?: number
+  domain_expires_at?: string
+  domain_days_left?: number
+  checks_24h: number
+  down_checks_24h: number
+  last_push?: string
+  expected_locations: number
+  reporting_locations: number
+}
+
+type ResponseTimes = { range: string; step_seconds: number; source: string; series: { location: string; points: [number, number][] }[] }
+
+const ranges = ['1h', '3h', '6h', '24h', '7d'] as const
+
+// legendColours are the chart's colours, in its order (ui/chart-uplot.tsx).
+const legendColours = ['--accent', '--success', '--warning', '--danger', '--info', '--ember']
+
+export function MonitorsPage({ selected, query }: { selected?: string; query: URLSearchParams }) {
+  const { t } = useI18n()
+  const canWrite = useCan('config:write')
+  const status = query.get('status') ?? ''
+  const tag = query.get('tag') ?? ''
+  const q = query.get('q') ?? ''
+  const list = useResource<MonitorList>('/monitors', { interval: 15_000, query: { beats: 30 } })
+  const tags = useResource<{ tags: TagView[] }>('/tags')
+  const colours = useMemo(() => new Map((tags.data?.tags ?? []).map(x => [x.name, x.color])), [tags.data])
+  const [picking, setPicking] = useState<string[] | null>(null)
+  const [confirm, confirmDialog] = useConfirm()
+
+  const all = list.data?.monitors ?? []
+  const needle = q.trim().toLowerCase()
+  const [tagName, tagValue] = tag.split(':')
+  const shown = all.filter(m =>
+    (!status || m.state.status === status)
+    && (!tag || (m.tags ?? []).some(x => x.name === tagName && (tagValue === undefined || x.value === tagValue)))
+    && (!needle || [m.id, m.name, m.target ?? '', m.description ?? ''].some(s => s.toLowerCase().includes(needle))))
+
+  const open = (id: string) => navigate(href('/monitors/' + encodeURIComponent(id)) + location.search)
+  const add = canWrite && (
+    <button type="button" className="button primary" onClick={() => navigate(href('/monitors/new'))}>
+      <Icon name="plus" size="xs" />
+      <span>{t('Add monitor')}</span>
+    </button>
+  )
+
+  async function bulk(action: 'pause' | 'resume' | 'delete', ids: string[]) {
+    const run = async () => {
+      await api.post('/monitors/bulk', { action, ids })
+      toast(action === 'pause' ? t('{count} monitors paused', { count: ids.length })
+        : action === 'resume' ? t('{count} monitors resumed', { count: ids.length })
+          : t('{count} monitors removed', { count: ids.length }))
+      setPicking(null)
+      if (action === 'delete' && selected && ids.includes(selected)) navigate(href('/monitors'))
+      await list.reload()
+    }
+    if (action !== 'delete') {
+      try { await run() } catch (err) { toast(errorText(err), 'danger') }
+      return
+    }
+    confirm({
+      title: t('Remove {count} monitors?', { count: ids.length }),
+      consequence: t('The probes stop checking them and their alerts resolve. The change is kept in the configuration history and can be reverted.'),
+      confirmLabel: t('Remove monitors'),
+      run,
+    })
+  }
+
+  const counts = list.data?.counts ?? {}
+  const chipOptions = [
+    { value: '', label: t('All'), count: list.data?.total },
+    ...statuses.filter(s => counts[s]).map(s => ({ value: s, label: t(statusWord(s)), count: counts[s] })),
+  ]
+
+  return (
+    <div className="mon-page" data-open={selected ? 'true' : undefined}>
+      <div className="mon-layout">
+        <section className="mon-list" aria-label={t('Monitors')}>
+          <div className="mon-list-head">
+            <div className="mon-list-title">
+              <h1>{t('Monitors')}</h1>
+              {add}
+            </div>
+            <label className="search-input-wrap">
+              <Icon name="search" size="xs" />
+              <input
+                type="search"
+                value={q}
+                placeholder={t('Search monitors')}
+                aria-label={t('Search monitors')}
+                data-page-search="true"
+                onChange={e => setQuery({ q: e.target.value })}
+              />
+            </label>
+            <Chips label={t('State')} value={status} options={chipOptions} onChange={v => setQuery({ status: v })} />
+            {(tags.data?.tags.length ?? 0) > 0 && (
+              <select className="mon-tag-filter" value={tag} aria-label={t('Tag')} onChange={e => setQuery({ tag: e.target.value })}>
+                <option value="">{t('Every tag')}</option>
+                {tags.data!.tags.map(x => <option key={x.name} value={x.name}>{x.name} ({x.monitors})</option>)}
+              </select>
+            )}
+            {canWrite && all.length > 0 && (
+              picking === null
+                ? <button type="button" className="button btn-sm" onClick={() => setPicking([])}>{t('Select')}</button>
+                : (
+                  <div className="mon-bulk" role="toolbar" aria-label={t('Selected monitors')}>
+                    <span className="muted-text">{t('{count} selected', { count: picking.length })}</span>
+                    <button type="button" className="button btn-sm" disabled={!picking.length} onClick={() => void bulk('pause', picking)}>{t('Pause')}</button>
+                    <button type="button" className="button btn-sm" disabled={!picking.length} onClick={() => void bulk('resume', picking)}>{t('Resume')}</button>
+                    <button type="button" className="button btn-sm danger" disabled={!picking.length} onClick={() => void bulk('delete', picking)}>{t('Remove')}</button>
+                    <button type="button" className="button btn-sm" onClick={() => setPicking(null)}>{t('Done')}</button>
+                  </div>
+                )
+            )}
+          </div>
+          {list.error && <p className="operation-error">{errorText(list.error)}</p>}
+          {list.loading ? <SkeletonRows rows={8} /> : (
+            all.length === 0
+              ? <EmptyState icon="activity" title={t('No monitors yet')} action={add}>{t('A monitor checks a website, a port, a name or a job from every probe location, and alerts when they agree it is down.')}</EmptyState>
+              : (
+                <ul className="mon-rows">
+                  {shown.map(m => (
+                    <MonitorRow
+                      key={m.id}
+                      m={m}
+                      active={m.id === selected}
+                      colours={colours}
+                      picked={picking?.includes(m.id)}
+                      onPick={picking === null ? undefined : on => setPicking(p => (on ? [...(p ?? []), m.id] : (p ?? []).filter(x => x !== m.id)))}
+                      onOpen={() => open(m.id)}
+                    />
+                  ))}
+                  {shown.length === 0 && <li className="muted-text mon-none">{t('No monitor matches.')}</li>}
+                </ul>
+              )
+          )}
+        </section>
+        <section className="mon-detail">
+          {selected
+            ? <MonitorDetail key={selected} id={selected} colours={colours} onChanged={() => void list.reload()} />
+            : <MonitorsSummary list={list.data} />}
+        </section>
+      </div>
+      {confirmDialog}
+    </div>
+  )
+}
+
+function MonitorRow({ m, active, colours, picked, onPick, onOpen }: {
+  m: MonitorItem
+  active: boolean
+  colours: Map<string, string>
+  picked?: boolean
+  onPick?: (on: boolean) => void
+  onOpen: () => void
+}) {
+  const { t, format } = useI18n()
+  const beats = (m.state.beats ?? []).map(b => ({ status: beatStatus(b), time: b.at, tip: beatTip(t, format, b) }))
+  return (
+    <li className="mon-row" aria-current={active ? 'true' : undefined} data-status={m.state.status}>
+      {onPick && (
+        <input type="checkbox" className="mon-pick" checked={!!picked} aria-label={t('Select {name}', { name: m.name })} onChange={e => onPick(e.target.checked)} />
+      )}
+      <button type="button" className="mon-row-main" onClick={onOpen}>
+        <span className="mon-row-top">
+          <span className="mon-uptime" data-status={m.state.status}>{percent(format, m.state.uptime_24h)}</span>
+          <span className="mon-row-name">
+            <strong>{m.name}</strong>
+            <small>{m.target || t(typeWords[m.type])}</small>
+          </span>
+        </span>
+        {m.tags?.length ? <Tags tags={m.tags} colours={colours} /> : null}
+        {m.type !== 'group' && <HeartbeatBar beats={beats} max={30} />}
+      </button>
+    </li>
+  )
+}
+
+function beatTip(t: (s: string, v?: Record<string, string | number>) => string, format: { dateTime: (d: string) => string; number: (n: number) => string }, b: Beat): string {
+  const parts = [format.dateTime(b.at), t(statusWord(b.status))]
+  if (b.location) parts.push(b.location)
+  if (b.latency_ms !== undefined) parts.push(format.number(Math.round(b.latency_ms)) + ' ms')
+  if (b.reason) parts.push(reasonText(t, b.reason))
+  if (b.message) parts.push(b.message)
+  return parts.join(' · ')
+}
+
+// MonitorsSummary fills the right pane when no monitor is chosen: the counts and the latest changes.
+function MonitorsSummary({ list }: { list?: MonitorList }) {
+  const { t, format } = useI18n()
+  const events = useResource<{ events: MonitorEvent[] }>('/monitors/events', { interval: 30_000, query: { limit: 20 } })
+  if (!list) return <SkeletonRows rows={4} />
+  const c = list.counts
+  const names = new Map(list.monitors.map(m => [m.id, m.name]))
+  return (
+    <div className="mon-summary">
+      <div className="stat-row">
+        <StatCard label={t('Up')} value={c.up ?? 0} tone="success" />
+        <StatCard label={t('Down')} value={(c.down ?? 0) + (c.degraded ?? 0)} tone={(c.down ?? 0) + (c.degraded ?? 0) ? 'danger' : undefined} />
+        <StatCard label={t('Maintenance')} value={c.maintenance ?? 0} />
+        <StatCard label={t('Paused')} value={c.paused ?? 0} />
+      </div>
+      <h2 className="mon-section-title">{t('Latest changes')}</h2>
+      <EventList events={events.data?.events} names={names} format={format} />
+    </div>
+  )
+}
+
+export function EventList({ events, names, format }: {
+  events?: MonitorEvent[]
+  names?: Map<string, string>
+  format: { dateTime: (d: string) => string; duration: (ms: number) => string; relative: (d: string) => string }
+}) {
+  const { t } = useI18n()
+  const { locations } = useLocations()
+  if (!events) return <SkeletonRows rows={3} />
+  if (!events.length) return <p className="muted-text">{t('No changes of state yet.')}</p>
+  return (
+    <ul className="mon-events">
+      {events.map((e, i) => (
+        <li key={i}>
+          <StatusPill status={e.status} />
+          <span className="mon-event-text">
+            {e.monitor && names && (
+              <a href={href('/monitors/' + encodeURIComponent(e.monitor))} onClick={ev => { ev.preventDefault(); navigate(href('/monitors/' + encodeURIComponent(e.monitor!))) }}>
+                {names.get(e.monitor) ?? e.monitor}
+              </a>
+            )}
+            <span>{[reasonText(t, e.reason), e.locations?.length ? e.locations.map(l => locationName(locations, l)).join(', ') : ''].filter(Boolean).join(' · ')}</span>
+            {e.duration_seconds ? <small className="muted-text">{t('after {duration} {state}', { duration: format.duration(e.duration_seconds * 1000), state: t(statusWord(e.previous ?? '')) })}</small> : null}
+          </span>
+          <time dateTime={e.at} title={format.dateTime(e.at)}>{format.relative(e.at)}</time>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function MonitorDetail({ id, colours, onChanged }: { id: string; colours: Map<string, string>; onChanged: () => void }) {
+  const { t, format } = useI18n()
+  const canWrite = useCan('config:write')
+  const canProbe = useCan('alerts:write')
+  const d = useResource<Detail>('/monitors/' + encodeURIComponent(id), { interval: 15_000, query: { beats: 100 } })
+  const { locations } = useLocations()
+  const [range, setRange] = useState<(typeof ranges)[number]>('24h')
+  const rt = useResource<{ response_time: ResponseTimes }>('/monitors/' + encodeURIComponent(id) + '/stats', { interval: 60_000, query: { range } })
+  const [confirm, confirmDialog] = useConfirm()
+  const [push, setPush] = useState<string>('')
+  const [busy, setBusy] = useState(false)
+
+  if (d.error) {
+    return (
+      <EmptyState icon="search" title={d.error.code === 'monitor.not_found' ? t('There is no monitor called {name}.', { name: id }) : t('The monitor could not be read.')}>
+        {errorText(d.error)}
+      </EmptyState>
+    )
+  }
+  if (!d.data) return <SkeletonRows rows={8} />
+  const m = d.data
+  const path = '/monitors/' + encodeURIComponent(m.id)
+
+  async function act(fn: () => Promise<unknown>, done: string) {
+    setBusy(true)
+    try {
+      await fn()
+      toast(done)
+      await d.reload()
+      onChanged()
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function probe() {
+    setBusy(true)
+    try {
+      const out = await api.post<{ summary: string }>(path + '/probe')
+      toast(out.summary || t('Checked again'))
+      await d.reload()
+    } catch (err) {
+      toast(err instanceof ApiError && err.code === 'probe.busy' ? t('A check is already running; try again shortly.') : errorText(err), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const menu: MenuItem[] = []
+  if (canWrite) {
+    menu.push({
+      label: t('Clone'), icon: 'copy', onSelect: () => void act(async () => {
+        const out = await api.post<{ monitor: { id: string } }>(path + '/clone', {})
+        navigate(href('/monitors/' + encodeURIComponent(out.monitor.id) + '/edit'))
+      }, t('Monitor cloned')),
+    })
+    if (m.type === 'push') {
+      menu.push({
+        label: t('New push token'), icon: 'key-round', onSelect: () => confirm({
+          title: t('Make a new push token for {name}?', { name: m.name }),
+          consequence: t('The old token stops working at once: the job must use the new address.'),
+          confirmLabel: t('Make new token'),
+          danger: false,
+          run: async () => {
+            const out = await api.post<{ push_path: string }>(path + '/push-token')
+            setPush(out.push_path)
+            await d.reload()
+          },
+        }),
+      })
+    }
+    menu.push({
+      label: t('Remove'), icon: 'trash', danger: true, onSelect: () => confirm({
+        title: t('Remove the monitor {name}?', { name: m.name }),
+        consequence: t('The probes stop checking it and its alerts resolve. The change is kept in the configuration history and can be reverted.'),
+        confirmLabel: t('Remove monitor'),
+        run: async () => {
+          await api.del(path)
+          toast(t('Monitor {name} removed', { name: m.name }))
+          onChanged()
+          navigate(href('/monitors'))
+        },
+      }),
+    })
+  }
+
+  const beats = (m.state.beats ?? []).map(b => ({ status: beatStatus(b), time: b.at, tip: beatTip(t, format, b) }))
+  const st = m.stats
+  const series = rt.data?.response_time.series ?? []
+  const chart = chartData(series)
+  const meta = [t(typeWords[m.type]), t('every {interval}', { interval: format.duration(m.interval * 1000) }), t(severityWords[m.severity] ?? m.severity)]
+
+  return (
+    <article className="mon-monitor">
+      <header className="mon-head">
+        <button type="button" className="icon-button mon-back" onClick={() => navigate(href('/monitors') + location.search)} aria-label={t('Back to the list')}>
+          <Icon name="arrow-left" size="sm" />
+        </button>
+        <div className="mon-head-title">
+          <h2>{m.name}</h2>
+          <div className="mon-head-meta">
+            <StatusPill status={m.state.status} />
+            {m.target && <Mono copy={s => void copyText(s, t('Copied'))}>{m.target}</Mono>}
+            <span className="muted-text">{meta.join(' · ')}</span>
+          </div>
+          <Tags tags={m.tags} colours={colours} />
+          {m.description && <p className="muted-text">{m.description}</p>}
+        </div>
+        <div className="mon-head-actions">
+          {canProbe && m.type !== 'push' && m.type !== 'group' && !m.paused && (
+            <button type="button" className="button" disabled={busy} onClick={() => void probe()}>
+              <Icon name="refresh-cw" size="xs" />
+              <span>{t('Check now')}</span>
+            </button>
+          )}
+          {canWrite && (
+            <button type="button" className="button" disabled={busy}
+              onClick={() => void act(() => api.post(path + (m.paused ? '/resume' : '/pause')), m.paused ? t('Monitor resumed') : t('Monitor paused'))}>
+              <Icon name={m.paused ? 'play' : 'pause'} size="xs" />
+              <span>{m.paused ? t('Resume') : t('Pause')}</span>
+            </button>
+          )}
+          {canWrite && (
+            <button type="button" className="button" onClick={() => navigate(href(path + '/edit'))}>
+              <Icon name="edit" size="xs" />
+              <span>{t('Edit')}</span>
+            </button>
+          )}
+          {menu.length > 0 && <Menu items={menu} label={t('More actions for {name}', { name: m.name })} />}
+        </div>
+      </header>
+
+      {m.state.status !== 'up' && m.state.reason && (
+        <p className="mon-reason" data-status={m.state.status}>
+          <Icon name="circle-alert" size="xs" />
+          <span>
+            {reasonText(t, m.state.reason)}
+            {m.state.failing?.length ? ' · ' + t('from {locations}', { locations: m.state.failing.map(l => locationName(locations, l)).join(', ') }) : ''}
+            {m.state.since ? ' · ' + t('since {when}', { when: format.dateTime(m.state.since) }) : ''}
+          </span>
+        </p>
+      )}
+
+      {m.type !== 'group' && (
+        <section className="mon-card">
+          <HeartbeatBar beats={beats} max={100} />
+          <div className="mon-beat-foot muted-text">
+            <span>{m.state.last_check ? t('Last check {when}', { when: format.relative(m.state.last_check) }) : t('No check yet')}</span>
+            <span>{t('{reporting} of {expected} locations reporting', { reporting: st.reporting_locations, expected: st.expected_locations })}</span>
+          </div>
+        </section>
+      )}
+
+      <div className="stat-row">
+        <StatCard label={t('Response')} value={ms(format, st.latency_ms ?? m.state.latency_ms)} hint={t('Current')} />
+        <StatCard label={t('Average response')} value={ms(format, st.avg_latency_24h_ms)} hint={t('24 hours')} />
+        <StatCard label={t('Uptime')} value={percent(format, st.uptime_24h)} hint={t('24 hours')} tone={uptimeTone(st.uptime_24h)} />
+        <StatCard label={t('Uptime')} value={percent(format, st.uptime_30d)} hint={t('30 days')} tone={uptimeTone(st.uptime_30d)} />
+        <StatCard label={t('Uptime')} value={percent(format, st.uptime_1y)} hint={t('1 year')} />
+        {st.cert_days_left !== undefined && (
+          <StatCard label={t('Certificate')} value={st.cert_days_left} unit={t('days')} hint={format.date(st.cert_expires_at)} tone={st.cert_days_left < 14 ? 'warning' : undefined} />
+        )}
+        {st.domain_days_left !== undefined && (
+          <StatCard label={t('Domain')} value={st.domain_days_left} unit={t('days')} hint={format.date(st.domain_expires_at)} tone={st.domain_days_left < 30 ? 'warning' : undefined} />
+        )}
+      </div>
+
+      {m.type === 'push' && (
+        <section className="mon-card">
+          <h3 className="mon-section-title">{t('Push address')}</h3>
+          {push
+            ? (
+              <>
+                <Mono copy={s => void copyText(s, t('Copied'), true)}>{push}</Mono>
+                <p className="muted-text">{t('Shown once. The job calls this path on the gateway (port 17006) with GET or POST; add ?status=down&msg=… to report a failure.')}</p>
+              </>
+            )
+            : <p className="muted-text">{m.has_push_token ? t('The job reports to /api/v1/push/<token> on the gateway. The token was shown once; make a new one if it is lost.') : t('No push token yet: make one from the actions menu.')}</p>}
+          {st.last_push && <p className="muted-text">{t('Last push {when}', { when: format.relative(st.last_push) })}</p>}
+        </section>
+      )}
+
+      {m.type !== 'push' && m.type !== 'group' && (
+        <section className="mon-card">
+          <div className="mon-card-head">
+            <h3 className="mon-section-title">{t('Response time')}</h3>
+            <div className="button-group" role="group" aria-label={t('Range')}>
+              {ranges.map(r => (
+                <button key={r} type="button" className="button btn-sm" aria-pressed={r === range} onClick={() => setRange(r)}>{r}</button>
+              ))}
+            </div>
+          </div>
+          {chart.times.length > 1
+            ? (
+              <>
+                <Chart label={t('Response time by location')} times={chart.times} series={chart.series.map(s => ({ ...s, label: locationName(locations, s.label) }))} format={v => format.number(Math.round(v)) + ' ms'} />
+                <ul className="mon-legend" aria-hidden="true">
+                  {chart.series.map((s, i) => <li key={s.label} style={{ ['--swatch' as string]: `var(${legendColours[i % legendColours.length]})` }}>{locationName(locations, s.label)}</li>)}
+                </ul>
+              </>
+            )
+            : <p className="muted-text mon-chart-empty">{rt.loading ? t('Loading…') : t('No response times in this range yet.')}</p>}
+        </section>
+      )}
+
+      {m.location_results.length > 0 && (
+        <section className="mon-card">
+          <h3 className="mon-section-title">{t('Locations')}</h3>
+          <LocationTable rows={m.location_results} locations={locations} />
+        </section>
+      )}
+
+      <section className="mon-card">
+        <h3 className="mon-section-title">{t('Changes of state')}</h3>
+        <EventList events={m.events} format={format} />
+      </section>
+
+      {(m.maintenance.length > 0 || m.status_pages.length > 0) && (
+        <section className="mon-card mon-facts">
+          {m.maintenance.length > 0 && (
+            <div>
+              <h3 className="mon-section-title">{t('Maintenance')}</h3>
+              <ul className="mon-plain">
+                {m.maintenance.map(w => (
+                  <li key={w.id}>
+                    <a href={href('/maintenance')} onClick={e => { e.preventDefault(); navigate(href('/maintenance')) }}>{w.title}</a>
+                    <small className="muted-text"> {format.dateTime(w.starts_at)} – {format.dateTime(w.ends_at)}</small>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {m.status_pages.length > 0 && (
+            <div>
+              <h3 className="mon-section-title">{t('Status pages')}</h3>
+              <ul className="mon-plain">
+                {m.status_pages.map(p => (
+                  <li key={p.name}>
+                    <a href={href('/status-pages/' + encodeURIComponent(p.name))} onClick={e => { e.preventDefault(); navigate(href('/status-pages/' + encodeURIComponent(p.name))) }}>{p.title || p.name}</a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
+      {confirmDialog}
+    </article>
+  )
+}
+
+function uptimeTone(v?: number) {
+  if (v === undefined) return undefined
+  return v >= 0.999 ? 'success' as const : v < 0.99 ? 'danger' as const : 'warning' as const
+}
+
+// chartData aligns the locations' points on one time axis, leaving gaps where one has none.
+function chartData(series: ResponseTimes['series']) {
+  const times = [...new Set(series.flatMap(s => s.points.map(p => p[0])))].sort((a, b) => a - b)
+  const index = new Map(times.map((x, i) => [x, i]))
+  return {
+    times,
+    series: series.map(s => {
+      const values: (number | null)[] = times.map(() => null)
+      for (const [x, y] of s.points) values[index.get(x)!] = y
+      return { label: s.location, values }
+    }),
+  }
+}
+
+export function LocationTable({ rows, locations }: { rows: LocationResult[]; locations: Location[] }) {
+  const { t, format } = useI18n()
+  return (
+    <div className="mon-table-wrap">
+      <table className="mon-table">
+        <thead>
+          <tr>
+            <th>{t('Location')}</th>
+            <th>{t('State')}</th>
+            <th>{t('Response')}</th>
+            <th>{t('Why')}</th>
+            <th>{t('Checked')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(r => (
+            <tr key={r.location}>
+              <td>
+                <strong>{r.name || locationName(locations, r.location)}</strong>
+                {r.region && <small className="muted-text"> {r.region}</small>}
+              </td>
+              <td><StatusPill status={r.status === 'stale' ? 'unknown' : r.status} /></td>
+              <td>{ms(format, r.latency_ms)}</td>
+              <td>
+                {reasonText(t, r.reason) || '–'}
+                {r.http_status ? <small className="muted-text"> HTTP {r.http_status}</small> : null}
+                {r.failures ? <small className="muted-text"> · {t('{count} failed in a row', { count: r.failures })}</small> : null}
+              </td>
+              <td>{r.at ? <time dateTime={r.at} title={format.dateTime(r.at)}>{format.relative(r.at)}</time> : '–'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}

@@ -15,7 +15,7 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/i18n"
-	"github.com/openlinkos/beacon/internal/status"
+	"github.com/openlinkos/beacon/internal/monitors"
 	"github.com/openlinkos/beacon/internal/testutil"
 )
 
@@ -30,8 +30,8 @@ func TestMCPToolMetadataAndPrompts(t *testing.T) {
 		"status_pages", "public", json.RawMessage(`{"title":"Example Status","components":[{"name":"hub","title":"Hub","services":["hub-example-com"]}]}`), ""); err != nil {
 		t.Fatal(err)
 	}
-	pages := status.New(status.Deps{Config: cfg, Bridge: e.Bridge, Store: e.Store})
-	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default(), WithConfig(cfg), WithStatus(pages)))
+	ms := &monitors.Service{Config: cfg, Bridge: e.Bridge}
+	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default(), WithMonitors(ms)))
 	defer srv.Close()
 
 	// An owner and a delegated agent.

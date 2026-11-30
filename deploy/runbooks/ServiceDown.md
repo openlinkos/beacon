@@ -6,7 +6,7 @@ At least two probe locations, and at least half of those reporting the service, 
 
 ## What to check
 
-1. The card (or `get_evidence` for an agent, `GET /api/v1/alerts/{id}/evidence` for anyone) lists each location's result and why it failed: DNS, connect, timeout, TLS, status code, body. The reason narrows it: a wrong status code is the service, a timeout from everywhere is the network or the origin, TLS is the certificate or the proxy.
+1. The card (or `get_alert` for an agent, `GET /api/v1/alerts/{id}` for anyone) lists each location's result and why it failed: DNS, connect, timeout, TLS, status code, body. The reason narrows it: a wrong status code is the service, a timeout from everywhere is the network or the origin, TLS is the certificate or the proxy.
 2. Every location failing: the origin or whatever sits in front of it. Alerts in the same `failure_domain` fire together when one origin takes several services down; the evidence lists them.
 3. Only some locations failing, but half or more: one network path or one CDN node. Compare the regions on the card.
 4. A change just before: the evidence lists change events (deployments, Flux) around the alert's start.

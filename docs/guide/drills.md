@@ -19,7 +19,7 @@ From nothing, follow [On a server](../self-hosting/install.md), steps 1 to 4. Or
 
 ## The drill service {#the-drill-service}
 
-Beacon has a service of its own to rehearse on. `/drill/healthz` answers 200 until you say otherwise. Every location probes it as the critical service `drill` (`targets/all-drill.yaml`). Keep `drill` out of the components on any page users can see.
+Beacon has a service of its own to rehearse on. `/drill/healthz` answers 200 until you say otherwise. Every location probes it as the critical monitor `drill`, which the reference deployment ships (`targets/all-drill.yaml`, imported as a monitor). Keep `drill` out of the components on any page users can see.
 
 ## Break it {#break-it}
 
@@ -52,7 +52,7 @@ With one location nothing fires, by design.
 
 Before wiring anything, be the hook yourself. Ask your agent: *"Is anything failing right now? Look at the evidence, check the machine, and tell me what you would do."*
 
-It finds the alert with `list_alerts` and reads `get_evidence`. That one answer holds each location's result and reason (`http_status`, 503). The agent answers from what the probes see. A woken agent works the same way: the hook only takes the place of the person who asks.
+It finds the alert with `list_alerts` and reads `get_alert`. That one answer holds each location's result and reason (`http_status`, 503). The agent answers from what the probes see. A woken agent works the same way: the hook only takes the place of the person who asks.
 
 Then let it act, one step of the loop at a time:
 
@@ -109,5 +109,5 @@ While it fires and after it recovers:
 ## Next
 
 - [Put an agent on call](on-call.md): a hook wakes the agent for real, without a person asking.
-- [Monitor a service](monitoring.md): the targets and rules a drill borrows, for your own services.
+- [Monitor a service](monitoring.md): the monitors and alerts a drill borrows, for your own services.
 - [Publish a status page](status-pages.md): choose which monitored services your users see.

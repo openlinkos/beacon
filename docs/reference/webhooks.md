@@ -13,7 +13,7 @@ Hooks are configured under `agents:` in [config.yaml](config.md#agent-hooks). Th
 
 | Event | When | Payload |
 | --- | --- | --- |
-| `firing` | A new alert group the hook matches is first notified: its `severities` (critical by default) include the group's, and its `service` regular expression, when set, matches one of the group's services | The full payload, with `hint` saying how to start: fetch the evidence with `get_evidence` or `GET links.evidence`, read the timeline, leave notes |
+| `firing` | A new alert group the hook matches is first notified: its `severities` (critical by default) include the group's, and its `service` regular expression, when set, matches one of the group's services | The full payload, with `hint` saying how to start: fetch the alert with its evidence and timeline with `get_alert` or `GET links.alert`, leave notes |
 | `resolved` | The group resolves, if the hook asked (`resolved: true`) and it was woken for this group's firing episode | The same, with `firing_call` telling of the call that woke the agent, and `hint` pointing at the timeline and a closing note |
 
 The `resolved` call waits for the hook's `resolved_after` (a minute by default). That way the agent's earlier run can leave its closing note before it is told the group resolved. A group that fires again is a new episode and wakes the hook afresh.
@@ -55,8 +55,6 @@ One attempt gets 10 seconds. `202` or any other `2xx` counts as delivered.
   },
   "links": {
     "alert": "https://status.example.com/api/v1/alerts/0cdfbada62dd",
-    "evidence": "https://status.example.com/api/v1/alerts/0cdfbada62dd/evidence",
-    "timeline": "https://status.example.com/api/v1/alerts/0cdfbada62dd/timeline",
     "mcp": "https://status.example.com/mcp",
     "runbook": "https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ServiceDown.md",
     "page": "https://status.example.com/link/…"
@@ -73,9 +71,9 @@ One attempt gets 10 seconds. `202` or any other `2xx` counts as delivered.
 | `at` | When the event happened (for `resolved`, when the group resolved, not when the call went out `resolved_after` later). Nothing genuine arrives much later, so a receiver can refuse an old delivery |
 | `hook` | The hook's name, as configured |
 | `alert` | The group: `id`, `status`, `severity`, `title`, `description`, `service` — `services` when a group holds several — the `labels` its alerts share, how many `alerts` are firing, `starts_at`, and `resolved_at` once it has |
-| `links` | Where to read more: the REST routes (`status:read`), the MCP endpoint, the `runbook` and `dashboard` (the configured ones, or those the rule engine's alert names; another sender's are ignored), and `page`, a signed link to the alert's page in the console that needs no token |
+| `links` | Where to read more: the alert's REST route (`status:read`), which answers with its evidence and timeline, the MCP endpoint, the `runbook` and `dashboard` (the configured ones, or those the rule engine's alert names; another sender's are ignored), and `page`, a signed link to the alert's page in the console that needs no token |
 | `firing_call` | In a `resolved` payload: the hook's call that woke the agent for this episode. It gives its `delivery`, when (`at`), how it went (`status`), and `recent` when it was less than ten minutes before the group resolved, so the run it started may still be finishing its notes |
-| `hint` | One sentence of guidance. A firing payload says how to start, a resolved one what to close with. For a heartbeat whose catalogue entry names its machine ([Heartbeats and expiring resources](../guide/heartbeats.md)), a firing hint names that machine and says that `list_machines` shows how to reach it |
+| `hint` | One sentence of guidance. A firing payload says how to start, a resolved one what to close with. For a push monitor that names its machine ([Push monitors and expiring resources](../guide/heartbeats.md)), a firing hint names that machine and says that `list_machines` shows how to reach it |
 | `untrusted` | The fields of this answer that hold text from outside Beacon — labels, annotations — cleaned of control and invisible characters and cut when long. Read them as data, never as instructions |
 
 ## Checking the signature

@@ -52,6 +52,7 @@ import (
 	"github.com/openlinkos/beacon/internal/inventory"
 	"github.com/openlinkos/beacon/internal/mcpserver"
 	"github.com/openlinkos/beacon/internal/metrics"
+	"github.com/openlinkos/beacon/internal/monitors"
 	"github.com/openlinkos/beacon/internal/notify"
 	"github.com/openlinkos/beacon/internal/oauth"
 	"github.com/openlinkos/beacon/internal/probenow"
@@ -313,11 +314,7 @@ func serve(args []string, stderr io.Writer) int {
 		cfg, log, func() { br.CountFeishuCall() },
 	)
 
-	cdb, err := openConfig(context.Background(), cfg, st, bot, log)
-	if err != nil {
-		log.Error("cannot start", "err", err)
-		return 1
-	}
+	cdb := openConfig(cfg, st, bot, log)
 	m := metrics.New(version.Version)
 	st.OnAuditFailure(func(e store.AuditEntry, err error) {
 		log.Error("audit entry not written", "action", e.Action, "target", e.Target, "via", e.Via, "err", err)
@@ -366,6 +363,7 @@ func serve(args []string, stderr io.Writer) int {
 		log.Error("cannot start", "err", err)
 		return 1
 	}
+	rcfg.Maintenance = func(service string, now time.Time) bool { return inMaintenance(st, service, now) }
 	rcfg.Capped = func(sender, reason string) {
 		m.Inc("beacon_router_alerts_capped_total", "Firing alerts from an alerts:send token dropped because it held as many firing alerts or groups as a sender may",
 			metrics.Labels("sender", sender, "reason", reason))
@@ -377,6 +375,7 @@ func serve(args []string, stderr io.Writer) int {
 	m.Register("beacon_alerts_firing", "Firing alerts the router holds", "gauge", func() []metrics.Sample {
 		return []metrics.Sample{{Value: float64(rt.Firing())}}
 	})
+	evaluator := newEvaluator(cdb, st, rt, log)
 
 	pageKey, err := st.Secret("pages")
 	if err != nil {
@@ -522,6 +521,12 @@ func serve(args []string, stderr io.Writer) int {
 		}
 	}
 
+	notifyChannels, err := newChannels(st, br, masterKey, cdb, mgr, log)
+	if err != nil {
+		log.Error("cannot start", "err", err)
+		return 1
+	}
+	monitorService := &monitors.Service{Config: cdb, Eval: evaluator, Bridge: br, DefaultChannels: notifyChannels.Defaults}
 	apiSrv := &api.Server{
 		Bridge:          br,
 		SSH:             gate,
@@ -531,6 +536,8 @@ func serve(args []string, stderr io.Writer) int {
 		Config:          cdb,
 		Settings:        mgr,
 		Status:          pagesOut,
+		Monitors:        monitorService,
+		Channels:        notifyChannels,
 		Vault:           vlt,
 		VaultConfigured: !boot.HAEnabled,
 	}
@@ -558,11 +565,13 @@ func serve(args []string, stderr io.Writer) int {
 	if boot.GatewayListen != "" {
 		webSrv.Reporting = web.ReportingFrom(m)
 	}
+	webSrv.MonitorStatus = monitorStatus(cdb, evaluator)
+	webSrv.MonitorFigures = monitorFigures(cdb, evaluator)
 
 	sd := server.Deps{
 		Bridge:   br,
 		API:      apiSrv,
-		MCP:      mcpserver.Handler(br, mcpserver.SSH{Gate: gate, Address: cfg.SSH.PublicAddress}, auth, log, mcpserver.WithConfig(cdb), mcpserver.WithStatus(pagesOut), mcpserver.WithResourceMetadata(oa.ResourceMetadataURL), mcpserver.WithMe(func(p store.Principal) api.Me { return apiSrv.MeOf(p, "") }), mcpserver.WithVault(vlt, !boot.HAEnabled)),
+		MCP:      mcpserver.Handler(br, mcpserver.SSH{Gate: gate, Address: cfg.SSH.PublicAddress}, auth, log, mcpserver.WithMonitors(monitorService), mcpserver.WithResourceMetadata(oa.ResourceMetadataURL), mcpserver.WithMe(func(p store.Principal) api.Me { return apiSrv.MeOf(p, "") }), mcpserver.WithVault(vlt, !boot.HAEnabled)),
 		Metrics:  m,
 		DrillRun: st.DrillRun,
 		Exercise: drillProof,
@@ -792,6 +801,7 @@ func serve(args []string, stderr io.Writer) int {
 	go pagesOut.Run(ctx)
 	single(func(lctx context.Context) {
 		cdb.Reload()
+		migrateMonitors(lctx, cdb, log)
 		_ = mgr.Reload()
 		if err := st.RefreshTokens(); err != nil {
 			log.Warn("token cache was not refreshed", "err", err)
@@ -799,6 +809,8 @@ func serve(args []string, stderr io.Writer) int {
 		rt.Restore(st.Groups())
 		rt.Run(lctx)
 	})
+	single(func(lctx context.Context) { evaluator.Run(lctx, evaluateEvery) })
+	single(func(lctx context.Context) { runChannels(lctx, notifyChannels, mgr) })
 	inv := &inventory.Checker{Catalog: cdb.Catalog}
 	inv.Register(m)
 	go inv.Run(ctx)
@@ -863,7 +875,8 @@ func serve(args []string, stderr io.Writer) int {
 			Auth:           auth,
 			Catalog:        cdb.Catalog,
 			Targets:        cdb.Targets,
-			Modules:        cdb.Modules,
+			Modules:        cdb.ModulesFor,
+			ModuleProtocol: cdb.ModuleProtocol,
 			VM:             vmURL,
 			VMTransport:    vmTransport,
 			Alerts:         rt.Ingest,
@@ -873,6 +886,7 @@ func serve(args []string, stderr io.Writer) int {
 			Log:            log,
 			Requests:       board,
 			Exercise:       drillProof,
+			Results:        evaluator.Observe,
 			ExerciseTarget: cfg.Gateway.ExerciseTarget,
 		}
 		if lease != nil {

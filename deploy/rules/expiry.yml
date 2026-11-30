@@ -1,10 +1,8 @@
-# Things that run out: resources in the catalogue (machines, domains, tokens: beacon_resource_expiry_timestamp_seconds),
-# certificates seen by the probes (probe_ssl_earliest_cert_expiry), and heartbeats of scheduled jobs
-# (beacon_heartbeat_max_age_seconds from the catalogue, beacon_heartbeat_last_success_timestamp_seconds from the jobs).
-# What the catalogue says counts only from Beacon's own scrape (job="beacon"), and a heartbeat's success only
-# from what the gateway labelled as a heartbeat's, a probe's or a host's (job, which the gateway sets to the kind
-# of token; a heartbeat token writes only its own heartbeat, and a probe or a host only the heartbeats the
-# catalogue gives its machine), so no machine can postpone an expiry or another's heartbeat.
+# Things that run out and that no monitor checks: resources in the catalogue (machines, domains, tokens:
+# beacon_resource_expiry_timestamp_seconds). Certificates and domains that monitors check, and the jobs that push
+# to monitors, Beacon judges itself (CertificateExpiring, DomainExpiring and ServiceDown from the monitors'
+# settings). What the catalogue says counts only from Beacon's own scrape (job="beacon"), so no machine can
+# postpone an expiry.
 groups:
   - name: expiry
     interval: 5m
@@ -33,68 +31,3 @@ groups:
           summary: "{{ $labels.kind }} {{ $labels.resource }} expires in {{ $value | humanizeDuration }}"
           description: "Renew {{ $labels.resource }}, or let it lapse on purpose; then put the new date in the catalogue (catalog/resources.yaml, or through the API) so that this alert ends."
           runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ResourceExpiring.md
-
-      # Reported once for a certificate, not once per location. The warning is the earliest expiry any location
-      # sees, so that one CDN node's certificate running out is seen too. The critical alert needs two locations
-      # to agree when two or more check the service: of the earliest expiry each location sees, the second
-      # earliest (bottomk 2, then max), so that no one location raises it alone; a service that only one location
-      # checks has that location's. While the critical alert fires, the warning does not.
-      # Let's Encrypt renews 30 days ahead: 14 days left means renewal has failed twice over.
-      - alert: CertificateExpiring
-        expr: |
-          (min by (service, failure_domain) (probe_ssl_earliest_cert_expiry{job="probe"}) - time()) < 14 * 86400
-          unless on (service, failure_domain)
-          (max by (service, failure_domain) (bottomk by (service, failure_domain) (2, min by (service, failure_domain, location) (probe_ssl_earliest_cert_expiry{job="probe"}))) - time()) < 7 * 86400
-        labels:
-          severity: warning
-        annotations:
-          summary: "The certificate of {{ $labels.service }} expires in {{ $value | humanizeDuration }}"
-          description: "Automatic renewal has not happened (Let's Encrypt renews 30 days ahead). Check whatever issues the certificate: the reverse proxy, cert-manager, the CDN."
-          runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/CertificateExpiring.md
-
-      - alert: CertificateExpiring
-        expr: (max by (service, failure_domain) (bottomk by (service, failure_domain) (2, min by (service, failure_domain, location) (probe_ssl_earliest_cert_expiry{job="probe"}))) - time()) < 7 * 86400
-        labels:
-          severity: critical
-        annotations:
-          summary: "The certificate of {{ $labels.service }} expires in {{ $value | humanizeDuration }}"
-          description: "Automatic renewal has not happened (Let's Encrypt renews 30 days ahead). Check whatever issues the certificate: the reverse proxy, cert-manager, the CDN."
-          runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/CertificateExpiring.md
-
-  - name: heartbeats
-    interval: 1m
-    rules:
-      # A heartbeat may arrive as a steady series (the probe agent's textfile directory) or as one pushed sample,
-      # so the last value within 31 days counts, not the current one. What this records has no job, which the
-      # gateway sets on everything a machine writes, so the alerts read it with job="" (and the gateway passes
-      # no machine's name with a colon in any case).
-      - record: beacon:heartbeat_last_success
-        expr: max by (heartbeat) (last_over_time(beacon_heartbeat_last_success_timestamp_seconds{job=~"heartbeat|probe|host"}[31d]))
-
-      # at the heartbeat's own severity, from the catalogue
-      - alert: HeartbeatStale
-        expr: |
-          (time() - beacon:heartbeat_last_success{job=""})
-          > on (heartbeat) group_left (severity)
-          max by (heartbeat, severity) (beacon_heartbeat_max_age_seconds{job="beacon"})
-        labels:
-          service: "{{ $labels.heartbeat }}"
-          failure_domain: "{{ $labels.heartbeat }}"
-        annotations:
-          summary: "{{ $labels.heartbeat }} has not succeeded for {{ $value | humanizeDuration }}"
-          description: "The job behind heartbeat {{ $labels.heartbeat }} did not report success within its max_age. Check whether it ran, and whether it failed."
-          runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/HeartbeatStale.md
-
-      # listed in the catalogue but never reported: a new heartbeat gets a day to succeed once
-      - alert: HeartbeatMissing
-        expr: |
-          max by (heartbeat, severity) (beacon_heartbeat_max_age_seconds{job="beacon"})
-          unless on (heartbeat) beacon:heartbeat_last_success{job=""}
-        for: 1d
-        labels:
-          service: "{{ $labels.heartbeat }}"
-          failure_domain: "{{ $labels.heartbeat }}"
-        annotations:
-          summary: "{{ $labels.heartbeat }} has never reported"
-          description: "Heartbeat {{ $labels.heartbeat }} is in the catalogue, but no success has been reported in 31 days. Check that the job ends with beacon-heartbeat, or pushes with its token."
-          runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/HeartbeatStale.md

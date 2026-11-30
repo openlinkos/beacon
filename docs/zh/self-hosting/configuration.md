@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-9f5a9e17
+sourceHash: sha256-434f25a6
 ---
 
 # 配置
@@ -7,7 +7,7 @@ sourceHash: sha256-9f5a9e17
 Beacon 将所有运行配置和加密密钥保存在自身数据库中，不再使用需要手工维护和重启生效的本地 `config.yaml` 文件：
 
 - **系统设置与密钥**：公开访问地址、受信任代理、告警路由、VictoriaMetrics 地址、SSH 通道选项、飞书/Slack/Webhook/手机通知渠道、升级策略与 Agent 唤醒钩子。统一由 `<data-dir>/master.key` 加密存储在数据库中，可通过控制台**系统设置**页面（`/workspace/settings`）、`GET /api/v1/settings` 与 `PUT /api/v1/settings`，或用 `PATCH /api/v1/settings/{section}` 逐个分区在线修改并热重载。
-- **目录、检测目标和模块**：检测什么、从哪里检测。按版本保存在数据库中，可在**服务监控**（`/workspace/monitors`）、**状态页**（`/workspace/status-pages`）、REST、MCP 或 `beacon config` 中修改。详见[检测一个服务](../guide/monitoring.md)。
+- **监控和目录**：检测什么、从哪里检测，以及通知渠道、维护和状态页。按版本保存在数据库中，可在**监控**（`/workspace/monitors`）、**状态页**（`/workspace/status-pages`）、REST、MCP 或 `beacon config` 中修改。详见[检测一个服务](../guide/monitoring.md)。
 
 示例以[装在服务器上](install.md)里的参考部署为准。
 
@@ -44,10 +44,10 @@ Beacon 将所有运行配置和加密密钥保存在自身数据库中，不再�
 
 ## 目录文件的导入与导出 {#importing-and-exporting-catalogue-files}
 
-首次安装时，`install.sh` 会将 `deploy/catalog` 和 `deploy/targets` 中的初始检测点、目标、模块与状态页导入数据库（`beacon config import /etc/beacon`）。此后数据库是唯一事实来源：
+首次安装时，`install.sh` 会将 `deploy/catalog` 和 `deploy/targets` 中的初始检测点、监控与状态页导入数据库（`beacon config import /etc/beacon`）；有监控之前布局里的目标集和模块会变成监控。此后数据库是唯一事实来源：
 
 - **`beacon config import DIR`** 将目录作为一次带版本的变更导入（可先加 `-dry-run` 预览）。
-- **`beacon config export DIR`** 将当前生效的目录、目标和模块导出为文件，便于存入 git。
+- **`beacon config export DIR`** 将当前生效的目录和监控导出为文件（`catalog/*.yaml`、`monitors/monitors.yaml`），便于存入 git。
 - **`beacon config history`** 和 **`beacon config revert VERSION`** 查看与回退历史版本。
 
 整目录导入对缺失条目的处理见[文件的导入与导出](../guide/monitoring.md#files-import-and-export)。

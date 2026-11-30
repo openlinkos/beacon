@@ -170,14 +170,14 @@ func TestLockAPIAgentCustomScopes(t *testing.T) {
 	if !lockAudited(e.Store, "agent_create", "ops-bot", "custom") {
 		t.Errorf("create not audited: %+v", e.Store.AuditLog(5))
 	}
-	put := `{"max_age": "26h", "severity": "warning"}`
-	if code, out := c.do("PUT", "/api/v1/config/heartbeats/nas", secret, put); code >= 300 {
+	put := `{"kind": "domain", "expires": "2030-01-01"}`
+	if code, out := c.do("PUT", "/api/v1/config/resources/nas", secret, put); code >= 300 {
 		t.Errorf("the custom agent changes the configuration: %d %v", code, out)
 	}
 	if code, out := c.do("PATCH", "/api/v1/agents/ops-bot", owner, `{"preset": "readonly"}`); code != 200 {
 		t.Fatalf("back to a preset: %d %v", code, out)
 	}
-	if code, _ := c.do("PUT", "/api/v1/config/heartbeats/nas", secret, put); code != 403 {
+	if code, _ := c.do("PUT", "/api/v1/config/resources/nas", secret, put); code != 403 {
 		t.Errorf("after the preset, the configuration: %d", code)
 	}
 	// and to custom again, with every change audited with what changed
@@ -248,7 +248,7 @@ func TestLockAPIAgentCustomScopesRefused(t *testing.T) {
 	if p, _ := e.Store.Authenticate(legacy); p.Has("config:write") || p.Has("accounts:write") {
 		t.Errorf("the legacy token was widened: %v", p.Scopes)
 	}
-	if code, _ := c.do("PUT", "/api/v1/config/heartbeats/nas", legacy, `{"max_age": "26h", "severity": "warning"}`); code != 403 {
+	if code, _ := c.do("PUT", "/api/v1/config/resources/nas", legacy, `{"kind": "domain", "expires": "2030-01-01"}`); code != 403 {
 		t.Errorf("the legacy token changes the configuration: %d", code)
 	}
 

@@ -107,8 +107,8 @@ func TestWakeAgentRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p.Alert.ID != id || p.Alert.Severity != "critical" || p.Alert.Service != "git-example-com" || p.Alert.Title != "git.example.com is down" ||
-		p.Links.Evidence != "https://status.example.com/api/v1/alerts/"+id+"/evidence" || p.Links.MCP != "https://status.example.com/mcp" ||
-		p.Hook != "claude-oncall" || !strings.Contains(p.Hint, "get_evidence") || len(p.Untrusted.Fields) == 0 || p.Alert.StartsAt.IsZero() {
+		p.Links.Alert != "https://status.example.com/api/v1/alerts/"+id || p.Links.Evidence != p.Links.Alert || p.Links.MCP != "https://status.example.com/mcp" ||
+		p.Hook != "claude-oncall" || !strings.Contains(p.Hint, "get_alert") || len(p.Untrusted.Fields) == 0 || p.Alert.StartsAt.IsZero() {
 		t.Fatalf("payload: %+v", p)
 	}
 	if c := cardText(e.fs.patches[len(e.fs.patches)-1]); !strings.Contains(c, "Alert delivered to hook claude-oncall at") {
