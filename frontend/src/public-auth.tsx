@@ -59,7 +59,7 @@ function pageEndpoint(path: string): string {
   return '/console/api/v1/page' + url.pathname.slice('/console'.length) + url.search
 }
 
-function AuthLayout({ t, home, children }: { t: Label; home: string; children: ReactNode }) {
+export function AuthLayout({ t, home, children }: { t: Label; home: string; children: ReactNode }) {
   return (
     <div className="auth-shell">
       <div className="auth-split">

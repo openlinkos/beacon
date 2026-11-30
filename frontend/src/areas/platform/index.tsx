@@ -3,13 +3,15 @@
 // REST API.
 import { AuditView, ChangesView, SettingsView } from '../../admin-view'
 import { ApiPage, McpPage } from '../../capabilities-page'
-import { AccountView, AgentDetailView, AgentsView, PeopleView, PersonView, TokensView } from '../../identity-view'
+import { AgentDetailView, AgentsView, PeopleView, PersonView, TokensView } from '../../identity-view'
 import { Overview } from '../../overview'
 import { PublicAuthPage } from '../../public-auth'
 import { jumpThings, legacy, search } from '../../legacy'
 import { api } from '../../lib/api'
 import { href } from '../../lib/router'
+import { AccountPage } from './account'
 import { GroupsPage } from './groups'
+import { SignInPage } from './signin'
 import { msg } from '../../lib/i18n'
 import type { Area, RouteDef } from '../../lib/router'
 
@@ -59,7 +61,7 @@ export const platform: Area = {
     },
   ],
   routes: [
-    publicAuth('sign-in'),
+    { path: '/sign-in', public: true, render: ctx => <SignInPage next={ctx.query.get('next')} /> },
     publicAuth('setup'),
     publicAuth('join'),
     publicAuth('reset'),
@@ -71,7 +73,7 @@ export const platform: Area = {
     { path: '/agents', render: legacy((l, ctx) => <AgentsView key={l.session.language + search(ctx)} query={search(ctx)} csrf={l.csrf} t={l.t} />) },
     { path: '/agents/:name', render: legacy((l, ctx) => <AgentDetailView key={l.session.language + ctx.params.name} name={ctx.params.name} csrf={l.csrf} t={l.t} />) },
     { path: '/tokens', render: legacy(l => <TokensView key={l.session.language} csrf={l.csrf} t={l.t} />) },
-    { path: '/account', render: legacy(l => <AccountView key={l.session.language} csrf={l.csrf} onSessionChange={l.reload} t={l.t} />) },
+    { path: '/account', render: () => <AccountPage /> },
     { path: '/audit', render: legacy((l, ctx) => <AuditView key={l.session.language + search(ctx)} query={search(ctx)} t={l.t} />) },
     { path: '/changes', render: legacy((l, ctx) => <ChangesView key={l.session.language + search(ctx)} query={search(ctx)} csrf={l.csrf} t={l.t} />) },
     {
