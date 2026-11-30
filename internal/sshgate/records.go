@@ -5,9 +5,38 @@ import (
 	"fmt"
 	"strings"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 )
+
+// signedIn writes an attempt to sign in to the SSH channel to the sign-in log, accepted or refused.
+func (g *Gate) signedIn(e store.SignIn) {
+	e.Kind = store.SignInSSH
+	if err := g.d.Store.RecordSignIn(e); err != nil {
+		g.d.Log.Warn("SSH sign-in not recorded", "err", err)
+	}
+}
+
+// keyMethod is how a key signs in, as the sign-in log names it.
+func keyMethod(k ssh.PublicKey) string {
+	if _, ok := k.(*ssh.Certificate); ok {
+		return "certificate"
+	}
+	return "public_key"
+}
+
+// sshSignIn is a sign-in by a known key: to target (the SSH user given: ACCOUNT@MACHINE, a machine, or
+// the menu), accepted, or refused when the machine was not theirs to reach then.
+func sshSignIn(sc *ssh.ServerConn, address, target string, refused error) store.SignIn {
+	x := sc.Permissions.Extensions
+	e := store.SignIn{Username: x["user"], Agent: x["agent"], Method: x["method"], Result: store.SignInSuccess, Address: address, Detail: target}
+	if refused != nil {
+		e.Result, e.Detail = store.SignInRefused, target+": "+refusalReason(refused)
+	}
+	return e
+}
 
 // Command rules applied, and the records of commands and file transfers written.
 

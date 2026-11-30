@@ -154,7 +154,12 @@ func (g *Gate) publicKey(cm ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions
 		if !p.Has("machines:ssh") {
 			return nil, errUnknownKey
 		}
-		return &ssh.Permissions{Extensions: map[string]string{"principal": p.Key(), "name": p.Name(), "cred": "key:" + fp}}, nil
+		user := p.User
+		if user == "" { // a token of no person's
+			user = p.Name()
+		}
+		return &ssh.Permissions{Extensions: map[string]string{"principal": p.Key(), "name": p.Name(), "cred": "key:" + fp,
+			"user": user, "agent": p.Agent, "method": keyMethod(k)}}, nil
 	}
 	if g.d.Store.KeyHolder(fp) != "" { // an inactive principal's key is still theirs
 		return nil, errUnknownKey
