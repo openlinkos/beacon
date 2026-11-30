@@ -9,6 +9,7 @@ import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, navigate } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
+import { machineAccessText, scopesText } from '../../lib/words'
 import { copyText, DataTable, Drawer, EmptyState, Field, Menu, Modal, Mono, PageHeader, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 
@@ -117,7 +118,7 @@ export function AgentsPage({ selected }: { selected?: string }) {
     { key: 'name', header: t('Agent'), primary: true, render: a => <span className="group-name"><strong>{a.name}</strong>{a.client && <small>{a.client}</small>}</span> },
     { key: 'owner', header: t('Owner'), width: '140px' },
     { key: 'preset', header: t('Preset'), width: '120px', value: a => presetName(a.preset) },
-    { key: 'machines', header: t('Machines'), phone: false, value: a => a.machine_summary },
+    { key: 'machines', header: t('Machines'), phone: false, value: a => machineAccessText(t, a.machine_access, a.machines) },
     { key: 'credentials', header: t('Credentials'), phone: false, value: a => (a.tokens?.length ?? 0) + (a.grants?.length ?? 0), render: a => t('{tokens} tokens, {grants} sign-ins', { tokens: a.tokens?.length ?? 0, grants: a.grants?.length ?? 0 }) },
     { key: 'created', header: t('Created'), width: '130px', render: a => format.date(a.created), phone: false },
   ]
@@ -230,9 +231,9 @@ function AgentDrawer({ agent, onClose, onChanged, onSecret }: { agent: Agent; on
   ]
 
   return (
-    <Drawer open title={agent.name} subtitle={agent.actor} onClose={onClose} wide>
+    <Drawer open title={agent.name} subtitle={agent.actor} onClose={onClose} wide
+      actions={<Menu label={t('Actions for {name}', { name: agent.name })} items={menu} />}>
       <div className="page-stack">
-        <div className="page-actions"><Menu label={t('Actions for {name}', { name: agent.name })} items={menu} /></div>
         <dl className="facts">
           <div><dt>{t('Owner')}</dt><dd>{agent.owner}</dd></div>
           <div>
@@ -243,7 +244,9 @@ function AgentDrawer({ agent, onClose, onChanged, onSecret }: { agent: Agent; on
               </select>
             </dd>
           </div>
-          <div><dt>{t('May do now')}</dt><dd>{agent.scopes.length ? agent.scopes.join(', ') : t('Nothing: its owner\'s role allows none of it')}</dd></div>
+          <div><dt>{t('May do now')}</dt><dd>{agent.scopes.length
+            ? <ul className="fact-list">{scopesText(t, agent.scopes).map(w => <li key={w}>{w}</li>)}</ul>
+            : t('Nothing: its owner\'s role allows none of it')}</dd></div>
           <div><dt>{t('Created')}</dt><dd>{format.date(agent.created)}{agent.created_by ? ' · ' + agent.created_by : ''}</dd></div>
         </dl>
 
@@ -252,7 +255,7 @@ function AgentDrawer({ agent, onClose, onChanged, onSecret }: { agent: Agent; on
             <h2>{t('Machines')}</h2>
             {!access && <button type="button" className="button btn-sm" onClick={() => setAccess({ access: currentAccess, machines: agent.machines ?? [] })}>{t('Change')}</button>}
           </div>
-          {!access ? <p>{agent.machine_summary}</p> : (
+          {!access ? <p>{machineAccessText(t, agent.machine_access, agent.machines)}</p> : (
             <>
               <MachinesPicker access={access.access} machines={access.machines} onChange={(a, m) => setAccess({ access: a, machines: m })} />
               <div className="form-actions">

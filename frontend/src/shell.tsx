@@ -47,6 +47,22 @@ function isCurrent(item: NavItem, path: string | null): boolean {
   return item.path === '/' ? path === '/' : path === item.path || path.startsWith(item.path + '/')
 }
 
+// currentKey is the item the path belongs to: the one with the longest path that holds it, so that
+// /vault/collections is Collections, not Items at /vault.
+function currentKey(nav: Group[], path: string | null): string {
+  let key = ''
+  let length = -1
+  for (const group of nav) {
+    for (const item of group.items) {
+      if (isCurrent(item, path) && item.path.length > length) {
+        key = item.key
+        length = item.path.length
+      }
+    }
+  }
+  return key
+}
+
 const collapsedKey = 'beacon-nav-collapsed'
 
 function readCollapsed(): Set<string> {
@@ -136,9 +152,10 @@ export function Shell({ areas, homeHref, children }: { areas: Area[]; homeHref: 
   let activeLabel = ''
   let activePath = '/'
   let activeGroup = ''
+  const current = currentKey(nav, path)
   for (const group of nav) {
     for (const item of group.items) {
-      if (isCurrent(item, path)) {
+      if (item.key === current) {
         activeLabel = t(item.label)
         activePath = item.path
         activeGroup = group.label ? t(group.label) : ''
@@ -196,7 +213,7 @@ export function Shell({ areas, homeHref, children }: { areas: Area[]; homeHref: 
 
         <nav className="sidebar-nav" aria-label={t('Menu')}>
           {nav.map(group => {
-            const holdsCurrent = group.items.some(it => isCurrent(it, path))
+            const holdsCurrent = group.items.some(it => it.key === current)
             const open = !group.label || !collapsed.has(group.key) || holdsCurrent
             return (
               <div className="nav-group" key={group.key}>
@@ -220,7 +237,7 @@ export function Shell({ areas, homeHref, children }: { areas: Area[]; homeHref: 
                         key={item.key}
                         href={href(item.path)}
                         className="nav-item"
-                        aria-current={isCurrent(item, path) ? 'page' : undefined}
+                        aria-current={item.key === current ? 'page' : undefined}
                         onClick={closeMenu}
                       >
                         <Icon name={item.icon || 'chevron-right'} size="sm" />
