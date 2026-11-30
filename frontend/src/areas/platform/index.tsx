@@ -3,7 +3,7 @@
 // REST API.
 import { ChangesView, SettingsView } from '../../admin-view'
 import { ApiPage, McpPage } from '../../capabilities-page'
-import { AgentDetailView, AgentsView, TokensView } from '../../identity-view'
+import { AgentDetailView, AgentsView } from '../../identity-view'
 import { Overview } from '../../overview'
 import { PublicAuthPage } from '../../public-auth'
 import { jumpThings, legacy, search } from '../../legacy'
@@ -14,6 +14,7 @@ import { GroupsPage } from './groups'
 import { AuditPage, SignInsPage } from './logs'
 import { PeoplePage } from './people'
 import { SignInPage } from './signin'
+import { TokensPage } from './tokens'
 import { msg } from '../../lib/i18n'
 import type { Area, RouteDef } from '../../lib/router'
 
@@ -75,7 +76,7 @@ export const platform: Area = {
     { path: '/groups/:name', scope: 'status:read', render: ({ params }) => <GroupsPage selected={params.name} /> },
     { path: '/agents', render: legacy((l, ctx) => <AgentsView key={l.session.language + search(ctx)} query={search(ctx)} csrf={l.csrf} t={l.t} />) },
     { path: '/agents/:name', render: legacy((l, ctx) => <AgentDetailView key={l.session.language + ctx.params.name} name={ctx.params.name} csrf={l.csrf} t={l.t} />) },
-    { path: '/tokens', render: legacy(l => <TokensView key={l.session.language} csrf={l.csrf} t={l.t} />) },
+    { path: '/tokens', render: () => <TokensPage /> },
     { path: '/account', render: () => <AccountPage /> },
     { path: '/audit', scope: 'status:read', render: () => <AuditPage /> },
     { path: '/sign-ins', render: () => <SignInsPage /> },
