@@ -3,42 +3,20 @@
 // REST API.
 import { ChangesView } from '../../admin-view'
 import { ApiPage, McpPage } from '../../capabilities-page'
-import { PublicAuthPage } from '../../public-auth'
 import { legacy, search } from '../../legacy'
 import { api } from '../../lib/api'
 import { href } from '../../lib/router'
 import { AccountPage } from './account'
 import { AgentsPage } from './agents'
 import { GroupsPage } from './groups'
+import { LinkPage } from './links'
 import { AuditPage, SignInsPage } from './logs'
 import { PeoplePage } from './people'
 import { SettingsPage } from './settings'
 import { SignInPage } from './signin'
 import { TokensPage } from './tokens'
 import { msg } from '../../lib/i18n'
-import type { Area, RouteDef } from '../../lib/router'
-
-// The sign-in, setup, invitation and reset pages read their words with the page they show; these
-// stand in until it has come.
-const publicFallbackLabels: Record<string, string> = {
-  failed: 'Request failed',
-  loadError: 'Failed to load data',
-  loading: 'Loading...',
-  backHome: 'Beacon home',
-  signInHeadline: 'Operations infrastructure for people and AI agents',
-  signInTagline: 'Monitoring from many locations, an SSH channel, credential custody and a full audit log.',
-  highlightProbe: 'Multi-location probing',
-  highlightSSH: '5-min SSH certificates',
-  highlightMCP: 'Native MCP + OAuth 2.1',
-}
-
-const publicAuth = (route: string): RouteDef => ({
-  path: '/' + route,
-  public: true,
-  render: ctx => (
-    <PublicAuthPage key={route + search(ctx)} route={route} search={search(ctx)} t={key => publicFallbackLabels[key] ?? key} />
-  ),
-})
+import type { Area } from '../../lib/router'
 
 export const platform: Area = {
   id: 'platform',
@@ -70,9 +48,9 @@ export const platform: Area = {
   ],
   routes: [
     { path: '/sign-in', public: true, render: ctx => <SignInPage next={ctx.query.get('next')} /> },
-    publicAuth('setup'),
-    publicAuth('join'),
-    publicAuth('reset'),
+    { path: '/setup', public: true, render: ctx => <LinkPage route="setup" code={ctx.query.get('code') ?? ''} /> },
+    { path: '/join', public: true, render: ctx => <LinkPage route="join" code={ctx.query.get('code') ?? ''} /> },
+    { path: '/reset', public: true, render: ctx => <LinkPage route="reset" code={ctx.query.get('code') ?? ''} /> },
     { path: '/people', scope: 'accounts:write', render: () => <PeoplePage /> },
     { path: '/people/:name', scope: 'accounts:write', render: ({ params }) => <PeoplePage selected={params.name} /> },
     { path: '/groups', scope: 'status:read', render: () => <GroupsPage /> },

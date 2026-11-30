@@ -14,7 +14,7 @@ func workspacePageRoute(route string) bool {
 		return true
 	}
 	switch strings.SplitN(strings.TrimPrefix(route, "/"), "/", 2)[0] {
-	case "sign-in", "sign-out", "setup", "join", "reset",
+	case "sign-in", "sign-out",
 		"machines", "monitors", "sessions", "status-pages", "maintenance", "silences",
 		"config", "credentials", "hooks", "changes",
 		"incident-outcomes", "incident-episodes":

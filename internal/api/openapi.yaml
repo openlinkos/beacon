@@ -76,7 +76,7 @@ components:
             session.not_found, session.recording_unavailable,
             config.not_found, config.invalid, config.conflict, monitor.not_found, monitor.unavailable, monitor.not_probed, channel.not_found, channel.exists, status.not_found, maintenance.not_found, maintenance.ended,
             token.too_soon, token.not_renewable, token.not_found, token.not_revocable, token.forbidden, machine.disconnected,
-            probe.busy, probe.not_found, probe.unavailable, probe.not_recorded, user.not_found, user.last_owner, group.not_found, group.exists, group.member_unknown, group.not_member, link.not_found, key.not_found, key.exists,
+            probe.busy, probe.not_found, probe.unavailable, probe.not_recorded, user.not_found, user.last_owner, group.not_found, group.exists, group.member_unknown, group.not_member, link.not_found, link.expired, link.withdrawn, link.failed, setup.done, user.bad_username, user.reserved, user.exists, key.not_found, key.exists,
             agent.not_found, agent.exists,
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
@@ -4609,6 +4609,78 @@ paths:
       security: [{console: []}]
       responses:
         "200": {description: Signed out}
+        default: {$ref: "#/components/responses/Error"}
+  /links/{code}:
+    get:
+      tags: [Identity & Agents]
+      summary: What a one-time link is for
+      parameters:
+        - {name: code, in: path, required: true, schema: {type: string}, description: "The code from the link's address (?code=)"}
+      description: >-
+        No credential. A setup link (beacon setup), an invitation or a password reset link, without its code:
+        its kind, an invitation's role, note and who made it, the account a reset is for and the tokens of
+        that person's agents a new password leaves working. A link that does not work is link.not_found
+        (404: used already, or wrong; counts as a failed attempt from the address), link.expired or
+        link.withdrawn (410: whoever made it may no longer make such a link); a setup link once Beacon has
+        an account is setup.done (409). Too many failures from the address: auth.too_many_failures (429).
+      security: []
+      responses:
+        "200":
+          description: The link
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [kind, expires]
+                properties:
+                  kind: {type: string, enum: [setup, invite, reset]}
+                  role: {type: string, enum: [viewer, oncall, operator, owner]}
+                  note: {type: string}
+                  invited_by: {type: string}
+                  user: {type: string}
+                  expires: {type: string, format: date-time}
+                  tokens: {type: array, items: {type: string}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Identity & Agents]
+      summary: Use a one-time link
+      parameters:
+        - {name: code, in: path, required: true, schema: {type: string}}
+      description: >-
+        No credential, from Beacon's own pages. A setup link or an invitation makes the account (username,
+        display name, password); a reset link sets the account's new password, ends its console sign-ins
+        and its agents' OAuth sign-ins, removes its own SSH keys and, with revoke_tokens, revokes its
+        agents' tokens. Either way the link is used up and the change is in the audit log. The person is
+        then signed in, as POST /sign-in answers, unless the account has two-factor sign-in or the owner
+        requires it: then the answer is status sign_in, and the person signs in with the new password and
+        the second step. Errors as for GET, and user.bad_username, user.reserved or bad_input (400), user.exists (409),
+        password.weak (400).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                username: {type: string, description: "Setup and invitations: 2 to 32 lower-case letters, digits, dots, dashes and underscores"}
+                display_name: {type: string, maxLength: 64}
+                password: {type: string, minLength: 10}
+                revoke_tokens: {type: boolean, description: "Reset: also revoke the tokens of the person's agents"}
+      responses:
+        "200":
+          description: Signed in, or sign in next
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {$ref: "#/components/schemas/SignedIn"}
+                  - type: object
+                    required: [status, username]
+                    properties:
+                      status: {type: string, enum: [sign_in]}
+                      username: {type: string}
         default: {$ref: "#/components/responses/Error"}
   /sign-in/confirm:
     post:

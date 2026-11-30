@@ -44,7 +44,7 @@ Beacon's try environment is up (…s):
   http://localhost:18080          the demo service this environment watches
 
 Make the first account (an owner): open this one-time link within 30 minutes:
-  http://localhost:17001/console/setup?code=…
+  http://localhost:17001/workspace/setup?code=…
 ```
 
 If it goes wrong, `docker compose logs beacon` says why. [Troubleshooting](../self-hosting/troubleshooting.md) has the common cases.

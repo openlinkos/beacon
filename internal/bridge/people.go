@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
-	"github.com/openlinkos/beacon/internal/web/link"
 )
 
 // People and their agents: the operations the console, the REST API, MCP and the command line offer on
@@ -337,9 +336,9 @@ func (b *Bridge) checkCustom(who Actor, owner store.Account, scopes []string) er
 	return nil
 }
 
-// consoleURL is the address of a console page with a one-time code.
+// consoleURL is the address of the console's page for a one-time code.
 func (b *Bridge) consoleURL(page, code string) string {
-	return b.apiURL(link.Root + page + "?code=" + url.QueryEscape(code))
+	return b.apiURL("/workspace" + page + "?code=" + url.QueryEscape(code))
 }
 
 func linkView(l store.AccountLink, u string) LinkView {

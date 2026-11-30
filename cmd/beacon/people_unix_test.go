@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -69,24 +68,20 @@ func TestPeopleCommands(t *testing.T) {
 		}
 	}()
 
-	if !strings.Contains(logs.String(), "https://status.example.com/console/setup?code=") {
+	if !strings.Contains(logs.String(), "https://status.example.com/workspace/setup?code=") {
 		t.Fatalf("no setup link in the log:\n%s", logs.String())
 	}
 	code, out, _ := cli("setup")
-	if code != 0 || !strings.HasPrefix(out, "https://status.example.com/console/setup?code=") {
+	if code != 0 || !strings.HasPrefix(out, "https://status.example.com/workspace/setup?code=") {
 		t.Fatalf("setup: %d %s", code, out)
 	}
 	link, _ := url.Parse(strings.TrimSpace(out))
 
-	page, cookie := fetch(t, "http://"+addr+link.RequestURI(), "", nil)
-	form := regexp.MustCompile(`name="form" value="([^"]+)"`).FindStringSubmatch(page)
-	if form == nil {
-		t.Fatalf("setup page: %s", page)
+	if page, _ := fetch(t, "http://"+addr+"/api/v1/links/"+url.PathEscape(link.Query().Get("code")), ""); !strings.Contains(page, `"kind": "setup"`) {
+		t.Fatalf("the setup link: %s", page)
 	}
-	if _, set := fetch(t, "http://"+addr+"/console/setup", cookie, url.Values{
-		"code": {link.Query().Get("code")}, "form": {form[1]},
-		"username": {"alice"}, "password": {"correct horse battery"}, "again": {"correct horse battery"},
-	}); !strings.Contains(set, "__Host-beacon-console=") {
+	if _, set := fetch(t, "http://"+addr+"/api/v1/links/"+url.PathEscape(link.Query().Get("code")),
+		`{"username": "alice", "password": "correct horse battery"}`); !strings.Contains(set, "__Host-beacon-console=") {
 		t.Fatalf("setup did not sign alice in: %q", set)
 	}
 	if code, _, errOut := cli("setup"); code != 1 || !strings.Contains(errOut, "accounts already") {
@@ -94,7 +89,7 @@ func TestPeopleCommands(t *testing.T) {
 	}
 
 	code, out, errOut := cli("user", "invite", "-role", "oncall", "-note", "bob")
-	if code != 0 || !strings.HasPrefix(out, "https://status.example.com/console/join?code=") || !strings.Contains(errOut, "works once") {
+	if code != 0 || !strings.HasPrefix(out, "https://status.example.com/workspace/join?code=") || !strings.Contains(errOut, "works once") {
 		t.Errorf("invite: %d %s %s", code, out, errOut)
 	}
 	if code, out, _ := cli("user", "list"); code != 0 || !strings.Contains(out, "alice") || !strings.Contains(out, "owner") || !strings.Contains(out, "1 invitations not yet used") {
@@ -103,7 +98,7 @@ func TestPeopleCommands(t *testing.T) {
 	if code, _, errOut := cli("user", "role", "alice", "viewer"); code != 1 || !strings.Contains(errOut, "without an owner") {
 		t.Errorf("demoting the last owner: %d %s", code, errOut)
 	}
-	if code, out, _ := cli("user", "reset", "alice"); code != 0 || !strings.HasPrefix(out, "https://status.example.com/console/reset?code=") {
+	if code, out, _ := cli("user", "reset", "alice"); code != 0 || !strings.HasPrefix(out, "https://status.example.com/workspace/reset?code=") {
 		t.Errorf("reset: %d %s", code, out)
 	}
 	if code, _, errOut := cli("user", "two-factor-reset", "alice"); code != 1 || !strings.Contains(errOut, "not set up") {
@@ -154,23 +149,20 @@ func TestPeopleCommands(t *testing.T) {
 	}
 }
 
-func fetch(t *testing.T, u, cookie string, form url.Values) (string, string) {
+func fetch(t *testing.T, u, body string) (string, string) {
 	t.Helper()
-	method, body := http.MethodGet, io.Reader(nil)
-	if form != nil {
-		method, body = http.MethodPost, strings.NewReader(form.Encode())
+	method, reader := http.MethodGet, io.Reader(nil)
+	if body != "" {
+		method, reader = http.MethodPost, strings.NewReader(body)
 	}
-	req, err := http.NewRequest(method, u, body)
+	req, err := http.NewRequest(method, u, reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if form != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
 	}
-	if cookie != "" {
-		req.Header.Set("Cookie", cookie)
-	}
-	res, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
