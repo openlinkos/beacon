@@ -1,6 +1,8 @@
-// Overview: the console's first page. How many monitors are up, down, paused or in maintenance, what
-// is firing and who has it, the latest changes of state, maintenance in force or planned, and whether
-// the way to people is ready. REST: /monitors (counts, maintenance, alerting), /alerts, /monitors/events.
+// Overview: the console's first page, across the three products. How many monitors are up, down, paused
+// or in maintenance, what is firing and who has it, the latest changes of state, maintenance in force or
+// planned, and whether the way to people is ready; the machines and who is on them now; the vault's
+// health. REST: /monitors (counts, maintenance, alerting), /alerts, /monitors/events, /machines,
+// /sessions?state=live, /vault/reports.
 import type { MouseEvent } from 'react'
 import { Icon } from '../../icons'
 import { useResource } from '../../lib/api'
@@ -22,6 +24,11 @@ export function OverviewPage() {
   const alertsRead = useCan('status:read')
   const alerts = useResource<{ alerts: Alert[]; counts: Record<string, number> }>(alertsRead ? '/alerts' : null, { interval: 15_000 })
   const events = useResource<{ events: MonitorEvent[] }>(reads ? '/monitors/events' : null, { interval: 30_000, query: { limit: 15 } })
+  const machinesRead = useCan('status:read|machines:ssh')
+  const machines = useResource<{ machines: OverviewMachine[] }>(machinesRead ? '/machines' : null, { interval: 30_000 })
+  const live = useResource<{ sessions: OverviewSession[] }>(machinesRead ? '/sessions' : null, { interval: 15_000, query: { state: 'live', limit: 6 } })
+  const vaultOn = me.features.vault && me.kind === 'person'
+  const report = useResource<OverviewReport>(vaultOn ? '/vault/reports' : null, { interval: 300_000 })
 
   if (!reads) {
     return (
@@ -104,6 +111,52 @@ export function OverviewPage() {
             )}
         </section>
       </div>
+      {(machinesRead || vaultOn) && (
+        <div className="mon-two">
+          {machinesRead && (
+            <section className="mon-card">
+              <div className="mon-card-head">
+                <h2 className="mon-section-title">{t('Machines')}</h2>
+                <a href={href('/machines')} onClick={go('/machines')}>{t('All machines')}</a>
+              </div>
+              <p className="muted-text">
+                {t('{count} machines', { count: machines.data?.machines.length ?? 0 })}
+                {offline(machines.data?.machines) > 0 && <> · <span className="text-danger">{t('{count} behind NAT not connected', { count: offline(machines.data?.machines) })}</span></>}
+              </p>
+              {(live.data?.sessions ?? []).length === 0
+                ? <p className="muted-text">{t('Nobody is on a machine now.')}</p>
+                : (
+                  <ul className="mon-plain">
+                    {(live.data?.sessions ?? []).map(x => (
+                      <li key={x.id}>
+                        <span className="mon-pill" data-tone="success">{t('Live')}</span>
+                        <a href={href('/sessions/' + encodeURIComponent(x.id) + '/live')} onClick={go('/sessions/' + encodeURIComponent(x.id) + '/live')}>
+                          {(x.principal || x.agent) + ' → ' + x.machine}
+                        </a>
+                        <small className="muted-text">{format.relative(x.started)}</small>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+            </section>
+          )}
+          {vaultOn && (
+            <section className="mon-card">
+              <div className="mon-card-head">
+                <h2 className="mon-section-title">{t('Vault')}</h2>
+                <a href={href('/vault/reports')} onClick={go('/vault/reports')}>{t('Reports')}</a>
+              </div>
+              {report.data ? (
+                <div className="stat-row">
+                  <StatCard label={t('Passwords checked')} value={report.data.checked} />
+                  <StatCard label={t('Weak')} value={report.data.weak.length} tone={report.data.weak.length ? 'danger' : 'success'} />
+                  <StatCard label={t('Reused')} value={report.data.reused.reduce((n, g) => n + g.count, 0)} tone={report.data.reused.length ? 'warning' : 'success'} />
+                </div>
+              ) : <p className="muted-text">{report.error ? t('The vault\'s health is not available.') : t('Loading…')}</p>}
+            </section>
+          )}
+        </div>
+      )}
       <section className="mon-card">
         <div className="mon-card-head">
           <h2 className="mon-section-title">{t('Latest changes')}</h2>
@@ -113,4 +166,13 @@ export function OverviewPage() {
       </section>
     </div>
   )
+}
+
+type OverviewMachine = { name: string; connector?: boolean; connected?: boolean }
+type OverviewSession = { id: string; agent: string; principal?: string; machine: string; started: string }
+type OverviewReport = { checked: number; weak: unknown[]; reused: { count: number }[] }
+
+// offline counts the machines behind NAT whose connector is not connected now.
+function offline(machines: OverviewMachine[] | undefined): number {
+  return (machines ?? []).filter(m => m.connector && !m.connected).length
 }
