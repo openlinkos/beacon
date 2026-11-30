@@ -928,7 +928,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Services in trouble":                                                                              "出问题的服务",
 	"Silence an alert from its page, for an hour to a day, saying why; every alert of its group stays quiet until the silence ends.": "在告警页面上静默告警，时长 1 小时到 1 天，并写明原因；静默结束前，同组的所有告警都不再通知。",
 	"Silences and maintenance": "静默与维护",
-	"Silences":                 "静默",
+	"Silences":                 "静默规则",
 	"That maintenance window has ended already.":       "这次计划维护已经结束了。",
 	"The silences could not be read from Alertmanager": "读不到 Alertmanager 里的静默",
 	"answer at every location":                         "在每个检测点都正常应答",
