@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-9543a6bf
+sourceHash: sha256-024a6382
 ---
 
 # REST API
@@ -14,7 +14,7 @@ REST API 面向通过 HTTP 使用 Beacon 的脚本、机器人和 Agent。这一
 
 ## 获取凭据 {#getting-a-credential}
 
-除了 `GET /api/v1/openapi.yaml`，每个接口都需要 bearer 凭据，放在 `Authorization: Bearer …` 里。用哪一种，取决于谁来调用：
+除了 `GET /api/v1/openapi.yaml` 和 `GET /api/v1/i18n`，每个接口都需要 bearer 凭据，放在 `Authorization: Bearer …` 里。用哪一种，取决于谁来调用：
 
 | 谁来调用 | 凭据 | 从哪里来 |
 | --- | --- | --- |
@@ -31,6 +31,8 @@ docker exec beacon beacon agent add ops-script -owner alice -preset oncall > ops
 密钥是 `lbt_` 加 52 个字符，只在标准输出打印这一次。使用它的命令打印在标准错误里。Beacon 只保存密钥的 SHA-256 哈希。
 
 令牌到期失效（默认 365 天），到期前可以用 `POST /api/v1/token/renew` 给自己续期（[令牌](#the-token)）。`beacon token list` 列出所有令牌，`beacon token revoke NAME` 立即作废一个。Agent 的凭据能做什么，取决于它的[预设和所有者的角色](#scopes)。
+
+控制台调用同样的接口，用的不是凭据，而是成员已登录的会话：会话 cookie 只接受来自 Beacon 自己页面的请求（否则返回 `auth.cross_origin`）；除了读取，还要在 `X-CSRF-Token` 头里带上会话的 CSRF 密钥（否则返回 `auth.csrf`），这个密钥由 `GET /api/v1/me` 给出。会话能做的就是成员的角色允许的事，每次请求重新读取；它的写入在审计日志里记作 `via` `console`。请求带了 bearer 凭据时，以凭据为准。
 
 ## 请求与应答 {#requests-and-answers}
 
@@ -254,6 +256,13 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | `PATCH /api/v1/users/{name}` | `accounts:write` | 修改成员的 `role`、`display_name` 或 `feishu_open_id`（联系信息，从不用于登录），或设置 `disabled`；立即作用于他的会话和 Agent。Beacon 始终保留一个启用的所有者（`user.last_owner`） |
 | `POST /api/v1/users/{name}/reset` | `accounts:write` | 一个一次性的重设密码链接，30 分钟内有效，只在应答里出现。设置新密码会结束此人在控制台的登录和其 Agent 的 OAuth 登录，并移除此人自己的 SSH 密钥 |
 | `DELETE /api/v1/users/links/{id}` | `accounts:write` | 按 `id` 撤回一条待用的邀请或重设链接（没有待用的链接时返回 `link.not_found`） |
+| `GET /api/v1/groups` | `status:read` | 用户组：授权规则和共享密码库集合可以一次指定的一组人员，每个带 `name`、`description` 和 `members`（用户名） |
+| `GET /api/v1/groups/{name}` | `status:read` | 一个用户组（没有时返回 `group.not_found`） |
+| `POST /api/v1/groups` | `accounts:write` | 创建用户组：`name`（小写，创建后不能改，重名时返回 `group.exists`）、`description`、`members`（用户名不对应任何人时返回 `group.member_unknown`） |
+| `PATCH /api/v1/groups/{name}` | `accounts:write` | 修改用户组的 `description`，或整体替换 `members`；没给的字段保持不变 |
+| `DELETE /api/v1/groups/{name}` | `accounts:write` | 删除用户组；指定了它的地方不再通过它覆盖任何人 |
+| `POST /api/v1/groups/{name}/members` | `accounts:write` | 按 `usernames` 加入成员；已在组里的保持不变 |
+| `DELETE /api/v1/groups/{name}/members/{username}` | `accounts:write` | 把一个人移出用户组（不在组里时返回 `group.not_member`） |
 | `GET /api/v1/ssh-keys` | `machines:ssh` | 调用者自己的 SSH 密钥；Agent 的密钥属于它的 Agent，无论哪个凭据来问，Agent 自己登记的密钥会写明经由哪个凭据（`via`：`token:NAME` 或 `grant:ID`） |
 | `POST /api/v1/ssh-keys` | `machines:ssh` | 登记一个公钥：`key`（一行 `authorized_keys`）和 `comment`。Agent 的密钥属于它登记时所用的凭据：那个令牌或 OAuth 登录有效时它才有效，随它一起移除。一个密钥只属于一个 Agent 或令牌，绝不会是机器的连接器密钥（`key.exists`） |
 | `DELETE /api/v1/ssh-keys` | `machines:ssh` | 移除一个，`?fingerprint=SHA256:…`；凭它登录的连接会被关闭 |
@@ -291,6 +300,9 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | `GET /api/v1/capabilities` | 不限 | 六大运维域的结构化能力目录，按调用方作用域与已启用子系统实时计算，并包含对应 MCP 工具、资源与提示词 |
 | `GET /api/v1/token` | 不限 | 调用者：是谁（`actor`、`user`、`agent`、`preset`），用的什么凭据（`token`，或带 `client` 的 `oauth`），现在能做什么、机器访问（`machine_access`：`all`、`named` 或 `none`，附 `machines`、`machine_until` 和 `machine_summary`；`machine_scope` 以 `all`、`listed` 或 `none` 说同一件事）、SSH 密钥指纹、到期时间、有效期长度、上次续期、能否续期以及何时可以续期；从不返回密钥本身 |
 | `POST /api/v1/token/renew` | 不限 | 一个新的密钥，只显示一次，有效期从现在起重新算；旧密钥还能用十分钟。每 24 小时最多一次；登记的机器的令牌不能续期，OAuth 访问令牌也不能，它由客户端刷新 |
+| `GET /api/v1/me` | 不限，或控制台会话 | 调用方：`kind`（`person`、`agent` 或 `token`）、`username`、`display_name`、`role`、`scopes`、机器访问范围、成员所在的 `groups`、`language`、启用了哪些 `features`、`version`、指向文档、本 API 描述和 MCP 端点的 `links`；用控制台会话调用时还有 `csrf` 密钥和会话到期时间 |
+| `PUT /api/v1/me/preferences` | 成员本人，或控制台会话 | 把成员的控制台语言 `language`（`en` 或 `zh`）保存在账号和浏览器里；Agent 和令牌没有偏好（`auth.person_required`） |
+| `GET /api/v1/i18n` | 无 | 控制台查找文字用的词表，语言按 `?lang=`，否则按浏览器的控制台语言：`language`、以英文为键的 `entries`，以及各自用本语言命名的 `languages` |
 | `DELETE /api/v1/tokens/{name}` | `machines:write` | 删除一个能上机器的令牌（`machines:ssh`），或 Agent 的令牌；它在机器上打开着的会话立即关闭，Agent 保留它的其他凭据。调用者需要能访问全部机器（否则在查找任何令牌之前就回答 `token.forbidden`）；独立令牌只能由持有它全部 scope 和机器的调用者删除，Agent 的令牌只能由这个 Agent、它的所有者或 owner 删除（[删除令牌](permissions.md#deleting-tokens)）。检测点、主机、心跳、规则引擎、变更发送方和指标读取方的令牌只能在中心上吊销。调用者无权删除的令牌，和不存在的令牌得到同样的回答（`token.not_found`） |
 | `GET /api/v1/openapi.yaml` | 不需要 | OpenAPI 文档 |
 
@@ -350,6 +362,9 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | `auth.invalid` | 401 | 令牌不存在或已过期 |
 | `auth.scope` | 403 | 凭据缺少这个接口需要的作用域；消息里写明是哪个，对 Agent 还会说明它的预设在所有者角色范围内允许什么 |
 | `auth.too_many_failures` | 429 | 这个地址失败次数太多；消息里写明还要等多久，响应带 `Retry-After` |
+| `auth.csrf` | 403 | 用控制台会话写入时，`X-CSRF-Token` 里没有会话的 CSRF 密钥，或带的不对；刷新控制台 |
+| `auth.cross_origin` | 403 | 控制台会话来自不是 Beacon 自己的页面；其他客户端请用 bearer 凭据 |
+| `auth.person_required` | 403 | 只有成员本人才有：Agent 和令牌没有偏好 |
 | `bad_input` | 400、415 | 请求不符合这个接口的要求：不是 JSON、有不认识的字段、值超出范围。消息里写明是哪一处 |
 | `upstream` | 502、503 | Beacon 依赖的东西没有回应（VictoriaMetrics、存储），或者这个 Beacon 不接收这类请求 |
 | `share.not_found` | 404 | 找不到该告警组或 SSH 会话 |
@@ -407,6 +422,10 @@ Beacon 监控的内容，每一项都按它在文件里的格式读写（[检测
 | `user.not_found` | 404 | 没有这个名字的成员 |
 | `user.last_owner` | 409 | 这样改会让 Beacon 没有启用的所有者；先让另一个人成为所有者 |
 | `link.not_found` | 404 | 没有这个 ID 的待用邀请或重设链接 |
+| `group.not_found` | 404 | 没有这个名称的用户组 |
+| `group.exists` | 409 | 已有这个名称的用户组 |
+| `group.member_unknown` | 400 | 某个成员的用户名不对应任何有账号的人 |
+| `group.not_member` | 404 | 这个人不在组里 |
 | `key.not_found` | 404 | 调用者没有这个指纹的 SSH 密钥 |
 | `key.exists` | 409 | 这个密钥属于另一个 Agent 或令牌，或者是某台机器的连接器密钥 |
 | `agent.not_found` | 404 | 没有这个名字的 Agent。旧式令牌不是 Agent，这条路径也不会放大它的权限 |

@@ -38,7 +38,7 @@ When the sign-in fails, the form says why. [Signing in to the console fails](../
 
 Every page has the same frame:
 
-- a task-based sidebar, opened with the menu button on a phone;
+- a sidebar of pages in groups, each of which folds away, opened with the menu button on a phone;
 - a top bar that names the page's group, or, on an item's own page, the way back to its list;
 - the page title with its main actions, one **add** button at the right;
 - at the foot, Beacon's version, with links to the documentation, the code and where to report an issue.
@@ -47,11 +47,10 @@ Lists show the newest first, 50 to a page. Every filter is a link, so every view
 
 Use the **Overview** to check what needs attention. Each page in the sidebar manages one kind of thing and is named after it; what a thing can do is on its own page (the browser terminal is part of a machine, an agent's tokens are part of the agent). The sidebar groups the pages:
 
-- **Monitoring**: **Alerts**, **Incident history**, **Silences**, **Monitors** (HTTP checks, heartbeats and expiring resources), **Probe locations**, **Status pages** and **Maintenance**.
-- **Infrastructure**: **Machines** and **Sessions**.
-- **Access**: **People**, **Agents**, **Tokens** and, for owners, **Credentials**.
-- **Interfaces**: **MCP** and **API**, how agents and programs reach Beacon.
-- **Administration**: **Audit log**, **Changes** and **Settings**.
+- **Monitoring**: **Monitors** (HTTP checks, heartbeats and expiring resources), **Alerts**, **Incident history**, **Silences**, **Status pages**, **Maintenance** and **Probe locations**.
+- **Machines**: **Machines** and **Sessions**.
+- **Vault**: for owners, **Credentials**.
+- **Administration**: **People**, **Groups**, **Agents**, **Tokens**, **Audit log**, **Changes**, **Settings**, and **MCP** and **API**, how agents and programs reach Beacon.
 
 Your own profile, password and SSH keys are under **My account**, from your name at the foot of the sidebar. The house icon beside it, the footer and the sign-in page link to the public site: the first published status page, or Beacon's home page (**Beacon home**) until one is published.
 
@@ -65,9 +64,10 @@ Your own profile, password and SSH keys are under **My account**, from your name
 | `/workspace/locations` | Probe locations, whether each is reporting, and their reporting tokens (issue and rotate) |
 | `/workspace/status-pages`, `/workspace/status-pages/{name}` | Public status pages with publication preview ([below](#monitors-and-status-pages)) |
 | `/workspace/maintenance` | Planned maintenance windows |
-| `/workspace/machines`, `/workspace/machines/{name}`, `/workspace/machines/{name}/terminal` | Enrolled machines and machines behind NAT, SSH checks, the browser terminal, sessions, recent commands and settings history ([below](#machine-settings-history)), and the switch that pauses agents' access |
+| `/workspace/machines`, `/workspace/machines/{name}`, `/workspace/machines/{name}/terminal` | Enrolled machines and machines behind NAT, SSH checks, the browser terminal (with its text size and find), sessions, recent commands and settings history ([below](#machine-settings-history)), and the switch that pauses agents' access |
 | `/workspace/sessions`, `/workspace/sessions/{id}` | People's and agents' SSH sessions with their recording and command transcript ([below](#the-sessions-page-and-its-replay)) |
-| `/workspace/members`, `/workspace/members/{username}` | People and pending invitation and reset links; a person's own page with their role, agents and reset links ([Invite your team](people.md)) |
+| `/workspace/people`, `/workspace/people/{username}` | People and pending invitation and reset links; a person's own page with their role, agents and reset links ([Invite your team](people.md)). Older `/workspace/members` addresses lead here |
+| `/workspace/groups`, `/workspace/groups/{name}` | User groups and their members ([below](#groups)) |
 | `/workspace/agents`, `/workspace/agents/{name}` | Agents, their permissions (read-only, on-call, operator or custom access), how they sign in and which machines they reach; an agent's tokens, OAuth sign-ins and SSH keys |
 | `/workspace/tokens` | Service tokens (alert senders, metrics readers, change senders), made and revoked with `beacon token` on the centre, and tokens without an agent, each to convert to an agent of a person. Probe locations' and heartbeats' reporting tokens are on their own pages |
 | `/workspace/credentials` | Encrypted credentials for passwords, API keys, tokens, SSH keys, databases and notes, and their access history ([below](#team-credentials)) |
@@ -151,6 +151,16 @@ A form the person's role does not allow is not offered, and is refused if sent a
 ### Team credentials {#team-credentials}
 
 On installations with the credential store enabled, owners can store and replace a bearer token, send a test request as themselves, and delegate or revoke the same request for an agent. See [Use a team credential](team-credentials.md).
+
+### Groups {#groups}
+
+A group is a team of people, so that access rules and shared vault collections can name the team rather than each person. **Administration › Groups** lists the groups with their members: search, sort, and select several to delete them at once. A group opens beside the list, at `/workspace/groups/{name}`, with its description and members.
+
+Owners make, change and delete groups (**Add group**); everyone else with the console sees them. A group's name is lower-case and never changes, so that what names the group keeps meaning it. Members are people with accounts: someone whose account is gone drops out of every group. Each change is recorded in the audit log (`group_create`, `group_update`, `group_member_add`, `group_member_remove`, `group_delete`) and echoed to the alert chat. Scripts use `/api/v1/groups` ([REST API](../reference/api.md#people-and-ssh-keys)).
+
+### The command palette {#the-command-palette}
+
+Press <kbd>⌘</kbd> <kbd>K</kbd> (<kbd>Ctrl</kbd> <kbd>K</kbd> on Windows and Linux), or the **Go to…** box in the top bar, to go anywhere by typing: every page of the sidebar, your account, the theme and the language, the documentation, and, as you type, machines, monitors, status pages, groups, agents and, for owners, people by name. The arrow keys move, <kbd>Enter</kbd> opens, <kbd>Esc</kbd> closes. On a page with a list, <kbd>/</kbd> goes to its search.
 
 ## The alert's page {#the-alerts-page}
 
@@ -250,7 +260,7 @@ The console is on the OpenLinkOS design system ([`@openlinkos/ui`](https://githu
 - **Nothing fetched from elsewhere.** Its stylesheet, fonts and the player's code are embedded in Beacon's binary. The `Content-Security-Policy` allows scripts, styles, fonts and forms from Beacon only.
 - **One page for every screen**, all by CSS: a full sidebar from 1200px, a rail of icons from 860px, and lists restacked as cards at phone widths.
 - **Outside text cleaned.** Text from outside Beacon (alert annotations, notes, commands) is cleaned by the bridge and escaped on the way out.
-- **Language and scheme.** The console is in the configured language, English or Chinese, and follows the system's light or dark scheme.
+- **Language and scheme.** The console is in the language each person chooses, English or Chinese, kept on their account (the configured one until they choose), and in the light or dark scheme they pick, or the system's.
 - **Not indexed.** Its pages are marked `noindex`, since their links carry signatures.
 
 Two things it does not do:
