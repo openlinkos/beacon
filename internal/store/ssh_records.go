@@ -1,0 +1,353 @@
+package store
+
+import (
+	"encoding/json"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/events"
+	"github.com/openlinkos/beacon/internal/kv"
+)
+
+// Command records and file transfers: one record for every command run on a machine (a shell's lines,
+// a command, a job's) and every file moved to or from one (SFTP, scp, the file tools), across sessions,
+// in event logs of their own with the audit log's hash chain. They are kept as long as sessions are
+// (ssh.keep), and pruned with them.
+
+// CommandRecord is one command run on a machine. Offset is where it starts in its session's recording,
+// in seconds; Risk is high when an alert rule matched it, blocked when a block rule refused it.
+type CommandRecord struct {
+	Seq       uint64    `json:"seq"`
+	Time      time.Time `json:"time"`
+	Session   string    `json:"session"`
+	Offset    float64   `json:"offset"`
+	Actor     string    `json:"actor"`
+	Person    string    `json:"person,omitempty"`
+	Agent     string    `json:"agent,omitempty"`
+	Principal string    `json:"principal,omitempty"`
+	Via       string    `json:"via"`
+	Kind      string    `json:"kind"` // shell, exec, job
+	Machine   string    `json:"machine"`
+	Account   string    `json:"account,omitempty"`
+	Command   string    `json:"command"`
+	Exit      *int      `json:"exit,omitempty"`
+	Ms        int64     `json:"duration_ms,omitempty"`
+	Risk      string    `json:"risk,omitempty"`
+	Rule      string    `json:"rule,omitempty"`
+}
+
+// Risks a command record can carry.
+const (
+	RiskHigh    = "high"
+	RiskBlocked = "blocked"
+)
+
+// commandContext is what a command record keeps beyond the event's own fields.
+type commandContext struct {
+	Session   string  `json:"session"`
+	Offset    float64 `json:"offset"`
+	Agent     string  `json:"agent,omitempty"`
+	Principal string  `json:"principal,omitempty"`
+	Account   string  `json:"account,omitempty"`
+	Exit      *int    `json:"exit,omitempty"`
+	Ms        int64   `json:"ms,omitempty"`
+	Rule      string  `json:"rule,omitempty"`
+}
+
+// RecordCommand appends a command record.
+func (s *Store) RecordCommand(r CommandRecord) error {
+	if r.Time.IsZero() {
+		r.Time = s.now().UTC()
+	}
+	c, _ := json.Marshal(commandContext{Session: r.Session, Offset: r.Offset, Agent: r.Agent, Principal: r.Principal, Account: r.Account,
+		Exit: r.Exit, Ms: r.Ms, Rule: r.Rule})
+	_, err := s.cmds.Append(events.Event{Time: r.Time, Actor: r.Actor, OnBehalf: r.Person, Via: r.Via, Action: r.Kind,
+		Object: r.Machine, Detail: r.Command, Reason: r.Risk, Context: string(c)})
+	return err
+}
+
+// RecordFilter narrows command records and file transfers. Person matches a person and their agents;
+// Actor who acted exactly (person, person / agent, token); Search a part of the command or the path.
+// Visible, when set, keeps the records of the machines it reports true for.
+type RecordFilter struct {
+	Person, Actor, Machine, Kind, Risk, Search string
+	From, To                                   time.Time
+	Limit, Offset                              int
+}
+
+func (f RecordFilter) events() events.Filter {
+	return events.Filter{Actor: f.Actor, OnBehalf: f.Person, Action: f.Kind, Object: f.Machine, Reason: f.Risk,
+		DetailContains: f.Search, From: f.From, To: f.To, Limit: f.Limit, Offset: f.Offset}
+}
+
+// CommandRecords returns the command records matching f, newest first, and how many match in all.
+func (s *Store) CommandRecords(f RecordFilter) ([]CommandRecord, int, error) {
+	return s.CommandRecordsOn(f, nil)
+}
+
+// CommandRecordsOn is CommandRecords on the machines named only (nil: any machine).
+func (s *Store) CommandRecordsOn(f RecordFilter, machines []string) ([]CommandRecord, int, error) {
+	if machines != nil && len(machines) == 0 {
+		return []CommandRecord{}, 0, nil
+	}
+	ef := f.events()
+	ef.Objects = machines
+	got, total, err := s.cmds.Query(ef)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]CommandRecord, 0, len(got))
+	for _, e := range got {
+		var c commandContext
+		_ = json.Unmarshal([]byte(e.Context), &c)
+		out = append(out, CommandRecord{Seq: e.Seq, Time: e.Time, Session: c.Session, Offset: c.Offset, Actor: e.Actor, Person: e.OnBehalf,
+			Agent: c.Agent, Principal: c.Principal, Via: e.Via, Kind: e.Action, Machine: e.Object, Account: c.Account, Command: e.Detail,
+			Exit: c.Exit, Ms: c.Ms, Risk: e.Reason, Rule: c.Rule})
+	}
+	return out, total, nil
+}
+
+// TransferRecord is one file operation on a machine: a file uploaded or downloaded (Size its bytes, as
+// far as they went), or a file or directory removed, renamed or made. Result is ok, failed or denied
+// (refused by an access rule).
+type TransferRecord struct {
+	Seq       uint64    `json:"seq"`
+	Time      time.Time `json:"time"`
+	Session   string    `json:"session"`
+	Actor     string    `json:"actor"`
+	Person    string    `json:"person,omitempty"`
+	Agent     string    `json:"agent,omitempty"`
+	Principal string    `json:"principal,omitempty"`
+	Via       string    `json:"via"`
+	Machine   string    `json:"machine"`
+	Account   string    `json:"account,omitempty"`
+	Operation string    `json:"operation"` // upload, download, remove, rename, mkdir, rmdir
+	Path      string    `json:"path"`
+	To        string    `json:"to,omitempty"` // a rename's new path
+	Size      int64     `json:"size"`
+	Result    string    `json:"result"`
+	Error     string    `json:"error,omitempty"`
+	Protocol  string    `json:"protocol"` // sftp, scp or tool
+}
+
+// Results of a transfer.
+const (
+	TransferOK     = "ok"
+	TransferFailed = "failed"
+	TransferDenied = "denied"
+)
+
+type transferContext struct {
+	Session   string `json:"session"`
+	Agent     string `json:"agent,omitempty"`
+	Principal string `json:"principal,omitempty"`
+	Account   string `json:"account,omitempty"`
+	To        string `json:"to,omitempty"`
+	Size      int64  `json:"size"`
+	Error     string `json:"error,omitempty"`
+	Protocol  string `json:"protocol"`
+}
+
+// RecordTransfer appends a file transfer.
+func (s *Store) RecordTransfer(r TransferRecord) error {
+	if r.Time.IsZero() {
+		r.Time = s.now().UTC()
+	}
+	c, _ := json.Marshal(transferContext{Session: r.Session, Agent: r.Agent, Principal: r.Principal, Account: r.Account, To: r.To,
+		Size: r.Size, Error: r.Error, Protocol: r.Protocol})
+	_, err := s.moves.Append(events.Event{Time: r.Time, Actor: r.Actor, OnBehalf: r.Person, Via: r.Via, Action: r.Operation,
+		Object: r.Machine, Detail: r.Path, Reason: r.Result, Context: string(c)})
+	return err
+}
+
+// TransferRecords returns the file transfers matching f (Kind is the operation, Risk the result),
+// newest first, and how many match in all.
+func (s *Store) TransferRecords(f RecordFilter) ([]TransferRecord, int, error) {
+	return s.TransferRecordsOn(f, nil)
+}
+
+// TransferRecordsOn is TransferRecords on the machines named only (nil: any machine).
+func (s *Store) TransferRecordsOn(f RecordFilter, machines []string) ([]TransferRecord, int, error) {
+	if machines != nil && len(machines) == 0 {
+		return []TransferRecord{}, 0, nil
+	}
+	ef := f.events()
+	ef.Objects = machines
+	got, total, err := s.moves.Query(ef)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]TransferRecord, 0, len(got))
+	for _, e := range got {
+		var c transferContext
+		_ = json.Unmarshal([]byte(e.Context), &c)
+		out = append(out, TransferRecord{Seq: e.Seq, Time: e.Time, Session: c.Session, Actor: e.Actor, Person: e.OnBehalf, Agent: c.Agent,
+			Principal: c.Principal, Via: e.Via, Machine: e.Object, Account: c.Account, Operation: e.Action, Path: e.Detail, To: c.To,
+			Size: c.Size, Result: e.Reason, Error: c.Error, Protocol: c.Protocol})
+	}
+	return out, total, nil
+}
+
+// PruneSSHRecords removes the command records and file transfers older than keep.
+func (s *Store) PruneSSHRecords(keep time.Duration) (int, error) {
+	a, err := s.cmds.Prune(keep)
+	b, err2 := s.moves.Prune(keep)
+	return a + b, errors.Join(err, err2)
+}
+
+// ---- jobs
+
+var bucketJobs = []byte("jobs")
+
+// Job is a command run on several machines at once: a batch from the console, or an agent's command in
+// the background. Each machine's run is a session of its own.
+type Job struct {
+	ID         string      `json:"id"`
+	Command    string      `json:"command"`
+	Cwd        string      `json:"cwd,omitempty"`
+	Timeout    int         `json:"timeout"` // seconds, per machine
+	Actor      string      `json:"actor"`
+	Principal  string      `json:"principal,omitempty"`
+	Via        string      `json:"via"`
+	Background bool        `json:"background,omitempty"`
+	State      string      `json:"state"` // running, done, stopped, interrupted
+	Created    time.Time   `json:"created"`
+	Ended      time.Time   `json:"ended,omitzero"`
+	StoppedBy  string      `json:"stopped_by,omitempty"`
+	Results    []JobResult `json:"results"`
+}
+
+// JobResult is one machine's part of a job. State is pending, running, ok (exit 0), failed (another exit),
+// timed_out, refused (not run: no access, a command rule, the machine unreachable), stopped or
+// interrupted (Beacon restarted while it ran). Output is what it printed, stdout and stderr in the order
+// they came, cut to MaxJobOutput.
+type JobResult struct {
+	Machine   string    `json:"machine"`
+	Account   string    `json:"account,omitempty"`
+	State     string    `json:"state"`
+	Exit      *int      `json:"exit_code,omitempty"`
+	Session   string    `json:"session,omitempty"`
+	Started   time.Time `json:"started,omitzero"`
+	Ended     time.Time `json:"ended,omitzero"`
+	Ms        int64     `json:"duration_ms,omitempty"`
+	Output    string    `json:"output,omitempty"`
+	Truncated bool      `json:"truncated,omitempty"`
+	Error     string    `json:"error,omitempty"`
+	Code      string    `json:"code,omitempty"` // the stable error code, for refused
+}
+
+// MaxJobOutput is how much of each machine's output a job keeps; the session's transcript keeps more.
+const MaxJobOutput = 64 << 10
+
+// Job states.
+const (
+	JobRunning     = "running"
+	JobDone        = "done"
+	JobStopped     = "stopped"
+	JobInterrupted = "interrupted"
+)
+
+// PutJob stores a job.
+func (s *Store) PutJob(j Job) error {
+	b, err := json.Marshal(j)
+	if err != nil {
+		return err
+	}
+	return s.db.Update(func(tx kv.Tx) error { return tx.Put(bucketJobs, []byte(j.ID), b) })
+}
+
+// Job returns the job with id.
+func (s *Store) Job(id string) (Job, bool) {
+	var j Job
+	ok := false
+	_ = s.db.View(func(tx kv.Tx) error {
+		ok = decodeKey(tx, bucketJobs, []byte(id), &j)
+		return nil
+	})
+	return j, ok
+}
+
+// Jobs returns up to limit jobs keep accepts (nil: all), the newest first.
+func (s *Store) Jobs(limit int, keep func(Job) bool) []Job {
+	var out []Job
+	_ = s.db.View(func(tx kv.Tx) error {
+		tx.Range(bucketJobs, kv.Range{Reverse: true}, func(_, v []byte) bool {
+			var j Job
+			if json.Unmarshal(v, &j) == nil && (keep == nil || keep(j)) {
+				out = append(out, j)
+			}
+			return len(out) < limit
+		})
+		return nil
+	})
+	return out
+}
+
+// InterruptJobs marks the jobs that were running when Beacon stopped as interrupted, and their machines'
+// runs still pending or running too.
+func (s *Store) InterruptJobs() (int, error) {
+	n := 0
+	err := s.db.Update(func(tx kv.Tx) error {
+		var puts []Job
+		tx.Range(bucketJobs, kv.Range{}, func(_, v []byte) bool {
+			var j Job
+			if json.Unmarshal(v, &j) == nil && j.State == JobRunning {
+				puts = append(puts, j)
+			}
+			return true
+		})
+		now := s.now().UTC()
+		for _, j := range puts {
+			j.State, j.Ended = JobInterrupted, now
+			for i := range j.Results {
+				if slices.Contains([]string{"pending", "running"}, j.Results[i].State) {
+					j.Results[i].State = JobInterrupted
+				}
+			}
+			b, err := json.Marshal(j)
+			if err != nil {
+				return err
+			}
+			if err := tx.Put(bucketJobs, []byte(j.ID), b); err != nil {
+				return err
+			}
+			n++
+		}
+		return nil
+	})
+	return n, err
+}
+
+// PruneJobs forgets the jobs created before t.
+func (s *Store) PruneJobs(t time.Time) int {
+	n := 0
+	_ = s.db.Update(func(tx kv.Tx) error {
+		var keys [][]byte
+		tx.Range(bucketJobs, kv.Range{}, func(k, v []byte) bool {
+			var j Job
+			if json.Unmarshal(v, &j) == nil && j.Created.Before(t) && j.State != JobRunning {
+				keys = append(keys, bytesClone(k))
+			}
+			return true
+		})
+		for _, k := range keys {
+			if err := tx.Delete(bucketJobs, k); err != nil {
+				return err
+			}
+		}
+		n = len(keys)
+		return nil
+	})
+	return n
+}
+
+// fillTokens gives the tokens of their own in a cache their machine access, which their own rules hold.
+func fillTokens(tx kv.Tx, tokens map[string]Token) {
+	for h, t := range tokens {
+		if t.Agent == "" {
+			t.MachineAccess = directAccess(tx, "token:"+t.Name)
+			tokens[h] = t
+		}
+	}
+}

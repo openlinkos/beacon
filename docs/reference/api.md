@@ -54,8 +54,8 @@ A credential carries one or more scopes. The first nine are for people and agent
 | `status:read` | Reading: alerts, the evidence and timeline, change events, silences, the audit log, machines and sessions, the configuration, the status pages and maintenance windows |
 | `alerts:write` | Working an alert: acknowledging, silencing and ending silences, notes, probing on demand |
 | `alerts:report` | Record execution for deliveries and check first-drill configuration for hooks assigned to this reporter |
-| `machines:ssh` | The SSH channel with the agent's own keys, the machine tools (run, read, write, edit), the machines it reaches and their sessions |
-| `machines:write` | Adding, changing and removing machines and connector keys, and deleting tokens that reach machines and agents' tokens, with access to all machines; pausing and resuming agents' access |
+| `machines:ssh` | The SSH channel with the agent's own keys, the machine tools (run, read, write, edit) and jobs, on the machines and as the accounts its access rules give it, and their sessions |
+| `machines:write` | Adding, changing and removing machines, machine groups and connector keys, and deleting tokens that reach machines and agents' tokens, with access to all machines; for a person, access and command rules and ending sessions; pausing and resuming agents' access |
 | `sessions:read` | Sessions' transcripts and recordings |
 | `config:write` | Changing what Beacon monitors (the catalogue, target sets and modules) and the status pages, and reading it |
 | `accounts:write` | Managing accounts, everyone's agents and system settings, for owner accounts and standalone administration tokens |
@@ -129,27 +129,62 @@ The caller's machine selection also limits session records in the alert evidence
 
 ## Machines and sessions
 
+What a credential may do on a machine is what the access rules give it ([Access rules](permissions.md#access-rules)): each machine's accounts and, as each, the actions `shell`, `exec`, `upload`, `download` and `forward`. A machine's view says it in `access`.
+
 | Route | Scope | What |
 | --- | --- | --- |
 | `GET /api/v1/ssh` | `status:read` or `machines:ssh` | The SSH channel's state (paused or not), its host key, and the certificate authority's key that machines trust |
 | `POST /api/v1/ssh/pause` | `machines:write` | Close every agent's session on machines and refuse new ones |
 | `POST /api/v1/ssh/resume` | `machines:write` | Let agents reach machines again. Only a person resumes the channel; an agent's or a token's credential gets `ssh.resume_forbidden` (`beacon ssh resume` on the host resumes it too) |
-| `GET /api/v1/machines` | `status:read` or `machines:ssh` | The machines, whether the caller reaches each, connectors' state (`connector`, `connected`, `connected_since`), and an `ssh_config` block with a `known_hosts` line for the agent's own ssh |
-| `POST /api/v1/machines` | `machines:write` | Add a machine, pinning its host key; `address: connector` for one behind NAT, with the key it connects out with. Returns what the machine needs. This and every other change of a machine below takes access to all machines; a critical machine, or the `critical` flag, takes an owner, and `user` a person (`root` only `beacon` on the host), as does a new machine's `user` other than `beacon`; an address on Beacon's own host (loopback, link-local, `localhost`) takes `beacon` on the host: `machine.forbidden` otherwise. A machine at another machine's address or with any host key another machine is known by is refused with `machine.alias` ([Changing machines](permissions.md#changing-machines)). Made only with its audit entry (`audit.not_recorded` otherwise), as are the connector key below and a host key learned through a connector |
-| `PATCH /api/v1/machines/{name}` | `machines:write` | Change a machine's `note`, `critical` flag or `user`. A field left out stays. Set `if_version` to refuse stale edits. The host key and the address stay |
+| `GET /api/v1/machines` | `status:read` or `machines:ssh` | The machines with their `accounts`, `platform`, `labels`, `groups`, what the caller may do (`access`), connectors' state (`connector`, `connected`, `connected_since`) and the latest session (`last_session`), and an `ssh_config` block with a `known_hosts` line for the caller's own ssh. Filters: `group` (and the groups under it), `label` (`KEY` or `KEY=VALUE`), `state` (`connected`, `disconnected`, `core`, `reachable`), `q` |
+| `POST /api/v1/machines` | `machines:write` | Add a machine, pinning its host key, with its `accounts`, `labels`, `groups` and `platform`; `address: connector` for one behind NAT, with the key it connects out with. Returns what the machine needs (`setup`, or `connector` for one behind NAT). This and every other change of a machine below takes access to all machines; a critical machine, or the `critical` flag, takes an owner, and accounts other than `beacon` a person (`root` only `beacon` on the host); an address on Beacon's own host (loopback, link-local, `localhost`) takes `beacon` on the host: `machine.forbidden` otherwise. A machine at another machine's address or with any host key another machine is known by is refused with `machine.alias` ([Changing machines](permissions.md#changing-machines)). Made only with its audit entry (`audit.not_recorded` otherwise), as are the connector key below and a host key learned through a connector |
+| `GET /api/v1/machines/{name}` | `status:read` or `machines:ssh` | One machine, the caller's `ssh_config` for it, its groups' paths, and, for `machines:write`, its `setup` |
+| `PATCH /api/v1/machines/{name}` | `machines:write` | Change a machine's `note`, `critical` flag, `user` (the default account), `accounts`, `platform`, `labels` or `groups`. A field left out stays. Set `if_version` to refuse stale edits. The host key and the address stay. What was open as an account taken away closes |
 | `GET /api/v1/machines/{name}/history` | `status:read` or `machines:ssh` | Read the current settings version and older revisions. Page with `before` (exclusive) and `limit` (default 30, maximum 100) |
 | `POST /api/v1/machines/{name}/restore` | `machines:write` | Copy an earlier `version` into a new version. Supply the current `if_version`; a mismatch returns `409 machine.changed` |
 | `DELETE /api/v1/machines/{name}` | `machines:write` | Forget a machine; its sessions stay on record |
 | `PUT /api/v1/machines/{name}/connector` | `machines:write` | Set or change the key a machine behind NAT connects out with; a connection made with the old key is closed |
 | `POST /api/v1/machines/{name}/check` | `machines:ssh` | Check the registered route, host key and certificate authentication for one permitted machine. No request body or remote session |
-| `POST /api/v1/machines/{name}/run` | `machines:ssh` | Run a command in `sh`, as the machine's user, without a terminal (`command`, `cwd`, `stdin`, `timeout` in seconds, 120 by default, at most 600): exit code, stdout and stderr |
-| `POST /api/v1/machines/{name}/search` | `machines:ssh` | Search one physical project directory for literal, case-sensitive text. Returns paths, line numbers, excerpts, completeness and the session ID |
-| `GET /api/v1/machines/{name}/file` | `machines:ssh` | Lines of a text file, numbered (`path`, `offset`, `limit`: 2000 lines by default) |
-| `PUT /api/v1/machines/{name}/file` | `machines:ssh` | Write a whole file, at most 1 MiB, making its directory if needed |
-| `PATCH /api/v1/machines/{name}/file` | `machines:ssh` | Replace an exact string, once or everywhere (`old_string`, `new_string`, `replace_all`); refused if the file changed since it was read |
-| `GET /api/v1/sessions` | `status:read` or `machines:ssh` | Sessions on visible machines, newest first, with filters for `machine` and `agent` (`limit`, 50 by default, at most 1000). Readers with `status:read` alone receive metadata |
-| `GET /api/v1/sessions/{id}` | `sessions:read` or `machines:ssh` | A session's transcript: a command's output, or an interactive shell's commands with their output and exit status |
+| `GET /api/v1/machines/{name}/access` | `status:read` or `machines:ssh`, and a person or `machines:write` | Who reaches the machine: each person, agent and token, as which accounts, to do what, through which rules |
+| `POST /api/v1/machines/{name}/run` | `machines:ssh` | Run a command in `sh`, as one of the machine's accounts (`account`; the default one the rules allow), without a terminal (`command`, `cwd`, `stdin`, `timeout` in seconds, 120 by default, at most 600): exit code, stdout and stderr. Takes `exec`; a command rule may refuse it (`command.blocked`) or flag it high risk |
+| `POST /api/v1/machines/{name}/search` | `machines:ssh` | Search one physical project directory for literal, case-sensitive text. Returns paths, line numbers, excerpts, completeness and the session ID. Takes `download` |
+| `GET /api/v1/machines/{name}/file` | `machines:ssh` | Lines of a text file, numbered (`path`, `offset`, `limit`: 2000 lines by default). Takes `download` |
+| `PUT /api/v1/machines/{name}/file` | `machines:ssh` | Write a whole file, at most 1 MiB, making its directory if needed. Takes `upload` |
+| `PATCH /api/v1/machines/{name}/file` | `machines:ssh` | Replace an exact string, once or everywhere (`old_string`, `new_string`, `replace_all`); refused if the file changed since it was read. Takes `download` and `upload` |
+| `GET /api/v1/machines/{name}/files` | `machines:ssh` | The file manager: a directory (`path`, the account's home by default; `account`) over SFTP, directories first. Takes `upload` or `download` |
+| `POST /api/v1/machines/{name}/files` | `machines:ssh` | Make a directory, rename or remove (`op`: `mkdir`, `rename`, `remove`; `path`, `to`, `account`). Takes `upload`; recorded as a file transfer |
+| `GET /api/v1/machines/{name}/files/content` | `machines:ssh` | Download a file (`path`, `account`), streamed. Takes `download`; recorded as a file transfer |
+| `PUT /api/v1/machines/{name}/files/content` | `machines:ssh` | Upload a file: the body, at most 1 GiB, replaces `path`. Takes `upload`; recorded as a file transfer |
+| `GET /api/v1/machine-groups` | `status:read` or `machines:ssh` | The machine tree: each group's `id`, `name`, `parent`, `path` and how many machines sit in it |
+| `POST /api/v1/machine-groups` | `machines:write` | Add a group (`name`, `parent`, `note`), with access to all machines |
+| `PATCH /api/v1/machine-groups/{id}` | `machines:write` | Rename, move or note a group; a group never sits under itself |
+| `DELETE /api/v1/machine-groups/{id}` | `machines:write` | Remove a group with no groups under it; its machines leave it and rules stop selecting it |
+| `POST /api/v1/machine-groups/{id}/machines` | `machines:write` | Put machines in the group (`add`) and take others out (`remove`), each a change of that machine's settings |
+| `GET /api/v1/access-rules` | `status:read` | The access rules, with each one's `state` (`active`, `scheduled`, `expired`, `disabled`); a subject's own machine access is a rule of its own (`direct`) |
+| `POST /api/v1/access-rules` | `machines:write` | Add a rule: `name`, `subjects`, `machines` (`all`, `names`, `groups`, `labels`), `accounts`, `actions`, `valid_from`, `valid_until`. A person with access to all machines; naming a critical machine takes an owner |
+| `GET /api/v1/access-rules/{id}` | `status:read` | One rule |
+| `PATCH /api/v1/access-rules/{id}` | `machines:write` | Change a rule, or switch it on or off (`enabled`), with `if_version`; a subject's own rule gets `rule.direct`. What is open and no longer allowed closes |
+| `DELETE /api/v1/access-rules/{id}` | `machines:write` | Remove a rule; what it allowed that is open closes |
+| `GET /api/v1/access` | `status:read` or `machines:ssh` | What a subject reaches now (`subject=user:NAME`, `agent:NAME`, `token:NAME`; the caller without it), machine by machine with accounts, actions and rules. Another subject takes a person with `machines:write` |
+| `GET /api/v1/command-rules` | `status:read` | The command rules, in the order they are applied |
+| `POST /api/v1/command-rules` | `machines:write` | Add a command rule: `name`, `pattern` (RE2), `action` (`block`, `alert`, `allow`), `priority`, `subjects`, `machines`, `message`. A person with access to all machines |
+| `GET /api/v1/command-rules/{id}` | `status:read` | One command rule |
+| `PATCH /api/v1/command-rules/{id}` | `machines:write` | Change a command rule, or switch it on or off |
+| `DELETE /api/v1/command-rules/{id}` | `machines:write` | Remove a command rule |
+| `POST /api/v1/command-rules/check` | `status:read` or `machines:ssh` | What the rules would do with a `command` on a `machine` by a `subject` (the caller by default) |
+| `GET /api/v1/sessions` | `status:read` or `machines:ssh` | Sessions on visible machines, newest first, with filters `state` (`live`, `ended`), `machine`, `actor`, `kind`, `risk`, `from`, `to`, and `before` for the next page (`limit`, 50 by default, at most 1000). Readers with `status:read` alone receive metadata |
+| `GET /api/v1/sessions/{id}` | `sessions:read` or `machines:ssh` | A session's transcript: a command's output, or an interactive shell's commands with their output, exit status and `offset` in the recording |
 | `GET /api/v1/sessions/{id}/recording` | `sessions:read` or `machines:ssh` | The recording, asciicast v3, to replay with asciinema |
+| `GET /api/v1/sessions/{id}/commands` | `sessions:read` or `machines:ssh` | The session's commands, each with where it starts in the recording, its exit status and risk |
+| `GET /api/v1/sessions/{id}/transfers` | `sessions:read` or `machines:ssh` | The session's file transfers |
+| `POST /api/v1/sessions/{id}/terminate` | `machines:write` or `machines:ssh` | End a live session now, with a `reason`: a person with `machines:write` who may see it, or the session's own principal. Its record, the audit log and the chat say who and why |
+| `GET /api/v1/sessions/{id}/live` | `sessions:read` or `machines:ssh` | Watch a live session over a WebSocket (same origin): a `header` message, the output so far, then each event (`o` output, `r` resize, `m` a command, `x` exit) and `end`. What is typed is not sent |
+| `GET /api/v1/commands` | `sessions:read` or `machines:ssh` | Command records across sessions, newest first: time, who, machine, account, command, exit status, risk (`high`, `blocked`). Filters `person` (with their agents), `actor`, `machine`, `kind`, `risk`, `q`, `from`, `to`; `limit` and `offset`, with `total` |
+| `GET /api/v1/file-transfers` | `sessions:read` or `machines:ssh` | Files moved to and from machines: SFTP operation by operation, scp and rsync copies and the file tools, with direction, path, size and result (`ok`, `failed`, `denied`). Filters as for commands, with `operation` and `result` |
+| `GET /api/v1/jobs` | `sessions:read` or `machines:ssh` | Jobs, newest first: the caller's own and those whose machines' sessions it may see |
+| `POST /api/v1/jobs` | `machines:ssh` | Run a `command` on several `machines` and the machines in `groups` (at most 100), ten at a time, each a recorded session checked as `run` is. Answers `202` at once |
+| `GET /api/v1/jobs/{id}` | `sessions:read` or `machines:ssh` | A job with each machine's state, exit code and output so far (the latest 64 KiB) |
+| `POST /api/v1/jobs/{id}/stop` | `machines:ssh` or `machines:write` | Stop a job: whoever started it, or a person with `machines:write` |
 
 Machine-restricted credentials see sessions from the current enrolments they are allowed to access. Beacon applies those restrictions before `limit`. A transcript or recording outside the caller's access returns the same `404 session.not_found` as an unknown session. The `page` field sends people to sign in to the console.
 
@@ -481,6 +516,19 @@ Each sends with a token of its own:
 | `machine.not_found` | 404 | No machine with this name |
 | `machine.version_not_found` | 404 | That machine settings revision is unavailable |
 | `machine.forbidden` | 403 | The caller may not reach this machine, or may not make this change to it |
+| `access.denied` | 403 | The access rules do not allow this account or this action on the machine; the message says what the caller may do there |
+| `command.blocked` | 403 | A command rule refuses the command; the message gives the rule's words and name |
+| `rule.not_found` | 404 | No access or command rule with this ID |
+| `rule.changed` | 409 | The rule changed since it was read; read it again |
+| `rule.direct` | 409 | The rule is a subject's own machine access; change it through the agent, the token or the person |
+| `group.not_found` | 404 | No machine group with this ID |
+| `subject.not_found` | 404 | No person, agent or token with this key |
+| `session.not_live` | 409 | The session is not open (any more) |
+| `session.terminate_forbidden` | 403 | Ending this session takes a person with `machines:write` who may see it, or its own principal |
+| `session.terminated` | 409 | A person ended the session the call ran in |
+| `job.not_found` | 404 | No job with this ID that the caller may see |
+| `records.unavailable` | 503 | The command records or file transfers cannot be read now |
+| `auth.forbidden` | 403 | The request is not same-origin, as a WebSocket must be |
 | `machine.unreachable` | 502 | Beacon could not connect to the machine |
 | `machine.disconnected` | 502 | The machine is behind NAT and its connector is not connected |
 | `machine.exists` | 409 | A machine with this name exists; replace it explicitly |

@@ -257,9 +257,13 @@ func TestMigrateMachineAccess(t *testing.T) {
 	if err := s.RefreshTokens(); err != nil {
 		t.Fatal(err)
 	}
+	unmoveAccessRules(t, s) // as a database from before access rules: they come after the access is explicit
 
 	moved, err := s.MigrateMachineAccess()
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MigrateAccessRules(); err != nil {
 		t.Fatal(err)
 	}
 	got := map[string]string{}
@@ -483,11 +487,14 @@ func TestOlderVersionsReachNoMachine(t *testing.T) {
 	}
 	_ = s.db.View(func(tx kv.Tx) error {
 		raw := tx.Get(bucketAccounts, []byte("bob"))
-		if strings.Contains(string(raw), `"machines"`) || !strings.Contains(string(raw), `"critical_machines":["ca"]`) {
-			t.Errorf("an account as stored: %s", raw)
+		if strings.Contains(string(raw), `"machines"`) || strings.Contains(string(raw), `"critical_machines"`) {
+			t.Errorf("an account as stored (its critical machines are its own rule's): %s", raw)
 		}
 		return nil
 	})
+	if a, _ := s.Account("bob"); !slices.Equal(a.CriticalMachines, []string{"ca"}) {
+		t.Errorf("an account read back: %v", a.CriticalMachines)
+	}
 
 	// and this version reads what it wrote as it was given
 	if p, _ := s.TokenPrincipal(tokenNamed(s, "wide")); !p.Reaches("box") || !p.Reaches("ca") {

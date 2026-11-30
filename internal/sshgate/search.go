@@ -59,7 +59,7 @@ type SearchResult struct {
 // SearchFiles searches a single authorised machine under its ordinary operating-system identity.
 // The directory selects the search, without granting broader access than other file tools.
 func (g *Gate) SearchFiles(ctx context.Context, who Actor, machine string, in SearchInput) (SearchResult, error) {
-	m, err := g.machineFor(who, machine)
+	m, err := g.admit(who, machine, "", store.ActionDownload)
 	if err != nil {
 		return SearchResult{}, err
 	}
@@ -80,11 +80,12 @@ func (g *Gate) SearchFiles(ctx context.Context, who Actor, machine string, in Se
 
 	command := script(searchBody, directory, in.Query, strconv.Itoa(limit), strconv.Itoa(searchMaxEntries),
 		strconv.Itoa(searchMaxDepth), strconv.Itoa(searchMaxBytes), strconv.Itoa(searchMaxPath), strconv.Itoa(searchMaxPreview))
-	t, timedOut, err := g.execute(ctx, who, m, "file", "search "+directory, command, nil, searchTimeout)
+	t, timedOut, err := g.execute(ctx, who, m, run{kind: "file", label: "search " + directory, command: command,
+		actions: []string{store.ActionDownload}, timeout: searchTimeout})
 	if err != nil {
 		return SearchResult{}, err
 	}
-	current, err := g.machineFor(who, machine)
+	current, err := g.admit(who, machine, m.User, store.ActionDownload)
 	if err != nil {
 		return SearchResult{}, err
 	}

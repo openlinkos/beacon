@@ -28,7 +28,7 @@ func TestSetupTrustsTheCAForOneAccount(t *testing.T) {
 		}
 		return string(b)
 	}
-	if got := run(TrustOneAccount("beacon", ">")); got != "Match User beacon\n  TrustedUserCAKeys /etc/ssh/beacon_ca.pub\nMatch all\n" {
+	if got := run(TrustAccounts([]string{"beacon"}, ">")); got != "Match User beacon\n  TrustedUserCAKeys /etc/ssh/beacon_ca.pub\nMatch all\n" {
 		t.Errorf("the drop-in: %q", got)
 	}
 

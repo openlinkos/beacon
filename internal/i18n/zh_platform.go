@@ -71,15 +71,11 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Nobody matches the search.": "没有符合搜索的人。",
 
 	// The browser terminal.
-	"SSH terminal on {machine}": "{machine} 上的 SSH 终端",
-	"Font size":                 "字号",
-	"Smaller text":              "缩小文字",
-	"Larger text":               "放大文字",
-	"Find":                      "查找",
-	"Find in the terminal":      "在终端中查找",
-	"Previous match":            "上一个匹配",
-	"Next match":                "下一个匹配",
-	"Updated":                   "更新于",
+	"Smaller text":         "缩小文字",
+	"Larger text":          "放大文字",
+	"Find":                 "查找",
+	"Find in the terminal": "在终端中查找",
+	"Updated":              "更新于",
 
 	// Two-factor sign-in at the console's sign-in.
 	"Code": "验证码",

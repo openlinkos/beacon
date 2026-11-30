@@ -75,11 +75,16 @@ type Gate struct {
 
 	mu   sync.Mutex
 	open map[uint64]tracked // what is open on the channel: agent connections, tool calls
-	seq  atomic.Uint64
-	adm  *admission // the SSH port's limits before sign-in, and the audit of refused connections
-	echo *echoer
+	// parts are the sessions and forwarded ports inside an agent's connection, each with what it does,
+	// so that a rule that stops allowing it closes it while the connection may go on.
+	parts map[uint64]tracked
+	seq   atomic.Uint64
+	adm   *admission // the SSH port's limits before sign-in, and the audit of refused connections
+	echo  *echoer
 
 	connectors *connectorSet // machines behind NAT connected out to the channel (connector.go)
+	live       liveSet       // the sessions open now, for watchers (live.go)
+	jobs       jobSet        // the jobs running now (jobs.go)
 
 	cfgMu    sync.RWMutex
 	leaderMu sync.Mutex
@@ -99,10 +104,10 @@ type Actor struct {
 // Errors the API and MCP turn into answers. They are wrapped with details.
 var (
 	ErrDisabled    = errors.New("the SSH channel is not configured")
-	ErrPaused      = errors.New("agents' access to machines is paused")
+	ErrPaused      = errors.New("access to machines is paused")
 	ErrStandby     = errors.New("this instance is the standby; tools run on the primary")
 	ErrNoMachine   = errors.New("no such machine")
-	ErrForbidden   = errors.New("this agent may not reach the machine")
+	ErrForbidden   = errors.New("you may not reach the machine")
 	ErrUnreachable = errors.New("the machine cannot be reached")
 	ErrExists      = errors.New("a machine with this name exists")
 	ErrBadInput    = errors.New("bad input")
@@ -114,6 +119,11 @@ var (
 	ErrNoMatch     = errors.New("old_string is not in the file")
 	ErrAmbiguous   = errors.New("old_string occurs more than once")
 	ErrNoSession   = errors.New("no such session")
+	// ErrDenied is work the access rules do not allow: an account or an action on a machine the
+	// principal reaches.
+	ErrDenied = errors.New("access rules do not allow this")
+	// ErrBlocked is a command a command rule refuses.
+	ErrBlocked = errors.New("a command rule refuses this command")
 
 	ErrEvidenceUnavailable = errors.New("cannot start an SSH session while its evidence cannot be stored")
 	ErrRecordingLimit      = errors.New("the session reached its recording limit and Beacon closed it")
@@ -144,7 +154,8 @@ func New(d Deps) (*Gate, error) {
 	if err != nil {
 		return nil, err
 	}
-	g := &Gate{d: d, key: k, open: map[uint64]tracked{}, adm: newAdmission(), connectors: &connectorSet{by: map[string]*connector{}}, leader: d.Leader}
+	g := &Gate{d: d, key: k, open: map[uint64]tracked{}, parts: map[uint64]tracked{}, adm: newAdmission(), connectors: &connectorSet{by: map[string]*connector{}}, leader: d.Leader,
+		live: liveSet{by: map[string]*liveSession{}}, jobs: jobSet{by: map[string]*runningJob{}}}
 	g.echo = &echoer{g: g, pending: map[string]*batch{}}
 	if m := d.Metrics; m != nil {
 		g.registerConnectorMetrics(m)
@@ -153,7 +164,7 @@ func New(d Deps) (*Gate, error) {
 			defer g.mu.Unlock()
 			return []metrics.Sample{{Value: float64(len(g.open))}}
 		})
-		m.Register("beacon_ssh_paused", "1 while agents' access to machines is paused", "gauge", func() []metrics.Sample {
+		m.Register("beacon_ssh_paused", "1 while access to machines is paused", "gauge", func() []metrics.Sample {
 			return []metrics.Sample{{Value: map[bool]float64{true: 1, false: 0}[g.Paused()]}}
 		})
 		m.Register("beacon_ssh_machines", "Machines the SSH channel reaches", "gauge", func() []metrics.Sample {
@@ -260,24 +271,40 @@ func newID(t time.Time) string {
 }
 
 // tracked is something open on the channel: how to close it, who has it open and on which machine.
-// Pinned is the machine as it was when the work began, which it must still be; nil for a connection
-// refused from the start, which only answers with its refusal.
+// Pinned is the machine as it was when the work began, which it must still be, its User the account
+// signed in as; nil for a connection refused from the start, which only answers with its refusal.
+// Actions are what the work does there, which the access rules must still allow (none: any of them, as
+// for a connection that opens its sessions later).
 type tracked struct {
 	close   func()
 	who     Actor
 	machine string
 	pinned  *store.Machine
+	actions []string
 }
 
 // track remembers how to close something who has open on machine, until the returned function is called.
-func (g *Gate) track(closer func(), who Actor, machine string, pinned *store.Machine) func() {
+func (g *Gate) track(closer func(), who Actor, machine string, pinned *store.Machine, actions ...string) func() {
 	id := g.seq.Add(1)
 	g.mu.Lock()
-	g.open[id] = tracked{close: closer, who: who, machine: machine, pinned: pinned}
+	g.open[id] = tracked{close: closer, who: who, machine: machine, pinned: pinned, actions: actions}
 	g.mu.Unlock()
 	return func() {
 		g.mu.Lock()
 		delete(g.open, id)
+		g.mu.Unlock()
+	}
+}
+
+// trackPart is track for a session or a forwarded port inside a connection that is tracked already.
+func (g *Gate) trackPart(closer func(), who Actor, pinned *store.Machine, actions ...string) func() {
+	id := g.seq.Add(1)
+	g.mu.Lock()
+	g.parts[id] = tracked{close: closer, who: who, machine: pinned.Name, pinned: pinned, actions: actions}
+	g.mu.Unlock()
+	return func() {
+		g.mu.Lock()
+		delete(g.parts, id)
 		g.mu.Unlock()
 	}
 }
@@ -297,12 +324,21 @@ func (g *Gate) Recheck() int {
 	for _, t := range g.open {
 		items = append(items, t)
 	}
+	parts := make([]tracked, 0, len(g.parts))
+	for _, t := range g.parts {
+		parts = append(parts, t)
+	}
 	g.mu.Unlock()
 	n := 0
 	for _, t := range items {
 		if !g.still(t) {
 			t.close()
 			n++
+		}
+	}
+	for _, t := range parts { // what the connection does, whether or not the connection may go on
+		if !g.still(t) {
+			t.close()
 		}
 	}
 	if n > 0 {
@@ -322,18 +358,19 @@ func (g *Gate) still(t tracked) bool {
 		return true
 	}
 	if t.pinned != nil {
-		return g.stillCheck(who, *t.pinned) == nil
+		return g.stillCheck(who, *t.pinned, t.actions...) == nil
 	}
 	p, ok := g.principal(who)
-	if !ok || !p.Reaches(t.machine) {
+	if !ok || !p.Has("machines:ssh") || t.machine != "" && !p.Reaches(t.machine) { // no machine: the menu, on no machine yet
 		return false
 	}
 	return who.Cred == "" || g.d.Store.CredentialLive(who.Cred, p)
 }
 
 // sameMachine reports whether cur is still the machine that was when work on it began: the same enrolment,
-// account, address, host key and connector key. A host key a connector machine's first connection pinned
-// since counts as the same: only that can fill an empty one within an enrolment.
+// account (both as admitted: User is the account signed in as, which admit checks is still listed),
+// address, host key and connector key. A host key a connector machine's first connection pinned since
+// counts as the same: only that can fill an empty one within an enrolment.
 func sameMachine(was, cur store.Machine) bool {
 	return cur.Registration() == was.Registration() && cur.User == was.User && cur.Address == was.Address &&
 		(cur.HostKey == was.HostKey || was.HostKey == "" && was.Connector()) &&
@@ -442,34 +479,91 @@ func (g *Gate) reachable(t store.Principal) []string {
 	return out
 }
 
-// machineFor checks that who may reach the machine now and returns it.
-func (g *Gate) machineFor(who Actor, name string) (store.Machine, error) {
+// machineFor checks that who may reach the machine now and returns it, with who as resolved now.
+func (g *Gate) machineFor(who Actor, name string) (store.Machine, store.Principal, error) {
 	if g == nil {
-		return store.Machine{}, ErrDisabled
+		return store.Machine{}, store.Principal{}, ErrDisabled
 	}
 	if g.Paused() {
-		return store.Machine{}, fmt.Errorf("%w since %s; a person resumes it with beacon ssh resume", ErrPaused,
+		return store.Machine{}, store.Principal{}, fmt.Errorf("%w since %s; a person resumes it with beacon ssh resume", ErrPaused,
 			g.PausedSince().Format(time.RFC3339))
 	}
 	t, ok := g.principal(who)
 	if !ok || !t.Has("machines:ssh") {
-		return store.Machine{}, fmt.Errorf("%w: access requires the machines:ssh scope", ErrForbidden)
+		return store.Machine{}, store.Principal{}, fmt.Errorf("%w: access requires the machines:ssh scope", ErrForbidden)
 	}
 	if who.Cred != "" && !g.d.Store.CredentialLive(who.Cred, t) {
-		return store.Machine{}, fmt.Errorf("%w: the SSH credential is no longer valid", ErrForbidden)
+		return store.Machine{}, store.Principal{}, fmt.Errorf("%w: the SSH credential is no longer valid", ErrForbidden)
 	}
 	m, found := g.d.Store.Machine(name)
-	if !found || !t.Reaches(name) {
+	if !found || !t.Reaches(name) || len(t.Grants(m)) == 0 {
 		list := strings.Join(g.reachable(t), ", ")
 		if list == "" {
 			list = "none"
 		}
 		if !found {
-			return store.Machine{}, fmt.Errorf("%w called %q; machines this agent reaches: %s", ErrNoMachine, name, list)
+			return store.Machine{}, store.Principal{}, fmt.Errorf("%w called %q; machines you reach: %s", ErrNoMachine, name, list)
 		}
-		return store.Machine{}, fmt.Errorf("%w %s; machines this agent reaches: %s", ErrForbidden, name, list)
+		return store.Machine{}, store.Principal{}, fmt.Errorf("%w %s; machines you reach: %s", ErrForbidden, name, list)
 	}
+	return m, t, nil
+}
+
+// admit checks that who may work on the machine now as account doing every one of actions, and returns
+// the machine with User the account to sign in as. No account is the machine's default account if the
+// rules allow the actions as it, or else the first of its accounts they do. No actions asks only that
+// some work is allowed as the account (a connection, which opens its sessions later).
+func (g *Gate) admit(who Actor, name, account string, actions ...string) (store.Machine, error) {
+	m, p, err := g.machineFor(who, name)
+	if err != nil {
+		return store.Machine{}, err
+	}
+	allowed := func(acc string) bool {
+		if len(actions) == 0 {
+			return p.AllowsAny(m, acc, store.Actions...)
+		}
+		for _, a := range actions {
+			if !p.Allows(m, acc, a) {
+				return false
+			}
+		}
+		return true
+	}
+	if account == "" {
+		account = m.User
+		if !allowed(account) {
+			for _, a := range m.AccountNames() {
+				if allowed(a) {
+					account = a
+					break
+				}
+			}
+		}
+	}
+	if !m.HasAccount(account) {
+		return store.Machine{}, fmt.Errorf("%w: %s has no account %q; its accounts are %s", ErrDenied, m.Name, account, strings.Join(m.AccountNames(), ", "))
+	}
+	if !allowed(account) {
+		what := "work"
+		if len(actions) > 0 {
+			what = strings.Join(actions, " and ")
+		}
+		return store.Machine{}, fmt.Errorf("%w: %s on %s as %s; you may: %s", ErrDenied, what, m.Name, account, grantWords(p.Grants(m)))
+	}
+	m.User = account
 	return m, nil
+}
+
+// grantWords says what a principal may do on a machine: deploy (shell, exec), beacon (download).
+func grantWords(grants []store.AccountGrant) string {
+	if len(grants) == 0 {
+		return "nothing"
+	}
+	parts := make([]string, 0, len(grants))
+	for _, gr := range grants {
+		parts = append(parts, gr.Account+" ("+strings.Join(gr.Actions, ", ")+")")
+	}
+	return strings.Join(parts, ", ")
 }
 
 // cert issues the certificate for one connection to a machine.
@@ -574,6 +668,7 @@ func (g *Gate) Serve(ctx context.Context, ln net.Listener) error {
 		ServerVersion: "SSH-2.0-Beacon",
 	}
 	cfg.AddHostKey(g.d.HostKey)
+	g.InterruptJobs() // this instance holds the channel now: what ran before it did, on any instance, ran no further
 	context.AfterFunc(ctx, func() {
 		_ = ln.Close()
 		if n := g.closeAll(); n > 0 {
@@ -621,11 +716,22 @@ func (g *Gate) serveConn(ctx context.Context, nc net.Conn, cfg *ssh.ServerConfig
 		_ = nc.SetDeadline(start.Add(signIn))
 		return ""
 	}
+	refusedAs := "" // the SSH user a key was refused for, for the sign-in log when none is accepted
+	conf.AuthLogCallback = func(cm ssh.ConnMetadata, method string, err error) {
+		if method == "publickey" && err != nil {
+			refusedAs = cm.User()
+		}
+	}
 	sc, chans, reqs, err := ssh.NewServerConn(rc, &conf)
 	release()
 	if err != nil {
 		if failedHandshake(rc, err) {
 			g.fail(addr)
+		}
+		var auth *ssh.ServerAuthError
+		if refusedAs != "" && errors.As(err, &auth) {
+			g.signedIn(store.SignIn{Username: refusedAs, Method: "public_key", Result: store.SignInRefused,
+				Address: remoteIP(nc), Detail: "no key Beacon knows"})
 		}
 		return
 	}
@@ -636,19 +742,26 @@ func (g *Gate) serveConn(ctx context.Context, nc net.Conn, cfg *ssh.ServerConfig
 		return
 	}
 	who := Actor{Name: sc.Permissions.Extensions["name"], Via: "ssh", Key: sc.Permissions.Extensions["principal"], Cred: sc.Permissions.Extensions["cred"]}
-	m, merr := g.machineFor(who, sc.User())
+	if g.menuTarget(who, sc.User()) {
+		g.signedIn(sshSignIn(sc, remoteIP(nc), "menu", nil))
+		g.serveMenu(ctx, sc, chans, reqs, who)
+		return
+	}
+	account, machine := splitTarget(sc.User())
+	m, merr := g.admit(who, machine, account)
 	var pinned *store.Machine
 	if merr == nil {
 		pinned = &m
 	}
-	untrack := g.track(func() { _ = sc.Close() }, who, sc.User(), pinned)
+	untrack := g.track(func() { _ = sc.Close() }, who, machine, pinned)
 	defer untrack()
 	if merr == nil { // again, now that a pause or a revocation closes it: either may have come in between
 		merr = g.stillCheck(who, m)
 	}
 	if merr != nil {
-		g.refuseAudit(who, sc.User(), merr)
+		g.refuseAudit(who, machine, merr)
 	}
+	g.signedIn(sshSignIn(sc, remoteIP(nc), sc.User(), merr))
 
 	go func() {
 		for r := range reqs { // global requests: keepalives yes, remote forwarding never for agents (a token's key registers no forward)
@@ -662,7 +775,7 @@ func (g *Gate) serveConn(ctx context.Context, nc net.Conn, cfg *ssh.ServerConfig
 	for ch := range chans {
 		if merr == nil { // each channel may still use the machine as it was when the connection opened
 			if merr = g.stillCheck(who, m); merr != nil {
-				g.refuseAudit(who, sc.User(), merr)
+				g.refuseAudit(who, machine, merr)
 			}
 		}
 		if merr != nil {
@@ -713,6 +826,15 @@ func refuseSessionRequest(ch ssh.Channel, r *ssh.Request, why error) {
 	_, _ = ch.Stderr().Write([]byte("beacon: " + why.Error() + "\n"))
 	_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{1}))
 	_ = ch.Close()
+}
+
+// splitTarget reads the user name an SSH client gives: MACHINE, or ACCOUNT@MACHINE to sign in to the
+// machine as one of its accounts (ssh -l deploy@edge-1, or ssh deploy@edge-1@beacon.example.com).
+func splitTarget(user string) (account, machine string) {
+	if i := strings.LastIndexByte(user, '@'); i >= 0 {
+		return user[:i], user[i+1:]
+	}
+	return "", user
 }
 
 // conn is one agent connection to one machine, which may carry several channels. The connection to

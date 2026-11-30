@@ -63,23 +63,8 @@ func (s *Server) registerWorkspaceAPI(at func(method, path string, h http.Handle
 	at("POST", root+"/maintenance", s.workspace("maintenance:write", (*Server).workspaceCreateMaintenance))
 	at("DELETE", root+"/maintenance/{id}", s.workspace("maintenance:write", (*Server).workspaceEndMaintenance))
 
-	// Machines, Browser SSH Terminal, Sessions & SSH Keys
-	at("GET", root+"/machines", s.workspace("status:read|machines:ssh", (*Server).workspaceMachines))
-	at("POST", root+"/machines", s.workspace("machines:write", (*Server).workspaceAddMachine))
-	at("GET", root+"/machines/{name}", s.workspace("status:read|machines:ssh", (*Server).workspaceMachineDetail))
-	at("PATCH", root+"/machines/{name}", s.workspace("machines:write", (*Server).workspaceUpdateMachine))
-	at("POST", root+"/machines/{name}/replace-key", s.workspace("machines:write", (*Server).workspaceReplaceMachineKey))
-	at("PUT", root+"/machines/{name}/connector", s.workspace("machines:write", (*Server).workspaceSetMachineConnector))
-	at("POST", root+"/machines/{name}/check", s.workspace("machines:ssh", (*Server).workspaceCheckMachineSSH))
-	at("POST", root+"/machines/{name}/restore", s.workspace("machines:write", (*Server).workspaceRestoreMachine))
-	at("DELETE", root+"/machines/{name}", s.workspace("machines:write", (*Server).workspaceRemoveMachine))
+	// The browser terminal (its WebSocket); machines, sessions and SSH keys are the REST API's
 	at("GET", root+"/machines/{name}/terminal", s.workspaceTerminal)
-	at("POST", root+"/ssh/pause", s.workspace("machines:write", s.workspaceSSHPause(true)))
-	at("POST", root+"/ssh/resume", s.workspace("machines:write", s.workspaceSSHPause(false)))
-	at("GET", root+"/sessions", s.workspace("status:read|machines:ssh", (*Server).workspaceSessions))
-	at("GET", root+"/sessions/{id}", s.workspace("sessions:read|machines:ssh", (*Server).workspaceSessionDetail))
-	at("POST", root+"/sessions/{id}/share-links", s.workspace(bridge.ShareScope, s.workspaceShareLinkCreate("session")))
-	at("DELETE", root+"/sessions/{id}/share-links", s.workspace(bridge.ShareScope, s.workspaceShareLinkRevoke("session")))
 
 	// People, agents, tokens and one's own account
 	at("POST", root+"/enrolments", s.workspace("machines:write", (*Server).workspaceEnrollNode))
