@@ -70,7 +70,7 @@ components:
             machine.changed, machine.version_not_found,
             file.not_found, file.not_regular, file.binary, file.too_large, file.changed, edit.no_match, edit.ambiguous,
             session.not_found, session.recording_unavailable,
-            config.not_found, config.invalid, config.conflict, monitor.not_found, monitor.unavailable, monitor.not_probed, status.not_found, maintenance.not_found, maintenance.ended,
+            config.not_found, config.invalid, config.conflict, monitor.not_found, monitor.unavailable, monitor.not_probed, channel.not_found, channel.exists, status.not_found, maintenance.not_found, maintenance.ended,
             token.too_soon, token.not_renewable, token.not_found, token.not_revocable, token.forbidden, machine.disconnected,
             probe.busy, probe.not_found, probe.unavailable, probe.not_recorded, user.not_found, user.last_owner, group.not_found, group.exists, group.member_unknown, group.not_member, link.not_found, key.not_found, key.exists,
             agent.not_found, agent.exists,
@@ -1171,6 +1171,37 @@ components:
           properties:
             secret: {type: string}
             token: {type: object}
+    NotificationChannel:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        type: {type: string, enum: [webhook, slack, discord, telegram, teams, email, feishu, dingtalk, wecom, pushover, bark, ntfy, gotify, matrix]}
+        settings: {type: object, additionalProperties: {type: string}}
+        secrets_set: {type: array, items: {type: string}, description: The secret fields that are set}
+        default: {type: boolean}
+        disabled: {type: boolean}
+        replaces_setting: {type: string, description: "The older setting (notification_webhook, slack) this channel was made from"}
+        quiet: {type: boolean, description: "A channel made from an older setting stays quiet while that setting is in force"}
+        monitors: {type: integer, description: Monitors that name it}
+        pending: {type: integer, description: Notices waiting to be delivered}
+        last_error: {type: string}
+        created: {type: string, format: date-time}
+        updated: {type: string, format: date-time}
+        by: {type: string}
+    NotificationChannelInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        id: {type: string, description: "Made from the name when left out on create"}
+        name: {type: string}
+        type: {type: string}
+        settings: {type: object, additionalProperties: {type: string}}
+        secrets: {type: object, additionalProperties: {type: string}, description: "Secret fields to set; written, never read back"}
+        default: {type: boolean}
+        disabled: {type: boolean}
+        apply_to_all: {type: boolean, description: Add it to every monitor}
     Tag:
       type: object
       properties:
@@ -4115,6 +4146,98 @@ paths:
       parameters: [{$ref: "#/components/parameters/Name"}, {$ref: "#/components/parameters/Note"}]
       responses:
         "200": {$ref: "#/components/responses/ConfigChange"}
+        default: {$ref: "#/components/responses/Error"}
+  /notification-channels:
+    get:
+      tags: [Monitoring]
+      summary: Notification channels, with the providers and their fields
+      description: "Scope: status:read or config:write. A channel lists which of its secrets are set (secrets_set), never their values."
+      responses:
+        "200":
+          description: The channels
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  channels: {type: array, items: {$ref: "#/components/schemas/NotificationChannel"}}
+                  types: {type: array, items: {type: string}}
+                  providers:
+                    type: object
+                    description: "Each type's fields: name, secret, required, kind (url, email, number, choice), choices, default"
+                    additionalProperties: {type: array, items: {type: object}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Monitoring]
+      summary: Add a notification channel
+      description: "Scope: config:write, by a person or a standalone credential (not a delegated agent). apply_to_all adds it to every monitor; default gives it to new monitors and to alerts of no monitor."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NotificationChannelInput"}
+      responses:
+        "201":
+          description: The channel
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NotificationChannel"}
+        default: {$ref: "#/components/responses/Error"}
+  /notification-channels/{id}:
+    get:
+      tags: [Monitoring]
+      summary: One notification channel
+      description: "Scope: status:read or config:write"
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200":
+          description: The channel
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NotificationChannel"}
+        default: {$ref: "#/components/responses/Error"}
+    put:
+      tags: [Monitoring]
+      summary: Change a notification channel
+      description: "Scope: config:write, by a person or a standalone credential. Secrets left out keep their values; one given as an empty string is cleared. Its type cannot change."
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NotificationChannelInput"}
+      responses:
+        "200":
+          description: The channel
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NotificationChannel"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Monitoring]
+      summary: Remove a notification channel, and what waits for it
+      description: "Scope: config:write, by a person or a standalone credential"
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "204": {description: Removed}
+        default: {$ref: "#/components/responses/Error"}
+  /notification-channels/{id}/test:
+    post:
+      tags: [Monitoring]
+      summary: Send a test message through a channel now
+      description: "Scope: config:write, by a person or a standalone credential. The error names the provider's answer (such as telegram: HTTP 401), never an address or a secret."
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200":
+          description: How it went
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  error: {type: string}
+                  duration_ms: {type: integer}
         default: {$ref: "#/components/responses/Error"}
   /probe-now:
     post:

@@ -1,11 +1,16 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"slices"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/channels"
+	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/configdb"
+	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/router"
 	"github.com/openlinkos/beacon/internal/store"
@@ -36,6 +41,35 @@ func newEvaluator(cdb *configdb.Service, st *store.Store, rt *router.Router, log
 		Store:       st,
 		Log:         log,
 	})
+}
+
+// newChannels opens the notification channels and has the bridge tell them of every firing and
+// recovery. The older webhook and Slack settings count as in force while they are set.
+func newChannels(st *store.Store, br *bridge.Bridge, key []byte, cdb *configdb.Service, mgr *config.Manager, log *slog.Logger) (*channels.Service, error) {
+	ch, err := channels.New(channels.Deps{Store: st, Bridge: br, Key: key, Monitors: cdb.Monitors, Log: log,
+		Lang: func() i18n.Lang { c, _ := mgr.Current(); return language(c) },
+		Apply: func(ctx context.Context, who channels.Actor, id string) error {
+			_, err := cdb.AddChannel(ctx, configdb.Actor{Name: who.Name, Via: who.Via}, id)
+			return err
+		},
+		Twins: func() map[string]bool {
+			c, _ := mgr.Current()
+			return map[string]bool{channels.TwinWebhook: c.Secrets.NotificationWebhookURL != "", channels.TwinSlack: c.Secrets.SlackWebhookURL != ""}
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	br.OnTransition(ch.Notify)
+	return ch, nil
+}
+
+// runChannels makes channels of the older settings once, then delivers until the lead is lost.
+func runChannels(ctx context.Context, ch *channels.Service, mgr *config.Manager) {
+	c, _ := mgr.Current()
+	ch.MigrateSettings(ctx, channels.Older{WebhookURL: c.Secrets.NotificationWebhookURL, WebhookSecret: c.Secrets.NotificationWebhookSecret,
+		SlackURL: c.Secrets.SlackWebhookURL})
+	ch.Run(ctx)
 }
 
 // inMaintenance reports whether a person's maintenance window covers the monitor at a time. An agent's

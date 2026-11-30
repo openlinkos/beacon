@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/channels"
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/monitors"
@@ -45,6 +46,7 @@ type Server struct {
 	Vault           *vault.Service
 	VaultConfigured bool              // configured but temporarily unavailable when Vault is nil
 	Monitors        *monitors.Service // the monitors (monitors.go); nil: none
+	Channels        *channels.Service // the notification channels (channels.go); nil: none
 	Console         Console           // the console's signed-in sessions (session.go); nil: bearer credentials only
 }
 
@@ -57,6 +59,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerCapabilities(mux)
 	s.registerConfig(mux)
 	s.registerMonitors(mux)
+	s.registerChannels(mux)
 	s.registerSettings(mux)
 	s.registerVault(mux)
 	mux.Handle("GET /api/v1/bridge", s.with("status:read", s.bridgeSummary))

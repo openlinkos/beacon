@@ -69,6 +69,25 @@ func (s *Service) SaveMonitor(ctx context.Context, who Actor, m monitor.Monitor,
 	return saved, ch, nil
 }
 
+// AddChannel adds a notification channel to every monitor that does not name it yet, as one change.
+func (s *Service) AddChannel(ctx context.Context, who Actor, channel string) (store.ConfigChange, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur := s.state.Load()
+	next := maps.Clone(cur.entries)
+	for _, m := range cur.Monitors {
+		if slices.Contains(m.Channels, channel) || m.Type == monitor.TypeGroup {
+			continue
+		}
+		m.Channels = append(slices.Clone(m.Channels), channel)
+		raw, _ := json.Marshal(m)
+		if err := set(next, KindMonitor, m.ID, raw); err != nil {
+			return store.ConfigChange{}, err
+		}
+	}
+	return s.commitChecked(ctx, who, "put", "notification channel "+channel+" for every monitor", 0, next, false, 0, nil)
+}
+
 // SetPaused pauses or resumes monitors as one change.
 func (s *Service) SetPaused(ctx context.Context, who Actor, ids []string, paused bool, note string) (store.ConfigChange, error) {
 	s.mu.Lock()

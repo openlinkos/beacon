@@ -1,0 +1,120 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/channels"
+	"github.com/openlinkos/beacon/internal/store"
+)
+
+// The notification channels' routes: list them with the providers and their fields, add, read, change
+// and remove one, and send a test through it. Their secrets are written, never read back: a channel says
+// which of its secrets are set. Changing channels takes config:write and a person or a standalone
+// credential, not a delegated agent, as a channel sends alerts out of Beacon.
+
+var channelRoutes = []string{
+	"GET /api/v1/notification-channels", "POST /api/v1/notification-channels",
+	"GET /api/v1/notification-channels/{id}", "PUT /api/v1/notification-channels/{id}", "DELETE /api/v1/notification-channels/{id}",
+	"POST /api/v1/notification-channels/{id}/test",
+}
+
+func init() { Routes = append(Routes, channelRoutes...) }
+
+func (s *Server) registerChannels(mux *http.ServeMux) {
+	if s.Channels == nil {
+		return
+	}
+	mux.Handle("GET /api/v1/notification-channels", s.with(monitorRead, s.listChannels))
+	mux.Handle("POST /api/v1/notification-channels", s.withChannelActor(s.createChannel))
+	mux.Handle("GET /api/v1/notification-channels/{id}", s.with(monitorRead, s.getChannel))
+	mux.Handle("PUT /api/v1/notification-channels/{id}", s.withChannelActor(s.putChannel))
+	mux.Handle("DELETE /api/v1/notification-channels/{id}", s.withChannelActor(s.deleteChannel))
+	mux.Handle("POST /api/v1/notification-channels/{id}/test", s.withChannelActor(s.testChannel))
+}
+
+func (s *Server) withChannelActor(h func(w http.ResponseWriter, r *http.Request, who channels.Actor)) http.Handler {
+	return s.withPrincipal("config:write", func(w http.ResponseWriter, r *http.Request, p store.Principal) {
+		if p.Agent != "" {
+			writeError(w, http.StatusForbidden, "auth.scope", "notification channels are changed by a person or a standalone credential, not a delegated agent")
+			return
+		}
+		b := bridge.ActorOf(p, "api")
+		h(w, r, channels.Actor{Name: b.Name, Via: b.Via})
+	})
+}
+
+func (s *Server) channelError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, channels.ErrNotFound):
+		writeError(w, http.StatusNotFound, "channel.not_found", err.Error())
+	case errors.Is(err, channels.ErrExists):
+		writeError(w, http.StatusConflict, "channel.exists", err.Error())
+	case errors.Is(err, channels.ErrBadInput):
+		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+	default:
+		s.monitorError(w, err)
+	}
+}
+
+func (s *Server) listChannels(w http.ResponseWriter, _ *http.Request, _ bridge.Actor) {
+	writeJSON(w, http.StatusOK, map[string]any{"channels": s.Channels.List(), "providers": channels.Providers, "types": channels.Types})
+}
+
+func (s *Server) getChannel(w http.ResponseWriter, r *http.Request, _ bridge.Actor) {
+	v, err := s.Channels.Get(r.PathValue("id"))
+	if err != nil {
+		s.channelError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) createChannel(w http.ResponseWriter, r *http.Request, who channels.Actor) {
+	var in channels.Input
+	if !readJSON(w, r, &in) {
+		return
+	}
+	v, err := s.Channels.Save(r.Context(), who, in, false)
+	if err != nil {
+		s.channelError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, v)
+}
+
+func (s *Server) putChannel(w http.ResponseWriter, r *http.Request, who channels.Actor) {
+	var in channels.Input
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.ID != "" && in.ID != r.PathValue("id") {
+		writeError(w, http.StatusBadRequest, "bad_input", "the channel's id is the path's")
+		return
+	}
+	in.ID = r.PathValue("id")
+	v, err := s.Channels.Save(r.Context(), who, in, true)
+	if err != nil {
+		s.channelError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) deleteChannel(w http.ResponseWriter, r *http.Request, who channels.Actor) {
+	if err := s.Channels.Delete(r.Context(), who, r.PathValue("id")); err != nil {
+		s.channelError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) testChannel(w http.ResponseWriter, r *http.Request, who channels.Actor) {
+	res, err := s.Channels.Test(r.Context(), who, r.PathValue("id"))
+	if err != nil {
+		s.channelError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
