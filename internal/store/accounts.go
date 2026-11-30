@@ -291,9 +291,7 @@ func (s *Store) Account(username string) (Account, bool) {
 	var a Account
 	ok := false
 	_ = s.db.View(func(tx kv.Tx) error {
-		if v := tx.Get(bucketAccounts, []byte(username)); v != nil {
-			ok = json.Unmarshal(v, &a) == nil
-		}
+		a, ok = getAccount(tx, username)
 		return nil
 	})
 	return a, ok
@@ -310,13 +308,19 @@ func (s *Store) Accounts() []Account {
 			}
 			return true
 		})
+		for i := range out {
+			fillCritical(tx, &out[i])
+		}
 		return nil
 	})
 	sort.Slice(out, func(i, j int) bool { return out[i].Username < out[j].Username })
 	return out
 }
 
+// putAccount stores the account without the critical machines named on it, which its own rule holds
+// (access_rules.go): updateAccount changes that.
 func putAccount(tx kv.Tx, a Account) error {
+	a.CriticalMachines, a.CriticalUntil = nil, nil
 	v, err := json.Marshal(a)
 	if err != nil {
 		return err
@@ -327,7 +331,20 @@ func putAccount(tx kv.Tx, a Account) error {
 func getAccount(tx kv.Tx, username string) (Account, bool) {
 	var a Account
 	v := tx.Get(bucketAccounts, []byte(username))
-	return a, v != nil && json.Unmarshal(v, &a) == nil
+	if v == nil || json.Unmarshal(v, &a) != nil {
+		return a, false
+	}
+	fillCritical(tx, &a)
+	return a, true
+}
+
+// fillCritical reads the critical machines named on a person from their own rule.
+func fillCritical(tx kv.Tx, a *Account) {
+	if a.Username == "" {
+		return
+	}
+	named := directAccess(tx, "user:"+a.Username)
+	a.CriticalMachines, a.CriticalUntil = named.Machines, named.MachineUntil
 }
 
 // owners counts the enabled owners in tx, leaving out one username.
@@ -383,6 +400,11 @@ func (s *Store) updateAccount(username string, change func(*Account) error, reco
 		out = a
 		if err := putAccount(tx, a); err != nil {
 			return err
+		}
+		if !sameAccess(prev.CriticalAccess(), a.CriticalAccess()) {
+			if err := putDirectAccess(tx, "user:"+username, a.CriticalAccess(), s.now().UTC()); err != nil {
+				return err
+			}
 		}
 		if record != nil {
 			return s.appendRecords(raw, record(prev, a))
@@ -569,7 +591,8 @@ func linkMakerMay(tx kv.Tx, l AccountLink, now time.Time) error {
 		if name == "" || !decodeKey(tx, bucketTokens, []byte(name), &t) || t.Agent != "" || !now.Before(t.Expires) {
 			return ErrLinkWithdrawn
 		}
-		scopes, access = t.Scopes, t.Live(now)
+		machines, facts := machineFacts(tx)
+		scopes, access = t.Scopes, layerFor(tx, "token:"+name, now).coarse(machines, facts, now)
 	default:
 		return ErrLinkWithdrawn
 	}

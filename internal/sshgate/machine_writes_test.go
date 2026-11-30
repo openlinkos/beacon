@@ -109,7 +109,7 @@ func TestMachineWritesNeedAllMachines(t *testing.T) {
 	refused("removing a machine", e.g.Remove(ctx, boxed, "box"))
 	_, err = e.g.SetConnector(ctx, boxed, "box", authorized(signer(t)))
 	refused("setting a connector", err)
-	if after, _ := e.st.Machine("box"); after != before {
+	if after, _ := e.st.Machine("box"); !store.MachineEqual(after, before) {
 		t.Fatalf("a refused change changed the machine: %+v", after)
 	}
 	if _, ok := e.st.Machine("new"); ok {

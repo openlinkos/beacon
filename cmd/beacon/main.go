@@ -170,11 +170,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return 2
 }
 
-// migrateMachineAccess makes legacy implicit machine access explicit once and logs each change.
+// migrateMachineAccess makes legacy implicit machine access explicit once, then moves machine access
+// onto access rules once, and logs each change.
 func migrateMachineAccess(st *store.Store, log *slog.Logger) error {
 	moved, err := st.MigrateMachineAccess()
 	for _, c := range moved {
 		log.Warn("machine access made explicit; review whether it should keep reaching these machines", "kind", c.Kind, "name", c.Name, "access", c.Access.String())
+	}
+	if err != nil {
+		return err
+	}
+	rules, err := st.MigrateAccessRules()
+	for _, r := range rules {
+		log.Info("machine access moved onto an access rule", "rule", r.ID, "summary", store.RuleSummary(r))
 	}
 	return err
 }

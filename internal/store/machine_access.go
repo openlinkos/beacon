@@ -585,8 +585,9 @@ func (s *Store) MigrateMachineAccess() ([]MachineAccessChange, error) {
 	return out, nil
 }
 
-// TidyMachineAccess forgets the named machines whose access ended at now or before, on every token,
-// agent, OAuth grant and account, and records each change in the audit log in the same transaction.
+// TidyMachineAccess forgets the named machines whose access ended at now or before, on every access rule
+// (a token's, an agent's and a person's own among them) and OAuth grant, and records each change in the
+// audit log in the same transaction.
 // Their access ended when the time came, whether or not this has run; this keeps what is shown and
 // stored in step.
 func (s *Store) TidyMachineAccess(now time.Time) ([]MachineAccessChange, error) {
@@ -615,36 +616,52 @@ func (s *Store) TidyMachineAccess(now time.Time) ([]MachineAccessChange, error) 
 				Object: kind + ":" + name, Detail: "access ended to " + strings.Join(ended, ", ") + "; now " + a.String()})
 			return true
 		}
-		tx.Range(bucketTokens, kv.Range{}, func(k, v []byte) bool {
-			t := new(Token)
-			if json.Unmarshal(v, t) != nil || t.Agent != "" {
-				return true
+		var gone [][]byte // subjects' own rules left with no machine
+		for _, r := range accessRules(tx) {
+			var ended []string
+			for m, u := range r.MachineUntil {
+				if !now.Before(u) {
+					ended = append(ended, m)
+				}
 			}
-			return tidy(bucketTokens, k, "token", t.Name, &t.MachineAccess, t)
-		})
-		tx.Range(bucketAgents, kv.Range{}, func(k, v []byte) bool {
-			a := new(Agent)
-			if json.Unmarshal(v, a) != nil {
-				return true
+			if len(ended) == 0 {
+				continue
 			}
-			return tidy(bucketAgents, k, "agent", a.Name, &a.MachineAccess, a)
-		})
+			slices.Sort(ended)
+			r.Machines.Names = slices.DeleteFunc(r.Machines.Names, func(m string) bool { return slices.Contains(ended, m) })
+			for _, m := range ended {
+				delete(r.MachineUntil, m)
+			}
+			kind, name := ruleOwner(r)
+			access := ruleAccess(r)
+			switch {
+			case r.Direct() && access.None():
+				gone = append(gone, []byte(r.ID))
+			case r.Machines.Empty():
+				r.Disabled = true // a rule left selecting nothing stays, switched off, for people to see
+				puts = append(puts, put{bucketAccessRules, []byte(r.ID), r})
+			default:
+				puts = append(puts, put{bucketAccessRules, []byte(r.ID), r})
+			}
+			out = append(out, MachineAccessChange{Kind: kind, Name: name, Access: access, Ended: ended})
+			detail := "access ended to " + strings.Join(ended, ", ")
+			if r.Direct() {
+				detail += "; now " + access.String()
+			}
+			entries = append(entries, &events.Event{Time: now.UTC(), Actor: "beacon", Via: "ssh", Action: "machine_access_end",
+				Object: kind + ":" + name, Detail: detail})
+		}
+		for _, k := range gone {
+			if err := tx.Delete(bucketAccessRules, k); err != nil {
+				return err
+			}
+		}
 		tx.Range(bucketGrants, kv.Range{}, func(k, v []byte) bool {
 			g := new(Grant)
 			if json.Unmarshal(v, g) != nil {
 				return true
 			}
 			return tidy(bucketGrants, k, "grant", g.ID, &g.MachineAccess, g)
-		})
-		tx.Range(bucketAccounts, kv.Range{}, func(k, v []byte) bool {
-			a := new(Account)
-			if json.Unmarshal(v, a) != nil {
-				return true
-			}
-			named := a.CriticalAccess()
-			ok := tidy(bucketAccounts, k, "account", a.Username, &named, a)
-			a.CriticalMachines, a.CriticalUntil = named.Machines, named.MachineUntil
-			return ok
 		})
 		for _, p := range puts {
 			b, err := json.Marshal(p.v)
