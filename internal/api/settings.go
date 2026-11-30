@@ -50,7 +50,7 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request, p store.
 	if !readBody(w, r, &in, 256<<10) {
 		return
 	}
-	who := bridge.ActorOf(p, "api")
+	who := bridge.ActorOf(p, viaOf(r))
 	_, view, err := s.Settings.Update(r.Context(), who.Name, "api", in)
 	switch {
 	case err == nil:
@@ -76,8 +76,8 @@ func (s *Server) rotateRulesToken(w http.ResponseWriter, r *http.Request, p stor
 		writeError(w, http.StatusServiceUnavailable, "settings.unavailable", "system settings are unavailable on this instance")
 		return
 	}
-	who := bridge.ActorOf(p, "api")
-	tok, err := s.Settings.RotateRulesToken(r.Context(), who.Name, "api")
+	who := bridge.ActorOf(p, viaOf(r))
+	tok, err := s.Settings.RotateRulesToken(r.Context(), who.Name, who.Via)
 	switch {
 	case err == nil:
 		if s.Bridge != nil {
@@ -107,7 +107,7 @@ func (s *Server) enrollNode(w http.ResponseWriter, r *http.Request, p store.Prin
 	if !readJSON(w, r, &in) {
 		return
 	}
-	out, err := s.Bridge.EnrollNode(r.Context(), bridge.ActorOf(p, "api"), in.Kind, in.Subject, in.Rotate)
+	out, err := s.Bridge.EnrollNode(r.Context(), bridge.ActorOf(p, viaOf(r)), in.Kind, in.Subject, in.Rotate)
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusCreated, out)
