@@ -22,7 +22,7 @@ Someone used to one of them should miss nothing they use every day, and gets wha
 
 ## Monitoring and alerts
 
-- **Monitors of every common kind**: HTTP(s) with status codes, keywords and JSON queries, TCP ports, ping, DNS records, push (heartbeat) monitors, certificate and domain expiry, container registries and Git, and groups of monitors. Each has its own interval, retries, retry interval, reminders, tags, notification channels, pause and upside-down mode.
+- **Monitors of every common kind**: HTTP(s) with status codes, keywords and JSON queries, TCP ports, ping, DNS records, push (heartbeat) monitors, certificate and domain expiry, PostgreSQL, MySQL, MongoDB, Redis, MQTT, SMTP, gRPC health and Docker containers, container registries and Git, and groups of monitors. Each has its own interval, retries, retry interval, reminders, tags, notification channels, pause and upside-down mode.
 - **Checked from where your users are.** A probe of under 20 MB on any small machine checks from its location and says why a check failed: DNS, connection, TLS, timeout, status code, keyword. A monitor is down only when several locations agree, so one location's bad network wakes nobody.
 - **A console in Uptime Kuma's shape**: the monitor list with heartbeat bars and 24-hour uptime, and beside it the selected monitor's response, uptime over 24 hours, 30 days and a year, a response-time chart per location, each location's state and the events; one form for every type; clone, bulk pause and resume.
 - **Notification channels**: webhook (signed), Slack, Discord, Telegram, Microsoft Teams, email, Feishu, DingTalk, WeCom, Pushover, Bark, ntfy, Gotify and Matrix, each with a **Test** button and a queue that survives restarts; Feishu cards that can be acknowledged and silenced, and escalation to phones.
@@ -37,9 +37,9 @@ Someone used to one of them should miss nothing they use every day, and gets wha
 
 ## A password vault
 
-- **Items** of six kinds with custom fields, password history, favourites, folders and a trash; **TOTP codes** counting down; a **generator** for passwords and passphrases.
+- **Items** of six kinds with custom fields, attachments, password history, favourites, folders and a trash; **TOTP codes** counting down; a **generator** for passwords and passphrases; a **browser extension** that fills logins on the page you are on.
 - **Shared collections** for people and groups, with view, hidden-password, edit and manage permissions; agents get *use* or *read* grants, and use an API credential without seeing it.
-- **Send** links encrypted in the browser, **import** from Bitwarden, 1Password, the browsers and KeePass, **export** in Bitwarden's format, and **reports** of weak, reused, unsecured and old passwords.
+- **Send** links encrypted in the browser, **emergency access** for a trusted colleague after a waiting period, **import** from Bitwarden, 1Password, the browsers and KeePass, **export** in Bitwarden's format, and **reports** of weak, reused, unsecured and old passwords.
 
 ## For agents
 

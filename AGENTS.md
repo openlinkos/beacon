@@ -79,16 +79,15 @@ pnpm --dir docs build          # verify bilingual docs, reference parity and lin
 
 `v0.3.0-rc.53` is the last candidate before the rebuild; `main` holds the rebuild, released as the next candidate. Beacon is three products on one identity and one record, each held to the best open-source product in its field ([the goals](docs/about/goals.md)):
 
-- **Monitoring** (Uptime Kuma): monitors of every common type judged by Beacon from several locations, heartbeat bars, uptime and response-time history, fourteen kinds of notification channel with tests, status pages edited in place, maintenance schedules and badges.
+- **Monitoring** (Uptime Kuma): monitors of every common type (web, network, databases, brokers, mail, gRPC, Docker) judged by Beacon from several locations, heartbeat bars, uptime and response-time history, fourteen kinds of notification channel with tests, status pages edited in place, maintenance schedules and badges.
 - **The bastion** (JumpServer): machine groups, labels and accounts, access rules and command rules, the web terminal with tabs and a file manager, live sessions to watch and end, command records, file transfers, jobs and the SSH menu.
-- **The vault** (Vaultwarden): six item types, personal vaults and shared collections with permissions, TOTP, the generator, Send, import and export, reports; agents' use and read grants.
+- **The vault** (Vaultwarden): six item types with attachments, personal vaults and shared collections with permissions, TOTP, the generator, Send, emergency access, import and export, reports, and a browser extension that fills logins; agents' use and read grants.
 
 One REST API serves the console, scripts and agents; MCP has 28 tools named after what agents already do. People sign in with two-factor codes; every sign-in is logged. What remains, in order:
 
 1. **Real delivery and handover** (goals 1 and 4). Rehearse an outage end to end on the reference deployment with real chat and phone recipients, a failed agent run and a handover to the next shift's account.
-2. **Browser autofill for the vault** (goal 3). Bitwarden-compatible clients, or Beacon's own extension, so people fill logins from the vault.
-3. **More of the benchmarks.** Database and gRPC monitors and status-page custom domains (Uptime Kuma); RDP and database sessions, account password rotation (JumpServer); attachments and emergency access (Vaultwarden).
-4. **In-chat actions** where a channel supports them beyond Feishu (goal 10).
+2. **The extension and clients** (goal 3). Publish the browser extension to the stores and ship its build with releases; Bitwarden-compatible mobile and desktop clients are not planned.
+3. **In-chat actions** where a channel supports them beyond Feishu (goal 10).
 
 ## Git
 
