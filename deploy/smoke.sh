@@ -360,7 +360,7 @@ printf 'The release verified the enrolled SSH route and certificate through REST
 # Designate the response machine on the drill monitor: the probes' targets stay exactly as they were.
 probe_target_groups() {
   printf 'header = "Authorization: Bearer %s"\n' "$(cat "$work/edge-1.token")" |
-    curl -fsS --config - "$metrics_url/api/v1/targets?protocol=2" |
+    curl -fsS --config - "$metrics_url/api/v1/targets?protocol=3" |
     jq -Sc .
 }
 assignment_token=$(beacon token create monitor-assignment -scopes status:read,config:write,machines:write,machines:ssh -expires 1h)
