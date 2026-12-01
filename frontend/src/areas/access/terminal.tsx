@@ -19,6 +19,10 @@ let nextTab = 1
 
 const shellAccounts = (m?: Machine) => (m?.access ?? []).filter(a => a.actions.includes('shell')).map(a => a.account)
 
+// ended takes a session a person ended (session.terminated) as closed rather than failed: nothing went
+// wrong, and the banner still says who ended it.
+const ended = (e: TerminalEvent): TerminalEvent => (e.status === 'error' && e.error?.code === 'session.terminated' ? { ...e, status: 'closed' } : e)
+
 export function TerminalWorkspace() {
   const { t } = useI18n()
   const list = useResource<MachineList>('/machines', { interval: 60_000 })
@@ -125,7 +129,7 @@ export function TerminalWorkspace() {
             <button type="button" className="button btn-sm" onClick={() => setFiles(true)}><Icon name="folder" size="xs" /><span>{t('Files')}</span></button>
           </div>
         )}
-        {current?.event.status === 'error' && current.event.error && (
+        {(current?.event.status === 'error' || current?.event.status === 'closed') && current.event.error && (
           <div className="terminal-banner" role="alert">
             <Icon name="circle-alert" size="xs" />
             <span>{current.event.error.text}</span>
@@ -141,7 +145,7 @@ export function TerminalWorkspace() {
               <Terminal machine={x.machine} account={x.account} csrf={csrf()} fontSize={fontSize} connectKey={x.key}
                 label={t('SSH terminal on {name}', { name: x.machine })}
                 failedText={t('The browser terminal could not open a session on the machine')}
-                onEvent={e => update(x.id, { event: e })}
+                onEvent={e => update(x.id, { event: ended(e) })}
                 onHandle={h => { if (h) handles.current.set(x.id, h); else handles.current.delete(x.id) }} />
             </div>
           ))}
