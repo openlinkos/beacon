@@ -309,6 +309,7 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Remove the monitor {name}?":             "删除监控项 {name}？",
 	"Remove the status page {name}?":         "删除状态页 {name}？",
 	"Repeats":                                "重复",
+	"Next occurrence":                        "下一次",
 	"Repository":                             "仓库",
 	"resolved {when}":                        "{when} 恢复",
 	"Resolver":                               "DNS 服务器",

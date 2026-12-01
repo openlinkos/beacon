@@ -59,7 +59,7 @@ export function MaintenancePage() {
     },
     { key: 'strategy', header: t('Repeats'), value: m => m.schedule?.strategy ?? 'once', render: m => describe(t, m) },
     {
-      key: 'when', header: t('Next'), value: m => m.next_start ?? m.starts_at,
+      key: 'when', header: t('Next occurrence'), value: m => m.next_start ?? m.starts_at,
       render: m => m.next_start
         ? <span>{format.dateTime(m.next_start)} – {format.time(m.next_end)}</span>
         : <span>{format.dateTime(m.starts_at)} – {format.dateTime(m.ended ?? m.ends_at)}</span>,
@@ -212,7 +212,14 @@ function MaintenanceDrawer({ monitors, onClose, onSaved }: { monitors?: MonitorL
           </div>
         </Field>
         <Field label={t('Repeats')} htmlFor="mw-strategy">
-          <select id="mw-strategy" value={strategy} onChange={e => setStrategy(e.target.value)}>
+          <select id="mw-strategy" value={strategy} onChange={e => {
+            const next = e.target.value
+            setStrategy(next)
+            // One window needs its end; a recurring one runs for a year unless an end is given, so the
+            // one-time window's end (an hour from its start) is not kept as the end of every occurrence.
+            if (next === 'once' && !ends && starts) setEnds(localInput(new Date(new Date(starts).getTime() + 60 * 60 * 1000)))
+            else if (next !== 'once' && strategy === 'once') setEnds('')
+          }}>
             {Object.keys(strategyWords).map(s => <option key={s} value={s}>{t(strategyWords[s])}</option>)}
           </select>
         </Field>
