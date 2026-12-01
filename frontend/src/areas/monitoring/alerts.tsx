@@ -7,7 +7,7 @@ import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
-import { href, navigate, setQuery } from '../../lib/router'
+import { fullURL, href, navigate, setQuery } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, EmptyState, Field, Menu, Modal, Mono, PageHeader, SkeletonRows, Tag, copyText, toast, useConfirm } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
@@ -291,7 +291,7 @@ export function AlertPage({ id }: { id: string }) {
       label: t('Copy a share link'), icon: 'external-link', onSelect: () => void (async () => {
         try {
           const out = await api.post<{ url: string }>('/share-links/alert/' + encodeURIComponent(a.id))
-          await copyText(out.url, t('Share link copied'))
+          await copyText(fullURL(out.url), t('Share link copied'))
         } catch (err) { toast(errorText(err), 'danger') }
       })(),
     })
