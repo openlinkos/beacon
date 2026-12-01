@@ -92,21 +92,25 @@ func TestProtocolFiltersTargets(t *testing.T) {
 	set, err := targets.Build(map[string][]targets.Group{"all-monitors": {
 		{Targets: []string{"https://a.example/"}, Labels: map[string]string{"module": "monitor-a", "service": "a"}},
 		{Targets: []string{"b.example"}, Labels: map[string]string{"module": "monitor-b", "service": "b"}},
+		{Targets: []string{"db.example:5432"}, Labels: map[string]string{"module": "monitor-c", "service": "c"}},
 	}}, []string{"cdn-pre-us1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.deps.Targets = func() *targets.Set { return set }
-	e.deps.ModuleProtocol = func(name string) int { return map[string]int{"monitor-a": 1, "monitor-b": 2}[name] }
+	e.deps.ModuleProtocol = func(name string) int { return map[string]int{"monitor-a": 1, "monitor-b": 2, "monitor-c": 3}[name] }
 	e.deps.Modules = func(p int) []byte { return []byte("modules: {} # protocol " + string(rune('0'+p)) + "\n") }
 	e.h = Handler(e.deps)
 	old := e.do("GET", "/api/v1/targets", e.probe, "")
 	if !strings.Contains(old.Body.String(), "a.example") || strings.Contains(old.Body.String(), "b.example") {
 		t.Fatalf("an older probe: %s", old.Body)
 	}
-	now := e.do("GET", "/api/v1/targets?protocol=2", e.probe, "")
-	if !strings.Contains(now.Body.String(), "b.example") {
-		t.Fatalf("a probe of protocol 2: %s", now.Body)
+	two := e.do("GET", "/api/v1/targets?protocol=2", e.probe, "")
+	if !strings.Contains(two.Body.String(), "b.example") || strings.Contains(two.Body.String(), "db.example") {
+		t.Fatalf("a probe of protocol 2 skips the service monitors: %s", two.Body)
+	}
+	if now := e.do("GET", "/api/v1/targets?protocol=3", e.probe, ""); !strings.Contains(now.Body.String(), "db.example") {
+		t.Fatalf("a probe of protocol 3: %s", now.Body)
 	}
 	if m := e.do("GET", "/api/v1/modules?protocol=2", e.probe, ""); !strings.Contains(m.Body.String(), "protocol 2") {
 		t.Fatalf("modules: %s", m.Body)

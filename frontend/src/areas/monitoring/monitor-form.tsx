@@ -9,13 +9,14 @@ import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, navigate } from '../../lib/router'
 import { EmptyState, Field, PageHeader, SkeletonRows, Tag, copyText, toast } from '../../ui'
-import { monitorTypes, severities, severityWords, typeWords, useLocations } from './shared'
-import type { Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, TagView } from './shared'
+import { monitorTypes, servicePorts, serviceTypes, severities, severityWords, typeWords, useLocations } from './shared'
+import type { LoginSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, ServiceType, SQLSettings, TagView } from './shared'
 
 type Channel = { id: string; name: string; type: string; default: boolean; disabled: boolean }
 
 const typeIcons: Record<MonitorType, string> = {
-  http: 'globe', tcp: 'plug', ping: 'radio', dns: 'search', push: 'upload', registry: 'layers', git: 'git-commit', rdap: 'calendar-clock', group: 'group',
+  http: 'globe', tcp: 'plug', ping: 'radio', dns: 'search', push: 'upload', postgres: 'database', mysql: 'cylinder', mongodb: 'leaf',
+  redis: 'database-zap', mqtt: 'radio-tower', smtp: 'mail', registry: 'layers', git: 'git-commit', rdap: 'calendar-clock', group: 'group',
 }
 
 const targetHelp: Partial<Record<MonitorType, string>> = {
@@ -23,9 +24,34 @@ const targetHelp: Partial<Record<MonitorType, string>> = {
   tcp: 'example.com:443',
   ping: 'example.com',
   dns: 'example.com',
+  postgres: 'db.example.com',
+  mysql: 'db.example.com',
+  mongodb: 'mongo.example.com',
+  redis: 'cache.example.com',
+  mqtt: 'broker.example.com',
+  smtp: 'mail.example.com:587',
   registry: 'https://registry.example.com',
   git: 'https://git.example.com/team/repo.git',
   rdap: 'example.com',
+}
+
+function isService(type: MonitorType): type is ServiceType {
+  return (serviceTypes as MonitorType[]).includes(type)
+}
+
+// usesTLS says whether the monitor's check speaks TLS, and so has a certificate to warn of.
+function usesTLS(m: Monitor): boolean {
+  if (m.type === 'http' || m.type === 'tcp') return true
+  if (!isService(m.type)) return false
+  const s = m[m.type] as { tls?: boolean; starttls?: boolean } | undefined
+  return !!(s?.tls || s?.starttls)
+}
+
+// servicePort is the port a service monitor's probe uses when the target names none.
+function servicePort(m: Monitor): number | undefined {
+  if (!isService(m.type)) return undefined
+  const s = m[m.type] as { tls?: boolean } | undefined
+  return servicePorts[m.type][s?.tls ? 1 : 0]
 }
 
 const operators = ['==', '!=', '<', '<=', '>', '>=', 'contains']
@@ -151,7 +177,11 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
           )}
         </div>
         {m.type !== 'push' && m.type !== 'group' && (
-          <Field label={m.type === 'rdap' ? t('Domain') : m.type === 'tcp' ? t('Host and port') : m.type === 'ping' || m.type === 'dns' ? t('Host name') : t('URL')} htmlFor="mon-target">
+          <Field
+            label={m.type === 'rdap' ? t('Domain') : m.type === 'tcp' || isService(m.type) ? t('Host and port') : m.type === 'ping' || m.type === 'dns' ? t('Host name') : t('URL')}
+            htmlFor="mon-target"
+            help={isService(m.type) ? t('Port {port} when left out.', { port: servicePort(m) ?? '' }) : undefined}
+          >
             <input id="mon-target" required value={m.target ?? ''} placeholder={targetHelp[m.type]} spellCheck={false} onChange={e => set('target', e.target.value.trim())} />
           </Field>
         )}
@@ -220,6 +250,35 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
           </Field>
         </Section>
       )}
+      {(m.type === 'postgres' || m.type === 'mysql') && (
+        <SQLSection type={m.type} value={m[m.type]} onChange={v => set(m.type as 'postgres' | 'mysql', clean(v))} />
+      )}
+      {(m.type === 'redis' || m.type === 'mqtt') && (
+        <LoginSection type={m.type} value={m[m.type]} onChange={v => set(m.type as 'redis' | 'mqtt', clean(v))} />
+      )}
+      {m.type === 'mongodb' && (
+        <Section title={t(typeWords.mongodb)}>
+          <TLSChecks value={m.mongodb} onChange={v => set('mongodb', clean({ ...m.mongodb, ...v }))} />
+          <Check label={t('Up only while it is the writable primary')} checked={!!m.mongodb?.require_primary}
+            onChange={v => set('mongodb', clean({ ...m.mongodb, require_primary: v || undefined }))} />
+        </Section>
+      )}
+      {m.type === 'smtp' && (
+        <Section title={t(typeWords.smtp)}>
+          <Field label={t('Security')} htmlFor="mon-smtp-security">
+            <select id="mon-smtp-security" value={m.smtp?.starttls ? 'starttls' : m.smtp?.tls ? 'tls' : 'none'}
+              onChange={e => set('smtp', clean({ ...m.smtp, starttls: e.target.value === 'starttls' || undefined, tls: e.target.value === 'tls' || undefined }))}>
+              <option value="none">{t('None')}</option>
+              <option value="starttls">STARTTLS</option>
+              <option value="tls">{t('TLS from the start (port 465)')}</option>
+            </select>
+          </Field>
+          {(m.smtp?.tls || m.smtp?.starttls) && (
+            <Check label={t('Accept any certificate')} checked={!!m.smtp?.ignore_tls} onChange={v => set('smtp', clean({ ...m.smtp, ignore_tls: v || undefined }))} />
+          )}
+          <p className="muted-text">{t('The probe reads the greeting and says EHLO; it sends no mail and never signs in.')}</p>
+        </Section>
+      )}
 
       <Section title={t('How often')}>
         <div className="form-row">
@@ -270,7 +329,7 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
           <Field label={t('Remind every (checks)')} htmlFor="mon-resend" help={t('While it stays down; never when left empty.')}>
             <input id="mon-resend" type="number" min={0} max={1000} value={m.resend_interval ?? ''} onChange={e => set('resend_interval', num(e.target.value))} />
           </Field>
-          {(m.type === 'http' || m.type === 'tcp') && (
+          {usesTLS(m) && (
             <Field label={t('Certificate warning (days)')} htmlFor="mon-cert" help={t('Warn this many days before the certificate expires.')}>
               <input id="mon-cert" type="number" min={0} max={365} value={m.cert_expiry_days ?? ''} placeholder="14" onChange={e => set('cert_expiry_days', num(e.target.value))} />
             </Field>
@@ -395,6 +454,82 @@ function Credentials({ value, onChange }: { value?: { username?: string; passwor
   )
 }
 
+// TLSChecks are a service monitor's TLS switch and, with it, whether any certificate will do.
+function TLSChecks({ value, onChange }: { value?: { tls?: boolean; ignore_tls?: boolean }; onChange: (v: { tls?: boolean; ignore_tls?: boolean }) => void }) {
+  const { t } = useI18n()
+  return (
+    <>
+      <Check label={t('Over TLS')} checked={!!value?.tls} onChange={v => onChange({ tls: v || undefined, ignore_tls: v ? value?.ignore_tls : undefined })} />
+      {value?.tls && <Check label={t('Accept any certificate')} checked={!!value.ignore_tls} onChange={v => onChange({ ignore_tls: v || undefined })} />}
+    </>
+  )
+}
+
+function SecretFile({ id, value, onChange }: { id: string; value?: string; onChange: (v?: string) => void }) {
+  const { t } = useI18n()
+  return (
+    <Field label={t('Password file')} htmlFor={id} help={t('A file name in the probes’ secrets directory, never the password.')}>
+      <input id={id} value={value ?? ''} spellCheck={false} autoComplete="off" onChange={e => onChange(e.target.value.trim() || undefined)} />
+    </Field>
+  )
+}
+
+// SQLSection is a PostgreSQL or MySQL monitor's sign-in and query.
+function SQLSection({ type, value, onChange }: { type: 'postgres' | 'mysql'; value?: SQLSettings; onChange: (v: SQLSettings) => void }) {
+  const { t } = useI18n()
+  const v = value ?? {}
+  const patch = (p: Partial<SQLSettings>) => onChange({ ...v, ...p })
+  return (
+    <Section title={t(typeWords[type])}>
+      <TLSChecks value={v} onChange={patch} />
+      <div className="form-row">
+        <Field label={t('User')} htmlFor="mon-sql-user" help={t('Leave empty to check only that the server answers; with a user, the probe signs in and runs the query.')}>
+          <input id="mon-sql-user" value={v.username ?? ''} spellCheck={false} autoComplete="off" onChange={e => {
+            const username = e.target.value.trim() || undefined
+            onChange(username ? { ...v, username } : { tls: v.tls, ignore_tls: v.ignore_tls })
+          }} />
+        </Field>
+        {v.username && (
+          <Field label={t('Database name')} htmlFor="mon-sql-db">
+            <input id="mon-sql-db" value={v.database ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ database: e.target.value.trim() || undefined })} />
+          </Field>
+        )}
+        {v.username && <SecretFile id="mon-sql-pass" value={v.password_file} onChange={password_file => patch({ password_file })} />}
+      </div>
+      {v.username && (
+        <div className="form-row">
+          <Field label={t('Query to run')} htmlFor="mon-sql-query"
+            help={type === 'postgres' ? t('Run after signing in; SELECT 1 when left empty.') : t('Run after signing in; a ping when left empty.')}>
+            <input id="mon-sql-query" value={v.query ?? ''} placeholder="SELECT 1" spellCheck={false} onChange={e => patch({ query: e.target.value || undefined })} />
+          </Field>
+          <Field label={t('Expected first value')} htmlFor="mon-sql-expected" help={t('The first value of the first row; any answer passes when left empty.')}>
+            <input id="mon-sql-expected" value={v.expected ?? ''} spellCheck={false} onChange={e => patch({ expected: e.target.value || undefined })} />
+          </Field>
+        </div>
+      )}
+    </Section>
+  )
+}
+
+// LoginSection is a Redis or MQTT monitor's TLS and credentials.
+function LoginSection({ type, value, onChange }: { type: 'redis' | 'mqtt'; value?: LoginSettings; onChange: (v: LoginSettings) => void }) {
+  const { t } = useI18n()
+  const v = value ?? {}
+  const patch = (p: Partial<LoginSettings>) => onChange({ ...v, ...p })
+  return (
+    <Section title={t(typeWords[type])}>
+      <TLSChecks value={v} onChange={patch} />
+      <div className="form-row">
+        <Field label={t('User')} htmlFor="mon-login-user"
+          help={type === 'redis' ? t('An ACL user; the default user when left empty.') : t('Anonymous when left empty.')}>
+          <input id="mon-login-user" value={v.username ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ username: e.target.value.trim() || undefined })} />
+        </Field>
+        <SecretFile id="mon-login-pass" value={v.password_file} onChange={password_file => patch({ password_file })} />
+      </div>
+    </Section>
+  )
+}
+
 function TagEditor({ value, known, onChange }: { value: MonitorTag[]; known: TagView[]; onChange: (v: MonitorTag[]) => void }) {
   const { t } = useI18n()
   const [name, setName] = useState('')
@@ -491,7 +626,7 @@ function clean<T extends object>(o: T): T | undefined {
 // tidy sends what the type uses, without the empty parts.
 function tidy(m: Monitor): Monitor {
   const out: Monitor = { ...m }
-  for (const k of ['http', 'tcp', 'ping', 'dns', 'registry', 'git', 'rdap'] as const) {
+  for (const k of ['http', 'tcp', 'ping', 'dns', 'registry', 'git', 'rdap', ...serviceTypes] as const) {
     if (k !== m.type) delete out[k]
   }
   if (m.type === 'push' || m.type === 'group') delete out.target

@@ -2,17 +2,21 @@
 // and with the same metric names (probe_success, probe_duration_seconds, probe_http_status_code,
 // probe_ssl_earliest_cert_expiry), so that alert rules work with either. It adds what a status service
 // needs: every failure says why (probe_failure_info{reason}), and multi-step checks for a container
-// registry (token, then manifest), a Git repository over HTTP and a domain's expiry (RDAP).
+// registry (token, then manifest), a Git repository over HTTP, a domain's expiry (RDAP), and the
+// services people run beside their websites: Redis, PostgreSQL, MySQL, MongoDB, MQTT and SMTP, each
+// spoken with the standard library alone (services.go and a file per service).
 //
 // The module file is the Blackbox Exporter's format for the http, tcp and icmp probers (the subset this
 // package implements; anything else is an error rather than silently ignored), plus Beacon's dns,
-// registry, git and rdap probers and a few fields of its own (json_query, max_redirects).
+// registry, git, rdap and service probers and a few fields of its own (json_query, max_redirects).
 //
 // Monitors compile to modules (package monitor). A module that uses a prober or a field added after the
-// first probe protocol is of protocol 2 (Module.Protocol): the gateway hands it, and the targets that use
-// it, only to a probe that asks with ?protocol=2, so that an older probe, which refuses a module file
-// with fields it does not know, keeps checking everything else. A probe of this version reads each
-// module on its own (ParseModulesLenient) and skips one it cannot read.
+// first probe protocol is of a later protocol (Module.Protocol): 2 for ping, DNS and the HTTP and TCP
+// options, 3 for the service probers. The gateway hands it, and the targets that use it, only to a
+// probe that asks with that protocol or a later one (?protocol=3), so that an older probe, which
+// refuses a module file with fields it does not know or skips a module of a prober it does not know,
+// keeps checking everything else and reports no failure for what it cannot check. A probe of this
+// version reads each module on its own (ParseModulesLenient) and skips one it cannot read.
 package probe
 
 import (
@@ -29,14 +33,17 @@ import (
 )
 
 // Probers are the kinds of check.
-var Probers = []string{"http", "tcp", "icmp", "dns", "registry", "git", "rdap"}
+var Probers = []string{"http", "tcp", "icmp", "dns", "registry", "git", "rdap", "redis", "postgres", "mysql", "mongodb", "mqtt", "smtp"}
 
 // LegacyProbers are the probers of the first probe protocol, which every probe understands.
 var LegacyProbers = []string{"http", "tcp", "registry", "git", "rdap"}
 
+// ServiceProbers are the probers of the third probe protocol: services spoken in their own protocol.
+var ServiceProbers = []string{"redis", "postgres", "mysql", "mongodb", "mqtt", "smtp"}
+
 // Protocol is the newest probe protocol this package speaks: a probe asks the gateway for its modules
 // and targets with ?protocol=Protocol.
-const Protocol = 2
+const Protocol = 3
 
 // Modules are the named ways to probe a target.
 type Modules struct {
@@ -54,6 +61,14 @@ type Module struct {
 	Registry RegistryModule `yaml:"registry,omitempty"`
 	Git      GitModule      `yaml:"git,omitempty"`
 	RDAP     RDAPModule     `yaml:"rdap,omitempty"`
+
+	// Protocol 3: the service probers.
+	Redis    RedisModule   `yaml:"redis,omitempty"`
+	Postgres SQLModule     `yaml:"postgres,omitempty"`
+	MySQL    SQLModule     `yaml:"mysql,omitempty"`
+	MongoDB  MongoDBModule `yaml:"mongodb,omitempty"`
+	MQTT     MQTTModule    `yaml:"mqtt,omitempty"`
+	SMTP     SMTPModule    `yaml:"smtp,omitempty"`
 }
 
 // IPConfig chooses the address family: ip4 or ip6 (default ip6, as in the Blackbox Exporter), with or
@@ -174,6 +189,66 @@ type RDAPModule struct {
 	Server   string `yaml:"server,omitempty"` // default https://rdap.org, which redirects to the registry's server
 }
 
+// ServiceTLS is how a service prober uses TLS: with TLS it connects over TLS (PostgreSQL and MySQL ask
+// for it in their own protocol first, as their clients do) and fails when the server does not offer
+// it; TLSConfig can skip the certificate check. The certificate's expiry is a result, as for HTTPS.
+type ServiceTLS struct {
+	TLS       bool       `yaml:"tls,omitempty"`
+	TLSConfig *TLSConfig `yaml:"tls_config,omitempty"`
+}
+
+// RedisModule sends PING and wants PONG, first signing in with AUTH when PasswordFile is set (as
+// Username, an ACL user, when set). The target is host:port (6379 when left out).
+type RedisModule struct {
+	IPConfig     `yaml:",inline"`
+	ServiceTLS   `yaml:",inline"`
+	Username     string `yaml:"username,omitempty"`
+	PasswordFile string `yaml:"password_file,omitempty"`
+}
+
+// SQLModule is a PostgreSQL or MySQL check. Without Username the probe reads the server's greeting
+// only: a PostgreSQL server that asks the probe to authenticate, or a MySQL server's handshake, is up.
+// With Username it signs in (with the password from PasswordFile when the server asks for one) to
+// Database, runs Query (PostgreSQL: SELECT 1 when empty; MySQL pings when it is empty) and, with
+// Expect, wants the first value of the first row to be Expect. The target is host:port (5432 or 3306
+// when left out).
+type SQLModule struct {
+	IPConfig     `yaml:",inline"`
+	ServiceTLS   `yaml:",inline"`
+	Username     string `yaml:"username,omitempty"`
+	Database     string `yaml:"database,omitempty"`
+	PasswordFile string `yaml:"password_file,omitempty"`
+	Query        string `yaml:"query,omitempty"`
+	Expect       string `yaml:"expect,omitempty"`
+}
+
+// MongoDBModule sends the hello command, which needs no sign-in, and wants ok: 1; with RequirePrimary,
+// also a writable primary. The target is host:port (27017 when left out).
+type MongoDBModule struct {
+	IPConfig       `yaml:",inline"`
+	ServiceTLS     `yaml:",inline"`
+	RequirePrimary bool `yaml:"require_primary,omitempty"`
+}
+
+// MQTTModule connects with MQTT 3.1.1 (as Username, with the password from PasswordFile, when set) and
+// wants the broker to accept the connection. The target is host:port (1883, or 8883 over TLS, when
+// left out).
+type MQTTModule struct {
+	IPConfig     `yaml:",inline"`
+	ServiceTLS   `yaml:",inline"`
+	Username     string `yaml:"username,omitempty"`
+	PasswordFile string `yaml:"password_file,omitempty"`
+}
+
+// SMTPModule reads a mail server's greeting (220) and says EHLO; with StartTLS it then upgrades the
+// connection and says EHLO again; with TLS it speaks TLS from the start (port 465). The target is
+// host:port (25, or 465 with TLS, when left out).
+type SMTPModule struct {
+	IPConfig   `yaml:",inline"`
+	ServiceTLS `yaml:",inline"`
+	StartTLS   bool `yaml:"starttls,omitempty"`
+}
+
 // Duration is a time.Duration written as "20s" in YAML.
 type Duration time.Duration
 
@@ -194,10 +269,12 @@ func (d Duration) MarshalYAML() (any, error) { return time.Duration(d).String(),
 func (d Duration) IsZero() bool { return d == 0 }
 
 // Protocol is the probe protocol a probe needs to run the module: 1 for what every probe knows, 2 for a
-// prober or a field added since.
+// prober or a field added with ping and DNS, 3 for a service prober.
 func (m *Module) Protocol() int {
 	h := m.HTTP
 	switch {
+	case slices.Contains(ServiceProbers, m.Prober):
+		return 3
 	case !slices.Contains(LegacyProbers, m.Prober),
 		h.Body != "", len(h.FailIfBodyMatchesRegexp) > 0, h.BasicAuth != nil, h.BearerTokenFile != "",
 		h.TLSConfig != nil, h.MaxRedirects != 0, h.JSONQuery != nil,
@@ -281,7 +358,8 @@ func (m *Module) check() error {
 	if m.Timeout == 0 {
 		m.Timeout = Duration(10 * time.Second)
 	}
-	for _, ip := range []IPConfig{m.HTTP.IPConfig, m.TCP.IPConfig, m.ICMP.IPConfig, m.Registry.IPConfig, m.Git.IPConfig, m.RDAP.IPConfig} {
+	for _, ip := range []IPConfig{m.HTTP.IPConfig, m.TCP.IPConfig, m.ICMP.IPConfig, m.Registry.IPConfig, m.Git.IPConfig, m.RDAP.IPConfig,
+		m.Redis.IPConfig, m.Postgres.IPConfig, m.MySQL.IPConfig, m.MongoDB.IPConfig, m.MQTT.IPConfig, m.SMTP.IPConfig} {
 		if p := ip.PreferredIPProtocol; p != "" && p != "ip4" && p != "ip6" {
 			return fmt.Errorf("preferred_ip_protocol must be ip4 or ip6, not %q", p)
 		}
@@ -342,6 +420,9 @@ func (m *Module) check() error {
 	}
 	if m.Prober == "registry" && m.Registry.Repository == "" {
 		return errors.New("a registry probe needs registry.repository")
+	}
+	if err := m.checkServices(); err != nil {
+		return err
 	}
 	if m.HTTP.Method == "" {
 		m.HTTP.Method = "GET"
