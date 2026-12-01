@@ -178,13 +178,16 @@ func readOptional(w http.ResponseWriter, r *http.Request, v any) bool {
 
 func vaultStatus(w http.ResponseWriter, _ *http.Request, p store.Principal, v *vault.Service) {
 	until := v.VerifiedUntil(p)
+	file, room := v.AttachmentLimits()
 	out := map[string]any{
-		"available":             true,
-		"recent_window_seconds": int(vault.RecentWindow / time.Second),
-		"exposed_check":         v.ExposedCheckOn(),
-		"import_formats":        vault.ImportFormats,
-		"types":                 vault.Types,
-		"permissions":           vault.Permissions,
+		"attachment_max_bytes":       file,
+		"attachment_vault_max_bytes": room,
+		"available":                  true,
+		"recent_window_seconds":      int(vault.RecentWindow / time.Second),
+		"exposed_check":              v.ExposedCheckOn(),
+		"import_formats":             vault.ImportFormats,
+		"types":                      vault.Types,
+		"permissions":                vault.Permissions,
 	}
 	if !until.IsZero() {
 		out["verified_until"] = until

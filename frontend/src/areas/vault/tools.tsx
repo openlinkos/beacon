@@ -249,11 +249,12 @@ export function ExportPage() {
     setBusy(true)
     setProblem('')
     try {
-      const out = await api.post<{ filename: string; content: string; items: number }>('/vault/export', {
+      const out = await api.post<{ filename: string; content: string; items: number; attachments_left_out?: number }>('/vault/export', {
         format, collection_id: scope || undefined, password, export_password: format === 'encrypted_json' ? exportPassword : undefined,
       })
       downloadText(out.filename, out.content)
       toast(t('{count} items exported', { count: out.items }))
+      if (out.attachments_left_out) toast(t('{count} attachments are not in the file: download them from their items', { count: out.attachments_left_out }), 'info')
       setPassword('')
     } catch (err) {
       setProblem(err instanceof ApiError && err.code === 'vault.password_wrong' ? t('The password is not right.') : errorText(err))
@@ -281,6 +282,7 @@ export function ExportPage() {
             </select>
           </Field>
         </div>
+        <p className="muted-text">{t('Attachments are not exported, as in Bitwarden: download them from each item.')}</p>
         {format === 'json' && <p className="callout callout-warning">{t('A plain export holds every secret readable. Keep it somewhere safe and delete it when done.')}</p>}
         {format === 'encrypted_json' && (
           <div className="form-row">
@@ -383,7 +385,8 @@ export function ReportsPage() {
   )
 }
 
-type Settings = { version: number; settings: { credentials: { allowed_hosts: string[]; exposed_password_check?: boolean } } }
+type Credentials = { allowed_hosts: string[]; exposed_password_check?: boolean; attachment_max_mib?: number; attachment_vault_max_mib?: number }
+type Settings = { version: number; settings: { credentials: Credentials } }
 
 // VaultSettings is the vault's part of the system settings, for an owner: whether the reports may ask
 // Have I Been Pwned, and which hosts API credentials may be sent to.
@@ -392,7 +395,7 @@ export function SettingsPage() {
   const { t } = useI18n()
   return (
     <div className="page-stack">
-      <PageHeader title={t('Vault settings')} subtitle={t('For owners: whether Beacon checks passwords against known breaches, and the hosts API credentials may be sent to.')} />
+      <PageHeader title={t('Vault settings')} subtitle={t('For owners: whether Beacon checks passwords against known breaches, the hosts API credentials may be sent to, and how much attachments may hold.')} />
       <ToolsNav />
       <VaultSettings onChange={() => undefined} />
     </div>
@@ -404,19 +407,21 @@ function VaultSettings({ onChange }: { onChange: () => void }) {
   const me = useMe()
   const settings = useResource<Settings>(me.role === 'owner' && me.features.settings ? '/settings/vault' : null)
   const [hosts, setHosts] = useState<string | null>(null)
+  const [limits, setLimits] = useState<{ file: string; vault: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [unlock, passwordDialog] = usePassword()
   if (!settings.data) return null
   const s = settings.data
   const current = s.settings.credentials
 
-  async function save(next: { allowed_hosts?: string[]; exposed_password_check?: boolean }, e?: FormEvent) {
+  async function save(next: Partial<Credentials>, e?: FormEvent) {
     e?.preventDefault()
     setBusy(true)
     try {
       await unlock(() => api.patch('/settings/vault', { if_version: s.version, settings: { credentials: next } }))
       toast(t('Vault settings saved'))
       setHosts(null)
+      setLimits(null)
       await settings.reload()
       onChange()
     } catch (err) {
@@ -440,6 +445,23 @@ function VaultSettings({ onChange }: { onChange: () => void }) {
         </Field>
         <div className="form-actions">
           <button type="submit" className="button" disabled={busy || hosts === null}>{t('Save')}</button>
+        </div>
+      </form>
+      <form className="ws-form" onSubmit={e => void save({ attachment_max_mib: Number(limits?.file || 0), attachment_vault_max_mib: Number(limits?.vault || 0) }, e)}>
+        <div className="form-row">
+          <Field label={t('Largest attachment (MiB)')} htmlFor="vault-attachment-max" help={t('1 to 4096; empty: 100.')}>
+            <input id="vault-attachment-max" type="number" min={1} max={4096} placeholder="100"
+              value={limits?.file ?? (current.attachment_max_mib ? String(current.attachment_max_mib) : '')}
+              onChange={e => setLimits({ file: e.target.value, vault: limits?.vault ?? String(current.attachment_vault_max_mib || '') })} />
+          </Field>
+          <Field label={t('Attachments per vault (MiB)')} htmlFor="vault-attachment-room" help={t('Each person\'s own vault, and the shared collections together. Empty: no limit.')}>
+            <input id="vault-attachment-room" type="number" min={0} max={1048576}
+              value={limits?.vault ?? (current.attachment_vault_max_mib ? String(current.attachment_vault_max_mib) : '')}
+              onChange={e => setLimits({ file: limits?.file ?? String(current.attachment_max_mib || ''), vault: e.target.value })} />
+          </Field>
+        </div>
+        <div className="form-actions">
+          <button type="submit" className="button" disabled={busy || limits === null}>{t('Save')}</button>
         </div>
       </form>
       {passwordDialog}
