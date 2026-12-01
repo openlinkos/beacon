@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e074b9a4
+sourceHash: sha256-a34774ba
 ---
 
 # 邀请你的团队
@@ -54,7 +54,7 @@ sourceHash: sha256-e074b9a4
 
    ```
    An invitation to join as oncall, until 2026-11-03 09:00:00. Send the link to that person only; it works once:
-   https://status.example.com/console/join?code=…
+   https://status.example.com/workspace/join?code=…
    ```
 
 2. **只把链接发给那个人。** 链接只在那时显示一次，只生效一次，有效期 24 小时。对方打开它，选好用户名和密码，就以邀请写明的角色登录了。
@@ -306,7 +306,7 @@ MCP 客户端用到的 OAuth 路由列在[REST API](../reference/api.md#other-ro
 ## 检查一下 {#check-it}
 
 1. **让你邀请的人登录。** `beacon user list` 里列出这个人、其角色和最近登录。此人做的每件事在审计日志里都记作 `alice`。
-2. **给他建一个 Agent，让 Agent 调 `GET /api/v1/token`。** 应答里写着 `alice / name`、它的预设和它现在能做什么。
+2. **给他建一个 Agent，让 Agent 调 `GET /api/v1/me`。** 应答里写着 `alice / name`、它的预设和它现在能做什么。
 3. **把这个人的角色降为查看者，再问一次。** Agent 用手里已有的令牌，能做的事也立刻变少。
 
 ## 下一步 {#next}

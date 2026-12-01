@@ -302,12 +302,3 @@ func (e *Evaluator) Stats(m Monitor) Stats {
 	out.LastPush = tp(s.LastPush)
 	return out
 }
-
-// Counts are how many monitors are in each state.
-func (e *Evaluator) Counts(ms []Monitor) map[string]int {
-	out := map[string]int{}
-	for _, s := range e.Summaries(ms, 0) {
-		out[s.Status]++
-	}
-	return out
-}

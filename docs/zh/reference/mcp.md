@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-5fb7f79d
+sourceHash: sha256-b3b6cfc7
 ---
 
 # MCP 工具
@@ -57,7 +57,7 @@ bearer_token_env_var = "BEACON_TOKEN"
 
 ## 领域与提示词 {#capabilities}
 
-工具分为六个领域：`identity`、`alerts`、`monitors`、`machines`、`sessions` 和 `vault`。每个工具都带 `_meta` 字段（`domain`、`access`、`rest` 和 `scopes`），客户端不用读说明文字，就能知道它是读还是改、对应哪个 REST 接口、需要哪些作用域。`whoami` 告诉调用者自己是谁、现在能做什么；`GET /api/v1/capabilities` 以及控制台的 **MCP** 和 **API** 页面列出每个工具，以及调用者能否使用。
+工具分为六个领域：`identity`、`alerts`、`monitors`、`machines`、`sessions` 和 `vault`。每个工具都带 `_meta` 字段（`domain`、`access`、`rest` 和 `scopes`），客户端不用读说明文字，就能知道它是读还是改、对应哪个 REST 接口、需要哪些作用域。`whoami` 告诉调用者自己是谁、现在能做什么，和 `GET /api/v1/me` 一样；控制台的 **MCP** 和 **API** 页面列出每个工具，以及成员能否使用。
 
 ### MCP 提示词 {#prompts}
 

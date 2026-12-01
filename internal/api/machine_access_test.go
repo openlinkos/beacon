@@ -107,7 +107,7 @@ func TestMachineWritesRefusedThroughTheAPI(t *testing.T) {
 	}
 }
 
-// TestMachineAccessIsShown: whoami, the agents and the capabilities say which machines a credential
+// TestMachineAccessIsShown: whoami and the agents say which machines a credential
 // reaches, never an empty value that could be read as all.
 func TestMachineAccessIsShown(t *testing.T) {
 	e, c := setup(t)
@@ -125,11 +125,6 @@ func TestMachineAccessIsShown(t *testing.T) {
 	if code != 200 || out["machine_scope"] != "all" || out["machine_access"] != "all" ||
 		!strings.Contains(out["machine_summary"].(string), "including machines added later") || !strings.Contains(out["machine_summary"].(string), "ca") {
 		t.Errorf("whoami for all: %d %v", code, out)
-	}
-	code, out = c.do("GET", "/api/v1/capabilities", all, "")
-	caller, _ := out["caller"].(map[string]any)
-	if code != 200 || caller["machine_access"] != "all" || caller["machine_scope"] != "all" {
-		t.Errorf("capabilities: %d %v", code, caller)
 	}
 	admin := e.Token(t, "admin", "status:read", "accounts:write")
 	if _, err := e.Bridge.CreateAgent(context.Background(), bridge.Actor{Name: "cli:root", Via: "cli"}, bridge.AgentInput{Name: "plain", Owner: "alice", Preset: "readonly"}); err != nil {

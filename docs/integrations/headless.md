@@ -31,7 +31,7 @@ export BEACON_TOKEN=lbt_…
 codex mcp add beacon --url https://status.example.com/mcp --bearer-token-env-var BEACON_TOKEN
 
 curl:
-curl -H "Authorization: Bearer lbt_…" https://status.example.com/api/v1/token
+curl -H "Authorization: Bearer lbt_…" https://status.example.com/api/v1/me
 ```
 
 The console shows the token once, with the same commands ready to paste. Beacon keeps only its SHA-256.
@@ -231,7 +231,7 @@ Nothing but the token itself is needed: both routes take any scope. An interacti
 
 | Route, tool | What |
 | --- | --- |
-| `GET /api/v1/token`, `whoami` | Who the caller is and its credential as its holder sees it: `name`, `actor` (as the audit log names it, `alice / claude-oncall`), `user`, `agent`, `preset`, `credential` (`token` or `oauth`, with `client`), `scopes` (what it may do now, within its owner's role), `machines`, `ssh_keys` (fingerprints), `created`, `expires`, `lifetime`, `renewed` (the last renewal), `renewable` and `renewable_at`; never the secret |
+| `GET /api/v1/me`, `whoami` | Who the caller is: `kind`, `name` (as the audit log names it, `alice / claude-oncall`), `username`, `agent`, `preset`, `token`, `credential` (`token` or `oauth`, with `client`), `scopes` (what it may do now, within its owner's role), machine access and `expires`; never the secret. `GET /api/v1/token`, deprecated, adds the token's SSH keys, lifetime and renewal for older clients |
 | `POST /api/v1/tokens/{name}/renew` | A new secret (`secret`, shown once) and the token; `old_secret_valid_until` says how long the one it replaced keeps working |
 
 - **No race.** The old secret stays valid for ten minutes after a renewal, so a client can swap its token file and a process that read the file a moment before keeps working.

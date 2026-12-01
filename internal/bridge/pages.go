@@ -14,9 +14,6 @@ import (
 // builds from public_url, so that a card, a chat message or an API answer can carry one. Without a
 // public URL or a signer there are no links, and everything that would carry one leaves it out.
 
-// PageURL is the signed link to the page at path, absolute under public_url; "" without one.
-func (b *Bridge) PageURL(path string) string { return b.d.Pages.URL(path) }
-
 // AlertPage is the signed link to an alert group's page.
 func (b *Bridge) AlertPage(id string) string { return b.d.Pages.Alert(id) }
 

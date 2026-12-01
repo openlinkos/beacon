@@ -4,7 +4,7 @@
 // forms match on to say what is wrong (internal/api/openapi.yaml lists the codes).
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-export const apiRoot = '/api/v1'
+const apiRoot = '/api/v1'
 
 export class ApiError extends Error {
   readonly status: number
@@ -30,7 +30,7 @@ export function csrf(): string {
 
 type Query = Record<string, string | number | boolean | undefined | null>
 
-export type RequestOptions = { signal?: AbortSignal; query?: Query; headers?: Record<string, string> }
+type RequestOptions = { signal?: AbortSignal; query?: Query; headers?: Record<string, string> }
 
 // url is path under /api/v1 with query; path may also be absolute (/api/v1/...).
 export function apiURL(path: string, query?: Query): string {
@@ -88,7 +88,7 @@ export const api = {
   del: <T>(path: string, options?: RequestOptions, body?: unknown) => request<T>('DELETE', path, body, options),
 }
 
-export type Resource<T> = {
+type Resource<T> = {
   data: T | undefined
   error: ApiError | undefined
   loading: boolean // the first answer has not come yet

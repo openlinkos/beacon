@@ -21,25 +21,21 @@ import (
 var bucketConsole = []byte("console_sessions")
 
 // ConsoleSession is one sign-in to the console. User names the account it is bound to: what it may do
-// is what the account's role allows, read afresh each time, and disabling the account ends it. Or Token
-// and TokenCreated name the token it is bound to (signing in with a token): the session lasts while that
-// very token does (a token revoked, or replaced by another of the same name, ends it), and may do what
-// the token may. CSRF is the secret every form of the session carries. Address, UserAgent and Method
+// is what the account's role allows, read afresh each time, and disabling the account ends it. (Sessions
+// of earlier releases bound to a token have no User, and end when next used.) CSRF is the secret every form of the session carries. Address, UserAgent and Method
 // say where it signed in from and how; LastSeen when it was last used (to the minute); Confirmed when the
 // person last entered their password again for a sensitive action (ConfirmConsoleSession).
 type ConsoleSession struct {
-	Hash         string    `json:"hash"`
-	User         string    `json:"user,omitempty"`
-	Token        string    `json:"token,omitempty"`
-	TokenCreated time.Time `json:"token_created,omitzero"`
-	Created      time.Time `json:"created"`
-	Expires      time.Time `json:"expires"`
-	CSRF         string    `json:"csrf"`
-	Address      string    `json:"address,omitempty"`
-	UserAgent    string    `json:"user_agent,omitempty"`
-	Method       string    `json:"method,omitempty"`
-	LastSeen     time.Time `json:"last_seen,omitzero"`
-	Confirmed    time.Time `json:"confirmed,omitzero"`
+	Hash      string    `json:"hash"`
+	User      string    `json:"user,omitempty"`
+	Created   time.Time `json:"created"`
+	Expires   time.Time `json:"expires"`
+	CSRF      string    `json:"csrf"`
+	Address   string    `json:"address,omitempty"`
+	UserAgent string    `json:"user_agent,omitempty"`
+	Method    string    `json:"method,omitempty"`
+	LastSeen  time.Time `json:"last_seen,omitzero"`
+	Confirmed time.Time `json:"confirmed,omitzero"`
 }
 
 // ID names a session without its secret: the start of its hash, for listing and ending it.
@@ -77,22 +73,14 @@ func hashSession(id string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// CreateConsoleSession signs t in to the console for ttl, or until t expires if that comes first, and
-// returns the session's id, which is not stored and goes into the person's cookie. Sessions that ended
-// are forgotten on the way.
-func (s *Store) CreateConsoleSession(t Token, ttl time.Duration, info SessionInfo) (string, ConsoleSession, error) {
-	return s.createConsoleSession(ConsoleSession{Token: t.Name, TokenCreated: t.Created, Address: info.Address,
-		UserAgent: clip(info.UserAgent, 256), Method: MethodToken}, ttl, t.Expires)
-}
-
 // CreateAccountSession signs the account in to the console for ttl. A sign-in counts as a confirmation
 // of the password (ConfirmedWithin) from its start.
 func (s *Store) CreateAccountSession(a Account, ttl time.Duration, info SessionInfo) (string, ConsoleSession, error) {
 	return s.createConsoleSession(ConsoleSession{User: a.Username, Address: info.Address, UserAgent: clip(info.UserAgent, 256),
-		Method: info.Method, Confirmed: s.now().UTC()}, ttl, time.Time{})
+		Method: info.Method, Confirmed: s.now().UTC()}, ttl)
 }
 
-func (s *Store) createConsoleSession(cs ConsoleSession, ttl time.Duration, until time.Time) (string, ConsoleSession, error) {
+func (s *Store) createConsoleSession(cs ConsoleSession, ttl time.Duration) (string, ConsoleSession, error) {
 	id, err := randomID(32)
 	if err != nil {
 		return "", ConsoleSession{}, err
@@ -103,9 +91,6 @@ func (s *Store) createConsoleSession(cs ConsoleSession, ttl time.Duration, until
 	}
 	now := s.now().UTC()
 	cs.Hash, cs.Created, cs.Expires, cs.CSRF, cs.LastSeen = hashSession(id), now, now.Add(ttl), csrf, now
-	if !until.IsZero() && until.Before(cs.Expires) {
-		cs.Expires = until.UTC()
-	}
 	b, err := json.Marshal(cs)
 	if err != nil {
 		return "", ConsoleSession{}, err
@@ -122,8 +107,8 @@ func (s *Store) createConsoleSession(cs ConsoleSession, ttl time.Duration, until
 	return id, cs, nil
 }
 
-// ConsoleSessionByID returns the session whose id this is, if it has not ended. Whether its token still
-// holds is the caller's to check.
+// ConsoleSessionByID returns the session whose id this is, if it has not ended. Whether its account may
+// still act is the caller's to check.
 func (s *Store) ConsoleSessionByID(id string) (ConsoleSession, error) {
 	if id == "" {
 		return ConsoleSession{}, ErrNoSession
@@ -218,19 +203,11 @@ func (s *Store) EndAccountSession(username, id string) error {
 	return nil
 }
 
-// SessionHash is the stored hash of a session id, for telling the current session among the others.
-func SessionHash(id string) string { return hashSession(id) }
-
 // DeleteConsoleSession ends the session whose id this is; an unknown one is no error.
 func (s *Store) DeleteConsoleSession(id string) error {
 	return s.db.Update(func(tx kv.Tx) error {
 		return tx.Delete(bucketConsole, []byte(hashSession(id)))
 	})
-}
-
-// DeleteConsoleSessions ends every session of the token called name and reports how many there were.
-func (s *Store) DeleteConsoleSessions(name string) int {
-	return s.deleteSessions(func(x ConsoleSession) bool { return x.Token == name })
 }
 
 // DeleteAccountSessions ends every session of the account but the one whose id is keep ("" ends them

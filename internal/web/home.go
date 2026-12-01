@@ -74,25 +74,6 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	s.landing(w, r)
 }
 
-// publicHome is where the console's and the sign-in page's link to the public site goes, and what it is
-// called: the default status page, or else the first one, once one is published; Beacon's own home page
-// at / until then.
-func (s *Server) publicHome() (label, href string) {
-	if def, ok := s.Status.Def(""); ok {
-		return s.t("Public status"), s.Status.URL(def, "")
-	}
-	if pages := s.Status.Pages(); len(pages) > 0 {
-		return s.t("Public status"), s.Status.URL(pages[0], "")
-	}
-	return s.t("Beacon home"), "/"
-}
-
-// homeLabel names the link publicHome gives.
-func (s *Server) homeLabel() string {
-	label, _ := s.publicHome()
-	return label
-}
-
 func (s *Server) publicBaseURL(r *http.Request) string {
 	if u := s.Pages.BaseURL(); u != "" {
 		return u
@@ -136,7 +117,7 @@ func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
 	}
 	baseURL := s.publicBaseURL(r)
 	mcpURL := baseURL + "/mcp"
-	claudeCmd, codexCmd := mcpCommands(mcpURL)
+	claudeCmd, codexCmd := "claude mcp add --transport http --scope user beacon "+mcpURL, "codex mcp add beacon --url "+mcpURL
 	lv := &landingView{
 		Badge:     i18n.T(l, "Operations infrastructure for people and AI agents"),
 		Subline:   i18n.T(l, "Multi-location consensus probing, short-lived SSH certificates with browser replay, and a native MCP server — built as one compact Go service you control."),
@@ -191,9 +172,9 @@ func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
 				Title: i18n.T(l, "Familiar tools, zero guesswork"),
 				Lead:  i18n.T(l, "Claude Code, Codex and any MCP client discover capabilities automatically and operate machines safely within clear boundaries."),
 				Points: []string{
-					i18n.T(l, "describe_capabilities says in one call which tools there are and which the caller may use"),
+					i18n.T(l, "whoami says in one call whom an agent acts for, what it may do now and which machines it reaches"),
 					i18n.T(l, "Built-in run_command, search_files, read_file, write_file and edit_file tools"),
-					i18n.T(l, "Live beacon:// MCP resources and guided triage, recovery and handover prompts"),
+					i18n.T(l, "Guided triage and recovery prompts for the person beside the agent"),
 				},
 			},
 		},
@@ -202,7 +183,7 @@ func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
 		Snippets: []landingSnippet{
 			{Icon: "bot", Title: "Claude Code", Label: i18n.T(l, "MCP over HTTP + OAuth"), Code: claudeCmd},
 			{Icon: "terminal", Title: "Codex", Label: i18n.T(l, "MCP over HTTP + OAuth"), Code: codexCmd},
-			{Icon: "layers", Title: i18n.T(l, "Capability discovery"), Label: "REST / OpenAPI 3.1", Code: "curl -H \"Authorization: Bearer $BEACON_TOKEN\" " + baseURL + "/api/v1/capabilities"},
+			{Icon: "layers", Title: i18n.T(l, "Who you are to Beacon"), Label: "REST / OpenAPI 3.1", Code: "curl -H \"Authorization: Bearer $BEACON_TOKEN\" " + baseURL + "/api/v1/me"},
 		},
 		PagesTitle:    i18n.T(l, "Published status pages"),
 		PagesLead:     i18n.T(l, "Live service availability and incident updates served by this deployment."),
@@ -223,7 +204,7 @@ func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
 }
 
 // consoleLink is the public header's way into the console: Console for someone signed in, Sign in for
-// anyone else, both to /console, which sends whoever is not signed in to sign in. There is none on a
+// anyone else, both to the console, which asks whoever is not signed in to sign in. There is none on a
 // status page's own host, where the console does not answer, nor without the console. Private says the
 // link names the reader's sign-in.
 func (s *Server) consoleLink(r *http.Request, l i18n.Lang, onHost bool) (_ *linkView, private bool) {
@@ -231,9 +212,9 @@ func (s *Server) consoleLink(r *http.Request, l i18n.Lang, onHost bool) (_ *link
 		return nil, false
 	}
 	if s.viewer(r) != nil {
-		return &linkView{Title: i18n.T(l, "Console"), URL: consolePath("")}, true
+		return &linkView{Title: i18n.T(l, "Console"), URL: "/workspace/"}, true
 	}
-	return &linkView{Title: i18n.T(l, "Sign in"), URL: consolePath("")}, false
+	return &linkView{Title: i18n.T(l, "Sign in"), URL: "/workspace/"}, false
 }
 
 // movedPaths are the console's pages as they were before it moved under /console.

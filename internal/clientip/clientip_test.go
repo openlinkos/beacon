@@ -94,28 +94,6 @@ func FuzzClientIP(f *testing.F) {
 	})
 }
 
-func TestProxied(t *testing.T) {
-	if Proxied(httptest.NewRequest(http.MethodGet, "/", nil)) {
-		t.Fatal("a direct connection does not count as proxied")
-	}
-	for _, h := range []string{
-		"X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host", "Forwarded", "Via", "X-Real-IP",
-		"CF-Connecting-IP", "True-Client-IP", "Fastly-Client-IP", "X-Client-IP", "X-Cluster-Client-IP",
-		"X-Envoy-External-Address", "X-Original-Forwarded-For",
-	} {
-		r := httptest.NewRequest(http.MethodGet, "/", nil)
-		r.Header.Set(h, "198.51.100.7")
-		if !Proxied(r) {
-			t.Errorf("a request with %s should count as proxied", h)
-		}
-	}
-	old := httptest.NewRequest(http.MethodGet, "/", nil)
-	old.Proto, old.ProtoMajor, old.ProtoMinor = "HTTP/1.0", 1, 0
-	if !Proxied(old) {
-		t.Fatal("HTTP/1.0 should count as proxied")
-	}
-}
-
 func TestForwarded(t *testing.T) {
 	r := resolver(t, false, "10.0.0.0/8")
 	req := func(remote string, hdr map[string]string) *http.Request {

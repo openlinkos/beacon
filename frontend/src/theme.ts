@@ -15,7 +15,7 @@ function readStored(): ThemeMode {
   return 'system'
 }
 
-export function applyTheme(mode: ThemeMode) {
+function applyTheme(mode: ThemeMode) {
   const root = document.documentElement
   if (mode === 'system') {
     delete root.dataset.theme

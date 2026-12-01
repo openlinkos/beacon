@@ -53,18 +53,6 @@ func (l Lang) Name() string {
 	return "English"
 }
 
-// Negotiate picks the interface language: an explicit choice (the cookie) first, then the browser's
-// Accept-Language by quality, then English.
-func Negotiate(cookie, acceptLanguage string) Lang {
-	if l, ok := Parse(cookie); ok {
-		return l
-	}
-	if prefs := Preferred(acceptLanguage); len(prefs) > 0 {
-		return prefs[0]
-	}
-	return EN
-}
-
 // Preferred is the languages an Accept-Language header asks for that Beacon has, the most wanted first.
 func Preferred(acceptLanguage string) []Lang {
 	type pref struct {
@@ -94,38 +82,6 @@ func Preferred(acceptLanguage string) []Lang {
 	return out
 }
 
-// Localizer is implemented by values that can render themselves in a language.
-type Localizer interface {
-	In(Lang) string
-}
-
-// Message is an English format string and its arguments. The zero Message is empty.
-type Message struct {
-	format string
-	args   []any
-}
-
-// M makes a message. Arguments that are messages, errors or other Localizers are rendered in the
-// target language too.
-func M(format string, args ...any) Message { return Message{format: format, args: args} }
-
-// With returns the message with args in place of its own.
-func (m Message) With(args ...any) Message { return Message{format: m.format, args: args} }
-
-// String renders the message in English.
-func (m Message) String() string { return m.In(EN) }
-
-// IsZero reports whether the message is empty.
-func (m Message) IsZero() bool { return m.format == "" }
-
-// In renders the message in l.
-func (m Message) In(l Lang) string {
-	if m.format == "" {
-		return ""
-	}
-	return render(l, m.format, m.args)
-}
-
 // Catalogue is the translations into l, keyed by the English text, for the console to look its own text
 // up in (GET /api/v1/i18n): a copy of the Chinese catalogue for Chinese, nothing for English.
 func Catalogue(l Lang) map[string]string {
@@ -145,90 +101,5 @@ func render(l Lang, format string, args []any) string {
 			f = t
 		}
 	}
-	f = strings.ReplaceAll(f, "%w", "%v")
-	out := make([]any, len(args))
-	for i, a := range args {
-		switch v := a.(type) {
-		case Localizer:
-			out[i] = v.In(l)
-		case error:
-			out[i] = Localize(v, l)
-		default:
-			out[i] = a
-		}
-	}
-	return fmt.Sprintf(f, out...)
-}
-
-// Error is an error whose message can be localised. Error() is English.
-type Error struct {
-	code    string
-	msg     Message
-	wrapped []error
-}
-
-// Errorf makes a localisable error. %w wraps an error as fmt.Errorf does.
-func Errorf(format string, args ...any) error { return newError("", format, args) }
-
-// Coded makes a localisable error with a stable code that API clients can match on.
-func Coded(code, format string, args ...any) error { return newError(code, format, args) }
-
-func newError(code, format string, args []any) *Error {
-	e := &Error{code: code, msg: M(format, args...)}
-	if strings.Contains(format, "%w") {
-		for _, a := range args {
-			if err, ok := a.(error); ok {
-				e.wrapped = append(e.wrapped, err)
-			}
-		}
-	}
-	return e
-}
-
-func (e *Error) Error() string    { return e.msg.In(EN) }
-func (e *Error) In(l Lang) string { return e.msg.In(l) }
-func (e *Error) Unwrap() []error  { return e.wrapped }
-func (e *Error) Code() string     { return e.code }
-func (e *Error) Message() Message { return e.msg }
-
-// Localize renders err in l: a Localizer renders itself, an errors.Join renders each error on its own
-// line, and anything else falls back to err.Error().
-func Localize(err error, l Lang) string {
-	if err == nil {
-		return ""
-	}
-	if lz, ok := err.(Localizer); ok {
-		return lz.In(l)
-	}
-	if j, ok := err.(interface{ Unwrap() []error }); ok {
-		var lines []string
-		for _, e := range j.Unwrap() {
-			if e != nil {
-				lines = append(lines, Localize(e, l))
-			}
-		}
-		return strings.Join(lines, "\n")
-	}
-	return err.Error()
-}
-
-// Code returns the first non-empty code in err's chain, or "".
-func Code(err error) string {
-	if err == nil {
-		return ""
-	}
-	if c, ok := err.(interface{ Code() string }); ok && c.Code() != "" {
-		return c.Code()
-	}
-	switch u := err.(type) { //nolint:errorlint // Code walks the chain itself
-	case interface{ Unwrap() error }:
-		return Code(u.Unwrap())
-	case interface{ Unwrap() []error }:
-		for _, e := range u.Unwrap() {
-			if c := Code(e); c != "" {
-				return c
-			}
-		}
-	}
-	return ""
+	return fmt.Sprintf(strings.ReplaceAll(f, "%w", "%v"), args...)
 }

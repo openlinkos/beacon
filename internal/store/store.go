@@ -340,13 +340,6 @@ func OpenWith(o Options) (*Store, error) {
 	return s, nil
 }
 
-// OpenRead opens the database for reading only (the CLI's checks while the service runs); it
-// fails when the file is not there, and every write fails. With PostgreSQL there is no file to
-// hold: the database simply opens without its write pool.
-func OpenRead(path string) (*Store, error) {
-	return OpenReadWith(Options{Path: path})
-}
-
 // OpenReadWith is OpenRead with the options named.
 func OpenReadWith(o Options) (*Store, error) {
 	s, db, err := openBackend(o, true)

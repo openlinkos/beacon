@@ -120,6 +120,7 @@ A status page is part of the catalogue, under `status_pages`, so it is changed, 
 | `name` | string | Lower-case letters, digits and dashes; unique; the page's address `/status/<name>` |
 | `title`, `description`, `footer` | text | One string, or one per language (`{en: …, zh: …}`); title required, at most 120 characters; description at most 1000; footer at most 500 |
 | `logo` | URL | Optional; an `https` address of an image for the header |
+| `show_cert_expiry` | bool | Optional; each component shows how many days the soonest certificate of its monitors has left |
 | `pinned` | announcement | Optional; `title` (at most 200 characters), `body` (at most 4000) and `style`: `info` (the default), `warning`, `danger` or `success` |
 | `host` | host name | Optional; served at `/` on this host too; no port, no scheme, no other page's |
 | `default` | bool | At most one page is `default` |

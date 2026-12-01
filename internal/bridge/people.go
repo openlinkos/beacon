@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
-	"github.com/openlinkos/beacon/internal/web/link"
 )
 
 // People and their agents: the operations the console, the REST API, MCP and the command line offer on
@@ -337,9 +336,9 @@ func (b *Bridge) checkCustom(who Actor, owner store.Account, scopes []string) er
 	return nil
 }
 
-// consoleURL is the address of a console page with a one-time code.
+// consoleURL is the address of the console's page for a one-time code.
 func (b *Bridge) consoleURL(page, code string) string {
-	return b.apiURL(link.Root + page + "?code=" + url.QueryEscape(code))
+	return b.apiURL("/workspace" + page + "?code=" + url.QueryEscape(code))
 }
 
 func linkView(l store.AccountLink, u string) LinkView {
@@ -632,7 +631,6 @@ func (b *Bridge) Reset(ctx context.Context, code, password string, revokeTokens 
 	if revokeTokens {
 		for _, t := range b.PersonTokens(a.Username) {
 			if b.d.Store.RevokeToken(t.Name) == nil {
-				b.d.Store.DeleteConsoleSessions(t.Name)
 				revoked = append(revoked, t.Name)
 			}
 		}
@@ -982,19 +980,6 @@ func (b *Bridge) DeleteAgent(ctx context.Context, who Actor, name string) error 
 	return nil
 }
 
-// RevokeAgentToken revokes one of an agent's static tokens, for the agent's owner or an admin.
-func (b *Bridge) RevokeAgentToken(ctx context.Context, who Actor, tokenName string) error {
-	t, ok := b.token(tokenName)
-	if !ok || t.Agent == "" {
-		return fmt.Errorf("%w: no agent token %q", store.ErrNotFound, tokenName)
-	}
-	a, ok := b.d.Store.Agent(t.Agent)
-	if !ok || !b.mayManage(who, a.Owner) {
-		return ErrForbidden
-	}
-	return b.revokeToken(ctx, who, tokenName)
-}
-
 // RevokeGrant revokes an OAuth grant, for its agent's owner or an admin.
 func (b *Bridge) RevokeGrant(ctx context.Context, who Actor, id string) error {
 	g, ok := b.d.Store.Grant(id)
@@ -1330,16 +1315,4 @@ func (b *Bridge) SSHConfig(agent string) string {
 		return ""
 	}
 	return b.d.SSHConfig("agent:"+agent, "")
-}
-
-// PersonalSSHConfig gives a signed-in person the connection instructions for a machine.
-func (b *Bridge) PersonalSSHConfig(who Actor, machine string) string {
-	p, ok := b.caller(who)
-	if !ok || !p.Person() || !p.Reaches(machine) || b.d.SSHConfig == nil {
-		return ""
-	}
-	if a, ok := b.d.Store.Account(p.User); !ok || len(a.SSHKeys) == 0 {
-		return ""
-	}
-	return b.d.SSHConfig(p.Key(), machine)
 }

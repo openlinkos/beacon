@@ -1,20 +1,17 @@
-// Package web serves what people look at: the public pages at the site's root (the status pages, or a
-// page that names the deployment), and under /console the console, Beacon's own workbench, with the
-// pages people open from the chat (an alert's page, with its timeline and the sessions on its
-// machines, and a session's page, with its replay). They are HTML from embedded templates on the
-// design system @openlinkos/ui (vendored under static/ol), without a build step or a framework,
-// served by beacon beside the API on the same port, in the configured language, readable on a phone.
-// Every page says it runs on Beacon and links to the project (brand.go).
+// Package web serves the browser: the console (a React application under /workspace, which calls the
+// REST API with its session, workspacefiles.go), and the pages that must work without it. Those are the
+// public ones at the site's root (the status pages and their badges, or a page that names the
+// deployment), the pages people open from the chat without an account (an alert's page with its
+// timeline and the sessions on its machines, a session's page with its replay; view-only, with a signed
+// link from package link or a bearer credential carrying the scope the matching API route needs), and
+// the page where a person allows an MCP client (oauth.go). They are HTML from embedded templates on the
+// design system @openlinkos/ui (vendored under static/ol), in the configured language, readable on a
+// phone; every page says it runs on Beacon and links to the project (brand.go).
 //
-// People sign in to the console with their Beacon account, a username and a password (console.go,
-// accounts.go), and what the console may do is what their role allows; signing in with a pasted token
-// is kept for one release. People manage their agents there (agentpages.go), owners manage people, and
-// MCP clients are allowed at /oauth/authorize (oauth.go). An alert's or a session's page also opens
-// without signing in, view-only, with a signed link (package link), which the card, the chat echoes and
-// the API hand out, or with a bearer credential carrying the scope the matching API route needs;
-// anything else is 404, so that a wrong or expired link reveals nothing, not even that the page exists. Text from outside Beacon reaches the pages cleaned by the
-// bridge and is escaped by html/template on the way out; the pages carry no inline script or style,
-// and their Content-Security-Policy allows nothing from elsewhere.
+// A wrong or expired link is a plain 404, so that it reveals nothing, not even that the page exists. A
+// person signed in to the console opens the console's own page instead. Text from outside Beacon reaches
+// the pages cleaned by the bridge and is escaped by html/template on the way out; the pages carry no
+// inline script or style, and their Content-Security-Policy allows nothing from elsewhere.
 package web
 
 import (
@@ -27,7 +24,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -42,7 +38,6 @@ import (
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/status"
 	"github.com/openlinkos/beacon/internal/store"
-	"github.com/openlinkos/beacon/internal/vault"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
 
@@ -73,10 +68,9 @@ const CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src
 // links inside pages (nil: only tokens open pages, and pages link nowhere).
 //
 // The console needs Store, where its sign-ins are kept: nil leaves it out, and only the pages opened
-// from the chat are served. Config is the configuration Beacon holds (nil: the console's configuration
-// page is empty), Hooks the agent hooks configured, Reporting when each probe location last wrote
-// through the gateway (nil without a gateway), and Version Beacon's own. Branding is what the public
-// pages say of the deployment and of Beacon.
+// from the chat are served. Config is the configuration Beacon holds (the badges read it), Hooks the
+// agent hooks configured, and Version Beacon's own. Branding is what the public pages say of the
+// deployment and of Beacon.
 type Server struct {
 	Bridge   *bridge.Bridge
 	SSH      *sshgate.Gate
@@ -87,19 +81,12 @@ type Server struct {
 	Log      *slog.Logger
 	Now      func() time.Time
 
-	Store           *store.Store
-	Config          *configdb.Service
-	Settings        *config.Manager
-	Vault           *vault.Service // its console page calls the REST API; this says whether it is on
-	VaultConfigured bool
-	Hooks           []config.Agent
-	Reporting       func() map[string]time.Time
-	// MonitorStatus is every monitor's state, for the overview (nil: none known).
-	MonitorStatus func() []MonitorStatus
+	Store  *store.Store
+	Config *configdb.Service
+	Hooks  []config.Agent
 	// MonitorFigures are a monitor's figures for its public badges (monitor_badges.go); nil: no badges.
-	MonitorFigures   func(id string) (MonitorFigures, bool)
-	Version          string
-	DefaultWorkspace bool
+	MonitorFigures func(id string) (MonitorFigures, bool)
+	Version        string
 
 	// Status computes the public status pages (status.go); nil leaves them out.
 	Status   *status.Service
@@ -168,17 +155,17 @@ func (s *Server) forRequest(r *http.Request) *Server {
 	return &cp
 }
 
-// Register adds the pages' routes to mux: GET / is public (home.go), the console is under /console, and
-// the paths the console had before it moved there send people on to their new place.
+// Register adds the pages' routes to mux: GET / is public (home.go), the console is under /workspace,
+// the pages a link opens under /console, and the paths those had before they moved there send people on
+// to their new place.
 func (s *Server) Register(mux *http.ServeMux) {
 	if s != nil && s.live == nil {
 		s.live = new(atomic.Pointer[webRuntime])
 	}
 	mux.HandleFunc("GET /{$}", s.home)
-	mux.HandleFunc("GET "+link.AlertPath("{id}"), s.workspaceEntry(s.alert))
-	mux.HandleFunc("GET "+link.IncidentPath("{id}", "{episode}"), s.workspaceEntry(s.alert))
-	mux.HandleFunc("GET "+link.SessionPath("{id}"), s.workspaceEntry(s.session))
-	mux.HandleFunc("GET "+workspacePageRoot+"/sessions/{id}", s.workspacePage(s.session))
+	mux.HandleFunc("GET "+link.AlertPath("{id}"), s.shared(s.alert))
+	mux.HandleFunc("GET "+link.IncidentPath("{id}", "{episode}"), s.shared(s.alert))
+	mux.HandleFunc("GET "+link.SessionPath("{id}"), s.shared(s.session))
 	mux.HandleFunc("GET "+link.RecordingPath("{id}"), s.recording)
 	mux.HandleFunc("GET /static/{file}", s.static)
 	mux.HandleFunc("GET /static/ol/{file}", s.static)
@@ -188,6 +175,23 @@ func (s *Server) Register(mux *http.ServeMux) {
 	if s.Console() {
 		s.registerConsole(mux)
 		registerWorkspaceFiles(mux, static)
+	}
+}
+
+// shared serves an alert's or a session's page to a reader without an account: with a signed link, or a
+// bearer credential. A person signed in, and anyone with neither, goes to the console's page of the
+// same name, where the console asks whoever is not signed in to sign in first.
+func (s *Server) shared(page http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		signed := r.URL.Query().Has(link.Param) && s.viewer(r) == nil
+		if signed || r.Header.Get("Authorization") != "" {
+			page(w, r)
+			return
+		}
+		q := r.URL.Query()
+		q.Del(link.Param)
+		r.URL.RawQuery = q.Encode()
+		toWorkspace(w, r)
 	}
 }
 
@@ -232,22 +236,18 @@ func notFound(w http.ResponseWriter) {
 	http.Error(w, "404 page not found", http.StatusNotFound)
 }
 
-// access is how a request may see a page: a console viewer, a bearer principal or an anonymous
-// signed link. A recognised principal uses its own permissions even when the request carries a link.
+// access is how a request may see a page: a bearer principal or an anonymous signed link. A recognised
+// principal uses its own permissions even when the request carries a link.
 type access struct {
 	OK            bool
 	Until         time.Time
 	Token         string
-	Viewer        *viewer
 	Principal     store.Principal
 	Grant         *link.Grant
 	SessionDetail bool
 }
 
 func (s *Server) access(r *http.Request, scopes string) access {
-	if v := s.viewer(r); v != nil {
-		return access{OK: v.hasAny(scopes), Until: v.Session.Expires, Viewer: v, Principal: v.Principal, SessionDetail: v.hasAny("sessions:read|machines:ssh")}
-	}
 	if secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && s.Auth != nil {
 		if p, ok := s.Auth.Authenticate(r, strings.TrimSpace(secret)); ok {
 			return access{OK: slices.ContainsFunc(strings.Split(scopes, "|"), p.Has), Token: p.Name(), Principal: p,
@@ -262,11 +262,9 @@ func (s *Server) access(r *http.Request, scopes string) access {
 	return access{}
 }
 
-// relatedLink grants no access to another incident or session from the page's share link.
-func (s *Server) relatedLink(path string, a access, scope string) string {
-	if a.Viewer != nil && a.Viewer.hasAny(scope) {
-		return path
-	}
+// relatedLink grants no access to another incident or session from the page's share link: the reader
+// signs in to the console first.
+func (s *Server) relatedLink(path string) string {
 	if s.Console() {
 		return link.SignInPath(path)
 	}
@@ -293,10 +291,6 @@ func (s *Server) render(w http.ResponseWriter, t *template.Template, data any) {
 }
 
 func (s *Server) renderStatus(w http.ResponseWriter, status int, t *template.Template, data any) {
-	if response, ok := w.(*workspacePageWriter); ok {
-		response.page(status, data)
-		return
-	}
 	var buf bytes.Buffer
 	if err := t.ExecuteTemplate(&buf, "layout", data); err != nil {
 		s.log().Error("page template failed", "err", err)
@@ -319,56 +313,29 @@ func (s *Server) alert(w http.ResponseWriter, r *http.Request) {
 	}
 	id, episode := r.PathValue("id"), r.PathValue("episode")
 	if episode != "" && !link.ValidEpisode(episode) {
-		s.missing(w, r, a.Viewer)
+		notFound(w)
 		return
 	}
 	g, ev, tl, err := s.Bridge.IncidentPageFor(r.Context(), id, episode, a.Principal)
 	if err != nil {
-		if errors.Is(err, bridge.ErrNotFound) && s.redirectAlertHistory(w, r, a.Viewer, id, episode) {
-			return
+		// An incident kept only in history is the console's, for whoever signs in.
+		if errors.Is(err, bridge.ErrNotFound) && episode != "" && s.Console() {
+			if _, err := s.Bridge.ArchivedIncidentID(id, episode); err == nil {
+				w.Header().Set("Cache-Control", "private, no-store")
+				http.Redirect(w, r, link.SignInPath(link.IncidentPath(id, episode)), http.StatusSeeOther)
+				return
+			}
 		}
-		s.missing(w, r, a.Viewer)
+		notFound(w)
 		return
 	}
 	s.render(w, alertTmpl, s.alertPage(r, ev, tl, g, a))
-}
-
-func (s *Server) redirectAlertHistory(w http.ResponseWriter, r *http.Request, v *viewer, id, episode string) bool {
-	target := ""
-	if episode != "" {
-		outcome, err := s.Bridge.ArchivedIncidentID(id, episode)
-		if err != nil {
-			return false
-		}
-		if v != nil {
-			target = outcomePath(outcome)
-			if problem := r.URL.Query().Get("error"); problem == "incident_changed" || problem == "ack_changed" {
-				target += "?error=" + problem
-			}
-		} else if s.Console() {
-			target = link.SignInPath(link.IncidentPath(id, episode))
-		}
-	} else if v != nil {
-		if prior, err := s.Bridge.IncidentOutcomes(id, "", 1); err == nil && len(prior.Outcomes) != 0 {
-			target = consolePath("/incident-outcomes") + "?group=" + url.QueryEscape(id)
-		}
-	}
-	if target == "" {
-		return false
-	}
-	w.Header().Set("Cache-Control", "private, no-store")
-	http.Redirect(w, r, target, http.StatusSeeOther) //nolint:gosec // G710: only local console routes
-	return true
 }
 
 // session is the session's page, with its replay.
 func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	headers(w)
 	a := s.access(r, "sessions:read|machines:ssh")
-	if !a.OK && a.Viewer != nil && s.SSH != nil {
-		s.forbidden(w, r, a.Viewer, "sessions:read")
-		return
-	}
 	if !a.OK || s.SSH == nil {
 		notFound(w)
 		return
@@ -382,7 +349,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		tr, err = s.SSH.SessionDetailFor(r.Context(), a.Principal, id)
 	}
 	if err != nil {
-		s.missing(w, r, a.Viewer)
+		notFound(w)
 		return
 	}
 	s.render(w, sessionTmpl, s.sessionPage(r, tr, a))
@@ -421,8 +388,6 @@ var staticFiles = map[string]string{
 	"asciinema-player.css":              "text/css; charset=utf-8",
 	"beacon-player.js":                  "text/javascript; charset=utf-8",
 	"beacon-probe-result.js":            "text/javascript; charset=utf-8",
-	"beacon-agent-form.js":              "text/javascript; charset=utf-8",
-	"beacon-copy.js":                    "text/javascript; charset=utf-8",
 	"beacon.css":                        "text/css; charset=utf-8",
 	"status.css":                        "text/css; charset=utf-8",
 	"ol/ui.css":                         "text/css; charset=utf-8",

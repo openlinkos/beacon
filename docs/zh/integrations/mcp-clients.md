@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-8f5b5a11
+sourceHash: sha256-e44c160b
 ---
 
 # 其他 MCP 客户端
@@ -30,7 +30,7 @@ Beacon 的 MCP server 走流式 HTTP，地址是 `/mcp`，无状态，所以凡�
 问 Beacon 这个令牌以谁的身份行事：
 
 ```bash
-curl -H "Authorization: Bearer lbt_…" https://status.example.com/api/v1/token
+curl -H "Authorization: Bearer lbt_…" https://status.example.com/api/v1/me
 ```
 
 回答的是这个令牌以谁的身份行事，内容是持有者看到的样子。MCP 工具 `whoami` 说的是同样的事。

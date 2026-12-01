@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f163b038
+sourceHash: sha256-2ca64f2f
 ---
 
 # 通过通知 Webhook 发送告警
@@ -46,7 +46,7 @@ def valid_signature(secret: bytes, raw_body: bytes, signature: str) -> bool:
     "episode": "57ee04bfe414d211",
     "severity": "critical",
     "title": "drill is down",
-    "url": "https://status.example.com/console/sign-in?next=%2Fconsole%2Falerts%2F0cdfbada62dd"
+    "url": "https://status.example.com/workspace/sign-in?next=%2Fconsole%2Falerts%2F0cdfbada62dd"
   }
 }
 ```

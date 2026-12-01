@@ -160,16 +160,6 @@ func (f Files) entries() (map[string][]byte, error) {
 	return out, nil
 }
 
-// ParseFiles checks files as an import does and returns the configuration they make.
-func ParseFiles(f Files) (*State, error) {
-	e, err := f.entries()
-	if err != nil {
-		return nil, err
-	}
-	st := build(e)
-	return st, st.problem
-}
-
 // Import makes the configuration the one in the files, as one change: what the files do not hold is
 // removed. With dryRun it only works out the change.
 func (s *Service) Import(ctx context.Context, who Actor, f Files, note string, dryRun bool) (store.ConfigChange, error) {

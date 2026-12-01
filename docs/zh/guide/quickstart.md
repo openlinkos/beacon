@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-8885a9a2
+sourceHash: sha256-b8eb9e39
 ---
 # 在本机试一试
 
@@ -43,18 +43,18 @@ Windows 上请在 Git Bash 里运行。重复执行是安全的。`up.sh` 会：
 
 ```text
 Beacon's try environment is up (…s):
-  http://localhost:17001          the API (/api/v1), MCP (/mcp) and the console (/console)
+  http://localhost:17001          the API (/api/v1), MCP (/mcp) and the console (/workspace)
   http://localhost:18080          the demo service this environment watches
 
 Make the first account (an owner): open this one-time link within 30 minutes:
-  http://localhost:17001/console/setup?code=…
+  http://localhost:17001/workspace/setup?code=…
 ```
 
 出了问题，`docker compose logs beacon` 会说原因。[常见问题](../self-hosting/troubleshooting.md)里有各种常见情形。
 
 ## 建立账号 {#account}
 
-打开那个链接，选一个用户名、显示名和密码。这个账号就是所有者。你已经登录进 `http://localhost:17001/console` 的控制台，总览、告警、机器、会话都在这里。
+打开那个链接，选一个用户名、显示名和密码。这个账号就是所有者。你已经登录进 `http://localhost:17001/workspace` 的控制台，总览、告警、机器、会话都在这里。
 
 链接只生效一次。过期了，就用 `docker compose exec beacon beacon setup` 打印一个新的。
 
@@ -110,7 +110,7 @@ demo-web 宕了。用 Beacon：取证据，通过 SSH 通道在机器上修复�
 
 ## 看它恢复，回放 Agent 做过的事 {#replay}
 
-打开 `http://localhost:17001/console` 的控制台。第 2 步起你就已经登录了。
+打开 `http://localhost:17001/workspace` 的控制台。第 2 步起你就已经登录了。
 
 - **Alerts** → *demo-web is down* 告警组：修复后片刻就恢复了。时间线上是 Agent 留下的备注。
 - **Sessions** → `demo` 上的会话：回放一条一条命令地展示整个过程。

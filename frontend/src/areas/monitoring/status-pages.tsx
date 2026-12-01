@@ -316,6 +316,10 @@ function Editor({ page, version, onSaved }: { page: Page; version: number; onSav
           <Inline label={t('Custom domain')}>
             <input value={p.host ?? ''} placeholder="status.example.com" onChange={e => set('host', e.target.value || undefined)} />
           </Inline>
+          <label className="choice">
+            <input type="checkbox" checked={p.show_cert_expiry ?? false} onChange={e => set('show_cert_expiry', e.target.checked || undefined)} />
+            <span>{t('Show how many days each component\'s certificate has left')}</span>
+          </label>
         </footer>
       </fieldset>
       {picking !== null && (

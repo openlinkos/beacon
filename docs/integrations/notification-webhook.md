@@ -42,7 +42,7 @@ def valid_signature(secret: bytes, raw_body: bytes, signature: str) -> bool:
     "episode": "57ee04bfe414d211",
     "severity": "critical",
     "title": "drill is down",
-    "url": "https://status.example.com/console/sign-in?next=%2Fconsole%2Falerts%2F0cdfbada62dd"
+    "url": "https://status.example.com/workspace/sign-in?next=%2Fconsole%2Falerts%2F0cdfbada62dd"
   }
 }
 ```

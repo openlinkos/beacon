@@ -38,7 +38,7 @@ func TestPeopleOverTheSocket(t *testing.T) {
 	ctx := context.Background()
 
 	l, err := c.SetupLink(ctx)
-	if err != nil || l.Kind != "setup" || !strings.Contains(l.URL, "/console/setup?code=") {
+	if err != nil || l.Kind != "setup" || !strings.Contains(l.URL, "/workspace/setup?code=") {
 		t.Fatalf("setup: %+v %v", l, err)
 	}
 	u, _ := url.Parse(l.URL)
@@ -49,7 +49,7 @@ func TestPeopleOverTheSocket(t *testing.T) {
 		t.Errorf("setup with accounts: %v", err)
 	}
 	inv, err := c.Invite(ctx, InviteRequest{Role: "oncall", Note: "bob"})
-	if err != nil || inv.Role != "oncall" || !strings.Contains(inv.URL, "/console/join?code=") || !strings.HasPrefix(inv.CreatedBy, "cli:") {
+	if err != nil || inv.Role != "oncall" || !strings.Contains(inv.URL, "/workspace/join?code=") || !strings.HasPrefix(inv.CreatedBy, "cli:") {
 		t.Fatalf("invite: %+v %v", inv, err)
 	}
 	u, _ = url.Parse(inv.URL)
@@ -74,7 +74,7 @@ func TestPeopleOverTheSocket(t *testing.T) {
 	if _, err := c.UpdateUser(ctx, "alice", bridge.UserChange{Disabled: &off}); err == nil || !strings.Contains(err.Error(), "without an owner") {
 		t.Errorf("disabling the last owner: %v", err)
 	}
-	if r, err := c.ResetUser(ctx, "bob"); err != nil || !strings.Contains(r.URL, "/console/reset?code=") || r.User != "bob" {
+	if r, err := c.ResetUser(ctx, "bob"); err != nil || !strings.Contains(r.URL, "/workspace/reset?code=") || r.User != "bob" {
 		t.Errorf("reset: %+v %v", r, err)
 	}
 

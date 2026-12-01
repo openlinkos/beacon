@@ -61,20 +61,6 @@ func SettingsHandler(s Settings) http.Handler {
 	return mux
 }
 
-// GetSettings fetches the redacted system settings from the running service.
-func (c *Client) GetSettings(ctx context.Context) (config.SettingsView, error) {
-	var out config.SettingsView
-	err := c.do(ctx, http.MethodGet, "/v1/settings", nil, &out)
-	return out, err
-}
-
-// UpdateSettings updates system settings on the running service.
-func (c *Client) UpdateSettings(ctx context.Context, in config.SettingsInput) (config.SettingsView, error) {
-	var out config.SettingsView
-	err := c.do(ctx, http.MethodPut, "/v1/settings", in, &out)
-	return out, err
-}
-
 // RulesToken reads or rotates the rule engine's bearer token over the admin socket.
 func (c *Client) RulesToken(ctx context.Context, rotate bool) (string, error) {
 	var out RulesTokenResponse

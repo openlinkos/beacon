@@ -24,7 +24,7 @@ export type SSHKey = { private_key?: string; public_key?: string; fingerprint?: 
 export type APICredential = { endpoint?: string; method?: string; header_name?: string; secret?: string }
 export type TOTPCode = { code: string; period: number; remaining: number; digits: number }
 
-export type Content = {
+type Content = {
   notes?: string
   fields?: CustomField[]
   login?: Login
@@ -71,7 +71,6 @@ export type Grant = {
   id: string; agent: string; owner: string; item_id?: string; item_name?: string; collection_id?: string; collection_name?: string
   mode: 'use' | 'read'; until: string; expired: boolean; created_at: string; created_by?: string
 }
-export type VaultStatus = { available: boolean; verified_until?: string; exposed_check: boolean; import_formats: string[] }
 
 export const itemTypes: { type: ItemType; label: string; icon: string }[] = [
   { type: 'login', label: msg('Login'), icon: 'globe' },

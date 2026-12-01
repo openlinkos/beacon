@@ -12,6 +12,7 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/oauth"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/web/link"
 )
 
 // /oauth/authorize, where an MCP client such as Claude Code or Codex sends a person to let it use Beacon
@@ -48,6 +49,7 @@ type consentPage struct {
 	NoMachines         string
 	Error, Broken      string
 	SignedInAs, Return string
+	CSRF               string // the session's, which the form carries
 
 	// Provenance says where what the client says about itself comes from: who registered it and when,
 	// or the host of its metadata document. RedirectWarning says, prominently, that the answer goes to a
@@ -109,7 +111,7 @@ func (s *Server) oauthProblem(w http.ResponseWriter, r *http.Request, v *viewer,
 // allowedBefore reports whether the person signed in has a grant for this client that has not ended:
 // one of their agents' OAuth sign-ins.
 func (s *Server) allowedBefore(v *viewer, clientID string) bool {
-	if v == nil || !v.person() || clientID == "" {
+	if v == nil || clientID == "" {
 		return false
 	}
 	now := s.now()
@@ -143,11 +145,6 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	v := s.viewer(r)
 	if v == nil {
 		toSignIn(w, r)
-		return
-	}
-	if !v.person() {
-		s.message(w, r, v, http.StatusForbidden, s.t("Sign in with your account"),
-			s.t("An OAuth client acts as one of a person's agents, so it is allowed by a person signed in with their account, not with a token. Sign out, sign in with your username and password, and start again from the client."))
 		return
 	}
 	q, problem := s.OAuth.Parse(r, r.URL.Query())
@@ -313,16 +310,11 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 	}
 	v := s.viewer(r)
 	if v == nil { // the sign-in ended meanwhile: sign in, and see the question again
-		http.Redirect(w, r, consolePath("/sign-in")+"?next="+url.QueryEscape("/oauth/authorize?"+authorizeParams(r.PostForm).Encode()), http.StatusSeeOther)
+		http.Redirect(w, r, link.SignInPath("/oauth/authorize?"+authorizeParams(r.PostForm).Encode()), http.StatusSeeOther)
 		return
 	}
 	if !sameOrigin(r) || !equal(r.PostForm.Get(csrfField), v.Session.CSRF) {
-		s.message(w, r, v, http.StatusForbidden, s.t("The form has expired"), s.t("Reload the page and try again."))
-		return
-	}
-	if !v.person() {
-		s.message(w, r, v, http.StatusForbidden, s.t("Sign in with your account"),
-			s.t("An OAuth client acts as one of a person's agents, so it is allowed by a person signed in with their account, not with a token. Sign out, sign in with your username and password, and start again from the client."))
+		s.message(w, r, http.StatusForbidden, s.t("The form has expired"), s.t("Reload the page and try again."))
 		return
 	}
 	q, problem := s.OAuth.Parse(r, r.PostForm)

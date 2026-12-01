@@ -143,7 +143,7 @@ func TestCheckDrillRefusesRedirectsAndRedactsReplies(t *testing.T) {
 
 	const agent = "private-agent-token"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/beacon/api/v1/token" || r.Header.Get("Authorization") != "Bearer "+agent {
+		if r.Method != http.MethodGet || r.URL.Path != "/beacon/api/v1/me" || r.Header.Get("Authorization") != "Bearer "+agent {
 			t.Errorf("unexpected preflight route %s %s", r.Method, r.URL.Path)
 		}
 		w.Header().Set("Location", destination.URL)

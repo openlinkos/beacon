@@ -1,44 +1,20 @@
-// The platform: administration (people, agents, tokens, audit, settings, MCP and the
-// API), one's own account, and signing in. Most pages here are the older ones until they move onto the
-// REST API.
-import { ChangesView } from '../../admin-view'
-import { ApiPage, McpPage } from '../../capabilities-page'
-import { PublicAuthPage } from '../../public-auth'
-import { legacy, search } from '../../legacy'
+// The platform: administration (people, groups, agents, tokens, settings, MCP and the API), the audit
+// pages, one's own account, signing in and the pages one-time links open, all on the REST API.
 import { api } from '../../lib/api'
 import { href } from '../../lib/router'
 import { AccountPage } from './account'
 import { AgentsPage } from './agents'
+import { ChangesPage } from './changes'
+import { ApiPage, McpPage } from './connect'
 import { GroupsPage } from './groups'
+import { LinkPage } from './links'
 import { AuditPage, SignInsPage } from './logs'
 import { PeoplePage } from './people'
 import { SettingsPage } from './settings'
 import { SignInPage } from './signin'
 import { TokensPage } from './tokens'
 import { msg } from '../../lib/i18n'
-import type { Area, RouteDef } from '../../lib/router'
-
-// The sign-in, setup, invitation and reset pages read their words with the page they show; these
-// stand in until it has come.
-const publicFallbackLabels: Record<string, string> = {
-  failed: 'Request failed',
-  loadError: 'Failed to load data',
-  loading: 'Loading...',
-  backHome: 'Beacon home',
-  signInHeadline: 'Operations infrastructure for people and AI agents',
-  signInTagline: 'Monitoring from many locations, an SSH channel, credential custody and a full audit log.',
-  highlightProbe: 'Multi-location probing',
-  highlightSSH: '5-min SSH certificates',
-  highlightMCP: 'Native MCP + OAuth 2.1',
-}
-
-const publicAuth = (route: string): RouteDef => ({
-  path: '/' + route,
-  public: true,
-  render: ctx => (
-    <PublicAuthPage key={route + search(ctx)} route={route} search={search(ctx)} t={key => publicFallbackLabels[key] ?? key} />
-  ),
-})
+import type { Area } from '../../lib/router'
 
 export const platform: Area = {
   id: 'platform',
@@ -70,9 +46,9 @@ export const platform: Area = {
   ],
   routes: [
     { path: '/sign-in', public: true, render: ctx => <SignInPage next={ctx.query.get('next')} /> },
-    publicAuth('setup'),
-    publicAuth('join'),
-    publicAuth('reset'),
+    { path: '/setup', public: true, render: ctx => <LinkPage route="setup" code={ctx.query.get('code') ?? ''} /> },
+    { path: '/join', public: true, render: ctx => <LinkPage route="join" code={ctx.query.get('code') ?? ''} /> },
+    { path: '/reset', public: true, render: ctx => <LinkPage route="reset" code={ctx.query.get('code') ?? ''} /> },
     { path: '/people', scope: 'accounts:write', render: () => <PeoplePage /> },
     { path: '/people/:name', scope: 'accounts:write', render: ({ params }) => <PeoplePage selected={params.name} /> },
     { path: '/groups', scope: 'status:read', render: () => <GroupsPage /> },
@@ -83,10 +59,10 @@ export const platform: Area = {
     { path: '/account', render: () => <AccountPage /> },
     { path: '/audit', scope: 'status:read', render: () => <AuditPage /> },
     { path: '/sign-ins', render: () => <SignInsPage /> },
-    { path: '/changes', render: legacy((l, ctx) => <ChangesView key={l.session.language + search(ctx)} query={search(ctx)} csrf={l.csrf} t={l.t} />) },
+    { path: '/changes', scope: 'status:read', render: () => <ChangesPage /> },
     { path: '/settings/:section', render: ({ params }) => <SettingsPage section={params.section} /> },
-    { path: '/mcp', render: legacy(l => <McpPage key={l.session.language} session={l.session} t={l.t} />) },
-    { path: '/api', render: legacy(l => <ApiPage key={l.session.language} session={l.session} t={l.t} />) },
+    { path: '/mcp', render: () => <McpPage /> },
+    { path: '/api', render: () => <ApiPage /> },
   ],
   redirects: [
     { from: '/settings', to: '/settings/general' },

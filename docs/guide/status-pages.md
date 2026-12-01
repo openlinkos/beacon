@@ -24,8 +24,8 @@ Beacon serves the pages itself, and readers do not sign in.
 
 ## Create a public page {#create-a-public-page}
 
-1. Sign in at `/console` on Beacon's main host and open **Status pages**. Create a page: a name such as `customer-status` for its address, a title your users will recognise, and the monitors to show. Each becomes a component; give it a public title of its own when its monitor's name is internal.
-2. Edit the page in place: its description, logo, footer, groups of components and a pinned announcement. Review the incident updates and maintenance announcements the page will make public: it shows incidents on its monitors, with updates from notes that begin with `public:`.
+1. Sign in at `/workspace` on Beacon's main host and open **Status pages**. Create a page: a name such as `customer-status` for its address, a title your users will recognise, and the monitors to show. Each becomes a component; give it a public title of its own when its monitor's name is internal.
+2. Edit the page in place: its description, logo, footer, groups of components, a pinned announcement and whether components show their certificates' days left. Review the incident updates and maintenance announcements the page will make public: it shows incidents on its monitors, with updates from notes that begin with `public:`.
 3. Save, then open `/status/customer-status` in a signed-out browser and check its title, components, incidents and maintenance. A browser may cache the earlier response for up to 30 seconds. The change is a version in the configuration history and can be reverted.
 
 On an installation with no status pages, the first page is the default at `/` and `/status`. An additional page has its own `/status/<name>` address and keeps the existing default in place; set `default: true` on the page you want as the default [in its definition](#define-your-own-page).
@@ -71,6 +71,7 @@ status_pages:
     description: Whether Example's public services work, from where their users are.
     logo: https://example.com/logo.svg   # an https image for the header
     footer: Questions? Write to support@example.com.
+    show_cert_expiry: true           # each component: days its soonest certificate has left
     pinned:                          # an announcement at the top, until removed
       title: New sign-in page from Monday
       body: Sign-in moves to https://example.com/login.
@@ -223,7 +224,7 @@ A single window lasts at most 7 days and starts within 90. A start in the past i
 
 Maintenance an agent or a standalone token plans is an agent's, as its silence is ([Take over an alert](on-call.md#take-over-an-alert)). It quiets nothing, so people are still paged for what breaks. The pages announce it, and show its components in maintenance while they work, but an outage meanwhile shows as an outage and counts against availability. `GET /api/v1/maintenance` marks it `by_agent`.
 
-A silence a person made another way (`POST /api/v1/silences`, `beacon silence create`) is shown as maintenance too, if its comment begins with `maintenance:`. An agent's or a token's silence is not. Planning and ending are recorded in the audit log and echoed to the alert chat.
+A silence a person made another way (`POST /api/v1/alerts/{id}/silence`, `beacon silence create`) is shown as maintenance too, if its comment begins with `maintenance:`. An agent's or a token's silence is not. Planning and ending are recorded in the audit log and echoed to the alert chat.
 
 ## A host of its own
 

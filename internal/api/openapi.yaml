@@ -45,7 +45,7 @@ tags:
   - name: Status & Maintenance
     description: Public status pages with 90-day component history and scheduled maintenance windows.
   - name: Identity & Agents
-    description: Self-introspection, live capability discovery, delegated agents, SSH keys, token lifecycle and team accounts.
+    description: Who the caller is (/me), signing in, one-time links, people and groups, delegated agents, SSH keys and token lifecycle.
   - name: Governance
     description: "Hash-chained audit log, revocable view-only share links, and the password vault (/vault): items in personal vaults and shared collections, folders, agents' grants, the generator, TOTP codes, Send links, import, export and health reports."
 components:
@@ -76,7 +76,7 @@ components:
             session.not_found, session.recording_unavailable,
             config.not_found, config.invalid, config.conflict, monitor.not_found, monitor.unavailable, monitor.not_probed, channel.not_found, channel.exists, status.not_found, maintenance.not_found, maintenance.ended,
             token.too_soon, token.not_renewable, token.not_found, token.not_revocable, token.forbidden, machine.disconnected,
-            probe.busy, probe.not_found, probe.unavailable, probe.not_recorded, user.not_found, user.last_owner, group.not_found, group.exists, group.member_unknown, group.not_member, link.not_found, key.not_found, key.exists,
+            probe.busy, probe.not_found, probe.unavailable, probe.not_recorded, user.not_found, user.last_owner, group.not_found, group.exists, group.member_unknown, group.not_member, link.not_found, link.expired, link.withdrawn, link.failed, setup.done, user.bad_username, user.reserved, user.exists, key.not_found, key.exists,
             agent.not_found, agent.exists,
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
@@ -1998,7 +1998,7 @@ components:
       type: object
       properties:
         version: {type: integer}
-        section: {type: string, enum: [general, security, ssh, storage, alerting]}
+        section: {type: string, enum: [general, security, ssh, storage, alerting, vault]}
         settings: {type: object, additionalProperties: true}
         configured_secrets: {type: object, additionalProperties: {type: boolean}}
   parameters:
@@ -2649,10 +2649,10 @@ paths:
         language, time zone, branding, links, share-link lifetime, OAuth), security (two-factor sign-in required
         of everyone, session lifetime, recent sign-in window), ssh, storage and alerting (grouping, escalation, the
         Feishu app and group bot, Pushover, Bark, the healthchecks.io ping, agent hooks, change events and the older
-        webhook and Slack settings). Notification channels live with
+        webhook and Slack settings), and vault (the hosts API credentials may be sent to, the exposed-password check). Notification channels live with
         monitoring. Secrets are shown only as configured or not.
       parameters:
-        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, alerting]}}
+        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, alerting, vault]}}
       responses:
         "200":
           description: The section
@@ -2669,7 +2669,7 @@ paths:
         ("" clears one). With if_version, a change made meanwhile is settings.conflict (409). Validated
         (settings.invalid, 422), audited, applied at once and echoed to the alert chat.
       parameters:
-        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, alerting]}}
+        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, alerting, vault]}}
       requestBody:
         required: true
         content:
@@ -2724,26 +2724,6 @@ paths:
       security: []
       responses:
         "200": {description: The OpenAPI document}
-  /capabilities:
-    get:
-      tags: [Identity & Agents]
-      summary: Discover Beacon domains, enabled features, MCP resources/prompts and caller-available operations
-      description: "Any authenticated credential. Returns the caller's resolved identity, active server features, six operational domains with per-operation availability, and the MCP resource and prompt catalog."
-      responses:
-        "200":
-          description: Live capability and domain discovery document
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [caller, features, domains, resources, prompts]
-                properties:
-                  caller: {type: object}
-                  features: {type: object}
-                  domains: {type: array, items: {type: object}}
-                  resources: {type: array, items: {type: object}}
-                  prompts: {type: array, items: {type: object}}
-        default: {$ref: "#/components/responses/Error"}
   /alerts:
     get:
       tags: [Incidents]
@@ -2967,29 +2947,6 @@ paths:
                 type: object
                 properties:
                   silences: {type: array, items: {type: object}}
-        default: {$ref: "#/components/responses/Error"}
-    post:
-      tags: [Incidents]
-      summary: Silence a firing alert group
-      description: "Scope: alerts:write. At most 24 hours; a comment is required. Also acknowledges the group. A silence made with an agent's credential or a standalone token is recorded but mutes nothing, so people are still notified; only a person's silence mutes alerts."
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [alert, duration, comment]
-              properties:
-                alert: {type: string, description: Alert group id}
-                duration: {type: string, examples: ["1h", "30m"]}
-                comment: {type: string}
-      responses:
-        "201":
-          description: The silenced group
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Alert"}
         default: {$ref: "#/components/responses/Error"}
   /silences/{id}:
     delete:
@@ -3315,7 +3272,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/SearchResult"}
         default: {$ref: "#/components/responses/Error"}
-  /machines/{name}/file:
+  /machines/{name}/files/text:
     get:
       tags: [Machines & SSH]
       summary: Read lines of a text file
@@ -3522,6 +3479,30 @@ paths:
         nothing; closing the socket stops watching. A session that is not open gets session.not_live.
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "101": {description: Switching protocols}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/{name}/terminal:
+    get:
+      tags: [Machines & SSH]
+      summary: Open a shell in the browser (WebSocket)
+      description: |
+        A person's console session only, from Beacon's own pages (auth.cross_origin otherwise), with the
+        session's CSRF secret in the csrf query parameter (auth.csrf otherwise) and machines:ssh; the access
+        rules then decide as for SSH. Upgrades to a WebSocket carrying a recorded interactive shell on the
+        machine, as the account (query account, else the machine's default). The browser sends what is typed
+        as binary messages and `{"type":"resize","cols":120,"rows":36}`; the server sends the shell's output
+        as binary messages and JSON text messages: `{"type":"ready","sessionId":…,"machine":…}`,
+        `{"type":"exit","sessionId":…,"exitCode":0}`, or `{"type":"error","code":…,"message":…}` with a
+        stable code (machine.disconnected, machine.unreachable, machine.forbidden, access.denied, ssh.paused,
+        ssh.disabled, session.terminated) and the reason in the person's language. Agents use SSH or
+        run_command instead.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: csrf, in: query, required: true, schema: {type: string}}
+        - {name: account, in: query, schema: {type: string}}
+        - {name: cols, in: query, schema: {type: integer}}
+        - {name: rows, in: query, schema: {type: integer}}
       responses:
         "101": {description: Switching protocols}
         default: {$ref: "#/components/responses/Error"}
@@ -4323,6 +4304,7 @@ paths:
                   display_name: {type: string}
                   agent: {type: string}
                   token: {type: string, description: The token the caller came with}
+                  subject: {type: string, description: "What a machine's or service's token writes as"}
                   preset: {type: string, enum: [readonly, oncall, operator, custom], description: "An agent's preset"}
                   credential: {type: string, enum: [token, oauth, console], description: "What the caller came with; MCP's whoami gives this same view"}
                   client: {type: string, description: "The OAuth client's name, for an OAuth sign-in"}
@@ -4355,6 +4337,7 @@ paths:
                       openapi: {type: string}
                       mcp: {type: string}
                       repo: {type: string, format: uri}
+                      home: {type: string, description: "The public site: the default status page, the first one, or Beacon's home page"}
                   expires: {type: string, format: date-time, description: "When the credential, or the console's session, ends"}
                   csrf: {type: string, description: "The console session's CSRF secret; only with the console's session"}
                   groups: {type: array, items: {type: string}, description: "The person's user groups; for an agent, its owner's"}
@@ -4649,6 +4632,78 @@ paths:
       responses:
         "200": {description: Signed out}
         default: {$ref: "#/components/responses/Error"}
+  /links/{code}:
+    get:
+      tags: [Identity & Agents]
+      summary: What a one-time link is for
+      parameters:
+        - {name: code, in: path, required: true, schema: {type: string}, description: "The code from the link's address (?code=)"}
+      description: >-
+        No credential. A setup link (beacon setup), an invitation or a password reset link, without its code:
+        its kind, an invitation's role, note and who made it, the account a reset is for and the tokens of
+        that person's agents a new password leaves working. A link that does not work is link.not_found
+        (404: used already, or wrong; counts as a failed attempt from the address), link.expired or
+        link.withdrawn (410: whoever made it may no longer make such a link); a setup link once Beacon has
+        an account is setup.done (409). Too many failures from the address: auth.too_many_failures (429).
+      security: []
+      responses:
+        "200":
+          description: The link
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [kind, expires]
+                properties:
+                  kind: {type: string, enum: [setup, invite, reset]}
+                  role: {type: string, enum: [viewer, oncall, operator, owner]}
+                  note: {type: string}
+                  invited_by: {type: string}
+                  user: {type: string}
+                  expires: {type: string, format: date-time}
+                  tokens: {type: array, items: {type: string}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Identity & Agents]
+      summary: Use a one-time link
+      parameters:
+        - {name: code, in: path, required: true, schema: {type: string}}
+      description: >-
+        No credential, from Beacon's own pages. A setup link or an invitation makes the account (username,
+        display name, password); a reset link sets the account's new password, ends its console sign-ins
+        and its agents' OAuth sign-ins, removes its own SSH keys and, with revoke_tokens, revokes its
+        agents' tokens. Either way the link is used up and the change is in the audit log. The person is
+        then signed in, as POST /sign-in answers, unless the account has two-factor sign-in or the owner
+        requires it: then the answer is status sign_in, and the person signs in with the new password and
+        the second step. Errors as for GET, and user.bad_username, user.reserved or bad_input (400), user.exists (409),
+        password.weak (400).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                username: {type: string, description: "Setup and invitations: 2 to 32 lower-case letters, digits, dots, dashes and underscores"}
+                display_name: {type: string, maxLength: 64}
+                password: {type: string, minLength: 10}
+                revoke_tokens: {type: boolean, description: "Reset: also revoke the tokens of the person's agents"}
+      responses:
+        "200":
+          description: Signed in, or sign in next
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {$ref: "#/components/schemas/SignedIn"}
+                  - type: object
+                    required: [status, username]
+                    properties:
+                      status: {type: string, enum: [sign_in]}
+                      username: {type: string}
+        default: {$ref: "#/components/responses/Error"}
   /sign-in/confirm:
     post:
       tags: [Identity & Agents]
@@ -4868,7 +4923,7 @@ paths:
     get:
       tags: [Identity & Agents]
       summary: "The caller's own credential: what it may do, when it expires, whether it may renew itself"
-      description: "Any credential. Kept for the released on-call harness's drill check; GET /me replaces it."
+      description: "Any credential. Deprecated: kept for the on-call harness of earlier releases, whose drill check reads it; GET /me says the same and is what the harness reads now."
       deprecated: true
       responses:
         "200":
@@ -5690,19 +5745,6 @@ paths:
             schema: {type: object, properties: {id: {type: string}, name: {type: string}}}
       responses:
         "201": {$ref: "#/components/responses/MonitorSaved"}
-        default: {$ref: "#/components/responses/Error"}
-  /monitors/{id}/probe:
-    post:
-      tags: [Monitoring]
-      summary: Have every location that checks the monitor check it again, now
-      description: "Scope: alerts:write. As POST /probe-now with service; monitor.not_probed for a push, group or paused monitor."
-      parameters: [{$ref: "#/components/parameters/ID"}]
-      responses:
-        "200":
-          description: Each location's answer
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ProbeNow"}
         default: {$ref: "#/components/responses/Error"}
   /monitors/{id}/push-token:
     post:

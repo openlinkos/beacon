@@ -238,7 +238,7 @@ What the channel guarantees here is in the [security model](../self-hosting/secu
    ssh -F ~/.ssh/beacon-claude-code.conf edge-1 hostname
    ```
 
-2. **Read the session back.** Open `/console/sessions`, or ask for `list_sessions`. The session has a recording and shows `person / agent` as the actor. If alert chat is configured, it also gets a replay link for a signed-in reader.
+2. **Read the session back.** Open **Sessions** in the console (`/workspace/sessions`), or ask for `list_sessions`. The session has a recording and shows `person / agent` as the actor. If alert chat is configured, it also gets a replay link for a signed-in reader.
 
 When the channel refuses, it says why. [The agent cannot reach a machine](../self-hosting/troubleshooting.md#the-agent-cannot-reach-a-machine) lists every message and what to do about it. The audit log records the refusal as `ssh_refused`, with the machine and the reason, once a minute for the same identity, machine and reason.
 

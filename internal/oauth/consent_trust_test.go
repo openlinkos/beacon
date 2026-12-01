@@ -33,11 +33,11 @@ func TestAuthorizeErrorsRedirectOnlyToAllowedClients(t *testing.T) {
 
 	br := b.browser()
 	code, _, hd := br.do(http.MethodGet, "/oauth/authorize?"+bad.Encode(), nil)
-	if code != http.StatusSeeOther || !strings.HasPrefix(hd.Get("Location"), "/console/sign-in?next=") {
+	if code != http.StatusSeeOther || !strings.HasPrefix(hd.Get("Location"), "/workspace/sign-in?next=") {
 		t.Errorf("signed out: %d %q", code, hd.Get("Location"))
 	}
 	// a consent form posted without a sign-in goes to sign in too
-	if code, _, hd := br.do(http.MethodPost, "/oauth/authorize", bad); code != http.StatusSeeOther || !strings.HasPrefix(hd.Get("Location"), "/console/sign-in?next=") {
+	if code, _, hd := br.do(http.MethodPost, "/oauth/authorize", bad); code != http.StatusSeeOther || !strings.HasPrefix(hd.Get("Location"), "/workspace/sign-in?next=") {
 		t.Errorf("a form without a sign-in: %d %q", code, hd.Get("Location"))
 	}
 
@@ -108,11 +108,6 @@ func TestDocumentsFetchedOnlyForSignedInPeople(t *testing.T) {
 	anon := b.browser()
 	anon.do(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil)
 	anon.do(http.MethodPost, "/oauth/authorize", q)
-	tb := b.browser()
-	secret := b.env.Token(t, "legacy", "status:read")
-	_, page, _ := tb.do(http.MethodGet, "/console/sign-in?with=token", nil)
-	tb.do(http.MethodPost, "/console/sign-in", url.Values{"token": {secret}, "form": {formRe.FindStringSubmatch(page)[1]}})
-	tb.do(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil)
 	if n := fetched.Load(); n != 0 {
 		t.Fatalf("the document was fetched %d times for requests no person signed in to", n)
 	}

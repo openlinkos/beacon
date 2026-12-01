@@ -31,6 +31,9 @@ var SettingsSections = map[string]settingsSection{
 	"security": {keys: []string{"security"}},
 	"ssh":      {keys: []string{"ssh"}, secrets: []string{"s3_access_key_id", "s3_secret_access_key"}},
 	"storage":  {keys: []string{"storage", "victoriametrics", "gateway"}, secrets: []string{"victoriametrics_password"}},
+	// vault is the password vault's: the hosts API credentials may be sent to, and whether the reports
+	// may ask Have I Been Pwned.
+	"vault": {keys: []string{"credentials"}},
 	// alerting is the way to the people on call (monitoring's): grouping, escalation, the Feishu app and
 	// its group bot, Pushover, Bark, the healthchecks.io ping, the agents' hooks and change events, and
 	// the older webhook and Slack settings that notification channels replace.
