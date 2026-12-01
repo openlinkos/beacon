@@ -45,6 +45,8 @@ If a service has one machine operators should open during an outage, set the mon
 | `redis` | A host, or `host:port` (6379 by default) | `PING` is answered with `PONG`, after signing in when `password_file` is set | `redis`: `tls`, `ignore_tls`, `username` (an ACL user, with `password_file`), `password_file` |
 | `mqtt` | A host, or `host:port` (1883 by default, 8883 with TLS) | The broker accepts an MQTT 3.1.1 connection | `mqtt`: `tls`, `ignore_tls`, `username`, `password_file` |
 | `smtp` | A host, or `host:port` (25 by default, 465 with `tls`) | The server greets with 220 and answers `EHLO` with 2xx, after `STARTTLS` when asked | `smtp`: `starttls` (the server must offer it), `tls` (TLS from the start), `ignore_tls` |
+| `grpc` | `host:port` | The standard health service, `grpc.health.v1.Health/Check`, answers `SERVING` | `grpc`: `service` (the server as a whole by default), `plaintext` (HTTP/2 in clear text, h2c, rather than over TLS), `ignore_tls`, `metadata` (request headers: lower-case keys, never `grpc-…`) |
+| `docker` | A container's name or id | The container runs on the host of each location that checks it and, when it has a health check, is healthy | None of its own; `locations` names the locations whose hosts run it ([Docker containers](#docker)) |
 | `registry` | The registry's `https` URL | The registry serves the image's manifest | `registry`: `repository`, `reference`, `username`, `password_file` |
 | `git` | The repository's `https` URL | The repository answers with its refs | `git`: `username`, `password_file` |
 | `rdap` | A domain | The domain is registered; its expiry is read | `rdap`: `server` (`https://rdap.org` by default) |
@@ -69,7 +71,36 @@ Every type shares:
 - **SMTP** reads the greeting and says `EHLO`. It sends no mail and never signs in.
 - **The monitor's page** says how the check is made: over TLS, as which user, the query and the value expected.
 
+**gRPC** monitors call the standard health service, as `grpc_health_probe` does, with no gRPC library on the probe. The call goes over TLS, and the certificate's expiry is a result, so `cert_expiry_days` warns of it. With `plaintext`, it goes over HTTP/2 in clear text (h2c), which the server must accept without an upgrade. A server without the health service fails with `grpc_unimplemented`, and one that does not know the `service` asked about with `grpc_not_found`. Any other status than `OK` fails with `grpc_` and the status's name, and an answer other than `SERVING` with `not_serving`.
+
 **Ping** needs no extra software on the probe. It uses an unprivileged ICMP socket where the system allows one (Linux within `net.ipv4.ping_group_range`, macOS, the BSDs), and a raw socket otherwise, which needs root or `CAP_NET_RAW`. Where neither opens, the check fails with the reason `config` and says why.
+
+### Docker containers {#docker}
+
+A `docker` monitor asks whether a container runs on the probe location's own host. Each location in its `locations` asks the Docker Engine on its machine, with one request, `GET /containers/{name}/json`. It is up when the container is running (not paused or restarting) and, when the container has a health check, healthy. It fails with `not_found` when there is no such container, `not_running` when it is exited, paused or restarting, and `unhealthy` while its health check says `starting` or `unhealthy`. A docker monitor needs its `locations`, and takes no `regions`: a location whose host does not run the container would find it missing.
+
+The monitor names only the container. Which Engine a probe asks is set on the probe, never from the centre: `beacon-probe -docker-host`, `unix:///var/run/docker.sock` by default, or `tcp://127.0.0.1:2375` for an Engine or a socket proxy listening on TCP without TLS. Without access, the check fails with `connect` (nothing at the address) or `config` (the probe may not open the socket).
+
+**Before you give a probe the Docker socket**, know what it means:
+
+- **Access to the socket is root on the host.** Whoever can write to it can start a privileged container. Putting the `beacon-probe` user in the `docker` group gives the probe, and anyone who takes it over, that power.
+- **The probe only reads.** It sends no request but `GET /containers/{name}/json`, and the name is checked (letters, digits, dots, dashes and underscores), so a monitor cannot make it ask anything else. The answer holds the container's configuration, its environment included; the probe keeps only the state and sends nothing else to the centre.
+- **Someone with `config:write`** can still learn whether a container of a given name exists and runs on that host.
+
+So give the probe a **socket proxy that allows container inspection alone**, on the loopback interface, rather than the socket. With nginx, for example:
+
+```nginx
+server {
+  listen 127.0.0.1:2375;
+  location ~ ^(/v[0-9.]+)?/containers/[A-Za-z0-9][A-Za-z0-9_.-]*/json$ {
+    limit_except GET { deny all; }
+    proxy_pass http://unix:/var/run/docker.sock;
+  }
+  location / { return 403; }
+}
+```
+
+Then start the probe with `-docker-host tcp://127.0.0.1:2375`: with the reference unit, a drop-in (`systemctl edit beacon-probe`) that repeats its `ExecStart` with the flag added. A general-purpose proxy that allows every `GET` under `/containers` also serves logs and copies files out of containers; limit it to `/json`.
 
 ## When a monitor is down {#evaluation}
 
@@ -110,7 +141,7 @@ The rule engine keeps `ProbeLocationDown` (a probe location stops reporting) and
 
 A push or group monitor is not probed. The probes pick up a change on their next fetch, within a minute, and check each monitor at its own interval.
 
-A probe skips the monitors it cannot check, and reports nothing for them. Probes of the first probe protocol keep checking the HTTP, TCP, registry, Git and RDAP monitors they can describe, at their own interval, and skip ping, DNS, keyword and JSON queries, request bodies, authentication and TLS options. Probes of the second also check those, and skip the database, broker and mail server monitors (`postgres`, `mysql`, `mongodb`, `redis`, `mqtt` and `smtp`). Upgrade `beacon-probe` on a location to have it check them all.
+A probe skips the monitors it cannot check, and reports nothing for them. Probes of the first probe protocol keep checking the HTTP, TCP, registry, Git and RDAP monitors they can describe, at their own interval, and skip ping, DNS, keyword and JSON queries, request bodies, authentication and TLS options. Probes of the second also check those, and skip the database, broker and mail server monitors (`postgres`, `mysql`, `mongodb`, `redis`, `mqtt` and `smtp`). Probes of the third check those too, and skip `grpc` and `docker`. Upgrade `beacon-probe` on a location to have it check them all.
 
 ## Add a probe location {#locations}
 
@@ -139,7 +170,7 @@ Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_
 | --- | --- |
 | `dns` | The name did not resolve |
 | `dns_answer` | The name resolved, but not to what was expected |
-| `connect` | The connection was refused or reset |
+| `connect` | The connection was refused or reset, or no Docker Engine answers at the probe's `-docker-host` |
 | `timeout` | No answer in time |
 | `tls` | The TLS handshake or the certificate failed |
 | `not_ssl` | Plain HTTP where HTTPS was required |
@@ -147,10 +178,13 @@ Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_
 | `http_status` | A status code the monitor does not accept |
 | `body`, `keyword` | The keyword is missing, or one that must be absent is there |
 | `json_query` | The JSON query did not hold |
-| `protocol` | An answer of the wrong kind: not JSON, or not the protocol of the database, broker or mail server |
+| `protocol` | An answer of the wrong kind: not JSON, not the protocol of the database, broker or mail server, or not gRPC over HTTP/2 |
 | `banner` | A server did not say what was expected: a TCP line, an error, a refusal, or a value other than `expected` |
 | `no_reply` | No echo reply to a ping |
-| `auth`, `manifest` | The credentials were refused (a database, Redis, an MQTT broker, a registry), or a registry has no such manifest |
+| `auth`, `manifest` | The credentials were refused (a database, Redis, an MQTT broker, a registry, a Docker socket proxy), or a registry has no such manifest |
+| `grpc_…` | A gRPC call failed with that status: `grpc_unimplemented` (no health service), `grpc_not_found` (the server does not know the service), `grpc_unavailable`, `grpc_unauthenticated` and the rest. An HTTP status from a proxy counts as gRPC clients take it: 502, 503 and 504 as `grpc_unavailable` |
+| `not_serving` | The gRPC health service answered, but not `SERVING` |
+| `not_found`, `not_running`, `unhealthy` | The Docker Engine has no such container; it is not running (the probe's log and `probe_docker_container_state` say whether exited, paused or restarting); its health check does not say `healthy` |
 | `config` | The monitor or the probe cannot run the check |
 | `no_push` | A push monitor's job did not report in time |
 

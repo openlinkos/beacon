@@ -32,6 +32,11 @@ func TestCheckAndRun(t *testing.T) {
 	if code := run([]string{"nonsense"}, &out, &errb); code != 2 {
 		t.Fatalf("unknown command: %d", code)
 	}
+	errb.Reset()
+	if code := run([]string{"run", "-modules", f, "-docker-host", "ssh://docker.example.com", "http_204", srv.URL}, &out, &errb); code != 2 ||
+		!strings.Contains(errb.String(), "-docker-host") {
+		t.Fatalf("a Docker Engine the probe cannot ask: %d %s", code, errb.String())
+	}
 }
 
 // TestSecretsDir: check refuses a module whose password_file is a path, as the centre does; run reads

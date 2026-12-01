@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d3b1e3ee
+sourceHash: sha256-dbf17df4
 ---
 
 # 指标与告警规则 {#metrics-and-alert-rules}
@@ -55,7 +55,7 @@ sourceHash: sha256-d3b1e3ee
 
 ## 检测结果 {#the-probes-results}
 
-检测结果沿用 Blackbox Exporter 的指标名，为谁写的规则都能用：`probe_success`、`probe_duration_seconds`、`probe_http_status_code`、`probe_ssl_earliest_cert_expiry`。另有两个：`probe_failure_info{reason}` 说明失败原因，`beacon_probe_attempts` 说明试了几次。
+检测结果沿用 Blackbox Exporter 的指标名，为谁写的规则都能用：`probe_success`、`probe_duration_seconds`、`probe_http_status_code`、`probe_ssl_earliest_cert_expiry`。另有两个：`probe_failure_info{reason}` 说明失败原因，`beacon_probe_attempts` 说明试了几次。gRPC 检测还有 Blackbox Exporter 的 `probe_grpc_status_code` 和 `probe_grpc_healthcheck_response{serving_status}`，Docker 检测还有 `probe_docker_container_state{state}`。
 
 网关给每个结果打上目录里的 `location`、`region`、`network` 和 `host` 标签，以及 `job="probe"`。监控的标签（`service` 和 `monitor`，都是它的 id，以及 `severity`、`failure_domain`、`module` 和它自己的 `labels`）直达规则和卡片。
 

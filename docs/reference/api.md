@@ -458,7 +458,7 @@ Each sends with a token of its own:
 | --- | --- | --- |
 | `POST /api/v1/import/prometheus` | `probe:write`, `host:write`, `heartbeat:write` | Samples in the Prometheus text format (what `beacon-probe` pushes), and heartbeats, labelled with the token's subject and kind (`job`); at most 200,000 samples an import. Lines the gateway does not pass are dropped ([Sources](sources.md#what-the-gateway-passes)) |
 | `POST /api/v1/write` | `probe:write`, `host:write` | Prometheus remote write, version 1, compressed with snappy; at most 16 MiB decompressed |
-| `GET /api/v1/targets` | `probe:write` | The targets this probe's location checks, with each group's interval. A probe gets the targets whose modules it can read, for the protocol it asks with (`?protocol=3` for every target); one that names none gets those of the first protocol |
+| `GET /api/v1/targets` | `probe:write` | The targets this probe's location checks, with each group's interval. A probe gets the targets whose modules it can read, for the protocol it asks with (`?protocol=4` for every target); one that names none gets those of the first protocol |
 | `GET /api/v1/modules` | `probe:write` | The probe module file the monitors compile to, for the protocol the probe asks with |
 | `GET /api/v1/agent` | `probe:write` | The location's settings: its id, probe timeout and retries |
 | `GET /api/v1/agent/requests` | `probe:write` | Probing on demand: a long-poll (`?wait=25s`, at most 55 seconds) for targets to probe now |

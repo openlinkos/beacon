@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-081eadca
+sourceHash: sha256-07774651
 ---
 
 # 检测一个服务
@@ -49,6 +49,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 | `redis` | 主机，或 `host:port`（默认 6379） | `PING` 得到 `PONG`；设置了 `password_file` 时先登录 | `redis`：`tls`、`ignore_tls`、`username`（ACL 用户，需配合 `password_file`）、`password_file` |
 | `mqtt` | 主机，或 `host:port`（默认 1883，使用 TLS 时 8883） | Broker 接受 MQTT 3.1.1 连接 | `mqtt`：`tls`、`ignore_tls`、`username`、`password_file` |
 | `smtp` | 主机，或 `host:port`（默认 25，`tls` 时 465） | 服务器以 220 问候，并以 2xx 应答 `EHLO`；要求时先完成 `STARTTLS` | `smtp`：`starttls`（服务器必须提供）、`tls`（一开始就用 TLS）、`ignore_tls` |
+| `grpc` | `host:port` | 标准健康检查服务 `grpc.health.v1.Health/Check` 返回 `SERVING` | `grpc`：`service`（默认检查整个服务器）、`plaintext`（用明文 HTTP/2，即 h2c，而不是 TLS）、`ignore_tls`、`metadata`（作为请求头发送：键用小写，不能是 `grpc-…`） |
+| `docker` | 容器的名称或 ID | 在检测它的每个检测点自己的主机上，容器正在运行；容器配置了健康检查时，还要是健康的 | 没有自己的设置；`locations` 写运行该容器的主机上的检测点（[Docker 容器](#docker)） |
 | `registry` | 镜像仓库的 `https` URL | 仓库能给出镜像的 manifest | `registry`：`repository`、`reference`、`username`、`password_file` |
 | `git` | 仓库的 `https` URL | 仓库返回它的 refs | `git`：`username`、`password_file` |
 | `rdap` | 域名 | 域名已注册；读出它的到期时间 | `rdap`：`server`（默认 `https://rdap.org`） |
@@ -73,7 +75,36 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 - **SMTP** 读取问候语并发送 `EHLO`。不发邮件，也从不登录。
 - **监控项页面**会说明检测方式：是否使用 TLS、以哪个用户登录、执行的查询和预期的值。
 
+**gRPC** 监控像 `grpc_health_probe` 那样调用标准健康检查服务，检测点上不装任何 gRPC 库。调用走 TLS，证书的到期时间也是检测结果，所以 `cert_expiry_days` 会提醒。设置 `plaintext` 后改用明文 HTTP/2（h2c），服务器必须不经升级直接接受它。没有健康检查服务的服务器检测失败，原因为 `grpc_unimplemented`；不认识所问 `service` 的服务器，原因为 `grpc_not_found`。其他不是 `OK` 的状态，原因为 `grpc_` 加上状态名；返回的不是 `SERVING` 时，原因为 `not_serving`。
+
 **Ping** 不需要在检测点上装额外的软件。系统允许时它用非特权 ICMP 套接字（Linux 上在 `net.ipv4.ping_group_range` 范围内的用户、macOS、BSD），否则用原始套接字，这需要 root 或 `CAP_NET_RAW`。两者都打不开时，检测失败，原因为 `config`，并说明为什么。
+
+### Docker 容器 {#docker}
+
+`docker` 监控检查某个容器是否在检测点自己的主机上运行。`locations` 里的每个检测点都向它所在机器上的 Docker Engine 发一个请求：`GET /containers/{name}/json`。容器正在运行（没有暂停、也不在重启）时算正常；容器配置了健康检查时，还要是健康的。没有这个容器时检测失败，原因为 `not_found`；容器已退出、暂停或正在重启时为 `not_running`；健康检查显示 `starting` 或 `unhealthy` 时为 `unhealthy`。docker 监控必须写 `locations`，不接受 `regions`：主机上没有运行这个容器的检测点会认为它不存在。
+
+监控只写容器名。检测点问哪个 Docker Engine，由检测点自己设置，从不由中心决定：`beacon-probe -docker-host`，默认 `unix:///var/run/docker.sock`；Engine 或套接字代理在 TCP 上监听（不带 TLS）时用 `tcp://127.0.0.1:2375`。没有访问权限时，检测失败，原因为 `connect`（这个地址上没有 Engine）或 `config`（检测点无权打开套接字）。
+
+**把 Docker 套接字交给检测点之前**，先弄清楚这意味着什么：
+
+- **能访问套接字就等于主机上的 root。** 能写这个套接字的人就能启动特权容器。把 `beacon-probe` 用户加进 `docker` 组，就把这个能力交给了检测点，以及任何接管了它的人。
+- **检测点只读。** 它只发 `GET /containers/{name}/json` 这一种请求，而且会检查容器名（只能是字母、数字、点、短横线和下划线），所以监控没法让它去问别的。返回内容里有容器的配置，包括环境变量；检测点只保留状态，不会把其他内容发给中心。
+- **有 `config:write` 的人**仍然可以知道某个名字的容器在那台主机上是否存在、是否在运行。
+
+所以，不要把套接字本身交给检测点，而是给它一个**只允许查看容器的套接字代理**，并且只监听回环接口。比如用 nginx：
+
+```nginx
+server {
+  listen 127.0.0.1:2375;
+  location ~ ^(/v[0-9.]+)?/containers/[A-Za-z0-9][A-Za-z0-9_.-]*/json$ {
+    limit_except GET { deny all; }
+    proxy_pass http://unix:/var/run/docker.sock;
+  }
+  location / { return 403; }
+}
+```
+
+然后用 `-docker-host tcp://127.0.0.1:2375` 启动检测点：用参考部署的 unit 时，写一个 drop-in（`systemctl edit beacon-probe`），在里面重复它的 `ExecStart` 并加上这个参数。允许 `/containers` 下所有 `GET` 的通用代理也会返回日志、从容器里拷出文件；请把它限制在 `/json`。
 
 ## 监控什么时候算故障 {#evaluation}
 
@@ -114,7 +145,7 @@ Beacon 根据检测点推送的结果，自己判断每个监控：
 
 推送和分组监控不由检测点检测。检测点在下一次拉取时（一分钟内）拿到修改，并按每个监控自己的间隔检测。
 
-检测点会跳过它不能检测的监控，也不为它们上报任何结果。第一版检测协议的检测点继续检测自己能描述的 HTTP、TCP、镜像仓库、Git 和 RDAP 监控（按它们自己的间隔），跳过 ping、DNS、关键字和 JSON 查询、请求体、认证和 TLS 选项。第二版的检测点也检测这些，但跳过数据库、消息 Broker 和邮件服务器的监控（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt` 和 `smtp`）。升级某个检测点上的 `beacon-probe`，它就会全部检测。
+检测点会跳过它不能检测的监控，也不为它们上报任何结果。第一版检测协议的检测点继续检测自己能描述的 HTTP、TCP、镜像仓库、Git 和 RDAP 监控（按它们自己的间隔），跳过 ping、DNS、关键字和 JSON 查询、请求体、认证和 TLS 选项。第二版的检测点也检测这些，但跳过数据库、消息 Broker 和邮件服务器的监控（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt` 和 `smtp`）。第三版的检测点这些也检测，但跳过 `grpc` 和 `docker`。升级某个检测点上的 `beacon-probe`，它就会全部检测。
 
 ## 添加检测点 {#locations}
 
@@ -143,7 +174,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | --- | --- |
 | `dns` | 名字解析不出来 |
 | `dns_answer` | 名字解析出来了，但不是预期的结果 |
-| `connect` | 连接被拒绝或被重置 |
+| `connect` | 连接被拒绝或被重置，或者检测点的 `-docker-host` 上没有 Docker Engine 应答 |
 | `timeout` | 没有按时应答 |
 | `tls` | TLS 握手或证书出错 |
 | `not_ssl` | 要求 HTTPS，却是明文 HTTP |
@@ -151,10 +182,13 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `http_status` | 监控不接受的状态码 |
 | `body`、`keyword` | 缺少关键字，或者出现了必须不存在的关键字 |
 | `json_query` | JSON 查询不成立 |
-| `protocol` | 应答的类型不对：不是 JSON，或者不是该数据库、消息 Broker 或邮件服务器的协议 |
+| `protocol` | 应答的类型不对：不是 JSON，不是该数据库、消息 Broker 或邮件服务器的协议，或者不是基于 HTTP/2 的 gRPC |
 | `banner` | 服务器没说出预期的内容：一行 TCP 回应、一个错误、一次拒绝，或者与 `expected` 不同的值 |
 | `no_reply` | ping 没有收到 echo 回应 |
-| `auth`、`manifest` | 凭据被拒绝（数据库、Redis、MQTT Broker、镜像仓库），或者镜像仓库没有这个 manifest |
+| `auth`、`manifest` | 凭据被拒绝（数据库、Redis、MQTT Broker、镜像仓库、Docker 套接字代理），或者镜像仓库没有这个 manifest |
+| `grpc_…` | gRPC 调用以这个状态失败：`grpc_unimplemented`（没有健康检查服务）、`grpc_not_found`（服务器不认识这个服务）、`grpc_unavailable`、`grpc_unauthenticated` 等。代理返回的 HTTP 状态按 gRPC 客户端的方式换算：502、503 和 504 算 `grpc_unavailable` |
+| `not_serving` | gRPC 健康检查服务应答了，但不是 `SERVING` |
+| `not_found`、`not_running`、`unhealthy` | Docker Engine 没有这个容器；容器没有运行（检测点日志和 `probe_docker_container_state` 会说明是已退出、暂停还是正在重启）；容器的健康检查不是 `healthy` |
 | `config` | 监控或检测点无法执行这次检测 |
 | `no_push` | 推送监控的任务没有按时上报 |
 
