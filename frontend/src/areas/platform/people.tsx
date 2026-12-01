@@ -8,7 +8,7 @@ import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
-import { href, navigate } from '../../lib/router'
+import { fullURL, href, navigate } from '../../lib/router'
 import { useMe } from '../../lib/session'
 import { copyText, DataTable, Drawer, EmptyState, Field, Menu, Modal, Mono, PageHeader, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
@@ -156,8 +156,8 @@ export function PeoplePage({ selected }: { selected?: string }) {
         {shown?.link.url && (
           <div className="admin-form">
             <p>{t('Send this link to that person only. It is shown only now, and works once, until {time}.', { time: format.dateTime(shown.link.expires) })}</p>
-            <Mono>{shown.link.url}</Mono>
-            <button type="button" className="button btn-sm" onClick={() => void copyText(shown.link.url ?? '', t('Copied'), true)}><Icon name="copy" size="xs" /><span>{t('Copy')}</span></button>
+            <Mono>{fullURL(shown.link.url)}</Mono>
+            <button type="button" className="button btn-sm" onClick={() => void copyText(fullURL(shown.link.url ?? ''), t('Copied'), true)}><Icon name="copy" size="xs" /><span>{t('Copy')}</span></button>
           </div>
         )}
       </Modal>

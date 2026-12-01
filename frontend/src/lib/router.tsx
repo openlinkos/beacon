@@ -125,6 +125,12 @@ export function href(path: string): string {
   return base + path.replace(/^\/+/, '')
 }
 
+// fullURL is an address Beacon handed out as a path (it does without a public address setting) as the
+// whole address on this site, for a link that is sent to someone or used elsewhere.
+export function fullURL(url: string): string {
+  return url.startsWith('/') && !url.startsWith('//') ? location.origin + url : url
+}
+
 export type Match = { route: RouteDef; ctx: RouteContext }
 
 // resolve finds the route for a location among areas, first area first, first route first.
