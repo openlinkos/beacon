@@ -48,7 +48,7 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Blocked":                     "已阻止",
 	"Bytes in and out":            "输入 / 输出字节",
 	"Checking…":                   "正在检查…",
-	"Choose a machine on the left to open a shell on it. Every session is recorded and can be replayed.": "在左侧选择一台机器打开 shell。每个会话都会录制，可以回放。",
+	"Choose a machine in the list of machines to open a shell on it. Every session is recorded and can be replayed.": "在机器列表中选择一台机器打开 shell。每个会话都会录制，可以回放。",
 	"Choose…":      "请选择…",
 	"Close {name}": "关闭 {name}",
 	"Closed":       "已关闭",
