@@ -139,7 +139,7 @@ When a service of the layout from before monitors became several monitors, the c
 
 ### Languages
 
-Every text (`title`, `description`, a group's or a link's `title`) is one string for every language, or one per language: `{en: Status, zh: …}`. A page in two languages has a language menu in its header. Its pages and links take `?lang=zh`.
+Every text (`title`, `description`, a group's or a link's `title`) is one string for every language, or one per language: `{en: Status, zh: …}`. A page in two languages has a language menu in its header. Its pages and links take `?lang=zh`. In the console, **Languages** at the foot of the page's editor sets `languages`; a page made in the Chinese console starts in Chinese.
 
 Without `?lang=`, readers see the page:
 
