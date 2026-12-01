@@ -207,11 +207,15 @@ function SilencesView() {
     { key: 'comment', header: t('Why') },
     { key: 'createdBy', header: t('By') },
     { key: 'endsAt', header: t('Until'), value: s => s.endsAt, render: s => <time dateTime={s.endsAt} title={format.dateTime(s.endsAt)}>{format.relative(s.endsAt)}</time> },
+    {
+      key: 'state', header: t('State'), value: s => (s.status.state === 'expired' ? 1 : 0),
+      render: s => s.status.state === 'expired' ? <Tag name={t('Expired')} /> : s.status.state === 'pending' ? <Tag name={t('Pending')} color="var(--warning)" /> : <Tag name={t('Active')} color="var(--info)" />,
+    },
   ]
   if (canWrite) {
     columns.push({
       key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '120px',
-      render: s => (
+      render: s => s.status.state === 'expired' ? null : (
         <button type="button" className="button btn-sm" onClick={() => confirm({
           title: t('End this silence now?'),
           consequence: t('The alerts it covers notify people again.'),
@@ -234,6 +238,7 @@ function SilencesView() {
         error={list.error && errorText(list.error)}
         columns={columns}
         rowKey={s => s.id}
+        defaultSort={{ key: 'state', dir: 'asc' }}
         empty={<EmptyState icon="timer" title={t('No silences')}>{t('Silence a firing alert from its page while someone works on it.')}</EmptyState>}
       />
       {confirmDialog}
