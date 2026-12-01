@@ -48,6 +48,13 @@ export function TerminalWorkspace() {
     }
     return tree.filter(n => n.id !== '-').map(attach)
   }, [groups.data, reachable, t])
+  // every group open: the machines are what the tree is for
+  const openIds = useMemo(() => {
+    const ids: string[] = []
+    const walk = (ns: TreeNode[]) => { for (const n of ns) if (n.children?.length) { ids.push(n.id); walk(n.children) } }
+    walk(nodes)
+    return ids
+  }, [nodes])
 
   function open(machine: string, account?: string) {
     const m = byName.get(machine)
@@ -94,7 +101,7 @@ export function TerminalWorkspace() {
         <h1>{t('Terminal')}</h1>
         {list.data && reachable.length === 0
           ? <p className="muted-text">{t('You may open a shell on no machine. An access rule with the shell action gives you one.')}</p>
-          : <Tree nodes={nodes} label={t('Machines')} onSelect={id => { if (id.startsWith('m:')) open(id.split(':')[1]) }} defaultExpanded={['*']} />}
+          : <Tree key={list.data && groups.data ? 'loaded' : 'loading'} nodes={nodes} label={t('Machines')} onSelect={id => { if (id.startsWith('m:')) open(id.split(':')[1]) }} defaultExpanded={openIds} />}
       </aside>
       <section className="terminal-main">
         <div className="terminal-tabs" role="tablist" aria-label={t('Open sessions')}>
@@ -138,7 +145,7 @@ export function TerminalWorkspace() {
         )}
         <div className="terminal-stage">
           {tabs.length === 0 && (
-            <EmptyState icon="terminal" title={t('No session open')}>{t('Choose a machine on the left to open a shell on it. Every session is recorded and can be replayed.')}</EmptyState>
+            <EmptyState icon="terminal" title={t('No session open')}>{t('Choose a machine in the list of machines to open a shell on it. Every session is recorded and can be replayed.')}</EmptyState>
           )}
           {tabs.map(x => (
             <div key={x.id} className="terminal-slot" hidden={x.id !== active}>

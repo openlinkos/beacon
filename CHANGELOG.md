@@ -4,6 +4,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- The terminal's tree opens with every machine group expanded, so the machines are there to click, and its empty state no longer points "to the left" on a phone.
 - A monitor's recovery is told under the title it fired with ("[Resolved] Shop is down"), in notification channels, cards and the console, instead of "ServiceDown: shop": a resolution without annotations keeps the alert's.
 - The audit and sign-in logs keep each time on one line instead of wrapping it over three beside a long detail.
 - A monitor's response-time chart keeps a decimal below 10 ms, so a fast service's axis no longer reads "1 ms, 1 ms, 2 ms".
