@@ -10,7 +10,7 @@ The examples assume the reference deployment from [On a server](install.md), run
 
 | Piece | Where | If it is lost |
 | --- | --- | --- |
-| Beacon's state | The `beacon-data` volume, at `/var/lib/beacon` in the `beacon` container: `master.key` (the 32-byte encryption key for database settings, SSH keys and the vault), `beacon.db`, one SQLite database (with its `-wal` and `-shm` files while it runs), and `recordings/`, the sessions' recordings (asciicast v3) and transcripts, a directory per day | The accounts, agents and tokens, runtime settings and SSH keys, the catalogue and the monitors (they live in the database, not only in the files), notification channels, access rules, the vault, alert groups and their notes, the audit log, the index of sessions, the recordings |
+| Beacon's state | The `beacon-data` volume, at `/var/lib/beacon` in the `beacon` container: `master.key` (the 32-byte encryption key for database settings, SSH keys and the vault), `beacon.db`, one SQLite database (with its `-wal` and `-shm` files while it runs), `recordings/`, the sessions' recordings (asciicast v3) and transcripts, a directory per day, and `vault-attachments/`, the files attached to vault items, encrypted, a directory per item | The accounts, agents and tokens, runtime settings and SSH keys, the catalogue and the monitors (they live in the database, not only in the files), notification channels, access rules, the vault, alert groups and their notes, the audit log, the index of sessions, the recordings, the vault's attachments |
 | The metrics | The `victoriametrics-data` volume, at `/storage` in the `beacon-victoriametrics` container; 400 days of retention | The history behind the status pages' 90-day bars and the evidence's probe windows |
 | The certificates | The `caddy-data` volume | Nothing that matters: Caddy asks Let's Encrypt again |
 | The deployment | `/opt/beacon`: `.env`, `secrets/`, `catalog/`, `monitors/`, `rules/` | Your `.env` host names, rule engine token copy and local rules |
@@ -41,11 +41,14 @@ The stops cost seconds. While the gateway is down, each probe queues its results
      sh -c 'cd /var/lib/beacon || exit 1
        set -- master.key beacon.db*
        if [ -d recordings ]; then set -- "$@" recordings; fi
+       if [ -d vault-attachments ]; then set -- "$@" vault-attachments; fi
        if [ -f team-credentials/epochs ]; then set -- "$@" team-credentials/epochs; fi
        tar -czf /backup/beacon-$(date +%F).tgz "$@"'
    ```
 
    Keep the newest known-good `team-credentials/epochs` in separate protected storage when the [vault](../guide/vault.md) holds items. Update this independent copy after each verified policy change, including revocations, even when the next database backup is later. Keep `master.key` protected alongside the database backup (or in separate offline storage when using `BEACON_MASTER_KEY_FILE`).
+
+   The vault's attachments are files, beside the database, and the database holds their keys: take `vault-attachments/` and `beacon.db` in the same stop, as above. A file whose item a restored database does not name is deleted by the vault's hourly sweep; an item whose file is missing says so when the file is downloaded.
 
 2. **Back up the metrics** the same way. It takes as long as the copy does: this is the big one.
 

@@ -114,3 +114,10 @@ func (s *Store) TeamPerson(tx kv.Tx, username string) (Principal, bool) {
 	}
 	return personPrincipal(tx, a, s.now()), true
 }
+
+// TeamAccount is the account of username as the current transaction sees it, disabled or not: the
+// vault's emergency access binds each person by when their account was made, so that an account made
+// again under the same name inherits nothing.
+func (s *Store) TeamAccount(tx kv.Tx, username string) (Account, bool) {
+	return getAccount(tx, username)
+}

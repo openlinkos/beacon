@@ -39,6 +39,20 @@ var vaultRoutes = []vaultRoute{
 	{"POST " + vaultPath + "/items/{id}/totp", vaultItemTOTP},
 	{"GET " + vaultPath + "/items/{id}/history", vaultItemHistory},
 	{"POST " + vaultPath + "/items/{id}/use", vaultUseItem},
+	{"GET " + vaultPath + "/items/{id}/attachments", vaultAttachments},
+	{"POST " + vaultPath + "/items/{id}/attachments", vaultUploadAttachment},
+	{"POST " + vaultPath + "/items/{id}/attachments/{attachment}/download", vaultDownloadAttachment},
+	{"DELETE " + vaultPath + "/items/{id}/attachments/{attachment}", vaultDeleteAttachment},
+	{"GET " + vaultPath + "/emergency-access", vaultEmergencyList},
+	{"POST " + vaultPath + "/emergency-access", vaultEmergencyInvite},
+	{"PATCH " + vaultPath + "/emergency-access/{id}", vaultEmergencyUpdate},
+	{"DELETE " + vaultPath + "/emergency-access/{id}", vaultEmergencyRemove},
+	{"POST " + vaultPath + "/emergency-access/{id}/accept", vaultEmergencyAccept},
+	{"POST " + vaultPath + "/emergency-access/{id}/request", vaultEmergencyRequest},
+	{"POST " + vaultPath + "/emergency-access/{id}/approve", vaultEmergencyApprove},
+	{"POST " + vaultPath + "/emergency-access/{id}/reject", vaultEmergencyReject},
+	{"GET " + vaultPath + "/emergency-access/{id}/items", vaultEmergencyItems},
+	{"POST " + vaultPath + "/emergency-access/{id}/takeover", vaultEmergencyTakeover},
 	{"GET " + vaultPath + "/folders", vaultFolders},
 	{"POST " + vaultPath + "/folders", vaultCreateFolder},
 	{"PATCH " + vaultPath + "/folders/{id}", vaultRenameFolder},
@@ -111,6 +125,9 @@ func vaultError(w http.ResponseWriter, err error) {
 		vault.ErrSendGone:          {http.StatusNotFound, "send.not_found"},
 		vault.ErrSendPassword:      {http.StatusUnauthorized, "send.password_required"},
 		vault.ErrSendWrongPassword: {http.StatusForbidden, "send.password_wrong"},
+		vault.ErrTooLarge:          {http.StatusRequestEntityTooLarge, "vault.attachment_too_large"},
+		vault.ErrStorageFull:       {http.StatusRequestEntityTooLarge, "vault.storage_full"},
+		vault.ErrEmergency:         {http.StatusConflict, "vault.emergency_state"},
 	} {
 		if errors.Is(err, target) {
 			writeError(w, a.status, a.code, target.Error())
@@ -161,13 +178,16 @@ func readOptional(w http.ResponseWriter, r *http.Request, v any) bool {
 
 func vaultStatus(w http.ResponseWriter, _ *http.Request, p store.Principal, v *vault.Service) {
 	until := v.VerifiedUntil(p)
+	file, room := v.AttachmentLimits()
 	out := map[string]any{
-		"available":             true,
-		"recent_window_seconds": int(vault.RecentWindow / time.Second),
-		"exposed_check":         v.ExposedCheckOn(),
-		"import_formats":        vault.ImportFormats,
-		"types":                 vault.Types,
-		"permissions":           vault.Permissions,
+		"attachment_max_bytes":       file,
+		"attachment_vault_max_bytes": room,
+		"available":                  true,
+		"recent_window_seconds":      int(vault.RecentWindow / time.Second),
+		"exposed_check":              v.ExposedCheckOn(),
+		"import_formats":             vault.ImportFormats,
+		"types":                      vault.Types,
+		"permissions":                vault.Permissions,
 	}
 	if !until.IsZero() {
 		out["verified_until"] = until

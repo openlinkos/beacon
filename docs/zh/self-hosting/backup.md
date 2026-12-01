@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-eeed50aa
+sourceHash: sha256-179ec8d9
 ---
 
 # 备份与恢复
@@ -14,7 +14,7 @@ sourceHash: sha256-eeed50aa
 
 | 东西 | 位置 | 丢了会怎样 |
 | --- | --- | --- |
-| Beacon 的状态 | `beacon-data` 卷，`beacon` 容器内的 `/var/lib/beacon`：`master.key`（用于加密数据库系统设置、SSH 密钥与密码库的 32 字节主密钥）、`beacon.db`（一个 SQLite 数据库，运行时旁边有 `-wal` 和 `-shm` 文件）和 `recordings/`（会话的录像 asciicast v3 与文字稿，按天一个目录） | 账号、Agent 和令牌；运行时系统设置与 SSH 密钥；目录和监控（在数据库里，不只是那几个文件）；通知渠道；访问规则；密码库；告警组和备注；审计日志；会话索引；录像 |
+| Beacon 的状态 | `beacon-data` 卷，`beacon` 容器内的 `/var/lib/beacon`：`master.key`（用于加密数据库系统设置、SSH 密钥与密码库的 32 字节主密钥）、`beacon.db`（一个 SQLite 数据库，运行时旁边有 `-wal` 和 `-shm` 文件）`recordings/`（会话的录像 asciicast v3 与文字稿，按天一个目录）和 `vault-attachments/`（密码库条目的附件，已加密，每个条目一个目录） | 账号、Agent 和令牌；运行时系统设置与 SSH 密钥；目录和监控（在数据库里，不只是那几个文件）；通知渠道；访问规则；密码库；告警组和备注；审计日志；会话索引；录像；密码库的附件 |
 | 指标 | `victoriametrics-data` 卷，`beacon-victoriametrics` 容器内的 `/storage`；保留 400 天 | 状态页 90 天历史条背后的数据，证据里的检测窗口 |
 | 证书 | `caddy-data` 卷 | 不要紧：Caddy 会再向 Let's Encrypt 申请 |
 | 部署 | `/opt/beacon`：`.env`、`secrets/`、`catalog/`、`monitors/`、`rules/` | `.env` 域名配置、规则引擎令牌副本与本地规则 |
@@ -45,11 +45,14 @@ Beacon 运行期间一直打开并锁着 `beacon.db`。在它底下拷出来的�
      sh -c 'cd /var/lib/beacon || exit 1
        set -- master.key beacon.db*
        if [ -d recordings ]; then set -- "$@" recordings; fi
+       if [ -d vault-attachments ]; then set -- "$@" vault-attachments; fi
        if [ -f team-credentials/epochs ]; then set -- "$@" team-credentials/epochs; fi
        tar -czf /backup/beacon-$(date +%F).tgz "$@"'
    ```
 
    [密码库](../guide/vault.md)中存有条目时，在受保护的独立存储中保留最新且已验证的 `team-credentials/epochs`。每次访问策略变更经确认后都更新这份独立副本，撤销授权也一样，无需等到下次数据库备份。同时妥善保护好 `master.key`（使用 `BEACON_MASTER_KEY_FILE` 时另行离线备份）。
+
+   密码库的附件是数据库旁边的文件，它们的密钥在数据库里：像上面那样，在同一次停止中一起备份 `vault-attachments/` 和 `beacon.db`。恢复后的数据库没有提到的附件文件，会被密码库每小时一次的清理删除；文件缺失的条目，在下载时会说明。
 
 2. **备份指标**，同样的做法。拷多久取决于数据有多大：这是大头。
 
