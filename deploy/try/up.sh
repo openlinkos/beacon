@@ -89,5 +89,5 @@ if link=$(docker compose exec -T beacon beacon setup 2>/dev/null) && [ -n "$link
 else
   say ""
   say "An account exists already (or 'beacon setup' failed; run it by hand to see why)."
-  say "Sign in at http://localhost:17001/console/sign-in"
+  say "Sign in at http://localhost:17001/workspace/sign-in"
 fi

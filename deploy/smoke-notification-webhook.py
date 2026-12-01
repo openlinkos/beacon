@@ -28,7 +28,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, quote, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 
@@ -251,24 +251,44 @@ def cli(binary, state, *args):
         capture_output=True, check=True, text=True, timeout=10).stdout.strip()
 
 
-def owner_session(binary, state, base):
-    setup = cli(binary, state, "setup")
-    with client.open(setup, timeout=4) as page:
-        form = re.search(r'name="form" value="([^"]+)"', page.read().decode())
-        setup_cookie = cookie_header(page.headers)
-    require(form and setup_cookie, "Could not open the console owner setup form")
-    password = secrets.token_hex(16)
-    data = urlencode({"form": form[1], "code": parse_qs(urlsplit(setup).query)["code"][0],
-        "username": "fixture-owner", "password": password, "again": password}).encode()
+def call(url, payload=None, *, headers=None, method=None):
+    """A JSON request that answers its status, headers and JSON body, errors included."""
+    headers = dict(headers or {})
+    data = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(payload).encode()
     try:
-        request(base + "/console/setup", data=data, headers={
-            "Cookie": setup_cookie, "Content-Type": "application/x-www-form-urlencoded"})
-    except HTTPError as response:
-        require(response.code == 303, "Console owner setup did not redirect")
-        session = cookie_header(response.headers)
-        require(session, "Console owner setup did not establish a session")
-        return session
-    raise RuntimeError("Console owner setup did not redirect")
+        with client.open(Request(url, data=data, headers=headers, method=method), timeout=4) as r:
+            return r.status, r.headers, json.loads(r.read() or b"null")
+    except HTTPError as err:
+        try:
+            return err.code, err.headers, json.loads(err.read() or b"null")
+        finally:
+            err.close()
+
+
+def owner_session(binary, state, base):
+    """The owner's console session from the one-time setup link, as the console's setup page makes it: the
+    session cookie and the CSRF secret its writes carry."""
+    setup = cli(binary, state, "setup")
+    target = urlsplit(setup)
+    require(setup.startswith(base + "/workspace/setup?"), "The setup link does not open the console's setup page")
+    code = parse_qs(target.query)["code"][0]
+    link = base + "/api/v1/links/" + quote(code, safe="")
+    status, _, info = call(link)
+    require(status == 200 and info["kind"] == "setup" and info["role"] == "owner", "The setup link is not an owner's setup")
+    password = secrets.token_hex(16)
+    status, headers, signed_in = call(link, {"username": "fixture-owner", "password": password},
+                                      headers={"Origin": base}, method="POST")
+    require(status == 200 and signed_in["status"] == "signed_in" and signed_in["user"]["username"] == "fixture-owner",
+            "Owner setup did not sign the owner in")
+    session = cookie_header(headers)
+    require(session and signed_in["csrf"], "Owner setup did not establish a console session")
+    status, _, me = call(base + "/api/v1/me", headers={"Cookie": session})
+    require(status == 200 and me["kind"] == "person" and me["username"] == "fixture-owner" and me["csrf"] == signed_in["csrf"],
+            "The console session does not name the owner")
+    return session, signed_in["csrf"]
 
 
 def put_database_settings(base, admin_token, mutate_settings=None, secrets_update=None):
@@ -407,8 +427,9 @@ def exercise(binary, work, receiver, *, mismatched_secret=False):
         require(retried_at < recovered_at, "The channel delivered the recovery before the retried firing it ends")
         require(timestamp(retry["at"]) <= timestamp(resolved["at"]), "The recovery is dated before the firing it ends")
         require(resolved["delivery"] != first["delivery"], "Recovery reused the firing delivery ID")
+        # The incident's page, which the console opens once the recipient signs in.
         incident_path = f"/console/alerts/{group}/episodes/{episode}"
-        incident_url = f"{base}/console/sign-in?next={quote(incident_path, safe='')}"
+        incident_url = f"{base}/workspace/sign-in?next={quote(incident_path, safe='')}"
         for event in (first, retry, resolved):
             incident = event["alert"]
             require(incident["id"] == group and incident["episode"] == episode, "Delivery changed incident or episode")
@@ -491,21 +512,18 @@ def main(binary):
 
 
 def acknowledge_as_owner(binary, state, base, incident):
-    cookie = owner_session(binary, state, base)
+    """The owner acknowledges the incident in the console: its session, through REST."""
+    cookie, csrf = owner_session(binary, state, base)
     group, episode = incident["id"], incident["episode"]
-    page = request(base + f"/console/alerts/{group}/episodes/{episode}", headers={"Cookie": cookie}).decode()
-    form = re.search(r'<form\b[^>]*\bid="alert-ack"[^>]*>(.*?)</form>', page, re.S)
-    require(form, "The owner could not find the acknowledgement form")
-    fields = dict(re.findall(r'name="(csrf|expected_ack|expected_episode|return_episode)" value="([^"]+)"', form[1]))
-    require(fields.get("expected_episode") == episode and fields.get("csrf"), "The form did not name the incident")
-    headers = {"Cookie": cookie, "Content-Type": "application/x-www-form-urlencoded"}
-    try:
-        request(base + f"/console/alerts/{group}/ack", data=urlencode(fields).encode(), headers=headers)
-    except HTTPError as response:
-        require(response.code == 303 and response.headers["Location"].endswith("?done=ack"),
-                "Beacon did not confirm the human acknowledgement")
-        return
-    raise RuntimeError("The acknowledgement form did not redirect")
+    status, _, detail = call(base + f"/api/v1/alerts/{group}", headers={"Cookie": cookie})
+    require(status == 200 and detail["alert"]["episode"] == episode and detail["alert"]["status"] == "firing",
+            "The owner's console did not show the firing incident")
+    ack = base + f"/api/v1/alerts/{group}/ack"
+    status, _, refused = call(ack, {}, headers={"Cookie": cookie, "Origin": base}, method="POST")
+    require(status == 403 and refused["code"] == "auth.csrf", "An acknowledgement without the CSRF secret was not refused")
+    status, _, acked = call(ack, {}, headers={"Cookie": cookie, "Origin": base, "X-CSRF-Token": csrf}, method="POST")
+    require(status == 200 and acked["episode"] == episode and acked["ack"]["by"] == "fixture-owner" and
+            acked["ack"]["via"] == "console", "Beacon did not confirm the human acknowledgement")
 
 
 def exercise_pushover(binary, work, receiver):

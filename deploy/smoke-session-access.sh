@@ -29,7 +29,7 @@ CONFIG
   other=$(jq -er '.result.structuredContent | select(.exit_code == 0 and .stdout == "beacon\n") | .session' <<< "$run")
   test "$other" != "$allowed"
   expected="/console/sessions/$allowed"
-  sign_in="$status_url/console/sign-in?next=$(jq -nr --arg page "$expected" '$page | @uri')"
+  sign_in="$status_url/workspace/sign-in?next=$(jq -nr --arg page "$expected" '$page | @uri')"
 
   # The newer recording must be discarded before applying limit=1.
   curl -fsS --max-time 15 "$path?limit=1" -H "Authorization: Bearer $token" |
@@ -48,10 +48,14 @@ CONFIG
   done
   body=$(jq -nc --arg id "$other" '{jsonrpc:"2.0",id:10,method:"tools/call",params:{name:"get_session",arguments:{id:$id}}}')
   rpc "$body" | jq -e '.result.isError and (.result.structuredContent == null)' >/dev/null
-  smoke_share_status 404 "$status_url$expected"
-  smoke_share_status 200 "$status_url$expected/recording" -b "$work/cookies"
-  smoke_share_status 200 "$status_url/console/sessions/$other" -b "$work/cookies"
-  smoke_share_status 200 "$status_url/console/sessions/$other/recording" -b "$work/cookies"
+  # Signed out, the page sends the reader on to sign in and REST answers nothing; the owner's console
+  # session reads and replays both.
+  smoke_share_unsigned "$expected"
+  smoke_share_unsigned "$expected/recording"
+  smoke_share_status 401 "$path/$allowed"
+  smoke_share_status 200 "$path/$allowed/recording" -b "$work/cookies"
+  smoke_share_status 200 "$path/$other" -b "$work/cookies"
+  smoke_share_status 200 "$path/$other/recording" -b "$work/cookies"
   beacon token revoke smoke-second-machine >/dev/null
   beacon access remove "$rule" >/dev/null
   printf 'Scoped REST and MCP session reads obeyed the machine limit; the signed-in owner could still replay both recordings.\n'
@@ -108,21 +112,23 @@ smoke_session_evidence() (
   test "$(curl -sS -o "$work/recording-unavailable.json" -w '%{http_code}' \
     "$route/recording" -H "Authorization: Bearer $token")" = 404
   jq -e '.code == "session.recording_unavailable"' "$work/recording-unavailable.json" >/dev/null
-  curl -fsS -b "$work/cookies" "$status_url/console/sessions/$id" > "$work/no-player.html"
-  if grep -Fq 'id="player"' "$work/no-player.html"; then
+  # The console offers a replay only when the session says its recording is available.
+  if ! curl -fsS -b "$work/cookies" "$route" | jq -e '.recording_available == false' >/dev/null; then
     echo 'The console offered a replay whose recording was unavailable.' >&2
     exit 1
   fi
+  test "$(curl -sS -b "$work/cookies" -o /dev/null -w '%{http_code}' "$route/recording")" = 404
   smoke_evidence_files restore "$name.cast"
 
   smoke_evidence_files hide "$name.json"
   call=$(jq -nc --arg id "$id" '{jsonrpc:"2.0",id:44,method:"tools/call",params:{name:"get_session",arguments:{id:$id}}}')
   rpc "$call" | jq -e '.result.structuredContent | .recording_state == "complete" and .recording_available and
     .transcript_state == "unavailable" and .stdout == null' >/dev/null
-  curl -fsS -b "$work/cookies" "$status_url/console/sessions/$id" > "$work/no-transcript.html"
-  grep -Fq 'id="player"' "$work/no-transcript.html"
+  curl -fsS -b "$work/cookies" "$route" |
+    jq -e '.recording_available and .recording_state == "complete" and .transcript_state == "unavailable"' >/dev/null
+  curl -fsS -b "$work/cookies" "$route/recording" | cmp - "$work/recording"
   smoke_evidence_files restore "$name.json"
-  printf 'The signed release distinguishes replay availability and transcript failures in REST, MCP and the session page.\n'
+  printf 'The signed release distinguishes replay availability and transcript failures in REST, MCP and the console.\n'
 
   local marker=/home/beacon/.beacon-recording-fault-test
   sudo test ! -e "$marker"
