@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f2a2a84a
+sourceHash: sha256-1b82b8b5
 ---
 
 # 密码库
@@ -20,7 +20,7 @@ Beacon 的浏览器扩展把你的登录信息填进网页，和 Bitwarden 的�
 
 ### 安装 {#browser-install}
 
-从仓库构建，或从发布版本中取 `beacon-extension-chrome.zip` 或 `beacon-extension-firefox.zip`：
+在仓库的检出目录中构建，和控制台一样需要 Node.js 和 pnpm（构建沿用控制台自己的工具链，不增加任何依赖）：
 
 ```sh
 sh scripts/build-extension.sh   # contrib/browser-extension/dist/chrome、dist/firefox 和两个 zip
