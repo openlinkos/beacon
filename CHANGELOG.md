@@ -4,6 +4,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- A probe location's region is named in words (海外, 中国大陆) on a monitor's page and in its form, as on the locations page, instead of `overseas`.
 - The command line says how it finds the running service: `beacon` and `beacon setup -h` name `BEACON_DATA_DIR`, and a command that cannot reach the service suggests setting it to the directory `beacon serve -data-dir` was given.
 - The console's status page editor sets the page's languages (a page made in the Chinese console starts in Chinese, where before every page was English only and `?lang=zh` did nothing), and a component's menu shows its monitor's badges with their Markdown to copy.
 - A terminal tab whose session a person ended shows it as closed, with who ended it, instead of as failed in red.

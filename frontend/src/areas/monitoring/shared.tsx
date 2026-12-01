@@ -220,6 +220,9 @@ export function beatStatus(b: Beat): BeatStatus {
   return b.ok ? 'up' : 'unknown'
 }
 
+// regionWords name the regions of probe locations.
+export const regionWords: Record<string, string> = { overseas: msg('Overseas'), mainland: msg('Mainland') }
+
 export const typeWords: Record<MonitorType, string> = {
   http: msg('HTTP(s)'),
   tcp: msg('TCP port'),

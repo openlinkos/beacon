@@ -9,7 +9,7 @@ import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, navigate } from '../../lib/router'
 import { EmptyState, Field, PageHeader, SkeletonRows, Tag, copyText, toast } from '../../ui'
-import { monitorTypes, servicePorts, serviceTypes, severities, severityWords, typeWords, useLocations } from './shared'
+import { monitorTypes, regionWords, servicePorts, serviceTypes, severities, severityWords, typeWords, useLocations } from './shared'
 import type { LoginSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, ServiceType, SQLSettings, TagView } from './shared'
 
 type Channel = { id: string; name: string; type: string; default: boolean; disabled: boolean }
@@ -309,7 +309,7 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
               <Check
                 key={l.id}
                 label={l.name || l.id}
-                hint={l.region}
+                hint={t(regionWords[l.region] ?? l.region)}
                 checked={(m.locations ?? []).includes(l.id)}
                 onChange={v => set('locations', toggle(m.locations, l.id, v))}
               />

@@ -15,6 +15,7 @@ import {
   beatStatus, Chips, locationName, ms, percent, reasonText, serviceSummary, severityWords, statuses, StatusPill, statusWord, Tags,
   typeWords, useLocations,
 } from './shared'
+import { regionWords } from './shared'
 import type { Beat, Maintenance, MonitorEvent, MonitorItem, MonitorList, Location, TagView } from './shared'
 
 type Detail = MonitorItem & {
@@ -574,7 +575,7 @@ export function LocationTable({ rows, locations }: { rows: LocationResult[]; loc
             <tr key={r.location}>
               <td>
                 <strong>{r.name || locationName(locations, r.location)}</strong>
-                {r.region && <small className="muted-text"> {r.region}</small>}
+                {r.region && <small className="muted-text"> {t(regionWords[r.region] ?? r.region)}</small>}
               </td>
               <td><StatusPill status={r.status === 'stale' ? 'unknown' : r.status} /></td>
               <td>{ms(format, r.latency_ms)}</td>
