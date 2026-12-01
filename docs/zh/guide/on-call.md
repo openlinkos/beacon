@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ef641018
+sourceHash: sha256-9c0c4d1a
 ---
 
 # 让 Agent 值班
@@ -30,37 +30,35 @@ Beacon 不调用任何模型，也不要求任何人审批。Agent 做什么由�
 
 ## 叫醒 Agent {#wake-an-agent}
 
-1. **在配置里列出钩子。** 把钩子添加到 `config.yaml` 的 `agents` 中。保留部署已有的 `public_url`，让钩子能找到告警证据。
+1. **把钩子加进设置。** 钩子放在 Beacon 设置的 `alerting` 分区里，签名密钥加密保存在旁边（[系统设置](../reference/config.md#agent-hooks)）。保留部署的 `public_url`，让钩子能找到告警证据。以所有者身份用 REST API：
 
-   ```yaml
-   agents:
-     - name: claude-oncall
-       kind: webhook
-       url: https://agents.example.com/hooks/beacon
-       secret_file: /etc/beacon/secrets/agent-hook-secret   # 至少 24 个随机字符
-       service: '^drill$'
-       resolved: true                            # 告警恢复时也通知
+   ```bash
+   curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
+     -H "Authorization: Bearer $BEACON_TOKEN" -H 'Content-Type: application/json' -d '{
+       "if_version": 12,
+       "settings": {"agents": [{"name": "claude-oncall", "kind": "webhook",
+         "url": "https://agents.example.com/hooks/beacon", "service": "^drill$", "resolved": true}]},
+       "secrets": {"agent_secrets": {"claude-oncall": {"secret": "at-least-24-random-characters"}}}
+     }'
    ```
 
-   `severities` 说明哪些级别的告警组会叫醒它（默认 `[critical]`），可选的 `service` 正则可以再收窄。`kind: github` 的钩子改为触发一个 workflow，配置块和各字段的含义见 [GitHub Actions](../integrations/github-actions.md)。
+   `if_version` 是 `GET /api/v1/settings/alerting` 返回的版本。`severities` 说明哪些级别的告警组会叫醒它（默认 `[critical]`），可选的 `service` 正则可以再收窄。`kind: github` 的钩子改为触发一个 workflow，配置块和各字段的含义见 [GitHub Actions](../integrations/github-actions.md)。
 
-2. **校验配置并重启。** 使用参考部署时，在 `/opt/beacon` 下运行 `sudo ./install.sh`，设置新增密钥文件的权限、校验并重启。其他部署请用该部署的配置文件运行 `beacon check-config`，然后重启服务。
-
-   以下情况 `beacon check-config` 会拒绝：
+2. **不用重启。** Beacon 校验改动后立即生效。以下情况会拒绝，什么也不改（`422 settings.invalid`）：
 
    - 配了钩子却没有 `public_url`；
-   - webhook 既没有 `secret_file` 也没有 `headers_file`（给有自己密钥的接收端用）；
+   - webhook 既没有签名密钥也没有自定义请求头（给有自己密钥的接收端用）；
    - 密钥不足 24 个字符。
 
 3. **把另一头立起来。** webhook 需要有程序来运行 Agent。`beacon-oncall` 是参考 harness：它校验签名，然后启动你指定的程序，载荷从标准输入传入（[无头 Agent 与 CI](../integrations/headless.md)）。请求头和载荷见[被 webhook 唤醒的 Agent](../integrations/webhooks.md)。
 
-4. **先检查渠道，再演练。** 如果 harness 在 Linux 中心上运行，按[中心上的私有接收端](#a-private-receiver-on-the-centre)设置，再[检查通知和唤醒渠道](#check-the-routes-before-the-drill)。开始演练后，在控制台打开该告警，在时间线查找钩子的受理记录：
+4. **先检查渠道，再演练。** 如果 harness 在 Linux 中心上运行，按[中心上的私有接收端](#a-private-receiver-on-the-centre)设置，再[检查通知和唤醒渠道](#check-the-routes-before-the-drill)。在中心上用 `beacon drill` 开始演练，然后在控制台打开该告警，在时间线查找钩子的受理记录：
 
    ```
    告警已于 10:02 送达钩子 claude-oncall
    ```
 
-   每次调用的结果同样记在审计日志（`wake_agent`）、告警群和控制台的 **Hook** 页面里。
+   每次调用的结果同样记在审计日志（`wake_agent`）和告警群里。
 
    送达表示钩子返回了成功的 HTTP 响应。例如，参考接收端可以在告警入队后立即返回 202。配置[程序执行回报](../integrations/headless.md#report-programme-execution)后，可以在告警页查看程序何时启动、如何退出。用复测结果和告警规则的状态验证恢复。
 
@@ -103,7 +101,7 @@ docker compose exec -T caddy wget -q -O - "http://$beacon_gateway:17007/healthz"
 
 ### 演练前检查渠道 {#check-the-routes-before-the-drill}
 
-- **配置。** `beacon check-config` 检查设置和密钥文件。**概览 → 严重告警通知**显示所选渠道。这两项检查通过后，接收端可能还没收到 Beacon 的请求。
+- **配置。** Beacon 在应用每次设置改动前都会校验。**设置 › 告警**显示所选渠道；没有聊天渠道时，由默认通知渠道送达严重告警。这两项检查通过后，接收端可能还没收到 Beacon 的请求。
 - **网络可达性。** 从中心所在的网络检查 harness 和接收端提供的健康检查路径。如果探测失败，先修正监听地址或防火墙规则，再启动演练。
 - **送达。** 演练时同时核对时间线和接收端。签名接收端返回 HTTP 401 时，检查双方共享的密钥和请求签名。`beacon-oncall` 返回 HTTP 202 表示唤醒请求已被接收端受理，另外核对程序执行结果。验收聊天和手机通知时，查看目标测试群或设备是否实际显示了通知。
 

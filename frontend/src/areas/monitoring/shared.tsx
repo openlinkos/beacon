@@ -7,8 +7,23 @@ import { msg, useI18n } from '../../lib/i18n'
 import { Tag } from '../../ui'
 import type { BeatStatus, Tone } from '../../ui'
 
-export type MonitorType = 'http' | 'tcp' | 'ping' | 'dns' | 'push' | 'registry' | 'git' | 'rdap' | 'group'
-type Status = 'up' | 'down' | 'pending' | 'degraded' | 'maintenance' | 'paused' | 'unknown'
+export type MonitorType = 'http' | 'tcp' | 'ping' | 'dns' | 'push' | 'postgres' | 'mysql' | 'mongodb' | 'redis' | 'mqtt' | 'smtp'
+  | 'registry' | 'git' | 'rdap' | 'group'
+
+// The database, broker and mail server types, and their settings.
+export type ServiceType = 'postgres' | 'mysql' | 'mongodb' | 'redis' | 'mqtt' | 'smtp'
+export type SQLSettings = { tls?: boolean; ignore_tls?: boolean; username?: string; database?: string; password_file?: string; query?: string; expected?: string }
+export type LoginSettings = { tls?: boolean; ignore_tls?: boolean; username?: string; password_file?: string }
+export type MongoSettings = { tls?: boolean; ignore_tls?: boolean; require_primary?: boolean }
+export type SMTPSettings = { tls?: boolean; starttls?: boolean; ignore_tls?: boolean }
+export const serviceTypes: ServiceType[] = ['postgres', 'mysql', 'mongodb', 'redis', 'mqtt', 'smtp']
+
+// servicePorts are the ports a service monitor's probe uses when the target names none: plain, then
+// over TLS.
+export const servicePorts: Record<ServiceType, [number, number]> = {
+  postgres: [5432, 5432], mysql: [3306, 3306], mongodb: [27017, 27017], redis: [6379, 6379], mqtt: [1883, 8883], smtp: [25, 465],
+}
+export type Status = 'up' | 'down' | 'pending' | 'degraded' | 'maintenance' | 'paused' | 'unknown'
 
 export type MonitorTag = { name: string; value?: string }
 export type TagView = { name: string; color: string; monitors: number }
@@ -59,6 +74,26 @@ export type Monitor = {
   registry?: { repository: string; reference?: string; username?: string; password_file?: string }
   git?: { username?: string; password_file?: string }
   rdap?: { server?: string }
+  postgres?: SQLSettings
+  mysql?: SQLSettings
+  mongodb?: MongoSettings
+  redis?: LoginSettings
+  mqtt?: LoginSettings
+  smtp?: SMTPSettings
+}
+
+// serviceSummary says, in a few words, how a service monitor checks: over TLS, as whom, what it wants.
+export function serviceSummary(t: (s: string, v?: Record<string, string | number>) => string, m: Monitor): string[] {
+  const out: string[] = []
+  const s = m[m.type as ServiceType] as (SQLSettings & LoginSettings & MongoSettings & SMTPSettings) | undefined
+  if (!s || !serviceTypes.includes(m.type as ServiceType)) return out
+  if (s.starttls) out.push('STARTTLS')
+  else if (s.tls) out.push(s.ignore_tls ? t('TLS, any certificate') : 'TLS')
+  if (s.username) out.push(s.database ? t('as {user} on {database}', { user: s.username, database: s.database }) : t('as {user}', { user: s.username }))
+  if (s.query) out.push(s.query)
+  if (s.expected) out.push(t('expects {value}', { value: s.expected }))
+  if (s.require_primary) out.push(t('primary only'))
+  return out
 }
 
 export type Beat = { at: string; status: string; ok: boolean; location?: string; latency_ms?: number; reason?: string; message?: string }
@@ -191,6 +226,12 @@ export const typeWords: Record<MonitorType, string> = {
   ping: msg('Ping'),
   dns: msg('DNS'),
   push: msg('Push'),
+  postgres: msg('PostgreSQL'),
+  mysql: msg('MySQL / MariaDB'),
+  mongodb: msg('MongoDB'),
+  redis: msg('Redis'),
+  mqtt: msg('MQTT'),
+  smtp: msg('SMTP'),
   registry: msg('Container registry'),
   git: msg('Git repository'),
   rdap: msg('Domain expiry'),

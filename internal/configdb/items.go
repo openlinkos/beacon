@@ -161,15 +161,20 @@ func (st *State) index() []error {
 	if err != nil {
 		errs = append(errs, err)
 	}
-	legacyMods := map[string]*probe.Module{}
 	for name, m := range compiled.Modules {
 		st.moduleProtocol[name] = m.Protocol()
-		if m.Protocol() <= 1 {
-			legacyMods[name] = m
-		}
 	}
-	st.Modules, _ = yaml.Marshal(&probe.Modules{Modules: compiled.Modules})
-	st.legacyModules, _ = yaml.Marshal(&probe.Modules{Modules: legacyMods})
+	st.moduleFiles = map[int][]byte{}
+	for p := 1; p <= probe.Protocol; p++ {
+		mods := map[string]*probe.Module{}
+		for name, m := range compiled.Modules {
+			if st.moduleProtocol[name] <= p {
+				mods[name] = m
+			}
+		}
+		st.moduleFiles[p], _ = yaml.Marshal(&probe.Modules{Modules: mods})
+	}
+	st.Modules = st.moduleFiles[probe.Protocol]
 	for _, m := range st.Monitors {
 		if m.Type != monitor.TypePush {
 			continue

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-587c2958
+sourceHash: sha256-69c59b57
 ---
 
 # 常见问题
@@ -13,6 +13,7 @@ Beacon 的提示会说明出了什么问题，通常也会说明怎么解决。�
 大多数问题，看这三个地方就能找到答案：
 
 - **日志**。`docker compose logs beacon`（服务日志，每行一个 JSON）和 `docker compose logs vmalert`。检测点机器上是 `journalctl -u beacon-probe -n 50`。
+- **监控的页面**，控制台上或 `GET /api/v1/monitors/{id}`（MCP 工具 `get_monitor`）：Beacon 判定了什么，以及每个检测点最近的结果和原因。
 - **`GET /api/v1/monitors` 里的 `alerting`**，或者 MCP 工具 `list_monitors`：告警现在能不能送到人，不能的话为什么。在中心上，`curl http://127.0.0.1:17001/readyz` 不用令牌也能看到同样的原因。参考部署没有通过 Caddy 开放 `/readyz`。
 - **VictoriaMetrics 的界面**，中心上的 `http://127.0.0.1:8428/vmui`：检测点实际发来了什么。
 
@@ -22,8 +23,8 @@ Beacon 的提示会说明出了什么问题，通常也会说明怎么解决。�
 
 `install.sh` 在启动任何东西之前先检查需要的条件。遇到第一个问题就停下，输出 `install.sh: …` 和原因：
 
-- **缺了什么或填错了什么**：`run it as root`、`Docker is not installed`、`Docker Compose v2 is missing`、`ssh-keygen is missing`、`Let's Encrypt refuses example.com addresses; use a real one`、`the two host names must differ: Caddy routes by name`。
-- **文件没有通过校验**：它会写明是哪个文件，并给出查看原因的命令，比如 `the rules do not validate: docker compose run --rm --no-deps vmalert -dryRun -rule='/etc/vmalert/rules/*.yml'`。
+- **缺了什么或填错了什么**：`run it as root`、`Docker is not installed`、`Docker Compose v2 is missing`、`Let's Encrypt refuses example.com addresses; use a real one`、`the two host names must differ: Caddy routes by name`。
+- **文件没有通过校验**：它会写明是哪个文件，并给出查看原因的命令，比如 `the rules do not validate: docker compose run --rm --no-deps vmalert -dryRun -rule='/etc/vmalert/rules/*.yml'`，或者首次启动时的 `the starter catalogue and monitors do not validate: docker exec beacon beacon config import /etc/beacon -dry-run`。
 
 按提示改好，再运行一次。这个脚本重复运行多少次都没关系。
 
@@ -55,11 +56,11 @@ Beacon 的提示会说明出了什么问题，通常也会说明怎么解决。�
 - 参考部署里服务在容器内，所以要执行 `docker exec beacon beacon token list`。
 - 其他部署方式下，用服务自己的用户或 root 运行；套接字拒绝其他用户。数据目录不是 `/var/lib/beacon` 时，设置 `BEACON_DATA_DIR`。
 
-### 改了 config.yaml 却没有生效 {#a-change-to-configyaml-does-not-take-effect}
+### 改了设置却没有生效 {#a-setting-does-not-take-effect}
 
-**原因**。Beacon 只在启动时读一次 `config.yaml`。`SIGHUP` 不会重读 `config.yaml`，它只导入目录、检测目标和模块文件（见[下文](#an-import-or-sighup-did-not-change-the-configuration)）。
+**原因**。设置存在 Beacon 的数据库里，保存即生效（见[配置](configuration.md)）。`compose.yaml` 里的 `BEACON_*` 变量只用来初始化空数据库，之后再改它们不起作用。没通过校验的保存会整个被拒绝：`settings.invalid`（422）写明是哪个字段，`settings.conflict`（409）说明有人先保存了更新的版本。
 
-**怎么办**。改完之后（告警群、钩子、SSH 通道等），先校验再重启。`sudo ./install.sh` 会修正新密钥文件的属主和权限，并校验所有文件。然后执行 `docker compose restart beacon`。
+**怎么办**。在控制台的**设置**里改，或者基于你读到的版本调用 `PATCH /api/v1/settings/{section}` 或 `PUT /api/v1/settings`。轮换规则引擎的令牌之后，运行 `sudo ./install.sh`，让 `vmalert` 读到新令牌。
 
 ## 检测点 {#probes}
 
@@ -109,19 +110,21 @@ sudo -u beacon-probe /opt/beacon-probe/bin/beacon-probe run -modules /var/lib/be
 
 你以为该有告警，`GET /api/v1/alerts`（或 `list_alerts`）里却没有。顺着告警的路径查：
 
-1. **失败的检测点够不够**？至少两个检测点失败，并且失败的至少占有数据的检测点的一半，才算服务故障。只有一个检测点失败，什么都不会触发，这是有意设计的。在 vmui 里查 `probe_success{service="…"}`，能看到每个检测点的结果。
-2. **失败的时间够不够长**？检测点连续失败 3 分钟才算失败。参考 `ServiceDown` 规则还需要满足检测点数量和比例要求并持续 40 秒。`ServiceDegraded`（至少两个但不到一半的检测点失败）和 `MainlandPathDegraded` 要等 5 分钟。
-3. **规则引擎连得上 Beacon 吗**？收不到 vmalert 的告警时，`GET /api/v1/monitors` 里的 `alerting` 会显示 `no Watchdog from the rule engine since start` 或 `the Watchdog from the rule engine stopped`。然后看 `docker compose logs vmalert`。它的 notifier 必须指向网关（`-notifier.url=http://beacon:17006`），并带上规则令牌（`rules.token_file`）。有 `alerts:send` 的令牌发的是它自己的告警，它的 Watchdog 不算数。
-4. **是不是被压下去了**？匹配这条告警的静默会让它不发通知：看 `beacon silence list`。维护窗口也会创建这样的静默，备注以 `maintenance:` 开头。抑制规则会在另一条告警触发时压住这一条。参考部署里，同一服务的 `ServiceDown` 会压住 `ServiceDegraded` 和 `MainlandPathDegraded`。
+1. **失败的检测点够不够**？Beacon 自己判定每个监控（见[监控什么时候算宕机](../guide/monitoring.md#evaluation)）。至少两个检测点失败，并且失败的至少占有数据的检测点的一半，或者只有一个检测点上报而它失败，才算监控宕机。多个检测点里只有一个失败，不会触发 `ServiceDown`，这是有意设计的。监控的页面显示每个检测点最近的结果。
+2. **失败的时间够不够长**？检测点连续失败的次数超过监控的 `retries`，才算这个检测点失败，每次失败后隔 `retry_interval` 再检测；在此之前监控处于 `pending`。`ServiceDegraded`（至少两个但不到一半的检测点失败）和 `MainlandPathDegraded` 要等 5 分钟。`probe_now`，或者在监控页面上发起检测，会让每个检测点立即检测一次。
+3. **是不是暂停了或在维护中**？暂停的监控不检测，它的告警会恢复。人安排的维护窗口让对应监控处于 `maintenance`，保持安静。
+4. **是不是被压下去了**？匹配这条告警的静默会让它不发通知：看 `beacon silence list`。抑制规则会在另一条告警触发时压住这一条。参考部署里，同一服务的 `ServiceDown` 会压住 `ServiceDegraded` 和 `MainlandPathDegraded`。
+5. **规则引擎的告警**（`ProbeLocationDown`、`ResourceExpiring` 和你自己的规则）：vmalert 连得上 Beacon 吗？收不到它的告警时，`GET /api/v1/monitors` 里的 `alerting` 会显示 `no Watchdog from the rule engine since start` 或 `the Watchdog from the rule engine stopped`。然后看 `docker compose logs vmalert`。它的 notifier 必须指向网关（`-notifier.url=http://beacon:17006`），并带上 `install.sh` 导出到 `secrets/rules-token` 的规则令牌。有 `alerts:send` 的令牌发的是它自己的告警，它的 Watchdog 不算数。
 
-**演练期间**，`curl -i https://status.example.com/drill/healthz` 应该返回 `503` 和 `drill`。`beacon drill status` 显示演练到什么时候结束。
+**演练期间**，`curl -i https://status.example.com/drill/healthz` 应该返回 `503` 和 `drill`。`beacon drill status` 显示演练到什么时候结束。参考部署的 `drill` 监控连续四次检测失败才判定宕机，也就是 `beacon drill fail` 之后三到四分钟。
 
 ### 有告警，但没人收到通知 {#nobody-is-told-of-an-alert}
 
 `list_alerts` 里有这条告警，但没有卡片、没有消息、手机也没响。
 
-- **没有配置通知渠道**。没有 `feishu:` 段，也没有 `pushover:` 时，告警只记录、只显示。日志里写着 `alert recorded; no notification channel is configured`。按[配置飞书应用](../integrations/feishu.md)配好，再重启 Beacon。
-- **通知渠道出错了**。日志里有 `feishu card failed; falling back` 或 `alert could not be delivered by any channel`。`GET /api/v1/monitors` 里的 `alerting` 会列出 `the Feishu long connection is down`、`a Feishu API call failed in the last 10 minutes` 或 `the Feishu API budget for this month is used up`。
+- **没有地方可通知**。没有[通知渠道](../guide/monitoring.md#channels)、飞书应用或手机升级通知时，告警只记录、只显示。添加一个渠道并点**测试**，或者在**设置**里[配置飞书应用](../integrations/feishu.md)。告警发给它所属监控的渠道；监控没有指定渠道时，发给默认渠道。
+- **通知渠道出错了**。渠道页面会显示仍在 `pending` 的通知和 `last_error`（比如 `webhook: HTTP 401`），日志里有 `a notification channel did not take a notice; trying again`。Beacon 会在一天之内以逐渐拉长的间隔重试。
+- **飞书应用出错了**。日志里有 `feishu card failed; falling back`。`GET /api/v1/monitors` 里的 `alerting` 会列出 `the Feishu long connection is down`、`a Feishu API call failed in the last 10 minutes` 或 `the Feishu API budget for this month is used up`。
 - **发给了自定义机器人**。`info` 级别的告警发给群里的自定义机器人，是纯文本消息，不是卡片。应用用掉 `feishu.monthly_budget` 的 70% 之后，警告级别的告警也是这样。
 - **还未收到紧急通知**。按参考配置，严重告警没有被人认领且没有静默时，会在 10 分钟后向飞书提交加急通知，15 分钟后向 Pushover 提交紧急通知。符合升级条件期间，提交失败会每分钟重试。告警时间线会记录渠道 API 何时接收请求，设备上的认领是单独的事件。人认领后，升级通知暂停 `ack_ttl`（默认 4 小时）。
 
@@ -129,9 +132,9 @@ sudo -u beacon-probe /opt/beacon-probe/bin/beacon-probe run -modules /var/lib/be
 
 告警触发了，钩子对应的 Agent 却什么也没做。先看这个告警的调用记录：`get_alert` 里的 `agents` 列出每次调用的状态、HTTP 状态码、尝试次数和错误。控制台的 **Hook** 页面也列出所有调用。
 
-- **一次调用都没有**。钩子只响应它列出的级别（默认 `[critical]`）。设了 `service` 的话，正则表达式必须匹配整个 `service` 标签。钩子只在新告警组第一次发出通知时调用，所以你加钩子之前就已经在触发的告警组，不会叫醒它。钩子写在 `config.yaml` 里，新增或修改钩子都要重启。
+- **一次调用都没有**。钩子只响应它列出的级别（默认 `[critical]`）。设了 `service` 的话，正则表达式必须匹配整个 `service` 标签。钩子只在新告警组第一次发出通知时调用，所以你加钩子之前就已经在触发的告警组，不会叫醒它。钩子是设置项（`agents`）：保存即生效。
 - **`beacon-oncall` 返回 401**。它的日志里有 `refused`，`reason` 是：
-  - `bad signature`：接收程序的 `-secret-file` 和钩子的 `secret_file` 不一致；
+  - `bad signature`：接收程序的 `-secret-file` 和钩子的密钥（设置里的 `agent_secrets`）不一致；
   - `no signature`；
   - `stale delivery`：载荷里的 `at` 比接收程序的时钟早了 15 分钟以上。检查两边的时钟。
 - **404 或连接错误**。钩子的 `url` 到不了接收程序。检查它前面的反向代理，以及 `-listen`（默认 `:17007`）。在接收程序所在的机器上，它运行时 `curl http://127.0.0.1:17007/healthz` 会返回 `ok`。
@@ -227,8 +230,8 @@ API 或 MCP 返回 401 或 403。或者 MCP 客户端说连不上，或者要求
 
 某个组件或整个页面显示 **No data yet**（中文界面为「暂无数据」），历史条上是灰色的日子。状态页显示的是检测点每分钟的一致判断。所以无数据就是这个组件的服务没有任何检测结果：
 
-- **组件写了一个没有任何检测目标带着的服务名**。`beacon check-config` 和添加这个页面的那次修改都会给出警告：`status page "public": component "website" names service "example.com", which no probe target has; it shows no data until one does`。服务名必须和检测目标的 `service` 标签完全一致。
-- **组件写的 `page` 标签只出现在内部检测目标上**。标为 `visibility: internal` 的检测目标，永远不会通过 `page` 支撑一个组件。警告是 `… which no public probe target carries …`。
+- **组件写了一个不存在的监控**。添加这个页面的那次修改会给出警告：`status page "public": component "website" names monitor "example.com", which does not exist; it shows no data until it does`。名字必须和监控的 id 完全一致。
+- **组件写的 `page` 标签只出现在内部监控上**。标为 `visibility: internal` 的监控，永远不会通过 `page` 支撑一个组件。警告是 `… which no public monitor carries …`。
 - **没有检测点在上报**。检测程序挂了，或者连不上网关：见[检测点没有数据](#a-probe-location-shows-no-data)。
 - **VictoriaMetrics 没有应答**。日志里会有 `status pages: reading the probes failed`。
 
@@ -236,13 +239,12 @@ API 或 MCP 返回 401 或 403。或者 MCP 客户端说连不上，或者要求
 
 ## 配置 {#configuration}
 
-### 导入或 SIGHUP 之后配置没变 {#an-import-or-sighup-did-not-change-the-configuration}
+### 导入之后配置没变 {#an-import-or-sighup-did-not-change-the-configuration}
 
-你改了目录或检测目标的文件，改动却没有生效。
+你改了目录或监控的文件，改动却没有生效。
 
-- **文件不会被自动读取**。首次启动之后，配置存在 Beacon 的数据库里。要导入文件：先 `docker exec beacon beacon config import /etc/beacon -dry-run`，再去掉 `-dry-run` 执行一次。
-- **SIGHUP 被拒绝了**。只有在上次导入之后没人通过 Beacon 改过配置时，`SIGHUP` 才会导入文件，这样文件就不会悄悄覆盖人和 Agent 做的修改。被拒绝时日志里写着 `SIGHUP: the configuration files were not imported; keeping the configuration in force`。接着是 `… changed through Beacon since the last import (version 5: put by claude-code via mcp); keep it with beacon config export DIR, or replace it with beacon config import DIR`。二者选一个做。
-- **文件没有通过校验**。这时什么都不会改，提示会说明原因。`beacon check-config` 会同时检查文件和数据库。
+- **文件不会被自动读取**。首次启动之后，配置存在 Beacon 的数据库里。要导入文件：先 `docker exec beacon beacon config import /etc/beacon -dry-run`，再去掉 `-dry-run` 执行一次。导入会让配置变成文件里的样子：人和 Agent 后来改过、而文件里没有的东西会被去掉。要保留它们，先用 `beacon config export DIR` 导出。
+- **文件没有通过校验**。这时什么都不会改，提示会说明原因。试运行用同样的方式检查文件。
 
 `nothing to change: version N holds this already` 表示文件和数据库已经一致。
 

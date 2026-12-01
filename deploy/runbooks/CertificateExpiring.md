@@ -2,10 +2,10 @@
 
 ## What it means
 
-A certificate the probe locations see for the service (`probe_ssl_earliest_cert_expiry`) runs out soon. Automatic renewal has not happened: Let's Encrypt renews 30 days ahead, so 14 days left means it has failed more than once.
+A certificate the probe locations see for an HTTPS or TLS monitor runs out within the monitor's `cert_expiry_days` (14 in the reference monitors). Beacon judges it from the earliest expiry any location reported in the last two hours, so that the certificate of one CDN node, or of one address in a rotation, is seen too. Automatic renewal has not happened: Let's Encrypt renews 30 days ahead, so 14 days left means it has failed more than once.
 
-- **Warning:** the earliest expiry any one location sees is within 14 days. One location is enough, so that the certificate of one CDN node, or of one address in a rotation, is seen too. If the others see a later date, check what that location is served: a CDN node, or a resolver answering differently.
-- **Critical:** within 7 days, as at least two locations see it when two or more check the service; a service only one location checks is critical on that one. While one location alone sees fewer than 7 days, the alert stays a warning, with that location's date.
+- **Warning:** within the monitor's `cert_expiry_days`. If the other locations see a later date, check what that location is served: a CDN node, or a resolver answering differently.
+- **Critical:** within 7 days.
 
 ## What to check
 
@@ -19,6 +19,6 @@ Renew it (or let the issuer retry once the cause is gone), then make sure the re
 
 ## How to verify
 
-The next probe round sees the new expiry; the alert resolves after `resolve_timeout`.
+The next check sees the new expiry (`probe_now` has every location check at once); the alert resolves.
 
-To silence: the card's buttons; `silence_alert` over MCP; or `beacon silence create -matchers 'alertname=CertificateExpiring,service=<service>' -duration 24h -comment '…'`.
+To silence: the card's buttons; `silence_alert` over MCP; or `beacon silence create -matchers 'alertname=CertificateExpiring,service=<monitor id>' -duration 24h -comment '…'`.

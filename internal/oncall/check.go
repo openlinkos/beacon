@@ -145,7 +145,7 @@ func CheckDrill(ctx context.Context, check DrillCheck) error {
 
 func drillChatRoute(route string) bool {
 	switch route {
-	case "app", "webhook", "notification_webhook", "slack":
+	case "app", "webhook", "notification_webhook", "slack", "channels":
 		return true
 	default:
 		return false

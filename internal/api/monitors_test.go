@@ -62,6 +62,19 @@ func TestMonitorRoutes(t *testing.T) {
 	if code, out := c.do("POST", "/api/v1/monitors", write, `{"type": "http", "target": "https://example.com/", "colour": "red"}`); code != 400 || out["code"] != "bad_input" {
 		t.Errorf("an unknown field: %d %v", code, out)
 	}
+	// a database monitor: its settings, a password only as a file name
+	if code, out := c.do("POST", "/api/v1/monitors", write, `{"id": "orders-db", "type": "postgres", "target": "db.example.com",
+		"postgres": {"tls": true, "username": "probe", "database": "orders", "password_file": "orders-db", "query": "SELECT 1", "expected": "1"}}`); code != 201 ||
+		out["monitor"].(map[string]any)["postgres"].(map[string]any)["expected"] != "1" {
+		t.Errorf("postgres: %d %v", code, out)
+	}
+	if code, out := c.do("DELETE", "/api/v1/monitors/orders-db", write, ""); code != 200 {
+		t.Errorf("delete: %d %v", code, out)
+	}
+	if code, out := c.do("POST", "/api/v1/monitors", write, `{"type": "mysql", "target": "db.example.com", "mysql": {"username": "probe", "password_file": "/etc/mysql/pw"}}`); code != 422 ||
+		!strings.Contains(out["error"].(string), "secrets directory") {
+		t.Errorf("a password path: %d %v", code, out)
+	}
 	// a push monitor gets its token once
 	code, out = c.do("POST", "/api/v1/monitors", write, `{"id": "backup", "type": "push", "interval": 3600}`)
 	tok, _ := out["push_token"].(map[string]any)

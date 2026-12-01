@@ -150,3 +150,32 @@ func TestOlderSettingsBecomeQuietTwins(t *testing.T) {
 		t.Fatalf("a twin stays quiet while its setting is in force: %+v", n)
 	}
 }
+
+func TestChannelsKeepAnAlertsOrder(t *testing.T) {
+	s, st, now := newService(t, nil, map[string]bool{})
+	ctx := context.Background()
+	rcv := &receiver{}
+	srv := rcv.server(t)
+	if _, err := s.Save(ctx, Actor{Name: "alice", Via: "api"}, Input{Name: "Hook", Type: "webhook", Default: true,
+		Secrets: map[string]string{"url": srv.URL, "signing_secret": "s3cret"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	start := *now
+	rcv.fail = true
+	s.Notify(bridge.Transition{Event: "firing", Group: "g1", Severity: "critical", Title: "Website is down", StartsAt: start})
+	s.Deliver(ctx)
+	*now = start.Add(10 * time.Second)
+	rcv.fail = false
+	s.Notify(bridge.Transition{Event: "resolved", Group: "g1", Severity: "critical", Title: "Website is down", StartsAt: start, ResolvedAt: *now})
+	s.Notify(bridge.Transition{Event: "firing", Group: "g2", Severity: "critical", Title: "Shop is down", StartsAt: *now})
+	s.Deliver(ctx)
+	if len(rcv.bodies) != 1 || !strings.Contains(rcv.bodies[0], "Shop is down") || len(st.Notices()) != 2 {
+		t.Fatalf("a recovery waits behind the firing that waits to be tried again, another alert does not: %v %+v", rcv.bodies, st.Notices())
+	}
+	*now = start.Add(2 * time.Minute)
+	s.Deliver(ctx)
+	if len(rcv.bodies) != 3 || !strings.Contains(rcv.bodies[1], `"event":"firing"`) || !strings.Contains(rcv.bodies[2], `"event":"resolved"`) ||
+		len(st.Notices()) != 0 {
+		t.Fatalf("the firing first, then its recovery: %v", rcv.bodies)
+	}
+}

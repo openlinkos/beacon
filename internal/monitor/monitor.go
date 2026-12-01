@@ -1,6 +1,7 @@
 // Package monitor is what a person adds and edits to watch a service: a monitor of one type (HTTP,
-// TCP, ping, DNS, push, registry, git, RDAP, or a group of other monitors), how often it is checked and
-// from which probe locations, when it counts as down, and which notification channels hear of it.
+// TCP, ping, DNS, push, a database, a message broker or a mail server, registry, git, RDAP, or a group
+// of other monitors), how often it is checked and from which probe locations, when it counts as down,
+// and which notification channels hear of it.
 //
 // Monitors live in Beacon's configuration (package configdb), with its versions, history and revert.
 // They compile to what the probes read, target groups and modules (compile.go), so that the probe
@@ -33,6 +34,12 @@ const (
 	TypePing     = "ping"     // an ICMP echo is answered
 	TypeDNS      = "dns"      // a name resolves (to what is expected)
 	TypePush     = "push"     // a job reports in at least every interval
+	TypePostgres = "postgres" // a PostgreSQL server answers (and runs a query)
+	TypeMySQL    = "mysql"    // a MySQL or MariaDB server answers (and runs a query)
+	TypeMongoDB  = "mongodb"  // a MongoDB server answers hello
+	TypeRedis    = "redis"    // a Redis server answers PING
+	TypeMQTT     = "mqtt"     // an MQTT broker accepts a connection
+	TypeSMTP     = "smtp"     // a mail server greets and answers EHLO (and STARTTLS)
 	TypeRegistry = "registry" // a container registry serves a manifest
 	TypeGit      = "git"      // a Git repository answers over HTTP
 	TypeRDAP     = "rdap"     // a domain's registration, and its expiry
@@ -40,7 +47,12 @@ const (
 )
 
 // Types lists the types of monitor, in the order the console offers them.
-var Types = []string{TypeHTTP, TypeTCP, TypePing, TypeDNS, TypePush, TypeRegistry, TypeGit, TypeRDAP, TypeGroup}
+var Types = []string{TypeHTTP, TypeTCP, TypePing, TypeDNS, TypePush, TypePostgres, TypeMySQL, TypeMongoDB, TypeRedis, TypeMQTT,
+	TypeSMTP, TypeRegistry, TypeGit, TypeRDAP, TypeGroup}
+
+// ServiceTypes are the types that speak a service's own protocol to a host, on its usual port unless
+// the target names another.
+var ServiceTypes = []string{TypePostgres, TypeMySQL, TypeMongoDB, TypeRedis, TypeMQTT, TypeSMTP}
 
 // Severities are the alert levels a monitor may have.
 var Severities = []string{"critical", "warning", "info"}
@@ -120,6 +132,12 @@ type Monitor struct {
 	Registry *Registry `json:"registry,omitempty" yaml:"registry,omitempty"`
 	Git      *Git      `json:"git,omitempty" yaml:"git,omitempty"`
 	RDAP     *RDAP     `json:"rdap,omitempty" yaml:"rdap,omitempty"`
+	Postgres *SQL      `json:"postgres,omitempty" yaml:"postgres,omitempty"`
+	MySQL    *SQL      `json:"mysql,omitempty" yaml:"mysql,omitempty"`
+	MongoDB  *MongoDB  `json:"mongodb,omitempty" yaml:"mongodb,omitempty"`
+	Redis    *Login    `json:"redis,omitempty" yaml:"redis,omitempty"`
+	MQTT     *Login    `json:"mqtt,omitempty" yaml:"mqtt,omitempty"`
+	SMTP     *SMTP     `json:"smtp,omitempty" yaml:"smtp,omitempty"`
 }
 
 // Tag puts a monitor in a tag, with an optional value (env: production). The tag's colour is the
@@ -214,6 +232,44 @@ type Git struct {
 // RDAP looks the domain up at Server (default https://rdap.org).
 type RDAP struct {
 	Server string `json:"server,omitempty" yaml:"server,omitempty"`
+}
+
+// SQL is how a PostgreSQL or MySQL monitor signs in and what it asks. Without Username it reads the
+// server's greeting only; with it, it signs in to Database with the password in PasswordFile (a file
+// in the probes' secrets directory), runs Query (PostgreSQL: SELECT 1; MySQL: a ping, when empty) and,
+// with Expected, wants the first value of the first row to be Expected.
+type SQL struct {
+	TLS          bool   `json:"tls,omitempty" yaml:"tls,omitempty"`
+	IgnoreTLS    bool   `json:"ignore_tls,omitempty" yaml:"ignore_tls,omitempty"`
+	Username     string `json:"username,omitempty" yaml:"username,omitempty"`
+	Database     string `json:"database,omitempty" yaml:"database,omitempty"`
+	PasswordFile string `json:"password_file,omitempty" yaml:"password_file,omitempty"`
+	Query        string `json:"query,omitempty" yaml:"query,omitempty"`
+	Expected     string `json:"expected,omitempty" yaml:"expected,omitempty"`
+}
+
+// MongoDB asks the server hello; with RequirePrimary it must be the writable primary.
+type MongoDB struct {
+	TLS            bool `json:"tls,omitempty" yaml:"tls,omitempty"`
+	IgnoreTLS      bool `json:"ignore_tls,omitempty" yaml:"ignore_tls,omitempty"`
+	RequirePrimary bool `json:"require_primary,omitempty" yaml:"require_primary,omitempty"`
+}
+
+// Login is how a Redis or MQTT monitor connects: over TLS when asked, as Username (a Redis ACL user)
+// with the password in PasswordFile.
+type Login struct {
+	TLS          bool   `json:"tls,omitempty" yaml:"tls,omitempty"`
+	IgnoreTLS    bool   `json:"ignore_tls,omitempty" yaml:"ignore_tls,omitempty"`
+	Username     string `json:"username,omitempty" yaml:"username,omitempty"`
+	PasswordFile string `json:"password_file,omitempty" yaml:"password_file,omitempty"`
+}
+
+// SMTP greets a mail server and says EHLO; StartTLS upgrades the connection, TLS speaks TLS from the
+// start (port 465).
+type SMTP struct {
+	TLS       bool `json:"tls,omitempty" yaml:"tls,omitempty"`
+	StartTLS  bool `json:"starttls,omitempty" yaml:"starttls,omitempty"`
+	IgnoreTLS bool `json:"ignore_tls,omitempty" yaml:"ignore_tls,omitempty"`
 }
 
 var (
@@ -339,6 +395,43 @@ func (m *Monitor) Normalize() {
 	}
 	if !keep[TypeRDAP] {
 		m.RDAP = nil
+	}
+	if m.Type != TypePostgres {
+		m.Postgres = nil
+	}
+	if m.Type != TypeMySQL {
+		m.MySQL = nil
+	}
+	if m.Type != TypeMongoDB {
+		m.MongoDB = nil
+	}
+	if m.Type != TypeRedis {
+		m.Redis = nil
+	}
+	if m.Type != TypeMQTT {
+		m.MQTT = nil
+	}
+	if m.Type != TypeSMTP {
+		m.SMTP = nil
+	}
+	// the certificate is checked unless TLS is on and asked not to be
+	for _, s := range []*SQL{m.Postgres, m.MySQL} {
+		if s != nil {
+			s.Username, s.Database, s.Query = strings.TrimSpace(s.Username), strings.TrimSpace(s.Database), strings.TrimSpace(s.Query)
+			s.IgnoreTLS = s.IgnoreTLS && s.TLS
+		}
+	}
+	for _, l := range []*Login{m.Redis, m.MQTT} {
+		if l != nil {
+			l.Username = strings.TrimSpace(l.Username)
+			l.IgnoreTLS = l.IgnoreTLS && l.TLS
+		}
+	}
+	if d := m.MongoDB; d != nil {
+		d.IgnoreTLS = d.IgnoreTLS && d.TLS
+	}
+	if s := m.SMTP; s != nil {
+		s.IgnoreTLS = s.IgnoreTLS && (s.TLS || s.StartTLS)
 	}
 	if m.Type == TypeGroup || m.Type == TypePush {
 		m.Target = ""
@@ -497,6 +590,14 @@ func (m *Monitor) checkTarget(bad func(string, ...any)) {
 		if !hostOK(t) {
 			bad("target: a host name or an address")
 		}
+	case TypePostgres, TypeMySQL, TypeMongoDB, TypeRedis, TypeMQTT, TypeSMTP:
+		host, port, err := net.SplitHostPort(t)
+		if err != nil {
+			host, port = t, ""
+		}
+		if n, perr := strconv.Atoi(port); !hostOK(host) || port != "" && (perr != nil || n < 1 || n > 65535) {
+			bad("target: a host, or host:port such as db.example.com:5432")
+		}
 	case TypeDNS:
 		if !hostOK(t) || net.ParseIP(t) != nil && (m.DNS == nil || m.DNS.RecordType != "PTR") {
 			bad("target: the name to resolve (an address only for PTR)")
@@ -619,6 +720,60 @@ func (m *Monitor) checkSettings(bad func(string, ...any)) {
 			bad("rdap.server: an https:// URL")
 		}
 	}
+	m.checkServices(bad)
+}
+
+// checkServices checks the settings of the database, broker and mail server types.
+func (m *Monitor) checkServices(bad func(string, ...any)) {
+	oneLine := func(field, s string, n int) {
+		if len(s) > n || strings.ContainsFunc(s, unicode.IsControl) {
+			bad("%s: at most %d characters, on one line", field, n)
+		}
+	}
+	for _, q := range []struct {
+		name string
+		s    *SQL
+	}{{TypePostgres, m.Postgres}, {TypeMySQL, m.MySQL}} {
+		if q.s == nil {
+			continue
+		}
+		oneLine(q.name+".username", q.s.Username, 128)
+		oneLine(q.name+".database", q.s.Database, 128)
+		oneLine(q.name+".expected", q.s.Expected, 1024)
+		if len(q.s.Query) > 4096 || strings.ContainsRune(q.s.Query, 0) {
+			bad("%s.query: at most 4096 characters", q.name)
+		}
+		if q.s.Username == "" && (q.s.PasswordFile != "" || q.s.Database != "" || q.s.Query != "" || q.s.Expected != "") {
+			bad("%s.username: a password file, a database, a query or an expected value needs a user to sign in as", q.name)
+		}
+		if err := probe.SecretName(q.name+".password_file", q.s.PasswordFile); err != nil {
+			bad("%v", err)
+		}
+	}
+	for _, l := range []struct {
+		name string
+		l    *Login
+	}{{TypeRedis, m.Redis}, {TypeMQTT, m.MQTT}} {
+		if l.l == nil {
+			continue
+		}
+		oneLine(l.name+".username", l.l.Username, 128)
+		if l.name == TypeRedis && strings.ContainsRune(l.l.Username, ' ') {
+			bad("redis.username: without spaces")
+		}
+		if l.l.Username != "" && l.l.PasswordFile == "" && l.name == TypeRedis {
+			bad("redis.username: name a password file too; Redis signs in with both")
+		}
+		if l.l.PasswordFile != "" && l.l.Username == "" && l.name == TypeMQTT {
+			bad("mqtt.username: a password file needs a username")
+		}
+		if err := probe.SecretName(l.name+".password_file", l.l.PasswordFile); err != nil {
+			bad("%v", err)
+		}
+	}
+	if s := m.SMTP; s != nil && s.TLS && s.StartTLS {
+		bad("smtp: tls (port 465) or starttls, not both")
+	}
 }
 
 // statusRange reads a status code or a range of them.
@@ -710,5 +865,16 @@ func (m Monitor) Clone() Monitor {
 		r := *m.RDAP
 		c.RDAP = &r
 	}
+	c.Postgres, c.MySQL, c.MongoDB, c.Redis, c.MQTT, c.SMTP = clonePtr(m.Postgres), clonePtr(m.MySQL), clonePtr(m.MongoDB),
+		clonePtr(m.Redis), clonePtr(m.MQTT), clonePtr(m.SMTP)
 	return c
+}
+
+// clonePtr copies what p points to, a struct of plain values.
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Exercises the released reference deployment on a disposable Linux runner with Docker and systemd.
-# Local DNS and Caddy's local CA replace public DNS and ACME. The probe talks over verified HTTPS.
+# Exercises the reference deployment on a disposable Linux runner with Docker and systemd: the release that
+# .env.example pins, or, with BEACON_SMOKE_FROM_CHECKOUT=1 (the deploy workflow sets it until that release is
+# published), the same version built from this checkout. Local DNS and Caddy's local CA replace public DNS
+# and ACME. The probe talks over verified HTTPS.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -14,6 +16,8 @@ source ./smoke-page-links.sh
 source ./smoke-session-access.sh
 # shellcheck source=smoke-personal-incident.sh
 source ./smoke-personal-incident.sh
+# shellcheck source=smoke-vault.sh
+source ./smoke-vault.sh
 if [[ $(uname -s) != Linux || -e .env || -e secrets || -e /etc/beacon-probe || -e /opt/beacon-probe ]] ||
   id beacon >/dev/null 2>&1; then
   echo 'Use a clean checkout on a disposable Linux runner.' >&2
@@ -44,21 +48,19 @@ oncall_pid=
 phone_pid=
 private_hook_rule=false
 token=
+read_token=
 recovery_volume=
 cleanup() {
   local result=$?
   smoke_restore_starter_status_file || true
-  if (( result != 0 )); then
-    for metric in probe_success beacon:probe_failing beacon:service_down; do
-      curl -fsSG --max-time 5 http://127.0.0.1:8428/api/v1/query --data-urlencode "query=$metric{service=\"drill\"}" |
-        jq -c --arg metric "$metric" '{metric: $metric, samples: .data.result}' || true
+  if (( result != 0 )) && [[ -n "$read_token" ]]; then
+    for monitor in drill beacon; do
+      curl -fsS --max-time 5 "https://beacon-status.test/api/v1/monitors/$monitor" -H "Authorization: Bearer $read_token" |
+        jq -c '{id, state: (.state | {status, reason, failing, since}),
+          locations: [.location_results[]? | {location, status, http_status, reason, at}]}' || true
     done
-    curl -fsS --max-time 5 http://127.0.0.1:8880/api/v1/rules |
-      jq -c '[.data.groups[].rules[] | select(.name == "ServiceDown") | {name, state, health, lastError, alerts}]' || true
-    if [[ -n "$token" ]]; then
-      curl -fsS --max-time 5 "https://beacon-status.test/api/v1/alerts?state=all" -H "Authorization: Bearer $token" |
-        jq -c '[.alerts[] | {id, service, status, labels}]' || true
-    fi
+    curl -fsS --max-time 5 "https://beacon-status.test/api/v1/alerts?state=all" -H "Authorization: Bearer $read_token" |
+      jq -c '[.alerts[] | {id, service, status, labels}]' || true
     if [[ -f "$work/fail-agent" ]]; then
       tail -n 8 "$work/oncall.log" "$work/phone.log" >&2 || true
     fi
@@ -95,15 +97,35 @@ status_url=https://$status_host
 metrics_url=https://$metrics_host
 version=$(sed -n 's/^BEACON_VERSION=//p' .env.example)
 test "$version" = "$(sed -n 's/^BEACON_VERSION=//p' try/.env.example)"
-# Start the first-page acceptance with an empty catalogue, then restore the shipped example.
-if [[ "$version" != v0.3.0-rc.36 ]]; then
-  mv catalog/status_pages.yaml "$work/starter-status-pages.yaml"
+test "$version" = "$(sed -n 's/^version=\([^ ]*\).*/\1/p' probe/install.sh)"
+from_checkout=${BEACON_SMOKE_FROM_CHECKOUT:-0}
+build=$work/build
+probe_binary=()
+if [[ "$from_checkout" == 1 ]]; then
+  # The image, the probe and the harness of this checkout, as the release workflow would build them.
+  commit=$(git -C .. rev-parse HEAD)
+  (cd .. && sh scripts/build-workspace.sh >/dev/null)
+  for command in beacon beacon-probe beacon-oncall; do
+    (cd .. && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$build/linux/amd64/$command" \
+      -ldflags "-s -w -X github.com/openlinkos/beacon/internal/version.Version=${version#v} -X github.com/openlinkos/beacon/internal/version.Commit=$commit" \
+      "./cmd/$command")
+  done
+  docker build -q --platform linux/amd64 -t "ghcr.io/openlinkos/beacon:$version" -f ../Dockerfile "$build" >/dev/null
+  probe_binary=(-binary "$build/linux/amd64/beacon-probe")
+  printf 'Built %s from this checkout (%s): it is not published yet.\n' "$version" "$commit"
 fi
+# Start the first-page acceptance with an empty catalogue, then restore the shipped example.
+mv catalog/status_pages.yaml "$work/starter-status-pages.yaml"
 printf '127.0.0.1 %s %s\n' "$status_host" "$metrics_host" | sudo tee -a /etc/hosts >/dev/null
 sed -i '/^{$\(STATUS_HOST\|METRICS_HOST\)} {/a\	tls internal' Caddyfile
-# Keep the probes entirely on the runner and keep the other shipped probe targets.
-sed -i 's#https://example.com/#https://status.example.com/healthz#' targets/all-web.yaml
-sudo env STATUS_HOST="$status_host" METRICS_HOST="$metrics_host" ACME_EMAIL=ops@ci.invalid ./install.sh
+# Keep the probes entirely on the runner and keep the other shipped monitors.
+sed -i 's#target: https://example.com/$#target: https://status.example.com/healthz#' monitors/monitors.yaml
+test "$(grep -Fxc '    target: https://status.example.com/healthz' monitors/monitors.yaml)" = 2
+if grep -q '^ *target: https://example\.com/' monitors/monitors.yaml; then
+  echo 'A starter monitor still checks example.com.' >&2
+  exit 1
+fi
+sudo env STATUS_HOST="$status_host" METRICS_HOST="$metrics_host" ACME_EMAIL=ops@ci.invalid BEACON_SKIP_PULL="$from_checkout" ./install.sh
 docker exec beacon beacon version | grep -F "beacon ${version#v} ("
 docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/caddy.crt"
 sudo install -m 0644 "$work/caddy.crt" /usr/local/share/ca-certificates/beacon-smoke.crt
@@ -116,6 +138,8 @@ umask 077
 beacon() { docker exec beacon beacon "$@"; }
 settings_token=$(beacon token create smoke-settings -scopes accounts:write,config:write)
 printf '::add-mask::%s\n' "$settings_token"
+read_token=$(beacon token create smoke-read -scopes status:read)
+printf '::add-mask::%s\n' "$read_token"
 update_settings() {
   local jq_prog=$1 secrets_json=${2:-null} current body
   current=$(curl -fsS -H "Authorization: Bearer $settings_token" "$status_url/api/v1/settings")
@@ -124,11 +148,12 @@ update_settings() {
   curl -fsS -X PUT -H "Authorization: Bearer $settings_token" -H 'Content-Type: application/json' \
     --data "$body" "$status_url/api/v1/settings" >/dev/null
 }
-if [[ "$version" != v0.3.0-rc.44 ]]; then
-  update_settings ".gateway.exercise_target = \"$status_url/drill/healthz\""
-fi
+update_settings ".gateway.exercise_target = \"$status_url/drill/healthz\""
+# The reference monitors were imported on the first start, as the shipped file has them.
+curl -fsS -H "Authorization: Bearer $read_token" "$status_url/api/v1/monitors" |
+  jq -e '[.monitors[].id] | sort == ["beacon", "drill", "example.com"]' >/dev/null
 beacon enroll probe edge-1 > "$work/edge-1.token"
-sudo sh probe/install.sh -gateway "$metrics_url" -token-file "$work/edge-1.token"
+sudo sh probe/install.sh -gateway "$metrics_url" -token-file "$work/edge-1.token" "${probe_binary[@]}"
 /opt/beacon-probe/bin/beacon-probe version | grep -F "${version#v} ("
 cat >> catalog/locations.yaml <<'YAML'
   - id: edge-2
@@ -156,11 +181,20 @@ wait_for() {
   done
   printf '%s after %ss\n' "$description" "$((SECONDS - start))"
 }
+# What Beacon judged of the drill monitor at each location: up (1), or failing with the drill's 503 (0).
 probes() {
-  query 'probe_success{service="drill"}' |
-    jq -e --arg value "$1" '[.data.result[] | select(.value[1] == $value) | .metric.location] | unique | sort == ["edge-1", "edge-2"]' >/dev/null
+  curl -fsS --max-time 8 -H "Authorization: Bearer $read_token" "$status_url/api/v1/monitors/drill" |
+    jq -e --arg want "$1" '[.location_results[] |
+      select(if $want == "1" then .status == "up" else .status != "up" and .http_status == 503 end) | .location] |
+      unique | sort == ["edge-1", "edge-2"]' >/dev/null
 }
 wait_for 'Both installed probes reported a healthy drill' 120 probes 1
+# The results reach VictoriaMetrics too, labelled by the gateway, for the evidence and the rules.
+probe_series() {
+  query 'probe_success{job="probe",service="drill",monitor="drill",module="monitor-drill"}' |
+    jq -e '[.data.result[] | select(.metric.host == .metric.location) | .metric.location] | unique | sort == ["edge-1", "edge-2"]' >/dev/null
+}
+wait_for 'VictoriaMetrics holds both locations results for the drill' 90 probe_series
 
 # Receive a real signed wake in the released harness. The fixture program only accepts the ServiceDown episode.
 host=$(docker network inspect beacon --format '{{(index .IPAM.Config 0).Gateway}}')
@@ -168,33 +202,27 @@ bridge=$(ip -o -4 address show | awk -v gateway="$host" '{split($4, address, "/"
 test -n "$bridge"
 sudo iptables -I INPUT 1 ! -i "$bridge" -d "$host/32" -p tcp --dport 22301 -j DROP
 private_hook_rule=true
-oncall_archive="beacon-oncall_${version#v}_linux_amd64.tar.gz"
-release="https://github.com/openlinkos/beacon/releases/download/$version"
-curl -fsSL --retry 3 "$release/SHA256SUMS" -o "$work/SHA256SUMS"
-curl -fsSL --retry 3 "$release/$oncall_archive" -o "$work/$oncall_archive"
-(cd "$work" && awk -v file="$oncall_archive" '$2 == file' SHA256SUMS | sha256sum -c --status)
-tar -xzf "$work/$oncall_archive" -C "$work" beacon-oncall
-"$work/beacon-oncall" version | grep -F "beacon-oncall ${version#v} ("
-smoke_agent_reports=false
-report_args=()
-if smoke_runner_reports_supported "$work/beacon-oncall"; then
-  smoke_agent_reports=true
-  reporter_name=smoke-runner
-  reporter_token=$(beacon token create "$reporter_name" -scopes alerts:report)
-  printf '::add-mask::%s\n' "$reporter_token"
-  printf '%s\n' "$reporter_token" > "$work/report-token"
-  report_args=(-report-url "$status_url" -report-token-file "$work/report-token")
-elif [[ "$version" == v0.3.0-rc.32 ]]; then
-  echo 'The rc.32 reference harness must support Agent run reports.' >&2
-  exit 1
+if [[ "$from_checkout" == 1 ]]; then
+  install -m 0755 "$build/linux/amd64/beacon-oncall" "$work/beacon-oncall"
 else
-  printf 'The pinned harness %s predates Agent run reporting.\n' "$version"
+  oncall_archive="beacon-oncall_${version#v}_linux_amd64.tar.gz"
+  release="https://github.com/openlinkos/beacon/releases/download/$version"
+  curl -fsSL --retry 3 "$release/SHA256SUMS" -o "$work/SHA256SUMS"
+  curl -fsSL --retry 3 "$release/$oncall_archive" -o "$work/$oncall_archive"
+  (cd "$work" && awk -v file="$oncall_archive" '$2 == file' SHA256SUMS | sha256sum -c --status)
+  tar -xzf "$work/$oncall_archive" -C "$work" beacon-oncall
 fi
+"$work/beacon-oncall" version | grep -F "beacon-oncall ${version#v} ("
+smoke_runner_reports_supported "$work/beacon-oncall"
+reporter_name=smoke-runner
+reporter_token=$(beacon token create "$reporter_name" -scopes alerts:report)
+printf '::add-mask::%s\n' "$reporter_token"
+printf '%s\n' "$reporter_token" > "$work/report-token"
 openssl rand -hex 32 > "$work/hook-secret"
 hook_secret_val=$(cat "$work/hook-secret")
 printf '::add-mask::%s\n' "$hook_secret_val"
 "$work/beacon-oncall" -listen "$host:22301" -secret-file "$work/hook-secret" -log-dir "$work/hook-logs" \
-  "${report_args[@]}" \
+  -report-url "$status_url" -report-token-file "$work/report-token" \
   -run "jq -ce 'select(.event == \"firing\" and .alert.labels.alertname == \"ServiceDown\")' > '$work/hook.tmp' && mv '$work/hook.tmp' '$work/hook.json' && if test -f '$work/fail-agent'; then exit 79; fi" \
   > "$work/oncall.log" 2>&1 &
 oncall_pid=$!
@@ -212,18 +240,11 @@ if [[ $(sed -n 's/^ *HTTP\/[0-9.]* \([0-9]*\).*/\1/p' <<< "$hook_rejection" | ta
 fi
 test ! -e "$work/hook.json"
 printf 'Private on-call harness rejected a bad signature from the Beacon network (HTTP 401).\n'
-hook_reporter_json='""'
-if [[ "$smoke_agent_reports" == true ]]; then
-  hook_reporter_json="\"token:$reporter_name\""
-fi
 hook_secrets_json=$(jq -nc --arg s "$hook_secret_val" '{agent_secrets: {"smoke-oncall": {secret: $s}}}')
-update_settings ".credentials.allowed_hosts = [\"127.0.0.1:1\"] | .agents = [{name: \"smoke-oncall\", kind: \"webhook\", severities: [\"critical\"], service: \"drill\", url: \"http://$host:22301/beacon\", reporter: $hook_reporter_json}]" "$hook_secrets_json"
+update_settings ".credentials.allowed_hosts = [\"127.0.0.1:1\"] | .agents = [{name: \"smoke-oncall\", kind: \"webhook\", severities: [\"critical\"], service: \"drill\", url: \"http://$host:22301/beacon\", reporter: \"token:$reporter_name\"}]" "$hook_secrets_json"
 centre_health() { curl -fsS "$status_url/healthz" >/dev/null; }
 wait_for 'Reference centre is ready with its on-call hook' 45 centre_health
-if [[ "$smoke_agent_reports" == true ]]; then
-  test "$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $reporter_token" \
-    "$status_url/api/v1/alerts")" = 403
-fi
+test "$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $reporter_token" "$status_url/api/v1/alerts")" = 403
 
 setup=$(beacon setup)
 form=$(curl -fsS -c "$work/cookies" "$setup" | sed -n 's/.*name="form" value="\([^"]*\)".*/\1/p')
@@ -240,14 +261,20 @@ if grep -qi '^location: /workspace/' "$work/console.headers"; then
 else
   grep -q 'Test Operator' "$work/console.html"
 fi
-if [[ "$version" == v0.3.0-rc.36 ]]; then
-  printf 'The pinned release %s predates first status page creation in the console.\n' "$version"
-else
-  smoke_first_status_page
-  smoke_restore_starter_status_file
-  beacon config import /etc/beacon -note 'restore the starter status page after testing first publication'
-  smoke_first_status_restored
-fi
+# The owner's console session also works the REST API, with its CSRF secret for changes, as the console does.
+owner_csrf=$(curl -fsS -b "$work/cookies" "$status_url/api/v1/me" | jq -er '.csrf | select(length > 0)')
+printf '::add-mask::%s\n' "$owner_csrf"
+owner_api() {
+  local method=$1 path=$2
+  shift 2
+  curl -fsS --max-time 15 -X "$method" -b "$work/cookies" -H "X-CSRF-Token: $owner_csrf" \
+    -H 'Content-Type: application/json' "$@" "$status_url/api/v1$path"
+}
+test "$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE -b "$work/cookies" "$status_url/api/v1/config/status_pages/status")" = 403
+smoke_first_status_page
+smoke_restore_starter_status_file
+beacon config import /etc/beacon -note 'restore the starter status page after testing first publication'
+smoke_first_status_restored
 smoke_status_publication
 
 # A real OpenSSH server trusts the reference install's CA and hosts the restricted account.
@@ -274,37 +301,41 @@ AllowUsers beacon
 CONFIG
 sudo /usr/sbin/sshd -f "$work/sshd.conf"
 beacon machine add target "$host:22300"
-if ! token=$(beacon agent add recovery -owner duty-person -preset operator -machines target 2>"$work/agent-instructions"); then
+# The agent reaches the machine through an access rule of its own, never beyond its owner.
+if ! token=$(beacon agent add recovery -owner duty-person -preset operator 2>"$work/agent-instructions"); then
   echo 'Could not enrol the MCP agent' >&2
   exit 1
 fi
 printf '::add-mask::%s\n' "$token"
-if [[ "$version" != v0.3.0-rc.43 ]]; then
-  printf '%s\n' "$token" > "$work/agent-check-token"
-  check_args=(-url "$status_url" -owner duty-person -agent recovery -machine target
-    -agent-token-file "$work/agent-check-token" -report-token-file "$work/report-token")
-  "$work/beacon-oncall" check "${check_args[@]}" -reporter "$reporter_name" > "$work/check-ready.log"
-  grep -Fq 'is limited to enrolled machine "target"' "$work/check-ready.log"
-  if "$work/beacon-oncall" check "${check_args[@]}" -reporter recovery > "$work/check-wrong.log" 2>&1; then
-    echo 'The first drill check accepted a different configured reporter.' >&2
-    exit 1
-  fi
-  grep -Fq 'the report token must be the standalone token named' "$work/check-wrong.log"
-  test ! -e "$work/hook.json"
-  printf 'The signed first-drill checker verified current Agent and reporter access and refused a reporter mismatch before injecting a fault.\n'
+recovery_rule=$(beacon access add -name 'Reference recovery agent' -subjects agent:recovery -machines target \
+  -actions shell,exec,upload,download | sed -n 's/^access rule \([^ ]*\) added:.*/\1/p')
+test -n "$recovery_rule"
+beacon access reach agent:recovery | grep -Eq '^[[:space:]]+target[[:space:]]+beacon \(shell,exec,upload,download\)$'
+owner_api GET /machines/target/access |
+  jq -e --arg rule "$recovery_rule" 'any(.reachers[]; .subject == "agent:recovery" and .rules == [$rule] and
+    .access == [{account: "beacon", actions: ["shell", "exec", "upload", "download"]}])' >/dev/null
+printf '%s\n' "$token" > "$work/agent-check-token"
+check_args=(-url "$status_url" -owner duty-person -agent recovery -machine target
+  -agent-token-file "$work/agent-check-token" -report-token-file "$work/report-token")
+"$work/beacon-oncall" check "${check_args[@]}" -reporter "$reporter_name" > "$work/check-ready.log"
+grep -Fq 'is limited to enrolled machine "target"' "$work/check-ready.log"
+if "$work/beacon-oncall" check "${check_args[@]}" -reporter recovery > "$work/check-wrong.log" 2>&1; then
+  echo 'The first drill check accepted a different configured reporter.' >&2
+  exit 1
 fi
-if [[ "$version" != v0.3.0-rc.44 && "$version" != v0.3.0-rc.45 ]]; then
-  curl -fsS -H "Authorization: Bearer $reporter_token" "$status_url/api/v1/agent-hooks/smoke-oncall/first-drill" |
-    jq -e '.signed_webhook and .matches_drill and .drill_only and .critical_chat == "none"' >/dev/null
-  if "$work/beacon-oncall" check "${check_args[@]}" -reporter "$reporter_name" \
-    -hook smoke-oncall -chat notification_webhook > "$work/check-no-chat.log" 2>&1; then
-    echo 'The first drill check accepted a deployment without a critical chat route.' >&2
-    exit 1
-  fi
-  grep -Fq 'there is no configured critical chat route' "$work/check-no-chat.log"
-  test ! -e "$work/hook.json"
-  printf 'The signed checker inspected the loaded first-drill hook and refused the absent critical chat before dispatch.\n'
+grep -Fq 'the report token must be the standalone token named' "$work/check-wrong.log"
+test ! -e "$work/hook.json"
+printf 'The signed first-drill checker verified the Agent access rule and reporter access and refused a reporter mismatch before injecting a fault.\n'
+curl -fsS -H "Authorization: Bearer $reporter_token" "$status_url/api/v1/agent-hooks/smoke-oncall/first-drill" |
+  jq -e '.signed_webhook and .matches_drill and .drill_only and .critical_chat == "none"' >/dev/null
+if "$work/beacon-oncall" check "${check_args[@]}" -reporter "$reporter_name" \
+  -hook smoke-oncall -chat notification_webhook > "$work/check-no-chat.log" 2>&1; then
+  echo 'The first drill check accepted a deployment without a critical chat route.' >&2
+  exit 1
 fi
+grep -Fq 'there is no configured critical chat route' "$work/check-no-chat.log"
+test ! -e "$work/hook.json"
+printf 'The signed checker inspected the loaded first-drill hook and refused the absent critical chat before dispatch.\n'
 rpc() {
   curl -fsS "$status_url/mcp" -H "Authorization: Bearer $token" \
     -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' \
@@ -312,39 +343,44 @@ rpc() {
 }
 rpc '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"reference-smoke","version":"1"}}}' |
   jq -e '.result.serverInfo.name != null' >/dev/null
+# MCP offers the tools agents work with, named after what they already do, and nothing else.
+rpc '{"jsonrpc":"2.0","id":60,"method":"tools/list"}' |
+  jq -e '[.result.tools[].name] | length == 28 and (. as $tools | ["whoami", "list_alerts", "get_alert", "ack_alert",
+    "add_note", "probe_now", "list_monitors", "get_monitor", "list_machines", "run_command", "search_files",
+    "list_sessions", "get_session", "list_secrets", "use_secret"] | all(. as $t | $tools | index($t)))' >/dev/null
 
-if [[ "$version" != v0.3.0-rc.44 ]]; then
-  curl -fsS -X POST -H "Authorization: Bearer $token" "$status_url/api/v1/machines/target/check" |
-    jq -e '.machine == "target" and .route == "direct" and .status == "ready" and (.check_id | length > 0)' >/dev/null
-  rpc '{"jsonrpc":"2.0","id":63,"method":"tools/call","params":{"name":"check_machine_ssh","arguments":{"machine":"target"}}}' |
-    jq -e '.result.structuredContent | .machine == "target" and .route == "direct" and .status == "ready" and (.check_id | length > 0)' >/dev/null
-  curl -fsS -H "Authorization: Bearer $token" "$status_url/api/v1/sessions?machine=target" |
-    jq -e '.sessions | length == 0' >/dev/null
-  printf 'The signed release verified the enrolled SSH route and certificate through REST and MCP before any recorded command.\n'
-fi
+curl -fsS -X POST -H "Authorization: Bearer $token" "$status_url/api/v1/machines/target/check" |
+  jq -e '.machine == "target" and .route == "direct" and .status == "ready" and (.check_id | length > 0)' >/dev/null
+rpc '{"jsonrpc":"2.0","id":63,"method":"tools/call","params":{"name":"list_machines","arguments":{}}}' |
+  jq -e '.result.structuredContent.machines | map(select(.reachable) | .name) == ["target"]' >/dev/null
+curl -fsS -H "Authorization: Bearer $token" "$status_url/api/v1/sessions?machine=target" |
+  jq -e '.sessions | length == 0' >/dev/null
+printf 'The release verified the enrolled SSH route and certificate through REST, and MCP lists only the machine the rule gives, before any recorded command.\n'
 
+# Designate the response machine on the drill monitor: the probes' targets stay exactly as they were.
 probe_target_groups() {
   printf 'header = "Authorization: Bearer %s"\n' "$(cat "$work/edge-1.token")" |
-    curl -fsS --config - "$metrics_url/api/v1/targets" |
+    curl -fsS --config - "$metrics_url/api/v1/targets?protocol=3" |
     jq -Sc .
 }
-if [[ "$version" != v0.3.0-rc.47 ]]; then
-  assignment_token=$(beacon token create monitor-assignment -scopes status:read,config:write,machines:write,machines:ssh -machines all)
-  printf '::add-mask::%s\n' "$assignment_token"
-  config_version=$(curl -fsS -H "Authorization: Bearer $assignment_token" "$status_url/api/v1/config/targets" |
-    jq -er '.version | select(. > 0)')
-  registration=$(curl -fsS -H "Authorization: Bearer $assignment_token" "$status_url/api/v1/machines" |
-    jq -er '.machines[] | select(.name == "target") | .registration | select(length > 0)')
-  probe_target_groups > "$work/targets-before-machine"
-  body=$(jq -nc --argjson version "$config_version" --arg registration "$registration" \
-    '{if_version:$version,machine:{name:"target",registration:$registration},note:"Reference response machine"}')
-  curl -fsS -X PUT -H "Authorization: Bearer $assignment_token" -H 'Content-Type: application/json' \
-    --data "$body" "$status_url/api/v1/config/targets/all-drill/groups/0/machine" |
-    jq -e --argjson version "$config_version" '.version == ($version + 1) and any(.items[]; .key == "all-drill")' >/dev/null
-  probe_target_groups > "$work/targets-after-machine"
-  cmp "$work/targets-before-machine" "$work/targets-after-machine"
-  beacon token revoke monitor-assignment >/dev/null
-fi
+assignment_token=$(beacon token create monitor-assignment -scopes status:read,config:write,machines:write,machines:ssh -expires 1h)
+printf '::add-mask::%s\n' "$assignment_token"
+assignment_rule=$(beacon access add -name 'Reference monitor assignment' -subjects token:monitor-assignment -machines target |
+  sed -n 's/^access rule \([^ ]*\) added:.*/\1/p')
+test -n "$assignment_rule"
+monitor_version=$(curl -fsS -H "Authorization: Bearer $assignment_token" "$status_url/api/v1/monitors/drill" |
+  jq -er '.version | select(. > 0)')
+registration=$(curl -fsS -H "Authorization: Bearer $assignment_token" "$status_url/api/v1/machines" |
+  jq -er '.machines[] | select(.name == "target") | .registration | select(length > 0)')
+probe_target_groups > "$work/targets-before-machine"
+body=$(jq -nc --arg registration "$registration" '{machine: {name: "target", registration: $registration}}')
+curl -fsS -X PATCH -H "Authorization: Bearer $assignment_token" -H 'Content-Type: application/json' \
+  --data "$body" "$status_url/api/v1/monitors/drill?if_version=$monitor_version&note=Reference+response+machine" |
+  jq -e --argjson version "$monitor_version" '.version == ($version + 1) and .monitor.machine.name == "target"' >/dev/null
+probe_target_groups > "$work/targets-after-machine"
+cmp "$work/targets-before-machine" "$work/targets-after-machine"
+beacon token revoke monitor-assignment >/dev/null
+beacon access remove "$assignment_rule" >/dev/null
 
 drill_started=$SECONDS
 drill_output=$(beacon drill fail 15m)
@@ -356,7 +392,7 @@ firing() {
   curl -fsS "$status_url/api/v1/alerts" -H "Authorization: Bearer $token" |
     jq -er '[.alerts[] | select(.labels.alertname == "ServiceDown" and .service == "drill" and .status == "firing") | .id][0] // empty'
 }
-wait_for 'Reference rules opened the drill alert' "$((drill_started + 300 - SECONDS))" firing > "$work/alert"
+wait_for 'Beacon judged the drill down and opened its alert' "$((drill_started + 300 - SECONDS))" firing > "$work/alert"
 alert=$(head -1 "$work/alert")
 tail -1 "$work/alert"
 printf 'The alert reached Beacon %ss after the injected failure\n' "$((SECONDS - drill_started))"
@@ -367,42 +403,42 @@ wait_for 'Signed drill alert started the Agent fixture' "$((drill_started + 300 
 (( SECONDS <= drill_started + 300 ))
 printf 'The on-call harness started the Agent fixture %ss after the injected failure\n' "$((SECONDS - drill_started))"
 
+# The episode the hook named, open now and kept after it resolves and after a cold restore: REST and MCP.
 retained_started_episode() {
   local state=$1 request
-  # Read the same frozen start window after resolution and restore.
+  if [[ "$state" == open ]]; then
+    curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" |
+      jq -e --arg episode "$cohort_episode" --arg start "$episode_started" \
+        '.alert | .episode == $episode and .starts_at == $start and .status == "firing" and .severity == "critical"' >/dev/null
+    request=$(jq -nc '{jsonrpc:"2.0",id:64,method:"tools/call",params:{name:"list_alerts",arguments:{state:"firing",service:"drill"}}}')
+    rpc "$request" | jq -e --arg alert "$alert" --arg episode "$cohort_episode" \
+      '.result.structuredContent | any(.alerts[]; .id == $alert and .episode == $episode)' >/dev/null
+    return
+  fi
+  # $group and $start are jq arguments shared by the REST and MCP assertions.
   # shellcheck disable=SC2016
-  local match='any(.episodes[]; .episode == $episode and .started_at == $start and .opening_severity == "critical" and .state == $state)'
-  curl -fsSG "$status_url/api/v1/incident-episodes" -H "Authorization: Bearer $token" \
-    --data-urlencode "group=$alert" --data-urlencode "since=$episode_since" --data-urlencode "until=$episode_until" |
-    jq -e --arg episode "$cohort_episode" --arg start "$episode_started" --arg state "$state" "$match" >/dev/null
-  request=$(jq -nc --arg group "$alert" --arg since "$episode_since" --arg until "$episode_until" \
-    '{jsonrpc:"2.0",id:64,method:"tools/call",params:{name:"list_incident_episodes",arguments:{group:$group,since:$since,until:$until}}}')
-  rpc "$request" |
-    jq -e --arg episode "$cohort_episode" --arg start "$episode_started" --arg state "$state" ".result.structuredContent | $match" >/dev/null
+  local match='any(.outcomes[]; .group == $group and .started_at == $start and .opening_severity == "critical")'
+  curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" |
+    jq -e --arg group "$alert" --arg start "$episode_started" "$match" >/dev/null
+  request=$(jq -nc '{jsonrpc:"2.0",id:65,method:"tools/call",params:{name:"list_alerts",arguments:{state:"resolved"}}}')
+  rpc "$request" | jq -e --arg group "$alert" --arg start "$episode_started" ".result.structuredContent.history | $match" >/dev/null
 }
-if [[ "$version" != v0.3.0-rc.44 && "$version" != v0.3.0-rc.45 ]]; then
-  cohort_episode=$(jq -er '.alert.episode | select(length > 0)' "$work/hook.json")
-  started=$(curl -fsSG "$status_url/api/v1/incident-episodes" -H "Authorization: Bearer $token" --data-urlencode "group=$alert")
-  episode_since=$(jq -er '.since' <<< "$started")
-  episode_until=$(jq -er '.until' <<< "$started")
-  episode_started=$(jq -er --arg episode "$cohort_episode" '.episodes[] | select(.episode == $episode) | .started_at' <<< "$started")
-  retained_started_episode open
-  curl -fsS -b "$work/cookies" "$status_url/console/incident-episodes?group=$alert" > "$work/started-episodes.html"
-  grep -Fq "id=\"episodes-since\"" "$work/started-episodes.html"
-fi
+cohort_episode=$(jq -er '.alert.episode | select(length > 0)' "$work/hook.json")
+episode_started=$(curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" | jq -er '.alert.starts_at')
+retained_started_episode open
+curl -fsS -b "$work/cookies" "$status_url/console/incident-episodes?group=$alert" > "$work/started-episodes.html"
+grep -Fq "id=\"episodes-since\"" "$work/started-episodes.html"
 
 retained_designated_machine() {
   local request
   local match='.designated_machines == [{service:"drill",name:"target"}]'
-  curl -fsS -H "Authorization: Bearer $token" "$status_url/api/v1/alerts/$alert/evidence" | jq -e "$match" >/dev/null
-  request=$(jq -nc --arg alert "$alert" '{jsonrpc:"2.0",id:65,method:"tools/call",params:{name:"get_evidence",arguments:{id:$alert}}}')
-  rpc "$request" | jq -e ".result.structuredContent | $match" >/dev/null
+  curl -fsS -H "Authorization: Bearer $token" "$status_url/api/v1/alerts/$alert" | jq -e ".evidence | $match" >/dev/null
+  request=$(jq -nc --arg alert "$alert" '{jsonrpc:"2.0",id:66,method:"tools/call",params:{name:"get_alert",arguments:{id:$alert}}}')
+  rpc "$request" | jq -e ".result.structuredContent.evidence | $match" >/dev/null
 }
-if [[ "$version" != v0.3.0-rc.47 ]]; then
-  retained_designated_machine
-  curl -fsS -b "$work/cookies" "$status_url/console/alerts/$alert" > "$work/designated-machine.html"
-  grep -Fq 'Designated service machines' "$work/designated-machine.html"
-fi
+retained_designated_machine
+curl -fsS -b "$work/cookies" "$status_url/console/alerts/$alert" > "$work/designated-machine.html"
+grep -Fq 'Designated service machines' "$work/designated-machine.html"
 run=$(rpc '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"run_command","arguments":{"machine":"target","command":"id -un"}}}')
 jq -e '.result.structuredContent | .exit_code == 0 and .stdout == "beacon\n"' <<< "$run" >/dev/null
 session=$(jq -er '.result.structuredContent.session' <<< "$run")
@@ -412,18 +448,17 @@ note_text='Verified restricted machine access and the recorded session.'
 note=$(jq -nc --arg alert "$alert" --arg text "$note_text" '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"add_note","arguments":{"id":$alert,"text":$text}}}')
 rpc "$note" | jq -e '.result != null and .result.isError != true' >/dev/null
 beacon drill off
-probe=$(jq -nc --arg alert "$alert" '{jsonrpc:"2.0",id:4,method:"tools/call",params:{name:"probe_now",arguments:{alert_id:$alert,wait:45}}}')
+probe=$(jq -nc --arg alert "$alert" --arg episode "$cohort_episode" \
+  '{jsonrpc:"2.0",id:4,method:"tools/call",params:{name:"probe_now",arguments:{alert_id:$alert,expected_episode:$episode,wait:45}}}')
 probe_result=$(rpc "$probe")
 jq -e '.result.structuredContent | .complete and (.results | length == 2 and all(.[]; .ok) and (map(.location) | unique | sort == ["edge-1", "edge-2"]))' <<< "$probe_result" >/dev/null
 wait_for 'Both probes saw recovery' 120 probes 1
 resolved() {
   curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" |
-    jq -e '.status == "resolved"' >/dev/null
+    jq -e '.alert.status == "resolved"' >/dev/null
 }
 wait_for 'The same alert resolved' 150 resolved
-if [[ "$version" != v0.3.0-rc.44 && "$version" != v0.3.0-rc.45 ]]; then
-  retained_started_episode resolved
-fi
+retained_started_episode resolved
 retained_agent_check() {
   local check_id request
   check_id=$(jq -er '.result.structuredContent.id' <<< "$probe_result")
@@ -432,76 +467,28 @@ retained_agent_check() {
   local match='any(.outcomes[]; .passing_check.id == $id and .passing_check.actor_kind == "agent" and
     .passing_check.by == "duty-person / recovery" and .passing_check.passed == 2 and
     .passing_check.failed == 0 and .passing_check.missing == 0)'
-  curl -fsSG "$status_url/api/v1/incident-outcomes" -H "Authorization: Bearer $token" \
-    --data-urlencode "group=$alert" --data-urlencode evidence=agent_passing_check |
+  curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" |
     jq -e --arg id "$check_id" "$match" >/dev/null
-  request=$(jq -nc --arg alert "$alert" '{jsonrpc:"2.0",id:62,method:"tools/call",
-    params:{name:"list_incident_outcomes",arguments:{group:$alert,evidence:"agent_passing_check"}}}')
+  request=$(jq -nc --arg alert "$alert" '{jsonrpc:"2.0",id:62,method:"tools/call",params:{name:"get_alert",arguments:{id:$alert}}}')
   rpc "$request" | jq -e --arg id "$check_id" ".result.structuredContent | $match" >/dev/null
 }
 retained_exercise_origin() {
   test -n "$drill_run"
-  curl -fsSG "$status_url/api/v1/incident-outcomes" -H "Authorization: Bearer $token" \
-    --data-urlencode "group=$alert" --data-urlencode origin=exercise |
-    jq -e --arg run "$drill_run" '.outcomes | any(.origin == "exercise" and .exercise_run == $run)' >/dev/null
-  curl -fsSG "$status_url/api/v1/incident-outcomes" -H "Authorization: Bearer $token" \
-    --data-urlencode "group=$alert" --data-urlencode origin=unknown |
-    jq -e --arg run "$drill_run" '.outcomes | all(.exercise_run != $run)' >/dev/null
+  curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" |
+    jq -e --arg run "$drill_run" --arg start "$episode_started" \
+      'any(.outcomes[]; .started_at == $start and .origin == "exercise" and .exercise_run == $run)' >/dev/null
 }
-if [[ "$version" != v0.3.0-rc.44 ]]; then
-  retained_agent_check
-  retained_exercise_origin
-fi
+retained_agent_check
+retained_exercise_origin
 printf 'Fresh reference install, Agent MCP, SSH recording and recovered drill passed in %ss\n' "$((SECONDS - start))"
-if [[ "$version" == v0.3.0-rc.38 ]]; then
-  printf 'The pinned release %s predates machine-scoped session reads.\n' "$version"
-else
-  smoke_session_access "$session" "$host:22303"
-fi
-if [[ "$version" == v0.3.0-rc.37 ]]; then
-  printf 'The pinned release %s predates revocable page links.\n' "$version"
-else
-  smoke_page_link_revocation "$alert" "$session"
-fi
+smoke_session_access "$session" "$host:22303"
+smoke_page_link_revocation "$alert" "$session"
+smoke_session_evidence "$session"
+smoke_scoped_search
 
-if [[ "$version" != v0.3.0-rc.42 ]]; then
-  smoke_session_evidence "$session"
-fi
-
-if [[ "$version" != v0.3.0-rc.43 ]]; then
-  smoke_scoped_search
-fi
-
-# Add and revoke a fixture grant before the backup. The endpoint is inside the Beacon container and
-# is unused by the test. The REST list verifies delegation without sending any upstream request.
-credential_agent=credential-recovery
-credential_token=$(beacon agent add "$credential_agent" -owner duty-person -scopes secrets:use 2>"$work/credential-agent.log")
-printf '::add-mask::%s\n' "$credential_token"
-credential_value=$(openssl rand -hex 32)
-printf '::add-mask::%s\n' "$credential_value"
-credential_post() {
-  local page=$1 action=$2 csrf
-  shift 2
-  csrf=$(curl -fsS -b "$work/cookies" "$status_url$page" |
-    sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' | awk 'NR == 1 {print}') || return 1
-  test -n "$csrf" || return 1
-  test "$(curl -fsS -b "$work/cookies" -o /dev/null -D "$work/credential.headers" -w '%{http_code}' \
-    --data-urlencode "csrf=$csrf" "$@" "$status_url$action")" = 303 || return 1
-  awk 'tolower($1) == "location:" {sub(/\r$/, "", $2); print $2}' "$work/credential.headers"
-}
-credential_created=$(credential_post /console/credentials /console/credentials \
-  --data-urlencode 'name=Reference recovery fixture' --data-urlencode 'endpoint=https://127.0.0.1:1/ready' \
-  --data-urlencode "value=$credential_value")
-[[ "$credential_created" == /console/credentials/*\?done=saved ]]
-credential_page=${credential_created%%\?*}
-credential_id=${credential_page##*/}
-test "$(credential_post "$credential_page" "$credential_page/grant" --data-urlencode "agent=$credential_agent" \
-  --data-urlencode version=1 --data-urlencode hours=1)" = "$credential_page?done=saved"
-credential_api="$status_url/api/v1/team-credentials"
-curl -fsS -H "Authorization: Bearer $credential_token" "$credential_api" |
-  jq -e --arg id "$credential_id" 'any(.credentials[]; .id == $id)' >/dev/null
-test "$(credential_post "$credential_page" "$credential_page/revoke" --data-urlencode "agent=$credential_agent" \
-  --data-urlencode version=2)" = "$credential_page?done=saved"
+# Give an Agent a vault item and take it back before the backup. The endpoint is inside the Beacon
+# container and is unused by the test: the grant is checked without sending any upstream request.
+smoke_vault_grant
 
 # Rehearse the documented cold backup and restore with the same Alpine helper. The independent
 # epoch is captured from the stopped service into its own directory before restoring the archive.
@@ -541,10 +528,7 @@ restore_compose() { docker compose -f compose.yaml -f "$work/recovery.compose.ym
 restore_compose up -d --no-deps --force-recreate beacon
 test "$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/beacon"}}{{.Name}}{{end}}{{end}}' beacon)" = "$recovery_volume"
 wait_for 'Restored centre is ready' 60 centre_health
-test "$(curl -sS -b "$work/cookies" -o /dev/null -w '%{http_code}' "$status_url/console/credentials")" = 503
-test "$(curl -sS -H "Authorization: Bearer $credential_token" -o "$work/credential-error.json" \
-  -w '%{http_code}' "$credential_api")" = 503
-jq -e '.code == "credential.unavailable"' "$work/credential-error.json" >/dev/null
+smoke_vault_without_anchor
 
 restore_compose stop beacon
 docker run --rm --volumes-from beacon -v "$work/anchor:/backup:ro" alpine \
@@ -555,48 +539,29 @@ docker run --rm --volumes-from beacon -v "$work/anchor:/backup:ro" alpine \
 restore_compose start beacon
 wait_for 'Restored centre is ready with the independent anchor' 60 centre_health
 
-form=$(curl -fsS -c "$work/restored-cookies" "$status_url/console/sign-in" |
-  sed -n 's/.*name="form" value="\([^"]*\)".*/\1/p')
-test -n "$form"
-test "$(curl -fsS -b "$work/restored-cookies" -c "$work/restored-cookies" -o /dev/null -w '%{http_code}' \
-  --data-urlencode "form=$form" --data-urlencode username=duty-person --data-urlencode "password=$password" \
-  "$status_url/console/sign-in")" = 303
-curl -fsS -b "$work/restored-cookies" "$status_url$credential_page" > "$work/restored-credential.html"
-grep -Fq 'Reference recovery fixture' "$work/restored-credential.html"
-grep -Fq 'No agent grants for this credential.' "$work/restored-credential.html"
-if grep -Fq "$credential_value" "$work/restored-credential.html"; then
-  echo 'The restored console disclosed the credential value.' >&2
-  exit 1
-fi
-test "$(curl -sS -X POST -H "Authorization: Bearer $credential_token" -o "$work/credential-error.json" \
-  -w '%{http_code}' "$credential_api/$credential_id/use")" = 403
-jq -e '.code == "credential.denied"' "$work/credential-error.json" >/dev/null
+# A fresh sign-in on the restored centre, through REST as the console does.
+curl -fsS -c "$work/restored-cookies" -H 'Content-Type: application/json' \
+  --data "$(jq -nc --arg password "$password" '{username: "duty-person", password: $password}')" \
+  "$status_url/api/v1/sign-in" | jq -e '.status == "signed_in"' >/dev/null
+smoke_vault_restored
 
 resolved
-if [[ "$version" != v0.3.0-rc.44 ]]; then
-  retained_agent_check
-  retained_exercise_origin
-  printf 'REST and MCP retained the identified Agent passing check before and after cold restore.\n'
-  printf 'The signed reference matched the recorded exercise run to the first rule quorum and preserved it after cold restore.\n'
-fi
-if [[ "$version" != v0.3.0-rc.44 && "$version" != v0.3.0-rc.45 ]]; then
-  retained_started_episode resolved
-  printf 'REST and MCP retained the same started episode while open, after resolution and after cold restore.\n'
-fi
-if [[ "$version" != v0.3.0-rc.47 ]]; then
-  retained_designated_machine
-  printf 'The signed imported response-machine assignment kept probe targets identical and stayed visible in the incident after cold restore.\n'
-fi
-curl -fsS "$status_url/api/v1/alerts/$alert/timeline" -H "Authorization: Bearer $token" |
-  jq -e --arg note "$note_text" 'any(.events[]; .kind == "note" and .text == $note)' >/dev/null
+retained_agent_check
+retained_exercise_origin
+printf 'REST and MCP retained the identified Agent passing check before and after cold restore.\n'
+printf 'The reference matched the recorded exercise run to the first quorum and preserved it after cold restore.\n'
+retained_started_episode resolved
+printf 'REST and MCP retained the same started episode while open, after resolution and after cold restore.\n'
+retained_designated_machine
+printf 'The designated response machine kept probe targets identical and stayed visible in the incident after cold restore.\n'
+curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" |
+  jq -e --arg note "$note_text" 'any(.timeline.events[]; .kind == "note" and .text == $note)' >/dev/null
 curl -fsS "$status_url/api/v1/sessions/$session/recording" -H "Authorization: Bearer $token" > "$work/restored-recording"
 cmp "$work/recording" "$work/restored-recording"
 curl -fsS -b "$work/restored-cookies" "$status_url/console/sessions/$session" > "$work/restored-replay.html"
 grep -Fq 'id="player"' "$work/restored-replay.html"
-if [[ "$version" != v0.3.0-rc.37 ]]; then
-  smoke_page_links_restored
-fi
-printf 'Cold SQLite restore preserved account access, the incident note, SSH replay and credential revocation after %ss\n' "$((SECONDS - start))"
+smoke_page_links_restored
+printf 'Cold SQLite restore preserved account access, the incident note, SSH replay and the vault grant'"'"'s revocation after %ss\n' "$((SECONDS - start))"
 
 # A fresh episode preserves the separate successful Agent and restore checks above. The Bark
 # endpoint belongs to this runner and records provider acceptance without reaching a device.
@@ -610,6 +575,4 @@ wait_for 'The restored centre is ready for the failed-Agent drill' 45 centre_hea
 test "$(curl -fsS -o /dev/null -w '%{http_code}' "$status_url/drill/healthz")" = 200
 wait_for 'Both probes see a healthy service before the failed-Agent drill' 90 probes 1
 smoke_failed_agent_drill "$alert"
-if [[ "$version" != v0.3.0-rc.43 ]]; then
-  smoke_personal_incident
-fi
+smoke_personal_incident

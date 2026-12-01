@@ -63,11 +63,6 @@ if mode == "link":
     if len(links) != 1:
         sys.exit(f"Expected exactly one link to {path}#{anchor}; got {len(links)}")
     print(links[0])
-elif mode == "fields":
-    action, = args
-    if action not in page.forms:
-        sys.exit(f"Missing form for {action}")
-    print(json.dumps(page.forms[action]))
 elif mode == "ssh":
     host, port, pinned_key = args
     config = [line.strip() for line in f"""# ~/.ssh/beacon-personal.conf
@@ -105,7 +100,7 @@ smoke_personal_session() {
 
 smoke_personal_incident() (
   local port=${1:-17002} person=smoke-personal-duty publisher=smoke-personal-publisher
-  local send_token fixture group episode incident page entry machine account back fields csrf registration key_added pinned remote_user session replay
+  local send_token fixture group episode incident page entry machine account back csrf key_added pinned remote_user session replay
   local personal_dir="$work/personal-incident" fixture_open=true
   mkdir -m 700 "$personal_dir"
   send_token=$(beacon token create "$publisher" -scopes alerts:send -expires 1h)
@@ -145,23 +140,23 @@ smoke_personal_incident() (
   get_page "$machine" > "$personal_dir/no-key.html"
   smoke_personal_html link "$personal_dir/no-key.html" "$page" '' '' >/dev/null
   account=$(smoke_personal_html link "$personal_dir/no-key.html" /console/account ssh-keys "$incident" target)
-  get_page "$account" > "$personal_dir/account.html"
-  smoke_personal_html link "$personal_dir/account.html" /console/machines/target ssh-connect "$incident" |
-    grep -Fx "$machine" >/dev/null
-  fields=$(smoke_personal_html fields "$personal_dir/account.html" /console/account/keys)
-  csrf=$(jq -er --arg incident "$incident" \
-    'select(.incident == $incident and .ssh_machine == "target") | .csrf | select(length > 0)' <<< "$fields")
-  registration=$(jq -er '.registration | select(length > 0)' <<< "$fields")
+  # My account is the console's own page now: the link keeps the incident and the machine for the way back.
+  test "$(curl -sS --max-time 10 -b "$work/$person.cookies" -o /dev/null -D "$personal_dir/account.headers" \
+    -w '%{http_code}' "$status_url${account%%#*}")" = 301
+  account=${account%%#*}
+  test "$(awk 'tolower($1) == "location:" {sub(/\r$/, "", $2); print $2}' "$personal_dir/account.headers")" = \
+    "/workspace/account?${account#*\?}"
+  # The console adds the key through REST with the person's session and its CSRF secret.
+  csrf=$(curl -fsS --max-time 10 -b "$work/$person.cookies" "$status_url/api/v1/me" | jq -er '.csrf | select(length > 0)')
   ssh-keygen -q -t ed25519 -N '' -f "$personal_dir/key"
-  test "$(curl -fsS --max-time 10 -b "$work/$person.cookies" -o /dev/null -D "$personal_dir/post.headers" \
-    -w '%{http_code}' --data-urlencode "csrf=$csrf" --data-urlencode "incident=$incident" \
-    --data-urlencode ssh_machine=target --data-urlencode "registration=$registration" \
-    --data-urlencode "key@$personal_dir/key.pub" "$status_url/console/account/keys")" = 303
-  key_added=$(awk 'tolower($1) == "location:" {sub(/\r$/, "", $2); print $2}' "$personal_dir/post.headers")
-  test "$key_added" = "/console/account?done=key_added&${account#*\?}"
-  get_page "$key_added" > "$personal_dir/key-added.html"
-  smoke_personal_html link "$personal_dir/key-added.html" /console/machines/target ssh-connect "$incident" |
-    grep -Fx "$machine" >/dev/null
+  test "$(curl -sS --max-time 10 -b "$work/$person.cookies" -H 'Content-Type: application/json' \
+    --data "$(jq -nc --rawfile key "$personal_dir/key.pub" '{key: $key}')" -o /dev/null -w '%{http_code}' \
+    "$status_url/api/v1/ssh-keys")" = 403
+  curl -fsS --max-time 10 -b "$work/$person.cookies" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+    --data "$(jq -nc --rawfile key "$personal_dir/key.pub" '{key: $key}')" "$status_url/api/v1/ssh-keys" >/dev/null
+  key_added=$(ssh-keygen -l -E sha256 -f "$personal_dir/key.pub" | awk '{print $2}')
+  curl -fsS --max-time 10 -b "$work/$person.cookies" "$status_url/api/v1/ssh-keys" |
+    jq -e --arg fingerprint "$key_added" 'tostring | contains($fingerprint)' >/dev/null
 
   get_page "$machine" > "$personal_dir/machine.html"
   back=$(smoke_personal_html link "$personal_dir/machine.html" "$page" '' '')
