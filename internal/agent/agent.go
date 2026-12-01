@@ -146,16 +146,15 @@ func (a *Agent) step(ctx context.Context, full, all bool) error {
 		a.host(&b, at)
 		a.self(&b, at)
 	}
-	if b.Len() == 0 {
-		return nil
-	}
-	if err := a.push(ctx, b.Bytes()); err != nil {
-		return err
-	}
+	// The drill's receipt goes first: the centre judges a monitor as its results arrive, and checks then
+	// that each failure of the drill was the rehearsal's.
 	if receipt != "" {
 		a.reportExercise(ctx, receipt)
 	}
-	return nil
+	if b.Len() == 0 {
+		return nil
+	}
+	return a.push(ctx, b.Bytes())
 }
 
 // ---- What to check

@@ -4,6 +4,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- Probes send a drill's receipt before their results, so that Beacon, which now judges monitors as results arrive, can mark the incident as an exercise; a job's progress is filed without racing the machines still running it.
 - The console speaks the reader's language for Beacon's own alerts ("Shop is down" reads 「Shop 故障」 in Chinese), and pages without a chosen language follow the browser's `Accept-Language` before the deployment's default.
 - The vault's own settings (the breach check, the hosts API credentials may go to) are under **Vault › Tools › Settings**; a new agent's form says it reaches no machine until one is chosen or an access rule names it; a code used a moment ago is explained as such at sign-in.
 - The terminal's tree opens with every machine group expanded, so the machines are there to click, and its empty state no longer points "to the left" on a phone.
