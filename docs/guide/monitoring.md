@@ -39,6 +39,12 @@ If a service has one machine operators should open during an outage, set the mon
 | `ping` | A host name or address | An ICMP echo is answered | `ping`: `packets` (1 to 10) |
 | `dns` | The name to resolve | The name resolves, to one of `expected` when given | `dns`: `record_type` (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `SRV` or `PTR`), `resolver` (each probe's own by default), `expected` |
 | `push` | None | A job reports in at least every interval | A token, shown once ([Push monitors](heartbeats.md)) |
+| `postgres` | A host, or `host:port` (5432 by default) | Without `username`, the server answers the startup message, even by asking for a password. With it, the probe signs in and the query runs, returning `expected` when given | `postgres`: `tls`, `ignore_tls`, `username`, `database`, `password_file`, `query` (`SELECT 1` by default), `expected` (the first value of the first row) |
+| `mysql` | A host, or `host:port` (3306 by default) | Without `username`, the server sends its handshake. With it, the probe signs in and a ping, or the query, succeeds, returning `expected` when given | `mysql`: as for `postgres`; with no `query`, a ping |
+| `mongodb` | A host, or `host:port` (27017 by default) | The server answers `hello` with `ok: 1`, and is the writable primary when `require_primary` is set | `mongodb`: `tls`, `ignore_tls`, `require_primary` |
+| `redis` | A host, or `host:port` (6379 by default) | `PING` is answered with `PONG`, after signing in when `password_file` is set | `redis`: `tls`, `ignore_tls`, `username` (an ACL user, with `password_file`), `password_file` |
+| `mqtt` | A host, or `host:port` (1883 by default, 8883 with TLS) | The broker accepts an MQTT 3.1.1 connection | `mqtt`: `tls`, `ignore_tls`, `username`, `password_file` |
+| `smtp` | A host, or `host:port` (25 by default, 465 with `tls`) | The server greets with 220 and answers `EHLO` with 2xx, after `STARTTLS` when asked | `smtp`: `starttls` (the server must offer it), `tls` (TLS from the start), `ignore_tls` |
 | `registry` | The registry's `https` URL | The registry serves the image's manifest | `registry`: `repository`, `reference`, `username`, `password_file` |
 | `git` | The repository's `https` URL | The repository answers with its refs | `git`: `username`, `password_file` |
 | `rdap` | A domain | The domain is registered; its expiry is read | `rdap`: `server` (`https://rdap.org` by default) |
@@ -53,7 +59,15 @@ Every type shares:
 - `channels`, the [notification channels](#channels) that hear of it, and `resend_interval`;
 - `paused`, `upside_down`, `cert_expiry_days`, `ip_version` (`ip4` or `ip6`) and `parent`, the group it belongs to.
 
-**Passwords and tokens** for HTTP authentication, registries and Git are never in the monitor. `password_file` and `bearer_token_file` name a file in each probe's secrets directory (`/etc/beacon-probe/secrets` by default), by name only. A value with a path in it is refused with `config.invalid`, so `config:write` cannot have a probe read any file on its machine.
+**Passwords and tokens** for HTTP authentication, databases, Redis, MQTT, registries and Git are never in the monitor. `password_file` and `bearer_token_file` name a file in each probe's secrets directory (`/etc/beacon-probe/secrets` by default), by name only. A value with a path in it is refused with `config.invalid`, so `config:write` cannot have a probe read any file on its machine.
+
+**Databases, brokers and mail servers** are checked in their own protocol, with no driver on the probe. Give the probe an account of its own that can do no more than sign in and run the query. A few things to know:
+
+- **TLS.** With `tls`, PostgreSQL and MySQL ask for TLS in their protocol, as their clients do, and the check fails with `tls` when the server does not offer it. The certificate's expiry is a result, as for HTTPS, so `cert_expiry_days` warns of it.
+- **PostgreSQL** signs in with SCRAM-SHA-256 or MD5. The probe sends a password in clear text only over TLS: a server that asks for it on a plain connection fails the check with `auth`.
+- **MySQL and MariaDB** sign in with `mysql_native_password` or `caching_sha2_password`. When the server's cache does not hold the password, `caching_sha2_password` needs the password itself. The probe sends it over TLS, or, without TLS, encrypted with the RSA key it asks the server for, as `mysql --get-server-public-key` does. Use TLS where someone on the path could pose as the server.
+- **SMTP** reads the greeting and says `EHLO`. It sends no mail and never signs in.
+- **The monitor's page** says how the check is made: over TLS, as which user, the query and the value expected.
 
 **Ping** needs no extra software on the probe. It uses an unprivileged ICMP socket where the system allows one (Linux within `net.ipv4.ping_group_range`, macOS, the BSDs), and a raw socket otherwise, which needs root or `CAP_NET_RAW`. Where neither opens, the check fails with the reason `config` and says why.
 
@@ -96,7 +110,7 @@ The rule engine keeps `ProbeLocationDown` (a probe location stops reporting) and
 
 A push or group monitor is not probed. The probes pick up a change on their next fetch, within a minute, and check each monitor at its own interval.
 
-Probes older than this release understand the first probe protocol. They keep checking the HTTP, TCP, registry, Git and RDAP monitors they can describe, at their own interval, and skip the rest: ping, DNS, keyword and JSON queries, request bodies, authentication and TLS options. Upgrade `beacon-probe` on a location to have it check those.
+A probe skips the monitors it cannot check, and reports nothing for them. Probes of the first probe protocol keep checking the HTTP, TCP, registry, Git and RDAP monitors they can describe, at their own interval, and skip ping, DNS, keyword and JSON queries, request bodies, authentication and TLS options. Probes of the second also check those, and skip the database, broker and mail server monitors (`postgres`, `mysql`, `mongodb`, `redis`, `mqtt` and `smtp`). Upgrade `beacon-probe` on a location to have it check them all.
 
 ## Add a probe location {#locations}
 
@@ -133,10 +147,10 @@ Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_
 | `http_status` | A status code the monitor does not accept |
 | `body`, `keyword` | The keyword is missing, or one that must be absent is there |
 | `json_query` | The JSON query did not hold |
-| `protocol` | An answer of the wrong kind |
-| `banner` | A TCP server did not say what was expected |
+| `protocol` | An answer of the wrong kind: not JSON, or not the protocol of the database, broker or mail server |
+| `banner` | A server did not say what was expected: a TCP line, an error, a refusal, or a value other than `expected` |
 | `no_reply` | No echo reply to a ping |
-| `auth`, `manifest` | A registry refused the credentials, or has no such manifest |
+| `auth`, `manifest` | The credentials were refused (a database, Redis, an MQTT broker, a registry), or a registry has no such manifest |
 | `config` | The monitor or the probe cannot run the check |
 | `no_push` | A push monitor's job did not report in time |
 
