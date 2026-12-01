@@ -44,6 +44,16 @@ func (s *Service) routes(t bridge.Transition) []store.NotificationChannel {
 	return out
 }
 
+// RouteNames names the channels a service's alerts go to: its monitor's, or with "" (or a service whose
+// monitor names none) the default ones.
+func (s *Service) RouteNames(service string) []string {
+	var names []string
+	for _, c := range s.routes(bridge.Transition{Service: service}) {
+		names = append(names, c.Name)
+	}
+	return names
+}
+
 func (s *Service) monitor(t bridge.Transition) (monitor.Monitor, bool) {
 	if s.d.Monitors == nil {
 		return monitor.Monitor{}, false

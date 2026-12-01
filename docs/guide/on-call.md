@@ -26,37 +26,35 @@ A woken agent works the same way. The hook only takes the place of the person wh
 
 ## Wake an agent {#wake-an-agent}
 
-1. **List the hook in the configuration.** Add the hook under `agents` in `config.yaml`. Keep your deployment's existing `public_url` so the hook can find the evidence.
+1. **Add the hook to the settings.** Hooks live in the `alerting` section of Beacon's settings, with their signing secrets encrypted beside them ([System settings](../reference/config.md#agent-hooks)). Keep your deployment's `public_url` so the hook can find the evidence. With the REST API, as an owner:
 
-   ```yaml
-   agents:
-     - name: claude-oncall
-       kind: webhook
-       url: https://agents.example.com/hooks/beacon
-       secret_file: /etc/beacon/secrets/agent-hook-secret   # at least 24 random characters
-       service: '^drill$'
-       resolved: true                            # also say when the alert resolves
+   ```bash
+   curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
+     -H "Authorization: Bearer $BEACON_TOKEN" -H 'Content-Type: application/json' -d '{
+       "if_version": 12,
+       "settings": {"agents": [{"name": "claude-oncall", "kind": "webhook",
+         "url": "https://agents.example.com/hooks/beacon", "service": "^drill$", "resolved": true}]},
+       "secrets": {"agent_secrets": {"claude-oncall": {"secret": "at-least-24-random-characters"}}}
+     }'
    ```
 
-   `severities` says which alert groups wake it (`[critical]` by default). An optional `service` regular expression narrows them further. A hook of `kind: github` dispatches a workflow instead. [GitHub Actions](../integrations/github-actions.md) has that block and what each field means.
+   `if_version` is the version `GET /api/v1/settings/alerting` answers. `severities` says which alert groups wake it (`[critical]` by default). An optional `service` regular expression narrows them further. A hook of `kind: github` dispatches a workflow instead. [GitHub Actions](../integrations/github-actions.md) has that block and what each field means.
 
-2. **Check the configuration and restart.** On the reference deployment, run `sudo ./install.sh` from `/opt/beacon` to set the new secret file's permissions, validate and restart. On other installations, run `beacon check-config` with the deployment's configuration, then restart the service.
-
-   `beacon check-config` refuses:
+2. **Nothing to restart.** Beacon checks the change and applies it at once. It refuses, changing nothing (`422 settings.invalid`):
 
    - a hook without `public_url`;
-   - a webhook without `secret_file` (or `headers_file`, for a receiver that checks a secret of its own);
+   - a webhook without a signing secret (or custom headers, for a receiver that checks a secret of its own);
    - a secret shorter than 24 characters.
 
 3. **Stand up the other end.** A webhook needs something that runs the agent. `beacon-oncall` is the reference harness. It checks the signature and starts the program you name, with the payload on its standard input ([Headless agents and CI](../integrations/headless.md)). The headers and the payload are in [Agents woken by a webhook](../integrations/webhooks.md).
 
-4. **Check the routes, then run the drill.** Use the [private receiver setup](#a-private-receiver-on-the-centre) when the harness runs on the Linux centre, then [check your routes](#check-the-routes-before-the-drill). Start a drill and open its incident in the console. Look for the hook acceptance in the timeline:
+4. **Check the routes, then run the drill.** Use the [private receiver setup](#a-private-receiver-on-the-centre) when the harness runs on the Linux centre, then [check your routes](#check-the-routes-before-the-drill). Start a drill (`beacon drill` on the centre) and open its alert in the console. Look for the hook acceptance in the timeline:
 
    ```
    Alert delivered to hook claude-oncall at 10:02
    ```
 
-   Each call's outcome is also in the audit log (`wake_agent`), in the alert chat and on the console's **Hooks** page.
+   Each call's outcome is also in the audit log (`wake_agent`) and in the alert chat.
 
    Delivery means the hook returned a successful HTTP response. For example, the reference receiver can return 202 as soon as it queues the alert. Set up [execution reports](../integrations/headless.md#report-programme-execution) to see programme starts and exits on the alert page. Use probe results and rule status to verify recovery.
 
@@ -99,7 +97,7 @@ For a notification receiver on the same host, use the same bridge address and an
 
 ### Check the routes before the drill {#check-the-routes-before-the-drill}
 
-- **Configuration.** `beacon check-config` validates settings and secret files. **Overview → Critical notifications** shows the selected route. Both can be correct before either receiver has heard from Beacon.
+- **Configuration.** Beacon validates every settings change before it applies it. **Settings › Alerting** shows the selected route; with no chat route, the default notification channels carry critical alerts. Both can be correct before either receiver has heard from Beacon.
 - **Reachability.** Check the harness and any receiver health endpoint from the centre's network. If the network check fails, fix the bind address or firewall before starting the drill.
 - **Delivery.** During the drill, check the timeline and receiver together. HTTP 401 from a signed receiver calls for checking the shared secret and the signature on the request. HTTP 202 from `beacon-oncall` confirms the queue accepted the wake. Check the programme's result separately. For a chat or phone notification, check that it actually appears in the intended test channel or device.
 

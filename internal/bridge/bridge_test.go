@@ -805,3 +805,27 @@ func TestChineseCard(t *testing.T) {
 		t.Errorf("the card should be translated: %s", c)
 	}
 }
+
+// With no chat route, the default notification channels carry critical alerts to people, and the
+// first drill's check counts the channels the drill's monitor would use.
+func TestNotificationChannelsAreAWayToPeople(t *testing.T) {
+	e := newEnv(t)
+	e.b.d.Config.Escalation["critical"] = config.Policy{Channel: "none"}
+	if d := e.b.Delivery(); d.CriticalToPeople || d.CriticalChat != "none" {
+		t.Fatalf("no channels yet: %+v", d)
+	}
+	e.b.OnChannelRoutes(func(service string) []string {
+		if service == "" || service == "drill" {
+			return []string{"Ops Slack"}
+		}
+		return nil
+	})
+	d := e.b.Delivery()
+	if !d.CriticalToPeople || d.CriticalChat != "channels" || len(d.CriticalRoutes) == 0 || d.CriticalRoutes[len(d.CriticalRoutes)-1].Channel != "channel:Ops Slack" {
+		t.Fatalf("default channels are not a route to people: %+v", d)
+	}
+	e.b.OnChannelRoutes(func(string) []string { return nil })
+	if d := e.b.Delivery(); d.CriticalToPeople || d.CriticalChat != "none" {
+		t.Fatalf("no channels left, but: %+v", d)
+	}
+}
