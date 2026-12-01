@@ -180,14 +180,14 @@ Machines, their groups, access and command rules, and the SSH channel ([Give age
 
 ## beacon-probe
 
-The probe agent ([Probe locations](../self-hosting/probes.md)). The files modules name in `password_file` are read from `-secrets-dir` only (default `/etc/beacon-probe/secrets`), by file name. A module that names a path is refused.
+The probe agent ([Probe locations](../self-hosting/probes.md)). The files modules name in `password_file` are read from `-secrets-dir` only (default `/etc/beacon-probe/secrets`), by file name. A module that names a path is refused. `docker` modules ask the Docker Engine at `-docker-host` only (default `unix:///var/run/docker.sock`; `tcp://host:port` for one listening on TCP without TLS, such as a socket proxy), never an address from the centre ([Docker containers](../guide/monitoring.md#docker)).
 
 | Subcommand | Flags | What it does |
 | --- | --- | --- |
-| `agent` | `-gateway`, `-token-file`, `-state`, `-interval`, `-textfile`, `-proc`, `-listen`, `-secrets-dir` | Push mode: fetch targets and modules from the gateway (`-gateway`), probe every `-interval` (default `1m`) and push the results. A queue on disk in `-state` (default `/var/lib/beacon-probe`) holds them when the gateway cannot be reached. `-token-file` (default `/etc/beacon-probe/token`) holds the token from `beacon enroll probe`. `-textfile` (default `/var/lib/beacon-probe/textfile`) reads `*.prom` files, heartbeats. `-proc` (default `/proc`) reads the host's own metrics. `-listen` (default `127.0.0.1:17009`, empty for none) serves `/healthz` and `/metrics` for a look by hand |
-| `serve` | `-listen`, `-modules`, `-textfile`, `-proc`, `-secrets-dir` | Pull mode, like the Blackbox Exporter: answer `/probe` and `/metrics` for a scraper. `-modules` (default `/etc/beacon-probe/modules.yml`) reloads on SIGHUP |
+| `agent` | `-gateway`, `-token-file`, `-state`, `-interval`, `-textfile`, `-proc`, `-listen`, `-secrets-dir`, `-docker-host` | Push mode: fetch targets and modules from the gateway (`-gateway`), probe every `-interval` (default `1m`) and push the results. A queue on disk in `-state` (default `/var/lib/beacon-probe`) holds them when the gateway cannot be reached. `-token-file` (default `/etc/beacon-probe/token`) holds the token from `beacon enroll probe`. `-textfile` (default `/var/lib/beacon-probe/textfile`) reads `*.prom` files, heartbeats. `-proc` (default `/proc`) reads the host's own metrics. `-listen` (default `127.0.0.1:17009`, empty for none) serves `/healthz` and `/metrics` for a look by hand |
+| `serve` | `-listen`, `-modules`, `-textfile`, `-proc`, `-secrets-dir`, `-docker-host` | Pull mode, like the Blackbox Exporter: answer `/probe` and `/metrics` for a scraper. `-modules` (default `/etc/beacon-probe/modules.yml`) reloads on SIGHUP |
 | `check` | `-modules` | Validate the module file, as the centre checks it on import |
-| `run` MODULE TARGET | `-modules`, `-secrets-dir` | Probe once and print the result |
+| `run` MODULE TARGET | `-modules`, `-secrets-dir`, `-docker-host` | Probe once and print the result |
 | `version` | | The version, commit and build |
 
 ## beacon-oncall

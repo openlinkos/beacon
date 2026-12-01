@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-a95ea882
+sourceHash: sha256-7c6a97fd
 ---
 
 # 目录文件格式 {#the-catalogue}
@@ -56,7 +56,7 @@ locations:
 monitors:
   - id: shop                    # 小写字母、数字、点、下划线和连字符
     name: Shop
-    type: http                  # http、tcp、ping、dns、push、postgres、mysql、mongodb、redis、mqtt、smtp、registry、git、rdap 或 group
+    type: http                  # http、tcp、ping、dns、push、postgres、mysql、mongodb、redis、mqtt、smtp、grpc、docker、registry、git、rdap 或 group
     target: https://shop.example.com/healthz
     interval: 60                # 两次检测之间的秒数
     retries: 2                  # 连续失败多少次后，一个检测点才判定失败
@@ -76,14 +76,14 @@ tags:
 | --- | --- | --- |
 | `id` | 字符串 | 小写字母、数字、点、下划线和连字符，至多 63 字符；不得重复。不写时用名字生成。是监控的结果和告警的 `service` 标签 |
 | `name`、`description` | 字符串 | 给人读的；至多 150 和 2000 字符 |
-| `type` | 字符串 | 必填：`http`、`tcp`、`ping`、`dns`、`push`、`postgres`、`mysql`、`mongodb`、`redis`、`mqtt`、`smtp`、`registry`、`git`、`rdap` 或 `group` |
-| `target` | 字符串 | `http` 或 `https` URL（`http`、`registry`、`git`）、`host:port`（`tcp`）、主机（`ping`）、名字（`dns`）、主机或 `host:port`（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt`、`smtp`；各有默认端口）或域名（`rdap`）；`push` 和 `group` 没有 |
+| `type` | 字符串 | 必填：`http`、`tcp`、`ping`、`dns`、`push`、`postgres`、`mysql`、`mongodb`、`redis`、`mqtt`、`smtp`、`grpc`、`docker`、`registry`、`git`、`rdap` 或 `group` |
+| `target` | 字符串 | `http` 或 `https` URL（`http`、`registry`、`git`）、`host:port`（`tcp`、`grpc`）、主机（`ping`）、名字（`dns`）、主机或 `host:port`（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt`、`smtp`；各有默认端口）、容器的名称或 ID（`docker`）或域名（`rdap`）；`push` 和 `group` 没有 |
 | `parent` | 字符串 | 它所属的 `group` 监控；分组不能成环 |
 | `interval` | 秒 | 默认 60；至少 20，至多一天（`push` 监控至多 31 天） |
 | `timeout` | 秒 | 默认 20，短于间隔，至多 120 |
 | `retries`、`retry_interval` | 整数、秒 | 重试至多 10 次；重试间隔默认同检测间隔 |
 | `resend_interval` | 整数 | 持续故障期间，每隔这么多次检测再提醒一次通知渠道；0 表示不提醒 |
-| `locations`、`regions` | 列表 | 检测点 id，以及 `overseas` 或 `mainland`；都不写就是所有检测点 |
+| `locations`、`regions` | 列表 | 检测点 id，以及 `overseas` 或 `mainland`；都不写就是所有检测点。`docker` 监控必须写 `locations`（运行该容器的主机上的检测点），不接受 `regions` |
 | `tags` | 列表 | 至多 20 个，每个是 `name` 加可选的 `value` |
 | `channels` | 列表 | 通知渠道的 id |
 | `paused`、`upside_down` | 布尔 | 不检测；失败算正常 |
@@ -92,7 +92,7 @@ tags:
 | `failure_domain`、`labels` | 字符串、映射 | 结果和告警上的更多标签，比如 `page` 和 `visibility`；至多 20 个，不能是 Beacon 自己设的 |
 | `machine` | `name`、`registration` | 指定的机器；除 `push` 外都要写 `registration` |
 | `ip_version` | `ip4` 或 `ip6` | 使用哪种地址 |
-| `http`、`tcp`、`ping`、`dns`、`postgres`、`mysql`、`mongodb`、`redis`、`mqtt`、`smtp`、`registry`、`git`、`rdap` | 映射 | 该类型的设置，见[监控类型](../guide/monitoring.md#types)；其他类型的设置会被丢掉 |
+| `http`、`tcp`、`ping`、`dns`、`postgres`、`mysql`、`mongodb`、`redis`、`mqtt`、`smtp`、`grpc`、`registry`、`git`、`rdap` | 映射 | 该类型的设置，见[监控类型](../guide/monitoring.md#types)；其他类型的设置会被丢掉 |
 
 标签的 `color` 是 `#rrggbb`。每个监控都编译成检测点读取的内容：一个检测目标和一个模块 `monitor-<id>`，放在目标集合 `all-monitors`、`<region>-monitors` 或 `<location>-monitors` 里。
 
@@ -139,6 +139,8 @@ resources:
 ## 检测结果 {#probe-results}
 
 结果沿用 Blackbox Exporter 的指标名（`probe_success`、`probe_duration_seconds`、`probe_http_status_code`、`probe_ssl_earliest_cert_expiry`）。另有两个说明检测为什么失败（`probe_failure_info{reason}`）和试了几次（`beacon_probe_attempts`）。原因见[检测为什么失败](../guide/monitoring.md#reasons)。
+
+`grpc` 检测还给出 `probe_grpc_status_code` 和 `probe_grpc_healthcheck_response{serving_status}`，和 Blackbox Exporter 一样；`docker` 检测给出 `probe_docker_container_state{state}`。
 
 `password_file` 和 `bearer_token_file` 写的是检测程序密钥目录里的文件名，比如 `git-password`，绝不是路径。目录是 `/etc/beacon-probe/secrets`，除非 `beacon-probe` 启动时带了 `-secrets-dir`。带路径分隔符或 `..`、绝对路径、控制字符的值会被拒绝（`config.invalid`）。所以有 `config:write` 也无法让检测点读取它机器上的任意文件。旧版 Beacon 交给检测点这样的模块时，检测点拒绝每一次要读它的检测，什么都不读。
 

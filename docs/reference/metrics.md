@@ -51,7 +51,7 @@ On `/metrics` (job `beacon` in the reference scrape configuration):
 
 ## The probes' results
 
-The probes use the Blackbox Exporter's metric names, so rules written for either work: `probe_success`, `probe_duration_seconds`, `probe_http_status_code`, `probe_ssl_earliest_cert_expiry`. There are two additions: `probe_failure_info{reason}` for why a check failed, and `beacon_probe_attempts` for how many tries it took.
+The probes use the Blackbox Exporter's metric names, so rules written for either work: `probe_success`, `probe_duration_seconds`, `probe_http_status_code`, `probe_ssl_earliest_cert_expiry`. There are two additions: `probe_failure_info{reason}` for why a check failed, and `beacon_probe_attempts` for how many tries it took. A gRPC check adds the Blackbox Exporter's `probe_grpc_status_code` and `probe_grpc_healthcheck_response{serving_status}`, and a Docker check `probe_docker_container_state{state}`.
 
 The gateway labels every result with `location`, `region`, `network` and `host` from the catalogue, and `job="probe"`. The monitor's labels (`service` and `monitor`, both its id, `severity`, `failure_domain`, `module` and its own `labels`) reach the rules and the cards.
 
