@@ -61,6 +61,11 @@ cleanup() {
     done
     curl -fsS --max-time 5 "https://beacon-status.test/api/v1/alerts?state=all" -H "Authorization: Bearer $read_token" |
       jq -c '[.alerts[] | {id, service, status, labels}]' || true
+    if [[ -n "${current_check:-}" && -n "${alert:-}" ]]; then
+      printf '%s failed; the alert keeps these outcomes:\n' "$current_check" >&2
+      curl -fsS --max-time 5 "https://beacon-status.test/api/v1/alerts/$alert" -H "Authorization: Bearer $read_token" |
+        jq -c '[.outcomes[] | {group, started_at, opening_severity, origin, exercise_run, passing_check}]' >&2 || true
+    fi
     if [[ -f "$work/fail-agent" ]]; then
       tail -n 8 "$work/oncall.log" "$work/phone.log" >&2 || true
     fi
@@ -457,7 +462,6 @@ resolved() {
     jq -e '.alert.status == "resolved"' >/dev/null
 }
 wait_for 'The same alert resolved' 150 resolved
-retained_started_episode resolved
 retained_agent_check() {
   local check_id request
   check_id=$(jq -er '.result.structuredContent.id' <<< "$probe_result")
@@ -477,8 +481,14 @@ retained_exercise_origin() {
     jq -e --arg run "$drill_run" --arg start "$episode_started" \
       'any(.outcomes[]; .started_at == $start and .origin == "exercise" and .exercise_run == $run)' >/dev/null
 }
+# Each retained-evidence check is named while it runs, so that a failure says which one (cleanup).
+current_check='The resolved episode check'
+retained_started_episode resolved
+current_check="The Agent's passing check"
 retained_agent_check
+current_check="The drill's exercise origin"
 retained_exercise_origin
+current_check=
 printf 'Fresh reference install, Agent MCP, SSH recording and recovered drill passed in %ss\n' "$((SECONDS - start))"
 smoke_session_access "$session" "$host:22303"
 smoke_page_link_revocation "$alert" "$session"
