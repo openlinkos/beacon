@@ -2,6 +2,8 @@ package vault
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
@@ -81,7 +83,7 @@ func (s *Service) ItemTOTP(ctx context.Context, p store.Principal, via, id, pass
 				return err
 			}
 			st.uses = true
-			st.record(w.event(via, "vault.item.totp", id, ""))
+			st.record(w.event(via, "vault.item.totp", id, strings.TrimPrefix(st.borrowedNote(w, st.item(id)), " ")))
 			return nil
 		})
 		if err == nil {
@@ -124,11 +126,15 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 			return err
 		}
 		out.Sends = n
+		st.settleEmergencies()
 		if out.Items+out.Grants > 0 {
 			st.record(systemEvent("vault.purge", out.String()))
 		}
 		return nil
 	})
+	if err == nil || errors.Is(err, ErrAnchorPending) {
+		out.Files = s.sweepFiles()
+	}
 	return out, err
 }
 
@@ -137,6 +143,7 @@ type SweepResult struct {
 	Items  int `json:"items"`
 	Grants int `json:"grants"`
 	Sends  int `json:"sends"`
+	Files  int `json:"files,omitempty"` // attachments' files no item names any more
 }
 
 func (r SweepResult) String() string {

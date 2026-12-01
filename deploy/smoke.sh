@@ -509,6 +509,7 @@ docker run --rm --volumes-from beacon:ro -v "$work/archive:/backup" -v "$work/an
     cd /var/lib/beacon
     set -- master.key beacon.db*
     if [ -d recordings ]; then set -- "$@" recordings; fi
+    if [ -d vault-attachments ]; then set -- "$@" vault-attachments; fi
     test -s team-credentials/epochs
     cp team-credentials/epochs /anchor/team-credential-epochs
     tar -czf /backup/beacon.tgz "$@" team-credentials/epochs'

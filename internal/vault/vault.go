@@ -20,6 +20,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -81,6 +82,7 @@ const (
 	tableName     = "team-credentials"
 	collectionKey = "c/"
 	grantKey      = "g/"
+	emergencyKey  = "e/"
 )
 
 var (
@@ -96,6 +98,9 @@ var (
 	ErrUpstream      = errors.New("the configured service could not be reached")
 	ErrNotEmpty      = errors.New("items are only in this collection; move or delete them first")
 	ErrExposedOff    = errors.New("the exposed-password check is switched off in settings")
+	ErrTooLarge      = errors.New("the file is larger than the vault allows for one attachment")
+	ErrStorageFull   = errors.New("the vault's room for attachments is used up; delete some first")
+	ErrEmergency     = errors.New("the emergency access is not in a state that allows this; reload it")
 
 	bucket      = []byte("team_credentials")
 	personal    = []byte("vault_personal")
@@ -145,6 +150,12 @@ type Deps struct {
 	Now          func() time.Time
 	RootCAs      *x509.CertPool // nil uses the system trust store
 	HIBP         string         // the range API's base address; tests set it
+
+	// AttachmentDir holds the attachments' encrypted files; none: "attachments" in AnchorDir.
+	AttachmentDir string
+	// AttachmentMax is the most one attachment may hold, in bytes (none: DefaultAttachmentMax);
+	// AttachmentVaultMax the most a vault's attachments may hold together (none: no limit).
+	AttachmentMax, AttachmentVaultMax int64
 }
 
 // Service is the vault.
@@ -160,10 +171,11 @@ type Service struct {
 	smu     sync.RWMutex // guards the settings below and those in d
 	allowed map[string]bool
 
-	limits   *limiter
-	verified sync.Map // console proof -> time.Time of the last Verify
-	totpSeen sync.Map // principal key + item -> time.Time of the last audited TOTP look
-	hibp     sync.Map // SHA-1 prefix -> hibpCache
+	limits    *limiter
+	verified  sync.Map // console proof -> time.Time of the last Verify
+	totpSeen  sync.Map // principal key + item -> time.Time of the last audited TOTP look
+	emergSeen sync.Map // principal key + emergency access -> time.Time of the last audited look
+	hibp      sync.Map // SHA-1 prefix -> hibpCache
 }
 
 // Open opens the vault in Deps.Store, checks the key against the database, and migrates the team
@@ -183,6 +195,12 @@ func Open(key []byte, d Deps) (*Service, error) {
 	}
 	if d.HIBP == "" {
 		d.HIBP = "https://api.pwnedpasswords.com"
+	}
+	if d.AttachmentDir == "" {
+		d.AttachmentDir = filepath.Join(d.AnchorDir, "attachments")
+	}
+	if d.AttachmentMax <= 0 {
+		d.AttachmentMax = DefaultAttachmentMax
 	}
 	a, err := secrets.DeriveAEAD(key, "beacon/team-credential/encryption/v1")
 	if err != nil {
@@ -313,6 +331,9 @@ type who struct {
 	agent  *store.Agent // set for an agent
 	owner  bool         // a person whose role is owner: manages every collection
 	groups []string
+	// direct is a person asking for themselves, who may read the vaults their emergency access opens;
+	// never a person measured for their agent or for a grant.
+	direct bool
 }
 
 func (w who) name() string {
@@ -343,7 +364,7 @@ func (s *Service) resolve(tx kv.Tx, p store.Principal) (who, error) {
 		return who{}, ErrDenied
 	}
 	if current.Agent == "" {
-		w := who{p: current, user: current.User, owner: current.Owner()}
+		w := who{p: current, user: current.User, owner: current.Owner(), direct: true}
 		if g := s.groups(); g != nil {
 			w.groups = g.GroupsOf(current.User)
 		}
@@ -379,13 +400,16 @@ type state struct {
 	items  map[string]*itemRow
 	colls  map[string]*Collection
 	grants map[string]*Grant
+	emerg  map[string]*emergencyRow
 	owners map[string]*who // agents' owners, as people
+	people map[string]*store.Account
 
 	put   map[string][]byte
 	del   []string
 	audit []events.Event
 	uses  bool // the audit records also go to the uses log
 	tells []string
+	after []func() // once the transaction has committed: files to remove
 }
 
 func (s *Service) newState(tx kv.Tx) (*state, error) {
@@ -395,7 +419,8 @@ func (s *Service) newState(tx kv.Tx) (*state, error) {
 	}
 	lang, _, _ := s.settings()
 	st := &state{s: s, tx: tx, h: h, now: s.d.Now().UTC(), lang: lang, items: map[string]*itemRow{}, colls: map[string]*Collection{},
-		grants: map[string]*Grant{}, owners: map[string]*who{}, put: map[string][]byte{}}
+		grants: map[string]*Grant{}, emerg: map[string]*emergencyRow{}, owners: map[string]*who{}, people: map[string]*store.Account{},
+		put: map[string][]byte{}}
 	for key := range h.Head.Entries {
 		switch {
 		case strings.HasPrefix(key, collectionKey):
@@ -407,6 +432,11 @@ func (s *Service) newState(tx kv.Tx) (*state, error) {
 			var g Grant
 			if st.verified(key, &g) && g.ID == key[len(grantKey):] {
 				st.grants[g.ID] = &g
+			}
+		case strings.HasPrefix(key, emergencyKey):
+			var r emergencyRow
+			if st.verified(key, &r) && r.ID == key[len(emergencyKey):] {
+				st.emerg[r.ID] = &r
 			}
 		}
 	}
@@ -497,8 +527,9 @@ func (st *state) collRank(w who, id string) int {
 	return best
 }
 
-// itemRank is a person's permission on an item: the owner of a personal item manages it; a shared
-// item gives the best of its collections.
+// itemRank is a person's permission on an item: the owner of a personal item manages it, and an
+// emergency contact whose access is granted may view it; a shared item gives the best of its
+// collections.
 func (st *state) itemRank(w who, it *itemRow) int {
 	if w.agent != nil {
 		return rankNone
@@ -506,6 +537,9 @@ func (st *state) itemRank(w who, it *itemRow) int {
 	if it.Owner != "" {
 		if it.Owner == w.user {
 			return rankManage
+		}
+		if w.direct && st.emergencyFor(w.user, it.Owner) != nil {
+			return rankView
 		}
 		return rankNone
 	}
@@ -587,6 +621,7 @@ func (s *Service) writeWith(ctx context.Context, resolve func(*state) (who, erro
 	}
 	var head signedhead.Head
 	var tells []string
+	var after []func()
 	err := s.d.Store.Storage().UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		st, err := s.newState(tx)
 		if err != nil {
@@ -625,12 +660,15 @@ func (s *Service) writeWith(ctx context.Context, resolve func(*state) (who, erro
 				}
 			}
 		}
-		tells = st.tells
+		tells, after = st.tells, st.after
 		return nil
 	})
 	if err != nil {
 		s.mu.Unlock()
 		return err
+	}
+	for _, fn := range after {
+		fn()
 	}
 	if head.Epoch != 0 {
 		if err := s.head.AfterCommit(head); err != nil {

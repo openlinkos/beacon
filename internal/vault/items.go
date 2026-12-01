@@ -3,6 +3,7 @@ package vault
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -17,23 +18,24 @@ const schema = 2
 
 // itemRow is an item as stored: what lists show in the clear, the rest sealed.
 type itemRow struct {
-	ID              string    `json:"id"`
-	Schema          int       `json:"schema"`
-	Type            string    `json:"type"`
-	Name            string    `json:"name"`
-	Owner           string    `json:"owner,omitempty"`
-	Collections     []string  `json:"collections,omitempty"`
-	Summary         Summary   `json:"summary"`
-	Reprompt        bool      `json:"reprompt,omitempty"`
-	Version         int64     `json:"version"`
-	Created         time.Time `json:"created"`
-	CreatedBy       string    `json:"created_by,omitempty"`
-	Updated         time.Time `json:"updated"`
-	UpdatedBy       string    `json:"updated_by,omitempty"`
-	PasswordChanged time.Time `json:"password_changed,omitzero"`
-	Deleted         time.Time `json:"deleted,omitzero"`
-	DeletedBy       string    `json:"deleted_by,omitempty"`
-	Sealed          []byte    `json:"sealed"`
+	ID              string          `json:"id"`
+	Schema          int             `json:"schema"`
+	Type            string          `json:"type"`
+	Name            string          `json:"name"`
+	Owner           string          `json:"owner,omitempty"`
+	Collections     []string        `json:"collections,omitempty"`
+	Summary         Summary         `json:"summary"`
+	Reprompt        bool            `json:"reprompt,omitempty"`
+	Version         int64           `json:"version"`
+	Created         time.Time       `json:"created"`
+	CreatedBy       string          `json:"created_by,omitempty"`
+	Updated         time.Time       `json:"updated"`
+	UpdatedBy       string          `json:"updated_by,omitempty"`
+	PasswordChanged time.Time       `json:"password_changed,omitzero"`
+	Deleted         time.Time       `json:"deleted,omitzero"`
+	DeletedBy       string          `json:"deleted_by,omitempty"`
+	Sealed          []byte          `json:"sealed"`
+	Attachments     []attachmentRow `json:"attachments,omitempty"`
 }
 
 func sealContext(id, typ string) string { return "beacon/vault/item/v2\x00" + id + "\x00" + typ }
@@ -64,27 +66,28 @@ func (s *Service) unseal(it *itemRow) (Content, error) {
 // Item is an item as people and agents see it. A list leaves out Content; a detail has it without
 // secrets; a reveal has it whole.
 type Item struct {
-	ID                   string     `json:"id"`
-	Type                 string     `json:"type"`
-	Name                 string     `json:"name"`
-	Owner                string     `json:"owner,omitempty"`
-	CollectionIDs        []string   `json:"collection_ids"`
-	FolderID             string     `json:"folder_id,omitempty"`
-	Favourite            bool       `json:"favourite"`
-	Reprompt             bool       `json:"reprompt"`
-	Permission           string     `json:"permission,omitempty"`
-	Grant                *GrantMode `json:"grant,omitempty"`
-	Summary              Summary    `json:"summary"`
-	Revision             int64      `json:"revision"`
-	CreatedAt            time.Time  `json:"created_at"`
-	CreatedBy            string     `json:"created_by,omitempty"`
-	UpdatedAt            time.Time  `json:"updated_at"`
-	UpdatedBy            string     `json:"updated_by,omitempty"`
-	PasswordChangedAt    time.Time  `json:"password_changed_at,omitzero"`
-	DeletedAt            time.Time  `json:"deleted_at,omitzero"`
-	DeletedBy            string     `json:"deleted_by,omitempty"`
-	PasswordHistoryCount int        `json:"password_history_count,omitempty"`
-	TOTP                 *TOTPCode  `json:"totp,omitempty"` // a reveal's current code
+	ID                   string       `json:"id"`
+	Type                 string       `json:"type"`
+	Name                 string       `json:"name"`
+	Owner                string       `json:"owner,omitempty"`
+	CollectionIDs        []string     `json:"collection_ids"`
+	FolderID             string       `json:"folder_id,omitempty"`
+	Favourite            bool         `json:"favourite"`
+	Reprompt             bool         `json:"reprompt"`
+	Permission           string       `json:"permission,omitempty"`
+	Grant                *GrantMode   `json:"grant,omitempty"`
+	Summary              Summary      `json:"summary"`
+	Revision             int64        `json:"revision"`
+	CreatedAt            time.Time    `json:"created_at"`
+	CreatedBy            string       `json:"created_by,omitempty"`
+	UpdatedAt            time.Time    `json:"updated_at"`
+	UpdatedBy            string       `json:"updated_by,omitempty"`
+	PasswordChangedAt    time.Time    `json:"password_changed_at,omitzero"`
+	DeletedAt            time.Time    `json:"deleted_at,omitzero"`
+	DeletedBy            string       `json:"deleted_by,omitempty"`
+	PasswordHistoryCount int          `json:"password_history_count,omitempty"`
+	TOTP                 *TOTPCode    `json:"totp,omitempty"` // a reveal's current code
+	Attachments          []Attachment `json:"attachments,omitempty"`
 	*Content
 }
 
@@ -139,6 +142,9 @@ func (st *state) view(w who, it *itemRow) Item {
 	if r < rankView {
 		v.Summary.HasTOTP = false
 	}
+	if len(it.Attachments) > 0 {
+		v.Attachments = attachmentViews(it)
+	}
 	p := st.prefs(w.user, it.ID)
 	v.FolderID, v.Favourite = p.Folder, p.Favourite
 	return v
@@ -191,7 +197,7 @@ func (s *Service) List(p store.Principal, f Filter) ([]Item, error) {
 			return nil
 		}
 		st.eachItem(func(it *itemRow) {
-			if !st.visible(w, it) {
+			if !st.visible(w, it) || st.borrowed(w, it) {
 				return
 			}
 			v := st.view(w, it)
@@ -208,6 +214,20 @@ func (s *Service) List(p store.Principal, f Filter) ([]Item, error) {
 		return strings.Compare(a.ID, b.ID)
 	})
 	return out, err
+}
+
+// borrowed reports whether it is someone else's personal item that w sees through emergency access:
+// it stays out of w's own lists, folders and reports, and w may only read it.
+func (st *state) borrowed(w who, it *itemRow) bool {
+	return w.person() && it.Owner != "" && it.Owner != w.user
+}
+
+// borrowedNote is what an audit record of w's look at it adds when it came through emergency access.
+func (st *state) borrowedNote(w who, it *itemRow) string {
+	if st.borrowed(w, it) {
+		return " (emergency access to " + it.Owner + "'s vault)"
+	}
+	return ""
 }
 
 func (st *state) visible(w who, it *itemRow) bool {
@@ -377,6 +397,9 @@ func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id str
 			return ErrNotFound
 		}
 		r := st.itemRank(w, it)
+		if st.borrowed(w, it) {
+			return ErrDenied
+		}
 		if in.contentOnly() {
 			if err := st.setItemPrefs(w, it.ID, st.prefs(w.user, it.ID), in.FolderID, in.Favourite); err != nil {
 				return err
@@ -604,6 +627,10 @@ func (s *Service) Purge(ctx context.Context, p store.Principal, via, id string) 
 func (st *state) purgeItem(it *itemRow) {
 	st.drop(it.ID)
 	delete(st.items, it.ID)
+	if len(it.Attachments) > 0 {
+		dir := st.s.itemDir(it.ID)
+		st.after = append(st.after, func() { _ = os.RemoveAll(dir) })
+	}
 	for id, g := range st.grants {
 		if g.Item == it.ID {
 			st.drop(grantKey + id)
@@ -661,7 +688,7 @@ func (s *Service) Reveal(ctx context.Context, p store.Principal, via, id string,
 		if it == nil || !st.visible(w, it) {
 			return ErrNotFound
 		}
-		action, detail := "vault.item.reveal", in.Field
+		action, detail := "vault.item.reveal", in.Field+st.borrowedNote(w, it)
 		if w.person() {
 			if st.itemRank(w, it) < rankView {
 				return ErrDenied
