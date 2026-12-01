@@ -31,6 +31,7 @@ func TestExerciseOriginRequiresTheRawFirstQuorum(t *testing.T) {
 		name                    string
 		alter                   func(*vm.Series, *exercise.Observation, time.Time)
 		ordinaryRefresh, proved bool
+		judgedAfter             time.Duration // Beacon judged its own monitor this long after the deciding check
 	}{
 		{name: "verified first quorum", proved: true},
 		{name: "ordinary failure before arming", alter: func(s *vm.Series, _ *exercise.Observation, at time.Time) {
@@ -47,6 +48,14 @@ func TestExerciseOriginRequiresTheRawFirstQuorum(t *testing.T) {
 		// fault: a success before the verified failures does not hide them.
 		{name: "a success before the exercise", proved: true, alter: func(s *vm.Series, _ *exercise.Observation, at time.Time) {
 			s.Points = append([]vm.Point{{T: at.Add(-170 * time.Second), V: 1}}, s.Points...)
+		}},
+		// Beacon judges its own monitor when the deciding check's results arrive, after the receipt sent
+		// before them: that receipt counts up to the judgement, and not after it.
+		{name: "receipt before Beacon's judgement", proved: true, judgedAfter: 50 * time.Millisecond, alter: func(_ *vm.Series, o *exercise.Observation, at time.Time) {
+			o.Recorded = at.Add(20 * time.Millisecond)
+		}},
+		{name: "receipt after Beacon's judgement", judgedAfter: 10 * time.Millisecond, alter: func(_ *vm.Series, o *exercise.Observation, at time.Time) {
+			o.Recorded = at.Add(20 * time.Millisecond)
 		}},
 		{name: "an ordinary failure after the success", alter: func(s *vm.Series, _ *exercise.Observation, at time.Time) {
 			s.Points = append([]vm.Point{{T: at.Add(-170 * time.Second), V: 1}, {T: at.Add(-120 * time.Second), V: 0}}, s.Points...)
@@ -86,6 +95,9 @@ func TestExerciseOriginRequiresTheRawFirstQuorum(t *testing.T) {
 			webhook := alertmanager.Webhook{GroupKey: "exercise-rule", Status: "firing", GroupLabels: alertLabels, CommonLabels: alertLabels,
 				Alerts: []alertmanager.Alert{{Status: "firing", Labels: alertLabels, StartsAt: at.Add(40 * time.Second), Fingerprint: "exercise-rule-member",
 					Annotations: map[string]string{exercise.ActiveAtAnnotation: strconv.FormatInt(at.UnixMilli(), 10)}}}}
+			if tc.judgedAfter > 0 {
+				webhook.Alerts[0].Annotations[exercise.JudgedAtAnnotation] = strconv.FormatInt(at.Add(tc.judgedAfter).UnixMilli(), 10)
+			}
 			id := GroupID(webhook.GroupKey)
 			send := func() {
 				t.Helper()

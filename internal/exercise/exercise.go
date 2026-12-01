@@ -21,6 +21,9 @@ const (
 	ReceiptHeader      = "X-Beacon-Exercise-Receipt"
 	ObservationPath    = "/api/v1/agent/exercise-observations"
 	ActiveAtAnnotation = "beacon_rule_active_at"
+	// JudgedAtAnnotation is when Beacon judged the drill's monitor down, after the results (and the
+	// receipts sent before them) arrived; ActiveAtAnnotation is the time of the check that decided it.
+	JudgedAtAnnotation = "beacon_judged_at"
 
 	MaxToken = 2048 // upper bound for an exercise token in either direction
 )

@@ -311,8 +311,11 @@ func TestGroupsCertificatesAndPersistence(t *testing.T) {
 		t.Fatal("down")
 	} else {
 		for _, x := range h.posted {
-			if x.Labels["service"] == "drill" && x.Annotations["beacon_rule_active_at"] == "" {
-				t.Error("the drill's alert says when it became active")
+			if x.Labels["service"] == "drill" && x.Labels["alertname"] == AlertDown && x.EndsAt.After(h.now) {
+				active, judged := x.Annotations["beacon_rule_active_at"], x.Annotations["beacon_judged_at"]
+				if active == "" || judged == "" || judged < active {
+					t.Errorf("the drill's alert says when its deciding check ran and when Beacon judged it: %v", x.Annotations)
+				}
 			}
 		}
 		_ = a

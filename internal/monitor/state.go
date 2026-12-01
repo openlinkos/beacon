@@ -78,6 +78,7 @@ type alertState struct {
 	Name     string            `json:"name"`
 	Labels   map[string]string `json:"labels"`
 	Starts   time.Time         `json:"starts"`
+	Judged   time.Time         `json:"judged,omitzero"` // when Beacon decided it, by its own clock
 	Resolved time.Time         `json:"resolved,omitzero"`
 }
 

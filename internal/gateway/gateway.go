@@ -680,6 +680,7 @@ func (g *gateway) ingest(w http.ResponseWriter, r *http.Request, sender string, 
 	if !trustedExerciseRule {
 		for _, alert := range in {
 			delete(alert.Annotations, exercise.ActiveAtAnnotation)
+			delete(alert.Annotations, exercise.JudgedAtAnnotation)
 		}
 	}
 	if sender != "" {
