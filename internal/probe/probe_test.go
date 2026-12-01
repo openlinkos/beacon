@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -147,6 +148,8 @@ func TestHTTP(t *testing.T) {
 	_ = ln.Close()
 	if r := run(p, ms, "http_head", "https://"+addr+"/"); r.Success || r.Reason != ReasonConnect {
 		t.Errorf("refused: %+v", r)
+	} else if !slices.Contains(r.Samples, statusSample(0)) {
+		t.Errorf("refused: no status 0 to replace the last answer's: %+v", r.Samples)
 	}
 	// a name that does not resolve
 	noDNS := &Prober{RootCAs: p.RootCAs, Resolver: &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {

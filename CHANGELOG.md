@@ -4,6 +4,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- An HTTP check that gets no answer reports status 0 (`probe_http_status_code`), as the Blackbox Exporter does, so an alert's evidence no longer shows "connection failed" beside the last answer's HTTP 200.
 - Commands typed in a terminal on a machine with bash older than 4.4 (such as RHEL 7's 4.2) are command records again: the shell integration, which needs bash 4.4's `PS0`, is no longer half started there, marking prompts and never a command, and the lines are recorded as typed.
 - Machines: an empty machine group, or filters that match nothing, say so and how to change it, instead of claiming there are no machines yet.
 - The alerts' silences say whether each is active, pending or expired, list the active first, and offer to end only those that have not ended.
