@@ -15,6 +15,7 @@ import {
   beatStatus, Chips, locationName, ms, percent, reasonText, serviceSummary, severityWords, statuses, StatusPill, statusWord, Tags,
   typeWords, useLocations,
 } from './shared'
+import { regionWords } from './shared'
 import type { Beat, Maintenance, MonitorEvent, MonitorItem, MonitorList, Location, TagView } from './shared'
 
 type Detail = MonitorItem & {
@@ -480,7 +481,7 @@ function MonitorDetail({ id, colours, onChanged }: { id: string; colours: Map<st
           {chart.times.length > 1
             ? (
               <>
-                <Chart label={t('Response time by location')} times={chart.times} series={chart.series.map(s => ({ ...s, label: locationName(locations, s.label) }))} format={v => format.number(Math.round(v)) + ' ms'} />
+                <Chart label={t('Response time by location')} times={chart.times} series={chart.series.map(s => ({ ...s, label: locationName(locations, s.label) }))} format={v => format.number(v < 10 ? Math.round(v * 10) / 10 : Math.round(v)) + ' ms'} />
                 <ul className="mon-legend" aria-hidden="true">
                   {chart.series.map((s, i) => <li key={s.label} style={{ ['--swatch' as string]: `var(${legendColours[i % legendColours.length]})` }}>{locationName(locations, s.label)}</li>)}
                 </ul>
@@ -574,7 +575,7 @@ export function LocationTable({ rows, locations }: { rows: LocationResult[]; loc
             <tr key={r.location}>
               <td>
                 <strong>{r.name || locationName(locations, r.location)}</strong>
-                {r.region && <small className="muted-text"> {r.region}</small>}
+                {r.region && <small className="muted-text"> {t(regionWords[r.region] ?? r.region)}</small>}
               </td>
               <td><StatusPill status={r.status === 'stale' ? 'unknown' : r.status} /></td>
               <td>{ms(format, r.latency_ms)}</td>

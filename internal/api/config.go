@@ -139,17 +139,21 @@ func (s *Server) deleteConfigItem(k configKind) func(http.ResponseWriter, *http.
 	}
 }
 
-// ifVersion reads the query's if_version, the version the caller's change is based on (0 when absent),
-// answering 400 when it is not one.
+// ifVersion reads the query's if_version, the version the caller's change is based on (0 when absent;
+// configdb.Unversioned when it is 0, the version of a configuration nobody has changed yet), answering
+// 400 when it is not one.
 func ifVersion(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	s := r.URL.Query().Get("if_version")
 	if s == "" {
 		return 0, true
 	}
 	v, err := strconv.ParseInt(s, 10, 64)
-	if err != nil || v < 1 {
-		writeError(w, http.StatusBadRequest, "bad_input", "if_version is the version you last saw, a whole number from 1")
+	switch {
+	case err != nil || v < 0:
+		writeError(w, http.StatusBadRequest, "bad_input", "if_version is the version you last saw, a whole number from 0")
 		return 0, false
+	case v == 0:
+		return configdb.Unversioned, true
 	}
 	return v, true
 }

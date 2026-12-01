@@ -62,7 +62,11 @@ func (p *Prober) http(ctx context.Context, m HTTPModule, target, challenge strin
 	}
 	resp, err := client.Do(req) //nolint:gosec,bodyclose // G704: requesting the configured target is what a probe is for; drain closes the body
 	if err != nil {
-		return fail(classify(ctx, err), err)
+		// No answer, no status: 0, as the Blackbox Exporter says, so that the last answer's status is not
+		// read as this check's.
+		r := fail(classify(ctx, err), err)
+		r.Samples = append(r.Samples, statusSample(0))
+		return r
 	}
 	body := drain(resp.Body, 1<<20)
 	r := Result{Samples: []Sample{statusSample(resp.StatusCode)}}

@@ -10,7 +10,7 @@ import { api, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { href, navigate } from '../../lib/router'
 import { useMe } from '../../lib/session'
-import { EmptyState, Menu, PageHeader, SkeletonRows, Tag, copyText, toast, useConfirm } from '../../ui'
+import { EmptyState, Menu, PageHeader, SkeletonRows, Tag, copyText, toast, useAsk, useConfirm } from '../../ui'
 import { ItemEditor } from './editor'
 import { GrantsPanel } from './grants'
 import { ItemIcon, hostOf, itemTypes, may, permissionLabels, subtitle, typeOf, usePassword } from './shared'
@@ -172,6 +172,7 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
 }) {
   const { t } = useI18n()
   const [confirm, confirmDialog] = useConfirm()
+  const [ask, askDialog] = useAsk()
   const none = !filter.type && !filter.folder && !filter.collection && !filter.favourite && !filter.trash
   const entry = (key: string, label: string, icon: string, current: boolean, changes: Record<string, string>, extra?: ReactNode) => (
     <li key={key}>
@@ -184,7 +185,7 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
   )
 
   async function addFolder() {
-    const name = window.prompt(t('Name of the new folder'))?.trim()
+    const name = await ask({ title: t('Add folder'), label: t('Name of the new folder'), confirmLabel: t('Add folder') })
     if (!name) return
     try {
       await api.post('/vault/folders', { name })
@@ -194,8 +195,8 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
     }
   }
   async function renameFolder(f: Folder) {
-    const name = window.prompt(t('New name of the folder'), f.name)?.trim()
-    if (!name || name === f.name) return
+    const name = await ask({ title: t('Rename {name}', { name: f.name }), label: t('New name of the folder'), value: f.name })
+    if (!name) return
     try {
       await api.patch(`/vault/folders/${encodeURIComponent(f.id)}`, { name })
       await onFolders()
@@ -248,6 +249,7 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
         {(collections ?? []).map(c => entry('c-' + c.id, c.name, 'layers', filter.collection === c.id, { collection: c.id }))}
       </ul>
       {confirmDialog}
+      {askDialog}
     </nav>
   )
 }

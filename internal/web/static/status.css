@@ -559,6 +559,13 @@ body {
   align-items: center;
   gap: 0.6rem;
 }
+/* The hero is a light card here, not the dark brand panel the kit's hero pills are made for. */
+.bc-status-hero .ol-status {
+  border-color: var(--ol-color-border);
+  background: var(--ol-color-surface);
+  color: var(--ol-color-fg);
+}
+.bc-status-hero .ol-status > .ol-dot { color: var(--ol-status-dot); }
 .bc-status-pill {
   font-weight: 640;
   padding: 0.34rem 0.85rem;

@@ -148,6 +148,9 @@
 /* ---- the status page editor: laid out like the page */
 .sp-canvas { max-width: 860px; gap: 16px; }
 .sp-hero, .sp-group, .sp-foot, .sp-pinned { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); background: var(--surface); }
+.sp-badges { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sp-badges li { display: grid; grid-template-columns: 160px 1fr auto; align-items: center; gap: 12px; }
+.sp-badges img { max-width: 100%; }
 .sp-pinned { --tone: var(--info); border-style: solid; border-color: color-mix(in srgb, var(--tone) 40%, transparent); background: color-mix(in srgb, var(--tone) 7%, var(--surface)); }
 .sp-pinned[data-tone='warning'] { --tone: var(--warning); }
 .sp-pinned[data-tone='danger'] { --tone: var(--danger); }

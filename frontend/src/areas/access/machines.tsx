@@ -259,11 +259,19 @@ export function MachinesPage({ selected }: { selected?: string }) {
             </>}
             onRowClick={m => navigate(href('/machines/' + enc(m.name)) + location.search)}
             activeKey={selected}
-            empty={
-              <EmptyState icon="server" title={t('No machines yet')}>
-                {t('Add a machine for people and agents to reach it through Beacon, with certificates valid for minutes and every session recorded.')}
-              </EmptyState>
-            }
+            empty={machines.length === 0
+              ? (
+                <EmptyState icon="server" title={t('No machines yet')}>
+                  {t('Add a machine for people and agents to reach it through Beacon, with certificates valid for minutes and every session recorded.')}
+                </EmptyState>
+              )
+              : current && !state && !label
+                ? (
+                  <EmptyState icon="folder" title={t('No machines in {name}', { name: current.name })}>
+                    {t('Put a machine in this group with Edit on the machine\'s page.')}
+                  </EmptyState>
+                )
+                : <EmptyState icon="search" title={t('No machines match')}>{t('Clear the filters to see every machine.')}</EmptyState>}
           />
         </div>
       </div>

@@ -6,7 +6,7 @@
 import { useState } from 'react'
 import { Icon } from '../../icons'
 import { msg, useI18n } from '../../lib/i18n'
-import { href } from '../../lib/router'
+import { fullURL, href } from '../../lib/router'
 import { useMe } from '../../lib/session'
 import type { Me } from '../../lib/session'
 import { copyText, EmptyState, Mono, PageHeader } from '../../ui'
@@ -104,18 +104,13 @@ function CopyCode({ title, code }: { title: string; code: string }) {
   )
 }
 
-// absolute is a path on this site as a full address, for commands that run elsewhere.
-function absolute(path: string): string {
-  return path.startsWith('/') ? location.origin + path : path
-}
-
 export function McpPage() {
   const { t } = useI18n()
   const me = useMe()
   const unavailable = useUnavailable()
   const [query, setQuery] = useState('')
   const [mineOnly, setMineOnly] = useState(false)
-  const mcp = absolute(me.links.mcp)
+  const mcp = fullURL(me.links.mcp)
 
   const all = areas.flatMap(a => a.tools)
   const usable = all.filter(tool => !unavailable(tool)).length
@@ -214,7 +209,7 @@ export function McpPage() {
 export function ApiPage() {
   const { t } = useI18n()
   const me = useMe()
-  const base = absolute('/api/v1')
+  const base = fullURL('/api/v1')
 
   return (
     <div className="page-stack">

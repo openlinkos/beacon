@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../../icons'
 import { api, apiURL, csrf, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
-import { href, navigate, setQuery, useQueryParam } from '../../lib/router'
+import { fullURL, href, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, EmptyState, Field, Menu, Modal, PageHeader, Tag, Terminal, copyText, toast, useConfirm } from '../../ui'
 import type { Column, TerminalEvent } from '../../ui'
@@ -198,9 +198,9 @@ function Share({ id }: { id: string }) {
         { label: t('Revoke all share links'), danger: true, onSelect: revoke },
       ]} />
       <Modal open={link !== null} title={t('Share link ready')} onClose={() => setLink(null)}
-        footer={<button type="button" className="button primary" onClick={() => void copyText(link!.url, t('Link copied.'))}><Icon name="copy" size="xs" /><span>{t('Copy link')}</span></button>}>
+        footer={<button type="button" className="button primary" onClick={() => void copyText(fullURL(link!.url), t('Link copied.'))}><Icon name="copy" size="xs" /><span>{t('Copy link')}</span></button>}>
         <p>{t('Anyone with a share link can view this session and download its recording until the link expires or is revoked.')}</p>
-        <input className="mono-input" readOnly value={link?.url ?? ''} onFocus={e => e.currentTarget.select()} aria-label={t('Share link ready')} />
+        <input className="mono-input" readOnly value={link ? fullURL(link.url) : ''} onFocus={e => e.currentTarget.select()} aria-label={t('Share link ready')} />
         {link && <p className="muted-text">{t('Until {when}', { when: format.dateTime(link.expires_at) })}</p>}
       </Modal>
       {confirmDialog}

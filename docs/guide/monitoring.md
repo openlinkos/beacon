@@ -215,7 +215,7 @@ A monitor that a public status page shows has badges for a README or a wiki:
 https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime
 ```
 
-`kind` is `status` (the default), `uptime` (24 hours), `uptime-30d`, `response` (milliseconds) or `cert` (days the certificate has left). A badge says no more than the page does, so a monitor no public page shows has none. `?lang=zh` gives the words in Chinese.
+`kind` is `status` (the default), `uptime` (24 hours), `uptime-30d`, `response` (milliseconds) or `cert` (days the certificate has left). A badge says no more than the page does, so a monitor no public page shows has none. `?lang=zh` gives the words in Chinese. In the console, a component's **…** menu in the status page's editor has **Badges**: each kind, as it looks now, with its Markdown to copy.
 
 ## Change it without stepping on anyone
 

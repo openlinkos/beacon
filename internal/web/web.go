@@ -168,6 +168,10 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+link.SessionPath("{id}"), s.shared(s.session))
 	mux.HandleFunc("GET "+link.RecordingPath("{id}"), s.recording)
 	mux.HandleFunc("GET /static/{file}", s.static)
+	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) { // what browsers ask for unasked
+		r.URL.Path = "/static/favicon.svg"
+		s.static(w, r)
+	})
 	mux.HandleFunc("GET /static/ol/{file}", s.static)
 	mux.HandleFunc("GET /static/ol/fonts/{file}", s.static)
 	s.registerMoved(mux)
@@ -389,6 +393,7 @@ var staticFiles = map[string]string{
 	"beacon-player.js":                  "text/javascript; charset=utf-8",
 	"beacon-probe-result.js":            "text/javascript; charset=utf-8",
 	"beacon.css":                        "text/css; charset=utf-8",
+	"favicon.svg":                       "image/svg+xml",
 	"status.css":                        "text/css; charset=utf-8",
 	"ol/ui.css":                         "text/css; charset=utf-8",
 	"ol/fonts/Geist-Variable.woff2":     "font/woff2",

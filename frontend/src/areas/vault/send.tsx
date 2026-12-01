@@ -158,7 +158,7 @@ function NewSend({ onClose, onMade }: { onClose: () => void; onMade: (link: stri
         <div className="form-row">
           <Field label={t('Deleted after')} htmlFor="send-hours">
             <select id="send-hours" value={hours} onChange={e => setHours(Number(e.target.value))}>
-              {lifetimes.map(l => <option key={l.hours} value={l.hours}>{l.hours < 24 ? t('{count} hour', { count: l.hours }) : t('{count} days', { count: l.hours / 24 })}</option>)}
+              {lifetimes.map(l => <option key={l.hours} value={l.hours}>{l.hours < 24 ? t('{count} hour', { count: l.hours }) : l.hours === 24 ? t('1 day') : t('{count} days', { count: l.hours / 24 })}</option>)}
             </select>
           </Field>
           <Field label={t('Most views')} htmlFor="send-views" help={t('0: no limit')}>

@@ -143,7 +143,8 @@ func (s *Store) commitConfig(c ConfigChange, writes []ConfigWrite, version int64
 				return ErrMaintenanceChanged
 			}
 		}
-		if version > 0 && int64(tx.Sequence(bucketConfigChanges)) != version {
+		// version 0 checks nothing; a negative one says the caller saw no change yet.
+		if seq := int64(tx.Sequence(bucketConfigChanges)); version > 0 && seq != version || version < 0 && seq != 0 {
 			return ErrConflict
 		}
 		if machineName != "" {

@@ -16,7 +16,9 @@ import (
 // the start of each command with the command line (from the history, which is why HISTCONTROL is
 // cleared) and its end with the exit status (OSC 133, as terminals' shell integration does), after
 // reading the login files as a login shell would; without bash, it starts the user's shell. It is run
-// by the user's login shell, so it is plain POSIX sh.
+// by the user's login shell, so it is plain POSIX sh. The marks need PS0, from bash 4.4: an older bash
+// (bash 4.2 of RHEL 7, 3.2 of macOS) marks nothing, so that its typed lines are recorded as any other
+// shell's are, rather than a prompt with no command ever marked.
 const launcher = `if command -v bash >/dev/null 2>&1 && f=$(mktemp 2>/dev/null); then
 cat > "$f" <<'BEACON_RC'
 rm -f -- "$BEACON_RC"; unset BEACON_RC
@@ -25,12 +27,14 @@ if [ -f ~/.bash_profile ]; then . ~/.bash_profile
 elif [ -f ~/.bash_login ]; then . ~/.bash_login
 elif [ -f ~/.profile ]; then . ~/.profile
 fi
+if [ "${BASH_VERSINFO[0]}" -gt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -ge 4 ]; }; then
 HISTCONTROL=
 __beacon_prompt() { printf '\033]133;D;%s\007\033]133;A\007' "$?"; }
 __beacon_command() { local c; c=$(HISTTIMEFORMAT= builtin history 1); c=${c#*[0-9]  }; c=${c//$'\a'/}; c=${c//$'\e'/}; printf '\033]133;C;%s\007' "$c"; }
 PROMPT_COMMAND="__beacon_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
 PS1="$PS1"'\[\033]133;B\007\]'
 PS0='$(__beacon_command)'"${PS0:-}"
+fi
 BEACON_RC
 BEACON_RC=$f exec bash --noprofile --rcfile "$f" -i
 fi

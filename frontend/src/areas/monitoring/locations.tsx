@@ -5,14 +5,14 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
-import { msg, useI18n } from '../../lib/i18n'
+import { useI18n } from '../../lib/i18n'
 import { href, navigate } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, Menu, Mono, PageHeader, Tag, copyText, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
+import { regionWords } from './shared'
 import type { Location, MonitorList } from './shared'
 
-const regionWords: Record<string, string> = { overseas: msg('Overseas'), mainland: msg('Mainland') }
 
 type Row = Location & { failing: number }
 

@@ -104,7 +104,8 @@ func TestGroupWaitThenResolve(t *testing.T) {
 	e.resolve(down("git"))
 	e.tick(5 * time.Second)
 	hooks = e.s.take()
-	if len(hooks) != 1 || hooks[0].Status != "resolved" || hooks[0].Alerts[0].Status != "resolved" {
+	// the resolution says nothing (Beacon's monitors resolve by labels): it keeps what it fired with
+	if len(hooks) != 1 || hooks[0].Status != "resolved" || hooks[0].Alerts[0].Status != "resolved" || hooks[0].CommonAnnotations["summary"] != "git is down" {
 		t.Fatalf("resolved: %+v", hooks)
 	}
 	e.tick(5 * time.Minute)

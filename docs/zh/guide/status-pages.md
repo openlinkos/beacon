@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ff0c821e
+sourceHash: sha256-d27faec1
 ---
 
 # 发布状态页
@@ -143,7 +143,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 
 ### 语言 {#languages}
 
-每段文本（`title`、`description`、分组的或链接的 `title`）可以是一个字符串，也可以按语言各给一个：`{en: Status, zh: …}`。两种语言的页面在页头有语言菜单，页面和链接接受 `?lang=zh`。
+每段文本（`title`、`description`、分组的或链接的 `title`）可以是一个字符串，也可以按语言各给一个：`{en: Status, zh: …}`。两种语言的页面在页头有语言菜单，页面和链接接受 `?lang=zh`。在控制台里，页面编辑器底部的**语言**设置 `languages`；在中文控制台里新建的页面从中文开始。
 
 不带 `?lang=` 时，读者看到的页面语言是：
 
