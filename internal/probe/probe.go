@@ -28,9 +28,9 @@ const (
 	ReasonNotSSL     = "not_ssl"     // plain HTTP where HTTPS was required
 	ReasonHTTPStatus = "http_status" // an unexpected status code
 	ReasonBody       = "body"        // the body did not match
-	ReasonBanner     = "banner"      // a TCP server did not say what was expected
-	ReasonProtocol   = "protocol"    // an answer of the wrong kind (content type, JSON)
-	ReasonAuth       = "auth"        // a registry token could not be obtained
+	ReasonBanner     = "banner"      // a server did not say what was expected (a TCP line, an error, another value)
+	ReasonProtocol   = "protocol"    // an answer of the wrong kind (content type, JSON, not the service's protocol)
+	ReasonAuth       = "auth"        // the credentials were refused, or a registry token could not be obtained
 	ReasonManifest   = "manifest"    // the registry has no such manifest
 	ReasonConfig     = "config"      // the module or target is wrong
 	ReasonKeyword    = "keyword"     // a keyword that must be absent is in the body
@@ -104,6 +104,18 @@ func (p *Prober) run(ctx context.Context, m *Module, target, challenge string, a
 		r = p.git(ctx, m.Git, target)
 	case "rdap":
 		r = p.rdap(ctx, m.RDAP, target)
+	case "redis":
+		r = p.redis(ctx, m.Redis, target)
+	case "postgres":
+		r = p.postgres(ctx, m.Postgres, target)
+	case "mysql":
+		r = p.mysql(ctx, m.MySQL, target)
+	case "mongodb":
+		r = p.mongodb(ctx, m.MongoDB, target)
+	case "mqtt":
+		r = p.mqtt(ctx, m.MQTT, target)
+	case "smtp":
+		r = p.smtp(ctx, m.SMTP, target)
 	default:
 		r = Result{Reason: ReasonConfig, Detail: "unknown prober " + m.Prober}
 	}

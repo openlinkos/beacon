@@ -40,7 +40,9 @@ type secretFile struct{ field, name string }
 // nowhere else, to be checked and read through the secrets directory.
 func (m *Module) secretFiles() []secretFile {
 	out := []secretFile{{"registry.password_file", m.Registry.PasswordFile}, {"git.password_file", m.Git.PasswordFile},
-		{"http.bearer_token_file", m.HTTP.BearerTokenFile}}
+		{"http.bearer_token_file", m.HTTP.BearerTokenFile}, {"redis.password_file", m.Redis.PasswordFile},
+		{"postgres.password_file", m.Postgres.PasswordFile}, {"mysql.password_file", m.MySQL.PasswordFile},
+		{"mqtt.password_file", m.MQTT.PasswordFile}}
 	if m.HTTP.BasicAuth != nil {
 		out = append(out, secretFile{"http.basic_auth.password_file", m.HTTP.BasicAuth.PasswordFile})
 	}
