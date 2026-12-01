@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react'
 import { Icon } from '../icons'
 import { useT } from '../lib/i18n'
 
-export type ToastTone = 'success' | 'danger' | 'info'
+type ToastTone = 'success' | 'danger' | 'info'
 type Toast = { id: number; text: string; tone: ToastTone }
 
 let toasts: Toast[] = []
@@ -16,7 +16,7 @@ function emit() {
   listeners.forEach(l => l())
 }
 
-export function dismissToast(id: number) {
+function dismissToast(id: number) {
   toasts = toasts.filter(t => t.id !== id)
   emit()
 }

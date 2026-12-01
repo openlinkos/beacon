@@ -14,7 +14,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from 'react'
 
 export type Language = 'en' | 'zh'
-export type Vars = Record<string, string | number>
+type Vars = Record<string, string | number>
 
 // msg marks English text kept in data for the catalogue; show it with t(text).
 export function msg(text: string): string {
@@ -34,7 +34,7 @@ function toDate(d: DateLike): Date | null {
   return Number.isNaN(date.getTime()) || date.getTime() <= 0 ? null : date
 }
 
-export type Formatters = {
+type Formatters = {
   date: (d: DateLike) => string // 30 Nov 2026
   time: (d: DateLike) => string // 14:05
   dateTime: (d: DateLike) => string // 30 Nov 2026, 14:05
@@ -87,7 +87,7 @@ function formatters(language: Language): Formatters {
   }
 }
 
-export type LanguageName = { code: Language; name: string } // the name in that language
+type LanguageName = { code: Language; name: string } // the name in that language
 
 export type I18n = {
   language: Language

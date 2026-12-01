@@ -165,7 +165,7 @@ function join(dir: string, name: string): string {
 
 // FileManager browses a machine's files over SFTP as an account: open directories, download, upload,
 // make a directory, rename and remove; each is a file transfer on record.
-export function FileManager({ machine, account, onClose }: { machine: string; account: string; onClose: () => void }) {
+function FileManager({ machine, account, onClose }: { machine: string; account: string; onClose: () => void }) {
   const { t, format } = useI18n()
   const [path, setPath] = useState('')
   const [listing, setListing] = useState<Listing | null>(null)

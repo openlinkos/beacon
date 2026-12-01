@@ -27,7 +27,7 @@ const groupLabels: Record<NavGroupKey, string> = {
 type Group = { key: NavGroupKey; label: string; items: NavItem[] }
 
 // useNavigation is the areas' navigation in the fixed group order, as far as me may see it.
-export function useNavigation(areas: Area[]): Group[] {
+function useNavigation(areas: Area[]): Group[] {
   const me = useMe()
   return useMemo(() => {
     const groups = new Map<NavGroupKey, NavItem[]>()

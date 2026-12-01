@@ -136,7 +136,7 @@ export function AuditPage() {
 
 type SignIn = { seq: number; time: string; username: string; agent?: string; kind: string; method: string; result: string; address?: string; user_agent?: string; detail?: string }
 
-export function useResultName(): (r: string) => { label: string; tone: string } {
+function useResultName(): (r: string) => { label: string; tone: string } {
   const { t } = useI18n()
   return r => ({
     success: { label: t('Signed in'), tone: 'success' },

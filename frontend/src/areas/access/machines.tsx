@@ -50,7 +50,7 @@ function descendants(groups: MachineGroup[], id: string): Set<string> {
   return out
 }
 
-export function ConnectionPill({ m }: { m: Machine }) {
+function ConnectionPill({ m }: { m: Machine }) {
   const { t } = useI18n()
   if (!m.connector) return <span className="pill-status neutral"><Icon name="radio" size="xs" />{t('Direct')}</span>
   return m.connected

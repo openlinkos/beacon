@@ -35,7 +35,7 @@ type Channel = {
 
 type ChannelList = { channels: Channel[]; providers: Record<string, ProviderField[]>; types: string[] }
 
-export const providerWords: Record<string, string> = {
+const providerWords: Record<string, string> = {
   webhook: msg('Webhook (signed JSON)'),
   slack: msg('Slack'),
   discord: msg('Discord'),

@@ -30,7 +30,7 @@ function useSubjects() {
   }
 }
 
-export function SubjectText({ s }: { s: Subject }) {
+function SubjectText({ s }: { s: Subject }) {
   const { t } = useI18n()
   const icon = s.kind === 'agent' ? 'bot' : s.kind === 'token' ? 'key-round' : s.kind === 'group' ? 'group' : 'user'
   return <span className="subject"><Icon name={icon} size="xs" />{s.kind === 'everyone' ? t('Everyone') : s.name}</span>
@@ -129,7 +129,7 @@ function SubjectsPicker({ value, onChange }: { value: Subject[]; onChange: (v: S
   )
 }
 
-export function SelectorPicker({ value, onChange, allLabel }: { value: MachineSelector; onChange: (v: MachineSelector) => void; allLabel: string }) {
+function SelectorPicker({ value, onChange, allLabel }: { value: MachineSelector; onChange: (v: MachineSelector) => void; allLabel: string }) {
   const { t } = useI18n()
   const machines = useResource<MachineList>('/machines')
   const groups = useResource<{ groups: MachineGroup[] }>('/machine-groups')

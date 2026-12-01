@@ -28,7 +28,7 @@ export function navigate(path: string, replace = false) {
 // workspaceHref keeps a link inside the console: an address under /console (from the API, or the chat)
 // is the console's page of the same name, which the areas' redirects take on from there. A session's
 // recording stays where it is.
-export function workspaceHref(href: string): string {
+function workspaceHref(href: string): string {
   if (href === '/console' || href === '/console/') return base
   if (href.startsWith('/console/') && !href.includes('/recording')) return base + href.slice('/console/'.length)
   return href
