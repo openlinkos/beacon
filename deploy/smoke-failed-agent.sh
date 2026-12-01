@@ -64,56 +64,66 @@ with HTTPServer((host, int(port)), Receiver) as server:
 PY
 }
 
-# Use separate cookie jars for invitation and sign-in to exercise the received link without a session.
+# The person joins through the invitation and signs in through the received link, as the console's pages
+# do over REST. Separate cookie jars for the invitation and the sign-in exercise the received link without
+# a session. The sign-in's CSRF secret is kept beside its cookie jar for the person's changes.
 smoke_shift_sign_in() {
-  local person=$1 entry=$2 page=$3 invite form secret
+  local person=$1 entry=$2 page=$3 invite code secret next
   secret=$(openssl rand -hex 20)
   invite=$(beacon user invite -role oncall -note "Reference drill: $person" 2>"$work/$person.invite.log")
-  [[ "$invite" == "$status_url/console/join?code="* ]]
-  form=$(curl -fsS -c "$work/$person.join" "$invite" | sed -n 's/.*name="form" value="\([^"]*\)".*/\1/p')
-  test -n "$form"
-  test "$(curl -fsS -b "$work/$person.join" -o /dev/null -w '%{http_code}' \
-    --data-urlencode "form=$form" --data-urlencode "code=${invite##*code=}" \
-    --data-urlencode "username=$person" --data-urlencode "password=$secret" --data-urlencode "again=$secret" \
-    "$status_url/console/join")" = 303
-  form=$(curl -fsS -c "$work/$person.cookies" "$entry" | sed -n 's/.*name="form" value="\([^"]*\)".*/\1/p')
-  test -n "$form"
-  test "$(curl -fsS -b "$work/$person.cookies" -c "$work/$person.cookies" -o /dev/null \
-    -D "$work/$person.headers" -w '%{http_code}' --data-urlencode "form=$form" \
-    --data-urlencode "username=$person" --data-urlencode "password=$secret" --data-urlencode "next=$page" \
-    "$status_url/console/sign-in")" = 303
-  test "$(awk 'tolower($1) == "location:" {sub(/\r$/, "", $2); print $2}' "$work/$person.headers")" = "$page"
+  [[ "$invite" == "$status_url/workspace/join?code="* ]]
+  code=${invite##*code=}
+  curl -fsS "$status_url/api/v1/links/$code" |
+    jq -e --arg note "Reference drill: $person" '.kind == "invite" and .role == "oncall" and .note == $note' >/dev/null
+  curl -fsS -c "$work/$person.join" -H "Origin: $status_url" -H 'Content-Type: application/json' \
+    --data "$(jq -nc --arg username "$person" --arg password "$secret" '{username: $username, password: $password}')" \
+    "$status_url/api/v1/links/$code" |
+    jq -e --arg person "$person" '.status == "signed_in" and .user.username == $person and .user.role == "oncall"' >/dev/null
+  [[ "$entry" == "$status_url/workspace/sign-in?next="* ]]
+  next=$(python3 -c 'import sys; from urllib.parse import parse_qs, urlsplit; print(*parse_qs(urlsplit(sys.argv[1]).query)["next"])' "$entry")
+  test "$next" = "$page"
+  curl -fsS -o /dev/null "$entry"
+  curl -fsS -c "$work/$person.cookies" -H "Origin: $status_url" -H 'Content-Type: application/json' \
+    --data "$(jq -nc --arg username "$person" --arg password "$secret" --arg next "$next" '{username: $username, password: $password, next: $next}')" \
+    "$status_url/api/v1/sign-in" > "$work/$person.sign-in.json"
+  jq -e --arg person "$person" --arg page "$page" '.status == "signed_in" and .user.username == $person and .next == $page' \
+    "$work/$person.sign-in.json" >/dev/null
+  jq -er '.csrf | select(length > 0)' "$work/$person.sign-in.json" > "$work/$person.csrf"
+  rm "$work/$person.sign-in.json"
+  printf '::add-mask::%s\n' "$(cat "$work/$person.csrf")"
 }
 
+# REST with the person's console session: the cookie, and the CSRF secret and origin the console's changes carry.
+smoke_shift_api() {
+  local person=$1 method=$2 path=$3
+  shift 3
+  curl -fsS --max-time 60 -X "$method" -b "$work/$person.cookies" -H "Origin: $status_url" \
+    -H "X-CSRF-Token: $(cat "$work/$person.csrf")" -H 'Content-Type: application/json' "$@" "$status_url/api/v1$path"
+}
+
+# The person opens the incident the link named, still firing and held by holder (none: nobody yet), sees the
+# hook's failed run, and acknowledges it with a note: a claim, or a takeover from the holder.
 smoke_shift_claim() {
-  local person=$1 page=$2 button=$3 note=$4 csrf expected expected_episode return_episode
-  curl -fsS -b "$work/$person.cookies" "$status_url$page" > "$work/$person.alert.html"
-  grep -Fq "$button" "$work/$person.alert.html"
-  smoke_failed_run_banner "$work/$person.alert.html"
-  csrf=$(sed -n 's/.*id="alert-ack".*name="csrf" value="\([^"]*\)".*/\1/p' "$work/$person.alert.html")
-  expected=$(sed -n 's/.*name="expected_ack" value="\([^"]*\)".*/\1/p' "$work/$person.alert.html")
-  expected_episode=$(sed -n 's/.*id="alert-ack".*name="expected_episode" value="\([^"]*\)".*/\1/p' "$work/$person.alert.html")
-  return_episode=$(sed -n 's/.*id="alert-ack".*name="return_episode" value="\([^"]*\)".*/\1/p' "$work/$person.alert.html")
-  test -n "$csrf"
-  test -n "$expected"
-  if [[ "$page" == */episodes/* ]]; then
-    test "$expected_episode" = "${page##*/}"
-    test "$return_episode" = "$expected_episode"
-  fi
-  test "$(curl -fsS -b "$work/$person.cookies" -o /dev/null -D "$work/$person.headers" -w '%{http_code}' \
-    --data-urlencode "csrf=$csrf" --data-urlencode "expected_ack=$expected" --data-urlencode "note=$note" \
-    --data-urlencode "expected_episode=$expected_episode" --data-urlencode "return_episode=$return_episode" \
-    "$status_url${page%%/episodes/*}/ack")" = 303
-  test "$(awk 'tolower($1) == "location:" {sub(/\r$/, "", $2); print $2}' "$work/$person.headers")" = "$page?done=ack"
+  local person=$1 page=$2 holder=$3 note=$4 group=${2#/console/alerts/}
+  group=${group%%/*}
+  smoke_shift_api "$person" GET "/alerts/$group" > "$work/$person.alert.json"
+  jq -e --arg episode "${page##*/}" --arg holder "$holder" '.alert | .status == "firing" and .episode == $episode and
+    (if $holder == "" then .ack == null else .ack.by == $holder and .ack.kind == "person" end)' "$work/$person.alert.json" >/dev/null
+  smoke_failed_run_shown < "$work/$person.alert.json"
+  smoke_shift_api "$person" POST "/alerts/$group/ack" --data "$(jq -nc --arg note "$note" '{note: $note}')" |
+    jq -e --arg person "$person" --arg note "$note" --arg episode "${page##*/}" '.episode == $episode and
+      (.ack | .by == $person and .via == "console" and .kind == "person" and .note == $note)' >/dev/null
 }
 
-smoke_failed_run_banner() {
-  local banner
-  banner=$(sed -n '/<a class="[^"]*bc-alert-agent-run"/,/<\/a>/p' "$1")
-  grep -Fq 'A hook accepted the alert.' "$1" &&
-    grep -Fq 'Agent program for the alert trigger (smoke-oncall)' <<< "$banner" &&
-    grep -Fq '>Failed<' <<< "$banner" &&
-    grep -Fq '>exit 79<' <<< "$banner"
+# An alert's detail on stdin shows the hook's acceptance of the signed wake and its programme's exit 79,
+# both for the same delivery.
+smoke_failed_run_shown() {
+  local delivery
+  delivery=$(jq -er '.delivery' "$work/hook.json") || return 1
+  jq -e --arg delivery "$delivery" '.timeline |
+      any(.events[]; .kind == "agent" and .by == "smoke-oncall" and .event == "firing" and .id == $delivery and .result == "ok") and
+      any(.events[]; .kind == "agent_run" and .event == "firing" and .id == $delivery and
+        .by == "smoke-oncall" and .via == "api" and .result == "failed" and .exit == 79)' >/dev/null
 }
 
 smoke_failed_wake() {
@@ -128,13 +138,7 @@ smoke_failed_wake() {
 }
 
 smoke_failed_run_report() {
-  local delivery
-  delivery=$(jq -er '.delivery' "$work/hook.json") || return 1
-  curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" |
-    jq -e --arg delivery "$delivery" '.timeline |
-      any(.events[]; .kind == "agent" and .event == "firing" and .id == $delivery and .result == "ok") and
-      any(.events[]; .kind == "agent_run" and .event == "firing" and .id == $delivery and
-        .by == "smoke-oncall" and .via == "api" and .result == "failed" and .exit == 79)' >/dev/null
+  curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" | smoke_failed_run_shown
 }
 
 smoke_phone_acceptance() {
@@ -161,8 +165,7 @@ smoke_failed_evidence() {
 }
 
 smoke_failed_agent_drill() {
-  local previous_alert=${1:-} previous='' previous_link='' alert drill_start page episode entry first second first_note second_note csrf location
-  local return_episode expected_episode
+  local previous_alert=${1:-} previous='' previous_link='' alert drill_start page episode entry first second first_note second_note check
   local fault_requested fault_confirmed probes_observed rule_observed group_observed
   drill_start=$SECONDS
   first=smoke-first-shift
@@ -216,7 +219,7 @@ requested, confirmed, probes, rule, group = map(float, sys.argv[6:11])
 wake_accepted_at, phone_accepted_at = map(Path, sys.argv[11:13])
 incident_path = Path(sys.argv[13])
 entry, base = urlsplit(entry), urlsplit(base)
-if (entry.scheme, entry.netloc, entry.path) != (base.scheme, base.netloc, "/console/sign-in"):
+if (entry.scheme, entry.netloc, entry.path) != (base.scheme, base.netloc, "/workspace/sign-in"):
     sys.exit("The recorded phone notification links outside the test sign-in")
 paths = parse_qs(entry.query).get("next", [])
 if not (len(paths) == 1 and re.fullmatch(re.escape(alert) + r"/episodes/[0-9a-f]{16}", paths[0])):
@@ -254,33 +257,36 @@ print("Failed-Agent phase timing (seconds from fault request): " + json.dumps({
 PY
   page=$(cat "$work/received-incident")
   smoke_shift_sign_in "$first" "$entry" "$page"
-  smoke_shift_claim "$first" "$page" 'Acknowledge with note' "$first_note"
+  smoke_shift_claim "$first" "$page" '' "$first_note"
   local latest_note='The first shift isolated the relay and left the recovery check to the incoming operator.'
-  csrf=$(sed -n 's/.*id="alert-ack".*name="csrf" value="\([^"]*\)".*/\1/p' "$work/$first.alert.html")
-  test -n "$csrf"
-  test "$(curl -fsS -b "$work/$first.cookies" -o /dev/null -w '%{http_code}' --data-urlencode "csrf=$csrf" \
-    --data-urlencode "expected_episode=${page##*/}" --data-urlencode "return_episode=${page##*/}" \
-    --data-urlencode "text=$latest_note" "$status_url${page%%/episodes/*}/notes")" = 303
+  smoke_shift_api "$first" POST "/alerts/$alert/notes" --data "$(jq -nc --arg text "$latest_note" '{text: $text}')" |
+    jq -e --arg first "$first" --arg text "$latest_note" --arg episode "${page##*/}" '.episode == $episode and
+      (.notes[-1] | .by == $first and .via == "console" and .text == $text)' >/dev/null
   smoke_shift_sign_in "$second" "$entry" "$page"
-  curl -fsS -b "$work/$second.cookies" "$status_url$page" > "$work/previous-shift.html"
-  grep -Fq "$first_note" "$work/previous-shift.html"
-  awk '/aria-labelledby="alert-latest-note"/ { preview = 1 }
-    preview { print }
-    preview && /<p class="ol-break">/ { exit }' "$work/previous-shift.html" > "$work/latest-note.html"
-  grep -Fq "$first" "$work/latest-note.html"
-  grep -Fq "$latest_note" "$work/latest-note.html"
+  # What the next shift reads before taking over: who holds the incident and why, and the latest note.
+  smoke_shift_api "$second" GET "/alerts/$alert" > "$work/previous-shift.json"
+  jq -e --arg first "$first" --arg a "$first_note" --arg latest "$latest_note" '.alert |
+    (.ack | .by == $first and .note == $a) and (.notes[-1] | .by == $first and .text == $latest)' "$work/previous-shift.json" >/dev/null
   printf 'The next shift saw the recent note in the response panel before taking over.\n'
-  smoke_shift_claim "$second" "$page" 'Take over with note' "$second_note"
+  smoke_shift_claim "$second" "$page" "$first" "$second_note"
   printf 'Both on-call accounts claimed the same episode through the received link.\n'
   if [[ -n "$previous_alert" ]]; then
     local old_outcome old_episode request
-    [[ "$previous_link" == "$status_url/console/alerts/$previous_alert/episodes/"* ]]
+    old_episode=$(jq -er '.episode' "$work/first-episode.json")
+    [[ "$previous_link" == "$status_url/console/alerts/$previous_alert/episodes/$old_episode?"* ]]
     old_outcome=$(curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" |
       jq -er --arg previous "$previous" '.outcomes[] | select(.started_at == $previous) | .id')
-    test "$(curl -fsS -b "$work/$second.cookies" -o /dev/null -D "$work/old-incident.headers" -w '%{http_code}' "$previous_link")" = 303
-    test "$(awk 'tolower($1) == "location:" {sub(/\r$/, ""); print $2}' "$work/old-incident.headers")" = "/console/incident-outcomes/$old_outcome"
+    # The outcome retained for that episode is named after it.
+    [[ "$old_outcome" == *"-$previous_alert-$old_episode" ]]
+    # Signed in, the link opens the console's page of its own episode; signed out, it asks to sign in to
+    # that episode rather than show the replacement.
+    test "$(curl -sS -b "$work/$second.cookies" -o /dev/null -D "$work/old-incident.headers" -w '%{http_code}' "$previous_link")" = 302
+    test "$(awk 'tolower($1) == "location:" {sub(/\r$/, ""); print $2}' "$work/old-incident.headers")" = \
+      "/workspace/alerts/$previous_alert/episodes/$old_episode"
+    test "$(curl -sS -o /dev/null -D "$work/old-incident.headers" -w '%{http_code}' "$previous_link")" = 303
+    test "$(awk 'tolower($1) == "location:" {sub(/\r$/, ""); print $2}' "$work/old-incident.headers")" = \
+      "/workspace/sign-in?next=$(jq -nr --arg page "/console/alerts/$previous_alert/episodes/$old_episode" '$page | @uri')"
     printf 'The first episode link opens its exact retained history after the same service fires again.\n'
-    old_episode=$(jq -er '.episode' "$work/first-episode.json")
     request=$(jq -nc --arg id "$alert" --arg episode "$old_episode" '{alert_id:$id,expected_episode:$episode,wait:1}')
     test "$(curl -sS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -o "$work/stale-recheck.json" \
       -w '%{http_code}' --data "$request" "$status_url/api/v1/probe-now")" = 409
@@ -292,35 +298,21 @@ PY
 
   beacon drill off
   test "$(curl -fsS -o /dev/null -w '%{http_code}' "$status_url/drill/healthz")" = 200
-  curl -fsS -b "$work/$second.cookies" "$status_url$page" > "$work/recheck.html"
-  csrf=$(sed -n 's/.*action="[^"]*\/probe-now".*name="csrf" value="\([^"]*\)".*/\1/p' "$work/recheck.html")
-  expected_episode=$(sed -n 's/.*action="[^"]*\/probe-now".*name="expected_episode" value="\([^"]*\)".*/\1/p' "$work/recheck.html")
-  return_episode=$(sed -n 's/.*action="[^"]*\/probe-now".*name="return_episode" value="\([^"]*\)".*/\1/p' "$work/recheck.html")
-  test -n "$csrf"
-  test "$(curl -fsS --max-time 60 -b "$work/$second.cookies" -o /dev/null -D "$work/recheck.headers" -w '%{http_code}' \
-    --data-urlencode "csrf=$csrf" --data-urlencode "expected_episode=$expected_episode" \
-    --data-urlencode "return_episode=$return_episode" "$status_url${page%%/episodes/*}/probe-now")" = 303
-  location=$(awk 'tolower($1) == "location:" {sub(/\r$/, "", $2); print $2}' "$work/recheck.headers")
-  [[ "$location" == "$page?probe="* ]]
+  # The next shift checks the incident again from the console, for the episode the link named.
+  check=$(smoke_shift_api "$second" POST /probe-now \
+    --data "$(jq -nc --arg id "$alert" --arg episode "${page##*/}" '{alert_id: $id, expected_episode: $episode, wait: 45}')" |
+    jq -er '.id | select(length > 0)')
   wait_for 'Both probes measured HTTP recovery after handover' 120 probes 1
   wait_for 'The handed-off alert resolved' 150 resolved
-  curl -fsS -b "$work/$second.cookies" "$status_url$page" > "$work/latest-incident-check.html"
-  awk '/aria-labelledby="alert-latest-check"/ { remaining = 8 } remaining > 0 { print; remaining-- }' "$work/latest-incident-check.html" > "$work/latest-incident-check-panel.html"
-  grep -Fq 'Latest on-demand check' "$work/latest-incident-check-panel.html"
-  grep -Fq "Requested by $second" "$work/latest-incident-check-panel.html"
-  grep -Fq "href=\"$location\"" "$work/latest-incident-check-panel.html"
-  grep -Fq '2 passed, 0 failed, 0 missing' "$work/latest-incident-check-panel.html"
+  smoke_shift_api "$second" GET "/alerts/$alert" > "$work/latest-incident-check.json"
+  jq -e --arg id "$check" --arg second "$second" '[.timeline.events[] | select(.kind == "probe_now")] | last |
+    .id == $id and .by == $second and .via == "console" and
+    (.probes | length == 2 and all(.[]; .status == "ok"))' "$work/latest-incident-check.json" >/dev/null
   printf 'The incident response panel showed the latest on-demand check and its requesting operator.\n'
   smoke_failed_run_report
   local delivery
   delivery=$(jq -er '.delivery' "$work/hook.json")
-  curl -fsS -b "$work/$second.cookies" "$status_url$page" > "$work/recovered-agent-report.html"
-  awk -v anchor="agent-run-$delivery-failed" '
-    /<tr[ >]/ { agent_run = /<tr class="kind-agent_run"[ >]/ && index($0, "id=\"" anchor "\"") }
-    agent_run && /Failed \(exit 79\)/ { found = 1 }
-    /<\/tr>/ && !/<tr[ >]/ { agent_run = 0 }
-    END { exit !found }
-  ' "$work/recovered-agent-report.html"
+  smoke_failed_run_shown < "$work/latest-incident-check.json"
   printf 'The recovered incident shows exit 79 in the original delivery row.\n'
   # The alert's one answer: its timeline, and the outcomes of its resolved episodes.
   curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" > "$work/handover-history.json"
@@ -334,7 +326,7 @@ PY
       any(.outcomes[]; .started_at == $episode and
         any(.participation[]; .kind == "person" and .by == $second and .via == "console") and
         (.verification | .by == $second and .passed == 2 and .failed == 0 and .missing == 0))' "$work/handover-history.json" >/dev/null
-  jq -e --arg episode "$episode" --arg second "$second" --arg probe "${location##*#probe-}" '
+  jq -e --arg episode "$episode" --arg second "$second" --arg probe "$check" '
     any(.outcomes[]; .started_at == $episode and (.passing_check |
       .id == $probe and .actor_kind == "person" and .by == $second and .via == "console" and
       .passed == 2 and .failed == 0 and .missing == 0))' "$work/handover-history.json" >/dev/null
@@ -344,9 +336,11 @@ PY
     .outcomes[] | select(.started_at == $episode and any(.agent_deliveries[];
       .id == $delivery and .event == "firing" and .status == "ok" and .started_at != null and
       .run.status == "failed" and .run.exit_code == 79)) | .id' "$work/handover-history.json")
-  curl -fsS -b "$work/$second.cookies" "$status_url/console/incident-outcomes/$saved_outcome" > "$work/agent-outcome.html"
-  grep -Fq 'Accepted by hook' "$work/agent-outcome.html"
-  grep -Fq 'exit 79' "$work/agent-outcome.html"
+  # The next shift's console reads the same retained outcome.
+  smoke_shift_api "$second" GET "/alerts/$alert" |
+    jq -e --arg outcome "$saved_outcome" --arg delivery "$delivery" 'any(.outcomes[]; .id == $outcome and
+      any(.agent_deliveries[]; .id == $delivery and .hook == "smoke-oncall" and .status == "ok" and
+        .run.status == "failed" and .run.exit_code == 79))' >/dev/null
   printf 'The retained outcome separates hook acceptance and exit 79 for the same firing delivery.\n'
   # The history of resolved incidents, filtered by severity and resolution time, as people and agents read it.
   since=$(python3 -c 'from datetime import datetime, timedelta, timezone; print((datetime.now(timezone.utc) - timedelta(days=7)).replace(microsecond=0).isoformat().replace("+00:00", "Z"))')
@@ -356,9 +350,10 @@ PY
     any(.outcomes[]; .id == $outcome and
       (.human_acknowledgement | .by == $second and .via == "console" and .at != null) and
       (.passing_check | .passed == 2 and .failed == 0 and .missing == 0))' "$work/filtered-history.json" >/dev/null
-  curl -fsS -b "$work/$second.cookies" \
-    "$status_url/console/incident-outcomes?group=$alert&severity=critical&since=7d&evidence=human_ack" > "$work/filtered-history.html"
-  grep -Fq "href=\"/console/incident-outcomes/$saved_outcome\"" "$work/filtered-history.html"
+  smoke_shift_api "$second" GET /alerts -G --data-urlencode state=resolved --data-urlencode severity=critical \
+    --data-urlencode "since=$since" |
+    jq -e --arg outcome "$saved_outcome" --arg second "$second" '.history |
+      any(.outcomes[]; .id == $outcome and (.human_acknowledgement | .by == $second and .via == "console"))' >/dev/null
   printf 'The retained incident was reachable through history filters with its named acknowledgement.\n'
   printf 'The failed-Agent drill preserved human handover and verified recovery in history (%ss).\n' "$((SECONDS - drill_start))"
 }
