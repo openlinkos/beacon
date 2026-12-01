@@ -253,10 +253,7 @@ func newEnvWithProbe(t *testing.T, lang i18n.Lang, board *probenow.Board) *env {
 	}
 	e.srv = &Server{Bridge: e.b, SSH: gate, Auth: &api.Auth{Store: st, Now: func() time.Time { return e.now }}, Pages: pages, Lang: lang, Location: time.UTC, Now: func() time.Time { return e.now },
 		Store: st, Config: e.cdb, Version: "v0.3.0-test",
-		Hooks: []config.Agent{{Name: "oncall", Kind: "webhook", URL: "https://hooks.example.com/beacon?key=hook-secret", Severities: []string{"critical"}}},
-		Reporting: func() map[string]time.Time {
-			return map[string]time.Time{"edge-1": e.now.Add(-time.Minute), "edge-2": e.now.Add(-time.Hour)}
-		}}
+		Hooks: []config.Agent{{Name: "oncall", Kind: "webhook", URL: "https://hooks.example.com/beacon?key=hook-secret", Severities: []string{"critical"}}}}
 	e.mux = http.NewServeMux()
 	e.srv.Register(e.mux)
 	return e
@@ -390,12 +387,9 @@ func TestAlertPage(t *testing.T) {
 	if len(hrefs(body, link.SignInPath(path))) == 0 {
 		t.Fatal("the shared alert did not send a visitor back to this alert after sign-in")
 	}
-	owner := e.owner()
-	if page := owner.get(path); !strings.Contains(page.body, "systemctl restart relay") || len(hrefs(page.body, link.SessionPath(sessionID))) == 0 {
-		t.Error("the signed-in owner should see the original command text and a direct replay link")
-	}
-	if replay := owner.get(link.SessionPath(sessionID)); replay.code != http.StatusOK {
-		t.Errorf("the signed-in owner's replay: %d", replay.code)
+	// signed in, the console's page instead
+	if page := e.owner().get(e.link(path)); page.code != http.StatusFound || page.header.Get("Location") != "/workspace/alerts/"+e.id {
+		t.Errorf("the signed-in owner: %d %q", page.code, page.header.Get("Location"))
 	}
 }
 
@@ -444,7 +438,6 @@ func TestSessionPage(t *testing.T) {
 
 func TestSessionEvidenceExplainsIndependentCaptureStates(t *testing.T) {
 	e := newEnv(t, i18n.EN)
-	owner := e.owner()
 	legacy, ok := e.st.Session(sessionID)
 	if !ok {
 		t.Fatal("session fixture missing")
@@ -484,7 +477,7 @@ func TestSessionEvidenceExplainsIndependentCaptureStates(t *testing.T) {
 			if err := e.st.PutSession(rec); err != nil {
 				t.Fatal(err)
 			}
-			page := owner.get(link.SessionPath(rec.ID))
+			page := e.shared(link.SessionPath(rec.ID))
 			if page.code != http.StatusOK {
 				t.Fatalf("session page status %d", page.code)
 			}
@@ -498,12 +491,6 @@ func TestSessionEvidenceExplainsIndependentCaptureStates(t *testing.T) {
 			}
 		})
 	}
-	if page := owner.get(consolePath("/sessions")); page.code != http.StatusOK || !strings.Contains(page.body, "Command transcript") || !strings.Contains(page.body, "Metadata only") {
-		t.Fatal("session list does not distinguish the replay and transcript states")
-	}
-	if page := e.signedIn("session-metadata", "status:read").get(consolePath("/sessions")); page.code != http.StatusOK || strings.Contains(page.body, "Command transcript") || strings.Contains(page.body, "Metadata only") {
-		t.Fatal("session evidence states are visible without session detail permission")
-	}
 }
 
 func TestAccess(t *testing.T) {
@@ -515,7 +502,7 @@ func TestAccess(t *testing.T) {
 		token string
 		code  int
 	}{
-		{"alert without a signature", alert, "", 404},
+		{"alert without a signature: the console's", alert, "", 302},
 		{"alert with a signature for another path", alert + "?" + e.signer.Query(link.AlertPath("0cdfbada62de")), "", 404},
 		{"alert with a tampered signature", e.link(alert) + "x", "", 404},
 		{"unknown alert with a good signature", e.link(link.AlertPath("0cdfbada62de")), "", 404},

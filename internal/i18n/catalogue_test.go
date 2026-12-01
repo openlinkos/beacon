@@ -178,11 +178,9 @@ func verbs(f string) (map[int]byte, error) {
 // t('Delete {name}?', {name}), or marked in data with msg('Groups'), looked up in this catalogue (GET
 // /api/v1/i18n; frontend/src/lib/i18n.tsx). Placeholders are {name}, not Go's verbs, and the translation
 // has the same ones. The text is a quoted literal or a template literal without interpolation, so that
-// this test can read it; comment lines are skipped, and a literal that is a key of the older pages'
-// label map (internal/web/workspace_i18n.go) is not text, and is left to that map.
+// this test can read it; comment lines are skipped.
 var (
 	frontendCall = regexp.MustCompile("(?:^|[^A-Za-z0-9_$])(?:t|msg)\\(\\s*(?:'((?:[^'\\\\\\n]|\\\\.)*)'|\"((?:[^\"\\\\\\n]|\\\\.)*)\"|`([^`\\\\]*)`)")
-	legacyLabel  = regexp.MustCompile(`"([A-Za-z0-9]+)":\s+s\.`)
 	placeholder  = regexp.MustCompile(`\{([A-Za-z0-9_]+)\}`)
 	jsEscape     = strings.NewReplacer(`\'`, "'", `\"`, `"`, "\\`", "`", `\\`, `\`, `\n`, "\n")
 )
@@ -190,12 +188,6 @@ var (
 // frontendTexts collects the text the console passes to t(), with the place each one is used.
 func frontendTexts(t *testing.T) map[string][]string {
 	t.Helper()
-	legacy := map[string]bool{}
-	if b, err := os.ReadFile(filepath.Join(repoRoot, "internal/web/workspace_i18n.go")); err == nil {
-		for _, m := range legacyLabel.FindAllStringSubmatch(string(b), -1) {
-			legacy[m[1]] = true
-		}
-	}
 	found := map[string][]string{}
 	src := filepath.Join(repoRoot, "frontend", "src")
 	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
@@ -215,7 +207,7 @@ func frontendTexts(t *testing.T) map[string][]string {
 				if m[3] != "" {
 					text = m[3]
 				}
-				if text == "" || legacy[text] || strings.Contains(text, "${") {
+				if text == "" || strings.Contains(text, "${") {
 					continue
 				}
 				found[text] = append(found[text], fmt.Sprintf("%s:%d", filepath.ToSlash(path), i+1))

@@ -1,13 +1,11 @@
-// The platform: administration (people, agents, tokens, audit, settings, MCP and the
-// API), one's own account, and signing in. Most pages here are the older ones until they move onto the
-// REST API.
-import { ChangesView } from '../../admin-view'
-import { ApiPage, McpPage } from '../../capabilities-page'
-import { legacy, search } from '../../legacy'
+// The platform: administration (people, groups, agents, tokens, settings, MCP and the API), the audit
+// pages, one's own account, signing in and the pages one-time links open, all on the REST API.
 import { api } from '../../lib/api'
 import { href } from '../../lib/router'
 import { AccountPage } from './account'
 import { AgentsPage } from './agents'
+import { ChangesPage } from './changes'
+import { ApiPage, McpPage } from './connect'
 import { GroupsPage } from './groups'
 import { LinkPage } from './links'
 import { AuditPage, SignInsPage } from './logs'
@@ -61,10 +59,10 @@ export const platform: Area = {
     { path: '/account', render: () => <AccountPage /> },
     { path: '/audit', scope: 'status:read', render: () => <AuditPage /> },
     { path: '/sign-ins', render: () => <SignInsPage /> },
-    { path: '/changes', render: legacy((l, ctx) => <ChangesView key={l.session.language + search(ctx)} query={search(ctx)} csrf={l.csrf} t={l.t} />) },
+    { path: '/changes', scope: 'status:read', render: () => <ChangesPage /> },
     { path: '/settings/:section', render: ({ params }) => <SettingsPage section={params.section} /> },
-    { path: '/mcp', render: legacy(l => <McpPage key={l.session.language} session={l.session} t={l.t} />) },
-    { path: '/api', render: legacy(l => <ApiPage key={l.session.language} session={l.session} t={l.t} />) },
+    { path: '/mcp', render: () => <McpPage /> },
+    { path: '/api', render: () => <ApiPage /> },
   ],
   redirects: [
     { from: '/settings', to: '/settings/general' },

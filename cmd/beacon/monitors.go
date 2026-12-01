@@ -95,30 +95,3 @@ func monitorFigures(cdb *configdb.Service, e *monitor.Evaluator) func(id string)
 			LatencyMS: sum.LatencyMS, CertDays: sum.CertDays}, true
 	}
 }
-
-// monitorStatus is every monitor's state for the console's overview.
-func monitorStatus(cdb *configdb.Service, e *monitor.Evaluator) func() []web.MonitorStatus {
-	return func() []web.MonitorStatus {
-		ms := cdb.Monitors()
-		sums := e.Summaries(ms, 0)
-		out := make([]web.MonitorStatus, 0, len(ms))
-		for _, m := range ms {
-			s := sums[m.ID]
-			tone := ""
-			switch s.Status {
-			case monitor.StatusUp:
-				tone = "success"
-			case monitor.StatusDown:
-				tone = "danger"
-			case monitor.StatusDegraded, monitor.StatusPending:
-				tone = "warning"
-			}
-			ms := web.MonitorStatus{ID: m.ID, State: s.Status, Tone: tone}
-			if s.Since != nil {
-				ms.Since = *s.Since
-			}
-			out = append(out, ms)
-		}
-		return out
-	}
-}

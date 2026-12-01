@@ -68,6 +68,46 @@ type MeLinks struct {
 	OpenAPI string `json:"openapi"` // this API's description
 	MCP     string `json:"mcp"`     // the MCP endpoint
 	Repo    string `json:"repo"`    // the source
+	Home    string `json:"home"`    // the public site: the default status page, the first one, or Beacon's home page
+}
+
+// Features are the parts of Beacon this instance runs.
+type Features struct {
+	SSH        bool `json:"ssh"`
+	SSHPaused  bool `json:"ssh_paused"`
+	Config     bool `json:"config"`
+	Settings   bool `json:"settings"`
+	Status     bool `json:"status"`
+	ProbeNow   bool `json:"probe_now"`
+	Vault      bool `json:"vault"`
+	ShareLinks bool `json:"share_links"`
+}
+
+func (s *Server) features() Features {
+	return Features{
+		SSH:        s.SSH != nil,
+		SSHPaused:  s.SSH != nil && s.SSH.Paused(),
+		Config:     s.Config != nil,
+		Settings:   s.Settings != nil,
+		Status:     s.Status != nil,
+		ProbeNow:   s.Bridge != nil && s.Bridge.CanProbeNow(),
+		Vault:      s.Vault != nil || s.VaultConfigured,
+		ShareLinks: s.Bridge != nil && s.Bridge.AlertPage("probe") != "",
+	}
+}
+
+// home is the public site's address on this host: the default status page, else the first one, else
+// Beacon's home page.
+func (s *Server) home() string {
+	if s.Status != nil {
+		if def, ok := s.Status.Def(""); ok {
+			return s.Status.URL(def, "")
+		}
+		if pages := s.Status.Pages(); len(pages) > 0 {
+			return s.Status.URL(pages[0], "")
+		}
+	}
+	return "/"
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request, p store.Principal) {
@@ -118,7 +158,7 @@ func (s *Server) MeOf(p store.Principal, lang i18n.Lang) Me {
 		}
 	}
 	out.Language = string(lang)
-	out.Links = MeLinks{Docs: siteURL, API: DocsURL, OpenAPI: "/api/v1/openapi.yaml", MCP: s.mcpURL(), Repo: buildinfo.Repo}
+	out.Links = MeLinks{Docs: siteURL, API: DocsURL, OpenAPI: "/api/v1/openapi.yaml", MCP: s.mcpURL(), Repo: buildinfo.Repo, Home: s.home()}
 	if lang == i18n.ZH {
 		out.Links.Docs, out.Links.API = siteURL+"zh/", strings.Replace(DocsURL, siteURL, siteURL+"zh/", 1)
 	}

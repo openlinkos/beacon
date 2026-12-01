@@ -74,25 +74,6 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	s.landing(w, r)
 }
 
-// publicHome is where the console's and the sign-in page's link to the public site goes, and what it is
-// called: the default status page, or else the first one, once one is published; Beacon's own home page
-// at / until then.
-func (s *Server) publicHome() (label, href string) {
-	if def, ok := s.Status.Def(""); ok {
-		return s.t("Public status"), s.Status.URL(def, "")
-	}
-	if pages := s.Status.Pages(); len(pages) > 0 {
-		return s.t("Public status"), s.Status.URL(pages[0], "")
-	}
-	return s.t("Beacon home"), "/"
-}
-
-// homeLabel names the link publicHome gives.
-func (s *Server) homeLabel() string {
-	label, _ := s.publicHome()
-	return label
-}
-
 func (s *Server) publicBaseURL(r *http.Request) string {
 	if u := s.Pages.BaseURL(); u != "" {
 		return u
@@ -136,7 +117,7 @@ func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
 	}
 	baseURL := s.publicBaseURL(r)
 	mcpURL := baseURL + "/mcp"
-	claudeCmd, codexCmd := mcpCommands(mcpURL)
+	claudeCmd, codexCmd := "claude mcp add --transport http --scope user beacon "+mcpURL, "codex mcp add beacon --url "+mcpURL
 	lv := &landingView{
 		Badge:     i18n.T(l, "Operations infrastructure for people and AI agents"),
 		Subline:   i18n.T(l, "Multi-location consensus probing, short-lived SSH certificates with browser replay, and a native MCP server — built as one compact Go service you control."),

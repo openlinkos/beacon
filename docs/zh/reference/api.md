@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-21cf37e4
+sourceHash: sha256-89e3e5c7
 ---
 
 # REST API
@@ -10,7 +10,7 @@ REST API 面向通过 HTTP 使用 Beacon 的脚本、机器人和 Agent。这一
 
 Agent 日常用到的操作也是 [MCP 工具](mcp.md)，调用的是同一个方法。管理类操作（成员、Agent、令牌、SSH 密钥、设置、分享链接、登录日志）只在这里和控制台上提供。在这里能用的凭据，在 MCP 上也能用；SSH 通道则凭密钥让同一个 Agent 登录。控制台也调用这套 API，用的是成员的登录会话。
 
-列有每个字段的正式约定是 OpenAPI 文档：仓库里的 `internal/api/openapi.yaml`，或者运行中的 Beacon 上的 `GET /api/v1/openapi.yaml`。任何凭据都可以调用 `GET /api/v1/capabilities`，按领域（identity、alerts、monitors、machines、sessions、vault）查看 MCP 工具、每个工具对应的 REST 接口，以及调用者现在能否使用。
+列有每个字段的正式约定是 OpenAPI 文档：仓库里的 `internal/api/openapi.yaml`，或者运行中的 Beacon 上的 `GET /api/v1/openapi.yaml`。任何凭据都可以调用 `GET /api/v1/me`，查看自己是谁、现在能做什么；控制台的 **MCP** 和 **API** 页面按领域（identity、alerts、monitors、machines、sessions、vault）列出 MCP 工具，以及每个工具对应的 REST 接口。
 
 ## 获取凭据 {#getting-a-credential}
 
@@ -222,6 +222,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `GET /api/v1/sessions/{id}/transfers` | `sessions:read` 或 `machines:ssh` | 会话的文件传输 |
 | `POST /api/v1/sessions/{id}/terminate` | `machines:write` 或 `machines:ssh` | 立即结束一个进行中的会话，需给出 `reason`：可由有 `machines:write` 且能看到它的人，或会话自己的主体结束。会话记录、审计日志和聊天会写明是谁、为什么 |
 | `GET /api/v1/sessions/{id}/live` | `sessions:read` 或 `machines:ssh` | 通过 WebSocket（同源）实时观看会话：先是 `header` 消息和已有输出，然后是每个事件（`o` 输出、`r` 调整大小、`m` 命令、`x` 退出）和 `end`。键入的内容不发送 |
+| `GET /api/v1/machines/{name}/terminal` | 成员的控制台会话，且有 `machines:ssh` | 浏览器终端：通过 WebSocket 打开一个录制的交互式 shell，只能从 Beacon 自己的页面发起，查询参数带会话的 CSRF 密钥 `csrf`，以及 `account`、`cols` 和 `rows`。键入的字节和输出都是二进制消息；`ready`、`exit` 和 `error`（带稳定的 `code` 和成员语言的 `message`）是 JSON。Agent 用 SSH 或 `run_command` |
 | `GET /api/v1/commands` | `sessions:read` 或 `machines:ssh` | 跨会话的命令记录，新的在前：时间、谁、机器、账号、命令、退出码、风险（`high`、`blocked`）。可按 `person`（含其 Agent）、`actor`、`machine`、`kind`、`risk`、`q`、`from`、`to` 筛选；`limit` 和 `offset`，带 `total` |
 | `GET /api/v1/file-transfers` | `sessions:read` 或 `machines:ssh` | 传到机器上和从机器上取下的文件：SFTP 逐个操作、scp 和 rsync 的拷贝、文件工具，带方向、路径、大小和结果（`ok`、`failed`、`denied`）。筛选同命令记录，另有 `operation` 和 `result` |
 | `GET /api/v1/jobs` | `sessions:read` 或 `machines:ssh` | 作业，新的在前：调用者自己的，以及能看到其机器会话的作业 |
@@ -437,13 +438,12 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 
 | 接口 | 作用域 | 做什么 |
 | --- | --- | --- |
-| `GET /api/v1/capabilities` | 不限 | 按领域列出 MCP 工具，每个工具附对应的 REST 接口和调用者现在能否使用，以及调用者的 scope、机器访问和提示词 |
 | `GET /api/v1/token` | 不限 | 调用者：是谁（`actor`、`user`、`agent`、`preset`），用的什么凭据（`token`，或带 `client` 的 `oauth`），现在能做什么、机器访问（`machine_access`：`all`、`named` 或 `none`，附 `machines`、`machine_until` 和 `machine_summary`；`machine_scope` 以 `all`、`listed` 或 `none` 说同一件事）、SSH 密钥指纹、到期时间、有效期长度、上次续期、能否续期以及何时可以续期；从不返回密钥本身。为已发布的值班程序保留；由 `GET /api/v1/me` 取代 |
 | `GET /api/v1/tokens` | 不限 | 调用者能看到的令牌：owner 看到全部；成员看到自己的 Agent 的；Agent 看到自己的；独立令牌看到它自己。每个附 `kind`（`agent`、`machine`、`standalone`）、scope、机器访问、到期时间、是否调用者自己的（`current`），以及调用者能否删除它（`revocable`）；从不返回密钥 |
 | `POST /api/v1/tokens/{name}/renew` | 令牌本身 | 一个新的密钥，只显示一次，有效期从现在起重新算；旧密钥还能用十分钟。必须用路径里点名的那个令牌发送（否则返回 `token.not_yours`）。每 24 小时最多一次；登记的机器的令牌不能续期，OAuth 访问令牌也不能，它由客户端刷新 |
 | `POST /api/v1/tokens/{name}/claim` | `accounts:write` | 把一个旧式令牌变成某个 Agent 的令牌（`owner`、`agent`、`preset`），绝不扩大它能做的事 |
 | `DELETE /api/v1/tokens/{name}` | Agent 的令牌：这个 Agent、它的所有者或 owner；其他：`machines:write` | 删除一个令牌。Agent 的令牌由这个 Agent、它的所有者或 owner 删除，和在 Agent 页面上一样。独立令牌只有能上机器（`machines:ssh`）时才能在这里删除，调用者需要 `machines:write`、能访问全部机器，并持有它全部的 scope 和机器（[删除令牌](permissions.md#deleting-tokens)）。它在机器上打开着的会话立即关闭，Agent 保留它的其他凭据。检测点、主机、心跳、规则引擎、变更发送方和指标读取方的令牌只能在中心上吊销。调用者无权删除的令牌，和不存在的令牌得到同样的回答（`token.not_found`） |
-| `GET /api/v1/me` | 不限，或控制台会话 | 调用方：`kind`（`person`、`agent` 或 `token`）、`username`、`display_name`、`role`、`scopes`、机器访问范围、成员所在的 `groups`、`language`、启用了哪些 `features`、`version`、指向文档、本 API 描述和 MCP 端点的 `links`；用控制台会话调用时还有 `csrf` 密钥和会话到期时间 |
+| `GET /api/v1/me` | 不限，或控制台会话 | 调用方：`kind`（`person`、`agent` 或 `token`）、`username`、`display_name`、`role`、`scopes`、机器访问范围、成员所在的 `groups`、`language`、启用了哪些 `features`、`version`、指向文档、本 API 描述、MCP 端点和公开站点（`home`）的 `links`；用控制台会话调用时还有 `csrf` 密钥和会话到期时间 |
 | `PUT /api/v1/me/preferences` | 成员本人，或控制台会话 | 把成员的控制台语言 `language`（`en` 或 `zh`）保存在账号和浏览器里；Agent 和令牌没有偏好（`auth.person_required`） |
 | `GET /api/v1/i18n` | 无 | 控制台查找文字用的词表，语言按 `?lang=`，否则按浏览器的控制台语言：`language`、以英文为键的 `entries`，以及各自用本语言命名的 `languages` |
 | `GET /api/v1/openapi.yaml` | 不需要 | OpenAPI 文档 |

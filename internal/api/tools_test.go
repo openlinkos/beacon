@@ -2,9 +2,9 @@ package api
 
 import (
 	"context"
-	"encoding/json"
-	"io"
 	"net/http"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +15,7 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-func TestCapabilitiesAndAgentReadRoutes(t *testing.T) {
+func TestAgentReadRoutes(t *testing.T) {
 	e, c := setup(t)
 	people(t, e)
 	cli := bridge.Actor{Name: "cli:root", Via: "cli"}
@@ -24,49 +24,6 @@ func TestCapabilitiesAndAgentReadRoutes(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-
-	// Any authenticated credential can inspect its own capabilities.
-	req, _ := http.NewRequest(http.MethodGet, c.srv.URL+"/api/v1/capabilities", nil)
-	req.Header.Set("Authorization", "Bearer "+created.Secret)
-	resp, err := c.srv.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("capabilities: %d %s", resp.StatusCode, raw)
-	}
-	var caps Capabilities
-	if err := json.Unmarshal(raw, &caps); err != nil {
-		t.Fatalf("decode capabilities: %v", err)
-	}
-	if caps.Caller.Agent != "oncall-bot" || caps.Caller.MachineScope != "listed" || len(caps.Caller.Machines) != 1 || caps.Caller.Machines[0] != "edge-1" {
-		t.Fatalf("unexpected caller capabilities: %+v", caps.Caller)
-	}
-	if len(caps.Domains) != 6 {
-		t.Fatalf("expected 6 domains, got %d", len(caps.Domains))
-	}
-	if len(caps.Prompts) != 2 {
-		t.Fatalf("expected 2 prompts, got %d", len(caps.Prompts))
-	}
-	ops := map[string]Operation{}
-	for _, d := range caps.Domains {
-		for _, op := range d.Operations {
-			ops[op.Tool] = op
-		}
-	}
-	if !ops["get_alert"].Available {
-		t.Error("oncall agent should have get_alert available")
-	}
-	if !ops["whoami"].Available || ops["whoami"].Domain != DomainIdentity {
-		t.Errorf("whoami: %+v", ops["whoami"])
-	}
-	for _, admin := range []string{"invite_user", "list_agents", "create_agent", "renew_token", "list_audit", "update_settings", "create_share_link"} {
-		if _, ok := ops[admin]; ok {
-			t.Errorf("administration in the tool registry: %s", admin)
-		}
 	}
 
 	// Standalone admin can list and inspect agents; delegated agent cannot.
@@ -136,23 +93,35 @@ func TestOpenAPIAllOperationsTagged(t *testing.T) {
 	}
 }
 
-func TestCapabilityCatalogCoversAllOpDefs(t *testing.T) {
-	caps := BuildCapabilities(store.Principal{User: "alice", Scopes: store.PeopleScopes}, Features{
-		SSH: true, Config: true, Status: true, ProbeNow: true, Vault: true, ShareLinks: true,
-	})
-	seen := map[string]bool{}
-	for _, d := range caps.Domains {
-		if d.Summary == "" || d.Workflow == "" || len(d.Operations) == 0 {
-			t.Errorf("domain %q is incomplete", d.ID)
+// TestToolsInStep: the console's MCP and API pages list the tools of the registry, no more and no
+// fewer, each with the registry's REST route, and every route is one the API serves.
+func TestToolsInStep(t *testing.T) {
+	b, err := os.ReadFile("../../frontend/src/areas/platform/connect.tsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]string{}
+	for _, m := range regexp.MustCompile(`(?:name: |machine\()'([a-z_]+)', (?:rest: )?'([A-Z]+ /api/v1/[^']*)'`).FindAllStringSubmatch(string(b), -1) {
+		listed[m[1]] = m[2]
+	}
+	served := map[string]bool{}
+	for _, r := range Routes {
+		served[r] = true
+	}
+	for name, tool := range tools {
+		if listed[name] != tool.rest {
+			t.Errorf("%s: the console lists %q, the registry %q", name, listed[name], tool.rest)
 		}
-		for _, op := range d.Operations {
-			if seen[op.Tool] {
-				t.Errorf("duplicate tool %q", op.Tool)
-			}
-			seen[op.Tool] = true
-			if ToolMeta(op.Tool) == nil {
-				t.Errorf("ToolMeta(%q) returned nil", op.Tool)
-			}
+		if !served[tool.rest] {
+			t.Errorf("%s: %s is not a route the API serves", name, tool.rest)
+		}
+		if ToolMeta(name) == nil {
+			t.Errorf("ToolMeta(%q) returned nil", name)
+		}
+	}
+	for name := range listed {
+		if _, ok := tools[name]; !ok {
+			t.Errorf("the console lists %s, which is not in the registry", name)
 		}
 	}
 }

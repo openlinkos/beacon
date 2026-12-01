@@ -105,7 +105,7 @@ func TestNotificationWebhookRetainsOrderedTransitions(t *testing.T) {
 		fired.Delivery == resolved.Delivery || resolved.Delivery == firedAgain.Delivery {
 		t.Fatalf("delivery order or identities: %+v, %+v, %+v", fired, resolved, firedAgain)
 	}
-	wantURL := "https://beacon.example.com/console/sign-in?next=%2Fconsole%2Falerts%2F" + id
+	wantURL := "https://beacon.example.com/workspace/sign-in?next=%2Fconsole%2Falerts%2F" + id
 	if fired.Alert.ID != id || fired.Alert.URL != wantURL+"%2Fepisodes%2F"+fired.Alert.Episode ||
 		resolved.Alert.URL != fired.Alert.URL || firedAgain.Alert.URL != wantURL+"%2Fepisodes%2F"+firedAgain.Alert.Episode || fired.Alert.Severity != "critical" {
 		t.Fatalf("notification alert: %+v", fired.Alert)
@@ -183,7 +183,7 @@ func TestSlackRetriesTheOriginalMessageWhileAChangedRouteWorks(t *testing.T) {
 			Text string `json:"text"`
 		}
 		if err := json.Unmarshal(slack[1+i], &msg); err != nil || !strings.HasPrefix(msg.Text, state+" · Critical\n") ||
-			!bytes.Contains(slack[1+i], []byte("https://beacon.example.com/console/sign-in?next=%2Fconsole%2Falerts%2F"+id)) {
+			!bytes.Contains(slack[1+i], []byte("https://beacon.example.com/workspace/sign-in?next=%2Fconsole%2Falerts%2F"+id)) {
 			t.Fatalf("Slack %s message has the wrong state or route: %s", state, slack[1+i])
 		}
 	}

@@ -55,7 +55,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
 		_, _ = w.Write(openAPI)
 	})
-	s.registerCapabilities(mux)
 	s.registerConfig(mux)
 	s.registerMonitors(mux)
 	s.registerChannels(mux)

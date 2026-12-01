@@ -18,6 +18,29 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"There is no page at this address.": "这个地址没有页面。",
 	"This page needs {scope}, which your role does not give.": "这个页面需要 {scope} 权限，你的角色没有。",
 
+	// The MCP and API pages.
+	"Requires permission: {scopes}":                                                                          "需要权限：{scopes}",
+	"This sign-in can use {count} of the {total} tools.":                                                     "这次登录可以使用 {total} 个工具中的 {count} 个。",
+	"You ({role}) can use all {total} tools. An agent you connect never gets more than you have.":            "你（{role}）可以使用全部 {total} 个工具。你接入的 Agent 不会得到超出你的权限。",
+	"You ({role}) can use {count} of the {total} tools. An agent you connect never gets more than you have.": "你（{role}）可以使用 {total} 个工具中的 {count} 个。你接入的 Agent 不会得到超出你的权限。",
+
+	// Changes: deploys and the monitoring configuration's versions.
+	"Deploys and other changes around the alerts, and every version of the monitoring configuration.":       "告警前后的部署和其他变更，以及监控配置的每个版本。",
+	"CI, Flux and scripts send deploys and other changes to the gateway; alerts show the ones around them.": "CI、Flux 和脚本把部署和其他变更发给网关；告警会显示它前后的变更。",
+	"No changes in this time":                    "这段时间没有变更",
+	"No versions yet":                            "还没有版本",
+	"Beacon {version} started":                   "Beacon {version} 已启动",
+	"Beacon {version} started, after {previous}": "Beacon {version} 已启动，此前为 {previous}",
+	"Monitor":              "监控项",
+	"Version {n}":          "版本 {n}",
+	"Revert":               "回滚",
+	"Revert version {n}?":  "回滚版本 {n}？",
+	"Reverted version {n}": "已回滚版本 {n}",
+	"Beacon makes a new version that puts back what this one changed. The probes pick it up at once.": "Beacon 会生成一个新版本，撤销这个版本所做的修改。检测点会立即采用。",
+
+	// The server's own pages: the OAuth consent page and its messages.
+	"Back to the console": "返回控制台",
+
 	// The pages one-time links open: setting up, joining, a new password.
 	"{by} invites you as {role}: {help}": "{by} 邀请你加入，角色为{role}：{help}",
 	"For {user}. Every console sign-in of this account ends, and so does every OAuth sign-in of its agents. The account's own SSH keys are removed, and what was open with them closes: add a key again afterwards.": "为 {user} 设置。这个账号在控制台的所有登录都会结束，它的 Agent 的所有 OAuth 登录也会结束。这个账号自己的 SSH 密钥会被移除，用它们打开的连接随之关闭：之后请重新添加密钥。",
@@ -84,7 +107,6 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 
 	// Two-factor sign-in at the console's sign-in.
 	"Code": "验证码",
-	"Key":  "密钥",
 	"Enter the code from your authenticator app, or one of your recovery codes.":                                                 "输入身份验证器应用中的验证码，或一个恢复码。",
 	"The owner requires two-factor sign-in. Add this key to an authenticator app, then enter the code it shows.":                 "所有者要求启用两步验证登录。请将此密钥添加到身份验证器应用，然后输入它显示的验证码。",
 	"Keep these recovery codes somewhere safe. Each signs you in once if you lose your authenticator; they are not shown again.": "请把这些恢复码保存在安全的地方。丢失身份验证器时，每个恢复码可登录一次；它们不会再次显示。",

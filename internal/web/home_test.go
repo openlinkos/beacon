@@ -19,11 +19,15 @@ const poweredLine = `<p class="ol-site-footer-note bc-powered"><a href="https://
 // signedInCookie is a console session for a token with status:read, as a request's Cookie header.
 func (e *statusEnv) signedInCookie() map[string]string {
 	e.t.Helper()
-	_, tok, err := e.st.CreateToken("alice", []string{"status:read"}, time.Hour, "test")
+	code, _, err := e.st.CreateSetupLink()
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	id, _, err := e.st.CreateConsoleSession(tok, time.Hour, store.SessionInfo{})
+	acc, err := e.st.Join(code, "alice", "Alice", "correct horse battery")
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	id, _, err := e.st.CreateAccountSession(acc, time.Hour, store.SessionInfo{})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -171,7 +175,7 @@ func TestLandingPage(t *testing.T) {
 		t.Errorf("headers: %v", a.header)
 	}
 	// signed in, the way in says Console; the deployment's own title; and the line can go
-	b := e.signedIn("alice", "status:read")
+	b := e.owner()
 	off := false
 	e.srv.Branding = config.Branding{Title: "Example Operations", PoweredBy: &off}
 	a = b.get("/")
@@ -179,15 +183,11 @@ func TestLandingPage(t *testing.T) {
 		strings.Contains(a.body, "Powered by Beacon") || a.header.Get("Cache-Control") != "private, max-age=30" {
 		t.Errorf("the landing page signed in, titled, without the line: %s", a.body)
 	}
-	// the console says what it runs on all the same
-	if page := b.get("/console"); !strings.Contains(page.body, "Report an issue") {
-		t.Error("powered_by: false took the console's footer away")
-	}
 }
 
 func TestOldPathsMove(t *testing.T) {
 	e := newEnv(t, i18n.EN)
-	b := e.signedIn("alice", "status:read", "sessions:read")
+	b := e.owner()
 	for _, old := range []string{
 		"/sign-in?next=%2Fconsole%2Ftokens", "/alerts?state=firing&severity=critical", "/alerts/" + e.id + "?done=note", "/machines", "/machines/edge-1?page=2",
 		"/sessions?agent=codex", "/sessions/" + sessionID, "/sessions/" + sessionID + "/recording", "/tokens", "/config?before=3",
@@ -204,11 +204,11 @@ func TestOldPathsMove(t *testing.T) {
 			}
 		}
 	}
-	// followed, the old path is the page it was
-	if a := b.get("/console/machines/edge-1?page=2"); a.code != http.StatusOK || !strings.Contains(a.body, "edge-1") {
-		t.Errorf("the moved page: %d", a.code)
+	// followed, the old path is the console's page of that name
+	if a := b.get("/console/machines/edge-1?page=2"); a.code != http.StatusFound || a.header.Get("Location") != "/workspace/machines/edge-1?page=2" {
+		t.Errorf("the moved page: %d %q", a.code, a.header.Get("Location"))
 	}
-	if a := b.get("/console/"); a.code != http.StatusPermanentRedirect || a.header.Get("Location") != "/console" {
+	if a := b.get("/console/"); a.code != http.StatusFound || a.header.Get("Location") != "/workspace/" {
 		t.Errorf("/console/: %d %q", a.code, a.header.Get("Location"))
 	}
 	// the forms post to the new paths only; nothing is posted to the old ones
@@ -258,16 +258,16 @@ func TestOldSignedLinks(t *testing.T) {
 				t.Errorf("%s, %s: %d %q", c.old, name, a.code, a.header.Get("Location"))
 				continue
 			}
-			if page := e.browser().get(u.String()); page.code != http.StatusNotFound {
-				t.Errorf("%s, %s: the page opens: %d", c.old, name, page.code)
+			if page := e.browser().get(u.String()); page.code == http.StatusOK {
+				t.Errorf("%s, %s: the page opens", c.old, name)
 			}
 		}
 	}
-	// signed in, an expired old link still opens the page, as it did before the move
-	b := e.signedIn("alice", "status:read")
+	// signed in, an expired old link still opens the alert, on the console
+	b := e.owner()
 	a := b.get(oldLink("/alerts/"+e.id, e.now.Add(-time.Minute)))
-	if page := b.get(a.header.Get("Location")); page.code != http.StatusOK {
-		t.Errorf("signed in, an expired link: %d", page.code)
+	if page := b.get(a.header.Get("Location")); page.code != http.StatusFound || page.header.Get("Location") != "/workspace/alerts/"+e.id {
+		t.Errorf("signed in, an expired link: %d %q", page.code, page.header.Get("Location"))
 	}
 	// The alert sends the reader back to this incident after signing in for session history.
 	_, body, _ := e.get(e.link(link.AlertPath(e.id)), "")
@@ -294,28 +294,10 @@ func TestConsoleFooter(t *testing.T) {
   <a href="https://github.com/openlinkos/beacon">GitHub</a>
   <a href="https://github.com/openlinkos/beacon/issues/new/choose">` + i18n.T(c.lang, "Report an issue") + `</a>
 </footer>`
-		b := e.signedIn("alice", "status:read", "sessions:read")
-		for _, path := range []string{"/console", "/console/alerts", "/console/silences", link.AlertPath(e.id), "/console/machines/nowhere"} {
-			if a := b.get(path); !strings.Contains(a.body, footer) {
+		// a page opened with a link, signed out, says what it runs on
+		for _, path := range []string{link.AlertPath(e.id), link.SessionPath(sessionID)} {
+			if a := e.browser().get(e.link(path)); !strings.Contains(a.body, footer) {
 				t.Errorf("%s %s: no footer with the version and the project's links", c.lang, path)
-			}
-		}
-		// opened with a link, signed out, the page says it too
-		if a := e.browser().get(e.link(link.SessionPath(sessionID))); !strings.Contains(a.body, footer) {
-			t.Errorf("%s: the page opened with a link has no footer", c.lang)
-		}
-		// The sign-in page gives the project links without an introductory statement.
-		in := e.browser().get("/console/sign-in")
-		if strings.Contains(in.body, "ol-auth-statement") {
-			t.Errorf("%s: the sign-in page has an introductory statement", c.lang)
-		}
-		for _, want := range []string{
-			`class="bc-auth-brand"`,
-			`<div class="ol-auth-foot"><span>Beacon v0.3.0-test</span><span>` + i18n.T(c.lang, "Beacon is open source.") + `</span>`,
-			`<a href="` + c.docs + `">` + i18n.T(c.lang, "Documentation") + `</a><a href="https://github.com/openlinkos/beacon">GitHub</a></div>`,
-		} {
-			if !strings.Contains(in.body, want) {
-				t.Errorf("%s: the sign-in page lacks %s", c.lang, want)
 			}
 		}
 	}

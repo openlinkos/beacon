@@ -45,7 +45,7 @@ tags:
   - name: Status & Maintenance
     description: Public status pages with 90-day component history and scheduled maintenance windows.
   - name: Identity & Agents
-    description: Self-introspection, live capability discovery, delegated agents, SSH keys, token lifecycle and team accounts.
+    description: Who the caller is (/me), signing in, one-time links, people and groups, delegated agents, SSH keys and token lifecycle.
   - name: Governance
     description: "Hash-chained audit log, revocable view-only share links, and the password vault (/vault): items in personal vaults and shared collections, folders, agents' grants, the generator, TOTP codes, Send links, import, export and health reports."
 components:
@@ -2685,26 +2685,6 @@ paths:
       security: []
       responses:
         "200": {description: The OpenAPI document}
-  /capabilities:
-    get:
-      tags: [Identity & Agents]
-      summary: Discover Beacon domains, enabled features, MCP resources/prompts and caller-available operations
-      description: "Any authenticated credential. Returns the caller's resolved identity, active server features, six operational domains with per-operation availability, and the MCP resource and prompt catalog."
-      responses:
-        "200":
-          description: Live capability and domain discovery document
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [caller, features, domains, resources, prompts]
-                properties:
-                  caller: {type: object}
-                  features: {type: object}
-                  domains: {type: array, items: {type: object}}
-                  resources: {type: array, items: {type: object}}
-                  prompts: {type: array, items: {type: object}}
-        default: {$ref: "#/components/responses/Error"}
   /alerts:
     get:
       tags: [Incidents]
@@ -3483,6 +3463,30 @@ paths:
         nothing; closing the socket stops watching. A session that is not open gets session.not_live.
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "101": {description: Switching protocols}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/{name}/terminal:
+    get:
+      tags: [Machines & SSH]
+      summary: Open a shell in the browser (WebSocket)
+      description: |
+        A person's console session only, from Beacon's own pages (auth.cross_origin otherwise), with the
+        session's CSRF secret in the csrf query parameter (auth.csrf otherwise) and machines:ssh; the access
+        rules then decide as for SSH. Upgrades to a WebSocket carrying a recorded interactive shell on the
+        machine, as the account (query account, else the machine's default). The browser sends what is typed
+        as binary messages and `{"type":"resize","cols":120,"rows":36}`; the server sends the shell's output
+        as binary messages and JSON text messages: `{"type":"ready","sessionId":…,"machine":…}`,
+        `{"type":"exit","sessionId":…,"exitCode":0}`, or `{"type":"error","code":…,"message":…}` with a
+        stable code (machine.disconnected, machine.unreachable, machine.forbidden, access.denied, ssh.paused,
+        ssh.disabled, session.terminated) and the reason in the person's language. Agents use SSH or
+        run_command instead.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: csrf, in: query, required: true, schema: {type: string}}
+        - {name: account, in: query, schema: {type: string}}
+        - {name: cols, in: query, schema: {type: integer}}
+        - {name: rows, in: query, schema: {type: integer}}
       responses:
         "101": {description: Switching protocols}
         default: {$ref: "#/components/responses/Error"}
