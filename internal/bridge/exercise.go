@@ -3,6 +3,7 @@ package bridge
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -31,35 +32,54 @@ func (b *Bridge) exerciseOrigin(ctx context.Context, id string, w alertmanager.W
 	if !ok || member.Fingerprint == "" || member.Labels["alertname"] != "ServiceDown" || member.Labels["service"] != "drill" {
 		return ""
 	}
+	run, why := b.exerciseRun(ctx, id, member)
+	if run == "" {
+		// Say why the drill's incident is not marked as the rehearsal: an operator asks, and so does the
+		// reference smoke test.
+		b.d.Log.Info("the drill's alert is not marked as an exercise", "group", id, "why", why)
+	}
+	return run
+}
+
+// exerciseRun is the drill run that explains the firing drill alert member, or "" and why not.
+func (b *Bridge) exerciseRun(ctx context.Context, id string, member alertmanager.Alert) (string, string) {
 	at, err := strconv.ParseInt(member.Annotations[exercise.ActiveAtAnnotation], 10, 64)
 	if err != nil || at <= 0 {
-		return ""
+		return "", "no time the monitor was judged down"
 	}
 	active := time.UnixMilli(at)
 	severity, domain := member.Labels["severity"], member.Labels["failure_domain"]
 	if active.After(b.now()) || member.StartsAt.Before(active) || severity == "" || domain == "" {
-		return ""
+		return "", "the alert's start, severity or failure domain does not fit"
 	}
 	if group, exists := b.d.Store.Group(id); exists && group.Firing() {
-		return ""
+		return "", "the incident was already open"
 	}
 	vmq, ok := b.d.VM.(exerciseQueries)
 	if !ok {
-		return ""
+		return "", "no metrics store to read the checks from"
 	}
 	run, observations, err := b.d.Store.DrillEvidence()
-	if err != nil || run.ID == "" || active.Before(run.Armed) || len(observations) == 0 {
-		return ""
+	switch {
+	case err != nil || run.ID == "":
+		return "", "no drill run"
+	case active.Before(run.Armed):
+		return "", "judged down before the drill was armed"
+	case len(observations) == 0:
+		return "", "no probe reported the drill's receipt"
 	}
 	verifyCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	selector := `probe_success{job="probe",service="drill",severity=` + strconv.Quote(severity) +
 		`,failure_domain=` + strconv.Quote(domain) + `}[3m]`
 	samples, err := vmq.QuerySamplesAt(verifyCtx, selector, active)
-	if err != nil || !exerciseQuorum(run, observations, samples, active) {
-		return ""
+	if err != nil {
+		return "", "the checks could not be read: " + err.Error()
 	}
-	return run.ID
+	if why := exerciseQuorum(run, observations, samples, active); why != "" {
+		return "", why
+	}
+	return run.ID, ""
 }
 
 func singleFiringAlert(w alertmanager.Webhook) (alertmanager.Alert, bool) {
@@ -103,7 +123,9 @@ type exerciseLocation struct {
 	ok     []bool // whether each point passed
 }
 
-func exerciseQuorum(run exercise.Run, observations []exercise.Observation, samples []vm.Series, active time.Time) bool {
+// exerciseQuorum says why the checks do not prove the drill's failures were the rehearsal's, or "" when
+// they do.
+func exerciseQuorum(run exercise.Run, observations []exercise.Observation, samples []vm.Series, active time.Time) string {
 	from := active.Add(-exerciseRuleWindow)
 	verified := make(map[exercisePoint]bool)
 	for _, o := range observations {
@@ -116,7 +138,7 @@ func exerciseQuorum(run exercise.Run, observations []exercise.Observation, sampl
 	for _, series := range samples {
 		id, region := series.Labels["location"], series.Labels["region"]
 		if id == "" || region == "" || id != series.Labels["host"] || len(series.Points) == 0 {
-			return false
+			return "a check result without its location"
 		}
 		group := locations[id]
 		if group == nil {
@@ -124,7 +146,7 @@ func exerciseQuorum(run exercise.Run, observations []exercise.Observation, sampl
 			locations[id] = group
 		}
 		if group.region != region {
-			return false
+			return "a location in two regions"
 		}
 		labels := maps.Clone(series.Labels)
 		for _, added := range []string{"__name__", "job", "instance", "location", "region", "network", "host"} {
@@ -133,7 +155,7 @@ func exerciseQuorum(run exercise.Run, observations []exercise.Observation, sampl
 		target := exercise.Target{URL: series.Labels["instance"], Module: labels["module"], Assignment: exercise.Assignment(labels)}
 		for _, point := range series.Points {
 			if !point.T.After(from) || point.T.After(active) || (point.V != 0 && point.V != 1) {
-				return false
+				return "a check result outside the window"
 			}
 			group.points = append(group.points, exercisePoint{id, target, point.T.UnixMilli()})
 			group.ok = append(group.ok, point.V == 1)
@@ -162,10 +184,13 @@ func exerciseQuorum(run exercise.Run, observations []exercise.Observation, sampl
 		}
 		for _, point := range streak {
 			if !verified[point] {
-				return false
+				return fmt.Sprintf("a failure at %s from %s has no receipt (%d receipts for %d failures)", time.UnixMilli(point.sampled).UTC().Format(time.RFC3339Nano), point.location, len(verified), len(streak))
 			}
 		}
 		failing++
 	}
-	return failing >= 2 && failing*2 >= len(locations)
+	if failing < 2 || failing*2 < len(locations) {
+		return fmt.Sprintf("%d of %d locations failed", failing, len(locations))
+	}
+	return ""
 }
