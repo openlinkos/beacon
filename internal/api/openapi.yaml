@@ -433,7 +433,7 @@ components:
         signed_webhook: {type: boolean, description: The active hook is a webhook with a loaded HMAC signing secret.}
         matches_drill: {type: boolean, description: The hook matches a firing critical alert for the built-in drill service.}
         drill_only: {type: boolean, description: The configured service selector is the literal drill or ^drill$.}
-        critical_chat: {type: string, enum: [none, app, webhook, notification_webhook, slack], description: The configured critical chat route.}
+        critical_chat: {type: string, enum: [none, app, webhook, notification_webhook, slack, channels], description: The configured critical chat route; channels when the drill's alert reaches people only through notification channels.}
     AgentRun:
       type: object
       required: [status, at, by, via]

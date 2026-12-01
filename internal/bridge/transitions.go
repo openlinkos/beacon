@@ -27,6 +27,18 @@ type Transition struct {
 // OnTransition makes fn hear of every new firing episode and recovery, after the group is stored.
 func (b *Bridge) OnTransition(fn func(Transition)) { b.onTransition.Store(&fn) }
 
+// OnChannelRoutes tells the bridge which notification channels hear of a service's alerts (with "", the
+// default channels), so that the delivery summary and the first drill's check count them as a way to
+// people.
+func (b *Bridge) OnChannelRoutes(fn func(service string) []string) { b.channelRoutes.Store(&fn) }
+
+func (b *Bridge) channelsFor(service string) []string {
+	if fn := b.channelRoutes.Load(); fn != nil {
+		return (*fn)(service)
+	}
+	return nil
+}
+
 func (b *Bridge) transition(g *store.Group, event string) {
 	fn := b.onTransition.Load()
 	if fn == nil {

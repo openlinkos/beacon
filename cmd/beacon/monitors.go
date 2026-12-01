@@ -61,6 +61,7 @@ func newChannels(st *store.Store, br *bridge.Bridge, key []byte, cdb *configdb.S
 		return nil, err
 	}
 	br.OnTransition(ch.Notify)
+	br.OnChannelRoutes(ch.RouteNames)
 	return ch, nil
 }
 

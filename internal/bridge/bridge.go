@@ -131,6 +131,8 @@ type Bridge struct {
 	live    atomic.Pointer[RuntimeDeps]
 	// onTransition, when set, is told of every new firing episode and recovery (transitions.go).
 	onTransition atomic.Pointer[func(Transition)]
+	// channelRoutes, when set, names the notification channels a service's alerts go to (transitions.go).
+	channelRoutes atomic.Pointer[func(service string) []string]
 
 	mu             sync.Mutex // serialises every change to the groups
 	watchdogAt     atomic.Int64
@@ -1156,6 +1158,15 @@ func (b *Bridge) Delivery() DeliverySetup {
 	if pol.Bark > 0 && d.Bark {
 		d.CriticalPhone = append(d.CriticalPhone, "Bark")
 		d.CriticalRoutes = append(d.CriticalRoutes, DeliveryRoute{Channel: "bark", After: pol.Bark})
+	}
+	if d.CriticalChat == "none" {
+		// Without a chat route, the default notification channels are the way to people.
+		if names := b.channelsFor(""); len(names) > 0 {
+			d.CriticalChat = "channels"
+			for _, n := range names {
+				d.CriticalRoutes = append(d.CriticalRoutes, DeliveryRoute{Channel: "channel:" + n, Initial: "primary"})
+			}
+		}
 	}
 	d.CriticalToPeople = len(d.CriticalRoutes) > 0
 	return d
