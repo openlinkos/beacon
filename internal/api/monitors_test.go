@@ -75,6 +75,24 @@ func TestMonitorRoutes(t *testing.T) {
 		!strings.Contains(out["error"].(string), "secrets directory") {
 		t.Errorf("a password path: %d %v", code, out)
 	}
+	// gRPC health with metadata; a container on a location's own host
+	if code, out := c.do("POST", "/api/v1/monitors", write, `{"id": "orders-grpc", "type": "grpc", "target": "orders.example.com:443",
+		"grpc": {"service": "shop.Orders", "metadata": {"x-tenant": "blue"}}}`); code != 201 ||
+		out["monitor"].(map[string]any)["grpc"].(map[string]any)["metadata"].(map[string]any)["x-tenant"] != "blue" {
+		t.Errorf("grpc: %d %v", code, out)
+	}
+	if code, out := c.do("POST", "/api/v1/monitors", write, `{"id": "web-container", "type": "docker", "target": "web", "locations": ["edge-1"]}`); code != 201 {
+		t.Errorf("docker: %d %v", code, out)
+	}
+	if code, out := c.do("POST", "/api/v1/monitors", write, `{"type": "docker", "target": "web"}`); code != 422 ||
+		!strings.Contains(out["error"].(string), "locations") {
+		t.Errorf("a docker monitor everywhere: %d %v", code, out)
+	}
+	for _, id := range []string{"orders-grpc", "web-container"} {
+		if code, out := c.do("DELETE", "/api/v1/monitors/"+id, write, ""); code != 200 {
+			t.Errorf("delete %s: %d %v", id, code, out)
+		}
+	}
 	// a push monitor gets its token once
 	code, out = c.do("POST", "/api/v1/monitors", write, `{"id": "backup", "type": "push", "interval": 3600}`)
 	tok, _ := out["push_token"].(map[string]any)
