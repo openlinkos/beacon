@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
-import { api, ApiError, errorText } from '../../lib/api'
+import { api, ApiError, apiURL, csrf, errorText } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { Field, Modal } from '../../ui'
 
@@ -59,6 +59,74 @@ export type Item = Content & {
   deleted_by?: string
   password_history_count?: number
   totp?: TOTPCode
+  attachments?: Attachment[]
+}
+
+export type Attachment = { id: string; name: string; size: number; uploaded_at: string; uploaded_by?: string }
+
+export type EmergencyLevel = 'view' | 'takeover'
+export type EmergencyAccess = {
+  id: string; grantor: string; grantee: string; level: EmergencyLevel; wait_days: number
+  status: 'invited' | 'accepted' | 'requested' | 'approved'; valid: boolean; revision: number
+  created_at: string; updated_at: string; accepted_at?: string; requested_at?: string; grants_at?: string
+  approved_at?: string; approved_by?: string; automatic?: boolean; taken_over_at?: string; taken_over_items?: number
+}
+export type EmergencyLists = { trusted: EmergencyAccess[]; designated: EmergencyAccess[]; all?: EmergencyAccess[] }
+
+// formatBytes is a file's size in binary units, as the limits are given.
+export function formatBytes(n: number): string {
+  if (n < 1024) return n + ' B'
+  if (n < 1 << 20) return (n / 1024).toFixed(1) + ' KiB'
+  if (n < 1 << 30) return (n / (1 << 20)).toFixed(1) + ' MiB'
+  return (n / (1 << 30)).toFixed(2) + ' GiB'
+}
+
+function failure(status: number, body: string): ApiError {
+  let data: { code?: string; error?: string } = {}
+  try {
+    data = JSON.parse(body) as typeof data
+  } catch {
+    // not JSON: the status says enough
+  }
+  return new ApiError(status, data.code ?? '', data.error ?? String(status))
+}
+
+// uploadAttachment sends file as an attachment of item, telling onProgress how much (0 to 1) has
+// gone; the vault encrypts it as it arrives (POST /vault/items/{id}/attachments?name=).
+export function uploadAttachment(item: string, file: File, onProgress: (fraction: number) => void): Promise<Attachment> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', apiURL(`/vault/items/${encodeURIComponent(item)}/attachments`, { name: file.name }))
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream')
+    xhr.setRequestHeader('Accept', 'application/json')
+    if (csrf()) xhr.setRequestHeader('X-CSRF-Token', csrf())
+    xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded / e.total) }
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) resolve(JSON.parse(xhr.responseText) as Attachment)
+      else reject(failure(xhr.status, xhr.responseText))
+    }
+    xhr.onerror = () => reject(new ApiError(0, 'network', 'the upload could not reach Beacon'))
+    xhr.send(file)
+  })
+}
+
+// downloadAttachment fetches an attachment (recorded before it is sent) and saves it under its name.
+// password is the person's own, for a reprompt item.
+export async function downloadAttachment(item: string, a: Attachment, password?: string): Promise<void> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (csrf()) headers['X-CSRF-Token'] = csrf()
+  const res = await fetch(apiURL(`/vault/items/${encodeURIComponent(item)}/attachments/${encodeURIComponent(a.id)}/download`), {
+    method: 'POST', headers, credentials: 'same-origin', body: JSON.stringify(password ? { password } : {}),
+  })
+  if (!res.ok) throw failure(res.status, await res.text())
+  const url = URL.createObjectURL(await res.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = a.name
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
 export type Folder = { id: string; name: string; items: number }

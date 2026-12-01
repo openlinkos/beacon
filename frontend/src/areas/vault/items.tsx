@@ -11,7 +11,9 @@ import { msg, useI18n } from '../../lib/i18n'
 import { href, navigate } from '../../lib/router'
 import { useMe } from '../../lib/session'
 import { EmptyState, Menu, PageHeader, SkeletonRows, Tag, copyText, toast, useAsk, useConfirm } from '../../ui'
+import { AttachmentsSection, useAttachmentUploads } from './attachments'
 import { ItemEditor } from './editor'
+import { EmergencyBanner } from './emergency'
 import { GrantsPanel } from './grants'
 import { ItemIcon, hostOf, itemTypes, may, permissionLabels, subtitle, typeOf, usePassword } from './shared'
 import type { Collection, Folder, Item, ItemType, TOTPCode } from './shared'
@@ -108,6 +110,7 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
             {newButton}
           </span>
         )} />
+      <EmergencyBanner />
       <div className="vault-layout">
         <VaultFilters filter={filter} folders={folders.data?.folders} collections={collections.data?.collections} onFolders={folders.reload} go={go} />
         <section className="vault-list" aria-label={heading}>
@@ -256,7 +259,7 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
 
 // ---- list rows, with quick copy
 
-function ItemRow({ item, active, onOpen }: { item: Item; active: boolean; onOpen: () => void }) {
+export function ItemRow({ item, active, onOpen }: { item: Item; active: boolean; onOpen: () => void }) {
   const { t } = useI18n()
   const [unlock, passwordDialog] = usePassword()
   const sub = subtitle(item)
@@ -283,6 +286,7 @@ function ItemRow({ item, active, onOpen }: { item: Item; active: boolean; onOpen
           </strong>
           {sub && <small>{sub}</small>}
         </span>
+        {(item.attachments?.length ?? 0) > 0 && <Icon name="paperclip" size="xs" className="vault-shared" />}
         {item.collection_ids.length > 0 && <Icon name="layers" size="xs" className="vault-shared" />}
       </button>
       <span className="vault-row-actions">
@@ -317,15 +321,22 @@ const actionWords: Record<string, string> = {
   'vault.item.read': msg('Read by an agent'),
   'vault.item.use': msg('Used'),
   'vault.item.totp': msg('TOTP code shown'),
+  'vault.item.takeover': msg('Taken over through emergency access'),
+  'vault.attachment.upload': msg('File attached'),
+  'vault.attachment.download': msg('File downloaded'),
+  'vault.attachment.delete': msg('File deleted'),
 }
 
-function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged }: {
+// ItemDetail is the open item. borrowed: someone else's personal item, seen through emergency
+// access: read only, without the owner's folders, favourites and sharing.
+export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged, borrowed = false }: {
   id: string
   folders: Folder[]
   collections: Collection[]
   onBack: () => void
   onEdit: (item: Item) => void
   onChanged: () => void
+  borrowed?: boolean
 }) {
   const { t, format } = useI18n()
   const me = useMe()
@@ -337,6 +348,8 @@ function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged }: {
   const [section, setSection] = useState<'' | 'history' | 'access'>('')
   const [test, setTest] = useState<string>('')
   const item = detail.data
+  const attachable = !!item && !borrowed && !item.deleted_at && may(item.permission, 'edit')
+  const files = useAttachmentUploads(id, attachable, () => { void detail.reload(); onChanged() })
 
   useEffect(() => {
     setRevealed(null)
@@ -353,8 +366,8 @@ function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged }: {
   }
 
   const canSecrets = may(item.permission, 'view')
-  const canEdit = may(item.permission, 'edit')
-  const canManage = may(item.permission, 'manage')
+  const canEdit = may(item.permission, 'edit') && !borrowed
+  const canManage = may(item.permission, 'manage') && !borrowed
   const trashed = !!item.deleted_at
 
   async function reveal(field: string, purpose: 'view' | 'copy'): Promise<Item | null> {
@@ -468,7 +481,13 @@ function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged }: {
 
   const inCollections = collections.filter(c => item.collection_ids.includes(c.id))
   return (
-    <article className="vault-item">
+    <article className="vault-item" data-dragging={files.dragging ? 'true' : undefined} {...files.drop}>
+      {files.dragging && (
+        <div className="vault-drop" aria-hidden="true">
+          <Icon name="upload" size="lg" />
+          <span>{t('Drop to attach to {name}', { name: item.name })}</span>
+        </div>
+      )}
       <header className="vault-item-head">
         <button type="button" className="icon-button vault-back" onClick={onBack} aria-label={t('Back to the list')}>
           <Icon name="arrow-left" size="sm" />
@@ -478,14 +497,15 @@ function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged }: {
           <h2>{item.name}</h2>
           <span className="tag-list">
             <Tag name={t(typeOf(item.type).label)} />
-            {item.owner ? <Tag name={t('My vault')} /> : inCollections.map(c => <Tag key={c.id} name={c.name} />)}
-            {item.permission && item.permission !== 'manage' && <Tag name={t(permissionLabels[item.permission])} />}
+            {borrowed ? <Tag name={t('Emergency access')} value={item.owner} />
+              : item.owner ? <Tag name={t('My vault')} /> : inCollections.map(c => <Tag key={c.id} name={c.name} />)}
+            {item.permission && item.permission !== 'manage' && !borrowed && <Tag name={t(permissionLabels[item.permission])} />}
             {item.reprompt && <Tag name={t('Asks for the password')} />}
             {trashed && <Tag name={t('In the trash')} />}
           </span>
         </div>
         <div className="vault-item-actions">
-          {!trashed && (
+          {!trashed && !borrowed && (
             <button type="button" className="icon-button" onClick={() => void favourite()} aria-pressed={item.favourite}
               aria-label={item.favourite ? t('Remove from favourites') : t('Add to favourites')} title={item.favourite ? t('Remove from favourites') : t('Add to favourites')}>
               <Icon name="star" size="sm" className={item.favourite ? 'vault-star' : ''} />
@@ -502,7 +522,7 @@ function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged }: {
             ...(canEdit && !trashed ? [{ label: t('Move to trash'), icon: 'trash', danger: true, onSelect: trash }] : []),
             ...(canManage && trashed ? [{ label: t('Delete for good'), icon: 'trash', danger: true, onSelect: purge }] : []),
             { label: t('What was done with it'), icon: 'history', onSelect: () => setSection('history') },
-            { label: t('Who can see it'), icon: 'users', onSelect: () => setSection('access') },
+            ...(borrowed ? [] : [{ label: t('Who can see it'), icon: 'users', onSelect: () => setSection('access') }]),
           ]} />
         </div>
       </header>
@@ -603,7 +623,10 @@ function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged }: {
         </section>
       )}
 
-      {!trashed && folders.length > 0 && (
+      <AttachmentsSection item={item} canEdit={attachable} canDownload={canSecrets} uploads={files.uploads}
+        onAdd={list => void files.add(list)} onDismiss={files.dismiss} onChanged={() => { void detail.reload(); onChanged() }} unlock={unlock} />
+
+      {!trashed && !borrowed && folders.length > 0 && (
         <section className="vault-notes">
           <h3>{t('Folder')}</h3>
           <select value={item.folder_id ?? ''} aria-label={t('Folder')} onChange={e => void setFolder(e.target.value)}>

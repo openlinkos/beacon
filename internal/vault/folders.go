@@ -45,7 +45,7 @@ func (s *Service) Folders(p store.Principal) ([]Folder, error) {
 		out = st.folders(w.user)
 		counts := map[string]int{}
 		st.eachItem(func(it *itemRow) {
-			if it.Deleted.IsZero() && st.visible(w, it) {
+			if it.Deleted.IsZero() && st.visible(w, it) && !st.borrowed(w, it) {
 				if f := st.prefs(w.user, it.ID).Folder; f != "" {
 					counts[f]++
 				}

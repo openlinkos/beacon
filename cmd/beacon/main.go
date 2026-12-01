@@ -513,7 +513,10 @@ func serve(args []string, stderr io.Writer) int {
 			ExposedCheck: cfg.Credentials.ExposedPasswordCheck,
 			Lang:         lang,
 			Log:          log,
+			// attachments' encrypted files, beside the database; backups take this directory too
+			AttachmentDir: filepath.Join(boot.DataDir, "vault-attachments"),
 		}
+		vaultDeps.AttachmentMax, vaultDeps.AttachmentVaultMax = cfg.Credentials.AttachmentLimits()
 		if bot != nil {
 			vaultDeps.Bot = bot
 		}
@@ -667,6 +670,7 @@ func serve(args []string, stderr io.Writer) int {
 			} else {
 				vlt.UpdateSettings(next.Credentials.AllowedHosts, next.Credentials.ExposedPasswordCheck, nextLang, nil)
 			}
+			vlt.SetAttachmentLimits(next.Credentials.AttachmentLimits())
 		}
 		if gwRuntime != nil {
 			var parsedVM *url.URL

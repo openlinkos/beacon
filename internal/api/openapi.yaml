@@ -81,6 +81,7 @@ components:
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
             vault.collection_not_empty, vault.exposed_check_off, vault.upstream, vault.unavailable, vault.anchor_pending,
+            vault.attachment_too_large, vault.storage_full, vault.emergency_state,
             send.not_found, send.password_required, send.password_wrong,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable,
@@ -214,6 +215,7 @@ components:
             deleted_by: {type: string}
             password_history_count: {type: integer}
             totp: {$ref: "#/components/schemas/VaultTOTP"}
+            attachments: {type: array, items: {$ref: "#/components/schemas/VaultAttachment"}, description: "A person's view: the item's files, without their content"}
     VaultItemInput:
       allOf:
         - $ref: "#/components/schemas/VaultContent"
@@ -273,6 +275,37 @@ components:
         items: {type: integer}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+    VaultAttachment:
+      type: object
+      required: [id, name, size, uploaded_at]
+      properties:
+        id: {type: string}
+        name: {type: string, maxLength: 255}
+        size: {type: integer, description: "Bytes"}
+        uploaded_at: {type: string, format: date-time}
+        uploaded_by: {type: string}
+    VaultEmergencyAccess:
+      type: object
+      required: [id, grantor, grantee, level, wait_days, status, valid, revision, created_at, updated_at]
+      properties:
+        id: {type: string}
+        grantor: {type: string, description: "The person whose personal vault it opens"}
+        grantee: {type: string, description: "The trusted emergency contact"}
+        level: {type: string, enum: [view, takeover], description: "view: read the grantor's personal items; takeover: also move them all into the contact's vault or a collection"}
+        wait_days: {type: integer, minimum: 1, maximum: 90}
+        status: {type: string, enum: [invited, accepted, requested, approved], description: "As it is now: a request whose wait has run out is approved"}
+        valid: {type: boolean, description: "False when an account it names was removed or made again: it gives nothing"}
+        revision: {type: integer}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        accepted_at: {type: string, format: date-time}
+        requested_at: {type: string, format: date-time}
+        grants_at: {type: string, format: date-time, description: "When a pending request is granted unless the grantor rejects it"}
+        approved_at: {type: string, format: date-time}
+        approved_by: {type: string, description: "The grantor; empty when the wait ran out"}
+        automatic: {type: boolean, description: "Granted because the wait ran out"}
+        taken_over_at: {type: string, format: date-time}
+        taken_over_items: {type: integer}
     VaultGrant:
       type: object
       required: [id, agent, owner, mode, until, expired]
@@ -2071,13 +2104,13 @@ paths:
     get:
       tags: [Governance]
       summary: The vault's state for the caller
-      description: "Any person or agent. Whether a recent sign-in is in force (verified_until), the window, the import formats and whether the exposed-password check is on."
+      description: "Any person or agent. Whether a recent sign-in is in force (verified_until), the window, the import formats, whether the exposed-password check is on, and the attachments' limits."
       responses:
         "200":
           description: The vault's state for the caller
           content:
             application/json:
-              schema: {type: object, properties: {available: {type: boolean}, verified_until: {type: string, format: date-time}, recent_window_seconds: {type: integer}, exposed_check: {type: boolean}, import_formats: {type: array, items: {type: string}}, types: {type: array, items: {type: string}}, permissions: {type: array, items: {type: string}}}}
+              schema: {type: object, properties: {available: {type: boolean}, verified_until: {type: string, format: date-time}, recent_window_seconds: {type: integer}, exposed_check: {type: boolean}, import_formats: {type: array, items: {type: string}}, types: {type: array, items: {type: string}}, permissions: {type: array, items: {type: string}}, attachment_max_bytes: {type: integer}, attachment_vault_max_bytes: {type: integer, description: "0: no limit"}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/verify:
     post:
@@ -2272,6 +2305,68 @@ paths:
             application/json:
               schema: {type: object, required: [status], properties: {status: {type: integer}, content_type: {type: string}, body: {type: string}, truncated: {type: boolean}}}
         default: {$ref: "#/components/responses/Error"}
+  /vault/items/{id}/attachments:
+    get:
+      tags: [Governance]
+      summary: An item's attachments
+      description: "A person who sees the item: each file's name, size, and who uploaded it when."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: An item's attachments
+          content:
+            application/json:
+              schema: {type: object, properties: {attachments: {type: array, items: {$ref: "#/components/schemas/VaultAttachment"}}}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Governance]
+      summary: Attach a file to an item
+      description: "A person with edit on the item, out of the trash. The body is the file (any type), at most credentials.attachment_max_mib (100 MiB unless set; vault.attachment_too_large), within the vault's room (vault.storage_full). It is encrypted as it arrives, under a key of its own sealed with the vault's. Recorded."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: name, in: query, required: true, schema: {type: string, maxLength: 255}, description: "The file's name; a path keeps only its last part"}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: {}
+      responses:
+        "201":
+          description: Attach a file to an item
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultAttachment"}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/items/{id}/attachments/{attachment}/download:
+    post:
+      tags: [Governance]
+      summary: Download an attachment
+      description: "As a reveal: a person with view on the item (view_without_secrets is not enough), a sign-in or the password entered again within the recent window, and password for a reprompt item. Recorded before the file is sent. Agents cannot."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: attachment, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object, properties: {password: {type: string}}}
+      responses:
+        "200":
+          description: The file, decrypted as it is sent
+          content:
+            application/octet-stream: {}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/items/{id}/attachments/{attachment}:
+    delete:
+      tags: [Governance]
+      summary: Delete an attachment
+      description: "A person with edit on the item, out of the trash. The file is deleted. Recorded."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: attachment, in: path, required: true, schema: {type: string}}
+      responses:
+        "204": {description: Done}
+        default: {$ref: "#/components/responses/Error"}
   /vault/folders:
     get:
       tags: [Governance]
@@ -2439,6 +2534,151 @@ paths:
       responses:
         "204": {description: Done}
         default: {$ref: "#/components/responses/Error"}
+  /vault/emergency-access:
+    get:
+      tags: [Governance]
+      summary: Emergency access
+      description: "A person: the trusted emergency contacts they named, and the people who named them; an owner also every relationship in the team (all), which gives the owner nothing."
+      responses:
+        "200":
+          description: Emergency access
+          content:
+            application/json:
+              schema: {type: object, properties: {trusted: {type: array, items: {$ref: "#/components/schemas/VaultEmergencyAccess"}}, designated: {type: array, items: {$ref: "#/components/schemas/VaultEmergencyAccess"}}, all: {type: array, items: {$ref: "#/components/schemas/VaultEmergencyAccess"}}}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Governance]
+      summary: Name a trusted emergency contact
+      description: "A person with a recent sign-in names another person (grantee), with a level (view, the default, or takeover) and a wait time of 1 to 90 days (7). At most 20. The contact must accept. Recorded and echoed to the chat."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [grantee], properties: {grantee: {type: string}, level: {type: string, enum: [view, takeover]}, wait_days: {type: integer, minimum: 1, maximum: 90}}}
+      responses:
+        "201":
+          description: Name a trusted emergency contact
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultEmergencyAccess"}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/emergency-access/{id}:
+    patch:
+      tags: [Governance]
+      summary: Change a contact's level or wait time
+      description: "The grantor, with a recent sign-in, at the revision, while the contact has not asked for access (vault.emergency_state)."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [revision], properties: {level: {type: string, enum: [view, takeover]}, wait_days: {type: integer, minimum: 1, maximum: 90}, revision: {type: integer}}}
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The emergency access
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultEmergencyAccess"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Governance]
+      summary: End an emergency access
+      description: "The grantor or the contact, in any state; access ends at once."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "204": {description: Done}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/emergency-access/{id}/accept:
+    post:
+      tags: [Governance]
+      summary: Accept being an emergency contact
+      description: "The contact, while invited."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The emergency access
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultEmergencyAccess"}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/emergency-access/{id}/request:
+    post:
+      tags: [Governance]
+      summary: Ask for emergency access
+      description: "The contact, accepted, with a recent sign-in. The grantor is told (chat, console); access is granted when they approve, or by itself once the wait time has run out unless they reject it first."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The emergency access
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultEmergencyAccess"}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/emergency-access/{id}/approve:
+    post:
+      tags: [Governance]
+      summary: Grant a pending request now
+      description: "The grantor, with a recent sign-in."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The emergency access
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultEmergencyAccess"}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/emergency-access/{id}/reject:
+    post:
+      tags: [Governance]
+      summary: Reject a request, or revoke access
+      description: "The grantor, at any time while access is asked for or granted. The contact stays one and may ask again."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The emergency access
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultEmergencyAccess"}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/emergency-access/{id}/items:
+    get:
+      tags: [Governance]
+      summary: The grantor's personal items, for their emergency contact
+      description: "The contact, with access granted: the grantor's personal items outside the trash, without their content. Each opens, reveals and downloads through its own routes with view permission, read-only, recorded as emergency access. Looks are recorded."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The grantor's personal items
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: "#/components/schemas/VaultItem"}}}}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/emergency-access/{id}/takeover:
+    post:
+      tags: [Governance]
+      summary: Take over the grantor's personal items
+      description: "The contact, with takeover access granted, giving their password: every personal item of the grantor (those in the trash too) moves into the contact's own vault, or into collection_id where the contact may edit. The items keep their ids, content, history and attachments; agents' grants on them end. Each move is recorded."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [password], properties: {collection_id: {type: string}, password: {type: string}}}
+      responses:
+        "200":
+          description: What moved
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: integer}, collection_id: {type: string}}}
+        default: {$ref: "#/components/responses/Error"}
   /vault/generate:
     post:
       tags: [Governance]
@@ -2581,7 +2821,7 @@ paths:
           description: Export
           content:
             application/json:
-              schema: {type: object, properties: {filename: {type: string}, content: {type: string}, items: {type: integer}}}
+              schema: {type: object, properties: {filename: {type: string}, content: {type: string}, items: {type: integer}, attachments_left_out: {type: integer, description: "Files on the exported items, which an export never holds, as in Bitwarden"}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/reports:
     get:

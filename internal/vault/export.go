@@ -38,6 +38,9 @@ type Exported struct {
 	Filename string `json:"filename"`
 	Content  string `json:"content"`
 	Items    int    `json:"items"`
+	// AttachmentsLeftOut counts the files on the exported items, which an export never holds (as
+	// Bitwarden's does not): download them from each item.
+	AttachmentsLeftOut int `json:"attachments_left_out,omitempty"`
 }
 
 // pbkdf2Iterations is the KDF strength of a password-protected export, as Bitwarden's default.
@@ -137,6 +140,9 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 	}
 	stamp := s.d.Now().UTC().Format("20060102150405")
 	out := Exported{Filename: "beacon_vault_export_" + stamp + ".json", Content: string(plain), Items: len(rows)}
+	for i := range rows {
+		out.AttachmentsLeftOut += len(rows[i].Attachments)
+	}
 	if in.Format == ExportEncryptedJSON {
 		sealed, err := encryptProtected(plain, in.ExportPassword)
 		clear(plain)
