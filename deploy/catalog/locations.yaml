@@ -7,8 +7,8 @@ locations:
     name: United States - Los Angeles
     region: overseas          # overseas or mainland (mainland China); the rules compare the two
     network: BGP
-  # A second location makes outages a matter of agreement: a service is down only when at least two
-  # locations, and at least half of those reporting, fail.
+  # A second location makes outages a matter of agreement: a monitor is down only when at least two
+  # locations, and at least half of those reporting, fail it.
   # - id: edge-2
   #   name: Germany - Frankfurt
   #   region: overseas

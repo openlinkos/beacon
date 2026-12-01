@@ -4,8 +4,9 @@
 #   sudo ./install.sh                                              asks for the host names and the ACME address
 #   sudo env STATUS_HOST=… METRICS_HOST=… ACME_EMAIL=… ./install.sh    unattended
 # Idempotent: it makes what is missing (.env, the rules token export for vmalert, the host names in the starter
-# target files), validates, pulls, starts Beacon, imports the starter catalogue and targets on first start, starts
-# vmalert and Caddy, waits for health and prints the next steps. All runtime settings live in Beacon's database.
+# monitors), validates, pulls, starts Beacon, checks and imports the starter catalogue and monitors on first start,
+# starts vmalert and Caddy, waits for health and prints the next steps. All runtime settings live in Beacon's
+# database.
 set -eu
 
 cd "$(dirname "$0")"
@@ -61,15 +62,16 @@ install -d -o 65532 -g 65532 -m 0750 secrets
 chown 65532:65532 secrets/rules-token
 chmod 0400 secrets/rules-token
 
-# 3. Starter probe target host names, where the files still carry the example ones
-for f in targets/*.yaml; do
+# 3. The starter monitors' host names, where the files still carry the example ones
+for f in monitors/*.yaml; do
   if grep -q -e 'status\.example\.com' -e 'metrics\.example\.com' "$f"; then
     sed -e "s/status\.example\.com/$STATUS_HOST/g" -e "s/metrics\.example\.com/$METRICS_HOST/g" "$f" > "$f.tmp" &&
       cat "$f.tmp" > "$f" && rm -f "$f.tmp"
   fi
 done
 
-# 4. Validate before starting anything: the compose file, the Caddyfile, the rules and the probe modules
+# 4. Validate before starting anything: the compose file, the Caddyfile and the rules. Beacon checks the
+#    catalogue and the monitors itself before it imports them (below).
 say "Validating with the images of $version …"
 docker compose config -q || die "compose.yaml or .env is wrong (docker compose config says why)"
 if [ "${BEACON_SKIP_PULL:-0}" != "1" ]; then
@@ -79,8 +81,6 @@ docker compose run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Ca
   die "the Caddyfile does not validate: docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile"
 docker compose run --rm --no-deps -T vmalert -dryRun -rule='/etc/vmalert/rules/*.yml' >/dev/null 2>&1 ||
   die "the rules do not validate: docker compose run --rm --no-deps vmalert -dryRun -rule='/etc/vmalert/rules/*.yml'"
-docker compose run --rm --no-deps --entrypoint /usr/local/bin/beacon-probe -T beacon check -modules /etc/beacon/targets/modules.yml >/dev/null ||
-  die "the probe modules in targets/modules.yml do not validate"
 
 # 5. Ensure the compose network carries its fixed subnet so Caddy keeps the one address Beacon trusts.
 want=$(docker compose config | sed -n 's/^[ -]*subnet: *//p' | head -n 1)
@@ -107,7 +107,8 @@ done
 [ "$(docker inspect -f '{{.State.Health.Status}}' beacon 2>/dev/null)" = healthy ] ||
   die "Beacon is not healthy after 2 minutes: docker compose logs beacon"
 
-# Sync vmalert's bearer token from Beacon's database and import the starter catalogue/targets on first start.
+# Sync vmalert's bearer token from Beacon's database and import the starter catalogue and monitors on first start,
+# after a dry run that checks them as the import will.
 rules_changed=0
 t=$(mktemp)
 docker exec beacon beacon config rules-token > "$t" || { rm -f "$t"; die "could not read rules token from Beacon"; }
@@ -117,8 +118,10 @@ if ! cmp -s "$t" secrets/rules-token; then
 fi
 rm -f "$t"
 if [ "$(docker exec beacon beacon config history -limit 2 | wc -l)" -le 2 ]; then
+  docker exec beacon beacon config import /etc/beacon -dry-run >/dev/null ||
+    die "the starter catalogue and monitors do not validate: docker exec beacon beacon config import /etc/beacon -dry-run"
   docker exec beacon beacon config import /etc/beacon -note "initial reference installation" >/dev/null ||
-    die "could not import starter catalogue and targets"
+    die "could not import the starter catalogue and monitors"
 fi
 
 docker compose up -d --remove-orphans vmalert caddy
@@ -164,7 +167,7 @@ say "  https://$METRICS_HOST         the gateway for machines"
 say "  $STATUS_HOST:17002            the SSH channel"
 say ""
 say "Next (docs/self-hosting/install.md has the details and how long each takes); run these from this directory:"
-say "  1. Create your owner account (open the link it prints) and configure notifications in Settings:"
+say "  1. Create your owner account (open the link it prints), then add a notification channel in the console:"
 say "       docker exec beacon beacon setup"
 say "  2. A probe location (edge-1 is in catalog/locations.yaml; add yours in the console or through the API):"
 say "       probe_token=\$(mktemp)"
