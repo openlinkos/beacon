@@ -42,13 +42,13 @@ These are the ports the reference deployment opens on the centre.
 | 80 and 443, TCP (443 also UDP, for HTTP/3) | Caddy: the certificates, and HTTPS for both host names | the Internet | published |
 | 17001 | Beacon itself: the public status pages, the console at `/console`, the API `/api/v1`, MCP `/mcp`, `/healthz` | people and agents, through Caddy on the people's host name | bound to 127.0.0.1 |
 | 17002 | The SSH channel: agents' `ssh`, `scp`, `rsync` | wherever your agents run | published as it is, plain SSH |
-| 17006 | The gateway for machines: probes push results and fetch targets, heartbeats report, the rule engine and Flux send alerts and change events | machines, through Caddy on the machines' host name; a probe running on the centre itself uses `127.0.0.1:17006` | bound to 127.0.0.1 |
+| 17006 | The gateway for machines: probes push results and fetch what to check, jobs report to push monitors, the rule engine and Flux send alerts and change events | machines, through Caddy on the machines' host name; a probe running on the centre itself uses `127.0.0.1:17006` | bound to 127.0.0.1 |
 | 8428 | VictoriaMetrics, its own UI at `/vmui` | the centre only | bound to 127.0.0.1 |
 | 8880 | vmalert, the rule engine's UI | the centre only | bound to 127.0.0.1 |
 
-All three of Beacon's own addresses can be changed in `config.yaml`: `listen`, `gateway.listen` and `ssh.listen` ([Configuration](configuration.md)). The compose file decides which of them leave the machine at all.
+All three of Beacon's own addresses are flags of `beacon serve`: `-listen`, `-gateway-listen` and `-ssh-listen` ([Configuration](configuration.md#startup-flags-and-seed-variables)). The compose file decides which of them leave the machine at all.
 
-Beacon takes a client's address from `X-Forwarded-For` only when Caddy sends it. The compose network has the fixed subnet `172.30.17.0/24`, Caddy has the fixed address `172.30.17.10`, and `trusted_proxies` in `config.yaml` names that address alone. No other container, and no process on the machine, can claim another client's address. If the subnet is already taken on the machine, change it in `compose.yaml` and `trusted_proxies` together.
+Beacon takes a client's address from `X-Forwarded-For` only when Caddy sends it. The compose network has the fixed subnet `172.30.17.0/24`, Caddy has the fixed address `172.30.17.10`, and the `trusted_proxies` setting names that address alone (`compose.yaml` seeds it with `BEACON_TRUSTED_PROXIES`). No other container, and no process on the machine, can claim another client's address. If the subnet is already taken on the machine, change it in `compose.yaml` and in the `trusted_proxies` setting together.
 
 A probe location opens no ports. A machine agents work on needs its SSH port reachable from the centre, or an outgoing connection if it is behind NAT.
 
@@ -57,5 +57,5 @@ A probe location opens no ports. A machine agents work on needs its SSH port rea
 - [Try it on your laptop](../guide/quickstart.md): the whole loop on one machine, in 10 minutes.
 - [On a server](install.md): the centre, the first probe locations and the first machine, in about 12 minutes.
 - [Probe locations](probes.md): where to put them and how to install them.
-- [Configuration](configuration.md): `config.yaml`, the secret files, and how changes reach a running Beacon.
+- [Configuration](configuration.md): the settings and secrets in Beacon's database, the configuration files, and how changes reach a running Beacon.
 - [Upgrades](upgrade.md), [Run on PostgreSQL](postgres.md), [Backup and restore](backup.md), [Security model](security.md) and [Troubleshooting](troubleshooting.md), each one page.

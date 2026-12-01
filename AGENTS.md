@@ -49,7 +49,7 @@ One process, `beacon serve`, holds the gateway (port 17006), the router, the bri
 | `internal/config`, `internal/secrets`, `internal/totp`, `internal/i18n`, `internal/metrics`, `internal/vm`, `internal/clientip`, `internal/version` | Database-backed runtime settings and encrypted system secrets; the master key (`master.key`) and its sealing; time-based one-time passwords; translations (parts by area: `zh.go` shared, `zh_monitoring.go`, `zh_access.go`, `zh_vault.go`, `zh_platform.go`); the `/metrics` writer; VictoriaMetrics queries; client addresses; build info |
 | `internal/alertmanager` | Only Alertmanager's data formats, which the router and the rule engine still speak |
 
-The catalogue, targets and module file are described in `docs/guide/monitoring.md`.
+The catalogue and the monitors (`catalog/*.yaml`, `monitors/*.yaml`, as `beacon config export` writes them and `deploy/` ships them) are described in `docs/guide/monitoring.md`.
 
 ## Commands
 

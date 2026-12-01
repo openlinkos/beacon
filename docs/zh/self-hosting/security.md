@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-1ae44a09
+sourceHash: sha256-8e5af019
 ---
 
 # 安全模型
@@ -65,7 +65,7 @@ Beacon 掌握着 Agent 永远看不见的东西：
 ## 运维的人要背的事 {#what-the-operator-carries}
 
 1. **`public_url` 上的 HTTPS**。控制台的 cookie 带 `Secure`，OAuth 客户端会核对签发者。所以请通过 HTTPS（或 `localhost`）提供 Beacon；参考部署用 Caddy 挡在前面。见[配置](configuration.md)。
-2. **密钥只放文件，不写值**。每个凭据都是 `secrets/` 下的一个 `*_file` 路径，属主 65532、权限 0400。密钥不进日志，也不出现在错误信息里。这些文件怎么填、怎么保护是部署自己的事：Beacon 不依赖任何密钥管理器。见[密钥只放在文件里，不写在值里](configuration.md#secrets-are-files-never-values)。
+2. **`master.key` 和它封存的东西**。设置里的密钥、通知渠道的密钥、SSH 通道的密钥和密码库，都在数据库里用 `<data-dir>/master.key` 加密。它们只写不读，不进日志，也不出现在错误信息里。像保护这些密钥本身一样保护数据目录和它的备份：Beacon 不依赖任何密钥管理器。见[数据库中的加密密钥](configuration.md#encrypted-secrets-in-the-database)。
 3. **端口**。参考部署里对公网开放的只有 80 和 443（Caddy）以及 17002（SSH 通道）。17001、17006、8428 和 8880 都绑在 `127.0.0.1` 上。`/metrics` 只应答直连，不会经代理暴露。见[端口](index.md#ports)。
 4. **一个私有的聊天**。卡片和它打开的签名链接都发到你的聊天工具。拿着链接的人在它过期前都能看到那个页面，所以链接发往的聊天必须是私有的。见[签名链接](../guide/console.md#signed-links)。
 5. **机器上的账号才是真正的边界**。证书指名的是 `beacon` 账号。只给它工作所需的权限，比如 sudoers 里写明确切的命令。还要把中心的地址从 OpenSSH 的惩罚机制里豁免。见[装在服务器上](install.md#3-the-first-machine)。

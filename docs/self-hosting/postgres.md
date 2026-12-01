@@ -8,7 +8,7 @@ Move it to PostgreSQL when:
 - you want a managed database or point-in-time recovery;
 - you want the [primary/standby pair](#a-primary-and-a-standby).
 
-Performance is not a reason to. The state is the same either way, in the same tables: accounts, agents and tokens, the catalogue, alert groups, the audit log and its chain.
+Performance is not a reason to. The state is the same either way, in the same tables: accounts, agents and tokens, settings, the catalogue and the monitors, the vault, alert groups, the audit log and its chain. `master.key` and the recordings stay in the data directory.
 
 The examples assume the reference deployment from [On a server](install.md), run from `/opt/beacon` as root.
 
@@ -45,7 +45,7 @@ volumes:
   postgres-data:
 ```
 
-**Put the connection string in a file.** Beacon reads it from a file, never from its YAML, and never writes it to a log or an error. Put it in the secrets directory, readable by Beacon's user (uid 65532) alone, like the other secrets:
+**Put the connection string in a file.** Beacon reads it from a file, never from an argument or the database, and never writes it to a log or an error. Put it in the secrets directory, readable by Beacon's user (uid 65532) alone:
 
 ```bash
 cd /opt/beacon
@@ -61,34 +61,40 @@ The move copies the SQLite database into the empty PostgreSQL one, in a single t
 
 Stop Beacon for the move: what the service would write after the copy stays in SQLite. While it is down, each probe queues its results on disk and sends them when the gateway answers again.
 
-1. **Name the database** in `config.yaml`, leaving the driver at `sqlite` for now:
+1. **Give Beacon the file.** In `compose.yaml`, mount it into the `beacon` service, beside the data volume:
 
    ```yaml
-   storage:
-     driver: sqlite
-     dsn_file: /etc/beacon/secrets/postgres-dsn
+       volumes:
+         - ./secrets/postgres-dsn:/run/secrets/postgres-dsn:ro
    ```
 
 2. **Stop Beacon and move:**
 
    ```bash
    docker compose stop beacon
-   docker compose run --rm --no-deps beacon storage migrate -to postgres -config /etc/beacon/config.yaml
+   docker compose run --rm --no-deps beacon storage migrate -to postgres -postgres-dsn-file /run/secrets/postgres-dsn
    ```
 
    It answers `moved /var/lib/beacon/beacon.db into postgres postgres:5432/beacon: N entries across the buckets, the audit log newest …`. A PostgreSQL database that holds anything already is refused, so a second run copies nothing.
 
-3. **Switch the driver** to `postgres` in `config.yaml` and start Beacon:
+3. **Switch the driver** with two lines in the `beacon` service's `environment` in `compose.yaml`, and start Beacon:
+
+   ```yaml
+         BEACON_STORAGE_DRIVER: postgres
+         BEACON_POSTGRES_DSN_FILE: /run/secrets/postgres-dsn
+   ```
 
    ```bash
    docker compose up -d beacon
    ```
 
+   The command line inside the container reads the same two variables, so `docker exec beacon beacon …` works on PostgreSQL as it did on SQLite.
+
 ## Check it {#check-it}
 
 ```bash
-docker exec beacon beacon storage check -config /etc/beacon/config.yaml
-docker exec beacon beacon audit verify -config /etc/beacon/config.yaml
+docker exec beacon beacon storage check
+docker exec beacon beacon audit verify
 ```
 
 The first command reads every table and verifies the audit chain. The second walks the chain. Both should report it whole, with the import's record the newest.
@@ -97,7 +103,7 @@ Then sign in to the console. The accounts, the alerts and the configuration's hi
 
 ## Roll back {#roll-back}
 
-Set `storage.driver` back to `sqlite` and restart Beacon. It serves the SQLite file as it was at the move. What was written to PostgreSQL since is not in it.
+Remove the two variables from `compose.yaml` and run `docker compose up -d beacon`. Beacon serves the SQLite file as it was at the move. What was written to PostgreSQL since is not in it.
 
 ## Back up {#back-up}
 
@@ -121,11 +127,11 @@ On PostgreSQL, two Beacon instances on two machines can share the state. The one
 
 Both instances need:
 
-- the same configuration;
-- the same secrets;
+- the same `master.key`, which seals the settings and the vault in the shared database;
+- the same connection string;
 - the recordings in one bucket.
 
-The `ha` and `ssh.recordings` keys are in the [configuration reference](../reference/config.md). The load balancer in front sends traffic to whichever answers `/healthz` with 200. A request that reaches the standby all the same has its token read from the database before it is accepted, so a token revoked or changed on the primary takes effect there at once.
+Each runs `beacon serve` with `-ha` (or `BEACON_HA=true`) and an `-ha-id` of its own; `ssh.recordings` is in the [settings reference](../reference/config.md). The load balancer in front sends traffic to whichever answers `/healthz` with 200. A request that reaches the standby all the same has its token read from the database before it is accepted, so a token revoked or changed on the primary takes effect there at once.
 
 ## What next {#what-next}
 
