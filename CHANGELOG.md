@@ -4,6 +4,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- The vault's lifetimes for an agent's access and for a Send say "1 day", not "1 days".
 - Beacon has an icon: the console, its server pages and the public pages show the Beacon mark in the browser's tab, and `/favicon.ico` no longer answers 404 (an error in the browser's console on every page).
 - The vault import's preview names the kinds of items in the file (Login, Secure note…) instead of their API values.
 - A vault login's website match types are named in words (Base domain, Host, Starts with, Exactly, Regular expression, Never match) in both languages, instead of their API values.
