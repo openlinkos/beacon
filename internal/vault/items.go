@@ -154,6 +154,7 @@ type Filter struct {
 	Favourite  bool
 	Trash      bool
 	Search     string
+	URI        string // a web page's address: only logins with an address that matches it (uri.go)
 }
 
 func (f Filter) admits(v Item, it *itemRow) bool {
@@ -183,8 +184,19 @@ func (f Filter) admits(v Item, it *itemRow) bool {
 }
 
 // List returns the items p may see that f admits, by name: a person's own and their collections'; an
-// agent's, only those a live grant gives it (never the trash).
+// agent's, only those a live grant gives it (never the trash). A browser extension's device credential
+// lists logins only, never the trash.
 func (s *Service) List(p store.Principal, f Filter) ([]Item, error) {
+	if p.Device() {
+		f.Type, f.Trash = TypeLogin, false
+	}
+	var pg page
+	if f.URI != "" {
+		var ok bool
+		if pg, ok = parsePage(f.URI); !ok {
+			return nil, inputErr("uri is a web page's address of at most 4096 characters")
+		}
+	}
 	out := []Item{}
 	err := s.read(p, func(st *state, w who) error {
 		if w.agent != nil && f.Trash {
@@ -195,7 +207,7 @@ func (s *Service) List(p store.Principal, f Filter) ([]Item, error) {
 				return
 			}
 			v := st.view(w, it)
-			if f.admits(v, it) {
+			if f.admits(v, it) && (f.URI == "" || it.Type == TypeLogin && matchesAny(it.Summary.URIs, pg)) {
 				out = append(out, v)
 			}
 		})
@@ -642,8 +654,11 @@ func (s *Service) Reveal(ctx context.Context, p store.Principal, via, id string,
 	if in.Purpose == "" {
 		in.Purpose = "view"
 	}
-	if in.Purpose != "view" && in.Purpose != "copy" || !lineOK(in.Field, 200) {
-		return Item{}, inputErr("purpose is view or copy")
+	if in.Purpose != "view" && in.Purpose != "copy" && in.Purpose != "fill" || !lineOK(in.Field, 200) {
+		return Item{}, inputErr("purpose is view, copy or fill")
+	}
+	if p.Device() && (in.Field != "password" && in.Field != "totp" || in.Purpose == "view") {
+		return Item{}, inputErr("a browser extension copies or fills a login's password or its TOTP code: field password or totp, purpose copy or fill")
 	}
 	if !p.Person() && (in.Reason == "" || len(in.Reason) > 240 || strings.ContainsFunc(in.Reason, unicode.IsControl)) {
 		return Item{}, inputErr("give the reason you need the secret (at most 240 characters); it is recorded in the audit log")
@@ -663,11 +678,14 @@ func (s *Service) Reveal(ctx context.Context, p store.Principal, via, id string,
 		}
 		action, detail := "vault.item.reveal", in.Field
 		if w.person() {
-			if st.itemRank(w, it) < rankView {
+			if st.itemRank(w, it) < rankView || p.Device() && it.Type != TypeLogin {
 				return ErrDenied
 			}
-			if in.Purpose == "copy" {
+			switch in.Purpose {
+			case "copy":
 				action = "vault.item.copy"
+			case "fill":
+				action = "vault.item.fill"
 			}
 		} else {
 			g, _ := st.agentGrant(w.agent, it)
@@ -691,6 +709,9 @@ func (s *Service) Reveal(ctx context.Context, p store.Principal, via, id string,
 	if err != nil {
 		return Item{}, err
 	}
+	if p.Device() {
+		return s.deviceReveal(out, c, in.Field), nil
+	}
 	out.Content = &c
 	out.PasswordHistoryCount = len(c.PasswordHistory)
 	if c.Login != nil && c.Login.TOTP != nil {
@@ -699,6 +720,26 @@ func (s *Service) Reveal(ctx context.Context, p store.Principal, via, id string,
 		}
 	}
 	return out, nil
+}
+
+// deviceReveal is what a browser extension gets of a login it copies or fills: the username and the
+// addresses with the one secret asked for, the password or the current TOTP code; never the TOTP's
+// secret, the notes, the custom fields or the password history.
+func (s *Service) deviceReveal(out Item, c Content, field string) Item {
+	login := &Login{}
+	if c.Login != nil {
+		login.Username, login.URIs = c.Login.Username, c.Login.URIs
+		switch {
+		case field == "password":
+			login.Password = c.Login.Password
+		case field == "totp" && c.Login.TOTP != nil:
+			if code, err := s.totpNow(*c.Login.TOTP); err == nil {
+				out.TOTP = &code
+			}
+		}
+	}
+	out.Content = &Content{Login: login}
+	return out
 }
 
 // gate checks what a person must prove before a secret leaves the vault: a recent sign-in, and their

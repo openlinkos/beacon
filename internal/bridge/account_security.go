@@ -14,9 +14,12 @@ import (
 // lost their authenticator, ending their console sessions, removing them; and who may read the sign-in
 // log. Each is checked like the other changes to people (admin, withinRole), audited and echoed.
 
-// SignInSessionView is a console sign-in as its person and the administrators see it: never its secret.
+// SignInSessionView is a console sign-in, or a browser extension's device credential (Kind extension, with
+// the Name the extension gave), as its person and the administrators see it: never its secret.
 type SignInSessionView struct {
 	ID        string    `json:"id"`
+	Kind      string    `json:"kind"` // console or extension
+	Name      string    `json:"name,omitempty"`
 	Current   bool      `json:"current"`
 	Address   string    `json:"address,omitempty"`
 	UserAgent string    `json:"user_agent,omitempty"`
@@ -30,8 +33,12 @@ type SignInSessionView struct {
 func SignInSessionViews(list []store.ConsoleSession, current string) []SignInSessionView {
 	out := make([]SignInSessionView, 0, len(list))
 	for _, cs := range list {
-		out = append(out, SignInSessionView{ID: cs.ID(), Current: cs.Hash == current, Address: cs.Address, UserAgent: cs.UserAgent, Method: cs.Method,
-			Created: cs.Created, LastSeen: cs.LastSeen, Expires: cs.Expires})
+		kind := cs.Kind
+		if kind == "" {
+			kind = store.SignInConsole
+		}
+		out = append(out, SignInSessionView{ID: cs.ID(), Kind: kind, Name: cs.Name, Current: cs.Hash == current, Address: cs.Address,
+			UserAgent: cs.UserAgent, Method: cs.Method, Created: cs.Created, LastSeen: cs.LastSeen, Expires: cs.Expires})
 	}
 	return out
 }
