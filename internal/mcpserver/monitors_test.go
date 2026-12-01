@@ -38,6 +38,14 @@ func TestMonitorTools(t *testing.T) {
 	if res.IsError || !strings.Contains(text, `"id":"shop"`) || !strings.Contains(text, `"via":"mcp"`) {
 		t.Fatalf("save_monitor: %s", text)
 	}
+	cache := map[string]any{"monitor": map[string]any{"name": "Cache", "type": "redis", "target": "cache.example.com:6380",
+		"redis": map[string]any{"tls": true, "username": "probe", "password_file": "cache"}}}
+	if res, text := call(t, write, "save_monitor", cache); res.IsError || !strings.Contains(text, `"password_file":"cache"`) {
+		t.Errorf("save_monitor of a redis monitor: %s", text)
+	}
+	if res, text := call(t, write, "delete_monitor", map[string]any{"id": "cache"}); res.IsError {
+		t.Errorf("delete_monitor: %s", text)
+	}
 	bad := map[string]any{"monitor": map[string]any{"id": "shop", "type": "http", "target": "nonsense"}}
 	if res, text := call(t, write, "save_monitor", bad); !res.IsError || !strings.Contains(text, "config.invalid") {
 		t.Errorf("an invalid change: %s", text)
