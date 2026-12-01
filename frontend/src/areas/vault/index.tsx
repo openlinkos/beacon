@@ -11,7 +11,7 @@ import { ItemsPage } from './items'
 import { PublicSendPage, SendsPage } from './send'
 import { subtitle, typeOf } from './shared'
 import type { Item } from './shared'
-import { ExportPage, GeneratorPage, ImportPage, ReportsPage } from './tools'
+import { ExportPage, GeneratorPage, ImportPage, ReportsPage, SettingsPage } from './tools'
 
 const person = (me: Me) => me.features.vault && me.kind === 'person'
 
@@ -37,6 +37,7 @@ export const vault: Area = {
     { path: '/vault/tools/generator', render: () => <GeneratorPage /> },
     { path: '/vault/tools/import', render: () => <ImportPage /> },
     { path: '/vault/tools/export', render: () => <ExportPage /> },
+    { path: '/vault/tools/settings', render: () => <SettingsPage /> },
     { path: '/vault/reports', render: () => <ReportsPage /> },
   ],
   redirects: [

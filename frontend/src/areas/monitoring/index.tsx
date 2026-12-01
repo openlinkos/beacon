@@ -4,7 +4,7 @@ import { api, useResource } from '../../lib/api'
 import { msg } from '../../lib/i18n'
 import { href } from '../../lib/router'
 import type { Area } from '../../lib/router'
-import { AlertPage, AlertsPage } from './alerts'
+import { AlertPage, AlertsPage, alertTitle } from './alerts'
 import type { Alert } from './alerts'
 import { LocationsPage } from './locations'
 import { MaintenancePage } from './maintenance'
@@ -75,6 +75,6 @@ export const monitoring: Area = {
     id: 'alerts',
     scope: 'status:read',
     search: async (q, { t, signal }) => (await api.get<{ alerts: Alert[] }>('/alerts', { signal, query: { state: 'all', q, limit: 12 } })).alerts
-      .map(a => ({ id: a.id, label: a.title, sub: a.service, group: t('Alerts'), icon: 'triangle-alert', href: href('/alerts/' + encodeURIComponent(a.id)) })),
+      .map(a => ({ id: a.id, label: alertTitle(t, a), sub: a.service, group: t('Alerts'), icon: 'triangle-alert', href: href('/alerts/' + encodeURIComponent(a.id)) })),
   }],
 }

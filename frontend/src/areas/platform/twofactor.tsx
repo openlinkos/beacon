@@ -49,7 +49,7 @@ function codeError(err: unknown, t: (s: string) => string): string {
   if (!(err instanceof ApiError)) return t('Request failed')
   switch (err.code) {
     case 'auth.bad_password': return t('The password is wrong.')
-    case 'auth.bad_code': return t('The code is wrong or has been used. Enter the current code from your authenticator app, or a recovery code.')
+    case 'auth.bad_code': return t('The code is wrong, or it was just used. Wait for the next code in your authenticator app, or use a recovery code.')
     case 'two_factor.required': return t('The owner requires two-factor sign-in, so it cannot be turned off; set up a new authenticator instead.')
     case 'two_factor.not_pending': return t('The new authenticator waited too long; set it up again.')
     case 'auth.too_many_failures': return t('Too many failed sign-ins; try again in a few minutes.')

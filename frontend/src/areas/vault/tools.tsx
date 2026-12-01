@@ -17,12 +17,14 @@ import type { Collection, ItemType, PasswordOptions } from './shared'
 // ToolsNav moves between the vault's tools, which share one place in the sidebar as Bitwarden's do.
 function ToolsNav() {
   const { t } = useI18n()
+  const me = useMe()
   useLocation() // render again when the address changes
   const path = workspacePath(location.pathname)
   const tools = [
     { path: '/vault/tools/generator', label: t('Generator') },
     { path: '/vault/tools/import', label: t('Import') },
     { path: '/vault/tools/export', label: t('Export') },
+    ...(me.role === 'owner' && me.features.settings ? [{ path: '/vault/tools/settings', label: t('Settings') }] : []),
   ]
   return (
     <nav className="segmented-tabs" aria-label={t('Tools')}>
@@ -314,6 +316,7 @@ type Report = {
 
 export function ReportsPage() {
   const { t, format } = useI18n()
+  const me = useMe()
   const [oldDays, setOldDays] = useState(365)
   const [exposed, setExposed] = useState(false)
   const report = useResource<Report>('/vault/reports', { query: { old_days: oldDays, exposed: exposed || undefined } })
@@ -373,7 +376,9 @@ export function ReportsPage() {
         </>
       )}
       {!r && !report.error && <EmptyState icon="shield-check" title={t('Reading the vault…')} />}
-      <VaultSettings onChange={() => void report.reload()} />
+      {me.role === 'owner' && me.features.settings && (
+        <p className="muted-text"><Link href={href('/vault/tools/settings')}>{t('Vault settings')}</Link>: {t('the breach check and the hosts API credentials may be sent to.')}</p>
+      )}
     </div>
   )
 }
@@ -382,6 +387,18 @@ type Settings = { version: number; settings: { credentials: { allowed_hosts: str
 
 // VaultSettings is the vault's part of the system settings, for an owner: whether the reports may ask
 // Have I Been Pwned, and which hosts API credentials may be sent to.
+// SettingsPage is the vault's own settings, for owners: the breach check and where API credentials go.
+export function SettingsPage() {
+  const { t } = useI18n()
+  return (
+    <div className="page-stack">
+      <PageHeader title={t('Vault settings')} subtitle={t('For owners: whether Beacon checks passwords against known breaches, and the hosts API credentials may be sent to.')} />
+      <ToolsNav />
+      <VaultSettings onChange={() => undefined} />
+    </div>
+  )
+}
+
 function VaultSettings({ onChange }: { onChange: () => void }) {
   const { t } = useI18n()
   const me = useMe()

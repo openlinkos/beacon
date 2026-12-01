@@ -110,7 +110,7 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Enter the code from your authenticator app, or one of your recovery codes.":                                                 "输入身份验证器应用中的验证码，或一个恢复码。",
 	"The owner requires two-factor sign-in. Add this key to an authenticator app, then enter the code it shows.":                 "所有者要求启用两步验证登录。请将此密钥添加到身份验证器应用，然后输入它显示的验证码。",
 	"Keep these recovery codes somewhere safe. Each signs you in once if you lose your authenticator; they are not shown again.": "请把这些恢复码保存在安全的地方。丢失身份验证器时，每个恢复码可登录一次；它们不会再次显示。",
-	"The code is wrong or has been used. Enter the current code from your authenticator app, or a recovery code.":                "验证码错误或已被使用。请输入身份验证器应用当前显示的验证码，或一个恢复码。",
+	"The code is wrong, or it was just used. Wait for the next code in your authenticator app, or use a recovery code.":          "验证码不对，或者刚用过。请等身份验证器显示下一个验证码，或使用恢复码。",
 	"The sign-in has expired; sign in again with your password.":                                                                 "登录已过期，请重新输入密码登录。",
 
 	// The tool registry's areas, on the console's MCP and API pages.
@@ -351,4 +351,5 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Use vault items granted to it":     "使用授权给它的密码库条目",
 	"Watch sessions":                    "查看会话",
 	"Audit":                             "审计",
+	"An agent reaches no machine until you choose some here or an access rule names it.": "在这里选机器，或有授权规则点名它之前，Agent 访问不了任何机器。",
 }
