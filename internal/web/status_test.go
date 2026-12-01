@@ -557,3 +557,15 @@ func TestStatusPageShowsCertificateExpiry(t *testing.T) {
 		t.Errorf("certificate expiry: %d", a.code)
 	}
 }
+
+// The hero counts the probe locations in words that agree with the number.
+func TestLocationCount(t *testing.T) {
+	for n, want := range map[int]string{1: "1 probe location", 3: "3 probe locations"} {
+		if got := locationCount(i18n.EN, n); got != want {
+			t.Errorf("%d: %q, want %q", n, got, want)
+		}
+	}
+	if got := locationCount(i18n.ZH, 2); got != i18n.T(i18n.ZH, "%d probe locations", 2) || got == locationCount(i18n.EN, 2) {
+		t.Errorf("zh: %q", got)
+	}
+}

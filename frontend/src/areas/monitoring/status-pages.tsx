@@ -9,7 +9,7 @@ import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { href, navigate } from '../../lib/router'
 import { useCan } from '../../lib/session'
-import { DataTable, EmptyState, Field, Menu, Modal, PageHeader, SkeletonRows, toast, useConfirm } from '../../ui'
+import { DataTable, EmptyState, Field, Menu, Modal, PageHeader, SkeletonRows, copyText, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { Check } from './monitor-form'
 import type { MonitorList } from './shared'
@@ -90,7 +90,7 @@ export function StatusPagesPage() {
 }
 
 function NewPage({ version, onClose }: { version: number; onClose: () => void }) {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const monitors = useResource<MonitorList>('/monitors')
   const [name, setName] = useState('')
   const [title, setTitle] = useState('')
@@ -104,7 +104,8 @@ function NewPage({ version, onClose }: { version: number; onClose: () => void })
     try {
       const ms = monitors.data?.monitors ?? []
       const components = picked.map(id => ({ name: id, title: ms.find(m => m.id === id)?.name ?? id, services: [id] }))
-      await api.put('/config/status_pages/' + encodeURIComponent(name.trim()), { title: title.trim(), components }, { query: { if_version: version } })
+      // a page made in Chinese is in Chinese; its languages can be changed in the editor
+      await api.put('/config/status_pages/' + encodeURIComponent(name.trim()), { title: title.trim(), components, languages: language === 'zh' ? ['zh'] : undefined }, { query: { if_version: version } })
       toast(t('Status page {name} added', { name: title }))
       navigate(href('/status-pages/' + encodeURIComponent(name.trim())))
     } catch (err) {
@@ -164,6 +165,7 @@ function Editor({ page, version, onSaved }: { page: Page; version: number; onSav
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const [picking, setPicking] = useState<number | null>(null)
+  const [badges, setBadges] = useState<{ monitor: string; title: string } | null>(null)
   const [confirm, confirmDialog] = useConfirm()
   const changed = JSON.stringify(p) !== JSON.stringify(page)
   const set = <K extends keyof Page>(k: K, v: Page[K]) => setP(x => ({ ...x, [k]: v }))
@@ -297,6 +299,7 @@ function Editor({ page, version, onSaved }: { page: Page; version: number; onSav
                       <button type="button" className="icon-button" aria-label={t('Move up')} disabled={ci === 0} onClick={() => move(gi, ci, -1)}><Icon name="arrow-up" size="xs" /></button>
                       <button type="button" className="icon-button" aria-label={t('Move down')} disabled={ci === g.components.length - 1} onClick={() => move(gi, ci, 1)}><Icon name="arrow-down" size="xs" /></button>
                       <Menu label={t('Actions for {name}', { name: plain(c.title) })} items={[
+                        ...(c.services?.length === 1 && !changed ? [{ label: t('Badges'), icon: 'copy', onSelect: () => setBadges({ monitor: c.services![0], title: plain(c.title) }) }] : []),
                         { label: t('Remove from the page'), icon: 'trash', danger: true, onSelect: () => removeComponent(cn) },
                       ]} />
                     </span>
@@ -316,6 +319,11 @@ function Editor({ page, version, onSaved }: { page: Page; version: number; onSav
           <Inline label={t('Custom domain')}>
             <input value={p.host ?? ''} placeholder="status.example.com" onChange={e => set('host', e.target.value || undefined)} />
           </Inline>
+          <Inline label={t('Languages')}>
+            <select value={(p.languages ?? ['en']).join(',')} onChange={e => set('languages', e.target.value.split(','))}>
+              {pageLanguages.map(([v, words]) => <option key={v} value={v}>{t(words)}</option>)}
+            </select>
+          </Inline>
           <label className="choice">
             <input type="checkbox" checked={p.show_cert_expiry ?? false} onChange={e => set('show_cert_expiry', e.target.checked || undefined)} />
             <span>{t('Show how many days each component\'s certificate has left')}</span>
@@ -326,8 +334,46 @@ function Editor({ page, version, onSaved }: { page: Page; version: number; onSav
         <PickMonitors monitors={monitors.data} taken={p.components.map(c => c.name)} onClose={() => setPicking(null)}
           onPick={ids => { addComponents(picking, ids); setPicking(null) }} />
       )}
+      {badges && <Badges page={p.name} monitor={badges.monitor} title={badges.title} onClose={() => setBadges(null)} />}
       {confirmDialog}
     </form>
+  )
+}
+
+// pageLanguages are the languages a page can be shown in, the first its default.
+const pageLanguages: [string, string][] = [
+  ['en', msg('English')], ['zh', msg('Chinese')], ['en,zh', msg('English and Chinese')], ['zh,en', msg('Chinese and English')],
+]
+
+// badgeKinds are the badges a monitor on a public page has (internal/web/monitor_badges.go).
+const badgeKinds: [string, string][] = [
+  ['status', msg('Status')], ['uptime', msg('Uptime, 24 hours')], ['uptime-30d', msg('Uptime, 30 days')],
+  ['response', msg('Response time')], ['cert', msg('Certificate')],
+]
+
+// Badges shows a published component's badges for a README or a wiki, each with its Markdown to copy.
+function Badges({ page, monitor, title, onClose }: { page: string; monitor: string; title: string; onClose: () => void }) {
+  const { t } = useI18n()
+  const base = location.origin + '/status/' + encodeURIComponent(page) + '/monitors/' + encodeURIComponent(monitor) + '/badge.svg'
+  return (
+    <Modal open wide title={t('Badges for {name}', { name: title })} onClose={onClose}
+      footer={<button type="button" className="button primary" onClick={onClose}>{t('Done')}</button>}>
+      <p className="muted-text">{t('For a README or a wiki. A badge says no more than the published page does.')}</p>
+      <ul className="sp-badges">
+        {badgeKinds.map(([kind, words]) => {
+          const url = base + (kind === 'status' ? '' : '?kind=' + kind)
+          return (
+            <li key={kind}>
+              <span>{t(words)}</span>
+              <img src={url} alt={t(words)} height={20} />
+              <button type="button" className="button btn-sm" onClick={() => void copyText(`![${title}](${url})`, t('Copied'))}>
+                <Icon name="copy" size="xs" /><span>{t('Copy Markdown')}</span>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </Modal>
   )
 }
 

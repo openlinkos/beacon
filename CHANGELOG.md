@@ -4,6 +4,29 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- The terminal's tree opens with every machine group expanded, so the machines are there to click, and its empty state no longer points "to the left" on a phone.
+- A monitor's recovery is told under the title it fired with ("[Resolved] Shop is down"), in notification channels, cards and the console, instead of "ServiceDown: shop": a resolution without annotations keeps the alert's.
+- The audit and sign-in logs keep each time on one line instead of wrapping it over three beside a long detail.
+- A monitor's response-time chart keeps a decimal below 10 ms, so a fast service's axis no longer reads "1 ms, 1 ms, 2 ms".
+- A probe location's region is named in words (海外, 中国大陆) on a monitor's page and in its form, as on the locations page, instead of `overseas`.
+- The command line says how it finds the running service: `beacon` and `beacon setup -h` name `BEACON_DATA_DIR`, and a command that cannot reach the service suggests setting it to the directory `beacon serve -data-dir` was given.
+- The console's status page editor sets the page's languages (a page made in the Chinese console starts in Chinese, where before every page was English only and `?lang=zh` did nothing), and a component's menu shows its monitor's badges with their Markdown to copy.
+- A terminal tab whose session a person ended shows it as closed, with who ended it, instead of as failed in red.
+- The vault's lifetimes for an agent's access and for a Send say "1 day", not "1 days".
+- Beacon has an icon: the console, its server pages and the public pages show the Beacon mark in the browser's tab, and `/favicon.ico` no longer answers 404 (an error in the browser's console on every page).
+- The vault import's preview names the kinds of items in the file (Login, Secure note…) instead of their API values.
+- A vault login's website match types are named in words (Base domain, Host, Starts with, Exactly, Regular expression, Never match) in both languages, instead of their API values.
+- Naming a vault folder or a directory in the terminal's file manager, and renaming either, asks in the console's own dialog, in its theme and language, instead of the browser's prompt.
+- An HTTP check that gets no answer reports status 0 (`probe_http_status_code`), as the Blackbox Exporter does, so an alert's evidence no longer shows "connection failed" beside the last answer's HTTP 200.
+- Commands typed in a terminal on a machine with bash older than 4.4 (such as RHEL 7's 4.2) are command records again: the shell integration, which needs bash 4.4's `PS0`, is no longer half started there, marking prompts and never a command, and the lines are recorded as typed.
+- Machines: an empty machine group, or filters that match nothing, say so and how to change it, instead of claiming there are no machines yet.
+- The alerts' silences say whether each is active, pending or expired, list the active first, and offer to end only those that have not ended.
+- In Chinese, an alert's timeline names its events (认领, 备注, 已静默…) and the overview says why alerts may not reach people in Chinese, instead of in Beacon's internal English words.
+- An invitation or password reset link made in the console is shown and copied as a whole address even when Beacon has no public address set, rather than as a path the person it is sent to cannot open; so are share links.
+- Public status pages: the overall state at the top (such as "2 components are down") is readable again in the light theme, and the count of probe locations agrees with its number ("1 probe location").
+- In Chinese, the sign-in log says a sign-in succeeded (`成功`) instead of calling it the sign-in time, and setting up two-factor sign-in continues (`继续`) instead of going to the next page.
+- Weekly, monthly and cron maintenance planned in the console runs for a year (or until the end you give) instead of ending an hour after it starts, before its first occurrence, because the form kept a one-time window's end. Its list names the next occurrence as such (`下一次`, not `下一页`).
+- The first probe location, monitor or status page of a new installation can be added in the console: `if_version=0`, the version `GET /config` answers before any change, is accepted and refused once something has changed (`config.conflict`).
 - Public status pages show each component's certificate days left when the page asks for it (`show_cert_expiry`), toned as expiry nears; the console's status page editor offers the switch.
 - On a phone the browser terminal fits the screen instead of running a header's height past it. The public home page names `whoami` and `GET /api/v1/me` instead of the capability discovery that is gone, and the sign-in page speaks of the password vault.
 - The console is one application on one API: its MCP, API and Changes pages read the REST API like the rest, and the console's own `/console/api/v1` (its session, language, capabilities, search, changes and configuration history, and the page adapter) is gone. The browser terminal's WebSocket is `GET /api/v1/machines/{name}/terminal`; signing out is `POST /api/v1/sign-out`. `GET /api/v1/me` gains `links.home`, the public site.

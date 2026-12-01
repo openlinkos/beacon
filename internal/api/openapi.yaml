@@ -2031,8 +2031,8 @@ components:
     IfVersion:
       name: if_version
       in: query
-      description: "The version the caller last saw (GET /config returns it): when a later one is in force the change is refused with config.conflict, naming it, so that nothing is overwritten unseen"
-      schema: {type: integer, minimum: 1}
+      description: "The version the caller last saw (GET /config returns it; 0 before the first change): when a later one is in force the change is refused with config.conflict, naming it, so that nothing is overwritten unseen"
+      schema: {type: integer, minimum: 0}
   responses:
     Error:
       description: An error

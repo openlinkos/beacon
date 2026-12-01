@@ -91,7 +91,7 @@ export function GrantsPanel({ target, manage }: { target: { item_id: string } | 
             <option value="read">{t('Read the secrets')}</option>
           </select>
           <select value={days} aria-label={t('For how long')} onChange={e => setDays(Number(e.target.value))}>
-            {lifetimes.map(d => <option key={d} value={d}>{t('{count} days', { count: d })}</option>)}
+            {lifetimes.map(d => <option key={d} value={d}>{d === 1 ? t('1 day') : t('{count} days', { count: d })}</option>)}
           </select>
           <button type="submit" className="button" disabled={busy || agent.trim() === ''}>{t('Give access')}</button>
           {problem && <p className="operation-error" role="alert">{problem}</p>}

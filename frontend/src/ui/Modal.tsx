@@ -2,7 +2,7 @@
 // them, and focus returns to what opened them. A Modal asks one thing in the middle of the screen (the
 // confirm dialog is one); a Drawer slides in from the right to show or edit one object beside the page
 // it belongs to, full width on a phone.
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Icon } from '../icons'
 import { useT } from '../lib/i18n'
@@ -145,4 +145,46 @@ export function useConfirm(cancelLabel?: string): [(request: ConfirmRequest) => 
     </Modal>
   )
   return [setRequest, dialog]
+}
+
+export type AskRequest = { title: string; label: string; value?: string; confirmLabel?: string }
+
+// useAsk asks for one line of text in a dialog, where a page would otherwise use window.prompt (which
+// the console's themes and languages do not reach): ask resolves with what was typed, trimmed, or
+// null when the person cancels or leaves it as it was.
+export function useAsk(): [(request: AskRequest) => Promise<string | null>, ReactNode] {
+  const t = useT()
+  const [request, setRequest] = useState<(AskRequest & { resolve: (v: string | null) => void }) | null>(null)
+  const [text, setText] = useState('')
+  const finish = (v: string | null) => {
+    request?.resolve(v === null || v.trim() === '' || v.trim() === (request.value ?? '') ? null : v.trim())
+    setRequest(null)
+  }
+  const ask = useCallback((r: AskRequest) => new Promise<string | null>(resolve => {
+    setText(r.value ?? '')
+    setRequest({ ...r, resolve })
+  }), [])
+  const dialog = (
+    <Modal
+      open={request !== null}
+      title={request?.title ?? ''}
+      onClose={() => finish(null)}
+      footer={request && (
+        <>
+          <button type="button" className="button" onClick={() => finish(null)}>{t('Cancel')}</button>
+          <button type="submit" form="ask-form" className="button primary" disabled={text.trim() === ''}>{request.confirmLabel ?? t('Save')}</button>
+        </>
+      )}
+    >
+      {request && (
+        <form id="ask-form" className="ws-form" onSubmit={e => { e.preventDefault(); finish(text) }}>
+          <div className="form-field">
+            <label htmlFor="ask-input">{request.label}</label>
+            <input id="ask-input" value={text} autoFocus autoComplete="off" spellCheck={false} onChange={e => setText(e.target.value)} />
+          </div>
+        </form>
+      )}
+    </Modal>
+  )
+  return [ask, dialog]
 }

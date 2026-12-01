@@ -139,6 +139,8 @@ func usage(w io.Writer) {
   beacon drill fail 15m | drill off | drill status
   beacon healthcheck [-url URL]               exit 0 when the service answers (the image's health check)
   beacon version
+Commands other than serve reach the running service through the data directory: BEACON_DATA_DIR names it
+(the -data-dir it was started with; /var/lib/beacon by default).
 Roles: `+strings.Join(store.Roles, ", ")+`; agents' presets: `+strings.Join(store.Presets, ", ")+`
 Scopes (for machines' tokens and experts): `+strings.Join(store.Scopes, ", ")+`
 `)
@@ -1040,7 +1042,7 @@ func dial(stderr io.Writer) (*ctl.Client, bool) {
 	if err != nil {
 		var opErr *net.OpError
 		if errors.As(err, &opErr) {
-			fmt.Fprintf(stderr, "cannot reach the running service at %s: %v\n(run this inside the container: docker exec beacon beacon …)\n", ctl.Path(dataDir), err)
+			fmt.Fprintf(stderr, "cannot reach the running service at %s: %v\n(run this inside the container: docker exec beacon beacon …; or set BEACON_DATA_DIR to the -data-dir beacon serve was started with)\n", ctl.Path(dataDir), err)
 		} else {
 			fmt.Fprintln(stderr, err)
 		}

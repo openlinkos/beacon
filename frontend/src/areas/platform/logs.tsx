@@ -86,7 +86,7 @@ export function AuditPage() {
   const log = useLog<AuditEntry>('/audit', 'entries', query)
   const [open, setOpen] = useState<AuditEntry | null>(null)
   const columns: Column<AuditEntry>[] = [
-    { key: 'time', header: t('Time'), width: '170px', render: e => <time dateTime={e.time} title={e.time}>{format.dateTime(e.time)}</time> },
+    { key: 'time', header: t('Time'), width: '170px', render: e => <time className="nowrap" dateTime={e.time} title={e.time}>{format.dateTime(e.time)}</time> },
     { key: 'actor', header: t('Who'), primary: true, render: e => <button type="button" className="link-button" onClick={ev => { ev.stopPropagation(); setQuery({ actor: e.actor }) }}>{e.actor}</button> },
     { key: 'action', header: t('Action'), render: e => <Mono>{e.action}</Mono> },
     { key: 'target', header: t('Object'), render: e => e.target ? <Mono>{e.target}</Mono> : '—' },
@@ -139,7 +139,7 @@ type SignIn = { seq: number; time: string; username: string; agent?: string; kin
 function useResultName(): (r: string) => { label: string; tone: string } {
   const { t } = useI18n()
   return r => ({
-    success: { label: t('Signed in'), tone: 'success' },
+    success: { label: t('Succeeded'), tone: 'success' },
     wrong_password: { label: t('Wrong password'), tone: 'danger' },
     wrong_code: { label: t('Wrong code'), tone: 'danger' },
     locked: { label: t('Locked out'), tone: 'warning' },
@@ -160,7 +160,7 @@ export function SignInsPage() {
   const [open, setOpen] = useState<SignIn | null>(null)
   const kinds: Record<string, string> = { console: t('Console'), oauth: t('MCP client'), ssh: t('SSH') }
   const columns: Column<SignIn>[] = [
-    { key: 'time', header: t('Time'), width: '170px', render: s => <time dateTime={s.time} title={s.time}>{format.dateTime(s.time)}</time> },
+    { key: 'time', header: t('Time'), width: '170px', render: s => <time className="nowrap" dateTime={s.time} title={s.time}>{format.dateTime(s.time)}</time> },
     { key: 'username', header: t('Username'), primary: true, render: s => <span>{s.username}{s.agent ? ' / ' + s.agent : ''}</span> },
     { key: 'result', header: t('Result'), render: s => { const r = resultName(s.result); return <span className="state-pill" data-tone={r.tone}>{r.label}</span> } },
     { key: 'kind', header: t('To'), value: s => kinds[s.kind] ?? s.kind, width: '110px' },

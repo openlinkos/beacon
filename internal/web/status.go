@@ -337,6 +337,7 @@ type statusView struct {
 	Past                              []pastItem
 	Incident                          *incidentView
 	Locations                         int
+	LocationCount                     string // "3 probe locations"
 
 	viewState
 	private  bool                        // the page names the reader's sign-in
@@ -419,6 +420,15 @@ type pastItem struct {
 // statusView builds the view of a page for a request: on its own host, or under /status. bare is the
 // language the page's addresses without ?lang= show this reader, so that its links name the page's
 // language only when that differs.
+// locationCount says how many probe locations a page's verdicts come from, "1 probe location" or
+// "3 probe locations".
+func locationCount(l i18n.Lang, n int) string {
+	if n == 1 {
+		return i18n.T(l, "1 probe location")
+	}
+	return i18n.T(l, "%d probe locations", n)
+}
+
 func (s *Server) statusView(r *http.Request, p *status.Page, def catalog.StatusPage, bare string, onHost bool) *statusView {
 	l := i18n.Lang(p.Language)
 	base, root := "/status/"+def.Name, "/status/"+def.Name
@@ -439,7 +449,7 @@ func (s *Server) statusView(r *http.Request, p *status.Page, def catalog.StatusP
 		brand = "beacon"
 	}
 	v := &statusView{Lang: l.HTML(), Title: p.Title, Name: p.Title, Brand: brand, Version: s.version(), Icons: statusSprite, P: p, L: statusLabelsIn(l),
-		Root: root + q, Canonical: canonical, Feed: base + "/feed.atom", JSON: jsonPath, Description: p.Description, Locations: len(p.Locations)}
+		Root: root + q, Canonical: canonical, Feed: base + "/feed.atom", JSON: jsonPath, Description: p.Description, Locations: len(p.Locations), LocationCount: locationCount(l, len(p.Locations))}
 	v.Mark, v.MarkHero = marks(brand)
 	v.SignIn, v.private = s.consoleLink(r, l, onHost)
 	v.Powered = s.poweredBy(l)

@@ -7,7 +7,7 @@ import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
-import { href, navigate, setQuery } from '../../lib/router'
+import { fullURL, href, navigate, setQuery } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, EmptyState, Field, Menu, Modal, Mono, PageHeader, SkeletonRows, Tag, copyText, toast, useConfirm } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
@@ -220,11 +220,15 @@ function SilencesView() {
     { key: 'comment', header: t('Why') },
     { key: 'createdBy', header: t('By') },
     { key: 'endsAt', header: t('Until'), value: s => s.endsAt, render: s => <time dateTime={s.endsAt} title={format.dateTime(s.endsAt)}>{format.relative(s.endsAt)}</time> },
+    {
+      key: 'state', header: t('State'), value: s => (s.status.state === 'expired' ? 1 : 0),
+      render: s => s.status.state === 'expired' ? <Tag name={t('Expired')} /> : s.status.state === 'pending' ? <Tag name={t('Pending')} color="var(--warning)" /> : <Tag name={t('Active')} color="var(--info)" />,
+    },
   ]
   if (canWrite) {
     columns.push({
       key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '120px',
-      render: s => (
+      render: s => s.status.state === 'expired' ? null : (
         <button type="button" className="button btn-sm" onClick={() => confirm({
           title: t('End this silence now?'),
           consequence: t('The alerts it covers notify people again.'),
@@ -247,6 +251,7 @@ function SilencesView() {
         error={list.error && errorText(list.error)}
         columns={columns}
         rowKey={s => s.id}
+        defaultSort={{ key: 'state', dir: 'asc' }}
         empty={<EmptyState icon="timer" title={t('No silences')}>{t('Silence a firing alert from its page while someone works on it.')}</EmptyState>}
       />
       {confirmDialog}
@@ -304,7 +309,7 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
       label: t('Copy a share link'), icon: 'external-link', onSelect: () => void (async () => {
         try {
           const out = await api.post<{ url: string }>('/share-links/alert/' + encodeURIComponent(a.id))
-          await copyText(out.url, t('Share link copied'))
+          await copyText(fullURL(out.url), t('Share link copied'))
         } catch (err) { toast(errorText(err), 'danger') }
       })(),
     })

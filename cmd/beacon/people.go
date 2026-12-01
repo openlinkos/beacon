@@ -79,7 +79,7 @@ func sshConfig(gate *sshgate.Gate) func(string, string) string {
 // setupCmd prints the one-time link that creates the first account, an owner.
 func setupCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 0 {
-		fmt.Fprintln(stderr, "setup")
+		fmt.Fprintln(stderr, "usage: beacon setup\nprints the one-time link that makes the first account, an owner; it takes no arguments\n(BEACON_DATA_DIR names the running service's data directory, /var/lib/beacon by default)")
 		return 2
 	}
 	c, ok := dial(stderr)

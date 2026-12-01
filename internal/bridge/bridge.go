@@ -875,7 +875,8 @@ func (b *Bridge) onCallIDs() []string {
 	return ids
 }
 
-// Ready checks the alerting pipeline's Watchdog and the configured notification providers.
+// Ready checks the alerting pipeline's Watchdog and the configured notification providers. The console
+// translates the reasons by their text (frontend/src/areas/monitoring/overview.tsx): change both.
 func (b *Bridge) Ready() (bool, []string) {
 	var why []string
 	now := b.now()
