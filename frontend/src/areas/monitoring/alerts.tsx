@@ -6,7 +6,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
-import { useI18n } from '../../lib/i18n'
+import { msg, useI18n } from '../../lib/i18n'
 import { href, navigate, setQuery } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, EmptyState, Field, Menu, Modal, Mono, PageHeader, SkeletonRows, Tag, copyText, toast, useConfirm } from '../../ui'
@@ -39,7 +39,12 @@ export type Alert = {
   agents?: AgentCall[]
 }
 
-type Outcome = { id: string; group: string; title: string; severity: string; services: string[]; started_at: string; resolved_at: string }
+type Outcome = {
+  id: string; group: string; title: string; severity: string; services: string[]; started_at: string; resolved_at: string
+  human_acknowledgement?: { by: string; via: string; at: string }
+  verification?: { result?: string; at?: string }
+  agent_deliveries?: { hook: string; status: string }[]
+}
 
 type AlertList = { alerts: Alert[]; counts: Record<string, number>; history?: { outcomes: Outcome[]; before?: string } }
 
@@ -74,6 +79,14 @@ type Detail = {
   timeline: { events: TimelineEvent[] }
   silences: Silence[]
   outcomes: Outcome[]
+}
+
+// What each kind of timeline event is called.
+const timelineKinds: Record<string, string> = {
+  started: msg('Started'), resolved: msg('Resolved'), acknowledged: msg('Acknowledged'), note: msg('Note'),
+  silenced: msg('Silenced'), silence_ended: msg('Silence ended'), probe_now: msg('Checked again'),
+  session: msg('Session'), command: msg('Command'), change: msg('Deployed change'), heartbeat: msg('Heartbeat'),
+  agent: msg('Agent woken'), agent_run: msg('Agent run'),
 }
 
 const views = ['firing', 'unacknowledged', 'silenced', 'resolved', 'silences'] as const
@@ -241,7 +254,7 @@ function SilencesView() {
   )
 }
 
-export function AlertPage({ id }: { id: string }) {
+export function AlertPage({ id, episode }: { id: string; episode?: string }) {
   const { t, format } = useI18n()
   const me = useMe()
   const canWrite = useCan('alerts:write')
@@ -452,7 +465,7 @@ export function AlertPage({ id }: { id: string }) {
             <li key={i} data-kind={e.kind}>
               <time dateTime={e.at}>{format.dateTime(e.at)}</time>
               <span>
-                <strong>{e.kind}</strong>
+                <strong>{timelineKinds[e.kind] ? t(timelineKinds[e.kind]) : e.kind}</strong>
                 {e.by && <span className="muted-text"> · {e.by}</span>}
                 {e.via && <span className="muted-text"> ({e.via})</span>}
                 {e.text && <span className="mon-timeline-text"> {e.text}</span>}
@@ -479,12 +492,23 @@ export function AlertPage({ id }: { id: string }) {
         </section>
       )}
 
-      {d.data.outcomes.length > 0 && (
-        <section className="mon-card">
+      {(d.data.outcomes.length > 0 || episode) && (
+        <section className="mon-card" id="earlier-incidents">
           <h2 className="mon-section-title">{t('Earlier incidents')}</h2>
-          <ul className="mon-plain">
+          {episode && !d.data.outcomes.some(o => o.id.endsWith('-' + episode)) && (
+            <p className="muted-text">{t('The incident this link names is no longer kept; these are the ones that are.')}</p>
+          )}
+          <ul className="mon-plain mon-outcomes">
             {d.data.outcomes.map(o => (
-              <li key={o.id}>{format.dateTime(o.started_at)} – {format.dateTime(o.resolved_at)}</li>
+              <li key={o.id} data-current={episode && o.id.endsWith('-' + episode) ? 'true' : undefined}
+                ref={el => { if (el && episode && o.id.endsWith('-' + episode)) el.scrollIntoView({ block: 'center' }) }}>
+                <span>{format.dateTime(o.started_at)} – {format.dateTime(o.resolved_at)}</span>
+                <small className="muted-text">
+                  {format.duration(new Date(o.resolved_at).getTime() - new Date(o.started_at).getTime())}
+                  {o.human_acknowledgement ? ' · ' + t('Acknowledged by {who}', { who: o.human_acknowledgement.by }) : ''}
+                  {(o.agent_deliveries ?? []).length > 0 ? ' · ' + t('Agents woken: {hooks}', { hooks: (o.agent_deliveries ?? []).map(x => x.hook).join(', ') }) : ''}
+                </small>
+              </li>
             ))}
           </ul>
         </section>

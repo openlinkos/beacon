@@ -197,3 +197,5 @@
 }
 
 .text-danger { color: var(--danger); }
+.mon-outcomes li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 4px 6px; border-radius: var(--radius-sm); }
+.mon-outcomes li[data-current='true'] { background: var(--accent-soft); outline: 1px solid var(--accent); }

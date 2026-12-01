@@ -452,4 +452,9 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"as {user}":                                                                                              "以 {user} 登录",
 	"expects {value}":                                                                                        "预期 {value}",
 	"primary only":                                                                                           "仅主节点",
+	"Agents woken: {hooks}":                                                                                  "叫醒的 Agent：{hooks}",
+	"The incident this link names is no longer kept; these are the ones that are.":                           "这个链接指向的那次故障已不再保留；下面是仍保留的记录。",
+	"Agent run":       "Agent 运行",
+	"Agent woken":     "已叫醒 Agent",
+	"Deployed change": "部署变更",
 }
