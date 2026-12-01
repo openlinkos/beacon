@@ -20,7 +20,7 @@ import (
 
 type gateway struct {
 	mu       sync.Mutex
-	order    []string // "observation" and "push", as they arrive
+	order    []string // "observation", "push" and "push-drill" (samples of the drill), as they arrive
 	pushes   []string
 	status   int // for pushes; 0 = 204
 	targets  string
@@ -78,7 +78,11 @@ func (g *gateway) server(t *testing.T, target string) *httptest.Server {
 				return
 			}
 			g.pushes = append(g.pushes, string(b))
-			g.order = append(g.order, "push")
+			if strings.Contains(string(b), `service="drill"`) {
+				g.order = append(g.order, "push-drill")
+			} else {
+				g.order = append(g.order, "push")
+			}
 			w.WriteHeader(http.StatusNoContent)
 		case exercise.ObservationPath:
 			g.mu.Lock()
@@ -362,7 +366,7 @@ func TestDrillReceiptBeforeResults(t *testing.T) {
 	}
 	gw.mu.Lock()
 	defer gw.mu.Unlock()
-	if len(gw.order) < 2 || gw.order[0] != "observation" || gw.order[1] != "push" {
+	if len(gw.order) < 2 || gw.order[0] != "observation" || gw.order[1] != "push-drill" {
 		t.Fatalf("the receipt went after the results: %v", gw.order)
 	}
 }

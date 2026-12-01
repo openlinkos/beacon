@@ -8,12 +8,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/exercise"
 	"github.com/openlinkos/beacon/internal/targets"
 )
 
@@ -216,5 +218,43 @@ func TestPollBacksOffOnErrors(t *testing.T) {
 	}
 	if n := strings.Count(logs.String(), "cannot poll the gateway"); n != 1 {
 		t.Errorf("warned %d times:\n%s", n, logs.String())
+	}
+}
+
+// TestDrillOnRequestReportsItsReceipt: checking the drill on request is the rehearsal's too, so the
+// receipt is reported, before the samples, as the cycle does.
+func TestDrillOnRequestReportsItsReceipt(t *testing.T) {
+	quick(t)
+	drill := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(exercise.SampleHeader) == "" {
+			w.WriteHeader(http.StatusServiceUnavailable) // no challenge: no receipt
+			return
+		}
+		w.Header().Set(exercise.ReceiptHeader, "receipt-on-request")
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(drill.Close)
+	gw := &gateway{
+		targets:  `[]`,
+		settings: `{"location":"edge-a-cn1","exercise":{"target":"` + drill.URL + `/drill","module":"http_2xx","challenge":"tok"}}`,
+		requests: make(chan string, 1),
+	}
+	srv := gw.server(t, drill.URL)
+	a := New(Config{Gateway: srv.URL + "/", Token: "lbt_test", StateDir: t.TempDir()})
+	_, stop := start(t, a)
+	defer stop()
+	waitFor(t, "the settings", func() bool { a.mu.RLock(); defer a.mu.RUnlock(); return a.settings.Exercise != nil })
+	const id = "0123456789abcdee"
+	gw.requests <- `[{"id":"` + id + `","groups":[{"targets":["` + drill.URL + `/drill"],"labels":{"module":"http_2xx","service":"drill","severity":"critical"}}]}]`
+	waitFor(t, "the answer", func() bool { return gw.answer(id) != "" })
+	waitFor(t, "the receipt and the push", func() bool {
+		gw.mu.Lock()
+		defer gw.mu.Unlock()
+		return slices.Contains(gw.order, "observation") && slices.Contains(gw.order, "push-drill")
+	})
+	gw.mu.Lock()
+	defer gw.mu.Unlock()
+	if slices.Index(gw.order, "observation") > slices.Index(gw.order, "push-drill") {
+		t.Fatalf("the receipt went after the samples: %v", gw.order)
 	}
 }
