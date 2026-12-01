@@ -2,8 +2,8 @@
 // these components) and each area's own file (monitoring.css, access.css, vault.css, platform.css).
 export { DataTable } from './DataTable'
 export type { Column, DataTableProps } from './DataTable'
-export { Drawer, Modal, useConfirm } from './Modal'
-export type { ConfirmRequest } from './Modal'
+export { Drawer, Modal, useAsk, useConfirm } from './Modal'
+export type { AskRequest, ConfirmRequest } from './Modal'
 export { Tree } from './Tree'
 export type { TreeNode } from './Tree'
 export { Toasts, toast, copyText } from './Toasts'
