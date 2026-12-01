@@ -8,7 +8,7 @@ import { Tag } from '../../ui'
 import type { BeatStatus, Tone } from '../../ui'
 
 export type MonitorType = 'http' | 'tcp' | 'ping' | 'dns' | 'push' | 'postgres' | 'mysql' | 'mongodb' | 'redis' | 'mqtt' | 'smtp'
-  | 'registry' | 'git' | 'rdap' | 'group'
+  | 'grpc' | 'docker' | 'registry' | 'git' | 'rdap' | 'group'
 
 // The database, broker and mail server types, and their settings.
 export type ServiceType = 'postgres' | 'mysql' | 'mongodb' | 'redis' | 'mqtt' | 'smtp'
@@ -17,6 +17,9 @@ export type LoginSettings = { tls?: boolean; ignore_tls?: boolean; username?: st
 export type MongoSettings = { tls?: boolean; ignore_tls?: boolean; require_primary?: boolean }
 export type SMTPSettings = { tls?: boolean; starttls?: boolean; ignore_tls?: boolean }
 export const serviceTypes: ServiceType[] = ['postgres', 'mysql', 'mongodb', 'redis', 'mqtt', 'smtp']
+
+// A gRPC monitor asks the standard health service, over TLS unless plaintext (h2c).
+export type GRPCSettings = { service?: string; plaintext?: boolean; ignore_tls?: boolean; metadata?: Record<string, string> }
 
 // servicePorts are the ports a service monitor's probe uses when the target names none: plain, then
 // over TLS.
@@ -80,11 +83,22 @@ export type Monitor = {
   redis?: LoginSettings
   mqtt?: LoginSettings
   smtp?: SMTPSettings
+  grpc?: GRPCSettings
 }
 
-// serviceSummary says, in a few words, how a service monitor checks: over TLS, as whom, what it wants.
+// serviceSummary says, in a few words, how a service, gRPC or Docker monitor checks: over TLS, as whom,
+// what it wants.
 export function serviceSummary(t: (s: string, v?: Record<string, string | number>) => string, m: Monitor): string[] {
   const out: string[] = []
+  if (m.type === 'grpc') {
+    const g = m.grpc ?? {}
+    out.push(g.plaintext ? 'h2c' : g.ignore_tls ? t('TLS, any certificate') : 'TLS')
+    if (g.service) out.push(g.service)
+    const keys = Object.keys(g.metadata ?? {})
+    if (keys.length) out.push(t('metadata {keys}', { keys: keys.join(', ') }))
+    return out
+  }
+  if (m.type === 'docker') return [t('on each location’s own host')]
   const s = m[m.type as ServiceType] as (SQLSettings & LoginSettings & MongoSettings & SMTPSettings) | undefined
   if (!s || !serviceTypes.includes(m.type as ServiceType)) return out
   if (s.starttls) out.push('STARTTLS')
@@ -235,6 +249,8 @@ export const typeWords: Record<MonitorType, string> = {
   redis: msg('Redis'),
   mqtt: msg('MQTT'),
   smtp: msg('SMTP'),
+  grpc: msg('gRPC health'),
+  docker: msg('Docker container'),
   registry: msg('Container registry'),
   git: msg('Git repository'),
   rdap: msg('Domain expiry'),
@@ -266,11 +282,17 @@ const reasonWords: Record<string, string> = {
   config: msg('Check misconfigured'),
   certificate: msg('Certificate expiring'),
   domain: msg('Domain expiring'),
+  not_serving: msg('Not serving'),
+  not_found: msg('Container not found'),
+  not_running: msg('Container not running'),
+  unhealthy: msg('Container unhealthy'),
 }
 
-export function reasonText(t: (s: string) => string, reason?: string): string {
+// reasonText says a reason in words; a gRPC status's (grpc_unavailable) names the status.
+export function reasonText(t: (s: string, v?: Record<string, string | number>) => string, reason?: string): string {
   if (!reason) return ''
   const w = reasonWords[reason]
+  if (!w && reason.startsWith('grpc_')) return t('gRPC status {status}', { status: reason.slice(5).toUpperCase() })
   return w ? t(w) : reason
 }
 
