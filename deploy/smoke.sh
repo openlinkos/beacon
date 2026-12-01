@@ -246,28 +246,25 @@ centre_health() { curl -fsS "$status_url/healthz" >/dev/null; }
 wait_for 'Reference centre is ready with its on-call hook' 45 centre_health
 test "$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $reporter_token" "$status_url/api/v1/alerts")" = 403
 
+# The one-time setup link opens the console's setup page, which makes the owner through REST and signs them in.
 setup=$(beacon setup)
-form=$(curl -fsS -c "$work/cookies" "$setup" | sed -n 's/.*name="form" value="\([^"]*\)".*/\1/p')
-test -n "$form"
+[[ "$setup" == "$status_url/workspace/setup?code="* ]]
+curl -fsS -o /dev/null "$setup"
+setup_link="$status_url/api/v1/links/${setup##*code=}"
+curl -fsS "$setup_link" | jq -e '.kind == "setup" and .role == "owner"' >/dev/null
 password=$(openssl rand -hex 20)
-test "$(curl -fsS -b "$work/cookies" -c "$work/cookies" -o /dev/null -w '%{http_code}' \
-  --data-urlencode "form=$form" --data-urlencode "code=${setup##*code=}" --data-urlencode username=duty-person \
-  --data-urlencode 'display_name=Test Operator' --data-urlencode "password=$password" \
-  --data-urlencode "again=$password" "$status_url/console/setup")" = 303
-curl -fsS -b "$work/cookies" -D "$work/console.headers" "$status_url/console" > "$work/console.html"
-if grep -qi '^location: /workspace/' "$work/console.headers"; then
-  curl -fsS -b "$work/cookies" "$status_url/console/api/v1/session" > "$work/console-session.json"
-  jq -e '.name == "Test Operator"' "$work/console-session.json" >/dev/null
-else
-  grep -q 'Test Operator' "$work/console.html"
-fi
-# The owner's console session also works the REST API, with its CSRF secret for changes, as the console does.
-owner_csrf=$(curl -fsS -b "$work/cookies" "$status_url/api/v1/me" | jq -er '.csrf | select(length > 0)')
+owner_csrf=$(curl -fsS -c "$work/cookies" -H "Origin: $status_url" -H 'Content-Type: application/json' \
+  --data "$(jq -nc --arg password "$password" '{username: "duty-person", display_name: "Test Operator", password: $password}')" \
+  "$setup_link" | jq -er 'select(.status == "signed_in" and .user.username == "duty-person") | .csrf | select(length > 0)')
 printf '::add-mask::%s\n' "$owner_csrf"
+# The owner's console session works the REST API, with its CSRF secret for changes, as the console does.
+curl -fsS -b "$work/cookies" "$status_url/api/v1/me" |
+  jq -e --arg csrf "$owner_csrf" '.kind == "person" and .credential == "console" and .username == "duty-person" and
+    .display_name == "Test Operator" and .role == "owner" and .csrf == $csrf' >/dev/null
 owner_api() {
   local method=$1 path=$2
   shift 2
-  curl -fsS --max-time 15 -X "$method" -b "$work/cookies" -H "X-CSRF-Token: $owner_csrf" \
+  curl -fsS --max-time 15 -X "$method" -b "$work/cookies" -H "Origin: $status_url" -H "X-CSRF-Token: $owner_csrf" \
     -H 'Content-Type: application/json' "$@" "$status_url/api/v1$path"
 }
 test "$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE -b "$work/cookies" "$status_url/api/v1/config/status_pages/status")" = 403
@@ -426,8 +423,10 @@ retained_started_episode() {
 cohort_episode=$(jq -er '.alert.episode | select(length > 0)' "$work/hook.json")
 episode_started=$(curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" | jq -er '.alert.starts_at')
 retained_started_episode open
-curl -fsS -b "$work/cookies" "$status_url/console/incident-episodes?group=$alert" > "$work/started-episodes.html"
-grep -Fq "id=\"episodes-since\"" "$work/started-episodes.html"
+# The console's session finds the open episode by its start time.
+curl -fsSG -b "$work/cookies" "$status_url/api/v1/alerts" --data-urlencode state=firing --data-urlencode "since=$episode_started" |
+  jq -e --arg alert "$alert" --arg episode "$cohort_episode" --arg start "$episode_started" \
+    'any(.alerts[]; .id == $alert and .episode == $episode and .starts_at == $start)' >/dev/null
 
 retained_designated_machine() {
   local request
@@ -437,8 +436,8 @@ retained_designated_machine() {
   rpc "$request" | jq -e ".result.structuredContent.evidence | $match" >/dev/null
 }
 retained_designated_machine
-curl -fsS -b "$work/cookies" "$status_url/console/alerts/$alert" > "$work/designated-machine.html"
-grep -Fq 'Designated service machines' "$work/designated-machine.html"
+curl -fsS -b "$work/cookies" "$status_url/api/v1/alerts/$alert" |
+  jq -e '.evidence.designated_machines == [{service:"drill",name:"target"}]' >/dev/null
 run=$(rpc '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"run_command","arguments":{"machine":"target","command":"id -un"}}}')
 jq -e '.result.structuredContent | .exit_code == 0 and .stdout == "beacon\n"' <<< "$run" >/dev/null
 session=$(jq -er '.result.structuredContent.session' <<< "$run")
@@ -558,8 +557,11 @@ curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" |
   jq -e --arg note "$note_text" 'any(.timeline.events[]; .kind == "note" and .text == $note)' >/dev/null
 curl -fsS "$status_url/api/v1/sessions/$session/recording" -H "Authorization: Bearer $token" > "$work/restored-recording"
 cmp "$work/recording" "$work/restored-recording"
-curl -fsS -b "$work/restored-cookies" "$status_url/console/sessions/$session" > "$work/restored-replay.html"
-grep -Fq 'id="player"' "$work/restored-replay.html"
+# The fresh console session offers the replay and plays the same recording.
+curl -fsS -b "$work/restored-cookies" "$status_url/api/v1/sessions/$session" |
+  jq -e '.recording_available and .recording_state == "complete"' >/dev/null
+curl -fsS -b "$work/restored-cookies" "$status_url/api/v1/sessions/$session/recording" > "$work/restored-console-recording"
+cmp "$work/recording" "$work/restored-console-recording"
 smoke_page_links_restored
 printf 'Cold SQLite restore preserved account access, the incident note, SSH replay and the vault grant'"'"'s revocation after %ss\n' "$((SECONDS - start))"
 
