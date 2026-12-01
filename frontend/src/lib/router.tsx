@@ -20,16 +20,16 @@ import type { PaletteProvider } from '../ui/CommandPalette'
 
 export { Link, navigate, useLocation }
 
-export type Params = Record<string, string>
+type Params = Record<string, string>
 
-export type RouteContext = {
+type RouteContext = {
   params: Params
   query: URLSearchParams
   hash: string
   path: string // the path matched, without /workspace
 }
 
-export type RouteDef = {
+type RouteDef = {
   path: string // '/groups', '/groups/:name'; '*' at the end matches the rest ('/files/*')
   render: (ctx: RouteContext) => ReactNode
   scope?: string // 'a|b': whoever lacks all of them is told the page is not theirs
@@ -38,7 +38,7 @@ export type RouteDef = {
   public?: boolean // true: shown without signing in (implies shell: false)
 }
 
-export type Redirect = { from: string; to: string } // to may use the params of from: /members/:name -> /people/:name
+type Redirect = { from: string; to: string } // to may use the params of from: /members/:name -> /people/:name
 
 export type NavItem = {
   key: string
@@ -90,7 +90,7 @@ function compile(pattern: string): Compiled {
 }
 
 // matchPath matches path ('/groups/ops') against pattern ('/groups/:name'), giving the params decoded.
-export function matchPath(pattern: string, path: string): Params | null {
+function matchPath(pattern: string, path: string): Params | null {
   const { re, names } = compile(pattern)
   const m = re.exec(path)
   if (!m) return null
@@ -106,7 +106,7 @@ export function matchPath(pattern: string, path: string): Params | null {
 }
 
 // fillPath puts params into a pattern: fillPath('/people/:name', {name: 'a b'}) is /people/a%20b.
-export function fillPath(pattern: string, params: Params): string {
+function fillPath(pattern: string, params: Params): string {
   return pattern.replace(/:([A-Za-z0-9_]+)|\*/g, (whole, name?: string) => {
     if (whole === '*') return params['*'] ?? ''
     return encodeURIComponent(params[name!] ?? '')
@@ -152,12 +152,6 @@ export function redirectFor(areas: Area[], url: URL): string | null {
     }
   }
   return null
-}
-
-// useRoute is the current location, matched against areas.
-export function useRoute(areas: Area[]): { url: URL; match: Match | null } {
-  const url = new URL(useLocation())
-  return { url, match: resolve(areas, url) }
 }
 
 // setQuery changes the current address's query (filters, sort, page) without a new history entry

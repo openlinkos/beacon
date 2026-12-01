@@ -40,18 +40,18 @@ After a minute or two of pulling and starting, you will see:
 
 ```text
 Beacon's try environment is up (…s):
-  http://localhost:17001          the API (/api/v1), MCP (/mcp) and the console (/console)
+  http://localhost:17001          the API (/api/v1), MCP (/mcp) and the console (/workspace)
   http://localhost:18080          the demo service this environment watches
 
 Make the first account (an owner): open this one-time link within 30 minutes:
-  http://localhost:17001/console/setup?code=…
+  http://localhost:17001/workspace/setup?code=…
 ```
 
 If it goes wrong, `docker compose logs beacon` says why. [Troubleshooting](../self-hosting/troubleshooting.md) has the common cases.
 
 ## Make your account {#account}
 
-Open the link, and choose a username, a display name and a password. That account is the owner. You are now signed in to the console at `http://localhost:17001/console`, with the overview, the alerts, the machines and the sessions.
+Open the link, and choose a username, a display name and a password. That account is the owner. You are now signed in to the console at `http://localhost:17001/workspace`, with the overview, the alerts, the machines and the sessions.
 
 The link works once. If it expires, `docker compose exec beacon beacon setup` prints a new one.
 
@@ -107,7 +107,7 @@ You will see the agent work the loop Beacon exists for:
 
 ## Watch it recover, and replay what the agent did {#replay}
 
-Open the console at `http://localhost:17001/console`. You have been signed in since step 2.
+Open the console at `http://localhost:17001/workspace`. You have been signed in since step 2.
 
 - **Alerts** → the *demo-web is down* group: resolved a few moments after the repair. Its timeline shows the agent's notes.
 - **Sessions** → the sessions on `demo`: the replay shows the work, command by command, as it happened.

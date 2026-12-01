@@ -1,4 +1,4 @@
-package web
+package api
 
 import (
 	"bufio"
@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -22,36 +23,34 @@ import (
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
-func TestWorkspaceTerminalSecurityAndWebSocketSession(t *testing.T) {
+// The opcodes the terminal's test writes.
+const (
+	wsOpText   = 0x1
+	wsOpBinary = 0x2
+)
+
+// TestMachineTerminal: the browser terminal opens only for a person's console session from Beacon's own
+// pages with its CSRF secret, and then runs a recorded shell on the machine.
+func TestMachineTerminal(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("interactive shell test uses POSIX sh")
 	}
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("sh not found")
 	}
-	e := newEnv(t, i18n.EN)
+	e := testutil.New(t)
 
-	ca := keySigner(t)
-	targetHostKey := keySigner(t)
+	ca := lockSigner(t)
+	targetHostKey := lockSigner(t)
 	sshdAddr := startTestSSHD(t, ca.PublicKey(), targetHostKey)
-
-	gate, err := sshgate.New(sshgate.Deps{
-		Store:         e.st,
-		HostKey:       keySigner(t),
-		CA:            ca,
-		Dir:           t.TempDir(),
-		Keep:          time.Hour,
-		Lang:          i18n.EN,
-		LocalMachines: true,
-	})
+	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: lockSigner(t), CA: ca, Dir: t.TempDir(), Keep: time.Hour, Lang: i18n.EN, LocalMachines: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.srv.SSH = gate
-
-	if err := e.st.PutMachine(store.Machine{
+	if err := e.Store.PutMachine(store.Machine{
 		Name:    "edge-1",
 		Address: sshdAddr,
 		User:    "beacon",
@@ -59,27 +58,27 @@ func TestWorkspaceTerminalSecurityAndWebSocketSession(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	code, _, err := e.Store.CreateSetupLink()
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc, err := e.Store.Join(code, "alice", "Alice", "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessID, sess, err := e.Store.CreateAccountSession(acc, time.Hour, store.SessionInfo{})
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	code, _, err := e.st.CreateSetupLink()
-	if err != nil {
-		t.Fatal(err)
-	}
-	acc, err := e.st.Join(code, "alice", "Alice", "correct horse battery")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sessID, sess, err := e.st.CreateAccountSession(acc, time.Hour, store.SessionInfo{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
+	srv := &Server{Bridge: e.Bridge, SSH: gate, Auth: &Auth{Store: e.Store}, Log: slog.Default()}
 	mux := http.NewServeMux()
-	e.srv.Register(mux)
+	srv.Register(mux)
 	ts := httptest.NewServer(mux)
 	defer ts.Close()
 
 	// 1. Unauthenticated request is rejected with 401.
-	res, err := http.Get(ts.URL + "/console/api/v1/machines/edge-1/terminal")
+	res, err := http.Get(ts.URL + "/api/v1/machines/edge-1/terminal")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,8 +97,8 @@ func TestWorkspaceTerminalSecurityAndWebSocketSession(t *testing.T) {
 		{"wrong csrf", "bogus", ts.URL},
 		{"cross origin", sess.CSRF, "https://evil.example.com"},
 	} {
-		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/console/api/v1/machines/edge-1/terminal?csrf="+url.QueryEscape(tc.csrf), nil)
-		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: sessID})
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/machines/edge-1/terminal?csrf="+url.QueryEscape(tc.csrf), nil)
+		req.AddCookie(&http.Cookie{Name: ConsoleCookie, Value: sessID})
 		req.Header.Set("Origin", tc.origin)
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
@@ -120,10 +119,10 @@ func TestWorkspaceTerminalSecurityAndWebSocketSession(t *testing.T) {
 	defer func() { _ = conn.Close() }()
 
 	wsKey := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef"))
-	handshake := "GET /console/api/v1/machines/edge-1/terminal?csrf=" + url.QueryEscape(sess.CSRF) + "&cols=100&rows=30 HTTP/1.1\r\n" +
+	handshake := "GET /api/v1/machines/edge-1/terminal?csrf=" + url.QueryEscape(sess.CSRF) + "&cols=100&rows=30 HTTP/1.1\r\n" +
 		"Host: " + u.Host + "\r\n" +
 		"Origin: " + ts.URL + "\r\n" +
-		"Cookie: " + sessionCookie + "=" + sessID + "\r\n" +
+		"Cookie: " + ConsoleCookie + "=" + sessID + "\r\n" +
 		"Upgrade: websocket\r\n" +
 		"Connection: Upgrade\r\n" +
 		"Sec-WebSocket-Version: 13\r\n" +

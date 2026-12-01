@@ -13,9 +13,8 @@
 
   <section class="ol-panel" aria-labelledby="session-recording">
     <div class="ol-panel-header bc-sharing-header"><h2 class="ol-panel-title" id="session-recording">{{icon "history"}} {{.L.Recording}}</h2>
-      {{if or .Recording .ShareLinks}}<div class="ol-cluster">
-        {{if .Recording}}<a class="ol-btn ol-btn-ghost ol-btn-sm" href="{{.Recording}}" download="{{.ID}}.cast">{{iconSm "download"}}{{.L.Download}}</a>{{end}}
-        {{if .ShareLinks}}<a class="ol-btn ol-btn-secondary ol-btn-sm" href="{{.ShareLinks}}">{{iconSm "link"}}{{.L.ShareLinks}}</a>{{end}}
+      {{if .Recording}}<div class="ol-cluster">
+        <a class="ol-btn ol-btn-ghost ol-btn-sm" href="{{.Recording}}" download="{{.ID}}.cast">{{iconSm "download"}}{{.L.Download}}</a>
       </div>{{end}}
     </div>
     <div class="ol-panel-body ol-stack">
@@ -49,7 +48,7 @@
     <div class="ol-panel-body">
       <dl class="ol-dl ol-dl-stack">
         <dt>{{.ActorLabel}}</dt><dd>{{.Agent}}</dd>
-        <dt>{{.L.Machine}}</dt><dd>{{if .MachineHref}}<a href="{{.MachineHref}}">{{.Machine}}</a>{{else}}{{.Machine}}{{end}}</dd>
+        <dt>{{.L.Machine}}</dt><dd>{{.Machine}}</dd>
         <dt>{{.L.Via}}</dt><dd>{{.Via}}</dd>
         <dt>{{.L.Kind}}</dt><dd>{{.Kind}}</dd>
         <dt>{{.L.Started}}</dt><dd>{{.Started}}</dd>

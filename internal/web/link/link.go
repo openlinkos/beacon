@@ -85,8 +85,8 @@ func (p *Pages) Session(id string) string {
 // and the links handed out until then name those paths: Moved says which of them a link may still open.
 const Root = "/console"
 
-// SignInPath opens a local page after the recipient signs in.
-func SignInPath(next string) string { return Root + "/sign-in?next=" + url.QueryEscape(next) }
+// SignInPath opens a local page after the recipient signs in to the console.
+func SignInPath(next string) string { return "/workspace/sign-in?next=" + url.QueryEscape(next) }
 
 // AlertPath is the path of an alert group's page.
 func AlertPath(id string) string { return Root + "/alerts/" + id }

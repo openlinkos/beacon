@@ -96,7 +96,7 @@ func TestPeopleOperations(t *testing.T) {
 	}
 	// revoking the token rechecks the channel and takes the key with it
 	before := rechecks
-	if err := e.Bridge.RevokeAgentToken(ctx, bob, "ci"); err != nil {
+	if err := e.Bridge.DeleteToken(ctx, bob, "ci"); err != nil {
 		t.Fatal(err)
 	}
 	if rechecks == before {

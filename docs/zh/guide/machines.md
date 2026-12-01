@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-68b5068c
+sourceHash: sha256-2584f53f
 ---
 
 # 给 Agent 一台机器
@@ -242,7 +242,7 @@ Agent 只能到达它自己的规则和它的所有者的规则都允许的。`b
    ssh -F ~/.ssh/beacon-claude-code.conf edge-1 hostname
    ```
 
-2. **查看会话。** 打开 `/console/sessions`，或调用 `list_sessions`。会话带有回放记录，操作人应显示为 `人 / Agent`。配置了告警群时，群里也会收到回放链接，读者登录后按权限查看。
+2. **查看会话。** 打开控制台的**会话**（`/workspace/sessions`），或调用 `list_sessions`。会话带有回放记录，操作人应显示为 `人 / Agent`。配置了告警群时，群里也会收到回放链接，读者登录后按权限查看。
 
 通道拒绝时会说明原因。[Agent 连不上机器](../self-hosting/troubleshooting.md#the-agent-cannot-reach-a-machine)列出了每条消息和对应的处理办法。审计日志把拒绝记为 `ssh_refused`，带上机器和原因；同一身份、机器和原因每分钟记一次。
 

@@ -53,7 +53,7 @@ Any other client that speaks MCP over HTTP connects in one of these two ways. Wh
 
 ## Areas and prompts {#capabilities}
 
-The tools fall into six areas: `identity`, `alerts`, `monitors`, `machines`, `sessions` and `vault`. Every tool carries `_meta` fields (`domain`, `access`, `rest` and `scopes`), so a client can see whether it reads or changes, which REST route does the same and which scopes it needs, without reading prose. `whoami` says who the caller is and what it may do now; `GET /api/v1/capabilities` and the console's **MCP** and **API** pages show every tool with whether the caller may use it.
+The tools fall into six areas: `identity`, `alerts`, `monitors`, `machines`, `sessions` and `vault`. Every tool carries `_meta` fields (`domain`, `access`, `rest` and `scopes`), so a client can see whether it reads or changes, which REST route does the same and which scopes it needs, without reading prose. `whoami` says who the caller is and what it may do now, as `GET /api/v1/me` does; the console's **MCP** and **API** pages list every tool, with whether the person may use it.
 
 ### MCP prompts {#prompts}
 

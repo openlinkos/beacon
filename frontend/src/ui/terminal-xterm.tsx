@@ -233,7 +233,7 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
     const query = new URLSearchParams({ csrf, cols: String(t.cols), rows: String(t.rows) })
     if (account) query.set('account', account)
-    const ws = new WebSocket(`${proto}//${location.host}/console/api/v1/machines/${encodeURIComponent(machine)}/terminal?${query}`)
+    const ws = new WebSocket(`${proto}//${location.host}/api/v1/machines/${encodeURIComponent(machine)}/terminal?${query}`)
     ws.binaryType = 'arraybuffer'
     socket.current = ws
     let opened = false

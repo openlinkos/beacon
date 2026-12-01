@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-97339db5
+sourceHash: sha256-2ba00ff9
 ---
 
 # REST API
@@ -10,7 +10,7 @@ REST API 面向通过 HTTP 使用 Beacon 的脚本、机器人和 Agent。这一
 
 Agent 日常用到的操作也是 [MCP 工具](mcp.md)，调用的是同一个方法。管理类操作（成员、Agent、令牌、SSH 密钥、设置、分享链接、登录日志）只在这里和控制台上提供。在这里能用的凭据，在 MCP 上也能用；SSH 通道则凭密钥让同一个 Agent 登录。控制台也调用这套 API，用的是成员的登录会话。
 
-列有每个字段的正式约定是 OpenAPI 文档：仓库里的 `internal/api/openapi.yaml`，或者运行中的 Beacon 上的 `GET /api/v1/openapi.yaml`。任何凭据都可以调用 `GET /api/v1/capabilities`，按领域（identity、alerts、monitors、machines、sessions、vault）查看 MCP 工具、每个工具对应的 REST 接口，以及调用者现在能否使用。
+列有每个字段的正式约定是 OpenAPI 文档：仓库里的 `internal/api/openapi.yaml`，或者运行中的 Beacon 上的 `GET /api/v1/openapi.yaml`。任何凭据都可以调用 `GET /api/v1/me`，查看自己是谁、现在能做什么；控制台的 **MCP** 和 **API** 页面按领域（identity、alerts、monitors、machines、sessions、vault）列出 MCP 工具，以及每个工具对应的 REST 接口。
 
 ## 获取凭据 {#getting-a-credential}
 
@@ -88,7 +88,6 @@ Agent 要用一个作用域，得它的预设或自定义清单给了它，它�
 | `POST /api/v1/alerts/{id}/ack` | `alerts:write` | 认领一个正在触发的告警组，可以带 `note`：升级到手机暂停 `ack_ttl` 这么久（默认 4 小时） |
 | `POST /api/v1/alerts/{id}/silence` | `alerts:write` | 静默一个正在触发的告警组：`duration`（最长 24 小时）和必填的 `comment`。同时认领它。Agent 或令牌的静默会被记录，但仍会通知人 |
 | `GET /api/v1/silences` | `status:read` | 生效中和待生效的静默，最先结束的在前 |
-| `POST /api/v1/silences` | `alerts:write` | 同样的静默，在请求体里用 `alert` 指明告警组，供旧客户端使用 |
 | `DELETE /api/v1/silences/{id}` | `alerts:write` | 立即结束一个静默；它覆盖的告警重新开始通知 |
 | `GET /api/v1/audit` | `status:read` | 写操作，新的在前，带操作者、途径和匹配总数：`actor`、`action`、`target`（被操作的对象）、`from` 和 `to`（RFC 3339）、`limit`（默认 100，最多 1000）和 `offset` |
 
@@ -100,7 +99,7 @@ Agent 要用一个作用域，得它的预设或自定义清单给了它，它�
 | `GET /api/v1/agent-hooks/{name}/first-drill` | `alerts:report` | 检查分配给该回报方的钩子。根据已加载的配置返回 `signed_webhook`、`matches_drill`、`drill_only` 和 `critical_chat`。不会发出投递 |
 | `PUT /api/v1/alerts/{id}/agent-runs/{delivery}` | `alerts:report` | 为这次钩子投递记录程序的状态和退出码。重复提交相同的报告时保留最初的时间。告警组再次触发后提交的报告，可以更新原故障里保留的那次投递，审计目标是该结果的 ID |
 | `GET /api/v1/changes` | `status:read` | 变更事件，新的在前，可按 `service`、`machine`、`source` 和 `since`（`2h`、`7d` 或一个时间；默认最近一天）筛选，`limit` 最多 1000。`untrusted` 列出哪些字段是发送方写的文字 |
-| `POST /api/v1/probe-now` | `alerts:write` | 让检测某个目标的每个检测点立即重测，并拿到每个检测点的结果：`alert_id`、`target`（可选 `module`）或 `service`（监控的 id）；`wait` 秒，默认 45，最多 90 |
+| `POST /api/v1/probe-now` | `alerts:write` | 让检测某个目标的每个检测点立即重测，并拿到每个检测点的结果：`alert_id`、`target`（可选 `module`）或 `service`（监控的 id；推送、分组或暂停的监控返回 `monitor.not_probed`）；`wait` 秒，默认 45，最多 90 |
 
 验证某次故障时，把 `alert_id` 和 `expected_episode` 一起传。`expected_episode` 取告警或签名唤醒里你要验证的那次故障的 `episode`。如果在检测记录下来之前已有另一次故障取代了它，Beacon 返回 `409 incident.changed`。先重新读取告警，再决定是否再测一次。不传这个字段，就按告警组 ID 选当前这次故障。按 `target` 或 `service` 的检测与故障时间线无关。绑定告警的检测使用与每个告警成员已知标签（包括故障域）相匹配的当前目标。某个成员没有匹配的在用目标时返回 `probe.no_targets`。
 
@@ -130,7 +129,6 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `POST /api/v1/monitors/{id}/pause` | `config:write` | 暂停：检测点不再检测它，它的告警随之恢复 |
 | `POST /api/v1/monitors/{id}/resume` | `config:write` | 恢复一个暂停的监控 |
 | `POST /api/v1/monitors/{id}/clone` | `config:write` | 添加一个暂停状态的副本，可选新的 `id` 和 `name` |
-| `POST /api/v1/monitors/{id}/probe` | `alerts:write` | 让检测它的每个检测点立即重测，同 `POST /api/v1/probe-now`；推送、分组或暂停的监控返回 `monitor.not_probed` |
 | `POST /api/v1/monitors/{id}/push-token` | `config:write` | 为推送监控重新签发令牌，只显示一次；旧令牌随即失效。`push_path` 说明任务往哪里上报 |
 | `GET /api/v1/tags` | `status:read` 或 `config:write` | 标签，带颜色和带这个标签的监控数 |
 | `PUT /api/v1/tags/{name}` | `config:write` | 设置标签的 `color`（`#rrggbb`），或用新的 `name` 在所有监控上改名 |
@@ -191,9 +189,9 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `GET /api/v1/machines/{name}/access` | `status:read` 或 `machines:ssh`，并且是人或有 `machines:write` | 谁能到达这台机器：每个人、Agent 和令牌，以哪些账号、能做什么、经由哪些规则 |
 | `POST /api/v1/machines/{name}/run` | `machines:ssh` | 以机器的某个账号（`account`；不填则用规则允许的默认账号），在 `sh` 里、不分配终端执行一条命令（`command`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600）：返回退出码、stdout 和 stderr。需要 `exec`；命令规则可能拒绝它（`command.blocked`）或标记为高危 |
 | `POST /api/v1/machines/{name}/search` | `machines:ssh` | 在指定的物理项目目录按字面、区分大小写搜索文本。返回路径、行号、摘录、完整性和会话 ID。需要 `download` |
-| `GET /api/v1/machines/{name}/file` | `machines:ssh` | 文本文件的若干行，带行号（`path`、`offset`、`limit`：默认 2000 行）。需要 `download` |
-| `PUT /api/v1/machines/{name}/file` | `machines:ssh` | 写入整个文件，最多 1 MiB，需要时创建目录。需要 `upload` |
-| `PATCH /api/v1/machines/{name}/file` | `machines:ssh` | 替换一段完全一致的文本，一处或全部（`old_string`、`new_string`、`replace_all`）；读取之后文件变过则拒绝。需要 `download` 和 `upload` |
+| `GET /api/v1/machines/{name}/files/text` | `machines:ssh` | 文本文件的若干行，带行号（`path`、`offset`、`limit`：默认 2000 行）。需要 `download` |
+| `PUT /api/v1/machines/{name}/files/text` | `machines:ssh` | 写入整个文件，最多 1 MiB，需要时创建目录。需要 `upload` |
+| `PATCH /api/v1/machines/{name}/files/text` | `machines:ssh` | 替换一段完全一致的文本，一处或全部（`old_string`、`new_string`、`replace_all`）；读取之后文件变过则拒绝。需要 `download` 和 `upload` |
 | `GET /api/v1/machines/{name}/files` | `machines:ssh` | 文件管理：经 SFTP 列出一个目录（`path`，默认为账号的主目录；`account`），目录在前。需要 `upload` 或 `download` |
 | `POST /api/v1/machines/{name}/files` | `machines:ssh` | 创建目录、重命名或删除（`op`：`mkdir`、`rename`、`remove`；`path`、`to`、`account`）。需要 `upload`；记为文件传输 |
 | `GET /api/v1/machines/{name}/files/content` | `machines:ssh` | 下载文件（`path`、`account`），流式传输。需要 `download`；记为文件传输 |
@@ -222,6 +220,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `GET /api/v1/sessions/{id}/transfers` | `sessions:read` 或 `machines:ssh` | 会话的文件传输 |
 | `POST /api/v1/sessions/{id}/terminate` | `machines:write` 或 `machines:ssh` | 立即结束一个进行中的会话，需给出 `reason`：可由有 `machines:write` 且能看到它的人，或会话自己的主体结束。会话记录、审计日志和聊天会写明是谁、为什么 |
 | `GET /api/v1/sessions/{id}/live` | `sessions:read` 或 `machines:ssh` | 通过 WebSocket（同源）实时观看会话：先是 `header` 消息和已有输出，然后是每个事件（`o` 输出、`r` 调整大小、`m` 命令、`x` 退出）和 `end`。键入的内容不发送 |
+| `GET /api/v1/machines/{name}/terminal` | 成员的控制台会话，且有 `machines:ssh` | 浏览器终端：通过 WebSocket 打开一个录制的交互式 shell，只能从 Beacon 自己的页面发起，查询参数带会话的 CSRF 密钥 `csrf`，以及 `account`、`cols` 和 `rows`。键入的字节和输出都是二进制消息；`ready`、`exit` 和 `error`（带稳定的 `code` 和成员语言的 `message`）是 JSON。Agent 用 SSH 或 `run_command` |
 | `GET /api/v1/commands` | `sessions:read` 或 `machines:ssh` | 跨会话的命令记录，新的在前：时间、谁、机器、账号、命令、退出码、风险（`high`、`blocked`）。可按 `person`（含其 Agent）、`actor`、`machine`、`kind`、`risk`、`q`、`from`、`to` 筛选；`limit` 和 `offset`，带 `total` |
 | `GET /api/v1/file-transfers` | `sessions:read` 或 `machines:ssh` | 传到机器上和从机器上取下的文件：SFTP 逐个操作、scp 和 rsync 的拷贝、文件工具，带方向、路径、大小和结果（`ok`、`failed`、`denied`）。筛选同命令记录，另有 `operation` 和 `result` |
 | `GET /api/v1/jobs` | `sessions:read` 或 `machines:ssh` | 作业，新的在前：调用者自己的，以及能看到其机器会话的作业 |
@@ -288,7 +287,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `GET /api/v1/settings` | `config:write` 或 `accounts:write` | 读取当前设置版本 `version`、`settings` 对象、已配置密钥布尔摘要 `configured_secrets` 和 `ssh_identity` 公钥（从不返回密钥明文） |
 | `PUT /api/v1/settings` | `accounts:write` 和 `config:write` | 基于 `if_version` 原子校验、加密保存并热重载 `settings` 与 `secrets`（版本冲突返回 `settings.conflict`，校验失败返回 `settings.invalid`） |
 | `POST /api/v1/settings/rules-token` | `accounts:write` | 生成、保存并热重载新的规则引擎 bearer 令牌，在响应中返回一次 `{"rules_token": "…"}` |
-| `GET /api/v1/settings/{section}` | `config:write` 或 `accounts:write` | 控制台设置页上的一个分区：`general`（公开地址、代理、语言、时区、品牌、链接、分享链接有效期、OAuth）、`security`（是否要求两步验证、会话有效期、最近登录窗口）、`alerting`（路由、升级、认领、飞书应用、Pushover、Bark、healthchecks.io、Agent 的钩子、变更事件，以及旧的通知 Webhook 和 Slack 设置）、`ssh` 或 `storage`；其中的密钥只显示是否已设置（其他名字返回 `settings.no_section`） |
+| `GET /api/v1/settings/{section}` | `config:write` 或 `accounts:write` | 控制台设置页上的一个分区：`general`（公开地址、代理、语言、时区、品牌、链接、分享链接有效期、OAuth）、`security`（是否要求两步验证、会话有效期、最近登录窗口）、`alerting`（路由、升级、认领、飞书应用、Pushover、Bark、healthchecks.io、Agent 的钩子、变更事件，以及旧的通知 Webhook 和 Slack 设置）、`ssh`、`storage` 或 `vault`（API 凭据可发往的主机、泄露密码检查）；其中的密钥只显示是否已设置（其他名字返回 `settings.no_section`） |
 | `PATCH /api/v1/settings/{section}` | `accounts:write` 和 `config:write` | 修改一个分区：`settings` 是该分区各键的 JSON merge patch，`secrets` 设置该分区的密钥，`if_version` 防止覆盖期间别人的修改（其他分区的键返回 `settings.not_in_section`） |
 
 ## 状态页与维护 {#status-pages-and-maintenance}
@@ -313,6 +312,8 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/sign-in` | 任何人 | 第一步：`username`、`password` 和 `next`（本站路径；`/oauth/authorize…` 表示为 MCP 客户端授权而登录）。回答已完成的登录（`status: signed_in`、`user`、`csrf`、`expires`、`session`）或第二步（`auth.bad_credentials`、`auth.disabled`、`auth.too_many_failures`） |
 | `POST /api/v1/sign-in/two-factor` | 任何人 | 第二步：`challenge` 和 `code`。每个验证码只能用一次；输错返回 `auth.bad_code`，错满五次或过了五分钟，这次登录就结束（`auth.challenge_expired`） |
 | `POST /api/v1/sign-out` | 本会话 | 结束这个会话 |
+| `GET /api/v1/links/{code}` | 任何人 | 一次性链接是做什么的（不含其代码）：初始化链接（`beacon setup`）、邀请（`role`、`note`、`invited_by`）或重设密码（`user`，以及新密码不会让其失效的、此人 Agent 的 `tokens`）。不能用的链接返回 `link.not_found`（并计为一次失败尝试）、`link.expired`、`link.withdrawn`，Beacon 已有账号时初始化链接返回 `setup.done` |
+| `POST /api/v1/links/{code}` | 任何人 | 使用链接：初始化或加入时给 `username`、`display_name` 和 `password`，重设时给 `password` 和 `revoke_tokens`。回答已完成的登录；账号开启了两步验证或所有者要求两步验证时回答 `status: sign_in`（`user.bad_username`、`user.reserved`、`user.exists`、`password.weak`） |
 | `POST /api/v1/sign-in/confirm` | 本会话 | 再输入一次 `password`，开启两步验证时再加 `code`：此后在最近登录窗口内（`security.recent_sign_in`，默认 10 分钟），这个会话可以做敏感操作。窗口之外，敏感操作回答 `auth.recent_sign_in` |
 | `PATCH /api/v1/me` | 本会话 | 修改你的 `display_name` |
 | `PUT /api/v1/me/password` | 本会话 | 修改你的密码（`current_password`、`new_password`）；你的其他会话和你的 Agent 的 OAuth 登录随之结束（`auth.bad_password`、`password.weak`） |
@@ -435,13 +436,12 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 
 | 接口 | 作用域 | 做什么 |
 | --- | --- | --- |
-| `GET /api/v1/capabilities` | 不限 | 按领域列出 MCP 工具，每个工具附对应的 REST 接口和调用者现在能否使用，以及调用者的 scope、机器访问和提示词 |
-| `GET /api/v1/token` | 不限 | 调用者：是谁（`actor`、`user`、`agent`、`preset`），用的什么凭据（`token`，或带 `client` 的 `oauth`），现在能做什么、机器访问（`machine_access`：`all`、`named` 或 `none`，附 `machines`、`machine_until` 和 `machine_summary`；`machine_scope` 以 `all`、`listed` 或 `none` 说同一件事）、SSH 密钥指纹、到期时间、有效期长度、上次续期、能否续期以及何时可以续期；从不返回密钥本身。为已发布的值班程序保留；由 `GET /api/v1/me` 取代 |
+| `GET /api/v1/token` | 不限 | 调用者：是谁（`actor`、`user`、`agent`、`preset`），用的什么凭据（`token`，或带 `client` 的 `oauth`），现在能做什么、机器访问（`machine_access`：`all`、`named` 或 `none`，附 `machines`、`machine_until` 和 `machine_summary`；`machine_scope` 以 `all`、`listed` 或 `none` 说同一件事）、SSH 密钥指纹、到期时间、有效期长度、上次续期、能否续期以及何时可以续期；从不返回密钥本身。已弃用：为早先版本的值班程序保留；`GET /api/v1/me` 给出同样的信息，`beacon-oncall check` 现在读它 |
 | `GET /api/v1/tokens` | 不限 | 调用者能看到的令牌：owner 看到全部；成员看到自己的 Agent 的；Agent 看到自己的；独立令牌看到它自己。每个附 `kind`（`agent`、`machine`、`standalone`）、scope、机器访问、到期时间、是否调用者自己的（`current`），以及调用者能否删除它（`revocable`）；从不返回密钥 |
 | `POST /api/v1/tokens/{name}/renew` | 令牌本身 | 一个新的密钥，只显示一次，有效期从现在起重新算；旧密钥还能用十分钟。必须用路径里点名的那个令牌发送（否则返回 `token.not_yours`）。每 24 小时最多一次；登记的机器的令牌不能续期，OAuth 访问令牌也不能，它由客户端刷新 |
 | `POST /api/v1/tokens/{name}/claim` | `accounts:write` | 把一个旧式令牌变成某个 Agent 的令牌（`owner`、`agent`、`preset`），绝不扩大它能做的事 |
 | `DELETE /api/v1/tokens/{name}` | Agent 的令牌：这个 Agent、它的所有者或 owner；其他：`machines:write` | 删除一个令牌。Agent 的令牌由这个 Agent、它的所有者或 owner 删除，和在 Agent 页面上一样。独立令牌只有能上机器（`machines:ssh`）时才能在这里删除，调用者需要 `machines:write`、能访问全部机器，并持有它全部的 scope 和机器（[删除令牌](permissions.md#deleting-tokens)）。它在机器上打开着的会话立即关闭，Agent 保留它的其他凭据。检测点、主机、心跳、规则引擎、变更发送方和指标读取方的令牌只能在中心上吊销。调用者无权删除的令牌，和不存在的令牌得到同样的回答（`token.not_found`） |
-| `GET /api/v1/me` | 不限，或控制台会话 | 调用方：`kind`（`person`、`agent` 或 `token`）、`username`、`display_name`、`role`、`scopes`、机器访问范围、成员所在的 `groups`、`language`、启用了哪些 `features`、`version`、指向文档、本 API 描述和 MCP 端点的 `links`；用控制台会话调用时还有 `csrf` 密钥和会话到期时间 |
+| `GET /api/v1/me` | 不限，或控制台会话 | 调用方：`kind`（`person`、`agent` 或 `token`）、`username`、`display_name`、`role`、`scopes`、机器访问范围、成员所在的 `groups`、`language`、启用了哪些 `features`、`version`、指向文档、本 API 描述、MCP 端点和公开站点（`home`）的 `links`；用控制台会话调用时还有 `csrf` 密钥和会话到期时间 |
 | `PUT /api/v1/me/preferences` | 成员本人，或控制台会话 | 把成员的控制台语言 `language`（`en` 或 `zh`）保存在账号和浏览器里；Agent 和令牌没有偏好（`auth.person_required`） |
 | `GET /api/v1/i18n` | 无 | 控制台查找文字用的词表，语言按 `?lang=`，否则按浏览器的控制台语言：`language`、以英文为键的 `entries`，以及各自用本语言命名的 `languages` |
 | `GET /api/v1/openapi.yaml` | 不需要 | OpenAPI 文档 |
@@ -585,7 +585,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `settings.unavailable` | 503 | 当前实例无法读写系统设置 |
 | `settings.invalid` | 422 | 系统设置或密钥未通过校验；没有写入任何修改 |
 | `settings.conflict` | 409 | 系统设置在 `if_version` 之后已有改动；重新调用 `GET /api/v1/settings` 后重试 |
-| `settings.no_section` | 404 | 没有这个名字的设置分区；分区有 `general`、`security`、`alerting`、`ssh` 和 `storage` |
+| `settings.no_section` | 404 | 没有这个名字的设置分区；分区有 `general`、`security`、`alerting`、`ssh`、`storage` 和 `vault` |
 | `settings.not_in_section` | 400 | 属于另一个分区的键或密钥 |
 | `enroll.exists` | 409 | 同类型与名称的网关节点已注册；传入 `rotate: true` 可轮换其令牌 |
 | `status.not_found` | 404 | 没有这个名字的状态页 |
@@ -600,7 +600,14 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `grant.not_found` | 404 | 这个 Agent 没有这样的 OAuth 登录 |
 | `user.not_found` | 404 | 没有这个名字的成员 |
 | `user.last_owner` | 409 | 这样改会让 Beacon 没有启用的所有者；先让另一个人成为所有者 |
-| `link.not_found` | 404 | 没有这个 ID 的待用邀请或重设链接 |
+| `link.not_found` | 404 | 没有这个 ID 的待用邀请或重设链接；一次性链接已被用过，或不对 |
+| `link.expired` | 410 | 一次性链接已过期；请索取新链接（初始化链接用 `beacon setup`） |
+| `link.withdrawn` | 410 | 生成链接的人已不能再生成这样的链接，链接随之失效 |
+| `link.failed` | 500 | Beacon 这边使用链接失败；请重试 |
+| `setup.done` | 409 | Beacon 已有账号：请登录，或请所有者发邀请 |
+| `user.bad_username` | 400 | 用户名不是 2 到 32 个小写字母、数字、点、短横线和下划线，或不以字母或数字开头 |
+| `user.reserved` | 400 | 这个用户名是保留的 |
+| `user.exists` | 409 | 已有人用这个用户名 |
 | `group.not_found` | 404 | 没有这个名称的用户组 |
 | `group.exists` | 409 | 已有这个名称的用户组 |
 | `group.member_unknown` | 400 | 某个成员的用户名不对应任何有账号的人 |

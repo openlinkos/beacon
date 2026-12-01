@@ -6,7 +6,7 @@ With the API, they read alerts and their evidence, leave notes, have the probes 
 
 The operations agents work with are also [MCP tools](mcp.md) that call the same methods. Administration (people, agents, tokens, SSH keys, settings, share links, the sign-in log) is here and on the console only. A credential that works here works for MCP too, and the SSH channel signs the same agent in by its key. The console calls this API too, with a person's session.
 
-The contract, with every field, is the OpenAPI document: `internal/api/openapi.yaml` in the repository, or `GET /api/v1/openapi.yaml` on a running Beacon. `GET /api/v1/capabilities` shows any credential the MCP tools by area (identity, alerts, monitors, machines, sessions, vault), with the REST route each matches and whether the caller may use it now.
+The contract, with every field, is the OpenAPI document: `internal/api/openapi.yaml` in the repository, or `GET /api/v1/openapi.yaml` on a running Beacon. `GET /api/v1/me` says who any credential is and what it may do now; the console's **MCP** and **API** pages list the MCP tools by area (identity, alerts, monitors, machines, sessions, vault), each with the REST route that does the same.
 
 ## Getting a credential
 
@@ -84,7 +84,6 @@ An agent may use a scope when its preset or its custom list gives it, and its ow
 | `POST /api/v1/alerts/{id}/ack` | `alerts:write` | Acknowledge a firing group, with an optional `note`: escalation to phones stops for `ack_ttl` (4 hours by default) |
 | `POST /api/v1/alerts/{id}/silence` | `alerts:write` | Silence a firing group: `duration` (at most 24 hours) and a required `comment`. Also acknowledges it. An agent's or a token's silence is recorded but people are still notified |
 | `GET /api/v1/silences` | `status:read` | Silences active or pending, ending soonest first |
-| `POST /api/v1/silences` | `alerts:write` | The same silence by `alert` id in the body, for older clients |
 | `DELETE /api/v1/silences/{id}` | `alerts:write` | End a silence now; the alerts it covered notify again |
 | `GET /api/v1/audit` | `status:read` | The writes, newest first, with who made them and through what, and how many match: `actor`, `action`, `target` (the object touched), `from` and `to` (RFC 3339), `limit` (100 by default, at most 1000) and `offset` |
 
@@ -96,7 +95,7 @@ An agent may use a scope when its preset or its custom list gives it, and its ow
 | `GET /api/v1/agent-hooks/{name}/first-drill` | `alerts:report` | Check a hook assigned to this reporter. Returns `signed_webhook`, `matches_drill`, `drill_only` and `critical_chat` from loaded configuration. Sends no delivery |
 | `PUT /api/v1/alerts/{id}/agent-runs/{delivery}` | `alerts:report` | Record a programme's status and exit code for this hook delivery. Repeating an identical report keeps its original time. A report after the group fires again can update the retained delivery in its original incident, with that outcome's ID as the audit target |
 | `GET /api/v1/changes` | `status:read` | Change events, newest first, by `service`, `machine`, `source` and `since` (`2h`, `7d` or a time; the last day by default), `limit` at most 1000. `untrusted` lists the fields that hold the senders' text |
-| `POST /api/v1/probe-now` | `alerts:write` | Have every location that checks a target check it again now, and get each location's answer: `alert_id`, `target` (with an optional `module`) or `service` (a monitor's id); `wait` seconds, 45 by default, at most 90 |
+| `POST /api/v1/probe-now` | `alerts:write` | Have every location that checks a target check it again now, and get each location's answer: `alert_id`, `target` (with an optional `module`) or `service` (a monitor's id; `monitor.not_probed` for a push, group or paused monitor); `wait` seconds, 45 by default, at most 90 |
 
 For incident verification, pair `alert_id` with `expected_episode`. Copy the `episode` from the alert, or from the signed wake, for the incident you are verifying. If another episode replaces it before the check is recorded, Beacon returns `409 incident.changed`. Read the alert again before deciding whether to run another check. Omit the field to continue selecting the current episode by group ID. A check by `target` or `service` is independent of the incident timeline. An alert-bound check uses the current targets matching each alert member’s known labels, including its failure domain. A member with no matching active targets returns `probe.no_targets`.
 
@@ -126,7 +125,6 @@ What Beacon checks, as monitors ([Monitor a service](../guide/monitoring.md)). R
 | `POST /api/v1/monitors/{id}/pause` | `config:write` | Pause it: the probes stop checking it and its alerts resolve |
 | `POST /api/v1/monitors/{id}/resume` | `config:write` | Resume a paused monitor |
 | `POST /api/v1/monitors/{id}/clone` | `config:write` | Add a paused copy, with an optional new `id` and `name` |
-| `POST /api/v1/monitors/{id}/probe` | `alerts:write` | Have every location that checks it check it again now, as `POST /api/v1/probe-now`; `monitor.not_probed` for a push, group or paused monitor |
 | `POST /api/v1/monitors/{id}/push-token` | `config:write` | Issue a push monitor's token anew, shown once; the old one stops working. `push_path` says where its job reports |
 | `GET /api/v1/tags` | `status:read` or `config:write` | Tags, with their colours and how many monitors carry each |
 | `PUT /api/v1/tags/{name}` | `config:write` | Set a tag's `color` (`#rrggbb`), or rename it on every monitor with a new `name` |
@@ -187,9 +185,9 @@ What a credential may do on a machine is what the access rules give it ([Access 
 | `GET /api/v1/machines/{name}/access` | `status:read` or `machines:ssh`, and a person or `machines:write` | Who reaches the machine: each person, agent and token, as which accounts, to do what, through which rules |
 | `POST /api/v1/machines/{name}/run` | `machines:ssh` | Run a command in `sh`, as one of the machine's accounts (`account`; the default one the rules allow), without a terminal (`command`, `cwd`, `stdin`, `timeout` in seconds, 120 by default, at most 600): exit code, stdout and stderr. Takes `exec`; a command rule may refuse it (`command.blocked`) or flag it high risk |
 | `POST /api/v1/machines/{name}/search` | `machines:ssh` | Search one physical project directory for literal, case-sensitive text. Returns paths, line numbers, excerpts, completeness and the session ID. Takes `download` |
-| `GET /api/v1/machines/{name}/file` | `machines:ssh` | Lines of a text file, numbered (`path`, `offset`, `limit`: 2000 lines by default). Takes `download` |
-| `PUT /api/v1/machines/{name}/file` | `machines:ssh` | Write a whole file, at most 1 MiB, making its directory if needed. Takes `upload` |
-| `PATCH /api/v1/machines/{name}/file` | `machines:ssh` | Replace an exact string, once or everywhere (`old_string`, `new_string`, `replace_all`); refused if the file changed since it was read. Takes `download` and `upload` |
+| `GET /api/v1/machines/{name}/files/text` | `machines:ssh` | Lines of a text file, numbered (`path`, `offset`, `limit`: 2000 lines by default). Takes `download` |
+| `PUT /api/v1/machines/{name}/files/text` | `machines:ssh` | Write a whole file, at most 1 MiB, making its directory if needed. Takes `upload` |
+| `PATCH /api/v1/machines/{name}/files/text` | `machines:ssh` | Replace an exact string, once or everywhere (`old_string`, `new_string`, `replace_all`); refused if the file changed since it was read. Takes `download` and `upload` |
 | `GET /api/v1/machines/{name}/files` | `machines:ssh` | The file manager: a directory (`path`, the account's home by default; `account`) over SFTP, directories first. Takes `upload` or `download` |
 | `POST /api/v1/machines/{name}/files` | `machines:ssh` | Make a directory, rename or remove (`op`: `mkdir`, `rename`, `remove`; `path`, `to`, `account`). Takes `upload`; recorded as a file transfer |
 | `GET /api/v1/machines/{name}/files/content` | `machines:ssh` | Download a file (`path`, `account`), streamed. Takes `download`; recorded as a file transfer |
@@ -218,6 +216,7 @@ What a credential may do on a machine is what the access rules give it ([Access 
 | `GET /api/v1/sessions/{id}/transfers` | `sessions:read` or `machines:ssh` | The session's file transfers |
 | `POST /api/v1/sessions/{id}/terminate` | `machines:write` or `machines:ssh` | End a live session now, with a `reason`: a person with `machines:write` who may see it, or the session's own principal. Its record, the audit log and the chat say who and why |
 | `GET /api/v1/sessions/{id}/live` | `sessions:read` or `machines:ssh` | Watch a live session over a WebSocket (same origin): a `header` message, the output so far, then each event (`o` output, `r` resize, `m` a command, `x` exit) and `end`. What is typed is not sent |
+| `GET /api/v1/machines/{name}/terminal` | a person's console session with `machines:ssh` | The browser terminal: a recorded interactive shell over a WebSocket, from Beacon's own pages, with the session's CSRF secret as `csrf` and the `account`, `cols` and `rows` in the query. Typed bytes go up and output comes down as binary messages; `ready`, `exit` and `error` (with a stable `code` and a `message` in the person's language) as JSON. Agents use SSH or `run_command` |
 | `GET /api/v1/commands` | `sessions:read` or `machines:ssh` | Command records across sessions, newest first: time, who, machine, account, command, exit status, risk (`high`, `blocked`). Filters `person` (with their agents), `actor`, `machine`, `kind`, `risk`, `q`, `from`, `to`; `limit` and `offset`, with `total` |
 | `GET /api/v1/file-transfers` | `sessions:read` or `machines:ssh` | Files moved to and from machines: SFTP operation by operation, scp and rsync copies and the file tools, with direction, path, size and result (`ok`, `failed`, `denied`). Filters as for commands, with `operation` and `result` |
 | `GET /api/v1/jobs` | `sessions:read` or `machines:ssh` | Jobs, newest first: the caller's own and those whose machines' sessions it may see |
@@ -284,7 +283,7 @@ Runtime operational settings, notification channels, escalation policies, Agent 
 | `GET /api/v1/settings` | `config:write` or `accounts:write` | Current settings `version`, `settings` object, boolean `configured_secrets` summary and `ssh_identity` public keys (never secret values) |
 | `PUT /api/v1/settings` | `accounts:write` and `config:write` | Atomically validate, encrypt, store and hot-reload updated `settings` and/or `secrets` against `if_version` (`settings.conflict` on version mismatch, `settings.invalid` on validation error) |
 | `POST /api/v1/settings/rules-token` | `accounts:write` | Generate, store and hot-reload a new bearer token for the rule engine, returning `{"rules_token": "…"}` once |
-| `GET /api/v1/settings/{section}` | `config:write` or `accounts:write` | One section as the console's Settings page shows it: `general` (public URL, proxies, language, time zone, branding, links, share-link lifetime, OAuth), `security` (two-factor sign-in required, session lifetime, recent sign-in), `alerting` (routing, escalation, acknowledgement, the Feishu app, Pushover, Bark, healthchecks.io, agents' hooks, change events, and the older notification webhook and Slack settings), `ssh` or `storage`; its secrets only as set or not (`settings.no_section` for another name) |
+| `GET /api/v1/settings/{section}` | `config:write` or `accounts:write` | One section as the console's Settings page shows it: `general` (public URL, proxies, language, time zone, branding, links, share-link lifetime, OAuth), `security` (two-factor sign-in required, session lifetime, recent sign-in), `alerting` (routing, escalation, acknowledgement, the Feishu app, Pushover, Bark, healthchecks.io, agents' hooks, change events, and the older notification webhook and Slack settings), `ssh`, `storage` or `vault` (the hosts API credentials may be sent to, the exposed-password check); its secrets only as set or not (`settings.no_section` for another name) |
 | `PATCH /api/v1/settings/{section}` | `accounts:write` and `config:write` | Change one section: `settings` is a JSON merge patch of the section's keys, `secrets` sets its secrets, `if_version` guards against a change made meanwhile (`settings.not_in_section` for a key of another section) |
 
 ## Status pages and maintenance
@@ -309,6 +308,8 @@ With two-factor sign-in on the account, the first step answers `{"status": "two_
 | `POST /api/v1/sign-in` | anyone | The first step: `username`, `password`, and `next` (a path on this site; `/oauth/authorize…` marks a sign-in for an MCP client's consent). Answers the finished sign-in (`status: signed_in`, the `user`, `csrf`, `expires`, the `session`) or the second step (`auth.bad_credentials`, `auth.disabled`, `auth.too_many_failures`) |
 | `POST /api/v1/sign-in/two-factor` | anyone | The second step: `challenge` and `code`. A code works once; a wrong one is `auth.bad_code`, and after five, or five minutes, the challenge ends (`auth.challenge_expired`) |
 | `POST /api/v1/sign-out` | the session | End this session |
+| `GET /api/v1/links/{code}` | anyone | What a one-time link is for, without its code: a setup link (`beacon setup`), an invitation (its `role`, `note`, `invited_by`) or a password reset (the `user`, and the `tokens` of their agents a new password leaves working). One that does not work is `link.not_found` (and counts as a failed attempt), `link.expired`, `link.withdrawn` or, once Beacon has an account, `setup.done` |
+| `POST /api/v1/links/{code}` | anyone | Use it: `username`, `display_name` and `password` to set up or join, `password` and `revoke_tokens` to reset. Answers the finished sign-in, or `status: sign_in` when the account has two-factor sign-in or the owner requires it (`user.bad_username`, `user.reserved`, `user.exists`, `password.weak`) |
 | `POST /api/v1/sign-in/confirm` | the session | Enter the `password` again, with a `code` under two-factor sign-in: sensitive actions then work in this session for the recent sign-in window (`security.recent_sign_in`, 10 minutes by default). Before it they answer `auth.recent_sign_in` |
 | `PATCH /api/v1/me` | the session | Change your `display_name` |
 | `PUT /api/v1/me/password` | the session | Change your password (`current_password`, `new_password`); your other sessions end, and your agents' OAuth sign-ins (`auth.bad_password`, `password.weak`) |
@@ -431,13 +432,12 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 
 | Route | Scope | What |
 | --- | --- | --- |
-| `GET /api/v1/capabilities` | any | The MCP tools by area, each with its REST route and whether the caller may use it now, the caller's scopes and machine access, and the prompts |
-| `GET /api/v1/token` | any | The caller: who it is (`actor`, `user`, `agent`, `preset`), its credential (`token`, or `oauth` with the `client`), what it may do now, its machine access (`machine_access`: `all`, `named` or `none`, with `machines`, `machine_until` and `machine_summary`; `machine_scope` says the same as `all`, `listed` or `none`), SSH key fingerprints, expiry, lifetime, the last renewal, whether and when it may renew; never the secret. Kept for the released on-call harness; `GET /api/v1/me` replaces it |
+| `GET /api/v1/token` | any | The caller: who it is (`actor`, `user`, `agent`, `preset`), its credential (`token`, or `oauth` with the `client`), what it may do now, its machine access (`machine_access`: `all`, `named` or `none`, with `machines`, `machine_until` and `machine_summary`; `machine_scope` says the same as `all`, `listed` or `none`), SSH key fingerprints, expiry, lifetime, the last renewal, whether and when it may renew; never the secret. Deprecated: kept for the on-call harness of earlier releases; `GET /api/v1/me` says the same, and `beacon-oncall check` reads it now |
 | `GET /api/v1/tokens` | any | The tokens the caller may see: an owner every token; a person their agents'; an agent its own; a token of its own itself. Each with its `kind` (`agent`, `machine`, `standalone`), scopes, machine access, expiry, whether it is the caller's (`current`) and whether the caller may delete it (`revocable`); never a secret |
 | `POST /api/v1/tokens/{name}/renew` | the token itself | A new secret, shown once, expiring the token's lifetime from now; the old secret keeps working for ten minutes. Sent with the token it names (`token.not_yours` otherwise). At most once every 24 hours; never for an enrolled machine's token, nor for an OAuth access token, which its client refreshes |
 | `POST /api/v1/tokens/{name}/claim` | `accounts:write` | Make a legacy token an agent's (`owner`, `agent`, `preset`), never widening what it may do |
 | `DELETE /api/v1/tokens/{name}` | the agent, its owner or an owner for an agent's token; `machines:write` otherwise | Delete a token. An agent's token is deleted by the agent itself, its owner or an owner, as on the agent's page. A token of its own is deleted here only when it reaches machines (`machines:ssh`), by a caller with `machines:write` and access to all machines that holds every scope and machine it holds ([Deleting tokens](permissions.md#deleting-tokens)). What it has open on machines is closed at once, and an agent keeps its other credentials. The tokens of probes, hosts, heartbeats, the rule engine, change senders and metrics readers are revoked on the centre only. A token the caller may not delete gets the same answer as one that does not exist (`token.not_found`) |
-| `GET /api/v1/me` | any, or the console's session | The caller: `kind` (`person`, `agent` or `token`), `username`, `display_name`, `role`, `scopes`, machine access, the person's `groups`, `language`, which `features` are on, `version`, `links` to the documentation, this API's description and the MCP endpoint, and with the console's session its `csrf` secret and when it ends |
+| `GET /api/v1/me` | any, or the console's session | The caller: `kind` (`person`, `agent` or `token`), `username`, `display_name`, `role`, `scopes`, machine access, the person's `groups`, `language`, which `features` are on, `version`, `links` to the documentation, this API's description, the MCP endpoint and the public site (`home`), and with the console's session its `csrf` secret and when it ends |
 | `PUT /api/v1/me/preferences` | a person, or the console's session | Keep the person's console `language` (`en` or `zh`) on their account and in the browser; an agent or a token has none (`auth.person_required`) |
 | `GET /api/v1/i18n` | none | The catalogue the console looks its words up in, for `?lang=`, else the browser's console language: `language`, `entries` keyed by the English, and the `languages`, each named in itself |
 | `GET /api/v1/openapi.yaml` | none | The OpenAPI document |
@@ -581,7 +581,7 @@ Each sends with a token of its own:
 | `settings.unavailable` | 503 | System settings storage is unavailable on this instance |
 | `settings.invalid` | 422 | The system settings or secrets update failed validation; nothing changed |
 | `settings.conflict` | 409 | System settings changed since `if_version`; read `GET /api/v1/settings` and retry |
-| `settings.no_section` | 404 | No settings section of that name; the sections are `general`, `security`, `alerting`, `ssh` and `storage` |
+| `settings.no_section` | 404 | No settings section of that name; the sections are `general`, `security`, `alerting`, `ssh`, `storage` and `vault` |
 | `settings.not_in_section` | 400 | A key or secret that belongs to another section |
 | `enroll.exists` | 409 | A gateway node with this kind and subject is already enrolled; set `rotate: true` to replace its token |
 | `status.not_found` | 404 | No status page of that name |
@@ -596,7 +596,14 @@ Each sends with a token of its own:
 | `grant.not_found` | 404 | No such OAuth sign-in of this agent |
 | `user.not_found` | 404 | No person of that name |
 | `user.last_owner` | 409 | The change would leave Beacon without an enabled owner; make someone else owner first |
-| `link.not_found` | 404 | No pending invitation or reset link with that ID |
+| `link.not_found` | 404 | No pending invitation or reset link with that ID; a one-time link that was used already, or is wrong |
+| `link.expired` | 410 | The one-time link's time is up; ask for a new one (`beacon setup` for a setup link) |
+| `link.withdrawn` | 410 | Whoever made the link may no longer make such a link, so it no longer works |
+| `link.failed` | 500 | Using the link failed on Beacon's side; try again |
+| `setup.done` | 409 | Beacon has an account already: sign in, or ask an owner for an invitation |
+| `user.bad_username` | 400 | The username is not 2 to 32 lower-case letters, digits, dots, dashes and underscores, starting with a letter or a digit |
+| `user.reserved` | 400 | The username is reserved |
+| `user.exists` | 409 | Someone has this username |
 | `group.not_found` | 404 | No user group with this name |
 | `group.exists` | 409 | A user group with this name exists |
 | `group.member_unknown` | 400 | A member's username names nobody with an account |

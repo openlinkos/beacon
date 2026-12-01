@@ -101,55 +101,6 @@ func (k Key) URI() string {
 	return "otpauth://totp/" + label + "?" + q.Encode()
 }
 
-// Parse reads an otpauth://totp/ URI, or a bare base32 secret.
-func Parse(s string) (Key, error) {
-	s = strings.TrimSpace(s)
-	if !strings.HasPrefix(strings.ToLower(s), "otpauth://") {
-		secret, err := Decode(s)
-		if err != nil {
-			return Key{}, err
-		}
-		return New(secret, "", ""), nil
-	}
-	u, err := url.Parse(s)
-	if err != nil || !strings.EqualFold(u.Host, "totp") {
-		return Key{}, ErrBadKey
-	}
-	q := u.Query()
-	secret, err := Decode(q.Get("secret"))
-	if err != nil {
-		return Key{}, err
-	}
-	k := Key{Secret: secret, Issuer: q.Get("issuer"), Algorithm: strings.ToUpper(q.Get("algorithm"))}
-	label := strings.TrimPrefix(u.Path, "/")
-	if issuer, account, ok := strings.Cut(label, ":"); ok {
-		k.Account = strings.TrimSpace(account)
-		if k.Issuer == "" {
-			k.Issuer = issuer
-		}
-	} else {
-		k.Account = label
-	}
-	if d := q.Get("digits"); d != "" {
-		if k.Digits, err = strconv.Atoi(d); err != nil || k.Digits < 6 || k.Digits > 10 {
-			return Key{}, ErrBadKey
-		}
-	}
-	if p := q.Get("period"); p != "" {
-		n, err := strconv.Atoi(p)
-		if err != nil || n < 1 || n > 600 {
-			return Key{}, ErrBadKey
-		}
-		k.Period = time.Duration(n) * time.Second
-	}
-	switch k.Algorithm {
-	case "", "SHA1", "SHA256", "SHA512":
-	default:
-		return Key{}, ErrBadKey
-	}
-	return k.normal(), nil
-}
-
 // Step is the time step t falls in.
 func (k Key) Step(t time.Time) int64 { return t.Unix() / int64(k.normal().Period/time.Second) }
 

@@ -71,8 +71,12 @@ func (s statusLabels) strip(days int, avail string, down, degraded, maint int) s
 		days, avail, down, degraded, maint)
 }
 
-func (s statusLabels) HistoryIn(tz string) string {
-	return i18n.T(s.l, "The last 90 days, a day each; days begin at midnight in %s.", tz)
+// certificate says how long a component's certificate has left.
+func (s statusLabels) certificate(days int) string {
+	if days < 0 {
+		return i18n.T(s.l, "Certificate expired")
+	}
+	return i18n.T(s.l, "Certificate: %d days left", days)
 }
 
 func (s statusLabels) DailyHistoryFor(title string) string {

@@ -16,7 +16,7 @@ function subscribe(callback: () => void) {
 }
 
 // effectiveTheme is the theme on screen now.
-export function effectiveTheme(): 'light' | 'dark' {
+function effectiveTheme(): 'light' | 'dark' {
   const chosen = document.documentElement.dataset.theme
   if (chosen === 'light' || chosen === 'dark') return chosen
   return media?.matches ? 'dark' : 'light'

@@ -40,7 +40,7 @@ These are the ports the reference deployment opens on the centre.
 | Port | What answers there | Reachable from | In the reference deployment |
 | --- | --- | --- | --- |
 | 80 and 443, TCP (443 also UDP, for HTTP/3) | Caddy: the certificates, and HTTPS for both host names | the Internet | published |
-| 17001 | Beacon itself: the public status pages, the console at `/console`, the API `/api/v1`, MCP `/mcp`, `/healthz` | people and agents, through Caddy on the people's host name | bound to 127.0.0.1 |
+| 17001 | Beacon itself: the public status pages, the console at `/workspace`, the API `/api/v1`, MCP `/mcp`, `/healthz` | people and agents, through Caddy on the people's host name | bound to 127.0.0.1 |
 | 17002 | The SSH channel: agents' `ssh`, `scp`, `rsync` | wherever your agents run | published as it is, plain SSH |
 | 17006 | The gateway for machines: probes push results and fetch what to check, jobs report to push monitors, the rule engine and Flux send alerts and change events | machines, through Caddy on the machines' host name; a probe running on the centre itself uses `127.0.0.1:17006` | bound to 127.0.0.1 |
 | 8428 | VictoriaMetrics, its own UI at `/vmui` | the centre only | bound to 127.0.0.1 |

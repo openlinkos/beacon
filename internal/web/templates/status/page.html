@@ -64,7 +64,7 @@
     {{if .Title}}<div class="ol-panel-header"><h3 class="ol-panel-title">{{.Title}}</h3></div>{{end}}
     <ul class="ol-list bc-component-list">
     {{range .Items}}<li id="component-{{.Name}}" class="bc-component-row">
-      <span class="ol-list-row bc-component-head"><span class="ol-list-title">{{.Title}}</span><span class="bc-component-right">{{if .Avail}}<span class="bc-avail-num">{{.Avail}}</span>{{end}}{{template "state" .}}</span></span>
+      <span class="ol-list-row bc-component-head"><span class="ol-list-title">{{.Title}}</span><span class="bc-component-right">{{if .Cert}}<span class="ol-badge ol-badge-{{.CertTone}} bc-cert">{{.Cert}}</span>{{end}}{{if .Avail}}<span class="bc-avail-num">{{.Avail}}</span>{{end}}{{template "state" .}}</span></span>
       <div class="ol-uptime ol-uptime-lg bc-uptime" role="img" aria-label="{{.Strip}}">{{range .Cells}}<span{{if .Class}} class="{{.Class}}"{{end}} title="{{.Title}}"></span>{{end}}</div>
       <span class="ol-list-meta bc-uptime-axis"><span class="bc-axis-90">{{$.L.DaysAgo 90}}</span><span class="bc-axis-30">{{$.L.DaysAgo 30}}</span><span>{{if .Avail}}{{$.L.Available .Avail}}{{else}}{{$.L.NoData}}{{end}}</span><span>{{$.L.Today}}</span></span>
       {{if .Cells}}<details class="ol-details bc-history">

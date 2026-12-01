@@ -3,14 +3,59 @@
 // /sign-in/two-factor). Setting up an authenticator on the way shows its QR code and then the recovery
 // codes, once. The session's cookie is set by the answer; the console then loads as usual.
 import { useMemo, useState } from 'react'
-import type { FormEvent } from 'react'
-import { BeaconMark } from '../../icons'
+import type { FormEvent, ReactNode } from 'react'
+import { BeaconMark, Icon } from '../../icons'
 import { api, ApiError } from '../../lib/api'
-import { useI18n } from '../../lib/i18n'
-import { AuthLayout } from '../../public-auth'
+import { useI18n, useT } from '../../lib/i18n'
 import { QRCode, RecoveryCodes } from './twofactor'
 
 type Step = { status: 'signed_in' | 'two_factor' | 'two_factor_setup'; challenge?: string; secret?: string; otpauth_uri?: string; recovery_codes?: string[]; next?: string }
+
+// AuthLayout is the frame of the pages people open before they are signed in (signing in, setting up,
+// joining, a new password): Beacon beside the form.
+export function AuthLayout({ title, children }: { title: string; children: ReactNode }) {
+  const t = useT()
+  return (
+    <div className="auth-shell">
+      <div className="auth-split">
+        <aside className="auth-showcase">
+          <div className="auth-showcase-top">
+            <a href="/" className="auth-brand">
+              <BeaconMark />
+              <span>Beacon</span>
+            </a>
+            <a href="/" className="auth-home-link">
+              <Icon name="home" size="xs" />
+              <span>{t('Beacon home')}</span>
+            </a>
+          </div>
+          <div className="auth-showcase-body">
+            <span className="auth-pill">
+              <span className="signal-dot" aria-hidden="true" />
+              <span>{t('Operations infrastructure for people and AI agents')}</span>
+            </span>
+            <h2>Beacon</h2>
+            <p>{t('Monitoring from many locations, an SSH channel, a password vault and a full audit log.')}</p>
+            <ul className="auth-highlights">
+              <li><Icon name="globe" size="sm" /><span>{t('Multi-location probing')}</span></li>
+              <li><Icon name="terminal" size="sm" /><span>{t('5-min SSH certificates')}</span></li>
+              <li><Icon name="layers" size="sm" /><span>{t('Native MCP + OAuth 2.1')}</span></li>
+            </ul>
+          </div>
+        </aside>
+        <div className="auth-card-col">
+          <div className="auth-card">
+            <div className="auth-card-head">
+              <div className="auth-brand-inline"><BeaconMark /><span>Beacon</span></div>
+              <h1>{title}</h1>
+            </div>
+            {children}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 // localNext keeps a next path on this site, else the console's start.
 function localNext(raw: string | null): string {
@@ -28,15 +73,6 @@ export function SignInPage({ next: rawNext }: { next: string | null }) {
   const [codes, setCodes] = useState<string[] | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-
-  const labels: Record<string, string> = {
-    backHome: t('Beacon home'),
-    signInHeadline: t('Operations infrastructure for people and AI agents'),
-    signInTagline: t('Monitoring from many locations, an SSH channel, credential custody and a full audit log.'),
-    highlightProbe: t('Multi-location probing'),
-    highlightSSH: t('5-min SSH certificates'),
-    highlightMCP: t('Native MCP + OAuth 2.1'),
-  }
 
   function problem(err: unknown): string {
     if (!(err instanceof ApiError)) return t('Signing in failed; try again.')
@@ -130,11 +166,7 @@ export function SignInPage({ next: rawNext }: { next: string | null }) {
   }
 
   return (
-    <AuthLayout t={key => labels[key] ?? key} home="/">
-      <div className="auth-card-head">
-        <div className="auth-brand-inline"><BeaconMark /><span>Beacon</span></div>
-        <h1>{t('Sign in')}</h1>
-      </div>
+    <AuthLayout title={t('Sign in')}>
       {error && <p className="operation-error" role="alert">{error}</p>}
       {body}
     </AuthLayout>

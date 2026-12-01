@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f758beac
+sourceHash: sha256-69c59b57
 ---
 
 # 常见问题
@@ -195,7 +195,7 @@ API 或 MCP 返回 401 或 403。或者 MCP 客户端说连不上，或者要求
 
 ### 登录控制台失败 {#signing-in-to-the-console-fails}
 
-`/console/sign-in` 的登录表单会说明原因（括号里是界面语言为中文时的提示）：
+`/workspace/sign-in` 的登录页会说明原因（括号里是界面语言为中文时的提示）：
 
 - `Wrong username or password.`（「用户名或密码不对。」）：两者有一个不对，提示对两种情况都一样。忘了密码，请所有者给一个重设链接（**成员**页面，或 `beacon user reset NAME`）。
 - `This account is disabled; an owner can enable it.`（「这个账号已停用；所有者可以重新启用。」）：所有者在**成员**页面上启用它，或者执行 `beacon user enable NAME`。
@@ -218,7 +218,7 @@ API 或 MCP 返回 401 或 403。或者 MCP 客户端说连不上，或者要求
 
 告警群、卡片或 Agent 备注里的链接，打开后显示找不到页面。签名链接无论因为什么失败，都是同样的 404，这样错误的链接不会泄露任何信息。常见原因：
 
-- **链接过期了**。链接的有效期是 `pages.link_ttl`，默认 30 天。登录后在 `/console/alerts` 里找到这个告警，或者在 `/console/sessions` 里找到这次会话。
+- **链接过期了**。链接的有效期是 `pages.link_ttl`，默认 30 天。登录后在 `/workspace/alerts` 里找到这个告警，或者在 `/workspace/sessions` 里找到这次会话。
 - **告警已经不在了**。告警组恢复 7 天后，Beacon 就不再保留它。之后它的页面也就没有了，登录了也一样。它的会话保留 `ssh.keep` 这么久，备注都在审计日志里，状态页上的事件保留 91 天。
 - **链接被截断了**。签名是链接末尾的 `?s=…` 部分。复制时漏了这部分，或者链接被缩短了，都会失败。
 - **在状态页自己的域名上打开**。那个域名上只有状态页。控制台在 `public_url` 上。

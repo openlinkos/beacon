@@ -28,7 +28,7 @@ export type Status = 'up' | 'down' | 'pending' | 'degraded' | 'maintenance' | 'p
 export type MonitorTag = { name: string; value?: string }
 export type TagView = { name: string; color: string; monitors: number }
 
-export type HTTPSettings = {
+type HTTPSettings = {
   method?: string
   headers?: Record<string, string>
   body?: string
@@ -98,7 +98,7 @@ export function serviceSummary(t: (s: string, v?: Record<string, string | number
 
 export type Beat = { at: string; status: string; ok: boolean; location?: string; latency_ms?: number; reason?: string; message?: string }
 
-export type MonitorState = {
+type MonitorState = {
   status: Status
   since?: string
   reason?: string
@@ -191,7 +191,7 @@ export function statusWord(s: string): string {
   return statusWords[s as Status] ?? s
 }
 
-export function statusTone(s: string): Tone {
+function statusTone(s: string): Tone {
   return statusTones[s as Status] ?? 'neutral'
 }
 

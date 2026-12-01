@@ -56,9 +56,6 @@ func (a *Auth) policy() SignInPolicy {
 	return DefaultPolicy
 }
 
-// SignInPolicyNow is the sign-in policy now, for the console.
-func (a *Auth) SignInPolicyNow() SignInPolicy { return a.policy() }
-
 // Where a sign-in stands.
 const (
 	StepSignedIn       = "signed_in"
@@ -252,12 +249,6 @@ func (a *Auth) StartSession(r *http.Request, step Step) (string, store.ConsoleSe
 	}
 	a.note(r, step.Account.Username, step.Kind, step.Method, store.SignInSuccess, "")
 	return id, cs, nil
-}
-
-// NoteTokenSignIn writes a sign-in to the console with a token to the log: the token's name, and what
-// came of it.
-func (a *Auth) NoteTokenSignIn(r *http.Request, name, result string) {
-	a.note(r, name, store.SignInConsole, store.MethodToken, result, "")
 }
 
 // Reconfirm checks the person's password again, and their code when they have two-factor sign-in, for a

@@ -16,7 +16,7 @@ import type { Column } from '../../ui'
 type Key = { key: string; fingerprint: string; comment?: string; added?: string; via?: string }
 type AgentToken = { name: string; created: string; expires: string; lifetime: string; renewed?: string }
 type Grant = { id: string; client: string; preset: string; machine_summary?: string; created: string; last_used?: string; expires: string }
-export type Agent = {
+type Agent = {
   name: string; owner: string; actor: string; preset: string; wanted: string[]; scopes: string[]
   machine_access: string; machines?: string[]; machine_summary: string
   ssh_keys?: Key[]; tokens?: AgentToken[]; grants?: Grant[]; client?: string; created: string; created_by?: string

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-49a18ce3
+sourceHash: sha256-6166fac5
 ---
 
 # 装在服务器上
@@ -216,7 +216,7 @@ On the machine, as root, if not done yet (Beacon's certificates are trusted for 
 
 ## 4. 第一个 Agent {#4-the-first-agent}
 
-先在中心运行 `docker exec beacon beacon setup`，在工作站上打开它打印的一次性链接，创建所有者账号。如果中心已有所有者，请打开 `https://status.example.com/console`，用该账号登录。
+先在中心运行 `docker exec beacon beacon setup`，在工作站上打开它打印的一次性链接，创建所有者账号。如果中心已有所有者，请打开 `https://status.example.com/workspace`，用该账号登录。
 
 ### 选择对用户公开的服务 {#choose-what-users-see}
 

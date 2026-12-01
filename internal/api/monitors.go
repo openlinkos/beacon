@@ -24,7 +24,7 @@ var monitorRoutes = []string{
 	"GET /api/v1/monitors/{id}", "PUT /api/v1/monitors/{id}", "PATCH /api/v1/monitors/{id}", "DELETE /api/v1/monitors/{id}",
 	"GET /api/v1/monitors/{id}/heartbeats", "GET /api/v1/monitors/{id}/stats", "GET /api/v1/monitors/{id}/events",
 	"POST /api/v1/monitors/{id}/pause", "POST /api/v1/monitors/{id}/resume", "POST /api/v1/monitors/{id}/clone",
-	"POST /api/v1/monitors/{id}/probe", "POST /api/v1/monitors/{id}/push-token",
+	"POST /api/v1/monitors/{id}/push-token",
 	"GET /api/v1/tags", "PUT /api/v1/tags/{name}", "DELETE /api/v1/tags/{name}",
 }
 
@@ -51,7 +51,6 @@ func (s *Server) registerMonitors(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/monitors/{id}/pause", s.withMonitorActor(s.pauseMonitor(true)))
 	mux.Handle("POST /api/v1/monitors/{id}/resume", s.withMonitorActor(s.pauseMonitor(false)))
 	mux.Handle("POST /api/v1/monitors/{id}/clone", s.withMonitorActor(s.cloneMonitor))
-	mux.Handle("POST /api/v1/monitors/{id}/probe", s.with("alerts:write", s.probeMonitor))
 	mux.Handle("POST /api/v1/monitors/{id}/push-token", s.withMonitorActor(s.rotatePushToken))
 	mux.Handle("GET /api/v1/tags", s.with(monitorRead, s.listTags))
 	mux.Handle("PUT /api/v1/tags/{name}", s.withMonitorActor(s.putTag))
@@ -319,21 +318,6 @@ func (s *Server) monitorStats(w http.ResponseWriter, r *http.Request, _ bridge.A
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"stats": st, "response_time": rt})
-}
-
-func (s *Server) probeMonitor(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	id := r.PathValue("id")
-	m, ok := s.Config.Monitor(id)
-	if !ok {
-		s.monitorError(w, monitors.ErrNotFound)
-		return
-	}
-	if !m.Probes() || m.Paused {
-		writeError(w, http.StatusConflict, "monitor.not_probed", "only a probed monitor that is not paused can be probed now")
-		return
-	}
-	out, err := s.Bridge.ProbeNow(r.Context(), who, bridge.ProbeNowInput{Service: id})
-	s.probeAnswer(w, out, err)
 }
 
 func (s *Server) listTags(w http.ResponseWriter, _ *http.Request, _ bridge.Actor) {

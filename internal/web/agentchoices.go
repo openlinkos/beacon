@@ -30,3 +30,41 @@ const reservedAgentScope = "incidents:write"
 func activeAgentScopes(scopes []string) []string {
 	return slices.DeleteFunc(slices.Clone(scopes), func(scope string) bool { return scope == reservedAgentScope })
 }
+
+// roleName is how the console names a role.
+func (s *Server) roleName(role string) string {
+	switch role {
+	case "viewer":
+		return s.t("Read only")
+	case "oncall":
+		return s.t("On call")
+	case "operator":
+		return s.t("Operator")
+	case "owner":
+		return s.t("Owner")
+	}
+	return role
+}
+
+// presetName is how the console names an agent's preset: a set of permissions, never a role's name, so
+// that an agent's "on-call access" is not read as a person on call.
+func (s *Server) presetName(preset string) string {
+	switch preset {
+	case "readonly":
+		return s.t("Read-only access")
+	case "oncall":
+		return s.t("On-call access")
+	case "operator":
+		return s.t("Operator access")
+	case store.PresetCustom:
+		return s.t("Custom access")
+	}
+	return preset
+}
+
+type option struct {
+	Value, Label, Help string
+	Selected           bool
+}
+
+// ---- a value shown once

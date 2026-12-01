@@ -162,7 +162,7 @@ func TestMonitorRoutes(t *testing.T) {
 	if e.Bridge.HasPushToken("backup") {
 		t.Error("a removed push monitor's token is revoked")
 	}
-	if code, out := c.do("POST", "/api/v1/monitors/example-web/probe", e.Token(t, "prober", "alerts:write"), ""); code != 503 || out["code"] != "probe.unavailable" {
+	if code, out := c.do("POST", "/api/v1/probe-now", e.Token(t, "prober", "alerts:write"), `{"service": "example-web"}`); code != 503 || out["code"] != "probe.unavailable" {
 		t.Errorf("probe now without probes to ask: %d %v", code, out)
 	}
 }

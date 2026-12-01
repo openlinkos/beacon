@@ -78,34 +78,6 @@ func parse(s string) netip.Addr {
 	return a.WithZone("").Unmap()
 }
 
-// proxyHeaders are the request headers that proxies, CDNs and load balancers add (in canonical form).
-// Clients connecting directly do not send them.
-var proxyHeaders = []string{
-	"Forwarded", "Via", "X-Real-Ip", "Cf-Connecting-Ip", "True-Client-Ip", "Fastly-Client-Ip",
-	"X-Client-Ip", "X-Cluster-Client-Ip", "X-Envoy-External-Address", "X-Original-Forwarded-For",
-}
-
-// Proxied reports whether the request came through a proxy: it carries any X-Forwarded-* header or
-// one of the headers above, or it is HTTP/1.0 (nginx's default proxy_pass uses HTTP/1.0 for upstream
-// fetches and does not add X-Forwarded-For). The client may also write these headers itself, so they
-// are only ever used to refuse, never to allow.
-func Proxied(req *http.Request) bool {
-	if req.ProtoMajor == 1 && req.ProtoMinor == 0 {
-		return true
-	}
-	for k := range req.Header {
-		if strings.HasPrefix(k, "X-Forwarded-") {
-			return true
-		}
-	}
-	for _, h := range proxyHeaders {
-		if _, ok := req.Header[h]; ok {
-			return true
-		}
-	}
-	return false
-}
-
 // Forwarded returns the client address passed on by a trusted proxy: the TCP peer is a trusted proxy
 // and the address was actually taken from X-Real-IP (with use_x_real_ip) or X-Forwarded-For.
 // Otherwise ok is false.

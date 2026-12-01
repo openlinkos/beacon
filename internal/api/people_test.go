@@ -80,7 +80,7 @@ func TestPeopleRoutes(t *testing.T) {
 		t.Fatalf("users: %d %v", code, out)
 	}
 	code, out = c.do("POST", "/api/v1/invitations", owner, `{"role": "viewer", "note": "carol"}`)
-	if code != 201 || !strings.Contains(out["url"].(string), "/console/join?code=") || out["role"] != "viewer" {
+	if code != 201 || !strings.Contains(out["url"].(string), "/workspace/join?code=") || out["role"] != "viewer" {
 		t.Errorf("invite: %d %v", code, out)
 	}
 	if code, out := c.do("POST", "/api/v1/invitations", owner, `{"role": "root"}`); code != 400 || out["code"] != "bad_input" {
@@ -100,7 +100,7 @@ func TestPeopleRoutes(t *testing.T) {
 	if code, out := c.do("PATCH", "/api/v1/users/nobody", owner, `{"disabled": true}`); code != 404 || out["code"] != "user.not_found" {
 		t.Errorf("nobody: %d %v", code, out)
 	}
-	if code, out := c.do("POST", "/api/v1/users/bob/reset", owner, ""); code != 201 || !strings.Contains(out["url"].(string), "/console/reset?code=") {
+	if code, out := c.do("POST", "/api/v1/users/bob/reset", owner, ""); code != 201 || !strings.Contains(out["url"].(string), "/workspace/reset?code=") {
 		t.Errorf("reset: %d %v", code, out)
 	}
 	// the pending reset link is listed without its code, and withdrawn

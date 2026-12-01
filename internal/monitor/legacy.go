@@ -5,7 +5,6 @@ import (
 	"maps"
 	"math"
 	"net"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -279,10 +278,3 @@ func ranges(codes []int) []string {
 	}
 	return out
 }
-
-// legacyRe matches a legacy set's name with the suffix monitors compile to, so that compiled sets are
-// never read back as legacy ones.
-var legacyRe = regexp.MustCompile(regexp.QuoteMeta(SetSuffix) + `(\.yaml)?$`)
-
-// IsCompiledSet reports whether a set's name is one monitors compile to.
-func IsCompiledSet(name string) bool { return legacyRe.MatchString(name) }

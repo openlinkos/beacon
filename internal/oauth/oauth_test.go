@@ -90,7 +90,6 @@ type browser struct {
 }
 
 var (
-	formRe   = regexp.MustCompile(`name="form" value="([^"]+)"`)
 	hiddenRe = regexp.MustCompile(`<input type="hidden" name="([^"]+)" value="([^"]*)">`)
 )
 
@@ -132,16 +131,26 @@ func (br *browser) do(method, path string, form url.Values) (int, string, http.H
 	return res.StatusCode, string(out), res.Header
 }
 
-// signIn signs the browser in as username.
+// signIn signs the browser in as username, as the console does (POST /api/v1/sign-in).
 func (br *browser) signIn(username string) {
 	br.b.t.Helper()
-	_, page, _ := br.do(http.MethodGet, "/console/sign-in", nil)
-	m := formRe.FindStringSubmatch(page)
-	if m == nil {
-		br.b.t.Fatalf("no sign-in form: %s", page)
+	req, err := http.NewRequest(http.MethodPost, br.b.url+"/api/v1/sign-in",
+		strings.NewReader(`{"username": "`+username+`", "password": "correct horse battery"}`))
+	if err != nil {
+		br.b.t.Fatal(err)
 	}
-	if code, body, _ := br.do(http.MethodPost, "/console/sign-in", url.Values{"username": {username}, "password": {"correct horse battery"}, "form": {m[1]}}); code != http.StatusSeeOther {
-		br.b.t.Fatalf("sign in as %s: %d %s", username, code, body)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		br.b.t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(res.Body)
+		br.b.t.Fatalf("sign in as %s: %d %s", username, res.StatusCode, body)
+	}
+	for _, c := range res.Cookies() {
+		br.cookies[c.Name] = c.Value
 	}
 }
 
@@ -524,18 +533,9 @@ func TestFlowChecks(t *testing.T) {
 	q.Set("resource", b.url+"/mcp")
 
 	// signed out: sign in first, then back here
-	if code, _, hd := br.do(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil); code != http.StatusSeeOther || !strings.HasPrefix(hd.Get("Location"), "/console/sign-in?next=") {
+	if code, _, hd := br.do(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil); code != http.StatusSeeOther || !strings.HasPrefix(hd.Get("Location"), "/workspace/sign-in?next=") {
 		t.Errorf("signed out: %d %q", code, hd.Get("Location"))
 	}
-	// signed in with a token: not a person, no consent
-	tb := b.browser()
-	secret := b.env.Token(t, "legacy", "status:read")
-	_, page, _ := tb.do(http.MethodGet, "/console/sign-in?with=token", nil)
-	tb.do(http.MethodPost, "/console/sign-in", url.Values{"token": {secret}, "form": {formRe.FindStringSubmatch(page)[1]}})
-	if code, body, _ := tb.do(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil); code != http.StatusForbidden || !strings.Contains(body, "Sign in with your account") {
-		t.Errorf("a token's sign-in: %d", code)
-	}
-
 	br.signIn("bob")
 	// a wrong redirect, an unknown client: nothing is sent anywhere
 	for _, bad := range []url.Values{authorizeQuery(client, "http://127.0.0.1:41000/elsewhere", "s", challenge(verifier), ""),
