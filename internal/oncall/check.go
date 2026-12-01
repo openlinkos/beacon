@@ -28,9 +28,10 @@ type DrillCheck struct {
 	ReportToken string
 }
 
+// drillTokenView is a credential as GET /api/v1/me shows it.
 type drillTokenView struct {
-	Name         string   `json:"name"`
-	User         string   `json:"user"`
+	Name         string   `json:"token"`
+	User         string   `json:"username"`
 	Agent        string   `json:"agent"`
 	Credential   string   `json:"credential"`
 	Subject      string   `json:"subject"`
@@ -78,7 +79,7 @@ func CheckDrill(ctx context.Context, check DrillCheck) error {
 		},
 	}
 	var agent, reporter drillTokenView
-	if err := readCentre(ctx, client, base, "token", check.AgentToken, &agent); err != nil {
+	if err := readCentre(ctx, client, base, "me", check.AgentToken, &agent); err != nil {
 		return fmt.Errorf("agent token: %w", err)
 	}
 	if agent.Credential != "token" || agent.Agent != check.Agent || agent.User != check.Owner {
@@ -92,7 +93,7 @@ func CheckDrill(ctx context.Context, check DrillCheck) error {
 			return fmt.Errorf("the agent token lacks %s", scope)
 		}
 	}
-	if err := readCentre(ctx, client, base, "token", check.ReportToken, &reporter); err != nil {
+	if err := readCentre(ctx, client, base, "me", check.ReportToken, &reporter); err != nil {
 		return fmt.Errorf("report token: %w", err)
 	}
 	if reporter.Credential != "token" || reporter.Name != check.Reporter ||

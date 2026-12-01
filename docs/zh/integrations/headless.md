@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ea2da13e
+sourceHash: sha256-a3e83a8d
 ---
 
 # 无头 Agent 与 CI
@@ -35,7 +35,7 @@ export BEACON_TOKEN=lbt_…
 codex mcp add beacon --url https://status.example.com/mcp --bearer-token-env-var BEACON_TOKEN
 
 curl:
-curl -H "Authorization: Bearer lbt_…" https://status.example.com/api/v1/token
+curl -H "Authorization: Bearer lbt_…" https://status.example.com/api/v1/me
 ```
 
 控制台上令牌也只显示一次，同样附上可直接粘贴的命令。Beacon 只保存它的 SHA-256。
@@ -235,7 +235,7 @@ sudo -u beacon-oncall -H env PATH="$oncall_path" codex login status
 
 | 接口、工具 | 内容 |
 | --- | --- |
-| `GET /api/v1/token`、`whoami` | 调用者是谁，以及持有者看到的凭据信息：`name`、`actor`（审计日志里的称呼，如 `alice / claude-oncall`）、`user`、`agent`、`preset`、`credential`（`token` 或 `oauth`，后者带 `client`）、`scopes`（现在能做的，不超出所有者的角色）、`machines`、`ssh_keys`（指纹）、`created`、`expires`、`lifetime`、`renewed`（上次续期时间）、`renewable` 和 `renewable_at`；从不包含密钥本身 |
+| `GET /api/v1/me`、`whoami` | 调用者是谁：`kind`、`name`（审计日志里的称呼，如 `alice / claude-oncall`）、`username`、`agent`、`preset`、`token`、`credential`（`token` 或 `oauth`，后者带 `client`）、`scopes`（现在能做的，不超出所有者的角色）、机器访问范围和 `expires`；从不包含密钥本身。已弃用的 `GET /api/v1/token` 为旧客户端额外给出令牌的 SSH 密钥、有效期和续期信息 |
 | `POST /api/v1/tokens/{name}/renew` | 新的密钥（`secret`，只显示这一次）和令牌信息；`old_secret_valid_until` 说明被替换的旧密钥还能用到什么时候 |
 
 - **没有竞争问题。** 续期后旧密钥还能用十分钟，客户端可以从容替换令牌文件，刚读过旧文件的进程也不受影响。

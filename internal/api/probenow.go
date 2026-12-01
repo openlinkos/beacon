@@ -22,6 +22,12 @@ func (s *Server) probeNow(w http.ResponseWriter, r *http.Request, who bridge.Act
 	if !readJSON(w, r, &in) {
 		return
 	}
+	if s.Config != nil && in.Service != "" {
+		if m, ok := s.Config.Monitor(in.Service); ok && (!m.Probes() || m.Paused) {
+			writeError(w, http.StatusConflict, "monitor.not_probed", "only a probed monitor that is not paused can be probed now")
+			return
+		}
+	}
 	out, err := s.Bridge.ProbeNow(r.Context(), who, bridge.ProbeNowInput{AlertID: in.AlertID, Episode: in.ExpectedEpisode,
 		Target: in.Target, Module: in.Module, Service: in.Service, Wait: in.Wait})
 	s.probeAnswer(w, out, err)

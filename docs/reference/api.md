@@ -84,7 +84,6 @@ An agent may use a scope when its preset or its custom list gives it, and its ow
 | `POST /api/v1/alerts/{id}/ack` | `alerts:write` | Acknowledge a firing group, with an optional `note`: escalation to phones stops for `ack_ttl` (4 hours by default) |
 | `POST /api/v1/alerts/{id}/silence` | `alerts:write` | Silence a firing group: `duration` (at most 24 hours) and a required `comment`. Also acknowledges it. An agent's or a token's silence is recorded but people are still notified |
 | `GET /api/v1/silences` | `status:read` | Silences active or pending, ending soonest first |
-| `POST /api/v1/silences` | `alerts:write` | The same silence by `alert` id in the body, for older clients |
 | `DELETE /api/v1/silences/{id}` | `alerts:write` | End a silence now; the alerts it covered notify again |
 | `GET /api/v1/audit` | `status:read` | The writes, newest first, with who made them and through what, and how many match: `actor`, `action`, `target` (the object touched), `from` and `to` (RFC 3339), `limit` (100 by default, at most 1000) and `offset` |
 
@@ -96,7 +95,7 @@ An agent may use a scope when its preset or its custom list gives it, and its ow
 | `GET /api/v1/agent-hooks/{name}/first-drill` | `alerts:report` | Check a hook assigned to this reporter. Returns `signed_webhook`, `matches_drill`, `drill_only` and `critical_chat` from loaded configuration. Sends no delivery |
 | `PUT /api/v1/alerts/{id}/agent-runs/{delivery}` | `alerts:report` | Record a programme's status and exit code for this hook delivery. Repeating an identical report keeps its original time. A report after the group fires again can update the retained delivery in its original incident, with that outcome's ID as the audit target |
 | `GET /api/v1/changes` | `status:read` | Change events, newest first, by `service`, `machine`, `source` and `since` (`2h`, `7d` or a time; the last day by default), `limit` at most 1000. `untrusted` lists the fields that hold the senders' text |
-| `POST /api/v1/probe-now` | `alerts:write` | Have every location that checks a target check it again now, and get each location's answer: `alert_id`, `target` (with an optional `module`) or `service` (a monitor's id); `wait` seconds, 45 by default, at most 90 |
+| `POST /api/v1/probe-now` | `alerts:write` | Have every location that checks a target check it again now, and get each location's answer: `alert_id`, `target` (with an optional `module`) or `service` (a monitor's id; `monitor.not_probed` for a push, group or paused monitor); `wait` seconds, 45 by default, at most 90 |
 
 For incident verification, pair `alert_id` with `expected_episode`. Copy the `episode` from the alert, or from the signed wake, for the incident you are verifying. If another episode replaces it before the check is recorded, Beacon returns `409 incident.changed`. Read the alert again before deciding whether to run another check. Omit the field to continue selecting the current episode by group ID. A check by `target` or `service` is independent of the incident timeline. An alert-bound check uses the current targets matching each alert member’s known labels, including its failure domain. A member with no matching active targets returns `probe.no_targets`.
 
@@ -126,7 +125,6 @@ What Beacon checks, as monitors ([Monitor a service](../guide/monitoring.md)). R
 | `POST /api/v1/monitors/{id}/pause` | `config:write` | Pause it: the probes stop checking it and its alerts resolve |
 | `POST /api/v1/monitors/{id}/resume` | `config:write` | Resume a paused monitor |
 | `POST /api/v1/monitors/{id}/clone` | `config:write` | Add a paused copy, with an optional new `id` and `name` |
-| `POST /api/v1/monitors/{id}/probe` | `alerts:write` | Have every location that checks it check it again now, as `POST /api/v1/probe-now`; `monitor.not_probed` for a push, group or paused monitor |
 | `POST /api/v1/monitors/{id}/push-token` | `config:write` | Issue a push monitor's token anew, shown once; the old one stops working. `push_path` says where its job reports |
 | `GET /api/v1/tags` | `status:read` or `config:write` | Tags, with their colours and how many monitors carry each |
 | `PUT /api/v1/tags/{name}` | `config:write` | Set a tag's `color` (`#rrggbb`), or rename it on every monitor with a new `name` |
@@ -187,9 +185,9 @@ What a credential may do on a machine is what the access rules give it ([Access 
 | `GET /api/v1/machines/{name}/access` | `status:read` or `machines:ssh`, and a person or `machines:write` | Who reaches the machine: each person, agent and token, as which accounts, to do what, through which rules |
 | `POST /api/v1/machines/{name}/run` | `machines:ssh` | Run a command in `sh`, as one of the machine's accounts (`account`; the default one the rules allow), without a terminal (`command`, `cwd`, `stdin`, `timeout` in seconds, 120 by default, at most 600): exit code, stdout and stderr. Takes `exec`; a command rule may refuse it (`command.blocked`) or flag it high risk |
 | `POST /api/v1/machines/{name}/search` | `machines:ssh` | Search one physical project directory for literal, case-sensitive text. Returns paths, line numbers, excerpts, completeness and the session ID. Takes `download` |
-| `GET /api/v1/machines/{name}/file` | `machines:ssh` | Lines of a text file, numbered (`path`, `offset`, `limit`: 2000 lines by default). Takes `download` |
-| `PUT /api/v1/machines/{name}/file` | `machines:ssh` | Write a whole file, at most 1 MiB, making its directory if needed. Takes `upload` |
-| `PATCH /api/v1/machines/{name}/file` | `machines:ssh` | Replace an exact string, once or everywhere (`old_string`, `new_string`, `replace_all`); refused if the file changed since it was read. Takes `download` and `upload` |
+| `GET /api/v1/machines/{name}/files/text` | `machines:ssh` | Lines of a text file, numbered (`path`, `offset`, `limit`: 2000 lines by default). Takes `download` |
+| `PUT /api/v1/machines/{name}/files/text` | `machines:ssh` | Write a whole file, at most 1 MiB, making its directory if needed. Takes `upload` |
+| `PATCH /api/v1/machines/{name}/files/text` | `machines:ssh` | Replace an exact string, once or everywhere (`old_string`, `new_string`, `replace_all`); refused if the file changed since it was read. Takes `download` and `upload` |
 | `GET /api/v1/machines/{name}/files` | `machines:ssh` | The file manager: a directory (`path`, the account's home by default; `account`) over SFTP, directories first. Takes `upload` or `download` |
 | `POST /api/v1/machines/{name}/files` | `machines:ssh` | Make a directory, rename or remove (`op`: `mkdir`, `rename`, `remove`; `path`, `to`, `account`). Takes `upload`; recorded as a file transfer |
 | `GET /api/v1/machines/{name}/files/content` | `machines:ssh` | Download a file (`path`, `account`), streamed. Takes `download`; recorded as a file transfer |
@@ -285,7 +283,7 @@ Runtime operational settings, notification channels, escalation policies, Agent 
 | `GET /api/v1/settings` | `config:write` or `accounts:write` | Current settings `version`, `settings` object, boolean `configured_secrets` summary and `ssh_identity` public keys (never secret values) |
 | `PUT /api/v1/settings` | `accounts:write` and `config:write` | Atomically validate, encrypt, store and hot-reload updated `settings` and/or `secrets` against `if_version` (`settings.conflict` on version mismatch, `settings.invalid` on validation error) |
 | `POST /api/v1/settings/rules-token` | `accounts:write` | Generate, store and hot-reload a new bearer token for the rule engine, returning `{"rules_token": "…"}` once |
-| `GET /api/v1/settings/{section}` | `config:write` or `accounts:write` | One section as the console's Settings page shows it: `general` (public URL, proxies, language, time zone, branding, links, share-link lifetime, OAuth), `security` (two-factor sign-in required, session lifetime, recent sign-in), `alerting` (routing, escalation, acknowledgement, the Feishu app, Pushover, Bark, healthchecks.io, agents' hooks, change events, and the older notification webhook and Slack settings), `ssh` or `storage`; its secrets only as set or not (`settings.no_section` for another name) |
+| `GET /api/v1/settings/{section}` | `config:write` or `accounts:write` | One section as the console's Settings page shows it: `general` (public URL, proxies, language, time zone, branding, links, share-link lifetime, OAuth), `security` (two-factor sign-in required, session lifetime, recent sign-in), `alerting` (routing, escalation, acknowledgement, the Feishu app, Pushover, Bark, healthchecks.io, agents' hooks, change events, and the older notification webhook and Slack settings), `ssh`, `storage` or `vault` (the hosts API credentials may be sent to, the exposed-password check); its secrets only as set or not (`settings.no_section` for another name) |
 | `PATCH /api/v1/settings/{section}` | `accounts:write` and `config:write` | Change one section: `settings` is a JSON merge patch of the section's keys, `secrets` sets its secrets, `if_version` guards against a change made meanwhile (`settings.not_in_section` for a key of another section) |
 
 ## Status pages and maintenance
@@ -434,7 +432,7 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 
 | Route | Scope | What |
 | --- | --- | --- |
-| `GET /api/v1/token` | any | The caller: who it is (`actor`, `user`, `agent`, `preset`), its credential (`token`, or `oauth` with the `client`), what it may do now, its machine access (`machine_access`: `all`, `named` or `none`, with `machines`, `machine_until` and `machine_summary`; `machine_scope` says the same as `all`, `listed` or `none`), SSH key fingerprints, expiry, lifetime, the last renewal, whether and when it may renew; never the secret. Kept for the released on-call harness; `GET /api/v1/me` replaces it |
+| `GET /api/v1/token` | any | The caller: who it is (`actor`, `user`, `agent`, `preset`), its credential (`token`, or `oauth` with the `client`), what it may do now, its machine access (`machine_access`: `all`, `named` or `none`, with `machines`, `machine_until` and `machine_summary`; `machine_scope` says the same as `all`, `listed` or `none`), SSH key fingerprints, expiry, lifetime, the last renewal, whether and when it may renew; never the secret. Deprecated: kept for the on-call harness of earlier releases; `GET /api/v1/me` says the same, and `beacon-oncall check` reads it now |
 | `GET /api/v1/tokens` | any | The tokens the caller may see: an owner every token; a person their agents'; an agent its own; a token of its own itself. Each with its `kind` (`agent`, `machine`, `standalone`), scopes, machine access, expiry, whether it is the caller's (`current`) and whether the caller may delete it (`revocable`); never a secret |
 | `POST /api/v1/tokens/{name}/renew` | the token itself | A new secret, shown once, expiring the token's lifetime from now; the old secret keeps working for ten minutes. Sent with the token it names (`token.not_yours` otherwise). At most once every 24 hours; never for an enrolled machine's token, nor for an OAuth access token, which its client refreshes |
 | `POST /api/v1/tokens/{name}/claim` | `accounts:write` | Make a legacy token an agent's (`owner`, `agent`, `preset`), never widening what it may do |
@@ -583,7 +581,7 @@ Each sends with a token of its own:
 | `settings.unavailable` | 503 | System settings storage is unavailable on this instance |
 | `settings.invalid` | 422 | The system settings or secrets update failed validation; nothing changed |
 | `settings.conflict` | 409 | System settings changed since `if_version`; read `GET /api/v1/settings` and retry |
-| `settings.no_section` | 404 | No settings section of that name; the sections are `general`, `security`, `alerting`, `ssh` and `storage` |
+| `settings.no_section` | 404 | No settings section of that name; the sections are `general`, `security`, `alerting`, `ssh`, `storage` and `vault` |
 | `settings.not_in_section` | 400 | A key or secret that belongs to another section |
 | `enroll.exists` | 409 | A gateway node with this kind and subject is already enrolled; set `rotate: true` to replace its token |
 | `status.not_found` | 404 | No status page of that name |

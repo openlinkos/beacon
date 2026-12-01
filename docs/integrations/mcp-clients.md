@@ -26,7 +26,7 @@ There are two ways, and a client needs either one of them:
 Ask Beacon who the token acts for:
 
 ```bash
-curl -H "Authorization: Bearer lbt_…" https://status.example.com/api/v1/token
+curl -H "Authorization: Bearer lbt_…" https://status.example.com/api/v1/me
 ```
 
 The answer is who the token acts for, as its holder sees it. The MCP tool `whoami` says the same.

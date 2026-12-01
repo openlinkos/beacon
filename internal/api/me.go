@@ -41,8 +41,9 @@ type Me struct {
 	Username    string `json:"username,omitempty"`     // the person; for an agent, the person it acts for
 	DisplayName string `json:"display_name,omitempty"` // the person's
 	Agent       string `json:"agent,omitempty"`
-	Preset      string `json:"preset,omitempty"` // an agent's preset
-	Token       string `json:"token,omitempty"`  // the token the caller came with
+	Preset      string `json:"preset,omitempty"`  // an agent's preset
+	Token       string `json:"token,omitempty"`   // the token the caller came with
+	Subject     string `json:"subject,omitempty"` // what a machine's or service's token writes as
 	// Credential is what the caller came with: a token, an OAuth sign-in (with its Client), or the
 	// console's session.
 	Credential   string   `json:"credential"`
@@ -125,7 +126,7 @@ func (s *Server) MeOf(p store.Principal, lang i18n.Lang) Me {
 	if scopes == nil {
 		scopes = []string{}
 	}
-	out := Me{Kind: "token", Name: p.Name(), Username: p.User, Agent: p.Agent, Preset: p.Preset, Token: p.Token, Scopes: scopes, Client: p.Client,
+	out := Me{Kind: "token", Name: p.Name(), Username: p.User, Agent: p.Agent, Preset: p.Preset, Token: p.Token, Subject: p.Subject, Scopes: scopes, Client: p.Client,
 		Admin: p.Agent == "" && p.Has("accounts:write"), MachineScope: bridge.MachineScope(p.MachineAccess),
 		MachineAccessView: bridge.AccessView(p.MachineAccess), Features: s.features(), Version: buildinfo.Version, Expires: p.Expires}
 	switch {
