@@ -139,7 +139,7 @@ type SignIn = { seq: number; time: string; username: string; agent?: string; kin
 function useResultName(): (r: string) => { label: string; tone: string } {
   const { t } = useI18n()
   return r => ({
-    success: { label: t('Signed in'), tone: 'success' },
+    success: { label: t('Succeeded'), tone: 'success' },
     wrong_password: { label: t('Wrong password'), tone: 'danger' },
     wrong_code: { label: t('Wrong code'), tone: 'danger' },
     locked: { label: t('Locked out'), tone: 'warning' },
