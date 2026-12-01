@@ -2,6 +2,7 @@ package vault
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -533,6 +534,7 @@ func (s *Service) EmergencyItems(ctx context.Context, p store.Principal, via, id
 	}
 	out := []Item{}
 	seen := p.Key() + "\x00" + id
+	var looked time.Time
 	err := s.write(ctx, &p, func(st *state, w who) error {
 		r, err := st.granted(w, id)
 		if err != nil {
@@ -545,10 +547,16 @@ func (s *Service) EmergencyItems(ctx context.Context, p store.Principal, via, id
 		})
 		if last, ok := s.emergSeen.Load(seen); !ok || st.now.Sub(last.(time.Time)) >= 10*time.Minute {
 			st.record(w.event(via, "vault.emergency.view", r.ID, r.Grantor+"'s vault: "+itoa(len(out))+" items"))
-			s.emergSeen.Store(seen, st.now)
+			looked = st.now
 		}
 		return nil
 	})
+	if err != nil && !errors.Is(err, ErrAnchorPending) {
+		return nil, err
+	}
+	if !looked.IsZero() {
+		s.emergSeen.Store(seen, looked) // only once the look is on record
+	}
 	if err != nil {
 		return nil, err
 	}
