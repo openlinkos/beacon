@@ -2,7 +2,7 @@
 # Sourced by smoke.sh. Each machine record leads to its own disposable SSH server and host key.
 
 smoke_session_access() {
-  local allowed=$1 addr=$2 other writer run body suffix path="$status_url/api/v1/sessions"
+  local allowed=$1 addr=$2 other writer rule run body suffix path="$status_url/api/v1/sessions"
   local missing=20000101-000000-abcdef-1 expected sign_in
   ssh-keygen -q -t ed25519 -N '' -f "$work/second_target_key"
   cat > "$work/second_sshd.conf" <<CONFIG
@@ -18,8 +18,13 @@ AllowUsers beacon
 CONFIG
   sudo /usr/sbin/sshd -f "$work/second_sshd.conf"
   beacon machine add second-target "$addr" >/dev/null
-  writer=$(beacon token create smoke-second-machine -scopes machines:ssh -machines second-target -expires 1h)
+  # A standalone token reaches the second machine, to run commands only, through an access rule of its own.
+  writer=$(beacon token create smoke-second-machine -scopes machines:ssh -expires 1h)
   printf '::add-mask::%s\n' "$writer"
+  rule=$(beacon access add -name 'Reference second machine' -subjects token:smoke-second-machine -machines second-target \
+    -actions exec | sed -n 's/^access rule \([^ ]*\) added:.*/\1/p')
+  test -n "$rule"
+  beacon access reach token:smoke-second-machine | grep -Eq '^[[:space:]]+second-target[[:space:]]+beacon \(exec\)$'
   run=$(token=$writer rpc '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"run_command","arguments":{"machine":"second-target","command":"id -un"}}}')
   other=$(jq -er '.result.structuredContent | select(.exit_code == 0 and .stdout == "beacon\n") | .session' <<< "$run")
   test "$other" != "$allowed"
@@ -48,6 +53,7 @@ CONFIG
   smoke_share_status 200 "$status_url/console/sessions/$other" -b "$work/cookies"
   smoke_share_status 200 "$status_url/console/sessions/$other/recording" -b "$work/cookies"
   beacon token revoke smoke-second-machine >/dev/null
+  beacon access remove "$rule" >/dev/null
   printf 'Scoped REST and MCP session reads obeyed the machine limit; the signed-in owner could still replay both recordings.\n'
 }
 
