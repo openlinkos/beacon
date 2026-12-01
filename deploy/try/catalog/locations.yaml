@@ -1,6 +1,6 @@
 # Probe locations for the try environment: one, running as a container beside Beacon on this machine.
-# The rules in rules/probes.yml are written for it (in the reference deployment a service is down only
-# when at least two locations fail it; here every location that reports it must, and there is one).
+# Beacon judges each monitor from the locations that report it: with only this one, its failure is enough
+# (with several, as in the reference deployment, a monitor is down only when at least two fail it).
 locations:
   - id: edge-1
     name: This laptop - the try environment

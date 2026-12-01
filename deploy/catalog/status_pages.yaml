@@ -1,9 +1,9 @@
 # The public status page (docs/guide/status-pages.md), served without signing in at https://<STATUS_HOST>/status with its JSON
-# (/status.json), Atom feed and badges. Each component is backed by the probe targets of the services it names, by
-# their service label (targets/all-web.yaml); the page shows their state now and over 90 days, as the probes agree
-# on it. Incidents are the availability alerts on those services; a note on one that begins with "public:" is an
-# update for the public. Planned work is announced with POST /api/v1/maintenance (MCP schedule_maintenance).
-# Replace the components with your own services, or remove this file for no public page.
+# (/status.json), Atom feed and badges. Each component is backed by the monitors it names, by id
+# (monitors/monitors.yaml); the page shows their state now and over 90 days, as the probes agree on it. Incidents
+# are the availability alerts on those monitors; a note on one that begins with "public:" is an update for the
+# public. Planned work is announced with POST /api/v1/maintenance (MCP schedule_maintenance). Replace the
+# components with your own monitors, edit the page in place in the console, or remove this file for no public page.
 status_pages:
   - name: status
     title: Example Status

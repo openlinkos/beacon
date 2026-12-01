@@ -13,10 +13,11 @@ tests:
       - series: 'probe_success{job="probe",service="demo-web",severity="critical",failure_domain="try",location="edge-1",region="overseas"}'
         values: '1x5'
     alert_rule_test:
-      - eval_time: 4m15s
+      # the last result is at 2m30s: none for 2 minutes from 4m30s, and 30 seconds more for the alert
+      - eval_time: 4m45s
         alertname: ProbeLocationDown
         exp_alerts: []
-      - eval_time: 4m45s
+      - eval_time: 5m
         alertname: ProbeLocationDown
         exp_alerts:
           - exp_labels:

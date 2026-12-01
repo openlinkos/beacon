@@ -1,0 +1,20 @@
+# The demo service: a small web server on the demo machine (the container beacon-try-demo), checked by
+# the one location. `docker compose exec demo stop-web` breaks it and `start-web` (which the agent runs
+# through the SSH channel) repairs it; healthz is what the probe asks for. Plain http is allowed here: the
+# demo service has no TLS, being a container on the same compose network. Checked every 20 seconds, and
+# down after two failed checks in a row, so that a broken service reaches the alert within about a minute.
+# The reference deployment's monitors are in ../../monitors/monitors.yaml.
+monitors:
+  - id: demo-web
+    name: demo-web
+    type: http
+    target: http://demo:8080/healthz
+    interval: 20
+    timeout: 5
+    retries: 1
+    severity: critical
+    failure_domain: try
+    ip_version: ip4
+    http:
+      accepted_status: ["200"]
+      max_redirects: 0
