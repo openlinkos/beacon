@@ -100,7 +100,7 @@ server {
 }
 ```
 
-Then start the probe with `-docker-host tcp://127.0.0.1:2375`: with the reference unit, a drop-in (`systemctl edit beacon-probe`) that repeats its `ExecStart` with the flag added. A general-purpose proxy that allows every `GET` under `/containers` also serves logs and copies files out of containers; limit it to `/json`.
+Then start the probe with `-docker-host tcp://127.0.0.1:2375`: with the reference unit, add `BEACON_PROBE_DOCKER_HOST=tcp://127.0.0.1:2375` to `/etc/beacon-probe/agent.env` and restart it. To read the Engine's own socket instead, the unit also needs the socket's group (`systemctl edit beacon-probe`, `SupplementaryGroups=docker`). A general-purpose proxy that allows every `GET` under `/containers` also serves logs and copies files out of containers; limit it to `/json`.
 
 ## When a monitor is down {#evaluation}
 
