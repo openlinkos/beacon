@@ -47,6 +47,7 @@ export const monitoring: Area = {
     { path: '/monitors/:id/edit', scope: 'config:write', render: ({ params }) => <MonitorFormPage id={params.id} /> },
     { path: '/monitors/:id', scope: 'status:read|config:write', render: ({ params, query }) => <MonitorsPage selected={params.id} query={query} /> },
     { path: '/alerts', scope: 'status:read', render: ({ query }) => <AlertsPage query={query} /> },
+    { path: '/alerts/:id/episodes/:episode', scope: 'status:read', render: ({ params }) => <AlertPage key={params.id + params.episode} id={params.id} episode={params.episode} /> },
     { path: '/alerts/:id', scope: 'status:read', render: ({ params }) => <AlertPage key={params.id} id={params.id} /> },
     { path: '/status-pages', scope: 'status:read|config:write', render: () => <StatusPagesPage /> },
     { path: '/status-pages/:name', scope: 'status:read|config:write', render: ({ params }) => <StatusPageEditor key={params.name} name={params.name} /> },
@@ -57,7 +58,6 @@ export const monitoring: Area = {
     { path: '/notifications/:id', scope: 'status:read|config:write', render: ({ params }) => <NotificationsPage selected={params.id} /> },
   ],
   redirects: [
-    { from: '/alerts/:id/episodes/:episode', to: '/alerts/:id' },
     { from: '/incidents', to: '/alerts?view=resolved' },
     { from: '/incidents/:id', to: '/alerts?view=resolved' },
     { from: '/silences', to: '/alerts?view=silences' },
