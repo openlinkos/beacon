@@ -20,6 +20,13 @@ import (
 // with their console session) is named by the test's X-Test-Person header.
 func vaultServer(t *testing.T) (*httptest.Server, map[string]store.Principal, string) {
 	t.Helper()
+	srv, people, token, _ := vaultServerWith(t)
+	return srv, people, token
+}
+
+// vaultServerWith is vaultServer with the vault it serves.
+func vaultServerWith(t *testing.T) (*httptest.Server, map[string]store.Principal, string, *vault.Service) {
+	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "beacon.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +81,7 @@ func vaultServer(t *testing.T) (*httptest.Server, map[string]store.Principal, st
 	mux.HandleFunc(vaultPublicRoute, s.accessSend)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return srv, people, token
+	return srv, people, token, v
 }
 
 func vaultDo(t *testing.T, srv *httptest.Server, who, method, path, body string) (int, map[string]any) {

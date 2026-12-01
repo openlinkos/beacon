@@ -122,6 +122,20 @@ type Credentials struct {
 	// ExposedPasswordCheck lets the vault's reports ask the Have I Been Pwned range API about passwords
 	// (five hexadecimal digits of each SHA-1); off unless an owner switches it on.
 	ExposedPasswordCheck bool `json:"exposed_password_check,omitempty"`
+	// AttachmentMaxMiB is the most one file attached to an item may hold, in MiB (0: 100).
+	AttachmentMaxMiB int `json:"attachment_max_mib,omitempty"`
+	// AttachmentVaultMaxMiB is the most a vault's attachments may hold together, in MiB: each person's
+	// own vault, and the shared collections together (0: no limit).
+	AttachmentVaultMaxMiB int `json:"attachment_vault_max_mib,omitempty"`
+}
+
+// MaxAttachmentMiB is the most credentials.attachment_max_mib may be.
+const MaxAttachmentMiB = 4096
+
+// AttachmentLimits are the vault's attachment limits in bytes: one file (0: the vault's default) and a
+// vault's together (0: none).
+func (c Credentials) AttachmentLimits() (file, vault int64) {
+	return int64(c.AttachmentMaxMiB) << 20, int64(c.AttachmentVaultMaxMiB) << 20
 }
 
 // Branding configures public status page titles and attribution.
@@ -489,6 +503,12 @@ func (c *Config) validate() error {
 	}
 	if c.SSH.Keep.D() < 24*time.Hour {
 		bad("ssh.keep is at least 24h")
+	}
+	if n := c.Credentials.AttachmentMaxMiB; n < 0 || n > MaxAttachmentMiB {
+		bad("credentials.attachment_max_mib is 1 to 4096 (0: 100)")
+	}
+	if n := c.Credentials.AttachmentVaultMaxMiB; n < 0 || n > 1<<20 {
+		bad("credentials.attachment_vault_max_mib is 0 (no limit) to 1048576")
 	}
 
 	if t := c.Storage.Audit.CheckpointInterval.D(); t < time.Minute {

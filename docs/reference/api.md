@@ -386,6 +386,10 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `POST /api/v1/vault/items/{id}/totp` | person with `view` | The current code, its period and the seconds left |
 | `GET /api/v1/vault/items/{id}/history` | person | What was done with the item, newest first |
 | `POST /api/v1/vault/items/{id}/use` | person, or agent with `use` or `read` | Send an API credential's request with its secret (`path`, `query`, `body`, `content_type`); returns `status`, `content_type` and the answer's text with the secret taken out |
+| `GET /api/v1/vault/items/{id}/attachments` | person | The item's files: `id`, `name`, `size`, `uploaded_at`, `uploaded_by` |
+| `POST /api/v1/vault/items/{id}/attachments` | person with `edit` | Attach a file: the body is the file, `?name=` its name. At most `credentials.attachment_max_mib`, within the vault's room |
+| `POST /api/v1/vault/items/{id}/attachments/{attachment}/download` | person with `view` | The file, as a reveal: a recent sign-in, and `password` for a reprompt item |
+| `DELETE /api/v1/vault/items/{id}/attachments/{attachment}` | person with `edit` | Delete a file |
 | `GET /api/v1/vault/folders` | person | Their folders, each with how many items it holds |
 | `POST /api/v1/vault/folders` | person | Add a folder (`name`) |
 | `PATCH /api/v1/vault/folders/{id}` | person | Rename it |
@@ -398,6 +402,16 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `GET /api/v1/vault/grants` | person | The agents' grants on what they manage, and those to their own agents; `?item=`, `?collection=`, `?agent=` |
 | `POST /api/v1/vault/grants` | person with `manage` | Give an agent (`agent`) an item (`item_id`) or a collection (`collection_id`) in `use` or `read` mode `until` a time within 365 days |
 | `DELETE /api/v1/vault/grants/{id}` | person with `manage`, or the agent's owner | End a grant at once |
+| `GET /api/v1/vault/emergency-access` | person | The emergency contacts they named (`trusted`), the people who named them (`designated`), and for an owner every relationship (`all`) |
+| `POST /api/v1/vault/emergency-access` | person | Name a trusted emergency contact (`grantee`, `level` `view` or `takeover`, `wait_days` 1 to 90); needs a recent sign-in |
+| `PATCH /api/v1/vault/emergency-access/{id}` | the grantor | Change `level` or `wait_days` at its `revision`, before the contact asks for access |
+| `DELETE /api/v1/vault/emergency-access/{id}` | the grantor or the contact | End it at once |
+| `POST /api/v1/vault/emergency-access/{id}/accept` | the contact | Accept being one |
+| `POST /api/v1/vault/emergency-access/{id}/request` | the contact | Ask for access: granted when the grantor approves, or by itself when the wait time runs out |
+| `POST /api/v1/vault/emergency-access/{id}/approve` | the grantor | Grant a pending request now |
+| `POST /api/v1/vault/emergency-access/{id}/reject` | the grantor | Reject a pending request, or revoke access granted |
+| `GET /api/v1/vault/emergency-access/{id}/items` | the contact, access granted | The grantor's personal items, read-only; each opens through its own routes |
+| `POST /api/v1/vault/emergency-access/{id}/takeover` | the contact, takeover granted | Move all the grantor's personal items into their own vault or a collection they edit (`collection_id`); needs `password` |
 | `POST /api/v1/vault/generate` | person or agent | A password (`length`, `uppercase`, `lowercase`, `digits`, `symbols`, `avoid_ambiguous`, `min_digits`, `min_symbols`) or a passphrase (`type: passphrase`, `words`, `separator`, `capitalise`, `include_number`), with its entropy |
 | `GET /api/v1/vault/sends` | person | Their Sends |
 | `POST /api/v1/vault/sends` | person | Store a Send the browser encrypted (`ciphertext`, `iv`, `name`, `password`, `hide_sender`, `disabled`, `max_views`, `expires_at`, `deletion_at`) |
@@ -424,6 +438,9 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `vault.upstream` | 502 | The API credential's service could not be reached |
 | `vault.anchor_pending` | 503 | A change was written; its rollback anchor is awaiting verification |
 | `vault.unavailable` | 503 | The vault cannot be verified or is not available on this Beacon |
+| `vault.attachment_too_large` | 413 | The file is larger than `credentials.attachment_max_mib` allows |
+| `vault.storage_full` | 413 | The vault's attachments would hold more than `credentials.attachment_vault_max_mib` |
+| `vault.emergency_state` | 409 | The emergency access is not in a state that allows this (not yet accepted, nothing asked, not granted); read it again |
 | `send.not_found` | 404 | The Send does not exist or is no longer available |
 | `send.password_required` | 401 | The Send is protected by a password |
 | `send.password_wrong` | 403 | The Send's password is not right |

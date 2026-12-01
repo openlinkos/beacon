@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-35b7307a
+sourceHash: sha256-dfad62f2
 ---
 
 # REST API
@@ -390,6 +390,10 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/vault/items/{id}/totp` | 有 `view` 权限的人 | 当前验证码、周期和剩余秒数 |
 | `GET /api/v1/vault/items/{id}/history` | 人 | 对该条目做过的操作，最新的在前 |
 | `POST /api/v1/vault/items/{id}/use` | 人，或有 `use` 或 `read` 授权的 Agent | 带上密钥发送 API 凭据的请求（`path`、`query`、`body`、`content_type`）；返回 `status`、`content_type` 和去掉了密钥的响应文本 |
+| `GET /api/v1/vault/items/{id}/attachments` | 人 | 条目的附件：`id`、`name`、`size`、`uploaded_at`、`uploaded_by` |
+| `POST /api/v1/vault/items/{id}/attachments` | 有 `edit` 权限的人 | 添加附件：请求体就是文件，`?name=` 是文件名。不超过 `credentials.attachment_max_mib`，且在密码库的空间之内 |
+| `POST /api/v1/vault/items/{id}/attachments/{attachment}/download` | 有 `view` 权限的人 | 下载附件，与查看密钥相同：需要最近登录，每次输入密码的条目还要给出 `password` |
+| `DELETE /api/v1/vault/items/{id}/attachments/{attachment}` | 有 `edit` 权限的人 | 删除附件 |
 | `GET /api/v1/vault/folders` | 人 | 自己的文件夹，及每个文件夹里有多少条目 |
 | `POST /api/v1/vault/folders` | 人 | 添加文件夹（`name`） |
 | `PATCH /api/v1/vault/folders/{id}` | 人 | 重命名 |
@@ -402,6 +406,16 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `GET /api/v1/vault/grants` | 人 | 给 Agent 的、针对自己所管理内容的授权，以及给自己的 Agent 的授权；`?item=`、`?collection=`、`?agent=` |
 | `POST /api/v1/vault/grants` | 有 `manage` 权限的人 | 以 `use` 或 `read` 模式把一个条目（`item_id`）或集合（`collection_id`）授权给 Agent（`agent`），有效至 `until`，最长 365 天 |
 | `DELETE /api/v1/vault/grants/{id}` | 有 `manage` 权限的人，或该 Agent 的主人 | 立即结束授权 |
+| `GET /api/v1/vault/emergency-access` | 人 | 自己指定的紧急联系人（`trusted`）、指定自己的人（`designated`）；所有者还能看到全部关系（`all`） |
+| `POST /api/v1/vault/emergency-access` | 人 | 指定一位可信的紧急联系人（`grantee`，`level` 为 `view` 或 `takeover`，`wait_days` 为 1 到 90）；需要最近登录 |
+| `PATCH /api/v1/vault/emergency-access/{id}` | 授予者 | 在联系人申请之前，在给定的 `revision` 上修改 `level` 或 `wait_days` |
+| `DELETE /api/v1/vault/emergency-access/{id}` | 授予者或联系人 | 立即解除 |
+| `POST /api/v1/vault/emergency-access/{id}/accept` | 联系人 | 接受成为紧急联系人 |
+| `POST /api/v1/vault/emergency-access/{id}/request` | 联系人 | 申请访问：授予者批准时授予，或等待期满后自动授予 |
+| `POST /api/v1/vault/emergency-access/{id}/approve` | 授予者 | 立即批准待处理的申请 |
+| `POST /api/v1/vault/emergency-access/{id}/reject` | 授予者 | 拒绝待处理的申请，或撤销已授予的访问 |
+| `GET /api/v1/vault/emergency-access/{id}/items` | 已获授权的联系人 | 授予者的个人条目，只读；每个条目通过它自己的接口打开 |
+| `POST /api/v1/vault/emergency-access/{id}/takeover` | 已获接管授权的联系人 | 把授予者的全部个人条目移到自己的密码库，或自己可以编辑的集合（`collection_id`）；需要 `password` |
 | `POST /api/v1/vault/generate` | 人或 Agent | 生成密码（`length`、`uppercase`、`lowercase`、`digits`、`symbols`、`avoid_ambiguous`、`min_digits`、`min_symbols`）或口令短语（`type: passphrase`、`words`、`separator`、`capitalise`、`include_number`），附带其熵值 |
 | `GET /api/v1/vault/sends` | 人 | 自己的 Send |
 | `POST /api/v1/vault/sends` | 人 | 保存一个浏览器已加密的 Send（`ciphertext`、`iv`、`name`、`password`、`hide_sender`、`disabled`、`max_views`、`expires_at`、`deletion_at`） |
@@ -428,6 +442,9 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `vault.upstream` | 502 | 无法连接 API 凭据对应的服务 |
 | `vault.anchor_pending` | 503 | 变更已写入，它的防回滚锚点正在等待验证 |
 | `vault.unavailable` | 503 | 无法验证密码库，或这个 Beacon 上没有密码库 |
+| `vault.attachment_too_large` | 413 | 文件超过了 `credentials.attachment_max_mib` 允许的大小 |
+| `vault.storage_full` | 413 | 密码库的附件总量将超过 `credentials.attachment_vault_max_mib` |
+| `vault.emergency_state` | 409 | 紧急访问当前的状态不允许这样做（尚未接受、没有申请、尚未授予）；请重新读取 |
 | `send.not_found` | 404 | Send 不存在或已不再可用 |
 | `send.password_required` | 401 | Send 受密码保护 |
 | `send.password_wrong` | 403 | Send 的密码不对 |

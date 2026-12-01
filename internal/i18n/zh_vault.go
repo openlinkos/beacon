@@ -11,6 +11,18 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"%s revoked agent %s's access to %s via %s":            "%[1]s 经%[4]s撤销了 Agent %[2]s 对 %[3]s 的访问",
 	"%s imported %d items into vault collection %s via %s": "%[1]s 经%[4]s向密码库集合 %[3]s 导入了 %[2]d 个条目",
 
+	// chat echoes of emergency access
+	"%s named %s as an emergency contact who may view their vault after a wait of %d days, via %s":      "%[1]s 经%[4]s指定 %[2]s 为紧急联系人：申请后等待 %[3]d 天即可查看其密码库",
+	"%s named %s as an emergency contact who may take over their vault after a wait of %d days, via %s": "%[1]s 经%[4]s指定 %[2]s 为紧急联系人：申请后等待 %[3]d 天即可接管其密码库",
+	"%s accepted being the emergency contact for the vault of %s via %s":                                "%[1]s 经%[3]s接受成为 %[2]s 密码库的紧急联系人",
+	"%s asked for emergency access to the vault of %s via %s; it is granted at %s unless %s rejects it": "%[1]s 经%[3]s申请紧急访问 %[2]s 的密码库；除非 %[5]s 拒绝，将于 %[4]s 自动授予",
+	"%s granted %s emergency access to their vault via %s":                                              "%[1]s 经%[3]s批准 %[2]s 紧急访问其密码库",
+	"%s rejected %s's request for emergency access to their vault via %s":                               "%[1]s 经%[3]s拒绝了 %[2]s 紧急访问其密码库的申请",
+	"%s revoked %s's emergency access to their vault via %s":                                            "%[1]s 经%[3]s撤销了 %[2]s 对其密码库的紧急访问",
+	"%s ended %s's emergency access to the vault of %s via %s":                                          "%[1]s 经%[4]s解除了 %[2]s 对 %[3]s 密码库的紧急访问",
+	"%s took over %d items of the vault of %s through emergency access via %s":                          "%[1]s 经%[4]s通过紧急访问接管了 %[3]s 密码库中的 %[2]d 个条目",
+	"%s's emergency access to the vault of %s is granted: the wait of %d days ran out":                  "等待期 %[3]d 天已满，%[1]s 已获得对 %[2]s 密码库的紧急访问",
+
 	"The vault is unavailable": "密码库不可用",
 
 	// the agent tools, as the console's API page describes them

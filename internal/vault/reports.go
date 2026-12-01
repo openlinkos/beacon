@@ -104,7 +104,7 @@ func (s *Service) Reports(ctx context.Context, p store.Principal, via string, in
 	err := s.read(p, func(st *state, w who) error {
 		st.eachItem(func(it *itemRow) {
 			r := st.itemRank(w, it)
-			if !it.Deleted.IsZero() || r == rankNone {
+			if !it.Deleted.IsZero() || r == rankNone || st.borrowed(w, it) {
 				return
 			}
 			ref := ReportItem{ID: it.ID, Name: it.Name, Type: it.Type, Owner: it.Owner, CollectionIDs: slices.Clone(it.Collections)}
