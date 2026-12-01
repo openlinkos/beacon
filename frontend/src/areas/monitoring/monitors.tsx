@@ -12,7 +12,7 @@ import { useCan } from '../../lib/session'
 import { Chart, EmptyState, HeartbeatBar, Menu, Mono, SkeletonRows, StatCard, copyText, toast, useConfirm } from '../../ui'
 import type { MenuItem } from '../../ui'
 import {
-  beatStatus, Chips, locationName, ms, percent, reasonText, severityWords, statuses, StatusPill, statusWord, Tags,
+  beatStatus, Chips, locationName, ms, percent, reasonText, serviceSummary, severityWords, statuses, StatusPill, statusWord, Tags,
   typeWords, useLocations,
 } from './shared'
 import type { Beat, Maintenance, MonitorEvent, MonitorItem, MonitorList, Location, TagView } from './shared'
@@ -374,7 +374,8 @@ function MonitorDetail({ id, colours, onChanged }: { id: string; colours: Map<st
   const st = m.stats
   const series = rt.data?.response_time.series ?? []
   const chart = chartData(series)
-  const meta = [t(typeWords[m.type]), t('every {interval}', { interval: format.duration(m.interval * 1000) }), t(severityWords[m.severity] ?? m.severity)]
+  const meta = [t(typeWords[m.type]), ...serviceSummary(t, m), t('every {interval}', { interval: format.duration(m.interval * 1000) }),
+    t(severityWords[m.severity] ?? m.severity)]
 
   return (
     <article className="mon-monitor">
