@@ -105,7 +105,7 @@ func TestProtocolAndLenientParse(t *testing.T) {
   ping: {prober: icmp, icmp: {packets: 2}}
   dns: {prober: dns, dns: {query_type: mx}}
   future: {prober: http, http: {method: GET, fail_if_header_matches: []}}
-  smtp: {prober: smtp}
+  ldap: {prober: ldap}
 `
 	if _, err := ParseModules([]byte(file)); err == nil {
 		t.Fatal("the strict parse takes unknown fields")

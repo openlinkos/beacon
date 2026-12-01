@@ -258,6 +258,20 @@ func TestMonitors(t *testing.T) {
 	if _, err := probe.ParseModules(e.s.ModulesFor(1)); err != nil {
 		t.Errorf("older probes read their modules: %v", err)
 	}
+	db := monitor.Monitor{ID: "db", Type: monitor.TypePostgres, Target: "db.example.com", Postgres: &monitor.SQL{Username: "probe", PasswordFile: "pg"}}
+	if _, _, err := e.s.SaveMonitor(ctx, api, db, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	dbModule := monitor.ModuleName("db")
+	if e.s.ModuleProtocol(dbModule) != 3 || strings.Contains(string(e.s.ModulesFor(2)), dbModule) || !strings.Contains(string(e.s.ModulesFor(3)), dbModule) ||
+		!strings.Contains(string(e.s.ModulesFor(9)), dbModule) || !strings.Contains(string(e.s.ModulesFor(2)), module) {
+		t.Errorf("a service monitor needs protocol 3, and a probe of protocol 2 still gets the rest")
+	}
+	for p := 1; p <= 2; p++ {
+		if _, err := probe.ParseModules(e.s.ModulesFor(p)); err != nil {
+			t.Errorf("probes of protocol %d read their modules: %v", p, err)
+		}
+	}
 	groups := e.s.Targets().For("cdn-pre-cn1", "mainland", []string{"cdn-pre-us1", "cdn-pre-cn1"})
 	found := false
 	for _, g := range groups {

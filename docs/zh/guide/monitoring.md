@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f427d5c2
+sourceHash: sha256-07876a79
 ---
 
 # 检测一个服务
@@ -43,6 +43,12 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 | `ping` | 主机名或地址 | ICMP echo 有回应 | `ping`：`packets`（1 到 10） |
 | `dns` | 要解析的名字 | 名字能解析；给了 `expected` 时解析结果要是其中之一 | `dns`：`record_type`（`A`、`AAAA`、`CNAME`、`MX`、`NS`、`TXT`、`SRV` 或 `PTR`）、`resolver`（默认用各检测点自己的）、`expected` |
 | `push` | 无 | 任务至少每个间隔上报一次 | 一个令牌，只显示一次（[推送监控](heartbeats.md)） |
+| `postgres` | 主机，或 `host:port`（默认 5432） | 没有 `username` 时，服务器应答启动消息即可，要求输入密码也算。有 `username` 时，检测点登录并执行查询，给了 `expected` 时结果要与它相同 | `postgres`：`tls`、`ignore_tls`、`username`、`database`、`password_file`、`query`（默认 `SELECT 1`）、`expected`（第一行的第一个值） |
+| `mysql` | 主机，或 `host:port`（默认 3306） | 没有 `username` 时，服务器发来握手包即可。有 `username` 时，检测点登录，ping 或查询成功，给了 `expected` 时结果要与它相同 | `mysql`：同 `postgres`；没有 `query` 时做一次 ping |
+| `mongodb` | 主机，或 `host:port`（默认 27017） | 服务器对 `hello` 应答 `ok: 1`；设置了 `require_primary` 时还要是可写主节点 | `mongodb`：`tls`、`ignore_tls`、`require_primary` |
+| `redis` | 主机，或 `host:port`（默认 6379） | `PING` 得到 `PONG`；设置了 `password_file` 时先登录 | `redis`：`tls`、`ignore_tls`、`username`（ACL 用户，需配合 `password_file`）、`password_file` |
+| `mqtt` | 主机，或 `host:port`（默认 1883，使用 TLS 时 8883） | Broker 接受 MQTT 3.1.1 连接 | `mqtt`：`tls`、`ignore_tls`、`username`、`password_file` |
+| `smtp` | 主机，或 `host:port`（默认 25，`tls` 时 465） | 服务器以 220 问候，并以 2xx 应答 `EHLO`；要求时先完成 `STARTTLS` | `smtp`：`starttls`（服务器必须提供）、`tls`（一开始就用 TLS）、`ignore_tls` |
 | `registry` | 镜像仓库的 `https` URL | 仓库能给出镜像的 manifest | `registry`：`repository`、`reference`、`username`、`password_file` |
 | `git` | 仓库的 `https` URL | 仓库返回它的 refs | `git`：`username`、`password_file` |
 | `rdap` | 域名 | 域名已注册；读出它的到期时间 | `rdap`：`server`（默认 `https://rdap.org`） |
@@ -57,7 +63,15 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 - `channels`，即接收它通知的[通知渠道](#channels)，以及 `resend_interval`；
 - `paused`、`upside_down`、`cert_expiry_days`、`ip_version`（`ip4` 或 `ip6`），以及它所属的分组 `parent`。
 
-**HTTP 认证、镜像仓库和 Git 的密码与令牌**从不写进监控。`password_file` 和 `bearer_token_file` 只写各检测点密钥目录（默认 `/etc/beacon-probe/secrets`）里的文件名。带路径的值会被拒绝，返回 `config.invalid`，所以有 `config:write` 也无法让检测点读取它机器上的任意文件。
+**HTTP 认证、数据库、Redis、MQTT、镜像仓库和 Git 的密码与令牌**从不写进监控。`password_file` 和 `bearer_token_file` 只写各检测点密钥目录（默认 `/etc/beacon-probe/secrets`）里的文件名。带路径的值会被拒绝，返回 `config.invalid`，所以有 `config:write` 也无法让检测点读取它机器上的任意文件。
+
+**数据库、消息 Broker 和邮件服务器**用它们自己的协议检测，检测点上不装任何驱动。给检测点单独建一个账号，权限只够登录和执行查询。需要知道的几点：
+
+- **TLS。** 设置 `tls` 后，PostgreSQL 和 MySQL 像它们的客户端一样在协议里请求 TLS；服务器不提供时检测失败，原因为 `tls`。证书的到期时间也是检测结果，和 HTTPS 一样，所以 `cert_expiry_days` 会提醒。
+- **PostgreSQL** 用 SCRAM-SHA-256 或 MD5 登录。检测点只在 TLS 上发送明文密码：服务器在明文连接上要求明文密码时，检测失败，原因为 `auth`。
+- **MySQL 和 MariaDB** 用 `mysql_native_password` 或 `caching_sha2_password` 登录。服务器缓存里没有这个密码时，`caching_sha2_password` 需要密码本身。检测点通过 TLS 发送它；没有 TLS 时，像 `mysql --get-server-public-key` 那样向服务器要 RSA 公钥，用它加密后发送。如果线路上有人可能冒充服务器，请使用 TLS。
+- **SMTP** 读取问候语并发送 `EHLO`。不发邮件，也从不登录。
+- **监控项页面**会说明检测方式：是否使用 TLS、以哪个用户登录、执行的查询和预期的值。
 
 **Ping** 不需要在检测点上装额外的软件。系统允许时它用非特权 ICMP 套接字（Linux 上在 `net.ipv4.ping_group_range` 范围内的用户、macOS、BSD），否则用原始套接字，这需要 root 或 `CAP_NET_RAW`。两者都打不开时，检测失败，原因为 `config`，并说明为什么。
 
@@ -100,7 +114,7 @@ Beacon 根据检测点推送的结果，自己判断每个监控：
 
 推送和分组监控不由检测点检测。检测点在下一次拉取时（一分钟内）拿到修改，并按每个监控自己的间隔检测。
 
-比这个版本更旧的检测点只懂第一版检测协议。它们继续检测自己能描述的 HTTP、TCP、镜像仓库、Git 和 RDAP 监控（按它们自己的间隔），跳过其余的：ping、DNS、关键字和 JSON 查询、请求体、认证和 TLS 选项。升级某个检测点上的 `beacon-probe`，它就会检测这些。
+检测点会跳过它不能检测的监控，也不为它们上报任何结果。第一版检测协议的检测点继续检测自己能描述的 HTTP、TCP、镜像仓库、Git 和 RDAP 监控（按它们自己的间隔），跳过 ping、DNS、关键字和 JSON 查询、请求体、认证和 TLS 选项。第二版的检测点也检测这些，但跳过数据库、消息 Broker 和邮件服务器的监控（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt` 和 `smtp`）。升级某个检测点上的 `beacon-probe`，它就会全部检测。
 
 ## 添加检测点 {#locations}
 
@@ -137,10 +151,10 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `http_status` | 监控不接受的状态码 |
 | `body`、`keyword` | 缺少关键字，或者出现了必须不存在的关键字 |
 | `json_query` | JSON 查询不成立 |
-| `protocol` | 应答的类型不对 |
-| `banner` | TCP 服务没说出预期的内容 |
+| `protocol` | 应答的类型不对：不是 JSON，或者不是该数据库、消息 Broker 或邮件服务器的协议 |
+| `banner` | 服务器没说出预期的内容：一行 TCP 回应、一个错误、一次拒绝，或者与 `expected` 不同的值 |
 | `no_reply` | ping 没有收到 echo 回应 |
-| `auth`、`manifest` | 镜像仓库拒绝了凭据，或者没有这个 manifest |
+| `auth`、`manifest` | 凭据被拒绝（数据库、Redis、MQTT Broker、镜像仓库），或者镜像仓库没有这个 manifest |
 | `config` | 监控或检测点无法执行这次检测 |
 | `no_push` | 推送监控的任务没有按时上报 |
 

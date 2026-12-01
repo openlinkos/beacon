@@ -28,6 +28,7 @@ import (
 	"github.com/openlinkos/beacon/internal/catalog"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/monitor"
+	"github.com/openlinkos/beacon/internal/probe"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
 )
@@ -107,12 +108,12 @@ type State struct {
 	Monitors []monitor.Monitor // by id
 	Tags     []monitor.TagDef  // by name
 	Targets  *targets.Set      // what the monitors compile to
-	Modules  []byte            // the module file of every monitor, for probes of protocol 2
+	Modules  []byte            // the module file of every monitor, for probes of the newest protocol
 
 	entries        map[string][]byte // as stored, by key; never changed once built
 	problem        error             // why the state does not pass the checks, if it does not
 	monitorIdx     map[string]int
-	legacyModules  []byte         // the modules every probe reads (protocol 1)
+	moduleFiles    map[int][]byte // the modules a probe of each protocol reads, by protocol
 	moduleProtocol map[string]int // by module name
 	legacy         bool           // read from heartbeats, target sets and modules; Migrate stores it as monitors
 	renamed        map[string][]string
@@ -203,17 +204,13 @@ func (s *Service) Catalog() *catalog.Catalog { return s.state.Load().Catalog }
 // Targets are the probe targets in force: what the monitors compile to.
 func (s *Service) Targets() *targets.Set { return s.state.Load().Targets }
 
-// Modules is the probe module file in force, as probes of protocol 2 get it.
+// Modules is the probe module file in force, as probes of the newest protocol get it.
 func (s *Service) Modules() []byte { return s.state.Load().Modules }
 
-// ModulesFor is the module file for a probe that speaks protocol (0 and 1: the first protocol): the
-// modules it can read.
+// ModulesFor is the module file for a probe that speaks protocol (0 and 1: the first protocol; one
+// newer than this Beacon's gets the newest): the modules it can read.
 func (s *Service) ModulesFor(protocol int) []byte {
-	st := s.state.Load()
-	if protocol >= 2 {
-		return st.Modules
-	}
-	return st.legacyModules
+	return s.state.Load().moduleFiles[min(max(protocol, 1), probe.Protocol)]
 }
 
 // ModuleProtocol is the probe protocol a module needs (0: no such module).
