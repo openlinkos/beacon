@@ -266,11 +266,11 @@ func TestSubjectTokens(t *testing.T) {
 	if _, _, err := s.CreateSubjectToken("probe-x", "Bad Name", []string{"probe:write"}, time.Hour, ""); err == nil {
 		t.Fatal("a subject must be lower case letters, digits and dashes")
 	}
-	secret, tok, err := s.CreateSubjectToken("probe-cdn-pre-us1", "cdn-pre-us1", []string{"probe:write"}, time.Hour, "cli:root")
-	if err != nil || tok.Subject != "cdn-pre-us1" {
+	secret, tok, err := s.CreateSubjectToken("probe-edge-a-us1", "edge-a-us1", []string{"probe:write"}, time.Hour, "cli:root")
+	if err != nil || tok.Subject != "edge-a-us1" {
 		t.Fatalf("CreateSubjectToken: %+v %v", tok, err)
 	}
-	if got, ok := s.VerifyToken(secret); !ok || got.Subject != "cdn-pre-us1" || !got.Has("probe:write") || got.Has("status:read") {
+	if got, ok := s.VerifyToken(secret); !ok || got.Subject != "edge-a-us1" || !got.Has("probe:write") || got.Has("status:read") {
 		t.Fatalf("VerifyToken: %+v %v", got, ok)
 	}
 	// a heartbeat token names the heartbeat it reports, the only one it may write

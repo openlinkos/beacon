@@ -27,7 +27,7 @@ locations:
 `)
 	write(t, d, "heartbeats.yaml", "heartbeats:\n  - {name: lo1-backup, max_age: 26h, severity: warning}\n"+
 		"  - {name: nightly-dump, max_age: 1h, severity: critical, machine: db-1}\n")
-	write(t, d, "resources.yaml", "resources:\n  - {name: cdn-pre-us3, kind: vps, expires: 2026-11-27}\n")
+	write(t, d, "resources.yaml", "resources:\n  - {name: edge-a-us3, kind: vps, expires: 2026-11-27}\n")
 	write(t, d, "notes.txt", "ignored")
 	c, err := Load(d)
 	if err != nil {
@@ -52,7 +52,7 @@ locations:
 	body := rec.Body.String()
 	for _, want := range []string{
 		`beacon_expected_location{location="us-los-angeles",region="overseas",network="CN2 GIA"} 1`,
-		`beacon_resource_expiry_timestamp_seconds{resource="cdn-pre-us3",kind="vps"} 1.7957376e+09`,
+		`beacon_resource_expiry_timestamp_seconds{resource="edge-a-us3",kind="vps"} 1.7957376e+09`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in\n%s", want, body)
@@ -99,12 +99,12 @@ func TestExpectedFollowsTheMachine(t *testing.T) {
 	d := t.TempDir()
 	write(t, d, "c.yaml", `
 locations:
-  - {id: cdn-pre-us3, name: United States - Seattle 9929, region: overseas, network: "9929"}
-  - {id: cdn-pro-us1, name: United States - Los Angeles Optimized 1, region: overseas, network: Optimized}
-  - {id: monitor-us1, name: United States - Silicon Valley, region: overseas, network: BGP}
+  - {id: edge-a-us3, name: United States - Seattle 9929, region: overseas, network: "9929"}
+  - {id: edge-b-us1, name: United States - Los Angeles Optimized 1, region: overseas, network: Optimized}
+  - {id: centre-us1, name: United States - Silicon Valley, region: overseas, network: BGP}
 resources:
-  - {name: cdn-pre-us3, kind: vps, expires: 2026-11-27}
-  - {name: monitor-us1, kind: domain, expires: 2026-11-01}
+  - {name: edge-a-us3, kind: vps, expires: 2026-11-27}
+  - {name: centre-us1, kind: domain, expires: 2026-11-01}
 `)
 	c, err := Load(d)
 	if err != nil {
@@ -123,9 +123,9 @@ resources:
 		m.ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
 		return rec.Body.String()
 	}
-	seattle := `beacon_expected_location{location="cdn-pre-us3"`
+	seattle := `beacon_expected_location{location="edge-a-us3"`
 	// no resource of that name: always expected; a resource of that name that is not a vps does not count
-	others := []string{`beacon_expected_location{location="cdn-pro-us1"`, `beacon_expected_location{location="monitor-us1"`}
+	others := []string{`beacon_expected_location{location="edge-b-us1"`, `beacon_expected_location{location="centre-us1"`}
 	// the whole expiry day still counts; the next day the probe is no longer expected
 	b := scrape("2026-11-27T23:59:00Z")
 	if !strings.Contains(b, seattle) {

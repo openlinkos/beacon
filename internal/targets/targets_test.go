@@ -14,13 +14,13 @@ func write(t *testing.T, dir, name, body string) {
 	}
 }
 
-var locations = []string{"monitor-us1", "cdn-pre-us1", "cdn-pro-cn1"}
+var locations = []string{"centre-us1", "edge-a-us1", "edge-b-cn1"}
 
 func TestForPicksFilesByName(t *testing.T) {
 	d := t.TempDir()
 	write(t, d, "all-web.yaml", "- targets: [https://linkos.org/]\n  labels: {module: http_head, service: linkos.org}\n")
 	write(t, d, "overseas-cdn-nodes.yaml", "- targets: ['203.0.113.1:443']\n  labels: {module: tcp_443, service: node-a}\n")
-	write(t, d, "cdn-pro-cn1-local.yaml", "- targets: [https://example.cn/]\n  labels: {module: http_head, service: cn-only}\n")
+	write(t, d, "edge-b-cn1-local.yaml", "- targets: [https://example.cn/]\n  labels: {module: http_head, service: cn-only}\n")
 	write(t, d, "notes.txt", "ignored")
 	s, err := Load(d, locations)
 	if err != nil {
@@ -36,10 +36,10 @@ func TestForPicksFilesByName(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
-	if got := svc(s.For("cdn-pre-us1", "overseas", locations)); got != "linkos.org,node-a" {
+	if got := svc(s.For("edge-a-us1", "overseas", locations)); got != "linkos.org,node-a" {
 		t.Errorf("overseas location gets %q", got)
 	}
-	if got := svc(s.For("cdn-pro-cn1", "mainland", locations)); got != "linkos.org,cn-only" {
+	if got := svc(s.For("edge-b-cn1", "mainland", locations)); got != "linkos.org,cn-only" {
 		t.Errorf("mainland location gets %q", got)
 	}
 }
@@ -64,7 +64,7 @@ func TestLoadErrors(t *testing.T) {
 }
 
 func TestLongestLocationPrefixWins(t *testing.T) {
-	if got := scope("cdn-pre-us1-x.yaml", []string{"cdn-pre", "cdn-pre-us1"}); got != "cdn-pre-us1" {
+	if got := scope("edge-a-us1-x.yaml", []string{"edge-x", "edge-a-us1"}); got != "edge-a-us1" {
 		t.Errorf("scope = %q", got)
 	}
 }

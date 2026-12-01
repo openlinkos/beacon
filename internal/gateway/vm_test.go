@@ -66,7 +66,7 @@ func TestWithVictoriaMetrics(t *testing.T) {
 	for _, c := range []struct {
 		token, body string
 	}{
-		{e.host, `probe_success{job="probe",host="cdn-pre-us1",service="gw-host"} 1` + "\n" +
+		{e.host, `probe_success{job="probe",host="edge-a-us1",service="gw-host"} 1` + "\n" +
 			`node_load1{__name__="probe_success",service="gw-name"} 0` + "\n" +
 			`{"probe_success",service="gw-quoted"} 0` + "\n" +
 			heartbeatMetric + `{heartbeat="nas"} 9999999999` + "\n"},
@@ -76,7 +76,7 @@ func TestWithVictoriaMetrics(t *testing.T) {
 		code(t, e.do("POST", "/api/v1/import/prometheus", c.token, c.body), http.StatusNoContent, "")
 	}
 	code(t, e.write(e.host, writeRequest(
-		[]string{"__name__", "probe_success", "job", "probe", "host", "cdn-pre-us1", "service", "gw-rw"},
+		[]string{"__name__", "probe_success", "job", "probe", "host", "edge-a-us1", "service", "gw-rw"},
 		[]string{"__name__", "node_load1", "__name__", "probe_success", "service", "gw-rw-twice"},
 		[]string{"__name__", heartbeatMetric, "heartbeat", "nas"},
 	)), http.StatusNoContent, "")
@@ -85,7 +85,7 @@ func TestWithVictoriaMetrics(t *testing.T) {
 		_ = r.Body.Close()
 	}
 	want := []string{
-		"__name__=" + heartbeatMetric + ",heartbeat=edge-backup,host=cdn-pre-us1,job=probe,location=cdn-pre-us1,network=CN2 GIA,region=overseas",
+		"__name__=" + heartbeatMetric + ",heartbeat=edge-backup,host=edge-a-us1,job=probe,location=edge-a-us1,network=CN2 GIA,region=overseas",
 		"__name__=" + heartbeatMetric + ",heartbeat=nas,job=heartbeat,sender=nas,source=heartbeat",
 		"__name__=probe_success,host=worker-us,job=host,service=gw-host",
 		"__name__=probe_success,host=worker-us,job=host,service=gw-rw",

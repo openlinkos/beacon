@@ -197,7 +197,7 @@ func TestLocationTimeout(t *testing.T) {
 	}
 	// a location on a lossy path gets at least 45s, without changing the shared module
 	gw.mu.Lock()
-	gw.settings = `{"location":"cdn-pre-cn1","probe_timeout_seconds":45}`
+	gw.settings = `{"location":"edge-a-cn1","probe_timeout_seconds":45}`
 	gw.mu.Unlock()
 	if err := a.Cycle(context.Background()); err != nil {
 		t.Fatal(err)
@@ -210,7 +210,7 @@ func TestLocationTimeout(t *testing.T) {
 	}
 	// a shorter least timeout leaves a longer module alone
 	gw.mu.Lock()
-	gw.settings = `{"location":"cdn-pre-cn1","probe_timeout_seconds":2}`
+	gw.settings = `{"location":"edge-a-cn1","probe_timeout_seconds":2}`
 	gw.mu.Unlock()
 	_ = a.Cycle(context.Background())
 	if m := a.module("http_2xx"); time.Duration(m.Timeout) != 5*time.Second {
@@ -239,7 +239,7 @@ func TestRetriesOnlyWithoutAnAnswer(t *testing.T) {
 	t.Cleanup(target.Close)
 	gw := &gateway{modules: "modules:\n  quick:\n    prober: http\n    timeout: 1s\n    http: {preferred_ip_protocol: ip4}\n",
 		targets:  `[{"targets":["` + target.URL + `/flaky","` + target.URL + `/wrong"],"labels":{"module":"quick","service":"web"}}]`,
-		settings: `{"location":"cdn-pre-cn1","probe_retries":1}`}
+		settings: `{"location":"edge-a-cn1","probe_retries":1}`}
 	srv := gw.server(t, target.URL)
 	a := New(Config{Gateway: srv.URL, Token: "lbt_test", StateDir: t.TempDir()})
 	if err := a.Cycle(context.Background()); err != nil {

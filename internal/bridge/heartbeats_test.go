@@ -69,19 +69,19 @@ func TestHeartbeatEvidence(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	start := time.Date(2026, 10, 30, 1, 58, 0, 0, time.UTC)
-	withHeartbeats(e, catalog.Heartbeat{Name: "drill-develop-cn", MaxAge: config.Duration(5 * time.Minute), Severity: "critical",
-		Description: "Beacon's drill timer\x1b[31m on develop-cn", Machine: "develop-cn"})
-	if err := e.st.PutMachine(store.Machine{Name: "develop-cn", Address: "develop-cn.example.com:22", User: "beacon"}); err != nil {
+	withHeartbeats(e, catalog.Heartbeat{Name: "drill-build-cn", MaxAge: config.Duration(5 * time.Minute), Severity: "critical",
+		Description: "Beacon's drill timer\x1b[31m on build-cn", Machine: "build-cn"})
+	if err := e.st.PutMachine(store.Machine{Name: "build-cn", Address: "build-cn.example.com:22", User: "beacon"}); err != nil {
 		t.Fatal(err)
 	}
 	commands := map[string][]ShellCommand{}
 	e.b.d.ShellCommands = func(id string) []ShellCommand { return commands[id] }
-	v := &heartbeatVM{last: []vm.Sample{{Labels: map[string]string{"heartbeat": "drill-develop-cn"}, Value: float64(start.Add(-5 * time.Minute).Unix())}}}
+	v := &heartbeatVM{last: []vm.Sample{{Labels: map[string]string{"heartbeat": "drill-build-cn"}, Value: float64(start.Add(-5 * time.Minute).Unix())}}}
 	e.b.d.VM = v
-	if err := e.b.HandleWebhook(ctx, stale("firing", "drill-develop-cn")); err != nil {
+	if err := e.b.HandleWebhook(ctx, stale("firing", "drill-build-cn")); err != nil {
 		t.Fatal(err)
 	}
-	id := GroupID(stale("firing", "drill-develop-cn").GroupKey)
+	id := GroupID(stale("firing", "drill-build-cn").GroupKey)
 
 	zero, one := 0, 1
 	shellID := "20261030-015000-bbbbbb-1"
@@ -90,11 +90,11 @@ func TestHeartbeatEvidence(t *testing.T) {
 		{Command: "false", Exit: &one, Started: start.Add(-8*time.Minute + 20*time.Second)},
 	}
 	for _, r := range []store.SessionRecord{
-		{ID: "20261030-010000-000000-1", Agent: "claude-code", Machine: "develop-cn", Kind: "exec", Command: "too early", Started: start.Add(-time.Hour), Ended: start.Add(-time.Hour)},
-		{ID: shellID, Agent: "claude-code", Via: "ssh", Machine: "develop-cn", Kind: "shell", Commands: 2, Started: start.Add(-8 * time.Minute), Ended: start.Add(-7 * time.Minute)},
-		{ID: "20261030-015500-aaaaaa-1", Agent: "claude-code", Via: "mcp", Machine: "develop-cn", Kind: "exec", Command: "sudo systemctl stop beacon-drill.timer",
+		{ID: "20261030-010000-000000-1", Agent: "claude-code", Machine: "build-cn", Kind: "exec", Command: "too early", Started: start.Add(-time.Hour), Ended: start.Add(-time.Hour)},
+		{ID: shellID, Agent: "claude-code", Via: "ssh", Machine: "build-cn", Kind: "shell", Commands: 2, Started: start.Add(-8 * time.Minute), Ended: start.Add(-7 * time.Minute)},
+		{ID: "20261030-015500-aaaaaa-1", Agent: "claude-code", Via: "mcp", Machine: "build-cn", Kind: "exec", Command: "sudo systemctl stop beacon-drill.timer",
 			Started: start.Add(-3 * time.Minute), Ended: start.Add(-3 * time.Minute), Exit: &zero},
-		{ID: "20261030-020100-cccccc-1", Agent: "grokbot-oncall", Via: "api", Machine: "develop-cn", Kind: "exec", Command: "sudo systemctl start beacon-drill.timer",
+		{ID: "20261030-020100-cccccc-1", Agent: "oncall-bot", Via: "api", Machine: "build-cn", Kind: "exec", Command: "sudo systemctl start beacon-drill.timer",
 			Started: start.Add(3 * time.Minute), Ended: start.Add(3 * time.Minute), Exit: &zero},
 		{ID: "20261030-020200-dddddd-1", Agent: "codex", Machine: "edge-1", Kind: "exec", Command: "uptime", Started: start.Add(4 * time.Minute)},
 	} {
@@ -102,7 +102,7 @@ func TestHeartbeatEvidence(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := e.b.RecordChange(ctx, store.Change{Source: "ci", Kind: "config", Machine: "develop-cn", Summary: "drill timer edited", Time: start.Add(-2 * time.Minute)}, "ci"); err != nil {
+	if _, err := e.b.RecordChange(ctx, store.Change{Source: "ci", Kind: "config", Machine: "build-cn", Summary: "drill timer edited", Time: start.Add(-2 * time.Minute)}, "ci"); err != nil {
 		t.Fatal(err)
 	}
 	e.now = start.Add(6 * time.Minute)
@@ -115,17 +115,17 @@ func TestHeartbeatEvidence(t *testing.T) {
 		t.Fatalf("heartbeats: %+v", ev.Heartbeats)
 	}
 	h := ev.Heartbeats[0]
-	if h.Name != "drill-develop-cn" || h.Description != "Beacon's drill timer on develop-cn" || h.MaxAge != "5m" || h.Severity != "critical" ||
-		h.Machine != "develop-cn" || h.Enrolled == nil || !*h.Enrolled || h.LastSuccess == nil || !h.LastSuccess.Equal(start.Add(-5*time.Minute)) ||
+	if h.Name != "drill-build-cn" || h.Description != "Beacon's drill timer on build-cn" || h.MaxAge != "5m" || h.Severity != "critical" ||
+		h.Machine != "build-cn" || h.Enrolled == nil || !*h.Enrolled || h.LastSuccess == nil || !h.LastSuccess.Equal(start.Add(-5*time.Minute)) ||
 		!strings.Contains(h.Hint, "list_machines") || h.Error != "" {
 		t.Errorf("heartbeat: %+v", h)
 	}
 	if !slices.ContainsFunc(v.queries, func(q string) bool {
-		return q == `max by (heartbeat) (last_over_time(beacon_heartbeat_last_success_timestamp_seconds{job=~"heartbeat|probe|host",heartbeat="drill-develop-cn"}[31d]))`
+		return q == `max by (heartbeat) (last_over_time(beacon_heartbeat_last_success_timestamp_seconds{job=~"heartbeat|probe|host",heartbeat="drill-build-cn"}[31d]))`
 	}) {
 		t.Errorf("queries: %q", v.queries)
 	}
-	if !slices.Contains(ev.Done.Machines, "develop-cn") {
+	if !slices.Contains(ev.Done.Machines, "build-cn") {
 		t.Errorf("the heartbeat's machine is among the alert's machines: %v", ev.Done.Machines)
 	}
 	var got []string
@@ -151,7 +151,7 @@ func TestHeartbeatEvidence(t *testing.T) {
 		}
 	}
 	b, _ := json.Marshal(ev)
-	for _, want := range []string{`"phase":"before"`, `"shell_commands":[{"command":"systemctl list-timers","exit":0,`, `"heartbeats":[{"name":"drill-develop-cn",`, `"max_age":"5m"`, `"enrolled":true`} {
+	for _, want := range []string{`"phase":"before"`, `"shell_commands":[{"command":"systemctl list-timers","exit":0,`, `"heartbeats":[{"name":"drill-build-cn",`, `"max_age":"5m"`, `"enrolled":true`} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("evidence lacks %s:\n%s", want, b)
 		}
@@ -169,19 +169,19 @@ func TestHeartbeatEvidence(t *testing.T) {
 	if strings.Join(kinds, " ") != want {
 		t.Errorf("timeline:\n %s\nwant\n %s", strings.Join(kinds, " "), want)
 	}
-	if hb := tl.Events[3]; hb.ID != "drill-develop-cn" || hb.Machine != "develop-cn" || !hb.At.Equal(start.Add(-5*time.Minute)) {
+	if hb := tl.Events[3]; hb.ID != "drill-build-cn" || hb.Machine != "build-cn" || !hb.At.Equal(start.Add(-5*time.Minute)) {
 		t.Errorf("the heartbeat's last success: %+v", hb)
 	}
-	if c := tl.Events[2]; c.Text != "false" || *c.Exit != 1 || c.ID != shellID || c.Machine != "develop-cn" {
+	if c := tl.Events[2]; c.Text != "false" || *c.Exit != 1 || c.ID != shellID || c.Machine != "build-cn" {
 		t.Errorf("a command: %+v", c)
 	}
-	if len(tl.Heartbeats) != 1 || tl.Heartbeats[0].Machine != "develop-cn" || !slices.Contains(tl.Untrusted.Fields, "heartbeats[].description") {
+	if len(tl.Heartbeats) != 1 || tl.Heartbeats[0].Machine != "build-cn" || !slices.Contains(tl.Untrusted.Fields, "heartbeats[].description") {
 		t.Errorf("the timeline's heartbeats: %+v", tl.Heartbeats)
 	}
 	// once resolved, what comes after is after
 	e.now = start.Add(10 * time.Minute)
-	_ = e.b.HandleWebhook(ctx, stale("resolved", "drill-develop-cn"))
-	_ = e.st.PutSession(store.SessionRecord{ID: "20261030-020900-eeeeee-1", Agent: "grokbot-oncall", Machine: "develop-cn", Kind: "exec", Command: "systemctl status beacon-drill.timer",
+	_ = e.b.HandleWebhook(ctx, stale("resolved", "drill-build-cn"))
+	_ = e.st.PutSession(store.SessionRecord{ID: "20261030-020900-eeeeee-1", Agent: "oncall-bot", Machine: "build-cn", Kind: "exec", Command: "systemctl status beacon-drill.timer",
 		Started: start.Add(11 * time.Minute), Ended: start.Add(11 * time.Minute), Exit: &zero})
 	e.now = start.Add(12 * time.Minute)
 	if ev, _ := e.b.Evidence(ctx, id, ""); ev.Done.Sessions[len(ev.Done.Sessions)-1].Phase != "after" {
@@ -196,14 +196,14 @@ func TestHeartbeatHint(t *testing.T) {
 	hs := newHookServer(t, 202)
 	e.b.d.Config.PublicURL = "https://status.example.com"
 	e.b.d.Config.Agents = []config.Agent{{Name: "oncall", Kind: "webhook", URL: hs.srv.URL, Secret: hookSecret, Severities: []string{"critical"}}}
-	withHeartbeats(e, catalog.Heartbeat{Name: "drill-develop-cn", MaxAge: config.Duration(5 * time.Minute), Severity: "critical", Machine: "develop-cn"})
-	_ = e.b.HandleWebhook(context.Background(), stale("firing", "drill-develop-cn"))
+	withHeartbeats(e, catalog.Heartbeat{Name: "drill-build-cn", MaxAge: config.Duration(5 * time.Minute), Severity: "critical", Machine: "build-cn"})
+	_ = e.b.HandleWebhook(context.Background(), stale("firing", "drill-build-cn"))
 	e.b.waitWakes()
 	var p HookPayload
 	if len(hs.bodies) != 1 || json.Unmarshal(hs.bodies[0], &p) != nil {
 		t.Fatalf("calls: %d", len(hs.bodies))
 	}
-	if !strings.HasPrefix(p.Hint, hintFiring) || !strings.Contains(p.Hint, "runs on machine develop-cn") || !strings.Contains(p.Hint, "list_machines") {
+	if !strings.HasPrefix(p.Hint, hintFiring) || !strings.Contains(p.Hint, "runs on machine build-cn") || !strings.Contains(p.Hint, "list_machines") {
 		t.Errorf("hint: %s", p.Hint)
 	}
 	// an alert about no heartbeat keeps the hint as it was

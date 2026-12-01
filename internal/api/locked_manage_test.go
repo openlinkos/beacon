@@ -211,7 +211,7 @@ func TestLockAPIAgentCustomScopesRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	narrowAdmin := e.Token(t, "narrow-admin", "status:read", "accounts:write")
-	legacy := e.Token(t, "grokbot-oncall", "status:read", "alerts:write", "machines:ssh", "sessions:read")
+	legacy := e.Token(t, "oncall-bot", "status:read", "alerts:write", "machines:ssh", "sessions:read")
 	codexBefore, _ := e.Store.Agent("codex")
 	agents := len(e.Store.Agents(""))
 	audits := len(e.Store.AuditLog(100000))
@@ -241,10 +241,10 @@ func TestLockAPIAgentCustomScopesRefused(t *testing.T) {
 	// without accounts:write
 	refused("without accounts:write", "POST", "/api/v1/agents", e.Token(t, "op", "status:read", "machines:write"), `{"name": "x-9", "owner": "alice", "preset": "custom", "scopes": ["status:read"]}`)
 	// a legacy token is no agent, and widens nothing
-	if code, _ := c.do("PATCH", "/api/v1/agents/grokbot-oncall", owner, `{"preset": "custom", "scopes": ["config:write"]}`); code != 404 {
+	if code, _ := c.do("PATCH", "/api/v1/agents/oncall-bot", owner, `{"preset": "custom", "scopes": ["config:write"]}`); code != 404 {
 		t.Errorf("a legacy token as an agent: %d", code)
 	}
-	refused("the legacy token widens itself", "PATCH", "/api/v1/agents/grokbot-oncall", legacy, `{"preset": "custom", "scopes": ["config:write"]}`)
+	refused("the legacy token widens itself", "PATCH", "/api/v1/agents/oncall-bot", legacy, `{"preset": "custom", "scopes": ["config:write"]}`)
 	if p, _ := e.Store.Authenticate(legacy); p.Has("config:write") || p.Has("accounts:write") {
 		t.Errorf("the legacy token was widened: %v", p.Scopes)
 	}

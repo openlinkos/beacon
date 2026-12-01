@@ -32,7 +32,7 @@ func TestMachinesWriteOnlyTheirHeartbeats(t *testing.T) {
 	}
 	m := scrape(e)
 	for _, line := range []string{
-		`beacon_gateway_samples_dropped_total{subject="cdn-pre-us1",reason="heartbeat"} 5`,
+		`beacon_gateway_samples_dropped_total{subject="edge-a-us1",reason="heartbeat"} 5`,
 		`beacon_gateway_samples_dropped_total{subject="worker-us",reason="heartbeat"} 4`,
 	} {
 		if !strings.Contains(m, line) {
@@ -155,7 +155,7 @@ func TestRuleEngineNamesAreItsOwn(t *testing.T) {
 	}
 	m := scrape(e)
 	for _, line := range []string{
-		`beacon_gateway_samples_dropped_total{subject="cdn-pre-us1",reason="reserved"} 5`,
+		`beacon_gateway_samples_dropped_total{subject="edge-a-us1",reason="reserved"} 5`,
 		`beacon_gateway_samples_dropped_total{subject="worker-us",reason="reserved"} 7`,
 	} {
 		if !strings.Contains(m, line) {
@@ -187,7 +187,7 @@ func TestTheGatewaysLabelsMayRepeat(t *testing.T) {
 	}
 	m := scrape(e)
 	for _, line := range []string{
-		`beacon_gateway_samples_dropped_total{subject="cdn-pre-us1",reason="labels"} 2`,
+		`beacon_gateway_samples_dropped_total{subject="edge-a-us1",reason="labels"} 2`,
 		`beacon_gateway_samples_dropped_total{subject="worker-us",reason="labels"} 3`,
 	} {
 		if !strings.Contains(m, line) {

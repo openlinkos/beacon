@@ -22,9 +22,9 @@ func TestRequestsLongPoll(t *testing.T) {
 	if strings.TrimSpace(rec.Body.String()) != "[]" {
 		t.Fatalf("nothing pending: %s", rec.Body)
 	}
-	// a request for a target that cdn-pre-us1 alone has (cdn-pre-us1-node.yaml): cdn-pre-de1 sees nothing
+	// a request for a target that edge-a-us1 alone has (edge-a-us1-node.yaml): edge-a-de1 sees nothing
 	v, err := e.board.Create("claude-code", []probenow.Want{{Target: "203.0.113.1:443"}})
-	if err != nil || strings.Join(v.Expected, ",") != "cdn-pre-us1" {
+	if err != nil || strings.Join(v.Expected, ",") != "edge-a-us1" {
 		t.Fatalf("create: %+v %v", v, err)
 	}
 	rec = e.do("GET", "/api/v1/agent/requests?wait=0", e.probe2, "")
@@ -37,7 +37,7 @@ func TestRequestsLongPoll(t *testing.T) {
 	var reqs []targets.Request
 	if err := json.Unmarshal(rec.Body.Bytes(), &reqs); err != nil || len(reqs) != 1 || reqs[0].ID != v.ID || len(reqs[0].Groups) != 1 ||
 		reqs[0].Groups[0].Targets[0] != "203.0.113.1:443" || reqs[0].Groups[0].Labels["module"] != "tcp_443" || reqs[0].Groups[0].Labels["service"] != "node" {
-		t.Fatalf("pending for cdn-pre-us1: %s %v", rec.Body, err)
+		t.Fatalf("pending for edge-a-us1: %s %v", rec.Body, err)
 	}
 	// a hanging poll is woken at once by a request for a target it has (all-web.yaml)
 	woke := make(chan *httptest.ResponseRecorder, 1)
@@ -57,7 +57,7 @@ func TestRequestsLongPoll(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the poll was not woken")
 	}
-	// answered, the request is no longer pending for cdn-pre-de1, and the wait passes with nothing to hand out
+	// answered, the request is no longer pending for edge-a-de1, and the wait passes with nothing to hand out
 	code(t, e.do("POST", "/api/v1/agent/requests/"+v2.ID, e.probe2, `{"results":[{"target":"https://linkos.org/","module":"http_head","success":true}]}`), http.StatusNoContent, "")
 	start = time.Now()
 	rec = e.do("GET", "/api/v1/agent/requests?wait=40ms", e.probe2, "")
@@ -76,15 +76,15 @@ func TestRequestsLongPoll(t *testing.T) {
 func TestAnswers(t *testing.T) {
 	e := newEnv(t, false)
 	v, err := e.board.Create("claude-code", []probenow.Want{{Target: "https://linkos.org/"}})
-	if err != nil || strings.Join(v.Expected, ",") != "cdn-pre-de1,cdn-pre-us1" {
+	if err != nil || strings.Join(v.Expected, ",") != "edge-a-de1,edge-a-us1" {
 		t.Fatalf("create: %+v %v", v, err)
 	}
 	body := `{"results":[{"target":"https://linkos.org/","module":"http_head","success":false,"reason":"tls","duration_seconds":1.5,"attempts":2,"cert_expiry":1800000000}]}`
 	code(t, e.do("POST", "/api/v1/agent/requests/"+v.ID, e.probe, body), http.StatusNoContent, "")
 	code(t, e.do("POST", "/api/v1/agent/requests/"+v.ID, e.probe2, `{"results":[{"target":"https://linkos.org/","module":"http_head","success":true,"http_status":200}]}`), http.StatusNoContent, "")
 	got, ok := e.board.Await(t.Context(), v.ID)
-	if !ok || !got.Done || len(got.Results) != 2 || got.Results[0].Location != "cdn-pre-us1" || got.Results[0].Reason != "tls" ||
-		got.Results[0].CertExpiry != 1800000000 || got.Results[0].Attempts != 2 || got.Results[1].Location != "cdn-pre-de1" || !got.Results[1].Success {
+	if !ok || !got.Done || len(got.Results) != 2 || got.Results[0].Location != "edge-a-us1" || got.Results[0].Reason != "tls" ||
+		got.Results[0].CertExpiry != 1800000000 || got.Results[0].Attempts != 2 || got.Results[1].Location != "edge-a-de1" || !got.Results[1].Success {
 		t.Fatalf("answers: %+v", got)
 	}
 	code(t, e.do("POST", "/api/v1/agent/requests/0123456789abcdef", e.probe, body), http.StatusNotFound, "request.not_found")
@@ -92,7 +92,7 @@ func TestAnswers(t *testing.T) {
 	code(t, e.do("POST", "/api/v1/agent/requests/"+v.ID, e.probe, "{nope"), http.StatusBadRequest, "bad_input")
 	code(t, e.do("POST", "/api/v1/agent/requests/"+v.ID, e.expired, body), http.StatusForbidden, "location.inactive")
 	code(t, e.do("POST", "/api/v1/agent/requests/"+v.ID, e.host, body), http.StatusForbidden, "auth.scope")
-	for _, want := range []string{"beacon_probe_now_requests_total 1", `beacon_probe_now_answers_total{location="cdn-pre-us1"} 1`,
+	for _, want := range []string{"beacon_probe_now_requests_total 1", `beacon_probe_now_answers_total{location="edge-a-us1"} 1`,
 		`beacon_gateway_requests_total{route="answers",code="204"} 2`} {
 		if !strings.Contains(scrape(e), want) {
 			t.Errorf("metrics lack %s:\n%s", want, scrape(e))

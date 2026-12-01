@@ -40,8 +40,8 @@ func TestWritesNameTheirKind(t *testing.T) {
 	for _, tc := range []struct {
 		path, token, want string
 	}{
-		{"/api/v1/write?extra_label=job=beacon", e.probe, "location=cdn-pre-us1|region=overseas|network=CN2 GIA|host=cdn-pre-us1|job=probe"},
-		{"/api/v1/import/prometheus?extra_label=job=beacon", e.probe, "location=cdn-pre-us1|region=overseas|network=CN2 GIA|host=cdn-pre-us1|job=probe"},
+		{"/api/v1/write?extra_label=job=beacon", e.probe, "location=edge-a-us1|region=overseas|network=CN2 GIA|host=edge-a-us1|job=probe"},
+		{"/api/v1/import/prometheus?extra_label=job=beacon", e.probe, "location=edge-a-us1|region=overseas|network=CN2 GIA|host=edge-a-us1|job=probe"},
 		{"/api/v1/write?extra_label=job=probe", e.host, "host=worker-us|job=host"},
 		{"/api/v1/import/prometheus?extra_label=job=probe", e.host, "host=worker-us|job=host"},
 	} {
@@ -76,7 +76,7 @@ func TestHeartbeatTokenWritesItsOwnHeartbeat(t *testing.T) {
 	}
 	before := len(e.vm.reqs)
 	for _, other := range []string{
-		"probe_success{job=\"probe\",location=\"cdn-pre-us1\"} 1",
+		"probe_success{job=\"probe\",location=\"edge-a-us1\"} 1",
 		"beacon_resource_expiry_timestamp_seconds{resource=\"example.com\"} 9999999999",
 		line + "beacon_heartbeat_max_age_seconds{heartbeat=\"nas\"} 1e9",
 		"beacon_heartbeat_last_success_timestamp_seconds_total 1",

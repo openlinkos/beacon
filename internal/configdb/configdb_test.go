@@ -36,13 +36,13 @@ modules:
 func legacyFiles() Files {
 	return Files{
 		"catalog/locations.yaml": `locations:
-  - {id: cdn-pre-us1, name: United States - Los Angeles CN2 GIA, region: overseas, network: CN2 GIA, probe: {timeout: 45s, retries: 1}}
-  - {id: cdn-pre-cn1, name: Mainland China - Zhejiang Telecom, region: mainland, network: Telecom, address: 198.51.100.7, rotation: cdn.example.com}
+  - {id: edge-a-us1, name: United States - Los Angeles CN2 GIA, region: overseas, network: CN2 GIA, probe: {timeout: 45s, retries: 1}}
+  - {id: edge-a-cn1, name: Mainland China - Zhejiang Telecom, region: mainland, network: Telecom, address: 198.51.100.7, rotation: cdn.example.com}
 `,
 		"catalog/other.yaml": `heartbeats:
   - {name: nas-backup, max_age: 26h, severity: warning, description: Nightly backup of the NAS}
 resources:
-  - {name: cdn-pre-us1, kind: vps, expires: 2027-04-02}
+  - {name: edge-a-us1, kind: vps, expires: 2027-04-02}
   - {name: example.com, kind: domain, expires: 2027-01-15, note: renews automatically}
 status_pages:
   - name: home
@@ -50,13 +50,13 @@ status_pages:
     components:
       - {name: web, title: {en: Web}, services: [multi, x]}
 `,
-		"targets/all-web.yaml":          "- targets: [https://linkos.org/]\n  labels: {module: http_head, service: linkos.org, severity: critical}\n",
-		"targets/all-multi.yaml":        "- targets: [https://a.example/, https://example.com/]\n  labels: {module: http_head, service: multi, severity: critical}\n",
-		"targets/all-web-x.yaml":        "- targets: [https://x.example/]\n  labels: {module: http_head, service: x}\n",
-		"targets/mainland-only.yaml":    "- targets: [https://cn.example/]\n  labels: {module: http_head, service: cn}\n",
-		"targets/cdn-pre-us1-node.yaml": "- targets: ['203.0.113.1:443']\n  labels: {module: tcp_443, service: node, port: '443'}\n",
-		"targets/overseas-nodes.yaml":   "- targets: ['203.0.113.2:443']\n  labels: {module: tcp_443, service: node2}\n",
-		ModulesFile:                     modulesYAML,
+		"targets/all-web.yaml":         "- targets: [https://linkos.org/]\n  labels: {module: http_head, service: linkos.org, severity: critical}\n",
+		"targets/all-multi.yaml":       "- targets: [https://a.example/, https://example.com/]\n  labels: {module: http_head, service: multi, severity: critical}\n",
+		"targets/all-web-x.yaml":       "- targets: [https://x.example/]\n  labels: {module: http_head, service: x}\n",
+		"targets/mainland-only.yaml":   "- targets: [https://cn.example/]\n  labels: {module: http_head, service: cn}\n",
+		"targets/edge-a-us1-node.yaml": "- targets: ['203.0.113.1:443']\n  labels: {module: tcp_443, service: node, port: '443'}\n",
+		"targets/overseas-nodes.yaml":  "- targets: ['203.0.113.2:443']\n  labels: {module: tcp_443, service: node2}\n",
+		ModulesFile:                    modulesYAML,
 	}
 }
 
@@ -132,7 +132,7 @@ func TestImportLegacyAndExportRoundTrip(t *testing.T) {
 		m.Timeout != 20 || m.Retries != 2 || m.CertExpiryDays != 14 || m.Name != "multi (https://example.com/)" {
 		t.Errorf("an HTTP target: %+v %+v", m, m.HTTP)
 	}
-	if n, _ := e.s.Monitor("node"); n.Type != monitor.TypeTCP || !n.TCP.TLS || strings.Join(n.Locations, ",") != "cdn-pre-us1" || n.Labels["port"] != "443" {
+	if n, _ := e.s.Monitor("node"); n.Type != monitor.TypeTCP || !n.TCP.TLS || strings.Join(n.Locations, ",") != "edge-a-us1" || n.Labels["port"] != "443" {
 		t.Errorf("a location's target: %+v", n)
 	}
 	if n, _ := e.s.Monitor("node2"); strings.Join(n.Regions, ",") != "overseas" {
@@ -240,7 +240,7 @@ func TestMonitors(t *testing.T) {
 	e := imported(t)
 	add := monitor.Monitor{ID: "api", Name: "API", Type: monitor.TypeHTTP, Target: "https://api.example.com/health", Interval: 30,
 		HTTP: &monitor.HTTP{JSONQuery: &monitor.JSONQuery{Path: "status", Value: "ok"}}, Tags: []monitor.Tag{{Name: "prod", Value: "eu"}},
-		Locations: []string{"cdn-pre-cn1"}}
+		Locations: []string{"edge-a-cn1"}}
 	saved, ch, err := e.s.SaveMonitor(ctx, api, add, "new api", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -272,7 +272,7 @@ func TestMonitors(t *testing.T) {
 			t.Errorf("probes of protocol %d read their modules: %v", p, err)
 		}
 	}
-	groups := e.s.Targets().For("cdn-pre-cn1", "mainland", []string{"cdn-pre-us1", "cdn-pre-cn1"})
+	groups := e.s.Targets().For("edge-a-cn1", "mainland", []string{"edge-a-us1", "edge-a-cn1"})
 	found := false
 	for _, g := range groups {
 		if g.Labels["monitor"] == "api" {
@@ -298,7 +298,7 @@ func TestMonitors(t *testing.T) {
 	if _, err := e.s.SetPaused(ctx, api, []string{"api", "x"}, true, ""); err != nil {
 		t.Fatal(err)
 	}
-	for _, g := range e.s.Targets().For("cdn-pre-cn1", "mainland", nil) {
+	for _, g := range e.s.Targets().For("edge-a-cn1", "mainland", nil) {
 		if g.Labels["monitor"] == "api" || g.Labels["monitor"] == "x" {
 			t.Error("paused monitors are not probed")
 		}

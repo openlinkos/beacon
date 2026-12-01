@@ -59,9 +59,9 @@ type env struct {
 	senders []string // who posted each request of alerts: an alerts:send token's name, "" for the rule engine
 	m       *metrics.Metrics
 	board   *probenow.Board
-	probe   string // cdn-pre-us1
-	probe2  string // cdn-pre-de1
-	expired string // cdn-pre-cn1, whose machine expired
+	probe   string // edge-a-us1
+	probe2  string // edge-a-de1
+	expired string // edge-a-cn1, whose machine expired
 	host    string
 	beat    string
 	reader  string
@@ -84,21 +84,21 @@ func newEnv(t *testing.T, withAM bool) *env {
 	files := map[string]string{
 		filepath.Join(cat, "c.yaml"): `
 locations:
-  - {id: cdn-pre-us1, name: United States - Los Angeles CN2 GIA, region: overseas, network: CN2 GIA, probe: {timeout: 45s, retries: 1}}
-  - {id: cdn-pre-cn1, name: Mainland China - Zhejiang Telecom, region: mainland, network: Telecom}
-  - {id: cdn-pre-de1, name: Germany - Frankfurt, region: overseas}
+  - {id: edge-a-us1, name: United States - Los Angeles CN2 GIA, region: overseas, network: CN2 GIA, probe: {timeout: 45s, retries: 1}}
+  - {id: edge-a-cn1, name: Mainland China - Zhejiang Telecom, region: mainland, network: Telecom}
+  - {id: edge-a-de1, name: Germany - Frankfurt, region: overseas}
 resources:
-  - {name: cdn-pre-us1, kind: vps, expires: 2027-04-02}
-  - {name: cdn-pre-cn1, kind: vps, expires: 2026-11-02}
+  - {name: edge-a-us1, kind: vps, expires: 2027-04-02}
+  - {name: edge-a-cn1, kind: vps, expires: 2026-11-02}
 heartbeats:
-  - {name: edge-backup, max_age: 1h, severity: warning, machine: cdn-pre-us1}
+  - {name: edge-backup, max_age: 1h, severity: warning, machine: edge-a-us1}
   - {name: worker-backup, max_age: 1h, severity: warning, machine: worker-us}
   - {name: nas, max_age: 1h, severity: warning}
 `,
-		filepath.Join(tg, "all-web.yaml"):          "- targets: [https://linkos.org/]\n  labels: {module: http_head, service: linkos.org}\n",
-		filepath.Join(tg, "mainland-only.yaml"):    "- targets: [https://cn.example/]\n  labels: {module: http_head, service: cn}\n",
-		filepath.Join(tg, "cdn-pre-us1-node.yaml"): "- targets: ['203.0.113.1:443']\n  labels: {module: tcp_443, service: node}\n",
-		filepath.Join(tg, "overseas-nodes.yaml"):   "- targets: ['203.0.113.2:443']\n  labels: {module: tcp_443, service: node2}\n",
+		filepath.Join(tg, "all-web.yaml"):         "- targets: [https://linkos.org/]\n  labels: {module: http_head, service: linkos.org}\n",
+		filepath.Join(tg, "mainland-only.yaml"):   "- targets: [https://cn.example/]\n  labels: {module: http_head, service: cn}\n",
+		filepath.Join(tg, "edge-a-us1-node.yaml"): "- targets: ['203.0.113.1:443']\n  labels: {module: tcp_443, service: node}\n",
+		filepath.Join(tg, "overseas-nodes.yaml"):  "- targets: ['203.0.113.2:443']\n  labels: {module: tcp_443, service: node2}\n",
 	}
 	for p, b := range files {
 		if err := os.WriteFile(p, []byte(b), 0o600); err != nil {
@@ -109,7 +109,7 @@ heartbeats:
 	if err != nil {
 		t.Fatal(err)
 	}
-	set, err := targets.Load(tg, []string{"cdn-pre-us1", "cdn-pre-cn1", "cdn-pre-de1"})
+	set, err := targets.Load(tg, []string{"edge-a-us1", "edge-a-cn1", "edge-a-de1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,15 +135,15 @@ heartbeats:
 		}
 		return s
 	}
-	e.probe = mk("probe-cdn-pre-us1", "cdn-pre-us1", "probe:write")
-	e.probe2 = mk("probe-cdn-pre-de1", "cdn-pre-de1", "probe:write")
-	e.expired = mk("probe-cdn-pre-cn1", "cdn-pre-cn1", "probe:write")
+	e.probe = mk("probe-edge-a-us1", "edge-a-us1", "probe:write")
+	e.probe2 = mk("probe-edge-a-de1", "edge-a-de1", "probe:write")
+	e.expired = mk("probe-edge-a-cn1", "edge-a-cn1", "probe:write")
 	e.host = mk("host-worker-us", "worker-us", "host:write")
 	e.beat = mk("heartbeat-nas", "nas", "heartbeat:write")
 	e.reader = mk("mcp-vm", "", "metrics:read")
 	e.flux = mk("flux", "", "alerts:send")
 	e.human = mk("claude-code", "", "status:read", "alerts:write")
-	now := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC) // cdn-pre-cn1 expired on 11-02
+	now := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC) // edge-a-cn1 expired on 11-02
 	e.board = probenow.New(probenow.Deps{Catalog: func() *catalog.Catalog { return c }, Targets: func() *targets.Set { return set },
 		Metrics: e.m, Now: func() time.Time { return now }})
 	e.auth = &api.Auth{Store: st, Now: func() time.Time { return now }}
@@ -187,14 +187,14 @@ func TestProbeWriteIsLabelledByTheGateway(t *testing.T) {
 		t.Fatalf("forwarded %s %q", r.URL.Path, got)
 	}
 	got := r.URL.Query()["extra_label"]
-	want := []string{"location=cdn-pre-us1", "region=overseas", "network=CN2 GIA", "host=cdn-pre-us1", "job=probe"}
+	want := []string{"location=edge-a-us1", "region=overseas", "network=CN2 GIA", "host=edge-a-us1", "job=probe"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("extra_label = %v", got)
 	}
 	if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
 		t.Fatal("the token and cookies must not reach VictoriaMetrics")
 	}
-	if !strings.Contains(scrape(e), `beacon_gateway_last_write_timestamp_seconds{subject="cdn-pre-us1"}`) ||
+	if !strings.Contains(scrape(e), `beacon_gateway_last_write_timestamp_seconds{subject="edge-a-us1"}`) ||
 		!strings.Contains(scrape(e), `beacon_gateway_requests_total{route="write",code="204"} 1`) {
 		t.Fatalf("metrics:\n%s", scrape(e))
 	}
@@ -230,7 +230,7 @@ func TestAgentSettings(t *testing.T) {
 	rec := e.do("GET", "/api/v1/agent", e.probe, "")
 	code(t, rec, http.StatusOK, "")
 	var s targets.Settings
-	if err := json.Unmarshal(rec.Body.Bytes(), &s); err != nil || s.Location != "cdn-pre-us1" || s.ProbeTimeoutSeconds != 45 || s.ProbeRetries != 1 {
+	if err := json.Unmarshal(rec.Body.Bytes(), &s); err != nil || s.Location != "edge-a-us1" || s.ProbeTimeoutSeconds != 45 || s.ProbeRetries != 1 {
 		t.Fatalf("settings %+v %v", s, err)
 	}
 	code(t, e.do("GET", "/api/v1/agent", e.expired, ""), http.StatusForbidden, "location.inactive")
@@ -249,7 +249,7 @@ func TestTargetsForTheLocation(t *testing.T) {
 	for _, g := range groups {
 		svc = append(svc, g.Labels["service"])
 	}
-	// all-web, cdn-pre-us1-node and overseas-nodes; not mainland-only
+	// all-web, edge-a-us1-node and overseas-nodes; not mainland-only
 	if strings.Join(svc, ",") != "linkos.org,node,node2" {
 		t.Fatalf("services %v", svc)
 	}
@@ -335,7 +335,7 @@ func TestProbeImportAndModules(t *testing.T) {
 	code(t, e.do("POST", "/api/v1/import/prometheus?extra_label=location=evil", e.probe, "probe_success 1 1793436000000"), http.StatusNoContent, "")
 	r, body := e.vm.last()
 	if r.URL.Path != "/prefix/api/v1/import/prometheus" || body != "probe_success 1 1793436000000" ||
-		strings.Join(r.URL.Query()["extra_label"], "|") != "location=cdn-pre-us1|region=overseas|network=CN2 GIA|host=cdn-pre-us1|job=probe" {
+		strings.Join(r.URL.Query()["extra_label"], "|") != "location=edge-a-us1|region=overseas|network=CN2 GIA|host=edge-a-us1|job=probe" {
 		t.Fatalf("imported as %s?%s %q", r.URL.Path, r.URL.RawQuery, body)
 	}
 	code(t, e.do("POST", "/api/v1/import/prometheus", e.expired, "x 1"), http.StatusForbidden, "location.inactive")
