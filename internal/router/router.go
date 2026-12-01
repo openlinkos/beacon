@@ -266,7 +266,13 @@ func (r *Router) Ingest(sender string, in []Postable) error {
 		if a.startsAt.IsZero() {
 			a.startsAt = now
 		}
-		a.labels, a.annotations, a.generatorURL = p.Labels, p.Annotations, p.GeneratorURL
+		// A resolution that says nothing (Beacon's monitors resolve by labels alone) keeps what the alert
+		// said when it fired, so that its recovery is told under the same title.
+		resolving := !p.EndsAt.IsZero() && !p.EndsAt.After(now)
+		if len(p.Annotations) > 0 || !resolving {
+			a.annotations = p.Annotations
+		}
+		a.labels, a.generatorURL = p.Labels, p.GeneratorURL
 		a.endsAt = p.EndsAt
 		if a.endsAt.IsZero() {
 			a.endsAt = now.Add(r.cfg.ResolveTimeout)
