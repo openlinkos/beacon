@@ -5,7 +5,7 @@ import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText } from '../../lib/api'
-import { useI18n } from '../../lib/i18n'
+import { msg, useI18n } from '../../lib/i18n'
 import { Field, Modal, toast } from '../../ui'
 import { defaultPasswordOptions, generatePassword, itemTypes, strengthOf, typeOf } from './shared'
 import type { APICredential, Card, Collection, CustomField, Folder, Identity, Item, ItemType, Login, PasswordOptions, SSHKey, URIEntry } from './shared'
@@ -27,7 +27,8 @@ type Draft = {
   generate_key: boolean
 }
 
-const matches = ['', 'domain', 'host', 'starts_with', 'exact', 'regex', 'never']
+// matches are a website's match types, as Bitwarden's, in words.
+const matches: [string, string][] = [['', msg('Default match')], ['domain', msg('Base domain')], ['host', msg('Host')], ['starts_with', msg('Starts with')], ['exact', msg('Exactly')], ['regex', msg('Regular expression')], ['never', msg('Never match')]]
 
 function draftOf(item: Item | undefined, type: ItemType, defaults: { folder_id?: string; collection_id?: string }): Draft {
   const strip = <T extends object>(o: T | undefined, secrets: (keyof T)[]): T => {
@@ -174,7 +175,7 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
                       onChange={e => setD(x => ({ ...x, login: { ...x.login, uris: x.login.uris.map((y, j) => (j === i ? { ...y, uri: e.target.value } : y)) } }))} />
                     <select value={u.match ?? ''} aria-label={t('Match')}
                       onChange={e => setD(x => ({ ...x, login: { ...x.login, uris: x.login.uris.map((y, j) => (j === i ? { ...y, match: e.target.value } : y)) } }))}>
-                      {matches.map(m => <option key={m} value={m}>{m === '' ? t('Default match') : m}</option>)}
+                      {matches.map(([m, words]) => <option key={m} value={m}>{t(words)}</option>)}
                     </select>
                     <button type="button" className="icon-button" aria-label={t('Remove')}
                       onClick={() => setD(x => ({ ...x, login: { ...x.login, uris: x.login.uris.filter((_, j) => j !== i) } }))}>

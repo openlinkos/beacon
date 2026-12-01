@@ -4,6 +4,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- A vault login's website match types are named in words (Base domain, Host, Starts with, Exactly, Regular expression, Never match) in both languages, instead of their API values.
 - Naming a vault folder or a directory in the terminal's file manager, and renaming either, asks in the console's own dialog, in its theme and language, instead of the browser's prompt.
 - An HTTP check that gets no answer reports status 0 (`probe_http_status_code`), as the Blackbox Exporter does, so an alert's evidence no longer shows "connection failed" beside the last answer's HTTP 200.
 - Commands typed in a terminal on a machine with bash older than 4.4 (such as RHEL 7's 4.2) are command records again: the shell integration, which needs bash 4.4's `PS0`, is no longer half started there, marking prompts and never a command, and the lines are recorded as typed.
