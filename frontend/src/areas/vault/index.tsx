@@ -1,12 +1,14 @@
 // Vault: the team's passwords, keys and service secrets (REST under /api/v1/vault). Items in
-// Bitwarden's layout, collections with their members and agents' grants, Send (with its public page,
-// outside the console), the generator, import, export and the health reports.
+// Bitwarden's layout with their attachments, collections with their members and agents' grants, Send
+// (with its public page, outside the console), emergency access, the generator, import, export and the
+// health reports.
 import { api } from '../../lib/api'
 import { msg } from '../../lib/i18n'
 import { href } from '../../lib/router'
 import type { Area } from '../../lib/router'
 import type { Me } from '../../lib/session'
 import { CollectionsPage } from './collections'
+import { EmergencyAccessPage, EmergencyCount, EmergencyVaultPage } from './emergency'
 import { ItemsPage } from './items'
 import { PublicSendPage, SendsPage } from './send'
 import { subtitle, typeOf } from './shared'
@@ -23,6 +25,7 @@ export const vault: Area = {
       { key: 'vault-items', label: msg('Items'), path: '/vault', icon: 'lock', when: person },
       { key: 'vault-collections', label: msg('Collections'), path: '/vault/collections', icon: 'layers', when: person },
       { key: 'vault-sends', label: msg('Send'), path: '/vault/sends', icon: 'send', when: person },
+      { key: 'vault-emergency', label: msg('Emergency access'), path: '/vault/emergency-access', icon: 'life-buoy', when: person, badge: EmergencyCount },
       { key: 'vault-tools', label: msg('Tools'), path: '/vault/tools', icon: 'wand', when: person },
       { key: 'vault-reports', label: msg('Reports'), path: '/vault/reports', icon: 'shield-check', when: person },
     ],
@@ -34,6 +37,9 @@ export const vault: Area = {
     { path: '/vault/collections', render: () => <CollectionsPage /> },
     { path: '/vault/collections/:id', render: ({ params }) => <CollectionsPage selected={params.id} /> },
     { path: '/vault/sends', render: () => <SendsPage /> },
+    { path: '/vault/emergency-access', render: () => <EmergencyAccessPage /> },
+    { path: '/vault/emergency-access/:id', render: ({ params }) => <EmergencyVaultPage id={params.id} /> },
+    { path: '/vault/emergency-access/:id/items/:item', render: ({ params }) => <EmergencyVaultPage id={params.id} selected={params.item} /> },
     { path: '/vault/tools/generator', render: () => <GeneratorPage /> },
     { path: '/vault/tools/import', render: () => <ImportPage /> },
     { path: '/vault/tools/export', render: () => <ExportPage /> },

@@ -2095,13 +2095,13 @@ paths:
     get:
       tags: [Governance]
       summary: The vault's state for the caller
-      description: "Any person or agent. Whether a recent sign-in is in force (verified_until), the window, the import formats and whether the exposed-password check is on."
+      description: "Any person or agent. Whether a recent sign-in is in force (verified_until), the window, the import formats, whether the exposed-password check is on, and the attachments' limits."
       responses:
         "200":
           description: The vault's state for the caller
           content:
             application/json:
-              schema: {type: object, properties: {available: {type: boolean}, verified_until: {type: string, format: date-time}, recent_window_seconds: {type: integer}, exposed_check: {type: boolean}, import_formats: {type: array, items: {type: string}}, types: {type: array, items: {type: string}}, permissions: {type: array, items: {type: string}}}}
+              schema: {type: object, properties: {available: {type: boolean}, verified_until: {type: string, format: date-time}, recent_window_seconds: {type: integer}, exposed_check: {type: boolean}, import_formats: {type: array, items: {type: string}}, types: {type: array, items: {type: string}}, permissions: {type: array, items: {type: string}}, attachment_max_bytes: {type: integer}, attachment_vault_max_bytes: {type: integer, description: "0: no limit"}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/verify:
     post:
