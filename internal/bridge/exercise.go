@@ -76,7 +76,15 @@ func (b *Bridge) exerciseRun(ctx context.Context, id string, member alertmanager
 	if err != nil {
 		return "", "the checks could not be read: " + err.Error()
 	}
-	if why := exerciseQuorum(run, observations, samples, active); why != "" {
+	// Receipts count when recorded before the judgement: the rule engine's evaluation (active), or the
+	// moment Beacon judged its own monitor, after the check that decided it and its receipt arrived.
+	judged := active
+	if ms, err := strconv.ParseInt(member.Annotations[exercise.JudgedAtAnnotation], 10, 64); err == nil {
+		if t := time.UnixMilli(ms); !t.Before(active) && !t.After(b.now()) && t.Sub(active) <= exerciseRuleWindow {
+			judged = t
+		}
+	}
+	if why := exerciseQuorum(run, observations, samples, active, judged); why != "" {
 		return "", why
 	}
 	return run.ID, ""
@@ -125,12 +133,12 @@ type exerciseLocation struct {
 
 // exerciseQuorum says why the checks do not prove the drill's failures were the rehearsal's, or "" when
 // they do.
-func exerciseQuorum(run exercise.Run, observations []exercise.Observation, samples []vm.Series, active time.Time) string {
+func exerciseQuorum(run exercise.Run, observations []exercise.Observation, samples []vm.Series, active, judged time.Time) string {
 	from := active.Add(-exerciseRuleWindow)
 	verified := make(map[exercisePoint]bool)
 	for _, o := range observations {
 		if o.Run == run.ID && o.Sampled.After(from) && !o.Sampled.Before(run.Armed) &&
-			!o.Recorded.IsZero() && !o.Recorded.After(active) {
+			!o.Recorded.IsZero() && !o.Recorded.After(judged) {
 			verified[exercisePoint{o.Location, o.Target, o.Sampled.UnixMilli()}] = true
 		}
 	}

@@ -153,7 +153,7 @@ func TestExerciseObservationThroughTheRegularProbeCycle(t *testing.T) {
 func TestOnlyTheDedicatedRulesCredentialMayCarryTheExerciseAnchor(t *testing.T) {
 	e := testutil.New(t)
 	ordinary := e.Token(t, "rules", "alerts:send")
-	alert := `[{"labels":{"alertname":"ServiceDown"},"annotations":{"beacon_rule_active_at":"946684980000","summary":"fixture"}}]`
+	alert := `[{"labels":{"alertname":"ServiceDown"},"annotations":{"beacon_rule_active_at":"946684980000","beacon_judged_at":"946684980010","summary":"fixture"}}]`
 	for _, enabled := range []bool{false, true} {
 		var got []router.Postable
 		deps := Deps{Auth: &api.Auth{Store: e.Store}, RulesToken: "fixture-rules-secret", Alerts: func(_ string, in []router.Postable) error {
@@ -171,6 +171,7 @@ func TestOnlyTheDedicatedRulesCredentialMayCarryTheExerciseAnchor(t *testing.T) 
 			h.ServeHTTP(out, req)
 			want := enabled && secret == deps.RulesToken
 			if out.Code != http.StatusOK || len(got) != 1 || (got[0].Annotations[exercise.ActiveAtAnnotation] != "") != want ||
+				(got[0].Annotations[exercise.JudgedAtAnnotation] != "") != want ||
 				got[0].Annotations["summary"] != "fixture" {
 				t.Fatalf("trusted=%t fixture response %d with %+v", want, out.Code, got)
 			}

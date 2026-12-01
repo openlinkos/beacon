@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/exercise"
 	"github.com/openlinkos/beacon/internal/router"
 )
 
@@ -568,7 +569,7 @@ func (e *Evaluator) alerts(m Monitor, s *state, now time.Time, locs map[string]s
 			"monitor":     m.ID,
 		}}
 		if m.ID == "drill" {
-			a.Annotations["beacon_rule_active_at"] = strconv.FormatInt(s.Since.UnixMilli(), 10)
+			a.Annotations[exercise.ActiveAtAnnotation] = strconv.FormatInt(s.Since.UnixMilli(), 10)
 		}
 		want[AlertDown] = a
 	}
@@ -638,9 +639,12 @@ func (e *Evaluator) alerts(m Monitor, s *state, now time.Time, locs map[string]s
 			if name == AlertDown {
 				start = s.Since
 			}
-			st = &alertState{Name: name, Labels: a.Labels, Starts: start}
+			st = &alertState{Name: name, Labels: a.Labels, Starts: start, Judged: now}
 			s.Alerts[name] = st
 			e.dirty[m.ID] = true
+		}
+		if name == AlertDown && m.ID == "drill" && !st.Judged.IsZero() {
+			a.Annotations[exercise.JudgedAtAnnotation] = strconv.FormatInt(st.Judged.UnixMilli(), 10)
 		}
 		a.StartsAt, a.EndsAt = st.Starts, now.Add(alertLife)
 		out = append(out, a)
