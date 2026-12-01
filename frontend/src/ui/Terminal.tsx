@@ -1,6 +1,6 @@
 // Terminal is an interactive SSH session in the browser: xterm.js (loaded only when a page opens one)
-// on the console's terminal WebSocket (internal/web/terminal.go). The server opens a recorded session
-// on the machine as the signed-in person and answers {type: ready|error|exit} in text frames and the
+// on the browser terminal's WebSocket (GET /api/v1/machines/{name}/terminal). The server opens a
+// recorded session on the machine as the signed-in person and answers {type: ready|error|exit} in text frames and the
 // session's output in binary frames; keystrokes go back as binary frames and the size as
 // {type: "resize", cols, rows}. It fits its box, follows the theme, finds text, and opens links. With
 // watch it shows a live session read-only instead, at the session's own size. What goes wrong is said

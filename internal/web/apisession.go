@@ -19,10 +19,7 @@ func (s *Server) APISession(r *http.Request) (api.ConsoleSession, bool) {
 	if v == nil {
 		return api.ConsoleSession{}, false
 	}
-	p := v.Principal
-	if v.person() {
-		p = p.InConsoleSession(v.ID) // which session: recent sign-in (api.Auth.Recent) is the session's
-	}
+	p := v.Principal.InConsoleSession(v.ID) // which session: recent sign-in (api.Auth.Recent) is the session's
 	return api.ConsoleSession{Principal: p, CSRF: v.Session.CSRF, Expires: v.Session.Expires}, true
 }
 

@@ -27,7 +27,7 @@ export type Me = {
     share_links: boolean
   }
   version: string
-  links: { docs: string; api: string; openapi: string; mcp: string; repo: string }
+  links: { docs: string; api: string; openapi: string; mcp: string; repo: string; home: string }
   expires?: string
   csrf?: string
 }

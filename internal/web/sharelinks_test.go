@@ -2,15 +2,14 @@ package web
 
 import (
 	"bytes"
-	"html"
+	"context"
 	"net/http"
-	"net/url"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/api"
+	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
@@ -52,40 +51,25 @@ func TestOwnerRevokesOutstandingSessionLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.srv.Pages.Signer = e.signer
-	owner := e.owner()
-	reader := e.invite(owner, "reader", "viewer")
+	e.owner()
+	owner := bridge.Actor{Name: "alice", Via: "console", Key: "user:alice"}
 	path := link.SessionPath(sessionID)
-	management := shareLinksPath("sessions", sessionID)
-	if a := e.browser().get(management); a.code != http.StatusSeeOther {
-		t.Fatalf("signed-out management: %d", a.code)
-	}
-	if a := reader.get(management); a.code != http.StatusForbidden {
-		t.Fatalf("read-only share management: %d", a.code)
-	}
-	if a := reader.post(management, url.Values{"intent": {"revoke"}}); a.code != http.StatusForbidden {
-		t.Fatalf("read-only revocation: %d", a.code)
-	}
-	if a := owner.get(path); a.code != http.StatusOK || len(hrefs(a.body, management)) == 0 {
-		t.Fatalf("owner's session has no link management: %d", a.code)
-	}
-	if a := owner.get(management); a.code != http.StatusOK || strings.Contains(a.body, `id="issued-share-url"`) {
-		t.Fatalf("a management read issued a link: %d", a.code)
+	if _, err := e.b.CreateShareLink(context.Background(), bridge.Actor{Name: "reader", Via: "api", Key: "token:reader"}, "session", sessionID); err == nil {
+		t.Fatal("a token without share links' scope issued a link")
 	}
 	issue := func() string {
 		t.Helper()
-		a := owner.post(management, url.Values{"intent": {"create"}})
-		pattern := regexp.MustCompile(`https://beacon\.example\.com/console/sessions/` + sessionID + `\?s=[A-Za-z0-9._-]+`)
-		found := pattern.FindString(html.UnescapeString(a.body))
-		if a.code != http.StatusOK || a.header.Get("Cache-Control") != "private, no-store" || found == "" {
-			t.Fatalf("issue share: %d", a.code)
+		shared, err := e.b.CreateShareLink(context.Background(), owner, "session", sessionID)
+		if err != nil || !strings.HasPrefix(shared.URL, publicURL+path+"?s=") {
+			t.Fatalf("issue share: %v %q", err, shared.URL)
 		}
-		return strings.TrimPrefix(found, publicURL)
+		return strings.TrimPrefix(shared.URL, publicURL)
 	}
 	shared := issue()
 	anon := e.browser()
 	a := anon.get(shared)
 	recordings := hrefs(a.body, link.RecordingPath(sessionID)+"?s=")
-	if a.code != http.StatusOK || len(recordings) == 0 || len(hrefs(a.body, management)) != 0 {
+	if a.code != http.StatusOK || len(recordings) == 0 {
 		t.Fatalf("anonymous replay or scope: %d", a.code)
 	}
 	old := "/sessions/" + sessionID
@@ -96,8 +80,8 @@ func TestOwnerRevokesOutstandingSessionLinks(t *testing.T) {
 		t.Fatalf("legacy link stopped too early: %d", redirect.code)
 	}
 	other := e.link(link.AlertPath(e.id))
-	if a := owner.post(management, url.Values{"intent": {"revoke"}}); a.code != http.StatusSeeOther || a.header.Get("Location") != management+"?done=shared_links_revoked" {
-		t.Fatalf("revocation: %d", a.code)
+	if err := e.b.RevokeShareLinks(context.Background(), owner, "session", sessionID); err != nil {
+		t.Fatalf("revocation: %v", err)
 	}
 	for _, removed := range []string{shared, recordings[0], redirect.header.Get("Location")} {
 		if a := anon.get(removed); a.code != http.StatusNotFound {
@@ -110,8 +94,8 @@ func TestOwnerRevokesOutstandingSessionLinks(t *testing.T) {
 	if a := anon.get(other); a.code != http.StatusOK {
 		t.Fatalf("revocation affected another resource: %d", a.code)
 	}
-	if a := owner.get(link.RecordingPath(sessionID)); a.code != http.StatusOK {
-		t.Fatalf("revocation affected authenticated access: %d", a.code)
+	if code, _, _ := e.get(link.RecordingPath(sessionID), e.token("replays", "sessions:read")); code != http.StatusOK {
+		t.Fatalf("revocation affected authenticated access: %d", code)
 	}
 	if recreated := issue(); recreated == shared || anon.get(recreated).code != http.StatusOK {
 		t.Fatal("a share created after revocation should work with a new URL")

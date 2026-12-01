@@ -94,6 +94,7 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/sessions/{id}/transfers", s.withPrincipal("sessions:read|machines:ssh", s.sessionTransfers))
 	mux.Handle("POST /api/v1/sessions/{id}/terminate", s.with("machines:write|machines:ssh", s.terminateSession))
 	mux.Handle("GET /api/v1/sessions/{id}/live", s.withPrincipal("sessions:read|machines:ssh", s.watchSession))
+	mux.HandleFunc("GET /api/v1/machines/{name}/terminal", s.machineTerminal)
 	mux.Handle("GET /api/v1/commands", s.withPrincipal("sessions:read|machines:ssh", s.commandRecords))
 	mux.Handle("GET /api/v1/file-transfers", s.withPrincipal("sessions:read|machines:ssh", s.transferRecords))
 

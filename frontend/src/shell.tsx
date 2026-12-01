@@ -3,8 +3,8 @@
 // keys that work everywhere: Cmd/Ctrl-K opens the palette, / goes to the page's search.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Signal, useDetailCrumb } from './components'
 import { BeaconMark, Icon } from './icons'
+import { api } from './lib/api'
 import { useI18n, msg } from './lib/i18n'
 import { can, useMe } from './lib/session'
 import { href, Link, workspacePath } from './lib/router'
@@ -150,26 +150,18 @@ export function Shell({ areas, homeHref, children }: { areas: Area[]; homeHref: 
     return () => removeEventListener('keydown', onKeyDown)
   }, [])
 
-  let activeLabel = ''
-  let activePath = '/'
   let activeGroup = ''
   const current = currentKey(nav, path)
   for (const group of nav) {
-    for (const item of group.items) {
-      if (item.key === current) {
-        activeLabel = t(item.label)
-        activePath = item.path
-        activeGroup = group.label ? t(group.label) : ''
-      }
-    }
+    if (group.items.some(item => item.key === current)) activeGroup = group.label ? t(group.label) : ''
   }
-  if (path === '/account') {
-    activeLabel = t('My account')
-    activePath = '/account'
+
+  // signOut ends the session (POST /api/v1/sign-out) and goes to the sign-in page.
+  async function signOut() {
+    await api.post('/sign-out').catch(() => undefined)
+    location.assign(href('/sign-in'))
   }
-  // The page's heading names it; the top bar says where it sits: the sidebar group on a page of the
-  // sidebar ("Monitoring"), the way back on a detail page ("Machines / edge-la").
-  const detail = useDetailCrumb()
+  // The page's heading names it; the top bar says where it sits: the sidebar group ("Monitoring").
   const name = me.display_name || me.username || me.name
   const initial = (name || 'B').trim().slice(0, 1).toUpperCase()
   const who = me.kind === 'person' ? [me.username !== name ? me.username : '', me.role ? roleName(me.role, t) : ''].filter(Boolean).join(' · ') : t('Token')
@@ -262,12 +254,9 @@ export function Shell({ areas, homeHref, children }: { areas: Area[]; homeHref: 
                 {who && <small>{who}</small>}
               </span>
             </Link>
-            <form method="post" action="/console/sign-out">
-              <input type="hidden" name="csrf" value={me.csrf ?? ''} />
-              <button className="icon-btn" type="submit" title={t('Sign out')} aria-label={t('Sign out')}>
-                <Icon name="log-out" size="xs" />
-              </button>
-            </form>
+            <button className="icon-btn" type="button" title={t('Sign out')} aria-label={t('Sign out')} onClick={() => void signOut()}>
+              <Icon name="log-out" size="xs" />
+            </button>
           </div>
           <div className="sidebar-meta">
             <ThemeToggle />
@@ -295,24 +284,13 @@ export function Shell({ areas, homeHref, children }: { areas: Area[]; homeHref: 
               <Icon name="menu" size="sm" />
             </button>
             <Link className="mobile-brand" href={href('/')}><BeaconMark /><span>Beacon</span></Link>
-            {detail ? (
-              <nav className="topbar-crumb" aria-label={t('Breadcrumb')}>
-                <Link href={href(activePath)}>{activeLabel}</Link>
-                {detail.parentHref !== href(activePath) && detail.parent && (
-                  <>
-                    <span className="crumb-sep" aria-hidden="true">/</span>
-                    <Link href={detail.parentHref}>{detail.parent}</Link>
-                  </>
-                )}
-                <span className="crumb-sep" aria-hidden="true">/</span>
-                <span className="crumb-current" aria-current="page">{detail.title}</span>
-              </nav>
-            ) : activeGroup ? (
-              <span className="topbar-crumb topbar-group">{activeGroup}</span>
-            ) : null}
+            {activeGroup && <span className="topbar-crumb topbar-group">{activeGroup}</span>}
             {me.features.ssh_paused && (
               <Link href={href('/machines')}>
-                <Signal tone="danger">{t('Access to machines is paused')}</Signal>
+                <span className="signal" data-tone="danger">
+                  <span className="signal-dot" aria-hidden="true" />
+                  <span>{t('Access to machines is paused')}</span>
+                </span>
               </Link>
             )}
           </div>

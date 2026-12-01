@@ -240,7 +240,7 @@ func TestSessionAccessKeepsCredentialMachineCeilings(t *testing.T) {
 func assertSessionSignInPage(t *testing.T, address, id string) {
 	t.Helper()
 	u, err := url.Parse(address)
-	if err != nil || u.Scheme != "https" || u.Host != "beacon.example.com" || u.Path != "/console/sign-in" ||
+	if err != nil || u.Scheme != "https" || u.Host != "beacon.example.com" || u.Path != "/workspace/sign-in" ||
 		u.Query().Get("next") != "/console/sessions/"+id || u.Query().Has("s") {
 		t.Fatalf("expected the sign-in address for the permitted session: %q", address)
 	}

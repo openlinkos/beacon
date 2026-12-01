@@ -1,21 +1,14 @@
 {{define "scripts"}}{{range .Events}}{{if and .Probe .Probe.Open}}<script src="/static/beacon-probe-result.js?v={{$.Version}}" defer></script>{{end}}{{end}}{{end}}
-{{define "actions"}}{{if .ShareLinks}}<a class="ol-btn ol-btn-secondary ol-btn-sm" href="{{.ShareLinks}}">{{iconSm "link"}}{{.L.ShareLinks}}</a>{{end}}{{end}}
-{{define "incident-action"}}<input type="hidden" name="expected_episode" value="{{.Episode}}"><input type="hidden" name="return_episode" value="{{.ReturnEpisode}}">{{end}}
 {{define "content"}}<div class="bc-incident-layout">
 <section class="ol-panel bc-alert-response" data-state="{{.StatusClass}}" aria-labelledby="alert-response">
   <div class="ol-panel-body bc-alert-response-body">
     <div class="bc-alert-summary">
       <h2 class="ol-heading-md" id="alert-response">{{.L.Response}}</h2>
-      {{if .Feedback}}<div class="ol-alert ol-alert-{{.FeedbackTone}}" id="alert-action-result" tabindex="-1" autofocus aria-labelledby="alert-action-message"{{if .PhoneCancellation}} aria-describedby="pushover-cancellation"{{end}} role="{{if eq .FeedbackTone "danger"}}alert{{else}}status{{end}}">
-        {{if eq .FeedbackTone "danger"}}{{icon "circle-alert"}}{{else}}{{icon "circle-check"}}{{end}}
-        <div class="ol-alert-body"><p id="alert-action-message">{{.Feedback}}</p></div>
-      </div>{{end}}
       {{if .When}}<p class="ol-hint">{{.When}}</p>{{end}}
       {{if .Ownership}}<p>{{.Ownership}}</p>{{end}}
       {{if .PhoneAcknowledgement}}<p><a class="ol-hint" href="#timeline">{{.PhoneAcknowledgement}}</a></p>{{end}}
       {{if .Escalation}}<p class="ol-hint" id="escalation-effect">{{.Escalation}}</p>{{end}}
       {{if .PhoneCancellation}}<div class="ol-cluster"><p id="pushover-cancellation"><a class="{{if .PhoneCancellationPending}}ol-status ol-status-warning{{else}}ol-hint{{end}}" href="#timeline">{{if .PhoneCancellationPending}}<span class="ol-dot" aria-hidden="true"></span>{{end}}{{.PhoneCancellation}}</a></p>
-        {{if .PhoneRefresh}}<a class="ol-btn ol-btn-ghost ol-btn-xs" href="{{.PhoneRefresh}}">{{.L.RefreshStatus}}</a>{{end}}
       </div>{{end}}
       {{if .Service}}<p class="ol-hint">{{.L.Service}} <strong>{{.Service}}</strong></p>
       {{else if .Services}}<p class="ol-cluster">{{range .Services}}<span class="ol-badge">{{.}}</span>{{end}}</p>{{end}}
@@ -23,39 +16,6 @@
     {{if .SignInHref}}<div class="ol-stack">
       {{if .SharedViewHint}}<p class="ol-hint" id="alert-share-view">{{.SharedViewHint}}</p>{{end}}
       <div><a class="ol-btn ol-btn-primary" href="{{.SignInHref}}"{{if .SharedViewHint}} aria-describedby="alert-share-view"{{end}}>{{iconSm "log-in"}}{{.L.SignIn}}</a></div>
-    </div>{{end}}
-    {{with .Actions}}<div class="bc-alert-controls">
-      <div class="ol-cluster bc-alert-buttons">
-        {{if .Ack}}<form method="post" id="alert-ack" action="{{.Ack}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="expected_ack" value="{{.AckVersion}}">{{template "incident-action" .}}<button type="submit" class="ol-btn ol-btn-primary" aria-describedby="escalation-effect">{{iconSm "check"}}{{if .TakeOver}}{{$.L.TakeOver}}{{else}}{{$.L.Acknowledge}}{{end}}</button></form>{{end}}
-        {{if .Probe}}<form method="post" action="{{.Probe}}"><input type="hidden" name="csrf" value="{{.CSRF}}">{{template "incident-action" .}}<button type="submit" class="ol-btn {{if .Ack}}ol-btn-secondary{{else}}ol-btn-primary{{end}}" aria-describedby="probe-wait">{{iconSm "activity"}}{{$.L.ProbeNow}}</button></form>{{end}}
-        {{if .Note}}<a class="ol-btn ol-btn-secondary" href="#add-note">{{iconSm "pencil"}}{{$.L.AddNote}}</a>{{end}}
-      </div>
-      {{if .Ack}}
-        {{if not $.Escalation}}<p class="ol-hint" id="escalation-effect">{{$.L.EscalationStops}}</p>{{end}}
-        <details class="bc-alert-ack-note"><summary>{{$.L.AckNote}}</summary>
-          <div class="ol-stack">
-            <label class="ol-sr-only" for="ack-note">{{$.L.AckNote}}</label>
-            <textarea form="alert-ack" class="ol-textarea" id="ack-note" name="note" rows="2" maxlength="2000"></textarea>
-            <button type="submit" form="alert-ack" class="ol-btn ol-btn-secondary" aria-describedby="escalation-effect">{{if .TakeOver}}{{$.L.TakeOverWithNote}}{{else}}{{$.L.AckWithNote}}{{end}}</button>
-          </div>
-        </details>
-      {{end}}
-      {{if .Probe}}<p class="ol-hint" id="probe-wait">{{$.L.ProbeWait}}</p>{{end}}
-    </div>{{end}}
-    {{with .Machines}}<div class="bc-alert-machines">
-      {{if .Items}}<div class="ol-cluster">
-        <h3 class="ol-label">{{.Title}}</h3>
-        {{range .Items}}<a class="ol-btn ol-btn-secondary" href="{{.Href}}" aria-label="{{.K}}">{{iconSm "server"}}{{.V}}</a>{{end}}
-      </div>{{end}}
-      {{if .Hint}}<p class="ol-hint">{{.Hint}}</p>{{end}}
-    </div>{{end}}
-    {{with .LatestProbe}}<div class="bc-alert-note-preview bc-alert-check-preview" role="group" aria-labelledby="alert-latest-check">
-      <div class="ol-cluster">
-        <h3 class="ol-label" id="alert-latest-check">{{$.L.LatestCheck}}</h3>
-        <a class="ol-btn ol-btn-secondary ol-btn-sm" href="{{$.LatestProbeHref}}">{{$.L.ViewCheck}}</a>
-      </div>
-      <p><strong>{{.Summary}}</strong></p>
-      <p class="ol-cluster ol-hint">{{if .Requested}}<span class="ol-break">{{.Requested}}</span>{{end}}<time datetime="{{.ISO}}">{{.Completed}}</time></p>
     </div>{{end}}
     {{if or .LatestNote .Handover.Preview}}<div class="bc-alert-note-previews">
       {{with .LatestNote}}<div class="bc-alert-note-preview" role="group" aria-labelledby="alert-latest-note">
@@ -161,16 +121,6 @@
     {{else}}<div class="ol-panel-body"><p class="ol-hint">{{.L.None}}</p></div>{{end}}
   </section>{{end}}
 
-
-  {{with .Actions}}
-  {{if .Note}}<form class="ol-panel" id="add-note" method="post" action="{{.Note}}" tabindex="-1" aria-labelledby="alert-add-note">
-    <div class="ol-panel-header"><h2 class="ol-panel-title" id="alert-add-note">{{icon "pencil"}} {{$.L.AddNote}}</h2></div>
-    <div class="ol-panel-body"><input type="hidden" name="csrf" value="{{.CSRF}}">{{template "incident-action" .}}
-      <div class="ol-field"><label class="ol-label" for="note-text">{{$.L.Note}}</label><textarea class="ol-textarea" id="note-text" name="text" rows="3" required maxlength="2000"></textarea></div></div>
-    <div class="ol-panel-footer"><span></span><button type="submit" class="ol-btn ol-btn-secondary ol-btn-sm">{{iconSm "pencil"}}{{$.L.AddNote}}</button></div>
-  </form>{{end}}
-  {{end}}
-
   <section class="ol-panel" id="alert-notes" tabindex="-1" aria-labelledby="alert-notes-heading">
     <div class="ol-panel-header"><h2 class="ol-panel-title" id="alert-notes-heading">{{icon "message-square"}} {{.L.Notes}}</h2></div>
     {{if .Notes}}<ul class="ol-list">{{range .Notes}}<li>
@@ -181,26 +131,15 @@
     {{else}}<div class="ol-panel-body"><p class="ol-hint">{{.L.None}}</p></div>{{end}}
   </section>
 
-  {{if or .Runbook .Dashboard (and .Actions .Actions.Unsilence)}}<section class="ol-panel">
+  {{if or .Runbook .Dashboard}}<section class="ol-panel">
     <div class="ol-panel-header"><h2 class="ol-panel-title">{{icon "triangle-alert"}} {{.L.Details}}</h2></div>
     <div class="ol-panel-body">
-      {{with .Actions}}{{if .Unsilence}}<form method="post" action="{{.Unsilence}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="back" value="{{.Back}}"><button type="submit" class="ol-btn ol-btn-secondary ol-btn-sm">{{iconSm "x"}}{{$.L.EndSilence}}</button></form>{{end}}{{end}}
-      {{if or .Runbook .Dashboard}}<p class="ol-cluster">
+      <p class="ol-cluster">
         {{if .Runbook}}<a class="ol-btn ol-btn-secondary ol-btn-sm" href="{{.Runbook}}" rel="noopener noreferrer">{{.L.Runbook}}</a>{{end}}
         {{if .Dashboard}}<a class="ol-btn ol-btn-secondary ol-btn-sm" href="{{.Dashboard}}" rel="noopener noreferrer">{{.L.Dashboard}}</a>{{end}}
-      </p>{{end}}
+      </p>
     </div>
   </section>{{end}}
-
-  {{with .Actions}}
-  {{if .Silence}}<form class="ol-panel" method="post" action="{{.Silence}}">
-    <div class="ol-panel-header"><h2 class="ol-panel-title">{{icon "timer"}} {{$.L.Silence}}</h2></div>
-    <div class="ol-panel-body"><input type="hidden" name="csrf" value="{{.CSRF}}">{{template "incident-action" .}}
-      <div class="ol-field"><label class="ol-label" for="silence-why">{{$.L.SilenceWhy}}</label><input class="ol-input" id="silence-why" name="comment" required maxlength="500"></div></div>
-    <div class="ol-panel-footer"><span></span><span class="ol-btn-group">{{range .Durations}}<button type="submit" name="duration" value="{{.K}}" class="ol-btn ol-btn-secondary ol-btn-sm">{{.V}}</button>{{end}}</span></div>
-  </form>{{end}}
-
-  {{end}}
 
   <section class="ol-panel">
     <div class="ol-panel-header"><h2 class="ol-panel-title">{{icon "bot"}} {{.L.Agents}}</h2></div>
@@ -211,8 +150,6 @@
       {{if and (not .Agents) (not .SessionsLine)}}<p class="ol-hint">{{.L.None}}</p>{{end}}
     </div>
   </section>
-
-
 
   {{if .Related}}<section class="ol-panel">
     <div class="ol-panel-header"><h2 class="ol-panel-title">{{icon "shield-alert"}} {{.L.Related}}</h2></div>

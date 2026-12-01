@@ -542,30 +542,22 @@ func serve(args []string, stderr io.Writer) int {
 		VaultConfigured: !boot.HAEnabled,
 	}
 	webSrv := &web.Server{
-		Bridge:           br,
-		SSH:              gate,
-		Auth:             auth,
-		Pages:            pages,
-		Lang:             lang,
-		Location:         cfg.Location,
-		Log:              log,
-		Store:            st,
-		Config:           cdb,
-		Settings:         mgr,
-		Hooks:            cfg.Agents,
-		Version:          version.Version,
-		Status:           pagesOut,
-		Branding:         cfg.Branding,
-		OAuth:            oa,
-		Vault:            vlt,
-		VaultConfigured:  !boot.HAEnabled,
-		DefaultWorkspace: true,
+		Bridge:   br,
+		SSH:      gate,
+		Auth:     auth,
+		Pages:    pages,
+		Lang:     lang,
+		Location: cfg.Location,
+		Log:      log,
+		Store:    st,
+		Config:   cdb,
+		Hooks:    cfg.Agents,
+		Version:  version.Version,
+		Status:   pagesOut,
+		Branding: cfg.Branding,
+		OAuth:    oa,
 	}
 	apiSrv.Console = webSrv // the console calls the API with its session
-	if boot.GatewayListen != "" {
-		webSrv.Reporting = web.ReportingFrom(m)
-	}
-	webSrv.MonitorStatus = monitorStatus(cdb, evaluator)
 	webSrv.MonitorFigures = monitorFigures(cdb, evaluator)
 
 	sd := server.Deps{

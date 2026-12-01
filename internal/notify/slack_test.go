@@ -41,7 +41,7 @@ func TestSlackWebhookURL(t *testing.T) {
 
 func TestSlackMessageSeparatesAlertTextFromLinkMarkup(t *testing.T) {
 	const title = "Firing · Critical\nrelay <@TECH> <!channel> & API"
-	const incident = "https://beacon.example.com/console/sign-in?next=%2Fconsole%2Falerts%2Fdemo"
+	const incident = "https://beacon.example.com/workspace/sign-in?next=%2Fconsole%2Falerts%2Fdemo"
 	for _, tc := range []struct {
 		url   string
 		count int
