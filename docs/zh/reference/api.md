@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-2ba00ff9
+sourceHash: sha256-35b7307a
 ---
 
 # REST API
@@ -481,7 +481,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | --- | --- |
 | `/mcp` | MCP server，streamable HTTP，用同样的 bearer 令牌或 OAuth 访问令牌；`401` 会指明去哪里登录（`WWW-Authenticate: Bearer resource_metadata="…"`）（[MCP 工具](mcp.md)） |
 | `GET /` | 公开：默认状态页，和 `/status` 的内容相同；没有状态页时，是一个写明这套部署、带**登录**按钮的页面（[状态页](../guide/status-pages.md#branding)） |
-| `GET /console`、`GET /console/sign-in` 和 `/console` 下的页面 | 控制台，给用自己账号登录的人用；再保留一个版本，也可以用令牌登录（[控制台](../guide/console.md)） |
+| `GET /workspace/` 及其下的页面 | 控制台，一个只用会话 cookie 调用这套 REST API 的 React 应用，给用自己账号登录的人用（[控制台](../guide/console.md)）；其他 `/console/...` 路径会转到这里 |
 | `GET /.well-known/oauth-protected-resource/mcp`、`GET /.well-known/oauth-protected-resource`、`GET /.well-known/oauth-authorization-server` | MCP 客户端用来找到 Beacon 登录方式的 OAuth 元数据（RFC 9728、RFC 8414） |
 | `POST /oauth/register`、`GET /oauth/authorize`、`POST /oauth/token`、`POST /oauth/revoke` | Beacon 作为 MCP 客户端的授权服务器：注册、授权页面、令牌和吊销（[客户端怎样登录](../integrations/mcp-clients.md#how-a-client-signs-in)） |
 | `GET /console/alerts/{id}`、`GET /console/sessions/{id}` | 人从卡片上打开的页面，凭签名链接或令牌打开（[控制台](../guide/console.md#signed-links)） |
