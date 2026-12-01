@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-74eca558
+sourceHash: sha256-a95ea882
 ---
 
 # 目录文件格式 {#the-catalogue}
@@ -56,7 +56,7 @@ locations:
 monitors:
   - id: shop                    # 小写字母、数字、点、下划线和连字符
     name: Shop
-    type: http                  # http、tcp、ping、dns、push、registry、git、rdap 或 group
+    type: http                  # http、tcp、ping、dns、push、postgres、mysql、mongodb、redis、mqtt、smtp、registry、git、rdap 或 group
     target: https://shop.example.com/healthz
     interval: 60                # 两次检测之间的秒数
     retries: 2                  # 连续失败多少次后，一个检测点才判定失败
@@ -76,8 +76,8 @@ tags:
 | --- | --- | --- |
 | `id` | 字符串 | 小写字母、数字、点、下划线和连字符，至多 63 字符；不得重复。不写时用名字生成。是监控的结果和告警的 `service` 标签 |
 | `name`、`description` | 字符串 | 给人读的；至多 150 和 2000 字符 |
-| `type` | 字符串 | 必填：`http`、`tcp`、`ping`、`dns`、`push`、`registry`、`git`、`rdap` 或 `group` |
-| `target` | 字符串 | `http` 或 `https` URL（`http`、`registry`、`git`）、`host:port`（`tcp`）、主机（`ping`）、名字（`dns`）或域名（`rdap`）；`push` 和 `group` 没有 |
+| `type` | 字符串 | 必填：`http`、`tcp`、`ping`、`dns`、`push`、`postgres`、`mysql`、`mongodb`、`redis`、`mqtt`、`smtp`、`registry`、`git`、`rdap` 或 `group` |
+| `target` | 字符串 | `http` 或 `https` URL（`http`、`registry`、`git`）、`host:port`（`tcp`）、主机（`ping`）、名字（`dns`）、主机或 `host:port`（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt`、`smtp`；各有默认端口）或域名（`rdap`）；`push` 和 `group` 没有 |
 | `parent` | 字符串 | 它所属的 `group` 监控；分组不能成环 |
 | `interval` | 秒 | 默认 60；至少 20，至多一天（`push` 监控至多 31 天） |
 | `timeout` | 秒 | 默认 20，短于间隔，至多 120 |
@@ -92,7 +92,7 @@ tags:
 | `failure_domain`、`labels` | 字符串、映射 | 结果和告警上的更多标签，比如 `page` 和 `visibility`；至多 20 个，不能是 Beacon 自己设的 |
 | `machine` | `name`、`registration` | 指定的机器；除 `push` 外都要写 `registration` |
 | `ip_version` | `ip4` 或 `ip6` | 使用哪种地址 |
-| `http`、`tcp`、`ping`、`dns`、`registry`、`git`、`rdap` | 映射 | 该类型的设置，见[监控类型](../guide/monitoring.md#types)；其他类型的设置会被丢掉 |
+| `http`、`tcp`、`ping`、`dns`、`postgres`、`mysql`、`mongodb`、`redis`、`mqtt`、`smtp`、`registry`、`git`、`rdap` | 映射 | 该类型的设置，见[监控类型](../guide/monitoring.md#types)；其他类型的设置会被丢掉 |
 
 标签的 `color` 是 `#rrggbb`。每个监控都编译成检测点读取的内容：一个检测目标和一个模块 `monitor-<id>`，放在目标集合 `all-monitors`、`<region>-monitors` 或 `<location>-monitors` 里。
 

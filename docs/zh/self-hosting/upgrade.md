@@ -1,12 +1,12 @@
 ---
-sourceHash: sha256-7193bece
+sourceHash: sha256-aeec0203
 ---
 
 # 升级
 
 把一个运行中的中心从一个版本挪到下一个，再挪回来，就是 `.env` 里的一行加一次 `install.sh`。
 
-脚本拉取新镜像，用它校验所有文件。然后重建 Beacon 容器，等它健康。状态、密钥和配置都留在原地。
+脚本拉取新镜像，用各自的镜像校验部署里的文件。然后重建 Beacon 容器，等它健康。状态、设置、密钥和配置都留在原地，也就是 Beacon 的数据库里。
 
 示例以[装在服务器上](install.md)的参考部署为准，在中心的 `/opt/beacon` 下执行。
 
@@ -14,8 +14,8 @@ sourceHash: sha256-7193bece
 
 | 改变 | 不变 |
 | --- | --- |
-| `beacon` 容器，按 `.env` 里 `BEACON_VERSION` 指名的镜像（`ghcr.io/openlinkos/beacon:vX.Y.Z`）重建 | `beacon-data` 卷里的 `beacon.db` 和 `recordings/`：账号、Agent 和令牌，目录、检测目标和模块（它们就在那个数据库里），告警组，审计日志 |
-| VictoriaMetrics、vmalert 和 Caddy，只在你换用新的 `compose.yaml` 时：它们的镜像按摘要钉住，跟仓库一起走 | `/opt/beacon`：`config.yaml`、`secrets/`、`catalog/`、`targets/` 是你的；升级不写它们 |
+| `beacon` 容器，按 `.env` 里 `BEACON_VERSION` 指名的镜像（`ghcr.io/openlinkos/beacon:vX.Y.Z`）重建 | `beacon-data` 卷里的 `master.key`、`beacon.db` 和 `recordings/`：账号、Agent 和令牌，设置和它的密钥，目录和监控（它们就在那个数据库里），告警组，密码库，审计日志 |
+| VictoriaMetrics、vmalert 和 Caddy，只在你换用新的 `compose.yaml` 时：它们的镜像按摘要钉住，跟仓库一起走 | `/opt/beacon`：`.env`、`secrets/`、`catalog/`、`monitors/` 是你的；升级不写它们 |
 | | `victoriametrics-data` 和 `caddy-data` 两个卷 |
 
 Beacon 没有要你手工执行的迁移。它打开同一个 `beacon.db`，把缺的部分补上。
@@ -41,7 +41,31 @@ Beacon 没有要你手工执行的迁移。它打开同一个 `beacon.db`，把�
 
 ### 换成子网固定的 compose 文件 {#to-a-compose-file-with-a-fixed-subnet}
 
-参考部署的 `compose.yaml` 给网络固定了子网，好让 Caddy 一直用 Beacon 信任的那个地址发 `X-Forwarded-For`。用这个文件第一次运行 `install.sh` 时，它发现旧网络没有固定子网，就重建网络。四个容器会停一下，数据卷保留。同时换上 `config.yaml` 里新的 `trusted_proxies: [172.30.17.10]`；还信任 `172.16.0.0/12` 的中心，会信任网络里的每个容器。
+参考部署的 `compose.yaml` 给网络固定了子网，好让 Caddy 一直用 Beacon 信任的那个地址发 `X-Forwarded-For`。用这个文件第一次运行 `install.sh` 时，它发现旧网络没有固定子网，就重建网络。四个容器会停一下，数据卷保留。同时把设置项 `trusted_proxies` 改成 `172.30.17.10`（**设置**，或 `PATCH /api/v1/settings/general`）；还信任 `172.16.0.0/12` 的中心，会信任网络里的每个容器。
+
+### 从 0.3.0-rc.53 或更早的版本升级：监控、通知渠道、密码库和访问规则 {#to-monitors}
+
+带监控的版本第一次启动时，会在最先拿到主节点租约的实例上把配置改一次。再次启动不会再改。会自动迁移的有：
+
+- **目标集、模块文件和心跳变成监控**，在 `beacon config history` 里是一次修改（`heartbeats, target sets and modules became monitors`）。只有一个目标的服务保留原名作为监控的 id，所以状态页、静默和告警历史都还能找到它。心跳变成同名的推送监控（见[推送监控](../guide/heartbeats.md#heartbeats)）。
+- **通知 Webhook 和 Slack 两个设置变成默认的[通知渠道](../guide/monitoring.md#channels)**，地址和密钥不变。旧设置还在的时候，Beacon 继续通过它发送，对应的渠道保持安静。清掉旧设置（**设置**，或用 `PATCH /api/v1/settings/alerting` 把它的密钥设为 `""`），渠道就接手。带签名 Webhook 的接收端之后收到的是渠道的载荷，`version` 2：`delivery`、`event`、`at`、`title`、`text` 和 `alert`（`id`、`episode`、`severity`、`monitor`、`service`、`reason`、`url`）。清掉旧设置之前，先更新接收端。
+- **团队凭据变成密码库条目**，保留原来的 id 和 Agent 的授权，每个都放进以原来的库命名的集合（见[密码库](../guide/vault.md)）。防回滚记录仍在数据目录的 `team-credentials/epochs`。
+- **每个令牌、Agent 和人自己的机器列表，变成各自的一条访问规则**（见[访问规则](../reference/permissions.md#access-rules)）。`beacon agent add` 和 `beacon token create` 的 `-machines` 仍然设置它。
+
+你要做的：
+
+1. **换上新的部署文件，尤其是 `rules/`**（见下面第 2 步）。`ServiceDown`、`ServiceDegraded`、`MainlandPathDegraded`、`CertificateExpiring` 和 `DomainExpiring` 现在由 Beacon 自己产生，所以参考规则去掉了可用性、证书和心跳的规则。留在 `rules/` 里的旧规则会把同样的告警再发一遍。新的 `compose.yaml` 在原来挂载 `targets/` 的地方挂载 `monitors/`。
+2. **把配置留成文件**，如果你用 git 管理它：升级完成后导出一次，用导出的结果替换 `catalog/` 和 `targets/`。
+
+   ```bash
+   docker exec beacon beacon config export /var/lib/beacon/export
+   sudo docker cp beacon:/var/lib/beacon/export/. /opt/beacon/
+   sudo mv /opt/beacon/targets /opt/beacon/targets.pre-monitors
+   ```
+
+3. **方便的时候，让任务改用推送监控的令牌**（`POST /api/v1/monitors/{id}/push-token`）。在此之前，心跳令牌和 `beacon-heartbeat` 照常可用。
+
+要退回到这个版本之前，[恢复升级前做的备份](backup.md#restore)：更早的版本不读监控、通知渠道、密码库条目和访问规则。
 
 ### 换成显式的机器访问 {#to-explicit-machine-access}
 
@@ -68,7 +92,7 @@ Beacon 没有要你手工执行的迁移。它打开同一个 `beacon.db`，把�
    sudo cp -a metrics rules runbooks probe /opt/beacon/
    ```
 
-   `config.yaml`、`catalog/` 和 `targets/` 是你的，不会被覆盖。如果这个版本改了 `config.yaml` 本身，`git diff vOLD..vX.Y.Z -- config.yaml` 能看出改了什么。新的键请手工并进你的那份。新版本需要而你的配置里没有的键，安装脚本的校验会在重启任何东西之前停下来，指名道姓。
+   `catalog/` 和 `monitors/` 是你的，不会被覆盖：首次启动之后，配置在 Beacon 的数据库里。`git diff vOLD..vX.Y.Z -- catalog monitors` 能看出初始文件改了什么，需要的话手工并进你的那份。设置也在数据库里，所以没有文件需要合并。
 
 3. **在 `.env` 里抬高版本**：
 
@@ -86,7 +110,7 @@ Beacon 没有要你手工执行的迁移。它打开同一个 `beacon.db`，把�
    带着新标签，它会：
 
    - 拉取新镜像；
-   - 用新镜像校验 compose 文件、Caddyfile、规则和 Beacon 自己的配置；
+   - 用各自的镜像校验 compose 文件、Caddyfile 和规则；
    - 用 `docker compose up -d` 重建 Beacon 容器；
    - 等全部四个容器健康、规则引擎的第一条告警到达网关。
 
@@ -120,7 +144,7 @@ Beacon 没有要你手工执行的迁移。它打开同一个 `beacon.db`，把�
    sudo ./install.sh
    ```
 
-2. **数据库不是障碍**。新版本写下的记录带着旧版本不读的字段，旧版本只是不读它们。回去的路上什么都不改写。只有一个例外：退回到显式机器访问之前的版本，每个令牌、Agent 和 OAuth 登录都没有 SSH 机器可用，直到再次升级（[换成显式的机器访问](#to-explicit-machine-access)）。那个版本新建或修改的凭据，下次升级之后到不了任何机器，直到重新给它访问。
+2. **数据库不是障碍**。新版本写下的记录带着旧版本不读的字段，旧版本只是不读它们。回去的路上什么都不改写。有两个例外：退回到有监控之前的版本（[从 0.3.0-rc.53 或更早的版本升级](#to-monitors)）需要备份；退回到显式机器访问之前的版本，每个令牌、Agent 和 OAuth 登录都没有 SSH 机器可用，直到再次升级（[换成显式的机器访问](#to-explicit-machine-access)）。那个版本新建或修改的凭据，下次升级之后到不了任何机器，直到重新给它访问。
 3. **把部署文件放回去**，如果第 2 步还换了部署文件。用当时留的那份恢复：`sudo cp -a /opt/beacon.bak/. /opt/beacon/`。
 4. **再往后**，就[从备份恢复](backup.md#restore)。
 

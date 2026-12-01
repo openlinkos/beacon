@@ -24,10 +24,18 @@ func (b *Bridge) CheckDrillHook(name string, who Actor) (DrillHookCheck, error) 
 		return DrillHookCheck{}, ErrDrillHookNotFound
 	}
 	group := store.Group{Severity: "critical", Labels: map[string]string{"service": "drill"}}
+	chat := b.Delivery().CriticalChat
+	if chat == "none" || chat == "channels" {
+		// The drill's alert reaches people through the channels its monitor names, or the default ones.
+		chat = "none"
+		if len(b.channelsFor("drill")) > 0 {
+			chat = "channels"
+		}
+	}
 	return DrillHookCheck{
 		SignedWebhook: hook.Kind == "webhook" && hook.Secret != "",
 		MatchesDrill:  b.takes(hook, &group, "firing"),
 		DrillOnly:     hook.Service == "drill" || hook.Service == "^drill$",
-		CriticalChat:  b.Delivery().CriticalChat,
+		CriticalChat:  chat,
 	}, nil
 }

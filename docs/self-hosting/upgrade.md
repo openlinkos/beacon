@@ -2,7 +2,7 @@
 
 Moving a running centre from one release to the next, and back again, is one line in `.env` and a run of `install.sh`.
 
-The script pulls the new image and validates everything with it. Then it recreates the Beacon container and waits for health. The state, the secrets and the configuration stay where they were.
+The script pulls the new image and validates the deployment's files with their images. Then it recreates the Beacon container and waits for health. The state, the settings, the secrets and the configuration stay where they were, in Beacon's database.
 
 The examples assume the reference deployment from [On a server](install.md), run from `/opt/beacon` on the centre.
 
@@ -10,8 +10,8 @@ The examples assume the reference deployment from [On a server](install.md), run
 
 | Changes | Stays |
 | --- | --- |
-| The `beacon` container, recreated on the image named by `BEACON_VERSION` in `.env` (`ghcr.io/openlinkos/beacon:vX.Y.Z`) | `beacon.db` and `recordings/` in the `beacon-data` volume: accounts, agents and tokens, the catalogue, probe targets and modules (they live in that database), alert groups, the audit log |
-| VictoriaMetrics, vmalert and Caddy, only when you take a new `compose.yaml`: their images are pinned by digest and move with the repository | `/opt/beacon`: `config.yaml`, `secrets/`, `catalog/`, `targets/` are yours; the upgrade does not write them |
+| The `beacon` container, recreated on the image named by `BEACON_VERSION` in `.env` (`ghcr.io/openlinkos/beacon:vX.Y.Z`) | `master.key`, `beacon.db` and `recordings/` in the `beacon-data` volume: accounts, agents and tokens, settings and their secrets, the catalogue and the monitors (they live in that database), alert groups, the vault, the audit log |
+| VictoriaMetrics, vmalert and Caddy, only when you take a new `compose.yaml`: their images are pinned by digest and move with the repository | `/opt/beacon`: `.env`, `secrets/`, `catalog/`, `monitors/` are yours; the upgrade does not write them |
 | | The `victoriametrics-data` and `caddy-data` volumes |
 
 Beacon runs no migrations you have to start. It opens the same `beacon.db` and adds what it misses.
@@ -37,7 +37,31 @@ The older version then has everything up to the upgrade, and nothing after.
 
 ### To a compose file with a fixed subnet {#to-a-compose-file-with-a-fixed-subnet}
 
-The reference `compose.yaml` gives its network a fixed subnet, so that Caddy keeps the one address Beacon trusts for `X-Forwarded-For`. The first run of `install.sh` with that file finds the older network without it and recreates it. The four containers stop for that moment, and the volumes stay. Take the new `config.yaml` line `trusted_proxies: [172.30.17.10]` with it; a centre still trusting `172.16.0.0/12` trusts every container on the network.
+The reference `compose.yaml` gives its network a fixed subnet, so that Caddy keeps the one address Beacon trusts for `X-Forwarded-For`. The first run of `install.sh` with that file finds the older network without it and recreates it. The four containers stop for that moment, and the volumes stay. Set the `trusted_proxies` setting to `172.30.17.10` with it (**Settings**, or `PATCH /api/v1/settings/general`); a centre still trusting `172.16.0.0/12` trusts every container on the network.
+
+### From 0.3.0-rc.53 or earlier: monitors, channels, the vault and access rules {#to-monitors}
+
+The first start of a release with monitors changes the configuration once, on whichever instance first holds the leader lease. Starting again changes nothing. What moves by itself:
+
+- **Target sets, the module file and heartbeats become monitors**, as one change in `beacon config history` (`heartbeats, target sets and modules became monitors`). A service with one target keeps its name as the monitor's id, so status pages, silences and alert history still find it. A heartbeat becomes a push monitor of its name ([Push monitors](../guide/heartbeats.md#heartbeats)).
+- **The notification webhook and Slack settings become default [notification channels](../guide/monitoring.md#channels)** with the same address and secret. While the older setting is still set, Beacon keeps sending through it and the channel stays quiet. Clear the setting (**Settings**, or `PATCH /api/v1/settings/alerting` with its secret as `""`) to let the channel take over. Receivers of the signed webhook then get the channel's payload, `version` 2: `delivery`, `event`, `at`, `title`, `text` and `alert` (`id`, `episode`, `severity`, `monitor`, `service`, `reason`, `url`). Update them before you clear the setting.
+- **Team credentials become vault items**, keeping their ids and their agents' grants, each in a collection named after its old vault ([The vault](../guide/vault.md)). The rollback anchor stays at `team-credentials/epochs` in the data directory.
+- **Each token's, agent's and person's own machine list becomes an access rule of its own** ([Access rules](../reference/permissions.md#access-rules)). `-machines` on `beacon agent add` and `beacon token create` still sets it.
+
+What you do:
+
+1. **Take the new deployment files, `rules/` above all** (step 2 below). Beacon now raises `ServiceDown`, `ServiceDegraded`, `MainlandPathDegraded`, `CertificateExpiring` and `DomainExpiring` itself, so the reference rules lost their availability, certificate and heartbeat rules. Older rules left in `rules/` would raise the same alerts a second time. The new `compose.yaml` mounts `monitors/` where it mounted `targets/`.
+2. **Keep the configuration as files**, if you keep it in git: export it once the upgrade is done, and replace `catalog/` and `targets/` with what it writes.
+
+   ```bash
+   docker exec beacon beacon config export /var/lib/beacon/export
+   sudo docker cp beacon:/var/lib/beacon/export/. /opt/beacon/
+   sudo mv /opt/beacon/targets /opt/beacon/targets.pre-monitors
+   ```
+
+3. **Move jobs to push monitors' tokens** when convenient (`POST /api/v1/monitors/{id}/push-token`). Heartbeat tokens and `beacon-heartbeat` keep working meanwhile.
+
+To go back across this release, [restore the backup](backup.md#restore) taken before it: an older release does not read monitors, channels, vault items or access rules.
 
 ### To explicit machine access {#to-explicit-machine-access}
 
@@ -64,7 +88,7 @@ With high availability, run both instances of a primary/standby pair on the same
    sudo cp -a metrics rules runbooks probe /opt/beacon/
    ```
 
-   `config.yaml`, `catalog/` and `targets/` are yours, and are not copied over. If the release changed `config.yaml` itself, `git diff vOLD..vX.Y.Z -- config.yaml` shows how. Carry a new key into yours by hand. Should the new release want a key yours does not have, the installer's check stops and names it before anything is restarted.
+   `catalog/` and `monitors/` are yours, and are not copied over: after the first start, the configuration lives in Beacon's database. `git diff vOLD..vX.Y.Z -- catalog monitors` shows what changed in the starter files, should you want to carry it into yours. Settings are in the database too, so no file has to be merged.
 
 3. **Raise the version** in `.env`:
 
@@ -82,7 +106,7 @@ With high availability, run both instances of a primary/standby pair on the same
    With the new tag, it:
 
    - pulls the new image;
-   - validates the compose file, the Caddyfile, the rules and Beacon's own configuration with the new image;
+   - validates the compose file, the Caddyfile and the rules with their images;
    - recreates the Beacon container with `docker compose up -d`;
    - waits until all four containers are healthy and the rule engine's first alert has reached the gateway.
 
@@ -116,7 +140,7 @@ So upgrade the centre first, and the probe locations whenever convenient. [Probe
    sudo ./install.sh
    ```
 
-2. **The database is no obstacle.** Records written by the newer release keep fields the older one simply does not read. Nothing is rewritten on the way back. One exception: going back to a version from before explicit machine access leaves every token, agent and OAuth sign-in without SSH machines until you upgrade again ([To explicit machine access](#to-explicit-machine-access)). Credentials that version creates or changes reach no machine after the next upgrade until they are given access again.
+2. **The database is no obstacle.** Records written by the newer release keep fields the older one simply does not read. Nothing is rewritten on the way back. Two exceptions: going back to a version from before monitors ([From 0.3.0-rc.53 or earlier](#to-monitors)) needs the backup; going back to a version from before explicit machine access leaves every token, agent and OAuth sign-in without SSH machines until you upgrade again ([To explicit machine access](#to-explicit-machine-access)). Credentials that version creates or changes reach no machine after the next upgrade until they are given access again.
 3. **Put back the deployment files**, if you also took new ones in step 2. The copy made there restores them: `sudo cp -a /opt/beacon.bak/. /opt/beacon/`.
 4. **Beyond that**, [restore from the backup](backup.md#restore).
 

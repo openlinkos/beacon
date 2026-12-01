@@ -181,4 +181,4 @@ jobs:
           asset="$(printf '%s\n' "$html" | sed -n 's/.*src="\(\/workspace\/assets\/[^"]*\.js\)".*/\1/p')"
           test -n "$asset"
           curl -fsS "http://$port$asset" >/dev/null
-          test "$(curl -s -o /dev/null -w '%{http_code}' "http://$port/console/api/v1/session")" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' "http://$port/api/v1/me")" = 401

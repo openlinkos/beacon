@@ -1,20 +1,12 @@
 #!/usr/bin/env bash
-# Sourced by smoke.sh. The temporary monitor checks the local centre, and is removed before the drill.
+# Sourced by smoke.sh. The temporary monitor checks the local centre, and is removed before the drill. Status
+# pages are edited in place through REST with the owner's console session, as the console does: what is
+# saved is public at once, and a change made against an older version of the configuration is refused.
+# shellcheck disable=SC2154 # smoke.sh supplies the URLs, its work directory, owner_api and the read token.
 
 smoke_public_components() {
   curl -fsS --max-time 15 "$status_url/status/status.json" |
     jq -ce '.components | map({name, title}) | sort_by(.name)'
-}
-
-smoke_owner_form_post() {
-  local path=$1 form=$2 result=$3 csrf base confirmation
-  shift 3
-  csrf=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' "$form" | awk 'NR == 1 {print}')
-  base=$(sed -n 's/.*name="version" value="\([^"]*\)".*/\1/p' "$form" | awk 'NR == 1 {print}')
-  confirmation=$(sed -n 's/.*name="confirmation" value="\([^"]*\)".*/\1/p' "$form" | awk 'NR == 1 {print}')
-  test -n "$csrf" && test -n "$base" || return 1
-  curl -sS --max-time 15 -b "$work/cookies" -o "$result" -D "$result.headers" -w '%{http_code}' \
-    --data-urlencode "csrf=$csrf" --data-urlencode "version=$base" --data-urlencode "confirmation=$confirmation" "$@" "$status_url$path"
 }
 
 smoke_public_maintenance() {
@@ -61,44 +53,25 @@ smoke_first_status_private() {
   done
 }
 
+# The first status page of a centre that has none: its maintenance stays private until the page is saved.
 smoke_first_status_page() {
-  local path=/console/status-pages/new/ name=first-reference-page title='First reference status page'
+  local name=first-reference-page title='First reference status page'
   local maintenance='First page private maintenance' description='Maintaining the reference centre before publication.'
-  local form="$work/status-first-form.html" preview="$work/status-first-preview.html" published="$work/status-first-published"
-  local canonical="$status_url/status/$name" history maintenance_secret maintenance_id redirect url
-  local -a fields=(--data-urlencode "name=$name" --data-urlencode "title=$title" --data-urlencode service=beacon)
+  local canonical="$status_url/status/$name" maintenance_secret maintenance_id url body
 
   if [[ -f "$work/console-session.json" ]]; then
-    jq -e 'any(.navigation[].Items[]; .Href == "/console/status-pages" or .Href == "/workspace/status-pages")' "$work/console-session.json" >/dev/null
-  elif ! grep -Fq 'href="/console/status-pages"' "$work/console.html"; then
-    printf 'The owner has no Status pages navigation with an empty catalogue.\n' >&2
-    return 1
+    jq -e 'any(.navigation[].Items[]; .Href == "/workspace/status-pages")' "$work/console-session.json" >/dev/null
   fi
-  curl -fsS --max-time 15 -b "$work/cookies" "$status_url/console/status-pages" > "$work/status-first-list.html"
-  if ! grep -Fq "href=\"$path\"" "$work/status-first-list.html"; then
-    printf 'The owner catalogue has no link to create the first status page.\n' >&2
-    return 1
-  fi
+  owner_api GET /config/status_pages | jq -e '.status_pages | length == 0' >/dev/null
   maintenance_secret=$(beacon token create smoke-first-publication -scopes maintenance:write -expires 1h)
   printf '::add-mask::%s\n' "$maintenance_secret"
   maintenance_id=$(smoke_schedule_publication_maintenance "$maintenance_secret" beacon "$maintenance" "$description")
   smoke_first_status_private "$name" "$title" "$maintenance" "$description"
+  printf 'Maintenance on a monitor no page shows stayed private.\n'
 
-  history=$(beacon config history -limit 1)
-  curl -fsS --max-time 15 -b "$work/cookies" "$status_url$path" > "$form"
-  test "$(smoke_owner_form_post "$path" "$form" "$work/status-first-confirmation-required" --data-urlencode intent=publish "${fields[@]}")" = 409
-  smoke_first_status_private "$name" "$title" "$maintenance" "$description"
-  test "$(smoke_owner_form_post "$path" "$form" "$preview" --data-urlencode intent=preview "${fields[@]}")" = 200
-  grep -Fq 'Maintenance announcements that will become public' "$preview"
-  grep -Fq "$maintenance" "$preview"
-  grep -Fq "$description" "$preview"
-  test "$(beacon config history -limit 1)" = "$history"
-  smoke_first_status_private "$name" "$title" "$maintenance" "$description"
-  printf 'First status page review kept the page and maintenance private.\n'
-
-  test "$(smoke_owner_form_post "$path" "$preview" "$published" --data-urlencode intent=publish "${fields[@]}")" = 303
-  redirect=$(awk 'tolower($1) == "location:" {sub(/\r$/, "", $2); print $2}' "$published.headers")
-  test "$redirect" = "/console/status-pages/$name?done=status_page_created"
+  body=$(jq -nc --arg title "$title" '{title: $title, components: [{name: "services", title: "Services", services: ["beacon"]}]}')
+  owner_api PUT "/config/status_pages/$name?note=first+reference+status+page" --data "$body" |
+    jq -e '.version > 0' >/dev/null
   for url in "$canonical" "$status_url/status" "$status_url/"; do
     curl -fsS --max-time 15 "$url" > "$work/status-first-public.html"
     grep -Fq "<link rel=\"canonical\" href=\"$canonical\">" "$work/status-first-public.html"
@@ -113,7 +86,7 @@ smoke_first_status_page() {
         .name == $name and .title == $title and .url == $url and ([.components[].name] == ["services"]) and
         any(.maintenance[]?; .id == $id and .title == $maintenance and .description == $description)' >/dev/null
   done
-  printf 'First status page and reviewed maintenance are public on the named and default routes.\n'
+  printf 'First status page and its maintenance are public on the named and default routes once saved.\n'
 
   curl -fsS --max-time 15 -X DELETE "$status_url/api/v1/maintenance/$maintenance_id" -H "Authorization: Bearer $maintenance_secret" >/dev/null
   beacon token revoke smoke-first-publication >/dev/null
@@ -129,105 +102,70 @@ smoke_first_status_restored() {
 }
 
 smoke_new_monitor_results() {
-  query "probe_success{service=\"$1\",module=\"http_2xx\",visibility=\"internal\"}" |
-    jq -e '[.data.result[] | select(.value[1] == "1") | .metric.location] | unique | sort == ["edge-1", "edge-2"]' >/dev/null
+  curl -fsS --max-time 15 "$status_url/api/v1/monitors/$1" -H "Authorization: Bearer $read_token" |
+    jq -e '[.location_results[] | select(.status == "up") | .location] | unique | sort == ["edge-1", "edge-2"]' >/dev/null
 }
 
 smoke_add_publication_monitor() {
-  local service=$1 form="$work/publication-monitor-add.html"
-  curl -fsS --max-time 15 -b "$work/cookies" "$status_url/console/monitors/add/" > "$form"
-  if ! grep -Fq 'value="http_2xx"' "$form"; then
-    printf 'The reference deployment must offer a header-free HTTP 2xx profile in the console.\n' >&2
-    return 1
-  fi
-  test "$(smoke_owner_form_post /console/monitors "$form" "$work/publication-monitor-added" \
-    --data-urlencode "service=$service" --data-urlencode "url=$status_url/healthz" \
-    --data-urlencode scope=all --data-urlencode module=http_2xx --data-urlencode severity=info)" = 303
-  wait_for 'Both probes passed the new internal console monitor' 120 smoke_new_monitor_results "$service"
+  local service=$1 body
+  body=$(jq -nc --arg id "$service" --arg url "$status_url/healthz" \
+    '{id: $id, name: "Reference internal service", type: "http", target: $url, interval: 20, timeout: 10, severity: "info"}')
+  owner_api POST "/monitors?note=reference+publication+monitor" --data "$body" |
+    jq -e --arg id "$service" '.monitor.id == $id and .version > 0' >/dev/null
+  wait_for 'Both probes passed the new monitor' 120 smoke_new_monitor_results "$service"
 }
 
 smoke_remove_publication_monitor() {
-  local path="/console/monitors/$1" form="$work/publication-monitor-edit.html"
-  curl -fsS --max-time 15 -b "$work/cookies" "$status_url$path/edit" > "$form"
-  test "$(smoke_owner_form_post "$path/remove" "$form" "$work/publication-monitor-removed")" = 303
-  test "$(curl -sS --max-time 15 -b "$work/cookies" -o /dev/null -w '%{http_code}' "$status_url$path")" = 404
+  owner_api DELETE "/monitors/$1?note=reference+publication+monitor" >/dev/null
+  test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $read_token" \
+    "$status_url/api/v1/monitors/$1")" = 404
 }
 
+# A component added to the starter page in place, with the maintenance of its monitor, and removed again.
 smoke_status_publication() {
-  local page=/console/status-pages/status id=reference-component title='Reference test component'
-  local service=reference-internal-service
-  local add_form="$work/status-add.html" add_preview="$work/status-add-preview.html"
-  local remove_form="$work/status-remove.html" remove_preview="$work/status-remove-preview.html"
-  local response baseline expected redirect
-  local maintenance_secret='' maintenance_id=''
+  local id=reference-component title='Reference test component' service=reference-internal-service
+  local baseline expected page next config_version maintenance_secret maintenance_id response
   local maintenance_title='Reference private maintenance' maintenance_text='Replacing a component on the internal test service.'
-  local add_path="$page/components/add" remove_path="$page/components/$id/remove"
-  local -a fields=(--data-urlencode "component=$id" --data-urlencode "title=$title" --data-urlencode "service=$service")
-
-  response=$(curl -sS --max-time 15 -b "$work/cookies" -o "$add_form" -w '%{http_code}' "$status_url$add_path")
-  if [[ "$response" == 404 && "$version" == v0.3.0-rc.33 ]]; then
-    printf 'The pinned release %s predates console status publication.\n' "$version"
-    return
-  fi
-  if [[ "$response" != 200 ]]; then
-    printf 'Expected the console status publication form on %s, got HTTP %s.\n' "$version" "$response" >&2
-    return 1
-  fi
 
   baseline=$(smoke_public_components)
-  smoke_add_publication_monitor "$service"
-  if [[ "$version" != v0.3.0-rc.34 && "$version" != v0.3.0-rc.35 ]]; then
-    maintenance_secret=$(beacon token create smoke-publication -scopes maintenance:write -expires 1h)
-    printf '::add-mask::%s\n' "$maintenance_secret"
-    maintenance_id=$(smoke_schedule_publication_maintenance "$maintenance_secret" "$service" "$maintenance_title" "$maintenance_text")
-    test "$(smoke_public_maintenance "$maintenance_title" "$maintenance_text")" = false
-  fi
-  curl -fsS --max-time 15 -b "$work/cookies" "$status_url$add_path" > "$add_form"
   jq -e --arg id "$id" 'length > 0 and all(.[]; .name != $id)' <<< "$baseline" >/dev/null
-  expected=$(jq -c --arg id "$id" --arg title "$title" '. + [{name: $id, title: $title}] | sort_by(.name)' <<< "$baseline")
-  test "$(smoke_owner_form_post "$add_path" "$add_form" "$add_preview" --data-urlencode intent=preview "${fields[@]}")" = 200
-  grep -Fq 'Newly visible services' "$add_preview"
-  test "$(smoke_public_components)" = "$baseline"
-  if [[ -n "$maintenance_id" ]]; then
-    grep -Fq "$maintenance_title" "$add_preview"
-    grep -Fq "$maintenance_text" "$add_preview"
-    test "$(smoke_public_maintenance "$maintenance_title" "$maintenance_text")" = false
-    test "$(smoke_owner_form_post "$add_path" "$add_form" "$work/status-missing-confirmation" --data-urlencode intent=publish "${fields[@]}")" = 409
-  fi
-  printf 'The owner preview left the signed-out status page unchanged.\n'
+  smoke_add_publication_monitor "$service"
+  maintenance_secret=$(beacon token create smoke-publication -scopes maintenance:write -expires 1h)
+  printf '::add-mask::%s\n' "$maintenance_secret"
+  maintenance_id=$(smoke_schedule_publication_maintenance "$maintenance_secret" "$service" "$maintenance_title" "$maintenance_text")
+  test "$(smoke_public_maintenance "$maintenance_title" "$maintenance_text")" = false
+  printf 'Maintenance on a monitor the page does not show stayed off the signed-out status page.\n'
 
-  test "$(smoke_owner_form_post "$add_path" "$add_preview" "$work/status-published" --data-urlencode intent=publish "${fields[@]}")" = 303
-  redirect=$(awk 'tolower($1) == "location:" {sub(/\r$/, "", $2); print $2}' "$work/status-published.headers")
-  test "$redirect" = "$page?done=status_page_updated"
+  page=$(owner_api GET /config/status_pages/status)
+  config_version=$(owner_api GET /config/status_pages | jq -er '.version')
+  next=$(jq -c --arg id "$id" --arg title "$title" --arg service "$service" \
+    '.components += [{name: $id, title: $title, services: [$service]}]' <<< "$page")
+  expected=$(jq -c --arg id "$id" --arg title "$title" '. + [{name: $id, title: $title}] | sort_by(.name)' <<< "$baseline")
+  # A change made against an older version of the configuration is refused, and changes nothing.
+  response=$(curl -sS --max-time 15 -X PUT -b "$work/cookies" -H "X-CSRF-Token: $owner_csrf" -H 'Content-Type: application/json' \
+    -o "$work/status-conflict.json" -w '%{http_code}' --data "$next" "$status_url/api/v1/config/status_pages/status?if_version=$((config_version - 1))")
+  test "$response" = 409
+  jq -e '.code == "config.conflict"' "$work/status-conflict.json" >/dev/null
+  test "$(smoke_public_components)" = "$baseline"
+  owner_api PUT "/config/status_pages/status?if_version=$config_version&note=reference+component" --data "$next" >/dev/null
   test "$(smoke_public_components)" = "$expected"
   curl -fsS --max-time 15 "$status_url/status" > "$work/status-public.html"
   grep -Fq "$title" "$work/status-public.html"
-  if [[ -n "$maintenance_id" ]]; then
-    grep -Fq "$maintenance_title" "$work/status-public.html"
-    grep -Fq "$maintenance_text" "$work/status-public.html"
-    test "$(smoke_public_maintenance "$maintenance_title" "$maintenance_text")" = true
-    printf 'The owner saw the exact maintenance announcement before it appeared on the signed-out status page.\n'
-  fi
-  printf 'Published status component is visible in the signed-out page and JSON.\n'
+  grep -Fq "$maintenance_title" "$work/status-public.html"
+  grep -Fq "$maintenance_text" "$work/status-public.html"
+  test "$(smoke_public_maintenance "$maintenance_title" "$maintenance_text")" = true
+  printf 'The component and its monitor'"'"'s maintenance are public once the page is saved, and a stale save was refused.\n'
 
-  curl -fsS --max-time 15 -b "$work/cookies" "$status_url$remove_path" > "$remove_form"
-  test "$(smoke_owner_form_post "$remove_path" "$remove_form" "$remove_preview" --data-urlencode intent=preview --data-urlencode "component=$id")" = 200
-  grep -Fq 'Services that will no longer be visible' "$remove_preview"
-  test "$(smoke_public_components)" = "$expected"
-  test "$(smoke_owner_form_post "$remove_path" "$remove_preview" "$work/status-removed" --data-urlencode intent=publish --data-urlencode "component=$id")" = 303
-  redirect=$(awk 'tolower($1) == "location:" {sub(/\r$/, "", $2); print $2}' "$work/status-removed.headers")
-  test "$redirect" = "$page?done=status_page_updated"
+  owner_api PUT "/config/status_pages/status?note=reference+component+removed" --data "$page" >/dev/null
   test "$(smoke_public_components)" = "$baseline"
   curl -fsS --max-time 15 "$status_url/status" > "$work/status-after-removal.html"
   if grep -Fq "$title" "$work/status-after-removal.html"; then
     printf 'The temporary component is still visible after removal.\n' >&2
     return 1
   fi
-  if [[ -n "$maintenance_id" ]]; then
-    test "$(smoke_public_maintenance "$maintenance_title" "$maintenance_text")" = false
-    curl -fsS --max-time 15 -X DELETE "$status_url/api/v1/maintenance/$maintenance_id" -H "Authorization: Bearer $maintenance_secret" >/dev/null
-    beacon token revoke smoke-publication >/dev/null
-  fi
+  test "$(smoke_public_maintenance "$maintenance_title" "$maintenance_text")" = false
+  curl -fsS --max-time 15 -X DELETE "$status_url/api/v1/maintenance/$maintenance_id" -H "Authorization: Bearer $maintenance_secret" >/dev/null
+  beacon token revoke smoke-publication >/dev/null
   smoke_remove_publication_monitor "$service"
-  printf 'Removal preview kept the component public, and publication restored the page before the drill.\n'
+  printf 'Removing the component restored the page before the drill.\n'
 }

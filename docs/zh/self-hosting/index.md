@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b5d7545d
+sourceHash: sha256-b3d78288
 ---
 
 # 部署形态
@@ -46,13 +46,13 @@ Beacon 是自托管的，有三种运行形态，层层递进。本页比较这�
 | 80 和 443，TCP（443 还有 UDP，用于 HTTP/3） | Caddy：申请证书，并为两个域名提供 HTTPS | 公网 | 发布 |
 | 17001 | Beacon 本身：公开状态页、`/workspace` 控制台、`/api/v1`、MCP `/mcp`、`/healthz` | 成员和 Agent，经 Caddy 在人用的域名上 | 只绑定 127.0.0.1 |
 | 17002 | SSH 通道：Agent 的 `ssh`、`scp`、`rsync` | Agent 所在的任何地方 | 原样发布，纯 SSH |
-| 17006 | 机器的网关：检测点推送结果、拉取目标，心跳上报，规则引擎和 Flux 发送告警与变更事件 | 机器，经 Caddy 在机器用的域名上；装在中心本身的检测点用 `127.0.0.1:17006` | 只绑定 127.0.0.1 |
+| 17006 | 机器的网关：检测点推送结果、拉取要检测的内容，任务向推送监控上报，规则引擎和 Flux 发送告警与变更事件 | 机器，经 Caddy 在机器用的域名上；装在中心本身的检测点用 `127.0.0.1:17006` | 只绑定 127.0.0.1 |
 | 8428 | VictoriaMetrics，自带界面在 `/vmui` | 仅中心 | 只绑定 127.0.0.1 |
 | 8880 | vmalert，规则引擎的界面 | 仅中心 | 只绑定 127.0.0.1 |
 
-Beacon 自己的三个监听地址都可以在 `config.yaml` 里改：`listen`、`gateway.listen` 和 `ssh.listen`（见[配置](configuration.md)）。compose 文件决定其中哪些离开这台机器。
+Beacon 自己的三个监听地址都是 `beacon serve` 的参数：`-listen`、`-gateway-listen` 和 `-ssh-listen`（见[配置](configuration.md#startup-flags-and-seed-variables)）。compose 文件决定其中哪些离开这台机器。
 
-Beacon 只在 Caddy 发来请求时才从 `X-Forwarded-For` 取客户端地址。compose 网络的子网固定为 `172.30.17.0/24`，Caddy 的地址固定为 `172.30.17.10`，`config.yaml` 里的 `trusted_proxies` 只写这一个地址。别的容器、这台机器上的进程，都不能冒充别的客户端的地址。这个子网在机器上已被占用时，同时改 `compose.yaml` 和 `trusted_proxies`。
+Beacon 只在 Caddy 发来请求时才从 `X-Forwarded-For` 取客户端地址。compose 网络的子网固定为 `172.30.17.0/24`，Caddy 的地址固定为 `172.30.17.10`，设置项 `trusted_proxies` 只写这一个地址（`compose.yaml` 用 `BEACON_TRUSTED_PROXIES` 写入初始值）。别的容器、这台机器上的进程，都不能冒充别的客户端的地址。这个子网在机器上已被占用时，同时改 `compose.yaml` 和设置项 `trusted_proxies`。
 
 检测点不开任何端口。Agent 工作的机器需要让中心连到它的 SSH 端口；在 NAT 后面，则由它向外连接。
 
@@ -61,5 +61,5 @@ Beacon 只在 Caddy 发来请求时才从 `X-Forwarded-For` 取客户端地址�
 - [在本机试一试](../guide/quickstart.md)：10 分钟，在一台机器上跑完整闭环。
 - [装在服务器上](install.md)：中心、前两个检测点和第一台机器，约 12 分钟。
 - [检测点位置](probes.md)：检测点放在哪里、怎样安装。
-- [配置](configuration.md)：`config.yaml`、密钥文件，以及改动怎样作用到运行中的 Beacon。
+- [配置](configuration.md)：数据库里的设置和密钥、配置文件，以及改动怎样作用到运行中的 Beacon。
 - [升级](upgrade.md)、[跑在 PostgreSQL 上](postgres.md)、[备份与恢复](backup.md)、[安全模型](security.md) 和[常见问题](troubleshooting.md)，各一页。

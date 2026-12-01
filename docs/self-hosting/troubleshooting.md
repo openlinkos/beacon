@@ -9,6 +9,7 @@ The commands assume the reference deployment, run from `/opt/beacon` on the cent
 Three places answer most questions:
 
 - **The logs.** `docker compose logs beacon` (the service's log, in JSON lines) and `docker compose logs vmalert`. On a probe machine, `journalctl -u beacon-probe -n 50`.
+- **The monitor's page** in the console, or `GET /api/v1/monitors/{id}` (the MCP tool `get_monitor`): what Beacon judged, and each location's latest result and reason.
 - **`alerting` in `GET /api/v1/monitors`**, or the MCP tool `list_monitors`: whether alerts can reach people now, and why not. On the centre, `curl http://127.0.0.1:17001/readyz` gives the same reasons without a token. The reference deployment does not publish `/readyz` through Caddy.
 - **VictoriaMetrics' UI**, `http://127.0.0.1:8428/vmui` on the centre: what the probes have actually sent.
 
@@ -18,8 +19,8 @@ Three places answer most questions:
 
 `install.sh` checks what it needs before it starts anything. It stops at the first problem, with `install.sh: …` and the reason:
 
-- **Something is missing or wrong**: `run it as root`, `Docker is not installed`, `Docker Compose v2 is missing`, `ssh-keygen is missing`, `Let's Encrypt refuses example.com addresses; use a real one`, `the two host names must differ: Caddy routes by name`.
-- **A file does not validate**: it names the file and the command that shows why, such as `the rules do not validate: docker compose run --rm --no-deps vmalert -dryRun -rule='/etc/vmalert/rules/*.yml'`.
+- **Something is missing or wrong**: `run it as root`, `Docker is not installed`, `Docker Compose v2 is missing`, `Let's Encrypt refuses example.com addresses; use a real one`, `the two host names must differ: Caddy routes by name`.
+- **A file does not validate**: it names the file and the command that shows why, such as `the rules do not validate: docker compose run --rm --no-deps vmalert -dryRun -rule='/etc/vmalert/rules/*.yml'`, or, on the first start, `the starter catalogue and monitors do not validate: docker exec beacon beacon config import /etc/beacon -dry-run`.
 
 Fix what it names and run it again. It is safe to run any number of times.
 
@@ -51,11 +52,11 @@ A command such as `beacon token list` fails with `cannot reach the running servi
 - In the reference deployment, that is inside the container: run `docker exec beacon beacon token list`.
 - Elsewhere, run it as the service's user or as root; the socket refuses everyone else. Set `BEACON_DATA_DIR` when the data directory is not `/var/lib/beacon`.
 
-### A change to config.yaml does not take effect
+### A setting does not take effect
 
-**Why.** Beacon reads `config.yaml` once, when it starts. A `SIGHUP` does not reread `config.yaml`: it only imports the catalogue, targets and module files ([below](#an-import-or-sighup-did-not-change-the-configuration)).
+**Why.** Settings live in Beacon's database and take effect when they are saved ([Configuration](configuration.md)). The `BEACON_*` variables in `compose.yaml` only seed an empty database, so editing them later changes nothing. A save that does not pass is refused whole: `settings.invalid` (422) says which field, and `settings.conflict` (409) that someone saved a newer version first.
 
-**What to do.** After changing it (the chat, the hooks, the SSH channel), validate and restart. `sudo ./install.sh` gives new secret files their owner and mode and validates everything. Then run `docker compose restart beacon`.
+**What to do.** Change it in the console's **Settings**, or with `PATCH /api/v1/settings/{section}` or `PUT /api/v1/settings` from the version you read. After rotating the rule engine's token, run `sudo ./install.sh` so that `vmalert` reads the new one.
 
 ## Probes
 
@@ -105,19 +106,21 @@ It prints the result's metrics and, when it fails, `failed: <reason>: <detail>`.
 
 You expected an alert, and `GET /api/v1/alerts` (or `list_alerts`) has none. Follow the alert's path:
 
-1. **Do enough locations fail?** A service is down only when at least two locations fail it, and they are at least half of those reporting. One location's failure never fires anything, by design. In vmui, `probe_success{service="…"}` shows each location's results.
-2. **Long enough?** A location counts as failing after 3 minutes of failures. The reference `ServiceDown` rule requires its quorum to hold for 40 seconds after that. `ServiceDegraded` (at least two locations but fewer than half) and `MainlandPathDegraded` wait 5 minutes.
-3. **Does the rule engine reach Beacon?** When vmalert's alerts do not arrive, `alerting` in `GET /api/v1/monitors` says `no Watchdog from the rule engine since start` or `the Watchdog from the rule engine stopped`. Then read `docker compose logs vmalert`. Its notifier must point at the gateway (`-notifier.url=http://beacon:17006`) with the rules token (`rules.token_file`). A token with `alerts:send` posts alerts of its own, and its Watchdog does not count.
-4. **Is it muted?** A silence matching the alert keeps it from notifying: `beacon silence list`. A maintenance window makes such silences, with comments that begin with `maintenance:`. An inhibition rule mutes an alert while another fires. In the reference deployment, `ServiceDown` mutes `ServiceDegraded` and `MainlandPathDegraded` for the same service.
+1. **Do enough locations fail?** Beacon judges each monitor itself ([When a monitor is down](../guide/monitoring.md#evaluation)). A monitor is down only when at least two locations fail it, and they are at least half of those reporting, or the only one reporting. One location's failure among several never fires `ServiceDown`, by design. The monitor's page shows each location's latest result.
+2. **Long enough?** A location fails a monitor once it has failed more times in a row than the monitor's `retries`, checked again after `retry_interval`; until then the monitor is `pending`. `ServiceDegraded` (at least two locations but fewer than half) and `MainlandPathDegraded` wait 5 minutes. `probe_now`, or a check from the monitor's page, has every location check it at once.
+3. **Is it paused or in maintenance?** A paused monitor is not checked, and its alerts resolve. A person's maintenance window keeps its monitors in `maintenance`, quiet.
+4. **Is it muted?** A silence matching the alert keeps it from notifying: `beacon silence list`. An inhibition rule mutes an alert while another fires. In the reference deployment, `ServiceDown` mutes `ServiceDegraded` and `MainlandPathDegraded` for the same service.
+5. **For the rule engine's alerts** (`ProbeLocationDown`, `ResourceExpiring` and rules of your own): does vmalert reach Beacon? When its alerts do not arrive, `alerting` in `GET /api/v1/monitors` says `no Watchdog from the rule engine since start` or `the Watchdog from the rule engine stopped`. Then read `docker compose logs vmalert`. Its notifier must point at the gateway (`-notifier.url=http://beacon:17006`) with the rules token that `install.sh` exports to `secrets/rules-token`. A token with `alerts:send` posts alerts of its own, and its Watchdog does not count.
 
-**During a drill**, `curl -i https://status.example.com/drill/healthz` must answer `503` with `drill` while it runs. `beacon drill status` says until when.
+**During a drill**, `curl -i https://status.example.com/drill/healthz` must answer `503` with `drill` while it runs. `beacon drill status` says until when. The reference `drill` monitor is down after four failed checks in a row, three to four minutes after `beacon drill fail`.
 
 ### Nobody is told of an alert
 
 The alert is in `list_alerts`, but no card, no message and no phone call came.
 
-- **No channel configured.** Without a `feishu:` section or `pushover:`, alerts are recorded and shown, and nothing else. The log says `alert recorded; no notification channel is configured`. [Set up the Feishu app](../integrations/feishu.md), then restart Beacon.
-- **A channel failed.** The log says `feishu card failed; falling back` or `alert could not be delivered by any channel`. `alerting` in `GET /api/v1/monitors` lists `the Feishu long connection is down`, `a Feishu API call failed in the last 10 minutes` or `the Feishu API budget for this month is used up`.
+- **Nowhere to tell.** Without [notification channels](../guide/monitoring.md#channels), the Feishu app or phone escalation, alerts are recorded and shown, and nothing else. Add a channel and press **Test**, or [set up the Feishu app](../integrations/feishu.md) in **Settings**. An alert goes to its monitor's channels, or to the default channels when the monitor names none.
+- **A notification channel failed.** Its page shows the notices still `pending` and the `last_error` (such as `webhook: HTTP 401`), and the log says `a notification channel did not take a notice; trying again`. Beacon tries again with growing pauses for a day.
+- **The Feishu app failed.** The log says `feishu card failed; falling back`. `alerting` in `GET /api/v1/monitors` lists `the Feishu long connection is down`, `a Feishu API call failed in the last 10 minutes` or `the Feishu API budget for this month is used up`.
 - **It went to the custom bot.** `info` alerts go to the group's custom bot, as plain messages, not cards. So do warnings, once the app has used 70% of `feishu.monthly_budget`.
 - **No page yet.** With the reference delays, a critical alert without a human acknowledgement or an active silence submits a Feishu urgent alert after 10 minutes and a Pushover page after 15. Failed escalation submissions retry at one-minute intervals while the alert remains eligible. The alert timeline shows when the provider's API accepted a submission. The device acknowledgement is a separate event. A human acknowledgement pauses escalation for `ack_ttl` (4 hours by default).
 
@@ -125,9 +128,9 @@ The alert is in `list_alerts`, but no card, no message and no phone call came.
 
 An alert fired, and the hook's agent did nothing. Look at the alert's calls first: `agents` in `get_alert` gives each call's status, HTTP status, attempts and error. The console's **Hooks** page lists every call.
 
-- **No call at all.** A hook is called only for the severities it lists (`[critical]` by default). With `service`, it is called only when the regular expression matches the whole `service` label. It is called when a new alert group is first notified, so a group that was already firing when you added the hook does not wake it. Hooks are read from `config.yaml`, so a new or changed hook needs a restart.
+- **No call at all.** A hook is called only for the severities it lists (`[critical]` by default). With `service`, it is called only when the regular expression matches the whole `service` label. It is called when a new alert group is first notified, so a group that was already firing when you added the hook does not wake it. Hooks are settings (`agents`): a change takes effect when it is saved.
 - **401 from `beacon-oncall`.** Its log says `refused`, with a `reason`:
-  - `bad signature`: the harness's `-secret-file` and the hook's `secret_file` differ;
+  - `bad signature`: the harness's `-secret-file` and the hook's secret (`agent_secrets` in the settings) differ;
   - `no signature`;
   - `stale delivery`: the payload's `at` is more than 15 minutes older than the harness's clock. Check both clocks.
 - **404 or a connection error.** The hook's `url` does not reach the harness. Check the reverse proxy in front of it, and `-listen` (`:17007` by default). On the harness's machine, `curl http://127.0.0.1:17007/healthz` answers `ok` while it runs.
@@ -223,8 +226,8 @@ Links from before 0.3.0, which name `/alerts/{id}` or `/sessions/{id}` at the si
 
 A component, or the whole page, says **No data yet**, and its bar has grey days. The page shows what the probes agree on, minute by minute. So no data means no probe result for the component's services:
 
-- **The component names a service no target has.** `beacon check-config`, and the change that added the page, warn: `status page "public": component "website" names service "example.com", which no probe target has; it shows no data until one does`. The names must match the targets' `service` label exactly.
-- **The component names a `page` label that only internal targets carry.** Targets labelled `visibility: internal` never back a component through `page`. The warning says `… which no public probe target carries …`.
+- **The component names a monitor that does not exist.** The change that added the page warns: `status page "public": component "website" names monitor "example.com", which does not exist; it shows no data until it does`. The names must match the monitors' ids exactly.
+- **The component names a `page` label that only internal monitors carry.** Monitors labelled `visibility: internal` never back a component through `page`. The warning says `… which no public monitor carries …`.
 - **No location reports.** The probes are down, or cannot reach the gateway: see [A probe location shows no data](#a-probe-location-shows-no-data).
 - **VictoriaMetrics does not answer.** The log says `status pages: reading the probes failed`.
 
@@ -232,13 +235,12 @@ Days before the probes started reporting stay grey. A past day is computed again
 
 ## Configuration
 
-### An import or SIGHUP did not change the configuration
+### An import did not change the configuration {#an-import-or-sighup-did-not-change-the-configuration}
 
-You edited the catalogue or target files, and the change is not in force.
+You edited the catalogue or monitor files, and the change is not in force.
 
-- **The files are not read by themselves.** After the first start, the configuration lives in Beacon's database. Import the files: `docker exec beacon beacon config import /etc/beacon -dry-run`, then without `-dry-run`.
-- **SIGHUP refused.** A `SIGHUP` imports the files only when nothing was changed through Beacon since the last import, so that files cannot silently undo what people and agents changed. The log then says `SIGHUP: the configuration files were not imported; keeping the configuration in force`. It goes on with `… changed through Beacon since the last import (version 5: put by claude-code via mcp); keep it with beacon config export DIR, or replace it with beacon config import DIR`. Do one of the two.
-- **The files fail their checks.** Then nothing changes, and the message says why. `beacon check-config` checks the files and the database.
+- **The files are not read by themselves.** After the first start, the configuration lives in Beacon's database. Import the files: `docker exec beacon beacon config import /etc/beacon -dry-run`, then without `-dry-run`. An import makes the configuration what the files hold: what people and agents changed since, and the files lack, goes. Keep it first with `beacon config export DIR`.
+- **The files fail their checks.** Then nothing changes, and the message says why. The dry run checks them the same way.
 
 `nothing to change: version N holds this already` means the files and the database already agree.
 

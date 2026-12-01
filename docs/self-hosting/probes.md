@@ -11,7 +11,7 @@ The examples assume the reference deployment from [On a server](install.md), whe
 Beacon tells an outage from a hiccup by agreement. With the reference rules:
 
 - a location counts as failing a service once it has failed it for 3 minutes;
-- the service is down only when at least two locations fail it, and they are at least half of the locations reporting.
+- a monitor is down only when at least two locations fail it, and they are at least half of the locations reporting.
 
 One location's word is never an outage. So one location gives you data, and a second one gives you alerts. From there, each one added makes the verdict harder to dispute and the coverage wider.
 
@@ -80,8 +80,8 @@ A warning about the clock needs acting on too, as above.
 
 ## After the install
 
-- **Targets come from the centre.** Every minute the agent fetches whatever the gateway hands it. Changing what is checked, or how, never means touching the probe again.
+- **Monitors come from the centre.** Every minute the agent fetches whatever the gateway hands it, and checks each monitor at its own interval. Changing what is checked, or how, never means touching the probe again.
 - **To update the agent**, copy a fresh `probe/` directory and run the same command again, with `-version vX.Y.Z` to pick a release. The script is idempotent and replaces only what changed. The service and the probe are released together, so the version in a fresh `deploy/` matches the centre's.
-- **Slow or flaky paths** are a property of the location, not of every target. The catalogue's `probe.timeout` lengthens every module's timeout for that location alone. `probe.retries` has a probe that failed without an answer tried again at once ([Locations](../guide/monitoring.md#locations)).
-- **Jobs on the machine** that must report in, backups say, end with `beacon-heartbeat <name>`. The install put it beside the agent. [Heartbeats and expiring resources](../guide/heartbeats.md) has the rest.
+- **Slow or flaky paths** are a property of the location, not of every monitor. The catalogue's `probe.timeout` lengthens every monitor's timeout for that location alone. `probe.retries` has a probe that failed without an answer tried again at once ([Locations](../guide/monitoring.md#locations)).
+- **Jobs on the machine** that must report in, backups say, end with `beacon-heartbeat <name>`, for a push monitor whose `machine` is this location. The install put it beside the agent. [Push monitors and expiring resources](../guide/heartbeats.md) has the rest.
 - **The agent's own state** is on `127.0.0.1:17009/metrics` of the probe machine: the last push, failures, and the queue on disk that holds results while the gateway is out of reach.

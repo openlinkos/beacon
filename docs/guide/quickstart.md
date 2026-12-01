@@ -88,7 +88,7 @@ This is the agent's normal view. The same question works at 3 a.m., and then the
 docker compose exec demo stop-web
 ```
 
-You will see `the demo web server is stopped`. The probe finds out on its next round, every 30 seconds. Within about two minutes of stopping the service, the rule engine has it down. The alert group then exists, titled **demo-web is down**.
+You will see `the demo web server is stopped`. The probe checks the `demo-web` monitor every 20 seconds. After two failed checks in a row, within about a minute of stopping the service, Beacon judges it down. The alert group then exists, titled **demo-web is down**.
 
 No chat is configured in the try environment, so nobody is notified. The alert is in Beacon, which is where the agent looks.
 
@@ -130,7 +130,7 @@ This removes the containers, the volumes (Beacon's database, the metrics, the re
 
 - The setup link opened **Set Beacon up**. The console's overview shows one probe location reporting.
 - `/mcp` in Claude Code lists `beacon` as connected. The agent answered the alerting question with Beacon's own summary.
-- After `stop-web`, the alert appeared within about two minutes. After the agent's repair, the group was resolved with the probes' agreement.
+- After `stop-web`, the alert appeared within about a minute. After the agent's repair, the group was resolved with the probes' agreement.
 
 ## Next {#next}
 

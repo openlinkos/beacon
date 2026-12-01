@@ -52,7 +52,7 @@ locations:
 monitors:
   - id: shop                    # lower-case letters, digits, dots, underscores and dashes
     name: Shop
-    type: http                  # http, tcp, ping, dns, push, registry, git, rdap or group
+    type: http                  # http, tcp, ping, dns, push, postgres, mysql, mongodb, redis, mqtt, smtp, registry, git, rdap or group
     target: https://shop.example.com/healthz
     interval: 60                # seconds between checks
     retries: 2                  # failed checks in a row before a location fails it
@@ -72,8 +72,8 @@ tags:
 | --- | --- | --- |
 | `id` | string | Lower-case letters, digits, dots, underscores and dashes, at most 63 characters; unique. Made from the name when left out. The `service` label of the monitor's results and alerts |
 | `name`, `description` | string | What people read; at most 150 and 2000 characters |
-| `type` | string | Required: `http`, `tcp`, `ping`, `dns`, `push`, `registry`, `git`, `rdap` or `group` |
-| `target` | string | An `http` or `https` URL (`http`, `registry`, `git`), `host:port` (`tcp`), a host (`ping`), a name (`dns`) or a domain (`rdap`); none for `push` and `group` |
+| `type` | string | Required: `http`, `tcp`, `ping`, `dns`, `push`, `postgres`, `mysql`, `mongodb`, `redis`, `mqtt`, `smtp`, `registry`, `git`, `rdap` or `group` |
+| `target` | string | An `http` or `https` URL (`http`, `registry`, `git`), `host:port` (`tcp`), a host (`ping`), a name (`dns`), a host or `host:port` (`postgres`, `mysql`, `mongodb`, `redis`, `mqtt`, `smtp`; each has its usual port) or a domain (`rdap`); none for `push` and `group` |
 | `parent` | string | The `group` monitor it belongs to; groups may not loop |
 | `interval` | seconds | 60 by default; at least 20, at most a day (a `push` monitor's, 31 days) |
 | `timeout` | seconds | 20 by default, shorter than the interval, at most 120 |
@@ -88,7 +88,7 @@ tags:
 | `failure_domain`, `labels` | string, map | More labels on its results and alerts, such as `page` and `visibility`; at most 20, never one Beacon sets |
 | `machine` | `name`, `registration` | The designated machine; `registration` is needed except for `push` |
 | `ip_version` | `ip4` or `ip6` | Which address family to use |
-| `http`, `tcp`, `ping`, `dns`, `registry`, `git`, `rdap` | maps | The type's settings, as [Monitor types](../guide/monitoring.md#types) lists them; those of another type are dropped |
+| `http`, `tcp`, `ping`, `dns`, `postgres`, `mysql`, `mongodb`, `redis`, `mqtt`, `smtp`, `registry`, `git`, `rdap` | maps | The type's settings, as [Monitor types](../guide/monitoring.md#types) lists them; those of another type are dropped |
 
 A tag's `color` is `#rrggbb`. Every monitor compiles to what the probes read: a target and a module `monitor-<id>`, in the target sets `all-monitors`, `<region>-monitors` or `<location>-monitors`.
 

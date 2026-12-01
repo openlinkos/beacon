@@ -104,6 +104,30 @@ func (m *Monitor) ipConfig() probe.IPConfig {
 	return probe.IPConfig{PreferredIPProtocol: "ip4"}
 }
 
+// orZero is what p points to, or the zero value.
+func orZero[T any](p *T) T {
+	if p == nil {
+		var zero T
+		return zero
+	}
+	return *p
+}
+
+// serviceTLS is a service module's TLS: on with tls, the certificate unchecked with ignore.
+func serviceTLS(tls, ignore bool) probe.ServiceTLS {
+	t := probe.ServiceTLS{TLS: tls}
+	if ignore {
+		t.TLSConfig = &probe.TLSConfig{InsecureSkipVerify: true}
+	}
+	return t
+}
+
+func sqlModule(ip probe.IPConfig, s *SQL) probe.SQLModule {
+	q := orZero(s)
+	return probe.SQLModule{IPConfig: ip, ServiceTLS: serviceTLS(q.TLS, q.IgnoreTLS), Username: q.Username, Database: q.Database,
+		PasswordFile: q.PasswordFile, Query: q.Query, Expect: q.Expected}
+}
+
 // Module is the probe module that checks the monitor, checked as a module file's are.
 func (m *Monitor) Module() (*probe.Module, error) {
 	mod := &probe.Module{Prober: m.Type, Timeout: probe.Duration(time.Duration(m.Timeout) * time.Second)}
@@ -201,6 +225,22 @@ func (m *Monitor) Module() (*probe.Module, error) {
 		if m.RDAP != nil {
 			mod.RDAP.Server = m.RDAP.Server
 		}
+	case TypePostgres:
+		mod.Postgres = sqlModule(ip, m.Postgres)
+	case TypeMySQL:
+		mod.MySQL = sqlModule(ip, m.MySQL)
+	case TypeMongoDB:
+		d := orZero(m.MongoDB)
+		mod.MongoDB = probe.MongoDBModule{IPConfig: ip, ServiceTLS: serviceTLS(d.TLS, d.IgnoreTLS), RequirePrimary: d.RequirePrimary}
+	case TypeRedis:
+		l := orZero(m.Redis)
+		mod.Redis = probe.RedisModule{IPConfig: ip, ServiceTLS: serviceTLS(l.TLS, l.IgnoreTLS), Username: l.Username, PasswordFile: l.PasswordFile}
+	case TypeMQTT:
+		l := orZero(m.MQTT)
+		mod.MQTT = probe.MQTTModule{IPConfig: ip, ServiceTLS: serviceTLS(l.TLS, l.IgnoreTLS), Username: l.Username, PasswordFile: l.PasswordFile}
+	case TypeSMTP:
+		s := orZero(m.SMTP)
+		mod.SMTP = probe.SMTPModule{IPConfig: ip, ServiceTLS: serviceTLS(s.TLS, s.IgnoreTLS), StartTLS: s.StartTLS}
 	default:
 		return nil, fmt.Errorf("a %s monitor is not probed", m.Type)
 	}

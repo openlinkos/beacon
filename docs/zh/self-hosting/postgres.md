@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b97707e4
+sourceHash: sha256-f5d23ce8
 ---
 
 # 跑在 PostgreSQL 上
@@ -12,7 +12,7 @@ Beacon 默认把状态放在 SQLite 里：一个文件，不用另跑服务，�
 - 想用托管数据库，或按时间点恢复；
 - 要[主备两台](#a-primary-and-a-standby)。
 
-性能不是搬的理由。两边的状态一样，表也一样：账号、Agent 和令牌，目录，告警组，审计日志和它的哈希链。
+性能不是搬的理由。两边的状态一样，表也一样：账号、Agent 和令牌，设置，目录和监控，密码库，告警组，审计日志和它的哈希链。`master.key` 和录像仍留在数据目录里。
 
 示例以[装在服务器上](install.md)的参考部署为准，在 `/opt/beacon` 下以 root 执行。
 
@@ -49,7 +49,7 @@ volumes:
   postgres-data:
 ```
 
-**把连接串写进文件**。Beacon 从文件读连接串，不从 YAML 读，也从不把它写进日志或错误信息。把它放进密钥目录，和其他密钥一样只让 Beacon 的用户（uid 65532）能读：
+**把连接串写进文件**。Beacon 从文件读连接串，不从参数或数据库读，也从不把它写进日志或错误信息。把它放进密钥目录，只让 Beacon 的用户（uid 65532）能读：
 
 ```bash
 cd /opt/beacon
@@ -65,34 +65,40 @@ chown 65532:65532 secrets/postgres-dsn && chmod 0400 secrets/postgres-dsn
 
 搬的时候要停掉 Beacon：复制之后服务写的东西只会留在 SQLite 里。停机期间各检测点把结果排在本地磁盘上，网关恢复后再补发。
 
-1. **在 `config.yaml` 里写上数据库**，驱动暂时还是 `sqlite`：
+1. **把文件交给 Beacon**。在 `compose.yaml` 里，把它挂进 `beacon` 服务，放在数据卷旁边：
 
    ```yaml
-   storage:
-     driver: sqlite
-     dsn_file: /etc/beacon/secrets/postgres-dsn
+       volumes:
+         - ./secrets/postgres-dsn:/run/secrets/postgres-dsn:ro
    ```
 
 2. **停掉 Beacon，开始搬：**
 
    ```bash
    docker compose stop beacon
-   docker compose run --rm --no-deps beacon storage migrate -to postgres -config /etc/beacon/config.yaml
+   docker compose run --rm --no-deps beacon storage migrate -to postgres -postgres-dsn-file /run/secrets/postgres-dsn
    ```
 
    它回答 `moved /var/lib/beacon/beacon.db into postgres postgres:5432/beacon: N entries across the buckets, the audit log newest …`。PostgreSQL 数据库里已经有东西时会拒绝，所以再跑一次什么也不会复制。
 
-3. **把 `config.yaml` 里的驱动改成 `postgres`**，启动 Beacon：
+3. **切换驱动**：在 `compose.yaml` 里 `beacon` 服务的 `environment` 加两行，然后启动 Beacon：
+
+   ```yaml
+         BEACON_STORAGE_DRIVER: postgres
+         BEACON_POSTGRES_DSN_FILE: /run/secrets/postgres-dsn
+   ```
 
    ```bash
    docker compose up -d beacon
    ```
 
+   容器里的命令行读同样的两个变量，所以 `docker exec beacon beacon …` 在 PostgreSQL 上和在 SQLite 上一样用。
+
 ## 检查 {#check-it}
 
 ```bash
-docker exec beacon beacon storage check -config /etc/beacon/config.yaml
-docker exec beacon beacon audit verify -config /etc/beacon/config.yaml
+docker exec beacon beacon storage check
+docker exec beacon beacon audit verify
 ```
 
 前一条命令读每张表，并校验审计链。后一条从头走一遍链。两条都应该报告完整，最新一条是导入的记录。
@@ -101,7 +107,7 @@ docker exec beacon beacon audit verify -config /etc/beacon/config.yaml
 
 ## 回退 {#roll-back}
 
-把 `storage.driver` 改回 `sqlite`，重启 Beacon。它用的是搬迁那一刻的 SQLite 文件。之后写进 PostgreSQL 的东西不在里面。
+从 `compose.yaml` 里去掉那两个变量，执行 `docker compose up -d beacon`。Beacon 用的是搬迁那一刻的 SQLite 文件。之后写进 PostgreSQL 的东西不在里面。
 
 ## 备份 {#back-up}
 
@@ -125,11 +131,11 @@ docker compose exec -T postgres pg_dump -U beacon -Fc beacon > /opt/beacon-backu
 
 两个实例都要有：
 
-- 同样的配置；
-- 同样的密钥；
+- 同样的 `master.key`，它封存着共用数据库里的设置和密码库；
+- 同样的连接串；
 - 放在同一个对象存储桶里的录像。
 
-`ha` 和 `ssh.recordings` 的字段见[配置参考](../reference/config.md)。前面的负载均衡把流量发给 `/healthz` 返回 200 的那台。请求即使到了备用实例，令牌也要先从数据库里重新读出才会被接受，所以在主实例上撤销或修改的令牌，在备用实例上也立即生效。
+两台都以 `-ha`（或 `BEACON_HA=true`）和各自的 `-ha-id` 运行 `beacon serve`；`ssh.recordings` 见[设置参考](../reference/config.md)。前面的负载均衡把流量发给 `/healthz` 返回 200 的那台。请求即使到了备用实例，令牌也要先从数据库里重新读出才会被接受，所以在主实例上撤销或修改的令牌，在备用实例上也立即生效。
 
 ## 接下来 {#what-next}
 

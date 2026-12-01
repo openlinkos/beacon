@@ -599,7 +599,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Latest changes": "最近的变更",
 	"Monitoring":     "监控",
 	"Probe location": "检测点",
-	"Silences":       "静默",
+	"Silences":       "静默规则",
 	// machines added, changed and removed from the console
 	"Machine %s is critical: these credentials name it and keep it until %s at the latest: %s": "机器 %[1]s 已标为核心机器：以下凭据点名了它，最迟到 %[2]s 为止仍能访问：%[3]s",
 	"Only a person, or beacon ssh resume on the host, resumes SSH access.":                     "只有人，或在主机上执行 beacon ssh resume，才能恢复 SSH 访问。",
