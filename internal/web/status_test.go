@@ -533,3 +533,27 @@ func TestStatusShellsDifferOnlyByCSS(t *testing.T) {
 		t.Error("the design system's site layout is missing")
 	}
 }
+
+// TestStatusPageShowsCertificateExpiry: a page that shows certificate expiry gives each component the
+// soonest of its monitors' certificate days, toned by how soon; a page that does not, none.
+func TestStatusPageShowsCertificateExpiry(t *testing.T) {
+	days := 12
+	figures := func(id string) (MonitorFigures, bool) {
+		if id == "api.example.com" {
+			return MonitorFigures{CertDays: &days}, true
+		}
+		return MonitorFigures{}, false
+	}
+	e := newStatusEnv(t)
+	e.srv.MonitorFigures = figures
+	if a := e.get("/status/public"); strings.Contains(a.body, "bc-cert") {
+		t.Error("a page that does not show certificate expiry shows it")
+	}
+	e = newStatusEnvWith(t, strings.Replace(statusCatalogue, "    brand: linkos-status\n", "    brand: linkos-status\n    show_cert_expiry: true\n", 1))
+	e.srv.MonitorFigures = figures
+	a := e.get("/status/public")
+	if a.code != 200 || !strings.Contains(a.body, `<span class="ol-badge ol-badge-warning bc-cert">Certificate: 12 days left</span>`) ||
+		strings.Count(a.body, "bc-cert") != 1 {
+		t.Errorf("certificate expiry: %d", a.code)
+	}
+}

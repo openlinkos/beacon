@@ -70,7 +70,7 @@ func TestRootWithThePageOnItsOwnHost(t *testing.T) {
 	}
 	for _, want := range []string{
 		`<h1 class="ol-hero-title" id="hero-title">Beacon</h1>`,
-		`<a class="ol-btn ol-btn-primary ol-btn-lg" href="/console">`,
+		`<a class="ol-btn ol-btn-primary ol-btn-lg" href="/workspace/">`,
 		`<a class="ol-btn ol-btn-secondary ol-btn-lg bc-landing-page" href="https://uptime.example.com/">Example Status</a>`,
 	} {
 		if !strings.Contains(a.body, want) {
@@ -90,9 +90,9 @@ func TestRootWithThePageOnItsOwnHost(t *testing.T) {
 
 func TestPublicHeaderSignIn(t *testing.T) {
 	e := newStatusEnv(t)
-	signIn := `<a class="ol-btn ol-btn-ghost ol-btn-sm" href="/console">Sign in</a>`
-	console := `<a class="ol-btn ol-btn-ghost ol-btn-sm" href="/console">Console</a>`
-	// signed out: Sign in, on the pages and the incidents', all to /console
+	signIn := `<a class="ol-btn ol-btn-ghost ol-btn-sm" href="/workspace/">Sign in</a>`
+	console := `<a class="ol-btn ol-btn-ghost ol-btn-sm" href="/workspace/">Console</a>`
+	// signed out: Sign in, on the pages and the incidents', all to the console
 	for _, path := range []string{"/", "/status", "/status/public", "/status/public/incidents/" + e.incident} {
 		a := e.get(path)
 		if !strings.Contains(a.body, signIn) || strings.Contains(a.body, console) {
@@ -160,7 +160,7 @@ func TestLandingPage(t *testing.T) {
 	for _, want := range []string{
 		`<html lang="en">`, `data-brand="beacon"`, `class="ol-site-header"`, `class="ol-site-footer"`, "<title>Beacon</title>",
 		`<h1 class="ol-hero-title" id="hero-title">Beacon</h1>`, "Self-hosted monitoring and SSH access for people and their AI agents.",
-		`<a class="ol-btn ol-btn-primary ol-btn-lg" href="/console">`, `<a class="ol-btn ol-btn-ghost ol-btn-sm" href="/console">Sign in</a>`,
+		`<a class="ol-btn ol-btn-primary ol-btn-lg" href="/workspace/">`, `<a class="ol-btn ol-btn-ghost ol-btn-sm" href="/workspace/">Sign in</a>`,
 		poweredLine, `<a href="https://github.com/openlinkos/beacon">GitHub</a>`,
 	} {
 		if !strings.Contains(a.body, want) {

@@ -339,7 +339,19 @@ type statusView struct {
 	Locations                         int
 
 	viewState
-	private bool // the page names the reader's sign-in
+	private  bool                        // the page names the reader's sign-in
+	certDays func(status.Component) *int // the soonest certificate expiry of a component's monitors; nil: not shown
+}
+
+// certTone is how a certificate's days left look: due within a week danger, within 30 days warning.
+func certTone(days int) string {
+	switch {
+	case days < 7:
+		return "danger"
+	case days < 30:
+		return "warning"
+	}
+	return "success"
 }
 
 type langLink struct {
@@ -369,6 +381,7 @@ type componentView struct {
 	State, Tone, Avail       string
 	Strip                    string
 	Cells                    []cellView
+	Cert, CertTone           string // when the page shows certificate expiry: the soonest of its monitors'
 }
 
 type cellView struct{ Class, Title string }
@@ -481,6 +494,17 @@ func (s *Server) statusView(r *http.Request, p *status.Page, def catalog.StatusP
 			v.Ongoing = append(v.Ongoing, wv)
 		case "scheduled":
 			v.Upcoming = append(v.Upcoming, wv)
+		}
+	}
+	if def.ShowCertExpiry && s.MonitorFigures != nil {
+		v.certDays = func(c status.Component) *int {
+			var soonest *int
+			for _, id := range c.Services() {
+				if f, ok := s.MonitorFigures(id); ok && f.CertDays != nil && (soonest == nil || *f.CertDays < *soonest) {
+					soonest = f.CertDays
+				}
+			}
+			return soonest
 		}
 	}
 	v.Groups = v.componentGroups(p)
@@ -612,6 +636,11 @@ func (v *statusView) componentGroups(p *status.Page) []componentGroup {
 			cv.Cells = append(cv.Cells, cell)
 		}
 		cv.Strip = v.L.strip(len(c.History), cv.Avail, down, degraded, maint)
+		if v.certDays != nil {
+			if days := v.certDays(c); days != nil {
+				cv.Cert, cv.CertTone = v.L.certificate(*days), certTone(*days)
+			}
+		}
 		return cv
 	}
 	// the components in no group first, without a heading, then each group under its own

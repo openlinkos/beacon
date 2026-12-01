@@ -49,6 +49,7 @@ type consentPage struct {
 	NoMachines         string
 	Error, Broken      string
 	SignedInAs, Return string
+	CSRF               string // the session's, which the form carries
 
 	// Provenance says where what the client says about itself comes from: who registered it and when,
 	// or the host of its metadata document. RedirectWarning says, prominently, that the answer goes to a

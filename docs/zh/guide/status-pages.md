@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-da51d60d
+sourceHash: sha256-46727f44
 ---
 
 # 发布状态页
@@ -29,7 +29,7 @@ sourceHash: sha256-da51d60d
 ## 创建公开状态页 {#create-a-public-page}
 
 1. 在 Beacon 主域名的 `/console` 登录，打开**状态页**。新建一个页面：名字用于地址，例如 `customer-status`；标题要让用户认得出；再选要展示的监控。每个监控成为一个组件；监控的名字是内部名字时，给组件起一个公开的标题。
-2. 就地编辑页面：描述、logo、页脚、组件分组和置顶公告。核对页面会公开的事件进展和维护公告：它展示这些监控上的事件，以 `public:` 开头的备注作为进展。
+2. 就地编辑页面：描述、logo、页脚、组件分组、置顶公告，以及组件是否显示证书剩余天数。核对页面会公开的事件进展和维护公告：它展示这些监控上的事件，以 `public:` 开头的备注作为进展。
 3. 保存，然后在未登录的浏览器中打开 `/status/customer-status`，核对标题、组件、事件和维护。浏览器可能缓存之前的响应最多 30 秒。这次修改是配置历史里的一个版本，可以回退。
 
 此前没有状态页时，第一个页面就是 `/` 和 `/status` 的默认页。新增页面使用自己的 `/status/<name>`，原默认页保持不变；要换默认页，在[页面定义](#define-your-own-page)里给它设置 `default: true`。
@@ -75,6 +75,7 @@ status_pages:
     description: Whether Example's public services work, from where their users are.
     logo: https://example.com/logo.svg   # 页头的 https 图片
     footer: Questions? Write to support@example.com.
+    show_cert_expiry: true           # 每个组件显示最先到期的证书还剩多少天
     pinned:                          # 页面顶部的公告，直到被移除
       title: New sign-in page from Monday
       body: Sign-in moves to https://example.com/login.
