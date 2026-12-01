@@ -70,12 +70,17 @@ func getUserGroup(tx kv.ROTx, name string) (UserGroup, bool) {
 func (s *Store) UserGroups() []UserGroup {
 	var out []UserGroup
 	_ = s.db.View(func(tx kv.Tx) error {
+		// Collect the names first: PostgreSQL cannot read inside a range it is still walking.
+		var names []string
 		tx.Range(bucketUserGroups, kv.Range{}, func(k, _ []byte) bool {
-			if g, ok := getUserGroup(tx, string(k)); ok {
-				out = append(out, g)
-			}
+			names = append(names, string(k))
 			return true
 		})
+		for _, name := range names {
+			if g, ok := getUserGroup(tx, name); ok {
+				out = append(out, g)
+			}
+		}
 		return nil
 	})
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
