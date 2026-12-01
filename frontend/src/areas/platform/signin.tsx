@@ -80,7 +80,7 @@ export function SignInPage({ next: rawNext }: { next: string | null }) {
       case 'auth.bad_credentials': return t('Wrong username or password.')
       case 'auth.disabled': return t('This account is disabled; an owner can enable it.')
       case 'auth.too_many_failures': return t('Too many failed sign-ins; try again in a few minutes.')
-      case 'auth.bad_code': return t('The code is wrong or has been used. Enter the current code from your authenticator app, or a recovery code.')
+      case 'auth.bad_code': return t('The code is wrong, or it was just used. Wait for the next code in your authenticator app, or use a recovery code.')
       case 'auth.challenge_expired': return t('The sign-in has expired; sign in again with your password.')
       default: return t('Signing in failed; try again.')
     }

@@ -475,7 +475,10 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"primary only":                                                                                           "仅主节点",
 	"Agents woken: {hooks}":                                                                                  "叫醒的 Agent：{hooks}",
 	"The incident this link names is no longer kept; these are the ones that are.":                           "这个链接指向的那次故障已不再保留；下面是仍保留的记录。",
-	"Agent run":       "Agent 运行",
-	"Agent woken":     "已叫醒 Agent",
-	"Deployed change": "部署变更",
+	"Agent run":                              "Agent 运行",
+	"Agent woken":                            "已叫醒 Agent",
+	"Deployed change":                        "部署变更",
+	"{name} fails from some probe locations": "{name} 在部分检测点失败",
+	"{name} is down":                         "{name} 故障",
+	"{name} is unreachable from mainland China": "{name} 从中国大陆无法访问",
 }

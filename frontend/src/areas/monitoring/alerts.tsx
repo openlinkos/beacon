@@ -81,6 +81,27 @@ type Detail = {
   outcomes: Outcome[]
 }
 
+// Beacon's own monitor alerts are titled "<monitor> is down" and the like in English (for chat and agents);
+// the console says them in the reader's language. Other alerts keep the title their sender gave.
+const ownTitles: [alertname: string, suffix: string, words: string][] = [
+  ['ServiceDown', ' is down', msg('{name} is down')],
+  ['ServiceDegraded', ' fails from some probe locations', msg('{name} fails from some probe locations')],
+  ['MainlandPathDegraded', ' is unreachable from mainland China', msg('{name} is unreachable from mainland China')],
+]
+
+export function alertTitle(t: (text: string, vars?: Record<string, string | number>) => string, a: { title: string; labels?: Record<string, string> }): string {
+  for (const [name, suffix, words] of ownTitles) {
+    if (a.labels?.alertname === name && a.title.endsWith(suffix)) return t(words, { name: a.title.slice(0, -suffix.length) })
+  }
+  return a.title
+}
+
+// isOwnAlert reports whether Beacon raised the alert from a monitor, so its evidence says what its
+// English description says.
+function isOwnAlert(a: { labels?: Record<string, string> }): boolean {
+  return ownTitles.some(([name]) => a.labels?.alertname === name)
+}
+
 // What each kind of timeline event is called.
 const timelineKinds: Record<string, string> = {
   started: msg('Started'), resolved: msg('Resolved'), acknowledged: msg('Acknowledged'), note: msg('Note'),
@@ -112,10 +133,10 @@ export function AlertsPage({ query }: { query: URLSearchParams }) {
       render: a => <span className="mon-pill" data-tone={severityTone(a.severity)}>{t(severityWords[a.severity] ?? a.severity)}</span>,
     },
     {
-      key: 'title', header: t('Alert'), primary: true, value: a => a.title + ' ' + (a.service ?? ''),
+      key: 'title', header: t('Alert'), primary: true, value: a => alertTitle(t, a) + ' ' + (a.service ?? ''),
       render: a => (
         <span className="mon-alert-title">
-          <strong>{a.title}</strong>
+          <strong>{alertTitle(t, a)}</strong>
           {a.service && <small className="muted-text">{a.service}</small>}
         </span>
       ),
@@ -260,7 +281,7 @@ function SilencesView() {
 }
 
 export function AlertPage({ id, episode }: { id: string; episode?: string }) {
-  const { t, format } = useI18n()
+  const { t, format, language } = useI18n()
   const me = useMe()
   const canWrite = useCan('alerts:write')
   const canShare = useCan('accounts:write') && me.features.share_links && me.kind !== 'agent'
@@ -331,7 +352,7 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
           <Icon name="arrow-left" size="sm" />
         </button>
         <div className="mon-head-title">
-          <h1>{a.title}</h1>
+          <h1>{alertTitle(t, a)}</h1>
           <div className="mon-head-meta">
             <span className="mon-pill" data-tone={severityTone(a.severity)}>{t(severityWords[a.severity] ?? a.severity)}</span>
             <AlertState a={a} />
@@ -343,7 +364,7 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
               {a.resolved_at ? ' · ' + t('resolved {when}', { when: format.dateTime(a.resolved_at) }) : ''}
             </span>
           </div>
-          {a.description && <p className="muted-text">{a.description}</p>}
+          {a.description && (!isOwnAlert(a) || language === 'en') && <p className="muted-text">{a.description}</p>}
         </div>
         <div className="mon-head-actions">
           {canWrite && firing && (
@@ -389,7 +410,7 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
                           {r.ok ? t('Passing') : r.stale ? t('No recent result') : t('Failing')}
                         </span>
                       </td>
-                      <td>{reasonText(t, r.reason) || '–'}{r.http_status ? <small className="muted-text"> HTTP {r.http_status}</small> : null}</td>
+                      <td>{r.ok ? '–' : <>{reasonText(t, r.reason) || '–'}{r.http_status ? <small className="muted-text"> HTTP {r.http_status}</small> : null}</>}</td>
                       <td>{r.failing_since ? format.dateTime(r.failing_since) : '–'}</td>
                       <td>{r.duration_seconds !== undefined ? format.number(Math.round(r.duration_seconds * 1000)) + ' ms' : '–'}</td>
                     </tr>

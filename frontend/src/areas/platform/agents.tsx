@@ -43,6 +43,7 @@ function MachinesPicker({ access, machines, onChange }: { access: string; machin
         <label className="choice"><input type="radio" checked={access === 'all'} onChange={() => onChange('all', machines.filter(m => list.data?.machines.find(x => x.name === m)?.critical))} /><span>{t('All machines except core ones, including ones added later')}</span></label>
         <label className="choice"><input type="radio" checked={access === 'named'} onChange={() => onChange('named', machines)} /><span>{t('Selected machines')}</span></label>
       </div>
+      {access === 'none' && <p className="field-help">{t('An agent reaches no machine until you choose some here or an access rule names it.')}</p>}
       {access !== 'none' && (
         <div className="member-list">
           {(list.data?.machines ?? []).filter(m => access === 'named' || m.critical).map(m => (

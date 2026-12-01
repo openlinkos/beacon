@@ -10,6 +10,7 @@ import { msg, useI18n } from '../../lib/i18n'
 import { href, navigate } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { EmptyState, PageHeader, SkeletonRows, StatCard } from '../../ui'
+import { alertTitle } from './alerts'
 import type { Alert } from './alerts'
 import { describe } from './maintenance'
 import { EventList } from './monitors'
@@ -93,7 +94,7 @@ export function OverviewPage() {
                 {firing.slice(0, 8).map(a => (
                   <li key={a.id}>
                     <span className="mon-pill" data-tone={severityTone(a.severity)}>{t(severityWords[a.severity] ?? a.severity)}</span>
-                    <a href={href('/alerts/' + encodeURIComponent(a.id))} onClick={go('/alerts/' + encodeURIComponent(a.id))}>{a.title}</a>
+                    <a href={href('/alerts/' + encodeURIComponent(a.id))} onClick={go('/alerts/' + encodeURIComponent(a.id))}>{alertTitle(t, a)}</a>
                     <small className="muted-text">
                       {format.relative(a.starts_at)}{a.ack ? ' · ' + t('Acknowledged by {who}', { who: a.ack.by }) : ''}
                     </small>

@@ -143,13 +143,18 @@ func (s *Server) forRequest(r *http.Request) *Server {
 	cp.Hooks = rt.hooks
 	cp.Branding = rt.branding
 	if r != nil {
+		// The person's choice (the cookie), else what their browser asks for, else the deployment's.
+		chosen := false
 		if c, err := r.Cookie(langCookie); err == nil {
 			switch c.Value {
 			case "zh":
-				cp.Lang = i18n.ZH
+				cp.Lang, chosen = i18n.ZH, true
 			case "en":
-				cp.Lang = i18n.EN
+				cp.Lang, chosen = i18n.EN, true
 			}
+		}
+		if prefs := i18n.Preferred(r.Header.Get("Accept-Language")); !chosen && len(prefs) > 0 {
+			cp.Lang = prefs[0]
 		}
 	}
 	return &cp
