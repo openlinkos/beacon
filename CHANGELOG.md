@@ -4,6 +4,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- Public status pages: the overall state at the top (such as "2 components are down") is readable again in the light theme, and the count of probe locations agrees with its number ("1 probe location").
 - In Chinese, the sign-in log says a sign-in succeeded (`成功`) instead of calling it the sign-in time, and setting up two-factor sign-in continues (`继续`) instead of going to the next page.
 - Weekly, monthly and cron maintenance planned in the console runs for a year (or until the end you give) instead of ending an hour after it starts, before its first occurrence, because the form kept a one-time window's end. Its list names the next occurrence as such (`下一次`, not `下一页`).
 - The first probe location, monitor or status page of a new installation can be added in the console: `if_version=0`, the version `GET /config` answers before any change, is accepted and refused once something has changed (`config.conflict`).
