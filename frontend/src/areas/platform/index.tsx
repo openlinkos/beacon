@@ -3,6 +3,7 @@
 import { api } from '../../lib/api'
 import { href } from '../../lib/router'
 import { AccountPage } from './account'
+import { ConnectedExtensionPage, ConnectExtensionPage } from './extension'
 import { AgentsPage } from './agents'
 import { ChangesPage } from './changes'
 import { ApiPage, McpPage } from './connect'
@@ -57,6 +58,8 @@ export const platform: Area = {
     { path: '/agents/:name', render: ({ params }) => <AgentsPage selected={params.name} /> },
     { path: '/tokens', render: () => <TokensPage /> },
     { path: '/account', render: () => <AccountPage /> },
+    { path: '/connect-extension', shell: false, render: ctx => <ConnectExtensionPage query={ctx.query} /> },
+    { path: '/connect-extension/done', public: true, render: ctx => <ConnectedExtensionPage hash={ctx.hash} /> },
     { path: '/audit', scope: 'status:read', render: () => <AuditPage /> },
     { path: '/sign-ins', render: () => <SignInsPage /> },
     { path: '/changes', scope: 'status:read', render: () => <ChangesPage /> },
