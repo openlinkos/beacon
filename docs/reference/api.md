@@ -477,7 +477,7 @@ Each sends with a token of its own:
 | --- | --- |
 | `/mcp` | The MCP server, streamable HTTP, with the same bearer tokens or OAuth access tokens; a `401` names where to sign in (`WWW-Authenticate: Bearer resource_metadata="…"`) ([MCP tools](mcp.md)) |
 | `GET /` | Public: the default status page, as `/status` serves it; without status pages, a page that names the deployment, with **Sign in** ([Status pages](../guide/status-pages.md#branding)) |
-| `GET /console`, `GET /console/sign-in` and the pages under `/console` | The console, for people signed in with their account, or for one more release with a token ([The console](../guide/console.md)) |
+| `GET /workspace/` and the pages under it | The console, a React application that calls only this REST API with its session cookie, for people signed in with their account ([The console](../guide/console.md)); other `/console/...` paths lead there |
 | `GET /.well-known/oauth-protected-resource/mcp`, `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-authorization-server` | The OAuth metadata MCP clients discover Beacon by (RFC 9728, RFC 8414) |
 | `POST /oauth/register`, `GET /oauth/authorize`, `POST /oauth/token`, `POST /oauth/revoke` | Beacon as the authorization server for MCP clients: registration, the consent page, tokens and revocation ([How a client signs in](../integrations/mcp-clients.md#how-a-client-signs-in)) |
 | `GET /console/alerts/{id}`, `GET /console/sessions/{id}` | The pages people open from a card, with a signed link or a token ([The console](../guide/console.md#signed-links)) |
