@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-07774651
+sourceHash: sha256-f89f6b1a
 ---
 
 # 检测一个服务
@@ -104,7 +104,7 @@ server {
 }
 ```
 
-然后用 `-docker-host tcp://127.0.0.1:2375` 启动检测点：用参考部署的 unit 时，写一个 drop-in（`systemctl edit beacon-probe`），在里面重复它的 `ExecStart` 并加上这个参数。允许 `/containers` 下所有 `GET` 的通用代理也会返回日志、从容器里拷出文件；请把它限制在 `/json`。
+然后用 `-docker-host tcp://127.0.0.1:2375` 启动检测点：用参考部署的 unit 时，在 `/etc/beacon-probe/agent.env` 里加上 `BEACON_PROBE_DOCKER_HOST=tcp://127.0.0.1:2375` 并重启。如果改为直接读 Engine 自己的 socket，unit 还需要 socket 所属的组（`systemctl edit beacon-probe`，`SupplementaryGroups=docker`）。允许 `/containers` 下所有 `GET` 的通用代理也会返回日志、从容器里拷出文件；请把它限制在 `/json`。
 
 ## 监控什么时候算故障 {#evaluation}
 

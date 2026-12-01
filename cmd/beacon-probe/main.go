@@ -92,9 +92,14 @@ func secretsDirFlag(fs *flag.FlagSet) *string {
 }
 
 // dockerHostFlag is the Docker Engine docker modules ask: the operator's, never a module's.
+// BEACON_PROBE_DOCKER_HOST sets its default, so that the systemd unit's environment file can name it.
 func dockerHostFlag(fs *flag.FlagSet) *string {
-	return fs.String("docker-host", probe.DefaultDockerHost, "the Docker Engine docker modules ask about their containers: unix:///path to its socket, "+
-		"or tcp://host:port without TLS, such as a socket proxy that allows only container inspection")
+	def := probe.DefaultDockerHost
+	if v := os.Getenv("BEACON_PROBE_DOCKER_HOST"); v != "" {
+		def = v
+	}
+	return fs.String("docker-host", def, "the Docker Engine docker modules ask about their containers: unix:///path to its socket, "+
+		"or tcp://host:port without TLS, such as a socket proxy that allows only container inspection (default from BEACON_PROBE_DOCKER_HOST)")
 }
 
 // checkDockerHost refuses an address the docker prober cannot use, before the probe starts.
