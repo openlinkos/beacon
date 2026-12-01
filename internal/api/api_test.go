@@ -139,14 +139,14 @@ func TestOperations(t *testing.T) {
 	if ack, _ := out["ack"].(map[string]any); code != 200 || ack["via"] != "api" || ack["by"] != "claude-code" {
 		t.Fatalf("ack: %d %v", code, out)
 	}
-	if code, out := c.do("POST", "/api/v1/silences", write, `{"alert":"`+id+`","duration":"1h"}`); code != 400 || out["code"] != "bad_input" {
+	if code, out := c.do("POST", "/api/v1/alerts/"+id+"/silence", write, `{"duration":"1h"}`); code != 400 || out["code"] != "bad_input" {
 		t.Errorf("silence without a comment: %d %v", code, out)
 	}
-	if code, _ := c.do("POST", "/api/v1/silences", write, `{"alert":"`+id+`","duration":"1h","comment":"x","extra":1}`); code != 400 {
+	if code, _ := c.do("POST", "/api/v1/alerts/"+id+"/silence", write, `{"duration":"1h","comment":"x","extra":1}`); code != 400 {
 		t.Errorf("unknown fields are refused: %d", code)
 	}
 	// a token's silence is an agent's: recorded, muting nothing
-	code, out = c.do("POST", "/api/v1/silences", write, `{"alert":"`+id+`","duration":"1h","comment":"harbor upgrade"}`)
+	code, out = c.do("POST", "/api/v1/alerts/"+id+"/silence", write, `{"duration":"1h","comment":"harbor upgrade"}`)
 	if code != 201 || out["silence"] == nil || len(e.AM.Created) != 0 || len(e.AM.Agents) != 1 {
 		t.Fatalf("silence: %d %v", code, out)
 	}

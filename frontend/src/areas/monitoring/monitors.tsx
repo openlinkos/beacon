@@ -322,7 +322,7 @@ function MonitorDetail({ id, colours, onChanged }: { id: string; colours: Map<st
   async function probe() {
     setBusy(true)
     try {
-      const out = await api.post<{ summary: string }>(path + '/probe')
+      const out = await api.post<{ summary: string }>('/probe-now', { service: m.id })
       toast(out.summary || t('Checked again'))
       await d.reload()
     } catch (err) {

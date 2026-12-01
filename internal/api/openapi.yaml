@@ -1959,7 +1959,7 @@ components:
       type: object
       properties:
         version: {type: integer}
-        section: {type: string, enum: [general, security, ssh, storage, alerting]}
+        section: {type: string, enum: [general, security, ssh, storage, alerting, vault]}
         settings: {type: object, additionalProperties: true}
         configured_secrets: {type: object, additionalProperties: {type: boolean}}
   parameters:
@@ -2610,10 +2610,10 @@ paths:
         language, time zone, branding, links, share-link lifetime, OAuth), security (two-factor sign-in required
         of everyone, session lifetime, recent sign-in window), ssh, storage and alerting (grouping, escalation, the
         Feishu app and group bot, Pushover, Bark, the healthchecks.io ping, agent hooks, change events and the older
-        webhook and Slack settings). Notification channels live with
+        webhook and Slack settings), and vault (the hosts API credentials may be sent to, the exposed-password check). Notification channels live with
         monitoring. Secrets are shown only as configured or not.
       parameters:
-        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, alerting]}}
+        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, alerting, vault]}}
       responses:
         "200":
           description: The section
@@ -2630,7 +2630,7 @@ paths:
         ("" clears one). With if_version, a change made meanwhile is settings.conflict (409). Validated
         (settings.invalid, 422), audited, applied at once and echoed to the alert chat.
       parameters:
-        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, alerting]}}
+        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, alerting, vault]}}
       requestBody:
         required: true
         content:
@@ -2908,29 +2908,6 @@ paths:
                 type: object
                 properties:
                   silences: {type: array, items: {type: object}}
-        default: {$ref: "#/components/responses/Error"}
-    post:
-      tags: [Incidents]
-      summary: Silence a firing alert group
-      description: "Scope: alerts:write. At most 24 hours; a comment is required. Also acknowledges the group. A silence made with an agent's credential or a standalone token is recorded but mutes nothing, so people are still notified; only a person's silence mutes alerts."
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [alert, duration, comment]
-              properties:
-                alert: {type: string, description: Alert group id}
-                duration: {type: string, examples: ["1h", "30m"]}
-                comment: {type: string}
-      responses:
-        "201":
-          description: The silenced group
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Alert"}
         default: {$ref: "#/components/responses/Error"}
   /silences/{id}:
     delete:
@@ -3256,7 +3233,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/SearchResult"}
         default: {$ref: "#/components/responses/Error"}
-  /machines/{name}/file:
+  /machines/{name}/files/text:
     get:
       tags: [Machines & SSH]
       summary: Read lines of a text file
@@ -4288,6 +4265,7 @@ paths:
                   display_name: {type: string}
                   agent: {type: string}
                   token: {type: string, description: The token the caller came with}
+                  subject: {type: string, description: "What a machine's or service's token writes as"}
                   preset: {type: string, enum: [readonly, oncall, operator, custom], description: "An agent's preset"}
                   credential: {type: string, enum: [token, oauth, console], description: "What the caller came with; MCP's whoami gives this same view"}
                   client: {type: string, description: "The OAuth client's name, for an OAuth sign-in"}
@@ -4320,6 +4298,7 @@ paths:
                       openapi: {type: string}
                       mcp: {type: string}
                       repo: {type: string, format: uri}
+                      home: {type: string, description: "The public site: the default status page, the first one, or Beacon's home page"}
                   expires: {type: string, format: date-time, description: "When the credential, or the console's session, ends"}
                   csrf: {type: string, description: "The console session's CSRF secret; only with the console's session"}
                   groups: {type: array, items: {type: string}, description: "The person's user groups; for an agent, its owner's"}
@@ -4905,7 +4884,7 @@ paths:
     get:
       tags: [Identity & Agents]
       summary: "The caller's own credential: what it may do, when it expires, whether it may renew itself"
-      description: "Any credential. Kept for the released on-call harness's drill check; GET /me replaces it."
+      description: "Any credential. Deprecated: kept for the on-call harness of earlier releases, whose drill check reads it; GET /me says the same and is what the harness reads now."
       deprecated: true
       responses:
         "200":
@@ -5727,19 +5706,6 @@ paths:
             schema: {type: object, properties: {id: {type: string}, name: {type: string}}}
       responses:
         "201": {$ref: "#/components/responses/MonitorSaved"}
-        default: {$ref: "#/components/responses/Error"}
-  /monitors/{id}/probe:
-    post:
-      tags: [Monitoring]
-      summary: Have every location that checks the monitor check it again, now
-      description: "Scope: alerts:write. As POST /probe-now with service; monitor.not_probed for a push, group or paused monitor."
-      parameters: [{$ref: "#/components/parameters/ID"}]
-      responses:
-        "200":
-          description: Each location's answer
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ProbeNow"}
         default: {$ref: "#/components/responses/Error"}
   /monitors/{id}/push-token:
     post:

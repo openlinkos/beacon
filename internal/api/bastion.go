@@ -27,7 +27,7 @@ var bastionRoutes = []string{
 	"GET /api/v1/machines/{name}/history", "POST /api/v1/machines/{name}/restore", "PUT /api/v1/machines/{name}/connector",
 	"POST /api/v1/machines/{name}/check", "GET /api/v1/machines/{name}/access",
 	"POST /api/v1/machines/{name}/run", "POST /api/v1/machines/{name}/search",
-	"GET /api/v1/machines/{name}/file", "PUT /api/v1/machines/{name}/file", "PATCH /api/v1/machines/{name}/file",
+	"GET /api/v1/machines/{name}/files/text", "PUT /api/v1/machines/{name}/files/text", "PATCH /api/v1/machines/{name}/files/text",
 	"GET /api/v1/machines/{name}/files", "POST /api/v1/machines/{name}/files",
 	"GET /api/v1/machines/{name}/files/content", "PUT /api/v1/machines/{name}/files/content",
 	"GET /api/v1/machine-groups", "POST /api/v1/machine-groups", "PATCH /api/v1/machine-groups/{id}", "DELETE /api/v1/machine-groups/{id}",
@@ -59,9 +59,9 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/machines/{name}/access", s.withPrincipal("status:read|machines:ssh", s.machineAccess))
 	mux.Handle("POST /api/v1/machines/{name}/run", s.with("machines:ssh", s.runCommand))
 	mux.Handle("POST /api/v1/machines/{name}/search", s.with("machines:ssh", s.searchFiles))
-	mux.Handle("GET /api/v1/machines/{name}/file", s.with("machines:ssh", s.readFile))
-	mux.Handle("PUT /api/v1/machines/{name}/file", s.with("machines:ssh", s.writeFile))
-	mux.Handle("PATCH /api/v1/machines/{name}/file", s.with("machines:ssh", s.editFile))
+	mux.Handle("GET /api/v1/machines/{name}/files/text", s.with("machines:ssh", s.readFile))
+	mux.Handle("PUT /api/v1/machines/{name}/files/text", s.with("machines:ssh", s.writeFile))
+	mux.Handle("PATCH /api/v1/machines/{name}/files/text", s.with("machines:ssh", s.editFile))
 	mux.Handle("GET /api/v1/machines/{name}/files", s.with("machines:ssh", s.listFiles))
 	mux.Handle("POST /api/v1/machines/{name}/files", s.with("machines:ssh", s.changeFiles))
 	mux.Handle("GET /api/v1/machines/{name}/files/content", s.with("machines:ssh", s.downloadFile))

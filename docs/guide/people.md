@@ -302,7 +302,7 @@ The OAuth routes an MCP client uses are listed in the [REST API](../reference/ap
 ## Check it
 
 1. **Have the person you invited sign in.** `beacon user list` shows them, their role and their last sign-in. The audit log names them (`alice`) on whatever they do.
-2. **Make one of their agents and ask it for `GET /api/v1/token`.** The answer names `alice / name`, its preset and what it may do now.
+2. **Make one of their agents and ask it for `GET /api/v1/me`.** The answer names `alice / name`, its preset and what it may do now.
 3. **Demote the person to viewer and ask again.** The agent may do less at once, on the token it already holds.
 
 ## Next

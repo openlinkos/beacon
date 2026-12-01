@@ -69,7 +69,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/agent-hooks/{name}/first-drill", s.with(bridge.AgentRunScope, s.checkDrillHook))
 	mux.Handle("GET /api/v1/changes", s.with("status:read", s.listChanges))
 	mux.Handle("GET /api/v1/silences", s.with("status:read", s.listSilences))
-	mux.Handle("POST /api/v1/silences", s.with("alerts:write", s.createSilence))
 	mux.Handle("DELETE /api/v1/silences/{id}", s.with("alerts:write", s.expireSilence))
 	mux.Handle("GET /api/v1/audit", s.withPrincipal("status:read", s.audit))
 
@@ -89,7 +88,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 // Routes lists the authenticated routes, for the test that keeps the OpenAPI description in step.
 var Routes = []string{
 	"GET /api/v1/alerts", "GET /api/v1/alerts/{id}", "POST /api/v1/alerts/{id}/ack",
-	"GET /api/v1/silences", "POST /api/v1/silences", "DELETE /api/v1/silences/{id}", "GET /api/v1/audit",
+	"GET /api/v1/silences", "DELETE /api/v1/silences/{id}", "GET /api/v1/audit",
 	"POST /api/v1/alerts/{id}/silence", "POST /api/v1/alerts/{id}/notes", "GET /api/v1/changes",
 	"PUT /api/v1/alerts/{id}/agent-runs/{delivery}", "GET /api/v1/agent-hooks/{name}/first-drill",
 	"POST /api/v1/probe-now",
@@ -220,28 +219,6 @@ func (s *Server) listSilences(w http.ResponseWriter, r *http.Request, _ bridge.A
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"silences": ss})
-}
-
-func (s *Server) createSilence(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	var in struct {
-		Alert    string `json:"alert"`
-		Duration string `json:"duration"`
-		Comment  string `json:"comment"`
-	}
-	if !readJSON(w, r, &in) {
-		return
-	}
-	d, err := time.ParseDuration(in.Duration)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_input", "duration is like 30m or 4h")
-		return
-	}
-	g, err := s.Bridge.Silence(r.Context(), in.Alert, d, who, in.Comment)
-	if err != nil {
-		s.opError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, g)
 }
 
 func (s *Server) expireSilence(w http.ResponseWriter, r *http.Request, who bridge.Actor) {

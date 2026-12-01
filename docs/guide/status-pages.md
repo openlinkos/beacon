@@ -223,7 +223,7 @@ A single window lasts at most 7 days and starts within 90. A start in the past i
 
 Maintenance an agent or a standalone token plans is an agent's, as its silence is ([Take over an alert](on-call.md#take-over-an-alert)). It quiets nothing, so people are still paged for what breaks. The pages announce it, and show its components in maintenance while they work, but an outage meanwhile shows as an outage and counts against availability. `GET /api/v1/maintenance` marks it `by_agent`.
 
-A silence a person made another way (`POST /api/v1/silences`, `beacon silence create`) is shown as maintenance too, if its comment begins with `maintenance:`. An agent's or a token's silence is not. Planning and ending are recorded in the audit log and echoed to the alert chat.
+A silence a person made another way (`POST /api/v1/alerts/{id}/silence`, `beacon silence create`) is shown as maintenance too, if its comment begins with `maintenance:`. An agent's or a token's silence is not. Planning and ending are recorded in the audit log and echoed to the alert chat.
 
 ## A host of its own
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b27c0bdc
+sourceHash: sha256-da51d60d
 ---
 
 # 发布状态页
@@ -227,7 +227,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 Agent 或独立令牌安排的维护属于 Agent，和它的静默一样（[接手告警](on-call.md#take-over-an-alert)）。它不让任何东西安静，施工碰坏的东西照样通知人。状态页照样公告它，施工期间组件显示为维护，但期间的中断照样显示为中断，也计入可用率。`GET /api/v1/maintenance` 给它标上 `by_agent`。
 
-人用其他方式建的静默（`POST /api/v1/silences`、`beacon silence create`），只要备注以 `maintenance:` 开头，也会显示为维护。Agent 或令牌的静默不会。安排和结束都记入审计日志并回显到告警群。
+人用其他方式建的静默（`POST /api/v1/alerts/{id}/silence`、`beacon silence create`），只要备注以 `maintenance:` 开头，也会显示为维护。Agent 或令牌的静默不会。安排和结束都记入审计日志并回显到告警群。
 
 ## 独立域名 {#a-host-of-its-own}
 

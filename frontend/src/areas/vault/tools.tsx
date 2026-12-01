@@ -378,14 +378,14 @@ export function ReportsPage() {
   )
 }
 
-type Settings = { version: number; settings: { credentials: { allowed_hosts: string[]; exposed_password_check?: boolean } } & Record<string, unknown> }
+type Settings = { version: number; settings: { credentials: { allowed_hosts: string[]; exposed_password_check?: boolean } } }
 
 // VaultSettings is the vault's part of the system settings, for an owner: whether the reports may ask
 // Have I Been Pwned, and which hosts API credentials may be sent to.
 function VaultSettings({ onChange }: { onChange: () => void }) {
   const { t } = useI18n()
   const me = useMe()
-  const settings = useResource<Settings>(me.role === 'owner' && me.features.settings ? '/settings' : null)
+  const settings = useResource<Settings>(me.role === 'owner' && me.features.settings ? '/settings/vault' : null)
   const [hosts, setHosts] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [unlock, passwordDialog] = usePassword()
@@ -397,7 +397,7 @@ function VaultSettings({ onChange }: { onChange: () => void }) {
     e?.preventDefault()
     setBusy(true)
     try {
-      await unlock(() => api.put('/settings', { if_version: s.version, settings: { ...s.settings, credentials: { ...current, ...next } } }))
+      await unlock(() => api.patch('/settings/vault', { if_version: s.version, settings: { credentials: next } }))
       toast(t('Vault settings saved'))
       setHosts(null)
       await settings.reload()
