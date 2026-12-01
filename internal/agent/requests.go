@@ -142,7 +142,14 @@ func (a *Agent) fetchRequests(ctx context.Context) ([]targets.Request, error) {
 // serve probes a request's targets, posts the results and pushes the samples.
 func (a *Agent) serve(ctx context.Context, req targets.Request) {
 	at := a.cfg.Now()
-	jobs, results, attempts := a.probeGroups(ctx, req.Groups, time.Time{})
+	jobs, results, attempts := a.probeGroups(ctx, req.Groups, at)
+	// A check of the drill on request is the rehearsal's too: its receipt goes first, as in the cycle.
+	for _, r := range results {
+		if r.ExerciseReceipt != "" {
+			a.reportExercise(ctx, r.ExerciseReceipt)
+			break
+		}
+	}
 	ans := targets.Answer{Results: make([]targets.TargetResult, 0, len(jobs))}
 	for i, j := range jobs {
 		ans.Results = append(ans.Results, toResult(j, results[i], attempts[i]))
