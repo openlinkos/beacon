@@ -30,7 +30,10 @@ func TestIfVersion(t *testing.T) {
 	if _, err := e.s.DeleteIf(ctx, api, "monitors", "nothing", "", v+1); !errors.Is(err, ErrNotFound) {
 		t.Errorf("not found with the version in force: %v", err)
 	}
-	if _, err := e.s.PutIf(ctx, api, "monitors", "weekly", heartbeat, "", -1); !errors.Is(err, ErrBadInput) {
+	if _, err := e.s.PutIf(ctx, api, "monitors", "weekly", heartbeat, "", Unversioned); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "not 0 as you last saw") {
+		t.Errorf("based on no change, after changes: %v", err)
+	}
+	if _, err := e.s.PutIf(ctx, api, "monitors", "weekly", heartbeat, "", -2); !errors.Is(err, ErrBadInput) {
 		t.Errorf("a negative version: %v", err)
 	}
 	if e.s.Version() != v+1 {
@@ -41,5 +44,18 @@ func TestIfVersion(t *testing.T) {
 	}
 	if ch, err := e.s.Put(ctx, api, "monitors", "weekly", heartbeat, ""); err != nil || ch.Version != v+3 {
 		t.Fatalf("without a condition: %+v %v", ch, err)
+	}
+}
+
+// A new installation is at version 0, and the first change may be based on it.
+func TestUnversionedFirstChange(t *testing.T) {
+	e := newEnv(t)
+	loc := json.RawMessage(`{"name": "Germany - Frankfurt", "region": "overseas"}`)
+	ch, err := e.s.PutIf(ctx, api, "locations", "edge-1", loc, "", Unversioned)
+	if err != nil || ch.Version != 1 {
+		t.Fatalf("the first change: %+v %v", ch, err)
+	}
+	if _, err := e.s.PutIf(ctx, api, "locations", "edge-2", loc, "", Unversioned); !errors.Is(err, ErrConflict) {
+		t.Errorf("a second change based on version 0: %v", err)
 	}
 }

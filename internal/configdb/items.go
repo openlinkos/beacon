@@ -538,9 +538,16 @@ func (s *Service) DeleteIf(ctx context.Context, who Actor, kind, key, note strin
 	return s.commitChecked(ctx, who, "delete", note, 0, next, false, version, nil)
 }
 
+// Unversioned is the version a caller saw before the first change: GET /config answers 0 on a new
+// installation, and if_version=0 says so. A change based on it is refused once any change has been made.
+const Unversioned int64 = -1
+
 // expect checks the version a caller's change is based on against the one in force (0: it says none).
 func expect(cur *State, version int64) error {
 	switch {
+	case version == Unversioned && cur.Version != 0:
+		return fmt.Errorf("%w: version %d is in force, not 0 as you last saw; read it again and retry", ErrConflict, cur.Version)
+	case version == Unversioned:
 	case version < 0:
 		return fmt.Errorf("%w: if_version is a version, a whole number from 1", ErrBadInput)
 	case version != 0 && cur.Version != version:
