@@ -4,6 +4,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- Weekly, monthly and cron maintenance planned in the console runs for a year (or until the end you give) instead of ending an hour after it starts, before its first occurrence, because the form kept a one-time window's end. Its list names the next occurrence as such (`下一次`, not `下一页`).
 - The first probe location, monitor or status page of a new installation can be added in the console: `if_version=0`, the version `GET /config` answers before any change, is accepted and refused once something has changed (`config.conflict`).
 - Public status pages show each component's certificate days left when the page asks for it (`show_cert_expiry`), toned as expiry nears; the console's status page editor offers the switch.
 - On a phone the browser terminal fits the screen instead of running a header's height past it. The public home page names `whoami` and `GET /api/v1/me` instead of the capability discovery that is gone, and the sign-in page speaks of the password vault.
