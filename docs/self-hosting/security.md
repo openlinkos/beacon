@@ -48,6 +48,15 @@ The brakes are the pause switch ([Pause the whole channel](../guide/stop.md#paus
 - **Secrets leave on purpose and on record.** A reveal needs a recent sign-in, a reprompt item and an export the password every time; an agent needs a `read` grant and a reason. Each is in the audit log before the secret is unsealed, and secret values never appear in logs, errors or audit details. Personal vaults are private to their owner, owners included.
 - **Nothing outside unless switched on.** The exposed-password report asks the Have I Been Pwned range API, with five hexadecimal digits of each password's SHA-1, only when an owner switches it on.
 
+### The browser extension's credential {#browser-extension}
+
+The [browser extension](../guide/vault.md#browser) holds a device credential (`lbd_…`) of its own, stored as its SHA-256 like a token:
+
+- **Bound to a person, scoped to their logins.** It acts for the person who connected it, never as an agent or a token, with no scopes. It reaches only the vault's status, the list of logins (names, usernames, addresses), one login's password or current TOTP code to copy or fill, the password entered again, and itself; every other route answers `auth.device_scope`, and it opens neither the console, MCP nor the share pages. A reveal keeps the vault's rules: a recent sign-in (15 minutes from connecting or the password entered again in the extension), the password every time for a reprompt item, the rate limit, and an audit record with `via` `extension` before the secret is unsealed.
+- **Connected only by its person, to that browser.** Connecting is OAuth's authorization code flow with PKCE. The person approves in a signed-in console with a recent sign-in; the one-time code, valid two minutes, goes only to the fragment of the tab the extension opened, and only the extension that made the challenge holds the verifier. A link someone sends cannot connect their extension to your vault; a code used twice revokes the credential it bought. The connection is in the sign-in log (kind `extension`) and the audit log.
+- **Ends with the person's sessions.** It is listed under My account with the sessions, lasts 30 days from its last use, and ends at once when it is disconnected, when the person changes or resets the password, signs out everywhere, has two-factor sign-in reset, or is disabled or removed. It is a bearer credential, never accepted as the console's cookie, and the extension sends it without cookies.
+- **What the browser holds.** The extension keeps the credential in the browser profile's extension storage, which a person with the unlocked profile, or malware on the computer, could read; it never holds the person's password. Disconnect a browser you no longer control from My account.
+
 ## Text from outside Beacon
 
 Much of the evidence an alert carries is text set by probes, rule engines, the probed services and CI. Any of it could hold instructions meant for an agent. Beacon:

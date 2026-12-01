@@ -29,7 +29,7 @@ func (s *Service) checkPassword(p store.Principal, password string) (time.Time, 
 		return time.Time{}, ErrPassword
 	}
 	now := s.d.Now()
-	if proof := p.ConsoleProof(); proof != "" {
+	if proof := p.SessionProof(); proof != "" {
 		s.verified.Store(proof, now)
 	}
 	return now, nil
@@ -38,7 +38,7 @@ func (s *Service) checkPassword(p store.Principal, password string) (time.Time, 
 // Verify takes a person's password again, for the sensitive actions that need a recent sign-in, and
 // says until when it counts.
 func (s *Service) Verify(p store.Principal, password string) (time.Time, error) {
-	if p.ConsoleProof() == "" {
+	if p.SessionProof() == "" {
 		return time.Time{}, ErrDenied
 	}
 	at, err := s.checkPassword(p, password)
@@ -57,7 +57,7 @@ func (s *Service) VerifiedUntil(p store.Principal) time.Time {
 		}
 		return time.Time{}
 	}
-	proof := p.ConsoleProof()
+	proof := p.SessionProof()
 	if proof == "" {
 		return time.Time{}
 	}

@@ -318,6 +318,7 @@ const actionWords: Record<string, string> = {
   'vault.item.restore': msg('Restored'),
   'vault.item.reveal': msg('Revealed'),
   'vault.item.copy': msg('Copied'),
+  'vault.item.fill': msg('Filled'),
   'vault.item.read': msg('Read by an agent'),
   'vault.item.use': msg('Used'),
   'vault.item.totp': msg('TOTP code shown'),
