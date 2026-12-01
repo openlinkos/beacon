@@ -7,7 +7,7 @@ import { Icon } from '../../icons'
 import { api, apiURL, csrf, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, setQuery, useQueryParam } from '../../lib/router'
-import { Drawer, EmptyState, Terminal, Tree, toast, useConfirm } from '../../ui'
+import { Drawer, EmptyState, Terminal, Tree, toast, useAsk, useConfirm } from '../../ui'
 import type { TerminalEvent, TerminalHandle, TreeNode } from '../../ui'
 import { groupTree } from './machines'
 import { enc } from './types'
@@ -172,6 +172,7 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirm, confirmDialog] = useConfirm()
+  const [ask, askDialog] = useAsk()
   const upload = useRef<HTMLInputElement>(null)
   const base = '/machines/' + enc(machine) + '/files'
 
@@ -222,8 +223,8 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
           <button type="button" className="button btn-sm icon-only" aria-label={t('Up')} onClick={() => void load(parent)} disabled={path === '/'}><Icon name="arrow-up" size="xs" /></button>
           <input value={path} aria-label={t('Path')} spellCheck={false} onChange={e => setPath(e.target.value)} />
         </form>
-        <button type="button" className="button btn-sm" onClick={() => {
-          const name = prompt(t('Name of the new directory'))
+        <button type="button" className="button btn-sm" onClick={async () => {
+          const name = await ask({ title: t('New directory'), label: t('Name of the new directory'), confirmLabel: t('New directory') })
           if (name) void op({ op: 'mkdir', path: join(path, name) }, t('Directory {name} made', { name }))
         }}><Icon name="plus" size="xs" /><span>{t('New directory')}</span></button>
         <button type="button" className="button btn-sm" onClick={() => upload.current?.click()} disabled={busy}><Icon name="arrow-up" size="xs" /><span>{t('Upload')}</span></button>
@@ -245,9 +246,9 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
               <td><code className="mono-text">{f.mode}</code></td>
               <td className="file-actions">
                 {f.type === 'file' && <a className="button btn-sm icon-only" aria-label={t('Download {name}', { name: f.name })} href={apiURL(base + '/content', { path: join(path, f.name), account })} download={f.name}><Icon name="download" size="xs" /></a>}
-                <button type="button" className="button btn-sm icon-only" aria-label={t('Rename {name}', { name: f.name })} onClick={() => {
-                  const to = prompt(t('New name'), f.name)
-                  if (to && to !== f.name) void op({ op: 'rename', path: join(path, f.name), to: join(path, to) }, t('{name} renamed', { name: f.name }))
+                <button type="button" className="button btn-sm icon-only" aria-label={t('Rename {name}', { name: f.name })} onClick={async () => {
+                  const to = await ask({ title: t('Rename {name}', { name: f.name }), label: t('New name'), value: f.name })
+                  if (to) void op({ op: 'rename', path: join(path, f.name), to: join(path, to) }, t('{name} renamed', { name: f.name }))
                 }}><Icon name="edit" size="xs" /></button>
                 <button type="button" className="button btn-sm icon-only danger" aria-label={t('Delete {name}', { name: f.name })} onClick={() => confirm({
                   title: t('Delete {name}?', { name: f.name }),
@@ -263,6 +264,7 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
         </tbody>
       </table>
       {confirmDialog}
+      {askDialog}
     </Drawer>
   )
 }
