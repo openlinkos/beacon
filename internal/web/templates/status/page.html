@@ -5,7 +5,7 @@
   <div class="ol-hero-body bc-status-hero-inner">
     <div class="bc-status-hero-top">
       <a class="ol-status bc-status-pill{{if .Tone}} ol-status-{{.Tone}}{{end}}" href="#components"><span class="ol-dot bc-live-dot"></span><span>{{.P.Summary}}</span></a>
-      {{if .Locations}}<span class="bc-meta-chip">{{iconSm "signal"}}<span>{{.Locations}} {{.L.Locations}}</span></span>{{end}}
+      {{if .Locations}}<span class="bc-meta-chip">{{iconSm "signal"}}<span>{{.LocationCount}}</span></span>{{end}}
     </div>
     {{if .P.Logo}}<img class="bc-status-logo" src="{{.P.Logo}}" alt="" height="40" referrerpolicy="no-referrer">{{end}}
     <h1 class="ol-hero-title" id="hero-title">{{.P.Title}}</h1>
