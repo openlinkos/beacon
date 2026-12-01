@@ -15,17 +15,17 @@ git clone https://github.com/openlinkos/beacon.git && sudo cp -r beacon/deploy /
 sudo ./install.sh        # asks for the two names and the address; or sudo env STATUS_HOST=… METRICS_HOST=… ACME_EMAIL=… ./install.sh
 ```
 
-`install.sh` copies `.env.example` to `.env`, puts your host names into the starter probe targets, validates the compose file, Caddyfile, rules and probe modules with their pinned images, starts Beacon (which generates and encrypts its SSH keys, credential custody key and rules token in its database), exports the rules token for `vmalert`, imports the starter catalogue and targets on first start, starts `vmalert` and Caddy, waits until all four containers are healthy and the rule engine's first alert has reached the gateway, and prints what to do next. Run it again after changing `BEACON_VERSION` in `.env` to update.
+`install.sh` copies `.env.example` to `.env`, puts your host names into the starter monitors, validates the compose file, Caddyfile and rules with their pinned images, starts Beacon (which generates and encrypts its SSH keys, vault keys and rules token in its database), exports the rules token for `vmalert`, checks and imports the starter catalogue and monitors on first start, starts `vmalert` and Caddy, waits until all four containers are healthy and the rule engine's first alert has reached the gateway, and prints what to do next. Run it again after changing `BEACON_VERSION` in `.env` to update.
 
 ## Where things are
 
 | Path | What |
 | --- | --- |
 | `compose.yaml`, `.env` | The four containers, pinned versions; Beacon's version and the host names |
-| System settings (`/workspace/settings`, `/api/v1/settings`) | All runtime settings, notification channels, escalation policies and Agent wake hooks, stored encrypted in Beacon's database and hot-reloaded on save |
-| `catalog/` | Starter probe locations, heartbeats, expiring resources ([docs/guide/monitoring.md](../docs/guide/monitoring.md)) and the public status page ([docs/guide/status-pages.md](../docs/guide/status-pages.md)); imported into Beacon's database on the first install |
-| `targets/` | Starter probe targets (`all-web.yaml`, `all-drill.yaml`) and modules (`modules.yml`); imported likewise |
-| `rules/`, `rules/tests/` | vmalert's rules and their unit tests (`vmalert-tool unittest --disableAlertgroupLabel --files 'rules/tests/*.yml'`) |
+| System settings (`/workspace/settings`, `/api/v1/settings`), notification channels (`/api/v1/notification-channels`) | All runtime settings, escalation policies, Agent wake hooks and the channels alerts go to, stored encrypted in Beacon's database and hot-reloaded on save |
+| `catalog/` | Starter probe locations, expiring resources ([docs/guide/heartbeats.md](../docs/guide/heartbeats.md)) and the public status page ([docs/guide/status-pages.md](../docs/guide/status-pages.md)); imported into Beacon's database on the first install |
+| `monitors/` | The starter monitors (`monitors.yaml`: Beacon itself, the drill and a service of yours to replace, with commented examples of other types; [docs/guide/monitoring.md](../docs/guide/monitoring.md)); imported likewise. Beacon judges them itself |
+| `rules/`, `rules/tests/` | vmalert's rules for what only the metrics show (a probe location gone quiet, resources about to expire, CDN rotations, the pipeline itself) and their unit tests (`vmalert-tool unittest --disableAlertgroupLabel --files 'rules/tests/*.yml'`) |
 | `runbooks/` | One page per alert: what it means, what to check, how to fix, how to verify. The cards link here |
 | `Caddyfile`, `metrics/scrape.yml` | The edge, and what VictoriaMetrics scrapes about the centre itself |
 | `secrets/rules-token` | Exported automatically by `install.sh` from Beacon's database for `vmalert` (owner 65532, mode 0400) |
@@ -34,4 +34,6 @@ sudo ./install.sh        # asks for the two names and the address; or sudo env S
 
 Everyday commands run inside the Beacon container: `docker exec beacon beacon token list`, `… enroll probe edge-1`, `… machine add NAME HOST`, `… silence list`, `… drill fail 15m`, `… config history`. VictoriaMetrics' own UI is at `http://127.0.0.1:8428/vmui` on the host (through an SSH tunnel from elsewhere), vmalert's at `:8880`.
 
-Runtime settings, secrets, the catalogue and targets all live in Beacon's database and are changed through the console, REST API, MCP or `beacon config`; the files in `catalog/` and `targets/` are for `config import` and `config export` if you choose to export snapshots to git.
+Runtime settings, secrets, the catalogue and the monitors all live in Beacon's database and are changed through the console, REST API, MCP or `beacon config`; the files in `catalog/` and `monitors/` are for `config import` and `config export` if you choose to export snapshots to git. An import still reads `targets/` and heartbeats from before monitors, and turns them into monitors.
+
+`smoke.sh` rehearses all of this on a disposable runner (the `deploy` workflow): a fresh installation, the drill through Beacon's own judgement to a signed agent wake, recovery, sessions, page links, the vault, a cold backup and restore, and a handover between two people. With `BEACON_SMOKE_FROM_CHECKOUT=1` it builds the pinned version from the checkout instead of pulling it, until that release is published.

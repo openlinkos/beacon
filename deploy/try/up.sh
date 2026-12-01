@@ -3,7 +3,7 @@
 # loop, no domain and no certificate, everything on the loopback interface.
 #   sh up.sh
 # Idempotent: it makes what is missing (the demo machine's host key, the exported rules token and SSH CA
-# public key from Beacon's database), starts what is down, imports the starter catalogue and targets on
+# public key from Beacon's database), starts what is down, imports the starter catalogue and monitors on
 # first start, enrolls the probe, pins the demo machine's host key, and prints the one-time setup link.
 # Stop and forget everything with: docker compose down -v
 set -eu
@@ -49,7 +49,7 @@ chmod 0644 secrets/rules-token secrets/ssh-ca-key.pub
 
 if [ "$(docker compose exec -T beacon beacon config history -limit 2 | wc -l)" -le 2 ]; then
   docker compose exec -T beacon beacon config import /etc/beacon -note "try environment" >/dev/null ||
-    die "could not import starter catalogue and targets"
+    die "could not import the starter catalogue and monitors"
 fi
 
 # 4. Start vmalert and the demo machine (whose sshd trusts secrets/ssh-ca-key.pub), then enroll the probe and pin demo
@@ -68,7 +68,7 @@ docker compose exec -T beacon beacon enroll probe edge-1 -rotate > secrets/probe
   die "could not enroll the probe: docker compose logs beacon"
 chmod 0644 secrets/probe-edge-1.token
 docker compose up -d --force-recreate --quiet-pull probe
-say "Enrolled the probe location edge-1; its results arrive every 30 seconds."
+say "Enrolled the probe location edge-1; it checks demo-web every 20 seconds."
 if ! docker compose exec -T beacon beacon machine list 2>/dev/null | grep -q '^demo[[:space:]]'; then
   docker compose exec -T beacon beacon machine add demo demo:22 -replace >/dev/null &&
     say "Added the demo machine (host key pinned, account beacon)."

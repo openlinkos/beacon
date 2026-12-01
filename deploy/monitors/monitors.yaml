@@ -1,0 +1,111 @@
+# Monitors: what the probe locations check, and the jobs that must report in (docs/guide/monitoring.md).
+# install.sh imports this file with catalog/ on the first start; after that the database holds the monitors
+# and you change them in the console, through the API or MCP (save_monitor), or with `beacon config import`.
+# `beacon config export DIR` writes them back in this layout. install.sh replaces status.example.com with
+# the name in .env.
+#
+# A monitor's id is the service label of its results and alerts, and what status pages and silences name.
+# Beacon judges each monitor itself: a location fails it after more failures in a row than its retries, and
+# it is down when at least two locations, and at least half of those reporting, fail it (one, when only one
+# reports). severity (critical, warning or info) is its alerts' level; failure_domain names what fails
+# together (one origin, one cluster), so that related alerts are shown side by side. IPv4 only: not every
+# location has IPv6, and mixing the two gives one service different results from different locations.
+monitors:
+  # Beacon's own status host, through Caddy: the first monitor that has something to report.
+  - id: beacon
+    name: beacon
+    type: http
+    target: https://status.example.com/healthz
+    interval: 60
+    timeout: 20
+    retries: 2
+    cert_expiry_days: 14
+    severity: warning
+    failure_domain: monitoring
+    ip_version: ip4
+    http:
+      accepted_status: ["200"]
+      max_redirects: 0
+      require_tls: true
+
+  # The drill. `beacon drill fail 15m` makes /drill/healthz answer 503, which every location then sees as a
+  # critical outage of the monitor "drill": the whole chain is rehearsed (Beacon's judgement, routing, the
+  # card, the agent woken, acknowledgement, silence, recovery) without touching a real service. `drill off`
+  # ends it; 200 otherwise. A location fails it after four failed checks in a row, 50 seconds apart: by then
+  # its last success is more than three minutes old, the window in which Beacon verifies, with the gateway's
+  # exercise_target set to this URL, that every failure was the rehearsal's, and marks the incident as an
+  # exercise in its history.
+  - id: drill
+    name: drill
+    type: http
+    target: https://status.example.com/drill/healthz
+    interval: 60
+    timeout: 10
+    retries: 3
+    retry_interval: 50
+    severity: critical
+    failure_domain: monitoring
+    ip_version: ip4
+    http:
+      accepted_status: ["200"]
+      max_redirects: 0
+      require_tls: true
+
+  # A service of yours: replace it. HEAD, 200, no redirects: the cheapest check of a page behind TLS.
+  - id: example.com
+    name: example.com
+    type: http
+    target: https://example.com/
+    interval: 60
+    timeout: 20
+    retries: 2
+    cert_expiry_days: 14
+    severity: critical
+    failure_domain: origin-1
+    ip_version: ip4
+    http:
+      method: HEAD
+      accepted_status: ["200"]
+      max_redirects: 0
+      require_tls: true
+
+  # More kinds, to copy (docs/guide/monitoring.md lists every type and setting):
+  #
+  # A health endpoint whose body must say it is healthy (a keyword, or a JSON query):
+  # - id: api
+  #   name: API
+  #   type: http
+  #   target: https://api.example.com/healthz
+  #   ip_version: ip4
+  #   http:
+  #     json_query: {path: status, operator: "==", value: ok}
+  #
+  # A TLS port answers (the handshake also yields the certificate's expiry):
+  # - id: mail
+  #   name: Mail
+  #   type: tcp
+  #   target: mail.example.com:465
+  #   cert_expiry_days: 14
+  #   ip_version: ip4
+  #   tcp: {tls: true}
+  #
+  # A domain's registration and its expiry, from RDAP (the target is the domain name):
+  # - id: example.com-domain
+  #   name: example.com domain
+  #   type: rdap
+  #   target: example.com
+  #   interval: 86400
+  #   cert_expiry_days: 30
+  #   severity: warning
+  #
+  # A job that must report in at least every 26 hours (a nightly backup). It reports with its push token
+  # (POST /api/v1/monitors/nas-backup/push-token issues one) at https://metrics.example.com/api/v1/push/TOKEN,
+  # or, on a machine with the probe agent, with `beacon-heartbeat nas-backup` when machine names that
+  # machine's probe location (docs/guide/heartbeats.md):
+  # - id: nas-backup
+  #   name: NAS backup
+  #   type: push
+  #   interval: 93600
+  #   severity: warning
+  #   description: Nightly backup of the NAS
+  #   machine: {name: edge-1}

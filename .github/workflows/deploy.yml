@@ -1,9 +1,11 @@
 name: deploy
 
 # Validates the reference deployment under deploy/: the compose project with a generated .env, the Caddyfile,
-# the rules (a dry run and the unit tests), what VictoriaMetrics scrapes, Beacon's database settings and
-# imported catalogue, targets and modules, the shell scripts, and that nothing in deploy/ or the docs names
-# the makers' own machines. Each file is checked with the image compose.yaml pins, so the versions live in one place.
+# the rules of the reference and try deployments (a dry run and the unit tests), what VictoriaMetrics scrapes,
+# Beacon's database settings and the imported catalogue and monitors, the shell scripts, and that nothing in
+# deploy/ or the docs names the makers' own machines. Each file is checked with the image compose.yaml pins, so
+# the versions live in one place. Until the release .env.example pins is published, the steps that need it
+# use the same version built from this checkout.
 on:
   push:
     branches: [main]
@@ -66,6 +68,7 @@ jobs:
           set -euo pipefail
           image=$(docker compose -f deploy/compose.yaml config --format json | jq -r '.services.vmalert.image')
           docker run --rm -v "$PWD/deploy/rules:/rules:ro" "$image" -dryRun -rule='/rules/*.yml'
+          docker run --rm -v "$PWD/deploy/try/rules:/rules:ro" "$image" -dryRun -rule='/rules/*.yml'
 
       - name: Rule unit tests
         run: |
@@ -74,6 +77,7 @@ jobs:
           image=$(docker compose -f deploy/compose.yaml config --format json | jq -r '.services.vmalert.image' |
             sed -e 's#/vmalert:#/vmalert-tool:#' -e 's/@.*//')
           docker run --rm -v "$PWD/deploy/rules:/rules:ro" "$image" unittest --disableAlertgroupLabel --files '/rules/tests/*.yml'
+          docker run --rm -v "$PWD/deploy/try/rules:/rules:ro" "$image" unittest --disableAlertgroupLabel --files '/rules/tests/*.yml'
 
       - name: Scrape configuration
         run: |
@@ -82,12 +86,10 @@ jobs:
           docker run --rm -v "$PWD/deploy/metrics/scrape.yml:/scrape.yml:ro" "$image" \
             -promscrape.config=/scrape.yml -promscrape.config.dryRun
 
-      - name: Beacon's database settings, catalogue, targets and modules
+      - name: Beacon's database settings, catalogue and monitors
         run: |
           set -euo pipefail
           go build -o "$RUNNER_TEMP/beacon" ./cmd/beacon
-          go build -o "$RUNNER_TEMP/beacon-probe" ./cmd/beacon-probe
-          "$RUNNER_TEMP/beacon-probe" check -modules deploy/targets/modules.yml
           data="$RUNNER_TEMP/data"
           mkdir -p "$data"
           BEACON_PUBLIC_URL=https://status.example.com \
@@ -98,8 +100,14 @@ jobs:
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
           curl --retry 15 --retry-all-errors --retry-delay 1 --max-time 2 -fsS http://127.0.0.1:27001/livez >/dev/null
+          BEACON_DATA_DIR="$data" "$RUNNER_TEMP/beacon" config import deploy/try -dry-run
           BEACON_DATA_DIR="$data" "$RUNNER_TEMP/beacon" config import deploy -dry-run
           BEACON_DATA_DIR="$data" "$RUNNER_TEMP/beacon" config import deploy -note "validate reference files"
+          # The reference files are in the layout an export writes: exported again, they change nothing.
+          BEACON_DATA_DIR="$data" "$RUNNER_TEMP/beacon" config export "$RUNNER_TEMP/export"
+          test -f "$RUNNER_TEMP/export/monitors/monitors.yaml"
+          BEACON_DATA_DIR="$data" "$RUNNER_TEMP/beacon" config import "$RUNNER_TEMP/export" -dry-run | grep -q '^nothing to change'
+          BEACON_DATA_DIR="$data" "$RUNNER_TEMP/beacon" config history -limit 5 | grep -q 'validate reference files'
           test -n "$(BEACON_DATA_DIR="$data" "$RUNNER_TEMP/beacon" config rules-token)"
           test -n "$(BEACON_DATA_DIR="$data" "$RUNNER_TEMP/beacon" machine ca)"
           kill "$pid" && wait "$pid" || true
@@ -122,6 +130,10 @@ jobs:
           set -euo pipefail
           repo=openlinkos/beacon
           release=$(sed -n 's/^BEACON_VERSION=//p' deploy/.env.example)
+          if ! gh release view "$release" --repo "$repo" >/dev/null 2>&1; then
+            echo "::notice::$release is not published yet: the steps above tested this checkout's beacon"
+            exit 0
+          fi
           archive="beacon_${release#v}_linux_amd64.tar.gz"
           work=$(mktemp -d "$RUNNER_TEMP/beacon-release.XXXXXX")
           gh release download "$release" --repo "$repo" --pattern "$archive" --pattern SHA256SUMS --dir "$work"
@@ -130,21 +142,42 @@ jobs:
             --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/$release"
           tar -xzf "$work/$archive" -C "$work" beacon
           python3 deploy/smoke-notification-webhook.py "$work/beacon"
-          if [[ "$release" != v0.3.0-rc.40 ]]; then
-            python3 deploy/smoke-notification-webhook.py "$work/beacon" --pushover-cancellation
-          fi
+          python3 deploy/smoke-notification-webhook.py "$work/beacon" --pushover-cancellation
 
       - name: Shell scripts
         run: |
-          shellcheck --severity=style --shell=sh deploy/install.sh deploy/probe/install.sh deploy/probe/beacon-heartbeat
+          shellcheck --severity=style --shell=sh deploy/install.sh deploy/probe/install.sh deploy/probe/beacon-heartbeat deploy/try/up.sh
           shellcheck --severity=style --shell=bash -x -P SCRIPTDIR deploy/smoke.sh
 
   runtime:
     runs-on: ubuntu-latest
-    timeout-minutes: 26
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: The pinned release, or this checkout until it is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release=$(sed -n 's/^BEACON_VERSION=//p' deploy/.env.example)
+          if ! gh release view "$release" --repo openlinkos/beacon >/dev/null 2>&1; then
+            echo "BEACON_SMOKE_FROM_CHECKOUT=1" >> "$GITHUB_ENV"
+            echo "::notice::$release is not published yet: the reference installation runs it built from this checkout"
+          fi
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: env.BEACON_SMOKE_FROM_CHECKOUT == '1'
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        if: env.BEACON_SMOKE_FROM_CHECKOUT == '1'
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: env.BEACON_SMOKE_FROM_CHECKOUT == '1'
+        with:
+          node-version: 24
+          package-manager-cache: false
       - name: Fresh reference installation, outage and human handover
         run: bash deploy/smoke.sh

@@ -10,18 +10,18 @@ The examples assume the reference deployment from [On a server](install.md), run
 
 | Piece | Where | If it is lost |
 | --- | --- | --- |
-| Beacon's state | The `beacon-data` volume, at `/var/lib/beacon` in the `beacon` container: `master.key` (the 32-byte encryption key for database settings, SSH keys and the vault), `beacon.db`, one SQLite database (with its `-wal` and `-shm` files while it runs), and `recordings/`, the sessions' recordings (asciicast v3) and transcripts, a directory per day | The accounts, agents and tokens, runtime settings and SSH keys, the catalogue, probe targets and modules (they live in the database, not only in the files), alert groups and their notes, the audit log, the index of sessions, the recordings |
+| Beacon's state | The `beacon-data` volume, at `/var/lib/beacon` in the `beacon` container: `master.key` (the 32-byte encryption key for database settings, SSH keys and the vault), `beacon.db`, one SQLite database (with its `-wal` and `-shm` files while it runs), and `recordings/`, the sessions' recordings (asciicast v3) and transcripts, a directory per day | The accounts, agents and tokens, runtime settings and SSH keys, the catalogue and the monitors (they live in the database, not only in the files), notification channels, access rules, the vault, alert groups and their notes, the audit log, the index of sessions, the recordings |
 | The metrics | The `victoriametrics-data` volume, at `/storage` in the `beacon-victoriametrics` container; 400 days of retention | The history behind the status pages' 90-day bars and the evidence's probe windows |
 | The certificates | The `caddy-data` volume | Nothing that matters: Caddy asks Let's Encrypt again |
-| The deployment | `/opt/beacon`: `.env`, `secrets/`, `catalog/`, `targets/`, `rules/` | Your `.env` host names, rule engine token copy and local rules |
+| The deployment | `/opt/beacon`: `.env`, `secrets/`, `catalog/`, `monitors/`, `rules/` | Your `.env` host names, rule engine token copy and local rules |
 | Vault access | The encrypted rows in the state database and `team-credentials/epochs` in Beacon's data directory | The rollback anchor needed to verify who may reach which items. Keep a protected, independently retained copy of its newest epoch |
 
 When `ssh.recordings` is `s3`, back up the shared bucket as well as the local state of each centre. Locally sealed evidence waiting for upload is under that centre’s `recordings/` directory. Beacon resumes publication for sealed files after a restart. A pending file from an older release without a seal can still be read on its original centre, within the normal session retention.
 
-Two things about the secrets, which `install.sh` makes on the machine and which never leave it:
+Two things about the secrets, which Beacon keeps in its database, sealed with `master.key`, and which never leave the machine:
 
-- **A backup that holds them must itself be protected**: restricted to root, or encrypted off the machine.
-- **Losing `ssh-ca-key` means machines stop accepting agents** until each is given the new CA's public key. Run `beacon machine add NAME HOST -replace` again, and apply the four lines it prints on the machine ([On a server](install.md#3-the-first-machine)).
+- **A backup that holds `master.key` with `beacon.db` must itself be protected**: restricted to root, or encrypted off the machine.
+- **Losing either means losing the SSH channel's certificate authority**: machines stop accepting agents and people until each is given the new CA's public key. Run `beacon machine add NAME HOST -replace` again, and apply the four lines it prints on the machine ([On a server](install.md#3-the-first-machine)).
 
 ## Back up
 
@@ -87,7 +87,7 @@ Onto the same machine with an emptied volume, or onto a fresh one.
    cd /opt/beacon && sudo ./install.sh
    ```
 
-   `install.sh` makes only the secrets that are missing. So the restored `ssh-host-key` and `ssh-ca-key` stay, and agents' access to machines survives the rebuild. It starts everything on empty volumes; the next step pours the state in.
+   `install.sh` starts everything on empty volumes; the next step pours the state in. With it come `master.key` and the SSH channel's keys, so agents' access to machines survives the rebuild. Run `sudo ./install.sh` once more after the restore, so that `vmalert` gets the restored database's rules token.
 
 2. **Restore the state and recordings.** If the vault holds items, retrieve the newest known-good rollback anchor from its independent storage and choose a database backup that matches it or is newer. The archive can predate later revocations. The extraction step skips any epoch file bundled with the archive.
 
@@ -129,9 +129,9 @@ Onto the same machine with an emptied volume, or onto a fresh one.
 
 The Linux reference deployment smoke test restores a stopped SQLite service into a fresh volume. It checks a new owner sign-in, the incident note and SSH replay, and that a revoked agent remains unable to use the credential after the independent anchor is restored.
 
-## The catalogue, as files
+## The configuration, as files
 
-The catalogue is inside `beacon.db`, so every backup of the state holds it. To also keep the configuration in force as files, for git or to move it between centres:
+The catalogue and the monitors are inside `beacon.db`, so every backup of the state holds them. To also keep the configuration in force as files, for git or to move it between centres:
 
 ```bash
 docker exec beacon beacon config export /var/lib/beacon/export
@@ -140,7 +140,7 @@ sudo docker cp beacon:/var/lib/beacon/export /opt/beacon/export-$(date +%F)
 
 `/etc/beacon` inside the container is mounted read-only. So the export goes into the data directory, and is copied out from there.
 
-Importing is `beacon config import DIR`, dry-run first. [Configuration](configuration.md#the-catalogue-files-at-start-and-on-sighup) has the whole of it.
+Importing is `beacon config import DIR`, dry-run first. [Configuration](configuration.md#importing-and-exporting-configuration-files) has the whole of it.
 
 ## What next
 

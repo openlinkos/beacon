@@ -52,7 +52,7 @@ services:
       - 17002:17002
     volumes:
       - ./catalog:/etc/beacon/catalog:ro
-      - ./targets:/etc/beacon/targets:ro
+      - ./monitors:/etc/beacon/monitors:ro
       - beacon-data:/var/lib/beacon
     networks: [beacon]
     depends_on:

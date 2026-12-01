@@ -1,8 +1,9 @@
 #!/bin/sh
 # A job's heartbeat: `beacon-heartbeat <name>` at the end of a job that succeeded writes one sample of
 # beacon_heartbeat_last_success_timestamp_seconds into the directory beacon-probe reads
-# (/var/lib/beacon-probe/textfile); the HeartbeatStale rule compares it with the max_age in the catalogue.
-# The name is lower-case letters, digits and dashes, as in catalog/heartbeats.yaml.
+# (/var/lib/beacon-probe/textfile), and the probe pushes it as a report to the push monitor <name>. It counts
+# when that monitor's machine is this probe location (docs/guide/heartbeats.md); the monitor is down when its
+# job misses more intervals than its retries. The name is lower-case letters, digits and dashes.
 # Example: restic backup … && beacon-heartbeat nas-backup
 set -eu
 name="${1:-}"
