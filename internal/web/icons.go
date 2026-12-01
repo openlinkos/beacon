@@ -9,16 +9,14 @@ import (
 	"strings"
 )
 
-// The icons the console draws, all from the design system's set (static/ol/icons.json, Lucide). Every
+// The icons the server's pages draw, all from the design system's set (static/ol/icons.json, Lucide). Every
 // page carries them as one hidden sprite of symbols, so that an icon is <use href="#i-name"> and nothing
 // is fetched for it; TestIcons checks that each exists in the set and is plain shapes.
 var iconNames = []string{
-	"activity", "ban", "bot", "check", "chevron-left", "chevron-right", "chevrons-up-down", "circle-alert",
-	"circle-check", "clock", "download", "file-cog", "history", "key-round", "layout-dashboard", "list-filter",
-	"log-in", "log-out", "menu", "message-square", "pencil", "power", "rotate-ccw", "scroll-text", "search",
-	"server", "settings", "shield-alert", "terminal", "timer", "triangle-alert", "x", "zap", "route",
-	"users", "user", "user-plus", "user-x", "user-check", "plus", "trash-2", "link", "plug", "shield-check", "globe",
-	"signal", "wrench", "calendar", "panel-left", "book-open",
+	"activity", "bot", "circle-alert", "circle-check", "clock", "download", "history", "layout-dashboard",
+	"list-filter", "log-in", "menu", "message-square", "pencil", "server", "shield-alert", "terminal",
+	"triangle-alert", "x", "zap", "users", "user", "link", "shield-check", "globe", "signal", "wrench",
+	"calendar", "panel-left", "book-open",
 }
 
 // iconShape is what a symbol may hold: the plain shapes Lucide draws with, and their geometry.
