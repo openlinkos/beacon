@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/openlinkos/beacon/internal/monitor"
 )
 
 const pageJSON = `{"title": {"en": "Example Status", "zh": "Example Status (zh)"}, "languages": ["en", "zh"],
@@ -86,5 +88,17 @@ func TestStatusPageItems(t *testing.T) {
 	}
 	if _, err := e.s.Get("pages", ""); !errors.Is(err, ErrBadInput) || !strings.Contains(err.Error(), "status_pages") {
 		t.Errorf("an unknown kind names the kinds: %v", err)
+	}
+}
+
+func putPageMonitors(t *testing.T, e *env, public, internal string) {
+	t.Helper()
+	for _, m := range []monitor.Monitor{
+		{ID: public, Type: monitor.TypeHTTP, Target: "https://" + public + ".example/", Labels: map[string]string{"page": "nodes"}},
+		{ID: internal, Type: monitor.TypeHTTP, Target: "https://" + internal + ".example/", Labels: map[string]string{"page": "nodes", "visibility": "internal"}},
+	} {
+		if _, _, err := e.s.SaveMonitor(ctx, api, m, "", 0); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

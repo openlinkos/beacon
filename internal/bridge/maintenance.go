@@ -56,11 +56,6 @@ type MaintenanceInput struct {
 // maxRecurring is how long a recurring or manual maintenance may run before it is planned again.
 const maxRecurring = 366 * 24 * time.Hour
 
-// PreviewMaintenance checks and normalises the details exactly as scheduling does. It changes nothing.
-func (b *Bridge) PreviewMaintenance(in MaintenanceInput) (MaintenanceInput, error) {
-	return prepareMaintenance(b.now(), in)
-}
-
 func prepareMaintenance(now time.Time, in MaintenanceInput) (MaintenanceInput, error) {
 	title, desc := cleanLine(strings.TrimSpace(in.Title)), clean(strings.TrimSpace(in.Description), maxLong, true)
 	start, end := in.StartsAt, in.EndsAt

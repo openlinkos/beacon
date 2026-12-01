@@ -158,8 +158,7 @@ func newEnvWithProbe(t *testing.T, lang i18n.Lang, board *probenow.Board) *env {
 	t.Cleanup(func() { _ = st.Close() })
 	e.st = st
 	// the store's clock held still with the rest of the env, but ticked a nanosecond a call: what it
-	// stamps must never collide, for the console tells a token replaced by another of the same name
-	// from the moment it was made (console.go: t.Created.Equal(cs.TokenCreated))
+	// stamps must never collide
 	tick := new(atomic.Uint64)
 	st.SetClock(func() time.Time { return e.now.Add(time.Duration(tick.Add(1))) })
 	e.signer, err = link.NewSigner(bytes.Repeat([]byte{1}, link.KeySize), time.Hour, func() time.Time { return e.now })

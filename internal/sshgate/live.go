@@ -165,29 +165,6 @@ func (g *Gate) Watch(ctx context.Context, p store.Principal, id string) (LiveHea
 	return h, c, nil
 }
 
-// LiveSessions lists the sessions open now that p may see, the newest first.
-func (g *Gate) LiveSessions(p store.Principal) []store.SessionRecord {
-	if g == nil {
-		return nil
-	}
-	access := g.d.Store.SessionAccess(p)
-	g.live.mu.Lock()
-	out := make([]store.SessionRecord, 0, len(g.live.by))
-	for _, ls := range g.live.by {
-		if access.Visible(ls.rec) {
-			r := ls.rec
-			r.BytesIn, r.BytesOut = ls.session.in.Load(), ls.session.out.Load()
-			if !access.Details() {
-				r.Command, r.Recording = "", ""
-			}
-			out = append(out, r)
-		}
-	}
-	g.live.mu.Unlock()
-	slices.SortFunc(out, func(a, b store.SessionRecord) int { return strings.Compare(b.ID, a.ID) })
-	return out
-}
-
 // Live reports whether the session is open now.
 func (g *Gate) Live(id string) bool { return g != nil && g.live.get(id) != nil }
 
@@ -242,4 +219,27 @@ func (g *Gate) Terminate(ctx context.Context, who Actor, id, reason string) erro
 		Detail: id + " (" + ls.rec.Agent + "): " + reason})
 	g.post(ctx, i18n.T(g.lang(), "%s ended %s's session on %s: %s", who.Name, ls.rec.Agent, ls.rec.Machine, reason))
 	return nil
+}
+
+// liveSessions lists the sessions open now that p may see, the newest first.
+func (g *Gate) liveSessions(p store.Principal) []store.SessionRecord {
+	if g == nil {
+		return nil
+	}
+	access := g.d.Store.SessionAccess(p)
+	g.live.mu.Lock()
+	out := make([]store.SessionRecord, 0, len(g.live.by))
+	for _, ls := range g.live.by {
+		if access.Visible(ls.rec) {
+			r := ls.rec
+			r.BytesIn, r.BytesOut = ls.session.in.Load(), ls.session.out.Load()
+			if !access.Details() {
+				r.Command, r.Recording = "", ""
+			}
+			out = append(out, r)
+		}
+	}
+	g.live.mu.Unlock()
+	slices.SortFunc(out, func(a, b store.SessionRecord) int { return strings.Compare(b.ID, a.ID) })
+	return out
 }

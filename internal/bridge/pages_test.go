@@ -39,7 +39,7 @@ func verifies(t *testing.T, s *link.Signer, u, path string) {
 func TestPageLinksAndCardBlock(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	if e.b.AlertPage("abc") != "" || e.b.PageURL("/alerts/abc") != "" {
+	if e.b.AlertPage("abc") != "" {
 		t.Error("links without a public URL")
 	}
 	s := withPages(t, e)

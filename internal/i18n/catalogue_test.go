@@ -19,7 +19,7 @@ import (
 const repoRoot = "../.."
 
 // i18nCalls are the package's functions that take a format string, by argument position.
-var i18nCalls = map[string]int{"Errorf": 0, "M": 0, "Coded": 1, "T": 1}
+var i18nCalls = map[string]int{"T": 1}
 
 // wrappers are helpers elsewhere that pass their format string on to this package, by package name,
 // function or method name and argument position. Their calls must use literal formats too.

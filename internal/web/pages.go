@@ -22,41 +22,31 @@ import (
 
 // labels are the texts of the alert's and the session's pages that take no arguments.
 type labels struct {
-	Alert, Session, Service, Services, Labels, Probes, Related, Changes, Agents, Notes, Sessions, Commands, Output, Timeline string
-	Recording, Replay, Download, Machine, Via, Started, Duration, Exit, Location, Instance, Module, Result, Reason           string
-	OK, Failing, Stale, Open, None, Runbook, Dashboard, NoProbes, RecordingError                                             string
-	Details, Status, Severity, Kind, Ended, ID, Time, What, Acknowledge, AckNote, Silence, SilenceWhy, AddNote, Note         string
-	SessionsOn, EndSilence, AckWithNote, TakeOverWithNote, ProbeResults                                                      string
-	Response, EscalationStops, ProbeNow, ProbeWait, NoResult, SignIn, TakeOver                                               string
-	AcknowledgementNote, FullAcknowledgementNote, LatestNote, AllNotes                                                       string
-	ShareLinks, RefreshStatus, Transcript, NoEnd                                                                             string
-	LatestCheck, ViewCheck                                                                                                   string
+	Service, Labels, Probes, Related, Changes, Agents, Notes, Sessions, Commands, Output, Timeline         string
+	Recording, Replay, Download, Machine, Via, Started, Duration, Exit, Location, Instance, Result, Reason string
+	OK, Failing, Stale, Open, None, Runbook, Dashboard, NoProbes, RecordingError                           string
+	Details, Kind, Ended, ID, Time, What                                                                   string
+	SessionsOn, ProbeResults                                                                               string
+	Response, NoResult, SignIn                                                                             string
+	AcknowledgementNote, FullAcknowledgementNote, LatestNote, AllNotes                                     string
+	Transcript, NoEnd                                                                                      string
 }
 
 func (s *Server) labels() labels {
 	return labels{
-		Alert: s.t("Alert"), Session: s.t("Session"), Service: s.t("Service"), Services: s.t("Services"), Labels: s.t("Labels"),
+		Service: s.t("Service"), Labels: s.t("Labels"),
 		Probes: s.t("Probes"), Related: s.t("Related alerts"), Changes: s.t("Changes"), Agents: s.t("Agents"), Notes: s.t("Notes"), Timeline: s.t("Timeline"),
 		Sessions: s.t("Sessions"), Commands: s.t("Commands"), Output: s.t("Output"), Recording: s.t("Recording"), Replay: s.t("Replay"),
 		Download: s.t("Download the recording"), Machine: s.t("Machine"), Via: s.t("Via"), Started: s.t("Started"),
-		Duration: s.t("Duration"), Exit: s.t("Exit status"), Location: s.t("Location"), Instance: s.t("Target"), Module: s.t("Module"),
-		Result: s.t("Result"), Reason: s.t("Reason"), OK: s.t("OK"), Failing: s.t("Failing"), Stale: s.t("Stale"), Open: s.t("Still open"),
+		Duration: s.t("Duration"), Exit: s.t("Exit status"), Location: s.t("Location"), Instance: s.t("Target"), Result: s.t("Result"), Reason: s.t("Reason"), OK: s.t("OK"), Failing: s.t("Failing"), Stale: s.t("Stale"), Open: s.t("Still open"),
 		None: s.t("None"), Runbook: s.t("Runbook"), Dashboard: s.t("Dashboard"), NoProbes: s.t("No probe results in the window"),
 		RecordingError: s.t("The recording could not be loaded"),
-		Details:        s.t("Details"), Status: s.t("Status"), Severity: s.t("Severity"), Kind: s.t("Kind"), Ended: s.t("Ended"),
-		ID: s.t("Id"), Time: s.t("Time"), What: s.t("What happened"), Acknowledge: s.t("Acknowledge"), AckNote: s.t("A note for the others (optional)"),
-		AckWithNote: s.t("Acknowledge with note"), TakeOverWithNote: s.t("Take over with note"),
-		Silence: s.t("Silence"), SilenceWhy: s.t("Why silence it"), AddNote: s.t("Add a note"), Note: s.t("Note"),
-		SessionsOn: s.t("Sessions on the alert's machines"), EndSilence: s.t("End the silence"),
-		Response: s.t("Alert response"), EscalationStops: s.t("Acknowledging pauses new escalations while the alert is acknowledged."),
-		ProbeNow: s.t("Probe again now"), ProbeWait: s.t("Allow up to 45 seconds for the results."), NoResult: s.t("No result"),
+		Details:        s.t("Details"), Kind: s.t("Kind"), Ended: s.t("Ended"),
+		ID: s.t("Id"), Time: s.t("Time"), What: s.t("What happened"), SessionsOn: s.t("Sessions on the alert's machines"), Response: s.t("Alert response"), NoResult: s.t("No result"),
 		ProbeResults: s.t("On-demand check results."),
-		SignIn:       s.t("Sign in"), TakeOver: s.t("Take over"),
-		AcknowledgementNote: s.t("Acknowledgement note"), FullAcknowledgementNote: s.t("Read full acknowledgement note"),
+		SignIn:       s.t("Sign in"), AcknowledgementNote: s.t("Acknowledgement note"), FullAcknowledgementNote: s.t("Read full acknowledgement note"),
 		LatestNote: s.t("Latest note"), AllNotes: s.t("All notes"),
-		ShareLinks: s.t("Manage share links"), RefreshStatus: s.t("Refresh status"),
 		Transcript: s.t("Command transcript"), NoEnd: s.t("No end recorded"),
-		LatestCheck: s.t("Latest on-demand check"), ViewCheck: s.t("View check results"),
 	}
 }
 
