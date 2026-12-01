@@ -4,6 +4,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- The vault import's preview names the kinds of items in the file (Login, Secure note…) instead of their API values.
 - A vault login's website match types are named in words (Base domain, Host, Starts with, Exactly, Regular expression, Never match) in both languages, instead of their API values.
 - Naming a vault folder or a directory in the terminal's file manager, and renaming either, asks in the console's own dialog, in its theme and language, instead of the browser's prompt.
 - An HTTP check that gets no answer reports status 0 (`probe_http_status_code`), as the Blackbox Exporter does, so an alert's evidence no longer shows "connection failed" beside the last answer's HTTP 200.
