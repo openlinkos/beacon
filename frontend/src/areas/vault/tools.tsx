@@ -9,8 +9,8 @@ import { href, Link, useLocation, workspacePath } from '../../lib/router'
 import { useMe } from '../../lib/session'
 import { EmptyState, Field, PageHeader, StatCard, copyText, toast } from '../../ui'
 import { PasswordOptionsForm } from './editor'
-import { defaultPasswordOptions, downloadText, generatePassword, may, strengthOf, usePassword } from './shared'
-import type { Collection, PasswordOptions } from './shared'
+import { defaultPasswordOptions, downloadText, generatePassword, may, strengthOf, typeOf, usePassword } from './shared'
+import type { Collection, ItemType, PasswordOptions } from './shared'
 
 // ---- generator
 
@@ -209,7 +209,7 @@ export function ImportPage() {
         <section className="panel panel-pad">
           <h2>{t('What the file holds')}</h2>
           <div className="stat-row">
-            {Object.entries(preview.by_type).map(([type, n]) => <StatCard key={type} label={type} value={String(n)} />)}
+            {Object.entries(preview.by_type).map(([type, n]) => <StatCard key={type} label={t(typeOf(type as ItemType).label)} value={String(n)} />)}
             <StatCard label={t('Cannot be imported')} value={String(preview.problems.length)} tone={preview.problems.length ? 'warning' : 'neutral'} />
           </div>
           {preview.folders.length > 0 && <p>{t('Folders: {names}', { names: preview.folders.join(', ') })}</p>}
