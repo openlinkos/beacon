@@ -16,7 +16,7 @@ Beacon's browser extension fills your logins into web pages, as Bitwarden's does
 
 ### Install {#browser-install}
 
-Build it from the repository, or take `beacon-extension-chrome.zip` or `beacon-extension-firefox.zip` from a release:
+Build it from a checkout of the repository, with Node.js and pnpm as for the console (the build uses the console's own toolchain and adds no dependency):
 
 ```sh
 sh scripts/build-extension.sh   # contrib/browser-extension/dist/chrome, dist/firefox and the two zips

@@ -1,0 +1,41 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title data-i18n="optionsTitle">Beacon extension</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="options">
+  <main class="page">
+    <header class="page-head" id="brand">
+      <div>
+        <h1 data-i18n="optionsTitle">Beacon extension</h1>
+        <p class="muted" data-i18n="optionsIntro"></p>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2 data-i18n="sectionConnection">Connection</h2>
+      <div id="connection-body"></div>
+    </section>
+
+    <section class="card">
+      <h2 data-i18n="sectionFilling">Filling</h2>
+      <label class="toggle">
+        <input type="checkbox" id="inline">
+        <span class="switch" aria-hidden="true"></span>
+        <span data-i18n="inlineIcon"></span>
+      </label>
+      <p class="muted help" data-i18n="inlineIconHelp"></p>
+      <h3 data-i18n="shortcuts">Keyboard shortcuts</h3>
+      <dl class="shortcuts" id="shortcuts"></dl>
+      <p class="muted help" data-i18n="shortcutsHelp"></p>
+      <p class="note" data-i18n="securityNote"></p>
+    </section>
+  </main>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <script src="options.js"></script>
+</body>
+</html>
