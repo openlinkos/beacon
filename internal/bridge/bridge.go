@@ -1214,11 +1214,6 @@ func (b *Bridge) Ack(ctx context.Context, id string, who Actor, note string) (Gr
 	return b.acknowledge(ctx, id, who, note, nil)
 }
 
-// AckIfUnchanged acknowledges a firing group only if the console form still shows its current owner.
-func (b *Bridge) AckIfUnchanged(ctx context.Context, id string, who Actor, note, expected string) (GroupView, error) {
-	return b.acknowledge(ctx, id, who, note, &expected)
-}
-
 func (b *Bridge) acknowledge(ctx context.Context, id string, who Actor, note string, expected *string) (GroupView, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -1260,11 +1255,6 @@ func noteSuffix(b *Bridge, note string) string {
 // Silence silences a firing group for d (at most 24 hours) with a comment.
 func (b *Bridge) Silence(ctx context.Context, id string, d time.Duration, who Actor, comment string) (GroupView, error) {
 	return b.silenceAlert(ctx, id, d, who, comment, nil)
-}
-
-// SilenceIncident silences a group only if the console form still names its current episode.
-func (b *Bridge) SilenceIncident(ctx context.Context, id, episode string, d time.Duration, who Actor, comment string) (GroupView, error) {
-	return b.silenceAlert(ctx, id, d, who, comment, &episode)
 }
 
 func (b *Bridge) silenceAlert(ctx context.Context, id string, d time.Duration, who Actor, comment string, episode *string) (GroupView, error) {

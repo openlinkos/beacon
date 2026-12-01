@@ -276,14 +276,21 @@ func TestSignInSetsUpTwoFactorWhenRequired(t *testing.T) {
 	}
 
 	// a recent sign-in: a fresh session is recent, and a confirmation renews it
-	req := httptest.NewRequest("GET", "/x", nil)
-	req.Header.Set("Cookie", ConsoleCookie+"="+bob.cookie)
-	if rec := httptest.NewRecorder(); !srv.RequireRecentSignIn(rec, req) {
+	session := func() store.Principal {
+		t.Helper()
+		cs, err := e.Store.ConsoleSessionByID(bob.cookie)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, _ := e.Store.AccountPrincipal(cs.User)
+		return p.InConsoleSession(bob.cookie)
+	}
+	if !srv.Auth.Recent(session(), 0) {
 		t.Fatal("a fresh sign-in is not recent")
 	}
 	pol.RecentSignIn = time.Nanosecond
-	if rec := httptest.NewRecorder(); srv.RequireRecentSignIn(rec, req) || rec.Code != 403 || !strings.Contains(rec.Body.String(), "auth.recent_sign_in") {
-		t.Fatalf("an old sign-in: %d %s", rec.Code, rec.Body)
+	if srv.Auth.Recent(session(), 0) {
+		t.Fatal("an old sign-in is recent")
 	}
 	if code, out := bob.do("POST", "/api/v1/sign-in/confirm", `{"password": "correct horse battery", "code": "000000"}`); code != 401 || out["code"] != "auth.bad_code" {
 		t.Fatalf("confirming with a wrong code: %d %v", code, out)
@@ -292,13 +299,8 @@ func TestSignInSetsUpTwoFactorWhenRequired(t *testing.T) {
 	if code, out := bob.do("POST", "/api/v1/sign-in/confirm", `{"password": "correct horse battery", "code": "`+codeFor(t, secret, nowStep()+1)+`"}`); code != 200 || out["until"] == nil {
 		t.Fatalf("confirming: %d %v", code, out)
 	}
-	if rec := httptest.NewRecorder(); !srv.RequireRecentSignIn(rec, req) {
+	if !srv.Auth.Recent(session(), 0) {
 		t.Fatal("confirmed, not recent")
-	}
-	plain := httptest.NewRequest("GET", "/x", nil)
-	plain.Header.Set("Authorization", "Bearer lbt_x")
-	if rec := httptest.NewRecorder(); srv.RequireRecentSignIn(rec, plain) {
-		t.Fatal("a bearer credential counts as a recent sign-in")
 	}
 
 	// changing the password ends the other sessions and keeps this one

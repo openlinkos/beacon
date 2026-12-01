@@ -330,7 +330,7 @@ func (s *Store) updateAgent(name string, change func(*Agent) error, record Recor
 	return out, err
 }
 
-// DeleteAgent forgets an agent with every credential it has: its tokens (and their console sign-ins),
+// DeleteAgent forgets an agent with every credential it has: its tokens,
 // its OAuth grants and their access tokens. What it did stays on record.
 func (s *Store) DeleteAgent(name string) error {
 	s.tokenMu.Lock()
@@ -377,13 +377,7 @@ func (s *Store) DeleteAgent(name string) error {
 		s.noteRetired(until, hashes...)
 	}
 	s.tokenMu.Unlock()
-	if err != nil {
-		return err
-	}
-	for _, n := range names {
-		s.DeleteConsoleSessions(n)
-	}
-	return nil
+	return err
 }
 
 // CreateAgentToken gives the agent a new static token for ttl and returns its secret, which is not

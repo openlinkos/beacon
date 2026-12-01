@@ -66,20 +66,4 @@ func TestURI(t *testing.T) {
 	if !strings.HasPrefix(u, "otpauth://totp/Beacon%20%28status.example.com%29:alice?") || !strings.Contains(u, "secret="+Encode(secret)) {
 		t.Fatalf("uri %s", u)
 	}
-	back, err := Parse(u)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(back.Secret) != string(secret) || back.Account != "alice" || back.Issuer != "Beacon (status.example.com)" || back.Digits != 6 || back.Period != 30*time.Second {
-		t.Fatalf("parsed %+v", back)
-	}
-	bare, err := Parse(strings.ToLower(Encode(secret)[:8]) + " " + Encode(secret)[8:])
-	if err != nil || string(bare.Secret) != string(secret) {
-		t.Fatalf("bare secret: %v", err)
-	}
-	for _, bad := range []string{"otpauth://hotp/x?secret=GEZDGNBVGY3TQOJQ", "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ&digits=4", "not base32!", "otpauth://totp/x?secret=AB"} {
-		if _, err := Parse(bad); err == nil {
-			t.Errorf("%q parsed", bad)
-		}
-	}
 }

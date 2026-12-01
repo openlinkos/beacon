@@ -71,10 +71,6 @@ func (s statusLabels) strip(days int, avail string, down, degraded, maint int) s
 		days, avail, down, degraded, maint)
 }
 
-func (s statusLabels) HistoryIn(tz string) string {
-	return i18n.T(s.l, "The last 90 days, a day each; days begin at midnight in %s.", tz)
-}
-
 func (s statusLabels) DailyHistoryFor(title string) string {
 	return i18n.T(s.l, "Daily history for %s", title)
 }

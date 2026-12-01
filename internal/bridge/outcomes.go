@@ -30,15 +30,6 @@ func (b *Bridge) IncidentOutcomesFor(p store.Principal, query OutcomeQuery) (Out
 	return page, err
 }
 
-// IncidentOutcomeFor returns one outcome and the related sessions within the machine selection.
-func (b *Bridge) IncidentOutcomeFor(p store.Principal, id string) (OutcomeResult, error) {
-	result, err := b.IncidentOutcome(id)
-	if err == nil && p.MachinesLimited() {
-		b.filterOutcomeSessions(b.d.Store.SessionAccess(p), &result.Outcome)
-	}
-	return result, err
-}
-
 func (b *Bridge) filterOutcomeSessions(access store.SessionAccess, outcome *store.IncidentOutcome) {
 	outcome.Sessions = slices.DeleteFunc(outcome.Sessions, func(id string) bool {
 		r, ok := b.d.Store.Session(id)

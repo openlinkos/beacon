@@ -113,19 +113,6 @@ func (s *Server) withSession(h func(w http.ResponseWriter, r *http.Request, c Se
 	})
 }
 
-// RequireRecentSignIn reports whether the request comes from a person who signed in, or entered their
-// password again (POST /api/v1/sign-in/confirm), within the policy's recent sign-in window; otherwise it
-// answers 403 auth.recent_sign_in and reports false. Sensitive actions (revealing a secret, exporting)
-// call it. A bearer credential is never recent: only a person types a password.
-func (s *Server) RequireRecentSignIn(w http.ResponseWriter, r *http.Request) bool {
-	c, ok := s.ConsoleSessionOf(r)
-	if ok && s.Auth.Recent(c.Principal.InConsoleSession(c.ID), 0) {
-		return true
-	}
-	writeError(w, http.StatusForbidden, "auth.recent_sign_in", "enter your password again to do this (POST /api/v1/sign-in/confirm)")
-	return false
-}
-
 // Recent reports whether p, a person in a console session (store.Principal.InConsoleSession), signed in
 // or entered their password again within the security settings' recent sign-in window, or within, when
 // that is shorter. The vault takes it as its vault.Reauth.

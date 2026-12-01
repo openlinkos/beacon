@@ -243,20 +243,6 @@ func (s *Store) ConfigVersion() (int64, error) {
 	return version, err
 }
 
-// MachineAtConfigVersion reads the current enrolment and configuration version in one snapshot.
-func (s *Store) MachineAtConfigVersion(name string, version int64) (Machine, bool) {
-	var m Machine
-	err := s.db.View(func(tx kv.Tx) error {
-		if int64(tx.Sequence(bucketConfigChanges)) != version {
-			return ErrConflict
-		}
-		var err error
-		m, err = machineIn(tx, name)
-		return err
-	})
-	return m, err == nil
-}
-
 // ConfigChanges returns up to limit changes older than version before (0: from the newest) for which
 // keep returns true (nil keeps all), the newest first.
 func (s *Store) ConfigChanges(before int64, limit int, keep func(ConfigChange) bool) []ConfigChange {

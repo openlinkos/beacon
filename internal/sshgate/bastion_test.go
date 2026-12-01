@@ -310,7 +310,7 @@ func TestTerminateAndWatch(t *testing.T) {
 	var live []store.SessionRecord
 	deadline := time.Now().Add(testWait)
 	for len(live) == 0 && time.Now().Before(deadline) {
-		live = e.g.LiveSessions(alice)
+		live = e.g.liveSessions(alice)
 		time.Sleep(20 * time.Millisecond)
 	}
 	if len(live) != 1 || live[0].Machine != "box" {
