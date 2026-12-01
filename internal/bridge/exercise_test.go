@@ -57,8 +57,13 @@ func TestExerciseOriginRequiresTheRawFirstQuorum(t *testing.T) {
 		{name: "receipt after Beacon's judgement", judgedAfter: 10 * time.Millisecond, alter: func(_ *vm.Series, o *exercise.Observation, at time.Time) {
 			o.Recorded = at.Add(20 * time.Millisecond)
 		}},
-		{name: "an ordinary failure after the success", alter: func(s *vm.Series, _ *exercise.Observation, at time.Time) {
-			s.Points = append([]vm.Point{{T: at.Add(-170 * time.Second), V: 1}, {T: at.Add(-120 * time.Second), V: 0}}, s.Points...)
+		{name: "an ordinary failure after a receipted one", alter: func(s *vm.Series, _ *exercise.Observation, at time.Time) {
+			s.Points = append([]vm.Point{{T: at.Add(-170 * time.Second), V: 1}}, append(s.Points, vm.Point{T: at.Add(-10 * time.Second), V: 0})...)
+		}},
+		// The drill was armed 120s before the deciding check; a probe that had not fetched the drill's
+		// challenge yet failed it once without a receipt.
+		{name: "a failure before the probe had the challenge", proved: true, alter: func(s *vm.Series, _ *exercise.Observation, at time.Time) {
+			s.Points = append([]vm.Point{{T: at.Add(-170 * time.Second), V: 1}, {T: at.Add(-100 * time.Second), V: 0}}, s.Points...)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

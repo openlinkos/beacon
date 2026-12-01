@@ -20,6 +20,10 @@ import (
 // annotation; each location is judged by its failures since its last success in this window.
 const exerciseRuleWindow = 3 * time.Minute
 
+// exerciseSettle is how long after the drill is armed a probe may still check it without the drill's
+// challenge: it fetches its settings, and with them the challenge, once a cycle.
+const exerciseSettle = 2 * time.Minute
+
 type exerciseQueries interface {
 	QuerySamplesAt(context.Context, string, time.Time) ([]vm.Series, error)
 }
@@ -190,10 +194,21 @@ func exerciseQuorum(run exercise.Run, observations []exercise.Observation, sampl
 		if len(streak) == 0 {
 			continue
 		}
+		// Every failure needs its receipt, except at the streak's start a few made after the drill was
+		// armed but before the probe fetched the drill's challenge with its settings.
+		settled := run.Armed.Add(exerciseSettle).UnixMilli()
+		receipted := false
 		for _, point := range streak {
-			if !verified[point] {
+			switch {
+			case verified[point]:
+				receipted = true
+			case !receipted && point.sampled >= run.Armed.UnixMilli() && point.sampled < settled:
+			default:
 				return fmt.Sprintf("a failure at %s from %s has no receipt (%d receipts for %d failures)", time.UnixMilli(point.sampled).UTC().Format(time.RFC3339Nano), point.location, len(verified), len(streak))
 			}
+		}
+		if !receipted {
+			return "no failure from " + streak[0].location + " has a receipt"
 		}
 		failing++
 	}
