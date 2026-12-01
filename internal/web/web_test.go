@@ -514,6 +514,8 @@ func TestAccess(t *testing.T) {
 		{"session with machines:ssh", session, e.token("ssh", "machines:ssh"), 200},
 		{"recording with sessions:read", link.RecordingPath(sessionID), e.token("rec", "sessions:read"), 200},
 		{"static needs nothing", "/static/beacon.css", "", 200},
+		{"the icon browsers ask for", "/favicon.ico", "", 200},
+		{"the icon pages name", "/static/favicon.svg", "", 200},
 		{"nothing else under static", "/static/NOTICE", "", 404},
 	}
 	for _, c := range cases {
