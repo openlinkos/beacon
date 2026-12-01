@@ -209,7 +209,7 @@ func vaultVerify(w http.ResponseWriter, r *http.Request, p store.Principal, v *v
 func vaultListItems(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
 	q := r.URL.Query()
 	f := vault.Filter{Type: q.Get("type"), Folder: q.Get("folder"), Collection: q.Get("collection"), Search: q.Get("search"),
-		Favourite: q.Get("favourite") == "true", Trash: q.Get("trash") == "true"}
+		Favourite: q.Get("favourite") == "true", Trash: q.Get("trash") == "true", URI: q.Get("uri")}
 	items, err := v.List(p, f)
 	vaultAnswer(w, http.StatusOK, map[string]any{"items": items}, err)
 }
@@ -256,8 +256,16 @@ func vaultRevealItem(w http.ResponseWriter, r *http.Request, p store.Principal, 
 	if !readOptional(w, r, &in) {
 		return
 	}
-	it, err := v.Reveal(r.Context(), p, "api", r.PathValue("id"), in)
+	it, err := v.Reveal(r.Context(), p, vaultVia(r), r.PathValue("id"), in)
 	vaultAnswer(w, http.StatusOK, it, err)
+}
+
+// vaultVia is how the vault's audit records name the way a request came: a browser extension, or the API.
+func vaultVia(r *http.Request) string {
+	if fromDevice(r) {
+		return "extension"
+	}
+	return "api"
 }
 
 func vaultItemTOTP(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {

@@ -212,6 +212,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Moved to the trash":    "已移入回收站",
 	"Restored":              "已恢复",
 	"Revealed":              "查看了密钥",
+	"Filled":                "填写了",
 	"Read by an agent":      "被 Agent 读取",
 	"Used":                  "被使用",
 	"TOTP code shown":       "查看了 TOTP 验证码",

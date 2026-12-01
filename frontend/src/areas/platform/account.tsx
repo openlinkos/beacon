@@ -9,9 +9,10 @@ import { useI18n } from '../../lib/i18n'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, Field, Modal, Mono, PageHeader, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
+import { BrowserExtensionsSection } from './extension'
 import { TwoFactorSection } from './twofactor'
 
-export type SessionRow = { id: string; current: boolean; address?: string; user_agent?: string; method?: string; created: string; last_seen?: string; expires: string }
+export type SessionRow = { id: string; kind?: string; name?: string; current: boolean; address?: string; user_agent?: string; method?: string; created: string; last_seen?: string; expires: string }
 type Key = { key: string; fingerprint: string; comment?: string; added?: string }
 
 // device says a user agent in a few words: the browser and the system.
@@ -28,7 +29,7 @@ export function roleName(t: (s: string) => string, role?: string): string {
 
 export function useMethodName(): (m?: string) => string {
   const { t } = useI18n()
-  return m => ({ password: t('Password'), totp: t('Authenticator code'), recovery_code: t('Recovery code'), token: t('Token'), public_key: t('SSH key') } as Record<string, string>)[m ?? ''] ?? (m || '')
+  return m => ({ password: t('Password'), totp: t('Authenticator code'), recovery_code: t('Recovery code'), token: t('Token'), public_key: t('SSH key'), approval: t('Approved in the console') } as Record<string, string>)[m ?? ''] ?? (m || '')
 }
 
 export function SessionsTable({ rows, loading, onEnd, label }: { rows?: SessionRow[]; loading?: boolean; onEnd?: (s: SessionRow) => void; label: string }) {
@@ -36,8 +37,14 @@ export function SessionsTable({ rows, loading, onEnd, label }: { rows?: SessionR
   const methodName = useMethodName()
   const columns: Column<SessionRow>[] = [
     {
-      key: 'device', header: t('Device'), primary: true, value: s => device(s.user_agent),
-      render: s => <span className="session-device"><strong>{device(s.user_agent)}</strong>{s.current && <span className="state-pill" data-tone="success">{t('This session')}</span>}</span>,
+      key: 'device', header: t('Device'), primary: true, value: s => s.kind === 'extension' ? s.name ?? '' : device(s.user_agent),
+      render: s => (
+        <span className="session-device">
+          <strong>{s.kind === 'extension' ? s.name : device(s.user_agent)}</strong>
+          {s.kind === 'extension' && <span className="state-pill" data-tone="info">{t('Browser extension')}</span>}
+          {s.current && <span className="state-pill" data-tone="success">{t('This session')}</span>}
+        </span>
+      ),
     },
     { key: 'address', header: t('Address'), render: s => s.address ? <Mono>{s.address}</Mono> : '—' },
     { key: 'method', header: t('Signed in with'), value: s => methodName(s.method), phone: false },
@@ -74,6 +81,7 @@ export function AccountPage() {
   const [pwError, setPwError] = useState('')
   const [keyForm, setKeyForm] = useState<{ key: string; comment: string } | null>(null)
   const [keyError, setKeyError] = useState('')
+  const [devicesChanged, setDevicesChanged] = useState(0)
 
   useEffect(() => { if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView() }, [])
 
@@ -115,12 +123,13 @@ export function AccountPage() {
 
   function endSession(s: SessionRow) {
     confirm({
-      title: t('Sign out of {device}?', { device: device(s.user_agent) }),
+      title: t('Sign out of {device}?', { device: s.kind === 'extension' ? s.name ?? '' : device(s.user_agent) }),
       consequence: t('That browser has to sign in again.'),
       confirmLabel: t('Sign out'),
       run: async () => {
         await api.del('/me/sessions/' + encodeURIComponent(s.id))
         await sessions.reload()
+        if (s.kind === 'extension') setDevicesChanged(n => n + 1)
       },
     })
   }
@@ -212,6 +221,8 @@ export function AccountPage() {
         </div>
         <SessionsTable label={t('Sessions')} rows={sessions.data?.sessions} loading={sessions.loading} onEnd={endSession} />
       </section>
+
+      <BrowserExtensionsSection changed={devicesChanged} onChange={() => void sessions.reload()} />
 
       <section className="page-section" id="ssh-keys">
         <div className="section-heading">

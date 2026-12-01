@@ -158,7 +158,7 @@ export function SignInsPage() {
   const methodName = useMethodName()
   const resultName = useResultName()
   const [open, setOpen] = useState<SignIn | null>(null)
-  const kinds: Record<string, string> = { console: t('Console'), oauth: t('MCP client'), ssh: t('SSH') }
+  const kinds: Record<string, string> = { console: t('Console'), oauth: t('MCP client'), ssh: t('SSH'), extension: t('Browser extension') }
   const columns: Column<SignIn>[] = [
     { key: 'time', header: t('Time'), width: '170px', render: s => <time className="nowrap" dateTime={s.time} title={s.time}>{format.dateTime(s.time)}</time> },
     { key: 'username', header: t('Username'), primary: true, render: s => <span>{s.username}{s.agent ? ' / ' + s.agent : ''}</span> },

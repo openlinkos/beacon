@@ -12,6 +12,7 @@ const (
 	proofToken proofKind = iota + 1
 	proofAccess
 	proofConsole
+	proofDevice // a browser extension's device credential (devices.go)
 )
 
 // credentialProof carries the credential that was presented, by its hash, without ever being
@@ -29,17 +30,16 @@ func (p Principal) InConsoleSession(id string) Principal {
 	return p
 }
 
-// TeamPrincipal revalidates an owner using an account session, or an agent using the exact OAuth
-// access token or standalone agent token that authenticated the request. It reads identity and
-// policy from the same database transaction that will record the operation.
+// TeamPrincipal revalidates a person using an account session or their browser extension's device
+// credential, or an agent using the exact OAuth access token or standalone agent token that
+// authenticated the request. It reads identity and policy from the same database transaction that will
+// record the operation.
 func (s *Store) TeamPrincipal(tx kv.Tx, p Principal) (Principal, Agent, bool) {
 	var current Principal
 	now := s.now()
 	switch p.proof.kind {
-	case proofConsole:
-		var cs ConsoleSession
-		if p.User != "" && p.Agent == "" && decodeKey(tx, bucketConsole, []byte(p.proof.hash), &cs) &&
-			cs.User == p.User && now.Before(cs.Expires) {
+	case proofConsole, proofDevice:
+		if _, live := sessionIn(tx, p, now); live {
 			if account, found := getAccount(tx, p.User); found && !account.Disabled {
 				return personPrincipal(tx, account, now), Agent{}, true
 			}
@@ -86,20 +86,20 @@ func (s *Store) TeamAgent(tx kv.Tx, name string) (Principal, Agent, bool) {
 	return p, a, ok
 }
 
-// ConsoleProof is the hash of the console session a person came with (InConsoleSession), or "": the
-// vault keys a person's recent re-authentication by it.
-func (p Principal) ConsoleProof() string {
-	if p.proof.kind == proofConsole && p.Person() {
+// SessionProof is the hash of the console session (InConsoleSession) or the device credential
+// (AuthenticateDevice) a person came with, or "": the vault keys a person's recent re-authentication by it.
+func (p Principal) SessionProof() string {
+	if (p.proof.kind == proofConsole || p.proof.kind == proofDevice) && p.Person() {
 		return p.proof.hash
 	}
 	return ""
 }
 
-// SignedInAt is when the console session p came with began; zero when p has none or it has ended.
+// SignedInAt is when the console session or the device credential p came with began; zero when p has
+// none or it has ended.
 func (s *Store) SignedInAt(tx kv.Tx, p Principal) time.Time {
-	var cs ConsoleSession
-	if p.proof.kind != proofConsole || !decodeKey(tx, bucketConsole, []byte(p.proof.hash), &cs) ||
-		cs.User != p.User || !s.now().Before(cs.Expires) {
+	cs, ok := sessionIn(tx, p, s.now())
+	if !ok {
 		return time.Time{}
 	}
 	return cs.Created

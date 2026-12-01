@@ -353,6 +353,21 @@ func (a *Auth) Check(r *http.Request, secret string) (store.Principal, time.Dura
 	return p, 0, nil
 }
 
+// CheckDevice checks a browser extension's device credential, counting failures like Check: it
+// resolves only to the person it was issued to (store.AuthenticateDevice). Check never takes one.
+func (a *Auth) CheckDevice(r *http.Request, secret string) (store.Principal, time.Duration, error) {
+	var p store.Principal
+	wait, err := a.Attempt(r, secret, func() (bool, bool) {
+		var ok bool
+		p, _, ok = a.Store.AuthenticateDevice(secret)
+		return ok, !ok && a.Store.Issued(secret)
+	})
+	if err != nil {
+		return store.Principal{}, wait, err
+	}
+	return p, 0, nil
+}
+
 // Authenticate is Check without the reason for a refusal.
 func (a *Auth) Authenticate(r *http.Request, secret string) (store.Principal, bool) {
 	p, _, err := a.Check(r, secret)

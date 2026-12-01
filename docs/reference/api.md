@@ -18,6 +18,7 @@ Every route but `GET /api/v1/openapi.yaml`, `GET /api/v1/i18n` and [signing in](
 | An MCP client a person signed in, such as Claude Code | An OAuth access token, `lba_…`, valid for an hour; the client refreshes it | Signing in through the browser ([Claude Code](../integrations/claude-code.md)) |
 | A machine or a service (probes, hosts, heartbeats, change senders, metrics readers), or an expert | A token with scopes by name, `lbt_…` | `beacon enroll`, or `beacon token create NAME -scopes … -expires …` on the centre |
 | A person, in the console | The console's session cookie, with its CSRF secret in `X-CSRF-Token` on every change | [Signing in](#signing-in) with the account's password, and a code when two-factor sign-in is on |
+| A person's browser extension | A device credential, `lbd_…`, that reaches only the vault's logins | [Connecting the extension](#browser-extensions), approved in the console |
 
 For a script that works alerts:
 
@@ -318,10 +319,23 @@ With two-factor sign-in on the account, the first step answers `{"status": "two_
 | `POST /api/v1/me/two-factor/confirm` | the session | The new authenticator's first `code`: two-factor sign-in is on, and the answer holds ten recovery codes, shown once |
 | `POST /api/v1/me/two-factor/recovery-codes` | the session | New recovery codes, with the `password` and a `code`; the old ones stop working |
 | `DELETE /api/v1/me/two-factor` | the session | Turn it off, with the `password` and a `code`; not while the owner requires it (`two_factor.required`) |
-| `GET /api/v1/me/sessions` | the session | Your sessions: device (`user_agent`), `address`, how it signed in, when, when last used, and which is this one |
+| `GET /api/v1/me/sessions` | the session | Your sessions: device (`user_agent`), `address`, how it signed in, when, when last used, and which is this one; `kind` `extension` for a browser extension, with its `name` |
 | `DELETE /api/v1/me/sessions/{id}` | the session | End one of your sessions |
 | `DELETE /api/v1/me/sessions` | the session | Sign out everywhere else |
-| `GET /api/v1/sign-ins` | an owner, `accounts:write`, or a person for their own | The sign-in log, newest first: `username`, `kind` (`console`, `oauth`, `ssh`), `result` (`success`, `wrong_password`, `wrong_code`, `locked`, `disabled`, `refused`), `from`, `to`, `limit`, `offset`. Each attempt has its time, method, address and user agent. Agents read none |
+| `GET /api/v1/sign-ins` | an owner, `accounts:write`, or a person for their own | The sign-in log, newest first: `username`, `kind` (`console`, `oauth`, `ssh`, `extension`), `result` (`success`, `wrong_password`, `wrong_code`, `locked`, `disabled`, `refused`), `from`, `to`, `limit`, `offset`. Each attempt has its time, method, address and user agent. Agents read none |
+
+### Browser extensions {#browser-extensions}
+
+A person's [browser extension](../guide/vault.md#browser) fills logins with a device credential of its own, `lbd_…`, sent as `Authorization: Bearer`. Connecting is OAuth's authorization code flow with PKCE: the extension opens `/workspace/connect-extension?challenge=…&state=…&name=…` in a tab, the person approves there, and the console hands a one-time code, valid two minutes, to that tab's fragment (`/workspace/connect-extension/done#code=…&state=…`), which the extension exchanges with its code verifier. The credential acts for the person, reaches only `GET /api/v1/vault`, `POST /api/v1/vault/verify`, `GET /api/v1/vault/items` (logins only), `POST /api/v1/vault/items/{id}/reveal` (a login's `password` or `totp`, to `copy` or `fill`) and `/api/v1/devices/current`, and answers `auth.device_scope` anywhere else. It lasts 30 days from its last use, is listed with the person's sessions, and ends with them: a new password, a reset, signing out everywhere, or a disabled account. Reveals keep the vault's rules (a recent sign-in, the password for a reprompt item) and are audited with `via` `extension`.
+
+| Route | Who | What |
+| --- | --- | --- |
+| `POST /api/v1/devices/authorise` | the session, with a recent sign-in | Approve an extension: its PKCE `challenge` (S256) and `name`. Answers the one-time `code` and when it `expires` (`auth.recent_sign_in`) |
+| `POST /api/v1/devices/token` | anyone | Exchange the `code` and the `code_verifier` for the credential: `token`, `expires`, the `device` and the `user`, shown once. A wrong, used or expired code is `device.code_invalid` and counts as a failed attempt; a code used twice revokes what it bought |
+| `GET /api/v1/devices` | the session | Your connected extensions: `id`, `name`, `address`, `user_agent`, `created`, `last_seen`, `expires` |
+| `DELETE /api/v1/devices/{id}` | the session | Disconnect one (`device.not_found`) |
+| `GET /api/v1/devices/current` | the device credential | The extension's own `device` and its `user` |
+| `DELETE /api/v1/devices/current` | the device credential | The extension disconnects itself |
 
 ## People and SSH keys
 
@@ -375,14 +389,14 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | --- | --- | --- |
 | `GET /api/v1/vault` | person or agent | Whether a recent sign-in is in force (`verified_until`), the window, the import formats and whether the exposed-password check is on |
 | `POST /api/v1/vault/verify` | person | Take the password again (`password`); reveals, TOTP codes and grants need a sign-in or this within 15 minutes |
-| `GET /api/v1/vault/items` | person or agent | Items without their content, by name; `?type=`, `?folder=` (or `none`), `?collection=` (or `personal`), `?favourite=true`, `?trash=true`, `?search=`. An agent sees only its granted items, never the trash |
+| `GET /api/v1/vault/items` | person or agent | Items without their content, by name; `?type=`, `?folder=` (or `none`), `?collection=` (or `personal`), `?favourite=true`, `?trash=true`, `?search=`, and `?uri=` a web page's address: only logins with an address that [matches it](../guide/vault.md#matching). An agent sees only its granted items, never the trash; a browser extension only logins |
 | `POST /api/v1/vault/items` | person | Add an item (`type`, `name`, `notes`, `fields`, `login`, `card`, `identity`, `ssh_key`, `api`, `reprompt`, `collection_ids`, `folder_id`, `favourite`, `generate_key`) to their own vault or collections they may edit |
 | `GET /api/v1/vault/items/{id}` | person or agent | One item with its content, without secrets |
 | `PATCH /api/v1/vault/items/{id}` | person with `edit` | Change an item at its `revision`; what is left out stays. Folder and favourite need only that the person sees it |
 | `DELETE /api/v1/vault/items/{id}` | person with `edit` | Move it to the trash |
 | `POST /api/v1/vault/items/{id}/restore` | person with `edit` | Bring it back from the trash |
 | `POST /api/v1/vault/items/{id}/purge` | person with `manage` | Delete a trashed item for good |
-| `POST /api/v1/vault/items/{id}/reveal` | person with `view`, or agent with `read` | The item whole, with its password history and current TOTP code. A person gives `field` and `purpose` (`view` or `copy`), and `password` for a reprompt item; an agent gives its `reason` |
+| `POST /api/v1/vault/items/{id}/reveal` | person with `view`, or agent with `read` | The item whole, with its password history and current TOTP code. A person gives `field` and `purpose` (`view`, `copy` or `fill`), and `password` for a reprompt item; an agent gives its `reason`. A browser extension gets only the login's username, addresses and the one secret its `field` names (`password`, or `totp` for the current code) |
 | `POST /api/v1/vault/items/{id}/totp` | person with `view` | The current code, its period and the seconds left |
 | `GET /api/v1/vault/items/{id}/history` | person | What was done with the item, newest first |
 | `POST /api/v1/vault/items/{id}/use` | person, or agent with `use` or `read` | Send an API credential's request with its secret (`path`, `query`, `body`, `content_type`); returns `status`, `content_type` and the answer's text with the secret taken out |
@@ -526,6 +540,9 @@ Each sends with a token of its own:
 | `auth.csrf` | 403 | A write with the console's session lacks its CSRF secret in `X-CSRF-Token`, or sends another; reload the console |
 | `auth.failed` | 500 | Signing in failed on Beacon's side; try again |
 | `auth.recent_sign_in` | 403 | A sensitive action needs the password again: `POST /api/v1/sign-in/confirm` |
+| `auth.device_scope` | 403 | A browser extension's device credential reaches only the vault's logins; other clients use a token |
+| `device.code_invalid` | 400 | Connecting a browser extension: the code is unknown, used or expired, or the code verifier does not match; connect again |
+| `device.not_found` | 404 | No such browser extension of yours, or the request did not come with one's credential |
 | `two_factor.unavailable` | 503 | Beacon cannot seal authenticator secrets now |
 | `two_factor.not_pending` | 409 | There is no new authenticator to confirm, or it waited more than 30 minutes; set it up again |
 | `two_factor.off` | 409 | The account has no two-factor sign-in |

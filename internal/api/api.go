@@ -47,6 +47,8 @@ type Server struct {
 	Monitors        *monitors.Service // the monitors (monitors.go); nil: none
 	Channels        *channels.Service // the notification channels (channels.go); nil: none
 	Console         Console           // the console's signed-in sessions (session.go); nil: bearer credentials only
+
+	deviceCodes deviceCodes // browser extensions' approvals waiting for their exchange (devices.go)
 }
 
 // Register adds the API's routes to mux.
@@ -76,6 +78,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerToken(mux)
 	s.registerMe(mux)
 	s.registerAccount(mux)
+	s.registerDevices(mux)
 	s.registerLinks(mux)
 	s.registerGroups(mux)
 	s.registerPeople(mux)
@@ -150,7 +153,11 @@ func (s *Server) withPrincipal(scope string, h func(w http.ResponseWriter, r *ht
 			writeError(w, http.StatusUnauthorized, "auth.required", "a bearer token is required")
 			return
 		}
-		t, d, err := s.Auth.Check(r, strings.TrimSpace(secret))
+		if secret = strings.TrimSpace(secret); store.IsDeviceSecret(secret) {
+			s.serveDevice(w, r, secret, scope, h) // a browser extension's credential: the vault's logins only (devices.go)
+			return
+		}
+		t, d, err := s.Auth.Check(r, secret)
 		if errors.Is(err, ErrBlocked) {
 			lockedOut(d)
 			return

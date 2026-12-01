@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b3b6cfc7
+sourceHash: sha256-533ae685
 ---
 
 # MCP 工具
@@ -148,7 +148,7 @@ Agent 使用[密码库](../guide/vault.md)的工具。它们需要 `secrets:use`
 
 | 工具 | 作用域 | 做什么 |
 | --- | --- | --- |
-| `list_secrets` | `secrets:use` | 你的授权给了你哪些条目，不含密钥：类型、摘要（用户名、地址、API 凭据的端点和方法），以及你的授权模式和到期时间。`search` 和 `type` 用来缩小列表 |
+| `list_secrets` | `secrets:use` | 你的授权给了你哪些条目，不含密钥：类型、摘要（用户名、地址、API 凭据的端点和方法），以及你的授权模式和到期时间。`search`、`type` 和 `uri`（一个网页地址，按浏览器扩展的方式匹配）用来缩小列表 |
 | `use_secret` | `secrets:use` | 发送 API 凭据的请求：Beacon 把密钥放进请求头，按条目设定的方法把请求发往它的端点，附上你给的 `path`、`query` 和 `body`，返回状态码和去掉了密钥的响应文本。你始终看不到密钥。需要 `use` 或 `read` 授权 |
 | `read_secret` | `secrets:use` | 给出 `reason`，读取整个条目（密码、TOTP 密钥和当前验证码、卡号、私钥、API 密钥、隐藏字段、密码历史），在密钥解封之前先记录。需要 `read` 授权 |
 
