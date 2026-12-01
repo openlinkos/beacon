@@ -84,7 +84,7 @@ export function ConnectExtensionPage({ query }: { query: URLSearchParams }) {
       <p>{t('The Beacon extension in this browser asks to fill logins from your vault.')}</p>
       <dl className="facts connect-facts">
         <div><dt>{t('Extension')}</dt><dd>{name}</dd></div>
-        <div><dt>{t('Account')}</dt><dd>{me.display_name ? `${me.display_name} (${me.username})` : me.username}</dd></div>
+        <div><dt>{t('Account')}</dt><dd>{me.display_name && me.display_name !== me.username ? `${me.display_name} (${me.username})` : me.username}</dd></div>
         <div><dt>{t('Connected for')}</dt><dd>{t('30 days after its last use')}</dd></div>
       </dl>
       <ul className="connect-may">
@@ -181,7 +181,7 @@ export function BrowserExtensionsSection({ changed, onChange }: { changed: numbe
         rowKey={d => d.id}
         defaultSort={{ key: 'created', dir: 'desc' }}
         columns={[
-          { key: 'name', header: t('Extension'), primary: true, value: d => d.name, render: d => <span className="session-device"><strong>{d.name}</strong><span className="row-sub">{device(d.user_agent)}</span></span> },
+          { key: 'name', header: t('Extension'), primary: true, value: d => d.name, render: d => <strong title={device(d.user_agent)}>{d.name}</strong> },
           { key: 'address', header: t('Address'), render: d => d.address ? <Mono>{d.address}</Mono> : '—', phone: false },
           { key: 'created', header: t('Connected'), render: d => <time dateTime={d.created} title={format.dateTime(d.created)}>{format.relative(d.created)}</time> },
           { key: 'last_seen', header: t('Last used'), render: d => d.last_seen ? <time dateTime={d.last_seen}>{format.relative(d.last_seen)}</time> : '—', phone: false },
