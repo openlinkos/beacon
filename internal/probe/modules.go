@@ -2,18 +2,21 @@
 // and with the same metric names (probe_success, probe_duration_seconds, probe_http_status_code,
 // probe_ssl_earliest_cert_expiry), so that alert rules work with either. It adds what a status service
 // needs: every failure says why (probe_failure_info{reason}), and multi-step checks for a container
-// registry (token, then manifest), a Git repository over HTTP, a domain's expiry (RDAP), and the
+// registry (token, then manifest), a Git repository over HTTP, a domain's expiry (RDAP), the
 // services people run beside their websites: Redis, PostgreSQL, MySQL, MongoDB, MQTT and SMTP, each
-// spoken with the standard library alone (services.go and a file per service).
+// spoken with the standard library alone (services.go and a file per service), a gRPC server's
+// standard health service (grpc.go), and a container on the probe's own host (docker.go).
 //
 // The module file is the Blackbox Exporter's format for the http, tcp and icmp probers (the subset this
 // package implements; anything else is an error rather than silently ignored), plus Beacon's dns,
-// registry, git, rdap and service probers and a few fields of its own (json_query, max_redirects).
+// registry, git, rdap, service, grpc and docker probers and a few fields of its own (json_query,
+// max_redirects).
 //
 // Monitors compile to modules (package monitor). A module that uses a prober or a field added after the
 // first probe protocol is of a later protocol (Module.Protocol): 2 for ping, DNS and the HTTP and TCP
-// options, 3 for the service probers. The gateway hands it, and the targets that use it, only to a
-// probe that asks with that protocol or a later one (?protocol=3), so that an older probe, which
+// options, 3 for the service probers, 4 for grpc and docker. The gateway hands it, and the targets
+// that use it, only to a probe that asks with that protocol or a later one (?protocol=4), so that an
+// older probe, which
 // refuses a module file with fields it does not know or skips a module of a prober it does not know,
 // keeps checking everything else and reports no failure for what it cannot check. A probe of this
 // version reads each module on its own (ParseModulesLenient) and skips one it cannot read.
@@ -33,7 +36,8 @@ import (
 )
 
 // Probers are the kinds of check.
-var Probers = []string{"http", "tcp", "icmp", "dns", "registry", "git", "rdap", "redis", "postgres", "mysql", "mongodb", "mqtt", "smtp"}
+var Probers = []string{"http", "tcp", "icmp", "dns", "registry", "git", "rdap", "redis", "postgres", "mysql", "mongodb", "mqtt", "smtp",
+	"grpc", "docker"}
 
 // LegacyProbers are the probers of the first probe protocol, which every probe understands.
 var LegacyProbers = []string{"http", "tcp", "registry", "git", "rdap"}
@@ -41,9 +45,13 @@ var LegacyProbers = []string{"http", "tcp", "registry", "git", "rdap"}
 // ServiceProbers are the probers of the third probe protocol: services spoken in their own protocol.
 var ServiceProbers = []string{"redis", "postgres", "mysql", "mongodb", "mqtt", "smtp"}
 
+// FourthProbers are the probers of the fourth probe protocol: a gRPC server's health, and a container
+// on the probe's own host.
+var FourthProbers = []string{"grpc", "docker"}
+
 // Protocol is the newest probe protocol this package speaks: a probe asks the gateway for its modules
 // and targets with ?protocol=Protocol.
-const Protocol = 3
+const Protocol = 4
 
 // Modules are the named ways to probe a target.
 type Modules struct {
@@ -69,6 +77,10 @@ type Module struct {
 	MongoDB  MongoDBModule `yaml:"mongodb,omitempty"`
 	MQTT     MQTTModule    `yaml:"mqtt,omitempty"`
 	SMTP     SMTPModule    `yaml:"smtp,omitempty"`
+
+	// Protocol 4: gRPC health. The docker prober has no settings: the target names the container, and
+	// the probe's operator, never a module, says which Docker Engine it asks (Prober.DockerHost).
+	GRPC GRPCModule `yaml:"grpc,omitempty"`
 }
 
 // IPConfig chooses the address family: ip4 or ip6 (default ip6, as in the Blackbox Exporter), with or
@@ -249,6 +261,18 @@ type SMTPModule struct {
 	StartTLS   bool `yaml:"starttls,omitempty"`
 }
 
+// GRPCModule asks a gRPC server's standard health service (grpc.health.v1.Health/Check) about Service,
+// the server as a whole when empty, and wants SERVING. With TLS it speaks HTTP/2 over TLS (the
+// certificate's expiry is a result, and TLSConfig can skip its check); without, HTTP/2 in clear text
+// (h2c, with prior knowledge), as the Blackbox Exporter's grpc prober does. Metadata are sent as
+// request headers. The target is host:port.
+type GRPCModule struct {
+	IPConfig   `yaml:",inline"`
+	ServiceTLS `yaml:",inline"`
+	Service    string            `yaml:"service,omitempty"`
+	Metadata   map[string]string `yaml:"metadata,omitempty"`
+}
+
 // Duration is a time.Duration written as "20s" in YAML.
 type Duration time.Duration
 
@@ -269,10 +293,12 @@ func (d Duration) MarshalYAML() (any, error) { return time.Duration(d).String(),
 func (d Duration) IsZero() bool { return d == 0 }
 
 // Protocol is the probe protocol a probe needs to run the module: 1 for what every probe knows, 2 for a
-// prober or a field added with ping and DNS, 3 for a service prober.
+// prober or a field added with ping and DNS, 3 for a service prober, 4 for grpc and docker.
 func (m *Module) Protocol() int {
 	h := m.HTTP
 	switch {
+	case slices.Contains(FourthProbers, m.Prober):
+		return 4
 	case slices.Contains(ServiceProbers, m.Prober):
 		return 3
 	case !slices.Contains(LegacyProbers, m.Prober),
@@ -359,7 +385,7 @@ func (m *Module) check() error {
 		m.Timeout = Duration(10 * time.Second)
 	}
 	for _, ip := range []IPConfig{m.HTTP.IPConfig, m.TCP.IPConfig, m.ICMP.IPConfig, m.Registry.IPConfig, m.Git.IPConfig, m.RDAP.IPConfig,
-		m.Redis.IPConfig, m.Postgres.IPConfig, m.MySQL.IPConfig, m.MongoDB.IPConfig, m.MQTT.IPConfig, m.SMTP.IPConfig} {
+		m.Redis.IPConfig, m.Postgres.IPConfig, m.MySQL.IPConfig, m.MongoDB.IPConfig, m.MQTT.IPConfig, m.SMTP.IPConfig, m.GRPC.IPConfig} {
 		if p := ip.PreferredIPProtocol; p != "" && p != "ip4" && p != "ip6" {
 			return fmt.Errorf("preferred_ip_protocol must be ip4 or ip6, not %q", p)
 		}
@@ -422,6 +448,9 @@ func (m *Module) check() error {
 		return errors.New("a registry probe needs registry.repository")
 	}
 	if err := m.checkServices(); err != nil {
+		return err
+	}
+	if err := m.GRPC.check(); err != nil {
 		return err
 	}
 	if m.HTTP.Method == "" {
