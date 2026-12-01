@@ -213,7 +213,7 @@ Two more settings are worth making now rather than later:
 
 ## 4. The first agent
 
-Create the first account from the link printed by `docker exec beacon beacon setup` on the centre. Open the link on your workstation and create the owner account. If the centre already has an owner, sign in at `https://status.example.com/console` and use that account instead.
+Create the first account from the link printed by `docker exec beacon beacon setup` on the centre. Open the link on your workstation and create the owner account. If the centre already has an owner, sign in at `https://status.example.com/workspace` and use that account instead.
 
 ### Choose what users see {#choose-what-users-see}
 

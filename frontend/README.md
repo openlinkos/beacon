@@ -2,8 +2,9 @@
 
 The React workspace owns the browser routes and calls Beacon's REST API (`/api/v1`) with the
 signed-in session's cookie, sending the session's CSRF secret (from `GET /api/v1/me`) in
-`X-CSRF-Token` on every write. The API sends no bearer credential to the browser. Older pages
-still read the same-origin `/console/api/v1` interface until their area moves them.
+`X-CSRF-Token` on every write. The API sends no bearer credential to the browser. The browser
+terminal and live sessions are the API's WebSockets (`/api/v1/machines/{name}/terminal`,
+`/api/v1/sessions/{id}/live`).
 
 ## Layout
 
@@ -43,7 +44,7 @@ go build ./cmd/beacon
 ```
 
 The release hook builds the frontend and copies only its static output into the Go embed
-tree before GoReleaser compiles `beacon`. The image packages that binary and `/console`
-opens the React console by default. The frontend, session API and public status pages share
-one process and origin. Existing signed detail URLs keep their server-rendered views.
+tree before GoReleaser compiles `beacon`. The image packages that binary, and every `/console`
+address opens the React console's page of that name. The frontend, the API and the public pages share
+one process and origin. Signed share links to an alert or a session keep their server-rendered views.
 A Go development build without the embedded assets still serves the JSON API for Vite.

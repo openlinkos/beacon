@@ -188,7 +188,7 @@ The API or MCP answers 401 or 403. Or the MCP client says it cannot connect, or 
 
 ### Signing in to the console fails
 
-The sign-in form at `/console/sign-in` says why:
+The sign-in page at `/workspace/sign-in` says why:
 
 - `Wrong username or password.`: one of the two is wrong; the answer is the same for both. A lost password takes a reset link from an owner (**People**, or `beacon user reset NAME`).
 - `This account is disabled; an owner can enable it.`: an owner enables it on **People**, or with `beacon user enable NAME`.
@@ -211,7 +211,7 @@ An expired link is kept for 7 days after it expires. It is dropped only when a n
 
 A link from the chat, a card or an agent's note opens a page that says it was not found. Every failure of a signed link is the same plain 404, so that a wrong link reveals nothing. The usual reasons:
 
-- **The link has expired.** Links last `pages.link_ttl`, 30 days by default. Sign in and find the alert under `/console/alerts`, or the session under `/console/sessions`.
+- **The link has expired.** Links last `pages.link_ttl`, 30 days by default. Sign in and find the alert under `/workspace/alerts`, or the session under `/workspace/sessions`.
 - **The alert is gone.** Beacon keeps alert groups for 7 days after they resolve. After that their page is gone, signed in or not. Its sessions stay for `ssh.keep`, its notes are in the audit log, and an incident on a status page stays for 91 days.
 - **The link was cut.** The signature is the `?s=…` part at the end. A link copied without it, or shortened, fails.
 - **It was opened on a status page's own host name.** Only the status page answers there. The console is at `public_url`.
