@@ -4,6 +4,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- Commands typed in a terminal on a machine with bash older than 4.4 (such as RHEL 7's 4.2) are command records again: the shell integration, which needs bash 4.4's `PS0`, is no longer half started there, marking prompts and never a command, and the lines are recorded as typed.
 - Machines: an empty machine group, or filters that match nothing, say so and how to change it, instead of claiming there are no machines yet.
 - The alerts' silences say whether each is active, pending or expired, list the active first, and offer to end only those that have not ended.
 - In Chinese, an alert's timeline names its events (认领, 备注, 已静默…) and the overview says why alerts may not reach people in Chinese, instead of in Beacon's internal English words.
