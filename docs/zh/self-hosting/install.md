@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c7bf3e5b
+sourceHash: sha256-49a18ce3
 ---
 
 # 装在服务器上
@@ -46,7 +46,7 @@ sourceHash: sha256-c7bf3e5b
 - **一台小机器做第一个检测点**：任何带 systemd 的 Linux，x86_64 或 arm64，有 64 MB 空闲内存即可。最好是放在用户所在地区的 VPS。第二个检测点可以直接用中心。
 - **一台给 Agent 干活的机器**，中心能连到它的 SSH 端口。用检测点那台也可以。
 - **一个 Agent**，装在工作站上，工作站要有浏览器，用来给它登录（[第 4 步](#4-the-first-agent)）。要自动唤醒 Agent，请准备一个中心可访问的接收器，并确保 Agent 的命令行程序能以接收器的 Linux 账户运行。同机示例使用 `curl`、`sha256sum` 和 `openssl`。
-- **人工通知的测试目的地**。准备 [Slack 传入 Webhook](../integrations/slack.md)，或用接收端将[带签名的通知 Webhook](../integrations/notification-webhook.md)转发到测试群。使用飞书或 Lark 应用时，先准备将机器人加入群聊，并审批应用版本和回调订阅。
+- **人工通知的测试目的地**，之后作为[通知渠道](../guide/monitoring.md#channels)添加：Slack 传入 Webhook、Telegram 机器人，或接收带签名 JSON Webhook 并转发到测试群的接收端。使用飞书或 Lark 应用时，请提前安排把机器人加进群，并让应用的版本和回调订阅通过审批。
 
 ## 1. 安装中心 {#1-install-the-centre}
 
@@ -60,7 +60,7 @@ sudo cp -r beacon/deploy /opt/beacon && cd /opt/beacon
 grep BEACON_VERSION .env.example
 ```
 
-初次安装请保留 `BEACON_VERSION` 指定的版本。这个版本与随附的规则和检测点安装脚本配套。安装脚本首次运行时会把 `.env.example` 复制为 `.env`。之后要更换版本，请按[升级指南](upgrade.md)操作。
+初次安装请保留 `BEACON_VERSION` 指定的版本。这个版本与随附的规则、监控和检测点安装脚本配套。安装脚本首次运行时会把 `.env.example` 复制为 `.env`。之后要更换版本，请按[升级指南](upgrade.md)操作。
 
 **运行安装脚本：**
 
@@ -73,24 +73,23 @@ sudo ./install.sh
 剩下的事脚本自己做：
 
 - 把 `.env.example` 复制为 `.env`；
-- 生成密钥：规则引擎用的令牌，以及 SSH 通道的主机密钥和 CA 密钥，这些都不会离开这台机器；
-- 把你的域名填进 `config.yaml` 和检测目标；
-- 用各自的镜像逐个校验文件；
-- 拉取 Beacon、VictoriaMetrics、vmalert 和 Caddy 四个镜像并启动；
-- 一直等到四个容器都健康、规则引擎的第一条告警已经送到 Beacon。
+- 把你的域名填进初始监控（`monitors/monitors.yaml`）；
+- 用各自的镜像校验 compose 文件、Caddyfile 和规则；
+- 拉取 Beacon、VictoriaMetrics、vmalert 和 Caddy 四个镜像并启动 Beacon，它生成自己的密钥和规则引擎用的令牌，加密存在数据库里，不会离开这台机器；
+- 为 vmalert 导出规则引擎的令牌，先试运行检查初始目录和监控，再导入；
+- 启动 vmalert 和 Caddy，一直等到四个容器都健康、规则引擎的第一条告警已经送到 Beacon。
 
 在网络很好的主机上实测用了 69 秒。2 核机器加普通带宽，按 1 到 2 分钟算，大部分时间花在拉镜像上。
 
 最后应该看到这样的输出：
 
 ```
-configuration OK: Feishu app false, Pushover false, Bark false; gateway ":17006"; SSH channel :17002; 0 agent hooks
-files: 1 probe locations, 0 heartbeats, 0 resources, 3 probe targets in 2 sets, 6 modules, 1 status pages
-database: none yet at /var/lib/beacon/beacon.db; the service imports the files when it first starts
-Waiting for the containers to be healthy …
+Validating with the images of v0.3.0-rc.54 …
+Waiting for Beacon …
+Waiting for all containers to be healthy …
 
-Beacon is up (69s); made the secrets: rules-token ssh-host-key ssh-ca-key.
-  https://status.example.com          the API (/api/v1), MCP (/mcp) and pages; the first certificate takes about a minute
+Beacon is up (69s).
+  https://status.example.com          the console, REST API (/api/v1), MCP (/mcp) and status pages
   https://metrics.example.com         the gateway for machines
   status.example.com:17002            the SSH channel
 ```
@@ -106,11 +105,11 @@ curl https://metrics.example.com/api/v1/targets  # {"code":"auth.required",…}�
 
 然后在浏览器里打开 `https://status.example.com/`。看到的是 `catalog/status_pages.yaml` 里的示例状态页，检测点上报数据之前，它显示 **No data yet**。
 
-现在还不会通知任何人。没有配置聊天工具时，告警只记录下来，在 API、MCP 和控制台里能看到。接下来几步用这些就够了。
+现在还不会通知任何人。没有通知渠道或聊天工具时，告警只记录下来，在 API、MCP 和控制台里能看到。接下来几步用这些就够了。
 
 如果结果不一样：
 
-- **输出 `install.sh: …` 后停下**：提示会写明缺了什么（root 权限、Docker、Compose v2、`ssh-keygen`、真实的邮箱、两个不同的域名）。或者写明哪个文件没通过校验，并给出查看原因的命令。
+- **输出 `install.sh: …` 后停下**：提示会写明缺了什么（root 权限、Docker、Compose v2、真实的邮箱、两个不同的域名）。或者写明哪个文件没通过校验，并给出查看原因的命令：compose 文件、Caddyfile、规则，或初始目录和监控。
 - **`curl` 报 TLS 错误**：启动后第一张证书最多要等一分钟。如果还是失败，检查两个域名是否都解析到中心、80 和 443 端口是否开放。`docker compose logs caddy` 能看到 Let's Encrypt 的回复。
 
 部署里每个文件放在哪里，见 [deploy/README.md](https://github.com/openlinkos/beacon/blob/main/deploy/README.md)。
@@ -119,7 +118,7 @@ curl https://metrics.example.com/api/v1/targets  # {"code":"auth.required",…}�
 
 两个检测点共 5 分钟。
 
-Beacon 靠多个检测点的一致判断，来区分真正的故障和偶尔的抖动。至少两个检测点检测失败，并且失败的至少占有数据的检测点的一半，才算服务故障。所以第一个检测点带来数据，第二个检测点才带来告警。
+Beacon 靠多个检测点的一致判断，来区分真正的故障和偶尔的抖动。至少两个检测点检测失败，并且失败的至少占有数据的检测点的一半，才算监控宕机。所以第一个检测点带来数据，第二个检测点才带来告警。
 
 **登记第一个检测点**。目录里已经有一个检测点 `edge-1`。目录就是 `catalog/locations.yaml`，在首次启动时导入 Beacon 的数据库。在中心上登记这个检测点，把只打印一次的令牌保存到权限受限的临时文件。
 
@@ -145,7 +144,7 @@ the gateway at https://metrics.example.com accepted the first push; the location
 
 确认首次推送成功后，删除中心上的临时文件和传到检测点的副本。检测程序使用已安装在 `/etc/beacon-probe/token` 的令牌。
 
-从此这个检测点每分钟检测一次网关交给它的目标。以后改检测内容，都不用再动检测点。
+从此这个检测点按每个监控自己的间隔，检测网关交给它的监控。以后改检测内容，都不用再动检测点。
 
 **添加第二个检测点**。可以使用中心或另一台小机器。systemd 安装脚本在每台主机上安装一个检测程序。在中心运行 `sudoedit /opt/beacon/catalog/locations.yaml`，在 `edge-1` 下添加：
 
@@ -180,7 +179,7 @@ sudo sh probe/install.sh -gateway http://127.0.0.1:17006 -token-file "$edge_2_to
 - 两种修改配置的方式，以及怎样让它们保持一致，见[检测一个服务](../guide/monitoring.md)。
 - 检测点放在哪里、机器需要什么、安装不顺利时怎么办，见[检测点位置](probes.md)。
 
-**看看数据到了没有**。VictoriaMetrics 自带的界面在中心的 `http://127.0.0.1:8428/vmui`。在工作站上，用 `ssh -N -L 8428:127.0.0.1:8428 centre` 打开。`probe_success` 每个检测点、每个目标各有一条序列，成功为 1。`https://status.example.com/` 上的公开页面现在也显示出各组件的状态了。
+**看看数据到了没有**。有了账号以后（见[第 4 步](#4-the-first-agent)），控制台的**监控**页显示每个监控的状态和每个检测点最近的结果。VictoriaMetrics 自带的界面在中心的 `http://127.0.0.1:8428/vmui`。在工作站上，用 `ssh -N -L 8428:127.0.0.1:8428 centre` 打开。`probe_success` 每个检测点、每个监控各有一条序列，成功为 1。`https://status.example.com/` 上的公开页面现在也显示出各组件的状态了。
 
 ## 3. 第一台机器 {#3-the-first-machine}
 
@@ -247,13 +246,13 @@ claude mcp login beacon
 
 ## 5. 第一次演练 {#5-the-first-drill}
 
-**接入一个测试接收端。** 使用本指南新建的实例或独立测试实例。在 `/opt/beacon/config.yaml` 中为 `escalation.critical.channel` 选择要验收的渠道。使用 `slack` 时配置 [Slack 传入 Webhook](../integrations/slack.md)，使用 `notification_webhook` 时[配置接收端](../integrations/notification-webhook.md)转发到测试群，使用 `app` 时[配置飞书或 Lark 应用](../integrations/feishu.md)及测试群的 `feishu.chat_id`。将凭据保存在 `/opt/beacon/secrets/` 下的文件中，确保测试者能访问 `public_url`。完成下一步后，一起应用群聊和唤醒配置。
+**接入一个测试接收端。** 使用本指南新建的实例或独立测试实例。在控制台打开**通知渠道**，添加你的测试目的地：Slack、发往你自己的接收端并转发到测试群的带签名 JSON Webhook、Telegram，或 [Beacon 支持的其他种类](../guide/monitoring.md#channels)。把它设为默认渠道，这样没有指定渠道的 `drill` 监控也会送到它。点**测试**：消息必须出现在目的地。使用[飞书或 Lark 应用](../integrations/feishu.md)时，在**设置**里配置它和测试群，并让严重告警走它（`escalation.critical.channel: app`）。确保测试者能访问 `public_url`。
 
 ### 在中心上准备第一次唤醒 {#prepare-a-first-wake-on-the-centre}
 
 [安装与中心匹配的 `beacon-oncall` 版本](../integrations/headless.md#install-the-matching-linux-release)。以下示例使用私有 Docker 网桥和 Claude Code。也可以[使用自己的接收器或 Agent](../guide/on-call.md#wake-an-agent)。
 
-**准备账户和凭据。** 将 `alice` 换成第 4 步创建的 Beacon 用户名。将 Agent 的权限限定在已登记的测试机器 `edge-1`。接收程序和 Agent CLI 将以独立的 Linux 用户 `beacon-oncall` 运行。
+**准备账户和凭据。** 将 `alice` 换成第 4 步创建的 Beacon 用户名。将 Agent 的权限限定在已登记的测试机器 `edge-1`：`-machines edge-1` 给它一条只针对这台机器的访问规则。接收程序和 Agent CLI 将以独立的 Linux 用户 `beacon-oncall` 运行。
 
 ```sh
 (
@@ -267,7 +266,6 @@ claude mcp login beacon
   openssl rand -hex 32 > "$work/hook-secret"
   docker exec beacon beacon agent add reference-drill -owner alice -preset oncall -machines edge-1 -expires 1h > "$work/beacon-token"
   docker exec beacon beacon token create reference-drill-reporter -scopes alerts:report -expires 1h > "$work/run-report-token"
-  sudo install -m 0400 -o 65532 -g 65532 "$work/hook-secret" /opt/beacon/secrets/reference-drill-hook
   sudo install -m 0640 -o root -g beacon-oncall "$work/hook-secret" "$work/beacon-token" "$work/run-report-token" /etc/beacon-oncall/
 )
 ```
@@ -285,17 +283,26 @@ sudo -u beacon-oncall -H /usr/local/bin/beacon-oncall check \
 
 检查会从中心读取当前的 Agent 和回报凭据。它确认 Agent 属于指定的人、具备演练所需权限，并且仅限已登记的测试机器。回报使用独立的令牌，权限仅为 `alerts:report`。命令还会检查 SSH 通道是否开放，以及连接器是否在线。下面的演练会验证签名唤醒、实际运行和测试群收件。
 
-**配置钩子。** 按[私有网桥地址和防火墙步骤](../guide/on-call.md#a-private-receiver-on-the-centre)设置 `beacon_gateway`，并在示例中使用打印出的 URL。将此条目加入 `/opt/beacon/config.yaml`，然后运行 `sudo ./install.sh`，一并校验并应用钩子和群聊渠道设置。重载后，在**概览 → 严重告警通知**中核对渠道。
+**配置钩子。** 按[私有网桥地址和防火墙步骤](../guide/on-call.md#a-private-receiver-on-the-centre)设置 `beacon_gateway`，并在示例中使用打印出的 URL。钩子是设置项（`agents`，密钥放在 `agent_secrets`）：用一个短期的设置令牌，通过 `PUT /api/v1/settings` 添加。保存后立即生效。
 
-```yaml
-agents:
-  - name: reference-drill
-    kind: webhook
-    url: http://172.20.0.1:17007/beacon # replace with your private bridge URL
-    secret_file: /etc/beacon/secrets/reference-drill-hook
-    service: '^drill$'
-    reporter: token:reference-drill-reporter
+```sh
+(
+  set -eu
+  admin=$(docker exec beacon beacon token create reference-drill-settings -scopes accounts:write,config:write -expires 1h)
+  secret=$(sudo cat /etc/beacon-oncall/hook-secret)
+  current=$(curl -fsS -H "Authorization: Bearer $admin" https://status.example.com/api/v1/settings)
+  jq -nc --argjson cur "$current" --arg secret "$secret" --arg url http://172.20.0.1:17007/beacon '
+    {if_version: $cur.version,
+     settings: ($cur.settings | .agents += [{name: "reference-drill", kind: "webhook", url: $url,
+       severities: ["critical"], service: "^drill$", reporter: "token:reference-drill-reporter"}]),
+     secrets: {agent_secrets: {"reference-drill": {secret: $secret}}}}' |
+    curl -fsS -X PUT -H "Authorization: Bearer $admin" -H 'Content-Type: application/json' --data @- \
+      https://status.example.com/api/v1/settings >/dev/null
+  docker exec beacon beacon token revoke reference-drill-settings
+)
 ```
+
+把 `http://172.20.0.1:17007/beacon` 换成你的私有网桥 URL。
 
 **确认钩子和测试群聊设置已经生效。** 如果 `beacon-oncall check -h` 列出了 `-hook`，重载后再次检查凭据，并指定生效的钩子名称和预期群聊渠道。用签名通知接收程序时，运行：
 
@@ -307,7 +314,7 @@ sudo -u beacon-oncall -H /usr/local/bin/beacon-oncall check \
   -hook reference-drill -chat notification_webhook
 ```
 
-Slack 用 `-chat slack`，飞书或 Lark 应用用 `-chat app`。检查会确认生效的签名钩子匹配 `drill` 的严重告警、只用于该测试服务，并且指定了你提供的回报方，也会核对严重告警的群聊渠道。下文的接收端健康检查和演练会验证连接、Agent 登录和实际通知送达。
+`-chat` 指严重告警通知到人的群聊渠道（`escalation.critical.channel`）：飞书或 Lark 应用用 `app`，它的群机器人用 `webhook`，以及旧设置 `notification_webhook` 和 `slack`。检查会确认生效的签名钩子匹配 `drill` 的严重告警、只用于该测试服务，并且指定了你提供的回报方，也会核对严重告警的群聊渠道，没有配置时直接拒绝：如果测试目的地只是一个通知渠道，跳过这项检查，下面的演练会展示渠道收到的消息。下文的接收端健康检查和演练会验证连接、Agent 登录和实际通知送达。
 
 **只给被唤醒的 Agent 一项只读任务。** 内置 `drill` 检测的是 Beacon 自己的 HTTP 端点。第一次演练用独立的提示词明确指定已登记的测试机器。
 
@@ -339,9 +346,9 @@ sudo -u beacon-oncall -H env \
   -report-token-file /etc/beacon-oncall/run-report-token
 ```
 
-**跑通演练。** [检查渠道](../guide/on-call.md#check-the-routes-before-the-drill)，包括从 Beacon 所在网络访问接收器健康端点。确认两个检测点都在上报、演练端点健康，然后[启动演练](../guide/drills.md)。
+**跑通演练。** [检查渠道](../guide/on-call.md#check-the-routes-before-the-drill)，包括从 Beacon 所在网络访问接收器健康端点。确认两个检测点都在上报、演练端点健康，然后[启动演练](../guide/drills.md)。参考部署的 `drill` 监控连续四次检测失败才判定宕机，所以告警在 `beacon drill fail` 之后三到四分钟到达。
 
-1. 在自己的测试群打开通知，登录后核对链接指向同一条 `drill` 故障。认领并备注。即使 Beacon 已记录提供方接受了通知，也要在目的群里核对消息。
+1. 在自己的测试群打开通知，登录后核对链接指向同一条 `drill` 故障。认领并备注。在目的群里核对消息：渠道页上没有待发送的通知，说明提供方已经收下。
 2. 在同一故障页分别检查钩子是否接受请求，以及 Agent 程序的退出结果。打开**会话**，回放 `alice / reference-drill` 在 `edge-1` 上执行的 `hostname`，并核对故障里的 Agent 备注。
 3. 结束演练，核对检测结果、已恢复的故障，以及测试群里的恢复消息或飞书卡片更新。随后停止前台接收程序，移除测试钩子，并撤销测试 Agent 和回报令牌。
 

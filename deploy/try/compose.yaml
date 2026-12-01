@@ -1,12 +1,14 @@
 # Beacon's try environment: the whole loop on one machine, in Docker, without a domain or a certificate
 # (docs/guide/quickstart.md walks through it). Five containers, all on one compose network:
 #   beacon           the service: the API, MCP and the console (17001), the SSH channel (17002),
-#                    the gateway for machines (17006, inside the network only)
+#                    the gateway for machines (17006, inside the network only); it judges the monitors
+#                    (monitors/monitors.yaml) from what the probe pushes
 #   victoriametrics  the metrics store, keeping three days
-#   vmalert          the rule engine (rules/*.yml, with the waits shortened for a laptop); it posts its
-#                    alerts to the gateway with the rules token
+#   vmalert          the rule engine (rules/*.yml, with the waits shortened for a laptop): a probe location
+#                    that has gone quiet, and the Watchdog; it posts its alerts to the gateway with the
+#                    rules token
 #   probe            beacon-probe in push mode (the same image carries it), one location, edge-1,
-#                    probing every 30 seconds
+#                    checking each monitor at its own interval
 #   demo             a machine: Alpine with sshd, which trusts Beacon's certificate authority, and a
 #                    small web server (port 8080) that `stop-web` breaks and `start-web` repairs
 # Everything is published on the loopback interface only: http://localhost:17001 is the entrance.
@@ -44,7 +46,7 @@ services:
       - 127.0.0.1:17002:17002
     volumes:
       - ./catalog:/etc/beacon/catalog:ro
-      - ./targets:/etc/beacon/targets:ro
+      - ./monitors:/etc/beacon/monitors:ro
       - beacon-data:/var/lib/beacon
     networks: [beacon]
     depends_on:
