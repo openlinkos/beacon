@@ -65,6 +65,7 @@ cleanup() {
       printf '%s failed; the alert keeps these outcomes:\n' "$current_check" >&2
       curl -fsS --max-time 5 "https://beacon-status.test/api/v1/alerts/$alert" -H "Authorization: Bearer $read_token" |
         jq -c '[.outcomes[] | {group, started_at, opening_severity, origin, exercise_run, passing_check}]' >&2 || true
+      docker compose logs beacon 2>&1 | grep -E 'exercise|drill' | tail -n 20 >&2 || true
     fi
     if [[ -f "$work/fail-agent" ]]; then
       tail -n 8 "$work/oncall.log" "$work/phone.log" >&2 || true
