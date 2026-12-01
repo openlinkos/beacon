@@ -144,7 +144,7 @@ export function TwoFactorSection() {
             <>
               <button type="button" className="button" onClick={close}>{t('Cancel')}</button>
               <button type="submit" form="two-factor-form" className={flow === 'disable' ? 'button danger' : 'button primary'} disabled={busy}>
-                {flow === 'disable' ? t('Turn off') : setup || flow === 'codes' ? t('Confirm') : t('Next')}
+                {flow === 'disable' ? t('Turn off') : setup || flow === 'codes' ? t('Confirm') : t('Continue')}
               </button>
             </>
           )}
