@@ -162,7 +162,7 @@ done
 took=$(( $(date +%s) - start ))
 say ""
 say "Beacon is up (${took}s)."
-say "  https://$STATUS_HOST          the console, REST API (/api/v1), MCP (/mcp) and status pages"
+say "  https://$STATUS_HOST          the console (/workspace/), REST API (/api/v1), MCP (/mcp) and status pages"
 say "  https://$METRICS_HOST         the gateway for machines"
 say "  $STATUS_HOST:17002            the SSH channel"
 say ""

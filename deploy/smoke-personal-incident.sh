@@ -2,87 +2,6 @@
 # Sourced by smoke.sh on the disposable reference runner, after its failed-Agent drill.
 # shellcheck disable=SC2154 # smoke.sh supplies the URLs, its work directory and read token.
 
-smoke_personal_html() {
-  python3 - "$@" <<'PY'
-from html.parser import HTMLParser
-import json
-from pathlib import Path
-import sys
-from urllib.parse import parse_qs, urlsplit
-
-
-class Page(HTMLParser):
-    def __init__(self, filename):
-        super().__init__()
-        self.links = set()
-        self.forms = {}
-        self.codes = []
-        self.form = None
-        self.code = None
-        self.feed(Path(filename).read_text(encoding="utf-8"))
-
-    def handle_starttag(self, tag, attrs):
-        a = dict(attrs)
-        if tag == "a" and "href" in a:
-            self.links.add(a["href"])
-        if tag == "form":
-            self.form = a.get("action")
-        if tag == "input" and self.form and a.get("type") == "hidden" and "name" in a:
-            self.forms.setdefault(self.form, {})[a["name"]] = a.get("value", "")
-        if tag == "code":
-            self.code = []
-
-    def handle_data(self, text):
-        if self.code is not None:
-            self.code.append(text)
-
-    def handle_endtag(self, tag):
-        if tag == "form":
-            self.form = None
-        if tag == "code" and self.code is not None:
-            self.codes.append("".join(self.code))
-            self.code = None
-
-
-mode, source, *args = sys.argv[1:]
-page = Page(source)
-if mode == "link":
-    path, anchor, incident, *machine = args
-    expected = {"incident": [incident]} if incident else {}
-    if machine:
-        expected["ssh_machine"] = machine
-    links = []
-    for href in page.links:
-        u = urlsplit(href)
-        if u.scheme or u.netloc or u.path != path or u.fragment != anchor:
-            continue
-        query = parse_qs(u.query, strict_parsing=True)
-        registration = query.pop("registration", [])
-        if query == expected and (len(registration) == 1 if incident else not registration):
-            links.append(href)
-    if len(links) != 1:
-        sys.exit(f"Expected exactly one link to {path}#{anchor}; got {len(links)}")
-    print(links[0])
-elif mode == "ssh":
-    host, port, pinned_key = args
-    config = [line.strip() for line in f"""# ~/.ssh/beacon-personal.conf
-Host beacon-target
-  HostName {host}
-  Port {port}
-  User target
-  HostKeyAlias beacon
-  IdentityFile ~/.ssh/beacon-personal
-  IdentitiesOnly yes
-  ControlPath none
-
-# ~/.ssh/known_hosts
-beacon {pinned_key}""".splitlines()]
-    commands = "ssh -F ~/.ssh/beacon-personal.conf beacon-target"
-    if commands not in page.codes or config not in [[line.strip() for line in code.splitlines()] for code in page.codes]:
-        sys.exit("The personal SSH command or configuration did not match the enrolled fixture")
-PY
-}
-
 smoke_personal_group() {
   curl -fsS --max-time 8 "$status_url/api/v1/alerts?state=all" -H "Authorization: Bearer $token" |
     jq -er --arg state "$1" '
@@ -98,9 +17,12 @@ smoke_personal_session() {
       .kind == "exec" and .command == "id -un" and .exit == 0 and .recording_state == "complete")) | .id'
 }
 
+# An on-call person opens the incident from its link, adds their own SSH key, reaches the incident's machine
+# with their own ssh, and finds the recorded session on the same incident: all as the console does, through
+# REST with their session.
 smoke_personal_incident() (
   local port=${1:-17002} person=smoke-personal-duty publisher=smoke-personal-publisher
-  local send_token fixture group episode incident page entry machine account back csrf key_added pinned remote_user session replay
+  local send_token fixture group episode page entry pinned remote_user session replay
   local personal_dir="$work/personal-incident" fixture_open=true
   mkdir -m 700 "$personal_dir"
   send_token=$(beacon token create "$publisher" -scopes alerts:send -expires 1h)
@@ -127,42 +49,33 @@ smoke_personal_incident() (
   wait_for 'The isolated info incident is firing' 50 smoke_personal_group firing > "$personal_dir/group"
   IFS=$'\t' read -r group episode < "$personal_dir/group"
   [[ "$group" =~ ^[0-9a-f]{12}$ && "$episode" =~ ^[0-9a-f]{16}$ ]]
-  incident="$group.$episode"
   page="/console/alerts/$group/episodes/$episode"
-  entry="$status_url/console/sign-in?next=$(jq -nr --arg page "$page" '$page | @uri')"
+  entry="$status_url/workspace/sign-in?next=$(jq -nr --arg page "$page" '$page | @uri')"
 
   smoke_shift_sign_in "$person" "$entry" "$page"
-  get_page() {
-    curl -fsS --max-time 10 -b "$work/$person.cookies" "$status_url${1%%#*}"
-  }
-  get_page "$page" > "$personal_dir/incident.html"
-  machine=$(smoke_personal_html link "$personal_dir/incident.html" /console/machines/target ssh-connect "$incident")
-  get_page "$machine" > "$personal_dir/no-key.html"
-  smoke_personal_html link "$personal_dir/no-key.html" "$page" '' '' >/dev/null
-  account=$(smoke_personal_html link "$personal_dir/no-key.html" /console/account ssh-keys "$incident" target)
-  # My account is the console's own page now: the link keeps the incident and the machine for the way back.
-  test "$(curl -sS --max-time 10 -b "$work/$person.cookies" -o /dev/null -D "$personal_dir/account.headers" \
-    -w '%{http_code}' "$status_url${account%%#*}")" = 301
-  account=${account%%#*}
-  test "$(awk 'tolower($1) == "location:" {sub(/\r$/, "", $2); print $2}' "$personal_dir/account.headers")" = \
-    "/workspace/account?${account#*\?}"
+  person_api() { smoke_shift_api "$person" "$@"; }
+  # The incident names its machine, which the person reaches, but they have no SSH key of their own yet.
+  person_api GET "/alerts/$group" |
+    jq -e --arg episode "$episode" '.alert.episode == $episode and .alert.status == "firing" and
+      (.evidence.done.machines | index("target") != null)' >/dev/null
+  person_api GET /machines |
+    jq -e 'any(.machines[]; .name == "target" and .reachable and any(.access[]; .account == "beacon"))' >/dev/null
+  person_api GET /ssh-keys | jq -e '.keys | length == 0' >/dev/null
   # The console adds the key through REST with the person's session and its CSRF secret.
-  csrf=$(curl -fsS --max-time 10 -b "$work/$person.cookies" "$status_url/api/v1/me" | jq -er '.csrf | select(length > 0)')
   ssh-keygen -q -t ed25519 -N '' -f "$personal_dir/key"
   test "$(curl -sS --max-time 10 -b "$work/$person.cookies" -H 'Content-Type: application/json' \
     --data "$(jq -nc --rawfile key "$personal_dir/key.pub" '{key: $key}')" -o /dev/null -w '%{http_code}' \
     "$status_url/api/v1/ssh-keys")" = 403
-  curl -fsS --max-time 10 -b "$work/$person.cookies" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
-    --data "$(jq -nc --rawfile key "$personal_dir/key.pub" '{key: $key}')" "$status_url/api/v1/ssh-keys" >/dev/null
-  key_added=$(ssh-keygen -l -E sha256 -f "$personal_dir/key.pub" | awk '{print $2}')
-  curl -fsS --max-time 10 -b "$work/$person.cookies" "$status_url/api/v1/ssh-keys" |
-    jq -e --arg fingerprint "$key_added" 'tostring | contains($fingerprint)' >/dev/null
+  person_api POST /ssh-keys --data "$(jq -nc --rawfile key "$personal_dir/key.pub" '{key: $key}')" >/dev/null
+  person_api GET /ssh-keys |
+    jq -e --arg fingerprint "$(ssh-keygen -l -E sha256 -f "$personal_dir/key.pub" | awk '{print $2}')" \
+      'tostring | contains($fingerprint)' >/dev/null
 
-  get_page "$machine" > "$personal_dir/machine.html"
-  back=$(smoke_personal_html link "$personal_dir/machine.html" "$page" '' '')
+  # The person's own ssh needs the channel's address and its host key, which it pins under the alias beacon.
   pinned=$(curl -fsS -H "Authorization: Bearer $token" "$status_url/api/v1/ssh" | jq -er '.host_key' | awk '{print $1, $2}')
   test -n "$pinned"
-  smoke_personal_html ssh "$personal_dir/machine.html" "$status_host" "$port" "$pinned"
+  person_api GET /ssh | jq -e --arg address "$status_host:$port" --arg key "$pinned" \
+    '.address == $address and (.host_key | startswith($key))' >/dev/null
   printf 'beacon %s\n' "$pinned" > "$personal_dir/known_hosts"
   cat > "$personal_dir/ssh-config" <<CONFIG
 Host beacon-target
@@ -185,11 +98,14 @@ CONFIG
   wait_for 'The direct SSH session was recorded under the on-call account' 18 smoke_personal_session "$person" > "$personal_dir/session"
   session=$(head -1 "$personal_dir/session")
   [[ "$session" =~ ^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}-[0-9]+$ ]]
-  get_page "$back" > "$personal_dir/returned.html"
-  replay=$(smoke_personal_html link "$personal_dir/returned.html" "/console/sessions/$session" '' '')
-  get_page "$replay" > "$personal_dir/replay.html"
-  grep -Fq "<dd>$person</dd>" "$personal_dir/replay.html"
-  grep -Fq 'id="player"' "$personal_dir/replay.html"
+  # Back on the incident, the person finds their own session there and replays it.
+  replay="$status_url/workspace/sign-in?next=$(jq -nr --arg page "/console/sessions/$session" '$page | @uri')"
+  person_api GET "/alerts/$group" |
+    jq -e --arg id "$session" --arg person "$person" --arg replay "$replay" \
+      'any(.evidence.done.sessions[]; .id == $id and .agent == $person and .page == $replay)' >/dev/null
+  person_api GET "/sessions/$session" | jq -e --arg person "$person" '.agent == $person and .recording_available' >/dev/null
+  person_api GET "/sessions/$session/recording" > "$personal_dir/recording"
+  test -s "$personal_dir/recording"
 
   resolve_fixture
   fixture_open=false
