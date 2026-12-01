@@ -1,8 +1,10 @@
 package bridge
 
 import (
+	"cmp"
 	"context"
 	"maps"
+	"slices"
 	"strconv"
 	"time"
 
@@ -12,8 +14,9 @@ import (
 	"github.com/openlinkos/beacon/internal/vm"
 )
 
-// The stock ServiceDown rule reads this exact window at every evaluation. Its first evaluation
-// timestamp comes from the rule engine, which is the only credential allowed to set the annotation.
+// How far back from the moment the drill's monitor was judged down its checks are read. The moment comes
+// from Beacon's own judgement of the monitor (or the rule engine), the only senders allowed to set the
+// annotation; each location is judged by its failures since its last success in this window.
 const exerciseRuleWindow = 3 * time.Minute
 
 type exerciseQueries interface {
@@ -95,9 +98,9 @@ type exercisePoint struct {
 }
 
 type exerciseLocation struct {
-	region  string
-	healthy bool
-	points  []exercisePoint
+	region string
+	points []exercisePoint
+	ok     []bool // whether each point passed
 }
 
 func exerciseQuorum(run exercise.Run, observations []exercise.Observation, samples []vm.Series, active time.Time) bool {
@@ -132,18 +135,32 @@ func exerciseQuorum(run exercise.Run, observations []exercise.Observation, sampl
 			if !point.T.After(from) || point.T.After(active) || (point.V != 0 && point.V != 1) {
 				return false
 			}
-			if point.V == 1 {
-				group.healthy = true
-			}
 			group.points = append(group.points, exercisePoint{id, target, point.T.UnixMilli()})
+			group.ok = append(group.ok, point.V == 1)
 		}
 	}
+	// A location fails when its checks since its last success in the window all failed, and every one
+	// of those failures is a verified exercise observation. Beacon judges a monitor down after a few
+	// failures in a row, which may begin less than the window after the last success.
 	failing := 0
 	for _, group := range locations {
-		if group.healthy {
+		idx := make([]int, len(group.points))
+		for i := range idx {
+			idx[i] = i
+		}
+		slices.SortFunc(idx, func(a, b int) int { return cmp.Compare(group.points[a].sampled, group.points[b].sampled) })
+		var streak []exercisePoint
+		for _, i := range idx {
+			if group.ok[i] {
+				streak = streak[:0]
+				continue
+			}
+			streak = append(streak, group.points[i])
+		}
+		if len(streak) == 0 {
 			continue
 		}
-		for _, point := range group.points {
+		for _, point := range streak {
 			if !verified[point] {
 				return false
 			}

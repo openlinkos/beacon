@@ -43,6 +43,14 @@ func TestExerciseOriginRequiresTheRawFirstQuorum(t *testing.T) {
 			s.Labels["module"] = "other"
 		}},
 		{name: "later submission has no trusted anchor", ordinaryRefresh: true},
+		// Beacon judges a monitor down after a few failures in a row, so the window may start before the
+		// fault: a success before the verified failures does not hide them.
+		{name: "a success before the exercise", proved: true, alter: func(s *vm.Series, _ *exercise.Observation, at time.Time) {
+			s.Points = append([]vm.Point{{T: at.Add(-170 * time.Second), V: 1}}, s.Points...)
+		}},
+		{name: "an ordinary failure after the success", alter: func(s *vm.Series, _ *exercise.Observation, at time.Time) {
+			s.Points = append([]vm.Point{{T: at.Add(-170 * time.Second), V: 1}, {T: at.Add(-120 * time.Second), V: 0}}, s.Points...)
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
