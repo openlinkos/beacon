@@ -2,13 +2,13 @@
 
 Beacon's vault keeps a team's passwords, keys and service secrets: each person has a personal vault, and shared collections give people and groups the access they need. Agents get grants on items or collections and can use an API credential in a request without ever seeing it. Every reveal, copy, use, export and grant is recorded in the audit log before the secret leaves the vault.
 
-The model follows Bitwarden's, so a team that keeps its passwords in Vaultwarden or Bitwarden finds the same items, collections, Send links, imports and exports.
+The model follows Bitwarden's, so a team that keeps its passwords in Vaultwarden or Bitwarden finds the same items, attachments, collections, Send links, emergency access, imports and exports.
 
 ## In the console {#in-the-console}
 
-**Vault › Items** is laid out as Bitwarden's web vault: filters on the left (all items, favourites, the trash, each type, your folders and the collections), the list in the middle with the username and password a click away, and the open item on the right. There you copy or show each field, watch the TOTP code count down, open a website, see who can see the item and which agents have it, and read what was done with it. **New item** asks for the type first; the password field has the generator beside it. When a secret needs your password again, the console asks for it and carries on.
+**Vault › Items** is laid out as Bitwarden's web vault: filters on the left (all items, favourites, the trash, each type, your folders and the collections), the list in the middle with the username and password a click away, and the open item on the right. There you copy or show each field, watch the TOTP code count down, open a website, upload, download and delete its attachments (or drop files on it), see who can see the item and which agents have it, and read what was done with it. **New item** asks for the type first; the password field has the generator beside it. When a secret needs your password again, the console asks for it and carries on.
 
-**Collections** lists the collections you are in, with their members, permissions and agents. **Send** and **Reports** are the pages of the same names, and **Tools** holds the generator, import and export, as in Bitwarden; an owner switches the exposed-password check on, and sets the hosts API credentials may go to, under **Tools › Settings**. ⌘ K finds an item by name.
+**Collections** lists the collections you are in, with their members, permissions and agents. **Send**, **Emergency access** and **Reports** are the pages of the same names, and **Tools** holds the generator, import and export, as in Bitwarden; an owner switches the exposed-password check on, and sets the hosts API credentials may go to and the attachments' limits, under **Tools › Settings**. ⌘ K finds an item by name.
 
 ## What it holds {#items}
 
@@ -24,6 +24,22 @@ The model follows Bitwarden's, so a team that keeps its passwords in Vaultwarden
 Every item also has a name, notes, custom fields (text, **hidden** or yes/no), a password history (the last five passwords, with the date each was replaced), and whether it asks for the password again ("reprompt"). Each person keeps their own folders and favourites, also for shared items, as in Bitwarden.
 
 A list shows each item's name and summary (username, addresses, card brand and last four digits, fingerprint, endpoint), never a secret. Opening an item shows everything except its secrets; revealing it shows them, and is recorded.
+
+## Attachments {#attachments}
+
+Any item can hold files of any type, as in Bitwarden: recovery codes, a signed contract, a key file. Each file is at most 100 MiB unless an owner sets `credentials.attachment_max_mib` (up to 4096), and `credentials.attachment_vault_max_mib` can cap what each person's own vault, and the shared collections together, hold in all. An item holds at most 100 files.
+
+| Permission on the item | May |
+| --- | --- |
+| `view_without_secrets` | see each file's name, size, and who uploaded it when |
+| `view` | also download it, as a reveal: with a sign-in or the password entered again within the last 15 minutes, and the password every time for a reprompt item |
+| `edit` | also upload and delete files, while the item is out of the trash |
+
+Every upload, download and deletion is in the audit log and the item's history, a download before the file leaves Beacon. Agents never reach attachments, whatever their grant.
+
+Each file is encrypted as it arrives, so neither an upload nor a download holds it in memory: it has a random 256-bit key of its own, sealed like the item's content and kept in the item's signed row with the file's name and size, and the file is a sequence of 64 KiB chunks, each sealed with AES-256-GCM under that key with its number and whether it is the last (the STREAM construction). A chunk changed, moved, dropped or cut off, or another file put in its place, is refused on download. The files are in `<data-dir>/vault-attachments/`, a directory per item, beside the database that holds their keys; back them up together ([Backup and restore](../self-hosting/backup.md)).
+
+A file stays while its item is in the trash, and goes when the item is deleted for good. The hourly sweep also removes any file no item names, such as one whose upload was cut off.
 
 ## Personal vault and collections {#sharing}
 
@@ -53,7 +69,7 @@ Agents use the MCP tools [`list_secrets`, `use_secret` and `read_secret`](../ref
 
 ## Trash, folders and favourites {#organise}
 
-Deleting an item moves it to the trash, where it can be restored for 30 days; then Beacon deletes it for good, with its grants. Someone with `manage` can delete a trashed item for good at once. `beacon vault purge` runs the same sweep on the host.
+Deleting an item moves it to the trash, where it can be restored for 30 days; then Beacon deletes it for good, with its grants and attachments. Someone with `manage` can delete a trashed item for good at once. `beacon vault purge` runs the same sweep on the host.
 
 ## Generator and TOTP {#generator}
 
@@ -71,11 +87,29 @@ The protocol, for the console and any other client:
 2. `POST /api/v1/vault/sends` with `ciphertext` and `iv` (base64url without padding) and the settings. The answer's `id` and the key make the link `/send/{id}#{base64url key}`.
 3. The recipient's page reads the key from the fragment, `POST /api/v1/vault/sends/{id}/access` (with `password` if asked for), and decrypts `ciphertext` with `iv`.
 
+## Emergency access {#emergency-access}
+
+As in Bitwarden, a person can name someone else of the team as a **trusted emergency contact**, who can reach their personal vault when they cannot: on leave, ill, or gone. **Vault › Emergency access** lists your trusted emergency contacts, and the people who have named you (**Designated as emergency contact**).
+
+1. You name a contact with a level and a wait time of 1 to 90 days (7 unless you choose), with a recent sign-in. At most 20.
+2. The contact accepts, in their own console.
+3. When it is needed, the contact asks for access. You are told at once: in the alert chat, in a banner above your vault, and by a count beside **Emergency access**.
+4. You approve, and access is granted then; or you reject, and the contact stays a contact who may ask again. If you do neither, access is granted when the wait time runs out.
+
+| Level | The contact may |
+| --- | --- |
+| `view` | read your personal items: open them, reveal their secrets and TOTP codes, download their attachments, read what was done with them. Nothing changes them |
+| `takeover` | also take them over: move every one of your personal items, those in the trash too, into their own vault or into a collection they may edit, giving their password. The items keep their content, history and attachments; your agents' grants on them end. From then on they are the contact's, or the collection's, and no longer yours |
+
+You can revoke granted access, or remove the contact, at any time; a takeover already done stays done. The contact needs their own recent sign-in to reveal anything, as for their own items, and their looks are recorded as emergency access. A vault opened this way is read-only and stays out of the contact's own lists, folders and reports. Only personal vaults are reached: shared collections, which owners manage, never are, and agents are never given anything this way.
+
+Owners see every relationship in the team, which gives them no access. A relationship names both people by when their account was made: if either account is removed and made again under the same name, it gives nothing (if the grantor's account is removed, a contact still reaches what is left of their vault).
+
 ## Import and export {#import-export}
 
 Import reads Bitwarden JSON (unencrypted or password-protected) and CSV, 1Password CSV, Chrome, Edge and other Chromium browsers' CSV, Firefox CSV and KeePass 2 XML, into a person's own vault or a collection they may edit. A preview shows how many items of each type and which folders it holds, and which records it cannot read and why, before anything changes. Folders are made by name.
 
-Export writes a person's own vault, or a collection they manage, in Bitwarden's JSON: unencrypted, or password-protected. Both need the person's password every time and are recorded. The password-protected file follows Bitwarden's format:
+Export writes a person's own vault, or a collection they manage, in Bitwarden's JSON: unencrypted, or password-protected. Both need the person's password every time and are recorded. As in Bitwarden, an export leaves attachments out (the console says how many); download them from each item. The password-protected file follows Bitwarden's format:
 
 ```json
 {
@@ -106,7 +140,7 @@ Reports look at the items whose secrets the person may see:
 - **The server can decrypt.** Items are sealed with AES-256-GCM under a key derived from `<data-dir>/master.key`, so a copy of the database alone reveals nothing. But Beacon holds that key, so it can decrypt: it has to, to send an API credential for an agent that may not see it. This is unlike Bitwarden, whose server never sees a key. Protect `master.key` and the host as you would the secrets themselves. Send is the exception: its key never reaches Beacon.
 - **Who may do what is signed.** Items, collections and grants sit under a signed head, anchored in `<data-dir>/team-credentials/epochs`: editing the database file or rolling it back cannot widen anyone's access, and makes the vault refuse to serve until it is restored ([Backup and restore](../self-hosting/backup.md)).
 - **A recent sign-in for secrets.** Revealing or copying a secret, a TOTP code and granting to an agent need a sign-in or the password entered again within the last 15 minutes. A reprompt item asks for the password every time; exporting always does. Five wrong passwords lock this for a quarter of an hour.
-- **Recorded before released.** Reveals (with the field and whether it was copied), agents' reads (with their reasons), uses, TOTP codes, exports, imports, grants and every change are in the audit log, committed before a secret is unsealed. Changes to shared items and agents' uses and reads are echoed to the alert chat; personal vaults stay out of the chat. Secret values never appear in logs, errors or audit details.
+- **Recorded before released.** Reveals (with the field and whether it was copied), agents' reads (with their reasons), uses, TOTP codes, attachments' downloads, exports, imports, grants, emergency access and every change are in the audit log, committed before a secret is unsealed. Changes to shared items, agents' uses and reads, and emergency access (who asked, approved, rejected or took over, never an item) are echoed to the alert chat; personal vaults' items stay out of the chat. Secret values never appear in logs, errors or audit details.
 - **Limits.** Reveals are limited to 60 in ten minutes per person or agent, uses to 120 a minute, and Send links to 60 opens a minute per address and ten wrong passwords in ten minutes per Send.
 
 ## From team credentials {#migration}
