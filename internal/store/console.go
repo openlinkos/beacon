@@ -24,10 +24,15 @@ var bucketConsole = []byte("console_sessions")
 // is what the account's role allows, read afresh each time, and disabling the account ends it. (Sessions
 // of earlier releases bound to a token have no User, and end when next used.) CSRF is the secret every form of the session carries. Address, UserAgent and Method
 // say where it signed in from and how; LastSeen when it was last used (to the minute); Confirmed when the
-// person last entered their password again for a sensitive action (ConfirmConsoleSession).
+// person last entered their password again for a sensitive action (ConfirmConsoleSession). Kind is empty
+// for a console sign-in, or SessionExtension for a browser extension's device credential (devices.go),
+// with the Name the extension gave and the hash of the authorisation Code it was issued for.
 type ConsoleSession struct {
 	Hash      string    `json:"hash"`
 	User      string    `json:"user,omitempty"`
+	Kind      string    `json:"kind,omitempty"`
+	Name      string    `json:"name,omitempty"`
+	Code      string    `json:"code,omitempty"`
 	Created   time.Time `json:"created"`
 	Expires   time.Time `json:"expires"`
 	CSRF      string    `json:"csrf"`
@@ -107,8 +112,9 @@ func (s *Store) createConsoleSession(cs ConsoleSession, ttl time.Duration) (stri
 	return id, cs, nil
 }
 
-// ConsoleSessionByID returns the session whose id this is, if it has not ended. Whether its account may
-// still act is the caller's to check.
+// ConsoleSessionByID returns the console session whose id this is, if it has not ended. Whether its
+// account may still act is the caller's to check. A device credential is never a console session, even
+// when its secret comes as the cookie.
 func (s *Store) ConsoleSessionByID(id string) (ConsoleSession, error) {
 	if id == "" {
 		return ConsoleSession{}, ErrNoSession
@@ -121,7 +127,7 @@ func (s *Store) ConsoleSessionByID(id string) (ConsoleSession, error) {
 		}
 		return nil
 	})
-	if !found || !s.now().Before(cs.Expires) {
+	if !found || cs.Kind != "" || !s.now().Before(cs.Expires) {
 		return ConsoleSession{}, ErrNoSession
 	}
 	return cs, nil
@@ -267,26 +273,38 @@ func (s *Store) EachSession(fn func(SessionRecord) bool) {
 	})
 }
 
-// SessionOf is the console session the principal came with (Principal.InConsoleSession), if it is a
-// person's and has not ended.
+// SessionOf is the console session the principal came with (Principal.InConsoleSession), or its device
+// credential (AuthenticateDevice), if it is a person's and has not ended.
 func (s *Store) SessionOf(p Principal) (ConsoleSession, bool) {
-	if p.proof.kind != proofConsole || !p.Person() {
-		return ConsoleSession{}, false
-	}
 	var cs ConsoleSession
 	found := false
 	_ = s.db.View(func(tx kv.Tx) error {
-		found = decodeKey(tx, bucketConsole, []byte(p.proof.hash), &cs)
+		cs, found = sessionIn(tx, p, s.now())
 		return nil
 	})
-	if !found || cs.User != p.User || !s.now().Before(cs.Expires) {
+	return cs, found
+}
+
+// sessionIn is the live session p came with, read in tx: its console session, or its device credential.
+func sessionIn(tx kv.Tx, p Principal, now time.Time) (ConsoleSession, bool) {
+	kind := ""
+	switch p.proof.kind {
+	case proofConsole:
+	case proofDevice:
+		kind = SessionExtension
+	default:
+		return ConsoleSession{}, false
+	}
+	var cs ConsoleSession
+	if !p.Person() || !decodeKey(tx, bucketConsole, []byte(p.proof.hash), &cs) || cs.Kind != kind || cs.User != p.User || !now.Before(cs.Expires) {
 		return ConsoleSession{}, false
 	}
 	return cs, true
 }
 
-// RecentSignIn reports whether the person signed in to the console session they came with, or entered
-// their password again in it (ConfirmConsoleSession), within d. A bearer credential never is recent.
+// RecentSignIn reports whether the person signed in to the console session they came with (or connected
+// the device credential they came with), or entered their password again in it (ConfirmConsoleSession),
+// within d. Any other bearer credential never is recent.
 func (s *Store) RecentSignIn(p Principal, d time.Duration) bool {
 	cs, ok := s.SessionOf(p)
 	return ok && cs.ConfirmedWithin(s.now(), d)

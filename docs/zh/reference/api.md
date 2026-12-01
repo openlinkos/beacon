@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-35b7307a
+sourceHash: sha256-f866f3c5
 ---
 
 # REST API
@@ -22,6 +22,7 @@ Agent 日常用到的操作也是 [MCP 工具](mcp.md)，调用的是同一个�
 | 由人登录的 MCP 客户端，比如 Claude Code | OAuth 访问令牌，`lba_…`，有效一小时，由客户端刷新 | 通过浏览器登录（[Claude Code](../integrations/claude-code.md)） |
 | 机器或服务（检测点、主机、心跳、变更发送方、指标读取方），或者熟手 | 按名字指定作用域的令牌，`lbt_…` | 在中心上用 `beacon enroll`，或 `beacon token create NAME -scopes … -expires …` |
 | 在控制台上的成员 | 控制台的会话 cookie，每次修改时在 `X-CSRF-Token` 中带上它的 CSRF 密钥 | 用账号密码[登录](#signing-in)，开启两步验证时再输入验证码 |
+| 成员的浏览器扩展 | 设备凭据，`lbd_…`，只能访问密码库中的登录项 | [连接扩展](#browser-extensions)，在控制台上批准 |
 
 比如一个处理告警的脚本：
 
@@ -322,10 +323,23 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/me/two-factor/confirm` | 本会话 | 新身份验证器的第一个 `code`：两步验证随即开启，回答中有十个恢复码，只显示这一次 |
 | `POST /api/v1/me/two-factor/recovery-codes` | 本会话 | 生成新的恢复码，需要 `password` 和 `code`；旧的恢复码随即失效 |
 | `DELETE /api/v1/me/two-factor` | 本会话 | 关闭两步验证，需要 `password` 和 `code`；所有者要求两步验证时不能关闭（`two_factor.required`） |
-| `GET /api/v1/me/sessions` | 本会话 | 你的会话：设备（`user_agent`）、`address`、登录方式、登录时间、最后使用时间，以及哪个是当前会话 |
+| `GET /api/v1/me/sessions` | 本会话 | 你的会话：设备（`user_agent`）、`address`、登录方式、登录时间、最后使用时间，以及哪个是当前会话；浏览器扩展的 `kind` 为 `extension`，并带上它的 `name` |
 | `DELETE /api/v1/me/sessions/{id}` | 本会话 | 结束你的一个会话 |
 | `DELETE /api/v1/me/sessions` | 本会话 | 在其他所有地方退出登录 |
-| `GET /api/v1/sign-ins` | 所有者、`accounts:write`，或成员查看自己的 | 登录日志，新的在前：`username`、`kind`（`console`、`oauth`、`ssh`）、`result`（`success`、`wrong_password`、`wrong_code`、`locked`、`disabled`、`refused`）、`from`、`to`、`limit`、`offset`。每条尝试带时间、方式、地址和 user agent。Agent 一条也看不到 |
+| `GET /api/v1/sign-ins` | 所有者、`accounts:write`，或成员查看自己的 | 登录日志，新的在前：`username`、`kind`（`console`、`oauth`、`ssh`、`extension`）、`result`（`success`、`wrong_password`、`wrong_code`、`locked`、`disabled`、`refused`）、`from`、`to`、`limit`、`offset`。每条尝试带时间、方式、地址和 user agent。Agent 一条也看不到 |
+
+### 浏览器扩展 {#browser-extensions}
+
+成员的[浏览器扩展](../guide/vault.md#browser)用自己的设备凭据 `lbd_…` 填写登录信息，以 `Authorization: Bearer` 发送。连接走 OAuth 授权码流程加 PKCE：扩展在一个标签页中打开 `/workspace/connect-extension?challenge=…&state=…&name=…`，成员在那里批准，控制台把一次性的授权码（两分钟内有效）放进这个标签页地址的片段（`/workspace/connect-extension/done#code=…&state=…`），扩展再用自己的 code verifier 换取凭据。这个凭据代表成员本人，只能访问 `GET /api/v1/vault`、`POST /api/v1/vault/verify`、`GET /api/v1/vault/items`（只有登录项）、`POST /api/v1/vault/items/{id}/reveal`（登录项的 `password` 或 `totp`，用于 `copy` 或 `fill`）和 `/api/v1/devices/current`，访问其他接口都回答 `auth.device_scope`。它在最后一次使用后保持 30 天，和成员的会话列在一起，也和会话一起结束：设置新密码、重置密码、在其他所有地方退出登录，或账号被停用。查看密钥仍按密码库的规则（最近登录过，每次输入密码的条目要输入密码），并以 `via` `extension` 记入审计日志。
+
+| 接口 | 谁 | 做什么 |
+| --- | --- | --- |
+| `POST /api/v1/devices/authorise` | 本会话，且最近登录过 | 批准一个扩展：它的 PKCE `challenge`（S256）和 `name`。回答一次性的 `code` 和它的过期时间 `expires`（`auth.recent_sign_in`） |
+| `POST /api/v1/devices/token` | 任何人 | 用 `code` 和 `code_verifier` 换取凭据：`token`、`expires`、`device` 和 `user`，只显示这一次。授权码不对、已用过或已过期时回答 `device.code_invalid`，并计为一次失败尝试；同一个授权码用两次，换到的凭据会被撤销 |
+| `GET /api/v1/devices` | 本会话 | 你已连接的扩展：`id`、`name`、`address`、`user_agent`、`created`、`last_seen`、`expires` |
+| `DELETE /api/v1/devices/{id}` | 本会话 | 断开其中一个（`device.not_found`） |
+| `GET /api/v1/devices/current` | 设备凭据 | 扩展自己的 `device` 和所属的 `user` |
+| `DELETE /api/v1/devices/current` | 设备凭据 | 扩展自己断开连接 |
 
 ## 成员与 SSH 密钥 {#people-and-ssh-keys}
 
@@ -379,14 +393,14 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | --- | --- | --- |
 | `GET /api/v1/vault` | 人或 Agent | 近期登录是否仍有效（`verified_until`）、有效窗口、支持的导入格式，以及泄露密码检查是否开启 |
 | `POST /api/v1/vault/verify` | 人 | 再次输入密码（`password`）；查看密钥、TOTP 验证码和授权都需要在 15 分钟内登录过或做过这一步 |
-| `GET /api/v1/vault/items` | 人或 Agent | 不含内容的条目，按名称排列；`?type=`、`?folder=`（或 `none`）、`?collection=`（或 `personal`）、`?favourite=true`、`?trash=true`、`?search=`。Agent 只能看到授权给它的条目，永远看不到回收站 |
+| `GET /api/v1/vault/items` | 人或 Agent | 不含内容的条目，按名称排列；`?type=`、`?folder=`（或 `none`）、`?collection=`（或 `personal`）、`?favourite=true`、`?trash=true`、`?search=`，以及 `?uri=` 一个网页地址：只列出有地址[与它匹配](../guide/vault.md#matching)的登录项。Agent 只能看到授权给它的条目，永远看不到回收站；浏览器扩展只能看到登录项 |
 | `POST /api/v1/vault/items` | 人 | 在自己的密码库或自己可以编辑的集合中添加条目（`type`、`name`、`notes`、`fields`、`login`、`card`、`identity`、`ssh_key`、`api`、`reprompt`、`collection_ids`、`folder_id`、`favourite`、`generate_key`） |
 | `GET /api/v1/vault/items/{id}` | 人或 Agent | 单个条目及其内容，不含密钥 |
 | `PATCH /api/v1/vault/items/{id}` | 有 `edit` 权限的人 | 在给定的 `revision` 上修改条目；没有给出的字段保持不变。修改文件夹和收藏只需要此人能看到该条目 |
 | `DELETE /api/v1/vault/items/{id}` | 有 `edit` 权限的人 | 移入回收站 |
 | `POST /api/v1/vault/items/{id}/restore` | 有 `edit` 权限的人 | 从回收站恢复 |
 | `POST /api/v1/vault/items/{id}/purge` | 有 `manage` 权限的人 | 永久删除回收站里的条目 |
-| `POST /api/v1/vault/items/{id}/reveal` | 有 `view` 权限的人，或有 `read` 授权的 Agent | 完整的条目，连同密码历史和当前的 TOTP 验证码。人要给出 `field` 和 `purpose`（`view` 或 `copy`），每次输入密码的条目还要给出 `password`；Agent 要给出 `reason` |
+| `POST /api/v1/vault/items/{id}/reveal` | 有 `view` 权限的人，或有 `read` 授权的 Agent | 完整的条目，连同密码历史和当前的 TOTP 验证码。人要给出 `field` 和 `purpose`（`view`、`copy` 或 `fill`），每次输入密码的条目还要给出 `password`；Agent 要给出 `reason`。浏览器扩展只拿到登录项的用户名、地址和 `field` 指定的那一个密钥（`password`，或 `totp` 表示当前验证码） |
 | `POST /api/v1/vault/items/{id}/totp` | 有 `view` 权限的人 | 当前验证码、周期和剩余秒数 |
 | `GET /api/v1/vault/items/{id}/history` | 人 | 对该条目做过的操作，最新的在前 |
 | `POST /api/v1/vault/items/{id}/use` | 人，或有 `use` 或 `read` 授权的 Agent | 带上密钥发送 API 凭据的请求（`path`、`query`、`body`、`content_type`）；返回 `status`、`content_type` 和去掉了密钥的响应文本 |
@@ -513,6 +527,9 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `auth.csrf` | 403 | 用控制台会话写入时，`X-CSRF-Token` 里没有会话的 CSRF 密钥，或带的不对；刷新控制台 |
 | `auth.failed` | 500 | 登录在 Beacon 这边失败；请重试 |
 | `auth.recent_sign_in` | 403 | 敏感操作需要再输入一次密码：`POST /api/v1/sign-in/confirm` |
+| `auth.device_scope` | 403 | 浏览器扩展的设备凭据只能访问密码库中的登录项；其他客户端请使用令牌 |
+| `device.code_invalid` | 400 | 连接浏览器扩展时，授权码未知、已用过或已过期，或 code verifier 不匹配；请重新连接 |
+| `device.not_found` | 404 | 没有这个属于你的浏览器扩展，或请求没有带扩展的凭据 |
 | `two_factor.unavailable` | 503 | Beacon 现在无法加密保存身份验证器密钥 |
 | `two_factor.not_pending` | 409 | 没有待确认的新身份验证器，或已等待超过 30 分钟；请重新设置 |
 | `two_factor.off` | 409 | 这个账号没有开启两步验证 |

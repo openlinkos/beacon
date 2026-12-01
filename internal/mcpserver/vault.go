@@ -17,6 +17,7 @@ func WithVault(v *vault.Service, configured bool) Option {
 type listSecretsIn struct {
 	Search string `json:"search,omitempty" jsonschema:"only items whose name, username or address contains this"`
 	Type   string `json:"type,omitempty" jsonschema:"only items of this type: login, note, card, identity, ssh_key or api"`
+	URI    string `json:"uri,omitempty" jsonschema:"a web page's address: only logins with an address that matches it, as a browser extension matches them"`
 }
 
 type secretsOut struct {
@@ -45,7 +46,7 @@ func addVaultTools(s *mcp.Server, v *vault.Service) {
 				return nil, secretsOut{}, vault.ErrState
 			}
 			p, _ := principal(ctx)
-			list, err := v.List(p, vault.Filter{Search: in.Search, Type: in.Type})
+			list, err := v.List(p, vault.Filter{Search: in.Search, Type: in.Type, URI: in.URI})
 			return nil, secretsOut{Secrets: list}, err
 		})
 	registerTool(s, &mcp.Tool{Name: "use_secret", Title: "Use an API credential without seeing it",

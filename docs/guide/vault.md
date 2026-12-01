@@ -10,6 +10,59 @@ The model follows Bitwarden's, so a team that keeps its passwords in Vaultwarden
 
 **Collections** lists the collections you are in, with their members, permissions and agents. **Send** and **Reports** are the pages of the same names, and **Tools** holds the generator, import and export, as in Bitwarden; an owner switches the exposed-password check on, and sets the hosts API credentials may go to, under **Tools › Settings**. ⌘ K finds an item by name.
 
+## Fill from your browser {#browser}
+
+Beacon's browser extension fills your logins into web pages, as Bitwarden's does: it lists the logins saved for the page you are on, copies a username, a password or a TOTP code, and fills the login form when you ask. It is in the repository (`contrib/browser-extension`), works in Chrome, Edge and Firefox, and talks only to your Beacon.
+
+### Install {#browser-install}
+
+Build it from the repository, or take `beacon-extension-chrome.zip` or `beacon-extension-firefox.zip` from a release:
+
+```sh
+sh scripts/build-extension.sh   # contrib/browser-extension/dist/chrome, dist/firefox and the two zips
+```
+
+- **Chrome and Edge**: open `chrome://extensions` (`edge://extensions`), switch on **Developer mode**, choose **Load unpacked** and pick `contrib/browser-extension/dist/chrome` (or the unzipped folder).
+- **Firefox**: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick `manifest.json` in `contrib/browser-extension/dist/firefox`. A temporary add-on goes when Firefox closes; to keep it, sign the zip for your own use on addons.mozilla.org ("On your own").
+
+### Connect {#browser-connect}
+
+1. In the extension's settings, enter the address you open Beacon at, such as `https://beacon.example.com`, and allow the extension to reach it when the browser asks.
+2. Choose **Connect**. A tab opens Beacon's **Connect a browser extension** page; sign in if you have to, check that it names the extension you just started from, and choose **Connect**. Beacon asks for your password again when your sign-in is older than the recent sign-in window.
+3. The tab closes and the extension shows whom it is connected as.
+
+**My account › Browser extensions** lists the extensions connected to your vault, with where they were connected from and when they were last used; they are among your **Sessions** too. **Disconnect** ends one at once; so does **Disconnect** in the extension's settings.
+
+### Use {#browser-use}
+
+- **The toolbar button** (Ctrl+Shift+Y, ⌘⇧Y on a Mac) lists the logins saved for the page, and a search over all your logins. Each has buttons to copy the username, the password or the TOTP code, and **Fill**. What you copy is cleared from the clipboard 30 seconds later, whatever it then holds.
+- **Fill** puts the username and the password in the page's login form; it never submits the form. Before filling a page that is not `https://`, or a login that is not saved for the page (one you found by searching), the extension asks first. It fills only the page itself and frames of the same origin, never a frame from another site.
+- **Ctrl+Shift+L** (⌘⇧L) fills the page's login at once when exactly one is saved for it; otherwise it opens the list to choose from. The browser's extension shortcut settings change both keys.
+- **The Beacon icon in login fields** is off at first: switching it on in the settings lets the extension read the pages you open to find login forms (the browser asks to allow it on all sites). Clicking the icon offers the logins saved for that page, never others.
+
+When a password needs your sign-in again (after 15 minutes) or the item asks for your password every time ("reprompt"), the extension asks for your Beacon password in its own window, never in the page.
+
+### How addresses match {#matching}
+
+A login's addresses match the page by their match type, as in Bitwarden:
+
+| Match | The page matches when |
+| --- | --- |
+| `domain` (the default) | it has the same base domain: `https://example.com` matches `https://login.example.com/sign-in`, whatever the scheme, the port or the path |
+| `host` | it has the same host name and port (the port when it is not the scheme's own) |
+| `starts_with` | its address starts with the login's |
+| `exact` | its address is the login's |
+| `regex` | its address matches the login's, a case-insensitive regular expression (RE2) |
+| `never` | never |
+
+The base domain is a host name's last two labels, or three under a shared suffix: the common second levels of countries' domains (`co.uk`, `com.au`, `ne.jp`) and well-known hosting platforms (`github.io`, `vercel.app`, `pages.dev`). Beacon keeps that short list rather than the whole Public Suffix List, so a site under a shared domain the list lacks matches its neighbours there with `domain`: give such a login the `host` match. An IP address, or a name of one label such as `localhost`, is its own base domain. Equivalent domains (Bitwarden's global list) are not supported.
+
+### What the extension may do {#browser-security}
+
+The extension holds a **device credential** of its own, not your password or a console session. It acts for you and reaches only your logins: their names, usernames and addresses, and one login's password or current TOTP code when you copy or fill it, never notes, custom fields, password history or other item types. Every copy and fill is in the item's history and the audit log, with `extension` as the way it came. The credential lasts 30 days after its last use, and ends with your sessions: when you change or reset your password, sign out everywhere, or an owner disables your account. Connecting needs your approval in a signed-in console, and the approval goes only to the browser tab the extension opened ([Security](../self-hosting/security.md#browser-extension)).
+
+The extension sends the address of the page you ask about to your Beacon, to find its logins; it drops the address's fragment. A proxy in front of Beacon may log it.
+
 ## What it holds {#items}
 
 | Type | Fields (secrets in bold) |
@@ -105,7 +158,7 @@ Reports look at the items whose secrets the person may see:
 
 - **The server can decrypt.** Items are sealed with AES-256-GCM under a key derived from `<data-dir>/master.key`, so a copy of the database alone reveals nothing. But Beacon holds that key, so it can decrypt: it has to, to send an API credential for an agent that may not see it. This is unlike Bitwarden, whose server never sees a key. Protect `master.key` and the host as you would the secrets themselves. Send is the exception: its key never reaches Beacon.
 - **Who may do what is signed.** Items, collections and grants sit under a signed head, anchored in `<data-dir>/team-credentials/epochs`: editing the database file or rolling it back cannot widen anyone's access, and makes the vault refuse to serve until it is restored ([Backup and restore](../self-hosting/backup.md)).
-- **A recent sign-in for secrets.** Revealing or copying a secret, a TOTP code and granting to an agent need a sign-in or the password entered again within the last 15 minutes. A reprompt item asks for the password every time; exporting always does. Five wrong passwords lock this for a quarter of an hour.
+- **A recent sign-in for secrets.** Revealing or copying a secret, a TOTP code and granting to an agent need a sign-in or the password entered again within the last 15 minutes, in the same console session or browser extension. A reprompt item asks for the password every time; exporting always does. Five wrong passwords lock this for a quarter of an hour.
 - **Recorded before released.** Reveals (with the field and whether it was copied), agents' reads (with their reasons), uses, TOTP codes, exports, imports, grants and every change are in the audit log, committed before a secret is unsealed. Changes to shared items and agents' uses and reads are echoed to the alert chat; personal vaults stay out of the chat. Secret values never appear in logs, errors or audit details.
 - **Limits.** Reveals are limited to 60 in ten minutes per person or agent, uses to 120 a minute, and Send links to 60 opens a minute per address and ten wrong passwords in ten minutes per Send.
 

@@ -73,10 +73,14 @@ func sessionOf(r *http.Request) (ConsoleSession, bool) {
 	return cs, ok
 }
 
-// viaOf is how the audit log names the way the request came: the console, or the API.
+// viaOf is how the audit log names the way the request came: the console, a browser extension
+// (devices.go), or the API.
 func viaOf(r *http.Request) string {
 	if _, ok := sessionOf(r); ok {
 		return "console"
+	}
+	if fromDevice(r) {
+		return "extension"
 	}
 	return "api"
 }

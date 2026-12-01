@@ -144,7 +144,7 @@ An agent's tools for the [vault](../guide/vault.md). They need `secrets:use` (ev
 
 | Tool | Scope | What it does |
 | --- | --- | --- |
-| `list_secrets` | `secrets:use` | The items your grants give you, without their secrets: type, summary (username, addresses, an API credential's endpoint and method) and your grant's mode and end. `search` and `type` narrow the list |
+| `list_secrets` | `secrets:use` | The items your grants give you, without their secrets: type, summary (username, addresses, an API credential's endpoint and method) and your grant's mode and end. `search`, `type` and `uri` (a web page's address, matched as a browser extension matches it) narrow the list |
 | `use_secret` | `secrets:use` | Send an API credential's request: Beacon adds the secret in its header, sends the item's method to its endpoint with your `path`, `query` and `body`, and returns the status and the answer's text with the secret taken out. You never see the secret. A `use` or `read` grant |
 | `read_secret` | `secrets:use` | Read an item whole (password, TOTP secret and the current code, card number, private key, API secret, hidden fields, password history) with a `reason`, recorded before the secret is unsealed. A `read` grant |
 

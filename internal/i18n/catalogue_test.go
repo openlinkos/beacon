@@ -292,6 +292,9 @@ var hanExempt = []string{
 	"internal/i18n/zh_platform.go",
 	"internal/i18n/i18n_test.go", // tests the translations
 	"internal/ui/vendor/",
+	// the browser extension's Chinese, in the WebExtension locale file the browser reads, and its build
+	"contrib/browser-extension/_locales/zh_CN/messages.json",
+	"contrib/browser-extension/dist/",
 }
 
 // hanPending lists files still being translated. It must shrink to nothing.
