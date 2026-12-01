@@ -1183,8 +1183,8 @@ components:
       properties:
         id: {type: string, description: "Lower-case letters, digits, dots, underscores and dashes; the service label of its results and alerts. Made from the name when left out on create"}
         name: {type: string, description: What people read}
-        type: {type: string, enum: [http, tcp, ping, dns, push, registry, git, rdap, group]}
-        target: {type: string, description: "An http(s) URL (http, registry, git), host:port (tcp), a host (ping), the name to resolve (dns) or a domain (rdap); none for push and group"}
+        type: {type: string, enum: [http, tcp, ping, dns, push, postgres, mysql, mongodb, redis, mqtt, smtp, registry, git, rdap, group]}
+        target: {type: string, description: "An http(s) URL (http, registry, git), host:port (tcp), a host (ping), the name to resolve (dns), a host or host:port (postgres 5432, mysql 3306, mongodb 27017, redis 6379, mqtt 1883 or 8883 with TLS, smtp 25 or 465 with TLS, when no port is given) or a domain (rdap); none for push and group"}
         description: {type: string}
         parent: {type: string, description: A group monitor this one belongs to}
         interval: {type: integer, minimum: 20, description: "Seconds between checks (for push, how often the job must report); default 60"}
@@ -1294,6 +1294,45 @@ components:
           additionalProperties: false
           properties:
             server: {type: string}
+        postgres: {$ref: "#/components/schemas/MonitorSQL"}
+        mysql: {$ref: "#/components/schemas/MonitorSQL"}
+        mongodb:
+          type: object
+          additionalProperties: false
+          properties:
+            tls: {type: boolean}
+            ignore_tls: {type: boolean, description: Do not check the certificate}
+            require_primary: {type: boolean, description: Up only when the server is the writable primary}
+        redis: {$ref: "#/components/schemas/MonitorLogin"}
+        mqtt: {$ref: "#/components/schemas/MonitorLogin"}
+        smtp:
+          type: object
+          additionalProperties: false
+          properties:
+            tls: {type: boolean, description: "TLS from the start (port 465 by default)"}
+            starttls: {type: boolean, description: "Upgrade the connection with STARTTLS, which the server must offer"}
+            ignore_tls: {type: boolean, description: Do not check the certificate}
+    MonitorSQL:
+      type: object
+      description: "How a postgres or mysql monitor signs in and what it asks. Without a username, only the server's greeting is read"
+      additionalProperties: false
+      properties:
+        tls: {type: boolean}
+        ignore_tls: {type: boolean, description: Do not check the certificate}
+        username: {type: string}
+        database: {type: string}
+        password_file: {type: string, description: "A file name in the probes' secrets directory"}
+        query: {type: string, description: "Run after signing in; default SELECT 1 (postgres) or a ping (mysql)"}
+        expected: {type: string, description: "The first value of the first row the query must return"}
+    MonitorLogin:
+      type: object
+      description: How a redis or mqtt monitor connects
+      additionalProperties: false
+      properties:
+        tls: {type: boolean}
+        ignore_tls: {type: boolean, description: Do not check the certificate}
+        username: {type: string, description: "A Redis ACL user (with a password file), or the MQTT user name"}
+        password_file: {type: string, description: "A file name in the probes' secrets directory"}
     MonitorState:
       type: object
       description: What Beacon judged of a monitor
