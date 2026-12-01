@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-6038236d
+sourceHash: sha256-74eca558
 ---
 
 # 目录文件格式 {#the-catalogue}
@@ -124,6 +124,7 @@ resources:
 | `name` | 字符串 | 小写字母、数字和连字符；不得重复；页面地址 `/status/<name>` |
 | `title`、`description`、`footer` | 文本 | 一个字符串，或按语言各一份（`{en: …, zh: …}`）；title 必填，至多 120 字符；description 至多 1000；footer 至多 500 |
 | `logo` | URL | 可选；页头图片的 `https` 地址 |
+| `show_cert_expiry` | 布尔 | 可选；每个组件显示它的监控中最先到期的证书还剩多少天 |
 | `pinned` | 公告 | 可选；`title`（至多 200 字符）、`body`（至多 4000）和 `style`：`info`（默认）、`warning`、`danger` 或 `success` |
 | `host` | 主机名 | 可选；也以这个主机在 `/` 提供页面；不带端口、不带协议、不得与其他页重复 |
 | `default` | 布尔 | 至多一页是 `default` |

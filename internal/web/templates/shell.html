@@ -36,20 +36,7 @@
       {{end}}
     </nav>
     <div class="ol-sidebar-foot">
-      {{if .SignedIn}}
-      <a class="ol-sidebar-status{{if .Side.Tone}} ol-status-{{.Side.Tone}}{{end}}" href="{{.Side.Href}}" title="{{.Side.Text}}"><span class="ol-dot"></span><span>{{.Side.Text}}</span></a>
-      <button class="ol-sidebar-account" type="button" popovertarget="account" title="{{.S.Account}}">
-        {{icon "user"}}
-        <span class="ol-sidebar-account-text"><span class="ol-sidebar-account-name">{{.Who}}</span><span class="ol-sidebar-account-meta">{{.WhoMeta}}</span></span>
-        {{iconSm "chevrons-up-down"}}
-      </button>
-      <div class="ol-menu ol-menu-above" id="account" popover>
-        <div class="ol-menu-header"><span class="ol-entity"><span class="ol-entity-text"><span class="ol-entity-title">{{.Who}}</span><span class="ol-entity-sub" title="{{.S.Scopes}}: {{.WhoScopes}}">{{.WhoScopes}}</span></span></span></div>
-        <hr class="ol-menu-separator">
-        <a class="ol-menu-item" href="{{.AccountHref}}">{{iconSm "user"}}{{.S.YourAccount}}</a>
-        <form method="post" action="{{.SignOut}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="ol-menu-item">{{iconSm "log-out"}}{{.S.SignOut}}</button></form>
-      </div>
-      {{else if .Access}}
+      {{if .Access}}
       <div class="ol-sidebar-status" title="{{.Access}}"><span class="ol-dot"></span><span>{{.Access}}</span></div>
       {{end}}
     </div>
@@ -71,13 +58,11 @@
         </div>
         <div class="bc-page-actions">{{block "actions" .}}{{end}}</div>
       </div>
-{{if .Problem}}<div class="ol-notices"><div class="ol-alert ol-alert-danger" role="alert">{{icon "circle-alert"}}<div class="ol-alert-body"><p>{{.Problem}}</p></div></div></div>{{end}}
 {{template "content" .}}
     </main>
     {{template "project" .Project}}
   </div>
 </div>
-{{if .Toast}}<div class="ol-toaster" role="status"><div class="ol-toast ol-toast-{{.ToastTone}} ol-toast-auto">{{iconSm "circle-check"}} {{.Toast}}</div></div>{{end}}
 {{end}}
 
 {{define "bare"}}<main class="ol-auth" id="main">
@@ -91,7 +76,7 @@
 </main>
 {{end}}
 
-{{/* The foot of every page of the console: what it runs on, and where the project is. */}}
+{{/* The foot of every page: what it runs on, and where the project is. */}}
 {{define "project"}}<footer class="ol-footer">
   <span>{{.Version}}</span>
   <a href="{{.Docs}}">{{.DocsLabel}}</a>

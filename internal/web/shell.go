@@ -28,13 +28,9 @@ type navGroup struct {
 
 type badge struct{ Text, Tone string }
 
-// sideStatus is the line at the foot of the sidebar: how the SSH channel stands.
-type sideStatus struct{ Text, Tone, Href string }
-
 // shellLabels are the shell's own texts.
 type shellLabels struct {
-	Skip, Menu, Sections, Breadcrumb, SignOut, Close, Filters, Clear, Pages, Previous, Next string
-	Account, Scopes, YourAccount                                                            string
+	Skip, Menu, Sections, Breadcrumb, Close string
 }
 
 type shell struct {
@@ -42,29 +38,19 @@ type shell struct {
 	Badges                      []badge
 	Crumbs                      []crumb
 	Nav                         []navGroup
-	SignedIn                    bool
-	Who, WhoMeta, WhoScopes     string
-	CSRF, Version               string
+	Version                     string
 	Access                      string // how a page opened without signing in was opened
-	Side                        sideStatus
-	Toast, ToastTone            string
-	Problem                     string // what went wrong with the form just sent
 	S                           shellLabels
 	Icons                       template.HTML
-	Bare                        bool // the sign-in page: the form beside the brand panel
+	Bare                        bool // the consent page: the form beside the brand panel
 	Statement, Host             string
-	Home, SignOut, AccountHref  string
+	Home                        string
 	SignInHref                  string  // the sign-in page, returning to the unsigned path for this object
 	Project                     project // Beacon's version and the project's links, at the foot of every page
 }
 
 func (s *Server) shellLabels() shellLabels {
-	return shellLabels{
-		Skip: s.t("Skip to content"), Menu: s.t("Menu"), Sections: s.t("Sections"), Breadcrumb: s.t("Breadcrumb"),
-		SignOut: s.t("Sign out"), Close: s.t("Close"), Filters: s.t("Filters"),
-		Clear: s.t("Clear"), Pages: s.t("Pages"), Previous: s.t("Previous page"), Next: s.t("Next page"), Account: s.t("Your account"),
-		Scopes: s.t("Scopes"), YourAccount: s.t("Your account"),
-	}
+	return shellLabels{Skip: s.t("Skip to content"), Menu: s.t("Menu"), Sections: s.t("Sections"), Breadcrumb: s.t("Breadcrumb"), Close: s.t("Close")}
 }
 
 func (s *Server) version() string {
@@ -76,7 +62,7 @@ func (s *Server) version() string {
 
 func (s *Server) baseShell(title string) shell {
 	return shell{Lang: s.Lang.HTML(), Title: title + " – Beacon", Heading: title, S: s.shellLabels(), Icons: sprite, Version: s.version(),
-		Home: consolePath(""), SignOut: consolePath("/sign-out"), AccountHref: consolePath("/account"), Project: s.project()}
+		Home: "/workspace/", Project: s.project()}
 }
 
 // viewOnly is the shell of an alert's or a session's page opened without signing in, with a signed link
