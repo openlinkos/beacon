@@ -35,6 +35,40 @@ const paths: Record<string, ReactNode> = {
     <path d="M15 8V2" />
     <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
   </>,
+  // monitor types: databases, a broker, a mail server
+  'database': <>
+    <ellipse cx="12" cy="5" rx="9" ry="3" />
+    <path d="M3 5v14a9 3 0 0 0 18 0V5" />
+    <path d="M3 12a9 3 0 0 0 18 0" />
+  </>,
+  'cylinder': <>
+    <ellipse cx="12" cy="5" rx="9" ry="3" />
+    <path d="M3 5v14a9 3 0 0 0 18 0V5" />
+  </>,
+  'database-zap': <>
+    <ellipse cx="12" cy="5" rx="9" ry="3" />
+    <path d="M3 5v14a9 3 0 0 0 12 2.84" />
+    <path d="M21 5v3" />
+    <path d="m21 12-3 5h4l-3 5" />
+    <path d="M3 12a9 3 0 0 0 11.59 2.87" />
+  </>,
+  'leaf': <>
+    <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z" />
+    <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12" />
+  </>,
+  'radio-tower': <>
+    <path d="M4.9 16.1C1 12.2 1 5.8 4.9 1.9" />
+    <path d="M7.8 4.7a6.14 6.14 0 0 0-.8 7.5" />
+    <circle cx="12" cy="9" r="2" />
+    <path d="M16.2 4.8c2 2 2.26 5.11.8 7.47" />
+    <path d="M19.1 1.9a9.96 9.96 0 0 1 0 14.1" />
+    <path d="M9.5 18h5" />
+    <path d="m8 22 4-11 4 11" />
+  </>,
+  'mail': <>
+    <rect width="20" height="16" x="2" y="4" rx="2" />
+    <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+  </>,
   'braces': <>
     <path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1" />
     <path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1" />
