@@ -31,9 +31,10 @@ monitors:
   # The drill. `beacon drill fail 15m` makes /drill/healthz answer 503, which every location then sees as a
   # critical outage of the monitor "drill": the whole chain is rehearsed (Beacon's judgement, routing, the
   # card, the agent woken, acknowledgement, silence, recovery) without touching a real service. `drill off`
-  # ends it; 200 otherwise. A location fails it after four failed checks in a row, three minutes of failure:
-  # with the gateway's exercise_target set to this URL, that is the window in which Beacon verifies that
-  # every failure was the rehearsal's, and marks the incident as an exercise in its history.
+  # ends it; 200 otherwise. A location fails it after four failed checks in a row, 50 seconds apart: by then
+  # its last success is more than three minutes old, the window in which Beacon verifies, with the gateway's
+  # exercise_target set to this URL, that every failure was the rehearsal's, and marks the incident as an
+  # exercise in its history.
   - id: drill
     name: drill
     type: http
@@ -41,6 +42,7 @@ monitors:
     interval: 60
     timeout: 10
     retries: 3
+    retry_interval: 50
     severity: critical
     failure_domain: monitoring
     ip_version: ip4
