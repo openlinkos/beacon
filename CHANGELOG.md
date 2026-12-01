@@ -4,6 +4,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- The first probe location, monitor or status page of a new installation can be added in the console: `if_version=0`, the version `GET /config` answers before any change, is accepted and refused once something has changed (`config.conflict`).
 - Public status pages show each component's certificate days left when the page asks for it (`show_cert_expiry`), toned as expiry nears; the console's status page editor offers the switch.
 - On a phone the browser terminal fits the screen instead of running a header's height past it. The public home page names `whoami` and `GET /api/v1/me` instead of the capability discovery that is gone, and the sign-in page speaks of the password vault.
 - The console is one application on one API: its MCP, API and Changes pages read the REST API like the rest, and the console's own `/console/api/v1` (its session, language, capabilities, search, changes and configuration history, and the page adapter) is gone. The browser terminal's WebSocket is `GET /api/v1/machines/{name}/terminal`; signing out is `POST /api/v1/sign-out`. `GET /api/v1/me` gains `links.home`, the public site.
