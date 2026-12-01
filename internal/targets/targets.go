@@ -163,7 +163,7 @@ func sortedKeys[V any](m map[string]V) []string {
 func (s *Set) Groups(file string) []Group { return s.files[file] }
 
 // scope is the file name's prefix (all, a region or a location id), or "" when it has none. The
-// longest matching location id wins, so cdn-pre-us1-x.yaml is not taken for a location cdn-pre.
+// longest matching location id wins, so edge-a-us1-x.yaml is not taken for a location edge-a.
 func scope(name string, locations []string) string {
 	for _, p := range append([]string{"all"}, Regions...) {
 		if strings.HasPrefix(name, p+"-") {

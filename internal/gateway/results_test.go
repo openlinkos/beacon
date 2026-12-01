@@ -52,7 +52,7 @@ probe_duration_seconds{monitor="half",instance="https://y.example/"} 0.1 1793500
 		t.Fatalf("results: %+v", o.results)
 	}
 	r := o.results[0]
-	if r.Monitor != "web" || r.Location != "cdn-pre-us1" || r.OK || r.Reason != "http_status" || r.HTTPStatus != 503 ||
+	if r.Monitor != "web" || r.Location != "edge-a-us1" || r.OK || r.Reason != "http_status" || r.HTTPStatus != 503 ||
 		r.Latency != 250*time.Millisecond || r.CertExpiry.Unix() != 1800000000 || r.At.UnixMilli() != 1793500000000 {
 		t.Fatalf("result: %+v", r)
 	}
@@ -93,7 +93,7 @@ func TestProtocolFiltersTargets(t *testing.T) {
 		{Targets: []string{"https://a.example/"}, Labels: map[string]string{"module": "monitor-a", "service": "a"}},
 		{Targets: []string{"b.example"}, Labels: map[string]string{"module": "monitor-b", "service": "b"}},
 		{Targets: []string{"db.example:5432"}, Labels: map[string]string{"module": "monitor-c", "service": "c"}},
-	}}, []string{"cdn-pre-us1"})
+	}}, []string{"edge-a-us1"})
 	if err != nil {
 		t.Fatal(err)
 	}

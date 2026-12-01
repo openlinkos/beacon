@@ -19,10 +19,10 @@ func TestRotation(t *testing.T) {
 	// that a fake resolver cannot answer: test the logic through a catalogue whose rotations are IPs too.
 	body := `
 locations:
-  - {id: cdn-pre-us1, name: a, region: overseas, network: x, address: 192.0.2.1, rotation: 192.0.2.1}
-  - {id: cdn-pre-us3, name: b, region: overseas, network: x, address: 192.0.2.3, rotation: 192.0.2.1, standby: true}
+  - {id: edge-a-us1, name: a, region: overseas, network: x, address: 192.0.2.1, rotation: 192.0.2.1}
+  - {id: edge-a-us3, name: b, region: overseas, network: x, address: 192.0.2.3, rotation: 192.0.2.1, standby: true}
   - {id: cdn-old, name: c, region: overseas, network: x, address: 192.0.2.9, rotation: 192.0.2.9}
-  - {id: monitor-us1, name: d, region: overseas, network: x}
+  - {id: centre-us1, name: d, region: overseas, network: x}
 resources:
   - {name: cdn-old, kind: vps, expires: 2026-01-01}
 `
@@ -43,15 +43,15 @@ resources:
 	for _, want := range []string{
 		`beacon_rotation_resolve_success{rotation="192.0.2.1"} 1`,
 		`beacon_rotation_members{rotation="192.0.2.1"} 1`,
-		`beacon_location_in_rotation{location="cdn-pre-us1",rotation="192.0.2.1",role="primary"} 1`,
-		`beacon_location_in_rotation{location="cdn-pre-us3",rotation="192.0.2.1",role="standby"} 0`,
+		`beacon_location_in_rotation{location="edge-a-us1",rotation="192.0.2.1",role="primary"} 1`,
+		`beacon_location_in_rotation{location="edge-a-us3",rotation="192.0.2.1",role="standby"} 0`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in\n%s", want, out)
 		}
 	}
 	// the expired machine is not checked, and the location without a rotation neither
-	for _, not := range []string{"cdn-old", "192.0.2.9", "monitor-us1", "beacon_rotation_unknown_address{"} {
+	for _, not := range []string{"cdn-old", "192.0.2.9", "centre-us1", "beacon_rotation_unknown_address{"} {
 		if strings.Contains(out, not) {
 			t.Errorf("should not contain %s:\n%s", not, out)
 		}

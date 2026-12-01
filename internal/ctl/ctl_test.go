@@ -73,7 +73,7 @@ func TestEnroll(t *testing.T) {
 	}
 	defer st.Close()
 	active := func(loc string) error {
-		if loc != "cdn-pre-us1" {
+		if loc != "edge-a-us1" {
 			return errors.New("location " + loc + " is not active")
 		}
 		return nil
@@ -85,14 +85,14 @@ func TestEnroll(t *testing.T) {
 	})
 	ctx := context.Background()
 
-	out, err := c.Enroll(ctx, EnrollRequest{Kind: "probe", Subject: "cdn-pre-us1"})
-	if err != nil || out.Token.Name != "probe-cdn-pre-us1" || out.Token.Subject != "cdn-pre-us1" || !out.Token.Has("probe:write") {
+	out, err := c.Enroll(ctx, EnrollRequest{Kind: "probe", Subject: "edge-a-us1"})
+	if err != nil || out.Token.Name != "probe-edge-a-us1" || out.Token.Subject != "edge-a-us1" || !out.Token.Has("probe:write") {
 		t.Fatalf("Enroll: %+v %v", out, err)
 	}
-	if _, err := c.Enroll(ctx, EnrollRequest{Kind: "probe", Subject: "cdn-pre-us1"}); err == nil || !strings.Contains(err.Error(), "-rotate") {
+	if _, err := c.Enroll(ctx, EnrollRequest{Kind: "probe", Subject: "edge-a-us1"}); err == nil || !strings.Contains(err.Error(), "-rotate") {
 		t.Fatalf("enrolling twice must ask for -rotate: %v", err)
 	}
-	again, err := c.Enroll(ctx, EnrollRequest{Kind: "probe", Subject: "cdn-pre-us1", Rotate: true})
+	again, err := c.Enroll(ctx, EnrollRequest{Kind: "probe", Subject: "edge-a-us1", Rotate: true})
 	if err != nil || again.Secret == out.Secret {
 		t.Fatalf("rotate: %+v %v", again, err)
 	}
