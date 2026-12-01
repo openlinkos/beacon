@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-86539118
+sourceHash: sha256-13ebbbe2
 ---
 
 # 运维控制台
@@ -63,7 +63,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 
 | 页面 | 显示什么 |
 | --- | --- |
-| `/workspace/`（`/console`） | 概览：触发中的告警、正常、故障、暂停和维护中的监控数、正在上报的检测点、在线机器、需要处理的事、计划维护、到期提醒和近期会话（[见下](#the-overview)） |
+| `/workspace/`（`/console`） | 三块功能的概览：正常、故障、等待中、维护中和已暂停的监控项数，待认领的告警，触发中的告警，计划维护，机器和现在谁在机器上，密码库的健康状况，以及最近的状态变化（[见下](#the-overview)） |
 | `/workspace/alerts`、`/workspace/alerts/{id}` | 按视图列出告警：触发中、待认领、已静默和已恢复（`?view=`），静默也在这里管理；每个告警自己的页面（[见下](#the-alerts-page)）处理认领、备注、静默、按需检测和分享链接。`/workspace/incidents` 和 `/workspace/silences` 会转到这里 |
 | `/workspace/monitors`、`/workspace/monitors/{id}`、`/workspace/monitors/new` | 各种类型的监控项，带状态、心跳、可用率、响应时间、检测点和事件；可以添加、编辑、克隆、暂停、恢复和删除（[见下](#monitors-and-status-pages)） |
 | `/workspace/status-pages`、`/workspace/status-pages/{name}` | 公开状态页，就地编辑（[见下](#monitors-and-status-pages)） |
@@ -85,30 +85,20 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 | `/workspace/settings` | 分区的设置：常规、安全（两步验证、会话时长）、告警（路由、升级和通知到人的服务商）、SSH 和存储 |
 | `/workspace/mcp`、`/workspace/api` | 怎么连接 Claude Code、Codex 和其他 MCP 客户端（每个都以你的一个 Agent 登录）、各个工具，以及 REST API 和它的 OpenAPI 描述 |
 | `/workspace/account` | 你的资料、密码、两步验证、登录会话和 SSH 密钥 |
-| `/console/setup`、`/console/join`、`/console/reset`、`/oauth/authorize` | 一次性初始化、邀请与重置密码页面，以及 MCP 客户端的 OAuth 2.1 授权页 |
+| `/workspace/sign-in`、`/workspace/setup`、`/workspace/join`、`/workspace/reset`、`/oauth/authorize` | 登录（含两步验证）、一次性初始化、邀请与重置密码链接（旧的 `/console/...` 链接会转到这里），以及 MCP 客户端的 OAuth 2.1 授权页 |
 
 ### 概览 {#the-overview}
 
-`/console` 首先显示当前健康状态。如果严重告警没有通知人员的渠道，这里会提示。状态区能打开触发中的告警、正在监控的服务和检测点。覆盖条按最近五分钟内实际在上报的检测点计数。
+概览是第一页，覆盖三块功能：
 
-各尺寸的屏幕都在状态区下方显示待处理队列。展开**系统详情**可查看机器连接情况、今天的 SSH 会话、通道状态和配置版本。
+- 严重告警可能到不了人时给出警告，并说明原因；
+- 正常、故障、等待中、维护中和已暂停的监控项各有多少，多少告警在等人认领；
+- 触发中的告警，最严重的在前，以及谁认领了；生效中或计划中的维护；
+- 机器、NAT 后未连接的机器，以及现在谁在机器上（每个进行中的会话都能点开实时查看）；
+- 对能用密码库的人，显示它的健康状况：检查了多少密码，其中多少弱、多少重复使用；
+- 监控项最近的状态变化及原因。
 
-**需要处理**先列触发中的告警，最严重的在前。已认领或静默的告警排在其余之后。Pushover 设备回应可以暂停新的升级通知。触发中且未静默的告警会留在**告警 → 待认领**，直到有人认领。随后，**需要处理**会列出 Beacon 发现、但还没有触发中告警提到的问题：
-
-- 服务失败；
-- 检测点不再上报；
-- NAT 后的机器没连上；
-- Hook 没能唤醒 Agent；
-- 通道被暂停。
-
-概览还会显示：
-
-- 公众现在看到的状态页；
-- 近期安排：进行中或计划中的维护，以及 30 天内到期的资源；
-- 今天唤醒的 Agent；
-- 最近的会话和变更。
-
-**严重告警通知**会显示各渠道的发送时机和最近的提供方响应。Beacon 能将 Pushover 的设备回应关联到当前目的地已受理的通知时，会显示这条回应。选择**验证聊天通知**或**验证手机通知**，可以在新标签页打开相应演练指南，核对预期接收方是否实际收到了通知。
+页面会自动刷新；每一块都链接到对应的页面。
 
 ### 监控和状态页 {#monitors-and-status-pages}
 

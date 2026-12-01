@@ -59,7 +59,7 @@ Your own profile, password and SSH keys are under **My account**, from your name
 
 | Page | What it shows |
 | --- | --- |
-| `/workspace/` (`/console`) | Overview: firing alerts, monitors up, down, paused and in maintenance, reporting probe locations, online machines, what needs attention, planned maintenance, expiring resources and recent sessions ([below](#the-overview)) |
+| `/workspace/` (`/console`) | Overview across the three products: monitors up, down, pending, in maintenance and paused, alerts awaiting a person, what is firing, maintenance, the machines and who is on them now, the vault's health, and the latest changes of state ([below](#the-overview)) |
 | `/workspace/alerts`, `/workspace/alerts/{id}` | Alerts in views: firing, unacknowledged, silenced and resolved (`?view=`), with silences managed here; each alert's page ([below](#the-alerts-page)) handles acknowledgement, notes, silences, probing on demand and share links. `/workspace/incidents` and `/workspace/silences` lead here |
 | `/workspace/monitors`, `/workspace/monitors/{id}`, `/workspace/monitors/new` | Monitors of every type with their state, heartbeats, uptime, response times, locations and events; add, edit, clone, pause, resume and remove them ([below](#monitors-and-status-pages)) |
 | `/workspace/status-pages`, `/workspace/status-pages/{name}` | Public status pages, edited in place ([below](#monitors-and-status-pages)) |
@@ -81,30 +81,20 @@ Your own profile, password and SSH keys are under **My account**, from your name
 | `/workspace/settings` | Settings in sections: general, security (two-factor, session lifetime), alerting (routing, escalation and the providers that page people), SSH and storage |
 | `/workspace/mcp`, `/workspace/api` | How to connect Claude Code, Codex and other MCP clients (each signs in as one of your agents), the tools, and the REST API with its OpenAPI description |
 | `/workspace/account` | Your profile, password, two-factor sign-in, sign-in sessions and SSH keys |
-| `/console/setup`, `/console/join`, `/console/reset`, `/oauth/authorize` | One-time setup, invitation and password-reset flows, and the OAuth 2.1 consent page for MCP clients |
+| `/workspace/sign-in`, `/workspace/setup`, `/workspace/join`, `/workspace/reset`, `/oauth/authorize` | Signing in (with the two-factor step), one-time setup, invitation and password-reset links (older `/console/...` links lead here), and the OAuth 2.1 consent page for MCP clients |
 
 ### The overview {#the-overview}
 
-`/console` opens with the current health summary and flags when critical alerts have no route to people. The summary links to firing alerts, monitored services and reporting probe locations. The coverage bar uses the count of locations reporting in the last five minutes.
+The overview is the first page, across the three products:
 
-The response queue follows the summary on every screen. Expand **System details** for machine connectivity, today's SSH sessions, the channel state and the configuration version.
+- a warning when critical alerts may not reach people, saying why;
+- how many monitors are up, down, pending, in maintenance and paused, and how many alerts await a person;
+- what is firing, the worst first, with who acknowledged it; and maintenance in force or planned;
+- the machines, those behind NAT that are not connected, and who is on a machine now (each live session opens to be watched);
+- for people with the vault, its health: how many passwords were checked, how many are weak and how many are reused;
+- the latest changes of state of the monitors, with their reasons.
 
-**Needs attention** lists the alerts firing, the worst first. Those someone acknowledged or silenced come after the rest. A Pushover device acknowledgement can pause new escalations. The active, unsilenced alert stays in **Alerts → Unacknowledged** until someone takes over. Next, **Needs attention** lists what Beacon sees going wrong that no firing alert names:
-
-- a service failing;
-- a probe location gone quiet;
-- a machine behind NAT not connected;
-- a failed delivery to an agent hook;
-- the channel paused.
-
-The overview also shows:
-
-- the status pages, as the public sees them;
-- what is coming up: maintenance in progress or planned, and resources expiring within 30 days;
-- today's agent hook deliveries;
-- the latest sessions and changes.
-
-**Critical notifications** shows the scheduled routes and each recent provider response. For Pushover, it shows a reported device acknowledgement when Beacon can link it to the accepted submission for the current destination. Use **Verify chat delivery** or **Verify phone delivery** for the drill that checks your intended recipient. These links open the guide in a new tab.
+It refreshes itself; each part links to its page.
 
 ### Monitors and status pages {#monitors-and-status-pages}
 
