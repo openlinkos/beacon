@@ -196,7 +196,7 @@ A headless agent's token renews itself before it expires, so nobody has to hand 
 
 1. **Ask the agent** *"what did you do with the last alert?"* after the drill in step 4.
 2. **Read the timeline from `get_alert` next to the console's alert page.** The hook's call, the session on the machine, the `probe_now` result and the note should all be there.
-3. **Open the Hooks page** (`/console/hooks`). Every call should have status 202 and no retries.
+3. **Check the hook's calls** in what `get_alert` answers (`agents`): every call should have status 202 and no retries.
 
 When it does not work:
 

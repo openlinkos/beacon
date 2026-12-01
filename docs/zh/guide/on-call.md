@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e835cf23
+sourceHash: sha256-ef641018
 ---
 
 # 让 Agent 值班
@@ -200,7 +200,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: applicatio
 
 1. **第 4 步的演练结束后，问 Agent** *「上一个告警你做了什么？」*
 2. **把 `get_alert` 里的时间线和控制台的告警页对着看。** 钩子的调用、机器上的会话、`probe_now` 的结果和备注都应该在。
-3. **打开 Hook 页面**（`/console/hooks`）。每次调用都应该是 202，没有重试。
+3. **检查钩子的调用**：看 `get_alert` 应答里的 `agents`，每次调用都应该是 202，没有重试。
 
 不工作时：
 
