@@ -4,6 +4,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- The audit and sign-in logs keep each time on one line instead of wrapping it over three beside a long detail.
 - A monitor's response-time chart keeps a decimal below 10 ms, so a fast service's axis no longer reads "1 ms, 1 ms, 2 ms".
 - A probe location's region is named in words (海外, 中国大陆) on a monitor's page and in its form, as on the locations page, instead of `overseas`.
 - The command line says how it finds the running service: `beacon` and `beacon setup -h` name `BEACON_DATA_DIR`, and a command that cannot reach the service suggests setting it to the directory `beacon serve -data-dir` was given.
