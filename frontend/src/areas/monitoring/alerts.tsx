@@ -6,7 +6,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
-import { useI18n } from '../../lib/i18n'
+import { msg, useI18n } from '../../lib/i18n'
 import { fullURL, href, navigate, setQuery } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, EmptyState, Field, Menu, Modal, Mono, PageHeader, SkeletonRows, Tag, copyText, toast, useConfirm } from '../../ui'
@@ -241,6 +241,13 @@ function SilencesView() {
   )
 }
 
+// timelineWords name the kinds of events on an alert's timeline (bridge's Event.Kind).
+const timelineWords: Record<string, string> = {
+  started: msg('Started'), acknowledged: msg('Acknowledged'), note: msg('Note'), silenced: msg('Silenced'),
+  silence_ended: msg('Silence ended'), agent: msg('Agent woken'), agent_run: msg('Agent run'), probe_now: msg('Checked again'),
+  change: msg('Change'), session: msg('Session'), command: msg('Command'), heartbeat: msg('Push'), resolved: msg('Resolved'),
+}
+
 export function AlertPage({ id }: { id: string }) {
   const { t, format } = useI18n()
   const me = useMe()
@@ -452,7 +459,7 @@ export function AlertPage({ id }: { id: string }) {
             <li key={i} data-kind={e.kind}>
               <time dateTime={e.at}>{format.dateTime(e.at)}</time>
               <span>
-                <strong>{e.kind}</strong>
+                <strong>{timelineWords[e.kind] ? t(timelineWords[e.kind]) : e.kind}</strong>
                 {e.by && <span className="muted-text"> · {e.by}</span>}
                 {e.via && <span className="muted-text"> ({e.via})</span>}
                 {e.text && <span className="mon-timeline-text"> {e.text}</span>}

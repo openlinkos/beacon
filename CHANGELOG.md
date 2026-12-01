@@ -4,6 +4,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- In Chinese, an alert's timeline names its events (认领, 备注, 已静默…) and the overview says why alerts may not reach people in Chinese, instead of in Beacon's internal English words.
 - An invitation or password reset link made in the console is shown and copied as a whole address even when Beacon has no public address set, rather than as a path the person it is sent to cannot open; so are share links.
 - Public status pages: the overall state at the top (such as "2 components are down") is readable again in the light theme, and the count of probe locations agrees with its number ("1 probe location").
 - In Chinese, the sign-in log says a sign-in succeeded (`成功`) instead of calling it the sign-in time, and setting up two-factor sign-in continues (`继续`) instead of going to the next page.

@@ -6,7 +6,7 @@
 import type { MouseEvent } from 'react'
 import { Icon } from '../../icons'
 import { useResource } from '../../lib/api'
-import { useI18n } from '../../lib/i18n'
+import { msg, useI18n } from '../../lib/i18n'
 import { href, navigate } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { EmptyState, PageHeader, SkeletonRows, StatCard } from '../../ui'
@@ -15,6 +15,18 @@ import { describe } from './maintenance'
 import { EventList } from './monitors'
 import { severityTone, severityWords } from './shared'
 import type { MonitorEvent, MonitorList } from './shared'
+
+// readinessWords are the reasons Beacon gives when alerts may not reach people (bridge.Ready), so that
+// they are shown in the person's language.
+const readinessWords = [
+  msg('no Watchdog from the rule engine since start'),
+  msg('the Watchdog from the rule engine stopped'),
+  msg('the Feishu long connection is down'),
+  msg('a Feishu API call failed in the last 10 minutes'),
+  msg('the Feishu API budget for this month is used up'),
+  msg('the notification webhook has a failed delivery waiting to retry'),
+  msg('Slack has a failed delivery waiting to retry'),
+]
 
 export function OverviewPage() {
   const { t, format } = useI18n()
@@ -55,7 +67,7 @@ export function OverviewPage() {
       <PageHeader title={t('Overview')} />
       {alerting && !alerting.ready && (
         <p className="callout callout-warning" role="status">
-          <Icon name="triangle-alert" size="xs" /> {t('Alerts may not reach people: {why}', { why: (alerting.not_ready ?? []).join('; ') })}
+          <Icon name="triangle-alert" size="xs" /> {t('Alerts may not reach people: {why}', { why: (alerting.not_ready ?? []).map(w => (readinessWords.includes(w) ? t(w) : w)).join('; ') })}
         </p>
       )}
       {list.loading ? <SkeletonRows rows={2} /> : (
