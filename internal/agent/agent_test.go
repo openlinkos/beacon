@@ -14,11 +14,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/exercise"
 	"github.com/openlinkos/beacon/internal/hostmetrics"
 )
 
 type gateway struct {
 	mu       sync.Mutex
+	order    []string // "observation" and "push", as they arrive
 	pushes   []string
 	status   int // for pushes; 0 = 204
 	targets  string
@@ -76,6 +78,12 @@ func (g *gateway) server(t *testing.T, target string) *httptest.Server {
 				return
 			}
 			g.pushes = append(g.pushes, string(b))
+			g.order = append(g.order, "push")
+			w.WriteHeader(http.StatusNoContent)
+		case exercise.ObservationPath:
+			g.mu.Lock()
+			g.order = append(g.order, "observation")
+			g.mu.Unlock()
 			w.WriteHeader(http.StatusNoContent)
 		case "/api/v1/agent/requests":
 			g.mu.Lock()
@@ -332,5 +340,29 @@ func TestWriteTextLine(t *testing.T) {
 		if got := strings.TrimSpace(w.String()); got != c.want {
 			t.Errorf("%q -> %q, want %q", c.in, got, c.want)
 		}
+	}
+}
+
+// TestDrillReceiptBeforeResults: the centre judges a monitor as its results arrive and checks that each
+// failure of the drill was the rehearsal's, so the receipt reaches it before the results do.
+func TestDrillReceiptBeforeResults(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set(exercise.ReceiptHeader, "receipt-1")
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(target.Close)
+	gw := &gateway{
+		targets:  `[{"targets":["` + target.URL + `/drill"],"labels":{"module":"http_2xx","service":"drill","severity":"critical"}}]`,
+		settings: `{"location":"edge-a-cn1","exercise":{"target":"` + target.URL + `/drill","module":"http_2xx","challenge":"tok"}}`,
+	}
+	srv := gw.server(t, target.URL)
+	a := New(Config{Gateway: srv.URL + "/", Token: "lbt_test", StateDir: t.TempDir()})
+	if err := a.Cycle(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	gw.mu.Lock()
+	defer gw.mu.Unlock()
+	if len(gw.order) < 2 || gw.order[0] != "observation" || gw.order[1] != "push" {
+		t.Fatalf("the receipt went after the results: %v", gw.order)
 	}
 }

@@ -160,6 +160,7 @@ func (g *Gate) runJob(ctx context.Context, who Actor, in JobInput, rj *runningJo
 		rj.job.State = store.JobStopped
 	}
 	j := rj.job
+	j.Results = slices.Clone(rj.job.Results)
 	rj.mu.Unlock()
 	if err := g.d.Store.PutJob(j); err != nil {
 		g.d.Log.Error("job was not filed", "job", j.ID, "err", err)
@@ -238,6 +239,7 @@ func (g *Gate) runJobMachine(ctx context.Context, who Actor, in JobInput, rj *ru
 	})
 	rj.mu.Lock()
 	j := rj.job
+	j.Results = slices.Clone(rj.job.Results) // the other machines go on writing theirs
 	rj.mu.Unlock()
 	if err := g.d.Store.PutJob(j); err != nil {
 		g.d.Log.Warn("job progress was not filed", "job", j.ID, "err", err)
