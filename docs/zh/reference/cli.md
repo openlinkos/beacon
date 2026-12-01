@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c9ebbb3a
+sourceHash: sha256-99a3d479
 ---
 
 # 命令行
@@ -184,14 +184,14 @@ docker exec beacon beacon token list
 
 ## beacon-probe
 
-探针 Agent（[检测点位置](../self-hosting/probes.md)）。模块在 `password_file` 里指名的文件只从 `-secrets-dir`（默认 `/etc/beacon-probe/secrets`）按文件名读取。模块写了路径会被拒绝。
+探针 Agent（[检测点位置](../self-hosting/probes.md)）。模块在 `password_file` 里指名的文件只从 `-secrets-dir`（默认 `/etc/beacon-probe/secrets`）按文件名读取。模块写了路径会被拒绝。`docker` 模块只问 `-docker-host` 上的 Docker Engine（默认 `unix:///var/run/docker.sock`；在 TCP 上监听且不带 TLS 的，比如套接字代理，写 `tcp://host:port`），从不问中心给的地址（[Docker 容器](../guide/monitoring.md#docker)）。
 
 | 子命令 | 参数 | 作用 |
 | --- | --- | --- |
-| `agent` | `-gateway`、`-token-file`、`-state`、`-interval`、`-textfile`、`-proc`、`-listen`、`-secrets-dir` | 推送模式：从网关（`-gateway`）拉取目标和模块，每 `-interval`（默认 `1m`）检测一轮并推送结果。网关够不着时，结果在 `-state`（默认 `/var/lib/beacon-probe`）里的磁盘队列中排队。`-token-file`（默认 `/etc/beacon-probe/token`）存 `beacon enroll probe` 发的令牌。`-textfile`（默认 `/var/lib/beacon-probe/textfile`）读 `*.prom` 文件，即心跳。`-proc`（默认 `/proc`）采集主机自身指标。`-listen`（默认 `127.0.0.1:17009`，留空关闭）上提供 `/healthz` 和 `/metrics` 供手工查看 |
-| `serve` | `-listen`、`-modules`、`-textfile`、`-proc`、`-secrets-dir` | 拉取模式，像 Blackbox Exporter：给抓取方应答 `/probe` 和 `/metrics`。`-modules`（默认 `/etc/beacon-probe/modules.yml`）在 SIGHUP 时重载 |
+| `agent` | `-gateway`、`-token-file`、`-state`、`-interval`、`-textfile`、`-proc`、`-listen`、`-secrets-dir`、`-docker-host` | 推送模式：从网关（`-gateway`）拉取目标和模块，每 `-interval`（默认 `1m`）检测一轮并推送结果。网关够不着时，结果在 `-state`（默认 `/var/lib/beacon-probe`）里的磁盘队列中排队。`-token-file`（默认 `/etc/beacon-probe/token`）存 `beacon enroll probe` 发的令牌。`-textfile`（默认 `/var/lib/beacon-probe/textfile`）读 `*.prom` 文件，即心跳。`-proc`（默认 `/proc`）采集主机自身指标。`-listen`（默认 `127.0.0.1:17009`，留空关闭）上提供 `/healthz` 和 `/metrics` 供手工查看 |
+| `serve` | `-listen`、`-modules`、`-textfile`、`-proc`、`-secrets-dir`、`-docker-host` | 拉取模式，像 Blackbox Exporter：给抓取方应答 `/probe` 和 `/metrics`。`-modules`（默认 `/etc/beacon-probe/modules.yml`）在 SIGHUP 时重载 |
 | `check` | `-modules` | 校验模块文件，按中心导入时的同样规则 |
-| `run` MODULE TARGET | `-modules`、`-secrets-dir` | 检测一次并打印结果 |
+| `run` MODULE TARGET | `-modules`、`-secrets-dir`、`-docker-host` | 检测一次并打印结果 |
 | `version` | | 版本、提交和构建 |
 
 ## beacon-oncall
