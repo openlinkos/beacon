@@ -3,10 +3,10 @@
 export type Action = 'shell' | 'exec' | 'upload' | 'download' | 'forward'
 export const actions: Action[] = ['shell', 'exec', 'upload', 'download', 'forward']
 
-export type AccountGrant = { account: string; actions: Action[] }
+type AccountGrant = { account: string; actions: Action[] }
 export type MachineAccount = { name: string; note?: string }
 
-export type LastSession = { id: string; started: string; actor: string; kind: string; live: boolean }
+type LastSession = { id: string; started: string; actor: string; kind: string; live: boolean }
 
 export type Machine = {
   name: string
@@ -47,7 +47,7 @@ export type MachineDetail = {
 export type MachineGroup = { id: string; name: string; parent?: string; note?: string; path: string; machines: number; created: string; created_by?: string }
 
 export type Subject = { kind: 'person' | 'group' | 'everyone' | 'agent' | 'token'; name?: string }
-export type LabelSelector = { key: string; value?: string }
+type LabelSelector = { key: string; value?: string }
 export type MachineSelector = { all?: boolean; names?: string[]; groups?: string[]; labels?: LabelSelector[] }
 
 export type AccessRule = {
@@ -165,7 +165,7 @@ export type TransferRecord = {
   protocol: string
 }
 
-export type JobResult = {
+type JobResult = {
   machine: string
   account?: string
   state: string
@@ -195,7 +195,7 @@ export type Job = {
   results: JobResult[]
 }
 
-export type FileEntry = { name: string; type: 'file' | 'dir' | 'link' | 'other'; size: number; mode: string; modified?: string }
+type FileEntry = { name: string; type: 'file' | 'dir' | 'link' | 'other'; size: number; mode: string; modified?: string }
 export type Listing = { machine: string; account: string; path: string; entries: FileEntry[]; session: string }
 
 export function subjectKey(s: Subject): string {

@@ -12,7 +12,7 @@ import type { Column, TerminalEvent } from '../../ui'
 import { enc } from './types'
 import type { Session, SessionCommand, Transcript, TransferRecord } from './types'
 
-export function kindText(t: (s: string) => string, k: string): string {
+function kindText(t: (s: string) => string, k: string): string {
   return ({ shell: t('Shell'), exec: t('Command'), sftp: t('SFTP'), forward: t('Port forward'), file: t('File tool'), subsystem: t('Subsystem') } as Record<string, string>)[k] ?? k
 }
 

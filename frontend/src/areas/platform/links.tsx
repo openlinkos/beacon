@@ -10,7 +10,7 @@ import { AuthLayout } from './signin'
 
 type LinkInfo = { kind: 'setup' | 'invite' | 'reset'; role?: string; note?: string; invited_by?: string; user?: string; expires: string; tokens?: string[] }
 
-export type LinkRoute = 'setup' | 'join' | 'reset'
+type LinkRoute = 'setup' | 'join' | 'reset'
 
 export function LinkPage({ route, code }: { route: LinkRoute; code: string }) {
   const { t } = useI18n()
