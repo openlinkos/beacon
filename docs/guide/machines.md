@@ -191,6 +191,17 @@ Every command run on a machine is a **command record**: time, who (a person, or 
 
 A **job** runs one command on several machines, or every machine of a group, ten at a time, each a recorded session: the console's batch commands, or `run_command` with `machines`; with `background` it answers at once, and `get_job` returns each machine's output so far or stops it.
 
+## Reach a database {#databases}
+
+A database is reached through the machine that can reach it, with a forwarded port: the access rule must allow `forward` on that machine for the person or agent. For a PostgreSQL server on `db-1`:
+
+```bash
+ssh -p 17002 -N -L 5433:127.0.0.1:5432 db-1@beacon.example.com
+psql -h 127.0.0.1 -p 5433 -U app appdb      # or point DBeaver, DataGrip or any client at 127.0.0.1:5433
+```
+
+The forward is a session: who opened it, from which machine, to which address and port, when, how long and how many bytes, on the session's page and in the audit log; pausing, ending the session or a change of the rules closes it at once. Beacon does not read the database protocol, so command rules and command records do not see SQL statements: keep the database's own audit log (PostgreSQL's `log_statement`, MySQL's audit plugin) for statement-level records, and give agents database accounts with only the rights they need. A web database client and RDP sessions are not part of Beacon ([Goals](../about/goals.md#not-doing)).
+
 ## Pause, or stop one agent
 
 `beacon ssh pause` closes every open session at once, and refuses new ones until `beacon ssh resume`. `ssh status` says which. Anyone with `machines:write` may pause the channel; only a person, or `beacon ssh resume` on the host, resumes it.
