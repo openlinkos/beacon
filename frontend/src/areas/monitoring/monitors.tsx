@@ -481,7 +481,7 @@ function MonitorDetail({ id, colours, onChanged }: { id: string; colours: Map<st
           {chart.times.length > 1
             ? (
               <>
-                <Chart label={t('Response time by location')} times={chart.times} series={chart.series.map(s => ({ ...s, label: locationName(locations, s.label) }))} format={v => format.number(Math.round(v)) + ' ms'} />
+                <Chart label={t('Response time by location')} times={chart.times} series={chart.series.map(s => ({ ...s, label: locationName(locations, s.label) }))} format={v => format.number(v < 10 ? Math.round(v * 10) / 10 : Math.round(v)) + ' ms'} />
                 <ul className="mon-legend" aria-hidden="true">
                   {chart.series.map((s, i) => <li key={s.label} style={{ ['--swatch' as string]: `var(${legendColours[i % legendColours.length]})` }}>{locationName(locations, s.label)}</li>)}
                 </ul>
