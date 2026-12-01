@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-07876a79
+sourceHash: sha256-081eadca
 ---
 
 # 检测一个服务
@@ -219,7 +219,7 @@ Agent 或独立令牌安排的维护只公告、不让任何东西安静：期�
 https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime
 ```
 
-`kind` 是 `status`（默认）、`uptime`（24 小时）、`uptime-30d`、`response`（毫秒）或 `cert`（证书剩余天数）。徽章说的不会比状态页多，所以没有公开状态页展示的监控没有徽章。`?lang=zh` 用中文显示文字。
+`kind` 是 `status`（默认）、`uptime`（24 小时）、`uptime-30d`、`response`（毫秒）或 `cert`（证书剩余天数）。徽章说的不会比状态页多，所以没有公开状态页展示的监控没有徽章。`?lang=zh` 用中文显示文字。在控制台里，状态页编辑器中组件的 **…** 菜单里有**徽章**：每一种徽章现在的样子，以及可以复制的 Markdown。
 
 ## 修改时不踩到别人 {#change-it-without-stepping-on-anyone}
 

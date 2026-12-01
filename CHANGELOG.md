@@ -4,6 +4,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- The console's status page editor sets the page's languages (a page made in the Chinese console starts in Chinese, where before every page was English only and `?lang=zh` did nothing), and a component's menu shows its monitor's badges with their Markdown to copy.
 - A terminal tab whose session a person ended shows it as closed, with who ended it, instead of as failed in red.
 - The vault's lifetimes for an agent's access and for a Send say "1 day", not "1 days".
 - Beacon has an icon: the console, its server pages and the public pages show the Beacon mark in the browser's tab, and `/favicon.ico` no longer answers 404 (an error in the browser's console on every page).
