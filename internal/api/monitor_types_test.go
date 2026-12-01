@@ -29,7 +29,8 @@ func TestOpenAPIMonitorTypes(t *testing.T) {
 		t.Errorf("Monitor.type lists %v, the model %v", props["type"].Enum, monitor.Types)
 	}
 	for _, ty := range monitor.Types {
-		if _, ok := props[ty]; !ok && ty != monitor.TypePush && ty != monitor.TypeGroup {
+		// push, group and docker monitors have no settings of their own
+		if _, ok := props[ty]; !ok && ty != monitor.TypePush && ty != monitor.TypeGroup && ty != monitor.TypeDocker {
 			t.Errorf("Monitor has no settings for %s", ty)
 		}
 	}

@@ -10,13 +10,14 @@ import { useI18n } from '../../lib/i18n'
 import { href, navigate } from '../../lib/router'
 import { EmptyState, Field, PageHeader, SkeletonRows, Tag, copyText, toast } from '../../ui'
 import { monitorTypes, regionWords, servicePorts, serviceTypes, severities, severityWords, typeWords, useLocations } from './shared'
-import type { LoginSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, ServiceType, SQLSettings, TagView } from './shared'
+import type { GRPCSettings, LoginSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, ServiceType, SQLSettings, TagView } from './shared'
 
 type Channel = { id: string; name: string; type: string; default: boolean; disabled: boolean }
 
 const typeIcons: Record<MonitorType, string> = {
   http: 'globe', tcp: 'plug', ping: 'radio', dns: 'search', push: 'upload', postgres: 'database', mysql: 'cylinder', mongodb: 'leaf',
-  redis: 'database-zap', mqtt: 'radio-tower', smtp: 'mail', registry: 'layers', git: 'git-commit', rdap: 'calendar-clock', group: 'group',
+  redis: 'database-zap', mqtt: 'radio-tower', smtp: 'mail', grpc: 'heart-pulse', docker: 'container', registry: 'layers', git: 'git-commit',
+  rdap: 'calendar-clock', group: 'group',
 }
 
 const targetHelp: Partial<Record<MonitorType, string>> = {
@@ -30,6 +31,8 @@ const targetHelp: Partial<Record<MonitorType, string>> = {
   redis: 'cache.example.com',
   mqtt: 'broker.example.com',
   smtp: 'mail.example.com:587',
+  grpc: 'grpc.example.com:443',
+  docker: 'web',
   registry: 'https://registry.example.com',
   git: 'https://git.example.com/team/repo.git',
   rdap: 'example.com',
@@ -42,6 +45,7 @@ function isService(type: MonitorType): type is ServiceType {
 // usesTLS says whether the monitor's check speaks TLS, and so has a certificate to warn of.
 function usesTLS(m: Monitor): boolean {
   if (m.type === 'http' || m.type === 'tcp') return true
+  if (m.type === 'grpc') return !m.grpc?.plaintext
   if (!isService(m.type)) return false
   const s = m[m.type] as { tls?: boolean; starttls?: boolean } | undefined
   return !!(s?.tls || s?.starttls)
@@ -178,9 +182,10 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
         </div>
         {m.type !== 'push' && m.type !== 'group' && (
           <Field
-            label={m.type === 'rdap' ? t('Domain') : m.type === 'tcp' || isService(m.type) ? t('Host and port') : m.type === 'ping' || m.type === 'dns' ? t('Host name') : t('URL')}
+            label={targetLabel(t, m.type)}
             htmlFor="mon-target"
-            help={isService(m.type) ? t('Port {port} when left out.', { port: servicePort(m) ?? '' }) : undefined}
+            help={isService(m.type) ? t('Port {port} when left out.', { port: servicePort(m) ?? '' })
+              : m.type === 'docker' ? t('Its name or ID, as docker ps shows it.') : undefined}
           >
             <input id="mon-target" required value={m.target ?? ''} placeholder={targetHelp[m.type]} spellCheck={false} onChange={e => set('target', e.target.value.trim())} />
           </Field>
@@ -263,6 +268,13 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
             onChange={v => set('mongodb', clean({ ...m.mongodb, require_primary: v || undefined }))} />
         </Section>
       )}
+      {m.type === 'grpc' && <GRPCSection value={m.grpc} onChange={v => set('grpc', clean(v))} />}
+      {m.type === 'docker' && (
+        <Section title={t(typeWords.docker)}>
+          <p className="muted-text">{t('Each location you choose below asks the Docker Engine on its own host whether the container runs and, when it has a health check, whether it is healthy.')}</p>
+          <p className="muted-text">{t('The probe needs read access to the Docker socket. Rather than the socket itself, give it a socket proxy that allows only container inspection, and name the proxy with beacon-probe -docker-host.')}</p>
+        </Section>
+      )}
       {m.type === 'smtp' && (
         <Section title={t(typeWords.smtp)}>
           <Field label={t('Security')} htmlFor="mon-smtp-security">
@@ -303,7 +315,9 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
 
       {probes && (
         <Section title={t('From where')}>
-          <p className="muted-text">{t('Every probe location when none is chosen. A monitor is down when at least two locations, and half of those reporting, agree.')}</p>
+          <p className="muted-text">{m.type === 'docker'
+            ? t('Choose at least one location: those whose hosts run the container.')
+            : t('Every probe location when none is chosen. A monitor is down when at least two locations, and half of those reporting, agree.')}</p>
           <div className="mon-checks">
             {locations.map(l => (
               <Check
@@ -511,6 +525,28 @@ function SQLSection({ type, value, onChange }: { type: 'postgres' | 'mysql'; val
   )
 }
 
+// GRPCSection is a gRPC monitor's service, TLS and metadata.
+function GRPCSection({ value, onChange }: { value?: GRPCSettings; onChange: (v: GRPCSettings) => void }) {
+  const { t } = useI18n()
+  const v = value ?? {}
+  const patch = (p: Partial<GRPCSettings>) => onChange({ ...v, ...p })
+  return (
+    <Section title={t(typeWords.grpc)}>
+      <Field label={t('Service name')} htmlFor="mon-grpc-service"
+        help={t('As the server registers it with its health service, such as shop.Orders; the whole server when left empty.')}>
+        <input id="mon-grpc-service" value={v.service ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ service: e.target.value.trim() || undefined })} />
+      </Field>
+      <Check label={t('Without TLS (h2c)')} checked={!!v.plaintext} onChange={on => patch({ plaintext: on || undefined, ignore_tls: on ? undefined : v.ignore_tls })} />
+      {!v.plaintext && <Check label={t('Accept any certificate')} checked={!!v.ignore_tls} onChange={on => patch({ ignore_tls: on || undefined })} />}
+      <Field label={t('Metadata')} htmlFor="mon-grpc-metadata" help={t('One per line, as key: value, the key in lower case. Sent with the call.')}>
+        <textarea id="mon-grpc-metadata" rows={2} spellCheck={false} value={Object.entries(v.metadata ?? {}).map(([k, x]) => `${k}: ${x}`).join('\n')}
+          onChange={e => patch({ metadata: lowerKeys(headers(e.target.value)) })} />
+      </Field>
+      <p className="muted-text">{t('The probe calls grpc.health.v1.Health/Check and wants SERVING.')}</p>
+    </Section>
+  )
+}
+
 // LoginSection is a Redis or MQTT monitor's TLS and credentials.
 function LoginSection({ type, value, onChange }: { type: 'redis' | 'mqtt'; value?: LoginSettings; onChange: (v: LoginSettings) => void }) {
   const { t } = useI18n()
@@ -582,6 +618,16 @@ export function Check({ label, hint, checked, onChange }: { label: string; hint?
   )
 }
 
+function targetLabel(t: (s: string) => string, type: MonitorType): string {
+  switch (type) {
+    case 'rdap': return t('Domain')
+    case 'docker': return t('Container')
+    case 'tcp': case 'grpc': return t('Host and port')
+    case 'ping': case 'dns': return t('Host name')
+  }
+  return isService(type) ? t('Host and port') : t('URL')
+}
+
 function keepCommon(x: Monitor): Partial<Monitor> {
   return { id: x.id, name: x.name, description: x.description, locations: x.locations, tags: x.tags, channels: x.channels, severity: x.severity, parent: x.parent }
 }
@@ -611,6 +657,11 @@ function headers(s: string): Record<string, string> | undefined {
   return Object.keys(out).length ? out : undefined
 }
 
+// lowerKeys puts gRPC metadata keys in lower case, as HTTP/2 sends them.
+function lowerKeys(o?: Record<string, string>): Record<string, string> | undefined {
+  return o && Object.fromEntries(Object.entries(o).map(([k, v]) => [k.toLowerCase(), v]))
+}
+
 function toggle(list: string[] | undefined, id: string, on: boolean): string[] | undefined {
   const out = (list ?? []).filter(x => x !== id)
   if (on) out.push(id)
@@ -626,7 +677,7 @@ function clean<T extends object>(o: T): T | undefined {
 // tidy sends what the type uses, without the empty parts.
 function tidy(m: Monitor): Monitor {
   const out: Monitor = { ...m }
-  for (const k of ['http', 'tcp', 'ping', 'dns', 'registry', 'git', 'rdap', ...serviceTypes] as const) {
+  for (const k of ['http', 'tcp', 'ping', 'dns', 'registry', 'git', 'rdap', 'grpc', ...serviceTypes] as const) {
     if (k !== m.type) delete out[k]
   }
   if (m.type === 'push' || m.type === 'group') delete out.target

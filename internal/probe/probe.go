@@ -38,12 +38,17 @@ const (
 	ReasonNoReply    = "no_reply"    // no echo reply to a ping
 	ReasonDNSAnswer  = "dns_answer"  // the name resolved, but not to what was expected
 	ReasonRedirects  = "redirects"   // more redirects than allowed
+	ReasonNotServing = "not_serving" // a gRPC health service answered, but not SERVING
+	ReasonNotFound   = "not_found"   // the Docker Engine has no such container
+	ReasonNotRunning = "not_running" // the container is not running (exited, paused, restarting, …)
+	ReasonUnhealthy  = "unhealthy"   // the container runs, but its health check does not say healthy
 )
 
-// Reasons lists every failure reason, for the console's filters and the documentation.
-var Reasons = []string{ReasonDNS, ReasonConnect, ReasonTimeout, ReasonTLS, ReasonNotSSL, ReasonHTTPStatus, ReasonBody,
+// Reasons lists every failure reason, for the console's filters and the documentation: a gRPC
+// server's status other than OK is one of its own (GRPCReason).
+var Reasons = append([]string{ReasonDNS, ReasonConnect, ReasonTimeout, ReasonTLS, ReasonNotSSL, ReasonHTTPStatus, ReasonBody,
 	ReasonBanner, ReasonProtocol, ReasonAuth, ReasonManifest, ReasonConfig, ReasonKeyword, ReasonJSON, ReasonNoReply,
-	ReasonDNSAnswer, ReasonRedirects}
+	ReasonDNSAnswer, ReasonRedirects, ReasonNotServing, ReasonNotFound, ReasonNotRunning, ReasonUnhealthy}, grpcReasons()...)
 
 // Sample is one line of the result: name{labels} value. Type is gauge unless set (counter).
 type Sample struct {
@@ -63,12 +68,14 @@ type Result struct {
 
 // Prober runs probes. RootCAs is nil for the system's roots and Resolver nil for the system's resolver
 // (tests set their own). SecretsDir is the one directory the files modules name (password_file) are read
-// from (secrets.go); empty for DefaultSecretsDir.
+// from (secrets.go); empty for DefaultSecretsDir. DockerHost is the Docker Engine the docker prober asks
+// (docker.go), as the probe's operator configured it; empty for DefaultDockerHost.
 type Prober struct {
 	RootCAs    *x509.CertPool
 	Resolver   *net.Resolver
 	UserAgent  string
 	SecretsDir string
+	DockerHost string
 }
 
 // Run probes target with module m, within the module's timeout and ctx.
@@ -116,6 +123,10 @@ func (p *Prober) run(ctx context.Context, m *Module, target, challenge string, a
 		r = p.mqtt(ctx, m.MQTT, target)
 	case "smtp":
 		r = p.smtp(ctx, m.SMTP, target)
+	case "grpc":
+		r = p.grpc(ctx, m.GRPC, target)
+	case "docker":
+		r = p.docker(ctx, target)
 	default:
 		r = Result{Reason: ReasonConfig, Detail: "unknown prober " + m.Prober}
 	}
@@ -324,6 +335,9 @@ var helps = map[string]string{
 	"probe_ssl_earliest_cert_expiry":        "The earliest expiry of the certificates the server presented",
 	"probe_failure_info":                    "Why the probe failed (1 for the reason)",
 	"probe_domain_expiry_timestamp_seconds": "When the domain expires, from RDAP",
+	"probe_grpc_status_code":                "The gRPC status code of the health check",
+	"probe_grpc_healthcheck_response":       "What the gRPC health service answered (1 for its serving status)",
+	"probe_docker_container_state":          "The container's state (1 for the one it is in)",
 }
 
 // Write puts a result in the Prometheus text format.

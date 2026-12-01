@@ -267,7 +267,16 @@ func TestMonitors(t *testing.T) {
 		!strings.Contains(string(e.s.ModulesFor(9)), dbModule) || !strings.Contains(string(e.s.ModulesFor(2)), module) {
 		t.Errorf("a service monitor needs protocol 3, and a probe of protocol 2 still gets the rest")
 	}
-	for p := 1; p <= 2; p++ {
+	grpc := monitor.Monitor{ID: "orders", Type: monitor.TypeGRPC, Target: "orders.example.com:443", GRPC: &monitor.GRPC{Service: "shop.Orders"}}
+	if _, _, err := e.s.SaveMonitor(ctx, api, grpc, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	grpcModule := monitor.ModuleName("orders")
+	if e.s.ModuleProtocol(grpcModule) != 4 || strings.Contains(string(e.s.ModulesFor(3)), grpcModule) || !strings.Contains(string(e.s.ModulesFor(4)), grpcModule) ||
+		!strings.Contains(string(e.s.ModulesFor(3)), dbModule) {
+		t.Errorf("a gRPC monitor needs protocol 4, and a probe of protocol 3 still gets the rest")
+	}
+	for p := 1; p <= 3; p++ {
 		if _, err := probe.ParseModules(e.s.ModulesFor(p)); err != nil {
 			t.Errorf("probes of protocol %d read their modules: %v", p, err)
 		}

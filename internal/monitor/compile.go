@@ -241,6 +241,12 @@ func (m *Monitor) Module() (*probe.Module, error) {
 	case TypeSMTP:
 		s := orZero(m.SMTP)
 		mod.SMTP = probe.SMTPModule{IPConfig: ip, ServiceTLS: serviceTLS(s.TLS, s.IgnoreTLS), StartTLS: s.StartTLS}
+	case TypeGRPC:
+		g := orZero(m.GRPC)
+		mod.GRPC = probe.GRPCModule{IPConfig: ip, ServiceTLS: serviceTLS(!g.Plaintext, g.IgnoreTLS), Service: g.Service,
+			Metadata: maps.Clone(g.Metadata)}
+	case TypeDocker:
+		// nothing more: the target names the container, and the probe's operator the Docker Engine
 	default:
 		return nil, fmt.Errorf("a %s monitor is not probed", m.Type)
 	}

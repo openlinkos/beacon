@@ -46,6 +46,20 @@ func TestMonitorTools(t *testing.T) {
 	if res, text := call(t, write, "delete_monitor", map[string]any{"id": "cache"}); res.IsError {
 		t.Errorf("delete_monitor: %s", text)
 	}
+	health := map[string]any{"monitor": map[string]any{"name": "Orders", "type": "grpc", "target": "orders.example.com:50051",
+		"grpc": map[string]any{"plaintext": true, "service": "shop.Orders"}}}
+	if res, text := call(t, write, "save_monitor", health); res.IsError || !strings.Contains(text, `"plaintext":true`) {
+		t.Errorf("save_monitor of a grpc monitor: %s", text)
+	}
+	container := map[string]any{"monitor": map[string]any{"name": "Web container", "type": "docker", "target": "web", "locations": []string{"edge-1"}}}
+	if res, text := call(t, write, "save_monitor", container); res.IsError || !strings.Contains(text, `"type":"docker"`) {
+		t.Errorf("save_monitor of a docker monitor: %s", text)
+	}
+	for _, id := range []string{"orders", "web-container"} {
+		if res, text := call(t, write, "delete_monitor", map[string]any{"id": id}); res.IsError {
+			t.Errorf("delete_monitor %s: %s", id, text)
+		}
+	}
 	bad := map[string]any{"monitor": map[string]any{"id": "shop", "type": "http", "target": "nonsense"}}
 	if res, text := call(t, write, "save_monitor", bad); !res.IsError || !strings.Contains(text, "config.invalid") {
 		t.Errorf("an invalid change: %s", text)
