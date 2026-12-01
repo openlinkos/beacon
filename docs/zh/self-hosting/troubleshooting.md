@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-69c59b57
+sourceHash: sha256-939093ea
 ---
 
 # 常见问题
@@ -47,7 +47,7 @@ Beacon 的提示会说明出了什么问题，通常也会说明怎么解决。�
 
 ### beacon 命令连不上正在运行的服务 {#a-beacon-command-cannot-reach-the-running-service}
 
-`beacon token list` 之类的命令失败，提示 `cannot reach the running service at /var/lib/beacon/ctl.sock: …` 和 `(run this inside the container: docker exec beacon beacon …)`。
+`beacon token list` 之类的命令失败，提示 `cannot reach the running service at /var/lib/beacon/ctl.sock: …` 和 `(run this inside the container: docker exec beacon beacon …; or set BEACON_DATA_DIR to the -data-dir beacon serve was started with)`。
 
 **原因**。命令行通过数据目录里的管理套接字和服务通信。这个套接字只在服务运行的地方才有。
 

@@ -43,7 +43,7 @@ Two other messages:
 
 ### A beacon command cannot reach the running service
 
-A command such as `beacon token list` fails with `cannot reach the running service at /var/lib/beacon/ctl.sock: …` and `(run this inside the container: docker exec beacon beacon …)`.
+A command such as `beacon token list` fails with `cannot reach the running service at /var/lib/beacon/ctl.sock: …` and `(run this inside the container: docker exec beacon beacon …; or set BEACON_DATA_DIR to the -data-dir beacon serve was started with)`.
 
 **Why.** The command line talks to the service through an admin socket in the data directory. The socket exists only where the service runs.
 
