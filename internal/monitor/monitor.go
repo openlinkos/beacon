@@ -1,7 +1,7 @@
 // Package monitor is what a person adds and edits to watch a service: a monitor of one type (HTTP,
-// TCP, ping, DNS, push, a database, a message broker or a mail server, registry, git, RDAP, or a group
-// of other monitors), how often it is checked and from which probe locations, when it counts as down,
-// and which notification channels hear of it.
+// TCP, ping, DNS, push, a database, a message broker or a mail server, gRPC health, a Docker container,
+// registry, git, RDAP, or a group of other monitors), how often it is checked and from which probe
+// locations, when it counts as down, and which notification channels hear of it.
 //
 // Monitors live in Beacon's configuration (package configdb), with its versions, history and revert.
 // They compile to what the probes read, target groups and modules (compile.go), so that the probe
@@ -40,6 +40,8 @@ const (
 	TypeRedis    = "redis"    // a Redis server answers PING
 	TypeMQTT     = "mqtt"     // an MQTT broker accepts a connection
 	TypeSMTP     = "smtp"     // a mail server greets and answers EHLO (and STARTTLS)
+	TypeGRPC     = "grpc"     // a gRPC server's standard health service says SERVING
+	TypeDocker   = "docker"   // a container on the probe location's own host runs (and is healthy)
 	TypeRegistry = "registry" // a container registry serves a manifest
 	TypeGit      = "git"      // a Git repository answers over HTTP
 	TypeRDAP     = "rdap"     // a domain's registration, and its expiry
@@ -48,7 +50,7 @@ const (
 
 // Types lists the types of monitor, in the order the console offers them.
 var Types = []string{TypeHTTP, TypeTCP, TypePing, TypeDNS, TypePush, TypePostgres, TypeMySQL, TypeMongoDB, TypeRedis, TypeMQTT,
-	TypeSMTP, TypeRegistry, TypeGit, TypeRDAP, TypeGroup}
+	TypeSMTP, TypeGRPC, TypeDocker, TypeRegistry, TypeGit, TypeRDAP, TypeGroup}
 
 // ServiceTypes are the types that speak a service's own protocol to a host, on its usual port unless
 // the target names another.
@@ -138,6 +140,9 @@ type Monitor struct {
 	Redis    *Login    `json:"redis,omitempty" yaml:"redis,omitempty"`
 	MQTT     *Login    `json:"mqtt,omitempty" yaml:"mqtt,omitempty"`
 	SMTP     *SMTP     `json:"smtp,omitempty" yaml:"smtp,omitempty"`
+	GRPC     *GRPC     `json:"grpc,omitempty" yaml:"grpc,omitempty"`
+	// A docker monitor has no settings of its own: its target names the container, and each probe
+	// asks the Docker Engine its operator gave it.
 }
 
 // Tag puts a monitor in a tag, with an optional value (env: production). The tag's colour is the
@@ -270,6 +275,16 @@ type SMTP struct {
 	TLS       bool `json:"tls,omitempty" yaml:"tls,omitempty"`
 	StartTLS  bool `json:"starttls,omitempty" yaml:"starttls,omitempty"`
 	IgnoreTLS bool `json:"ignore_tls,omitempty" yaml:"ignore_tls,omitempty"`
+}
+
+// GRPC asks the standard health service (grpc.health.v1.Health/Check) of the server at the target
+// about Service, the server as a whole when empty, over TLS unless Plaintext (HTTP/2 in clear text,
+// h2c), sending Metadata as request headers.
+type GRPC struct {
+	Service   string            `json:"service,omitempty" yaml:"service,omitempty"`
+	Plaintext bool              `json:"plaintext,omitempty" yaml:"plaintext,omitempty"`
+	IgnoreTLS bool              `json:"ignore_tls,omitempty" yaml:"ignore_tls,omitempty"`
+	Metadata  map[string]string `json:"metadata,omitempty" yaml:"metadata,omitempty"`
 }
 
 var (
@@ -414,6 +429,9 @@ func (m *Monitor) Normalize() {
 	if m.Type != TypeSMTP {
 		m.SMTP = nil
 	}
+	if m.Type != TypeGRPC {
+		m.GRPC = nil
+	}
 	// the certificate is checked unless TLS is on and asked not to be
 	for _, s := range []*SQL{m.Postgres, m.MySQL} {
 		if s != nil {
@@ -432,6 +450,17 @@ func (m *Monitor) Normalize() {
 	}
 	if s := m.SMTP; s != nil {
 		s.IgnoreTLS = s.IgnoreTLS && (s.TLS || s.StartTLS)
+	}
+	if g := m.GRPC; g != nil {
+		g.Service = strings.TrimSpace(g.Service)
+		g.IgnoreTLS = g.IgnoreTLS && !g.Plaintext
+		if len(g.Metadata) == 0 {
+			g.Metadata = nil
+		}
+	}
+	if m.Type == TypeDocker {
+		// the container's name as the Engine shows it (/web) or as people say it (web)
+		m.Target, m.IPVersion = strings.TrimPrefix(m.Target, "/"), ""
 	}
 	if m.Type == TypeGroup || m.Type == TypePush {
 		m.Target = ""
@@ -581,10 +610,14 @@ func (m *Monitor) checkTarget(bad func(string, ...any)) {
 			strings.ContainsFunc(t, unicode.IsSpace) {
 			bad("target: an http:// or https:// URL without credentials or a fragment")
 		}
-	case TypeTCP:
+	case TypeTCP, TypeGRPC:
 		host, port, err := net.SplitHostPort(t)
 		if n, perr := strconv.Atoi(port); err != nil || host == "" || perr != nil || n < 1 || n > 65535 || !hostOK(host) {
 			bad("target: host:port, such as example.com:443")
+		}
+	case TypeDocker:
+		if !probe.ValidContainer(t) {
+			bad("target: the container's name or id, such as web: letters, digits, dots, dashes and underscores")
 		}
 	case TypePing:
 		if !hostOK(t) {
@@ -723,7 +756,8 @@ func (m *Monitor) checkSettings(bad func(string, ...any)) {
 	m.checkServices(bad)
 }
 
-// checkServices checks the settings of the database, broker and mail server types.
+// checkServices checks the settings of the database, broker and mail server types, gRPC's, and where
+// a Docker container is looked for.
 func (m *Monitor) checkServices(bad func(string, ...any)) {
 	oneLine := func(field, s string, n int) {
 		if len(s) > n || strings.ContainsFunc(s, unicode.IsControl) {
@@ -773,6 +807,16 @@ func (m *Monitor) checkServices(bad func(string, ...any)) {
 	}
 	if s := m.SMTP; s != nil && s.TLS && s.StartTLS {
 		bad("smtp: tls (port 465) or starttls, not both")
+	}
+	if g := m.GRPC; g != nil {
+		pm := probe.Module{Prober: "grpc", GRPC: probe.GRPCModule{Service: g.Service, Metadata: g.Metadata}}
+		if err := pm.Check(); err != nil {
+			bad("%v", err)
+		}
+	}
+	if m.Type == TypeDocker && (len(m.Locations) == 0 || len(m.Regions) > 0) {
+		bad("locations: name the probe locations whose hosts run the container, and no region: " +
+			"each location asks its own host's Docker Engine")
 	}
 }
 
@@ -867,6 +911,11 @@ func (m Monitor) Clone() Monitor {
 	}
 	c.Postgres, c.MySQL, c.MongoDB, c.Redis, c.MQTT, c.SMTP = clonePtr(m.Postgres), clonePtr(m.MySQL), clonePtr(m.MongoDB),
 		clonePtr(m.Redis), clonePtr(m.MQTT), clonePtr(m.SMTP)
+	if m.GRPC != nil {
+		g := *m.GRPC
+		g.Metadata = maps.Clone(m.GRPC.Metadata)
+		c.GRPC = &g
+	}
 	return c
 }
 

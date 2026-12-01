@@ -87,3 +87,66 @@ func TestServiceTypes(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// gRPC health and Docker containers: their settings are checked and compile to the probers of protocol
+// 4; a docker monitor names the locations whose hosts run the container.
+func TestGRPCAndDockerTypes(t *testing.T) {
+	check := func(m *Monitor) error {
+		t.Helper()
+		m.Normalize()
+		return m.Check(Known{})
+	}
+	g := Monitor{ID: "orders", Type: TypeGRPC, Target: "orders.example.com:443", GRPC: &GRPC{Service: " shop.Orders ", IgnoreTLS: true,
+		Metadata: map[string]string{"x-tenant": "blue"}}}
+	if err := check(&g); err != nil {
+		t.Fatal(err)
+	}
+	mod, err := g.Module()
+	if err != nil || mod.Prober != "grpc" || mod.Protocol() != 4 {
+		t.Fatalf("grpc module: %+v %v", mod, err)
+	}
+	if gm := mod.GRPC; !gm.TLS || gm.TLSConfig == nil || !gm.TLSConfig.InsecureSkipVerify || gm.Service != "shop.Orders" || gm.Metadata["x-tenant"] != "blue" {
+		t.Errorf("grpc module: %+v", gm)
+	}
+	c := g.Clone()
+	c.GRPC.Metadata["x-tenant"] = "red"
+	if g.GRPC.Metadata["x-tenant"] != "blue" {
+		t.Error("a clone shares the metadata")
+	}
+	plain := Monitor{ID: "local", Type: TypeGRPC, Target: "10.0.0.5:50051", GRPC: &GRPC{Plaintext: true, IgnoreTLS: true}}
+	if err := check(&plain); err != nil || plain.GRPC.IgnoreTLS {
+		t.Errorf("h2c: %v %+v", err, plain.GRPC)
+	}
+	if mod, _ := plain.Module(); mod.GRPC.TLS || mod.GRPC.TLSConfig != nil {
+		t.Errorf("h2c module: %+v", mod.GRPC)
+	}
+
+	d := Monitor{ID: "web", Type: TypeDocker, Target: "/web", Locations: []string{"edge-a"}, IPVersion: "ip6"}
+	if err := check(&d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Target != "web" || d.IPVersion != "" {
+		t.Errorf("normalised: %q %q", d.Target, d.IPVersion)
+	}
+	if mod, err := d.Module(); err != nil || mod.Prober != "docker" || mod.Protocol() != 4 {
+		t.Errorf("docker module: %+v %v", mod, err)
+	}
+
+	for want, m := range map[string]Monitor{
+		"target: host:port":     {ID: "a", Type: TypeGRPC, Target: "orders.example.com"},
+		"grpc.metadata":         {ID: "a", Type: TypeGRPC, Target: "orders.example.com:443", GRPC: &GRPC{Metadata: map[string]string{"grpc-timeout": "1S"}}},
+		"grpc.service":          {ID: "a", Type: TypeGRPC, Target: "orders.example.com:443", GRPC: &GRPC{Service: "a\nb"}},
+		"target: the container": {ID: "a", Type: TypeDocker, Target: "../images", Locations: []string{"edge-a"}},
+		"locations: name the":   {ID: "a", Type: TypeDocker, Target: "web"},
+		"and no region":         {ID: "a", Type: TypeDocker, Target: "web", Locations: []string{"edge-a"}, Regions: []string{"overseas"}},
+	} {
+		if err := check(&m); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	changed := Monitor{ID: "x", Type: TypeDocker, Target: "web", Locations: []string{"edge-a"}, GRPC: &GRPC{Service: "s"}}
+	changed.Normalize()
+	if changed.GRPC != nil {
+		t.Error("a type change keeps the gRPC settings")
+	}
+}
