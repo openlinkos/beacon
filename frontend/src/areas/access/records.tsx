@@ -163,14 +163,17 @@ export function JobsPage({ selected }: { selected?: string }) {
   const columns: Column<Job>[] = [
     { key: 'created', header: t('Started'), width: '170px', value: j => j.created, render: j => <time className="nowrap" dateTime={j.created}>{format.dateTime(j.created)}</time> },
     { key: 'command', header: t('Command'), primary: true, render: j => <code className="mono-text command-cell">{j.command}</code> },
-    { key: 'actor', header: t('Who'), render: j => j.actor },
+    { key: 'actor', header: t('Who'), render: j => j.schedule ? <span className="subject" title={t('A run of a scheduled job')}><Icon name="calendar-clock" size="xs" />{j.actor}</span> : j.actor },
     { key: 'machines', header: t('Machines'), value: j => j.results.length, render: j => t('{ok} of {count} succeeded', { ok: j.results.filter(r => r.state === 'ok').length, count: j.results.length }) },
     { key: 'state', header: t('State'), width: '120px', render: j => <span className={'pill-status ' + jobTone[j.state]}>{jobState(t, j.state)}</span> },
   ]
   return (
     <div className="page-stack">
       <PageHeader title={t('Jobs')} subtitle={t('One command on several machines at once, each a recorded session. Agents start them with run_command.')}
-        actions={ssh && <button type="button" className="button primary" onClick={() => setAdding(true)}><Icon name="play" size="xs" /><span>{t('Run a command')}</span></button>} />
+        actions={<>
+          <a className="button" href={href('/job-schedules')}><Icon name="calendar-clock" size="xs" /><span>{t('Scheduled jobs')}</span></a>
+          {ssh && <button type="button" className="button primary" onClick={() => setAdding(true)}><Icon name="play" size="xs" /><span>{t('Run a command')}</span></button>}
+        </>} />
       <DataTable label={t('Jobs')} rows={jobs.data?.jobs} loading={jobs.loading} error={jobs.error && errorText(jobs.error)} columns={columns} rowKey={j => j.id}
         defaultSort={{ key: 'created', dir: 'desc' }} onRowClick={j => navigate(href('/jobs/' + enc(j.id)))} activeKey={selected}
         empty={<EmptyState icon="layers" title={t('No jobs yet')}>{t('Run a command on several machines, or every machine of a group, and see each one\'s output.')}</EmptyState>} />

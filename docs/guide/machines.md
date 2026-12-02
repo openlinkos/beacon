@@ -209,6 +209,10 @@ Every command run on a machine is a **command record**: time, who (a person, or 
 
 A **job** runs one command on several machines, or every machine of a group, ten at a time, each a recorded session: the console's batch commands, or `run_command` with `machines`; with `background` it answers at once, and `get_job` returns each machine's output so far or stops it.
 
+### Scheduled jobs {#scheduled-jobs}
+
+A person can run a job on a schedule: every so many minutes, or when a cron expression says (five fields, in a time zone: `30 3 * * *` with `Asia/Shanghai` is every day at 03:30 there). **Jobs › Scheduled jobs** adds one, switches it off or on, runs it at once and lists its latest runs; each run is a normal job with a link from its schedule. A scheduled job always runs as the person who made it, and only as far as they still reach its machines: saving it checks that they may run the command there now, and each run checks again, machine by machine. A run whose maker may no longer run jobs (their account disabled, their role lowered) is refused, and the refusal is in its history, the audit log and the chat. A run has no client address, so an access rule limited to source networks gives it nothing. A run that comes due while the one before still goes is skipped; runs missed while Beacon was stopped are not made up. Only its maker changes what a schedule runs; a person with `machines:write` sees every schedule and may switch any off or remove it. Agents schedule their own work and use `run_command`; REST has `/api/v1/job-schedules`.
+
 ## Reach a database {#databases}
 
 A database is reached through the machine that can reach it, with a forwarded port: the access rule must allow `forward` on that machine for the person or agent. For a PostgreSQL server on `db-1`:

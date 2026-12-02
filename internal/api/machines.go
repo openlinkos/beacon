@@ -64,6 +64,7 @@ func (s *Server) gateError(w http.ResponseWriter, err error) {
 		{sshgate.ErrTerminateForbidden, http.StatusForbidden, "session.terminate_forbidden"},
 		{sshgate.ErrTerminated, http.StatusConflict, "session.terminated"},
 		{sshgate.ErrNoJob, http.StatusNotFound, "job.not_found"},
+		{sshgate.ErrNoSchedule, http.StatusNotFound, "schedule.not_found"},
 		{sshgate.ErrDisconnected, http.StatusServiceUnavailable, "machine.disconnected"},
 		{store.ErrUnrecorded, http.StatusServiceUnavailable, "audit.not_recorded"},
 	} {

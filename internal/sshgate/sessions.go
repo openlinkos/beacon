@@ -337,6 +337,8 @@ func (g *Gate) Tidy(ctx context.Context) {
 	defer flush.Stop()
 	recheck := time.NewTicker(time.Minute)
 	defer recheck.Stop()
+	schedules := time.NewTicker(15 * time.Second) // scheduled jobs: within a quarter of a minute of their time
+	defer schedules.Stop()
 	g.prune()
 	for {
 		select {
@@ -345,9 +347,11 @@ func (g *Gate) Tidy(ctx context.Context) {
 			return
 		case <-flush.C:
 			g.echo.flush(ctx, false)
-		case <-recheck.C: // credentials that expired meanwhile
+		case <-recheck.C: // credentials that expired meanwhile, and access rules' windows that ended
 			g.TidyMachineAccess()
 			g.Recheck()
+		case <-schedules.C:
+			g.RunSchedules(ctx)
 		case <-prune.C:
 			g.prune()
 		}

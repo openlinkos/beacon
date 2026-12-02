@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ce569e39
+sourceHash: sha256-65476b6f
 ---
 
 # REST API
@@ -230,6 +230,10 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `POST /api/v1/jobs` | `machines:ssh` | 在多台 `machines` 和 `groups` 里的机器上（最多 100 台）执行 `command`，每次 10 台，每台都是一次记录在案的会话，检查与 `run` 相同。立即返回 `202` |
 | `GET /api/v1/jobs/{id}` | `sessions:read` 或 `machines:ssh` | 一个作业，带每台机器的状态、退出码和目前为止的输出（最近 64 KiB） |
 | `POST /api/v1/jobs/{id}/stop` | `machines:ssh` 或 `machines:write` | 停止作业：由启动它的人或有 `machines:write` 的人 |
+| `GET /api/v1/job-schedules`、`GET /api/v1/job-schedules/{id}` | `sessions:read` 或 `machines:ssh` | 定时作业及其最近的运行：调用者自己的；有 `machines:write` 的人看到全部。`GET /api/v1/jobs?schedule=ID` 列出某个定时作业的作业 |
+| `POST /api/v1/job-schedules` | `machines:ssh`，并且是人 | 在 `machines` 和 `groups` 上按计划运行 `command`：`cron`（按 `time_zone` 计的五个字段）或 `every`（分钟）。以创建者的身份运行，每次运行都重新检查（[定时作业](../guide/machines.md#scheduled-jobs)） |
+| `PATCH /api/v1/job-schedules/{id}`、`DELETE /api/v1/job-schedules/{id}` | `machines:ssh` 或 `machines:write` | 修改或删除定时作业：运行的内容只有创建者能改；有 `machines:write` 的人可以停用、启用或删除任何人的 |
+| `POST /api/v1/job-schedules/{id}/run` | `machines:ssh` | 不按计划立即运行一次：只有创建者能这样做。返回 `202` 和作业 |
 
 设有机器范围的凭据只能看到其有权访问的机器在本次注册期间产生的会话。Beacon 先按机器范围筛选，再应用 `limit`。请求无权读取的文字记录或录像时，与请求不存在的会话一样，返回 `404 session.not_found`。`page` 字段指向控制台的登录入口。
 
@@ -594,6 +598,8 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `session.terminate_forbidden` | 403 | 结束这个会话需要有 `machines:write` 且能看到它的人，或会话自己的主体 |
 | `session.terminated` | 409 | 调用所在的会话被人结束了 |
 | `job.not_found` | 404 | 没有这个 ID、且调用者能看到的作业 |
+| `schedule.not_found` | 404 | 没有这个 ID、且调用者能看到的定时作业 |
+| `import.bad_file` | 400 | 文件不是机器的 CSV：没有带 `name` 和 `address` 的列名行、有 Beacon 不认识的列、不是 UTF-8、超过 500 台机器或 1 MiB |
 | `records.unavailable` | 503 | 命令记录或文件传输暂时无法读取 |
 | `auth.forbidden` | 403 | 请求不是同源的，而 WebSocket 必须同源 |
 | `machine.unreachable` | 503 | Beacon 连不上这台机器 |

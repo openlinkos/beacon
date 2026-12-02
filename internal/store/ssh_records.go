@@ -211,7 +211,8 @@ type Job struct {
 	Principal  string      `json:"principal,omitempty"`
 	Via        string      `json:"via"`
 	Background bool        `json:"background,omitempty"`
-	State      string      `json:"state"` // running, done, stopped, interrupted
+	Schedule   string      `json:"schedule,omitempty"` // the schedule whose run it is (job_schedules.go)
+	State      string      `json:"state"`              // running, done, stopped, interrupted
 	Created    time.Time   `json:"created"`
 	Ended      time.Time   `json:"ended,omitzero"`
 	StoppedBy  string      `json:"stopped_by,omitempty"`
