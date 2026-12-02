@@ -26,9 +26,11 @@ import (
 // JSON, an Atom feed and badges; and at / on a page's own host name, where nothing else of Beacon is
 // reachable. They are on the family's site design (the site header with the family menu and the way
 // into the console, a hero with the overall state, sections, the shared footer with the line about
-// Beacon), need no script, and are public and cacheable: a short Cache-Control and an ETag, indexed by
-// search engines (no X-Robots-Tag; robots.txt allows them), the console's Content-Security-Policy
-// without its script.
+// Beacon), need no script (Beacon's own small one reads a page again in the browser every so often,
+// status-refresh.js), and are public and cacheable: a short Cache-Control and an ETag, indexed by search
+// engines unless the page says noindex (robots.txt allows them), a Content-Security-Policy that allows
+// nothing but Beacon's own styles, fonts and script. A page's own stylesheet is served as a file of its
+// own, /status/<name>/style.css, checked to load nothing (catalog.CheckStatusCSS).
 
 //go:embed templates/status/*.html
 var statusTemplates embed.FS
@@ -42,9 +44,10 @@ var (
 	statusIncidentTmpl = parseStatus("incident.html")
 )
 
-// statusCSP is the status pages' Content-Security-Policy: styles and fonts from Beacon only, images from Beacon
-// and the page's https logo, no script at all, no forms.
-const statusCSP = "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data: https:; base-uri 'none'; " +
+// statusCSP is the status pages' Content-Security-Policy: styles, fonts and script from Beacon only (a
+// page's own stylesheet is one of Beacon's files, and the script is the refresh), what the refresh
+// fetches from Beacon too, images from Beacon and the page's https logo, no forms.
+const statusCSP = "default-src 'none'; style-src 'self'; font-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data: https:; base-uri 'none'; " +
 	"form-action 'none'; frame-ancestors 'none'"
 
 // statusMaxAge is how long browsers and caches may keep a status page, its JSON, feed and badges.
@@ -71,6 +74,7 @@ func (s *Server) registerStatus(mux *http.ServeMux) {
 		s.statusPage(w, r, r.PathValue("file"), false)
 	})
 	mux.HandleFunc("GET /status/{name}/feed.atom", func(w http.ResponseWriter, r *http.Request) { s.statusFeed(w, r, r.PathValue("name"), false) })
+	mux.HandleFunc("GET /status/{name}/style.css", func(w http.ResponseWriter, r *http.Request) { s.statusCSS(w, r, r.PathValue("name")) })
 	mux.HandleFunc("GET /status/{name}/badge.svg", func(w http.ResponseWriter, r *http.Request) { s.statusBadge(w, r, r.PathValue("name"), "") })
 	mux.HandleFunc("GET /status/{name}/monitors/{monitor}/badge.svg", s.monitorBadge)
 	mux.HandleFunc("GET /status/{name}/components/{component}/badge.svg", func(w http.ResponseWriter, r *http.Request) {
@@ -111,6 +115,8 @@ func (s *Server) Hosts(next http.Handler) http.Handler {
 			s.statusFeed(w, r, def.Name, true)
 		case p == "/badge.svg":
 			s.statusBadge(w, r, def.Name, "")
+		case p == "/style.css":
+			s.statusCSS(w, r, def.Name)
 		case p == "/robots.txt":
 			statusHeaders(w)
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -287,6 +293,9 @@ func (s *Server) renderPublic(w http.ResponseWriter, r *http.Request, t *templat
 	if v.private {
 		cacheControl = privateMaxAge
 	}
+	if v.NoIndex {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	}
 	if len(v.Langs) > 1 { // which language, and the links that keep to it, follow the browser's
 		w.Header().Set("Vary", "Accept-Language")
 	}
@@ -294,17 +303,52 @@ func (s *Server) renderPublic(w http.ResponseWriter, r *http.Request, t *templat
 }
 
 func (s *Server) statusJSON(w http.ResponseWriter, r *http.Request, name string) {
-	p, _, err := s.statusOf(r, name)
+	p, def, err := s.statusOf(r, name)
 	if err != nil {
 		statusNotFound(w)
 		return
 	}
+	noIndex(w, def)
 	b, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {
 		statusNotFound(w)
 		return
 	}
 	public(w, r, "application/json; charset=utf-8", append(b, '\n'), true)
+}
+
+// noIndex asks search engines to leave out what a page that says noindex answers.
+func noIndex(w http.ResponseWriter, def catalog.StatusPage) {
+	if def.NoIndex {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	}
+}
+
+// statusCSS is a page's own stylesheet, checked again as it is served: a page whose stylesheet would
+// load something gets none.
+func (s *Server) statusCSS(w http.ResponseWriter, r *http.Request, name string) {
+	def, ok := s.Status.Def(name)
+	if !ok || def.CSS == "" {
+		statusNotFound(w)
+		return
+	}
+	css := def.CSS
+	if err := catalog.CheckStatusCSS(css); err != nil {
+		s.log().Warn("a status page's stylesheet is not served", "page", def.Name, "err", err)
+		css = ""
+	}
+	noIndex(w, def)
+	public(w, r, "text/css; charset=utf-8", []byte(css), false)
+}
+
+// cssAddress is where a page's own stylesheet is, with a digest of it so that a change is fetched at
+// once; "" when it has none.
+func cssAddress(def catalog.StatusPage, base string) string {
+	if def.CSS == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(def.CSS))
+	return base + "/style.css?v=" + hex.EncodeToString(sum[:6])
 }
 
 // ---- the view
@@ -338,6 +382,9 @@ type statusView struct {
 	Incident                          *incidentView
 	Locations                         int
 	LocationCount                     string // "3 probe locations"
+	Refresh                           int    // seconds between the browser's reads of the page; 0: none
+	NoIndex                           bool   // search engines are asked to leave the page out
+	CSS                               string // the address of the page's own stylesheet, if it has one
 
 	viewState
 	private  bool                        // the page names the reader's sign-in
@@ -451,6 +498,7 @@ func (s *Server) statusView(r *http.Request, p *status.Page, def catalog.StatusP
 	v := &statusView{Lang: l.HTML(), Title: p.Title, Name: p.Title, Brand: brand, Version: s.version(), Icons: statusSprite, P: p, L: statusLabelsIn(l),
 		Root: root + q, Canonical: canonical, Feed: base + "/feed.atom", JSON: jsonPath, Description: p.Description, Locations: len(p.Locations), LocationCount: locationCount(l, len(p.Locations))}
 	v.Mark, v.MarkHero = marks(brand)
+	v.Refresh, v.NoIndex, v.CSS = def.Refresh(), def.NoIndex, cssAddress(def, base)
 	v.SignIn, v.private = s.consoleLink(r, l, onHost)
 	v.Powered = s.poweredBy(l)
 	v.base, v.q, v.l, v.loc = base, q, l, s.loc()

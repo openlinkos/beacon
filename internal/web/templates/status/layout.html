@@ -11,10 +11,13 @@
 {{end}}{{if .Feed}}<link rel="alternate" type="application/atom+xml" title="{{.Name}}" href="{{.Feed}}">
 <link rel="alternate" type="application/json" href="{{.JSON}}">
 {{end}}{{range .Alternates}}<link rel="alternate" hreflang="{{.HrefLang}}" href="{{.Href}}">
+{{end}}{{if .NoIndex}}<meta name="robots" content="noindex, nofollow">
 {{end}}<link rel="stylesheet" href="/static/ol/ui.css?v={{.Version}}">
 <link rel="stylesheet" href="/static/status.css?v={{.Version}}">
-</head>
-<body data-brand="{{.Brand}}">
+{{if .CSS}}<link rel="stylesheet" href="{{.CSS}}">
+{{end}}{{if .Refresh}}<script src="/static/status-refresh.js?v={{.Version}}" defer></script>
+{{end}}</head>
+<body data-brand="{{.Brand}}"{{if .Refresh}} data-refresh="{{.Refresh}}"{{end}}>
 {{.Icons}}
 <a class="ol-skip-link" href="#main">{{.L.Skip}}</a>
 <header class="ol-site-header">
