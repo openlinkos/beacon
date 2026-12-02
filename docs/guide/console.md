@@ -160,7 +160,7 @@ Press <kbd>⌘</kbd> <kbd>K</kbd> (<kbd>Ctrl</kbd> <kbd>K</kbd> on Windows and L
 
 ## The alert's page {#the-alerts-page}
 
-Open an alert from **Alerts**, from the overview or from a notification. A notification names the episode it was sent for, at `/workspace/alerts/{id}/episodes/{episode}`; the card's **Timeline** button opens the same address. The page shows the alert group as it is now, and **Earlier incidents** highlights the named episode once it has resolved. Links issued before episode links were added open the alert group.
+Open an alert from **Alerts**, from the overview or from a notification. A notification names the episode it was sent for, at `/workspace/alerts/{id}/episodes/{episode}`; the card's **Timeline** button opens the same address. While that episode is the alert's current one, the page shows the alert as it is now. Once a later episode has begun, the page shows what Beacon kept of the named one under the banner **An earlier incident of this alert**, with a link to the current incident: its checks, the notes, actions and notifications the audit log holds over its time (the audit log keeps the first 500 characters of a note), the agents woken and the related sessions. If Beacon no longer keeps that episode, the page says so and shows the alert as it is now. Links issued before episode links were added open the alert group.
 
 The header has the title, the severity, the state (who acknowledged it, or until when it is silenced), the monitor, and when it started and resolved. Its actions, for someone with `alerts:write` while the alert fires:
 
@@ -178,7 +178,7 @@ Below the header:
 - **Around it**: related alerts in the same failure domain, with why they are related; changes deployed around it; and sessions on related machines in the alert's window, filtered by your current machine access. A session opens its page with the replay.
 - **Timeline**: everything in time order, as the timeline of `get_alert` has it: the start, acknowledgements (with **took over from** for a handover), notes, silences, checks, agents woken and their runs, sessions, commands, deployed changes and the recovery.
 - **Silences** that cover the alert, each with **End**.
-- **Earlier incidents**: each retained resolved episode of the group, with how long it lasted, the person who acknowledged it and the agents woken.
+- **Earlier incidents**: each retained resolved episode of the group, with how long it lasted, the person who acknowledged it and the agents woken. Each opens what Beacon kept of it.
 
 The window opens 30 minutes before the alert started, as for the [evidence](on-call.md#the-evidence). The page reads the alert again every 15 seconds. If the alert changed while you were acting, for example because a new episode began, Beacon refuses the action and asks you to read the alert again. The alert's status follows the monitoring rule, not the checks.
 
