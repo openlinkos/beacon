@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-87d4b2df
+sourceHash: sha256-17269aa2
 ---
 
 # REST API
@@ -86,7 +86,7 @@ Agent 要用一个作用域，得它的预设或自定义清单给了它，它�
 | --- | --- | --- |
 | `GET /api/v1/alerts` | `status:read` | 某个 `state` 下的告警组，新的在前，并带上各状态的数量 `counts`：`firing`（默认）、`unacknowledged`（正在触发、没人认领、也没被静默）、`silenced`、`resolved` 或 `all`。可用 `severity`、`service`（监控的 id）、`q`（标题或服务里的文字）、`since` 和 `limit`（最多 500）缩小范围。取 `resolved` 时，`history` 分页列出保留的每次已恢复故障及其结果；下一页传它的 `before` |
 | `GET /api/v1/alerts/{id}` | `status:read` | 判断一个告警组需要的一切，一次给全：`alert`（标签、处理手册、认领、静默、升级、备注、唤醒过的 Agent、`episode`，以及 `page`，即它在控制台里那一页的签名链接）、`evidence`、`timeline`、覆盖它的 `silences`，以及它已恢复各次故障的 `outcomes`（[让 Agent 值班](../guide/on-call.md#the-evidence)）。时间窗口从告警组开始前 30 分钟算起；`before` 可以往前放宽，最多 `24h` |
-| `POST /api/v1/alerts/{id}/ack` | `alerts:write` | 认领一个正在触发的告警组，可以带 `note`：升级到手机暂停 `ack_ttl` 这么久（默认 4 小时） |
+| `POST /api/v1/alerts/{id}/ack` | `alerts:write` | 认领一个正在触发的告警组，可以带 `note`：人的认领让升级到手机暂停 `ack_ttl` 这么久（默认 4 小时）。`takeover` 从当前负责人手中接手，只有人可以（否则 `403 alert.takeover_denied`），新认领的 `ack.from` 写明上一位负责人；`expected_ack` 填读到的 `ack_version`，此后认领有变就拒绝（`409 alert.ack_changed`） |
 | `POST /api/v1/alerts/{id}/silence` | `alerts:write` | 静默一个正在触发的告警组：`duration`（最长 24 小时）和必填的 `comment`。同时认领它。Agent 或令牌的静默会被记录，但仍会通知人 |
 | `GET /api/v1/silences` | `status:read` | 生效中和待生效的静默，最先结束的在前 |
 | `DELETE /api/v1/silences/{id}` | `alerts:write` | 立即结束一个静默；它覆盖的告警重新开始通知 |
@@ -288,10 +288,11 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | 接口 | 作用域 | 做什么 |
 | --- | --- | --- |
 | `GET /api/v1/settings` | `config:write` 或 `accounts:write` | 读取当前设置版本 `version`、`settings` 对象、已配置密钥布尔摘要 `configured_secrets` 和 `ssh_identity` 公钥（从不返回密钥明文） |
-| `PUT /api/v1/settings` | `accounts:write` 和 `config:write` | 基于 `if_version` 原子校验、加密保存并热重载 `settings` 与 `secrets`（版本冲突返回 `settings.conflict`，校验失败返回 `settings.invalid`）。`settings` 替换当前的全部设置，所以要把 `GET` 返回的整个对象发回；只改密钥时不带它。hook 的 `agent_secrets` 只能在这里设置（[Agent hook](config.md#agent-hooks)） |
+| `PUT /api/v1/settings` | `accounts:write` 和 `config:write` | 基于 `if_version` 原子校验、加密保存并热重载 `settings` 与 `secrets`（版本冲突返回 `settings.conflict`，校验失败返回 `settings.invalid`）。`settings` 替换当前的全部设置，所以要把 `GET` 返回的整个对象发回；只改密钥时不带它。hook 的 `agent_secrets` 在这里和 `alerting` 分区的 `PATCH` 里都按 hook 逐个合并（[Agent hook](config.md#agent-hooks)） |
 | `POST /api/v1/settings/rules-token` | `accounts:write` | 生成、保存并热重载新的规则引擎 bearer 令牌，在响应中返回一次 `{"rules_token": "…"}` |
 | `GET /api/v1/settings/{section}` | `config:write` 或 `accounts:write` | 控制台设置页上的一个分区：`general`（公开地址、代理、语言、时区、品牌、链接、分享链接有效期、OAuth）、`security`（是否要求两步验证、会话有效期、最近登录窗口）、`alerting`（路由、升级、认领、飞书应用、Pushover、Bark、healthchecks.io、Agent 的钩子、变更事件，以及旧的通知 Webhook 和 Slack 设置）、`ssh`、`storage` 或 `vault`（API 凭据可发往的主机、泄露密码检查）；其中的密钥只显示是否已设置（其他名字返回 `settings.no_section`） |
-| `PATCH /api/v1/settings/{section}` | `accounts:write` 和 `config:write` | 修改一个分区：`settings` 是该分区各键的 JSON merge patch，`secrets` 设置该分区的密钥，`if_version` 防止覆盖期间别人的修改（其他分区的键返回 `settings.not_in_section`） |
+| `PATCH /api/v1/settings/{section}` | `accounts:write` 和 `config:write` | 修改一个分区：`settings` 是该分区各键的 JSON merge patch，`secrets` 设置该分区的密钥，`if_version` 防止覆盖期间别人的修改（其他分区的键返回 `settings.not_in_section`）。在 `alerting` 分区里，`secrets.agent_secrets` 按 hook 逐个合并设置密钥，只能用于修改后 `agents` 中列出的 hook；分区的 `configured_agent_secrets` 显示哪些 hook 设了密钥 |
+| `POST /api/v1/agent-hooks/{name}/test` | `accounts:write` 和 `config:write` | 试一下已保存的 hook：发出一次 `event` 为 `test`、不涉及任何告警的签名调用；GitHub hook 则读取它的 workflow。返回 `ok`、接收端的 `status` 和 `error`；记入审计，不重试（[试一下 hook](config.md#try-a-hook)） |
 
 ## 状态页与维护 {#status-pages-and-maintenance}
 
@@ -569,6 +570,8 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `incident.changed` | 409 | 正在验证的这次故障已被同一告警组的新一轮故障替代 |
 | `alert.not_found` | 404 | 没有这个 id 的告警组 |
 | `alert.not_firing` | 409 | 告警组不在触发中，不能认领或静默 |
+| `alert.takeover_denied` | 403 | 只有人才能接手告警；去掉 `takeover` 再认领 |
+| `alert.ack_changed` | 409 | 读取 `expected_ack` 之后认领有变；请重新读取告警 |
 | `agent_hook.not_found` | 404 | 指定的钩子尚未生效，或没有分配给当前回报方 |
 | `agent_run.not_found` | 404 | 该告警没有匹配且可回报的钩子投递 |
 | `agent_run.conflict` | 409 | 本次回报和之前记录的执行状态冲突 |

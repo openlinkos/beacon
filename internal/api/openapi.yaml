@@ -79,7 +79,7 @@ components:
           enum: [auth.required, auth.invalid, auth.scope, auth.too_many_failures, auth.bad_credentials, auth.bad_code, auth.bad_password,
             auth.challenge_expired, auth.disabled, auth.failed, auth.recent_sign_in, auth.device_scope, device.code_invalid, device.not_found,
             two_factor.unavailable, two_factor.not_pending, two_factor.off, two_factor.required, two_factor.failed, password.weak,
-            sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
+            sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
             ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, machine.not_found, machine.forbidden, machine.unreachable, machine.exists, machine.alias,
             machine.changed, machine.version_not_found,
             file.not_found, file.not_regular, file.binary, file.too_large, file.changed, edit.no_match, edit.ambiguous,
@@ -411,6 +411,7 @@ components:
         note: {type: string}
         at: {type: string, format: date-time}
         kind: {type: string, enum: [person, agent, unattributed], description: Agent acknowledgements leave human escalation in effect. Absent for older acknowledgements.}
+        from: {type: string, description: "A person's acknowledgement that took the alert over: who held it before"}
     SilenceRef:
       type: object
       properties:
@@ -433,6 +434,7 @@ components:
         resolved_at: {type: string, format: date-time}
         channel: {type: string, enum: [app, webhook, notification_webhook, slack, none]}
         ack: {$ref: "#/components/schemas/Ack"}
+        ack_version: {type: string, description: "The acknowledgement as read: send it as expected_ack to acknowledge or take over only if it has not changed"}
         silence: {$ref: "#/components/schemas/SilenceRef"}
         buzzed_at: {type: string, format: date-time}
         pushover_at: {type: string, format: date-time}
@@ -698,6 +700,7 @@ components:
               via: {type: string}
               text: {type: string}
               type: {type: string, description: "A change's kind, a session's kind, a hook's kind, or an acknowledgement's actor kind"}
+              from: {type: string, description: "On an acknowledgement that took the alert over, whose acknowledgement it replaced"}
               machine: {type: string}
               service: {type: string}
               id: {type: string}
@@ -2085,6 +2088,24 @@ components:
         section: {type: string, enum: [general, security, ssh, storage, alerting, vault]}
         settings: {type: object, additionalProperties: true}
         configured_secrets: {type: object, additionalProperties: {type: boolean}}
+        configured_agent_secrets:
+          type: object
+          description: "alerting: for each hook in agents, whether it has a signing secret or token, and the names of its custom headers (never their values)"
+          additionalProperties:
+            type: object
+            properties:
+              has_secret: {type: boolean}
+              header_names: {type: array, items: {type: string}}
+    AgentHookTest:
+      type: object
+      properties:
+        hook: {type: string}
+        kind: {type: string, enum: [webhook, github]}
+        ok: {type: boolean}
+        status: {type: integer, description: "The receiver's HTTP status; absent without an answer"}
+        error: {type: string, description: Why it failed, without an address or a secret}
+        delivery: {type: string, description: "A webhook's test delivery id, also in X-Beacon-Delivery"}
+        duration_ms: {type: integer}
   parameters:
     Note:
       name: note
@@ -2965,7 +2986,10 @@ paths:
       description: >-
         Scopes: accounts:write and config:write; not an agent. settings is a JSON merge patch (RFC 7386) of the
         section's keys (settings.not_in_section, 400, for another key); secrets sets the section's secrets
-        ("" clears one). With if_version, a change made meanwhile is settings.conflict (409). Validated
+        ("" clears one). In alerting, secrets.agent_secrets sets hooks' secrets, merged hook by hook: {hook:
+        {secret, headers}}, where an omitted field keeps its value and "" clears it. The hook must be in the
+        agents the change leaves, and a hook removed from agents loses its secrets. agents is a list, so a
+        patch sends all of it. With if_version, a change made meanwhile is settings.conflict (409). Validated
         (settings.invalid, 422), audited, applied at once and echoed to the alert chat.
       parameters:
         - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, alerting, vault]}}
@@ -2978,7 +3002,20 @@ paths:
               properties:
                 if_version: {type: integer}
                 settings: {type: object, additionalProperties: true, examples: [{security: {require_two_factor: true}}]}
-                secrets: {type: object, additionalProperties: {type: string}}
+                secrets:
+                  type: object
+                  properties:
+                    agent_secrets:
+                      type: object
+                      description: "alerting only: each hook's signing secret (a webhook's, at least 24 characters) or token (a GitHub hook's), and custom headers as Name: value lines"
+                      additionalProperties:
+                        type: object
+                        additionalProperties: false
+                        properties:
+                          secret: {type: string}
+                          headers: {type: string}
+                          header_map: {type: object, additionalProperties: {type: string}}
+                  additionalProperties: {type: string}
                 note: {type: string}
       responses:
         "200":
@@ -3114,7 +3151,13 @@ paths:
     post:
       tags: [Incidents]
       summary: Acknowledge a firing alert group
-      description: "Scope: alerts:write. An acknowledgement made with an agent's credential or a standalone token is recorded and leaves human escalation in effect. Only a person's acknowledgement (in the console with an account, on a card, or on the host's command line) pauses escalation, for the configured acknowledgement timeout."
+      description: >-
+        Scope: alerts:write. An acknowledgement made with an agent's credential or a standalone token is recorded and leaves
+        human escalation in effect. Only a person's acknowledgement (in the console with an account, on a card, or on the host's
+        command line) pauses escalation, for the configured acknowledgement timeout. A person's acknowledgement replaces whoever
+        held the alert and names them in ack.from; that takeover is audited (takeover) and echoed to the alert chat. With takeover,
+        a caller that is not a person is refused (alert.takeover_denied). With expected_ack, an acknowledgement that changed since
+        it was read is refused (alert.ack_changed).
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -3125,7 +3168,9 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                note: {type: string, description: What is being done about it}
+                note: {type: string, description: What is being done about it; on a takeover, the handover}
+                takeover: {type: boolean, description: "Take the alert over from whoever acknowledged it. Only a person may"}
+                expected_ack: {type: string, description: "The alert's ack_version as read: refuse if the acknowledgement changed since"}
       responses:
         "200":
           description: The acknowledged group
@@ -3206,6 +3251,26 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/DrillHookCheck"}
         "404": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+  /agent-hooks/{name}/test:
+    post:
+      tags: [Governance]
+      summary: Try a saved agent hook with a test call
+      description: >-
+        Scopes: accounts:write and config:write; not an agent. A webhook gets one signed POST whose event is
+        test, about no alert (X-Beacon-Event test), which a receiver answers with a 2xx status without waking
+        anyone; beacon-oncall answers 200 and runs nothing. A GitHub hook's token reads the workflow, which
+        starts no run. Not retried; audited as agent_hook_test. ok false with error and status says how the
+        receiver answered: 401 from a signed receiver means the secrets differ. Save the hook first
+        (agent_hook.not_found, 404).
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: How the call went
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AgentHookTest"}
         default: {$ref: "#/components/responses/Error"}
   /changes:
     get:

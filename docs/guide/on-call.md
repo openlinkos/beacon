@@ -26,21 +26,29 @@ A woken agent works the same way. The hook only takes the place of the person wh
 
 ## Wake an agent {#wake-an-agent}
 
-1. **Add the hook to the settings.** Hooks are the `agents` list of Beacon's settings, with their signing secrets encrypted beside them ([System settings](../reference/config.md#agent-hooks)). The console has no form for them. Keep your deployment's `public_url` (**Public address** in **Settings › General**) so the hook can find the evidence. A hook is saved together with its secret, so read the whole settings, add the hook, and put them back with `PUT /api/v1/settings`, as an owner:
+1. **Add the hook to the settings.** Hooks are the `agents` list of Beacon's settings, with their signing secrets encrypted beside them ([System settings](../reference/config.md#agent-hooks)). Keep your deployment's `public_url` (**Public address** in **Settings › General**) so the hook can find the evidence. As an owner, open **Settings › Alerting** and choose **Add hook** under **Agent hooks**:
+
+   - **Name**, such as `claude-oncall`, and the receiver's **URL**.
+   - **Signing secret**: **Generate** makes one and shows it once. Put it in the receiver's secret file (`/etc/beacon-oncall/hook-secret` below) before you save. Beacon never shows it again.
+   - **Services** `^drill$` for the first drill, and **Also call it when the alert resolves**.
+
+   Save it, then choose **Send a test** once the receiver is running (step 3). The test is a signed call about no alert. The receiver should answer HTTP 200, as `beacon-oncall` does without running anything. HTTP 401 means the two secrets differ ([Try a hook](../reference/config.md#try-a-hook)).
+
+   Through the API, send the hook and its secret together with `PATCH /api/v1/settings/alerting`. `agents` is a list, so send all of it back:
 
    ```bash
-   curl -fsS -H "Authorization: Bearer $BEACON_TOKEN" https://status.example.com/api/v1/settings |
+   curl -fsS -H "Authorization: Bearer $BEACON_TOKEN" https://status.example.com/api/v1/settings/alerting |
    jq --arg secret "$HOOK_SECRET" '{
      if_version: .version,
-     settings: (.settings | .agents = ((.agents // []) + [{name: "claude-oncall", kind: "webhook",
-       url: "https://agents.example.com/hooks/beacon", service: "^drill$", resolved: true}])),
+     settings: {agents: ((.settings.agents // []) + [{name: "claude-oncall", kind: "webhook",
+       url: "https://agents.example.com/hooks/beacon", service: "^drill$", resolved: true}])},
      secrets: {agent_secrets: {"claude-oncall": {secret: $secret}}}
    }' |
-   curl -fsS -X PUT -H "Authorization: Bearer $BEACON_TOKEN" -H 'Content-Type: application/json' \
-     --data-binary @- https://status.example.com/api/v1/settings
+   curl -fsS -X PATCH -H "Authorization: Bearer $BEACON_TOKEN" -H 'Content-Type: application/json' \
+     --data-binary @- https://status.example.com/api/v1/settings/alerting
    ```
 
-   `HOOK_SECRET` is at least 24 random characters, the same secret the receiver checks. `if_version` makes the save fail with `409 settings.conflict` when someone changed the settings meanwhile: read them again and repeat. Later changes to the hook's other fields can go through `PATCH /api/v1/settings/alerting`, which keeps its secret. `severities` says which alert groups wake it (`[critical]` by default). An optional `service` regular expression narrows them further. A hook of `kind: github` dispatches a workflow instead. [GitHub Actions](../integrations/github-actions.md) has that block and what each field means.
+   `HOOK_SECRET` is at least 24 random characters, the same secret the receiver checks. `if_version` makes the save fail with `409 settings.conflict` when someone changed the settings meanwhile: read them again and repeat. Later changes to the hook's other fields keep its secret. `severities` says which alert groups wake it (`[critical]` by default). An optional `service` regular expression narrows them further. A hook of `kind: github` dispatches a workflow instead. [GitHub Actions](../integrations/github-actions.md) has that block and what each field means.
 
 2. **Nothing to restart.** Beacon checks the change and applies it at once. It refuses, changing nothing (`422 settings.invalid`):
 
@@ -117,7 +125,11 @@ The alert page's **Timeline** shows the hook and notification results. A hook ca
 
 An earlier Pushover emergency can repeat while cancellation is pending. The alert's `pushover_cancellation` in `get_alert` (`GET /api/v1/alerts/{id}`) says whether the cancellation is `pending`, `confirmed` by Pushover, past its retry window (`expired`) or `unconfirmed`. Beacon requests cancellation for the original [emergency receipt](https://pushover.net/api/receipts). A separate emergency on a later incident has its own receipt. An older receipt with an unverified provider route appears as unconfirmed.
 
-As the person on call, open the alert page and select **Acknowledge**, then add a brief note about the next action with **Add note**. The console offers **Acknowledge** while nobody has acknowledged the alert; on a Feishu card, **Acknowledge** and **Acknowledge with note** stay until a person has. A person who takes over from a previous shift says so in a note. The timeline keeps up to 20 previous acknowledgements and their notes, and the audit log records each acknowledgement. Check the probes and the alert state to verify recovery.
+As the person on call, open the alert page and select **Acknowledge**, then add a brief note about the next action with **Add note**. The console offers **Acknowledge** while nobody has acknowledged the alert; on a Feishu card, **Acknowledge** and **Acknowledge with note** stay until a person has.
+
+When an Agent, a token, a phone or another person holds the alert, the console offers a person **Take over** instead. It names the current owner, shows their note and asks for a **Handover note**. Only a person can take over: an Agent's or a token's acknowledgement is recorded beside a person's and never replaces it. A person's acknowledgement on a card replaces an Agent's in the same way. Each takeover names the previous owner in the timeline (`from`), is audited as `takeover` and is posted to the alert chat. Someone may acknowledge the alert after you open the dialog. The console then refuses the takeover (`409 alert.ack_changed`), and you read the alert again. Through REST, send `{"takeover": true, "expected_ack": "<ack_version>", "note": "…"}` to `POST /api/v1/alerts/{id}/ack`. An Agent or a token gets `403 alert.takeover_denied`.
+
+The timeline keeps up to 20 previous acknowledgements and their notes, and the audit log records each acknowledgement. Check the probes and the alert state to verify recovery.
 
 Use a drill to [verify real phone delivery and a two-person handover](drills.md#verify-phone-delivery-and-handover) before putting the routes on call.
 

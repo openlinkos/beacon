@@ -279,7 +279,7 @@ sudo -u beacon-oncall -H /usr/local/bin/beacon-oncall check \
 
 The check reads the current Agent and reporter credentials from the centre. It confirms the Agent belongs to the expected owner, has the scopes needed for the drill and is limited to its enrolled machine. The reporter must be a separate token granted only `alerts:report`. It also checks the SSH channel is open and reports a disconnected connector. The drill below verifies a signed wake, an actual run and delivery to the test chat.
 
-**Configure the hook.** Follow the [private bridge address and firewall steps](../guide/on-call.md#a-private-receiver-on-the-centre) to set `beacon_gateway`. Use its printed URL in the example. Hooks are settings (`agents`, with their secrets in `agent_secrets`), with no form in the console: add this one through `PUT /api/v1/settings` with a short-lived settings token. It takes effect as soon as it is saved.
+**Configure the hook.** Follow the [private bridge address and firewall steps](../guide/on-call.md#a-private-receiver-on-the-centre) to set `beacon_gateway`. Use its printed URL in the example. Hooks are settings (`agents`, with their secrets in `agent_secrets`). Add this one under **Agent hooks** in **Settings › Alerting**, or, as here, through `PUT /api/v1/settings` with a short-lived settings token. It takes effect as soon as it is saved.
 
 ```sh
 (

@@ -10,7 +10,7 @@ Settings are edited live in the console's **Settings** page (`/workspace/setting
 | `security` | **Settings › Security** | `security` | — |
 | `ssh` | **Settings › SSH channel** | `ssh` | `s3_access_key_id`, `s3_secret_access_key` |
 | `storage` | **Settings › Storage** | `storage`, `victoriametrics`, `gateway` | `victoriametrics_password` |
-| `alerting` | **Settings › Alerting** | `routing`, `escalation`, `ack_ttl`, `feishu`, `pushover`, `bark`, `healthchecks`, `agents`, `changes`, `notification_webhook`, `slack` | The Feishu, Pushover, Bark, healthchecks.io, notification webhook and Slack secrets |
+| `alerting` | **Settings › Alerting** | `routing`, `escalation`, `ack_ttl`, `feishu`, `pushover`, `bark`, `healthchecks`, `agents`, `changes`, `notification_webhook`, `slack` | The Feishu, Pushover, Bark, healthchecks.io, notification webhook and Slack secrets, and the hooks' `agent_secrets` |
 | `vault` | **Vault › Tools**, under **Vault settings** (owners) | `credentials` | — |
 
 A section's form in the console shows the keys most deployments change; the sections below say which. Any other key of the section is set with its `PATCH`, a [JSON merge patch](https://www.rfc-editor.org/rfc/rfc7386) of the section's keys:
@@ -21,7 +21,7 @@ curl -X PATCH https://status.example.com/api/v1/settings/alerting \
   -d '{"if_version": 42, "settings": {"feishu": {"monthly_budget": 20000}}}'
 ```
 
-`GET /api/v1/settings/{section}` returns the `version` to pass as `if_version`. A key or secret of another section is refused with `400 settings.not_in_section`. Two secrets belong to no section: the rule engine's token (`beacon config rules-token`, or `POST /api/v1/settings/rules-token`) and the agents' hook secrets (`agent_secrets`, sent with `PUT /api/v1/settings`; [Agent hooks](#agent-hooks)).
+`GET /api/v1/settings/{section}` returns the `version` to pass as `if_version`. A key or secret of another section is refused with `400 settings.not_in_section`. One secret belongs to no section: the rule engine's token (`beacon config rules-token`, or `POST /api/v1/settings/rules-token`). The hooks' secrets (`agent_secrets`) are in the `alerting` section ([Agent hooks](#agent-hooks)).
 
 Two rules hold the settings contract together:
 
@@ -137,7 +137,7 @@ The [vault](../guide/vault.md) is always on in single-centre deployments, encryp
 
 ## Feishu
 
-The self-built app (cards, button callbacks, buzz) and the group's custom bot ([Set up the Feishu app](../integrations/feishu.md)). In the `alerting` section: **Settings › Alerting** shows the domain, the alert chat ID, the app's ID and secret, and the group bot's webhook URL and signing secret. `feishu.callback`, `feishu.on_call`, `feishu.monthly_budget`, `feishu.webhook_keyword` and the callback's verification token and encrypt key are set with `PATCH /api/v1/settings/alerting`.
+The self-built app (cards, button callbacks, buzz) and the group's custom bot ([Set up the Feishu app](../integrations/feishu.md)). In the `alerting` section: **Settings › Alerting** shows the domain, the alert chat ID, the app's ID and secret, the people on call (`feishu.on_call`), and the group bot's webhook URL and signing secret. `feishu.callback`, `feishu.monthly_budget`, `feishu.webhook_keyword` and the callback's verification token and encrypt key are set with `PATCH /api/v1/settings/alerting`.
 
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |
@@ -225,18 +225,22 @@ Use the notification providers' final endpoint URLs. Beacon treats a redirect as
 
 Hooks that wake agents when a new alert group is first notified, telling them where the evidence is ([Agents woken by a webhook](../integrations/webhooks.md)). Beacon calls no model: what to do is the agent's call. Each entry of the list is `kind: webhook` (a signed JSON POST) or `kind: github` (a workflow dispatch).
 
-The console has no form for hooks. The list is `agents` in the `alerting` section, and the hooks' secrets are `agent_secrets`, which only `PUT /api/v1/settings` takes. A hook is saved together with its secret, because a webhook without a secret or headers, or a GitHub hook without a token, is refused. `PUT` replaces all the settings, so read them first, add the hook, and send everything back with the version you read:
+**Settings › Alerting** lists the hooks under **Agent hooks**. **Add hook** opens a form with the fields below. The signing secret, or a GitHub hook's token, can be set or replaced but never read back. **Generate** fills in 43 random characters and shows them once, for the receiver's secret file. Each hook saves on its own and takes effect at once. **Send a test** on a saved hook makes one call about no alert ([Try a hook](#try-a-hook)). Validation errors appear beside the field they concern.
+
+Through the API, the list is `agents` in the `alerting` section, and the hooks' secrets are `secrets.agent_secrets` in the same `PATCH`. A hook is saved together with its secret, because a webhook without a secret or headers, or a GitHub hook without a token, is refused. `agents` is a list, which a merge patch replaces as a whole, so read the section, add the hook and send the whole list back with the version you read:
 
 ```bash
-curl -sS https://status.example.com/api/v1/settings -H "Authorization: Bearer $BEACON_TOKEN" |
+curl -sS https://status.example.com/api/v1/settings/alerting -H "Authorization: Bearer $BEACON_TOKEN" |
   jq --arg secret "$HOOK_SECRET" '{if_version: .version,
-      settings: (.settings | .agents += [{name: "oncall", kind: "webhook", url: "https://agent.example.com/beacon"}]),
+      settings: {agents: ((.settings.agents // []) + [{name: "oncall", kind: "webhook", url: "https://agent.example.com/beacon"}])},
       secrets: {agent_secrets: {oncall: {secret: $secret}}}}' |
-  curl -sS -X PUT https://status.example.com/api/v1/settings -H "Authorization: Bearer $BEACON_TOKEN" \
+  curl -sS -X PATCH https://status.example.com/api/v1/settings/alerting -H "Authorization: Bearer $BEACON_TOKEN" \
     -H 'Content-Type: application/json' -d @-
 ```
 
-Hooks need `public_url`. A hook removed from `agents` loses its secrets; `configured_secrets.agent_secrets` says which hooks have a secret or headers.
+`agent_secrets` is merged hook by hook: a hook it leaves out keeps its secret, a field left out keeps its value, and `""` clears one. A secret for a hook that `agents` does not list is refused (`422 settings.invalid`). `PUT /api/v1/settings` takes `agent_secrets` in the same way.
+
+Hooks need `public_url`. A hook removed from `agents` loses its secrets. `configured_agent_secrets` in the section, and `configured_secrets.agent_secrets` in the whole settings, say which hooks have a secret or headers.
 
 | Key | Kind | What it is |
 | --- | --- | --- |
@@ -254,6 +258,17 @@ Hooks need `public_url`. A hook removed from `agents` loses its secrets; `config
 | `agents.workflow` | github | The workflow's file name (such as `oncall.yml`) or id |
 | `agents.ref` | github | Default `main` |
 | `agents.api` | github | Default `https://api.github.com`; GitHub Enterprise sets its own |
+
+The console's form sets every key above except `headers` and `api`, which only the API sets; saving the form keeps them.
+
+### Try a hook {#try-a-hook}
+
+**Send a test** in a saved hook's form, or `POST /api/v1/agent-hooks/{name}/test` as an owner, makes one call at once and answers how it went (`ok`, the receiver's HTTP `status`, `error`). It is not retried, and the audit log records it as `agent_hook_test`.
+
+- A webhook gets a signed POST whose `event` is `test` (`X-Beacon-Event: test`), with `alert.id` `test` and no alert behind it. A receiver answers it with a 2xx status and wakes nobody. `beacon-oncall` answers `200 test received` and runs nothing. An older `beacon-oncall` answers `400 unknown event`, which it does only after the signature has passed. `401` means the secrets differ.
+- A GitHub hook's token reads the workflow (`GET /repos/{owner}/{name}/actions/workflows/{workflow}`) and starts no run.
+
+For the first drill, [`beacon-oncall check -hook NAME`](../self-hosting/install.md#prepare-a-first-wake-on-the-centre) checks the same hook from the receiver's side.
 
 ## Change events
 
