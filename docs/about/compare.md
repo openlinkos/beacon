@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.54`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 45 | 12 | 10 | 1 |
 | JumpServer | 25 | 8 | 18 | 5 |
-| Vaultwarden and Bitwarden | 22 | 13 | 17 | 1 |
+| Vaultwarden and Bitwarden | 29 | 11 | 13 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -252,14 +252,14 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | Custom fields | Partial | Text, hidden and yes/no; no linked fields ([What it holds](../guide/vault.md#items)) |
 | Password history | Yes | The last five ([What it holds](../guide/vault.md#items)) |
 | Asking for the password again on an item | Yes | "Reprompt" ([What it holds](../guide/vault.md#items)) |
-| Cloning an item | No | |
+| Cloning an item | Yes | Everything you may see, secrets under a reveal's rules; never attachments ([Clone an item](../guide/vault.md#clone)) |
 | Passkeys kept in a login | No | |
 
 ### Organising
 
 | What Bitwarden has | Beacon | Notes |
 | --- | --- | --- |
-| Folders | Partial | Each person's own; not nested ([What it holds](../guide/vault.md#items)) |
+| Folders | Yes | Each person's own, nested by name as in Bitwarden (`Work/Clients`) ([Trash, folders and favourites](../guide/vault.md#organise)) |
 | Favourites | Yes | Each person's own, shared items included ([What it holds](../guide/vault.md#items)) |
 | A trash, emptied after 30 days, with restore | Yes | [Trash, folders and favourites](../guide/vault.md#organise) |
 | Search | Yes | By name, username, address and the other summaries; not in notes ([In the console](../guide/vault.md#in-the-console)) |
@@ -283,8 +283,9 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | --- | --- | --- |
 | Passwords and passphrases | Yes | [Generator and TOTP](../guide/vault.md#generator) |
 | TOTP codes counting down, with SHA-1, SHA-256 or SHA-512 and `otpauth://` addresses | Yes | [Generator and TOTP](../guide/vault.md#generator) |
-| Usernames and email aliases | No | |
-| The history of generated passwords | No | |
+| Usernames: a random word, a plus-addressed or a catch-all email | Yes | [Generator and TOTP](../guide/vault.md#generator) |
+| Email aliases from forwarding services (SimpleLogin, addy.io and others) | No | |
+| The history of generated passwords | Yes | The last 20 values copied or used, kept in the browser tab only ([Generator and TOTP](../guide/vault.md#generator)) |
 | Reading a TOTP secret from a QR code | No | Paste the secret or its `otpauth://` address |
 
 ### Send, emergency access and attachments
@@ -292,7 +293,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | What Bitwarden has | Beacon | Notes |
 | --- | --- | --- |
 | Text Sends, encrypted in the browser, with a password, a view limit, expiry and deletion dates, and the sender hidden | Yes | [Send](../guide/vault.md#send) |
-| File Sends | No | |
+| File Sends | Yes | Encrypted in the browser like text, at most 100 MiB unless an owner allows more ([Send](../guide/vault.md#send)) |
 | Emergency access with a wait time, approved or rejected | Yes | The grantor is told in the alert chat and above their vault, not by email ([Emergency access](../guide/vault.md#emergency-access)) |
 | Emergency takeover | Partial | Moves the grantor's personal items to the contact; does not hand over the account itself ([Emergency access](../guide/vault.md#emergency-access)) |
 | Attachments, with size limits | Yes | Encrypted on the server ([Attachments](../guide/vault.md#attachments)) |
@@ -302,7 +303,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | What Bitwarden has | Beacon | Notes |
 | --- | --- | --- |
 | Import from other password managers | Partial | Bitwarden JSON and CSV, 1Password CSV, Chrome, Edge and Firefox CSV and KeePass 2 XML; Bitwarden reads far more ([Import and export](../guide/vault.md#import-export)) |
-| Export | Partial | Bitwarden's JSON, plain or password-protected; no CSV ([Import and export](../guide/vault.md#import-export)) |
+| Export | Yes | Bitwarden's JSON, plain or password-protected, and its CSV ([Import and export](../guide/vault.md#import-export)) |
 | Exporting an organisation's items | Partial | One collection at a time ([Import and export](../guide/vault.md#import-export)) |
 
 ### Reports
@@ -329,7 +330,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | A web vault | Yes | [In the console](../guide/vault.md#in-the-console) |
 | A browser extension | Partial | Chrome, Edge and Firefox, built from the repository; not in the browsers' stores, and none for Safari ([Install](../guide/vault.md#browser-install)) |
 | Listing, copying and filling the page's logins, with a shortcut and an icon in login fields | Yes | [Use](../guide/vault.md#browser-use) |
-| Offering to save a new login, or to update a changed password | No | |
+| Offering to save a new login, or to update a changed password | Yes | A bar in the page, once switched on; a changed password is told at sign-in within 15 minutes of entering your Beacon password ([Use](../guide/vault.md#browser-use)) |
 | Filling when a page loads | No | |
 | Locking the vault after a time, with a PIN or biometrics | Partial | Secrets need a sign-in within the last 15 minutes; there is no lock, PIN or biometrics ([What the extension may do](../guide/vault.md#browser-security)) |
 | A command line | Partial | On the host only: import and export of collections, and the purge; agents use REST and MCP instead ([Command line](../guide/vault.md#cli)) |
@@ -370,8 +371,8 @@ Every row above marked Partial or No, in one place.
 
 **The vault, against Vaultwarden and Bitwarden:**
 
-- Partial: address matching (short suffix list, no equivalent domains); custom fields (no linked fields); folders (not nested); collection permissions (no "edit, except passwords"); roles (no admin or custom roles); policies (two-factor only); emergency takeover (items, not the account); import (six formats); export (no CSV); exporting a whole organisation (a collection at a time); the browser extension (no stores, no Safari); locking (a recent sign-in, no lock); the command line (on the host only).
-- No: cloning an item; passkeys; several organisations; usernames and email aliases; the generator's history; QR codes; file Sends; reports of missing two-step login and of breaches; email codes, security keys, YubiKey and Duo; remembering a device; offering to save or update a login; filling when a page loads; desktop and phone apps; the vault offline; email invitations and notices.
+- Partial: address matching (short suffix list, no equivalent domains); custom fields (no linked fields); collection permissions (no "edit, except passwords"); roles (no admin or custom roles); policies (two-factor only); emergency takeover (items, not the account); import (six formats); exporting a whole organisation (a collection at a time); the browser extension (no stores, no Safari); locking (a recent sign-in, no lock); the command line (on the host only).
+- No: passkeys; several organisations; forwarded email aliases; QR codes; reports of missing two-step login and of breaches; email codes, security keys, YubiKey and Duo; remembering a device; filling when a page loads; desktop and phone apps; the vault offline; email invitations and notices.
 
 ## How to check
 

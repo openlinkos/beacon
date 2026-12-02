@@ -65,7 +65,9 @@ components:
       description: >-
         A browser extension's device credential (lbd_…), from POST /devices/token. It acts for the person
         who connected it and reaches only GET /vault, POST /vault/verify, GET /vault/items (logins),
-        POST /vault/items/{id}/reveal (a login's password or TOTP code) and /devices/current; anything else
+        POST /vault/items/{id}/reveal (a login's password or TOTP code), /devices/current, and to offer to
+        save or update a login after a sign-in form, POST /vault/logins, PUT /vault/items/{id}/password and
+        POST /vault/items/{id}/password/compare; anything else
         answers auth.device_scope (403). It lasts 30 days from its last use and ends with the person's
         sessions.
   schemas:
@@ -92,7 +94,7 @@ components:
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
             vault.collection_not_empty, vault.exposed_check_off, vault.upstream, vault.unavailable, vault.anchor_pending,
             vault.attachment_too_large, vault.storage_full, vault.emergency_state,
-            send.not_found, send.password_required, send.password_wrong,
+            send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable,
             access.denied, command.blocked, rule.not_found, rule.changed, rule.direct, group.not_found, subject.not_found,
@@ -337,6 +339,9 @@ components:
       required: [id, has_password, hide_sender, disabled, views, available, revision, deletion_at]
       properties:
         id: {type: string, description: "The link is /send/{id}#{key}; the key never reaches Beacon"}
+        type: {type: string, enum: [text, file]}
+        file_size: {type: integer, description: "A file Send's encrypted file, in bytes"}
+        file_uploaded: {type: boolean, description: "A file Send's file arrived whole; until then its link opens nothing"}
         name: {type: string, description: "The owner's own label; never shown to the recipient"}
         has_password: {type: boolean}
         hide_sender: {type: boolean}
@@ -352,8 +357,10 @@ components:
     VaultSendInput:
       type: object
       additionalProperties: false
-      description: "The browser encrypts the text (UTF-8 JSON {\"text\": ...}) with AES-256-GCM under a random 32-byte key and a random 12-byte IV, no additional data; ciphertext (with its 16-byte tag) and iv are base64url without padding. The key goes only in the link's fragment."
+      description: "The browser encrypts the text (UTF-8 JSON {\"text\": ...}) with AES-256-GCM under a random 32-byte key and a random 12-byte IV, no additional data; ciphertext (with its 16-byte tag) and iv are base64url without padding. The key goes only in the link's fragment. A file Send (type file) encrypts the file's name, type and size the same way ({\"file\": {\"name\", \"type\", \"size\"}}), gives the length of its encrypted file (file_size: a fresh 12-byte IV, then the AES-256-GCM ciphertext and tag of the file under the same key), and sends that file with PUT /vault/sends/{id}/file. Type, file_size and a file Send's ciphertext do not change."
       properties:
+        type: {type: string, enum: [text, file], description: "When made; text when left out"}
+        file_size: {type: integer, description: "type file: the encrypted file's length, at most credentials.send_file_max_mib (100 MiB unless set) plus 28 bytes (send.file_too_large), within the person's room (vault.storage_full)"}
         name: {type: string, maxLength: 200}
         ciphertext: {type: string}
         iv: {type: string}
@@ -2304,6 +2311,80 @@ paths:
       responses:
         "204": {description: Done}
         default: {$ref: "#/components/responses/Error"}
+  /vault/items/{id}/password:
+    put:
+      tags: [Governance]
+      summary: Change a login's password
+      description: "A person with edit on the login, out of the trash, with their console session or browser extension's device credential: the old password goes to the history (the last 5), nothing else changes. A browser extension never changes a reprompt login (vault.denied). Recorded as a change, with via extension from the extension."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [password], properties: {password: {type: string}}}
+      responses:
+        "200":
+          description: The login, without its secrets
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultItem"}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/items/{id}/password/compare:
+    post:
+      tags: [Governance]
+      summary: Whether a password differs from a login's
+      description: "A person with view and a recent sign-in, never for a reprompt login without the password (vault.password_wrong): what a browser extension asks before it offers to update a login. Neither password leaves Beacon; nothing is recorded; counts towards the reveals' limit."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [password], properties: {password: {type: string}}}
+      responses:
+        "200":
+          description: Whether it differs
+          content:
+            application/json:
+              schema: {type: object, required: [changed], properties: {changed: {type: boolean}}}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/logins:
+    post:
+      tags: [Governance]
+      summary: Save a login from a sign-in form
+      description: "A person, with their console session or browser extension's device credential: a login in their own vault, never in a collection, with the page's origin as its address, the username and the password; name defaults to the page's host. Recorded as a new item, with via extension from the extension."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [uri, password], properties: {uri: {type: string, description: "The http or https page the form was on"}, username: {type: string}, password: {type: string}, name: {type: string, maxLength: 200}}}
+      responses:
+        "201":
+          description: The new login, without its secrets
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultItem"}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/items/{id}/clone:
+    post:
+      tags: [Governance]
+      summary: Clone an item
+      description: "A person who sees the item, out of the trash: a new item with everything they may see of it, its secrets only with view or more (then a recent sign-in, and password every time for a reprompt item), never its attachments or password history. It goes to their own vault, or to collection_ids where they may edit; name (default: the item's with \" - Clone\") and folder_id (default: the folder they keep it in) are theirs to choose. Never an agent, a browser extension, or an item seen through emergency access. Recorded on both items."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object, properties: {name: {type: string, maxLength: 200}, collection_ids: {type: array, items: {type: string}}, folder_id: {type: string}, password: {type: string}}}
+      responses:
+        "201":
+          description: The new item
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultItem"}
+        default: {$ref: "#/components/responses/Error"}
   /vault/items/{id}/reveal:
     post:
       tags: [Governance]
@@ -2442,7 +2523,7 @@ paths:
     get:
       tags: [Governance]
       summary: The caller's folders
-      description: "A person. Folders are their own, as in Bitwarden."
+      description: "A person. Folders are their own, as in Bitwarden, and a name nests one: Work/Clients is inside Work when there is a folder Work."
       responses:
         "200":
           description: The caller's folders
@@ -2453,7 +2534,7 @@ paths:
     post:
       tags: [Governance]
       summary: Add a folder
-      description: "A person."
+      description: "A person. name is 1 to 100 characters a level, at most 10 levels separated by / (Work/Clients nests Clients inside Work)."
       requestBody:
         required: true
         content:
@@ -2470,7 +2551,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Rename a folder
-      description: "A person."
+      description: "A person. The folders nested in it are renamed with it: renaming Work to Job makes Work/Clients Job/Clients."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -2488,7 +2569,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Delete a folder
-      description: "A person. Its items stay, in no folder."
+      description: "A person. Its items stay, in no folder; the folders nested in it stay, under their whole names."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -2753,16 +2834,16 @@ paths:
   /vault/generate:
     post:
       tags: [Governance]
-      summary: Generate a password or a passphrase
-      description: "Any person or agent. crypto/rand; a passphrase from the EFF large word list."
+      summary: Generate a password, a passphrase or a username
+      description: "Any person or agent. crypto/rand; a passphrase from the EFF large word list. A username (type username) as Bitwarden's generator makes them: a random word from the same list (username_type word, with capitalise and include_number, four digits), email with +random before its @ (plus_email), or a random address at domain (catch_all); the random part is eight lower-case letters and digits. Nothing generated is kept."
       requestBody:
         required: false
         content:
           application/json:
-            schema: {type: object, properties: {type: {type: string, enum: [password, passphrase]}, length: {type: integer, minimum: 5, maximum: 128}, uppercase: {type: boolean}, lowercase: {type: boolean}, digits: {type: boolean}, symbols: {type: boolean}, avoid_ambiguous: {type: boolean}, min_digits: {type: integer}, min_symbols: {type: integer}, words: {type: integer, minimum: 3, maximum: 20}, separator: {type: string, maxLength: 3}, capitalise: {type: boolean}, include_number: {type: boolean}}}
+            schema: {type: object, properties: {type: {type: string, enum: [password, passphrase, username]}, username_type: {type: string, enum: [word, plus_email, catch_all]}, email: {type: string, description: "plus_email: the address to add +random to"}, domain: {type: string, description: "catch_all: the domain whose every address reaches you"}, length: {type: integer, minimum: 5, maximum: 128}, uppercase: {type: boolean}, lowercase: {type: boolean}, digits: {type: boolean}, symbols: {type: boolean}, avoid_ambiguous: {type: boolean}, min_digits: {type: integer}, min_symbols: {type: integer}, words: {type: integer, minimum: 3, maximum: 20}, separator: {type: string, maxLength: 3}, capitalise: {type: boolean}, include_number: {type: boolean}}}
       responses:
         "200":
-          description: Generate a password or a passphrase
+          description: Generate a password, a passphrase or a username
           content:
             application/json:
               schema: {type: object, properties: {value: {type: string}, entropy_bits: {type: number}}}
@@ -2823,11 +2904,30 @@ paths:
       responses:
         "204": {description: Done}
         default: {$ref: "#/components/responses/Error"}
+  /vault/sends/{id}/file:
+    put:
+      tags: [Governance]
+      summary: Upload a file Send's encrypted file
+      description: "Its owner, once: the body is the encrypted file, exactly file_size bytes as the Send was made with, written as it arrives. The Send's link opens once it is whole. Recorded."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        "200":
+          description: The Send, with its file
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultSend"}
+        default: {$ref: "#/components/responses/Error"}
   /vault/sends/{id}/access:
     post:
       tags: [Governance]
       summary: Open a Send
-      description: "No credential: the link is the key. Counts a view; a Send that is disabled, expired, past its deletion date or out of views is send.not_found. A protected Send needs its password (send.password_required, send.password_wrong). Limited per address."
+      description: "No credential: the link is the key. Counts a view of a text; of a file Send it answers the encrypted name and size without counting (the download counts). A Send that is disabled, expired, past its deletion date, out of views or still waiting for its file is send.not_found. A protected Send needs its password (send.password_required, send.password_wrong). Limited per address."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -2841,7 +2941,27 @@ paths:
           description: Open a Send
           content:
             application/json:
-              schema: {type: object, required: [ciphertext, iv, deletion_at], properties: {ciphertext: {type: string}, iv: {type: string}, sender: {type: string}, expires_at: {type: string, format: date-time}, deletion_at: {type: string, format: date-time}, views_left: {type: integer}}}
+              schema: {type: object, required: [type, ciphertext, iv, deletion_at], properties: {type: {type: string, enum: [text, file]}, file_size: {type: integer}, ciphertext: {type: string}, iv: {type: string}, sender: {type: string}, expires_at: {type: string, format: date-time}, deletion_at: {type: string, format: date-time}, views_left: {type: integer}}}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/sends/{id}/access/file:
+    post:
+      tags: [Governance]
+      summary: Download a file Send's encrypted file
+      description: "No credential: the link is the key. The encrypted file (application/octet-stream: the 12-byte IV, then the AES-256-GCM ciphertext and tag), which the recipient's browser decrypts with the key in the link. Counts a view, recorded before the file is read; the same answers as opening it otherwise, with the password in the body for a protected Send. Limited per address."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object, properties: {password: {type: string}}}
+      security: []
+      responses:
+        "200":
+          description: The encrypted file
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
         default: {$ref: "#/components/responses/Error"}
   /vault/import/preview:
     post:
@@ -2881,18 +3001,18 @@ paths:
     post:
       tags: [Governance]
       summary: Export
-      description: "A person, giving their password: their own vault, or a collection they manage, in Bitwarden's JSON (json) or its password-protected form (encrypted_json, needs export_password). Recorded."
+      description: "A person, giving their password: their own vault, or a collection they manage, in Bitwarden's JSON (json), its password-protected form (encrypted_json, needs export_password) or Bitwarden's CSV (csv: logins and secure notes only, with a personal vault's columns or, for a collection, an organisation's; an API credential is a login). Recorded."
       requestBody:
         required: true
         content:
           application/json:
-            schema: {type: object, required: [format, password], properties: {format: {type: string, enum: [json, encrypted_json]}, collection_id: {type: string}, password: {type: string}, export_password: {type: string, minLength: 8}}}
+            schema: {type: object, required: [format, password], properties: {format: {type: string, enum: [json, encrypted_json, csv]}, collection_id: {type: string}, password: {type: string}, export_password: {type: string, minLength: 8}}}
       responses:
         "200":
           description: Export
           content:
             application/json:
-              schema: {type: object, properties: {filename: {type: string}, content: {type: string}, items: {type: integer}, attachments_left_out: {type: integer, description: "Files on the exported items, which an export never holds, as in Bitwarden"}}}
+              schema: {type: object, properties: {filename: {type: string}, content: {type: string}, items: {type: integer}, attachments_left_out: {type: integer, description: "Files on the exported items, which an export never holds, as in Bitwarden"}, items_left_out: {type: integer, description: "csv: the cards, identities and SSH keys a CSV file cannot hold, as in Bitwarden"}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/reports:
     get:

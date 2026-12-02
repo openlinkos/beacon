@@ -594,7 +594,7 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 				continue
 			}
 			pr := prefs{Favourite: r.favourite}
-			if name := strings.TrimSpace(r.folder); name != "" && lineOK(name, 100) {
+			if name, err := folderName(r.folder); err == nil {
 				if folderIDs[name] == "" {
 					f := Folder{ID: newID(), Name: name, CreatedAt: st.now, UpdatedAt: st.now}
 					if err := st.putFolder(w.user, f); err != nil {

@@ -8,11 +8,11 @@ The model follows Bitwarden's, so a team that keeps its passwords in Vaultwarden
 
 **Vault › Items** is laid out as Bitwarden's web vault: filters on the left (all items, favourites, the trash, each type, your folders and the collections), the list in the middle with the username and password a click away, and the open item on the right. There you copy or show each field, watch the TOTP code count down, open a website, upload, download and delete its attachments (or drop files on it), see who can see the item and which agents have it, and read what was done with it. **New item** asks for the type first; the password field has the generator beside it. When a secret needs your password again, the console asks for it and carries on.
 
-**Collections** lists the collections you are in, with their members, permissions and agents. **Send**, **Emergency access** and **Reports** are the pages of the same names, and **Tools** holds the generator, import and export, as in Bitwarden; an owner switches the exposed-password check on, and sets the hosts API credentials may go to and the attachments' limits, under **Tools › Settings**. ⌘ K finds an item by name.
+**Collections** lists the collections you are in, with their members, permissions and agents. **Send** (texts and files), **Emergency access** and **Reports** are the pages of the same names, and **Tools** holds the generator, import and export, as in Bitwarden; an owner switches the exposed-password check on, and sets the hosts API credentials may go to and the limits of attachments and file Sends, under **Tools › Settings**. ⌘ K finds an item by name.
 
 ## Fill from your browser {#browser}
 
-Beacon's browser extension fills your logins into web pages, as Bitwarden's does: it lists the logins saved for the page you are on, copies a username, a password or a TOTP code, and fills the login form when you ask. It is in the repository (`contrib/browser-extension`), works in Chrome, Edge and Firefox, and talks only to your Beacon.
+Beacon's browser extension fills your logins into web pages, as Bitwarden's does: it lists the logins saved for the page you are on, copies a username, a password or a TOTP code, fills the login form when you ask, and offers to save a new login or update a changed password after you sign in. It is in the repository (`contrib/browser-extension`), works in Chrome, Edge and Firefox, and talks only to your Beacon.
 
 ### Install {#browser-install}
 
@@ -39,6 +39,7 @@ sh scripts/build-extension.sh   # contrib/browser-extension/dist/chrome, dist/fi
 - **Fill** puts the username and the password in the page's login form; it never submits the form. Before filling a page that is not `https://`, or a login that is not saved for the page (one you found by searching), the extension asks first. It fills only the page itself and frames of the same origin, never a frame from another site.
 - **Ctrl+Shift+L** (⌘⇧L) fills the page's login at once when exactly one is saved for it; otherwise it opens the list to choose from. The browser's extension shortcut settings change both keys.
 - **The Beacon icon in login fields** is off at first: switching it on in the settings lets the extension read the pages you open to find login forms (the browser asks to allow it on all sites). Clicking the icon offers the logins saved for that page, never others.
+- **Offers to save and update logins** are off at first too, and switched on in the settings the same way. After you sign in to a site, a bar at the top of the page offers to **Save** the login in your own vault when Beacon has none for that username there, or to **Update** its password when you signed in with another one or changed it on the site, as Bitwarden's does. Nothing is saved until you click the bar; close it to leave things as they are, or choose **Never for this site**, which the settings list and can undo. To tell a changed password at sign-in, the extension asks Beacon whether the password you typed differs from the saved one: Beacon answers yes or no, only within 15 minutes of your sign-in or of your password entered again, never for a login that asks for your password every time, and the extension offers nothing when it cannot ask. A change-password form says so itself. Logins that ask for your password every time are changed in the console, never from the bar.
 
 When a password needs your sign-in again (after 15 minutes) or the item asks for your password every time ("reprompt"), the extension asks for your Beacon password in its own window, never in the page.
 
@@ -59,9 +60,9 @@ The base domain is a host name's last two labels, or three under a shared suffix
 
 ### What the extension may do {#browser-security}
 
-The extension holds a **device credential** of its own, not your password or a console session. It acts for you and reaches only your logins: their names, usernames and addresses, and one login's password or current TOTP code when you copy or fill it, never notes, custom fields, password history or other item types. Every copy and fill is in the item's history and the audit log, with `extension` as the way it came. The credential lasts 30 days after its last use, and ends with your sessions: when you change or reset your password, sign out everywhere, or an owner disables your account. Connecting needs your approval in a signed-in console, and the approval goes only to the browser tab the extension opened ([Security](../self-hosting/security.md#browser-extension)).
+The extension holds a **device credential** of its own, not your password or a console session. It acts for you and reaches only your logins: their names, usernames and addresses, and one login's password or current TOTP code when you copy or fill it, never notes, custom fields, password history or other item types. Every copy and fill is in the item's history and the audit log, with `extension` as the way it came. When you click **Save** or **Update** on its bar, it may also save a login in your own vault (never in a collection, never another type) or change the password of a login you may edit, keeping the old one in the history; these are recorded the same way, and are all it may write. The credential lasts 30 days after its last use, and ends with your sessions: when you change or reset your password, sign out everywhere, or an owner disables your account. Connecting needs your approval in a signed-in console, and the approval goes only to the browser tab the extension opened ([Security](../self-hosting/security.md#browser-extension)).
 
-The extension sends the address of the page you ask about to your Beacon, to find its logins; it drops the address's fragment. A proxy in front of Beacon may log it.
+The extension sends the address of the page you ask about to your Beacon, to find its logins; it drops the address's fragment. A proxy in front of Beacon may log it. With the offers switched on, it keeps what you submit in a sign-in form in the browser's memory for two minutes at most, out of the pages' reach, and sends the password to Beacon only to compare it with a saved login's or when you click Save or Update.
 
 ## What it holds {#items}
 
@@ -80,7 +81,7 @@ A list shows each item's name and summary (username, addresses, card brand and l
 
 ## Attachments {#attachments}
 
-Any item can hold files of any type, as in Bitwarden: recovery codes, a signed contract, a key file. Each file is at most 100 MiB unless an owner sets `credentials.attachment_max_mib` (up to 4096), and `credentials.attachment_vault_max_mib` can cap what each person's own vault, and the shared collections together, hold in all. An item holds at most 100 files.
+Any item can hold files of any type, as in Bitwarden: recovery codes, a signed contract, a key file. Each file is at most 100 MiB unless an owner sets `credentials.attachment_max_mib` (up to 4096), and `credentials.attachment_vault_max_mib` can cap what each person's own vault (with the files of their [Sends](#send)), and the shared collections together, hold in all. An item holds at most 100 files.
 
 | Permission on the item | May |
 | --- | --- |
@@ -96,7 +97,7 @@ A file stays while its item is in the trash, and goes when the item is deleted f
 
 ## Personal vault and collections {#sharing}
 
-An item lives either in its creator's personal vault, which nobody else can see (owners included), or in one or more collections. A personal item can be moved into collections; a shared item stays shared (clone it to keep a personal copy).
+An item lives either in its creator's personal vault, which nobody else can see (owners included), or in one or more collections. A personal item can be moved into collections; a shared item stays shared ([clone it](#clone) to keep a personal copy).
 
 Owners create collections and manage all of them. Each collection lists its members, people or groups, each with a permission:
 
@@ -124,21 +125,35 @@ Agents use the MCP tools [`list_secrets`, `use_secret` and `read_secret`](../ref
 
 Deleting an item moves it to the trash, where it can be restored for 30 days; then Beacon deletes it for good, with its grants and attachments. Someone with `manage` can delete a trashed item for good at once. `beacon vault purge` runs the same sweep on the host.
 
+Folders are each person's own and nest as Bitwarden's do: a folder named `Work/Clients` sits inside `Work` when you have a folder `Work`, and shows under its whole name when you do not. The filters show your folders as a tree, with how many items each holds. **Add a folder inside**, in a folder's menu, makes one inside it, and renaming a folder renames those inside it too: `Work` to `Job` makes `Work/Clients` `Job/Clients`. Deleting a folder leaves its items in no folder, and the folders inside it under their whole names. A name has at most 10 levels of up to 100 characters each.
+
+## Clone an item {#clone}
+
+**Clone**, in an open item's **…** menu, makes a new item from it, as Bitwarden's does: in your own vault or a collection you may edit, under a name and in a folder you choose ("Name - Clone" and the item's folder unless you change them). The copy holds everything you may see of the item, its secrets only when you may see them (`view` or more); then cloning asks what showing them asks, a recent sign-in and, for a reprompt item, your password. Attachments stay with the original, and the password history starts afresh. Both items record the clone. An item in the trash or one you see through emergency access cannot be cloned, and agents and the browser extension cannot clone.
+
 ## Generator and TOTP {#generator}
 
-The generator makes passwords of 5 to 128 characters (upper and lower case, digits, symbols, avoiding look-alike characters, with minimum digits and symbols) and passphrases of 3 to 20 words from the EFF large word list, with a separator, capitals and a number, all from `crypto/rand`. The console generates in the browser too.
+The generator makes passwords of 5 to 128 characters (upper and lower case, digits, symbols, avoiding look-alike characters, with minimum digits and symbols) and passphrases of 3 to 20 words from the EFF large word list, with a separator, capitals and a number, all from `crypto/rand`. The console generates passwords in the browser, and passphrases and usernames through the API.
+
+It makes usernames too, as Bitwarden's does: a random word from the same list (capitalised, and with four digits, if you like); your email address with `+` and eight random letters and digits before the `@` (`name+k3x9q2mf@example.com`), for a mailbox that delivers what follows a `+` to you; or eight random characters at a domain whose every address reaches you (`k3x9q2mf@example.com`). The item form has the generator beside the username as well as the password.
+
+The console keeps the last 20 values you copied or used from the generator, with when, in the browser tab's session storage: they are never sent to Beacon, and closing the tab clears them. **Generator history**, on the generator page and beside the item form's generators, lists them to copy again; **Clear history** empties it.
 
 A login's TOTP gives the current code and the seconds it still holds (RFC 6238 with SHA-1, SHA-256 or SHA-512, 6 to 10 digits, any period). People with `view` see it; an agent with a `read` grant gets the current code with `read_secret`.
 
 ## Send {#send}
 
-A Send shares a text by link, with an expiry, a deletion date (at most 31 days), a maximum number of views, an optional password and whether to show who sent it. The browser encrypts the text with AES-256-GCM under a random key that goes only in the link's fragment (`/send/{id}#key`), which browsers never send to a server: Beacon keeps only the ciphertext and the settings, and cannot read the text. Opening the link counts a view; a disabled, expired or used-up Send says it is no longer available, and Beacon deletes it after its deletion date.
+A Send shares a text or a file by link, as Bitwarden's does, with an expiry, a deletion date (at most 31 days), a maximum number of views, an optional password and whether to show who sent it. The browser encrypts it with AES-256-GCM under a random key that goes only in the link's fragment (`/send/{id}#key`), which browsers never send to a server: Beacon keeps only the ciphertext and the settings, and cannot read the text, the file or the file's name. Showing a text counts a view; a file's page shows its name and size, and each download counts a view. A disabled, expired or used-up Send says it is no longer available, and Beacon deletes it, with its file, after its deletion date.
+
+A file is at most 100 MiB unless an owner sets `credentials.send_file_max_mib` (up to 4096, under **Vault › Tools › Settings**), and it counts towards `credentials.attachment_vault_max_mib` with the sender's attachments. As in Bitwarden, the browser encrypts and decrypts the whole file in memory. The encrypted files are in `<data-dir>/vault-sends/`; a file Send whose upload never finished is deleted a day later.
 
 The protocol, for the console and any other client:
 
 1. Make a 32-byte key and a 12-byte IV with a cryptographic random generator, and encrypt the UTF-8 JSON `{"text": "…"}` with AES-256-GCM (16-byte tag, no additional data).
 2. `POST /api/v1/vault/sends` with `ciphertext` and `iv` (base64url without padding) and the settings. The answer's `id` and the key make the link `/send/{id}#{base64url key}`.
 3. The recipient's page reads the key from the fragment, `POST /api/v1/vault/sends/{id}/access` (with `password` if asked for), and decrypts `ciphertext` with `iv`.
+
+For a file, step 1 encrypts `{"file": {"name": "…", "type": "…", "size": …}}`, and the file itself under the same key with a new IV: the encrypted file is that IV followed by the ciphertext and its tag. Step 2 adds `"type": "file"` and `file_size`, the encrypted file's length, and then `PUT /api/v1/vault/sends/{id}/file` sends the encrypted file; the link opens once all of it has arrived. In step 3, `access` answers the name and size without counting a view, and `POST /api/v1/vault/sends/{id}/access/file` (with `password` if asked for) answers the encrypted file and counts one.
 
 ## Emergency access {#emergency-access}
 
@@ -162,7 +177,11 @@ Owners see every relationship in the team, which gives them no access. A relatio
 
 Import reads Bitwarden JSON (unencrypted or password-protected) and CSV, 1Password CSV, Chrome, Edge and other Chromium browsers' CSV, Firefox CSV and KeePass 2 XML, into a person's own vault or a collection they may edit. A preview shows how many items of each type and which folders it holds, and which records it cannot read and why, before anything changes. Folders are made by name.
 
-Export writes a person's own vault, or a collection they manage, in Bitwarden's JSON: unencrypted, or password-protected. Both need the person's password every time and are recorded. As in Bitwarden, an export leaves attachments out (the console says how many); download them from each item. The password-protected file follows Bitwarden's format:
+Export writes a person's own vault, or a collection they manage, in Bitwarden's JSON, unencrypted or password-protected, or in Bitwarden's CSV. Each needs the person's password every time and is recorded. As in Bitwarden, an export leaves attachments out (the console says how many); download them from each item.
+
+A CSV file holds logins and secure notes only, as Bitwarden's does; the console says how many cards, identities and SSH keys it left out, which JSON holds. A personal vault's file has Bitwarden's columns `folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp`, and a collection's an organisation's, with `collections` in place of `folder` and `favorite`. Custom fields are `name: value` lines, a login's addresses are joined by commas, and an API credential is a login with its endpoint as the address and its secret as the password. Every secret in it is readable: keep it somewhere safe and delete it when done.
+
+The password-protected file follows Bitwarden's format:
 
 ```json
 {

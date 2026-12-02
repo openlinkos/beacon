@@ -7,7 +7,8 @@ import { Icon } from '../../icons'
 import { api, ApiError, errorText } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { Field, Modal, toast } from '../../ui'
-import { defaultPasswordOptions, generatePassword, itemTypes, strengthOf, typeOf } from './shared'
+import { HistoryButton, UsernameGeneratorInline } from './generator'
+import { defaultPasswordOptions, generatePassword, itemTypes, rememberGenerated, strengthOf, typeOf } from './shared'
 import type { APICredential, Card, Collection, CustomField, Folder, Identity, Item, ItemType, Login, PasswordOptions, SSHKey, URIEntry } from './shared'
 
 type Draft = {
@@ -68,6 +69,7 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const [generator, setGenerator] = useState(false)
+  const [usernames, setUsernames] = useState(false)
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD(x => ({ ...x, [k]: v }))
   const setIn = <S extends 'login' | 'card' | 'identity' | 'ssh_key' | 'api'>(section: S, k: keyof Draft[S], v: string) =>
     setD(x => ({ ...x, [section]: { ...x[section], [k]: v } }))
@@ -154,7 +156,16 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
 
         {d.type === 'login' && (
           <Section title={t(typeOf('login').label)}>
-            {input('vi-username', t('Username'), d.login.username, v => setIn('login', 'username', v), { auto: 'off' })}
+            <Field label={t('Username')} htmlFor="vi-username">
+              <div className="vault-input-with">
+                <input id="vi-username" value={d.login.username ?? ''} autoComplete="off" spellCheck={false} onChange={e => setIn('login', 'username', e.target.value)} />
+                <button type="button" className="button" onClick={() => setUsernames(g => !g)} aria-expanded={usernames}>
+                  <Icon name="wand" size="xs" />
+                  <span>{t('Generate')}</span>
+                </button>
+              </div>
+            </Field>
+            {usernames && <UsernameGeneratorInline onUse={v => { setIn('login', 'username', v); setUsernames(false) }} />}
             <Field label={t('Password')} htmlFor="vi-password" help={secretHint}>
               <div className="vault-input-with">
                 <input id="vi-password" type="password" className="mono" value={d.login.password ?? ''} autoComplete="new-password"
@@ -371,7 +382,11 @@ function GeneratorInline({ onUse }: { onUse: (value: string) => void }) {
       <PasswordOptionsForm o={o} onChange={update} />
       <div className="vault-generated-foot">
         {strength && <span className={'vault-strength tone-' + strength.tone}>{t(strength.label)} · {t('{bits} bits', { bits: out!.bits })}</span>}
-        <button type="button" className="button primary btn-sm" disabled={!out} onClick={() => out && onUse(out.value)}>{t('Use this password')}</button>
+        <span className="vault-generated-buttons">
+          <HistoryButton />
+          <button type="button" className="button primary btn-sm" disabled={!out}
+            onClick={() => { if (out) { rememberGenerated(out.value, 'password'); onUse(out.value) } }}>{t('Use this password')}</button>
+        </span>
       </div>
     </div>
   )

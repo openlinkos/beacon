@@ -9,8 +9,9 @@ import { href, Link, useLocation, workspacePath } from '../../lib/router'
 import { useMe } from '../../lib/session'
 import { EmptyState, Field, PageHeader, StatCard, copyText, toast } from '../../ui'
 import { PasswordOptionsForm } from './editor'
-import { defaultPasswordOptions, downloadText, generatePassword, may, strengthOf, typeOf, usePassword } from './shared'
-import type { Collection, ItemType, PasswordOptions } from './shared'
+import { GeneratorHistory, UsernameOptionsForm, useUsername, useUsernameOptions } from './generator'
+import { defaultPasswordOptions, downloadText, generatePassword, may, rememberGenerated, strengthOf, typeOf, usePassword } from './shared'
+import type { Collection, GeneratedKind, ItemType, PasswordOptions } from './shared'
 
 // ---- generator
 
@@ -35,7 +36,9 @@ function ToolsNav() {
 
 export function GeneratorPage() {
   const { t } = useI18n()
-  const [kind, setKind] = useState<'password' | 'passphrase'>('password')
+  const [kind, setKind] = useState<GeneratedKind>('password')
+  const [usernameOptions, setUsernameOptions] = useUsernameOptions()
+  const username = useUsername(usernameOptions)
   const [o, setO] = useState<PasswordOptions>(defaultPasswordOptions)
   const [words, setWords] = useState(6)
   const [separator, setSeparator] = useState('-')
@@ -46,6 +49,7 @@ export function GeneratorPage() {
 
   async function generate(next = { kind, o, words, separator, capitalise, number }) {
     setProblem('')
+    if (next.kind === 'username') return
     if (next.kind === 'password') {
       setOut(generatePassword(next.o))
       return
@@ -62,34 +66,37 @@ export function GeneratorPage() {
 
   useEffect(() => { void generate() }, [kind, o, words, separator, capitalise, number]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const strength = out ? strengthOf(out.bits) : null
+  const shown = kind === 'username' ? username.out : out
+  const shownProblem = kind === 'username' ? username.problem : problem
+  const strength = shown && kind !== 'username' ? strengthOf(shown.bits) : null
+  const kinds: { kind: GeneratedKind; label: string }[] = [{ kind: 'password', label: t('Password') }, { kind: 'passphrase', label: t('Passphrase') }, { kind: 'username', label: t('Username') }]
   return (
     <div className="page-stack vault-narrow">
-      <PageHeader title={t('Generator')} subtitle={t('Passwords are made in your browser; passphrases come from the EFF word list on the server. Neither is kept.')} />
+      <PageHeader title={t('Generator')} subtitle={t('Passwords are made in your browser; passphrases and usernames on the server, which holds the word list. Nothing is kept there.')} />
       <ToolsNav />
       <section className="panel panel-pad vault-generator">
         <div className="vault-type-switch" role="radiogroup" aria-label={t('Kind')}>
-          {(['password', 'passphrase'] as const).map(k => (
-            <button key={k} type="button" role="radio" aria-checked={kind === k} className="vault-type-choice" onClick={() => setKind(k)}>
-              {k === 'password' ? t('Password') : t('Passphrase')}
+          {kinds.map(k => (
+            <button key={k.kind} type="button" role="radio" aria-checked={kind === k.kind} className="vault-type-choice" onClick={() => setKind(k.kind)}>
+              {k.label}
             </button>
           ))}
         </div>
         <div className="vault-generated vault-generated-big">
-          <span className="mono">{out?.value ?? t('These options cannot be met.')}</span>
-          <button type="button" className="icon-button" aria-label={t('Generate again')} title={t('Generate again')} onClick={() => void generate()}>
+          <span className="mono">{shown?.value ?? (kind === 'username' ? t('Fill in the options below.') : t('These options cannot be met.'))}</span>
+          <button type="button" className="icon-button" aria-label={t('Generate again')} title={t('Generate again')} onClick={() => (kind === 'username' ? username.again() : void generate())}>
             <Icon name="refresh-cw" size="sm" />
           </button>
-          <button type="button" className="icon-button" aria-label={t('Copy')} title={t('Copy')} disabled={!out}
-            onClick={() => out && void copyText(out.value, t('Copied; the clipboard clears in 30 seconds'), true)}>
+          <button type="button" className="icon-button" aria-label={t('Copy')} title={t('Copy')} disabled={!shown}
+            onClick={() => { if (shown) { rememberGenerated(shown.value, kind); void copyText(shown.value, t('Copied; the clipboard clears in 30 seconds'), true) } }}>
             <Icon name="copy" size="sm" />
           </button>
         </div>
-        {strength && <p className={'vault-strength tone-' + strength.tone}>{t(strength.label)} · {t('{bits} bits', { bits: out!.bits })}</p>}
-        {problem && <p className="operation-error">{problem}</p>}
-        {kind === 'password'
-          ? <PasswordOptionsForm o={o} onChange={setO} />
-          : (
+        {strength && <p className={'vault-strength tone-' + strength.tone}>{t(strength.label)} · {t('{bits} bits', { bits: shown!.bits })}</p>}
+        {shownProblem && <p className="operation-error">{shownProblem}</p>}
+        {kind === 'username' && <UsernameOptionsForm o={usernameOptions} onChange={setUsernameOptions} />}
+        {kind === 'password' && <PasswordOptionsForm o={o} onChange={setO} />}
+        {kind === 'passphrase' && (
             <div className="vault-generator-options">
               <label className="vault-length">
                 <span>{t('Words')} <strong>{words}</strong></span>
@@ -105,6 +112,7 @@ export function GeneratorPage() {
             </div>
           )}
       </section>
+      <GeneratorHistory />
     </div>
   )
 }
@@ -233,7 +241,7 @@ export function ExportPage() {
   const { t } = useI18n()
   const collections = useWritableCollections('manage')
   const [scope, setScope] = useState('')
-  const [format, setFormat] = useState<'encrypted_json' | 'json'>('encrypted_json')
+  const [format, setFormat] = useState<'encrypted_json' | 'json' | 'csv'>('encrypted_json')
   const [password, setPassword] = useState('')
   const [exportPassword, setExportPassword] = useState('')
   const [again, setAgain] = useState('')
@@ -249,11 +257,12 @@ export function ExportPage() {
     setBusy(true)
     setProblem('')
     try {
-      const out = await api.post<{ filename: string; content: string; items: number; attachments_left_out?: number }>('/vault/export', {
+      const out = await api.post<{ filename: string; content: string; items: number; attachments_left_out?: number; items_left_out?: number }>('/vault/export', {
         format, collection_id: scope || undefined, password, export_password: format === 'encrypted_json' ? exportPassword : undefined,
       })
-      downloadText(out.filename, out.content)
+      downloadText(out.filename, out.content, format === 'csv' ? 'text/csv' : 'application/json')
       toast(t('{count} items exported', { count: out.items }))
+      if (out.items_left_out) toast(t('{count} cards, identities and SSH keys are not in the CSV file: export JSON for them', { count: out.items_left_out }), 'info')
       if (out.attachments_left_out) toast(t('{count} attachments are not in the file: download them from their items', { count: out.attachments_left_out }), 'info')
       setPassword('')
     } catch (err) {
@@ -265,7 +274,7 @@ export function ExportPage() {
 
   return (
     <div className="page-stack vault-narrow">
-      <PageHeader title={t('Export')} subtitle={t('Download your vault, or a collection you manage, in Bitwarden\'s format. Exports are recorded.')} />
+      <PageHeader title={t('Export')} subtitle={t('Download your vault, or a collection you manage, in Bitwarden\'s JSON or CSV. Exports are recorded.')} />
       <ToolsNav />
       <form className="panel panel-pad ws-form" onSubmit={run}>
         <div className="form-row">
@@ -276,14 +285,16 @@ export function ExportPage() {
             </select>
           </Field>
           <Field label={t('Format')} htmlFor="exp-format">
-            <select id="exp-format" value={format} onChange={e => setFormat(e.target.value as 'encrypted_json' | 'json')}>
+            <select id="exp-format" value={format} onChange={e => setFormat(e.target.value as 'encrypted_json' | 'json' | 'csv')}>
               <option value="encrypted_json">{t('Password-protected JSON (Bitwarden)')}</option>
               <option value="json">{t('Plain JSON (Bitwarden)')}</option>
+              <option value="csv">{t('CSV (Bitwarden)')}</option>
             </select>
           </Field>
         </div>
         <p className="muted-text">{t('Attachments are not exported, as in Bitwarden: download them from each item.')}</p>
-        {format === 'json' && <p className="callout callout-warning">{t('A plain export holds every secret readable. Keep it somewhere safe and delete it when done.')}</p>}
+        {format === 'csv' && <p className="muted-text">{t('A CSV file holds logins and secure notes only, as Bitwarden\'s does; API credentials go in as logins. Export JSON to keep cards, identities and SSH keys.')}</p>}
+        {format !== 'encrypted_json' && <p className="callout callout-warning">{t('A plain export holds every secret readable. Keep it somewhere safe and delete it when done.')}</p>}
         {format === 'encrypted_json' && (
           <div className="form-row">
             <Field label={t('Export password')} htmlFor="exp-pw" help={t('At least 8 characters; needed to import the file.')}>
@@ -385,7 +396,7 @@ export function ReportsPage() {
   )
 }
 
-type Credentials = { allowed_hosts: string[]; exposed_password_check?: boolean; attachment_max_mib?: number; attachment_vault_max_mib?: number }
+type Credentials = { allowed_hosts: string[]; exposed_password_check?: boolean; attachment_max_mib?: number; attachment_vault_max_mib?: number; send_file_max_mib?: number }
 type Settings = { version: number; settings: { credentials: Credentials } }
 
 // VaultSettings is the vault's part of the system settings, for an owner: whether the reports may ask
@@ -395,7 +406,7 @@ export function SettingsPage() {
   const { t } = useI18n()
   return (
     <div className="page-stack">
-      <PageHeader title={t('Vault settings')} subtitle={t('For owners: whether Beacon checks passwords against known breaches, the hosts API credentials may be sent to, and how much attachments may hold.')} />
+      <PageHeader title={t('Vault settings')} subtitle={t('For owners: whether Beacon checks passwords against known breaches, the hosts API credentials may be sent to, and how much attachments and file Sends may hold.')} />
       <ToolsNav />
       <VaultSettings onChange={() => undefined} />
     </div>
@@ -407,12 +418,17 @@ function VaultSettings({ onChange }: { onChange: () => void }) {
   const me = useMe()
   const settings = useResource<Settings>(me.role === 'owner' && me.features.settings ? '/settings/vault' : null)
   const [hosts, setHosts] = useState<string | null>(null)
-  const [limits, setLimits] = useState<{ file: string; vault: string } | null>(null)
+  const [limits, setLimits] = useState<{ file: string; vault: string; send: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [unlock, passwordDialog] = usePassword()
   if (!settings.data) return null
   const s = settings.data
   const current = s.settings.credentials
+  const shownLimits = limits ?? {
+    file: current.attachment_max_mib ? String(current.attachment_max_mib) : '',
+    vault: current.attachment_vault_max_mib ? String(current.attachment_vault_max_mib) : '',
+    send: current.send_file_max_mib ? String(current.send_file_max_mib) : '',
+  }
 
   async function save(next: Partial<Credentials>, e?: FormEvent) {
     e?.preventDefault()
@@ -447,17 +463,19 @@ function VaultSettings({ onChange }: { onChange: () => void }) {
           <button type="submit" className="button" disabled={busy || hosts === null}>{t('Save')}</button>
         </div>
       </form>
-      <form className="ws-form" onSubmit={e => void save({ attachment_max_mib: Number(limits?.file || 0), attachment_vault_max_mib: Number(limits?.vault || 0) }, e)}>
+      <form className="ws-form" onSubmit={e => void save({ attachment_max_mib: Number(limits?.file || 0), attachment_vault_max_mib: Number(limits?.vault || 0), send_file_max_mib: Number(limits?.send || 0) }, e)}>
         <div className="form-row">
           <Field label={t('Largest attachment (MiB)')} htmlFor="vault-attachment-max" help={t('1 to 4096; empty: 100.')}>
             <input id="vault-attachment-max" type="number" min={1} max={4096} placeholder="100"
-              value={limits?.file ?? (current.attachment_max_mib ? String(current.attachment_max_mib) : '')}
-              onChange={e => setLimits({ file: e.target.value, vault: limits?.vault ?? String(current.attachment_vault_max_mib || '') })} />
+              value={shownLimits.file} onChange={e => setLimits({ ...shownLimits, file: e.target.value })} />
           </Field>
-          <Field label={t('Attachments per vault (MiB)')} htmlFor="vault-attachment-room" help={t('Each person\'s own vault, and the shared collections together. Empty: no limit.')}>
+          <Field label={t('Largest file Send (MiB)')} htmlFor="vault-send-max" help={t('1 to 4096; empty: 100.')}>
+            <input id="vault-send-max" type="number" min={1} max={4096} placeholder="100"
+              value={shownLimits.send} onChange={e => setLimits({ ...shownLimits, send: e.target.value })} />
+          </Field>
+          <Field label={t('Attachments per vault (MiB)')} htmlFor="vault-attachment-room" help={t('Each person\'s own vault with their file Sends, and the shared collections together. Empty: no limit.')}>
             <input id="vault-attachment-room" type="number" min={0} max={1048576}
-              value={limits?.vault ?? (current.attachment_vault_max_mib ? String(current.attachment_vault_max_mib) : '')}
-              onChange={e => setLimits({ file: limits?.file ?? String(current.attachment_max_mib || ''), vault: e.target.value })} />
+              value={shownLimits.vault} onChange={e => setLimits({ ...shownLimits, vault: e.target.value })} />
           </Field>
         </div>
         <div className="form-actions">

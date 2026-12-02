@@ -1,7 +1,7 @@
 // What the vault's pages share: the API's shapes (GET /api/v1/vault/items and friends), the item
 // types, asking for the password when the vault wants it again, and the password generator, which runs
 // in the browser with crypto.getRandomValues.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, apiURL, csrf, errorText } from '../../lib/api'
@@ -110,6 +110,25 @@ export function uploadAttachment(item: string, file: File, onProgress: (fraction
   })
 }
 
+// uploadSendFile sends a file Send's encrypted file (PUT /vault/sends/{id}/file), telling onProgress
+// how much (0 to 1) has gone.
+export function uploadSendFile(id: string, body: Blob, onProgress: (fraction: number) => void): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('PUT', apiURL(`/vault/sends/${encodeURIComponent(id)}/file`))
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream')
+    xhr.setRequestHeader('Accept', 'application/json')
+    if (csrf()) xhr.setRequestHeader('X-CSRF-Token', csrf())
+    xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded / e.total) }
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) resolve(JSON.parse(xhr.responseText))
+      else reject(failure(xhr.status, xhr.responseText))
+    }
+    xhr.onerror = () => reject(new ApiError(0, 'network', 'the upload could not reach Beacon'))
+    xhr.send(body)
+  })
+}
+
 // downloadAttachment fetches an attachment (recorded before it is sent) and saves it under its name.
 // password is the person's own, for a reprompt item.
 export async function downloadAttachment(item: string, a: Attachment, password?: string): Promise<void> {
@@ -130,6 +149,40 @@ export async function downloadAttachment(item: string, a: Attachment, password?:
 }
 
 export type Folder = { id: string; name: string; items: number }
+
+// FolderNode is a folder in the tree its name makes, as Bitwarden nests them: "Work/Clients" is inside
+// Work when there is a folder Work; without one, it is "Work/Clients" where Work would be. label is the
+// part of the name below its parent.
+export type FolderNode = { folder: Folder; label: string; children: FolderNode[] }
+
+export function folderTree(folders: Folder[]): FolderNode[] {
+  const roots: FolderNode[] = []
+  const depth = (f: Folder) => f.name.split('/').length
+  const byName = (a: string, b: string) => a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0
+  for (const f of [...folders].sort((a, b) => depth(a) - depth(b) || byName(a.name, b.name))) {
+    const parts = f.name.split('/')
+    let level = roots
+    let i = 0
+    descend: while (i < parts.length - 1) {
+      for (let j = parts.length - 1; j > i; j--) {
+        const parent = level.find(n => n.label === parts.slice(i, j).join('/'))
+        if (parent) {
+          level = parent.children
+          i = j
+          continue descend
+        }
+      }
+      break
+    }
+    level.push({ folder: f, label: parts.slice(i).join('/'), children: [] })
+  }
+  const sort = (nodes: FolderNode[]) => {
+    nodes.sort((a, b) => byName(a.label, b.label))
+    nodes.forEach(n => sort(n.children))
+  }
+  sort(roots)
+  return roots
+}
 export type Member = { kind: 'person' | 'group'; name: string; permission: Permission }
 export type Collection = {
   id: string; name: string; description?: string; members: Member[]; permission: Permission; items: number; revision: number
@@ -333,6 +386,76 @@ export function generatePassword(o: PasswordOptions): { value: string; bits: num
     [out[i], out[j]] = [out[j], out[i]]
   }
   return { value: out.join(''), bits: Math.round(o.length * Math.log2(all.length)) }
+}
+
+// ---- usernames, made by the server (POST /vault/generate), which holds the word list
+
+export type UsernameKind = 'word' | 'plus_email' | 'catch_all'
+export type UsernameOptions = { kind: UsernameKind; capitalise: boolean; number: boolean; email: string; domain: string }
+
+export const defaultUsernameOptions: UsernameOptions = { kind: 'word', capitalise: false, number: false, email: '', domain: '' }
+
+export const usernameKinds: { kind: UsernameKind; label: string; help: string }[] = [
+  { kind: 'word', label: msg('Random word'), help: msg('A word from the EFF list, with a number if you like.') },
+  { kind: 'plus_email', label: msg('Plus-addressed email'), help: msg('Your address with +random before the @: mail still reaches you, and each site gets its own.') },
+  { kind: 'catch_all', label: msg('Catch-all email'), help: msg('A random address at a domain whose every address reaches you.') },
+]
+
+// generateUsername asks the vault for a username, or null when the options are not complete yet (no
+// address or domain); it throws what the API says is wrong.
+export async function generateUsername(o: UsernameOptions): Promise<{ value: string; bits: number } | null> {
+  if (o.kind === 'plus_email' && !o.email.includes('@')) return null
+  if (o.kind === 'catch_all' && !o.domain.trim()) return null
+  const g = await api.post<{ value: string; entropy_bits: number }>('/vault/generate', {
+    type: 'username', username_type: o.kind, capitalise: o.capitalise, include_number: o.number,
+    email: o.kind === 'plus_email' ? o.email.trim() : undefined, domain: o.kind === 'catch_all' ? o.domain.trim() : undefined,
+  })
+  return { value: g.value, bits: Math.round(g.entropy_bits) }
+}
+
+// ---- the generator's history: the last values copied or used, in this browser tab only
+
+export type GeneratedKind = 'password' | 'passphrase' | 'username'
+export type GeneratedEntry = { value: string; kind: GeneratedKind; at: string }
+
+const historyKey = 'beacon.vault.generator-history'
+const historyEvent = 'beacon-generator-history'
+export const historyLength = 20
+
+function readHistory(): GeneratedEntry[] {
+  try {
+    const list = JSON.parse(sessionStorage.getItem(historyKey) ?? '[]') as GeneratedEntry[]
+    return Array.isArray(list) ? list.filter(x => typeof x?.value === 'string').slice(0, historyLength) : []
+  } catch {
+    return []
+  }
+}
+
+function writeHistory(list: GeneratedEntry[]) {
+  try {
+    if (list.length) sessionStorage.setItem(historyKey, JSON.stringify(list))
+    else sessionStorage.removeItem(historyKey)
+  } catch {
+    // storage refused (a private window's quota): the history just stays empty
+  }
+  window.dispatchEvent(new Event(historyEvent))
+}
+
+// rememberGenerated puts a value the person copied or used at the top of the history. It stays in
+// sessionStorage, which this tab alone reads and closing it clears; it is never sent to Beacon.
+export function rememberGenerated(value: string, kind: GeneratedKind) {
+  if (!value) return
+  writeHistory([{ value, kind, at: new Date().toISOString() }, ...readHistory().filter(x => x.value !== value)].slice(0, historyLength))
+}
+
+export function useGeneratorHistory(): [GeneratedEntry[], () => void] {
+  const [list, setList] = useState(readHistory)
+  useEffect(() => {
+    const update = () => setList(readHistory())
+    window.addEventListener(historyEvent, update)
+    return () => window.removeEventListener(historyEvent, update)
+  }, [])
+  return [list, () => writeHistory([])]
 }
 
 // strengthOf is a rough word for bits of entropy.

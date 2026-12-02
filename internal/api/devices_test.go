@@ -184,7 +184,7 @@ func TestDeviceReachesOnlyTheVault(t *testing.T) {
 	alice := &browser{c: d.c, agent: "Firefox/140"}
 	token := d.connect(t, alice)
 
-	public := map[string]bool{"GET /api/v1/i18n": true, vaultPublicRoute: true}
+	public := map[string]bool{"GET /api/v1/i18n": true, vaultPublicRoute: true, vaultPublicFileRoute: true}
 	param := regexp.MustCompile(`\{[a-z_]+(\.\.\.)?\}`)
 	refused := 0
 	for _, route := range Routes {
