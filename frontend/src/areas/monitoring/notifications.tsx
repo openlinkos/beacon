@@ -171,13 +171,19 @@ const placeholders = ['monitor', 'status', 'reason', 'locations', 'url', 'time',
 
 // MessageTemplates edits a channel's own title and body, with what they make of a firing and a recovery
 // of a sample monitor, read from the server as they are typed.
-function MessageTemplates({ title, body, onTitle, onBody }: { title: string; body: string; onTitle: (v: string) => void; onBody: (v: string) => void }) {
+function MessageTemplates({ title, body, onTitle, onBody, preview: canPreview }: {
+  title: string
+  body: string
+  onTitle: (v: string) => void
+  onBody: (v: string) => void
+  preview: boolean // whether the reader may ask for a preview (config:write)
+}) {
   const { t } = useI18n()
   const [open, setOpen] = useState(!!(title || body))
   const [preview, setPreview] = useState<Preview | null>(null)
   const [problem, setProblem] = useState('')
   useEffect(() => {
-    if (!open) return
+    if (!open || !canPreview) return
     let gone = false
     const timer = setTimeout(() => {
       api.post<Preview>('/notification-channels/preview', { title_template: title, body_template: body })
@@ -185,7 +191,7 @@ function MessageTemplates({ title, body, onTitle, onBody }: { title: string; bod
         .catch(err => { if (!gone) { setPreview(null); setProblem(errorText(err)) } })
     }, 400)
     return () => { gone = true; clearTimeout(timer) }
-  }, [open, title, body])
+  }, [open, canPreview, title, body])
   if (!open) {
     return (
       <button type="button" className="button btn-sm channel-templates-open" onClick={() => setOpen(true)}>
@@ -380,7 +386,7 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
           <Check label={t('Default: new monitors use this channel')} checked={isDefault} onChange={setDefault} />
           <Check label={t('Add it to every monitor now')} checked={applyAll} onChange={setApplyAll} />
           {channel && <Check label={t('Off: send nothing')} checked={disabled} onChange={setDisabled} />}
-          <MessageTemplates title={titleTemplate} body={bodyTemplate} onTitle={setTitleTemplate} onBody={setBodyTemplate} />
+          <MessageTemplates title={titleTemplate} body={bodyTemplate} onTitle={setTitleTemplate} onBody={setBodyTemplate} preview={editable} />
         </fieldset>
         {channel?.quiet && (
           <div className="callout callout-warning">
