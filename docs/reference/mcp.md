@@ -104,7 +104,7 @@ What Beacon checks ([Monitor a service](../guide/monitoring.md)), and the work p
 
 ## Machines
 
-What you may do on a machine is what the access rules give you: its accounts and, as each, the actions `shell`, `exec`, `upload`, `download` and `forward` ([Access rules](permissions.md#access-rules)). `list_machines` says it for each machine (`access`). A command rule may refuse a command (`command.blocked`) or flag it high risk. Administration (machine groups, access and command rules, history, connector keys, SSH keys, the pause switch) is the console's, the [REST API](api.md#machines-and-sessions)'s and the command line's.
+What you may do on a machine is what the access rules give you: its accounts and, as each, the actions `shell`, `exec`, `upload`, `download` and `forward` ([Access rules](permissions.md#access-rules)). `list_machines` says it for each machine (`access`). A command rule may refuse a command (`command.blocked`) or flag it high risk. A machine that refuses Beacon's certificate for the account (no such account there, or its sshd does not trust Beacon's certificate authority) fails with `machine.auth_refused`. Administration (machine groups, access and command rules, history, connector keys, SSH keys, the pause switch) is the console's, the [REST API](api.md#machines-and-sessions)'s and the command line's.
 
 | Tool | Scope | What it does |
 | --- | --- | --- |

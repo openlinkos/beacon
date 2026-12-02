@@ -40,6 +40,7 @@ func (s *Server) gateError(w http.ResponseWriter, err error) {
 		{sshgate.ErrMachineChanged, http.StatusConflict, "machine.changed"},
 		{sshgate.ErrForbidden, http.StatusForbidden, "machine.forbidden"},
 		{sshgate.ErrUnreachable, http.StatusServiceUnavailable, "machine.unreachable"},
+		{sshgate.ErrAuthRefused, http.StatusServiceUnavailable, "machine.auth_refused"},
 		{sshgate.ErrExists, http.StatusConflict, "machine.exists"},
 		{sshgate.ErrAlias, http.StatusConflict, "machine.alias"},
 		{sshgate.ErrResumeByPerson, http.StatusForbidden, "ssh.resume_forbidden"},

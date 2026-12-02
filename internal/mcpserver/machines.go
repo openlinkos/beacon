@@ -127,6 +127,8 @@ func sessionToolError(err error) error {
 		return fmt.Errorf("command.blocked: %w", err)
 	case errors.Is(err, sshgate.ErrTerminated):
 		return fmt.Errorf("session.terminated: %w", err)
+	case errors.Is(err, sshgate.ErrAuthRefused):
+		return fmt.Errorf("machine.auth_refused: %w", err)
 	}
 	return err
 }
