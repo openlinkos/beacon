@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4d1304a2
+sourceHash: sha256-5c3bf561
 ---
 
 # 给 Agent 一台机器
@@ -102,6 +102,24 @@ sourceHash: sha256-4d1304a2
 持有 `machines:write` 并能访问全部机器的人，在控制台的 **Machines** 页做同样的事：点名机器的凭据不能添加、修改或移除任何机器（[修改机器](../reference/permissions.md#changing-machines)）。**Add a machine** 填写名字、地址（`host` 或 `host:port`，或 NAT 后面）、账户（不填则是 `beacon`）、是否核心、备注；NAT 后面的机器还要填它连出来用的密钥，主机密钥可选。成功后页面只显示一次机器上要做的配置，和命令打印的是同一段。机器页面可以改备注、是否核心和账户，重新固定主机密钥（并显示旧指纹和新指纹），NAT 后面的机器还可以更换连出来用的密钥。**移除** 会先确认，并说明后果：机器被忘掉，打开的连接器会关掉，会话记录仍然保留。
 
 Beacon 连不进去的机器，换个方向添加：见 [NAT 后面的机器](#machines-behind-nat)。
+
+### 从文件导入机器 {#import-machines}
+
+机器多时，可以放在一个 CSV 文件里，一行一台，第一行是列名：`name` 和 `address`，需要时再加 `accounts`、`groups`、`labels` 和 `note`。一个单元格里的多个账号、分组或标签用分号隔开；账号后面可以加冒号写备注；分组写 ID、路径，或者没有重名的名字；NAT 后面的机器，地址写 `connector`。
+
+```csv
+name,address,accounts,groups,labels,note
+web-1,192.0.2.10,beacon;deploy:Deploys the site,Production / Web,env=prod;role=web,Serves www.example.com
+nat-1,connector,beacon,Staging,env=staging,Behind NAT
+```
+
+```bash
+docker cp machines.csv beacon:/tmp/machines.csv
+docker exec beacon beacon machine import /tmp/machines.csv            # 检查每一行
+docker exec beacon beacon machine import /tmp/machines.csv -commit    # 添加没有问题的行
+```
+
+先按添加机器时的规则检查每一行，不连接任何机器：名字和地址，账号、分组和标签，名字或地址是否已被别的机器占用、是否和别的行重复，以及你是否有权添加。然后添加没有问题的行，一次二十台，每台都和 `machine add` 一样：Beacon 固定它的主机密钥（最多等 15 秒），审计日志记下每台机器和这次导入。有问题的行不会导入；连不上的机器只影响它自己。每台添加成功的机器都会说明还剩什么要做：在机器上以 root 运行的配置（需要同样配置的机器只打印一次），或者 NAT 后面的机器要设置连接器密钥并运行它的安装脚本。聊天里整个文件只发一条消息。控制台里，**机器 › … › 从 CSV 文件导入机器**先列出有问题的行，再导入其余的；REST 在 `POST /api/v1/machines/import` 接收文件（`?commit=true` 才添加）。
 
 ## 检查机器 SSH {#check-machine-ssh}
 

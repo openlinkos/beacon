@@ -1,10 +1,13 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/sshgate"
@@ -132,6 +135,45 @@ func (s *Server) addMachine(w http.ResponseWriter, r *http.Request, who bridge.A
 		return
 	}
 	writeJSON(w, http.StatusCreated, a)
+}
+
+// importMachines reads a CSV file of machines (the body, as it is) and previews it, or with
+// ?commit=true adds the rows without problems. A JSON body ({"rows": [...]}) gives the rows a preview
+// returned instead, as the console sends them back in parts to import.
+func (s *Server) importMachines(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2*sshgate.MaxImportBytes))
+	if err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "file.too_large", fmt.Sprintf("a file of machines is at most %d KiB", sshgate.MaxImportBytes>>10))
+		return
+	}
+	commit := r.URL.Query().Get("commit") == "true"
+	var res sshgate.ImportResult
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		var in struct {
+			Rows []sshgate.ImportRow `json:"rows"`
+			CSV  string              `json:"csv"`
+		}
+		if err := json.Unmarshal(body, &in); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_input", "the body is {\"csv\": \"...\"} or {\"rows\": [...]}: "+err.Error())
+			return
+		}
+		if in.CSV != "" {
+			res, err = s.SSH.ImportMachines(r.Context(), gateActor(who), []byte(in.CSV), commit)
+		} else {
+			res, err = s.SSH.ImportRows(r.Context(), gateActor(who), in.Rows, commit)
+		}
+	} else {
+		res, err = s.SSH.ImportMachines(r.Context(), gateActor(who), body, commit)
+	}
+	if errors.Is(err, sshgate.ErrImportFile) {
+		writeError(w, http.StatusBadRequest, "import.bad_file", err.Error())
+		return
+	}
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) updateMachine(w http.ResponseWriter, r *http.Request, who bridge.Actor) {

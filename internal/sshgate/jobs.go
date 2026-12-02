@@ -405,7 +405,7 @@ func ErrorCode(err error) string {
 		{ErrForbidden, "machine.forbidden"}, {ErrUnreachable, "machine.unreachable"}, {ErrDisconnected, "machine.disconnected"},
 		{ErrRecordingLimit, "ssh.recording_limit"}, {ErrEvidenceUnavailable, "ssh.evidence_unavailable"},
 		{ErrRecordingFailed, "ssh.evidence_unavailable"}, {ErrTerminated, "session.terminated"}, {ErrStandby, "ssh.standby"},
-		{ErrMachineChanged, "machine.changed"}, {ErrBadInput, "bad_input"},
+		{ErrMachineChanged, "machine.changed"}, {ErrBadInput, "bad_input"}, {ErrExists, "machine.exists"}, {ErrAlias, "machine.alias"},
 	} {
 		if errors.Is(err, e.err) {
 			return e.code

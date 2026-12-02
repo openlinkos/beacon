@@ -593,7 +593,9 @@ func (g *Gate) addConnector(ctx context.Context, who Actor, in MachineInput) (Ad
 	if exists { // what was open on the machine it replaces closes
 		g.Recheck()
 	}
-	g.post(ctx, i18n.T(g.d.Lang, "%s added machine %s (%s)", who.Name, m.Name, store.ConnectorAddress))
+	if !in.quiet {
+		g.post(ctx, i18n.T(g.d.Lang, "%s added machine %s (%s)", who.Name, m.Name, store.ConnectorAddress))
+	}
 	if m.Critical && (!exists || !old.Critical) {
 		g.postCriticalNames(ctx, m.Name)
 	}
