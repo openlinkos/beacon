@@ -37,14 +37,36 @@ The older version then has everything up to the upgrade, and nothing after.
 
 ### To a compose file with a fixed subnet {#to-a-compose-file-with-a-fixed-subnet}
 
-The reference `compose.yaml` gives its network a fixed subnet, so that Caddy keeps the one address Beacon trusts for `X-Forwarded-For`. The first run of `install.sh` with that file finds the older network without it and recreates it. The four containers stop for that moment, and the volumes stay. Set the `trusted_proxies` setting to `172.30.17.10` with it (**Settings**, or `PATCH /api/v1/settings/general`); a centre still trusting `172.16.0.0/12` trusts every container on the network.
+The reference `compose.yaml` gives its network a fixed subnet, so that Caddy keeps the one address Beacon trusts for `X-Forwarded-For`. The first run of `install.sh` with that file finds the older network without it and recreates it. The four containers stop for that moment, and the volumes stay. Set the `trusted_proxies` setting to `172.30.17.10` with it (**Trusted proxies** in **Settings › General**, or `PATCH /api/v1/settings/general`); a centre still trusting `172.16.0.0/12` trusts every container on the network.
+
+### From 0.3.0-rc.51 or earlier: settings in the database {#to-database-settings}
+
+From 0.3.0-rc.52, Beacon reads no `config.yaml`, no `*_file` secrets and no `-config` flag: its settings and secrets live in its database. Nothing reads the old file, so its settings do not move by themselves. The first start that finds no settings in the database takes its first values from `BEACON_*` environment variables ([Startup flags and seed variables](configuration.md#startup-flags-and-seed-variables)), and makes what it is not given: the SSH channel's keys and the rules token among them.
+
+What you do:
+
+1. **Keep the SSH channel's keys and the rules token.** Otherwise Beacon makes new ones, and every machine has to be given the new certificate authority. Before the first start of the new release, give the `beacon` service in the new `compose.yaml` the old secret files, and name them:
+
+   ```yaml
+       environment:
+         BEACON_SSH_HOST_KEY_FILE: /etc/beacon/secrets/ssh-host-key
+         BEACON_SSH_CA_KEY_FILE: /etc/beacon/secrets/ssh-ca-key
+         BEACON_RULES_TOKEN_FILE: /etc/beacon/secrets/rules-token
+       volumes:
+         - ./secrets:/etc/beacon/secrets:ro
+   ```
+
+   Use the files your `config.yaml` named in `ssh.host_key_file`, `ssh.ca_key_file` and `rules.token_file`. The two SSH keys are taken only together. With a password on VictoriaMetrics, add `BEACON_VM_USER` and `BEACON_VM_PASSWORD_FILE`. These are read on that first start only.
+2. **Upgrade** as [below](#upgrade-the-centre). `beacon ssh status` then names the host key your machines already pin.
+3. **Enter the rest of `config.yaml` in the settings**: the Feishu app and group bot, escalation, Pushover, Bark and healthchecks.io in **Settings › Alerting**; links and branding in **Settings › General**; the SSH channel's retention and recordings in **Settings › SSH channel**. Keys the forms do not show, such as `routing`, the rest of `feishu` and the agents' hooks, go in with `PATCH /api/v1/settings/{section}` or `PUT /api/v1/settings` ([System settings](../reference/config.md) lists every key and its section). Add the old notification webhook and Slack destinations as [notification channels](../guide/monitoring.md#channels).
+4. **Tidy up** once the settings are in: remove the three variables and the `secrets` mount from the `beacon` service, and keep `config.yaml` and the old secret files only as long as you need them. The keys now live in the database, sealed under `master.key` ([Backup and restore](backup.md)); vmalert keeps reading `secrets/rules-token`, which `install.sh` writes.
 
 ### From 0.3.0-rc.53 or earlier: monitors, channels, the vault and access rules {#to-monitors}
 
 The first start of a release with monitors changes the configuration once, on whichever instance first holds the leader lease. Starting again changes nothing. What moves by itself:
 
 - **Target sets, the module file and heartbeats become monitors**, as one change in `beacon config history` (`heartbeats, target sets and modules became monitors`). A service with one target keeps its name as the monitor's id, so status pages, silences and alert history still find it. A heartbeat becomes a push monitor of its name ([Push monitors](../guide/heartbeats.md#heartbeats)).
-- **The notification webhook and Slack settings become default [notification channels](../guide/monitoring.md#channels)** with the same address and secret. While the older setting is still set, Beacon keeps sending through it and the channel stays quiet. Clear the setting (**Settings**, or `PATCH /api/v1/settings/alerting` with its secret as `""`) to let the channel take over. Receivers of the signed webhook then get the channel's payload, `version` 2: `delivery`, `event`, `at`, `title`, `text` and `alert` (`id`, `episode`, `severity`, `monitor`, `service`, `reason`, `url`). Update them before you clear the setting.
+- **The notification webhook and Slack settings become default [notification channels](../guide/monitoring.md#channels)** with the same address and secret. While the older setting is still set, Beacon keeps sending through it and the channel stays quiet. Clear the setting (**Clear the older setting** on the channel, under **Notification channels**, or `PATCH /api/v1/settings/alerting` with its secrets as `""`) to let the channel take over. Receivers of the signed webhook then get the channel's payload, `version` 2: `delivery`, `event`, `at`, `title`, `text` and `alert` (`id`, `episode`, `severity`, `monitor`, `service`, `reason`, `url`). Update them before you clear the setting.
 - **Team credentials become vault items**, keeping their ids and their agents' grants, each in a collection named after its old vault ([The vault](../guide/vault.md)). The rollback anchor stays at `team-credentials/epochs` in the data directory.
 - **Each token's, agent's and person's own machine list becomes an access rule of its own** ([Access rules](../reference/permissions.md#access-rules)). `-machines` on `beacon agent add` and `beacon token create` still sets it.
 

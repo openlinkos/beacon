@@ -8,16 +8,16 @@ The examples assume the reference deployment from [On a server](install.md), whe
 
 ## Why two, and why apart
 
-Beacon tells an outage from a hiccup by agreement. With the reference rules:
+Beacon tells an outage from a hiccup by agreement. It judges each monitor itself ([When a monitor is down](../guide/monitoring.md#evaluation)):
 
-- a location counts as failing a service once it has failed it for 3 minutes;
+- a location fails a monitor once it has failed more checks in a row than the monitor's `retries`;
 - a monitor is down only when at least two locations fail it, and they are at least half of the locations reporting.
 
 One location's word is never an outage. So one location gives you data, and a second one gives you alerts. From there, each one added makes the verdict harder to dispute and the coverage wider.
 
 Put the locations where your users are, on networks they use. Two locations on the same network share that network's failures, and agree about them. So spread them across networks and, if your users are in more than one country, across countries.
 
-The catalogue gives every location a `region`: `overseas` or `mainland`. The rules compare the two. A service unreachable only from mainland China is a path problem, not an outage, and is alerted as one.
+The catalogue gives every location a `region`: `overseas` or `mainland`. Beacon compares the two. A service unreachable only from mainland China is a path problem, not an outage, and is alerted as one.
 
 The centre itself can be a location, nearly free. The reference deployment publishes the gateway on its loopback interface, so `probe/install.sh -gateway http://127.0.0.1:17006` installs an agent beside the service. It is a fair second location, but a poor first one. When the centre is down, so is the location, so keep at least two locations that are not the centre.
 

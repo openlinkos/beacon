@@ -46,7 +46,7 @@ The stops cost seconds. While the gateway is down, each probe queues its results
        tar -czf /backup/beacon-$(date +%F).tgz "$@"'
    ```
 
-   Keep the newest known-good `team-credentials/epochs` in separate protected storage when the [vault](../guide/vault.md) holds items. Update this independent copy after each verified policy change, including revocations, even when the next database backup is later. Keep `master.key` protected alongside the database backup (or in separate offline storage when using `BEACON_MASTER_KEY_FILE`).
+   Keep the newest known-good `team-credentials/epochs` in separate protected storage when the [vault](../guide/vault.md) holds items. Update this independent copy after each verified policy change, including revocations, even when the next database backup is later. Keep `master.key` protected alongside the database backup: the database cannot be read without it.
 
    The vault's attachments are files, beside the database, and the database holds their keys: take `vault-attachments/` and `beacon.db` in the same stop, as above. A file whose item a restored database does not name is deleted by the vault's hourly sweep; an item whose file is missing says so when the file is downloaded.
 
@@ -128,7 +128,7 @@ Onto the same machine with an emptied volume, or onto a fresh one.
    - `docker exec beacon beacon config history` lists the versions you remember.
    - A session from before, under the console's **Sessions**, still opens its replay.
    - If the vault was restored, reveal an item you can see and send an API credential's request to an approved service. Confirm the expected grants and verify that an agent whose grant was revoked is still denied.
-   - The probe locations need nothing. Their tokens are unchanged, and they queued while the centre was down. The overview counts them reporting again within a minute.
+   - The probe locations need nothing. Their tokens are unchanged, and they queued while the centre was down. Within a minute, a monitor's page counts them among the locations reporting again.
 
 The Linux reference deployment smoke test restores a stopped SQLite service into a fresh volume. It checks a new owner sign-in, the incident note and SSH replay, and that a revoked agent remains unable to use the credential after the independent anchor is restored.
 
