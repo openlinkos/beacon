@@ -12,7 +12,7 @@ import (
 // Badges of one monitor, for a README or a wiki: its state, its uptime over a day or 30 days, its
 // response time and the days its certificate has left. A badge is public, so it is served only for a
 // monitor a public status page shows, at /status/<page>/monitors/<id>/badge.svg?kind=…, and says no more
-// than the page does.
+// than the page does. Its look (style, label, labelColor, color) is in the address too (badgeLookOf).
 
 // MonitorFigures are what a monitor's badges show.
 type MonitorFigures struct {
@@ -91,7 +91,7 @@ func (s *Server) monitorBadge(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	public(w, r, "image/svg+xml; charset=utf-8", []byte(badgeSVG(label, value, col)+"\n"), true)
+	public(w, r, "image/svg+xml; charset=utf-8", []byte(badgeLookOf(r.URL.Query()).svg(label, value, col)+"\n"), true)
 }
 
 func (s *Server) monitorStateText(lang i18n.Lang, st string) string {

@@ -289,7 +289,8 @@ func textWidth(s string) int {
 	return w
 }
 
-// statusBadge is a small SVG with the page's state, or one component's.
+// statusBadge is a small SVG with the page's state, or one component's, in the look its address asks
+// (badgeLookOf).
 func (s *Server) statusBadge(w http.ResponseWriter, r *http.Request, name, component string) {
 	p, _, err := s.statusOf(r, name)
 	if err != nil {
@@ -310,24 +311,7 @@ func (s *Server) statusBadge(w http.ResponseWriter, r *http.Request, name, compo
 		label = string([]rune(label)[:39]) + "…"
 	}
 	v := &statusView{L: l}
-	public(w, r, "image/svg+xml; charset=utf-8", []byte(badgeSVG(label, v.stateText(state), badgeColours[state])+"\n"), true)
-}
-
-// badgeSVG is a badge: a label on grey, and a value on the colour col (background, text).
-func badgeSVG(label, value string, col [2]string) string {
-	lw, vw := textWidth(label)+12, textWidth(value)+12
-	esc := func(s string) string {
-		var b strings.Builder
-		_ = xml.EscapeText(&b, []byte(s))
-		return b.String()
-	}
-	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="%[1]d" height="20" role="img" aria-label="%[2]s: %[3]s">`+
-		`<title>%[2]s: %[3]s</title>`+
-		`<clipPath id="r"><rect width="%[1]d" height="20" rx="4"/></clipPath>`+
-		`<g clip-path="url(#r)"><rect width="%[4]d" height="20" fill="#3f4049"/><rect x="%[4]d" width="%[5]d" height="20" fill="%[6]s"/></g>`+
-		`<g font-family="Geist,Verdana,DejaVu Sans,sans-serif" font-size="11" text-anchor="middle">`+
-		`<text x="%[8]d" y="14" fill="#ffffff">%[2]s</text><text x="%[9]d" y="14" fill="%[7]s">%[3]s</text></g></svg>`,
-		lw+vw, esc(label), esc(value), lw, vw, col[0], col[1], lw/2, lw+vw/2)
+	public(w, r, "image/svg+xml; charset=utf-8", []byte(badgeLookOf(r.URL.Query()).svg(label, v.stateText(state), badgeColours[state])+"\n"), true)
 }
 
 // statusFuncs are the status templates' functions: icons from the status pages' own set.

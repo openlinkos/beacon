@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-435dd867
+sourceHash: sha256-c5a90459
 ---
 
 # 检测一个服务
@@ -258,7 +258,24 @@ Agent 或独立令牌安排的维护只公告、不让任何东西安静：期�
 https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime
 ```
 
-`kind` 是 `status`（默认）、`uptime`（24 小时）、`uptime-30d`、`response`（毫秒）或 `cert`（证书剩余天数）。徽章说的不会比状态页多，所以没有公开状态页展示的监控没有徽章。`?lang=zh` 用中文显示文字。在控制台里，状态页编辑器中组件的 **…** 菜单里有**徽章**：每一种徽章现在的样子，以及可以复制的 Markdown。
+`kind` 是 `status`（默认）、`uptime`（24 小时）、`uptime-30d`、`response`（毫秒）或 `cert`（证书剩余天数）。徽章说的不会比状态页多，所以没有公开状态页展示的监控没有徽章。`?lang=zh` 用中文显示文字。在控制台里，状态页编辑器中组件的 **…** 菜单里有**徽章**：每一种徽章按你选的样式、文字和颜色显示现在的样子，以及可以复制的 Markdown。
+
+地址还可以设置徽章的外观，和 [shields.io](https://shields.io/badges) 的徽章以及 Uptime Kuma 的一样：
+
+| 参数 | 设置什么 |
+| --- | --- |
+| `style` | `flat`（默认）、`flat-square`、`plastic` 或 `for-the-badge` |
+| `label` | 左边的文字，代替监控的名称；留空（`label=`）就不要左边。最多 40 个字符 |
+| `labelColor` | 左边的颜色 |
+| `color` | 值的颜色，代替状态的颜色 |
+
+颜色可以是十六进制（`dfb317`、`#dfb317` 或 `#abc`），也可以是 shields.io 的颜色名：`brightgreen`、`green`、`yellowgreen`、`yellow`、`orange`、`red`、`blue`、`grey`、`lightgrey`、`success`、`important`、`critical`、`informational` 和 `inactive`。上面的文字用深色或白色，取看得清的那个。读不懂的参数照原样处理，所以徽章总能画出来：
+
+```
+https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime&style=for-the-badge&label=shop&color=blue
+```
+
+页面和组件的徽章（`/status/public/badge.svg`，见 [JSON、订阅和徽章](status-pages.md#json-feed-and-badges)）也接受同样的参数。
 
 ## 修改时不踩到别人 {#change-it-without-stepping-on-anyone}
 
