@@ -416,6 +416,9 @@ type ruleInput struct {
 	Actions     *[]string              `json:"actions"`
 	ValidFrom   *string                `json:"valid_from"`
 	ValidUntil  *string                `json:"valid_until"`
+	Sources     *[]string              `json:"sources"`
+	Windows     *[]store.TimeWindow    `json:"windows"`
+	TimeZone    *string                `json:"time_zone"`
 	Enabled     *bool                  `json:"enabled"`
 	IfVersion   int64                  `json:"if_version"`
 }
@@ -453,6 +456,13 @@ func (s *Server) saveAccessRule(w http.ResponseWriter, r *http.Request, who brid
 	if in.Actions != nil {
 		rule.Actions = *in.Actions
 	}
+	if in.Sources != nil {
+		rule.Sources = *in.Sources
+	}
+	if in.Windows != nil {
+		rule.Windows = *in.Windows
+	}
+	set(in.TimeZone, &rule.TimeZone)
 	if in.Enabled != nil {
 		rule.Disabled = !*in.Enabled
 	}

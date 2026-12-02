@@ -109,7 +109,7 @@ func (s *Server) machineTerminal(w http.ResponseWriter, r *http.Request) {
 		mu        sync.Mutex
 		sessionID string
 	)
-	transcript, shellErr := s.SSH.InteractiveShell(ctx, gateActor(bridge.ActorOf(c.Principal, "console")), name, sshgate.ShellIO{
+	transcript, shellErr := s.SSH.InteractiveShell(ctx, gateActor(bridge.ActorOf(c.Principal.From(s.Auth.ClientAddr(r)), "console")), name, sshgate.ShellIO{
 		Cols: cols, Rows: rows, Account: strings.TrimSpace(r.URL.Query().Get("account")),
 		OnStart: func(id string) {
 			mu.Lock()

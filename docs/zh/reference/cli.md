@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-99a3d479
+sourceHash: sha256-a465c8fd
 ---
 
 # 命令行
@@ -119,7 +119,7 @@ docker exec beacon beacon token list
 | 子命令 | 参数 | 作用 |
 | --- | --- | --- |
 | `list` | | 所有访问规则：主体、机器、账号、动作、状态 |
-| `add` | `-name`、`-subjects`、`-machines`、`-accounts`、`-actions`、`-from`、`-until` | 一条规则。`-subjects` 为 `everyone`、`user:NAME`、`group:NAME`、`agent:NAME`、`token:NAME`，逗号分隔；`-machines` 为 `all`、机器名、`group:ID`、`label:KEY=VALUE`（核心机器只能按名字）；`-accounts` 允许的账号（不填为全部）；`-actions` 取自 `shell`、`exec`、`upload`、`download`、`forward`（默认全部）；`-from` 和 `-until` 为 RFC 3339 时间 |
+| `add` | `-name`、`-subjects`、`-machines`、`-accounts`、`-actions`、`-from`、`-until`、`-sources`、`-windows`、`-time-zone` | 一条规则。`-subjects` 为 `everyone`、`user:NAME`、`group:NAME`、`agent:NAME`、`token:NAME`，逗号分隔；`-machines` 为 `all`、机器名、`group:ID`、`label:KEY=VALUE`（核心机器只能按名字）；`-accounts` 允许的账号（不填为全部）；`-actions` 取自 `shell`、`exec`、`upload`、`download`、`forward`（默认全部）；`-from` 和 `-until` 为 RFC 3339 时间；`-sources` 规则适用的来源网段（CIDR 或地址，逗号分隔）；`-windows` 规则适用的时段（`mon-fri 09:00-18:00;sat 10:00-14:00`），按 `-time-zone` 计（默认 UTC） |
 | `remove` ID、`enable` ID、`disable` ID | | 删除规则，或启用、停用 |
 | `reach` SUBJECT | | 一个主体（`user:NAME`、`agent:NAME`、`token:NAME`）现在能到达什么，逐台机器列出 |
 | `commands` | `-name`、`-pattern`、`-action`、`-priority`、`-subjects`、`-machines`、`-message` | 命令规则：`commands list`、`commands add`（正则表达式 `-pattern`；`-action` 为 `block`、`alert` 或 `allow`；`-priority` 小的先应用；`-message` 是被拒绝者看到的话）和 `commands remove ID` |

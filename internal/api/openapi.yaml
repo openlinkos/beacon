@@ -910,6 +910,9 @@ components:
         actions: {type: array, items: {$ref: "#/components/schemas/Action"}}
         valid_from: {type: string, format: date-time}
         valid_until: {type: string, format: date-time}
+        sources: {type: array, items: {type: string}, description: "Only requests from these networks (CIDR) get anything from the rule: the SSH client's address, or the HTTP client's. None: from anywhere"}
+        windows: {type: array, items: {$ref: "#/components/schemas/TimeWindow"}, description: "Only within these times of the week does the rule give anything. None: at any time"}
+        time_zone: {type: string, description: "The windows' time zone (IANA); UTC when none"}
         enabled: {type: boolean}
         state: {type: string, enum: [active, scheduled, expired, disabled]}
         direct: {type: boolean, description: "A subject's own machine access (origin): changed through the agent, the token or the person, never here"}
@@ -932,8 +935,18 @@ components:
         actions: {type: array, items: {$ref: "#/components/schemas/Action"}}
         valid_from: {type: string, description: "RFC 3339, or an empty string for none"}
         valid_until: {type: string, description: "RFC 3339, or an empty string for none"}
+        sources: {type: array, items: {type: string}, description: "Networks (192.0.2.0/24) or addresses; an empty list for from anywhere"}
+        windows: {type: array, items: {$ref: "#/components/schemas/TimeWindow"}, description: "An empty list for at any time"}
+        time_zone: {type: string, description: "An IANA name such as Asia/Shanghai; empty for UTC"}
         enabled: {type: boolean}
         if_version: {type: integer, description: Refuse the change if the rule's version has changed (rule.changed)}
+    TimeWindow:
+      type: object
+      required: [from, until]
+      properties:
+        days: {type: array, items: {type: integer, minimum: 0, maximum: 6}, description: "0 Sunday to 6 Saturday; none: every day"}
+        from: {type: string, description: "HH:MM"}
+        until: {type: string, description: "HH:MM; not after from: past midnight into the next day (22:00 to 06:00); 00:00 to 00:00 is the whole day"}
     CommandRule:
       type: object
       properties:

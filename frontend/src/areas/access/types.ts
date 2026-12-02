@@ -50,6 +50,10 @@ export type Subject = { kind: 'person' | 'group' | 'everyone' | 'agent' | 'token
 type LabelSelector = { key: string; value?: string }
 export type MachineSelector = { all?: boolean; names?: string[]; groups?: string[]; labels?: LabelSelector[] }
 
+// TimeWindow is a time of the week an access rule applies: days 0 (Sunday) to 6, none for every day;
+// from and until HH:MM, until not after from running past midnight.
+export type TimeWindow = { days?: number[]; from: string; until: string }
+
 export type AccessRule = {
   id: string
   name: string
@@ -60,6 +64,9 @@ export type AccessRule = {
   actions: Action[]
   valid_from?: string
   valid_until?: string
+  sources?: string[]
+  windows?: TimeWindow[]
+  time_zone?: string
   enabled: boolean
   state: 'active' | 'scheduled' | 'expired' | 'disabled'
   direct: boolean
