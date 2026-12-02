@@ -1,7 +1,7 @@
 // The bastion's resources as the REST API answers them (internal/api/openapi.yaml).
 
-export type Action = 'shell' | 'exec' | 'upload' | 'download' | 'forward'
-export const actions: Action[] = ['shell', 'exec', 'upload', 'download', 'forward']
+export type Action = 'shell' | 'exec' | 'upload' | 'download' | 'forward' | 'copy' | 'paste'
+export const actions: Action[] = ['shell', 'exec', 'upload', 'download', 'forward', 'copy', 'paste']
 
 type AccountGrant = { account: string; actions: Action[] }
 export type MachineAccount = { name: string; note?: string }
@@ -218,7 +218,10 @@ type Translate = (key: string, vars?: Record<string, string | number>) => string
 
 // actionText names an action the access rules allow, in words.
 export function actionText(t: Translate, a: string): string {
-  return ({ shell: t('Shell'), exec: t('Run commands'), upload: t('Upload'), download: t('Download'), forward: t('Port forwarding') } as Record<string, string>)[a] ?? a
+  return ({
+    shell: t('Shell'), exec: t('Run commands'), upload: t('Upload'), download: t('Download'), forward: t('Port forwarding'),
+    copy: t('Copy'), paste: t('Paste'),
+  } as Record<string, string>)[a] ?? a
 }
 
 // ruleTitle is how the console names an access rule: a subject's own machine access and the rule for

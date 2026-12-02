@@ -67,6 +67,9 @@ type Deps struct {
 	Pages *link.Pages
 	// Leader reports whether this instance holds the HA lease. Nil means always leader (no HA).
 	Leader func() bool
+	// Watermark is where the console's terminal shows a watermark: core (critical machines; the
+	// default), all or off (config ssh.watermark).
+	Watermark string
 }
 
 // Gate is the SSH channel.
@@ -192,6 +195,30 @@ func (g *Gate) UpdateSettings(publicAddr string, sourceAddrs []string, keep time
 	g.d.Lang = lang
 	g.d.Bot = bot
 	g.cfgMu.Unlock()
+}
+
+// SetWatermark sets where the console's terminal shows a watermark: core, all or off.
+func (g *Gate) SetWatermark(mode string) {
+	if g == nil {
+		return
+	}
+	g.cfgMu.Lock()
+	g.d.Watermark = mode
+	g.cfgMu.Unlock()
+}
+
+// watermark reports whether the console's terminal shows a watermark over a session on m.
+func (g *Gate) watermark(m store.Machine) bool {
+	g.cfgMu.RLock()
+	mode := g.d.Watermark
+	g.cfgMu.RUnlock()
+	switch mode {
+	case "all":
+		return true
+	case "off":
+		return false
+	}
+	return m.Critical
 }
 
 // PublicAddress returns the configured external host:port of the SSH channel.

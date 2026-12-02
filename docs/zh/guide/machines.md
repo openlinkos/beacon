@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b5f92ba2
+sourceHash: sha256-4d1304a2
 ---
 
 # 给 Agent 一台机器
@@ -167,7 +167,7 @@ shell 的命令和退出状态按输出里的 shell 集成标记切分。shell �
 
 一台机器可以为多个**账号**接受 Beacon 的证书，每个账号带一句说明它在那里能做什么（`deploy`：部署网站；`beacon`：只读）。第一个是默认账号。`beacon machine add … -accounts deploy:deploys` 添加账号，`beacon machine set NAME -accounts …` 修改，Beacon 打印的配置只为这些账号信任它的 CA。机器还可以带**标签**（`env=prod`），并放在**机器分组**里，分组是一棵树（`Production / Databases`）；一台机器可以在多个分组里。
 
-**访问规则**决定谁能以哪些账号到达哪些机器、做什么：`shell`、`exec`、`upload`、`download`、`forward`。规则写明人、人组成的分组、所有人、Agent 或令牌，按名字、分组或标签选择机器，还可以限定有效期、来源网段（`-sources 192.0.2.0/24`）和每周的时段（`-windows 'mon-fri 09:00-18:00'`）。核心机器只能按名字选中。详见[访问规则](../reference/permissions.md#access-rules)。
+**访问规则**决定谁能以哪些账号到达哪些机器、做什么：`shell`、`exec`、`upload`、`download`、`forward`，以及控制台终端里的 `copy` 和 `paste`。规则写明人、人组成的分组、所有人、Agent 或令牌，按名字、分组或标签选择机器，还可以限定有效期、来源网段（`-sources 192.0.2.0/24`）和每周的时段（`-windows 'mon-fri 09:00-18:00'`）。核心机器只能按名字选中。详见[访问规则](../reference/permissions.md#access-rules)。
 
 ```bash
 docker exec beacon beacon machine group add Production

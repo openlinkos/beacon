@@ -255,6 +255,20 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"{subject}: own machine access":                                                           "{subject} 自己的机器访问",
 	"Everyone: machines that are not critical":                                                "所有人：非核心机器",
 
+	// the console's terminal: the clipboard, the watermark, side by side and typing in every tab
+	"Copy and paste apply to the console's terminal; an SSH client of one's own is not Beacon's to limit.": "复制和粘贴只管控制台终端；自己的 SSH 客户端不归 Beacon 管。",
+	"The access rules do not allow copying from this terminal.":                                            "访问规则不允许从这个终端复制。",
+	"The access rules do not allow pasting into this terminal.":                                            "访问规则不允许向这个终端粘贴。",
+	"Side by side":            "并排",
+	"Type in all tabs":        "在所有标签页输入",
+	"Stop typing in all tabs": "停止在所有标签页输入",
+	"What you type goes to every open session ({count} connected), each as its own access rules allow. Every session records it.": "你输入的内容会发送到所有打开的会话（{count} 个已连接），各按自己的访问规则执行。每个会话都会记录。",
+	"Choose a machine, or a tab, to show it here.":                          "选择一台机器或一个标签页，在这里显示。",
+	"Watermark in the console's terminal":                                   "控制台终端水印",
+	"The person's name, the time and the session, faint over the terminal.": "人名、时间和会话，淡淡地铺在终端上。",
+	"On core machines": "核心机器上",
+	"On every machine": "所有机器上",
+
 	// access rules' conditions
 	"All week":                     "每天",
 	"From {network}":               "来自 {network}",

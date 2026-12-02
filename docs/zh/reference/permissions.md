@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4025a162
+sourceHash: sha256-a38d8966
 ---
 
 # 角色、预设与权限 {#roles-presets-and-scopes}
@@ -87,7 +87,7 @@ OAuth 登录（Claude Code、Codex）还另外受限于这个人在授权页上�
 - **主体**：人（`person`）、人组成的分组（`group`）、所有人（`everyone`）、Agent（`agent`）和独立令牌（`token`）；
 - **机器**：全部（`all`：所有非核心机器，含以后接入的）、按名字的机器、机器分组（分组及其下所有分组）和标签（`key=value`，或任意值的键）；
 - **账号**：它允许的机器账号，或全部账号；
-- **动作**：`shell`（交互 shell：控制台终端、带终端的 `ssh`、菜单）、`exec`（命令：`ssh host command`、`run_command`、作业）、`upload`（经 SFTP 和 scp 上传、`write_file`）、`download`（经 SFTP 和 scp 下载、`read_file`、`search_files`；`edit_file` 两者都要）、`forward`（`ssh -L`）；
+- **动作**：`shell`（交互 shell：控制台终端、带终端的 `ssh`、菜单）、`exec`（命令：`ssh host command`、`run_command`、作业）、`upload`（经 SFTP 和 scp 上传、`write_file`）、`download`（经 SFTP 和 scp 下载、`read_file`、`search_files`；`edit_file` 两者都要）、`forward`（`ssh -L`）、`copy` 和 `paste`（控制台终端里的剪贴板：选中复制终端里的文字、往终端里粘贴；由控制台终端执行，你自己的 SSH 客户端不归 Beacon 管）；
 - 有效期（`valid_from`、`valid_until`）和开关（`enabled`）；
 - 条件，两者都可选：**来源网段**（`sources`：CIDR，如 `192.0.2.0/24`，或单个地址）和**时段**（`windows`：星期几加时间，`09:00` 到 `18:00`，按 `time_zone` 计，未写时为 UTC；结束早于开始的时段跨过午夜）。
 

@@ -27,7 +27,7 @@ func init() {
 
 // terminalClientMessage is what the browser sends besides typed bytes (binary messages).
 type terminalClientMessage struct {
-	Type string `json:"type"` // input or resize
+	Type string `json:"type"` // input, paste (pasted text, which the access rules' paste action must allow) or resize
 	Data string `json:"data,omitempty"`
 	Cols int    `json:"cols,omitempty"`
 	Rows int    `json:"rows,omitempty"`
@@ -38,6 +38,12 @@ type terminalServerMessage struct {
 	Type      string `json:"type"` // ready, error or exit
 	SessionID string `json:"sessionId,omitempty"`
 	Machine   string `json:"machine,omitempty"`
+	User      string `json:"user,omitempty"` // ready: the account signed in as
+	// Copy and Paste say whether the access rules let the person copy from and paste into the
+	// terminal (ready); Watermark the name to show over it, none for no watermark.
+	Copy      *bool  `json:"copy,omitempty"`
+	Paste     *bool  `json:"paste,omitempty"`
+	Watermark string `json:"watermark,omitempty"`
 	ExitCode  *int   `json:"exitCode,omitempty"`
 	Error     string `json:"error,omitempty"`   // what failed, as the SSH channel says it
 	Code      string `json:"code,omitempty"`    // what failed, as a stable code
@@ -111,11 +117,12 @@ func (s *Server) machineTerminal(w http.ResponseWriter, r *http.Request) {
 	)
 	transcript, shellErr := s.SSH.InteractiveShell(ctx, gateActor(bridge.ActorOf(c.Principal.From(s.Auth.ClientAddr(r)), "console")), name, sshgate.ShellIO{
 		Cols: cols, Rows: rows, Account: strings.TrimSpace(r.URL.Query().Get("account")),
-		OnStart: func(id string) {
+		Started: func(st sshgate.ShellStart) {
 			mu.Lock()
-			sessionID = id
+			sessionID = st.ID
 			mu.Unlock()
-			_ = ws.WriteJSON(terminalServerMessage{Type: "ready", SessionID: id, Machine: name})
+			_ = ws.WriteJSON(terminalServerMessage{Type: "ready", SessionID: st.ID, Machine: name, User: st.Account,
+				Copy: &st.Copy, Paste: &st.Paste, Watermark: st.Watermark})
 		},
 		Output: ws.WriteBinary,
 		Events: events,
@@ -159,6 +166,8 @@ func readTerminal(ctx context.Context, cancel context.CancelFunc, ws *wsconn.Con
 			switch cm.Type {
 			case "input":
 				ev.Input = []byte(cm.Data)
+			case "paste":
+				ev.Input, ev.Paste = []byte(cm.Data), true
 			case "resize":
 				ev = sshgate.ShellEvent{Resize: true, Cols: cm.Cols, Rows: cm.Rows}
 			}

@@ -14,10 +14,21 @@ import (
 )
 
 // ShellEvent carries terminal stdin bytes or a dynamic PTY window resize from an interactive client.
+// Paste marks input the person pasted, which the access rules' paste action must allow.
 type ShellEvent struct {
 	Input      []byte
+	Paste      bool
 	Resize     bool
 	Cols, Rows int
+}
+
+// ShellStart is a terminal's session as it starts: its ID, the machine and the account signed in as,
+// whether the access rules let the person copy from it and paste into it (the console's terminal
+// enforces both), and the name to show over it as a watermark (none: no watermark).
+type ShellStart struct {
+	ID, Machine, Account string
+	Copy, Paste          bool
+	Watermark            string
 }
 
 // ShellIO connects an interactive terminal frontend (such as the console's WebSocket terminal) to
@@ -26,8 +37,15 @@ type ShellIO struct {
 	Cols, Rows int
 	Account    string // the machine's account to sign in as; none: the default one the rules allow
 	OnStart    func(sessionID string)
+	Started    func(ShellStart) // the session as it starts, after OnStart
 	Output     func(data []byte) error
 	Events     <-chan ShellEvent
+}
+
+// mayClipboard reports whether who may copy or paste (action) in a terminal on m as its account, now.
+func (g *Gate) mayClipboard(who Actor, m store.Machine, action string) bool {
+	p, ok := g.principal(who)
+	return ok && p.Allows(m, m.User, action)
 }
 
 // InteractiveShell opens a CA-certified PTY shell on machineName for who, recording asciicast v3
@@ -129,6 +147,14 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 	if ioStreams.OnStart != nil {
 		ioStreams.OnStart(s.rec.ID)
 	}
+	if ioStreams.Started != nil {
+		st := ShellStart{ID: s.rec.ID, Machine: m.Name, Account: m.User,
+			Copy: g.mayClipboard(who, m, store.ActionCopy), Paste: g.mayClipboard(who, m, store.ActionPaste)}
+		if g.watermark(m) {
+			st.Watermark = who.Name
+		}
+		ioStreams.Started(st)
+	}
 
 	var exit atomic.Pointer[int]
 	reqsDone := make(chan struct{})
@@ -180,6 +206,10 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 					}
 					win := struct{ Cols, Rows, Wpx, Hpx uint32 }{Cols: uint32(c), Rows: uint32(r)}
 					_, _ = tch.SendRequest("window-change", false, ssh.Marshal(&win))
+					continue
+				}
+				if ev.Paste && !g.mayClipboard(who, m, store.ActionPaste) { // read afresh: a rule may have changed
+					s.notify("beacon: the access rules do not allow pasting into this terminal")
 					continue
 				}
 				if in := screen.screen(ev.Input); len(in) > 0 {

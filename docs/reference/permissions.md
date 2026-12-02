@@ -83,7 +83,7 @@ Who reaches which machine on the SSH channel, as which account, to do what, is s
 - **subjects**: people (`person`), groups of people (`group`), every person (`everyone`), agents (`agent`) and tokens of their own (`token`);
 - **machines**: all of them (`all`: every machine that is not critical, machines added later included), machines by name, machine groups (a group and every group under it) and labels (`key=value`, or a key with any value);
 - **accounts**: the machines' accounts it allows, or every account;
-- **actions**: `shell` (an interactive shell: the console's terminal, `ssh` with a terminal, the menu), `exec` (a command: `ssh host command`, `run_command`, jobs), `upload` (SFTP and scp to the machine, `write_file`), `download` (SFTP and scp from it, `read_file`, `search_files`; `edit_file` takes both), `forward` (`ssh -L`);
+- **actions**: `shell` (an interactive shell: the console's terminal, `ssh` with a terminal, the menu), `exec` (a command: `ssh host command`, `run_command`, jobs), `upload` (SFTP and scp to the machine, `write_file`), `download` (SFTP and scp from it, `read_file`, `search_files`; `edit_file` takes both), `forward` (`ssh -L`), `copy` and `paste` (the clipboard in the console's terminal: selecting and copying its text, pasting into it; the console's terminal enforces them, and an SSH client of your own is not Beacon's to limit);
 - a validity (`valid_from`, `valid_until`) and a switch (`enabled`);
 - conditions, both optional: **source networks** (`sources`: CIDRs such as `192.0.2.0/24`, or single addresses) and **time windows** (`windows`: days of the week and hours, `09:00` to `18:00`, in `time_zone`, UTC when none; a window that ends before it starts runs past midnight).
 

@@ -1,11 +1,12 @@
 // The xterm.js half of Terminal, in its own chunk.
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import type { ITheme } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
+import { useI18n } from '../lib/i18n'
 import { useThemeVersion } from '../lib/theme-version'
 import type { TerminalProps } from './Terminal'
 
@@ -79,18 +80,41 @@ function themeFor(mode: 'light' | 'dark'): ITheme {
   return { ...lightPalette, background: v('--surface'), foreground: v('--ink'), cursor: v('--accent'), cursorAccent: v('--surface'), selectionBackground: 'rgba(37, 99, 235, 0.22)' }
 }
 
-type Server = { type?: string; sessionId?: string; user?: string; error?: string; code?: string; message?: string }
+type Server = { type?: string; sessionId?: string; user?: string; error?: string; code?: string; message?: string; copy?: boolean; paste?: boolean; watermark?: string }
+
+// Watermark is the person's name, the session and the time, faint over the terminal: whoever photographs
+// the screen photographs who it was. It takes no clicks and no selection.
+function Watermark({ name, session }: { name: string; session: string }) {
+  const { format } = useI18n()
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(id)
+  }, [])
+  const text = [name, format.dateTime(now), session].filter(Boolean).join(' · ')
+  return (
+    <div className="terminal-watermark" aria-hidden="true">
+      {Array.from({ length: 24 }, (_, i) => <span key={i}>{text}</span>)}
+    </div>
+  )
+}
 
 // A monospace stack with CJK monospace fallbacks, so that Chinese cells keep their width.
 const cjkMono = '"Sarasa Mono SC", "Noto Sans Mono CJK SC", "Source Han Mono SC", "PingFang SC", "Microsoft YaHei UI", monospace'
 
-export default function XTermView({ machine, watch, csrf, account, fontSize = 13, connectKey = 0, label, failedText, onEvent, onHandle }: TerminalProps) {
+export default function XTermView({ machine, watch, csrf, account, fontSize = 13, connectKey = 0, label, failedText, onEvent, onHandle, onInput, onRefused }: TerminalProps) {
   const host = useRef<HTMLDivElement>(null)
   const term = useRef<XTerm | null>(null)
   const fit = useRef<FitAddon | null>(null)
   const socket = useRef<WebSocket | null>(null)
   const events = useRef(onEvent)
   events.current = onEvent
+  const inputs = useRef(onInput)
+  inputs.current = onInput
+  const refused = useRef(onRefused)
+  refused.current = onRefused
+  const allow = useRef({ copy: true, paste: true }) // as the server says when the session is ready
+  const [mark, setMark] = useState<{ name: string; session: string } | null>(null)
   const theme = useThemeVersion()
 
   // The terminal itself, once.
@@ -122,7 +146,46 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
       const ws = socket.current
       if (ws && ws.readyState === WebSocket.OPEN && bytes.length) ws.send(bytes)
     }
-    const data = t.onData(text => send(encoder.encode(text)))
+    // A paste goes as a message of its own, which the server lets through only when the rules allow it.
+    const sendPaste = (text: string) => {
+      const ws = socket.current
+      if (ws && ws.readyState === WebSocket.OPEN && text) ws.send(JSON.stringify({ type: 'paste', data: text }))
+    }
+    let pasting = false
+    const pasteText = (text: string) => {
+      if (!allow.current.paste) {
+        refused.current?.('paste')
+        return
+      }
+      pasting = true
+      try {
+        t.paste(text) // bracketed when the program asked for it; onData sends it, as a paste
+      } finally {
+        pasting = false
+      }
+    }
+    const data = t.onData(text => {
+      if (pasting) sendPaste(text)
+      else send(encoder.encode(text))
+      inputs.current?.(text, pasting)
+    })
+    const onPaste = (e: ClipboardEvent) => {
+      if (watch) return
+      e.preventDefault()
+      e.stopPropagation()
+      const text = e.clipboardData?.getData('text/plain') ?? ''
+      if (text) pasteText(text)
+      else if (!allow.current.paste) refused.current?.('paste')
+    }
+    const onCopy = (e: ClipboardEvent) => {
+      if (allow.current.copy) return
+      e.preventDefault()
+      e.stopPropagation()
+      refused.current?.('copy')
+    }
+    el.addEventListener('paste', onPaste, true)
+    el.addEventListener('copy', onCopy, true)
+    el.addEventListener('cut', onCopy, true)
     const binary = t.onBinary(text => send(Uint8Array.from(text, c => c.charCodeAt(0) & 0xff)))
     const resize = t.onResize(({ cols, rows }) => {
       const ws = socket.current
@@ -142,10 +205,19 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
       findNext: text => search.findNext(text),
       findPrevious: text => search.findPrevious(text),
       clearSearch: () => search.clearDecorations(),
-      paste: text => t.paste(text),
+      paste: text => pasteText(text),
+      send: (text, paste) => {
+        if (watch) return
+        if (!paste) send(encoder.encode(text))
+        else if (allow.current.paste) sendPaste(text)
+        else refused.current?.('paste')
+      },
     })
     return () => {
       onHandle?.(null)
+      el.removeEventListener('paste', onPaste, true)
+      el.removeEventListener('copy', onCopy, true)
+      el.removeEventListener('cut', onCopy, true)
       observer.disconnect()
       data.dispose()
       binary.dispose()
@@ -228,6 +300,8 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
       // Not laid out yet.
     }
     t.reset()
+    allow.current = { copy: true, paste: true }
+    setMark(null)
     const report = events.current ?? (() => undefined)
     report({ status: 'connecting' })
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -253,7 +327,9 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
       }
       session = msg.sessionId ?? session
       if (msg.type === 'ready') {
-        report({ status: 'connected', sessionId: session, user: msg.user })
+        allow.current = { copy: msg.copy !== false, paste: msg.paste !== false }
+        setMark(msg.watermark ? { name: msg.watermark, session: session ?? '' } : null)
+        report({ status: 'connected', sessionId: session, user: msg.user, copy: allow.current.copy, paste: allow.current.paste })
         t.focus()
       } else if (msg.type === 'error') {
         failed = true
@@ -280,5 +356,10 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
     }
   }, [machine, watch, csrf, account, connectKey, failedText])
 
-  return <div className="terminal" ref={host} />
+  return (
+    <div className="terminal-frame">
+      <div className="terminal" ref={host} />
+      {mark && <Watermark name={mark.name} session={mark.session} />}
+    </div>
+  )
 }
