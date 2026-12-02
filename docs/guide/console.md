@@ -12,15 +12,20 @@ Agents use the same incident records through the [REST API](../reference/api.md)
 
 To give colleagues their own accounts, [invite your team](people.md).
 
-Beacon serves the console itself, at `/console` on port 17001, beside the API and MCP, under `public_url`. The site's root `/` is public ([Publish a status page](status-pages.md)).
+Beacon serves the console itself, at `/workspace/` on port 17001, beside the API and MCP, under `public_url`. `/console` and every older address under it lead to the console's page of the same name. The site's root `/` is public ([Publish a status page](status-pages.md)).
 
-In a release build, `/console` opens the React console at `/workspace/`. The overview, alerts, monitors, machines, people, agents, MCP and API pages, settings and replay use one navigation layout, light/dark/system theme switching, `⌘K` quick jump, and the same account permissions. Beacon serves the built frontend and its session API in one container. When no default public status page sits at `/`, the root renders a public product showcase introducing Beacon's probing, SSH channel, MCP server and published status pages.
+The console is a React application built into Beacon's binary. Every page uses one navigation layout, light, dark or system theme, `⌘K` quick jump, and the same account permissions. Beacon serves it and its session API in one process. When no default public status page sits at `/`, the root renders a public product showcase introducing Beacon's probing, SSH channel, MCP server and published status pages.
 
 ## Sign in {#signing-in}
 
-Open `https://status.example.com/console`. When asked, enter your username and password. Beacon then opens the page you requested.
+Open `https://status.example.com/workspace/` (or `/console`). Beacon asks you to sign in at `/workspace/sign-in`, then opens the page you requested.
 
-- **A sign-in lasts 12 hours.**
+1. **Enter your username and password**, then choose **Sign in**.
+2. **Give the second factor, when your account has one.** The next step asks for the code from your authenticator app or one of your recovery codes. Choose **Verify**, or **Back** to start again. When an owner requires two-factor sign-in and you have none yet, this step shows a QR code to add to an authenticator app first, then your recovery codes, once, with **Continue** ([Two-factor sign-in](people.md#two-factor-sign-in)).
+
+What a sign-in is:
+
+- **A sign-in lasts 12 hours** unless an owner changes **A sign-in lasts** under **Settings › Security** (`security.session_lifetime`).
 - **The browser holds only the session's id**, in a cookie that is `HttpOnly`, `Secure` and `SameSite=Strict`. Beacon keeps only its SHA-256.
 - **The cookie is `Secure`**, so the console needs HTTPS (or `localhost`).
 - **What the session may do is what the person's role allows**, read again on every request. A lower role takes effect at once.
@@ -28,20 +33,22 @@ Open `https://status.example.com/console`. When asked, enter your username and p
 
 When the sign-in fails, the form says why. [Signing in to the console fails](../self-hosting/troubleshooting.md#signing-in-to-the-console-fails) lists every message and what to do about it.
 
-**Sign in with a token instead**, below the form, still takes a pasted Beacon token, for one more release. It is for scripts, and for a Beacon that has no account yet, where it is the only form.
+People sign in with an account only. The console takes no token: scripts use the [REST API](../reference/api.md) with their token, and a console session that an earlier release made by signing in with a token ends at its next request. One-time links open the console's pages too:
 
-- The token needs `status:read` at least.
-- The session lasts 12 hours and is bound to the token, so revoking the token ends it.
-- A token's sign-in cannot allow an MCP client: an OAuth client always acts for a person.
+- `/workspace/setup?code=…`, from `beacon setup`, makes the first account, an owner ([The first owner](people.md#the-first-owner));
+- `/workspace/join?code=…` is an invitation;
+- `/workspace/reset?code=…` sets a new password.
+
+A link that was used already, or is wrong, says so and offers **Sign in**.
 
 ## The pages {#the-pages}
 
 Every page has the same frame:
 
 - a sidebar of pages in groups, each of which folds away, opened with the menu button on a phone;
-- a top bar that names the page's group, or, on an item's own page, the way back to its list;
-- the page title with its main actions, one **add** button at the right;
-- at the foot, Beacon's version, with links to the documentation, the code and where to report an issue.
+- a top bar that names the page's group, with **Go to…** and **MCP** at the right;
+- the page title with its main actions, one **add** button at the right; an item's own page has a back arrow beside its title;
+- at the foot, Beacon's version, with links to the public site (**Public home**), the documentation and the code on GitHub.
 
 Lists show the newest first, 50 to a page. Every filter is a link, so every view has a URL you can share.
 
@@ -49,37 +56,37 @@ Use the **Overview** to check what needs attention. Each page in the sidebar man
 
 - **Monitoring**: **Monitors**, **Alerts** (with silences and resolved alerts as views), **Status pages**, **Maintenance**, **Probe locations** and **Notification channels**.
 - **Machines**: **Machines**, **Terminal**, **Jobs**, **Access rules** and **Command rules**.
-- **Vault**: **Items**, **Collections**, **Send**, **Tools** (the generator, import and export) and **Reports**.
+- **Vault**: **Items**, **Collections**, **Send**, **Emergency access**, **Tools** (the generator, import and export) and **Reports**.
 - **Audit**: **Sessions**, **Command records**, **File transfers**, **Sign-ins**, the **Audit log** and **Changes**.
 - **Administration**: **People**, **Groups**, **Agents**, **Tokens**, **Settings**, and **MCP** and **API**, how agents and programs reach Beacon.
 
 Groups fold away; the one holding the current page stays open.
 
-Your own profile, password and SSH keys are under **My account**, from your name at the foot of the sidebar. The house icon beside it, the footer and the sign-in page link to the public site: the first published status page, or Beacon's home page (**Beacon home**) until one is published.
+Your own profile, password and SSH keys are under **My account**, from your name at the foot of the sidebar. The house icon beside it (**Public home**), the footer and the sign-in page (**Beacon home**) link to the public site: the first published status page, or Beacon's home page until one is published.
 
 | Page | What it shows |
 | --- | --- |
 | `/workspace/` (`/console`) | Overview across the three products: monitors up, down, pending, in maintenance and paused, alerts awaiting a person, what is firing, maintenance, the machines and who is on them now, the vault's health, and the latest changes of state ([below](#the-overview)) |
-| `/workspace/alerts`, `/workspace/alerts/{id}` | Alerts in views: firing, unacknowledged, silenced and resolved (`?view=`), with silences managed here; each alert's page ([below](#the-alerts-page)) handles acknowledgement, notes, silences, probing on demand and share links. `/workspace/incidents` and `/workspace/silences` lead here |
-| `/workspace/monitors`, `/workspace/monitors/{id}`, `/workspace/monitors/new` | Monitors of every type with their state, heartbeats, uptime, response times, locations and events; add, edit, clone, pause, resume and remove them ([below](#monitors-and-status-pages)) |
-| `/workspace/status-pages`, `/workspace/status-pages/{name}` | Public status pages, edited in place ([below](#monitors-and-status-pages)) |
-| `/workspace/maintenance` | Maintenance: once, until ended, weekly, monthly or by cron |
-| `/workspace/locations` | Probe locations, whether each is reporting, and their reporting tokens (issue and rotate) |
-| `/workspace/notifications` | Notification channels, each with its provider's settings and **Test** |
-| `/workspace/machines`, `/workspace/machines/{name}` | Machines in their tree of groups, with labels, accounts, connection and last session; a machine's drawer with who can reach it, its SSH check, connector and settings history ([Machines and access](machines.md)). A star marks your favourite machines, which **Favourites** gathers first in this tree and in the terminal's (`PUT /api/v1/machines/{name}/favourite`) |
+| `/workspace/alerts`, `/workspace/alerts/{id}`, `/workspace/alerts/{id}/episodes/{episode}` | Alerts in the views **Firing**, **Unacknowledged**, **Silenced**, **Resolved** (with the **Incident history**) and **Silences** (`?view=`); each alert's page ([below](#the-alerts-page)) handles acknowledgement, taking over, notes, silences, checking again and share links. `/workspace/incidents` and `/workspace/silences` lead here |
+| `/workspace/monitors`, `/workspace/monitors/{id}`, `/workspace/monitors/new` | Monitors of every type with their state, heartbeats, uptime, response times, locations and events; add, edit, clone, pause, resume, check now and remove them ([below](#monitors-and-status-pages)) |
+| `/workspace/status-pages`, `/workspace/status-pages/{name}` | Public status pages: add one, and edit and publish it in place ([below](#monitors-and-status-pages)) |
+| `/workspace/maintenance` | Maintenance: once, until ended, every so many days, weekly, monthly or by cron |
+| `/workspace/locations`, `/workspace/locations/{id}` | Probe locations with their region, network and how many monitors fail from each; add, change and remove one, and issue its probe's token |
+| `/workspace/notifications`, `/workspace/notifications/{id}` | Notification channels, each with its provider's settings and **Send a test** |
+| `/workspace/machines`, `/workspace/machines/{name}` | Machines in their tree of groups, with labels, accounts, connection and last session; a machine's drawer with who can reach it, **Check SSH**, **Open terminal**, the ssh configuration for your own `ssh`, what the machine needs and its settings history ([Machines and access](machines.md)). A star marks your favourite machines, which **Favourites** gathers first in this tree and in the terminal's (`PUT /api/v1/machines/{name}/favourite`) |
 | `/workspace/terminal` | The web terminal: your machines in a tree, a tab per session, the account to use, and a file manager over SFTP (`?machine=` opens one). **Side by side** shows two tabs at once; **Type in all tabs** sends what you type to every open session, under a banner, each session checked and recorded as its own; copying and pasting follow the access rules' `copy` and `paste`; a faint watermark with your name, the time and the session lies over core machines' terminals (`ssh.watermark`) |
 | `/workspace/jobs`, `/workspace/jobs/{id}` | A command run on several machines at once, with each machine's output and exit code; or a file sent to the same path on several machines ([Send a file to many machines](machines.md#send-a-file)) |
 | `/workspace/job-schedules` | Scheduled jobs: a command on machines every so many minutes or by cron, each run a job, with its latest runs ([Scheduled jobs](machines.md#scheduled-jobs)) |
 | `/workspace/access-rules`, `/workspace/command-rules` | Who may reach which machines, as which account and for what; the commands that are blocked or flagged |
 | `/workspace/sessions`, `/workspace/sessions/{id}`, `/workspace/sessions/{id}/live` | People's and agents' SSH sessions: live ones to watch or end, ended ones to replay with their commands and file transfers ([below](#the-sessions-page-and-its-replay)) |
 | `/workspace/commands`, `/workspace/file-transfers` | Every command run through Beacon with who, where and its exit code; every file uploaded or downloaded |
-| `/workspace/vault`, `/workspace/vault/items/{id}` | The vault's items: filters, the list with quick copy and the open item ([The vault](vault.md#in-the-console)); `/workspace/vault/collections`, `/sends`, `/tools/generator`, `/tools/import`, `/tools/export` and `/reports` are its other pages |
+| `/workspace/vault`, `/workspace/vault/items/{id}` | The vault's items: filters, the list with quick copy and the open item ([The vault](vault.md#in-the-console)); `/workspace/vault/collections`, `/sends`, `/emergency-access`, `/tools/generator`, `/tools/import`, `/tools/export` and `/reports` are its other pages |
 | `/workspace/people`, `/workspace/people/{username}` | People and pending invitation and reset links; a person's drawer with their role, two-factor, sessions, agents and reset links ([Invite your team](people.md)). Older `/workspace/members` addresses lead here |
 | `/workspace/groups`, `/workspace/groups/{name}` | User groups and their members ([below](#groups)) |
 | `/workspace/agents`, `/workspace/agents/{name}` | Agents, their permissions (read-only, on-call, operator or custom access), how they sign in and which machines they reach; an agent's tokens, OAuth sign-ins and SSH keys |
-| `/workspace/tokens` | Service tokens (alert senders, metrics readers, change senders), made and revoked with `beacon token` on the centre, and tokens without an agent, each to convert to an agent of a person |
+| `/workspace/tokens` | The tokens you may see, of every kind (**Agent**, **Machine**, **Standalone**): what each may do, its machines and when it expires. **Revoke** where you may, **Open the agent** for an agent's token, and, for an owner, **Make it an agent** on a token from before agents. Machines' and scripts' tokens are made on the host with `beacon enroll` and `beacon token create` |
 | `/workspace/sign-ins`, `/workspace/audit`, `/workspace/changes` | Every sign-in to the console, OAuth and SSH, accepted or refused; the hash-chained audit log; deploy change events and configuration versions with diff and undo |
-| `/workspace/settings` | Settings in sections: general, security (two-factor, session lifetime), alerting (routing, escalation and the providers that page people), SSH and storage |
+| `/workspace/settings/{section}` | Settings in sections: **General**, **Security** (two-factor, session lifetime), **SSH channel**, **Storage** and **Alerting** (the people on call, the chat, escalation to phones, how long an acknowledgement holds, and **Agent hooks**). `/workspace/settings` opens **General** |
 | `/workspace/mcp`, `/workspace/api` | How to connect Claude Code, Codex and other MCP clients (each signs in as one of your agents), the tools, and the REST API with its OpenAPI description |
 | `/workspace/account` | Your profile, password, two-factor sign-in, sign-in sessions and SSH keys |
 | `/workspace/sign-in`, `/workspace/setup`, `/workspace/join`, `/workspace/reset`, `/oauth/authorize` | Signing in (with the two-factor step), one-time setup, invitation and password-reset links (older `/console/...` links lead here), and the OAuth 2.1 consent page for MCP clients |
@@ -105,38 +112,41 @@ It refreshes itself; each part links to its page.
 - its response times by location over an hour to a week, and each location's latest result and reason;
 - its changes of state, the maintenance that covers it and the status pages that show it.
 
-With `config:write`, add, edit, clone, pause, resume and remove monitors, one at a time or several at once, and clear a monitor's statistics ([Add a monitor](monitoring.md#add-an-http-monitor)). The form shows the settings of the chosen type. Every change is a version in the configuration history. See [Monitor a service](monitoring.md#add-an-http-monitor).
+With `config:write`, add, edit, clone, pause, resume and remove monitors, one at a time or several at once, and clear a monitor's statistics ([Add a monitor](monitoring.md#add-an-http-monitor)). The form shows the settings of the chosen type. Every change is a version in the configuration history. With `alerts:write`, **Check now** on a monitor's page has every location check it at once. See [Monitor a service](monitoring.md#add-an-http-monitor).
 
-**Notification channels**, **Maintenance** and **Probe locations** have pages of their own ([Notification channels](monitoring.md#channels), [Maintenance](monitoring.md#maintenance)). A channel's page has **Test**, which sends a message at once.
+**Notification channels**, **Maintenance** and **Probe locations** have pages of their own ([Notification channels](monitoring.md#channels), [Maintenance](monitoring.md#maintenance), [Add a probe location](monitoring.md#locations)):
 
-**Status pages** shows the status pages as the public sees them now: each page's address, state, components, active incidents and maintenance. With `config:write`, edit a page in place: its title, description, logo, footer, components and groups, and a pinned announcement ([Publish a status page](status-pages.md)).
+- A channel opens in a drawer with its provider's settings. **Send a test** sends a message at once; it is offered once the channel is saved, and waits until unsaved changes are saved.
+- **Probe locations** lists each location with its region, network and how many monitors fail from it now. With `config:write`, **Add location** adds one, and a location's drawer changes or removes it. A person with `machines:write` as well sees its **Probe token** section: **Issue token** for the first token, **Make a new token** to replace it. The secret is shown once.
+
+**Status pages** lists the public pages with their address and number of components; **Open** shows the page as the public sees it. With `config:write`, **Add status page** makes one from a name, a title and the monitors to show. A page opens in an editor laid out like the page itself: its logo, title, description, a pinned announcement (**Pin an announcement**), groups of components in their order, its footer, custom domain, languages and the rest. **Publish** saves the change, **Open page** shows it, and a component's **…** menu has **Badges** ([Publish a status page](status-pages.md)).
 
 ### Machine settings history {#machine-settings-history}
 
-Open **Settings history** on a machine's page to see each revision of its account, critical flag and note, along with who changed them. With `machines:write`, you can copy an older snapshot into a new revision. Beacon refuses an edit or restore from a stale page. Reload to review newer changes.
+In a machine's drawer, **Settings history** › **Show** lists each revision of its accounts, core flag and note, with when, who and what changed. With `machines:write`, **Restore** copies an older revision into a new one. Beacon refuses an edit or a restore made from a stale view: close the drawer and open it again to see the newer change.
 
 Enrolling or explicitly replacing a machine starts a new history. Restoring settings preserves its current address and keys. For a machine that predates this feature, the first recorded edit keeps a snapshot of the preceding settings.
 
 ### Silences and maintenance {#silences-and-maintenance}
 
-**Alerts** shows the silences beside the alerts, and **Maintenance** the planned work; together they are what keeps alerts from paging people:
+The **Silences** view of **Alerts** and the **Maintenance** page are what keeps alerts from paging people:
 
-- **Maintenance.** What is in force and planned comes first, then what ended. Each shows its monitors, its strategy and next occurrence, and who planned it.
-- **The silences** in force or to come, as Alertmanager holds them. Each shows what it matches, its comment, who made it, when it ends and the alert it silences. An agent's or a token's silence is marked as an agent's: it is recorded but still lets people be notified.
+- **Maintenance.** **Current and planned** shows what is in force and to come, **Past** what ended or was called off. Each shows its title and monitors, its state (**In progress**, **Planned**, and **Announced only** for an agent's), how it repeats, its next occurrence and who planned it.
+- **Silences** lists the silences as Alertmanager holds them: what each covers, why, by whom, until when and its state (**Active**, **Pending** or **Expired**). An agent's or a token's silence is recorded but still lets people be notified.
 
 What each role may do:
 
-- With `maintenance:write`, plan maintenance, end it early, or call it off before it starts.
-- Whoever may silence (`alerts:write`) can end a silence.
+- With `maintenance:write`, **Plan maintenance**, **End** it while it is in progress, or **Call off** what has not started.
+- Whoever may silence (`alerts:write`) can **End** a silence.
 - A window's silences end with the window.
 
-**Schedule maintenance** lets you select services and preview which public pages and components will announce the window. A service's monitor page opens the same form with that service selected. Agents and scripts use `schedule_maintenance` or `POST /api/v1/maintenance`.
+**Plan maintenance** takes a title, what visitors will notice, the monitors, and when and how it repeats, in a time zone. Agents and scripts use `schedule_maintenance` or `POST /api/v1/maintenance`.
 
 ### Forms and roles {#forms-and-roles}
 
 The console's forms are the API's and the command line's operations, on the same scopes. They are done as the signed-in person, with `via` `console`. Like every other write, each is recorded in the audit log and echoed to the alert chat.
 
-A form the person's role does not allow is not offered, and is refused if sent anyway. A page your role does not allow says "Not with your role", with the scope it needs and your role.
+A form the person's role does not allow is not offered, and is refused if sent anyway. A page your role does not allow is **Not available to you**, and says which scope it needs.
 
 ### Groups {#groups}
 
@@ -146,66 +156,66 @@ Owners make, change and delete groups (**Add group**); everyone else with the co
 
 ### The command palette {#the-command-palette}
 
-Press <kbd>⌘</kbd> <kbd>K</kbd> (<kbd>Ctrl</kbd> <kbd>K</kbd> on Windows and Linux), or the **Go to…** box in the top bar, to go anywhere by typing: every page of the sidebar, your account, the theme and the language, the documentation, and, as you type, machines, monitors, status pages, groups, agents and, for owners, people by name. The arrow keys move, <kbd>Enter</kbd> opens, <kbd>Esc</kbd> closes. On a page with a list, <kbd>/</kbd> goes to its search.
+Press <kbd>⌘</kbd> <kbd>K</kbd> (<kbd>Ctrl</kbd> <kbd>K</kbd> on Windows and Linux), or the **Go to…** box in the top bar, to go anywhere by typing: every page of the sidebar, your account, the theme and the language, the documentation and the OpenAPI description, and, as you type, monitors, alerts, machines, sessions, groups, agents, your vault items and, for owners, people by name. The arrow keys move, <kbd>Enter</kbd> opens, <kbd>Esc</kbd> closes. On a page with a list, <kbd>/</kbd> goes to its search.
 
 ## The alert's page {#the-alerts-page}
 
-The card's **Timeline** button opens it. The response panel sits beside the evidence on desktop and above it on a phone. It shows how long the alert has been firing, who acknowledged it, and the result of sending the alert to hooks and notification providers. **Latest note** shows the latest update with its author and time. **Acknowledgement note** shows what was recorded at the current acknowledgement. Open **All notes** for the full text and earlier updates. A failed agent hook has its own status. You can acknowledge or take over the alert, probe again or jump to the note form from the same panel.
+Open an alert from **Alerts**, from the overview or from a notification. A notification names the episode it was sent for, at `/workspace/alerts/{id}/episodes/{episode}`; the card's **Timeline** button opens the same address. The page shows the alert group as it is now, and **Earlier incidents** highlights the named episode once it has resolved. Links issued before episode links were added open the alert group.
 
-A new notification opens the incident it describes, even when the same service has fired again. Once the complete evidence is replaced or expires, sign in to open that incident's retained history. Links issued before incident-specific links were added still open the alert group. If an incident changed while a response form was open, review the alert before taking action again.
+The header has the title, the severity, the state (who acknowledged it, or until when it is silenced), the monitor, and when it started and resolved. Its actions, for someone with `alerts:write` while the alert fires:
 
-The Feishu app card updates in place when sessions in the alert's evidence close. **Finished SSH sessions** shows session, machine and command counts and the most recent finish time. Open **Timeline** to find the replays. Beacon batches session updates and spaces them at least five minutes apart per card. It reserves the last 10% of the Feishu budget for urgent delivery.
+- **Check again** has every location that checks the alert's targets check them now, waits up to 45 seconds and adds the result to the timeline as **Checked again**, including failures and missing results by location and target.
+- **Silence** asks **For** how long (30 minutes to 24 hours) and **Why**. It also acknowledges the alert. People are not notified until it ends.
+- **Acknowledge**, while nobody holds the alert, makes you its owner.
+- **Take over the alert**, for a person, when someone else holds it: an agent, a token, a phone or another person. The dialog names them and shows their note. Write a **Handover note** saying what you will do next. People see it on the alert, the card and in the chat, and the timeline records the handover. If someone acknowledged the alert meanwhile, Beacon refuses and asks you to read the alert again.
+- The **…** menu, for an owner when Beacon has a public address, has **Copy a share link** and **Revoke share links** ([Signed links](#signed-links)).
 
-After signing in, **Linked machines** takes you to an enrolled machine named by the rule's explicit `machine` label or by a push monitor's machine. If your account can use SSH, the link opens the instructions for connecting with your own key. Otherwise it opens the machine details. Open the recorded session from the alert's **Sessions**, then add the handover in **Notes**.
+Below the header:
 
-For your first connection from an incident, choose **Add an SSH key**, save your public key, then use **Back to SSH setup** for that machine. **Back to incident** returns to the same episode for rechecking and handover.
+- **Runbook** and **Dashboard**, when the alert links them.
+- **What each location sees**: each probe location's **Result** (**Passing**, **Failing** or **No recent result**), **Why** it fails, **Failing since** and its **Response** time, as `get_alert` returns them. **Machines for this service:** names the machine designated for a routine [HTTP monitor](monitoring.md#add-an-http-monitor) when your account reaches it, and opens the machine's drawer.
+- **Notes**: every note with its author and time. **Add a note** says what you found or did. A note beginning `public:` shows on the status pages.
+- **Around it**: related alerts in the same failure domain, with why they are related; changes deployed around it; and sessions on related machines in the alert's window, filtered by your current machine access. A session opens its page with the replay.
+- **Timeline**: everything in time order, as the timeline of `get_alert` has it: the start, acknowledgements (with **took over from** for a handover), notes, silences, checks, agents woken and their runs, sessions, commands, deployed changes and the recovery.
+- **Silences** that cover the alert, each with **End**.
+- **Earlier incidents**: each retained resolved episode of the group, with how long it lasted, the person who acknowledged it and the agents woken.
 
-**Designated service machines** shows the machine chosen for a routine [HTTP monitor](monitoring.md#add-an-http-monitor) when a new service outage began. Open the machine to connect and review sessions available to your account.
+The window opens 30 minutes before the alert started, as for the [evidence](on-call.md#the-evidence). The page reads the alert again every 15 seconds. If the alert changed while you were acting, for example because a new episode began, Beacon refuses the action and asks you to read the alert again. The alert's status follows the monitoring rule, not the checks.
 
-- **The alert itself**: title, status, severity, since when, labels, runbook.
-- **Notifications and response** shows provider acceptances, failed submissions, acknowledgement history and silences. Provider acceptance records receipt by the API for the configured destination. Pushover reports whether a device acknowledged a page. The response panel shows when the device acknowledgement pauses new escalations and keeps the device response visible after a person takes over. When Beacon pauses new escalations after a console acknowledgement, an earlier Pushover page may still repeat while cancellation is pending. The response panel shows pending cancellation, confirmation from Pushover, or the end of the retry window. Choose **Refresh status** to check whether Pushover has confirmed cancellation or the retry window has ended. The response panel also identifies cancellations that cannot be verified and older pages with no recorded cancellation result. The timeline records cancellation attempts separately from submissions. A button ends the silence.
-- **Probes**: for the alert's service, each location's latest result and reason, as `get_alert` returns it.
-- **Related alerts** in the same failure domain.
-- **Agents**: whether they reach machines, delivery to each hook, and one line "N sessions on M machines, K commands".
-- **Sessions**: records on related machines in the alert's window, filtered by your current machine access. With session detail permission, **Replay** opens the session.
-- **Notes**, **Changes** and the **Timeline**: everything in time order, as the timeline of `get_alert` has it.
+The Feishu app card updates in place when sessions in the alert's evidence close. **Finished SSH sessions** shows session, machine and command counts and the most recent finish time. Its **Timeline** button opens the alert's page, where **Around it** lists the sessions. Beacon batches session updates and spaces them at least five minutes apart per card. It reserves the last 10% of the Feishu budget for urgent delivery.
 
-The window opens 30 minutes before the alert started, as for the [evidence](on-call.md#the-evidence). **Probe again now** waits up to 45 seconds and opens the result on the timeline, including failures and missing results by location and target.
-
-When you reopen the incident or take over from another person, **Latest on-demand check** brings the most recent recorded result into the response panel with its completion time. **View check results** opens the observations from that check. Earlier retained checks remain available in the timeline. A run in progress leaves the most recent recorded result visible. The alert's status follows the monitoring rule.
+To work on a machine from an incident, open it from **Machines for this service:**, or find it on **Machines**. In the machine's drawer, **Open terminal** connects in the browser with no key of your own. To use your own `ssh`, add your public key once under **My account › SSH keys** (**Add SSH key**), then copy the drawer's **Your own ssh** block ([Connect as yourself](machines.md#connect-as-yourself)). Return to the alert to add the handover in **Notes**.
 
 ## Incident history {#incident-history}
 
-Open **Started episodes** to review everything that began in a chosen UTC period, including incidents still open. Filter by severity and origin, then open each episode to see its evidence. The rows show hook acceptance, programme reports, passing checks and recorded participation together. Phone device responses remain in the incident’s notification history. Older rows with no recorded opening severity show the latest available severity. The view shows the earliest retained recovery time for resolved records.
+The **Resolved** view of **Alerts** lists the groups resolved in the last seven days and, under **Incident history**, every retained resolved episode, the newest first: its severity, its title, which opens the alert, when it started and how long it lasted. **Load more** reads older episodes. The **Every severity** filter narrows both lists. An alert's own page lists its episodes under **Earlier incidents**.
 
-Open **Incident history** to revisit each resolved episode, including when the same group fired again. The outcome records when Beacon marked the alert resolved, the latest alert action associated with each known kind of actor, and the latest on-demand check's counts by target and location. Standalone credentials appear as unattributed. A delivered hook alone does not make an agent a participant.
+Each episode keeps an outcome, which `GET /api/v1/alerts?state=resolved` returns under `history` and `GET /api/v1/alerts/{id}` under `outcomes`:
 
-Use **Severity**, **Resolved within** and **Evidence** to narrow the retained history. For a shift review, select **Critical** and **No passing check recorded** to find incidents with no complete pass retained near rule recovery. Each row shows which evidence is recorded and keeps the latest on-demand result separate. A passing check can be retained even when a later check failed or missed observations.
+- when the episode started and when Beacon marked it resolved, with its severity;
+- the latest alert action associated with each known kind of actor (`participation`). Standalone credentials appear as unattributed, and a delivered hook alone does not make an agent a participant;
+- the latest explicit acknowledgement by an identified person (`human_acknowledgement`);
+- each agent hook's delivery and any programme report for the episode (`agent_deliveries`): when the hook accepted the alert and whether the programme reported a start, a failure or completion. A programme report records what the runner observed;
+- the latest on-demand check's counts by target and location (`verification`), and one complete passing check near rule recovery (`passing_check`);
+- links to at most eight related sessions.
 
-An Agent trigger report comes from the programme path for the firing alert, including a report that the programme could not start. A human acknowledgement comes from an identified person. Older records can lack either kind of evidence. Open an episode to see the recorded acknowledgement and the underlying Agent and check results.
+Beacon keeps the last complete pass finished at or before rule recovery, or the first one finished afterwards if no earlier check passed. A complete pass requires at least one requested target-location observation and successful results for all of them. The check time records when Beacon finished collecting the results. A passing check can be retained even when a later check failed or missed observations, and the record names who requested each check where it can. Older archived episodes may lack some of this evidence. The outcome is a compact summary of observed activity and does not prove who caused recovery.
 
-Choose **Passing check requested by an Agent** to find retained complete passes requested by an identified Agent. Open an episode to review the check time, requester and related activity together.
-
-**Agent deliveries** keeps the hook's delivery status and any programme report for the same episode. You can see when a hook accepted the alert and whether the programme reported a start, a failure or completion. A programme report records what the runner observed. Older archived episodes may lack this evidence.
-
-Beacon also keeps one complete passing check near rule recovery. It keeps the last complete pass finished at or before rule recovery, or the first one finished afterwards if no earlier check passed. A complete pass requires at least one requested target-location observation and successful results for all of them. The check time records when Beacon finished collecting the results. You can compare this result with a later check that failed or missed observations, and see who requested each check where the record identifies them.
-
-**Related audit entries** opens the existing audit log filtered by the alert group and the episode's time window. The audit log's signed checkpoints cover the audit log. The outcome is a compact summary of observed activity and does not prove who caused recovery.
-
-The full alert evidence stays for seven days after recovery, or until the group fires again. Beacon then retains links to at most eight related sessions with the outcome. The outcome stays for `storage.incident_retention` after recovery, 180 days by default. Audit entries and session recordings follow their own retention settings. History is private to viewers with `status:read` and separate from the public status pages. Previously removed episodes cannot be reconstructed on upgrade.
+The full alert evidence stays for seven days after recovery, or until the group fires again. The outcome stays for `storage.incident_retention` after recovery, 180 days by default (**Keep incident history for** under **Settings › Storage**). Audit entries and session recordings follow their own retention settings. History is private to viewers with `status:read` and separate from the public status pages. Previously removed episodes cannot be reconstructed on upgrade.
 
 ## The session's page and its replay {#the-sessions-page-and-its-replay}
 
-The session's page shows:
+**Sessions** lists every shell, command, transfer and tool call on machines, the newest first, with who, the machine, what, how long and the exit status. **Live**, **Ended** and **High risk** narrow the list, as do a machine and a name. A session's page shows:
 
-- who, on which machine, and through what (ssh, MCP or the API);
-- when it started and how long it took;
-- the exit status;
-- recording and command transcript status, shown independently.
+- the machine and account, who, and what kind of session, with its command;
+- **Started**, **Ended**, **Exit status**, **Through** (ssh, MCP or the API) and **Bytes in and out**; who stopped it and why, when it was stopped; and its **Job**, when a job ran it;
+- the replay of its asciicast v3 recording, with [asciinema-player](https://github.com/asciinema/asciinema-player), and **Recording** to download the file. A recording can contain input, output, window sizes, shell command markers and the exit status;
+- **Commands**: each command with its exit status. Choose one to play the replay from there;
+- **Output** for a command run without a terminal, and **File transfers** for a session that moved files.
 
-An available asciicast v3 recording can be downloaded or replayed with [asciinema-player](https://github.com/asciinema/asciinema-player). It can contain input, output, window sizes, shell command markers and the exit status. The **Command transcript** panel shows captured structured shell commands with their exits, or a command's output.
+A live session has **Watch live** and, for someone with `machines:write`, **End session**, which asks for a reason. An owner's **…** menu has **Create share link** and **Revoke all share links** ([Signed links](#signed-links)).
 
-**Capture pending** means Beacon has no recorded end for the session. **Truncated** means only part was captured, and you can open the saved part when available. The page shows storage read failures separately from unknown capture status on older sessions. SFTP and port forwards keep connection metadata. Shells without usable command integration may have a replay and only metadata in the **Command transcript** panel.
+SFTP and port forwards keep connection metadata, not a recording, and their page says so. A shell without usable command integration may have a replay and no commands listed.
 
 The console applies your current permissions to session lists, alert timelines, command text and recordings. A credential limited to selected machines sees only sessions that belong to those machines' current enrolments. Enrolling a machine again under the same name creates a new enrolment. Credentials with `status:read` can see permitted session summaries. Command text and recordings require `sessions:read` or `machines:ssh` as well as access to the recorded machine. Older SSH audit entries that identify machines by name alone show command text only to credentials with unrestricted session detail access.
 
@@ -215,14 +225,19 @@ Beacon's signed links let anyone who holds the link open the shared page without
 
 An alert link opens one alert episode for viewing. Sign in with your own account to respond or browse related alerts and SSH replays, subject to that account's permissions. Command text from related SSH sessions follows the same access rules as replays. A session link lets a signed-out recipient open that session and play or download its recording when available. **Sign in** returns you to the same page. Opening a shared address while signed in uses your role and machine access.
 
-To share from the console, sign in as an owner and open the alert or session. Choose **Manage share links**, then **Create share link**. Copy the displayed link and check its expiry. An alert share opens the current episode while its detail is retained. Send links only to people who should see the alert or recording, and set `link_ttl` to fit how long recipients need access.
+To share from the console, sign in as an owner. Beacon needs its public address for this (**Public address** under **Settings › General**). Open the alert or the session, then its **…** menu:
 
-Use **Revoke all share links** on that management page to end access through links already issued for the resource:
+- On an alert, **Copy a share link** copies a link to the alert's current episode, which opens while its detail is retained.
+- On a session, **Create share link** shows the link and until when it works, with **Copy link**.
+
+Send links only to people who should see the alert or recording, and set `pages.link_ttl` (**Shared links last**, under **Settings › General**) to fit how long recipients need access.
+
+The same menu ends access through links already issued: **Revoke share links** on an alert, **Revoke all share links** on a session.
 
 - For an alert, revocation covers every episode in its alert group, including links in chat.
 - For a session, revocation covers both the session page and the signed recording link.
 
-You can create a fresh link afterwards. A link previously issued for a related alert or session is a separate grant. Revoke those links from that resource's own management page. Signed-in users continue to access what their accounts allow.
+You can create a fresh link afterwards. A link previously issued for a related alert or session is a separate grant. Revoke those links from that alert's or session's own page. Signed-in users continue to access what their accounts allow.
 
 Beacon stores revocations in its database. Restoring an older backup also restores its revocation state, so a link revoked after that backup can work again until it expires.
 
@@ -232,7 +247,7 @@ Older links may point to `/alerts/{id}` or `/sessions/{id}` at the site's root. 
 
 ## Tokens instead {#tokens-instead}
 
-Any credential with the scope opens the alert's and the session's pages as it opens the matching API routes, view-only. That is a token (`lbt_…`) or an OAuth access token (`lba_…`), with:
+Any credential with the scope opens the alert's and the session's shared pages (`/console/alerts/{id}`, `/console/alerts/{id}/episodes/{episode}` and `/console/sessions/{id}`) as it opens the matching API routes, view-only. That is a token (`lbt_…`) or an OAuth access token (`lba_…`), with:
 
 - `status:read` for an alert's page;
 - `sessions:read` or `machines:ssh` for a session's page and its recording.
@@ -241,10 +256,10 @@ Send it as `Authorization: Bearer …`. A credential without the scope, an unkno
 
 ## How it is built, what it does not do {#how-it-is-built-what-it-does-not-do}
 
-The console is on the OpenLinkOS design system ([`@openlinkos/ui`](https://github.com/openlinkos/design/tree/master/packages/ui)), with its workbench shell and Beacon's brand, so the family's tools look alike.
+The console is a React application with Beacon's brand. The pages that work without it (the shared alert and session pages, the status pages and the consent page for MCP clients) are on the OpenLinkOS design system ([`@openlinkos/ui`](https://github.com/openlinkos/design/tree/master/packages/ui)), so the family's tools look alike.
 
-- **Nothing fetched from elsewhere.** Its stylesheet, fonts and the player's code are embedded in Beacon's binary. The `Content-Security-Policy` allows scripts, styles, fonts and forms from Beacon only.
-- **One page for every screen**, all by CSS: a full sidebar from 1200px, a rail of icons from 860px, and lists restacked as cards at phone widths.
+- **Nothing fetched from elsewhere.** Its scripts, stylesheets, fonts and the player's code are embedded in Beacon's binary. The `Content-Security-Policy` allows scripts, styles, fonts and forms from Beacon only.
+- **One page for every screen**, all by CSS: below 920px the sidebar folds into the menu button, and forms take one column at phone widths.
 - **Outside text cleaned.** Text from outside Beacon (alert annotations, notes, commands) is cleaned by the bridge and escaped on the way out.
 - **Language and scheme.** The console is in the language each person chooses, English or Chinese, kept on their account (the configured one until they choose), and in the light or dark scheme they pick, or the system's.
 - **Not indexed.** Its pages are marked `noindex`, since their links carry signatures.
@@ -254,15 +269,15 @@ Two things it does not do:
 - **No sign-in from anywhere else.** Beacon's own accounts are the only way in.
 - **No approval workflow.** The forms are what the person's role already allows through the API, and the pause switch is the brake.
 
-Use the files, the API or the command line for probe locations, resources and status page definitions. Configuration changes from every entry point are checked, versioned and attributed.
+Monitors, probe locations and status pages have console pages; use the files, the API or the command line for resources. Configuration changes from every entry point are checked, versioned and attributed.
 
 ## Check it
 
 Run the loop once as a person:
 
-1. **Open an alert** from the card or `/console/alerts`.
-2. **Read its probes and its timeline.** You will see each location's latest result with its reason, and the events in time order.
-3. **Open a permitted session's replay from it.** Use **Replay** under **Sessions**.
+1. **Open an alert** from the card or `/workspace/alerts`.
+2. **Read what each location sees, and its timeline.** You will see each location's latest result with its reason, and the events in time order.
+3. **Open a permitted session's replay from it.** Choose a session under **Around it**; its page replays the recording.
 4. **Check the record is complete.** Put the timeline from `get_alert` (or the API's `GET /api/v1/alerts/{id}`) next to the alert's page. Both should show the same events: the hook's call, the sessions, the `probe_now` result and the notes.
 
 ## Next
