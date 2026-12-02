@@ -1,24 +1,17 @@
 ---
-sourceHash: sha256-f9d4360b
+sourceHash: sha256-6d81beef
 ---
 
 # 配置飞书应用
 
-做完这一页，告警会以卡片的形式发到飞书（或 Lark）群里。配置如下：
+做完这一页，告警会以卡片的形式发到飞书（或 Lark）群里。应用的配置在 Beacon 设置的告警分区里，密钥加密保存在 Beacon 的数据库中（[系统设置](../reference/config.md#feishu)）。一部分在控制台的**设置 › 告警**里，其余的通过 REST API 设置：
 
-```yaml
-feishu:
-  app_id_file: /etc/beacon/secrets/feishu-app-id
-  app_secret_file: /etc/beacon/secrets/feishu-app-secret
-  domain: feishu                       # 或 lark
-  callback: websocket                  # 或 http，同时要 verification_token_file 和 encrypt_key_file
-  chat_id: oc_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-  on_call:                             # 只有他们能操作卡片，加急也只发给他们
-    - {open_id: ou_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, name: Alex}   # name 显示在卡片上
-  monthly_budget: 10000                # 应用每月的 API 调用次数（见「额度」）
-  # webhook_url_file: /etc/beacon/secrets/feishu-webhook-url      # 可选的群自定义机器人
-  # webhook_keyword: Beacon
-```
+| 设置项 | 在哪里设置 |
+| --- | --- |
+| `feishu.domain`（`feishu` 或 `lark`）、`feishu.chat_id` | **设置 › 告警**：**飞书或 Lark**、**告警群 ID** |
+| 密钥 `feishu_app_id`、`feishu_app_secret` | **设置 › 告警**：**应用 ID**、**应用密钥** |
+| 密钥 `feishu_webhook_url`、`feishu_webhook_secret`（可选的群自定义机器人） | **设置 › 告警**：**群机器人 Webhook URL**、**群机器人签名密钥** |
+| `feishu.on_call`（只有他们能操作卡片，加急也只发给他们）、`feishu.callback`、`feishu.monthly_budget`、`feishu.webhook_keyword`，以及密钥 `feishu_verification_token`、`feishu_encrypt_key` | 只能用 `PATCH /api/v1/settings/alerting` |
 
 卡片写明什么坏了、从什么时候开始、哪些检测点失败及原因、Agent 留了什么备注。告警有变化，卡片就原地更新，恢复后变绿。
 
@@ -42,7 +35,7 @@ Beacon 通过**企业自建应用**发卡片，并接收卡片上的按钮点击
 
 1. 在[飞书开放平台](https://open.feishu.cn/app)（或 [Lark 开放平台](https://open.larksuite.com/app)，这时设置 `feishu.domain: lark`）创建**企业自建应用**。
 2. 在「添加应用能力」里添加「机器人」。
-3. 在「凭证与基础信息」里记下 **App ID** 和 **App Secret**。它们分别写进 `feishu.app_id_file` 和 `feishu.app_secret_file` 指向的文件（第 5 步）。
+3. 在「凭证与基础信息」里记下 **App ID** 和 **App Secret**。它们作为密钥 `feishu_app_id` 和 `feishu_app_secret` 写进 Beacon 的设置（第 5 步）。
 
 ## 2. 权限 {#2-permissions}
 
@@ -67,26 +60,37 @@ Beacon 通过**企业自建应用**发卡片，并接收卡片上的按钮点击
 2. 在群设置中打开**群机器人 → 添加机器人**，选择刚发布的应用。
 3. 在所用平台的 API 调试台，用**同一个测试应用**的 `tenant_access_token` 调用[获取用户或机器人所在的群列表](https://open.feishu.cn/document/server-docs/group/chat/list)（`GET /im/v1/chats`）。复制测试群的 `chat_id`（`oc_…`）。
 4. 保持选中同一个应用，调用[获取群成员列表](https://open.feishu.cn/document/server-docs/group/chat-member/get)（`GET /im/v1/chats/{chat_id}/members`）。将 `member_id_type` 设为 `open_id`，把每位测试值班人的 `member_id`（`ou_…`）填入 `feishu.on_call`。飞书为不同应用分别生成这些 ID。Beacon 的控制台账号由**成员**页面单独管理。
-5. 如需测试纯文本消息和备用送达，在同一测试群添加**自定义机器人**。关键词设为 `Beacon`，或与 `feishu.webhook_keyword` 保持一致。将 webhook 地址写入 `feishu.webhook_url_file` 指向的文件。若启用签名校验，再把签名密钥写入 `feishu.webhook_secret_file` 指向的文件。首次只测试应用卡片时，可以保留这些配置的注释。
+5. 如需测试纯文本消息和备用送达，在同一测试群添加**自定义机器人**。关键词设为 `Beacon`，或与 `feishu.webhook_keyword` 保持一致。它的 webhook 地址写入密钥 `feishu_webhook_url`；若启用签名校验，签名密钥写入 `feishu_webhook_secret`（第 5 步）。首次只测试应用卡片时，可以先不配机器人。
 
 ## 5. 启动 Beacon 并订阅回调 {#5-configure-callbacks}
 
-把 App ID 和 App Secret 分别写入 `app_id_file` 和 `app_secret_file` 指向的文件。参考部署的这些文件位于 `/opt/beacon/secrets/`。编辑 `/opt/beacon/config.yaml` 中的 `feishu:`，填入测试群 ID 和至少一位测试值班人的 `open_id`。使用 Lark 时设置 `domain: lark`。
-
-应用配置前，先在 Beacon 配置里选好回调方式。
-
-- **长连接（推荐）**。设置 `callback: websocket`，允许机器向飞书或 Lark 开放平台发起连接。
-- **HTTP**。设置 `callback: http`，并为应用的回调开启加密。将应用的 **Verification Token** 写入 `verification_token_file` 指向的文件，将 **Encrypt Key** 写入 `encrypt_key_file` 指向的文件；没有 Encrypt Key 时，`beacon check-config` 拒绝 HTTP 回调。将文件路径填到 `feishu:` 下。每个回调 Beacon 只接受一次，而且签名里的时间戳要在中心时钟的 5 分钟以内，所以要保持时钟同步。飞书需要能通过你的公网域名访问 `https://status.example.com/hooks/feishu`。
-
-参考部署按下列命令应用变更。`install.sh` 会把密钥文件的属主设为 65532、权限设为 0400，校验配置，并在配置或密钥变更后重启 Beacon。
+Beacon 运行起来后，把应用交给它。没有告警群、没有至少一位值班人时，Beacon 拒绝配置应用，而值班人只能通过 REST API 设置。所以第一次修改用一个请求完成，以所有者身份进行。`$BEACON_TOKEN` 是有 `accounts:write` 和 `config:write` 的凭据，比如用 `docker exec beacon beacon token create feishu-settings -scopes accounts:write,config:write -expires 1h` 生成的短期令牌（用完后执行 `beacon token revoke feishu-settings` 吊销）：
 
 ```bash
-cd /opt/beacon
-sudo ./install.sh
-docker exec beacon beacon check-config -config /etc/beacon/config.yaml
+curl -fsS -X PATCH https://status.example.com/api/v1/settings/alerting \
+  -H "Authorization: Bearer $BEACON_TOKEN" -H 'Content-Type: application/json' -d '{
+    "if_version": 12,
+    "settings": {"feishu": {"domain": "feishu", "callback": "websocket",
+      "chat_id": "oc_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "on_call": [{"open_id": "ou_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "name": "Alex"}],
+      "monthly_budget": 10000}},
+    "secrets": {"feishu_app_id": "cli_xxxxxxxxxxxxxxxx", "feishu_app_secret": "…"}
+  }'
 ```
 
-配置检查应显示 `Feishu app true`。然后打开开发者后台的**事件与回调 → 回调配置**。
+- `if_version` 是 `GET /api/v1/settings/alerting` 返回的 `version`。期间有人改过设置时，请求会被拒绝（`409 settings.conflict`），重新读取后再试。
+- `name` 显示在卡片上。使用 Lark 时写 `"domain": "lark"`。
+- 要配群自定义机器人，就在 `secrets` 里加上 `feishu_webhook_url`（启用签名时再加 `feishu_webhook_secret`）；关键词不是 `Beacon` 时，在 `feishu` 下加上 `webhook_keyword`。
+- 密钥只写不读。返回结果只说明每项是否已设置：`configured_secrets` 里显示 `feishu_app: true`。
+
+Beacon 校验修改后立即生效，无需重启。被拒绝的修改（`422 settings.invalid`）会说明哪里不对，什么也不改。以后修改告警群、应用凭据或群机器人，可以在**设置 › 告警**里进行。
+
+回调方式在同一次修改中选定：
+
+- **长连接（推荐）**。设置 `"callback": "websocket"`，允许机器向飞书或 Lark 开放平台发起连接。
+- **HTTP**。设置 `"callback": "http"`，并为应用的回调开启加密。将应用的 **Verification Token** 写入密钥 `feishu_verification_token`，将 **Encrypt Key** 写入 `feishu_encrypt_key`；缺少任何一个，Beacon 都会拒绝 HTTP 回调。每个回调 Beacon 只接受一次，而且签名里的时间戳要在中心时钟的 5 分钟以内，所以要保持时钟同步。飞书需要能通过你的公网域名访问 `https://status.example.com/hooks/feishu`。
+
+然后打开开发者后台的**事件与回调 → 回调配置**。
 
 1. **长连接**。在 `docker compose logs beacon` 中看到 `feishu long connection ready` 后，选择**使用长连接接收回调**并保存。飞书要求客户端在线才允许保存。[飞书长连接配置指南](https://open.feishu.cn/document/event-subscription-guide/callback-subscription/step-1-choose-a-subscription-mode/configure-callback-request-address)
 2. **HTTP**。选择将回调发送到开发者服务器，保存上面配置的 HTTPS 回调地址。Beacon 必须运行，才能响应飞书的地址校验。
@@ -122,10 +126,10 @@ docker exec beacon beacon drill fail 15m
 
 发卡片、通过 API 更新卡片、加急各算一次。点击按钮后的卡片更新不算。通过 API 或 MCP 留的备注、为告警唤醒 Agent，都会通过 API 更新一次卡片，额度用到 90% 为止。
 
-把 `feishu.monthly_budget` 设成你的额度。月份按配置里的 `timezone` 计算。随着额度用掉：
+把 `feishu.monthly_budget` 设成你的额度（`PATCH /api/v1/settings/alerting`）。月份按 `timezone` 设置（**设置 › 常规**，**时区**）计算。随着额度用掉：
 
 - 用到 70% 以后，只有严重告警通过应用发，其余改由自定义机器人发；
 - 用到 90% 以后，不再通过 API 更新卡片，只在告警恢复时更新；
 - 用到 100% 时，这个月剩下的时间里不再通过应用发任何东西，`/readyz` 也会报出来。
 
-电话和短信加急需要企业认证。Beacon 只用应用内加急，再往上升级到 Pushover。默认（`escalation.critical`）情况下，严重告警没人认领，10 分钟后加急。配置了 Pushover 的话，15 分钟后以 Pushover 的紧急级别发出。
+电话和短信加急需要企业认证。Beacon 只用应用内加急，再往上升级到 Pushover。默认（`escalation.critical`）情况下，严重告警没人认领，10 分钟后加急。配置了 Pushover 的话，15 分钟后以 Pushover 的紧急级别发出。两个延迟都在**设置 › 告警**里：**加急值班人员的时间**和 **Pushover 呼叫手机的时间**。

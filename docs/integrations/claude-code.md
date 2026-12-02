@@ -15,7 +15,7 @@ Claude Code signs in to Beacon through the browser, with MCP's OAuth. You add Be
 
 The browser opens Beacon's consent page, **Claude Code wants to use Beacon as you**. If you were not signed in to the console, you sign in first. The page asks four things:
 
-- **Agent name**: the agent you made earlier for this client, or a new name after it, such as `claude-code`. The form never offers an agent made for another client, or by hand, even one with the client's name: you may type its name to reuse it, as you do for an agent made beforehand with **Create agent** (**Claude Code, Codex and similar**) on the console's **Agents** page, whose page shows these commands. The same name later reuses that agent. Another person's agent's name is refused. So when someone else already has a `claude-code`, the form offers `claude-code-alice`, and when you have one made otherwise, `claude-code-2`.
+- **Agent name**: the agent you made earlier for this client, or a new name after it, such as `claude-code`. The form never offers an agent made for another client, or by hand, even one with the client's name: you may type its name to reuse it, as you do for an agent made beforehand on the console's **Agents** page with **New agent** and **An MCP client that signs in through the browser (Claude Code, Codex): no token**. The console's **MCP** page shows the commands that add Beacon to the client. The same name later reuses that agent. Another person's agent's name is refused. So when someone else already has a `claude-code`, the form offers `claude-code-alice`, and when you have one made otherwise, `claude-code-2`.
 - **What it may do**: the presets within your role. The strongest is chosen, or the strongest the client asked for. For an agent you reuse, none is stronger than the agent's own. You may choose less.
 - **Machines**: all of them, or only the ones you tick. For an agent you reuse, only among its own.
 - **For how long**: 1 day, 30 days or 90 days; 30 by default.
@@ -50,7 +50,7 @@ What the agent may do follows from its preset and your role, read afresh on ever
    ssh-keygen -t ed25519 -f ~/.ssh/beacon-claude-code
    ```
 
-   Add the public key from `~/.ssh/beacon-claude-code.pub` on the agent's page in the console (**Add an SSH key**), or with `POST /api/v1/agents/{name}/ssh-keys`. Keep the private key on the workstation. If you set a passphrase, unlock the key in your running `ssh-agent` with `ssh-add ~/.ssh/beacon-claude-code` before asking Claude Code to connect.
+   Add the public key from `~/.ssh/beacon-claude-code.pub` on the agent's page in the console (**Add SSH key**), or with `POST /api/v1/agents/{name}/ssh-keys`. Keep the private key on the workstation. If you set a passphrase, unlock the key in your running `ssh-agent` with `ssh-add ~/.ssh/beacon-claude-code` before asking Claude Code to connect.
 2. **Get the machines.** `list_machines` (MCP) or `GET /api/v1/machines` returns the machines and whether the agent reaches each. It also returns an `ssh_config` block and a `known_hosts` line.
 3. **Put the block in `~/.ssh/beacon-claude-code.conf`** and the line in `~/.ssh/known_hosts`. Add `IdentityFile` and `IdentitiesOnly` to each machine's `Host` block so the client uses the agent's key. The block below shows the result for `edge-1`.
 

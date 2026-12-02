@@ -30,24 +30,28 @@ For [execution reporting](../reference/webhooks.md#report-execution), declare an
 
 ## The hook in Beacon
 
-List the hook in Beacon's configuration:
+The hook is an entry of the `agents` list in Beacon's settings, added through the REST API as in [Agents woken by a webhook](webhooks.md): read `GET /api/v1/settings`, add the entry, and `PUT /api/v1/settings` it back with its `if_version`. The dispatch token goes in the same request's secrets:
 
-```yaml
-agents:
-  - name: ops-workflow
-    kind: github
-    repository: example/ops
-    workflow: oncall.yml
-    ref: main
-    token_file: /etc/beacon/secrets/github-dispatch-token
+```json
+{
+  "if_version": 12,
+  "settings": {"agents": [{"name": "ops-workflow", "kind": "github",
+    "repository": "example/ops", "workflow": "oncall.yml", "ref": "main"}]},
+  "secrets": {"agent_secrets": {"ops-workflow": {"secret": "github_pat_…"}}}
+}
 ```
+
+`settings` is the whole of the settings that `GET /api/v1/settings` answered, with the hook added to `agents`; only that part is shown here.
 
 | Key | What |
 | --- | --- |
 | `repository` | `owner/name` |
 | `workflow` | The workflow's file name or id |
 | `ref` | The branch; `main` by default |
-| `token_file` | A token that may dispatch the workflow: a fine-grained token with Actions: read and write on that repository |
+| `api` | GitHub's API; `https://api.github.com` by default. GitHub Enterprise sets its own |
+| `agent_secrets.<name>.secret` | A token that may dispatch the workflow: a fine-grained token with Actions: read and write on that repository. Write-only, encrypted in Beacon's database |
+
+The change applies at once, without a restart.
 
 [Put an agent on call](../guide/on-call.md#wake-an-agent) says when the hook is called, the retries, and where each call's outcome shows.
 
