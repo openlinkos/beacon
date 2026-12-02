@@ -85,7 +85,7 @@ Waiting for Beacon …
 Waiting for all containers to be healthy …
 
 Beacon is up (69s).
-  https://status.example.com          the console, REST API (/api/v1), MCP (/mcp) and status pages
+  https://status.example.com          the console (/workspace/), REST API (/api/v1), MCP (/mcp) and status pages
   https://metrics.example.com         the gateway for machines
   status.example.com:17002            the SSH channel
 ```
@@ -224,7 +224,7 @@ For a separate page, follow [Create a public page](../guide/status-pages.md#crea
 
 ### Connect yourself and the agent {#connect-yourself-and-the-agent}
 
-**Check the machine from Beacon.** On a release with [Check machine SSH](../guide/machines.md#check-machine-ssh), open **Machines → edge-1 → Connect over SSH** and run the check. A ready result confirms that the pinned host key matched and the machine accepted Beacon's certificate.
+**Check the machine from Beacon.** On a release with [Check machine SSH](../guide/machines.md#check-machine-ssh), open **Machines**, select `edge-1` and press **Check SSH**. A ready result confirms that the pinned host key matched and the machine accepted Beacon's certificate.
 
 **Check personal SSH.** Follow [Connect as yourself](../guide/machines.md#connect-as-yourself) to register your personal key and run `hostname` on `edge-1`. Replay the session in **Sessions** and check that it shows your username.
 
@@ -242,7 +242,7 @@ You can also authenticate by selecting `beacon` in `/mcp` inside Claude Code. On
 
 ## 5. The first drill
 
-**Connect one test destination.** Use the fresh instance from this guide or a separate test instance. In the console, open **Notification channels** and add your test destination: Slack, a signed JSON webhook to a receiver you run that relays to your test group, Telegram, or another of the [kinds Beacon sends to](../guide/monitoring.md#channels). Make it a default channel, so that the drill, whose monitor names no channels, reaches it. Press **Test**: the message must arrive in the destination. For the [Feishu or Lark app](../integrations/feishu.md), set it up in **Settings** with its test chat, and choose it for critical alerts (`escalation.critical.channel: app`). Keep `public_url` reachable by the testers.
+**Connect one test destination.** Use the fresh instance from this guide or a separate test instance. In the console, open **Notification channels** and add your test destination: Slack, a signed JSON webhook to a receiver you run that relays to your test group, Telegram, or another of the [kinds Beacon sends to](../guide/monitoring.md#channels). Make it a default channel, so that the drill, whose monitor names no channels, reaches it. Press **Test**: the message must arrive in the destination. For the [Feishu or Lark app](../integrations/feishu.md), set it up in **Settings › Alerting** (or `PATCH /api/v1/settings/alerting`) with its test chat, and choose **The Feishu app** under **Critical alerts go to** (`escalation.critical.channel: app`). Keep `public_url` reachable by the testers.
 
 ### Prepare a first wake on the centre {#prepare-a-first-wake-on-the-centre}
 
@@ -279,7 +279,7 @@ sudo -u beacon-oncall -H /usr/local/bin/beacon-oncall check \
 
 The check reads the current Agent and reporter credentials from the centre. It confirms the Agent belongs to the expected owner, has the scopes needed for the drill and is limited to its enrolled machine. The reporter must be a separate token granted only `alerts:report`. It also checks the SSH channel is open and reports a disconnected connector. The drill below verifies a signed wake, an actual run and delivery to the test chat.
 
-**Configure the hook.** Follow the [private bridge address and firewall steps](../guide/on-call.md#a-private-receiver-on-the-centre) to set `beacon_gateway`. Use its printed URL in the example. Hooks are settings (`agents`, with their secrets in `agent_secrets`): add this one through `PUT /api/v1/settings` with a short-lived settings token. It takes effect as soon as it is saved.
+**Configure the hook.** Follow the [private bridge address and firewall steps](../guide/on-call.md#a-private-receiver-on-the-centre) to set `beacon_gateway`. Use its printed URL in the example. Hooks are settings (`agents`, with their secrets in `agent_secrets`), with no form in the console: add this one through `PUT /api/v1/settings` with a short-lived settings token. It takes effect as soon as it is saved.
 
 ```sh
 (
