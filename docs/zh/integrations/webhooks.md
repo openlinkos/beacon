@@ -1,18 +1,33 @@
 ---
-sourceHash: sha256-353206df
+sourceHash: sha256-eb1706fa
 ---
 
 # 被 webhook 唤醒的 Agent
 
-`kind: webhook` 的钩子是一次带签名的 POST，发到你指定的地址。另一头有程序运行 Agent。把这个钩子写进 Beacon 的配置：
+`kind: webhook` 的钩子是一次带签名的 POST，发到你指定的地址。另一头有程序运行 Agent。钩子属于设置：告警分区里的 `agents` 列表，每个钩子的密钥加密保存在 `agent_secrets` 里（[系统设置](../reference/config.md#agent-hooks)）。控制台没有钩子的页面。由所有者通过 REST API 添加，这里用的是有 `accounts:write` 和 `config:write` 的短期凭据：
 
-```yaml
-agents:
-  - name: claude-oncall
-    kind: webhook
-    url: https://agents.example.com/hooks/beacon
-    secret_file: /etc/beacon/secrets/agent-hook-secret   # 至少 24 个随机字符
+```sh
+(
+  set -eu
+  admin=$(docker exec beacon beacon token create hook-settings -scopes accounts:write,config:write -expires 1h)
+  current=$(curl -fsS -H "Authorization: Bearer $admin" https://status.example.com/api/v1/settings)
+  jq -nc --argjson cur "$current" --arg secret "$(cat agent-hook-secret)" '
+    {if_version: $cur.version,
+     settings: ($cur.settings | .agents += [{name: "claude-oncall", kind: "webhook",
+       url: "https://agents.example.com/hooks/beacon"}]),
+     secrets: {agent_secrets: {"claude-oncall": {secret: $secret}}}}' |
+    curl -fsS -X PUT -H "Authorization: Bearer $admin" -H 'Content-Type: application/json' --data @- \
+      https://status.example.com/api/v1/settings >/dev/null
+  docker exec beacon beacon token revoke hook-settings
+)
 ```
+
+- `PUT /api/v1/settings` 接收完整的设置，所以示例先读出设置，加上钩子，再连同 `if_version` 写回。期间有人改过设置时，请求会被拒绝（`409 settings.conflict`）。
+- 密钥至少 24 个随机字符，比如 `openssl rand -hex 32 > agent-hook-secret`。它只写不读：`GET /api/v1/settings` 只说明它是否已设置。接收端要校验自己的密钥时，`headers` 接收若干行 `Name: value`，可以和 `secret` 并用，也可以替代它。
+- 钩子需要 `public_url`（**设置 › 常规**，**公开地址**）：调用要告诉 Agent 证据在哪里。
+- 密钥随钩子存在。从 `agents` 里删掉钩子，它的密钥也随之删除。
+
+Beacon 校验修改后立即生效，无需重启。被拒绝的修改（`422 settings.invalid`）会说明哪里不对，什么也不改。
 
 [让 Agent 值班](../guide/on-call.md#wake-an-agent)讲了钩子什么时候被调用、各字段是什么含义、怎样重试、每次调用的结果记在哪里。另一头的 `beacon-oncall` 接收 webhook、校验签名、启动 Agent（[无头 Agent 与 CI](headless.md#beacon-oncall-the-reference-harness)）。
 

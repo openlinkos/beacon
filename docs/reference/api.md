@@ -277,12 +277,12 @@ The probe locations, expiring resources and status pages, each item in the shape
 
 ## System settings {#system-settings}
 
-Runtime operational settings, notification channels, escalation policies, Agent wake hooks and encrypted secrets stored in Beacon's database ([System settings](config.md)). Delegated agent credentials cannot read or modify system settings; only human accounts or standalone administration tokens may call these routes.
+Runtime operational settings, escalation policies, Agent wake hooks and encrypted secrets stored in Beacon's database ([System settings](config.md)). Notification channels have routes of their own ([Monitors](#monitors)). Delegated agent credentials cannot read or modify system settings; only human accounts or standalone administration tokens may call these routes.
 
 | Route | Scope | What |
 | --- | --- | --- |
 | `GET /api/v1/settings` | `config:write` or `accounts:write` | Current settings `version`, `settings` object, boolean `configured_secrets` summary and `ssh_identity` public keys (never secret values) |
-| `PUT /api/v1/settings` | `accounts:write` and `config:write` | Atomically validate, encrypt, store and hot-reload updated `settings` and/or `secrets` against `if_version` (`settings.conflict` on version mismatch, `settings.invalid` on validation error) |
+| `PUT /api/v1/settings` | `accounts:write` and `config:write` | Atomically validate, encrypt, store and hot-reload `settings` and/or `secrets` against `if_version` (`settings.conflict` on version mismatch, `settings.invalid` on validation error). `settings` replaces all the settings in force, so send back the whole object `GET` returned; leave it out to change only secrets. The hooks' `agent_secrets` are set only here ([Agent hooks](config.md#agent-hooks)) |
 | `POST /api/v1/settings/rules-token` | `accounts:write` | Generate, store and hot-reload a new bearer token for the rule engine, returning `{"rules_token": "…"}` once |
 | `GET /api/v1/settings/{section}` | `config:write` or `accounts:write` | One section as the console's Settings page shows it: `general` (public URL, proxies, language, time zone, branding, links, share-link lifetime, OAuth), `security` (two-factor sign-in required, session lifetime, recent sign-in), `alerting` (routing, escalation, acknowledgement, the Feishu app, Pushover, Bark, healthchecks.io, agents' hooks, change events, and the older notification webhook and Slack settings), `ssh`, `storage` or `vault` (the hosts API credentials may be sent to, the exposed-password check); its secrets only as set or not (`settings.no_section` for another name) |
 | `PATCH /api/v1/settings/{section}` | `accounts:write` and `config:write` | Change one section: `settings` is a JSON merge patch of the section's keys, `secrets` sets its secrets, `if_version` guards against a change made meanwhile (`settings.not_in_section` for a key of another section) |

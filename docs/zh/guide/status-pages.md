@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d27faec1
+sourceHash: sha256-62d25376
 ---
 
 # 发布状态页
@@ -28,9 +28,9 @@ sourceHash: sha256-d27faec1
 
 ## 创建公开状态页 {#create-a-public-page}
 
-1. 在 Beacon 主域名的 `/workspace` 登录，打开**状态页**。新建一个页面：名字用于地址，例如 `customer-status`；标题要让用户认得出；再选要展示的监控。每个监控成为一个组件；监控的名字是内部名字时，给组件起一个公开的标题。
+1. 在 Beacon 主域名的 `/workspace` 登录，打开**状态页**。点**添加状态页**：名字用于地址，例如 `customer-status`；标题要让用户认得出；再选要展示的监控。每个监控成为一个组件；监控的名字是内部名字时，给组件起一个公开的标题。
 2. 就地编辑页面：描述、logo、页脚、组件分组、置顶公告，以及组件是否显示证书剩余天数。核对页面会公开的事件进展和维护公告：它展示这些监控上的事件，以 `public:` 开头的备注作为进展。
-3. 保存，然后在未登录的浏览器中打开 `/status/customer-status`，核对标题、组件、事件和维护。浏览器可能缓存之前的响应最多 30 秒。这次修改是配置历史里的一个版本，可以回退。
+3. 点**发布**，然后在未登录的浏览器中打开 `/status/customer-status`，核对标题、组件、事件和维护。浏览器可能缓存之前的响应最多 30 秒。这次修改是配置历史里的一个版本，可以回退。
 
 此前没有状态页时，第一个页面就是 `/` 和 `/status` 的默认页。新增页面使用自己的 `/status/<name>`，原默认页保持不变；要换默认页，在[页面定义](#define-your-own-page)里给它设置 `default: true`。
 
@@ -57,7 +57,7 @@ sourceHash: sha256-d27faec1
 
 在控制台的**状态页**里打开要管理的页面。为一个监控添加组件，修改组件包含的监控，把组件放到分组标题下并调整顺序，或者移除组件。组件已有的标签选择器（`page`）会继续纳入带这个标签的监控。
 
-保存前，核对哪些监控会公开、哪些会离开页面。保存后，在退出登录的浏览器中打开公开链接，查看访客看到的内容。浏览器缓存可能需要最多 30 秒刷新。此变更在配置历史里有自己的条目，可以在那里回退。
+发布前，核对哪些监控会公开、哪些会离开页面。发布后，在退出登录的浏览器中打开公开链接，查看访客看到的内容。浏览器缓存可能需要最多 30 秒刷新。此变更在配置历史里有自己的条目，可以在那里回退。
 
 ## 定义你自己的页面 {#define-your-own-page}
 
@@ -137,7 +137,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 
 带 `visibility: internal` 标签的监控，永远不会经 `page` 支撑组件。
 
-组件点名的监控不存在时，这个组件照样被接受，但带一条警告，因为监控常常在页面之后才加上。警告在改动的 `warnings` 里，`check-config` 也会给出。它是这样的：`status page "public": component "website" names monitor "www.example.com", which does not exist; it shows no data until it does`。
+组件点名的监控不存在时，这个组件照样被接受，但带一条警告，因为监控常常在页面之后才加上。警告在改动的 `warnings` 里，`beacon config import` 也会打印出来，带 `-dry-run` 时也一样。它是这样的：`status page "public": component "website" names monitor "www.example.com", which does not exist; it shows no data until it does`。
 
 有监控之前的一个服务变成多个监控时，点名它的组件会点名所有这些监控。
 
@@ -173,7 +173,7 @@ JSON、订阅源和徽章是给程序读的。除非 `?lang=` 另有指定，它
 
 长条里的每一天，是同样的一致判断逐分钟算出的，再叠上事件和维护窗口。可用率是有结果的分钟里（维护除外）不中断的占比。
 
-按配置的 `timezone` 零点分日。Beacon 计算：
+按 `timezone` 设置（**设置 › 常规**里的**时区**）的零点分日。Beacon 计算：
 
 - 最近 90 天，在启动时；
 - 今天，每分钟重算一次；
@@ -271,13 +271,15 @@ Agent 拿同一份 JSON，走 `GET /api/v1/status/<name>`（`status:read`）。�
 
 ## 品牌标识 {#branding}
 
-每个公开页面都说明自己跑在什么上。页脚有一行**Powered by Beacon, open source**，链到 [beacon.openlinkos.com](https://beacon.openlinkos.com/) 和 [GitHub](https://github.com/openlinkos/beacon) 上的源码。想让状态页只挂自己团队名字的，可以去掉这一行：
+每个公开页面都说明自己跑在什么上。页脚有一行**Powered by Beacon, open source**，链到 [beacon.openlinkos.com](https://beacon.openlinkos.com/) 和 [GitHub](https://github.com/openlinkos/beacon) 上的源码。想让状态页只挂自己团队名字的，可以去掉这一行：所有者在**设置 › 常规**里取消勾选**在公开页面上显示 "Powered by Beacon"**（`branding.powered_by`）。同一处的**公开页面上的名称**（`branding.title`）是没有状态页时 `/` 上那一页的名字（不填是 `Beacon`）。用 REST API：
 
-```yaml
-branding:
-  title: Example Operations   # 没有状态页时 / 上的那一页（不写是 Beacon）
-  powered_by: false           # 公开页面不再显示 "Powered by Beacon"（默认 true）
+```bash
+curl -X PATCH https://status.example.com/api/v1/settings/general \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"if_version": 12, "settings": {"branding": {"title": "Example Operations", "powered_by": false}}}'
 ```
+
+`if_version` 是 `GET /api/v1/settings/general` 回答的版本号。改动立即生效。
 
 `powered_by` 只影响公开页面。控制台始终显示 Beacon 的版本和项目链接（[复查 Agent 做了什么](console.md)）。
 

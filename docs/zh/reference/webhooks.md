@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d00a341f
+sourceHash: sha256-9e0b238d
 ---
 
 # Webhook {#webhooks}
@@ -8,7 +8,7 @@ Hook 是 Beacon 唤醒 Agent 的方式。本页讲线上传的是什么，给写
 
 一个新的告警组匹配了某个 Hook、第一次通知时，Beacon 带着告警组的 id 和取证据的地址去调用这个 Hook。Hook 要求的话，告警组恢复时再调一次。Beacon 不调用任何模型，也不替 Agent 做决定。Agent 随后做的事，Beacon 都会记录。
 
-Hook 配置在 [config.yaml](config.md#agent-hooks) 的 `agents:` 下。Hook 有两种：
+Hook 是系统设置里的 `agents` 列表，密钥在 `agent_secrets` 里（怎样添加见 [Agent hook](config.md#agent-hooks)；控制台没有它的表单）。Hook 有两种：
 
 - **`webhook` Hook** 收到的是签过名的 JSON 负载，`POST` 到它的 URL。本页讲的就是这一种。
 - **`github` Hook** 则是触发一个 workflow：向它指定的 workflow 和仓库发 `workflow_dispatch`，用它的令牌认证。输入是 `alert`（告警组的 id）和 `event`（`firing` 或 `resolved`），workflow 需要声明这两个输入。
@@ -32,8 +32,8 @@ Hook 配置在 [config.yaml](config.md#agent-hooks) 的 `agents:` 下。Hook 有
 | `User-Agent` | `beacon/<version> (+https://github.com/openlinkos/beacon)` |
 | `X-Beacon-Event` | `firing` 或 `resolved`，与负载的 `event` 一致 |
 | `X-Beacon-Delivery` | 负载的 `delivery` id |
-| `X-Beacon-Signature` | `sha256=` 加请求体以 Hook 的 `secret_file` 计算的 HMAC-SHA256 十六进制值；有 secret 时才有 |
-| Hook 自己的 | 它 `headers_file` 里的每个头，如 `Authorization: Bearer …` 或 `X-Webhook-Secret: …`，给校验自己 secret 的接收端用 |
+| `X-Beacon-Signature` | `sha256=` 加请求体以 Hook 的签名密钥（`agent_secrets.<name>.secret`）计算的 HMAC-SHA256 十六进制值；有 secret 时才有 |
+| Hook 自己的 | 它自定义请求头（`agent_secrets.<name>.headers`）里的每个头，如 `Authorization: Bearer …` 或 `X-Webhook-Secret: …`，给校验自己 secret 的接收端用 |
 
 头没有签名。以请求体为准，头只能与之一致：`delivery` 和 `event` 必须匹配。Beacon 不跟随重定向，所以负载和签名只发到配置的地址，别处都不去。
 
@@ -82,7 +82,7 @@ Hook 配置在 [config.yaml](config.md#agent-hooks) 的 `agents:` 下。Hook 有
 
 ## 校验签名 {#checking-the-signature}
 
-`X-Beacon-Signature` 是 `sha256=` 加请求体以 Hook `secret_file` 里的 secret 计算的 HMAC-SHA256 十六进制值。解析之前先校验，用常数时间比较，对收到的原始请求体计算：
+`X-Beacon-Signature` 是 `sha256=` 加请求体以 Hook 的签名密钥计算的 HMAC-SHA256 十六进制值。解析之前先校验，用常数时间比较，对收到的原始请求体计算：
 
 ```go
 func Genuine(secret, body []byte, signature string) bool {

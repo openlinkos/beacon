@@ -1,45 +1,51 @@
 ---
-sourceHash: sha256-2f679804
+sourceHash: sha256-ba28d4eb
 ---
 
 # 配置
 
 Beacon 将所有运行配置和加密密钥保存在自身数据库中，不再使用需要手工维护和重启生效的本地 `config.yaml` 文件：
 
-- **系统设置与密钥**：公开访问地址、受信任代理、告警路由、VictoriaMetrics 地址、SSH 通道选项、飞书应用与群机器人、手机升级通知、升级策略与 Agent 唤醒钩子。统一由 `<data-dir>/master.key` 加密存储在数据库中，可通过控制台**系统设置**页面（`/workspace/settings`）、`GET /api/v1/settings` 与 `PUT /api/v1/settings`，或用 `PATCH /api/v1/settings/{section}` 逐个分区在线修改并热重载。
+- **系统设置与密钥**：公开访问地址、受信任代理、告警路由、VictoriaMetrics 地址、SSH 通道选项、飞书应用与群机器人、手机升级通知、升级策略与 Agent 唤醒钩子。统一由 `<data-dir>/master.key` 加密存储在数据库中，可在控制台**设置**（`/workspace/settings`，每个分区一页）、用 `GET` 与 `PATCH /api/v1/settings/{section}` 逐个分区，或用 `GET` 与 `PUT /api/v1/settings` 整体在线修改并热重载。
 - **监控和目录**：检测什么、从哪里检测，以及通知渠道、维护和状态页。按版本保存在数据库中，可在**监控**（`/workspace/monitors`）、**状态页**（`/workspace/status-pages`）、REST、MCP 或 `beacon config` 中修改。详见[检测一个服务](../guide/monitoring.md)。
 
 示例以[装在服务器上](install.md)里的参考部署为准。
 
 ## 启动参数与初始环境变量 {#startup-flags-and-seed-variables}
 
-`beacon serve` 只需要数据目录（`-data-dir`，默认 `/var/lib/beacon`）、监听端口参数（`-listen`、`-gateway-listen`、`-ssh-listen`），以及在 PostgreSQL 上的 `-storage postgres -postgres-dsn-file FILE`（见[跑在 PostgreSQL 上](postgres.md)）。每个参数都有对应的环境变量：`BEACON_DATA_DIR`、`BEACON_LISTEN`、`BEACON_GATEWAY_LISTEN`、`BEACON_SSH_LISTEN`、`BEACON_STORAGE_DRIVER`、`BEACON_POSTGRES_DSN_FILE`。空数据库首次启动时，`compose.yaml` 通过环境变量（`BEACON_PUBLIC_URL`、`BEACON_SSH_PUBLIC_ADDRESS`、`BEACON_VM_URL`、`BEACON_TRUSTED_PROXIES`）写入初始值，开箱即可在 Caddy 后工作。这些变量只用来初始化空数据库：之后的修改在设置里做，改 `compose.yaml` 不起作用。
+`beacon serve` 只需要数据目录（`-data-dir`，默认 `/var/lib/beacon`）、监听端口参数（`-listen`、`-gateway-listen`、`-ssh-listen`），以及在 PostgreSQL 上的 `-storage postgres -postgres-dsn-file FILE`（见[跑在 PostgreSQL 上](postgres.md)）。每个参数都有对应的环境变量：`BEACON_DATA_DIR`、`BEACON_LISTEN`、`BEACON_GATEWAY_LISTEN`、`BEACON_SSH_LISTEN`、`BEACON_STORAGE_DRIVER`、`BEACON_POSTGRES_DSN_FILE`。空数据库首次启动时，`compose.yaml` 通过环境变量（`BEACON_PUBLIC_URL`、`BEACON_SSH_PUBLIC_ADDRESS`、`BEACON_VM_URL`、`BEACON_TRUSTED_PROXIES`、`BEACON_LANGUAGE`、`BEACON_TIMEZONE`）写入初始值，开箱即可在 Caddy 后工作。这些变量只用来初始化空数据库：之后的修改在设置里做，改 `compose.yaml` 不起作用。
 
 [系统设置参考](../reference/config.md)逐项列出所有运行参数和密钥字段。
 
-| 分组 | 决定什么 |
-| --- | --- |
-| 基础与地址 | `public_url`、`trusted_proxies`、`language`（`zh` 或 `en`）、`timezone`、`links`、`pages.link_ttl`、`branding`、`oauth.client_id_documents` |
-| 路由与升级 | `routing`（`group_by`、`group_wait`、`group_interval`、`resolve_timeout`、`routes`、`inhibit`）、按级别的 `escalation`、`ack_ttl` |
-| 告警 | 飞书应用与群机器人、Pushover、Bark、healthchecks.io，以及唤醒 Agent 的 `agents` 钩子；以及由[通知渠道](../guide/monitoring.md#channels)取代的旧设置 `notification_webhook` 和 `slack` |
-| 基础设施与存储 | `victoriametrics`、`gateway.exercise_target`、`ssh`（`public_address`、`source_addresses`、`keep`、`recordings`）、`credentials.allowed_hosts`、`storage`、`changes.keep` |
+控制台**设置**的每个分区就是 API 的一个分区。表单只列出最常改的设置，同一分区里的其他设置通过 API 修改。
+
+| 在控制台 | API 分区 | 决定什么 |
+| --- | --- | --- |
+| **设置 › 常规** | `general` | `public_url`、`trusted_proxies`、`language`（`zh` 或 `en`）、`timezone`、`branding`、`pages.link_ttl`；只能通过 API 改的有 `links` 和 `oauth.client_id_documents` |
+| **设置 › 安全** | `security` | `security`（`require_two_factor`、`session_lifetime`、`recent_sign_in`） |
+| **设置 › SSH 通道** | `ssh` | `ssh`（`public_address`、`source_addresses`、`keep`、`recordings`、`recordings_s3`），S3 密钥作为密钥字段 |
+| **设置 › 存储** | `storage` | `storage.audit.retention`、`storage.incident_retention`、`victoriametrics`（密码作为密钥字段）；只能通过 API 改的有 `storage.audit.checkpoint_interval` 和 `gateway.exercise_target` |
+| **设置 › 告警** | `alerting` | 飞书应用（`feishu.domain`、`feishu.chat_id`、应用 ID 和密钥）与群机器人、`escalation.critical`、`ack_ttl`、Pushover、Bark 和 healthchecks.io；只能通过 API 改的有 `routing`、`warning` 和 `info` 级别的 `escalation`、`feishu` 的其余字段（`callback`、`on_call`、`monthly_budget`、`webhook_keyword` 以及回调的密钥）、唤醒 Agent 的 `agents` 钩子、`changes.keep`，以及由[通知渠道](../guide/monitoring.md#channels)取代的旧设置 `notification_webhook` 和 `slack` |
+| **密码库 › 工具**（所有者） | `vault` | `credentials`（`allowed_hosts`、`exposed_password_check`、附件上限） |
+
+通知渠道不属于设置的分区：它有自己的页面（**通知渠道**，**设置**里也有入口）和自己的路由（`/api/v1/notification-channels`）。
 
 ## 数据库中的加密密钥 {#encrypted-secrets-in-the-database}
 
 首次启动时，Beacon 自动生成 `<data-dir>/master.key`（权限 `0600`）、SSH 通道主机密钥、SSH CA 密钥以及规则引擎 bearer 令牌，并加密写入数据库。
 
 - **`install.sh` 自动导出 `secrets/rules-token`**：通过 `beacon config rules-token` 写出（属主 `65532`、权限 `0400`），供 `vmalert` 向网关认证。
-- **聊天与手机通知的凭据**：直接在控制台**系统设置**（`/workspace/settings`）录入，或通过 `PUT /api/v1/settings` 的 `secrets` 对象提交；Agent 钩子的密钥放在其中的 `agent_secrets`。
+- **聊天与手机通知的凭据**：在控制台**设置 › 告警**录入，或通过 `PATCH /api/v1/settings/alerting` 的 `secrets` 对象提交。Agent 钩子的密钥不属于任何分区：放在 `PUT /api/v1/settings` 的 `secrets` 对象的 `agent_secrets` 里，钩子本身放在 `settings.agents`（见[叫醒 Agent](../guide/on-call.md#wake-an-agent)）。
 - **通知渠道的密钥**：保存渠道时用同一把密钥封存（**通知渠道**，`/api/v1/notification-channels`），之后不再显示。
-- **密钥只写不读**：Beacon 从不把密钥写进日志，也从不在 `GET /api/v1/settings` 或错误信息中返回明文。
+- **密钥只写不读**：Beacon 从不把密钥写进日志，也从不在 `GET /api/v1/settings`、分区的 `GET` 或错误信息中返回明文；`configured_secrets` 只说明每项是否已设置。传 `""` 清除一项密钥，不传则保持不变。
 
 ## 让改动生效 {#applying-a-change}
 
-在**系统设置**、`PUT /api/v1/settings` 或 `PATCH /api/v1/settings/{section}` 中保存的修改立即热重载生效，无需重启容器：
+在**设置**、`PATCH /api/v1/settings/{section}` 或 `PUT /api/v1/settings` 中保存的修改立即热重载生效，无需重启容器：
 
-1. **打开 `/workspace/settings`**（以所有者账号登录），或先调用 `GET /api/v1/settings` 读取当前版本号。
-2. **修改通知渠道、路由规则或唤醒钩子**并保存。Beacon 会核对 `if_version` 并校验全部字段后再落盘。
-3. **核对生效状态**：审计日志记录 `settings_update`，飞书长连接与各通知发送器原地重载。
+1. **打开 `/workspace/settings` 下对应的分区**（以所有者账号登录），或先调用 `GET /api/v1/settings/{section}` 读取该分区和它的 `version`。
+2. **修改设置**并保存，或发送 `PATCH /api/v1/settings/{section}`：带上 `if_version`，改动的键放在 `settings` 里（JSON merge patch），密钥放在 `secrets` 里。Beacon 校验全部字段；有人先保存了更新的版本时，以 `settings.conflict` 拒绝。`PUT /api/v1/settings` 会替换整个 `settings` 对象，所以要从 `GET /api/v1/settings` 返回的内容改起。
+3. **核对生效状态**：审计日志记录 `settings.update`，告警群收到通知，飞书长连接与各通知发送器原地重载。
 
 如果轮换了规则引擎的 bearer 令牌（`POST /api/v1/settings/rules-token` 或 `beacon config rules-token -rotate`），重新执行一次 `sudo ./install.sh` 即可让 `vmalert` 加载新的 `secrets/rules-token`。
 

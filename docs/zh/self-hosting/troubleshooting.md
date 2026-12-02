@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-939093ea
+sourceHash: sha256-1842cad2
 ---
 
 # 常见问题
@@ -60,13 +60,13 @@ Beacon 的提示会说明出了什么问题，通常也会说明怎么解决。�
 
 **原因**。设置存在 Beacon 的数据库里，保存即生效（见[配置](configuration.md)）。`compose.yaml` 里的 `BEACON_*` 变量只用来初始化空数据库，之后再改它们不起作用。没通过校验的保存会整个被拒绝：`settings.invalid`（422）写明是哪个字段，`settings.conflict`（409）说明有人先保存了更新的版本。
 
-**怎么办**。在控制台的**设置**里改，或者基于你读到的版本调用 `PATCH /api/v1/settings/{section}` 或 `PUT /api/v1/settings`。轮换规则引擎的令牌之后，运行 `sudo ./install.sh`，让 `vmalert` 读到新令牌。
+**怎么办**。在控制台**设置**里存放它的那个分区（常规、安全、SSH 通道、存储或告警）里改，或者基于你读到的版本调用 `PATCH /api/v1/settings/{section}` 或 `PUT /api/v1/settings`（哪个分区存放什么，见[配置](configuration.md)）。轮换规则引擎的令牌之后，运行 `sudo ./install.sh`，让 `vmalert` 读到新令牌。
 
 ## 检测点 {#probes}
 
 ### 检测点没有数据 {#a-probe-location-shows-no-data}
 
-vmui 里这个检测点没有 `probe_success` 序列，或者控制台总览里它算作「应上报」却没有上报。也可能是 `ProbeLocationDown` 触发了：检测点 10 分钟没有发来任何数据。
+vmui 里这个检测点没有 `probe_success` 序列，或者控制台里某个监控的页面显示有结果的检测点少于应有的数目（`2 个检测点中 1 个有结果`）。也可能是 `ProbeLocationDown` 触发了：检测点 10 分钟没有发来任何数据。
 
 在检测点机器上运行 `journalctl -u beacon-probe -n 50`，日志会说明原因：
 
@@ -122,7 +122,7 @@ sudo -u beacon-probe /opt/beacon-probe/bin/beacon-probe run -modules /var/lib/be
 
 `list_alerts` 里有这条告警，但没有卡片、没有消息、手机也没响。
 
-- **没有地方可通知**。没有[通知渠道](../guide/monitoring.md#channels)、飞书应用或手机升级通知时，告警只记录、只显示。添加一个渠道并点**测试**，或者在**设置**里[配置飞书应用](../integrations/feishu.md)。告警发给它所属监控的渠道；监控没有指定渠道时，发给默认渠道。
+- **没有地方可通知**。没有[通知渠道](../guide/monitoring.md#channels)、飞书应用或手机升级通知时，告警只记录、只显示。在**通知渠道**里添加一个渠道并点**测试**，或者在**设置 › 告警**里[配置飞书应用](../integrations/feishu.md)。告警发给它所属监控的渠道；监控没有指定渠道时，发给默认渠道。
 - **通知渠道出错了**。渠道页面会显示仍在 `pending` 的通知和 `last_error`（比如 `webhook: HTTP 401`），日志里有 `a notification channel did not take a notice; trying again`。Beacon 会在一天之内以逐渐拉长的间隔重试。
 - **飞书应用出错了**。日志里有 `feishu card failed; falling back`。`GET /api/v1/monitors` 里的 `alerting` 会列出 `the Feishu long connection is down`、`a Feishu API call failed in the last 10 minutes` 或 `the Feishu API budget for this month is used up`。
 - **发给了自定义机器人**。`info` 级别的告警发给群里的自定义机器人，是纯文本消息，不是卡片。应用用掉 `feishu.monthly_budget` 的 70% 之后，警告级别的告警也是这样。
@@ -130,9 +130,9 @@ sudo -u beacon-probe /opt/beacon-probe/bin/beacon-probe run -modules /var/lib/be
 
 ### Agent 没有被叫醒 {#the-agent-is-not-woken}
 
-告警触发了，钩子对应的 Agent 却什么也没做。先看这个告警的调用记录：`get_alert` 里的 `agents` 列出每次调用的状态、HTTP 状态码、尝试次数和错误。控制台的 **Hook** 页面也列出所有调用。
+告警触发了，钩子对应的 Agent 却什么也没做。先看这个告警的调用记录：`get_alert` 里的 `agents` 列出每次调用的状态、HTTP 状态码、尝试次数和错误。在控制台里，告警的时间线把每次调用显示为**已叫醒 Agent**。
 
-- **一次调用都没有**。钩子只响应它列出的级别（默认 `[critical]`）。设了 `service` 的话，正则表达式必须匹配整个 `service` 标签。钩子只在新告警组第一次发出通知时调用，所以你加钩子之前就已经在触发的告警组，不会叫醒它。钩子是设置项（`agents`）：保存即生效。
+- **一次调用都没有**。钩子只响应它列出的级别（默认 `[critical]`）。设了 `service` 的话，正则表达式必须匹配整个 `service` 标签。钩子只在新告警组第一次发出通知时调用，所以你加钩子之前就已经在触发的告警组，不会叫醒它。钩子是设置项（`GET /api/v1/settings` 里的 `agents`），控制台里没有它的页面：保存即生效。
 - **`beacon-oncall` 返回 401**。它的日志里有 `refused`，`reason` 是：
   - `bad signature`：接收程序的 `-secret-file` 和钩子的密钥（设置里的 `agent_secrets`）不一致；
   - `no signature`；
@@ -148,7 +148,7 @@ Agent 的 ssh 失败，或者 `run_command` 之类的工具返回错误。通道
 
 | Agent 看到 | 原因 | 怎么办 |
 | --- | --- | --- |
-| `Permission denied (publickey)` | ssh 出示的密钥不属于任何此刻能用通道的 Agent 或令牌：从没登记过、Agent 没有还能用的凭据、它的预设不给 `machines:ssh`，或者它的所有者已停用 | 让 Agent 用 `POST /api/v1/ssh-keys` 登记，或者在 Agent 页面上加上（**添加 SSH 密钥**）；再在 Agent 页面上确认它有能用的凭据，以及它的预设 |
+| `Permission denied (publickey)` | ssh 出示的密钥不属于任何此刻能用通道的 Agent 或令牌：从没登记过、Agent 没有还能用的凭据、它的预设不给 `machines:ssh`，或者它的所有者已停用 | 让 Agent 用 `POST /api/v1/ssh-keys` 登记，或者在 Agent 页面上加上（**添加 SSH 公钥**）；再在 Agent 页面上确认它有能用的凭据，以及它的预设 |
 | `beacon: you may not reach the machine: the agent lacks the machines:ssh scope`（`machine.forbidden`） | Agent 的预设或所有者的角色不给 `machines:ssh` | 在 Agent 页面上把预设改为**值班**或**运维**（不能超出所有者的角色）；独立令牌则新建一个带这个作用域的 |
 | `beacon: no such machine called "edge-3"; machines you reach: edge-1, edge-2`（`machine.not_found`） | 用户名不是任何一台机器的名字 | 看 `beacon machine list`；ssh 的用户名就是机器名 |
 | `beacon: you may not reach the machine edge-2; machines you reach: edge-1`（`machine.forbidden`） | 没有授权规则把这台机器给 Agent（对 Agent 来说，还要给它的所有者），或者它所用的 OAuth 登录只限其他机器 | 加一条写明这台机器、它的分组或它带的标签的授权规则（控制台的**授权规则**，或 `beacon access add`）；OAuth 登录则从客户端重新登录并勾选它。核心机器只有写明它的规则才能到，只有 owner 或主机上的 `beacon` 能写这样的规则。机器的**谁能访问它**列出起作用的规则 |
@@ -159,7 +159,7 @@ Agent 的 ssh 失败，或者 `run_command` 之类的工具返回错误。通道
 | `… its host keys could not be learned: another machine has this address or host key: machine edge-1 has …`（`machine.unreachable`） | NAT 后面机器的连接器转发的是 Beacon 已有的某台机器的 SSH 服务，或者一个带着那台机器某把主机密钥的服务 | 查清连接器转发的是什么。从另一台机器的镜像克隆出来的机器需要自己的主机密钥（`rm /etc/ssh/ssh_host_*; ssh-keygen -A`，再重新加载 sshd） |
 | `… its host keys could not be learned: the machine offers no Ed25519 host key through its connector …`（`machine.unreachable`） | NAT 后面的机器没有 Ed25519 主机密钥，而经连接器学到的其他类型密钥 Beacon 一律不固定 | 给出它的主机密钥，即机器上 `/etc/ssh/ssh_host_ecdsa_key.pub` 的内容：在主机上执行 `beacon machine add NAME connector -replace -host-key "ecdsa-sha2-nistp256 AAAA…"`，或者由人在控制台重新添加 |
 | `beacon: the machine's connector is not connected; …`（`machine.disconnected`） | NAT 后面的机器没有连到通道上 | 在机器上看 `systemctl status beacon-connector`；`beacon machine list` 会显示 `disconnected` |
-| `beacon: the SSH channel is not configured`（`ssh.disabled`） | 没有设置 `ssh.ca_key_file` | 见[打开通道](../guide/machines.md#turn-it-on) |
+| `beacon: the SSH channel is not configured`（`ssh.disabled`） | `beacon serve` 启动时带了 `-ssh-listen off`（或 `BEACON_SSH_LISTEN=off`），通道是关着的。它的密钥不需要设置：Beacon 在数据库里自己生成 | 把 `-ssh-listen` 设成一个地址再启动，参考部署里是 `:17002`（见[打开通道](../guide/machines.md#turn-it-on)） |
 | `beacon: machine settings changed; reload the current version and try again`（`machine.changed`） | 连接打开以后，机器被重新添加，或者它的账号、密钥变了 | 重新连接；用多路复用连接（`ControlMaster`）时，先关掉主连接（`ssh -O exit`） |
 | `beacon: the session reached its recording limit and Beacon closed it (16 MiB)`（`ssh.recording_limit`） | 会话的输入和输出达到录像的 16 MiB 上限，按实际经过的字节计 | 更大的文件用 `scp` 或 `sftp` 复制，这个上限不管 SFTP 会话；长输出用 `head`、`tail` 或 `grep` 截短 |
 | `beacon: the session's recording could not be written, and Beacon closed it`（`ssh.evidence_unavailable`） | 会话进行中写录像失败：磁盘满了，或者录像目录不可写 | 腾出 `data_dir/recordings/` 的空间或修正它的权限；Beacon 的日志里有会话和错误 |
@@ -199,18 +199,18 @@ API 或 MCP 返回 401 或 403。或者 MCP 客户端说连不上，或者要求
 
 - `Wrong username or password.`（「用户名或密码不对。」）：两者有一个不对，提示对两种情况都一样。忘了密码，请所有者给一个重设链接（**成员**页面，或 `beacon user reset NAME`）。
 - `This account is disabled; an owner can enable it.`（「这个账号已停用；所有者可以重新启用。」）：所有者在**成员**页面上启用它，或者执行 `beacon user enable NAME`。
-- `Too many failed sign-ins; try again in N minutes.`（「登录失败的次数太多，请过 N 分钟再试。」）：这个用户名 10 分钟内密码错了 10 次，不论来自哪里，其中 3 次来自你的地址。没有输错过这个用户名的其他地址仍然可以登录，所以本人从自己的地址可以登录。N 是这 10 分钟里还剩下的分钟数，向上取整，至少 1 分钟（只剩 1 分钟时是 `a minute`，「请过 1 分钟再试。」）。
-- `Too many failed sign-ins from here; try again in N minutes.`（「这里登录失败的次数太多，请过 N 分钟再试。」）：你的地址 10 分钟内失败了 20 次。N 的说法相同。一次性链接的表单（初始化、邀请、重设）也是这一句。
-- 一次又一次地提示 `The form has expired; try again.`（「表单已过期，请重试。」）：浏览器没有保存登录表单的 cookie。控制台的 cookie 带 `Secure`，必须通过 HTTPS（或 `localhost`）打开；用普通 HTTP 打开，这个表单永远不会成功。请通过 `public_url` 上的 TLS 代理访问。
-- 改用令牌登录时：`The token is unknown or has expired.`（「令牌不存在或已过期。」，令牌输错了、过期了或者被吊销了），或者 `Token NAME lacks status:read, which the console needs to show anything.`（「令牌 NAME 没有 status:read，控制台需要它才能显示内容。」，换一个带 `status:read` 的令牌）。
+- `Too many failed sign-ins; try again in a few minutes.`（「登录失败的次数太多，请过几分钟再试。」）：这个用户名 10 分钟内密码错了 10 次，不论来自哪里，其中 3 次来自你的地址；或者你的地址 10 分钟内失败了 20 次。没有输错过这个用户名的其他地址仍然可以登录，所以本人从自己的地址可以登录。回答里的 `Retry-After` 说明还要等多久。一次性链接的表单（初始化、邀请、重设）也是这一句。
+- **登录看似成功，却又回到登录页**：浏览器没有保存会话的 cookie。控制台的 cookie 带 `Secure`，必须通过 HTTPS（或 `localhost`）打开；用普通 HTTP 打开，登录永远留不住。请通过 `public_url` 上的 TLS 代理访问。
 
-**还没有人有账号**？这时登录页面只提供令牌登录，并会说明。初始化链接在 Beacon 的日志里，`beacon setup` 能再打印一个（见[第一位所有者](../guide/people.md#the-first-owner)）。
+人只能用自己的账号登录；令牌打不开控制台。
+
+**还没有人有账号**？初始化链接在 Beacon 的日志里（`Beacon has no accounts yet: open this one-time link …`），`beacon setup` 能再打印一个（见[第一位所有者](../guide/people.md#the-first-owner)）。
 
 **初始化、邀请或重设链接打不开：**
 
 - `This link has expired. Run beacon setup to make a new one.`（「这个链接已过期。请运行 beacon setup 生成一个新的。」）：初始化链接的 30 分钟到了。再运行一次 `beacon setup`。这时还没有所有者可以找。
 - `This link has expired; ask an owner for a new one.`（「这个链接已过期；请找所有者要一个新的。」）：邀请或重设链接的时间到了（邀请 24 小时，重设 30 分钟）。请所有者重新给一个。
-- `This link does not work: it was used already, or it is wrong.`（「这个链接不能用：已用过或者不正确。请找所有者要一个新的。」）：链接已经用掉，或者抄错了。
+- `This link does not work: it was used already, or it is wrong. Ask an owner for a new one.`（「这个链接不能用：已用过或者不正确。请找所有者要一个新的。」）：链接已经用掉，或者抄错了。
 
 过期的链接自过期起保留 7 天。只有再生成一个新链接、并且这 7 天已经过去时，它才会被删掉。在那之前，旧页面仍说明它已过期；删掉之后再打开，会显示已用过或不正确。详见[控制台](../guide/console.md#signing-in)。
 

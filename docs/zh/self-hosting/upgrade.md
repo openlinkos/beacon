@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-aeec0203
+sourceHash: sha256-aedda602
 ---
 
 # 升级
@@ -41,14 +41,36 @@ Beacon 没有要你手工执行的迁移。它打开同一个 `beacon.db`，把�
 
 ### 换成子网固定的 compose 文件 {#to-a-compose-file-with-a-fixed-subnet}
 
-参考部署的 `compose.yaml` 给网络固定了子网，好让 Caddy 一直用 Beacon 信任的那个地址发 `X-Forwarded-For`。用这个文件第一次运行 `install.sh` 时，它发现旧网络没有固定子网，就重建网络。四个容器会停一下，数据卷保留。同时把设置项 `trusted_proxies` 改成 `172.30.17.10`（**设置**，或 `PATCH /api/v1/settings/general`）；还信任 `172.16.0.0/12` 的中心，会信任网络里的每个容器。
+参考部署的 `compose.yaml` 给网络固定了子网，好让 Caddy 一直用 Beacon 信任的那个地址发 `X-Forwarded-For`。用这个文件第一次运行 `install.sh` 时，它发现旧网络没有固定子网，就重建网络。四个容器会停一下，数据卷保留。同时把设置项 `trusted_proxies` 改成 `172.30.17.10`（**设置 › 常规**里的**受信任的代理**，或 `PATCH /api/v1/settings/general`）；还信任 `172.16.0.0/12` 的中心，会信任网络里的每个容器。
+
+### 从 0.3.0-rc.51 或更早的版本升级：设置放进数据库 {#to-database-settings}
+
+从 0.3.0-rc.52 起，Beacon 不再读 `config.yaml`、`*_file` 密钥文件和 `-config` 参数：设置和密钥都在它的数据库里。旧文件没有谁再读，所以它里面的设置不会自己搬过来。启动时数据库里还没有设置，Beacon 就从 `BEACON_*` 环境变量取初始值（见[启动参数与初始环境变量](configuration.md#startup-flags-and-seed-variables)），没给的自己生成，SSH 通道的密钥和规则令牌也在其中。
+
+你要做的：
+
+1. **保留 SSH 通道的密钥和规则令牌。** 否则 Beacon 会生成新的，每台机器都得改为信任新的证书颁发机构。新版本第一次启动之前，在新的 `compose.yaml` 里给 `beacon` 服务挂上旧的密钥文件，并写明位置：
+
+   ```yaml
+       environment:
+         BEACON_SSH_HOST_KEY_FILE: /etc/beacon/secrets/ssh-host-key
+         BEACON_SSH_CA_KEY_FILE: /etc/beacon/secrets/ssh-ca-key
+         BEACON_RULES_TOKEN_FILE: /etc/beacon/secrets/rules-token
+       volumes:
+         - ./secrets:/etc/beacon/secrets:ro
+   ```
+
+   用你的 `config.yaml` 在 `ssh.host_key_file`、`ssh.ca_key_file` 和 `rules.token_file` 里写的文件。两把 SSH 密钥要一起给才会被采用。VictoriaMetrics 设了密码时，再加上 `BEACON_VM_USER` 和 `BEACON_VM_PASSWORD_FILE`。这些只在那次首次启动时读取。
+2. **按[下面](#upgrade-the-centre)的步骤升级。** 之后 `beacon ssh status` 显示的主机密钥，应当就是机器已经固定的那一把。
+3. **把 `config.yaml` 里其余的内容录入设置**：飞书应用与群机器人、升级、Pushover、Bark 和 healthchecks.io 在**设置 › 告警**；链接和品牌在**设置 › 常规**；SSH 通道的保留时长和录像在**设置 › SSH 通道**。表单里没有的键，比如 `routing`、`feishu` 的其余字段和 Agent 的钩子，用 `PATCH /api/v1/settings/{section}` 或 `PUT /api/v1/settings` 写入（[系统设置](../reference/config.md)列出每个键和它所在的分区）。原来的通知 Webhook 和 Slack 目的地，改为添加成[通知渠道](../guide/monitoring.md#channels)。
+4. **收尾**：设置录完之后，从 `beacon` 服务里去掉这三个变量和 `secrets` 挂载；`config.yaml` 和旧的密钥文件只在还需要时留着。密钥现在在数据库里，由 `master.key` 封存（见[备份与恢复](backup.md)）；vmalert 继续读 `install.sh` 写出的 `secrets/rules-token`。
 
 ### 从 0.3.0-rc.53 或更早的版本升级：监控、通知渠道、密码库和访问规则 {#to-monitors}
 
 带监控的版本第一次启动时，会在最先拿到主节点租约的实例上把配置改一次。再次启动不会再改。会自动迁移的有：
 
 - **目标集、模块文件和心跳变成监控**，在 `beacon config history` 里是一次修改（`heartbeats, target sets and modules became monitors`）。只有一个目标的服务保留原名作为监控的 id，所以状态页、静默和告警历史都还能找到它。心跳变成同名的推送监控（见[推送监控](../guide/heartbeats.md#heartbeats)）。
-- **通知 Webhook 和 Slack 两个设置变成默认的[通知渠道](../guide/monitoring.md#channels)**，地址和密钥不变。旧设置还在的时候，Beacon 继续通过它发送，对应的渠道保持安静。清掉旧设置（**设置**，或用 `PATCH /api/v1/settings/alerting` 把它的密钥设为 `""`），渠道就接手。带签名 Webhook 的接收端之后收到的是渠道的载荷，`version` 2：`delivery`、`event`、`at`、`title`、`text` 和 `alert`（`id`、`episode`、`severity`、`monitor`、`service`、`reason`、`url`）。清掉旧设置之前，先更新接收端。
+- **通知 Webhook 和 Slack 两个设置变成默认的[通知渠道](../guide/monitoring.md#channels)**，地址和密钥不变。旧设置还在的时候，Beacon 继续通过它发送，对应的渠道保持安静。清掉旧设置（在**通知渠道**里这个渠道上点**清除旧设置**，或用 `PATCH /api/v1/settings/alerting` 把它的密钥设为 `""`），渠道就接手。带签名 Webhook 的接收端之后收到的是渠道的载荷，`version` 2：`delivery`、`event`、`at`、`title`、`text` 和 `alert`（`id`、`episode`、`severity`、`monitor`、`service`、`reason`、`url`）。清掉旧设置之前，先更新接收端。
 - **团队凭据变成密码库条目**，保留原来的 id 和 Agent 的授权，每个都放进以原来的库命名的集合（见[密码库](../guide/vault.md)）。防回滚记录仍在数据目录的 `team-credentials/epochs`。
 - **每个令牌、Agent 和人自己的机器列表，变成各自的一条访问规则**（见[访问规则](../reference/permissions.md#access-rules)）。`beacon agent add` 和 `beacon token create` 的 `-machines` 仍然设置它。
 

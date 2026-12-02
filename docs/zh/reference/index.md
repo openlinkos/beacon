@@ -1,12 +1,12 @@
 ---
-sourceHash: sha256-b68792f8
+sourceHash: sha256-d348a855
 ---
 
 # 参考
 
 Beacon 接收和返回的一切，列出来供查阅。怎么用，见[使用 Beacon](../guide/using-beacon.md)。
 
-网站构建时会拿这些页面和代码核对。每个 REST 操作、网关路由、错误码、作用域、MCP 工具、命令、参数和 `config.yaml` 配置项都必须出现在这里，否则构建失败。
+网站构建时会拿这些页面和代码核对。每个 REST 操作、网关路由、错误码、作用域、MCP 工具、命令、参数和设置项都必须出现在这里，否则构建失败。
 
 ## 给 Agent 和脚本 {#for-agents-and-scripts}
 
@@ -17,8 +17,8 @@ Beacon 接收和返回的一切，列出来供查阅。怎么用，见[使用 Be
 ## 给运维的人 {#for-operators}
 
 1. [命令行](cli.md)：`beacon`、`beacon-probe` 和 `beacon-oncall` 的每个命令和参数。
-2. [config.yaml](config.md)：服务自身配置的每个配置项。
-3. [目录文件格式](catalogue.md)：目录、检测目标和模块文件的每个字段，以及每次修改都要通过的检查。
+2. [系统设置](config.md)：Beacon 保存在数据库里的每项设置和密钥，以及各在哪里设置。
+3. [目录文件格式](catalogue.md)：目录和监控文件的每个字段，以及每次修改都要通过的检查。
 
 ## Beacon 怎样判断 {#how-beacon-decides}
 

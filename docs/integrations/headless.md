@@ -10,13 +10,13 @@ docker exec beacon beacon agent add ci-runner -owner alice -preset oncall -machi
 
 ## Make an agent and its token
 
-On the console, open **Agents**, then **A headless agent or a CI job**, and give:
+On the console, open **Agents** and choose **New agent**. Under **How it connects**, choose **A script or CI job: a token, shown once**, and give:
 
 - the name;
 - the owner (for an owner);
 - the preset;
 - the machines;
-- how long its token lasts: 30, 90 or 365 days; 365 by default.
+- how long its token lasts: 30, 90 or 365 days; 90 by default.
 
 Or run the command above. It prints the token alone to standard output, so `> ci-runner.token` keeps it in a file. The rest goes to standard error:
 
@@ -92,7 +92,7 @@ beacon-oncall -secret-file /etc/beacon-oncall/hook-secret \
 | Flag | Meaning |
 | --- | --- |
 | `-listen` | Where to take the webhook; `:17007`. The hook's `url` in Beacon points here, through your TLS reverse proxy unless both are on one private network |
-| `-secret-file` | The hook's secret: the same content as the hook's `secret_file` in Beacon |
+| `-secret-file` | The hook's secret: the same value as the hook's `secret` in Beacon's settings (`agent_secrets`) |
 | `-run` | The program for `firing` events, run through `/bin/sh -c` |
 | `-run-resolved` | The program for `resolved` events; without it they are acknowledged and nothing runs |
 | `-concurrency` | Programs running at once; `2`. Up to 32 more wait their turn; beyond that the harness answers 503 and Beacon tries again later |
@@ -120,7 +120,7 @@ To show what the programme did on the incident, create a dedicated token on the 
 docker exec beacon beacon token create agent-run-reporter -scopes alerts:report -expires 30d
 ```
 
-Set `reporter: token:agent-run-reporter` on the hook entry and restart the centre. Give `beacon-oncall` the fixed centre URL and the reporting token file:
+Set the hook's `reporter` to `token:agent-run-reporter` in Beacon's settings, the same way the hook was added ([Agents woken by a webhook](webhooks.md)). It applies at once, without a restart. Give `beacon-oncall` the fixed centre URL and the reporting token file:
 
 ```bash
 beacon-oncall -secret-file /etc/beacon-oncall/hook-secret \
