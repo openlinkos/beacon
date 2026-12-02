@@ -21,7 +21,8 @@ import (
 // Access rules say who reaches which machines through the SSH channel, as which accounts, to do what.
 // A rule names subjects (people, groups of people, everyone, agents, tokens of their own), selects
 // machines (all, by name, by group, by label), the accounts on them (all, or named) and the actions
-// allowed (shell, exec, upload, download, forward), and may be limited in time or switched off.
+// allowed (shell, exec, upload, download, forward, copy, paste), and may be limited in time or switched
+// off, and to some source addresses and times of the week (access_conditions.go).
 //
 // What a subject reaches is the union of the live rules it matches. An owner reaches every machine as
 // every account. An agent reaches only what its own rules and its owner both allow, read afresh on every
@@ -126,12 +127,17 @@ type AccessRule struct {
 	ValidUntil   time.Time            `json:"valid_until,omitzero"`
 	Disabled     bool                 `json:"disabled,omitempty"`
 	MachineUntil map[string]time.Time `json:"machine_until,omitempty"`
-	Origin       string               `json:"origin,omitempty"`
-	Version      int64                `json:"version"`
-	Created      time.Time            `json:"created"`
-	CreatedBy    string               `json:"created_by,omitempty"`
-	Updated      time.Time            `json:"updated,omitzero"`
-	UpdatedBy    string               `json:"updated_by,omitempty"`
+	// Sources, Windows and TimeZone are the rule's conditions (access_conditions.go): none, from anywhere
+	// at any time.
+	Sources   []string     `json:"sources,omitempty"`
+	Windows   []TimeWindow `json:"windows,omitempty"`
+	TimeZone  string       `json:"time_zone,omitempty"`
+	Origin    string       `json:"origin,omitempty"`
+	Version   int64        `json:"version"`
+	Created   time.Time    `json:"created"`
+	CreatedBy string       `json:"created_by,omitempty"`
+	Updated   time.Time    `json:"updated,omitzero"`
+	UpdatedBy string       `json:"updated_by,omitempty"`
 }
 
 // Live reports whether the rule applies at now: switched on and within its validity.
@@ -304,6 +310,7 @@ func normalRule(r *AccessRule) {
 	if !r.ValidUntil.IsZero() {
 		r.ValidUntil = r.ValidUntil.UTC()
 	}
+	normalConditions(r)
 }
 
 // checkRule checks a rule against what exists in tx: its subjects, machines, groups and accounts.
@@ -351,7 +358,7 @@ func checkRule(tx kv.Tx, r AccessRule) error {
 	if !r.ValidFrom.IsZero() && !r.ValidUntil.IsZero() && !r.ValidFrom.Before(r.ValidUntil) {
 		return fmt.Errorf("%w: valid_from is before valid_until", ErrBadRule)
 	}
-	return nil
+	return checkConditions(r)
 }
 
 // checkSubject checks that a rule's subject exists: a person, an agent, a token with people's scopes;
@@ -509,6 +516,7 @@ func RuleSummary(r AccessRule) string {
 	if !r.ValidUntil.IsZero() {
 		out += "; until " + r.ValidUntil.Format(time.RFC3339)
 	}
+	out += conditionSummary(r)
 	if r.Disabled {
 		out += "; disabled"
 	}
@@ -627,12 +635,12 @@ type accessLayer struct {
 	rules []AccessRule
 }
 
-// layerFor is the layer of the subject key at now.
+// layerFor is the layer of the subject key at now: its live rules, within their time windows.
 func layerFor(tx kv.Tx, key string, now time.Time) accessLayer {
 	keys := subjectKeys(tx, key)
 	var l accessLayer
 	for _, r := range accessRules(tx) {
-		if r.Live(now) && r.Matches(keys...) {
+		if r.Live(now) && r.InWindow(now) && r.Matches(keys...) {
 			l.rules = append(l.rules, r)
 		}
 	}
@@ -640,11 +648,17 @@ func layerFor(tx kv.Tx, key string, now time.Time) accessLayer {
 }
 
 // coarse is the layer as a machine access over the machines there are: all when a rule selects all,
-// and the machines its rules select otherwise, each until the latest end a rule gives it.
-func (l accessLayer) coarse(machines []Machine, f MachineFacts, now time.Time) MachineAccess {
+// and the machines its rules select otherwise, each until the latest end a rule gives it. A rule limited
+// to source addresses counts from o's address, and from anywhere when o has none (the address is not
+// known yet: Principal.From narrows it once it is).
+func (l accessLayer) coarse(machines []Machine, f MachineFacts, now time.Time, o origin) MachineAccess {
 	if l.every {
 		return MachineAccess{Access: AccessEvery}
 	}
+	if !o.addr.IsValid() {
+		o.any = true
+	}
+	l.rules = slices.DeleteFunc(slices.Clone(l.rules), func(r AccessRule) bool { return !r.admits(o) })
 	out := MachineAccess{Access: AccessNamed}
 	for _, r := range l.rules {
 		if r.Machines.All {
@@ -709,13 +723,13 @@ func (l accessLayer) coarse(machines []Machine, f MachineFacts, now time.Time) M
 	return out.normal()
 }
 
-// allows reports whether the layer lets its principal act on m as account.
-func (l accessLayer) allows(m Machine, account, action string, f MachineFacts, now time.Time) bool {
+// allows reports whether the layer lets its principal act on m as account, from o.
+func (l accessLayer) allows(m Machine, account, action string, f MachineFacts, now time.Time, o origin) bool {
 	if l.every {
 		return m.HasAccount(account)
 	}
 	for _, r := range l.rules {
-		if r.Live(now) && r.Selects(m, f, now) && r.AllowsAccount(m, account) && r.Allows(action) {
+		if r.Live(now) && r.InWindow(now) && r.admits(o) && r.Selects(m, f, now) && r.AllowsAccount(m, account) && r.Allows(action) {
 			return true
 		}
 	}
@@ -737,7 +751,9 @@ func machineFacts(tx kv.Tx) ([]Machine, MachineFacts) {
 
 // Allows reports whether the principal may act on machine m as account: it holds machines:ssh, its
 // machine access covers m (every layer, the OAuth consent's too), and every layer has a live rule that
-// selects m, the account and the action. The machine is as the caller read it, now.
+// selects m, the account and the action, within the rule's time windows and from one of its source
+// addresses (Principal.From; a principal without an address gets nothing from a rule limited to
+// addresses). The machine is as the caller read it, now.
 func (p Principal) Allows(m Machine, account, action string) bool {
 	if !p.Has("machines:ssh") || !p.MachineAccess.Covers(m.Name, m.Critical) || !m.HasAccount(account) {
 		return false
@@ -746,7 +762,7 @@ func (p Principal) Allows(m Machine, account, action string) bool {
 		return false
 	}
 	for _, l := range p.layers {
-		if !l.allows(m, account, action, p.facts, p.at) {
+		if !l.allows(m, account, action, p.facts, p.at, p.from) {
 			return false
 		}
 	}

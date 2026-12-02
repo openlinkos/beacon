@@ -114,7 +114,9 @@ func usage(w io.Writer) {
   beacon access list | access remove ID | access enable ID | access disable ID
   beacon access add -name N -subjects everyone,user:U,group:G,agent:A,token:T -machines all,NAME,group:ID,label:K=V
          [-accounts a,b] [-actions shell,exec,upload,download,forward] [-from T] [-until T]
-                                              who reaches which machines, as which accounts, to do what
+         [-sources 192.0.2.0/24,…] [-windows 'mon-fri 09:00-18:00;…'] [-time-zone Asia/Shanghai]
+                                              who reaches which machines, as which accounts, to do what,
+                                              from where and when
   beacon access reach user:NAME|agent:NAME|token:NAME
                                               what a subject reaches now
   beacon access commands list | add -name N -pattern RE [-action block|alert|allow] [-priority 100]

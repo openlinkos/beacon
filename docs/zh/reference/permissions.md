@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c27157ec
+sourceHash: sha256-4025a162
 ---
 
 # 角色、预设与权限 {#roles-presets-and-scopes}
@@ -88,9 +88,17 @@ OAuth 登录（Claude Code、Codex）还另外受限于这个人在授权页上�
 - **机器**：全部（`all`：所有非核心机器，含以后接入的）、按名字的机器、机器分组（分组及其下所有分组）和标签（`key=value`，或任意值的键）；
 - **账号**：它允许的机器账号，或全部账号；
 - **动作**：`shell`（交互 shell：控制台终端、带终端的 `ssh`、菜单）、`exec`（命令：`ssh host command`、`run_command`、作业）、`upload`（经 SFTP 和 scp 上传、`write_file`）、`download`（经 SFTP 和 scp 下载、`read_file`、`search_files`；`edit_file` 两者都要）、`forward`（`ssh -L`）；
-- 有效期（`valid_from`、`valid_until`）和开关（`enabled`）。
+- 有效期（`valid_from`、`valid_until`）和开关（`enabled`）；
+- 条件，两者都可选：**来源网段**（`sources`：CIDR，如 `192.0.2.0/24`，或单个地址）和**时段**（`windows`：星期几加时间，`09:00` 到 `18:00`，按 `time_zone` 计，未写时为 UTC；结束早于开始的时段跨过午夜）。
 
 一个主体能到达的，是它匹配的所有生效规则的并集；每个 SFTP 操作、命令、shell、传输和转发端口在开始时检查，规则、机器或凭据一有变化，已打开的也会重新检查。标为**核心**的机器只能按名字选中：`all`、分组和标签永远选不中它。**owner** 能以任何账号到达所有机器。**Agent** 只能到达它自己的规则和它的所有者的规则都允许的，每次请求都重新读取；OAuth 登录不超过授权时选定的机器。人的规则（他自己的、他所在分组的和所有人的）不适用于他的 Agent，Agent 需要自己的规则。
+
+带条件的规则在条件之外不给任何权限。地址在 SSH 通道上是 SSH 客户端的地址，在控制台终端、REST 和 MCP 上是 HTTP 客户端的地址（经过受信任的代理）。不知道地址的请求，比如 Beacon 自己启动的定时作业，从限定网段的规则得不到任何权限。条件在人或 Agent 登录 SSH 通道时检查（从这个地址、在这个时间规则什么都不给的密钥会被拒绝，和未知密钥一样），每次操作时检查，并且每分钟以及每次变更后对已打开的连接重新检查，所以在时段内打开的会话会在时段结束后一分钟内关闭。Agent 既受自己规则的条件约束，也受它的所有者规则的条件约束。owner 不受条件限制，能到达所有机器。没有条件的规则不限来源和时间，和引入条件之前一样。
+
+```bash
+docker exec beacon beacon access add -name "Ops from the office" -subjects group:ops -machines group:production \
+  -sources 192.0.2.0/24,2001:db8::/32 -windows 'mon-fri 08:00-20:00' -time-zone Asia/Shanghai
+```
 
 此外，命令规则按正则表达式拒绝（`block`）或标记（`alert`）命令；见[给 Agent 一台机器](../guide/machines.md#command-rules)。
 

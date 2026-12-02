@@ -79,6 +79,10 @@
 .drawer-section { margin-top: 18px; }
 .drawer-section > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .drawer-section h3 { font-size: 13px; font-weight: 650; margin: 0; text-transform: none; }
+.form-section-title { font-size: 13px; font-weight: 650; margin: 8px 0 0; padding-top: 12px; border-top: 1px solid var(--border); }
+.window-row { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.window-days { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.window-row input[type="time"] { height: 32px; padding: 0 8px; }
 .account-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .account-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .account-actions { margin-left: auto; display: inline-flex; gap: 4px; flex-wrap: wrap; }

@@ -145,9 +145,12 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 		subjects := fs.String("subjects", "", "everyone, user:NAME, group:NAME, agent:NAME, token:NAME, comma-separated")
 		machines := fs.String("machines", "", "all, machine names, group:ID, label:KEY=VALUE, comma-separated; a critical machine only by name")
 		accounts := fs.String("accounts", "", "the machines' accounts it allows; every account when left out")
-		actions := fs.String("actions", strings.Join(store.Actions, ","), "shell, exec, upload, download, forward")
+		actions := fs.String("actions", strings.Join(store.Actions, ","), strings.Join(store.Actions, ", "))
 		from := fs.String("from", "", "valid from (RFC 3339)")
 		until := fs.String("until", "", "valid until (RFC 3339)")
+		sources := fs.String("sources", "", "only from these networks: CIDRs or addresses, comma-separated; from anywhere when left out")
+		windows := fs.String("windows", "", "only at these times: [DAYS] HH:MM-HH:MM, semicolon-separated (mon-fri 09:00-18:00;sat 10:00-14:00); at any time when left out")
+		zone := fs.String("time-zone", "", "the windows' time zone, such as Asia/Shanghai; UTC when left out")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
@@ -155,7 +158,18 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(err)
 		}
-		r := store.AccessRule{Name: *name, Subjects: subs, Machines: selectorArg(*machines), Accounts: list(*accounts), Actions: list(*actions)}
+		r := store.AccessRule{Name: *name, Subjects: subs, Machines: selectorArg(*machines), Accounts: list(*accounts), Actions: list(*actions),
+			Sources: list(*sources), TimeZone: *zone}
+		for _, text := range strings.Split(*windows, ";") {
+			if strings.TrimSpace(text) == "" {
+				continue
+			}
+			w, err := store.ParseTimeWindow(text)
+			if err != nil {
+				return fail(err)
+			}
+			r.Windows = append(r.Windows, w)
+		}
 		for _, t := range []struct {
 			text string
 			into *time.Time

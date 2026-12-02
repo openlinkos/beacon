@@ -84,9 +84,17 @@ Who reaches which machine on the SSH channel, as which account, to do what, is s
 - **machines**: all of them (`all`: every machine that is not critical, machines added later included), machines by name, machine groups (a group and every group under it) and labels (`key=value`, or a key with any value);
 - **accounts**: the machines' accounts it allows, or every account;
 - **actions**: `shell` (an interactive shell: the console's terminal, `ssh` with a terminal, the menu), `exec` (a command: `ssh host command`, `run_command`, jobs), `upload` (SFTP and scp to the machine, `write_file`), `download` (SFTP and scp from it, `read_file`, `search_files`; `edit_file` takes both), `forward` (`ssh -L`);
-- a validity (`valid_from`, `valid_until`) and a switch (`enabled`).
+- a validity (`valid_from`, `valid_until`) and a switch (`enabled`);
+- conditions, both optional: **source networks** (`sources`: CIDRs such as `192.0.2.0/24`, or single addresses) and **time windows** (`windows`: days of the week and hours, `09:00` to `18:00`, in `time_zone`, UTC when none; a window that ends before it starts runs past midnight).
 
 What a subject reaches is the union of the live rules it matches; each SFTP operation, command, shell, transfer and forwarded port is checked as it starts, and what is open is checked again whenever a rule, a machine or a credential changes. A machine marked **critical** (shown as *core* in the console) is selected only by name: `all`, groups and labels never select one. An **owner** reaches every machine as every account. An **agent** reaches only what its own rules and its owner's both allow, read afresh on every request; an OAuth sign-in no more than the machines its consent named. A person's rules (their own, their groups' and everyone's) do not apply to their agents, which need rules of their own.
+
+A rule with conditions gives nothing outside them. The address is the SSH client's on the SSH channel, and the HTTP client's (through the trusted proxies) for the console's terminal, REST and MCP. A request whose address is not known, such as a scheduled job Beacon starts itself, gets nothing from a rule limited to networks. The conditions are checked when a person or an agent signs in to the SSH channel (a key whose rules give nothing from that address or at that time is refused, as an unknown key is), at each operation, and again on what is open every minute and after each change, so a session opened in a window closes within a minute of its end. An agent is bound by its owner's rules' conditions as well as its own. An owner reaches every machine, whatever the conditions. A rule without conditions applies from anywhere at any time, as rules did before conditions.
+
+```bash
+docker exec beacon beacon access add -name "Ops from the office" -subjects group:ops -machines group:production \
+  -sources 192.0.2.0/24,2001:db8::/32 -windows 'mon-fri 08:00-20:00' -time-zone Asia/Shanghai
+```
 
 Command rules, beside them, refuse (`block`) or flag (`alert`) commands by a regular expression; see [Give agents a machine](../guide/machines.md#command-rules).
 

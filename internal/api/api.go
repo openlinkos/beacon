@@ -133,7 +133,10 @@ func (s *Server) with(scope string, h handler) http.Handler {
 // withPrincipal is with for a handler that needs the principal itself (token.go); an empty scope admits
 // any credential. A request without a bearer credential may come with the console's session instead
 // (session.go).
-func (s *Server) withPrincipal(scope string, h func(w http.ResponseWriter, r *http.Request, p store.Principal)) http.Handler {
+func (s *Server) withPrincipal(scope string, next func(w http.ResponseWriter, r *http.Request, p store.Principal)) http.Handler {
+	h := func(w http.ResponseWriter, r *http.Request, p store.Principal) { // from the client's address, for access rules limited to some
+		next(w, r, p.From(s.Auth.ClientAddr(r)))
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		lockedOut := func(d time.Duration) {
 			w.Header().Set("Retry-After", RetryAfter(d))
