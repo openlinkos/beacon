@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
-import { useI18n } from '../../lib/i18n'
+import { msg, useI18n } from '../../lib/i18n'
 import { href, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, Menu, Modal, PageHeader, Tag, Tree, copyText, toast, useConfirm } from '../../ui'
@@ -380,6 +380,36 @@ function GroupForm({ group, parent, groups, onClose, onSaved }: {
 type History = { version: number; revisions: { version: number; time: string; actor: string; via: string; action: string; restored_version?: number; metadata: { user: string; critical: boolean; note: string; accounts?: MachineAccount[]; labels?: Record<string, string>; groups?: string[] } }[] }
 type Check = { status: string; route: string; checked_at: string }
 
+// What each outcome of Check SSH (POST /machines/{name}/check) means, and what to look at.
+const checkWords: Record<string, string> = {
+  ready: msg('The host key matched and the machine accepted Beacon\'s certificate.'),
+  connector_disconnected: msg('The connector is offline. Check that its SSH process is running on the machine.'),
+  connector_busy: msg('The connector is still handling an earlier check. Try again shortly.'),
+  connector_forward_failed: msg('The connector did not open the configured route to the machine\'s SSH service. Check that sshd is listening on the forwarded port.'),
+  unreachable: msg('Beacon could not connect to the registered address. Check the machine\'s address, firewall and SSH service.'),
+  host_key_unavailable: msg('Beacon has no usable pinned host key. Check the machine\'s registration and host key setup.'),
+  host_key_mismatch: msg('The machine presented a different host key. Verify its fingerprint on the machine before changing the pin.'),
+  handshake_failed: msg('The SSH handshake ended before Beacon could authenticate. Check the SSH service and its logs.'),
+  authentication_incomplete: msg('The host key matched, but certificate login did not complete. Check the machine account, TrustedUserCAKeys and sshd logs.'),
+  authentication_skipped: msg('The machine let Beacon in without using its certificate. Check the SSH service\'s authentication settings.'),
+  timed_out: msg('The machine did not finish the check in 8 seconds. Check the connection and the SSH service.'),
+}
+
+function CheckResult({ check }: { check: Check }) {
+  const { t, format } = useI18n()
+  const ready = check.status === 'ready'
+  return (
+    <div className={'check-result ' + (ready ? 'ok' : 'bad')} role="status">
+      <Icon name={ready ? 'check-circle' : 'circle-alert'} size="xs" />
+      <div className="check-result-body">
+        <strong>{ready ? t('Machine SSH is ready') : t('Machine SSH needs attention')}</strong>
+        <p>{checkWords[check.status] ? t(checkWords[check.status]) : t('The check stopped at: {status}', { status: check.status })}</p>
+        <small><code>{check.status}</code> · {format.dateTime(check.checked_at)}</small>
+      </div>
+    </div>
+  )
+}
+
 function Section({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
   return (
     <section className="drawer-section">
@@ -468,12 +498,7 @@ function MachineDrawer({ name, groups, paths, onClose, onChanged }: {
             <div className="fact-wide"><dt>{t('Host key')}</dt><dd className="fact-mono">{m.host_key_fingerprint || t('Learned when it first connects')}</dd></div>
             <div><dt>{t('Added')}</dt><dd>{format.dateTime(m.added)}{m.added_by ? ' · ' + m.added_by : ''}</dd></div>
           </dl>
-          {check && (
-            <p className={'check-result ' + (check.status === 'ready' ? 'ok' : 'bad')} role="status">
-              <Icon name={check.status === 'ready' ? 'check-circle' : 'circle-alert'} size="xs" />
-              {check.status === 'ready' ? t('Machine SSH is ready: the host key matched and the machine accepted Beacon\'s certificate.') : t('The check stopped at: {status}', { status: check.status })}
-            </p>
-          )}
+          {check && <CheckResult check={check} />}
           <Section title={t('Accounts')}>
             <ul className="account-list">
               {m.accounts.map((a, i) => {
