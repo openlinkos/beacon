@@ -1,0 +1,394 @@
+---
+sourceHash: sha256-bb0802b8
+---
+
+# 与同类产品对比
+
+Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime Kuma](https://github.com/louislam/uptime-kuma)，跳板机对标 [JumpServer](https://github.com/jumpserver/jumpserver)，密码库对标 [Vaultwarden](https://github.com/dani-garcia/vaultwarden) 及 Bitwarden 的客户端（[目标](goals.md#product-goals-three-pillars)）。这一页列出它们的用户每天用到的功能，并说明 Beacon 做到了多少。
+
+这里说的是 Beacon `v0.3.0-rc.54`，以及三者在 2026 年 12 月时的开源版本：Uptime Kuma 2、JumpServer 4（社区版），以及 Vaultwarden 配合 Bitwarden 的网页版、浏览器扩展和应用。只有 Beacon 的代码确实做到的功能才标**是**，计划中的不算。每一行都链接到讲这个功能的指南，可以照着试；[怎样核对](#how-to-check)说明代码和测试在哪里。
+
+| 标记 | 含义 |
+| --- | --- |
+| **是** | Beacon 做到了，和对方大体一样 |
+| **部分** | Beacon 做到了一部分；这一行写明缺什么 |
+| **否** | Beacon 没有 |
+| **有意不做** | Beacon 有意不做；这一行写明原因 |
+
+## 一览 {#in-short}
+
+| 对比对象 | 是 | 部分 | 否 | 有意不做 |
+| --- | --- | --- | --- | --- |
+| Uptime Kuma | 38 | 12 | 17 | 1 |
+| JumpServer | 25 | 8 | 18 | 5 |
+| Vaultwarden 和 Bitwarden | 22 | 13 | 17 | 1 |
+
+三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH 以外的所有协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
+
+## 监控告警：Uptime Kuma {#monitoring-and-alerts-uptime-kuma}
+
+### 监控类型 {#monitor-types}
+
+| Uptime Kuma 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| HTTP(s)，可设允许的状态码 | 是 | [监控类型](../guide/monitoring.md#types) |
+| 返回内容中有某个关键字，或没有 | 是 | 也可以是正则表达式（[监控类型](../guide/monitoring.md#types)） |
+| JSON 查询加比较 | 部分 | 用点分路径，以 `==`、`!=`、`<`、`<=`、`>`、`>=` 或 `contains` 比较；不支持 JSONata 表达式（[监控类型](../guide/monitoring.md#types)） |
+| TCP 端口 | 是 | 可走 TLS，可逐行发送和期待（[监控类型](../guide/monitoring.md#types)） |
+| Ping | 是 | [监控类型](../guide/monitoring.md#types) |
+| DNS 记录，可指定解析服务器 | 部分 | A、AAAA、CNAME、MX、NS、TXT、SRV 和 PTR；没有 CAA 和 SOA（[监控类型](../guide/monitoring.md#types)） |
+| Push：任务主动上报 | 是 | [推送监控](../guide/heartbeats.md#make-a-push-monitor) |
+| Docker 容器 | 部分 | 问的是每个检测点所在主机上的 Docker Engine；Beacon 不保存一份可去询问的 Docker 主机列表（[Docker 容器](../guide/monitoring.md#docker)） |
+| 监控项分组 | 是 | [监控类型](../guide/monitoring.md#types) |
+| PostgreSQL、MySQL 和 MariaDB、Redis | 是 | 用各自的协议检测，可带查询和期望值（[监控类型](../guide/monitoring.md#types)） |
+| MongoDB | 部分 | 发 `hello`，可要求是主节点；不能执行自定义命令（[监控类型](../guide/monitoring.md#types)） |
+| SMTP | 是 | 问候、`EHLO`，可选 `STARTTLS`；不发邮件（[监控类型](../guide/monitoring.md#types)） |
+| MQTT | 部分 | 只检查 broker 接受连接；不订阅主题，也不检查消息（[监控类型](../guide/monitoring.md#types)） |
+| gRPC | 部分 | 只调用标准健康检查服务；Uptime Kuma 能调用任意方法并查找关键字（[监控类型](../guide/monitoring.md#types)） |
+| 证书到期前提醒 | 是 | `cert_expiry_days`（[监控什么时候算故障](../guide/monitoring.md#evaluation)） |
+| Microsoft SQL Server | 否 | |
+| Kafka 生产者 | 否 | |
+| RabbitMQ | 否 | |
+| RADIUS | 否 | |
+| SNMP | 否 | |
+| 游戏服务器（Steam、GameDig） | 否 | |
+| 真实浏览器（Chromium） | 否 | |
+| Tailscale Ping | 否 | |
+
+Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期时间（[盯住会到期的东西](../guide/heartbeats.md#watch-things-that-expire)）。
+
+### 检测选项 {#check-options}
+
+| Uptime Kuma 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 检测间隔、重试次数、重试间隔和超时 | 是 | [监控类型](../guide/monitoring.md#types) |
+| 持续故障时重复提醒 | 是 | `resend_interval`（[监控什么时候算故障](../guide/monitoring.md#evaluation)） |
+| 反转模式 | 是 | 分组不支持（[监控什么时候算故障](../guide/monitoring.md#evaluation)） |
+| 请求方法、请求头、请求体、允许的状态码、重定向、忽略 TLS 错误 | 是 | [监控类型](../guide/monitoring.md#types) |
+| Basic 认证和 Bearer 令牌 | 是 | 密钥是每个检测点上的一个文件，从不写在监控项里（[监控类型](../guide/monitoring.md#types)） |
+| 带值和颜色的标签、描述、所属分组 | 是 | [监控类型](../guide/monitoring.md#types) |
+| 只用 IPv4 或 IPv6 | 部分 | `ip_version` 可以通过 API 和文件设置；控制台的表单里没有（[监控类型](../guide/monitoring.md#types)） |
+| NTLM、OAuth 2 客户端凭据、客户端证书（mTLS） | 否 | |
+| HTTP 或 SOCKS 代理 | 否 | |
+
+### 通知 {#notifications}
+
+| Uptime Kuma 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 大量通知服务 | 部分 | 14 种：带签名的 webhook、Slack、Discord、Telegram、Microsoft Teams、邮件、飞书、钉钉、企业微信、Pushover、Bark、ntfy、Gotify 和 Matrix。Uptime Kuma 有约 90 种（[通知渠道](../guide/monitoring.md#channels)） |
+| **测试**按钮 | 是 | [通知渠道](../guide/monitoring.md#channels) |
+| 默认渠道，以及把一个渠道加到所有监控项 | 是 | [通知渠道](../guide/monitoring.md#channels) |
+| 自定义消息模板 | 否 | 消息格式固定：标题、正文、监控项、原因和事故链接 |
+
+### 状态页 {#status-pages}
+
+| Uptime Kuma 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 多个公开状态页 | 是 | 每页都有 90 天历史、JSON 和 Atom 订阅（[定义你自己的页面](../guide/status-pages.md#define-your-own-page)） |
+| 状态页使用独立域名 | 是 | [独立域名](../guide/status-pages.md#a-host-of-its-own) |
+| 监控项放在分组标题下 | 是 | [管理组件](../guide/status-pages.md#manage-components) |
+| logo、描述和页脚 | 是 | logo 是一个 `https` 地址，不能上传（[定义你自己的页面](../guide/status-pages.md#define-your-own-page)） |
+| 置顶公告和事故 | 是 | 事故来自告警，以 `public:` 开头的备注作为进展（[事件与进展](../guide/status-pages.md#incidents-and-updates)） |
+| 每个监控项旁显示证书到期时间 | 是 | `show_cert_expiry`（[定义你自己的页面](../guide/status-pages.md#define-your-own-page)） |
+| 页面上显示维护 | 是 | [维护](../guide/status-pages.md#maintenance) |
+| 自定义 CSS | 否 | |
+| 页面在浏览器里自动刷新 | 否 | |
+| 统计分析，以及不让搜索引擎收录 | 否 | 搜索引擎总能收录状态页 |
+
+### 维护和徽章 {#maintenance-and-badges}
+
+| Uptime Kuma 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 手动维护和一次性窗口 | 是 | [维护](../guide/monitoring.md#maintenance) |
+| 按星期、按每月的日期或按 cron 重复，可设时区 | 是 | [维护](../guide/monitoring.md#maintenance) |
+| 每隔若干天重复 | 否 | 用 cron 表达式可以近似 |
+| 状态、可用率、响应时间和证书到期的徽章 | 部分 | 可用率只有 24 小时和 30 天，不能任选时段；响应时间是最近一次检测的，不是平均值（[徽章](../guide/monitoring.md#badges)） |
+| 在徽章地址里设样式、文字和颜色 | 否 | |
+
+### 控制台 {#the-console}
+
+| Uptime Kuma 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 带心跳条和 24 小时可用率的监控项列表 | 是 | [监控与状态页](../guide/console.md#monitors-and-status-pages) |
+| 搜索，按状态和标签筛选 | 是 | [监控与状态页](../guide/console.md#monitors-and-status-pages) |
+| 批量暂停、恢复和删除监控项 | 是 | [监控与状态页](../guide/console.md#monitors-and-status-pages) |
+| 克隆监控项 | 是 | 得到一份暂停状态的副本（[添加监控](../guide/monitoring.md#add-an-http-monitor)） |
+| 响应时间图，以及 24 小时、30 天和一年的可用率 | 是 | 响应时间按检测点分线（[监控与状态页](../guide/console.md#monitors-and-status-pages)） |
+| 监控项的事件 | 是 | 状态变化及其原因（[监控与状态页](../guide/console.md#monitors-and-status-pages)） |
+| 深色主题 | 是 | 浅色、深色或跟随系统（[运维控制台](../guide/console.md)） |
+| 多种语言 | 部分 | 英文和中文 |
+| 在手机上使用 | 是 | [页面](../guide/console.md#the-pages) |
+
+### 登录、API 和数据 {#sign-in-api-and-data}
+
+| Uptime Kuma 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 带两步验证的登录 | 是 | 多人、分角色；Uptime Kuma 只有一个用户（[两步验证](../guide/people.md#two-factor-sign-in)） |
+| API 密钥 | 是 | 带权限范围和有效期的令牌，可用完整的 REST API 和 MCP（[权限范围](../reference/api.md#scopes)） |
+| Prometheus 指标 | 部分 | 各检测点的结果在 VictoriaMetrics 里，可用 PromQL 查询；监控项本身的状态不是指标（[指标与告警规则](../reference/metrics.md)） |
+| 把登录交给反向代理，或关闭登录 | 有意不做 | 人只用 Beacon 自己的账号登录（[邀请你的团队](../guide/people.md)） |
+| SQLite，或数据库服务器 | 是 | SQLite，或 [PostgreSQL](../self-hosting/postgres.md)（不是 MariaDB） |
+| 设置历史保留多久 | 部分 | 在 VictoriaMetrics 上设置（参考部署为 400 天），不在控制台里（[备份与恢复](../self-hosting/backup.md)） |
+| 清除监控项的统计数据 | 否 | |
+| 导出和导入监控项 | 是 | YAML 文件，可以先试运行（[文件的导入与导出](../guide/monitoring.md#files-import-and-export)） |
+
+## 跳板机：JumpServer {#the-bastion-jumpserver}
+
+Beacon 的跳板机只做 SSH。它用五分钟有效的证书连机器，所以不保存机器密码；它也没有审批流程（[目标](goals.md#not-doing)）。最大的差别是 JumpServer 的其他协议和工单。
+
+### 机器 {#machines}
+
+| JumpServer 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 嵌套的分组树 | 是 | [账号、分组和访问规则](../guide/machines.md#access-rules) |
+| 标签 | 是 | [账号、分组和访问规则](../guide/machines.md#access-rules) |
+| 一台机器多个账号 | 是 | [账号、分组和访问规则](../guide/machines.md#access-rules) |
+| 连通性测试 | 是 | [检查机器 SSH](../guide/machines.md#check-machine-ssh) |
+| 跳板机直接连不到的网络里的机器 | 部分 | 每台这样的机器各自用 `ssh -R` 连出来；没有能通达整个网络的网关（[NAT 后面的机器](../guide/machines.md#machines-behind-nat)） |
+| 从文件批量导入机器 | 否 | 只能逐台添加：在控制台、用 `beacon machine add`、通过 REST 或 MCP |
+| 组织：各有自己的机器和人员 | 否 | 一个 Beacon 只有一个团队 |
+| 收藏机器 | 否 | |
+
+### 账号 {#accounts}
+
+| JumpServer 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 为每个机器账号保存密码和密钥，推送、轮换和发现账号 | 有意不做 | 机器信任 Beacon 的证书颁发机构，每次连接拿到一张五分钟有效的证书，所以没有要保存或轮换的东西（[目标](goals.md#design-goals)第 7 条） |
+| 在机器上创建账号 | 部分 | Beacon 打印创建账号、信任其证书的命令；由人以 root 身份执行（[添加机器](../guide/machines.md#add-a-machine)） |
+| 账号模板 | 否 | |
+| 连接时临时指定账号，或用与本人同名的账号 | 否 | 只能用为这台机器列出的账号 |
+
+### 授权 {#authorisation}
+
+| JumpServer 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 从人和用户组到机器（按名字、分组或标签）的规则，带账号、动作和有效期 | 是 | Agent 和令牌也可以是规则的对象；动作有 shell、exec、upload、download 和 forward（[访问规则](../reference/permissions.md#access-rules)） |
+| 用户组 | 是 | [用户组](../guide/console.md#groups) |
+| 谁能到达一台机器 | 是 | `beacon machine who` 和机器页面（[账号、分组和访问规则](../guide/machines.md#access-rules)） |
+| 是否允许复制粘贴 | 否 | |
+| 按地址或时段限制登录 | 否 | 规则只能允许；没有按地址或时段拒绝的规则 |
+
+### 连接方式 {#connecting}
+
+| JumpServer 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 网页终端 | 是 | [页面](../guide/console.md#the-pages) |
+| SSH 登录跳板机，有机器菜单 | 是 | 用自己的名字登录就会出现菜单（[账号、分组和访问规则](../guide/machines.md#access-rules)） |
+| 经跳板机用 SFTP、scp 和 rsync | 是 | [让 Agent 连上来](../guide/machines.md#let-the-agent-connect) |
+| 端口转发 | 是 | `ssh -L`，需要 `forward` 动作（[连数据库](../guide/machines.md#databases)） |
+| 用自己的 SSH 客户端 | 部分 | 只能用在 Beacon 登记过的密钥：不能用密码，也没有一次性连接令牌（[以自己的身份连接](../guide/machines.md#connect-as-yourself)） |
+
+### 网页终端和文件 {#web-terminal-and-files}
+
+| JumpServer 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 多标签，旁边是机器树 | 是 | [页面](../guide/console.md#the-pages) |
+| 文件管理：上传、下载、重命名、删除、新建文件夹 | 是 | 基于 SFTP，每个操作都是一条文件传输记录（[页面](../guide/console.md#the-pages)） |
+| 字号和终端主题 | 部分 | 可调字号；终端跟随控制台的浅色或深色主题 |
+| 共享在线会话，让别人也能输入 | 部分 | 别人可以实时查看，不能输入（[会话、命令和传输](../guide/machines.md#sessions)） |
+| 同时向多个会话输入 | 否 | 作业可以在多台机器上执行同一条命令 |
+| 分屏 | 否 | |
+| 水印 | 否 | |
+
+### 会话 {#sessions}
+
+| JumpServer 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 在线会话，可实时查看，可带理由断开 | 是 | [会话、命令和传输](../guide/machines.md#sessions) |
+| 回放和下载录像 | 是 | asciicast v3（[会话页面及其回放](../guide/console.md#the-sessions-page-and-its-replay)） |
+| 录像存到 S3 兼容存储 | 是 | `ssh.recordings: s3`（[SSH 通道](../reference/config.md#the-ssh-channel)） |
+| 设置会话保留多久 | 是 | `ssh.keep`，默认 180 天（[SSH 通道](../reference/config.md#the-ssh-channel)） |
+| 锁定一个会话，之后再放行 | 否 | 暂停开关会一次关闭所有会话（[暂停整个通道](../guide/stop.md#pause-the-whole-channel)） |
+
+### 命令和文件 {#commands-and-files}
+
+| JumpServer 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 带退出码和风险等级的命令记录，可跨会话搜索 | 部分 | `ssh host command`、工具和作业的记录是准确的。在 shell 里，退出码要 bash 4.4 及以上；在 shell 启动的程序里输入的行（`sudo -i`、嵌套的 `ssh`）只在录像里（[会话、命令和传输](../guide/machines.md#sessions)） |
+| 拒绝、告警或放行的命令过滤 | 是 | 对命令是准确的；对 shell 里输入的行，尽力判断（[命令规则](../guide/machines.md#command-rules)） |
+| 文件传输记录 | 是 | SFTP 操作、`scp` 和 `rsync` 拷贝、文件工具；用其他命令传的文件只在录像里（[会话、命令和传输](../guide/machines.md#sessions)） |
+| 命令等人审批后再执行 | 有意不做 | 没有审批流程（[目标](goals.md#not-doing)） |
+
+### 作业 {#jobs}
+
+| JumpServer 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 在多台机器上同时执行一条命令 | 是 | 每次 10 台，每台都是一次有记录的会话；`run_command` 可以在后台执行（[会话、命令和传输](../guide/machines.md#sessions)） |
+| Ansible playbook | 否 | |
+| 定时和周期作业 | 否 | |
+| 把一个文件分发到多台机器 | 否 | |
+
+### 日志、登录和审批 {#logs-sign-in-and-approvals}
+
+| JumpServer 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 登录日志，成功和失败的都有 | 是 | 控制台、OAuth 和 SSH（[会话与登录日志](../guide/people.md#sessions-and-the-sign-in-log)） |
+| 谁改了什么的操作日志 | 是 | 哈希链（[审计日志记谁的名字](../guide/people.md#who-the-audit-log-names)） |
+| 列出和结束人的登录会话 | 是 | [会话与登录日志](../guide/people.md#sessions-and-the-sign-in-log) |
+| 把日志导出成文件 | 部分 | 通过 REST API 取 JSON；控制台里不能导出 |
+| 两步验证（TOTP），管理员可以强制要求 | 是 | [两步验证](../guide/people.md#two-factor-sign-in) |
+| 短信、RADIUS 和通行密钥 | 否 | |
+| LDAP、Active Directory、OIDC、SAML、CAS，以及飞书、钉钉或企业微信登录 | 有意不做 | 人只用 Beacon 自己的账号登录（[邀请你的团队](../guide/people.md)） |
+| 工单：申请权限、确认登录 | 有意不做 | 没有审批流程（[目标](goals.md#not-doing)） |
+
+### 其他协议 {#other-protocols}
+
+| JumpServer 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| SSH 和 SFTP | 是 | [给 Agent 一台机器](../guide/machines.md) |
+| 数据库 | 部分 | 经一台机器用 `ssh -L` 连：转发有记录，SQL 语句没有，也没有网页客户端（[连数据库](../guide/machines.md#databases)） |
+| RDP 和 VNC | 有意不做 | 不做远程桌面（[目标](goals.md#not-doing)） |
+| Kubernetes | 否 | |
+| Telnet | 否 | |
+| Web 应用 | 否 | |
+
+## 密码库：Vaultwarden 和 Bitwarden {#the-vault-vaultwarden-and-bitwarden}
+
+Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Beacon 的服务器能解密条目，这样 Agent 才能用密钥却看不到它（[安全](../guide/vault.md#security)）。最大的差距是 Bitwarden 周边的那些应用。
+
+### 条目 {#items}
+
+| Bitwarden 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 登录：用户名、密码、TOTP 密钥和网址 | 是 | [存放什么](../guide/vault.md#items) |
+| 把登录的网址与网页匹配 | 部分 | 与 Bitwarden 相同的六种匹配方式；基础域名取自一份内置的短列表，不是完整的公共后缀列表，也没有等效域名（[地址如何匹配](../guide/vault.md#matching)） |
+| 安全笔记、银行卡、身份和 SSH 密钥 | 是 | 另有 Bitwarden 没有的 API 凭据（[存放什么](../guide/vault.md#items)） |
+| 自定义字段 | 部分 | 文本、隐藏和是/否；没有链接字段（[存放什么](../guide/vault.md#items)） |
+| 密码历史 | 是 | 最近五个（[存放什么](../guide/vault.md#items)） |
+| 打开条目时再次输入密码 | 是 | “重新验证”（[存放什么](../guide/vault.md#items)） |
+| 克隆条目 | 否 | |
+| 在登录里保存通行密钥 | 否 | |
+
+### 整理 {#organising}
+
+| Bitwarden 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 文件夹 | 部分 | 每人自己的；不能嵌套（[存放什么](../guide/vault.md#items)） |
+| 收藏 | 是 | 每人自己的，共享条目也可以收藏（[存放什么](../guide/vault.md#items)） |
+| 回收站，30 天后清空，可以恢复 | 是 | [回收站、文件夹和收藏](../guide/vault.md#organise) |
+| 搜索 | 是 | 按名称、用户名、网址等摘要；不搜笔记（[在控制台里](../guide/vault.md#in-the-console)） |
+
+### 共享 {#sharing}
+
+| Bitwarden 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 集合 | 是 | [个人密码库和集合](../guide/vault.md#sharing) |
+| 用户组 | 是 | [个人密码库和集合](../guide/vault.md#sharing) |
+| 集合权限 | 部分 | 只看不含密码、查看、编辑和管理；没有“可编辑，但不含密码”（[个人密码库和集合](../guide/vault.md#sharing)） |
+| 角色：所有者、管理员、经理、用户、自定义 | 部分 | Beacon 的所有者管理所有集合，集合上的 `manage` 大致相当于经理；没有管理员和自定义角色（[个人密码库和集合](../guide/vault.md#sharing)） |
+| 策略 | 部分 | 可以强制两步验证；其他策略都没有（[两步验证](../guide/people.md#two-factor-sign-in)） |
+| 事件日志 | 是 | 每次查看、复制、使用、导出、授权和修改，都在审计日志和条目的历史里（[安全](../guide/vault.md#security)） |
+| 管理员帮人恢复账号 | 是 | 所有者生成一个重置密码的链接；因为服务器持有密钥，密码库照样能读（[密码](../guide/people.md#passwords)） |
+| 多个组织 | 否 | 一个 Beacon 只有一个团队 |
+
+### 生成器和 TOTP {#generator-and-totp}
+
+| Bitwarden 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 密码和密码短语 | 是 | [生成器和 TOTP](../guide/vault.md#generator) |
+| 倒计时的 TOTP 验证码，支持 SHA-1、SHA-256 或 SHA-512 和 `otpauth://` 地址 | 是 | [生成器和 TOTP](../guide/vault.md#generator) |
+| 生成用户名和邮箱别名 | 否 | |
+| 生成过的密码的历史 | 否 | |
+| 从二维码读取 TOTP 密钥 | 否 | 粘贴密钥或它的 `otpauth://` 地址 |
+
+### Send、紧急访问和附件 {#send-emergency-access-and-attachments}
+
+| Bitwarden 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 文本 Send：在浏览器里加密，可设密码、查看次数上限、过期和删除日期，可隐藏发送人 | 是 | [Send](../guide/vault.md#send) |
+| 文件 Send | 否 | |
+| 紧急访问：有等待期，可批准或拒绝 | 是 | 授权人通过告警群聊和密码库上方的提示得知，不是邮件（[紧急访问](../guide/vault.md#emergency-access)） |
+| 紧急接管 | 部分 | 把授权人的个人条目移给联系人；不移交账号本身（[紧急访问](../guide/vault.md#emergency-access)） |
+| 附件，有大小上限 | 是 | 在服务器上加密（[附件](../guide/vault.md#attachments)） |
+
+### 导入和导出 {#import-and-export}
+
+| Bitwarden 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 从其他密码管理器导入 | 部分 | Bitwarden 的 JSON 和 CSV、1Password CSV、Chrome、Edge 和 Firefox 的 CSV、KeePass 2 XML；Bitwarden 能读的格式多得多（[导入和导出](../guide/vault.md#import-export)） |
+| 导出 | 部分 | Bitwarden 的 JSON 格式，明文或加密；没有 CSV（[导入和导出](../guide/vault.md#import-export)） |
+| 导出整个组织的条目 | 部分 | 一次导出一个集合（[导入和导出](../guide/vault.md#import-export)） |
+
+### 安全报告 {#reports}
+
+| Bitwarden 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 通过 Have I Been Pwned 查泄露的密码 | 是 | 由所有者开启（[安全报告](../guide/vault.md#reports)） |
+| 重复和弱密码，以及不安全的网站 | 是 | 另有一年没改过的密码（[安全报告](../guide/vault.md#reports)） |
+| 没开两步登录的网站 | 否 | |
+| 某个邮箱地址的数据泄露报告 | 否 | |
+
+### 两步验证 {#two-factor-sign-in}
+
+| Bitwarden 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 验证器应用的验证码，带恢复码 | 是 | [两步验证](../guide/people.md#two-factor-sign-in) |
+| 邮件验证码、安全密钥（WebAuthn）、YubiKey OTP 和 Duo | 否 | |
+| 记住设备 | 否 | |
+
+### 应用和填写 {#apps-and-filling}
+
+| Bitwarden 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 网页版密码库 | 是 | [在控制台里](../guide/vault.md#in-the-console) |
+| 浏览器扩展 | 部分 | 支持 Chrome、Edge 和 Firefox，从仓库构建；不在浏览器的应用商店里，也没有 Safari 版（[安装](../guide/vault.md#browser-install)） |
+| 列出、复制和填写当前网页的登录，有快捷键和登录框里的图标 | 是 | [使用](../guide/vault.md#browser-use) |
+| 提示保存新登录，或更新改过的密码 | 否 | |
+| 网页加载时自动填写 | 否 | |
+| 一段时间后锁定密码库，用 PIN 或生物识别解锁 | 部分 | 取密钥需要在 15 分钟内登录过；没有锁定、PIN 或生物识别（[扩展能做什么](../guide/vault.md#browser-security)） |
+| 命令行 | 部分 | 只能在主机上：导入和导出集合，以及清理；Agent 改用 REST 和 MCP（[命令行](../guide/vault.md#cli)） |
+| 桌面应用 | 否 | |
+| 手机应用，在其他应用里填写 | 否 | |
+| 离线使用密码库 | 否 | |
+
+### 管理和加密 {#administration-and-encryption}
+
+| Bitwarden 有的 | Beacon | 说明 |
+| --- | --- | --- |
+| 管理人员：邀请、停用、登出、重置两步验证 | 是 | [邀请成员](../guide/people.md#invite-people) |
+| 邮件邀请和通知 | 否 | 邀请是一次性链接，自己转交 |
+| 端到端加密：服务器从不接触密钥 | 有意不做 | Beacon 的服务器能解密条目，这样它才能替不许看到密钥的 Agent 发出 API 凭据的请求（[安全](../guide/vault.md#security)）。Send 是例外 |
+
+## 只有 Beacon 做的 {#what-only-beacon-does}
+
+这三个产品都不做下面这些：
+
+- **Agent 是用户。** Agent 有自己的身份，代表一个人行事，能做的从不超过那个人的角色允许的，每个请求都重新读取。它通过浏览器登录 MCP，或者持有带权限范围和有效期的令牌。它和人走同一条 SSH 通道上机器，不拿机器密钥，它做的每件事都记在 `人 / Agent` 名下（[Agent](../guide/people.md#agents)、[给 Agent 一台机器](../guide/machines.md)）。
+- **多个检测点，还有原因。** 监控项从你选的检测点检测。至少两个检测点失败、且占正在上报的检测点的一半以上，或者唯一在上报的检测点失败时，它才算故障；所以多个检测点里有一个网络不好，不会吵醒任何人。每次失败的检测都留下原因：`dns`、`connect`、`tls`、`timeout`、`http_status`、`keyword` 等。Uptime Kuma 只从它运行的那一个地方检测（[监控什么时候算故障](../guide/monitoring.md#evaluation)、[检测为什么失败](../guide/monitoring.md#reasons)）。
+- **能用密钥，看不到它。** 对 API 凭据有 `use` 授权的 Agent，经 Beacon 发出请求。Beacon 把密钥放进请求头，再从响应里去掉（[Agent：能用，看不到](../guide/vault.md#agents)）。
+- **一条时间线。** 一次调用 `get_alert`，按时间顺序返回告警及各检测点的结果、它之前的变更、被叫醒的 Agent、它的机器上的会话和命令，以及人和 Agent 留下的备注（[证据](../guide/on-call.md#the-evidence)）。
+
+## 已知差距 {#known-gaps}
+
+上面所有标为“部分”或“否”的行，集中在这里。
+
+**监控，对比 Uptime Kuma：**
+
+- 部分：JSON 查询（点分路径，不是 JSONata）；DNS（没有 CAA 和 SOA）；Docker（只问检测点自己的主机）；MongoDB（不能执行自定义命令）；MQTT（只检查连接）；gRPC（只调用健康检查服务）；只用 IPv4 或 IPv6（控制台表单里没有）；通知服务（14 种，对方约 90 种）；徽章（可用率只有 24 小时或 30 天，响应时间是最近一次的）；语言（英文和中文）；Prometheus 指标（按检测点的结果，不是监控项的状态）；历史保留多久（在 VictoriaMetrics 上设置）。
+- 否：Microsoft SQL Server、Kafka、RabbitMQ、RADIUS、SNMP、游戏服务器、真实浏览器和 Tailscale 监控；NTLM、OAuth 2 和客户端证书；HTTP 和 SOCKS 代理；消息模板；自定义 CSS；页面自动刷新；统计分析和不让搜索引擎收录；每隔若干天的维护；徽章样式；清除监控项的统计数据。
+
+**跳板机，对比 JumpServer：**
+
+- 部分：跳板机连不到的网络里的机器（每台一个连接器）；在机器上创建账号（由人执行命令）；用自己的 SSH 客户端（只能用登记过的密钥）；终端字号和主题；共享在线会话（只能看）；命令记录（退出码要 bash 4.4，程序里输入的行只在录像里）；导出日志（通过 API 取 JSON）；数据库（端口转发，不记录语句）。
+- 否：从文件导入机器；组织；收藏机器；账号模板；连接时指定账号；复制粘贴控制；按地址或时段限制登录；同时向多个会话输入；分屏；水印；锁定单个会话；Ansible playbook；定时作业；把文件分发到多台机器；短信、RADIUS 和通行密钥；Kubernetes；Telnet；Web 应用。
+
+**密码库，对比 Vaultwarden 和 Bitwarden：**
+
+- 部分：网址匹配（后缀列表短，没有等效域名）；自定义字段（没有链接字段）；文件夹（不能嵌套）；集合权限（没有“可编辑，但不含密码”）；角色（没有管理员和自定义角色）；策略（只有两步验证）；紧急接管（移交条目，不是账号）；导入（六种格式）；导出（没有 CSV）；导出整个组织（一次一个集合）；浏览器扩展（不在应用商店，没有 Safari 版）；锁定（只要求近期登录，没有锁定）；命令行（只能在主机上）。
+- 否：克隆条目；通行密钥；多个组织；生成用户名和邮箱别名；生成器历史；二维码；文件 Send；未开两步登录和数据泄露的报告；邮件验证码、安全密钥、YubiKey 和 Duo；记住设备；提示保存或更新登录；网页加载时填写；桌面和手机应用；离线使用密码库；邮件邀请和通知。
+
+## 怎样核对 {#how-to-check}
+
+每个部分的代码都在仓库里，测试就在旁边：
+
+| 部分 | 代码 | 先读这些测试 |
+| --- | --- | --- |
+| 监控项及其判定 | `internal/monitor`、`internal/monitors`、`internal/probe` | `TestQuorumOfLocations`、`TestDownAfterRetriesUpOnFirstSuccess`、`TestUpsideDownPauseMaintenance` |
+| 通知渠道 | `internal/channels` | `TestChannelsDeliverAndRetry` |
+| 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges` |
+| 跳板机 | `internal/sshgate`、`internal/store`（访问规则和命令规则） | `TestAccessRules`、`TestCommandRules`、`TestTerminateAndWatch`、`TestJobs` |
+| 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestReports` |
+| 时间线 | `internal/bridge` | `TestTimeline` |
+| 控制台 | `frontend/src/areas`：monitoring、access、vault 和 platform | 自身没有单元测试；`internal/web` 测试提供它的部分 |
+
+`go test ./...` 会全部运行。如果发现哪一行写错了，请[提交 issue](https://github.com/openlinkos/beacon/issues)。
