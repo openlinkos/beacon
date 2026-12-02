@@ -24,7 +24,7 @@ Each role may do what the one above it may, and more:
 
 The console, the command line and the API speak of roles. The scopes stay underneath, as the [REST API](../reference/api.md#scopes) lists them.
 
-Machines marked critical are the exception to "everything". An owner reaches every machine and sees every session. Anyone else reaches, and sees the sessions of, every machine that is not critical, and only the critical machines an owner named on their account with `beacon user machines NAME ca-1,ca-2` (`none` takes them away). [Machine access](../reference/permissions.md#machine-access) has the rules. A role is read again on every request, so a change takes effect at once, for the person and for their agents. Beacon always keeps at least one enabled owner, and refuses the change that would leave it without one.
+Machines marked critical are the exception to "everything". An owner reaches every machine and sees every session. Anyone else reaches, and sees the sessions of, the machines their access rules give them, and only the critical machines an owner named on their account with `beacon user machines NAME ca-1,ca-2` (`none` takes them away). The rule `everyone-machines` gives every person every machine that is not critical, as their role did before access rules; an owner narrows it on the console's **Access rules** page or with `beacon access` ([Accounts, groups and access rules](machines.md#access-rules)). [Machine access](../reference/permissions.md#machine-access) has the rules. A role is read again on every request, so a change takes effect at once, for the person and for their agents. Beacon always keeps at least one enabled owner, and refuses the change that would leave it without one.
 
 ## The first owner {#the-first-owner}
 
@@ -73,7 +73,7 @@ The display name is only how the console shows the person.
 
 A password has at least 10 characters, is not the username, and is not one of the commonest passwords. There are no other rules. Beacon keeps only its argon2id hash, compared in constant time.
 
-- **To change your own**, open **Your account** in the menu at the foot of the console's sidebar. Give the current password with the new one.
+- **To change your own**, open **My account** at the foot of the console's sidebar. Give the current password with the new one.
 - **A forgotten password** is reset by an owner, with **Password reset link** on the **People** page, or on the centre with `beacon user reset bob`. That prints a link that is shown once, works once and lasts 30 minutes. With it the person chooses a new password.
 
 A new password, chosen either way, ends:
@@ -140,34 +140,34 @@ An agent is a program that acts for one person, its owner. It may be Claude Code
 
 - a **name**: 2 to 40 lower-case letters, digits, dots, dashes and underscores, unique in Beacon. The audit log names it `owner / name`.
 - a **preset** (below);
-- the **machines** it may reach through the SSH channel: all of them that are not critical (machines added later included), or the ones it names, and never more than its owner reaches. With neither it reaches none. A critical machine is reached only when named;
+- the **machines** it may reach through the SSH channel: all of them that are not critical (machines added later included), or the ones it names, and never more than its owner reaches. With neither it reaches none, unless an access rule names the agent. A critical machine is reached only when named;
 - its **SSH keys**;
 - its **credentials**: tokens (`lbt_…`) for headless agents and CI, OAuth sign-ins for interactive clients.
 
-The console calls an agent's preset its **Permissions**, named so that they are not read as a person's role:
+The console shows an agent's **Preset** by these names:
 
-| Preset | Permissions | Asks for |
+| Preset | In the console | Asks for |
 | --- | --- | --- |
-| `readonly` | Read-only access | A viewer's scopes |
-| `oncall` | On-call access | An on-call person's scopes: also working alerts and reaching machines |
-| `operator` | Operator access | An operator's scopes |
+| `readonly` | Read only | A viewer's scopes |
+| `oncall` | On call | An on-call person's scopes: also working alerts and reaching machines |
+| `operator` | Operator | An operator's scopes |
 
 An agent may do what its preset asks for **and** its owner's role allows, worked out again on every request. Demoting or disabling the person limits or stops their agents at once, on the tokens they already hold.
 
 - No preset gives `config:write` or `accounts:write`.
 - A preset above the owner's role is refused when the agent is made or changed.
 - A caller never gives an agent a scope or a machine it does not hold itself. Only a person gives access to all machines, and only an owner names a critical machine; an owner's critical machines for an agent end after 30 days unless another end is given.
-- A **custom** agent (**Custom access**) lists scopes of its own instead, still within the owner's role and within what the caller may do. An owner who is a person sets them in the console; a person or a legacy token with `accounts:write` sets them through the API and MCP; the command line does too (`beacon agent add … -scopes status:read,config:write`). An agent never sets them, even one that holds `accounts:write`. The list is people's scopes only, and never empty. What the agent may do stays the intersection with its owner's role, read again on every request.
+- A **custom** agent (**Custom** in the console) lists scopes of its own instead, still within the owner's role and within what the caller may do. A person or a legacy token with `accounts:write` sets them through the API (`scopes` on `POST /api/v1/agents` or `PATCH /api/v1/agents/{name}`); the command line does too (`beacon agent add … -scopes status:read,config:write`). The console shows them, and can move the agent to another preset, but does not edit them. An agent never sets them, even one that holds `accounts:write`. The list is people's scopes only, and never empty. What the agent may do stays the intersection with its owner's role, read again on every request.
 
-The console's **Agents** page lists your agents; an owner sees everyone's. **Create agent** asks first how it connects:
+The console's **Agents** page lists your agents; an owner sees everyone's. **New agent** asks first **How it connects**:
 
-- **Claude Code, Codex and similar** sign in through the browser, so the agent gets no token. Its page then shows the commands that add Beacon to the client; on the consent page, enter the agent's name and the client signs in as this agent.
+- **An MCP client that signs in through the browser (Claude Code, Codex)** gets no token. Add Beacon to the client from the **MCP** page; on the consent page, enter the agent's name and the client signs in as this agent.
 - **A script or CI job** needs a token. The agent is made with one, for 30, 90 or 365 days, shown once.
 
 Each agent's page, opened by its name:
 
-- shows its permissions, what they let it do, and the scopes behind them;
-- changes its permissions and machines, and, for an owner who is a person, its custom scopes; the critical machines it names stay as they are (`beacon agent machines` changes them);
+- shows its preset and what it may do now;
+- changes its preset and machines; the critical machines it names stay as they are (`beacon agent machines` changes them);
 - lists its OAuth sign-ins, tokens and keys, and revokes or removes any of them;
 - deletes the agent with all its credentials.
 
@@ -191,7 +191,7 @@ The agent's page lists each sign-in under **OAuth sign-ins**: the client, what i
 
 ## Headless agents and CI {#headless-agents-and-ci}
 
-A program that runs alone gets a token, made on the console's **Agents** page (**Create agent**, then **A script or CI job**) or with `beacon agent add`. It renews the token by itself. `beacon-oncall` is the reference harness for the agent a hook wakes. See [Headless agents and CI](../integrations/headless.md).
+A program that runs alone gets a token, made on the console's **Agents** page (**New agent**, then **A script or CI job**) or with `beacon agent add`. It renews the token by itself. `beacon-oncall` is the reference harness for the agent a hook wakes. See [Headless agents and CI](../integrations/headless.md).
 
 ## SSH keys {#ssh-keys}
 
@@ -207,7 +207,7 @@ Register a separate key for each agent and each person. Beacon refuses a key fin
 Who a key belongs to:
 
 - **A key the agent registers itself** belongs to the credential it came with (`via`: `token:NAME` or `grant:ID`). It signs in only while that credential works. It goes when the credential is revoked or the agent is deleted.
-- **A key the owner adds** stays with the agent. The owner adds it with **Add an SSH key** on the agent's page, or `-ssh-key` on `beacon agent add`.
+- **A key the owner adds** stays with the agent. The owner adds it with **Add SSH key** on the agent's page, or `-ssh-key` on `beacon agent add`.
 
 An agent holds at most 20 keys, and a key reaches only the machines its holder may reach. The chat hears of every key added or removed.
 
@@ -246,12 +246,13 @@ On a Beacon that ran before accounts, every token keeps working as it did, with 
 
 ### Claiming a token {#claiming-a-token}
 
-The console's **Tokens** page has two lists:
+The console's **Tokens** page lists every token by **Kind**:
 
-- **Service tokens**: those of alert senders, metrics readers and change senders. The console does not make them; `beacon token create` on the centre does, and `beacon token revoke NAME` revokes one. The page shows both commands, copied with one click.
-- **Tokens without an agent**: those that carry only people's scopes and belong to no agent. No role limits them, so the page says to convert each to an agent of a person.
+- **Machine**: those of probes, hosts, heartbeat senders, the rule engine, alert senders, metrics readers and change senders. The console does not make them; `beacon enroll` and `beacon token create` on the centre do, and `beacon token revoke NAME` revokes one. The page says so.
+- **Standalone**: tokens of their own that belong to no agent. A legacy one carries only people's scopes and no role limits it, so the page offers to make it an agent of a person.
+- **Agent**: the tokens of agents, which do what their agent may.
 
-An owner converts such a token, with **Convert to agent** on that page, or on the centre:
+An owner converts a legacy token with **Make it an agent** in its row's menu, or on the centre:
 
 ```bash
 docker exec beacon beacon token claim claude-code -owner alice
@@ -268,7 +269,7 @@ The preset is the one with exactly the token's scopes, or custom when none match
 - `-preset` chooses a narrower preset. One that asks for a scope the token does not hold is refused.
 - `-agent` names an existing agent of the same person to add the token to. It is refused when that agent may do more than the token may now.
 
-Machines' tokens are never legacy and never claimed: those of probes, hosts, heartbeats, the rule engine, change senders and metrics readers. The reporting tokens of probes, hosts and heartbeats are on the pages of their probe locations and monitors, not on **Tokens**.
+Machines' tokens are never legacy and never claimed: those of probes, hosts, heartbeats, the rule engine, change senders and metrics readers. An owner sees them on **Tokens** as **Machine**.
 
 ## The command line {#the-command-line}
 

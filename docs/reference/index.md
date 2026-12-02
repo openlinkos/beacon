@@ -2,7 +2,7 @@
 
 Everything Beacon takes and answers, listed for looking up. [Using Beacon](../guide/using-beacon.md) says how to use it.
 
-The site's build checks these pages against the code. Every REST operation, gateway route, error code, scope, MCP tool, command, flag and `config.yaml` key appears in them, or the build fails.
+The site's build checks these pages against the code. Every REST operation, gateway route, error code, scope, MCP tool, command, flag and settings key appears in them, or the build fails.
 
 ## For agents and scripts {#for-agents-and-scripts}
 
@@ -13,8 +13,8 @@ The site's build checks these pages against the code. Every REST operation, gate
 ## For operators {#for-operators}
 
 1. [Command line](cli.md): every command and flag of `beacon`, `beacon-probe` and `beacon-oncall`.
-2. [config.yaml](config.md): every key of the service's own configuration.
-3. [The catalogue](catalogue.md): the catalogue, target and module files, field by field, and the checks every change passes.
+2. [System settings](config.md): every setting and secret Beacon keeps in its database, and where each is set.
+3. [The catalogue](catalogue.md): the catalogue and monitor files, field by field, and the checks every change passes.
 
 ## How Beacon decides {#how-beacon-decides}
 

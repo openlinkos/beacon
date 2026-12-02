@@ -197,7 +197,7 @@ The reference harness on the agent's machine ([Agents woken by a webhook](../int
 | Flag | Default | What it does |
 | --- | --- | --- |
 | `-listen` | `:17007` | The address to take Beacon's webhook on |
-| `-secret-file` | required | The file with the hook's secret, the same as Beacon's `secret_file` |
+| `-secret-file` | required | The file with the hook's signing secret, the same value as the hook's `agent_secrets.<name>.secret` in Beacon's settings |
 | `-run` | required | The program for firing events |
 | `-run-resolved` | none | The program for resolved events; without it they are acknowledged and nothing runs |
 | `-report-url` | none | Fixed HTTPS base URL for programme execution reports. Set both report flags |

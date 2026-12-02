@@ -56,13 +56,13 @@ A command such as `beacon token list` fails with `cannot reach the running servi
 
 **Why.** Settings live in Beacon's database and take effect when they are saved ([Configuration](configuration.md)). The `BEACON_*` variables in `compose.yaml` only seed an empty database, so editing them later changes nothing. A save that does not pass is refused whole: `settings.invalid` (422) says which field, and `settings.conflict` (409) that someone saved a newer version first.
 
-**What to do.** Change it in the console's **Settings**, or with `PATCH /api/v1/settings/{section}` or `PUT /api/v1/settings` from the version you read. After rotating the rule engine's token, run `sudo ./install.sh` so that `vmalert` reads the new one.
+**What to do.** Change it in the section of the console's **Settings** that holds it (General, Security, SSH channel, Storage or Alerting), or with `PATCH /api/v1/settings/{section}` or `PUT /api/v1/settings` from the version you read ([Configuration](configuration.md) says which section holds what). After rotating the rule engine's token, run `sudo ./install.sh` so that `vmalert` reads the new one.
 
 ## Probes
 
 ### A probe location shows no data
 
-The location has no `probe_success` series in vmui, or the console's overview counts it as expected but not reporting. Or `ProbeLocationDown` fired: a location that has sent nothing for 10 minutes.
+The location has no `probe_success` series in vmui, or a monitor's page in the console shows fewer locations reporting than expected (`1 of 2 locations reporting`). Or `ProbeLocationDown` fired: a location that has sent nothing for 10 minutes.
 
 On the probe machine, `journalctl -u beacon-probe -n 50` says why:
 
@@ -118,7 +118,7 @@ You expected an alert, and `GET /api/v1/alerts` (or `list_alerts`) has none. Fol
 
 The alert is in `list_alerts`, but no card, no message and no phone call came.
 
-- **Nowhere to tell.** Without [notification channels](../guide/monitoring.md#channels), the Feishu app or phone escalation, alerts are recorded and shown, and nothing else. Add a channel and press **Test**, or [set up the Feishu app](../integrations/feishu.md) in **Settings**. An alert goes to its monitor's channels, or to the default channels when the monitor names none.
+- **Nowhere to tell.** Without [notification channels](../guide/monitoring.md#channels), the Feishu app or phone escalation, alerts are recorded and shown, and nothing else. Add a channel under **Notification channels** and press **Test**, or [set up the Feishu app](../integrations/feishu.md) in **Settings › Alerting**. An alert goes to its monitor's channels, or to the default channels when the monitor names none.
 - **A notification channel failed.** Its page shows the notices still `pending` and the `last_error` (such as `webhook: HTTP 401`), and the log says `a notification channel did not take a notice; trying again`. Beacon tries again with growing pauses for a day.
 - **The Feishu app failed.** The log says `feishu card failed; falling back`. `alerting` in `GET /api/v1/monitors` lists `the Feishu long connection is down`, `a Feishu API call failed in the last 10 minutes` or `the Feishu API budget for this month is used up`.
 - **It went to the custom bot.** `info` alerts go to the group's custom bot, as plain messages, not cards. So do warnings, once the app has used 70% of `feishu.monthly_budget`.
@@ -126,9 +126,9 @@ The alert is in `list_alerts`, but no card, no message and no phone call came.
 
 ### The agent is not woken
 
-An alert fired, and the hook's agent did nothing. Look at the alert's calls first: `agents` in `get_alert` gives each call's status, HTTP status, attempts and error. The console's **Hooks** page lists every call.
+An alert fired, and the hook's agent did nothing. Look at the alert's calls first: `agents` in `get_alert` gives each call's status, HTTP status, attempts and error. In the console, the alert's timeline shows each call as **Agent woken**.
 
-- **No call at all.** A hook is called only for the severities it lists (`[critical]` by default). With `service`, it is called only when the regular expression matches the whole `service` label. It is called when a new alert group is first notified, so a group that was already firing when you added the hook does not wake it. Hooks are settings (`agents`): a change takes effect when it is saved.
+- **No call at all.** A hook is called only for the severities it lists (`[critical]` by default). With `service`, it is called only when the regular expression matches the whole `service` label. It is called when a new alert group is first notified, so a group that was already firing when you added the hook does not wake it. Hooks are settings (`agents` in `GET /api/v1/settings`), with no page in the console: a change takes effect when it is saved.
 - **401 from `beacon-oncall`.** Its log says `refused`, with a `reason`:
   - `bad signature`: the harness's `-secret-file` and the hook's secret (`agent_secrets` in the settings) differ;
   - `no signature`;
@@ -144,7 +144,7 @@ The agent's ssh fails, or a tool such as `run_command` returns an error. The cha
 
 | The agent sees | Why | What to do |
 | --- | --- | --- |
-| `Permission denied (publickey)` | The key ssh offers belongs to no agent or token that may use the channel now: it was never registered, the agent has no credential that works, its preset gives no `machines:ssh`, or its owner is disabled | Have the agent register it with `POST /api/v1/ssh-keys`, or add it on the agent's page (**Add an SSH key**); check the agent's page for a working credential and its preset |
+| `Permission denied (publickey)` | The key ssh offers belongs to no agent or token that may use the channel now: it was never registered, the agent has no credential that works, its preset gives no `machines:ssh`, or its owner is disabled | Have the agent register it with `POST /api/v1/ssh-keys`, or add it on the agent's page (**Add SSH key**); check the agent's page for a working credential and its preset |
 | `beacon: you may not reach the machine: the agent lacks the machines:ssh scope` (`machine.forbidden`) | The agent's preset, or its owner's role, gives no `machines:ssh` | Give the agent the On call or Operator preset on its page, within its owner's role; for a token of its own, create one with that scope |
 | `beacon: no such machine called "edge-3"; machines you reach: edge-1, edge-2` (`machine.not_found`) | The user name is not a machine's name | `beacon machine list`; the user name in ssh is the machine's name |
 | `beacon: you may not reach the machine edge-2; machines you reach: edge-1` (`machine.forbidden`) | No access rule gives the agent (or its owner, for an agent) the machine, or the OAuth sign-in it uses is limited to other machines | Add an access rule that names it, its group or a label it has (**Access rules** on the console, or `beacon access add`); for an OAuth sign-in, sign in again from the client and tick it. A critical machine is reached only by a rule that names it, and only an owner or `beacon` on the host writes one. The machine's **Who can reach it** shows the rules that do |
@@ -155,7 +155,7 @@ The agent's ssh fails, or a tool such as `run_command` returns an error. The cha
 | `… its host keys could not be learned: another machine has this address or host key: machine edge-1 has …` (`machine.unreachable`) | The connector of a machine behind NAT forwards the SSH server of a machine Beacon already has, or a server with one of its host keys | Check what the connector forwards. A machine cloned from another's image needs host keys of its own (`rm /etc/ssh/ssh_host_*; ssh-keygen -A`, then reload sshd) |
 | `… its host keys could not be learned: the machine offers no Ed25519 host key through its connector …` (`machine.unreachable`) | A machine behind NAT has no Ed25519 host key, and Beacon pins no other kind it learns through a connector | Give its host key, the content of the machine's `/etc/ssh/ssh_host_ecdsa_key.pub`: `beacon machine add NAME connector -replace -host-key "ecdsa-sha2-nistp256 AAAA…"` on the host, or a person adding it again in the console |
 | `beacon: the machine's connector is not connected; …` (`machine.disconnected`) | A machine behind NAT is not connected to the channel | On the machine, `systemctl status beacon-connector`; `beacon machine list` shows `disconnected` |
-| `beacon: the SSH channel is not configured` (`ssh.disabled`) | `ssh.ca_key_file` is not set | [Turn it on](../guide/machines.md#turn-it-on) |
+| `beacon: the SSH channel is not configured` (`ssh.disabled`) | `beacon serve` was started with `-ssh-listen off` (or `BEACON_SSH_LISTEN=off`), so the channel is closed. Its keys need no setting: Beacon makes them in its database | Start it with `-ssh-listen` set to an address, `:17002` in the reference deployment ([Turn it on](../guide/machines.md#turn-it-on)) |
 | `beacon: machine settings changed; reload the current version and try again` (`machine.changed`) | The machine was enrolled again, or its account or keys changed, since the connection opened | Connect again; with a multiplexed connection (`ControlMaster`), close the master first (`ssh -O exit`) |
 | `beacon: the session reached its recording limit and Beacon closed it (16 MiB)` (`ssh.recording_limit`) | The session's input and output reached the recording's 16 MiB limit, counted as the bytes that passed | Copy larger files with `scp` or `sftp`, whose SFTP sessions the limit does not cover; keep long output short with `head`, `tail` or `grep` |
 | `beacon: the session's recording could not be written, and Beacon closed it` (`ssh.evidence_unavailable`) | Writing the recording failed while the session ran: the disk is full, or the recordings directory cannot be written | Free space under `data_dir/recordings/` or fix its permissions; Beacon's log names the session and the error |
@@ -195,18 +195,18 @@ The sign-in page at `/workspace/sign-in` says why:
 
 - `Wrong username or password.`: one of the two is wrong; the answer is the same for both. A lost password takes a reset link from an owner (**People**, or `beacon user reset NAME`).
 - `This account is disabled; an owner can enable it.`: an owner enables it on **People**, or with `beacon user enable NAME`.
-- `Too many failed sign-ins; try again in N minutes.`: 10 wrong passwords for this username within 10 minutes, from anywhere, and 3 of them from your address. Another address that has not got the username wrong can still sign in, so the person can sign in from their own. N is how many minutes of that window are left, rounded up, and at least one (`a minute` when only one is left).
-- `Too many failed sign-ins from here; try again in N minutes.`: 20 failures from your address within 10 minutes. N is named the same way. The same sentence is on the account forms (setup, invitation, reset).
-- `The form has expired; try again.`, again and again: the browser did not keep the sign-in form's cookie. The console's cookies are `Secure`, so it must be opened over HTTPS (or on `localhost`); over plain HTTP the form never works. Open it through the TLS proxy at `public_url`.
-- With a token instead: `The token is unknown or has expired.` (the token is mistyped, expired or revoked), or `Token NAME lacks status:read, which the console needs to show anything.` (make a token with `status:read`).
+- `Too many failed sign-ins; try again in a few minutes.`: 10 wrong passwords for this username within 10 minutes, from anywhere, and 3 of them from your address; or 20 failures from your address within 10 minutes. Another address that has not got the username wrong can still sign in, so the person can sign in from their own. The answer's `Retry-After` says how long is left. The account forms (setup, invitation, reset) say the same.
+- **The sign-in seems to work, and the sign-in page comes back**: the browser did not keep the session's cookie. The console's cookies are `Secure`, so it must be opened over HTTPS (or on `localhost`); over plain HTTP signing in never holds. Open it through the TLS proxy at `public_url`.
 
-**Nobody has an account yet?** The sign-in page then offers only a token, and says so. The setup link is in Beacon's log, and `beacon setup` prints a new one ([The first owner](../guide/people.md#the-first-owner)).
+People sign in with their accounts only; a token does not open the console.
+
+**Nobody has an account yet?** The setup link is in Beacon's log (`Beacon has no accounts yet: open this one-time link …`), and `beacon setup` prints a new one ([The first owner](../guide/people.md#the-first-owner)).
 
 **A link from setup, an invitation or a reset fails:**
 
 - `This link has expired. Run beacon setup to make a new one.`: a setup link has run out of its 30 minutes. Run `beacon setup` again. There is no owner to ask yet.
 - `This link has expired; ask an owner for a new one.`: an invitation or a reset link has run out of its time (24 hours, or 30 minutes for a reset). An owner makes another.
-- `This link does not work: it was used already, or it is wrong.`: the link was spent or mistyped.
+- `This link does not work: it was used already, or it is wrong. Ask an owner for a new one.`: the link was spent or mistyped.
 
 An expired link is kept for 7 days after it expires. It is dropped only when a newer link is made once those 7 days have passed. Until then the old page still says it expired; once it is dropped, the page reads as used or wrong. [The console](../guide/console.md#signing-in) has the details.
 

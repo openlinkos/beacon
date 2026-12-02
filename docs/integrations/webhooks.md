@@ -1,14 +1,29 @@
 # Agents woken by a webhook
 
-A hook of `kind: webhook` is a signed POST to an address of yours. Something at the other end runs the agent. List the hook in Beacon's configuration:
+A hook of `kind: webhook` is a signed POST to an address of yours. Something at the other end runs the agent. Hooks are settings: the `agents` list in the alerting section, with each hook's secret encrypted in `agent_secrets` ([System settings](../reference/config.md#agent-hooks)). The console has no page for them. An owner adds one through the REST API, here with a short-lived credential that has `accounts:write` and `config:write`:
 
-```yaml
-agents:
-  - name: claude-oncall
-    kind: webhook
-    url: https://agents.example.com/hooks/beacon
-    secret_file: /etc/beacon/secrets/agent-hook-secret   # at least 24 random characters
+```sh
+(
+  set -eu
+  admin=$(docker exec beacon beacon token create hook-settings -scopes accounts:write,config:write -expires 1h)
+  current=$(curl -fsS -H "Authorization: Bearer $admin" https://status.example.com/api/v1/settings)
+  jq -nc --argjson cur "$current" --arg secret "$(cat agent-hook-secret)" '
+    {if_version: $cur.version,
+     settings: ($cur.settings | .agents += [{name: "claude-oncall", kind: "webhook",
+       url: "https://agents.example.com/hooks/beacon"}]),
+     secrets: {agent_secrets: {"claude-oncall": {secret: $secret}}}}' |
+    curl -fsS -X PUT -H "Authorization: Bearer $admin" -H 'Content-Type: application/json' --data @- \
+      https://status.example.com/api/v1/settings >/dev/null
+  docker exec beacon beacon token revoke hook-settings
+)
 ```
+
+- `PUT /api/v1/settings` takes the whole settings, so the example reads them, adds the hook and writes them back with their `if_version`. A change made meanwhile is refused (`409 settings.conflict`).
+- The secret is at least 24 random characters, such as `openssl rand -hex 32 > agent-hook-secret`. It is write-only: `GET /api/v1/settings` says only whether it is set. For a receiver that checks a secret of its own, `headers` takes `Name: value` lines, beside `secret` or instead of it.
+- A hook needs `public_url` (**Settings › General**, **Public address**): the call tells the agent where the evidence is.
+- A secret goes with its hook. Remove the hook from `agents` and its secret is removed too.
+
+Beacon checks the change and applies it at once, without a restart. A change it refuses (`422 settings.invalid`) says what is wrong and changes nothing.
 
 [Put an agent on call](../guide/on-call.md#wake-an-agent) says when the hook is called, what the fields mean, the retries, and where each call's outcome shows. For the other end, `beacon-oncall` takes the webhook, checks the signature and starts the agent ([Headless agents and CI](headless.md#beacon-oncall-the-reference-harness)).
 

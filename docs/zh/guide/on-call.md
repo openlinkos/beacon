@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-9c0c4d1a
+sourceHash: sha256-2a7d783e
 ---
 
 # 让 Agent 值班
@@ -30,19 +30,21 @@ Beacon 不调用任何模型，也不要求任何人审批。Agent 做什么由�
 
 ## 叫醒 Agent {#wake-an-agent}
 
-1. **把钩子加进设置。** 钩子放在 Beacon 设置的 `alerting` 分区里，签名密钥加密保存在旁边（[系统设置](../reference/config.md#agent-hooks)）。保留部署的 `public_url`，让钩子能找到告警证据。以所有者身份用 REST API：
+1. **把钩子加进设置。** 钩子是 Beacon 设置里的 `agents` 列表，签名密钥加密保存在旁边（[系统设置](../reference/config.md#agent-hooks)）。控制台没有钩子的表单。保留部署的 `public_url`（**设置 › 常规**里的**公开地址**），让钩子能找到告警证据。钩子要和它的密钥一起保存，所以先读出全部设置，加上钩子，再用 `PUT /api/v1/settings` 整份写回，以所有者身份：
 
    ```bash
-   curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
-     -H "Authorization: Bearer $BEACON_TOKEN" -H 'Content-Type: application/json' -d '{
-       "if_version": 12,
-       "settings": {"agents": [{"name": "claude-oncall", "kind": "webhook",
-         "url": "https://agents.example.com/hooks/beacon", "service": "^drill$", "resolved": true}]},
-       "secrets": {"agent_secrets": {"claude-oncall": {"secret": "at-least-24-random-characters"}}}
-     }'
+   curl -fsS -H "Authorization: Bearer $BEACON_TOKEN" https://status.example.com/api/v1/settings |
+   jq --arg secret "$HOOK_SECRET" '{
+     if_version: .version,
+     settings: (.settings | .agents = ((.agents // []) + [{name: "claude-oncall", kind: "webhook",
+       url: "https://agents.example.com/hooks/beacon", service: "^drill$", resolved: true}])),
+     secrets: {agent_secrets: {"claude-oncall": {secret: $secret}}}
+   }' |
+   curl -fsS -X PUT -H "Authorization: Bearer $BEACON_TOKEN" -H 'Content-Type: application/json' \
+     --data-binary @- https://status.example.com/api/v1/settings
    ```
 
-   `if_version` 是 `GET /api/v1/settings/alerting` 返回的版本。`severities` 说明哪些级别的告警组会叫醒它（默认 `[critical]`），可选的 `service` 正则可以再收窄。`kind: github` 的钩子改为触发一个 workflow，配置块和各字段的含义见 [GitHub Actions](../integrations/github-actions.md)。
+   `HOOK_SECRET` 至少 24 个随机字符，与接收端校验的是同一份密钥。有人在此期间改了设置时，`if_version` 让这次保存失败，返回 `409 settings.conflict`：重新读取后再做一次。以后改钩子的其他字段，可以用 `PATCH /api/v1/settings/alerting`，密钥保持不变。`severities` 说明哪些级别的告警组会叫醒它（默认 `[critical]`），可选的 `service` 正则可以再收窄。`kind: github` 的钩子改为触发一个 workflow，配置块和各字段的含义见 [GitHub Actions](../integrations/github-actions.md)。
 
 2. **不用重启。** Beacon 校验改动后立即生效。以下情况会拒绝，什么也不改（`422 settings.invalid`）：
 
@@ -52,7 +54,7 @@ Beacon 不调用任何模型，也不要求任何人审批。Agent 做什么由�
 
 3. **把另一头立起来。** webhook 需要有程序来运行 Agent。`beacon-oncall` 是参考 harness：它校验签名，然后启动你指定的程序，载荷从标准输入传入（[无头 Agent 与 CI](../integrations/headless.md)）。请求头和载荷见[被 webhook 唤醒的 Agent](../integrations/webhooks.md)。
 
-4. **先检查渠道，再演练。** 如果 harness 在 Linux 中心上运行，按[中心上的私有接收端](#a-private-receiver-on-the-centre)设置，再[检查通知和唤醒渠道](#check-the-routes-before-the-drill)。在中心上用 `beacon drill` 开始演练，然后在控制台打开该告警，在时间线查找钩子的受理记录：
+4. **先检查渠道，再演练。** 如果 harness 在 Linux 中心上运行，按[中心上的私有接收端](#a-private-receiver-on-the-centre)设置，再[检查通知和唤醒渠道](#check-the-routes-before-the-drill)。在中心上用 `beacon drill fail 15m` 开始演练，然后在控制台打开该告警，在时间线查找钩子的受理记录：
 
    ```
    告警已于 10:02 送达钩子 claude-oncall
@@ -77,7 +79,7 @@ test -n "$beacon_bridge" && {
 } && printf 'http://%s:17007/beacon\n' "$beacon_gateway"
 ```
 
-将上面打印出的 URL 填入钩子的 `url`。首次测试时设置 `service: '^drill$'`，运行 `sudo ./install.sh` 应用中心配置。harness 监听在此地址期间，请保留防火墙规则。
+将上面打印出的 URL 填入钩子的 `url`，首次测试时设置 `service: '^drill$'`。设置一保存，钩子就生效。harness 监听在此地址期间，请保留防火墙规则。
 
 [装好 harness、包装脚本和 Agent 账户](../integrations/headless.md#as-a-service)后，首次前台演练时让 systemd 服务保持停止。在另一个终端，将 `beacon_gateway` 设为前面找到的地址，再运行以下命令。示例使用 Claude Code 包装脚本，两端使用同一份签名密钥。
 
@@ -115,11 +117,11 @@ docker compose exec -T caddy wget -q -O - "http://$beacon_gateway:17007/healthz"
 
 ## 接手告警 {#take-over-an-alert}
 
-告警页的处置区显示钩子和通知的提交结果。即使 Agent 无法启动，或还没有留下可供查看的操作记录，钩子也可能已经接收告警。在值班人认领之前，人工升级通知按配置继续。只有人才能停下它：用自己的账号登录控制台的人、在卡片或手机上操作的值班人，或者主机上的命令行。用 Agent 的凭据做的认领、静默和维护窗口不会停下升级通知；用独立令牌做的也一样，不论经由 REST、MCP 还是控制台。由人设置的静默仍会暂停通知。Agent 或令牌设置的静默会被记录，并像 Agent 的静默一样显示在卡片和告警页上，但它不屏蔽任何告警，也不取消 Pushover 紧急通知。人可以再静默这条告警，或者结束这条静默。
+告警页的**时间线**显示钩子和通知的提交结果。即使 Agent 无法启动，或还没有留下可供查看的操作记录，钩子也可能已经接收告警。在值班人认领之前，人工升级通知按配置继续。只有人才能停下它：用自己的账号登录控制台的人、在卡片或手机上操作的值班人，或者主机上的命令行。用 Agent 的凭据做的认领、静默和维护窗口不会停下升级通知；用独立令牌做的也一样，不论经由 REST、MCP 还是控制台。由人设置的静默仍会暂停通知。Agent 或令牌设置的静默会被记录，并像 Agent 的静默一样显示在卡片和告警页上，但它不屏蔽任何告警，也不取消 Pushover 紧急通知。人可以再静默这条告警，或者结束这条静默。
 
-等待取消期间，先前发出的 Pushover 紧急通知仍可能重复响铃。处置区会显示 Pushover 已确认取消，或重复通知期限已过。Beacon 按原紧急通知的[回执](https://pushover.net/api/receipts)请求取消。后续故障发出的通知有自己的回执。旧回执对应的渠道无法核实，处置区会显示取消未确认。
+等待取消期间，先前发出的 Pushover 紧急通知仍可能重复响铃。`get_alert`（`GET /api/v1/alerts/{id}`）里告警的 `pushover_cancellation` 说明取消是等待中（`pending`）、Pushover 已确认（`confirmed`）、已过重试期限（`expired`），还是未确认（`unconfirmed`）。Beacon 按原紧急通知的[回执](https://pushover.net/api/receipts)请求取消。后续故障发出的通知有自己的回执。旧回执对应的渠道无法核实时，显示为未确认。
 
-值班人可以打开告警页，点击**认领**。上一班值班人或 Agent 已认领时，点击**接手**。用简短备注交代下一步。时间线最多保留最近 20 次历史认领及其备注，审计日志记录每次认领。通过复测结果和告警状态确认恢复。
+值班人可以打开告警页，点击**认领**，再用**添加备注**简短交代下一步。没有人认领时，控制台才提供**认领**；飞书卡片上的**认领**和**认领并备注**一直保留到有人认领。从上一班接手的人，在备注里写明。时间线最多保留最近 20 次历史认领及其备注，审计日志记录每次认领。通过复测结果和告警状态确认恢复。
 
 正式启用通知渠道前，用演练[验证手机实际送达和两位值班人的交接](drills.md#verify-phone-delivery-and-handover)。
 
@@ -166,7 +168,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: applicatio
   -d '{"alert_id": "0cdfbada62dd", "wait": 45}' https://status.example.com/api/v1/probe-now
 ```
 
-每个目标在各检测点分别有结果，失败的排在前面，还有一行 `summary`，比如 `7 OK, 2 failing (dns)`。`missing` 列出至少缺失一项结果的检测点。告警页的**立即复测**会运行同样的检查。按告警 ID 发起的复测会进入该告警的时间线和审计日志。Beacon 按告警条目已有的实例、检测模块、服务和故障域选择目标。如有一项已知范围在当前配置下没有可复测的目标，会提示无法复测整个故障。检测点推送的样本和日常检测相同，规则引擎判断满足恢复条件后，告警才恢复。
+每个目标在各检测点分别有结果，失败的排在前面，还有一行 `summary`，比如 `7 OK, 2 failing (dns)`。`missing` 列出至少缺失一项结果的检测点。告警页的**重新检测**会运行同样的检查。按告警 ID 发起的复测会进入该告警的时间线和审计日志。Beacon 按告警条目已有的实例、检测模块、服务和故障域选择目标。如有一项已知范围在当前配置下没有可复测的目标，会提示无法复测整个故障。检测点推送的样本和日常检测相同，规则引擎判断满足恢复条件后，告警才恢复。
 
 限制：
 

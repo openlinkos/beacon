@@ -4,7 +4,7 @@ A hook is how Beacon wakes an agent. This page is what goes over the wire, for w
 
 When a new alert group the hook matches is first notified, Beacon calls the hook with the group's id and where to fetch the evidence. If the hook asks for that, Beacon calls again when the group resolves. Beacon calls no model and decides nothing for the agent. It records what the agent then does.
 
-Hooks are configured under `agents:` in [config.yaml](config.md#agent-hooks). There are two kinds:
+Hooks are the `agents` list of the system settings, with their secrets in `agent_secrets` ([Agent hooks](config.md#agent-hooks) says how to add one; the console has no form for them). There are two kinds:
 
 - **A `webhook` hook** gets a signed JSON payload, `POST`ed to its URL. This page describes it.
 - **A `github` hook** dispatches a workflow instead: a `workflow_dispatch` to the workflow and repository it names, authenticated with its token. The inputs are `alert` (the group's id) and `event` (`firing` or `resolved`), and the workflow needs to declare those two inputs.
@@ -28,8 +28,8 @@ One `POST` per attempt, the body the JSON payload:
 | `User-Agent` | `beacon/<version> (+https://github.com/openlinkos/beacon)` |
 | `X-Beacon-Event` | `firing` or `resolved`, as the payload's `event` |
 | `X-Beacon-Delivery` | The payload's `delivery` id |
-| `X-Beacon-Signature` | `sha256=` and the hex HMAC-SHA256 of the body under the hook's `secret_file`, when it has one |
-| the hook's own | Every header in its `headers_file`, such as `Authorization: Bearer …` or `X-Webhook-Secret: …`, for a receiver that checks a secret of its own |
+| `X-Beacon-Signature` | `sha256=` and the hex HMAC-SHA256 of the body under the hook's signing secret (`agent_secrets.<name>.secret`), when it has one |
+| the hook's own | Every header in its custom headers (`agent_secrets.<name>.headers`), such as `Authorization: Bearer …` or `X-Webhook-Secret: …`, for a receiver that checks a secret of its own |
 
 The headers are not signed. The body decides, and the headers may only agree with it: `delivery` and `event` must match. Beacon does not follow redirects, so the payload and its signature go to the configured address and nowhere else.
 
@@ -78,7 +78,7 @@ One attempt gets 10 seconds. `202` or any other `2xx` counts as delivered.
 
 ## Checking the signature
 
-`X-Beacon-Signature` is `sha256=` followed by the HMAC-SHA256 of the raw body, in hex, under the secret in the hook's `secret_file`. Verify before you parse, in constant time, over the body exactly as received:
+`X-Beacon-Signature` is `sha256=` followed by the HMAC-SHA256 of the raw body, in hex, under the hook's signing secret. Verify before you parse, in constant time, over the body exactly as received:
 
 ```go
 func Genuine(secret, body []byte, signature string) bool {

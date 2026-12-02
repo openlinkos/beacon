@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b8eb9e39
+sourceHash: sha256-e5b14b4d
 ---
 # 在本机试一试
 
@@ -34,16 +34,17 @@ sh up.sh
 
 Windows 上请在 Git Bash 里运行。重复执行是安全的。`up.sh` 会：
 
-- 生成一次性的密钥：规则令牌、SSH 通道的主机和 CA 密钥、演示机器的主机密钥；
+- 生成演示机器的一次性主机密钥；
 - 启动五个容器：Beacon、VictoriaMetrics、vmalert、检测点 `edge-1` 和演示机器；
-- 登记检测点，固定演示机器的主机密钥；
+- 从 Beacon 的数据库导出其他容器需要的东西，它们是 Beacon 首次启动时生成的：规则引擎的令牌和 SSH CA 的公钥；
+- 导入初始检测点和监控，登记检测点，固定演示机器的主机密钥；
 - 打印建立第一个账号的链接。
 
 一两分钟的拉取和启动之后，你会看到：
 
 ```text
 Beacon's try environment is up (…s):
-  http://localhost:17001          the API (/api/v1), MCP (/mcp) and the console (/workspace)
+  http://localhost:17001          the console (/workspace/), REST API (/api/v1) and MCP (/mcp)
   http://localhost:18080          the demo service this environment watches
 
 Make the first account (an owner): open this one-time link within 30 minutes:
@@ -127,7 +128,7 @@ demo-web 宕了。用 Beacon：取证据，通过 SSH 通道在机器上修复�
 docker compose down -v
 ```
 
-容器、卷（Beacon 的数据库、指标、录像）和网络都会删掉。那套一次性密钥留在 `deploy/try/secrets/` 里，想删就删。
+容器、卷（Beacon 的数据库、指标、录像）和网络都会删掉。演示机器的一次性主机密钥和导出的令牌留在 `deploy/try/secrets/` 里，想删就删。
 
 ## 检查一下 {#check}
 

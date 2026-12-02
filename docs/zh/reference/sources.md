@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-8379a2b0
+sourceHash: sha256-0ced9e7e
 ---
 
 # 数据来源
@@ -66,7 +66,7 @@ curl -fsS -H "Authorization: Bearer $TOKEN" --data-binary \
 - **普通的文本格式。** 一行是 `name{label="value",…} value [timestamp]`，指标名写在大括号前面，标签名不加引号。VictoriaMetrics 还认大括号里带引号的指标名，以及代替前面指标名的 `__name__` 标签；网关两种都不放行。超过 64 KiB 的行不算样本。
 - **每个标签只写一次。** 同一个标签写了两次的样本或 remote write 序列不放行，除非这个标签由网关自己设置（`job`；检测点还有 `location`、`region`、`network` 和 `host`，主机还有 `host`，心跳还有 `heartbeat`、`source` 和 `sender`）：网关的值会把它们全部替换掉。
 - **最多 64 个标签。** 指标名之外标签超过 64 个的样本或 remote write 序列不放行。
-- **心跳归它的机器。** 检测点或主机只能为目录里 `machine` 是这个检测点位置或这台主机的心跳写 `beacon_heartbeat_last_success_timestamp_seconds`。
+- **心跳归它的机器。** 检测点或主机只能为 `machine` 是这个检测点位置或这台主机的推送监控写 `beacon_heartbeat_last_success_timestamp_seconds`。
 - **不用规则引擎的名字。** 检测点或主机不能写名字里带冒号的指标（记录规则的系列都是这样，如 `beacon:service_down`、`beacon:heartbeat_last_success`），也不能写 `ALERTS` 或 `ALERTS_FOR_STATE`，vmalert 靠它们恢复告警。主机自己的记录规则的系列，请在发送前改名，或改在中心记录。
 
 检测点或主机发来的、不放行的样本被丢弃，导入的其余部分照常写入，`beacon_gateway_samples_dropped_total` 按机器（`subject`）和原因（`reason`：`syntax`、`name_label`、`labels`、`too_many_labels`、`heartbeat` 或 `reserved`）计数。每种情况第一次出现时写日志。心跳令牌的导入里有这样的行，整个导入被拒绝：别的指标或 `__name__` 标签返回 `heartbeat.metric`，其余返回 `bad_input`。
@@ -76,7 +76,7 @@ curl -fsS -H "Authorization: Bearer $TOKEN" --data-binary \
 vmalert 在 VictoriaMetrics 上计算规则，像发给 Alertmanager 一样把触发的告警发给网关：
 
 ```bash
-vmalert -notifier.url=http://beacon:17006 -notifier.bearerTokenFile=/etc/vmalert/rules-token   # rules.token_file 指的那个文件
+vmalert -notifier.url=http://beacon:17006 -notifier.bearerTokenFile=/etc/vmalert/rules-token   # `beacon config rules-token` 打印的令牌
 ```
 
 告警需要标签 `severity`（`critical`、`warning` 或 `info`）和 `service`，以及注释 `summary`。有 `description`、`runbook` 和 `dashboard` 时也会用上。名为 `Watchdog`、一直在触发的告警用来证明整条链路正常，不会展示。

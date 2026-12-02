@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c1f4293e
+sourceHash: sha256-e66023ee
 ---
 
 # GitHub Actions
@@ -34,24 +34,28 @@ jobs:
 
 ## Beacon 里的钩子 {#the-hook-in-beacon}
 
-把钩子写进 Beacon 的配置：
+钩子是 Beacon 设置里 `agents` 列表的一项，按[被 webhook 唤醒的 Agent](webhooks.md)里的方式通过 REST API 添加：读出 `GET /api/v1/settings`，加上这一项，再连同 `if_version` 用 `PUT /api/v1/settings` 写回。触发 workflow 的令牌放在同一个请求的密钥里：
 
-```yaml
-agents:
-  - name: ops-workflow
-    kind: github
-    repository: example/ops
-    workflow: oncall.yml
-    ref: main
-    token_file: /etc/beacon/secrets/github-dispatch-token
+```json
+{
+  "if_version": 12,
+  "settings": {"agents": [{"name": "ops-workflow", "kind": "github",
+    "repository": "example/ops", "workflow": "oncall.yml", "ref": "main"}]},
+  "secrets": {"agent_secrets": {"ops-workflow": {"secret": "github_pat_…"}}}
+}
 ```
+
+`settings` 是 `GET /api/v1/settings` 返回的完整设置，在 `agents` 里加上了这个钩子；这里只列出这一部分。
 
 | 配置项 | 含义 |
 | --- | --- |
 | `repository` | `owner/name` |
 | `workflow` | workflow 的文件名或 id |
 | `ref` | 分支；默认 `main` |
-| `token_file` | 指向一个能触发这个 workflow 的令牌：对这个仓库有 Actions 读写权限的细粒度令牌 |
+| `api` | GitHub 的 API；默认 `https://api.github.com`。GitHub Enterprise 填自己的 |
+| `agent_secrets.<name>.secret` | 一个能触发这个 workflow 的令牌：对这个仓库有 Actions 读写权限的细粒度令牌。只写不读，加密保存在 Beacon 的数据库中 |
+
+修改立即生效，无需重启。
 
 钩子什么时候被调用、怎样重试、每次调用的结果记在哪里，见[让 Agent 值班](../guide/on-call.md#wake-an-agent)。
 

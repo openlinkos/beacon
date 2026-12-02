@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b1e670eb
+sourceHash: sha256-1c18bb4a
 ---
 
 # 部署与 Flux
@@ -81,6 +81,6 @@ spec:
 
 `source` 为 `flux`。需要通知人的 Flux 告警，仍然照旧发到 `POST /api/v2/alerts`。变更事件从不通知任何人，也不回显到告警群。
 
-**保留和查询。** 变更事件保留 `changes.keep`（默认 `720h`，即 30 天），最多 50,000 条。`GET /api/v1/changes`（作用域 `status:read`）按从新到旧列出，可以按 `service`、`machine`、`source` 和 `since`（`2h`、`7d` 或一个时间点；默认最近一天）筛选。
+**保留和查询。** 变更事件保留 `changes.keep`（默认 `720h`，即 30 天），最多 50,000 条。控制台不显示这项设置：用 `PATCH /api/v1/settings/alerting` 加上 `{"settings": {"changes": {"keep": "2160h"}}}` 修改，并带上 `GET /api/v1/settings/alerting` 返回的 `if_version`。`GET /api/v1/changes`（作用域 `status:read`）按从新到旧列出，可以按 `service`、`machine`、`source` 和 `since`（`2h`、`7d` 或一个时间点；默认最近一天）筛选。
 
 **频率限制。** 每个令牌每分钟最多发 60 个变更事件。超出的返回 `429` 和 `changes.too_many`，直到这一分钟结束，并计入 `beacon_gateway_changes_limited_total{token}`。批量发送或者分散发送，就不会碰到这个限制。

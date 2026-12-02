@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-99a3d479
+sourceHash: sha256-f2550d24
 ---
 
 # 命令行
@@ -201,7 +201,7 @@ docker exec beacon beacon token list
 | 参数 | 默认值 | 作用 |
 | --- | --- | --- |
 | `-listen` | `:17007` | 接收 Beacon webhook 的地址 |
-| `-secret-file` | 必填 | 存 hook 密钥的文件，与 Beacon 一侧的 `secret_file` 相同 |
+| `-secret-file` | 必填 | 存 hook 签名密钥的文件，内容与 Beacon 设置里这个 hook 的 `agent_secrets.<name>.secret` 相同 |
 | `-run` | 必填 | 处理 firing 事件的程序 |
 | `-run-resolved` | 无 | 处理 resolved 事件的程序；不设则只确认、不运行 |
 | `-report-url` | 无 | 接收程序执行回报的固定 HTTPS 基地址。两个回报参数需同时设置 |

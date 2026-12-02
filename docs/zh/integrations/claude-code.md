@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-89e91663
+sourceHash: sha256-86d0d2f2
 ---
 
 # Claude Code
@@ -19,7 +19,7 @@ Claude Code 通过浏览器、用 MCP 的 OAuth 登录 Beacon。添加 Beacon �
 
 浏览器会打开 Beacon 的授权页面「Claude Code 想以你的身份使用 Beacon」。没登录控制台的话，先登录。页面问四件事：
 
-- **Agent 名称**：你之前为这个客户端创建的 Agent，或以它命名的新名字，例如 `claude-code`。表单从不默认给出为别的客户端创建的、或手动创建的 Agent，即使它和客户端同名：你可以手动填写它的名字来沿用它；在控制台“Agent”页面用“创建 Agent”（“Claude Code、Codex 等”）预先创建的 Agent 也是这样，它的页面上就有这些命令。以后用同一个名字会沿用这个 Agent。别人 Agent 的名字会被拒绝。所以别人已经有一个 `claude-code` 时，表单给出的是 `claude-code-alice`；你自己有一个以别的方式创建的 `claude-code` 时，给出的是 `claude-code-2`。
+- **Agent 名称**：你之前为这个客户端创建的 Agent，或以它命名的新名字，例如 `claude-code`。表单从不默认给出为别的客户端创建的、或手动创建的 Agent，即使它和客户端同名：你可以手动填写它的名字来沿用它；在控制台“Agent”页面用“新建 Agent”并选择“通过浏览器登录的 MCP 客户端（Claude Code、Codex）：不需要令牌”预先创建的 Agent 也是这样。控制台的 **MCP** 页面给出把 Beacon 加到客户端的命令。以后用同一个名字会沿用这个 Agent。别人 Agent 的名字会被拒绝。所以别人已经有一个 `claude-code` 时，表单给出的是 `claude-code-alice`；你自己有一个以别的方式创建的 `claude-code` 时，给出的是 `claude-code-2`。
 - **可以做什么**：你的角色范围内的预设。默认选最强的那个，或客户端申请的预设中最强的那个。沿用已有的 Agent 时，不会比这个 Agent 自己的预设更强。你可以选更弱的。
 - **机器**：全部，或只限你勾选的。沿用已有的 Agent 时，只能在它自己的机器里选。
 - **有效多久**：1 天、30 天或 90 天，默认 30 天。
@@ -54,7 +54,7 @@ Agent 能做什么，由它的预设和你的角色决定，每次请求时重�
    ssh-keygen -t ed25519 -f ~/.ssh/beacon-claude-code
    ```
 
-   在控制台的 Agent 页面上添加 `~/.ssh/beacon-claude-code.pub` 中的公钥（**添加 SSH 密钥**），或用 `POST /api/v1/agents/{name}/ssh-keys`。私钥留在工作站。若设置了口令，先运行 `ssh-add ~/.ssh/beacon-claude-code`，在已运行的 `ssh-agent` 中解锁密钥，再请 Claude Code 连接。
+   在控制台的 Agent 页面上添加 `~/.ssh/beacon-claude-code.pub` 中的公钥（**添加 SSH 公钥**），或用 `POST /api/v1/agents/{name}/ssh-keys`。私钥留在工作站。若设置了口令，先运行 `ssh-add ~/.ssh/beacon-claude-code`，在已运行的 `ssh-agent` 中解锁密钥，再请 Claude Code 连接。
 2. **取得机器列表**。`list_machines`（MCP）或 `GET /api/v1/machines` 返回机器列表，以及 Agent 能否连每台机器。它还给出一段 `ssh_config` 和一行 `known_hosts`。
 3. **把配置段保存到 `~/.ssh/beacon-claude-code.conf`**，把主机密钥行加入 `~/.ssh/known_hosts`。在每台机器的 `Host` 段中添加 `IdentityFile` 和 `IdentitiesOnly`，让客户端选用 Agent 的密钥。`edge-1` 的完整示例如下。
 

@@ -10,7 +10,7 @@ The agent may be Claude Code, Codex, or any client that speaks MCP over HTTP. Wi
 - run commands and edit files on machines;
 - plan maintenance;
 - run a command on several machines, or in the background, and follow it;
-- use the team credentials granted to it.
+- use the vault items granted to it.
 
 Administration (people, agents, tokens, SSH keys, settings, share links, the audit and sign-in logs) is not here: people do it on the console, through the [REST API](api.md) and on the command line.
 

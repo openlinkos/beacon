@@ -131,7 +131,7 @@ Both instances need:
 - the same connection string;
 - the recordings in one bucket.
 
-Each runs `beacon serve` with `-ha` (or `BEACON_HA=true`) and an `-ha-id` of its own; `ssh.recordings` is in the [settings reference](../reference/config.md). The load balancer in front sends traffic to whichever answers `/healthz` with 200. A request that reaches the standby all the same has its token read from the database before it is accepted, so a token revoked or changed on the primary takes effect there at once.
+Each runs `beacon serve` with `-ha` (or `BEACON_HA=true`) and an `-ha-id` of its own. The bucket is set once, in the shared settings: **Recordings go to** S3-compatible storage in **Settings › SSH channel**, or `ssh.recordings: s3` with `PATCH /api/v1/settings/ssh` ([System settings](../reference/config.md#the-ssh-channel)). The load balancer in front sends traffic to whichever answers `/healthz` with 200. A request that reaches the standby all the same has its token read from the database before it is accepted, so a token revoked or changed on the primary takes effect there at once.
 
 ## What next {#what-next}
 

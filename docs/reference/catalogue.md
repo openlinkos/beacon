@@ -165,4 +165,4 @@ Every change passes these checks, whatever it comes through: a put, a delete, an
 
 A change that passes takes effect at once, with nothing to reload and no probe to redeploy. It becomes a version in the history, with who changed what, when, through what and why. The version can be reverted.
 
-Warnings stop no change: a designated machine that is not enrolled, a status page component whose monitors do not exist. `beacon check-config` reports both kinds without changing anything.
+Warnings stop no change: a designated machine that is not enrolled, a status page component whose monitors do not exist. A change answers with both kinds in its `warnings`, and `beacon config import DIR -dry-run` prints them without changing anything.

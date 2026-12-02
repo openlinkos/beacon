@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-6166fac5
+sourceHash: sha256-01502f8e
 ---
 
 # 装在服务器上
@@ -89,7 +89,7 @@ Waiting for Beacon …
 Waiting for all containers to be healthy …
 
 Beacon is up (69s).
-  https://status.example.com          the console, REST API (/api/v1), MCP (/mcp) and status pages
+  https://status.example.com          the console (/workspace/), REST API (/api/v1), MCP (/mcp) and status pages
   https://metrics.example.com         the gateway for machines
   status.example.com:17002            the SSH channel
 ```
@@ -228,7 +228,7 @@ On the machine, as root, if not done yet (Beacon's certificates are trusted for 
 
 ### 接入个人账号和 Agent {#connect-yourself-and-the-agent}
 
-**从 Beacon 检查机器 SSH。** 在提供[检查机器 SSH](../guide/machines.md#check-machine-ssh)的版本中，打开**机器 → edge-1 → 通过 SSH 连接**并运行检查。就绪表示固定主机密钥匹配，且机器接受了 Beacon 的证书。
+**从 Beacon 检查机器 SSH。** 在提供[检查机器 SSH](../guide/machines.md#check-machine-ssh)的版本中，打开**机器**，选中 `edge-1`，点**检测 SSH**。就绪表示固定主机密钥匹配，且机器接受了 Beacon 的证书。
 
 **验证个人 SSH。** 按[以自己的身份连接](../guide/machines.md#connect-as-yourself)登记个人公钥，再到 `edge-1` 执行 `hostname`。在**会话**中回放，确认操作人是你的用户名。
 
@@ -246,7 +246,7 @@ claude mcp login beacon
 
 ## 5. 第一次演练 {#5-the-first-drill}
 
-**接入一个测试接收端。** 使用本指南新建的实例或独立测试实例。在控制台打开**通知渠道**，添加你的测试目的地：Slack、发往你自己的接收端并转发到测试群的带签名 JSON Webhook、Telegram，或 [Beacon 支持的其他种类](../guide/monitoring.md#channels)。把它设为默认渠道，这样没有指定渠道的 `drill` 监控也会送到它。点**测试**：消息必须出现在目的地。使用[飞书或 Lark 应用](../integrations/feishu.md)时，在**设置**里配置它和测试群，并让严重告警走它（`escalation.critical.channel: app`）。确保测试者能访问 `public_url`。
+**接入一个测试接收端。** 使用本指南新建的实例或独立测试实例。在控制台打开**通知渠道**，添加你的测试目的地：Slack、发往你自己的接收端并转发到测试群的带签名 JSON Webhook、Telegram，或 [Beacon 支持的其他种类](../guide/monitoring.md#channels)。把它设为默认渠道，这样没有指定渠道的 `drill` 监控也会送到它。点**测试**：消息必须出现在目的地。使用[飞书或 Lark 应用](../integrations/feishu.md)时，在**设置 › 告警**（或 `PATCH /api/v1/settings/alerting`）里配置它和测试群，并在**严重告警发往**里选**飞书应用**（`escalation.critical.channel: app`）。确保测试者能访问 `public_url`。
 
 ### 在中心上准备第一次唤醒 {#prepare-a-first-wake-on-the-centre}
 
@@ -283,7 +283,7 @@ sudo -u beacon-oncall -H /usr/local/bin/beacon-oncall check \
 
 检查会从中心读取当前的 Agent 和回报凭据。它确认 Agent 属于指定的人、具备演练所需权限，并且仅限已登记的测试机器。回报使用独立的令牌，权限仅为 `alerts:report`。命令还会检查 SSH 通道是否开放，以及连接器是否在线。下面的演练会验证签名唤醒、实际运行和测试群收件。
 
-**配置钩子。** 按[私有网桥地址和防火墙步骤](../guide/on-call.md#a-private-receiver-on-the-centre)设置 `beacon_gateway`，并在示例中使用打印出的 URL。钩子是设置项（`agents`，密钥放在 `agent_secrets`）：用一个短期的设置令牌，通过 `PUT /api/v1/settings` 添加。保存后立即生效。
+**配置钩子。** 按[私有网桥地址和防火墙步骤](../guide/on-call.md#a-private-receiver-on-the-centre)设置 `beacon_gateway`，并在示例中使用打印出的 URL。钩子是设置项（`agents`，密钥放在 `agent_secrets`），控制台里没有它的表单：用一个短期的设置令牌，通过 `PUT /api/v1/settings` 添加。保存后立即生效。
 
 ```sh
 (
