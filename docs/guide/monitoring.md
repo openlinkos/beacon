@@ -13,7 +13,7 @@ The reference deployment runs commands as `docker exec beacon beacon …`.
 
 ## Add a monitor {#add-an-http-monitor}
 
-In the console, open **Monitors** and add one. Choose its type, give it a name and a target, and choose the probe locations, how often it is checked and how many failures in a row it takes to count as down. The form shows each type's own settings. Saving takes effect at once: the monitor's page fills with checks within an interval.
+In the console, open **Monitors** and choose **Add monitor**. Choose its type, give it a name and a target, and choose the probe locations, how often it is checked and how many failures in a row it takes to count as down. The form shows each type's own settings. Saving takes effect at once: the monitor's page fills with checks within an interval.
 
 Through the API, with a `config:write` credential:
 
@@ -157,7 +157,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
   -d '{"name": "Germany - Frankfurt", "region": "overseas", "network": "BGP", "probe": {"timeout": "30s"}}'
 ```
 
-You will see the new version and the item, and the change is echoed to the alert chat. The console's **Probe locations** page lists them with when each last reported.
+You will see the new version and the item, and the change is echoed to the alert chat. In the console, **Probe locations** lists each location with its region, network and how many monitors fail from it now. **Add location** does the same as the request above, and a location's drawer changes or removes it. With `machines:write` as well, its **Probe token** section has **Issue token** for the probe's first token and **Make a new token** to replace it; the secret is shown once.
 
 The gateway labels everything a probe writes with `location`, `region`, `network` and `host` from the catalogue, and `job="probe"`. These take the place of anything the probe says about itself.
 
@@ -192,11 +192,11 @@ Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_
 | `config` | The monitor or the probe cannot run the check |
 | `no_push` | A push monitor's job did not report in time |
 
-To check a monitor again without waiting for its interval, check it from its page, with `POST /api/v1/monitors/{id}/probe` or with the MCP tool `probe_now`: every location checks it at once and answers within the wait. When a monitor always fails from one location only, [A target always fails](../self-hosting/troubleshooting.md#a-target-always-fails) walks the reasons.
+To check a monitor again without waiting for its interval, choose **Check now** on its page, send `POST /api/v1/probe-now` with the monitor's id as `service` (`{"service": "shop"}`, with `alerts:write`), or use the MCP tool `probe_now`: every location checks it at once and answers within the wait (45 seconds by default, at most 90). A push, group or paused monitor is not probed (`monitor.not_probed`). When a monitor always fails from one location only, [A target always fails](../self-hosting/troubleshooting.md#a-target-always-fails) walks the reasons.
 
 ## Notification channels {#channels}
 
-Besides the on-call people (cards, the incident chat, phone escalation), alerts can go to notification channels. In the console, open **Notification channels**, add one and use **Test** to send a message at once. A channel is one of:
+Besides the on-call people (cards, the incident chat, phone escalation), alerts can go to notification channels. In the console, open **Notification channels** and choose **Add channel**. Once it is saved, open it and choose **Send a test** to send a message at once. A channel is one of:
 
 | Type | What it needs |
 | --- | --- |
@@ -212,17 +212,17 @@ Besides the on-call people (cards, the incident chat, phone escalation), alerts 
 | `matrix` | A homeserver, a room id and an access token |
 
 - **Secrets** (URLs with tokens in them, passwords, bot tokens) are sealed with the master key and never shown again. The console shows only which are set. A change that leaves a secret out keeps it.
-- **Which channels hear of an alert**: the monitor's `channels`. An alert of a monitor that names none, or of no monitor at all, goes to the **default** channels. A new monitor gets the default channels unless it names its own. **Apply to all** adds a channel to every monitor.
+- **Which channels hear of an alert**: the monitor's `channels`. An alert of a monitor that names none, or of no monitor at all, goes to the default channels: those marked **Default: new monitors use this channel**. A new monitor gets the default channels unless it names its own. **Add it to every monitor now** adds a channel to every monitor when you save it, and **Off: send nothing** switches a channel off.
 - **What they say**: firing and recovery, in the configured language, with the monitor, the reason and a link to the incident; and reminders while the monitor stays down, when it asks for them. A channel can say it in its own words ([Message templates](#message-templates)).
-- **Delivery**: messages wait in a queue in the database. One that fails is tried again after a minute, then after doubling pauses up to an hour, and given up after a day. A restart loses nothing. The channel's page shows what waits and the last error.
+- **Delivery**: messages wait in a queue in the database. One that fails is tried again after a minute, then after doubling pauses up to an hour, and given up after a day. A restart loses nothing. The list shows how many messages wait for each channel and whether its last delivery failed; the channel's drawer shows the last error.
 
 Channels are changed by a person, or a standalone credential, with `config:write`; an agent cannot, since a channel sends alerts out of Beacon. The REST routes are in [Notification channels](../reference/api.md#notification-channels).
 
-The notification webhook and Slack settings from before channels became default channels of their kind on the first start, with the same address and secret. While the older setting is still in force, Beacon keeps sending through it, and its channel stays quiet. Clear the setting in the **Alerting** section of **Settings** (or `PATCH /api/v1/settings/alerting` with its secret as `""`) to let the channel take over.
+The notification webhook and Slack settings from before channels became default channels of their kind on the first start, with the same address and secret. While the older setting is still in force, Beacon keeps sending through it, and its channel stays quiet. Choose **Clear the older setting** in the channel's drawer, or clear the setting in the **Alerting** section of **Settings** (or `PATCH /api/v1/settings/alerting` with its secret as `""`), to let the channel take over.
 
 ### Message templates {#message-templates}
 
-A channel can word its messages itself: a **title** and a **body**, set under **Word the messages yourself** in its form (`title_template` and `body_template` through the API). They are used for firing, recovery and reminders. Left empty, the channel says what it always has. The form shows what they make of a firing and a recovery of a sample monitor as you type, and refuses to save what will not work.
+A channel can word its messages itself: a **Title** and a **Message body**, set under **Word the messages yourself** in its form (`title_template` and `body_template` through the API). They are used for firing, recovery and reminders. Left empty, the channel says what it always has. The form shows what they make of a firing and a recovery of a sample monitor as you type, and refuses to save what will not work.
 
 A placeholder in braces is replaced by its value:
 
