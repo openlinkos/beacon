@@ -7,7 +7,8 @@ At the end of this page, alerts arrive as cards in a Feishu (or Lark) group. The
 | `feishu.domain` (`feishu` or `lark`), `feishu.chat_id` | **Settings › Alerting**: **Feishu or Lark**, **Alert chat ID** |
 | The secrets `feishu_app_id`, `feishu_app_secret` | **Settings › Alerting**: **App ID**, **App secret** |
 | The secrets `feishu_webhook_url`, `feishu_webhook_secret` (the optional custom bot) | **Settings › Alerting**: **Group bot webhook URL**, **Group bot signing secret** |
-| `feishu.on_call` (only they may act on cards; they are buzzed), `feishu.callback`, `feishu.monthly_budget`, `feishu.webhook_keyword`, and the secrets `feishu_verification_token`, `feishu_encrypt_key` | `PATCH /api/v1/settings/alerting` only |
+| `feishu.on_call` (only they may act on cards; they are buzzed) | **Settings › Alerting**: **People on call** |
+| `feishu.callback`, `feishu.monthly_budget`, `feishu.webhook_keyword`, and the secrets `feishu_verification_token`, `feishu_encrypt_key` | `PATCH /api/v1/settings/alerting` only |
 
 A card says what is wrong and since when, which locations fail and why, and what agents have noted. It changes in place as the alert does, and turns green when it resolves.
 
@@ -60,7 +61,9 @@ Publish a version with the Bot feature and those permissions. Include the test g
 
 ## 5. Start Beacon and subscribe to callbacks {#5-configure-callbacks}
 
-With Beacon running, give it the app. Beacon refuses the app without the chat and at least one person on call, and the people on call are set only through the REST API. So make the first change with one call, as an owner. `$BEACON_TOKEN` is a credential with `accounts:write` and `config:write`, such as a short-lived one from `docker exec beacon beacon token create feishu-settings -scopes accounts:write,config:write -expires 1h` (revoke it afterwards with `beacon token revoke feishu-settings`):
+With Beacon running, give it the app. As an owner, open **Settings › Alerting** and fill in **Feishu or Lark**, **Alert chat ID**, **App ID** and **App secret**. Under **People on call**, choose **Add person** for each responder from step 4, with the name the cards show and their open ID (`ou_…`). Save them together: Beacon refuses the app without the chat and at least one person on call, and the form shows what is wrong beside the field it concerns. The long connection callback is the default.
+
+Through the REST API, make the same change with one call. `$BEACON_TOKEN` is a credential with `accounts:write` and `config:write`, such as a short-lived one from `docker exec beacon beacon token create feishu-settings -scopes accounts:write,config:write -expires 1h` (revoke it afterwards with `beacon token revoke feishu-settings`):
 
 ```bash
 curl -fsS -X PATCH https://status.example.com/api/v1/settings/alerting \
@@ -79,9 +82,9 @@ curl -fsS -X PATCH https://status.example.com/api/v1/settings/alerting \
 - For the custom bot, add `feishu_webhook_url` (and `feishu_webhook_secret` with signing) to `secrets`, and `webhook_keyword` under `feishu` when its keyword is not `Beacon`.
 - Secrets are write-only. The answer says only whether each is set: `configured_secrets` shows `feishu_app: true`.
 
-Beacon checks the change and applies it at once, with no restart. A change it refuses (`422 settings.invalid`) says what is wrong and changes nothing. Later changes to the chat, the app's credentials or the custom bot can be made in **Settings › Alerting**.
+Beacon checks the change and applies it at once, with no restart. A change it refuses (`422 settings.invalid`) says what is wrong and changes nothing. Later changes to the chat, the app's credentials, the people on call or the custom bot can be made in **Settings › Alerting**.
 
-Choose the callback mode in the same change:
+The callback mode is set through the REST API, in the same change or a later one:
 
 - **Long connection (recommended).** Use `"callback": "websocket"`. Allow outbound access to the Feishu or Lark platform.
 - **HTTP.** Use `"callback": "http"`. Turn on encryption for the app’s callbacks. Put the app’s **Verification Token** in the secret `feishu_verification_token` and its **Encrypt Key** in `feishu_encrypt_key`; Beacon refuses HTTP callbacks without both. Beacon takes a callback only once, and only when its signed timestamp is within 5 minutes of the centre's clock, so keep the clock synchronised. Feishu must be able to reach Beacon at `https://status.example.com/hooks/feishu` using your public host name.

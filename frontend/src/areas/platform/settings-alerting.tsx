@@ -1,5 +1,6 @@
-// The alerting section's hooks that wake agents (agents, each saved on its own with its signing secret
-// in secrets.agent_secrets, through PATCH /settings/alerting and if_version). A hook's secret is write-only:
+// The alerting section's lists: the people on call (feishu.on_call, saved with the section's form), and
+// the hooks that wake agents (agents, each saved on its own with its signing secret in
+// secrets.agent_secrets, through PATCH /settings/alerting and if_version). A hook's secret is write-only:
 // the section says only whether one is set (configured_agent_secrets). POST /agent-hooks/{name}/test
 // tries a saved hook with a signed test call.
 import { useState } from 'react'
@@ -10,6 +11,55 @@ import { msg, useI18n } from '../../lib/i18n'
 import { useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, Menu, Mono, Tag, copyText, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
+
+type T = (text: string, vars?: Record<string, string | number>) => string
+
+// ---- The people on call
+
+export type OnCaller = { open_id: string; name: string }
+
+// onCallProblems checks the people on call as the API does: each has a name and an open ID (ou_…),
+// none twice, and the Feishu app needs at least one.
+export function onCallProblems(t: T, people: OnCaller[], appSet: boolean): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const p of people) {
+    const id = p.open_id.trim()
+    if (!id.startsWith('ou_')) out.push(t('{id} is not a Feishu open ID (ou_…).', { id: id || '–' }))
+    else if (seen.has(id)) out.push(t('{id} is listed twice.', { id }))
+    if (!p.name.trim()) out.push(t('{id} needs a name.', { id: id || '–' }))
+    seen.add(id)
+  }
+  if (appSet && people.length === 0) out.push(t('The Feishu app needs at least one person on call: only they may act on its cards.'))
+  return out
+}
+
+export function OnCallPeople({ id, value, onChange, disabled }: { id: string; value: OnCaller[]; onChange: (v: OnCaller[]) => void; disabled: boolean }) {
+  const { t } = useI18n()
+  const set = (i: number, p: Partial<OnCaller>) => onChange(value.map((x, j) => (j === i ? { ...x, ...p } : x)))
+  return (
+    <div className="oncall-people" id={id}>
+      {value.length === 0 && <p className="field-help">{t('Nobody yet.')}</p>}
+      {value.map((p, i) => (
+        <div key={i} className="oncall-person">
+          <input aria-label={t('Name')} placeholder={t('Name')} value={p.name} disabled={disabled} onChange={e => set(i, { name: e.target.value })} />
+          <input aria-label={t('Feishu open ID')} placeholder="ou_…" className="mono-input" spellCheck={false} value={p.open_id} disabled={disabled}
+            onChange={e => set(i, { open_id: e.target.value })} />
+          {!disabled && (
+            <button type="button" className="icon-btn" aria-label={t('Remove {name}', { name: p.name || p.open_id || '–' })} onClick={() => onChange(value.filter((_, j) => j !== i))}>
+              <Icon name="x" size="sm" />
+            </button>
+          )}
+        </div>
+      ))}
+      {!disabled && (
+        <button type="button" className="button btn-sm" onClick={() => onChange([...value, { open_id: '', name: '' }])}>
+          <Icon name="plus" size="xs" /><span>{t('Add person')}</span>
+        </button>
+      )}
+    </div>
+  )
+}
 
 // ---- The hooks that wake agents
 
