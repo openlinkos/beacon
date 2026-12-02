@@ -1,8 +1,8 @@
 // Settings by section: a list of sections on the left, the section's form on the right (/settings/:section).
 // Each form reads GET /settings/{section} and saves a merge patch of what changed with PATCH
 // /settings/{section} and if_version, so a change made meanwhile is refused rather than overwritten.
-// The alerting section (monitoring's) is the on-call path to people, with the hooks that wake agents
-// (settings-alerting.tsx); notification channels have a page of their own
+// The alerting section (monitoring's) is the on-call path to people, with the people on call and the
+// hooks that wake agents (settings-alerting.tsx); notification channels have a page of their own
 // (/notifications). The API's settings.invalid answer has one complaint a line; each line that names a
 // field goes under it.
 import { useEffect, useMemo, useState } from 'react'
@@ -12,8 +12,8 @@ import { useI18n } from '../../lib/i18n'
 import { href, Link } from '../../lib/router'
 import { useCan } from '../../lib/session'
 import { Field, PageHeader, toast } from '../../ui'
-import { AgentHooks } from './settings-alerting'
-import type { Hook, HookSecret } from './settings-alerting'
+import { AgentHooks, OnCallPeople, onCallProblems } from './settings-alerting'
+import type { Hook, HookSecret, OnCaller } from './settings-alerting'
 
 type Section = {
   version: number
@@ -27,7 +27,7 @@ type FieldDef = {
   path: string // key.sub within the section's settings
   label: string
   help?: string
-  kind: 'text' | 'bool' | 'duration' | 'list' | 'select' | 'secret'
+  kind: 'text' | 'bool' | 'duration' | 'list' | 'select' | 'secret' | 'people'
   options?: [string, string][]
   secret?: string // the secret's key, for kind secret
   configured?: string // the configured_secrets flag that says it is set
@@ -127,6 +127,7 @@ function useSections() {
           { path: '', label: t('App secret'), kind: 'secret', secret: 'feishu_app_secret', configured: 'feishu_app' },
           { path: '', label: t('Group bot webhook URL'), help: t('Without the app, alerts go to a group bot.'), kind: 'secret', secret: 'feishu_webhook_url', configured: 'feishu_group_bot' },
           { path: '', label: t('Group bot signing secret'), kind: 'secret', secret: 'feishu_webhook_secret', configured: 'feishu_group_bot_secret' },
+          { path: 'feishu.on_call', label: t('People on call'), help: t('The only people who may act on the app\'s cards, and the ones it buzzes. Their open IDs (ou_…) are in the Feishu admin console. Required with the app.'), kind: 'people' },
           { path: 'escalation.critical.channel', label: t('Critical alerts go to'), kind: 'select', options: [['app', t('The Feishu app')], ['webhook', t('The group bot')], ['none', t('Nobody (channels only)')]] },
           { path: 'escalation.critical.buzz', label: t('Buzz the people on call after'), help: t('Unacknowledged, a critical alert buzzes them in Feishu.'), kind: 'duration' },
           { path: 'escalation.critical.pushover', label: t('Call phones with Pushover after'), kind: 'duration' },
@@ -196,14 +197,27 @@ function SectionForm({ id, title, subtitle, fields, extra }: {
   const settings = data.data?.settings ?? {}
   const value = (f: FieldDef) => (f.path in values ? values[f.path] : get(settings, f.path))
   const changed = Object.keys(values).length > 0 || Object.values(secrets).some(v => v !== '')
+  // The Feishu app needs people on call: it is set, or both its ID and secret are being set.
+  const appSet = (data.data?.configured_secrets?.feishu_app ?? false) || (!!secrets.feishu_app_id && !!secrets.feishu_app_secret)
 
   async function save(e: FormEvent) {
     e.preventDefault()
     if (!data.data) return
-    setErrors({ byKey: {}, rest: [] })
+    const own: Record<string, string> = {}
+    for (const f of fields) {
+      if (f.kind !== 'people' || !(f.path in values || appSet)) continue
+      const problems = onCallProblems(t, (value(f) as OnCaller[] | null) ?? [], appSet)
+      if (problems.length) own[f.path] = problems.join('\n')
+    }
+    setErrors({ byKey: own, rest: [] })
+    if (Object.keys(own).length) return
     setBusy(true)
     let patch: Record<string, unknown> = {}
-    for (const [path, v] of Object.entries(values)) patch = merge(patch, patchFor(path, v))
+    for (const [path, v] of Object.entries(values)) {
+      const field = fields.find(f => f.path === path)
+      const clean = field?.kind === 'people' ? (v as OnCaller[]).map(p => ({ open_id: p.open_id.trim(), name: p.name.trim() })) : v
+      patch = merge(patch, patchFor(path, clean))
+    }
     const secretPatch = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v !== ''))
     try {
       await api.patch('/settings/' + id, { if_version: data.data.version, settings: patch, secrets: Object.keys(secretPatch).length ? secretPatch : undefined })
@@ -248,6 +262,13 @@ function SectionForm({ id, title, subtitle, fields, extra }: {
                 return (
                   <Field key={fid} label={f.label} help={isSet ? t('Set; type a new value to replace it.') : t('Not set.')} htmlFor={fid} error={error}>
                     <input id={fid} type="password" autoComplete="off" value={secrets[f.secret ?? ''] ?? ''} onChange={e => setSecrets({ ...secrets, [f.secret ?? '']: e.target.value })} disabled={!canSave} />
+                  </Field>
+                )
+              }
+              if (f.kind === 'people') {
+                return (
+                  <Field key={fid} label={f.label} help={f.help} error={error}>
+                    <OnCallPeople id={fid} value={(value(f) as OnCaller[] | null) ?? []} onChange={set} disabled={!canSave} />
                   </Field>
                 )
               }

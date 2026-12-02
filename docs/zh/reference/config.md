@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4df850bd
+sourceHash: sha256-d4f729b2
 ---
 
 # 系统设置
@@ -141,7 +141,7 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 
 ## 飞书 {#feishu}
 
-自建应用（卡片、按钮回调、加急）和群机器人（[配置飞书应用](../integrations/feishu.md)）。在 `alerting` 分区：**设置 › 告警**里有域名、告警群 ID、应用的 ID 和密钥，以及群机器人的 Webhook URL 和签名密钥。`feishu.callback`、`feishu.on_call`、`feishu.monthly_budget`、`feishu.webhook_keyword` 以及回调的 Verification Token 和 Encrypt Key 用 `PATCH /api/v1/settings/alerting` 设置。
+自建应用（卡片、按钮回调、加急）和群机器人（[配置飞书应用](../integrations/feishu.md)）。在 `alerting` 分区：**设置 › 告警**里有域名、告警群 ID、应用的 ID 和密钥、值班人员（`feishu.on_call`），以及群机器人的 Webhook URL 和签名密钥。`feishu.callback`、`feishu.monthly_budget`、`feishu.webhook_keyword` 以及回调的 Verification Token 和 Encrypt Key 用 `PATCH /api/v1/settings/alerting` 设置。
 
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |

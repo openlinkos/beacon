@@ -137,7 +137,7 @@ The [vault](../guide/vault.md) is always on in single-centre deployments, encryp
 
 ## Feishu
 
-The self-built app (cards, button callbacks, buzz) and the group's custom bot ([Set up the Feishu app](../integrations/feishu.md)). In the `alerting` section: **Settings › Alerting** shows the domain, the alert chat ID, the app's ID and secret, and the group bot's webhook URL and signing secret. `feishu.callback`, `feishu.on_call`, `feishu.monthly_budget`, `feishu.webhook_keyword` and the callback's verification token and encrypt key are set with `PATCH /api/v1/settings/alerting`.
+The self-built app (cards, button callbacks, buzz) and the group's custom bot ([Set up the Feishu app](../integrations/feishu.md)). In the `alerting` section: **Settings › Alerting** shows the domain, the alert chat ID, the app's ID and secret, the people on call (`feishu.on_call`), and the group bot's webhook URL and signing secret. `feishu.callback`, `feishu.monthly_budget`, `feishu.webhook_keyword` and the callback's verification token and encrypt key are set with `PATCH /api/v1/settings/alerting`.
 
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |

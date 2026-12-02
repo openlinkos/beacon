@@ -80,6 +80,17 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"A test sends a signed call whose event is test, about no alert; beacon-oncall answers it without running anything.": "测试会发出一次 event 为 test 的签名调用，不涉及任何告警；beacon-oncall 收到后直接应答，不运行任何程序。",
 	"Before the first drill, check the receiver with beacon-oncall check.":                                               "第一次演练前，用 beacon-oncall check 检查接收端。",
 
+	// Settings › Alerting: the people on call.
+	"People on call": "值班人员",
+	"The only people who may act on the app's cards, and the ones it buzzes. Their open IDs (ou_…) are in the Feishu admin console. Required with the app.": "只有他们能操作应用发出的卡片，也是加急提醒的对象。open ID（ou_…）可以在飞书管理后台查到。使用飞书应用时必填。",
+	"Nobody yet.":                          "还没有人。",
+	"Add person":                           "添加人员",
+	"Feishu open ID":                       "飞书 open ID",
+	"{id} is not a Feishu open ID (ou_…).": "{id} 不是飞书 open ID（ou_…）。",
+	"{id} is listed twice.":                "{id} 重复了。",
+	"{id} needs a name.":                   "{id} 需要填写姓名。",
+	"The Feishu app needs at least one person on call: only they may act on its cards.": "飞书应用至少需要一位值班人员：只有值班人员能操作它的卡片。",
+
 	// The home page.
 	"Signed webhook wakes your AI agent; get_alert returns probe reasons, changes and machines in one call.": "签名 Webhook 唤醒你的 AI Agent；一次 get_alert 调用就能拿到检测失败原因、变更记录和关联机器。",
 
