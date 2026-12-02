@@ -18,34 +18,16 @@ The commands run on the centre. The reference deployment has them as `docker exe
 
 ## Turn it on {#turn-it-on}
 
-The reference deployment does this for you: `install.sh` generates both keys, and `config.yaml` names them. Elsewhere, make two keys and name them in the configuration:
+Beacon makes the channel's own host key and the certificate authority that signs the certificates on its first start, and keeps them encrypted in its database with its other secrets. `beacon serve` opens the channel on `-ssh-listen` (`:17002` in the reference deployment); `-ssh-listen off` leaves it closed.
 
-1. **Make the keys** (the channel's own host key, and the CA that signs the certificates):
-
-   ```bash
-   ssh-keygen -t ed25519 -N '' -C 'beacon host' -f secrets/ssh-host-key
-   ssh-keygen -t ed25519 -N '' -C 'beacon ca' -f secrets/ssh-ca-key
-   ```
-
-2. **Name them in the configuration** and restart Beacon:
-
-   ```yaml
-   ssh:
-     listen: ":17002"
-     public_address: ssh.example.com:17002   # where agents connect
-     host_key_file: /etc/beacon/secrets/ssh-host-key
-     ca_key_file: /etc/beacon/secrets/ssh-ca-key
-     # source_addresses: [203.0.113.7/32]    # certificates then work only from Beacon's addresses
-     keep: 4320h                             # sessions are kept 180 days
-   ```
-
-3. **Publish the port and check it.** The channel is plain SSH on its own port, so publish it directly, not through the HTTP proxy. `beacon check-config` parses both keys, and refuses one key used for both. `beacon ssh status` then says:
+1. **Say where it is reached.** In **Settings › SSH channel** (or `PATCH /api/v1/settings/ssh`), set the public address people and agents connect to, such as `ssh.example.com:17002`, how long sessions are kept (180 days unless you say otherwise), and, when Beacon's addresses are fixed, the source addresses certificates are limited to ([System settings](../reference/config.md#the-ssh-channel)).
+2. **Publish the port and check it.** The channel is plain SSH on its own port, so publish it directly, not through the HTTP proxy. `beacon ssh status` then says:
 
    ```
    agents reach machines; the channel's host key is ssh-ed25519 AAAA…
    ```
 
-The CA's private key lets whoever holds it into every machine that trusts it. Keep it in its own file, readable by the service only. Set `source_addresses` when Beacon's addresses are fixed. What the channel guarantees, and what it does not, is in the [security model](../self-hosting/security.md).
+The CA's private key lets whoever holds it into every machine that trusts it. It never leaves the database, sealed under `<data-dir>/master.key`: whoever has both has the CA, so back them up and keep them as you keep the machines' own keys ([Backup and restore](../self-hosting/backup.md)). Set the source addresses when Beacon's addresses are fixed. What the channel guarantees, and what it does not, is in the [security model](../self-hosting/security.md).
 
 ## Add a machine {#add-a-machine}
 

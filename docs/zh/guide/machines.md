@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f25ad797
+sourceHash: sha256-40c9e271
 ---
 
 # 给 Agent 一台机器
@@ -22,34 +22,16 @@ sourceHash: sha256-f25ad797
 
 ## 打开通道 {#turn-it-on}
 
-参考部署已经替你做好了：`install.sh` 生成两把密钥，`config.yaml` 里也写好了。在别的环境里，自己生成两把密钥，写进配置：
+Beacon 首次启动时会自己生成通道的主机密钥和签发证书用的 CA，和其他密钥一起加密存在数据库里。`beacon serve` 在 `-ssh-listen` 上打开通道（参考部署是 `:17002`）；`-ssh-listen off` 则不开。
 
-1. **生成两把密钥**（通道自己的主机密钥，以及签发证书的 CA）：
-
-   ```bash
-   ssh-keygen -t ed25519 -N '' -C 'beacon host' -f secrets/ssh-host-key
-   ssh-keygen -t ed25519 -N '' -C 'beacon ca' -f secrets/ssh-ca-key
-   ```
-
-2. **写进配置**，重启 Beacon：
-
-   ```yaml
-   ssh:
-     listen: ":17002"
-     public_address: ssh.example.com:17002   # Agent 连接的地址
-     host_key_file: /etc/beacon/secrets/ssh-host-key
-     ca_key_file: /etc/beacon/secrets/ssh-ca-key
-     # source_addresses: [203.0.113.7/32]    # 设置后，证书只能从 Beacon 自己的地址使用
-     keep: 4320h                             # 会话保留 180 天
-   ```
-
-3. **开放端口并检查。** 通道是独立端口上的普通 SSH，所以直接开放这个端口，不要经过 HTTP 反向代理。`beacon check-config` 会解析两把密钥，两个配置项用了同一把也会拒绝。`beacon ssh status` 接着会显示：
+1. **说清从哪里连。** 在**设置 › SSH 通道**（或 `PATCH /api/v1/settings/ssh`）里填人和 Agent 连接的公开地址，比如 `ssh.example.com:17002`；会话保留多久（默认 180 天）；Beacon 的出口地址固定时，再填证书限定的来源地址（[系统设置](../reference/config.md#the-ssh-channel)）。
+2. **开放端口并检查。** 通道是独立端口上的普通 SSH，所以直接开放，不要经过 HTTP 代理。然后 `beacon ssh status` 会显示：
 
    ```
    agents reach machines; the channel's host key is ssh-ed25519 AAAA…
    ```
 
-拿到 CA 私钥的人，能登录每一台信任它的机器。请把它单独放在一个文件里，只让服务能读。Beacon 的地址固定的话，设置 `source_addresses`。通道保证什么、不保证什么，见[安全模型](../self-hosting/security.md)。
+CA 的私钥能让持有者进入每一台信任它的机器。它从不离开数据库，由 `<data-dir>/master.key` 加密保存：同时拿到两者的人就拿到了 CA，所以备份它们，并像保管机器自己的密钥那样保管它们（[备份与恢复](../self-hosting/backup.md)）。Beacon 的出口地址固定时，请填上来源地址。通道保证什么、不保证什么，见[安全模型](../self-hosting/security.md)。
 
 ## 添加机器 {#add-a-machine}
 
