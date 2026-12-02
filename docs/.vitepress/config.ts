@@ -167,6 +167,7 @@ const parts = (zh: boolean): Part[] => {
           '关于',
           p('/about/', 'Overview', '概览'),
           p('/about/goals', 'Goals', '目标'),
+          p('/about/compare', 'How it compares', '与同类产品对比'),
           p('/about/architecture', 'Architecture', '架构'),
           p('/changelog', 'Changelog', '更新日志'),
         ),
