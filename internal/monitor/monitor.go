@@ -466,6 +466,20 @@ func (m *Monitor) Normalize() {
 		m.Target = ""
 		m.Timeout, m.Locations, m.Regions, m.IPVersion = 0, nil, nil, ""
 	}
+	if m.Type == TypeGroup {
+		m.UpsideDown = false // a group takes its monitors' states (Refused says so to whoever sets it)
+	}
+}
+
+// Refused says what a monitor asks for that its type cannot do, before Normalize drops it: a group's
+// state is its monitors', so it has no upside-down mode of its own; set it on the monitors in it.
+// Changes are refused with it; the configuration already stored and files imported are only
+// normalised, so that a group saved with it before still loads.
+func (m *Monitor) Refused() error {
+	if strings.EqualFold(strings.TrimSpace(m.Type), TypeGroup) && m.UpsideDown {
+		return errors.New("upside_down: a group takes the states of its monitors; set upside_down on the monitors in it")
+	}
+	return nil
 }
 
 func tidy(in []string) []string {
