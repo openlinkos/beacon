@@ -1,7 +1,7 @@
 // The bastion's resources as the REST API answers them (internal/api/openapi.yaml).
 
-export type Action = 'shell' | 'exec' | 'upload' | 'download' | 'forward'
-export const actions: Action[] = ['shell', 'exec', 'upload', 'download', 'forward']
+export type Action = 'shell' | 'exec' | 'upload' | 'download' | 'forward' | 'copy' | 'paste'
+export const actions: Action[] = ['shell', 'exec', 'upload', 'download', 'forward', 'copy', 'paste']
 
 type AccountGrant = { account: string; actions: Action[] }
 export type MachineAccount = { name: string; note?: string }
@@ -28,6 +28,7 @@ export type Machine = {
   connected?: boolean
   connected_since?: string
   last_session?: LastSession
+  favourite?: boolean // the person starred it
 }
 
 export type MachineList = { machines: Machine[]; ssh_config?: string; known_hosts?: string }
@@ -50,6 +51,10 @@ export type Subject = { kind: 'person' | 'group' | 'everyone' | 'agent' | 'token
 type LabelSelector = { key: string; value?: string }
 export type MachineSelector = { all?: boolean; names?: string[]; groups?: string[]; labels?: LabelSelector[] }
 
+// TimeWindow is a time of the week an access rule applies: days 0 (Sunday) to 6, none for every day;
+// from and until HH:MM, until not after from running past midnight.
+export type TimeWindow = { days?: number[]; from: string; until: string }
+
 export type AccessRule = {
   id: string
   name: string
@@ -60,6 +65,9 @@ export type AccessRule = {
   actions: Action[]
   valid_from?: string
   valid_until?: string
+  sources?: string[]
+  windows?: TimeWindow[]
+  time_zone?: string
   enabled: boolean
   state: 'active' | 'scheduled' | 'expired' | 'disabled'
   direct: boolean
@@ -188,11 +196,39 @@ export type Job = {
   actor: string
   via: string
   background?: boolean
+  schedule?: string // the schedule whose run it is
+  file?: { name: string; size: number; sha256: string; path: string } // a file sent to the machines instead of a command
   state: 'running' | 'done' | 'stopped' | 'interrupted'
   created: string
   ended?: string
   stopped_by?: string
   results: JobResult[]
+}
+
+export type ScheduleRun = { at: string; job?: string; state: 'started' | 'refused' | 'skipped'; error?: string }
+
+export type JobSchedule = {
+  id: string
+  name: string
+  command: string
+  machines?: string[]
+  groups?: string[]
+  account?: string
+  cwd?: string
+  timeout?: number
+  cron?: string
+  every?: number
+  time_zone?: string
+  enabled: boolean
+  creator: string
+  creator_name: string
+  next_run?: string
+  running?: boolean
+  runs?: ScheduleRun[]
+  version: number
+  created: string
+  updated?: string
+  updated_by?: string
 }
 
 type FileEntry = { name: string; type: 'file' | 'dir' | 'link' | 'other'; size: number; mode: string; modified?: string }
@@ -211,7 +247,10 @@ type Translate = (key: string, vars?: Record<string, string | number>) => string
 
 // actionText names an action the access rules allow, in words.
 export function actionText(t: Translate, a: string): string {
-  return ({ shell: t('Shell'), exec: t('Run commands'), upload: t('Upload'), download: t('Download'), forward: t('Port forwarding') } as Record<string, string>)[a] ?? a
+  return ({
+    shell: t('Shell'), exec: t('Run commands'), upload: t('Upload'), download: t('Download'), forward: t('Port forwarding'),
+    copy: t('Copy'), paste: t('Paste'),
+  } as Record<string, string>)[a] ?? a
 }
 
 // ruleTitle is how the console names an access rule: a subject's own machine access and the rule for

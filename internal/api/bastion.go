@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"path"
 	"slices"
@@ -23,9 +25,10 @@ func init() { Routes = append(Routes, bastionRoutes...) }
 
 var bastionRoutes = []string{
 	"GET /api/v1/ssh", "POST /api/v1/ssh/pause", "POST /api/v1/ssh/resume",
-	"GET /api/v1/machines", "POST /api/v1/machines", "GET /api/v1/machines/{name}", "PATCH /api/v1/machines/{name}", "DELETE /api/v1/machines/{name}",
+	"GET /api/v1/machines", "POST /api/v1/machines", "POST /api/v1/machines/import", "GET /api/v1/machines/{name}", "PATCH /api/v1/machines/{name}", "DELETE /api/v1/machines/{name}",
 	"GET /api/v1/machines/{name}/history", "POST /api/v1/machines/{name}/restore", "PUT /api/v1/machines/{name}/connector",
 	"POST /api/v1/machines/{name}/check", "GET /api/v1/machines/{name}/access",
+	"PUT /api/v1/machines/{name}/favourite", "DELETE /api/v1/machines/{name}/favourite",
 	"POST /api/v1/machines/{name}/run", "POST /api/v1/machines/{name}/search",
 	"GET /api/v1/machines/{name}/files/text", "PUT /api/v1/machines/{name}/files/text", "PATCH /api/v1/machines/{name}/files/text",
 	"GET /api/v1/machines/{name}/files", "POST /api/v1/machines/{name}/files",
@@ -39,7 +42,7 @@ var bastionRoutes = []string{
 	"GET /api/v1/sessions", "GET /api/v1/sessions/{id}", "GET /api/v1/sessions/{id}/recording", "GET /api/v1/sessions/{id}/commands",
 	"GET /api/v1/sessions/{id}/transfers", "POST /api/v1/sessions/{id}/terminate", "GET /api/v1/sessions/{id}/live",
 	"GET /api/v1/commands", "GET /api/v1/file-transfers",
-	"GET /api/v1/jobs", "POST /api/v1/jobs", "GET /api/v1/jobs/{id}", "POST /api/v1/jobs/{id}/stop",
+	"GET /api/v1/jobs", "POST /api/v1/jobs", "POST /api/v1/jobs/files", "GET /api/v1/jobs/{id}", "POST /api/v1/jobs/{id}/stop",
 }
 
 func (s *Server) registerBastion(mux *http.ServeMux) {
@@ -49,6 +52,7 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 
 	mux.Handle("GET /api/v1/machines", s.withPrincipal("status:read|machines:ssh", s.listMachines))
 	mux.Handle("POST /api/v1/machines", s.with("machines:write", s.addMachine))
+	mux.Handle("POST /api/v1/machines/import", s.with("machines:write", s.importMachines))
 	mux.Handle("GET /api/v1/machines/{name}", s.withPrincipal("status:read|machines:ssh", s.getMachine))
 	mux.Handle("PATCH /api/v1/machines/{name}", s.with("machines:write", s.updateMachine))
 	mux.Handle("DELETE /api/v1/machines/{name}", s.with("machines:write", s.removeMachine))
@@ -57,6 +61,8 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("PUT /api/v1/machines/{name}/connector", s.with("machines:write", s.setConnector))
 	mux.Handle("POST /api/v1/machines/{name}/check", s.with("machines:ssh", s.checkMachineSSH))
 	mux.Handle("GET /api/v1/machines/{name}/access", s.withPrincipal("status:read|machines:ssh", s.machineAccess))
+	mux.Handle("PUT /api/v1/machines/{name}/favourite", s.withPrincipal("status:read|machines:ssh", s.favourite(true)))
+	mux.Handle("DELETE /api/v1/machines/{name}/favourite", s.withPrincipal("status:read|machines:ssh", s.favourite(false)))
 	mux.Handle("POST /api/v1/machines/{name}/run", s.with("machines:ssh", s.runCommand))
 	mux.Handle("POST /api/v1/machines/{name}/search", s.with("machines:ssh", s.searchFiles))
 	mux.Handle("GET /api/v1/machines/{name}/files/text", s.with("machines:ssh", s.readFile))
@@ -100,8 +106,10 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 
 	mux.Handle("GET /api/v1/jobs", s.withPrincipal("sessions:read|machines:ssh", s.listJobs))
 	mux.Handle("POST /api/v1/jobs", s.with("machines:ssh", s.startJob))
+	mux.Handle("POST /api/v1/jobs/files", s.with("machines:ssh", s.sendFile))
 	mux.Handle("GET /api/v1/jobs/{id}", s.withPrincipal("sessions:read|machines:ssh", s.getJob))
 	mux.Handle("POST /api/v1/jobs/{id}/stop", s.with("machines:ssh|machines:write", s.stopJob))
+	s.registerSchedules(mux)
 }
 
 // ---- machines
@@ -115,10 +123,34 @@ type lastSession struct {
 	Live    bool      `json:"live"`
 }
 
-// machineItem is a machine in a list: its view and its latest session.
+// machineItem is a machine in a list: its view, its latest session and whether the person starred it.
 type machineItem struct {
 	sshgate.MachineView
 	LastSession *lastSession `json:"last_session,omitempty"`
+	Favourite   bool         `json:"favourite,omitempty"`
+}
+
+// favourite stars a machine for the person asking (on) or takes the star away: a preference of their
+// own, which gives no access. Agents and tokens have none.
+func (s *Server) favourite(on bool) func(http.ResponseWriter, *http.Request, store.Principal) {
+	return func(w http.ResponseWriter, r *http.Request, p store.Principal) {
+		if !p.Person() {
+			writeError(w, http.StatusForbidden, "auth.person_required", "favourite machines are a person's; an agent or a token has none")
+			return
+		}
+		list, err := s.Auth.Store.SetFavouriteMachine(p.User, r.PathValue("name"), on)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			writeError(w, http.StatusNotFound, "machine.not_found", "no machine called "+r.PathValue("name"))
+		case errors.Is(err, store.ErrTooManyFavourites):
+			writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+		case err != nil:
+			s.Log.Error("saving a favourite machine failed", "err", err)
+			writeError(w, http.StatusServiceUnavailable, "upstream", "the favourite could not be saved")
+		default:
+			writeJSON(w, http.StatusOK, map[string]any{"favourites": list})
+		}
+	}
 }
 
 // lastSessions is each machine's latest session p may see, among the latest thousand.
@@ -151,9 +183,9 @@ func (s *Server) machineFilter(r *http.Request) (func(sshgate.MachineView) bool,
 	lk, lv, _ := strings.Cut(q.Get("label"), "=")
 	state, text := q.Get("state"), strings.ToLower(q.Get("q"))
 	switch state {
-	case "", "connected", "disconnected", "core", "reachable":
+	case "", "connected", "disconnected", "core", "reachable", "favourite":
 	default:
-		return nil, errors.New("state is connected, disconnected, core or reachable")
+		return nil, errors.New("state is connected, disconnected, core, reachable or favourite")
 	}
 	return func(v sshgate.MachineView) bool {
 		switch {
@@ -193,10 +225,15 @@ func (s *Server) listMachines(w http.ResponseWriter, r *http.Request, p store.Pr
 		return
 	}
 	last := s.lastSessions(p)
+	var starred []string
+	if p.Person() {
+		starred = s.SSH.Store().FavouriteMachines(p.User)
+	}
 	items := []machineItem{}
 	for _, v := range l.Machines {
-		if keep(v) {
-			items = append(items, machineItem{MachineView: v, LastSession: last[v.Name]})
+		star := slices.Contains(starred, v.Name)
+		if keep(v) && (r.URL.Query().Get("state") != "favourite" || star) {
+			items = append(items, machineItem{MachineView: v, LastSession: last[v.Name], Favourite: star})
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"machines": items, "ssh_config": l.SSHConfig, "known_hosts": l.KnownHosts})
@@ -416,6 +453,9 @@ type ruleInput struct {
 	Actions     *[]string              `json:"actions"`
 	ValidFrom   *string                `json:"valid_from"`
 	ValidUntil  *string                `json:"valid_until"`
+	Sources     *[]string              `json:"sources"`
+	Windows     *[]store.TimeWindow    `json:"windows"`
+	TimeZone    *string                `json:"time_zone"`
 	Enabled     *bool                  `json:"enabled"`
 	IfVersion   int64                  `json:"if_version"`
 }
@@ -453,6 +493,13 @@ func (s *Server) saveAccessRule(w http.ResponseWriter, r *http.Request, who brid
 	if in.Actions != nil {
 		rule.Actions = *in.Actions
 	}
+	if in.Sources != nil {
+		rule.Sources = *in.Sources
+	}
+	if in.Windows != nil {
+		rule.Windows = *in.Windows
+	}
+	set(in.TimeZone, &rule.TimeZone)
 	if in.Enabled != nil {
 		rule.Disabled = !*in.Enabled
 	}
@@ -799,7 +846,7 @@ func (s *Server) transferRecords(w http.ResponseWriter, r *http.Request, p store
 
 func (s *Server) listJobs(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	q := r.URL.Query()
-	f := sshgate.JobFilter{State: q.Get("state"), Actor: q.Get("actor")}
+	f := sshgate.JobFilter{State: q.Get("state"), Actor: q.Get("actor"), Schedule: q.Get("schedule")}
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 500 {
@@ -814,6 +861,33 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request, p store.Princi
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"jobs": out})
+}
+
+// sendFile sends the body, a file, to the same path on several machines: ?path= (a directory when it
+// ends in /), ?name= (the file's name), ?machines= and ?groups= (comma-separated), ?account=.
+func (s *Server) sendFile(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	q := r.URL.Query()
+	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, sshgate.MaxSendFile))
+	if err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "file.too_large", fmt.Sprintf("a file sent to many machines is at most %d MiB", sshgate.MaxSendFile>>20))
+		return
+	}
+	list := func(v string) []string {
+		var out []string
+		for _, x := range strings.Split(v, ",") {
+			if x = strings.TrimSpace(x); x != "" {
+				out = append(out, x)
+			}
+		}
+		return out
+	}
+	j, err := s.SSH.SendFile(r.Context(), gateActor(who), sshgate.SendFileInput{Name: q.Get("name"), Path: q.Get("path"),
+		Machines: list(q.Get("machines")), Groups: list(q.Get("groups")), Account: q.Get("account")}, content)
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, j)
 }
 
 func (s *Server) startJob(w http.ResponseWriter, r *http.Request, who bridge.Actor) {

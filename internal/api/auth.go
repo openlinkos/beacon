@@ -162,6 +162,19 @@ func (a *Auth) client(r *http.Request) netip.Addr {
 	return netip.Addr{}
 }
 
+// ClientAddr is the request's client address, through the trusted proxies: what access rules limited
+// to source addresses check (store.Principal.From). Without a resolver, the connection's own address.
+func (a *Auth) ClientAddr(r *http.Request) netip.Addr {
+	if a == nil {
+		return netip.Addr{}
+	}
+	if a.IP != nil {
+		ip, _ := a.IP.ClientIP(r)
+		return ip
+	}
+	return clientip.Remote(r)
+}
+
 // Separate is an Auth on the same store and client addresses that counts its failures apart. The
 // machines' gateway keeps its own, so that what people's and agents' clients get wrong never stops
 // monitoring data, and the other way round.

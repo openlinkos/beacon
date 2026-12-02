@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
-import { api, errorText, useResource } from '../../lib/api'
+import { api, apiURL, csrf, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
@@ -160,21 +160,32 @@ export function JobsPage({ selected }: { selected?: string }) {
   const ssh = useCan('machines:ssh')
   const jobs = useResource<{ jobs: Job[] }>('/jobs', { interval: 10_000 })
   const [adding, setAdding] = useState(false)
+  const [sending, setSending] = useState(false)
   const columns: Column<Job>[] = [
     { key: 'created', header: t('Started'), width: '170px', value: j => j.created, render: j => <time className="nowrap" dateTime={j.created}>{format.dateTime(j.created)}</time> },
-    { key: 'command', header: t('Command'), primary: true, render: j => <code className="mono-text command-cell">{j.command}</code> },
-    { key: 'actor', header: t('Who'), render: j => j.actor },
+    {
+      key: 'command', header: t('Command'), primary: true, value: j => j.command,
+      render: j => j.file
+        ? <span className="session-what"><Icon name="upload" size="xs" /><code className="mono-text command-cell">{j.file.name} → {j.file.path}</code></span>
+        : <code className="mono-text command-cell">{j.command}</code>,
+    },
+    { key: 'actor', header: t('Who'), render: j => j.schedule ? <span className="subject" title={t('A run of a scheduled job')}><Icon name="calendar-clock" size="xs" />{j.actor}</span> : j.actor },
     { key: 'machines', header: t('Machines'), value: j => j.results.length, render: j => t('{ok} of {count} succeeded', { ok: j.results.filter(r => r.state === 'ok').length, count: j.results.length }) },
     { key: 'state', header: t('State'), width: '120px', render: j => <span className={'pill-status ' + jobTone[j.state]}>{jobState(t, j.state)}</span> },
   ]
   return (
     <div className="page-stack">
       <PageHeader title={t('Jobs')} subtitle={t('One command on several machines at once, each a recorded session. Agents start them with run_command.')}
-        actions={ssh && <button type="button" className="button primary" onClick={() => setAdding(true)}><Icon name="play" size="xs" /><span>{t('Run a command')}</span></button>} />
+        actions={<>
+          <a className="button" href={href('/job-schedules')}><Icon name="calendar-clock" size="xs" /><span>{t('Scheduled jobs')}</span></a>
+          {ssh && <button type="button" className="button" onClick={() => setSending(true)}><Icon name="upload" size="xs" /><span>{t('Send a file to machines')}</span></button>}
+          {ssh && <button type="button" className="button primary" onClick={() => setAdding(true)}><Icon name="play" size="xs" /><span>{t('Run a command')}</span></button>}
+        </>} />
       <DataTable label={t('Jobs')} rows={jobs.data?.jobs} loading={jobs.loading} error={jobs.error && errorText(jobs.error)} columns={columns} rowKey={j => j.id}
         defaultSort={{ key: 'created', dir: 'desc' }} onRowClick={j => navigate(href('/jobs/' + enc(j.id)))} activeKey={selected}
         empty={<EmptyState icon="layers" title={t('No jobs yet')}>{t('Run a command on several machines, or every machine of a group, and see each one\'s output.')}</EmptyState>} />
       {adding && <NewJob onClose={() => setAdding(false)} onStarted={async j => { setAdding(false); await jobs.reload(); navigate(href('/jobs/' + enc(j.id))) }} />}
+      {sending && <SendFile onClose={() => setSending(false)} onStarted={async j => { setSending(false); await jobs.reload(); navigate(href('/jobs/' + enc(j.id))) }} />}
       {selected && <JobDrawer id={selected} onClose={() => navigate(href('/jobs'))} onChanged={() => void jobs.reload()} />}
     </div>
   )
@@ -238,6 +249,78 @@ function NewJob({ onClose, onStarted }: { onClose: () => void; onStarted: (j: Jo
   )
 }
 
+function size(n: number): string {
+  if (n < 1024) return n + ' B'
+  if (n < 1 << 20) return (n / 1024).toFixed(1) + ' KiB'
+  return (n / (1 << 20)).toFixed(1) + ' MiB'
+}
+
+// SendFile uploads a file once and has Beacon write it to the same path on each machine chosen, over
+// SFTP, as the access rules' upload action allows on each: a job of its own.
+function SendFile({ onClose, onStarted }: { onClose: () => void; onStarted: (j: Job) => void | Promise<void> }) {
+  const { t } = useI18n()
+  const machines = useResource<MachineList>('/machines')
+  const groups = useResource<{ groups: MachineGroup[] }>('/machine-groups')
+  const [file, setFile] = useState<File | null>(null)
+  const [target, setTarget] = useState('/tmp/')
+  const [picked, setPicked] = useState<string[]>([])
+  const [group, setGroup] = useState('')
+  const [account, setAccount] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const writable = useMemo(() => (machines.data?.machines ?? []).filter(m => m.access.some(a => a.actions.includes('upload'))), [machines.data])
+  const where = target.endsWith('/') && file ? target + file.name : target
+  async function send(e: FormEvent) {
+    e.preventDefault()
+    if (!file) return
+    setBusy(true)
+    setError('')
+    try {
+      const r = await fetch(apiURL('/jobs/files', { path: target, name: file.name, machines: picked.join(','), groups: group, account }), {
+        method: 'POST', body: file, credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf(), 'Content-Type': 'application/octet-stream' },
+      })
+      const body = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error((body as { error?: string }).error ?? r.statusText)
+      toast(t('Sending {name} to {count} machines', { name: file.name, count: (body as Job).results.length }))
+      await onStarted(body as Job)
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Drawer open wide title={t('Send a file to machines')} subtitle={t('Upload it once; Beacon writes it to the same path on each machine over SFTP, as the access rules allow uploading there. Each write is a session and a file transfer on record.')} onClose={onClose}
+      footer={<>
+        <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+        <button type="submit" form="send-file" className="button primary" disabled={busy || !file || !target.startsWith('/') || (picked.length === 0 && !group)}><Icon name="upload" size="xs" /><span>{t('Send')}</span></button>
+      </>}>
+      <form id="send-file" className="ws-form" onSubmit={send}>
+        <Field label={t('File')} htmlFor="sf-file" help={file ? t('{size}; at most 64 MiB.', { size: size(file.size) }) : t('At most 64 MiB.')}>
+          <input id="sf-file" type="file" onChange={e => setFile(e.target.files?.[0] ?? null)} />
+        </Field>
+        <Field label={t('Path on each machine')} htmlFor="sf-path" help={t('Absolute. Ending in /, a directory, where the file keeps its name: {path}', { path: where })}>
+          <input id="sf-path" className="mono-input" value={target} spellCheck={false} onChange={e => setTarget(e.target.value)} />
+        </Field>
+        <Field label={t('A machine group')} htmlFor="sf-group">
+          <select id="sf-group" value={group} onChange={e => setGroup(e.target.value)}>
+            <option value="">{t('None')}</option>
+            {(groups.data?.groups ?? []).map(g => <option key={g.id} value={g.id}>{g.path}</option>)}
+          </select>
+        </Field>
+        <Field label={t('Machines ({count})', { count: picked.length })}>
+          <ul className="member-list">
+            {writable.map(m => <li key={m.name}><label><input type="checkbox" checked={picked.includes(m.name)} onChange={e => setPicked(e.target.checked ? [...picked, m.name] : picked.filter(x => x !== m.name))} /> {m.name}</label></li>)}
+            {machines.data && writable.length === 0 && <li className="muted-text">{t('You may upload to no machine.')}</li>}
+          </ul>
+        </Field>
+        <Field label={t('Account')} htmlFor="sf-account" help={t('Empty: each machine\'s default the rules allow.')}><input id="sf-account" value={account} spellCheck={false} onChange={e => setAccount(e.target.value)} /></Field>
+        {error && <p className="operation-error" role="alert">{error}</p>}
+      </form>
+    </Drawer>
+  )
+}
+
 function JobDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const { t, format } = useI18n()
   const me = useMe()
@@ -254,9 +337,16 @@ function JobDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void
     }
   }
   return (
-    <Drawer open wide title={j ? j.command : id} subtitle={j ? j.actor + ' · ' + format.dateTime(j.created) : undefined} onClose={onClose}
+    <Drawer open wide title={j ? (j.file ? j.file.name + ' → ' + j.file.path : j.command) : id} subtitle={j ? j.actor + ' · ' + format.dateTime(j.created) : undefined} onClose={onClose}
       footer={j?.state === 'running' && (me.scopes.includes('machines:write') || j.actor === me.name) ? <button type="button" className="button danger" onClick={() => void stop()}><Icon name="x" size="xs" /><span>{t('Stop job')}</span></button> : undefined}>
       {job.error && <p className="operation-error">{errorText(job.error)}</p>}
+      {j?.file && (
+        <dl className="job-file">
+          <dt>{t('File')}</dt><dd><code className="mono-text">{j.file.name}</code> · {size(j.file.size)}</dd>
+          <dt>{t('Path on each machine')}</dt><dd><code className="mono-text">{j.file.path}</code></dd>
+          <dt>SHA-256</dt><dd><code className="mono-text">{j.file.sha256}</code></dd>
+        </dl>
+      )}
       {j && (
         <ul className="job-results">
           {j.results.map(r => (

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f2550d24
+sourceHash: sha256-c8d12928
 ---
 
 # 命令行
@@ -106,6 +106,7 @@ docker exec beacon beacon token list
 | --- | --- | --- |
 | `add` NAME HOST[:PORT] | `-user`、`-accounts`、`-labels`、`-groups`、`-platform`、`-critical`、`-note`、`-replace`、`-key`、`-host-key` | 固定机器的 host key 并按地址到达它。`-user` 是机器上的默认账号（默认 `beacon`）；`-accounts` 是更多账号，`name` 或 `name:note`，逗号分隔（它打印的配置只为这些账号信任 Beacon 的证书）；`-labels` 是 `key=value` 标签；`-groups` 是它所在的机器分组；`-platform` 为 `linux` 或 `other`；`-critical` 标记为核心机器，只有点名它的规则和 owner 能到；`-note` 写明它是什么；`-replace` 重新固定已添加机器的 host key |
 | `add` NAME connector | 同上 | NAT 后的机器，用 `ssh -R` 向外连到 Beacon；`-key` 是它外连用的公钥，`-host-key` 它的 host key（缺省在首次连接时学习） |
+| `import` FILE | `-commit` | 逐行检查一个 CSV 机器文件（`name`、`address`、`accounts`、`groups`、`labels`、`note`）；加 `-commit` 时添加没有问题的行，并打印它们还剩什么要做（[从文件导入机器](../guide/machines.md#import-machines)） |
 | `set` NAME | `-accounts`、`-labels`、`-groups`、`-platform`、`-note`、`-critical` | 修改机器的设置：给出的每个参数替换对应设置（`-labels -` 和 `-groups -` 清空；`-critical true` 或 `false`） |
 | `who` NAME | | 谁能到达这台机器：每个人、Agent 和令牌，以哪些账号、能做什么、经由哪些规则 |
 | `group` | `-parent` | 机器树：`group list`、`group add NAME [-parent ID]`、`group remove ID`、`group put ID MACHINE…` 和 `group take ID MACHINE…` |
@@ -119,7 +120,7 @@ docker exec beacon beacon token list
 | 子命令 | 参数 | 作用 |
 | --- | --- | --- |
 | `list` | | 所有访问规则：主体、机器、账号、动作、状态 |
-| `add` | `-name`、`-subjects`、`-machines`、`-accounts`、`-actions`、`-from`、`-until` | 一条规则。`-subjects` 为 `everyone`、`user:NAME`、`group:NAME`、`agent:NAME`、`token:NAME`，逗号分隔；`-machines` 为 `all`、机器名、`group:ID`、`label:KEY=VALUE`（核心机器只能按名字）；`-accounts` 允许的账号（不填为全部）；`-actions` 取自 `shell`、`exec`、`upload`、`download`、`forward`（默认全部）；`-from` 和 `-until` 为 RFC 3339 时间 |
+| `add` | `-name`、`-subjects`、`-machines`、`-accounts`、`-actions`、`-from`、`-until`、`-sources`、`-windows`、`-time-zone` | 一条规则。`-subjects` 为 `everyone`、`user:NAME`、`group:NAME`、`agent:NAME`、`token:NAME`，逗号分隔；`-machines` 为 `all`、机器名、`group:ID`、`label:KEY=VALUE`（核心机器只能按名字）；`-accounts` 允许的账号（不填为全部）；`-actions` 取自 `shell`、`exec`、`upload`、`download`、`forward`、`copy`、`paste`（默认全部）；`-from` 和 `-until` 为 RFC 3339 时间；`-sources` 规则适用的来源网段（CIDR 或地址，逗号分隔）；`-windows` 规则适用的时段（`mon-fri 09:00-18:00;sat 10:00-14:00`），按 `-time-zone` 计（默认 UTC） |
 | `remove` ID、`enable` ID、`disable` ID | | 删除规则，或启用、停用 |
 | `reach` SUBJECT | | 一个主体（`user:NAME`、`agent:NAME`、`token:NAME`）现在能到达什么，逐台机器列出 |
 | `commands` | `-name`、`-pattern`、`-action`、`-priority`、`-subjects`、`-machines`、`-message` | 命令规则：`commands list`、`commands add`（正则表达式 `-pattern`；`-action` 为 `block`、`alert` 或 `allow`；`-priority` 小的先应用；`-message` 是被拒绝者看到的话）和 `commands remove ID` |

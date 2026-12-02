@@ -152,7 +152,7 @@ func addMachineTools(s *mcp.Server, g SSH) {
 
 	registerTool(s, &mcp.Tool{Name: "list_machines", Title: "List machines", Annotations: read,
 		Description: "The machines Beacon reaches through its SSH channel: for each, its accounts, labels and groups and what you may do there " +
-			"(access: each account and its actions: shell, exec, upload, download, forward), and an ssh_config block and known_hosts line for " +
+			"(access: each account and its actions: shell, exec, upload, download, forward, and copy and paste for the console's terminal), and an ssh_config block and known_hosts line for " +
 			"your own ssh, scp, sftp or rsync (sign in as MACHINE or ACCOUNT@MACHINE; no key needed beyond your own)."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in listMachinesIn) (*mcp.CallToolResult, sshgate.Machines, error) {
 			who, err := gate(ctx, "status:read", "machines:ssh")

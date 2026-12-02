@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -66,6 +67,9 @@ type Deps struct {
 	Pages *link.Pages
 	// Leader reports whether this instance holds the HA lease. Nil means always leader (no HA).
 	Leader func() bool
+	// Watermark is where the console's terminal shows a watermark: core (critical machines; the
+	// default), all or off (config ssh.watermark).
+	Watermark string
 }
 
 // Gate is the SSH channel.
@@ -99,6 +103,9 @@ type Actor struct {
 	Via  string
 	Key  string
 	Cred string // the credential it came with: token:NAME, grant:ID or key:FINGERPRINT; none for the console and the command line
+	// From is where it came from: the SSH client's address, or the HTTP client's; invalid when none (the
+	// command line, a scheduled job). Access rules limited to source addresses check it each time.
+	From netip.Addr
 }
 
 // Errors the API and MCP turn into answers. They are wrapped with details.
@@ -188,6 +195,30 @@ func (g *Gate) UpdateSettings(publicAddr string, sourceAddrs []string, keep time
 	g.d.Lang = lang
 	g.d.Bot = bot
 	g.cfgMu.Unlock()
+}
+
+// SetWatermark sets where the console's terminal shows a watermark: core, all or off.
+func (g *Gate) SetWatermark(mode string) {
+	if g == nil {
+		return
+	}
+	g.cfgMu.Lock()
+	g.d.Watermark = mode
+	g.cfgMu.Unlock()
+}
+
+// watermark reports whether the console's terminal shows a watermark over a session on m.
+func (g *Gate) watermark(m store.Machine) bool {
+	g.cfgMu.RLock()
+	mode := g.d.Watermark
+	g.cfgMu.RUnlock()
+	switch mode {
+	case "all":
+		return true
+	case "off":
+		return false
+	}
+	return m.Critical
 }
 
 // PublicAddress returns the configured external host:port of the SSH channel.
@@ -459,12 +490,13 @@ func (g *Gate) post(ctx context.Context, text string) {
 	}
 }
 
-// principal resolves who, afresh: what it may do now.
+// principal resolves who, afresh: what it may do now, from where it came.
 func (g *Gate) principal(who Actor) (store.Principal, bool) {
 	if who.Key == "" {
 		return store.Principal{}, false
 	}
-	return g.d.Store.PrincipalWith(who.Key, who.Cred)
+	p, ok := g.d.Store.PrincipalWith(who.Key, who.Cred)
+	return p.From(who.From), ok
 }
 
 // reachable lists the machines the principal may reach.
@@ -654,6 +686,14 @@ func remoteIP(c net.Conn) string {
 	return host
 }
 
+// addrOf is a connection's remote address, for access rules limited to source addresses.
+func addrOf(a net.Addr) netip.Addr {
+	if ap, err := netip.ParseAddrPort(a.String()); err == nil {
+		return ap.Addr().Unmap()
+	}
+	return netip.Addr{}
+}
+
 // Serve answers SSH connections on ln until ln is closed or ctx ends: agents', whose user name is the
 // machine they want, and connector machines', which sign in as themselves (connector.go). Ctx is this
 // instance's hold on the channel: when it ends (the HA lease is lost, or Beacon stops), ln is closed, and
@@ -741,7 +781,8 @@ func (g *Gate) serveConn(ctx context.Context, nc net.Conn, cfg *ssh.ServerConfig
 		g.serveConnector(sc, chans, reqs, name) // a machine's own connection: not an agent's, so not tracked for the pause switch
 		return
 	}
-	who := Actor{Name: sc.Permissions.Extensions["name"], Via: "ssh", Key: sc.Permissions.Extensions["principal"], Cred: sc.Permissions.Extensions["cred"]}
+	who := Actor{Name: sc.Permissions.Extensions["name"], Via: "ssh", Key: sc.Permissions.Extensions["principal"], Cred: sc.Permissions.Extensions["cred"],
+		From: addrOf(nc.RemoteAddr())}
 	if g.menuTarget(who, sc.User()) {
 		g.signedIn(sshSignIn(sc, remoteIP(nc), "menu", nil))
 		g.serveMenu(ctx, sc, chans, reqs, who)

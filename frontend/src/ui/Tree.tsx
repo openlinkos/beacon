@@ -13,6 +13,9 @@ export type TreeNode = {
   count?: number
   icon?: string
   children?: TreeNode[]
+  // action is a small button at the end of the row (a star, say), shown on hover and while pressed; it
+  // is not a tab stop of its own, so the tree stays one.
+  action?: { icon: string; label: string; pressed?: boolean; onClick: () => void }
 }
 
 type Row = { node: TreeNode; depth: number; parent: string | null; open: boolean; leaf: boolean }
@@ -138,6 +141,12 @@ export function Tree({ nodes, selected, onSelect, label, searchable = true, defa
             {row.node.icon && <Icon name={row.node.icon} size="xs" />}
             <span className="tree-label">{highlight(row.node.label, q)}</span>
             {row.node.count !== undefined && <span className="tree-count">{row.node.count}</span>}
+            {row.node.action && (
+              <button type="button" tabIndex={-1} className={'tree-action' + (row.node.action.pressed ? ' on' : '')} aria-label={row.node.action.label}
+                aria-pressed={row.node.action.pressed} title={row.node.action.label} onClick={e => { e.stopPropagation(); row.node.action!.onClick() }}>
+                <Icon name={row.node.action.icon} size="xs" />
+              </button>
+            )}
           </li>
         ))}
         {rows.length === 0 && <li className="tree-none" role="none">{t('Nothing matches the search.')}</li>}

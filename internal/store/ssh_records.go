@@ -203,19 +203,30 @@ var bucketJobs = []byte("jobs")
 // Job is a command run on several machines at once: a batch from the console, or an agent's command in
 // the background. Each machine's run is a session of its own.
 type Job struct {
-	ID         string      `json:"id"`
-	Command    string      `json:"command"`
-	Cwd        string      `json:"cwd,omitempty"`
-	Timeout    int         `json:"timeout"` // seconds, per machine
-	Actor      string      `json:"actor"`
-	Principal  string      `json:"principal,omitempty"`
-	Via        string      `json:"via"`
-	Background bool        `json:"background,omitempty"`
-	State      string      `json:"state"` // running, done, stopped, interrupted
-	Created    time.Time   `json:"created"`
-	Ended      time.Time   `json:"ended,omitzero"`
-	StoppedBy  string      `json:"stopped_by,omitempty"`
-	Results    []JobResult `json:"results"`
+	ID         string `json:"id"`
+	Command    string `json:"command"`
+	Cwd        string `json:"cwd,omitempty"`
+	Timeout    int    `json:"timeout"` // seconds, per machine
+	Actor      string `json:"actor"`
+	Principal  string `json:"principal,omitempty"`
+	Via        string `json:"via"`
+	Background bool   `json:"background,omitempty"`
+	Schedule   string `json:"schedule,omitempty"` // the schedule whose run it is (job_schedules.go)
+	// File is a file sent to the machines (kind file) instead of a command.
+	File      *JobFile    `json:"file,omitempty"`
+	State     string      `json:"state"` // running, done, stopped, interrupted
+	Created   time.Time   `json:"created"`
+	Ended     time.Time   `json:"ended,omitzero"`
+	StoppedBy string      `json:"stopped_by,omitempty"`
+	Results   []JobResult `json:"results"`
+}
+
+// JobFile is a file a job sends to its machines: its name, size and SHA-256, and the path it goes to.
+type JobFile struct {
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+	Path   string `json:"path"`
 }
 
 // JobResult is one machine's part of a job. State is pending, running, ok (exit 0), failed (another exit),

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-0b2dec4a
+sourceHash: sha256-6f462b86
 ---
 
 # REST API
@@ -190,6 +190,8 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `PUT /api/v1/machines/{name}/connector` | `machines:write` | 设置或更换 NAT 后面的机器连出来用的密钥；用旧密钥建立的连接会被关掉 |
 | `POST /api/v1/machines/{name}/check` | `machines:ssh` | 检查有权访问的机器的登记路径、主机密钥和证书验证。无需请求正文，也无需打开远程会话 |
 | `GET /api/v1/machines/{name}/access` | `status:read` 或 `machines:ssh`，并且是人或有 `machines:write` | 谁能到达这台机器：每个人、Agent 和令牌，以哪些账号、能做什么、经由哪些规则 |
+| `POST /api/v1/machines/import` | `machines:write`，并能访问全部机器 | 一个 CSV 机器文件（请求体本身，`text/csv`，或 `{"csv": "..."}`）：每一行按添加机器时的规则检查；带 `?commit=true` 时添加没有问题的行，每台固定主机密钥。`{"rows": [...]}` 把预览返回的行发回来（[从文件导入机器](../guide/machines.md#import-machines)）；文件不是机器的 CSV 时返回 `import.bad_file` |
+| `PUT /api/v1/machines/{name}/favourite`、`DELETE /api/v1/machines/{name}/favourite` | `status:read` 或 `machines:ssh`，并且是人 | 给自己收藏这台机器，或取消收藏；列表里标为 `favourite`，`?state=favourite` 只留下收藏的。只是偏好，不给任何权限 |
 | `POST /api/v1/machines/{name}/run` | `machines:ssh` | 以机器的某个账号（`account`；不填则用规则允许的默认账号），在 `sh` 里、不分配终端执行一条命令（`command`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600）：返回退出码、stdout 和 stderr。需要 `exec`；命令规则可能拒绝它（`command.blocked`）或标记为高危 |
 | `POST /api/v1/machines/{name}/search` | `machines:ssh` | 在指定的物理项目目录按字面、区分大小写搜索文本。返回路径、行号、摘录、完整性和会话 ID。需要 `download` |
 | `GET /api/v1/machines/{name}/files/text` | `machines:ssh` | 文本文件的若干行，带行号（`path`、`offset`、`limit`：默认 2000 行）。需要 `download` |
@@ -230,6 +232,11 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `POST /api/v1/jobs` | `machines:ssh` | 在多台 `machines` 和 `groups` 里的机器上（最多 100 台）执行 `command`，每次 10 台，每台都是一次记录在案的会话，检查与 `run` 相同。立即返回 `202` |
 | `GET /api/v1/jobs/{id}` | `sessions:read` 或 `machines:ssh` | 一个作业，带每台机器的状态、退出码和目前为止的输出（最近 64 KiB） |
 | `POST /api/v1/jobs/{id}/stop` | `machines:ssh` 或 `machines:write` | 停止作业：由启动它的人或有 `machines:write` 的人 |
+| `POST /api/v1/jobs/files` | `machines:ssh` | 把请求体（一个最大 64 MiB 的文件）发送到多台 `machines` 和 `groups`（逗号分隔）里机器的 `path`，每次 10 台，每台都经 SFTP、按那里的 `upload` 动作检查，都是一次记录在案的会话并留下文件传输记录（[向多台机器发送文件](../guide/machines.md#send-a-file)）。返回 `202` 和作业 |
+| `GET /api/v1/job-schedules`、`GET /api/v1/job-schedules/{id}` | `sessions:read` 或 `machines:ssh` | 定时作业及其最近的运行：调用者自己的；有 `machines:write` 的人看到全部。`GET /api/v1/jobs?schedule=ID` 列出某个定时作业的作业 |
+| `POST /api/v1/job-schedules` | `machines:ssh`，并且是人 | 在 `machines` 和 `groups` 上按计划运行 `command`：`cron`（按 `time_zone` 计的五个字段）或 `every`（分钟）。以创建者的身份运行，每次运行都重新检查（[定时作业](../guide/machines.md#scheduled-jobs)） |
+| `PATCH /api/v1/job-schedules/{id}`、`DELETE /api/v1/job-schedules/{id}` | `machines:ssh` 或 `machines:write` | 修改或删除定时作业：运行的内容只有创建者能改；有 `machines:write` 的人可以停用、启用或删除任何人的 |
+| `POST /api/v1/job-schedules/{id}/run` | `machines:ssh` | 不按计划立即运行一次：只有创建者能这样做。返回 `202` 和作业 |
 
 设有机器范围的凭据只能看到其有权访问的机器在本次注册期间产生的会话。Beacon 先按机器范围筛选，再应用 `limit`。请求无权读取的文字记录或录像时，与请求不存在的会话一样，返回 `404 session.not_found`。`page` 字段指向控制台的登录入口。
 
@@ -604,6 +611,8 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `session.terminate_forbidden` | 403 | 结束这个会话需要有 `machines:write` 且能看到它的人，或会话自己的主体 |
 | `session.terminated` | 409 | 调用所在的会话被人结束了 |
 | `job.not_found` | 404 | 没有这个 ID、且调用者能看到的作业 |
+| `schedule.not_found` | 404 | 没有这个 ID、且调用者能看到的定时作业 |
+| `import.bad_file` | 400 | 文件不是机器的 CSV：没有带 `name` 和 `address` 的列名行、有 Beacon 不认识的列、不是 UTF-8、超过 500 台机器或 1 MiB |
 | `records.unavailable` | 503 | 命令记录或文件传输暂时无法读取 |
 | `auth.forbidden` | 403 | 请求不是同源的，而 WebSocket 必须同源 |
 | `machine.unreachable` | 503 | Beacon 连不上这台机器 |

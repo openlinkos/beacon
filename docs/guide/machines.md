@@ -81,6 +81,24 @@ The console does the same for someone with `machines:write` and access to all ma
 
 A machine Beacon cannot reach is added the other way round: [Machines behind NAT](#machines-behind-nat).
 
+### Import machines from a file {#import-machines}
+
+Many machines come in a CSV file, one a row, under a header row that names the columns: `name` and `address`, and `accounts`, `groups`, `labels` and `note` when you want them. Several accounts, groups or labels in a cell are separated by semicolons; an account may carry a note after a colon; a group is given by its ID, its path or a name no other group has; `connector` is the address of a machine behind NAT.
+
+```csv
+name,address,accounts,groups,labels,note
+web-1,192.0.2.10,beacon;deploy:Deploys the site,Production / Web,env=prod;role=web,Serves www.example.com
+nat-1,connector,beacon,Staging,env=staging,Behind NAT
+```
+
+```bash
+docker cp machines.csv beacon:/tmp/machines.csv
+docker exec beacon beacon machine import /tmp/machines.csv            # check every row
+docker exec beacon beacon machine import /tmp/machines.csv -commit    # add the rows without problems
+```
+
+First every row is checked as adding the machine would check it, without reaching any machine: its name and address, its accounts, groups and labels, a name or address another machine has or another row repeats, and whether you may add it. Then the rows without problems are added, twenty at a time, each as `machine add` adds one: Beacon pins its host key (waiting at most 15 seconds for it), and the audit log records the machine and the import. Rows with problems are left out, and a machine that cannot be reached fails alone. Each machine added says what remains: the setup to run on it as root, printed once for the machines that need the same, or, behind NAT, its connector key and setup. The chat hears one line for the whole file. In the console, **Machines › … › Import machines from a CSV file** shows the rows with problems first and imports the others; REST takes the file at `POST /api/v1/machines/import` (`?commit=true` to add).
+
 ## Check machine SSH {#check-machine-ssh}
 
 After configuring and reloading sshd, open the enrolled machine under **Machines → Connect over SSH** and select **Check machine SSH**. You need the On call role or another role with SSH access to that machine. Beacon checks the registered route, verifies the pinned host key and tries its short-lived certificate without opening a shell or running a command. The signed-in result identifies where the check stopped, and the audit log records the attempt as `machine_ssh_check`.
@@ -145,7 +163,7 @@ A session without a terminal, such as a tool call or `ssh host command`, sends l
 
 A machine can accept Beacon's certificates for several **accounts**, each with a note on what it may do there (`deploy`: deploys the site; `beacon`: read only). The first is its default. `beacon machine add … -accounts deploy:deploys` adds them, `beacon machine set NAME -accounts …` changes them, and the setup Beacon prints trusts its certificate authority for those accounts alone. A machine also carries **labels** (`env=prod`) and sits in **machine groups**, a tree (`Production / Databases`); a machine may sit in several.
 
-**Access rules** say who reaches which machines, as which accounts, to do what: `shell`, `exec`, `upload`, `download`, `forward`. A rule names people, groups of people, everyone, agents or tokens, selects machines by name, by group or by label, and may be limited in time. A critical machine is selected only by name. [Access rules](../reference/permissions.md#access-rules) has the details.
+**Access rules** say who reaches which machines, as which accounts, to do what: `shell`, `exec`, `upload`, `download`, `forward`, and `copy` and `paste` in the console's terminal. A rule names people, groups of people, everyone, agents or tokens, selects machines by name, by group or by label, and may be limited in time, to source networks (`-sources 192.0.2.0/24`) and to times of the week (`-windows 'mon-fri 09:00-18:00'`). A critical machine is selected only by name. [Access rules](../reference/permissions.md#access-rules) has the details.
 
 ```bash
 docker exec beacon beacon machine group add Production
@@ -172,6 +190,14 @@ Every session can be watched while it runs (the console streams its output, or `
 Every command run on a machine is a **command record**: time, who (a person, or the person's agent), machine, account, command, exit status and risk, searchable across sessions. Every file moved is a **file transfer**: SFTP operation by operation (each checked against `upload` and `download`), `scp` and `rsync` copies, and the file tools, with direction, path, size and result (`denied` when a rule refused it). Both are kept as long as sessions are.
 
 A **job** runs one command on several machines, or every machine of a group, ten at a time, each a recorded session: the console's batch commands, or `run_command` with `machines`; with `background` it answers at once, and `get_job` returns each machine's output so far or stops it.
+
+### Send a file to many machines {#send-a-file}
+
+**Jobs › Send a file to machines** uploads a file once (at most 64 MiB), and Beacon writes it over SFTP to the same path on each machine chosen, or every machine of a group, ten at a time: a path ending in `/` is a directory, where the file keeps its name, and directories that are missing are made. Each machine is checked against the access rules' `upload` action, as the account chosen (each machine's default the rules allow when none); one it may not write to is refused alone. Each write is an SFTP session with its file transfer on record, and the whole is a job of its own: each machine's result, the file's size and SHA-256, and the path. REST: `POST /api/v1/jobs/files?path=/etc/app/&machines=web-1,web-2` with the file as the body.
+
+### Scheduled jobs {#scheduled-jobs}
+
+A person can run a job on a schedule: every so many minutes, or when a cron expression says (five fields, in a time zone: `30 3 * * *` with `Asia/Shanghai` is every day at 03:30 there). **Jobs › Scheduled jobs** adds one, switches it off or on, runs it at once and lists its latest runs; each run is a normal job with a link from its schedule. A scheduled job always runs as the person who made it, and only as far as they still reach its machines: saving it checks that they may run the command there now, and each run checks again, machine by machine. A run whose maker may no longer run jobs (their account disabled, their role lowered) is refused, and the refusal is in its history, the audit log and the chat. A run has no client address, so an access rule limited to source networks gives it nothing. A run that comes due while the one before still goes is skipped; runs missed while Beacon was stopped are not made up. Only its maker changes what a schedule runs; a person with `machines:write` sees every schedule and may switch any off or remove it. Agents schedule their own work and use `run_command`; REST has `/api/v1/job-schedules`.
 
 ## Reach a database {#databases}
 

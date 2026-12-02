@@ -38,7 +38,7 @@ func TestMachineTools(t *testing.T) {
 	op := connect(t, srv.URL, e.Token(t, "op", "status:read", "sessions:read", "machines:ssh", "machines:write"))
 
 	res, text := call(t, op, "list_machines", map[string]any{"label": "env=prod"})
-	if res.IsError || !strings.Contains(text, `"web-1"`) || strings.Contains(text, `"web-2"`) || !strings.Contains(text, `"actions":["shell","exec","upload","download","forward"]`) {
+	if res.IsError || !strings.Contains(text, `"web-1"`) || strings.Contains(text, `"web-2"`) || !strings.Contains(text, `"actions":["shell","exec","upload","download","forward","copy","paste"]`) {
 		t.Errorf("list_machines: %s", text)
 	}
 

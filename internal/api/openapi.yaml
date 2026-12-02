@@ -97,7 +97,7 @@ components:
             send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable,
-            access.denied, command.blocked, rule.not_found, rule.changed, rule.direct, group.not_found, subject.not_found,
+            access.denied, command.blocked, rule.not_found, rule.changed, rule.direct, group.not_found, subject.not_found, import.bad_file, schedule.not_found,
             session.not_live, session.terminate_forbidden, session.terminated, job.not_found, records.unavailable]
         docs:
           type: string
@@ -822,6 +822,7 @@ components:
             actor: {type: string}
             kind: {type: string}
             live: {type: boolean}
+        favourite: {type: boolean, description: "In lists: the person asking starred it (PUT /machines/{name}/favourite)"}
         metadata_version: {type: integer, description: Current settings version (0 for an unversioned machine)}
         registration: {type: string, description: Current enrolment for a response-machine assignment. Returned when the caller can change the designation and reach this machine.}
         host_key_fingerprint: {type: string, description: "SHA256 fingerprint of the host key pinned when the machine was added; empty for a connector machine whose key is learned when it first connects"}
@@ -875,8 +876,8 @@ components:
         actions: {type: array, items: {$ref: "#/components/schemas/Action"}}
     Action:
       type: string
-      enum: [shell, exec, upload, download, forward]
-      description: "shell: an interactive shell; exec: a command (run_command, jobs, ssh host command); upload and download: files (SFTP, scp, rsync, write_file, read_file; edit_file takes both); forward: ssh -L"
+      enum: [shell, exec, upload, download, forward, copy, paste]
+      description: "shell: an interactive shell; exec: a command (run_command, jobs, ssh host command); upload and download: files (SFTP, scp, rsync, write_file, read_file; edit_file takes both); forward: ssh -L; copy and paste: the clipboard in the console's terminal (the console's terminal only)"
     Subject:
       type: object
       required: [kind]
@@ -920,6 +921,9 @@ components:
         actions: {type: array, items: {$ref: "#/components/schemas/Action"}}
         valid_from: {type: string, format: date-time}
         valid_until: {type: string, format: date-time}
+        sources: {type: array, items: {type: string}, description: "Only requests from these networks (CIDR) get anything from the rule: the SSH client's address, or the HTTP client's. None: from anywhere"}
+        windows: {type: array, items: {$ref: "#/components/schemas/TimeWindow"}, description: "Only within these times of the week does the rule give anything. None: at any time"}
+        time_zone: {type: string, description: "The windows' time zone (IANA); UTC when none"}
         enabled: {type: boolean}
         state: {type: string, enum: [active, scheduled, expired, disabled]}
         direct: {type: boolean, description: "A subject's own machine access (origin): changed through the agent, the token or the person, never here"}
@@ -942,8 +946,18 @@ components:
         actions: {type: array, items: {$ref: "#/components/schemas/Action"}}
         valid_from: {type: string, description: "RFC 3339, or an empty string for none"}
         valid_until: {type: string, description: "RFC 3339, or an empty string for none"}
+        sources: {type: array, items: {type: string}, description: "Networks (192.0.2.0/24) or addresses; an empty list for from anywhere"}
+        windows: {type: array, items: {$ref: "#/components/schemas/TimeWindow"}, description: "An empty list for at any time"}
+        time_zone: {type: string, description: "An IANA name such as Asia/Shanghai; empty for UTC"}
         enabled: {type: boolean}
         if_version: {type: integer, description: Refuse the change if the rule's version has changed (rule.changed)}
+    TimeWindow:
+      type: object
+      required: [from, until]
+      properties:
+        days: {type: array, items: {type: integer, minimum: 0, maximum: 6}, description: "0 Sunday to 6 Saturday; none: every day"}
+        from: {type: string, description: "HH:MM"}
+        until: {type: string, description: "HH:MM; not after from: past midnight into the next day (22:00 to 06:00); 00:00 to 00:00 is the whole day"}
     CommandRule:
       type: object
       properties:
@@ -1034,6 +1048,15 @@ components:
         principal: {type: string}
         via: {type: string}
         background: {type: boolean}
+        schedule: {type: string, description: "The schedule whose run it is (GET /job-schedules/{id})"}
+        file:
+          type: object
+          description: "A file sent to the machines (POST /jobs/files) instead of a command; command then says what was sent where"
+          properties:
+            name: {type: string}
+            size: {type: integer}
+            sha256: {type: string}
+            path: {type: string}
         state: {type: string, enum: [running, done, stopped, interrupted]}
         created: {type: string, format: date-time}
         ended: {type: string, format: date-time}
@@ -1055,6 +1078,55 @@ components:
               truncated: {type: boolean, description: Earlier output was cut; the session's transcript keeps it}
               error: {type: string}
               code: {type: string, description: "The stable error code of a refused run"}
+    JobSchedule:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        command: {type: string}
+        machines: {type: array, items: {type: string}}
+        groups: {type: array, items: {type: string}, description: Machine group IDs; the machines in them its maker reaches at each run}
+        account: {type: string}
+        cwd: {type: string}
+        timeout: {type: integer, description: "Seconds each machine's run may take; 0: the default"}
+        cron: {type: string, description: "Five fields (minute hour day-of-month month day-of-week) in time_zone"}
+        every: {type: integer, description: Minutes between runs, instead of cron}
+        time_zone: {type: string, description: "IANA; UTC when empty"}
+        enabled: {type: boolean}
+        creator: {type: string, description: "The person who made it and as whom it runs (user:NAME)"}
+        creator_name: {type: string}
+        next_run: {type: string, format: date-time}
+        running: {type: boolean, description: Its latest run is still going; a run due meanwhile is skipped}
+        runs:
+          type: array
+          description: Its latest runs, newest first (at most 50)
+          items:
+            type: object
+            properties:
+              at: {type: string, format: date-time}
+              job: {type: string}
+              state: {type: string, enum: [started, refused, skipped]}
+              error: {type: string}
+        version: {type: integer}
+        created: {type: string, format: date-time}
+        updated: {type: string, format: date-time}
+        updated_by: {type: string}
+    JobScheduleInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {type: string}
+        command: {type: string}
+        machines: {type: array, items: {type: string}}
+        groups: {type: array, items: {type: string}}
+        account: {type: string}
+        cwd: {type: string}
+        timeout: {type: integer}
+        cron: {type: string}
+        every: {type: integer}
+        time_zone: {type: string}
+        enabled: {type: boolean}
+        if_version: {type: integer}
     Machines:
       type: object
       properties:
@@ -3532,7 +3604,7 @@ paths:
       parameters:
         - {name: group, in: query, schema: {type: string}, description: A machine group's ID; the groups under it count}
         - {name: label, in: query, schema: {type: string}, description: "KEY or KEY=VALUE"}
-        - {name: state, in: query, schema: {type: string, enum: [connected, disconnected, core, reachable]}}
+        - {name: state, in: query, schema: {type: string, enum: [connected, disconnected, core, reachable, favourite]}, description: "favourite: the machines the person asking starred"}
         - {name: q, in: query, schema: {type: string}, description: A part of the name, address or note}
       responses:
         "200":
@@ -4052,6 +4124,7 @@ paths:
       parameters:
         - {name: state, in: query, schema: {type: string, enum: [running, done, stopped, interrupted]}}
         - {name: actor, in: query, schema: {type: string}}
+        - {name: schedule, in: query, schema: {type: string}, description: The runs of one schedule}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 50}}
       responses:
         "200":
@@ -4103,6 +4176,29 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Job"}
         default: {$ref: "#/components/responses/Error"}
+  /jobs/files:
+    post:
+      tags: [Machines & SSH]
+      summary: Send a file to the same path on several machines
+      description: "Scope: machines:ssh. The body is the file (at most 64 MiB). Beacon writes it over SFTP to path on each machine, making the directories that are missing (named, and those in the groups the caller reaches; at most 100), ten at a time, each as the access rules' upload action allows there, as account (the machine's default the rules allow when none), each a recorded SFTP session with its file transfer. A job of its own: answers 202 at once; GET /jobs/{id} follows each machine's result."
+      parameters:
+        - {name: path, in: query, required: true, schema: {type: string}, description: "Absolute; a directory when it ends in /, where the file keeps its name"}
+        - {name: name, in: query, schema: {type: string}, description: The file's name}
+        - {name: machines, in: query, schema: {type: string}, description: Comma-separated}
+        - {name: groups, in: query, schema: {type: string}, description: Machine group IDs, comma-separated}
+        - {name: account, in: query, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        "202":
+          description: The job as it starts
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Job"}
+        default: {$ref: "#/components/responses/Error"}
   /jobs/{id}/stop:
     post:
       tags: [Machines & SSH]
@@ -4113,6 +4209,89 @@ paths:
       responses:
         "200":
           description: The job as it stopped
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Job"}
+        default: {$ref: "#/components/responses/Error"}
+  /job-schedules:
+    get:
+      tags: [Machines & SSH]
+      summary: Scheduled jobs
+      description: "Scope: sessions:read or machines:ssh. The caller's own; every one for a person with machines:write."
+      responses:
+        "200":
+          description: Schedules, by name
+          content:
+            application/json:
+              schema: {type: object, properties: {schedules: {type: array, items: {$ref: "#/components/schemas/JobSchedule"}}}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Machines & SSH]
+      summary: Schedule a command on machines
+      description: "Scope: machines:ssh, and a person: a scheduled job is a person's and runs as them (agents use run_command). Give cron or every. Saving checks that they may run the command on its machines now (as for a job: exec, the account); each run checks again, machine by machine, and a run whose maker may no longer run jobs is refused and recorded. A run has no client address, so an access rule limited to source networks gives it nothing. Audited and told to the chat."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/JobScheduleInput"}
+      responses:
+        "201":
+          description: The schedule
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/JobSchedule"}
+        default: {$ref: "#/components/responses/Error"}
+  /job-schedules/{id}:
+    get:
+      tags: [Machines & SSH]
+      summary: One scheduled job, with its latest runs
+      description: "Scope: sessions:read or machines:ssh; its maker, or a person with machines:write"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The schedule
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/JobSchedule"}
+        default: {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [Machines & SSH]
+      summary: Change a scheduled job, or switch it off or on
+      description: "Scope: machines:ssh or machines:write. Only its maker changes what it runs; a person with machines:write may switch anyone's off or on. rule.changed when if_version is stale."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/JobScheduleInput"}
+      responses:
+        "200":
+          description: The schedule
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/JobSchedule"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Machines & SSH]
+      summary: Remove a scheduled job; its jobs stay on record
+      description: "Scope: machines:ssh or machines:write; its maker, or a person with machines:write"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "204": {description: Removed}
+        default: {$ref: "#/components/responses/Error"}
+  /job-schedules/{id}/run:
+    post:
+      tags: [Machines & SSH]
+      summary: Run a scheduled job now, outside its times
+      description: "Scope: machines:ssh; its maker only. The run goes into its history; its next run stays as it was."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "202":
+          description: The job as it starts
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Job"}
@@ -4208,6 +4387,85 @@ paths:
           content:
             application/json:
               schema: {type: object, properties: {path: {type: string}, bytes: {type: integer}}}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/import:
+    post:
+      tags: [Machines & SSH]
+      summary: Import machines from a CSV file, after a preview
+      description: "Scope: machines:write, with access to all machines, as for adding one. The body is the file itself (UTF-8, at most 1 MiB and 500 machines): a header row naming the columns name and address, and accounts, groups, labels and note when wanted; lists in a cell separated by semicolons (accounts beacon;deploy:a note, groups by ID, path or a name no other group has, labels env=prod;role=web); the address host[:port] or connector. Without commit, every row is checked as adding it would check it, without reaching a machine. With commit=true, the rows without problems are added, twenty at a time, each pinning its host key (waiting at most 15 seconds for it) and audited as an addition; rows with problems are left out. import.bad_file when the file is not a CSV of machines."
+      parameters:
+        - {name: commit, in: query, schema: {type: boolean}, description: Add the rows without problems; without it, a preview}
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: {type: string}
+          application/json:
+            schema:
+              type: object
+              description: "The file as text (csv), or the rows a preview returned (each checked again), as the console sends them back in parts to import"
+              properties:
+                csv: {type: string}
+                rows: {type: array, items: {type: object}}
+      responses:
+        "200":
+          description: Each row and what became of it
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  committed: {type: boolean}
+                  ready: {type: integer}
+                  problems: {type: integer}
+                  added: {type: integer}
+                  failed: {type: integer}
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        line: {type: integer}
+                        name: {type: string}
+                        address: {type: string}
+                        accounts: {type: array, items: {$ref: "#/components/schemas/MachineAccount"}}
+                        groups: {type: array, items: {type: string}, description: Group IDs}
+                        labels: {type: object, additionalProperties: {type: string}}
+                        note: {type: string}
+                        state: {type: string, enum: [ready, problem, added, failed]}
+                        problems: {type: array, items: {type: string}}
+                        error: {type: string}
+                        code: {type: string}
+                        setup: {type: string, description: "Added, a machine Beacon dials: what to run on it as root"}
+                        connector: {type: object, description: "Added, a machine behind NAT: its connector's setup, once its key is set"}
+                        host_key_fingerprint: {type: string}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/{name}/favourite:
+    put:
+      tags: [Machines & SSH]
+      summary: Star a machine, so that it comes first in the person's lists
+      description: "Scope: status:read or machines:ssh, and a person (auth.person_required otherwise). A preference of the person's own, like their language: it gives no access and is not audited."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The machines the person starred
+          content:
+            application/json:
+              schema: {type: object, properties: {favourites: {type: array, items: {type: string}}}}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Machines & SSH]
+      summary: Take the star away from a machine
+      description: "Scope: status:read or machines:ssh, and a person"
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The machines the person starred
+          content:
+            application/json:
+              schema: {type: object, properties: {favourites: {type: array, items: {type: string}}}}
         default: {$ref: "#/components/responses/Error"}
   /machines/{name}/access:
     get:

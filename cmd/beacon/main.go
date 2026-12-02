@@ -105,6 +105,8 @@ func usage(w io.Writer) {
                                               pin a machine's host key; prints what the machine needs
   beacon machine add NAME connector -key KEY|@FILE [-host-key KEY|@FILE] [...]
                                               a machine behind NAT, which connects out with ssh -R
+  beacon machine import FILE [-commit]       check a CSV file of machines (name, address, accounts, groups,
+                                              labels, note); -commit adds the rows without problems
   beacon machine connector NAME -key KEY|@FILE
                                               set or change the key it connects out with
   beacon machine list | machine remove NAME | machine ca
@@ -113,8 +115,10 @@ func usage(w io.Writer) {
   beacon machine group list | add NAME [-parent ID] | remove ID | put ID MACHINE… | take ID MACHINE…
   beacon access list | access remove ID | access enable ID | access disable ID
   beacon access add -name N -subjects everyone,user:U,group:G,agent:A,token:T -machines all,NAME,group:ID,label:K=V
-         [-accounts a,b] [-actions shell,exec,upload,download,forward] [-from T] [-until T]
-                                              who reaches which machines, as which accounts, to do what
+         [-accounts a,b] [-actions shell,exec,upload,download,forward,copy,paste] [-from T] [-until T]
+         [-sources 192.0.2.0/24,…] [-windows 'mon-fri 09:00-18:00;…'] [-time-zone Asia/Shanghai]
+                                              who reaches which machines, as which accounts, to do what,
+                                              from where and when
   beacon access reach user:NAME|agent:NAME|token:NAME
                                               what a subject reaches now
   beacon access commands list | add -name N -pattern RE [-action block|alert|allow] [-priority 100]
@@ -659,6 +663,7 @@ func serve(args []string, stderr io.Writer) int {
 			} else {
 				gate.UpdateSettings(next.SSH.PublicAddress, next.SSH.SourceAddresses, next.SSH.Keep.D(), nextLang, nil)
 			}
+			gate.SetWatermark(next.SSH.Watermark)
 		}
 		oa.SetSettings(next.PublicURL, !next.OAuth.Documents())
 		webSrv.UpdateSettings(nextLang, next.Location, next.Agents, next.Branding)

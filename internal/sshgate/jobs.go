@@ -34,6 +34,8 @@ type JobInput struct {
 	Cwd        string   `json:"cwd,omitempty"`
 	Timeout    int      `json:"timeout,omitempty"`
 	Background bool     `json:"-"`
+
+	schedule string // the schedule (store.JobSchedule) whose run this is
 }
 
 // ErrNoJob is a job that does not exist, or that the caller may not see.
@@ -113,7 +115,7 @@ func (g *Gate) StartJob(ctx context.Context, who Actor, in JobInput) (store.Job,
 	in.Timeout = min(in.Timeout, int(maxTimeout/time.Second))
 	now := g.now().UTC()
 	j := store.Job{ID: newID(now), Command: in.Command, Cwd: in.Cwd, Timeout: in.Timeout, Actor: who.Name, Principal: who.Key, Via: who.Via,
-		Background: in.Background, State: store.JobRunning, Created: now}
+		Background: in.Background, State: store.JobRunning, Created: now, Schedule: in.schedule}
 	for _, m := range machines {
 		j.Results = append(j.Results, store.JobResult{Machine: m, State: "pending"})
 	}
@@ -303,10 +305,10 @@ func (g *Gate) Job(p store.Principal, id string) (store.Job, error) {
 	return j, nil
 }
 
-// JobFilter narrows a list of jobs: State, and Actor (RanBy).
+// JobFilter narrows a list of jobs: State, Actor (RanBy) and Schedule (the runs of one).
 type JobFilter struct {
-	State, Actor string
-	Limit        int
+	State, Actor, Schedule string
+	Limit                  int
 }
 
 // Jobs lists the jobs p may see, the newest first.
@@ -321,7 +323,7 @@ func (g *Gate) Jobs(p store.Principal, f JobFilter) ([]store.Job, error) {
 		if rj := g.jobs.get(j.ID); rj != nil {
 			j = g.jobView(rj)
 		}
-		return (f.State == "" || j.State == f.State) && (f.Actor == "" || RanBy(j.Actor, f.Actor)) && g.mayJob(p, &j)
+		return (f.State == "" || j.State == f.State) && (f.Actor == "" || RanBy(j.Actor, f.Actor)) && (f.Schedule == "" || j.Schedule == f.Schedule) && g.mayJob(p, &j)
 	})
 	for i := range out {
 		if rj := g.jobs.get(out[i].ID); rj != nil {
@@ -405,7 +407,7 @@ func ErrorCode(err error) string {
 		{ErrForbidden, "machine.forbidden"}, {ErrUnreachable, "machine.unreachable"}, {ErrDisconnected, "machine.disconnected"},
 		{ErrRecordingLimit, "ssh.recording_limit"}, {ErrEvidenceUnavailable, "ssh.evidence_unavailable"},
 		{ErrRecordingFailed, "ssh.evidence_unavailable"}, {ErrTerminated, "session.terminated"}, {ErrStandby, "ssh.standby"},
-		{ErrMachineChanged, "machine.changed"}, {ErrBadInput, "bad_input"},
+		{ErrMachineChanged, "machine.changed"}, {ErrBadInput, "bad_input"}, {ErrExists, "machine.exists"}, {ErrAlias, "machine.alias"},
 	} {
 		if errors.Is(err, e.err) {
 			return e.code

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e9c7b717
+sourceHash: sha256-abc218ce
 ---
 
 # 系统设置
@@ -99,6 +99,7 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 | `ssh.public_address` | host:port | — | 外部连接通道的地址，用于 Beacon 生成的 ssh 配置 |
 | `ssh.source_addresses` | CIDR 段列表 | — | 设置后，证书只从这些地址可用 |
 | `ssh.keep` | 时长 | `4320h`（180 天） | 会话及其录像保留多久。至少 `24h` |
+| `ssh.watermark` | `core`、`all` 或 `off` | `core` | 控制台终端在哪里显示水印（人名、时间和会话，淡淡地铺在终端上）：核心机器、所有机器，或都不显示 |
 | `ssh.recordings` | `dir` 或 `s3` | `dir` | 会话录像存放位置：数据目录下的录像目录，或 S3 兼容存储桶（由 `ssh.recordings_s3` 指定） |
 | `ssh.recordings_s3.endpoint` | URL | — | 桶的地址，如 `https://s3.example.com`，内网 MinIO 用 `http://10.0.0.5:9000`。一律路径风格寻址 |
 | `ssh.recordings_s3.region` | 字符串 | `us-east-1` | 签名用的区域 |
