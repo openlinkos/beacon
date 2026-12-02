@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-92ae4abd
+sourceHash: sha256-814a5bbd
 ---
 
 # 给 Agent 一台机器
@@ -81,7 +81,7 @@ CA 的私钥能让持有者进入每一台信任它的机器。它从不离开�
 
 一台机器只有一条记录：不论谁来添加，Beacon 都拒绝在另一台机器的地址上、或用另一台机器名下的任何一把主机密钥添加机器（`machine.alias`）。一台机器名下有它添加时出示的每一把主机密钥，不论固定的是哪一把；Beacon 开始全部询问之前添加的机器，在用 `-replace` 重新添加之前，名下只有固定的那一把。从另一台机器的镜像克隆出来的机器，在生成自己的主机密钥之前（`rm /etc/ssh/ssh_host_*; ssh-keygen -A`，再重新加载 sshd），和那台机器共用主机密钥。Beacon 自己主机上的机器，即回环或链路本地地址、`localhost` 上的机器，只能在主机上用 `beacon machine add` 添加。Beacon 启动时，会在日志里列出在开始拒绝之前就被记录了两次的机器；把不该有的那条记录移除。
 
-持有 `machines:write` 并能访问全部机器的人，在控制台的**机器**页做同样的事：点名机器的凭据不能添加、修改或移除任何机器（[修改机器](../reference/permissions.md#changing-machines)）。**添加机器**填写名字、Beacon 如何连接它（**通过地址**，即 `host` 或 `host:port`；或 **NAT 之后：由它向外连接**，并填它向外连接用的密钥）、账号（除非修改，第一个是 `beacon`）、分组、标签、操作系统、备注；所有者还可以标为核心机器。添加后抽屉显示机器上要做的配置，和命令打印的是同一段。有 `machines:write` 时，机器的抽屉在**机器需要的设置**里再次显示它。抽屉的**编辑**可以改备注、账号、分组、标签和操作系统，所有者还可以改核心标记。重新固定主机密钥或更换连接器密钥，请在主机上用 `beacon machine add … -replace` 和 `beacon machine connector`。**移除**会先确认，并说明后果：机器被忘掉，它上面打开的连接会关掉，会话记录仍然保留。
+持有 `machines:write` 并能访问全部机器的人，在控制台的**机器**页做同样的事：点名机器的凭据不能添加、修改或移除任何机器（[修改机器](../reference/permissions.md#changing-machines)）。**添加机器**填写名字、Beacon 如何连接它（**通过地址**，即 `host` 或 `host:port`；或 **NAT 之后：由它向外连接**，并填它向外连接用的密钥）、账号（除非修改，第一个是 `beacon`）、**机器分组**、标签、操作系统、备注；所有者还可以标为核心机器。添加后抽屉显示机器上要做的配置，和命令打印的是同一段。有 `machines:write` 时，机器的抽屉在**机器需要的设置**里再次显示它。抽屉的**编辑**可以改备注、账号、机器分组、标签和操作系统，所有者还可以改核心标记。重新固定主机密钥或更换连接器密钥，请在主机上用 `beacon machine add … -replace` 和 `beacon machine connector`。**移除**会先确认，并说明后果：机器被忘掉，它上面打开的连接会关掉，会话记录仍然保留。
 
 Beacon 连不进去的机器，换个方向添加：见 [NAT 后面的机器](#machines-behind-nat)。
 
@@ -105,9 +105,11 @@ docker exec beacon beacon machine import /tmp/machines.csv -commit    # 添加�
 
 ## 检查机器 SSH {#check-machine-ssh}
 
-配置并重新加载 sshd 后，在**机器**页打开这台机器，在抽屉底部选择**检测 SSH**（`POST /api/v1/machines/{name}/check`）。你需要 `machines:ssh`（值班或更高角色），并且能访问这台机器；两者都有时才会出现这个按钮。Beacon 检查登记的连接路径与固定主机密钥，并尝试用短期证书登录，期间不会打开 shell 或执行命令。抽屉里会显示检查停在哪一步，例如 `connector_disconnected`、`host_key_mismatch` 或 `authentication_incomplete`；审计日志以 `machine_ssh_check` 记录这次检查。
+配置并重新加载 sshd 后，在**机器**页打开这台机器，在抽屉底部选择**检测 SSH**（`POST /api/v1/machines/{name}/check`）。你需要 `machines:ssh`（值班或更高角色），并且能访问这台机器；两者都有时才会出现这个按钮。Beacon 检查登记的连接路径与固定主机密钥，并尝试用短期证书登录，期间不会打开 shell 或执行命令。抽屉里用一句话说明检查停在哪一步、该查什么，例如连接器已离线，或证书登录未完成，下面附上结果代码（`connector_disconnected`、`host_key_mismatch`、`authentication_incomplete` 等）和时间。审计日志以 `machine_ssh_check` 记录这次检查。
 
 **机器 SSH 已就绪**表示 Beacon 到机器的握手通过。接着用下文的个人连接验证工作站能否访问，以及个人密钥能否登录。证书登录未完成时，检查机器账号、`TrustedUserCAKeys` 和 sshd 日志。主机密钥不匹配时，先核对机器指纹再更新固定密钥。NAT 后的机器需要让连接器登记到正确 sshd 端口的转发。
+
+检查以机器的默认账号登录。以其他账号打开终端、执行命令或操作文件时，如果机器拒绝了 Beacon 为该账号签发的证书，Beacon 会报 `machine.auth_refused`：机器上没有这个账号，或者它的 sshd 不信任 Beacon 的证书颁发机构（[添加机器](#add-a-machine)）。`machine.unreachable` 则表示 Beacon 根本连不上这台机器。
 
 ## 以自己的身份连接 {#connect-as-yourself}
 

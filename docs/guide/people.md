@@ -108,7 +108,7 @@ Before a sensitive action, such as revealing a secret or exporting, the console 
 
 ## Sessions and the sign-in log {#sessions-and-the-sign-in-log}
 
-**My account** lists your console sessions: the browser and device, the address, how you signed in, and when each was last used. **Sign out** ends one; **Sign out everywhere else** ends all but this one. A new password ends the others too. An owner signs someone out everywhere from their page on **People**. A sign-in lasts 12 hours (`security.session_lifetime`).
+**My account** lists your console sessions below your SSH keys, this session first and then the newest, ten to a page: the browser and device, the address, how you signed in, and when each was last used. **Sign out** ends one; **Sign out everywhere else** ends all but this one. A new password ends the others too. An owner signs someone out everywhere from their page on **People**. A sign-in lasts 12 hours (`security.session_lifetime`).
 
 The **Sign-ins** page is the sign-in log: every attempt to sign in to the console, for an MCP client's consent, and to the SSH channel, whether it worked or not, with the time, the username, the address, the browser and how. An owner sees everyone's; anyone else sees their own. It is kept as long as the audit log.
 

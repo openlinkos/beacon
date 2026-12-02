@@ -82,7 +82,7 @@ components:
             auth.challenge_expired, auth.disabled, auth.failed, auth.recent_sign_in, auth.device_scope, device.code_invalid, device.not_found,
             two_factor.unavailable, two_factor.not_pending, two_factor.off, two_factor.required, two_factor.failed, password.weak,
             sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
-            ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, machine.not_found, machine.forbidden, machine.unreachable, machine.exists, machine.alias,
+            ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.exists, machine.alias,
             machine.changed, machine.version_not_found,
             file.not_found, file.not_regular, file.binary, file.too_large, file.changed, edit.no_match, edit.ambiguous,
             session.not_found, session.recording_unavailable,
@@ -3318,7 +3318,7 @@ paths:
     post:
       tags: [Incidents]
       summary: Silence an alert group for a while
-      description: "Scope: alerts:write. As POST /silences for this group. A silence made with an agent's credential or a standalone token is recorded and shown, but people are still notified."
+      description: "Scope: alerts:write. As POST /silences for this group. A silence made with an agent's credential or a standalone token is recorded and shown, but people are still notified. On a silenced group, the new silence replaces the one made for it; an agent's or a token's is recorded beside a person's, which stays."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -4050,7 +4050,7 @@ paths:
         as binary messages and `{"type":"resize","cols":120,"rows":36}`; the server sends the shell's output
         as binary messages and JSON text messages: `{"type":"ready","sessionId":…,"machine":…}`,
         `{"type":"exit","sessionId":…,"exitCode":0}`, or `{"type":"error","code":…,"message":…}` with a
-        stable code (machine.disconnected, machine.unreachable, machine.forbidden, access.denied, ssh.paused,
+        stable code (machine.disconnected, machine.unreachable, machine.auth_refused, machine.forbidden, access.denied, ssh.paused,
         ssh.disabled, session.terminated) and the reason in the person's language. Agents use SSH or
         run_command instead.
       parameters:

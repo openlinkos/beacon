@@ -57,6 +57,8 @@ func terminalFailure(l i18n.Lang, err error) (code, message string) {
 		return "machine.disconnected", i18n.T(l, "Machine not connected: start the connector on the machine")
 	case errors.Is(err, sshgate.ErrUnreachable):
 		return "machine.unreachable", i18n.T(l, "Beacon could not reach the machine: check its address, firewall and SSH service")
+	case errors.Is(err, sshgate.ErrAuthRefused):
+		return "machine.auth_refused", i18n.T(l, "The machine refused Beacon's certificate for this account: check that the account exists on the machine and that its sshd trusts Beacon's certificate authority")
 	case errors.Is(err, sshgate.ErrPaused):
 		return "ssh.paused", i18n.T(l, "Access to machines is paused")
 	case errors.Is(err, sshgate.ErrNoMachine), errors.Is(err, sshgate.ErrForbidden):

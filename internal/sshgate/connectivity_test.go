@@ -102,6 +102,54 @@ func TestMachineSSHCheckDirect(t *testing.T) {
 	}
 }
 
+// TestDialTellsRefusalFromUnreachable checks that a machine which shows its pinned host key and then
+// refuses the account's certificate (no such account, or a certificate authority its sshd does not
+// trust) is ErrAuthRefused, saying what to check, while a connection that fails, before or during
+// authentication, or a different host key stays ErrUnreachable; the right certificate gets in.
+func TestDialTellsRefusalFromUnreachable(t *testing.T) {
+	e := setup(t)
+	who := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}
+	host, other := signer(t), signer(t)
+	channels := &atomic.Int64{}
+	dial := func(serve func(net.Conn), pin ssh.Signer) (*ssh.Client, error) {
+		ln := readinessListen(t, serve)
+		m := store.Machine{Name: "web-1", Address: ln.Addr().String(), User: "deploy", HostKey: authorized(pin)}
+		return e.g.dial(t.Context(), m, who, "test")
+	}
+
+	_, err := dial(readinessSSHD(host, other.PublicKey(), channels), host)
+	if !errors.Is(err, ErrAuthRefused) || errors.Is(err, ErrUnreachable) || ErrorCode(err) != "machine.auth_refused" ||
+		!strings.Contains(err.Error(), "web-1 did not accept it for deploy") || !strings.Contains(err.Error(), AddMachineDocs) {
+		t.Errorf("a machine refusing the certificate: %v", err)
+	}
+
+	c, err := dial(readinessSSHD(host, e.g.d.CA.PublicKey(), channels), host)
+	if err != nil {
+		t.Fatalf("a machine trusting Beacon's certificates: %v", err)
+	}
+	_ = c.Close()
+
+	for name, tc := range map[string]struct {
+		serve func(net.Conn)
+		pin   ssh.Signer
+	}{
+		"closed before the handshake": {func(nc net.Conn) { _ = nc.Close() }, host},
+		"a different host key":        {readinessSSHD(host, e.g.d.CA.PublicKey(), channels), other},
+		"dropped during authentication": {func(nc net.Conn) {
+			cfg := &ssh.ServerConfig{PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) {
+				_ = nc.Close()
+				return nil, errors.New("gone")
+			}}
+			cfg.AddHostKey(host)
+			_, _, _, _ = ssh.NewServerConn(nc, cfg)
+		}, host},
+	} {
+		if _, err := dial(tc.serve, tc.pin); !errors.Is(err, ErrUnreachable) || errors.Is(err, ErrAuthRefused) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestMachineSSHCheckNAT(t *testing.T) {
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}

@@ -136,7 +136,7 @@ export function ImportMachines({ groups, onClose, onDone }: { groups: MachineGro
                 : t('{ready} ready to import, {problems} with problems, which are left out.', { ready, problems: count('problem') })}
           </p>
           <table className="mini-table import-table">
-            <thead><tr><th>{t('Line in the file')}</th><th>{t('Machine')}</th><th>{t('Accounts')}</th><th>{t('Groups')}</th><th>{t('State')}</th></tr></thead>
+            <thead><tr><th>{t('Line in the file')}</th><th>{t('Machine')}</th><th>{t('Accounts')}</th><th>{t('Machine groups')}</th><th>{t('State')}</th></tr></thead>
             <tbody>
               {sorted.map(r => (
                 <tr key={r.line}>

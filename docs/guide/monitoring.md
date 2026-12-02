@@ -157,7 +157,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
   -d '{"name": "Germany - Frankfurt", "region": "overseas", "network": "BGP", "probe": {"timeout": "30s"}}'
 ```
 
-You will see the new version and the item, and the change is echoed to the alert chat. In the console, **Probe locations** lists each location with its region, network and how many monitors fail from it now. **Add location** does the same as the request above, and a location's drawer changes or removes it. With `machines:write` as well, its **Probe token** section has **Issue token** for the probe's first token and **Make a new token** to replace it; the secret is shown once.
+You will see the new version and the item, and the change is echoed to the alert chat. In the console, **Probe locations** lists each location with its region, network and how many monitors fail from it now. **Add location** does the same as the request above, and a location's drawer changes or removes it. With `machines:write` as well, its **Probe token** section has **Issue token** while the location has no token, and once it has one, **Make a new token** to replace it (confirmed: the probe stops pushing with the old one at once); the secret is shown once.
 
 The gateway labels everything a probe writes with `location`, `region`, `network` and `host` from the catalogue, and `job="probe"`. These take the place of anything the probe says about itself.
 
