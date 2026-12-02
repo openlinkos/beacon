@@ -47,6 +47,12 @@ func newEvaluator(cdb *configdb.Service, st *store.Store, rt *router.Router, log
 // recovery. The older webhook and Slack settings count as in force while they are set.
 func newChannels(st *store.Store, br *bridge.Bridge, key []byte, cdb *configdb.Service, mgr *config.Manager, log *slog.Logger) (*channels.Service, error) {
 	ch, err := channels.New(channels.Deps{Store: st, Bridge: br, Key: key, Monitors: cdb.Monitors, Log: log,
+		LocationName: func(id string) string {
+			if l, ok := cdb.Catalog().Location(id); ok {
+				return l.Name
+			}
+			return ""
+		},
 		Lang: func() i18n.Lang { c, _ := mgr.Current(); return language(c) },
 		Apply: func(ctx context.Context, who channels.Actor, id string) error {
 			_, err := cdb.AddChannel(ctx, configdb.Actor{Name: who.Name, Via: who.Via}, id)

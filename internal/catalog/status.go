@@ -47,6 +47,64 @@ type StatusPage struct {
 	Footer         Text                `yaml:"footer,omitempty" json:"footer,omitempty"`
 	ShowCertExpiry bool                `yaml:"show_cert_expiry,omitempty" json:"show_cert_expiry,omitempty"`
 	Pinned         *StatusAnnouncement `yaml:"pinned,omitempty" json:"pinned,omitempty"`
+	// RefreshSeconds is how often the page, open in a browser, reads itself again without a reload
+	// (StatusRefresh when 0); NoIndex asks search engines to leave the page out; CSS is the page's own
+	// stylesheet, which may not load anything (CheckStatusCSS).
+	RefreshSeconds int    `yaml:"refresh_seconds,omitempty" json:"refresh_seconds,omitempty"`
+	NoIndex        bool   `yaml:"noindex,omitempty" json:"noindex,omitempty"`
+	CSS            string `yaml:"css,omitempty" json:"css,omitempty"`
+}
+
+// How often a status page in a browser reads itself again: every 5 minutes unless the page says, and
+// no more often than every 30 seconds, as often as the page is computed.
+const (
+	StatusRefresh    = 300
+	MinStatusRefresh = 30
+	MaxStatusRefresh = 24 * 60 * 60
+)
+
+// Refresh is how often the page in a browser reads itself again, in seconds.
+func (p StatusPage) Refresh() int {
+	if p.RefreshSeconds == 0 {
+		return StatusRefresh
+	}
+	return p.RefreshSeconds
+}
+
+// MaxStatusCSS is how long a page's own stylesheet may be.
+const MaxStatusCSS = 16 << 10
+
+// statusCSSRefused are what a page's stylesheet may not say, in lower case: whatever loads something
+// (an image, a font, another stylesheet), and the old ways of running script from CSS. A backslash is
+// refused too, since an escape could spell any of them (\75 rl is url).
+var statusCSSRefused = []string{"url(", "image(", "image-set(", "cross-fade(", "element(", "src(", "@import", "@font-face",
+	"@namespace", "expression(", "javascript:", "\\", "<"}
+
+// CheckStatusCSS says what is wrong with a page's own stylesheet, if anything. It may restyle the page
+// but load nothing: no url(), @import, @font-face, image-set() or the like, no backslash escapes and no
+// angle brackets, at most 16 KiB. It is served from Beacon as a stylesheet of its own, so the pages'
+// Content-Security-Policy is the same with it as without.
+func CheckStatusCSS(css string) error {
+	if len(css) > MaxStatusCSS {
+		return fmt.Errorf("at most %d bytes", MaxStatusCSS)
+	}
+	if strings.ContainsFunc(css, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' }) || !utf8.ValidString(css) {
+		return errors.New("text without control characters")
+	}
+	lower := strings.ToLower(css)
+	for _, s := range statusCSSRefused {
+		if strings.Contains(lower, s) {
+			what := strings.TrimSuffix(s, "(")
+			switch s {
+			case "\\":
+				what = "a backslash"
+			case "<":
+				what = "an angle bracket"
+			}
+			return fmt.Errorf("%s is not allowed: a page's stylesheet restyles the page and loads nothing", what)
+		}
+	}
+	return nil
 }
 
 // StatusAnnouncement is a note pinned to the top of a page, such as a known problem being worked on.
@@ -365,6 +423,13 @@ func (c *Catalog) validateStatusPages(bad func(string, ...any)) {
 			if !alertNameRe.MatchString(a) {
 				bad("%s: alerts: %q is not an alert name such as ServiceDown", where, a)
 			}
+		}
+		if p.RefreshSeconds != 0 && (p.RefreshSeconds < MinStatusRefresh || p.RefreshSeconds > MaxStatusRefresh) {
+			bad("%s: refresh_seconds is how often the page reads itself again in a browser: %d to %d (%d when left out)", where,
+				MinStatusRefresh, MaxStatusRefresh, StatusRefresh)
+		}
+		if err := CheckStatusCSS(p.CSS); err != nil {
+			bad("%s: css: %v", where, err)
 		}
 		if p.Notes != "" && p.Notes != "public" && p.Notes != "all" {
 			bad("%s: notes is public (only notes that begin with \"public:\", the default) or all", where)

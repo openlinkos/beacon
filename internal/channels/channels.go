@@ -28,6 +28,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/i18n"
@@ -59,6 +60,8 @@ type Deps struct {
 	// Twins says which older single-purpose settings are still in force (notification_webhook,
 	// slack): a channel made from one stays quiet while it is.
 	Twins func() map[string]bool
+	// LocationName names a probe location for people, by its id; nil: the id.
+	LocationName func(id string) string
 	// Lang is the language messages are written in (the chat's); nil: English.
 	Lang func() i18n.Lang
 	Now  func() time.Time
@@ -105,12 +108,15 @@ type View struct {
 	Disabled     bool              `json:"disabled"`
 	Twin         string            `json:"replaces_setting,omitempty"`
 	Quiet        bool              `json:"quiet,omitempty"` // a twin while its setting is still in force
-	Monitors     int               `json:"monitors"`        // monitors that name it
-	Pending      int               `json:"pending"`         // notices waiting
-	LastError    string            `json:"last_error,omitempty"`
-	Created      time.Time         `json:"created"`
-	Updated      time.Time         `json:"updated"`
-	By           string            `json:"by,omitempty"`
+	// TitleTemplate and BodyTemplate are its own wording of firing, recovery and reminders (templates.go).
+	TitleTemplate string    `json:"title_template,omitempty"`
+	BodyTemplate  string    `json:"body_template,omitempty"`
+	Monitors      int       `json:"monitors"` // monitors that name it
+	Pending       int       `json:"pending"`  // notices waiting
+	LastError     string    `json:"last_error,omitempty"`
+	Created       time.Time `json:"created"`
+	Updated       time.Time `json:"updated"`
+	By            string    `json:"by,omitempty"`
 }
 
 // Input is a channel to add or change. Secrets holds the secret fields to set; one left out keeps its
@@ -123,13 +129,17 @@ type Input struct {
 	Secrets  map[string]string `json:"secrets,omitempty"`
 	Default  bool              `json:"default,omitempty"`
 	Disabled bool              `json:"disabled,omitempty"`
+	// TitleTemplate and BodyTemplate are the channel's own wording (templates.go); empty, Beacon's.
+	TitleTemplate string `json:"title_template,omitempty"`
+	BodyTemplate  string `json:"body_template,omitempty"`
 	// ApplyToAll adds the channel to every monitor.
 	ApplyToAll bool `json:"apply_to_all,omitempty"`
 }
 
 func (s *Service) view(c store.NotificationChannel, notices []store.ChannelNotice, twins map[string]bool) View {
 	v := View{ID: c.ID, Name: c.Name, Type: c.Type, Settings: c.Settings, SecretFields: c.SecretFields, Default: c.Default,
-		Disabled: c.Disabled, Twin: c.Twin, Quiet: c.Twin != "" && twins[c.Twin], Created: c.Created, Updated: c.Updated, By: c.By}
+		Disabled: c.Disabled, Twin: c.Twin, Quiet: c.Twin != "" && twins[c.Twin], TitleTemplate: c.TitleTemplate, BodyTemplate: c.BodyTemplate,
+		Created: c.Created, Updated: c.Updated, By: c.By}
 	if v.Settings == nil {
 		v.Settings = map[string]string{}
 	}
@@ -367,12 +377,17 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 	if err := check(in.Type, settings, all); err != nil {
 		return View{}, err
 	}
+	in.TitleTemplate, in.BodyTemplate = strings.TrimSpace(in.TitleTemplate), strings.TrimRightFunc(in.BodyTemplate, unicode.IsSpace)
+	if err := CheckTemplates(in.TitleTemplate, in.BodyTemplate); err != nil {
+		return View{}, err
+	}
 	box, names, err := s.seal(c.ID, current)
 	if err != nil {
 		return View{}, err
 	}
 	c.Name, c.Type, c.Settings, c.Secrets, c.SecretFields = in.Name, in.Type, settings, box, names
 	c.Default, c.Disabled, c.Updated, c.By = in.Default, in.Disabled, now, who.Name
+	c.TitleTemplate, c.BodyTemplate = in.TitleTemplate, in.BodyTemplate
 	action := "channel_add"
 	if existing {
 		action = "channel_change"

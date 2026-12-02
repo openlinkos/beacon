@@ -312,7 +312,14 @@ func TestMonitors(t *testing.T) {
 			t.Error("paused monitors are not probed")
 		}
 	}
-	group := monitor.Monitor{ID: "web", Name: "Web", Type: monitor.TypeGroup}
+	group := monitor.Monitor{ID: "web", Name: "Web", Type: monitor.TypeGroup, UpsideDown: true}
+	if _, _, err := e.s.SaveMonitor(ctx, api, group, "", 0); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "upside_down") {
+		t.Errorf("a group has no upside-down mode of its own: %v", err)
+	}
+	if _, err := e.s.Put(ctx, api, KindMonitor, "web", json.RawMessage(`{"type": "group", "upside_down": true}`), ""); !errors.Is(err, ErrInvalid) {
+		t.Errorf("nor through the configuration's routes: %v", err)
+	}
+	group.UpsideDown = false
 	if _, _, err := e.s.SaveMonitor(ctx, api, group, "", 0); err != nil {
 		t.Fatal(err)
 	}

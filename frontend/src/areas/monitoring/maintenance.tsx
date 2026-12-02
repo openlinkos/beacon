@@ -1,5 +1,5 @@
 // Maintenance: planned work that quiets the monitors it names and is announced on the status pages,
-// once, until ended, or recurring weekly, monthly or by cron in a time zone. A table page with a drawer
+// once, until ended, or recurring every so many days, weekly, monthly or by cron in a time zone. A table page with a drawer
 // to plan one. REST: GET/POST /maintenance, DELETE /maintenance/{id} (end it, or call it off).
 import { useState } from 'react'
 import type { FormEvent } from 'react'
@@ -18,6 +18,7 @@ type Row = Maintenance & { active: boolean; next_start?: string; next_end?: stri
 const strategyWords: Record<string, string> = {
   once: msg('Once'),
   manual: msg('Until ended'),
+  interval: msg('Every few days'),
   weekly: msg('Weekly'),
   monthly: msg('Monthly'),
   cron: msg('Cron'),
@@ -116,6 +117,8 @@ export function describe(t: (s: string, v?: Record<string, string | number>) => 
   if (!s || s.strategy === 'once') return t(strategyWords.once)
   const tz = s.timezone ? ' (' + s.timezone + ')' : ''
   switch (s.strategy) {
+    case 'interval':
+      return t('Every {count} days at {time} for {minutes} min', { count: s.interval_days ?? 1, time: s.start_time ?? '', minutes: s.minutes ?? 0 }) + tz
     case 'weekly':
       return t('Every {days} at {time} for {minutes} min', { days: (s.weekdays ?? []).map(d => t(weekdayWords[d])).join(', '), time: s.start_time ?? '', minutes: s.minutes ?? 0 }) + tz
     case 'monthly':
@@ -141,6 +144,7 @@ function MaintenanceDrawer({ monitors, onClose, onSaved }: { monitors?: MonitorL
   const [strategy, setStrategy] = useState('once')
   const [starts, setStarts] = useState(localInput(soon))
   const [ends, setEnds] = useState(localInput(new Date(soon.getTime() + 60 * 60 * 1000)))
+  const [intervalDays, setIntervalDays] = useState('7')
   const [weekdays, setWeekdays] = useState<number[]>([0])
   const [days, setDays] = useState('1')
   const [startTime, setStartTime] = useState('02:00')
@@ -150,7 +154,7 @@ function MaintenanceDrawer({ monitors, onClose, onSaved }: { monitors?: MonitorL
   const [filter, setFilter] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
-  const recurring = strategy === 'weekly' || strategy === 'monthly' || strategy === 'cron'
+  const recurring = strategy === 'interval' || strategy === 'weekly' || strategy === 'monthly' || strategy === 'cron'
 
   async function save(e: FormEvent) {
     e.preventDefault()
@@ -163,9 +167,10 @@ function MaintenanceDrawer({ monitors, onClose, onSaved }: { monitors?: MonitorL
       if (strategy !== 'once') {
         body.schedule = {
           strategy,
+          interval_days: strategy === 'interval' ? Number(intervalDays) : undefined,
           weekdays: strategy === 'weekly' ? weekdays : undefined,
           days_of_month: strategy === 'monthly' ? days.split(',').map(x => Number(x.trim())).filter(n => Number.isFinite(n) && n !== 0) : undefined,
-          start_time: strategy === 'weekly' || strategy === 'monthly' ? startTime : undefined,
+          start_time: strategy === 'interval' || strategy === 'weekly' || strategy === 'monthly' ? startTime : undefined,
           cron: strategy === 'cron' ? cron : undefined,
           minutes: recurring ? Number(minutes) : undefined,
           timezone: recurring ? timezone : undefined,
@@ -233,6 +238,11 @@ function MaintenanceDrawer({ monitors, onClose, onSaved }: { monitors?: MonitorL
             </Field>
           )}
         </div>
+        {strategy === 'interval' && (
+          <Field label={t('Every (days)')} htmlFor="mw-interval" help={t('Counted from the day it starts: 1 is every day, 14 every other week.')}>
+            <input id="mw-interval" type="number" min={1} max={365} required value={intervalDays} onChange={e => setIntervalDays(e.target.value)} />
+          </Field>
+        )}
         {strategy === 'weekly' && (
           <Field label={t('On')}>
             <div className="mon-weekdays">

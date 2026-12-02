@@ -334,3 +334,41 @@ func TestGroupsCertificatesAndPersistence(t *testing.T) {
 		t.Fatalf("removed: %+v", h.posted)
 	}
 }
+
+// Clearing a monitor's statistics forgets its checks, uptime and events, and stores that at once; its
+// state and its alerts stay, so that clearing pages nobody and resolves nothing.
+func TestClearStats(t *testing.T) {
+	h := newHarness(t, web(0))
+	h.check("web", map[string]bool{"us": true, "de": true})
+	h.check("web", map[string]bool{"us": false, "de": false})
+	if h.status("web") != StatusDown {
+		t.Fatal("down first")
+	}
+	m := h.monitors[0]
+	if st := h.e.Stats(m); st.Uptime24h == nil || st.Checks24h == 0 || len(h.e.Events("web", 10)) == 0 {
+		t.Fatalf("figures before: %+v", st)
+	}
+	if !h.e.ClearStats("web") || h.e.ClearStats("nothing") {
+		t.Error("cleared what there was")
+	}
+	st := h.e.Stats(m)
+	if st.Uptime24h != nil || st.Uptime30d != nil || st.Checks24h != 0 || len(st.DailyUptime) != 0 || len(st.HourlyLatencyMS) != 0 ||
+		len(h.e.Heartbeats("web", "", 100)) != 0 || len(h.e.Events("web", 10)) != 0 {
+		t.Errorf("figures after: %+v", st)
+	}
+	if h.status("web") != StatusDown || len(h.e.Locations(m)) != 2 {
+		t.Error("its state and locations stay")
+	}
+	h.posted = nil
+	h.e.Tick()
+	if _, ok := h.firing(AlertDown); !ok || h.resolved(AlertDown) {
+		t.Errorf("its alert still fires: %+v", h.posted)
+	}
+	if again := h.evaluator(); len(again.Events("web", 10)) != 0 || again.Stats(m).Uptime24h != nil {
+		t.Error("the clearing is stored at once, for the next leader")
+	}
+	h.check("web", map[string]bool{"us": true, "de": true})
+	if st := h.e.Stats(m); st.Checks24h == 0 || len(h.e.Events("web", 10)) == 0 || h.e.Events("web", 10)[0].Status != StatusUp {
+		t.Errorf("counting starts again: %+v %+v", st, h.e.Events("web", 10))
+	}
+}

@@ -1500,6 +1500,8 @@ components:
         default: {type: boolean}
         disabled: {type: boolean}
         replaces_setting: {type: string, description: "The older setting (notification_webhook, slack) this channel was made from"}
+        title_template: {type: string, description: "Its own title template, if it has one"}
+        body_template: {type: string, description: "Its own body template, if it has one"}
         quiet: {type: boolean, description: "A channel made from an older setting stays quiet while that setting is in force"}
         monitors: {type: integer, description: Monitors that name it}
         pending: {type: integer, description: Notices waiting to be delivered}
@@ -1519,6 +1521,8 @@ components:
         secrets: {type: object, additionalProperties: {type: string}, description: "Secret fields to set; written, never read back"}
         default: {type: boolean}
         disabled: {type: boolean}
+        title_template: {type: string, maxLength: 300, description: "The channel's own title: a Go template on one line, with {monitor}, {status}, {reason}, {locations}, {url}, {time}, {severity}, {title} and {event} or their fields ({{.Monitor}}), and upper, lower, trim and default; empty for Beacon's"}
+        body_template: {type: string, maxLength: 4000, description: "The channel's own body, as title_template; it places the link itself ({url})"}
         apply_to_all: {type: boolean, description: Add it to every monitor}
     Tag:
       type: object
@@ -1581,6 +1585,20 @@ components:
             docs: {type: string, format: uri}
             abuse: {type: string, format: uri}
             privacy: {type: string, format: uri}
+        logo: {type: string, format: uri, description: "An https address of an image for the header"}
+        footer: {$ref: "#/components/schemas/Text"}
+        show_cert_expiry: {type: boolean, description: "Each component shows how many days the soonest certificate of its monitors has left"}
+        pinned:
+          type: object
+          additionalProperties: false
+          required: [title]
+          properties:
+            title: {$ref: "#/components/schemas/Text"}
+            body: {$ref: "#/components/schemas/Text"}
+            style: {type: string, enum: [info, warning, danger, success]}
+        refresh_seconds: {type: integer, minimum: 30, maximum: 86400, description: "How often the page, open in a browser, reads itself again without reloading; 300 by default"}
+        noindex: {type: boolean, description: "Asks search engines to leave out the page, its incidents, JSON and feed"}
+        css: {type: string, maxLength: 16384, description: "The page's own stylesheet, served at /status/<name>/style.css; refused when it could load anything (url(, image-set(, @import, @font-face, a backslash or <)"}
         menu:
           type: object
           additionalProperties: false
@@ -1724,11 +1742,12 @@ components:
         next_end: {type: string, format: date-time}
     MaintenanceSchedule:
       type: object
-      description: "How maintenance recurs: manual (until ended), weekly on weekdays (0 Sunday to 6), monthly on days of the month (-1 the last), or by a cron expression of five fields; each occurrence lasts minutes, from start_time (HH:MM) in timezone"
+      description: "How maintenance recurs: manual (until ended), every interval_days days counted from the day it starts, weekly on weekdays (0 Sunday to 6), monthly on days of the month (-1 the last), or by a cron expression of five fields; each occurrence lasts minutes, from start_time (HH:MM) in timezone"
       additionalProperties: false
       required: [strategy]
       properties:
-        strategy: {type: string, enum: [once, manual, weekly, monthly, cron]}
+        strategy: {type: string, enum: [once, manual, interval, weekly, monthly, cron]}
+        interval_days: {type: integer, minimum: 1, maximum: 365, description: "interval: how many days apart, counted from the day the maintenance starts"}
         weekdays: {type: array, items: {type: integer, minimum: 0, maximum: 6}}
         days_of_month: {type: array, items: {type: integer, minimum: -1, maximum: 31}}
         start_time: {type: string, examples: ["02:30"]}
@@ -6092,6 +6111,18 @@ paths:
                             location: {type: string}
                             points: {type: array, items: {type: array, items: {type: number}}, description: "[unix seconds, milliseconds]"}
         default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Monitoring]
+      summary: Clear a monitor's statistics
+      description: "Scope: config:write. Forgets what Beacon counted of the monitor: its uptime over 24 hours, 30 days and a year, its latest checks and their response times, and its changes of state. Its state now, each location's latest result and its alerts stay. The probes' results in VictoriaMetrics stay too, so the response-time chart (source victoriametrics) and the status pages' history are unchanged. Done only with its audit entry (audit.not_recorded, 503, otherwise), and echoed to the chat."
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200":
+          description: The monitor, without its statistics
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MonitorDetail"}
+        default: {$ref: "#/components/responses/Error"}
   /monitors/{id}/events:
     get:
       tags: [Monitoring]
@@ -6264,6 +6295,32 @@ paths:
       parameters: [{$ref: "#/components/parameters/ID"}]
       responses:
         "204": {description: Removed}
+        default: {$ref: "#/components/responses/Error"}
+  /notification-channels/preview:
+    post:
+      tags: [Monitoring]
+      summary: Preview a channel's message templates
+      description: "Scope: config:write, by a person or a standalone credential. What title_template and body_template make of a firing and a recovery of a sample monitor, in the channels' language; bad_input says what is wrong with them. Nothing is sent or saved."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                title_template: {type: string}
+                body_template: {type: string}
+      responses:
+        "200":
+          description: The messages they make
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  firing: {type: object, properties: {title: {type: string}, text: {type: string}}}
+                  resolved: {type: object, properties: {title: {type: string}, text: {type: string}}}
         default: {$ref: "#/components/responses/Error"}
   /notification-channels/{id}/test:
     post:

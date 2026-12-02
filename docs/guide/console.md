@@ -98,13 +98,13 @@ It refreshes itself; each part links to its page.
 
 ### Monitors and status pages {#monitors-and-status-pages}
 
-**Monitors** lists every monitor, down and degraded first, with its state, a bar of its latest checks, its 24-hour uptime and its tags; search and filter by state, tag and type. Choose one to see beside the list:
+**Monitors** lists every monitor with its state, a bar of its latest checks, its 24-hour uptime and its tags: down and degraded first, then pending, not yet checked, up, in maintenance and paused, by name within each. Search, and filter by state, tag and type; the filters are in the address, so a filtered list can be shared. (`GET /api/v1/monitors` lists them by name, as it always has, and takes the same filters.) Choose one to see beside the list:
 
 - its state and why, uptime over 24 hours, 30 days and a year, its latency and certificate or domain expiry;
 - its response times by location over an hour to a week, and each location's latest result and reason;
 - its changes of state, the maintenance that covers it and the status pages that show it.
 
-With `config:write`, add, edit, clone, pause, resume and remove monitors, one at a time or several at once. The form shows the settings of the chosen type. Every change is a version in the configuration history. See [Monitor a service](monitoring.md#add-an-http-monitor).
+With `config:write`, add, edit, clone, pause, resume and remove monitors, one at a time or several at once, and clear a monitor's statistics ([Add a monitor](monitoring.md#add-an-http-monitor)). The form shows the settings of the chosen type. Every change is a version in the configuration history. See [Monitor a service](monitoring.md#add-an-http-monitor).
 
 **Notification channels**, **Maintenance** and **Probe locations** have pages of their own ([Notification channels](monitoring.md#channels), [Maintenance](monitoring.md#maintenance)). A channel's page has **Test**, which sends a message at once.
 

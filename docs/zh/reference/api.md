@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-5f44ca9a
+sourceHash: sha256-87d4b2df
 ---
 
 # REST API
@@ -126,6 +126,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `DELETE /api/v1/monitors/{id}` | `config:write` | 删除一个监控；它的告警随之恢复，推送监控的令牌被吊销 |
 | `GET /api/v1/monitors/{id}/heartbeats` | `status:read` 或 `config:write` | 最近的检测，新的在前，最多 100 次；`location` 只看一个检测点 |
 | `GET /api/v1/monitors/{id}/stats` | `status:read` 或 `config:write` | 24 小时、30 天和一年的可用率，平均延迟，证书和域名到期时间，每日可用率，以及在 `range`（`1h`、`3h`、`6h`、默认 `24h` 或 `7d`）内按检测点的 `response_time` |
+| `DELETE /api/v1/monitors/{id}/stats` | `config:write` | 清除 Beacon 保存的统计数据：可用率、最近检测、响应时间和状态变化。它的状态、告警和 VictoriaMetrics 里的结果不变。先记入审计（否则返回 `audit.not_recorded`）并回显到告警群；返回这个监控 |
 | `GET /api/v1/monitors/{id}/events` | `status:read` 或 `config:write` | 它的状态变化，新的在前，每条带离开的那个状态持续了多久 |
 | `POST /api/v1/monitors/{id}/pause` | `config:write` | 暂停：检测点不再检测它，它的告警随之恢复 |
 | `POST /api/v1/monitors/{id}/resume` | `config:write` | 恢复一个暂停的监控 |
@@ -168,6 +169,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `PUT /api/v1/notification-channels/{id}` | `config:write` | 修改一个渠道；没给出的密钥保留原值，给出 `""` 的被清除，类型不能改 |
 | `DELETE /api/v1/notification-channels/{id}` | `config:write` | 删除一个渠道和等着发给它的通知 |
 | `POST /api/v1/notification-channels/{id}/test` | `config:write` | 立即发一条测试消息：`ok`、`error`（服务商的应答，不含地址或密钥）和 `duration_ms` |
+| `POST /api/v1/notification-channels/preview` | `config:write` | `title_template` 和 `body_template` 对一个示例监控的 `firing` 和 `resolved` 消息生成什么；`bad_input` 说明它们哪里不对。渠道把模板存为 `title_template` 和 `body_template`（[消息模板](../guide/monitoring.md#message-templates)） |
 
 ## 机器与会话 {#machines-and-sessions}
 
@@ -299,7 +301,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | --- | --- | --- |
 | `GET /api/v1/status/{name}` | `status:read` | 状态页的公开 JSON：每个组件现在和 90 天来的状态、事件及其公开进展、维护窗口；`?lang=` |
 | `GET /api/v1/maintenance` | `status:read` | 维护，开始得越晚越靠前，带现在是否生效 `active`，以及 `next_start` 和 `next_end`；结束的保留 91 天 |
-| `POST /api/v1/maintenance` | `maintenance:write` | 为一些监控安排维护：`services`（监控的 id）、`title`、`description`、`starts_at`（不填就是现在）、`ends_at`，以及可选的 `schedule`。不带 `schedule` 时是一个最长 7 天的窗口；`schedule.strategy` 可以是 `manual`（直到手动结束）、`weekly`（`weekdays`，0 是周日）、`monthly`（`days_of_month`，-1 是最后一天）或 `cron`（五个字段），每次从 `timezone` 时区的 `start_time` 开始，持续 `minutes` 分钟。状态页会公告它，人安排的维护期间相关监控保持安静 |
+| `POST /api/v1/maintenance` | `maintenance:write` | 为一些监控安排维护：`services`（监控的 id）、`title`、`description`、`starts_at`（不填就是现在）、`ends_at`，以及可选的 `schedule`。不带 `schedule` 时是一个最长 7 天的窗口；`schedule.strategy` 可以是 `manual`（直到手动结束）、`interval`（每 `interval_days` 天，1 到 365，从开始那天算起）、`weekly`（`weekdays`，0 是周日）、`monthly`（`days_of_month`，-1 是最后一天）或 `cron`（五个字段），每次从 `timezone` 时区的 `start_time` 开始，持续 `minutes` 分钟。状态页会公告它，人安排的维护期间相关监控保持安静 |
 | `DELETE /api/v1/maintenance/{id}` | `maintenance:write` | 立即结束一次维护，或在开始前取消 |
 
 ## 登录 {#signing-in}

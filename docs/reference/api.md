@@ -122,6 +122,7 @@ What Beacon checks, as monitors ([Monitor a service](../guide/monitoring.md)). R
 | `DELETE /api/v1/monitors/{id}` | `config:write` | Remove a monitor; its alerts resolve and a push monitor's token is revoked |
 | `GET /api/v1/monitors/{id}/heartbeats` | `status:read` or `config:write` | Its latest checks, the newest first, at most 100; `location` narrows them to one location |
 | `GET /api/v1/monitors/{id}/stats` | `status:read` or `config:write` | Uptime over 24 hours, 30 days and a year, average latency, certificate and domain expiry, daily uptime, and `response_time` by location over `range` (`1h`, `3h`, `6h`, `24h` by default, or `7d`) |
+| `DELETE /api/v1/monitors/{id}/stats` | `config:write` | Clear its statistics kept by Beacon: uptime, latest checks, response times and changes of state. Its state, its alerts and the results in VictoriaMetrics stay. Recorded first (`audit.not_recorded` otherwise) and echoed to the chat; answers the monitor |
 | `GET /api/v1/monitors/{id}/events` | `status:read` or `config:write` | Its changes of state, the newest first, each with how long the state it left had lasted |
 | `POST /api/v1/monitors/{id}/pause` | `config:write` | Pause it: the probes stop checking it and its alerts resolve |
 | `POST /api/v1/monitors/{id}/resume` | `config:write` | Resume a paused monitor |
@@ -164,6 +165,7 @@ Where alerts are told besides the on-call people ([Notification channels](../gui
 | `PUT /api/v1/notification-channels/{id}` | `config:write` | Change a channel; a secret left out keeps its value, one given as `""` is cleared, and the type stays |
 | `DELETE /api/v1/notification-channels/{id}` | `config:write` | Remove a channel and what waits for it |
 | `POST /api/v1/notification-channels/{id}/test` | `config:write` | Send a test message now: `ok`, `error` (the provider's answer, never an address or a secret) and `duration_ms` |
+| `POST /api/v1/notification-channels/preview` | `config:write` | What `title_template` and `body_template` make of a `firing` and a `resolved` message of a sample monitor; `bad_input` says what is wrong with them. A channel keeps its templates as `title_template` and `body_template` ([Message templates](../guide/monitoring.md#message-templates)) |
 
 ## Machines and sessions
 
@@ -295,7 +297,7 @@ The public pages themselves need no token ([below](#other-routes-on-port-17001))
 | --- | --- | --- |
 | `GET /api/v1/status/{name}` | `status:read` | A status page as its public JSON has it: each component's state now and over 90 days, the incidents and their public updates, the maintenance windows; `?lang=` |
 | `GET /api/v1/maintenance` | `status:read` | Maintenance, the latest to start first, with whether it is `active` now and its `next_start` and `next_end`; ended maintenance is kept for 91 days |
-| `POST /api/v1/maintenance` | `maintenance:write` | Plan maintenance on some monitors: `services` (their ids), `title`, `description`, `starts_at` (now when left out), `ends_at`, and an optional `schedule`. Without one it is a single window of at most 7 days; `schedule.strategy` is `manual` (until ended), `weekly` (`weekdays`, 0 for Sunday), `monthly` (`days_of_month`, -1 for the last) or `cron` (five fields), each occurrence lasting `minutes` from `start_time` in `timezone`. The pages announce it, and a person's maintenance keeps its monitors quiet |
+| `POST /api/v1/maintenance` | `maintenance:write` | Plan maintenance on some monitors: `services` (their ids), `title`, `description`, `starts_at` (now when left out), `ends_at`, and an optional `schedule`. Without one it is a single window of at most 7 days; `schedule.strategy` is `manual` (until ended), `interval` (every `interval_days` days, 1 to 365, counted from the day it starts), `weekly` (`weekdays`, 0 for Sunday), `monthly` (`days_of_month`, -1 for the last) or `cron` (five fields), each occurrence lasting `minutes` from `start_time` in `timezone`. The pages announce it, and a person's maintenance keeps its monitors quiet |
 | `DELETE /api/v1/maintenance/{id}` | `maintenance:write` | End maintenance now, or call it off before it begins |
 
 ## Signing in {#signing-in}

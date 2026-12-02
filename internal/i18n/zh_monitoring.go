@@ -20,6 +20,37 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"%s saved notification channel %s (%s) via %s":  "%[1]s 经 %[4]s 保存了通知渠道 %[2]s（%[3]s）",
 	"%s removed notification channel %s via %s":     "%[1]s 经 %[3]s 删除了通知渠道 %[2]s",
 
+	// Notification message templates.
+	"Still firing":               "仍在告警",
+	"Word the messages yourself": "自定义消息内容",
+	"Message templates":          "消息模板",
+	"Message body":               "消息正文",
+	"Used for firing, recovery and reminders; Beacon’s own words when left empty. Placeholders:":                                                      "用于告警、恢复和重复提醒；留空时用 Beacon 自己的措辞。占位符：",
+	"A Go template: {{if eq .Event \"resolved\"}}…{{end}} chooses, and upper, lower, trim and default change a value. Put {url} where the link goes.": "Go 模板：{{if eq .Event \"resolved\"}}…{{end}} 用来选择，upper、lower、trim 和 default 用来处理取值。在想放链接的地方写 {url}。",
+
+	// Status pages in the browser.
+	"In the browser":          "在浏览器中",
+	"Refresh every (seconds)": "刷新间隔（秒）",
+	"An open page reads its state again this often, without reloading. Every 5 minutes when left empty.": "打开的页面每隔这么久重新读取一次状态，不整页刷新。不填时每 5 分钟一次。",
+	"Hide from search engines": "不让搜索引擎收录",
+	"Custom CSS":               "自定义 CSS",
+	"Restyles this page and its incidents only. It may not load anything: no url(), @import, @font-face, image-set() or backslashes, at most 16 KiB.": "只改变这个页面及其事故页的样式。它不能加载任何东西：不能用 url()、@import、@font-face、image-set() 或反斜杠，最多 16 KiB。",
+
+	// Badges: their look.
+	"Colour":               "颜色",
+	"By state":             "随状态",
+	"Flat":                 "扁平",
+	"Flat, square corners": "扁平，直角",
+	"Plastic":              "塑料质感",
+	"For the badge":        "大号徽章",
+
+	// Clearing a monitor's statistics.
+	"%s cleared the statistics of monitor %s via %s": "%[1]s 经 %[3]s 清除了监控项 %[2]s 的统计数据",
+	"Clear statistics":                "清除统计数据",
+	"Clear the statistics of {name}?": "清除 {name} 的统计数据？",
+	"Statistics of {name} cleared":    "已清除 {name} 的统计数据",
+	"Its uptime over 24 hours, 30 days and a year, its latest checks and its changes of state start again from nothing. Its state now and its alerts stay, and so do the probes' results in VictoriaMetrics, which the response-time chart and the status pages read. This cannot be undone.": "它 24 小时、30 天和一年的可用率、最近的检测和状态变化都从零开始。它现在的状态和告警不变；检测点写入 VictoriaMetrics 的结果也不变，响应时间图和状态页读的是这些结果。此操作无法撤销。",
+
 	// Push monitors.
 	"%s issued a push token for monitor %s via %s": "%[1]s 经 %[3]s 为监控项 %[2]s 签发了推送令牌",
 
@@ -148,8 +179,18 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Every location checked again":             "所有检测点已重新检测",
 	"Every monitor is on the page already.":    "所有监控项都已在页面上。",
 	"Every probe location when none is chosen. A monitor is down when at least two locations, and half of those reporting, agree.": "不选则使用所有检测点。至少两个、且不少于有结果检测点一半的检测点一致时，监控项才算故障。",
-	"Every severity":                "所有级别",
-	"Every tag":                     "所有标签",
+	"Every severity": "所有级别",
+	"Every tag":      "所有标签",
+	"Every type":     "所有类型",
+	"Every few days": "每隔几天",
+	"Every (days)":   "间隔（天）",
+	"Every {count} days at {time} for {minutes} min":                       "每 {count} 天 {time} 起 {minutes} 分钟",
+	"Counted from the day it starts: 1 is every day, 14 every other week.": "从开始那天算起：1 表示每天，14 表示每两周。",
+	"IP version": "IP 版本",
+	"Which addresses of the target the probes connect to.": "检测点连接目标的哪类地址。",
+	"IPv4, or IPv6 when there is no IPv4 address":          "优先 IPv4，没有 IPv4 地址时用 IPv6",
+	"IPv4 only":                     "只用 IPv4",
+	"IPv6 only":                     "只用 IPv6",
 	"Expect a push every (seconds)": "推送间隔（秒）",
 	"Expected answers":              "期望的解析结果",
 	"Failed checks in a row, beyond the first, before it is down.": "首次失败之后，再连续失败多少次才判为故障。",
