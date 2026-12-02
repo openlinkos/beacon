@@ -77,7 +77,7 @@ Other options and commands:
 
 One machine has one record: Beacon refuses a machine at another machine's address or with any host key another machine is known by (`machine.alias`), whoever adds it. A machine is known by every host key it offered when it was added, whichever one is pinned; a machine added before Beacon asked for them all is known by its pinned key alone until it is added again with `-replace`. A machine cloned from another's image shares that machine's host keys until it gets its own (`rm /etc/ssh/ssh_host_*; ssh-keygen -A`, then reload sshd). A machine on Beacon's own host, at a loopback or link-local address or `localhost`, is added only with `beacon machine add` on the host. When Beacon starts, it logs any machine recorded twice before this was refused; remove the record that should not be there.
 
-The console does the same for someone with `machines:write` and access to all machines, on **Machines**: a credential that names its machines adds, changes and removes none ([Changing machines](../reference/permissions.md#changing-machines)). **Add a machine** takes the name, the address (`host` or `host:port`, or behind NAT), the account (`beacon` when left out), whether it is critical, a note, and, for a machine behind NAT, the key it connects out with and an optional host key. The page then shows, once, what the machine needs: the same lines the command prints. A machine's page edits the note, the critical flag and the account, pins the host key again (and shows the old and new fingerprints), and, for one behind NAT, changes the key it connects out with. **Remove** asks first and says what follows: the machine is forgotten, an open connector closes, and its sessions stay on record.
+The console does the same for someone with `machines:write` and access to all machines, on **Machines**: a credential that names its machines adds, changes and removes none ([Changing machines](../reference/permissions.md#changing-machines)). **Add machine** takes the name, how Beacon reaches it (**At an address**, `host` or `host:port`, or **Behind NAT: it connects out**, with the key it connects out with), its accounts (`beacon` first unless you change it), groups, labels, operating system, a note, and, for an owner, whether it is a core machine. The drawer then shows what the machine needs: the same lines the command prints. A machine's drawer shows them again, with `machines:write`, under **What the machine needs**. Its **Edit** changes the note, the accounts, groups, labels and operating system, and, for an owner, the core flag. Pin a new host key, or change a connector's key, with `beacon machine add … -replace` and `beacon machine connector` on the host. **Remove** asks first and says what follows: the machine is forgotten, what is open on it closes, and its sessions stay on record.
 
 A machine Beacon cannot reach is added the other way round: [Machines behind NAT](#machines-behind-nat).
 
@@ -101,13 +101,15 @@ First every row is checked as adding the machine would check it, without reachin
 
 ## Check machine SSH {#check-machine-ssh}
 
-After configuring and reloading sshd, open the enrolled machine under **Machines → Connect over SSH** and select **Check machine SSH**. You need the On call role or another role with SSH access to that machine. Beacon checks the registered route, verifies the pinned host key and tries its short-lived certificate without opening a shell or running a command. The signed-in result identifies where the check stopped, and the audit log records the attempt as `machine_ssh_check`.
+After configuring and reloading sshd, open the machine on **Machines** and choose **Check SSH** at the foot of its drawer (`POST /api/v1/machines/{name}/check`). You need `machines:ssh` (the On call role or above) and access to that machine; the button is there only when you have both. Beacon checks the registered route, verifies the pinned host key and tries its short-lived certificate without opening a shell or running a command. The drawer shows where the check stopped, such as `connector_disconnected`, `host_key_mismatch` or `authentication_incomplete`, and the audit log records the attempt as `machine_ssh_check`.
 
 **Machine SSH is ready** confirms the handshake from Beacon to the machine. Continue with the personal connection below to verify your workstation's key and reachability. If certificate login did not complete, check the machine account, `TrustedUserCAKeys`, and sshd's logs. For a host key mismatch, verify the machine's fingerprint before updating the pin. For a machine behind NAT, verify that its connector has registered the forward to the correct sshd port.
 
 ## Connect as yourself {#connect-as-yourself}
 
-With the On call role or above, register a public key reserved for your account in **Your account → Personal SSH keys**. If you need a new key, create it on your workstation.
+To work in the browser, choose **Open terminal** at the foot of the machine's drawer: it opens the **Terminal** page on that machine as the first account you may open a shell as, with no key of your own. For your own `ssh`, `scp` and `rsync`, follow the rest of this section.
+
+With the On call role or above, register a public key reserved for your account under **My account › SSH keys**, with **Add SSH key**. If you need a new key, create it on your workstation.
 
 ```bash
 mkdir -p -m 700 ~/.ssh
@@ -116,9 +118,26 @@ ssh-keygen -t ed25519 -f ~/.ssh/beacon-personal
 
 Register only the contents of `~/.ssh/beacon-personal.pub`. Keep the matching private key on your workstation. Beacon accepts each key fingerprint for one identity, so the agent needs a different key even on the same workstation.
 
-Open **Machines → edge-1 → Connect over SSH**. Copy the displayed `Host` block to `~/.ssh/beacon-personal.conf` and append the host key line to `~/.ssh/known_hosts`. Set `IdentityFile` to your local private key if you use a different path. Run `ssh -F ~/.ssh/beacon-personal.conf beacon-edge-1 hostname`. The dedicated configuration selects your key and establishes a new connection under your personal account. The reference deployment sets `ssh.public_address` so the console can show these settings.
+Open `edge-1` on **Machines**. When the channel's public address is set (`ssh.public_address`, as the reference deployment does), its drawer shows **Your own ssh**, a `Host` block with **Copy**:
 
-Open **Sessions**, find the command on `edge-1` and start its replay. The actor is your username. An agent's sessions show `person / agent`. Remove a personal key in **Your account** to close its active connections and stop it from signing in again.
+```
+Host edge-1
+  HostName ssh.example.com
+  Port 17002
+  User edge-1
+  HostKeyAlias beacon
+```
+
+Put it in `~/.ssh/beacon-personal.conf` and add the lines that select your key, with your private key's path:
+
+```
+  IdentityFile ~/.ssh/beacon-personal
+  IdentitiesOnly yes
+```
+
+The block calls the channel's host key `beacon`, so `~/.ssh/known_hosts` needs one line for it: `beacon` followed by the key that `beacon ssh status` prints on the centre (`beacon ssh-ed25519 AAAA…`). `GET /api/v1/machines/edge-1` returns the same line as `known_hosts`. Then run `ssh -F ~/.ssh/beacon-personal.conf edge-1 hostname`. The dedicated configuration selects your key, so the connection is under your personal account.
+
+Open **Sessions**, find the command on `edge-1` and open its page to replay it. The actor is your username. An agent's sessions show `person / agent`. Remove a personal key under **My account › SSH keys** to close its active connections and stop it from signing in again.
 
 ## Give an agent access {#give-an-agent-access}
 
@@ -173,7 +192,7 @@ docker exec beacon beacon access add -name "Ops deploy" -subjects group:ops,agen
 docker exec beacon beacon access reach agent:claude-oncall
 ```
 
-An agent reaches only what its own rules and its owner's both allow. `beacon machine who edge-1` lists who reaches a machine; the console's machine page shows the same.
+An agent reaches only what its own rules and its owner's both allow. `beacon machine who edge-1` lists who reaches a machine; a machine's drawer in the console shows the same under **Who can reach it**.
 
 Sign in as an account with `ssh -l deploy@edge-1 -p 17002 beacon.example.com`, or `ssh -p 17002 deploy@edge-1@beacon.example.com`; the machine's name alone signs in as the default account the rules allow. Signing in with your own name instead of a machine's, `ssh -p 17002 alice@beacon.example.com`, opens a **menu** of the machines you may open a shell on: type to search, move with the arrow keys or type a number, press Enter, and choose the account when the rules allow several. The shell is a session like any other; when it ends, the menu is back. Without a terminal (`ssh -p 17002 alice@beacon.example.com list`) it prints the machines and how to reach each.
 
