@@ -349,7 +349,9 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
             </Field>
           )}
         </div>
-        <Check label={t('Upside down: up when the check fails')} checked={!!m.upside_down} onChange={v => set('upside_down', v || undefined)} />
+        {m.type !== 'group' && (
+          <Check label={t('Upside down: up when the check fails')} checked={!!m.upside_down} onChange={v => set('upside_down', v || undefined)} />
+        )}
         <Field label={t('Notification channels')}>
           <div className="mon-checks">
             {(channels.data?.channels ?? []).map(c => (

@@ -126,7 +126,7 @@ The states are `up`, `down`, `pending`, `degraded`, `maintenance`, `paused` and 
 
 The alerts go to the on-call people, cards, agents' hooks and the [notification channels](#channels), and resolve when the monitor recovers. Each carries the reason and the failing locations, and [the evidence](on-call.md#the-evidence) shows each location's result.
 
-- **Upside-down** (`upside_down: true`) turns each check round: a failing check counts as up, a passing one as down. Use it for something that must stay unreachable.
+- **Upside-down** (`upside_down: true`) turns each check round: a failing check counts as up, a passing one as down. Use it for something that must stay unreachable. A group has none of its own, since its state is its monitors': set it on the monitors in the group. A change that asks for it on a group is refused with `config.invalid`, and the console's form does not offer it.
 - **Paused** monitors are not checked, and their alerts resolve.
 - **Maintenance** a person planned keeps its monitors in the `maintenance` state and quiet ([Maintenance](#maintenance)).
 - **Reminders**: with `resend_interval` set, the notification channels are told again every so many checks while the monitor stays down.

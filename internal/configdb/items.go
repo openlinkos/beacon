@@ -505,6 +505,14 @@ func (s *Service) putIf(ctx context.Context, who Actor, kind, key string, value 
 	if next == nil {
 		next = map[string][]byte{}
 	}
+	if k == KindMonitor {
+		var m monitor.Monitor
+		if json.Unmarshal(value, &m) == nil {
+			if err := m.Refused(); err != nil {
+				return store.ConfigChange{}, fmt.Errorf("%w: monitor %s: %w", ErrInvalid, key, err)
+			}
+		}
+	}
 	if err := set(next, k, key, value); err != nil {
 		return store.ConfigChange{}, err
 	}
