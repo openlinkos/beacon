@@ -254,7 +254,8 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
           : <span className="vault-folder-caret" aria-hidden="true" />}
         <button type="button" className="vault-filter" aria-current={current ? 'true' : undefined} title={f.name} onClick={() => go({ folder: f.id })}>
           <Icon name="folder" size="xs" />
-          <span>{n.label}</span>
+          <span className="vault-folder-label">{n.label}</span>
+          <span className="vault-folder-full">{f.name}</span>
           {f.items > 0 && <small className="vault-filter-count">{f.items}</small>}
         </button>
         <Menu label={t('Actions for {name}', { name: f.name })} items={[

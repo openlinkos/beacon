@@ -322,7 +322,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Fair":                "一般",
 	"Strong":              "强",
 
-	"Passwords are made in your browser; passphrases and usernames on the server, which holds the word list. Nothing is kept there.": "密码在你的浏览器里生成；口令短语和用户名由持有词表的服务器生成，服务器上不留存。",
+	"Passwords are made in your browser; passphrases and usernames on the server, which holds the word list. Nothing is kept there.": "密码在你的浏览器里生成；密码短语和用户名由持有词表的服务器生成，服务器上不留存。",
 
 	"Passphrase":           "密码短语",
 	"Words":                "单词数",
