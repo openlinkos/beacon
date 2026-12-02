@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-15147dcc
+sourceHash: sha256-8a7564af
 ---
 
 # 与同类产品对比
@@ -21,7 +21,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 45 | 12 | 10 | 1 |
 | JumpServer | 25 | 8 | 18 | 5 |
-| Vaultwarden 和 Bitwarden | 22 | 13 | 17 | 1 |
+| Vaultwarden 和 Bitwarden | 29 | 11 | 13 | 1 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH 以外的所有协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
 
@@ -256,14 +256,14 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | 自定义字段 | 部分 | 文本、隐藏和是/否；没有链接字段（[存放什么](../guide/vault.md#items)） |
 | 密码历史 | 是 | 最近五个（[存放什么](../guide/vault.md#items)） |
 | 打开条目时再次输入密码 | 是 | “重新验证”（[存放什么](../guide/vault.md#items)） |
-| 克隆条目 | 否 | |
+| 克隆条目 | 是 | 复制你能看到的全部内容，密钥按查看密钥的规则复制；从不复制附件（[克隆条目](../guide/vault.md#clone)） |
 | 在登录里保存通行密钥 | 否 | |
 
 ### 整理 {#organising}
 
 | Bitwarden 有的 | Beacon | 说明 |
 | --- | --- | --- |
-| 文件夹 | 部分 | 每人自己的；不能嵌套（[存放什么](../guide/vault.md#items)） |
+| 文件夹 | 是 | 每人自己的，像 Bitwarden 那样按名称嵌套（`Work/Clients`）（[回收站、文件夹和收藏](../guide/vault.md#organise)） |
 | 收藏 | 是 | 每人自己的，共享条目也可以收藏（[存放什么](../guide/vault.md#items)） |
 | 回收站，30 天后清空，可以恢复 | 是 | [回收站、文件夹和收藏](../guide/vault.md#organise) |
 | 搜索 | 是 | 按名称、用户名、网址等摘要；不搜笔记（[在控制台里](../guide/vault.md#in-the-console)） |
@@ -287,8 +287,9 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | --- | --- | --- |
 | 密码和密码短语 | 是 | [生成器和 TOTP](../guide/vault.md#generator) |
 | 倒计时的 TOTP 验证码，支持 SHA-1、SHA-256 或 SHA-512 和 `otpauth://` 地址 | 是 | [生成器和 TOTP](../guide/vault.md#generator) |
-| 生成用户名和邮箱别名 | 否 | |
-| 生成过的密码的历史 | 否 | |
+| 生成用户名：随机单词、加号邮箱地址或全收邮箱地址 | 是 | [生成器和 TOTP](../guide/vault.md#generator) |
+| 来自转发服务（SimpleLogin、addy.io 等）的邮箱别名 | 否 | |
+| 生成过的密码的历史 | 是 | 最近复制或使用过的 20 个值，只保存在浏览器标签页里（[生成器和 TOTP](../guide/vault.md#generator)） |
 | 从二维码读取 TOTP 密钥 | 否 | 粘贴密钥或它的 `otpauth://` 地址 |
 
 ### Send、紧急访问和附件 {#send-emergency-access-and-attachments}
@@ -296,7 +297,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | Bitwarden 有的 | Beacon | 说明 |
 | --- | --- | --- |
 | 文本 Send：在浏览器里加密，可设密码、查看次数上限、过期和删除日期，可隐藏发送人 | 是 | [Send](../guide/vault.md#send) |
-| 文件 Send | 否 | |
+| 文件 Send | 是 | 和文本一样在浏览器中加密，最大 100 MiB，所有者可以放宽（[Send](../guide/vault.md#send)） |
 | 紧急访问：有等待期，可批准或拒绝 | 是 | 授权人通过告警群聊和密码库上方的提示得知，不是邮件（[紧急访问](../guide/vault.md#emergency-access)） |
 | 紧急接管 | 部分 | 把授权人的个人条目移给联系人；不移交账号本身（[紧急访问](../guide/vault.md#emergency-access)） |
 | 附件，有大小上限 | 是 | 在服务器上加密（[附件](../guide/vault.md#attachments)） |
@@ -306,7 +307,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | Bitwarden 有的 | Beacon | 说明 |
 | --- | --- | --- |
 | 从其他密码管理器导入 | 部分 | Bitwarden 的 JSON 和 CSV、1Password CSV、Chrome、Edge 和 Firefox 的 CSV、KeePass 2 XML；Bitwarden 能读的格式多得多（[导入和导出](../guide/vault.md#import-export)） |
-| 导出 | 部分 | Bitwarden 的 JSON 格式，明文或加密；没有 CSV（[导入和导出](../guide/vault.md#import-export)） |
+| 导出 | 是 | Bitwarden 的 JSON 格式（明文或加密）和它的 CSV（[导入和导出](../guide/vault.md#import-export)） |
 | 导出整个组织的条目 | 部分 | 一次导出一个集合（[导入和导出](../guide/vault.md#import-export)） |
 
 ### 安全报告 {#reports}
@@ -333,7 +334,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | 网页版密码库 | 是 | [在控制台里](../guide/vault.md#in-the-console) |
 | 浏览器扩展 | 部分 | 支持 Chrome、Edge 和 Firefox，从仓库构建；不在浏览器的应用商店里，也没有 Safari 版（[安装](../guide/vault.md#browser-install)） |
 | 列出、复制和填写当前网页的登录，有快捷键和登录框里的图标 | 是 | [使用](../guide/vault.md#browser-use) |
-| 提示保存新登录，或更新改过的密码 | 否 | |
+| 提示保存新登录，或更新改过的密码 | 是 | 打开后在网页中显示提示条；登录时能否判断密码已更改，取决于你是否在 15 分钟内输入过 Beacon 密码（[使用](../guide/vault.md#browser-use)） |
 | 网页加载时自动填写 | 否 | |
 | 一段时间后锁定密码库，用 PIN 或生物识别解锁 | 部分 | 取密钥需要在 15 分钟内登录过；没有锁定、PIN 或生物识别（[扩展能做什么](../guide/vault.md#browser-security)） |
 | 命令行 | 部分 | 只能在主机上：导入和导出集合，以及清理；Agent 改用 REST 和 MCP（[命令行](../guide/vault.md#cli)） |
@@ -374,8 +375,8 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 
 **密码库，对比 Vaultwarden 和 Bitwarden：**
 
-- 部分：网址匹配（后缀列表短，没有等效域名）；自定义字段（没有链接字段）；文件夹（不能嵌套）；集合权限（没有“可编辑，但不含密码”）；角色（没有管理员和自定义角色）；策略（只有两步验证）；紧急接管（移交条目，不是账号）；导入（六种格式）；导出（没有 CSV）；导出整个组织（一次一个集合）；浏览器扩展（不在应用商店，没有 Safari 版）；锁定（只要求近期登录，没有锁定）；命令行（只能在主机上）。
-- 否：克隆条目；通行密钥；多个组织；生成用户名和邮箱别名；生成器历史；二维码；文件 Send；未开两步登录和数据泄露的报告；邮件验证码、安全密钥、YubiKey 和 Duo；记住设备；提示保存或更新登录；网页加载时填写；桌面和手机应用；离线使用密码库；邮件邀请和通知。
+- 部分：网址匹配（后缀列表短，没有等效域名）；自定义字段（没有链接字段）；集合权限（没有“可编辑，但不含密码”）；角色（没有管理员和自定义角色）；策略（只有两步验证）；紧急接管（移交条目，不是账号）；导入（六种格式）；导出整个组织（一次一个集合）；浏览器扩展（不在应用商店，没有 Safari 版）；锁定（只要求近期登录，没有锁定）；命令行（只能在主机上）。
+- 否：通行密钥；多个组织；转发服务的邮箱别名；二维码；未开两步登录和数据泄露的报告；邮件验证码、安全密钥、YubiKey 和 Duo；记住设备；网页加载时填写；桌面和手机应用；离线使用密码库；邮件邀请和通知。
 
 ## 怎样核对 {#how-to-check}
 

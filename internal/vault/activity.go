@@ -133,7 +133,7 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 		return nil
 	})
 	if err == nil || errors.Is(err, ErrAnchorPending) {
-		out.Files = s.sweepFiles()
+		out.Files = s.sweepFiles() + s.sweepSendFiles()
 	}
 	return out, err
 }
@@ -143,7 +143,7 @@ type SweepResult struct {
 	Items  int `json:"items"`
 	Grants int `json:"grants"`
 	Sends  int `json:"sends"`
-	Files  int `json:"files,omitempty"` // attachments' files no item names any more
+	Files  int `json:"files,omitempty"` // attachments' and Sends' files nothing names any more
 }
 
 func (r SweepResult) String() string {

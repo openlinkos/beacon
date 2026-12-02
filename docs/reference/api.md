@@ -329,7 +329,7 @@ With two-factor sign-in on the account, the first step answers `{"status": "two_
 
 ### Browser extensions {#browser-extensions}
 
-A person's [browser extension](../guide/vault.md#browser) fills logins with a device credential of its own, `lbd_…`, sent as `Authorization: Bearer`. Connecting is OAuth's authorization code flow with PKCE: the extension opens `/workspace/connect-extension?challenge=…&state=…&name=…` in a tab, the person approves there, and the console hands a one-time code, valid two minutes, to that tab's fragment (`/workspace/connect-extension/done#code=…&state=…`), which the extension exchanges with its code verifier. The credential acts for the person, reaches only `GET /api/v1/vault`, `POST /api/v1/vault/verify`, `GET /api/v1/vault/items` (logins only), `POST /api/v1/vault/items/{id}/reveal` (a login's `password` or `totp`, to `copy` or `fill`) and `/api/v1/devices/current`, and answers `auth.device_scope` anywhere else. It lasts 30 days from its last use, is listed with the person's sessions, and ends with them: a new password, a reset, signing out everywhere, or a disabled account. Reveals keep the vault's rules (a recent sign-in, the password for a reprompt item) and are audited with `via` `extension`.
+A person's [browser extension](../guide/vault.md#browser) fills logins with a device credential of its own, `lbd_…`, sent as `Authorization: Bearer`. Connecting is OAuth's authorization code flow with PKCE: the extension opens `/workspace/connect-extension?challenge=…&state=…&name=…` in a tab, the person approves there, and the console hands a one-time code, valid two minutes, to that tab's fragment (`/workspace/connect-extension/done#code=…&state=…`), which the extension exchanges with its code verifier. The credential acts for the person, reaches only `GET /api/v1/vault`, `POST /api/v1/vault/verify`, `GET /api/v1/vault/items` (logins only), `POST /api/v1/vault/items/{id}/reveal` (a login's `password` or `totp`, to `copy` or `fill`) and `/api/v1/devices/current`; and, for the offer to save or update a login after a sign-in form, `POST /api/v1/vault/logins`, `PUT /api/v1/vault/items/{id}/password` and `POST /api/v1/vault/items/{id}/password/compare`. It answers `auth.device_scope` anywhere else. It lasts 30 days from its last use, is listed with the person's sessions, and ends with them: a new password, a reset, signing out everywhere, or a disabled account. Reveals keep the vault's rules (a recent sign-in, the password for a reprompt item) and are audited with `via` `extension`.
 
 | Route | Who | What |
 | --- | --- | --- |
@@ -399,6 +399,10 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `DELETE /api/v1/vault/items/{id}` | person with `edit` | Move it to the trash |
 | `POST /api/v1/vault/items/{id}/restore` | person with `edit` | Bring it back from the trash |
 | `POST /api/v1/vault/items/{id}/purge` | person with `manage` | Delete a trashed item for good |
+| `PUT /api/v1/vault/items/{id}/password` | person with `edit`, or their browser extension | Change a login's `password`, the old one to its history; never a reprompt login from the extension |
+| `POST /api/v1/vault/items/{id}/password/compare` | person with `view`, or their browser extension | Whether `password` differs from the login's (`changed`), under a reveal's rules; nothing leaves Beacon, nothing is recorded |
+| `POST /api/v1/vault/logins` | person, or their browser extension | Save a login from a sign-in form (`uri`, `username`, `password`, `name`) in their own vault, with the page's origin as its address |
+| `POST /api/v1/vault/items/{id}/clone` | person who sees it | A new item with everything they may see of this one: its secrets only with `view` (then a recent sign-in, and `password` for a reprompt item), never its attachments or password history. Into their own vault or `collection_ids` they may edit, with `name` and `folder_id`. Not through emergency access, nor from the trash |
 | `POST /api/v1/vault/items/{id}/reveal` | person with `view`, or agent with `read` | The item whole, with its password history and current TOTP code. A person gives `field` and `purpose` (`view`, `copy` or `fill`), and `password` for a reprompt item; an agent gives its `reason`. A browser extension gets only the login's username, addresses and the one secret its `field` names (`password`, or `totp` for the current code) |
 | `POST /api/v1/vault/items/{id}/totp` | person with `view` | The current code, its period and the seconds left |
 | `GET /api/v1/vault/items/{id}/history` | person | What was done with the item, newest first |
@@ -408,8 +412,8 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `POST /api/v1/vault/items/{id}/attachments/{attachment}/download` | person with `view` | The file, as a reveal: a recent sign-in, and `password` for a reprompt item |
 | `DELETE /api/v1/vault/items/{id}/attachments/{attachment}` | person with `edit` | Delete a file |
 | `GET /api/v1/vault/folders` | person | Their folders, each with how many items it holds |
-| `POST /api/v1/vault/folders` | person | Add a folder (`name`) |
-| `PATCH /api/v1/vault/folders/{id}` | person | Rename it |
+| `POST /api/v1/vault/folders` | person | Add a folder (`name`); `Work/Clients` nests Clients inside Work |
+| `PATCH /api/v1/vault/folders/{id}` | person | Rename it, and the folders nested in it with it |
 | `DELETE /api/v1/vault/folders/{id}` | person | Delete it; its items stay, in no folder |
 | `GET /api/v1/vault/collections` | person | The collections they are in (an owner: all), with their permission and members |
 | `POST /api/v1/vault/collections` | owner | Add a collection (`name`, `description`, `members`) |
@@ -429,15 +433,17 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `POST /api/v1/vault/emergency-access/{id}/reject` | the grantor | Reject a pending request, or revoke access granted |
 | `GET /api/v1/vault/emergency-access/{id}/items` | the contact, access granted | The grantor's personal items, read-only; each opens through its own routes |
 | `POST /api/v1/vault/emergency-access/{id}/takeover` | the contact, takeover granted | Move all the grantor's personal items into their own vault or a collection they edit (`collection_id`); needs `password` |
-| `POST /api/v1/vault/generate` | person or agent | A password (`length`, `uppercase`, `lowercase`, `digits`, `symbols`, `avoid_ambiguous`, `min_digits`, `min_symbols`) or a passphrase (`type: passphrase`, `words`, `separator`, `capitalise`, `include_number`), with its entropy |
+| `POST /api/v1/vault/generate` | person or agent | A password (`length`, `uppercase`, `lowercase`, `digits`, `symbols`, `avoid_ambiguous`, `min_digits`, `min_symbols`) a passphrase (`type: passphrase`, `words`, `separator`, `capitalise`, `include_number`), or a username (`type: username`, `username_type` `word` with `capitalise` and `include_number`, `plus_email` with `email`, or `catch_all` with `domain`), with its entropy |
 | `GET /api/v1/vault/sends` | person | Their Sends |
-| `POST /api/v1/vault/sends` | person | Store a Send the browser encrypted (`ciphertext`, `iv`, `name`, `password`, `hide_sender`, `disabled`, `max_views`, `expires_at`, `deletion_at`) |
+| `POST /api/v1/vault/sends` | person | Store a Send the browser encrypted (`ciphertext`, `iv`, `name`, `password`, `hide_sender`, `disabled`, `max_views`, `expires_at`, `deletion_at`); a file Send with `type: file` and `file_size`, the encrypted file's length, within `credentials.send_file_max_mib` |
 | `PATCH /api/v1/vault/sends/{id}` | its owner | Change it at its `revision` |
-| `DELETE /api/v1/vault/sends/{id}` | its owner | Delete it; the link stops working |
-| `POST /api/v1/vault/sends/{id}/access` | none | Open a Send: its `ciphertext`, `iv`, `sender` (unless hidden), dates and views left. Counts a view |
+| `DELETE /api/v1/vault/sends/{id}` | its owner | Delete it, with its file; the link stops working |
+| `PUT /api/v1/vault/sends/{id}/file` | its owner | A file Send's encrypted file, once: the body, exactly `file_size` bytes. The link opens when it has arrived |
+| `POST /api/v1/vault/sends/{id}/access` | none | Open a Send: its `type`, `ciphertext`, `iv`, `sender` (unless hidden), dates and views left. Counts a view of a text; a file Send's answer (its name and size, encrypted, and `file_size`) counts none |
+| `POST /api/v1/vault/sends/{id}/access/file` | none | A file Send's encrypted file, with `password` if it has one. Counts a view |
 | `POST /api/v1/vault/import/preview` | person | What a file (`format`, `content`, `collection_id`, `password`) holds and what cannot be imported, changing nothing |
 | `POST /api/v1/vault/import` | person | Import it into their own vault or a collection they may edit |
-| `POST /api/v1/vault/export` | person | Their own vault or a collection they manage, in Bitwarden's JSON (`format` `json` or `encrypted_json` with `export_password`); needs `password` |
+| `POST /api/v1/vault/export` | person | Their own vault or a collection they manage, in Bitwarden's JSON (`format` `json` or `encrypted_json` with `export_password`) or CSV (`csv`: logins and secure notes; `items_left_out` counts the rest); needs `password` |
 | `GET /api/v1/vault/reports` | person | Weak, reused, unsecured and old passwords; exposed ones with `?exposed=true` when the check is on. `?old_days=` (365) |
 
 ### Vault errors {#vault-errors}
@@ -461,6 +467,7 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `send.not_found` | 404 | The Send does not exist or is no longer available |
 | `send.password_required` | 401 | The Send is protected by a password |
 | `send.password_wrong` | 403 | The Send's password is not right |
+| `send.file_too_large` | 413 | The file is larger than `credentials.send_file_max_mib` allows |
 
 ## The token
 

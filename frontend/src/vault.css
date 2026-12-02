@@ -58,6 +58,15 @@
 .vault-filter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vault-filter:hover { background: var(--surface-hover); }
 .vault-filter[aria-current='true'] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.vault-folder { padding-left: calc(var(--depth, 0) * 14px); }
+.vault-folder-tree > li:not(.vault-folder) { padding-left: 14px; }
+.vault-folder-caret { all: unset; flex: none; display: inline-grid; place-items: center; width: 18px; height: 24px; margin-right: -4px; color: var(--muted); cursor: pointer; border-radius: var(--radius-sm); }
+span.vault-folder-caret { cursor: default; }
+button.vault-folder-caret:hover { color: var(--ink); background: var(--surface-hover); }
+button.vault-folder-caret:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.vault-folder-full { display: none; }
+.vault-filter-count { margin-left: auto; padding-left: 6px; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.vault-filter[aria-current='true'] .vault-filter-count { color: inherit; }
 
 .vault-list { display: flex; flex-direction: column; justify-content: flex-start; min-width: 0; border-right: 1px solid var(--border); }
 .vault-list-head { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px; border-bottom: 1px solid var(--border); }
@@ -117,6 +126,7 @@
 .vault-history, .vault-activity, .vault-problems { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .vault-history li, .vault-activity li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
 .vault-activity time { color: var(--muted); min-width: 110px; }
+.vault-clone-notes { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .vault-access { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
 .vault-item-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
 
@@ -189,7 +199,15 @@
 .vault-generated { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface-hover); }
 .vault-generated .mono { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
 .vault-generated-big .mono { font-size: 18px; letter-spacing: 0.02em; }
-.vault-generated-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.vault-generated-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.vault-generated-buttons { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.vault-generator-history h2 { margin: 0 0 4px; font-size: 15px; }
+.vault-generated-history { list-style: none; margin: 8px 0 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.vault-generated-history li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; border-top: 1px solid var(--border); }
+.vault-generated-history li:first-child { border-top: 0; }
+.vault-generated-history .mono { overflow-wrap: anywhere; font-size: 13px; }
+.vault-generated-history small { white-space: nowrap; }
+.vault-history-empty { margin: 8px 0 0; }
 .vault-strength { margin: 0; font-size: 12.5px; font-weight: 600; }
 .vault-strength.tone-danger { color: var(--danger); }
 .vault-strength.tone-warning { color: var(--warning); }
@@ -222,6 +240,20 @@
 .send-head h1 { margin: 0; font-size: 18px; }
 .send-text { margin: 0; padding: 14px; max-height: 50vh; overflow: auto; border-radius: var(--radius-md); background: var(--surface-hover); font-family: var(--font-mono); font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .send-actions { display: flex; gap: 8px; }
+.send-drop { display: flex; align-items: center; gap: 10px; padding: 16px; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); background: var(--surface-subtle); color: var(--muted); cursor: pointer; }
+.send-drop:hover, .send-drop[data-dragging] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.send-drop:focus-within { outline: 2px solid var(--accent-ring, var(--accent)); outline-offset: 1px; }
+.send-drop[data-chosen] { color: var(--ink); border-style: solid; }
+.send-drop > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.send-name { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.send-name > svg { flex: none; color: var(--muted); }
+.send-file { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }
+.send-file-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--accent-soft); color: var(--accent); }
+.send-file-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.send-file-text strong { overflow-wrap: anywhere; }
+.send-progress { display: flex; flex-direction: column; gap: 6px; }
+.send-progress > span { display: block; height: 6px; border-radius: var(--radius-pill); background: var(--accent); transition: width 160ms linear; }
+.send-progress::before { content: ''; display: block; height: 6px; margin-bottom: -12px; border-radius: var(--radius-pill); background: var(--surface-hover); }
 .send-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; font-size: 13px; }
 .send-foot { font-size: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
 
@@ -233,6 +265,9 @@
   .vault-filters ul { display: flex; margin: 0; }
   .vault-filters li > .menu, .vault-filters li > div { display: none; }
   .vault-filter span { white-space: nowrap; }
+  .vault-folder, .vault-folder-tree > li:not(.vault-folder) { padding-left: 0; }
+  .vault-folder-caret, .vault-filter-count, .vault-folder-label { display: none; }
+  .vault-folder-full { display: inline; }
   .vault-list { border-right: 0; }
   .vault-detail { display: none; }
   .vault-page[data-open] .vault-filters, .vault-page[data-open] .vault-list { display: none; }

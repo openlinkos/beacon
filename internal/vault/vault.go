@@ -154,8 +154,14 @@ type Deps struct {
 	// AttachmentDir holds the attachments' encrypted files; none: "attachments" in AnchorDir.
 	AttachmentDir string
 	// AttachmentMax is the most one attachment may hold, in bytes (none: DefaultAttachmentMax);
-	// AttachmentVaultMax the most a vault's attachments may hold together (none: no limit).
+	// AttachmentVaultMax the most a vault's attachments, and its owner's file Sends, may hold together
+	// (none: no limit).
 	AttachmentMax, AttachmentVaultMax int64
+
+	// SendDir holds file Sends' encrypted files; none: "sends" in AnchorDir. SendFileMax is the largest
+	// file a Send may share (none: DefaultSendFileMax).
+	SendDir     string
+	SendFileMax int64
 }
 
 // Service is the vault.
@@ -201,6 +207,12 @@ func Open(key []byte, d Deps) (*Service, error) {
 	}
 	if d.AttachmentMax <= 0 {
 		d.AttachmentMax = DefaultAttachmentMax
+	}
+	if d.SendDir == "" {
+		d.SendDir = filepath.Join(d.AnchorDir, "sends")
+	}
+	if d.SendFileMax <= 0 {
+		d.SendFileMax = DefaultSendFileMax
 	}
 	a, err := secrets.DeriveAEAD(key, "beacon/team-credential/encryption/v1")
 	if err != nil {

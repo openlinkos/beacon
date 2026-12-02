@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-17269aa2
+sourceHash: sha256-0b2dec4a
 ---
 
 # REST API
@@ -333,7 +333,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 
 ### 浏览器扩展 {#browser-extensions}
 
-成员的[浏览器扩展](../guide/vault.md#browser)用自己的设备凭据 `lbd_…` 填写登录信息，以 `Authorization: Bearer` 发送。连接走 OAuth 授权码流程加 PKCE：扩展在一个标签页中打开 `/workspace/connect-extension?challenge=…&state=…&name=…`，成员在那里批准，控制台把一次性的授权码（两分钟内有效）放进这个标签页地址的片段（`/workspace/connect-extension/done#code=…&state=…`），扩展再用自己的 code verifier 换取凭据。这个凭据代表成员本人，只能访问 `GET /api/v1/vault`、`POST /api/v1/vault/verify`、`GET /api/v1/vault/items`（只有登录项）、`POST /api/v1/vault/items/{id}/reveal`（登录项的 `password` 或 `totp`，用于 `copy` 或 `fill`）和 `/api/v1/devices/current`，访问其他接口都回答 `auth.device_scope`。它在最后一次使用后保持 30 天，和成员的会话列在一起，也和会话一起结束：设置新密码、重置密码、在其他所有地方退出登录，或账号被停用。查看密钥仍按密码库的规则（最近登录过，每次输入密码的条目要输入密码），并以 `via` `extension` 记入审计日志。
+成员的[浏览器扩展](../guide/vault.md#browser)用自己的设备凭据 `lbd_…` 填写登录信息，以 `Authorization: Bearer` 发送。连接走 OAuth 授权码流程加 PKCE：扩展在一个标签页中打开 `/workspace/connect-extension?challenge=…&state=…&name=…`，成员在那里批准，控制台把一次性的授权码（两分钟内有效）放进这个标签页地址的片段（`/workspace/connect-extension/done#code=…&state=…`），扩展再用自己的 code verifier 换取凭据。这个凭据代表成员本人，只能访问 `GET /api/v1/vault`、`POST /api/v1/vault/verify`、`GET /api/v1/vault/items`（只有登录项）、`POST /api/v1/vault/items/{id}/reveal`（登录项的 `password` 或 `totp`，用于 `copy` 或 `fill`）和 `/api/v1/devices/current`；以及为了在提交登录表单后提示保存或更新登录项，`POST /api/v1/vault/logins`、`PUT /api/v1/vault/items/{id}/password` 和 `POST /api/v1/vault/items/{id}/password/compare`。访问其他接口都回答 `auth.device_scope`。它在最后一次使用后保持 30 天，和成员的会话列在一起，也和会话一起结束：设置新密码、重置密码、在其他所有地方退出登录，或账号被停用。查看密钥仍按密码库的规则（最近登录过，每次输入密码的条目要输入密码），并以 `via` `extension` 记入审计日志。
 
 | 接口 | 谁 | 做什么 |
 | --- | --- | --- |
@@ -403,6 +403,10 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `DELETE /api/v1/vault/items/{id}` | 有 `edit` 权限的人 | 移入回收站 |
 | `POST /api/v1/vault/items/{id}/restore` | 有 `edit` 权限的人 | 从回收站恢复 |
 | `POST /api/v1/vault/items/{id}/purge` | 有 `manage` 权限的人 | 永久删除回收站里的条目 |
+| `PUT /api/v1/vault/items/{id}/password` | 有 `edit` 权限的人，或其浏览器扩展 | 修改登录项的 `password`，旧密码进入历史；扩展从不修改每次输入密码的登录项 |
+| `POST /api/v1/vault/items/{id}/password/compare` | 有 `view` 权限的人，或其浏览器扩展 | 按查看密钥的规则回答 `password` 与登录项的密码是否不同（`changed`）；什么都不离开 Beacon，也不记录 |
+| `POST /api/v1/vault/logins` | 人，或其浏览器扩展 | 把登录表单中的登录项（`uri`、`username`、`password`、`name`）保存到本人的密码库，以页面的源作为地址 |
+| `POST /api/v1/vault/items/{id}/clone` | 能看到该条目的人 | 以它为基础新建一个条目，包含此人能看到的全部内容：只有 `view` 及以上才复制密钥（这时需要最近登录过，每次输入密码的条目还要给出 `password`），从不复制附件和密码历史。放进本人的密码库或其可编辑的 `collection_ids`，可指定 `name` 和 `folder_id`。不能经由紧急访问克隆，也不能克隆回收站中的条目 |
 | `POST /api/v1/vault/items/{id}/reveal` | 有 `view` 权限的人，或有 `read` 授权的 Agent | 完整的条目，连同密码历史和当前的 TOTP 验证码。人要给出 `field` 和 `purpose`（`view`、`copy` 或 `fill`），每次输入密码的条目还要给出 `password`；Agent 要给出 `reason`。浏览器扩展只拿到登录项的用户名、地址和 `field` 指定的那一个密钥（`password`，或 `totp` 表示当前验证码） |
 | `POST /api/v1/vault/items/{id}/totp` | 有 `view` 权限的人 | 当前验证码、周期和剩余秒数 |
 | `GET /api/v1/vault/items/{id}/history` | 人 | 对该条目做过的操作，最新的在前 |
@@ -412,8 +416,8 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/vault/items/{id}/attachments/{attachment}/download` | 有 `view` 权限的人 | 下载附件，与查看密钥相同：需要最近登录，每次输入密码的条目还要给出 `password` |
 | `DELETE /api/v1/vault/items/{id}/attachments/{attachment}` | 有 `edit` 权限的人 | 删除附件 |
 | `GET /api/v1/vault/folders` | 人 | 自己的文件夹，及每个文件夹里有多少条目 |
-| `POST /api/v1/vault/folders` | 人 | 添加文件夹（`name`） |
-| `PATCH /api/v1/vault/folders/{id}` | 人 | 重命名 |
+| `POST /api/v1/vault/folders` | 人 | 添加文件夹（`name`）；`Work/Clients` 表示 Work 里面的 Clients |
+| `PATCH /api/v1/vault/folders/{id}` | 人 | 重命名，嵌套在里面的文件夹一并改名 |
 | `DELETE /api/v1/vault/folders/{id}` | 人 | 删除文件夹；里面的条目保留，不再属于任何文件夹 |
 | `GET /api/v1/vault/collections` | 人 | 自己所在的集合（所有者：全部），及其权限和成员 |
 | `POST /api/v1/vault/collections` | 所有者 | 添加集合（`name`、`description`、`members`） |
@@ -433,15 +437,17 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/vault/emergency-access/{id}/reject` | 授予者 | 拒绝待处理的申请，或撤销已授予的访问 |
 | `GET /api/v1/vault/emergency-access/{id}/items` | 已获授权的联系人 | 授予者的个人条目，只读；每个条目通过它自己的接口打开 |
 | `POST /api/v1/vault/emergency-access/{id}/takeover` | 已获接管授权的联系人 | 把授予者的全部个人条目移到自己的密码库，或自己可以编辑的集合（`collection_id`）；需要 `password` |
-| `POST /api/v1/vault/generate` | 人或 Agent | 生成密码（`length`、`uppercase`、`lowercase`、`digits`、`symbols`、`avoid_ambiguous`、`min_digits`、`min_symbols`）或口令短语（`type: passphrase`、`words`、`separator`、`capitalise`、`include_number`），附带其熵值 |
+| `POST /api/v1/vault/generate` | 人或 Agent | 生成密码（`length`、`uppercase`、`lowercase`、`digits`、`symbols`、`avoid_ambiguous`、`min_digits`、`min_symbols`）、口令短语（`type: passphrase`、`words`、`separator`、`capitalise`、`include_number`）或用户名（`type: username`；`username_type` 为 `word` 时可用 `capitalise` 和 `include_number`，为 `plus_email` 时给出 `email`，为 `catch_all` 时给出 `domain`），附带其熵值 |
 | `GET /api/v1/vault/sends` | 人 | 自己的 Send |
-| `POST /api/v1/vault/sends` | 人 | 保存一个浏览器已加密的 Send（`ciphertext`、`iv`、`name`、`password`、`hide_sender`、`disabled`、`max_views`、`expires_at`、`deletion_at`） |
+| `POST /api/v1/vault/sends` | 人 | 保存一个浏览器已加密的 Send（`ciphertext`、`iv`、`name`、`password`、`hide_sender`、`disabled`、`max_views`、`expires_at`、`deletion_at`）；文件 Send 另带 `type: file` 和 `file_size`（加密后文件的长度），不超过 `credentials.send_file_max_mib` |
 | `PATCH /api/v1/vault/sends/{id}` | 创建它的人 | 在给定的 `revision` 上修改 |
-| `DELETE /api/v1/vault/sends/{id}` | 创建它的人 | 删除；链接随即失效 |
-| `POST /api/v1/vault/sends/{id}/access` | 不需要 | 打开 Send：返回 `ciphertext`、`iv`、`sender`（未隐藏时）、日期和剩余查看次数。计一次查看 |
+| `DELETE /api/v1/vault/sends/{id}` | 创建它的人 | 连同文件删除；链接随即失效 |
+| `PUT /api/v1/vault/sends/{id}/file` | 创建它的人 | 上传文件 Send 加密后的文件，只能一次：请求体正好 `file_size` 字节。文件到达后链接才能打开 |
+| `POST /api/v1/vault/sends/{id}/access` | 不需要 | 打开 Send：返回 `type`、`ciphertext`、`iv`、`sender`（未隐藏时）、日期和剩余查看次数。打开文本计一次查看；文件 Send 返回加密的文件名和大小以及 `file_size`，不计查看 |
+| `POST /api/v1/vault/sends/{id}/access/file` | 不需要 | 文件 Send 加密后的文件，有密码时附上 `password`。计一次查看 |
 | `POST /api/v1/vault/import/preview` | 人 | 文件（`format`、`content`、`collection_id`、`password`）里有什么、哪些无法导入，不做任何改动 |
 | `POST /api/v1/vault/import` | 人 | 导入到自己的密码库或自己可以编辑的集合 |
-| `POST /api/v1/vault/export` | 人 | 以 Bitwarden 的 JSON 导出自己的密码库或自己管理的集合（`format` 为 `json`，或 `encrypted_json` 并附 `export_password`）；需要 `password` |
+| `POST /api/v1/vault/export` | 人 | 以 Bitwarden 的 JSON（`format` 为 `json`，或 `encrypted_json` 并附 `export_password`）或 CSV（`csv`：只含登录和安全笔记，其余的数量见 `items_left_out`）导出自己的密码库或自己管理的集合；需要 `password` |
 | `GET /api/v1/vault/reports` | 人 | 弱密码、重复使用的密码、不安全的密码和旧密码；检查开启时，用 `?exposed=true` 查看已泄露的密码。`?old_days=`（默认 365） |
 
 ### 密码库错误 {#vault-errors}
@@ -465,6 +471,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `send.not_found` | 404 | Send 不存在或已不再可用 |
 | `send.password_required` | 401 | Send 受密码保护 |
 | `send.password_wrong` | 403 | Send 的密码不对 |
+| `send.file_too_large` | 413 | 文件超过了 `credentials.send_file_max_mib` 允许的大小 |
 
 ## 令牌 {#the-token}
 

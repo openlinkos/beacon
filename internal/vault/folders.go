@@ -6,13 +6,15 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/openlinkos/beacon/internal/kv"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
 // Folder is one of a person's own folders. Anyone may file any item they see in their folders; folders
-// are not shared, as in Bitwarden.
+// are not shared, as in Bitwarden. As in Bitwarden, a name nests a folder: "Work/Clients" is Clients
+// inside Work, when there is a folder Work; renaming Work renames what is inside it too.
 type Folder struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
@@ -21,7 +23,11 @@ type Folder struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-const maxFolders = 500
+const (
+	maxFolders     = 500
+	maxFolderDepth = 10  // levels of a nested folder's name
+	maxFolderName  = 400 // characters of a nested folder's whole name
+)
 
 func (st *state) folders(user string) []Folder {
 	out := []Folder{}
@@ -60,10 +66,21 @@ func (s *Service) Folders(p store.Principal) ([]Folder, error) {
 	return out, err
 }
 
+// folderName tidies a folder's name: each level trimmed, between single slashes.
 func folderName(name string) (string, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || !lineOK(name, 100) {
-		return "", inputErr("a folder's name is 1 to 100 characters")
+	levels := strings.Split(name, "/")
+	for i, l := range levels {
+		levels[i] = strings.TrimSpace(l)
+		if levels[i] == "" || !lineOK(levels[i], 100) {
+			return "", inputErr("a folder's name is 1 to 100 characters a level, with / between the levels of a nested folder (Work/Clients)")
+		}
+	}
+	if len(levels) > maxFolderDepth {
+		return "", inputErr("a folder is nested at most 10 levels deep")
+	}
+	name = strings.Join(levels, "/")
+	if utf8.RuneCountInString(name) > maxFolderName {
+		return "", inputErr("a nested folder's whole name is at most 400 characters")
 	}
 	return name, nil
 }
@@ -97,7 +114,8 @@ func (s *Service) CreateFolder(ctx context.Context, p store.Principal, via, name
 	return out, err
 }
 
-// RenameFolder renames one of p's folders.
+// RenameFolder renames one of p's folders, and the folders nested in it with it: renaming Work to Job
+// makes Work/Clients Job/Clients.
 func (s *Service) RenameFolder(ctx context.Context, p store.Principal, via, id, name string) (Folder, error) {
 	name, err := folderName(name)
 	if err != nil {
@@ -109,14 +127,37 @@ func (s *Service) RenameFolder(ctx context.Context, p store.Principal, via, id, 
 		if !w.person() || b == nil || json.Unmarshal(b, &out) != nil {
 			return ErrNotFound
 		}
+		old := out.Name
+		all := st.folders(w.user)
 		out.Name, out.UpdatedAt = name, st.now
 		st.record(w.event(via, "vault.folder.rename", id, name))
-		return st.putFolder(w.user, out)
+		if err := st.putFolder(w.user, out); err != nil {
+			return err
+		}
+		if old == name {
+			return nil
+		}
+		for _, f := range all {
+			rest, inside := strings.CutPrefix(f.Name, old+"/")
+			if !inside || f.ID == id {
+				continue
+			}
+			f.Name, f.UpdatedAt = name+"/"+rest, st.now
+			if strings.Count(f.Name, "/") >= maxFolderDepth || utf8.RuneCountInString(f.Name) > maxFolderName {
+				return inputErr("a folder inside it would be nested more than 10 levels deep or have a name longer than 400 characters")
+			}
+			st.record(w.event(via, "vault.folder.rename", f.ID, f.Name))
+			if err := st.putFolder(w.user, f); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	return out, err
 }
 
-// DeleteFolder deletes one of p's folders; its items stay, in no folder.
+// DeleteFolder deletes one of p's folders; its items stay, in no folder, and the folders nested in it
+// stay too, under their whole names.
 func (s *Service) DeleteFolder(ctx context.Context, p store.Principal, via, id string) error {
 	return s.write(ctx, &p, func(st *state, w who) error {
 		var f Folder

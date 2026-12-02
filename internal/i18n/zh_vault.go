@@ -196,14 +196,14 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"No item open": "没有打开的条目",
 	"Choose an item to see it, or add a new one.": "选一个条目查看，或新建一个。",
 	"Name of the new folder":                      "新文件夹的名称",
-	"New name of the folder":                      "文件夹的新名称",
-	"Delete the folder {name}?":                   "删除文件夹 {name}？",
-	"Its items stay in the vault, in no folder.":  "其中的条目仍留在密码库里，不属于任何文件夹。",
-	"Delete folder":                               "删除文件夹",
-	"Types":                                       "类型",
-	"Folders":                                     "文件夹",
-	"Add folder":                                  "添加文件夹",
-	"Rename":                                      "重命名",
+	"New name; the folders inside it move with it, and a / nests it inside another": "新名称；里面的文件夹会随它一起移动，用 / 可以把它放进另一个文件夹",
+	"Delete the folder {name}?":                  "删除文件夹 {name}？",
+	"Its items stay in the vault, in no folder.": "其中的条目仍留在密码库里，不属于任何文件夹。",
+	"Delete folder":                              "删除文件夹",
+	"Types":                                      "类型",
+	"Folders":                                    "文件夹",
+	"Add folder":                                 "添加文件夹",
+	"Rename":                                     "重命名",
 	"Password copied; the clipboard clears in 30 seconds": "密码已复制，剪贴板将在 30 秒后清空",
 	"Copy username":         "复制用户名",
 	"Username copied":       "用户名已复制",
@@ -273,13 +273,9 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Views":                              "查看次数",
 	"New Send":                           "新建 Send",
 
-	"Share a text by a link that expires. It is encrypted in your browser; Beacon cannot read it.": "用会过期的链接分享一段文字。它在你的浏览器里加密，Beacon 无法读取。",
-
 	"Sends":        "Send 列表",
 	"Search Sends": "搜索 Send",
 	"No Sends":     "没有 Send",
-
-	"A Send shares a password or a note with someone once, without putting it in a chat.": "Send 让你把密码或备忘分享给别人一次，而不用发在聊天里。",
 
 	"Your Send link": "你的 Send 链接",
 
@@ -305,9 +301,6 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 
 	"This Send does not exist or is no longer available.": "这个 Send 不存在或已不可用。",
 
-	"It is decrypted in this browser. Opening it counts as one view, and it may stop working after that.": "内容会在这个浏览器里解密。打开一次计为一次查看，之后链接可能失效。",
-
-	"Show the text":                        "显示内容",
 	"This Send is protected by a password": "这个 Send 设了密码",
 	"Sent by {who}.":                       "由 {who} 发送。",
 	"Available until {when}.":              "可用至 {when}。",
@@ -329,7 +322,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Fair":                "一般",
 	"Strong":              "强",
 
-	"Passwords are made in your browser; passphrases come from the EFF word list on the server. Neither is kept.": "密码在你的浏览器里生成；密码短语由服务器从 EFF 词表生成。两者都不会保存。",
+	"Passwords are made in your browser; passphrases and usernames on the server, which holds the word list. Nothing is kept there.": "密码在你的浏览器里生成；密码短语和用户名由持有词表的服务器生成，服务器上不留存。",
 
 	"Passphrase":           "密码短语",
 	"Words":                "单词数",
@@ -361,7 +354,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"The two export passwords differ.": "两次输入的导出密码不一致。",
 	"{count} items exported":           "已导出 {count} 个条目",
 
-	"Download your vault, or a collection you manage, in Bitwarden's format. Exports are recorded.": "以 Bitwarden 格式下载你的密码库，或你管理的集合。每次导出都有记录。",
+	"Download your vault, or a collection you manage, in Bitwarden's JSON or CSV. Exports are recorded.": "以 Bitwarden 的 JSON 或 CSV 格式下载你的密码库，或你管理的集合。导出会被记录。",
 
 	"Format":                              "格式",
 	"Password-protected JSON (Bitwarden)": "设密码的 JSON（Bitwarden）",
@@ -407,9 +400,9 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Check passwords against known breaches (Have I Been Pwned)": "检查密码是否出现在已知泄露中（Have I Been Pwned）",
 	"Hosts API credentials may be sent to":                       "API 凭据可以发往的主机",
 
-	"One per line, with the port if the endpoint names one. Empty: any public host.":                                                                   "每行一个；端点写了端口时也要写上端口。留空：任何公网主机。",
-	"For owners: whether Beacon checks passwords against known breaches, the hosts API credentials may be sent to, and how much attachments may hold.": "仅所有者可见：Beacon 是否对照已知泄露检查密码、API 凭据可以发往哪些主机，以及附件最多能占多少空间。",
-	"the breach check and the hosts API credentials may be sent to.":                                                                                   "泄露检查，以及 API 凭据可以发往的主机。",
+	"One per line, with the port if the endpoint names one. Empty: any public host.":                                                                                  "每行一个；端点写了端口时也要写上端口。留空：任何公网主机。",
+	"For owners: whether Beacon checks passwords against known breaches, the hosts API credentials may be sent to, and how much attachments and file Sends may hold.": "仅所有者可见：Beacon 是否对照已知泄露检查密码、API 凭据可以发往哪些主机，以及附件和文件 Send 最多能占多少空间。",
+	"the breach check and the hosts API credentials may be sent to.":                                                                                                  "泄露检查，以及 API 凭据可以发往的主机。",
 
 	// attachments
 	"Attachments":                      "附件",
@@ -431,7 +424,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Largest attachment (MiB)":    "单个附件上限（MiB）",
 	"1 to 4096; empty: 100.":      "1 到 4096；留空：100。",
 	"Attachments per vault (MiB)": "每个密码库的附件总量（MiB）",
-	"Each person's own vault, and the shared collections together. Empty: no limit.": "每个人自己的密码库各算一份，共享集合合起来算一份。留空：不设上限。",
+	"Each person's own vault with their file Sends, and the shared collections together. Empty: no limit.": "每个人自己的密码库（连同其文件 Send）各算一份，共享集合合起来算一份。留空：不限。",
 
 	// emergency access
 	"Emergency access":                    "紧急访问",
@@ -509,4 +502,59 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"The vault of {name}":                                         "{name} 的密码库",
 	"Read only, through emergency access. Every item you reveal and every file you download is recorded.": "通过紧急访问只读查看。你查看的每个条目、下载的每个文件都会被记录。",
 	"Choose an item to see it.": "选择一个条目查看。",
+	// cloning an item
+	"Cloned":         "已克隆",
+	"Clone {name}":   "克隆 {name}",
+	"{name} - Clone": "{name} - 副本",
+	"Its secrets are copied too; this is recorded, as showing them would be.": "密钥也会一并复制；这会像查看密钥一样被记录。",
+	"Its secrets stay behind: you may see this item without them.":            "密钥不会复制：你只能查看这个条目不含密钥的部分。",
+	"Its {count} attachments stay with the original.":                         "它的 {count} 个附件留在原条目上。",
+	"Attachments are never copied.":                                           "附件从不复制。",
+	"The password history starts afresh.":                                     "密码历史从头开始。",
+	// the username generator and the generator's history
+	"Random word":          "随机单词",
+	"Plus-addressed email": "加号邮箱地址",
+	"Catch-all email":      "全收邮箱地址",
+	"A word from the EFF list, with a number if you like.":                                        "从 EFF 词表中选一个单词，可以附加数字。",
+	"Your address with +random before the @: mail still reaches you, and each site gets its own.": "在你的邮箱地址 @ 前加上 +随机串：邮件照样送到你这里，每个网站各用一个。",
+	"A random address at a domain whose every address reaches you.":                               "在一个所有地址都会转到你这里的域名下生成随机地址。",
+	"Capitalise":                  "首字母大写",
+	"Email address":               "邮箱地址",
+	"Fill in the options below.":  "请填写下面的选项。",
+	"Use this username":           "使用这个用户名",
+	"Generator history":           "生成历史",
+	"History":                     "历史",
+	"Clear history":               "清除历史",
+	"Nothing copied or used yet.": "还没有复制或使用过任何值。",
+	"The last {count} values you copied or used, kept only in this browser tab and never sent to Beacon. Closing the tab clears them.": "你最近复制或使用过的 {count} 个值，只保存在这个浏览器标签页里，从不发送给 Beacon。关闭标签页即清除。",
+	// exporting as CSV
+	"CSV (Bitwarden)": "CSV（Bitwarden）",
+	"A CSV file holds logins and secure notes only, as Bitwarden's does; API credentials go in as logins. Export JSON to keep cards, identities and SSH keys.": "和 Bitwarden 一样，CSV 文件只包含登录和安全笔记；API 凭据以登录的形式写入。要保留银行卡、身份和 SSH 密钥，请导出 JSON。",
+	"{count} cards, identities and SSH keys are not in the CSV file: export JSON for them":                                                                     "有 {count} 个银行卡、身份和 SSH 密钥不在 CSV 文件中：请用 JSON 导出它们",
+	// nested folders
+	"Add a folder inside":        "在里面添加文件夹",
+	"Add a folder inside {name}": "在 {name} 里面添加文件夹",
+	"Collapse {name}":            "收起 {name}",
+	"Expand {name}":              "展开 {name}",
+	"Name of the new folder; a / nests it inside another, as in Work/Clients":                         "新文件夹的名称；用 / 可以把它放进另一个文件夹，例如 Work/Clients",
+	"Its items stay in the vault, in no folder. The folders inside it stay, under their whole names.": "其中的条目仍在密码库中，不再属于任何文件夹。里面的文件夹会以完整名称保留。",
+	// file Sends
+	"Share a text or a file by a link that expires. It is encrypted in your browser; Beacon cannot read it.": "通过一个会过期的链接分享文本或文件。它在你的浏览器里加密，Beacon 无法读取。",
+	"A Send shares a password, a note or a file with someone once, without putting it in a chat.":            "Send 可以把密码、笔记或文件一次性分享给某人，而不必发在聊天里。",
+	"Its link stops working at once, and its file is deleted.":                                               "它的链接立即失效，文件也会被删除。",
+	"Untitled file":     "未命名文件",
+	"File, {size}":      "文件，{size}",
+	"Upload unfinished": "上传未完成",
+	"At most {size}. Encrypted in this browser before it leaves it; its name is encrypted too.": "最大 {size}。文件在离开这个浏览器之前就已加密，文件名也会加密。",
+	"Choose a file, or drop it here":                             "选择一个文件，或把它拖到这里",
+	"The file is larger than {size}, the most a Send may share.": "文件超过了 Send 能分享的上限 {size}。",
+	"0: no limit. Each download counts.":                         "0：不限。每次下载都计一次。",
+	"Uploading":                                                  "正在上传",
+	"Uploading the encrypted file… {percent}%":                   "正在上传加密后的文件… {percent}%",
+	"It is decrypted in this browser. Showing a text or downloading a file counts as one view, and it may stop working after that.": "它在这个浏览器里解密。显示文本或下载文件都计为一次查看，之后链接可能失效。",
+	"Downloading": "正在下载",
+	"Downloading and decrypting… {percent}%":                                                       "正在下载并解密… {percent}%",
+	"Downloaded and decrypted in this browser.":                                                    "已在这个浏览器里下载并解密。",
+	"The file does not open with this link's key: it may have been changed on the way. Try again.": "这个链接的密钥打不开该文件：它可能在传输中被改动了。请重试。",
+	"Largest file Send (MiB)":                                                                      "文件 Send 的上限（MiB）",
 }

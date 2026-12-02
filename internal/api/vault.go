@@ -35,6 +35,10 @@ var vaultRoutes = []vaultRoute{
 	{"DELETE " + vaultPath + "/items/{id}", vaultTrashItem},
 	{"POST " + vaultPath + "/items/{id}/restore", vaultRestoreItem},
 	{"POST " + vaultPath + "/items/{id}/purge", vaultPurgeItem},
+	{"POST " + vaultPath + "/items/{id}/clone", vaultCloneItem},
+	{"PUT " + vaultPath + "/items/{id}/password", vaultSetPassword},
+	{"POST " + vaultPath + "/items/{id}/password/compare", vaultComparePassword},
+	{"POST " + vaultPath + "/logins", vaultSaveLogin},
 	{"POST " + vaultPath + "/items/{id}/reveal", vaultRevealItem},
 	{"POST " + vaultPath + "/items/{id}/totp", vaultItemTOTP},
 	{"GET " + vaultPath + "/items/{id}/history", vaultItemHistory},
@@ -70,17 +74,22 @@ var vaultRoutes = []vaultRoute{
 	{"POST " + vaultPath + "/sends", vaultCreateSend},
 	{"PATCH " + vaultPath + "/sends/{id}", vaultUpdateSend},
 	{"DELETE " + vaultPath + "/sends/{id}", vaultDeleteSend},
+	{"PUT " + vaultPath + "/sends/{id}/file", vaultUploadSendFile},
 	{"POST " + vaultPath + "/import/preview", vaultImportPreview},
 	{"POST " + vaultPath + "/import", vaultImport},
 	{"POST " + vaultPath + "/export", vaultExport},
 	{"GET " + vaultPath + "/reports", vaultReports},
 }
 
-// vaultPublicRoute is the one route without a credential: a Send's recipient opening its link.
-const vaultPublicRoute = "POST " + vaultPath + "/sends/{id}/access"
+// vaultPublicRoute and vaultPublicFileRoute are the routes without a credential: a Send's recipient
+// opening its link, and downloading a file Send's encrypted file.
+const (
+	vaultPublicRoute     = "POST " + vaultPath + "/sends/{id}/access"
+	vaultPublicFileRoute = "POST " + vaultPath + "/sends/{id}/access/file"
+)
 
 func init() {
-	Routes = append(Routes, vaultPublicRoute)
+	Routes = append(Routes, vaultPublicRoute, vaultPublicFileRoute)
 	for _, rt := range vaultRoutes {
 		Routes = append(Routes, rt.pattern)
 	}
@@ -94,6 +103,7 @@ func (s *Server) registerVault(mux *http.ServeMux) {
 		mux.Handle(rt.pattern, s.withPrincipal("", s.vaultHandle(rt.h)))
 	}
 	mux.HandleFunc(vaultPublicRoute, s.accessSend)
+	mux.HandleFunc(vaultPublicFileRoute, s.downloadSendFile)
 }
 
 func (s *Server) vaultHandle(h vaultHandler) func(http.ResponseWriter, *http.Request, store.Principal) {
@@ -125,6 +135,7 @@ func vaultError(w http.ResponseWriter, err error) {
 		vault.ErrSendGone:          {http.StatusNotFound, "send.not_found"},
 		vault.ErrSendPassword:      {http.StatusUnauthorized, "send.password_required"},
 		vault.ErrSendWrongPassword: {http.StatusForbidden, "send.password_wrong"},
+		vault.ErrSendTooLarge:      {http.StatusRequestEntityTooLarge, "send.file_too_large"},
 		vault.ErrTooLarge:          {http.StatusRequestEntityTooLarge, "vault.attachment_too_large"},
 		vault.ErrStorageFull:       {http.StatusRequestEntityTooLarge, "vault.storage_full"},
 		vault.ErrEmergency:         {http.StatusConflict, "vault.emergency_state"},
@@ -182,6 +193,7 @@ func vaultStatus(w http.ResponseWriter, _ *http.Request, p store.Principal, v *v
 	out := map[string]any{
 		"attachment_max_bytes":       file,
 		"attachment_vault_max_bytes": room,
+		"send_file_max_bytes":        v.SendFileMax(),
 		"available":                  true,
 		"recent_window_seconds":      int(vault.RecentWindow / time.Second),
 		"exposed_check":              v.ExposedCheckOn(),
@@ -249,6 +261,50 @@ func vaultRestoreItem(w http.ResponseWriter, r *http.Request, p store.Principal,
 
 func vaultPurgeItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
 	vaultAnswer(w, http.StatusNoContent, nil, v.Purge(r.Context(), p, "api", r.PathValue("id")))
+}
+
+func vaultCloneItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.CloneInput
+	if !readOptional(w, r, &in) {
+		return
+	}
+	it, err := v.Clone(r.Context(), p, "api", r.PathValue("id"), in)
+	vaultAnswer(w, http.StatusCreated, it, err)
+}
+
+// vaultSaveLogin saves a login from a sign-in form into the person's own vault: what a browser
+// extension offers after a form is submitted.
+func vaultSaveLogin(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.LoginInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	it, err := v.SaveLogin(r.Context(), p, vaultVia(r), in)
+	vaultAnswer(w, http.StatusCreated, it, err)
+}
+
+type passwordBody struct {
+	Password string `json:"password"`
+}
+
+// vaultSetPassword changes a login's password, the old one to its history.
+func vaultSetPassword(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in passwordBody
+	if !readJSON(w, r, &in) {
+		return
+	}
+	it, err := v.SetPassword(r.Context(), p, vaultVia(r), r.PathValue("id"), in.Password)
+	vaultAnswer(w, http.StatusOK, it, err)
+}
+
+// vaultComparePassword says whether a password differs from a login's own.
+func vaultComparePassword(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in passwordBody
+	if !readJSON(w, r, &in) {
+		return
+	}
+	changed, err := v.ComparePassword(p, r.PathValue("id"), in.Password)
+	vaultAnswer(w, http.StatusOK, map[string]any{"changed": changed}, err)
 }
 
 func vaultRevealItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
@@ -391,6 +447,7 @@ func vaultSends(w http.ResponseWriter, _ *http.Request, p store.Principal, v *va
 }
 
 func vaultCreateSend(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	// A file Send's body holds its name and size, encrypted; the file itself comes with PUT /file.
 	var in vault.SendInput
 	if !readBig(w, r, &in, 128<<10) {
 		return
@@ -412,6 +469,27 @@ func vaultDeleteSend(w http.ResponseWriter, r *http.Request, p store.Principal, 
 	vaultAnswer(w, http.StatusNoContent, nil, v.DeleteSend(r.Context(), p, "api", r.PathValue("id")))
 }
 
+// vaultUploadSendFile takes the body as a file Send's encrypted file, once; its length must be the
+// file_size the Send was made with.
+func vaultUploadSendFile(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	if r.ContentLength > v.SendFileMax()+28 {
+		vaultError(w, vault.ErrSendTooLarge)
+		return
+	}
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(transferTime))
+	snd, err := v.UploadSendFile(r.Context(), p, "api", r.PathValue("id"), r.ContentLength, r.Body)
+	vaultAnswer(w, http.StatusOK, snd, err)
+}
+
+// sendClient is the address a Send's recipient comes from, for the limits and the audit log.
+func (s *Server) sendClient(r *http.Request) string {
+	if s.Auth != nil && s.Auth.IP != nil {
+		client, _ := s.Auth.IP.ClientIP(r)
+		return client.String()
+	}
+	return r.RemoteAddr
+}
+
 // accessSend answers a Send's recipient, with no credential: the link is the key.
 func (s *Server) accessSend(w http.ResponseWriter, r *http.Request) {
 	if s.Vault == nil {
@@ -424,14 +502,42 @@ func (s *Server) accessSend(w http.ResponseWriter, r *http.Request) {
 	if !readOptional(w, r, &in) {
 		return
 	}
-	from := r.RemoteAddr
-	if s.Auth != nil && s.Auth.IP != nil {
-		client, _ := s.Auth.IP.ClientIP(r)
-		from = client.String()
-	}
-	out, err := s.Vault.AccessSend(r.Context(), r.PathValue("id"), in.Password, from)
+	out, err := s.Vault.AccessSend(r.Context(), r.PathValue("id"), in.Password, s.sendClient(r))
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	vaultAnswer(w, http.StatusOK, out, err)
+}
+
+// downloadSendFile streams a file Send's encrypted file to its recipient, with no credential, once the
+// view it counts is recorded; the recipient's browser decrypts it.
+func (s *Server) downloadSendFile(w http.ResponseWriter, r *http.Request) {
+	if s.Vault == nil {
+		vaultError(w, vault.ErrState)
+		return
+	}
+	var in struct {
+		Password string `json:"password,omitempty"`
+	}
+	if !readOptional(w, r, &in) {
+		return
+	}
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	size, file, err := s.Vault.OpenSendFile(r.Context(), r.PathValue("id"), in.Password, s.sendClient(r))
+	if err != nil {
+		vaultError(w, err)
+		return
+	}
+	defer func() { _ = file.Close() }()
+	h := w.Header()
+	h.Set("Content-Type", "application/octet-stream")
+	h.Set("Content-Length", strconv.FormatInt(size, 10))
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(transferTime))
+	w.WriteHeader(http.StatusOK)
+	if _, err := io.Copy(w, file); err != nil {
+		// The answer has begun: end the connection short of its length, which the browser notices.
+		panic(http.ErrAbortHandler)
+	}
 }
 
 func vaultImportPreview(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {

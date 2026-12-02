@@ -79,6 +79,7 @@ func vaultServerWith(t *testing.T) (*httptest.Server, map[string]store.Principal
 		}))
 	}
 	mux.HandleFunc(vaultPublicRoute, s.accessSend)
+	mux.HandleFunc(vaultPublicFileRoute, s.downloadSendFile)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv, people, token, v
@@ -152,6 +153,24 @@ func TestVaultREST(t *testing.T) {
 		t.Fatalf("history: %d %v", code, out)
 	}
 
+	// a clone: bob's copy has no secrets, he views without them; into Ops he may not add
+	code, out = vaultDo(t, srv, "bob", "POST", "/api/v1/vault/items/"+id+"/clone", "")
+	if code != http.StatusCreated || out["name"] != "DB - Clone" || out["owner"] != "bob" || out["summary"].(map[string]any)["has_password"] != nil {
+		t.Fatalf("bob's clone: %d %v", code, out)
+	}
+	code, out = vaultDo(t, srv, "bob", "POST", "/api/v1/vault/items/"+id+"/clone", `{"collection_ids":["`+cid+`"]}`)
+	if code != http.StatusForbidden || out["code"] != "vault.denied" {
+		t.Fatalf("bob's clone into Ops: %d %v", code, out)
+	}
+	code, out = vaultDo(t, srv, "alice", "POST", "/api/v1/vault/items/"+id+"/clone", `{"name":"DB copy","collection_ids":["`+cid+`"]}`)
+	if code != http.StatusCreated || out["name"] != "DB copy" || out["summary"].(map[string]any)["has_password"] != true {
+		t.Fatalf("alice's clone: %d %v", code, out)
+	}
+	code, out = vaultDo(t, srv, agent, "POST", "/api/v1/vault/items/"+id+"/clone", "")
+	if code != http.StatusForbidden || out["code"] != "vault.denied" {
+		t.Fatalf("an agent's clone: %d %v", code, out)
+	}
+
 	// an agent through its bearer token
 	code, out = vaultDo(t, srv, agent, "GET", "/api/v1/vault/items", "")
 	if code != http.StatusOK || len(out["items"].([]any)) != 0 {
@@ -175,6 +194,14 @@ func TestVaultREST(t *testing.T) {
 	code, out = vaultDo(t, srv, "bob", "POST", "/api/v1/vault/generate", `{"type":"passphrase","words":4}`)
 	if code != http.StatusOK || len(strings.Split(out["value"].(string), "-")) != 4 {
 		t.Fatalf("generate: %d %v", code, out)
+	}
+	code, out = vaultDo(t, srv, agent, "POST", "/api/v1/vault/generate", `{"type":"username","username_type":"catch_all","domain":"example.com"}`)
+	if code != http.StatusOK || !strings.HasSuffix(out["value"].(string), "@example.com") {
+		t.Fatalf("a username: %d %v", code, out)
+	}
+	code, out = vaultDo(t, srv, "bob", "POST", "/api/v1/vault/generate", `{"type":"username","username_type":"plus_email","email":"bob"}`)
+	if code != http.StatusBadRequest || out["code"] != "bad_input" {
+		t.Fatalf("a username without an address: %d %v", code, out)
 	}
 	code, out = vaultDo(t, srv, "bob", "POST", "/api/v1/vault/sends", `{"ciphertext":"`+strings.Repeat("A", 40)+`","iv":"AAAAAAAAAAAAAAAA","max_views":1}`)
 	if code != http.StatusCreated {
@@ -203,8 +230,12 @@ func TestVaultREST(t *testing.T) {
 		t.Fatalf("export with a wrong password: %d %v", code, out)
 	}
 	code, out = vaultDo(t, srv, "bob", "POST", "/api/v1/vault/export", `{"format":"json","password":"password-of-bob"}`)
-	if code != http.StatusOK || out["items"] != float64(1) || !strings.Contains(out["content"].(string), "pw-1") {
+	if code != http.StatusOK || out["items"] != float64(2) || !strings.Contains(out["content"].(string), "pw-1") {
 		t.Fatalf("export: %d %v", code, out)
+	}
+	code, out = vaultDo(t, srv, "bob", "POST", "/api/v1/vault/export", `{"format":"csv","password":"password-of-bob"}`)
+	if code != http.StatusOK || out["items"] != float64(2) || !strings.HasPrefix(out["content"].(string), "folder,favorite,type,name,") || !strings.HasSuffix(out["filename"].(string), ".csv") {
+		t.Fatalf("a CSV export: %d %v", code, out)
 	}
 	code, out = vaultDo(t, srv, "bob", "GET", "/api/v1/vault/reports?exposed=true", "")
 	if code != http.StatusConflict || out["code"] != "vault.exposed_check_off" {

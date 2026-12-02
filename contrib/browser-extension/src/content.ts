@@ -1,13 +1,24 @@
-// The icon in login fields, registered only while the person has switched it on in the options. On a
-// page's top frame, beside a login form's username (or password) field, it shows Beacon's mark; a click
-// lists the logins saved for this page, and choosing one asks the background to fill it. The content
-// script never holds the credential and never calls Beacon; it sees no secret either: the background
-// fills the page itself. A page could try to hide the icon or the menu and trick a click on it, so a
-// click counts only when it is the person's (isTrusted), lands on the icon or menu itself, and nothing on
-// the way to the field is transparent or hidden.
+// The content script, registered only while the person has switched on the icon in login fields or the
+// offers to save and update logins in the options; it runs in a page's top frame and does what is on.
+//
+// The icon: beside a login form's username (or password) field it shows Beacon's mark; a click lists the
+// logins saved for this page, and choosing one asks the background to fill it. The content script never
+// holds the credential and never calls Beacon; it sees no secret either: the background fills the page
+// itself.
+//
+// The offers: when the person submits a form with a password, the script hands its username and
+// password to the background, which decides whether to offer to save the login or to update its
+// password, and keeps them. The bar it shows at the top of the page has no password in it, and saves or
+// updates only when the person clicks it.
+//
+// A page could try to hide the icon, the menu or the bar and trick a click on it, so a click counts only
+// when it is the person's (isTrusted), lands on Beacon's own element, and nothing around it is
+// transparent or hidden.
 
 type InlineItem = { id: string; name: string; username: string; fillable: boolean }
 type Reply<T> = { ok: true; value: T } | { ok: false; code: string; error: string }
+type OfferView = { kind: 'save' | 'update'; host: string; username: string; name?: string }
+type OfferResult = { done: boolean; id?: string; name?: string }
 
 const maxIcons = 4
 const css = `
@@ -30,6 +41,39 @@ const css = `
   .menu button:hover, .menu button:focus-visible { background: #182235; }
   .menu span, .menu p { color: #94a3b8; }
   .menu .open { color: #60a5fa; border-color: #1e293b; }
+}
+.bar { all: initial; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; width: 360px; max-width: calc(100vw - 24px); padding: 14px 14px 12px;
+  border-radius: 12px; border: 1px solid #e2e8f0; background: #fff; color: #0f172a; box-shadow: 0 20px 50px -12px rgba(15, 23, 42, 0.28);
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+.bar .head { display: flex; align-items: center; gap: 8px; }
+.bar .head svg { width: 20px; height: 20px; color: #2563eb; flex: none; }
+.bar .head strong { flex: 1; font-weight: 600; font-size: 14px; }
+.bar .x { all: initial; box-sizing: border-box; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; cursor: pointer; color: #5b6b80; font: 18px/1 sans-serif; }
+.bar .x:hover, .bar .x:focus-visible { background: #f1f5f9; outline: none; }
+.bar .what { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; background: #f8fafc; }
+.bar .what b { font-weight: 600; overflow-wrap: anywhere; }
+.bar .what span { color: #5b6b80; font-size: 12px; overflow-wrap: anywhere; }
+.bar .actions { display: flex; justify-content: flex-end; gap: 8px; }
+.bar .btn { all: initial; box-sizing: border-box; display: inline-flex; align-items: center; padding: 6px 12px; border-radius: 8px; border: 1px solid #e2e8f0; cursor: pointer;
+  font: 600 13px/1.3 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; color: #0f172a; background: #fff; }
+.bar .btn:hover, .bar .btn:focus-visible { background: #f1f5f9; outline: none; }
+.bar .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+.bar .btn.primary:hover, .bar .btn.primary:focus-visible { background: #1d4ed8; }
+.bar .btn[disabled] { opacity: .6; cursor: default; }
+.bar .note { margin: 0; color: #5b6b80; font-size: 12px; }
+.bar .note.ok { color: #047857; }
+.bar .note.bad { color: #b91c1c; }
+@media (prefers-color-scheme: dark) {
+  .bar { background: #111827; color: #f1f5f9; border-color: #1e293b; }
+  .bar .head svg { color: #3b82f6; }
+  .bar .x { color: #94a3b8; }
+  .bar .x:hover, .bar .x:focus-visible, .bar .btn:hover, .bar .btn:focus-visible { background: #182235; }
+  .bar .what { background: #0b1220; }
+  .bar .what span, .bar .note { color: #94a3b8; }
+  .bar .btn { background: #111827; color: #f1f5f9; border-color: #1e293b; }
+  .bar .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .bar .note.ok { color: #34d399; }
+  .bar .note.bad { color: #f87171; }
 }`
 // markSVG is Beacon's mark, built element by element: a page's Trusted Types policy may refuse innerHTML.
 function markSVG(): SVGSVGElement {
@@ -55,8 +99,8 @@ function markSVG(): SVGSVGElement {
   return svg
 }
 
-function message(key: string): string {
-  return chrome.i18n.getMessage(key) || key
+function message(key: string, ...subs: string[]): string {
+  return chrome.i18n.getMessage(key, subs) || key
 }
 
 async function send<T>(msg: unknown): Promise<Reply<T>> {
@@ -250,9 +294,216 @@ function start(): void {
   }, true)
 }
 
+// ---- offering to save or update a login
+
+let barHost: HTMLElement | null = null
+let barTimer = 0
+
+function closeBar(): void {
+  window.clearTimeout(barTimer)
+  barHost?.remove()
+  barHost = null
+}
+
+function trustedClick(e: MouseEvent, host: HTMLElement): boolean {
+  return e.isTrusted && exposed(host) && document.elementFromPoint(e.clientX, e.clientY) === host
+}
+
+function errorKey(code: string): string {
+  switch (code) {
+    case 'vault.denied': return 'errDenied'
+    case 'vault.not_found': return 'errNotFound'
+    case 'vault.conflict': return 'offerConflict'
+    case 'vault.rate_limited': return 'errRateLimited'
+    case 'auth.invalid': case 'auth.required': case 'not_connected': return 'errDisconnected'
+    case 'offer_gone': return 'offerGone'
+    case 'network': return 'errNetwork'
+  }
+  return 'offerFailed'
+}
+
+function showOffer(offer: OfferView): void {
+  closeBar()
+  const host = document.createElement('beacon-offer')
+  Object.assign(host.style, { position: 'fixed', zIndex: '2147483647', top: '12px', right: '12px', display: 'block' })
+  const root = shadowOf(host)
+  const bar = document.createElement('div')
+  bar.className = 'bar'
+  bar.setAttribute('role', 'dialog')
+  const save = offer.kind === 'save'
+  const title = message(save ? 'offerSaveTitle' : 'offerUpdateTitle')
+  bar.setAttribute('aria-label', title)
+
+  const head = document.createElement('div')
+  head.className = 'head'
+  const strong = document.createElement('strong')
+  strong.textContent = title
+  const x = document.createElement('button')
+  x.type = 'button'
+  x.className = 'x'
+  x.textContent = '×'
+  x.title = message('offerClose')
+  x.setAttribute('aria-label', message('offerClose'))
+  head.append(markSVG(), strong, x)
+
+  const what = document.createElement('div')
+  what.className = 'what'
+  const main = document.createElement('b')
+  main.textContent = save ? offer.username || message('offerNoUsername') : offer.name || offer.host
+  const sub = document.createElement('span')
+  sub.textContent = save ? offer.host : [offer.username, offer.host].filter(Boolean).join(' · ')
+  what.append(main, sub)
+
+  const actions = document.createElement('div')
+  actions.className = 'actions'
+  const button = (key: string, primary = false) => {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = primary ? 'btn primary' : 'btn'
+    b.textContent = message(key)
+    return b
+  }
+  const never = save ? button('offerNever') : null
+  const go = button(save ? 'offerSave' : 'offerUpdate', true)
+  if (never) actions.append(never)
+  actions.append(go)
+  const note = document.createElement('p')
+  note.className = 'note'
+  note.hidden = true
+  bar.append(head, what, note, actions)
+  root.append(bar)
+  document.documentElement.append(host)
+  barHost = host
+
+  const act = async (action: 'save' | 'update' | 'never' | 'dismiss') => {
+    go.disabled = true
+    if (never) never.disabled = true
+    const r = await send<OfferResult>({ type: 'offerAction', action })
+    if (action === 'never' || action === 'dismiss') {
+      closeBar()
+      return
+    }
+    note.hidden = false
+    if (!r.ok) {
+      note.className = 'note bad'
+      note.textContent = message(errorKey(r.code), r.error)
+      actions.remove()
+      barTimer = window.setTimeout(closeBar, 8000)
+      return
+    }
+    note.className = 'note ok'
+    note.textContent = message(save ? 'offerSaved' : 'offerUpdated')
+    actions.replaceChildren()
+    if (r.value.id) {
+      const open = button('offerOpen')
+      const id = r.value.id
+      open.addEventListener('click', e => {
+        if (!trustedClick(e, host)) return
+        closeBar()
+        void send({ type: 'openItem', id })
+      })
+      actions.append(open)
+    }
+    barTimer = window.setTimeout(closeBar, 8000)
+  }
+  x.addEventListener('click', e => { if (trustedClick(e, host)) void act('dismiss') })
+  never?.addEventListener('click', e => { if (trustedClick(e, host)) void act('never') })
+  go.addEventListener('click', e => { if (trustedClick(e, host)) void act(save ? 'save' : 'update') })
+  host.addEventListener('keydown', e => { if (e.key === 'Escape') void act('dismiss') })
+}
+
+// What a submitted form says: the username and the password, and whether it sets a new password (a
+// sign-up or a change, with its new password twice or after the current one).
+type Captured = { username: string; password: string; newPassword: boolean }
+
+function usernameFor(scope: ParentNode, password: HTMLInputElement): string {
+  const before = Array.from(scope.querySelectorAll('input')).filter(i => (i.type === 'text' || i.type === 'email' || i.type === 'tel') && i.value.trim() &&
+    (i.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)
+  const named = before.find(i => /\b(username|email)\b/.test(i.autocomplete)) ?? before[before.length - 1]
+  return named?.value.trim() ?? ''
+}
+
+function capture(scope: ParentNode): Captured | null {
+  const pws = Array.from(scope.querySelectorAll<HTMLInputElement>('input[type="password"]')).filter(i => i.value && !i.disabled)
+  if (pws.length === 0 || pws.length > 3) return null
+  const fresh = pws.filter(i => i.autocomplete === 'new-password')
+  const current = pws.find(i => i.autocomplete === 'current-password')
+  let password = pws[0].value
+  let newPassword = false
+  let before: string | undefined
+  if (fresh.length) {
+    if (fresh.some(f => f.value !== fresh[0].value)) return null // the new password and its repeat differ
+    password = fresh[0].value
+    newPassword = true
+    before = current?.value
+  } else if (pws.length === 2) {
+    newPassword = true
+    if (pws[0].value !== pws[1].value) [before, password] = [pws[0].value, pws[1].value]
+  } else if (pws.length === 3) {
+    if (pws[1].value !== pws[2].value) return null
+    newPassword = true
+    before = pws[0].value
+    password = pws[1].value
+  }
+  if (newPassword && before === password) return null
+  return { username: usernameFor(scope, pws[0]), password, newPassword }
+}
+
+let lastReport = ''
+let lastReportAt = 0
+
+function report(scope: ParentNode): void {
+  const c = capture(scope)
+  if (!c) return
+  const key = c.username + '\u0000' + c.password
+  if (key === lastReport && Date.now() - lastReportAt < 5000) return
+  lastReport = key
+  lastReportAt = Date.now()
+  void send({ type: 'formSubmitted', ...c })
+}
+
+// scopeOf is the form an element is in, or the document for a page whose sign-in is not a form.
+function scopeOf(el: Element | null): ParentNode {
+  return el?.closest('form') ?? document
+}
+
+function watchForms(): void {
+  document.addEventListener('submit', e => {
+    if (e.isTrusted && e.target instanceof HTMLFormElement) report(e.target)
+  }, true)
+  document.addEventListener('click', e => {
+    if (!e.isTrusted || !(e.target instanceof Element)) return
+    const b = e.target.closest('button, input[type="submit"], input[type="button"], [role="button"]')
+    if (!b || b.closest('beacon-offer, beacon-fill, beacon-menu')) return
+    const kind = (b.getAttribute('type') ?? '').toLowerCase()
+    const words = (b.textContent ?? '') + ' ' + (b.getAttribute('aria-label') ?? '') + ' ' + (b.getAttribute('title') ?? '') + ' ' + b.className
+    if (kind === 'reset' || /show|hide|reveal|toggle|visib|eye|cancel|back/i.test(words)) return
+    report(scopeOf(b))
+  }, true)
+  document.addEventListener('keydown', e => {
+    if (e.isTrusted && e.key === 'Enter' && e.target instanceof HTMLInputElement && !e.target.form) report(document)
+  }, true)
+}
+
+async function boot(): Promise<void> {
+  // Listening before anything else: an offer the background sends while this page is still starting
+  // arrives here, and one sent before is asked for below; showing it twice shows it once.
+  chrome.runtime.onMessage.addListener((msg: { type?: string; offer?: OfferView }) => {
+    if (msg?.type === 'showOffer' && msg.offer) showOffer(msg.offer)
+  })
+  const settings = await send<{ inlineIcon: boolean; saveOffers: boolean }>({ type: 'pageSettings' })
+  if (!settings.ok) return
+  if (settings.value.inlineIcon) start()
+  if (settings.value.saveOffers) {
+    watchForms()
+    const pending = await send<OfferView | null>({ type: 'pendingOffer' })
+    if (pending.ok && pending.value) showOffer(pending.value)
+  }
+}
+
 const marker = '__beaconInline'
 const w = window as unknown as Record<string, boolean>
 if (window === window.top && /^https?:$/.test(location.protocol) && !w[marker]) {
   w[marker] = true
-  start()
+  void boot()
 }
