@@ -72,6 +72,10 @@ status_pages:
     logo: https://example.com/logo.svg   # an https image for the header
     footer: Questions? Write to support@example.com.
     show_cert_expiry: true           # each component: days its soonest certificate has left
+    refresh_seconds: 300             # an open page reads itself again this often (300 by default)
+    noindex: false                   # true asks search engines to leave the page out
+    css: |                           # the page's own stylesheet; it may load nothing
+      :root { --ol-accent: #0b7285; }
     pinned:                          # an announcement at the top, until removed
       title: New sign-in page from Monday
       body: Sign-in moves to https://example.com/login.
@@ -120,6 +124,7 @@ A page is refused unless it passes these checks:
 - groups that name the page's own components, each component in one group at most;
 - links that are `https`, `http` or `mailto`;
 - a host name that no other page has;
+- `refresh_seconds` of 30 to 86400, and a `css` that loads nothing ([In the browser](#in-the-browser));
 - at most one default page.
 
 A `menu` gives the page the family menu in its header and the columns of its footer, as the family's other sites have it. Every field of a page is in the catalogue reference: [The catalogue](../reference/catalogue.md).
@@ -226,6 +231,30 @@ Maintenance an agent or a standalone token plans is an agent's, as its silence i
 
 A silence a person made another way (`POST /api/v1/alerts/{id}/silence`, `beacon silence create`) is shown as maintenance too, if its comment begins with `maintenance:`. An agent's or a token's silence is not. Planning and ending are recorded in the audit log and echoed to the alert chat.
 
+## In the browser {#in-the-browser}
+
+A page open in a browser reads its state again every 5 minutes without reloading, so a wall screen or a tab left open stays current. It fetches its own address and puts the new content in place, keeping where the reader has scrolled to and which day histories are open; it waits while the tab is hidden. `refresh_seconds` sets how often, 30 to 86400 seconds. The script that does it is Beacon's own file (`/static/status-refresh.js`); without script the page is the same, only not refreshed.
+
+**Hide from search engines.** With `noindex: true` (**Hide from search engines** in the console's editor) the page, its incidents, its JSON and its feed carry `X-Robots-Tag: noindex, nofollow`, and the HTML a `robots` meta tag. `robots.txt` still lets crawlers read the page, since one that may not read it never sees the `noindex` and may list its address from links elsewhere. The page stays public: anyone with its address can read it.
+
+**Custom CSS.** `css` (**Custom CSS** in the editor) restyles the page and its incidents, and no other page. Beacon serves it as a stylesheet of its own, `/status/<name>/style.css` (`/style.css` on the page's own host), after its own, so its rules win. The pages' Content-Security-Policy stays as it is: styles, fonts and script from Beacon only, nothing inline. So that the page cannot be made to load anything, a stylesheet is refused when it holds:
+
+- `url(`, `image(`, `image-set(`, `cross-fade(`, `element(` or `src(`, in any case: images and fonts from elsewhere, and tracking pixels;
+- `@import`, `@font-face` or `@namespace`;
+- a backslash, since an escape can spell any of those (`\75 rl(` is `url(`), or `<`;
+- `expression(` or `javascript:`;
+- control characters, or more than 16 KiB.
+
+Within those limits it can change anything the page draws, the design system's variables included:
+
+```yaml
+    css: |
+      :root { --ol-accent: #0b7285; }
+      .bc-status-hero { border-radius: 0; }
+```
+
+It can also hide what visitors need, such as the state of a component, or the line about Beacon, which `branding.powered_by` turns off properly. Keep what it does to colours and sizes, and check the page in both themes. A stylesheet that would load something is refused with `config.invalid`, and is not served if one ever reaches the database another way.
+
 ## A host of its own
 
 A page with `host` is also served at `/` on that host name. Use a host name distinct from the one in `public_url`. Its JSON is at `/status.json`, its feed at `/feed.atom` and its badges at `/badge.svg`.
@@ -277,7 +306,7 @@ branding:
 
 `powered_by` is for the public pages only. The console always shows Beacon's version and the project's links ([Review what agents did](console.md)).
 
-A page is computed at most every 30 seconds. Every answer is public and cacheable (`Cache-Control: public, max-age=30` and an `ETag`), so a browser or an edge cache asks again cheaply and gets `304 Not Modified`. A page asked for by someone signed in is `private, max-age=30`, so no shared cache keeps it. Unlike the console's pages, status pages are not marked `noindex`.
+A page is computed at most every 30 seconds. Every answer is public and cacheable (`Cache-Control: public, max-age=30` and an `ETag`), so a browser or an edge cache asks again cheaply and gets `304 Not Modified`. A page asked for by someone signed in is `private, max-age=30`, so no shared cache keeps it. Unlike the console's pages, status pages are not marked `noindex` unless they ask to be ([In the browser](#in-the-browser)).
 
 ## Check it
 

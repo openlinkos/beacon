@@ -20,6 +20,14 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"%s saved notification channel %s (%s) via %s":  "%[1]s 经 %[4]s 保存了通知渠道 %[2]s（%[3]s）",
 	"%s removed notification channel %s via %s":     "%[1]s 经 %[3]s 删除了通知渠道 %[2]s",
 
+	// Status pages in the browser.
+	"In the browser":          "在浏览器中",
+	"Refresh every (seconds)": "刷新间隔（秒）",
+	"An open page reads its state again this often, without reloading. Every 5 minutes when left empty.": "打开的页面每隔这么久重新读取一次状态，不整页刷新。不填时每 5 分钟一次。",
+	"Hide from search engines": "不让搜索引擎收录",
+	"Custom CSS":               "自定义 CSS",
+	"Restyles this page and its incidents only. It may not load anything: no url(), @import, @font-face, image-set() or backslashes, at most 16 KiB.": "只改变这个页面及其事故页的样式。它不能加载任何东西：不能用 url()、@import、@font-face、image-set() 或反斜杠，最多 16 KiB。",
+
 	// Badges: their look.
 	"Colour":                              "颜色",
 	"By state":                            "随状态",

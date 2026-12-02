@@ -198,6 +198,7 @@ func (s *Server) statusFeed(w http.ResponseWriter, r *http.Request, name string,
 		return
 	}
 	v := s.statusView(r, p, def, def.Langs()[0], onHost) // a feed is the same for every reader
+	noIndex(w, def)
 	updated := time.Time{}
 	pageURL := absolute(r, p.URL)
 	f := atomFeed{Lang: v.Lang, ID: pageURL, Title: p.Title, Author: atomAuthor{Name: p.Title},

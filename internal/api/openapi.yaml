@@ -1581,6 +1581,20 @@ components:
             docs: {type: string, format: uri}
             abuse: {type: string, format: uri}
             privacy: {type: string, format: uri}
+        logo: {type: string, format: uri, description: "An https address of an image for the header"}
+        footer: {$ref: "#/components/schemas/Text"}
+        show_cert_expiry: {type: boolean, description: "Each component shows how many days the soonest certificate of its monitors has left"}
+        pinned:
+          type: object
+          additionalProperties: false
+          required: [title]
+          properties:
+            title: {$ref: "#/components/schemas/Text"}
+            body: {$ref: "#/components/schemas/Text"}
+            style: {type: string, enum: [info, warning, danger, success]}
+        refresh_seconds: {type: integer, minimum: 30, maximum: 86400, description: "How often the page, open in a browser, reads itself again without reloading; 300 by default"}
+        noindex: {type: boolean, description: "Asks search engines to leave out the page, its incidents, JSON and feed"}
+        css: {type: string, maxLength: 16384, description: "The page's own stylesheet, served at /status/<name>/style.css; refused when it could load anything (url(, image-set(, @import, @font-face, a backslash or <)"}
         menu:
           type: object
           additionalProperties: false

@@ -224,9 +224,17 @@ func (e *statusEnv) get(path string) statusAnswer {
 	return e.do(http.MethodGet, "beacon.example.com", path, nil)
 }
 
+// noInlineScripts: a public page has no inline script or style; its one script is Beacon's refresh,
+// from a file.
 func noInlineScripts(t *testing.T, body string) {
 	t.Helper()
-	if strings.Contains(body, "<script") || strings.Contains(body, " style=") || strings.Contains(body, "javascript:") {
+	scripts := regexp.MustCompile(`<script[^>]*>`).FindAllString(body, -1)
+	for _, s := range scripts {
+		if !strings.HasPrefix(s, `<script src="/static/status-refresh.js?v=`) || !strings.Contains(body, s+"</script>") {
+			t.Errorf("the page has a script of its own: %s", s)
+		}
+	}
+	if len(scripts) > 1 || strings.Contains(body, " style=") || strings.Contains(body, "javascript:") || strings.Contains(body, "<style") {
 		t.Errorf("the page has script or inline style")
 	}
 }
@@ -264,9 +272,10 @@ func TestStatusPageRenders(t *testing.T) {
 	if n := strings.Count(a.body, `<span class="ol-uptime-`) + strings.Count(a.body, `<span title="`); n != 2*status.Days {
 		t.Errorf("%d cells for two components, want %d", n, 2*status.Days)
 	}
-	// public, cacheable, indexed, under the console's CSP without its script
+	// public, cacheable, indexed, under a CSP that allows Beacon's own files and nothing inline
 	h := a.header
-	if h.Get("Content-Security-Policy") != statusCSP || strings.Contains(statusCSP, "script-src") || h.Get("X-Robots-Tag") != "" ||
+	if h.Get("Content-Security-Policy") != statusCSP || !strings.Contains(statusCSP, "script-src 'self';") || strings.Contains(statusCSP, "unsafe") ||
+		h.Get("X-Robots-Tag") != "" ||
 		h.Get("Cache-Control") != "public, max-age=30" || h.Get("ETag") == "" || h.Get("Referrer-Policy") != "no-referrer" ||
 		h.Get("Content-Type") != "text/html; charset=utf-8" {
 		t.Errorf("headers: %v", h)

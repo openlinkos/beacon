@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-0b0cc022
+sourceHash: sha256-db559d2f
 ---
 
 # 发布状态页
@@ -76,6 +76,10 @@ status_pages:
     logo: https://example.com/logo.svg   # 页头的 https 图片
     footer: Questions? Write to support@example.com.
     show_cert_expiry: true           # 每个组件显示最先到期的证书还剩多少天
+    refresh_seconds: 300             # 打开的页面每隔这么久重新读取一次（默认 300）
+    noindex: false                   # true 时请搜索引擎不要收录
+    css: |                           # 页面自己的样式表；不能加载任何东西
+      :root { --ol-accent: #0b7285; }
     pinned:                          # 页面顶部的公告，直到被移除
       title: New sign-in page from Monday
       body: Sign-in moves to https://example.com/login.
@@ -124,6 +128,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 - 分组引用本页自己的组件，每个组件至多属于一组；
 - 链接是 `https`、`http` 或 `mailto`；
 - 域名不与其他页面重复；
+- `refresh_seconds` 在 30 到 86400 之间，`css` 不加载任何东西（[在浏览器中](#in-the-browser)）；
 - 默认页至多一个。
 
 `menu` 给页面配上家族其他站点那种页头家族菜单，也是页脚的各栏。页面的每一个字段都在目录参考里：[目录](../reference/catalogue.md)。
@@ -230,6 +235,30 @@ Agent 或独立令牌安排的维护属于 Agent，和它的静默一样（[接�
 
 人用其他方式建的静默（`POST /api/v1/alerts/{id}/silence`、`beacon silence create`），只要备注以 `maintenance:` 开头，也会显示为维护。Agent 或令牌的静默不会。安排和结束都记入审计日志并回显到告警群。
 
+## 在浏览器中 {#in-the-browser}
+
+在浏览器里打开的页面每 5 分钟重新读取一次状态，不整页刷新，所以挂在大屏上或一直开着的标签页会保持最新。它请求自己的地址，把新内容放到原处，保留读者滚动到的位置和展开的每日历史；标签页隐藏时它会等待。`refresh_seconds` 设置间隔，30 到 86400 秒。做这件事的脚本是 Beacon 自己的文件（`/static/status-refresh.js`）；没有脚本时页面一样，只是不会刷新。
+
+**不让搜索引擎收录。** 设置 `noindex: true`（控制台编辑器里的**不让搜索引擎收录**）后，页面、它的事故页、JSON 和订阅都带 `X-Robots-Tag: noindex, nofollow`，HTML 里还有 `robots` meta 标签。`robots.txt` 仍然允许爬虫读这个页面，因为不能读的爬虫看不到 `noindex`，反而可能凭别处的链接把地址列出来。页面仍然公开：知道地址的人都能读。
+
+**自定义 CSS。** `css`（编辑器里的**自定义 CSS**）只改变这个页面及其事故页的样式，不影响别的页面。Beacon 把它作为单独的样式表提供，`/status/<name>/style.css`（页面独立域名下是 `/style.css`），放在 Beacon 自己的样式之后，所以它的规则优先。状态页的 Content-Security-Policy 保持不变：样式、字体和脚本只来自 Beacon，没有内联的。为了不让页面加载任何东西，样式表里有以下内容时会被拒绝：
+
+- `url(`、`image(`、`image-set(`、`cross-fade(`、`element(` 或 `src(`，不分大小写：来自别处的图片、字体和跟踪像素；
+- `@import`、`@font-face` 或 `@namespace`；
+- 反斜杠，因为转义可以拼出上面任何一个（`\75 rl(` 就是 `url(`），或 `<`；
+- `expression(` 或 `javascript:`；
+- 控制字符，或超过 16 KiB。
+
+在这些限制之内，它可以改变页面画出的任何东西，包括设计系统的变量：
+
+```yaml
+    css: |
+      :root { --ol-accent: #0b7285; }
+      .bc-status-hero { border-radius: 0; }
+```
+
+它也可能藏起访客需要的东西，比如组件的状态，或者关于 Beacon 的那一行（要去掉它，请用 `branding.powered_by`）。尽量只改颜色和大小，并在两种主题下检查页面。会加载东西的样式表以 `config.invalid` 拒绝；万一它经别的途径进了数据库，也不会被提供。
+
 ## 独立域名 {#a-host-of-its-own}
 
 带 `host` 的页面也可通过该域名的 `/` 访问。请使用与 `public_url` 不同的域名。该域名下的 JSON 在 `/status.json`，订阅在 `/feed.atom`，徽章在 `/badge.svg`。
@@ -281,7 +310,7 @@ branding:
 
 `powered_by` 只影响公开页面。控制台始终显示 Beacon 的版本和项目链接（[复查 Agent 做了什么](console.md)）。
 
-一个页面至多每 30 秒计算一次。每个应答都是公开可缓存的（`Cache-Control: public, max-age=30` 加 `ETag`），浏览器或边缘缓存可以便宜地再问一次，拿到 `304 Not Modified`。登录者看到的页面是 `private, max-age=30`，不会进任何共享缓存。与控制台页面不同，状态页不带 `noindex`。
+一个页面至多每 30 秒计算一次。每个应答都是公开可缓存的（`Cache-Control: public, max-age=30` 加 `ETag`），浏览器或边缘缓存可以便宜地再问一次，拿到 `304 Not Modified`。登录者看到的页面是 `private, max-age=30`，不会进任何共享缓存。与控制台页面不同，状态页不带 `noindex`，除非页面自己要求（[在浏览器中](#in-the-browser)）。
 
 ## 检查一下 {#check-it}
 

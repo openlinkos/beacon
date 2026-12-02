@@ -98,10 +98,41 @@ func TestStatusPageChecks(t *testing.T) {
 		"defaults": {"status_pages:\n  - {name: a, title: T, default: true, components: [{name: c, title: C, services: [s]}]}\n" +
 			"  - {name: b, title: T, default: true, components: [{name: c, title: C, services: [s]}]}\n", "all marked default"},
 		"unknown field": {base("    colour: red\n"), "not found in type"},
+		"refresh":       {base("    refresh_seconds: 5\n"), "refresh_seconds is how often"},
+		"css url":       {base("    css: \"body { background: URL(https://example.com/x.png) }\"\n"), "url is not allowed"},
+		"css import":    {base("    css: \"@import 'https://example.com/x.css';\"\n"), "@import is not allowed"},
+		"css escape":    {base("    css: 'body { background: \\75 rl(x) }'\n"), "a backslash is not allowed"},
+		"css image-set": {base("    css: \"h1 { background: image-set('x.png' 1x) }\"\n"), "image-set is not allowed"},
+		"css font":      {base("    css: \"@font-face { font-family: x }\"\n"), "@font-face is not allowed"},
+		"css markup":    {base("    css: \"</style><script>x</script>\"\n"), "an angle bracket is not allowed"},
 	} {
 		_, err := Parse(map[string][]byte{"p.yaml": []byte(tc.yaml)})
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v, want %q", name, err, tc.want)
 		}
+	}
+}
+
+// A page's own stylesheet restyles it and loads nothing; how often it refreshes defaults to five minutes.
+func TestStatusPageLook(t *testing.T) {
+	css := ":root { --ol-accent: #0b7285; }\n@media (max-width: 640px) { .bc-status-hero { padding: 8px } }\nh1::after { content: \" (beta)\"; }\n" +
+		"html { scroll-behavior: smooth; }"
+	if err := CheckStatusCSS(css); err != nil {
+		t.Errorf("plain restyling: %v", err)
+	}
+	if err := CheckStatusCSS(strings.Repeat("a", MaxStatusCSS+1)); err == nil {
+		t.Error("too long")
+	}
+	if err := CheckStatusCSS("a { color: red }\x00"); err == nil {
+		t.Error("a control character")
+	}
+	if (StatusPage{}).Refresh() != 300 || (StatusPage{RefreshSeconds: 60}).Refresh() != 60 {
+		t.Error("refresh")
+	}
+	c, err := Parse(map[string][]byte{"p.yaml": []byte("status_pages:\n  - name: p\n    title: T\n    noindex: true\n    refresh_seconds: 60\n" +
+		"    css: |\n      .bc-status-hero { border-radius: 0 }\n    components:\n      - {name: c, title: C, services: [s]}\n")})
+	if err != nil || len(c.StatusPages) != 1 || !c.StatusPages[0].NoIndex || c.StatusPages[0].Refresh() != 60 ||
+		!strings.Contains(c.StatusPages[0].CSS, "border-radius") {
+		t.Errorf("parsed: %v %+v", err, c)
 	}
 }
