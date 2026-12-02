@@ -10,34 +10,42 @@ import (
 	"time"
 )
 
-// Maintenance can be one window (no schedule), last until someone ends it (manual), or recur: on some
-// weekdays, on some days of the month, or when a cron expression says, each time for Minutes, at a
-// time of day in a time zone, between the window's StartsAt and EndsAt (the latter may be far off).
+// Maintenance can be one window (no schedule), last until someone ends it (manual), or recur: every so
+// many days, on some weekdays, on some days of the month, or when a cron expression says, each time for
+// Minutes, at a time of day in a time zone, between the window's StartsAt and EndsAt (the latter may be
+// far off).
 
 // The maintenance strategies.
 const (
-	MaintenanceOnce    = "once"
-	MaintenanceManual  = "manual"
-	MaintenanceWeekly  = "weekly"
-	MaintenanceMonthly = "monthly"
-	MaintenanceCron    = "cron"
+	MaintenanceOnce   = "once"
+	MaintenanceManual = "manual"
+	// MaintenanceInterval recurs every IntervalDays days, counted from the day the maintenance starts
+	// (in its time zone): Uptime Kuma's "recurring interval".
+	MaintenanceInterval = "interval"
+	MaintenanceWeekly   = "weekly"
+	MaintenanceMonthly  = "monthly"
+	MaintenanceCron     = "cron"
 )
 
 // MaintenanceStrategies lists them, in the order the console offers them.
-var MaintenanceStrategies = []string{MaintenanceOnce, MaintenanceManual, MaintenanceWeekly, MaintenanceMonthly, MaintenanceCron}
+var MaintenanceStrategies = []string{MaintenanceOnce, MaintenanceManual, MaintenanceInterval, MaintenanceWeekly, MaintenanceMonthly, MaintenanceCron}
 
-// MaintenanceSchedule says when maintenance recurs. Weekdays are 0 (Sunday) to 6; DaysOfMonth 1 to 31,
-// or -1 for the last day; StartTime is HH:MM in TimeZone (an IANA name, UTC when empty); Cron is five
-// fields (minute hour day-of-month month day-of-week) in TimeZone; Minutes is how long each occurrence
-// lasts.
+// MaxIntervalDays is the longest an interval may be: a year, as long as recurring maintenance runs.
+const MaxIntervalDays = 365
+
+// MaintenanceSchedule says when maintenance recurs. IntervalDays is 1 to 365, counted from the day the
+// maintenance starts; Weekdays are 0 (Sunday) to 6; DaysOfMonth 1 to 31, or -1 for the last day;
+// StartTime is HH:MM in TimeZone (an IANA name, UTC when empty); Cron is five fields (minute hour
+// day-of-month month day-of-week) in TimeZone; Minutes is how long each occurrence lasts.
 type MaintenanceSchedule struct {
-	Strategy    string `json:"strategy"`
-	Weekdays    []int  `json:"weekdays,omitempty"`
-	DaysOfMonth []int  `json:"days_of_month,omitempty"`
-	StartTime   string `json:"start_time,omitempty"`
-	Cron        string `json:"cron,omitempty"`
-	Minutes     int    `json:"minutes,omitempty"`
-	TimeZone    string `json:"timezone,omitempty"`
+	Strategy     string `json:"strategy"`
+	IntervalDays int    `json:"interval_days,omitempty"`
+	Weekdays     []int  `json:"weekdays,omitempty"`
+	DaysOfMonth  []int  `json:"days_of_month,omitempty"`
+	StartTime    string `json:"start_time,omitempty"`
+	Cron         string `json:"cron,omitempty"`
+	Minutes      int    `json:"minutes,omitempty"`
+	TimeZone     string `json:"timezone,omitempty"`
 }
 
 var hhmm = regexp.MustCompile(`^([01][0-9]|2[0-3]):([0-5][0-9])$`)
@@ -54,7 +62,7 @@ func (s *MaintenanceSchedule) Check() error {
 		return fmt.Errorf("timezone %q is not a time zone such as Asia/Shanghai", s.TimeZone)
 	}
 	switch s.Strategy {
-	case MaintenanceWeekly, MaintenanceMonthly:
+	case MaintenanceInterval, MaintenanceWeekly, MaintenanceMonthly:
 		if !hhmm.MatchString(s.StartTime) {
 			return errors.New("start_time is HH:MM, such as 02:30")
 		}
@@ -64,6 +72,10 @@ func (s *MaintenanceSchedule) Check() error {
 		}
 	}
 	switch s.Strategy {
+	case MaintenanceInterval:
+		if s.IntervalDays < 1 || s.IntervalDays > MaxIntervalDays {
+			return fmt.Errorf("interval_days is how many days apart the occurrences are: 1 to %d", MaxIntervalDays)
+		}
 	case MaintenanceWeekly:
 		if len(s.Weekdays) == 0 || slices.ContainsFunc(s.Weekdays, func(d int) bool { return d < 0 || d > 6 }) {
 			return errors.New("weekdays are 0 (Sunday) to 6, at least one")
@@ -80,7 +92,8 @@ func (s *MaintenanceSchedule) Check() error {
 }
 
 func (s *MaintenanceSchedule) recurs() bool {
-	return s != nil && (s.Strategy == MaintenanceWeekly || s.Strategy == MaintenanceMonthly || s.Strategy == MaintenanceCron)
+	return s != nil && (s.Strategy == MaintenanceInterval || s.Strategy == MaintenanceWeekly || s.Strategy == MaintenanceMonthly ||
+		s.Strategy == MaintenanceCron)
 }
 
 func (s *MaintenanceSchedule) location() (*time.Location, error) {
@@ -90,9 +103,13 @@ func (s *MaintenanceSchedule) location() (*time.Location, error) {
 	return time.LoadLocation(s.TimeZone)
 }
 
-// starts reports whether an occurrence starts at the minute t (in the schedule's time zone).
-func (s *MaintenanceSchedule) starts(t time.Time, c *cron) bool {
+// starts reports whether an occurrence starts at the minute t (in the schedule's time zone); from is
+// when the maintenance starts, the day an interval counts from.
+func (s *MaintenanceSchedule) starts(t time.Time, c *cron, from time.Time) bool {
 	switch s.Strategy {
+	case MaintenanceInterval:
+		n := daysBetween(from.In(t.Location()), t)
+		return s.atStartTime(t) && n >= 0 && s.IntervalDays > 0 && n%s.IntervalDays == 0
 	case MaintenanceWeekly:
 		return s.atStartTime(t) && slices.Contains(s.Weekdays, int(t.Weekday()))
 	case MaintenanceMonthly:
@@ -102,6 +119,24 @@ func (s *MaintenanceSchedule) starts(t time.Time, c *cron) bool {
 		return c != nil && c.matches(t)
 	}
 	return false
+}
+
+// daysBetween is how many calendar days b's date is after a's, each in its own time zone.
+func daysBetween(a, b time.Time) int {
+	da := time.Date(a.Year(), a.Month(), a.Day(), 0, 0, 0, 0, time.UTC)
+	db := time.Date(b.Year(), b.Month(), b.Day(), 0, 0, 0, 0, time.UTC)
+	return int(db.Sub(da).Hours() / 24)
+}
+
+// startOn is the occurrence's start on the date of day (in loc), at StartTime.
+func (s *MaintenanceSchedule) startOn(day time.Time, loc *time.Location) time.Time {
+	m := hhmm.FindStringSubmatch(s.StartTime)
+	if m == nil {
+		return time.Time{}
+	}
+	h, _ := strconv.Atoi(m[1])
+	mi, _ := strconv.Atoi(m[2])
+	return time.Date(day.Year(), day.Month(), day.Day(), h, mi, 0, 0, loc)
 }
 
 func (s *MaintenanceSchedule) atStartTime(t time.Time) bool {
@@ -136,6 +171,9 @@ func (m Maintenance) Occurrence(at time.Time) (start, end time.Time, ok bool) {
 		}
 	}
 	length := time.Duration(m.Schedule.Minutes) * time.Minute
+	if m.Schedule.Strategy == MaintenanceInterval {
+		return m.nextInterval(at, loc, length, stop)
+	}
 	// walk minute by minute from the earliest start that could still cover at (or the maintenance's
 	// own start), for at most 32 days; an occurrence is cut to the maintenance's start and end
 	from := at
@@ -145,7 +183,7 @@ func (m Maintenance) Occurrence(at time.Time) (start, end time.Time, ok bool) {
 	from = from.Add(-length).Truncate(time.Minute)
 	limit := from.Add(32 * 24 * time.Hour)
 	for t := from; t.Before(limit) && t.Before(stop); t = t.Add(time.Minute) {
-		if m.Schedule.starts(t.In(loc), c) {
+		if m.Schedule.starts(t.In(loc), c, m.StartsAt) {
 			s, e := t, t.Add(length)
 			if s.Before(m.StartsAt) {
 				s = m.StartsAt
@@ -182,11 +220,45 @@ func (m Maintenance) ActiveAt(at time.Time) bool {
 	}
 	length := time.Duration(m.Schedule.Minutes) * time.Minute
 	for t := at.Truncate(time.Minute); t.After(at.Add(-length)); t = t.Add(-time.Minute) {
-		if m.Schedule.starts(t.In(loc), c) {
+		if m.Schedule.starts(t.In(loc), c, m.StartsAt) {
 			return true
 		}
 	}
 	return false
+}
+
+// nextInterval is Occurrence for maintenance every so many days, found by counting rather than by
+// walking, since the days apart may be many: the first occurrence that ends after at, cut to the
+// maintenance's start and stop.
+func (m Maintenance) nextInterval(at time.Time, loc *time.Location, length time.Duration, stop time.Time) (start, end time.Time, ok bool) {
+	every := m.Schedule.IntervalDays
+	if every < 1 {
+		return time.Time{}, time.Time{}, false
+	}
+	anchor := m.StartsAt.In(loc)
+	from := at
+	if from.Before(m.StartsAt) {
+		from = m.StartsAt
+	}
+	// the occurrence on or before the day that could still cover from, then the ones after it
+	k := max(daysBetween(anchor, from.Add(-length).In(loc))/every, 0)
+	for ; ; k++ {
+		day := time.Date(anchor.Year(), anchor.Month(), anchor.Day()+k*every, 12, 0, 0, 0, loc)
+		s := m.Schedule.startOn(day, loc)
+		if s.IsZero() || !s.Before(stop) {
+			return time.Time{}, time.Time{}, false
+		}
+		e := s.Add(length)
+		if s.Before(m.StartsAt) {
+			s = m.StartsAt
+		}
+		if e.After(stop) {
+			e = stop
+		}
+		if e.After(at) && e.After(s) {
+			return s, e, true
+		}
+	}
 }
 
 // cron is a parsed five-field cron expression: the allowed values of each field.

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-31f0c352
+sourceHash: sha256-346c55cf
 ---
 
 # 检测一个服务
@@ -230,6 +230,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | --- | --- |
 | `once` | 一个窗口，最长 7 天，90 天内开始 |
 | `manual` | 从开始起，直到有人结束它 |
+| `interval` | 每隔若干天（`interval_days`，1 到 365），从开始那天算起，从某个时刻起，持续若干分钟 |
 | `weekly` | 在选定的星期几，从某个时刻起，持续若干分钟 |
 | `monthly` | 在每月选定的日子（或最后一天），从某个时刻起，持续若干分钟 |
 | `cron` | 在五个字段的 cron 表达式给出的时刻，持续若干分钟 |

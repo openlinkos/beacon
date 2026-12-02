@@ -142,6 +142,7 @@ export type Maintenance = {
   by_agent?: boolean
   schedule?: {
     strategy: string
+    interval_days?: number
     weekdays?: number[]
     days_of_month?: number[]
     start_time?: string
