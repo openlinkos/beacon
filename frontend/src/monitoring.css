@@ -151,6 +151,14 @@
 /* ---- the status page editor: laid out like the page */
 .sp-canvas { max-width: 860px; gap: 16px; }
 .sp-hero, .sp-group, .sp-foot, .sp-pinned { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); background: var(--surface); }
+.channel-templates { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.channel-templates code { font-size: 12px; }
+.channel-templates .mono { font-family: var(--font-mono); font-size: 12px; }
+.channel-templates-open { align-self: flex-start; margin-top: 4px; }
+.channel-preview { display: grid; gap: 8px; }
+.channel-preview-message { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--border); border-left: 3px solid var(--danger); border-radius: var(--radius-sm); background: var(--surface-2, var(--surface)); }
+.channel-preview-message[data-event="resolved"] { border-left-color: var(--success); }
+.channel-preview-message pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 13px; }
 .sp-css { display: flex; flex-direction: column; gap: 4px; }
 .sp-css textarea { width: 100%; font-family: var(--font-mono); font-size: 12px; }
 .sp-badge-look { align-items: flex-end; }

@@ -40,6 +40,9 @@ type Message struct {
 	URL      string    `json:"url,omitempty"`
 	At       time.Time `json:"at"`
 	Delivery string    `json:"delivery"`
+	// Templated says the text is the channel's own body template's, which says where the link goes:
+	// plain-text bodies then add no link of their own.
+	Templated bool `json:"templated,omitempty"`
 }
 
 // Field is one field of a provider's form: a setting, or a secret kept sealed.
@@ -156,10 +159,18 @@ func line(m Message) string {
 	if m.Text != "" {
 		out += "\n" + m.Text
 	}
-	if m.URL != "" {
+	if m.URL != "" && !m.Templated {
 		out += "\n" + m.URL
 	}
 	return out
+}
+
+// body is the message's text with the link to the incident, unless the channel's own template placed it.
+func body(m Message) string {
+	if m.URL == "" || m.Templated {
+		return m.Text
+	}
+	return m.Text + "\n" + m.URL
 }
 
 // Send delivers a message through a channel of type with its settings and secrets.
@@ -243,12 +254,12 @@ func Send(ctx context.Context, typ string, settings, secrets map[string]string, 
 			h["Authorization"] = "Bearer " + t
 		}
 		u := strings.TrimSuffix(get(all, "server_url", "https://ntfy.sh"), "/") + "/" + url.PathEscape(all["topic"])
-		return post(ctx, "ntfy", http.MethodPost, u, "text/plain; charset=utf-8", []byte(trunc(m.Text+"\n"+m.URL, 4000)), h, nil)
+		return post(ctx, "ntfy", http.MethodPost, u, "text/plain; charset=utf-8", []byte(trunc(body(m), 4000)), h, nil)
 	case "gotify":
 		prio, _ := strconv.Atoi(get(all, "priority", "8"))
 		u := strings.TrimSuffix(all["server_url"], "/") + "/message"
 		return post(ctx, "gotify", http.MethodPost, u, "application/json",
-			asJSON(map[string]any{"title": m.Title, "message": trunc(m.Text+"\n"+m.URL, 4000), "priority": prio}), map[string]string{"X-Gotify-Key": all["app_token"]}, nil)
+			asJSON(map[string]any{"title": m.Title, "message": trunc(body(m), 4000), "priority": prio}), map[string]string{"X-Gotify-Key": all["app_token"]}, nil)
 	case "matrix":
 		var txn [8]byte
 		_, _ = rand.Read(txn[:])
@@ -337,7 +348,7 @@ func sendMail(ctx context.Context, f map[string]string, m Message) error {
 	}
 	msg := "From: " + from + "\r\nTo: " + strings.Join(to, ", ") + "\r\nSubject: " + mime.QEncoding.Encode("utf-8", m.Title) +
 		"\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\nDate: " +
-		m.At.UTC().Format(time.RFC1123Z) + "\r\n\r\n" + strings.ReplaceAll(m.Text+"\n"+m.URL, "\n", "\r\n") + "\r\n"
+		m.At.UTC().Format(time.RFC1123Z) + "\r\n\r\n" + strings.ReplaceAll(body(m), "\n", "\r\n") + "\r\n"
 	if _, err := io.WriteString(w, msg); err != nil {
 		return &errSend{provider: "email", reason: "the message could not be written"}
 	}

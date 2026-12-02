@@ -20,6 +20,14 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"%s saved notification channel %s (%s) via %s":  "%[1]s 经 %[4]s 保存了通知渠道 %[2]s（%[3]s）",
 	"%s removed notification channel %s via %s":     "%[1]s 经 %[3]s 删除了通知渠道 %[2]s",
 
+	// Notification message templates.
+	"Still firing":               "仍在告警",
+	"Word the messages yourself": "自定义消息内容",
+	"Message templates":          "消息模板",
+	"Message body":               "消息正文",
+	"Used for firing, recovery and reminders; Beacon’s own words when left empty. Placeholders:":                                                      "用于告警、恢复和重复提醒；留空时用 Beacon 自己的措辞。占位符：",
+	"A Go template: {{if eq .Event \"resolved\"}}…{{end}} chooses, and upper, lower, trim and default change a value. Put {url} where the link goes.": "Go 模板：{{if eq .Event \"resolved\"}}…{{end}} 用来选择，upper、lower、trim 和 default 用来处理取值。在想放链接的地方写 {url}。",
+
 	// Status pages in the browser.
 	"In the browser":          "在浏览器中",
 	"Refresh every (seconds)": "刷新间隔（秒）",

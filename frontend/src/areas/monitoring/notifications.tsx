@@ -1,8 +1,10 @@
 // Notification channels: where alerts go besides the people on call (Slack, Telegram, e-mail, a signed
 // webhook and the rest). A table page whose rows open a drawer with the provider's own fields; secrets
-// are written, never shown again (a channel says which are set). Test sends a message at once.
-// REST: /notification-channels (with the providers and their fields), /notification-channels/{id}/test.
-import { useState } from 'react'
+// are written, never shown again (a channel says which are set). Test sends a message at once. A
+// channel may word its messages itself (a title and a body template), previewed as they are typed.
+// REST: /notification-channels (with the providers and their fields), /notification-channels/{id}/test,
+// /notification-channels/preview.
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
@@ -25,6 +27,8 @@ type Channel = {
   disabled: boolean
   replaces_setting?: string
   quiet?: boolean
+  title_template?: string
+  body_template?: string
   monitors: number
   pending: number
   last_error?: string
@@ -160,6 +164,67 @@ export function NotificationsPage({ selected }: { selected?: string }) {
   )
 }
 
+type Preview = { firing: { title: string; text: string }; resolved: { title: string; text: string } }
+
+// placeholders are what a template may say in braces (internal/channels/templates.go).
+const placeholders = ['monitor', 'status', 'reason', 'locations', 'url', 'time', 'severity', 'title', 'event']
+
+// MessageTemplates edits a channel's own title and body, with what they make of a firing and a recovery
+// of a sample monitor, read from the server as they are typed.
+function MessageTemplates({ title, body, onTitle, onBody }: { title: string; body: string; onTitle: (v: string) => void; onBody: (v: string) => void }) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(!!(title || body))
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const [problem, setProblem] = useState('')
+  useEffect(() => {
+    if (!open) return
+    let gone = false
+    const timer = setTimeout(() => {
+      api.post<Preview>('/notification-channels/preview', { title_template: title, body_template: body })
+        .then(p => { if (!gone) { setPreview(p); setProblem('') } })
+        .catch(err => { if (!gone) { setPreview(null); setProblem(errorText(err)) } })
+    }, 400)
+    return () => { gone = true; clearTimeout(timer) }
+  }, [open, title, body])
+  if (!open) {
+    return (
+      <button type="button" className="button btn-sm channel-templates-open" onClick={() => setOpen(true)}>
+        <Icon name="edit" size="xs" /><span>{t('Word the messages yourself')}</span>
+      </button>
+    )
+  }
+  return (
+    <fieldset className="mon-fieldset channel-templates">
+      <legend className="mon-section-title">{t('Message templates')}</legend>
+      <p className="muted-text">
+        {t('Used for firing, recovery and reminders; Beacon’s own words when left empty. Placeholders:')}{' '}
+        {placeholders.map((p, i) => <span key={p}>{i > 0 && ' '}<code>{'{' + p + '}'}</code></span>)}
+      </p>
+      <Field label={t('Title')} htmlFor="channel-title-template">
+        <input id="channel-title-template" className="mono" maxLength={300} spellCheck={false} value={title} placeholder="[{status}] {monitor}"
+          onChange={e => onTitle(e.target.value)} />
+      </Field>
+      <Field label={t('Message body')} htmlFor="channel-body-template"
+        help={t('A Go template: {{if eq .Event "resolved"}}…{{end}} chooses, and upper, lower, trim and default change a value. Put {url} where the link goes.')}>
+        <textarea id="channel-body-template" className="mono" rows={4} maxLength={4000} spellCheck={false} value={body}
+          placeholder={'{monitor}: {reason}\n{locations}\n{url}'} onChange={e => onBody(e.target.value)} />
+      </Field>
+      {problem && <p className="operation-error" role="alert">{problem}</p>}
+      {preview && (
+        <div className="channel-preview" aria-live="polite">
+          {([['firing', t('Firing')], ['resolved', t('Resolved')]] as const).map(([k, words]) => (
+            <div key={k} className="channel-preview-message" data-event={k}>
+              <small className="muted-text">{words}</small>
+              <strong>{preview[k].title}</strong>
+              <pre>{preview[k].text}</pre>
+            </div>
+          ))}
+        </div>
+      )}
+    </fieldset>
+  )
+}
+
 function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, onDeleted }: {
   channel?: Channel
   providers: Record<string, ProviderField[]>
@@ -177,6 +242,8 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
   const [isDefault, setDefault] = useState(channel?.default ?? false)
   const [disabled, setDisabled] = useState(channel?.disabled ?? false)
   const [applyAll, setApplyAll] = useState(false)
+  const [titleTemplate, setTitleTemplate] = useState(channel?.title_template ?? '')
+  const [bodyTemplate, setBodyTemplate] = useState(channel?.body_template ?? '')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const [test, setTest] = useState<{ ok: boolean; error?: string; duration_ms: number } | null>(null)
@@ -185,6 +252,7 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
   const set = channel?.secrets_set ?? []
   const changed = !channel || name !== channel.name || isDefault !== channel.default || disabled !== channel.disabled || applyAll
     || Object.keys(secrets).length > 0 || JSON.stringify(settings) !== JSON.stringify(channel.settings)
+    || titleTemplate !== (channel.title_template ?? '') || bodyTemplate !== (channel.body_template ?? '')
 
   async function save(e: FormEvent) {
     e.preventDefault()
@@ -195,6 +263,7 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
         name: name.trim(), type,
         settings: Object.fromEntries(fields.filter(f => !f.secret).map(f => [f.name, settings[f.name] ?? '']).filter(([, v]) => v !== '')),
         secrets, default: isDefault, disabled, apply_to_all: applyAll || undefined,
+        title_template: titleTemplate.trim() || undefined, body_template: bodyTemplate.trim() ? bodyTemplate : undefined,
       }
       const saved = channel
         ? await api.put<Channel>('/notification-channels/' + encodeURIComponent(channel.id), body)
@@ -311,6 +380,7 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
           <Check label={t('Default: new monitors use this channel')} checked={isDefault} onChange={setDefault} />
           <Check label={t('Add it to every monitor now')} checked={applyAll} onChange={setApplyAll} />
           {channel && <Check label={t('Off: send nothing')} checked={disabled} onChange={setDisabled} />}
+          <MessageTemplates title={titleTemplate} body={bodyTemplate} onTitle={setTitleTemplate} onBody={setBodyTemplate} />
         </fieldset>
         {channel?.quiet && (
           <div className="callout callout-warning">
