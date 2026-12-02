@@ -55,6 +55,7 @@ declare namespace chrome {
     function query(q: { active?: boolean; currentWindow?: boolean; lastFocusedWindow?: boolean }): Promise<Tab[]>
     function remove(id: number): Promise<void>
     function update(id: number, props: { active?: boolean }): Promise<Tab>
+    function sendMessage<T = unknown>(tabId: number, message: unknown, options?: { frameId?: number }): Promise<T>
     const onUpdated: { addListener(cb: (tabId: number, changeInfo: ChangeInfo, tab: Tab) => void): void }
     const onRemoved: { addListener(cb: (tabId: number) => void): void }
   }

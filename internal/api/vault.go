@@ -36,6 +36,9 @@ var vaultRoutes = []vaultRoute{
 	{"POST " + vaultPath + "/items/{id}/restore", vaultRestoreItem},
 	{"POST " + vaultPath + "/items/{id}/purge", vaultPurgeItem},
 	{"POST " + vaultPath + "/items/{id}/clone", vaultCloneItem},
+	{"PUT " + vaultPath + "/items/{id}/password", vaultSetPassword},
+	{"POST " + vaultPath + "/items/{id}/password/compare", vaultComparePassword},
+	{"POST " + vaultPath + "/logins", vaultSaveLogin},
 	{"POST " + vaultPath + "/items/{id}/reveal", vaultRevealItem},
 	{"POST " + vaultPath + "/items/{id}/totp", vaultItemTOTP},
 	{"GET " + vaultPath + "/items/{id}/history", vaultItemHistory},
@@ -267,6 +270,41 @@ func vaultCloneItem(w http.ResponseWriter, r *http.Request, p store.Principal, v
 	}
 	it, err := v.Clone(r.Context(), p, "api", r.PathValue("id"), in)
 	vaultAnswer(w, http.StatusCreated, it, err)
+}
+
+// vaultSaveLogin saves a login from a sign-in form into the person's own vault: what a browser
+// extension offers after a form is submitted.
+func vaultSaveLogin(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.LoginInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	it, err := v.SaveLogin(r.Context(), p, vaultVia(r), in)
+	vaultAnswer(w, http.StatusCreated, it, err)
+}
+
+type passwordBody struct {
+	Password string `json:"password"`
+}
+
+// vaultSetPassword changes a login's password, the old one to its history.
+func vaultSetPassword(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in passwordBody
+	if !readJSON(w, r, &in) {
+		return
+	}
+	it, err := v.SetPassword(r.Context(), p, vaultVia(r), r.PathValue("id"), in.Password)
+	vaultAnswer(w, http.StatusOK, it, err)
+}
+
+// vaultComparePassword says whether a password differs from a login's own.
+func vaultComparePassword(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in passwordBody
+	if !readJSON(w, r, &in) {
+		return
+	}
+	changed, err := v.ComparePassword(p, r.PathValue("id"), in.Password)
+	vaultAnswer(w, http.StatusOK, map[string]any{"changed": changed}, err)
 }
 
 func vaultRevealItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {

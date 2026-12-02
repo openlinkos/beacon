@@ -37,8 +37,11 @@ import (
 // The credential is sent as a bearer token. It reaches only deviceRoutes: the vault's status and list
 // (logins, matched to a page's address), a login's password or TOTP code (each reveal audited with via
 // extension, under the vault's recent sign-in and reprompt rules), the password entered again, and the
-// credential itself. Anything else answers auth.device_scope. It lasts 30 days from its last use, is
-// listed with the person's sessions, and ends with them.
+// credential itself; and, for the offer to save or update a login after a sign-in form is submitted,
+// saving a login into the person's own vault, changing the password of a login they may edit (never a
+// reprompt one), and whether a password differs from a login's (under a reveal's rules). Anything else
+// answers auth.device_scope. It lasts 30 days from its last use, is listed with the person's sessions,
+// and ends with them.
 
 func init() {
 	Routes = append(Routes, "POST /api/v1/devices/authorise", "GET /api/v1/devices", "DELETE /api/v1/devices/{id}",
@@ -54,6 +57,10 @@ var deviceRoutes = map[string]bool{
 	"POST " + vaultPath + "/items/{id}/reveal": true,
 	"GET /api/v1/devices/current":              true,
 	"DELETE /api/v1/devices/current":           true,
+	// offering to save or update a login
+	"POST " + vaultPath + "/logins":                      true,
+	"PUT " + vaultPath + "/items/{id}/password":          true,
+	"POST " + vaultPath + "/items/{id}/password/compare": true,
 }
 
 // deviceCodeTTL is how long an approval's code may wait for its exchange.

@@ -420,7 +420,7 @@ func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id str
 			return nil
 		}
 		switch {
-		case r < rankEdit:
+		case r < rankEdit, p.Device() && it.Reprompt: // a reprompt item changes in the console only
 			return ErrDenied
 		case !it.Deleted.IsZero():
 			return inputErr("restore the item from the trash before changing it")
