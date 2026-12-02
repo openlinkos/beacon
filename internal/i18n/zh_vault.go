@@ -400,9 +400,9 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Check passwords against known breaches (Have I Been Pwned)": "检查密码是否出现在已知泄露中（Have I Been Pwned）",
 	"Hosts API credentials may be sent to":                       "API 凭据可以发往的主机",
 
-	"One per line, with the port if the endpoint names one. Empty: any public host.":                                                                   "每行一个；端点写了端口时也要写上端口。留空：任何公网主机。",
-	"For owners: whether Beacon checks passwords against known breaches, the hosts API credentials may be sent to, and how much attachments may hold.": "仅所有者可见：Beacon 是否对照已知泄露检查密码、API 凭据可以发往哪些主机，以及附件最多能占多少空间。",
-	"the breach check and the hosts API credentials may be sent to.":                                                                                   "泄露检查，以及 API 凭据可以发往的主机。",
+	"One per line, with the port if the endpoint names one. Empty: any public host.":                                                                                  "每行一个；端点写了端口时也要写上端口。留空：任何公网主机。",
+	"For owners: whether Beacon checks passwords against known breaches, the hosts API credentials may be sent to, and how much attachments and file Sends may hold.": "仅所有者可见：Beacon 是否对照已知泄露检查密码、API 凭据可以发往哪些主机，以及附件和文件 Send 最多能占多少空间。",
+	"the breach check and the hosts API credentials may be sent to.":                                                                                                  "泄露检查，以及 API 凭据可以发往的主机。",
 
 	// attachments
 	"Attachments":                      "附件",
