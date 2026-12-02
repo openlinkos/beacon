@@ -1,6 +1,6 @@
 # Agents woken by a webhook
 
-A hook of `kind: webhook` is a signed POST to an address of yours. Something at the other end runs the agent. Hooks are settings: the `agents` list in the alerting section, with each hook's secret encrypted in `agent_secrets` ([System settings](../reference/config.md#agent-hooks)). The console has no page for them. An owner adds one through the REST API, here with a short-lived credential that has `accounts:write` and `config:write`:
+A hook of `kind: webhook` is a signed POST to an address of yours. Something at the other end runs the agent. Hooks are settings: the `agents` list in the alerting section, with each hook's secret encrypted in `agent_secrets` ([System settings](../reference/config.md#agent-hooks)). An owner adds one under **Agent hooks** in **Settings › Alerting**, where **Send a test** then tries it, or through the REST API, here with a short-lived credential that has `accounts:write` and `config:write`:
 
 ```sh
 (
@@ -39,7 +39,7 @@ Three headers come with it:
 
 | Header | What it holds |
 | --- | --- |
-| `X-Beacon-Event` | `firing` or `resolved` |
+| `X-Beacon-Event` | `firing` or `resolved`; `test` for a [test from the settings](../reference/config.md#try-a-hook), about no alert, which a receiver answers with a 2xx status and acts on no further |
 | `X-Beacon-Delivery` | The call's id, the same in every attempt |
 | `X-Beacon-Signature` | The body's HMAC-SHA256 under the secret |
 

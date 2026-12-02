@@ -82,7 +82,7 @@ An agent may use a scope when its preset or its custom list gives it, and its ow
 | --- | --- | --- |
 | `GET /api/v1/alerts` | `status:read` | Alert groups in a `state`, the newest first, with `counts` of every state: `firing` (the default), `unacknowledged` (firing, nobody took it, not silenced), `silenced`, `resolved` or `all`. `severity`, `service` (a monitor's id), `q` (text in the title or the service), `since` and `limit` (at most 500) narrow it. With `resolved`, `history` pages through every retained resolved episode with its outcome; pass its `before` for the next page |
 | `GET /api/v1/alerts/{id}` | `status:read` | Everything to judge a group in one answer: `alert` (labels, runbook, acknowledgement, silence, escalation, notes, the agents woken, `episode` and `page`, the signed link to its page in the console), `evidence`, `timeline`, the `silences` that cover it and the `outcomes` of its resolved episodes ([Put an agent on call](../guide/on-call.md#the-evidence)). The window opens 30 minutes before the group started; `before` widens it, at most `24h` |
-| `POST /api/v1/alerts/{id}/ack` | `alerts:write` | Acknowledge a firing group, with an optional `note`: escalation to phones stops for `ack_ttl` (4 hours by default) |
+| `POST /api/v1/alerts/{id}/ack` | `alerts:write` | Acknowledge a firing group, with an optional `note`: a person's acknowledgement stops escalation to phones for `ack_ttl` (4 hours by default). `takeover` takes it over from whoever holds it, which only a person may (`403 alert.takeover_denied`), and the new `ack.from` names them; `expected_ack`, the alert's `ack_version` as read, refuses a change made since (`409 alert.ack_changed`) |
 | `POST /api/v1/alerts/{id}/silence` | `alerts:write` | Silence a firing group: `duration` (at most 24 hours) and a required `comment`. Also acknowledges it. An agent's or a token's silence is recorded but people are still notified |
 | `GET /api/v1/silences` | `status:read` | Silences active or pending, ending soonest first |
 | `DELETE /api/v1/silences/{id}` | `alerts:write` | End a silence now; the alerts it covered notify again |
@@ -284,10 +284,11 @@ Runtime operational settings, escalation policies, Agent wake hooks and encrypte
 | Route | Scope | What |
 | --- | --- | --- |
 | `GET /api/v1/settings` | `config:write` or `accounts:write` | Current settings `version`, `settings` object, boolean `configured_secrets` summary and `ssh_identity` public keys (never secret values) |
-| `PUT /api/v1/settings` | `accounts:write` and `config:write` | Atomically validate, encrypt, store and hot-reload `settings` and/or `secrets` against `if_version` (`settings.conflict` on version mismatch, `settings.invalid` on validation error). `settings` replaces all the settings in force, so send back the whole object `GET` returned; leave it out to change only secrets. The hooks' `agent_secrets` are set only here ([Agent hooks](config.md#agent-hooks)) |
+| `PUT /api/v1/settings` | `accounts:write` and `config:write` | Atomically validate, encrypt, store and hot-reload `settings` and/or `secrets` against `if_version` (`settings.conflict` on version mismatch, `settings.invalid` on validation error). `settings` replaces all the settings in force, so send back the whole object `GET` returned; leave it out to change only secrets. The hooks' `agent_secrets` are merged hook by hook, here and in the `alerting` section's `PATCH` ([Agent hooks](config.md#agent-hooks)) |
 | `POST /api/v1/settings/rules-token` | `accounts:write` | Generate, store and hot-reload a new bearer token for the rule engine, returning `{"rules_token": "…"}` once |
 | `GET /api/v1/settings/{section}` | `config:write` or `accounts:write` | One section as the console's Settings page shows it: `general` (public URL, proxies, language, time zone, branding, links, share-link lifetime, OAuth), `security` (two-factor sign-in required, session lifetime, recent sign-in), `alerting` (routing, escalation, acknowledgement, the Feishu app, Pushover, Bark, healthchecks.io, agents' hooks, change events, and the older notification webhook and Slack settings), `ssh`, `storage` or `vault` (the hosts API credentials may be sent to, the exposed-password check); its secrets only as set or not (`settings.no_section` for another name) |
-| `PATCH /api/v1/settings/{section}` | `accounts:write` and `config:write` | Change one section: `settings` is a JSON merge patch of the section's keys, `secrets` sets its secrets, `if_version` guards against a change made meanwhile (`settings.not_in_section` for a key of another section) |
+| `PATCH /api/v1/settings/{section}` | `accounts:write` and `config:write` | Change one section: `settings` is a JSON merge patch of the section's keys, `secrets` sets its secrets, `if_version` guards against a change made meanwhile (`settings.not_in_section` for a key of another section). In `alerting`, `secrets.agent_secrets` sets hooks' secrets, merged hook by hook, for hooks the changed `agents` lists; the section answers which hooks have one in `configured_agent_secrets` |
+| `POST /api/v1/agent-hooks/{name}/test` | `accounts:write` and `config:write` | Try a saved hook: one signed call whose `event` is `test`, about no alert, or for a GitHub hook a read of its workflow. Answers `ok`, the receiver's `status` and `error`; audited, not retried ([Try a hook](config.md#try-a-hook)) |
 
 ## Status pages and maintenance
 
@@ -565,6 +566,8 @@ Each sends with a token of its own:
 | `incident.changed` | 409 | The incident being verified is no longer the current episode of its alert group |
 | `alert.not_found` | 404 | No alert group with this id |
 | `alert.not_firing` | 409 | The group is not firing, so it cannot be acknowledged or silenced |
+| `alert.takeover_denied` | 403 | Only a person can take an alert over; acknowledge without `takeover` |
+| `alert.ack_changed` | 409 | The acknowledgement changed since `expected_ack` was read; read the alert again |
 | `agent_hook.not_found` | 404 | The named live hook is absent or is not assigned to this reporter |
 | `agent_run.not_found` | 404 | No matching reportable hook delivery is available for this alert |
 | `agent_run.conflict` | 409 | The reported outcome conflicts with a previously recorded phase |

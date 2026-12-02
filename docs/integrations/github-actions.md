@@ -30,7 +30,7 @@ For [execution reporting](../reference/webhooks.md#report-execution), declare an
 
 ## The hook in Beacon
 
-The hook is an entry of the `agents` list in Beacon's settings, added through the REST API as in [Agents woken by a webhook](webhooks.md): read `GET /api/v1/settings`, add the entry, and `PUT /api/v1/settings` it back with its `if_version`. The dispatch token goes in the same request's secrets:
+The hook is an entry of the `agents` list in Beacon's settings. Add it under **Agent hooks** in **Settings › Alerting** (kind **GitHub workflow**, with the token as its secret; **Send a test** checks that the token can read the workflow), or through the REST API as in [Agents woken by a webhook](webhooks.md): read `GET /api/v1/settings`, add the entry, and `PUT /api/v1/settings` it back with its `if_version`. The dispatch token goes in the same request's secrets:
 
 ```json
 {

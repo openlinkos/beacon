@@ -1,10 +1,10 @@
 ---
-sourceHash: sha256-eb1706fa
+sourceHash: sha256-d4604e91
 ---
 
 # 被 webhook 唤醒的 Agent
 
-`kind: webhook` 的钩子是一次带签名的 POST，发到你指定的地址。另一头有程序运行 Agent。钩子属于设置：告警分区里的 `agents` 列表，每个钩子的密钥加密保存在 `agent_secrets` 里（[系统设置](../reference/config.md#agent-hooks)）。控制台没有钩子的页面。由所有者通过 REST API 添加，这里用的是有 `accounts:write` 和 `config:write` 的短期凭据：
+`kind: webhook` 的钩子是一次带签名的 POST，发到你指定的地址。另一头有程序运行 Agent。钩子属于设置：告警分区里的 `agents` 列表，每个钩子的密钥加密保存在 `agent_secrets` 里（[系统设置](../reference/config.md#agent-hooks)）。所有者可以在**设置 › 告警**的 **Agent 钩子**下添加，再用**发送测试**试一下；也可以通过 REST API 添加，这里用的是有 `accounts:write` 和 `config:write` 的短期凭据：
 
 ```sh
 (
@@ -43,7 +43,7 @@ Beacon 把一段 JSON POST 到钩子的 `url`。请求体里有：
 
 | 请求头 | 内容 |
 | --- | --- |
-| `X-Beacon-Event` | `firing` 或 `resolved` |
+| `X-Beacon-Event` | `firing` 或 `resolved`；`test` 表示[来自设置的测试](../reference/config.md#try-a-hook)，不涉及任何告警，接收端返回 2xx 即可，不做别的处理 |
 | `X-Beacon-Delivery` | 这次调用的 id，每次重试都一样 |
 | `X-Beacon-Signature` | 用密钥对请求体算出的 HMAC-SHA256 |
 

@@ -29,8 +29,10 @@ type (
 		Before string `json:"before,omitempty" jsonschema:"how long before the alert started the window opens, such as 30m (the default) or 2h; at most 24h"`
 	}
 	ackIn struct {
-		ID   string `json:"id" jsonschema:"the alert group id"`
-		Note string `json:"note,omitempty" jsonschema:"what is being done about it"`
+		ID          string `json:"id" jsonschema:"the alert group id"`
+		Note        string `json:"note,omitempty" jsonschema:"what is being done about it"`
+		TakeOver    bool   `json:"takeover,omitempty" jsonschema:"take the alert over from whoever acknowledged it; only a person can"`
+		ExpectedAck string `json:"expected_ack,omitempty" jsonschema:"the alert's ack_version as you read it: refuse if the acknowledgement changed since"`
 	}
 	noteIn struct {
 		ID   string `json:"id" jsonschema:"the alert group id"`
@@ -99,13 +101,20 @@ func addAlertTools(s *mcp.Server, b *bridge.Bridge) {
 
 	registerTool(s, &mcp.Tool{Name: "ack_alert", Title: "Acknowledge an alert",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), IdempotentHint: true, OpenWorldHint: t(false)},
-		Description: "Acknowledge a firing alert group and say what is being done in the note. An acknowledgement made here, with an agent's credential or a standalone token, is recorded and leaves human escalation in effect. Only a person's acknowledgement (in the console, on a card or on the host) pauses escalation, for the configured acknowledgement timeout."},
+		Description: "Acknowledge a firing alert group and say what is being done in the note. An acknowledgement made here, with an agent's credential or a standalone token, is recorded and leaves human escalation in effect. Only a person's acknowledgement (in the console, on a card or on the host) pauses escalation, for the configured acknowledgement timeout. " +
+			"takeover, which only a person may ask, takes the alert over from whoever acknowledged it; the timeline names both."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in ackIn) (*mcp.CallToolResult, bridge.GroupView, error) {
 			who, err := need(ctx, "alerts:write")
 			if err != nil {
 				return nil, bridge.GroupView{}, err
 			}
-			g, err := b.Ack(ctx, in.ID, who, in.Note)
+			g, err := b.AckWith(ctx, in.ID, who, in.Note, bridge.AckOptions{TakeOver: in.TakeOver, Expected: in.ExpectedAck})
+			switch {
+			case errors.Is(err, bridge.ErrTakeOverDenied):
+				err = fmt.Errorf("alert.takeover_denied: %w. Acknowledge without takeover to record yours beside the current one", err)
+			case errors.Is(err, bridge.ErrAckChanged):
+				err = fmt.Errorf("alert.ack_changed: %w. Read it again with get_alert before retrying", err)
+			}
 			return nil, g, err
 		})
 

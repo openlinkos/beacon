@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ba28d4eb
+sourceHash: sha256-91b82358
 ---
 
 # 配置
@@ -25,7 +25,7 @@ Beacon 将所有运行配置和加密密钥保存在自身数据库中，不再�
 | **设置 › 安全** | `security` | `security`（`require_two_factor`、`session_lifetime`、`recent_sign_in`） |
 | **设置 › SSH 通道** | `ssh` | `ssh`（`public_address`、`source_addresses`、`keep`、`recordings`、`recordings_s3`），S3 密钥作为密钥字段 |
 | **设置 › 存储** | `storage` | `storage.audit.retention`、`storage.incident_retention`、`victoriametrics`（密码作为密钥字段）；只能通过 API 改的有 `storage.audit.checkpoint_interval` 和 `gateway.exercise_target` |
-| **设置 › 告警** | `alerting` | 飞书应用（`feishu.domain`、`feishu.chat_id`、应用 ID 和密钥）与群机器人、`escalation.critical`、`ack_ttl`、Pushover、Bark 和 healthchecks.io；只能通过 API 改的有 `routing`、`warning` 和 `info` 级别的 `escalation`、`feishu` 的其余字段（`callback`、`on_call`、`monthly_budget`、`webhook_keyword` 以及回调的密钥）、唤醒 Agent 的 `agents` 钩子、`changes.keep`，以及由[通知渠道](../guide/monitoring.md#channels)取代的旧设置 `notification_webhook` 和 `slack` |
+| **设置 › 告警** | `alerting` | 飞书应用（`feishu.domain`、`feishu.chat_id`、应用 ID 和密钥、值班人员 `feishu.on_call`）与群机器人、`escalation.critical`、`ack_ttl`、Pushover、Bark、healthchecks.io 和唤醒 Agent 的 `agents` 钩子；只能通过 API 改的有 `routing`、`warning` 和 `info` 级别的 `escalation`、`feishu` 的其余字段（`callback`、`monthly_budget`、`webhook_keyword` 以及回调的密钥）、`changes.keep`，以及由[通知渠道](../guide/monitoring.md#channels)取代的旧设置 `notification_webhook` 和 `slack` |
 | **密码库 › 工具**（所有者） | `vault` | `credentials`（`allowed_hosts`、`exposed_password_check`、附件上限） |
 
 通知渠道不属于设置的分区：它有自己的页面（**通知渠道**，**设置**里也有入口）和自己的路由（`/api/v1/notification-channels`）。
@@ -35,7 +35,7 @@ Beacon 将所有运行配置和加密密钥保存在自身数据库中，不再�
 首次启动时，Beacon 自动生成 `<data-dir>/master.key`（权限 `0600`）、SSH 通道主机密钥、SSH CA 密钥以及规则引擎 bearer 令牌，并加密写入数据库。
 
 - **`install.sh` 自动导出 `secrets/rules-token`**：通过 `beacon config rules-token` 写出（属主 `65532`、权限 `0400`），供 `vmalert` 向网关认证。
-- **聊天与手机通知的凭据**：在控制台**设置 › 告警**录入，或通过 `PATCH /api/v1/settings/alerting` 的 `secrets` 对象提交。Agent 钩子的密钥不属于任何分区：放在 `PUT /api/v1/settings` 的 `secrets` 对象的 `agent_secrets` 里，钩子本身放在 `settings.agents`（见[叫醒 Agent](../guide/on-call.md#wake-an-agent)）。
+- **聊天与手机通知的凭据**：在控制台**设置 › 告警**录入，或通过 `PATCH /api/v1/settings/alerting` 的 `secrets` 对象提交。Agent 钩子和它们的密钥在同一页的 **Agent 钩子**下录入，或作为同一个 `PATCH` 的 `settings.agents` 和 `secrets.agent_secrets` 提交（见[叫醒 Agent](../guide/on-call.md#wake-an-agent)）。
 - **通知渠道的密钥**：保存渠道时用同一把密钥封存（**通知渠道**，`/api/v1/notification-channels`），之后不再显示。
 - **密钥只写不读**：Beacon 从不把密钥写进日志，也从不在 `GET /api/v1/settings`、分区的 `GET` 或错误信息中返回明文；`configured_secrets` 只说明每项是否已设置。传 `""` 清除一项密钥，不传则保持不变。
 

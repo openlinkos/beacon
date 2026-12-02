@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-6d81beef
+sourceHash: sha256-ea1c637f
 ---
 
 # 配置飞书应用
@@ -11,7 +11,8 @@ sourceHash: sha256-6d81beef
 | `feishu.domain`（`feishu` 或 `lark`）、`feishu.chat_id` | **设置 › 告警**：**飞书或 Lark**、**告警群 ID** |
 | 密钥 `feishu_app_id`、`feishu_app_secret` | **设置 › 告警**：**应用 ID**、**应用密钥** |
 | 密钥 `feishu_webhook_url`、`feishu_webhook_secret`（可选的群自定义机器人） | **设置 › 告警**：**群机器人 Webhook URL**、**群机器人签名密钥** |
-| `feishu.on_call`（只有他们能操作卡片，加急也只发给他们）、`feishu.callback`、`feishu.monthly_budget`、`feishu.webhook_keyword`，以及密钥 `feishu_verification_token`、`feishu_encrypt_key` | 只能用 `PATCH /api/v1/settings/alerting` |
+| `feishu.on_call`（只有他们能操作卡片，加急也只发给他们） | **设置 › 告警**：**值班人员** |
+| `feishu.callback`、`feishu.monthly_budget`、`feishu.webhook_keyword`，以及密钥 `feishu_verification_token`、`feishu_encrypt_key` | 只能用 `PATCH /api/v1/settings/alerting` |
 
 卡片写明什么坏了、从什么时候开始、哪些检测点失败及原因、Agent 留了什么备注。告警有变化，卡片就原地更新，恢复后变绿。
 
@@ -64,7 +65,9 @@ Beacon 通过**企业自建应用**发卡片，并接收卡片上的按钮点击
 
 ## 5. 启动 Beacon 并订阅回调 {#5-configure-callbacks}
 
-Beacon 运行起来后，把应用交给它。没有告警群、没有至少一位值班人时，Beacon 拒绝配置应用，而值班人只能通过 REST API 设置。所以第一次修改用一个请求完成，以所有者身份进行。`$BEACON_TOKEN` 是有 `accounts:write` 和 `config:write` 的凭据，比如用 `docker exec beacon beacon token create feishu-settings -scopes accounts:write,config:write -expires 1h` 生成的短期令牌（用完后执行 `beacon token revoke feishu-settings` 吊销）：
+Beacon 运行起来后，把应用交给它。以所有者身份打开**设置 › 告警**，填写**飞书或 Lark**、**告警群 ID**、**应用 ID** 和**应用密钥**。在**值班人员**下，为第 4 步里的每位值班人点**添加人员**，填写卡片上显示的姓名和 open ID（`ou_…`）。这些要一起保存：没有告警群、没有至少一位值班人时，Beacon 拒绝配置应用，表单会在相应字段旁说明问题。回调默认使用长连接。
+
+通过 REST API 时，用一个请求完成同样的修改。`$BEACON_TOKEN` 是有 `accounts:write` 和 `config:write` 的凭据，比如用 `docker exec beacon beacon token create feishu-settings -scopes accounts:write,config:write -expires 1h` 生成的短期令牌（用完后执行 `beacon token revoke feishu-settings` 吊销）：
 
 ```bash
 curl -fsS -X PATCH https://status.example.com/api/v1/settings/alerting \
@@ -83,9 +86,9 @@ curl -fsS -X PATCH https://status.example.com/api/v1/settings/alerting \
 - 要配群自定义机器人，就在 `secrets` 里加上 `feishu_webhook_url`（启用签名时再加 `feishu_webhook_secret`）；关键词不是 `Beacon` 时，在 `feishu` 下加上 `webhook_keyword`。
 - 密钥只写不读。返回结果只说明每项是否已设置：`configured_secrets` 里显示 `feishu_app: true`。
 
-Beacon 校验修改后立即生效，无需重启。被拒绝的修改（`422 settings.invalid`）会说明哪里不对，什么也不改。以后修改告警群、应用凭据或群机器人，可以在**设置 › 告警**里进行。
+Beacon 校验修改后立即生效，无需重启。被拒绝的修改（`422 settings.invalid`）会说明哪里不对，什么也不改。以后修改告警群、应用凭据、值班人员或群机器人，可以在**设置 › 告警**里进行。
 
-回调方式在同一次修改中选定：
+回调方式通过 REST API 设置，可以在同一次修改中，也可以以后再改：
 
 - **长连接（推荐）**。设置 `"callback": "websocket"`，允许机器向飞书或 Lark 开放平台发起连接。
 - **HTTP**。设置 `"callback": "http"`，并为应用的回调开启加密。将应用的 **Verification Token** 写入密钥 `feishu_verification_token`，将 **Encrypt Key** 写入 `feishu_encrypt_key`；缺少任何一个，Beacon 都会拒绝 HTTP 回调。每个回调 Beacon 只接受一次，而且签名里的时间戳要在中心时钟的 5 分钟以内，所以要保持时钟同步。飞书需要能通过你的公网域名访问 `https://status.example.com/hooks/feishu`。
