@@ -396,6 +396,9 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `DELETE /api/v1/vault/items/{id}` | person with `edit` | Move it to the trash |
 | `POST /api/v1/vault/items/{id}/restore` | person with `edit` | Bring it back from the trash |
 | `POST /api/v1/vault/items/{id}/purge` | person with `manage` | Delete a trashed item for good |
+| `PUT /api/v1/vault/items/{id}/password` | person with `edit`, or their browser extension | Change a login's `password`, the old one to its history; never a reprompt login from the extension |
+| `POST /api/v1/vault/items/{id}/password/compare` | person with `view`, or their browser extension | Whether `password` differs from the login's (`changed`), under a reveal's rules; nothing leaves Beacon, nothing is recorded |
+| `POST /api/v1/vault/logins` | person, or their browser extension | Save a login from a sign-in form (`uri`, `username`, `password`, `name`) in their own vault, with the page's origin as its address |
 | `POST /api/v1/vault/items/{id}/clone` | person who sees it | A new item with everything they may see of this one: its secrets only with `view` (then a recent sign-in, and `password` for a reprompt item), never its attachments or password history. Into their own vault or `collection_ids` they may edit, with `name` and `folder_id`. Not through emergency access, nor from the trash |
 | `POST /api/v1/vault/items/{id}/reveal` | person with `view`, or agent with `read` | The item whole, with its password history and current TOTP code. A person gives `field` and `purpose` (`view`, `copy` or `fill`), and `password` for a reprompt item; an agent gives its `reason`. A browser extension gets only the login's username, addresses and the one secret its `field` names (`password`, or `totp` for the current code) |
 | `POST /api/v1/vault/items/{id}/totp` | person with `view` | The current code, its period and the seconds left |

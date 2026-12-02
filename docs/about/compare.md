@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.54`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 38 | 12 | 17 | 1 |
 | JumpServer | 25 | 8 | 18 | 5 |
-| Vaultwarden and Bitwarden | 28 | 11 | 14 | 1 |
+| Vaultwarden and Bitwarden | 29 | 11 | 13 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -330,7 +330,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | A web vault | Yes | [In the console](../guide/vault.md#in-the-console) |
 | A browser extension | Partial | Chrome, Edge and Firefox, built from the repository; not in the browsers' stores, and none for Safari ([Install](../guide/vault.md#browser-install)) |
 | Listing, copying and filling the page's logins, with a shortcut and an icon in login fields | Yes | [Use](../guide/vault.md#browser-use) |
-| Offering to save a new login, or to update a changed password | No | |
+| Offering to save a new login, or to update a changed password | Yes | A bar in the page, once switched on; a changed password is told at sign-in within 15 minutes of entering your Beacon password ([Use](../guide/vault.md#browser-use)) |
 | Filling when a page loads | No | |
 | Locking the vault after a time, with a PIN or biometrics | Partial | Secrets need a sign-in within the last 15 minutes; there is no lock, PIN or biometrics ([What the extension may do](../guide/vault.md#browser-security)) |
 | A command line | Partial | On the host only: import and export of collections, and the purge; agents use REST and MCP instead ([Command line](../guide/vault.md#cli)) |
@@ -372,7 +372,7 @@ Every row above marked Partial or No, in one place.
 **The vault, against Vaultwarden and Bitwarden:**
 
 - Partial: address matching (short suffix list, no equivalent domains); custom fields (no linked fields); collection permissions (no "edit, except passwords"); roles (no admin or custom roles); policies (two-factor only); emergency takeover (items, not the account); import (six formats); exporting a whole organisation (a collection at a time); the browser extension (no stores, no Safari); locking (a recent sign-in, no lock); the command line (on the host only).
-- No: passkeys; several organisations; forwarded email aliases; QR codes; reports of missing two-step login and of breaches; email codes, security keys, YubiKey and Duo; remembering a device; offering to save or update a login; filling when a page loads; desktop and phone apps; the vault offline; email invitations and notices.
+- No: passkeys; several organisations; forwarded email aliases; QR codes; reports of missing two-step login and of breaches; email codes, security keys, YubiKey and Duo; remembering a device; filling when a page loads; desktop and phone apps; the vault offline; email invitations and notices.
 
 ## How to check
 

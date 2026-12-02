@@ -38,7 +38,18 @@ export type State = {
   user?: User
   device?: Device
   inlineIcon: boolean
+  saveOffers: boolean
+  neverSave: string[]
 }
+
+// OfferView is what the bar in the page shows of an offer to save or update a login: never the password.
+export type OfferView = { kind: 'save' | 'update'; host: string; username: string; name?: string }
+
+// OfferResult is what came of the person's click on the bar.
+export type OfferResult = { done: boolean; id?: string; name?: string }
+
+// PageSettings say what the content script does on a page: the icon in login fields, the offers.
+export type PageSettings = { inlineIcon: boolean; saveOffers: boolean }
 
 export type Message =
   | { type: 'state' }
@@ -53,6 +64,14 @@ export type Message =
   | { type: 'fill'; tabId: number; url: string; id: string; password?: string }
   | { type: 'clearClipboardLater' }
   | { type: 'setInline'; on: boolean }
+  | { type: 'setSaveOffers'; on: boolean }
+  | { type: 'removeNever'; origin: string }
+  | { type: 'pageSettings' }
+  | { type: 'formSubmitted'; username: string; password: string; newPassword: boolean }
+  | { type: 'pendingOffer' }
+  | { type: 'offerAction'; action: 'save' | 'update' | 'never' | 'dismiss' }
+  | { type: 'openItem'; id: string }
+  | { type: 'showOffer'; offer: OfferView }
   | { type: 'inlineMatches' }
   | { type: 'inlineFill'; id: string }
   | { type: 'openPopup'; item?: string }

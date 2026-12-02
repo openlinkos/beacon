@@ -34,6 +34,18 @@
       <p class="muted help" data-i18n="shortcutsHelp"></p>
       <p class="note" data-i18n="securityNote"></p>
     </section>
+
+    <section class="card">
+      <h2 data-i18n="sectionSaving">Saving logins</h2>
+      <label class="toggle">
+        <input type="checkbox" id="save-offers">
+        <span class="switch" aria-hidden="true"></span>
+        <span data-i18n="saveOffers"></span>
+      </label>
+      <p class="muted help" data-i18n="saveOffersHelp"></p>
+      <h3 data-i18n="neverSites">Sites never offered</h3>
+      <ul class="never" id="never"></ul>
+    </section>
   </main>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   <script src="options.js"></script>

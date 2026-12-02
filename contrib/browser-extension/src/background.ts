@@ -8,7 +8,7 @@
 
 import { fillLogin } from './fill'
 import { inlineOrigins, normaliseOrigin } from './origin'
-import type { Device, FillResult, InlineFillResult, Item, Message, Reply, Revealed, State, User } from './types'
+import type { Device, FillResult, InlineFillResult, Item, Message, OfferResult, OfferView, PageSettings, Reply, Revealed, State, User } from './types'
 
 type Credential = { origin: string; token: string; expires: string; user: User; device: Device }
 type Pending = { origin: string; verifier: string; state: string; tabId?: number; started: number }
@@ -218,7 +218,7 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 
 async function state(): Promise<State> {
   const cred = await credential()
-  const local = await chrome.storage.local.get(['origin', 'inlineIcon'])
+  const local = await chrome.storage.local.get(['origin', 'inlineIcon', 'saveOffers', 'neverSave'])
   const session = await chrome.storage.session.get([pendingKey, errorKey])
   const pending = session[pendingKey] as Pending | undefined
   return {
@@ -229,6 +229,8 @@ async function state(): Promise<State> {
     user: cred?.user,
     device: cred?.device,
     inlineIcon: !!local.inlineIcon,
+    saveOffers: !!local.saveOffers,
+    neverSave: Array.isArray(local.neverSave) ? local.neverSave : [],
   }
 }
 
@@ -251,6 +253,7 @@ async function disconnect(): Promise<void> {
   } catch {
     // ended already, or Beacon is out of reach: forget it here either way
   }
+  await clearOffers()
   await forget()
 }
 
@@ -322,23 +325,36 @@ chrome.commands.onCommand.addListener((command, tab) => {
   if (command === 'fill-login') void fillCommand(tab)
 })
 
-// ---- the icon in login fields: a content script registered only while the person wants it
+// ---- the content script, registered only while the person wants the icon in login fields or the
+// offers to save and update logins: both read the pages they open
 
 async function setInline(on: boolean): Promise<void> {
   await chrome.storage.local.set({ inlineIcon: on })
   await reconcileInline()
 }
 
+async function setSaveOffers(on: boolean): Promise<void> {
+  await chrome.storage.local.set({ saveOffers: on })
+  if (!on) await clearOffers()
+  await reconcileInline()
+}
+
 async function reconcileInline(): Promise<void> {
-  const { inlineIcon } = await chrome.storage.local.get('inlineIcon')
+  const { inlineIcon, saveOffers } = await chrome.storage.local.get(['inlineIcon', 'saveOffers'])
+  const wanted = !!inlineIcon || !!saveOffers
   const allowed = await chrome.permissions.contains({ origins: inlineOrigins })
   const registered = await chrome.scripting.getRegisteredContentScripts({ ids: [inlineID] })
-  if (inlineIcon && allowed && registered.length === 0) {
+  if (wanted && allowed && registered.length === 0) {
     await chrome.scripting.registerContentScripts([{ id: inlineID, matches: inlineOrigins, js: ['content.js'], runAt: 'document_idle', allFrames: false }])
-  } else if ((!inlineIcon || !allowed) && registered.length > 0) {
+  } else if ((!wanted || !allowed) && registered.length > 0) {
     await chrome.scripting.unregisterContentScripts({ ids: [inlineID] })
   }
-  if (inlineIcon && !allowed) await chrome.storage.local.set({ inlineIcon: false })
+  if (wanted && !allowed) await chrome.storage.local.set({ inlineIcon: false, saveOffers: false })
+}
+
+async function pageSettings(): Promise<PageSettings> {
+  const { inlineIcon, saveOffers } = await chrome.storage.local.get(['inlineIcon', 'saveOffers'])
+  return { inlineIcon: !!inlineIcon, saveOffers: !!saveOffers && !!(await credential()) }
 }
 
 void reconcileInline().catch(() => {})
@@ -363,6 +379,124 @@ async function inlineFill(sender: chrome.runtime.MessageSender, id: string): Pro
     }
     throw err
   }
+}
+
+// ---- offering to save a new login or to update a changed password, as Bitwarden's notification bar
+//
+// The content script reports a sign-in form's username and password when the person submits it. The
+// background decides what to offer: to save the login when Beacon has none for that username on this
+// site, or to update it when the password differs (a change-password form says so; for a sign-in form
+// Beacon compares, under a reveal's rules, and nothing is offered when it cannot). The offer, with the
+// password, stays in the browser's session storage, which pages and content scripts cannot read, for two
+// minutes at most; the page's bar shows it without the password. Nothing is saved until the person
+// clicks Save or Update on the bar.
+
+type Offer = { kind: 'save' | 'update'; url: string; origin: string; host: string; username: string; password: string; item?: { id: string; name: string }; at: number }
+
+const offerFor = 2 * 60_000
+const offerKey = (tabId: number) => 'offer:' + tabId
+
+function offerView(o: Offer): OfferView {
+  return { kind: o.kind, host: o.host, username: o.username, name: o.item?.name }
+}
+
+async function offerOf(tabId: number): Promise<Offer | undefined> {
+  const { [offerKey(tabId)]: o } = await chrome.storage.session.get(offerKey(tabId)) as Record<string, Offer | undefined>
+  if (o && Date.now() - o.at < offerFor) return o
+  if (o) await chrome.storage.session.remove(offerKey(tabId))
+  return undefined
+}
+
+async function clearOffers(): Promise<void> {
+  const all = await chrome.storage.session.get(null)
+  const keys = Object.keys(all).filter(k => k.startsWith('offer:'))
+  if (keys.length) await chrome.storage.session.remove(keys)
+}
+
+chrome.tabs.onRemoved.addListener(tabId => { void chrome.storage.session.remove(offerKey(tabId)) })
+
+// editable reports whether the person may change a login's password from the extension.
+function editable(i: Item): boolean {
+  return (i.permission === 'edit' || i.permission === 'manage') && !i.reprompt
+}
+
+async function formSubmitted(sender: chrome.runtime.MessageSender, msg: Extract<Message, { type: 'formSubmitted' }>): Promise<void> {
+  const tabId = sender.tab?.id
+  const url = sender.tab?.url ?? sender.url ?? ''
+  if (tabId === undefined || sender.frameId !== 0 || !/^https?:\/\//.test(url)) return
+  const { saveOffers, neverSave } = await chrome.storage.local.get(['saveOffers', 'neverSave'])
+  const page = new URL(url)
+  if (!saveOffers || !(await credential()) || (Array.isArray(neverSave) && neverSave.includes(page.origin))) return
+  const password = typeof msg.password === 'string' ? msg.password : ''
+  const username = typeof msg.username === 'string' ? msg.username.trim().slice(0, 500) : ''
+  if (!password || password.length > 5000) return
+  const logins = await matches(url)
+  const named = username ? logins.find(i => (i.summary.username ?? '').trim().toLowerCase() === username.toLowerCase()) : undefined
+  const target = named ?? (!username && logins.length === 1 ? logins[0] : undefined)
+  const base = { url, origin: page.origin, host: page.host, username, password, at: Date.now() }
+  let offer: Offer | undefined
+  if (!target) {
+    // nothing saved for this username here: offer to save, unless this is a password step of a site
+    // Beacon already holds logins for and the username is not known
+    if (username || logins.length === 0) offer = { ...base, kind: 'save' }
+  } else if (editable(target)) {
+    let changed = msg.newPassword || target.summary.has_password === false
+    if (!changed) {
+      try {
+        changed = (await call<{ changed: boolean }>('POST', itemsPath + '/' + encodeURIComponent(target.id) + '/password/compare', { password })).changed
+      } catch {
+        // no recent sign-in, a limit, Beacon out of reach: nothing is offered
+      }
+    }
+    if (changed) offer = { ...base, kind: 'update', username: username || target.summary.username || '', item: { id: target.id, name: target.name } }
+  }
+  if (!offer) return
+  await chrome.storage.session.set({ [offerKey(tabId)]: offer })
+  chrome.tabs.sendMessage(tabId, { type: 'showOffer', offer: offerView(offer) } satisfies Message, { frameId: 0 }).catch(() => {})
+}
+
+async function offerAction(sender: chrome.runtime.MessageSender, action: Extract<Message, { type: 'offerAction' }>['action']): Promise<OfferResult> {
+  const tabId = sender.tab?.id
+  if (tabId === undefined || sender.frameId !== 0) throw new Failure('no_access')
+  const offer = await offerOf(tabId)
+  if (!offer) throw new Failure('offer_gone')
+  await chrome.storage.session.remove(offerKey(tabId))
+  switch (action) {
+    case 'dismiss':
+      return { done: false }
+    case 'never': {
+      const { neverSave } = await chrome.storage.local.get('neverSave')
+      const list = Array.isArray(neverSave) ? neverSave.filter((o: unknown) => typeof o === 'string') : []
+      if (!list.includes(offer.origin)) list.push(offer.origin)
+      await chrome.storage.local.set({ neverSave: list.slice(-500) })
+      broadcast()
+      return { done: false }
+    }
+    case 'save': {
+      if (offer.kind !== 'save') throw new Failure('offer_gone')
+      const it = await call<Item>('POST', '/api/v1/vault/logins', { uri: offer.url, username: offer.username, password: offer.password })
+      return { done: true, id: it.id, name: it.name }
+    }
+    case 'update': {
+      if (offer.kind !== 'update' || !offer.item) throw new Failure('offer_gone')
+      const it = await call<Item>('PUT', itemsPath + '/' + encodeURIComponent(offer.item.id) + '/password', { password: offer.password })
+      return { done: true, id: it.id, name: it.name }
+    }
+  }
+  throw new Failure('unknown_message')
+}
+
+async function removeNever(origin: string): Promise<void> {
+  const { neverSave } = await chrome.storage.local.get('neverSave')
+  await chrome.storage.local.set({ neverSave: (Array.isArray(neverSave) ? neverSave : []).filter((o: unknown) => o !== origin) })
+  broadcast()
+}
+
+// openItem opens a login just saved or updated in Beacon's console.
+async function openItem(id: string): Promise<void> {
+  const cred = await credential()
+  if (!cred || !/^[a-f0-9]{32}$/.test(id)) throw new Failure('no_access')
+  await chrome.tabs.create({ url: cred.origin + '/workspace/vault/items/' + id })
 }
 
 // ---- the clipboard, cleared 30 seconds after a secret is copied
@@ -406,7 +540,7 @@ chrome.alarms.onAlarm.addListener(alarm => {
 // ---- messages
 
 const extensionURL = chrome.runtime.getURL('')
-const fromPage: Message['type'][] = ['inlineMatches', 'inlineFill', 'openPopup']
+const fromPage: Message['type'][] = ['inlineMatches', 'inlineFill', 'openPopup', 'pageSettings', 'formSubmitted', 'pendingOffer', 'offerAction', 'openItem']
 
 async function handle(msg: Message, sender: chrome.runtime.MessageSender): Promise<unknown> {
   const own = (sender.url ?? '').startsWith(extensionURL)
@@ -439,6 +573,26 @@ async function handle(msg: Message, sender: chrome.runtime.MessageSender): Promi
       return null
     case 'setInline':
       return setInline(msg.on)
+    case 'setSaveOffers':
+      return setSaveOffers(msg.on)
+    case 'removeNever':
+      return removeNever(msg.origin)
+    case 'pageSettings':
+      if (sender.frameId !== 0) return { inlineIcon: false, saveOffers: false } satisfies PageSettings
+      return pageSettings()
+    case 'formSubmitted':
+      await formSubmitted(sender, msg)
+      return null
+    case 'pendingOffer': {
+      const tabId = sender.tab?.id
+      if (tabId === undefined || sender.frameId !== 0) return null
+      const offer = await offerOf(tabId)
+      return offer ? offerView(offer) : null
+    }
+    case 'offerAction':
+      return offerAction(sender, msg.action)
+    case 'openItem':
+      return openItem(msg.id)
     case 'inlineMatches': {
       const url = sender.tab?.url ?? sender.url ?? ''
       if (sender.frameId !== 0) throw new Failure('no_access')
@@ -459,7 +613,7 @@ async function handle(msg: Message, sender: chrome.runtime.MessageSender): Promi
 }
 
 chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id || msg.type === 'changed' || msg.type === 'offscreenClear') return
+  if (sender.id !== chrome.runtime.id || msg.type === 'changed' || msg.type === 'offscreenClear' || msg.type === 'showOffer') return
   handle(msg, sender).then(
     value => sendResponse({ ok: true, value: value ?? null } satisfies Reply),
     (err: unknown) => sendResponse({ ok: false, code: err instanceof Failure ? err.code : 'error', error: err instanceof Error ? err.message : String(err) } satisfies Reply),

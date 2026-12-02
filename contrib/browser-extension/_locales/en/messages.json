@@ -75,5 +75,25 @@
   "inlineButton": { "message": "Fill from Beacon" },
   "inlineNoMatches": { "message": "No logins saved for this site." },
   "inlineOpen": { "message": "Open Beacon" },
-  "inlineNotConnected": { "message": "Connect Beacon in the extension's settings." }
+  "inlineNotConnected": { "message": "Connect Beacon in the extension's settings." },
+
+  "sectionSaving": { "message": "Saving logins" },
+  "saveOffers": { "message": "Offer to save new logins and update changed passwords" },
+  "saveOffersHelp": { "message": "After you sign in to a site, a bar at the top of the page offers to save the login in your vault, or to update its password when it changed. Nothing is saved until you choose Save or Update. The extension then reads the pages you open to find what you submit; it tells a changed password only within 15 minutes of entering your Beacon password, and never for items that ask for it every time." },
+  "neverSites": { "message": "Sites never offered" },
+  "neverNone": { "message": "None. Choose Never for this site on the bar to add one." },
+  "neverRemove": { "message": "Remove" },
+  "offerSaveTitle": { "message": "Save this login to Beacon?" },
+  "offerUpdateTitle": { "message": "Update the password in Beacon?" },
+  "offerSave": { "message": "Save" },
+  "offerUpdate": { "message": "Update" },
+  "offerNever": { "message": "Never for this site" },
+  "offerClose": { "message": "Close" },
+  "offerOpen": { "message": "Open in Beacon" },
+  "offerNoUsername": { "message": "No username" },
+  "offerSaved": { "message": "Saved to your vault." },
+  "offerUpdated": { "message": "Password updated; the old one is in the item's history." },
+  "offerGone": { "message": "This offer has expired. Sign in again to see it." },
+  "offerConflict": { "message": "The login changed meanwhile. Update it in Beacon." },
+  "offerFailed": { "message": "Not saved: $1" }
 }

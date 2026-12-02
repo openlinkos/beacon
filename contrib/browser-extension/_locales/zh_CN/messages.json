@@ -75,5 +75,25 @@
   "inlineButton": { "message": "从 Beacon 填写" },
   "inlineNoMatches": { "message": "没有为此网站保存的登录项。" },
   "inlineOpen": { "message": "打开 Beacon" },
-  "inlineNotConnected": { "message": "请在扩展设置中连接 Beacon。" }
+  "inlineNotConnected": { "message": "请在扩展设置中连接 Beacon。" },
+
+  "sectionSaving": { "message": "保存登录" },
+  "saveOffers": { "message": "提示保存新的登录、更新已更改的密码" },
+  "saveOffersHelp": { "message": "你登录某个网站后，页面顶部会出现一条提示，询问是否把这个登录保存到你的密码库，或在密码改变时更新它。在你选择保存或更新之前，什么都不会保存。开启后，扩展会读取你打开的页面，以获知你提交的内容；只有在你输入 Beacon 密码后的 15 分钟内，扩展才能判断密码是否已更改，且对每次都要输入密码的条目从不判断。" },
+  "neverSites": { "message": "从不提示的网站" },
+  "neverNone": { "message": "没有。在提示条上选择“此网站从不”即可添加。" },
+  "neverRemove": { "message": "移除" },
+  "offerSaveTitle": { "message": "把这个登录保存到 Beacon？" },
+  "offerUpdateTitle": { "message": "在 Beacon 中更新密码？" },
+  "offerSave": { "message": "保存" },
+  "offerUpdate": { "message": "更新" },
+  "offerNever": { "message": "此网站从不" },
+  "offerClose": { "message": "关闭" },
+  "offerOpen": { "message": "在 Beacon 中打开" },
+  "offerNoUsername": { "message": "没有用户名" },
+  "offerSaved": { "message": "已保存到你的密码库。" },
+  "offerUpdated": { "message": "密码已更新；旧密码在条目的历史中。" },
+  "offerGone": { "message": "这条提示已过期。请重新登录以再次看到它。" },
+  "offerConflict": { "message": "这个登录刚刚被改动过。请在 Beacon 中更新它。" },
+  "offerFailed": { "message": "未保存：$1" }
 }

@@ -65,7 +65,9 @@ components:
       description: >-
         A browser extension's device credential (lbd_…), from POST /devices/token. It acts for the person
         who connected it and reaches only GET /vault, POST /vault/verify, GET /vault/items (logins),
-        POST /vault/items/{id}/reveal (a login's password or TOTP code) and /devices/current; anything else
+        POST /vault/items/{id}/reveal (a login's password or TOTP code), /devices/current, and to offer to
+        save or update a login after a sign-in form, POST /vault/logins, PUT /vault/items/{id}/password and
+        POST /vault/items/{id}/password/compare; anything else
         answers auth.device_scope (403). It lasts 30 days from its last use and ends with the person's
         sessions.
   schemas:
@@ -2268,6 +2270,61 @@ paths:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
         "204": {description: Done}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/items/{id}/password:
+    put:
+      tags: [Governance]
+      summary: Change a login's password
+      description: "A person with edit on the login, out of the trash, with their console session or browser extension's device credential: the old password goes to the history (the last 5), nothing else changes. A browser extension never changes a reprompt login (vault.denied). Recorded as a change, with via extension from the extension."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [password], properties: {password: {type: string}}}
+      responses:
+        "200":
+          description: The login, without its secrets
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultItem"}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/items/{id}/password/compare:
+    post:
+      tags: [Governance]
+      summary: Whether a password differs from a login's
+      description: "A person with view and a recent sign-in, never for a reprompt login without the password (vault.password_wrong): what a browser extension asks before it offers to update a login. Neither password leaves Beacon; nothing is recorded; counts towards the reveals' limit."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [password], properties: {password: {type: string}}}
+      responses:
+        "200":
+          description: Whether it differs
+          content:
+            application/json:
+              schema: {type: object, required: [changed], properties: {changed: {type: boolean}}}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/logins:
+    post:
+      tags: [Governance]
+      summary: Save a login from a sign-in form
+      description: "A person, with their console session or browser extension's device credential: a login in their own vault, never in a collection, with the page's origin as its address, the username and the password; name defaults to the page's host. Recorded as a new item, with via extension from the extension."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [uri, password], properties: {uri: {type: string, description: "The http or https page the form was on"}, username: {type: string}, password: {type: string}, name: {type: string, maxLength: 200}}}
+      responses:
+        "201":
+          description: The new login, without its secrets
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultItem"}
         default: {$ref: "#/components/responses/Error"}
   /vault/items/{id}/clone:
     post:

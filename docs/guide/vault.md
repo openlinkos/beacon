@@ -12,7 +12,7 @@ The model follows Bitwarden's, so a team that keeps its passwords in Vaultwarden
 
 ## Fill from your browser {#browser}
 
-Beacon's browser extension fills your logins into web pages, as Bitwarden's does: it lists the logins saved for the page you are on, copies a username, a password or a TOTP code, and fills the login form when you ask. It is in the repository (`contrib/browser-extension`), works in Chrome, Edge and Firefox, and talks only to your Beacon.
+Beacon's browser extension fills your logins into web pages, as Bitwarden's does: it lists the logins saved for the page you are on, copies a username, a password or a TOTP code, fills the login form when you ask, and offers to save a new login or update a changed password after you sign in. It is in the repository (`contrib/browser-extension`), works in Chrome, Edge and Firefox, and talks only to your Beacon.
 
 ### Install {#browser-install}
 
@@ -39,6 +39,7 @@ sh scripts/build-extension.sh   # contrib/browser-extension/dist/chrome, dist/fi
 - **Fill** puts the username and the password in the page's login form; it never submits the form. Before filling a page that is not `https://`, or a login that is not saved for the page (one you found by searching), the extension asks first. It fills only the page itself and frames of the same origin, never a frame from another site.
 - **Ctrl+Shift+L** (⌘⇧L) fills the page's login at once when exactly one is saved for it; otherwise it opens the list to choose from. The browser's extension shortcut settings change both keys.
 - **The Beacon icon in login fields** is off at first: switching it on in the settings lets the extension read the pages you open to find login forms (the browser asks to allow it on all sites). Clicking the icon offers the logins saved for that page, never others.
+- **Offers to save and update logins** are off at first too, and switched on in the settings the same way. After you sign in to a site, a bar at the top of the page offers to **Save** the login in your own vault when Beacon has none for that username there, or to **Update** its password when you signed in with another one or changed it on the site, as Bitwarden's does. Nothing is saved until you click the bar; close it to leave things as they are, or choose **Never for this site**, which the settings list and can undo. To tell a changed password at sign-in, the extension asks Beacon whether the password you typed differs from the saved one: Beacon answers yes or no, only within 15 minutes of your sign-in or of your password entered again, never for a login that asks for your password every time, and the extension offers nothing when it cannot ask. A change-password form says so itself. Logins that ask for your password every time are changed in the console, never from the bar.
 
 When a password needs your sign-in again (after 15 minutes) or the item asks for your password every time ("reprompt"), the extension asks for your Beacon password in its own window, never in the page.
 
@@ -59,9 +60,9 @@ The base domain is a host name's last two labels, or three under a shared suffix
 
 ### What the extension may do {#browser-security}
 
-The extension holds a **device credential** of its own, not your password or a console session. It acts for you and reaches only your logins: their names, usernames and addresses, and one login's password or current TOTP code when you copy or fill it, never notes, custom fields, password history or other item types. Every copy and fill is in the item's history and the audit log, with `extension` as the way it came. The credential lasts 30 days after its last use, and ends with your sessions: when you change or reset your password, sign out everywhere, or an owner disables your account. Connecting needs your approval in a signed-in console, and the approval goes only to the browser tab the extension opened ([Security](../self-hosting/security.md#browser-extension)).
+The extension holds a **device credential** of its own, not your password or a console session. It acts for you and reaches only your logins: their names, usernames and addresses, and one login's password or current TOTP code when you copy or fill it, never notes, custom fields, password history or other item types. Every copy and fill is in the item's history and the audit log, with `extension` as the way it came. When you click **Save** or **Update** on its bar, it may also save a login in your own vault (never in a collection, never another type) or change the password of a login you may edit, keeping the old one in the history; these are recorded the same way, and are all it may write. The credential lasts 30 days after its last use, and ends with your sessions: when you change or reset your password, sign out everywhere, or an owner disables your account. Connecting needs your approval in a signed-in console, and the approval goes only to the browser tab the extension opened ([Security](../self-hosting/security.md#browser-extension)).
 
-The extension sends the address of the page you ask about to your Beacon, to find its logins; it drops the address's fragment. A proxy in front of Beacon may log it.
+The extension sends the address of the page you ask about to your Beacon, to find its logins; it drops the address's fragment. A proxy in front of Beacon may log it. With the offers switched on, it keeps what you submit in a sign-in form in the browser's memory for two minutes at most, out of the pages' reach, and sends the password to Beacon only to compare it with a saved login's or when you click Save or Update.
 
 ## What it holds {#items}
 
