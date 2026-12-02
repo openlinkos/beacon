@@ -588,10 +588,10 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
           {canEdit && trashed && <button type="button" className="button" onClick={() => void restore()}>{t('Restore')}</button>}
           <Menu label={t('More actions')} items={[
             ...(!trashed && !borrowed && onOpen ? [{ label: t('Clone'), icon: 'copy', onSelect: () => setCloning(true) }] : []),
-            ...(canEdit && !trashed ? [{ label: t('Move to trash'), icon: 'trash', danger: true, onSelect: trash }] : []),
-            ...(canManage && trashed ? [{ label: t('Delete for good'), icon: 'trash', danger: true, onSelect: purge }] : []),
             { label: t('What was done with it'), icon: 'history', onSelect: () => setSection('history') },
             ...(borrowed ? [] : [{ label: t('Who can see it'), icon: 'users', onSelect: () => setSection('access') }]),
+            ...(canEdit && !trashed ? [{ label: t('Move to trash'), icon: 'trash', danger: true, onSelect: trash }] : []),
+            ...(canManage && trashed ? [{ label: t('Delete for good'), icon: 'trash', danger: true, onSelect: purge }] : []),
           ]} />
         </div>
       </header>
