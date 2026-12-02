@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c5fdae2f
+sourceHash: sha256-31f0c352
 ---
 
 # 检测一个服务
@@ -63,7 +63,9 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 - `locations` 和 `regions`：[从哪里检测](#targets)；
 - 告警用的 `severity`（默认 `critical`，或 `warning`、`info`）、`failure_domain` 和 `labels`；
 - `channels`，即接收它通知的[通知渠道](#channels)，以及 `resend_interval`；
-- `paused`、`upside_down`、`cert_expiry_days`、`ip_version`（`ip4` 或 `ip6`），以及它所属的分组 `parent`。
+- `paused`、`upside_down`、`cert_expiry_days`、`ip_version`，以及它所属的分组 `parent`。
+
+**IPv4 还是 IPv6。** 默认情况下，检测点连接目标的 IPv4 地址；目标没有 IPv4 地址时连接它的 IPv6 地址。`ip_version: ip4` 或 `ip6` 只用这一类地址，目标没有这类地址时检测以 `dns` 失败。控制台表单里的对应项是**检测位置**下的 **IP 版本**。`dns` 监控用它能用的方式询问解析服务器，`docker`、`push` 和 `group` 监控不连接任何地址，所以都不需要这一项。
 
 **HTTP 认证、数据库、Redis、MQTT、镜像仓库和 Git 的密码与令牌**从不写进监控。`password_file` 和 `bearer_token_file` 只写各检测点密钥目录（默认 `/etc/beacon-probe/secrets`）里的文件名。带路径的值会被拒绝，返回 `config.invalid`，所以有 `config:write` 也无法让检测点读取它机器上的任意文件。
 

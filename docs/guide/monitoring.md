@@ -59,7 +59,9 @@ Every type shares:
 - `locations` and `regions`: [where it is checked from](#targets);
 - `severity` (`critical` by default, `warning` or `info`), `failure_domain` and `labels` for its alerts;
 - `channels`, the [notification channels](#channels) that hear of it, and `resend_interval`;
-- `paused`, `upside_down`, `cert_expiry_days`, `ip_version` (`ip4` or `ip6`) and `parent`, the group it belongs to.
+- `paused`, `upside_down`, `cert_expiry_days`, `ip_version` and `parent`, the group it belongs to.
+
+**IPv4 or IPv6.** By default a probe connects to the target's IPv4 address, or to its IPv6 address when it has no IPv4 one. `ip_version: ip4` or `ip6` uses that family alone, so that a target without an address of it fails with `dns`. In the console's form it is **IP version**, under **From where**. A `dns` monitor asks its resolver whichever way it can, and `docker`, `push` and `group` monitors connect to nothing, so they take none.
 
 **Passwords and tokens** for HTTP authentication, databases, Redis, MQTT, registries and Git are never in the monitor. `password_file` and `bearer_token_file` name a file in each probe's secrets directory (`/etc/beacon-probe/secrets` by default), by name only. A value with a path in it is refused with `config.invalid`, so `config:write` cannot have a probe read any file on its machine.
 
