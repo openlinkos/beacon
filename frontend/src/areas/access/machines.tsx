@@ -177,12 +177,12 @@ export function MachinesPage({ selected }: { selected?: string }) {
 
   function removeGroup(g: MachineGroup) {
     confirm({
-      title: t('Delete the group {name}?', { name: g.path }),
+      title: t('Delete the machine group {name}?', { name: g.path }),
       consequence: t('Its machines leave it, and rules that select it stop doing so. A group with groups under it cannot be deleted.'),
-      confirmLabel: t('Delete group'),
+      confirmLabel: t('Delete machine group'),
       run: async () => {
         await api.del('/machine-groups/' + enc(g.id))
-        toast(t('Group {name} deleted', { name: g.name }))
+        toast(t('Machine group {name} deleted', { name: g.name }))
         setQuery({ group: null })
         await Promise.all([groups.reload(), list.reload()])
       },
@@ -348,7 +348,7 @@ function GroupForm({ group, parent, groups, onClose, onSaved }: {
     try {
       const body = { name, parent: under, note }
       const saved = group ? await api.patch<MachineGroup>('/machine-groups/' + enc(group.id), body) : await api.post<MachineGroup>('/machine-groups', body)
-      toast(group ? t('Group {name} saved', { name: saved.name }) : t('Group {name} added', { name: saved.name }))
+      toast(group ? t('Machine group {name} saved', { name: saved.name }) : t('Machine group {name} added', { name: saved.name }))
       await onSaved(saved)
     } catch (err) {
       setError(errorText(err))
@@ -670,7 +670,7 @@ function EditMachine({ machine, groups, onClose, onSaved }: { machine: Machine; 
         <Field label={t('Accounts')} help={t('The first is the default. Changing accounts takes a person; the machine must trust Beacon for each (see what the machine needs).')}>
           <AccountsEditor accounts={accounts} onChange={setAccounts} />
         </Field>
-        <Field label={t('Groups')}><GroupPicker groups={groups} value={picked} onChange={setPicked} /></Field>
+        <Field label={t('Machine groups')}><GroupPicker groups={groups} value={picked} onChange={setPicked} /></Field>
         <Field label={t('Labels')}><LabelsEditor labels={labels} onChange={setLabels} /></Field>
         <Field label={t('Operating system')} htmlFor="em-platform">
           <select id="em-platform" value={platform} onChange={e => setPlatform(e.target.value)}><option value="linux">Linux</option><option value="other">{t('Other')}</option></select>
@@ -752,7 +752,7 @@ function AddMachine({ groups, onClose, onAdded }: { groups: MachineGroup[]; onCl
             <input id="am-address" value={address} spellCheck={false} placeholder="edge-1.example.com" onChange={e => setAddress(e.target.value)} />
           </Field>}
         <Field label={t('Accounts')} help={t('The first is the default. An account other than beacon takes a person.')}><AccountsEditor accounts={accounts} onChange={setAccounts} /></Field>
-        <Field label={t('Groups')}><GroupPicker groups={groups} value={picked} onChange={setPicked} /></Field>
+        <Field label={t('Machine groups')}><GroupPicker groups={groups} value={picked} onChange={setPicked} /></Field>
         <Field label={t('Labels')}><LabelsEditor labels={labels} onChange={setLabels} /></Field>
         <Field label={t('Operating system')} htmlFor="am-platform">
           <select id="am-platform" value={platform} onChange={e => setPlatform(e.target.value)}><option value="linux">Linux</option><option value="other">{t('Other')}</option></select>
