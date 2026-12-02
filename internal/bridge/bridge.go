@@ -680,6 +680,9 @@ func ackVersion(g *store.Group) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// silence silences a firing group for d. A silence made for the group before is replaced, so that
+// whoever silences an alert again sets until when it stays silenced, sooner or later
+// (endReplacedSilence).
 func (b *Bridge) silence(ctx context.Context, g *store.Group, d time.Duration, who Actor, comment string) error {
 	labels := g.Labels
 	if len(labels) == 0 {
@@ -690,8 +693,42 @@ func (b *Bridge) silence(ctx context.Context, g *store.Group, d time.Duration, w
 	if err != nil {
 		return err
 	}
+	previous := g.Silence
 	b.markSilence(g, store.Silence{ID: id, By: who.Name, Until: now.Add(d)}, who)
+	b.endReplacedSilence(ctx, g, previous, labels, who)
 	return nil
+}
+
+// endReplacedSilence ends the silence a group's new one took the place of, rather than leaving it to
+// mute the alert beside the new one until it ends. Only a silence made for this group alone (its
+// matchers are the group's labels, as silence makes them) is ended: one made by labels may cover other
+// alerts too. An agent's or a token's silence never takes a person's place (markSilence).
+func (b *Bridge) endReplacedSilence(ctx context.Context, g *store.Group, previous *store.Silence, labels map[string]string, who Actor) {
+	if previous == nil || g.Silence == nil || g.Silence.ID == previous.ID || !b.now().Before(previous.Until) {
+		return
+	}
+	ss, err := b.d.AM.Silences(ctx)
+	if err != nil || !slices.ContainsFunc(ss, func(s alertmanager.Silence) bool { return s.ID == previous.ID && matchesExactly(s, labels) }) {
+		return
+	}
+	if err := b.d.AM.ExpireSilence(ctx, previous.ID); err != nil {
+		b.d.Log.Warn("cannot end the silence a new one replaced", "group", g.ID, "silence", previous.ID, "err", err)
+		return
+	}
+	_ = b.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "expire_silence", Target: previous.ID, Detail: "replaced by " + g.Silence.ID})
+}
+
+// matchesExactly reports whether a silence's matchers are labels, each an equality, and nothing more.
+func matchesExactly(s alertmanager.Silence, labels map[string]string) bool {
+	if len(s.Matchers) != len(labels) {
+		return false
+	}
+	for _, m := range s.Matchers {
+		if v, ok := labels[m.Name]; !ok || !m.IsEqual || m.IsRegex || v != m.Value {
+			return false
+		}
+	}
+	return true
 }
 
 // createSilence makes a silence in the router: a person's mutes what it matches, an agent's or a token's
@@ -708,9 +745,13 @@ func (b *Bridge) createSilence(ctx context.Context, labels map[string]string, st
 }
 
 // markSilence marks a group silenced. A person's silence pauses escalation and cancels a pending
-// Pushover emergency; an agent's or a token's does neither, as its acknowledgement does not.
+// Pushover emergency; an agent's or a token's does neither, as its acknowledgement does not, and is
+// recorded beside a person's that holds without taking its place, as its acknowledgement is.
 func (b *Bridge) markSilence(g *store.Group, silence store.Silence, who Actor) {
 	silence.Kind = actorKind(who)
+	if !store.PausesPeople(silence.Kind) && g.Silence.Pauses(b.now()) {
+		return
+	}
 	g.Silence = &silence
 	if g.Ack == nil {
 		b.ack(g, who, "")

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-6f462b86
+sourceHash: sha256-aa8e344c
 ---
 
 # REST API
@@ -87,7 +87,7 @@ Agent 要用一个作用域，得它的预设或自定义清单给了它，它�
 | `GET /api/v1/alerts` | `status:read` | 某个 `state` 下的告警组，新的在前，并带上各状态的数量 `counts`：`firing`（默认）、`unacknowledged`（正在触发、没人认领、也没被静默）、`silenced`、`resolved` 或 `all`。可用 `severity`、`service`（监控的 id）、`q`（标题或服务里的文字）、`since` 和 `limit`（最多 500）缩小范围。取 `resolved` 时，`history` 分页列出保留的每次已恢复故障及其结果；下一页传它的 `before` |
 | `GET /api/v1/alerts/{id}` | `status:read` | 判断一个告警组需要的一切，一次给全：`alert`（标签、处理手册、认领、静默、升级、备注、唤醒过的 Agent、`episode`，以及 `page`，即它在控制台里那一页的签名链接）、`evidence`、`timeline`、覆盖它的 `silences`，以及它已恢复各次故障的 `outcomes`（[让 Agent 值班](../guide/on-call.md#the-evidence)）。时间窗口从告警组开始前 30 分钟算起；`before` 可以往前放宽，最多 `24h` |
 | `POST /api/v1/alerts/{id}/ack` | `alerts:write` | 认领一个正在触发的告警组，可以带 `note`：人的认领让升级到手机暂停 `ack_ttl` 这么久（默认 4 小时）。`takeover` 从当前负责人手中接手，只有人可以（否则 `403 alert.takeover_denied`），新认领的 `ack.from` 写明上一位负责人；`expected_ack` 填读到的 `ack_version`，此后认领有变就拒绝（`409 alert.ack_changed`） |
-| `POST /api/v1/alerts/{id}/silence` | `alerts:write` | 静默一个正在触发的告警组：`duration`（最长 24 小时）和必填的 `comment`。同时认领它。Agent 或令牌的静默会被记录，但仍会通知人 |
+| `POST /api/v1/alerts/{id}/silence` | `alerts:write` | 静默一个正在触发的告警组：`duration`（最长 24 小时）和必填的 `comment`。同时认领它。Agent 或令牌的静默会被记录，但仍会通知人。告警组已经静默时，新的静默取代为它设置的那条；Agent 或令牌的静默只记录在由人设置的静默旁边，后者保持有效 |
 | `GET /api/v1/silences` | `status:read` | 生效中和待生效的静默，最先结束的在前 |
 | `DELETE /api/v1/silences/{id}` | `alerts:write` | 立即结束一个静默；它覆盖的告警重新开始通知 |
 | `GET /api/v1/audit` | `status:read` | 写操作，新的在前，带操作者、途径和匹配总数：`actor`、`action`、`target`（被操作的对象）、`from` 和 `to`（RFC 3339）、`limit`（默认 100，最多 1000）和 `offset` |
