@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-2a7d783e
+sourceHash: sha256-857dae92
 ---
 
 # 让 Agent 值班
@@ -121,7 +121,11 @@ docker compose exec -T caddy wget -q -O - "http://$beacon_gateway:17007/healthz"
 
 等待取消期间，先前发出的 Pushover 紧急通知仍可能重复响铃。`get_alert`（`GET /api/v1/alerts/{id}`）里告警的 `pushover_cancellation` 说明取消是等待中（`pending`）、Pushover 已确认（`confirmed`）、已过重试期限（`expired`），还是未确认（`unconfirmed`）。Beacon 按原紧急通知的[回执](https://pushover.net/api/receipts)请求取消。后续故障发出的通知有自己的回执。旧回执对应的渠道无法核实时，显示为未确认。
 
-值班人可以打开告警页，点击**认领**，再用**添加备注**简短交代下一步。没有人认领时，控制台才提供**认领**；飞书卡片上的**认领**和**认领并备注**一直保留到有人认领。从上一班接手的人，在备注里写明。时间线最多保留最近 20 次历史认领及其备注，审计日志记录每次认领。通过复测结果和告警状态确认恢复。
+值班人可以打开告警页，点击**认领**，再用**添加备注**简短交代下一步。没有人认领时，控制台才提供**认领**；飞书卡片上的**认领**和**认领并备注**一直保留到有人认领。
+
+告警已由 Agent、令牌、手机或另一个人认领时，控制台改为向人提供**接管**。它会说明当前负责人，显示对方的备注，并请你填写**交接备注**。只有人才能接手：Agent 或令牌的认领只会记在人的认领旁边，不会取代它。人在卡片上认领，同样会取代 Agent 的认领。每次接手都会在时间线里写明上一位负责人（`from`），在审计日志里记为 `takeover`，并发到告警群。打开对话框之后，可能有别人先认领了。这时控制台会拒绝这次接手（`409 alert.ack_changed`），请重新查看告警。通过 REST 接手，向 `POST /api/v1/alerts/{id}/ack` 发送 `{"takeover": true, "expected_ack": "<ack_version>", "note": "…"}`。Agent 或令牌会得到 `403 alert.takeover_denied`。
+
+时间线最多保留最近 20 次历史认领及其备注，审计日志记录每次认领。通过复测结果和告警状态确认恢复。
 
 正式启用通知渠道前，用演练[验证手机实际送达和两位值班人的交接](drills.md#verify-phone-delivery-and-handover)。
 

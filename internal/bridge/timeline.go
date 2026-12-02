@@ -31,6 +31,7 @@ type Event struct {
 	Via     string                   `json:"via,omitempty"`  // how: feishu, pushover, api, mcp, ssh; the channel people were told on
 	Text    string                   `json:"text,omitempty"` // a note, a comment, a change's summary, a command, why a call failed, a heartbeat's description
 	Type    string                   `json:"type,omitempty"` // a change's kind, a session's kind, a hook's kind
+	From    string                   `json:"from,omitempty"` // an acknowledgement that took the alert over: whose it replaced
 	Machine string                   `json:"machine,omitempty"`
 	Service string                   `json:"service,omitempty"`
 	ID      string                   `json:"id,omitempty"` // the session (of a command too), change, silence or hook delivery; the heartbeat's name
@@ -81,10 +82,10 @@ func (b *Bridge) timeline(ctx context.Context, g *store.Group, w Window, access 
 		}
 	}
 	for _, a := range g.PriorAcks {
-		add(Event{At: a.At, Kind: "acknowledged", By: a.By, Via: a.Via, Type: a.Kind, Text: clean(a.Note, maxLong, true)})
+		add(Event{At: a.At, Kind: "acknowledged", By: a.By, Via: a.Via, Type: a.Kind, From: a.From, Text: clean(a.Note, maxLong, true)})
 	}
 	if g.Ack != nil {
-		add(Event{At: g.Ack.At, Kind: "acknowledged", By: g.Ack.By, Via: g.Ack.Via, Type: g.Ack.Kind, Text: clean(g.Ack.Note, maxLong, true)})
+		add(Event{At: g.Ack.At, Kind: "acknowledged", By: g.Ack.By, Via: g.Ack.Via, Type: g.Ack.Kind, From: g.Ack.From, Text: clean(g.Ack.Note, maxLong, true)})
 	}
 	for _, n := range g.Notes {
 		add(Event{At: n.At, Kind: "note", By: n.By, Via: n.Via, Text: clean(n.Text, maxLong, true)})

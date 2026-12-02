@@ -79,7 +79,7 @@ components:
           enum: [auth.required, auth.invalid, auth.scope, auth.too_many_failures, auth.bad_credentials, auth.bad_code, auth.bad_password,
             auth.challenge_expired, auth.disabled, auth.failed, auth.recent_sign_in, auth.device_scope, device.code_invalid, device.not_found,
             two_factor.unavailable, two_factor.not_pending, two_factor.off, two_factor.required, two_factor.failed, password.weak,
-            sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
+            sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
             ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, machine.not_found, machine.forbidden, machine.unreachable, machine.exists, machine.alias,
             machine.changed, machine.version_not_found,
             file.not_found, file.not_regular, file.binary, file.too_large, file.changed, edit.no_match, edit.ambiguous,
@@ -411,6 +411,7 @@ components:
         note: {type: string}
         at: {type: string, format: date-time}
         kind: {type: string, enum: [person, agent, unattributed], description: Agent acknowledgements leave human escalation in effect. Absent for older acknowledgements.}
+        from: {type: string, description: "A person's acknowledgement that took the alert over: who held it before"}
     SilenceRef:
       type: object
       properties:
@@ -433,6 +434,7 @@ components:
         resolved_at: {type: string, format: date-time}
         channel: {type: string, enum: [app, webhook, notification_webhook, slack, none]}
         ack: {$ref: "#/components/schemas/Ack"}
+        ack_version: {type: string, description: "The acknowledgement as read: send it as expected_ack to acknowledge or take over only if it has not changed"}
         silence: {$ref: "#/components/schemas/SilenceRef"}
         buzzed_at: {type: string, format: date-time}
         pushover_at: {type: string, format: date-time}
@@ -698,6 +700,7 @@ components:
               via: {type: string}
               text: {type: string}
               type: {type: string, description: "A change's kind, a session's kind, a hook's kind, or an acknowledgement's actor kind"}
+              from: {type: string, description: "On an acknowledgement that took the alert over, whose acknowledgement it replaced"}
               machine: {type: string}
               service: {type: string}
               id: {type: string}
@@ -3095,7 +3098,13 @@ paths:
     post:
       tags: [Incidents]
       summary: Acknowledge a firing alert group
-      description: "Scope: alerts:write. An acknowledgement made with an agent's credential or a standalone token is recorded and leaves human escalation in effect. Only a person's acknowledgement (in the console with an account, on a card, or on the host's command line) pauses escalation, for the configured acknowledgement timeout."
+      description: >-
+        Scope: alerts:write. An acknowledgement made with an agent's credential or a standalone token is recorded and leaves
+        human escalation in effect. Only a person's acknowledgement (in the console with an account, on a card, or on the host's
+        command line) pauses escalation, for the configured acknowledgement timeout. A person's acknowledgement replaces whoever
+        held the alert and names them in ack.from; that takeover is audited (takeover) and echoed to the alert chat. With takeover,
+        a caller that is not a person is refused (alert.takeover_denied). With expected_ack, an acknowledgement that changed since
+        it was read is refused (alert.ack_changed).
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -3106,7 +3115,9 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                note: {type: string, description: What is being done about it}
+                note: {type: string, description: What is being done about it; on a takeover, the handover}
+                takeover: {type: boolean, description: "Take the alert over from whoever acknowledged it. Only a person may"}
+                expected_ack: {type: string, description: "The alert's ack_version as read: refuse if the acknowledgement changed since"}
       responses:
         "200":
           description: The acknowledged group

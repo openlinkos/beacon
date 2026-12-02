@@ -23,6 +23,18 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	// Push monitors.
 	"%s issued a push token for monitor %s via %s": "%[1]s 经 %[3]s 为监控项 %[2]s 签发了推送令牌",
 
+	// Taking an alert over.
+	"%s took over \"%s\" from %s via %s": "%[1]s 经%[4]s从 %[3]s 手中接手了「%[2]s」",
+	"Agent acknowledgement from {who}":   "{who} 记录的 Agent 响应",
+	"took over from {who}":               "从 {who} 手中接手",
+	"Take over from {who}?":              "从 {who} 手中接手？",
+	"You took over this alert":           "你已接手这条告警",
+	"Handover note":                      "交接备注",
+	"Someone acknowledged it meanwhile. Close this and read the alert again.":                                                                     "期间已有人认领。请关闭此窗口并重新查看告警。",
+	"What you will do next. People see it on the alert, the card and in the chat.":                                                                "写下你接下来要做什么。大家会在告警页、卡片和告警群里看到。",
+	"{who} acknowledged this alert {when}. You become its owner, and the timeline and the alert chat record the handover.":                        "{who} {when}认领了这条告警。接手后由你负责，时间线和告警群会记录这次交接。",
+	"{who} recorded an Agent acknowledgement {when}. You become the alert's owner: escalation to people pauses while your acknowledgement holds.": "{who} {when}记录了 Agent 响应。接手后由你负责：你的认领有效期内，暂停向值班人员升级。",
+
 	// The home page.
 	"Signed webhook wakes your AI agent; get_alert returns probe reasons, changes and machines in one call.": "签名 Webhook 唤醒你的 AI Agent；一次 get_alert 调用就能拿到检测失败原因、变更记录和关联机器。",
 

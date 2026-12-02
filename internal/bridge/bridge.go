@@ -593,7 +593,7 @@ func (b *Bridge) HandleAction(ctx context.Context, a feishu.Action) feishu.Respo
 	if !g.Firing() {
 		return feishu.Response{Toast: b.t("This alert has already resolved"), ToastKind: "info", Card: b.card(ctx, &g)}
 	}
-	var toast string
+	var toast, takenFrom string
 	who := Actor{Name: person.Name, Via: "feishu"}
 	switch act {
 	case "ack", "note":
@@ -602,7 +602,7 @@ func (b *Bridge) HandleAction(ctx context.Context, a feishu.Action) feishu.Respo
 			note, _ = a.Form["note"].(string)
 			note = strings.TrimSpace(note)
 		}
-		b.ack(&g, who, note)
+		takenFrom = b.ack(&g, who, note)
 		toast = b.t("Acknowledged")
 	case "silence":
 		d, err := time.ParseDuration(fmt.Sprint(a.Value["d"]))
@@ -631,26 +631,35 @@ func (b *Bridge) HandleAction(ctx context.Context, a feishu.Action) feishu.Respo
 	} else {
 		b.submitNewPushoverCancellation(ctx, &g)
 	}
-	_ = b.d.Store.Audit(store.AuditEntry{Actor: person.Name, Via: "feishu", Action: act, Target: g.ID, Detail: b.title(&g)})
+	audit := store.AuditEntry{Actor: person.Name, Via: "feishu", Action: act, Target: g.ID, Detail: b.title(&g)}
+	if takenFrom != "" {
+		audit.Action, audit.Detail = "takeover", "from "+takenFrom+": "+b.title(&g)
+	}
+	_ = b.d.Store.Audit(audit)
 	return feishu.Response{Toast: toast, ToastKind: "success", Card: card}
 }
 
 // ack records who's acknowledgement on the group. Only a person's pauses notifications to people and
 // cancels a pending Pushover emergency (store.PausesPeople); an agent's or a token's is recorded beside a
-// person's without replacing it.
-func (b *Bridge) ack(g *store.Group, who Actor, note string) {
+// person's without replacing it. A person's that replaces someone else's takes the alert over: it names
+// the holder it replaced (From), which ack returns.
+func (b *Bridge) ack(g *store.Group, who Actor, note string) (from string) {
 	a := store.Ack{By: who.Name, Via: who.Via, Note: note, At: b.now(), Kind: actorKind(who)}
 	if !a.StopsEscalation() && g.Ack.StopsEscalation() {
 		rememberAck(g, a)
-		return
+		return ""
 	}
 	if g.Ack != nil {
+		if a.StopsEscalation() && g.Ack.By != a.By {
+			a.From = g.Ack.By
+		}
 		rememberAck(g, *g.Ack)
 	}
 	g.Ack = &a
 	if a.StopsEscalation() {
 		b.queuePushoverCancellation(g)
 	}
+	return a.From
 }
 
 func rememberAck(g *store.Group, a store.Ack) {
@@ -989,6 +998,7 @@ var (
 	ErrNotFiring      = errors.New("the alert group is not firing")
 	ErrBadInput       = errors.New("bad input")
 	ErrAckChanged     = errors.New("the alert acknowledgement changed")
+	ErrTakeOverDenied = errors.New("only a person can take over an alert")
 	ErrEpisodeChanged = errors.New("the alert incident changed")
 )
 
@@ -1021,7 +1031,7 @@ type GroupView struct {
 	ResolvedAt  *time.Time        `json:"resolved_at,omitempty"`
 	Channel     string            `json:"channel"`
 	Ack         *store.Ack        `json:"ack,omitempty"`
-	AckVersion  string            `json:"-"`                 // the console form's view of the current acknowledgement
+	AckVersion  string            `json:"ack_version"`       // the acknowledgement as read, for AckOptions.Expected
 	Episode     string            `json:"episode,omitempty"` // the current incident within the group
 	Silence     *store.Silence    `json:"silence,omitempty"`
 	Buzzed      *time.Time        `json:"buzzed_at,omitempty"`
@@ -1221,25 +1231,44 @@ func (b *Bridge) viaName(via string) string {
 	return "API"
 }
 
-// Ack acknowledges a firing group for an API or MCP caller.
-func (b *Bridge) Ack(ctx context.Context, id string, who Actor, note string) (GroupView, error) {
-	return b.acknowledge(ctx, id, who, note, nil)
+// AckOptions are what an acknowledgement may also ask. TakeOver says the caller means to take the alert
+// over from whoever holds it now, which only a person may (ErrTakeOverDenied): an agent's or a token's
+// acknowledgement is only ever recorded beside a person's. Expected is the ack_version the caller read;
+// when the acknowledgement has changed since (someone else acknowledged, or the alert fired anew), it is
+// refused with ErrAckChanged, so that nobody takes over from someone they did not see.
+type AckOptions struct {
+	TakeOver bool
+	Expected string
 }
 
-func (b *Bridge) acknowledge(ctx context.Context, id string, who Actor, note string, expected *string) (GroupView, error) {
+// Ack acknowledges a firing group for an API or MCP caller.
+func (b *Bridge) Ack(ctx context.Context, id string, who Actor, note string) (GroupView, error) {
+	return b.acknowledge(ctx, id, who, note, AckOptions{})
+}
+
+// AckWith acknowledges a firing group with options: taking it over, and only as it was read.
+func (b *Bridge) AckWith(ctx context.Context, id string, who Actor, note string, o AckOptions) (GroupView, error) {
+	return b.acknowledge(ctx, id, who, note, o)
+}
+
+func (b *Bridge) acknowledge(ctx context.Context, id string, who Actor, note string, o AckOptions) (GroupView, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	g, ok := b.d.Store.Group(id)
 	if !ok {
 		return GroupView{}, ErrNotFound
 	}
+	if o.TakeOver && !pausesPeople(who) {
+		return b.view(&g), ErrTakeOverDenied
+	}
 	if !g.Firing() {
 		return b.view(&g), ErrNotFiring
 	}
-	if expected != nil && *expected != ackVersion(&g) {
+	if o.Expected != "" && o.Expected != ackVersion(&g) {
 		return b.view(&g), ErrAckChanged
 	}
-	b.ack(&g, who, strings.TrimSpace(note))
+	note = strings.TrimSpace(note)
+	from := b.ack(&g, who, note)
 	recordParticipation(&g, who, "ack", b.now())
 	if b.patchAllowed(&g, false) {
 		b.patch(ctx, &g)
@@ -1247,12 +1276,17 @@ func (b *Bridge) acknowledge(ctx context.Context, id string, who Actor, note str
 	if err := b.d.Store.PutGroup(g); err != nil {
 		return GroupView{}, err
 	}
-	_ = b.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "ack", Target: g.ID, Detail: note})
-	b.submitNewPushoverCancellation(ctx, &g)
+	audit := store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "ack", Target: g.ID, Detail: note}
 	text := b.t("%s acknowledged \"%s\" via %s", who.Name, b.title(&g), b.viaName(who.Via))
-	if !pausesPeople(who) { // recorded as an agent's is: people are still notified
+	switch {
+	case from != "":
+		audit.Action, audit.Detail = "takeover", strings.TrimSuffix("from "+from+": "+note, ": ")
+		text = b.t("%s took over \"%s\" from %s via %s", who.Name, b.title(&g), from, b.viaName(who.Via))
+	case !pausesPeople(who): // recorded as an agent's is: people are still notified
 		text = b.t("%s recorded an Agent acknowledgement for \"%s\" via %s", who.Name, b.title(&g), b.viaName(who.Via))
 	}
+	_ = b.d.Store.Audit(audit)
+	b.submitNewPushoverCancellation(ctx, &g)
 	b.echo(ctx, text+noteSuffix(b, note))
 	return b.view(&g), nil
 }

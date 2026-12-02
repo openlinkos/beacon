@@ -133,6 +133,8 @@
 .mon-notes p { margin: 0 0 2px; font-size: 13.5px; }
 .mon-note-form { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .mon-note-form .form-field { width: 100%; }
+.mon-handover-note { margin: 0; padding: 8px 12px; border-left: 3px solid var(--border-strong); background: var(--surface-subtle); border-radius: 4px; }
+.mon-handover-note p { margin: 0 0 4px; font-size: 13.5px; }
 .mon-timeline { list-style: none; margin: 0; padding: 0 0 0 12px; border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
 .mon-timeline li { position: relative; display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; font-size: 13px; }
 .mon-timeline li::before { content: ''; position: absolute; left: -18px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted-2); }
