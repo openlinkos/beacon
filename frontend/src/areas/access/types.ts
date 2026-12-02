@@ -28,6 +28,7 @@ export type Machine = {
   connected?: boolean
   connected_since?: string
   last_session?: LastSession
+  favourite?: boolean // the person starred it
 }
 
 export type MachineList = { machines: Machine[]; ssh_config?: string; known_hosts?: string }

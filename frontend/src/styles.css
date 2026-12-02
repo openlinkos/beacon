@@ -3438,6 +3438,47 @@ dialog.drawer[open] {
   color: var(--muted);
 }
 
+.tree-action,
+.star-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tree-action {
+  opacity: 0;
+}
+
+.tree-row:hover .tree-action,
+.tree-row:focus-within .tree-action,
+.tree-action.on {
+  opacity: 1;
+}
+
+.tree-action:hover,
+.star-button:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.tree-action.on,
+.star-button.on {
+  color: var(--warning);
+}
+
+.tree-action.on svg,
+.star-button.on svg {
+  fill: currentColor;
+}
+
 .tree-none {
   padding: 10px 8px;
   font-size: 12.5px;

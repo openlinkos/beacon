@@ -15,6 +15,29 @@ import type { MachineAccount, MachineDetail, MachineGroup, MachineList, Machine,
 
 const ALL = '*'
 const NONE = '-'
+export const FAV = '+favourites'
+
+// setFavourite stars a machine for the person, or takes the star away, and says so.
+export async function setFavourite(t: (s: string, v?: Record<string, string | number>) => string, m: Machine, on: boolean): Promise<void> {
+  try {
+    if (on) await api.put('/machines/' + enc(m.name) + '/favourite')
+    else await api.del('/machines/' + enc(m.name) + '/favourite')
+  } catch (err) {
+    toast(errorText(err), 'danger')
+  }
+}
+
+// Star is the button that stars a machine, or takes its star away.
+function Star({ m, onChange }: { m: Machine; onChange: () => void }) {
+  const { t } = useI18n()
+  const label = m.favourite ? t('Remove from favourites') : t('Add to favourites')
+  return (
+    <button type="button" className={'star-button' + (m.favourite ? ' on' : '')} aria-pressed={!!m.favourite} aria-label={label} title={label}
+      onClick={async e => { e.stopPropagation(); await setFavourite(t, m, !m.favourite); onChange() }}>
+      <Icon name="star" size="xs" />
+    </button>
+  )
+}
 
 // groupTree builds the tree of groups, each with the machines in it and under it.
 export function groupTree(groups: MachineGroup[], machines: Machine[], allLabel: string, noneLabel: string): TreeNode[] {
@@ -76,11 +99,16 @@ export function MachinesPage({ selected }: { selected?: string }) {
   const machines = list.data?.machines ?? []
   const allGroups = groups.data?.groups ?? []
   const paths = useMemo(() => new Map(allGroups.map(g => [g.id, g.path])), [allGroups])
-  const nodes = useMemo(() => groupTree(allGroups, machines, t('All machines'), t('Not in a group')), [allGroups, machines, t])
+  const person = me.kind === 'person'
+  const nodes = useMemo(() => [
+    ...(person ? [{ id: FAV, label: t('Favourites'), icon: 'star', count: machines.filter(m => m.favourite).length }] : []),
+    ...groupTree(allGroups, machines, t('All machines'), t('Not in a group')),
+  ], [allGroups, machines, t, person])
   const rows = useMemo(() => {
-    const ids = group !== ALL && group !== NONE ? descendants(allGroups, group) : null
+    const ids = group !== ALL && group !== NONE && group !== FAV ? descendants(allGroups, group) : null
     const [lk, lv] = label.split('=')
     return machines.filter(m => {
+      if (group === FAV && !m.favourite) return false
       if (group === NONE && m.groups.length) return false
       if (ids && !m.groups.some(g => ids.has(g))) return false
       if (state === 'connected' && !(m.connector && m.connected)) return false
@@ -98,6 +126,7 @@ export function MachinesPage({ selected }: { selected?: string }) {
       key: 'name', header: t('Name'), primary: true, width: '22%',
       render: m => (
         <span className="machine-name">
+          {person && <Star m={m} onChange={() => void list.reload()} />}
           <strong>{m.name}</strong>
           {m.critical && <span className="pill-status warning">{t('Core')}</span>}
           {m.note && <small>{m.note}</small>}
@@ -221,6 +250,7 @@ export function MachinesPage({ selected }: { selected?: string }) {
           <label className="tree-select">
             <span className="sr-only">{t('Machine groups')}</span>
             <select value={group} onChange={e => setQuery({ group: e.target.value === ALL ? null : e.target.value })}>
+              {person && <option value={FAV}>{t('Favourites')}</option>}
               <option value={ALL}>{t('All machines')}</option>
               {allGroups.map(g => <option key={g.id} value={g.id}>{g.path}</option>)}
             </select>
