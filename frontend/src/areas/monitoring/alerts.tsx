@@ -40,12 +40,22 @@ export type Alert = {
   agents?: AgentCall[]
 }
 
+type Verification = { id: string; at: string; by: string; via: string; passed: number; failed: number; missing: number }
+
 type Outcome = {
   id: string; group: string; title: string; severity: string; services: string[]; started_at: string; resolved_at: string
+  audit_until?: string
   human_acknowledgement?: { by: string; via: string; at: string }
-  verification?: { result?: string; at?: string }
-  agent_deliveries?: { hook: string; status: string }[]
+  verification?: Verification
+  passing_check?: Verification
+  related_sessions?: string[]
+  agent_deliveries?: {
+    hook: string; event: string; status: string; queued_at?: string; done_at?: string
+    run?: { status: string; exit_code?: number; at: string; by: string; via: string }
+  }[]
 }
+
+type AuditEntry = { time: string; actor: string; via: string; action: string; target?: string; detail?: string }
 
 type AlertList = { alerts: Alert[]; counts: Record<string, number>; history?: { outcomes: Outcome[]; before?: string } }
 
@@ -108,7 +118,45 @@ const timelineKinds: Record<string, string> = {
   started: msg('Started'), resolved: msg('Resolved'), acknowledged: msg('Acknowledged'), note: msg('Note'),
   silenced: msg('Silenced'), silence_ended: msg('Silence ended'), probe_now: msg('Checked again'),
   session: msg('Session'), command: msg('Command'), change: msg('Deployed change'), heartbeat: msg('Heartbeat'),
-  agent: msg('Agent woken'), agent_run: msg('Agent run'),
+  agent: msg('Agent woken'), agent_run: msg('Agent run'), notified: msg('People notified'),
+}
+
+// episodeOf is the episode an outcome's ID names: its last part (group-episode).
+function episodeOf(o: Outcome): string {
+  return o.id.slice(o.id.lastIndexOf('-') + 1)
+}
+
+// episodeEnd is where what belongs to an earlier episode ends in the audit log: when Beacon archived it
+// or the alert fired again (audit_until), or else when the next episode began; undefined while none has.
+function episodeEnd(a: Alert, o: Outcome, outcomes: Outcome[]): string | undefined {
+  if (o.audit_until) return o.audit_until
+  const later = [...outcomes.map(x => x.started_at), a.starts_at].filter(at => Date.parse(at) > Date.parse(o.started_at))
+  return later.sort((x, y) => Date.parse(x) - Date.parse(y))[0]
+}
+
+// episodeTimeline puts together what Beacon kept of an earlier episode: its outcome (start, the agents
+// woken and what they reported, recovery) and the audit log's entries for the alert over its time
+// (acknowledgements, notes, silences, checks and notifications).
+function episodeTimeline(o: Outcome, entries: AuditEntry[]): TimelineEvent[] {
+  const events: TimelineEvent[] = [{ at: o.started_at, kind: 'started' }]
+  const deliveries = o.agent_deliveries ?? []
+  for (const e of entries) {
+    const base = { at: e.time, by: e.actor, via: e.via }
+    switch (e.action) {
+      case 'ack': events.push({ ...base, kind: 'acknowledged', text: e.via === 'pushover' ? undefined : e.detail }); break // a phone's names only the alert
+      case 'add_note': events.push({ ...base, kind: 'note', text: e.detail }); break
+      case 'silence': events.push({ ...base, kind: 'silenced', text: e.detail }); break
+      case 'probe_now': events.push({ ...base, kind: 'probe_now' }); break
+      case 'notify_people': if (e.detail === 'ok') events.push({ at: e.time, kind: 'notified', via: e.via }); break
+      case 'wake_agent': if (deliveries.length === 0) events.push({ at: e.time, kind: 'agent', text: e.detail }); break // older outcomes keep no deliveries
+    }
+  }
+  for (const d of deliveries) {
+    events.push({ at: d.done_at || d.queued_at || o.started_at, kind: 'agent', by: d.hook, result: d.status })
+    if (d.run) events.push({ at: d.run.at, kind: 'agent_run', by: d.hook, via: d.run.via, result: d.run.status, exit: d.run.exit_code })
+  }
+  events.push({ at: o.resolved_at, kind: 'resolved' })
+  return events.sort((x, y) => Date.parse(x.at) - Date.parse(y.at))
 }
 
 const views = ['firing', 'unacknowledged', 'silenced', 'resolved', 'silences'] as const
@@ -309,6 +357,12 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
   }
   if (!d.data) return <SkeletonRows rows={10} />
   const { alert: a, evidence, timeline } = d.data
+  // A link to an episode (from a card, a notification or the history) shows the alert itself when it
+  // names the current episode, and what was kept of an earlier one when Beacon still keeps it.
+  const shown = episode && episode !== a.episode ? d.data.outcomes.find(o => episodeOf(o) === episode) : undefined
+  if (shown) return <EarlierIncident alert={a} outcome={shown} outcomes={d.data.outcomes} />
+  const gone = !!episode && episode !== a.episode
+  const earlier = d.data.outcomes.filter(o => episodeOf(o) !== a.episode)
   const firing = a.status === 'firing'
   const path = '/alerts/' + encodeURIComponent(a.id)
   // A person takes over an alert someone else holds: an agent, a token, a phone or another person.
@@ -401,6 +455,13 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
         </div>
       </header>
 
+      {gone && (
+        <div className="mon-banner" data-tone="warning" role="note">
+          <Icon name="history" size="sm" />
+          <div className="mon-banner-body"><p>{t('The incident this link names is no longer kept. This is the alert as it is now.')}</p></div>
+        </div>
+      )}
+
       {(a.runbook || a.dashboard) && (
         <p className="mon-links">
           {a.runbook && <a href={a.runbook} target="_blank" rel="noopener noreferrer"><Icon name="book-open" size="xs" /> {t('Runbook')}</a>}
@@ -447,9 +508,7 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
       <div className="mon-two">
         <section className="mon-card">
           <h2 className="mon-section-title">{t('Notes')}</h2>
-          {a.notes?.length
-            ? <ul className="mon-notes">{a.notes.map((n, i) => <li key={i}><p className="pre-wrap">{n.text}</p><small className="muted-text">{n.by} · {format.dateTime(n.at)}</small></li>)}</ul>
-            : <p className="muted-text">{t('No notes yet.')}</p>}
+          {a.notes?.length ? <NoteList notes={a.notes} /> : <p className="muted-text">{t('No notes yet.')}</p>}
           {canWrite && (
             <form className="mon-note-form" onSubmit={addNote}>
               <Field label={t('Add a note')} htmlFor="alert-note" help={t('What you found or did. Begin with public: to show it on the status pages.')}>
@@ -501,21 +560,7 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
 
       <section className="mon-card">
         <h2 className="mon-section-title">{t('Timeline')}</h2>
-        <ol className="mon-timeline">
-          {timeline.events.map((e, i) => (
-            <li key={i} data-kind={e.kind}>
-              <time dateTime={e.at}>{format.dateTime(e.at)}</time>
-              <span>
-                <strong>{timelineKinds[e.kind] ? t(timelineKinds[e.kind]) : e.kind}</strong>
-                {e.by && <span className="muted-text"> · {e.by}</span>}
-                {e.via && <span className="muted-text"> ({e.via})</span>}
-                {e.from && <span className="muted-text"> · {t('took over from {who}', { who: e.from })}</span>}
-                {e.text && <span className="mon-timeline-text"> {e.text}</span>}
-                {e.machine && <span className="muted-text"> · {e.machine}</span>}
-              </span>
-            </li>
-          ))}
-        </ol>
+        <TimelineList events={timeline.events} />
       </section>
 
       {d.data.silences.length > 0 && (
@@ -534,27 +579,7 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
         </section>
       )}
 
-      {(d.data.outcomes.length > 0 || episode) && (
-        <section className="mon-card" id="earlier-incidents">
-          <h2 className="mon-section-title">{t('Earlier incidents')}</h2>
-          {episode && !d.data.outcomes.some(o => o.id.endsWith('-' + episode)) && (
-            <p className="muted-text">{t('The incident this link names is no longer kept; these are the ones that are.')}</p>
-          )}
-          <ul className="mon-plain mon-outcomes">
-            {d.data.outcomes.map(o => (
-              <li key={o.id} data-current={episode && o.id.endsWith('-' + episode) ? 'true' : undefined}
-                ref={el => { if (el && episode && o.id.endsWith('-' + episode)) el.scrollIntoView({ block: 'center' }) }}>
-                <span>{format.dateTime(o.started_at)} – {format.dateTime(o.resolved_at)}</span>
-                <small className="muted-text">
-                  {format.duration(new Date(o.resolved_at).getTime() - new Date(o.started_at).getTime())}
-                  {o.human_acknowledgement ? ' · ' + t('Acknowledged by {who}', { who: o.human_acknowledgement.by }) : ''}
-                  {(o.agent_deliveries ?? []).length > 0 ? ' · ' + t('Agents woken: {hooks}', { hooks: (o.agent_deliveries ?? []).map(x => x.hook).join(', ') }) : ''}
-                </small>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {earlier.length > 0 && <EarlierIncidents id={a.id} outcomes={earlier} />}
 
       {silencing && <SilenceModal id={a.id} onClose={() => setSilencing(false)} onDone={() => { setSilencing(false); void d.reload() }} />}
       {takingOver && a.ack && (
@@ -575,6 +600,150 @@ function MonitorResults({ id }: { id: string }) {
   if (m.error || (m.data && m.data.location_results.length === 0)) return <p className="muted-text">{t('No probe results for this alert.')}</p>
   if (!m.data) return <SkeletonRows rows={3} />
   return <LocationTable rows={m.data.location_results} locations={locations} />
+}
+
+function NoteList({ notes }: { notes: { by: string; text: string; at: string }[] }) {
+  const { format } = useI18n()
+  return <ul className="mon-notes">{notes.map((n, i) => <li key={i}><p className="pre-wrap">{n.text}</p><small className="muted-text">{n.by} · {format.dateTime(n.at)}</small></li>)}</ul>
+}
+
+function TimelineList({ events }: { events: TimelineEvent[] }) {
+  const { t, format } = useI18n()
+  return (
+    <ol className="mon-timeline">
+      {events.map((e, i) => (
+        <li key={i} data-kind={e.kind}>
+          <time dateTime={e.at}>{format.dateTime(e.at)}</time>
+          <span>
+            <strong>{timelineKinds[e.kind] ? t(timelineKinds[e.kind]) : e.kind}</strong>
+            {e.by && <span className="muted-text"> · {e.by}</span>}
+            {e.via && <span className="muted-text"> ({e.via})</span>}
+            {e.from && <span className="muted-text"> · {t('took over from {who}', { who: e.from })}</span>}
+            {e.text && <span className="mon-timeline-text"> {e.text}</span>}
+            {e.machine && <span className="muted-text"> · {e.machine}</span>}
+          </span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+// EarlierIncidents lists the alert's earlier episodes that Beacon keeps, each a link to what was kept
+// of it; current marks the one on show.
+function EarlierIncidents({ id, outcomes, current }: { id: string; outcomes: Outcome[]; current?: string }) {
+  const { t, format } = useI18n()
+  return (
+    <section className="mon-card" id="earlier-incidents">
+      <h2 className="mon-section-title">{t('Earlier incidents')}</h2>
+      <ul className="mon-plain mon-outcomes">
+        {outcomes.map(o => {
+          const to = href('/alerts/' + encodeURIComponent(id) + '/episodes/' + encodeURIComponent(episodeOf(o)))
+          return (
+            <li key={o.id} data-current={o.id === current ? 'true' : undefined}>
+              <a href={to} aria-current={o.id === current ? 'page' : undefined} onClick={e => { e.preventDefault(); navigate(to) }}>
+                {format.dateTime(o.started_at)} – {format.dateTime(o.resolved_at)}
+              </a>
+              <small className="muted-text">
+                {format.duration(new Date(o.resolved_at).getTime() - new Date(o.started_at).getTime())}
+                {o.human_acknowledgement ? ' · ' + t('Acknowledged by {who}', { who: o.human_acknowledgement.by }) : ''}
+                {(o.agent_deliveries ?? []).length > 0 ? ' · ' + t('Agents woken: {hooks}', { hooks: (o.agent_deliveries ?? []).map(x => x.hook).join(', ') }) : ''}
+              </small>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
+// EarlierIncident is an earlier episode of the alert, as a link from its card, a notification or the
+// history names it: what Beacon kept of it, its outcome and the notes and actions the audit log holds
+// over its time. Acting on the alert is for its current episode, on the alert's own page.
+function EarlierIncident({ alert: a, outcome: o, outcomes }: { alert: Alert; outcome: Outcome; outcomes: Outcome[] }) {
+  const { t, format } = useI18n()
+  const path = href('/alerts/' + encodeURIComponent(a.id))
+  const audit = useResource<{ entries: AuditEntry[] }>('/audit', { query: { target: a.id, from: o.started_at, to: episodeEnd(a, o, outcomes), limit: 1000 } })
+  const entries = audit.data?.entries ?? []
+  const notes = entries.filter(e => e.action === 'add_note').map(e => ({ by: e.actor, text: e.detail ?? '', at: e.time })).reverse()
+  const checks: [string, Verification | undefined][] = [[t('Latest check'), o.verification], [t('Last complete pass'), o.passing_check]]
+  const others = outcomes.filter(x => episodeOf(x) !== a.episode || x.id === o.id)
+  return (
+    <div className="page-stack mon-alert">
+      <header className="mon-head">
+        <button type="button" className="icon-button" onClick={() => navigate(href('/alerts'))} aria-label={t('Back to the alerts')}>
+          <Icon name="arrow-left" size="sm" />
+        </button>
+        <div className="mon-head-title">
+          <h1>{alertTitle(t, { title: o.title, labels: a.labels })}</h1>
+          <div className="mon-head-meta">
+            <span className="mon-pill" data-tone={severityTone(o.severity)}>{t(severityWords[o.severity] ?? o.severity)}</span>
+            <span className="mon-pill" data-tone="success"><Icon name="check-circle" size="xs" /><span>{t('Resolved')}</span></span>
+            {o.services.length > 0 && <span className="muted-text">{o.services.join(', ')}</span>}
+            <span className="muted-text">{t('Started {when}', { when: format.dateTime(o.started_at) })} · {t('resolved {when}', { when: format.dateTime(o.resolved_at) })}</span>
+          </div>
+        </div>
+      </header>
+
+      <div className="mon-banner" role="note">
+        <Icon name="history" size="sm" />
+        <div className="mon-banner-body">
+          <p><strong>{t('An earlier incident of this alert')}</strong></p>
+          <p>{t('It lasted {duration}. This is what Beacon kept of it; act on the alert from its current incident.', { duration: format.duration(Date.parse(o.resolved_at) - Date.parse(o.started_at)) })}</p>
+        </div>
+        <a className="button btn-sm" href={path} onClick={e => { e.preventDefault(); navigate(path) }}>
+          {a.status === 'firing' ? t('Go to the current incident') : t('Go to the latest incident')}
+        </a>
+      </div>
+
+      <section className="mon-card">
+        <h2 className="mon-section-title">{t('What was checked')}</h2>
+        {o.verification || o.passing_check
+          ? (
+            <ul className="mon-plain">
+              {checks.map(([label, v]) => v && (
+                <li key={label}>
+                  <strong>{label}</strong>
+                  <span>{t('{passed} passing, {failed} failing, {missing} without a result', { passed: v.passed, failed: v.failed, missing: v.missing })}</span>
+                  <small className="muted-text">{v.by} · {format.dateTime(v.at)}</small>
+                </li>
+              ))}
+            </ul>
+          )
+          : <p className="muted-text">{t('No check was recorded during this incident.')}</p>}
+      </section>
+
+      <div className="mon-two">
+        <section className="mon-card">
+          <h2 className="mon-section-title">{t('Notes')}</h2>
+          {audit.error
+            ? <p className="muted-text">{errorText(audit.error)}</p>
+            : audit.loading ? <SkeletonRows rows={2} /> : notes.length ? <NoteList notes={notes} /> : <p className="muted-text">{t('No notes were left on it.')}</p>}
+        </section>
+        <section className="mon-card">
+          <h2 className="mon-section-title">{t('Around it')}</h2>
+          {(o.related_sessions ?? []).length === 0
+            ? <p className="muted-text">{t('No related alerts, changes or sessions.')}</p>
+            : (
+              <ul className="mon-plain">
+                {(o.related_sessions ?? []).map(s => (
+                  <li key={s}>
+                    <Icon name="terminal" size="xs" />
+                    <a href={href('/sessions/' + encodeURIComponent(s))} onClick={e => { e.preventDefault(); navigate(href('/sessions/' + encodeURIComponent(s))) }}><Mono>{s}</Mono></a>
+                  </li>
+                ))}
+              </ul>
+            )}
+        </section>
+      </div>
+
+      <section className="mon-card">
+        <h2 className="mon-section-title">{t('Timeline')}</h2>
+        {audit.loading ? <SkeletonRows rows={3} /> : <TimelineList events={episodeTimeline(o, entries)} />}
+      </section>
+
+      <EarlierIncidents id={a.id} outcomes={others} current={o.id} />
+    </div>
+  )
 }
 
 // TakeOverModal confirms taking an alert over from whoever holds it, naming them and showing their note,
