@@ -406,7 +406,7 @@ export function SettingsPage() {
   const { t } = useI18n()
   return (
     <div className="page-stack">
-      <PageHeader title={t('Vault settings')} subtitle={t('For owners: whether Beacon checks passwords against known breaches, the hosts API credentials may be sent to, and how much attachments may hold.')} />
+      <PageHeader title={t('Vault settings')} subtitle={t('For owners: whether Beacon checks passwords against known breaches, the hosts API credentials may be sent to, and how much attachments and file Sends may hold.')} />
       <ToolsNav />
       <VaultSettings onChange={() => undefined} />
     </div>
