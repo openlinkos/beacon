@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.54`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 38 | 12 | 17 | 1 |
 | JumpServer | 25 | 8 | 18 | 5 |
-| Vaultwarden and Bitwarden | 26 | 12 | 15 | 1 |
+| Vaultwarden and Bitwarden | 27 | 11 | 15 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -259,7 +259,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 
 | What Bitwarden has | Beacon | Notes |
 | --- | --- | --- |
-| Folders | Partial | Each person's own; not nested ([What it holds](../guide/vault.md#items)) |
+| Folders | Yes | Each person's own, nested by name as in Bitwarden (`Work/Clients`) ([Trash, folders and favourites](../guide/vault.md#organise)) |
 | Favourites | Yes | Each person's own, shared items included ([What it holds](../guide/vault.md#items)) |
 | A trash, emptied after 30 days, with restore | Yes | [Trash, folders and favourites](../guide/vault.md#organise) |
 | Search | Yes | By name, username, address and the other summaries; not in notes ([In the console](../guide/vault.md#in-the-console)) |
@@ -371,7 +371,7 @@ Every row above marked Partial or No, in one place.
 
 **The vault, against Vaultwarden and Bitwarden:**
 
-- Partial: address matching (short suffix list, no equivalent domains); custom fields (no linked fields); folders (not nested); collection permissions (no "edit, except passwords"); roles (no admin or custom roles); policies (two-factor only); emergency takeover (items, not the account); import (six formats); exporting a whole organisation (a collection at a time); the browser extension (no stores, no Safari); locking (a recent sign-in, no lock); the command line (on the host only).
+- Partial: address matching (short suffix list, no equivalent domains); custom fields (no linked fields); collection permissions (no "edit, except passwords"); roles (no admin or custom roles); policies (two-factor only); emergency takeover (items, not the account); import (six formats); exporting a whole organisation (a collection at a time); the browser extension (no stores, no Safari); locking (a recent sign-in, no lock); the command line (on the host only).
 - No: passkeys; several organisations; forwarded email aliases; QR codes; file Sends; reports of missing two-step login and of breaches; email codes, security keys, YubiKey and Duo; remembering a device; offering to save or update a login; filling when a page loads; desktop and phone apps; the vault offline; email invitations and notices.
 
 ## How to check

@@ -406,8 +406,8 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `POST /api/v1/vault/items/{id}/attachments/{attachment}/download` | person with `view` | The file, as a reveal: a recent sign-in, and `password` for a reprompt item |
 | `DELETE /api/v1/vault/items/{id}/attachments/{attachment}` | person with `edit` | Delete a file |
 | `GET /api/v1/vault/folders` | person | Their folders, each with how many items it holds |
-| `POST /api/v1/vault/folders` | person | Add a folder (`name`) |
-| `PATCH /api/v1/vault/folders/{id}` | person | Rename it |
+| `POST /api/v1/vault/folders` | person | Add a folder (`name`); `Work/Clients` nests Clients inside Work |
+| `PATCH /api/v1/vault/folders/{id}` | person | Rename it, and the folders nested in it with it |
 | `DELETE /api/v1/vault/folders/{id}` | person | Delete it; its items stay, in no folder |
 | `GET /api/v1/vault/collections` | person | The collections they are in (an owner: all), with their permission and members |
 | `POST /api/v1/vault/collections` | owner | Add a collection (`name`, `description`, `members`) |

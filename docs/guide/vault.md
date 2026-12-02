@@ -124,6 +124,8 @@ Agents use the MCP tools [`list_secrets`, `use_secret` and `read_secret`](../ref
 
 Deleting an item moves it to the trash, where it can be restored for 30 days; then Beacon deletes it for good, with its grants and attachments. Someone with `manage` can delete a trashed item for good at once. `beacon vault purge` runs the same sweep on the host.
 
+Folders are each person's own and nest as Bitwarden's do: a folder named `Work/Clients` sits inside `Work` when you have a folder `Work`, and shows under its whole name when you do not. The filters show your folders as a tree, with how many items each holds. **Add a folder inside**, in a folder's menu, makes one inside it, and renaming a folder renames those inside it too: `Work` to `Job` makes `Work/Clients` `Job/Clients`. Deleting a folder leaves its items in no folder, and the folders inside it under their whole names. A name has at most 10 levels of up to 100 characters each.
+
 ## Clone an item {#clone}
 
 **Clone**, in an open item's **…** menu, makes a new item from it, as Bitwarden's does: in your own vault or a collection you may edit, under a name and in a folder you choose ("Name - Clone" and the item's folder unless you change them). The copy holds everything you may see of the item, its secrets only when you may see them (`view` or more); then cloning asks what showing them asks, a recent sign-in and, for a reprompt item, your password. Attachments stay with the original, and the password history starts afresh. Both items record the clone. An item in the trash or one you see through emergency access cannot be cloned, and agents and the browser extension cannot clone.
