@@ -46,7 +46,7 @@ func (s *Server) groupError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusServiceUnavailable, "audit.not_recorded", err.Error())
 	default:
 		s.Log.Error("group operation failed", "err", err)
-		writeError(w, http.StatusBadGateway, "upstream", err.Error())
+		writeError(w, http.StatusServiceUnavailable, "upstream", err.Error())
 	}
 }
 

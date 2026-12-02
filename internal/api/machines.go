@@ -36,7 +36,7 @@ func (s *Server) gateError(w http.ResponseWriter, err error) {
 		{sshgate.ErrMachineVersion, http.StatusNotFound, "machine.version_not_found"},
 		{sshgate.ErrMachineChanged, http.StatusConflict, "machine.changed"},
 		{sshgate.ErrForbidden, http.StatusForbidden, "machine.forbidden"},
-		{sshgate.ErrUnreachable, http.StatusBadGateway, "machine.unreachable"},
+		{sshgate.ErrUnreachable, http.StatusServiceUnavailable, "machine.unreachable"},
 		{sshgate.ErrExists, http.StatusConflict, "machine.exists"},
 		{sshgate.ErrAlias, http.StatusConflict, "machine.alias"},
 		{sshgate.ErrResumeByPerson, http.StatusForbidden, "ssh.resume_forbidden"},
@@ -61,7 +61,7 @@ func (s *Server) gateError(w http.ResponseWriter, err error) {
 		{sshgate.ErrTerminateForbidden, http.StatusForbidden, "session.terminate_forbidden"},
 		{sshgate.ErrTerminated, http.StatusConflict, "session.terminated"},
 		{sshgate.ErrNoJob, http.StatusNotFound, "job.not_found"},
-		{sshgate.ErrDisconnected, http.StatusBadGateway, "machine.disconnected"},
+		{sshgate.ErrDisconnected, http.StatusServiceUnavailable, "machine.disconnected"},
 		{store.ErrUnrecorded, http.StatusServiceUnavailable, "audit.not_recorded"},
 	} {
 		if errors.Is(err, e.err) {
@@ -70,7 +70,7 @@ func (s *Server) gateError(w http.ResponseWriter, err error) {
 		}
 	}
 	s.Log.Error("ssh channel operation failed", "err", err)
-	writeError(w, http.StatusBadGateway, "upstream", err.Error())
+	writeError(w, http.StatusServiceUnavailable, "upstream", err.Error())
 }
 
 // readBody is readJSON with a larger limit, for file contents.

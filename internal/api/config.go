@@ -79,7 +79,7 @@ func (s *Server) configError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
 	default:
 		s.Log.Error("configuration change failed", "err", err)
-		writeError(w, http.StatusBadGateway, "upstream", err.Error())
+		writeError(w, http.StatusServiceUnavailable, "upstream", err.Error())
 	}
 }
 

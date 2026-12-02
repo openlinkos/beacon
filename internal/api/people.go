@@ -62,7 +62,7 @@ func (s *Server) peopleError(w http.ResponseWriter, err error, notFound string) 
 		writeError(w, http.StatusServiceUnavailable, "audit.not_recorded", err.Error())
 	default:
 		s.Log.Error("people operation failed", "err", err)
-		writeError(w, http.StatusBadGateway, "upstream", err.Error())
+		writeError(w, http.StatusServiceUnavailable, "upstream", err.Error())
 	}
 }
 

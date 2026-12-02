@@ -122,6 +122,6 @@ func (s *Server) enrollNode(w http.ResponseWriter, r *http.Request, p store.Prin
 		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
 	default:
 		s.Log.Error("enroll node failed", "err", err)
-		writeError(w, http.StatusBadGateway, "upstream", err.Error())
+		writeError(w, http.StatusServiceUnavailable, "upstream", err.Error())
 	}
 }

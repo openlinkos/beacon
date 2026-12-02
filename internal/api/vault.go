@@ -120,7 +120,7 @@ func vaultError(w http.ResponseWriter, err error) {
 		vault.ErrRateLimited:       {http.StatusTooManyRequests, "vault.rate_limited"},
 		vault.ErrNotEmpty:          {http.StatusConflict, "vault.collection_not_empty"},
 		vault.ErrExposedOff:        {http.StatusConflict, "vault.exposed_check_off"},
-		vault.ErrUpstream:          {http.StatusBadGateway, "vault.upstream"},
+		vault.ErrUpstream:          {http.StatusServiceUnavailable, "vault.upstream"},
 		vault.ErrAnchorPending:     {http.StatusServiceUnavailable, "vault.anchor_pending"},
 		vault.ErrSendGone:          {http.StatusNotFound, "send.not_found"},
 		vault.ErrSendPassword:      {http.StatusUnauthorized, "send.password_required"},
