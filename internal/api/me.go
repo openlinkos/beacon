@@ -216,7 +216,7 @@ func (s *Server) setPreferences(w http.ResponseWriter, r *http.Request, p store.
 			return
 		case err != nil:
 			s.Log.Error("saving preferences failed", "err", err)
-			writeError(w, http.StatusBadGateway, "upstream", err.Error())
+			writeError(w, http.StatusServiceUnavailable, "upstream", err.Error())
 			return
 		}
 	}

@@ -449,7 +449,7 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `vault.rate_limited` | 429 | Too many reveals, uses or wrong passwords; wait a few minutes |
 | `vault.collection_not_empty` | 409 | Items are only in this collection; move or delete them first |
 | `vault.exposed_check_off` | 409 | An owner has not switched `credentials.exposed_password_check` on |
-| `vault.upstream` | 502 | The API credential's service could not be reached |
+| `vault.upstream` | 503 | The API credential's service could not be reached |
 | `vault.anchor_pending` | 503 | A change was written; its rollback anchor is awaiting verification |
 | `vault.unavailable` | 503 | The vault cannot be verified or is not available on this Beacon |
 | `vault.attachment_too_large` | 413 | The file is larger than `credentials.attachment_max_mib` allows |
@@ -553,7 +553,7 @@ Each sends with a token of its own:
 | `auth.cross_origin` | 403 | The console's session came from a page that is not Beacon's own; other clients send a bearer credential |
 | `auth.person_required` | 403 | Only a person has this: an agent or a token has no preferences |
 | `bad_input` | 400, 415 | The request is not what the route takes: not JSON, an unknown field, a value out of range. The message says which |
-| `upstream` | 502, 503 | Something Beacon relies on did not answer (VictoriaMetrics, the store), or this Beacon does not take the request |
+| `upstream` | 503 | Something Beacon relies on did not answer (VictoriaMetrics, the store), or this Beacon does not take the request |
 | `share.not_found` | 404 | No alert group or SSH session with this ID |
 | `share.unavailable` | 503 | Beacon cannot create or revoke a signed link right now |
 | `audit.unavailable` | 500 | The audit log cannot be read |
@@ -590,8 +590,8 @@ Each sends with a token of its own:
 | `job.not_found` | 404 | No job with this ID that the caller may see |
 | `records.unavailable` | 503 | The command records or file transfers cannot be read now |
 | `auth.forbidden` | 403 | The request is not same-origin, as a WebSocket must be |
-| `machine.unreachable` | 502 | Beacon could not connect to the machine |
-| `machine.disconnected` | 502 | The machine is behind NAT and its connector is not connected |
+| `machine.unreachable` | 503 | Beacon could not connect to the machine |
+| `machine.disconnected` | 503 | The machine is behind NAT and its connector is not connected |
 | `machine.exists` | 409 | A machine with this name exists; replace it explicitly |
 | `machine.alias` | 409 | Another machine has this address or host key: one machine has one record |
 | `machine.changed` | 409 | The machine settings changed after you opened them. Read the current version and retry |

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3499a275
+sourceHash: sha256-30378172
 ---
 
 # REST API
@@ -453,7 +453,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `vault.rate_limited` | 429 | 查看密钥、使用或输错密码的次数过多；请等几分钟 |
 | `vault.collection_not_empty` | 409 | 有条目只在这个集合里；请先移走或删除它们 |
 | `vault.exposed_check_off` | 409 | 所有者还没有开启 `credentials.exposed_password_check` |
-| `vault.upstream` | 502 | 无法连接 API 凭据对应的服务 |
+| `vault.upstream` | 503 | 无法连接 API 凭据对应的服务 |
 | `vault.anchor_pending` | 503 | 变更已写入，它的防回滚锚点正在等待验证 |
 | `vault.unavailable` | 503 | 无法验证密码库，或这个 Beacon 上没有密码库 |
 | `vault.attachment_too_large` | 413 | 文件超过了 `credentials.attachment_max_mib` 允许的大小 |
@@ -557,7 +557,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `auth.cross_origin` | 403 | 控制台会话来自不是 Beacon 自己的页面；其他客户端请用 bearer 凭据 |
 | `auth.person_required` | 403 | 只有成员本人才有：Agent 和令牌没有偏好 |
 | `bad_input` | 400、415 | 请求不符合这个接口的要求：不是 JSON、有不认识的字段、值超出范围。消息里写明是哪一处 |
-| `upstream` | 502、503 | Beacon 依赖的东西没有回应（VictoriaMetrics、存储），或者这个 Beacon 不接收这类请求 |
+| `upstream` | 503 | Beacon 依赖的东西没有回应（VictoriaMetrics、存储），或者这个 Beacon 不接收这类请求 |
 | `share.not_found` | 404 | 找不到该告警组或 SSH 会话 |
 | `share.unavailable` | 503 | Beacon 暂时无法创建或撤销签名链接 |
 | `audit.unavailable` | 500 | 审计日志读不了 |
@@ -594,8 +594,8 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `job.not_found` | 404 | 没有这个 ID、且调用者能看到的作业 |
 | `records.unavailable` | 503 | 命令记录或文件传输暂时无法读取 |
 | `auth.forbidden` | 403 | 请求不是同源的，而 WebSocket 必须同源 |
-| `machine.unreachable` | 502 | Beacon 连不上这台机器 |
-| `machine.disconnected` | 502 | 机器在 NAT 后面，它的连接器没有连上 |
+| `machine.unreachable` | 503 | Beacon 连不上这台机器 |
+| `machine.disconnected` | 503 | 机器在 NAT 后面，它的连接器没有连上 |
 | `machine.exists` | 409 | 已有同名机器；要替换请明确指定 |
 | `machine.alias` | 409 | 另一台机器已用这个地址或主机密钥：一台机器只有一条记录 |
 | `machine.changed` | 409 | 机器设置已有变化。读取当前版本后重试 |

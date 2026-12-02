@@ -200,7 +200,7 @@ func (s *Server) opError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
 	default:
 		s.Log.Error("api operation failed", "err", err)
-		writeError(w, http.StatusBadGateway, "upstream", err.Error())
+		writeError(w, http.StatusServiceUnavailable, "upstream", err.Error())
 	}
 }
 

@@ -4,6 +4,8 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- REST answers 503 instead of 502 when a machine, a vault credential's service or something Beacon relies on cannot be reached (`machine.unreachable`, `machine.disconnected`, `vault.upstream`, `upstream`): proxies such as Cloudflare replace a 502's body with their own page, which hid the error code from agents.
+
 ## 0.3.0
 
 ### rc.54 (2026-12-02)
