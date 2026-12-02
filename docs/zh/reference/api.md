@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-65476b6f
+sourceHash: sha256-c6583f26
 ---
 
 # REST API
@@ -230,6 +230,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `POST /api/v1/jobs` | `machines:ssh` | 在多台 `machines` 和 `groups` 里的机器上（最多 100 台）执行 `command`，每次 10 台，每台都是一次记录在案的会话，检查与 `run` 相同。立即返回 `202` |
 | `GET /api/v1/jobs/{id}` | `sessions:read` 或 `machines:ssh` | 一个作业，带每台机器的状态、退出码和目前为止的输出（最近 64 KiB） |
 | `POST /api/v1/jobs/{id}/stop` | `machines:ssh` 或 `machines:write` | 停止作业：由启动它的人或有 `machines:write` 的人 |
+| `POST /api/v1/jobs/files` | `machines:ssh` | 把请求体（一个最大 64 MiB 的文件）发送到多台 `machines` 和 `groups`（逗号分隔）里机器的 `path`，每次 10 台，每台都经 SFTP、按那里的 `upload` 动作检查，都是一次记录在案的会话并留下文件传输记录（[向多台机器发送文件](../guide/machines.md#send-a-file)）。返回 `202` 和作业 |
 | `GET /api/v1/job-schedules`、`GET /api/v1/job-schedules/{id}` | `sessions:read` 或 `machines:ssh` | 定时作业及其最近的运行：调用者自己的；有 `machines:write` 的人看到全部。`GET /api/v1/jobs?schedule=ID` 列出某个定时作业的作业 |
 | `POST /api/v1/job-schedules` | `machines:ssh`，并且是人 | 在 `machines` 和 `groups` 上按计划运行 `command`：`cron`（按 `time_zone` 计的五个字段）或 `every`（分钟）。以创建者的身份运行，每次运行都重新检查（[定时作业](../guide/machines.md#scheduled-jobs)） |
 | `PATCH /api/v1/job-schedules/{id}`、`DELETE /api/v1/job-schedules/{id}` | `machines:ssh` 或 `machines:write` | 修改或删除定时作业：运行的内容只有创建者能改；有 `machines:write` 的人可以停用、启用或删除任何人的 |

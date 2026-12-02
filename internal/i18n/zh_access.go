@@ -269,6 +269,17 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"On core machines": "核心机器上",
 	"On every machine": "所有机器上",
 
+	// sending a file to many machines
+	"%s sent %s to %s: %d of %d machines":                                       "%s 把 %s 发送到 %s：%d/%d 台机器",
+	"Absolute. Ending in /, a directory, where the file keeps its name: {path}": "绝对路径。以 / 结尾表示目录，文件保留原名：{path}",
+	"At most 64 MiB.":                    "最大 64 MiB。",
+	"Path on each machine":               "每台机器上的路径",
+	"Send a file to machines":            "向机器发送文件",
+	"Sending {name} to {count} machines": "正在把 {name} 发送到 {count} 台机器",
+	"Upload it once; Beacon writes it to the same path on each machine over SFTP, as the access rules allow uploading there. Each write is a session and a file transfer on record.": "只需上传一次；Beacon 通过 SFTP 把它写到每台机器的同一路径，前提是访问规则允许在那里上传。每次写入都是一次会话和一条文件传输记录。",
+	"You may upload to no machine.": "你不能向任何机器上传文件。",
+	"{size}; at most 64 MiB.":       "{size}；最大 64 MiB。",
+
 	// scheduled jobs
 	"%s changed scheduled job %s":            "%s 修改了定时作业 %s",
 	"%s removed scheduled job %s":            "%s 删除了定时作业 %s",
