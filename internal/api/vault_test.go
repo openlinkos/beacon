@@ -79,6 +79,7 @@ func vaultServerWith(t *testing.T) (*httptest.Server, map[string]store.Principal
 		}))
 	}
 	mux.HandleFunc(vaultPublicRoute, s.accessSend)
+	mux.HandleFunc(vaultPublicFileRoute, s.downloadSendFile)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv, people, token, v

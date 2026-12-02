@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-33de164f
+sourceHash: sha256-94d56544
 ---
 
 # 系统设置
@@ -110,7 +110,8 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 | `credentials.allowed_hosts` | 字符串列表 | — | API 凭据的请求可以发往的精确主机名（端点写了端口时也要列出端口）。留空：任何公网主机都可以，但绝不允许回环、私有或链路本地地址 |
 | `credentials.exposed_password_check` | 布尔 | `false` | 让密码库的报告查询 Have I Been Pwned 的范围 API，检查密码是否出现在已知的泄露事件中。每个密码只有其 SHA-1 的五位十六进制数字会离开 Beacon。关闭时：Beacon 不调用任何外部服务 |
 | `credentials.attachment_max_mib` | 整数 | `0`（100） | 密码库条目上单个附件的上限，单位 MiB：1 到 4096 |
-| `credentials.attachment_vault_max_mib` | 整数 | `0` | 一个密码库所有附件合计的上限，单位 MiB：每个人自己的密码库各算一份，共享集合合起来算一份。`0`：除磁盘外不设上限 |
+| `credentials.attachment_vault_max_mib` | 整数 | `0` | 一个密码库所有附件合计的上限，单位 MiB：每个人自己的密码库（连同其 Send 的文件）各算一份，共享集合合起来算一份。`0`：除磁盘外不设上限 |
+| `credentials.send_file_max_mib` | 整数 | `0`（100） | Send 能分享的单个文件的上限，单位 MiB：1 到 4096 |
 
 ## 飞书 {#feishu}
 

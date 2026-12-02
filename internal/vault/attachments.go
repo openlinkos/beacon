@@ -113,10 +113,13 @@ func attachmentName(name string) (string, error) {
 	return name, nil
 }
 
-// usage is how much the attachments of a vault hold: a person's own vault, or "" for the shared
-// collections, whose items are the team's.
+// usage is how much the attachments of a vault hold: a person's own vault, with the files of their
+// Sends, or "" for the shared collections, whose items are the team's.
 func (st *state) usage(owner string) int64 {
 	var n int64
+	if owner != "" {
+		n = st.sendUsage(owner)
+	}
 	st.eachItem(func(it *itemRow) {
 		if it.Owner == owner {
 			for _, a := range it.Attachments {

@@ -15,9 +15,15 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// A Send shares a text by link. The browser encrypts the text with AES-256-GCM under a random key
+// A Send shares a text or a file by link. The browser encrypts it with AES-256-GCM under a random key
 // that goes only in the link's fragment (#...), which browsers never send to a server: Beacon stores
-// the ciphertext, its IV and the Send's settings, and cannot read the text.
+// the ciphertext, its IV and the Send's settings, and cannot read the text or the file.
+//
+// A file Send is made in two steps, as Bitwarden's: the Send, whose ciphertext is the file's name, type
+// and size, with the length of the encrypted file (file_size); then the encrypted file itself, which
+// Beacon keeps in SendDir, written as it arrives. The encrypted file is the 12-byte IV followed by the
+// AES-256-GCM ciphertext and its tag, under the same key. Opening the link shows the name and the size
+// without counting a view; downloading the file counts one.
 
 var (
 	ErrSendGone          = errors.New("this Send does not exist or is no longer available")
@@ -31,6 +37,16 @@ const (
 	maxSendCipher   = 48 << 10
 	maxSendLifetime = 31 * 24 * time.Hour
 	maxSends        = 200
+
+	// SendText and SendFile are the kinds of Send.
+	SendText = "text"
+	SendFile = "file"
+	// DefaultSendFileMax is the largest file a Send may share unless the settings say otherwise.
+	DefaultSendFileMax = 100 << 20
+	// sendFileOverhead is what encryption adds to a file: its IV before, and the tag after.
+	sendFileOverhead = 12 + 16
+	// unfinishedSend is how long a file Send may wait for its file before the sweep deletes it.
+	unfinishedSend = 24 * time.Hour
 )
 
 type sendRow struct {
@@ -44,6 +60,9 @@ type sendRow struct {
 	Disabled     bool      `json:"disabled,omitempty"`
 	MaxViews     int       `json:"max_views,omitempty"`
 	Views        int       `json:"views"`
+	Type         string    `json:"type,omitempty"`      // SendFile, or a text
+	FileSize     int64     `json:"file_size,omitempty"` // the encrypted file's length
+	FileDone     bool      `json:"file_done,omitempty"` // the encrypted file arrived whole
 	Version      int64     `json:"version"`
 	Created      time.Time `json:"created"`
 	Updated      time.Time `json:"updated"`
@@ -53,24 +72,30 @@ type sendRow struct {
 
 // Send is a Send as its owner sees it. Its link is /send/{id}#{key}; the key never reaches Beacon.
 type Send struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name,omitempty"`
-	HasPassword bool      `json:"has_password"`
-	HideSender  bool      `json:"hide_sender"`
-	Disabled    bool      `json:"disabled"`
-	MaxViews    int       `json:"max_views,omitempty"`
-	Views       int       `json:"views"`
-	Available   bool      `json:"available"`
-	Revision    int64     `json:"revision"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	ExpiresAt   time.Time `json:"expires_at,omitzero"`
-	DeletionAt  time.Time `json:"deletion_at"`
+	ID           string    `json:"id"`
+	Type         string    `json:"type"`
+	FileSize     int64     `json:"file_size,omitempty"`     // a file Send's encrypted file, in bytes
+	FileUploaded bool      `json:"file_uploaded,omitempty"` // a file Send's file arrived whole
+	Name         string    `json:"name,omitempty"`
+	HasPassword  bool      `json:"has_password"`
+	HideSender   bool      `json:"hide_sender"`
+	Disabled     bool      `json:"disabled"`
+	MaxViews     int       `json:"max_views,omitempty"`
+	Views        int       `json:"views"`
+	Available    bool      `json:"available"`
+	Revision     int64     `json:"revision"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	ExpiresAt    time.Time `json:"expires_at,omitzero"`
+	DeletionAt   time.Time `json:"deletion_at"`
 }
 
 // SendInput creates or changes a Send. Ciphertext and IV are base64url (no padding); on a change they
-// may be left out. A password of "" removes it.
+// may be left out. A password of "" removes it. A file Send says so in Type, with the length of its
+// encrypted file; neither changes afterwards, nor does a file Send's ciphertext.
 type SendInput struct {
+	Type       string     `json:"type,omitempty"`
+	FileSize   *int64     `json:"file_size,omitempty"`
 	Name       *string    `json:"name,omitempty"`
 	Ciphertext *string    `json:"ciphertext,omitempty"`
 	IV         *string    `json:"iv,omitempty"`
@@ -83,8 +108,11 @@ type SendInput struct {
 	Revision   int64      `json:"revision,omitempty"`
 }
 
-// SendAccess is what the recipient's browser gets to decrypt.
+// SendAccess is what the recipient's browser gets to decrypt: a text, or a file's name and size, with
+// the length of the encrypted file to download.
 type SendAccess struct {
+	Type       string    `json:"type"`
+	FileSize   int64     `json:"file_size,omitempty"`
 	Ciphertext string    `json:"ciphertext"`
 	IV         string    `json:"iv"`
 	Sender     string    `json:"sender,omitempty"`
@@ -95,11 +123,18 @@ type SendAccess struct {
 
 func (r *sendRow) available(now time.Time) bool {
 	return !r.Disabled && now.Before(r.Deletion) && (r.Expires.IsZero() || now.Before(r.Expires)) &&
-		(r.MaxViews == 0 || r.Views < r.MaxViews)
+		(r.MaxViews == 0 || r.Views < r.MaxViews) && (r.Type != SendFile || r.FileDone)
+}
+
+func (r *sendRow) kind() string {
+	if r.Type == SendFile {
+		return SendFile
+	}
+	return SendText
 }
 
 func (r *sendRow) view(now time.Time) Send {
-	return Send{ID: r.ID, Name: r.Name, HasPassword: r.PasswordHash != "", HideSender: r.HideSender, Disabled: r.Disabled,
+	return Send{ID: r.ID, Type: r.kind(), FileSize: r.FileSize, FileUploaded: r.FileDone, Name: r.Name, HasPassword: r.PasswordHash != "", HideSender: r.HideSender, Disabled: r.Disabled,
 		MaxViews: r.MaxViews, Views: r.Views, Available: r.available(now), Revision: r.Version, CreatedAt: r.Created,
 		UpdatedAt: r.Updated, ExpiresAt: r.Expires, DeletionAt: r.Deletion}
 }
@@ -133,6 +168,12 @@ func decodeB64(s string) ([]byte, bool) {
 
 // apply checks in and writes it into r.
 func (in SendInput) apply(r *sendRow, now time.Time) error {
+	if in.Type != "" && in.Type != r.kind() || in.FileSize != nil && *in.FileSize != r.FileSize {
+		return inputErr("a Send's type and file stay as they were made; make a new Send for another")
+	}
+	if r.Type == SendFile && r.Version > 0 && in.Ciphertext != nil {
+		return inputErr("a file Send's file stays as it was made; make a new Send for another")
+	}
 	if in.Name != nil {
 		n := strings.TrimSpace(*in.Name)
 		if !lineOK(n, 200) {
@@ -233,7 +274,8 @@ func (st *state) sendsOf(user string) []*sendRow {
 	return out
 }
 
-// CreateSend stores a Send that p's browser encrypted.
+// CreateSend stores a Send that p's browser encrypted. A file Send waits for its file (UploadSendFile)
+// before its link opens.
 func (s *Service) CreateSend(ctx context.Context, p store.Principal, via string, in SendInput) (Send, error) {
 	var out Send
 	err := s.sendWrite(ctx, p, func(st *state, w who) error {
@@ -244,12 +286,35 @@ func (s *Service) CreateSend(ctx context.Context, p store.Principal, via string,
 		if _, err := rand.Read(b); err != nil {
 			return err
 		}
-		r := &sendRow{ID: base64.RawURLEncoding.EncodeToString(b), Owner: w.user, Version: 1, Created: st.now, Updated: st.now,
+		r := &sendRow{ID: base64.RawURLEncoding.EncodeToString(b), Owner: w.user, Created: st.now, Updated: st.now,
 			Deletion: st.now.Add(7 * 24 * time.Hour)}
+		switch in.Type {
+		case "", SendText:
+		case SendFile:
+			limit := s.SendFileMax()
+			if in.FileSize == nil || *in.FileSize < sendFileOverhead || *in.FileSize > limit+sendFileOverhead {
+				return ErrSendTooLarge
+			}
+			if _, room := s.AttachmentLimits(); room > 0 && st.usage(w.user)+*in.FileSize > room {
+				return ErrStorageFull
+			}
+			r.Type, r.FileSize = SendFile, *in.FileSize
+		default:
+			return inputErr("type is text or file")
+		}
+		if in.Type != SendFile && in.FileSize != nil {
+			return inputErr("file_size is for a file Send")
+		}
+		in.Type, in.FileSize = "", nil
 		if err := in.apply(r, st.now); err != nil {
 			return err
 		}
-		st.record(w.event(via, "vault.send.create", r.ID, r.Name))
+		r.Version = 1
+		detail := r.Name
+		if r.Type == SendFile {
+			detail = strings.TrimSpace(r.Name + " (a file of " + strconv.FormatInt(r.FileSize, 10) + " bytes, encrypted)")
+		}
+		st.record(w.event(via, "vault.send.create", r.ID, detail))
 		out = r.view(st.now)
 		return putSend(st.tx, r)
 	})
@@ -279,7 +344,7 @@ func (s *Service) UpdateSend(ctx context.Context, p store.Principal, via, id str
 	return out, err
 }
 
-// DeleteSend deletes one of p's Sends; its link stops working at once.
+// DeleteSend deletes one of p's Sends, with its file; its link stops working at once.
 func (s *Service) DeleteSend(ctx context.Context, p store.Principal, via, id string) error {
 	return s.sendWrite(ctx, p, func(st *state, w who) error {
 		r, ok := getSend(st.tx, id)
@@ -287,12 +352,14 @@ func (s *Service) DeleteSend(ctx context.Context, p store.Principal, via, id str
 			return ErrNotFound
 		}
 		st.record(w.event(via, "vault.send.delete", r.ID, r.Name))
+		st.dropSendFile(r)
 		return st.tx.Delete(sendsBucket, sendKey(id))
 	})
 }
 
-// AccessSend gives a Send's ciphertext to whoever has its link, counting a view. from is the
-// client's address, for the rate limits and the audit log.
+// AccessSend gives a Send's ciphertext to whoever has its link, counting a view of a text. Of a file
+// Send it gives the file's name and size to decrypt, without counting: downloading the file
+// (OpenSendFile) counts. from is the client's address, for the rate limits and the audit log.
 func (s *Service) AccessSend(ctx context.Context, id, password, from string) (SendAccess, error) {
 	if err := s.limits.take("send-ip:"+from, 60, time.Minute); err != nil {
 		return SendAccess{}, err
@@ -315,15 +382,20 @@ func (s *Service) AccessSend(ctx context.Context, id, password, from string) (Se
 				return ErrSendWrongPassword
 			}
 		}
-		r.Views++
-		out = SendAccess{Ciphertext: base64.RawURLEncoding.EncodeToString(r.Ciphertext), IV: base64.RawURLEncoding.EncodeToString(r.IV),
-			ExpiresAt: r.Expires, DeletionAt: r.Deletion}
+		if r.Type != SendFile {
+			r.Views++
+		}
+		out = SendAccess{Type: r.kind(), FileSize: r.FileSize, Ciphertext: base64.RawURLEncoding.EncodeToString(r.Ciphertext),
+			IV: base64.RawURLEncoding.EncodeToString(r.IV), ExpiresAt: r.Expires, DeletionAt: r.Deletion}
 		if !r.HideSender {
 			out.Sender = r.Owner
 		}
 		if r.MaxViews > 0 {
 			left := r.MaxViews - r.Views
 			out.ViewsLeft = &left
+		}
+		if r.Type == SendFile {
+			return nil
 		}
 		st.record(events.Event{Actor: "anonymous", Via: "send", Action: "vault.send.access", Object: r.ID,
 			Detail: "view " + strconv.Itoa(r.Views), IP: from})
@@ -332,12 +404,19 @@ func (s *Service) AccessSend(ctx context.Context, id, password, from string) (Se
 	return out, err
 }
 
+// sweepSends deletes the Sends past their deletion date, and file Sends whose file never came, with
+// their files.
 func (st *state) sweepSends() (int, error) {
 	var gone [][]byte
+	var files []sendRow
 	st.tx.Range(sendsBucket, kvRangeAll, func(k, v []byte) bool {
 		var r sendRow
-		if json.Unmarshal(v, &r) != nil || !st.now.Before(r.Deletion) {
+		bad := json.Unmarshal(v, &r) != nil
+		if bad || !st.now.Before(r.Deletion) || r.Type == SendFile && !r.FileDone && st.now.Sub(r.Created) >= unfinishedSend {
 			gone = append(gone, append([]byte(nil), k...))
+			if !bad && r.Type == SendFile {
+				files = append(files, r)
+			}
 		}
 		return true
 	})
@@ -345,6 +424,9 @@ func (st *state) sweepSends() (int, error) {
 		if err := st.tx.Delete(sendsBucket, k); err != nil {
 			return 0, err
 		}
+	}
+	for i := range files {
+		st.dropSendFile(&files[i])
 	}
 	return len(gone), nil
 }

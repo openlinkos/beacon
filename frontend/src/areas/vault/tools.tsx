@@ -396,7 +396,7 @@ export function ReportsPage() {
   )
 }
 
-type Credentials = { allowed_hosts: string[]; exposed_password_check?: boolean; attachment_max_mib?: number; attachment_vault_max_mib?: number }
+type Credentials = { allowed_hosts: string[]; exposed_password_check?: boolean; attachment_max_mib?: number; attachment_vault_max_mib?: number; send_file_max_mib?: number }
 type Settings = { version: number; settings: { credentials: Credentials } }
 
 // VaultSettings is the vault's part of the system settings, for an owner: whether the reports may ask
@@ -418,12 +418,17 @@ function VaultSettings({ onChange }: { onChange: () => void }) {
   const me = useMe()
   const settings = useResource<Settings>(me.role === 'owner' && me.features.settings ? '/settings/vault' : null)
   const [hosts, setHosts] = useState<string | null>(null)
-  const [limits, setLimits] = useState<{ file: string; vault: string } | null>(null)
+  const [limits, setLimits] = useState<{ file: string; vault: string; send: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [unlock, passwordDialog] = usePassword()
   if (!settings.data) return null
   const s = settings.data
   const current = s.settings.credentials
+  const shownLimits = limits ?? {
+    file: current.attachment_max_mib ? String(current.attachment_max_mib) : '',
+    vault: current.attachment_vault_max_mib ? String(current.attachment_vault_max_mib) : '',
+    send: current.send_file_max_mib ? String(current.send_file_max_mib) : '',
+  }
 
   async function save(next: Partial<Credentials>, e?: FormEvent) {
     e?.preventDefault()
@@ -458,17 +463,19 @@ function VaultSettings({ onChange }: { onChange: () => void }) {
           <button type="submit" className="button" disabled={busy || hosts === null}>{t('Save')}</button>
         </div>
       </form>
-      <form className="ws-form" onSubmit={e => void save({ attachment_max_mib: Number(limits?.file || 0), attachment_vault_max_mib: Number(limits?.vault || 0) }, e)}>
+      <form className="ws-form" onSubmit={e => void save({ attachment_max_mib: Number(limits?.file || 0), attachment_vault_max_mib: Number(limits?.vault || 0), send_file_max_mib: Number(limits?.send || 0) }, e)}>
         <div className="form-row">
           <Field label={t('Largest attachment (MiB)')} htmlFor="vault-attachment-max" help={t('1 to 4096; empty: 100.')}>
             <input id="vault-attachment-max" type="number" min={1} max={4096} placeholder="100"
-              value={limits?.file ?? (current.attachment_max_mib ? String(current.attachment_max_mib) : '')}
-              onChange={e => setLimits({ file: e.target.value, vault: limits?.vault ?? String(current.attachment_vault_max_mib || '') })} />
+              value={shownLimits.file} onChange={e => setLimits({ ...shownLimits, file: e.target.value })} />
           </Field>
-          <Field label={t('Attachments per vault (MiB)')} htmlFor="vault-attachment-room" help={t('Each person\'s own vault, and the shared collections together. Empty: no limit.')}>
+          <Field label={t('Largest file Send (MiB)')} htmlFor="vault-send-max" help={t('1 to 4096; empty: 100.')}>
+            <input id="vault-send-max" type="number" min={1} max={4096} placeholder="100"
+              value={shownLimits.send} onChange={e => setLimits({ ...shownLimits, send: e.target.value })} />
+          </Field>
+          <Field label={t('Attachments per vault (MiB)')} htmlFor="vault-attachment-room" help={t('Each person\'s own vault with their file Sends, and the shared collections together. Empty: no limit.')}>
             <input id="vault-attachment-room" type="number" min={0} max={1048576}
-              value={limits?.vault ?? (current.attachment_vault_max_mib ? String(current.attachment_vault_max_mib) : '')}
-              onChange={e => setLimits({ file: limits?.file ?? String(current.attachment_max_mib || ''), vault: e.target.value })} />
+              value={shownLimits.vault} onChange={e => setLimits({ ...shownLimits, vault: e.target.value })} />
           </Field>
         </div>
         <div className="form-actions">

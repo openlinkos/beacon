@@ -239,6 +239,20 @@ button.vault-folder-caret:focus-visible { outline: 2px solid var(--accent); outl
 .send-head h1 { margin: 0; font-size: 18px; }
 .send-text { margin: 0; padding: 14px; max-height: 50vh; overflow: auto; border-radius: var(--radius-md); background: var(--surface-hover); font-family: var(--font-mono); font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .send-actions { display: flex; gap: 8px; }
+.send-drop { display: flex; align-items: center; gap: 10px; padding: 16px; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); background: var(--surface-subtle); color: var(--muted); cursor: pointer; }
+.send-drop:hover, .send-drop[data-dragging] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.send-drop:focus-within { outline: 2px solid var(--accent-ring, var(--accent)); outline-offset: 1px; }
+.send-drop[data-chosen] { color: var(--ink); border-style: solid; }
+.send-drop > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.send-name { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.send-name > svg { flex: none; color: var(--muted); }
+.send-file { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }
+.send-file-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--accent-soft); color: var(--accent); }
+.send-file-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.send-file-text strong { overflow-wrap: anywhere; }
+.send-progress { display: flex; flex-direction: column; gap: 6px; }
+.send-progress > span { display: block; height: 6px; border-radius: var(--radius-pill); background: var(--accent); transition: width 160ms linear; }
+.send-progress::before { content: ''; display: block; height: 6px; margin-bottom: -12px; border-radius: var(--radius-pill); background: var(--surface-hover); }
 .send-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; font-size: 13px; }
 .send-foot { font-size: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
 
