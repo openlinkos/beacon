@@ -483,12 +483,14 @@ function watchForms(): void {
   document.addEventListener('keydown', e => {
     if (e.isTrusted && e.key === 'Enter' && e.target instanceof HTMLInputElement && !e.target.form) report(document)
   }, true)
-  chrome.runtime.onMessage.addListener((msg: { type?: string; offer?: OfferView }) => {
-    if (msg?.type === 'showOffer' && msg.offer) showOffer(msg.offer)
-  })
 }
 
 async function boot(): Promise<void> {
+  // Listening before anything else: an offer the background sends while this page is still starting
+  // arrives here, and one sent before is asked for below; showing it twice shows it once.
+  chrome.runtime.onMessage.addListener((msg: { type?: string; offer?: OfferView }) => {
+    if (msg?.type === 'showOffer' && msg.offer) showOffer(msg.offer)
+  })
   const settings = await send<{ inlineIcon: boolean; saveOffers: boolean }>({ type: 'pageSettings' })
   if (!settings.ok) return
   if (settings.value.inlineIcon) start()
