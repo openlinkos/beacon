@@ -96,7 +96,7 @@ A file stays while its item is in the trash, and goes when the item is deleted f
 
 ## Personal vault and collections {#sharing}
 
-An item lives either in its creator's personal vault, which nobody else can see (owners included), or in one or more collections. A personal item can be moved into collections; a shared item stays shared (clone it to keep a personal copy).
+An item lives either in its creator's personal vault, which nobody else can see (owners included), or in one or more collections. A personal item can be moved into collections; a shared item stays shared ([clone it](#clone) to keep a personal copy).
 
 Owners create collections and manage all of them. Each collection lists its members, people or groups, each with a permission:
 
@@ -123,6 +123,10 @@ Agents use the MCP tools [`list_secrets`, `use_secret` and `read_secret`](../ref
 ## Trash, folders and favourites {#organise}
 
 Deleting an item moves it to the trash, where it can be restored for 30 days; then Beacon deletes it for good, with its grants and attachments. Someone with `manage` can delete a trashed item for good at once. `beacon vault purge` runs the same sweep on the host.
+
+## Clone an item {#clone}
+
+**Clone**, in an open item's **…** menu, makes a new item from it, as Bitwarden's does: in your own vault or a collection you may edit, under a name and in a folder you choose ("Name - Clone" and the item's folder unless you change them). The copy holds everything you may see of the item, its secrets only when you may see them (`view` or more); then cloning asks what showing them asks, a recent sign-in and, for a reprompt item, your password. Attachments stay with the original, and the password history starts afresh. Both items record the clone. An item in the trash or one you see through emergency access cannot be cloned, and agents and the browser extension cannot clone.
 
 ## Generator and TOTP {#generator}
 

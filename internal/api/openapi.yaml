@@ -2264,6 +2264,25 @@ paths:
       responses:
         "204": {description: Done}
         default: {$ref: "#/components/responses/Error"}
+  /vault/items/{id}/clone:
+    post:
+      tags: [Governance]
+      summary: Clone an item
+      description: "A person who sees the item, out of the trash: a new item with everything they may see of it, its secrets only with view or more (then a recent sign-in, and password every time for a reprompt item), never its attachments or password history. It goes to their own vault, or to collection_ids where they may edit; name (default: the item's with \" - Clone\") and folder_id (default: the folder they keep it in) are theirs to choose. Never an agent, a browser extension, or an item seen through emergency access. Recorded on both items."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object, properties: {name: {type: string, maxLength: 200}, collection_ids: {type: array, items: {type: string}}, folder_id: {type: string}, password: {type: string}}}
+      responses:
+        "201":
+          description: The new item
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultItem"}
+        default: {$ref: "#/components/responses/Error"}
   /vault/items/{id}/reveal:
     post:
       tags: [Governance]

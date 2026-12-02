@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.54`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 38 | 12 | 17 | 1 |
 | JumpServer | 25 | 8 | 18 | 5 |
-| Vaultwarden and Bitwarden | 22 | 13 | 17 | 1 |
+| Vaultwarden and Bitwarden | 23 | 13 | 16 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -252,7 +252,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | Custom fields | Partial | Text, hidden and yes/no; no linked fields ([What it holds](../guide/vault.md#items)) |
 | Password history | Yes | The last five ([What it holds](../guide/vault.md#items)) |
 | Asking for the password again on an item | Yes | "Reprompt" ([What it holds](../guide/vault.md#items)) |
-| Cloning an item | No | |
+| Cloning an item | Yes | Everything you may see, secrets under a reveal's rules; never attachments ([Clone an item](../guide/vault.md#clone)) |
 | Passkeys kept in a login | No | |
 
 ### Organising
@@ -371,7 +371,7 @@ Every row above marked Partial or No, in one place.
 **The vault, against Vaultwarden and Bitwarden:**
 
 - Partial: address matching (short suffix list, no equivalent domains); custom fields (no linked fields); folders (not nested); collection permissions (no "edit, except passwords"); roles (no admin or custom roles); policies (two-factor only); emergency takeover (items, not the account); import (six formats); export (no CSV); exporting a whole organisation (a collection at a time); the browser extension (no stores, no Safari); locking (a recent sign-in, no lock); the command line (on the host only).
-- No: cloning an item; passkeys; several organisations; usernames and email aliases; the generator's history; QR codes; file Sends; reports of missing two-step login and of breaches; email codes, security keys, YubiKey and Duo; remembering a device; offering to save or update a login; filling when a page loads; desktop and phone apps; the vault offline; email invitations and notices.
+- No: passkeys; several organisations; usernames and email aliases; the generator's history; QR codes; file Sends; reports of missing two-step login and of breaches; email codes, security keys, YubiKey and Duo; remembering a device; offering to save or update a login; filling when a page loads; desktop and phone apps; the vault offline; email invitations and notices.
 
 ## How to check
 

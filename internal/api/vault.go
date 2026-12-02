@@ -35,6 +35,7 @@ var vaultRoutes = []vaultRoute{
 	{"DELETE " + vaultPath + "/items/{id}", vaultTrashItem},
 	{"POST " + vaultPath + "/items/{id}/restore", vaultRestoreItem},
 	{"POST " + vaultPath + "/items/{id}/purge", vaultPurgeItem},
+	{"POST " + vaultPath + "/items/{id}/clone", vaultCloneItem},
 	{"POST " + vaultPath + "/items/{id}/reveal", vaultRevealItem},
 	{"POST " + vaultPath + "/items/{id}/totp", vaultItemTOTP},
 	{"GET " + vaultPath + "/items/{id}/history", vaultItemHistory},
@@ -249,6 +250,15 @@ func vaultRestoreItem(w http.ResponseWriter, r *http.Request, p store.Principal,
 
 func vaultPurgeItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
 	vaultAnswer(w, http.StatusNoContent, nil, v.Purge(r.Context(), p, "api", r.PathValue("id")))
+}
+
+func vaultCloneItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.CloneInput
+	if !readOptional(w, r, &in) {
+		return
+	}
+	it, err := v.Clone(r.Context(), p, "api", r.PathValue("id"), in)
+	vaultAnswer(w, http.StatusCreated, it, err)
 }
 
 func vaultRevealItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
