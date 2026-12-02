@@ -612,6 +612,7 @@ Each sends with a token of its own:
 | `records.unavailable` | 503 | The command records or file transfers cannot be read now |
 | `auth.forbidden` | 403 | The request is not same-origin, as a WebSocket must be |
 | `machine.unreachable` | 503 | Beacon could not connect to the machine |
+| `machine.auth_refused` | 503 | The machine answered with its pinned host key but refused Beacon's certificate for the account: the account does not exist there, or its sshd does not trust Beacon's certificate authority ([Add a machine](../guide/machines.md#add-a-machine)) |
 | `machine.disconnected` | 503 | The machine is behind NAT and its connector is not connected |
 | `machine.exists` | 409 | A machine with this name exists; replace it explicitly |
 | `machine.alias` | 409 | Another machine has this address or host key: one machine has one record |

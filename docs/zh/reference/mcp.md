@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3e9e2e6a
+sourceHash: sha256-0d657687
 ---
 
 # MCP 工具
@@ -108,7 +108,7 @@ Beacon 检测的内容（[检测一个服务](../guide/monitoring.md)），以�
 
 ## 机器 {#machines}
 
-你在一台机器上能做什么，取决于访问规则给你的权限：它的账号，以及以每个账号能做的动作 `shell`、`exec`、`upload`、`download` 和 `forward`（[访问规则](permissions.md#access-rules)）。`list_machines` 对每台机器写明这些（`access`）。命令规则可能拒绝一条命令（`command.blocked`）或把它标记为高危。管理（机器分组、访问规则和命令规则、历史、连接器密钥、SSH 密钥、暂停开关）在控制台、[REST API](api.md#machines-and-sessions) 和命令行里做。
+你在一台机器上能做什么，取决于访问规则给你的权限：它的账号，以及以每个账号能做的动作 `shell`、`exec`、`upload`、`download` 和 `forward`（[访问规则](permissions.md#access-rules)）。`list_machines` 对每台机器写明这些（`access`）。命令规则可能拒绝一条命令（`command.blocked`）或把它标记为高危。机器拒绝 Beacon 为该账号签发的证书时（机器上没有这个账号，或它的 sshd 不信任 Beacon 的证书颁发机构），调用以 `machine.auth_refused` 失败。管理（机器分组、访问规则和命令规则、历史、连接器密钥、SSH 密钥、暂停开关）在控制台、[REST API](api.md#machines-and-sessions) 和命令行里做。
 
 | 工具 | 作用域 | 做什么 |
 | --- | --- | --- |

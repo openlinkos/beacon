@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d5436dcf
+sourceHash: sha256-4f74a2ca
 ---
 
 # 给 Agent 一台机器
@@ -108,6 +108,8 @@ docker exec beacon beacon machine import /tmp/machines.csv -commit    # 添加�
 配置并重新加载 sshd 后，在**机器**页打开这台机器，在抽屉底部选择**检测 SSH**（`POST /api/v1/machines/{name}/check`）。你需要 `machines:ssh`（值班或更高角色），并且能访问这台机器；两者都有时才会出现这个按钮。Beacon 检查登记的连接路径与固定主机密钥，并尝试用短期证书登录，期间不会打开 shell 或执行命令。抽屉里用一句话说明检查停在哪一步、该查什么，例如连接器已离线，或证书登录未完成，下面附上结果代码（`connector_disconnected`、`host_key_mismatch`、`authentication_incomplete` 等）和时间。审计日志以 `machine_ssh_check` 记录这次检查。
 
 **机器 SSH 已就绪**表示 Beacon 到机器的握手通过。接着用下文的个人连接验证工作站能否访问，以及个人密钥能否登录。证书登录未完成时，检查机器账号、`TrustedUserCAKeys` 和 sshd 日志。主机密钥不匹配时，先核对机器指纹再更新固定密钥。NAT 后的机器需要让连接器登记到正确 sshd 端口的转发。
+
+检查以机器的默认账号登录。以其他账号打开终端、执行命令或操作文件时，如果机器拒绝了 Beacon 为该账号签发的证书，Beacon 会报 `machine.auth_refused`：机器上没有这个账号，或者它的 sshd 不信任 Beacon 的证书颁发机构（[添加机器](#add-a-machine)）。`machine.unreachable` 则表示 Beacon 根本连不上这台机器。
 
 ## 以自己的身份连接 {#connect-as-yourself}
 

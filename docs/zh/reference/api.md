@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-aa8e344c
+sourceHash: sha256-ef09df58
 ---
 
 # REST API
@@ -616,6 +616,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `records.unavailable` | 503 | 命令记录或文件传输暂时无法读取 |
 | `auth.forbidden` | 403 | 请求不是同源的，而 WebSocket 必须同源 |
 | `machine.unreachable` | 503 | Beacon 连不上这台机器 |
+| `machine.auth_refused` | 503 | 机器用固定的主机密钥应答了，但拒绝了 Beacon 为这个账号签发的证书：机器上没有这个账号，或者它的 sshd 不信任 Beacon 的证书颁发机构（[添加机器](../guide/machines.md#add-a-machine)） |
 | `machine.disconnected` | 503 | 机器在 NAT 后面，它的连接器没有连上 |
 | `machine.exists` | 409 | 已有同名机器；要替换请明确指定 |
 | `machine.alias` | 409 | 另一台机器已用这个地址或主机密钥：一台机器只有一条记录 |

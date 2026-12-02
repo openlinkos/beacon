@@ -105,6 +105,8 @@ After configuring and reloading sshd, open the machine on **Machines** and choos
 
 **Machine SSH is ready** confirms the handshake from Beacon to the machine. Continue with the personal connection below to verify your workstation's key and reachability. If certificate login did not complete, check the machine account, `TrustedUserCAKeys`, and sshd's logs. For a host key mismatch, verify the machine's fingerprint before updating the pin. For a machine behind NAT, verify that its connector has registered the forward to the correct sshd port.
 
+The check signs in as the machine's default account. When a terminal, a command or a file operation as another account cannot start because the machine refuses Beacon's certificate for it, Beacon says so with `machine.auth_refused`: the account does not exist on the machine, or its sshd does not trust Beacon's certificate authority for it ([Add a machine](#add-a-machine)). `machine.unreachable` means Beacon could not connect at all.
+
 ## Connect as yourself {#connect-as-yourself}
 
 To work in the browser, choose **Open terminal** at the foot of the machine's drawer: it opens the **Terminal** page on that machine as the first account you may open a shell as, with no key of your own. For your own `ssh`, `scp` and `rsync`, follow the rest of this section.
