@@ -46,6 +46,22 @@ func (b *Bridge) PushToken(ctx context.Context, who Actor, id string, rotate boo
 	return EnrolledNode{Secret: secret, Token: tok}, nil
 }
 
+// RecordStatsCleared writes the audit entry for clearing a monitor's statistics, before they are
+// cleared, and echoes it to the alert chat: history is never forgotten without a record of who had it
+// forgotten.
+func (b *Bridge) RecordStatsCleared(ctx context.Context, who Actor, id string) error {
+	via := who.Via
+	if via == "" {
+		via = "api"
+	}
+	if err := b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: via, Action: "monitor_clear_stats", Target: id,
+		Detail: "uptime, response times, latest checks and changes of state kept by Beacon"}); err != nil {
+		return unrecorded("monitor_clear_stats", id)
+	}
+	b.echo(ctx, b.t("%s cleared the statistics of monitor %s via %s", who.Name, id, b.viaName(via)))
+	return nil
+}
+
 // HasPushToken reports whether a push monitor has its token.
 func (b *Bridge) HasPushToken(id string) bool {
 	_, ok := b.token(PushTokenName(id))

@@ -38,6 +38,7 @@ const areas: Area[] = [
     { name: 'get_monitor', rest: 'GET /api/v1/monitors/{id}', access: 'read', scopes: ['status:read', 'config:write'], feature: 'config', summary: msg("Read one monitor's settings, latest checks, uptime, locations and events.") },
     { name: 'save_monitor', rest: 'PUT /api/v1/monitors/{id}', access: 'write', scopes: ['config:write'], feature: 'config', summary: msg('Add or change a monitor, checked and versioned.') },
     { name: 'delete_monitor', rest: 'DELETE /api/v1/monitors/{id}', access: 'destructive', scopes: ['config:write'], feature: 'config', summary: msg('Remove a monitor; its alerts resolve.') },
+    { name: 'clear_monitor_stats', rest: 'DELETE /api/v1/monitors/{id}/stats', access: 'destructive', scopes: ['config:write'], feature: 'config', summary: msg("Clear a monitor's uptime, latest checks and changes of state kept by Beacon.") },
     { name: 'schedule_maintenance', rest: 'POST /api/v1/maintenance', access: 'write', scopes: ['maintenance:write'], summary: msg('Schedule a maintenance window and silence affected services.') },
     { name: 'end_maintenance', rest: 'DELETE /api/v1/maintenance/{id}', access: 'write', scopes: ['maintenance:write'], summary: msg('End an active maintenance window or cancel a scheduled one.') },
   ] },

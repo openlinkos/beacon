@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/configdb"
@@ -73,6 +74,17 @@ func TestMonitorTools(t *testing.T) {
 	}
 	if res, text := call(t, read, "get_monitor", map[string]any{"id": "nope"}); !res.IsError || !strings.Contains(text, "monitor.not_found") {
 		t.Errorf("unknown monitor: %s", text)
+	}
+	ev.Observe([]monitor.Result{{Monitor: "shop", Location: "edge-1", At: time.Now(), OK: true}})
+	if res, text := call(t, read, "clear_monitor_stats", map[string]any{"id": "shop"}); !res.IsError || !strings.Contains(text, "config:write") {
+		t.Errorf("a reader cannot clear statistics: %s", text)
+	}
+	if res, text := call(t, write, "clear_monitor_stats", map[string]any{"id": "shop"}); res.IsError || !strings.Contains(text, `"checks_24h":0`) ||
+		len(ev.Heartbeats("shop", "", 10)) != 0 {
+		t.Errorf("clear_monitor_stats: %s", text)
+	}
+	if es := e.Store.AuditLog(1); len(es) != 1 || es[0].Action != "monitor_clear_stats" || es[0].Via != "mcp" {
+		t.Errorf("audited: %+v", es)
 	}
 	if res, text := call(t, write, "delete_monitor", map[string]any{"id": "shop", "note": "closed"}); res.IsError || !strings.Contains(text, `"action":"delete"`) {
 		t.Errorf("delete_monitor: %s", text)

@@ -28,6 +28,8 @@ You will see the monitor, the new version and the change, which is echoed to the
 
 On the monitor's page you see its state, a bar of its latest checks, uptime over 24 hours, 30 days and a year, response times by location over an hour to a week, each location's latest result and reason, and its changes of state. A clone is a paused copy to start from; several monitors can be paused, resumed or removed at once.
 
+**Clear statistics** in the page's **…** menu starts the figures again from nothing, for example after you changed what the monitor checks. With `config:write`, it forgets what Beacon kept of the monitor: its uptime over 24 hours, 30 days and a year, its latest checks and their response times, and its changes of state. Its state now, each location's latest result and its alerts stay, so it pages nobody and resolves nothing. What the probes wrote to VictoriaMetrics stays too: the response-time chart reads it there when it can, and the status pages' 90-day history is made from it, so neither changes. The clearing cannot be undone. It is recorded in the audit log (`monitor_clear_stats`) and echoed to the alert chat, and is refused with `audit.not_recorded` when the audit log cannot be written. Through the API it is `DELETE /api/v1/monitors/{id}/stats`; an agent uses `clear_monitor_stats`.
+
 If a service has one machine operators should open during an outage, set the monitor's designated machine (`machine`) to its enrolled SSH registration; this takes access to that machine. A new `ServiceDown` alert then links to the machine. SSH still takes the operator's own account and key.
 
 ## Monitor types {#types}

@@ -374,6 +374,19 @@ function MonitorDetail({ id, colours, onChanged }: { id: string; colours: Map<st
       })
     }
     menu.push({
+      label: t('Clear statistics'), icon: 'history', danger: true, onSelect: () => confirm({
+        title: t('Clear the statistics of {name}?', { name: m.name }),
+        consequence: t('Its uptime over 24 hours, 30 days and a year, its latest checks and its changes of state start again from nothing. Its state now and its alerts stay, and so do the probes\' results in VictoriaMetrics, which the response-time chart and the status pages read. This cannot be undone.'),
+        confirmLabel: t('Clear statistics'),
+        run: async () => {
+          await api.del(path + '/stats')
+          toast(t('Statistics of {name} cleared', { name: m.name }))
+          await d.reload()
+          onChanged()
+        },
+      }),
+    })
+    menu.push({
       label: t('Remove'), icon: 'trash', danger: true, onSelect: () => confirm({
         title: t('Remove the monitor {name}?', { name: m.name }),
         consequence: t('The probes stop checking it and its alerts resolve. The change is kept in the configuration history and can be reverted.'),

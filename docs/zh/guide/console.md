@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-702b9d9f
+sourceHash: sha256-0579b1b7
 ---
 
 # 运维控制台
@@ -108,7 +108,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 - 一小时到一周内按检测点的响应时间，以及每个检测点的最新结果和原因；
 - 它的状态变化、覆盖它的维护和展示它的状态页。
 
-有 `config:write` 时，可以添加、编辑、复制、暂停、恢复和删除监控，一次一个或一次多个。表单显示所选类型的设置。每次修改都是配置历史里的一个版本。参见[检测一个服务](monitoring.md#add-an-http-monitor)。
+有 `config:write` 时，可以添加、编辑、复制、暂停、恢复和删除监控，一次一个或一次多个，也可以清除一个监控的统计数据（[添加监控](monitoring.md#add-an-http-monitor)）。表单显示所选类型的设置。每次修改都是配置历史里的一个版本。参见[检测一个服务](monitoring.md#add-an-http-monitor)。
 
 **通知渠道**、**维护**和**检测点**各有自己的页面（[通知渠道](monitoring.md#channels)、[维护](monitoring.md#maintenance)）。渠道页面有**测试**，立即发一条消息。
 

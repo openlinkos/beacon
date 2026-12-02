@@ -104,7 +104,7 @@ It refreshes itself; each part links to its page.
 - its response times by location over an hour to a week, and each location's latest result and reason;
 - its changes of state, the maintenance that covers it and the status pages that show it.
 
-With `config:write`, add, edit, clone, pause, resume and remove monitors, one at a time or several at once. The form shows the settings of the chosen type. Every change is a version in the configuration history. See [Monitor a service](monitoring.md#add-an-http-monitor).
+With `config:write`, add, edit, clone, pause, resume and remove monitors, one at a time or several at once, and clear a monitor's statistics ([Add a monitor](monitoring.md#add-an-http-monitor)). The form shows the settings of the chosen type. Every change is a version in the configuration history. See [Monitor a service](monitoring.md#add-an-http-monitor).
 
 **Notification channels**, **Maintenance** and **Probe locations** have pages of their own ([Notification channels](monitoring.md#channels), [Maintenance](monitoring.md#maintenance)). A channel's page has **Test**, which sends a message at once.
 
