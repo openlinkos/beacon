@@ -238,7 +238,7 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
   const [subjects, setSubjects] = useState<Subject[]>(rule?.subjects ?? [])
   const [machines, setMachines] = useState<MachineSelector>(rule?.machines ?? {})
   const [accounts, setAccounts] = useState((rule?.accounts ?? []).join(', '))
-  const [acts, setActs] = useState<Action[]>(rule?.actions ?? ['shell', 'exec', 'upload', 'download'])
+  const [acts, setActs] = useState<Action[]>(rule?.actions ?? ['shell', 'exec', 'upload', 'download', 'copy', 'paste'])
   const [from, setFrom] = useState(localInput(rule?.valid_from))
   const [until, setUntil] = useState(localInput(rule?.valid_until))
   const [enabled, setEnabled] = useState(rule?.enabled ?? true)
@@ -294,7 +294,7 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
           <Field label={t('Who')} help={t('A person\'s rules do not reach their agents: name the agent too.')}><SubjectsPicker value={subjects} onChange={setSubjects} /></Field>
           <Field label={t('Machines')} help={t('A core machine is selected only by name.')}><SelectorPicker value={machines} onChange={setMachines} allLabel={t('All machines that are not core, machines added later included')} /></Field>
           <Field label={t('Accounts')} htmlFor="ar-accounts" help={t('Comma-separated; empty for every account of the machines.')}><input id="ar-accounts" value={accounts} spellCheck={false} placeholder="deploy, beacon" onChange={e => setAccounts(e.target.value)} /></Field>
-          <Field label={t('Actions')}>
+          <Field label={t('Actions')} help={t('Copy and paste apply to the console\'s terminal; an SSH client of one\'s own is not Beacon\'s to limit.')}>
             <div className="check-grid">
               {actions.map(a => <label key={a} className="check-line"><input type="checkbox" checked={acts.includes(a)} onChange={e => setActs(e.target.checked ? [...acts, a] : acts.filter(x => x !== a))} /> {actionText(t, a)}</label>)}
             </div>

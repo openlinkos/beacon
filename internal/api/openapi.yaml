@@ -865,8 +865,8 @@ components:
         actions: {type: array, items: {$ref: "#/components/schemas/Action"}}
     Action:
       type: string
-      enum: [shell, exec, upload, download, forward]
-      description: "shell: an interactive shell; exec: a command (run_command, jobs, ssh host command); upload and download: files (SFTP, scp, rsync, write_file, read_file; edit_file takes both); forward: ssh -L"
+      enum: [shell, exec, upload, download, forward, copy, paste]
+      description: "shell: an interactive shell; exec: a command (run_command, jobs, ssh host command); upload and download: files (SFTP, scp, rsync, write_file, read_file; edit_file takes both); forward: ssh -L; copy and paste: the clipboard in the console's terminal (the console's terminal only)"
     Subject:
       type: object
       required: [kind]

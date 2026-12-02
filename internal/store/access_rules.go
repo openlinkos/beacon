@@ -51,10 +51,37 @@ const (
 	ActionUpload   = "upload"   // writing files: sftp and scp to the machine, write_file, edit_file
 	ActionDownload = "download" // reading files: sftp and scp from the machine, read_file, edit_file, search_files
 	ActionForward  = "forward"  // ssh -L
+	// ActionCopy and ActionPaste are copying from and pasting into the console's terminal: the browser
+	// terminal enforces them; an SSH client of one's own is not Beacon's to limit.
+	ActionCopy  = "copy"
+	ActionPaste = "paste"
 )
 
 // Actions are every action, in the order people read them.
-var Actions = []string{ActionShell, ActionExec, ActionUpload, ActionDownload, ActionForward}
+var Actions = []string{ActionShell, ActionExec, ActionUpload, ActionDownload, ActionForward, ActionCopy, ActionPaste}
+
+var metaClipboardActions = []byte("access_rules_clipboard_v1")
+
+// addClipboardActions gives every rule that allows a shell the copy and paste actions, once: the
+// console's terminal let everyone copy and paste before the actions were there to limit it.
+func (s *Store) addClipboardActions() error {
+	return s.db.Update(func(tx kv.Tx) error {
+		if tx.Get(bucketMeta, metaClipboardActions) != nil {
+			return nil
+		}
+		for _, r := range accessRules(tx) {
+			if !r.Allows(ActionShell) || r.Allows(ActionCopy) && r.Allows(ActionPaste) {
+				continue
+			}
+			r.Actions = append(r.Actions, ActionCopy, ActionPaste)
+			normalRule(&r)
+			if err := putAccessRule(tx, r); err != nil {
+				return err
+			}
+		}
+		return tx.Put(bucketMeta, metaClipboardActions, []byte(s.now().UTC().Format(time.RFC3339Nano)))
+	})
+}
 
 // Subject is who a rule applies to: a person, a group of people, everyone, an agent or a token.
 type Subject struct {

@@ -4,7 +4,10 @@
 // session's output in binary frames; keystrokes go back as binary frames and the size as
 // {type: "resize", cols, rows}. It fits its box, follows the theme, finds text, and opens links. With
 // watch it shows a live session read-only instead, at the session's own size. What goes wrong is said
-// through onEvent, for the page to show beside the terminal: never written into it.
+// through onEvent, for the page to show beside the terminal: never written into it. The server says whether
+// the access rules let the person copy from the terminal and paste into it, which it enforces (pastes go
+// as {type: "paste"}, which the server checks again), and whether to show a watermark over it: the
+// person's name, the session and the time.
 import { lazy, Suspense } from 'react'
 
 export type TerminalStatus = 'connecting' | 'connected' | 'closed' | 'error'
@@ -13,6 +16,8 @@ export type TerminalEvent = {
   status: TerminalStatus
   sessionId?: string // the recorded session, once the server names it
   user?: string // the account on the machine
+  copy?: boolean // whether the access rules let the person copy from it (false: not)
+  paste?: boolean // and paste into it
   error?: { text: string; code?: string; technical?: string } // what failed, in the person's words
 }
 
@@ -22,6 +27,7 @@ export type TerminalHandle = {
   findPrevious: (text: string) => boolean
   clearSearch: () => void
   paste: (text: string) => void
+  send: (text: string, paste: boolean) => void // input from elsewhere (typing in every tab): sent as is, not shown as typed here
 }
 
 export type TerminalProps = {
@@ -35,6 +41,8 @@ export type TerminalProps = {
   failedText: string // what to say when the connection is refused before it opens
   onEvent?: (event: TerminalEvent) => void
   onHandle?: (handle: TerminalHandle | null) => void
+  onInput?: (text: string, paste: boolean) => void // what the person typed or pasted here, after it was sent
+  onRefused?: (what: 'copy' | 'paste') => void // a copy or paste the access rules do not allow
 }
 
 const XTerm = lazy(() => import('./terminal-xterm'))

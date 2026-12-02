@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-13ebbbe2
+sourceHash: sha256-21b230a0
 ---
 
 # 运维控制台
@@ -71,7 +71,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 | `/workspace/locations` | 检测点、各自是否在上报，以及它们的上报令牌（签发和更换） |
 | `/workspace/notifications` | 通知渠道，各带服务商的设置和**测试** |
 | `/workspace/machines`、`/workspace/machines/{name}` | 按分组树排列的机器，带标签、账号、连接状态和最近会话；机器的抽屉里有谁能访问它、SSH 检查、连接器和设置历史（[机器和访问](machines.md)） |
-| `/workspace/terminal` | 网页终端：左边是你能访问的机器树，每个会话一个标签，可选登录账号，还有基于 SFTP 的文件管理（`?machine=` 直接打开某台机器） |
+| `/workspace/terminal` | 网页终端：左边是你能访问的机器树，每个会话一个标签，可选登录账号，还有基于 SFTP 的文件管理（`?machine=` 直接打开某台机器）。**并排**同时显示两个标签页；**在所有标签页输入**把你输入的内容发到每个打开的会话，上方有横幅提示，每个会话各自检查、各自记录；复制和粘贴遵循访问规则的 `copy` 和 `paste`；核心机器的终端上淡淡地铺着带你名字、时间和会话的水印（`ssh.watermark`） |
 | `/workspace/jobs`、`/workspace/jobs/{id}` | 在多台机器上同时执行的命令，以及每台机器的输出和退出码 |
 | `/workspace/access-rules`、`/workspace/command-rules` | 谁能以哪个账号、为做什么访问哪些机器；哪些命令会被拦截或标记 |
 | `/workspace/sessions`、`/workspace/sessions/{id}`、`/workspace/sessions/{id}/live` | 成员和 Agent 的 SSH 会话：在线的可以实时查看或强制断开，结束的可以回放，带命令和文件传输（[见下](#the-sessions-page-and-its-replay)） |

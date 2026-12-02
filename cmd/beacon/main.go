@@ -113,7 +113,7 @@ func usage(w io.Writer) {
   beacon machine group list | add NAME [-parent ID] | remove ID | put ID MACHINE… | take ID MACHINE…
   beacon access list | access remove ID | access enable ID | access disable ID
   beacon access add -name N -subjects everyone,user:U,group:G,agent:A,token:T -machines all,NAME,group:ID,label:K=V
-         [-accounts a,b] [-actions shell,exec,upload,download,forward] [-from T] [-until T]
+         [-accounts a,b] [-actions shell,exec,upload,download,forward,copy,paste] [-from T] [-until T]
          [-sources 192.0.2.0/24,…] [-windows 'mon-fri 09:00-18:00;…'] [-time-zone Asia/Shanghai]
                                               who reaches which machines, as which accounts, to do what,
                                               from where and when
@@ -658,6 +658,7 @@ func serve(args []string, stderr io.Writer) int {
 			} else {
 				gate.UpdateSettings(next.SSH.PublicAddress, next.SSH.SourceAddresses, next.SSH.Keep.D(), nextLang, nil)
 			}
+			gate.SetWatermark(next.SSH.Watermark)
 		}
 		oa.SetSettings(next.PublicURL, !next.OAuth.Documents())
 		webSrv.UpdateSettings(nextLang, next.Location, next.Agents, next.Branding)

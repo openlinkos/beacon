@@ -163,7 +163,7 @@ A session without a terminal, such as a tool call or `ssh host command`, sends l
 
 A machine can accept Beacon's certificates for several **accounts**, each with a note on what it may do there (`deploy`: deploys the site; `beacon`: read only). The first is its default. `beacon machine add … -accounts deploy:deploys` adds them, `beacon machine set NAME -accounts …` changes them, and the setup Beacon prints trusts its certificate authority for those accounts alone. A machine also carries **labels** (`env=prod`) and sits in **machine groups**, a tree (`Production / Databases`); a machine may sit in several.
 
-**Access rules** say who reaches which machines, as which accounts, to do what: `shell`, `exec`, `upload`, `download`, `forward`. A rule names people, groups of people, everyone, agents or tokens, selects machines by name, by group or by label, and may be limited in time, to source networks (`-sources 192.0.2.0/24`) and to times of the week (`-windows 'mon-fri 09:00-18:00'`). A critical machine is selected only by name. [Access rules](../reference/permissions.md#access-rules) has the details.
+**Access rules** say who reaches which machines, as which accounts, to do what: `shell`, `exec`, `upload`, `download`, `forward`, and `copy` and `paste` in the console's terminal. A rule names people, groups of people, everyone, agents or tokens, selects machines by name, by group or by label, and may be limited in time, to source networks (`-sources 192.0.2.0/24`) and to times of the week (`-windows 'mon-fri 09:00-18:00'`). A critical machine is selected only by name. [Access rules](../reference/permissions.md#access-rules) has the details.
 
 ```bash
 docker exec beacon beacon machine group add Production
