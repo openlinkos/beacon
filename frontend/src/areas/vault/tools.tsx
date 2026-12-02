@@ -9,8 +9,9 @@ import { href, Link, useLocation, workspacePath } from '../../lib/router'
 import { useMe } from '../../lib/session'
 import { EmptyState, Field, PageHeader, StatCard, copyText, toast } from '../../ui'
 import { PasswordOptionsForm } from './editor'
-import { defaultPasswordOptions, downloadText, generatePassword, may, strengthOf, typeOf, usePassword } from './shared'
-import type { Collection, ItemType, PasswordOptions } from './shared'
+import { GeneratorHistory, UsernameOptionsForm, useUsername, useUsernameOptions } from './generator'
+import { defaultPasswordOptions, downloadText, generatePassword, may, rememberGenerated, strengthOf, typeOf, usePassword } from './shared'
+import type { Collection, GeneratedKind, ItemType, PasswordOptions } from './shared'
 
 // ---- generator
 
@@ -35,7 +36,9 @@ function ToolsNav() {
 
 export function GeneratorPage() {
   const { t } = useI18n()
-  const [kind, setKind] = useState<'password' | 'passphrase'>('password')
+  const [kind, setKind] = useState<GeneratedKind>('password')
+  const [usernameOptions, setUsernameOptions] = useUsernameOptions()
+  const username = useUsername(usernameOptions)
   const [o, setO] = useState<PasswordOptions>(defaultPasswordOptions)
   const [words, setWords] = useState(6)
   const [separator, setSeparator] = useState('-')
@@ -46,6 +49,7 @@ export function GeneratorPage() {
 
   async function generate(next = { kind, o, words, separator, capitalise, number }) {
     setProblem('')
+    if (next.kind === 'username') return
     if (next.kind === 'password') {
       setOut(generatePassword(next.o))
       return
@@ -62,34 +66,37 @@ export function GeneratorPage() {
 
   useEffect(() => { void generate() }, [kind, o, words, separator, capitalise, number]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const strength = out ? strengthOf(out.bits) : null
+  const shown = kind === 'username' ? username.out : out
+  const shownProblem = kind === 'username' ? username.problem : problem
+  const strength = shown && kind !== 'username' ? strengthOf(shown.bits) : null
+  const kinds: { kind: GeneratedKind; label: string }[] = [{ kind: 'password', label: t('Password') }, { kind: 'passphrase', label: t('Passphrase') }, { kind: 'username', label: t('Username') }]
   return (
     <div className="page-stack vault-narrow">
-      <PageHeader title={t('Generator')} subtitle={t('Passwords are made in your browser; passphrases come from the EFF word list on the server. Neither is kept.')} />
+      <PageHeader title={t('Generator')} subtitle={t('Passwords are made in your browser; passphrases and usernames on the server, which holds the word list. Nothing is kept there.')} />
       <ToolsNav />
       <section className="panel panel-pad vault-generator">
         <div className="vault-type-switch" role="radiogroup" aria-label={t('Kind')}>
-          {(['password', 'passphrase'] as const).map(k => (
-            <button key={k} type="button" role="radio" aria-checked={kind === k} className="vault-type-choice" onClick={() => setKind(k)}>
-              {k === 'password' ? t('Password') : t('Passphrase')}
+          {kinds.map(k => (
+            <button key={k.kind} type="button" role="radio" aria-checked={kind === k.kind} className="vault-type-choice" onClick={() => setKind(k.kind)}>
+              {k.label}
             </button>
           ))}
         </div>
         <div className="vault-generated vault-generated-big">
-          <span className="mono">{out?.value ?? t('These options cannot be met.')}</span>
-          <button type="button" className="icon-button" aria-label={t('Generate again')} title={t('Generate again')} onClick={() => void generate()}>
+          <span className="mono">{shown?.value ?? (kind === 'username' ? t('Fill in the options below.') : t('These options cannot be met.'))}</span>
+          <button type="button" className="icon-button" aria-label={t('Generate again')} title={t('Generate again')} onClick={() => (kind === 'username' ? username.again() : void generate())}>
             <Icon name="refresh-cw" size="sm" />
           </button>
-          <button type="button" className="icon-button" aria-label={t('Copy')} title={t('Copy')} disabled={!out}
-            onClick={() => out && void copyText(out.value, t('Copied; the clipboard clears in 30 seconds'), true)}>
+          <button type="button" className="icon-button" aria-label={t('Copy')} title={t('Copy')} disabled={!shown}
+            onClick={() => { if (shown) { rememberGenerated(shown.value, kind); void copyText(shown.value, t('Copied; the clipboard clears in 30 seconds'), true) } }}>
             <Icon name="copy" size="sm" />
           </button>
         </div>
-        {strength && <p className={'vault-strength tone-' + strength.tone}>{t(strength.label)} · {t('{bits} bits', { bits: out!.bits })}</p>}
-        {problem && <p className="operation-error">{problem}</p>}
-        {kind === 'password'
-          ? <PasswordOptionsForm o={o} onChange={setO} />
-          : (
+        {strength && <p className={'vault-strength tone-' + strength.tone}>{t(strength.label)} · {t('{bits} bits', { bits: shown!.bits })}</p>}
+        {shownProblem && <p className="operation-error">{shownProblem}</p>}
+        {kind === 'username' && <UsernameOptionsForm o={usernameOptions} onChange={setUsernameOptions} />}
+        {kind === 'password' && <PasswordOptionsForm o={o} onChange={setO} />}
+        {kind === 'passphrase' && (
             <div className="vault-generator-options">
               <label className="vault-length">
                 <span>{t('Words')} <strong>{words}</strong></span>
@@ -105,6 +112,7 @@ export function GeneratorPage() {
             </div>
           )}
       </section>
+      <GeneratorHistory />
     </div>
   )
 }

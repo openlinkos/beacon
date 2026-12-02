@@ -329,7 +329,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Fair":                "一般",
 	"Strong":              "强",
 
-	"Passwords are made in your browser; passphrases come from the EFF word list on the server. Neither is kept.": "密码在你的浏览器里生成；密码短语由服务器从 EFF 词表生成。两者都不会保存。",
+	"Passwords are made in your browser; passphrases and usernames on the server, which holds the word list. Nothing is kept there.": "密码在你的浏览器里生成；口令短语和用户名由持有词表的服务器生成，服务器上不留存。",
 
 	"Passphrase":           "密码短语",
 	"Words":                "单词数",
@@ -518,4 +518,20 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Its {count} attachments stay with the original.":                         "它的 {count} 个附件留在原条目上。",
 	"Attachments are never copied.":                                           "附件从不复制。",
 	"The password history starts afresh.":                                     "密码历史从头开始。",
+	// the username generator and the generator's history
+	"Random word":          "随机单词",
+	"Plus-addressed email": "加号邮箱地址",
+	"Catch-all email":      "全收邮箱地址",
+	"A word from the EFF list, with a number if you like.":                                        "从 EFF 词表中选一个单词，可以附加数字。",
+	"Your address with +random before the @: mail still reaches you, and each site gets its own.": "在你的邮箱地址 @ 前加上 +随机串：邮件照样送到你这里，每个网站各用一个。",
+	"A random address at a domain whose every address reaches you.":                               "在一个所有地址都会转到你这里的域名下生成随机地址。",
+	"Capitalise":                  "首字母大写",
+	"Email address":               "邮箱地址",
+	"Fill in the options below.":  "请填写下面的选项。",
+	"Use this username":           "使用这个用户名",
+	"Generator history":           "生成历史",
+	"History":                     "历史",
+	"Clear history":               "清除历史",
+	"Nothing copied or used yet.": "还没有复制或使用过任何值。",
+	"The last {count} values you copied or used, kept only in this browser tab and never sent to Beacon. Closing the tab clears them.": "你最近复制或使用过的 {count} 个值，只保存在这个浏览器标签页里，从不发送给 Beacon。关闭标签页即清除。",
 }

@@ -130,7 +130,11 @@ Deleting an item moves it to the trash, where it can be restored for 30 days; th
 
 ## Generator and TOTP {#generator}
 
-The generator makes passwords of 5 to 128 characters (upper and lower case, digits, symbols, avoiding look-alike characters, with minimum digits and symbols) and passphrases of 3 to 20 words from the EFF large word list, with a separator, capitals and a number, all from `crypto/rand`. The console generates in the browser too.
+The generator makes passwords of 5 to 128 characters (upper and lower case, digits, symbols, avoiding look-alike characters, with minimum digits and symbols) and passphrases of 3 to 20 words from the EFF large word list, with a separator, capitals and a number, all from `crypto/rand`. The console generates passwords in the browser, and passphrases and usernames through the API.
+
+It makes usernames too, as Bitwarden's does: a random word from the same list (capitalised, and with four digits, if you like); your email address with `+` and eight random letters and digits before the `@` (`name+k3x9q2mf@example.com`), for a mailbox that delivers what follows a `+` to you; or eight random characters at a domain whose every address reaches you (`k3x9q2mf@example.com`). The item form has the generator beside the username as well as the password.
+
+The console keeps the last 20 values you copied or used from the generator, with when, in the browser tab's session storage: they are never sent to Beacon, and closing the tab clears them. **Generator history**, on the generator page and beside the item form's generators, lists them to copy again; **Clear history** empties it.
 
 A login's TOTP gives the current code and the seconds it still holds (RFC 6238 with SHA-1, SHA-256 or SHA-512, 6 to 10 digits, any period). People with `view` see it; an agent with a `read` grant gets the current code with `read_secret`.
 

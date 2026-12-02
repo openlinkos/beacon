@@ -2732,16 +2732,16 @@ paths:
   /vault/generate:
     post:
       tags: [Governance]
-      summary: Generate a password or a passphrase
-      description: "Any person or agent. crypto/rand; a passphrase from the EFF large word list."
+      summary: Generate a password, a passphrase or a username
+      description: "Any person or agent. crypto/rand; a passphrase from the EFF large word list. A username (type username) as Bitwarden's generator makes them: a random word from the same list (username_type word, with capitalise and include_number, four digits), email with +random before its @ (plus_email), or a random address at domain (catch_all); the random part is eight lower-case letters and digits. Nothing generated is kept."
       requestBody:
         required: false
         content:
           application/json:
-            schema: {type: object, properties: {type: {type: string, enum: [password, passphrase]}, length: {type: integer, minimum: 5, maximum: 128}, uppercase: {type: boolean}, lowercase: {type: boolean}, digits: {type: boolean}, symbols: {type: boolean}, avoid_ambiguous: {type: boolean}, min_digits: {type: integer}, min_symbols: {type: integer}, words: {type: integer, minimum: 3, maximum: 20}, separator: {type: string, maxLength: 3}, capitalise: {type: boolean}, include_number: {type: boolean}}}
+            schema: {type: object, properties: {type: {type: string, enum: [password, passphrase, username]}, username_type: {type: string, enum: [word, plus_email, catch_all]}, email: {type: string, description: "plus_email: the address to add +random to"}, domain: {type: string, description: "catch_all: the domain whose every address reaches you"}, length: {type: integer, minimum: 5, maximum: 128}, uppercase: {type: boolean}, lowercase: {type: boolean}, digits: {type: boolean}, symbols: {type: boolean}, avoid_ambiguous: {type: boolean}, min_digits: {type: integer}, min_symbols: {type: integer}, words: {type: integer, minimum: 3, maximum: 20}, separator: {type: string, maxLength: 3}, capitalise: {type: boolean}, include_number: {type: boolean}}}
       responses:
         "200":
-          description: Generate a password or a passphrase
+          description: Generate a password, a passphrase or a username
           content:
             application/json:
               schema: {type: object, properties: {value: {type: string}, entropy_bits: {type: number}}}

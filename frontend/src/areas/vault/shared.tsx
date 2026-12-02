@@ -1,7 +1,7 @@
 // What the vault's pages share: the API's shapes (GET /api/v1/vault/items and friends), the item
 // types, asking for the password when the vault wants it again, and the password generator, which runs
 // in the browser with crypto.getRandomValues.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, apiURL, csrf, errorText } from '../../lib/api'
@@ -333,6 +333,76 @@ export function generatePassword(o: PasswordOptions): { value: string; bits: num
     [out[i], out[j]] = [out[j], out[i]]
   }
   return { value: out.join(''), bits: Math.round(o.length * Math.log2(all.length)) }
+}
+
+// ---- usernames, made by the server (POST /vault/generate), which holds the word list
+
+export type UsernameKind = 'word' | 'plus_email' | 'catch_all'
+export type UsernameOptions = { kind: UsernameKind; capitalise: boolean; number: boolean; email: string; domain: string }
+
+export const defaultUsernameOptions: UsernameOptions = { kind: 'word', capitalise: false, number: false, email: '', domain: '' }
+
+export const usernameKinds: { kind: UsernameKind; label: string; help: string }[] = [
+  { kind: 'word', label: msg('Random word'), help: msg('A word from the EFF list, with a number if you like.') },
+  { kind: 'plus_email', label: msg('Plus-addressed email'), help: msg('Your address with +random before the @: mail still reaches you, and each site gets its own.') },
+  { kind: 'catch_all', label: msg('Catch-all email'), help: msg('A random address at a domain whose every address reaches you.') },
+]
+
+// generateUsername asks the vault for a username, or null when the options are not complete yet (no
+// address or domain); it throws what the API says is wrong.
+export async function generateUsername(o: UsernameOptions): Promise<{ value: string; bits: number } | null> {
+  if (o.kind === 'plus_email' && !o.email.includes('@')) return null
+  if (o.kind === 'catch_all' && !o.domain.trim()) return null
+  const g = await api.post<{ value: string; entropy_bits: number }>('/vault/generate', {
+    type: 'username', username_type: o.kind, capitalise: o.capitalise, include_number: o.number,
+    email: o.kind === 'plus_email' ? o.email.trim() : undefined, domain: o.kind === 'catch_all' ? o.domain.trim() : undefined,
+  })
+  return { value: g.value, bits: Math.round(g.entropy_bits) }
+}
+
+// ---- the generator's history: the last values copied or used, in this browser tab only
+
+export type GeneratedKind = 'password' | 'passphrase' | 'username'
+export type GeneratedEntry = { value: string; kind: GeneratedKind; at: string }
+
+const historyKey = 'beacon.vault.generator-history'
+const historyEvent = 'beacon-generator-history'
+export const historyLength = 20
+
+function readHistory(): GeneratedEntry[] {
+  try {
+    const list = JSON.parse(sessionStorage.getItem(historyKey) ?? '[]') as GeneratedEntry[]
+    return Array.isArray(list) ? list.filter(x => typeof x?.value === 'string').slice(0, historyLength) : []
+  } catch {
+    return []
+  }
+}
+
+function writeHistory(list: GeneratedEntry[]) {
+  try {
+    if (list.length) sessionStorage.setItem(historyKey, JSON.stringify(list))
+    else sessionStorage.removeItem(historyKey)
+  } catch {
+    // storage refused (a private window's quota): the history just stays empty
+  }
+  window.dispatchEvent(new Event(historyEvent))
+}
+
+// rememberGenerated puts a value the person copied or used at the top of the history. It stays in
+// sessionStorage, which this tab alone reads and closing it clears; it is never sent to Beacon.
+export function rememberGenerated(value: string, kind: GeneratedKind) {
+  if (!value) return
+  writeHistory([{ value, kind, at: new Date().toISOString() }, ...readHistory().filter(x => x.value !== value)].slice(0, historyLength))
+}
+
+export function useGeneratorHistory(): [GeneratedEntry[], () => void] {
+  const [list, setList] = useState(readHistory)
+  useEffect(() => {
+    const update = () => setList(readHistory())
+    window.addEventListener(historyEvent, update)
+    return () => window.removeEventListener(historyEvent, update)
+  }, [])
+  return [list, () => writeHistory([])]
 }
 
 // strengthOf is a rough word for bits of entropy.
