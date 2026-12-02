@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.54`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 38 | 12 | 17 | 1 |
 | JumpServer | 25 | 8 | 18 | 5 |
-| Vaultwarden and Bitwarden | 27 | 11 | 15 | 1 |
+| Vaultwarden and Bitwarden | 28 | 11 | 14 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -293,7 +293,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | What Bitwarden has | Beacon | Notes |
 | --- | --- | --- |
 | Text Sends, encrypted in the browser, with a password, a view limit, expiry and deletion dates, and the sender hidden | Yes | [Send](../guide/vault.md#send) |
-| File Sends | No | |
+| File Sends | Yes | Encrypted in the browser like text, at most 100 MiB unless an owner allows more ([Send](../guide/vault.md#send)) |
 | Emergency access with a wait time, approved or rejected | Yes | The grantor is told in the alert chat and above their vault, not by email ([Emergency access](../guide/vault.md#emergency-access)) |
 | Emergency takeover | Partial | Moves the grantor's personal items to the contact; does not hand over the account itself ([Emergency access](../guide/vault.md#emergency-access)) |
 | Attachments, with size limits | Yes | Encrypted on the server ([Attachments](../guide/vault.md#attachments)) |
@@ -372,7 +372,7 @@ Every row above marked Partial or No, in one place.
 **The vault, against Vaultwarden and Bitwarden:**
 
 - Partial: address matching (short suffix list, no equivalent domains); custom fields (no linked fields); collection permissions (no "edit, except passwords"); roles (no admin or custom roles); policies (two-factor only); emergency takeover (items, not the account); import (six formats); exporting a whole organisation (a collection at a time); the browser extension (no stores, no Safari); locking (a recent sign-in, no lock); the command line (on the host only).
-- No: passkeys; several organisations; forwarded email aliases; QR codes; file Sends; reports of missing two-step login and of breaches; email codes, security keys, YubiKey and Duo; remembering a device; offering to save or update a login; filling when a page loads; desktop and phone apps; the vault offline; email invitations and notices.
+- No: passkeys; several organisations; forwarded email aliases; QR codes; reports of missing two-step login and of breaches; email codes, security keys, YubiKey and Duo; remembering a device; offering to save or update a login; filling when a page loads; desktop and phone apps; the vault offline; email invitations and notices.
 
 ## How to check
 

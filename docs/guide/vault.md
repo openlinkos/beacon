@@ -8,7 +8,7 @@ The model follows Bitwarden's, so a team that keeps its passwords in Vaultwarden
 
 **Vault › Items** is laid out as Bitwarden's web vault: filters on the left (all items, favourites, the trash, each type, your folders and the collections), the list in the middle with the username and password a click away, and the open item on the right. There you copy or show each field, watch the TOTP code count down, open a website, upload, download and delete its attachments (or drop files on it), see who can see the item and which agents have it, and read what was done with it. **New item** asks for the type first; the password field has the generator beside it. When a secret needs your password again, the console asks for it and carries on.
 
-**Collections** lists the collections you are in, with their members, permissions and agents. **Send**, **Emergency access** and **Reports** are the pages of the same names, and **Tools** holds the generator, import and export, as in Bitwarden; an owner switches the exposed-password check on, and sets the hosts API credentials may go to and the attachments' limits, under **Tools › Settings**. ⌘ K finds an item by name.
+**Collections** lists the collections you are in, with their members, permissions and agents. **Send** (texts and files), **Emergency access** and **Reports** are the pages of the same names, and **Tools** holds the generator, import and export, as in Bitwarden; an owner switches the exposed-password check on, and sets the hosts API credentials may go to and the attachments' limits, under **Tools › Settings**. ⌘ K finds an item by name.
 
 ## Fill from your browser {#browser}
 
@@ -80,7 +80,7 @@ A list shows each item's name and summary (username, addresses, card brand and l
 
 ## Attachments {#attachments}
 
-Any item can hold files of any type, as in Bitwarden: recovery codes, a signed contract, a key file. Each file is at most 100 MiB unless an owner sets `credentials.attachment_max_mib` (up to 4096), and `credentials.attachment_vault_max_mib` can cap what each person's own vault, and the shared collections together, hold in all. An item holds at most 100 files.
+Any item can hold files of any type, as in Bitwarden: recovery codes, a signed contract, a key file. Each file is at most 100 MiB unless an owner sets `credentials.attachment_max_mib` (up to 4096), and `credentials.attachment_vault_max_mib` can cap what each person's own vault (with the files of their [Sends](#send)), and the shared collections together, hold in all. An item holds at most 100 files.
 
 | Permission on the item | May |
 | --- | --- |
@@ -142,13 +142,17 @@ A login's TOTP gives the current code and the seconds it still holds (RFC 6238 w
 
 ## Send {#send}
 
-A Send shares a text by link, with an expiry, a deletion date (at most 31 days), a maximum number of views, an optional password and whether to show who sent it. The browser encrypts the text with AES-256-GCM under a random key that goes only in the link's fragment (`/send/{id}#key`), which browsers never send to a server: Beacon keeps only the ciphertext and the settings, and cannot read the text. Opening the link counts a view; a disabled, expired or used-up Send says it is no longer available, and Beacon deletes it after its deletion date.
+A Send shares a text or a file by link, as Bitwarden's does, with an expiry, a deletion date (at most 31 days), a maximum number of views, an optional password and whether to show who sent it. The browser encrypts it with AES-256-GCM under a random key that goes only in the link's fragment (`/send/{id}#key`), which browsers never send to a server: Beacon keeps only the ciphertext and the settings, and cannot read the text, the file or the file's name. Showing a text counts a view; a file's page shows its name and size, and each download counts a view. A disabled, expired or used-up Send says it is no longer available, and Beacon deletes it, with its file, after its deletion date.
+
+A file is at most 100 MiB unless an owner sets `credentials.send_file_max_mib` (up to 4096, under **Vault › Tools › Settings**), and it counts towards `credentials.attachment_vault_max_mib` with the sender's attachments. As in Bitwarden, the browser encrypts and decrypts the whole file in memory. The encrypted files are in `<data-dir>/vault-sends/`; a file Send whose upload never finished is deleted a day later.
 
 The protocol, for the console and any other client:
 
 1. Make a 32-byte key and a 12-byte IV with a cryptographic random generator, and encrypt the UTF-8 JSON `{"text": "…"}` with AES-256-GCM (16-byte tag, no additional data).
 2. `POST /api/v1/vault/sends` with `ciphertext` and `iv` (base64url without padding) and the settings. The answer's `id` and the key make the link `/send/{id}#{base64url key}`.
 3. The recipient's page reads the key from the fragment, `POST /api/v1/vault/sends/{id}/access` (with `password` if asked for), and decrypts `ciphertext` with `iv`.
+
+For a file, step 1 encrypts `{"file": {"name": "…", "type": "…", "size": …}}`, and the file itself under the same key with a new IV: the encrypted file is that IV followed by the ciphertext and its tag. Step 2 adds `"type": "file"` and `file_size`, the encrypted file's length, and then `PUT /api/v1/vault/sends/{id}/file` sends the encrypted file; the link opens once all of it has arrived. In step 3, `access` answers the name and size without counting a view, and `POST /api/v1/vault/sends/{id}/access/file` (with `password` if asked for) answers the encrypted file and counts one.
 
 ## Emergency access {#emergency-access}
 

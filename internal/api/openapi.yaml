@@ -92,7 +92,7 @@ components:
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
             vault.collection_not_empty, vault.exposed_check_off, vault.upstream, vault.unavailable, vault.anchor_pending,
             vault.attachment_too_large, vault.storage_full, vault.emergency_state,
-            send.not_found, send.password_required, send.password_wrong,
+            send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable,
             access.denied, command.blocked, rule.not_found, rule.changed, rule.direct, group.not_found, subject.not_found,
@@ -337,6 +337,9 @@ components:
       required: [id, has_password, hide_sender, disabled, views, available, revision, deletion_at]
       properties:
         id: {type: string, description: "The link is /send/{id}#{key}; the key never reaches Beacon"}
+        type: {type: string, enum: [text, file]}
+        file_size: {type: integer, description: "A file Send's encrypted file, in bytes"}
+        file_uploaded: {type: boolean, description: "A file Send's file arrived whole; until then its link opens nothing"}
         name: {type: string, description: "The owner's own label; never shown to the recipient"}
         has_password: {type: boolean}
         hide_sender: {type: boolean}
@@ -352,8 +355,10 @@ components:
     VaultSendInput:
       type: object
       additionalProperties: false
-      description: "The browser encrypts the text (UTF-8 JSON {\"text\": ...}) with AES-256-GCM under a random 32-byte key and a random 12-byte IV, no additional data; ciphertext (with its 16-byte tag) and iv are base64url without padding. The key goes only in the link's fragment."
+      description: "The browser encrypts the text (UTF-8 JSON {\"text\": ...}) with AES-256-GCM under a random 32-byte key and a random 12-byte IV, no additional data; ciphertext (with its 16-byte tag) and iv are base64url without padding. The key goes only in the link's fragment. A file Send (type file) encrypts the file's name, type and size the same way ({\"file\": {\"name\", \"type\", \"size\"}}), gives the length of its encrypted file (file_size: a fresh 12-byte IV, then the AES-256-GCM ciphertext and tag of the file under the same key), and sends that file with PUT /vault/sends/{id}/file. Type, file_size and a file Send's ciphertext do not change."
       properties:
+        type: {type: string, enum: [text, file], description: "When made; text when left out"}
+        file_size: {type: integer, description: "type file: the encrypted file's length, at most credentials.send_file_max_mib (100 MiB unless set) plus 28 bytes (send.file_too_large), within the person's room (vault.storage_full)"}
         name: {type: string, maxLength: 200}
         ciphertext: {type: string}
         iv: {type: string}
@@ -2802,11 +2807,30 @@ paths:
       responses:
         "204": {description: Done}
         default: {$ref: "#/components/responses/Error"}
+  /vault/sends/{id}/file:
+    put:
+      tags: [Governance]
+      summary: Upload a file Send's encrypted file
+      description: "Its owner, once: the body is the encrypted file, exactly file_size bytes as the Send was made with, written as it arrives. The Send's link opens once it is whole. Recorded."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        "200":
+          description: The Send, with its file
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultSend"}
+        default: {$ref: "#/components/responses/Error"}
   /vault/sends/{id}/access:
     post:
       tags: [Governance]
       summary: Open a Send
-      description: "No credential: the link is the key. Counts a view; a Send that is disabled, expired, past its deletion date or out of views is send.not_found. A protected Send needs its password (send.password_required, send.password_wrong). Limited per address."
+      description: "No credential: the link is the key. Counts a view of a text; of a file Send it answers the encrypted name and size without counting (the download counts). A Send that is disabled, expired, past its deletion date, out of views or still waiting for its file is send.not_found. A protected Send needs its password (send.password_required, send.password_wrong). Limited per address."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -2820,7 +2844,27 @@ paths:
           description: Open a Send
           content:
             application/json:
-              schema: {type: object, required: [ciphertext, iv, deletion_at], properties: {ciphertext: {type: string}, iv: {type: string}, sender: {type: string}, expires_at: {type: string, format: date-time}, deletion_at: {type: string, format: date-time}, views_left: {type: integer}}}
+              schema: {type: object, required: [type, ciphertext, iv, deletion_at], properties: {type: {type: string, enum: [text, file]}, file_size: {type: integer}, ciphertext: {type: string}, iv: {type: string}, sender: {type: string}, expires_at: {type: string, format: date-time}, deletion_at: {type: string, format: date-time}, views_left: {type: integer}}}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/sends/{id}/access/file:
+    post:
+      tags: [Governance]
+      summary: Download a file Send's encrypted file
+      description: "No credential: the link is the key. The encrypted file (application/octet-stream: the 12-byte IV, then the AES-256-GCM ciphertext and tag), which the recipient's browser decrypts with the key in the link. Counts a view, recorded before the file is read; the same answers as opening it otherwise, with the password in the body for a protected Send. Limited per address."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object, properties: {password: {type: string}}}
+      security: []
+      responses:
+        "200":
+          description: The encrypted file
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
         default: {$ref: "#/components/responses/Error"}
   /vault/import/preview:
     post:

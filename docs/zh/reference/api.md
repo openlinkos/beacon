@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-9b7c23eb
+sourceHash: sha256-b33da713
 ---
 
 # REST API
@@ -433,10 +433,12 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/vault/emergency-access/{id}/takeover` | 已获接管授权的联系人 | 把授予者的全部个人条目移到自己的密码库，或自己可以编辑的集合（`collection_id`）；需要 `password` |
 | `POST /api/v1/vault/generate` | 人或 Agent | 生成密码（`length`、`uppercase`、`lowercase`、`digits`、`symbols`、`avoid_ambiguous`、`min_digits`、`min_symbols`）、口令短语（`type: passphrase`、`words`、`separator`、`capitalise`、`include_number`）或用户名（`type: username`；`username_type` 为 `word` 时可用 `capitalise` 和 `include_number`，为 `plus_email` 时给出 `email`，为 `catch_all` 时给出 `domain`），附带其熵值 |
 | `GET /api/v1/vault/sends` | 人 | 自己的 Send |
-| `POST /api/v1/vault/sends` | 人 | 保存一个浏览器已加密的 Send（`ciphertext`、`iv`、`name`、`password`、`hide_sender`、`disabled`、`max_views`、`expires_at`、`deletion_at`） |
+| `POST /api/v1/vault/sends` | 人 | 保存一个浏览器已加密的 Send（`ciphertext`、`iv`、`name`、`password`、`hide_sender`、`disabled`、`max_views`、`expires_at`、`deletion_at`）；文件 Send 另带 `type: file` 和 `file_size`（加密后文件的长度），不超过 `credentials.send_file_max_mib` |
 | `PATCH /api/v1/vault/sends/{id}` | 创建它的人 | 在给定的 `revision` 上修改 |
-| `DELETE /api/v1/vault/sends/{id}` | 创建它的人 | 删除；链接随即失效 |
-| `POST /api/v1/vault/sends/{id}/access` | 不需要 | 打开 Send：返回 `ciphertext`、`iv`、`sender`（未隐藏时）、日期和剩余查看次数。计一次查看 |
+| `DELETE /api/v1/vault/sends/{id}` | 创建它的人 | 连同文件删除；链接随即失效 |
+| `PUT /api/v1/vault/sends/{id}/file` | 创建它的人 | 上传文件 Send 加密后的文件，只能一次：请求体正好 `file_size` 字节。文件到达后链接才能打开 |
+| `POST /api/v1/vault/sends/{id}/access` | 不需要 | 打开 Send：返回 `type`、`ciphertext`、`iv`、`sender`（未隐藏时）、日期和剩余查看次数。打开文本计一次查看；文件 Send 返回加密的文件名和大小以及 `file_size`，不计查看 |
+| `POST /api/v1/vault/sends/{id}/access/file` | 不需要 | 文件 Send 加密后的文件，有密码时附上 `password`。计一次查看 |
 | `POST /api/v1/vault/import/preview` | 人 | 文件（`format`、`content`、`collection_id`、`password`）里有什么、哪些无法导入，不做任何改动 |
 | `POST /api/v1/vault/import` | 人 | 导入到自己的密码库或自己可以编辑的集合 |
 | `POST /api/v1/vault/export` | 人 | 以 Bitwarden 的 JSON（`format` 为 `json`，或 `encrypted_json` 并附 `export_password`）或 CSV（`csv`：只含登录和安全笔记，其余的数量见 `items_left_out`）导出自己的密码库或自己管理的集合；需要 `password` |
@@ -463,6 +465,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `send.not_found` | 404 | Send 不存在或已不再可用 |
 | `send.password_required` | 401 | Send 受密码保护 |
 | `send.password_wrong` | 403 | Send 的密码不对 |
+| `send.file_too_large` | 413 | 文件超过了 `credentials.send_file_max_mib` 允许的大小 |
 
 ## 令牌 {#the-token}
 

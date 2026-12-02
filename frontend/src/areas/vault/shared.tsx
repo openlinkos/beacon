@@ -110,6 +110,25 @@ export function uploadAttachment(item: string, file: File, onProgress: (fraction
   })
 }
 
+// uploadSendFile sends a file Send's encrypted file (PUT /vault/sends/{id}/file), telling onProgress
+// how much (0 to 1) has gone.
+export function uploadSendFile(id: string, body: Blob, onProgress: (fraction: number) => void): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('PUT', apiURL(`/vault/sends/${encodeURIComponent(id)}/file`))
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream')
+    xhr.setRequestHeader('Accept', 'application/json')
+    if (csrf()) xhr.setRequestHeader('X-CSRF-Token', csrf())
+    xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded / e.total) }
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) resolve(JSON.parse(xhr.responseText))
+      else reject(failure(xhr.status, xhr.responseText))
+    }
+    xhr.onerror = () => reject(new ApiError(0, 'network', 'the upload could not reach Beacon'))
+    xhr.send(body)
+  })
+}
+
 // downloadAttachment fetches an attachment (recorded before it is sent) and saves it under its name.
 // password is the person's own, for a reprompt item.
 export async function downloadAttachment(item: string, a: Attachment, password?: string): Promise<void> {

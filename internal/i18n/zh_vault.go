@@ -273,13 +273,9 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Views":                              "查看次数",
 	"New Send":                           "新建 Send",
 
-	"Share a text by a link that expires. It is encrypted in your browser; Beacon cannot read it.": "用会过期的链接分享一段文字。它在你的浏览器里加密，Beacon 无法读取。",
-
 	"Sends":        "Send 列表",
 	"Search Sends": "搜索 Send",
 	"No Sends":     "没有 Send",
-
-	"A Send shares a password or a note with someone once, without putting it in a chat.": "Send 让你把密码或备忘分享给别人一次，而不用发在聊天里。",
 
 	"Your Send link": "你的 Send 链接",
 
@@ -305,9 +301,6 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 
 	"This Send does not exist or is no longer available.": "这个 Send 不存在或已不可用。",
 
-	"It is decrypted in this browser. Opening it counts as one view, and it may stop working after that.": "内容会在这个浏览器里解密。打开一次计为一次查看，之后链接可能失效。",
-
-	"Show the text":                        "显示内容",
 	"This Send is protected by a password": "这个 Send 设了密码",
 	"Sent by {who}.":                       "由 {who} 发送。",
 	"Available until {when}.":              "可用至 {when}。",
@@ -431,7 +424,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Largest attachment (MiB)":    "单个附件上限（MiB）",
 	"1 to 4096; empty: 100.":      "1 到 4096；留空：100。",
 	"Attachments per vault (MiB)": "每个密码库的附件总量（MiB）",
-	"Each person's own vault, and the shared collections together. Empty: no limit.": "每个人自己的密码库各算一份，共享集合合起来算一份。留空：不设上限。",
+	"Each person's own vault with their file Sends, and the shared collections together. Empty: no limit.": "每个人自己的密码库（连同其文件 Send）各算一份，共享集合合起来算一份。留空：不限。",
 
 	// emergency access
 	"Emergency access":                    "紧急访问",
@@ -545,4 +538,23 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Expand {name}":              "展开 {name}",
 	"Name of the new folder; a / nests it inside another, as in Work/Clients":                         "新文件夹的名称；用 / 可以把它放进另一个文件夹，例如 Work/Clients",
 	"Its items stay in the vault, in no folder. The folders inside it stay, under their whole names.": "其中的条目仍在密码库中，不再属于任何文件夹。里面的文件夹会以完整名称保留。",
+	// file Sends
+	"Share a text or a file by a link that expires. It is encrypted in your browser; Beacon cannot read it.": "通过一个会过期的链接分享文本或文件。它在你的浏览器里加密，Beacon 无法读取。",
+	"A Send shares a password, a note or a file with someone once, without putting it in a chat.":            "Send 可以把密码、笔记或文件一次性分享给某人，而不必发在聊天里。",
+	"Its link stops working at once, and its file is deleted.":                                               "它的链接立即失效，文件也会被删除。",
+	"Untitled file":     "未命名文件",
+	"File, {size}":      "文件，{size}",
+	"Upload unfinished": "上传未完成",
+	"At most {size}. Encrypted in this browser before it leaves it; its name is encrypted too.": "最大 {size}。文件在离开这个浏览器之前就已加密，文件名也会加密。",
+	"Choose a file, or drop it here":                             "选择一个文件，或把它拖到这里",
+	"The file is larger than {size}, the most a Send may share.": "文件超过了 Send 能分享的上限 {size}。",
+	"0: no limit. Each download counts.":                         "0：不限。每次下载都计一次。",
+	"Uploading":                                                  "正在上传",
+	"Uploading the encrypted file… {percent}%":                   "正在上传加密后的文件… {percent}%",
+	"It is decrypted in this browser. Showing a text or downloading a file counts as one view, and it may stop working after that.": "它在这个浏览器里解密。显示文本或下载文件都计为一次查看，之后链接可能失效。",
+	"Downloading": "正在下载",
+	"Downloading and decrypting… {percent}%":                                                       "正在下载并解密… {percent}%",
+	"Downloaded and decrypted in this browser.":                                                    "已在这个浏览器里下载并解密。",
+	"The file does not open with this link's key: it may have been changed on the way. Try again.": "这个链接的密钥打不开该文件：它可能在传输中被改动了。请重试。",
+	"Largest file Send (MiB)":                                                                      "文件 Send 的上限（MiB）",
 }

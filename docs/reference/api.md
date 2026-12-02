@@ -429,10 +429,12 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `POST /api/v1/vault/emergency-access/{id}/takeover` | the contact, takeover granted | Move all the grantor's personal items into their own vault or a collection they edit (`collection_id`); needs `password` |
 | `POST /api/v1/vault/generate` | person or agent | A password (`length`, `uppercase`, `lowercase`, `digits`, `symbols`, `avoid_ambiguous`, `min_digits`, `min_symbols`) a passphrase (`type: passphrase`, `words`, `separator`, `capitalise`, `include_number`), or a username (`type: username`, `username_type` `word` with `capitalise` and `include_number`, `plus_email` with `email`, or `catch_all` with `domain`), with its entropy |
 | `GET /api/v1/vault/sends` | person | Their Sends |
-| `POST /api/v1/vault/sends` | person | Store a Send the browser encrypted (`ciphertext`, `iv`, `name`, `password`, `hide_sender`, `disabled`, `max_views`, `expires_at`, `deletion_at`) |
+| `POST /api/v1/vault/sends` | person | Store a Send the browser encrypted (`ciphertext`, `iv`, `name`, `password`, `hide_sender`, `disabled`, `max_views`, `expires_at`, `deletion_at`); a file Send with `type: file` and `file_size`, the encrypted file's length, within `credentials.send_file_max_mib` |
 | `PATCH /api/v1/vault/sends/{id}` | its owner | Change it at its `revision` |
-| `DELETE /api/v1/vault/sends/{id}` | its owner | Delete it; the link stops working |
-| `POST /api/v1/vault/sends/{id}/access` | none | Open a Send: its `ciphertext`, `iv`, `sender` (unless hidden), dates and views left. Counts a view |
+| `DELETE /api/v1/vault/sends/{id}` | its owner | Delete it, with its file; the link stops working |
+| `PUT /api/v1/vault/sends/{id}/file` | its owner | A file Send's encrypted file, once: the body, exactly `file_size` bytes. The link opens when it has arrived |
+| `POST /api/v1/vault/sends/{id}/access` | none | Open a Send: its `type`, `ciphertext`, `iv`, `sender` (unless hidden), dates and views left. Counts a view of a text; a file Send's answer (its name and size, encrypted, and `file_size`) counts none |
+| `POST /api/v1/vault/sends/{id}/access/file` | none | A file Send's encrypted file, with `password` if it has one. Counts a view |
 | `POST /api/v1/vault/import/preview` | person | What a file (`format`, `content`, `collection_id`, `password`) holds and what cannot be imported, changing nothing |
 | `POST /api/v1/vault/import` | person | Import it into their own vault or a collection they may edit |
 | `POST /api/v1/vault/export` | person | Their own vault or a collection they manage, in Bitwarden's JSON (`format` `json` or `encrypted_json` with `export_password`) or CSV (`csv`: logins and secure notes; `items_left_out` counts the rest); needs `password` |
@@ -459,6 +461,7 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `send.not_found` | 404 | The Send does not exist or is no longer available |
 | `send.password_required` | 401 | The Send is protected by a password |
 | `send.password_wrong` | 403 | The Send's password is not right |
+| `send.file_too_large` | 413 | The file is larger than `credentials.send_file_max_mib` allows |
 
 ## The token
 

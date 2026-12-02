@@ -125,9 +125,14 @@ type Credentials struct {
 	// AttachmentMaxMiB is the most one file attached to an item may hold, in MiB (0: 100).
 	AttachmentMaxMiB int `json:"attachment_max_mib,omitempty"`
 	// AttachmentVaultMaxMiB is the most a vault's attachments may hold together, in MiB: each person's
-	// own vault, and the shared collections together (0: no limit).
+	// own vault with their file Sends, and the shared collections together (0: no limit).
 	AttachmentVaultMaxMiB int `json:"attachment_vault_max_mib,omitempty"`
+	// SendFileMaxMiB is the largest file a Send may share, in MiB (0: 100).
+	SendFileMaxMiB int `json:"send_file_max_mib,omitempty"`
 }
+
+// SendFileLimit is the largest file a Send may share, in bytes (0: the vault's default).
+func (c Credentials) SendFileLimit() int64 { return int64(c.SendFileMaxMiB) << 20 }
 
 // MaxAttachmentMiB is the most credentials.attachment_max_mib may be.
 const MaxAttachmentMiB = 4096
@@ -509,6 +514,9 @@ func (c *Config) validate() error {
 	}
 	if n := c.Credentials.AttachmentVaultMaxMiB; n < 0 || n > 1<<20 {
 		bad("credentials.attachment_vault_max_mib is 0 (no limit) to 1048576")
+	}
+	if n := c.Credentials.SendFileMaxMiB; n < 0 || n > MaxAttachmentMiB {
+		bad("credentials.send_file_max_mib is 1 to 4096 (0: 100)")
 	}
 
 	if t := c.Storage.Audit.CheckpointInterval.D(); t < time.Minute {
