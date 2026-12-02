@@ -20,6 +20,14 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"%s saved notification channel %s (%s) via %s":  "%[1]s 经 %[4]s 保存了通知渠道 %[2]s（%[3]s）",
 	"%s removed notification channel %s via %s":     "%[1]s 经 %[3]s 删除了通知渠道 %[2]s",
 
+	// Clearing a monitor's statistics.
+	"%s cleared the statistics of monitor %s via %s": "%[1]s 经 %[3]s 清除了监控项 %[2]s 的统计数据",
+	"Clear statistics":                "清除统计数据",
+	"Clear the statistics of {name}?": "清除 {name} 的统计数据？",
+	"Statistics of {name} cleared":    "已清除 {name} 的统计数据",
+	"Its uptime over 24 hours, 30 days and a year, its latest checks and its changes of state start again from nothing. Its state now and its alerts stay, and so do the probes' results in VictoriaMetrics, which the response-time chart and the status pages read. This cannot be undone.": "它 24 小时、30 天和一年的可用率、最近的检测和状态变化都从零开始。它现在的状态和告警不变；检测点写入 VictoriaMetrics 的结果也不变，响应时间图和状态页读的是这些结果。此操作无法撤销。",
+	"Clear a monitor's uptime, latest checks and changes of state kept by Beacon.": "清除 Beacon 保存的某个监控项的可用率、最近检测和状态变化。",
+
 	// Push monitors.
 	"%s issued a push token for monitor %s via %s": "%[1]s 经 %[3]s 为监控项 %[2]s 签发了推送令牌",
 

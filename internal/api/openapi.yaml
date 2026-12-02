@@ -6093,6 +6093,18 @@ paths:
                             location: {type: string}
                             points: {type: array, items: {type: array, items: {type: number}}, description: "[unix seconds, milliseconds]"}
         default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Monitoring]
+      summary: Clear a monitor's statistics
+      description: "Scope: config:write. Forgets what Beacon counted of the monitor: its uptime over 24 hours, 30 days and a year, its latest checks and their response times, and its changes of state. Its state now, each location's latest result and its alerts stay. The probes' results in VictoriaMetrics stay too, so the response-time chart (source victoriametrics) and the status pages' history are unchanged. Done only with its audit entry (audit.not_recorded, 503, otherwise), and echoed to the chat."
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200":
+          description: The monitor, without its statistics
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MonitorDetail"}
+        default: {$ref: "#/components/responses/Error"}
   /monitors/{id}/events:
     get:
       tags: [Monitoring]

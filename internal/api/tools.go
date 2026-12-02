@@ -39,6 +39,7 @@ var tools = map[string]toolDef{
 	"get_monitor":          {DomainMonitors, "read", "GET /api/v1/monitors/{id}", []string{"status:read", "config:write"}},
 	"save_monitor":         {DomainMonitors, "write", "PUT /api/v1/monitors/{id}", []string{"config:write"}},
 	"delete_monitor":       {DomainMonitors, "destructive", "DELETE /api/v1/monitors/{id}", []string{"config:write"}},
+	"clear_monitor_stats":  {DomainMonitors, "destructive", "DELETE /api/v1/monitors/{id}/stats", []string{"config:write"}},
 	"schedule_maintenance": {DomainMonitors, "write", "POST /api/v1/maintenance", []string{"maintenance:write"}},
 	"end_maintenance":      {DomainMonitors, "write", "DELETE /api/v1/maintenance/{id}", []string{"maintenance:write"}},
 

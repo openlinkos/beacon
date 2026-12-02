@@ -122,6 +122,7 @@ What Beacon checks, as monitors ([Monitor a service](../guide/monitoring.md)). R
 | `DELETE /api/v1/monitors/{id}` | `config:write` | Remove a monitor; its alerts resolve and a push monitor's token is revoked |
 | `GET /api/v1/monitors/{id}/heartbeats` | `status:read` or `config:write` | Its latest checks, the newest first, at most 100; `location` narrows them to one location |
 | `GET /api/v1/monitors/{id}/stats` | `status:read` or `config:write` | Uptime over 24 hours, 30 days and a year, average latency, certificate and domain expiry, daily uptime, and `response_time` by location over `range` (`1h`, `3h`, `6h`, `24h` by default, or `7d`) |
+| `DELETE /api/v1/monitors/{id}/stats` | `config:write` | Clear its statistics kept by Beacon: uptime, latest checks, response times and changes of state. Its state, its alerts and the results in VictoriaMetrics stay. Recorded first (`audit.not_recorded` otherwise) and echoed to the chat; answers the monitor |
 | `GET /api/v1/monitors/{id}/events` | `status:read` or `config:write` | Its changes of state, the newest first, each with how long the state it left had lasted |
 | `POST /api/v1/monitors/{id}/pause` | `config:write` | Pause it: the probes stop checking it and its alerts resolve |
 | `POST /api/v1/monitors/{id}/resume` | `config:write` | Resume a paused monitor |

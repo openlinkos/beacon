@@ -142,6 +142,24 @@ func lastBeats(s *state, n int) []Beat {
 	return slices.Clone(s.Beats[max(len(s.Beats)-n, 0):])
 }
 
+// ClearStats forgets what Beacon counted of a monitor: its latest checks, its hourly and daily uptime and
+// response times, and its changes of state, and stores that at once. Its state now, each location's
+// latest result and its alerts stay, so that clearing pages nobody and resolves nothing. It reports
+// whether there was anything to clear.
+func (e *Evaluator) ClearStats(id string) bool {
+	e.mu.Lock()
+	s := e.states[id]
+	if s != nil {
+		s.Beats, s.Events, s.Hours, s.Days = nil, nil, nil, nil
+		e.dirty[id] = true
+	}
+	e.mu.Unlock()
+	if s != nil {
+		e.Flush()
+	}
+	return s != nil
+}
+
 // Heartbeats are the monitor's latest checks, the newest first, at most limit; with location, only
 // that location's.
 func (e *Evaluator) Heartbeats(id, location string, limit int) []Beat {

@@ -51,6 +51,9 @@ type (
 		ID   string `json:"id" jsonschema:"the monitor's id"`
 		Note string `json:"note,omitempty" jsonschema:"why"`
 	}
+	clearStatsIn struct {
+		ID string `json:"id" jsonschema:"the monitor's id"`
+	}
 	scheduleIn struct {
 		Monitors    []string `json:"monitors" jsonschema:"the monitors the work touches, by id"`
 		StartsAt    string   `json:"starts_at,omitempty" jsonschema:"when the work begins, RFC 3339 such as 2026-11-03T02:00:00Z, within 90 days; now when left out"`
@@ -95,6 +98,10 @@ func monitorError(err error) error {
 		return fmt.Errorf("config.invalid: %w", err)
 	case errors.Is(err, configdb.ErrMachineScope):
 		return fmt.Errorf("auth.scope: %w", err)
+	case errors.Is(err, bridge.ErrUnrecorded):
+		return fmt.Errorf("audit.not_recorded: %w", err)
+	case errors.Is(err, monitors.ErrUnavailable):
+		return fmt.Errorf("monitor.unavailable: %w", err)
 	}
 	return err
 }
@@ -169,9 +176,26 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 			return nil, ch, monitorError(err)
 		})
 
+	registerTool(s, &mcp.Tool{Name: "clear_monitor_stats", Title: "Clear a monitor's statistics",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(true), IdempotentHint: true, OpenWorldHint: t(false)},
+		Description: "Forget what Beacon counted of a monitor: its uptime over 24 hours, 30 days and a year, its latest checks and their response times, " +
+			"and its changes of state, as when it is checked afresh after a change. Its state now and its alerts stay; so do the probes' results in " +
+			"VictoriaMetrics, which the response-time chart and the status pages read. Recorded in the audit log and echoed to the chat."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in clearStatsIn) (*mcp.CallToolResult, monitors.Detail, error) {
+			p, err := needPrincipal(ctx, "config:write")
+			if err != nil {
+				return nil, monitors.Detail{}, err
+			}
+			if err := ms.ClearStats(ctx, bridge.ActorOf(p, "mcp"), in.ID); err != nil {
+				return nil, monitors.Detail{}, monitorError(err)
+			}
+			d, err := ms.Get(in.ID, 0)
+			return nil, d, monitorError(err)
+		})
+
 	registerTool(s, &mcp.Tool{Name: "schedule_maintenance", Title: "Plan maintenance",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(false)},
-		Description: "Plan work on some monitors, once (a window of at most 7 days, starting within 90), until ended (manual), or recurring weekly, monthly or by cron in a time zone: " +
+		Description: "Plan work on some monitors, once (a window of at most 7 days, starting within 90), until ended (manual), or recurring every so many days, weekly, monthly or by cron in a time zone: " +
 			"the public status pages show it ahead of time and while it lasts, and the monitors are quiet meanwhile. Maintenance an agent or a standalone token plans is announced but quiets " +
 			"nothing, so people are still paged for what breaks meanwhile."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in scheduleIn) (*mcp.CallToolResult, store.Maintenance, error) {

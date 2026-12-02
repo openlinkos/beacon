@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-75d28a40
+sourceHash: sha256-46ee6c02
 ---
 
 # REST API
@@ -126,6 +126,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `DELETE /api/v1/monitors/{id}` | `config:write` | 删除一个监控；它的告警随之恢复，推送监控的令牌被吊销 |
 | `GET /api/v1/monitors/{id}/heartbeats` | `status:read` 或 `config:write` | 最近的检测，新的在前，最多 100 次；`location` 只看一个检测点 |
 | `GET /api/v1/monitors/{id}/stats` | `status:read` 或 `config:write` | 24 小时、30 天和一年的可用率，平均延迟，证书和域名到期时间，每日可用率，以及在 `range`（`1h`、`3h`、`6h`、默认 `24h` 或 `7d`）内按检测点的 `response_time` |
+| `DELETE /api/v1/monitors/{id}/stats` | `config:write` | 清除 Beacon 保存的统计数据：可用率、最近检测、响应时间和状态变化。它的状态、告警和 VictoriaMetrics 里的结果不变。先记入审计（否则返回 `audit.not_recorded`）并回显到告警群；返回这个监控 |
 | `GET /api/v1/monitors/{id}/events` | `status:read` 或 `config:write` | 它的状态变化，新的在前，每条带离开的那个状态持续了多久 |
 | `POST /api/v1/monitors/{id}/pause` | `config:write` | 暂停：检测点不再检测它，它的告警随之恢复 |
 | `POST /api/v1/monitors/{id}/resume` | `config:write` | 恢复一个暂停的监控 |
