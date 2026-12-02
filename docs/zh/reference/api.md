@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3fce63c5
+sourceHash: sha256-61ab786f
 ---
 
 # REST API
@@ -330,7 +330,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 
 ### 浏览器扩展 {#browser-extensions}
 
-成员的[浏览器扩展](../guide/vault.md#browser)用自己的设备凭据 `lbd_…` 填写登录信息，以 `Authorization: Bearer` 发送。连接走 OAuth 授权码流程加 PKCE：扩展在一个标签页中打开 `/workspace/connect-extension?challenge=…&state=…&name=…`，成员在那里批准，控制台把一次性的授权码（两分钟内有效）放进这个标签页地址的片段（`/workspace/connect-extension/done#code=…&state=…`），扩展再用自己的 code verifier 换取凭据。这个凭据代表成员本人，只能访问 `GET /api/v1/vault`、`POST /api/v1/vault/verify`、`GET /api/v1/vault/items`（只有登录项）、`POST /api/v1/vault/items/{id}/reveal`（登录项的 `password` 或 `totp`，用于 `copy` 或 `fill`）和 `/api/v1/devices/current`，访问其他接口都回答 `auth.device_scope`。它在最后一次使用后保持 30 天，和成员的会话列在一起，也和会话一起结束：设置新密码、重置密码、在其他所有地方退出登录，或账号被停用。查看密钥仍按密码库的规则（最近登录过，每次输入密码的条目要输入密码），并以 `via` `extension` 记入审计日志。
+成员的[浏览器扩展](../guide/vault.md#browser)用自己的设备凭据 `lbd_…` 填写登录信息，以 `Authorization: Bearer` 发送。连接走 OAuth 授权码流程加 PKCE：扩展在一个标签页中打开 `/workspace/connect-extension?challenge=…&state=…&name=…`，成员在那里批准，控制台把一次性的授权码（两分钟内有效）放进这个标签页地址的片段（`/workspace/connect-extension/done#code=…&state=…`），扩展再用自己的 code verifier 换取凭据。这个凭据代表成员本人，只能访问 `GET /api/v1/vault`、`POST /api/v1/vault/verify`、`GET /api/v1/vault/items`（只有登录项）、`POST /api/v1/vault/items/{id}/reveal`（登录项的 `password` 或 `totp`，用于 `copy` 或 `fill`）和 `/api/v1/devices/current`；以及为了在提交登录表单后提示保存或更新登录项，`POST /api/v1/vault/logins`、`PUT /api/v1/vault/items/{id}/password` 和 `POST /api/v1/vault/items/{id}/password/compare`。访问其他接口都回答 `auth.device_scope`。它在最后一次使用后保持 30 天，和成员的会话列在一起，也和会话一起结束：设置新密码、重置密码、在其他所有地方退出登录，或账号被停用。查看密钥仍按密码库的规则（最近登录过，每次输入密码的条目要输入密码），并以 `via` `extension` 记入审计日志。
 
 | 接口 | 谁 | 做什么 |
 | --- | --- | --- |
