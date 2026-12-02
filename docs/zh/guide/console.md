@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4782d655
+sourceHash: sha256-395a39a0
 ---
 
 # 运维控制台
@@ -92,7 +92,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 | `/workspace/sign-ins`、`/workspace/audit`、`/workspace/changes` | 控制台、OAuth 和 SSH 的每次登录，成功和被拒的都有；哈希链审计日志；部署变更和配置版本（可对比和撤销） |
 | `/workspace/settings/{section}` | 分区的设置：**常规**、**安全**（两步验证、会话时长）、**SSH 通道**、**存储**和**告警**（值班的人、告警群、升级到手机、认领有效期，以及 **Agent 钩子**）。`/workspace/settings` 打开**常规** |
 | `/workspace/mcp`、`/workspace/api` | 怎么连接 Claude Code、Codex 和其他 MCP 客户端（每个都以你的一个 Agent 登录）、各个工具，以及 REST API 和它的 OpenAPI 描述 |
-| `/workspace/account` | 你的资料、密码、两步验证、登录会话和 SSH 密钥 |
+| `/workspace/account` | 你的资料、密码、两步验证、SSH 密钥、登录会话和浏览器扩展 |
 | `/workspace/sign-in`、`/workspace/setup`、`/workspace/join`、`/workspace/reset`、`/oauth/authorize` | 登录（含两步验证）、一次性初始化、邀请与重置密码链接（旧的 `/console/...` 链接会转到这里），以及 MCP 客户端的 OAuth 2.1 授权页 |
 
 ### 概览 {#the-overview}

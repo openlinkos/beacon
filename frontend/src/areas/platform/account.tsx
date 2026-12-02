@@ -1,5 +1,5 @@
-// My account: the profile, the password, two-factor sign-in, the console sessions and one's own SSH
-// keys, as sections of one page (settings skeleton without the section list: it is one person's). All
+// My account: the profile, the password, two-factor sign-in, one's own SSH keys and the console
+// sessions (with the browser extensions), as sections of one page (settings skeleton without the section list: it is one person's). All
 // on REST: PATCH /me, PUT /me/password, /me/two-factor, /me/sessions, /ssh-keys.
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -57,7 +57,9 @@ export function SessionsTable({ rows, loading, onEnd, label }: { rows?: SessionR
       render: s => s.current ? null : <button type="button" className="button btn-sm" onClick={() => onEnd(s)}>{t('Sign out')}</button>,
     })
   }
-  return <DataTable label={label} rows={rows} loading={loading} columns={columns} rowKey={s => s.id} search={false} pageSize={0} defaultSort={{ key: 'created', dir: 'desc' }} />
+  // This session first, then the newest: ten to a page, as someone signed in from scripts has many.
+  const sorted = rows && [...rows].sort((a, b) => Number(b.current) - Number(a.current) || Date.parse(b.created) - Date.parse(a.created))
+  return <DataTable label={label} rows={sorted} loading={loading} columns={columns} rowKey={s => s.id} search={false} pageSize={10} />
 }
 
 function passwordProblem(err: unknown, t: (s: string) => string): string {
@@ -214,17 +216,7 @@ export function AccountPage() {
 
       <TwoFactorSection />
 
-      <section className="page-section" id="sessions">
-        <div className="section-heading">
-          <h2>{t('Sessions')}</h2>
-          {others > 0 && <button type="button" className="button btn-sm" onClick={endOthers}>{t('Sign out everywhere else')}</button>}
-        </div>
-        <SessionsTable label={t('Sessions')} rows={sessions.data?.sessions} loading={sessions.loading} onEnd={endSession} />
-      </section>
-
-      <BrowserExtensionsSection changed={devicesChanged} onChange={() => void sessions.reload()} />
-
-      <section className="page-section" id="ssh-keys">
+      <section className="page-section account-keys" id="ssh-keys">
         <div className="section-heading">
           <h2>{t('SSH keys')}</h2>
           {canSSH && (
@@ -251,6 +243,16 @@ export function AccountPage() {
           />
         )}
       </section>
+
+      <section className="page-section" id="sessions">
+        <div className="section-heading">
+          <h2>{t('Sessions')}</h2>
+          {others > 0 && <button type="button" className="button btn-sm" onClick={endOthers}>{t('Sign out everywhere else')}</button>}
+        </div>
+        <SessionsTable label={t('Sessions')} rows={sessions.data?.sessions} loading={sessions.loading} onEnd={endSession} />
+      </section>
+
+      <BrowserExtensionsSection changed={devicesChanged} onChange={() => void sessions.reload()} />
 
       <Modal
         open={keyForm !== null}

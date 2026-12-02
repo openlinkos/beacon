@@ -88,7 +88,7 @@ Your own profile, password and SSH keys are under **My account**, from your name
 | `/workspace/sign-ins`, `/workspace/audit`, `/workspace/changes` | Every sign-in to the console, OAuth and SSH, accepted or refused; the hash-chained audit log; deploy change events and configuration versions with diff and undo |
 | `/workspace/settings/{section}` | Settings in sections: **General**, **Security** (two-factor, session lifetime), **SSH channel**, **Storage** and **Alerting** (the people on call, the chat, escalation to phones, how long an acknowledgement holds, and **Agent hooks**). `/workspace/settings` opens **General** |
 | `/workspace/mcp`, `/workspace/api` | How to connect Claude Code, Codex and other MCP clients (each signs in as one of your agents), the tools, and the REST API with its OpenAPI description |
-| `/workspace/account` | Your profile, password, two-factor sign-in, sign-in sessions and SSH keys |
+| `/workspace/account` | Your profile, password, two-factor sign-in, SSH keys, sign-in sessions and browser extensions |
 | `/workspace/sign-in`, `/workspace/setup`, `/workspace/join`, `/workspace/reset`, `/oauth/authorize` | Signing in (with the two-factor step), one-time setup, invitation and password-reset links (older `/console/...` links lead here), and the OAuth 2.1 consent page for MCP clients |
 
 ### The overview {#the-overview}
