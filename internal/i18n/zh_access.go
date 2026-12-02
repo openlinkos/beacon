@@ -269,6 +269,26 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"On core machines": "核心机器上",
 	"On every machine": "所有机器上",
 
+	// importing machines from a CSV file
+	"%s imported %d machines from a file (%d not added)": "%s 从文件导入了 %d 台机器（%d 台未添加）",
+	"A header row names the columns: name and address, and accounts, groups, labels and note when you want them. Separate several accounts, groups or labels in a cell with semicolons; give a group by its path or name; write connector as the address of a machine behind NAT.": "第一行是列名：name 和 address，需要时再加 accounts、groups、labels 和 note。一个单元格里的多个账号、分组或标签用分号隔开；分组写路径或名字；NAT 后面的机器，地址写 connector。",
+	"Behind NAT: set its connector key and run its setup, from the machine's page.": "在 NAT 后面：到机器页面设置它的连接器密钥并运行安装脚本。",
+	"Check the file":    "检查文件",
+	"Choose a CSV file": "选择 CSV 文件",
+	"From a CSV file: every row is checked as adding the machine would check it before anything is added.": "从 CSV 文件导入：添加任何机器之前，每一行都按添加机器时的规则检查。",
+	"Import machines from a CSV file":            "从 CSV 文件导入机器",
+	"Import machines":                            "导入机器",
+	"Import {count} machines":                    "导入 {count} 台机器",
+	"Importing: {done} of {count} machines…":     "正在导入：{count} 台中的 {done} 台…",
+	"Line in the file":                           "文件行号",
+	"Has a problem":                              "有问题",
+	"Next: run the setup on the machine as root": "下一步：在机器上以 root 运行安装脚本",
+	"Or paste it here":                           "或者粘贴到这里",
+	"Start from the example":                     "从示例开始",
+	"{added} added, {failed} failed, {problems} left out with problems.": "已添加 {added} 台，失败 {failed} 台，{problems} 台有问题未导入。",
+	"{count} machines imported": "已导入 {count} 台机器",
+	"{ready} ready to import, {problems} with problems, which are left out.": "{ready} 台可以导入，{problems} 台有问题，不会导入。",
+
 	// access rules' conditions
 	"All week":                     "每天",
 	"From {network}":               "来自 {network}",

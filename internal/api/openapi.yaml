@@ -95,7 +95,7 @@ components:
             send.not_found, send.password_required, send.password_wrong,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable,
-            access.denied, command.blocked, rule.not_found, rule.changed, rule.direct, group.not_found, subject.not_found,
+            access.denied, command.blocked, rule.not_found, rule.changed, rule.direct, group.not_found, subject.not_found, import.bad_file,
             session.not_live, session.terminate_forbidden, session.terminated, job.not_found, records.unavailable]
         docs:
           type: string
@@ -4018,6 +4018,58 @@ paths:
           content:
             application/json:
               schema: {type: object, properties: {path: {type: string}, bytes: {type: integer}}}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/import:
+    post:
+      tags: [Machines & SSH]
+      summary: Import machines from a CSV file, after a preview
+      description: "Scope: machines:write, with access to all machines, as for adding one. The body is the file itself (UTF-8, at most 1 MiB and 500 machines): a header row naming the columns name and address, and accounts, groups, labels and note when wanted; lists in a cell separated by semicolons (accounts beacon;deploy:a note, groups by ID, path or a name no other group has, labels env=prod;role=web); the address host[:port] or connector. Without commit, every row is checked as adding it would check it, without reaching a machine. With commit=true, the rows without problems are added, twenty at a time, each pinning its host key (waiting at most 15 seconds for it) and audited as an addition; rows with problems are left out. import.bad_file when the file is not a CSV of machines."
+      parameters:
+        - {name: commit, in: query, schema: {type: boolean}, description: Add the rows without problems; without it, a preview}
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: {type: string}
+          application/json:
+            schema:
+              type: object
+              description: "The file as text (csv), or the rows a preview returned (each checked again), as the console sends them back in parts to import"
+              properties:
+                csv: {type: string}
+                rows: {type: array, items: {type: object}}
+      responses:
+        "200":
+          description: Each row and what became of it
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  committed: {type: boolean}
+                  ready: {type: integer}
+                  problems: {type: integer}
+                  added: {type: integer}
+                  failed: {type: integer}
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        line: {type: integer}
+                        name: {type: string}
+                        address: {type: string}
+                        accounts: {type: array, items: {$ref: "#/components/schemas/MachineAccount"}}
+                        groups: {type: array, items: {type: string}, description: Group IDs}
+                        labels: {type: object, additionalProperties: {type: string}}
+                        note: {type: string}
+                        state: {type: string, enum: [ready, problem, added, failed]}
+                        problems: {type: array, items: {type: string}}
+                        error: {type: string}
+                        code: {type: string}
+                        setup: {type: string, description: "Added, a machine Beacon dials: what to run on it as root"}
+                        connector: {type: object, description: "Added, a machine behind NAT: its connector's setup, once its key is set"}
+                        host_key_fingerprint: {type: string}
         default: {$ref: "#/components/responses/Error"}
   /machines/{name}/favourite:
     put:

@@ -188,6 +188,8 @@ func machine(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintln(stdout, "(see docs/guide/machines.md for sudo and for PerSourcePenaltyExemptList)")
 		return 0
+	case "import":
+		return machineImportCmd(ctx, args[1:], stdout, stderr)
 	case "connector":
 		fs := flag.NewFlagSet("machine connector", flag.ContinueOnError)
 		fs.SetOutput(stderr)

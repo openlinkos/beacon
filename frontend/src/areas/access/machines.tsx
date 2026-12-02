@@ -10,6 +10,7 @@ import { href, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, Menu, Modal, PageHeader, Tag, Tree, copyText, toast, useConfirm } from '../../ui'
 import type { Column, TreeNode } from '../../ui'
+import { ImportMachines } from './import'
 import { actionText, enc } from './types'
 import type { MachineAccount, MachineDetail, MachineGroup, MachineList, Machine, Reacher, SSHState } from './types'
 
@@ -91,6 +92,7 @@ export function MachinesPage({ selected }: { selected?: string }) {
   const state = useQueryParam('state')
   const label = useQueryParam('label')
   const [adding, setAdding] = useState(false)
+  const [importing, setImporting] = useState(false)
   const [groupForm, setGroupForm] = useState<MachineGroup | 'new' | null>(null)
   const [confirm, confirmDialog] = useConfirm()
   const channel = useResource<SSHState>('/ssh')
@@ -222,12 +224,16 @@ export function MachinesPage({ selected }: { selected?: string }) {
                 <Icon name="pause" size="xs" /><span>{t('Pause all SSH access')}</span>
               </button>
             )}
+            <Menu label={t('More actions')} items={[
+              { label: t('Import machines from a CSV file'), icon: 'upload', onSelect: () => setImporting(true) },
+            ]} />
             <button type="button" className="button primary" onClick={() => setAdding(true)}>
               <Icon name="plus" size="xs" /><span>{t('Add machine')}</span>
             </button>
           </>
         )}
       />
+      {importing && <ImportMachines groups={allGroups} onClose={() => setImporting(false)} onDone={() => void list.reload()} />}
       {paused && (
         <div className="paused-banner" role="status">
           <Icon name="pause" size="sm" />

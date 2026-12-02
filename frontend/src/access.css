@@ -79,6 +79,12 @@
 .drawer-section { margin-top: 18px; }
 .drawer-section > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .drawer-section h3 { font-size: 13px; font-weight: 650; margin: 0; text-transform: none; }
+.import-summary { margin: 0 0 10px; font-size: 13px; }
+.import-table td { font-size: 12.5px; }
+.import-why { margin-top: 4px; font-size: 12px; color: var(--muted); }
+.import-next { margin-top: 6px; font-size: 12px; }
+.import-next summary { cursor: pointer; color: var(--accent); }
+.import-next .mono-block { margin: 6px 0; max-height: 180px; overflow: auto; }
 .form-section-title { font-size: 13px; font-weight: 650; margin: 8px 0 0; padding-top: 12px; border-top: 1px solid var(--border); }
 .window-row { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .window-days { display: flex; flex-wrap: wrap; gap: 4px 12px; }

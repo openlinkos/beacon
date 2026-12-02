@@ -23,7 +23,7 @@ func init() { Routes = append(Routes, bastionRoutes...) }
 
 var bastionRoutes = []string{
 	"GET /api/v1/ssh", "POST /api/v1/ssh/pause", "POST /api/v1/ssh/resume",
-	"GET /api/v1/machines", "POST /api/v1/machines", "GET /api/v1/machines/{name}", "PATCH /api/v1/machines/{name}", "DELETE /api/v1/machines/{name}",
+	"GET /api/v1/machines", "POST /api/v1/machines", "POST /api/v1/machines/import", "GET /api/v1/machines/{name}", "PATCH /api/v1/machines/{name}", "DELETE /api/v1/machines/{name}",
 	"GET /api/v1/machines/{name}/history", "POST /api/v1/machines/{name}/restore", "PUT /api/v1/machines/{name}/connector",
 	"POST /api/v1/machines/{name}/check", "GET /api/v1/machines/{name}/access",
 	"PUT /api/v1/machines/{name}/favourite", "DELETE /api/v1/machines/{name}/favourite",
@@ -50,6 +50,7 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 
 	mux.Handle("GET /api/v1/machines", s.withPrincipal("status:read|machines:ssh", s.listMachines))
 	mux.Handle("POST /api/v1/machines", s.with("machines:write", s.addMachine))
+	mux.Handle("POST /api/v1/machines/import", s.with("machines:write", s.importMachines))
 	mux.Handle("GET /api/v1/machines/{name}", s.withPrincipal("status:read|machines:ssh", s.getMachine))
 	mux.Handle("PATCH /api/v1/machines/{name}", s.with("machines:write", s.updateMachine))
 	mux.Handle("DELETE /api/v1/machines/{name}", s.with("machines:write", s.removeMachine))

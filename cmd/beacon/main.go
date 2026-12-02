@@ -105,6 +105,8 @@ func usage(w io.Writer) {
                                               pin a machine's host key; prints what the machine needs
   beacon machine add NAME connector -key KEY|@FILE [-host-key KEY|@FILE] [...]
                                               a machine behind NAT, which connects out with ssh -R
+  beacon machine import FILE [-commit]       check a CSV file of machines (name, address, accounts, groups,
+                                              labels, note); -commit adds the rows without problems
   beacon machine connector NAME -key KEY|@FILE
                                               set or change the key it connects out with
   beacon machine list | machine remove NAME | machine ca

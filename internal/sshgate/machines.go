@@ -208,6 +208,8 @@ type MachineInput struct {
 	Platform string                 `json:"platform,omitempty"`
 	Labels   map[string]string      `json:"labels,omitempty"`
 	Groups   []string               `json:"groups,omitempty"`
+
+	quiet bool // a machine of an import, which tells the chat once for the whole file
 }
 
 // assets gives m the input's accounts, platform, labels and groups.
@@ -298,7 +300,9 @@ func (g *Gate) Add(ctx context.Context, who Actor, in MachineInput) (Added, erro
 		g.connectors.close(in.Name)
 		g.Recheck()
 	}
-	g.post(ctx, i18n.T(g.lang(), "%s added machine %s (%s)", who.Name, m.Name, addr))
+	if !in.quiet {
+		g.post(ctx, i18n.T(g.lang(), "%s added machine %s (%s)", who.Name, m.Name, addr))
+	}
 	if m.Critical && (!exists || !old.Critical) {
 		g.postCriticalNames(ctx, m.Name)
 	}

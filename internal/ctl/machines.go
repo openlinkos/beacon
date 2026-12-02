@@ -2,6 +2,7 @@ package ctl
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 // Machines is the SSH channel as the socket serves it.
 type Machines interface {
 	Add(ctx context.Context, who sshgate.Actor, in sshgate.MachineInput) (sshgate.Added, error)
+	ImportMachines(ctx context.Context, who sshgate.Actor, file []byte, commit bool) (sshgate.ImportResult, error)
 	Remove(ctx context.Context, who sshgate.Actor, name string) error
 	List(who sshgate.Actor, address string) (sshgate.Machines, error)
 	SetPaused(ctx context.Context, who sshgate.Actor, paused bool) error
@@ -25,6 +27,12 @@ type Machines interface {
 	SetConnector(ctx context.Context, who sshgate.Actor, name, key string) (sshgate.MachineView, error)
 	// Recheck closes what is open on the channel for whoever may no longer reach it.
 	Recheck() int
+}
+
+// MachineImportRequest is a CSV file of machines to preview, or to import (Commit).
+type MachineImportRequest struct {
+	CSV    string `json:"csv"`
+	Commit bool   `json:"commit,omitempty"`
 }
 
 // ConnectorKeyRequest sets the key a machine behind NAT connects out with (an authorized_keys line).
@@ -200,6 +208,22 @@ func machineRoutes(mux *http.ServeMux, s Service, m Machines, actor func(*http.R
 		}
 		writeJSON(w, http.StatusCreated, a)
 	})
+	mux.HandleFunc("POST /v1/machines/import", func(w http.ResponseWriter, r *http.Request) {
+		if off(w) {
+			return
+		}
+		var in MachineImportRequest // a file is larger than other requests: its own limit
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*sshgate.MaxImportBytes)).Decode(&in); err != nil {
+			fail(w, http.StatusBadRequest, fmt.Errorf("the request is not a file of machines: %w", err))
+			return
+		}
+		res, err := m.ImportMachines(r.Context(), who(r), []byte(in.CSV), in.Commit)
+		if err != nil {
+			gateFail(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
 	mux.HandleFunc("DELETE /v1/machines/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if off(w) {
 			return
@@ -295,6 +319,15 @@ func (c *Client) Machines(ctx context.Context) (sshgate.Machines, error) {
 func (c *Client) AddMachine(ctx context.Context, in sshgate.MachineInput) (sshgate.Added, error) {
 	var out sshgate.Added
 	err := c.do(ctx, http.MethodPost, "/v1/machines", in, &out)
+	return out, err
+}
+
+// ImportMachines previews a CSV file of machines, or imports it (commit).
+func (c *Client) ImportMachines(ctx context.Context, csv []byte, commit bool) (sshgate.ImportResult, error) {
+	var out sshgate.ImportResult
+	hc := *c.hc // importing reaches every machine, ten at a time: longer than one addition
+	hc.Timeout = 30 * time.Minute
+	err := (&Client{hc: &hc}).do(ctx, http.MethodPost, "/v1/machines/import", MachineImportRequest{CSV: string(csv), Commit: commit}, &out)
 	return out, err
 }
 
