@@ -4,6 +4,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- A probe location's drawer offers **Issue token** only while the location has no token. Once it has one, it says when the token was issued and expires and offers **Make a new token**, which now asks first, since the probe stops pushing with the old token at once. The drawer's form no longer leaves gaps between its rows.
 - The machines area calls machine groups **Machine groups** (机器分组) in the machine form, the import preview and the group's delete dialog and toasts, where the Chinese console said 用户组, the word for people's groups.
 - A machine that answers with its pinned host key but refuses Beacon's certificate for the account (no such account there, or its sshd does not trust Beacon's certificate authority) is no longer reported as unreachable. The browser terminal, REST (`503 machine.auth_refused`), MCP (`machine.auth_refused: …`) and jobs' per-machine results say so and what to check, pointing to the machines guide's **Add a machine**; `machine.unreachable` now means Beacon could not connect.
 - **Check SSH** in a machine's drawer says in a sentence where the check stopped and what to look at (the connector is offline, certificate login did not complete, the host key differs, …), in English or Chinese, instead of the bare code; the code and the time stay beneath it.
