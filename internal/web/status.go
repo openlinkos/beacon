@@ -191,7 +191,7 @@ func cached(w http.ResponseWriter, r *http.Request, contentType string, body []b
 		return
 	}
 	h.Set("Content-Type", contentType)
-	_, _ = w.Write(body)
+	_, _ = w.Write(body) //nolint:gosec // G705: the templates escape what the pages say, and a badge's text from its address is XML-escaped (drawBadge)
 }
 
 // match reports whether an If-None-Match header names the entity tag.

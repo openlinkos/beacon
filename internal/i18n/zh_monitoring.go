@@ -20,6 +20,15 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"%s saved notification channel %s (%s) via %s":  "%[1]s 经 %[4]s 保存了通知渠道 %[2]s（%[3]s）",
 	"%s removed notification channel %s via %s":     "%[1]s 经 %[3]s 删除了通知渠道 %[2]s",
 
+	// Badges: their look.
+	"Colour":                              "颜色",
+	"By state":                            "随状态",
+	"Flat":                                "扁平",
+	"Flat, square corners":                "扁平，直角",
+	"Plastic":                             "塑料质感",
+	"For the badge":                       "大号徽章",
+	"The monitor’s name when left empty.": "不填时用监控项的名称。",
+
 	// Clearing a monitor's statistics.
 	"%s cleared the statistics of monitor %s via %s": "%[1]s 经 %[3]s 清除了监控项 %[2]s 的统计数据",
 	"Clear statistics":                "清除统计数据",

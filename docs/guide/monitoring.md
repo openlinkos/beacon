@@ -254,7 +254,24 @@ A monitor that a public status page shows has badges for a README or a wiki:
 https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime
 ```
 
-`kind` is `status` (the default), `uptime` (24 hours), `uptime-30d`, `response` (milliseconds) or `cert` (days the certificate has left). A badge says no more than the page does, so a monitor no public page shows has none. `?lang=zh` gives the words in Chinese. In the console, a component's **…** menu in the status page's editor has **Badges**: each kind, as it looks now, with its Markdown to copy.
+`kind` is `status` (the default), `uptime` (24 hours), `uptime-30d`, `response` (milliseconds) or `cert` (days the certificate has left). A badge says no more than the page does, so a monitor no public page shows has none. `?lang=zh` gives the words in Chinese. In the console, a component's **…** menu in the status page's editor has **Badges**: each kind, as it looks now, in the style, label and colour you choose, with its Markdown to copy.
+
+The address also sets the badge's look, as [shields.io](https://shields.io/badges)'s badges and Uptime Kuma's take it:
+
+| Parameter | What it sets |
+| --- | --- |
+| `style` | `flat` (the default), `flat-square`, `plastic` or `for-the-badge` |
+| `label` | The text on the left, in place of the monitor's name; empty (`label=`) for none. At most 40 characters |
+| `labelColor` | The left side's colour |
+| `color` | The value's colour, in place of the state's |
+
+A colour is hexadecimal (`dfb317`, `#dfb317` or `#abc`) or one of shields.io's names: `brightgreen`, `green`, `yellowgreen`, `yellow`, `orange`, `red`, `blue`, `grey`, `lightgrey`, `success`, `important`, `critical`, `informational` and `inactive`. The text on it is dark or white, whichever reads. What cannot be read is left as it would be, so a badge always draws:
+
+```
+https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime&style=for-the-badge&label=shop&color=blue
+```
+
+The page's and its components' badges (`/status/public/badge.svg`, [JSON, feed and badges](status-pages.md#json-feed-and-badges)) take the same parameters.
 
 ## Change it without stepping on anyone
 
