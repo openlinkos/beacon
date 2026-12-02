@@ -4,6 +4,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- Clone a vault item, as in Bitwarden: **Clone** in an item's **…** menu (`POST /api/v1/vault/items/{id}/clone`) makes a new item in your own vault or a collection you may edit, with everything you may see of the original. Its secrets come only when you may see them, under a reveal's rules (a recent sign-in, and your password for a reprompt item); attachments and the password history stay behind, and both items record the clone.
 - REST answers 503 instead of 502 when a machine, a vault credential's service or something Beacon relies on cannot be reached (`machine.unreachable`, `machine.disconnected`, `vault.upstream`, `upstream`): proxies such as Cloudflare replace a 502's body with their own page, which hid the error code from agents.
 
 ## 0.3.0

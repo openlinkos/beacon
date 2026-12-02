@@ -12,6 +12,7 @@ import { href, navigate } from '../../lib/router'
 import { useMe } from '../../lib/session'
 import { EmptyState, Menu, PageHeader, SkeletonRows, Tag, copyText, toast, useAsk, useConfirm } from '../../ui'
 import { AttachmentsSection, useAttachmentUploads } from './attachments'
+import { CloneDialog } from './clone'
 import { ItemEditor } from './editor'
 import { EmergencyBanner } from './emergency'
 import { GrantsPanel } from './grants'
@@ -139,7 +140,7 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
           {selected
             ? (
               <ItemDetail key={selected} id={selected} folders={folders.data?.folders ?? []} collections={collections.data?.collections ?? []}
-                onBack={back} onEdit={item => setEditing({ item })} onChanged={() => void items.reload()} />
+                onBack={back} onEdit={item => setEditing({ item })} onChanged={() => { void items.reload(); void folders.reload() }} onOpen={open} />
             )
             : <EmptyState icon="lock" title={t('No item open')}>{t('Choose an item to see it, or add a new one.')}</EmptyState>}
         </section>
@@ -316,6 +317,7 @@ const actionWords: Record<string, string> = {
   'vault.item.update': msg('Changed'),
   'vault.item.trash': msg('Moved to the trash'),
   'vault.item.restore': msg('Restored'),
+  'vault.item.clone': msg('Cloned'),
   'vault.item.reveal': msg('Revealed'),
   'vault.item.copy': msg('Copied'),
   'vault.item.fill': msg('Filled'),
@@ -330,13 +332,14 @@ const actionWords: Record<string, string> = {
 
 // ItemDetail is the open item. borrowed: someone else's personal item, seen through emergency
 // access: read only, without the owner's folders, favourites and sharing.
-export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged, borrowed = false }: {
+export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged, onOpen, borrowed = false }: {
   id: string
   folders: Folder[]
   collections: Collection[]
   onBack: () => void
   onEdit: (item: Item) => void
   onChanged: () => void
+  onOpen?: (id: string) => void
   borrowed?: boolean
 }) {
   const { t, format } = useI18n()
@@ -347,6 +350,7 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
   const [unlock, passwordDialog] = usePassword()
   const [confirm, confirmDialog] = useConfirm()
   const [section, setSection] = useState<'' | 'history' | 'access'>('')
+  const [cloning, setCloning] = useState(false)
   const [test, setTest] = useState<string>('')
   const item = detail.data
   const attachable = !!item && !borrowed && !item.deleted_at && may(item.permission, 'edit')
@@ -520,6 +524,7 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
           )}
           {canEdit && trashed && <button type="button" className="button" onClick={() => void restore()}>{t('Restore')}</button>}
           <Menu label={t('More actions')} items={[
+            ...(!trashed && !borrowed && onOpen ? [{ label: t('Clone'), icon: 'copy', onSelect: () => setCloning(true) }] : []),
             ...(canEdit && !trashed ? [{ label: t('Move to trash'), icon: 'trash', danger: true, onSelect: trash }] : []),
             ...(canManage && trashed ? [{ label: t('Delete for good'), icon: 'trash', danger: true, onSelect: purge }] : []),
             { label: t('What was done with it'), icon: 'history', onSelect: () => setSection('history') },
@@ -663,6 +668,10 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
         {item.password_changed_at && <span>{t('Password changed {when}', { when: format.dateTime(item.password_changed_at) })}</span>}
         {item.deleted_at && <span>{t('Moved to the trash {when} by {who}', { when: format.dateTime(item.deleted_at), who: item.deleted_by || '–' })}</span>}
       </footer>
+      {cloning && (
+        <CloneDialog item={item} folders={folders} collections={collections} onClose={() => setCloning(false)}
+          onCloned={made => { setCloning(false); onChanged(); onOpen?.(made.id) }} />
+      )}
       {passwordDialog}
       {confirmDialog}
     </article>

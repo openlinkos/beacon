@@ -152,6 +152,24 @@ func TestVaultREST(t *testing.T) {
 		t.Fatalf("history: %d %v", code, out)
 	}
 
+	// a clone: bob's copy has no secrets, he views without them; into Ops he may not add
+	code, out = vaultDo(t, srv, "bob", "POST", "/api/v1/vault/items/"+id+"/clone", "")
+	if code != http.StatusCreated || out["name"] != "DB - Clone" || out["owner"] != "bob" || out["summary"].(map[string]any)["has_password"] != nil {
+		t.Fatalf("bob's clone: %d %v", code, out)
+	}
+	code, out = vaultDo(t, srv, "bob", "POST", "/api/v1/vault/items/"+id+"/clone", `{"collection_ids":["`+cid+`"]}`)
+	if code != http.StatusForbidden || out["code"] != "vault.denied" {
+		t.Fatalf("bob's clone into Ops: %d %v", code, out)
+	}
+	code, out = vaultDo(t, srv, "alice", "POST", "/api/v1/vault/items/"+id+"/clone", `{"name":"DB copy","collection_ids":["`+cid+`"]}`)
+	if code != http.StatusCreated || out["name"] != "DB copy" || out["summary"].(map[string]any)["has_password"] != true {
+		t.Fatalf("alice's clone: %d %v", code, out)
+	}
+	code, out = vaultDo(t, srv, agent, "POST", "/api/v1/vault/items/"+id+"/clone", "")
+	if code != http.StatusForbidden || out["code"] != "vault.denied" {
+		t.Fatalf("an agent's clone: %d %v", code, out)
+	}
+
 	// an agent through its bearer token
 	code, out = vaultDo(t, srv, agent, "GET", "/api/v1/vault/items", "")
 	if code != http.StatusOK || len(out["items"].([]any)) != 0 {
@@ -203,7 +221,7 @@ func TestVaultREST(t *testing.T) {
 		t.Fatalf("export with a wrong password: %d %v", code, out)
 	}
 	code, out = vaultDo(t, srv, "bob", "POST", "/api/v1/vault/export", `{"format":"json","password":"password-of-bob"}`)
-	if code != http.StatusOK || out["items"] != float64(1) || !strings.Contains(out["content"].(string), "pw-1") {
+	if code != http.StatusOK || out["items"] != float64(2) || !strings.Contains(out["content"].(string), "pw-1") {
 		t.Fatalf("export: %d %v", code, out)
 	}
 	code, out = vaultDo(t, srv, "bob", "GET", "/api/v1/vault/reports?exposed=true", "")

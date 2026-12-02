@@ -509,4 +509,13 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"The vault of {name}":                                         "{name} 的密码库",
 	"Read only, through emergency access. Every item you reveal and every file you download is recorded.": "通过紧急访问只读查看。你查看的每个条目、下载的每个文件都会被记录。",
 	"Choose an item to see it.": "选择一个条目查看。",
+	// cloning an item
+	"Cloned":         "已克隆",
+	"Clone {name}":   "克隆 {name}",
+	"{name} - Clone": "{name} - 副本",
+	"Its secrets are copied too; this is recorded, as showing them would be.": "密钥也会一并复制；这会像查看密钥一样被记录。",
+	"Its secrets stay behind: you may see this item without them.":            "密钥不会复制：你只能查看这个条目不含密钥的部分。",
+	"Its {count} attachments stay with the original.":                         "它的 {count} 个附件留在原条目上。",
+	"Attachments are never copied.":                                           "附件从不复制。",
+	"The password history starts afresh.":                                     "密码历史从头开始。",
 }

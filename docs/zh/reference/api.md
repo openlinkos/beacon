@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-30378172
+sourceHash: sha256-d36c4b69
 ---
 
 # REST API
@@ -400,6 +400,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `DELETE /api/v1/vault/items/{id}` | 有 `edit` 权限的人 | 移入回收站 |
 | `POST /api/v1/vault/items/{id}/restore` | 有 `edit` 权限的人 | 从回收站恢复 |
 | `POST /api/v1/vault/items/{id}/purge` | 有 `manage` 权限的人 | 永久删除回收站里的条目 |
+| `POST /api/v1/vault/items/{id}/clone` | 能看到该条目的人 | 以它为基础新建一个条目，包含此人能看到的全部内容：只有 `view` 及以上才复制密钥（这时需要最近登录过，每次输入密码的条目还要给出 `password`），从不复制附件和密码历史。放进本人的密码库或其可编辑的 `collection_ids`，可指定 `name` 和 `folder_id`。不能经由紧急访问克隆，也不能克隆回收站中的条目 |
 | `POST /api/v1/vault/items/{id}/reveal` | 有 `view` 权限的人，或有 `read` 授权的 Agent | 完整的条目，连同密码历史和当前的 TOTP 验证码。人要给出 `field` 和 `purpose`（`view`、`copy` 或 `fill`），每次输入密码的条目还要给出 `password`；Agent 要给出 `reason`。浏览器扩展只拿到登录项的用户名、地址和 `field` 指定的那一个密钥（`password`，或 `totp` 表示当前验证码） |
 | `POST /api/v1/vault/items/{id}/totp` | 有 `view` 权限的人 | 当前验证码、周期和剩余秒数 |
 | `GET /api/v1/vault/items/{id}/history` | 人 | 对该条目做过的操作，最新的在前 |

@@ -117,6 +117,7 @@
 .vault-history, .vault-activity, .vault-problems { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .vault-history li, .vault-activity li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
 .vault-activity time { color: var(--muted); min-width: 110px; }
+.vault-clone-notes { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .vault-access { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
 .vault-item-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
 
