@@ -398,7 +398,7 @@ function Badges({ page, monitor, title, onClose }: { page: string; monitor: stri
             {badgeStyles.map(([v, words]) => <option key={v} value={v}>{t(words)}</option>)}
           </select>
         </Field>
-        <Field label={t('Label')} htmlFor="sp-badge-label" help={t('The monitor’s name when left empty.')}>
+        <Field label={t('Label')} htmlFor="sp-badge-label">
           <input id="sp-badge-label" value={label} maxLength={40} placeholder={title} onChange={e => setLabel(e.target.value)} />
         </Field>
         <Field label={t('Colour')} htmlFor="sp-badge-colour">

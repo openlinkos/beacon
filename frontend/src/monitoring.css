@@ -159,9 +159,10 @@
 .channel-preview-message { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--border); border-left: 3px solid var(--danger); border-radius: var(--radius-sm); background: var(--surface-2, var(--surface)); }
 .channel-preview-message[data-event="resolved"] { border-left-color: var(--success); }
 .channel-preview-message pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 13px; }
-.sp-css { display: flex; flex-direction: column; gap: 4px; }
+.sp-css { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.sp-css .sp-inline-label { width: auto; }
 .sp-css textarea { width: 100%; font-family: var(--font-mono); font-size: 12px; }
-.sp-badge-look { align-items: flex-end; }
+.sp-badge-look { align-items: flex-start; margin-bottom: 12px; }
 .sp-badges { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .sp-badges li { display: grid; grid-template-columns: 160px 1fr auto; align-items: center; gap: 12px; }
 .sp-badges img { max-width: 100%; }
