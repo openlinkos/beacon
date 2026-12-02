@@ -24,9 +24,9 @@ Beacon serves the pages itself, and readers do not sign in.
 
 ## Create a public page {#create-a-public-page}
 
-1. Sign in at `/workspace` on Beacon's main host and open **Status pages**. Create a page: a name such as `customer-status` for its address, a title your users will recognise, and the monitors to show. Each becomes a component; give it a public title of its own when its monitor's name is internal.
+1. Sign in at `/workspace` on Beacon's main host and open **Status pages**. Select **Add status page**: a name such as `customer-status` for its address, a title your users will recognise, and the monitors to show. Each becomes a component; give it a public title of its own when its monitor's name is internal.
 2. Edit the page in place: its description, logo, footer, groups of components, a pinned announcement and whether components show their certificates' days left. Review the incident updates and maintenance announcements the page will make public: it shows incidents on its monitors, with updates from notes that begin with `public:`.
-3. Save, then open `/status/customer-status` in a signed-out browser and check its title, components, incidents and maintenance. A browser may cache the earlier response for up to 30 seconds. The change is a version in the configuration history and can be reverted.
+3. **Publish**, then open `/status/customer-status` in a signed-out browser and check its title, components, incidents and maintenance. A browser may cache the earlier response for up to 30 seconds. The change is a version in the configuration history and can be reverted.
 
 On an installation with no status pages, the first page is the default at `/` and `/status`. An additional page has its own `/status/<name>` address and keeps the existing default in place; set `default: true` on the page you want as the default [in its definition](#define-your-own-page).
 
@@ -53,7 +53,7 @@ The pages are on the family's site design (`@openlinkos/ui`), in English, Chines
 
 In the console, open the page under **Status pages**. Add a component for a monitor, change the monitors a component is made of, put components under group headings and order them, or remove one. Any label selector (`page`) a component has keeps adding the monitors that carry the label.
 
-Before saving, check which monitors become visible and which leave the page. After saving, open the public link in a signed-out browser to check what visitors see. Browser caches can take up to 30 seconds to refresh. The change has its own entry in the configuration history and can be reverted there.
+Before you publish, check which monitors become visible and which leave the page. After publishing, open the public link in a signed-out browser to check what visitors see. Browser caches can take up to 30 seconds to refresh. The change has its own entry in the configuration history and can be reverted there.
 
 ## Define your own page
 
@@ -133,7 +133,7 @@ A component is backed by some monitors. It names them in one of two ways:
 
 A monitor labelled `visibility: internal` never backs a component through `page`.
 
-A component whose monitors do not exist is taken, with a warning, because monitors are often added after the page that shows them. The warning is in the change's `warnings`, and `check-config` gives it too. It reads like this: `status page "public": component "website" names monitor "www.example.com", which does not exist; it shows no data until it does`.
+A component whose monitors do not exist is taken, with a warning, because monitors are often added after the page that shows them. The warning is in the change's `warnings`, and `beacon config import` prints it too, `-dry-run` included. It reads like this: `status page "public": component "website" names monitor "www.example.com", which does not exist; it shows no data until it does`.
 
 When a service of the layout from before monitors became several monitors, the components that named it name them all.
 
@@ -169,7 +169,7 @@ Nothing reporting is **no data**: no probe has sent a result for the component's
 
 Each day of the bar is the same agreement, minute by minute, with the incidents and the maintenance windows laid over it. Availability is the share of the minutes with results, outside maintenance, that were not down.
 
-Days begin at midnight in the configuration's `timezone`. Beacon computes:
+Days begin at midnight in the `timezone` setting (**Time zone** in **Settings › General**). Beacon computes:
 
 - the last 90 days, at the start;
 - today, again every minute;
@@ -267,13 +267,15 @@ An agent gets the same JSON with `GET /api/v1/status/<name>` (`status:read`). It
 
 ## Branding
 
-Every public page says what it runs on. The footer has the line **Powered by Beacon, open source**, linking to [beacon.openlinkos.com](https://beacon.openlinkos.com/) and to the code on [GitHub](https://github.com/openlinkos/beacon). A team that wants its status pages to carry only its own name may leave the line out:
+Every public page says what it runs on. The footer has the line **Powered by Beacon, open source**, linking to [beacon.openlinkos.com](https://beacon.openlinkos.com/) and to the code on [GitHub](https://github.com/openlinkos/beacon). A team that wants its status pages to carry only its own name may leave the line out: an owner clears **Say "Powered by Beacon" on the public pages** in **Settings › General** (`branding.powered_by`). **Name on the public pages** there (`branding.title`) names the page at `/` when there is no status page (`Beacon` when left out). With the REST API:
 
-```yaml
-branding:
-  title: Example Operations   # the page at / when there is no status page (Beacon when left out)
-  powered_by: false           # no "Powered by Beacon" on the public pages (true by default)
+```bash
+curl -X PATCH https://status.example.com/api/v1/settings/general \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"if_version": 12, "settings": {"branding": {"title": "Example Operations", "powered_by": false}}}'
 ```
+
+`if_version` is the version `GET /api/v1/settings/general` answers. The change applies at once.
 
 `powered_by` is for the public pages only. The console always shows Beacon's version and the project's links ([Review what agents did](console.md)).
 

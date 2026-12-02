@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-a34774ba
+sourceHash: sha256-568f8877
 ---
 
 # 邀请你的团队
@@ -28,7 +28,7 @@ sourceHash: sha256-a34774ba
 
 控制台、命令行和 API 说的是角色。scope 在角色之下，[REST API](../reference/api.md#scopes) 里有清单。
 
-标为核心的机器是“一切”的例外。owner 能到全部机器、看到全部会话。其他角色能到、并能看到会话的，是全部非核心机器，以及 owner 用 `beacon user machines NAME ca-1,ca-2` 在其账号上点名的核心机器（`none` 收回）。规则见[机器访问](../reference/permissions.md#machine-access)。每个请求都会重读角色，所以改动立刻生效，对本人和对他的 Agent 都是。Beacon 始终保留至少一个启用状态的所有者，会让它一个所有者都不剩的改动将被拒绝。
+标为核心的机器是“一切”的例外。owner 能到全部机器、看到全部会话。其他角色能到、并能看到会话的，是授权规则给他的机器，以及 owner 用 `beacon user machines NAME ca-1,ca-2` 在其账号上点名的核心机器（`none` 收回）。规则 `everyone-machines` 给每个人全部非核心机器，与有授权规则之前角色给的一样；所有者可以在控制台的**授权规则**页或用 `beacon access` 收窄它（[账户、用户组与授权规则](machines.md#access-rules)）。规则见[机器访问](../reference/permissions.md#machine-access)。每个请求都会重读角色，所以改动立刻生效，对本人和对他的 Agent 都是。Beacon 始终保留至少一个启用状态的所有者，会让它一个所有者都不剩的改动将被拒绝。
 
 ## 第一个所有者 {#the-first-owner}
 
@@ -77,7 +77,7 @@ sourceHash: sha256-a34774ba
 
 密码至少 10 个字符，不能是用户名，也不能是最常见的那批密码。没有别的规则。Beacon 只保存它的 argon2id 哈希，比较在常数时间内完成。
 
-- **改自己的密码**：打开控制台侧栏底部菜单里的**Your account**。输入当前密码和新密码。
+- **改自己的密码**：打开控制台侧栏底部的**我的账号**。输入当前密码和新密码。
 - **忘记密码**由所有者重置：**People**页上的**Password reset link**，或在中心上执行 `beacon user reset bob`。它打印一条只显示一次、只生效一次、有效期 30 分钟的链接。对方用它设置新密码。
 
 无论哪种方式设置了新密码，以下都会结束：
@@ -144,34 +144,34 @@ Agent 是替某个人（它的所有者）行事的程序。可以是某人工�
 
 - 一个**名字**：2 到 40 个小写字母、数字、点、连字符和下划线，全 Beacon 唯一。审计日志记作 `所有者 / 名字`。
 - 一个**预设**（见下）；
-- 它能经 SSH 通道使用的**机器**：全部非核心机器（含以后接入的），或它点名的机器，永远不超过所有者能到的。两者都没有就一台也到不了。核心机器只有点名才能到；
+- 它能经 SSH 通道使用的**机器**：全部非核心机器（含以后接入的），或它点名的机器，永远不超过所有者能到的。两者都没有，又没有授权规则点名这个 Agent，就一台也到不了。核心机器只有点名才能到；
 - 它的 **SSH 密钥**；
 - 它的**凭据**：无界面 Agent 和 CI 用令牌（`lbt_…`），交互式客户端用 OAuth 登录。
 
-控制台把 Agent 的预设称为它的**权限**，用的名字不会被误读成人的角色：
+控制台这样显示 Agent 的**预设**：
 
-| 预设 | 权限 | 请求的权限 |
+| 预设 | 控制台里的名字 | 请求的权限 |
 | --- | --- | --- |
-| `readonly` | 只读权限 | 查看者的 scope |
-| `oncall` | 值班权限 | 值班成员的 scope：还能处理告警、使用机器 |
-| `operator` | 操作员权限 | 运维成员的 scope |
+| `readonly` | 只读 | 查看者的 scope |
+| `oncall` | 值班 | 值班成员的 scope：还能处理告警、使用机器 |
+| `operator` | 操作员 | 运维成员的 scope |
 
 一个 Agent 能做的，是**它的预设所请求**、且**其所有者角色所允许**的交集，每个请求都重新计算。降级或停用所有者，立刻收紧或停下其 Agent，用他们手里已有的令牌也一样。
 
 - 没有任何预设给 `config:write` 或 `accounts:write`。
 - 预设超出所有者角色的，在创建或修改 Agent 时会被拒绝。
 - 调用者绝不会给 Agent 一个自己并不持有的 scope 或机器。只有人能给出全部机器，只有 owner 能点名核心机器；owner 给 Agent 点名的核心机器，不另给期限就 30 天后到期。
-- **custom** 预设（**自定义权限**）的 Agent 自行列出 scope，仍不超过所有者的角色，也不超过调用者自己能做的。以本人身份登录的所有者在控制台里设置；持有 `accounts:write` 的人或旧式令牌经 API 和 MCP 设置；命令行也可以（`beacon agent add … -scopes status:read,config:write`）。Agent 永远不能设置，哪怕它自己持有 `accounts:write`。清单只能是人的 scope，且不能为空。Agent 实际能做的，仍是与所有者角色的交集，每个请求重新读取。
+- **custom** 预设（控制台里叫**自定义**）的 Agent 自行列出 scope，仍不超过所有者的角色，也不超过调用者自己能做的。持有 `accounts:write` 的人或旧式令牌经 API 设置（`POST /api/v1/agents` 或 `PATCH /api/v1/agents/{name}` 的 `scopes`）；命令行也可以（`beacon agent add … -scopes status:read,config:write`）。控制台显示这些 scope，也能把 Agent 改成别的预设，但不编辑它们。Agent 永远不能设置，哪怕它自己持有 `accounts:write`。清单只能是人的 scope，且不能为空。Agent 实际能做的，仍是与所有者角色的交集，每个请求重新读取。
 
-控制台的**Agents**页列出你的 Agent；所有者能看到所有人的。**创建 Agent**先问它怎么连接：
+控制台的**Agents**页列出你的 Agent；所有者能看到所有人的。**新建 Agent**先问它的**接入方式**：
 
-- **Claude Code、Codex 等**经浏览器登录，所以这个 Agent 不带令牌。随后它的页面给出把 Beacon 添加到客户端的命令；在授权页上填写这个 Agent 的名字，客户端就以它登录。
-- **脚本或 CI**需要令牌。创建 Agent 时一并签发，有效期 30、90 或 365 天，只显示一次。
+- **通过浏览器登录的 MCP 客户端（Claude Code、Codex）**不带令牌。在 **MCP** 页面把 Beacon 添加到客户端；在授权页上填写这个 Agent 的名字，客户端就以它登录。
+- **脚本或 CI 任务**需要令牌。创建 Agent 时一并签发，有效期 30、90 或 365 天，只显示一次。
 
 每个 Agent 的页面（点它的名字打开）：
 
-- 显示它的权限、这些权限让它能做什么，以及背后的 scope；
-- 修改其权限和机器；以本人身份登录的所有者还可以改自定义 scope；它点名的核心机器保持不变（用 `beacon agent machines` 修改）；
+- 显示它的预设和它现在能做什么；
+- 修改其预设和机器；它点名的核心机器保持不变（用 `beacon agent machines` 修改）；
 - 列出其 OAuth 登录、令牌和密钥，可吊销或删除其中任何一项；
 - 可以连同全部凭据一起删除这个 Agent。
 
@@ -195,7 +195,7 @@ Agent 页面的**OAuth sign-ins**下列出每次登录：客户端、被允许�
 
 ## 无界面 Agent 与 CI {#headless-agents-and-ci}
 
-独立运行的程序拿一个令牌，在控制台的**Agents**页（**创建 Agent**，再选**脚本或 CI**）或用 `beacon agent add` 创建。令牌到期前它自己续期。`beacon-oncall` 是钩子唤醒 Agent 的参考执行器。见[无界面 Agent 与 CI](../integrations/headless.md)。
+独立运行的程序拿一个令牌，在控制台的**Agents**页（**新建 Agent**，再选**脚本或 CI 任务**）或用 `beacon agent add` 创建。令牌到期前它自己续期。`beacon-oncall` 是钩子唤醒 Agent 的参考执行器。见[无界面 Agent 与 CI](../integrations/headless.md)。
 
 ## SSH 密钥 {#ssh-keys}
 
@@ -211,7 +211,7 @@ SSH 通道按公钥让 Agent 登录。无界面 Agent 用手里已有的令牌�
 密钥属于谁：
 
 - **Agent 自己登记的密钥**属于它登记时所用的凭据（`via`：`token:NAME` 或 `grant:ID`）。只在那份凭据有效期间可用。凭据被吊销或 Agent 被删除时一并消失。
-- **所有者添加的密钥**留在 Agent 上。所有者在 Agent 页面上用**Add an SSH key**添加，或用 `beacon agent add` 的 `-ssh-key`。
+- **所有者添加的密钥**留在 Agent 上。所有者在 Agent 页面上用**添加 SSH 公钥**添加，或用 `beacon agent add` 的 `-ssh-key`。
 
 一个 Agent 至多持有 20 把密钥，一把密钥只能到达其持有者能到达的机器。密钥的每次添加和删除，告警群都会听到。
 
@@ -250,12 +250,13 @@ SSH 通道按公钥让 Agent 登录。无界面 Agent 用手里已有的令牌�
 
 ### 认领令牌 {#claiming-a-token}
 
-控制台的**Tokens**页分两部分：
+控制台的**令牌**页按**类型**列出全部令牌：
 
-- **服务令牌**：发送告警、读取指标、上报变更的令牌。控制台不创建它们；在中心上用 `beacon token create` 创建，用 `beacon token revoke NAME` 吊销。页面给出这两条命令，点一下就能复制。
-- **不属于任何 Agent 的令牌**：只带人的 scope、又不属于任何 Agent 的令牌。它们不受任何角色限制，所以页面提示把每个都转为某人的 Agent。
+- **机器**：检测点、主机、心跳发送方、规则引擎、发送告警、读取指标、上报变更的令牌。控制台不创建它们；在中心上用 `beacon enroll` 和 `beacon token create` 创建，用 `beacon token revoke NAME` 吊销。页面上有说明。
+- **独立令牌**：不属于任何 Agent 的令牌。旧式的只带人的 scope，不受任何角色限制，所以页面提供把它变成某人的 Agent。
+- **Agent**：Agent 的令牌，能做的就是其 Agent 能做的。
 
-所有者把这样的令牌转为 Agent：在该页点**转为 Agent**，或在中心上：
+所有者把旧式令牌转为 Agent：在它那一行的菜单里点**变成 Agent**，或在中心上：
 
 ```bash
 docker exec beacon beacon token claim claude-code -owner alice
@@ -272,7 +273,7 @@ token claude-code is agent alice / claude-code's now (oncall, may do status:read
 - `-preset` 可以另选更窄的预设。要求令牌没有的 scope 的预设会被拒绝。
 - `-agent` 把令牌加到此人已有的某个 Agent 上。该 Agent 当前能做的超出令牌的，会被拒绝。
 
-机器的令牌永远不会被标为 Legacy，也永远不被认领：检测点、主机、心跳、规则引擎、变更来源、读指标的令牌都是。检测点、主机和心跳的上报令牌在各自的检测点和监控项页面上，不在**Tokens**页。
+机器的令牌永远不会被标为 Legacy，也永远不被认领：检测点、主机、心跳、规则引擎、变更来源、读指标的令牌都是。所有者在**令牌**页上看到它们，类型为**机器**。
 
 ## 命令行 {#the-command-line}
 

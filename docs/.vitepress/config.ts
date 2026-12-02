@@ -60,7 +60,7 @@ const parts = (zh: boolean): Part[] => {
           'Monitoring and alerts',
           '监控与告警',
           p('/guide/monitoring', 'Monitor a service', '检测一个服务'),
-          p('/guide/heartbeats', 'Heartbeats and expiring resources', '心跳与到期资源'),
+          p('/guide/heartbeats', 'Push monitors and expiring resources', '推送监控与到期资源'),
           p('/guide/status-pages', 'Publish a status page', '发布状态页'),
         ),
         g(

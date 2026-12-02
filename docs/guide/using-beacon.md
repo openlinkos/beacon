@@ -9,7 +9,7 @@ A page gives what you need, the steps, how to check the result, and what to read
 What Beacon checks, from where, and what it tells your users.
 
 1. [Monitor a service](monitoring.md): monitors of every type, checked from your probe locations, with notification channels and maintenance. Every change is checked, takes effect at once and can be reverted.
-2. [Heartbeats and expiring resources](heartbeats.md): jobs that must report success often enough, and domains and machines that expire.
+2. [Push monitors and expiring resources](heartbeats.md): jobs that must report in often enough, and domains and machines that expire.
 3. [Publish a status page](status-pages.md): what the probes agree on, made public, with incidents and maintenance windows.
 
 Cards in the chat for the people on call are set up in [Set up the Feishu app](../integrations/feishu.md).
@@ -36,5 +36,6 @@ How an agent reaches a server without holding a key, and how to stop it.
 Who may do what, people and their agents alike.
 
 1. [Invite your team](people.md): accounts and roles, agents and their presets, OAuth sign-ins, SSH keys, and moving from tokens.
+2. [The vault](vault.md): the team's passwords, keys and service secrets, shared in collections, and used by agents without seeing them.
 
 Every role, preset and scope is listed in [Roles, presets and scopes](../reference/permissions.md).
