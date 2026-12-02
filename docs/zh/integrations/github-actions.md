@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e66023ee
+sourceHash: sha256-706a6979
 ---
 
 # GitHub Actions
@@ -34,7 +34,7 @@ jobs:
 
 ## Beacon 里的钩子 {#the-hook-in-beacon}
 
-钩子是 Beacon 设置里 `agents` 列表的一项，按[被 webhook 唤醒的 Agent](webhooks.md)里的方式通过 REST API 添加：读出 `GET /api/v1/settings`，加上这一项，再连同 `if_version` 用 `PUT /api/v1/settings` 写回。触发 workflow 的令牌放在同一个请求的密钥里：
+钩子是 Beacon 设置里 `agents` 列表的一项。可以在**设置 › 告警**的 **Agent 钩子**下添加（类型选 **GitHub workflow**，令牌作为它的密钥；**发送测试**会检查令牌能否读取这个 workflow），也可以按[被 webhook 唤醒的 Agent](webhooks.md)里的方式通过 REST API 添加：读出 `GET /api/v1/settings`，加上这一项，再连同 `if_version` 用 `PUT /api/v1/settings` 写回。触发 workflow 的令牌放在同一个请求的密钥里：
 
 ```json
 {

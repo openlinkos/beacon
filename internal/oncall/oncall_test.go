@@ -177,6 +177,28 @@ func TestRefusals(t *testing.T) {
 	}
 }
 
+// A test call from Beacon's settings is answered once its signature holds, and nothing runs.
+func TestTestCall(t *testing.T) {
+	s, logs := newServer(t, Options{Run: "touch should-not-run"})
+	now := time.Date(2026, 11, 2, 2, 0, 31, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	body := payload("t1", "test", now)
+	if rec := post(s, body, sign([]byte("wrong"), body), map[string]string{"X-Beacon-Event": "test"}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("a test call with another secret: %d %s", rec.Code, rec.Body)
+	}
+	rec := post(s, body, sign(testSecret, body), map[string]string{"X-Beacon-Event": "test", "X-Beacon-Delivery": "t1"})
+	if rec.Code != http.StatusOK || rec.Body.String() != "test received\n" {
+		t.Fatalf("a test call: %d %s", rec.Code, rec.Body)
+	}
+	s.mu.Lock()
+	_, seen := s.seen["t1"]
+	queued := s.outstanding
+	s.mu.Unlock()
+	if seen || queued != 0 || !strings.Contains(logs.String(), `msg="test call"`) {
+		t.Fatalf("a test call was queued or remembered: seen %v, outstanding %d\n%s", seen, queued, logs.String())
+	}
+}
+
 func TestSeenDeliveries(t *testing.T) {
 	s, _ := newServer(t, Options{})
 	now := time.Date(2026, 11, 2, 2, 0, 31, 0, time.UTC)

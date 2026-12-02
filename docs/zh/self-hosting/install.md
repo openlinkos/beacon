@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-01502f8e
+sourceHash: sha256-9b14fbc1
 ---
 
 # 装在服务器上
@@ -283,7 +283,7 @@ sudo -u beacon-oncall -H /usr/local/bin/beacon-oncall check \
 
 检查会从中心读取当前的 Agent 和回报凭据。它确认 Agent 属于指定的人、具备演练所需权限，并且仅限已登记的测试机器。回报使用独立的令牌，权限仅为 `alerts:report`。命令还会检查 SSH 通道是否开放，以及连接器是否在线。下面的演练会验证签名唤醒、实际运行和测试群收件。
 
-**配置钩子。** 按[私有网桥地址和防火墙步骤](../guide/on-call.md#a-private-receiver-on-the-centre)设置 `beacon_gateway`，并在示例中使用打印出的 URL。钩子是设置项（`agents`，密钥放在 `agent_secrets`），控制台里没有它的表单：用一个短期的设置令牌，通过 `PUT /api/v1/settings` 添加。保存后立即生效。
+**配置钩子。** 按[私有网桥地址和防火墙步骤](../guide/on-call.md#a-private-receiver-on-the-centre)设置 `beacon_gateway`，并在示例中使用打印出的 URL。钩子是设置项（`agents`，密钥放在 `agent_secrets`）。可以在**设置 › 告警**的 **Agent 钩子**下添加，也可以像这里一样，用一个短期的设置令牌通过 `PUT /api/v1/settings` 添加。保存后立即生效。
 
 ```sh
 (

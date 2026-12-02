@@ -1,8 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -35,12 +37,17 @@ var SettingsSections = map[string]settingsSection{
 	// may ask Have I Been Pwned.
 	"vault": {keys: []string{"credentials"}},
 	// alerting is the way to the people on call (monitoring's): grouping, escalation, the Feishu app and
-	// its group bot, Pushover, Bark, the healthchecks.io ping, the agents' hooks and change events, and
-	// the older webhook and Slack settings that notification channels replace.
+	// its group bot, Pushover, Bark, the healthchecks.io ping, the agents' hooks with their secrets and
+	// change events, and the older webhook and Slack settings that notification channels replace.
 	"alerting": {keys: []string{"routing", "escalation", "ack_ttl", "feishu", "pushover", "bark", "healthchecks", "agents", "changes", "notification_webhook", "slack"},
 		secrets: []string{"feishu_app_id", "feishu_app_secret", "feishu_verification_token", "feishu_encrypt_key", "feishu_webhook_url", "feishu_webhook_secret",
-			"pushover_user_key", "pushover_token", "bark_url", "healthchecks_bridge_url", "notification_webhook_url", "notification_webhook_secret", "slack_webhook_url"}},
+			"pushover_user_key", "pushover_token", "bark_url", "healthchecks_bridge_url", "notification_webhook_url", "notification_webhook_secret", "slack_webhook_url",
+			"agent_secrets"}},
 }
+
+// agentSecrets is the secret that is not one value but one per hook: {hook: {secret, headers}}, merged
+// hook by hook; a hook removed from agents loses its own.
+const agentSecrets = "agent_secrets"
 
 func init() {
 	Routes = append(Routes, "GET /api/v1/settings/{section}", "PATCH /api/v1/settings/{section}")
@@ -52,12 +59,13 @@ func (s *Server) registerSettingsSections(mux *http.ServeMux) {
 }
 
 // SectionView is one section: the settings' version, the section's keys and values, and which of its
-// secrets are set (never their values).
+// secrets are set (never their values); for alerting, which hooks have a secret or headers.
 type SectionView struct {
-	Version    int64           `json:"version"`
-	Section    string          `json:"section"`
-	Settings   map[string]any  `json:"settings"`
-	Configured map[string]bool `json:"configured_secrets,omitempty"`
+	Version    int64                               `json:"version"`
+	Section    string                              `json:"section"`
+	Settings   map[string]any                      `json:"settings"`
+	Configured map[string]bool                     `json:"configured_secrets,omitempty"`
+	Hooks      map[string]config.AgentSecretStatus `json:"configured_agent_secrets,omitempty"`
 }
 
 // section reads the section named in the path, answering an unknown one.
@@ -117,6 +125,8 @@ func sectionView(name string, sec settingsSection, view config.SettingsView) (Se
 				out.Configured["notification_webhook"] = c.NotificationWebhook
 			case "slack_webhook_url":
 				out.Configured["slack_webhook"] = c.SlackWebhook
+			case agentSecrets:
+				out.Hooks = c.AgentSecrets
 			}
 		}
 	}
@@ -152,6 +162,29 @@ func mergePatch(target, patch any) any {
 	return t
 }
 
+// secretUpdates reads a section's secrets: each a string ("" or null clears it), and agent_secrets an
+// object of hooks, each {secret, headers, header_map} with nothing else.
+func secretUpdates(in map[string]json.RawMessage) (config.SecretUpdates, error) {
+	plain := make(map[string]json.RawMessage, len(in))
+	for k, v := range in {
+		if k != agentSecrets && strings.TrimSpace(string(v)) == "null" {
+			v = json.RawMessage(`""`)
+		}
+		plain[k] = v
+	}
+	b, err := json.Marshal(plain)
+	if err != nil {
+		return config.SecretUpdates{}, err
+	}
+	var su config.SecretUpdates
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&su); err != nil {
+		return config.SecretUpdates{}, fmt.Errorf("the secrets are strings, and agent_secrets is {hook: {secret, headers}}: %w", err)
+	}
+	return su, nil
+}
+
 func (s *Server) getSettingsSection(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	name, sec, ok := s.section(w, r, p)
 	if !ok {
@@ -166,7 +199,8 @@ func (s *Server) getSettingsSection(w http.ResponseWriter, r *http.Request, p st
 }
 
 // patchSettingsSection changes one section: {if_version, settings: {key: merge patch}, secrets: {key:
-// value, "" clears}, note}. Keys outside the section are refused.
+// value, "" clears; agent_secrets: {hook: {secret, headers}}}, note}. Keys outside the section are
+// refused, and so is a hook's secret for a hook the patched agents do not list.
 func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	name, sec, ok := s.section(w, r, p)
 	if !ok {
@@ -177,10 +211,10 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 		return
 	}
 	var in struct {
-		IfVersion int64             `json:"if_version"`
-		Settings  map[string]any    `json:"settings"`
-		Secrets   map[string]string `json:"secrets"`
-		Note      string            `json:"note"`
+		IfVersion int64                      `json:"if_version"`
+		Settings  map[string]any             `json:"settings"`
+		Secrets   map[string]json.RawMessage `json:"secrets"`
+		Note      string                     `json:"note"`
 	}
 	if !readBody(w, r, &in, 256<<10) {
 		return
@@ -214,11 +248,16 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 	}
 	upd := config.SettingsInput{IfVersion: in.IfVersion, Settings: &cfg, Note: in.Note}
 	if len(in.Secrets) > 0 {
-		var su config.SecretUpdates
-		sb, _ := json.Marshal(in.Secrets)
-		if err := json.Unmarshal(sb, &su); err != nil {
+		su, err := secretUpdates(in.Secrets)
+		if err != nil {
 			writeError(w, http.StatusBadRequest, "bad_input", err.Error())
 			return
+		}
+		for hook := range su.AgentSecrets {
+			if !slices.ContainsFunc(cfg.Agents, func(a config.Agent) bool { return a.Name == hook }) {
+				writeError(w, http.StatusUnprocessableEntity, "settings.invalid", "secrets.agent_secrets."+hook+": agents has no hook "+hook+"; add the hook in the same change")
+				return
+			}
 		}
 		upd.Secrets = &su
 	}

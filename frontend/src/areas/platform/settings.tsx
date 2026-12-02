@@ -1,17 +1,27 @@
 // Settings by section: a list of sections on the left, the section's form on the right (/settings/:section).
 // Each form reads GET /settings/{section} and saves a merge patch of what changed with PATCH
 // /settings/{section} and if_version, so a change made meanwhile is refused rather than overwritten.
-// The alerting section (monitoring's) is the on-call path to people; notification channels have a page
-// of their own (/notifications).
+// The alerting section (monitoring's) is the on-call path to people, with the hooks that wake agents
+// (settings-alerting.tsx); notification channels have a page of their own
+// (/notifications). The API's settings.invalid answer has one complaint a line; each line that names a
+// field goes under it.
 import { useEffect, useMemo, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, Link } from '../../lib/router'
 import { useCan } from '../../lib/session'
 import { Field, PageHeader, toast } from '../../ui'
+import { AgentHooks } from './settings-alerting'
+import type { Hook, HookSecret } from './settings-alerting'
 
-type Section = { version: number; section: string; settings: Record<string, unknown>; configured_secrets?: Record<string, boolean> }
+type Section = {
+  version: number
+  section: string
+  settings: Record<string, unknown>
+  configured_secrets?: Record<string, boolean>
+  configured_agent_secrets?: Record<string, HookSecret>
+}
 
 type FieldDef = {
   path: string // key.sub within the section's settings
@@ -36,6 +46,19 @@ function patchFor(path: string, value: unknown): Record<string, unknown> {
     else { cur[k] = {}; cur = cur[k] as Record<string, unknown> }
   })
   return out
+}
+
+// fieldErrors puts each line of a settings.invalid answer under the field whose key it begins with
+// (feishu.on_call: …, pushover.retry must …), the longest key first; the rest stay above the form.
+function fieldErrors(message: string, keys: string[]): { byKey: Record<string, string>; rest: string[] } {
+  const byKey: Record<string, string> = {}
+  const rest: string[] = []
+  for (const line of message.split('\n').map(l => l.trim()).filter(Boolean)) {
+    const key = keys.filter(k => k && line.startsWith(k) && /^[\s:.[]/.test(line.slice(k.length))).sort((a, b) => b.length - a.length)[0]
+    if (key) byKey[key] = byKey[key] ? byKey[key] + '\n' + line : line
+    else rest.push(line)
+  }
+  return { byKey, rest }
 }
 
 function merge(a: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> {
@@ -136,7 +159,10 @@ export function SettingsPage({ section }: { section: string }) {
         </nav>
         <div className="settings-body">
           {current
-            ? <SectionForm key={current.id} id={current.id} title={current.title} subtitle={current.subtitle} fields={current.fields} />
+            ? (
+              <SectionForm key={current.id} id={current.id} title={current.title} subtitle={current.subtitle} fields={current.fields}
+                extra={current.id === 'alerting' ? alertingHooks : undefined} />
+            )
             : <p className="field-help">{t('There is no such section of the settings.')}</p>}
         </div>
       </div>
@@ -144,13 +170,27 @@ export function SettingsPage({ section }: { section: string }) {
   )
 }
 
-function SectionForm({ id, title, subtitle, fields }: { id: string; title: string; subtitle: string; fields: FieldDef[] }) {
+// alertingHooks is the alerting section's list of agent hooks, below its form and on the same version.
+function alertingHooks(data: Section, reload: () => Promise<unknown>, canSave: boolean): ReactNode {
+  return (
+    <AgentHooks version={data.version} hooks={(data.settings.agents as Hook[] | null) ?? []}
+      secrets={data.configured_agent_secrets ?? {}} canSave={canSave} reload={reload} />
+  )
+}
+
+function SectionForm({ id, title, subtitle, fields, extra }: {
+  id: string
+  title: string
+  subtitle: string
+  fields: FieldDef[]
+  extra?: (data: Section, reload: () => Promise<unknown>, canSave: boolean) => ReactNode // more of the section, below its form
+}) {
   const { t } = useI18n()
   const canSave = useCan('accounts:write')
   const data = useResource<Section>('/settings/' + id)
   const [values, setValues] = useState<Record<string, unknown>>({})
   const [secrets, setSecrets] = useState<Record<string, string>>({})
-  const [error, setError] = useState('')
+  const [errors, setErrors] = useState<{ byKey: Record<string, string>; rest: string[] }>({ byKey: {}, rest: [] })
   const [busy, setBusy] = useState(false)
   useEffect(() => { setValues({}); setSecrets({}) }, [data.data?.version])
   const settings = data.data?.settings ?? {}
@@ -160,8 +200,8 @@ function SectionForm({ id, title, subtitle, fields }: { id: string; title: strin
   async function save(e: FormEvent) {
     e.preventDefault()
     if (!data.data) return
+    setErrors({ byKey: {}, rest: [] })
     setBusy(true)
-    setError('')
     let patch: Record<string, unknown> = {}
     for (const [path, v] of Object.entries(values)) patch = merge(patch, patchFor(path, v))
     const secretPatch = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v !== ''))
@@ -170,72 +210,82 @@ function SectionForm({ id, title, subtitle, fields }: { id: string; title: strin
       toast(t('Settings saved'))
       await data.reload()
     } catch (err) {
-      setError(err instanceof ApiError && err.code === 'settings.conflict' ? t('Someone changed the settings meanwhile; reload to see their change, then make yours again.') : errorText(err))
+      if (err instanceof ApiError && err.code === 'settings.conflict') {
+        setErrors({ byKey: {}, rest: [t('Someone changed the settings meanwhile; reload to see their change, then make yours again.')] })
+      } else if (err instanceof ApiError && err.code === 'settings.invalid') {
+        setErrors(fieldErrors(err.message, fields.flatMap(f => [f.path, f.secret ?? ''])))
+      } else {
+        setErrors({ byKey: {}, rest: [errorText(err)] })
+      }
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <section className="settings-section">
-      <h2>{title}</h2>
-      <p className="field-help">{subtitle}</p>
-      {data.error && <p className="operation-error">{errorText(data.error)}</p>}
-      {data.data && (
-        <form className="admin-form" onSubmit={e => void save(e)}>
-          {error && <p className="operation-error" role="alert">{error}</p>}
-          {fields.map(f => {
-            const fid = 'set-' + (f.path || f.secret)
-            const set = (v: unknown) => setValues({ ...values, [f.path]: v })
-            if (f.kind === 'bool') {
+    <>
+      <section className="settings-section">
+        <h2>{title}</h2>
+        <p className="field-help">{subtitle}</p>
+        {data.error && <p className="operation-error">{errorText(data.error)}</p>}
+        {data.data && (
+          <form className="admin-form" onSubmit={e => void save(e)}>
+            {errors.rest.map((r, i) => <p key={i} className="operation-error" role="alert">{r}</p>)}
+            {fields.map(f => {
+              const fid = 'set-' + (f.path || f.secret)
+              const set = (v: unknown) => setValues({ ...values, [f.path]: v })
+              const error = errors.byKey[f.path || f.secret || '']
+              if (f.kind === 'bool') {
+                return (
+                  <label key={fid} className="choice">
+                    <input type="checkbox" checked={Boolean(value(f))} onChange={e => set(e.target.checked)} disabled={!canSave} />
+                    <span className="choice-text"><span>{f.label}</span>{f.help && <small className="field-help">{f.help}</small>}</span>
+                  </label>
+                )
+              }
+              if (f.kind === 'secret') {
+                const isSet = data.data?.configured_secrets?.[f.configured ?? ''] ?? false
+                return (
+                  <Field key={fid} label={f.label} help={isSet ? t('Set; type a new value to replace it.') : t('Not set.')} htmlFor={fid} error={error}>
+                    <input id={fid} type="password" autoComplete="off" value={secrets[f.secret ?? ''] ?? ''} onChange={e => setSecrets({ ...secrets, [f.secret ?? '']: e.target.value })} disabled={!canSave} />
+                  </Field>
+                )
+              }
+              if (f.kind === 'select') {
+                return (
+                  <Field key={fid} label={f.label} help={f.help} htmlFor={fid} error={error}>
+                    <select id={fid} value={String(value(f) || f.options?.[0]?.[0] || '')} onChange={e => set(e.target.value)} disabled={!canSave}>
+                      {f.options?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                    </select>
+                  </Field>
+                )
+              }
+              if (f.kind === 'list') {
+                const list = (value(f) as string[] | null) ?? []
+                return (
+                  <Field key={fid} label={f.label} help={f.help} htmlFor={fid} error={error}>
+                    <textarea id={fid} className="mono-textarea" rows={3} value={list.join('\n')} disabled={!canSave}
+                      onChange={e => set(e.target.value.split('\n').map(s => s.trim()).filter(Boolean))} />
+                  </Field>
+                )
+              }
               return (
-                <label key={fid} className="choice">
-                  <input type="checkbox" checked={Boolean(value(f))} onChange={e => set(e.target.checked)} disabled={!canSave} />
-                  <span className="choice-text"><span>{f.label}</span>{f.help && <small className="field-help">{f.help}</small>}</span>
-                </label>
-              )
-            }
-            if (f.kind === 'secret') {
-              const isSet = data.data?.configured_secrets?.[f.configured ?? ''] ?? false
-              return (
-                <Field key={fid} label={f.label} help={isSet ? t('Set; type a new value to replace it.') : t('Not set.')} htmlFor={fid}>
-                  <input id={fid} type="password" autoComplete="off" value={secrets[f.secret ?? ''] ?? ''} onChange={e => setSecrets({ ...secrets, [f.secret ?? '']: e.target.value })} disabled={!canSave} />
+                <Field key={fid} label={f.label} help={f.help} htmlFor={fid} error={error}>
+                  <input id={fid} value={String(value(f) ?? '')} onChange={e => set(e.target.value)} disabled={!canSave}
+                    className={f.kind === 'duration' ? 'mono-input' : undefined} placeholder={f.kind === 'duration' ? '12h' : undefined} />
                 </Field>
               )
-            }
-            if (f.kind === 'select') {
-              return (
-                <Field key={fid} label={f.label} help={f.help} htmlFor={fid}>
-                  <select id={fid} value={String(value(f) || f.options?.[0]?.[0] || '')} onChange={e => set(e.target.value)} disabled={!canSave}>
-                    {f.options?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-                  </select>
-                </Field>
-              )
-            }
-            if (f.kind === 'list') {
-              const list = (value(f) as string[] | null) ?? []
-              return (
-                <Field key={fid} label={f.label} help={f.help} htmlFor={fid}>
-                  <textarea id={fid} className="mono-textarea" rows={3} value={list.join('\n')} disabled={!canSave}
-                    onChange={e => set(e.target.value.split('\n').map(s => s.trim()).filter(Boolean))} />
-                </Field>
-              )
-            }
-            return (
-              <Field key={fid} label={f.label} help={f.help} htmlFor={fid}>
-                <input id={fid} value={String(value(f) ?? '')} onChange={e => set(e.target.value)} disabled={!canSave}
-                  className={f.kind === 'duration' ? 'mono-input' : undefined} placeholder={f.kind === 'duration' ? '12h' : undefined} />
-              </Field>
-            )
-          })}
-          {canSave && (
-            <div className="form-actions">
-              <button type="button" className="button" disabled={!changed} onClick={() => { setValues({}); setSecrets({}) }}>{t('Discard')}</button>
-              <button type="submit" className="button primary" disabled={!changed || busy}>{t('Save')}</button>
-            </div>
-          )}
-        </form>
-      )}
-    </section>
+            })}
+            {canSave && (
+              <div className="form-actions">
+                <button type="button" className="button" disabled={!changed} onClick={() => { setValues({}); setSecrets({}); setErrors({ byKey: {}, rest: [] }) }}>{t('Discard')}</button>
+                <button type="submit" className="button primary" disabled={!changed || busy}>{t('Save')}</button>
+              </div>
+            )}
+          </form>
+        )}
+      </section>
+      {data.data && extra?.(data.data, data.reload, canSave)}
+    </>
   )
 }
