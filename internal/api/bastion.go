@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"path"
 	"slices"
@@ -40,7 +42,7 @@ var bastionRoutes = []string{
 	"GET /api/v1/sessions", "GET /api/v1/sessions/{id}", "GET /api/v1/sessions/{id}/recording", "GET /api/v1/sessions/{id}/commands",
 	"GET /api/v1/sessions/{id}/transfers", "POST /api/v1/sessions/{id}/terminate", "GET /api/v1/sessions/{id}/live",
 	"GET /api/v1/commands", "GET /api/v1/file-transfers",
-	"GET /api/v1/jobs", "POST /api/v1/jobs", "GET /api/v1/jobs/{id}", "POST /api/v1/jobs/{id}/stop",
+	"GET /api/v1/jobs", "POST /api/v1/jobs", "POST /api/v1/jobs/files", "GET /api/v1/jobs/{id}", "POST /api/v1/jobs/{id}/stop",
 }
 
 func (s *Server) registerBastion(mux *http.ServeMux) {
@@ -104,6 +106,7 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 
 	mux.Handle("GET /api/v1/jobs", s.withPrincipal("sessions:read|machines:ssh", s.listJobs))
 	mux.Handle("POST /api/v1/jobs", s.with("machines:ssh", s.startJob))
+	mux.Handle("POST /api/v1/jobs/files", s.with("machines:ssh", s.sendFile))
 	mux.Handle("GET /api/v1/jobs/{id}", s.withPrincipal("sessions:read|machines:ssh", s.getJob))
 	mux.Handle("POST /api/v1/jobs/{id}/stop", s.with("machines:ssh|machines:write", s.stopJob))
 	s.registerSchedules(mux)
@@ -858,6 +861,33 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request, p store.Princi
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"jobs": out})
+}
+
+// sendFile sends the body, a file, to the same path on several machines: ?path= (a directory when it
+// ends in /), ?name= (the file's name), ?machines= and ?groups= (comma-separated), ?account=.
+func (s *Server) sendFile(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	q := r.URL.Query()
+	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, sshgate.MaxSendFile))
+	if err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "file.too_large", fmt.Sprintf("a file sent to many machines is at most %d MiB", sshgate.MaxSendFile>>20))
+		return
+	}
+	list := func(v string) []string {
+		var out []string
+		for _, x := range strings.Split(v, ",") {
+			if x = strings.TrimSpace(x); x != "" {
+				out = append(out, x)
+			}
+		}
+		return out
+	}
+	j, err := s.SSH.SendFile(r.Context(), gateActor(who), sshgate.SendFileInput{Name: q.Get("name"), Path: q.Get("path"),
+		Machines: list(q.Get("machines")), Groups: list(q.Get("groups")), Account: q.Get("account")}, content)
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, j)
 }
 
 func (s *Server) startJob(w http.ResponseWriter, r *http.Request, who bridge.Actor) {

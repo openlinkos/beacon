@@ -79,6 +79,9 @@
 .drawer-section { margin-top: 18px; }
 .drawer-section > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .drawer-section h3 { font-size: 13px; font-weight: 650; margin: 0; text-transform: none; }
+.job-file { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 12px; font-size: 13px; }
+.job-file dt { color: var(--muted); }
+.job-file dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .import-summary { margin: 0 0 10px; font-size: 13px; }
 .import-table td { font-size: 12.5px; }
 .import-why { margin-top: 4px; font-size: 12px; color: var(--muted); }

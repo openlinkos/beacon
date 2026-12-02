@@ -197,6 +197,7 @@ export type Job = {
   via: string
   background?: boolean
   schedule?: string // the schedule whose run it is
+  file?: { name: string; size: number; sha256: string; path: string } // a file sent to the machines instead of a command
   state: 'running' | 'done' | 'stopped' | 'interrupted'
   created: string
   ended?: string

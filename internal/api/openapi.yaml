@@ -1039,6 +1039,14 @@ components:
         via: {type: string}
         background: {type: boolean}
         schedule: {type: string, description: "The schedule whose run it is (GET /job-schedules/{id})"}
+        file:
+          type: object
+          description: "A file sent to the machines (POST /jobs/files) instead of a command; command then says what was sent where"
+          properties:
+            name: {type: string}
+            size: {type: integer}
+            sha256: {type: string}
+            path: {type: string}
         state: {type: string, enum: [running, done, stopped, interrupted]}
         created: {type: string, format: date-time}
         ended: {type: string, format: date-time}
@@ -3960,6 +3968,29 @@ paths:
       responses:
         "200":
           description: The job
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Job"}
+        default: {$ref: "#/components/responses/Error"}
+  /jobs/files:
+    post:
+      tags: [Machines & SSH]
+      summary: Send a file to the same path on several machines
+      description: "Scope: machines:ssh. The body is the file (at most 64 MiB). Beacon writes it over SFTP to path on each machine, making the directories that are missing (named, and those in the groups the caller reaches; at most 100), ten at a time, each as the access rules' upload action allows there, as account (the machine's default the rules allow when none), each a recorded SFTP session with its file transfer. A job of its own: answers 202 at once; GET /jobs/{id} follows each machine's result."
+      parameters:
+        - {name: path, in: query, required: true, schema: {type: string}, description: "Absolute; a directory when it ends in /, where the file keeps its name"}
+        - {name: name, in: query, schema: {type: string}, description: The file's name}
+        - {name: machines, in: query, schema: {type: string}, description: Comma-separated}
+        - {name: groups, in: query, schema: {type: string}, description: Machine group IDs, comma-separated}
+        - {name: account, in: query, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        "202":
+          description: The job as it starts
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Job"}
