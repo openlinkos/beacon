@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-7eba5457
+sourceHash: sha256-9b7c23eb
 ---
 
 # REST API
@@ -410,8 +410,8 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/vault/items/{id}/attachments/{attachment}/download` | 有 `view` 权限的人 | 下载附件，与查看密钥相同：需要最近登录，每次输入密码的条目还要给出 `password` |
 | `DELETE /api/v1/vault/items/{id}/attachments/{attachment}` | 有 `edit` 权限的人 | 删除附件 |
 | `GET /api/v1/vault/folders` | 人 | 自己的文件夹，及每个文件夹里有多少条目 |
-| `POST /api/v1/vault/folders` | 人 | 添加文件夹（`name`） |
-| `PATCH /api/v1/vault/folders/{id}` | 人 | 重命名 |
+| `POST /api/v1/vault/folders` | 人 | 添加文件夹（`name`）；`Work/Clients` 表示 Work 里面的 Clients |
+| `PATCH /api/v1/vault/folders/{id}` | 人 | 重命名，嵌套在里面的文件夹一并改名 |
 | `DELETE /api/v1/vault/folders/{id}` | 人 | 删除文件夹；里面的条目保留，不再属于任何文件夹 |
 | `GET /api/v1/vault/collections` | 人 | 自己所在的集合（所有者：全部），及其权限和成员 |
 | `POST /api/v1/vault/collections` | 所有者 | 添加集合（`name`、`description`、`members`） |

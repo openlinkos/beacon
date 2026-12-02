@@ -130,6 +130,40 @@ export async function downloadAttachment(item: string, a: Attachment, password?:
 }
 
 export type Folder = { id: string; name: string; items: number }
+
+// FolderNode is a folder in the tree its name makes, as Bitwarden nests them: "Work/Clients" is inside
+// Work when there is a folder Work; without one, it is "Work/Clients" where Work would be. label is the
+// part of the name below its parent.
+export type FolderNode = { folder: Folder; label: string; children: FolderNode[] }
+
+export function folderTree(folders: Folder[]): FolderNode[] {
+  const roots: FolderNode[] = []
+  const depth = (f: Folder) => f.name.split('/').length
+  const byName = (a: string, b: string) => a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0
+  for (const f of [...folders].sort((a, b) => depth(a) - depth(b) || byName(a.name, b.name))) {
+    const parts = f.name.split('/')
+    let level = roots
+    let i = 0
+    descend: while (i < parts.length - 1) {
+      for (let j = parts.length - 1; j > i; j--) {
+        const parent = level.find(n => n.label === parts.slice(i, j).join('/'))
+        if (parent) {
+          level = parent.children
+          i = j
+          continue descend
+        }
+      }
+      break
+    }
+    level.push({ folder: f, label: parts.slice(i).join('/'), children: [] })
+  }
+  const sort = (nodes: FolderNode[]) => {
+    nodes.sort((a, b) => byName(a.label, b.label))
+    nodes.forEach(n => sort(n.children))
+  }
+  sort(roots)
+  return roots
+}
 export type Member = { kind: 'person' | 'group'; name: string; permission: Permission }
 export type Collection = {
   id: string; name: string; description?: string; members: Member[]; permission: Permission; items: number; revision: number

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c34270ee
+sourceHash: sha256-d016d79e
 ---
 
 # 密码库
@@ -127,6 +127,8 @@ Agent 使用 MCP 工具 [`list_secrets`、`use_secret` 和 `read_secret`](../ref
 ## 回收站、文件夹和收藏 {#organise}
 
 删除条目会把它移入回收站，30 天内可以恢复；之后 Beacon 会把它连同授权和附件一起永久删除。有 `manage` 权限的人可以立即永久删除回收站里的条目。`beacon vault purge` 在主机上执行同样的清理。
+
+文件夹归每个人自己所有，并像 Bitwarden 那样嵌套：有名为 `Work` 的文件夹时，名为 `Work/Clients` 的文件夹就在 `Work` 里面；没有时，它以完整名称显示。筛选栏以树的形式列出你的文件夹，并显示各自有多少条目。文件夹菜单中的**在里面添加文件夹**会在它里面新建一个；重命名文件夹时，里面的文件夹一并改名：把 `Work` 改成 `Job`，`Work/Clients` 就变成 `Job/Clients`。删除文件夹后，其中的条目不再属于任何文件夹，里面的文件夹以完整名称保留。一个名称最多 10 层，每层最多 100 个字符。
 
 ## 克隆条目 {#clone}
 

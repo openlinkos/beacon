@@ -16,8 +16,8 @@ import { CloneDialog } from './clone'
 import { ItemEditor } from './editor'
 import { EmergencyBanner } from './emergency'
 import { GrantsPanel } from './grants'
-import { ItemIcon, hostOf, itemTypes, may, permissionLabels, subtitle, typeOf, usePassword } from './shared'
-import type { Collection, Folder, Item, ItemType, TOTPCode } from './shared'
+import { ItemIcon, folderTree, hostOf, itemTypes, may, permissionLabels, subtitle, typeOf, usePassword } from './shared'
+import type { Collection, Folder, FolderNode, Item, ItemType, TOTPCode } from './shared'
 
 const filterKeys = ['type', 'folder', 'collection', 'favourite', 'trash', 'q'] as const
 
@@ -177,6 +177,8 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
   const { t } = useI18n()
   const [confirm, confirmDialog] = useConfirm()
   const [ask, askDialog] = useAsk()
+  const [collapsed, setCollapsed] = useState<Set<string>>(readCollapsed)
+  const tree = useMemo(() => folderTree(folders ?? []), [folders])
   const none = !filter.type && !filter.folder && !filter.collection && !filter.favourite && !filter.trash
   const entry = (key: string, label: string, icon: string, current: boolean, changes: Record<string, string>, extra?: ReactNode) => (
     <li key={key}>
@@ -188,18 +190,32 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
     </li>
   )
 
-  async function addFolder() {
-    const name = await ask({ title: t('Add folder'), label: t('Name of the new folder'), confirmLabel: t('Add folder') })
+  async function addFolder(parent?: Folder) {
+    const name = await ask({
+      title: parent ? t('Add a folder inside {name}', { name: parent.name }) : t('Add folder'),
+      label: parent ? t('Name of the new folder') : t('Name of the new folder; a / nests it inside another, as in Work/Clients'),
+      confirmLabel: t('Add folder'),
+    })
     if (!name) return
     try {
-      await api.post('/vault/folders', { name })
+      await api.post('/vault/folders', { name: parent ? parent.name + '/' + name : name })
+      if (parent) toggle(parent.id, false)
       await onFolders()
     } catch (err) {
       toast(errorText(err), 'danger')
     }
   }
+  function toggle(id: string, collapse: boolean) {
+    setCollapsed(prev => {
+      const next = new Set(prev)
+      if (collapse) next.add(id)
+      else next.delete(id)
+      writeCollapsed(next)
+      return next
+    })
+  }
   async function renameFolder(f: Folder) {
-    const name = await ask({ title: t('Rename {name}', { name: f.name }), label: t('New name of the folder'), value: f.name })
+    const name = await ask({ title: t('Rename {name}', { name: f.name }), label: t('New name; the folders inside it move with it, and a / nests it inside another'), value: f.name })
     if (!name) return
     try {
       await api.patch(`/vault/folders/${encodeURIComponent(f.id)}`, { name })
@@ -208,10 +224,10 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
       toast(errorText(err), 'danger')
     }
   }
-  function deleteFolder(f: Folder) {
+  function deleteFolder(f: Folder, nested: boolean) {
     confirm({
       title: t('Delete the folder {name}?', { name: f.name }),
-      consequence: t('Its items stay in the vault, in no folder.'),
+      consequence: nested ? t('Its items stay in the vault, in no folder. The folders inside it stay, under their whole names.') : t('Its items stay in the vault, in no folder.'),
       confirmLabel: t('Delete folder'),
       run: async () => {
         await api.del(`/vault/folders/${encodeURIComponent(f.id)}`)
@@ -219,6 +235,37 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
         await onFolders()
       },
     })
+  }
+
+  // folderEntries is a folder and, unless it is collapsed, the folders inside it, each indented a level.
+  function folderEntries(n: FolderNode, depth: number): ReactNode[] {
+    const f = n.folder
+    const open = !collapsed.has(f.id)
+    const current = filter.folder === f.id
+    const out: ReactNode[] = [(
+      <li key={'folder-' + f.id} className="vault-folder" style={{ '--depth': depth } as React.CSSProperties}>
+        {n.children.length > 0
+          ? (
+            <button type="button" className="vault-folder-caret" aria-expanded={open} onClick={() => toggle(f.id, open)}
+              aria-label={open ? t('Collapse {name}', { name: f.name }) : t('Expand {name}', { name: f.name })}>
+              <Icon name={open ? 'chevron-down' : 'chevron-right'} size="xs" />
+            </button>
+          )
+          : <span className="vault-folder-caret" aria-hidden="true" />}
+        <button type="button" className="vault-filter" aria-current={current ? 'true' : undefined} title={f.name} onClick={() => go({ folder: f.id })}>
+          <Icon name="folder" size="xs" />
+          <span>{n.label}</span>
+          {f.items > 0 && <small className="vault-filter-count">{f.items}</small>}
+        </button>
+        <Menu label={t('Actions for {name}', { name: f.name })} items={[
+          { label: t('Add a folder inside'), icon: 'plus', onSelect: () => void addFolder(f) },
+          { label: t('Rename'), icon: 'edit', onSelect: () => void renameFolder(f) },
+          { label: t('Delete'), icon: 'trash', danger: true, onSelect: () => deleteFolder(f, n.children.length > 0) },
+        ]} />
+      </li>
+    )]
+    if (open) for (const c of n.children) out.push(...folderEntries(c, depth + 1))
+    return out
   }
 
   return (
@@ -234,17 +281,12 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
       </ul>
       <h3>
         <span>{t('Folders')}</span>
-        <button type="button" className="icon-button" onClick={addFolder} aria-label={t('Add folder')} title={t('Add folder')}>
+        <button type="button" className="icon-button" onClick={() => void addFolder()} aria-label={t('Add folder')} title={t('Add folder')}>
           <Icon name="plus" size="xs" />
         </button>
       </h3>
-      <ul>
-        {(folders ?? []).map(f => entry('folder-' + f.id, f.name, 'folder', filter.folder === f.id, { folder: f.id }, (
-          <Menu label={t('Actions for {name}', { name: f.name })} items={[
-            { label: t('Rename'), icon: 'edit', onSelect: () => void renameFolder(f) },
-            { label: t('Delete'), icon: 'trash', danger: true, onSelect: () => deleteFolder(f) },
-          ]} />
-        )))}
+      <ul className="vault-folder-tree">
+        {tree.map(n => folderEntries(n, 0))}
         {entry('folder-none', t('No folder'), 'folder', filter.folder === 'none', { folder: 'none' })}
       </ul>
       <h3>{t('Collections')}</h3>
@@ -256,6 +298,26 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
       {askDialog}
     </nav>
   )
+}
+
+// The folders the person collapsed in the filters, kept in this browser.
+const collapsedKey = 'beacon.vault.collapsed-folders'
+
+function readCollapsed(): Set<string> {
+  try {
+    const ids = JSON.parse(localStorage.getItem(collapsedKey) ?? '[]') as unknown
+    return new Set(Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
+
+function writeCollapsed(ids: Set<string>) {
+  try {
+    localStorage.setItem(collapsedKey, JSON.stringify([...ids]))
+  } catch {
+    // not kept; the tree still folds now
+  }
 }
 
 // ---- list rows, with quick copy

@@ -2421,7 +2421,7 @@ paths:
     get:
       tags: [Governance]
       summary: The caller's folders
-      description: "A person. Folders are their own, as in Bitwarden."
+      description: "A person. Folders are their own, as in Bitwarden, and a name nests one: Work/Clients is inside Work when there is a folder Work."
       responses:
         "200":
           description: The caller's folders
@@ -2432,7 +2432,7 @@ paths:
     post:
       tags: [Governance]
       summary: Add a folder
-      description: "A person."
+      description: "A person. name is 1 to 100 characters a level, at most 10 levels separated by / (Work/Clients nests Clients inside Work)."
       requestBody:
         required: true
         content:
@@ -2449,7 +2449,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Rename a folder
-      description: "A person."
+      description: "A person. The folders nested in it are renamed with it: renaming Work to Job makes Work/Clients Job/Clients."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -2467,7 +2467,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Delete a folder
-      description: "A person. Its items stay, in no folder."
+      description: "A person. Its items stay, in no folder; the folders nested in it stay, under their whole names."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
