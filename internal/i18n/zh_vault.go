@@ -361,7 +361,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"The two export passwords differ.": "两次输入的导出密码不一致。",
 	"{count} items exported":           "已导出 {count} 个条目",
 
-	"Download your vault, or a collection you manage, in Bitwarden's format. Exports are recorded.": "以 Bitwarden 格式下载你的密码库，或你管理的集合。每次导出都有记录。",
+	"Download your vault, or a collection you manage, in Bitwarden's JSON or CSV. Exports are recorded.": "以 Bitwarden 的 JSON 或 CSV 格式下载你的密码库，或你管理的集合。导出会被记录。",
 
 	"Format":                              "格式",
 	"Password-protected JSON (Bitwarden)": "设密码的 JSON（Bitwarden）",
@@ -534,4 +534,8 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Clear history":               "清除历史",
 	"Nothing copied or used yet.": "还没有复制或使用过任何值。",
 	"The last {count} values you copied or used, kept only in this browser tab and never sent to Beacon. Closing the tab clears them.": "你最近复制或使用过的 {count} 个值，只保存在这个浏览器标签页里，从不发送给 Beacon。关闭标签页即清除。",
+	// exporting as CSV
+	"CSV (Bitwarden)": "CSV（Bitwarden）",
+	"A CSV file holds logins and secure notes only, as Bitwarden's does; API credentials go in as logins. Export JSON to keep cards, identities and SSH keys.": "和 Bitwarden 一样，CSV 文件只包含登录和安全笔记；API 凭据以登录的形式写入。要保留银行卡、身份和 SSH 密钥，请导出 JSON。",
+	"{count} cards, identities and SSH keys are not in the CSV file: export JSON for them":                                                                     "有 {count} 个银行卡、身份和 SSH 密钥不在 CSV 文件中：请用 JSON 导出它们",
 }

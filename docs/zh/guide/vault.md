@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-064de8de
+sourceHash: sha256-c34270ee
 ---
 
 # 密码库
@@ -174,7 +174,11 @@ Send 通过链接分享一段文本，可设置过期时间、删除日期（最
 
 导入支持 Bitwarden JSON（未加密或受密码保护）和 CSV、1Password CSV、Chrome 和 Edge 等 Chromium 系浏览器的 CSV、Firefox CSV 以及 KeePass 2 XML，可以导入到自己的密码库或自己可以编辑的集合。在做任何改动之前，预览会显示每种类型各有多少条目、包含哪些文件夹，以及哪些记录读不了、原因是什么。文件夹按名称创建。
 
-导出把自己的密码库或自己管理的集合写成 Bitwarden 的 JSON：未加密，或受密码保护。两种方式每次都要输入本人的密码，并会被记录。和 Bitwarden 一样，导出不包含附件（控制台会说明有几个）；请在各条目中下载。受密码保护的文件遵循 Bitwarden 的格式：
+导出把自己的密码库或自己管理的集合写成 Bitwarden 的 JSON（未加密或受密码保护），或者 Bitwarden 的 CSV。每种方式每次都要输入本人的密码，并会被记录。和 Bitwarden 一样，导出不包含附件（控制台会说明有几个）；请在各条目中下载。
+
+和 Bitwarden 一样，CSV 文件只包含登录和安全笔记；控制台会说明有几张银行卡、几个身份和 SSH 密钥没有导出，它们可以用 JSON 导出。个人密码库的文件使用 Bitwarden 的列 `folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp`，集合的文件使用组织的列，以 `collections` 代替 `folder` 和 `favorite`。自定义字段写成一行一个的 `名称: 值`，登录的多个网址以逗号相连，API 凭据写成登录：端点作为网址，密钥作为密码。文件里的每个密钥都是明文：请妥善保管，用完即删。
+
+受密码保护的文件遵循 Bitwarden 的格式：
 
 ```json
 {

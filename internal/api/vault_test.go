@@ -232,6 +232,10 @@ func TestVaultREST(t *testing.T) {
 	if code != http.StatusOK || out["items"] != float64(2) || !strings.Contains(out["content"].(string), "pw-1") {
 		t.Fatalf("export: %d %v", code, out)
 	}
+	code, out = vaultDo(t, srv, "bob", "POST", "/api/v1/vault/export", `{"format":"csv","password":"password-of-bob"}`)
+	if code != http.StatusOK || out["items"] != float64(2) || !strings.HasPrefix(out["content"].(string), "folder,favorite,type,name,") || !strings.HasSuffix(out["filename"].(string), ".csv") {
+		t.Fatalf("a CSV export: %d %v", code, out)
+	}
 	code, out = vaultDo(t, srv, "bob", "GET", "/api/v1/vault/reports?exposed=true", "")
 	if code != http.StatusConflict || out["code"] != "vault.exposed_check_off" {
 		t.Fatalf("exposed off: %d %v", code, out)

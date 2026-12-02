@@ -170,7 +170,11 @@ Owners see every relationship in the team, which gives them no access. A relatio
 
 Import reads Bitwarden JSON (unencrypted or password-protected) and CSV, 1Password CSV, Chrome, Edge and other Chromium browsers' CSV, Firefox CSV and KeePass 2 XML, into a person's own vault or a collection they may edit. A preview shows how many items of each type and which folders it holds, and which records it cannot read and why, before anything changes. Folders are made by name.
 
-Export writes a person's own vault, or a collection they manage, in Bitwarden's JSON: unencrypted, or password-protected. Both need the person's password every time and are recorded. As in Bitwarden, an export leaves attachments out (the console says how many); download them from each item. The password-protected file follows Bitwarden's format:
+Export writes a person's own vault, or a collection they manage, in Bitwarden's JSON, unencrypted or password-protected, or in Bitwarden's CSV. Each needs the person's password every time and is recorded. As in Bitwarden, an export leaves attachments out (the console says how many); download them from each item.
+
+A CSV file holds logins and secure notes only, as Bitwarden's does; the console says how many cards, identities and SSH keys it left out, which JSON holds. A personal vault's file has Bitwarden's columns `folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp`, and a collection's an organisation's, with `collections` in place of `folder` and `favorite`. Custom fields are `name: value` lines, a login's addresses are joined by commas, and an API credential is a login with its endpoint as the address and its secret as the password. Every secret in it is readable: keep it somewhere safe and delete it when done.
+
+The password-protected file follows Bitwarden's format:
 
 ```json
 {

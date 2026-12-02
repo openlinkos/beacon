@@ -241,7 +241,7 @@ export function ExportPage() {
   const { t } = useI18n()
   const collections = useWritableCollections('manage')
   const [scope, setScope] = useState('')
-  const [format, setFormat] = useState<'encrypted_json' | 'json'>('encrypted_json')
+  const [format, setFormat] = useState<'encrypted_json' | 'json' | 'csv'>('encrypted_json')
   const [password, setPassword] = useState('')
   const [exportPassword, setExportPassword] = useState('')
   const [again, setAgain] = useState('')
@@ -257,11 +257,12 @@ export function ExportPage() {
     setBusy(true)
     setProblem('')
     try {
-      const out = await api.post<{ filename: string; content: string; items: number; attachments_left_out?: number }>('/vault/export', {
+      const out = await api.post<{ filename: string; content: string; items: number; attachments_left_out?: number; items_left_out?: number }>('/vault/export', {
         format, collection_id: scope || undefined, password, export_password: format === 'encrypted_json' ? exportPassword : undefined,
       })
-      downloadText(out.filename, out.content)
+      downloadText(out.filename, out.content, format === 'csv' ? 'text/csv' : 'application/json')
       toast(t('{count} items exported', { count: out.items }))
+      if (out.items_left_out) toast(t('{count} cards, identities and SSH keys are not in the CSV file: export JSON for them', { count: out.items_left_out }), 'info')
       if (out.attachments_left_out) toast(t('{count} attachments are not in the file: download them from their items', { count: out.attachments_left_out }), 'info')
       setPassword('')
     } catch (err) {
@@ -273,7 +274,7 @@ export function ExportPage() {
 
   return (
     <div className="page-stack vault-narrow">
-      <PageHeader title={t('Export')} subtitle={t('Download your vault, or a collection you manage, in Bitwarden\'s format. Exports are recorded.')} />
+      <PageHeader title={t('Export')} subtitle={t('Download your vault, or a collection you manage, in Bitwarden\'s JSON or CSV. Exports are recorded.')} />
       <ToolsNav />
       <form className="panel panel-pad ws-form" onSubmit={run}>
         <div className="form-row">
@@ -284,14 +285,16 @@ export function ExportPage() {
             </select>
           </Field>
           <Field label={t('Format')} htmlFor="exp-format">
-            <select id="exp-format" value={format} onChange={e => setFormat(e.target.value as 'encrypted_json' | 'json')}>
+            <select id="exp-format" value={format} onChange={e => setFormat(e.target.value as 'encrypted_json' | 'json' | 'csv')}>
               <option value="encrypted_json">{t('Password-protected JSON (Bitwarden)')}</option>
               <option value="json">{t('Plain JSON (Bitwarden)')}</option>
+              <option value="csv">{t('CSV (Bitwarden)')}</option>
             </select>
           </Field>
         </div>
         <p className="muted-text">{t('Attachments are not exported, as in Bitwarden: download them from each item.')}</p>
-        {format === 'json' && <p className="callout callout-warning">{t('A plain export holds every secret readable. Keep it somewhere safe and delete it when done.')}</p>}
+        {format === 'csv' && <p className="muted-text">{t('A CSV file holds logins and secure notes only, as Bitwarden\'s does; API credentials go in as logins. Export JSON to keep cards, identities and SSH keys.')}</p>}
+        {format !== 'encrypted_json' && <p className="callout callout-warning">{t('A plain export holds every secret readable. Keep it somewhere safe and delete it when done.')}</p>}
         {format === 'encrypted_json' && (
           <div className="form-row">
             <Field label={t('Export password')} htmlFor="exp-pw" help={t('At least 8 characters; needed to import the file.')}>
