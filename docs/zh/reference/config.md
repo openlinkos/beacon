@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-0aac66e6
+sourceHash: sha256-4df850bd
 ---
 
 # 系统设置
@@ -14,7 +14,7 @@ sourceHash: sha256-0aac66e6
 | `security` | **设置 › 安全** | `security` | — |
 | `ssh` | **设置 › SSH 通道** | `ssh` | `s3_access_key_id`、`s3_secret_access_key` |
 | `storage` | **设置 › 存储** | `storage`、`victoriametrics`、`gateway` | `victoriametrics_password` |
-| `alerting` | **设置 › 告警** | `routing`、`escalation`、`ack_ttl`、`feishu`、`pushover`、`bark`、`healthchecks`、`agents`、`changes`、`notification_webhook`、`slack` | 飞书、Pushover、Bark、healthchecks.io、通知 Webhook 和 Slack 的密钥 |
+| `alerting` | **设置 › 告警** | `routing`、`escalation`、`ack_ttl`、`feishu`、`pushover`、`bark`、`healthchecks`、`agents`、`changes`、`notification_webhook`、`slack` | 飞书、Pushover、Bark、healthchecks.io、通知 Webhook 和 Slack 的密钥，以及 hook 的 `agent_secrets` |
 | `vault` | **密码库 › 工具**里的**密码库设置**（所有者） | `credentials` | — |
 
 控制台里每个分区的表单只列出大多数部署会改的键，下面各节写明是哪些。分区里的其他键用该分区的 `PATCH` 设置，请求体是分区键的 [JSON merge patch](https://www.rfc-editor.org/rfc/rfc7386)：
@@ -25,7 +25,7 @@ curl -X PATCH https://status.example.com/api/v1/settings/alerting \
   -d '{"if_version": 42, "settings": {"feishu": {"monthly_budget": 20000}}}'
 ```
 
-`GET /api/v1/settings/{section}` 返回要作为 `if_version` 传入的 `version`。别的分区的键或密钥会被拒绝，返回 `400 settings.not_in_section`。有两项密钥不属于任何分区：规则引擎的令牌（`beacon config rules-token`，或 `POST /api/v1/settings/rules-token`），以及 Agent 钩子的密钥（`agent_secrets`，随 `PUT /api/v1/settings` 发送；见 [Agent hook](#agent-hooks)）。
+`GET /api/v1/settings/{section}` 返回要作为 `if_version` 传入的 `version`。别的分区的键或密钥会被拒绝，返回 `400 settings.not_in_section`。只有一项密钥不属于任何分区：规则引擎的令牌（`beacon config rules-token`，或 `POST /api/v1/settings/rules-token`）。hook 的密钥（`agent_secrets`）属于 `alerting` 分区（见 [Agent hook](#agent-hooks)）。
 
 两条规则贯穿整个设置契约：
 
@@ -229,18 +229,22 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 
 新的告警组首次通知时唤醒 Agent 的 hook，告诉它证据在哪（[被 webhook 唤醒的 Agent](../integrations/webhooks.md)）。Beacon 不调用任何模型：怎么处理是 Agent 的事。列表里的每项是 `kind: webhook`（签名的 JSON POST）或 `kind: github`（触发 workflow）。
 
-控制台没有 hook 的表单。列表是 `alerting` 分区的 `agents`，hook 的密钥是 `agent_secrets`，只有 `PUT /api/v1/settings` 接受。hook 要和它的密钥一起保存，因为没有密钥也没有请求头的 webhook、没有令牌的 GitHub hook 都会被拒绝。`PUT` 替换全部设置，所以先读出设置，加上 hook，再连同读到的版本号整个发回去：
+**设置 › 告警**的 **Agent 钩子**列出所有 hook。**添加钩子**打开的表单包含下表中的字段。签名密钥（GitHub hook 则是令牌）只能设置或替换，不能读回。**生成**会填入 43 个随机字符，只显示一次，供你写进接收端的密钥文件。每个 hook 单独保存，立即生效。已保存的 hook 可以用**发送测试**发出一次不涉及任何告警的调用（见[试一下 hook](#try-a-hook)）。校验错误显示在对应字段旁边。
+
+通过 API 设置时，列表是 `alerting` 分区的 `agents`，hook 的密钥是同一个 `PATCH` 里的 `secrets.agent_secrets`。hook 要和它的密钥一起保存，因为没有密钥也没有请求头的 webhook、没有令牌的 GitHub hook 都会被拒绝。`agents` 是列表，合并补丁会整体替换它，所以先读出这个分区，加上 hook，再连同读到的版本号把整个列表发回去：
 
 ```bash
-curl -sS https://status.example.com/api/v1/settings -H "Authorization: Bearer $BEACON_TOKEN" |
+curl -sS https://status.example.com/api/v1/settings/alerting -H "Authorization: Bearer $BEACON_TOKEN" |
   jq --arg secret "$HOOK_SECRET" '{if_version: .version,
-      settings: (.settings | .agents += [{name: "oncall", kind: "webhook", url: "https://agent.example.com/beacon"}]),
+      settings: {agents: ((.settings.agents // []) + [{name: "oncall", kind: "webhook", url: "https://agent.example.com/beacon"}])},
       secrets: {agent_secrets: {oncall: {secret: $secret}}}}' |
-  curl -sS -X PUT https://status.example.com/api/v1/settings -H "Authorization: Bearer $BEACON_TOKEN" \
+  curl -sS -X PATCH https://status.example.com/api/v1/settings/alerting -H "Authorization: Bearer $BEACON_TOKEN" \
     -H 'Content-Type: application/json' -d @-
 ```
 
-hook 需要 `public_url`。从 `agents` 里删掉的 hook，密钥也随之删除；`configured_secrets.agent_secrets` 显示哪些 hook 有密钥或请求头。
+`agent_secrets` 按 hook 逐个合并：没提到的 hook 保留原密钥，没提到的字段保留原值，`""` 清除它。`agents` 里没有的 hook 的密钥会被拒绝（`422 settings.invalid`）。`PUT /api/v1/settings` 对 `agent_secrets` 的处理相同。
+
+hook 需要 `public_url`。从 `agents` 里删掉的 hook，密钥也随之删除。分区里的 `configured_agent_secrets` 和完整设置里的 `configured_secrets.agent_secrets` 显示哪些 hook 有密钥或请求头。
 
 | 键 | 种类 | 含义 |
 | --- | --- | --- |
@@ -258,6 +262,17 @@ hook 需要 `public_url`。从 `agents` 里删掉的 hook，密钥也随之删�
 | `agents.workflow` | github | workflow 的文件名（如 `oncall.yml`）或 id |
 | `agents.ref` | github | 默认 `main` |
 | `agents.api` | github | 默认 `https://api.github.com`；GitHub Enterprise 填自己的 |
+
+控制台的表单可以设置上表中除 `headers` 和 `api` 以外的所有键；这两项只能通过 API 设置，保存表单时保持不变。
+
+### 试一下 hook {#try-a-hook}
+
+在已保存 hook 的表单里点**发送测试**，或以所有者身份调用 `POST /api/v1/agent-hooks/{name}/test`，会立即发出一次调用，并返回结果（`ok`、接收端的 HTTP `status`、`error`）。不会重试，审计日志记为 `agent_hook_test`。
+
+- webhook 收到一次签名 POST，其 `event` 为 `test`（`X-Beacon-Event: test`），`alert.id` 为 `test`，背后没有任何告警。接收端应返回 2xx，不叫醒任何人。`beacon-oncall` 返回 `200 test received`，不运行任何程序。旧版 `beacon-oncall` 返回 `400 unknown event`，它只在签名校验通过后才会这样回答。`401` 说明两边密钥不一致。
+- GitHub hook 用它的令牌读取 workflow（`GET /repos/{owner}/{name}/actions/workflows/{workflow}`），不启动任何运行。
+
+第一次演练前，[`beacon-oncall check -hook NAME`](../self-hosting/install.md#prepare-a-first-wake-on-the-centre) 从接收端一侧检查同一个 hook。
 
 ## 变更事件 {#change-events}
 

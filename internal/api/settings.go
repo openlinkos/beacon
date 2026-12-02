@@ -15,6 +15,7 @@ func init() {
 		"PUT /api/v1/settings",
 		"POST /api/v1/settings/rules-token",
 		"POST /api/v1/enrolments",
+		"POST /api/v1/agent-hooks/{name}/test",
 	)
 }
 
@@ -23,7 +24,27 @@ func (s *Server) registerSettings(mux *http.ServeMux) {
 	mux.Handle("PUT /api/v1/settings", s.withPrincipal("accounts:write", s.updateSettings))
 	mux.Handle("POST /api/v1/settings/rules-token", s.withPrincipal("accounts:write", s.rotateRulesToken))
 	mux.Handle("POST /api/v1/enrolments", s.withPrincipal("machines:write", s.enrollNode))
+	mux.Handle("POST /api/v1/agent-hooks/{name}/test", s.withPrincipal("accounts:write", s.testAgentHook))
 	s.registerSettingsSections(mux)
+}
+
+// testAgentHook calls a saved hook once with a test payload, for whoever may change the settings it
+// lives in.
+func (s *Server) testAgentHook(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	if p.Agent != "" || !p.Has("config:write") {
+		writeError(w, http.StatusForbidden, "auth.scope", "testing an agent hook requires an owner or standalone credential with accounts:write and config:write")
+		return
+	}
+	out, err := s.Bridge.TestHook(r.Context(), bridge.ActorOf(p, viaOf(r)), r.PathValue("name"))
+	if errors.Is(err, bridge.ErrNoHook) {
+		writeError(w, http.StatusNotFound, "agent_hook.not_found", err.Error()+"; save the hook before testing it")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "upstream", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, _ *http.Request, p store.Principal) {

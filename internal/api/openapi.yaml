@@ -2069,6 +2069,24 @@ components:
         section: {type: string, enum: [general, security, ssh, storage, alerting, vault]}
         settings: {type: object, additionalProperties: true}
         configured_secrets: {type: object, additionalProperties: {type: boolean}}
+        configured_agent_secrets:
+          type: object
+          description: "alerting: for each hook in agents, whether it has a signing secret or token, and the names of its custom headers (never their values)"
+          additionalProperties:
+            type: object
+            properties:
+              has_secret: {type: boolean}
+              header_names: {type: array, items: {type: string}}
+    AgentHookTest:
+      type: object
+      properties:
+        hook: {type: string}
+        kind: {type: string, enum: [webhook, github]}
+        ok: {type: boolean}
+        status: {type: integer, description: "The receiver's HTTP status; absent without an answer"}
+        error: {type: string, description: Why it failed, without an address or a secret}
+        delivery: {type: string, description: "A webhook's test delivery id, also in X-Beacon-Delivery"}
+        duration_ms: {type: integer}
   parameters:
     Note:
       name: note
@@ -2949,7 +2967,10 @@ paths:
       description: >-
         Scopes: accounts:write and config:write; not an agent. settings is a JSON merge patch (RFC 7386) of the
         section's keys (settings.not_in_section, 400, for another key); secrets sets the section's secrets
-        ("" clears one). With if_version, a change made meanwhile is settings.conflict (409). Validated
+        ("" clears one). In alerting, secrets.agent_secrets sets hooks' secrets, merged hook by hook: {hook:
+        {secret, headers}}, where an omitted field keeps its value and "" clears it. The hook must be in the
+        agents the change leaves, and a hook removed from agents loses its secrets. agents is a list, so a
+        patch sends all of it. With if_version, a change made meanwhile is settings.conflict (409). Validated
         (settings.invalid, 422), audited, applied at once and echoed to the alert chat.
       parameters:
         - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, alerting, vault]}}
@@ -2962,7 +2983,20 @@ paths:
               properties:
                 if_version: {type: integer}
                 settings: {type: object, additionalProperties: true, examples: [{security: {require_two_factor: true}}]}
-                secrets: {type: object, additionalProperties: {type: string}}
+                secrets:
+                  type: object
+                  properties:
+                    agent_secrets:
+                      type: object
+                      description: "alerting only: each hook's signing secret (a webhook's, at least 24 characters) or token (a GitHub hook's), and custom headers as Name: value lines"
+                      additionalProperties:
+                        type: object
+                        additionalProperties: false
+                        properties:
+                          secret: {type: string}
+                          headers: {type: string}
+                          header_map: {type: object, additionalProperties: {type: string}}
+                  additionalProperties: {type: string}
                 note: {type: string}
       responses:
         "200":
@@ -3198,6 +3232,26 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/DrillHookCheck"}
         "404": {$ref: "#/components/responses/Error"}
+        default: {$ref: "#/components/responses/Error"}
+  /agent-hooks/{name}/test:
+    post:
+      tags: [Governance]
+      summary: Try a saved agent hook with a test call
+      description: >-
+        Scopes: accounts:write and config:write; not an agent. A webhook gets one signed POST whose event is
+        test, about no alert (X-Beacon-Event test), which a receiver answers with a 2xx status without waking
+        anyone; beacon-oncall answers 200 and runs nothing. A GitHub hook's token reads the workflow, which
+        starts no run. Not retried; audited as agent_hook_test. ok false with error and status says how the
+        receiver answered: 401 from a signed receiver means the secrets differ. Save the hook first
+        (agent_hook.not_found, 404).
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: How the call went
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AgentHookTest"}
         default: {$ref: "#/components/responses/Error"}
   /changes:
     get:

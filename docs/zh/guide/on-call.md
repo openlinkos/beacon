@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-857dae92
+sourceHash: sha256-5bd7a66a
 ---
 
 # 让 Agent 值班
@@ -30,21 +30,29 @@ Beacon 不调用任何模型，也不要求任何人审批。Agent 做什么由�
 
 ## 叫醒 Agent {#wake-an-agent}
 
-1. **把钩子加进设置。** 钩子是 Beacon 设置里的 `agents` 列表，签名密钥加密保存在旁边（[系统设置](../reference/config.md#agent-hooks)）。控制台没有钩子的表单。保留部署的 `public_url`（**设置 › 常规**里的**公开地址**），让钩子能找到告警证据。钩子要和它的密钥一起保存，所以先读出全部设置，加上钩子，再用 `PUT /api/v1/settings` 整份写回，以所有者身份：
+1. **把钩子加进设置。** 钩子是 Beacon 设置里的 `agents` 列表，签名密钥加密保存在旁边（[系统设置](../reference/config.md#agent-hooks)）。保留部署的 `public_url`（**设置 › 常规**里的**公开地址**），让钩子能找到告警证据。以所有者身份打开**设置 › 告警**，在 **Agent 钩子**下点**添加钩子**：
+
+   - **名称**，例如 `claude-oncall`，以及接收端的 **URL**。
+   - **签名密钥**：**生成**会生成一个，只显示一次。保存前把它写进接收端的密钥文件（下文的 `/etc/beacon-oncall/hook-secret`）。Beacon 不会再显示它。
+   - 第一次演练时，**服务**填 `^drill$`，并勾选**告警恢复时也调用**。
+
+   保存后，等接收端运行起来（第 3 步），点**发送测试**。测试是一次不涉及任何告警的签名调用。接收端应返回 HTTP 200，`beacon-oncall` 就会这样回答，且不运行任何程序。HTTP 401 说明两边密钥不一致（[试一下 hook](../reference/config.md#try-a-hook)）。
+
+   通过 API 设置时，用 `PATCH /api/v1/settings/alerting` 把钩子和它的密钥一起发送。`agents` 是列表，要整个发回去：
 
    ```bash
-   curl -fsS -H "Authorization: Bearer $BEACON_TOKEN" https://status.example.com/api/v1/settings |
+   curl -fsS -H "Authorization: Bearer $BEACON_TOKEN" https://status.example.com/api/v1/settings/alerting |
    jq --arg secret "$HOOK_SECRET" '{
      if_version: .version,
-     settings: (.settings | .agents = ((.agents // []) + [{name: "claude-oncall", kind: "webhook",
-       url: "https://agents.example.com/hooks/beacon", service: "^drill$", resolved: true}])),
+     settings: {agents: ((.settings.agents // []) + [{name: "claude-oncall", kind: "webhook",
+       url: "https://agents.example.com/hooks/beacon", service: "^drill$", resolved: true}])},
      secrets: {agent_secrets: {"claude-oncall": {secret: $secret}}}
    }' |
-   curl -fsS -X PUT -H "Authorization: Bearer $BEACON_TOKEN" -H 'Content-Type: application/json' \
-     --data-binary @- https://status.example.com/api/v1/settings
+   curl -fsS -X PATCH -H "Authorization: Bearer $BEACON_TOKEN" -H 'Content-Type: application/json' \
+     --data-binary @- https://status.example.com/api/v1/settings/alerting
    ```
 
-   `HOOK_SECRET` 至少 24 个随机字符，与接收端校验的是同一份密钥。有人在此期间改了设置时，`if_version` 让这次保存失败，返回 `409 settings.conflict`：重新读取后再做一次。以后改钩子的其他字段，可以用 `PATCH /api/v1/settings/alerting`，密钥保持不变。`severities` 说明哪些级别的告警组会叫醒它（默认 `[critical]`），可选的 `service` 正则可以再收窄。`kind: github` 的钩子改为触发一个 workflow，配置块和各字段的含义见 [GitHub Actions](../integrations/github-actions.md)。
+   `HOOK_SECRET` 至少 24 个随机字符，与接收端校验的是同一份密钥。有人在此期间改了设置时，`if_version` 让这次保存失败，返回 `409 settings.conflict`：重新读取后再做一次。以后改钩子的其他字段，密钥保持不变。`severities` 说明哪些级别的告警组会叫醒它（默认 `[critical]`），可选的 `service` 正则可以再收窄。`kind: github` 的钩子改为触发一个 workflow，配置块和各字段的含义见 [GitHub Actions](../integrations/github-actions.md)。
 
 2. **不用重启。** Beacon 校验改动后立即生效。以下情况会拒绝，什么也不改（`422 settings.invalid`）：
 

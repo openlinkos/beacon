@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-aedda602
+sourceHash: sha256-825c80b9
 ---
 
 # 升级
@@ -62,7 +62,7 @@ Beacon 没有要你手工执行的迁移。它打开同一个 `beacon.db`，把�
 
    用你的 `config.yaml` 在 `ssh.host_key_file`、`ssh.ca_key_file` 和 `rules.token_file` 里写的文件。两把 SSH 密钥要一起给才会被采用。VictoriaMetrics 设了密码时，再加上 `BEACON_VM_USER` 和 `BEACON_VM_PASSWORD_FILE`。这些只在那次首次启动时读取。
 2. **按[下面](#upgrade-the-centre)的步骤升级。** 之后 `beacon ssh status` 显示的主机密钥，应当就是机器已经固定的那一把。
-3. **把 `config.yaml` 里其余的内容录入设置**：飞书应用与群机器人、升级、Pushover、Bark 和 healthchecks.io 在**设置 › 告警**；链接和品牌在**设置 › 常规**；SSH 通道的保留时长和录像在**设置 › SSH 通道**。表单里没有的键，比如 `routing`、`feishu` 的其余字段和 Agent 的钩子，用 `PATCH /api/v1/settings/{section}` 或 `PUT /api/v1/settings` 写入（[系统设置](../reference/config.md)列出每个键和它所在的分区）。原来的通知 Webhook 和 Slack 目的地，改为添加成[通知渠道](../guide/monitoring.md#channels)。
+3. **把 `config.yaml` 里其余的内容录入设置**：飞书应用与群机器人、升级、Pushover、Bark 和 healthchecks.io 在**设置 › 告警**；链接和品牌在**设置 › 常规**；SSH 通道的保留时长和录像在**设置 › SSH 通道**。Agent 的钩子在同一页的 **Agent 钩子**下录入。表单里没有的键，比如 `routing` 和 `feishu` 的其余字段，用 `PATCH /api/v1/settings/{section}` 或 `PUT /api/v1/settings` 写入（[系统设置](../reference/config.md)列出每个键和它所在的分区）。原来的通知 Webhook 和 Slack 目的地，改为添加成[通知渠道](../guide/monitoring.md#channels)。
 4. **收尾**：设置录完之后，从 `beacon` 服务里去掉这三个变量和 `secrets` 挂载；`config.yaml` 和旧的密钥文件只在还需要时留着。密钥现在在数据库里，由 `master.key` 封存（见[备份与恢复](backup.md)）；vmalert 继续读 `install.sh` 写出的 `secrets/rules-token`。
 
 ### 从 0.3.0-rc.53 或更早的版本升级：监控、通知渠道、密码库和访问规则 {#to-monitors}

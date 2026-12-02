@@ -31,7 +31,7 @@ Notification channels are not a section of the settings: they have their own pag
 On first start Beacon generates `<data-dir>/master.key` (mode `0600`), its SSH channel host key, its SSH certificate authority key and the rule engine's bearer token, encrypting them inside the database.
 
 - **`install.sh` exports `secrets/rules-token`** from `beacon config rules-token` (owner `65532`, mode `0400`) so `vmalert` can authenticate to the gateway.
-- **Chat and phone credentials** are entered in **Settings › Alerting**, or sent in the `secrets` object of `PATCH /api/v1/settings/alerting`. Agents' hook secrets belong to no section: they go in `agent_secrets` of the `secrets` object of `PUT /api/v1/settings`, with the hook itself in `settings.agents` ([Wake an agent](../guide/on-call.md#wake-an-agent)).
+- **Chat and phone credentials** are entered in **Settings › Alerting**, or sent in the `secrets` object of `PATCH /api/v1/settings/alerting`. Agents' hooks and their secrets are entered under **Agent hooks** on the same page, or sent as `settings.agents` and `secrets.agent_secrets` of the same `PATCH` ([Wake an agent](../guide/on-call.md#wake-an-agent)).
 - **Notification channels' secrets** are sealed with the same key when a channel is saved (**Notification channels**, `/api/v1/notification-channels`), and never shown again.
 - **Secrets are write-only**: Beacon never logs them and never returns their values in `GET /api/v1/settings`, a section's `GET` or error messages; `configured_secrets` says only whether each is set. `""` clears a secret, and leaving it out keeps it.
 

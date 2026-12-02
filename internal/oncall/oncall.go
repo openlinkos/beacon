@@ -234,6 +234,11 @@ func (s *Server) hook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, reason, status)
 		return
 	}
+	if p.Event == "test" { // Beacon's settings trying the hook: the secret and the address work, nothing runs
+		s.log.Info("test call", "delivery", p.Delivery, "hook", p.Hook)
+		_, _ = io.WriteString(w, "test received\n")
+		return
+	}
 	command := s.o.Run
 	if p.Event == "resolved" {
 		command = s.o.RunResolved
@@ -289,7 +294,7 @@ func (s *Server) check(p Payload, h http.Header) string {
 		return "no delivery"
 	case len(p.Delivery) > 64 || strings.ContainsFunc(p.Delivery, func(r rune) bool { return !plain(r) }):
 		return "bad delivery"
-	case p.Event != "firing" && p.Event != "resolved":
+	case p.Event != "firing" && p.Event != "resolved" && p.Event != "test":
 		return "unknown event"
 	case p.At.IsZero():
 		return "no at"

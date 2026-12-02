@@ -232,3 +232,12 @@
   flex: none;
   margin-top: 2px;
 }
+
+/* Settings › Alerting: the agents' hooks */
+.hook-target { font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.hook-unset { color: var(--danger); }
+.hook-secret { display: flex; gap: 6px; align-items: center; }
+.hook-secret input { flex: 1; min-width: 0; }
+.hook-severities { display: flex; gap: 16px; flex-wrap: wrap; }
+.hook-generated { display: flex; flex-direction: column; gap: 6px; }
+.hook-generated p { margin: 0; }
