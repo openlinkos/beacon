@@ -35,6 +35,40 @@ func TestMaintenanceSchedules(t *testing.T) {
 		t.Error("cron every 30 minutes at 4, weekdays")
 	}
 
+	// every 3 days from the day it starts, 01:30 in Shanghai for 2 hours: December 1, 4, 7…
+	interval := Maintenance{StartsAt: start, EndsAt: far, Schedule: &MaintenanceSchedule{Strategy: MaintenanceInterval, IntervalDays: 3,
+		StartTime: "01:30", Minutes: 120, TimeZone: "Asia/Shanghai"}}
+	if err := interval.Schedule.Check(); err != nil {
+		t.Fatal(err)
+	}
+	if !interval.ActiveAt(at(2026, 12, 4, 2, 0, sh)) || !interval.ActiveAt(at(2026, 12, 7, 3, 29, sh)) || interval.ActiveAt(at(2026, 12, 5, 2, 0, sh)) ||
+		interval.ActiveAt(at(2026, 12, 4, 3, 31, sh)) || interval.ActiveAt(at(2026, 12, 4, 1, 29, sh)) {
+		t.Error("every 3 days at 01:30 Shanghai for 2 hours")
+	}
+	// December 1, 01:30 in Shanghai is before the maintenance starts (midnight UTC is 08:00 there), so
+	// the first occurrence is on the 4th
+	s, e, ok = interval.Occurrence(start)
+	if !ok || !s.Equal(at(2026, 12, 4, 1, 30, sh)) || !e.Equal(at(2026, 12, 4, 3, 30, sh)) {
+		t.Errorf("next occurrence every 3 days: %v %v %v", s, e, ok)
+	}
+	s, e, ok = interval.Occurrence(at(2026, 12, 4, 2, 0, sh))
+	if !ok || !s.Equal(at(2026, 12, 4, 1, 30, sh)) || !e.Equal(at(2026, 12, 4, 3, 30, sh)) {
+		t.Errorf("the occurrence in force: %v %v %v", s, e, ok)
+	}
+	// far apart, and found without walking: every 90 days, the next one after the first
+	quarterly := Maintenance{StartsAt: start, EndsAt: far, Schedule: &MaintenanceSchedule{Strategy: MaintenanceInterval, IntervalDays: 90,
+		StartTime: "03:00", Minutes: 30}}
+	s, _, ok = quarterly.Occurrence(start.Add(5 * time.Hour))
+	if !ok || !s.Equal(at(2027, 3, 1, 3, 0, time.UTC)) {
+		t.Errorf("every 90 days: %v %v", s, ok)
+	}
+	if !quarterly.ActiveAt(at(2027, 3, 1, 3, 10, time.UTC)) || quarterly.ActiveAt(at(2027, 2, 28, 3, 10, time.UTC)) {
+		t.Error("every 90 days, active")
+	}
+	if _, _, ok := quarterly.Occurrence(far.Add(-time.Hour)); ok {
+		t.Error("no occurrence after the maintenance stops")
+	}
+
 	manual := Maintenance{StartsAt: start, EndsAt: far, Schedule: &MaintenanceSchedule{Strategy: MaintenanceManual}}
 	if !manual.ActiveAt(start.Add(time.Hour)) {
 		t.Error("manual is active until ended")
@@ -56,6 +90,9 @@ func TestMaintenanceSchedules(t *testing.T) {
 		{Strategy: MaintenanceCron, Cron: "* * *", Minutes: 10},
 		{Strategy: MaintenanceWeekly, StartTime: "02:00", Weekdays: []int{1}},
 		{Strategy: MaintenanceWeekly, StartTime: "02:00", Weekdays: []int{1}, Minutes: 10, TimeZone: "Mars/Olympus"},
+		{Strategy: MaintenanceInterval, StartTime: "02:00", Minutes: 10},
+		{Strategy: MaintenanceInterval, StartTime: "02:00", IntervalDays: 366, Minutes: 10},
+		{Strategy: MaintenanceInterval, IntervalDays: 2, Minutes: 10},
 	} {
 		if err := bad.Check(); err == nil {
 			t.Errorf("%+v passed", bad)

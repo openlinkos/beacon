@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-533ae685
+sourceHash: sha256-b53d4ae3
 ---
 
 # MCP 工具
@@ -101,7 +101,7 @@ Beacon 检测的内容（[检测一个服务](../guide/monitoring.md)），以�
 | `get_monitor` | `status:read` 或 `config:write` | 一个监控（`id`；`beats` 默认 20，最多 100）：它的设置、状态、带检测点、延迟和原因的最近检测、每个检测点的最新结果、24 小时、30 天和一年的可用率、平均延迟、证书和域名到期时间、最近的状态变化、覆盖它的维护，以及展示它的状态页 |
 | `save_monitor` | `config:write` | 添加一个监控，或整个替换一个（`monitor`、`if_version`、`note`）。先用 `get_monitor` 读出来，只改被要求改的部分。它和整份配置一起校验（`config.invalid` 会说明哪里要改），每个检测点立即拿到。新推送监控的令牌在应答里，只显示一次 |
 | `delete_monitor` | `config:write` | 删除一个监控（`id`、`note`）：检测点不再检测它，它的告警随之恢复，推送监控的令牌被吊销。这次修改留在历史里，可以撤销 |
-| `schedule_maintenance` | `maintenance:write` | 为一些 `monitors` 安排工作（`title`、`description`、`starts_at`、`ends_at`）：`strategy` 可以是 `once`（默认，一个最长 7 天、90 天内开始的窗口）、`manual`（直到手动结束）、`weekly`（`weekdays`）、`monthly`（`days_of_month`）或 `cron`，每次从 `timezone` 时区的 `start_time` 开始，持续 `minutes` 分钟。状态页会公告它。人安排的维护让相关监控保持安静；Agent 或令牌安排的只公告、不让任何东西安静，期间出的问题照样叫醒人 |
+| `schedule_maintenance` | `maintenance:write` | 为一些 `monitors` 安排工作（`title`、`description`、`starts_at`、`ends_at`）：`strategy` 可以是 `once`（默认，一个最长 7 天、90 天内开始的窗口）、`manual`（直到手动结束）、`interval`（每 `interval_days` 天）、`weekly`（`weekdays`）、`monthly`（`days_of_month`）或 `cron`，每次从 `timezone` 时区的 `start_time` 开始，持续 `minutes` 分钟。状态页会公告它。人安排的维护让相关监控保持安静；Agent 或令牌安排的只公告、不让任何东西安静，期间出的问题照样叫醒人 |
 | `end_maintenance` | `maintenance:write` | 立即结束一次维护，或在开始前取消（`id`）：相关监控重新告警，状态页也会说明 |
 
 `save_monitor` 接受的监控与 `POST /api/v1/monitors` 相同（[监控](api.md#monitors)）。把 `list_monitors` 返回的版本作为 `if_version` 传入：基于更旧版本的修改会被拒绝，返回 `config.conflict`，这样 Agent 不会覆盖别人在此期间做的修改。HTTP 认证用的密钥是检测点密钥目录里的文件名，不是密钥本身。通知渠道、标签、检测点和状态页由人在控制台或通过 [REST](api.md) 修改。

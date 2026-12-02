@@ -1724,11 +1724,12 @@ components:
         next_end: {type: string, format: date-time}
     MaintenanceSchedule:
       type: object
-      description: "How maintenance recurs: manual (until ended), weekly on weekdays (0 Sunday to 6), monthly on days of the month (-1 the last), or by a cron expression of five fields; each occurrence lasts minutes, from start_time (HH:MM) in timezone"
+      description: "How maintenance recurs: manual (until ended), every interval_days days counted from the day it starts, weekly on weekdays (0 Sunday to 6), monthly on days of the month (-1 the last), or by a cron expression of five fields; each occurrence lasts minutes, from start_time (HH:MM) in timezone"
       additionalProperties: false
       required: [strategy]
       properties:
-        strategy: {type: string, enum: [once, manual, weekly, monthly, cron]}
+        strategy: {type: string, enum: [once, manual, interval, weekly, monthly, cron]}
+        interval_days: {type: integer, minimum: 1, maximum: 365, description: "interval: how many days apart, counted from the day the maintenance starts"}
         weekdays: {type: array, items: {type: integer, minimum: 0, maximum: 6}}
         days_of_month: {type: array, items: {type: integer, minimum: -1, maximum: 31}}
         start_time: {type: string, examples: ["02:30"]}

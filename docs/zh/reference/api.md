@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-30378172
+sourceHash: sha256-75d28a40
 ---
 
 # REST API
@@ -299,7 +299,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | --- | --- | --- |
 | `GET /api/v1/status/{name}` | `status:read` | 状态页的公开 JSON：每个组件现在和 90 天来的状态、事件及其公开进展、维护窗口；`?lang=` |
 | `GET /api/v1/maintenance` | `status:read` | 维护，开始得越晚越靠前，带现在是否生效 `active`，以及 `next_start` 和 `next_end`；结束的保留 91 天 |
-| `POST /api/v1/maintenance` | `maintenance:write` | 为一些监控安排维护：`services`（监控的 id）、`title`、`description`、`starts_at`（不填就是现在）、`ends_at`，以及可选的 `schedule`。不带 `schedule` 时是一个最长 7 天的窗口；`schedule.strategy` 可以是 `manual`（直到手动结束）、`weekly`（`weekdays`，0 是周日）、`monthly`（`days_of_month`，-1 是最后一天）或 `cron`（五个字段），每次从 `timezone` 时区的 `start_time` 开始，持续 `minutes` 分钟。状态页会公告它，人安排的维护期间相关监控保持安静 |
+| `POST /api/v1/maintenance` | `maintenance:write` | 为一些监控安排维护：`services`（监控的 id）、`title`、`description`、`starts_at`（不填就是现在）、`ends_at`，以及可选的 `schedule`。不带 `schedule` 时是一个最长 7 天的窗口；`schedule.strategy` 可以是 `manual`（直到手动结束）、`interval`（每 `interval_days` 天，1 到 365，从开始那天算起）、`weekly`（`weekdays`，0 是周日）、`monthly`（`days_of_month`，-1 是最后一天）或 `cron`（五个字段），每次从 `timezone` 时区的 `start_time` 开始，持续 `minutes` 分钟。状态页会公告它，人安排的维护期间相关监控保持安静 |
 | `DELETE /api/v1/maintenance/{id}` | `maintenance:write` | 立即结束一次维护，或在开始前取消 |
 
 ## 登录 {#signing-in}
