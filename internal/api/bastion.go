@@ -106,6 +106,7 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/jobs", s.with("machines:ssh", s.startJob))
 	mux.Handle("GET /api/v1/jobs/{id}", s.withPrincipal("sessions:read|machines:ssh", s.getJob))
 	mux.Handle("POST /api/v1/jobs/{id}/stop", s.with("machines:ssh|machines:write", s.stopJob))
+	s.registerSchedules(mux)
 }
 
 // ---- machines
@@ -842,7 +843,7 @@ func (s *Server) transferRecords(w http.ResponseWriter, r *http.Request, p store
 
 func (s *Server) listJobs(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	q := r.URL.Query()
-	f := sshgate.JobFilter{State: q.Get("state"), Actor: q.Get("actor")}
+	f := sshgate.JobFilter{State: q.Get("state"), Actor: q.Get("actor"), Schedule: q.Get("schedule")}
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 500 {

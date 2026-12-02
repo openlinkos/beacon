@@ -226,6 +226,10 @@ What a credential may do on a machine is what the access rules give it ([Access 
 | `POST /api/v1/jobs` | `machines:ssh` | Run a `command` on several `machines` and the machines in `groups` (at most 100), ten at a time, each a recorded session checked as `run` is. Answers `202` at once |
 | `GET /api/v1/jobs/{id}` | `sessions:read` or `machines:ssh` | A job with each machine's state, exit code and output so far (the latest 64 KiB) |
 | `POST /api/v1/jobs/{id}/stop` | `machines:ssh` or `machines:write` | Stop a job: whoever started it, or a person with `machines:write` |
+| `GET /api/v1/job-schedules`, `GET /api/v1/job-schedules/{id}` | `sessions:read` or `machines:ssh` | Scheduled jobs with their latest runs: the caller's own, or every one for a person with `machines:write`. `GET /api/v1/jobs?schedule=ID` lists a schedule's jobs |
+| `POST /api/v1/job-schedules` | `machines:ssh`, and a person | Schedule a `command` on `machines` and `groups`: `cron` (five fields in `time_zone`) or `every` (minutes). It runs as its maker, checked again at each run ([Scheduled jobs](../guide/machines.md#scheduled-jobs)) |
+| `PATCH /api/v1/job-schedules/{id}`, `DELETE /api/v1/job-schedules/{id}` | `machines:ssh` or `machines:write` | Change or remove a schedule: what it runs only its maker; a person with `machines:write` switches anyone's off or on, or removes it |
+| `POST /api/v1/job-schedules/{id}/run` | `machines:ssh` | Run a schedule now, outside its times: its maker only. Answers `202` with the job |
 
 Machine-restricted credentials see sessions from the current enrolments they are allowed to access. Beacon applies those restrictions before `limit`. A transcript or recording outside the caller's access returns the same `404 session.not_found` as an unknown session. The `page` field sends people to sign in to the console.
 
@@ -590,6 +594,8 @@ Each sends with a token of its own:
 | `session.terminate_forbidden` | 403 | Ending this session takes a person with `machines:write` who may see it, or its own principal |
 | `session.terminated` | 409 | A person ended the session the call ran in |
 | `job.not_found` | 404 | No job with this ID that the caller may see |
+| `schedule.not_found` | 404 | No scheduled job with this ID that the caller may see |
+| `import.bad_file` | 400 | The file is not a CSV of machines: no header row with `name` and `address`, a column Beacon does not know, not UTF-8, more than 500 machines or 1 MiB |
 | `records.unavailable` | 503 | The command records or file transfers cannot be read now |
 | `auth.forbidden` | 403 | The request is not same-origin, as a WebSocket must be |
 | `machine.unreachable` | 503 | Beacon could not connect to the machine |

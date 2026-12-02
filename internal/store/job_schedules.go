@@ -1,0 +1,305 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/openlinkos/beacon/internal/events"
+	"github.com/openlinkos/beacon/internal/kv"
+)
+
+// Scheduled jobs: a person's command on machines, run on a schedule (a cron expression in a time zone,
+// or every so many minutes) as a job of its own each time, always as the person who made it and only as
+// far as they may still reach the machines, checked afresh at each run. The schedule keeps the history
+// of its runs; each run is a normal job, with each machine's run a recorded session.
+
+var bucketJobSchedules = []byte("job_schedules")
+
+// MaxScheduleRuns is how many runs a schedule keeps in its history; the jobs themselves are kept as
+// long as jobs are.
+const MaxScheduleRuns = 50
+
+// Schedule run states.
+const (
+	RunStarted = "started" // a job started: Job names it
+	RunRefused = "refused" // its maker may not run it now: Error says why
+	RunSkipped = "skipped" // the run before was still going
+)
+
+// ScheduleRun is one time a schedule came due.
+type ScheduleRun struct {
+	At    time.Time `json:"at"`
+	Job   string    `json:"job,omitempty"`
+	State string    `json:"state"`
+	Error string    `json:"error,omitempty"`
+}
+
+// JobSchedule is a command run on machines on a schedule: Cron (five fields in TimeZone, UTC when none)
+// or Every (minutes). Creator is the principal that made it (user:NAME) and runs it; Next is its next
+// run while it is enabled.
+type JobSchedule struct {
+	ID          string        `json:"id"`
+	Name        string        `json:"name"`
+	Command     string        `json:"command"`
+	Machines    []string      `json:"machines,omitempty"`
+	Groups      []string      `json:"groups,omitempty"`
+	Account     string        `json:"account,omitempty"`
+	Cwd         string        `json:"cwd,omitempty"`
+	Timeout     int           `json:"timeout,omitempty"`
+	Cron        string        `json:"cron,omitempty"`
+	Every       int           `json:"every,omitempty"`
+	TimeZone    string        `json:"time_zone,omitempty"`
+	Enabled     bool          `json:"enabled"`
+	Creator     string        `json:"creator"`
+	CreatorName string        `json:"creator_name"`
+	Next        time.Time     `json:"next_run,omitzero"`
+	Runs        []ScheduleRun `json:"runs,omitempty"` // the latest first
+	Version     int64         `json:"version"`
+	Created     time.Time     `json:"created"`
+	Updated     time.Time     `json:"updated,omitzero"`
+	UpdatedBy   string        `json:"updated_by,omitempty"`
+}
+
+// ErrBadSchedule is a schedule that cannot be kept.
+var ErrBadSchedule = errors.New("invalid schedule")
+
+func (j JobSchedule) location() (*time.Location, error) {
+	if j.TimeZone == "" {
+		return time.UTC, nil
+	}
+	return time.LoadLocation(j.TimeZone)
+}
+
+// CheckSchedule says what is wrong with a schedule's own fields, if anything.
+func CheckSchedule(j JobSchedule) error {
+	switch {
+	case strings.TrimSpace(j.Name) == "" || utf8.RuneCountInString(j.Name) > 100 || strings.ContainsAny(j.Name, "\r\n"):
+		return fmt.Errorf("%w: a schedule's name is 1 to 100 characters on one line", ErrBadSchedule)
+	case strings.TrimSpace(j.Command) == "" || len(j.Command) > 16<<10:
+		return fmt.Errorf("%w: command is 1 byte to 16 KiB", ErrBadSchedule)
+	case len(j.Machines)+len(j.Groups) == 0:
+		return fmt.Errorf("%w: name the machines, or machine groups", ErrBadSchedule)
+	case (j.Cron == "") == (j.Every == 0):
+		return fmt.Errorf("%w: give cron (five fields) or every (minutes), one of them", ErrBadSchedule)
+	case j.Every != 0 && (j.Every < 1 || j.Every > 7*24*60):
+		return fmt.Errorf("%w: every is 1 to 10080 minutes", ErrBadSchedule)
+	case j.Timeout < 0 || j.Timeout > 600:
+		return fmt.Errorf("%w: timeout is 0 (the default) to 600 seconds", ErrBadSchedule)
+	}
+	if j.Cron != "" {
+		if _, err := parseCron(j.Cron); err != nil {
+			return fmt.Errorf("%w: cron: %w", ErrBadSchedule, err)
+		}
+	}
+	if _, err := j.location(); err != nil {
+		return fmt.Errorf("%w: time_zone %q is not a time zone such as Asia/Shanghai", ErrBadSchedule, j.TimeZone)
+	}
+	return nil
+}
+
+// NextRun is the first run after after: the next minute the cron expression matches in the schedule's
+// time zone (within a year), or after plus Every minutes. Zero when there is none.
+func (j JobSchedule) NextRun(after time.Time) time.Time {
+	if j.Every > 0 {
+		return after.Add(time.Duration(j.Every) * time.Minute).Truncate(time.Second)
+	}
+	c, err := parseCron(j.Cron)
+	if err != nil {
+		return time.Time{}
+	}
+	loc, err := j.location()
+	if err != nil {
+		return time.Time{}
+	}
+	t := after.Truncate(time.Minute).Add(time.Minute)
+	for limit := t.Add(366 * 24 * time.Hour); t.Before(limit); t = t.Add(time.Minute) {
+		if c.matches(t.In(loc)) {
+			return t.UTC()
+		}
+	}
+	return time.Time{}
+}
+
+func normalSchedule(j *JobSchedule) {
+	j.Name, j.Command, j.Account, j.Cwd = strings.TrimSpace(j.Name), strings.TrimSpace(j.Command), strings.TrimSpace(j.Account), strings.TrimSpace(j.Cwd)
+	j.Cron, j.TimeZone = strings.Join(strings.Fields(j.Cron), " "), strings.TrimSpace(j.TimeZone)
+	j.Machines, j.Groups = compactNames(j.Machines), compactNames(j.Groups)
+}
+
+func getSchedule(tx kv.Tx, id string) (JobSchedule, bool) {
+	var j JobSchedule
+	return j, decodeKey(tx, bucketJobSchedules, []byte(id), &j)
+}
+
+func putSchedule(tx kv.Tx, j JobSchedule) error {
+	b, err := json.Marshal(j)
+	if err != nil {
+		return err
+	}
+	return tx.Put(bucketJobSchedules, []byte(j.ID), b)
+}
+
+// JobSchedules lists the schedules, by name.
+func (s *Store) JobSchedules() []JobSchedule {
+	var out []JobSchedule
+	_ = s.db.View(func(tx kv.Tx) error {
+		tx.Range(bucketJobSchedules, kv.Range{}, func(_, v []byte) bool {
+			var j JobSchedule
+			if json.Unmarshal(v, &j) == nil {
+				out = append(out, j)
+			}
+			return true
+		})
+		return nil
+	})
+	slices.SortFunc(out, func(a, b JobSchedule) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	return out
+}
+
+// JobSchedule returns the schedule with id.
+func (s *Store) JobSchedule(id string) (JobSchedule, bool) {
+	var j JobSchedule
+	ok := false
+	_ = s.db.View(func(tx kv.Tx) error {
+		j, ok = getSchedule(tx, id)
+		return nil
+	})
+	return j, ok
+}
+
+// ScheduleCheck decides, in the same transaction, whether a schedule may change from before (nil: a new
+// one) to after (nil: removed).
+type ScheduleCheck func(before, after *JobSchedule) error
+
+// SaveJobSchedule adds a schedule (no ID) or replaces one at version ifVersion (0: whatever it is), with
+// its next run worked out afresh; the change and its audit entry are one write. The history of runs and
+// who made it are kept.
+func (s *Store) SaveJobSchedule(j JobSchedule, ifVersion int64, actor, via string, check ScheduleCheck) (before *JobSchedule, after JobSchedule, err error) {
+	normalSchedule(&j)
+	if err := CheckSchedule(j); err != nil {
+		return nil, JobSchedule{}, err
+	}
+	now := s.now().UTC()
+	err = s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
+		before = nil
+		action := "job_schedule_add"
+		if j.ID == "" {
+			j.ID, j.Version, j.Created, j.Runs = newRuleID("js-"), 1, now, nil
+		} else {
+			old, ok := getSchedule(tx, j.ID)
+			if !ok {
+				return fmt.Errorf("%w: no schedule %q", ErrNotFound, j.ID)
+			}
+			if ifVersion != 0 && ifVersion != old.Version {
+				return ErrConflict
+			}
+			before, action = &old, "job_schedule_update"
+			j.Version, j.Created, j.Creator, j.CreatorName, j.Runs = old.Version+1, old.Created, old.Creator, old.CreatorName, old.Runs
+			j.Updated, j.UpdatedBy = now, actor
+		}
+		j.Next = time.Time{}
+		if j.Enabled {
+			j.Next = j.NextRun(now)
+		}
+		if check != nil {
+			if err := check(before, &j); err != nil {
+				return err
+			}
+		}
+		if err := putSchedule(tx, j); err != nil {
+			return err
+		}
+		after = j
+		return s.audit.AppendTx(raw, &events.Event{Time: now, Actor: actor, Via: via, Action: action, Object: "schedule:" + j.ID,
+			Detail: scheduleSummary(j)})
+	})
+	return before, after, err
+}
+
+// DeleteJobSchedule removes a schedule; its jobs stay on record.
+func (s *Store) DeleteJobSchedule(id, actor, via string, check ScheduleCheck) (JobSchedule, error) {
+	var old JobSchedule
+	err := s.db.Update(func(tx kv.Tx) error {
+		var ok bool
+		if old, ok = getSchedule(tx, id); !ok {
+			return fmt.Errorf("%w: no schedule %q", ErrNotFound, id)
+		}
+		if check != nil {
+			if err := check(&old, nil); err != nil {
+				return err
+			}
+		}
+		return tx.Delete(bucketJobSchedules, []byte(id))
+	})
+	if err != nil {
+		return JobSchedule{}, err
+	}
+	_ = s.Audit(AuditEntry{Actor: actor, Via: via, Action: "job_schedule_remove", Target: "schedule:" + id, Detail: scheduleSummary(old)})
+	return old, nil
+}
+
+// DueSchedules lists the enabled schedules whose next run is at or before now.
+func (s *Store) DueSchedules(now time.Time) []JobSchedule {
+	var out []JobSchedule
+	for _, j := range s.JobSchedules() {
+		if j.Enabled && !j.Next.IsZero() && !now.Before(j.Next) {
+			out = append(out, j)
+		}
+	}
+	return out
+}
+
+// RecordScheduleRun keeps a run in the schedule's history and moves its next run on from now, when the
+// schedule still exists at version (a schedule changed meanwhile has worked out its own next run).
+func (s *Store) RecordScheduleRun(id string, version int64, run ScheduleRun, now time.Time) (JobSchedule, error) {
+	var j JobSchedule
+	err := s.db.Update(func(tx kv.Tx) error {
+		var ok bool
+		if j, ok = getSchedule(tx, id); !ok {
+			return fmt.Errorf("%w: no schedule %q", ErrNotFound, id)
+		}
+		j.Runs = append([]ScheduleRun{run}, j.Runs...)
+		if len(j.Runs) > MaxScheduleRuns {
+			j.Runs = j.Runs[:MaxScheduleRuns]
+		}
+		if j.Version == version && j.Enabled {
+			j.Next = j.NextRun(now)
+		}
+		return putSchedule(tx, j)
+	})
+	return j, err
+}
+
+// scheduleSummary says a schedule in a line, for the audit log.
+func scheduleSummary(j JobSchedule) string {
+	when := "every " + fmt.Sprint(j.Every) + " minutes"
+	if j.Cron != "" {
+		zone := j.TimeZone
+		if zone == "" {
+			zone = "UTC"
+		}
+		when = "cron " + j.Cron + " " + zone
+	}
+	where := append(slices.Clone(j.Machines), func() []string {
+		var out []string
+		for _, g := range j.Groups {
+			out = append(out, "group:"+g)
+		}
+		return out
+	}()...)
+	out := fmt.Sprintf("%q: %s on %s as %s", j.Name, when, strings.Join(where, ","), j.CreatorName)
+	if !j.Enabled {
+		out += "; disabled"
+	}
+	cmd := j.Command
+	if len(cmd) > 200 {
+		cmd = cmd[:200] + "…"
+	}
+	return out + ": " + cmd
+}

@@ -196,11 +196,38 @@ export type Job = {
   actor: string
   via: string
   background?: boolean
+  schedule?: string // the schedule whose run it is
   state: 'running' | 'done' | 'stopped' | 'interrupted'
   created: string
   ended?: string
   stopped_by?: string
   results: JobResult[]
+}
+
+export type ScheduleRun = { at: string; job?: string; state: 'started' | 'refused' | 'skipped'; error?: string }
+
+export type JobSchedule = {
+  id: string
+  name: string
+  command: string
+  machines?: string[]
+  groups?: string[]
+  account?: string
+  cwd?: string
+  timeout?: number
+  cron?: string
+  every?: number
+  time_zone?: string
+  enabled: boolean
+  creator: string
+  creator_name: string
+  next_run?: string
+  running?: boolean
+  runs?: ScheduleRun[]
+  version: number
+  created: string
+  updated?: string
+  updated_by?: string
 }
 
 type FileEntry = { name: string; type: 'file' | 'dir' | 'link' | 'other'; size: number; mode: string; modified?: string }
