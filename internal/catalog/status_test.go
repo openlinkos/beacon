@@ -114,7 +114,7 @@ func TestStatusPageChecks(t *testing.T) {
 }
 
 // A page's own stylesheet restyles it and loads nothing; how often it refreshes defaults to five minutes.
-func TestStatusPageLook(t *testing.T) {
+func TestStatusPageCSS(t *testing.T) {
 	css := ":root { --ol-accent: #0b7285; }\n@media (max-width: 640px) { .bc-status-hero { padding: 8px } }\nh1::after { content: \" (beta)\"; }\n" +
 		"html { scroll-behavior: smooth; }"
 	if err := CheckStatusCSS(css); err != nil {
