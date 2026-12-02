@@ -59,6 +59,7 @@
 .vault-filter:hover { background: var(--surface-hover); }
 .vault-filter[aria-current='true'] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .vault-folder { padding-left: calc(var(--depth, 0) * 14px); }
+.vault-folder-tree > li:not(.vault-folder) { padding-left: 14px; }
 .vault-folder-caret { all: unset; flex: none; display: inline-grid; place-items: center; width: 18px; height: 24px; margin-right: -4px; color: var(--muted); cursor: pointer; border-radius: var(--radius-sm); }
 span.vault-folder-caret { cursor: default; }
 button.vault-folder-caret:hover { color: var(--ink); background: var(--surface-hover); }
@@ -249,7 +250,7 @@ button.vault-folder-caret:focus-visible { outline: 2px solid var(--accent); outl
   .vault-filters ul { display: flex; margin: 0; }
   .vault-filters li > .menu, .vault-filters li > div { display: none; }
   .vault-filter span { white-space: nowrap; }
-  .vault-folder { padding-left: 0; }
+  .vault-folder, .vault-folder-tree > li:not(.vault-folder) { padding-left: 0; }
   .vault-folder-caret, .vault-filter-count { display: none; }
   .vault-list { border-right: 0; }
   .vault-detail { display: none; }
