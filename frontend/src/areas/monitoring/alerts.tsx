@@ -15,7 +15,7 @@ import { LocationTable } from './monitors'
 import type { LocationResult } from './monitors'
 import { Chips, reasonText, severityTone, severityWords, useLocations } from './shared'
 
-type Ack = { by: string; via: string; note?: string; at: string; kind?: string }
+type Ack = { by: string; via: string; note?: string; at: string; kind?: string; from?: string }
 type Note = { by: string; via: string; text: string; at: string }
 type AgentCall = { hook: string; kind: string; event: string; status: string; attempts: number; error?: string; at: string }
 
@@ -31,6 +31,7 @@ export type Alert = {
   starts_at: string
   resolved_at?: string
   ack?: Ack
+  ack_version?: string
   episode?: string
   silence?: { id: string; by: string; until: string; kind?: string }
   runbook?: string
@@ -65,7 +66,7 @@ type ProbeResult = {
   last_seen?: string
 }
 
-type TimelineEvent = { at: string; kind: string; by?: string; via?: string; text?: string; machine?: string; service?: string; id?: string; url?: string; result?: string; exit?: number }
+type TimelineEvent = { at: string; kind: string; by?: string; via?: string; from?: string; text?: string; machine?: string; service?: string; id?: string; url?: string; result?: string; exit?: number }
 
 type Detail = {
   alert: Alert
@@ -219,13 +220,19 @@ export function AlertsPage({ query }: { query: URLSearchParams }) {
   )
 }
 
+// personsAck reports whether a person holds the alert: an acknowledgement in the console, on a card, on
+// a phone or on the host (older ones name no kind). An agent's or a token's leaves people notified.
+function personsAck(ack: Ack): boolean {
+  return (ack.kind ?? 'person') === 'person'
+}
+
 function AlertState({ a }: { a: Alert }) {
   const { t, format } = useI18n()
   if (a.status === 'resolved') return <span className="mon-pill" data-tone="success"><Icon name="check-circle" size="xs" /><span>{t('Resolved')}</span></span>
   return (
     <span className="mon-alert-state">
       <span className="mon-pill" data-tone="danger"><Icon name="circle-alert" size="xs" /><span>{t('Firing')}</span></span>
-      {a.ack && <small className="muted-text">{t('Acknowledged by {who}', { who: a.ack.by })}</small>}
+      {a.ack && <small className="muted-text">{personsAck(a.ack) ? t('Acknowledged by {who}', { who: a.ack.by }) : t('Agent acknowledgement from {who}', { who: a.ack.by })}</small>}
       {a.silence && <small className="muted-text">{t('Silenced until {when}', { when: format.time(a.silence.until) })}</small>}
     </span>
   )
@@ -287,6 +294,7 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
   const canShare = useCan('accounts:write') && me.features.share_links && me.kind !== 'agent'
   const d = useResource<Detail>('/alerts/' + encodeURIComponent(id), { interval: 15_000 })
   const [silencing, setSilencing] = useState(false)
+  const [takingOver, setTakingOver] = useState(false)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [confirm, confirmDialog] = useConfirm()
@@ -303,6 +311,8 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
   const { alert: a, evidence, timeline } = d.data
   const firing = a.status === 'firing'
   const path = '/alerts/' + encodeURIComponent(a.id)
+  // A person takes over an alert someone else holds: an agent, a token, a phone or another person.
+  const canTakeOver = canWrite && firing && me.kind === 'person' && a.ack !== undefined && !(personsAck(a.ack) && a.ack.by === me.name)
 
   async function act(fn: () => Promise<unknown>, done: string) {
     setBusy(true)
@@ -380,6 +390,11 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
           {canWrite && firing && !a.ack && (
             <button type="button" className="button primary" disabled={busy} onClick={() => void act(() => api.post(path + '/ack', {}), t('Acknowledged'))}>
               <Icon name="check" size="xs" /><span>{t('Acknowledge')}</span>
+            </button>
+          )}
+          {canTakeOver && (
+            <button type="button" className="button primary" disabled={busy} onClick={() => setTakingOver(true)}>
+              <Icon name="user" size="xs" /><span>{t('Take over')}</span>
             </button>
           )}
           {menu.length > 0 && <Menu items={menu} />}
@@ -494,6 +509,7 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
                 <strong>{timelineKinds[e.kind] ? t(timelineKinds[e.kind]) : e.kind}</strong>
                 {e.by && <span className="muted-text"> · {e.by}</span>}
                 {e.via && <span className="muted-text"> ({e.via})</span>}
+                {e.from && <span className="muted-text"> · {t('took over from {who}', { who: e.from })}</span>}
                 {e.text && <span className="mon-timeline-text"> {e.text}</span>}
                 {e.machine && <span className="muted-text"> · {e.machine}</span>}
               </span>
@@ -541,6 +557,10 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
       )}
 
       {silencing && <SilenceModal id={a.id} onClose={() => setSilencing(false)} onDone={() => { setSilencing(false); void d.reload() }} />}
+      {takingOver && a.ack && (
+        <TakeOverModal alert={a} ack={a.ack} onClose={() => { setTakingOver(false); void d.reload() }}
+          onDone={() => { setTakingOver(false); void d.reload() }} />
+      )}
       {confirmDialog}
     </div>
   )
@@ -555,6 +575,56 @@ function MonitorResults({ id }: { id: string }) {
   if (m.error || (m.data && m.data.location_results.length === 0)) return <p className="muted-text">{t('No probe results for this alert.')}</p>
   if (!m.data) return <SkeletonRows rows={3} />
   return <LocationTable rows={m.data.location_results} locations={locations} />
+}
+
+// TakeOverModal confirms taking an alert over from whoever holds it, naming them and showing their note,
+// with the handover note to leave. It sends the acknowledgement as read (expected_ack), so that a change
+// made meanwhile is refused rather than taken over unseen.
+function TakeOverModal({ alert, ack, onClose, onDone }: { alert: Alert; ack: Ack; onClose: () => void; onDone: () => void }) {
+  const { t, format } = useI18n()
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setProblem('')
+    try {
+      await api.post('/alerts/' + encodeURIComponent(alert.id) + '/ack', { takeover: true, expected_ack: alert.ack_version, note: note.trim() })
+      toast(t('You took over this alert'))
+      onDone()
+    } catch (err) {
+      setProblem(err instanceof ApiError && err.code === 'alert.ack_changed' ? t('Someone acknowledged it meanwhile. Close this and read the alert again.') : errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal open title={t('Take over from {who}?', { who: ack.by })} onClose={onClose} footer={(
+      <>
+        <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+        <button type="submit" form="takeover-form" className="button primary" disabled={busy}>{t('Take over')}</button>
+      </>
+    )}>
+      <form id="takeover-form" className="ws-form" onSubmit={save}>
+        <p className="confirm-consequence">
+          {personsAck(ack)
+            ? t('{who} acknowledged this alert {when}. You become its owner, and the timeline and the alert chat record the handover.', { who: ack.by, when: format.relative(ack.at) })
+            : t('{who} recorded an Agent acknowledgement {when}. You become the alert\'s owner: escalation to people pauses while your acknowledgement holds.', { who: ack.by, when: format.relative(ack.at) })}
+        </p>
+        {ack.note && (
+          <blockquote className="mon-handover-note">
+            <p className="pre-wrap">{ack.note}</p>
+            <small className="muted-text">{ack.by} · {format.dateTime(ack.at)}</small>
+          </blockquote>
+        )}
+        <Field label={t('Handover note')} htmlFor="takeover-note" help={t('What you will do next. People see it on the alert, the card and in the chat.')}>
+          <textarea id="takeover-note" rows={3} maxLength={2000} value={note} autoFocus onChange={e => setNote(e.target.value)} />
+        </Field>
+        {problem && <p className="operation-error" role="alert">{problem}</p>}
+      </form>
+    </Modal>
+  )
 }
 
 function SilenceModal({ id, onClose, onDone }: { id: string; onClose: () => void; onDone: () => void }) {

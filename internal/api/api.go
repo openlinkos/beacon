@@ -196,6 +196,11 @@ func (s *Server) opError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "alert.not_found", "no alert group with this id")
 	case errors.Is(err, bridge.ErrNotFiring):
 		writeError(w, http.StatusConflict, "alert.not_firing", "the alert group is not firing")
+	case errors.Is(err, bridge.ErrTakeOverDenied):
+		writeError(w, http.StatusForbidden, "alert.takeover_denied", "only a person can take over an alert. Acknowledge without takeover "+
+			"to record an agent's or a token's acknowledgement beside the current one")
+	case errors.Is(err, bridge.ErrAckChanged):
+		writeError(w, http.StatusConflict, "alert.ack_changed", "the alert's acknowledgement changed since expected_ack was read. Read the alert again before retrying")
 	case errors.Is(err, bridge.ErrBadInput):
 		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
 	default:
@@ -206,12 +211,14 @@ func (s *Server) opError(w http.ResponseWriter, err error) {
 
 func (s *Server) ackAlert(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	var in struct {
-		Note string `json:"note"`
+		Note        string `json:"note"`
+		TakeOver    bool   `json:"takeover"`
+		ExpectedAck string `json:"expected_ack"`
 	}
 	if r.ContentLength != 0 && !readJSON(w, r, &in) {
 		return
 	}
-	g, err := s.Bridge.Ack(r.Context(), r.PathValue("id"), who, in.Note)
+	g, err := s.Bridge.AckWith(r.Context(), r.PathValue("id"), who, in.Note, bridge.AckOptions{TakeOver: in.TakeOver, Expected: in.ExpectedAck})
 	if err != nil {
 		s.opError(w, err)
 		return

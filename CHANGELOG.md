@@ -4,6 +4,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- A person can take over an alert in the console again. Once an Agent, a token, a phone or another person has acknowledged it, the alert page offers **Take over**. The dialog names the current owner, shows their note and takes a handover note. Only a person can take over. The new acknowledgement names the one it replaced (`ack.from`, and `from` on the timeline). It is audited as `takeover` and posted to the alert chat; a person's acknowledgement on a card that replaces an Agent's is recorded the same way. `POST /api/v1/alerts/{id}/ack` and MCP's `ack_alert` take `takeover` and `expected_ack` (the alert's new `ack_version`), and answer `403 alert.takeover_denied` to an Agent or a token and `409 alert.ack_changed` when the acknowledgement changed after it was read.
 - REST answers 503 instead of 502 when a machine, a vault credential's service or something Beacon relies on cannot be reached (`machine.unreachable`, `machine.disconnected`, `vault.upstream`, `upstream`): proxies such as Cloudflare replace a 502's body with their own page, which hid the error code from agents.
 
 ## 0.3.0

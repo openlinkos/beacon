@@ -170,6 +170,7 @@ type Ack struct {
 	Note string    `json:"note,omitempty"`
 	At   time.Time `json:"at"`
 	Kind string    `json:"kind,omitempty"` // person, agent or unattributed; absent on older records
+	From string    `json:"from,omitempty"` // whose acknowledgement a person's took over, when it replaced someone else's
 }
 
 // StopsEscalation reports whether the acknowledgement pauses notifications to people: only a person's

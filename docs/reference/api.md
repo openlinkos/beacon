@@ -82,7 +82,7 @@ An agent may use a scope when its preset or its custom list gives it, and its ow
 | --- | --- | --- |
 | `GET /api/v1/alerts` | `status:read` | Alert groups in a `state`, the newest first, with `counts` of every state: `firing` (the default), `unacknowledged` (firing, nobody took it, not silenced), `silenced`, `resolved` or `all`. `severity`, `service` (a monitor's id), `q` (text in the title or the service), `since` and `limit` (at most 500) narrow it. With `resolved`, `history` pages through every retained resolved episode with its outcome; pass its `before` for the next page |
 | `GET /api/v1/alerts/{id}` | `status:read` | Everything to judge a group in one answer: `alert` (labels, runbook, acknowledgement, silence, escalation, notes, the agents woken, `episode` and `page`, the signed link to its page in the console), `evidence`, `timeline`, the `silences` that cover it and the `outcomes` of its resolved episodes ([Put an agent on call](../guide/on-call.md#the-evidence)). The window opens 30 minutes before the group started; `before` widens it, at most `24h` |
-| `POST /api/v1/alerts/{id}/ack` | `alerts:write` | Acknowledge a firing group, with an optional `note`: escalation to phones stops for `ack_ttl` (4 hours by default) |
+| `POST /api/v1/alerts/{id}/ack` | `alerts:write` | Acknowledge a firing group, with an optional `note`: a person's acknowledgement stops escalation to phones for `ack_ttl` (4 hours by default). `takeover` takes it over from whoever holds it, which only a person may (`403 alert.takeover_denied`), and the new `ack.from` names them; `expected_ack`, the alert's `ack_version` as read, refuses a change made since (`409 alert.ack_changed`) |
 | `POST /api/v1/alerts/{id}/silence` | `alerts:write` | Silence a firing group: `duration` (at most 24 hours) and a required `comment`. Also acknowledges it. An agent's or a token's silence is recorded but people are still notified |
 | `GET /api/v1/silences` | `status:read` | Silences active or pending, ending soonest first |
 | `DELETE /api/v1/silences/{id}` | `alerts:write` | End a silence now; the alerts it covered notify again |
@@ -563,6 +563,8 @@ Each sends with a token of its own:
 | `incident.changed` | 409 | The incident being verified is no longer the current episode of its alert group |
 | `alert.not_found` | 404 | No alert group with this id |
 | `alert.not_firing` | 409 | The group is not firing, so it cannot be acknowledged or silenced |
+| `alert.takeover_denied` | 403 | Only a person can take an alert over; acknowledge without `takeover` |
+| `alert.ack_changed` | 409 | The acknowledgement changed since `expected_ack` was read; read the alert again |
 | `agent_hook.not_found` | 404 | The named live hook is absent or is not assigned to this reporter |
 | `agent_run.not_found` | 404 | No matching reportable hook delivery is available for this alert |
 | `agent_run.conflict` | 409 | The reported outcome conflicts with a previously recorded phase |
