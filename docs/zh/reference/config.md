@@ -1,23 +1,44 @@
 ---
-sourceHash: sha256-33de164f
+sourceHash: sha256-0aac66e6
 ---
 
 # 系统设置
 
 保存在 Beacon 数据库中的每一个运行参数和密钥字段。Beacon 不使用本地 `config.yaml` 文件：`beacon serve` 打开数据目录（`-data-dir`，默认 `/var/lib/beacon`），生成或加载 `<data-dir>/master.key`，并从数据库中读取全部运行设置和 AES-256-GCM 加密密钥。
 
-所有设置均可在控制台的**系统设置**页面（`/workspace/settings`）、`GET /api/v1/settings` 与 `PUT /api/v1/settings`，或用 `GET` 与 `PATCH /api/v1/settings/{section}` 逐个分区在线修改（见[配置](../self-hosting/configuration.md)）。每次更新都会核对 `if_version`、校验全部字段、写入审计记录，并热重载到运行中的服务，无需重启。
+设置在控制台的**设置**页面（`/workspace/settings`）在线修改，也可以用 `GET` 与 `PATCH /api/v1/settings/{section}` 逐个分区修改，或用 `GET` 与 `PUT /api/v1/settings` 一次改全部（见[配置](../self-hosting/configuration.md)）。两者都需要所有者，或带 `accounts:write` 和 `config:write` 的独立凭据；受委托的 Agent 既不能读也不能改。每次更新都会校验全部字段、写入审计记录、回显到告警群，并热重载到运行中的服务，无需重启。带上 `if_version` 时，如果别人先改了，更新会被拒绝，返回 `409 settings.conflict`。
+
+| 分区 | 控制台 | 键 | 密钥 |
+| --- | --- | --- | --- |
+| `general` | **设置 › 常规** | `public_url`、`trusted_proxies`、`language`、`timezone`、`branding`、`links`、`pages`、`oauth` | — |
+| `security` | **设置 › 安全** | `security` | — |
+| `ssh` | **设置 › SSH 通道** | `ssh` | `s3_access_key_id`、`s3_secret_access_key` |
+| `storage` | **设置 › 存储** | `storage`、`victoriametrics`、`gateway` | `victoriametrics_password` |
+| `alerting` | **设置 › 告警** | `routing`、`escalation`、`ack_ttl`、`feishu`、`pushover`、`bark`、`healthchecks`、`agents`、`changes`、`notification_webhook`、`slack` | 飞书、Pushover、Bark、healthchecks.io、通知 Webhook 和 Slack 的密钥 |
+| `vault` | **密码库 › 工具**里的**密码库设置**（所有者） | `credentials` | — |
+
+控制台里每个分区的表单只列出大多数部署会改的键，下面各节写明是哪些。分区里的其他键用该分区的 `PATCH` 设置，请求体是分区键的 [JSON merge patch](https://www.rfc-editor.org/rfc/rfc7386)：
+
+```bash
+curl -X PATCH https://status.example.com/api/v1/settings/alerting \
+  -H "Authorization: Bearer $BEACON_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"if_version": 42, "settings": {"feishu": {"monthly_budget": 20000}}}'
+```
+
+`GET /api/v1/settings/{section}` 返回要作为 `if_version` 传入的 `version`。别的分区的键或密钥会被拒绝，返回 `400 settings.not_in_section`。有两项密钥不属于任何分区：规则引擎的令牌（`beacon config rules-token`，或 `POST /api/v1/settings/rules-token`），以及 Agent 钩子的密钥（`agent_secrets`，随 `PUT /api/v1/settings` 发送；见 [Agent hook](#agent-hooks)）。
 
 两条规则贯穿整个设置契约：
 
-- **不接受未知键。** `PUT /api/v1/settings` 拒绝未知 JSON 字段及无效时长或正则表达式，返回 `422 settings.invalid`，不做任何修改。
-- **密钥只写不读。** 密钥字段放在 `secrets` 更新对象中（不放在 `settings` 里），由 `master.key` 静态加密保存，`GET /api/v1/settings` 永远不返回明文（仅在 `configured_secrets` 中返回布尔状态）。传入 `""` 清空密钥；省略字段则保留已保存的密钥。
+- **不接受未知键。** `PUT /api/v1/settings` 遇到未知字段返回 `400 bad_input`；分区的 `PATCH` 遇到别的分区的键返回 `400 settings.not_in_section`。无效的值，比如解析不了的时长或正则表达式，返回 `422 settings.invalid`。都不做任何修改。
+- **密钥只写不读。** 密钥字段放在 `secrets` 更新对象中（不放在 `settings` 里），由 `master.key` 静态加密保存，`GET /api/v1/settings` 和分区的 `GET` 永远不返回明文（仅在 `configured_secrets` 中返回布尔状态）。传入 `""` 清空密钥；省略字段则保留已保存的密钥。
 
 时长按 Go 的写法：`30s`、`5m`、`4h`、`720h`。
 
 ## 服务 {#the-service}
 
 进程监听地址与数据库驱动通过 `beacon serve` 启动参数指定（`-data-dir`、`-listen`、`-gateway-listen`、`-ssh-listen`、`-storage`、`-postgres-dsn-file`、`-ha`、`-ha-name`、`-ha-id`；见[命令行](cli.md)）。空数据库首次启动时，可选的 `BEACON_*` 环境变量（`BEACON_PUBLIC_URL`、`BEACON_SSH_PUBLIC_ADDRESS`、`BEACON_VM_URL`、`BEACON_TRUSTED_PROXIES`、`BEACON_LANGUAGE`、`BEACON_TIMEZONE`）用于写入初始值。
+
+**设置 › 常规**（分区 `general`）里有 `public_url`、`trusted_proxies`、`language` 和 `timezone`。**设置 › 存储**（分区 `storage`）里有两项保留时长；`storage.audit.checkpoint_interval` 用 `PATCH /api/v1/settings/storage` 设置。
 
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
@@ -30,6 +51,8 @@ sourceHash: sha256-33de164f
 | `storage.incident_retention` | 时长 | `4320h` | 内部故障摘要从恢复起保留多久（180 天）。详细告警组保留最多七天 |
 
 ## 规则与路由 {#rules-and-routing}
+
+规则引擎的令牌不属于任何分区；路由在 `alerting` 分区，控制台的表单里没有，用 `PATCH /api/v1/settings/alerting` 设置。
 
 | 密钥字段 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
@@ -59,6 +82,8 @@ sourceHash: sha256-33de164f
 - 规则引擎发告警，部署和 Flux 发变更事件；
 - `metrics:read` 令牌读取。
 
+这些键在 `storage` 分区。**设置 › 存储**里有 VictoriaMetrics 的地址、用户名和密码；`gateway.exercise_target` 用 `PATCH /api/v1/settings/storage` 设置。
+
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
 | `gateway.exercise_target` | HTTPS URL | 空 | 当检测点被分配了 `public_url` 上的内置 `/drill/healthz` 目标时，收集经过验证的演练响应。中心和检测点都需要支持此协议。`beacon drill status` 列出已核实收到主动故障响应的检测点 |
@@ -67,7 +92,7 @@ sourceHash: sha256-33de164f
 
 ## SSH 通道 {#the-ssh-channel}
 
-Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed25519 主机密钥与 CA 密钥（[给 Agent 一台机器](../guide/machines.md)）；为 `beacon serve` 传入 `-ssh-listen off` 可关闭监听。
+Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed25519 主机密钥与 CA 密钥（[给 Agent 一台机器](../guide/machines.md)）；为 `beacon serve` 传入 `-ssh-listen off` 可关闭监听。下面每个键都在**设置 › SSH 通道**（分区 `ssh`）里。
 
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
@@ -82,6 +107,8 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 
 ## 链接、页面与品牌 {#links-pages-and-branding}
 
+在 `general` 分区。**设置 › 常规**里有 `pages.link_ttl` 和 `branding`；`links` 和 `oauth` 用 `PATCH /api/v1/settings/general` 设置。
+
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
 | `links.grafana_service` | URL 模板 | — | 告警卡片链到的仪表盘；填入 `{service}`，规则引擎告警的 `dashboard` 注解优先 |
@@ -93,7 +120,7 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 
 ## 登录 {#signing-in}
 
-成员如何登录控制台（[两步验证](../guide/people.md#two-factor-sign-in)）。
+成员如何登录控制台（[两步验证](../guide/people.md#two-factor-sign-in)）。下面每个键都在**设置 › 安全**（分区 `security`）里。
 
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
@@ -103,7 +130,7 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 
 ## 密码库 {#vault}
 
-单中心部署始终启用[密码库](../guide/vault.md)，由 `<data-dir>/master.key` 加密保存。
+单中心部署始终启用[密码库](../guide/vault.md)，由 `<data-dir>/master.key` 加密保存。所有者在**密码库 › 工具**的**密码库设置**（分区 `vault`）里设置下面的键。
 
 | 配置项 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
@@ -114,7 +141,7 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 
 ## 飞书 {#feishu}
 
-自建应用（卡片、按钮回调、加急）和群机器人（[配置飞书应用](../integrations/feishu.md)）。
+自建应用（卡片、按钮回调、加急）和群机器人（[配置飞书应用](../integrations/feishu.md)）。在 `alerting` 分区：**设置 › 告警**里有域名、告警群 ID、应用的 ID 和密钥，以及群机器人的 Webhook URL 和签名密钥。`feishu.callback`、`feishu.on_call`、`feishu.monthly_budget`、`feishu.webhook_keyword` 以及回调的 Verification Token 和 Encrypt Key 用 `PATCH /api/v1/settings/alerting` 设置。
 
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
@@ -132,7 +159,7 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 
 ## 通知 Webhook {#notification-webhook}
 
-将触发和恢复通知发送到[你运行的接收端](../integrations/notification-webhook.md)。两项密钥均配置后渠道生效。在有通知渠道的版本首次启动时，会用同样的地址和密钥建一个 `webhook` 类型的通知渠道；这两项还设置着时它保持安静，在告警设置里清除它们后由它接手（[通知渠道](../guide/monitoring.md#channels)）。
+将触发和恢复通知发送到[你运行的接收端](../integrations/notification-webhook.md)。两项密钥均配置后渠道生效。在有通知渠道的版本首次启动时，会用同样的地址和密钥建一个 `webhook` 类型的通知渠道；这两项还设置着时它保持安静，在**通知渠道**里对这个渠道点**清除旧设置**清除它们后，由它接手（[通知渠道](../guide/monitoring.md#channels)）。这些密钥在 `alerting` 分区，控制台的表单里没有：新的接收端用通知渠道。
 
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
@@ -141,13 +168,15 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 
 ## Slack
 
-同样会用这项设置建一个 `slack` 类型的通知渠道，这项设置还在时它保持安静。
+同样会用这项设置建一个 `slack` 类型的通知渠道，这项设置还在时它保持安静。这项密钥在 `alerting` 分区，控制台的表单里没有：新的 Slack 目的地用通知渠道。
 
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
 | `secrets.slack_webhook_url` | 密钥 | — | Slack 应用的[传入 Webhook URL](../integrations/slack.md) |
 
 ## Pushover、Bark 与 healthchecks.io {#pushover-bark-and-healthchecksio}
+
+在 `alerting` 分区。除了 `pushover.api`（用 `PATCH /api/v1/settings/alerting` 设置），下面的键都在**设置 › 告警**里。
 
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
@@ -162,7 +191,7 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 
 ## 升级与确认 {#escalation-and-acknowledgements}
 
-各级告警怎么到达人。时长为零即关闭该步。
+各级告警怎么到达人。时长为零即关闭该步。在 `alerting` 分区：**设置 › 告警**里有 `ack_ttl` 和 `escalation.critical`（渠道 `app`、`webhook` 或 `none`，以及加急、Pushover 和 Bark 的延时）。其他级别，以及 `notification_webhook` 和 `slack` 渠道，用 `PATCH /api/v1/settings/alerting` 设置。
 
 未填写整个 `escalation` 段时，Beacon 按以下顺序选择已配置的渠道。
 
@@ -174,7 +203,7 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 
 段缺省时，critical 告警在配了应用时 10 分钟后加急，配了 Pushover 时 15 分钟后升级到手机。只配置了 Pushover 时，Beacon 会立即通过它发送首次 critical 告警。info 级告警在应用之外还有机器人时，走机器人。
 
-`channel: none` 时，只有单独配置的手机升级会发出通知。概览里的**严重告警通知**显示各渠道的发送时机和最近一次提交结果。演练时到接收设备上核对是否收到。
+`channel: none` 时，只有单独配置的手机升级会发出通知。告警可能送不到人时，**概览**会提示；告警的时间线记录每条通知被接受还是失败。演练时到接收设备上核对是否收到。
 
 设置 `public_url` 后，手机推送、群机器人、Slack 和通知 Webhook 消息中的链接会通过控制台登录页打开同一个事件。自动选择 Pushover 作为唯一渠道时，首次提交失败会在一分钟后重试。飞书聊天送达失败后，只要故障仍在触发且无人接手，Beacon 会在一分钟后重试。手机升级仍按原定时间执行。
 
@@ -200,6 +229,19 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 
 新的告警组首次通知时唤醒 Agent 的 hook，告诉它证据在哪（[被 webhook 唤醒的 Agent](../integrations/webhooks.md)）。Beacon 不调用任何模型：怎么处理是 Agent 的事。列表里的每项是 `kind: webhook`（签名的 JSON POST）或 `kind: github`（触发 workflow）。
 
+控制台没有 hook 的表单。列表是 `alerting` 分区的 `agents`，hook 的密钥是 `agent_secrets`，只有 `PUT /api/v1/settings` 接受。hook 要和它的密钥一起保存，因为没有密钥也没有请求头的 webhook、没有令牌的 GitHub hook 都会被拒绝。`PUT` 替换全部设置，所以先读出设置，加上 hook，再连同读到的版本号整个发回去：
+
+```bash
+curl -sS https://status.example.com/api/v1/settings -H "Authorization: Bearer $BEACON_TOKEN" |
+  jq --arg secret "$HOOK_SECRET" '{if_version: .version,
+      settings: (.settings | .agents += [{name: "oncall", kind: "webhook", url: "https://agent.example.com/beacon"}]),
+      secrets: {agent_secrets: {oncall: {secret: $secret}}}}' |
+  curl -sS -X PUT https://status.example.com/api/v1/settings -H "Authorization: Bearer $BEACON_TOKEN" \
+    -H 'Content-Type: application/json' -d @-
+```
+
+hook 需要 `public_url`。从 `agents` 里删掉的 hook，密钥也随之删除；`configured_secrets.agent_secrets` 显示哪些 hook 有密钥或请求头。
+
 | 键 | 种类 | 含义 |
 | --- | --- | --- |
 | `agents.name` | 两者 | hook 的名字：小写字母、数字、点、连字符和下划线 |
@@ -218,6 +260,8 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 | `agents.api` | github | 默认 `https://api.github.com`；GitHub Enterprise 填自己的 |
 
 ## 变更事件 {#change-events}
+
+在 `alerting` 分区，用 `PATCH /api/v1/settings/alerting` 设置。
 
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |

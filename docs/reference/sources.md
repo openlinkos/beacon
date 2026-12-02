@@ -62,7 +62,7 @@ The gateway reads each sample a probe, a host or a heartbeat sends before Victor
 - **The plain text format.** A line is `name{label="value",…} value [timestamp]`, with the metric's name before the braces and plain label names. VictoriaMetrics also reads a name quoted inside the braces, or a `__name__` label in place of the name before them; the gateway passes neither. A line longer than 64 KiB is not a sample.
 - **Each label once.** A sample or a remote-write series that gives a label twice is not passed, unless the gateway sets that label itself (`job`, and `location`, `region`, `network` and `host` for a probe, `host` for a host, `heartbeat`, `source` and `sender` for a heartbeat): the gateway's value replaces them all.
 - **At most 64 labels.** A sample or a remote-write series with more labels besides its name is not passed.
-- **A heartbeat for its machine.** A probe or a host writes `beacon_heartbeat_last_success_timestamp_seconds` only for a heartbeat whose `machine` in the catalogue is that probe's location or that host.
+- **A heartbeat for its machine.** A probe or a host writes `beacon_heartbeat_last_success_timestamp_seconds` only for a push monitor whose `machine` is that probe's location or that host.
 - **None of the rule engine's names.** A probe or a host writes no metric whose name has a colon, which the recording rules' series have (`beacon:service_down`, `beacon:heartbeat_last_success`), nor `ALERTS` or `ALERTS_FOR_STATE`, from which vmalert restores its alerts. Rename a host's own recording rules' series before they are sent, or record them on the centre.
 
 From a probe or a host, what is not passed is dropped, the rest of the import goes on, and `beacon_gateway_samples_dropped_total` counts it by machine (`subject`) and `reason`: `syntax`, `name_label`, `labels`, `too_many_labels`, `heartbeat` or `reserved`. The first of each is logged. A heartbeat token's import with such a line is refused whole: `heartbeat.metric` for another metric or a `__name__` label, `bad_input` otherwise.
@@ -72,7 +72,7 @@ From a probe or a host, what is not passed is dropped, the rest of the import go
 vmalert evaluates the rules over VictoriaMetrics and posts what fires to the gateway as it would to Alertmanager:
 
 ```bash
-vmalert -notifier.url=http://beacon:17006 -notifier.bearerTokenFile=/etc/vmalert/rules-token   # the file rules.token_file names
+vmalert -notifier.url=http://beacon:17006 -notifier.bearerTokenFile=/etc/vmalert/rules-token   # the token `beacon config rules-token` prints
 ```
 
 Alerts need the labels `severity` (`critical`, `warning` or `info`) and `service`, and the annotation `summary`. `description`, `runbook` and `dashboard` are used when present. An alert named `Watchdog`, always firing, proves the pipeline works and is never shown.
