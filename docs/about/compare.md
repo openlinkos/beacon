@@ -16,7 +16,7 @@ It describes Beacon `v0.3.0-rc.54`, and the three as their open-source releases 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 38 | 12 | 17 | 1 |
-| JumpServer | 25 | 8 | 18 | 5 |
+| JumpServer | 34 | 8 | 9 | 5 |
 | Vaultwarden and Bitwarden | 22 | 13 | 17 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
@@ -141,9 +141,9 @@ Beacon's bastion is for SSH. It reaches machines with certificates valid for fiv
 | Several accounts on one machine | Yes | [Accounts, groups and access rules](../guide/machines.md#access-rules) |
 | A connectivity test | Yes | [Check machine SSH](../guide/machines.md#check-machine-ssh) |
 | Machines in networks the bastion cannot reach | Partial | Each such machine connects out with `ssh -R`; no gateway reaches a whole network ([Machines behind NAT](../guide/machines.md#machines-behind-nat)) |
-| Importing machines from a file | No | One at a time: in the console, with `beacon machine add`, through REST or MCP |
+| Importing machines from a file | Yes | A CSV file, every row checked before any is added; in the console, with `beacon machine import` and through REST ([Import machines from a file](../guide/machines.md#import-machines)) |
 | Organisations, each with its own machines and people | No | One team per Beacon |
-| Favourite machines | No | |
+| Favourite machines | Yes | A star, and **Favourites** first in the machine tree and the terminal's ([The pages](../guide/console.md#the-pages)) |
 
 ### Accounts
 
@@ -158,11 +158,11 @@ Beacon's bastion is for SSH. It reaches machines with certificates valid for fiv
 
 | What JumpServer has | Beacon | Notes |
 | --- | --- | --- |
-| Rules from people and groups to machines by name, group or label, with accounts, actions and a validity | Yes | Agents and tokens are subjects too; the actions are shell, exec, upload, download and forward ([Access rules](../reference/permissions.md#access-rules)) |
+| Rules from people and groups to machines by name, group or label, with accounts, actions and a validity | Yes | Agents and tokens are subjects too; the actions are shell, exec, upload, download, forward, copy and paste ([Access rules](../reference/permissions.md#access-rules)) |
 | Groups of people | Yes | [Groups](../guide/console.md#groups) |
 | Who reaches a machine | Yes | `beacon machine who`, and the machine's page ([Accounts, groups and access rules](../guide/machines.md#access-rules)) |
-| Allowing copy and paste or not | No | |
-| Sign-in limited by address or time of day | No | Rules only allow; none refuses by address or time |
+| Allowing copy and paste or not | Yes | The access rules' `copy` and `paste` actions, which the console's terminal enforces ([Access rules](../reference/permissions.md#access-rules)) |
+| Sign-in limited by address or time of day | Yes | Source networks and times of the week on access rules, checked at sign-in, at each operation and on what is open ([Access rules](../reference/permissions.md#access-rules)) |
 
 ### Connecting
 
@@ -182,9 +182,9 @@ Beacon's bastion is for SSH. It reaches machines with certificates valid for fiv
 | A file manager: upload, download, rename, delete, new folder | Yes | Over SFTP, each operation a file transfer record ([The pages](../guide/console.md#the-pages)) |
 | Font size and terminal theme | Partial | The font size; the terminal follows the console's light or dark theme |
 | Sharing a live session, so that someone else can type in it | Partial | Others can watch a live session, not type in it ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
-| Typing into several sessions at once | No | A job runs one command on many machines |
-| Split screen | No | |
-| A watermark | No | |
+| Typing into several sessions at once | Yes | **Type in all tabs**, under a banner; each session checked and recorded as its own ([The pages](../guide/console.md#the-pages)) |
+| Split screen | Yes | **Side by side**: two sessions at once ([The pages](../guide/console.md#the-pages)) |
+| A watermark | Yes | The person's name, the time and the session; on core machines by default, `ssh.watermark` ([The SSH channel](../reference/config.md#the-ssh-channel)) |
 
 ### Sessions
 
@@ -211,8 +211,8 @@ Beacon's bastion is for SSH. It reaches machines with certificates valid for fiv
 | --- | --- | --- |
 | A command on many machines at once | Yes | Ten at a time, each machine a recorded session; in the background with `run_command` ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
 | Ansible playbooks | No | |
-| Scheduled and periodic jobs | No | |
-| A file sent to many machines | No | |
+| Scheduled and periodic jobs | Yes | Cron in a time zone, or every so many minutes; each run a job, as its maker ([Scheduled jobs](../guide/machines.md#scheduled-jobs)) |
+| A file sent to many machines | Yes | Over SFTP, each machine checked for `upload` and recorded ([Send a file to many machines](../guide/machines.md#send-a-file)) |
 
 ### Logs, sign-in and approvals
 
@@ -366,7 +366,7 @@ Every row above marked Partial or No, in one place.
 **The bastion, against JumpServer:**
 
 - Partial: machines in networks the bastion cannot reach (a connector on each); creating the account on the machine (a person runs the lines); your own SSH client (registered keys only); terminal font and theme; sharing a live session (watching only); command records (exit statuses need bash 4.4, and lines inside programs are in the recording only); exporting logs (JSON through the API); databases (port forwarding, no statements recorded).
-- No: importing machines from a file; organisations; favourite machines; account templates; accounts named at connection time; copy and paste control; sign-in limits by address or time; typing into several sessions; split screen; a watermark; locking one session; Ansible playbooks; scheduled jobs; sending a file to many machines; SMS, RADIUS and passkeys; Kubernetes; Telnet; web applications.
+- No: organisations; account templates; accounts named at connection time; locking one session; Ansible playbooks; SMS, RADIUS and passkeys; Kubernetes; Telnet; web applications.
 
 **The vault, against Vaultwarden and Bitwarden:**
 
@@ -382,7 +382,7 @@ Each part's code is in the repository, with its tests beside it:
 | Monitors and their verdict | `internal/monitor`, `internal/monitors`, `internal/probe` | `TestQuorumOfLocations`, `TestDownAfterRetriesUpOnFirstSuccess`, `TestUpsideDownPauseMaintenance` |
 | Notification channels | `internal/channels` | `TestChannelsDeliverAndRetry` |
 | Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges` |
-| The bastion | `internal/sshgate`, `internal/store` (access and command rules) | `TestAccessRules`, `TestCommandRules`, `TestTerminateAndWatch`, `TestJobs` |
+| The bastion | `internal/sshgate`, `internal/store` (access and command rules, schedules) | `TestAccessRules`, `TestAccessRuleConditions`, `TestRuleConditionsOnTheChannel`, `TestCommandRules`, `TestTerminateAndWatch`, `TestTerminalClipboardAndWatermark`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines` |
 | The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestReports` |
 | The timeline | `internal/bridge` | `TestTimeline` |
 | The console | `frontend/src/areas`: monitoring, access, vault and platform | No unit tests of its own; `internal/web` tests what serves it |

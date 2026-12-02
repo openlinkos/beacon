@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-bb0802b8
+sourceHash: sha256-17587f25
 ---
 
 # 与同类产品对比
@@ -20,7 +20,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 38 | 12 | 17 | 1 |
-| JumpServer | 25 | 8 | 18 | 5 |
+| JumpServer | 34 | 8 | 9 | 5 |
 | Vaultwarden 和 Bitwarden | 22 | 13 | 17 | 1 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH 以外的所有协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
@@ -145,9 +145,9 @@ Beacon 的跳板机只做 SSH。它用五分钟有效的证书连机器，所以
 | 一台机器多个账号 | 是 | [账号、分组和访问规则](../guide/machines.md#access-rules) |
 | 连通性测试 | 是 | [检查机器 SSH](../guide/machines.md#check-machine-ssh) |
 | 跳板机直接连不到的网络里的机器 | 部分 | 每台这样的机器各自用 `ssh -R` 连出来；没有能通达整个网络的网关（[NAT 后面的机器](../guide/machines.md#machines-behind-nat)） |
-| 从文件批量导入机器 | 否 | 只能逐台添加：在控制台、用 `beacon machine add`、通过 REST 或 MCP |
+| 从文件批量导入机器 | 是 | CSV 文件，添加之前先逐行检查；在控制台、用 `beacon machine import` 和通过 REST（[从文件导入机器](../guide/machines.md#import-machines)） |
 | 组织：各有自己的机器和人员 | 否 | 一个 Beacon 只有一个团队 |
-| 收藏机器 | 否 | |
+| 收藏机器 | 是 | 星标，**收藏**排在机器树和终端树的最前面（[页面](../guide/console.md#the-pages)） |
 
 ### 账号 {#accounts}
 
@@ -162,11 +162,11 @@ Beacon 的跳板机只做 SSH。它用五分钟有效的证书连机器，所以
 
 | JumpServer 有的 | Beacon | 说明 |
 | --- | --- | --- |
-| 从人和用户组到机器（按名字、分组或标签）的规则，带账号、动作和有效期 | 是 | Agent 和令牌也可以是规则的对象；动作有 shell、exec、upload、download 和 forward（[访问规则](../reference/permissions.md#access-rules)） |
+| 从人和用户组到机器（按名字、分组或标签）的规则，带账号、动作和有效期 | 是 | Agent 和令牌也可以是规则的对象；动作有 shell、exec、upload、download、forward、copy 和 paste（[访问规则](../reference/permissions.md#access-rules)） |
 | 用户组 | 是 | [用户组](../guide/console.md#groups) |
 | 谁能到达一台机器 | 是 | `beacon machine who` 和机器页面（[账号、分组和访问规则](../guide/machines.md#access-rules)） |
-| 是否允许复制粘贴 | 否 | |
-| 按地址或时段限制登录 | 否 | 规则只能允许；没有按地址或时段拒绝的规则 |
+| 是否允许复制粘贴 | 是 | 访问规则的 `copy` 和 `paste` 动作，由控制台终端执行（[访问规则](../reference/permissions.md#access-rules)） |
+| 按地址或时段限制登录 | 是 | 访问规则上的来源网段和每周时段，在登录、每次操作和已打开的连接上检查（[访问规则](../reference/permissions.md#access-rules)） |
 
 ### 连接方式 {#connecting}
 
@@ -186,9 +186,9 @@ Beacon 的跳板机只做 SSH。它用五分钟有效的证书连机器，所以
 | 文件管理：上传、下载、重命名、删除、新建文件夹 | 是 | 基于 SFTP，每个操作都是一条文件传输记录（[页面](../guide/console.md#the-pages)） |
 | 字号和终端主题 | 部分 | 可调字号；终端跟随控制台的浅色或深色主题 |
 | 共享在线会话，让别人也能输入 | 部分 | 别人可以实时查看，不能输入（[会话、命令和传输](../guide/machines.md#sessions)） |
-| 同时向多个会话输入 | 否 | 作业可以在多台机器上执行同一条命令 |
-| 分屏 | 否 | |
-| 水印 | 否 | |
+| 同时向多个会话输入 | 是 | **在所有标签页输入**，上方有横幅；每个会话各自检查、各自记录（[页面](../guide/console.md#the-pages)） |
+| 分屏 | 是 | **并排**：同时显示两个会话（[页面](../guide/console.md#the-pages)） |
+| 水印 | 是 | 人名、时间和会话；默认在核心机器上，`ssh.watermark`（[SSH 通道](../reference/config.md#the-ssh-channel)） |
 
 ### 会话 {#sessions}
 
@@ -215,8 +215,8 @@ Beacon 的跳板机只做 SSH。它用五分钟有效的证书连机器，所以
 | --- | --- | --- |
 | 在多台机器上同时执行一条命令 | 是 | 每次 10 台，每台都是一次有记录的会话；`run_command` 可以在后台执行（[会话、命令和传输](../guide/machines.md#sessions)） |
 | Ansible playbook | 否 | |
-| 定时和周期作业 | 否 | |
-| 把一个文件分发到多台机器 | 否 | |
+| 定时和周期作业 | 是 | 按时区的 cron，或每隔若干分钟；每次运行都是一个作业，以创建者的身份运行（[定时作业](../guide/machines.md#scheduled-jobs)） |
+| 把一个文件分发到多台机器 | 是 | 经 SFTP，每台机器都检查 `upload` 并留下记录（[向多台机器发送文件](../guide/machines.md#send-a-file)） |
 
 ### 日志、登录和审批 {#logs-sign-in-and-approvals}
 
@@ -370,7 +370,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 **跳板机，对比 JumpServer：**
 
 - 部分：跳板机连不到的网络里的机器（每台一个连接器）；在机器上创建账号（由人执行命令）；用自己的 SSH 客户端（只能用登记过的密钥）；终端字号和主题；共享在线会话（只能看）；命令记录（退出码要 bash 4.4，程序里输入的行只在录像里）；导出日志（通过 API 取 JSON）；数据库（端口转发，不记录语句）。
-- 否：从文件导入机器；组织；收藏机器；账号模板；连接时指定账号；复制粘贴控制；按地址或时段限制登录；同时向多个会话输入；分屏；水印；锁定单个会话；Ansible playbook；定时作业；把文件分发到多台机器；短信、RADIUS 和通行密钥；Kubernetes；Telnet；Web 应用。
+- 否：组织；账号模板；连接时指定账号；锁定单个会话；Ansible playbook；短信、RADIUS 和通行密钥；Kubernetes；Telnet；Web 应用。
 
 **密码库，对比 Vaultwarden 和 Bitwarden：**
 
@@ -386,7 +386,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | 监控项及其判定 | `internal/monitor`、`internal/monitors`、`internal/probe` | `TestQuorumOfLocations`、`TestDownAfterRetriesUpOnFirstSuccess`、`TestUpsideDownPauseMaintenance` |
 | 通知渠道 | `internal/channels` | `TestChannelsDeliverAndRetry` |
 | 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges` |
-| 跳板机 | `internal/sshgate`、`internal/store`（访问规则和命令规则） | `TestAccessRules`、`TestCommandRules`、`TestTerminateAndWatch`、`TestJobs` |
+| 跳板机 | `internal/sshgate`、`internal/store`（访问规则、命令规则和定时作业） | `TestAccessRules`、`TestAccessRuleConditions`、`TestRuleConditionsOnTheChannel`、`TestCommandRules`、`TestTerminateAndWatch`、`TestTerminalClipboardAndWatermark`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines` |
 | 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestReports` |
 | 时间线 | `internal/bridge` | `TestTimeline` |
 | 控制台 | `frontend/src/areas`：monitoring、access、vault 和 platform | 自身没有单元测试；`internal/web` 测试提供它的部分 |
