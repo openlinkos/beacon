@@ -274,14 +274,29 @@ function personsAck(ack: Ack): boolean {
   return (ack.kind ?? 'person') === 'person'
 }
 
+// activeSilence is the alert's silence while it holds. A person's mutes the alert (older ones name no
+// kind); an agent's or a token's is only recorded, and people are still notified.
+function activeSilence(a: Alert): { id: string; by: string; until: string; person: boolean } | undefined {
+  const s = a.silence
+  if (!s || a.status !== 'firing' || Date.parse(s.until) <= Date.now()) return undefined
+  return { ...s, person: (s.kind ?? 'person') === 'person' }
+}
+
 function AlertState({ a }: { a: Alert }) {
   const { t, format } = useI18n()
   if (a.status === 'resolved') return <span className="mon-pill" data-tone="success"><Icon name="check-circle" size="xs" /><span>{t('Resolved')}</span></span>
+  const silence = activeSilence(a)
   return (
     <span className="mon-alert-state">
       <span className="mon-pill" data-tone="danger"><Icon name="circle-alert" size="xs" /><span>{t('Firing')}</span></span>
       {a.ack && <small className="muted-text">{personsAck(a.ack) ? t('Acknowledged by {who}', { who: a.ack.by }) : t('Agent acknowledgement from {who}', { who: a.ack.by })}</small>}
-      {a.silence && <small className="muted-text">{t('Silenced until {when}', { when: format.time(a.silence.until) })}</small>}
+      {silence && (
+        <small className="muted-text">
+          {silence.person
+            ? t('Silenced by {who} until {when}', { who: silence.by, when: format.time(silence.until) })
+            : t('Agent silence from {who} until {when}', { who: silence.by, when: format.time(silence.until) })}
+        </small>
+      )}
     </span>
   )
 }
@@ -367,6 +382,23 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
   const path = '/alerts/' + encodeURIComponent(a.id)
   // A person takes over an alert someone else holds: an agent, a token, a phone or another person.
   const canTakeOver = canWrite && firing && me.kind === 'person' && a.ack !== undefined && !(personsAck(a.ack) && a.ack.by === me.name)
+  const silence = activeSilence(a)
+  const silenceWhy = silence && d.data.silences.find(s => s.id === silence.id)?.comment
+  // The other silences that cover the alert, such as one made by labels for several alerts.
+  const otherSilences = d.data.silences.filter(s => s.id !== silence?.id && s.status.state !== 'expired')
+
+  function endSilence(silenceID: string, mutes: boolean) {
+    confirm({
+      title: t('End this silence now?'),
+      consequence: mutes ? t('The alerts it covers notify people again.') : t('It mutes nothing: people are notified as they were.'),
+      confirmLabel: t('End silence'),
+      run: async () => {
+        await api.del('/silences/' + encodeURIComponent(silenceID))
+        toast(t('Silence ended'))
+        await d.reload()
+      },
+    })
+  }
 
   async function act(fn: () => Promise<unknown>, done: string) {
     setBusy(true)
@@ -436,7 +468,7 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
               <Icon name="refresh-cw" size="xs" /><span>{t('Check again')}</span>
             </button>
           )}
-          {canWrite && firing && !a.silence && (
+          {canWrite && firing && (
             <button type="button" className="button" disabled={busy} onClick={() => setSilencing(true)}>
               <Icon name="timer" size="xs" /><span>{t('Silence')}</span>
             </button>
@@ -459,6 +491,32 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
         <div className="mon-banner" data-tone="warning" role="note">
           <Icon name="history" size="sm" />
           <div className="mon-banner-body"><p>{t('The incident this link names is no longer kept. This is the alert as it is now.')}</p></div>
+        </div>
+      )}
+
+      {silence && (
+        <div className="mon-banner" data-tone={silence.person ? 'neutral' : 'warning'} role="status">
+          <Icon name="timer" size="sm" />
+          <div className="mon-banner-body">
+            <p>
+              <strong>
+                {silence.person
+                  ? t('Silenced by {who} until {when}', { who: silence.by, when: format.dateTime(silence.until) })
+                  : t('Agent silence from {who} until {when}', { who: silence.by, when: format.dateTime(silence.until) })}
+              </strong>
+            </p>
+            {silenceWhy && <p className="pre-wrap">{silenceWhy}</p>}
+            <p className="muted-text">
+              {silence.person
+                ? t('People are not notified until it ends.')
+                : t('An agent\'s or a token\'s silence is only recorded: people are still notified. A person\'s silence replaces it.')}
+            </p>
+          </div>
+          {canWrite && (
+            <div className="mon-banner-actions">
+              <button type="button" className="button btn-sm" disabled={busy} onClick={() => endSilence(silence.id, silence.person)}>{t('End silence')}</button>
+            </div>
+          )}
         </div>
       )}
 
@@ -563,16 +621,14 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
         <TimelineList events={timeline.events} />
       </section>
 
-      {d.data.silences.length > 0 && (
+      {otherSilences.length > 0 && (
         <section className="mon-card">
-          <h2 className="mon-section-title">{t('Silences')}</h2>
+          <h2 className="mon-section-title">{silence ? t('Other silences that cover it') : t('Silences')}</h2>
           <ul className="mon-plain">
-            {d.data.silences.map(s => (
+            {otherSilences.map(s => (
               <li key={s.id}>
                 {s.comment} <small className="muted-text">{s.createdBy} · {t('until {when}', { when: format.dateTime(s.endsAt) })}</small>
-                {canWrite && s.status.state === 'active' && (
-                  <button type="button" className="button btn-sm" onClick={() => void act(() => api.del('/silences/' + encodeURIComponent(s.id)), t('Silence ended'))}>{t('End')}</button>
-                )}
+                {canWrite && <button type="button" className="button btn-sm" onClick={() => endSilence(s.id, true)}>{t('End')}</button>}
               </li>
             ))}
           </ul>
@@ -581,7 +637,10 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
 
       {earlier.length > 0 && <EarlierIncidents id={a.id} outcomes={earlier} />}
 
-      {silencing && <SilenceModal id={a.id} onClose={() => setSilencing(false)} onDone={() => { setSilencing(false); void d.reload() }} />}
+      {silencing && (
+        <SilenceModal id={a.id} current={silence} replaces={!!silence && (me.kind === 'person' || !silence.person)}
+          onClose={() => setSilencing(false)} onDone={() => { setSilencing(false); void d.reload() }} />
+      )}
       {takingOver && a.ack && (
         <TakeOverModal alert={a} ack={a.ack} onClose={() => { setTakingOver(false); void d.reload() }}
           onDone={() => { setTakingOver(false); void d.reload() }} />
@@ -796,8 +855,16 @@ function TakeOverModal({ alert, ack, onClose, onDone }: { alert: Alert; ack: Ack
   )
 }
 
-function SilenceModal({ id, onClose, onDone }: { id: string; onClose: () => void; onDone: () => void }) {
-  const { t } = useI18n()
+// SilenceModal silences the alert, or silences it again: the new silence replaces the one it has (a
+// person's replaces any; an agent's or a token's is recorded beside a person's), from now for as long.
+function SilenceModal({ id, current, replaces, onClose, onDone }: {
+  id: string
+  current?: ReturnType<typeof activeSilence>
+  replaces: boolean
+  onClose: () => void
+  onDone: () => void
+}) {
+  const { t, format } = useI18n()
   const [duration, setDuration] = useState('1h')
   const [comment, setComment] = useState('')
   const [busy, setBusy] = useState(false)
@@ -817,13 +884,23 @@ function SilenceModal({ id, onClose, onDone }: { id: string; onClose: () => void
     }
   }
   return (
-    <Modal open title={t('Silence this alert')} onClose={onClose} footer={(
+    <Modal open title={current ? t('Change the silence') : t('Silence this alert')} onClose={onClose} footer={(
       <>
         <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
         <button type="submit" form="silence-form" className="button primary" disabled={busy || !comment.trim()}>{t('Silence')}</button>
       </>
     )}>
       <form id="silence-form" className="ws-form" onSubmit={save}>
+        {current && (
+          <p className="confirm-consequence">
+            {(current.person
+              ? t('{who} silenced it until {when}.', { who: current.by, when: format.dateTime(current.until) })
+              : t('An agent, {who}, silenced it until {when}; people are still notified.', { who: current.by, when: format.dateTime(current.until) }))
+              + ' ' + (replaces
+              ? t('This silence replaces it, from now for as long as you choose, sooner or later than it would have ended.')
+              : t('A person\'s silence holds; yours is recorded beside it.'))}
+          </p>
+        )}
         <Field label={t('For')} htmlFor="silence-for">
           <select id="silence-for" value={duration} onChange={e => setDuration(e.target.value)}>
             {['30m', '1h', '2h', '4h', '8h', '24h'].map(x => <option key={x} value={x}>{x}</option>)}

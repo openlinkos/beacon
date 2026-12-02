@@ -162,22 +162,23 @@ Press <kbd>⌘</kbd> <kbd>K</kbd> (<kbd>Ctrl</kbd> <kbd>K</kbd> on Windows and L
 
 Open an alert from **Alerts**, from the overview or from a notification. A notification names the episode it was sent for, at `/workspace/alerts/{id}/episodes/{episode}`; the card's **Timeline** button opens the same address. While that episode is the alert's current one, the page shows the alert as it is now. Once a later episode has begun, the page shows what Beacon kept of the named one under the banner **An earlier incident of this alert**, with a link to the current incident: its checks, the notes, actions and notifications the audit log holds over its time (the audit log keeps the first 500 characters of a note), the agents woken and the related sessions. If Beacon no longer keeps that episode, the page says so and shows the alert as it is now. Links issued before episode links were added open the alert group.
 
-The header has the title, the severity, the state (who acknowledged it, or until when it is silenced), the monitor, and when it started and resolved. Its actions, for someone with `alerts:write` while the alert fires:
+The header has the title, the severity, the state (who acknowledged it, and who silenced it until when), the monitor, and when it started and resolved. Its actions, for someone with `alerts:write` while the alert fires:
 
 - **Check again** has every location that checks the alert's targets check them now, waits up to 45 seconds and adds the result to the timeline as **Checked again**, including failures and missing results by location and target.
-- **Silence** asks **For** how long (30 minutes to 24 hours) and **Why**. It also acknowledges the alert. People are not notified until it ends.
+- **Silence** asks **For** how long (30 minutes to 24 hours) and **Why**. It also acknowledges the alert. People are not notified until it ends. On an alert that is silenced already, the new silence replaces the one it has, from now, sooner or later than that would have ended. An Agent's or a token's silence never replaces a person's.
 - **Acknowledge**, while nobody holds the alert, makes you its owner.
 - **Take over the alert**, for a person, when someone else holds it: an agent, a token, a phone or another person. The dialog names them and shows their note. Write a **Handover note** saying what you will do next. People see it on the alert, the card and in the chat, and the timeline records the handover. If someone acknowledged the alert meanwhile, Beacon refuses and asks you to read the alert again.
 - The **…** menu, for an owner when Beacon has a public address, has **Copy a share link** and **Revoke share links** ([Signed links](#signed-links)).
 
 Below the header:
 
+- The silence, while one holds: who silenced the alert, until when and why, with **End silence**. A person's silence mutes the alert. An Agent's or a token's says **Agent silence**: it is only recorded, and people are still notified.
 - **Runbook** and **Dashboard**, when the alert links them.
 - **What each location sees**: each probe location's **Result** (**Passing**, **Failing** or **No recent result**), **Why** it fails, **Failing since** and its **Response** time, as `get_alert` returns them. **Machines for this service:** names the machine designated for a routine [HTTP monitor](monitoring.md#add-an-http-monitor) when your account reaches it, and opens the machine's drawer.
 - **Notes**: every note with its author and time. **Add a note** says what you found or did. A note beginning `public:` shows on the status pages.
 - **Around it**: related alerts in the same failure domain, with why they are related; changes deployed around it; and sessions on related machines in the alert's window, filtered by your current machine access. A session opens its page with the replay.
 - **Timeline**: everything in time order, as the timeline of `get_alert` has it: the start, acknowledgements (with **took over from** for a handover), notes, silences, checks, agents woken and their runs, sessions, commands, deployed changes and the recovery.
-- **Silences** that cover the alert, each with **End**.
+- Other silences that cover the alert, such as one made by labels for several alerts, each with **End**.
 - **Earlier incidents**: each retained resolved episode of the group, with how long it lasted, the person who acknowledged it and the agents woken. Each opens what Beacon kept of it.
 
 The window opens 30 minutes before the alert started, as for the [evidence](on-call.md#the-evidence). The page reads the alert again every 15 seconds. If the alert changed while you were acting, for example because a new episode began, Beacon refuses the action and asks you to read the alert again. The alert's status follows the monitoring rule, not the checks.

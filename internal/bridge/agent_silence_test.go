@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -79,6 +80,61 @@ func TestAgentSilenceNeedsAgentSilencer(t *testing.T) {
 	agent := ActorOf(store.Principal{User: "alex", Agent: "oncall"}, "mcp")
 	if _, err := e.b.Silence(ctx, GroupID(w.GroupKey), time.Hour, agent, "expected"); err == nil || len(e.am.created) != 0 {
 		t.Fatalf("an agent's silence went to a plain silencer: %v %v", err, e.am.created)
+	}
+}
+
+// TestSilenceAgainReplaces checks that silencing a silenced alert again replaces its silence (ending
+// the one before, so that the new end holds, sooner or later), that an agent's silence is recorded
+// beside a person's without taking its place or ending it, and that a silence made by labels, which may
+// cover other alerts, is never ended for one alert.
+func TestSilenceAgainReplaces(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	w := hook("firing", "critical", "f1")
+	if err := e.b.HandleWebhook(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	id := GroupID(w.GroupKey)
+	agent := ActorOf(store.Principal{User: "alex", Agent: "oncall"}, "mcp")
+	alice := Actor{Name: "alice", Via: "console", Key: "user:alice"}
+	bob := Actor{Name: "bob", Via: "console", Key: "user:bob"}
+
+	// a person's silence replaces an agent's, which muted nothing
+	if _, err := e.b.Silence(ctx, id, time.Hour, agent, "expected while the deploy runs"); err != nil {
+		t.Fatal(err)
+	}
+	view, err := e.b.Silence(ctx, id, 4*time.Hour, alice, "deploy runs long")
+	if err != nil || view.Silence == nil || view.Silence.ID != "sil-1" || view.Silence.Kind != "person" || !slices.Equal(e.am.expired, []string{"agent-sil-1"}) {
+		t.Fatalf("a person over an agent: %+v %v, ended %v", view.Silence, err, e.am.expired)
+	}
+
+	// an agent's silence leaves a person's in place, and in force
+	view, err = e.b.Silence(ctx, id, 24*time.Hour, agent, "still expected")
+	if err != nil || view.Silence == nil || view.Silence.ID != "sil-1" || len(e.am.agent) != 2 || len(e.am.expired) != 1 {
+		t.Fatalf("an agent over a person: %+v %v, recorded %v, ended %v", view.Silence, err, e.am.agent, e.am.expired)
+	}
+
+	// a person silencing again sets a new end, sooner than the one before
+	e.now = e.now.Add(time.Minute)
+	view, err = e.b.Silence(ctx, id, 30*time.Minute, bob, "fixed; watching it for half an hour")
+	if err != nil || view.Silence == nil || view.Silence.ID != "sil-2" || view.Silence.By != "bob" || !view.Silence.Until.Equal(e.now.Add(30*time.Minute)) ||
+		!slices.Equal(e.am.expired, []string{"agent-sil-1", "sil-1"}) {
+		t.Fatalf("a person over a person: %+v %v, ended %v", view.Silence, err, e.am.expired)
+	}
+	entries, _, err := e.st.AuditQuery(store.AuditFilter{Action: "expire_silence", Limit: 10})
+	if err != nil || len(entries) != 2 || entries[0].Actor != "bob" || entries[0].Target != "sil-1" || entries[0].Detail != "replaced by sil-2" {
+		t.Errorf("the replaced silences' audit: %+v %v", entries, err)
+	}
+
+	// a silence made by labels may cover other alerts too: a silence for this one does not end it
+	if _, err := e.b.SilenceLabels(ctx, map[string]string{"alertname": "ServiceDown"}, time.Hour, alice, "every ServiceDown"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.b.Silence(ctx, id, time.Hour, alice, "this one"); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(e.am.expired, "sil-3") {
+		t.Errorf("a silence made by labels was ended for one alert: %v", e.am.expired)
 	}
 }
 

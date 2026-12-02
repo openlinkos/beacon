@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -60,22 +62,31 @@ type fakeAM struct {
 	created []map[string]string
 	agent   []map[string]string // agents' silences, which mute nothing
 	expired []string
+	made    []alertmanager.Silence // what Silences lists
 }
 
 func (a *fakeAM) CreateSilence(_ context.Context, l map[string]string, s, e time.Time, by, c string) (string, error) {
 	a.created = append(a.created, l)
-	return fmt.Sprintf("sil-%d", len(a.created)), nil
+	return a.record(fmt.Sprintf("sil-%d", len(a.created)), l), nil
 }
 func (a *fakeAM) CreateAgentSilence(_ context.Context, l map[string]string, s, e time.Time, by, c string) (string, error) {
 	a.agent = append(a.agent, l)
-	return fmt.Sprintf("agent-sil-%d", len(a.agent)), nil
+	return a.record(fmt.Sprintf("agent-sil-%d", len(a.agent)), l), nil
+}
+func (a *fakeAM) record(id string, l map[string]string) string {
+	s := alertmanager.Silence{ID: id}
+	for _, k := range slices.Sorted(maps.Keys(l)) {
+		s.Matchers = append(s.Matchers, alertmanager.Matcher{Name: k, Value: l[k], IsEqual: true})
+	}
+	a.made = append(a.made, s)
+	return id
 }
 func (a *fakeAM) ExpireSilence(_ context.Context, id string) error {
 	a.expired = append(a.expired, id)
 	return nil
 }
 func (a *fakeAM) Silences(context.Context) ([]alertmanager.Silence, error) {
-	return []alertmanager.Silence{{ID: "sil-1"}}, nil
+	return a.made, nil
 }
 
 type fakePush struct {

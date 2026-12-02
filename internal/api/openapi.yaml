@@ -3318,7 +3318,7 @@ paths:
     post:
       tags: [Incidents]
       summary: Silence an alert group for a while
-      description: "Scope: alerts:write. As POST /silences for this group. A silence made with an agent's credential or a standalone token is recorded and shown, but people are still notified."
+      description: "Scope: alerts:write. As POST /silences for this group. A silence made with an agent's credential or a standalone token is recorded and shown, but people are still notified. On a silenced group, the new silence replaces the one made for it; an agent's or a token's is recorded beside a person's, which stays."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
