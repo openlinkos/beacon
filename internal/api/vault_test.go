@@ -194,6 +194,14 @@ func TestVaultREST(t *testing.T) {
 	if code != http.StatusOK || len(strings.Split(out["value"].(string), "-")) != 4 {
 		t.Fatalf("generate: %d %v", code, out)
 	}
+	code, out = vaultDo(t, srv, agent, "POST", "/api/v1/vault/generate", `{"type":"username","username_type":"catch_all","domain":"example.com"}`)
+	if code != http.StatusOK || !strings.HasSuffix(out["value"].(string), "@example.com") {
+		t.Fatalf("a username: %d %v", code, out)
+	}
+	code, out = vaultDo(t, srv, "bob", "POST", "/api/v1/vault/generate", `{"type":"username","username_type":"plus_email","email":"bob"}`)
+	if code != http.StatusBadRequest || out["code"] != "bad_input" {
+		t.Fatalf("a username without an address: %d %v", code, out)
+	}
 	code, out = vaultDo(t, srv, "bob", "POST", "/api/v1/vault/sends", `{"ciphertext":"`+strings.Repeat("A", 40)+`","iv":"AAAAAAAAAAAAAAAA","max_views":1}`)
 	if code != http.StatusCreated {
 		t.Fatalf("send: %d %v", code, out)

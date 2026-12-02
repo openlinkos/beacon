@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d36c4b69
+sourceHash: sha256-b32475cf
 ---
 
 # REST API
@@ -431,7 +431,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/vault/emergency-access/{id}/reject` | 授予者 | 拒绝待处理的申请，或撤销已授予的访问 |
 | `GET /api/v1/vault/emergency-access/{id}/items` | 已获授权的联系人 | 授予者的个人条目，只读；每个条目通过它自己的接口打开 |
 | `POST /api/v1/vault/emergency-access/{id}/takeover` | 已获接管授权的联系人 | 把授予者的全部个人条目移到自己的密码库，或自己可以编辑的集合（`collection_id`）；需要 `password` |
-| `POST /api/v1/vault/generate` | 人或 Agent | 生成密码（`length`、`uppercase`、`lowercase`、`digits`、`symbols`、`avoid_ambiguous`、`min_digits`、`min_symbols`）或口令短语（`type: passphrase`、`words`、`separator`、`capitalise`、`include_number`），附带其熵值 |
+| `POST /api/v1/vault/generate` | 人或 Agent | 生成密码（`length`、`uppercase`、`lowercase`、`digits`、`symbols`、`avoid_ambiguous`、`min_digits`、`min_symbols`）、口令短语（`type: passphrase`、`words`、`separator`、`capitalise`、`include_number`）或用户名（`type: username`；`username_type` 为 `word` 时可用 `capitalise` 和 `include_number`，为 `plus_email` 时给出 `email`，为 `catch_all` 时给出 `domain`），附带其熵值 |
 | `GET /api/v1/vault/sends` | 人 | 自己的 Send |
 | `POST /api/v1/vault/sends` | 人 | 保存一个浏览器已加密的 Send（`ciphertext`、`iv`、`name`、`password`、`hide_sender`、`disabled`、`max_views`、`expires_at`、`deletion_at`） |
 | `PATCH /api/v1/vault/sends/{id}` | 创建它的人 | 在给定的 `revision` 上修改 |

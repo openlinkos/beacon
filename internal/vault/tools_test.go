@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -108,6 +109,54 @@ func TestGenerator(t *testing.T) {
 	}
 	if len(words()) != 7776 {
 		t.Fatalf("the EFF list has %d words", len(words()))
+	}
+}
+
+func TestUsernameGenerator(t *testing.T) {
+	inList := map[string]bool{}
+	for _, w := range words() {
+		inList[w] = true
+	}
+	w, err := Generate(GeneratorInput{Type: "username"})
+	if err != nil || !inList[w.Value] || w.EntropyBits < 12 {
+		t.Fatalf("a random word: %+v %v", w, err)
+	}
+	w, err = Generate(GeneratorInput{Type: "username", UsernameType: UsernameWord, Capitalise: true, IncludeNumber: true})
+	word, number := w.Value[:len(w.Value)-4], w.Value[len(w.Value)-4:]
+	if err != nil || strings.Trim(number, "0123456789") != "" || !inList[strings.ToLower(word[:1])+word[1:]] || word[0] < 'A' || word[0] > 'Z' || w.EntropyBits < 25 {
+		t.Fatalf("a capitalised word with a number: %+v %v", w, err)
+	}
+	plus := regexp.MustCompile(`^first\.last\+[a-z0-9]{8}@example\.com$`)
+	seen := map[string]bool{}
+	for range 20 {
+		g, err := Generate(GeneratorInput{Type: "username", UsernameType: UsernamePlusEmail, Email: " first.last@Example.COM "})
+		if err != nil || !plus.MatchString(g.Value) || g.EntropyBits < 40 {
+			t.Fatalf("a plus-addressed email: %+v %v", g, err)
+		}
+		seen[g.Value] = true
+	}
+	if len(seen) < 19 {
+		t.Errorf("the random parts repeat: %d of 20 differ", len(seen))
+	}
+	g, err := Generate(GeneratorInput{Type: "username", UsernameType: UsernameCatchAll, Domain: "@Mail.Example.org."})
+	if err != nil || !regexp.MustCompile(`^[a-z0-9]{8}@mail\.example\.org$`).MatchString(g.Value) {
+		t.Fatalf("a catch-all email: %+v %v", g, err)
+	}
+	for _, bad := range []GeneratorInput{
+		{Type: "username", UsernameType: "forwarded"},
+		{Type: "username", UsernameType: UsernamePlusEmail},
+		{Type: "username", UsernameType: UsernamePlusEmail, Email: "@example.com"},
+		{Type: "username", UsernameType: UsernamePlusEmail, Email: "name@localhost"},
+		{Type: "username", UsernameType: UsernamePlusEmail, Email: "na me@example.com"},
+		{Type: "username", UsernameType: UsernamePlusEmail, Email: "name@exa_mple.com"},
+		{Type: "username", UsernameType: UsernameCatchAll},
+		{Type: "username", UsernameType: UsernameCatchAll, Domain: "example"},
+		{Type: "username", UsernameType: UsernameCatchAll, Domain: "-bad.example.com"},
+		{Type: "username", UsernameType: UsernameCatchAll, Domain: "exam ple.com"},
+	} {
+		if _, err := Generate(bad); !errors.Is(err, ErrInput) {
+			t.Errorf("%+v accepted", bad)
+		}
 	}
 }
 

@@ -427,7 +427,7 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `POST /api/v1/vault/emergency-access/{id}/reject` | the grantor | Reject a pending request, or revoke access granted |
 | `GET /api/v1/vault/emergency-access/{id}/items` | the contact, access granted | The grantor's personal items, read-only; each opens through its own routes |
 | `POST /api/v1/vault/emergency-access/{id}/takeover` | the contact, takeover granted | Move all the grantor's personal items into their own vault or a collection they edit (`collection_id`); needs `password` |
-| `POST /api/v1/vault/generate` | person or agent | A password (`length`, `uppercase`, `lowercase`, `digits`, `symbols`, `avoid_ambiguous`, `min_digits`, `min_symbols`) or a passphrase (`type: passphrase`, `words`, `separator`, `capitalise`, `include_number`), with its entropy |
+| `POST /api/v1/vault/generate` | person or agent | A password (`length`, `uppercase`, `lowercase`, `digits`, `symbols`, `avoid_ambiguous`, `min_digits`, `min_symbols`) a passphrase (`type: passphrase`, `words`, `separator`, `capitalise`, `include_number`), or a username (`type: username`, `username_type` `word` with `capitalise` and `include_number`, `plus_email` with `email`, or `catch_all` with `domain`), with its entropy |
 | `GET /api/v1/vault/sends` | person | Their Sends |
 | `POST /api/v1/vault/sends` | person | Store a Send the browser encrypted (`ciphertext`, `iv`, `name`, `password`, `hide_sender`, `disabled`, `max_views`, `expires_at`, `deletion_at`) |
 | `PATCH /api/v1/vault/sends/{id}` | its owner | Change it at its `revision` |

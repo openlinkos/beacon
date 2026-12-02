@@ -16,6 +16,7 @@ import (
 	"math"
 	"math/big"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,7 +43,7 @@ func randN(n int) int {
 
 // GeneratorInput says what to generate. Nil switches mean on.
 type GeneratorInput struct {
-	Type           string  `json:"type,omitempty"` // password (default) or passphrase
+	Type           string  `json:"type,omitempty"` // password (default), passphrase or username
 	Length         int     `json:"length,omitempty"`
 	Uppercase      *bool   `json:"uppercase,omitempty"`
 	Lowercase      *bool   `json:"lowercase,omitempty"`
@@ -55,7 +56,20 @@ type GeneratorInput struct {
 	Separator      *string `json:"separator,omitempty"`
 	Capitalise     bool    `json:"capitalise,omitempty"`
 	IncludeNumber  bool    `json:"include_number,omitempty"`
+	// A username, as Bitwarden's generator makes them: a random word (UsernameWord, the default, with
+	// Capitalise and IncludeNumber), Email with +random before its @ (UsernamePlusEmail), or a random
+	// address at Domain (UsernameCatchAll).
+	UsernameType string `json:"username_type,omitempty"`
+	Email        string `json:"email,omitempty"`
+	Domain       string `json:"domain,omitempty"`
 }
+
+// The kinds of username.
+const (
+	UsernameWord      = "word"
+	UsernamePlusEmail = "plus_email"
+	UsernameCatchAll  = "catch_all"
+)
 
 // Generated is a new password or passphrase, and its entropy in bits.
 type Generated struct {
@@ -74,8 +88,10 @@ func Generate(in GeneratorInput) (Generated, error) {
 		return generatePassword(in)
 	case "passphrase":
 		return generatePassphrase(in)
+	case "username":
+		return generateUsername(in)
 	}
-	return Generated{}, inputErr("type is password or passphrase")
+	return Generated{}, inputErr("type is password, passphrase or username")
 }
 
 func generatePassword(in GeneratorInput) (Generated, error) {
@@ -161,6 +177,65 @@ func generatePassphrase(in GeneratorInput) (Generated, error) {
 }
 
 func round1(f float64) float64 { return math.Round(f*10) / 10 }
+
+// The random part of an email username: Bitwarden's eight lower-case letters and digits.
+const (
+	emailRandomSet = "abcdefghijklmnopqrstuvwxyz1234567890"
+	emailRandomLen = 8
+)
+
+var domainRE = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// emailDomain is a domain an address may be at: a host name of two labels or more, in lower case.
+func emailDomain(d string) (string, bool) {
+	d = strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(d), "@"), "."))
+	return d, len(d) <= 253 && domainRE.MatchString(d)
+}
+
+func randomFrom(set string, n int) string {
+	out := make([]byte, n)
+	for i := range out {
+		out[i] = set[randN(len(set))]
+	}
+	return string(out)
+}
+
+func generateUsername(in GeneratorInput) (Generated, error) {
+	random := float64(emailRandomLen) * math.Log2(float64(len(emailRandomSet)))
+	switch in.UsernameType {
+	case "", UsernameWord:
+		list := words()
+		w := list[randN(len(list))]
+		bits := math.Log2(float64(len(list)))
+		if in.Capitalise {
+			w = strings.ToUpper(w[:1]) + w[1:]
+		}
+		if in.IncludeNumber {
+			w += fmt.Sprintf("%04d", randN(10000))
+			bits += math.Log2(10000)
+		}
+		return Generated{Value: w, EntropyBits: round1(bits)}, nil
+	case UsernamePlusEmail:
+		email := strings.TrimSpace(in.Email)
+		at := strings.LastIndexByte(email, '@')
+		local := ""
+		if at > 0 {
+			local = email[:at]
+		}
+		domain, ok := emailDomain(email[at+1:])
+		if !ok || local == "" || len(local) > 64 || !lineOK(local, 64) || strings.ContainsAny(local, " @\"<>()[],;:") {
+			return Generated{}, inputErr("email is an address such as name@example.com")
+		}
+		return Generated{Value: local + "+" + randomFrom(emailRandomSet, emailRandomLen) + "@" + domain, EntropyBits: round1(random)}, nil
+	case UsernameCatchAll:
+		domain, ok := emailDomain(in.Domain)
+		if !ok {
+			return Generated{}, inputErr("domain is a domain such as example.com")
+		}
+		return Generated{Value: randomFrom(emailRandomSet, emailRandomLen) + "@" + domain, EntropyBits: round1(random)}, nil
+	}
+	return Generated{}, inputErr("username_type is word, plus_email or catch_all")
+}
 
 // ---- SSH keys
 
