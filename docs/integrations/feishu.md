@@ -1,20 +1,13 @@
 # Set up the Feishu app
 
-At the end of this page, alerts arrive as cards in a Feishu (or Lark) group. The configuration:
+At the end of this page, alerts arrive as cards in a Feishu (or Lark) group. The app lives in the alerting section of Beacon's settings, with its secrets encrypted in Beacon's database ([System settings](../reference/config.md#feishu)). Part of it is in the console's **Settings › Alerting**, and the rest is set through the REST API:
 
-```yaml
-feishu:
-  app_id_file: /etc/beacon/secrets/feishu-app-id
-  app_secret_file: /etc/beacon/secrets/feishu-app-secret
-  domain: feishu                       # or lark
-  callback: websocket                  # or http, with verification_token_file and encrypt_key_file
-  chat_id: oc_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-  on_call:                             # only they may act on cards; they are buzzed
-    - {open_id: ou_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, name: Alex}   # the name is shown on cards
-  monthly_budget: 10000                # the app's API calls per month (see Quota)
-  # webhook_url_file: /etc/beacon/secrets/feishu-webhook-url      # optional custom bot
-  # webhook_keyword: Beacon
-```
+| Setting | Where it is set |
+| --- | --- |
+| `feishu.domain` (`feishu` or `lark`), `feishu.chat_id` | **Settings › Alerting**: **Feishu or Lark**, **Alert chat ID** |
+| The secrets `feishu_app_id`, `feishu_app_secret` | **Settings › Alerting**: **App ID**, **App secret** |
+| The secrets `feishu_webhook_url`, `feishu_webhook_secret` (the optional custom bot) | **Settings › Alerting**: **Group bot webhook URL**, **Group bot signing secret** |
+| `feishu.on_call` (only they may act on cards; they are buzzed), `feishu.callback`, `feishu.monthly_budget`, `feishu.webhook_keyword`, and the secrets `feishu_verification_token`, `feishu_encrypt_key` | `PATCH /api/v1/settings/alerting` only |
 
 A card says what is wrong and since when, which locations fail and why, and what agents have noted. It changes in place as the alert does, and turns green when it resolves.
 
@@ -38,7 +31,7 @@ Use a separate app and group for testing when you already have a production app.
 
 1. In the [Feishu open platform](https://open.feishu.cn/app) (or [Lark's](https://open.larksuite.com/app), and then `feishu.domain: lark`), create a **custom app** for your organisation.
 2. Under **Add features**, add **Bot**.
-3. Under **Credentials & basic info**, note the **App ID** and **App Secret**. They go into the files that `feishu.app_id_file` and `feishu.app_secret_file` name (step 5).
+3. Under **Credentials & basic info**, note the **App ID** and **App Secret**. They go into Beacon's settings as the secrets `feishu_app_id` and `feishu_app_secret` (step 5).
 
 ## 2. Permissions
 
@@ -63,26 +56,37 @@ Publish a version with the Bot feature and those permissions. Include the test g
 2. In the group’s settings, open **Bots → Add bot** and choose the app you published.
 3. In your platform’s API explorer, using the **same test app’s** `tenant_access_token`, call [Obtain groups where the user or bot is a member](https://open.feishu.cn/document/server-docs/group/chat/list) (`GET /im/v1/chats`). Copy the test group’s `chat_id` (`oc_…`).
 4. With the same app selected, call [Obtain group member list](https://open.feishu.cn/document/server-docs/group/chat-member/get) (`GET /im/v1/chats/{chat_id}/members`). Set `member_id_type` to `open_id`. Copy each test responder’s `member_id` (`ou_…`) into `feishu.on_call`. Feishu issues these IDs separately for each app. Beacon’s console logins are managed separately under **People**.
-5. To exercise plain-text delivery and fallback, add a **custom bot** to the same test group. Set its security keyword to `Beacon` or match it in `feishu.webhook_keyword`. Save its webhook URL in the file named by `feishu.webhook_url_file`. If you enable signing, save its signing secret in `feishu.webhook_secret_file` as well. A first test of app cards can leave these bot settings commented out.
+5. To exercise plain-text delivery and fallback, add a **custom bot** to the same test group. Set its security keyword to `Beacon` or match it in `feishu.webhook_keyword`. Its webhook URL goes into the secret `feishu_webhook_url` and, if you enable signing, its signing secret into `feishu_webhook_secret` (step 5). A first test of app cards can leave the bot out.
 
 ## 5. Start Beacon and subscribe to callbacks {#5-configure-callbacks}
 
-Put the app ID and app secret in the two files named by `app_id_file` and `app_secret_file`. For the reference deployment, these files live under `/opt/beacon/secrets/`. Update the `feishu:` block in `/opt/beacon/config.yaml` with the test group ID and at least one responder’s `open_id`. Use `domain: lark` for Lark.
-
-Choose the callback mode in Beacon’s configuration before loading it:
-
-- **Long connection (recommended).** Use `callback: websocket`. Allow outbound access to the Feishu or Lark platform.
-- **HTTP.** Use `callback: http`. Turn on encryption for the app’s callbacks. Write the app’s **Verification Token** to the file named by `verification_token_file` and its **Encrypt Key** to the file named by `encrypt_key_file`; `beacon check-config` refuses HTTP callbacks without the key. Set the corresponding file paths under `feishu:`. Beacon takes a callback only once, and only when its signed timestamp is within 5 minutes of the centre's clock, so keep the clock synchronised. Feishu must be able to reach Beacon at `https://status.example.com/hooks/feishu` using your public host name.
-
-In the reference deployment, apply the change as follows. `install.sh` sets the secret files to owner 65532 and mode 0400, validates the configuration, and restarts Beacon when its configuration or secrets have changed.
+With Beacon running, give it the app. Beacon refuses the app without the chat and at least one person on call, and the people on call are set only through the REST API. So make the first change with one call, as an owner. `$BEACON_TOKEN` is a credential with `accounts:write` and `config:write`, such as a short-lived one from `docker exec beacon beacon token create feishu-settings -scopes accounts:write,config:write -expires 1h` (revoke it afterwards with `beacon token revoke feishu-settings`):
 
 ```bash
-cd /opt/beacon
-sudo ./install.sh
-docker exec beacon beacon check-config -config /etc/beacon/config.yaml
+curl -fsS -X PATCH https://status.example.com/api/v1/settings/alerting \
+  -H "Authorization: Bearer $BEACON_TOKEN" -H 'Content-Type: application/json' -d '{
+    "if_version": 12,
+    "settings": {"feishu": {"domain": "feishu", "callback": "websocket",
+      "chat_id": "oc_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "on_call": [{"open_id": "ou_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "name": "Alex"}],
+      "monthly_budget": 10000}},
+    "secrets": {"feishu_app_id": "cli_xxxxxxxxxxxxxxxx", "feishu_app_secret": "…"}
+  }'
 ```
 
-The configuration check should say `Feishu app true`. Then go to **Events & callbacks → Callback configuration** in the developer console:
+- `if_version` is the `version` that `GET /api/v1/settings/alerting` answers. A change made meanwhile is refused (`409 settings.conflict`), so read it again and retry.
+- `name` is shown on the cards. Use `"domain": "lark"` for Lark.
+- For the custom bot, add `feishu_webhook_url` (and `feishu_webhook_secret` with signing) to `secrets`, and `webhook_keyword` under `feishu` when its keyword is not `Beacon`.
+- Secrets are write-only. The answer says only whether each is set: `configured_secrets` shows `feishu_app: true`.
+
+Beacon checks the change and applies it at once, with no restart. A change it refuses (`422 settings.invalid`) says what is wrong and changes nothing. Later changes to the chat, the app's credentials or the custom bot can be made in **Settings › Alerting**.
+
+Choose the callback mode in the same change:
+
+- **Long connection (recommended).** Use `"callback": "websocket"`. Allow outbound access to the Feishu or Lark platform.
+- **HTTP.** Use `"callback": "http"`. Turn on encryption for the app’s callbacks. Put the app’s **Verification Token** in the secret `feishu_verification_token` and its **Encrypt Key** in `feishu_encrypt_key`; Beacon refuses HTTP callbacks without both. Beacon takes a callback only once, and only when its signed timestamp is within 5 minutes of the centre's clock, so keep the clock synchronised. Feishu must be able to reach Beacon at `https://status.example.com/hooks/feishu` using your public host name.
+
+Then go to **Events & callbacks → Callback configuration** in the developer console:
 
 1. **For a long connection**, wait for `feishu long connection ready` in `docker compose logs beacon`. Then select **Receive callbacks through a persistent connection** and save. Feishu requires the client to be online before it saves the setting. [Feishu’s persistent connection guide](https://open.feishu.cn/document/event-subscription-guide/callback-subscription/step-1-choose-a-subscription-mode/configure-callback-request-address)
 2. **For HTTP**, select the developer-server callback mode and save the HTTPS callback URL you configured above. Beacon must be running to answer Feishu’s verification request.
@@ -118,10 +122,10 @@ On the free plan, all of an organisation's custom apps share a monthly API call 
 
 Sending a card, updating it through the API and buzzing each cost one call. A card updated by a click costs nothing. A note left through the API or MCP, and an agent woken for the alert, each update the card through the API, until 90% of the budget is used.
 
-Set `feishu.monthly_budget` to your limit. The month is counted in the configuration's `timezone`. As the budget is used:
+Set `feishu.monthly_budget` to your limit (`PATCH /api/v1/settings/alerting`). The month is counted in the `timezone` setting (**Settings › General**, **Time zone**). As the budget is used:
 
 - above 70% of it, only critical alerts use the app, and the rest go to the custom bot;
 - from 90%, cards are no longer updated through the API, except to show that an alert resolved;
 - at 100%, nothing goes through the app until the month ends, and `/readyz` says so.
 
-Phone and SMS buzzes need a verified organisation. Beacon uses only the in-app buzz, and escalates to Pushover instead. By default (`escalation.critical`), a critical alert nobody has acknowledged is buzzed after 10 minutes. Once Pushover is configured, it is sent at Pushover's emergency priority after 15.
+Phone and SMS buzzes need a verified organisation. Beacon uses only the in-app buzz, and escalates to Pushover instead. By default (`escalation.critical`), a critical alert nobody has acknowledged is buzzed after 10 minutes. Once Pushover is configured, it is sent at Pushover's emergency priority after 15. Both delays are in **Settings › Alerting**: **Buzz the people on call after** and **Call phones with Pushover after**.

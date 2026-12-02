@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-a3e83a8d
+sourceHash: sha256-a5a9789f
 ---
 
 # 无头 Agent 与 CI
@@ -14,13 +14,13 @@ docker exec beacon beacon agent add ci-runner -owner alice -preset oncall -machi
 
 ## 创建 Agent 和它的令牌 {#make-an-agent-and-its-token}
 
-在控制台上，打开 **Agent**，再到**无界面的 Agent 或 CI 任务**，填写：
+在控制台上，打开 **Agent**，选择**新建 Agent**。在**接入方式**下选择**脚本或 CI 任务：发一个令牌，只显示一次**，填写：
 
 - 名称；
 - 所有者（所有者才有这一项）；
 - 预设；
 - 机器；
-- 令牌的有效期：30、90 或 365 天，默认 365 天。
+- 令牌的有效期：30、90 或 365 天，默认 90 天。
 
 也可以用上面的命令。它只把令牌本身打印到标准输出，所以 `> ci-runner.token` 能把它存进文件。其余内容打印到标准错误：
 
@@ -96,7 +96,7 @@ beacon-oncall -secret-file /etc/beacon-oncall/hook-secret \
 | 参数 | 含义 |
 | --- | --- |
 | `-listen` | 在哪里接收 webhook；默认 `:17007`。Beacon 里钩子的 `url` 指向这里；除非两者在同一个内网，中间要经过你的 TLS 反向代理 |
-| `-secret-file` | 钩子的密钥：内容和 Beacon 里钩子的 `secret_file` 相同 |
+| `-secret-file` | 钩子的密钥：内容和 Beacon 设置里钩子的 `secret`（`agent_secrets`）相同 |
 | `-run` | 处理 `firing` 事件的程序，通过 `/bin/sh -c` 运行 |
 | `-run-resolved` | 处理 `resolved` 事件的程序；不设的话，这类事件只确认收到，不运行任何程序 |
 | `-concurrency` | 同时运行的程序数；默认 `2`。另外最多 32 个排队等待；再多就返回 503，Beacon 稍后重试 |
@@ -124,7 +124,7 @@ beacon-oncall -secret-file /etc/beacon-oncall/hook-secret \
 docker exec beacon beacon token create agent-run-reporter -scopes alerts:report -expires 30d
 ```
 
-在钩子配置里写入 `reporter: token:agent-run-reporter`，然后重启中心。为 `beacon-oncall` 设置固定的中心地址和回报令牌文件：
+在 Beacon 的设置里把钩子的 `reporter` 设为 `token:agent-run-reporter`，方法与添加钩子时相同（[被 webhook 唤醒的 Agent](webhooks.md)）。修改立即生效，无需重启。为 `beacon-oncall` 设置固定的中心地址和回报令牌文件：
 
 ```bash
 beacon-oncall -secret-file /etc/beacon-oncall/hook-secret \

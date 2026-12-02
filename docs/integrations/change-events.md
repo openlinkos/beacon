@@ -77,6 +77,6 @@ spec:
 
 `source` is `flux`. Flux alerts that should page people still go to `POST /api/v2/alerts` as before. Change events never page anyone, and are not echoed to the chat.
 
-**Keeping and reading them.** Change events are kept for `changes.keep` (`720h`, 30 days, by default), at most 50,000. `GET /api/v1/changes` (scope `status:read`) lists them, newest first, by `service`, `machine`, `source` and `since` (`2h`, `7d` or a time; the last day by default).
+**Keeping and reading them.** Change events are kept for `changes.keep` (`720h`, 30 days, by default), at most 50,000. The console does not show that setting: change it with `PATCH /api/v1/settings/alerting` and `{"settings": {"changes": {"keep": "2160h"}}}`, with the `if_version` that `GET /api/v1/settings/alerting` answers. `GET /api/v1/changes` (scope `status:read`) lists them, newest first, by `service`, `machine`, `source` and `since` (`2h`, `7d` or a time; the last day by default).
 
 **The limit.** A token may post 60 change events a minute. The ones beyond that are refused with `429` and `changes.too_many` until the minute is over, and counted in `beacon_gateway_changes_limited_total{token}`. A sender that batches its events, or spreads them out, never meets the limit.
