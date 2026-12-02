@@ -26,6 +26,7 @@ var bastionRoutes = []string{
 	"GET /api/v1/machines", "POST /api/v1/machines", "GET /api/v1/machines/{name}", "PATCH /api/v1/machines/{name}", "DELETE /api/v1/machines/{name}",
 	"GET /api/v1/machines/{name}/history", "POST /api/v1/machines/{name}/restore", "PUT /api/v1/machines/{name}/connector",
 	"POST /api/v1/machines/{name}/check", "GET /api/v1/machines/{name}/access",
+	"PUT /api/v1/machines/{name}/favourite", "DELETE /api/v1/machines/{name}/favourite",
 	"POST /api/v1/machines/{name}/run", "POST /api/v1/machines/{name}/search",
 	"GET /api/v1/machines/{name}/files/text", "PUT /api/v1/machines/{name}/files/text", "PATCH /api/v1/machines/{name}/files/text",
 	"GET /api/v1/machines/{name}/files", "POST /api/v1/machines/{name}/files",
@@ -57,6 +58,8 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("PUT /api/v1/machines/{name}/connector", s.with("machines:write", s.setConnector))
 	mux.Handle("POST /api/v1/machines/{name}/check", s.with("machines:ssh", s.checkMachineSSH))
 	mux.Handle("GET /api/v1/machines/{name}/access", s.withPrincipal("status:read|machines:ssh", s.machineAccess))
+	mux.Handle("PUT /api/v1/machines/{name}/favourite", s.withPrincipal("status:read|machines:ssh", s.favourite(true)))
+	mux.Handle("DELETE /api/v1/machines/{name}/favourite", s.withPrincipal("status:read|machines:ssh", s.favourite(false)))
 	mux.Handle("POST /api/v1/machines/{name}/run", s.with("machines:ssh", s.runCommand))
 	mux.Handle("POST /api/v1/machines/{name}/search", s.with("machines:ssh", s.searchFiles))
 	mux.Handle("GET /api/v1/machines/{name}/files/text", s.with("machines:ssh", s.readFile))
@@ -115,10 +118,34 @@ type lastSession struct {
 	Live    bool      `json:"live"`
 }
 
-// machineItem is a machine in a list: its view and its latest session.
+// machineItem is a machine in a list: its view, its latest session and whether the person starred it.
 type machineItem struct {
 	sshgate.MachineView
 	LastSession *lastSession `json:"last_session,omitempty"`
+	Favourite   bool         `json:"favourite,omitempty"`
+}
+
+// favourite stars a machine for the person asking (on) or takes the star away: a preference of their
+// own, which gives no access. Agents and tokens have none.
+func (s *Server) favourite(on bool) func(http.ResponseWriter, *http.Request, store.Principal) {
+	return func(w http.ResponseWriter, r *http.Request, p store.Principal) {
+		if !p.Person() {
+			writeError(w, http.StatusForbidden, "auth.person_required", "favourite machines are a person's; an agent or a token has none")
+			return
+		}
+		list, err := s.Auth.Store.SetFavouriteMachine(p.User, r.PathValue("name"), on)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			writeError(w, http.StatusNotFound, "machine.not_found", "no machine called "+r.PathValue("name"))
+		case errors.Is(err, store.ErrTooManyFavourites):
+			writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+		case err != nil:
+			s.Log.Error("saving a favourite machine failed", "err", err)
+			writeError(w, http.StatusServiceUnavailable, "upstream", "the favourite could not be saved")
+		default:
+			writeJSON(w, http.StatusOK, map[string]any{"favourites": list})
+		}
+	}
 }
 
 // lastSessions is each machine's latest session p may see, among the latest thousand.
@@ -151,9 +178,9 @@ func (s *Server) machineFilter(r *http.Request) (func(sshgate.MachineView) bool,
 	lk, lv, _ := strings.Cut(q.Get("label"), "=")
 	state, text := q.Get("state"), strings.ToLower(q.Get("q"))
 	switch state {
-	case "", "connected", "disconnected", "core", "reachable":
+	case "", "connected", "disconnected", "core", "reachable", "favourite":
 	default:
-		return nil, errors.New("state is connected, disconnected, core or reachable")
+		return nil, errors.New("state is connected, disconnected, core, reachable or favourite")
 	}
 	return func(v sshgate.MachineView) bool {
 		switch {
@@ -193,10 +220,15 @@ func (s *Server) listMachines(w http.ResponseWriter, r *http.Request, p store.Pr
 		return
 	}
 	last := s.lastSessions(p)
+	var starred []string
+	if p.Person() {
+		starred = s.SSH.Store().FavouriteMachines(p.User)
+	}
 	items := []machineItem{}
 	for _, v := range l.Machines {
-		if keep(v) {
-			items = append(items, machineItem{MachineView: v, LastSession: last[v.Name]})
+		star := slices.Contains(starred, v.Name)
+		if keep(v) && (r.URL.Query().Get("state") != "favourite" || star) {
+			items = append(items, machineItem{MachineView: v, LastSession: last[v.Name], Favourite: star})
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"machines": items, "ssh_config": l.SSHConfig, "known_hosts": l.KnownHosts})

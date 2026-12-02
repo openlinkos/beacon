@@ -812,6 +812,7 @@ components:
             actor: {type: string}
             kind: {type: string}
             live: {type: boolean}
+        favourite: {type: boolean, description: "In lists: the person asking starred it (PUT /machines/{name}/favourite)"}
         metadata_version: {type: integer, description: Current settings version (0 for an unversioned machine)}
         registration: {type: string, description: Current enrolment for a response-machine assignment. Returned when the caller can change the designation and reach this machine.}
         host_key_fingerprint: {type: string, description: "SHA256 fingerprint of the host key pinned when the machine was added; empty for a connector machine whose key is learned when it first connects"}
@@ -3341,7 +3342,7 @@ paths:
       parameters:
         - {name: group, in: query, schema: {type: string}, description: A machine group's ID; the groups under it count}
         - {name: label, in: query, schema: {type: string}, description: "KEY or KEY=VALUE"}
-        - {name: state, in: query, schema: {type: string, enum: [connected, disconnected, core, reachable]}}
+        - {name: state, in: query, schema: {type: string, enum: [connected, disconnected, core, reachable, favourite]}, description: "favourite: the machines the person asking starred"}
         - {name: q, in: query, schema: {type: string}, description: A part of the name, address or note}
       responses:
         "200":
@@ -4017,6 +4018,33 @@ paths:
           content:
             application/json:
               schema: {type: object, properties: {path: {type: string}, bytes: {type: integer}}}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/{name}/favourite:
+    put:
+      tags: [Machines & SSH]
+      summary: Star a machine, so that it comes first in the person's lists
+      description: "Scope: status:read or machines:ssh, and a person (auth.person_required otherwise). A preference of the person's own, like their language: it gives no access and is not audited."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The machines the person starred
+          content:
+            application/json:
+              schema: {type: object, properties: {favourites: {type: array, items: {type: string}}}}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Machines & SSH]
+      summary: Take the star away from a machine
+      description: "Scope: status:read or machines:ssh, and a person"
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The machines the person starred
+          content:
+            application/json:
+              schema: {type: object, properties: {favourites: {type: array, items: {type: string}}}}
         default: {$ref: "#/components/responses/Error"}
   /machines/{name}/access:
     get:

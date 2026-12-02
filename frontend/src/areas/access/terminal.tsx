@@ -11,7 +11,7 @@ import { useI18n } from '../../lib/i18n'
 import { href, setQuery, useQueryParam } from '../../lib/router'
 import { Drawer, EmptyState, Terminal, Tree, toast, useAsk, useConfirm } from '../../ui'
 import type { TerminalEvent, TerminalHandle, TreeNode } from '../../ui'
-import { groupTree } from './machines'
+import { FAV, groupTree, setFavourite } from './machines'
 import { enc } from './types'
 import type { Listing, Machine, MachineGroup, MachineList } from './types'
 
@@ -49,17 +49,23 @@ export function TerminalWorkspace() {
   const byName = useMemo(() => new Map(reachable.map(m => [m.name, m])), [reachable])
   const nodes = useMemo(() => {
     const tree = groupTree(groups.data?.groups ?? [], reachable, t('All machines'), t('Not in a group'))
-    // leaves: the machines under each group
+    // leaves: the machines under each group, each with its star
+    const leaf = (m: Machine, under: string): TreeNode => ({
+      id: 'm:' + m.name + ':' + under, label: m.name, icon: 'server',
+      action: { icon: 'star', pressed: !!m.favourite, label: m.favourite ? t('Remove from favourites') : t('Add to favourites'), onClick: () => void setFavourite(t, m, !m.favourite).then(() => list.reload()) },
+    })
     const attach = (n: TreeNode): TreeNode => {
       const kids = (n.children ?? []).map(attach)
       const here = n.id === '*' ? reachable.filter(m => m.groups.length === 0) : n.id === '-' ? reachable.filter(m => m.groups.length === 0) : reachable.filter(m => m.groups.includes(n.id))
-      return { ...n, children: [...kids, ...(n.id === '-' ? [] : here.map(m => ({ id: 'm:' + m.name + ':' + n.id, label: m.name, icon: 'server' })))] }
+      return { ...n, children: [...kids, ...(n.id === '-' ? [] : here.map(m => leaf(m, n.id)))] }
     }
-    return tree.filter(n => n.id !== '-').map(attach)
+    const starred = reachable.filter(m => m.favourite)
+    return [{ id: FAV, label: t('Favourites'), icon: 'star', count: starred.length, children: starred.map(m => leaf(m, FAV)) },
+      ...tree.filter(n => n.id !== '-').map(attach)]
   }, [groups.data, reachable, t])
   // every group open: the machines are what the tree is for
   const openIds = useMemo(() => {
-    const ids: string[] = []
+    const ids: string[] = [FAV] // open even before a machine is starred
     const walk = (ns: TreeNode[]) => { for (const n of ns) if (n.children?.length) { ids.push(n.id); walk(n.children) } }
     walk(nodes)
     return ids
