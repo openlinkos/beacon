@@ -15,6 +15,9 @@
 .mon-pill[data-tone='info'] { --pill: var(--info); }
 .mon-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .mon-chips .facet-chip { cursor: pointer; }
+.mon-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.mon-filters:empty { display: none; }
+.mon-filters .mon-tag-filter { flex: 1 1 140px; min-width: 0; }
 .mon-select, .mon-tag-filter { height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font-size: 13px; }
 .mon-card p { margin: 0; }
 .mon-monitor .stat-row { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
