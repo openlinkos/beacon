@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -116,6 +117,10 @@ var (
 	ErrNoMachine   = errors.New("no such machine")
 	ErrForbidden   = errors.New("you may not reach the machine")
 	ErrUnreachable = errors.New("the machine cannot be reached")
+	// ErrAuthRefused is a machine that answered, with its pinned host key, but refused Beacon's
+	// certificate for the account: the account does not exist there, or its sshd does not trust
+	// Beacon's certificate authority for it.
+	ErrAuthRefused = errors.New("the machine refused the account's certificate")
 	ErrExists      = errors.New("a machine with this name exists")
 	ErrBadInput    = errors.New("bad input")
 	ErrNoFile      = errors.New("no such file")
@@ -136,6 +141,10 @@ var (
 	ErrRecordingLimit      = errors.New("the session reached its recording limit and Beacon closed it")
 	ErrRecordingFailed     = errors.New("the session's recording could not be written, and Beacon closed it")
 )
+
+// AddMachineDocs is the guide's section on making a machine's accounts trust Beacon's certificates,
+// which ErrAuthRefused points to.
+const AddMachineDocs = "https://beacon.openlinkos.com/guide/machines#add-a-machine"
 
 // PauseKey is where the start of a pause is stored; zero when the channel runs.
 const PauseKey = "ssh_paused"
@@ -667,13 +676,34 @@ func (g *Gate) dial(ctx context.Context, m store.Machine, who Actor, conn string
 		_ = nc.SetDeadline(dl)
 	}
 	cfg := machineClientConfig(m, hk, ssh.PublicKeys(signer))
+	// Once the machine has shown its pinned host key, a handshake that fails without the connection
+	// failing is the machine refusing the account's certificate, not the network.
+	keyShown := false
+	verify := cfg.HostKeyCallback
+	cfg.HostKeyCallback = func(host string, addr net.Addr, key ssh.PublicKey) error {
+		err := verify(host, addr, key)
+		keyShown = err == nil
+		return err
+	}
 	c, chans, reqs, err := ssh.NewClientConn(nc, m.Address, cfg)
 	if err != nil {
 		_ = nc.Close()
+		if keyShown && !connectionFailed(err) {
+			return nil, fmt.Errorf("%w: %s did not accept it for %s; check that the account exists there and that its sshd trusts Beacon's certificate authority (%s): %v",
+				ErrAuthRefused, m.Name, m.User, AddMachineDocs, err) //nolint:errorlint // one wrapped error is enough
+		}
 		return nil, fmt.Errorf("%w: %s: %v", ErrUnreachable, m.Name, err) //nolint:errorlint // one wrapped error is enough
 	}
 	_ = nc.SetDeadline(time.Time{})
 	return ssh.NewClient(c, chans, reqs), nil
+}
+
+// connectionFailed reports whether a handshake failed because the connection did: it broke, closed or
+// timed out, rather than the machine answering no.
+func connectionFailed(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
 }
 
 // ---- the SSH listener for agents

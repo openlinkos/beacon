@@ -134,7 +134,7 @@ func addAlertTools(s *mcp.Server, b *bridge.Bridge) {
 
 	registerTool(s, &mcp.Tool{Name: "silence_alert", Title: "Silence an alert",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(false)},
-		Description: "Silence a firing alert group for a while (at most 24h) with a required comment; it also acknowledges the group. A silence made here, with an agent's credential or a standalone token, is recorded and shown, but people are still notified, as after such an acknowledgement. Only a person's silence stops notifications for every alert in the group until it ends."},
+		Description: "Silence a firing alert group for a while (at most 24h) with a required comment; it also acknowledges the group. A silence made here, with an agent's credential or a standalone token, is recorded and shown, but people are still notified, as after such an acknowledgement. Only a person's silence stops notifications for every alert in the group until it ends. On a silenced group, the new silence replaces the one made for it; an agent's or a token's is recorded beside a person's, which stays."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in silenceIn) (*mcp.CallToolResult, bridge.GroupView, error) {
 			who, err := need(ctx, "alerts:write")
 			if err != nil {

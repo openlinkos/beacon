@@ -8,13 +8,15 @@ import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, navigate } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
-import { DataTable, Drawer, EmptyState, Field, Menu, Mono, PageHeader, Tag, copyText, toast, useConfirm } from '../../ui'
+import { DataTable, Drawer, EmptyState, Field, Menu, Mono, PageHeader, SkeletonRows, Tag, copyText, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { regionWords } from './shared'
 import type { Location, MonitorList } from './shared'
 
 
 type Row = Location & { failing: number }
+// ProbeToken is what GET /tokens says of a probe's token.
+type ProbeToken = { name: string; created: string; created_by?: string; expires: string; expired: boolean }
 
 export function LocationsPage({ selected }: { selected?: string }) {
   const { t } = useI18n()
@@ -80,7 +82,7 @@ function LocationDrawer({ location: loc, version, editable, onClose, onSaved, on
   onSaved: (id: string) => void | Promise<void>
   onDeleted?: () => void | Promise<void>
 }) {
-  const { t } = useI18n()
+  const { t, format } = useI18n()
   const me = useMe()
   const machinesWrite = useCan('machines:write')
   const configWrite = useCan('config:write')
@@ -95,6 +97,13 @@ function LocationDrawer({ location: loc, version, editable, onClose, onSaved, on
   const [problem, setProblem] = useState('')
   const [secret, setSecret] = useState('')
   const [confirm, confirmDialog] = useConfirm()
+  // Whether the location's probe has a token (probe-<id>): the token list says so to an admin, who sees
+  // every token; to anyone else, the first Issue token's answer does.
+  const admin = useCan('accounts:write')
+  const tokens = useResource<{ tokens: ProbeToken[] }>(loc && canEnrol && admin ? '/tokens' : null)
+  const [refused, setRefused] = useState(false)
+  const token = tokens.data?.tokens.find(x => x.name === 'probe-' + loc?.id)
+  const hasToken = !!token || refused
   const changed = !loc || name !== loc.name || region !== loc.region || network !== (loc.network ?? '')
     || timeout !== (loc.probe?.timeout ?? '') || retries !== (loc.probe?.retries ? String(loc.probe.retries) : '')
 
@@ -126,12 +135,25 @@ function LocationDrawer({ location: loc, version, editable, onClose, onSaved, on
     try {
       const out = await api.post<{ secret: string }>('/enrolments', { kind: 'probe', subject: loc!.id, rotate })
       setSecret(out.secret)
+      void tokens.reload()
     } catch (err) {
-      toast(err instanceof ApiError && err.code === 'enroll.exists' ? t('The location has a token already; make a new one instead.') : errorText(err), 'danger')
+      if (err instanceof ApiError && err.code === 'enroll.exists') {
+        setRefused(true)
+        toast(t('The location has a token already; make a new one instead.'), 'danger')
+      } else {
+        toast(errorText(err), 'danger')
+      }
     } finally {
       setBusy(false)
     }
   }
+
+  const rotate = () => confirm({
+    title: t('Make a new token for {name}?', { name: loc!.name || loc!.id }),
+    consequence: t('The probe at this location stops pushing with its current token at once, until it is given the new one.'),
+    confirmLabel: t('Make a new token'),
+    run: () => enrol(true),
+  })
 
   const remove = () => confirm({
     title: t('Remove the location {name}?', { name: loc!.name || loc!.id }),
@@ -187,12 +209,29 @@ function LocationDrawer({ location: loc, version, editable, onClose, onSaved, on
                 <p className="muted-text">{t('Shown once. Give it to beacon-probe agent at this location with -token-file.')}</p>
               </>
             )
-            : (
-              <div className="button-row">
-                <button type="button" className="button btn-sm" disabled={busy} onClick={() => void enrol(false)}>{t('Issue token')}</button>
-                <button type="button" className="button btn-sm" disabled={busy} onClick={() => void enrol(true)}>{t('Make a new token')}</button>
-              </div>
-            )}
+            : tokens.loading ? <SkeletonRows rows={1} /> : hasToken
+              ? (
+                <>
+                  <p className="muted-text">
+                    {token
+                      ? (token.expired
+                        ? t('Its token expired {when}.', { when: format.date(token.expires) })
+                        : t('Its token was issued {when} by {who} and expires {expires}.', { when: format.date(token.created), who: token.created_by || '—', expires: format.date(token.expires) }))
+                      : t('The location has a token already.')}
+                  </p>
+                  <div className="button-row">
+                    <button type="button" className="button btn-sm" disabled={busy} onClick={rotate}>{t('Make a new token')}</button>
+                  </div>
+                </>
+              )
+              : (
+                <>
+                  <p className="muted-text">{t('The probe at this location needs a token to push its results.')}</p>
+                  <div className="button-row">
+                    <button type="button" className="button btn-sm primary" disabled={busy} onClick={() => void enrol(false)}>{t('Issue token')}</button>
+                  </div>
+                </>
+              )}
         </section>
       )}
       {confirmDialog}
