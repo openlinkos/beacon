@@ -57,13 +57,15 @@ func (st *state) dropSendFile(r *sendRow) {
 	st.after = append(st.after, func() { _ = os.Remove(path) })
 }
 
+const base64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
 // idOK reports whether id is a Send's: 22 base64url characters, which a file may be named by.
 func idOK(id string) bool {
 	if len(id) != 22 {
 		return false
 	}
 	return !strings.ContainsFunc(id, func(c rune) bool {
-		return !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_')
+		return !strings.ContainsRune(base64URL, c)
 	})
 }
 
