@@ -38,7 +38,7 @@ Three binaries, all in Go without cgo:
 
 | Binary | Where it runs | What it does |
 | --- | --- | --- |
-| `beacon` | The centre (the machine Beacon runs on), beside VictoriaMetrics and vmalert | The service (`serve`) and its command line: `check-config`, `config`, `setup`, `user`, `agent`, `token`, `enroll`, `machine`, `ssh`, `silence`, `drill`, `healthcheck` |
+| `beacon` | The centre (the machine Beacon runs on), beside VictoriaMetrics and vmalert | The service (`serve`) and its command line: `config`, `setup`, `user`, `agent`, `token`, `enroll`, `machine`, `access`, `ssh`, `silence`, `vault`, `audit`, `storage`, `drill`, `healthcheck`, `version` |
 | `beacon-probe` | Each probe location: an edge node, a small VPS where users are | `agent` pushes results to the gateway; `serve` answers scrapes like the Blackbox Exporter; `check` validates a module file; `run` probes once |
 | `beacon-oncall` | The machine where an agent runs | The reference harness: checks a hook's signature and starts the agent program you name, with the payload on its standard input |
 
@@ -67,11 +67,12 @@ In the reference deployment, Caddy serves 17001 as `https://status.example.com` 
 
 ## Where state lives
 
-- **One SQLite database**, `beacon.db` in the data directory (`data_dir`, `/var/lib/beacon`; `storage.path`). It is written in WAL mode, so beside it are its `-wal` and `-shm` files. A centre that ran an earlier version moves its bbolt file, `status.db`, into it on the first start, and keeps the old file as `status.db.pre-sql`. The database holds:
-  - as keys and values, in the buckets they always had: alert groups with their notes and agent calls, silences, people's accounts (passwords as argon2id hashes), their agents, tokens and OAuth sign-ins (as SHA-256 hashes), machines, the index of SSH sessions, change events, the configuration with its history, and the console's sign-ins;
+- **One SQLite database**, `beacon.db` in the data directory (`-data-dir`, `/var/lib/beacon`). It is written in WAL mode, so beside it are its `-wal` and `-shm` files. With `-storage postgres`, PostgreSQL holds the same instead ([Run on PostgreSQL](../self-hosting/postgres.md)). A centre that ran an earlier version moves its bbolt file, `status.db`, into it on the first start, and keeps the old file as `status.db.pre-sql`. The database holds:
+  - as keys and values, in the buckets they always had: alert groups with their notes and agent calls, silences, people's accounts (passwords as argon2id hashes), their agents, tokens and OAuth sign-ins (as SHA-256 hashes), machines, the index of SSH sessions, change events, the monitors and the catalogue with their history, the system settings with their secrets and the SSH channel's keys (encrypted), the vault, and the console's sign-ins;
   - the audit log: an event table with a hash chain and signed checkpoints.
-- **Recordings** of SSH sessions, as files beside it under `recordings/YYYY/MM/DD/`, kept for `ssh.keep` (180 days by default).
-- **The admin socket**, `ctl.sock` in the same directory, mode 0600. The command line reaches the running service through it, so `setup`, `user`, `agent`, `token`, `enroll`, `machine`, `ssh`, `silence`, `config` and `drill` need no network and no token. Only the service's own user and root may connect. Machines' tokens are made there, and so is the setup link that makes the first account.
+- **`master.key`** beside it, made on the first start (mode 0600): the key the settings' secrets, the SSH channel's keys and the vault are encrypted under. Back it up with the database.
+- **Recordings** of SSH sessions, as files beside it under `recordings/YYYY/MM/DD/` (or in an S3-compatible bucket, with `ssh.recordings: s3`), kept for `ssh.keep` (180 days by default).
+- **The admin socket**, `ctl.sock` in the same directory, mode 0600. The command line reaches the running service through it, so `setup`, `user`, `agent`, `token`, `enroll`, `machine`, `access`, `ssh`, `silence`, `vault`, `config` and `drill` need no network and no token. Only the service's own user and root may connect. Machines' tokens are made there, and so is the setup link that makes the first account.
 - **Metrics and rules are not Beacon's**: VictoriaMetrics stores and queries the probes' results (400 days in the reference deployment), and vmalert evaluates the rules other than the monitors'. Beacon keeps each monitor's state, latest checks, events and uptime counters itself.
 
 ## An alert's path
@@ -94,7 +95,7 @@ From a service breaking to people and agents hearing of it, with the reference r
    - A critical one nobody acknowledges is buzzed in the Feishu app after 10 minutes, and sent to Pushover's emergency priority after 15. An acknowledgement holds escalation for `ack_ttl` (4 hours).
    - `info` alerts go to the chat's custom bot, which costs no API calls. Above 70% of the app's monthly budget, only critical alerts use the app.
    - While the Watchdog keeps arriving and alerts can be delivered, the bridge pings healthchecks.io every minute. When the centre or any part of the pipeline stops, the pings stop, and healthchecks.io raises the alarm from outside.
-5. **The bridge wakes agents.** The hooks in the configuration (a signed webhook, or a GitHub workflow dispatch) are called once when a group is first notified. They are called again when it resolves, if the hook asks for that (`resolved`, 1 minute later by default). The calls run beside delivery, which never waits for them. They are tried again after 5 seconds, 20 seconds, 1 minute and 3 minutes.
+5. **The bridge wakes agents.** The hooks in the settings (a signed webhook, or a GitHub workflow dispatch) are called once when a group is first notified. They are called again when it resolves, if the hook asks for that (`resolved`, 1 minute later by default). The calls run beside delivery, which never waits for them. They are tried again after 5 seconds, 20 seconds, 1 minute and 3 minutes.
 
 ## An agent's path
 
@@ -126,7 +127,7 @@ The certificate:
 - has a key ID that names the connection, the agent and the way in (`beacon 20261101-091724-aa8bba for alice / claude-code via ssh`);
 - is limited to `ssh.source_addresses` when that is set.
 
-The machine trusts only Beacon's certificate authority. The agent's `ssh`, `scp`, `sftp`, `rsync` and `ssh -L` go through unchanged. The MCP tools (`run_command`, `read_file`, `write_file`, `edit_file`) take the same path.
+The machine trusts only Beacon's certificate authority. The agent's `ssh`, `scp`, `sftp`, `rsync` and `ssh -L` go through unchanged. The MCP tools (`run_command`, `read_file`, `write_file`, `edit_file`, `search_files`) take the same path.
 
 Every session is recorded as asciicast v3 for replay, and nothing passes unrecorded. An interactive shell is broken down into its commands and their exit statuses, through shell-integration marks, as a guide; the recording keeps what passed. The alert chat hears what ran.
 
@@ -136,15 +137,16 @@ A machine Beacon cannot reach connects out with plain `ssh -R` and a key registe
 
 ## Configuration
 
-- **The configuration file** (`/etc/beacon/config.yaml`) names everything else: ports, VictoriaMetrics, the chat, hooks, the SSH channel. It names secrets only as `*_file` paths, and is read when the service starts.
+- **Startup flags** name only what the process needs before it opens its database: the data directory, the three listeners and the storage driver (`beacon serve -h`).
+- **System settings** name everything else: the public address, VictoriaMetrics, the chat and phones, hooks, routing and escalation, the SSH channel. They live in the database, their secrets encrypted under `master.key` and never shown again. They are changed in the console's **Settings**, or with `GET` and `PATCH /api/v1/settings/{section}` (and `PUT /api/v1/settings`), checked before they are saved, and applied at once, without a restart ([System settings](../reference/config.md)).
 - **What Beacon monitors** lives in the database: the monitors and the catalogue (probe locations, expiring resources, status pages). Monitors compile to the targets and modules the probes read. It is changed in the console, through the API, MCP and the command line. Every change is checked as the files always were, and takes effect at once. Each change is a version, with who made it and the values before and after, and can be reverted. The latest 10,000 changes are kept.
-- **Files are for import and export.** The first start imports them into a database that holds no configuration yet. `SIGHUP` imports them again, but only when nothing was changed through Beacon since the last import. `beacon config import DIR` imports a directory at any time, and `config export DIR` writes the configuration back as files.
+- **Files are for import and export.** `beacon config import DIR` imports a directory as one change (the reference deployment's `install.sh` does so once, at installation), and `config export DIR` writes the monitors and the catalogue back as files.
 
 ## Packages
 
 | Package | What it is |
 | --- | --- |
-| `cmd/beacon` | The service and its command line; wires everything, and imports the configuration files at the first start and on `SIGHUP` |
+| `cmd/beacon` | The service and its command line; wires everything, and applies changed settings from the database without a restart |
 | `cmd/beacon-probe` | The probe agent: `agent` (push mode), `serve` (pull mode, like the Blackbox Exporter), `check`, `run` |
 | `cmd/beacon-oncall`, `internal/oncall` | The reference harness on the agent's machine: checks a hook's signature and starts the program named on its command line with the payload on standard input; `contrib/oncall` has the wrappers for Claude Code and Codex, the prompt and a systemd unit |
 | `internal/server` | The routes on port 17001: health and readiness, `/metrics` for direct connections, Feishu's HTTP callbacks, the drill target, the REST API, MCP and the pages |
@@ -156,8 +158,8 @@ A machine Beacon cannot reach connects out with plain `ssh -R` and a key registe
 | `internal/api`, `internal/mcpserver` | REST (`openapi.yaml`) and MCP, both calling the same bridge and SSH channel methods, for whoever a credential resolves to: a person, a person's agent, or a token of its own |
 | `internal/oauth` | Beacon as the authorization server for its own `/mcp`: the metadata, client registration and client ID metadata documents, the token and revocation endpoints; the consent page is the console's |
 | `internal/status` | The public status pages: components, their state now and 90 days of history from the probes' agreement, incidents from alert groups, maintenance windows |
-| `internal/web`, `internal/web/link` | The console (with sign-in, setup, invitations and resets, people, agents and the OAuth consent page) and the public status pages, on the workbench shell of `@openlinkos/ui` (vendored under `static/ol`, refreshed by `scripts/update-ui.sh`; asciinema-player under `static/`), and the signed links a card opens them with |
-| `internal/sshgate` | The SSH channel: agents' sign-in by their keys, what is open closed when access ends, certificates for machines, relaying sessions and forwarded ports, recordings (asciicast v3) and transcripts, the tools (run, read, write, edit), connectors for machines behind NAT, pausing, echoes to the chat |
+| `internal/web`, `internal/web/link` | The React console at `/workspace` (built by `scripts/build-workspace.sh` into `static/workspace`; it calls only the REST API), the browser terminal, the OAuth consent page, the public status pages on `@openlinkos/ui` (vendored under `static/ol`, refreshed by `scripts/update-ui.sh`; asciinema-player under `static/`), and the pages a signed link opens |
+| `internal/sshgate` | The SSH channel: people's and agents' sign-in by their keys, browser terminal sessions, what is open closed when access ends, certificates for machines, relaying sessions and forwarded ports, recordings (asciicast v3) and transcripts, the tools (run, search, read, write, edit), connectors for machines behind NAT, pausing, echoes to the chat |
 | `internal/kv`, `internal/events` | Under the store: buckets of keys and values on SQLite (and a bbolt file read once, to migrate it); event tables with a hash chain, signed checkpoints and pruning that keeps the chain verifiable |
 | `internal/store` | The state on top of them: groups (with notes and agent calls), silences, accounts and one-time links, agents and their presets, tokens (hashed, with scopes, subjects, expiry, SSH keys and machines), OAuth clients and grants, machines, the index of SSH sessions, change events, console sign-ins, the audit log, the drill |
 | `internal/ctl` | The admin socket in the data directory, behind the command line's `setup`, `user`, `agent`, `token`, `enroll`, `machine`, `ssh`, `silence`, `config` and `drill` |
@@ -165,13 +167,13 @@ A machine Beacon cannot reach connects out with plain `ssh -R` and a key registe
 | `internal/configdb` | The monitors and the catalogue in the database: changes with versions, history and revert, import and export, the targets and modules the gateway serves |
 | `internal/probe`, `internal/hostmetrics`, `internal/agent` | The probers (Blackbox-compatible, plus container registries, Git over HTTP and RDAP) with failure reasons; host metrics from `/proc`; the agent's cycle and disk queue |
 | `internal/inventory` | CDN nodes against their clusters' DNS rotations |
-| `internal/config`, `internal/i18n`, `internal/metrics`, `internal/vm`, `internal/clientip`, `internal/version` | Configuration and secrets; translations; the `/metrics` writer; VictoriaMetrics queries; client addresses; build information |
+| `internal/config`, `internal/secrets`, `internal/i18n`, `internal/metrics`, `internal/vm`, `internal/clientip`, `internal/version` | Settings in the database and their encrypted secrets (`master.key`); translations; the `/metrics` writer; VictoriaMetrics queries; client addresses; build information |
 | `internal/alertmanager` | Only Alertmanager's data formats, which the rule engine sends and the router speaks |
 | `internal/testutil` | A bridge with fake collaborators, for the tests of the packages above it |
 
 ## Rules every part keeps
 
-- **Secrets come only from files** the configuration names, and are never logged or put in errors.
+- **Secrets live encrypted in the database** under `master.key`, are write-only once saved, and are never logged or put in errors.
 - **Tokens are stored as SHA-256 hashes**, with scopes and an expiry. So are OAuth tokens, one-time link codes and console session ids. Passwords are stored as argon2id hashes.
 - **Failed attempts are limited.** 20 failed attempts from one client address (an IPv6 /64) within 10 minutes block that address for the rest of those 10 minutes. Only secrets Beacon did not issue count, and a credential that already worked from the address is still checked during the lockout. The API, MCP and the console's sign-in share one count. The gateway and the SSH channel keep their own, with the same limit. 10 wrong passwords block a username for the addresses that got it wrong. Other addresses, the person's own among them, can still sign in.
 - **A probe's or host's token writes only as its own subject.**

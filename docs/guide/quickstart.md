@@ -31,16 +31,17 @@ sh up.sh
 
 On Windows, run it from Git Bash. It is safe to run again. `up.sh`:
 
-- makes the throwaway secrets: the rules token, the SSH channel's host and certificate-authority keys, and the demo machine's host key;
+- makes the demo machine's throwaway host key;
 - starts five containers: Beacon, VictoriaMetrics, vmalert, the probe location `edge-1` and the demo machine;
-- enrols the probe and pins the demo machine's host key;
+- exports what the other containers need from Beacon's database, where Beacon generated it on its first start: the rule engine's token and the SSH certificate authority's public key;
+- imports the starter probe location and monitors, enrols the probe and pins the demo machine's host key;
 - prints the link that makes the first account.
 
 After a minute or two of pulling and starting, you will see:
 
 ```text
 Beacon's try environment is up (…s):
-  http://localhost:17001          the API (/api/v1), MCP (/mcp) and the console (/workspace)
+  http://localhost:17001          the console (/workspace/), REST API (/api/v1) and MCP (/mcp)
   http://localhost:18080          the demo service this environment watches
 
 Make the first account (an owner): open this one-time link within 30 minutes:
@@ -124,7 +125,7 @@ A recording of a repair like this one is at `/media/agent-repairs-demo-web.cast`
 docker compose down -v
 ```
 
-This removes the containers, the volumes (Beacon's database, the metrics, the recordings) and the network. The throwaway keys stay in `deploy/try/secrets/`. Delete the directory if you like.
+This removes the containers, the volumes (Beacon's database, the metrics, the recordings) and the network. The demo machine's throwaway host key and the exported tokens stay in `deploy/try/secrets/`. Delete the directory if you like.
 
 ## Check yourself {#check}
 

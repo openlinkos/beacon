@@ -103,7 +103,7 @@ Three flows cross it:
 | status page | The public page Beacon serves itself: components, their state and history, incidents, maintenance windows. |
 | catalogue | Where the rest of what Beacon watches is kept: probe locations, expiring resources, status pages. It lives in the database beside the monitors, and every change to it is a version. |
 | push monitor | A monitor for a job that must report in often enough, such as a backup or a scheduled task. When it is late, an alert fires. |
-| silence | Matching alerts muted for a while, from a card or the command line, with a reason and an end. |
+| silence | Matching alerts muted for a while, from a card, the console or the command line, with a reason and an end. |
 | maintenance | Planned work on some monitors, once or recurring, announced ahead on the status page. Its monitors stay quiet, and the components it covers show as in maintenance, while it lasts. |
 | alert | What Beacon or the rules raise when they see trouble, grouped and routed by Beacon: to the chat as a card, to phones when nobody answers, and to agents as a hook. |
 | drill | A rehearsed outage. `beacon drill fail` makes Beacon's own drill service fail on purpose, and you watch the loop run, with you or an agent in it. |
@@ -124,7 +124,7 @@ An agent acts for one person, its owner. It never does more than that person's r
 1. **It signs in once.** Woken by a hook, or asked by its person, it signs in with MCP's OAuth through the browser, or with a token. That one identity opens every door: the same calls over REST and MCP, the same machines over SSH.
 2. **It gathers the facts.** `get_alert` gathers the whole story in one answer. `probe_now` asks every location to check again at once.
 3. **It writes.** `add_note`, `ack_alert` and `silence_alert` write. Every write is audited and echoed to the chat.
-4. **It works on machines.** Machine work goes through the SSH channel, with the agent's own `ssh` and `scp`, or with Beacon's tools (`run_command`, `read_file`, `write_file`, `edit_file`). Each connection gets a five-minute certificate, and each session a recording.
+4. **It works on machines.** Machine work goes through the SSH channel, with the agent's own `ssh` and `scp`, or with Beacon's tools (`run_command`, `search_files`, `read_file`, `write_file`, `edit_file`). Each connection gets a five-minute certificate, and each session a recording.
 
 When an agent's access ends, what it has open closes at once. A revoked credential ends it, and so does a demoted owner. `beacon ssh pause` closes everything, for everyone.
 

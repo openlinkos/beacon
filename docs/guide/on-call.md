@@ -26,19 +26,21 @@ A woken agent works the same way. The hook only takes the place of the person wh
 
 ## Wake an agent {#wake-an-agent}
 
-1. **Add the hook to the settings.** Hooks live in the `alerting` section of Beacon's settings, with their signing secrets encrypted beside them ([System settings](../reference/config.md#agent-hooks)). Keep your deployment's `public_url` so the hook can find the evidence. With the REST API, as an owner:
+1. **Add the hook to the settings.** Hooks are the `agents` list of Beacon's settings, with their signing secrets encrypted beside them ([System settings](../reference/config.md#agent-hooks)). The console has no form for them. Keep your deployment's `public_url` (**Public address** in **Settings › General**) so the hook can find the evidence. A hook is saved together with its secret, so read the whole settings, add the hook, and put them back with `PUT /api/v1/settings`, as an owner:
 
    ```bash
-   curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
-     -H "Authorization: Bearer $BEACON_TOKEN" -H 'Content-Type: application/json' -d '{
-       "if_version": 12,
-       "settings": {"agents": [{"name": "claude-oncall", "kind": "webhook",
-         "url": "https://agents.example.com/hooks/beacon", "service": "^drill$", "resolved": true}]},
-       "secrets": {"agent_secrets": {"claude-oncall": {"secret": "at-least-24-random-characters"}}}
-     }'
+   curl -fsS -H "Authorization: Bearer $BEACON_TOKEN" https://status.example.com/api/v1/settings |
+   jq --arg secret "$HOOK_SECRET" '{
+     if_version: .version,
+     settings: (.settings | .agents = ((.agents // []) + [{name: "claude-oncall", kind: "webhook",
+       url: "https://agents.example.com/hooks/beacon", service: "^drill$", resolved: true}])),
+     secrets: {agent_secrets: {"claude-oncall": {secret: $secret}}}
+   }' |
+   curl -fsS -X PUT -H "Authorization: Bearer $BEACON_TOKEN" -H 'Content-Type: application/json' \
+     --data-binary @- https://status.example.com/api/v1/settings
    ```
 
-   `if_version` is the version `GET /api/v1/settings/alerting` answers. `severities` says which alert groups wake it (`[critical]` by default). An optional `service` regular expression narrows them further. A hook of `kind: github` dispatches a workflow instead. [GitHub Actions](../integrations/github-actions.md) has that block and what each field means.
+   `HOOK_SECRET` is at least 24 random characters, the same secret the receiver checks. `if_version` makes the save fail with `409 settings.conflict` when someone changed the settings meanwhile: read them again and repeat. Later changes to the hook's other fields can go through `PATCH /api/v1/settings/alerting`, which keeps its secret. `severities` says which alert groups wake it (`[critical]` by default). An optional `service` regular expression narrows them further. A hook of `kind: github` dispatches a workflow instead. [GitHub Actions](../integrations/github-actions.md) has that block and what each field means.
 
 2. **Nothing to restart.** Beacon checks the change and applies it at once. It refuses, changing nothing (`422 settings.invalid`):
 
@@ -48,7 +50,7 @@ A woken agent works the same way. The hook only takes the place of the person wh
 
 3. **Stand up the other end.** A webhook needs something that runs the agent. `beacon-oncall` is the reference harness. It checks the signature and starts the program you name, with the payload on its standard input ([Headless agents and CI](../integrations/headless.md)). The headers and the payload are in [Agents woken by a webhook](../integrations/webhooks.md).
 
-4. **Check the routes, then run the drill.** Use the [private receiver setup](#a-private-receiver-on-the-centre) when the harness runs on the Linux centre, then [check your routes](#check-the-routes-before-the-drill). Start a drill (`beacon drill` on the centre) and open its alert in the console. Look for the hook acceptance in the timeline:
+4. **Check the routes, then run the drill.** Use the [private receiver setup](#a-private-receiver-on-the-centre) when the harness runs on the Linux centre, then [check your routes](#check-the-routes-before-the-drill). Start a drill (`beacon drill fail 15m` on the centre) and open its alert in the console. Look for the hook acceptance in the timeline:
 
    ```
    Alert delivered to hook claude-oncall at 10:02
@@ -73,7 +75,7 @@ test -n "$beacon_bridge" && {
 } && printf 'http://%s:17007/beacon\n' "$beacon_gateway"
 ```
 
-Use the printed URL in the hook's `url` field. Set `service: '^drill$'` for the first test, and run `sudo ./install.sh` to apply the centre configuration. Keep the firewall rule in place while the harness listens there.
+Use the printed URL in the hook's `url` field, and set `service: '^drill$'` for the first test. The hook takes effect as soon as the settings are saved. Keep the firewall rule in place while the harness listens there.
 
 After [installing the harness, wrapper and agent account](../integrations/headless.md#as-a-service), leave the systemd unit stopped for the first foreground run. In a separate terminal, set `beacon_gateway` to the address you found above and run the following. This example uses the Claude Code wrapper and the same signing secret on both sides.
 
@@ -111,11 +113,11 @@ Delivery of the alert itself never waits for the hook.
 
 ## Take over an alert
 
-Read the alert page's response panel for the hook and notification results. A hook can accept an alert even if the Agent cannot start or has left no work to review. The configured human escalation continues while nobody has acknowledged the alert as a person. Only a person stops it: someone signed in to the console with their account, an on-call person on a card or the phone, or the command line on the host. An acknowledgement, silence or maintenance window made with an Agent's credential leaves that escalation in effect, and so does one made with a standalone token, whether through REST, MCP or the console. A silence by a person still pauses it. An Agent's or a token's silence is recorded and shown on the card and the alert page as an Agent's, but it mutes no alert and does not cancel a Pushover emergency. A person can silence the alert or end that silence.
+The alert page's **Timeline** shows the hook and notification results. A hook can accept an alert even if the Agent cannot start or has left no work to review. The configured human escalation continues while nobody has acknowledged the alert as a person. Only a person stops it: someone signed in to the console with their account, an on-call person on a card or the phone, or the command line on the host. An acknowledgement, silence or maintenance window made with an Agent's credential leaves that escalation in effect, and so does one made with a standalone token, whether through REST, MCP or the console. A silence by a person still pauses it. An Agent's or a token's silence is recorded and shown on the card and the alert page as an Agent's, but it mutes no alert and does not cancel a Pushover emergency. A person can silence the alert or end that silence.
 
-An earlier Pushover emergency can repeat while cancellation is pending. The response panel shows when Pushover confirms cancellation or when the retry window expires. Beacon requests cancellation for the original [emergency receipt](https://pushover.net/api/receipts). A separate emergency on a later incident has its own receipt. An older receipt with an unverified provider route appears as unconfirmed.
+An earlier Pushover emergency can repeat while cancellation is pending. The alert's `pushover_cancellation` in `get_alert` (`GET /api/v1/alerts/{id}`) says whether the cancellation is `pending`, `confirmed` by Pushover, past its retry window (`expired`) or `unconfirmed`. Beacon requests cancellation for the original [emergency receipt](https://pushover.net/api/receipts). A separate emergency on a later incident has its own receipt. An older receipt with an unverified provider route appears as unconfirmed.
 
-As the person on call, open the alert page and select **Acknowledge**. Use **Take over** if a previous shift or an Agent has already acknowledged it. Add a brief note about the next action. The timeline keeps up to 20 previous acknowledgements and their notes, and the audit log records each acknowledgement. Check the probes and the alert state to verify recovery.
+As the person on call, open the alert page and select **Acknowledge**, then add a brief note about the next action with **Add note**. The console offers **Acknowledge** while nobody has acknowledged the alert; on a Feishu card, **Acknowledge** and **Acknowledge with note** stay until a person has. A person who takes over from a previous shift says so in a note. The timeline keeps up to 20 previous acknowledgements and their notes, and the audit log records each acknowledgement. Check the probes and the alert state to verify recovery.
 
 Use a drill to [verify real phone delivery and a two-person handover](drills.md#verify-phone-delivery-and-handover) before putting the routes on call.
 
@@ -162,7 +164,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: applicatio
   -d '{"alert_id": "0cdfbada62dd", "wait": 45}' https://status.example.com/api/v1/probe-now
 ```
 
-You will see one result per target and location, failing first, and a `summary` such as `7 OK, 2 failing (dns)`. `missing` names locations with at least one expected result missing. Use **Probe again now** on the alert page for the same check. Checks made with an alert ID appear in its timeline and audit log. Beacon uses the alert members’ instance, module, service and failure-domain labels when available. If any member with a known scope has no eligible configured targets, Beacon reports that the check cannot run for the full incident. The probes push the same samples as in their cycle, so the alert resolves when the rule engine finds its recovery conditions met.
+You will see one result per target and location, failing first, and a `summary` such as `7 OK, 2 failing (dns)`. `missing` names locations with at least one expected result missing. Use **Check again** on the alert page for the same check. Checks made with an alert ID appear in its timeline and audit log. Beacon uses the alert members’ instance, module, service and failure-domain labels when available. If any member with a known scope has no eligible configured targets, Beacon reports that the check cannot run for the full incident. The probes push the same samples as in their cycle, so the alert resolves when the rule engine finds its recovery conditions met.
 
 The limits:
 

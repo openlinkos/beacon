@@ -19,7 +19,7 @@ From nothing, follow [On a server](../self-hosting/install.md), steps 1 to 4. Or
 
 ## The drill service {#the-drill-service}
 
-Beacon has a service of its own to rehearse on. `/drill/healthz` answers 200 until you say otherwise. Every location probes it as the critical monitor `drill`, which the reference deployment ships (`targets/all-drill.yaml`, imported as a monitor). Keep `drill` out of the components on any page users can see.
+Beacon has a service of its own to rehearse on. `/drill/healthz` answers 200 until you say otherwise. Every location probes it as the critical monitor `drill`, which the reference deployment ships in `deploy/monitors/monitors.yaml` and imports at installation. Keep `drill` out of the components on any page users can see.
 
 ## Break it {#break-it}
 
@@ -36,7 +36,7 @@ Starting a drill and ending it are both change events. So the alert's evidence s
 
 ### Recognise a verified exercise {#recognise-a-verified-exercise}
 
-To record an exercise in incident history, set `gateway.exercise_target` to the HTTPS URL of Beacon's own `/drill/healthz` used by the `drill` monitor. Use a Beacon release with exercise receipts on each location that checks it, and the reference `ServiceDown` rule with its `beacon_rule_active_at` annotation. Beacon verifies the deliberately failed responses at the rule's first failing quorum, using observations submitted by the enrolled locations and the raw samples in the rule window. The incident history shows **Verified exercise** and the exercise run when that evidence agrees.
+To record an exercise in incident history, set `gateway.exercise_target` to the HTTPS URL of Beacon's own `/drill/healthz` used by the `drill` monitor. The console's settings form does not show it: an owner sets it with `PATCH /api/v1/settings/storage`, the `if_version` that `GET /api/v1/settings/storage` answers, and `{"settings": {"gateway": {"exercise_target": "https://status.example.com/drill/healthz"}}}`. Use a Beacon release with exercise receipts on each location that checks it, and the reference `ServiceDown` rule with its `beacon_rule_active_at` annotation. Beacon verifies the deliberately failed responses at the rule's first failing quorum, using observations submitted by the enrolled locations and the raw samples in the rule window. When that evidence agrees, the episode's outcome carries `origin: exercise` and the exercise run (`exercise_run`), in `GET /api/v1/alerts/{id}` and in the history of `GET /api/v1/alerts?state=resolved`. `beacon drill status` lists the locations whose deliberate responses were verified.
 
 Ordinary endpoint failures, older probe versions, mismatched samples and missing evidence can leave the origin unknown. The origin describes the recorded first quorum. Use the episode timeline to review later failures and what restored the service.
 
@@ -70,28 +70,32 @@ The probes succeed on their next round, usually within a minute. After the rule 
 
 ## Verify chat delivery {#verify-chat-delivery}
 
-Use a test Slack channel, Feishu group or [notification receiver](../integrations/notification-webhook.md), as in [The first drill](../self-hosting/install.md#5-the-first-drill). Start with two locations reporting and the drill endpoint answering HTTP 200. In **Overview → Critical notifications**, confirm that your chat route is selected.
+Use a test Slack channel, Feishu group or [notification receiver](../integrations/notification-webhook.md), as in [The first drill](../self-hosting/install.md#5-the-first-drill). Start with two locations reporting and the drill endpoint answering HTTP 200. Check the route first: **Settings › Alerting** shows where critical alerts go (**Critical alerts go to**), `GET /api/v1/settings/alerting` answers the `escalation` in force, and **Send a test** on the **Notification channels** page tries a Slack or webhook channel.
 
 1. Run `docker exec beacon beacon drill fail 15m`. Check that a `ServiceDown` notification for `drill` arrives in the intended test channel. For a signed webhook, verify the receiver accepts the event and, if it relays to chat, check that the message appears there.
-2. Open the incident link and sign in. Compare its alert ID and start time with the incident in **Alerts**. The timeline records the provider's response. **Previous configuration** or **Destination unverified** on Overview describes older attempts and calls for a new delivery check.
+2. Open the incident link and sign in. Compare its alert ID and start time with the incident in **Alerts**. The timeline records the provider's response. While a route is failing, the Overview says **Alerts may not reach people**, with the reason.
 3. Run `docker exec beacon beacon drill off`. Check that the incident resolves and that the same test channel receives the recovery message or an update to the Feishu card.
 
 For timed pushes and a two-person handover, follow [Verify phone delivery and handover](#verify-phone-delivery-and-handover).
 
 ## Verify phone delivery and handover {#verify-phone-delivery-and-handover}
 
-An owner prepares a separate Beacon test instance with two reporting locations and a `public_url` reachable from the test phone. Use only test destinations and credentials, [invite](people.md#invite-people) two people with the `oncall` role, and scope the test hook with `service: '^drill$'`. For a phone-only drill, set `escalation.critical.channel: none` in `config.yaml` and configure the phone route and its delay. This example uses a test [Bark endpoint](../reference/config.md#pushover-bark-and-healthchecksio) in `bark.url_file`.
+An owner prepares a separate Beacon test instance with two reporting locations and a `public_url` reachable from the test phone. Use only test destinations and credentials, [invite](people.md#invite-people) two people with the `oncall` role, and scope the test hook with `service: '^drill$'`. For a phone-only drill, set **Critical alerts go to** to **Nobody (channels only)** in **Settings › Alerting** (`escalation.critical.channel: none`), and configure the phone route and its delay in the same section. This example uses a test [Bark endpoint](../reference/config.md#pushover-bark-and-healthchecksio) as **Bark device URL**, with **Notify phones with Bark after** set to `20s`. With the REST API, as an owner:
 
-```yaml
-escalation:
-  critical: {channel: none, bark: 20s}
+```bash
+curl -X PATCH https://status.example.com/api/v1/settings/alerting \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
+    "if_version": 12,
+    "settings": {"escalation": {"critical": {"channel": "none", "bark": "20s"}}},
+    "secrets": {"bark_url": "https://bark.example.com/test-device-key"}
+  }'
 ```
 
-If the file already has an `escalation` block, update its `critical` entry. Run `sudo ./install.sh` from `/opt/beacon` to apply the settings. In **Overview → Critical notifications**, confirm the expected initial route and phone delay.
+`if_version` is the version `GET /api/v1/settings/alerting` answers. The change applies at once, with nothing to restart. Confirm the initial route and the phone delay in **Settings › Alerting**, or in the `escalation` that `GET /api/v1/settings/alerting` answers.
 
 1. **Find the initial incident.** Start with a healthy drill and a test hook that accepts the request (for example, HTTP 202) without acting. Allow enough time for the rules and the longest phone delay. For a 15-minute delay, run `docker exec beacon beacon drill fail 30m`. Within about five minutes, look for the critical `ServiceDown` for `drill` in **Alerts**, or open the notification if a test chat is also configured. Record the alert ID and start time, and check the timeline for hook acceptance. To rehearse a failure after the hook accepts the request, use a harness [with execution reporting](../integrations/headless.md#report-programme-execution) and a test programme that exits with a nonzero code. Check for both hook acceptance and the failed execution result.
 2. **Wait for the scheduled push.** Leave the incident firing and unacknowledged until the expected pushes arrive. Record the provider acceptance in the timeline and, when testing with a phone, the time the notification appeared on the device. Sign in from the Pushover or Bark link and compare the alert ID and start time. A test receiver returning `2xx` verifies Beacon's submission and the incident link. A phone delivery passes when the intended device displays the notification while the incident is still firing.
-3. **Hand over and verify recovery.** The first person uses **Acknowledge with note** and writes what they saw and what still needs checking. The second person signs in separately, opens the same alert, checks the first person's note and the location failures, then uses **Take over with note**. Both names and notes should appear in the timeline. Run `docker exec beacon beacon drill off`, use **Probe again now**, and check that the probes and incident show recovery. If you configured a chat route, check recovery there as well.
+3. **Hand over and verify recovery.** The first person acknowledges (**Acknowledge** on the alert page, or **Acknowledge with note** on a Feishu card) and adds a note with what they saw and what still needs checking. The second person signs in separately, opens the same alert, checks the first person's note and the location failures, then records the handover with **Add note**. Both names and notes should appear in the timeline. Run `docker exec beacon beacon drill off`, use **Check again**, and check that the probes and incident show recovery. If you configured a chat route, check recovery there as well.
 
 ### Verify Feishu fallback {#verify-feishu-fallback}
 
