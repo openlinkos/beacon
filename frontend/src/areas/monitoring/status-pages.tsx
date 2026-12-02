@@ -36,6 +36,9 @@ type Page = {
   logo?: string
   footer?: Text
   show_cert_expiry?: boolean
+  refresh_seconds?: number
+  noindex?: boolean
+  css?: string
   pinned?: { title: Text; body?: Text; style?: string }
 }
 
@@ -329,6 +332,24 @@ function Editor({ page, version, onSaved }: { page: Page; version: number; onSav
             <span>{t('Show how many days each component\'s certificate has left')}</span>
           </label>
         </footer>
+
+        <section className="sp-foot sp-look" aria-label={t('In the browser')}>
+          <Inline label={t('Refresh every (seconds)')}>
+            <input type="number" min={30} max={86400} value={p.refresh_seconds ?? ''} placeholder="300"
+              onChange={e => set('refresh_seconds', e.target.value.trim() === '' ? undefined : Number(e.target.value))} />
+          </Inline>
+          <small className="muted-text">{t('An open page reads its state again this often, without reloading. Every 5 minutes when left empty.')}</small>
+          <label className="choice">
+            <input type="checkbox" checked={p.noindex ?? false} onChange={e => set('noindex', e.target.checked || undefined)} />
+            <span>{t('Hide from search engines')}</span>
+          </label>
+          <label className="sp-css">
+            <span className="sp-inline-label">{t('Custom CSS')}</span>
+            <textarea className="mono" rows={6} spellCheck={false} value={p.css ?? ''} placeholder=":root { --ol-accent: #0b7285; }"
+              onChange={e => set('css', e.target.value || undefined)} />
+          </label>
+          <small className="muted-text">{t('Restyles this page and its incidents only. It may not load anything: no url(), @import, @font-face, image-set() or backslashes, at most 16 KiB.')}</small>
+        </section>
       </fieldset>
       {picking !== null && (
         <PickMonitors monitors={monitors.data} taken={p.components.map(c => c.name)} onClose={() => setPicking(null)}
@@ -351,17 +372,50 @@ const badgeKinds: [string, string][] = [
   ['response', msg('Response time')], ['cert', msg('Certificate')],
 ]
 
-// Badges shows a published component's badges for a README or a wiki, each with its Markdown to copy.
+// badgeStyles are shields.io's styles, as the badges take them (internal/web/badgestyle.go).
+const badgeStyles: [string, string][] = [
+  ['flat', msg('Flat')], ['flat-square', msg('Flat, square corners')], ['plastic', msg('Plastic')], ['for-the-badge', msg('For the badge')],
+]
+
+// badgeColours are a few of shields.io's colour names, for the value's colour.
+const badgeColours = ['brightgreen', 'green', 'yellow', 'orange', 'red', 'blue', 'lightgrey']
+
+// Badges shows a published component's badges for a README or a wiki, each with its Markdown to copy,
+// in the style, label and colour chosen.
 function Badges({ page, monitor, title, onClose }: { page: string; monitor: string; title: string; onClose: () => void }) {
   const { t } = useI18n()
+  const [style, setStyle] = useState('flat')
+  const [label, setLabel] = useState('')
+  const [colour, setColour] = useState('')
   const base = location.origin + '/status/' + encodeURIComponent(page) + '/monitors/' + encodeURIComponent(monitor) + '/badge.svg'
   return (
     <Modal open wide title={t('Badges for {name}', { name: title })} onClose={onClose}
       footer={<button type="button" className="button primary" onClick={onClose}>{t('Done')}</button>}>
       <p className="muted-text">{t('For a README or a wiki. A badge says no more than the published page does.')}</p>
+      <div className="form-row sp-badge-look">
+        <Field label={t('Style')} htmlFor="sp-badge-style">
+          <select id="sp-badge-style" value={style} onChange={e => setStyle(e.target.value)}>
+            {badgeStyles.map(([v, words]) => <option key={v} value={v}>{t(words)}</option>)}
+          </select>
+        </Field>
+        <Field label={t('Label')} htmlFor="sp-badge-label">
+          <input id="sp-badge-label" value={label} maxLength={40} placeholder={title} onChange={e => setLabel(e.target.value)} />
+        </Field>
+        <Field label={t('Colour')} htmlFor="sp-badge-colour">
+          <select id="sp-badge-colour" value={colour} onChange={e => setColour(e.target.value)}>
+            <option value="">{t('By state')}</option>
+            {badgeColours.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </Field>
+      </div>
       <ul className="sp-badges">
         {badgeKinds.map(([kind, words]) => {
-          const url = base + (kind === 'status' ? '' : '?kind=' + kind)
+          const q = new URLSearchParams()
+          if (kind !== 'status') q.set('kind', kind)
+          if (style !== 'flat') q.set('style', style)
+          if (label.trim()) q.set('label', label.trim())
+          if (colour) q.set('color', colour)
+          const url = base + (q.size ? '?' + q.toString() : '')
           return (
             <li key={kind}>
               <span>{t(words)}</span>

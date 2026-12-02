@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-651ea7c5
+sourceHash: sha256-07973c87
 ---
 
 # 目录文件格式 {#the-catalogue}
@@ -126,6 +126,9 @@ resources:
 | `logo` | URL | 可选；页头图片的 `https` 地址 |
 | `show_cert_expiry` | 布尔 | 可选；每个组件显示它的监控中最先到期的证书还剩多少天 |
 | `pinned` | 公告 | 可选；`title`（至多 200 字符）、`body`（至多 4000）和 `style`：`info`（默认）、`warning`、`danger` 或 `success` |
+| `refresh_seconds` | 整数 | 可选；在浏览器里打开的页面每隔多久重新读取一次，不整页刷新：30 到 86400，默认 300 |
+| `noindex` | 布尔 | 可选；请搜索引擎不要收录页面、它的事故页、JSON 和订阅（`X-Robots-Tag` 和 `robots` meta 标签） |
+| `css` | 文本 | 可选；页面自己的样式表，至多 16 KiB，不加载任何东西：不能有 `url(`、`image-set(`、`@import`、`@font-face`、反斜杠或 `<`（[在浏览器中](../guide/status-pages.md#in-the-browser)） |
 | `host` | 主机名 | 可选；也以这个主机在 `/` 提供页面；不带端口、不带协议、不得与其他页重复 |
 | `default` | 布尔 | 至多一页是 `default` |
 | `brand` | `beacon`、`linkos`、`linkos-status`、`linkos-mirrors`、`openlinkos` | 穿哪套设计系统的品牌 |

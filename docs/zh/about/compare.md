@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-bb0802b8
+sourceHash: sha256-15147dcc
 ---
 
 # 与同类产品对比
@@ -19,7 +19,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 38 | 12 | 17 | 1 |
+| Uptime Kuma | 45 | 12 | 10 | 1 |
 | JumpServer | 25 | 8 | 18 | 5 |
 | Vaultwarden 和 Bitwarden | 22 | 13 | 17 | 1 |
 
@@ -63,11 +63,11 @@ Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期
 | --- | --- | --- |
 | 检测间隔、重试次数、重试间隔和超时 | 是 | [监控类型](../guide/monitoring.md#types) |
 | 持续故障时重复提醒 | 是 | `resend_interval`（[监控什么时候算故障](../guide/monitoring.md#evaluation)） |
-| 反转模式 | 是 | 分组不支持（[监控什么时候算故障](../guide/monitoring.md#evaluation)） |
+| 反转模式 | 是 | 分组拒绝这一设置：请在组里的监控上设置（[监控什么时候算故障](../guide/monitoring.md#evaluation)） |
 | 请求方法、请求头、请求体、允许的状态码、重定向、忽略 TLS 错误 | 是 | [监控类型](../guide/monitoring.md#types) |
 | Basic 认证和 Bearer 令牌 | 是 | 密钥是每个检测点上的一个文件，从不写在监控项里（[监控类型](../guide/monitoring.md#types)） |
 | 带值和颜色的标签、描述、所属分组 | 是 | [监控类型](../guide/monitoring.md#types) |
-| 只用 IPv4 或 IPv6 | 部分 | `ip_version` 可以通过 API 和文件设置；控制台的表单里没有（[监控类型](../guide/monitoring.md#types)） |
+| 只用 IPv4 或 IPv6 | 是 | `ip_version`，控制台表单里的 **IP 版本**（[监控类型](../guide/monitoring.md#types)） |
 | NTLM、OAuth 2 客户端凭据、客户端证书（mTLS） | 否 | |
 | HTTP 或 SOCKS 代理 | 否 | |
 
@@ -78,7 +78,7 @@ Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期
 | 大量通知服务 | 部分 | 14 种：带签名的 webhook、Slack、Discord、Telegram、Microsoft Teams、邮件、飞书、钉钉、企业微信、Pushover、Bark、ntfy、Gotify 和 Matrix。Uptime Kuma 有约 90 种（[通知渠道](../guide/monitoring.md#channels)） |
 | **测试**按钮 | 是 | [通知渠道](../guide/monitoring.md#channels) |
 | 默认渠道，以及把一个渠道加到所有监控项 | 是 | [通知渠道](../guide/monitoring.md#channels) |
-| 自定义消息模板 | 否 | 消息格式固定：标题、正文、监控项、原因和事故链接 |
+| 自定义消息模板 | 是 | 每个渠道一个标题和一个正文，用占位符或 Go 模板，在渠道表单里预览；函数只有一小组安全的，不是 LiquidJS（[消息模板](../guide/monitoring.md#message-templates)） |
 
 ### 状态页 {#status-pages}
 
@@ -91,9 +91,9 @@ Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期
 | 置顶公告和事故 | 是 | 事故来自告警，以 `public:` 开头的备注作为进展（[事件与进展](../guide/status-pages.md#incidents-and-updates)） |
 | 每个监控项旁显示证书到期时间 | 是 | `show_cert_expiry`（[定义你自己的页面](../guide/status-pages.md#define-your-own-page)） |
 | 页面上显示维护 | 是 | [维护](../guide/status-pages.md#maintenance) |
-| 自定义 CSS | 否 | |
-| 页面在浏览器里自动刷新 | 否 | |
-| 统计分析，以及不让搜索引擎收录 | 否 | 搜索引擎总能收录状态页 |
+| 自定义 CSS | 是 | 只作用于一个页面及其事故页；可以改变任何样式，但不能加载任何东西，所以不能用别处的字体或图片（[在浏览器中](../guide/status-pages.md#in-the-browser)） |
+| 页面在浏览器里自动刷新 | 是 | 每 5 分钟，或按 `refresh_seconds`，不整页刷新（[在浏览器中](../guide/status-pages.md#in-the-browser)） |
+| 统计分析，以及不让搜索引擎收录 | 部分 | `noindex` 让搜索引擎不收录；没有统计分析，因为页面不从别处加载任何东西（[在浏览器中](../guide/status-pages.md#in-the-browser)） |
 
 ### 维护和徽章 {#maintenance-and-badges}
 
@@ -101,16 +101,16 @@ Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期
 | --- | --- | --- |
 | 手动维护和一次性窗口 | 是 | [维护](../guide/monitoring.md#maintenance) |
 | 按星期、按每月的日期或按 cron 重复，可设时区 | 是 | [维护](../guide/monitoring.md#maintenance) |
-| 每隔若干天重复 | 否 | 用 cron 表达式可以近似 |
+| 每隔若干天重复 | 是 | `interval`，1 到 365 天，在某个时区的某个时刻开始（[维护](../guide/monitoring.md#maintenance)） |
 | 状态、可用率、响应时间和证书到期的徽章 | 部分 | 可用率只有 24 小时和 30 天，不能任选时段；响应时间是最近一次检测的，不是平均值（[徽章](../guide/monitoring.md#badges)） |
-| 在徽章地址里设样式、文字和颜色 | 否 | |
+| 在徽章地址里设样式、文字和颜色 | 是 | shields.io 的四种样式，以及 `label`、`labelColor` 和 `color`（[徽章](../guide/monitoring.md#badges)） |
 
 ### 控制台 {#the-console}
 
 | Uptime Kuma 有的 | Beacon | 说明 |
 | --- | --- | --- |
 | 带心跳条和 24 小时可用率的监控项列表 | 是 | [监控与状态页](../guide/console.md#monitors-and-status-pages) |
-| 搜索，按状态和标签筛选 | 是 | [监控与状态页](../guide/console.md#monitors-and-status-pages) |
+| 搜索，按状态和标签筛选 | 是 | 也能按类型筛选；故障和部分故障的在前，已暂停的在后，和 Uptime Kuma 的排序一样（[监控与状态页](../guide/console.md#monitors-and-status-pages)） |
 | 批量暂停、恢复和删除监控项 | 是 | [监控与状态页](../guide/console.md#monitors-and-status-pages) |
 | 克隆监控项 | 是 | 得到一份暂停状态的副本（[添加监控](../guide/monitoring.md#add-an-http-monitor)） |
 | 响应时间图，以及 24 小时、30 天和一年的可用率 | 是 | 响应时间按检测点分线（[监控与状态页](../guide/console.md#monitors-and-status-pages)） |
@@ -129,7 +129,7 @@ Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期
 | 把登录交给反向代理，或关闭登录 | 有意不做 | 人只用 Beacon 自己的账号登录（[邀请你的团队](../guide/people.md)） |
 | SQLite，或数据库服务器 | 是 | SQLite，或 [PostgreSQL](../self-hosting/postgres.md)（不是 MariaDB） |
 | 设置历史保留多久 | 部分 | 在 VictoriaMetrics 上设置（参考部署为 400 天），不在控制台里（[备份与恢复](../self-hosting/backup.md)） |
-| 清除监控项的统计数据 | 否 | |
+| 清除监控项的统计数据 | 是 | Beacon 保存的可用率、最近检测和状态变化；检测点写入 VictoriaMetrics 的结果保留（[添加监控](../guide/monitoring.md#add-an-http-monitor)） |
 | 导出和导入监控项 | 是 | YAML 文件，可以先试运行（[文件的导入与导出](../guide/monitoring.md#files-import-and-export)） |
 
 ## 跳板机：JumpServer {#the-bastion-jumpserver}
@@ -364,8 +364,8 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 
 **监控，对比 Uptime Kuma：**
 
-- 部分：JSON 查询（点分路径，不是 JSONata）；DNS（没有 CAA 和 SOA）；Docker（只问检测点自己的主机）；MongoDB（不能执行自定义命令）；MQTT（只检查连接）；gRPC（只调用健康检查服务）；只用 IPv4 或 IPv6（控制台表单里没有）；通知服务（14 种，对方约 90 种）；徽章（可用率只有 24 小时或 30 天，响应时间是最近一次的）；语言（英文和中文）；Prometheus 指标（按检测点的结果，不是监控项的状态）；历史保留多久（在 VictoriaMetrics 上设置）。
-- 否：Microsoft SQL Server、Kafka、RabbitMQ、RADIUS、SNMP、游戏服务器、真实浏览器和 Tailscale 监控；NTLM、OAuth 2 和客户端证书；HTTP 和 SOCKS 代理；消息模板；自定义 CSS；页面自动刷新；统计分析和不让搜索引擎收录；每隔若干天的维护；徽章样式；清除监控项的统计数据。
+- 部分：JSON 查询（点分路径，不是 JSONata）；DNS（没有 CAA 和 SOA）；Docker（只问检测点自己的主机）；MongoDB（不能执行自定义命令）；MQTT（只检查连接）；gRPC（只调用健康检查服务）；通知服务（14 种，对方约 90 种）；统计分析和不让搜索引擎收录（只能不让收录）；徽章（可用率只有 24 小时或 30 天，响应时间是最近一次的）；语言（英文和中文）；Prometheus 指标（按检测点的结果，不是监控项的状态）；历史保留多久（在 VictoriaMetrics 上设置）。
+- 否：Microsoft SQL Server、Kafka、RabbitMQ、RADIUS、SNMP、游戏服务器、真实浏览器和 Tailscale 监控；NTLM、OAuth 2 和客户端证书；HTTP 和 SOCKS 代理。
 
 **跳板机，对比 JumpServer：**
 
@@ -383,9 +383,9 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 
 | 部分 | 代码 | 先读这些测试 |
 | --- | --- | --- |
-| 监控项及其判定 | `internal/monitor`、`internal/monitors`、`internal/probe` | `TestQuorumOfLocations`、`TestDownAfterRetriesUpOnFirstSuccess`、`TestUpsideDownPauseMaintenance` |
-| 通知渠道 | `internal/channels` | `TestChannelsDeliverAndRetry` |
-| 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges` |
+| 监控项及其判定 | `internal/monitor`、`internal/monitors`、`internal/probe` | `TestQuorumOfLocations`、`TestDownAfterRetriesUpOnFirstSuccess`、`TestUpsideDownPauseMaintenance`、`TestClearStats` |
+| 通知渠道 | `internal/channels` | `TestChannelsDeliverAndRetry`、`TestTemplatesUsedForFiringAndRecovery` |
+| 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges`、`TestStatusPageLook`、`TestBadgeLooks` |
 | 跳板机 | `internal/sshgate`、`internal/store`（访问规则和命令规则） | `TestAccessRules`、`TestCommandRules`、`TestTerminateAndWatch`、`TestJobs` |
 | 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestReports` |
 | 时间线 | `internal/bridge` | `TestTimeline` |

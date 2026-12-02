@@ -416,6 +416,25 @@ func (s *Service) RotatePushToken(ctx context.Context, actor bridge.Actor, id st
 	return s.Bridge.PushToken(ctx, actor, id, s.Bridge.HasPushToken(id))
 }
 
+// ClearStats forgets a monitor's statistics kept by Beacon (uptime over a day, 30 days and a year, its
+// latest checks and response times, its changes of state), after recording who asked. The probes'
+// results in VictoriaMetrics, which the response-time chart and the status pages' history read, stay.
+func (s *Service) ClearStats(ctx context.Context, actor bridge.Actor, id string) error {
+	if _, ok := s.Config.Monitor(id); !ok {
+		return fmt.Errorf("%w: %q", ErrNotFound, id)
+	}
+	if s.Eval == nil {
+		return ErrUnavailable
+	}
+	if s.Bridge != nil {
+		if err := s.Bridge.RecordStatsCleared(ctx, actor, id); err != nil {
+			return err
+		}
+	}
+	s.Eval.ClearStats(id)
+	return nil
+}
+
 // Heartbeats are a monitor's latest checks, the newest first.
 func (s *Service) Heartbeats(id, location string, limit int) ([]monitor.Beat, error) {
 	if _, ok := s.Config.Monitor(id); !ok {

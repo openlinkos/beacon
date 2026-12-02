@@ -122,6 +122,9 @@ A status page is part of the catalogue, under `status_pages`, so it is changed, 
 | `logo` | URL | Optional; an `https` address of an image for the header |
 | `show_cert_expiry` | bool | Optional; each component shows how many days the soonest certificate of its monitors has left |
 | `pinned` | announcement | Optional; `title` (at most 200 characters), `body` (at most 4000) and `style`: `info` (the default), `warning`, `danger` or `success` |
+| `refresh_seconds` | integer | Optional; how often the page, open in a browser, reads itself again without reloading: 30 to 86400, 300 by default |
+| `noindex` | bool | Optional; asks search engines to leave out the page, its incidents, JSON and feed (`X-Robots-Tag` and a `robots` meta tag) |
+| `css` | text | Optional; the page's own stylesheet, at most 16 KiB, that loads nothing: no `url(`, `image-set(`, `@import`, `@font-face`, backslash or `<` ([In the browser](../guide/status-pages.md#in-the-browser)) |
 | `host` | host name | Optional; served at `/` on this host too; no port, no scheme, no other page's |
 | `default` | bool | At most one page is `default` |
 | `brand` | `beacon`, `linkos`, `linkos-status`, `linkos-mirrors`, `openlinkos` | The design system's brand it wears |

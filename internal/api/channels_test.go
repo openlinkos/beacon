@@ -43,6 +43,22 @@ func TestChannelRoutes(t *testing.T) {
 	if code, out := c.do("POST", "/api/v1/notification-channels/nope/test", write, ""); code != 404 || out["code"] != "channel.not_found" {
 		t.Errorf("unknown channel: %d %v", code, out)
 	}
+	// message templates: kept with the channel, previewed before saving
+	if code, out := c.do("PUT", "/api/v1/notification-channels/ops-chat", write, `{"name": "Ops chat", "settings": {"chat_id": "-100123"}, "title_template": "{status}: {monitor}"}`); code != 200 ||
+		out["title_template"] != "{status}: {monitor}" {
+		t.Errorf("a title template: %d %v", code, out)
+	}
+	if code, out := c.do("PUT", "/api/v1/notification-channels/ops-chat", write, `{"name": "Ops chat", "settings": {"chat_id": "-100123"}, "body_template": "{{range 9}}x{{end}}"}`); code != 400 ||
+		out["code"] != "bad_input" || !strings.Contains(out["error"].(string), "range is not allowed") {
+		t.Errorf("a template it may not use: %d %v", code, out)
+	}
+	if code, out := c.do("POST", "/api/v1/notification-channels/preview", read, `{"title_template": "{monitor}"}`); code != 403 {
+		t.Errorf("a reader cannot preview: %d %v", code, out)
+	}
+	code, out = c.do("POST", "/api/v1/notification-channels/preview", write, `{"title_template": "{status}: {monitor}", "body_template": "{reason}"}`)
+	if code != 200 || out["firing"].(map[string]any)["title"] != "Firing: Shop" || out["resolved"].(map[string]any)["title"] != "Resolved: Shop" {
+		t.Errorf("preview: %d %v", code, out)
+	}
 	if code, _ := c.do("DELETE", "/api/v1/notification-channels/ops-chat", write, ""); code != 204 {
 		t.Errorf("delete: %d", code)
 	}

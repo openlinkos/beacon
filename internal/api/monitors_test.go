@@ -139,6 +139,22 @@ func TestMonitorRoutes(t *testing.T) {
 	if code, out := c.do("GET", "/api/v1/monitors/nothing", read, ""); code != 404 || out["code"] != "monitor.not_found" {
 		t.Errorf("not found: %d %v", code, out)
 	}
+	// clearing the statistics: config:write, recorded, and the state stays
+	if code, out := c.do("DELETE", "/api/v1/monitors/example-web/stats", read, ""); code != 403 || out["code"] != "auth.scope" {
+		t.Errorf("a reader cannot clear statistics: %d %v", code, out)
+	}
+	if code, out := c.do("DELETE", "/api/v1/monitors/nothing/stats", write, ""); code != 404 || out["code"] != "monitor.not_found" {
+		t.Errorf("clear a monitor that is not there: %d %v", code, out)
+	}
+	code, out = c.do("DELETE", "/api/v1/monitors/example-web/stats", write, "")
+	if code != 200 || out["state"].(map[string]any)["status"] != "pending" || out["stats"].(map[string]any)["checks_24h"] != float64(0) ||
+		len(out["events"].([]any)) != 0 || out["state"].(map[string]any)["beats"] != nil {
+		t.Errorf("clear statistics: %d %v", code, out)
+	}
+	if es := e.Store.AuditLog(5); len(es) == 0 || es[0].Action != "monitor_clear_stats" || es[0].Target != "example-web" || es[0].Actor != "claude-code" {
+		t.Errorf("audited: %+v", es)
+	}
+	ev.Observe([]monitor.Result{{Monitor: "example-web", Location: "edge-1", At: now.Add(time.Second), OK: false, Reason: "keyword"}})
 
 	// changes
 	if code, out := c.do("PATCH", "/api/v1/monitors/example-web", write, `{"interval": 60, "http": {"keyword_absent": true}}`); code != 200 ||

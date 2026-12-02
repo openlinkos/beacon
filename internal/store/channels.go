@@ -32,9 +32,13 @@ type NotificationChannel struct {
 	Default      bool              `json:"default,omitempty"`
 	Disabled     bool              `json:"disabled,omitempty"`
 	Twin         string            `json:"twin,omitempty"`
-	Created      time.Time         `json:"created"`
-	Updated      time.Time         `json:"updated"`
-	By           string            `json:"by,omitempty"`
+	// TitleTemplate and BodyTemplate are the channel's own wording, Go templates (package channels);
+	// empty: Beacon's.
+	TitleTemplate string    `json:"title_template,omitempty"`
+	BodyTemplate  string    `json:"body_template,omitempty"`
+	Created       time.Time `json:"created"`
+	Updated       time.Time `json:"updated"`
+	By            string    `json:"by,omitempty"`
 }
 
 // ChannelNotice is a message waiting for a channel.

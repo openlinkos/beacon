@@ -28,6 +28,8 @@ You will see the monitor, the new version and the change, which is echoed to the
 
 On the monitor's page you see its state, a bar of its latest checks, uptime over 24 hours, 30 days and a year, response times by location over an hour to a week, each location's latest result and reason, and its changes of state. A clone is a paused copy to start from; several monitors can be paused, resumed or removed at once.
 
+**Clear statistics** in the page's **…** menu starts the figures again from nothing, for example after you changed what the monitor checks. With `config:write`, it forgets what Beacon kept of the monitor: its uptime over 24 hours, 30 days and a year, its latest checks and their response times, and its changes of state. Its state now, each location's latest result and its alerts stay, so it pages nobody and resolves nothing. What the probes wrote to VictoriaMetrics stays too: the response-time chart reads it there when it can, and the status pages' 90-day history is made from it, so neither changes. The clearing cannot be undone. It is recorded in the audit log (`monitor_clear_stats`) and echoed to the alert chat, and is refused with `audit.not_recorded` when the audit log cannot be written. Through the API it is `DELETE /api/v1/monitors/{id}/stats`; it is not an MCP tool, so an agent cannot clear what people look back on.
+
 If a service has one machine operators should open during an outage, set the monitor's designated machine (`machine`) to its enrolled SSH registration; this takes access to that machine. A new `ServiceDown` alert then links to the machine. SSH still takes the operator's own account and key.
 
 ## Monitor types {#types}
@@ -59,7 +61,9 @@ Every type shares:
 - `locations` and `regions`: [where it is checked from](#targets);
 - `severity` (`critical` by default, `warning` or `info`), `failure_domain` and `labels` for its alerts;
 - `channels`, the [notification channels](#channels) that hear of it, and `resend_interval`;
-- `paused`, `upside_down`, `cert_expiry_days`, `ip_version` (`ip4` or `ip6`) and `parent`, the group it belongs to.
+- `paused`, `upside_down`, `cert_expiry_days`, `ip_version` and `parent`, the group it belongs to.
+
+**IPv4 or IPv6.** By default a probe connects to the target's IPv4 address, or to its IPv6 address when it has no IPv4 one. `ip_version: ip4` or `ip6` uses that family alone, so that a target without an address of it fails with `dns`. In the console's form it is **IP version**, under **From where**. A `dns` monitor asks its resolver whichever way it can, and `docker`, `push` and `group` monitors connect to nothing, so they take none.
 
 **Passwords and tokens** for HTTP authentication, databases, Redis, MQTT, registries and Git are never in the monitor. `password_file` and `bearer_token_file` name a file in each probe's secrets directory (`/etc/beacon-probe/secrets` by default), by name only. A value with a path in it is refused with `config.invalid`, so `config:write` cannot have a probe read any file on its machine.
 
@@ -126,7 +130,7 @@ The states are `up`, `down`, `pending`, `degraded`, `maintenance`, `paused` and 
 
 The alerts go to the on-call people, cards, agents' hooks and the [notification channels](#channels), and resolve when the monitor recovers. Each carries the reason and the failing locations, and [the evidence](on-call.md#the-evidence) shows each location's result.
 
-- **Upside-down** (`upside_down: true`) turns each check round: a failing check counts as up, a passing one as down. Use it for something that must stay unreachable.
+- **Upside-down** (`upside_down: true`) turns each check round: a failing check counts as up, a passing one as down. Use it for something that must stay unreachable. A group has none of its own, since its state is its monitors': set it on the monitors in the group. A change that asks for it on a group is refused with `config.invalid`, and the console's form does not offer it.
 - **Paused** monitors are not checked, and their alerts resolve.
 - **Maintenance** a person planned keeps its monitors in the `maintenance` state and quiet ([Maintenance](#maintenance)).
 - **Reminders**: with `resend_interval` set, the notification channels are told again every so many checks while the monitor stays down.
@@ -209,12 +213,42 @@ Besides the on-call people (cards, the incident chat, phone escalation), alerts 
 
 - **Secrets** (URLs with tokens in them, passwords, bot tokens) are sealed with the master key and never shown again. The console shows only which are set. A change that leaves a secret out keeps it.
 - **Which channels hear of an alert**: the monitor's `channels`. An alert of a monitor that names none, or of no monitor at all, goes to the **default** channels. A new monitor gets the default channels unless it names its own. **Apply to all** adds a channel to every monitor.
-- **What they say**: firing and recovery, in the configured language, with the monitor, the reason and a link to the incident; and reminders while the monitor stays down, when it asks for them.
+- **What they say**: firing and recovery, in the configured language, with the monitor, the reason and a link to the incident; and reminders while the monitor stays down, when it asks for them. A channel can say it in its own words ([Message templates](#message-templates)).
 - **Delivery**: messages wait in a queue in the database. One that fails is tried again after a minute, then after doubling pauses up to an hour, and given up after a day. A restart loses nothing. The channel's page shows what waits and the last error.
 
 Channels are changed by a person, or a standalone credential, with `config:write`; an agent cannot, since a channel sends alerts out of Beacon. The REST routes are in [Notification channels](../reference/api.md#notification-channels).
 
 The notification webhook and Slack settings from before channels became default channels of their kind on the first start, with the same address and secret. While the older setting is still in force, Beacon keeps sending through it, and its channel stays quiet. Clear the setting in the **Alerting** section of **Settings** (or `PATCH /api/v1/settings/alerting` with its secret as `""`) to let the channel take over.
+
+### Message templates {#message-templates}
+
+A channel can word its messages itself: a **title** and a **body**, set under **Word the messages yourself** in its form (`title_template` and `body_template` through the API). They are used for firing, recovery and reminders. Left empty, the channel says what it always has. The form shows what they make of a firing and a recovery of a sample monitor as you type, and refuses to save what will not work.
+
+A placeholder in braces is replaced by its value:
+
+| Placeholder | What it holds |
+| --- | --- |
+| `{monitor}` | The monitor's name; for an alert of no monitor, the alert's title |
+| `{status}` | Firing, Resolved or Still firing, in the configured language |
+| `{event}` | `firing`, `resolved` or `reminder`, for conditions |
+| `{reason}` | Why it fails, such as `http_status` ([Why a check failed](#reasons)) |
+| `{locations}` | The probe locations failing it, by name |
+| `{url}` | The incident's page |
+| `{time}` | When it fired, recovered or was reminded of, such as `2026-12-02 15:04 UTC` |
+| `{severity}` | Critical, Warning or Info |
+| `{title}` | Beacon's own title, such as `[Firing] Shop is down` |
+
+::: v-pre
+Both are Go templates ([`text/template`](https://pkg.go.dev/text/template)), so `{monitor}` can also be written `{{.Monitor}}` (and `{url}` `{{.URL}}`). A template can choose with `if`, `else` and `with`, compare with `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `and`, `or`, `not` and `len`, and change a value with `upper`, `lower`, `trim` and `default`:
+:::
+
+```
+{{if eq .Event "resolved"}}✅ {monitor} is back{{else}}🔥 {monitor} is down: {{default "no reason" .Reason}}{{end}}
+From: {locations}
+{url}
+```
+
+Nothing else is allowed: no `range`, no other templates, and no `printf`, `call` or other functions, so a template is quick and says only what these values hold. The title is one line of at most 300 characters and makes at most 250; the body is at most 4000 characters and makes at most 4000. The body places the link itself: put `{url}` where it should go, and Beacon adds no link of its own to a plain-text message. Slack's button, Pushover's, Bark's and ntfy's links, and the signed webhook's JSON fields (`alert.url` and the rest), stay as they are. If a template fails when a message is sent, the channel says what it always has, and the failure is logged.
 
 ## Maintenance {#maintenance}
 
@@ -224,6 +258,7 @@ Maintenance is planned work on some monitors. In the console, open **Maintenance
 | --- | --- |
 | `once` | One window, at most 7 days long, starting within 90 days |
 | `manual` | From its start until someone ends it |
+| `interval` | Every so many days (`interval_days`, 1 to 365), counted from the day it starts, from a time of day, for so many minutes |
 | `weekly` | On the chosen weekdays, from a time of day, for so many minutes |
 | `monthly` | On the chosen days of the month (or the last day), from a time of day, for so many minutes |
 | `cron` | At the times a cron expression of five fields gives, for so many minutes |
@@ -249,7 +284,24 @@ A monitor that a public status page shows has badges for a README or a wiki:
 https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime
 ```
 
-`kind` is `status` (the default), `uptime` (24 hours), `uptime-30d`, `response` (milliseconds) or `cert` (days the certificate has left). A badge says no more than the page does, so a monitor no public page shows has none. `?lang=zh` gives the words in Chinese. In the console, a component's **…** menu in the status page's editor has **Badges**: each kind, as it looks now, with its Markdown to copy.
+`kind` is `status` (the default), `uptime` (24 hours), `uptime-30d`, `response` (milliseconds) or `cert` (days the certificate has left). A badge says no more than the page does, so a monitor no public page shows has none. `?lang=zh` gives the words in Chinese. In the console, a component's **…** menu in the status page's editor has **Badges**: each kind, as it looks now, in the style, label and colour you choose, with its Markdown to copy.
+
+The address also sets the badge's look, as [shields.io](https://shields.io/badges)'s badges and Uptime Kuma's take it:
+
+| Parameter | What it sets |
+| --- | --- |
+| `style` | `flat` (the default), `flat-square`, `plastic` or `for-the-badge` |
+| `label` | The text on the left, in place of the monitor's name; empty (`label=`) for none. At most 40 characters |
+| `labelColor` | The left side's colour |
+| `color` | The value's colour, in place of the state's |
+
+A colour is hexadecimal (`dfb317`, `#dfb317` or `#abc`) or one of shields.io's names: `brightgreen`, `green`, `yellowgreen`, `yellow`, `orange`, `red`, `blue`, `grey`, `lightgrey`, `success`, `important`, `critical`, `informational` and `inactive`. The text on it is dark or white, whichever reads. What cannot be read is left as it would be, so a badge always draws:
+
+```
+https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime&style=for-the-badge&label=shop&color=blue
+```
+
+The page's and its components' badges (`/status/public/badge.svg`, [JSON, feed and badges](status-pages.md#json-feed-and-badges)) take the same parameters.
 
 ## Change it without stepping on anyone
 

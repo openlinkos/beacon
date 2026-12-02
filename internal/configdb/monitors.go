@@ -36,6 +36,9 @@ func (s *Service) Tags() []monitor.TagDef { return s.state.Load().Tags }
 // SaveMonitor adds or replaces a monitor, at version (0: whatever is in force). The monitor is
 // normalised and checked with the whole configuration; tags it names that have no colour yet get one.
 func (s *Service) SaveMonitor(ctx context.Context, who Actor, m monitor.Monitor, note string, version int64) (monitor.Monitor, store.ConfigChange, error) {
+	if err := m.Refused(); err != nil {
+		return monitor.Monitor{}, store.ConfigChange{}, fmt.Errorf("%w: monitor %s: %w", ErrInvalid, m.ID, err)
+	}
 	m.Normalize()
 	if !monitor.ValidID(m.ID) {
 		return monitor.Monitor{}, store.ConfigChange{}, fmt.Errorf("%w: id %q: lower case letters, digits, dots, underscores and dashes", ErrBadInput, m.ID)

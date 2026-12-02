@@ -48,7 +48,7 @@ type MaintenanceInput struct {
 	EndsAt      time.Time `json:"ends_at,omitzero"`
 	Title       string    `json:"title"`
 	Description string    `json:"description,omitempty"`
-	// Schedule makes it last until ended (manual) or recur (weekly, monthly, cron) between StartsAt
+	// Schedule makes it last until ended (manual) or recur (interval, weekly, monthly, cron) between StartsAt
 	// and EndsAt (a year when left out); nil or once is the single window.
 	Schedule *store.MaintenanceSchedule `json:"schedule,omitempty"`
 }

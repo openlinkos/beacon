@@ -142,6 +142,7 @@ export type Maintenance = {
   by_agent?: boolean
   schedule?: {
     strategy: string
+    interval_days?: number
     weekdays?: number[]
     days_of_month?: number[]
     start_time?: string
@@ -180,8 +181,18 @@ export type Location = {
   probe?: { timeout?: string; retries?: number }
 }
 
-// The states, in the order the console lists them, with their words and tones.
-export const statuses: Status[] = ['down', 'degraded', 'pending', 'up', 'maintenance', 'paused', 'unknown']
+// The states, in the order the console lists them (Uptime Kuma's: what needs a person first, paused
+// last), with their words and tones.
+export const statuses: Status[] = ['down', 'degraded', 'pending', 'unknown', 'up', 'maintenance', 'paused']
+
+// byState orders monitors as the list shows them: by state in that order, then by name.
+export function byState(a: { name: string; state: { status: string } }, b: { name: string; state: { status: string } }): number {
+  const rank = (s: string) => {
+    const i = statuses.indexOf(s as Status)
+    return i < 0 ? statuses.length : i
+  }
+  return rank(a.state.status) - rank(b.state.status) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+}
 
 const statusWords: Record<Status, string> = {
   up: msg('Up'),

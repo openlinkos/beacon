@@ -330,6 +330,15 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
             ))}
             {locations.length === 0 && <p className="muted-text">{t('No probe location is registered yet.')}</p>}
           </div>
+          {m.type !== 'docker' && m.type !== 'dns' && (
+            <Field label={t('IP version')} htmlFor="mon-ip" help={t('Which addresses of the target the probes connect to.')}>
+              <select id="mon-ip" value={m.ip_version ?? ''} onChange={e => set('ip_version', e.target.value || undefined)}>
+                <option value="">{t('IPv4, or IPv6 when there is no IPv4 address')}</option>
+                <option value="ip4">{t('IPv4 only')}</option>
+                <option value="ip6">{t('IPv6 only')}</option>
+              </select>
+            </Field>
+          )}
         </Section>
       )}
 
@@ -349,7 +358,9 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
             </Field>
           )}
         </div>
-        <Check label={t('Upside down: up when the check fails')} checked={!!m.upside_down} onChange={v => set('upside_down', v || undefined)} />
+        {m.type !== 'group' && (
+          <Check label={t('Upside down: up when the check fails')} checked={!!m.upside_down} onChange={v => set('upside_down', v || undefined)} />
+        )}
         <Field label={t('Notification channels')}>
           <div className="mon-checks">
             {(channels.data?.channels ?? []).map(c => (
@@ -681,5 +692,6 @@ function tidy(m: Monitor): Monitor {
     if (k !== m.type) delete out[k]
   }
   if (m.type === 'push' || m.type === 'group') delete out.target
+  if (m.type === 'push' || m.type === 'group' || m.type === 'docker' || m.type === 'dns') delete out.ip_version
   return out
 }

@@ -22,7 +22,7 @@ import (
 var monitorRoutes = []string{
 	"GET /api/v1/monitors", "POST /api/v1/monitors", "GET /api/v1/monitors/events", "POST /api/v1/monitors/bulk",
 	"GET /api/v1/monitors/{id}", "PUT /api/v1/monitors/{id}", "PATCH /api/v1/monitors/{id}", "DELETE /api/v1/monitors/{id}",
-	"GET /api/v1/monitors/{id}/heartbeats", "GET /api/v1/monitors/{id}/stats", "GET /api/v1/monitors/{id}/events",
+	"GET /api/v1/monitors/{id}/heartbeats", "GET /api/v1/monitors/{id}/stats", "DELETE /api/v1/monitors/{id}/stats", "GET /api/v1/monitors/{id}/events",
 	"POST /api/v1/monitors/{id}/pause", "POST /api/v1/monitors/{id}/resume", "POST /api/v1/monitors/{id}/clone",
 	"POST /api/v1/monitors/{id}/push-token",
 	"GET /api/v1/tags", "PUT /api/v1/tags/{name}", "DELETE /api/v1/tags/{name}",
@@ -47,6 +47,7 @@ func (s *Server) registerMonitors(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/v1/monitors/{id}", s.withMonitorActor(s.deleteMonitor))
 	mux.Handle("GET /api/v1/monitors/{id}/heartbeats", s.with(monitorRead, s.monitorHeartbeats))
 	mux.Handle("GET /api/v1/monitors/{id}/stats", s.with(monitorRead, s.monitorStats))
+	mux.Handle("DELETE /api/v1/monitors/{id}/stats", s.withMonitorActor(s.clearMonitorStats))
 	mux.Handle("GET /api/v1/monitors/{id}/events", s.with(monitorRead, s.monitorEvents))
 	mux.Handle("POST /api/v1/monitors/{id}/pause", s.withMonitorActor(s.pauseMonitor(true)))
 	mux.Handle("POST /api/v1/monitors/{id}/resume", s.withMonitorActor(s.pauseMonitor(false)))
@@ -80,6 +81,8 @@ func (s *Server) monitorError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusServiceUnavailable, "monitor.unavailable", err.Error())
 	case errors.Is(err, store.ErrExists):
 		writeError(w, http.StatusConflict, "config.conflict", err.Error())
+	case errors.Is(err, bridge.ErrUnrecorded):
+		writeError(w, http.StatusServiceUnavailable, "audit.not_recorded", err.Error())
 	default:
 		s.configError(w, err)
 	}
@@ -318,6 +321,20 @@ func (s *Server) monitorStats(w http.ResponseWriter, r *http.Request, _ bridge.A
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"stats": st, "response_time": rt})
+}
+
+func (s *Server) clearMonitorStats(w http.ResponseWriter, r *http.Request, who monitorActor) {
+	id := r.PathValue("id")
+	if err := s.Monitors.ClearStats(r.Context(), who.bridge, id); err != nil {
+		s.monitorError(w, err)
+		return
+	}
+	d, err := s.Monitors.Get(id, 0)
+	if err != nil {
+		s.monitorError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
 }
 
 func (s *Server) listTags(w http.ResponseWriter, _ *http.Request, _ bridge.Actor) {

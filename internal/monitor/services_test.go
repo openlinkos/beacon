@@ -150,3 +150,20 @@ func TestGRPCAndDockerTypes(t *testing.T) {
 		t.Error("a type change keeps the gRPC settings")
 	}
 }
+
+// A group has no upside-down mode: changes asking for one are refused, and what was stored with it
+// loads without it.
+func TestGroupUpsideDownRefused(t *testing.T) {
+	g := Monitor{ID: "site", Type: "Group", UpsideDown: true}
+	if err := g.Refused(); err == nil || !strings.Contains(err.Error(), "upside_down") {
+		t.Errorf("refused: %v", err)
+	}
+	g.Normalize()
+	if g.UpsideDown || g.Refused() != nil || g.Check(Known{}) != nil {
+		t.Errorf("normalised: %+v", g)
+	}
+	p := Monitor{ID: "job", Type: TypePush, UpsideDown: true}
+	if p.Refused() != nil {
+		t.Error("other types keep upside-down")
+	}
+}

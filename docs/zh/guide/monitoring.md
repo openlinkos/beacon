@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f89f6b1a
+sourceHash: sha256-e428d09a
 ---
 
 # 检测一个服务
@@ -32,6 +32,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 监控页面上有它的状态、最近检测的条形图、24 小时、30 天和一年的可用率、一小时到一周内按检测点的响应时间、每个检测点的最新结果和原因，以及它的状态变化。复制会得到一个暂停状态的副本，方便从它改起；多个监控可以一起暂停、恢复或删除。
 
+页面 **…** 菜单里的**清除统计数据**让数字从零开始，比如在你改了监控检测的内容之后。有 `config:write` 时，它清除 Beacon 为这个监控保存的东西：24 小时、30 天和一年的可用率、最近的检测和它们的响应时间，以及状态变化。它现在的状态、每个检测点的最新结果和它的告警不变，所以不会叫醒谁，也不会让告警恢复。检测点写入 VictoriaMetrics 的结果也保留：响应时间图能读到时就从那里读，状态页 90 天的历史也由它算出，所以两者都不变。清除无法撤销。它记入审计日志（`monitor_clear_stats`）并回显到告警群；审计日志写不进去时，以 `audit.not_recorded` 拒绝。对应的 API 是 `DELETE /api/v1/monitors/{id}/stats`；它不是 MCP 工具，所以 Agent 清不掉人要回看的数据。
+
 如果服务有一台机器供值班人员在中断时登录，把监控指定的机器（`machine`）设为它的 SSH 登记；这需要能访问那台机器。之后新触发的 `ServiceDown` 告警会链接到这台机器。SSH 仍要求值班人员自己的账号和密钥。
 
 ## 监控类型 {#types}
@@ -63,7 +65,9 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 - `locations` 和 `regions`：[从哪里检测](#targets)；
 - 告警用的 `severity`（默认 `critical`，或 `warning`、`info`）、`failure_domain` 和 `labels`；
 - `channels`，即接收它通知的[通知渠道](#channels)，以及 `resend_interval`；
-- `paused`、`upside_down`、`cert_expiry_days`、`ip_version`（`ip4` 或 `ip6`），以及它所属的分组 `parent`。
+- `paused`、`upside_down`、`cert_expiry_days`、`ip_version`，以及它所属的分组 `parent`。
+
+**IPv4 还是 IPv6。** 默认情况下，检测点连接目标的 IPv4 地址；目标没有 IPv4 地址时连接它的 IPv6 地址。`ip_version: ip4` 或 `ip6` 只用这一类地址，目标没有这类地址时检测以 `dns` 失败。控制台表单里的对应项是**检测位置**下的 **IP 版本**。`dns` 监控用它能用的方式询问解析服务器，`docker`、`push` 和 `group` 监控不连接任何地址，所以都不需要这一项。
 
 **HTTP 认证、数据库、Redis、MQTT、镜像仓库和 Git 的密码与令牌**从不写进监控。`password_file` 和 `bearer_token_file` 只写各检测点密钥目录（默认 `/etc/beacon-probe/secrets`）里的文件名。带路径的值会被拒绝，返回 `config.invalid`，所以有 `config:write` 也无法让检测点读取它机器上的任意文件。
 
@@ -130,7 +134,7 @@ Beacon 根据检测点推送的结果，自己判断每个监控：
 
 这些告警发给值班的人、卡片、Agent 的钩子和[通知渠道](#channels)，监控恢复时随之恢复。每条都带原因和失败的检测点，[证据](on-call.md#the-evidence)里有每个检测点的结果。
 
-- **反向**（`upside_down: true`）把每次检测反过来：失败算正常，通过算故障。用于必须保持不可达的东西。
+- **反向**（`upside_down: true`）把每次检测反过来：失败算正常，通过算故障。用于必须保持不可达的东西。分组没有自己的反向模式，因为它的状态来自组里的监控：请在组里的监控上设置。要求分组反向的修改会以 `config.invalid` 拒绝，控制台的表单也不提供这一项。
 - **暂停**的监控不检测，它的告警随之恢复。
 - 人安排的**维护**期间，相关监控处于 `maintenance` 状态并保持安静（[维护](#maintenance)）。
 - **提醒**：设置了 `resend_interval` 时，监控持续故障期间，每隔这么多次检测就再通知一次通知渠道。
@@ -213,12 +217,42 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 
 - **密钥**（带令牌的 URL、密码、机器人令牌）用主密钥封存，之后不再显示。控制台只显示哪些已设置。修改时没给出的密钥保持不变。
 - **哪些渠道收到告警**：监控的 `channels`。没有指定渠道的监控的告警，以及不属于任何监控的告警，发到**默认**渠道。新监控没有指定自己的渠道时，会用默认渠道。**应用到全部**把一个渠道加到所有监控上。
-- **说什么**：触发和恢复，用配置的语言，带监控、原因和事故链接；监控要求时，持续故障期间还会发提醒。
+- **说什么**：触发和恢复，用配置的语言，带监控、原因和事故链接；监控要求时，持续故障期间还会发提醒。渠道可以用自己的措辞（[消息模板](#message-templates)）。
 - **投递**：消息在数据库里的队列中等待。失败的消息一分钟后重试，之后间隔翻倍，最长一小时，一天后放弃。重启不会丢消息。渠道页面显示待投递的消息和最近一次错误。
 
 渠道由人或独立凭据用 `config:write` 修改；Agent 不行，因为渠道会把告警发出 Beacon。REST 接口见[通知渠道](../reference/api.md#notification-channels)。
 
 有通知渠道之前的通知 Webhook 和 Slack 设置，在首次启动时变成了同类型的默认渠道，地址和密钥不变。旧设置还生效时，Beacon 继续通过它发送，它对应的渠道保持安静。在**设置**的**告警**分区清除这项设置（或者 `PATCH /api/v1/settings/alerting`，把它的密钥设为 `""`），渠道就会接手。
+
+### 消息模板 {#message-templates}
+
+渠道可以自己决定消息怎么写：一个**标题**和一个**正文**，在渠道表单的**自定义消息内容**里设置（API 中是 `title_template` 和 `body_template`）。它们用于触发、恢复和重复提醒。留空时，渠道照旧说它一直说的话。输入时，表单会显示它们对一个示例监控的触发和恢复生成什么，不能用的模板无法保存。
+
+花括号里的占位符会被替换成对应的值：
+
+| 占位符 | 内容 |
+| --- | --- |
+| `{monitor}` | 监控的名称；不属于任何监控的告警，用告警的标题 |
+| `{status}` | 触发中、已恢复或仍在告警，用配置的语言 |
+| `{event}` | `firing`、`resolved` 或 `reminder`，用于条件判断 |
+| `{reason}` | 失败原因，如 `http_status`（[检测为什么失败](#reasons)） |
+| `{locations}` | 失败的检测点，用名称 |
+| `{url}` | 事故页面 |
+| `{time}` | 触发、恢复或提醒的时间，如 `2026-12-02 15:04 UTC` |
+| `{severity}` | 严重、警告或提示 |
+| `{title}` | Beacon 自己的标题，如 `【告警】Shop 故障` |
+
+::: v-pre
+两者都是 Go 模板（[`text/template`](https://pkg.go.dev/text/template)），所以 `{monitor}` 也可以写成 `{{.Monitor}}`（`{url}` 写成 `{{.URL}}`）。模板可以用 `if`、`else` 和 `with` 做选择，用 `eq`、`ne`、`lt`、`le`、`gt`、`ge`、`and`、`or`、`not` 和 `len` 做比较，用 `upper`、`lower`、`trim` 和 `default` 处理取值：
+:::
+
+```
+{{if eq .Event "resolved"}}✅ {monitor} 已恢复{{else}}🔥 {monitor} 故障：{{default "原因不明" .Reason}}{{end}}
+检测点：{locations}
+{url}
+```
+
+除此之外都不允许：没有 `range`，不能用别的模板，也不能用 `printf`、`call` 或其他函数，所以模板执行得快，也只能说出这些值里有的东西。标题只有一行，至多 300 字符，生成至多 250 字符；正文至多 4000 字符，生成至多 4000 字符。正文自己决定链接放在哪里：在想放的地方写 `{url}`，Beacon 不再给纯文本消息加自己的链接。Slack、Pushover、Bark 和 ntfy 的链接按钮，以及签名 webhook 的 JSON 字段（`alert.url` 等）保持不变。如果发送时模板出错，渠道照旧用它平常的措辞，并记录这次失败。
 
 ## 维护 {#maintenance}
 
@@ -228,6 +262,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | --- | --- |
 | `once` | 一个窗口，最长 7 天，90 天内开始 |
 | `manual` | 从开始起，直到有人结束它 |
+| `interval` | 每隔若干天（`interval_days`，1 到 365），从开始那天算起，从某个时刻起，持续若干分钟 |
 | `weekly` | 在选定的星期几，从某个时刻起，持续若干分钟 |
 | `monthly` | 在每月选定的日子（或最后一天），从某个时刻起，持续若干分钟 |
 | `cron` | 在五个字段的 cron 表达式给出的时刻，持续若干分钟 |
@@ -253,7 +288,24 @@ Agent 或独立令牌安排的维护只公告、不让任何东西安静：期�
 https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime
 ```
 
-`kind` 是 `status`（默认）、`uptime`（24 小时）、`uptime-30d`、`response`（毫秒）或 `cert`（证书剩余天数）。徽章说的不会比状态页多，所以没有公开状态页展示的监控没有徽章。`?lang=zh` 用中文显示文字。在控制台里，状态页编辑器中组件的 **…** 菜单里有**徽章**：每一种徽章现在的样子，以及可以复制的 Markdown。
+`kind` 是 `status`（默认）、`uptime`（24 小时）、`uptime-30d`、`response`（毫秒）或 `cert`（证书剩余天数）。徽章说的不会比状态页多，所以没有公开状态页展示的监控没有徽章。`?lang=zh` 用中文显示文字。在控制台里，状态页编辑器中组件的 **…** 菜单里有**徽章**：每一种徽章按你选的样式、文字和颜色显示现在的样子，以及可以复制的 Markdown。
+
+地址还可以设置徽章的外观，和 [shields.io](https://shields.io/badges) 的徽章以及 Uptime Kuma 的一样：
+
+| 参数 | 设置什么 |
+| --- | --- |
+| `style` | `flat`（默认）、`flat-square`、`plastic` 或 `for-the-badge` |
+| `label` | 左边的文字，代替监控的名称；留空（`label=`）就不要左边。最多 40 个字符 |
+| `labelColor` | 左边的颜色 |
+| `color` | 值的颜色，代替状态的颜色 |
+
+颜色可以是十六进制（`dfb317`、`#dfb317` 或 `#abc`），也可以是 shields.io 的颜色名：`brightgreen`、`green`、`yellowgreen`、`yellow`、`orange`、`red`、`blue`、`grey`、`lightgrey`、`success`、`important`、`critical`、`informational` 和 `inactive`。上面的文字用深色或白色，取看得清的那个。读不懂的参数照原样处理，所以徽章总能画出来：
+
+```
+https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime&style=for-the-badge&label=shop&color=blue
+```
+
+页面和组件的徽章（`/status/public/badge.svg`，见 [JSON、订阅和徽章](status-pages.md#json-feed-and-badges)）也接受同样的参数。
 
 ## 修改时不踩到别人 {#change-it-without-stepping-on-anyone}
 

@@ -57,12 +57,13 @@ type (
 		EndsAt      string   `json:"ends_at,omitempty" jsonschema:"when a single window ends, RFC 3339, at most 7 days after it begins; for manual and recurring maintenance, when it stops (a year when left out)"`
 		Title       string   `json:"title" jsonschema:"what is done, for the public status pages"`
 		Description string   `json:"description,omitempty" jsonschema:"more for the public: what people will notice"`
-		Strategy    string   `json:"strategy,omitempty" jsonschema:"once (the default: one window), manual (until end_maintenance), weekly, monthly or cron"`
+		Strategy    string   `json:"strategy,omitempty" jsonschema:"once (the default: one window), manual (until end_maintenance), interval (every so many days), weekly, monthly or cron"`
+		Interval    int      `json:"interval_days,omitempty" jsonschema:"interval: how many days apart, 1 to 365, counted from the day it starts"`
 		Weekdays    []int    `json:"weekdays,omitempty" jsonschema:"weekly: 0 (Sunday) to 6"`
 		DaysOfMonth []int    `json:"days_of_month,omitempty" jsonschema:"monthly: 1 to 31, or -1 for the last day"`
-		StartTime   string   `json:"start_time,omitempty" jsonschema:"weekly and monthly: HH:MM in the time zone"`
+		StartTime   string   `json:"start_time,omitempty" jsonschema:"interval, weekly and monthly: HH:MM in the time zone"`
 		Cron        string   `json:"cron,omitempty" jsonschema:"cron: five fields, minute hour day-of-month month day-of-week, such as 0 2 * * 0"`
-		Minutes     int      `json:"minutes,omitempty" jsonschema:"weekly, monthly and cron: how long each occurrence lasts"`
+		Minutes     int      `json:"minutes,omitempty" jsonschema:"interval, weekly, monthly and cron: how long each occurrence lasts"`
 		TimeZone    string   `json:"timezone,omitempty" jsonschema:"an IANA time zone such as Asia/Shanghai; UTC when left out"`
 	}
 	maintenanceIDIn struct {
@@ -94,6 +95,10 @@ func monitorError(err error) error {
 		return fmt.Errorf("config.invalid: %w", err)
 	case errors.Is(err, configdb.ErrMachineScope):
 		return fmt.Errorf("auth.scope: %w", err)
+	case errors.Is(err, bridge.ErrUnrecorded):
+		return fmt.Errorf("audit.not_recorded: %w", err)
+	case errors.Is(err, monitors.ErrUnavailable):
+		return fmt.Errorf("monitor.unavailable: %w", err)
 	}
 	return err
 }
@@ -170,7 +175,7 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 
 	registerTool(s, &mcp.Tool{Name: "schedule_maintenance", Title: "Plan maintenance",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(false)},
-		Description: "Plan work on some monitors, once (a window of at most 7 days, starting within 90), until ended (manual), or recurring weekly, monthly or by cron in a time zone: " +
+		Description: "Plan work on some monitors, once (a window of at most 7 days, starting within 90), until ended (manual), or recurring every so many days, weekly, monthly or by cron in a time zone: " +
 			"the public status pages show it ahead of time and while it lasts, and the monitors are quiet meanwhile. Maintenance an agent or a standalone token plans is announced but quiets " +
 			"nothing, so people are still paged for what breaks meanwhile."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in scheduleIn) (*mcp.CallToolResult, store.Maintenance, error) {
@@ -188,7 +193,7 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 			}
 			mi := bridge.MaintenanceInput{Services: in.Monitors, StartsAt: start, EndsAt: end, Title: in.Title, Description: in.Description}
 			if in.Strategy != "" && in.Strategy != store.MaintenanceOnce {
-				mi.Schedule = &store.MaintenanceSchedule{Strategy: in.Strategy, Weekdays: in.Weekdays, DaysOfMonth: in.DaysOfMonth,
+				mi.Schedule = &store.MaintenanceSchedule{Strategy: in.Strategy, IntervalDays: in.Interval, Weekdays: in.Weekdays, DaysOfMonth: in.DaysOfMonth,
 					StartTime: in.StartTime, Cron: in.Cron, Minutes: in.Minutes, TimeZone: in.TimeZone}
 			}
 			m, err := b.ScheduleMaintenance(ctx, who, mi)

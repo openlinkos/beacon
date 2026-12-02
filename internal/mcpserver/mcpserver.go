@@ -38,8 +38,8 @@ alert card and in the console). After a fix, probe_now has every location check 
 when the probes agree. ack_alert and silence_alert record ownership; human escalation stays in effect for an
 agent's acknowledgement.
 
-Monitors: list_monitors and get_monitor; save_monitor and delete_monitor change them; schedule_maintenance
-and end_maintenance plan work.
+Monitors: list_monitors and get_monitor; save_monitor and delete_monitor change them; schedule_maintenance and
+end_maintenance plan work.
 
 Machines: list_machines (with an ssh_config block for your own ssh, scp and rsync), run_command, read_file,
 write_file, edit_file and search_files work on enrolled machines you reach; list_sessions and get_session

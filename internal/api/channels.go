@@ -10,14 +10,14 @@ import (
 )
 
 // The notification channels' routes: list them with the providers and their fields, add, read, change
-// and remove one, and send a test through it. Their secrets are written, never read back: a channel says
+// and remove one, send a test through it, and preview its message templates. Their secrets are written, never read back: a channel says
 // which of its secrets are set. Changing channels takes config:write and a person or a standalone
 // credential, not a delegated agent, as a channel sends alerts out of Beacon.
 
 var channelRoutes = []string{
 	"GET /api/v1/notification-channels", "POST /api/v1/notification-channels",
 	"GET /api/v1/notification-channels/{id}", "PUT /api/v1/notification-channels/{id}", "DELETE /api/v1/notification-channels/{id}",
-	"POST /api/v1/notification-channels/{id}/test",
+	"POST /api/v1/notification-channels/{id}/test", "POST /api/v1/notification-channels/preview",
 }
 
 func init() { Routes = append(Routes, channelRoutes...) }
@@ -32,6 +32,25 @@ func (s *Server) registerChannels(mux *http.ServeMux) {
 	mux.Handle("PUT /api/v1/notification-channels/{id}", s.withChannelActor(s.putChannel))
 	mux.Handle("DELETE /api/v1/notification-channels/{id}", s.withChannelActor(s.deleteChannel))
 	mux.Handle("POST /api/v1/notification-channels/{id}/test", s.withChannelActor(s.testChannel))
+	mux.Handle("POST /api/v1/notification-channels/preview", s.withChannelActor(s.previewChannel))
+}
+
+// previewChannel shows what a title and body template make of a firing and a recovery, from sample
+// values, as the channel's form shows it before saving.
+func (s *Server) previewChannel(w http.ResponseWriter, r *http.Request, _ channels.Actor) {
+	var in struct {
+		TitleTemplate string `json:"title_template"`
+		BodyTemplate  string `json:"body_template"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	p, err := s.Channels.Preview(in.TitleTemplate, in.BodyTemplate)
+	if err != nil {
+		s.channelError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
 }
 
 func (s *Server) withChannelActor(h func(w http.ResponseWriter, r *http.Request, who channels.Actor)) http.Handler {
