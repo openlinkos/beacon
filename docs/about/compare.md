@@ -1,0 +1,390 @@
+# How Beacon compares
+
+Beacon holds each of its three parts to one open-source product: monitoring to [Uptime Kuma](https://github.com/louislam/uptime-kuma), the bastion to [JumpServer](https://github.com/jumpserver/jumpserver), and the vault to [Vaultwarden](https://github.com/dani-garcia/vaultwarden) with Bitwarden's clients ([Goals](goals.md#product-goals-three-pillars)). This page lists what people use day to day in each of them, and says how far Beacon has it.
+
+It describes Beacon `v0.3.0-rc.54`, and the three as their open-source releases stood in December 2026: Uptime Kuma 2, JumpServer 4 (the community edition), and Vaultwarden with Bitwarden's web vault, browser extensions and apps. A feature is marked **Yes** only where Beacon's code does it, not where a plan says it will. Each row links to the guide that describes it, so you can try it, and [How to check](#how-to-check) says where the code and its tests are.
+
+| Mark | Means |
+| --- | --- |
+| **Yes** | Beacon does it, much as the other product does |
+| **Partial** | Beacon does some of it; the row says what is missing |
+| **No** | Beacon does not do it |
+| **By design not** | Beacon leaves it out on purpose; the row says why |
+
+## In short
+
+| Compared with | Yes | Partial | No | By design not |
+| --- | --- | --- | --- | --- |
+| Uptime Kuma | 38 | 12 | 17 | 1 |
+| JumpServer | 25 | 8 | 18 | 5 |
+| Vaultwarden and Bitwarden | 22 | 13 | 17 | 1 |
+
+Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
+
+## Monitoring and alerts: Uptime Kuma
+
+### Monitor types
+
+| What Uptime Kuma has | Beacon | Notes |
+| --- | --- | --- |
+| HTTP(s), with accepted status codes | Yes | [Monitor types](../guide/monitoring.md#types) |
+| A keyword in the answer, or its absence | Yes | Also as a regular expression ([Monitor types](../guide/monitoring.md#types)) |
+| A JSON query with a comparison | Partial | A dotted path compared with `==`, `!=`, `<`, `<=`, `>`, `>=` or `contains`; no JSONata expressions ([Monitor types](../guide/monitoring.md#types)) |
+| TCP port | Yes | With TLS, and lines to send and expect ([Monitor types](../guide/monitoring.md#types)) |
+| Ping | Yes | [Monitor types](../guide/monitoring.md#types) |
+| DNS records, with a chosen resolver | Partial | A, AAAA, CNAME, MX, NS, TXT, SRV and PTR; no CAA or SOA ([Monitor types](../guide/monitoring.md#types)) |
+| Push: a job reports in | Yes | [Push monitors](../guide/heartbeats.md#make-a-push-monitor) |
+| Docker container | Partial | Asks the Docker Engine on each probe's own host; Beacon keeps no list of Docker hosts to ask ([Docker containers](../guide/monitoring.md#docker)) |
+| A group of monitors | Yes | [Monitor types](../guide/monitoring.md#types) |
+| PostgreSQL, MySQL and MariaDB, Redis | Yes | In their own protocols, with an optional query and expected value ([Monitor types](../guide/monitoring.md#types)) |
+| MongoDB | Partial | Asks `hello`, and can require the primary; runs no command of your own ([Monitor types](../guide/monitoring.md#types)) |
+| SMTP | Yes | Greeting, `EHLO` and optional `STARTTLS`; sends no mail ([Monitor types](../guide/monitoring.md#types)) |
+| MQTT | Partial | Checks that the broker accepts a connection; does not subscribe to a topic or check a message ([Monitor types](../guide/monitoring.md#types)) |
+| gRPC | Partial | Calls the standard health service only, where Uptime Kuma calls any method and looks for a keyword ([Monitor types](../guide/monitoring.md#types)) |
+| A warning before a certificate expires | Yes | `cert_expiry_days` ([When a monitor is down](../guide/monitoring.md#evaluation)) |
+| Microsoft SQL Server | No | |
+| Kafka producer | No | |
+| RabbitMQ | No | |
+| RADIUS | No | |
+| SNMP | No | |
+| Game servers (Steam, GameDig) | No | |
+| A real browser (Chromium) | No | |
+| Tailscale ping | No | |
+
+Beacon also checks container registries, Git repositories and when a domain's registration expires ([Watch things that expire](../guide/heartbeats.md#watch-things-that-expire)).
+
+### Check options
+
+| What Uptime Kuma has | Beacon | Notes |
+| --- | --- | --- |
+| Interval, retries, retry interval and timeout | Yes | [Monitor types](../guide/monitoring.md#types) |
+| Reminders while a monitor stays down | Yes | `resend_interval` ([When a monitor is down](../guide/monitoring.md#evaluation)) |
+| Upside-down mode | Yes | Not on a group ([When a monitor is down](../guide/monitoring.md#evaluation)) |
+| Method, headers, body, accepted status codes, redirects, ignoring TLS errors | Yes | [Monitor types](../guide/monitoring.md#types) |
+| Basic authentication and a bearer token | Yes | The secret is a file on each probe, never in the monitor ([Monitor types](../guide/monitoring.md#types)) |
+| Tags with values and colours, a description, a parent group | Yes | [Monitor types](../guide/monitoring.md#types) |
+| IPv4 or IPv6 only | Partial | `ip_version` through the API and in files; not in the console's form ([Monitor types](../guide/monitoring.md#types)) |
+| NTLM, OAuth 2 client credentials, a client certificate (mTLS) | No | |
+| An HTTP or SOCKS proxy | No | |
+
+### Notifications
+
+| What Uptime Kuma has | Beacon | Notes |
+| --- | --- | --- |
+| Many notification services | Partial | 14: a signed webhook, Slack, Discord, Telegram, Microsoft Teams, email, Feishu, DingTalk, WeCom, Pushover, Bark, ntfy, Gotify and Matrix. Uptime Kuma has about 90 ([Notification channels](../guide/monitoring.md#channels)) |
+| A **Test** button | Yes | [Notification channels](../guide/monitoring.md#channels) |
+| Default channels, and adding a channel to every monitor | Yes | [Notification channels](../guide/monitoring.md#channels) |
+| Message templates of your own | No | Messages have a fixed shape: the title, the text, the monitor, the reason and a link to the incident |
+
+### Status pages
+
+| What Uptime Kuma has | Beacon | Notes |
+| --- | --- | --- |
+| Several public pages | Yes | Each with 90 days of history, JSON and an Atom feed ([Define your own page](../guide/status-pages.md#define-your-own-page)) |
+| A page on a domain of its own | Yes | [A host of its own](../guide/status-pages.md#a-host-of-its-own) |
+| Monitors under group headings | Yes | [Manage components](../guide/status-pages.md#manage-components) |
+| A logo, a description and a footer | Yes | The logo is an `https` address, not an upload ([Define your own page](../guide/status-pages.md#define-your-own-page)) |
+| A pinned announcement, and incidents | Yes | Incidents come from the alerts, with notes marked `public:` as their updates ([Incidents and updates](../guide/status-pages.md#incidents-and-updates)) |
+| Certificate expiry beside each monitor | Yes | `show_cert_expiry` ([Define your own page](../guide/status-pages.md#define-your-own-page)) |
+| Maintenance on the page | Yes | [Maintenance](../guide/status-pages.md#maintenance) |
+| Custom CSS | No | |
+| The page refreshing itself in the browser | No | |
+| Analytics, and hiding the page from search engines | No | Search engines may always index a status page |
+
+### Maintenance and badges
+
+| What Uptime Kuma has | Beacon | Notes |
+| --- | --- | --- |
+| Manual maintenance, and a single window | Yes | [Maintenance](../guide/monitoring.md#maintenance) |
+| Recurring on weekdays, on days of the month, or by cron, in a time zone | Yes | [Maintenance](../guide/monitoring.md#maintenance) |
+| Recurring every so many days | No | A cron expression comes close |
+| Badges for status, uptime, response time and certificate expiry | Partial | Uptime over 24 hours or 30 days, not any period; response time is the latest check's, not an average ([Badges](../guide/monitoring.md#badges)) |
+| A badge's style, label and colours set in its address | No | |
+
+### The console
+
+| What Uptime Kuma has | Beacon | Notes |
+| --- | --- | --- |
+| The list of monitors with heartbeat bars and 24-hour uptime | Yes | [Monitors and status pages](../guide/console.md#monitors-and-status-pages) |
+| Search, and filters by state and tag | Yes | [Monitors and status pages](../guide/console.md#monitors-and-status-pages) |
+| Pausing, resuming and deleting several monitors at once | Yes | [Monitors and status pages](../guide/console.md#monitors-and-status-pages) |
+| Cloning a monitor | Yes | A paused copy ([Add a monitor](../guide/monitoring.md#add-an-http-monitor)) |
+| A response-time chart, and uptime over 24 hours, 30 days and a year | Yes | Response times by location ([Monitors and status pages](../guide/console.md#monitors-and-status-pages)) |
+| The monitor's events | Yes | Changes of state, with their reasons ([Monitors and status pages](../guide/console.md#monitors-and-status-pages)) |
+| A dark theme | Yes | Light, dark or the system's ([The operations console](../guide/console.md)) |
+| Many languages | Partial | English and Chinese |
+| Use on a phone | Yes | [The pages](../guide/console.md#the-pages) |
+
+### Sign-in, API and data
+
+| What Uptime Kuma has | Beacon | Notes |
+| --- | --- | --- |
+| A sign-in with two-factor codes | Yes | Several people with roles, where Uptime Kuma has one user ([Two-factor sign-in](../guide/people.md#two-factor-sign-in)) |
+| API keys | Yes | Tokens with scopes and an expiry, for the whole REST API and MCP ([Scopes](../reference/api.md#scopes)) |
+| Prometheus metrics | Partial | Each location's results are in VictoriaMetrics, queried with PromQL; the monitors' own state is not a metric ([Metrics and alert rules](../reference/metrics.md)) |
+| Leaving the sign-in to a reverse proxy, or turning it off | By design not | People sign in only with Beacon's own accounts ([Invite your team](../guide/people.md)) |
+| SQLite, or a database server | Yes | SQLite, or [PostgreSQL](../self-hosting/postgres.md) rather than MariaDB |
+| Choosing how long history is kept | Partial | Set on VictoriaMetrics (400 days in the reference deployment), not in the console ([Backup and restore](../self-hosting/backup.md)) |
+| Clearing a monitor's statistics | No | |
+| Exporting and importing monitors | Yes | YAML files, with a dry run ([Files, import and export](../guide/monitoring.md#files-import-and-export)) |
+
+## The bastion: JumpServer
+
+Beacon's bastion is for SSH. It reaches machines with certificates valid for five minutes, so it keeps no machine passwords, and it has no approval workflow ([Goals](goals.md#not-doing)). JumpServer's other protocols and its tickets are the largest differences.
+
+### Machines
+
+| What JumpServer has | Beacon | Notes |
+| --- | --- | --- |
+| A tree of nested groups | Yes | [Accounts, groups and access rules](../guide/machines.md#access-rules) |
+| Labels | Yes | [Accounts, groups and access rules](../guide/machines.md#access-rules) |
+| Several accounts on one machine | Yes | [Accounts, groups and access rules](../guide/machines.md#access-rules) |
+| A connectivity test | Yes | [Check machine SSH](../guide/machines.md#check-machine-ssh) |
+| Machines in networks the bastion cannot reach | Partial | Each such machine connects out with `ssh -R`; no gateway reaches a whole network ([Machines behind NAT](../guide/machines.md#machines-behind-nat)) |
+| Importing machines from a file | No | One at a time: in the console, with `beacon machine add`, through REST or MCP |
+| Organisations, each with its own machines and people | No | One team per Beacon |
+| Favourite machines | No | |
+
+### Accounts
+
+| What JumpServer has | Beacon | Notes |
+| --- | --- | --- |
+| Passwords and keys kept for each machine account, pushed, rotated and discovered | By design not | Machines trust Beacon's certificate authority and each connection gets a certificate valid for five minutes, so there is nothing to keep or rotate ([Goals](goals.md#design-goals), goal 7) |
+| Creating the account on the machine | Partial | Beacon prints the lines that create the account and trust its certificates; a person runs them as root ([Add a machine](../guide/machines.md#add-a-machine)) |
+| Account templates | No | |
+| An account named at connection time, or one with the person's own name | No | Only the accounts listed for the machine |
+
+### Authorisation
+
+| What JumpServer has | Beacon | Notes |
+| --- | --- | --- |
+| Rules from people and groups to machines by name, group or label, with accounts, actions and a validity | Yes | Agents and tokens are subjects too; the actions are shell, exec, upload, download and forward ([Access rules](../reference/permissions.md#access-rules)) |
+| Groups of people | Yes | [Groups](../guide/console.md#groups) |
+| Who reaches a machine | Yes | `beacon machine who`, and the machine's page ([Accounts, groups and access rules](../guide/machines.md#access-rules)) |
+| Allowing copy and paste or not | No | |
+| Sign-in limited by address or time of day | No | Rules only allow; none refuses by address or time |
+
+### Connecting
+
+| What JumpServer has | Beacon | Notes |
+| --- | --- | --- |
+| A web terminal | Yes | [The pages](../guide/console.md#the-pages) |
+| SSH to the bastion, with a menu of machines | Yes | Sign in with your own name to get the menu ([Accounts, groups and access rules](../guide/machines.md#access-rules)) |
+| SFTP, scp and rsync through the bastion | Yes | [Let the agent connect](../guide/machines.md#let-the-agent-connect) |
+| Port forwarding | Yes | `ssh -L`, with the `forward` action ([Reach a database](../guide/machines.md#databases)) |
+| Your own SSH client | Partial | With a key registered in Beacon only: no password and no one-time connection token ([Connect as yourself](../guide/machines.md#connect-as-yourself)) |
+
+### Web terminal and files
+
+| What JumpServer has | Beacon | Notes |
+| --- | --- | --- |
+| Tabs, with the machines in a tree beside them | Yes | [The pages](../guide/console.md#the-pages) |
+| A file manager: upload, download, rename, delete, new folder | Yes | Over SFTP, each operation a file transfer record ([The pages](../guide/console.md#the-pages)) |
+| Font size and terminal theme | Partial | The font size; the terminal follows the console's light or dark theme |
+| Sharing a live session, so that someone else can type in it | Partial | Others can watch a live session, not type in it ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
+| Typing into several sessions at once | No | A job runs one command on many machines |
+| Split screen | No | |
+| A watermark | No | |
+
+### Sessions
+
+| What JumpServer has | Beacon | Notes |
+| --- | --- | --- |
+| Live sessions, watched and ended with a reason | Yes | [Sessions, commands and transfers](../guide/machines.md#sessions) |
+| Replaying and downloading recordings | Yes | asciicast v3 ([The session's page and its replay](../guide/console.md#the-sessions-page-and-its-replay)) |
+| Recordings in S3-compatible storage | Yes | `ssh.recordings: s3` ([The SSH channel](../reference/config.md#the-ssh-channel)) |
+| Choosing how long sessions are kept | Yes | `ssh.keep`, 180 days by default ([The SSH channel](../reference/config.md#the-ssh-channel)) |
+| Locking one session and letting it go on later | No | The pause switch closes every session at once ([Pause the whole channel](../guide/stop.md#pause-the-whole-channel)) |
+
+### Commands and files
+
+| What JumpServer has | Beacon | Notes |
+| --- | --- | --- |
+| Command records with exit status and risk, searched across sessions | Partial | Exact for `ssh host command`, the tools and jobs. In a shell, exit statuses need bash 4.4 or later, and lines typed inside a program the shell runs (`sudo -i`, a nested `ssh`) are in the recording only ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
+| Command filters that refuse, warn or allow | Yes | Exact on commands; on lines typed in a shell, as far as can be told ([Command rules](../guide/machines.md#command-rules)) |
+| File transfer records | Yes | SFTP operations, `scp` and `rsync` copies and the file tools; files moved by other commands are in the recording only ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
+| Commands held for someone's approval | By design not | No approval workflow ([Goals](goals.md#not-doing)) |
+
+### Jobs
+
+| What JumpServer has | Beacon | Notes |
+| --- | --- | --- |
+| A command on many machines at once | Yes | Ten at a time, each machine a recorded session; in the background with `run_command` ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
+| Ansible playbooks | No | |
+| Scheduled and periodic jobs | No | |
+| A file sent to many machines | No | |
+
+### Logs, sign-in and approvals
+
+| What JumpServer has | Beacon | Notes |
+| --- | --- | --- |
+| The sign-in log, accepted and refused | Yes | Console, OAuth and SSH ([Sessions and the sign-in log](../guide/people.md#sessions-and-the-sign-in-log)) |
+| The log of who changed what | Yes | Hash-chained ([Who the audit log names](../guide/people.md#who-the-audit-log-names)) |
+| People's sign-in sessions, listed and ended | Yes | [Sessions and the sign-in log](../guide/people.md#sessions-and-the-sign-in-log) |
+| Logs exported to a file | Partial | As JSON through the REST API; not from the console |
+| Two-factor codes (TOTP), which an administrator can require | Yes | [Two-factor sign-in](../guide/people.md#two-factor-sign-in) |
+| SMS, RADIUS and passkeys | No | |
+| LDAP, Active Directory, OIDC, SAML, CAS, and sign-in with Feishu, DingTalk or WeCom | By design not | People sign in only with Beacon's own accounts ([Invite your team](../guide/people.md)) |
+| Tickets: asking for access, confirming a sign-in | By design not | No approval workflow ([Goals](goals.md#not-doing)) |
+
+### Other protocols
+
+| What JumpServer has | Beacon | Notes |
+| --- | --- | --- |
+| SSH and SFTP | Yes | [Give agents a machine](../guide/machines.md) |
+| Databases | Partial | Through a machine, with `ssh -L`: the forward is recorded, the statements are not, and there is no web client ([Reach a database](../guide/machines.md#databases)) |
+| RDP and VNC | By design not | No remote desktop ([Goals](goals.md#not-doing)) |
+| Kubernetes | No | |
+| Telnet | No | |
+| Web applications | No | |
+
+## The vault: Vaultwarden and Bitwarden
+
+Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon's server can decrypt the items, so that an agent can use a secret without seeing it ([Security](../guide/vault.md#security)). The apps around Bitwarden are the largest gap.
+
+### Items
+
+| What Bitwarden has | Beacon | Notes |
+| --- | --- | --- |
+| Logins with a username, a password, a TOTP secret and addresses | Yes | [What it holds](../guide/vault.md#items) |
+| Matching a login's addresses to a page | Partial | Bitwarden's six match types; the base domain comes from a short built-in list, not the Public Suffix List, and there are no equivalent domains ([How addresses match](../guide/vault.md#matching)) |
+| Secure notes, cards, identities and SSH keys | Yes | And API credentials, which Bitwarden lacks ([What it holds](../guide/vault.md#items)) |
+| Custom fields | Partial | Text, hidden and yes/no; no linked fields ([What it holds](../guide/vault.md#items)) |
+| Password history | Yes | The last five ([What it holds](../guide/vault.md#items)) |
+| Asking for the password again on an item | Yes | "Reprompt" ([What it holds](../guide/vault.md#items)) |
+| Cloning an item | No | |
+| Passkeys kept in a login | No | |
+
+### Organising
+
+| What Bitwarden has | Beacon | Notes |
+| --- | --- | --- |
+| Folders | Partial | Each person's own; not nested ([What it holds](../guide/vault.md#items)) |
+| Favourites | Yes | Each person's own, shared items included ([What it holds](../guide/vault.md#items)) |
+| A trash, emptied after 30 days, with restore | Yes | [Trash, folders and favourites](../guide/vault.md#organise) |
+| Search | Yes | By name, username, address and the other summaries; not in notes ([In the console](../guide/vault.md#in-the-console)) |
+
+### Sharing
+
+| What Bitwarden has | Beacon | Notes |
+| --- | --- | --- |
+| Collections | Yes | [Personal vault and collections](../guide/vault.md#sharing) |
+| Groups | Yes | [Personal vault and collections](../guide/vault.md#sharing) |
+| Collection permissions | Partial | View without passwords, view, edit and manage; no "edit, except passwords" ([Personal vault and collections](../guide/vault.md#sharing)) |
+| Roles: owner, admin, manager, user, custom | Partial | Beacon's owners manage every collection, and `manage` on a collection is much like a manager; no admin or custom roles ([Personal vault and collections](../guide/vault.md#sharing)) |
+| Policies | Partial | Two-factor sign-in can be required; the other policies are missing ([Two-factor sign-in](../guide/people.md#two-factor-sign-in)) |
+| Event logs | Yes | Every reveal, copy, use, export, grant and change, in the audit log and the item's history ([Security](../guide/vault.md#security)) |
+| An administrator recovering someone's account | Yes | An owner makes a password reset link; the vault stays readable, since the server holds its key ([Passwords](../guide/people.md#passwords)) |
+| Several organisations | No | One team per Beacon |
+
+### Generator and TOTP
+
+| What Bitwarden has | Beacon | Notes |
+| --- | --- | --- |
+| Passwords and passphrases | Yes | [Generator and TOTP](../guide/vault.md#generator) |
+| TOTP codes counting down, with SHA-1, SHA-256 or SHA-512 and `otpauth://` addresses | Yes | [Generator and TOTP](../guide/vault.md#generator) |
+| Usernames and email aliases | No | |
+| The history of generated passwords | No | |
+| Reading a TOTP secret from a QR code | No | Paste the secret or its `otpauth://` address |
+
+### Send, emergency access and attachments
+
+| What Bitwarden has | Beacon | Notes |
+| --- | --- | --- |
+| Text Sends, encrypted in the browser, with a password, a view limit, expiry and deletion dates, and the sender hidden | Yes | [Send](../guide/vault.md#send) |
+| File Sends | No | |
+| Emergency access with a wait time, approved or rejected | Yes | The grantor is told in the alert chat and above their vault, not by email ([Emergency access](../guide/vault.md#emergency-access)) |
+| Emergency takeover | Partial | Moves the grantor's personal items to the contact; does not hand over the account itself ([Emergency access](../guide/vault.md#emergency-access)) |
+| Attachments, with size limits | Yes | Encrypted on the server ([Attachments](../guide/vault.md#attachments)) |
+
+### Import and export
+
+| What Bitwarden has | Beacon | Notes |
+| --- | --- | --- |
+| Import from other password managers | Partial | Bitwarden JSON and CSV, 1Password CSV, Chrome, Edge and Firefox CSV and KeePass 2 XML; Bitwarden reads far more ([Import and export](../guide/vault.md#import-export)) |
+| Export | Partial | Bitwarden's JSON, plain or password-protected; no CSV ([Import and export](../guide/vault.md#import-export)) |
+| Exporting an organisation's items | Partial | One collection at a time ([Import and export](../guide/vault.md#import-export)) |
+
+### Reports
+
+| What Bitwarden has | Beacon | Notes |
+| --- | --- | --- |
+| Exposed passwords, through Have I Been Pwned | Yes | When an owner switches it on ([Reports](../guide/vault.md#reports)) |
+| Reused and weak passwords, and unsecured websites | Yes | And passwords not changed for a year ([Reports](../guide/vault.md#reports)) |
+| Sites where two-step login is not switched on | No | |
+| A data breach report for an email address | No | |
+
+### Two-factor sign-in
+
+| What Bitwarden has | Beacon | Notes |
+| --- | --- | --- |
+| Authenticator app codes, with recovery codes | Yes | [Two-factor sign-in](../guide/people.md#two-factor-sign-in) |
+| Email codes, security keys (WebAuthn), YubiKey OTP and Duo | No | |
+| Remembering a device | No | |
+
+### Apps and filling
+
+| What Bitwarden has | Beacon | Notes |
+| --- | --- | --- |
+| A web vault | Yes | [In the console](../guide/vault.md#in-the-console) |
+| A browser extension | Partial | Chrome, Edge and Firefox, built from the repository; not in the browsers' stores, and none for Safari ([Install](../guide/vault.md#browser-install)) |
+| Listing, copying and filling the page's logins, with a shortcut and an icon in login fields | Yes | [Use](../guide/vault.md#browser-use) |
+| Offering to save a new login, or to update a changed password | No | |
+| Filling when a page loads | No | |
+| Locking the vault after a time, with a PIN or biometrics | Partial | Secrets need a sign-in within the last 15 minutes; there is no lock, PIN or biometrics ([What the extension may do](../guide/vault.md#browser-security)) |
+| A command line | Partial | On the host only: import and export of collections, and the purge; agents use REST and MCP instead ([Command line](../guide/vault.md#cli)) |
+| Desktop apps | No | |
+| Phone apps, filling in other apps | No | |
+| The vault offline | No | |
+
+### Administration and encryption
+
+| What Bitwarden has | Beacon | Notes |
+| --- | --- | --- |
+| Managing people: invitations, disabling, signing out, resetting two-factor | Yes | [Invite your team](../guide/people.md#invite-people) |
+| Invitations and notices by email | No | Invitations are one-time links to pass on |
+| End-to-end encryption: the server never sees a key | By design not | Beacon's server decrypts items, so that it can send an API credential for an agent that may not see it ([Security](../guide/vault.md#security)). Send is the exception |
+
+## What only Beacon does
+
+None of the three does these:
+
+- **Agents are users.** An agent is an identity of its own that acts for one person and never does more than that person's role allows, read afresh on every request. It signs in to MCP through the browser, or holds a token with scopes and an expiry. It reaches machines through the same SSH channel as people, without a machine key, and everything it does is named `person / agent` ([Agents](../guide/people.md#agents), [Give agents a machine](../guide/machines.md)).
+- **Several locations, and a reason.** A monitor is checked from the probe locations you choose. It is down when at least two locations fail it and they are at least half of those reporting, or when the only location reporting fails it, so one location's bad network among several wakes nobody. Every failed check keeps its reason: `dns`, `connect`, `tls`, `timeout`, `http_status`, `keyword` and the rest. Uptime Kuma checks from the one place it runs ([When a monitor is down](../guide/monitoring.md#evaluation), [Why a check failed](../guide/monitoring.md#reasons)).
+- **Secrets used without being seen.** An agent with a `use` grant on an API credential sends its request through Beacon. Beacon puts the secret in the header and takes it out of the answer ([Agents: use without seeing](../guide/vault.md#agents)).
+- **One timeline.** One call, `get_alert`, returns an alert with each location's result, the changes just before it, the agents woken, the sessions and commands on its machines, and the notes people and agents left, in time order ([The evidence](../guide/on-call.md#the-evidence)).
+
+## Known gaps
+
+Every row above marked Partial or No, in one place.
+
+**Monitoring, against Uptime Kuma:**
+
+- Partial: JSON queries (a path, not JSONata); DNS (no CAA or SOA); Docker (each probe's own host only); MongoDB (no command of your own); MQTT (connection only); gRPC (health service only); IPv4 or IPv6 only (not in the console's form); notification services (14 against about 90); badges (uptime over 24 hours or 30 days, the latest response time); languages (English and Chinese); Prometheus metrics (results by location, not the monitors' state); how long history is kept (set on VictoriaMetrics).
+- No: Microsoft SQL Server, Kafka, RabbitMQ, RADIUS, SNMP, game servers, a real browser and Tailscale monitors; NTLM, OAuth 2 and client certificates; HTTP and SOCKS proxies; message templates; custom CSS; a page that refreshes itself; analytics and hiding a page from search engines; maintenance every so many days; badge styles; clearing a monitor's statistics.
+
+**The bastion, against JumpServer:**
+
+- Partial: machines in networks the bastion cannot reach (a connector on each); creating the account on the machine (a person runs the lines); your own SSH client (registered keys only); terminal font and theme; sharing a live session (watching only); command records (exit statuses need bash 4.4, and lines inside programs are in the recording only); exporting logs (JSON through the API); databases (port forwarding, no statements recorded).
+- No: importing machines from a file; organisations; favourite machines; account templates; accounts named at connection time; copy and paste control; sign-in limits by address or time; typing into several sessions; split screen; a watermark; locking one session; Ansible playbooks; scheduled jobs; sending a file to many machines; SMS, RADIUS and passkeys; Kubernetes; Telnet; web applications.
+
+**The vault, against Vaultwarden and Bitwarden:**
+
+- Partial: address matching (short suffix list, no equivalent domains); custom fields (no linked fields); folders (not nested); collection permissions (no "edit, except passwords"); roles (no admin or custom roles); policies (two-factor only); emergency takeover (items, not the account); import (six formats); export (no CSV); exporting a whole organisation (a collection at a time); the browser extension (no stores, no Safari); locking (a recent sign-in, no lock); the command line (on the host only).
+- No: cloning an item; passkeys; several organisations; usernames and email aliases; the generator's history; QR codes; file Sends; reports of missing two-step login and of breaches; email codes, security keys, YubiKey and Duo; remembering a device; offering to save or update a login; filling when a page loads; desktop and phone apps; the vault offline; email invitations and notices.
+
+## How to check
+
+Each part's code is in the repository, with its tests beside it:
+
+| Part | Code | Tests to read first |
+| --- | --- | --- |
+| Monitors and their verdict | `internal/monitor`, `internal/monitors`, `internal/probe` | `TestQuorumOfLocations`, `TestDownAfterRetriesUpOnFirstSuccess`, `TestUpsideDownPauseMaintenance` |
+| Notification channels | `internal/channels` | `TestChannelsDeliverAndRetry` |
+| Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges` |
+| The bastion | `internal/sshgate`, `internal/store` (access and command rules) | `TestAccessRules`, `TestCommandRules`, `TestTerminateAndWatch`, `TestJobs` |
+| The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestReports` |
+| The timeline | `internal/bridge` | `TestTimeline` |
+| The console | `frontend/src/areas`: monitoring, access, vault and platform | No unit tests of its own; `internal/web` tests what serves it |
+
+`go test ./...` runs them all. If a row here is wrong, [open an issue](https://github.com/openlinkos/beacon/issues).
