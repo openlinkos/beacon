@@ -15,7 +15,7 @@ It describes Beacon `v0.3.0-rc.54`, and the three as their open-source releases 
 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 38 | 12 | 17 | 1 |
+| Uptime Kuma | 45 | 12 | 10 | 1 |
 | JumpServer | 25 | 8 | 18 | 5 |
 | Vaultwarden and Bitwarden | 22 | 13 | 17 | 1 |
 
@@ -59,11 +59,11 @@ Beacon also checks container registries, Git repositories and when a domain's re
 | --- | --- | --- |
 | Interval, retries, retry interval and timeout | Yes | [Monitor types](../guide/monitoring.md#types) |
 | Reminders while a monitor stays down | Yes | `resend_interval` ([When a monitor is down](../guide/monitoring.md#evaluation)) |
-| Upside-down mode | Yes | Not on a group ([When a monitor is down](../guide/monitoring.md#evaluation)) |
+| Upside-down mode | Yes | A group refuses it: set it on the monitors in the group ([When a monitor is down](../guide/monitoring.md#evaluation)) |
 | Method, headers, body, accepted status codes, redirects, ignoring TLS errors | Yes | [Monitor types](../guide/monitoring.md#types) |
 | Basic authentication and a bearer token | Yes | The secret is a file on each probe, never in the monitor ([Monitor types](../guide/monitoring.md#types)) |
 | Tags with values and colours, a description, a parent group | Yes | [Monitor types](../guide/monitoring.md#types) |
-| IPv4 or IPv6 only | Partial | `ip_version` through the API and in files; not in the console's form ([Monitor types](../guide/monitoring.md#types)) |
+| IPv4 or IPv6 only | Yes | `ip_version`, **IP version** in the console's form ([Monitor types](../guide/monitoring.md#types)) |
 | NTLM, OAuth 2 client credentials, a client certificate (mTLS) | No | |
 | An HTTP or SOCKS proxy | No | |
 
@@ -74,7 +74,7 @@ Beacon also checks container registries, Git repositories and when a domain's re
 | Many notification services | Partial | 14: a signed webhook, Slack, Discord, Telegram, Microsoft Teams, email, Feishu, DingTalk, WeCom, Pushover, Bark, ntfy, Gotify and Matrix. Uptime Kuma has about 90 ([Notification channels](../guide/monitoring.md#channels)) |
 | A **Test** button | Yes | [Notification channels](../guide/monitoring.md#channels) |
 | Default channels, and adding a channel to every monitor | Yes | [Notification channels](../guide/monitoring.md#channels) |
-| Message templates of your own | No | Messages have a fixed shape: the title, the text, the monitor, the reason and a link to the incident |
+| Message templates of your own | Yes | A title and a body per channel, with placeholders or Go templates, previewed in the channel's form; a small, safe set of functions rather than LiquidJS ([Message templates](../guide/monitoring.md#message-templates)) |
 
 ### Status pages
 
@@ -87,9 +87,9 @@ Beacon also checks container registries, Git repositories and when a domain's re
 | A pinned announcement, and incidents | Yes | Incidents come from the alerts, with notes marked `public:` as their updates ([Incidents and updates](../guide/status-pages.md#incidents-and-updates)) |
 | Certificate expiry beside each monitor | Yes | `show_cert_expiry` ([Define your own page](../guide/status-pages.md#define-your-own-page)) |
 | Maintenance on the page | Yes | [Maintenance](../guide/status-pages.md#maintenance) |
-| Custom CSS | No | |
-| The page refreshing itself in the browser | No | |
-| Analytics, and hiding the page from search engines | No | Search engines may always index a status page |
+| Custom CSS | Yes | For one page and its incidents; it may restyle anything but load nothing, so no fonts or images from elsewhere ([In the browser](../guide/status-pages.md#in-the-browser)) |
+| The page refreshing itself in the browser | Yes | Every 5 minutes, or `refresh_seconds`, without a reload ([In the browser](../guide/status-pages.md#in-the-browser)) |
+| Analytics, and hiding the page from search engines | Partial | `noindex` hides it from search engines; no analytics, since a page loads nothing from elsewhere ([In the browser](../guide/status-pages.md#in-the-browser)) |
 
 ### Maintenance and badges
 
@@ -97,16 +97,16 @@ Beacon also checks container registries, Git repositories and when a domain's re
 | --- | --- | --- |
 | Manual maintenance, and a single window | Yes | [Maintenance](../guide/monitoring.md#maintenance) |
 | Recurring on weekdays, on days of the month, or by cron, in a time zone | Yes | [Maintenance](../guide/monitoring.md#maintenance) |
-| Recurring every so many days | No | A cron expression comes close |
+| Recurring every so many days | Yes | `interval`, 1 to 365 days, from a time of day in a time zone ([Maintenance](../guide/monitoring.md#maintenance)) |
 | Badges for status, uptime, response time and certificate expiry | Partial | Uptime over 24 hours or 30 days, not any period; response time is the latest check's, not an average ([Badges](../guide/monitoring.md#badges)) |
-| A badge's style, label and colours set in its address | No | |
+| A badge's style, label and colours set in its address | Yes | shields.io's four styles, `label`, `labelColor` and `color` ([Badges](../guide/monitoring.md#badges)) |
 
 ### The console
 
 | What Uptime Kuma has | Beacon | Notes |
 | --- | --- | --- |
 | The list of monitors with heartbeat bars and 24-hour uptime | Yes | [Monitors and status pages](../guide/console.md#monitors-and-status-pages) |
-| Search, and filters by state and tag | Yes | [Monitors and status pages](../guide/console.md#monitors-and-status-pages) |
+| Search, and filters by state and tag | Yes | And by type; down and degraded first, paused last, as Uptime Kuma sorts ([Monitors and status pages](../guide/console.md#monitors-and-status-pages)) |
 | Pausing, resuming and deleting several monitors at once | Yes | [Monitors and status pages](../guide/console.md#monitors-and-status-pages) |
 | Cloning a monitor | Yes | A paused copy ([Add a monitor](../guide/monitoring.md#add-an-http-monitor)) |
 | A response-time chart, and uptime over 24 hours, 30 days and a year | Yes | Response times by location ([Monitors and status pages](../guide/console.md#monitors-and-status-pages)) |
@@ -125,7 +125,7 @@ Beacon also checks container registries, Git repositories and when a domain's re
 | Leaving the sign-in to a reverse proxy, or turning it off | By design not | People sign in only with Beacon's own accounts ([Invite your team](../guide/people.md)) |
 | SQLite, or a database server | Yes | SQLite, or [PostgreSQL](../self-hosting/postgres.md) rather than MariaDB |
 | Choosing how long history is kept | Partial | Set on VictoriaMetrics (400 days in the reference deployment), not in the console ([Backup and restore](../self-hosting/backup.md)) |
-| Clearing a monitor's statistics | No | |
+| Clearing a monitor's statistics | Yes | Uptime, latest checks and events kept by Beacon; the probes' results in VictoriaMetrics stay ([Add a monitor](../guide/monitoring.md#add-an-http-monitor)) |
 | Exporting and importing monitors | Yes | YAML files, with a dry run ([Files, import and export](../guide/monitoring.md#files-import-and-export)) |
 
 ## The bastion: JumpServer
@@ -360,8 +360,8 @@ Every row above marked Partial or No, in one place.
 
 **Monitoring, against Uptime Kuma:**
 
-- Partial: JSON queries (a path, not JSONata); DNS (no CAA or SOA); Docker (each probe's own host only); MongoDB (no command of your own); MQTT (connection only); gRPC (health service only); IPv4 or IPv6 only (not in the console's form); notification services (14 against about 90); badges (uptime over 24 hours or 30 days, the latest response time); languages (English and Chinese); Prometheus metrics (results by location, not the monitors' state); how long history is kept (set on VictoriaMetrics).
-- No: Microsoft SQL Server, Kafka, RabbitMQ, RADIUS, SNMP, game servers, a real browser and Tailscale monitors; NTLM, OAuth 2 and client certificates; HTTP and SOCKS proxies; message templates; custom CSS; a page that refreshes itself; analytics and hiding a page from search engines; maintenance every so many days; badge styles; clearing a monitor's statistics.
+- Partial: JSON queries (a path, not JSONata); DNS (no CAA or SOA); Docker (each probe's own host only); MongoDB (no command of your own); MQTT (connection only); gRPC (health service only); notification services (14 against about 90); analytics and hiding a page from search engines (hiding only); badges (uptime over 24 hours or 30 days, the latest response time); languages (English and Chinese); Prometheus metrics (results by location, not the monitors' state); how long history is kept (set on VictoriaMetrics).
+- No: Microsoft SQL Server, Kafka, RabbitMQ, RADIUS, SNMP, game servers, a real browser and Tailscale monitors; NTLM, OAuth 2 and client certificates; HTTP and SOCKS proxies.
 
 **The bastion, against JumpServer:**
 
@@ -379,9 +379,9 @@ Each part's code is in the repository, with its tests beside it:
 
 | Part | Code | Tests to read first |
 | --- | --- | --- |
-| Monitors and their verdict | `internal/monitor`, `internal/monitors`, `internal/probe` | `TestQuorumOfLocations`, `TestDownAfterRetriesUpOnFirstSuccess`, `TestUpsideDownPauseMaintenance` |
-| Notification channels | `internal/channels` | `TestChannelsDeliverAndRetry` |
-| Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges` |
+| Monitors and their verdict | `internal/monitor`, `internal/monitors`, `internal/probe` | `TestQuorumOfLocations`, `TestDownAfterRetriesUpOnFirstSuccess`, `TestUpsideDownPauseMaintenance`, `TestClearStats` |
+| Notification channels | `internal/channels` | `TestChannelsDeliverAndRetry`, `TestTemplatesUsedForFiringAndRecovery` |
+| Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges`, `TestStatusPageLook`, `TestBadgeLooks` |
 | The bastion | `internal/sshgate`, `internal/store` (access and command rules) | `TestAccessRules`, `TestCommandRules`, `TestTerminateAndWatch`, `TestJobs` |
 | The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestReports` |
 | The timeline | `internal/bridge` | `TestTimeline` |
