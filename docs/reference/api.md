@@ -165,6 +165,7 @@ Where alerts are told besides the on-call people ([Notification channels](../gui
 | `PUT /api/v1/notification-channels/{id}` | `config:write` | Change a channel; a secret left out keeps its value, one given as `""` is cleared, and the type stays |
 | `DELETE /api/v1/notification-channels/{id}` | `config:write` | Remove a channel and what waits for it |
 | `POST /api/v1/notification-channels/{id}/test` | `config:write` | Send a test message now: `ok`, `error` (the provider's answer, never an address or a secret) and `duration_ms` |
+| `POST /api/v1/notification-channels/preview` | `config:write` | What `title_template` and `body_template` make of a `firing` and a `resolved` message of a sample monitor; `bad_input` says what is wrong with them. A channel keeps its templates as `title_template` and `body_template` ([Message templates](../guide/monitoring.md#message-templates)) |
 
 ## Machines and sessions
 

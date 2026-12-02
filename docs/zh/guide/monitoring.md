@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c5a90459
+sourceHash: sha256-2b244c43
 ---
 
 # 检测一个服务
@@ -217,12 +217,42 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 
 - **密钥**（带令牌的 URL、密码、机器人令牌）用主密钥封存，之后不再显示。控制台只显示哪些已设置。修改时没给出的密钥保持不变。
 - **哪些渠道收到告警**：监控的 `channels`。没有指定渠道的监控的告警，以及不属于任何监控的告警，发到**默认**渠道。新监控没有指定自己的渠道时，会用默认渠道。**应用到全部**把一个渠道加到所有监控上。
-- **说什么**：触发和恢复，用配置的语言，带监控、原因和事故链接；监控要求时，持续故障期间还会发提醒。
+- **说什么**：触发和恢复，用配置的语言，带监控、原因和事故链接；监控要求时，持续故障期间还会发提醒。渠道可以用自己的措辞（[消息模板](#message-templates)）。
 - **投递**：消息在数据库里的队列中等待。失败的消息一分钟后重试，之后间隔翻倍，最长一小时，一天后放弃。重启不会丢消息。渠道页面显示待投递的消息和最近一次错误。
 
 渠道由人或独立凭据用 `config:write` 修改；Agent 不行，因为渠道会把告警发出 Beacon。REST 接口见[通知渠道](../reference/api.md#notification-channels)。
 
 有通知渠道之前的通知 Webhook 和 Slack 设置，在首次启动时变成了同类型的默认渠道，地址和密钥不变。旧设置还生效时，Beacon 继续通过它发送，它对应的渠道保持安静。在**设置**的**告警**分区清除这项设置（或者 `PATCH /api/v1/settings/alerting`，把它的密钥设为 `""`），渠道就会接手。
+
+### 消息模板 {#message-templates}
+
+渠道可以自己决定消息怎么写：一个**标题**和一个**正文**，在渠道表单的**自定义消息内容**里设置（API 中是 `title_template` 和 `body_template`）。它们用于触发、恢复和重复提醒。留空时，渠道照旧说它一直说的话。输入时，表单会显示它们对一个示例监控的触发和恢复生成什么，不能用的模板无法保存。
+
+花括号里的占位符会被替换成对应的值：
+
+| 占位符 | 内容 |
+| --- | --- |
+| `{monitor}` | 监控的名称；不属于任何监控的告警，用告警的标题 |
+| `{status}` | 触发中、已恢复或仍在告警，用配置的语言 |
+| `{event}` | `firing`、`resolved` 或 `reminder`，用于条件判断 |
+| `{reason}` | 失败原因，如 `http_status`（[检测为什么失败](#reasons)） |
+| `{locations}` | 失败的检测点，用名称 |
+| `{url}` | 事故页面 |
+| `{time}` | 触发、恢复或提醒的时间，如 `2026-12-02 15:04 UTC` |
+| `{severity}` | 严重、警告或提示 |
+| `{title}` | Beacon 自己的标题，如 `【告警】Shop 故障` |
+
+::: v-pre
+两者都是 Go 模板（[`text/template`](https://pkg.go.dev/text/template)），所以 `{monitor}` 也可以写成 `{{.Monitor}}`（`{url}` 写成 `{{.URL}}`）。模板可以用 `if`、`else` 和 `with` 做选择，用 `eq`、`ne`、`lt`、`le`、`gt`、`ge`、`and`、`or`、`not` 和 `len` 做比较，用 `upper`、`lower`、`trim` 和 `default` 处理取值：
+:::
+
+```
+{{if eq .Event "resolved"}}✅ {monitor} 已恢复{{else}}🔥 {monitor} 故障：{{default "原因不明" .Reason}}{{end}}
+检测点：{locations}
+{url}
+```
+
+除此之外都不允许：没有 `range`，不能用别的模板，也不能用 `printf`、`call` 或其他函数，所以模板执行得快，也只能说出这些值里有的东西。标题只有一行，至多 300 字符，生成至多 250 字符；正文至多 4000 字符，生成至多 4000 字符。正文自己决定链接放在哪里：在想放的地方写 `{url}`，Beacon 不再给纯文本消息加自己的链接。Slack、Pushover、Bark 和 ntfy 的链接按钮，以及签名 webhook 的 JSON 字段（`alert.url` 等）保持不变。如果发送时模板出错，渠道照旧用它平常的措辞，并记录这次失败。
 
 ## 维护 {#maintenance}
 

@@ -1,0 +1,120 @@
+package channels
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/monitor"
+)
+
+// A channel's own title and body: placeholders in braces or the template's fields, a few functions,
+// and nothing that loops, calls or reads what the data does not hold.
+func TestTemplatesChecked(t *testing.T) {
+	for _, ok := range [][2]string{
+		{"{status}: {monitor}", "{monitor} is {status} since {time}\nWhy: {reason}\nFrom: {locations}\n{url}"},
+		{`{{if eq .Event "resolved"}}OK{{else}}DOWN{{end}} {{upper .Monitor}}`, `{{default "no reason" .Reason}} · {{lower .Severity}} · {{len .Locations}}`},
+		{"", "{{with .Reason}}because {{.}}{{end}}"},
+		{"{nothing} stays as it is", "{{/* a comment */}}{event} {title}"},
+	} {
+		if err := CheckTemplates(ok[0], ok[1]); err != nil {
+			t.Errorf("%q, %q: %v", ok[0], ok[1], err)
+		}
+	}
+	for _, bad := range []struct{ title, body, want string }{
+		{"two\nlines", "", "one line"},
+		{"{{.Nope}}", "", ".Nope is not a field"},
+		{"", "{{range 1000000000}}x{{end}}", "range is not allowed"},
+		{"", `{{printf "%*d" 1000000000 1}}`, "printf is not allowed"},
+		{"", `{{call .Monitor}}`, "call is not allowed"},
+		{"", `{{define "x"}}y{{end}}{{template "x"}}`, "not allowed"},
+		{"", `{{.Monitor.Name}}`, "not a field"},
+		{"", "{{monitor}}", "function \"monitor\" not defined"},
+		{"", "{{if}}", "missing value"},
+		{strings.Repeat("x", 301), "", "at most 300"},
+		{"", strings.Repeat("x", 4001), "at most 4000"},
+		{"", "{{upper .Monitor | upper | upper}}{{.Title}}\x00", "control characters"},
+	} {
+		err := CheckTemplates(bad.title, bad.body)
+		if !errors.Is(err, ErrBadInput) || !strings.Contains(err.Error(), bad.want) {
+			t.Errorf("%q, %q: %v, want %q", bad.title, bad.body, err, bad.want)
+		}
+	}
+	if expand("{monitor} {{monitor}} {url} {{.URL}} {other}") != "{{.Monitor}} {{monitor}} {{.URL}} {{.URL}} {other}" {
+		t.Errorf("expand: %q", expand("{monitor} {{monitor}} {url} {{.URL}} {other}"))
+	}
+	// what a template makes is bounded, and stops the template when it would be too long
+	tmpl, err := parseTemplate("body_template", `{{.Monitor}}{{.Monitor}}{{.Monitor}}`, maxBodyTemplate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := execute(tmpl, TemplateData{Monitor: strings.Repeat("x", 2000)}, maxBody); !errors.Is(err, errTooLong) {
+		t.Errorf("too long: %v", err)
+	}
+}
+
+// A channel with templates says firing and recovery in its own words, with the monitor's name, the
+// failing locations by name, the reason, the link and the time; channels without keep Beacon's words.
+func TestTemplatesUsedForFiringAndRecovery(t *testing.T) {
+	ms := []monitor.Monitor{{ID: "web", Name: "Website", Channels: []string{"ops", "plain"}}}
+	s, st, now := newService(t, ms, map[string]bool{})
+	s.d.LocationName = func(id string) string { return map[string]string{"edge-1": "Los Angeles"}[id] }
+	ctx := context.Background()
+	who := Actor{Name: "alice", Via: "api"}
+	if _, err := s.Save(ctx, who, Input{ID: "ops", Name: "Ops", Type: "discord", Secrets: map[string]string{"webhook_url": "https://example.com/hook"},
+		TitleTemplate: "{{printf \"%d\" 1}}"}, false); !errors.Is(err, ErrBadInput) || !strings.Contains(err.Error(), "printf is not allowed") {
+		t.Errorf("a template it may not use: %v", err)
+	}
+	v, err := s.Save(ctx, who, Input{ID: "ops", Name: "Ops", Type: "discord", Secrets: map[string]string{"webhook_url": "https://example.com/hook"},
+		TitleTemplate: "{status}: {monitor}",
+		BodyTemplate:  "{{if eq .Event \"resolved\"}}{monitor} is back at {time}.{{else}}{monitor} fails from {locations}: {reason}.{{end}}\nSee {url}\n"}, false)
+	if err != nil || v.TitleTemplate != "{status}: {monitor}" || !strings.HasSuffix(v.BodyTemplate, "See {url}") {
+		t.Fatalf("save: %+v %v", v, err)
+	}
+	if _, err := s.Save(ctx, who, Input{ID: "plain", Name: "Plain", Type: "discord", Secrets: map[string]string{"webhook_url": "https://example.com/hook"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	starts := now.Add(-3 * time.Minute)
+	s.Notify(bridge.Transition{Event: "firing", Group: "g1", Severity: "critical", Title: "Website is down", Monitor: "web", Reason: "timeout",
+		Locations: "edge-1, edge-2", URL: "https://status.example.com/alerts/g1", StartsAt: starts})
+	s.Notify(bridge.Transition{Event: "resolved", Group: "g1", Severity: "critical", Title: "Website is down", Monitor: "web",
+		URL: "https://status.example.com/alerts/g1", StartsAt: starts, ResolvedAt: *now})
+	got := map[string]Message{}
+	for _, n := range st.Notices() {
+		var m Message
+		if err := json.Unmarshal(n.Body, &m); err != nil {
+			t.Fatal(err)
+		}
+		got[n.Channel+" "+n.Event] = m
+	}
+	if m := got["ops firing"]; m.Title != "Firing: Website" || !m.Templated ||
+		m.Text != "Website fails from Los Angeles, edge-2: timeout.\nSee https://status.example.com/alerts/g1" || m.URL == "" {
+		t.Errorf("firing in its own words: %+v", m)
+	}
+	if m := got["ops resolved"]; m.Title != "Resolved: Website" || m.Text != "Website is back at 2026-12-01 08:00 UTC.\nSee https://status.example.com/alerts/g1" {
+		t.Errorf("recovery in its own words: %+v", m)
+	}
+	if m := got["plain firing"]; m.Title != "[Firing] Website is down" || m.Text != "Critical · timeout" || m.Templated {
+		t.Errorf("a channel without templates says what it always has: %+v", m)
+	}
+	if line(got["ops firing"]) != "Firing: Website\nWebsite fails from Los Angeles, edge-2: timeout.\nSee https://status.example.com/alerts/g1" ||
+		line(got["plain firing"]) != "[Firing] Website is down\nCritical · timeout\nhttps://status.example.com/alerts/g1" {
+		t.Errorf("plain text: the link once, where the template put it: %q", line(got["ops firing"]))
+	}
+
+	// the preview: the same words, from sample values
+	p, err := s.Preview("{status}: {monitor}", "{monitor} · {reason} · {locations}")
+	if err != nil || p.Firing.Title != "Firing: Shop" || p.Firing.Text != "Shop · http_status · Los Angeles, Frankfurt" || p.Resolved.Title != "Resolved: Shop" {
+		t.Errorf("preview: %+v %v", p, err)
+	}
+	if p, err := s.Preview("", ""); err != nil || p.Firing.Title != "[Firing] Shop is down" || !strings.HasSuffix(p.Firing.Text, "https://status.example.com/alerts/a1b2c3") {
+		t.Errorf("preview without templates: %+v %v", p, err)
+	}
+	if _, err := s.Preview("{{.Nope}}", ""); !errors.Is(err, ErrBadInput) {
+		t.Errorf("preview of a bad template: %v", err)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
@@ -92,6 +93,37 @@ func (s *Service) message(t bridge.Transition) Message {
 	return m
 }
 
+// templateData is what a channel's templates say of a transition.
+func (s *Service) templateData(t bridge.Transition, m Message) TemplateData {
+	d := TemplateData{Monitor: t.Title, Status: statusWord(s.lang(), t.Event), Event: t.Event, Reason: t.Reason, URL: t.URL,
+		Severity: s.severity(t.Severity), Title: m.Title}
+	if mon, ok := s.monitor(t); ok && mon.Name != "" {
+		d.Monitor = mon.Name
+	}
+	var locs []string
+	for _, id := range strings.Split(t.Locations, ",") {
+		if id = strings.TrimSpace(id); id == "" {
+			continue
+		}
+		if s.d.LocationName != nil {
+			if name := s.d.LocationName(id); name != "" {
+				id = name
+			}
+		}
+		locs = append(locs, id)
+	}
+	d.Locations = strings.Join(locs, ", ")
+	at := s.d.Now()
+	switch {
+	case t.Event == "resolved" && !t.ResolvedAt.IsZero():
+		at = t.ResolvedAt
+	case t.Event == "firing" && !t.StartsAt.IsZero():
+		at = t.StartsAt
+	}
+	d.Time = at.UTC().Format("2006-01-02 15:04 UTC")
+	return d
+}
+
 // Notify queues a transition for its channels; the bridge calls it (Bridge.OnTransition).
 func (s *Service) Notify(t bridge.Transition) {
 	chs := s.routes(t)
@@ -99,10 +131,18 @@ func (s *Service) Notify(t bridge.Transition) {
 		return
 	}
 	msg := s.message(t)
-	body, _ := json.Marshal(msg)
+	plain, _ := json.Marshal(msg)
 	now := s.d.Now()
 	ns := make([]store.ChannelNotice, 0, len(chs))
 	for _, c := range chs {
+		body := plain
+		if c.TitleTemplate != "" || c.BodyTemplate != "" {
+			m, err := apply(msg, c.TitleTemplate, c.BodyTemplate, s.templateData(t, msg))
+			if err != nil {
+				s.d.Log.Warn("a notification channel's template failed; its usual words are sent", "channel", c.ID, "err", err)
+			}
+			body, _ = json.Marshal(m)
+		}
 		ns = append(ns, store.ChannelNotice{ID: now.UTC().Format("20060102T150405.000000000") + "-" + newID(), Channel: c.ID, Event: t.Event,
 			Group: t.Group, Body: body, Created: now, NextAt: now})
 	}

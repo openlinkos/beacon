@@ -568,6 +568,9 @@ func (e *Evaluator) alerts(m Monitor, s *state, now time.Time, locs map[string]s
 			"reason":      s.Reason,
 			"monitor":     m.ID,
 		}}
+		if m.Type != TypeGroup && len(s.Failing) > 0 {
+			a.Annotations["locations"] = strings.Join(s.Failing, ", ")
+		}
 		if m.ID == "drill" {
 			a.Annotations[exercise.ActiveAtAnnotation] = strconv.FormatInt(s.Since.UnixMilli(), 10)
 		}
@@ -584,6 +587,7 @@ func (e *Evaluator) alerts(m Monitor, s *state, now time.Time, locs map[string]s
 				"summary":     desc + " fails from some probe locations",
 				"description": fmt.Sprintf("%s fails%s, fewer than half of the locations that check it: %s.", desc, where, reasonOr(s.Reason)),
 				"runbook":     e.d.Runbooks + AlertDegraded + ".md", "monitor": m.ID,
+				"locations": strings.Join(s.Failing, ", "),
 			}}
 		}
 	} else {
