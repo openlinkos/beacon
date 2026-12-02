@@ -4,6 +4,8 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- A group monitor refuses `upside_down` with `config.invalid` (it never honoured it: a group's state is its monitors'), and the console's form no longer offers it for a group; a group stored with it loads without it.
+- The console's monitor list puts what needs a person first, as Uptime Kuma does: down and degraded, then pending, not yet checked, up, in maintenance and paused, by name within each. A type filter sits beside the state and tag filters, in the address with them (`?type=http`). `GET /api/v1/monitors` still lists by name.
 - REST answers 503 instead of 502 when a machine, a vault credential's service or something Beacon relies on cannot be reached (`machine.unreachable`, `machine.disconnected`, `vault.upstream`, `upstream`): proxies such as Cloudflare replace a 502's body with their own page, which hid the error code from agents.
 
 ## 0.3.0

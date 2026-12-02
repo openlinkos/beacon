@@ -150,6 +150,7 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Every probe location when none is chosen. A monitor is down when at least two locations, and half of those reporting, agree.": "不选则使用所有检测点。至少两个、且不少于有结果检测点一半的检测点一致时，监控项才算故障。",
 	"Every severity":                "所有级别",
 	"Every tag":                     "所有标签",
+	"Every type":                    "所有类型",
 	"Expect a push every (seconds)": "推送间隔（秒）",
 	"Expected answers":              "期望的解析结果",
 	"Failed checks in a row, beyond the first, before it is down.": "首次失败之后，再连续失败多少次才判为故障。",

@@ -1,8 +1,10 @@
-// Monitors: Uptime Kuma's two panes. The list on the left (search, state chips, tag filter, the last
-// checks of each as a heartbeat bar, bulk pause, resume and remove); the selected monitor on the right
-// (its state, stat cards, heartbeat bar, response times by location, each location's latest result,
-// its changes of state, maintenance and status pages). The address carries the selection
-// (/monitors/shop) and the filters (?status=down&tag=env:prod&q=shop). REST: /monitors, /tags.
+// Monitors: Uptime Kuma's two panes. The list on the left (search, state chips, tag and type filters,
+// the last checks of each as a heartbeat bar, bulk pause, resume and remove), down and degraded first,
+// then pending, not yet checked, up, in maintenance and paused, by name within each; the selected
+// monitor on the right (its state, stat cards, heartbeat bar, response times by location, each
+// location's latest result, its changes of state, maintenance and status pages). The address carries
+// the selection (/monitors/shop) and the filters (?status=down&tag=env:prod&type=http&q=shop). REST:
+// /monitors (by name, as it has always been), /tags.
 import { useMemo, useState } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
@@ -12,7 +14,7 @@ import { useCan } from '../../lib/session'
 import { Chart, EmptyState, HeartbeatBar, Menu, Mono, SkeletonRows, StatCard, copyText, toast, useConfirm } from '../../ui'
 import type { MenuItem } from '../../ui'
 import {
-  beatStatus, Chips, locationName, ms, percent, reasonText, serviceSummary, severityWords, statuses, StatusPill, statusWord, Tags,
+  beatStatus, byState, Chips, locationName, monitorTypes, ms, percent, reasonText, serviceSummary, severityWords, statuses, StatusPill, statusWord, Tags,
   typeWords, useLocations,
 } from './shared'
 import { regionWords } from './shared'
@@ -68,6 +70,7 @@ export function MonitorsPage({ selected, query }: { selected?: string; query: UR
   const canWrite = useCan('config:write')
   const status = query.get('status') ?? ''
   const tag = query.get('tag') ?? ''
+  const type = query.get('type') ?? ''
   const q = query.get('q') ?? ''
   const list = useResource<MonitorList>('/monitors', { interval: 15_000, query: { beats: 30 } })
   const tags = useResource<{ tags: TagView[] }>('/tags')
@@ -81,7 +84,11 @@ export function MonitorsPage({ selected, query }: { selected?: string; query: UR
   const shown = all.filter(m =>
     (!status || m.state.status === status)
     && (!tag || (m.tags ?? []).some(x => x.name === tagName && (tagValue === undefined || x.value === tagValue)))
+    && (!type || m.type === type)
     && (!needle || [m.id, m.name, m.target ?? '', m.description ?? ''].some(s => s.toLowerCase().includes(needle))))
+    .sort(byState)
+  const typeCounts = new Map<string, number>()
+  for (const m of all) typeCounts.set(m.type, (typeCounts.get(m.type) ?? 0) + 1)
 
   const open = (id: string) => navigate(href('/monitors/' + encodeURIComponent(id)) + location.search)
   const add = canWrite && (
@@ -140,12 +147,22 @@ export function MonitorsPage({ selected, query }: { selected?: string; query: UR
               />
             </label>
             <Chips label={t('State')} value={status} options={chipOptions} onChange={v => setQuery({ status: v })} />
-            {(tags.data?.tags.length ?? 0) > 0 && (
-              <select className="mon-tag-filter" value={tag} aria-label={t('Tag')} onChange={e => setQuery({ tag: e.target.value })}>
-                <option value="">{t('Every tag')}</option>
-                {tags.data!.tags.map(x => <option key={x.name} value={x.name}>{x.name} ({x.monitors})</option>)}
-              </select>
-            )}
+            <div className="mon-filters">
+              {(tags.data?.tags.length ?? 0) > 0 && (
+                <select className="mon-tag-filter" value={tag} aria-label={t('Tag')} onChange={e => setQuery({ tag: e.target.value })}>
+                  <option value="">{t('Every tag')}</option>
+                  {tags.data!.tags.map(x => <option key={x.name} value={x.name}>{x.name} ({x.monitors})</option>)}
+                </select>
+              )}
+              {(typeCounts.size > 1 || type) && (
+                <select className="mon-tag-filter" value={type} aria-label={t('Type')} onChange={e => setQuery({ type: e.target.value })}>
+                  <option value="">{t('Every type')}</option>
+                  {monitorTypes.filter(x => typeCounts.has(x) || x === type).map(x => (
+                    <option key={x} value={x}>{t(typeWords[x])} ({typeCounts.get(x) ?? 0})</option>
+                  ))}
+                </select>
+              )}
+            </div>
             {canWrite && all.length > 0 && (
               picking === null
                 ? <button type="button" className="button btn-sm" onClick={() => setPicking([])}>{t('Select')}</button>
