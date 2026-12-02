@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-83af7335
+sourceHash: sha256-92ae4abd
 ---
 
 # 给 Agent 一台机器
@@ -81,7 +81,7 @@ CA 的私钥能让持有者进入每一台信任它的机器。它从不离开�
 
 一台机器只有一条记录：不论谁来添加，Beacon 都拒绝在另一台机器的地址上、或用另一台机器名下的任何一把主机密钥添加机器（`machine.alias`）。一台机器名下有它添加时出示的每一把主机密钥，不论固定的是哪一把；Beacon 开始全部询问之前添加的机器，在用 `-replace` 重新添加之前，名下只有固定的那一把。从另一台机器的镜像克隆出来的机器，在生成自己的主机密钥之前（`rm /etc/ssh/ssh_host_*; ssh-keygen -A`，再重新加载 sshd），和那台机器共用主机密钥。Beacon 自己主机上的机器，即回环或链路本地地址、`localhost` 上的机器，只能在主机上用 `beacon machine add` 添加。Beacon 启动时，会在日志里列出在开始拒绝之前就被记录了两次的机器；把不该有的那条记录移除。
 
-持有 `machines:write` 并能访问全部机器的人，在控制台的 **Machines** 页做同样的事：点名机器的凭据不能添加、修改或移除任何机器（[修改机器](../reference/permissions.md#changing-machines)）。**Add a machine** 填写名字、地址（`host` 或 `host:port`，或 NAT 后面）、账户（不填则是 `beacon`）、是否核心、备注；NAT 后面的机器还要填它连出来用的密钥，主机密钥可选。成功后页面只显示一次机器上要做的配置，和命令打印的是同一段。机器页面可以改备注、是否核心和账户，重新固定主机密钥（并显示旧指纹和新指纹），NAT 后面的机器还可以更换连出来用的密钥。**移除** 会先确认，并说明后果：机器被忘掉，打开的连接器会关掉，会话记录仍然保留。
+持有 `machines:write` 并能访问全部机器的人，在控制台的**机器**页做同样的事：点名机器的凭据不能添加、修改或移除任何机器（[修改机器](../reference/permissions.md#changing-machines)）。**添加机器**填写名字、Beacon 如何连接它（**通过地址**，即 `host` 或 `host:port`；或 **NAT 之后：由它向外连接**，并填它向外连接用的密钥）、账号（除非修改，第一个是 `beacon`）、分组、标签、操作系统、备注；所有者还可以标为核心机器。添加后抽屉显示机器上要做的配置，和命令打印的是同一段。有 `machines:write` 时，机器的抽屉在**机器需要的设置**里再次显示它。抽屉的**编辑**可以改备注、账号、分组、标签和操作系统，所有者还可以改核心标记。重新固定主机密钥或更换连接器密钥，请在主机上用 `beacon machine add … -replace` 和 `beacon machine connector`。**移除**会先确认，并说明后果：机器被忘掉，它上面打开的连接会关掉，会话记录仍然保留。
 
 Beacon 连不进去的机器，换个方向添加：见 [NAT 后面的机器](#machines-behind-nat)。
 
@@ -105,13 +105,15 @@ docker exec beacon beacon machine import /tmp/machines.csv -commit    # 添加�
 
 ## 检查机器 SSH {#check-machine-ssh}
 
-配置并重新加载 sshd 后，在**机器 → 通过 SSH 连接**中打开已登记的机器，选择**检查机器 SSH**。你需要值班角色，或另一个允许对这台机器使用 SSH 的角色。Beacon 检查登记的连接路径与固定主机密钥，并尝试用短期证书登录，期间不会打开 shell 或执行命令。登录后可看到检查停在哪一步；审计日志以 `machine_ssh_check` 记录这次检查。
+配置并重新加载 sshd 后，在**机器**页打开这台机器，在抽屉底部选择**检测 SSH**（`POST /api/v1/machines/{name}/check`）。你需要 `machines:ssh`（值班或更高角色），并且能访问这台机器；两者都有时才会出现这个按钮。Beacon 检查登记的连接路径与固定主机密钥，并尝试用短期证书登录，期间不会打开 shell 或执行命令。抽屉里会显示检查停在哪一步，例如 `connector_disconnected`、`host_key_mismatch` 或 `authentication_incomplete`；审计日志以 `machine_ssh_check` 记录这次检查。
 
 **机器 SSH 已就绪**表示 Beacon 到机器的握手通过。接着用下文的个人连接验证工作站能否访问，以及个人密钥能否登录。证书登录未完成时，检查机器账号、`TrustedUserCAKeys` 和 sshd 日志。主机密钥不匹配时，先核对机器指纹再更新固定密钥。NAT 后的机器需要让连接器登记到正确 sshd 端口的转发。
 
 ## 以自己的身份连接 {#connect-as-yourself}
 
-有值班或更高角色时，在**你的账号 → 个人 SSH 密钥**登记专供个人账号使用的公钥。需要新密钥时，在工作站上生成。
+要在浏览器里操作，在机器抽屉底部选择**打开终端**：它以你能开 shell 的第一个账号，在**终端**页打开这台机器，不需要你自己的密钥。要用你自己的 `ssh`、`scp` 和 `rsync`，按本节其余步骤操作。
+
+有值班或更高角色时，在**我的账号 › SSH 密钥**里用**添加 SSH 公钥**登记专供个人账号使用的公钥。需要新密钥时，在工作站上生成。
 
 ```bash
 mkdir -p -m 700 ~/.ssh
@@ -120,9 +122,26 @@ ssh-keygen -t ed25519 -f ~/.ssh/beacon-personal
 
 只登记 `~/.ssh/beacon-personal.pub` 的内容，配套私钥留在工作站。Beacon 只允许把同一个密钥指纹登记给一个身份，所以同一台工作站上的 Agent 也需要另用一把密钥。
 
-打开**机器 → edge-1 → 通过 SSH 连接**。把页面给出的 `Host` 段复制到 `~/.ssh/beacon-personal.conf`，将主机密钥行追加到 `~/.ssh/known_hosts`。如果私钥保存在其他路径，请修改 `IdentityFile`。运行 `ssh -F ~/.ssh/beacon-personal.conf beacon-edge-1 hostname`。这份独立配置会选用你的密钥，并以个人账号建立新的连接。参考部署会设置 `ssh.public_address`，让控制台能显示这些配置。
+在**机器**页打开 `edge-1`。设置了通道的公开地址时（`ssh.public_address`，参考部署已设置），抽屉里会显示**你自己的 ssh**：一段带**复制**按钮的 `Host` 配置：
 
-打开**会话**，找到 `edge-1` 上刚执行的命令并开始回放。操作人应显示为你的用户名。Agent 的会话记为 `人 / Agent`。在**你的账号**移除个人公钥，会关闭它已打开的连接，并阻止它再次登录。
+```
+Host edge-1
+  HostName ssh.example.com
+  Port 17002
+  User edge-1
+  HostKeyAlias beacon
+```
+
+把它放进 `~/.ssh/beacon-personal.conf`，再加上选用你密钥的两行，路径换成你的私钥：
+
+```
+  IdentityFile ~/.ssh/beacon-personal
+  IdentitiesOnly yes
+```
+
+这段配置把通道的主机密钥称为 `beacon`，所以 `~/.ssh/known_hosts` 要为它加一行：`beacon` 后面跟中心上 `beacon ssh status` 打印的密钥（`beacon ssh-ed25519 AAAA…`）。`GET /api/v1/machines/edge-1` 返回的 `known_hosts` 就是这一行。然后运行 `ssh -F ~/.ssh/beacon-personal.conf edge-1 hostname`。这份独立配置会选用你的密钥，因此连接属于你的个人账号。
+
+打开**会话**，找到 `edge-1` 上刚执行的命令，打开它的页面回放。操作人应显示为你的用户名。Agent 的会话记为 `人 / Agent`。在**我的账号 › SSH 密钥**移除个人公钥，会关闭它已打开的连接，并阻止它再次登录。
 
 ## 给 Agent 权限 {#give-an-agent-access}
 
@@ -177,7 +196,7 @@ docker exec beacon beacon access add -name "Ops deploy" -subjects group:ops,agen
 docker exec beacon beacon access reach agent:claude-oncall
 ```
 
-Agent 只能到达它自己的规则和它的所有者的规则都允许的。`beacon machine who edge-1` 列出谁能到达一台机器；控制台的机器页面也显示同样的内容。
+Agent 只能到达它自己的规则和它的所有者的规则都允许的。`beacon machine who edge-1` 列出谁能到达一台机器；控制台里机器抽屉的**谁能访问它**也显示同样的内容。
 
 用 `ssh -l deploy@edge-1 -p 17002 beacon.example.com` 或 `ssh -p 17002 deploy@edge-1@beacon.example.com` 以某个账号登录；只写机器名时，以规则允许的默认账号登录。用自己的名字代替机器名登录，`ssh -p 17002 alice@beacon.example.com`，会打开一个**菜单**，列出你能打开 shell 的机器：输入文字搜索，用方向键或输入编号选择，按 Enter，规则允许多个账号时再选账号。这个 shell 和其他会话一样；结束后回到菜单。不带终端时（`ssh -p 17002 alice@beacon.example.com list`）它打印机器列表和每台的连接方式。
 
