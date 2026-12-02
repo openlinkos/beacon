@@ -9,6 +9,7 @@ import type { Area } from '../../lib/router'
 import { MachinesPage } from './machines'
 import { AccessRulesPage, CommandRulesPage } from './rules'
 import { CommandRecordsPage, JobsPage, TransfersPage } from './records'
+import { SchedulesPage } from './schedules'
 import { LiveSessionPage, SessionPage, SessionsPage } from './sessions'
 import { TerminalWorkspace } from './terminal'
 import { enc } from './types'
@@ -48,6 +49,7 @@ export const access: Area = {
     { path: '/file-transfers', scope: records, render: () => <TransfersPage /> },
     { path: '/jobs', scope: records, render: () => <JobsPage /> },
     { path: '/jobs/:id', scope: records, render: ({ params }) => <JobsPage selected={params.id} /> },
+    { path: '/job-schedules', scope: records, render: () => <SchedulesPage /> },
     { path: '/access-rules', scope: 'status:read', render: () => <AccessRulesPage /> },
     { path: '/command-rules', scope: 'status:read', render: () => <CommandRulesPage /> },
   ],

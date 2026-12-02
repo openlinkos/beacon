@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-40c9e271
+sourceHash: sha256-83af7335
 ---
 
 # 给 Agent 一台机器
@@ -85,6 +85,24 @@ CA 的私钥能让持有者进入每一台信任它的机器。它从不离开�
 
 Beacon 连不进去的机器，换个方向添加：见 [NAT 后面的机器](#machines-behind-nat)。
 
+### 从文件导入机器 {#import-machines}
+
+机器多时，可以放在一个 CSV 文件里，一行一台，第一行是列名：`name` 和 `address`，需要时再加 `accounts`、`groups`、`labels` 和 `note`。一个单元格里的多个账号、分组或标签用分号隔开；账号后面可以加冒号写备注；分组写 ID、路径，或者没有重名的名字；NAT 后面的机器，地址写 `connector`。
+
+```csv
+name,address,accounts,groups,labels,note
+web-1,192.0.2.10,beacon;deploy:Deploys the site,Production / Web,env=prod;role=web,Serves www.example.com
+nat-1,connector,beacon,Staging,env=staging,Behind NAT
+```
+
+```bash
+docker cp machines.csv beacon:/tmp/machines.csv
+docker exec beacon beacon machine import /tmp/machines.csv            # 检查每一行
+docker exec beacon beacon machine import /tmp/machines.csv -commit    # 添加没有问题的行
+```
+
+先按添加机器时的规则检查每一行，不连接任何机器：名字和地址，账号、分组和标签，名字或地址是否已被别的机器占用、是否和别的行重复，以及你是否有权添加。然后添加没有问题的行，一次二十台，每台都和 `machine add` 一样：Beacon 固定它的主机密钥（最多等 15 秒），审计日志记下每台机器和这次导入。有问题的行不会导入；连不上的机器只影响它自己。每台添加成功的机器都会说明还剩什么要做：在机器上以 root 运行的配置（需要同样配置的机器只打印一次），或者 NAT 后面的机器要设置连接器密钥并运行它的安装脚本。聊天里整个文件只发一条消息。控制台里，**机器 › … › 从 CSV 文件导入机器**先列出有问题的行，再导入其余的；REST 在 `POST /api/v1/machines/import` 接收文件（`?commit=true` 才添加）。
+
 ## 检查机器 SSH {#check-machine-ssh}
 
 配置并重新加载 sshd 后，在**机器 → 通过 SSH 连接**中打开已登记的机器，选择**检查机器 SSH**。你需要值班角色，或另一个允许对这台机器使用 SSH 的角色。Beacon 检查登记的连接路径与固定主机密钥，并尝试用短期证书登录，期间不会打开 shell 或执行命令。登录后可看到检查停在哪一步；审计日志以 `machine_ssh_check` 记录这次检查。
@@ -149,7 +167,7 @@ shell 的命令和退出状态按输出里的 shell 集成标记切分。shell �
 
 一台机器可以为多个**账号**接受 Beacon 的证书，每个账号带一句说明它在那里能做什么（`deploy`：部署网站；`beacon`：只读）。第一个是默认账号。`beacon machine add … -accounts deploy:deploys` 添加账号，`beacon machine set NAME -accounts …` 修改，Beacon 打印的配置只为这些账号信任它的 CA。机器还可以带**标签**（`env=prod`），并放在**机器分组**里，分组是一棵树（`Production / Databases`）；一台机器可以在多个分组里。
 
-**访问规则**决定谁能以哪些账号到达哪些机器、做什么：`shell`、`exec`、`upload`、`download`、`forward`。规则写明人、人组成的分组、所有人、Agent 或令牌，按名字、分组或标签选择机器，还可以限定时间。核心机器只能按名字选中。详见[访问规则](../reference/permissions.md#access-rules)。
+**访问规则**决定谁能以哪些账号到达哪些机器、做什么：`shell`、`exec`、`upload`、`download`、`forward`，以及控制台终端里的 `copy` 和 `paste`。规则写明人、人组成的分组、所有人、Agent 或令牌，按名字、分组或标签选择机器，还可以限定有效期、来源网段（`-sources 192.0.2.0/24`）和每周的时段（`-windows 'mon-fri 09:00-18:00'`）。核心机器只能按名字选中。详见[访问规则](../reference/permissions.md#access-rules)。
 
 ```bash
 docker exec beacon beacon machine group add Production
@@ -176,6 +194,14 @@ Agent 只能到达它自己的规则和它的所有者的规则都允许的。`b
 在机器上执行的每条命令都是一条**命令记录**：时间、谁（人，或人的 Agent）、机器、账号、命令、退出码和风险，可以跨会话搜索。每个移动的文件都是一条**文件传输**：SFTP 逐个操作（每个都对照 `upload` 和 `download` 检查）、`scp` 和 `rsync` 的拷贝、文件工具，带方向、路径、大小和结果（被规则拒绝时为 `denied`）。两者保留的时间与会话相同。
 
 **作业**在多台机器、或一个分组的所有机器上执行同一条命令，每次 10 台，每台都是一次记录在案的会话：控制台的批量命令，或带 `machines` 的 `run_command`；带 `background` 时立即返回，`get_job` 返回每台机器目前为止的输出，或停止它。
+
+### 向多台机器发送文件 {#send-a-file}
+
+**作业 › 向机器发送文件**只需上传一次文件（最大 64 MiB），Beacon 通过 SFTP 把它写到所选每台机器（或某个分组的每台机器）的同一路径，每次 10 台：以 `/` 结尾的路径是目录，文件保留原名；缺少的目录会被创建。每台机器都按访问规则的 `upload` 动作、以所选账号检查（不填时用规则允许的每台机器默认账号）；不能写入的机器只影响它自己。每次写入都是一次 SFTP 会话并留下文件传输记录，整体是一个独立的作业：每台机器的结果、文件大小和 SHA-256，以及路径。REST：`POST /api/v1/jobs/files?path=/etc/app/&machines=web-1,web-2`，请求体是文件本身。
+
+### 定时作业 {#scheduled-jobs}
+
+人可以让作业按计划运行：每隔若干分钟，或按 cron 表达式（五个字段，按某个时区计：`30 3 * * *` 加 `Asia/Shanghai` 表示当地每天 03:30）。**作业 › 定时作业**可以添加、停用或启用、立即运行，并列出最近的运行；每次运行都是一个普通作业，可以从定时作业点进去。定时作业总是以创建它的人的身份运行，并且只在他仍能访问的机器上运行：保存时检查他现在能否在那些机器上运行这条命令，每次运行再逐台检查。创建者已经不能运行作业时（账号被停用、角色被降低），这次运行会被拒绝，拒绝记录在它的历史、审计日志和聊天里。运行没有客户端地址，所以限定来源网段的访问规则对它不给任何权限。上一次运行还没结束时到点的运行会跳过；Beacon 停止期间错过的运行不会补跑。只有创建者能修改定时作业运行的内容；有 `machines:write` 的人能看到所有定时作业，可以停用或删除任何一个。Agent 自己安排工作，用 `run_command`；REST 是 `/api/v1/job-schedules`。
 
 ## 连数据库 {#databases}
 

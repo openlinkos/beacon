@@ -404,17 +404,29 @@ func (g *Gate) DownloadFile(ctx context.Context, who Actor, machine, account, fi
 
 // UploadFile writes r to a file of machine, replacing it; the transfer is recorded.
 func (g *Gate) UploadFile(ctx context.Context, who Actor, machine, account, file string, r io.Reader) (int64, error) {
+	n, _, err := g.uploadFile(ctx, who, machine, account, file, r, false)
+	return n, err
+}
+
+// uploadFile is UploadFile that also says which session wrote the file, with the account it signed in
+// as: none when it was refused before one opened. With parents, the directories the file goes in are
+// made when they are missing, each a file transfer on record.
+func (g *Gate) uploadFile(ctx context.Context, who Actor, machine, account, file string, r io.Reader, parents bool) (int64, store.SessionRecord, error) {
 	if !path.IsAbs(file) {
-		return 0, fmt.Errorf("%w: give the file's absolute path", ErrBadInput)
+		return 0, store.SessionRecord{}, fmt.Errorf("%w: give the file's absolute path", ErrBadInput)
 	}
 	fs, err := g.openFiles(ctx, who, machine, account, "upload "+file, store.ActionUpload)
 	if err != nil {
-		return 0, err
+		return 0, store.SessionRecord{}, err
 	}
 	defer fs.done()
 	var n int64
 	err = func() error {
 		h, err := fs.c.handle(fxpOpen, file, file, uint32(fxfWrite|fxfCreat|fxfTrunc), uint32(0))
+		if errors.Is(err, ErrNoFile) && parents {
+			g.makeParents(fs, path.Dir(file))
+			h, err = fs.c.handle(fxpOpen, file, file, uint32(fxfWrite|fxfCreat|fxfTrunc), uint32(0))
+		}
 		if err != nil {
 			return err
 		}
@@ -440,8 +452,23 @@ func (g *Gate) UploadFile(ctx context.Context, who Actor, machine, account, file
 			}
 		}
 	}()
-	g.writeTransfer(fs.s.record(), store.TransferRecord{Operation: store.ActionUpload, Path: file, Size: n, Protocol: "sftp"}, err)
-	return n, err
+	rec := fs.s.record()
+	g.writeTransfer(rec, store.TransferRecord{Operation: store.ActionUpload, Path: file, Size: n, Protocol: "sftp"}, err)
+	return n, rec, err
+}
+
+// makeParents makes dir and the directories above it that are missing, top down; each one made is a
+// file transfer on record, and one that exists already (or cannot be made) is passed over.
+func (g *Gate) makeParents(fs *fileSession, dir string) {
+	var chain []string
+	for d := dir; d != "/" && d != "."; d = path.Dir(d) {
+		chain = append([]string{d}, chain...)
+	}
+	for _, d := range chain {
+		if err := fs.c.status(fxpMkdir, d, d, uint32(0)); err == nil {
+			g.writeTransfer(fs.s.record(), store.TransferRecord{Operation: "mkdir", Path: d, Protocol: "sftp"}, nil)
+		}
+	}
 }
 
 // FileOp is a change to a machine's files: mkdir, rename (to To) or remove (a file, or an empty

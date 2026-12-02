@@ -5,13 +5,13 @@ import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
-import { useI18n } from '../../lib/i18n'
+import { msg, useI18n } from '../../lib/i18n'
 import { setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, PageHeader, Tag, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { actionText, actions, enc, ruleTitle, subjectKey } from './types'
-import type { AccessRule, Action, CommandRule, MachineGroup, MachineList, MachineSelector, Subject } from './types'
+import type { AccessRule, Action, CommandRule, MachineGroup, MachineList, MachineSelector, Subject, TimeWindow } from './types'
 
 type Person = { username: string; display_name: string }
 type Agent = { name: string; owner: string }
@@ -47,6 +47,23 @@ function selectorText(sel: MachineSelector, paths: Map<string, string>, t: (s: s
 
 const stateTone: Record<string, string> = { active: 'success', scheduled: 'info', expired: 'neutral', disabled: 'neutral' }
 
+const weekdayWords = [msg('Sun'), msg('Mon'), msg('Tue'), msg('Wed'), msg('Thu'), msg('Fri'), msg('Sat')]
+const weekOrder = [1, 2, 3, 4, 5, 6, 0] // Monday first, as people read a working week
+
+// windowText says a time window in words: Mon, Tue 09:00–18:00, or Every day 22:00–06:00.
+function windowText(t: (s: string, v?: Record<string, string | number>) => string, w: TimeWindow): string {
+  const days = w.days?.length ? weekOrder.filter(d => w.days!.includes(d)).map(d => t(weekdayWords[d])).join(', ') : t('All week')
+  return days + ' ' + w.from + '–' + w.until
+}
+
+// conditionTags are a rule's conditions as short tags: its networks and its windows.
+function conditionTags(t: (s: string, v?: Record<string, string | number>) => string, r: AccessRule): string[] {
+  const out: string[] = []
+  if (r.sources?.length) out.push(r.sources.length === 1 ? t('From {network}', { network: r.sources[0] }) : t('From {count} networks', { count: r.sources.length }))
+  for (const w of r.windows ?? []) out.push(windowText(t, w) + (r.time_zone ? ' ' + r.time_zone : ' UTC'))
+  return out
+}
+
 export function AccessRulesPage() {
   const { t, format } = useI18n()
   const me = useMe()
@@ -69,6 +86,10 @@ export function AccessRulesPage() {
     { key: 'machines', header: t('Machines'), value: r => selectorText(r.machines, paths, t).join(' '), render: r => <span className="tag-list">{selectorText(r.machines, paths, t).map(x => <Tag key={x} name={x} />)}</span> },
     { key: 'accounts', header: t('As'), phone: false, value: r => (r.accounts ?? []).join(' '), render: r => r.accounts?.length ? r.accounts.join(', ') : <span className="muted-text">{t('Every account')}</span> },
     { key: 'actions', header: t('May'), value: r => r.actions.join(' '), render: r => <span className="tag-list">{r.actions.map(a => <Tag key={a} name={actionText(t, a)} />)}</span> },
+    {
+      key: 'conditions', header: t('Where and when'), phone: false, value: r => conditionTags(t, r).join(' '),
+      render: r => conditionTags(t, r).length ? <span className="tag-list">{conditionTags(t, r).map(x => <Tag key={x} name={x} />)}</span> : <span className="muted-text">{t('Anywhere, any time')}</span>,
+    },
     {
       key: 'state', header: t('State'), width: '120px', value: r => r.state,
       render: r => <span className={'pill-status ' + stateTone[r.state]} title={r.valid_until ? t('Until {when}', { when: format.dateTime(r.valid_until) }) : undefined}>{stateLabel(r.state)}</span>,
@@ -169,6 +190,41 @@ function SelectorPicker({ value, onChange, allLabel }: { value: MachineSelector;
   )
 }
 
+// WindowsEditor edits a rule's time windows: the days of each, and its hours.
+function WindowsEditor({ value, onChange }: { value: TimeWindow[]; onChange: (v: TimeWindow[]) => void }) {
+  const { t } = useI18n()
+  const set = (i: number, w: TimeWindow) => onChange(value.map((x, k) => (k === i ? w : x)))
+  return (
+    <div className="row-editor">
+      {value.length === 0 && <span className="muted-text">{t('No time windows: at any time')}</span>}
+      {value.map((w, i) => (
+        <div key={i} className="window-row">
+          <div className="window-days" role="group" aria-label={t('Days of the window')}>
+            {weekOrder.map(d => (
+              <label key={d} className="check-line">
+                <input type="checkbox" checked={!w.days?.length || w.days.includes(d)} onChange={e => {
+                  const all = w.days?.length ? w.days : [0, 1, 2, 3, 4, 5, 6]
+                  const days = e.target.checked ? [...all, d] : all.filter(x => x !== d)
+                  set(i, { ...w, days: days.length === 7 ? [] : days.sort() })
+                }} /> {t(weekdayWords[d])}
+              </label>
+            ))}
+          </div>
+          <div className="row-editor-row">
+            <input type="time" aria-label={t('From')} value={w.from} onChange={e => set(i, { ...w, from: e.target.value })} />
+            <span aria-hidden="true">–</span>
+            <input type="time" aria-label={t('Until')} value={w.until} onChange={e => set(i, { ...w, until: e.target.value })} />
+            <button type="button" className="button btn-sm" onClick={() => onChange(value.filter((_, k) => k !== i))}><Icon name="trash" size="xs" /><span>{t('Remove')}</span></button>
+          </div>
+        </div>
+      ))}
+      <div className="row-editor-row">
+        <button type="button" className="button btn-sm" onClick={() => onChange([...value, { days: [1, 2, 3, 4, 5], from: '09:00', until: '18:00' }])}><Icon name="plus" size="xs" /><span>{t('Add time window')}</span></button>
+      </div>
+    </div>
+  )
+}
+
 function localInput(iso?: string): string {
   if (!iso) return ''
   const d = new Date(iso)
@@ -182,10 +238,13 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
   const [subjects, setSubjects] = useState<Subject[]>(rule?.subjects ?? [])
   const [machines, setMachines] = useState<MachineSelector>(rule?.machines ?? {})
   const [accounts, setAccounts] = useState((rule?.accounts ?? []).join(', '))
-  const [acts, setActs] = useState<Action[]>(rule?.actions ?? ['shell', 'exec', 'upload', 'download'])
+  const [acts, setActs] = useState<Action[]>(rule?.actions ?? ['shell', 'exec', 'upload', 'download', 'copy', 'paste'])
   const [from, setFrom] = useState(localInput(rule?.valid_from))
   const [until, setUntil] = useState(localInput(rule?.valid_until))
   const [enabled, setEnabled] = useState(rule?.enabled ?? true)
+  const [sources, setSources] = useState((rule?.sources ?? []).join('\n'))
+  const [windows, setWindows] = useState<TimeWindow[]>(rule?.windows ?? [])
+  const [zone, setZone] = useState(rule?.time_zone || (rule?.windows?.length ? 'UTC' : Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirm, confirmDialog] = useConfirm()
@@ -197,6 +256,8 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
       name, description, subjects, machines, actions: acts, enabled,
       accounts: accounts.split(',').map(a => a.trim()).filter(Boolean),
       valid_from: from ? new Date(from).toISOString() : '', valid_until: until ? new Date(until).toISOString() : '',
+      sources: sources.split(/[\s,]+/).map(s => s.trim()).filter(Boolean),
+      windows, time_zone: windows.length ? zone.trim() : '',
       if_version: rule?.version ?? 0,
     }
     try {
@@ -233,7 +294,7 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
           <Field label={t('Who')} help={t('A person\'s rules do not reach their agents: name the agent too.')}><SubjectsPicker value={subjects} onChange={setSubjects} /></Field>
           <Field label={t('Machines')} help={t('A core machine is selected only by name.')}><SelectorPicker value={machines} onChange={setMachines} allLabel={t('All machines that are not core, machines added later included')} /></Field>
           <Field label={t('Accounts')} htmlFor="ar-accounts" help={t('Comma-separated; empty for every account of the machines.')}><input id="ar-accounts" value={accounts} spellCheck={false} placeholder="deploy, beacon" onChange={e => setAccounts(e.target.value)} /></Field>
-          <Field label={t('Actions')}>
+          <Field label={t('Actions')} help={t('Copy and paste apply to the console\'s terminal; an SSH client of one\'s own is not Beacon\'s to limit.')}>
             <div className="check-grid">
               {actions.map(a => <label key={a} className="check-line"><input type="checkbox" checked={acts.includes(a)} onChange={e => setActs(e.target.checked ? [...acts, a] : acts.filter(x => x !== a))} /> {actionText(t, a)}</label>)}
             </div>
@@ -242,6 +303,14 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
             <Field label={t('Valid from')} htmlFor="ar-from"><input id="ar-from" type="datetime-local" value={from} onChange={e => setFrom(e.target.value)} /></Field>
             <Field label={t('Valid until')} htmlFor="ar-until"><input id="ar-until" type="datetime-local" value={until} onChange={e => setUntil(e.target.value)} /></Field>
           </div>
+          <h3 className="form-section-title">{t('Where and when')}</h3>
+          <Field label={t('Source networks')} htmlFor="ar-sources" help={t('One per line: a network such as 192.0.2.0/24, or one address. Empty: from anywhere. The SSH client\'s address counts, or the browser\'s and the API client\'s.')}>
+            <textarea id="ar-sources" className="mono-input" rows={3} value={sources} spellCheck={false} placeholder={'192.0.2.0/24\n2001:db8::/32'} onChange={e => setSources(e.target.value)} />
+          </Field>
+          <Field label={t('Time windows')} help={t('The rule gives nothing outside them; what is open closes within a minute of a window\'s end. A window ending before it starts runs past midnight.')}>
+            <WindowsEditor value={windows} onChange={setWindows} />
+          </Field>
+          {windows.length > 0 && <Field label={t('Time zone')} htmlFor="ar-zone"><input id="ar-zone" value={zone} spellCheck={false} placeholder="Asia/Shanghai" onChange={e => setZone(e.target.value)} /></Field>}
           <label className="check-line"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /> {t('On')}</label>
         </fieldset>
         {error && <p className="operation-error" role="alert">{error}</p>}

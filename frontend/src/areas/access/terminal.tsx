@@ -1,6 +1,8 @@
 // The terminal workspace: the machines one may open a shell on, as a tree with search, and the open
 // sessions as tabs, each on a machine as one of its accounts, with reconnect, paste, find and a file
 // manager over SFTP. /terminal?machine=NAME&account=ACCOUNT opens a tab. Each tab is a recorded session.
+// Two tabs can sit side by side (split), and what is typed can go to every open tab at once, under a
+// banner that says so. Copying and pasting follow the access rules' copy and paste actions.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
@@ -9,7 +11,7 @@ import { useI18n } from '../../lib/i18n'
 import { href, setQuery, useQueryParam } from '../../lib/router'
 import { Drawer, EmptyState, Terminal, Tree, toast, useAsk, useConfirm } from '../../ui'
 import type { TerminalEvent, TerminalHandle, TreeNode } from '../../ui'
-import { groupTree } from './machines'
+import { FAV, groupTree, setFavourite } from './machines'
 import { enc } from './types'
 import type { Listing, Machine, MachineGroup, MachineList } from './types'
 
@@ -34,35 +36,87 @@ export function TerminalWorkspace() {
   const [fontSize, setFontSize] = useState(() => Number(localStorage.getItem('beacon.terminal.font')) || 13)
   const [files, setFiles] = useState(false)
   const [find, setFind] = useState('')
+  const [split, setSplit] = useState(false)
+  const [panes, setPanes] = useState<[number, number]>([0, 0]) // the tabs left and right while split; 0: none
+  const [broadcast, setBroadcast] = useState(false)
   const handles = useRef(new Map<number, TerminalHandle>())
+  const tabsRef = useRef<Tab[]>([])
+  tabsRef.current = tabs
+  const broadcastRef = useRef(false)
+  broadcastRef.current = broadcast
 
   const reachable = useMemo(() => (list.data?.machines ?? []).filter(m => shellAccounts(m).length > 0), [list.data])
   const byName = useMemo(() => new Map(reachable.map(m => [m.name, m])), [reachable])
   const nodes = useMemo(() => {
     const tree = groupTree(groups.data?.groups ?? [], reachable, t('All machines'), t('Not in a group'))
-    // leaves: the machines under each group
+    // leaves: the machines under each group, each with its star
+    const leaf = (m: Machine, under: string): TreeNode => ({
+      id: 'm:' + m.name + ':' + under, label: m.name, icon: 'server',
+      action: { icon: 'star', pressed: !!m.favourite, label: m.favourite ? t('Remove from favourites') : t('Add to favourites'), onClick: () => void setFavourite(t, m, !m.favourite).then(() => list.reload()) },
+    })
     const attach = (n: TreeNode): TreeNode => {
       const kids = (n.children ?? []).map(attach)
       const here = n.id === '*' ? reachable.filter(m => m.groups.length === 0) : n.id === '-' ? reachable.filter(m => m.groups.length === 0) : reachable.filter(m => m.groups.includes(n.id))
-      return { ...n, children: [...kids, ...(n.id === '-' ? [] : here.map(m => ({ id: 'm:' + m.name + ':' + n.id, label: m.name, icon: 'server' })))] }
+      return { ...n, children: [...kids, ...(n.id === '-' ? [] : here.map(m => leaf(m, n.id)))] }
     }
-    return tree.filter(n => n.id !== '-').map(attach)
+    const starred = reachable.filter(m => m.favourite)
+    return [{ id: FAV, label: t('Favourites'), icon: 'star', count: starred.length, children: starred.map(m => leaf(m, FAV)) },
+      ...tree.filter(n => n.id !== '-').map(attach)]
   }, [groups.data, reachable, t])
   // every group open: the machines are what the tree is for
   const openIds = useMemo(() => {
-    const ids: string[] = []
+    const ids: string[] = [FAV] // open even before a machine is starred
     const walk = (ns: TreeNode[]) => { for (const n of ns) if (n.children?.length) { ids.push(n.id); walk(n.children) } }
     walk(nodes)
     return ids
   }, [nodes])
+
+  // place shows tab id in a pane while split: the empty one, or the one in focus.
+  function place(id: number) {
+    if (!split) return
+    setPanes(([l, r]) => {
+      if (l === id || r === id) return [l, r]
+      if (!l) return [id, r]
+      if (!r) return [l, id]
+      return active === r ? [l, id] : [id, r]
+    })
+  }
+  function show(id: number) {
+    setActive(id)
+    place(id)
+  }
 
   function open(machine: string, account?: string) {
     const m = byName.get(machine)
     const acc = account && shellAccounts(m).includes(account) ? account : shellAccounts(m)[0] ?? ''
     const id = nextTab++
     setTabs(ts => [...ts, { id, machine, account: acc, key: 0, event: { status: 'connecting' } }])
-    setActive(id)
+    show(id)
   }
+
+  // refocus puts the keyboard back in the terminal in focus after a toolbar button took it.
+  const refocus = () => window.setTimeout(() => handles.current.get(active)?.focus(), 0)
+
+  function toggleSplit() {
+    if (split) {
+      setSplit(false)
+      return
+    }
+    setPanes([active, [...tabs].reverse().find(x => x.id !== active)?.id ?? 0])
+    setSplit(true)
+  }
+
+  // typed is what the person typed or pasted in tab from: with broadcast on, every other open session
+  // gets it too, each as its own access rules allow.
+  function typed(from: number, text: string, paste: boolean) {
+    if (!broadcastRef.current) return
+    for (const x of tabsRef.current) {
+      if (x.id !== from && x.event.status === 'connected') handles.current.get(x.id)?.send(text, paste)
+    }
+  }
+  const refused = (what: 'copy' | 'paste') => toast(what === 'copy'
+    ? t('The access rules do not allow copying from this terminal.')
+    : t('The access rules do not allow pasting into this terminal.'), 'info')
 
   useEffect(() => {
     if (wantMachine && list.data) {
@@ -78,15 +132,21 @@ export function TerminalWorkspace() {
   const close = (id: number) => {
     setTabs(ts => {
       const rest = ts.filter(x => x.id !== id)
-      if (active === id) setActive(rest[rest.length - 1]?.id ?? 0)
+      if (active === id) setActive((split ? [panes[0], panes[1]].find(p => p && p !== id) : undefined) ?? rest[rest.length - 1]?.id ?? 0)
       return rest
     })
+    setPanes(([l, r]) => [l === id ? 0 : l, r === id ? 0 : r])
     handles.current.delete(id)
   }
+  const connected = tabs.filter(x => x.event.status === 'connected').length
   const current = tabs.find(x => x.id === active)
   const statusText = (e: TerminalEvent) => ({ connecting: t('Connecting…'), connected: t('Connected'), closed: t('Closed'), error: t('Failed') } as Record<string, string>)[e.status]
 
   async function paste() {
+    if (current?.event.paste === false) {
+      refused('paste')
+      return
+    }
     try {
       const text = await navigator.clipboard.readText()
       if (current) handles.current.get(current.id)?.paste(text)
@@ -106,8 +166,8 @@ export function TerminalWorkspace() {
       <section className="terminal-main">
         <div className="terminal-tabs" role="tablist" aria-label={t('Open sessions')}>
           {tabs.map(x => (
-            <div key={x.id} role="tab" aria-selected={x.id === active} tabIndex={0} className={'terminal-tab ' + x.event.status} onClick={() => setActive(x.id)}
-              onKeyDown={e => { if (e.key === 'Enter') setActive(x.id) }}>
+            <div key={x.id} role="tab" aria-selected={x.id === active} tabIndex={0} className={'terminal-tab ' + x.event.status} onClick={() => show(x.id)}
+              onKeyDown={e => { if (e.key === 'Enter') show(x.id) }}>
               <span className={'dot ' + x.event.status} aria-hidden="true" />
               <span>{x.machine}</span><small>{x.account}</small>
               <button type="button" className="tab-close" aria-label={t('Close {name}', { name: x.machine })} onClick={e => { e.stopPropagation(); close(x.id) }}><Icon name="x" size="xs" /></button>
@@ -128,12 +188,24 @@ export function TerminalWorkspace() {
             <form className="terminal-find" onSubmit={(e: FormEvent) => { e.preventDefault(); handles.current.get(current.id)?.findNext(find) }}>
               <input type="search" value={find} placeholder={t('Find')} aria-label={t('Find in the terminal')} onChange={e => setFind(e.target.value)} />
             </form>
-            <button type="button" className="button btn-sm" onClick={() => void paste()} title={t('Paste')}><Icon name="copy" size="xs" /><span>{t('Paste')}</span></button>
+            <button type="button" className="button btn-sm" onClick={() => void paste()} disabled={current.event.paste === false}
+              title={current.event.paste === false ? t('The access rules do not allow pasting into this terminal.') : t('Paste')}><Icon name="copy" size="xs" /><span>{t('Paste')}</span></button>
+            <button type="button" className="button btn-sm" aria-pressed={split} onClick={() => { toggleSplit(); refocus() }}><Icon name="layout-dashboard" size="xs" /><span>{t('Side by side')}</span></button>
+            <button type="button" className="button btn-sm" aria-pressed={broadcast} onClick={() => { setBroadcast(b => !b); refocus() }} disabled={!broadcast && tabs.length < 2}>
+              <Icon name="radio-tower" size="xs" /><span>{t('Type in all tabs')}</span>
+            </button>
             <button type="button" className="button btn-sm icon-only" aria-label={t('Smaller text')} onClick={() => setFontSize(f => Math.max(10, f - 1))}><Icon name="minus" size="xs" /></button>
             <span className="font-size" aria-live="polite">{fontSize}</span>
             <button type="button" className="button btn-sm icon-only" aria-label={t('Larger text')} onClick={() => setFontSize(f => Math.min(24, f + 1))}><Icon name="plus" size="xs" /></button>
             <button type="button" className="button btn-sm" onClick={() => update(current.id, { key: current.key + 1, event: { status: 'connecting' } })}><Icon name="refresh-cw" size="xs" /><span>{t('Reconnect')}</span></button>
             <button type="button" className="button btn-sm" onClick={() => setFiles(true)}><Icon name="folder" size="xs" /><span>{t('Files')}</span></button>
+          </div>
+        )}
+        {broadcast && (
+          <div className="terminal-banner warning" role="status">
+            <Icon name="radio-tower" size="xs" />
+            <span>{t('What you type goes to every open session ({count} connected), each as its own access rules allow. Every session records it.', { count: connected })}</span>
+            <button type="button" className="button btn-sm" onClick={() => setBroadcast(false)}>{t('Stop typing in all tabs')}</button>
           </div>
         )}
         {(current?.event.status === 'error' || current?.event.status === 'closed') && current.event.error && (
@@ -143,19 +215,28 @@ export function TerminalWorkspace() {
             {current.event.error.code && <code className="mono-text">{current.event.error.code}</code>}
           </div>
         )}
-        <div className="terminal-stage">
+        <div className={'terminal-stage' + (split ? ' split' : '')}>
           {tabs.length === 0 && (
             <EmptyState icon="terminal" title={t('No session open')}>{t('Choose a machine in the list of machines to open a shell on it. Every session is recorded and can be replayed.')}</EmptyState>
           )}
-          {tabs.map(x => (
-            <div key={x.id} className="terminal-slot" hidden={x.id !== active}>
-              <Terminal machine={x.machine} account={x.account} csrf={csrf()} fontSize={fontSize} connectKey={x.key}
-                label={t('SSH terminal on {name}', { name: x.machine })}
-                failedText={t('The browser terminal could not open a session on the machine')}
-                onEvent={e => update(x.id, { event: ended(e) })}
-                onHandle={h => { if (h) handles.current.set(x.id, h); else handles.current.delete(x.id) }} />
-            </div>
-          ))}
+          {split && tabs.length > 0 && !panes[1] && (
+            <div className="terminal-slot right empty-pane"><p className="muted-text">{t('Choose a machine, or a tab, to show it here.')}</p></div>
+          )}
+          {tabs.map(x => {
+            const side = split ? (x.id === panes[0] ? 'left' : x.id === panes[1] ? 'right' : '') : ''
+            return (
+              <div key={x.id} className={'terminal-slot' + (side ? ' ' + side : '') + (split && x.id === active ? ' focused' : '')}
+                hidden={split ? !side : x.id !== active} onMouseDown={() => { if (x.id !== active) setActive(x.id) }}>
+                <Terminal machine={x.machine} account={x.account} csrf={csrf()} fontSize={fontSize} connectKey={x.key}
+                  label={t('SSH terminal on {name}', { name: x.machine })}
+                  failedText={t('The browser terminal could not open a session on the machine')}
+                  onEvent={e => update(x.id, { event: ended(e) })}
+                  onInput={(text, paste) => typed(x.id, text, paste)}
+                  onRefused={refused}
+                  onHandle={h => { if (h) handles.current.set(x.id, h); else handles.current.delete(x.id) }} />
+              </div>
+            )
+          })}
         </div>
       </section>
       {files && current && <FileManager machine={current.machine} account={current.account} onClose={() => setFiles(false)} />}

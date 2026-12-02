@@ -158,6 +158,12 @@ func checkAssets(tx kv.Tx, m Machine) error {
 	return nil
 }
 
+// CheckMachineAssets checks a machine's accounts, labels, platform and groups as adding it would.
+func (s *Store) CheckMachineAssets(m Machine) error {
+	normalAssets(&m)
+	return s.db.View(func(tx kv.Tx) error { return checkAssets(tx, m) })
+}
+
 // CheckLabel checks a label: its key lower case letters, digits, dots, dashes, underscores and slashes;
 // its value 1 to 128 characters without control characters.
 func CheckLabel(k, v string) error {

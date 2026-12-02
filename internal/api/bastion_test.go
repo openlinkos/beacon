@@ -189,3 +189,79 @@ func TestBastionRoutes(t *testing.T) {
 		t.Errorf("accounts by a token: %d %v", code, out)
 	}
 }
+
+// TestRuleConditionsThroughTheAPI: the API checks access rules limited to source addresses against the
+// client's address: a token whose only rule names another network reaches nothing; one naming the
+// client's own does.
+func TestRuleConditionsThroughTheAPI(t *testing.T) {
+	e, c, _ := bastionSetup(t)
+	lim := e.Token(t, "lim", "status:read", "machines:ssh")
+	if _, err := e.Store.UpdateToken("lim", func(tok *store.Token) error { tok.MachineAccess = store.NamedAccess(); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	_, rule, err := e.Store.SaveAccessRule(store.AccessRule{Name: "web from the office", Subjects: []store.Subject{{Kind: store.SubjectToken, Name: "lim"}},
+		Machines: store.MachineSelector{Names: []string{"web"}}, Actions: []string{store.ActionExec}, Sources: []string{"192.0.2.0/24"}}, 0, "alice", "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reachable := func() any {
+		code, out := c.do("GET", "/api/v1/machines/web", lim, "")
+		if code != 200 {
+			t.Fatalf("web: %d %v", code, out)
+		}
+		return out["machine"].(map[string]any)["reachable"]
+	}
+	if got := reachable(); got != false {
+		t.Errorf("from 127.0.0.1, a rule for 192.0.2.0/24: reachable %v", got)
+	}
+	if code, out := c.do("GET", "/api/v1/access-rules/"+rule.ID, lim, ""); code != 200 || out["sources"].([]any)[0] != "192.0.2.0/24" {
+		t.Errorf("the rule's sources: %d %v", code, out)
+	}
+	rule.Sources = []string{"127.0.0.0/8"}
+	if _, _, err := e.Store.SaveAccessRule(rule, 0, "alice", "test", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := reachable(); got != true {
+		t.Errorf("from 127.0.0.1, a rule for 127.0.0.0/8: reachable %v", got)
+	}
+}
+
+// testConsole is a console whose every request without a bearer credential is the person p's session.
+type testConsole struct{ p store.Principal }
+
+func (c testConsole) APISession(*http.Request) (ConsoleSession, bool) {
+	return ConsoleSession{Principal: c.p, CSRF: "csrf", Expires: time.Now().Add(time.Hour)}, true
+}
+func (testConsole) Language(*http.Request) i18n.Lang           { return i18n.EN }
+func (testConsole) SetLanguage(http.ResponseWriter, i18n.Lang) {}
+
+// TestFavouriteMachines: a person stars machines, which their list marks and ?state=favourite keeps;
+// an agent or a token has no favourites; a machine that does not exist cannot be starred.
+func TestFavouriteMachines(t *testing.T) {
+	e, c, gate := bastionSetup(t)
+	people(t, e)
+	op := e.Token(t, "op", "status:read", "machines:ssh")
+	if code, out := c.do("PUT", "/api/v1/machines/web/favourite", op, ""); code != 403 || out["code"] != "auth.person_required" {
+		t.Errorf("a token's favourite: %d %v", code, out)
+	}
+	alice, _ := e.Store.AccountPrincipal("alice")
+	mux := http.NewServeMux()
+	(&Server{Bridge: e.Bridge, SSH: gate, Auth: &Auth{Store: e.Store}, Log: slog.Default(), Console: testConsole{alice}}).Register(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	person := browser{c: client{t, srv}, csrf: "csrf"}
+	if code, out := person.do("PUT", "/api/v1/machines/nothing/favourite", ""); code != 404 || out["code"] != "machine.not_found" {
+		t.Errorf("starring a machine that does not exist: %d %v", code, out)
+	}
+	if code, out := person.do("PUT", "/api/v1/machines/web/favourite", ""); code != 200 || len(out["favourites"].([]any)) != 1 {
+		t.Fatalf("starring web: %d %v", code, out)
+	}
+	code, out := person.do("GET", "/api/v1/machines?state=favourite", "")
+	ms, _ := out["machines"].([]any)
+	if code != 200 || len(ms) != 1 || ms[0].(map[string]any)["name"] != "web" || ms[0].(map[string]any)["favourite"] != true {
+		t.Errorf("the favourites: %d %v", code, out)
+	}
+	if code, out := person.do("DELETE", "/api/v1/machines/web/favourite", ""); code != 200 || len(out["favourites"].([]any)) != 0 {
+		t.Errorf("taking the star away: %d %v", code, out)
+	}
+}

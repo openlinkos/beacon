@@ -95,6 +95,7 @@ Beacon automatically generates and encrypts distinct Ed25519 host and certificat
 | `ssh.public_address` | host:port | — | Where people and agents connect from outside, for the ssh configuration Beacon hands out |
 | `ssh.source_addresses` | list of CIDR ranges | — | When set, the certificates work only from these addresses |
 | `ssh.keep` | duration | `4320h` (180 days) | How long sessions and their recordings are kept. At least `24h` |
+| `ssh.watermark` | `core`, `all` or `off` | `core` | Where the console's terminal shows a watermark (the person's name, the time and the session, faint over the terminal): on critical machines, on every machine, or nowhere |
 | `ssh.recordings` | `dir` or `s3` | `dir` | Where sessions are recorded: the recordings directory under `data_dir`, or an S3-compatible bucket (`ssh.recordings_s3` names it) |
 | `ssh.recordings_s3.endpoint` | URL | — | The bucket's address, such as `https://s3.example.com`, or `http://10.0.0.5:9000` for MinIO on a private network. Addresses are path-style |
 | `ssh.recordings_s3.region` | string | `us-east-1` | The region the bucket signs with |

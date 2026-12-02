@@ -24,6 +24,9 @@ type fakeMachines struct {
 func (f *fakeMachines) Add(context.Context, sshgate.Actor, sshgate.MachineInput) (sshgate.Added, error) {
 	return sshgate.Added{}, nil
 }
+func (f *fakeMachines) ImportMachines(context.Context, sshgate.Actor, []byte, bool) (sshgate.ImportResult, error) {
+	return sshgate.ImportResult{}, nil
+}
 func (f *fakeMachines) Remove(context.Context, sshgate.Actor, string) error { return nil }
 func (f *fakeMachines) Recheck() int                                        { f.rechecks++; return 0 }
 func (f *fakeMachines) List(sshgate.Actor, string) (sshgate.Machines, error) {

@@ -151,7 +151,7 @@ func (g *Gate) registerConnectorMetrics(m *metrics.Metrics) {
 func (g *Gate) publicKey(cm ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
 	fp := ssh.FingerprintSHA256(k)
 	if p, ok := g.d.Store.PrincipalBySSHKey(fp); ok {
-		if !p.Has("machines:ssh") {
+		if p = p.From(addrOf(cm.RemoteAddr())); !p.Has("machines:ssh") { // from here, at this time (access rules' conditions)
 			return nil, errUnknownKey
 		}
 		user := p.User
@@ -593,7 +593,9 @@ func (g *Gate) addConnector(ctx context.Context, who Actor, in MachineInput) (Ad
 	if exists { // what was open on the machine it replaces closes
 		g.Recheck()
 	}
-	g.post(ctx, i18n.T(g.d.Lang, "%s added machine %s (%s)", who.Name, m.Name, store.ConnectorAddress))
+	if !in.quiet {
+		g.post(ctx, i18n.T(g.d.Lang, "%s added machine %s (%s)", who.Name, m.Name, store.ConnectorAddress))
+	}
 	if m.Critical && (!exists || !old.Critical) {
 		g.postCriticalNames(ctx, m.Name)
 	}
