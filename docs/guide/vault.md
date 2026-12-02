@@ -8,7 +8,7 @@ The model follows Bitwarden's, so a team that keeps its passwords in Vaultwarden
 
 **Vault › Items** is laid out as Bitwarden's web vault: filters on the left (all items, favourites, the trash, each type, your folders and the collections), the list in the middle with the username and password a click away, and the open item on the right. There you copy or show each field, watch the TOTP code count down, open a website, upload, download and delete its attachments (or drop files on it), see who can see the item and which agents have it, and read what was done with it. **New item** asks for the type first; the password field has the generator beside it. When a secret needs your password again, the console asks for it and carries on.
 
-**Collections** lists the collections you are in, with their members, permissions and agents. **Send** (texts and files), **Emergency access** and **Reports** are the pages of the same names, and **Tools** holds the generator, import and export, as in Bitwarden; an owner switches the exposed-password check on, and sets the hosts API credentials may go to and the attachments' limits, under **Tools › Settings**. ⌘ K finds an item by name.
+**Collections** lists the collections you are in, with their members, permissions and agents. **Send** (texts and files), **Emergency access** and **Reports** are the pages of the same names, and **Tools** holds the generator, import and export, as in Bitwarden; an owner switches the exposed-password check on, and sets the hosts API credentials may go to and the limits of attachments and file Sends, under **Tools › Settings**. ⌘ K finds an item by name.
 
 ## Fill from your browser {#browser}
 
