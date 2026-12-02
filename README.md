@@ -13,17 +13,17 @@ English | [简体中文](README.zh-CN.md) · Documentation: [beacon.openlinkos.c
 Beacon is three products on one identity and one record:
 
 - **Monitoring and alerts**, held to [Uptime Kuma](https://github.com/louislam/uptime-kuma): monitors of every common kind, checked from several places at once, with heartbeat bars, uptime and response-time history, notification channels, status pages and maintenance windows.
-- **A bastion for your machines**, held to [JumpServer](https://github.com/jumpserver/jumpserver): machines in groups, access rules, a web terminal with tabs and a file manager, live sessions you can watch and end, command records, file transfers and batch jobs, with every session recorded.
+- **A bastion for your machines**, held to [JumpServer](https://github.com/jumpserver/jumpserver): machines in groups, access rules, a web terminal with tabs and a file manager, live sessions you can watch and end, command records, file transfers and batch jobs, with every shell and command session recorded.
 - **A password vault**, held to [Vaultwarden](https://github.com/dani-garcia/vaultwarden): logins, cards, identities, notes, SSH keys and API credentials in personal vaults and shared collections, with TOTP codes, a generator, Send links, import, export and health reports.
 
-Someone used to one of them should miss nothing they use every day, and gets what none of them has: **AI agents as first-class users**. An outage wakes your agent (Claude Code, Codex, or anything that speaks MCP or HTTP) with the evidence in one call; the agent reaches the machine through Beacon with its own `ssh` or Beacon's tools, without ever holding a key; it can use a vault secret in a request without seeing it; and people see, replay and can stop everything it did. An agent never does more than the person it acts for. Where Beacon still falls short of the three is listed, feature by feature, in [How Beacon compares](docs/about/compare.md).
+Someone used to one of them finds the work they do every day, and gets what none of them has: **AI agents as first-class users**. An outage wakes your agent (Claude Code, Codex, or anything that speaks MCP or HTTP) with the evidence in one call; the agent reaches the machine through Beacon with its own `ssh` or Beacon's tools, without ever holding a key; it can use an API credential from the vault in a request without seeing it; and people see, replay and can stop everything it did. An agent never does more than the person it acts for. Where Beacon still falls short of the three is listed, feature by feature, in [How Beacon compares](docs/about/compare.md).
 
 > **Status: early (0.3, release candidates).** It runs the makers' own servers. Until 1.0 the configuration may change between minor versions; the [changelog](CHANGELOG.md) says what to do when it does.
 
 ## Monitoring and alerts
 
 - **Monitors of every common kind**: HTTP(s) with status codes, keywords and JSON queries, TCP ports, ping, DNS records, push (heartbeat) monitors, certificate and domain expiry, PostgreSQL, MySQL, MongoDB, Redis, MQTT, SMTP, gRPC health and Docker containers, container registries and Git, and groups of monitors. Each has its own interval, retries, retry interval, reminders, tags, notification channels, pause and upside-down mode.
-- **Checked from where your users are.** A probe of under 20 MB on any small machine checks from its location and says why a check failed: DNS, connection, TLS, timeout, status code, keyword. A monitor is down only when several locations agree, so one location's bad network wakes nobody.
+- **Checked from where your users are.** A probe of under 20 MB on any small machine checks from its location and says why a check failed: DNS, connection, TLS, timeout, status code, keyword. A monitor checked from several locations is down only when at least two of them, and half of those reporting, agree, so one location's bad network wakes nobody.
 - **A console in Uptime Kuma's shape**: the monitor list with heartbeat bars and 24-hour uptime, and beside it the selected monitor's response, uptime over 24 hours, 30 days and a year, a response-time chart per location, each location's state and the events; one form for every type; clone, bulk pause and resume.
 - **Notification channels**: webhook (signed), Slack, Discord, Telegram, Microsoft Teams, email, Feishu, DingTalk, WeCom, Pushover, Bark, ntfy, Gotify and Matrix, each with a **Test** button and a queue that survives restarts; Feishu cards that can be acknowledged and silenced, and escalation to phones.
 - **Status pages, maintenance and badges**: public pages edited in place with groups, a logo, a pinned note and 90 days of history; maintenance once, weekly, monthly or by cron in any time zone; SVG badges for status, uptime, response time and certificates.
@@ -33,7 +33,7 @@ Someone used to one of them should miss nothing they use every day, and gets wha
 - **Machines in a tree of groups**, with labels and several accounts each, behind NAT too: they connect out with plain `ssh -R`. Machines trust Beacon's certificates, valid for five minutes, and nobody is handed a password or key.
 - **Access rules**: people, groups and agents, on machines named or chosen by group or label, with accounts, actions (shell, commands, upload, download, port forwarding) and validity; core machines only by name. **Command rules** block or flag commands.
 - **Web terminal** (xterm.js) with your machines in a tree, tabs, and a file manager over SFTP; or your own `ssh`, `scp`, `sftp`, `rsync` and `ssh -L`, with a menu of your machines when you name none.
-- **Audit**: live sessions you can watch and end, recordings to replay, every command with its exit code, every file transfer, sign-ins and the audit log. **Jobs** run a command on many machines at once.
+- **Audit**: live sessions you can watch and end, recordings to replay, the commands of each session (with exit codes where the shell reports them), SFTP, scp and rsync transfers, sign-ins and the audit log. **Jobs** run a command on many machines at once.
 
 ## A password vault
 
@@ -115,14 +115,14 @@ beacon-probe (each location) ──results──▶ gateway ──▶ monitors j
                                              └──▶ VictoriaMetrics ◀── vmalert (host rules) ──▶ alerts
 people ◀── console, notification channels, phones, status pages ◀── beacon (router, bridge) ──▶ agents' webhooks
 people, agents ──▶ console, REST /api/v1, MCP /mcp ──▶ beacon (monitors, machines, vault, audit)
-people, agents ──▶ web terminal, ssh, scp, sftp, rsync (port 17002) ──▶ bastion ──▶ machines (5-minute certificates, every session recorded)
+people, agents ──▶ web terminal, ssh, scp, sftp, rsync (port 17002) ──▶ bastion ──▶ machines (5-minute certificates, sessions recorded)
 ```
 
 One service, `beacon`, holds the gateway for probes and machines, the monitors' judge, the alert router, the bridge to people and agents, the vault, the API and MCP, the console and status pages, and the bastion; its state is one SQLite database, with the session recordings beside it. Metrics and rules stay in VictoriaMetrics and vmalert. [Architecture](docs/about/architecture.md) has the parts.
 
 ## Security
 
-Agents never see a machine password or host key: the SSH channel signs a short-lived certificate for every connection and the machines trust only its certificate authority. People sign in with Beacon's own accounts, their passwords kept as argon2id hashes, with two-factor codes that an owner can require; every sign-in is logged. An agent acts for a person and never does more than that person's role allows, checked on every request. Tokens are stored as SHA-256 hashes, carry scopes and expire; each probe and host can write only as itself. Everything an agent does is audited and echoed to the alert chat. System secrets and vault items are encrypted at rest under `master.key` and never logged; every reveal is recorded first, and Send links are encrypted in the browser. Report vulnerabilities as [SECURITY.md](SECURITY.md) describes.
+Agents never see a machine password or host key: the SSH channel signs a short-lived certificate for every connection, which the machine's account trusts; Beacon does not remove the account's other keys or password, so close those yourself if only Beacon should get in. People sign in with Beacon's own accounts, their passwords kept as argon2id hashes, with two-factor codes that an owner can require; every sign-in is logged. An agent acts for a person and never does more than that person's role allows, checked on every request. Tokens are stored as SHA-256 hashes, carry scopes and expire; each probe and host can write only as itself. Everything an agent does is audited, and its commands, changes and sessions are echoed to the alert chat. System secrets and vault items are encrypted at rest under `master.key` and never logged; every reveal is recorded before the secret is released (a TOTP code shown again within ten minutes is not recorded twice), and Send links are encrypted in the browser. Report vulnerabilities as [SECURITY.md](SECURITY.md) describes.
 
 ## Contributing
 
