@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b32475cf
+sourceHash: sha256-7eba5457
 ---
 
 # REST API
@@ -439,7 +439,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/vault/sends/{id}/access` | 不需要 | 打开 Send：返回 `ciphertext`、`iv`、`sender`（未隐藏时）、日期和剩余查看次数。计一次查看 |
 | `POST /api/v1/vault/import/preview` | 人 | 文件（`format`、`content`、`collection_id`、`password`）里有什么、哪些无法导入，不做任何改动 |
 | `POST /api/v1/vault/import` | 人 | 导入到自己的密码库或自己可以编辑的集合 |
-| `POST /api/v1/vault/export` | 人 | 以 Bitwarden 的 JSON 导出自己的密码库或自己管理的集合（`format` 为 `json`，或 `encrypted_json` 并附 `export_password`）；需要 `password` |
+| `POST /api/v1/vault/export` | 人 | 以 Bitwarden 的 JSON（`format` 为 `json`，或 `encrypted_json` 并附 `export_password`）或 CSV（`csv`：只含登录和安全笔记，其余的数量见 `items_left_out`）导出自己的密码库或自己管理的集合；需要 `password` |
 | `GET /api/v1/vault/reports` | 人 | 弱密码、重复使用的密码、不安全的密码和旧密码；检查开启时，用 `?exposed=true` 查看已泄露的密码。`?old_days=`（默认 365） |
 
 ### 密码库错误 {#vault-errors}

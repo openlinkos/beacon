@@ -22,6 +22,7 @@ import (
 const (
 	ExportJSON          = "json"           // Bitwarden's unencrypted JSON
 	ExportEncryptedJSON = "encrypted_json" // Bitwarden's password-protected JSON
+	ExportCSV           = "csv"            // Bitwarden's CSV: logins and secure notes only
 )
 
 // ExportInput says what to export: the caller's own vault, or a collection they manage. A person gives
@@ -41,13 +42,16 @@ type Exported struct {
 	// AttachmentsLeftOut counts the files on the exported items, which an export never holds (as
 	// Bitwarden's does not): download them from each item.
 	AttachmentsLeftOut int `json:"attachments_left_out,omitempty"`
+	// ItemsLeftOut counts the items a CSV file cannot hold, as Bitwarden's cannot: cards, identities
+	// and SSH keys. Export JSON for them.
+	ItemsLeftOut int `json:"items_left_out,omitempty"`
 }
 
 // pbkdf2Iterations is the KDF strength of a password-protected export, as Bitwarden's default.
 const pbkdf2Iterations = 600000
 
 // Export writes the caller's own vault, or a collection they manage, in Bitwarden's JSON, plain or
-// password-protected. It needs the person's password every time and is recorded.
+// password-protected, or in Bitwarden's CSV. It needs the person's password every time and is recorded.
 func (s *Service) Export(ctx context.Context, p store.Principal, via string, in ExportInput) (Exported, error) {
 	if !p.Person() {
 		return Exported{}, ErrDenied
@@ -63,8 +67,8 @@ func (s *Service) Export(ctx context.Context, p store.Principal, via string, in 
 
 func (in ExportInput) check() error {
 	switch {
-	case in.Format != ExportJSON && in.Format != ExportEncryptedJSON:
-		return inputErr("format is json or encrypted_json")
+	case in.Format != ExportJSON && in.Format != ExportEncryptedJSON && in.Format != ExportCSV:
+		return inputErr("format is json, encrypted_json or csv")
 	case in.Format == ExportEncryptedJSON && len(in.ExportPassword) < 8:
 		return inputErr("an encrypted export needs an export password of at least 8 characters")
 	}
@@ -75,6 +79,7 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 	var ex bwExport
 	var rows []itemRow
 	var label string
+	folderNames := map[string]string{} // the caller's folders: name by id as exported (a UUID)
 	err := s.writeWith(ctx, resolve, func(st *state, w who) error {
 		if !w.person() {
 			return ErrDenied
@@ -97,6 +102,7 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 			label = w.user
 			for _, f := range st.folders(w.user) {
 				ex.Folders = append(ex.Folders, bwFolder{ID: uuidOf(f.ID), Name: f.Name})
+				folderNames[uuidOf(f.ID)] = f.Name
 			}
 		}
 		st.eachItem(func(it *itemRow) {
@@ -108,7 +114,11 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 			}
 		})
 		st.uses = true
-		st.record(w.event(via, "vault.export", in.CollectionID, in.Format+": "+itoa(len(rows))+" items of "+label))
+		exported := len(rows)
+		if in.Format == ExportCSV {
+			exported -= csvLeftOut(rows)
+		}
+		st.record(w.event(via, "vault.export", in.CollectionID, in.Format+": "+itoa(exported)+" items of "+label))
 		for i := range rows {
 			if w.user != "" && in.CollectionID == "" {
 				pr := st.prefs(w.user, rows[i].ID)
@@ -134,11 +144,14 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 		}
 		ex.Items[i] = item
 	}
+	stamp := s.d.Now().UTC().Format("20060102150405")
+	if in.Format == ExportCSV {
+		return s.exportCSV(rows, ex.Items, folderNames, label, in.CollectionID != "", stamp)
+	}
 	plain, err := json.MarshalIndent(ex, "", "  ")
 	if err != nil {
 		return Exported{}, err
 	}
-	stamp := s.d.Now().UTC().Format("20060102150405")
 	out := Exported{Filename: "beacon_vault_export_" + stamp + ".json", Content: string(plain), Items: len(rows)}
 	for i := range rows {
 		out.AttachmentsLeftOut += len(rows[i].Attachments)

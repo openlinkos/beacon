@@ -435,7 +435,7 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `POST /api/v1/vault/sends/{id}/access` | none | Open a Send: its `ciphertext`, `iv`, `sender` (unless hidden), dates and views left. Counts a view |
 | `POST /api/v1/vault/import/preview` | person | What a file (`format`, `content`, `collection_id`, `password`) holds and what cannot be imported, changing nothing |
 | `POST /api/v1/vault/import` | person | Import it into their own vault or a collection they may edit |
-| `POST /api/v1/vault/export` | person | Their own vault or a collection they manage, in Bitwarden's JSON (`format` `json` or `encrypted_json` with `export_password`); needs `password` |
+| `POST /api/v1/vault/export` | person | Their own vault or a collection they manage, in Bitwarden's JSON (`format` `json` or `encrypted_json` with `export_password`) or CSV (`csv`: logins and secure notes; `items_left_out` counts the rest); needs `password` |
 | `GET /api/v1/vault/reports` | person | Weak, reused, unsecured and old passwords; exposed ones with `?exposed=true` when the check is on. `?old_days=` (365) |
 
 ### Vault errors {#vault-errors}
