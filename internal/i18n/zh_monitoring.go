@@ -37,13 +37,12 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Restyles this page and its incidents only. It may not load anything: no url(), @import, @font-face, image-set() or backslashes, at most 16 KiB.": "只改变这个页面及其事故页的样式。它不能加载任何东西：不能用 url()、@import、@font-face、image-set() 或反斜杠，最多 16 KiB。",
 
 	// Badges: their look.
-	"Colour":                              "颜色",
-	"By state":                            "随状态",
-	"Flat":                                "扁平",
-	"Flat, square corners":                "扁平，直角",
-	"Plastic":                             "塑料质感",
-	"For the badge":                       "大号徽章",
-	"The monitor’s name when left empty.": "不填时用监控项的名称。",
+	"Colour":               "颜色",
+	"By state":             "随状态",
+	"Flat":                 "扁平",
+	"Flat, square corners": "扁平，直角",
+	"Plastic":              "塑料质感",
+	"For the badge":        "大号徽章",
 
 	// Clearing a monitor's statistics.
 	"%s cleared the statistics of monitor %s via %s": "%[1]s 经 %[3]s 清除了监控项 %[2]s 的统计数据",

@@ -194,8 +194,8 @@ function MessageTemplates({ title, body, onTitle, onBody }: { title: string; bod
     )
   }
   return (
-    <fieldset className="mon-fieldset channel-templates">
-      <legend className="mon-section-title">{t('Message templates')}</legend>
+    <div className="channel-templates" role="group" aria-labelledby="channel-templates-title">
+      <h3 className="mon-section-title" id="channel-templates-title">{t('Message templates')}</h3>
       <p className="muted-text">
         {t('Used for firing, recovery and reminders; Beacon’s own words when left empty. Placeholders:')}{' '}
         {placeholders.map((p, i) => <span key={p}>{i > 0 && ' '}<code>{'{' + p + '}'}</code></span>)}
@@ -221,7 +221,7 @@ function MessageTemplates({ title, body, onTitle, onBody }: { title: string; bod
           ))}
         </div>
       )}
-    </fieldset>
+    </div>
   )
 }
 
