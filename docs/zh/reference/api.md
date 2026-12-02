@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-30378172
+sourceHash: sha256-5f44ca9a
 ---
 
 # REST API
@@ -281,12 +281,12 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 
 ## 系统设置 {#system-settings}
 
-保存在 Beacon 数据库中的运行参数、通知渠道、升级策略、Agent 唤醒钩子与加密密钥（[系统设置](config.md)）。委托 Agent 凭据不能读取或修改系统设置；仅成员账号或独立管理令牌可调用以下接口。
+保存在 Beacon 数据库中的运行参数、升级策略、Agent 唤醒钩子与加密密钥（[系统设置](config.md)）。通知渠道有自己的接口（[监控](#monitors)）。委托 Agent 凭据不能读取或修改系统设置；仅成员账号或独立管理令牌可调用以下接口。
 
 | 接口 | 作用域 | 做什么 |
 | --- | --- | --- |
 | `GET /api/v1/settings` | `config:write` 或 `accounts:write` | 读取当前设置版本 `version`、`settings` 对象、已配置密钥布尔摘要 `configured_secrets` 和 `ssh_identity` 公钥（从不返回密钥明文） |
-| `PUT /api/v1/settings` | `accounts:write` 和 `config:write` | 基于 `if_version` 原子校验、加密保存并热重载 `settings` 与 `secrets`（版本冲突返回 `settings.conflict`，校验失败返回 `settings.invalid`） |
+| `PUT /api/v1/settings` | `accounts:write` 和 `config:write` | 基于 `if_version` 原子校验、加密保存并热重载 `settings` 与 `secrets`（版本冲突返回 `settings.conflict`，校验失败返回 `settings.invalid`）。`settings` 替换当前的全部设置，所以要把 `GET` 返回的整个对象发回；只改密钥时不带它。hook 的 `agent_secrets` 只能在这里设置（[Agent hook](config.md#agent-hooks)） |
 | `POST /api/v1/settings/rules-token` | `accounts:write` | 生成、保存并热重载新的规则引擎 bearer 令牌，在响应中返回一次 `{"rules_token": "…"}` |
 | `GET /api/v1/settings/{section}` | `config:write` 或 `accounts:write` | 控制台设置页上的一个分区：`general`（公开地址、代理、语言、时区、品牌、链接、分享链接有效期、OAuth）、`security`（是否要求两步验证、会话有效期、最近登录窗口）、`alerting`（路由、升级、认领、飞书应用、Pushover、Bark、healthchecks.io、Agent 的钩子、变更事件，以及旧的通知 Webhook 和 Slack 设置）、`ssh`、`storage` 或 `vault`（API 凭据可发往的主机、泄露密码检查）；其中的密钥只显示是否已设置（其他名字返回 `settings.no_section`） |
 | `PATCH /api/v1/settings/{section}` | `accounts:write` 和 `config:write` | 修改一个分区：`settings` 是该分区各键的 JSON merge patch，`secrets` 设置该分区的密钥，`if_version` 防止覆盖期间别人的修改（其他分区的键返回 `settings.not_in_section`） |

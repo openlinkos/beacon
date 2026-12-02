@@ -2,18 +2,39 @@
 
 Every runtime setting and secret key stored in Beacon's database. Beacon uses no local `config.yaml` file: `beacon serve` opens its database (`-data-dir`, default `/var/lib/beacon`), generates or loads `<data-dir>/master.key`, and reads all operational settings and AES-256-GCM encrypted secrets from the database.
 
-Settings are edited live in the console's **System Settings** page (`/workspace/settings`), through `GET /api/v1/settings` and `PUT /api/v1/settings`, or one section at a time with `GET` and `PATCH /api/v1/settings/{section}` ([Configuration](../self-hosting/configuration.md)). Every update checks `if_version`, validates all fields, commits an audit entry, and hot-reloads the running service without a restart.
+Settings are edited live in the console's **Settings** page (`/workspace/settings`), one section at a time with `GET` and `PATCH /api/v1/settings/{section}`, or all at once with `GET` and `PUT /api/v1/settings` ([Configuration](../self-hosting/configuration.md)). Both need an owner, or a standalone credential with `accounts:write` and `config:write`; a delegated agent cannot read or change them. An update validates all fields, commits an audit entry, is echoed to the alert chat and hot-reloads the running service without a restart. With `if_version`, an update made after someone else's is refused with `409 settings.conflict`.
+
+| Section | In the console | Keys | Secrets |
+| --- | --- | --- | --- |
+| `general` | **Settings › General** | `public_url`, `trusted_proxies`, `language`, `timezone`, `branding`, `links`, `pages`, `oauth` | — |
+| `security` | **Settings › Security** | `security` | — |
+| `ssh` | **Settings › SSH channel** | `ssh` | `s3_access_key_id`, `s3_secret_access_key` |
+| `storage` | **Settings › Storage** | `storage`, `victoriametrics`, `gateway` | `victoriametrics_password` |
+| `alerting` | **Settings › Alerting** | `routing`, `escalation`, `ack_ttl`, `feishu`, `pushover`, `bark`, `healthchecks`, `agents`, `changes`, `notification_webhook`, `slack` | The Feishu, Pushover, Bark, healthchecks.io, notification webhook and Slack secrets |
+| `vault` | **Vault › Tools**, under **Vault settings** (owners) | `credentials` | — |
+
+A section's form in the console shows the keys most deployments change; the sections below say which. Any other key of the section is set with its `PATCH`, a [JSON merge patch](https://www.rfc-editor.org/rfc/rfc7386) of the section's keys:
+
+```bash
+curl -X PATCH https://status.example.com/api/v1/settings/alerting \
+  -H "Authorization: Bearer $BEACON_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"if_version": 42, "settings": {"feishu": {"monthly_budget": 20000}}}'
+```
+
+`GET /api/v1/settings/{section}` returns the `version` to pass as `if_version`. A key or secret of another section is refused with `400 settings.not_in_section`. Two secrets belong to no section: the rule engine's token (`beacon config rules-token`, or `POST /api/v1/settings/rules-token`) and the agents' hook secrets (`agent_secrets`, sent with `PUT /api/v1/settings`; [Agent hooks](#agent-hooks)).
 
 Two rules hold the settings contract together:
 
-- **No unknown keys.** `PUT /api/v1/settings` refuses unknown JSON fields and invalid durations or regular expressions with `422 settings.invalid`, changing nothing.
-- **Secrets stay write-only.** Secret fields live in the `secrets` update object (never in `settings`), are encrypted at rest under `master.key`, and are never returned by `GET /api/v1/settings` (`configured_secrets` reports booleans only). Passing `""` clears a secret; omitting a field leaves the stored secret unchanged.
+- **No unknown keys.** `PUT /api/v1/settings` refuses an unknown field with `400 bad_input`, and a section's `PATCH` refuses a key of another section with `400 settings.not_in_section`. An invalid value, such as a duration or a regular expression that does not parse, is refused with `422 settings.invalid`. Nothing changes.
+- **Secrets stay write-only.** Secret fields live in the `secrets` update object (never in `settings`), are encrypted at rest under `master.key`, and are never returned by `GET /api/v1/settings` or a section (`configured_secrets` reports booleans only). Passing `""` clears a secret; omitting a field leaves the stored secret unchanged.
 
 Durations are written as Go writes them: `30s`, `5m`, `4h`, `720h`.
 
 ## The service
 
 Process listeners and database driver are startup flags on `beacon serve` (`-data-dir`, `-listen`, `-gateway-listen`, `-ssh-listen`, `-storage`, `-postgres-dsn-file`, `-ha`, `-ha-name`, `-ha-id`; see [Command line](cli.md)). On the very first start of an empty database, optional `BEACON_*` seed environment variables (`BEACON_PUBLIC_URL`, `BEACON_SSH_PUBLIC_ADDRESS`, `BEACON_VM_URL`, `BEACON_TRUSTED_PROXIES`, `BEACON_LANGUAGE`, `BEACON_TIMEZONE`) populate initial values.
+
+**Settings › General** (section `general`) shows `public_url`, `trusted_proxies`, `language` and `timezone`. **Settings › Storage** (section `storage`) shows the two retentions; `storage.audit.checkpoint_interval` is set with `PATCH /api/v1/settings/storage`.
 
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |
@@ -26,6 +47,8 @@ Process listeners and database driver are startup flags on `beacon serve` (`-dat
 | `storage.incident_retention` | duration | `4320h` | How long private incident outcomes are kept from resolution (180 days). The full resolved alert group stays for up to seven days |
 
 ## Rules and routing
+
+The rule engine's token belongs to no section, and routing is in the `alerting` section, which the console's form does not show: set it with `PATCH /api/v1/settings/alerting`.
 
 | Secret key | Type | Default | What it is |
 | --- | --- | --- | --- |
@@ -55,6 +78,8 @@ The machines' door ([REST API](api.md#the-gateway)):
 - the rule engine posts alerts, and deployments and Flux post change events;
 - `metrics:read` tokens read.
 
+These keys are in the `storage` section. **Settings › Storage** shows VictoriaMetrics' address, username and password; `gateway.exercise_target` is set with `PATCH /api/v1/settings/storage`.
+
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |
 | `gateway.exercise_target` | HTTPS URL | empty | Collect verified responses from the built-in `/drill/healthz` target at `public_url`, when that exact target is assigned to a location. The centre and probe must both support the observation protocol. `beacon drill status` lists the locations whose deliberate responses were verified |
@@ -63,7 +88,7 @@ The machines' door ([REST API](api.md#the-gateway)):
 
 ## The SSH channel
 
-Beacon automatically generates and encrypts distinct Ed25519 host and certificate authority keys in its database on first start ([Give agents a machine](../guide/machines.md)); pass `-ssh-listen off` to `beacon serve` to disable the listener.
+Beacon automatically generates and encrypts distinct Ed25519 host and certificate authority keys in its database on first start ([Give agents a machine](../guide/machines.md)); pass `-ssh-listen off` to `beacon serve` to disable the listener. **Settings › SSH channel** (section `ssh`) shows every key below.
 
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |
@@ -78,6 +103,8 @@ Beacon automatically generates and encrypts distinct Ed25519 host and certificat
 
 ## Links, pages and branding
 
+In the `general` section. **Settings › General** shows `pages.link_ttl` and `branding`; `links` and `oauth` are set with `PATCH /api/v1/settings/general`.
+
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |
 | `links.grafana_service` | URL template | — | The dashboard an alert's card links to; `{service}` is filled in, and the `dashboard` annotation of the rule engine's alert wins |
@@ -89,7 +116,7 @@ Beacon automatically generates and encrypts distinct Ed25519 host and certificat
 
 ## Signing in {#signing-in}
 
-How people sign in to the console ([Two-factor sign-in](../guide/people.md#two-factor-sign-in)).
+How people sign in to the console ([Two-factor sign-in](../guide/people.md#two-factor-sign-in)). **Settings › Security** (section `security`) shows every key below.
 
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |
@@ -99,7 +126,7 @@ How people sign in to the console ([Two-factor sign-in](../guide/people.md#two-f
 
 ## Vault {#vault}
 
-The [vault](../guide/vault.md) is always on in single-centre deployments, encrypted under `<data-dir>/master.key`.
+The [vault](../guide/vault.md) is always on in single-centre deployments, encrypted under `<data-dir>/master.key`. Owners set the keys below in **Vault › Tools**, under **Vault settings** (section `vault`).
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -110,7 +137,7 @@ The [vault](../guide/vault.md) is always on in single-centre deployments, encryp
 
 ## Feishu
 
-The self-built app (cards, button callbacks, buzz) and the group's custom bot ([Set up the Feishu app](../integrations/feishu.md)).
+The self-built app (cards, button callbacks, buzz) and the group's custom bot ([Set up the Feishu app](../integrations/feishu.md)). In the `alerting` section: **Settings › Alerting** shows the domain, the alert chat ID, the app's ID and secret, and the group bot's webhook URL and signing secret. `feishu.callback`, `feishu.on_call`, `feishu.monthly_budget`, `feishu.webhook_keyword` and the callback's verification token and encrypt key are set with `PATCH /api/v1/settings/alerting`.
 
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |
@@ -128,7 +155,7 @@ The self-built app (cards, button callbacks, buzz) and the group's custom bot ([
 
 ## Notification webhook
 
-Send firing and recovery notifications to [a receiver you run](../integrations/notification-webhook.md). Set both secrets to enable the channel. A notification channel of type `webhook` with the same address and secret was made from these on the first start of the release with channels; it stays quiet while these are set, and takes over once they are cleared in the alerting settings ([Notification channels](../guide/monitoring.md#channels)).
+Send firing and recovery notifications to [a receiver you run](../integrations/notification-webhook.md). Set both secrets to enable the channel. A notification channel of type `webhook` with the same address and secret was made from these on the first start of the release with channels; it stays quiet while these are set, and takes over once they are cleared, with **Clear the older setting** on the channel in **Notification channels** ([Notification channels](../guide/monitoring.md#channels)). These secrets are in the `alerting` section, which the console's form does not show: a new receiver is a notification channel.
 
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |
@@ -137,13 +164,15 @@ Send firing and recovery notifications to [a receiver you run](../integrations/n
 
 ## Slack
 
-A notification channel of type `slack` was made from this setting in the same way, and stays quiet while it is set.
+A notification channel of type `slack` was made from this setting in the same way, and stays quiet while it is set. The secret is in the `alerting` section, which the console's form does not show: a new Slack destination is a notification channel.
 
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |
 | `secrets.slack_webhook_url` | secret | — | The Slack app's [incoming webhook URL](../integrations/slack.md) |
 
 ## Pushover, Bark and healthchecks.io
+
+In the `alerting` section. **Settings › Alerting** shows every key below except `pushover.api`, which is set with `PATCH /api/v1/settings/alerting`.
 
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |
@@ -158,7 +187,7 @@ When a responder acknowledges or silences an incident in Beacon, or when the inc
 
 ## Escalation and acknowledgements
 
-How alerts of each severity reach people. A zero duration turns off that scheduled step.
+How alerts of each severity reach people. A zero duration turns off that scheduled step. In the `alerting` section: **Settings › Alerting** shows `ack_ttl` and `escalation.critical` (the channel `app`, `webhook` or `none`, and the buzz, Pushover and Bark delays). The other severities, and the channels `notification_webhook` and `slack`, are set with `PATCH /api/v1/settings/alerting`.
 
 When `escalation` is omitted, Beacon picks the first available channel in this order.
 
@@ -170,7 +199,7 @@ When `escalation` is omitted, Beacon picks the first available channel in this o
 
 Without the section, critical alerts buzz after 10 minutes with the app, and escalate to Pushover after 15 minutes when it is configured. With only Pushover configured, Beacon sends the initial critical alert there immediately. Info alerts go to the group bot when there is one beside the app.
 
-With `channel: none`, only separately configured phone escalation can send a notification. **Critical notifications** on the Overview shows when each route may be used and the latest recorded attempt. Confirm receipt on the destination device during a drill.
+With `channel: none`, only separately configured phone escalation can send a notification. The **Overview** warns when alerts may not reach people, and an alert's timeline records whether each notification was accepted or failed. Confirm receipt on the destination device during a drill.
 
 With `public_url` set, phone pushes, group bot, Slack and notification webhook messages link to the same incident through the console sign-in. A failed initial Pushover submission is eligible for retry after one minute when Pushover is the only automatic route. If Feishu chat delivery fails, Beacon retries after a minute while the incident is firing and awaits a person. Scheduled phone escalation keeps its original deadline.
 
@@ -196,6 +225,19 @@ Use the notification providers' final endpoint URLs. Beacon treats a redirect as
 
 Hooks that wake agents when a new alert group is first notified, telling them where the evidence is ([Agents woken by a webhook](../integrations/webhooks.md)). Beacon calls no model: what to do is the agent's call. Each entry of the list is `kind: webhook` (a signed JSON POST) or `kind: github` (a workflow dispatch).
 
+The console has no form for hooks. The list is `agents` in the `alerting` section, and the hooks' secrets are `agent_secrets`, which only `PUT /api/v1/settings` takes. A hook is saved together with its secret, because a webhook without a secret or headers, or a GitHub hook without a token, is refused. `PUT` replaces all the settings, so read them first, add the hook, and send everything back with the version you read:
+
+```bash
+curl -sS https://status.example.com/api/v1/settings -H "Authorization: Bearer $BEACON_TOKEN" |
+  jq --arg secret "$HOOK_SECRET" '{if_version: .version,
+      settings: (.settings | .agents += [{name: "oncall", kind: "webhook", url: "https://agent.example.com/beacon"}]),
+      secrets: {agent_secrets: {oncall: {secret: $secret}}}}' |
+  curl -sS -X PUT https://status.example.com/api/v1/settings -H "Authorization: Bearer $BEACON_TOKEN" \
+    -H 'Content-Type: application/json' -d @-
+```
+
+Hooks need `public_url`. A hook removed from `agents` loses its secrets; `configured_secrets.agent_secrets` says which hooks have a secret or headers.
+
 | Key | Kind | What it is |
 | --- | --- | --- |
 | `agents.name` | both | The hook's name: lower case letters, digits, dots, dashes and underscores |
@@ -214,6 +256,8 @@ Hooks that wake agents when a new alert group is first notified, telling them wh
 | `agents.api` | github | Default `https://api.github.com`; GitHub Enterprise sets its own |
 
 ## Change events
+
+In the `alerting` section, set with `PATCH /api/v1/settings/alerting`.
 
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |
