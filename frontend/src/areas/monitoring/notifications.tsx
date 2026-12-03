@@ -54,8 +54,23 @@ const providerWords: Record<string, string> = {
   ntfy: msg('ntfy'),
   gotify: msg('Gotify'),
   matrix: msg('Matrix'),
+  google_chat: msg('Google Chat'),
+  mattermost: msg('Mattermost'),
+  rocket_chat: msg('Rocket.Chat'),
+  pagerduty: msg('PagerDuty'),
+  opsgenie: msg('Opsgenie'),
+  signal: msg('Signal (signal-cli-rest-api)'),
+  pushbullet: msg('Pushbullet'),
+  twilio: msg('Twilio SMS'),
+  serverchan: msg('ServerChan'),
+  pushplus: msg('PushPlus'),
+  pushdeer: msg('PushDeer'),
+  home_assistant: msg('Home Assistant'),
+  splunk_oncall: msg('Splunk On-Call (VictorOps)'),
+  line: msg('LINE'),
 }
 
+// fieldWords label a provider's fields by name; a provider's own word for one, keyed type.name, comes first.
 const fieldWords: Record<string, string> = {
   url: msg('URL'),
   signing_secret: msg('Signing secret'),
@@ -81,6 +96,37 @@ const fieldWords: Record<string, string> = {
   homeserver_url: msg('Homeserver address'),
   room_id: msg('Room ID'),
   access_token: msg('Access token'),
+  channel: msg('Channel'),
+  routing_key: msg('Integration key'),
+  region: msg('Region'),
+  api_key: msg('API key'),
+  number: msg('Sender number'),
+  recipients: msg('Recipients'),
+  account_sid: msg('Account SID'),
+  auth_token: msg('Auth token'),
+  send_key: msg('SendKey'),
+  push_key: msg('Push key'),
+  service: msg('Notify action'),
+  rest_url: msg('REST endpoint URL'),
+  channel_access_token: msg('Channel access token'),
+  'mattermost.username': msg('Username'),
+  'twilio.from': msg('Sender number'),
+  'twilio.to': msg('Recipient number'),
+  'line.to': msg('User, group or room ID'),
+}
+
+// fieldHelp says more of a provider's field, keyed type.name.
+const fieldHelp: Record<string, string> = {
+  'email.to': msg('Comma-separated addresses.'),
+  'mattermost.channel': msg('The webhook’s own channel when left empty.'),
+  'pagerduty.routing_key': msg('The integration key of an Events API v2 integration on a PagerDuty service.'),
+  'opsgenie.api_key': msg('The key of an API integration in Opsgenie, not an account’s API key.'),
+  'signal.recipients': msg('Comma-separated phone numbers or group IDs.'),
+  'twilio.from': msg('A phone number of your Twilio account, such as +15551234567.'),
+  'serverchan.send_key': msg('A ServerChan Turbo SendKey, beginning with SCT.'),
+  'home_assistant.access_token': msg('A long-lived access token, made on your Home Assistant profile.'),
+  'home_assistant.service': msg('The notify action to call, such as mobile_app_my_phone.'),
+  'splunk_oncall.rest_url': msg('The REST endpoint URL from Splunk On-Call, with your routing key in place of $routing_key.'),
 }
 
 export function NotificationsPage({ selected }: { selected?: string }) {
@@ -357,11 +403,13 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
           </Field>
           {fields.map(f => {
             const id = 'channel-' + f.name
-            const label = t(fieldWords[f.name] ?? f.name) + (f.required ? '' : ' ' + t('(optional)'))
+            const label = t(fieldWords[type + '.' + f.name] ?? fieldWords[f.name] ?? f.name) + (f.required ? '' : ' ' + t('(optional)'))
+            const about = fieldHelp[type + '.' + f.name]
+            const help = about ? t(about) : undefined
             if (f.secret) {
               const isSet = set.includes(f.name)
               return (
-                <Field key={f.name} label={label} htmlFor={id} help={isSet ? t('Set. Leave empty to keep it.') : undefined}>
+                <Field key={f.name} label={label} htmlFor={id} help={isSet ? t('Set. Leave empty to keep it.') : help}>
                   <input id={id} type="password" autoComplete="new-password" required={f.required && !isSet} value={secrets[f.name] ?? ''}
                     placeholder={isSet ? '••••••••' : ''} onChange={e => setSecrets(s => ({ ...s, [f.name]: e.target.value }))} />
                 </Field>
@@ -369,7 +417,7 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
             }
             if (f.kind === 'choice') {
               return (
-                <Field key={f.name} label={label} htmlFor={id}>
+                <Field key={f.name} label={label} htmlFor={id} help={help}>
                   <select id={id} value={settings[f.name] ?? f.default ?? ''} onChange={e => setSettings(s => ({ ...s, [f.name]: e.target.value }))}>
                     {f.choices?.map(c => <option key={c} value={c}>{c}</option>)}
                   </select>
@@ -377,7 +425,7 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
               )
             }
             return (
-              <Field key={f.name} label={label} htmlFor={id} help={f.name === 'to' ? t('Comma-separated addresses.') : undefined}>
+              <Field key={f.name} label={label} htmlFor={id} help={help}>
                 <input id={id} type={f.kind === 'number' ? 'number' : f.kind === 'email' ? 'email' : f.kind === 'url' ? 'url' : 'text'} required={f.required}
                   value={settings[f.name] ?? ''} placeholder={f.default ?? ''} spellCheck={false} onChange={e => setSettings(s => ({ ...s, [f.name]: e.target.value }))} />
               </Field>

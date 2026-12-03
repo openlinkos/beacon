@@ -4,8 +4,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/openlinkos/beacon/internal/channels"
 	"github.com/openlinkos/beacon/internal/testutil"
@@ -61,5 +64,28 @@ func TestChannelRoutes(t *testing.T) {
 	}
 	if code, _ := c.do("DELETE", "/api/v1/notification-channels/ops-chat", write, ""); code != 204 {
 		t.Errorf("delete: %d", code)
+	}
+}
+
+// TestChannelTypesInStep keeps the description's kinds of channel those Beacon has, in the console's order.
+func TestChannelTypesInStep(t *testing.T) {
+	var doc struct {
+		Components struct {
+			Schemas struct {
+				NotificationChannel struct {
+					Properties struct {
+						Type struct {
+							Enum []string `yaml:"enum"`
+						} `yaml:"type"`
+					} `yaml:"properties"`
+				} `yaml:"NotificationChannel"`
+			} `yaml:"schemas"`
+		} `yaml:"components"`
+	}
+	if err := yaml.Unmarshal(OpenAPI(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.Components.Schemas.NotificationChannel.Properties.Type.Enum; !slices.Equal(got, channels.Types) {
+		t.Errorf("openapi.yaml lists %v, channels.Types is %v", got, channels.Types)
 	}
 }
