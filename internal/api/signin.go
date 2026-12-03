@@ -7,13 +7,15 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/config"
+	"github.com/openlinkos/beacon/internal/passwords"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
 // Signing a person in, in one or two steps. The first takes the username and the password; when the
 // account has a second factor, or the owner requires one and the person has yet to set it up, it opens
 // a challenge for the second step, which takes a code from the authenticator app or a recovery code (or,
-// when setting up, the first code from the new authenticator), or a security key's answer (webauthn.go).
+// when setting up, the first code from the new authenticator), a security key's answer (webauthn.go),
+// or a code sent by email (emailcodes.go).
 // A browser remembered for the account skips the second step; the password is asked all the same. A
 // passkey signs in alone, as both factors (webauthn.go). Every step counts failures against the same
 // limits (per address and per username), and every attempt goes to the sign-in log. The REST routes
@@ -26,11 +28,13 @@ type SignInPolicy struct {
 	RecentSignIn     time.Duration
 	Issuer           string // how authenticator apps name this Beacon
 	PublicURL        string // where Beacon's pages are: passkeys are bound to its host
+	// Password are the owner's rules for new sign-in passwords (passwordrules.go).
+	Password passwords.Rules
 }
 
 // DefaultPolicy is the policy without settings: two-factor sign-in optional, 12-hour sign-ins, ten
 // minutes of recent sign-in.
-var DefaultPolicy = SignInPolicy{SessionLifetime: 12 * time.Hour, RecentSignIn: 10 * time.Minute, Issuer: "Beacon"}
+var DefaultPolicy = SignInPolicy{SessionLifetime: 12 * time.Hour, RecentSignIn: 10 * time.Minute, Issuer: "Beacon", Password: passwords.Default}
 
 // PolicyOf reads the sign-in policy from the settings.
 func PolicyOf(c *config.Config) SignInPolicy {
@@ -49,6 +53,7 @@ func PolicyOf(c *config.Config) SignInPolicy {
 		p.Issuer = "Beacon (" + u.Hostname() + ")"
 	}
 	p.PublicURL = c.PublicURL
+	p.Password = c.Security.Password.Normal()
 	return p
 }
 
@@ -67,10 +72,17 @@ const (
 	StepTwoFactorSetup = "two_factor_setup" // set up an authenticator app, then give its first code
 )
 
+// The second steps a sign-in may take, as Step.Methods names them.
+const (
+	MethodTOTP        = store.MethodTOTP        // a code from the authenticator app, or a recovery code
+	MethodSecurityKey = store.MethodSecurityKey // a passkey or a security key
+	MethodEmail       = "email"                 // a code sent by email (POST /sign-in/two-factor/email)
+)
+
 // Step is where a sign-in stands after a step: signed in (the account, how), or waiting for its second
 // step with the challenge to answer, the Methods it takes (totp: a code or a recovery code;
-// security_key) and, when setting up, the new authenticator's secret and otpauth URI. RecoveryCodes are
-// shown once, after setting up.
+// security_key; email: a code sent by email) and, when setting up, the new authenticator's secret and
+// otpauth URI. RecoveryCodes are shown once, after setting up.
 type Step struct {
 	Status        string    `json:"status"`
 	Challenge     string    `json:"challenge,omitempty"`
@@ -169,22 +181,21 @@ func (a *Auth) PasswordStep(r *http.Request, username, password, kind string) (S
 	case err != nil:
 		return Step{}, err
 	}
+	a.notePassword(acc, password)
 	pol := a.policy()
 	switch {
 	case acc.HasSecondFactor():
 		if a.remembered(r, acc.Username) {
 			return Step{Status: StepSignedIn, Account: acc, Method: store.MethodRememberedDevice, Kind: kind}, nil
 		}
+		methods := a.secondSteps(acc)
+		if len(methods) == 0 { // email codes alone, and none can be sent: an owner resets two-factor sign-in
+			a.note(r, username, kind, store.MethodEmailCode, store.SignInRefused, "email codes cannot be sent")
+			return Step{}, errEmailUnavailable
+		}
 		id, c, err := a.Store.CreateSignInChallenge(acc.Username, kind, false)
 		if err != nil {
 			return Step{}, err
-		}
-		var methods []string
-		if acc.TwoFactorEnabled() {
-			methods = append(methods, store.MethodTOTP)
-		}
-		if len(acc.WebAuthn) > 0 {
-			methods = append(methods, store.MethodSecurityKey)
 		}
 		return Step{Status: StepTwoFactor, Challenge: id, Expires: c.Expires, Methods: methods, Account: acc, Kind: kind}, nil
 	case pol.RequireTwoFactor:
@@ -232,8 +243,8 @@ func (a *Auth) CodeStep(r *http.Request, challenge, code string) (Step, error) {
 		if method == "" {
 			method = store.MethodTOTP
 		}
-		if errors.Is(err, store.ErrTwoFactorOff) && len(acc.WebAuthn) > 0 {
-			err = store.ErrBadCode // keys only: no code is right, and the challenge stays for a key
+		if errors.Is(err, store.ErrTwoFactorOff) && (len(acc.WebAuthn) > 0 || acc.EmailCodesOn()) {
+			err = store.ErrBadCode // no authenticator: no such code is right, and the challenge stays for another step
 		}
 	}
 	switch {
@@ -272,10 +283,13 @@ func (a *Auth) StartSession(r *http.Request, step Step) (string, store.ConsoleSe
 	return id, cs, nil
 }
 
-// Reconfirm checks the person's password again, and their code when they have two-factor sign-in, for a
-// sensitive action: under the same limits as a sign-in, and written to the sign-in log as a failure
-// when wrong. It answers ErrBlocked, store.ErrBadCredentials or store.ErrBadCode.
-func (a *Auth) Reconfirm(r *http.Request, username, password, code string) error {
+// Reconfirm checks the person's password again, and a code when they sign in with codes, for a
+// sensitive action in the console session bound (its hash): a code from the authenticator app, a
+// recovery code, or the email code POST /sign-in/confirm/email sent for this session. It is under the
+// same limits as a sign-in, and written to the sign-in log as a failure when wrong. It answers
+// ErrBlocked, store.ErrBadCredentials, store.ErrBadCode, or store.ErrEmailCodeExpired when the person
+// has email codes alone and no code was sent, or it expired.
+func (a *Auth) Reconfirm(r *http.Request, username, password, code, bound string) error {
 	if a.blocked(r, username) {
 		return ErrBlocked
 	}
@@ -288,16 +302,26 @@ func (a *Auth) Reconfirm(r *http.Request, username, password, code string) error
 		a.note(r, username, store.SignInConsole, store.MethodPassword, store.SignInWrongPassword, "confirming a sensitive action")
 		return store.ErrBadCredentials
 	}
-	if acc.TwoFactorEnabled() {
-		method, err := a.Store.CheckSecondFactor(username, code)
-		if err != nil {
-			a.countFailure(r, username)
-			if method == "" {
-				method = store.MethodTOTP
-			}
-			a.note(r, username, store.SignInConsole, method, store.SignInWrongCode, "confirming a sensitive action")
+	if !acc.TwoFactorEnabled() && !acc.EmailCodesOn() {
+		return nil // the password alone, or with a key (webauthn.go)
+	}
+	method, err := store.MethodTOTP, store.ErrBadCode
+	if acc.EmailCodesOn() && (!acc.TwoFactorEnabled() || store.LooksLikeEmailCode(code) && a.Store.PendingEmailCode(username, store.EmailCodeConfirm, bound)) {
+		method, err = store.MethodEmailCode, a.Store.CheckEmailCode(username, store.EmailCodeConfirm, bound, acc.Email, code)
+	}
+	if err != nil && acc.TwoFactorEnabled() {
+		method, err = a.Store.CheckSecondFactor(username, code)
+		if method == "" {
+			method = store.MethodTOTP
+		}
+	}
+	if err != nil {
+		a.countFailure(r, username)
+		a.note(r, username, store.SignInConsole, method, store.SignInWrongCode, "confirming a sensitive action")
+		if acc.TwoFactorEnabled() {
 			return store.ErrBadCode
 		}
+		return err
 	}
 	return nil
 }

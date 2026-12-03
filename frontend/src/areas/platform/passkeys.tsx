@@ -12,6 +12,8 @@ import { useI18n } from '../../lib/i18n'
 import * as webauthn from '../../lib/webauthn'
 import { DataTable, Field, Modal, Mono, toast, useConfirm } from '../../ui'
 import { device } from './account'
+import { codeError, SecondFactorCode } from './twofactor'
+import type { TwoFactorStatus } from './twofactor'
 
 type Passkey = { id: string; name: string; discoverable: boolean; transports?: string[]; aaguid?: string; created: string; last_used?: string }
 type Remembered = { id: string; current: boolean; address?: string; user_agent?: string; created: string; expires: string; last_used?: string }
@@ -21,7 +23,7 @@ type Flow = { action: 'add'; kind: 'passkey' | 'security_key' } | { action: 'rem
 export function PasskeysSection({ onChange }: { onChange?: () => void }) {
   const { t, format } = useI18n()
   const list = useResource<{ available: boolean; passkeys: Passkey[] }>('/me/passkeys')
-  const twoFactor = useResource<{ enabled: boolean }>('/me/two-factor')
+  const twoFactor = useResource<TwoFactorStatus>('/me/two-factor')
   const [flow, setFlow] = useState<Flow | null>(null)
   const [name, setName] = useState('')
   const [confirming, setConfirming] = useState(false)
@@ -45,14 +47,12 @@ export function PasskeysSection({ onChange }: { onChange?: () => void }) {
     if (webauthn.known(err)) return t('This key is registered already.')
     if (!(err instanceof ApiError)) return errorText(err)
     switch (err.code) {
-      case 'auth.bad_password': return t('The password is wrong.')
-      case 'auth.bad_code': return t('The code is wrong, or it was just used. Wait for the next code in your authenticator app, or use a recovery code.')
-      case 'auth.too_many_failures': return t('Too many failed sign-ins; try again in a few minutes.')
+      case 'auth.bad_password': case 'auth.bad_code': case 'auth.code_expired': case 'auth.too_many_failures': return codeError(err, t)
       case 'webauthn.exists': return t('This key is registered already.')
       case 'webauthn.challenge_expired': return t('The key took too long to answer; try again.')
       case 'webauthn.unavailable': return t('Passkeys are not set up on this Beacon: an owner sets its public URL first.')
       case 'webauthn.too_many': return t('You have 20 keys already; remove one first.')
-      case 'two_factor.required': return t('The owner requires two-factor sign-in, so your last key stays; set up an authenticator app first.')
+      case 'two_factor.required': return t('The owner requires two-factor sign-in, so your last key stays; set up an authenticator app or email codes first.')
       default: return errorText(err)
     }
   }
@@ -174,11 +174,7 @@ export function PasskeysSection({ onChange }: { onChange?: () => void }) {
                 <Field label={t('Your password')} htmlFor="passkey-password">
                   <input id="passkey-password" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required autoFocus />
                 </Field>
-                {twoFactor.data?.enabled && (
-                  <Field label={t('Code from your authenticator, or a recovery code')} htmlFor="passkey-code">
-                    <input id="passkey-code" value={code} onChange={e => setCode(e.target.value)} autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} required maxLength={32} />
-                  </Field>
-                )}
+                <SecondFactorCode id="passkey-code" status={twoFactor.data} value={code} onChange={setCode} />
               </>
             )}
           </form>

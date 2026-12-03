@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/passwords"
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -88,6 +89,34 @@ func TestRoutingErrors(t *testing.T) {
 		cfg.Routing = r
 		if _, err := Compile(cfg, Secrets{}); err == nil {
 			t.Errorf("%s: expected an error", name)
+		}
+	}
+}
+
+func TestPasswordRulesSettings(t *testing.T) {
+	c, err := Compile(Defaults(), Secrets{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Security.Password.IsDefault() || c.Security.Password.MinLength != passwords.MinLength {
+		t.Errorf("the default rules: %+v", c.Security.Password)
+	}
+	good := Defaults()
+	good.Security.Password = passwords.Rules{MinLength: 128, MinKinds: 4, MinStrength: 4, RefuseBreached: true}
+	if _, err := Compile(good, Secrets{}); err != nil {
+		t.Errorf("the strictest rules: %v", err)
+	}
+	for name, r := range map[string]passwords.Rules{
+		"length below 10":  {MinLength: 9},
+		"length above 128": {MinLength: 129},
+		"five kinds":       {MinLength: 10, MinKinds: 5},
+		"negative kinds":   {MinLength: 10, MinKinds: -1},
+		"strength 5":       {MinLength: 10, MinStrength: 5},
+	} {
+		cfg := Defaults()
+		cfg.Security.Password = r
+		if _, err := Compile(cfg, Secrets{}); err == nil || !strings.Contains(err.Error(), "security.password.") {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
