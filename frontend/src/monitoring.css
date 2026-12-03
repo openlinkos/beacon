@@ -120,7 +120,8 @@
 .mon-type[aria-checked='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .mon-type:disabled { opacity: 0.4; cursor: default; }
 .mon-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px 14px; }
-.mon-checks .checkbox-row small { margin-left: 2px; }
+.mon-checks .checkbox-row small { margin-left: 2px; flex: none; white-space: nowrap; }
+.mon-checks > p { grid-column: 1 / -1; }
 .mon-checks-scroll { max-height: 260px; overflow-y: auto; padding: 4px 2px; }
 .mon-weekdays { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .mon-tags { display: flex; flex-direction: column; gap: 8px; }

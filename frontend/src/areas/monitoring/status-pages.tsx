@@ -518,7 +518,7 @@ function AnalyticsFields({ value, onChange }: { value?: Analytics; onChange: (v:
     <>
       <Inline label={t('Analytics')}>
         <select value={value?.provider ?? ''}
-          onChange={e => onChange(e.target.value ? { provider: e.target.value, site_id: value?.site_id ?? '', url: e.target.value === 'google' ? undefined : value?.url } : undefined)}>
+          onChange={e => onChange(e.target.value ? { provider: e.target.value, site_id: '' } : undefined)}>
           <option value="">{t('None')}</option>
           {analyticsProviders.map(x => <option key={x.value} value={x.value}>{x.name}</option>)}
         </select>
