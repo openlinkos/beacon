@@ -57,8 +57,15 @@ const (
 	ActionPaste = "paste"
 )
 
-// Actions are every action, in the order people read them.
+// Actions are every action on machines, in the order people read them.
 var Actions = []string{ActionShell, ActionExec, ActionUpload, ActionDownload, ActionForward, ActionCopy, ActionPaste}
+
+// ActionKube uses a Kubernetes cluster through Beacon's proxy (clusters.go): any request kubectl sends,
+// exec, attach and port-forward included. It applies to the clusters a rule selects, never to machines.
+const ActionKube = "kube"
+
+// RuleActions are the actions a rule may allow: those on machines, then the one on clusters.
+var RuleActions = append(slices.Clone(Actions), ActionKube)
 
 var metaClipboardActions = []byte("access_rules_clipboard_v1")
 
@@ -142,12 +149,15 @@ func (s MachineSelector) Empty() bool {
 
 // AccessRule is one rule. Accounts empty is every account of the machines selected. MachineUntil is when
 // access to a named machine ends, earlier than the rule; ValidFrom and ValidUntil bound the whole rule.
+// Clusters selects Kubernetes clusters as Machines selects machines (by name, all, machine group or
+// label; a critical cluster only by name), which the action ActionKube lets the subjects use.
 type AccessRule struct {
 	ID           string               `json:"id"`
 	Name         string               `json:"name"`
 	Description  string               `json:"description,omitempty"`
 	Subjects     []Subject            `json:"subjects"`
 	Machines     MachineSelector      `json:"machines"`
+	Clusters     MachineSelector      `json:"clusters,omitzero"`
 	Accounts     []string             `json:"accounts,omitempty"`
 	Actions      []string             `json:"actions"`
 	ValidFrom    time.Time            `json:"valid_from,omitzero"`
@@ -303,13 +313,22 @@ func normalRule(r *AccessRule) {
 	r.Name, r.Description = strings.TrimSpace(r.Name), strings.TrimSpace(r.Description)
 	r.Machines.Names = compactNames(r.Machines.Names)
 	r.Machines.Groups = compactNames(r.Machines.Groups)
+	r.Clusters.Names = compactNames(r.Clusters.Names)
+	r.Clusters.Groups = compactNames(r.Clusters.Groups)
+	slices.SortFunc(r.Clusters.Labels, func(a, b LabelSelector) int {
+		return strings.Compare(a.Key+"="+a.Value, b.Key+"="+b.Value)
+	})
+	r.Clusters.Labels = slices.Compact(r.Clusters.Labels)
+	if len(r.Clusters.Labels) == 0 {
+		r.Clusters.Labels = nil
+	}
 	r.Accounts = compactNames(r.Accounts)
 	r.Accounts = slices.DeleteFunc(r.Accounts, func(a string) bool { return a == "*" })
 	if len(r.Accounts) == 0 {
 		r.Accounts = nil
 	}
 	var actions []string
-	for _, a := range Actions { // in their own order
+	for _, a := range RuleActions { // in their own order
 		if slices.Contains(r.Actions, a) {
 			actions = append(actions, a)
 		}
@@ -356,23 +375,14 @@ func checkRule(tx kv.Tx, r AccessRule) error {
 			return err
 		}
 	}
-	if r.Machines.Empty() {
+	if r.Machines.Empty() && r.Clusters.Empty() {
 		return fmt.Errorf("%w: a rule selects machines: all, by name, by group or by label", ErrBadRule)
 	}
-	for _, m := range r.Machines.Names {
-		if !MachineName.MatchString(m) {
-			return fmt.Errorf("%w: machine %q: names are lower case letters, digits and dashes", ErrBadRule, m)
-		}
+	if err := checkSelector(tx, "machine", r.Machines); err != nil {
+		return err
 	}
-	for _, g := range r.Machines.Groups {
-		if tx.Get(bucketMachineGroups, []byte(g)) == nil {
-			return fmt.Errorf("%w: no machine group %q", ErrBadRule, g)
-		}
-	}
-	for _, l := range r.Machines.Labels {
-		if !labelKeyRe.MatchString(l.Key) {
-			return fmt.Errorf("%w: label key %q: lower case letters, digits, dots, dashes, underscores and slashes", ErrBadRule, l.Key)
-		}
+	if err := checkSelector(tx, "cluster", r.Clusters); err != nil {
+		return err
 	}
 	for _, a := range r.Accounts {
 		if !ValidMachineUser(a) {
@@ -382,10 +392,42 @@ func checkRule(tx kv.Tx, r AccessRule) error {
 	if len(r.Actions) == 0 {
 		return fmt.Errorf("%w: a rule allows at least one action: %s", ErrBadRule, strings.Join(Actions, ", "))
 	}
+	onMachines := slices.ContainsFunc(r.Actions, func(a string) bool { return slices.Contains(Actions, a) })
+	switch {
+	case !r.Machines.Empty() && !onMachines:
+		return fmt.Errorf("%w: a rule that selects machines allows at least one of %s", ErrBadRule, strings.Join(Actions, ", "))
+	case r.Machines.Empty() && onMachines:
+		return fmt.Errorf("%w: %s are actions on machines, and the rule selects none", ErrBadRule, strings.Join(Actions, ", "))
+	case !r.Clusters.Empty() && !r.Allows(ActionKube):
+		return fmt.Errorf("%w: a rule that selects clusters allows the action %s", ErrBadRule, ActionKube)
+	case r.Clusters.Empty() && r.Allows(ActionKube):
+		return fmt.Errorf("%w: the action %s uses clusters, and the rule selects none", ErrBadRule, ActionKube)
+	}
 	if !r.ValidFrom.IsZero() && !r.ValidUntil.IsZero() && !r.ValidFrom.Before(r.ValidUntil) {
 		return fmt.Errorf("%w: valid_from is before valid_until", ErrBadRule)
 	}
 	return checkConditions(r)
+}
+
+// checkSelector checks a rule's selector of machines or of clusters (what): its names, its groups (which
+// must exist in tx) and its label keys.
+func checkSelector(tx kv.Tx, what string, sel MachineSelector) error {
+	for _, m := range sel.Names {
+		if !MachineName.MatchString(m) {
+			return fmt.Errorf("%w: %s %q: names are lower case letters, digits and dashes", ErrBadRule, what, m)
+		}
+	}
+	for _, g := range sel.Groups {
+		if tx.Get(bucketMachineGroups, []byte(g)) == nil {
+			return fmt.Errorf("%w: no machine group %q", ErrBadRule, g)
+		}
+	}
+	for _, l := range sel.Labels {
+		if !labelKeyRe.MatchString(l.Key) {
+			return fmt.Errorf("%w: label key %q: lower case letters, digits, dots, dashes, underscores and slashes", ErrBadRule, l.Key)
+		}
+	}
+	return nil
 }
 
 // checkSubject checks that a rule's subject exists: a person, an agent, a token with people's scopes;
@@ -536,7 +578,16 @@ func RuleSummary(r AccessRule) string {
 	if len(r.Accounts) > 0 {
 		accounts = strings.Join(r.Accounts, ",")
 	}
-	out := fmt.Sprintf("%q: %s -> %s as %s: %s", r.Name, strings.Join(subs, ","), strings.Join(sel, ","), accounts, strings.Join(r.Actions, ","))
+	var out string
+	if r.Machines.Empty() {
+		out = fmt.Sprintf("%q: %s", r.Name, strings.Join(subs, ","))
+	} else {
+		actions := slices.DeleteFunc(slices.Clone(r.Actions), func(a string) bool { return a == ActionKube })
+		out = fmt.Sprintf("%q: %s -> %s as %s: %s", r.Name, strings.Join(subs, ","), strings.Join(sel, ","), accounts, strings.Join(actions, ","))
+	}
+	if !r.Clusters.Empty() {
+		out += " -> clusters " + selectorWords(r.Clusters) + ": " + ActionKube
+	}
 	if !r.ValidFrom.IsZero() {
 		out += "; from " + r.ValidFrom.Format(time.RFC3339)
 	}
@@ -550,16 +601,37 @@ func RuleSummary(r AccessRule) string {
 	return out
 }
 
-// dropGroupFromRules stops the rules that select a machine group from selecting it (the group goes).
+// selectorWords says a selector in the audit log's words: all, names, group:ID, label:K=V.
+func selectorWords(s MachineSelector) string {
+	var sel []string
+	if s.All {
+		sel = append(sel, "all")
+	}
+	sel = append(sel, s.Names...)
+	for _, g := range s.Groups {
+		sel = append(sel, "group:"+g)
+	}
+	for _, l := range s.Labels {
+		sel = append(sel, "label:"+l.Key+"="+l.Value)
+	}
+	return strings.Join(sel, ",")
+}
+
+// dropGroupFromRules stops the rules that select a machine group from selecting it, machines and
+// clusters alike (the group goes), and takes it from the clusters in it.
 func dropGroupFromRules(tx kv.Tx, id string) error {
 	for _, r := range accessRules(tx) {
-		if !slices.Contains(r.Machines.Groups, id) {
+		if !slices.Contains(r.Machines.Groups, id) && !slices.Contains(r.Clusters.Groups, id) {
 			continue
 		}
 		r.Machines.Groups = slices.DeleteFunc(r.Machines.Groups, func(g string) bool { return g == id })
+		r.Clusters.Groups = slices.DeleteFunc(r.Clusters.Groups, func(g string) bool { return g == id })
 		if err := putAccessRule(tx, r); err != nil {
 			return err
 		}
+	}
+	if err := dropGroupFromClusters(tx, id); err != nil {
+		return err
 	}
 	return dropGroupFromCommandRules(tx, id)
 }
