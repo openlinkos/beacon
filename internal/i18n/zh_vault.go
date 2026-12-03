@@ -73,8 +73,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 
 	"Also reveals and copies secrets and sees TOTP codes.": "还能查看、复制密钥和看到 TOTP 验证码。",
 
-	"Adds, changes, trashes and restores items, but never sees, copies or changes their secrets.": "能添加、修改条目，移入回收站和恢复，但看不到、不能复制也不能修改其中的密钥。",
-	"Reveals and copies secrets, and adds, changes, trashes and restores items.":                  "能查看、复制密钥，也能添加、修改条目，移入回收站和恢复。",
+	"Reveals and copies secrets, and adds, changes, trashes and restores items.": "能查看、复制密钥，也能添加、修改条目，移入回收站和恢复。",
 
 	"Also changes the members, deletes items for good and gives agents access.": "还能修改成员、永久删除条目和给 Agent 授权。",
 
@@ -416,29 +415,6 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Vault admins":                     "密码库管理员",
 	"Owners and vault admins manage every collection": "所有者和密码库管理员管理所有集合",
 	"Besides the owners, as Bitwarden's Admin role: they manage every collection and export the organisation. One per line: a username, or group:NAME for a group. These settings stay the owners'.": "所有者之外的管理员，相当于 Bitwarden 的管理员角色：可以管理所有集合、导出整个组织。每行一个：用户名，或 group:组名 表示一个组。这些设置仍只有所有者能改。",
-	"Policies": "策略",
-	"Rules for everyone's vault, as Bitwarden's organisation policies. Beacon holds to them on the server.": "对所有人的密码库生效的规则，相当于 Bitwarden 的组织策略。Beacon 在服务端强制执行。",
-	"Keep new items in collections (no personal vault)":                                                     "新条目必须放进集合（不用个人密码库）",
-	"Turn Send off":                      "关闭 Send",
-	"Longest vault timeout":              "最长锁定时间",
-	"No limit":                           "不限",
-	"Default match for addresses":        "地址的默认匹配方式",
-	"Exact":                              "完全一致",
-	"Item types nobody may create":       "禁止新建的条目类型",
-	"Password generator":                 "密码生成器",
-	"Least length":                       "最短长度",
-	"Least digits":                       "最少数字个数",
-	"Least symbols":                      "最少符号个数",
-	"An owner's policy asks for {what}.": "所有者的策略要求：{what}。",
-	"at least {count} characters":        "至少 {count} 个字符",
-	"at least {count} digits":            "至少 {count} 个数字",
-	"at least {count} symbols":           "至少 {count} 个符号",
-	"capitals":                           "大写字母",
-	"small letters":                      "小写字母",
-	"digits":                             "数字",
-	"symbols":                            "符号",
-	"An owner's policy keeps new items in collections: choose one.":              "所有者的策略要求新条目放进集合：请选择一个。",
-	"An owner's policy turned Send off: Sends can only be deleted.":              "所有者的策略关闭了 Send：现有的 Send 只能删除。",
 	"Find logins without two-step login for sites that offer it (2fa.directory)": "找出网站支持两步验证、但条目没有开启的登录（2fa.directory）",
 
 	"None found.":          "没有发现。",
@@ -606,14 +582,6 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Downloaded and decrypted in this browser.":                                                    "已在这个浏览器里下载并解密。",
 	"The file does not open with this link's key: it may have been changed on the way. Try again.": "这个链接的密钥打不开该文件：它可能在传输中被改动了。请重试。",
 	"Largest file Send (MiB)":                                                                      "文件 Send 的上限（MiB）",
-
-	// edit, except secrets
-	"Edit, except secrets":                                                          "编辑，不含密钥",
-	"Your permission does not show or change this.":                                 "你的权限看不到也不能修改这一项。",
-	"Your permission does not change the key pair.":                                 "你的权限不能修改这对密钥。",
-	"Your permission does not change where the secret is sent.":                     "你的权限不能修改密钥发往的地址。",
-	"Your permission does not move it to other collections.":                        "你的权限不能把它移到其他集合。",
-	"Hidden fields stay as they are: your permission does not show or change them.": "隐藏字段保持不变：你的权限看不到也不能修改它们。",
 
 	// domain rules
 	"Domain rules":       "域名规则",

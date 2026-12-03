@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/config"
-	"github.com/openlinkos/beacon/internal/passwords"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -28,13 +27,11 @@ type SignInPolicy struct {
 	RecentSignIn     time.Duration
 	Issuer           string // how authenticator apps name this Beacon
 	PublicURL        string // where Beacon's pages are: passkeys are bound to its host
-	// Password are the owner's rules for new sign-in passwords (passwordrules.go).
-	Password passwords.Rules
 }
 
 // DefaultPolicy is the policy without settings: two-factor sign-in optional, 12-hour sign-ins, ten
 // minutes of recent sign-in.
-var DefaultPolicy = SignInPolicy{SessionLifetime: 12 * time.Hour, RecentSignIn: 10 * time.Minute, Issuer: "Beacon", Password: passwords.Default}
+var DefaultPolicy = SignInPolicy{SessionLifetime: 12 * time.Hour, RecentSignIn: 10 * time.Minute, Issuer: "Beacon"}
 
 // PolicyOf reads the sign-in policy from the settings.
 func PolicyOf(c *config.Config) SignInPolicy {
@@ -53,7 +50,6 @@ func PolicyOf(c *config.Config) SignInPolicy {
 		p.Issuer = "Beacon (" + u.Hostname() + ")"
 	}
 	p.PublicURL = c.PublicURL
-	p.Password = c.Security.Password.Normal()
 	return p
 }
 
@@ -181,7 +177,6 @@ func (a *Auth) PasswordStep(r *http.Request, username, password, kind string) (S
 	case err != nil:
 		return Step{}, err
 	}
-	a.notePassword(acc, password)
 	pol := a.policy()
 	switch {
 	case acc.HasSecondFactor():

@@ -102,8 +102,7 @@ Any item can hold files of any type, as in Bitwarden: recovery codes, a signed c
 | --- | --- |
 | `view_without_secrets` | see each file's name, size, and who uploaded it when |
 | `view` | also download it, as a reveal: with the vault unlocked, and the password every time for a reprompt item |
-| `edit_except_secrets` | what `view_without_secrets` may, and upload files while the item is out of the trash; never download or delete one |
-| `edit` | what `view` may, and upload and delete files, while the item is out of the trash |
+| `edit` | also upload and delete files, while the item is out of the trash |
 
 Every upload, download and deletion is in the audit log and the item's history, a download before the file leaves Beacon. Agents never reach attachments, whatever their grant.
 
@@ -115,34 +114,16 @@ A file stays while its item is in the trash, and goes when the item is deleted f
 
 An item lives either in its creator's personal vault, which nobody else can see (owners included), or in one or more collections. A personal item can be moved into collections; a shared item stays shared ([clone it](#clone) to keep a personal copy).
 
-Owners create collections and manage all of them, and so do the vault's admins, as Bitwarden's Admin role: people and groups an owner names in **Vault › Tools › Settings › Vault admins** (`credentials.admins`: `alice`, or `group:security` for a group), who need not be Beacon's owners. They also export the whole organisation. The vault's settings and policies stay the owners'. Each collection lists its members, people or groups, each with a permission:
+Owners create collections and manage all of them, and so do the vault's admins, as Bitwarden's Admin role: people and groups an owner names in **Vault › Tools › Settings › Vault admins** (`credentials.admins`: `alice`, or `group:security` for a group), who need not be Beacon's owners. They also export the whole organisation. The vault's settings stay the owners'. Each collection lists its members, people or groups, each with a permission:
 
 | Permission | May |
 | --- | --- |
 | `view_without_secrets` | see the items without their secrets, and send an API credential's request (the way Bitwarden's "hide passwords" still autofills) |
 | `view` | also reveal and copy secrets and see TOTP codes |
-| `edit_except_secrets` | what `view_without_secrets` may, and add, change, trash and restore items without ever seeing, copying or changing their secrets: Bitwarden's "can edit, except passwords" |
-| `edit` | what `view` and `edit_except_secrets` may together, and move items in or out of the collection |
+| `edit` | also add, change, trash and restore items, and move them in or out of the collection |
 | `manage` | also delete items for good, rename the collection, change its members, delete it, and grant it or its items to agents |
 
-A person's permission on a shared item is what their collections give together: `view` in one and `edit_except_secrets` in another make `edit`. Folders and favourites need only that the person sees the item.
-
-With `edit_except_secrets` a person changes what they see: the name and notes, a login's username and addresses, text and yes/no fields, a card's holder, brand and expiry, an identity's details. A change is refused when it sends a secret (even the one already there, so that nobody can test a guess), a hidden field's value or a new key pair, or when it changes the hidden fields, an SSH key, where an API credential's secret is sent (its endpoint, method or header) or the item's collections; the secrets stay as they were. They may add items with secrets they type, clone an item (the copy has no secrets) and upload files, but never download or delete one. As with `view_without_secrets`, the browser extension neither copies nor fills such a login for them. A login's addresses decide where the extension offers it to the others, so give this permission to people you would trust with that.
-
-## Policies {#policies}
-
-Owners set rules for everyone's vault in **Vault › Tools › Settings › Policies** (`credentials.policies` in the vault's settings), as Bitwarden's organisation policies. Beacon holds to them on the server, whatever a client sends; the console follows them so that nobody meets a refusal (`403 vault.policy`, saying which policy):
-
-| Policy | `credentials.policies` | What it does |
-| --- | --- | --- |
-| Keep new items in collections | `no_personal_vault: true` | Nobody creates, clones or imports an item into a personal vault, as Bitwarden's "Remove individual vault". Items already there stay |
-| Turn Send off | `no_send: true` | No new Sends and no changes to the ones there are, as Bitwarden's "Remove Send". They work until they expire, or are deleted |
-| Longest vault timeout | `max_lock_timeout: 1h` | Nobody chooses a longer [timeout](#lock), nor "on browser restart"; a longer one chosen before counts as this |
-| Item types nobody may create | `removed_types: [card]` | As Bitwarden's "Remove card item type". Items of the type keep working |
-| Default match for addresses | `default_match: host` | How a login's address that names no match type matches: `domain` (the base domain, as without the policy), `host`, `starts_with`, `exact` or `never` ([How addresses match](#matching)) |
-| Password generator | `generator: {min_length: 20, digits: true, min_symbols: 2}` | The least the generator makes, in the console and through `POST /api/v1/vault/generate`: a length, the kinds of character (`uppercase`, `lowercase`, `digits`, `symbols`) and the least digits and symbols |
-
-Requiring two-step sign-in and the rules for the sign-in password are the people's policies ([Two-factor sign-in](people.md#two-factor-sign-in), [Password rules](people.md#password-rules)). There is no policy for Send's options.
+Each permission gives what the one before it gives, and more, so nobody changes an item whose secrets they may not see. A person's permission on a shared item is the strongest their collections give. Folders and favourites need only that the person sees the item. Members who had `edit_except_secrets`, a permission of earlier builds, have `view_without_secrets` instead, from the first start of this version, which the audit log records for each collection.
 
 ## Agents: use without seeing {#agents}
 
@@ -269,6 +250,7 @@ The **data breach report** checks one account, an email address or a username, a
 - **Who may do what is signed.** Items, collections and grants sit under a signed head, anchored in `<data-dir>/team-credentials/epochs`: editing the database file or rolling it back cannot widen anyone's access, and makes the vault refuse to serve until it is restored ([Backup and restore](../self-hosting/backup.md)).
 - **Secrets need the vault unlocked.** In the console, revealing or copying a secret, a TOTP code, downloading a file, cloning with secrets and exporting need the vault unlocked in that browser, which locks after the time you chose without activity ([Locking](#lock)); in the browser extension, a sign-in or the password entered again in it within the last 15 minutes. Granting to an agent, and naming or changing an emergency contact, asking for emergency access and approving it, need a sign-in or the password entered again within the last 15 minutes (unlocking counts). A reprompt item asks for the password every time; exporting always does. Five wrong passwords lock this for a quarter of an hour.
 - **Recorded before released.** Reveals (with the field and whether it was copied, and `via extension` from the browser), agents' reads (with their reasons), uses, TOTP codes, attachments' downloads, exports, imports, grants, emergency access and every change are in the audit log, committed before a secret is unsealed. Changes to shared items, agents' uses and reads, and emergency access (who asked, approved, rejected or took over, never an item) are echoed to the alert chat; personal vaults' items stay out of the chat. Secret values never appear in logs, errors or audit details.
+- **Custody, not policing.** Beacon keeps credentials and records their use; it does not police how people use them. Owners set no rules on personal vaults, Send, the lock timeout, item types or the generator, as Bitwarden's organisation policies do.
 - **Limits.** Reveals are limited to 60 in ten minutes per person or agent, uses to 120 a minute, and Send links to 60 opens a minute per address and ten wrong passwords in ten minutes per Send.
 
 ## From team credentials {#migration}

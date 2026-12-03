@@ -549,7 +549,6 @@ func serve(args []string, stderr io.Writer) int {
 		if err != nil {
 			log.Error("the vault is unavailable", "err", err)
 		}
-		vlt.SetPolicies(cfg.Credentials.Policies)
 		vlt.SetAdmins(cfg.Credentials.Admins)
 	}
 
@@ -703,7 +702,6 @@ func serve(args []string, stderr io.Writer) int {
 			}
 			vlt.SetTwoFactorCheck(next.Credentials.TwoFactorDirectoryCheck)
 			vlt.SetBreachKey(next.Secrets.HIBPAPIKey)
-			vlt.SetPolicies(next.Credentials.Policies)
 			vlt.SetAdmins(next.Credentials.Admins)
 			vlt.SetAttachmentLimits(next.Credentials.AttachmentLimits())
 			vlt.SetSendFileMax(next.Credentials.SendFileLimit())

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-2ad9539b
+sourceHash: sha256-1deb492f
 ---
 
 # 系统设置
@@ -122,19 +122,13 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 
 ## 登录 {#signing-in}
 
-成员如何登录控制台（[两步验证](../guide/people.md#two-factor-sign-in)），以及新密码的规则，即对象 `security.password`（[密码规则](../guide/people.md#password-rules)）。下面每个键都在**设置 › 安全**（分区 `security`）里。
+成员如何登录控制台（[两步验证](../guide/people.md#two-factor-sign-in)）。新密码至少 10 个字符，不能是用户名，也不能是最常见的密码；这一点没有设置项。下面每个键都在**设置 › 安全**（分区 `security`）里。
 
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
 | `security.require_two_factor` | 布尔 | `false` | 每个人登录时都还要第二步验证：身份验证器应用、通行密钥或安全密钥，或者邮箱验证码。还没有的人，下次登录时先设置好身份验证器应用，才能进入控制台；开启期间谁也不能移除自己最后一种第二步验证。已经打开的会话持续到各自结束 |
 | `security.session_lifetime` | 时长 | `12h` | 一次控制台登录的有效期。介于 `1h` 与 30 天（`720h`）之间 |
 | `security.recent_sign_in` | 时长 | `10m` | 登录或再次输入密码之后，多长时间内算作"最近登录"，可以做显示密钥、导出这类敏感操作。介于 `1m` 与 `12h` 之间 |
-| `security.password.min_length` | 整数 | `10` | 新密码至少有多少个字符。介于 `10` 与 `128` 之间 |
-| `security.password.min_character_kinds` | 整数 | `0` | 新密码至少包含四类字符中的几类：小写字母、大写字母、数字、符号。介于 `0` 与 `4` 之间 |
-| `security.password.min_strength` | 整数 | `0` | 新密码的最低强度，用密码库报告的那套估算：`0`（不限）到 `4`（强） |
-| `security.password.refuse_breached` | 布尔 | `false` | 拒绝在已知数据泄露中出现过的新密码。Beacon 向 Have I Been Pwned 的 range API 查询时只发送密码 SHA-1 的五位十六进制数字，并要求填充；连不上这个 API 时拒绝密码 |
-
-密码规则在设置密码时生效：用邀请链接或初始设置链接加入、用重设链接设置新密码，以及在**我的账号**里修改密码。已经设置的密码保持不变；密码不再符合规则的人，下次登录后会在**我的账号**上看到提示。
 
 ## 邮件 {#email}
 
@@ -160,7 +154,6 @@ Beacon 自己发的邮件（[邮件](../guide/people.md#email)）：所有者选
 | `credentials.allowed_hosts` | 字符串列表 | — | API 凭据的请求可以发往的精确主机名（端点写了端口时也要列出端口）。留空：任何公网主机都可以，但绝不允许回环、私有或链路本地地址 |
 | `credentials.exposed_password_check` | 布尔 | `false` | 让密码库的报告查询 Have I Been Pwned 的范围 API，检查密码是否出现在已知的泄露事件中。每个密码只有其 SHA-1 的五位十六进制数字会离开 Beacon。关闭时：Beacon 不调用任何外部服务 |
 | `credentials.admins` | 字符串列表 | `[]` | 所有者之外的密码库管理员，相当于 Bitwarden 的管理员角色：用户名，或 `group:组名`。他们管理所有集合、导出整个组织；密码库的设置仍只有所有者能改（[个人密码库和集合](../guide/vault.md#sharing)） |
-| `credentials.policies` | 对象 | `{}` | 所有者为所有人的密码库定的规则：`no_personal_vault`、`no_send`、`max_lock_timeout`、`removed_types`、`default_match` 和 `generator`（[策略](../guide/vault.md#policies)） |
 | `credentials.two_factor_directory_check` | 布尔 | `false` | 让密码库的报告读取 [2fa.directory](https://2fa.directory) 的名单（支持用验证器应用做两步验证的网站），找出没开两步验证的登录。每天至多整份下载一次名单；密码库里的任何内容都不会离开 Beacon |
 | `credentials.attachment_max_mib` | 整数 | `0`（100） | 密码库条目上单个附件的上限，单位 MiB：1 到 4096 |
 | `credentials.attachment_vault_max_mib` | 整数 | `0` | 一个密码库所有附件合计的上限，单位 MiB：每个人自己的密码库（连同其 Send 的文件）各算一份，共享集合合起来算一份。`0`：除磁盘外不设上限 |

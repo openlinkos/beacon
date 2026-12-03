@@ -205,7 +205,6 @@ func (s *Service) List(p store.Principal, f Filter) ([]Item, error) {
 		if pg, ok = parsePage(f.URI); !ok {
 			return nil, inputErr("uri is a web page's address of at most 4096 characters")
 		}
-		pg.match = s.Policies().DefaultMatch
 	}
 	out := []Item{}
 	err := s.read(p, func(st *state, w who) error {
@@ -328,9 +327,6 @@ func (s *Service) CreateItem(ctx context.Context, p store.Principal, via string,
 		if !w.person() {
 			return ErrDenied
 		}
-		if err := st.policy.allowType(in.Type); err != nil {
-			return err
-		}
 		it := &itemRow{ID: newID(), Schema: schema, Type: in.Type, Name: name, Created: st.now, CreatedBy: w.name(),
 			Updated: st.now, UpdatedBy: w.name(), Version: 1}
 		if in.Reprompt != nil {
@@ -359,9 +355,6 @@ func (s *Service) CreateItem(ctx context.Context, p store.Principal, via string,
 // place puts a new item in the person's vault or in collections they may edit.
 func (st *state) place(w who, it *itemRow, collections *[]string) error {
 	if collections == nil || len(*collections) == 0 {
-		if st.policy.NoPersonalVault {
-			return policyErr("an owner's policy keeps new items in collections: choose one")
-		}
 		it.Owner = w.user
 		return nil
 	}
@@ -378,14 +371,11 @@ func (st *state) place(w who, it *itemRow, collections *[]string) error {
 	return nil
 }
 
-// finish seals c into it, refreshes the summary, and saves it.
-func (st *state) finish(it *itemRow, c *Content) error { return st.finishWith(it, c, true) }
-
-// finishWith is finish, refusing a secret in the name, the username, an address or the endpoint when
-// plain is set.
-func (st *state) finishWith(it *itemRow, c *Content, plain bool) error {
+// finish seals c into it, refreshes the summary, and saves it, refusing a secret in the name, the
+// username, an address or the endpoint.
+func (st *state) finish(it *itemRow, c *Content) error {
 	it.Summary = summarise(it.Type, c)
-	if plain && secretsInPlainSight(it.Name, it.Summary, c) {
+	if secretsInPlainSight(it.Name, it.Summary, c) {
 		return inputErr("a secret appears in the name, username, URI or endpoint")
 	}
 	if err := st.s.seal(it, c); err != nil {
@@ -418,8 +408,7 @@ func secretOf(c *Content) string {
 }
 
 // UpdateItem changes an item at its current revision. Folder and favourite are the person's own and
-// need only that they see the item; the rest needs edit. Someone who edits without seeing the item's
-// secrets (edit_except_secrets) changes only what they see: keepsSecrets says what they may not send.
+// need only that they see the item; the rest needs edit.
 func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id string, in ItemInput) (Item, error) {
 	var out Item
 	err := s.write(ctx, &p, func(st *state, w who) error {
@@ -441,8 +430,6 @@ func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id str
 		switch {
 		case !a.canEdit(), p.Device() && it.Reprompt: // a reprompt item changes in the console only
 			return ErrDenied
-		case !a.canSecrets() && !sentNoSecret(in):
-			return ErrDenied // whether it is refused never depends on the secrets' values
 		case !it.Deleted.IsZero():
 			return inputErr("restore the item from the trash before changing it")
 		case in.Revision != it.Version:
@@ -464,10 +451,6 @@ func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id str
 			next.Reprompt = *in.Reprompt
 		}
 		if in.CollectionIDs != nil {
-			// Moving an item could put it where its secrets show: it needs seeing them already.
-			if !a.canSecrets() && !slices.Equal(slices.Compact(slices.Sorted(slices.Values(*in.CollectionIDs))), it.Collections) {
-				return ErrDenied
-			}
 			if err := st.move(w, &next, *in.CollectionIDs); err != nil {
 				return err
 			}
@@ -485,9 +468,6 @@ func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id str
 		if err := s.validate(it.Type, &c); err != nil {
 			return err
 		}
-		if !a.canSecrets() && !keepsSecrets(old, c) {
-			return ErrDenied
-		}
 		if was, now := secretOf(&old), secretOf(&c); was != now {
 			next.PasswordChanged = st.now
 			if was != "" {
@@ -497,9 +477,7 @@ func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id str
 		}
 		next.Version++
 		next.Updated, next.UpdatedBy = st.now, w.name()
-		// The check for secrets in plain sight would tell someone who may not see them whether a name
-		// they typed holds one; they could write it in the notes anyway.
-		if err := st.finishWith(&next, &c, a.canSecrets()); err != nil {
+		if err := st.finish(&next, &c); err != nil {
 			return err
 		}
 		if err := st.setItemPrefs(w, it.ID, st.prefs(w.user, it.ID), in.FolderID, in.Favourite); err != nil {
@@ -511,63 +489,6 @@ func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id str
 		return nil
 	})
 	return out, err
-}
-
-// sentNoSecret reports whether a change holds no secret value at all: no password, TOTP, card number or
-// code, document number, private key or API secret, no hidden field's value, and no new key pair. A
-// change from someone who may not see the item's secrets must not, so that they can neither change a
-// secret nor learn from the answer whether a guess was right.
-func sentNoSecret(in ItemInput) bool {
-	ch := in.Content
-	for _, f := range ch.Fields {
-		if f.Type == FieldHidden && f.Value != nil {
-			return false
-		}
-	}
-	switch {
-	case in.GenerateKey,
-		ch.Login != nil && (ch.Login.Password != nil || ch.Login.TOTP != nil),
-		ch.Card != nil && (ch.Card.Number != nil || ch.Card.Code != nil),
-		ch.Identity != nil && (ch.Identity.SSN != nil || ch.Identity.PassportNumber != nil || ch.Identity.LicenseNumber != nil),
-		ch.SSHKey != nil && ch.SSHKey.PrivateKey != nil,
-		ch.API != nil && ch.API.Secret != nil,
-		ch.PasswordHistory != nil:
-		return false
-	}
-	return true
-}
-
-// keepsSecrets reports whether next, a change by someone who may not see the item's secrets, leaves
-// them as old had them: the same secret values, the same hidden custom fields, an SSH key's public half
-// as it was, and an API credential's secret sent where it was (endpoint, method and header), since
-// whoever may use the credential could otherwise send its secret to a service of their own.
-func keepsSecrets(old, next Content) bool {
-	sorted := func(c Content) []string { return slices.Sorted(slices.Values(secretsOf(&c))) }
-	hidden := func(c Content) []string {
-		var names []string
-		for _, f := range c.Fields {
-			if f.Type == FieldHidden {
-				names = append(names, f.Name)
-			}
-		}
-		return slices.Sorted(slices.Values(names))
-	}
-	if !slices.Equal(sorted(old), sorted(next)) || !slices.Equal(hidden(old), hidden(next)) {
-		return false
-	}
-	ok, nk := orEmpty(old.SSHKey), orEmpty(next.SSHKey)
-	oa, na := orEmpty(old.API), orEmpty(next.API)
-	return str(ok.PublicKey) == str(nk.PublicKey) && str(ok.Fingerprint) == str(nk.Fingerprint) &&
-		str(oa.Endpoint) == str(na.Endpoint) && str(oa.Method) == str(na.Method) && str(oa.HeaderName) == str(na.HeaderName)
-}
-
-// orEmpty is *p, or T's zero value when p is nil.
-func orEmpty[T any](p *T) T {
-	if p == nil {
-		var zero T
-		return zero
-	}
-	return *p
 }
 
 // move changes a shared item's collections: each one added or removed needs edit there; a personal
