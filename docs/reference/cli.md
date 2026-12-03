@@ -159,7 +159,7 @@ Machines, their groups, access and command rules, and the SSH channel ([Give age
 
 | Subcommand | Flags | What it does |
 | --- | --- | --- |
-| `import` FILE | `-collection`, `-format`, `-password-file` | Import a file into the collection named (or its id): `-format` is `bitwarden_json`, `bitwarden_csv`, `1password_csv`, `chrome_csv`, `firefox_csv` or `keepass_xml`; `-password-file` holds a password-protected Bitwarden export's password. Records that cannot be read are listed and skipped |
+| `import` FILE | `-collection`, `-format`, `-password-file` | Import a file into the collection named (or its id): `-format` is `bitwarden_json`, `bitwarden_csv`, `1password_csv`, `chrome_csv`, `firefox_csv`, `keepass_xml`, `keepassxc_csv`, `lastpass_csv`, `apple_csv`, `dashlane_csv`, `protonpass_csv`, `nordpass_csv`, `keeper_csv`, `enpass_json`, `roboform_csv` or `zohovault_csv`; `-password-file` holds a password-protected Bitwarden export's password. Records that cannot be read are listed and skipped |
 | `export` | `-collection`, `-password-file`, `-out` | Write the collection to `-out` in Bitwarden's password-protected JSON, sealed with the password in `-password-file` |
 | `purge` | | Delete now what the hourly sweep would: items in the trash for 30 days, grants that ended 30 days ago and Sends past their deletion date |
 

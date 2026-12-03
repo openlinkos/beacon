@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-5f318509
+sourceHash: sha256-46c953e8
 ---
 
 # 与同类产品对比
@@ -21,7 +21,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 54 | 11 | 2 | 1 |
 | JumpServer | 39 | 4 | 8 | 5 |
-| Vaultwarden 和 Bitwarden | 33 | 10 | 10 | 1 |
+| Vaultwarden 和 Bitwarden | 35 | 9 | 9 | 1 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH 以外的所有协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
 
@@ -253,7 +253,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | 登录：用户名、密码、TOTP 密钥和网址 | 是 | [存放什么](../guide/vault.md#items) |
 | 把登录的网址与网页匹配 | 部分 | 与 Bitwarden 相同的六种匹配方式，以及等效域名：Bitwarden 的知名分组（每个人都可以排除）和自己的分组。基础域名取自一份内置的短列表，不是完整的公共后缀列表（[地址如何匹配](../guide/vault.md#matching)） |
 | 安全笔记、银行卡、身份和 SSH 密钥 | 是 | 另有 Bitwarden 没有的 API 凭据（[存放什么](../guide/vault.md#items)） |
-| 自定义字段 | 部分 | 文本、隐藏和是/否；没有链接字段（[存放什么](../guide/vault.md#items)） |
+| 自定义字段 | 是 | 文本、隐藏、是/否和关联字段，浏览器扩展会填写关联字段（[存放什么](../guide/vault.md#items)） |
 | 密码历史 | 是 | 最近五个（[存放什么](../guide/vault.md#items)） |
 | 打开条目时再次输入密码 | 是 | “重新验证”（[存放什么](../guide/vault.md#items)） |
 | 克隆条目 | 是 | 复制你能看到的全部内容，密钥按查看密钥的规则复制；从不复制附件（[克隆条目](../guide/vault.md#clone)） |
@@ -288,7 +288,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | 密码和密码短语 | 是 | [生成器和 TOTP](../guide/vault.md#generator) |
 | 倒计时的 TOTP 验证码，支持 SHA-1、SHA-256 或 SHA-512 和 `otpauth://` 地址 | 是 | [生成器和 TOTP](../guide/vault.md#generator) |
 | 生成用户名：随机单词、加号邮箱地址或全收邮箱地址 | 是 | [生成器和 TOTP](../guide/vault.md#generator) |
-| 来自转发服务（SimpleLogin、addy.io 等）的邮箱别名 | 否 | |
+| 来自转发服务（SimpleLogin、addy.io 等）的邮箱别名 | 部分 | SimpleLogin、addy.io、Firefox Relay、Fastmail 和 Forward Email；没有 DuckDuckGo（它没有公开的 API），也不支持自建服务器（[生成器和 TOTP](../guide/vault.md#generator)） |
 | 生成过的密码的历史 | 是 | 最近复制或使用过的 20 个值，只保存在浏览器标签页里（[生成器和 TOTP](../guide/vault.md#generator)） |
 | 从二维码读取 TOTP 密钥 | 否 | 粘贴密钥或它的 `otpauth://` 地址 |
 
@@ -306,9 +306,9 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 
 | Bitwarden 有的 | Beacon | 说明 |
 | --- | --- | --- |
-| 从其他密码管理器导入 | 部分 | Bitwarden 的 JSON 和 CSV、1Password CSV、Chrome、Edge 和 Firefox 的 CSV、KeePass 2 XML；Bitwarden 能读的格式多得多（[导入和导出](../guide/vault.md#import-export)） |
+| 从其他密码管理器导入 | 部分 | 十六种格式：Bitwarden 的 JSON 和 CSV，1Password、LastPass、Dashlane、Proton Pass、NordPass、Keeper、RoboForm 和 Zoho Vault 的 CSV，Enpass JSON，KeePass 2 XML 和 KeePassXC CSV，以及 Chrome、Edge、Firefox、Safari 和 Apple 密码的 CSV；Bitwarden 能读的更多（[导入和导出](../guide/vault.md#import-export)） |
 | 导出 | 是 | Bitwarden 的 JSON 格式（明文或加密）和它的 CSV（[导入和导出](../guide/vault.md#import-export)） |
-| 导出整个组织的条目 | 部分 | 一次导出一个集合（[导入和导出](../guide/vault.md#import-export)） |
+| 导出整个组织的条目 | 是 | 所有者一次导出全部集合，或导出单个集合（[导入和导出](../guide/vault.md#import-export)） |
 
 ### 安全报告 {#reports}
 
@@ -375,8 +375,8 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 
 **密码库，对比 Vaultwarden 和 Bitwarden：**
 
-- 部分：网址匹配（后缀列表短）；自定义字段（没有链接字段）；角色（没有管理员和自定义角色）；策略（没有登录密码规则和 Send 选项）；紧急接管（移交条目，不是账号）；导入（六种格式）；导出整个组织（一次一个集合）；浏览器扩展（不在应用商店，没有 Safari 版）；锁定（没有 PIN 或生物识别）；命令行（只能在主机上）。
-- 否：通行密钥；多个组织；转发服务的邮箱别名；二维码；邮件验证码、安全密钥、YubiKey 和 Duo；记住设备；桌面和手机应用；离线使用密码库；邮件邀请和通知。
+- 部分：网址匹配（后缀列表短）；角色（没有管理员和自定义角色）；策略（没有登录密码规则和 Send 选项）；转发服务的邮箱别名（没有 DuckDuckGo，不支持自建服务器）；紧急接管（移交条目，不是账号）；导入（十六种格式）；浏览器扩展（不在应用商店，没有 Safari 版）；锁定（没有 PIN 或生物识别）；命令行（只能在主机上）。
+- 否：通行密钥；多个组织；二维码；邮件验证码、安全密钥、YubiKey 和 Duo；记住设备；桌面和手机应用；离线使用密码库；邮件邀请和通知。
 
 ## 怎样核对 {#how-to-check}
 
@@ -388,7 +388,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | 通知渠道 | `internal/channels` | `TestChannelsDeliverAndRetry`、`TestTemplatesUsedForFiringAndRecovery` |
 | 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges`、`TestStatusPageLook`、`TestBadgeLooks` |
 | 跳板机 | `internal/sshgate`、`internal/store`（访问规则、命令规则和定时作业） | `TestAccessRules`、`TestAccessRuleConditions`、`TestRuleConditionsOnTheChannel`、`TestCommandRules`、`TestTerminateAndWatch`、`TestLockSession`、`TestShareSession`、`TestTerminalClipboardAndWatermark`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines` |
-| 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestReports` |
+| 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestMoreImportFormats`、`TestExportTheOrganisation`、`TestLinkedFields`、`TestForwardedEmailAliases`、`TestReports` |
 | 时间线 | `internal/bridge` | `TestTimeline` |
 | 控制台 | `frontend/src/areas`：monitoring、access、vault 和 platform | 自身没有单元测试；`internal/web` 测试提供它的部分 |
 

@@ -420,8 +420,8 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `POST /api/v1/vault/unlock` | the session | [Unlock the vault](../guide/vault.md#lock) in this browser with the `password`, and a `code` under two-factor sign-in (`auth.bad_password`, `auth.bad_code`, `auth.too_many_failures`); sets a cookie without an expiry, and counts as a recent sign-in. Signing in unlocks it too |
 | `POST /api/v1/vault/lock` | the session | Lock the vault in this browser at once |
 | `POST /api/v1/vault/activity` | the session | The person is at work in the console: an unlocked vault stays unlocked for the timeout from now; a locked one stays locked |
-| `GET /api/v1/vault/preferences` | person | Their `lock_timeout`, their own `equivalent_domains`, the `global_equivalent_domains` and those they excluded (`excluded_global_equivalent_domains`) |
-| `PATCH /api/v1/vault/preferences` | person | Change them; what is left out stays. `lock_timeout` is `1m`, `5m`, `15m`, `30m`, `1h`, `4h` or `browser_restart`; `equivalent_domains` replaces their own groups (at most 100, each of 2 to 50 domains); `excluded_global_equivalent_domains` replaces the global groups they exclude, by `id` |
+| `GET /api/v1/vault/preferences` | person | Their `lock_timeout`, their own `equivalent_domains`, the `global_equivalent_domains` and those they excluded (`excluded_global_equivalent_domains`), and the email forwarding services (`forwarders`) with whether they saved a token for each |
+| `PATCH /api/v1/vault/preferences` | person | Change them; what is left out stays. `lock_timeout` is `1m`, `5m`, `15m`, `30m`, `1h`, `4h` or `browser_restart`; `equivalent_domains` replaces their own groups (at most 100, each of 2 to 50 domains); `excluded_global_equivalent_domains` replaces the global groups they exclude, by `id`; `forwarders` saves, replaces or removes (`null`) the API `token` of an email forwarding service, with its `domain` for `addy_io` and `forward_email`, which needs the vault unlocked. `GET` gives `forwarders` with `token_set`, never the token |
 | `GET /api/v1/vault/items` | person or agent | Items without their content, by name; `?type=`, `?folder=` (or `none`), `?collection=` (or `personal`), `?favourite=true`, `?trash=true`, `?search=`, and `?uri=` a web page's address: only logins with an address that [matches it](../guide/vault.md#matching), with the person's equivalent domains, each saying whether it matches on the page's own host (`same_host`). An agent sees only its granted items, never the trash; a browser extension only logins |
 | `POST /api/v1/vault/items` | person | Add an item (`type`, `name`, `notes`, `fields`, `login`, `card`, `identity`, `ssh_key`, `api`, `reprompt`, `collection_ids`, `folder_id`, `favourite`, `generate_key`) to their own vault or collections they may edit |
 | `GET /api/v1/vault/items/{id}` | person or agent | One item with its content, without secrets |
@@ -463,7 +463,7 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `POST /api/v1/vault/emergency-access/{id}/reject` | the grantor | Reject a pending request, or revoke access granted |
 | `GET /api/v1/vault/emergency-access/{id}/items` | the contact, access granted | The grantor's personal items, read-only; each opens through its own routes |
 | `POST /api/v1/vault/emergency-access/{id}/takeover` | the contact, takeover granted | Move all the grantor's personal items into their own vault or a collection they edit (`collection_id`); needs `password` |
-| `POST /api/v1/vault/generate` | person or agent | A password (`length`, `uppercase`, `lowercase`, `digits`, `symbols`, `avoid_ambiguous`, `min_digits`, `min_symbols`) a passphrase (`type: passphrase`, `words`, `separator`, `capitalise`, `include_number`), or a username (`type: username`, `username_type` `word` with `capitalise` and `include_number`, `plus_email` with `email`, or `catch_all` with `domain`), with its entropy |
+| `POST /api/v1/vault/generate` | person or agent | A password (`length`, `uppercase`, `lowercase`, `digits`, `symbols`, `avoid_ambiguous`, `min_digits`, `min_symbols`) a passphrase (`type: passphrase`, `words`, `separator`, `capitalise`, `include_number`), or a username (`type: username`, `username_type` `word` with `capitalise` and `include_number`, `plus_email` with `email`, `catch_all` with `domain`, or `forwarded` with `forwarder` and an optional `website`: a new alias from the person's email forwarding service), with its entropy |
 | `GET /api/v1/vault/sends` | person | Their Sends |
 | `POST /api/v1/vault/sends` | person | Store a Send the browser encrypted (`ciphertext`, `iv`, `name`, `password`, `hide_sender`, `disabled`, `max_views`, `expires_at`, `deletion_at`); a file Send with `type: file` and `file_size`, the encrypted file's length, within `credentials.send_file_max_mib` |
 | `PATCH /api/v1/vault/sends/{id}` | its owner | Change it at its `revision` |
@@ -473,7 +473,7 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `POST /api/v1/vault/sends/{id}/access/file` | none | A file Send's encrypted file, with `password` if it has one. Counts a view |
 | `POST /api/v1/vault/import/preview` | person | What a file (`format`, `content`, `collection_id`, `password`) holds and what cannot be imported, changing nothing |
 | `POST /api/v1/vault/import` | person | Import it into their own vault or a collection they may edit |
-| `POST /api/v1/vault/export` | person | Their own vault or a collection they manage, in Bitwarden's JSON (`format` `json` or `encrypted_json` with `export_password`) or CSV (`csv`: logins and secure notes; `items_left_out` counts the rest); needs `password` |
+| `POST /api/v1/vault/export` | person | Their own vault, a collection they manage (`collection_id`) or, for an owner, every collection (`organization: true`), in Bitwarden's JSON (`format` `json` or `encrypted_json` with `export_password`) or CSV (`csv`: logins and secure notes; `items_left_out` counts the rest); needs `password` |
 | `GET /api/v1/vault/reports` | person | Weak, reused, unsecured and old passwords; exposed ones with `?exposed=true` when the check is on; logins without two-step login when `credentials.two_factor_directory_check` is on. `?old_days=` (365) |
 | `POST /api/v1/vault/reports/breaches` | person | `{account}`: the breaches Have I Been Pwned knows the account was in, with the caller's logins to change; needs an owner's `hibp_api_key` |
 
@@ -493,6 +493,7 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `vault.policy` | 403 | An owner's vault policy forbids it; the message says which ([Policies](../guide/vault.md#policies)) |
 | `vault.breach_check_off` | 409 | No owner has saved a Have I Been Pwned API key (`hibp_api_key`) for the breach report |
 | `vault.upstream` | 503 | The API credential's service could not be reached |
+| `vault.forwarder` | 502 | The email forwarding service made no alias; the message says what it said, never the token |
 | `vault.anchor_pending` | 503 | A change was written; its rollback anchor is awaiting verification |
 | `vault.unavailable` | 503 | The vault cannot be verified or is not available on this Beacon |
 | `vault.attachment_too_large` | 413 | The file is larger than `credentials.attachment_max_mib` allows |
