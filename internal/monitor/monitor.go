@@ -147,7 +147,7 @@ type Monitor struct {
 	MySQL    *SQL      `json:"mysql,omitempty" yaml:"mysql,omitempty"`
 	MongoDB  *MongoDB  `json:"mongodb,omitempty" yaml:"mongodb,omitempty"`
 	Redis    *Login    `json:"redis,omitempty" yaml:"redis,omitempty"`
-	MQTT     *Login    `json:"mqtt,omitempty" yaml:"mqtt,omitempty"`
+	MQTT     *MQTT     `json:"mqtt,omitempty" yaml:"mqtt,omitempty"`
 	SMTP     *SMTP     `json:"smtp,omitempty" yaml:"smtp,omitempty"`
 	GRPC     *GRPC     `json:"grpc,omitempty" yaml:"grpc,omitempty"`
 	// A docker monitor has no settings of its own: its target names the container, and each probe
@@ -319,6 +319,24 @@ type Login struct {
 	IgnoreTLS    bool   `json:"ignore_tls,omitempty" yaml:"ignore_tls,omitempty"`
 	Username     string `json:"username,omitempty" yaml:"username,omitempty"`
 	PasswordFile string `json:"password_file,omitempty" yaml:"password_file,omitempty"`
+}
+
+// MQTT is how an MQTT monitor connects (Login) and, with Topic, the message it waits for, as Uptime
+// Kuma's MQTT monitor: subscribed to Topic (a filter, wildcards allowed), the first message within the
+// timeout must contain Keyword, or JSONQuery must hold of it; any message does without either.
+type MQTT struct {
+	Login     `yaml:",inline"`
+	Topic     string     `json:"topic,omitempty" yaml:"topic,omitempty"`
+	Keyword   string     `json:"keyword,omitempty" yaml:"keyword,omitempty"`
+	JSONQuery *JSONQuery `json:"json_query,omitempty" yaml:"json_query,omitempty"`
+}
+
+// login is the MQTT monitor's way in, or nil.
+func (q *MQTT) login() *Login {
+	if q == nil {
+		return nil
+	}
+	return &q.Login
 }
 
 // SMTP greets a mail server and says EHLO; StartTLS upgrades the connection, TLS speaks TLS from the
@@ -493,7 +511,7 @@ func (m *Monitor) Normalize() {
 			s.IgnoreTLS = s.IgnoreTLS && s.TLS
 		}
 	}
-	for _, l := range []*Login{m.Redis, m.MQTT} {
+	for _, l := range []*Login{m.Redis, m.MQTT.login()} {
 		if l != nil {
 			l.Username = strings.TrimSpace(l.Username)
 			l.IgnoreTLS = l.IgnoreTLS && l.TLS
@@ -860,7 +878,7 @@ func (m *Monitor) checkServices(bad func(string, ...any)) {
 	for _, l := range []struct {
 		name string
 		l    *Login
-	}{{TypeRedis, m.Redis}, {TypeMQTT, m.MQTT}} {
+	}{{TypeRedis, m.Redis}, {TypeMQTT, m.MQTT.login()}} {
 		if l.l == nil {
 			continue
 		}
@@ -877,6 +895,16 @@ func (m *Monitor) checkServices(bad func(string, ...any)) {
 		if err := probe.SecretName(l.name+".password_file", l.l.PasswordFile); err != nil {
 			bad("%v", err)
 		}
+	}
+	if q := m.MQTT; q != nil {
+		pm := probe.Module{Prober: "mqtt", MQTT: probe.MQTTModule{Topic: q.Topic, Keyword: q.Keyword}}
+		if j := q.JSONQuery; j != nil {
+			pm.MQTT.JSONQuery = &probe.JSONQuery{Path: j.Path, Operator: j.Operator, Value: j.Value}
+		}
+		if err := pm.Check(); err != nil {
+			bad("%v", err)
+		}
+		oneLine("mqtt.keyword", q.Keyword, 500)
 	}
 	if s := m.SMTP; s != nil && s.TLS && s.StartTLS {
 		bad("smtp: tls (port 465) or starttls, not both")
@@ -991,6 +1019,10 @@ func (m Monitor) Clone() Monitor {
 	}
 	c.Postgres, c.MySQL, c.MongoDB, c.Redis, c.MQTT, c.SMTP = clonePtr(m.Postgres), clonePtr(m.MySQL), clonePtr(m.MongoDB),
 		clonePtr(m.Redis), clonePtr(m.MQTT), clonePtr(m.SMTP)
+	if c.MQTT != nil && c.MQTT.JSONQuery != nil {
+		q := *c.MQTT.JSONQuery
+		c.MQTT.JSONQuery = &q
+	}
 	if m.GRPC != nil {
 		g := *m.GRPC
 		g.Metadata = maps.Clone(m.GRPC.Metadata)

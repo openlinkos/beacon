@@ -11,7 +11,7 @@ import { href, navigate } from '../../lib/router'
 import { EmptyState, Field, PageHeader, SkeletonRows, Tag, copyText, toast } from '../../ui'
 import { gameWords, monitorTypes, regionWords, servicePorts, serviceTypes, severities, severityWords, typeWords, useLocations } from './shared'
 import type {
-  GRPCSettings, HTTPSettings, KafkaSettings, LoginSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, RabbitMQSettings, RADIUSSettings,
+  GRPCSettings, HTTPSettings, KafkaSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, MQTTSettings, RabbitMQSettings, RADIUSSettings,
   ServiceType, SNMPSettings, SQLSettings, TagView,
 } from './shared'
 
@@ -724,10 +724,11 @@ function GRPCSection({ value, onChange }: { value?: GRPCSettings; onChange: (v: 
 }
 
 // LoginSection is a Redis or MQTT monitor's TLS and credentials.
-function LoginSection({ type, value, onChange }: { type: 'redis' | 'mqtt'; value?: LoginSettings; onChange: (v: LoginSettings) => void }) {
+function LoginSection({ type, value, onChange }: { type: 'redis' | 'mqtt'; value?: MQTTSettings; onChange: (v: MQTTSettings) => void }) {
   const { t } = useI18n()
   const v = value ?? {}
-  const patch = (p: Partial<LoginSettings>) => onChange({ ...v, ...p })
+  const patch = (p: Partial<MQTTSettings>) => onChange({ ...v, ...p })
+  const check = v.json_query ? 'json' : v.keyword !== undefined ? 'keyword' : 'any'
   return (
     <Section title={t(typeWords[type])}>
       <TLSChecks value={v} onChange={patch} />
@@ -738,6 +739,48 @@ function LoginSection({ type, value, onChange }: { type: 'redis' | 'mqtt'; value
         </Field>
         <SecretFile id="mon-login-pass" value={v.password_file} onChange={password_file => patch({ password_file })} />
       </div>
+      {type === 'mqtt' && (
+        <>
+          <Field label={t('Topic')} htmlFor="mon-mqtt-topic" help={t('Subscribe and wait for a message within the timeout (a retained one comes at once). Empty: the connection alone.')}>
+            <input id="mon-mqtt-topic" value={v.topic ?? ''} spellCheck={false} placeholder="home/lights/#"
+              onChange={e => patch(e.target.value.trim() ? { topic: e.target.value.trim() } : { topic: undefined, keyword: undefined, json_query: undefined })} />
+          </Field>
+          {v.topic && (
+            <>
+              <Field label={t('The message')} htmlFor="mon-mqtt-check">
+                <select id="mon-mqtt-check" value={check} onChange={e => {
+                  const c = e.target.value
+                  patch({ keyword: c === 'keyword' ? (v.keyword ?? '') : undefined, json_query: c === 'json' ? (v.json_query ?? { path: '', value: '' }) : undefined })
+                }}>
+                  <option value="any">{t('Any message')}</option>
+                  <option value="keyword">{t('Contains a keyword')}</option>
+                  <option value="json">{t('Passes a JSON query')}</option>
+                </select>
+              </Field>
+              {check === 'keyword' && (
+                <Field label={t('Keyword')} htmlFor="mon-mqtt-keyword">
+                  <input id="mon-mqtt-keyword" required value={v.keyword ?? ''} onChange={e => patch({ keyword: e.target.value })} />
+                </Field>
+              )}
+              {check === 'json' && v.json_query && (
+                <div className="form-row">
+                  <Field label={t('Path')} htmlFor="mon-mqtt-jpath" help={t('Such as status or data.items[0].state')}>
+                    <input id="mon-mqtt-jpath" required value={v.json_query.path} spellCheck={false} onChange={e => patch({ json_query: { ...v.json_query!, path: e.target.value } })} />
+                  </Field>
+                  <Field label={t('Operator')} htmlFor="mon-mqtt-jop">
+                    <select id="mon-mqtt-jop" value={v.json_query.operator ?? '=='} onChange={e => patch({ json_query: { ...v.json_query!, operator: e.target.value === '==' ? undefined : e.target.value } })}>
+                      {operators.map(o => <option key={o}>{o}</option>)}
+                    </select>
+                  </Field>
+                  <Field label={t('Value')} htmlFor="mon-mqtt-jval">
+                    <input id="mon-mqtt-jval" value={v.json_query.value} onChange={e => patch({ json_query: { ...v.json_query!, value: e.target.value } })} />
+                  </Field>
+                </div>
+              )}
+            </>
+          )}
+        </>
+      )}
     </Section>
   )
 }

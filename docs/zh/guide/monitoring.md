@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f4a41bfb
+sourceHash: sha256-0aa8cb84
 ---
 
 # 检测一个服务
@@ -50,7 +50,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 | `sqlserver` | 主机，或 `host:port`（默认 1433） | 没有 `username` 时，Microsoft SQL Server 应答 `PRELOGIN` 即可。有 `username` 时，检测点用 SQL Server 身份验证登录；给了 `query` 时执行查询，给了 `expected` 时结果要与它相同 | `sqlserver`：同 `postgres`；没有 `query` 时登录成功即可（[SQL Server](#more-services)） |
 | `mongodb` | 主机，或 `host:port`（默认 27017） | 服务器对 `hello` 应答 `ok: 1`；设置了 `require_primary` 时还要是可写主节点 | `mongodb`：`tls`、`ignore_tls`、`require_primary` |
 | `redis` | 主机，或 `host:port`（默认 6379） | `PING` 得到 `PONG`；设置了 `password_file` 时先登录 | `redis`：`tls`、`ignore_tls`、`username`（ACL 用户，需配合 `password_file`）、`password_file` |
-| `mqtt` | 主机，或 `host:port`（默认 1883，使用 TLS 时 8883） | Broker 接受 MQTT 3.1.1 连接 | `mqtt`：`tls`、`ignore_tls`、`username`、`password_file` |
+| `mqtt` | 主机，或 `host:port`（默认 1883，使用 TLS 时 8883） | Broker 接受 MQTT 3.1.1 连接；设了 `topic` 时，超时前该主题上要来一条消息（保留消息会立刻收到），设了 `keyword` 就要包含它，设了 `json_query` 就要满足它 | `mqtt`：`tls`、`ignore_tls`、`username`、`password_file`、`topic`、`keyword`、`json_query` |
 | `rabbitmq` | 第一个节点的管理 URL，如 `https://rabbit.example.com:15672` | 有一个节点的管理 API 对健康检查回答 `ok`：集群和节点本身都没有告警 | `rabbitmq`：`nodes`（其他节点的管理 URL，依次询问）、`username`（带 `monitoring` 标签）、`password_file`、`ignore_tls`（[RabbitMQ](#more-services)） |
 | `kafka` | 一个 Broker：主机，或 `host:port`（默认 9092） | 有 Broker 应答；给了 `topic` 时，主题存在且每个分区都有 Leader；设置了 `produce` 时，还要成功写入一条消息 | `kafka`：`brokers`（其他 Broker，依次询问）、`topic`、`tls`、`ignore_tls`、`username` 和 `password_file`（SASL/PLAIN）、`produce`、`message`（[Kafka](#more-services)） |
 | `smtp` | 主机，或 `host:port`（默认 25，`tls` 时 465） | 服务器以 220 问候，并以 2xx 应答 `EHLO`；要求时先完成 `STARTTLS` | `smtp`：`starttls`（服务器必须提供）、`tls`（一开始就用 TLS）、`ignore_tls` |
@@ -197,7 +197,7 @@ Beacon 根据检测点推送的结果，自己判断每个监控：
 
 推送和分组监控不由检测点检测。检测点在下一次拉取时（一分钟内）拿到修改，并按每个监控自己的间隔检测。
 
-检测点会跳过它不能检测的监控，也不为它们上报任何结果。第一版检测协议的检测点继续检测自己能描述的 HTTP、TCP、镜像仓库、Git 和 RDAP 监控（按它们自己的间隔），跳过 ping、DNS、关键字和 JSON 查询、请求体、认证和 TLS 选项。第二版的检测点也检测这些，但跳过数据库、消息 Broker 和邮件服务器的监控（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt` 和 `smtp`）。第三版的检测点这些也检测，但跳过 `grpc` 和 `docker`。第四版的检测点这些也检测，但跳过使用代理、客户端证书、`ca_file` 或 `server_name`，或者 OAuth 2 的 HTTP 监控，以及 `sqlserver`、`rabbitmq`、`kafka`、`snmp`、`radius` 和 `game` 监控。升级某个检测点上的 `beacon-probe`，它就会全部检测。
+检测点会跳过它不能检测的监控，也不为它们上报任何结果。第一版检测协议的检测点继续检测自己能描述的 HTTP、TCP、镜像仓库、Git 和 RDAP 监控（按它们自己的间隔），跳过 ping、DNS、关键字和 JSON 查询、请求体、认证和 TLS 选项。第二版的检测点也检测这些，但跳过数据库、消息 Broker 和邮件服务器的监控（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt` 和 `smtp`）。第三版的检测点这些也检测，但跳过 `grpc` 和 `docker`。第四版的检测点这些也检测，但跳过使用代理、客户端证书、`ca_file` 或 `server_name`，或者 OAuth 2 的 HTTP 监控，`sqlserver`、`rabbitmq`、`kafka`、`snmp`、`radius` 和 `game` 监控，以及设了 `topic` 的 MQTT 监控。升级某个检测点上的 `beacon-probe`，它就会全部检测。
 
 ## 添加检测点 {#locations}
 
