@@ -85,7 +85,7 @@ components:
             two_factor.unavailable, two_factor.not_pending, two_factor.off, two_factor.required, two_factor.failed, password.weak,
             sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
             ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.setup_failed, machine.exists, machine.alias,
-            machine.changed, machine.version_not_found,
+            machine.changed, machine.version_not_found, machine.gateway_in_use,
             file.not_found, file.not_regular, file.binary, file.too_large, file.changed, edit.no_match, edit.ambiguous,
             session.not_found, session.recording_unavailable,
             config.not_found, config.invalid, config.conflict, monitor.not_found, monitor.unavailable, monitor.not_probed, channel.not_found, channel.exists, status.not_found, maintenance.not_found, maintenance.ended,
@@ -847,7 +847,9 @@ components:
       type: object
       properties:
         name: {type: string, description: "The machine's host name; also the user name agents give the SSH channel (MACHINE, or ACCOUNT@MACHINE)"}
-        address: {type: string, description: "host:port Beacon connects to, or connector for a machine behind NAT that connects out to the channel itself"}
+        address: {type: string, description: "host:port Beacon connects to (its gateway does, for a machine behind one), or connector for a machine behind NAT that connects out to the channel itself"}
+        gateway: {type: string, description: "The machine Beacon reaches it through, as ssh -J does; only on machines behind a gateway"}
+        gateway_for: {type: array, items: {type: string}, description: The machines that go through it, by name; only on a gateway}
         user: {type: string, description: The default account on the machine}
         accounts: {type: array, items: {$ref: "#/components/schemas/MachineAccount"}, description: "The accounts the machine accepts Beacon's certificates for, the default first"}
         platform: {type: string, enum: [linux, other]}
@@ -905,6 +907,7 @@ components:
                   labels: {type: object, additionalProperties: {type: string}}
                   groups: {type: array, items: {type: string}}
                   databases: {type: array, items: {$ref: "#/components/schemas/MachineDatabase"}}
+                  gateway: {type: string, description: The machine it was reached through; none for a machine Beacon dialled or one behind NAT}
     MachineDatabase:
       type: object
       required: [port, kind]
@@ -1220,11 +1223,12 @@ components:
       properties:
         check_id: {type: string, description: Identifier recorded in the machine_ssh_check audit entries.}
         machine: {type: string}
-        route: {type: string, enum: [direct, connector]}
+        route: {type: string, enum: [direct, connector, gateway]}
+        gateway: {type: string, description: The machine's gateway, on the gateway route}
         status:
           type: string
-          enum: [ready, connector_disconnected, connector_busy, connector_forward_failed, unreachable, host_key_unavailable, host_key_mismatch, handshake_failed, authentication_incomplete, authentication_skipped, timed_out]
-          description: Only ready means the machine presented its pinned host key and accepted Beacon's certificate.
+          enum: [ready, connector_disconnected, connector_busy, connector_forward_failed, gateway_unreachable, gateway_host_key_mismatch, gateway_refused, gateway_forward_failed, unreachable, host_key_unavailable, host_key_mismatch, handshake_failed, authentication_incomplete, authentication_skipped, timed_out]
+          description: "Only ready means the machine presented its pinned host key and accepted Beacon's certificate. Through a gateway, gateway_unreachable, gateway_host_key_mismatch and gateway_refused stop at the gateway (it could not be reached, showed another host key than the one pinned, or refused Beacon's certificate), and gateway_forward_failed at its way on to the machine's address (its sshd refused to forward, or nothing answered there)."
         checked_at: {type: string, format: date-time}
     SearchResult:
       type: object
@@ -1280,6 +1284,7 @@ components:
         credential: {type: string, description: Public key fingerprint or the ID of the credential used}
         via: {type: string, enum: [ssh, mcp, api]}
         machine: {type: string}
+        gateway: {type: string, description: The machine Beacon reached the machine through; none when it reached it at its address or through its connector}
         kind: {type: string, enum: [exec, shell, sftp, subsystem, forward, file], description: "subsystem: any subsystem other than sftp, whose requested name is the command"}
         command: {type: string}
         started: {type: string, format: date-time}
@@ -4085,7 +4090,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Add a machine, pinning its host key
-      description: "Scope: machines:write, with access to all machines; a critical machine needs an owner, an account other than beacon (or, registering again, than the one it had) a person, and root or an address on Beacon's own host (loopback, unspecified, link-local, localhost) beacon on the host: machine.forbidden otherwise. Beacon asks the machine for a host key of each kind (Ed25519, ECDSA, RSA), one connection each, and pins the Ed25519 key when there is one. A machine at another machine's address, or with any of the host keys another machine is known by, is refused with machine.alias; so are host keys a connector carries that another machine has. A host key given for a machine behind NAT is an Ed25519 key unless a person gives it, and Beacon learns only an Ed25519 key through a connector. Made only with its audit entry (audit.not_recorded, 503, otherwise). The machine then needs the returned key in its TrustedUserCAKeys file, within a Match User block for its account. A machine behind NAT is added with the address connector and the public key it connects out with; its host key is given, or learned when it first connects."
+      description: "Scope: machines:write, with access to all machines; a critical machine needs an owner, an account other than beacon (or, registering again, than the one it had) a person, and root or an address on Beacon's own host (loopback, unspecified, link-local, localhost) beacon on the host: machine.forbidden otherwise. Beacon asks the machine for a host key of each kind (Ed25519, ECDSA, RSA), one connection each, and pins the Ed25519 key when there is one. A machine at another machine's address, or with any of the host keys another machine is known by, is refused with machine.alias; so are host keys a connector carries that another machine has. A host key given for a machine behind NAT is an Ed25519 key unless a person gives it, and Beacon learns only an Ed25519 key through a connector. Made only with its audit entry (audit.not_recorded, 503, otherwise). The machine then needs the returned key in its TrustedUserCAKeys file, within a Match User block for its account. A machine behind NAT is added with the address connector and the public key it connects out with; its host key is given, or learned when it first connects. A machine in a network Beacon cannot reach is added with a gateway, another machine on record and behind no gateway itself, and its address in the gateway's network: Beacon signs in to the gateway with a certificate of its own, for the gateway's default account and port forwarding alone, asks it for a forward to that address (the gateway resolves a host name) and learns the host keys over it. The checks hold through the gateway: an address once per gateway, a host key once in all; a critical gateway takes an owner, and a gateway on Beacon's own host beacon on the host. A failure says which hop failed (machine.unreachable): the gateway, or the gateway's way on to the address."
       requestBody:
         required: true
         content:
@@ -4096,7 +4101,8 @@ paths:
               required: [name, address]
               properties:
                 name: {type: string}
-                address: {type: string, description: "host or host:port (22 by default), or connector for a machine behind NAT"}
+                address: {type: string, description: "host or host:port (22 by default), or connector for a machine behind NAT; behind a gateway, where the gateway connects to"}
+                gateway: {type: string, description: "The machine Beacon reaches this one through, as ssh -J does: another machine, behind no gateway itself. Its sshd must let its default account forward TCP (AllowTcpForwarding yes or local)"}
                 user: {type: string, default: beacon}
                 critical: {type: boolean}
                 note: {type: string}
@@ -4153,8 +4159,8 @@ paths:
         default: {$ref: "#/components/responses/Error"}
     patch:
       tags: [Machines & SSH]
-      summary: Change a machine's note, whether it is critical, its accounts, platform, labels, groups and database ports
-      description: "Scope: machines:write, with access to all machines. A critical machine, or a change of the critical flag, needs an owner; a change of user a person, and root beacon on the host (machine.forbidden). The host key and the address stay. A field left out stays as it is."
+      summary: Change a machine's note, whether it is critical, its accounts, platform, labels, groups, database ports and gateway
+      description: "Scope: machines:write, with access to all machines. A critical machine, or a change of the critical flag, needs an owner; a change of user a person, and root beacon on the host (machine.forbidden). A change of gateway is a change of the machine's route: a critical gateway takes an owner, a gateway on Beacon's own host (or no gateway for a machine at a local address) beacon on the host; what was open on the old route closes. The host key and the address stay. A field left out stays as it is."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -4173,6 +4179,7 @@ paths:
                 labels: {type: object, additionalProperties: {type: string}, description: Every label, replacing them}
                 groups: {type: array, items: {type: string}, description: Every group, replacing them}
                 databases: {type: array, items: {$ref: "#/components/schemas/MachineDatabase"}, maxItems: 16, description: "Every database port, replacing them; an empty list declares none, and 5432 and 3306 are read as PostgreSQL's and MySQL's"}
+                gateway: {type: string, description: "The machine Beacon reaches it through; empty for none, when Beacon dials its address itself. One hop: a gateway is behind none, and a machine other machines go through goes through none (bad_input)"}
                 if_version: {type: integer, minimum: 0, description: Refuse the edit if the current metadata version has changed}
       responses:
         "200":
@@ -4184,7 +4191,7 @@ paths:
     delete:
       tags: [Machines & SSH]
       summary: Forget a machine; its sessions stay on record
-      description: "Scope: machines:write"
+      description: "Scope: machines:write. A machine other machines go through is not removed until they name another gateway or none (machine.gateway_in_use, 409)."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:
@@ -4194,7 +4201,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: List metadata revisions for the current registration
-      description: "Scope: status:read or machines:ssh. The accounts, critical flag, note, platform, labels, groups and database ports are recorded."
+      description: "Scope: status:read or machines:ssh. The accounts, critical flag, note, platform, labels, groups, database ports and gateway are recorded."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: before, in: query, schema: {type: integer, minimum: 0}, description: Return versions older than this one}
@@ -4210,7 +4217,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Restore earlier machine metadata as a new version
-      description: "Scope: machines:write. The target must belong to the current registration and if_version must match the current metadata version. The address and keys stay."
+      description: "Scope: machines:write. The target must belong to the current registration and if_version must match the current metadata version. The address and keys stay; the version's gateway is restored with its other settings, as a change of gateway is checked (bad_input when that machine can no longer be one)."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -4263,7 +4270,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Check an enrolled machine's SSH handshake
-      description: "Scope: machines:ssh, with access to this machine. Uses the registered route and pinned host key. Attempts certificate authentication without opening a machine session."
+      description: "Scope: machines:ssh, with access to this machine (not to its gateway). Uses the registered route and pinned host key: through a gateway, the gateway's hop first, with Beacon's own certificate for it. Attempts certificate authentication without opening a machine session."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:

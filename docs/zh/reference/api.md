@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c6821ca6
+sourceHash: sha256-afa392a2
 ---
 
 # REST API
@@ -189,15 +189,15 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `GET /api/v1/ssh` | `status:read` 或 `machines:ssh` | SSH 通道的状态（是否暂停）、它的主机密钥，以及机器信任的 CA 公钥 |
 | `POST /api/v1/ssh/pause` | `machines:write` | 关掉所有 Agent 在机器上的会话，并拒绝新会话 |
 | `POST /api/v1/ssh/resume` | `machines:write` | 让 Agent 重新能上机器。只有人能恢复通道；Agent 或令牌的凭据得到 `ssh.resume_forbidden`（主机上的 `beacon ssh resume` 也能恢复） |
-| `GET /api/v1/machines` | `status:read` 或 `machines:ssh` | 机器列表，带 `accounts`、`platform`、`labels`、`groups`、调用者能做什么（`access`）、连接器的状态（`connector`、`connected`、`connected_since`）和最近一次会话（`last_session`），以及给调用者自己的 ssh 用的一段 `ssh_config` 和一行 `known_hosts`。筛选：`group`（含下级分组）、`label`（`KEY` 或 `KEY=VALUE`）、`state`（`connected`、`disconnected`、`core`、`reachable`）、`q` |
-| `POST /api/v1/machines` | `machines:write` | 添加一台机器并固定它的主机密钥，可带 `accounts`、`labels`、`groups`、`databases` 和 `platform`；NAT 后面的机器用 `address: connector`，带上它连出来用的密钥。返回机器上需要做的设置（`setup`，NAT 后面的机器是 `connector`）。这一条和下面每一种修改机器的操作都需要能访问全部机器；核心机器或 `critical` 标记需要 owner，`beacon` 以外的账号需要人（`root` 只能由主机上的 `beacon`）；Beacon 自己主机上的地址（回环、链路本地、`localhost`）需要主机上的 `beacon`，否则为 `machine.forbidden`。在另一台机器的地址上、或用另一台机器名下的任何一把主机密钥添加，返回 `machine.alias`（[修改机器](permissions.md#changing-machines)）。只和审计条目一起写入（否则为 `audit.not_recorded`），下面的连接器密钥和经连接器学到的主机密钥也一样 |
-| `GET /api/v1/machines/{name}` | `status:read` 或 `machines:ssh` | 一台机器、调用者连它用的 `ssh_config`、所在分组的路径；有 `machines:write` 时还有 `setup` |
-| `PATCH /api/v1/machines/{name}` | `machines:write` | 修改机器的 `note`、`critical`、`user`（默认账号）、`accounts`、`platform`、`labels`、`groups` 或 `databases`（它后面属于数据库的端口，每个是一个 `port` 加 `kind`，`postgres` 或 `mysql`：[连数据库](../guide/machines.md#databases)）。不填的字段保持原样。可用 `if_version` 防止覆盖较新的设置。主机密钥和地址不变。以被移除的账号打开的连接会关掉 |
-| `GET /api/v1/machines/{name}/history` | `status:read` 或 `machines:ssh` | 查看当前设置版本和变更历史。用 `before`（不含该版本）及 `limit`（默认 30，最多 100）翻页 |
-| `POST /api/v1/machines/{name}/restore` | `machines:write` | 将早期 `version` 的设置复制到新版本，并传入当前 `if_version`；不一致时返回 `409 machine.changed` |
-| `DELETE /api/v1/machines/{name}` | `machines:write` | 移除一台机器；它的会话记录保留 |
+| `GET /api/v1/machines` | `status:read` 或 `machines:ssh` | 机器列表，带 `accounts`、`platform`、`labels`、`groups`、调用者能做什么（`access`）、连接器的状态（`connector`、`connected`、`connected_since`）、线路（`gateway` 是它经过的机器，`gateway_for` 是经它连接的机器）和最近一次会话（`last_session`），以及给调用者自己的 ssh 用的一段 `ssh_config` 和一行 `known_hosts`。筛选：`group`（含下级分组）、`label`（`KEY` 或 `KEY=VALUE`）、`state`（`connected`、`disconnected`、`core`、`reachable`）、`q` |
+| `POST /api/v1/machines` | `machines:write` | 添加一台机器并固定它的主机密钥，可带 `accounts`、`labels`、`groups`、`databases` 和 `platform`；NAT 后面的机器用 `address: connector`，带上它连出来用的密钥；Beacon 到不了的网络中的机器用 `gateway`，`address` 填它在那个网络中的地址（[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）。返回机器上需要做的设置（`setup`，NAT 后面的机器是 `connector`）。这一条和下面每一种修改机器的操作都需要能访问全部机器；核心机器、`critical` 标记或核心网关需要 owner，`beacon` 以外的账号需要人（`root` 只能由主机上的 `beacon`）；Beacon 自己主机上的地址（回环、链路本地、`localhost`），或那里的网关，需要主机上的 `beacon`，否则为 `machine.forbidden`。在另一台机器的地址上（同一个网关之后，或都不经网关）、或用另一台机器名下的任何一把主机密钥添加，返回 `machine.alias`（[修改机器](permissions.md#changing-machines)）。只和审计条目一起写入（否则为 `audit.not_recorded`），下面的连接器密钥和经连接器学到的主机密钥也一样 |
+| `GET /api/v1/machines/{name}` | `status:read` 或 `machines:ssh` | 一台机器、调用者连它用的 `ssh_config`、所在分组的路径；有 `machines:write` 时还有 `setup`（网关的 `setup` 会说明它的 sshd 要为后面的机器允许什么） |
+| `PATCH /api/v1/machines/{name}` | `machines:write` | 修改机器的 `note`、`critical`、`user`（默认账号）、`accounts`、`platform`、`labels`、`groups`、`databases`（它后面属于数据库的端口，每个是一个 `port` 加 `kind`，`postgres` 或 `mysql`：[连数据库](../guide/machines.md#databases)）或 `gateway`（它的线路：另一台机器，`""` 表示不经网关）。不填的字段保持原样。可用 `if_version` 防止覆盖较新的设置。主机密钥和地址不变。以被移除的账号打开的连接、旧线路上打开的连接会关掉 |
+| `GET /api/v1/machines/{name}/history` | `status:read` 或 `machines:ssh` | 查看当前设置版本和变更历史，网关也在其中。用 `before`（不含该版本）及 `limit`（默认 30，最多 100）翻页 |
+| `POST /api/v1/machines/{name}/restore` | `machines:write` | 将早期 `version` 的设置（包括网关）复制到新版本，并传入当前 `if_version`；不一致时返回 `409 machine.changed` |
+| `DELETE /api/v1/machines/{name}` | `machines:write` | 移除一台机器；它的会话记录保留。其他机器还经它作为网关时不能移除（`409 machine.gateway_in_use`） |
 | `PUT /api/v1/machines/{name}/connector` | `machines:write` | 设置或更换 NAT 后面的机器连出来用的密钥；用旧密钥建立的连接会被关掉 |
-| `POST /api/v1/machines/{name}/check` | `machines:ssh` | 检查有权访问的机器的登记路径、主机密钥和证书验证。无需请求正文，也无需打开远程会话 |
+| `POST /api/v1/machines/{name}/check` | `machines:ssh` | 检查有权访问的机器的登记路径、主机密钥和证书验证；经网关时先检查网关这一跳（`gateway_unreachable`、`gateway_host_key_mismatch`、`gateway_refused`、`gateway_forward_failed`）。无需请求正文，也无需打开远程会话 |
 | `POST /api/v1/machines/{name}/setup` | `machines:write`，且必须是人 | `{username, password \| private_key, passphrase?, sudo_password?}`：登录一次，核对固定的主机密钥，以 root 身份执行机器需要的命令，再检查 SSH；登录信息不会保存（[添加机器](../guide/machines.md#add-a-machine)） |
 | `GET /api/v1/machines/{name}/access` | `status:read` 或 `machines:ssh`，并且是人或有 `machines:write` | 谁能到达这台机器：每个人、Agent 和令牌，以哪些账号、能做什么、经由哪些规则 |
 | `POST /api/v1/machines/import` | `machines:write`，并能访问全部机器 | 一个 CSV 机器文件（请求体本身，`text/csv`，或 `{"csv": "..."}`）：每一行按添加机器时的规则检查；带 `?commit=true` 时添加没有问题的行，每台固定主机密钥。`{"rows": [...]}` 把预览返回的行发回来（[从文件导入机器](../guide/machines.md#import-machines)）；文件不是机器的 CSV 时返回 `import.bad_file` |
@@ -673,12 +673,13 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `import.bad_file` | 400 | 文件不是机器的 CSV：没有带 `name` 和 `address` 的列名行、有 Beacon 不认识的列、不是 UTF-8、超过 500 台机器或 1 MiB |
 | `records.unavailable` | 503 | 命令记录或文件传输暂时无法读取 |
 | `auth.forbidden` | 403 | 请求不是同源的，而 WebSocket 必须同源 |
-| `machine.unreachable` | 503 | Beacon 连不上这台机器 |
+| `machine.unreachable` | 503 | Beacon 连不上这台机器；经网关的机器，消息会说明是哪一跳失败（网关本身，还是网关到机器地址的那一段） |
 | `machine.auth_refused` | 503 | 机器用固定的主机密钥应答了，但拒绝了 Beacon 为这个账号签发的证书：机器上没有这个账号，或者它的 sshd 不信任 Beacon 的证书颁发机构（[添加机器](../guide/machines.md#add-a-machine)） |
 | `machine.setup_failed` | 503 | **替我设置**没有完成：机器拒绝了登录或 sudo，或者某条命令失败；消息里有机器的回答 |
 | `machine.disconnected` | 503 | 机器在 NAT 后面，它的连接器没有连上 |
 | `machine.exists` | 409 | 已有同名机器；要替换请明确指定 |
 | `machine.alias` | 409 | 另一台机器已用这个地址或主机密钥：一台机器只有一条记录 |
+| `machine.gateway_in_use` | 409 | 其他机器还经这台机器作为网关；先给它们换一个网关或不用网关，再移除它 |
 | `machine.changed` | 409 | 机器设置已有变化。读取当前版本后重试 |
 | `file.not_found` | 404 | 没有这个文件 |
 | `file.not_regular` | 400 | 这个路径不是普通文件 |

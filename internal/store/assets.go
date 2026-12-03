@@ -460,7 +460,7 @@ func (s *Store) DeleteMachineGroup(id, actor, via string) (int, error) {
 func machineMetadataEqual(a, b MachineMetadata) bool {
 	return a.User == b.User && a.Critical == b.Critical && a.Note == b.Note && a.Platform == b.Platform &&
 		slices.Equal(a.Accounts, b.Accounts) && slices.Equal(a.Groups, b.Groups) && maps.Equal(a.Labels, b.Labels) &&
-		slices.Equal(a.Databases, b.Databases)
+		slices.Equal(a.Databases, b.Databases) && a.Gateway == b.Gateway
 }
 
 // MachineEqual reports whether two records of a machine are the same.

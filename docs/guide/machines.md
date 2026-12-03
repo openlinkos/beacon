@@ -79,9 +79,9 @@ Other options and commands:
 
 One machine has one record: Beacon refuses a machine at another machine's address or with any host key another machine is known by (`machine.alias`), whoever adds it. A machine is known by every host key it offered when it was added, whichever one is pinned; a machine added before Beacon asked for them all is known by its pinned key alone until it is added again with `-replace`. A machine cloned from another's image shares that machine's host keys until it gets its own (`rm /etc/ssh/ssh_host_*; ssh-keygen -A`, then reload sshd). A machine on Beacon's own host, at a loopback or link-local address or `localhost`, is added only with `beacon machine add` on the host. When Beacon starts, it logs any machine recorded twice before this was refused; remove the record that should not be there.
 
-The console does the same for someone with `machines:write` and access to all machines, on **Machines**: a credential that names its machines adds, changes and removes none ([Changing machines](../reference/permissions.md#changing-machines)). **Add machine** takes the name, how Beacon reaches it (**At an address**, `host` or `host:port`, or **Behind NAT: it connects out**, with the key it connects out with), its accounts (`beacon` first unless you change it), **Machine groups**, labels, operating system, a note, and, for an owner, whether it is a core machine. The drawer then shows what the machine needs: the same lines the command prints. A machine's drawer shows them again, with `machines:write`, under **What the machine needs**. Its **Edit** changes the note, the accounts, machine groups, labels and operating system, and, for an owner, the core flag. Pin a new host key, or change a connector's key, with `beacon machine add … -replace` and `beacon machine connector` on the host. **Remove** asks first and says what follows: the machine is forgotten, what is open on it closes, and its sessions stay on record.
+The console does the same for someone with `machines:write` and access to all machines, on **Machines**: a credential that names its machines adds, changes and removes none ([Changing machines](../reference/permissions.md#changing-machines)). **Add machine** takes the name, how Beacon reaches it (**At an address**, `host` or `host:port`, with a **Gateway** for a machine Beacon reaches through another, or **Behind NAT: it connects out**, with the key it connects out with), its accounts (`beacon` first unless you change it), **Machine groups**, labels, operating system, a note, and, for an owner, whether it is a core machine. The drawer then shows what the machine needs: the same lines the command prints. A machine's drawer shows them again, with `machines:write`, under **What the machine needs**. Its **Edit** changes the note, the gateway, the accounts, machine groups, labels and operating system, and, for an owner, the core flag. Pin a new host key, or change a connector's key, with `beacon machine add … -replace` and `beacon machine connector` on the host. **Remove** asks first and says what follows: the machine is forgotten, what is open on it closes, and its sessions stay on record.
 
-A machine Beacon cannot reach is added the other way round: [Machines behind NAT](#machines-behind-nat).
+A machine Beacon cannot reach is added the other way round, [Machines behind NAT](#machines-behind-nat), or through a machine in its network that Beacon does reach, [Machines behind a gateway](#machines-behind-a-gateway).
 
 ### Import machines from a file {#import-machines}
 
@@ -105,9 +105,9 @@ First every row is checked as adding the machine would check it, without reachin
 
 After configuring and reloading sshd, open the machine on **Machines** and choose **Check SSH** at the foot of its drawer (`POST /api/v1/machines/{name}/check`). You need `machines:ssh` (the On call role or above) and access to that machine; the button is there only when you have both. Beacon checks the registered route, verifies the pinned host key and tries its short-lived certificate without opening a shell or running a command. The drawer says in a sentence where the check stopped and what to look at, such as that the connector is offline or that certificate login did not complete, with the outcome's code (`connector_disconnected`, `host_key_mismatch`, `authentication_incomplete`, …) and the time beneath it. The audit log records the attempt as `machine_ssh_check`.
 
-**Machine SSH is ready** confirms the handshake from Beacon to the machine. Continue with the personal connection below to verify your workstation's key and reachability. If certificate login did not complete, check the machine account, `TrustedUserCAKeys`, and sshd's logs. For a host key mismatch, verify the machine's fingerprint before updating the pin. For a machine behind NAT, verify that its connector has registered the forward to the correct sshd port.
+**Machine SSH is ready** confirms the handshake from Beacon to the machine. Continue with the personal connection below to verify your workstation's key and reachability. If certificate login did not complete, check the machine account, `TrustedUserCAKeys`, and sshd's logs. For a host key mismatch, verify the machine's fingerprint before updating the pin. For a machine behind NAT, verify that its connector has registered the forward to the correct sshd port. For a machine behind a gateway, the check goes through the gateway first and says which hop stopped it: `gateway_unreachable`, `gateway_host_key_mismatch`, `gateway_refused` or `gateway_forward_failed` for the gateway and its way on, the usual outcomes for the machine itself ([Machines behind a gateway](#machines-behind-a-gateway)).
 
-The check signs in as the machine's default account. When a terminal, a command or a file operation as another account cannot start because the machine refuses Beacon's certificate for it, Beacon says so with `machine.auth_refused`: the account does not exist on the machine, or its sshd does not trust Beacon's certificate authority for it ([Add a machine](#add-a-machine)). `machine.unreachable` means Beacon could not connect at all.
+The check signs in as the machine's default account. When a terminal, a command or a file operation as another account cannot start because the machine refuses Beacon's certificate for it, Beacon says so with `machine.auth_refused`: the account does not exist on the machine, or its sshd does not trust Beacon's certificate authority for it ([Add a machine](#add-a-machine)). `machine.unreachable` means Beacon could not connect at all; for a machine behind a gateway, its message says whether the gateway or the gateway's way on to the machine failed.
 
 ## Connect as yourself {#connect-as-yourself}
 
@@ -196,7 +196,7 @@ docker exec beacon beacon access add -name "Ops deploy" -subjects group:ops,agen
 docker exec beacon beacon access reach agent:claude-oncall
 ```
 
-An agent reaches only what its own rules and its owner's both allow. `beacon machine who edge-1` lists who reaches a machine; a machine's drawer in the console shows the same under **Who can reach it**.
+An agent reaches only what its own rules and its owner's both allow. `beacon machine who edge-1` lists who reaches a machine; a machine's drawer in the console shows the same under **Who can reach it**. A machine behind a gateway is reached with access to it alone: rules need not give anyone the gateway ([Machines behind a gateway](#machines-behind-a-gateway)).
 
 Sign in as an account with `ssh -l deploy@edge-1 -p 17002 beacon.example.com`, or `ssh -p 17002 deploy@edge-1@beacon.example.com`; the machine's name alone signs in as the default account the rules allow. Signing in with your own name instead of a machine's, `ssh -p 17002 alice@beacon.example.com`, opens a **menu** of the machines you may open a shell on: type to search, move with the arrow keys or type a number, press Enter, and choose the account when the rules allow several. The shell is a session like any other; when it ends, the menu is back. Without a terminal (`ssh -p 17002 alice@beacon.example.com list`) it prints the machines and how to reach each.
 
@@ -307,6 +307,54 @@ From then on everything is as for any other machine: `ssh`, `scp`, `rsync`, the 
 - A connector key signs in only as its own machine, and opens no session.
 
 What the channel guarantees here is in the [security model](../self-hosting/security.md).
+
+## Machines behind a gateway {#machines-behind-a-gateway}
+
+A private network often has one machine Beacon can reach and many it cannot. Rather than a connector on each, name that one machine the **gateway** of the others, as JumpServer's gateways do. Beacon then reaches them through it as `ssh -J` does: it signs in to the gateway, asks the gateway's sshd for a TCP forward to the machine's address in that network, and runs the machine's own SSH handshake over the forward, with the machine's pinned host key and a certificate for the machine's account. Nothing is installed on the gateway.
+
+1. **Add the gateway** as any other machine: at its address, or behind NAT with its connector. One hop only: a gateway is reached at its address or through its own connector, never through another gateway, and a machine others go through has no gateway of its own.
+
+2. **Let the gateway's account forward.** Beacon signs in to the gateway as its default account (`beacon` unless you chose another), so the gateway's sshd must let that account forward TCP: `AllowTcpForwarding yes`, OpenSSH's default, or `local`. To limit it to the machines behind the gateway, add `PermitOpen` with their addresses to the `Match User` block in `/etc/ssh/sshd_config.d/beacon.conf` on the gateway, then run `sshd -t` and reload sshd:
+
+   ```
+   Match User beacon
+     TrustedUserCAKeys /etc/ssh/beacon_ca.pub
+     AllowTcpForwarding local
+     PermitOpen 10.0.0.12:22 10.0.0.13:22
+   Match all
+   ```
+
+   `PermitOpen` limits every forward that account makes, including those people and agents open on the gateway with `ssh -L`. Once machines go through the gateway, its drawer lists them under **Gateway for**, and **What the machine needs** starts with a note of what its sshd must allow them, with their addresses.
+
+3. **Add each machine behind it**, with the gateway and the machine's address in the gateway's network: a private address, or a name the gateway resolves.
+
+   ```bash
+   docker exec beacon beacon machine add db-1 10.0.0.12 -gateway edge-gw -note "orders database"
+   ```
+
+   You will see `added db-1 at 10.0.0.12:22 through the gateway edge-gw as beacon; its host key is …` and the setup for the machine. Beacon asks for each kind of host key through the gateway, as it does for any machine, and pins the machine's own. Set the machine up as any other ([Add a machine](#add-a-machine)), on the machine itself or with **Set it up for me**, which reaches it through the gateway as well. In the console, **Add machine** has a **Gateway** select under **At an address**; REST and MCP take `gateway` (`POST /api/v1/machines`, `save_machine`).
+
+From then on everything is as for any other machine: `ssh`, `scp`, `sftp`, `rsync`, `ssh -L`, the tools, jobs, the terminal and its file manager, **Check SSH**, the recording and the pause switch. On **Machines**, its **Connection** says `via edge-gw` and its drawer names the gateway; the terminal's tree shows `via edge-gw` beside it; `machine list` and the menu of machines say the same.
+
+How it holds together:
+
+- **Access is the machine's.** Reaching db-1 takes access to db-1 alone; nobody needs a rule for the gateway. The gateway hop uses Beacon's own certificate, never the person's or the agent's. It is for the gateway's default account, valid for five minutes, and allows port forwarding and nothing else: a session opened with it would run `false`. Its key ID names Beacon's connection, the machine, its address and whom it is for (`beacon 20261203-101500-3fa2c1 to db-1 (10.0.0.12:22) for alice via console`), which the gateway's sshd writes to its log. db-1 gets the certificate for the connection, as any machine does.
+- **The record is the machine's.** A session on db-1 is recorded as on any machine. Its record names the gateway (`gateway`, **Gateway** on the session's page), and its recording's title ends `via gateway edge-gw`. Beacon records no session on the gateway for the forward: nothing runs there, and what passes is db-1's SSH, encrypted from Beacon to db-1. The gateway's own sshd log keeps the forward under Beacon's certificate.
+- **The route is a setting.** Change it with `beacon machine set db-1 -gateway edge-gw2` (`-gateway -` for none), **Gateway** in the machine's **Edit**, or `gateway` in `PATCH /api/v1/machines/{name}` and `save_machine`. It takes what changing the machine takes, and an owner when the new gateway is critical. It is kept in the machine's settings history, restored with an earlier version, audited and told to the chat, and what was open on the old route closes. The machine's pinned host key stays, so a wrong route fails at the handshake rather than reaching another machine.
+- **One record still.** Two machines behind the same gateway do not share an address, and no two machines share a host key wherever they are. So the gateway's own sshd, at `127.0.0.1:22` behind it, is refused as the gateway's second record. A gateway on Beacon's own host is named only with `beacon machine` on the host: every address behind it is one that host dials.
+- **A gateway in use stays.** Removing a machine others go through is refused (`machine.gateway_in_use`) until they name another gateway, or none.
+- **A connection of its own.** Each connection Beacon opens to db-1 has a connection to the gateway of its own, closed with it; an agent's `ssh` connection carries all its sessions and forwards over one.
+- **Source addresses.** With `ssh.source_addresses` set, the gateway's certificates carry them; db-1's do not, since db-1 sees the connection come from the gateway ([The SSH channel](../reference/config.md#the-ssh-channel)).
+
+When something fails, the error and **Check SSH** say which hop failed:
+
+| Check SSH | The error says | What to look at |
+| --- | --- | --- |
+| `gateway_unreachable` | `the gateway edge-gw is unreachable` | The gateway's address, firewall and sshd, or its connector |
+| `gateway_host_key_mismatch` | `the gateway edge-gw did not show the host key pinned for it` | The gateway's fingerprint, before you pin it again |
+| `gateway_refused` | `the gateway edge-gw did not accept Beacon's certificate for beacon` | The gateway's account and its `TrustedUserCAKeys` |
+| `gateway_forward_failed` | `the gateway edge-gw could not reach 10.0.0.12:22` | `AllowTcpForwarding` and `PermitOpen` on the gateway, and the address in its network |
+| `host_key_mismatch`, `authentication_incomplete` | `db-1 (through the gateway edge-gw) …` | db-1 itself, as for any machine |
 
 ## Check it
 

@@ -95,10 +95,12 @@ type session struct {
 	in, out atomic.Int64
 }
 
-// newSession makes a session on m, as admitted: its User is the account signed in as.
+// newSession makes a session on m, as admitted: its User is the account signed in as. Its record names
+// the gateway m is reached through, if any.
 func (g *Gate) newSession(who Actor, m store.Machine, id string) *session {
 	return &session{g: g, who: who, rec: store.SessionRecord{ID: id, Agent: who.Name, Principal: who.Key, Credential: who.Cred,
-		Via: who.Via, Machine: m.Name, Account: m.User, MachineRegistration: m.Registration(), Critical: m.Critical, Started: g.now().UTC()}}
+		Via: who.Via, Machine: m.Name, Account: m.User, MachineRegistration: m.Registration(), Critical: m.Critical, Gateway: m.Gateway,
+		Started: g.now().UTC()}}
 }
 
 // record is the session's record as it stands.
@@ -160,6 +162,9 @@ func (s *session) start(kind, command string) error {
 		return s.startError("create recording", err)
 	}
 	title := fmt.Sprintf("%s on %s", rec.Agent, rec.Machine)
+	if rec.Gateway != "" {
+		title += " via gateway " + rec.Gateway
+	}
 	cast, err := newRecorder(w, cols, rows, command, title, s.g.now)
 	if err == nil {
 		err = w.Sync()

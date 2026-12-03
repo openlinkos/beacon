@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-1328472d
+sourceHash: sha256-29967a9e
 ---
 
 # 系统设置
@@ -97,7 +97,7 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
 | `ssh.public_address` | host:port | — | 外部连接通道的地址，用于 Beacon 生成的 ssh 配置 |
-| `ssh.source_addresses` | CIDR 段列表 | — | 设置后，证书只从这些地址可用 |
+| `ssh.source_addresses` | CIDR 段列表 | — | 设置后，证书只从这些地址可用（NAT 后面的机器还加上回环地址）。经网关的机器看到 Beacon 的连接来自网关在它自己网络中的地址，所以它的证书不带来源地址；网关自己的证书仍然带 |
 | `ssh.keep` | 时长 | `4320h`（180 天） | 会话及其录像保留多久。至少 `24h` |
 | `ssh.watermark` | `core`、`all` 或 `off` | `core` | 控制台终端在哪里显示水印（人名、时间和会话，淡淡地铺在终端上）：核心机器、所有机器，或都不显示 |
 | `ssh.recordings` | `dir` 或 `s3` | `dir` | 会话录像存放位置：数据目录下的录像目录，或 S3 兼容存储桶（由 `ssh.recordings_s3` 指定） |

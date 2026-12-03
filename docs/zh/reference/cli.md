@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-8f93743b
+sourceHash: sha256-d76f2925
 ---
 
 # 命令行
@@ -104,14 +104,14 @@ docker exec beacon beacon token list
 
 | 子命令 | 参数 | 作用 |
 | --- | --- | --- |
-| `add` NAME HOST[:PORT] | `-user`、`-accounts`、`-labels`、`-groups`、`-databases`、`-platform`、`-critical`、`-note`、`-replace`、`-key`、`-host-key` | 固定机器的 host key 并按地址到达它。`-user` 是机器上的默认账号（默认 `beacon`）；`-accounts` 是更多账号，`name` 或 `name:note`，逗号分隔（它打印的配置只为这些账号信任 Beacon 的证书）；`-labels` 是 `key=value` 标签；`-groups` 是它所在的机器分组；`-databases` 是它后面属于数据库的端口，`port=postgres` 或 `port=mysql`，逗号分隔，转发到这些端口时会记录 SQL 语句（不填时 5432 和 3306 按各自的数据库读取；[连数据库](../guide/machines.md#databases)）；`-platform` 为 `linux` 或 `other`；`-critical` 标记为核心机器，只有点名它的规则和 owner 能到；`-note` 写明它是什么；`-replace` 重新固定已添加机器的 host key |
+| `add` NAME HOST[:PORT] | `-gateway`、`-user`、`-accounts`、`-labels`、`-groups`、`-databases`、`-platform`、`-critical`、`-note`、`-replace`、`-key`、`-host-key` | 固定机器的 host key 并按地址到达它。`-gateway` 指定另一台机器，Beacon 像 `ssh -J` 一样经它到达这台机器，用于 Beacon 到不了的网络中的机器：这时 HOST[:PORT] 是它在网关网络中的地址（[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）。`-user` 是机器上的默认账号（默认 `beacon`）；`-accounts` 是更多账号，`name` 或 `name:note`，逗号分隔（它打印的配置只为这些账号信任 Beacon 的证书）；`-labels` 是 `key=value` 标签；`-groups` 是它所在的机器分组；`-databases` 是它后面属于数据库的端口，`port=postgres` 或 `port=mysql`，逗号分隔，转发到这些端口时会记录 SQL 语句（不填时 5432 和 3306 按各自的数据库读取；[连数据库](../guide/machines.md#databases)）；`-platform` 为 `linux` 或 `other`；`-critical` 标记为核心机器，只有点名它的规则和 owner 能到；`-note` 写明它是什么；`-replace` 重新固定已添加机器的 host key |
 | `add` NAME connector | 同上 | NAT 后的机器，用 `ssh -R` 向外连到 Beacon；`-key` 是它外连用的公钥，`-host-key` 它的 host key（缺省在首次连接时学习） |
 | `import` FILE | `-commit` | 逐行检查一个 CSV 机器文件（`name`、`address`、`accounts`、`groups`、`labels`、`note`）；加 `-commit` 时添加没有问题的行，并打印它们还剩什么要做（[从文件导入机器](../guide/machines.md#import-machines)） |
-| `set` NAME | `-accounts`、`-labels`、`-groups`、`-databases`、`-platform`、`-note`、`-critical` | 修改机器的设置：给出的每个参数替换对应设置（`-labels -`、`-groups -` 和 `-databases -` 清空；`-critical true` 或 `false`） |
+| `set` NAME | `-accounts`、`-labels`、`-groups`、`-databases`、`-platform`、`-note`、`-critical`、`-gateway` | 修改机器的设置：给出的每个参数替换对应设置（`-labels -`、`-groups -` 和 `-databases -` 清空；`-critical true` 或 `false`；`-gateway MACHINE` 修改它的线路，`-gateway -` 让 Beacon 自己连接它的地址） |
 | `who` NAME | | 谁能到达这台机器：每个人、Agent 和令牌，以哪些账号、能做什么、经由哪些规则 |
 | `group` | `-parent` | 机器树：`group list`、`group add NAME [-parent ID]`、`group remove ID`、`group put ID MACHINE…` 和 `group take ID MACHINE…` |
 | `connector` NAME | `-key` | 设置或更换连接器机器外连用的密钥 |
-| `list` | | 每台机器：地址、账号、分组、host key、连接器是否在线 |
+| `list` | | 每台机器：地址（经网关的机器带 `via GATEWAY`）、账号、分组、host key、连接器是否在线 |
 | `remove` NAME | | 删除一台机器 |
 | `ca` | | 机器信任的 CA 公钥（`TrustedUserCAKeys`） |
 

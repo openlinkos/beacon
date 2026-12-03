@@ -3432,6 +3432,12 @@ dialog.drawer[open] {
   color: inherit;
 }
 
+.tree-hint {
+  margin-inline-start: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
 .tree-count {
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;

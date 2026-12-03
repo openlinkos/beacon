@@ -76,6 +76,9 @@ function descendants(groups: MachineGroup[], id: string): Set<string> {
 
 function ConnectionPill({ m }: { m: Machine }) {
   const { t } = useI18n()
+  if (m.gateway) {
+    return <span className="pill-status neutral" title={t('Beacon reaches it through the gateway {name}', { name: m.gateway })}><Icon name="network" size="xs" />{t('via {name}', { name: m.gateway })}</span>
+  }
   if (!m.connector) return <span className="pill-status neutral"><Icon name="radio" size="xs" />{t('Direct')}</span>
   return m.connected
     ? <span className="pill-status success"><Icon name="check-circle" size="xs" />{t('Connected')}</span>
@@ -150,7 +153,7 @@ export function MachinesPage({ selected }: { selected?: string }) {
       key: 'labels', header: t('Labels'), phone: false, value: m => Object.keys(m.labels).join(' '),
       render: m => <span className="tag-list">{Object.entries(m.labels).map(([k, v]) => <Tag key={k} name={k} value={v} />)}</span>,
     },
-    { key: 'connection', header: t('Connection'), width: '130px', value: m => (m.connector ? (m.connected ? 'connected' : 'disconnected') : 'direct'), render: m => <ConnectionPill m={m} /> },
+    { key: 'connection', header: t('Connection'), width: '130px', value: m => (m.connector ? (m.connected ? 'connected' : 'disconnected') : m.gateway ? 'via ' + m.gateway : 'direct'), render: m => <ConnectionPill m={m} /> },
     {
       key: 'last', header: t('Last session'), width: '150px', phone: false,
       value: m => m.last_session?.started ?? '',
@@ -312,11 +315,11 @@ export function MachinesPage({ selected }: { selected?: string }) {
         </div>
       </div>
       {selected && list.data && (
-        <MachineDrawer key={selected} name={selected} groups={allGroups} paths={paths}
+        <MachineDrawer key={selected} name={selected} groups={allGroups} paths={paths} machines={machines}
           onClose={() => navigate(href('/machines') + location.search)}
           onChanged={async () => { await list.reload() }} />
       )}
-      {adding && <AddMachine groups={allGroups} onClose={() => setAdding(false)} onAdded={async name => { await list.reload(); navigate(href('/machines/' + enc(name))) }} />}
+      {adding && <AddMachine groups={allGroups} machines={machines} onClose={() => setAdding(false)} onAdded={async name => { await list.reload(); navigate(href('/machines/' + enc(name))) }} />}
       {groupForm && (
         <GroupForm group={groupForm === 'new' ? undefined : groupForm} parent={groupForm === 'new' && current ? current.id : undefined} groups={allGroups}
           onClose={() => setGroupForm(null)}
@@ -377,8 +380,8 @@ function GroupForm({ group, parent, groups, onClose, onSaved }: {
   )
 }
 
-type History = { version: number; revisions: { version: number; time: string; actor: string; via: string; action: string; restored_version?: number; metadata: { user: string; critical: boolean; note: string; accounts?: MachineAccount[]; labels?: Record<string, string>; groups?: string[] } }[] }
-type Check = { status: string; route: string; checked_at: string }
+type History = { version: number; revisions: { version: number; time: string; actor: string; via: string; action: string; restored_version?: number; metadata: { user: string; critical: boolean; note: string; accounts?: MachineAccount[]; labels?: Record<string, string>; groups?: string[]; gateway?: string } }[] }
+type Check = { status: string; route: string; gateway?: string; checked_at: string }
 
 // What each outcome of Check SSH (POST /machines/{name}/check) means, and what to look at.
 const checkWords: Record<string, string> = {
@@ -386,6 +389,10 @@ const checkWords: Record<string, string> = {
   connector_disconnected: msg('The connector is offline. Check that its SSH process is running on the machine.'),
   connector_busy: msg('The connector is still handling an earlier check. Try again shortly.'),
   connector_forward_failed: msg('The connector did not open the configured route to the machine\'s SSH service. Check that sshd is listening on the forwarded port.'),
+  gateway_unreachable: msg('Beacon could not connect to the machine\'s gateway. Check the gateway\'s address, firewall and SSH service, or its connector.'),
+  gateway_host_key_mismatch: msg('The gateway presented a different host key. Verify its fingerprint on the gateway before changing its pin.'),
+  gateway_refused: msg('The gateway did not accept Beacon\'s certificate. Check the gateway\'s default account and that its sshd trusts Beacon\'s certificate authority.'),
+  gateway_forward_failed: msg('The gateway could not reach the machine\'s address. Check that its sshd lets its default account forward TCP (AllowTcpForwarding, PermitOpen) and that the address is right in the gateway\'s network.'),
   unreachable: msg('Beacon could not connect to the registered address. Check the machine\'s address, firewall and SSH service.'),
   host_key_unavailable: msg('Beacon has no usable pinned host key. Check the machine\'s registration and host key setup.'),
   host_key_mismatch: msg('The machine presented a different host key. Verify its fingerprint on the machine before changing the pin.'),
@@ -419,10 +426,11 @@ function Section({ title, actions, children }: { title: string; actions?: ReactN
   )
 }
 
-function MachineDrawer({ name, groups, paths, onClose, onChanged }: {
+function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
   name: string
   groups: MachineGroup[]
   paths: Map<string, string>
+  machines: Machine[]
   onClose: () => void
   onChanged: () => void | Promise<void>
 }) {
@@ -458,9 +466,12 @@ function MachineDrawer({ name, groups, paths, onClose, onChanged }: {
     }
   }
   function remove() {
+    const through = detail.data?.machine.gateway_for ?? []
     confirm({
       title: t('Remove the machine {name}?', { name }),
-      consequence: t('Beacon forgets it and closes what is open on it; its sessions stay on record. Remove Beacon\'s certificate authority from the machine as well, so that nobody can add it again and reach it.'),
+      consequence: through.length
+        ? t('Other machines go through it as their gateway ({names}): give them another gateway, or none, before removing it.', { names: through.join(t(', ')) })
+        : t('Beacon forgets it and closes what is open on it; its sessions stay on record. Remove Beacon\'s certificate authority from the machine as well, so that nobody can add it again and reach it.'),
       confirmLabel: t('Remove machine'),
       run: async () => {
         await api.del('/machines/' + enc(name))
@@ -494,6 +505,14 @@ function MachineDrawer({ name, groups, paths, onClose, onChanged }: {
           <dl className="facts">
             <div><dt>{t('Address')}</dt><dd className="fact-mono">{m.connector ? t('Behind NAT') : m.address}</dd></div>
             <div><dt>{t('Connection')}</dt><dd><ConnectionPill m={m} /></dd></div>
+            {m.gateway && (
+              <div><dt>{t('Gateway')}</dt><dd><a href={href('/machines/' + enc(m.gateway)) + location.search}>{m.gateway}</a> <small className="muted-text">{t('reaches {address} in its network', { address: m.address })}</small></dd></div>
+            )}
+            {!!m.gateway_for?.length && (
+              <div className="fact-wide"><dt>{t('Gateway for')}</dt><dd className="tag-list">
+                {m.gateway_for.map(x => <a key={x} href={href('/machines/' + enc(x)) + location.search}>{x}</a>)}
+              </dd></div>
+            )}
             <div><dt>{t('Operating system')}</dt><dd>{m.platform === 'linux' ? 'Linux' : t('Other')}</dd></div>
             <div><dt>{t('Core')}</dt><dd>{m.critical ? t('Yes: reached only by rules that name it') : t('No')}</dd></div>
             <div className="fact-wide"><dt>{t('Host key')}</dt><dd className="fact-mono">{m.host_key_fingerprint || t('Learned when it first connects')}</dd></div>
@@ -565,7 +584,7 @@ function MachineDrawer({ name, groups, paths, onClose, onChanged }: {
                 {history.data.revisions.map(r => (
                   <li key={r.version}>
                     <strong>v{r.version}</strong> <span className="muted-text">{format.dateTime(r.time)} · {r.actor || '–'} · {r.action}</span>
-                    <div className="muted-text">{(r.metadata.accounts?.map(a => a.name) ?? [r.metadata.user]).join(', ')}{r.metadata.critical ? ' · ' + t('Core') : ''}{r.metadata.note ? ' · ' + r.metadata.note : ''}</div>
+                    <div className="muted-text">{(r.metadata.accounts?.map(a => a.name) ?? [r.metadata.user]).join(', ')}{r.metadata.critical ? ' · ' + t('Core') : ''}{r.metadata.gateway ? ' · ' + t('via {name}', { name: r.metadata.gateway }) : ''}{r.metadata.note ? ' · ' + r.metadata.note : ''}</div>
                     {writer && r.version !== history.data!.version && <button type="button" className="button btn-sm" onClick={() => void restore(r.version)}>{t('Restore')}</button>}
                   </li>
                 ))}
@@ -575,7 +594,7 @@ function MachineDrawer({ name, groups, paths, onClose, onChanged }: {
         </>
       )}
       {settingUp && m && <SetupMachine name={m.name} onClose={() => setSettingUp(false)} />}
-      {editing && m && <EditMachine machine={m} groups={groups} onClose={() => setEditing(false)} onSaved={async () => { setEditing(false); await Promise.all([detail.reload(), onChanged()]) }} />}
+      {editing && m && <EditMachine machine={m} groups={groups} machines={machines} onClose={() => setEditing(false)} onSaved={async () => { setEditing(false); await Promise.all([detail.reload(), onChanged()]) }} />}
       {confirmDialog}
     </Drawer>
   )
@@ -659,9 +678,30 @@ function problemText(t: (s: string, v?: Record<string, string | number>) => stri
   return errorText(err)
 }
 
-function EditMachine({ machine, groups, onClose, onSaved }: { machine: Machine; groups: MachineGroup[]; onClose: () => void; onSaved: () => void | Promise<void> }) {
+// GatewaySelect picks the machine Beacon reaches another through, as ssh -J does: none, or a machine
+// Beacon reaches at its address or through its own connector (behind no gateway itself: one hop).
+function GatewaySelect({ id, machines, self, value, disabled, onChange }: {
+  id: string
+  machines: Machine[]
+  self?: string
+  value: string
+  disabled?: boolean
+  onChange: (v: string) => void
+}) {
+  const { t } = useI18n()
+  const candidates = machines.filter(m => !m.gateway && m.name !== self)
+  return (
+    <select id={id} value={value} disabled={disabled} onChange={e => onChange(e.target.value)}>
+      <option value="">{t('None: Beacon connects to it itself')}</option>
+      {candidates.map(m => <option key={m.name} value={m.name}>{m.connector ? t('{name} (behind NAT)', { name: m.name }) : m.name + ' · ' + m.address}</option>)}
+    </select>
+  )
+}
+
+function EditMachine({ machine, groups, machines, onClose, onSaved }: { machine: Machine; groups: MachineGroup[]; machines: Machine[]; onClose: () => void; onSaved: () => void | Promise<void> }) {
   const { t } = useI18n()
   const me = useMe()
+  const [gateway, setGateway] = useState(machine.gateway ?? '')
   const [note, setNote] = useState(machine.note ?? '')
   const [critical, setCritical] = useState(!!machine.critical)
   const [platform, setPlatform] = useState(machine.platform)
@@ -680,6 +720,7 @@ function EditMachine({ machine, groups, onClose, onSaved }: { machine: Machine; 
       if_version: machine.metadata_version,
     }
     if (critical !== !!machine.critical) body.critical = critical
+    if (gateway !== (machine.gateway ?? '')) body.gateway = gateway
     const named = accounts.filter(a => a.name)
     if (JSON.stringify(named) !== JSON.stringify(machine.accounts)) body.accounts = named
     try {
@@ -700,6 +741,14 @@ function EditMachine({ machine, groups, onClose, onSaved }: { machine: Machine; 
       </>}>
       <form id="edit-machine" className="ws-form" onSubmit={save}>
         <Field label={t('Note')} htmlFor="em-note"><input id="em-note" value={note} onChange={e => setNote(e.target.value)} /></Field>
+        {!machine.connector && (
+          <Field label={t('Gateway')} htmlFor="em-gateway"
+            help={machine.gateway_for?.length
+              ? t('Other machines go through this one, so it goes through no gateway itself.')
+              : t('The machine Beacon reaches it through, at {address} in the gateway\'s network. Changing it changes the machine\'s route: what is open on the old route closes.', { address: machine.address })}>
+            <GatewaySelect id="em-gateway" machines={machines} self={machine.name} value={gateway} disabled={!!machine.gateway_for?.length} onChange={setGateway} />
+          </Field>
+        )}
         <Field label={t('Accounts')} help={t('The first is the default. Changing accounts takes a person; the machine must trust Beacon for each (see what the machine needs).')}>
           <AccountsEditor accounts={accounts} onChange={setAccounts} />
         </Field>
@@ -720,12 +769,13 @@ function EditMachine({ machine, groups, onClose, onSaved }: { machine: Machine; 
   )
 }
 
-function AddMachine({ groups, onClose, onAdded }: { groups: MachineGroup[]; onClose: () => void; onAdded: (name: string) => void | Promise<void> }) {
+function AddMachine({ groups, machines, onClose, onAdded }: { groups: MachineGroup[]; machines: Machine[]; onClose: () => void; onAdded: (name: string) => void | Promise<void> }) {
   const { t } = useI18n()
   const me = useMe()
   const [name, setName] = useState('')
   const [nat, setNat] = useState(false)
   const [address, setAddress] = useState('')
+  const [gateway, setGateway] = useState('')
   const [connectorKey, setConnectorKey] = useState('')
   const [accounts, setAccounts] = useState<MachineAccount[]>([{ name: 'beacon' }])
   const [labels, setLabels] = useState<[string, string][]>([])
@@ -743,7 +793,7 @@ function AddMachine({ groups, onClose, onAdded }: { groups: MachineGroup[]; onCl
     try {
       const named = accounts.filter(a => a.name)
       const added = await api.post<{ machine: Machine; setup?: string; connector?: { script: string } }>('/machines', {
-        name: name.trim(), address: nat ? 'connector' : address.trim(), user: named[0]?.name, accounts: named, platform,
+        name: name.trim(), address: nat ? 'connector' : address.trim(), gateway: !nat && gateway ? gateway : undefined, user: named[0]?.name, accounts: named, platform,
         labels: Object.fromEntries(labels.filter(([k]) => k)), groups: picked, critical, note, connector_key: nat ? connectorKey.trim() : undefined,
       })
       toast(t('Machine {name} added', { name: added.machine.name }))
@@ -784,9 +834,16 @@ function AddMachine({ groups, onClose, onAdded }: { groups: MachineGroup[]; onCl
           ? <Field label={t('Key it connects out with')} htmlFor="am-key" help={t('The content of /etc/ssh/beacon_connect_key.pub on the machine; it can be set later.')}>
             <textarea id="am-key" className="mono-textarea" rows={2} value={connectorKey} onChange={e => setConnectorKey(e.target.value)} />
           </Field>
-          : <Field label={t('Address')} htmlFor="am-address" help={t('host or host:port; port 22 by default. Beacon connects once to pin its host key.')}>
-            <input id="am-address" value={address} spellCheck={false} placeholder="edge-1.example.com" onChange={e => setAddress(e.target.value)} />
-          </Field>}
+          : <>
+            <Field label={t('Gateway')} htmlFor="am-gateway" help={t('For a machine in a network Beacon cannot reach: another machine there that Beacon reaches relays SSH to it, as ssh -J does. Its sshd must let its default account forward TCP.')}>
+              <GatewaySelect id="am-gateway" machines={machines} value={gateway} onChange={setGateway} />
+            </Field>
+            <Field label={t('Address')} htmlFor="am-address" help={gateway
+              ? t('Its address in the gateway\'s network: host or host:port, port 22 by default. Beacon connects through the gateway once to pin its host key.')
+              : t('host or host:port; port 22 by default. Beacon connects once to pin its host key.')}>
+              <input id="am-address" value={address} spellCheck={false} placeholder={gateway ? '10.0.0.12' : 'edge-1.example.com'} onChange={e => setAddress(e.target.value)} />
+            </Field>
+          </>}
         <Field label={t('Accounts')} help={t('The first is the default. An account other than beacon takes a person.')}><AccountsEditor accounts={accounts} onChange={setAccounts} /></Field>
         <Field label={t('Machine groups')}><GroupPicker groups={groups} value={picked} onChange={setPicked} /></Field>
         <Field label={t('Labels')}><LabelsEditor labels={labels} onChange={setLabels} /></Field>
