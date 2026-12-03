@@ -699,6 +699,9 @@ func TestExecRecorded(t *testing.T) {
 			t.Fatalf("the recording lacks %s:\n%s", want, cast)
 		}
 	}
+	// the command record and the request's audit entry are written as the session finishes, after it ends
+	waitFor(t, func() bool { c, _, _ := e.st.CommandRecords(store.RecordFilter{Limit: 10}); return len(c) == 1 })
+	waitFor(t, func() bool { return len(e.kubeEntries(t, store.KubeRequestAction)) == 1 && len(e.kubeEntries(t, sshgate.KindKubeExec)) == 1 })
 	cmds, _, err := e.st.CommandRecords(store.RecordFilter{Limit: 10})
 	if err != nil || len(cmds) != 1 || cmds[0].Kind != sshgate.KindKubeExec || cmds[0].Machine != "cluster:prod" || cmds[0].Command != "sh -c 'cat -'" {
 		t.Fatalf("command records: %+v %v", cmds, err)
@@ -814,6 +817,7 @@ func TestSessionVisibility(t *testing.T) {
 	if _, _, err := c.read(); err != nil {
 		t.Fatal(err)
 	}
+	waitFor(t, func() bool { return len(e.st.Sessions(10, nil)) == 1 })
 	live := e.st.Sessions(10, nil)
 	oscar, _ := e.st.AccountPrincipal("oscar")
 	if e.st.SessionAccess(oscar).Visible(live[0]) {
@@ -831,6 +835,14 @@ func TestSessionVisibility(t *testing.T) {
 	if got, _, _ := e.g.CommandRecords(oscar, store.RecordFilter{Limit: 10}); got == nil {
 		t.Fatal("no list")
 	}
+	// end the exec, so that its recording is sealed before the test's directories go
+	c.send(t, chanClose, string([]byte{chanStdin}))
+	for {
+		if ch, _, err := c.read(); err != nil || ch == chanError {
+			break
+		}
+	}
+	waitFor(t, func() bool { r, _ := e.st.Session(live[0].ID); return !r.Ended.IsZero() })
 }
 
 // TestKubeconfig: an agent's kubeconfig points at Beacon with a placeholder for its token; a person's
