@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-2fc69ea0
+sourceHash: sha256-665c5737
 ---
 
 # 与同类产品对比
@@ -20,7 +20,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 49 | 10 | 8 | 1 |
-| JumpServer | 37 | 6 | 8 | 5 |
+| JumpServer | 38 | 5 | 8 | 5 |
 | Vaultwarden 和 Bitwarden | 31 | 10 | 12 | 1 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH 以外的所有协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
@@ -185,7 +185,7 @@ Beacon 的跳板机只做 SSH。它用五分钟有效的证书连机器，所以
 | 多标签，旁边是机器树 | 是 | [页面](../guide/console.md#the-pages) |
 | 文件管理：上传、下载、重命名、删除、新建文件夹 | 是 | 基于 SFTP，每个操作都是一条文件传输记录（[页面](../guide/console.md#the-pages)） |
 | 字号和终端主题 | 是 | 字号、字体（控制台的等宽字体或另外七种，需已安装）和六种主题（跟随控制台、深色、浅色、Solarized 深色和浅色、高对比度），保存在个人账号里，每个标签页和浏览器都一样（[各个页面](../guide/console.md#the-pages)） |
-| 共享在线会话，让别人也能输入 | 部分 | 别人可以实时查看，不能输入（[会话、命令和传输](../guide/machines.md#sessions)） |
+| 共享在线会话，让别人也能输入 | 是 | 共享给某个人，或做成任何已登录用户都能用的链接，用于观看或观看并输入，最长 24 小时；加入的人能看到还有谁在会话里，会话自己的使用者可以移除他们或结束共享。共享永远不会给任何人超出其自身权限的访问，录像会写明每段输入是谁打的（[会话、命令和传输](../guide/machines.md#sessions)） |
 | 同时向多个会话输入 | 是 | **在所有标签页输入**，上方有横幅；每个会话各自检查、各自记录（[页面](../guide/console.md#the-pages)） |
 | 分屏 | 是 | **并排**：同时显示两个会话（[页面](../guide/console.md#the-pages)） |
 | 水印 | 是 | 人名、时间和会话；默认在核心机器上，`ssh.watermark`（[SSH 通道](../reference/config.md#the-ssh-channel)） |
@@ -370,7 +370,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 
 **跳板机，对比 JumpServer：**
 
-- 部分：跳板机连不到的网络里的机器（每台一个连接器）；在机器上创建账号（由人执行命令）；用自己的 SSH 客户端（只能用登记过的密钥）；共享在线会话（只能看）；命令记录（退出码要 bash 4.4，程序里输入的行只在录像里）；数据库（端口转发，不记录语句）。
+- 部分：跳板机连不到的网络里的机器（每台一个连接器）；在机器上创建账号（由人执行命令）；用自己的 SSH 客户端（只能用登记过的密钥）；命令记录（退出码要 bash 4.4，程序里输入的行只在录像里）；数据库（端口转发，不记录语句）。
 - 否：组织；账号模板；连接时指定账号；Ansible playbook；短信、RADIUS 和通行密钥；Kubernetes；Telnet；Web 应用。
 
 **密码库，对比 Vaultwarden 和 Bitwarden：**
@@ -387,7 +387,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | 监控项及其判定 | `internal/monitor`、`internal/monitors`、`internal/probe` | `TestQuorumOfLocations`、`TestDownAfterRetriesUpOnFirstSuccess`、`TestUpsideDownPauseMaintenance`、`TestClearStats` |
 | 通知渠道 | `internal/channels` | `TestChannelsDeliverAndRetry`、`TestTemplatesUsedForFiringAndRecovery` |
 | 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges`、`TestStatusPageLook`、`TestBadgeLooks` |
-| 跳板机 | `internal/sshgate`、`internal/store`（访问规则、命令规则和定时作业） | `TestAccessRules`、`TestAccessRuleConditions`、`TestRuleConditionsOnTheChannel`、`TestCommandRules`、`TestTerminateAndWatch`、`TestLockSession`、`TestTerminalClipboardAndWatermark`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines` |
+| 跳板机 | `internal/sshgate`、`internal/store`（访问规则、命令规则和定时作业） | `TestAccessRules`、`TestAccessRuleConditions`、`TestRuleConditionsOnTheChannel`、`TestCommandRules`、`TestTerminateAndWatch`、`TestLockSession`、`TestShareSession`、`TestTerminalClipboardAndWatermark`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines` |
 | 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestReports` |
 | 时间线 | `internal/bridge` | `TestTimeline` |
 | 控制台 | `frontend/src/areas`：monitoring、access、vault 和 platform | 自身没有单元测试；`internal/web` 测试提供它的部分 |

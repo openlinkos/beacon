@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-06a898da
+sourceHash: sha256-78c150f7
 ---
 
 # 运维控制台
@@ -78,11 +78,11 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 | `/workspace/locations`、`/workspace/locations/{id}` | 检测点，带区域、网络和各自现在有多少监控项失败；可以添加、修改和删除，并签发它的检测点令牌 |
 | `/workspace/notifications`、`/workspace/notifications/{id}` | 通知渠道，各带服务商的设置和**发送测试** |
 | `/workspace/machines`、`/workspace/machines/{name}` | 按分组树排列的机器，带标签、账号、连接状态和最近会话；机器的抽屉里有谁能访问它、**检测 SSH**、**打开终端**、给你自己的 `ssh` 用的配置、机器需要的设置和设置历史（[机器和访问](machines.md)）。星标标出你收藏的机器，**收藏**把它们放在这棵树和终端的树的最前面（`PUT /api/v1/machines/{name}/favourite`） |
-| `/workspace/terminal` | 网页终端：左边是你能访问的机器树，每个会话一个标签，可选登录账号，还有基于 SFTP 的文件管理（`?machine=` 直接打开某台机器）。**并排**同时显示两个标签页；**在所有标签页输入**把你输入的内容发到每个打开的会话，上方有横幅提示，每个会话各自检查、各自记录；复制和粘贴遵循访问规则的 `copy` 和 `paste`；核心机器的终端上淡淡地铺着带你名字、时间和会话的水印（`ssh.watermark`）。**终端外观**（滑块图标）选择字号、字体（控制台的等宽字体、JetBrains Mono、Fira Code、Source Code Pro、Cascadia Mono、Menlo、Consolas 或 DejaVu Sans Mono，需已安装）和主题（跟随控制台的浅色或深色，或深色、浅色、Solarized 深色、Solarized 浅色、高对比度）：每个标签页立即生效，并保存在你的账号里，在你登录的每个浏览器上都一样（`PUT /api/v1/me/preferences`）。会话被人锁定的标签页会显示是谁，直到解锁 |
+| `/workspace/terminal` | 网页终端：左边是你能访问的机器树，每个会话一个标签，可选登录账号，还有基于 SFTP 的文件管理（`?machine=` 直接打开某台机器）。**并排**同时显示两个标签页；**在所有标签页输入**把你输入的内容发到每个打开的会话，上方有横幅提示，每个会话各自检查、各自记录；复制和粘贴遵循访问规则的 `copy` 和 `paste`；核心机器的终端上淡淡地铺着带你名字、时间和会话的水印（`ssh.watermark`）。**终端外观**（滑块图标）选择字号、字体（控制台的等宽字体、JetBrains Mono、Fira Code、Source Code Pro、Cascadia Mono、Menlo、Consolas 或 DejaVu Sans Mono，需已安装）和主题（跟随控制台的浅色或深色，或深色、浅色、Solarized 深色、Solarized 浅色、高对比度）：每个标签页立即生效，并保存在你的账号里，在你登录的每个浏览器上都一样（`PUT /api/v1/me/preferences`）。会话被人锁定的标签页会显示是谁，直到解锁。**共享**把标签页的会话共享给某个人或做成链接，用于观看或观看并输入，旁边的按钮列出谁加入了，可以移除对方或结束共享（[会话、命令和传输](machines.md#sessions)） |
 | `/workspace/jobs`、`/workspace/jobs/{id}` | 在多台机器上同时执行的命令，以及每台机器的输出和退出码；或者发送到多台机器同一路径的文件（[向多台机器发送文件](machines.md#send-a-file)） |
 | `/workspace/job-schedules` | 定时作业：每隔若干分钟或按 cron 在机器上运行的命令，每次运行都是一个作业，附最近的运行（[定时作业](machines.md#scheduled-jobs)） |
 | `/workspace/access-rules`、`/workspace/command-rules` | 谁能以哪个账号、为做什么访问哪些机器；哪些命令会被拦截或标记 |
-| `/workspace/sessions`、`/workspace/sessions/{id}`、`/workspace/sessions/{id}/live` | 成员和 Agent 的 SSH 会话：在线的可以实时查看、锁定或强制断开，结束的可以回放，带命令和文件传输（[见下](#the-sessions-page-and-its-replay)）；**导出 CSV** |
+| `/workspace/sessions`、`/workspace/sessions/{id}`、`/workspace/sessions/{id}/live`、`/workspace/sessions/{id}/join/{share}` | 成员和 Agent 的 SSH 会话：在线的可以实时查看、锁定、共享或强制断开，结束的可以回放，带命令和文件传输（[见下](#the-sessions-page-and-its-replay)）；上方是**共享给我的**，还有加入后的共享会话；**导出 CSV** |
 | `/workspace/commands`、`/workspace/file-transfers` | 经 Beacon 执行的每条命令，以及谁、在哪台机器、退出码；每次上传和下载的文件；**导出 CSV** |
 | `/workspace/vault`、`/workspace/vault/items/{id}` | 密码库条目：筛选、可快速复制的列表和打开的条目（[密码库](vault.md#in-the-console)）；`/workspace/vault/collections`、`/sends`、`/emergency-access`、`/tools/generator`、`/tools/import`、`/tools/export` 和 `/reports` 是它的其他页面 |
 | `/workspace/people`、`/workspace/people/{username}` | 成员，以及待使用的邀请和重设密码链接；成员的抽屉里有角色、两步验证、登录会话、Agent 和重设链接（[邀请你的团队](people.md)）。旧的 `/workspace/members` 地址会转到这里 |
@@ -215,10 +215,13 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 - 机器和账号、操作者、会话类型及其命令；
 - **开始**、**结束**、**退出码**、**经由**（ssh、MCP 还是 API）和**输入 / 输出字节**；会话被终止时，谁终止的、为什么；由作业执行时，它的**作业**；
 - 它的 asciicast v3 录像的回放（[asciinema-player](https://github.com/asciinema/asciinema-player)），以及下载文件的**录像**。录像可以包含输入、输出、窗口尺寸变化、shell 命令标记和退出状态；
-- **命令**：每条命令及其退出状态。点一条命令即从那里开始回放；
+- **命令**：每条命令及其退出状态；由通过共享加入的人输入的命令，还带着输入者的名字。点一条命令即从那里开始回放；
+- **通过共享加入**：谁加入过这个会话，各自带**观看**或**观看并输入**；
 - 不带终端执行的命令有**输出**，传过文件的会话有**文件传输**。
 
 进行中的会话有**实时观看**；有 `machines:write` 的人还有**结束会话**，需要填写原因。带终端的进行中会话还有**锁定**（先确认，原因选填），锁定后有**解锁**：会话的那一行、会话页和实时观看页都会显示是谁锁定的，它的使用者的终端也会显示（[会话、命令和传输](machines.md#sessions)）。所有者的 **…** 菜单里有**创建分享链接**和**撤销所有分享链接**（[签名链接](#signed-links)）。
+
+带终端的进行中会话可以共享，让别人从控制台加入：会话自己的使用者在终端工具栏点**共享**，有 `machines:write` 的人在它的实时观看页点。会话页的签名链接与此不同：它把会话页和回放给没有账号的人看。**会话**页列表上方的**共享给我的**列出共享给你的进行中会话，每个都有**加入**。加入后的会话从终端的当前画面开始显示，还显示谁也在会话里，以及你能不能输入。共享允许输入、但你自己的访问规则不给你这台机器的 shell 时，你只能观看，页面会说明原因（[会话、命令和传输](machines.md#sessions)）。
 
 SFTP 和端口转发保留连接信息而不是录像，页面会这样说明。未提供可用命令集成的 shell 可能有回放，但不列出命令。
 
