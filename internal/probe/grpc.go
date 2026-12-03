@@ -138,7 +138,7 @@ func (p *Prober) grpc(ctx context.Context, m GRPCModule, target string) Result {
 		protocols.SetUnencryptedHTTP2(true)
 	}
 	defer tr.CloseIdleConnections()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, scheme+"://"+net.JoinHostPort(host, port)+grpcHealthPath, //nolint:gosec // G704: requesting the configured target is what a probe is for
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, scheme+"://"+net.JoinHostPort(host, port)+grpcHealthPath,
 		io.NopCloser(bytes.NewReader(grpcFrame(grpcHealthRequest(m.Service))))) // of no stated length, as gRPC clients send it
 	if err != nil {
 		return fail(ReasonConfig, err)
@@ -154,7 +154,7 @@ func (p *Prober) grpc(ctx context.Context, m GRPCModule, target string) Result {
 	if dl, ok := ctx.Deadline(); ok {
 		req.Header.Set("Grpc-Timeout", strconv.FormatInt(max(time.Until(dl).Milliseconds(), 1), 10)+"m")
 	}
-	resp, err := (&http.Client{Transport: tr}).Do(req) //nolint:gosec // G704: requesting the configured target is what a probe is for
+	resp, err := (&http.Client{Transport: tr}).Do(req)
 	if err != nil {
 		return fail(grpcFailure(ctx, err), err)
 	}

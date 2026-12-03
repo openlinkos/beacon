@@ -84,7 +84,7 @@ func (p *Prober) http(ctx context.Context, m HTTPModule, target, challenge strin
 		req.Header.Set("Authorization", auth)
 		kept = k
 	}
-	resp, err := client.Do(req) //nolint:gosec,bodyclose // G704: requesting the configured target is what a probe is for; drain closes the body
+	resp, err := client.Do(req) //nolint:bodyclose // drain closes the body
 	if err == nil && kept && resp.StatusCode == http.StatusUnauthorized {
 		// The target no longer takes the token kept from before (revoked, or the server restarted): a new
 		// one, and the request once more.
@@ -100,7 +100,7 @@ func (p *Prober) http(ctx context.Context, m HTTPModule, target, challenge strin
 			}
 		}
 		again.Header.Set("Authorization", auth)
-		resp, err = client.Do(again) //nolint:gosec,bodyclose // G704: as above; drain closes the body
+		resp, err = client.Do(again) //nolint:bodyclose // drain closes the body
 	}
 	if err != nil {
 		return noAnswer(classify(ctx, err), err)
@@ -223,7 +223,7 @@ func (p *Prober) registry(ctx context.Context, m RegistryModule, target string) 
 	if err != nil {
 		return fail(ReasonConfig, err)
 	}
-	resp, err := c.Do(req) //nolint:gosec,bodyclose // G704: requesting the configured target is what a probe is for; drain closes the body
+	resp, err := c.Do(req) //nolint:bodyclose // drain closes the body
 	if err != nil {
 		return fail(classify(ctx, err), err)
 	}
@@ -264,7 +264,7 @@ func (p *Prober) registry(ctx context.Context, m RegistryModule, target string) 
 	if auth != "" {
 		req.Header.Set("Authorization", auth)
 	}
-	resp, err = c.Do(req) //nolint:gosec,bodyclose // G704: requesting the configured target is what a probe is for; drain closes the body
+	resp, err = c.Do(req) //nolint:bodyclose // drain closes the body
 	if err != nil {
 		return fail(classify(ctx, err), err)
 	}
@@ -348,7 +348,7 @@ func (p *Prober) git(ctx context.Context, m GitModule, target string) Result {
 	if m.Username != "" {
 		req.SetBasicAuth(m.Username, password)
 	}
-	resp, err := p.client(m.IPConfig, true).Do(req) //nolint:gosec,bodyclose // G704: requesting the configured target is what a probe is for; drain closes the body
+	resp, err := p.client(m.IPConfig, true).Do(req) //nolint:bodyclose // drain closes the body
 	if err != nil {
 		return fail(classify(ctx, err), err)
 	}
@@ -378,7 +378,7 @@ func (p *Prober) rdap(ctx context.Context, m RDAPModule, domain string) Result {
 	if err != nil {
 		return fail(ReasonConfig, err)
 	}
-	resp, err := p.client(m.IPConfig, true).Do(req) //nolint:gosec,bodyclose // G704: requesting the configured target is what a probe is for; drain closes the body
+	resp, err := p.client(m.IPConfig, true).Do(req) //nolint:bodyclose // drain closes the body
 	if err != nil {
 		return fail(classify(ctx, err), err)
 	}
