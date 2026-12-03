@@ -36,7 +36,7 @@ If a service has one machine operators should open during an outage, set the mon
 
 | Type | Target | What passes | Its settings |
 | --- | --- | --- | --- |
-| `http` | An `http` or `https` URL | An accepted status code (`200-299` by default), and the keyword or JSON query when set | `http`: `method`, `headers`, `body`, `accepted_status` (codes and ranges such as `200-299`, `301`), `keyword` (with `keyword_absent` it must not appear, with `keyword_regex` it is a regular expression), `json_query` (`path`, `operator` `==`, `!=`, `<`, `<=`, `>`, `>=` or `contains`, `value`), `basic_auth`, `bearer_token_file`, `max_redirects` (10 by default, 0 for none), `ignore_tls`, `require_tls`, and `proxy_url`, `proxy_auth`, `tls_config` and `oauth2` ([Proxies, client certificates and OAuth 2](#http-options)) |
+| `http` | An `http` or `https` URL | An accepted status code (`200-299` by default), and the keyword or JSON query when set | `http`: `method`, `headers`, `body`, `accepted_status` (codes and ranges such as `200-299`, `301`), `keyword` (with `keyword_absent` it must not appear, with `keyword_regex` it is a regular expression), `json_query` (`path`, `operator` `==`, `!=`, `<`, `<=`, `>`, `>=` or `contains`, `value`), `basic_auth`, `bearer_token_file`, `max_redirects` (10 by default, 0 for none), `ignore_tls`, `require_tls`, and `proxy_url`, `proxy_auth`, `tls_config`, `oauth2` and `ntlm` ([Proxies, client certificates, OAuth 2 and NTLM](#http-options)) |
 | `tcp` | `host:port` | The port accepts a connection | `tcp`: `tls`, `ignore_tls`, `query_response` (lines to `send` and to `expect`, a regular expression, in turn) |
 | `ping` | A host name or address | An ICMP echo is answered | `ping`: `packets` (1 to 10) |
 | `dns` | The name to resolve | The name resolves, to one of `expected` when given | `dns`: `record_type` (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `SRV`, `PTR`, `CAA` or `SOA`; a CAA record matches `expected` as `0 issue "letsencrypt.org"`, `issue letsencrypt.org` or `letsencrypt.org`, a SOA record as its primary name server or in full), `resolver` (each probe's own by default), `expected` |
@@ -91,9 +91,9 @@ Every type shares:
 
 **Ping** needs no extra software on the probe. It uses an unprivileged ICMP socket where the system allows one (Linux within `net.ipv4.ping_group_range`, macOS, the BSDs), and a raw socket otherwise, which needs root or `CAP_NET_RAW`. Where neither opens, the check fails with the reason `config` and says why.
 
-### Proxies, client certificates and OAuth 2 {#http-options}
+### Proxies, client certificates, OAuth 2 and NTLM {#http-options}
 
-An `http` monitor can go through a proxy, present a client certificate, check the server against a CA of its own, and sign in with OAuth 2. The settings take the Prometheus Blackbox Exporter's names. In the console's form they are under **Authentication** and **Proxy**, and the CA file and server name under **HTTP request**.
+An `http` monitor can go through a proxy, present a client certificate, check the server against a CA of its own, and sign in with OAuth 2 or NTLM. The settings take the Prometheus Blackbox Exporter's names, and NTLM, which it does not have, names of its own. In the console's form they are under **Authentication** and **Proxy**, and the CA file and server name under **HTTP request**.
 
 ```json
 "http": {
@@ -109,6 +109,14 @@ An `http` monitor can go through a proxy, present a client certificate, check th
 - **`tls_config`**: `cert_file` and `key_file` are the client certificate and its key in PEM, for a server that wants mutual TLS. Give both, or one file twice. `ca_file` is the CA the server's certificate must chain to, in place of the system's. `server_name` is the name the certificate must carry, also sent in SNI, when the URL names an address or another host. A server that refuses the client certificate, or whose own does not fit, fails the check with `tls`.
 - **`oauth2`** is the client-credentials grant. The probe asks `token_url` for a token as `client_id`, with the secret in `client_secret_file`, and sends the token as the bearer token. It keeps the token until 30 seconds before it expires, or for 5 minutes when the answer does not say. The client signs in with HTTP Basic, then, if the server refuses that, with its id and secret in the request's body. Without `client_secret_file`, it sends its id alone, for a server that knows it by its certificate. `scopes` and `endpoint_params` (such as `audience`) go with the request. When the target refuses a kept token with 401, the probe gets a new one and asks once more.
 - **A token endpoint that gives no token** fails the check with `oauth2`, and the target is not asked. The probe reaches the token endpoint through the monitor's proxy, checks its certificate against its own roots and the `ca_file`, and shows it the client certificate when it asks for one.
+- **`ntlm`** signs in with NTLMv2, as Windows authentication in IIS, Exchange or SharePoint asks, in place of `basic_auth`, `bearer_token_file` and `oauth2`:
+
+  ```json
+  "http": {"ntlm": {"username": "probe", "password_file": "ntlm-password", "domain": "EXAMPLE", "workstation": "PROBE-FRA"}}
+  ```
+
+  `domain` may be left out when the username is written `EXAMPLE\probe`; `workstation`, the name the probe gives its machine, may be left out too. The probe sends NTLM's negotiation, reads the server's challenge from its 401, and answers it on the same connection, over HTTP/1.1, since NTLM signs in a connection rather than a request. The password never crosses the network. A redirect to the URL's own host signs in again; one to another host is followed without signing in there.
+- **A refused NTLM sign-in** fails the check with `auth`, and so does a server that offers no NTLM (Basic alone, or Negotiate alone for Kerberos), or that closes the connection between its challenge and the answer; the probe's log says which. NTLMv1 and Kerberos are not supported, nor is a site that requires Extended Protection (channel binding), which IIS leaves off by default.
 - **The files** are in each probe's secrets directory, by name, as for passwords. The probe reads them at each check, so a renewed certificate is used from the next check on.
 
 These settings are of the fifth probe protocol: an older probe skips the monitors that use them ([Where it is checked from](#targets)).
@@ -201,7 +209,7 @@ The rule engine keeps `ProbeLocationDown` (a probe location stops reporting) and
 
 A push or group monitor is not probed. The probes pick up a change on their next fetch, within a minute, and check each monitor at its own interval.
 
-A probe skips the monitors it cannot check, and reports nothing for them. Probes of the first probe protocol keep checking the HTTP, TCP, registry, Git and RDAP monitors they can describe, at their own interval, and skip ping, DNS, keyword and JSON queries, request bodies, authentication and TLS options. Probes of the second also check those, and skip the database, broker and mail server monitors (`postgres`, `mysql`, `mongodb`, `redis`, `mqtt` and `smtp`). Probes of the third check those too, and skip `grpc` and `docker`. Probes of the fourth check those too, and skip HTTP monitors with a proxy, a client certificate, a `ca_file` or `server_name`, or OAuth 2, the `sqlserver`, `rabbitmq`, `kafka`, `snmp`, `radius` and `game` monitors, MQTT monitors with a `topic`, and MongoDB monitors with a `username`, `command` or `json_query`. Upgrade `beacon-probe` on a location to have it check them all.
+A probe skips the monitors it cannot check, and reports nothing for them. Probes of the first probe protocol keep checking the HTTP, TCP, registry, Git and RDAP monitors they can describe, at their own interval, and skip ping, DNS, keyword and JSON queries, request bodies, authentication and TLS options. Probes of the second also check those, and skip the database, broker and mail server monitors (`postgres`, `mysql`, `mongodb`, `redis`, `mqtt` and `smtp`). Probes of the third check those too, and skip `grpc` and `docker`. Probes of the fourth check those too, and skip HTTP monitors with a proxy, a client certificate, a `ca_file` or `server_name`, OAuth 2 or NTLM, the `sqlserver`, `rabbitmq`, `kafka`, `snmp`, `radius` and `game` monitors, MQTT monitors with a `topic`, and MongoDB monitors with a `username`, `command` or `json_query`. Upgrade `beacon-probe` on a location to have it check them all.
 
 ## Add a probe location {#locations}
 
@@ -242,7 +250,7 @@ Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_
 | `protocol` | An answer of the wrong kind: not JSON, not the protocol of the database, broker, mail server, SNMP agent, RADIUS or game server, or not gRPC over HTTP/2 |
 | `banner` | A server did not say what was expected: a TCP line, an error, a refusal, or a value other than `expected` |
 | `no_reply` | No echo reply to a ping |
-| `auth`, `manifest` | The credentials were refused (a database, Redis, an MQTT broker, RabbitMQ, Kafka, a RADIUS server, a registry, a Docker socket proxy), or a registry has no such manifest |
+| `auth`, `manifest` | The credentials were refused (a database, Redis, an MQTT broker, RabbitMQ, Kafka, a RADIUS server, a registry, a Docker socket proxy, an NTLM sign-in) or a server offers no NTLM, or a registry has no such manifest |
 | `alarm` | A RabbitMQ node has a memory or disk alarm in effect, in the cluster or on the node |
 | `topic` | A Kafka topic is missing or in error, has a partition without a leader, or its leader refused the record written to it |
 | `no_such_object`, `value` | An SNMP agent has no such OID; its value did not meet the condition |
@@ -263,6 +271,8 @@ Besides the on-call people (cards, the incident chat, phone escalation), alerts 
 | --- | --- |
 | `webhook` | A URL and a signing secret: signed JSON like the [notification webhook](../integrations/notification-webhook.md)'s, at `version` 2, with `title`, `text` and the alert's `monitor`, `service` and `reason` |
 | `slack`, `discord`, `teams`, `google_chat`, `rocket_chat`, `flock`, `wecom` | The incoming webhook URL |
+| `stackfield` | The URL of a room's Chat Message webhook |
+| `bitrix24` | An inbound webhook's URL with the `im` scope, such as `https://example.bitrix24.com/rest/1/abc123/`, and the chat: `chat` and a group chat's number, such as `chat42`, or a user's number for a personal chat |
 | `mattermost` | The incoming webhook URL, and a channel and a username to post as when you want others than the webhook's (the username only when the server lets integrations override it) |
 | `zulip` | The Zulip site, a bot's email address and API key, and either a channel and a topic (each monitor's own topic when none is given) or the recipients of a direct message: users' email addresses, comma-separated |
 | `webex` | A bot's access token and the id of a space the bot is in |
@@ -270,6 +280,10 @@ Besides the on-call people (cards, the incident chat, phone escalation), alerts 
 | `kook` | A bot token and the id of a text channel the bot may post in |
 | `telegram` | A bot token and a chat id |
 | `email` | An SMTP host, port, security (`starttls`, `tls` or `none`), username, password, sender and recipients |
+| `mailgun` | An API key (or the domain's sending key), the sending domain, a sender, the recipients (comma-separated) and the region (`us` or `eu`) |
+| `sendgrid` | An API key, a verified sender, the recipients and the region (`us`, or `eu` for a subuser in the European region) |
+| `resend` | An API key, a sender on a verified domain and up to 50 recipients |
+| `brevo` | An API key, a verified sender and the recipients |
 | `serverchan` | A ServerChan Turbo SendKey (`SCT…`); ServerChan³ keys (`sctp…`) are refused |
 | `pushplus` | A PushPlus token |
 | `pushdeer` | A push key, and the server when you run your own (`https://api2.pushdeer.com` by default) |
@@ -280,11 +294,16 @@ Besides the on-call people (cards, the incident chat, phone escalation), alerts 
 | `ntfy` | A server (`https://ntfy.sh` by default), a topic, a token when needed and a priority |
 | `gotify` | A server, an application token and a priority |
 | `gorush` | A [gorush](https://github.com/appleboy/gorush) server, the device tokens (comma-separated), the platform (`ios` or `android`) and, for iOS, the app's bundle id when your server needs it |
+| `techulus_push` | An account or team API key, and a channel when you want another than the feed |
+| `apprise_api` | An [Apprise API](https://github.com/caronc/apprise-api) server, and either the key of a configuration saved there or Apprise URLs; tags to choose among the configuration's URLs, and a user and password when the server asks for them |
 | `home_assistant` | The Home Assistant server, a long-lived access token and the notify action, such as `mobile_app_my_phone` |
 | `matrix` | A homeserver, a room id and an access token |
 | `signal` | A [signal-cli-rest-api](https://github.com/bbernhard/signal-cli-rest-api) server, the number it sends from and the recipients: phone numbers or group ids, comma-separated |
 | `threema` | A Threema Gateway ID in basic mode (`*…`), its API secret and the recipient's Threema ID |
 | `line` | A LINE Messaging API channel access token and the user, group or room id to push to |
+| `onebot` | A [OneBot v11](https://github.com/botuniverse/onebot-11) server's HTTP address, its access token when it has one, and a QQ user's or group's number (`message_type` `private` or `group`) |
+| `whapi` | A [Whapi.Cloud](https://whapi.cloud) channel's API token and the recipient: a phone number without `+`, or a chat id ending in `@s.whatsapp.net` or `@g.us` |
+| `waha` | A [WAHA](https://waha.devlike.pro) server, its API key, the session (`default` by default) and a chat id, such as `15551234567@c.us`, or a group's ending in `@g.us` |
 | `pagerduty` | The integration key of an Events API v2 integration, and the region (`us` or `eu`) |
 | `opsgenie` | The key of an API integration, and the region (`us` or `eu`) |
 | `splunk_oncall` | The REST endpoint URL, with the routing key at its end |
@@ -294,7 +313,15 @@ Besides the on-call people (cards, the incident chat, phone escalation), alerts 
 | `signl4` | The team's webhook URL, with the team secret at its end |
 | `squadcast` | The webhook URL of an Incident Webhook alert source |
 | `alerta` | The API's address, such as `https://alerta.example.com/api`, an API key and the environment (`Production` by default) |
+| `keep` | Keep's API (`https://api.keephq.dev` by default, or your own Keep backend) and an API key with the `write:alert` scope |
 | `twilio` | An account SID, an auth token, the Twilio number to send from and the number to send to: a text message |
+| `sevenio` | A seven.io API key, the recipients (comma-separated) and a sender name or number when you want another than the account's |
+| `46elks` | The API username and password, a sender (a name of 3 to 11 letters and digits, or a number) and the number to send to |
+| `octopush` | The account's email address and API key, the recipients, a sender name where the operator allows one, and the type (`sms_premium` or `sms_low_cost`) |
+| `smsc` | The SMSC login and password, the recipients, a registered sender name if you want one, and the site (`https://smsc.ru` by default, or your country's, such as `https://smsc.kz`) |
+| `smseagle` | An [SMSEagle](https://www.smseagle.eu) device's address, an API access token allowed to send SMS (API v2) and the recipients |
+
+The email services send the title as the subject and the message, with its link, as plain text (Brevo also as HTML, which it requires), from the sender to every recipient. The SMS gateways send the title, the message and the link as one text message; give phone numbers in international format, such as `+15551234567`. Octopush's are sent as transactional alerts, which need no STOP mention.
 
 The incident tools keep one incident per alert: firing opens it, reminders land on it, and recovery closes it. The incident is named after the alert and its episode, `beacon-<alert>-<episode>`, so the recovery closes what the firing opened, and the alert's next episode is a new incident:
 
@@ -309,8 +336,9 @@ The incident tools keep one incident per alert: firing opens it, reminders land 
 | `signl4` | `X-S4-Status` `new` | `X-S4-Status` `resolved` | `X-S4-ExternalID` |
 | `squadcast` | `trigger` | `resolve` | `event_id` |
 | `alerta` | A new alert, with the monitor as its `resource` | Severity `normal` and status `closed` | `event` |
+| `keep` | `status` `firing` | `status` `resolved` | `fingerprint` |
 
-PagerTree, SIGNL4 and Squadcast are sent no reminders, since another create there would open a second incident. A critical alert is PagerDuty's and Alerta's `critical` and Opsgenie's and Squadcast's `P1`; a warning is `warning` and `P3`. **Send a test** opens an incident in each tool, which you close there: PagerDuty's at severity `info`, Opsgenie's and Squadcast's at `P5`, Alerta's at `informational`. In Splunk On-Call a test is an `INFO` message on the timeline, which opens nothing.
+PagerTree, SIGNL4 and Squadcast are sent no reminders, since another create there would open a second incident. A critical alert is PagerDuty's, Alerta's and Keep's `critical` and Opsgenie's and Squadcast's `P1`; a warning is `warning` and `P3`. **Send a test** opens an incident in each tool, which you close there: PagerDuty's and Keep's at severity `info`, Opsgenie's and Squadcast's at `P5`, Alerta's at `informational`. In Splunk On-Call a test is an `INFO` message on the timeline, which opens nothing.
 
 - **Secrets** (URLs with tokens in them, passwords, bot tokens) are sealed with the master key and never shown again. The console shows only which are set. A change that leaves a secret out keeps it.
 - **Which channels hear of an alert**: the monitor's `channels`. An alert of a monitor that names none, or of no monitor at all, goes to the default channels: those marked **Default: new monitors use this channel**. A new monitor gets the default channels unless it names its own. **Add it to every monitor now** adds a channel to every monitor when you save it, and **Off: send nothing** switches a channel off.
@@ -349,7 +377,7 @@ From: {locations}
 {url}
 ```
 
-Nothing else is allowed: no `range`, no other templates, and no `printf`, `call` or other functions, so a template is quick and says only what these values hold. The title is one line of at most 300 characters and makes at most 250; the body is at most 4000 characters and makes at most 4000. The body places the link itself: put `{url}` where it should go, and Beacon adds no link of its own to a plain-text message. Slack's button, Pushover's, Pushbullet's, Pushsafer's, Bark's and ntfy's links, PagerDuty's `client_url`, Grafana OnCall's `link_to_upstream_details`, and the signed webhook's JSON fields (`alert.url` and the rest), stay as they are. If a template fails when a message is sent, the channel says what it always has, and the failure is logged.
+Nothing else is allowed: no `range`, no other templates, and no `printf`, `call` or other functions, so a template is quick and says only what these values hold. The title is one line of at most 300 characters and makes at most 250; the body is at most 4000 characters and makes at most 4000. The body places the link itself: put `{url}` where it should go, and Beacon adds no link of its own to a plain-text message. Slack's button, Pushover's, Pushbullet's, Pushsafer's, Bark's, ntfy's and Techulus Push's links, PagerDuty's `client_url`, Grafana OnCall's `link_to_upstream_details`, Keep's `url`, and the signed webhook's JSON fields (`alert.url` and the rest), stay as they are. If a template fails when a message is sent, the channel says what it always has, and the failure is logged.
 
 ## Maintenance {#maintenance}
 

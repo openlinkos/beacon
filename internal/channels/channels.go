@@ -315,9 +315,64 @@ func check(typ string, settings, all map[string]string) error {
 		if !threemaIDRe.MatchString(strings.ToUpper(all["to"])) {
 			return fmt.Errorf("%w: to is a Threema ID of eight letters or digits", ErrBadInput)
 		}
+	case "mailgun", "sendgrid", "resend", "brevo":
+		// the sender may have a name, which an email field in a form would refuse
+		if _, err := mail.ParseAddress(all["from"]); err != nil {
+			return fmt.Errorf("%w: from is an email address, such as Beacon <alerts@example.com>", ErrBadInput)
+		}
+		to := list(all["to"])
+		if len(to) == 0 || len(to) > maxRecipients || slices.ContainsFunc(to, func(a string) bool { _, err := mail.ParseAddress(a); return err != nil }) {
+			return fmt.Errorf("%w: to is a list of at most %d email addresses separated by commas", ErrBadInput, maxRecipients)
+		}
+		if typ == "mailgun" && !domainRe.MatchString(all["domain"]) {
+			return fmt.Errorf("%w: domain is your Mailgun sending domain, such as mg.example.com", ErrBadInput)
+		}
+	case "sevenio", "octopush", "smsc", "smseagle":
+		to := list(all["to"])
+		if len(to) == 0 || len(to) > maxRecipients || slices.ContainsFunc(to, func(n string) bool { return !phoneRe.MatchString(n) }) {
+			return fmt.Errorf("%w: to is a list of at most %d phone numbers separated by commas, such as +15551234567", ErrBadInput, maxRecipients)
+		}
+	case "46elks":
+		if !e164Re.MatchString(all["to"]) {
+			return fmt.Errorf("%w: to is one phone number in international format, such as +46700000000", ErrBadInput)
+		}
+		if !elksSenderRe.MatchString(all["from"]) {
+			return fmt.Errorf("%w: from is a name of 3 to 11 letters and digits beginning with a letter, or a phone number such as +46700000000", ErrBadInput)
+		}
+	case "techulus_push":
+		if c := all["channel"]; c != "" && !techulusChannelRe.MatchString(c) {
+			return fmt.Errorf("%w: channel is letters, digits and hyphens", ErrBadInput)
+		}
+	case "bitrix24":
+		if !bitrixDialogRe.MatchString(all["dialog_id"]) {
+			return fmt.Errorf("%w: dialog_id is chat and a group chat's number, sg and a project's, or a user's number", ErrBadInput)
+		}
+	case "apprise_api":
+		key := strings.TrimSpace(all["config_key"])
+		if (key == "") == (strings.TrimSpace(all["urls"]) == "") {
+			return fmt.Errorf("%w: apprise_api needs a configuration key, or urls for a stateless call, not both", ErrBadInput)
+		}
+		if key != "" && !appriseKeyRe.MatchString(key) {
+			return fmt.Errorf("%w: config_key is letters, digits, hyphens and underscores", ErrBadInput)
+		}
+	case "onebot":
+		if !digitsRe.MatchString(all["target_id"]) {
+			return fmt.Errorf("%w: target_id is a QQ number or a group number", ErrBadInput)
+		}
+	case "whapi":
+		if !whapiToRe.MatchString(all["to"]) {
+			return fmt.Errorf("%w: to is a phone number without +, or a chat id ending in @s.whatsapp.net or @g.us", ErrBadInput)
+		}
+	case "waha":
+		if !wahaChatRe.MatchString(all["chat_id"]) {
+			return fmt.Errorf("%w: chat_id is a chat id such as 15551234567@c.us, or ending in @g.us, @lid or @newsletter", ErrBadInput)
+		}
 	}
 	return nil
 }
+
+// maxRecipients bounds the recipients of an email service's or an SMS gateway's channel.
+const maxRecipients = 50
 
 var (
 	// notifyServiceRe is a Home Assistant notify action, with or without its domain.
@@ -325,6 +380,21 @@ var (
 	// threemaGatewayRe is a Threema Gateway ID; threemaIDRe any Threema ID.
 	threemaGatewayRe = regexp.MustCompile(`^\*[0-9A-Z]{7}$`)
 	threemaIDRe      = regexp.MustCompile(`^[0-9A-Z*][0-9A-Z]{7}$`)
+	// domainRe is a domain name; phoneRe a phone number, with or without +; e164Re one with it.
+	domainRe = regexp.MustCompile(`^([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$`)
+	phoneRe  = regexp.MustCompile(`^\+?[0-9]{3,15}$`)
+	e164Re   = regexp.MustCompile(`^\+[0-9]{6,15}$`)
+	// elksSenderRe is a 46elks sender: a name of 3 to 11 letters and digits, or a number.
+	elksSenderRe = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9]{2,10}|\+[0-9]{6,15})$`)
+	// techulusChannelRe is a Techulus Push channel; bitrixDialogRe a Bitrix24 chat (chat…), project
+	// chat (sg…) or user.
+	techulusChannelRe = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+	bitrixDialogRe    = regexp.MustCompile(`^(chat|sg)?[0-9]{1,20}$`)
+	appriseKeyRe      = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+	digitsRe          = regexp.MustCompile(`^[0-9]{1,18}$`)
+	// whapiToRe is Whapi.Cloud's recipient, as its API describes it; wahaChatRe a WAHA chat id.
+	whapiToRe  = regexp.MustCompile(`^[0-9-]{9,31}(@[A-Za-z0-9_.]+)?$`)
+	wahaChatRe = regexp.MustCompile(`^[0-9A-Za-z._-]{1,64}@(c\.us|g\.us|lid|newsletter)$`)
 )
 
 func (s *Service) seal(id string, values map[string]string) ([]byte, []string, error) {

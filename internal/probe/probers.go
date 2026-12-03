@@ -53,7 +53,17 @@ func (p *Prober) http(ctx context.Context, m HTTPModule, target, challenge strin
 	if err != nil {
 		return fail(ReasonConfig, err)
 	}
-	client := redirecting(p.transport(m.IPConfig, p.targetTLS(m.TLSConfig, files), proxy), follow, m.MaxRedirects)
+	tr := p.transport(m.IPConfig, p.targetTLS(m.TLSConfig, files), proxy)
+	var rt http.RoundTripper = tr
+	var nt *ntlmTransport
+	if m.NTLM != nil {
+		if nt, err = p.ntlm(tr, req.URL.Host, m.NTLM); err != nil {
+			return fail(ReasonConfig, err)
+		}
+		defer tr.CloseIdleConnections() // the connection NTLM signed in is kept for this check alone
+		rt = nt
+	}
+	client := redirecting(rt, follow, m.MaxRedirects)
 	if challenge != "" {
 		req.Header.Set(exercise.ChallengeHeader, challenge)
 		req.Header.Set(exercise.SampleHeader, strconv.FormatInt(at.UnixMilli(), 10))
@@ -113,6 +123,8 @@ func (p *Prober) http(ctx context.Context, m HTTPModule, target, challenge strin
 	switch {
 	case m.ProxyURL != "" && resp.StatusCode == http.StatusProxyAuthRequired:
 		r.Reason, r.Detail = ReasonProxy, "the proxy refused the probe: "+resp.Status
+	case nt != nil && resp.StatusCode == http.StatusUnauthorized && nt.refusal != "":
+		r.Reason, r.Detail = ReasonAuth, nt.refusal
 	case m.FailIfNotSSL && resp.TLS == nil:
 		r.Reason = ReasonNotSSL
 	case len(m.ValidStatusCodes) > 0 && !slices.Contains(m.ValidStatusCodes, resp.StatusCode),

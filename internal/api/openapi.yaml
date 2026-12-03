@@ -1534,6 +1534,16 @@ components:
                 token_url: {type: string, examples: ["https://auth.example.com/oauth/token"]}
                 scopes: {type: array, items: {type: string}}
                 endpoint_params: {type: object, additionalProperties: {type: string}, description: "More parameters for the token request, such as audience; not grant_type, client_id, client_secret or scope"}
+            ntlm:
+              type: object
+              description: "NTLMv2, as Windows authentication asks for it: the probes negotiate, read the server's challenge and answer it on one connection. Not with basic_auth, bearer_token_file or oauth2. A refusal, or a server that offers no NTLM, is the reason auth"
+              additionalProperties: false
+              required: [username]
+              properties:
+                username: {type: string, description: "The user; DOMAIN\\user names the domain too when domain is left out"}
+                password_file: {type: string, description: "A file name in the probes' secrets directory"}
+                domain: {type: string, examples: [EXAMPLE]}
+                workstation: {type: string, description: "The name the probes give their machine"}
         tcp:
           type: object
           additionalProperties: false
@@ -1840,7 +1850,7 @@ components:
       properties:
         id: {type: string}
         name: {type: string}
-        type: {type: string, enum: [webhook, slack, discord, telegram, teams, google_chat, mattermost, rocket_chat, zulip, webex, flock, email, feishu, dingtalk, wecom, kook, serverchan, pushplus, pushdeer, pushover, pushbullet, pushsafer, bark, ntfy, gotify, gorush, home_assistant, matrix, signal, threema, line, pagerduty, opsgenie, splunk_oncall, grafana_oncall, goalert, pagertree, signl4, squadcast, alerta, twilio]}
+        type: {type: string, enum: [webhook, slack, discord, telegram, teams, google_chat, mattermost, rocket_chat, zulip, webex, flock, stackfield, bitrix24, email, mailgun, sendgrid, resend, brevo, feishu, dingtalk, wecom, kook, serverchan, pushplus, pushdeer, pushover, pushbullet, pushsafer, bark, ntfy, gotify, gorush, techulus_push, apprise_api, home_assistant, matrix, signal, threema, line, onebot, whapi, waha, pagerduty, opsgenie, splunk_oncall, grafana_oncall, goalert, pagertree, signl4, squadcast, alerta, keep, twilio, sevenio, "46elks", octopush, smsc, smseagle]}
         settings: {type: object, additionalProperties: {type: string}}
         secrets_set: {type: array, items: {type: string}, description: The secret fields that are set}
         default: {type: boolean}

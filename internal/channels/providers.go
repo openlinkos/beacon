@@ -11,8 +11,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"mime"
+	"mime/multipart"
 	"net/http"
 	netmail "net/mail"
 	"net/url"
@@ -104,14 +106,40 @@ var Providers = map[string][]Field{
 	"signl4":         {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
 	"squadcast":      {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
 	"alerta":         {{Name: "api_url", Required: true, Kind: "url"}, {Name: "api_key", Secret: true, Required: true}, {Name: "environment", Default: "Production"}},
+
+	"mailgun": {{Name: "api_key", Secret: true, Required: true}, {Name: "domain", Required: true}, {Name: "from", Required: true}, {Name: "to", Required: true},
+		{Name: "region", Kind: "choice", Choices: []string{"us", "eu"}, Default: "us"}},
+	"sendgrid": {{Name: "api_key", Secret: true, Required: true}, {Name: "from", Required: true}, {Name: "to", Required: true},
+		{Name: "region", Kind: "choice", Choices: []string{"us", "eu"}, Default: "us"}},
+	"resend":  {{Name: "api_key", Secret: true, Required: true}, {Name: "from", Required: true}, {Name: "to", Required: true}},
+	"brevo":   {{Name: "api_key", Secret: true, Required: true}, {Name: "from", Required: true}, {Name: "to", Required: true}},
+	"sevenio": {{Name: "api_key", Secret: true, Required: true}, {Name: "to", Required: true}, {Name: "from"}},
+	"46elks":  {{Name: "username", Required: true}, {Name: "password", Secret: true, Required: true}, {Name: "from", Required: true}, {Name: "to", Required: true}},
+	"octopush": {{Name: "api_login", Required: true, Kind: "email"}, {Name: "api_key", Secret: true, Required: true}, {Name: "to", Required: true}, {Name: "sender"},
+		{Name: "sms_type", Kind: "choice", Choices: []string{"sms_premium", "sms_low_cost"}, Default: "sms_premium"}},
+	"smsc": {{Name: "login", Required: true}, {Name: "password", Secret: true, Required: true}, {Name: "to", Required: true}, {Name: "sender"},
+		{Name: "server_url", Kind: "url", Default: "https://smsc.ru"}},
+	"smseagle":      {{Name: "server_url", Required: true, Kind: "url"}, {Name: "access_token", Secret: true, Required: true}, {Name: "to", Required: true}},
+	"techulus_push": {{Name: "api_key", Secret: true, Required: true}, {Name: "channel"}},
+	"stackfield":    {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
+	"bitrix24":      {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}, {Name: "dialog_id", Required: true}},
+	"apprise_api": {{Name: "server_url", Required: true, Kind: "url"}, {Name: "config_key", Secret: true}, {Name: "urls", Secret: true}, {Name: "tag"},
+		{Name: "username"}, {Name: "password", Secret: true}},
+	"keep": {{Name: "api_url", Kind: "url", Default: "https://api.keephq.dev"}, {Name: "api_key", Secret: true, Required: true}},
+	"onebot": {{Name: "server_url", Required: true, Kind: "url"}, {Name: "access_token", Secret: true},
+		{Name: "message_type", Kind: "choice", Choices: []string{"private", "group"}, Default: "private"}, {Name: "target_id", Required: true}},
+	"whapi": {{Name: "token", Secret: true, Required: true}, {Name: "to", Required: true}, {Name: "api_url", Kind: "url", Default: "https://gate.whapi.cloud"}},
+	"waha":  {{Name: "server_url", Required: true, Kind: "url"}, {Name: "api_key", Secret: true}, {Name: "session", Default: "default"}, {Name: "chat_id", Required: true}},
 }
 
 // Types lists the kinds of channel, in the order the console offers them: the signed webhook; chat;
-// email; the services of mainland China; push to phones and homes; other messengers; incident tools; SMS.
+// email and the email services; the services of mainland China; push to phones and homes; other
+// messengers; incident tools; SMS.
 var Types = []string{"webhook", "slack", "discord", "telegram", "teams", "google_chat", "mattermost", "rocket_chat", "zulip", "webex", "flock",
-	"email", "feishu", "dingtalk", "wecom", "kook", "serverchan", "pushplus", "pushdeer", "pushover", "pushbullet", "pushsafer", "bark", "ntfy",
-	"gotify", "gorush", "home_assistant", "matrix", "signal", "threema", "line", "pagerduty", "opsgenie", "splunk_oncall", "grafana_oncall",
-	"goalert", "pagertree", "signl4", "squadcast", "alerta", "twilio"}
+	"stackfield", "bitrix24", "email", "mailgun", "sendgrid", "resend", "brevo", "feishu", "dingtalk", "wecom", "kook", "serverchan", "pushplus",
+	"pushdeer", "pushover", "pushbullet", "pushsafer", "bark", "ntfy", "gotify", "gorush", "techulus_push", "apprise_api", "home_assistant", "matrix",
+	"signal", "threema", "line", "onebot", "whapi", "waha", "pagerduty", "opsgenie", "splunk_oncall", "grafana_oncall", "goalert", "pagertree",
+	"signl4", "squadcast", "alerta", "keep", "twilio", "sevenio", "46elks", "octopush", "smsc", "smseagle"}
 
 // apiURLs are the addresses of the services whose address is not a setting, by service (and region);
 // tests point them at a server of their own.
@@ -129,6 +157,17 @@ var apiURLs = map[string]string{
 	"kook":         "https://www.kookapp.cn",
 	"pushsafer":    "https://www.pushsafer.com",
 	"threema":      "https://msgapi.threema.ch",
+	// the third batch: email services, SMS gateways and push
+	"mailgun":       "https://api.mailgun.net",
+	"mailgun.eu":    "https://api.eu.mailgun.net",
+	"sendgrid":      "https://api.sendgrid.com",
+	"sendgrid.eu":   "https://api.eu.sendgrid.com",
+	"resend":        "https://api.resend.com",
+	"brevo":         "https://api.brevo.com",
+	"sevenio":       "https://gateway.seven.io",
+	"46elks":        "https://api.46elks.com",
+	"octopush":      "https://api.octopush.com",
+	"techulus_push": "https://push.techulus.com",
 }
 
 // regional is a service's address in the region a channel names.
@@ -491,13 +530,50 @@ func Send(ctx context.Context, typ string, settings, secrets map[string]string, 
 		return sendAlerta(ctx, all, m)
 	case "email":
 		return sendMail(ctx, all, m)
+	case "mailgun", "sendgrid", "resend", "brevo":
+		return sendEmailService(ctx, typ, all, m)
+	case "sevenio", "46elks", "octopush", "smsc", "smseagle":
+		return sendSMS(ctx, typ, all, text)
+	case "techulus_push":
+		push := map[string]any{"title": clip(m.Title, 250), "body": trunc(orTitle(m.Text, m), 4000), "timeSensitive": m.Event == "firing" || m.Event == "reminder"}
+		if m.URL != "" {
+			push["link"] = m.URL
+		}
+		if c := all["channel"]; c != "" {
+			push["channel"] = c
+		}
+		return post(ctx, "techulus_push", http.MethodPost, apiURLs["techulus_push"]+"/api/v1/notify", "application/json", asJSON(push),
+			map[string]string{"x-api-key": all["api_key"]}, jsonOK("success", true))
+	case "stackfield":
+		return post(ctx, "stackfield", http.MethodPost, all["webhook_url"], "application/json", asJSON(map[string]any{"Title": trunc(text, 4000)}), nil, nil)
+	case "bitrix24":
+		u := strings.TrimSuffix(all["webhook_url"], "/") + "/im.message.add.json"
+		return post(ctx, "bitrix24", http.MethodPost, u, "application/json",
+			asJSON(map[string]any{"DIALOG_ID": all["dialog_id"], "MESSAGE": trunc(text, 20000), "URL_PREVIEW": "N"}), nil, bitrixOK)
+	case "apprise_api":
+		return sendAppriseAPI(ctx, all, m)
+	case "keep":
+		return sendKeep(ctx, all, m)
+	case "onebot":
+		return sendOneBot(ctx, all, text)
+	case "whapi":
+		u := strings.TrimSuffix(get(all, "api_url", "https://gate.whapi.cloud"), "/") + "/messages/text"
+		return post(ctx, "whapi", http.MethodPost, u, "application/json", asJSON(map[string]any{"to": all["to"], "body": trunc(text, 4000)}),
+			map[string]string{"Authorization": "Bearer " + all["token"]}, jsonOK("sent", true))
+	case "waha":
+		var h map[string]string
+		if k := all["api_key"]; k != "" {
+			h = map[string]string{"X-Api-Key": k}
+		}
+		return post(ctx, "waha", http.MethodPost, strings.TrimSuffix(all["server_url"], "/")+"/api/sendText", "application/json",
+			asJSON(map[string]any{"session": get(all, "session", "default"), "chatId": all["chat_id"], "text": trunc(text, 4000)}), h, nil)
 	}
 	return &errSend{provider: typ, reason: "unknown channel type"}
 }
 
 // incidentKey names an alert's incident in an incident tool (PagerDuty's dedup_key, Opsgenie's alias,
 // Splunk On-Call's entity_id, Grafana OnCall's alert_uid, GoAlert's dedup, PagerTree's Id, SIGNL4's
-// X-S4-ExternalID, Squadcast's event_id, Alerta's event): the same for an episode's firing, reminders and
+// X-S4-ExternalID, Squadcast's event_id, Alerta's event, Keep's fingerprint): the same for an episode's firing, reminders and
 // recovery, so that the recovery closes what the firing opened, and new for the alert's next episode. A
 // test has its own.
 func incidentKey(m Message) string {
@@ -732,4 +808,246 @@ func sendMail(ctx context.Context, f map[string]string, m Message) error {
 		return &errSend{provider: "email", reason: "the message could not be sent"}
 	}
 	return nil
+}
+
+// sendEmailService sends the message as an email through an email service's HTTP API, in place of SMTP:
+// the title as the subject and the text, with the link, as the body, from the sender to every recipient.
+func sendEmailService(ctx context.Context, typ string, all map[string]string, m Message) error {
+	from, err := netmail.ParseAddress(all["from"])
+	if err != nil {
+		return &errSend{provider: typ, reason: "the sender is not an email address"}
+	}
+	to := emailAddresses(all["to"])
+	text := orTitle(body(m), m)
+	switch typ {
+	case "mailgun":
+		var b bytes.Buffer
+		w := multipart.NewWriter(&b)
+		_ = w.WriteField("from", addressText(from))
+		for _, a := range to {
+			_ = w.WriteField("to", addressText(a))
+		}
+		_ = w.WriteField("subject", m.Title)
+		_ = w.WriteField("text", text)
+		_ = w.Close()
+		u := regional("mailgun", get(all, "region", "us")) + "/v3/" + url.PathEscape(all["domain"]) + "/messages"
+		return post(ctx, "mailgun", http.MethodPost, u, w.FormDataContentType(), b.Bytes(), map[string]string{"Authorization": basicAuth("api", all["api_key"])}, nil)
+	case "sendgrid":
+		mail := map[string]any{"personalizations": []any{map[string]any{"to": emailObjects(to)}}, "from": emailObjects([]*netmail.Address{from})[0],
+			"subject": m.Title, "content": []any{map[string]string{"type": "text/plain", "value": text}}}
+		return post(ctx, "sendgrid", http.MethodPost, regional("sendgrid", get(all, "region", "us"))+"/v3/mail/send", "application/json", asJSON(mail),
+			map[string]string{"Authorization": "Bearer " + all["api_key"]}, nil)
+	case "resend":
+		rcpt := []string{}
+		for _, a := range to {
+			rcpt = append(rcpt, addressText(a))
+		}
+		return post(ctx, "resend", http.MethodPost, apiURLs["resend"]+"/emails", "application/json",
+			asJSON(map[string]any{"from": addressText(from), "to": rcpt, "subject": m.Title, "text": text}), map[string]string{"Authorization": "Bearer " + all["api_key"]}, nil)
+	case "brevo":
+		// Brevo wants an HTML body even beside plain text: the text, escaped, its lines kept apart
+		page := "<p>" + strings.ReplaceAll(html.EscapeString(text), "\n", "<br>\n") + "</p>"
+		mail := map[string]any{"sender": emailObjects([]*netmail.Address{from})[0], "to": emailObjects(to), "subject": m.Title, "textContent": text,
+			"htmlContent": page}
+		return post(ctx, "brevo", http.MethodPost, apiURLs["brevo"]+"/v3/smtp/email", "application/json", asJSON(mail), map[string]string{"api-key": all["api_key"]}, nil)
+	}
+	return &errSend{provider: typ, reason: "unknown channel type"}
+}
+
+// emailAddresses are a comma-separated setting's email addresses, as check accepts them.
+func emailAddresses(s string) []*netmail.Address {
+	var out []*netmail.Address
+	for _, a := range list(s) {
+		if addr, err := netmail.ParseAddress(a); err == nil {
+			out = append(out, addr)
+		}
+	}
+	return out
+}
+
+// emailObjects are addresses as JSON APIs take them: the address, and the name when there is one.
+func emailObjects(as []*netmail.Address) []map[string]string {
+	out := []map[string]string{}
+	for _, a := range as {
+		o := map[string]string{"email": a.Address}
+		if a.Name != "" {
+			o["name"] = clip(a.Name, 70)
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+// addressText is an address as a header has it: the address alone, or the name and the address, the name
+// quoted (and encoded, beyond ASCII) as RFC 5322 asks.
+func addressText(a *netmail.Address) string {
+	if a.Name == "" {
+		return a.Address
+	}
+	return a.String()
+}
+
+func basicAuth(user, password string) string {
+	return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+password))
+}
+
+// sendSMS sends text (the title, the text and the link, on lines of their own) as a text message through
+// an SMS gateway, to every number in to.
+func sendSMS(ctx context.Context, typ string, all map[string]string, text string) error {
+	to := list(all["to"])
+	switch typ {
+	case "sevenio":
+		form := url.Values{"to": {strings.Join(to, ",")}, "text": {trunc(text, 1500)}}
+		if f := all["from"]; f != "" {
+			form.Set("from", f)
+		}
+		// seven.io says in its answer whether it sent: success 100, or a code of its own
+		return post(ctx, "sevenio", http.MethodPost, apiURLs["sevenio"]+"/api/sms", "application/x-www-form-urlencoded", []byte(form.Encode()),
+			map[string]string{"X-Api-Key": all["api_key"], "Accept": "application/json"}, jsonOK("success", "100"))
+	case "46elks":
+		form := url.Values{"from": {all["from"]}, "to": {strings.TrimSpace(all["to"])}, "message": {trunc(text, 1500)}}
+		return post(ctx, "46elks", http.MethodPost, apiURLs["46elks"]+"/a1/sms", "application/x-www-form-urlencoded", []byte(form.Encode()),
+			map[string]string{"Authorization": basicAuth(all["username"], all["password"])}, nil)
+	case "octopush":
+		rcpt := []map[string]string{}
+		for _, n := range to {
+			rcpt = append(rcpt, map[string]string{"phone_number": n})
+		}
+		// purpose alert: a transactional message, which needs no STOP mention
+		msg := map[string]any{"recipients": rcpt, "text": clip(text, 1224), "type": get(all, "sms_type", "sms_premium"), "purpose": "alert"}
+		if s := all["sender"]; s != "" {
+			msg["sender"] = s
+		}
+		return post(ctx, "octopush", http.MethodPost, apiURLs["octopush"]+"/v1/public/sms-campaign/send", "application/json", asJSON(msg),
+			map[string]string{"api-key": all["api_key"], "api-login": all["api_login"]}, nil)
+	case "smsc":
+		form := url.Values{"login": {all["login"]}, "psw": {all["password"]}, "phones": {strings.Join(to, ",")}, "mes": {clip(text, 1000)},
+			"charset": {"utf-8"}, "fmt": {"3"}}
+		if s := all["sender"]; s != "" {
+			form.Set("sender", s)
+		}
+		u := strings.TrimSuffix(get(all, "server_url", "https://smsc.ru"), "/") + "/sys/send.php"
+		return post(ctx, "smsc", http.MethodPost, u, "application/x-www-form-urlencoded", []byte(form.Encode()), nil, smscOK)
+	case "smseagle":
+		u := strings.TrimSuffix(all["server_url"], "/") + "/api/v2/messages/sms"
+		return post(ctx, "smseagle", http.MethodPost, u, "application/json", asJSON(map[string]any{"to": to, "text": trunc(text, 1500)}),
+			map[string]string{"access-token": all["access_token"]}, smsEagleOK)
+	}
+	return &errSend{provider: typ, reason: "unknown channel type"}
+}
+
+// smscOK says whether SMSC took a message: an id and no error, since some errors come with an id too.
+func smscOK(b []byte) bool {
+	var v struct {
+		ID        json.RawMessage `json:"id"`
+		Error     string          `json:"error"`
+		ErrorCode json.RawMessage `json:"error_code"`
+	}
+	return json.Unmarshal(b, &v) == nil && len(v.ID) > 0 && v.Error == "" && v.ErrorCode == nil
+}
+
+// smsEagleOK says whether an SMSEagle device took a message: an answer per recipient, one of them at
+// least queued.
+func smsEagleOK(b []byte) bool {
+	var v []struct {
+		Status string `json:"status"`
+	}
+	if json.Unmarshal(b, &v) != nil {
+		return false
+	}
+	for _, m := range v {
+		if m.Status == "queued" {
+			return true
+		}
+	}
+	return false
+}
+
+// sendAppriseAPI asks an Apprise API server to notify the services of a saved configuration (by its key)
+// or the URLs given, of the tags when set; Apprise's type follows the alert.
+func sendAppriseAPI(ctx context.Context, all map[string]string, m Message) error {
+	kind := "warning"
+	switch {
+	case m.Event == "resolved":
+		kind = "success"
+	case m.Event == "test" || m.Severity == "info":
+		kind = "info"
+	case m.Severity == "critical":
+		kind = "failure"
+	}
+	n := map[string]any{"title": clip(m.Title, 250), "body": trunc(orTitle(body(m), m), 32000), "type": kind, "format": "text"}
+	if t := all["tag"]; t != "" {
+		n["tag"] = t
+	}
+	u := strings.TrimSuffix(all["server_url"], "/") + "/notify"
+	if k := all["config_key"]; k != "" {
+		u += "/" + url.PathEscape(k)
+	} else {
+		n["urls"] = all["urls"]
+	}
+	h := map[string]string{"Accept": "application/json"}
+	if all["username"] != "" || all["password"] != "" {
+		h["Authorization"] = basicAuth(all["username"], all["password"])
+	}
+	return post(ctx, "apprise_api", http.MethodPost, u, "application/json", asJSON(n), h, nil)
+}
+
+// sendKeep sends an alert to Keep's alerts API, keyed by its fingerprint, so that the recovery, with
+// status resolved, resolves what the firing opened.
+func sendKeep(ctx context.Context, all map[string]string, m Message) error {
+	severity := "warning"
+	switch {
+	case m.Event == "test" || m.Severity == "info":
+		severity = "info"
+	case m.Severity == "critical":
+		severity = "critical"
+	}
+	status := "firing"
+	if m.Event == "resolved" {
+		status = "resolved"
+	}
+	alert := map[string]any{"name": clip(m.Title, 250), "status": status, "severity": severity, "fingerprint": incidentKey(m),
+		"description": trunc(orTitle(body(m), m), 4000), "source": []string{"beacon"}, "lastReceived": m.At.UTC().Format(time.RFC3339)}
+	if m.URL != "" {
+		alert["url"] = m.URL
+	}
+	if m.Service != "" {
+		alert["service"] = trunc(m.Service, 250)
+	}
+	u := strings.TrimSuffix(get(all, "api_url", "https://api.keephq.dev"), "/") + "/alerts/event"
+	return post(ctx, "keep", http.MethodPost, u, "application/json", asJSON(alert), map[string]string{"X-API-KEY": all["api_key"]}, nil)
+}
+
+// sendOneBot sends text, as plain text, to a QQ user or group through a OneBot v11 server's send_msg.
+func sendOneBot(ctx context.Context, all map[string]string, text string) error {
+	id, _ := strconv.ParseInt(all["target_id"], 10, 64)
+	typ := get(all, "message_type", "private")
+	msg := map[string]any{"message_type": typ, "message": trunc(text, 4000), "auto_escape": true}
+	if typ == "group" {
+		msg["group_id"] = id
+	} else {
+		msg["user_id"] = id
+	}
+	var h map[string]string
+	if t := all["access_token"]; t != "" {
+		h = map[string]string{"Authorization": "Bearer " + t}
+	}
+	// OneBot answers 200 whether it sent or not: status ok and retcode 0 say it did
+	return post(ctx, "onebot", http.MethodPost, strings.TrimSuffix(all["server_url"], "/")+"/send_msg", "application/json", asJSON(msg), h,
+		func(b []byte) bool {
+			var v struct {
+				Status  string `json:"status"`
+				Retcode *int   `json:"retcode"`
+			}
+			return json.Unmarshal(b, &v) == nil && v.Status == "ok" && v.Retcode != nil && *v.Retcode == 0
+		})
+}
+
+// bitrixOK says whether Bitrix24 took a message: a result that is not false, and no error.
+func bitrixOK(b []byte) bool {
+	var v struct {
+		Result json.RawMessage `json:"result"`
+		Error  string          `json:"error"`
+	}
+	return json.Unmarshal(b, &v) == nil && len(v.Result) > 0 && string(v.Result) != "false" && string(v.Result) != "null" && v.Error == ""
 }
