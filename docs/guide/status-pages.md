@@ -288,7 +288,7 @@ In the reference deployment:
 | `/status/<name>.json` (`/status.json` for the default page) | The page's state: components with their state and 90 days of history, the incidents with their updates, the maintenance windows, the links. Its shape is stable: fields are added, never changed or removed |
 | `/status/<name>/feed.atom` | The incidents and maintenance windows as an Atom feed |
 | `/status/<name>/badge.svg` and `/status/<name>/components/<component>/badge.svg` | A badge with the page's, or one component's, state, in the design system's colours, or in the `style`, `label`, `labelColor` and `color` its address gives ([Badges](monitoring.md#badges)) |
-| `/status/<name>/monitors/<id>/badge.svg?kind=…` | A badge of one monitor the page shows: its state, uptime over 24 hours or 30 days, response time or certificate days ([Badges](monitoring.md#badges)) |
+| `/status/<name>/monitors/<id>/badge.svg?kind=…` | A badge of one monitor the page shows: its state, uptime over 24 hours, 7 or 30 days, a year or a window of your own, the latest or average response time, or the days its certificate or domain has left ([Badges](monitoring.md#badges)) |
 
 They take `?lang=` as the page does. Other sites may embed and fetch them (`Access-Control-Allow-Origin: *`).
 

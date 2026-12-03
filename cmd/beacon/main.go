@@ -382,6 +382,7 @@ func serve(args []string, stderr io.Writer) int {
 		return []metrics.Sample{{Value: float64(rt.Firing())}}
 	})
 	evaluator := newEvaluator(cdb, st, rt, log)
+	evaluator.Metrics(m)
 
 	pageKey, err := st.Secret("pages")
 	if err != nil {
@@ -571,6 +572,7 @@ func serve(args []string, stderr io.Writer) int {
 	}
 	apiSrv.Console = webSrv // the console calls the API with its session
 	webSrv.MonitorFigures = monitorFigures(cdb, evaluator)
+	webSrv.MonitorUptime = monitorUptime(cdb, evaluator)
 
 	sd := server.Deps{
 		Bridge:   br,

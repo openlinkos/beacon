@@ -38,6 +38,11 @@ On `/metrics` (job `beacon` in the reference scrape configuration):
 | `beacon_probe_now_requests_total` | | Probe-on-demand requests made by agents |
 | `beacon_probe_now_answers_total` | `location` | Answers from locations to a probe-on-demand request |
 | `beacon_probe_now_missing_total` | `location` | Locations that did not answer one in time |
+| `beacon_monitor_status` | `monitor`, `type`, `state` | 1 for the state Beacon judged each monitor to be in (`up`, `down`, `degraded`, `pending`, `maintenance`, `paused`, `unknown`), 0 for the others: `beacon_monitor_status{state="down"} == 1` lists what is down |
+| `beacon_monitor_response_seconds` | `monitor`, `type` | The response time of each monitor's latest passing check |
+| `beacon_monitor_uptime_ratio` | `monitor`, `type`, `window` | Each monitor's share of passing checks over `24h`, `7d`, `30d` and `1y`, as Beacon counted them |
+| `beacon_monitor_cert_expiry_timestamp_seconds` | `monitor`, `type` | When the certificate a monitor's checks saw expires |
+| `beacon_monitor_domain_expiry_timestamp_seconds` | `monitor`, `type` | When the domain a monitor's checks looked up expires |
 | `beacon_expected_location` | `location`, `region`, `network` | 1 for every location that should report now: gone silent is a rule away |
 | `beacon_resource_expiry_timestamp_seconds` | `resource`, `kind` | When a server, domain, certificate or token expires, from the catalogue |
 | `beacon_rotation_resolve_success` | `rotation` | Whether a CDN cluster's DNS name resolved |

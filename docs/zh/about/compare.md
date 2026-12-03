@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3a741e19
+sourceHash: sha256-053c968a
 ---
 
 # 与同类产品对比
@@ -19,7 +19,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 45 | 12 | 10 | 1 |
+| Uptime Kuma | 47 | 10 | 10 | 1 |
 | JumpServer | 34 | 8 | 9 | 5 |
 | Vaultwarden 和 Bitwarden | 29 | 11 | 13 | 1 |
 
@@ -102,7 +102,7 @@ Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期
 | 手动维护和一次性窗口 | 是 | [维护](../guide/monitoring.md#maintenance) |
 | 按星期、按每月的日期或按 cron 重复，可设时区 | 是 | [维护](../guide/monitoring.md#maintenance) |
 | 每隔若干天重复 | 是 | `interval`，1 到 365 天，在某个时区的某个时刻开始（[维护](../guide/monitoring.md#maintenance)） |
-| 状态、可用率、响应时间和证书到期的徽章 | 部分 | 可用率只有 24 小时和 30 天，不能任选时段；响应时间是最近一次检测的，不是平均值（[徽章](../guide/monitoring.md#badges)） |
+| 状态、可用率、响应时间和证书到期的徽章 | 是 | 可用率有 24 小时、7 天、30 天、一年，也可任选一年以内的时段；响应时间有最近一次的和平均的；还有证书和域名的剩余天数（[徽章](../guide/monitoring.md#badges)） |
 | 在徽章地址里设样式、文字和颜色 | 是 | shields.io 的四种样式，以及 `label`、`labelColor` 和 `color`（[徽章](../guide/monitoring.md#badges)） |
 
 ### 控制台 {#the-console}
@@ -125,7 +125,7 @@ Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期
 | --- | --- | --- |
 | 带两步验证的登录 | 是 | 多人、分角色；Uptime Kuma 只有一个用户（[两步验证](../guide/people.md#two-factor-sign-in)） |
 | API 密钥 | 是 | 带权限范围和有效期的令牌，可用完整的 REST API 和 MCP（[权限范围](../reference/api.md#scopes)） |
-| Prometheus 指标 | 部分 | 各检测点的结果在 VictoriaMetrics 里，可用 PromQL 查询；监控项本身的状态不是指标（[指标与告警规则](../reference/metrics.md)） |
+| Prometheus 指标 | 是 | 每个监控项的状态、响应时间、可用率和到期时间在 `/metrics` 上，各检测点的结果在 VictoriaMetrics 里，可用 PromQL 查询（[指标与告警规则](../reference/metrics.md)） |
 | 把登录交给反向代理，或关闭登录 | 有意不做 | 人只用 Beacon 自己的账号登录（[邀请你的团队](../guide/people.md)） |
 | SQLite，或数据库服务器 | 是 | SQLite，或 [PostgreSQL](../self-hosting/postgres.md)（不是 MariaDB） |
 | 设置历史保留多久 | 部分 | 在 VictoriaMetrics 上设置（参考部署为 400 天），不在控制台里（[备份与恢复](../self-hosting/backup.md)） |
@@ -365,7 +365,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 
 **监控，对比 Uptime Kuma：**
 
-- 部分：JSON 查询（点分路径，不是 JSONata）；DNS（没有 CAA 和 SOA）；Docker（只问检测点自己的主机）；MongoDB（不能执行自定义命令）；MQTT（只检查连接）；gRPC（只调用健康检查服务）；通知服务（28 种，对方约 90 种）；统计分析和不让搜索引擎收录（只能不让收录）；徽章（可用率只有 24 小时或 30 天，响应时间是最近一次的）；语言（英文和中文）；Prometheus 指标（按检测点的结果，不是监控项的状态）；历史保留多久（在 VictoriaMetrics 上设置）。
+- 部分：JSON 查询（点分路径，不是 JSONata）；DNS（没有 CAA 和 SOA）；Docker（只问检测点自己的主机）；MongoDB（不能执行自定义命令）；MQTT（只检查连接）；gRPC（只调用健康检查服务）；通知服务（28 种，对方约 90 种）；统计分析和不让搜索引擎收录（只能不让收录）；语言（英文和中文）；历史保留多久（在 VictoriaMetrics 上设置）。
 - 否：Microsoft SQL Server、Kafka、RabbitMQ、RADIUS、SNMP、游戏服务器、真实浏览器和 Tailscale 监控；NTLM、OAuth 2 和客户端证书；HTTP 和 SOCKS 代理。
 
 **跳板机，对比 JumpServer：**

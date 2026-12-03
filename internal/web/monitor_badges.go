@@ -4,26 +4,31 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
+	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/monitor"
 )
 
-// Badges of one monitor, for a README or a wiki: its state, its uptime over a day or 30 days, its
-// response time and the days its certificate has left. A badge is public, so it is served only for a
+// Badges of one monitor, for a README or a wiki: its state, its uptime over a day, 7 days, 30 days, a
+// year or a window of the address's own (duration), its latest and average response time, and the days
+// its certificate and its domain have left. A badge is public, so it is served only for a
 // monitor a public status page shows, at /status/<page>/monitors/<id>/badge.svg?kind=…, and says no more
 // than the page does. Its look (style, label, labelColor, color) is in the address too (badgeLookOf).
 
 // MonitorFigures are what a monitor's badges show.
 type MonitorFigures struct {
-	Name, Status         string
-	Uptime24h, Uptime30d *float64
-	LatencyMS            *float64
-	CertDays             *int
+	Name, Status                             string
+	Uptime24h, Uptime7d, Uptime30d, Uptime1y *float64
+	LatencyMS, AvgLatency24hMS               *float64
+	CertDays, DomainDays                     *int
 }
 
 // BadgeKinds are the kinds of monitor badge.
-var BadgeKinds = []string{"status", "uptime", "uptime-30d", "response", "cert"}
+var BadgeKinds = []string{"status", "uptime", "uptime-7d", "uptime-30d", "uptime-1y", "response", "avg-response", "cert", "domain"}
 
 var monitorBadgeColours = map[string][2]string{
 	"up": {"#15803d", "#ffffff"}, "down": {"#dc2626", "#ffffff"}, "degraded": {"#f5a524", "#452a00"}, "pending": {"#f5a524", "#452a00"},
@@ -43,6 +48,15 @@ func (s *Server) monitorBadge(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		statusNotFound(w)
 		return
+	}
+	window, windowed := time.Duration(0), r.URL.Query().Has("duration")
+	if windowed {
+		window, ok = badgeWindow(r.URL.Query().Get("duration"))
+		if !ok || kind != "uptime" && kind != "avg-response" || s.MonitorUptime == nil {
+			statusNotFound(w)
+			return
+		}
+		f.Uptime24h, f.AvgLatency24hMS = s.MonitorUptime(id, window)
 	}
 	lang := i18n.Lang(r.URL.Query().Get("lang"))
 	if lang != i18n.ZH {
@@ -66,30 +80,46 @@ func (s *Server) monitorBadge(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	days := func(d *int) {
+		if d != nil {
+			value, col = i18n.T(lang, "%d days", *d), monitorBadgeColours["up"]
+			if *d < 14 {
+				col = monitorBadgeColours["degraded"]
+			}
+			if *d < 7 {
+				col = monitorBadgeColours["down"]
+			}
+		}
+	}
 	switch kind {
 	case "status":
 		col = monitorBadgeColours[f.Status]
 		value = s.monitorStateText(lang, f.Status)
 	case "uptime":
-		label += " · 24h"
+		label += " · " + windowName(window, windowed)
 		share(f.Uptime24h)
+	case "uptime-7d":
+		label += " · 7d"
+		share(f.Uptime7d)
 	case "uptime-30d":
 		label += " · 30d"
 		share(f.Uptime30d)
+	case "uptime-1y":
+		label += " · 1y"
+		share(f.Uptime1y)
 	case "response":
 		if f.LatencyMS != nil {
 			value, col = fmt.Sprintf("%.0f ms", *f.LatencyMS), monitorBadgeColours["up"]
 		}
-	case "cert":
-		if f.CertDays != nil {
-			value, col = i18n.T(lang, "%d days", *f.CertDays), monitorBadgeColours["up"]
-			if *f.CertDays < 14 {
-				col = monitorBadgeColours["degraded"]
-			}
-			if *f.CertDays < 7 {
-				col = monitorBadgeColours["down"]
-			}
+	case "avg-response":
+		label += " · " + windowName(window, windowed)
+		if f.AvgLatency24hMS != nil {
+			value, col = fmt.Sprintf("%.0f ms", *f.AvgLatency24hMS), monitorBadgeColours["up"]
 		}
+	case "cert":
+		days(f.CertDays)
+	case "domain":
+		days(f.DomainDays)
 	}
 	public(w, r, "image/svg+xml; charset=utf-8", []byte(badgeLookOf(r.URL.Query()).svg(label, value, col)+"\n"), true)
 }
@@ -125,4 +155,32 @@ func (s *Server) pageShows(page, id string) bool {
 		}
 	}
 	return false
+}
+
+// badgeWindow reads a badge's duration: hours (720, as Uptime Kuma's badges take it), or a number of
+// hours or days (72h, 14d), from an hour to a year.
+func badgeWindow(v string) (time.Duration, bool) {
+	unit := time.Hour
+	switch {
+	case strings.HasSuffix(v, "d"):
+		v, unit = strings.TrimSuffix(v, "d"), 24*time.Hour
+	case strings.HasSuffix(v, "h"):
+		v = strings.TrimSuffix(v, "h")
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 || time.Duration(n)*unit > monitor.MaxUptimeWindow {
+		return 0, false
+	}
+	return time.Duration(n) * unit, true
+}
+
+// windowName is how a badge's label names its window: in days when it is whole days, else in hours.
+func windowName(d time.Duration, windowed bool) string {
+	switch {
+	case !windowed:
+		return "24h"
+	case d%(24*time.Hour) == 0:
+		return strconv.Itoa(int(d/(24*time.Hour))) + "d"
+	}
+	return strconv.Itoa(int(d/time.Hour)) + "h"
 }

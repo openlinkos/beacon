@@ -86,7 +86,9 @@ type Server struct {
 	Hooks  []config.Agent
 	// MonitorFigures are a monitor's figures for its public badges (monitor_badges.go); nil: no badges.
 	MonitorFigures func(id string) (MonitorFigures, bool)
-	Version        string
+	// MonitorUptime is a monitor's uptime and average response time over a window of the badge's own.
+	MonitorUptime func(id string, window time.Duration) (share, latencyMS *float64)
+	Version       string
 
 	// Status computes the public status pages (status.go); nil leaves them out.
 	Status   *status.Service

@@ -24,6 +24,7 @@ type Summary struct {
 // Stats are a monitor's figures for its page.
 type Stats struct {
 	Uptime24h          *float64   `json:"uptime_24h,omitempty"`
+	Uptime7d           *float64   `json:"uptime_7d,omitempty"`
 	Uptime30d          *float64   `json:"uptime_30d,omitempty"`
 	Uptime1y           *float64   `json:"uptime_1y,omitempty"`
 	AvgLatency24hMS    *float64   `json:"avg_latency_24h_ms,omitempty"`
@@ -142,6 +143,31 @@ func lastBeats(s *state, n int) []Beat {
 	return slices.Clone(s.Beats[max(len(s.Beats)-n, 0):])
 }
 
+// MaxUptimeWindow is the longest window Uptime answers for: the daily counts are kept for 400 days.
+const MaxUptimeWindow = 365 * 24 * time.Hour
+
+// Uptime is the monitor's share of passing checks and its average response time over the window d, up
+// to MaxUptimeWindow: from the hourly counts within two days, and beyond that from the daily counts of
+// as many whole days, today's included. ok is false while there is nothing counted in it.
+func (e *Evaluator) Uptime(m Monitor, d time.Duration) (share, latencyMS float64, ok bool) {
+	if d <= 0 || d > MaxUptimeWindow {
+		return 0, 0, false
+	}
+	now := e.d.Now()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	s := e.states[m.ID]
+	if s == nil {
+		return 0, 0, false
+	}
+	if d <= 48*time.Hour {
+		return s.uptime(now.Add(-d), true)
+	}
+	days := int((d + 24*time.Hour - 1) / (24 * time.Hour))
+	today := time.Date(now.UTC().Year(), now.UTC().Month(), now.UTC().Day(), 0, 0, 0, 0, time.UTC)
+	return s.uptime(today.AddDate(0, 0, -(days-1)), false)
+}
+
 // ClearStats forgets what Beacon counted of a monitor: its latest checks, its hourly and daily uptime and
 // response times, and its changes of state, and stores that at once. Its state now, each location's
 // latest result and its alerts stay, so that clearing pages nobody and resolves nothing. It reports
@@ -248,7 +274,7 @@ func (e *Evaluator) Locations(m Monitor) []LocationState {
 	return out
 }
 
-// Stats are the monitor's uptime over a day, 30 days and a year, its latency, and the expiry dates
+// Stats are the monitor's uptime over a day, 7 days, 30 days and a year, its latency, and the expiry dates
 // its checks saw. They are Beacon's own counts of its judged checks: hourly for two days, daily for
 // 400 days.
 func (e *Evaluator) Stats(m Monitor) Stats {
@@ -272,6 +298,9 @@ func (e *Evaluator) Stats(m Monitor) Stats {
 		if lat > 0 {
 			out.AvgLatency24hMS = fp(lat)
 		}
+	}
+	if share, _, ok := s.uptime(today.AddDate(0, 0, -6), false); ok {
+		out.Uptime7d = fp(share)
 	}
 	if share, _, ok := s.uptime(today.AddDate(0, 0, -29), false); ok {
 		out.Uptime30d = fp(share)
