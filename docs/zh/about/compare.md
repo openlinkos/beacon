@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ba278e22
+sourceHash: sha256-38e606a4
 ---
 
 # 与同类产品对比
@@ -20,7 +20,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 57 | 8 | 2 | 1 |
-| JumpServer | 42 | 4 | 6 | 5 |
+| JumpServer | 37 | 4 | 6 | 11 |
 | Vaultwarden 和 Bitwarden | 41 | 6 | 7 | 2 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH、Telnet 和 Kubernetes API 以外的协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
@@ -134,7 +134,7 @@ Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期
 
 ## 跳板机：JumpServer {#the-bastion-jumpserver}
 
-Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟有效的证书连机器，所以不保存机器密码；Telnet 设备自己的登录信息由它加密保存并用来登录，从不显示。它没有审批流程（[目标](goals.md#not-doing)）。最大的差别是 JumpServer 的其他协议和工单。
+Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟有效的证书连机器，所以不保存机器密码；Telnet 设备自己的登录信息由它加密保存并用来登录，从不显示。它没有审批流程（[目标](goals.md#not-doing)），并且记录人和 Agent 做了什么，而不是拦下他们：没有命令过滤、会话锁定、剪贴板控制和水印，访问规则只说谁能用什么，不逐个动作授权。最大的差别是 JumpServer 的其他协议和工单。
 
 ### 机器 {#machines}
 
@@ -162,11 +162,12 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 
 | JumpServer 有的 | Beacon | 说明 |
 | --- | --- | --- |
-| 从人和用户组到机器（按名字、分组或标签）的规则，带账号、动作和有效期 | 是 | Agent 和令牌也可以是规则的对象；动作有 shell、exec、upload、download、forward、copy 和 paste（[访问规则](../reference/permissions.md#access-rules)） |
+| 从人和用户组到机器（按名字、分组或标签）的规则，带账号和有效期 | 是 | Agent 和令牌也可以是规则的对象；规则让它的对象以 Beacon 提供的各种方式使用它选中的机器（[访问规则](../reference/permissions.md#access-rules)） |
+| 规则上的动作：连接、上传、下载、删除、分享 | 有意不做 | Beacon 记录每条命令和每个会话，而不是拦下它们；能到达哪里，由谁能用什么决定（[目标](goals.md#design-goals)第 6 条） |
 | 用户组 | 是 | [用户组](../guide/console.md#groups) |
 | 谁能到达一台机器 | 是 | `beacon machine who` 和机器页面（[账号、分组和访问规则](../guide/machines.md#access-rules)） |
-| 是否允许复制粘贴 | 是 | 访问规则的 `copy` 和 `paste` 动作，由控制台终端执行（[访问规则](../reference/permissions.md#access-rules)） |
-| 按地址或时段限制登录 | 是 | 访问规则上的来源网段和每周时段，在登录、每次操作和已打开的连接上检查（[访问规则](../reference/permissions.md#access-rules)） |
+| 是否允许复制粘贴 | 有意不做 | Beacon 记录每条命令和每个会话，而不是拦下它们；能到达哪里，由谁能用什么决定（[目标](goals.md#design-goals)第 6 条） |
+| 按地址或时段限制登录 | 有意不做 | Beacon 记录每条命令和每个会话，而不是拦下它们；能到达哪里，由谁能用什么决定（[目标](goals.md#design-goals)第 6 条） |
 
 ### 连接方式 {#connecting}
 
@@ -175,7 +176,7 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 | 网页终端 | 是 | [页面](../guide/console.md#the-pages) |
 | SSH 登录跳板机，有机器菜单 | 是 | 用自己的名字登录就会出现菜单（[账号、分组和访问规则](../guide/machines.md#access-rules)） |
 | 经跳板机用 SFTP、scp 和 rsync | 是 | [让 Agent 连上来](../guide/machines.md#let-the-agent-connect) |
-| 端口转发 | 是 | `ssh -L`，需要 `forward` 动作（[连数据库](../guide/machines.md#databases)） |
+| 端口转发 | 是 | `ssh -L`（[连数据库](../guide/machines.md#databases)） |
 | 用自己的 SSH 客户端 | 部分 | 只能用在 Beacon 登记过的密钥：不能用密码，也没有一次性连接令牌（[以自己的身份连接](../guide/machines.md#connect-as-yourself)） |
 
 ### 网页终端和文件 {#web-terminal-and-files}
@@ -188,7 +189,7 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 | 共享在线会话，让别人也能输入 | 是 | 共享给某个人，或做成任何已登录用户都能用的链接，用于观看或观看并输入，最长 24 小时；加入的人能看到还有谁在会话里，会话自己的使用者可以移除他们或结束共享。共享永远不会给任何人超出其自身权限的访问，录像会写明每段输入是谁打的（[会话、命令和传输](../guide/machines.md#sessions)） |
 | 同时向多个会话输入 | 是 | **在所有标签页输入**，上方有横幅；每个会话各自检查、各自记录（[页面](../guide/console.md#the-pages)） |
 | 分屏 | 是 | **并排**：同时显示两个会话（[页面](../guide/console.md#the-pages)） |
-| 水印 | 是 | 人名、时间和会话；默认在核心机器上，`ssh.watermark`（[SSH 通道](../reference/config.md#the-ssh-channel)） |
+| 水印 | 有意不做 | Beacon 记录每条命令和每个会话，而不是拦下它们；能到达哪里，由谁能用什么决定（[目标](goals.md#design-goals)第 6 条） |
 
 ### 会话 {#sessions}
 
@@ -198,14 +199,14 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 | 回放和下载录像 | 是 | asciicast v3（[会话页面及其回放](../guide/console.md#the-sessions-page-and-its-replay)） |
 | 录像存到 S3 兼容存储 | 是 | `ssh.recordings: s3`（[SSH 通道](../reference/config.md#the-ssh-channel)） |
 | 设置会话保留多久 | 是 | `ssh.keep`，默认 180 天（[SSH 通道](../reference/config.md#the-ssh-channel)） |
-| 锁定一个会话，之后再放行 | 是 | 带终端的会话：使用者会看到是谁锁定的，解锁之前输入的内容不会到达机器，也看不到机器的输出，而录像和观看的人照样看得到。不带终端的会话只能结束（[会话、命令和传输](../guide/machines.md#sessions)） |
+| 锁定一个会话，之后再放行 | 有意不做 | Beacon 记录每条命令和每个会话，而不是拦下它们；能到达哪里，由谁能用什么决定（[目标](goals.md#design-goals)第 6 条） |
 
 ### 命令和文件 {#commands-and-files}
 
 | JumpServer 有的 | Beacon | 说明 |
 | --- | --- | --- |
-| 带退出码和风险等级的命令记录，可跨会话搜索 | 部分 | `ssh host command`、工具和作业的记录是准确的；经转发以明文发往 PostgreSQL 或 MySQL 的 SQL 语句也有记录。在 shell 里，退出码要 bash 4.4 及以上；在 shell 启动的程序里输入的行（`sudo -i`、嵌套的 `ssh`）只在录像里（[会话、命令和传输](../guide/machines.md#sessions)） |
-| 拒绝、告警或放行的命令过滤 | 是 | 对命令是准确的；对 shell 里输入的行，尽力判断（[命令规则](../guide/machines.md#command-rules)） |
+| 带退出码和风险等级的命令记录，可跨会话搜索 | 部分 | `ssh host command`、工具和作业的记录是准确的；经转发以明文发往 PostgreSQL 或 MySQL 的 SQL 语句也有记录。没有风险等级：Beacon 不给任何命令打标记。在 shell 里，退出码要 bash 4.4 及以上；在 shell 启动的程序里输入的行（`sudo -i`、嵌套的 `ssh`）只在录像里（[会话、命令和传输](../guide/machines.md#sessions)） |
+| 拒绝、告警或放行的命令过滤 | 有意不做 | Beacon 记录每条命令和每个会话，而不是拦下它们；能到达哪里，由谁能用什么决定（[目标](goals.md#design-goals)第 6 条） |
 | 文件传输记录 | 是 | SFTP 操作、`scp` 和 `rsync` 拷贝、文件工具；用其他命令传的文件只在录像里（[会话、命令和传输](../guide/machines.md#sessions)） |
 | 命令等人审批后再执行 | 有意不做 | 没有审批流程（[目标](goals.md#not-doing)） |
 
@@ -216,7 +217,7 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 | 在多台机器上同时执行一条命令 | 是 | 每次 10 台，每台都是一次有记录的会话；`run_command` 可以在后台执行（[会话、命令和传输](../guide/machines.md#sessions)） |
 | Ansible playbook | 否 | |
 | 定时和周期作业 | 是 | 按时区的 cron，或每隔若干分钟；每次运行都是一个作业，以创建者的身份运行（[定时作业](../guide/machines.md#scheduled-jobs)） |
-| 把一个文件分发到多台机器 | 是 | 经 SFTP，每台机器都检查 `upload` 并留下记录（[向多台机器发送文件](../guide/machines.md#send-a-file)） |
+| 把一个文件分发到多台机器 | 是 | 经 SFTP，每台机器都按访问规则检查并留下记录（[向多台机器发送文件](../guide/machines.md#send-a-file)） |
 
 ### 日志、登录和审批 {#logs-sign-in-and-approvals}
 
@@ -237,10 +238,10 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 | JumpServer 有的 | Beacon | 说明 |
 | --- | --- | --- |
 | SSH 和 SFTP | 是 | [给 Agent 一台机器](../guide/machines.md) |
-| 数据库 | 部分 | 经一台机器用 `ssh -L` 连。客户端不用 TLS 时，每条 PostgreSQL 或 MySQL 语句都带着数据库和用户记录下来；走 TLS 时不记录，绑定的参数从不记录，命令规则也不拒绝 SQL。没有网页客户端，也不支持其他数据库的协议（[连数据库](../guide/machines.md#databases)） |
+| 数据库 | 部分 | 经一台机器用 `ssh -L` 连。客户端不用 TLS 时，每条 PostgreSQL 或 MySQL 语句都带着数据库和用户记录下来；走 TLS 时不记录，绑定的参数从不记录。没有网页客户端，也不支持其他数据库的协议（[连数据库](../guide/machines.md#databases)） |
 | RDP 和 VNC | 有意不做 | 不做远程桌面（[目标](goals.md#not-doing)） |
 | Kubernetes | 部分 | Beacon 保管凭据的集群，人和 Agent 通过 Beacon 用 `kubectl` 使用，自己从不持有凭据：每个请求连同元数据写入审计，写操作的请求体也保留（Secret 的值被遮蔽），exec 和 attach 记录成会话，可以回放、实时观看和结束，端口转发也有记录；访问规则像选中机器一样选中集群，可选模拟身份，让集群自己的 RBAC 生效。暂时没有 Pod 的网页终端和文件管理器，集群内部没有规则（那是它的 RBAC 的事），`kubectl port-forward` 的端口不会被记录（[Kubernetes 集群](../guide/kubernetes.md)） |
-| Telnet | 是 | 人和 Agent 都能用：浏览器终端、经通道的 `ssh`、`run_command` 和作业，通过地址或网关访问。Beacon 用它为账号保存的设备登录信息登录，谁都读不回来，任何记录里都没有，就像 JumpServer 填入保存的账号一样；没有保存时，由人在设备提示符处登录。和 SSH 会话一样录制、回放、实时观看、锁定、共享和结束，命令规则作用于输入的每一行。设备不报告退出码，也没有文件（[Telnet 设备](../guide/machines.md#telnet-devices)） |
+| Telnet | 是 | 人和 Agent 都能用：浏览器终端、经通道的 `ssh`、`run_command` 和作业，通过地址或网关访问。Beacon 用它为账号保存的设备登录信息登录，谁都读不回来，任何记录里都没有，就像 JumpServer 填入保存的账号一样；没有保存时，由人在设备提示符处登录。和 SSH 会话一样录制、回放、实时观看、共享和结束，输入的每一行都是一条命令记录。设备不报告退出码，也没有文件（[Telnet 设备](../guide/machines.md#telnet-devices)） |
 | Web 应用 | 否 | |
 
 ## 密码库：Vaultwarden 和 Bitwarden {#the-vault-vaultwarden-and-bitwarden}
@@ -373,7 +374,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 
 **跳板机，对比 JumpServer：**
 
-- 部分：用自己的 SSH 客户端（只能用登记过的密钥）；命令记录（退出码要 bash 4.4，程序里输入的行只在录像里）；数据库（端口转发，语句只在明文时、只对 PostgreSQL 和 MySQL 记录，从不拒绝，没有网页客户端）；Kubernetes（只能用 `kubectl`，没有 Pod 的网页控制台，`kubectl port-forward` 不记录端口）。
+- 部分：用自己的 SSH 客户端（只能用登记过的密钥）；命令记录（退出码要 bash 4.4，程序里输入的行只在录像里，没有风险等级）；数据库（端口转发，语句只在明文时、只对 PostgreSQL 和 MySQL 记录，没有网页客户端）；Kubernetes（只能用 `kubectl`，没有 Pod 的网页控制台，`kubectl port-forward` 不记录端口）。
 - 否：组织；账号模板；连接时指定账号；Ansible playbook；短信和 RADIUS；Web 应用。
 
 **密码库，对比 Vaultwarden 和 Bitwarden：**
@@ -392,7 +393,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | 邮件、邀请和通知 | `internal/mail`、`internal/api` | `TestQueueRetriesAndKeepsNoSecret`、`TestNoticesGoOnlyToConfirmedAddresses`、`TestInvitationByEmail`、`TestAddressesConfirmedBeforeNotices`、`TestSignInNotices` |
 | 登录：邮箱验证码 | `internal/api`、`internal/store` | `TestEmailCodeSignIn`、`TestEmailCodeRefusals`、`TestEmailCodesWithoutAMailer`、`TestEmailCodes` |
 | 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges`、`TestStatusPageLook`、`TestBadgeLooks` |
-| 跳板机 | `internal/sshgate`、`internal/store`（访问规则、命令规则和定时作业） | `TestAccessRules`、`TestAccessRuleConditions`、`TestRuleConditionsOnTheChannel`、`TestCommandRules`、`TestTerminateAndWatch`、`TestLockSession`、`TestShareSession`、`TestTerminalClipboardAndWatermark`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines`、`TestGatewayAddAndReach`、`TestGatewayHops`、`TestTelnetSession`、`TestTelnetRefused`、`TestTelnetKeptLogin`、`TestTelnetRun`、`TestTelnetAgentSSH`、`TestTelnetJob` |
+| 跳板机 | `internal/sshgate`、`internal/store`（访问规则、它们的一次性迁移和定时作业） | `TestAccessRules`、`TestAccountsAndUse`、`TestCriticalByLabel`、`TestRuleActionsBecomeUse`、`TestRuleConditionsDropped`、`TestCriticalGrantsBecomeRules`、`TestCommandRulesDropped`、`TestCommandRecords`、`TestLineLog`、`TestTerminateAndWatch`、`TestShareSession`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines`、`TestGatewayAddAndReach`、`TestGatewayHops`、`TestTelnetSession`、`TestTelnetRefused`、`TestTelnetKeptLogin`、`TestTelnetRun`、`TestTelnetAgentSSH`、`TestTelnetJob` |
 | Kubernetes 集群 | `internal/kube`、`internal/store`（集群及其规则和记录） | `TestProxyAuthentication`、`TestProxyHeaders`、`TestRequestRecord`、`TestWriteBodies`、`TestWatchAndPause`、`TestExecRecorded`、`TestRecheckAndTerminate`、`TestKubeconfig`、`TestImportKubeconfig`、`TestClusterRules` |
 | 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestMigrateEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestMoreImportFormats`、`TestExportTheOrganisation`、`TestLinkedFields`、`TestForwardedEmailAliases`、`TestReports` |
 | 时间线 | `internal/bridge` | `TestTimeline` |

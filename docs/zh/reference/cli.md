@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-0ea675d9
+sourceHash: sha256-ae3c8721
 ---
 
 # 命令行
@@ -25,12 +25,13 @@ docker exec beacon beacon token list
 | `serve` | 运行服务：控制台、API 与 MCP、路由器与桥、网关和 SSH 通道。接受 `-data-dir`（默认 `/var/lib/beacon`）、`-listen`（`:17001`）、`-gateway-listen`（`:17006` 或 `off`）、`-ssh-listen`（`:17002` 或 `off`）、`-storage`（`sqlite` 或 `postgres`）、`-postgres-dsn-file`、`-ha`、`-ha-name` 和 `-ha-id`。所有运行参数均保存在数据库中（见[系统设置](config.md)） |
 | `config` | 数据库里的监控配置与规则令牌：[import、export、history、revert、rules-token](#beacon-config) |
 | `setup` | 打印建立第一个成员（所有者）的一次性链接，30 分钟内有效 |
-| `user` | 成员：[list、invite、disable、enable、role、machines、reset](#beacon-setup-user-agent) |
+| `user` | 成员：[list、invite、disable、enable、role、reset](#beacon-setup-user-agent) |
 | `agent` | 某个成员名下的 Agent：[add、list、machines、remove](#beacon-setup-user-agent) |
 | `token` | 凭据：[create、list、revoke、ssh-key、machines、claim](#beacon-token) |
 | `machine` | 机器：[add、set、login、who、group、connector、list、remove、ca](#beacon-machine-ssh) |
-| `access` | 访问规则和命令规则：[list、add、remove、enable、disable、reach、commands](#beacon-machine-ssh) |
-| `ssh` | SSH 通道：[pause、resume、status、terminate、lock、unlock](#beacon-machine-ssh) |
+| `access` | 访问规则：[list、add、remove、enable、disable、reach](#beacon-machine-ssh) |
+| `ssh` | SSH 通道：[pause、resume、status、terminate](#beacon-machine-ssh) |
+| `kube` | 由 Beacon 保管凭据的 Kubernetes 集群：[add、list、remove、check、config](#beacon-kube) |
 | `enroll` | 机器的网关令牌：[probe、host 或 heartbeat](#beacon-enroll-silence-drill) |
 | `silence` | 静默：[create、list、expire](#beacon-enroll-silence-drill) |
 | `vault` | 主机上的密码库集合：[import、export、purge](#beacon-vault) |
@@ -69,7 +70,6 @@ docker exec beacon beacon token list
 | `role` NAME ROLE | | 改角色；其会话和 Agent 随即跟上 |
 | `reset` NAME | | 选择新密码的一次性链接；届时其在控制台的登录和其 Agent 的 OAuth 登录都会结束，其 Agent 的令牌除非吊销仍然有效 |
 | `two-factor-reset` NAME | | 为丢失了身份验证器和恢复码的人关闭两步验证；其控制台会话随之结束，所有者要求两步验证时，他下次登录会重新设置 |
-| `machines` NAME LIST | | 不是 owner 的人在全部非核心机器之外还能到的核心机器。LIST 点名机器，每个可带 `@END`；`none` 全部收回。人点名的机器不给期限就不过期 |
 
 **`beacon agent`** —— 成员名下的 Agent：
 
@@ -80,7 +80,7 @@ docker exec beacon beacon token list
 | `machines` NAME LIST | | 设置 Agent 能到达的机器，写成机器列表（见下） |
 | `remove` NAME | | 删除一个 Agent，连同它的令牌、OAuth 登录和密钥 |
 
-**机器列表**是 `all`、`none`，或逗号分隔的机器名。`all` 是全部非核心机器，含以后接入的；跟在它后面的名字是它还能到的核心机器（`all,ca-1`）。每个名字可以带 `@END`：一段时长（`72h`、`30d`）、一个日期（`2026-12-31`）、RFC 3339 时间，或 `never`。给 Agent 或令牌新点名的核心机器，不给期限就 30 天后到期；已经点名的机器保留原来的期限。只有主机上的 `beacon` 和 owner 能点名核心机器（[机器访问](permissions.md#machine-access)）。
+**机器列表**是 `all`、`none`，或逗号分隔的机器名。`all` 是全部机器，包括核心机器和以后接入的。每个名字可以带 `@END`，表示对它的访问何时到期：一段时长（`72h`、`30d`）、一个日期（`2026-12-31`）、RFC 3339 时间，或 `never`。已经点名的机器保留原来的期限，除非另给一个（[机器访问](permissions.md#machine-access)）。
 
 ### beacon token
 
@@ -93,49 +93,46 @@ docker exec beacon beacon token list
 | `revoke` NAME | | 立即删除一枚令牌 |
 | `ssh-key` NAME `add` KEY | | 给令牌加一把公钥（`@FILE` 从文件读） |
 | `ssh-key` NAME `remove` FINGERPRINT | | 删除令牌的一把密钥 |
-| `machines` NAME LIST | | 令牌经通道能到达的机器，写成[机器列表](#beacon-setup-user-agent)：`all` 为全部非核心机器，或点名机器 |
+| `machines` NAME LIST | | 令牌经通道能到达的机器，写成[机器列表](#beacon-setup-user-agent)：`all` 为全部机器，含以后接入的，或点名机器，每台都可以带期限 |
 | `claim` NAME | `-owner`、`-agent`、`-preset` | 把一枚旧式令牌归为某个成员的 Agent。`-owner` 指名所有者；`-agent` 指名 Agent（默认用令牌自己的名字）；`-preset` 取 `readonly`、`oncall`、`operator` 或 `custom`（保留原 scope），不能取要求令牌没有的 scope 的预设 |
 
 ### beacon machine, ssh
 
-机器、机器分组、访问规则和命令规则，以及 SSH 通道（[给 Agent 一台机器](../guide/machines.md)），以主机上的 `beacon` 身份执行：它什么都能做，包括核心机器和规则。`add` 会打印机器一侧需要做的配置。
+机器、机器分组、访问规则，以及 SSH 通道（[给 Agent 一台机器](../guide/machines.md)），以主机上的 `beacon` 身份执行：它什么都能做，包括核心机器。`add` 会打印机器一侧需要做的配置。
 
 **`beacon machine`**：
 
 | 子命令 | 参数 | 作用 |
 | --- | --- | --- |
-| `add` NAME HOST[:PORT] | `-protocol`、`-gateway`、`-user`、`-accounts`、`-labels`、`-groups`、`-databases`、`-platform`、`-critical`、`-note`、`-replace`、`-key`、`-host-key` | 固定机器的 host key 并按地址到达它。`-gateway` 指定另一台机器，Beacon 像 `ssh -J` 一样经它到达这台机器，用于 Beacon 到不了的网络中的机器：这时 HOST[:PORT] 是它在网关网络中的地址（[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）。`-user` 是机器上的默认账号（默认 `beacon`）；`-accounts` 是更多账号，`name` 或 `name:note`，逗号分隔（它打印的配置只为这些账号信任 Beacon 的证书）；`-labels` 是 `key=value` 标签；`-groups` 是它所在的机器分组；`-databases` 是它后面属于数据库的端口，`port=postgres` 或 `port=mysql`，逗号分隔，转发到这些端口时会记录 SQL 语句（不填时 5432 和 3306 按各自的数据库读取；[连数据库](../guide/machines.md#databases)）；`-platform` 为 `linux` 或 `other`；`-critical` 标记为核心机器，只有点名它的规则和 owner 能到；`-note` 写明它是什么；`-replace` 重新固定已添加机器的 host key。`-protocol telnet` 添加一台 Telnet 设备，它有 shell 和命令，没有文件：默认端口 23，通过地址或 `-gateway` 访问，没有 host key，也不需要设置；协议和地址一样，只有用 `-replace` 才会改变，重新添加会删除 Beacon 保存的登录信息（[Telnet 设备](../guide/machines.md#telnet-devices)） |
+| `add` NAME HOST[:PORT] | `-protocol`、`-gateway`、`-user`、`-accounts`、`-labels`、`-groups`、`-databases`、`-platform`、`-critical`、`-note`、`-replace`、`-key`、`-host-key` | 固定机器的 host key 并按地址到达它。`-gateway` 指定另一台机器，Beacon 像 `ssh -J` 一样经它到达这台机器，用于 Beacon 到不了的网络中的机器：这时 HOST[:PORT] 是它在网关网络中的地址（[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）。`-user` 是机器上的默认账号（默认 `beacon`）；`-accounts` 是更多账号，`name` 或 `name:note`，逗号分隔（它打印的配置只为这些账号信任 Beacon 的证书）；`-labels` 是 `key=value` 标签；`-groups` 是它所在的机器分组；`-databases` 是它后面属于数据库的端口，`port=postgres` 或 `port=mysql`，逗号分隔，转发到这些端口时会记录 SQL 语句（不填时 5432 和 3306 按各自的数据库读取；[连数据库](../guide/machines.md#databases)）；`-platform` 为 `linux` 或 `other`；`-critical` 标记为核心机器：只有 owner 能修改它，或修改这个标记；`-note` 写明它是什么；`-replace` 重新固定已添加机器的 host key。`-protocol telnet` 添加一台 Telnet 设备，它有 shell 和命令，没有文件：默认端口 23，通过地址或 `-gateway` 访问，没有 host key，也不需要设置；协议和地址一样，只有用 `-replace` 才会改变，重新添加会删除 Beacon 保存的登录信息（[Telnet 设备](../guide/machines.md#telnet-devices)） |
 | `add` NAME connector | 同上 | NAT 后的机器，用 `ssh -R` 向外连到 Beacon；`-key` 是它外连用的公钥，`-host-key` 它的 host key（缺省在首次连接时学习） |
 | `import` FILE | `-commit` | 逐行检查一个 CSV 机器文件（`name`、`address`、`accounts`、`groups`、`labels`、`note`）；加 `-commit` 时添加没有问题的行，并打印它们还剩什么要做（[从文件导入机器](../guide/machines.md#import-machines)） |
 | `set` NAME | `-accounts`、`-labels`、`-groups`、`-databases`、`-platform`、`-note`、`-critical`、`-gateway` | 修改机器的设置：给出的每个参数替换对应设置（`-labels -`、`-groups -` 和 `-databases -` 清空；`-critical true` 或 `false`；`-gateway MACHINE` 修改它的线路，`-gateway -` 让 Beacon 自己连接它的地址） |
 | `login` NAME | `-account`、`-username`、`-password-file`、`-login-prompt`、`-password-prompt`、`-shell-prompt`、`-clear` | 保存 Beacon 登录 Telnet 设备时某个账号（`-account`；不填则是默认账号）所用的登录信息：`-username` 是设备用户名，`-password-file FILE` 是密码，从文件读取，或用 `-` 从标准输入读取，从不写在命令行里；提示符是正则表达式（`""` 表示默认值）。没给的参数保持已保存的内容。`-clear` 删除它。Beacon 之后不再显示它（[Telnet 设备](../guide/machines.md#telnet-devices)） |
-| `who` NAME | | 谁能到达这台机器：每个人、Agent 和令牌，以哪些账号、能做什么、经由哪些规则 |
+| `who` NAME | | 谁能到达这台机器：每个人、Agent 和令牌，以哪些账号、经由哪些规则 |
 | `group` | `-parent` | 机器树：`group list`、`group add NAME [-parent ID]`、`group remove ID`、`group put ID MACHINE…` 和 `group take ID MACHINE…` |
 | `connector` NAME | `-key` | 设置或更换连接器机器外连用的密钥 |
 | `list` | | 每台机器：地址（经网关的机器带 `via GATEWAY`，Telnet 设备带 `(telnet)`）、账号、分组、host key、连接器是否在线 |
 | `remove` NAME | | 删除一台机器 |
 | `ca` | | 机器信任的 CA 公钥（`TrustedUserCAKeys`） |
 
-**`beacon access`** —— 谁能以哪些账号到达哪些机器、做什么（[访问规则](permissions.md#access-rules)）：
+**`beacon access`** —— 谁能以哪些账号使用哪些机器，以及哪些 Kubernetes 集群（[访问规则](permissions.md#access-rules)）：
 
 | 子命令 | 参数 | 作用 |
 | --- | --- | --- |
-| `list` | | 所有访问规则：主体、机器、账号、动作、状态 |
-| `add` | `-name`、`-subjects`、`-machines`、`-clusters`、`-accounts`、`-actions`、`-from`、`-until`、`-sources`、`-windows`、`-time-zone` | 一条规则。`-subjects` 为 `everyone`、`user:NAME`、`group:NAME`、`agent:NAME`、`token:NAME`，逗号分隔；`-machines` 为 `all`、机器名、`group:ID`、`label:KEY=VALUE`（核心机器只能按名字）；`-clusters` 用同样的方式选中 Kubernetes 集群，动作 `kube` 让规则里的主体使用它们（[Kubernetes 集群](../guide/kubernetes.md#access)）；`-accounts` 允许的账号（不填为全部）；`-actions` 取自 `shell`、`exec`、`upload`、`download`、`forward`、`copy`、`paste`（默认全部）和 `kube`（给了 `-clusters` 而没给 `-machines` 时默认只有它）；`-from` 和 `-until` 为 RFC 3339 时间；`-sources` 规则适用的来源网段（CIDR 或地址，逗号分隔）；`-windows` 规则适用的时段（`mon-fri 09:00-18:00;sat 10:00-14:00`），按 `-time-zone` 计（默认 UTC） |
+| `list` | | 所有访问规则：主体、机器、集群、账号、状态 |
+| `add` | `-name`、`-subjects`、`-machines`、`-clusters`、`-accounts`、`-from`、`-until`、`-actions` | 一条规则，让它的主体以 Beacon 提供的各种用法使用它选中的机器和集群。`-subjects` 为 `everyone`、`user:NAME`、`group:NAME`、`agent:NAME`、`token:NAME`，逗号分隔；`-machines` 为 `all`、机器名、`group:ID`、`label:KEY=VALUE`，核心机器与其他机器一样；`-clusters` 用同样的方式选中 Kubernetes 集群，规则里的主体用 kubectl 使用它们（[Kubernetes 集群](../guide/kubernetes.md#access)）；`-accounts` 允许的账号（不填为全部）；`-from` 和 `-until` 为 RFC 3339 时间。`-actions` 照收但不起作用，以兼容旧脚本 |
 | `remove` ID、`enable` ID、`disable` ID | | 删除规则，或启用、停用 |
 | `reach` SUBJECT | | 一个主体（`user:NAME`、`agent:NAME`、`token:NAME`）现在能到达什么，逐台机器列出 |
-| `commands` | `-name`、`-pattern`、`-action`、`-priority`、`-subjects`、`-machines`、`-message` | 命令规则：`commands list`、`commands add`（正则表达式 `-pattern`；`-action` 为 `block`、`alert` 或 `allow`；`-priority` 小的先应用；`-message` 是被拒绝者看到的话）和 `commands remove ID` |
 
 **`beacon ssh`** —— 掣动机器访问的刹车：
 
 | 子命令 | 作用 |
 | --- | --- |
-| `pause` | 立即停止 Agent 对所有机器的访问；访问规则和命令规则之外的刹车 |
+| `pause` | 立即停止 Agent 对所有机器的访问；访问规则和结束会话之外的刹车 |
 | `resume` | 恢复访问 |
 | `status` | 通道是否开启、自何时暂停、它的 host key |
 | `terminate` SESSION `-reason` TEXT | 立即结束一个进行中的会话；会话记录、审计日志和聊天会写明原因 |
-| `lock` SESSION [`-reason` TEXT] | 锁定一个带终端的进行中会话，直到解锁：使用者输入的内容被丢弃，机器的输出照常录制但不显示给对方 |
-| `unlock` SESSION | 让被锁定的会话继续 |
 
 ### beacon kube {#beacon-kube}
 
@@ -143,7 +140,7 @@ docker exec beacon beacon token list
 
 | 子命令 | 参数 | 做什么 |
 | --- | --- | --- |
-| `add` NAME | `-server`、`-ca`、`-insecure`、`-tls-server-name`、`-token`、`-client-cert`、`-client-key`、`-kubeconfig`、`-context`、`-impersonate`、`-labels`、`-groups`、`-critical`、`-note`、`-replace` | 添加集群：它的 API 服务器（`-server`，https），它所链到的 CA 证书（`-ca`，PEM；不填则用系统根证书），或用 `-insecure` 不校验证书，校验时使用的名称（`-tls-server-name`），以及 Beacon 保管的凭据：`-token`，或者 `-client-cert` 和 `-client-key`。也可以只给 `-kubeconfig FILE`，取其中 `-context` 的集群和用户（不填则用它的当前上下文；通过插件取凭据的用户会被拒绝）。`-impersonate` 让 Beacon 以操作者的身份访问集群；`-labels` 为 `key=value` 对，`-groups` 为机器分组 ID，供规则选中它；`-critical` 表示只能按名称选中；`-replace` 替换同名集群 |
+| `add` NAME | `-server`、`-ca`、`-insecure`、`-tls-server-name`、`-token`、`-client-cert`、`-client-key`、`-kubeconfig`、`-context`、`-impersonate`、`-labels`、`-groups`、`-critical`、`-note`、`-replace` | 添加集群：它的 API 服务器（`-server`，https），它所链到的 CA 证书（`-ca`，PEM；不填则用系统根证书），或用 `-insecure` 不校验证书，校验时使用的名称（`-tls-server-name`），以及 Beacon 保管的凭据：`-token`，或者 `-client-cert` 和 `-client-key`。也可以只给 `-kubeconfig FILE`，取其中 `-context` 的集群和用户（不填则用它的当前上下文；通过插件取凭据的用户会被拒绝）。`-impersonate` 让 Beacon 以操作者的身份访问集群；`-labels` 为 `key=value` 对，`-groups` 为机器分组 ID，供规则选中它；`-critical` 标记为核心集群：只有 owner 能修改它，或修改这个标记；`-replace` 替换同名集群 |
 | `list` | | 所有集群：服务器、凭据类型、是否模拟身份、是否核心、经 Beacon 访问的地址 |
 | `remove` NAME | | 移除集群及其凭据；其上打开的连接随之关闭 |
 | `check` NAME | | 向集群询问它的版本，以及它是否接受 Beacon 保管的凭据 |

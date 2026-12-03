@@ -25,7 +25,7 @@ Pick the switch by how much you want to stop:
 
 Revoking a token also ends the console sessions signed in with it. Revoking the token you signed in with signs you out.
 
-To hold one session rather than the agent, **Lock** it on **Sessions**, or `beacon ssh lock SESSION`: its connection stays open, but nothing typed reaches the machine until someone unlocks it. **End session**, or `beacon ssh terminate`, closes it ([Sessions, commands and transfers](machines.md#sessions)).
+To stop one session rather than the agent, **End session** on **Sessions**, or `beacon ssh terminate SESSION -reason TEXT`, closes it at once; its record says who ended it and why ([Sessions, commands and transfers](machines.md#sessions)).
 
 What the agent did (sessions, recordings, notes) stays for `ssh.keep` (180 days). Stopping an agent never deletes its record.
 

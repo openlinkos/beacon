@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-a17541f8
+sourceHash: sha256-af61356f
 ---
 
 # Kubernetes 集群
@@ -55,11 +55,11 @@ docker exec beacon beacon kube add staging -kubeconfig /data/staging.kubeconfig 
 
 ## 让人和 Agent 使用它 {#access}
 
-访问规则用唯一的动作 `kube` 让规则里的主体使用它选中的集群。选中集群的方式和选中机器一样：全部（核心集群除外）、按名称、按机器分组或按标签。
+访问规则让规则里的主体使用它选中的集群，就像让他们使用它选中的机器一样。选中集群的方式和选中机器一样：全部、按名称、按机器分组或按标签，核心集群也包括在内。
 
 ```bash
 docker exec beacon beacon access add -name "on call: production clusters" -subjects group:oncall,agent:claude-code \
-  -clusters label:env=prod -actions kube
+  -clusters label:env=prod
 ```
 
 在控制台里，访问规则的表单在 **机器** 旁边有 **Kubernetes 集群**。
@@ -92,7 +92,7 @@ KUBECONFIG=~/.kube/beacon-prod kubectl get deploy
 Beacon 拒绝请求时，`kubectl` 会像打印集群自己的错误那样打印 Beacon 给出的原因：
 
 ```
-Error from server (Forbidden): beacon: no access rule lets alice / claude-code use cluster prod (a rule selecting the cluster with the action kube); clusters you may use: staging
+Error from server (Forbidden): beacon: no access rule lets alice / claude-code use cluster prod (a rule that selects the cluster); clusters you may use: staging
 ```
 
 ## 记录了什么 {#record}
@@ -152,5 +152,5 @@ subjects:
 
 - 通过 SPDY 的 exec 和 attach（`kubectl` 1.30 之前，或设置了 `KUBECTL_REMOTE_COMMAND_WEBSOCKETS=false`）会以 `kube.spdy` 被拒绝：Beacon 只在 WebSocket 上记录它们。
 - 除 Pod 的 exec、attach 和端口转发之外的升级请求（例如通过 `proxy` 连到服务的 WebSocket）会以 `kube.upgrade` 被拒绝；普通的 `proxy` 请求可以通过，并会被记录。
-- 命令规则不作用于 Pod 里的 exec，Pod 里的会话也不能锁定或共享；可以观看和结束。
+- Pod 里的会话不能共享；可以观看和结束。
 - 控制台暂时还没有 Pod 的终端和文件管理器；人用 `kubectl`。

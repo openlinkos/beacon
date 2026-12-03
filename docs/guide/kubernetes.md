@@ -51,11 +51,11 @@ In the console, **Kubernetes clusters › Add cluster** takes the same. Through 
 
 ## Let people and agents use it {#access}
 
-An access rule lets its subjects use the clusters it selects, with the one action `kube`. It selects clusters as it selects machines: all of them (never a critical one), by name, by machine group or by label.
+An access rule lets its subjects use the clusters it selects, as it lets them use its machines. It selects clusters as it selects machines: all of them, by name, by machine group or by label, critical ones included.
 
 ```bash
 docker exec beacon beacon access add -name "on call: production clusters" -subjects group:oncall,agent:claude-code \
-  -clusters label:env=prod -actions kube
+  -clusters label:env=prod
 ```
 
 In the console, an access rule's form has **Kubernetes clusters** beside **Machines**.
@@ -88,7 +88,7 @@ An agent woken for an alert can name its run, so that the record ties its reques
 When Beacon refuses a request, `kubectl` prints Beacon's reason as the cluster's own errors are printed:
 
 ```
-Error from server (Forbidden): beacon: no access rule lets alice / claude-code use cluster prod (a rule selecting the cluster with the action kube); clusters you may use: staging
+Error from server (Forbidden): beacon: no access rule lets alice / claude-code use cluster prod (a rule that selects the cluster); clusters you may use: staging
 ```
 
 ## What is recorded {#record}
@@ -148,5 +148,5 @@ subjects:
 
 - exec and attach over SPDY (`kubectl` before 1.30, or with `KUBECTL_REMOTE_COMMAND_WEBSOCKETS=false`) are refused with `kube.spdy`: Beacon records them only over WebSocket.
 - Upgrades other than a pod's exec, attach and port-forward (a WebSocket to a service through `proxy`) are refused with `kube.upgrade`; plain `proxy` requests pass and are recorded.
-- Command rules do not apply to exec in pods, and a session in a pod cannot be locked or shared; it can be watched and ended.
+- A session in a pod cannot be shared; it can be watched and ended.
 - The console has no terminal or file manager for pods yet; people use `kubectl`.
