@@ -400,3 +400,51 @@ func TestEmergencySweepTellsTheGrantor(t *testing.T) {
 		t.Fatal(x)
 	}
 }
+
+// TestEmergencyEventsForEmail: the steps the people of an emergency access hear of by email are told
+// once each, after they are committed: the request, the approval, and the wait running out.
+func TestEmergencyEventsForEmail(t *testing.T) {
+	e := newEnv(t)
+	var mu sync.Mutex
+	var got []EmergencyEvent
+	e.v.d.OnEmergency = func(_ context.Context, ev EmergencyEvent) {
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, ev)
+	}
+	r := e.contact(EmergencyTakeover, 3)
+	if _, err := e.v.RequestEmergencyAccess(e.ctx, e.carol, "console", r.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.fresh(e.bob)
+	if _, err := e.v.ApproveEmergencyAccess(e.ctx, e.bob, "console", r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.v.RejectEmergencyAccess(e.ctx, e.bob, "console", r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.v.RequestEmergencyAccess(e.ctx, e.carol, "console", r.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.advance(3 * day)
+	for range 2 { // the wait runs out once, however often the vault looks
+		if _, err := e.v.Sweep(e.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	var kinds []string
+	for _, ev := range got {
+		if ev.Grantor != "bob" || ev.Grantee != "carol" || ev.Level != EmergencyTakeover || ev.WaitDays != 3 {
+			t.Errorf("an event: %+v", ev)
+		}
+		kinds = append(kinds, ev.Kind)
+	}
+	if !slices.Equal(kinds, []string{EmergencyAsked, EmergencyAllowed, EmergencyAsked, EmergencyLapsed}) {
+		t.Fatalf("events: %v", kinds)
+	}
+	if !got[2].GrantsAt.Equal(got[2].At.Add(3 * day)) {
+		t.Errorf("a request says when it is granted by itself: %+v", got[2])
+	}
+}

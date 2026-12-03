@@ -1,16 +1,17 @@
 // The pages a one-time link opens, before anyone is signed in: setting Beacon up with its first owner
-// (/setup, from beacon setup), joining with an invitation (/join) and choosing a new password with a
-// reset link (/reset). Each reads what its link is for (GET /api/v1/links/{code}) and uses it (POST),
-// which signs the person in, or sends them to sign in when their account has two-factor sign-in.
+// (/setup, from beacon setup), joining with an invitation (/join), choosing a new password with a reset
+// link (/reset) and confirming an email address (/verify). Each reads what its link is for (GET
+// /api/v1/links/{code}) and uses it (POST), which signs the person in, or sends them to sign in when their
+// account has two-factor sign-in; confirming an address signs nobody in.
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, ApiError, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { AuthLayout } from './signin'
 
-type LinkInfo = { kind: 'setup' | 'invite' | 'reset'; role?: string; note?: string; invited_by?: string; user?: string; expires: string; tokens?: string[] }
+type LinkInfo = { kind: 'setup' | 'invite' | 'reset' | 'verify'; role?: string; note?: string; invited_by?: string; user?: string; email?: string; expires: string; tokens?: string[] }
 
-type LinkRoute = 'setup' | 'join' | 'reset'
+type LinkRoute = 'setup' | 'join' | 'reset' | 'verify'
 
 export function LinkPage({ route, code }: { route: LinkRoute; code: string }) {
   const { t } = useI18n()
@@ -22,8 +23,9 @@ export function LinkPage({ route, code }: { route: LinkRoute; code: string }) {
   const [revoke, setRevoke] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [confirmed, setConfirmed] = useState(false)
 
-  const heading = { setup: t('Set Beacon up'), join: t('Join Beacon'), reset: t('Choose a new password') }[route]
+  const heading = { setup: t('Set Beacon up'), join: t('Join Beacon'), reset: t('Choose a new password'), verify: t('Confirm your email address') }[route]
   const roleName = (role?: string) => ({ viewer: t('Viewer'), oncall: t('On call'), operator: t('Operator'), owner: t('Owner') } as Record<string, string>)[role ?? ''] ?? role ?? ''
   const roleHelp = (role?: string) => ({
     viewer: t('Sees everything: alerts, machines, sessions and their replays, the configuration, the audit log.'),
@@ -35,8 +37,10 @@ export function LinkPage({ route, code }: { route: LinkRoute; code: string }) {
   function problem(err: unknown): string {
     const code = err instanceof ApiError ? err.code : ''
     switch (code) {
-      case 'link.not_found': return t('This link does not work: it was used already, or it is wrong. Ask an owner for a new one.')
-      case 'link.expired': return route === 'setup' ? t('This link has expired. Run beacon setup to make a new one.') : t('This link has expired; ask an owner for a new one.')
+      case 'link.not_found': return route === 'verify' ? t('This link does not work: it was used already, the address changed since, or it is wrong.')
+        : t('This link does not work: it was used already, or it is wrong. Ask an owner for a new one.')
+      case 'link.expired': return route === 'setup' ? t('This link has expired. Run beacon setup to make a new one.')
+        : route === 'verify' ? t('This link has expired: sign in and send a new one from My account.') : t('This link has expired; ask an owner for a new one.')
       case 'link.withdrawn': return t('This link no longer works: whoever made it may no longer make such a link. Ask an owner for a new one.')
       case 'setup.done': return t('Beacon is set up already: sign in, or ask an owner for an invitation.')
       case 'user.bad_username': return t('The username: use 2 to 32 lower-case letters, digits, dots, dashes and underscores, starting with a letter or a digit.')
@@ -72,7 +76,29 @@ export function LinkPage({ route, code }: { route: LinkRoute; code: string }) {
     }
   }
 
+  async function confirmAddress() {
+    setError('')
+    setBusy(true)
+    try {
+      await api.post('/links/' + encodeURIComponent(code), {})
+      setConfirmed(true)
+    } catch (err) {
+      setError(problem(err))
+      if (err instanceof ApiError && err.status === 410) void link.reload()
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const info = link.data
+  if (confirmed) {
+    return (
+      <AuthLayout title={heading}>
+        <p>{t('Confirmed: Beacon sends its security notices for {user} to {address} from now on.', { user: info?.user ?? '', address: info?.email ?? '' })}</p>
+        <a className="button primary" href="/workspace/">{t('Open Beacon')}</a>
+      </AuthLayout>
+    )
+  }
   if (!code || link.error) {
     return (
       <AuthLayout title={heading}>
@@ -82,6 +108,17 @@ export function LinkPage({ route, code }: { route: LinkRoute; code: string }) {
     )
   }
   if (!info) return <AuthLayout title={heading}><p className="muted-text">{t('Loading…')}</p></AuthLayout>
+  if (info.kind === 'verify') {
+    return (
+      <AuthLayout title={heading}>
+        <p>{t('Confirm that {address} is the address of {user}: Beacon then sends its security notices there. This signs nobody in.', { address: info.email ?? '', user: info.user ?? '' })}</p>
+        {error && <p className="operation-error" role="alert">{error}</p>}
+        <div className="form-actions">
+          <button type="button" className="button primary" disabled={busy} onClick={() => void confirmAddress()}>{t('Confirm the address')}</button>
+        </div>
+      </AuthLayout>
+    )
+  }
 
   let intro = ''
   if (info.kind === 'setup') intro = t('Make the first account. It is an owner: it invites people, sets their roles and manages every agent.')
@@ -92,6 +129,7 @@ export function LinkPage({ route, code }: { route: LinkRoute; code: string }) {
     <AuthLayout title={heading}>
       <p>{intro}</p>
       {info.note && <p className="field-help">{info.note}</p>}
+      {info.kind === 'invite' && info.email && <p className="field-help">{t('Joining with this link makes {address} your confirmed email address.', { address: info.email })}</p>}
       {error && <p className="operation-error" role="alert">{error}</p>}
       <form className="admin-form" onSubmit={e => void submit(e)} aria-busy={busy}>
         {info.kind !== 'reset' && (
@@ -125,7 +163,7 @@ export function LinkPage({ route, code }: { route: LinkRoute; code: string }) {
         ) : null}
         <div className="form-actions">
           <button type="submit" className="button primary" disabled={busy}>
-            {{ setup: t('Set Beacon up'), invite: t('Join'), reset: t('Change the password') }[info.kind]}
+            {{ setup: t('Set Beacon up'), invite: t('Join'), reset: t('Change the password'), verify: '' }[info.kind]}
           </button>
         </div>
       </form>

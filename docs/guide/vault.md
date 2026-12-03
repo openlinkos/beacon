@@ -197,8 +197,8 @@ As in Bitwarden, a person can name someone else of the team as a **trusted emerg
 
 1. You name a contact with a level and a wait time of 1 to 90 days (7 unless you choose), with a recent sign-in. At most 20.
 2. The contact accepts, in their own console.
-3. When it is needed, the contact asks for access. You are told at once: in the alert chat, in a banner above your vault, and by a count beside **Emergency access**.
-4. You approve, and access is granted then; or you reject, and the contact stays a contact who may ask again. If you do neither, access is granted when the wait time runs out.
+3. When it is needed, the contact asks for access. You are told at once: in the alert chat, in a banner above your vault, by a count beside **Emergency access**, and by email when you have a confirmed address ([Security notices](people.md#security-notices)).
+4. You approve, and access is granted then; or you reject, and the contact stays a contact who may ask again. If you do neither, access is granted when the wait time runs out. The contact is told by email when you approve, and both of you when the wait runs out.
 
 | Level | The contact may |
 | --- | --- |

@@ -400,8 +400,8 @@ func (s *Server) clientAddress(r *http.Request) string {
 
 // rememberDevice remembers the request's browser for username, after a second step that asked for it,
 // and sets its cookie. Remembering gives access, so it is recorded with the change or not made; a
-// failure leaves the sign-in as it is.
-func (s *Server) rememberDevice(w http.ResponseWriter, r *http.Request, username string) {
+// failure leaves the sign-in as it is. It reports whether the browser was remembered.
+func (s *Server) rememberDevice(w http.ResponseWriter, r *http.Request, username string) bool {
 	now := s.Auth.now()
 	token, d, err := s.Auth.Store.RememberDevice(username, store.SessionInfo{Address: s.clientAddress(r), UserAgent: r.UserAgent()},
 		func(d store.RememberedDevice) []store.AuditEntry {
@@ -410,9 +410,10 @@ func (s *Server) rememberDevice(w http.ResponseWriter, r *http.Request, username
 		})
 	if err != nil {
 		s.Log.Warn("a device could not be remembered; the sign-in goes on without it", "user", username, "err", err)
-		return
+		return false
 	}
 	http.SetCookie(w, rememberCookie(token, d.Expires, now))
+	return true
 }
 
 // RememberedView is a remembered device as its person sees it: never its token.

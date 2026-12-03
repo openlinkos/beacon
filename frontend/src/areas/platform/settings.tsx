@@ -3,7 +3,8 @@
 // /settings/{section} and if_version, so a change made meanwhile is refused rather than overwritten.
 // The alerting section (monitoring's) is the on-call path to people, with the people on call and the
 // hooks that wake agents (settings-alerting.tsx); notification channels have a page of their own
-// (/notifications). The API's settings.invalid answer has one complaint a line; each line that names a
+// (/notifications). The email section is the system mailer, with how it stands and a test email to the
+// owner's own address (POST /settings/email/test). The API's settings.invalid answer has one complaint a line; each line that names a
 // field goes under it.
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
@@ -15,19 +16,22 @@ import { Field, PageHeader, toast } from '../../ui'
 import { AgentHooks, OnCallPeople, onCallProblems } from './settings-alerting'
 import type { Hook, HookSecret, OnCaller } from './settings-alerting'
 
+type MailStatus = { configured: boolean; queued: number; last_sent?: string; last_error?: string; last_error_at?: string }
+
 type Section = {
   version: number
   section: string
   settings: Record<string, unknown>
   configured_secrets?: Record<string, boolean>
   configured_agent_secrets?: Record<string, HookSecret>
+  mail?: MailStatus // the email section's: how the mailer stands
 }
 
 type FieldDef = {
   path: string // key.sub within the section's settings
   label: string
   help?: string
-  kind: 'text' | 'bool' | 'duration' | 'list' | 'select' | 'secret' | 'people'
+  kind: 'text' | 'number' | 'bool' | 'duration' | 'list' | 'select' | 'secret' | 'people'
   options?: [string, string][]
   secret?: string // the secret's key, for kind secret
   configured?: string // the configured_secrets flag that says it is set
@@ -118,6 +122,18 @@ function useSections() {
           { path: '', label: t('VictoriaMetrics password'), kind: 'secret', secret: 'victoriametrics_password', configured: 'victoriametrics_password' },
         ],
       },
+      {
+        id: 'email', title: t('Email'), subtitle: t('The mail server Beacon sends its own email through: invitations and password reset links you choose to send, the links that confirm addresses, and security notices. Without one Beacon sends no email.'),
+        fields: [
+          { path: 'email.host', label: t('Mail server'), help: t('Its host name, such as smtp.example.com, without a port. Beacon needs its public address set to send links.'), kind: 'text' },
+          { path: 'email.port', label: t('Port'), help: t('587 for STARTTLS, 465 for TLS.'), kind: 'number' },
+          { path: 'email.security', label: t('Connection'), kind: 'select', options: [['starttls', 'STARTTLS'], ['tls', 'TLS'], ['none', t('Not encrypted: a relay on this host or network')]] },
+          { path: 'email.username', label: t('Username'), kind: 'text' },
+          { path: '', label: t('Password'), kind: 'secret', secret: 'email_password', configured: 'email_password' },
+          { path: 'email.from', label: t('From address'), help: t('Such as beacon@example.com.'), kind: 'text' },
+          { path: 'email.from_name', label: t('From name'), help: t('Empty: the name on the public pages.'), kind: 'text' },
+        ],
+      },
       // monitoring: the way to the people on call
       {
         id: 'alerting', title: t('Alerting'), subtitle: t('How the people on call are reached: the chat, phones and how long an acknowledgement holds. Other destinations are notification channels.'),
@@ -163,7 +179,7 @@ export function SettingsPage({ section }: { section: string }) {
           {current
             ? (
               <SectionForm key={current.id} id={current.id} title={current.title} subtitle={current.subtitle} fields={current.fields}
-                extra={current.id === 'alerting' ? alertingHooks : undefined} />
+                extra={({ alerting: alertingHooks, email: mailStatus } as Record<string, typeof alertingHooks>)[current.id]} />
             )
             : <p className="field-help">{t('There is no such section of the settings.')}</p>}
         </div>
@@ -177,6 +193,52 @@ function alertingHooks(data: Section, reload: () => Promise<unknown>, canSave: b
   return (
     <AgentHooks version={data.version} hooks={(data.settings.agents as Hook[] | null) ?? []}
       secrets={data.configured_agent_secrets ?? {}} canSave={canSave} reload={reload} />
+  )
+}
+
+// mailStatus is the email section's state below its form: the last failure, what waits, and the test.
+function mailStatus(data: Section, reload: () => Promise<unknown>, canSave: boolean): ReactNode {
+  return <MailState status={data.mail} reload={reload} canSave={canSave} />
+}
+
+function MailState({ status, reload, canSave }: { status?: MailStatus; reload: () => Promise<unknown>; canSave: boolean }) {
+  const { t, format } = useI18n()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const failed = status?.last_error && status.last_error_at && (!status.last_sent || Date.parse(status.last_error_at) > Date.parse(status.last_sent))
+
+  async function test() {
+    setBusy(true)
+    setError('')
+    try {
+      const out = await api.post<{ to: string }>('/settings/email/test')
+      toast(t('Test email sent to {address}', { address: out.to }))
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'mail.no_address') setError(t('You have no email address: add yours on My account first.'))
+      else if (err instanceof ApiError && err.code === 'mail.off') setError(t('Save a mail server and a from address first.'))
+      else setError(errorText(err))
+    } finally {
+      setBusy(false)
+      await reload()
+    }
+  }
+
+  return (
+    <section className="settings-section">
+      <h2>{t('Delivery')}</h2>
+      {failed && <p className="operation-error" role="status">{t('Last delivery failed: {reason}', { reason: status?.last_error ?? '' })} · {format.dateTime(status?.last_error_at ?? '')}</p>}
+      <p className="field-help">
+        {status?.last_sent ? t('Last sent {time}.', { time: format.relative(status.last_sent) }) : t('Nothing sent yet.')}
+        {status?.queued ? ' ' + t('{count} messages waiting for the mail server.', { count: status.queued }) : ''}
+      </p>
+      {error && <p className="operation-error" role="alert">{error}</p>}
+      {canSave && (
+        <div className="form-actions">
+          <button type="button" className="button" disabled={busy || !status?.configured} onClick={() => void test()}>{t('Send a test email')}</button>
+        </div>
+      )}
+      {canSave && <p className="field-help">{t('The test goes at once to your own address, from the saved settings.')}</p>}
+    </section>
   )
 }
 
@@ -279,6 +341,14 @@ function SectionForm({ id, title, subtitle, fields, extra }: {
                     <select id={fid} value={String(value(f) || f.options?.[0]?.[0] || '')} onChange={e => set(e.target.value)} disabled={!canSave}>
                       {f.options?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                     </select>
+                  </Field>
+                )
+              }
+              if (f.kind === 'number') {
+                return (
+                  <Field key={fid} label={f.label} help={f.help} htmlFor={fid} error={error}>
+                    <input id={fid} type="number" inputMode="numeric" min={0} className="mono-input" value={String(value(f) ?? '')} disabled={!canSave}
+                      onChange={e => set(e.target.value === '' ? 0 : Number(e.target.value))} />
                   </Field>
                 )
               }

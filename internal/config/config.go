@@ -49,6 +49,7 @@ type Config struct {
 	Credentials     Credentials     `json:"credentials"`
 	OAuth           OAuth           `json:"oauth"`
 	Security        Security        `json:"security"`
+	Email           Email           `json:"email"`
 
 	Feishu              Feishu              `json:"feishu"`
 	NotificationWebhook NotificationWebhook `json:"notification_webhook"`
@@ -266,6 +267,7 @@ type Secrets struct {
 	NotificationWebhookSecret string
 	SlackWebhookURL           string
 	HIBPAPIKey                string // Have I Been Pwned's API key, for the vault's breach report
+	EmailPassword             string // the mail server's password, for Beacon's own email (email.go)
 	PushoverUserKey           string
 	PushoverToken             string
 	BarkURL                   string
@@ -450,6 +452,7 @@ func (c *Config) defaults(sec Secrets) {
 		c.Pages.LinkTTL = Duration(30 * 24 * time.Hour)
 	}
 	c.Security.defaults()
+	c.Email.defaults()
 	c.agentDefaults()
 	if c.Escalation == nil {
 		ch := "none"
@@ -729,6 +732,7 @@ func (c *Config) validate() error {
 		bad("pages.link_ttl must be between 1h and 366 days (8784h)")
 	}
 	errs = append(errs, c.Security.validate()...)
+	errs = append(errs, c.validateEmail()...)
 	errs = append(errs, c.validateAgents()...)
 	return errors.Join(errs...)
 }

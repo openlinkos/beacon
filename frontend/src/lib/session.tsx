@@ -26,12 +26,15 @@ export type Me = {
     probe_now: boolean
     vault: boolean
     share_links: boolean
+    mail: boolean // a mail server is set: Beacon sends email
   }
   version: string
   links: { docs: string; api: string; openapi: string; mcp: string; repo: string; home: string }
   expires?: string
   csrf?: string
   terminal?: TerminalPrefs // a person's: how the console's terminal looks
+  email?: string // a person's address for Beacon's own email
+  email_verified?: boolean // they confirmed it: notices go there
 }
 
 export const MeContext = createContext<Me | null>(null)

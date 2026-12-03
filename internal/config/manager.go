@@ -41,6 +41,7 @@ type storedSecrets struct {
 	NotificationWebhookSecret string                 `json:"notification_webhook_secret,omitempty"`
 	SlackWebhookURL           string                 `json:"slack_webhook_url,omitempty"`
 	HIBPAPIKey                string                 `json:"hibp_api_key,omitempty"`
+	EmailPassword             string                 `json:"email_password,omitempty"`
 	PushoverUserKey           string                 `json:"pushover_user_key,omitempty"`
 	PushoverToken             string                 `json:"pushover_token,omitempty"`
 	BarkURL                   string                 `json:"bark_url,omitempty"`
@@ -74,6 +75,7 @@ type ConfiguredSecrets struct {
 	NotificationWebhook      bool                         `json:"notification_webhook"`
 	SlackWebhook             bool                         `json:"slack_webhook"`
 	HIBP                     bool                         `json:"hibp"`
+	EmailPassword            bool                         `json:"email_password"`
 	Pushover                 bool                         `json:"pushover"`
 	Bark                     bool                         `json:"bark"`
 	Healthchecks             bool                         `json:"healthchecks"`
@@ -120,6 +122,7 @@ type SecretUpdates struct {
 	NotificationWebhookSecret *string                      `json:"notification_webhook_secret,omitempty"`
 	SlackWebhookURL           *string                      `json:"slack_webhook_url,omitempty"`
 	HIBPAPIKey                *string                      `json:"hibp_api_key,omitempty"`
+	EmailPassword             *string                      `json:"email_password,omitempty"`
 	PushoverUserKey           *string                      `json:"pushover_user_key,omitempty"`
 	PushoverToken             *string                      `json:"pushover_token,omitempty"`
 	BarkURL                   *string                      `json:"bark_url,omitempty"`
@@ -475,6 +478,7 @@ func (m *Manager) viewLocked() SettingsView {
 			NotificationWebhook:      m.sec.NotificationWebhookURL != "" && m.sec.NotificationWebhookSecret != "",
 			SlackWebhook:             m.sec.SlackWebhookURL != "",
 			HIBP:                     m.sec.HIBPAPIKey != "",
+			EmailPassword:            m.sec.EmailPassword != "",
 			Pushover:                 m.sec.PushoverUserKey != "" && m.sec.PushoverToken != "",
 			Bark:                     m.sec.BarkURL != "",
 			Healthchecks:             m.sec.HealthchecksBridgeURL != "",
@@ -614,6 +618,7 @@ func applySecretUpdates(cur Secrets, up *SecretUpdates, agents []Agent) (Secrets
 		apply(&out.NotificationWebhookSecret, up.NotificationWebhookSecret, "notification_webhook_secret")
 		apply(&out.SlackWebhookURL, up.SlackWebhookURL, "slack_webhook_url")
 		apply(&out.HIBPAPIKey, up.HIBPAPIKey, "hibp_api_key")
+		apply(&out.EmailPassword, up.EmailPassword, "email_password")
 		apply(&out.PushoverUserKey, up.PushoverUserKey, "pushover_user_key")
 		apply(&out.PushoverToken, up.PushoverToken, "pushover_token")
 		apply(&out.BarkURL, up.BarkURL, "bark_url")
@@ -704,6 +709,7 @@ func toSecrets(s storedSecrets, sshPair storedSSHKeys) Secrets {
 		NotificationWebhookSecret: s.NotificationWebhookSecret,
 		SlackWebhookURL:           s.SlackWebhookURL,
 		HIBPAPIKey:                s.HIBPAPIKey,
+		EmailPassword:             s.EmailPassword,
 		PushoverUserKey:           s.PushoverUserKey,
 		PushoverToken:             s.PushoverToken,
 		BarkURL:                   s.BarkURL,
@@ -730,6 +736,7 @@ func fromSecrets(s Secrets) storedSecrets {
 		NotificationWebhookSecret: s.NotificationWebhookSecret,
 		SlackWebhookURL:           s.SlackWebhookURL,
 		HIBPAPIKey:                s.HIBPAPIKey,
+		EmailPassword:             s.EmailPassword,
 		PushoverUserKey:           s.PushoverUserKey,
 		PushoverToken:             s.PushoverToken,
 		BarkURL:                   s.BarkURL,

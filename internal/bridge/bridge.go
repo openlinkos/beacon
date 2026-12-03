@@ -32,6 +32,7 @@ import (
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/feishu"
 	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/metrics"
 	"github.com/openlinkos/beacon/internal/notify"
 	"github.com/openlinkos/beacon/internal/probenow"
@@ -147,6 +148,8 @@ type Bridge struct {
 	pushoverCancelCursor int // next group to check for cancellation, protected by mu
 	chatRecoveryCursor   int // next group to check for a pending Feishu recovery, protected by mu
 	sessionCardCursor    int // next group to check for session changes, protected by mu
+
+	mailer atomic.Pointer[mail.Service] // the system mailer (email.go); nil: none
 }
 
 const (
