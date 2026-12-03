@@ -21,13 +21,26 @@ import (
 // lineScreen follows what is typed into a terminal and checks each line against the command rules when
 // it is entered: a blocked line is not entered (Enter is withheld and the line erased with Ctrl-E
 // Ctrl-U), and the terminal says why.
+//
+// A session shared with others (share.go) has one screen for all who type: the line is the line, whoever
+// typed which part of it. It is checked against the session's own principal's rules and, when someone
+// else enters it, theirs too: a block by either withholds it.
 type lineScreen struct {
 	g    *Gate
 	who  Actor
 	m    store.Machine
 	s    *session
 	line []byte
-	esc  int // 0 none, 1 after ESC, 2 inside a CSI or SS3 sequence
+	esc  int     // 0 none, 1 after ESC, 2 inside a CSI or SS3 sequence
+	by   *typist // who is typing now: nil for the session's own user (the session's typing lock is held)
+}
+
+// screenAs is screen for what by typed: the session's own user when nil, else a participant of a share.
+// The session's typing lock is held.
+func (l *lineScreen) screenAs(by *typist, p []byte) []byte {
+	l.by = by
+	defer func() { l.by = nil }()
+	return l.screen(p)
 }
 
 // atPrompt reports whether what is typed now is a command line: always without the shell integration
@@ -84,23 +97,42 @@ func (l *lineScreen) screen(p []byte) []byte {
 // blocked applies the command rules to a typed line. A block rule withholds it; without the shell
 // integration the line is also what is recorded, with an alert rule's risk.
 func (l *lineScreen) blocked(typed string) bool {
-	r, ok := l.g.d.Store.CommandVerdict(l.who.Key, l.m, typed)
-	_, shell, _ := l.s.parts()
-	integrated := shell != nil && shell.integrated()
-	if ok && r.Action == store.CommandBlock {
-		_, _ = l.g.commandVerdictAsync(l.who, l.m, "shell", typed, r, l.s.record().ID, l.s.offset())
-		if n := l.s.notify; n != nil {
-			n(fmt.Sprintf("beacon: %v", blockedError(r)))
-		}
-		return true
+	who, rec := l.who, l.s.record()
+	var by *Actor
+	if l.by != nil { // entered through a share: theirs, on the record
+		who, by = l.by.who, &l.by.who
+		rec.Agent, rec.Principal = who.Name, who.Key
 	}
-	if !integrated {
+	type found struct {
+		r  store.CommandRule
+		ok bool
+	}
+	var rules []found
+	for _, a := range typists(l.who, by) {
+		r, ok := l.g.d.Store.CommandVerdict(a.Key, l.m, typed)
+		if ok && r.Action == store.CommandBlock {
+			_, _ = l.g.commandVerdictAsync(who, l.m, "shell", typed, r, rec.ID, l.s.offset())
+			msg := fmt.Sprintf("beacon: %v", blockedError(r))
+			if n := l.s.notify; n != nil {
+				n(msg)
+			}
+			if l.by != nil && l.by.tell != nil {
+				l.by.tell(msg)
+			}
+			return true
+		}
+		rules = append(rules, found{r, ok})
+	}
+	_, shell, _ := l.s.parts()
+	if shell == nil || !shell.integrated() {
 		v := verdict{}
-		if ok {
-			v, _ = l.g.commandVerdictAsync(l.who, l.m, "shell", typed, r, "", 0)
+		for _, f := range rules { // an alert rule of either flags it
+			if f.ok && (v.rule == "" || f.r.Action == store.CommandAlert && v.risk == "") {
+				v, _ = l.g.commandVerdictAsync(who, l.m, "shell", typed, f.r, "", 0)
+			}
 		}
 		l.s.flag(v.risk)
-		l.g.recordCommand(l.who, l.s.record(), "shell", typed, l.s.offset(), nil, 0, v)
+		l.g.recordCommand(who, rec, "shell", typed, l.s.offset(), nil, 0, v)
 	}
 	return false
 }

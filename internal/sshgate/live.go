@@ -17,12 +17,16 @@ import (
 // recording gets, without what is typed), locked and unlocked, and ended by a person.
 
 // LiveEvent is one event of a live session as a watcher gets it: o output, r a resize ("COLSxROWS"),
-// m a command starting (the command), x the exit status, and end when the session ends. T is seconds
-// since the session started, as in its recording.
+// m a command starting (the command) or a marker from Beacon, x the exit status, l the session locked
+// (Locked) or unlocked (none), and end when the session ends. A shared session (share.go) adds n, a line
+// for everyone in it (someone joined or left, locked or unlocked it), and p, who is in it now
+// (Participants). T is seconds since the session started, as in its recording.
 type LiveEvent struct {
-	Type string  `json:"type"`
-	T    float64 `json:"t"`
-	Data string  `json:"data,omitempty"`
+	Type         string        `json:"type"`
+	T            float64       `json:"t"`
+	Data         string        `json:"data,omitempty"`
+	Participants []Participant `json:"participants,omitempty"`
+	Locked       *SessionLock  `json:"locked,omitempty"`
 }
 
 // liveBacklog is how much output a watcher who joins late is given first, so the screen makes sense.
@@ -38,6 +42,14 @@ type liveSession struct {
 	size    int
 	subs    map[chan LiveEvent]struct{}
 	session *session
+
+	// What it is shared with (share.go), under sharing, which is taken before, never while, ls.mu, the
+	// session's or the recording's lock is held: its shares by ID, who is in it through them by
+	// participant ID, and the people removed from it, who may not join it again (by principal).
+	sharing sync.Mutex
+	shares  map[string]*share
+	people  map[string]*participant
+	barred  map[string]bool
 }
 
 // ErrTerminated is the answer to a tool call whose session someone ended.
@@ -59,7 +71,8 @@ func (l *liveSet) get(id string) *liveSession {
 
 // goLive makes the session visible as live once its recording has started.
 func (g *Gate) goLive(s *session, cast *recorder) {
-	ls := &liveSession{rec: s.rec, cols: s.cols, rows: s.rows, subs: map[chan LiveEvent]struct{}{}, session: s}
+	ls := &liveSession{rec: s.rec, cols: s.cols, rows: s.rows, subs: map[chan LiveEvent]struct{}{}, session: s,
+		shares: map[string]*share{}, people: map[string]*participant{}, barred: map[string]bool{}}
 	if ls.cols <= 0 || ls.rows <= 0 {
 		ls.cols, ls.rows = 120, 40
 	}
@@ -78,6 +91,7 @@ func (g *Gate) endLive(id string) {
 	if ls == nil {
 		return
 	}
+	ls.unshare() // its shares end with it; those in it leave as its watchers do
 	ls.mu.Lock()
 	defer ls.mu.Unlock()
 	for c := range ls.subs {
@@ -117,14 +131,73 @@ func (ls *liveSession) publish(e LiveEvent) {
 	}
 }
 
-// LiveHeader is what a watcher gets first: the session, its terminal's size, and who locked it when it
-// is locked.
+// LiveHeader is what a watcher gets first: the session, its terminal's size, who locked it when it is
+// locked, and who is in it through a share (share.go).
 type LiveHeader struct {
-	Type    string              `json:"type"` // header
-	Session store.SessionRecord `json:"session"`
-	Cols    int                 `json:"cols"`
-	Rows    int                 `json:"rows"`
-	Locked  *SessionLock        `json:"locked,omitempty"`
+	Type         string              `json:"type"` // header
+	Session      store.SessionRecord `json:"session"`
+	Cols         int                 `json:"cols"`
+	Rows         int                 `json:"rows"`
+	Locked       *SessionLock        `json:"locked,omitempty"`
+	Participants []Participant       `json:"participants,omitempty"`
+}
+
+// follow subscribes to ls: the header, then the output so far (up to liveBacklog), then each event as it
+// comes, ending with end. The channel closes when the session ends, ctx ends, or the follower falls
+// behind. It reports false for a session that has ended.
+func (ls *liveSession) follow(ctx context.Context) (LiveHeader, chan LiveEvent, bool) {
+	c := make(chan LiveEvent, 1024)
+	locked := ls.session.locked() // before ls.mu, which the recording takes while the session's lock is held
+	people := ls.participants()   // before ls.mu too (share.go)
+	ls.mu.Lock()
+	if ls.subs == nil {
+		ls.mu.Unlock()
+		return LiveHeader{}, nil, false
+	}
+	h := LiveHeader{Type: "header", Session: ls.rec, Cols: ls.cols, Rows: ls.rows, Locked: locked, Participants: people}
+	for _, e := range ls.backlog {
+		if len(c) == cap(c)-1 {
+			break
+		}
+		c <- e
+	}
+	ls.subs[c] = struct{}{}
+	ls.mu.Unlock()
+	context.AfterFunc(ctx, func() { ls.unfollow(c, LiveEvent{}) })
+	return h, c, true
+}
+
+// unfollow ends a follower's subscription, with last as its last event when it has a type and there is
+// room for it.
+func (ls *liveSession) unfollow(c chan LiveEvent, last LiveEvent) {
+	ls.mu.Lock()
+	defer ls.mu.Unlock()
+	if _, ok := ls.subs[c]; !ok {
+		return
+	}
+	if last.Type != "" {
+		select {
+		case c <- last:
+		default:
+		}
+	}
+	delete(ls.subs, c)
+	close(c)
+}
+
+// announce passes an event to every follower, without keeping it for those who come later: a line
+// about who joined or left, or who is in the session now. A follower too slow for it is dropped.
+func (ls *liveSession) announce(e LiveEvent) {
+	ls.mu.Lock()
+	defer ls.mu.Unlock()
+	for c := range ls.subs {
+		select {
+		case c <- e:
+		default:
+			delete(ls.subs, c)
+			close(c)
+		}
+	}
 }
 
 // Watch follows a live session that p may see in detail: the header, then the output so far (up to
@@ -142,30 +215,10 @@ func (g *Gate) Watch(ctx context.Context, p store.Principal, id string) (LiveHea
 		}
 		return LiveHeader{}, nil, fmt.Errorf("%w: %s", ErrNotLive, id)
 	}
-	c := make(chan LiveEvent, 1024)
-	locked := ls.session.locked() // before ls.mu, which the recording takes while the session's lock is held
-	ls.mu.Lock()
-	if ls.subs == nil {
-		ls.mu.Unlock()
+	h, c, ok := ls.follow(ctx)
+	if !ok {
 		return LiveHeader{}, nil, fmt.Errorf("%w: %s", ErrNotLive, id)
 	}
-	h := LiveHeader{Type: "header", Session: ls.rec, Cols: ls.cols, Rows: ls.rows, Locked: locked}
-	for _, e := range ls.backlog {
-		if len(c) == cap(c)-1 {
-			break
-		}
-		c <- e
-	}
-	ls.subs[c] = struct{}{}
-	ls.mu.Unlock()
-	context.AfterFunc(ctx, func() {
-		ls.mu.Lock()
-		defer ls.mu.Unlock()
-		if _, ok := ls.subs[c]; ok {
-			delete(ls.subs, c)
-			close(c)
-		}
-	})
 	return h, c, nil
 }
 
@@ -320,6 +373,8 @@ func (g *Gate) Lock(ctx context.Context, who Actor, id, reason string) (SessionL
 	if n := s.notify; n != nil {
 		n("beacon: " + who.Name + " locked this session" + why + ". Nothing you type reaches the machine until it is unlocked.")
 	}
+	ls.announce(LiveEvent{Type: "n", Data: "beacon: " + who.Name + " locked the session" + why + ". Nothing typed reaches the machine until it is unlocked."})
+	ls.announce(LiveEvent{Type: "l", Locked: &l})
 	if n := s.lockNote; n != nil {
 		n(&l)
 	}
@@ -372,6 +427,8 @@ func (g *Gate) Unlock(ctx context.Context, who Actor, id string) error {
 	if !cast.event("m", "beacon: "+who.Name+" unlocked the session") {
 		s.halt()
 	}
+	ls.announce(LiveEvent{Type: "n", Data: "beacon: " + who.Name + " unlocked the session."})
+	ls.announce(LiveEvent{Type: "l"})
 	if n := s.lockNote; n != nil {
 		n(nil)
 	}

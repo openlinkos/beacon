@@ -4,18 +4,21 @@
 // Two tabs can sit side by side (split), and what is typed can go to every open tab at once, under a
 // banner that says so. Copying and pasting follow the access rules' copy and paste actions. The font
 // size, the font and the theme are the person's own, kept on their account, in every tab. A tab whose
-// session someone locked says so until it is unlocked.
+// session someone locked says so until it is unlocked. A tab's session can be shared (share.tsx), and
+// the toolbar says who joined it.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, apiURL, csrf, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, setQuery, useQueryParam } from '../../lib/router'
+import { useMe } from '../../lib/session'
 import { defaultFontSize, fontSizes, terminalFonts, terminalThemes, useTerminalPrefs } from '../../lib/terminal-prefs'
 import type { TerminalFont, TerminalPrefs, TerminalTheme } from '../../lib/terminal-prefs'
 import { Drawer, EmptyState, Field, Modal, Terminal, Tree, toast, useAsk, useConfirm } from '../../ui'
 import type { TerminalEvent, TerminalHandle, TreeNode } from '../../ui'
 import { FAV, groupTree, setFavourite } from './machines'
+import { ShareControls } from './share'
 import { enc } from './types'
 import type { Listing, Machine, MachineGroup, MachineList } from './types'
 
@@ -31,6 +34,7 @@ const ended = (e: TerminalEvent): TerminalEvent => (e.status === 'error' && e.er
 
 export function TerminalWorkspace() {
   const { t } = useI18n()
+  const me = useMe()
   const list = useResource<MachineList>('/machines', { interval: 60_000 })
   const groups = useResource<{ groups: MachineGroup[] }>('/machine-groups')
   const wantMachine = useQueryParam('machine')
@@ -206,6 +210,9 @@ export function TerminalWorkspace() {
             <button type="button" className="button btn-sm icon-only" aria-label={t('Terminal appearance')} title={t('Terminal appearance')} onClick={() => setAppearance(true)}><Icon name="sliders" size="xs" /></button>
             <button type="button" className="button btn-sm" onClick={() => update(current.id, { key: current.key + 1, event: { status: 'connecting' } })}><Icon name="refresh-cw" size="xs" /><span>{t('Reconnect')}</span></button>
             <button type="button" className="button btn-sm" onClick={() => setFiles(true)}><Icon name="folder" size="xs" /><span>{t('Files')}</span></button>
+            {current.event.status === 'connected' && current.event.sessionId && (
+              <ShareControls id={current.event.sessionId} owner={me.username ? 'user:' + me.username : ''} participants={current.event.participants ?? []} compact />
+            )}
           </div>
         )}
         {broadcast && (
