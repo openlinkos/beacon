@@ -5,7 +5,7 @@
 
 import { errorText, localise, t } from './i18n'
 import { ask, h, icon, toast } from './ui'
-import type { FillResult, Item, Reply, Revealed, State } from './types'
+import { secretsAllowed, type FillResult, type Item, type Reply, type Revealed, type State } from './types'
 
 const params = new URLSearchParams(location.search)
 const inWindow = params.has('tab')
@@ -180,7 +180,7 @@ function fill(item: Item): Promise<void> {
 // ---- the list
 
 function row(item: Item): HTMLElement {
-  const secrets = item.permission !== 'view_without_secrets'
+  const secrets = secretsAllowed(item)
   const hasPassword = item.summary.has_password !== false
   const passwordTitle = !secrets ? t('hiddenPassword') : !hasPassword ? t('noPassword') : t('copyPassword')
   const username = item.summary.username ?? ''

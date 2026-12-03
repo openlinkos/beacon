@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,8 +31,30 @@ func TestConsoleSessionReachesTheVault(t *testing.T) {
 		t.Fatalf("create: %d %v", code, out)
 	}
 	id := out["id"].(string)
+	// a session made without signing in has the vault locked: secrets wait for the password
 	code, out = e.call("POST", "/api/v1/vault/items/"+id+"/reveal", e.viewer, `{"field":"password","purpose":"copy"}`,
 		"X-CSRF-Token", csrf, "Sec-Fetch-Site", "same-origin")
+	if code != http.StatusForbidden || out["code"] != "vault.locked" {
+		t.Fatalf("reveal while locked: %d %v", code, out)
+	}
+	req := httptest.NewRequest("POST", "https://beacon.example.com/api/v1/vault/unlock", strings.NewReader(`{"password":"correct horse battery"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CSRF-Token", csrf)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: e.viewer})
+	rec := httptest.NewRecorder()
+	e.mux.ServeHTTP(rec, req)
+	var key string
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == api.VaultCookie {
+			key = c.Value
+		}
+	}
+	if rec.Code != http.StatusOK || key == "" {
+		t.Fatalf("unlocking: %d %s", rec.Code, rec.Body)
+	}
+	code, out = e.call("POST", "/api/v1/vault/items/"+id+"/reveal", "", `{"field":"password","purpose":"copy"}`,
+		"X-CSRF-Token", csrf, "Sec-Fetch-Site", "same-origin", "Cookie", sessionCookie+"="+e.viewer+"; "+api.VaultCookie+"="+key)
 	if code != http.StatusOK || out["login"].(map[string]any)["password"] != "pw-0123456" {
 		t.Fatalf("reveal: %d %v", code, out)
 	}

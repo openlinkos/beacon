@@ -103,15 +103,15 @@ func (s *Service) Reports(ctx context.Context, p store.Principal, via string, in
 	var es []entry
 	err := s.read(p, func(st *state, w who) error {
 		st.eachItem(func(it *itemRow) {
-			r := st.itemRank(w, it)
-			if !it.Deleted.IsZero() || r == rankNone || st.borrowed(w, it) {
+			a := st.itemAccess(w, it)
+			if !it.Deleted.IsZero() || !a.sees() || st.borrowed(w, it) {
 				return
 			}
 			ref := ReportItem{ID: it.ID, Name: it.Name, Type: it.Type, Owner: it.Owner, CollectionIDs: slices.Clone(it.Collections)}
 			if ref.CollectionIDs == nil {
 				ref.CollectionIDs = []string{}
 			}
-			es = append(es, entry{ref: ref, row: *it, user: it.Summary.Username, uris: it.Summary.URIs, secret: r >= rankView && it.Summary.HasPassword})
+			es = append(es, entry{ref: ref, row: *it, user: it.Summary.Username, uris: it.Summary.URIs, secret: a.canSecrets() && it.Summary.HasPassword})
 		})
 		return nil
 	})

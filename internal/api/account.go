@@ -198,6 +198,7 @@ func (s *Server) finish(w http.ResponseWriter, r *http.Request, step Step, next 
 		return
 	}
 	http.SetCookie(w, s.sessionCookie(id, cs.Expires))
+	s.unlockAtSignIn(w, step.Account.Username, id)
 	_ = s.Auth.Store.Audit(store.AuditEntry{Time: s.Auth.now(), Actor: step.Account.Username, Via: "console", Action: "console_sign_in",
 		Detail: step.Method + ", until " + cs.Expires.UTC().Format(time.RFC3339)})
 	views := bridge.SignInSessionViews([]store.ConsoleSession{cs}, cs.Hash)
@@ -272,6 +273,7 @@ func (s *Server) signInCode(w http.ResponseWriter, r *http.Request) {
 func (s *Server) signOut(w http.ResponseWriter, _ *http.Request, c Session) {
 	_ = s.Auth.Store.DeleteConsoleSession(c.ID)
 	http.SetCookie(w, s.sessionCookie("", time.Time{}))
+	http.SetCookie(w, vaultCookie(""))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -504,6 +506,7 @@ func (s *Server) endMySession(w http.ResponseWriter, r *http.Request, c Session)
 	_ = s.Auth.Store.Audit(store.AuditEntry{Time: s.Auth.now(), Actor: c.Principal.Name(), Via: "console", Action: "console_sign_out", Target: c.Account.Username, Detail: id})
 	if id == c.Session.ID() {
 		http.SetCookie(w, s.sessionCookie("", time.Time{}))
+		http.SetCookie(w, vaultCookie(""))
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

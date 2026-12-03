@@ -1,5 +1,6 @@
-// The vault's tools: the generator, import (preview, then commit), export, and the health reports with
-// the vault's settings (the exposed-password check, the hosts API credentials may go to).
+// The vault's tools: the generator, import (preview, then commit), export, the person's domain rules,
+// and the health reports with the vault's settings (the exposed-password check, the hosts API
+// credentials may go to).
 import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
@@ -7,11 +8,13 @@ import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { href, Link, useLocation, workspacePath } from '../../lib/router'
 import { useMe } from '../../lib/session'
-import { EmptyState, Field, PageHeader, StatCard, copyText, toast } from '../../ui'
+import { DataTable, EmptyState, Field, PageHeader, StatCard, Tag, copyText, toast } from '../../ui'
+import type { Column } from '../../ui'
 import { PasswordOptionsForm } from './editor'
 import { GeneratorHistory, UsernameOptionsForm, useUsername, useUsernameOptions } from './generator'
-import { defaultPasswordOptions, downloadText, generatePassword, may, rememberGenerated, strengthOf, typeOf, usePassword } from './shared'
-import type { Collection, GeneratedKind, ItemType, PasswordOptions } from './shared'
+import { lockedBy } from './lock'
+import { canEdit, canManage, defaultPasswordOptions, downloadText, generatePassword, rememberGenerated, strengthOf, typeOf, usePassword } from './shared'
+import type { Collection, GeneratedKind, ItemType, PasswordOptions, Permission, VaultPreferences } from './shared'
 
 // ---- generator
 
@@ -25,6 +28,7 @@ function ToolsNav() {
     { path: '/vault/tools/generator', label: t('Generator') },
     { path: '/vault/tools/import', label: t('Import') },
     { path: '/vault/tools/export', label: t('Export') },
+    { path: '/vault/tools/domains', label: t('Domain rules') },
     ...(me.role === 'owner' && me.features.settings ? [{ path: '/vault/tools/settings', label: t('Settings') }] : []),
   ]
   return (
@@ -130,14 +134,15 @@ const formats: { id: string; label: string; accept: string }[] = [
 
 type Preview = { total: number; by_type: Record<string, number>; folders: string[]; names: string[]; problems: { record: number; name?: string; message: string }[]; imported?: number }
 
-function useWritableCollections(need: 'edit' | 'manage') {
+// useCollectionsWhere are the person's collections whose permission passes allowed.
+function useCollectionsWhere(allowed: (p: Permission) => boolean) {
   const collections = useResource<{ collections: Collection[] }>('/vault/collections')
-  return (collections.data?.collections ?? []).filter(c => may(c.permission, need))
+  return (collections.data?.collections ?? []).filter(c => allowed(c.permission))
 }
 
 export function ImportPage() {
   const { t } = useI18n()
-  const collections = useWritableCollections('edit')
+  const collections = useCollectionsWhere(canEdit)
   const [format, setFormat] = useState('bitwarden_json')
   const [target, setTarget] = useState('')
   const [content, setContent] = useState('')
@@ -239,7 +244,7 @@ export function ImportPage() {
 
 export function ExportPage() {
   const { t } = useI18n()
-  const collections = useWritableCollections('manage')
+  const collections = useCollectionsWhere(canManage)
   const [scope, setScope] = useState('')
   const [format, setFormat] = useState<'encrypted_json' | 'json' | 'csv'>('encrypted_json')
   const [password, setPassword] = useState('')
@@ -266,6 +271,7 @@ export function ExportPage() {
       if (out.attachments_left_out) toast(t('{count} attachments are not in the file: download them from their items', { count: out.attachments_left_out }), 'info')
       setPassword('')
     } catch (err) {
+      if (lockedBy(err)) return
       setProblem(err instanceof ApiError && err.code === 'vault.password_wrong' ? t('The password is not right.') : errorText(err))
     } finally {
       setBusy(false)
@@ -315,6 +321,111 @@ export function ExportPage() {
           </button>
         </div>
       </form>
+    </div>
+  )
+}
+
+// ---- domain rules: which domains count as one site, as Bitwarden's equivalent domains
+
+type GlobalDomains = VaultPreferences['global_equivalent_domains'][number]
+
+// DomainRulesPage is the person's custom groups of equivalent domains, and the global groups Beacon
+// knows with a way to exclude each (PATCH /vault/preferences). The vault cleans the domains up (lower
+// case, each its base domain), so the page shows what it answers.
+export function DomainRulesPage() {
+  const { t } = useI18n()
+  const preferences = useResource<VaultPreferences>('/vault/preferences')
+  const [groups, setGroups] = useState<string[] | null>(null) // the custom groups as typed; null: as saved
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  const p = preferences.data
+  const shown = groups ?? (p?.equivalent_domains ?? []).map(g => g.join(', '))
+  const excluded = new Set(p?.excluded_global_equivalent_domains ?? [])
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setProblem('')
+    try {
+      const equivalent = shown.map(text => text.split(/[\s,]+/).filter(Boolean)).filter(g => g.length > 0)
+      preferences.setData(await api.patch<VaultPreferences>('/vault/preferences', { equivalent_domains: equivalent }))
+      setGroups(null)
+      toast(t('Domain rules saved'))
+    } catch (err) {
+      setProblem(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function exclude(g: GlobalDomains, out: boolean) {
+    if (!p) return
+    setBusy(true)
+    try {
+      const list = (p.excluded_global_equivalent_domains ?? []).filter(id => id !== g.id)
+      preferences.setData(await api.patch<VaultPreferences>('/vault/preferences', { excluded_global_equivalent_domains: out ? [...list, g.id] : list }))
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const isExcluded = (g: GlobalDomains) => excluded.has(g.id) || !!g.excluded
+  const columns: Column<GlobalDomains>[] = [
+    {
+      key: 'domains', header: t('Domains'), primary: true, sortable: false, value: g => g.domains.join(', '),
+      render: g => <span className={isExcluded(g) ? 'vault-domains muted-text' : 'vault-domains'}>{g.domains.join(', ')}</span>,
+    },
+    {
+      key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '200px', render: g => (
+        <span className="vault-domain-actions">
+          {isExcluded(g) && <Tag name={t('Excluded')} />}
+          <button type="button" className="button btn-sm" disabled={busy} onClick={() => void exclude(g, !isExcluded(g))}>
+            {isExcluded(g) ? t('Include') : t('Exclude')}
+          </button>
+        </span>
+      ),
+    },
+  ]
+
+  return (
+    <div className="page-stack vault-narrow">
+      <PageHeader title={t('Domain rules')}
+        subtitle={t('A login whose website uses the default match, the base domain, also matches the other domains of its group; the other match types never do. The browser extension follows the same rules.')} />
+      <ToolsNav />
+      {preferences.error && <p className="operation-error">{errorText(preferences.error)}</p>}
+      <form className="panel panel-pad ws-form" onSubmit={e => void save(e)}>
+        <h2>{t('Custom equivalent domains')}</h2>
+        <p className="muted-text">{t('Each group lists domains that are one site, separated by commas: 2 to 50 domains in a group, and at most 100 groups.')}</p>
+        {p && shown.length === 0 && <p className="muted-text">{t('No groups of your own yet.')}</p>}
+        {shown.length > 0 && (
+          <div className="vault-domain-groups">
+            {shown.map((text, i) => (
+              <div key={i} className="vault-domain-group">
+                <input value={text} placeholder="example.com, example.net" aria-label={t('Equivalent domains')} autoComplete="off" spellCheck={false}
+                  onChange={e => setGroups(shown.map((x, j) => (j === i ? e.target.value : x)))} />
+                <button type="button" className="icon-button" aria-label={t('Remove')} title={t('Remove')} onClick={() => setGroups(shown.filter((_, j) => j !== i))}>
+                  <Icon name="x" size="xs" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {problem && <p className="operation-error" role="alert">{problem}</p>}
+        <div className="form-actions">
+          <button type="button" className="button" disabled={!p || shown.length >= 100} onClick={() => setGroups([...shown, ''])}>
+            <Icon name="plus" size="xs" /><span>{t('Add a group of domains')}</span>
+          </button>
+          <button type="submit" className="button primary" disabled={busy || groups === null}>{t('Save')}</button>
+        </div>
+      </form>
+      <section className="panel panel-pad vault-report">
+        <h2>{t('Global equivalent domains')}</h2>
+        <p className="muted-text">{t('Groups Beacon knows, such as the sites of one company. Exclude a group to keep its domains apart.')}</p>
+        <DataTable label={t('Global equivalent domains')} rows={p?.global_equivalent_domains} loading={preferences.loading} columns={columns}
+          rowKey={g => g.id} searchPlaceholder={t('Search domains')} />
+      </section>
     </div>
   )
 }

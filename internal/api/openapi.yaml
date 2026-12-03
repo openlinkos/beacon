@@ -93,7 +93,7 @@ components:
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
             vault.collection_not_empty, vault.exposed_check_off, vault.upstream, vault.unavailable, vault.anchor_pending,
-            vault.attachment_too_large, vault.storage_full, vault.emergency_state,
+            vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.locked,
             send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable,
@@ -196,7 +196,8 @@ components:
             folder_id: {type: string, description: "The caller's own folder"}
             favourite: {type: boolean, description: "The caller's own mark"}
             reprompt: {type: boolean, description: "Secrets need the person's password every time"}
-            permission: {type: string, enum: [view_without_secrets, view, edit, manage], description: "A person's permission"}
+            permission: {type: string, enum: [view_without_secrets, view, edit_except_secrets, edit, manage], description: "A person's permission: what their collections give together (view and edit_except_secrets make edit)"}
+            same_host: {type: boolean, description: "In a list for a page's address (uri): one of the login's addresses that match the page is on the page's own host and port, never only its base domain or an equivalent domain. What a browser extension fills when a page loads"}
             grant:
               type: object
               description: "An agent's grant"
@@ -242,6 +243,31 @@ components:
             favourite: {type: boolean}
             generate_key: {type: boolean, description: "An SSH key item: make a new Ed25519 pair"}
             revision: {type: integer, description: "Required to change anything but folder_id and favourite: the revision last seen"}
+    VaultLock:
+      type: object
+      description: "The vault's lock in the console session: it locks after the timeout without activity in the console, or when the browser restarts"
+      required: [timeout, locked]
+      properties:
+        timeout: {type: string, enum: ["1m", "5m", "15m", "30m", "1h", "4h", browser_restart]}
+        locked: {type: boolean}
+        locks_at: {type: string, format: date-time, description: "When it locks unless the person is active again; absent when locked or with browser_restart"}
+    VaultPreferences:
+      type: object
+      description: "A person's own vault preferences: the lock timeout and the domain rules"
+      properties:
+        lock_timeout: {type: string, enum: ["1m", "5m", "15m", "30m", "1h", "4h", browser_restart], description: "How long without activity in the console before the vault locks; 15m unless chosen"}
+        lock_timeouts: {type: array, items: {type: string}}
+        equivalent_domains: {type: array, items: {type: array, items: {type: string}}, description: "The person's own groups of equivalent domains, each kept as base domains"}
+        excluded_global_equivalent_domains: {type: array, items: {type: string}, description: "The ids of the global groups the person excluded"}
+        global_equivalent_domains:
+          type: array
+          description: "Beacon's global groups of equivalent domains"
+          items:
+            type: object
+            properties:
+              id: {type: string}
+              domains: {type: array, items: {type: string}}
+              excluded: {type: boolean}
     VaultTOTP:
       type: object
       required: [code, period, remaining, digits]
@@ -256,7 +282,7 @@ components:
       properties:
         kind: {type: string, enum: [person, group]}
         name: {type: string}
-        permission: {type: string, enum: [view_without_secrets, view, edit, manage]}
+        permission: {type: string, enum: [view_without_secrets, view, edit_except_secrets, edit, manage]}
     VaultCollection:
       type: object
       required: [id, name, members, permission, items, revision]
@@ -265,7 +291,7 @@ components:
         name: {type: string}
         description: {type: string}
         members: {type: array, items: {$ref: "#/components/schemas/VaultMember"}}
-        permission: {type: string, enum: [view_without_secrets, view, edit, manage], description: "The caller's; owners manage every collection"}
+        permission: {type: string, enum: [view_without_secrets, view, edit_except_secrets, edit, manage], description: "The caller's; owners manage every collection"}
         items: {type: integer}
         revision: {type: integer}
         created_at: {type: string, format: date-time}
@@ -2293,13 +2319,13 @@ paths:
     get:
       tags: [Governance]
       summary: The vault's state for the caller
-      description: "Any person or agent. Whether a recent sign-in is in force (verified_until), the window, the import formats, whether the exposed-password check is on, and the attachments' limits."
+      description: "Any person or agent. Whether a recent sign-in is in force (verified_until), the window, the import formats, whether the exposed-password check is on, the attachments' limits, and for a person in the console the vault's lock there (lock)."
       responses:
         "200":
           description: The vault's state for the caller
           content:
             application/json:
-              schema: {type: object, properties: {available: {type: boolean}, verified_until: {type: string, format: date-time}, recent_window_seconds: {type: integer}, exposed_check: {type: boolean}, import_formats: {type: array, items: {type: string}}, types: {type: array, items: {type: string}}, permissions: {type: array, items: {type: string}}, attachment_max_bytes: {type: integer}, attachment_vault_max_bytes: {type: integer, description: "0: no limit"}}}
+              schema: {type: object, properties: {available: {type: boolean}, verified_until: {type: string, format: date-time}, recent_window_seconds: {type: integer}, exposed_check: {type: boolean}, import_formats: {type: array, items: {type: string}}, types: {type: array, items: {type: string}}, permissions: {type: array, items: {type: string}}, attachment_max_bytes: {type: integer}, attachment_vault_max_bytes: {type: integer, description: "0: no limit"}, lock: {$ref: "#/components/schemas/VaultLock"}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/verify:
     post:
@@ -2318,6 +2344,75 @@ paths:
             application/json:
               schema: {type: object, properties: {verified_until: {type: string, format: date-time}}}
         default: {$ref: "#/components/responses/Error"}
+  /vault/unlock:
+    post:
+      tags: [Governance]
+      summary: Unlock the vault in the console
+      description: "A person's console session only. Takes the password, and the code with two-factor sign-in, under a sign-in's limits (auth.bad_password, auth.bad_code, auth.too_many_failures), and unlocks the vault in this browser: it sets a cookie without an expiry, which a browser restart drops. Signing in unlocks it too. It counts as a recent sign-in."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [password], properties: {password: {type: string}, code: {type: string}}}
+      responses:
+        "200":
+          description: Unlock the vault in the console
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultLock"}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/lock:
+    post:
+      tags: [Governance]
+      summary: Lock the vault in the console
+      description: "A person's console session only: locks the vault in this browser at once. Revealing, copying, TOTP codes, downloading files, cloning with secrets and exporting then answer vault.locked until it is unlocked."
+      responses:
+        "200":
+          description: Lock the vault in the console
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultLock"}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/activity:
+    post:
+      tags: [Governance]
+      summary: Keep the vault unlocked while the person is at work
+      description: "A person's console session only: the console says the person is active, and an unlocked vault stays unlocked for the timeout from now. It never unlocks a locked vault, and answers locked when the time already ran out."
+      responses:
+        "200":
+          description: Keep the vault unlocked while the person is at work
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultLock"}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/preferences:
+    get:
+      tags: [Governance]
+      summary: The person's vault preferences
+      description: "A person: their lock timeout, their own groups of equivalent domains, and Beacon's global groups with those they excluded."
+      responses:
+        "200":
+          description: The person's vault preferences
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultPreferences"}
+        default: {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [Governance]
+      summary: Change the person's vault preferences
+      description: "A person: what is left out stays. lock_timeout is 1m, 5m, 15m, 30m, 1h, 4h or browser_restart (no never); equivalent_domains replaces their own groups (at most 100, each of 2 to 50 host names, kept as base domains); excluded_global_equivalent_domains replaces the global groups they exclude, by id. Recorded."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, properties: {lock_timeout: {type: string}, equivalent_domains: {type: array, items: {type: array, items: {type: string}}}, excluded_global_equivalent_domains: {type: array, items: {type: string}}}}
+      responses:
+        "200":
+          description: Change the person's vault preferences
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultPreferences"}
+        default: {$ref: "#/components/responses/Error"}
   /vault/items:
     get:
       tags: [Governance]
@@ -2335,9 +2430,11 @@ paths:
           schema: {type: string, maxLength: 4096}
           description: >-
             A web page's address: only logins with an address that matches it by its match type, as
-            Bitwarden's clients match (domain, the default: the same base domain; host: the same host and
-            port; starts_with; exact; regex: a case-insensitive RE2 expression; never). The base domain comes
-            from a short built-in list of shared suffixes rather than the whole Public Suffix List.
+            Bitwarden's clients match (domain, the default: the same base domain, or one of its equivalent
+            domains under the person's domain rules; host: the same host and port; starts_with; exact; regex:
+            a case-insensitive RE2 expression; never). The base domain comes from a short built-in list of
+            shared suffixes rather than the whole Public Suffix List. Each item says whether it matches on
+            the page's own host (same_host).
       responses:
         "200":
           description: List items
@@ -2378,7 +2475,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Change an item
-      description: "A person with edit (folder and favourite: anyone who sees it). Secrets that change go to the password history (the last 5)."
+      description: "A person with edit (folder and favourite: anyone who sees it). Secrets that change go to the password history (the last 5). With edit_except_secrets, only what the person sees changes: a body with a secret value (a password, a TOTP, a card's number or code, a document number, a private key, an API secret, a hidden field's value, generate_key), or that changes the hidden fields, an SSH key's public half, an API credential's endpoint, method or header, or the collections, is refused (vault.denied)."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -2508,7 +2605,7 @@ paths:
     post:
       tags: [Governance]
       summary: Reveal an item's secrets
-      description: "A person with view and a recent sign-in (password every time for a reprompt item), naming the field and purpose (view, copy or fill) for the audit log; an agent with a read grant, giving its reason. A browser extension's device credential reveals only a login's password (field password) or its current TOTP code (field totp), to copy or fill, and gets the username, the addresses and that one secret (never the TOTP's secret, notes, custom fields or password history); recorded with via extension. Recorded before the secrets are unsealed. Limited to 60 in 10 minutes."
+      description: "A person with view (edit_except_secrets is not enough) and, in the console, the vault unlocked there (vault.locked otherwise), from a browser extension a recent sign-in (password every time for a reprompt item), naming the field and purpose (view, copy or fill) for the audit log; an agent with a read grant, giving its reason. A browser extension's device credential reveals only a login's password (field password) or its current TOTP code (field totp), to copy or fill, and gets the username, the addresses and that one secret (never the TOTP's secret, notes, custom fields or password history); recorded with via extension. Recorded before the secrets are unsealed. Limited to 60 in 10 minutes."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -2527,7 +2624,7 @@ paths:
     post:
       tags: [Governance]
       summary: An item's current TOTP code
-      description: "A person with view and a recent sign-in (password every time for a reprompt item). Recorded at most every 10 minutes per item."
+      description: "A person with view and the vault unlocked in the console (password every time for a reprompt item). Recorded at most every 10 minutes per item."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -2612,7 +2709,7 @@ paths:
     post:
       tags: [Governance]
       summary: Download an attachment
-      description: "As a reveal: a person with view on the item (view_without_secrets is not enough), a sign-in or the password entered again within the recent window, and password for a reprompt item. Recorded before the file is sent. Agents cannot."
+      description: "As a reveal: a person with view on the item (view_without_secrets and edit_except_secrets are not enough), the vault unlocked in the console, and password for a reprompt item. Recorded before the file is sent. Agents cannot."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
         - {name: attachment, in: path, required: true, schema: {type: string}}
@@ -3120,7 +3217,7 @@ paths:
     post:
       tags: [Governance]
       summary: Export
-      description: "A person, giving their password: their own vault, or a collection they manage, in Bitwarden's JSON (json), its password-protected form (encrypted_json, needs export_password) or Bitwarden's CSV (csv: logins and secure notes only, with a personal vault's columns or, for a collection, an organisation's; an API credential is a login). Recorded."
+      description: "A person, giving their password, with the vault unlocked in the console: their own vault, or a collection they manage, in Bitwarden's JSON (json), its password-protected form (encrypted_json, needs export_password) or Bitwarden's CSV (csv: logins and secure notes only, with a personal vault's columns or, for a collection, an organisation's; an API credential is a login). Recorded."
       requestBody:
         required: true
         content:

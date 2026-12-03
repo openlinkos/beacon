@@ -408,27 +408,32 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 
 | Operation | Who | What it does |
 | --- | --- | --- |
-| `GET /api/v1/vault` | person or agent | Whether a recent sign-in is in force (`verified_until`), the window, the import formats and whether the exposed-password check is on |
-| `POST /api/v1/vault/verify` | person | Take the password again (`password`); reveals, TOTP codes and grants need a sign-in or this within 15 minutes |
-| `GET /api/v1/vault/items` | person or agent | Items without their content, by name; `?type=`, `?folder=` (or `none`), `?collection=` (or `personal`), `?favourite=true`, `?trash=true`, `?search=`, and `?uri=` a web page's address: only logins with an address that [matches it](../guide/vault.md#matching). An agent sees only its granted items, never the trash; a browser extension only logins |
+| `GET /api/v1/vault` | person or agent | Whether a recent sign-in is in force (`verified_until`), the window, the import formats, whether the exposed-password check is on, and in the console the vault's `lock` there (`timeout`, `locked`, `locks_at`) |
+| `POST /api/v1/vault/verify` | person | Take the password again (`password`); grants, emergency access and the browser extension's reveals need a sign-in or this within 15 minutes |
+| `POST /api/v1/vault/unlock` | the session | [Unlock the vault](../guide/vault.md#lock) in this browser with the `password`, and a `code` under two-factor sign-in (`auth.bad_password`, `auth.bad_code`, `auth.too_many_failures`); sets a cookie without an expiry, and counts as a recent sign-in. Signing in unlocks it too |
+| `POST /api/v1/vault/lock` | the session | Lock the vault in this browser at once |
+| `POST /api/v1/vault/activity` | the session | The person is at work in the console: an unlocked vault stays unlocked for the timeout from now; a locked one stays locked |
+| `GET /api/v1/vault/preferences` | person | Their `lock_timeout`, their own `equivalent_domains`, the `global_equivalent_domains` and those they excluded (`excluded_global_equivalent_domains`) |
+| `PATCH /api/v1/vault/preferences` | person | Change them; what is left out stays. `lock_timeout` is `1m`, `5m`, `15m`, `30m`, `1h`, `4h` or `browser_restart`; `equivalent_domains` replaces their own groups (at most 100, each of 2 to 50 domains); `excluded_global_equivalent_domains` replaces the global groups they exclude, by `id` |
+| `GET /api/v1/vault/items` | person or agent | Items without their content, by name; `?type=`, `?folder=` (or `none`), `?collection=` (or `personal`), `?favourite=true`, `?trash=true`, `?search=`, and `?uri=` a web page's address: only logins with an address that [matches it](../guide/vault.md#matching), with the person's equivalent domains, each saying whether it matches on the page's own host (`same_host`). An agent sees only its granted items, never the trash; a browser extension only logins |
 | `POST /api/v1/vault/items` | person | Add an item (`type`, `name`, `notes`, `fields`, `login`, `card`, `identity`, `ssh_key`, `api`, `reprompt`, `collection_ids`, `folder_id`, `favourite`, `generate_key`) to their own vault or collections they may edit |
 | `GET /api/v1/vault/items/{id}` | person or agent | One item with its content, without secrets |
-| `PATCH /api/v1/vault/items/{id}` | person with `edit` | Change an item at its `revision`; what is left out stays. Folder and favourite need only that the person sees it |
+| `PATCH /api/v1/vault/items/{id}` | person with `edit` | Change an item at its `revision`; what is left out stays. Folder and favourite need only that the person sees it. With `edit_except_secrets`, a change that sends a secret or a hidden field's value, or changes the hidden fields, an SSH key, an API credential's endpoint, method or header, or the collections, answers `vault.denied` |
 | `DELETE /api/v1/vault/items/{id}` | person with `edit` | Move it to the trash |
 | `POST /api/v1/vault/items/{id}/restore` | person with `edit` | Bring it back from the trash |
 | `POST /api/v1/vault/items/{id}/purge` | person with `manage` | Delete a trashed item for good |
 | `PUT /api/v1/vault/items/{id}/password` | person with `edit`, or their browser extension | Change a login's `password`, the old one to its history; never a reprompt login from the extension |
 | `POST /api/v1/vault/items/{id}/password/compare` | person with `view`, or their browser extension | Whether `password` differs from the login's (`changed`), under a reveal's rules; nothing leaves Beacon, nothing is recorded |
 | `POST /api/v1/vault/logins` | person, or their browser extension | Save a login from a sign-in form (`uri`, `username`, `password`, `name`) in their own vault, with the page's origin as its address |
-| `POST /api/v1/vault/items/{id}/clone` | person who sees it | A new item with everything they may see of this one: its secrets only with `view` (then a recent sign-in, and `password` for a reprompt item), never its attachments or password history. Into their own vault or `collection_ids` they may edit, with `name` and `folder_id`. Not through emergency access, nor from the trash |
+| `POST /api/v1/vault/items/{id}/clone` | person who sees it | A new item with everything they may see of this one: its secrets only with `view`, `edit` or `manage` (then the vault unlocked, and `password` for a reprompt item), never its attachments or password history. Into their own vault or `collection_ids` they may edit, with `name` and `folder_id`. Not through emergency access, nor from the trash |
 | `POST /api/v1/vault/items/{id}/reveal` | person with `view`, or agent with `read` | The item whole, with its password history and current TOTP code. A person gives `field` and `purpose` (`view`, `copy` or `fill`), and `password` for a reprompt item; an agent gives its `reason`. A browser extension gets only the login's username, addresses and the one secret its `field` names (`password`, or `totp` for the current code) |
 | `POST /api/v1/vault/items/{id}/totp` | person with `view` | The current code, its period and the seconds left |
 | `GET /api/v1/vault/items/{id}/history` | person | What was done with the item, newest first |
 | `POST /api/v1/vault/items/{id}/use` | person, or agent with `use` or `read` | Send an API credential's request with its secret (`path`, `query`, `body`, `content_type`); returns `status`, `content_type` and the answer's text with the secret taken out |
 | `GET /api/v1/vault/items/{id}/attachments` | person | The item's files: `id`, `name`, `size`, `uploaded_at`, `uploaded_by` |
 | `POST /api/v1/vault/items/{id}/attachments` | person with `edit` | Attach a file: the body is the file, `?name=` its name. At most `credentials.attachment_max_mib`, within the vault's room |
-| `POST /api/v1/vault/items/{id}/attachments/{attachment}/download` | person with `view` | The file, as a reveal: a recent sign-in, and `password` for a reprompt item |
-| `DELETE /api/v1/vault/items/{id}/attachments/{attachment}` | person with `edit` | Delete a file |
+| `POST /api/v1/vault/items/{id}/attachments/{attachment}/download` | person with `view` | The file, as a reveal: the vault unlocked, and `password` for a reprompt item |
+| `DELETE /api/v1/vault/items/{id}/attachments/{attachment}` | person with `edit` | Delete a file (`edit_except_secrets` cannot) |
 | `GET /api/v1/vault/folders` | person | Their folders, each with how many items it holds |
 | `POST /api/v1/vault/folders` | person | Add a folder (`name`); `Work/Clients` nests Clients inside Work |
 | `PATCH /api/v1/vault/folders/{id}` | person | Rename it, and the folders nested in it with it |
@@ -472,6 +477,7 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `vault.denied` | 403 | The caller's permission does not allow this, or the caller has no vault (a token of its own, an agent without `secrets:use`) |
 | `vault.conflict` | 409 | It changed since the `revision` given; read it again |
 | `vault.reauth_required` | 403 | This needs a sign-in or the password entered again (`POST /api/v1/vault/verify`) within 15 minutes |
+| `vault.locked` | 403 | The vault is locked in this browser: unlock it (`POST /api/v1/vault/unlock`) |
 | `vault.password_wrong` | 403 | The password is not right |
 | `vault.rate_limited` | 429 | Too many reveals, uses or wrong passwords; wait a few minutes |
 | `vault.collection_not_empty` | 409 | Items are only in this collection; move or delete them first |

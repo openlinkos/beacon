@@ -3,7 +3,12 @@
 // the page's login form, or a lone username field on a page that asks for the password next, and never
 // submits. It refuses unless it runs in the top frame of the origin the extension matched, and reaches
 // into frames only of that same origin (a cross-origin frame's document cannot be read, and is skipped).
-export function fillLogin(username: string, password: string, expectedOrigin: string): { filled: boolean; reason?: string } {
+//
+// onLoad is for filling when a page loads, which the person did not ask for on this page: it fills only
+// a sign-in form nobody has started on. It leaves alone a form whose password field holds anything,
+// whose username field holds another username than the login's, or whose password field is for a new
+// password, and never fills a lone username field.
+export function fillLogin(username: string, password: string, expectedOrigin: string, onLoad: boolean): { filled: boolean; reason?: string } {
   if (window !== window.top || location.origin !== expectedOrigin) return { filled: false, reason: 'origin' }
 
   const docs: Document[] = [document]
@@ -42,13 +47,17 @@ export function fillLogin(username: string, password: string, expectedOrigin: st
     const before = inputs.filter(i => i !== target && textual(i) && visible(i) && i.form === target.form &&
       (i.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)
     const user = before.find(i => /\b(username|email)\b/.test(i.autocomplete)) ?? before[before.length - 1]
-    if (user && username) set(user, username)
+    const typed = user?.value.trim() ?? ''
+    if (onLoad && (target.value || target.autocomplete === 'new-password' || (typed && typed.toLowerCase() !== username.trim().toLowerCase()))) {
+      return { filled: false, reason: 'in_use' }
+    }
+    if (user && username && !(onLoad && typed)) set(user, username)
     if (password) set(target, password)
     target.focus()
     return { filled: true }
   }
 
-  if (username) {
+  if (username && !onLoad) {
     for (const doc of docs) {
       const lone = Array.from(doc.querySelectorAll('input')).find(i => textual(i) && visible(i) && userish(i))
       if (lone) {

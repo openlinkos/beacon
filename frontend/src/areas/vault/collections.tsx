@@ -11,10 +11,8 @@ import { useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, PageHeader, Tag, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { GrantsPanel } from './grants'
-import { may, permissionLabels } from './shared'
+import { canManage, permissionLabels, permissions } from './shared'
 import type { Collection, Member, Permission } from './shared'
-
-const permissions: Permission[] = ['view_without_secrets', 'view', 'edit', 'manage']
 
 export function CollectionsPage({ selected }: { selected?: string }) {
   const { t, format } = useI18n()
@@ -94,7 +92,7 @@ function CollectionDrawer({ collection, onClose, onSaved, onDeleted }: {
 }) {
   const { t, format } = useI18n()
   const me = useMe()
-  const manage = !collection || may(collection.permission, 'manage')
+  const manage = !collection || canManage(collection.permission)
   const people = useResource<{ users: Person[] }>(manage && me.role === 'owner' ? '/users' : null)
   const groups = useResource<{ groups: Group[] }>(manage ? '/groups' : null)
   const [name, setName] = useState(collection?.name ?? '')
@@ -216,7 +214,8 @@ function CollectionDrawer({ collection, onClose, onSaved, onDeleted }: {
         <dl className="vault-permission-help">
           <dt>{t(permissionLabels.view_without_secrets)}</dt><dd>{t('Sees the items without their secrets, and may send an API credential\'s request.')}</dd>
           <dt>{t(permissionLabels.view)}</dt><dd>{t('Also reveals and copies secrets and sees TOTP codes.')}</dd>
-          <dt>{t(permissionLabels.edit)}</dt><dd>{t('Also adds, changes, trashes and restores items.')}</dd>
+          <dt>{t(permissionLabels.edit_except_secrets)}</dt><dd>{t('Adds, changes, trashes and restores items, but never sees, copies or changes their secrets.')}</dd>
+          <dt>{t(permissionLabels.edit)}</dt><dd>{t('Reveals and copies secrets, and adds, changes, trashes and restores items.')}</dd>
           <dt>{t(permissionLabels.manage)}</dt><dd>{t('Also changes the members, deletes items for good and gives agents access.')}</dd>
         </dl>
         {problem && <p className="operation-error" role="alert">{problem}</p>}

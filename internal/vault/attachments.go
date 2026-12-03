@@ -137,7 +137,7 @@ func (st *state) attachable(w who, id string, size int64) (*itemRow, error) {
 	if !w.person() || it == nil || !st.visible(w, it) {
 		return nil, ErrNotFound
 	}
-	if st.itemRank(w, it) < rankEdit {
+	if !st.itemAccess(w, it).canEdit() {
 		return nil, ErrDenied
 	}
 	if !it.Deleted.IsZero() {
@@ -435,7 +435,7 @@ func (s *Service) OpenAttachment(ctx context.Context, p store.Principal, via, id
 		if it == nil || !st.visible(w, it) {
 			return ErrNotFound
 		}
-		if st.itemRank(w, it) < rankView {
+		if !st.itemAccess(w, it).canSecrets() {
 			return ErrDenied
 		}
 		i := slices.IndexFunc(it.Attachments, func(x attachmentRow) bool { return x.ID == aid })
@@ -480,8 +480,8 @@ func (s *Service) DeleteAttachment(ctx context.Context, p store.Principal, via, 
 		switch {
 		case i < 0:
 			return ErrNotFound
-		case st.itemRank(w, it) < rankEdit:
-			return ErrDenied
+		case !st.itemAccess(w, it).canEdit() || !st.itemAccess(w, it).canSecrets():
+			return ErrDenied // a file is a secret: deleting one needs seeing it
 		case !it.Deleted.IsZero():
 			return inputErr("restore the item from the trash before changing it")
 		}

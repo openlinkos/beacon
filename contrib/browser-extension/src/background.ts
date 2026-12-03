@@ -8,7 +8,7 @@
 
 import { fillLogin } from './fill'
 import { inlineOrigins, normaliseOrigin } from './origin'
-import type { Device, FillResult, InlineFillResult, Item, Message, OfferResult, OfferView, PageSettings, Reply, Revealed, State, User } from './types'
+import { secretsAllowed, type Device, type FillResult, type InlineFillResult, type Item, type Message, type OfferResult, type OfferView, type PageSettings, type Reply, type Revealed, type State, type User } from './types'
 
 type Credential = { origin: string; token: string; expires: string; user: User; device: Device }
 type Pending = { origin: string; verifier: string; state: string; tabId?: number; started: number }
@@ -126,10 +126,6 @@ function reveal(id: string, field: 'password' | 'totp', purpose: 'copy' | 'fill'
   return call<Revealed>('POST', itemsPath + '/' + encodeURIComponent(id) + '/reveal', { field, purpose, ...(password ? { password } : {}) })
 }
 
-function fillable(i: Item): boolean {
-  return i.permission !== 'view_without_secrets'
-}
-
 // ---- connecting: PKCE, with the code handed to the tab the extension opened
 
 function base64url(bytes: Uint8Array): string {
@@ -218,7 +214,7 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 
 async function state(): Promise<State> {
   const cred = await credential()
-  const local = await chrome.storage.local.get(['origin', 'inlineIcon', 'saveOffers', 'neverSave'])
+  const local = await chrome.storage.local.get(['origin', 'inlineIcon', 'autofillOnLoad', 'saveOffers', 'neverSave'])
   const session = await chrome.storage.session.get([pendingKey, errorKey])
   const pending = session[pendingKey] as Pending | undefined
   return {
@@ -229,6 +225,7 @@ async function state(): Promise<State> {
     user: cred?.user,
     device: cred?.device,
     inlineIcon: !!local.inlineIcon,
+    autofillOnLoad: !!local.autofillOnLoad,
     saveOffers: !!local.saveOffers,
     neverSave: Array.isArray(local.neverSave) ? local.neverSave : [],
   }
@@ -259,7 +256,9 @@ async function disconnect(): Promise<void> {
 
 // ---- filling
 
-async function fill(tabId: number, url: string, id: string, password?: string): Promise<FillResult> {
+// fill fills a login into the top frame of a tab still on url's origin; onLoad leaves a form the person
+// has started on alone (fill.ts).
+async function fill(tabId: number, url: string, id: string, password?: string, onLoad = false): Promise<FillResult> {
   let tab: chrome.tabs.Tab
   try {
     tab = await chrome.tabs.get(tabId)
@@ -275,7 +274,7 @@ async function fill(tabId: number, url: string, id: string, password?: string): 
     results = await chrome.scripting.executeScript({
       target: { tabId, frameIds: [0] },
       func: fillLogin,
-      args: [r.login?.username ?? '', r.login?.password ?? '', origin],
+      args: [r.login?.username ?? '', r.login?.password ?? '', origin, onLoad],
     })
   } catch {
     throw new Failure('no_access')
@@ -305,7 +304,7 @@ async function fillCommand(tab?: chrome.tabs.Tab): Promise<void> {
   }
   let found: Item[]
   try {
-    found = (await matches(url)).filter(fillable)
+    found = (await matches(url)).filter(secretsAllowed)
   } catch {
     await openPopup(tab.id)
     return
@@ -325,11 +324,18 @@ chrome.commands.onCommand.addListener((command, tab) => {
   if (command === 'fill-login') void fillCommand(tab)
 })
 
-// ---- the content script, registered only while the person wants the icon in login fields or the
-// offers to save and update logins: both read the pages they open
+// ---- the content script, registered only while the person wants the icon in login fields, filling
+// when a page loads or the offers to save and update logins: all three read the pages they open
+
+const readers = ['inlineIcon', 'autofillOnLoad', 'saveOffers']
 
 async function setInline(on: boolean): Promise<void> {
   await chrome.storage.local.set({ inlineIcon: on })
+  await reconcileInline()
+}
+
+async function setAutofill(on: boolean): Promise<void> {
+  await chrome.storage.local.set({ autofillOnLoad: on })
   await reconcileInline()
 }
 
@@ -340,8 +346,8 @@ async function setSaveOffers(on: boolean): Promise<void> {
 }
 
 async function reconcileInline(): Promise<void> {
-  const { inlineIcon, saveOffers } = await chrome.storage.local.get(['inlineIcon', 'saveOffers'])
-  const wanted = !!inlineIcon || !!saveOffers
+  const local = await chrome.storage.local.get(readers)
+  const wanted = readers.some(k => !!local[k])
   const allowed = await chrome.permissions.contains({ origins: inlineOrigins })
   const registered = await chrome.scripting.getRegisteredContentScripts({ ids: [inlineID] })
   if (wanted && allowed && registered.length === 0) {
@@ -349,12 +355,13 @@ async function reconcileInline(): Promise<void> {
   } else if ((!wanted || !allowed) && registered.length > 0) {
     await chrome.scripting.unregisterContentScripts({ ids: [inlineID] })
   }
-  if (wanted && !allowed) await chrome.storage.local.set({ inlineIcon: false, saveOffers: false })
+  if (wanted && !allowed) await chrome.storage.local.set({ inlineIcon: false, autofillOnLoad: false, saveOffers: false })
 }
 
 async function pageSettings(): Promise<PageSettings> {
-  const { inlineIcon, saveOffers } = await chrome.storage.local.get(['inlineIcon', 'saveOffers'])
-  return { inlineIcon: !!inlineIcon, saveOffers: !!saveOffers && !!(await credential()) }
+  const { inlineIcon, autofillOnLoad, saveOffers } = await chrome.storage.local.get(readers)
+  const connected = !!(await credential())
+  return { inlineIcon: !!inlineIcon, autofillOnLoad: !!autofillOnLoad && connected, saveOffers: !!saveOffers && connected }
 }
 
 void reconcileInline().catch(() => {})
@@ -365,7 +372,7 @@ async function inlineFill(sender: chrome.runtime.MessageSender, id: string): Pro
   const url = sender.tab?.url ?? sender.url ?? ''
   if (tabId === undefined || sender.frameId !== 0 || !/^https?:\/\//.test(url)) throw new Failure('no_access')
   const item = (await matches(url)).find(i => i.id === id)
-  if (!item || !fillable(item)) throw new Failure('vault.denied')
+  if (!item || !secretsAllowed(item)) throw new Failure('vault.denied')
   if (!url.startsWith('https://') || item.reprompt) {
     await openPopup(tabId, id)
     return { filled: false, opened: true }
@@ -380,6 +387,47 @@ async function inlineFill(sender: chrome.runtime.MessageSender, id: string): Pro
     throw err
   }
 }
+
+// ---- filling when a page loads, as Bitwarden's "Autofill on page load"
+//
+// Off at first. Once a page shows a password field, the content script asks once; the background decides
+// and fills the page itself, and answers nothing. It fills only the top frame of an https page,
+// only when Beacon lists exactly one login for the page, and only when that login is saved for the page's
+// very host (not through its base domain or an equivalent domain), the person may fill its secrets and it
+// does not ask for the password every time. Filling reveals the password as any fill does, so Beacon
+// records it. It never opens a window or asks for the password, and when it cannot fill (no recent
+// sign-in, say) nothing happens. It leaves a form the person has started on alone (fill.ts), and fills a
+// tab at one address at most once in 30 seconds, however often the page asks.
+
+const autofillAgain = 30_000
+const autofilled = new Map<string, number>()
+
+async function fillOnLoad(sender: chrome.runtime.MessageSender): Promise<void> {
+  const tabId = sender.tab?.id
+  const url = sender.tab?.url ?? ''
+  if (tabId === undefined || sender.frameId !== 0 || !url.startsWith('https://')) return
+  try {
+    if (sender.url && new URL(sender.url).origin !== new URL(url).origin) return
+    const now = Date.now()
+    for (const [k, at] of autofilled) if (now - at >= autofillAgain) autofilled.delete(k)
+    const key = tabId + ' ' + pageAddress(url)
+    if (autofilled.has(key)) return
+    autofilled.set(key, now)
+    const { autofillOnLoad } = await chrome.storage.local.get('autofillOnLoad')
+    if (!autofillOnLoad || !(await credential())) return
+    const found = await matches(url)
+    if (found.length !== 1) return
+    const [item] = found
+    if (!secretsAllowed(item) || item.reprompt || item.same_host !== true) return
+    await fill(tabId, url, item.id, undefined, true)
+  } catch {
+    // no recent sign-in, a limit, the page gone, Beacon out of reach: nothing is filled, and nothing said
+  }
+}
+
+chrome.tabs.onRemoved.addListener(tabId => {
+  for (const k of autofilled.keys()) if (k.startsWith(tabId + ' ')) autofilled.delete(k)
+})
 
 // ---- offering to save a new login or to update a changed password, as Bitwarden's notification bar
 //
@@ -540,7 +588,7 @@ chrome.alarms.onAlarm.addListener(alarm => {
 // ---- messages
 
 const extensionURL = chrome.runtime.getURL('')
-const fromPage: Message['type'][] = ['inlineMatches', 'inlineFill', 'openPopup', 'pageSettings', 'formSubmitted', 'pendingOffer', 'offerAction', 'openItem']
+const fromPage: Message['type'][] = ['inlineMatches', 'inlineFill', 'autofillOnLoad', 'openPopup', 'pageSettings', 'formSubmitted', 'pendingOffer', 'offerAction', 'openItem']
 
 async function handle(msg: Message, sender: chrome.runtime.MessageSender): Promise<unknown> {
   const own = (sender.url ?? '').startsWith(extensionURL)
@@ -573,12 +621,14 @@ async function handle(msg: Message, sender: chrome.runtime.MessageSender): Promi
       return null
     case 'setInline':
       return setInline(msg.on)
+    case 'setAutofill':
+      return setAutofill(msg.on)
     case 'setSaveOffers':
       return setSaveOffers(msg.on)
     case 'removeNever':
       return removeNever(msg.origin)
     case 'pageSettings':
-      if (sender.frameId !== 0) return { inlineIcon: false, saveOffers: false } satisfies PageSettings
+      if (sender.frameId !== 0) return { inlineIcon: false, autofillOnLoad: false, saveOffers: false } satisfies PageSettings
       return pageSettings()
     case 'formSubmitted':
       await formSubmitted(sender, msg)
@@ -598,10 +648,13 @@ async function handle(msg: Message, sender: chrome.runtime.MessageSender): Promi
       if (sender.frameId !== 0) throw new Failure('no_access')
       if (!(await credential())) return { connected: false, items: [] }
       const found = await matches(url)
-      return { connected: true, items: found.map(i => ({ id: i.id, name: i.name, username: i.summary.username ?? '', fillable: fillable(i) })) }
+      return { connected: true, items: found.map(i => ({ id: i.id, name: i.name, username: i.summary.username ?? '', fillable: secretsAllowed(i) })) }
     }
     case 'inlineFill':
       return inlineFill(sender, msg.id)
+    case 'autofillOnLoad':
+      await fillOnLoad(sender)
+      return null
     case 'openPopup': {
       const tabId = sender.tab?.id
       if (tabId === undefined) throw new Failure('no_access')
