@@ -139,6 +139,10 @@ type Credentials struct {
 	TwoFactorDirectoryCheck bool `json:"two_factor_directory_check,omitempty"`
 	// Policies are the owners' rules for everyone's vault (vault.Policies).
 	Policies vault.Policies `json:"policies,omitzero"`
+	// Admins are the vault's admins besides the owners, as Bitwarden's Admin role: people (alice) and
+	// groups of people (group:ops) who manage every collection and export the organisation, without
+	// being Beacon's owners. The vault's settings stay the owners'.
+	Admins []string `json:"admins,omitempty"`
 	// AttachmentMaxMiB is the most one file attached to an item may hold, in MiB (0: 100).
 	AttachmentMaxMiB int `json:"attachment_max_mib,omitempty"`
 	// AttachmentVaultMaxMiB is the most a vault's attachments may hold together, in MiB: each person's
@@ -539,6 +543,9 @@ func (c *Config) validate() error {
 	}
 	if err := c.Credentials.Policies.Check(); err != nil {
 		bad("credentials.policies: %v", err)
+	}
+	if err := vault.CheckAdmins(c.Credentials.Admins); err != nil {
+		bad("credentials.admins: %v", err)
 	}
 	if n := c.Credentials.SendFileMaxMiB; n < 0 || n > MaxAttachmentMiB {
 		bad("credentials.send_file_max_mib is 1 to 4096 (0: 100)")

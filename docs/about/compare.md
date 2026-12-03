@@ -272,7 +272,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | Collections | Yes | [Personal vault and collections](../guide/vault.md#sharing) |
 | Groups | Yes | [Personal vault and collections](../guide/vault.md#sharing) |
 | Collection permissions | Yes | View without passwords, view, edit except passwords, edit and manage ([Personal vault and collections](../guide/vault.md#sharing)) |
-| Roles: owner, admin, manager, user, custom | Partial | Beacon's owners manage every collection, and `manage` on a collection is much like a manager; no admin or custom roles ([Personal vault and collections](../guide/vault.md#sharing)) |
+| Roles: owner, admin, manager, user, custom | Partial | Beacon's owners and the vault's admins (people or groups an owner names) manage every collection, and `manage` on a collection is much like a manager; no custom roles ([Personal vault and collections](../guide/vault.md#sharing)) |
 | Policies | Partial | Two-factor sign-in, the password generator, no personal vault, no Send, the longest vault timeout, removed item types and the default match; no rules for the sign-in password or Send's options ([Policies](../guide/vault.md#policies)) |
 | Event logs | Yes | Every reveal, copy, use, export, grant and change, in the audit log and the item's history ([Security](../guide/vault.md#security)) |
 | An administrator recovering someone's account | Yes | An owner makes a password reset link; the vault stays readable, since the server holds its key ([Passwords](../guide/people.md#passwords)) |
@@ -373,7 +373,7 @@ Every row above marked Partial or No, in one place.
 
 **The vault, against Vaultwarden and Bitwarden:**
 
-- Partial: roles (no admin or custom roles); policies (none for the sign-in password or Send's options); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); import (sixteen formats); the browser extension (no stores, no Safari); the command line (on the host only).
+- Partial: roles (no custom roles); policies (none for the sign-in password or Send's options); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); import (sixteen formats); the browser extension (no stores, no Safari); the command line (on the host only).
 - No: passkeys kept in logins; several organisations; QR codes; email codes, YubiKey OTP and Duo; desktop and phone apps; the vault offline; email invitations and notices.
 
 ## How to check
