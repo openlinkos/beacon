@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-54df695f
+sourceHash: sha256-a656d57a
 ---
 
 # 停下 Agent，暂停一切
@@ -28,6 +28,8 @@ sourceHash: sha256-54df695f
 | 停下所有者 | `beacon user disable NAME`，或 `beacon user role NAME viewer`（[改角色、停用某个成员](people.md#change-a-role-disable-someone)） | 本人及其 Agent 的 SSH 连接关闭。停用账号还会结束此人的控制台登录 |
 
 吊销令牌也会结束用它登录的控制台会话。吊销你正用来登录的那个令牌，你会被登出。
+
+只想按住一个会话、而不是停下整个 Agent 时，在**会话**页上**锁定**它，或用 `beacon ssh lock SESSION`：连接保持打开，但解锁之前输入的任何内容都不会到达机器。**结束会话**或 `beacon ssh terminate` 则会关闭它（[会话、命令和传输](machines.md#sessions)）。
 
 Agent 做过的事（会话、录像、备注）保留 `ssh.keep`（180 天）。停下 Agent 永远不会删除记录。
 
