@@ -40,6 +40,9 @@ type ShellIO struct {
 	Started    func(ShellStart) // the session as it starts, after OnStart
 	Output     func(data []byte) error
 	Events     <-chan ShellEvent
+	// Locked says that someone locked the session (the lock) or unlocked it (nil), after the line in the
+	// terminal that says so; may be nil.
+	Locked func(*SessionLock)
 }
 
 // mayClipboard reports whether who may copy or paste (action) in a terminal on m as its account, now.
@@ -113,6 +116,13 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 			outMu.Lock()
 			defer outMu.Unlock()
 			_ = ioStreams.Output([]byte("\r\n" + msg + "\r\n"))
+		}
+	}
+	if ioStreams.Locked != nil {
+		s.lockNote = func(l *SessionLock) {
+			outMu.Lock()
+			defer outMu.Unlock()
+			ioStreams.Locked(l)
 		}
 	}
 	if err := s.start("shell", ""); err != nil {
@@ -206,6 +216,9 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 					}
 					win := struct{ Cols, Rows, Wpx, Hpx uint32 }{Cols: uint32(c), Rows: uint32(r)}
 					_, _ = tch.SendRequest("window-change", false, ssh.Marshal(&win))
+					continue
+				}
+				if s.held() { // locked: what is typed is dropped, not kept for later
 					continue
 				}
 				if ev.Paste && !g.mayClipboard(who, m, store.ActionPaste) { // read afresh: a rule may have changed

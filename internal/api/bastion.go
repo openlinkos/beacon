@@ -41,6 +41,7 @@ var bastionRoutes = []string{
 	"DELETE /api/v1/command-rules/{id}", "POST /api/v1/command-rules/check",
 	"GET /api/v1/sessions", "GET /api/v1/sessions/{id}", "GET /api/v1/sessions/{id}/recording", "GET /api/v1/sessions/{id}/commands",
 	"GET /api/v1/sessions/{id}/transfers", "POST /api/v1/sessions/{id}/terminate", "GET /api/v1/sessions/{id}/live",
+	"POST /api/v1/sessions/{id}/lock", "POST /api/v1/sessions/{id}/unlock",
 	"GET /api/v1/commands", "GET /api/v1/file-transfers",
 	"GET /api/v1/jobs", "POST /api/v1/jobs", "POST /api/v1/jobs/files", "GET /api/v1/jobs/{id}", "POST /api/v1/jobs/{id}/stop",
 }
@@ -99,6 +100,8 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/sessions/{id}/commands", s.withPrincipal("sessions:read|machines:ssh", s.sessionCommands))
 	mux.Handle("GET /api/v1/sessions/{id}/transfers", s.withPrincipal("sessions:read|machines:ssh", s.sessionTransfers))
 	mux.Handle("POST /api/v1/sessions/{id}/terminate", s.with("machines:write|machines:ssh", s.terminateSession))
+	mux.Handle("POST /api/v1/sessions/{id}/lock", s.with("machines:write|machines:ssh", s.lockSession))
+	mux.Handle("POST /api/v1/sessions/{id}/unlock", s.with("machines:write|machines:ssh", s.unlockSession))
 	mux.Handle("GET /api/v1/sessions/{id}/live", s.withPrincipal("sessions:read|machines:ssh", s.watchSession))
 	mux.HandleFunc("GET /api/v1/machines/{name}/terminal", s.machineTerminal)
 	mux.Handle("GET /api/v1/commands", s.withPrincipal("sessions:read|machines:ssh", s.commandRecords))
@@ -643,8 +646,17 @@ func (s *Server) checkCommand(w http.ResponseWriter, r *http.Request, who bridge
 
 func (s *Server) listSessions(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	q := r.URL.Query()
+	asCSV, ok := wantsCSV(w, r)
+	if !ok {
+		return
+	}
 	limit := 50
-	if v := q.Get("limit"); v != "" {
+	if asCSV {
+		var offset int
+		if !exportParams(w, q, &limit, &offset) {
+			return
+		}
+	} else if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 1000 {
 			writeError(w, http.StatusBadRequest, "bad_input", "limit is 1 to 1000")
@@ -664,9 +676,29 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request, p store.Pr
 	if !readTimes(w, q, &f.From, &f.To) {
 		return
 	}
+	if asCSV {
+		f.Limit = limit + 1 // one more, to tell that the export was cut
+	}
 	ss, err := s.SSH.SessionsFor(p, f)
 	if err != nil {
 		s.gateError(w, err)
+		return
+	}
+	if asCSV {
+		truncated := len(ss) > limit
+		ss = ss[:min(len(ss), limit)]
+		rows := make([][]string, 0, len(ss))
+		for _, v := range ss {
+			locked := ""
+			if v.Locked != nil {
+				locked = v.Locked.By
+			}
+			rows = append(rows, []string{v.ID, csvTime(v.Started), csvTime(v.Ended), v.Agent, v.Principal, v.Via, v.Machine, v.Account,
+				v.Kind, v.Command, strconv.FormatBool(v.Live), locked, csvInt(v.Exit), strconv.FormatInt(v.BytesIn, 10),
+				strconv.FormatInt(v.BytesOut, 10), strconv.Itoa(v.Commands), v.Risk, v.Stopped, v.StoppedBy, v.StopReason, v.Job})
+		}
+		writeCSV(w, "sessions", []string{"id", "started", "ended", "agent", "principal", "via", "machine", "account", "kind", "command",
+			"live", "locked_by", "exit", "bytes_in", "bytes_out", "commands", "risk", "stopped", "stopped_by", "stop_reason", "job"}, rows, -1, truncated)
 		return
 	}
 	next := ""
@@ -706,8 +738,9 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request, p store.Prin
 	}
 	writeJSON(w, http.StatusOK, struct {
 		sshgate.Transcript
-		Live bool `json:"live"`
-	}{t, s.SSH.Live(t.ID)})
+		Live   bool                 `json:"live"`
+		Locked *sshgate.SessionLock `json:"locked,omitempty"`
+	}{t, s.SSH.Live(t.ID), s.SSH.LockOf(t.ID)})
 }
 
 func (s *Server) sessionCommands(w http.ResponseWriter, r *http.Request, p store.Principal) {
@@ -740,6 +773,33 @@ func (s *Server) terminateSession(w http.ResponseWriter, r *http.Request, who br
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"session": r.PathValue("id"), "terminated": true})
+}
+
+// lockSession locks a live session with a terminal until it is unlocked: what its user types is dropped
+// and what the machine prints is recorded but not shown to them. The body, with an optional reason, may
+// be left out.
+func (s *Server) lockSession(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if r.ContentLength != 0 && !readJSON(w, r, &in) {
+		return
+	}
+	l, err := s.SSH.Lock(r.Context(), gateActor(who), r.PathValue("id"), in.Reason)
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"session": r.PathValue("id"), "locked": l})
+}
+
+// unlockSession lets a locked session go on.
+func (s *Server) unlockSession(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	if err := s.SSH.Unlock(r.Context(), gateActor(who), r.PathValue("id")); err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"session": r.PathValue("id"), "locked": nil})
 }
 
 // watchSession follows a live session over a WebSocket: a header message, the output so far, then each
@@ -798,11 +858,14 @@ func (s *Server) watchSession(w http.ResponseWriter, r *http.Request, p store.Pr
 
 // ---- command records and file transfers
 
-// recordFilter reads the filters the record lists share.
-func recordFilter(w http.ResponseWriter, r *http.Request, kind, risk string) (store.RecordFilter, bool) {
+// recordFilter reads the filters the record lists share; with asCSV, an export's limit and offset.
+func recordFilter(w http.ResponseWriter, r *http.Request, kind, risk string, asCSV bool) (store.RecordFilter, bool) {
 	q := r.URL.Query()
 	f := store.RecordFilter{Person: q.Get("person"), Actor: q.Get("actor"), Machine: q.Get("machine"), Kind: q.Get(kind), Risk: q.Get(risk),
 		Search: q.Get("q"), Limit: 50}
+	if asCSV {
+		return f, exportParams(w, q, &f.Limit, &f.Offset) && readTimes(w, q, &f.From, &f.To)
+	}
 	for name, into := range map[string]*int{"limit": &f.Limit, "offset": &f.Offset} {
 		if v := q.Get(name); v != "" {
 			n, err := strconv.Atoi(v)
@@ -817,8 +880,35 @@ func recordFilter(w http.ResponseWriter, r *http.Request, kind, risk string) (st
 }
 
 func (s *Server) commandRecords(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	f, ok := recordFilter(w, r, "kind", "risk")
+	asCSV, ok := wantsCSV(w, r)
 	if !ok {
+		return
+	}
+	f, ok := recordFilter(w, r, "kind", "risk", asCSV)
+	if !ok {
+		return
+	}
+	if asCSV {
+		start, limit := f.Offset, f.Limit
+		if f.To.IsZero() { // what comes in while the export reads its pages does not move them
+			f.To = time.Now()
+		}
+		out, total, err := exportPages(start, limit, func(offset, n int) ([]store.CommandRecord, int, error) {
+			f.Offset, f.Limit = offset, n
+			return s.SSH.CommandRecords(p, f)
+		})
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "records.unavailable", "the command records cannot be read")
+			return
+		}
+		rows := make([][]string, 0, len(out))
+		for _, c := range out {
+			rows = append(rows, []string{strconv.FormatUint(c.Seq, 10), csvTime(c.Time), c.Actor, c.Person, c.Agent, c.Principal, c.Via, c.Kind,
+				c.Machine, c.Account, c.Command, csvInt(c.Exit), strconv.FormatInt(c.Ms, 10), c.Risk, c.Rule, c.Session,
+				strconv.FormatFloat(c.Offset, 'f', -1, 64)})
+		}
+		writeCSV(w, "commands", []string{"seq", "time", "actor", "person", "agent", "principal", "via", "kind", "machine", "account",
+			"command", "exit", "duration_ms", "risk", "rule", "session", "offset"}, rows, total, start+len(out) < total)
 		return
 	}
 	out, total, err := s.SSH.CommandRecords(p, f)
@@ -830,8 +920,34 @@ func (s *Server) commandRecords(w http.ResponseWriter, r *http.Request, p store.
 }
 
 func (s *Server) transferRecords(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	f, ok := recordFilter(w, r, "operation", "result")
+	asCSV, ok := wantsCSV(w, r)
 	if !ok {
+		return
+	}
+	f, ok := recordFilter(w, r, "operation", "result", asCSV)
+	if !ok {
+		return
+	}
+	if asCSV {
+		start, limit := f.Offset, f.Limit
+		if f.To.IsZero() {
+			f.To = time.Now()
+		}
+		out, total, err := exportPages(start, limit, func(offset, n int) ([]store.TransferRecord, int, error) {
+			f.Offset, f.Limit = offset, n
+			return s.SSH.TransferRecords(p, f)
+		})
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "records.unavailable", "the file transfers cannot be read")
+			return
+		}
+		rows := make([][]string, 0, len(out))
+		for _, x := range out {
+			rows = append(rows, []string{strconv.FormatUint(x.Seq, 10), csvTime(x.Time), x.Actor, x.Person, x.Agent, x.Principal, x.Via,
+				x.Machine, x.Account, x.Operation, x.Path, x.To, strconv.FormatInt(x.Size, 10), x.Result, x.Error, x.Protocol, x.Session})
+		}
+		writeCSV(w, "file-transfers", []string{"seq", "time", "actor", "person", "agent", "principal", "via", "machine", "account",
+			"operation", "path", "to", "size", "result", "error", "protocol", "session"}, rows, total, start+len(out) < total)
 		return
 	}
 	out, total, err := s.SSH.TransferRecords(p, f)

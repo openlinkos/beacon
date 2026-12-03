@@ -60,6 +60,10 @@ type Me struct {
 	Expires  time.Time `json:"expires,omitzero"` // when the credential, or the console's session, ends
 	CSRF     string    `json:"csrf,omitempty"`   // the console session's CSRF secret, for its writes
 	Groups   []string  `json:"groups"`           // the person's user groups; for an agent, its owner's
+
+	// Terminal is how the console's terminal looks for a person (PUT /api/v1/me/preferences); none for
+	// an agent or a token.
+	Terminal *store.TerminalPrefs `json:"terminal,omitempty"`
 }
 
 // MeLinks are where the console points people for more.
@@ -150,6 +154,8 @@ func (s *Server) MeOf(p store.Principal, lang i18n.Lang) Me {
 		out.Groups = append(out.Groups, s.Bridge.UserGroupsOf(acc.Username)...)
 		if p.Person() {
 			out.DisplayName = acc.DisplayName
+			t := terminalOf(acc)
+			out.Terminal = &t
 		}
 	}
 	if lang == "" {
@@ -191,25 +197,42 @@ func (s *Server) callerLanguage(r *http.Request, acc store.Account) i18n.Lang {
 	return i18n.EN
 }
 
+// setPreferences keeps what the body names of a person's preferences: the console's language, how the
+// console's terminal looks, or both; what it leaves out stays as it was.
 func (s *Server) setPreferences(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	var in struct {
-		Language string `json:"language"`
+		Language *string              `json:"language"`
+		Terminal *store.TerminalPrefs `json:"terminal"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	lang, ok := i18n.Parse(in.Language)
-	if !ok || strings.ContainsRune(in.Language, '-') {
-		writeError(w, http.StatusBadRequest, "bad_input", "language is en or zh")
+	if in.Language == nil && in.Terminal == nil {
+		writeError(w, http.StatusBadRequest, "bad_input", "give language, terminal or both")
 		return
 	}
+	var lang i18n.Lang
+	if in.Language != nil {
+		l, ok := i18n.Parse(*in.Language)
+		if !ok || strings.ContainsRune(*in.Language, '-') {
+			writeError(w, http.StatusBadRequest, "bad_input", "language is en or zh")
+			return
+		}
+		lang = l
+	}
+	if in.Terminal != nil {
+		if err := in.Terminal.Check(); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+			return
+		}
+	}
 	_, console := sessionOf(r)
-	if !p.Person() && !console {
+	if !p.Person() && (!console || in.Terminal != nil) {
 		writeError(w, http.StatusForbidden, "auth.person_required", "preferences belong to people's accounts; an agent or a token has none")
 		return
 	}
 	if p.Person() {
-		err := s.Bridge.SetLanguage(p, viaOf(r), lang)
+		err := s.Bridge.SetPreferences(p, viaOf(r), lang, in.Terminal)
 		switch {
 		case errors.Is(err, bridge.ErrUnrecorded):
 			writeError(w, http.StatusServiceUnavailable, "audit.not_recorded", err.Error())
@@ -220,10 +243,29 @@ func (s *Server) setPreferences(w http.ResponseWriter, r *http.Request, p store.
 			return
 		}
 	}
-	if console && s.Console != nil {
+	if console && s.Console != nil && lang != "" {
 		s.Console.SetLanguage(w, lang)
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"language": string(lang)})
+	out := map[string]any{}
+	acc, hasAccount := s.Bridge.OwnAccount(p)
+	switch {
+	case lang != "":
+		out["language"] = string(lang)
+	case p.Person() && acc.Language != "":
+		out["language"] = acc.Language
+	}
+	if p.Person() && hasAccount {
+		out["terminal"] = terminalOf(acc)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// terminalOf is a person's terminal preferences, the zero value when they have none.
+func terminalOf(acc store.Account) store.TerminalPrefs {
+	if acc.Terminal == nil {
+		return store.TerminalPrefs{}
+	}
+	return *acc.Terminal
 }
 
 // catalogues holds each language's answer to GET /api/v1/i18n and its ETag, made once: the catalogue is

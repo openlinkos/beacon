@@ -35,8 +35,10 @@ type terminalClientMessage struct {
 
 // terminalServerMessage is what the terminal tells the browser besides the shell's output (binary).
 type terminalServerMessage struct {
-	Type      string `json:"type"` // ready, error or exit
+	Type      string `json:"type"` // ready, locked, unlocked, error or exit
 	SessionID string `json:"sessionId,omitempty"`
+	By        string `json:"by,omitempty"`     // locked: who locked the session
+	Reason    string `json:"reason,omitempty"` // locked: why, when they said
 	Machine   string `json:"machine,omitempty"`
 	User      string `json:"user,omitempty"` // ready: the account signed in as
 	// Copy and Paste say whether the access rules let the person copy from and paste into the
@@ -128,6 +130,16 @@ func (s *Server) machineTerminal(w http.ResponseWriter, r *http.Request) {
 		},
 		Output: ws.WriteBinary,
 		Events: events,
+		Locked: func(l *sshgate.SessionLock) {
+			mu.Lock()
+			id := sessionID
+			mu.Unlock()
+			if l == nil {
+				_ = ws.WriteJSON(terminalServerMessage{Type: "unlocked", SessionID: id, Machine: name})
+				return
+			}
+			_ = ws.WriteJSON(terminalServerMessage{Type: "locked", SessionID: id, Machine: name, By: l.By, Reason: l.Reason})
+		},
 	})
 	mu.Lock()
 	sid := sessionID

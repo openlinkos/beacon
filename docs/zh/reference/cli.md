@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c8d12928
+sourceHash: sha256-1150c625
 ---
 
 # 命令行
@@ -30,7 +30,7 @@ docker exec beacon beacon token list
 | `token` | 凭据：[create、list、revoke、ssh-key、machines、claim](#beacon-token) |
 | `machine` | 机器：[add、set、who、group、connector、list、remove、ca](#beacon-machine-ssh) |
 | `access` | 访问规则和命令规则：[list、add、remove、enable、disable、reach、commands](#beacon-machine-ssh) |
-| `ssh` | SSH 通道：[pause、resume、status、terminate](#beacon-machine-ssh) |
+| `ssh` | SSH 通道：[pause、resume、status、terminate、lock、unlock](#beacon-machine-ssh) |
 | `enroll` | 机器的网关令牌：[probe、host 或 heartbeat](#beacon-enroll-silence-drill) |
 | `silence` | 静默：[create、list、expire](#beacon-enroll-silence-drill) |
 | `vault` | 主机上的密码库集合：[import、export、purge](#beacon-vault) |
@@ -133,6 +133,8 @@ docker exec beacon beacon token list
 | `resume` | 恢复访问 |
 | `status` | 通道是否开启、自何时暂停、它的 host key |
 | `terminate` SESSION `-reason` TEXT | 立即结束一个进行中的会话；会话记录、审计日志和聊天会写明原因 |
+| `lock` SESSION [`-reason` TEXT] | 锁定一个带终端的进行中会话，直到解锁：使用者输入的内容被丢弃，机器的输出照常录制但不显示给对方 |
+| `unlock` SESSION | 让被锁定的会话继续 |
 
 ### beacon enroll, silence, drill
 
