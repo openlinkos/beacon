@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c1d34bde
+sourceHash: sha256-cb57f981
 ---
 
 # 与同类产品对比
@@ -20,7 +20,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 54 | 11 | 2 | 1 |
-| JumpServer | 40 | 4 | 8 | 5 |
+| JumpServer | 41 | 3 | 8 | 5 |
 | Vaultwarden 和 Bitwarden | 39 | 7 | 8 | 1 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH 以外的所有协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
@@ -144,7 +144,7 @@ Beacon 的跳板机只做 SSH。它用五分钟有效的证书连机器，所以
 | 标签 | 是 | [账号、分组和访问规则](../guide/machines.md#access-rules) |
 | 一台机器多个账号 | 是 | [账号、分组和访问规则](../guide/machines.md#access-rules) |
 | 连通性测试 | 是 | [检查机器 SSH](../guide/machines.md#check-machine-ssh) |
-| 跳板机直接连不到的网络里的机器 | 部分 | 每台这样的机器各自用 `ssh -R` 连出来；没有能通达整个网络的网关（[NAT 后面的机器](../guide/machines.md#machines-behind-nat)） |
+| 跳板机直接连不到的网络里的机器 | 是 | 网关：Beacon 能连上的一台机器像 `ssh -J` 一样为同一网络中的其他机器转接 SSH，这一跳用 Beacon 自己的证书，只需要对目标机器的访问；只有一跳，不能串联（[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）。或者每台机器各自用 `ssh -R` 连出来（[NAT 后面的机器](../guide/machines.md#machines-behind-nat)） |
 | 从文件批量导入机器 | 是 | CSV 文件，添加之前先逐行检查；在控制台、用 `beacon machine import` 和通过 REST（[从文件导入机器](../guide/machines.md#import-machines)） |
 | 组织：各有自己的机器和人员 | 否 | 一个 Beacon 只有一个团队 |
 | 收藏机器 | 是 | 星标，**收藏**排在机器树和终端树的最前面（[页面](../guide/console.md#the-pages)） |
@@ -372,7 +372,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 
 **跳板机，对比 JumpServer：**
 
-- 部分：跳板机连不到的网络里的机器（每台一个连接器）；用自己的 SSH 客户端（只能用登记过的密钥）；命令记录（退出码要 bash 4.4，程序里输入的行只在录像里）；数据库（端口转发，语句只在明文时、只对 PostgreSQL 和 MySQL 记录，从不拒绝，没有网页客户端）。
+- 部分：用自己的 SSH 客户端（只能用登记过的密钥）；命令记录（退出码要 bash 4.4，程序里输入的行只在录像里）；数据库（端口转发，语句只在明文时、只对 PostgreSQL 和 MySQL 记录，从不拒绝，没有网页客户端）。
 - 否：组织；账号模板；连接时指定账号；Ansible playbook；短信和 RADIUS；Kubernetes；Telnet；Web 应用。
 
 **密码库，对比 Vaultwarden 和 Bitwarden：**
@@ -389,7 +389,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | 监控项及其判定 | `internal/monitor`、`internal/monitors`、`internal/probe` | `TestQuorumOfLocations`、`TestDownAfterRetriesUpOnFirstSuccess`、`TestUpsideDownPauseMaintenance`、`TestClearStats` |
 | 通知渠道 | `internal/channels` | `TestChannelsDeliverAndRetry`、`TestTemplatesUsedForFiringAndRecovery` |
 | 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges`、`TestStatusPageLook`、`TestBadgeLooks` |
-| 跳板机 | `internal/sshgate`、`internal/store`（访问规则、命令规则和定时作业） | `TestAccessRules`、`TestAccessRuleConditions`、`TestRuleConditionsOnTheChannel`、`TestCommandRules`、`TestTerminateAndWatch`、`TestLockSession`、`TestShareSession`、`TestTerminalClipboardAndWatermark`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines` |
+| 跳板机 | `internal/sshgate`、`internal/store`（访问规则、命令规则和定时作业） | `TestAccessRules`、`TestAccessRuleConditions`、`TestRuleConditionsOnTheChannel`、`TestCommandRules`、`TestTerminateAndWatch`、`TestLockSession`、`TestShareSession`、`TestTerminalClipboardAndWatermark`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines`、`TestGatewayAddAndReach`、`TestGatewayHops` |
 | 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestMoreImportFormats`、`TestExportTheOrganisation`、`TestLinkedFields`、`TestForwardedEmailAliases`、`TestReports` |
 | 时间线 | `internal/bridge` | `TestTimeline` |
 | 控制台 | `frontend/src/areas`：monitoring、access、vault 和 platform | 自身没有单元测试；`internal/web` 测试提供它的部分 |

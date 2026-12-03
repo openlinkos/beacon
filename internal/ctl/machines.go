@@ -73,7 +73,7 @@ func machineRoutes(mux *http.ServeMux, s Service, m Machines, actor func(*http.R
 		switch {
 		case errors.Is(err, sshgate.ErrNoMachine):
 			code = http.StatusNotFound
-		case errors.Is(err, sshgate.ErrExists), errors.Is(err, sshgate.ErrAlias):
+		case errors.Is(err, sshgate.ErrExists), errors.Is(err, sshgate.ErrAlias), errors.Is(err, sshgate.ErrGatewayInUse):
 			code = http.StatusConflict
 		case errors.Is(err, sshgate.ErrUnreachable):
 			code = http.StatusBadGateway

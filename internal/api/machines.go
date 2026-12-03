@@ -55,6 +55,7 @@ func gateProblem(err error) (int, string, bool) {
 		{sshgate.ErrSetupFailed, http.StatusServiceUnavailable, "machine.setup_failed"},
 		{sshgate.ErrExists, http.StatusConflict, "machine.exists"},
 		{sshgate.ErrAlias, http.StatusConflict, "machine.alias"},
+		{sshgate.ErrGatewayInUse, http.StatusConflict, "machine.gateway_in_use"},
 		{sshgate.ErrResumeByPerson, http.StatusForbidden, "ssh.resume_forbidden"},
 		{sshgate.ErrNoFile, http.StatusNotFound, "file.not_found"},
 		{sshgate.ErrNotRegular, http.StatusBadRequest, "file.not_regular"},

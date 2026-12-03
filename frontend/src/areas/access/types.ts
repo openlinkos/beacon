@@ -15,7 +15,9 @@ type LastSession = { id: string; started: string; actor: string; kind: string; l
 export type Machine = {
   name: string
   metadata_version: number
-  address: string
+  address: string // where its gateway connects to, for a machine behind one
+  gateway?: string // the machine Beacon reaches it through
+  gateway_for?: string[] // the machines that go through it
   user: string
   host_key_fingerprint: string
   critical?: boolean
@@ -111,6 +113,7 @@ export type Session = {
   principal?: string
   via: string
   machine: string
+  gateway?: string // the machine Beacon reached the machine through
   account?: string
   kind: string
   command?: string

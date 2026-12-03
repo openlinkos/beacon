@@ -93,7 +93,7 @@ Beacon automatically generates and encrypts distinct Ed25519 host and certificat
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |
 | `ssh.public_address` | host:port | — | Where people and agents connect from outside, for the ssh configuration Beacon hands out |
-| `ssh.source_addresses` | list of CIDR ranges | — | When set, the certificates work only from these addresses |
+| `ssh.source_addresses` | list of CIDR ranges | — | When set, the certificates work only from these addresses (and loopback, for a machine behind NAT). A machine behind a gateway sees Beacon's connections come from the gateway, at an address in its own network, so its certificates carry no source addresses; the gateway's own certificates do |
 | `ssh.keep` | duration | `4320h` (180 days) | How long sessions and their recordings are kept. At least `24h` |
 | `ssh.watermark` | `core`, `all` or `off` | `core` | Where the console's terminal shows a watermark (the person's name, the time and the session, faint over the terminal): on critical machines, on every machine, or nowhere |
 | `ssh.recordings` | `dir` or `s3` | `dir` | Where sessions are recorded: the recordings directory under `data_dir`, or an S3-compatible bucket (`ssh.recordings_s3` names it) |

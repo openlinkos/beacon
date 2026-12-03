@@ -96,6 +96,7 @@ type (
 	saveMachineIn struct {
 		Name         string                   `json:"name" jsonschema:"the machine's host name: lower case letters, digits and dashes"`
 		Address      string                   `json:"address,omitempty" jsonschema:"to add a machine (or replace one): host or host:port Beacon connects to (port 22 by default), or connector for a machine behind NAT"`
+		Gateway      *string                  `json:"gateway,omitempty" jsonschema:"the machine Beacon reaches this one through, as ssh -J does, for a machine in a network Beacon cannot reach: address is then where the gateway connects to. Another machine, behind no gateway itself; empty for none"`
 		Replace      bool                     `json:"replace,omitempty" jsonschema:"add it again, pinning its host key again after a reinstall"`
 		User         *string                  `json:"user,omitempty" jsonschema:"the default account; beacon for a new machine"`
 		Accounts     *[]store.MachineAccount  `json:"accounts,omitempty" jsonschema:"the machine's accounts, each with a note on what it may do"`
@@ -322,7 +323,9 @@ func addMachineTools(s *mcp.Server, g SSH) {
 		Description: "Add a machine (give its address; Beacon pins its host key) or change one (its accounts, labels, groups, platform, note, " +
 			"critical flag, database ports; a field left out stays). A new machine must then trust Beacon's certificate authority: the result's setup is " +
 			"what to run on it as root. A machine behind NAT is added with the address connector and the key it connects out with; the " +
-			"result's connector.script is its whole setup. Changing machines takes machines:write and access to all machines."},
+			"result's connector.script is its whole setup. A machine in a network Beacon cannot reach is added with a gateway, another machine " +
+			"there that Beacon reaches, and its address in that network; changing the gateway changes its route. " +
+			"Changing machines takes machines:write and access to all machines."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in saveMachineIn) (*mcp.CallToolResult, sshgate.Added, error) {
 			who, err := gate(ctx, "machines:write")
 			if err != nil {
@@ -330,6 +333,9 @@ func addMachineTools(s *mcp.Server, g SSH) {
 			}
 			if _, exists := g.Gate.Store().Machine(in.Name); !exists || in.Address != "" || in.Replace {
 				add := sshgate.MachineInput{Name: in.Name, Address: in.Address, Replace: in.Replace, ConnectorKey: in.ConnectorKey, HostKey: in.HostKey}
+				if in.Gateway != nil {
+					add.Gateway = *in.Gateway
+				}
 				if in.User != nil {
 					add.User = *in.User
 				}
@@ -358,7 +364,7 @@ func addMachineTools(s *mcp.Server, g SSH) {
 				return nil, a, err
 			}
 			v, err := g.Gate.Update(ctx, who, in.Name, sshgate.MachineUpdate{Note: in.Note, Critical: in.Critical, User: in.User, Accounts: in.Accounts,
-				Platform: in.Platform, Labels: in.Labels, Groups: in.Groups, Databases: in.Databases, IfVersion: in.IfVersion})
+				Platform: in.Platform, Labels: in.Labels, Groups: in.Groups, Databases: in.Databases, Gateway: in.Gateway, IfVersion: in.IfVersion})
 			return nil, sshgate.Added{Machine: v}, err
 		})
 

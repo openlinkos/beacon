@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-1b5a1304
+sourceHash: sha256-6fb7e403
 ---
 
 # 给 Agent 一台机器
@@ -83,9 +83,9 @@ CA 的私钥能让持有者进入每一台信任它的机器。它从不离开�
 
 一台机器只有一条记录：不论谁来添加，Beacon 都拒绝在另一台机器的地址上、或用另一台机器名下的任何一把主机密钥添加机器（`machine.alias`）。一台机器名下有它添加时出示的每一把主机密钥，不论固定的是哪一把；Beacon 开始全部询问之前添加的机器，在用 `-replace` 重新添加之前，名下只有固定的那一把。从另一台机器的镜像克隆出来的机器，在生成自己的主机密钥之前（`rm /etc/ssh/ssh_host_*; ssh-keygen -A`，再重新加载 sshd），和那台机器共用主机密钥。Beacon 自己主机上的机器，即回环或链路本地地址、`localhost` 上的机器，只能在主机上用 `beacon machine add` 添加。Beacon 启动时，会在日志里列出在开始拒绝之前就被记录了两次的机器；把不该有的那条记录移除。
 
-持有 `machines:write` 并能访问全部机器的人，在控制台的**机器**页做同样的事：点名机器的凭据不能添加、修改或移除任何机器（[修改机器](../reference/permissions.md#changing-machines)）。**添加机器**填写名字、Beacon 如何连接它（**通过地址**，即 `host` 或 `host:port`；或 **NAT 之后：由它向外连接**，并填它向外连接用的密钥）、账号（除非修改，第一个是 `beacon`）、**机器分组**、标签、操作系统、备注；所有者还可以标为核心机器。添加后抽屉显示机器上要做的配置，和命令打印的是同一段。有 `machines:write` 时，机器的抽屉在**机器需要的设置**里再次显示它。抽屉的**编辑**可以改备注、账号、机器分组、标签和操作系统，所有者还可以改核心标记。重新固定主机密钥或更换连接器密钥，请在主机上用 `beacon machine add … -replace` 和 `beacon machine connector`。**移除**会先确认，并说明后果：机器被忘掉，它上面打开的连接会关掉，会话记录仍然保留。
+持有 `machines:write` 并能访问全部机器的人，在控制台的**机器**页做同样的事：点名机器的凭据不能添加、修改或移除任何机器（[修改机器](../reference/permissions.md#changing-machines)）。**添加机器**填写名字、Beacon 如何连接它（**通过地址**，即 `host` 或 `host:port`，Beacon 经另一台机器连接时再选**网关**；或 **NAT 之后：由它向外连接**，并填它向外连接用的密钥）、账号（除非修改，第一个是 `beacon`）、**机器分组**、标签、操作系统、备注；所有者还可以标为核心机器。添加后抽屉显示机器上要做的配置，和命令打印的是同一段。有 `machines:write` 时，机器的抽屉在**机器需要的设置**里再次显示它。抽屉的**编辑**可以改备注、网关、账号、机器分组、标签和操作系统，所有者还可以改核心标记。重新固定主机密钥或更换连接器密钥，请在主机上用 `beacon machine add … -replace` 和 `beacon machine connector`。**移除**会先确认，并说明后果：机器被忘掉，它上面打开的连接会关掉，会话记录仍然保留。
 
-Beacon 连不进去的机器，换个方向添加：见 [NAT 后面的机器](#machines-behind-nat)。
+Beacon 连不进去的机器，换个方向添加，见 [NAT 后面的机器](#machines-behind-nat)；或者经它所在网络中 Beacon 能连上的一台机器添加，见[经网关的机器](#machines-behind-a-gateway)。
 
 ### 从文件导入机器 {#import-machines}
 
@@ -109,9 +109,9 @@ docker exec beacon beacon machine import /tmp/machines.csv -commit    # 添加�
 
 配置并重新加载 sshd 后，在**机器**页打开这台机器，在抽屉底部选择**检测 SSH**（`POST /api/v1/machines/{name}/check`）。你需要 `machines:ssh`（值班或更高角色），并且能访问这台机器；两者都有时才会出现这个按钮。Beacon 检查登记的连接路径与固定主机密钥，并尝试用短期证书登录，期间不会打开 shell 或执行命令。抽屉里用一句话说明检查停在哪一步、该查什么，例如连接器已离线，或证书登录未完成，下面附上结果代码（`connector_disconnected`、`host_key_mismatch`、`authentication_incomplete` 等）和时间。审计日志以 `machine_ssh_check` 记录这次检查。
 
-**机器 SSH 已就绪**表示 Beacon 到机器的握手通过。接着用下文的个人连接验证工作站能否访问，以及个人密钥能否登录。证书登录未完成时，检查机器账号、`TrustedUserCAKeys` 和 sshd 日志。主机密钥不匹配时，先核对机器指纹再更新固定密钥。NAT 后的机器需要让连接器登记到正确 sshd 端口的转发。
+**机器 SSH 已就绪**表示 Beacon 到机器的握手通过。接着用下文的个人连接验证工作站能否访问，以及个人密钥能否登录。证书登录未完成时，检查机器账号、`TrustedUserCAKeys` 和 sshd 日志。主机密钥不匹配时，先核对机器指纹再更新固定密钥。NAT 后的机器需要让连接器登记到正确 sshd 端口的转发。经网关的机器，检查先经过网关，并说明停在哪一跳：网关和它往下那一段是 `gateway_unreachable`、`gateway_host_key_mismatch`、`gateway_refused` 或 `gateway_forward_failed`，机器本身则是通常的结果（[经网关的机器](#machines-behind-a-gateway)）。
 
-检查以机器的默认账号登录。以其他账号打开终端、执行命令或操作文件时，如果机器拒绝了 Beacon 为该账号签发的证书，Beacon 会报 `machine.auth_refused`：机器上没有这个账号，或者它的 sshd 不信任 Beacon 的证书颁发机构（[添加机器](#add-a-machine)）。`machine.unreachable` 则表示 Beacon 根本连不上这台机器。
+检查以机器的默认账号登录。以其他账号打开终端、执行命令或操作文件时，如果机器拒绝了 Beacon 为该账号签发的证书，Beacon 会报 `machine.auth_refused`：机器上没有这个账号，或者它的 sshd 不信任 Beacon 的证书颁发机构（[添加机器](#add-a-machine)）。`machine.unreachable` 则表示 Beacon 根本连不上这台机器；经网关的机器，它的消息会说明是网关失败，还是网关往下到机器的那一段失败。
 
 ## 以自己的身份连接 {#connect-as-yourself}
 
@@ -200,7 +200,7 @@ docker exec beacon beacon access add -name "Ops deploy" -subjects group:ops,agen
 docker exec beacon beacon access reach agent:claude-oncall
 ```
 
-Agent 只能到达它自己的规则和它的所有者的规则都允许的。`beacon machine who edge-1` 列出谁能到达一台机器；控制台里机器抽屉的**谁能访问它**也显示同样的内容。
+Agent 只能到达它自己的规则和它的所有者的规则都允许的。`beacon machine who edge-1` 列出谁能到达一台机器；控制台里机器抽屉的**谁能访问它**也显示同样的内容。经网关的机器只需要对它自己的访问：规则不必给任何人网关（[经网关的机器](#machines-behind-a-gateway)）。
 
 用 `ssh -l deploy@edge-1 -p 17002 beacon.example.com` 或 `ssh -p 17002 deploy@edge-1@beacon.example.com` 以某个账号登录；只写机器名时，以规则允许的默认账号登录。用自己的名字代替机器名登录，`ssh -p 17002 alice@beacon.example.com`，会打开一个**菜单**，列出你能打开 shell 的机器：输入文字搜索，用方向键或输入编号选择，按 Enter，规则允许多个账号时再选账号。这个 shell 和其他会话一样；结束后回到菜单。不带终端时（`ssh -p 17002 alice@beacon.example.com list`）它打印机器列表和每台的连接方式。
 
@@ -311,6 +311,54 @@ Beacon 读不了某次转发时，会停止读取并继续中转；转发的会�
 - 连接器密钥只能以它那台机器的身份登录，不能开会话。
 
 通道在这里保证什么，见[安全模型](../self-hosting/security.md)。
+
+## 经网关的机器 {#machines-behind-a-gateway}
+
+一个内网里常常只有一台机器 Beacon 连得上，其余的都连不上。不必给每台都装连接器，可以像 JumpServer 的网关那样，把这一台指定为其他机器的**网关**。之后 Beacon 像 `ssh -J` 一样经它访问那些机器：先登录网关，请网关的 sshd 为它开一条到那台机器内网地址的 TCP 转发，再在这条转发上和那台机器自己的 SSH 握手，用的是那台机器固定的主机密钥和为它的账号签发的证书。网关上不用装任何东西。
+
+1. **添加网关**，和其他机器一样：按地址添加，或者作为 NAT 后面的机器用它的连接器添加。只有一跳：网关要么按地址连接，要么经它自己的连接器连接，从不再经过别的网关；其他机器经过的机器，自己也不经网关。
+
+2. **让网关的账号可以转发。** Beacon 以网关的默认账号（除非另选，是 `beacon`）登录网关，所以网关的 sshd 必须允许这个账号做 TCP 转发：`AllowTcpForwarding yes`（OpenSSH 的默认值）或 `local`。要把它限制在网关后面的机器，在网关的 `/etc/ssh/sshd_config.d/beacon.conf` 的 `Match User` 段里加上它们的地址作为 `PermitOpen`，然后运行 `sshd -t` 并重新加载 sshd：
+
+   ```
+   Match User beacon
+     TrustedUserCAKeys /etc/ssh/beacon_ca.pub
+     AllowTcpForwarding local
+     PermitOpen 10.0.0.12:22 10.0.0.13:22
+   Match all
+   ```
+
+   `PermitOpen` 限制这个账号的每一条转发，包括人和 Agent 在网关上用 `ssh -L` 打开的转发。有机器经过网关后，网关的抽屉在**作为网关的机器**下列出它们，**机器需要的设置**开头会说明它的 sshd 要为它们允许什么，并列出它们的地址。
+
+3. **添加网关后面的每台机器**，带上网关，以及机器在网关网络中的地址：内网地址，或者网关能解析的名字。
+
+   ```bash
+   docker exec beacon beacon machine add db-1 10.0.0.12 -gateway edge-gw -note "orders database"
+   ```
+
+   你会看到 `added db-1 at 10.0.0.12:22 through the gateway edge-gw as beacon; its host key is …` 和这台机器的配置。Beacon 经网关询问每一种主机密钥，和对其他机器一样，并固定这台机器自己的密钥。然后像其他机器一样配置它（[添加机器](#add-a-machine)）：在机器上执行，或者用**替我设置**，它同样经网关连接。控制台里，**添加机器**在**通过地址**下有一个**网关**下拉框；REST 和 MCP 用 `gateway`（`POST /api/v1/machines`、`save_machine`）。
+
+此后一切和普通机器相同：`ssh`、`scp`、`sftp`、`rsync`、`ssh -L`、工具、作业、终端和它的文件管理器、**检测 SSH**、录像和暂停开关。在**机器**页，它的**连接**显示 `经 edge-gw`，抽屉里写明网关；终端的机器树在它旁边显示 `经 edge-gw`；`machine list` 和机器菜单写作 `via edge-gw`。
+
+它是怎样保证的：
+
+- **访问看的是机器本身。** 到达 db-1 只需要对 db-1 的访问；没有人需要网关的规则。网关这一跳用的是 Beacon 自己的证书，从不是人或 Agent 的证书。它签给网关的默认账号，有效五分钟，只能做端口转发：用它打开的会话只会运行 `false`。它的密钥 ID 写明 Beacon 的连接、目标机器、它的地址和为谁连接（`beacon 20261203-101500-3fa2c1 to db-1 (10.0.0.12:22) for alice via console`），网关的 sshd 会把它写进日志。db-1 拿到的是这次连接的证书，和其他机器一样。
+- **记录属于机器本身。** db-1 上的会话和其他机器一样录像。会话记录写明网关（`gateway`，会话页面上的**网关**），录像标题以 `via gateway edge-gw` 结尾。Beacon 不为这条转发在网关上记录会话：那里什么都没运行，经过的是 db-1 的 SSH，从 Beacon 到 db-1 全程加密。网关自己的 sshd 日志以 Beacon 的证书记下这条转发。
+- **线路是一项设置。** 用 `beacon machine set db-1 -gateway edge-gw2` 修改（`-gateway -` 表示不经网关），或者在机器的**编辑**里改**网关**，或者在 `PATCH /api/v1/machines/{name}` 和 `save_machine` 里用 `gateway`。它需要修改这台机器所需的一切，新网关是核心机器时还需要 owner。它记入机器的设置历史，可以随早期版本恢复，写进审计日志并告诉聊天群，旧线路上打开的连接会关掉。机器固定的主机密钥不变，所以线路错了会在握手时失败，而不会连到别的机器。
+- **仍然一台机器一条记录。** 同一个网关后面的两台机器不能用同一个地址，任何两台机器不论在哪里都不能共用主机密钥。所以网关后面 `127.0.0.1:22` 上网关自己的 sshd，会被当成网关的第二条记录拒绝。Beacon 自己主机上的网关只能在主机上用 `beacon machine` 指定：它后面的每个地址都是从这台主机拨出的。
+- **在用的网关不能移除。** 其他机器还经过的机器，移除会被拒绝（`machine.gateway_in_use`），直到它们换一个网关或不用网关。
+- **每条连接各有一条。** Beacon 到 db-1 的每条连接都有一条自己的网关连接，随它一起关闭；Agent 的一条 `ssh` 连接里的所有会话和转发共用一条。
+- **来源地址。** 设置了 `ssh.source_addresses` 时，网关的证书带上这些地址；db-1 的证书不带，因为 db-1 看到连接来自网关（[SSH 通道](../reference/config.md#the-ssh-channel)）。
+
+出问题时，错误和**检测 SSH** 会说明是哪一跳：
+
+| 检测 SSH | 错误里写的 | 查什么 |
+| --- | --- | --- |
+| `gateway_unreachable` | `the gateway edge-gw is unreachable` | 网关的地址、防火墙和 sshd，或者它的连接器 |
+| `gateway_host_key_mismatch` | `the gateway edge-gw did not show the host key pinned for it` | 重新固定之前，先核对网关的指纹 |
+| `gateway_refused` | `the gateway edge-gw did not accept Beacon's certificate for beacon` | 网关的账号和它的 `TrustedUserCAKeys` |
+| `gateway_forward_failed` | `the gateway edge-gw could not reach 10.0.0.12:22` | 网关上的 `AllowTcpForwarding` 和 `PermitOpen`，以及这个地址在它网络中是否正确 |
+| `host_key_mismatch`、`authentication_incomplete` | `db-1 (through the gateway edge-gw) …` | db-1 本身，和其他机器一样 |
 
 ## 检查一下 {#check-it}
 

@@ -1000,10 +1000,13 @@ func (s *Store) SilenceRecords() []SilenceRecord {
 // the authorized_keys form one a line, so that no other record is made for the machine with another of
 // its keys (machine_alias.go); empty for a machine registered before Beacon asked for them all, and for a
 // connector machine until its connector has carried the question. ConnectorKey is the public key a
-// connector machine signs in with, and ConnectorFingerprint its SHA256 fingerprint.
+// connector machine signs in with, and ConnectorFingerprint its SHA256 fingerprint. Gateway, when set, is
+// the machine Beacon reaches it through (machine_gateway.go): Address is then where the gateway connects
+// to, in the gateway's own network.
 type Machine struct {
 	Name                 string    `json:"name"`
 	Address              string    `json:"address"`
+	Gateway              string    `json:"gateway,omitempty"`
 	User                 string    `json:"user"`
 	HostKey              string    `json:"host_key"`
 	HostKeys             string    `json:"host_keys,omitempty"`
@@ -1072,7 +1075,8 @@ func (s *Store) Machines() []Machine {
 func (s *Store) DeleteMachine(name string) error { return s.DeleteMachineIf(name, nil) }
 
 // DeleteMachineIf removes the machine called name when check, given the machine as it is in the same
-// transaction, says it may be: its error is returned and nothing is removed.
+// transaction, says it may be: its error is returned and nothing is removed. A machine other machines go
+// through is not removed (ErrGatewayInUse).
 func (s *Store) DeleteMachineIf(name string, check func(Machine) error) error {
 	return s.db.Update(func(tx kv.Tx) error {
 		m, err := machineIn(tx, name)
@@ -1083,6 +1087,9 @@ func (s *Store) DeleteMachineIf(name string, check func(Machine) error) error {
 			if err := check(m); err != nil {
 				return err
 			}
+		}
+		if err := checkGatewayInUse(tx, name); err != nil {
+			return err
 		}
 		return tx.Delete(bucketMachines, []byte(name))
 	})
@@ -1125,6 +1132,9 @@ type SessionRecord struct {
 	PTY *bool `json:"pty,omitempty"`
 	// Registration is the machine's enrolment at capture. It is absent on older recordings.
 	MachineRegistration string `json:"machine_registration,omitempty"`
+	// Gateway is the machine the session reached its machine through (Machine.Gateway); none when Beacon
+	// reached it at its address or through its connector.
+	Gateway string `json:"gateway,omitempty"`
 	// Critical says the machine was critical when the session started: only those who reach critical
 	// machines see it.
 	Critical bool `json:"critical,omitempty"`

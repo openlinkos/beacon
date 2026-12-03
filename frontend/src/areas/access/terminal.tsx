@@ -60,9 +60,9 @@ export function TerminalWorkspace() {
   const byName = useMemo(() => new Map(reachable.map(m => [m.name, m])), [reachable])
   const nodes = useMemo(() => {
     const tree = groupTree(groups.data?.groups ?? [], reachable, t('All machines'), t('Not in a group'))
-    // leaves: the machines under each group, each with its star
+    // leaves: the machines under each group, each with its star, and its gateway when it is behind one
     const leaf = (m: Machine, under: string): TreeNode => ({
-      id: 'm:' + m.name + ':' + under, label: m.name, icon: 'server',
+      id: 'm:' + m.name + ':' + under, label: m.name, icon: 'server', hint: m.gateway ? t('via {name}', { name: m.gateway }) : undefined,
       action: { icon: 'star', pressed: !!m.favourite, label: m.favourite ? t('Remove from favourites') : t('Add to favourites'), onClick: () => void setFavourite(t, m, !m.favourite).then(() => list.reload()) },
     })
     const attach = (n: TreeNode): TreeNode => {
