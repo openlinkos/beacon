@@ -16,9 +16,9 @@
 // Monitors compile to modules (package monitor). A module that uses a prober or a field added after the
 // first probe protocol is of a later protocol (Module.Protocol): 2 for ping, DNS and the HTTP and TCP
 // options, 3 for the service probers, 4 for grpc and docker, 5 for HTTP through a proxy, with a client
-// certificate or a CA of its own, and with OAuth 2 (transport.go, oauth2.go), and for the rabbitmq,
-// kafka, sqlserver, snmp, radius and game probers. The gateway hands it,
-// and the targets that use it, only to a probe that asks with that protocol or a later one
+// certificate or a CA of its own, and with OAuth 2 (transport.go, oauth2.go), for a MongoDB sign-in or
+// command of its own, and for the rabbitmq, kafka, sqlserver, snmp, radius and game probers. The
+// gateway hands it, and the targets that use it, only to a probe that asks with that protocol or a later one
 // (?protocol=5), so that an older probe, which refuses a module file with fields it does not know or
 // skips a module of a prober it does not know, keeps checking everything else and reports no failure
 // for what it cannot check. A probe of this version reads each module on its own (ParseModulesLenient)
@@ -287,10 +287,30 @@ type SQLModule struct {
 
 // MongoDBModule sends the hello command, which needs no sign-in, and wants ok: 1; with RequirePrimary,
 // also a writable primary. The target is host:port (27017 when left out).
+//
+// Protocol 5: with Username the probe then signs in, with SCRAM-SHA-256 or SCRAM-SHA-1 as the server
+// offers for the user, against AuthSource (admin when empty) with the password from PasswordFile. With
+// Command, a JSON object such as {"ping": 1} (its first key the command's name), it runs the command on
+// Database (admin when empty) and wants ok: 1. JSONQuery must hold of the command's reply, or of
+// hello's without a command, as a JSON query of an HTTP body does.
 type MongoDBModule struct {
 	IPConfig       `yaml:",inline"`
 	ServiceTLS     `yaml:",inline"`
 	RequirePrimary bool `yaml:"require_primary,omitempty"`
+
+	Username     string     `yaml:"username,omitempty"`
+	PasswordFile string     `yaml:"password_file,omitempty"`
+	AuthSource   string     `yaml:"auth_source,omitempty"`
+	Database     string     `yaml:"database,omitempty"`
+	Command      string     `yaml:"command,omitempty"`
+	JSONQuery    *JSONQuery `yaml:"json_query,omitempty"`
+
+	command []byte // Command in BSON, made by check
+}
+
+// fifth reports whether m uses a field of the fifth protocol.
+func (m *MongoDBModule) fifth() bool {
+	return m.Username != "" || m.PasswordFile != "" || m.AuthSource != "" || m.Database != "" || m.Command != "" || m.JSONQuery != nil
 }
 
 // MQTTModule connects with MQTT 3.1.1 (as Username, with the password from PasswordFile, when set) and
@@ -349,8 +369,8 @@ type RabbitMQModule struct {
 // protocol. The target is a broker, host:port (9092 when left out); Brokers are further ones, asked in
 // turn while those before them fail. Up when a broker answers; with Topic, the topic must exist with a
 // leader for every partition; with Produce, a record holding Message is also written to the topic's
-// first partition, whose leader must take it. Username signs in with SASL/PLAIN, with the password
-// from PasswordFile.
+// first partition, whose leader must take it. Username signs in with SASL, with the password from
+// PasswordFile, by Mechanism: plain (the default), scram-sha-256 or scram-sha-512.
 type KafkaModule struct {
 	IPConfig     `yaml:",inline"`
 	ServiceTLS   `yaml:",inline"`
@@ -358,14 +378,25 @@ type KafkaModule struct {
 	Topic        string   `yaml:"topic,omitempty"`
 	Username     string   `yaml:"username,omitempty"`
 	PasswordFile string   `yaml:"password_file,omitempty"`
+	Mechanism    string   `yaml:"mechanism,omitempty"`
 	Produce      bool     `yaml:"produce,omitempty"`
 	Message      string   `yaml:"message,omitempty"`
 }
 
-// SNMPModule gets one OID's value from an SNMP agent with SNMP v1 or v2c (Version "1" or "2c", the
-// default), with the community from CommunityFile (public when empty), and with Operator compares the
-// value with Expect: ==, !=, <, <=, >, >= (as numbers when both are numbers) or contains, as a JSON
-// query does; Expect alone is ==. The target is host or host:port (UDP 161 when left out).
+// KafkaMechanisms are the SASL mechanisms a Kafka probe signs in with.
+var KafkaMechanisms = []string{"plain", "scram-sha-256", "scram-sha-512"}
+
+// SNMPModule gets one OID's value from an SNMP agent with SNMP v1, v2c or v3 (Version "1", "2c", the
+// default, or "3"), and with Operator compares the value with Expect: ==, !=, <, <=, >, >= (as numbers
+// when both are numbers) or contains, as a JSON query does; Expect alone is ==. With v1 and v2c the
+// community is read from CommunityFile (public when empty). The target is host or host:port (UDP 161
+// when left out).
+//
+// With v3 the probe signs in as Username with the User-based Security Model: AuthProtocol (MD5, SHA,
+// SHA224, SHA256, SHA384 or SHA512) with the password from AuthPasswordFile authenticates each message
+// (authNoPriv), and PrivProtocol (DES, or AES for AES-128) with the password from PrivPasswordFile also
+// encrypts it (authPriv); without either, noAuthNoPriv. ContextName names the context, the agent's
+// default when empty.
 type SNMPModule struct {
 	IPConfig      `yaml:",inline"`
 	Version       string `yaml:"version,omitempty"`
@@ -373,10 +404,24 @@ type SNMPModule struct {
 	OID           string `yaml:"oid,omitempty"`
 	Operator      string `yaml:"operator,omitempty"`
 	Expect        string `yaml:"expect,omitempty"`
+
+	Username         string `yaml:"username,omitempty"`
+	AuthProtocol     string `yaml:"auth_protocol,omitempty"`
+	AuthPasswordFile string `yaml:"auth_password_file,omitempty"`
+	PrivProtocol     string `yaml:"priv_protocol,omitempty"`
+	PrivPasswordFile string `yaml:"priv_password_file,omitempty"`
+	ContextName      string `yaml:"context_name,omitempty"`
 }
 
 // SNMPVersions are the SNMP versions an SNMP probe speaks.
-var SNMPVersions = []string{"1", "2c"}
+var SNMPVersions = []string{"1", "2c", "3"}
+
+// SNMPAuthProtocols are the SNMP v3 authentication protocols: HMAC-MD5-96 and HMAC-SHA-96 (RFC 3414),
+// and the HMAC-SHA-2 ones of RFC 7860.
+var SNMPAuthProtocols = []string{"MD5", "SHA", "SHA224", "SHA256", "SHA384", "SHA512"}
+
+// SNMPPrivProtocols are the SNMP v3 privacy protocols: CBC-DES (RFC 3414) and CFB128-AES-128 (RFC 3826).
+var SNMPPrivProtocols = []string{"DES", "AES"}
 
 // RADIUSModule sends an Access-Request (RFC 2865) for Username with the password from PasswordFile
 // (PAP), signed with the shared secret from SecretFile, naming the probe NASIdentifier when set, and
@@ -425,11 +470,12 @@ func (d Duration) IsZero() bool { return d == 0 }
 
 // Protocol is the probe protocol a probe needs to run the module: 1 for what every probe knows, 2 for a
 // prober or a field added with ping and DNS, 3 for a service prober, 4 for grpc and docker, 5 for an
-// HTTP proxy, client certificate, CA, server name or OAuth 2, and for the fifth protocol's probers.
+// HTTP proxy, client certificate, CA, server name or OAuth 2, an MQTT topic, a MongoDB sign-in, command or
+// JSON query, and for the fifth protocol's probers.
 func (m *Module) Protocol() int {
 	h := m.HTTP
 	switch {
-	case h.ProxyURL != "", h.ProxyAuth != nil, h.OAuth2 != nil, h.TLSConfig.fifth(), slices.Contains(FifthProbers, m.Prober), m.MQTT.Topic != "",
+	case h.ProxyURL != "", h.ProxyAuth != nil, h.OAuth2 != nil, h.TLSConfig.fifth(), slices.Contains(FifthProbers, m.Prober), m.MQTT.Topic != "", m.MongoDB.fifth(),
 		m.DNS.QueryType == "CAA", m.DNS.QueryType == "SOA":
 		return 5
 	case slices.Contains(FourthProbers, m.Prober):

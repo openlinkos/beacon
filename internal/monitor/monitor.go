@@ -305,11 +305,21 @@ type SQL struct {
 	Expected     string `json:"expected,omitempty" yaml:"expected,omitempty"`
 }
 
-// MongoDB asks the server hello; with RequirePrimary it must be the writable primary.
+// MongoDB asks the server hello; with RequirePrimary it must be the writable primary. With Username it
+// signs in (SCRAM-SHA-256 or SCRAM-SHA-1) to AuthSource (admin when empty) with the password in
+// PasswordFile; with Command, a JSON object such as {"ping": 1}, it runs the command on Database (admin
+// when empty), which must answer ok: 1. JSONQuery checks the command's reply, or hello's without one.
 type MongoDB struct {
 	TLS            bool `json:"tls,omitempty" yaml:"tls,omitempty"`
 	IgnoreTLS      bool `json:"ignore_tls,omitempty" yaml:"ignore_tls,omitempty"`
 	RequirePrimary bool `json:"require_primary,omitempty" yaml:"require_primary,omitempty"`
+
+	Username     string     `json:"username,omitempty" yaml:"username,omitempty"`
+	PasswordFile string     `json:"password_file,omitempty" yaml:"password_file,omitempty"`
+	AuthSource   string     `json:"auth_source,omitempty" yaml:"auth_source,omitempty"`
+	Database     string     `json:"database,omitempty" yaml:"database,omitempty"`
+	Command      string     `json:"command,omitempty" yaml:"command,omitempty"`
+	JSONQuery    *JSONQuery `json:"json_query,omitempty" yaml:"json_query,omitempty"`
 }
 
 // Login is how a Redis or MQTT monitor connects: over TLS when asked, as Username (a Redis ACL user)
@@ -519,6 +529,8 @@ func (m *Monitor) Normalize() {
 	}
 	if d := m.MongoDB; d != nil {
 		d.IgnoreTLS = d.IgnoreTLS && d.TLS
+		d.Username, d.AuthSource, d.Database = strings.TrimSpace(d.Username), strings.TrimSpace(d.AuthSource), strings.TrimSpace(d.Database)
+		d.Command = strings.TrimSpace(d.Command)
 	}
 	if s := m.SMTP; s != nil {
 		s.IgnoreTLS = s.IgnoreTLS && (s.TLS || s.StartTLS)
@@ -906,6 +918,12 @@ func (m *Monitor) checkServices(bad func(string, ...any)) {
 		}
 		oneLine("mqtt.keyword", q.Keyword, 500)
 	}
+	if m.MongoDB != nil {
+		oneLine("mongodb.username", m.MongoDB.Username, 128)
+		if _, err := m.Module(); err != nil { // the sign-in, the command and the JSON query, as a probe checks them
+			bad("%v", err)
+		}
+	}
 	if s := m.SMTP; s != nil && s.TLS && s.StartTLS {
 		bad("smtp: tls (port 465) or starttls, not both")
 	}
@@ -1022,6 +1040,9 @@ func (m Monitor) Clone() Monitor {
 	if c.MQTT != nil && c.MQTT.JSONQuery != nil {
 		q := *c.MQTT.JSONQuery
 		c.MQTT.JSONQuery = &q
+	}
+	if c.MongoDB != nil {
+		c.MongoDB.JSONQuery = clonePtr(c.MongoDB.JSONQuery)
 	}
 	if m.GRPC != nil {
 		g := *m.GRPC

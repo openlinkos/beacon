@@ -49,7 +49,7 @@ func (m *Module) checkServices() error {
 	if m.SMTP.StartTLS && m.SMTP.TLS {
 		return errors.New("smtp: starttls or tls, not both")
 	}
-	return nil
+	return m.MongoDB.check()
 }
 
 // checkFifthProbers checks the settings of the fifth protocol's probers: each section's own form, and

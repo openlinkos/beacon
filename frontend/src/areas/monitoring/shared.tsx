@@ -15,18 +15,31 @@ export type MonitorType = 'http' | 'tcp' | 'ping' | 'dns' | 'push' | 'postgres' 
 export type ServiceType = 'postgres' | 'mysql' | 'sqlserver' | 'mongodb' | 'redis' | 'mqtt' | 'kafka' | 'smtp' | 'snmp' | 'radius'
 export type SQLSettings = { tls?: boolean; ignore_tls?: boolean; username?: string; database?: string; password_file?: string; query?: string; expected?: string }
 export type LoginSettings = { tls?: boolean; ignore_tls?: boolean; username?: string; password_file?: string }
-export type MQTTSettings = LoginSettings & { topic?: string; keyword?: string; json_query?: { path: string; operator?: string; value: string } }
-export type MongoSettings = { tls?: boolean; ignore_tls?: boolean; require_primary?: boolean }
+export type MQTTSettings = LoginSettings & { topic?: string; keyword?: string; json_query?: JSONQuerySettings }
+export type JSONQuerySettings = { path: string; operator?: string; value: string }
+export type MongoSettings = {
+  tls?: boolean; ignore_tls?: boolean; require_primary?: boolean; username?: string; password_file?: string; auth_source?: string
+  database?: string; command?: string; json_query?: JSONQuerySettings
+}
 export type SMTPSettings = { tls?: boolean; starttls?: boolean; ignore_tls?: boolean }
 export const serviceTypes: ServiceType[] = ['postgres', 'mysql', 'sqlserver', 'mongodb', 'redis', 'mqtt', 'kafka', 'smtp', 'snmp', 'radius']
 
 // RabbitMQ asks each node's management API, the target first; Kafka asks the brokers, the target first.
 export type RabbitMQSettings = { nodes?: string[]; username?: string; password_file?: string; ignore_tls?: boolean }
 export type KafkaSettings = {
-  brokers?: string[]; topic?: string; tls?: boolean; ignore_tls?: boolean; username?: string; password_file?: string; produce?: boolean; message?: string
+  brokers?: string[]; topic?: string; tls?: boolean; ignore_tls?: boolean; username?: string; password_file?: string; mechanism?: string
+  produce?: boolean; message?: string
 }
-// SNMP gets one OID; RADIUS signs a user in; a game server answers its status query.
-export type SNMPSettings = { version?: string; community_file?: string; oid?: string; operator?: string; expected?: string }
+// SNMP gets one OID (v3 as a user, at the security level its protocols give); RADIUS signs a user in; a
+// game server answers its status query.
+export type SNMPSettings = {
+  version?: string; community_file?: string; oid?: string; operator?: string; expected?: string
+  username?: string; auth_protocol?: string; auth_password_file?: string; priv_protocol?: string; priv_password_file?: string; context_name?: string
+}
+// The SNMP v3 protocols, as the probe names them.
+export const snmpAuthProtocols = ['MD5', 'SHA', 'SHA224', 'SHA256', 'SHA384', 'SHA512']
+export const snmpPrivProtocols = ['DES', 'AES']
+export const kafkaMechanisms: Record<string, string> = { '': 'PLAIN', 'scram-sha-256': 'SCRAM-SHA-256', 'scram-sha-512': 'SCRAM-SHA-512' }
 export type RADIUSSettings = {
   username?: string; password_file?: string; secret_file?: string; nas_identifier?: string; called_station_id?: string; calling_station_id?: string
 }
@@ -136,7 +149,11 @@ export function serviceSummary(t: (s: string, v?: Record<string, string | number
   }
   if (m.type === 'snmp') {
     const s = m.snmp ?? {}
-    out.push(s.version === '1' ? 'SNMP v1' : 'SNMP v2c')
+    out.push(s.version === '1' ? 'SNMP v1' : s.version === '3' ? 'SNMP v3' : 'SNMP v2c')
+    if (s.version === '3') {
+      if (s.username) out.push(t('as {user}', { user: s.username }))
+      out.push(s.priv_protocol ? `${s.auth_protocol} + ${s.priv_protocol}` : s.auth_protocol ?? 'noAuthNoPriv')
+    }
     if (s.oid) out.push(s.oid)
     if (s.operator) out.push(`${s.operator} ${s.expected ?? ''}`.trim())
     return out
@@ -145,6 +162,7 @@ export function serviceSummary(t: (s: string, v?: Record<string, string | number
     const k = m.kafka ?? {}
     if (k.tls) out.push(k.ignore_tls ? t('TLS, any certificate') : 'TLS')
     if (k.username) out.push(t('as {user}', { user: k.username }))
+    if (k.username && k.mechanism) out.push(kafkaMechanisms[k.mechanism] ?? k.mechanism)
     if (k.topic) out.push(k.produce ? t('writes to {topic}', { topic: k.topic }) : t('topic {topic}', { topic: k.topic }))
     if (k.brokers?.length) out.push(t('{count} more brokers', { count: k.brokers.length }))
     return out
@@ -155,6 +173,8 @@ export function serviceSummary(t: (s: string, v?: Record<string, string | number
   else if (s.tls) out.push(s.ignore_tls ? t('TLS, any certificate') : 'TLS')
   if (s.username) out.push(s.database ? t('as {user} on {database}', { user: s.username, database: s.database }) : t('as {user}', { user: s.username }))
   if (s.query) out.push(s.query)
+  if (s.command) out.push(s.command)
+  if (m.type === 'mongodb' && s.json_query) out.push(`${s.json_query.path} ${s.json_query.operator ?? '=='} ${s.json_query.value}`)
   if (s.expected) out.push(t('expects {value}', { value: s.expected }))
   if (s.require_primary) out.push(t('primary only'))
   return out
