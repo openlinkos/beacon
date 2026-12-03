@@ -11,9 +11,10 @@ import (
 )
 
 // Gateways. A machine in a network Beacon cannot reach may name a gateway (Machine.Gateway): another
-// machine, which Beacon reaches at its address or through its own connector, that relays SSH to it, as
-// ssh -J does. One hop: a gateway names no gateway itself, and a machine other machines go through is
-// behind none. A machine behind NAT connects out itself and goes through none. A machine that is
+// machine, which Beacon reaches over SSH at its address or through its own connector, that relays SSH
+// (or Telnet, to a Telnet device) to it, as ssh -J does. One hop: a gateway names no gateway itself, and
+// a machine other machines go through is behind none. A machine behind NAT connects out itself and goes
+// through none; a Telnet device is nobody's gateway (machine_protocol.go). A machine that is
 // another's gateway is not removed until no machine names it (ErrGatewayInUse). The checks run where a
 // machine is registered, edited, restored or removed, in the same transaction.
 
@@ -70,6 +71,9 @@ func checkGateway(tx kv.Tx, m Machine) error {
 	if gw.Gateway != "" {
 		return fmt.Errorf("%w: %s is itself behind the gateway %s; a gateway is a machine Beacon reaches at its address or through its own connector (one hop)",
 			ErrMachineGateway, gw.Name, gw.Gateway)
+	}
+	if gw.Telnet() {
+		return fmt.Errorf("%w: %s is a Telnet device; a gateway is a machine Beacon reaches over SSH", ErrMachineGateway, gw.Name)
 	}
 	if users := gatewayUsers(tx, m.Name); len(users) > 0 {
 		return fmt.Errorf("%w: %s is the gateway of %s, so it is reached directly or through its own connector (one hop)",

@@ -140,12 +140,13 @@ func machine(args []string, stdout, stderr io.Writer) int {
 		key := fs.String("key", "", "connector machines: the public key the machine connects out with (an authorized_keys line), or @FILE")
 		hostKey := fs.String("host-key", "", "connector machines: the machine's host key (its /etc/ssh/ssh_host_ed25519_key.pub), or @FILE; learned at its first connection otherwise")
 		gateway := fs.String("gateway", "", "the machine Beacon reaches this one through, as ssh -J does; HOST[:PORT] is then its address in the gateway's network")
+		protocol := fs.String("protocol", "ssh", "ssh, or telnet for a network device people open in the console's terminal (port 23 by default; not encrypted, no host key)")
 		pos, ok := positional(fs, args[1:])
 		if !ok {
 			return 2
 		}
 		if len(pos) != 2 {
-			fmt.Fprintln(stderr, "machine add NAME HOST[:PORT]|connector [-gateway MACHINE] [-user beacon] [-accounts a,b:note] [-labels k=v] [-groups g] [-databases port=kind] [-platform linux] [-critical] [-note TEXT] [-replace] [-key KEY|@FILE] [-host-key KEY|@FILE]")
+			fmt.Fprintln(stderr, "machine add NAME HOST[:PORT]|connector [-protocol ssh|telnet] [-gateway MACHINE] [-user beacon] [-accounts a,b:note] [-labels k=v] [-groups g] [-databases port=kind] [-platform linux] [-critical] [-note TEXT] [-replace] [-key KEY|@FILE] [-host-key KEY|@FILE]")
 			return 2
 		}
 		lbl, err := labelsArg(*labels)
@@ -175,7 +176,7 @@ func machine(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		a, err := c.AddMachine(ctx, sshgate.MachineInput{Name: pos[0], Address: pos[1], Gateway: *gateway, User: *user, Critical: *critical, Note: *note, Replace: *replace,
-			ConnectorKey: ck, HostKey: *hostKey, Accounts: more, Labels: lbl, Groups: list(*groups), Databases: dbs, Platform: *platform})
+			ConnectorKey: ck, HostKey: *hostKey, Accounts: more, Labels: lbl, Groups: list(*groups), Databases: dbs, Platform: *platform, Protocol: *protocol})
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
@@ -191,6 +192,11 @@ func machine(args []string, stdout, stderr io.Writer) int {
 		at := a.Machine.Address
 		if a.Machine.Gateway != "" {
 			at += " through the gateway " + a.Machine.Gateway
+		}
+		if a.Machine.Protocol == store.ProtocolTelnet {
+			fmt.Fprintf(stdout, "added the Telnet device %s at %s; people open it in the console's terminal and sign in at its prompt\n", a.Machine.Name, at)
+			fmt.Fprintln(stdout, "Telnet is not encrypted and Beacon cannot verify the device: use it on networks you trust, or through a gateway in the device's network")
+			return 0
 		}
 		fmt.Fprintf(stdout, "added %s at %s as %s; its host key is %s\n", a.Machine.Name, at, strings.Join(names, ","), a.Machine.HostKey)
 		fmt.Fprintf(stdout, "On the machine, as root, if not done yet (Beacon's certificates are trusted for %s alone):\n", strings.Join(names, ", "))
@@ -254,6 +260,10 @@ func machine(args []string, stdout, stderr io.Writer) int {
 			}
 			if m.Gateway != "" {
 				addr += " via " + m.Gateway
+			}
+			if m.Protocol == store.ProtocolTelnet {
+				addr += " (telnet)"
+				hk = "none (Telnet)"
 			}
 			var accounts []string
 			for _, a := range m.Accounts {

@@ -71,8 +71,8 @@ func (g *Gate) jobMachines(p store.Principal, in JobInput) ([]string, error) {
 			if !ok {
 				return nil, fmt.Errorf("%w: no machine group %q", ErrBadInput, id)
 			}
-			for _, m := range g.d.Store.Machines() {
-				if slices.ContainsFunc(m.Groups, func(gid string) bool { return slices.Contains(ids, gid) }) && p.Reaches(m.Name) {
+			for _, m := range g.d.Store.Machines() { // a Telnet device in a group runs no command; one named is refused
+				if slices.ContainsFunc(m.Groups, func(gid string) bool { return slices.Contains(ids, gid) }) && p.Reaches(m.Name) && !m.Telnet() {
 					out = append(out, m.Name)
 				}
 			}

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-cd4b72b2
+sourceHash: sha256-3b69a77c
 ---
 
 # MCP 工具
@@ -108,7 +108,7 @@ Beacon 检测的内容（[检测一个服务](../guide/monitoring.md)），以�
 
 ## 机器 {#machines}
 
-你在一台机器上能做什么，取决于访问规则给你的权限：它的账号，以及以每个账号能做的动作 `shell`、`exec`、`upload`、`download` 和 `forward`（[访问规则](permissions.md#access-rules)）。`list_machines` 对每台机器写明这些（`access`）。命令规则可能拒绝一条命令（`command.blocked`）或把它标记为高危。机器拒绝 Beacon 为该账号签发的证书时（机器上没有这个账号，或它的 sshd 不信任 Beacon 的证书颁发机构），调用以 `machine.auth_refused` 失败。管理（机器分组、访问规则和命令规则、历史、连接器密钥、SSH 密钥、暂停开关）在控制台、[REST API](api.md#machines-and-sessions) 和命令行里做。
+你在一台机器上能做什么，取决于访问规则给你的权限：它的账号，以及以每个账号能做的动作 `shell`、`exec`、`upload`、`download` 和 `forward`（[访问规则](permissions.md#access-rules)）。`list_machines` 对每台机器写明这些（`access`）。命令规则可能拒绝一条命令（`command.blocked`）或把它标记为高危。机器拒绝 Beacon 为该账号签发的证书时（机器上没有这个账号，或它的 sshd 不信任 Beacon 的证书颁发机构），调用以 `machine.auth_refused` 失败。Telnet 设备（`list_machines` 里是 `protocol: telnet`）只给人在控制台终端里用：任何工具用在它上面都以 `machine.telnet` 失败。管理（机器分组、访问规则和命令规则、历史、连接器密钥、SSH 密钥、暂停开关）在控制台、[REST API](api.md#machines-and-sessions) 和命令行里做。
 
 | 工具 | 作用域 | 做什么 |
 | --- | --- | --- |
@@ -121,7 +121,7 @@ Beacon 检测的内容（[检测一个服务](../guide/monitoring.md)），以�
 | `edit_file` | `machines:ssh` | 替换文本文件里一段完全一致的文本（`machine`、`path`、`old_string`、`new_string`、`replace_all`）。没设 `replace_all` 时，`old_string` 必须只出现一次；期间文件变过则拒绝，不会覆盖 |
 | `list_sessions` | `status:read` 或 `machines:ssh` | 通过 SSH 通道和工具产生的会话，新的在前（`machine`、`agent`、`state` 为 live 或 ended、`limit`，默认 50）。Beacon 先按凭据的机器范围筛选，再应用条数限制。仅有 `status:read` 权限时返回会话元数据 |
 | `get_session` | `sessions:read` 或 `machines:ssh` | 查询可见会话（`id`），包括已保留的命令输出、可用的交互命令与退出状态及其在录像中的 `offset`，或会话元数据。`page` 字段指向控制台登录入口 |
-| `save_machine` | `machines:write` | 添加一台机器（`name`、`address`，可选 `user`、`accounts`、`platform`、`labels`、`groups`、`databases`、`critical`、`note`、`replace`；NAT 后面的机器用 `address: connector`，带上 `connector_key`，可选 `host_key`；Beacon 到不了的网络中的机器用 `gateway`，`address` 填它在网关网络中的地址）并固定它的主机密钥：结果里的 `setup` 说明机器上需要做什么。不给 `address` 时修改已有的机器；不填的字段保持原样，`gateway` 修改它的线路（`""` 表示不经网关），`if_version` 防止覆盖较新的设置。修改机器都需要能访问全部机器；核心机器、`critical` 标记或核心网关需要 owner，`beacon` 以外的账号需要人（[修改机器](permissions.md#changing-machines)、[经网关的机器](../guide/machines.md#machines-behind-a-gateway)） |
+| `save_machine` | `machines:write` | 添加一台机器（`name`、`address`，可选 `user`、`accounts`、`platform`、`labels`、`groups`、`databases`、`critical`、`note`、`replace`；NAT 后面的机器用 `address: connector`，带上 `connector_key`，可选 `host_key`；Beacon 到不了的网络中的机器用 `gateway`，`address` 填它在网关网络中的地址；由人在控制台终端里打开、任何工具都连不到的 Telnet 设备用 `protocol: telnet`）并固定它的主机密钥：结果里的 `setup` 说明机器上需要做什么。不给 `address` 时修改已有的机器；不填的字段保持原样，`gateway` 修改它的线路（`""` 表示不经网关），`if_version` 防止覆盖较新的设置；协议只有带 `replace` 重新添加机器时才会改变。修改机器都需要能访问全部机器；核心机器、`critical` 标记或核心网关需要 owner，`beacon` 以外的账号需要人（[修改机器](permissions.md#changing-machines)、[经网关的机器](../guide/machines.md#machines-behind-a-gateway)） |
 | `remove_machine` | `machines:write` | 移除一台机器（`name`）；它的会话记录保留。其他机器还经它作为网关时，要等它们不再用它才能移除 |
 
 首次设置 Agent 时，用 `run_command` 执行 `hostname`，确认命令执行成功并查看该会话。

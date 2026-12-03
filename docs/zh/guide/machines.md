@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-6fb7e403
+sourceHash: sha256-6a926030
 ---
 
 # 给 Agent 一台机器
@@ -109,7 +109,7 @@ docker exec beacon beacon machine import /tmp/machines.csv -commit    # 添加�
 
 配置并重新加载 sshd 后，在**机器**页打开这台机器，在抽屉底部选择**检测 SSH**（`POST /api/v1/machines/{name}/check`）。你需要 `machines:ssh`（值班或更高角色），并且能访问这台机器；两者都有时才会出现这个按钮。Beacon 检查登记的连接路径与固定主机密钥，并尝试用短期证书登录，期间不会打开 shell 或执行命令。抽屉里用一句话说明检查停在哪一步、该查什么，例如连接器已离线，或证书登录未完成，下面附上结果代码（`connector_disconnected`、`host_key_mismatch`、`authentication_incomplete` 等）和时间。审计日志以 `machine_ssh_check` 记录这次检查。
 
-**机器 SSH 已就绪**表示 Beacon 到机器的握手通过。接着用下文的个人连接验证工作站能否访问，以及个人密钥能否登录。证书登录未完成时，检查机器账号、`TrustedUserCAKeys` 和 sshd 日志。主机密钥不匹配时，先核对机器指纹再更新固定密钥。NAT 后的机器需要让连接器登记到正确 sshd 端口的转发。经网关的机器，检查先经过网关，并说明停在哪一跳：网关和它往下那一段是 `gateway_unreachable`、`gateway_host_key_mismatch`、`gateway_refused` 或 `gateway_forward_failed`，机器本身则是通常的结果（[经网关的机器](#machines-behind-a-gateway)）。
+**机器 SSH 已就绪**表示 Beacon 到机器的握手通过。接着用下文的个人连接验证工作站能否访问，以及个人密钥能否登录。证书登录未完成时，检查机器账号、`TrustedUserCAKeys` 和 sshd 日志。主机密钥不匹配时，先核对机器指纹再更新固定密钥。NAT 后的机器需要让连接器登记到正确 sshd 端口的转发。经网关的机器，检查先经过网关，并说明停在哪一跳：网关和它往下那一段是 `gateway_unreachable`、`gateway_host_key_mismatch`、`gateway_refused` 或 `gateway_forward_failed`，机器本身则是通常的结果（[经网关的机器](#machines-behind-a-gateway)）。Telnet 设备上这个按钮是**检测连接**，只看设备有没有应答（[Telnet 设备](#telnet-devices)）。
 
 检查以机器的默认账号登录。以其他账号打开终端、执行命令或操作文件时，如果机器拒绝了 Beacon 为该账号签发的证书，Beacon 会报 `machine.auth_refused`：机器上没有这个账号，或者它的 sshd 不信任 Beacon 的证书颁发机构（[添加机器](#add-a-machine)）。`machine.unreachable` 则表示 Beacon 根本连不上这台机器；经网关的机器，它的消息会说明是网关失败，还是网关往下到机器的那一段失败。
 
@@ -359,6 +359,37 @@ Beacon 读不了某次转发时，会停止读取并继续中转；转发的会�
 | `gateway_refused` | `the gateway edge-gw did not accept Beacon's certificate for beacon` | 网关的账号和它的 `TrustedUserCAKeys` |
 | `gateway_forward_failed` | `the gateway edge-gw could not reach 10.0.0.12:22` | 网关上的 `AllowTcpForwarding` 和 `PermitOpen`，以及这个地址在它网络中是否正确 |
 | `host_key_mismatch`、`authentication_incomplete` | `db-1 (through the gateway edge-gw) …` | db-1 本身，和其他机器一样 |
+
+## Telnet 设备 {#telnet-devices}
+
+交换机、路由器和较老的设备常常只支持 Telnet。把它添加为协议是 `telnet` 的机器，人就能在控制台的终端里打开它，和 JumpServer 的终端一样，每个会话都有记录。Telnet 只给人在浏览器里用：Agent 不用它。
+
+**Telnet 不加密。** 经过的内容，包括设备的密码，沿途任何人都能读到；设备也没有主机密钥：Beacon 无法把它和这个地址上的其他东西区分开。只在你信任的网络中使用 Telnet，或者经设备所在网络中的网关连接，让明文不离开那个网络。
+
+1. **添加设备**，最好放在它所在网络的网关后面：那个网络里任何一台 Beacon 通过 SSH 连接的机器都可以（[经网关的机器](#machines-behind-a-gateway)）。
+
+   ```bash
+   docker exec beacon beacon machine add core-sw1 10.0.0.2 -protocol telnet -gateway edge-gw -note "core switch"
+   ```
+
+   你会看到 `added the Telnet device core-sw1 at 10.0.0.2:23 through the gateway edge-gw; …`。不写端口时是 23。添加时 Beacon 不连接设备，不固定密钥，也不打印配置：设备上什么都不用装；网关的 sshd 要允许它的默认账号转发到 `10.0.0.2:23`，和网关后面的其他机器一样。控制台里，**添加机器**有**协议：Telnet，用于网络设备**，选中后隐藏账号、NAT 和操作系统，并显示这段提醒；REST 和 MCP 接收 `protocol: telnet`（`POST /api/v1/machines`、`save_machine`）。协议和地址一样，只有带 `-replace` 重新添加机器时才会改变。
+
+2. **检测一下。** 抽屉里的**检测连接**（`POST /api/v1/machines/{name}/check`）沿登记的路径打开连接，读取设备发来的最初几个字节后关闭，不发送任何内容：设备有应答是 `ready`，接受连接但 5 秒内什么都没发是 `telnet_silent`，立刻关闭连接是 `telnet_closed`，没有任何应答是 `unreachable`；经网关时还有网关的那些结果。它不能验证应答的是哪台设备。
+
+3. **打开它**：在**终端**里，或抽屉里的**打开终端**，然后在设备自己的提示符处输入它的用户名和密码登录。Beacon 不替你登录，也不保存设备密码。
+
+它是这样成立的：
+
+- **访问就是 shell。** 访问 Telnet 设备就是对它的 `shell` 操作，所以访问规则照常生效：主体，按名字、分组或标签选择机器，有效期，来源网络和每周时段。设备的账号不对应设备上的任何人；它们只让写了账号的规则能选中它（默认是 `beacon`，除非你选了别的），控制台不显示它们。核心设备只有写明它名字的规则才能访问。
+- **只给人，在浏览器里。** Agent、工具（`run_command`、`read_file` 等）、经通道的 `ssh`、`scp`、`sftp` 和转发、文件管理器以及**帮我配置**都会以 `machine.telnet` 拒绝它。机器菜单和 `ssh_config` 配置段不列出它，按分组运行的作业会跳过它。
+- **和 SSH 会话一样记录。** 会话以 asciicast v3 录制，可以回放、实时观看、锁定、共享和结束；暂停开关和访问权限结束都会关闭它。它的记录写着 `protocol: telnet`，审计日志是 `telnet_shell`，聊天里是 `used Telnet for …, N lines entered`。
+- **会话文字记录就是输入的每一行。** 设备不会打印 shell 集成的标记，所以输入的每一行都算一条命令（登录名也在内），带着设备之后打印的内容，没有退出码，并且每行都是一条命令记录。命令规则对这些行的作用和对没有 shell 集成的 SSH shell 一样：被拒绝的行不会提交，终端会说明原因。
+- **密码不被记录。** 设备读取密码时输入的内容只发给设备：录像里只有 `beacon: NAME typed at a password prompt; not recorded`，会话文字记录、命令记录和命令规则都看不到它。Beacon 在这些情况下把一行当作密码：设备最后一行是密码提示（`Password:`、`Enter password for …:`、`PIN:`、`Enable secret:`，以及中文的“密码”“口令”）；这一行紧跟在登录提示之后、设备还没打印别的内容（用户名和密码一起粘贴）；或者行模式的设备接管回显来隐藏输入。
+- **终端。** Beacon 请设备回显并抑制继续信号（go-ahead），告诉它终端类型（`xterm-256color`）和窗口大小（NAWS，每次调整大小时再发），其余选项一律拒绝。对不回显的设备，Beacon 自己回显输入的内容，密码除外。
+
+Beacon 读的是设备的提示，读不到设备的心思，限制如下。在提示出现之前输入的密码（紧跟用户名之后的除外），或者在不提“密码”、设备也不靠回显隐藏的提示处输入的密码，会照常被记录。伪装成密码提示的提示（设备或 shell 的提示以 `Password:` 结尾）会让在它后面输入的行不进录像、不经命令规则，但设备打印回来的内容照样记录。隐藏的一行在回车时结束，超过 1 KiB 后不再隐藏。请使用网关，并更换可能被记录过的设备密码。
+
+Telnet 设备通过地址或网关访问，网关本身可以是 NAT 后面的机器；设备不运行连接器。按名字拨号、结果连到 Beacon 自己的主机或其链路地址的设备会被拒绝，只有主机上的 `beacon machine` 能在这样的地址上添加设备。Telnet 设备不能做别的机器的网关。Beacon 不会从密码库里替你填写登录信息：由人自己输入。
 
 ## 检查一下 {#check-it}
 

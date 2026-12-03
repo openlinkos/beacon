@@ -1003,11 +1003,13 @@ func (s *Store) SilenceRecords() []SilenceRecord {
 // connector machine until its connector has carried the question. ConnectorKey is the public key a
 // connector machine signs in with, and ConnectorFingerprint its SHA256 fingerprint. Gateway, when set, is
 // the machine Beacon reaches it through (machine_gateway.go): Address is then where the gateway connects
-// to, in the gateway's own network.
+// to, in the gateway's own network. Protocol is ProtocolTelnet for a Telnet device, which has no host key
+// (machine_protocol.go); none for a machine reached over SSH.
 type Machine struct {
 	Name                 string    `json:"name"`
 	Address              string    `json:"address"`
 	Gateway              string    `json:"gateway,omitempty"`
+	Protocol             string    `json:"protocol,omitempty"`
 	User                 string    `json:"user"`
 	HostKey              string    `json:"host_key"`
 	HostKeys             string    `json:"host_keys,omitempty"`
@@ -1136,6 +1138,9 @@ type SessionRecord struct {
 	// Gateway is the machine the session reached its machine through (Machine.Gateway); none when Beacon
 	// reached it at its address or through its connector.
 	Gateway string `json:"gateway,omitempty"`
+	// Protocol is telnet for a session on a Telnet device, a shell in the console's browser terminal;
+	// none for SSH.
+	Protocol string `json:"protocol,omitempty"`
 	// Critical says the machine was critical when the session started: only those who reach critical
 	// machines see it.
 	Critical bool `json:"critical,omitempty"`
