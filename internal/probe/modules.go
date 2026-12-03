@@ -14,12 +14,13 @@
 //
 // Monitors compile to modules (package monitor). A module that uses a prober or a field added after the
 // first probe protocol is of a later protocol (Module.Protocol): 2 for ping, DNS and the HTTP and TCP
-// options, 3 for the service probers, 4 for grpc and docker. The gateway hands it, and the targets
-// that use it, only to a probe that asks with that protocol or a later one (?protocol=4), so that an
-// older probe, which
-// refuses a module file with fields it does not know or skips a module of a prober it does not know,
-// keeps checking everything else and reports no failure for what it cannot check. A probe of this
-// version reads each module on its own (ParseModulesLenient) and skips one it cannot read.
+// options, 3 for the service probers, 4 for grpc and docker, 5 for HTTP through a proxy, with a client
+// certificate or a CA of its own, and with OAuth 2 (transport.go, oauth2.go). The gateway hands it,
+// and the targets that use it, only to a probe that asks with that protocol or a later one
+// (?protocol=5), so that an older probe, which refuses a module file with fields it does not know or
+// skips a module of a prober it does not know, keeps checking everything else and reports no failure
+// for what it cannot check. A probe of this version reads each module on its own (ParseModulesLenient)
+// and skips one it cannot read.
 package probe
 
 import (
@@ -51,7 +52,7 @@ var FourthProbers = []string{"grpc", "docker"}
 
 // Protocol is the newest probe protocol this package speaks: a probe asks the gateway for its modules
 // and targets with ?protocol=Protocol.
-const Protocol = 4
+const Protocol = 5
 
 // Modules are the named ways to probe a target.
 type Modules struct {
@@ -113,6 +114,15 @@ type HTTPModule struct {
 	MaxRedirects            int        `yaml:"max_redirects,omitempty"`
 	JSONQuery               *JSONQuery `yaml:"json_query,omitempty"`
 
+	// Protocol 5, with TLSConfig's files and server name. ProxyURL sends the requests through an HTTP,
+	// HTTPS or SOCKS 5 proxy (http://, https://, socks5:// or socks5h://, the proxy resolving the
+	// target's name with either), signing in to it with ProxyAuth, whose password is a file in the
+	// probe's secrets directory, never in the URL; OAuth2 gets a token with the client-credentials grant
+	// and sends it as the bearer token.
+	ProxyURL  string     `yaml:"proxy_url,omitempty"`
+	ProxyAuth *BasicAuth `yaml:"proxy_auth,omitempty"`
+	OAuth2    *OAuth2    `yaml:"oauth2,omitempty"`
+
 	bodyRe, bodyNotRe []*regexp.Regexp
 }
 
@@ -122,9 +132,34 @@ type BasicAuth struct {
 	PasswordFile string `yaml:"password_file,omitempty"`
 }
 
-// TLSConfig changes how a server's certificate is checked.
+// TLSConfig changes how a server's certificate is checked. The files and the server name are of the
+// fifth protocol and for the http prober only: CAFile is the CA the server's certificate must chain to
+// (in place of the system's), CertFile and KeyFile the client certificate the probe presents (both, in
+// PEM), all three files in the probe's secrets directory; ServerName is the name the certificate must
+// carry, sent in SNI, in place of the URL's host.
 type TLSConfig struct {
-	InsecureSkipVerify bool `yaml:"insecure_skip_verify,omitempty"`
+	InsecureSkipVerify bool   `yaml:"insecure_skip_verify,omitempty"`
+	CAFile             string `yaml:"ca_file,omitempty"`
+	CertFile           string `yaml:"cert_file,omitempty"`
+	KeyFile            string `yaml:"key_file,omitempty"`
+	ServerName         string `yaml:"server_name,omitempty"`
+}
+
+// fifth reports whether c uses a field of the fifth protocol.
+func (c *TLSConfig) fifth() bool {
+	return c != nil && (c.CAFile != "" || c.CertFile != "" || c.KeyFile != "" || c.ServerName != "")
+}
+
+// OAuth2 is the client-credentials grant (RFC 6749, section 4.4): the probe asks TokenURL for a token
+// as ClientID, with the secret in ClientSecretFile (a file in the probe's secrets directory; without
+// one, the client is known by its certificate or by its id alone), for Scopes and with EndpointParams
+// added to the request, and keeps the token until shortly before it expires.
+type OAuth2 struct {
+	ClientID         string            `yaml:"client_id"`
+	ClientSecretFile string            `yaml:"client_secret_file,omitempty"`
+	TokenURL         string            `yaml:"token_url"`
+	Scopes           []string          `yaml:"scopes,omitempty"`
+	EndpointParams   map[string]string `yaml:"endpoint_params,omitempty"`
 }
 
 // JSONQuery reads one value from a JSON body by a path such as data.items[0].status ($ or "" is the
@@ -293,10 +328,13 @@ func (d Duration) MarshalYAML() (any, error) { return time.Duration(d).String(),
 func (d Duration) IsZero() bool { return d == 0 }
 
 // Protocol is the probe protocol a probe needs to run the module: 1 for what every probe knows, 2 for a
-// prober or a field added with ping and DNS, 3 for a service prober, 4 for grpc and docker.
+// prober or a field added with ping and DNS, 3 for a service prober, 4 for grpc and docker, 5 for an
+// HTTP proxy, client certificate, CA, server name or OAuth 2.
 func (m *Module) Protocol() int {
 	h := m.HTTP
 	switch {
+	case h.ProxyURL != "", h.ProxyAuth != nil, h.OAuth2 != nil, h.TLSConfig.fifth():
+		return 5
 	case slices.Contains(FourthProbers, m.Prober):
 		return 4
 	case slices.Contains(ServiceProbers, m.Prober):
@@ -421,6 +459,15 @@ func (m *Module) check() error {
 	}
 	if m.HTTP.BasicAuth != nil && m.HTTP.BasicAuth.Username == "" {
 		return errors.New("basic_auth needs a username")
+	}
+	if err := m.HTTP.checkFifth(); err != nil {
+		return err
+	}
+	for _, c := range []*TLSConfig{m.TCP.TLSConfig, m.Redis.TLSConfig, m.Postgres.TLSConfig, m.MySQL.TLSConfig, m.MongoDB.TLSConfig,
+		m.MQTT.TLSConfig, m.SMTP.TLSConfig, m.GRPC.TLSConfig} {
+		if c.fifth() {
+			return errors.New("tls_config: ca_file, cert_file, key_file and server_name are for the http prober only")
+		}
 	}
 	for i := range m.TCP.QueryResponse {
 		q := &m.TCP.QueryResponse[i]

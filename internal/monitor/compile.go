@@ -169,6 +169,7 @@ func (m *Monitor) Module() (*probe.Module, error) {
 		if h.IgnoreTLS {
 			hm.TLSConfig = &probe.TLSConfig{InsecureSkipVerify: true}
 		}
+		h.fifth(&hm)
 		if r := h.MaxRedirects; r != nil {
 			switch {
 			case *r == 0:

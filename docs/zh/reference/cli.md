@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-1150c625
+sourceHash: sha256-ad31eaec
 ---
 
 # 命令行
@@ -187,7 +187,7 @@ docker exec beacon beacon token list
 
 ## beacon-probe
 
-探针 Agent（[检测点位置](../self-hosting/probes.md)）。模块在 `password_file` 里指名的文件只从 `-secrets-dir`（默认 `/etc/beacon-probe/secrets`）按文件名读取。模块写了路径会被拒绝。`docker` 模块只问 `-docker-host` 上的 Docker Engine（默认 `unix:///var/run/docker.sock`；在 TCP 上监听且不带 TLS 的，比如套接字代理，写 `tcp://host:port`），从不问中心给的地址（[Docker 容器](../guide/monitoring.md#docker)）。
+探针 Agent（[检测点位置](../self-hosting/probes.md)）。模块在 `password_file` 和其他 `*_file` 字段里指名的文件只从 `-secrets-dir`（默认 `/etc/beacon-probe/secrets`）按文件名读取。模块写了路径会被拒绝。`docker` 模块只问 `-docker-host` 上的 Docker Engine（默认 `unix:///var/run/docker.sock`；在 TCP 上监听且不带 TLS 的，比如套接字代理，写 `tcp://host:port`），从不问中心给的地址（[Docker 容器](../guide/monitoring.md#docker)）。
 
 | 子命令 | 参数 | 作用 |
 | --- | --- | --- |

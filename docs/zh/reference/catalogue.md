@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-07973c87
+sourceHash: sha256-46646d31
 ---
 
 # 目录文件格式 {#the-catalogue}
@@ -145,7 +145,7 @@ resources:
 
 `grpc` 检测还给出 `probe_grpc_status_code` 和 `probe_grpc_healthcheck_response{serving_status}`，和 Blackbox Exporter 一样；`docker` 检测给出 `probe_docker_container_state{state}`。
 
-`password_file` 和 `bearer_token_file` 写的是检测程序密钥目录里的文件名，比如 `git-password`，绝不是路径。目录是 `/etc/beacon-probe/secrets`，除非 `beacon-probe` 启动时带了 `-secrets-dir`。带路径分隔符或 `..`、绝对路径、控制字符的值会被拒绝（`config.invalid`）。所以有 `config:write` 也无法让检测点读取它机器上的任意文件。旧版 Beacon 交给检测点这样的模块时，检测点拒绝每一次要读它的检测，什么都不读。
+`password_file`、`bearer_token_file` 和其他 `*_file` 字段（HTTP 模块 `tls_config` 的 `ca_file`、`cert_file`、`key_file`，以及 `oauth2` 的 `client_secret_file`）写的是检测程序密钥目录里的文件名，比如 `git-password`，绝不是路径。目录是 `/etc/beacon-probe/secrets`，除非 `beacon-probe` 启动时带了 `-secrets-dir`。带路径分隔符或 `..`、绝对路径、控制字符的值会被拒绝（`config.invalid`）。所以有 `config:write` 也无法让检测点读取它机器上的任意文件。旧版 Beacon 交给检测点这样的模块时，检测点拒绝每一次要读它的检测，什么都不读。
 
 ## 有监控之前 {#before-monitors}
 
@@ -167,7 +167,8 @@ resources:
 | 检测点、监控、资源或状态页列出两次 | 拒绝，`config.invalid` |
 | 监控的目标与类型不符，或设置超出范围 | 拒绝，`config.invalid`，并写明字段 |
 | 监控写了不存在的检测点或分组 | 拒绝，`config.invalid` |
-| `password_file` 或 `bearer_token_file` 不是纯文件名 | 拒绝，`config.invalid` |
+| `password_file`、`bearer_token_file` 或其他 `*_file` 字段不是纯文件名 | 拒绝，`config.invalid` |
+| 代理的 URL 里带用户名或密码 | 拒绝，`config.invalid`，且不复述这个 URL |
 | 指定了 SSH 通道没有的机器（写入；导入和回退接受） | 写入被拒绝，导入或回退附一条警告 |
 
 通过的修改立即生效，不用重载，也不用重新部署检测程序。它成为历史里的一个版本，记着谁、什么时候、通过什么、为什么改的。这个版本可以回退。

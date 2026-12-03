@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-0e1dbcbf
+sourceHash: sha256-65790930
 ---
 
 # REST API
@@ -527,7 +527,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | --- | --- | --- |
 | `POST /api/v1/import/prometheus` | `probe:write`、`host:write`、`heartbeat:write` | Prometheus 文本格式的样本（`beacon-probe` 推送的就是这种），以及心跳；打上令牌的主体和种类（`job`）标签，一次导入最多 200,000 个样本。网关不放行的行会被丢弃（[数据来源](sources.md#what-the-gateway-passes)） |
 | `POST /api/v1/write` | `probe:write`、`host:write` | Prometheus remote write 第 1 版，snappy 压缩；解压后最多 16 MiB |
-| `GET /api/v1/targets` | `probe:write` | 这个检测点要检测的目标，带每个分组的检测间隔。检测点按它请求时带的协议版本，拿到它能读懂的模块对应的目标（`?protocol=4` 拿到全部目标）；不带版本的只拿到第一版协议的目标 |
+| `GET /api/v1/targets` | `probe:write` | 这个检测点要检测的目标，带每个分组的检测间隔。检测点按它请求时带的协议版本，拿到它能读懂的模块对应的目标（`?protocol=5` 拿到全部目标）；不带版本的只拿到第一版协议的目标 |
 | `GET /api/v1/modules` | `probe:write` | 由监控编译出的检测模块文件，按检测点请求的协议版本给出 |
 | `GET /api/v1/agent` | `probe:write` | 检测点的设置：它的 id、检测超时和重试次数 |
 | `GET /api/v1/agent/requests` | `probe:write` | 按需重测：长轮询（`?wait=25s`，最长 55 秒），等待要立刻检测的目标 |

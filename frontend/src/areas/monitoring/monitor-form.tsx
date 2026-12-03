@@ -10,7 +10,7 @@ import { useI18n } from '../../lib/i18n'
 import { href, navigate } from '../../lib/router'
 import { EmptyState, Field, PageHeader, SkeletonRows, Tag, copyText, toast } from '../../ui'
 import { monitorTypes, regionWords, servicePorts, serviceTypes, severities, severityWords, typeWords, useLocations } from './shared'
-import type { GRPCSettings, LoginSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, ServiceType, SQLSettings, TagView } from './shared'
+import type { GRPCSettings, HTTPSettings, LoginSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, ServiceType, SQLSettings, TagView } from './shared'
 
 type Channel = { id: string; name: string; type: string; default: boolean; disabled: boolean }
 
@@ -203,7 +203,13 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
         )}
       </Section>
 
-      {m.type === 'http' && <HTTPSection m={m} setHTTP={setHTTP} />}
+      {m.type === 'http' && (
+        <>
+          <HTTPSection m={m} setHTTP={setHTTP} />
+          <HTTPAuthSection m={m} setHTTP={setHTTP} />
+          <ProxySection m={m} setHTTP={setHTTP} />
+        </>
+      )}
       {m.type === 'tcp' && (
         <Section title={t('TCP')}>
           <Check label={t('Over TLS')} checked={!!m.tcp?.tls} onChange={v => set('tcp', clean({ ...m.tcp, tls: v || undefined }))} />
@@ -386,9 +392,12 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
   )
 }
 
-function HTTPSection({ m, setHTTP }: { m: Monitor; setHTTP: (p: Partial<NonNullable<Monitor['http']>>) => void }) {
+type SetHTTP = (p: Partial<HTTPSettings>) => void
+
+function HTTPSection({ m, setHTTP }: { m: Monitor; setHTTP: SetHTTP }) {
   const { t } = useI18n()
   const h = m.http ?? {}
+  const setTLS = (p: Partial<NonNullable<HTTPSettings['tls_config']>>) => setHTTP({ tls_config: clean({ ...h.tls_config, ...p }) })
   const [mode, setMode] = useState<'none' | 'present' | 'absent' | 'json'>(h.json_query ? 'json' : h.keyword ? (h.keyword_absent ? 'absent' : 'present') : 'none')
   return (
     <Section title={t('HTTP request')}>
@@ -449,20 +458,143 @@ function HTTPSection({ m, setHTTP }: { m: Monitor; setHTTP: (p: Partial<NonNulla
           <textarea id="mon-body" rows={3} spellCheck={false} value={h.body ?? ''} onChange={e => setHTTP({ body: e.target.value || undefined })} />
         </Field>
       )}
+      <Check label={t('Accept any certificate')} checked={!!h.ignore_tls} onChange={v => setHTTP({ ignore_tls: v || undefined })} />
       <div className="form-row">
-        <Field label={t('Basic authentication user')} htmlFor="mon-buser">
-          <input id="mon-buser" value={h.basic_auth?.username ?? ''} autoComplete="off" onChange={e => setHTTP({ basic_auth: e.target.value ? { ...h.basic_auth, username: e.target.value } : undefined })} />
+        <Field label={t('CA file')} htmlFor="mon-ca" help={t('The CA the server’s certificate must chain to, in place of the system’s: a file name in the probes’ secrets directory.')}>
+          <input id="mon-ca" value={h.tls_config?.ca_file ?? ''} spellCheck={false} autoComplete="off" onChange={e => setTLS({ ca_file: e.target.value.trim() || undefined })} />
         </Field>
-        {h.basic_auth && (
-          <Field label={t('Password file')} htmlFor="mon-bpass" help={t('A file name in the probes’ secrets directory, never the password.')}>
-            <input id="mon-bpass" value={h.basic_auth.password_file ?? ''} onChange={e => setHTTP({ basic_auth: { ...h.basic_auth!, password_file: e.target.value || undefined } })} />
-          </Field>
-        )}
-        <Field label={t('Bearer token file')} htmlFor="mon-bearer" help={t('A file name in the probes’ secrets directory.')}>
-          <input id="mon-bearer" value={h.bearer_token_file ?? ''} onChange={e => setHTTP({ bearer_token_file: e.target.value || undefined })} />
+        <Field label={t('Server name')} htmlFor="mon-sni" help={t('The name the server’s certificate must carry, when it is not the URL’s host.')}>
+          <input id="mon-sni" value={h.tls_config?.server_name ?? ''} placeholder="api.example.com" spellCheck={false} autoComplete="off"
+            onChange={e => setTLS({ server_name: e.target.value.trim() || undefined })} />
         </Field>
       </div>
-      <Check label={t('Accept any certificate')} checked={!!h.ignore_tls} onChange={v => setHTTP({ ignore_tls: v || undefined })} />
+    </Section>
+  )
+}
+
+type AuthMethod = 'none' | 'basic' | 'bearer' | 'oauth2'
+type OAuth2Settings = NonNullable<HTTPSettings['oauth2']>
+type TLSFiles = NonNullable<HTTPSettings['tls_config']>
+
+// HTTPAuthSection is how an HTTP monitor signs in, grouped as Uptime Kuma groups it: one method, and a
+// client certificate besides. Every secret is a file name in the probes' secrets directory.
+function HTTPAuthSection({ m, setHTTP }: { m: Monitor; setHTTP: SetHTTP }) {
+  const { t } = useI18n()
+  const h = m.http ?? {}
+  const o = h.oauth2
+  const [method, setMethod] = useState<AuthMethod>(o ? 'oauth2' : h.basic_auth ? 'basic' : h.bearer_token_file ? 'bearer' : 'none')
+  const [mtls, setMTLS] = useState(!!(h.tls_config?.cert_file || h.tls_config?.key_file))
+  // the scopes and parameters as typed, so that a space or a line not yet finished stays
+  const [scopes, setScopes] = useState((o?.scopes ?? []).join(' '))
+  const [params, setParams] = useState(Object.entries(o?.endpoint_params ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n'))
+  const setOAuth = (p: Partial<OAuth2Settings>) => setHTTP({ oauth2: { client_id: '', token_url: '', ...o, ...p } })
+  const setTLS = (p: Partial<TLSFiles>) => setHTTP({ tls_config: clean({ ...h.tls_config, ...p }) })
+  return (
+    <Section title={t('Authentication')}>
+      <Field label={t('Sign in with')} htmlFor="mon-auth">
+        <select id="mon-auth" value={method} onChange={e => {
+          const v = e.target.value as AuthMethod
+          setMethod(v)
+          setScopes('')
+          setParams('')
+          setHTTP({ basic_auth: undefined, bearer_token_file: undefined, oauth2: v === 'oauth2' ? { client_id: '', token_url: '' } : undefined })
+        }}>
+          <option value="none">{t('None')}</option>
+          <option value="basic">{t('Basic authentication')}</option>
+          <option value="bearer">{t('Bearer token')}</option>
+          <option value="oauth2">{t('OAuth 2 client credentials')}</option>
+        </select>
+      </Field>
+      {method === 'basic' && (
+        <div className="form-row">
+          <Field label={t('User')} htmlFor="mon-buser">
+            <input id="mon-buser" required value={h.basic_auth?.username ?? ''} autoComplete="off" onChange={e => setHTTP({ basic_auth: { ...h.basic_auth, username: e.target.value } })} />
+          </Field>
+          <SecretFile id="mon-bpass" value={h.basic_auth?.password_file} onChange={password_file => setHTTP({ basic_auth: { username: h.basic_auth?.username ?? '', password_file } })} />
+        </div>
+      )}
+      {method === 'bearer' && (
+        <Field label={t('Bearer token file')} htmlFor="mon-bearer" help={t('A file name in the probes’ secrets directory.')}>
+          <input id="mon-bearer" required value={h.bearer_token_file ?? ''} spellCheck={false} autoComplete="off" onChange={e => setHTTP({ bearer_token_file: e.target.value.trim() || undefined })} />
+        </Field>
+      )}
+      {method === 'oauth2' && (
+        <>
+          <Field label={t('Token URL')} htmlFor="mon-oauth-url" help={t('The probes get a token here, send it as the bearer token and keep it until shortly before it expires.')}>
+            <input id="mon-oauth-url" required value={o?.token_url ?? ''} placeholder="https://auth.example.com/oauth/token" spellCheck={false} autoComplete="off"
+              onChange={e => setOAuth({ token_url: e.target.value.trim() })} />
+          </Field>
+          <div className="form-row">
+            <Field label={t('Client ID')} htmlFor="mon-oauth-id">
+              <input id="mon-oauth-id" required value={o?.client_id ?? ''} spellCheck={false} autoComplete="off" onChange={e => setOAuth({ client_id: e.target.value.trim() })} />
+            </Field>
+            <Field label={t('Client secret file')} htmlFor="mon-oauth-secret"
+              help={t('A file name in the probes’ secrets directory, never the secret. Leave it empty for a client known by its certificate alone.')}>
+              <input id="mon-oauth-secret" value={o?.client_secret_file ?? ''} spellCheck={false} autoComplete="off"
+                onChange={e => setOAuth({ client_secret_file: e.target.value.trim() || undefined })} />
+            </Field>
+          </div>
+          <div className="form-row">
+            <Field label={t('Scopes')} htmlFor="mon-oauth-scopes" help={t('Separated by spaces.')}>
+              <input id="mon-oauth-scopes" value={scopes} spellCheck={false} autoComplete="off" onChange={e => {
+                setScopes(e.target.value)
+                const words = e.target.value.split(/\s+/).filter(Boolean)
+                setOAuth({ scopes: words.length ? words : undefined })
+              }} />
+            </Field>
+            <Field label={t('Extra parameters')} htmlFor="mon-oauth-params" help={t('One per line, as name: value, such as audience: https://api.example.com.')}>
+              <textarea id="mon-oauth-params" rows={2} spellCheck={false} value={params} onChange={e => {
+                setParams(e.target.value)
+                setOAuth({ endpoint_params: headers(e.target.value) })
+              }} />
+            </Field>
+          </div>
+        </>
+      )}
+      <Check label={t('Present a client certificate (mutual TLS)')} checked={mtls} onChange={v => {
+        setMTLS(v)
+        if (!v) setTLS({ cert_file: undefined, key_file: undefined })
+      }} />
+      {mtls && (
+        <div className="form-row">
+          <Field label={t('Certificate file')} htmlFor="mon-cert" help={t('In PEM: a file name in the probes’ secrets directory.')}>
+            <input id="mon-cert" required value={h.tls_config?.cert_file ?? ''} spellCheck={false} autoComplete="off" onChange={e => setTLS({ cert_file: e.target.value.trim() || undefined })} />
+          </Field>
+          <Field label={t('Key file')} htmlFor="mon-key" help={t('In PEM; it may be the certificate’s own file.')}>
+            <input id="mon-key" required value={h.tls_config?.key_file ?? ''} spellCheck={false} autoComplete="off" onChange={e => setTLS({ key_file: e.target.value.trim() || undefined })} />
+          </Field>
+        </div>
+      )}
+    </Section>
+  )
+}
+
+// ProxySection is the proxy an HTTP monitor's requests go through, and how the probes sign in to it.
+function ProxySection({ m, setHTTP }: { m: Monitor; setHTTP: SetHTTP }) {
+  const { t } = useI18n()
+  const h = m.http ?? {}
+  return (
+    <Section title={t('Proxy')}>
+      <Field label={t('Proxy URL')} htmlFor="mon-proxy"
+        help={t('http://, https://, socks5:// or socks5h://, without a user or password. The probes go straight to the target when left empty.')}>
+        <input id="mon-proxy" value={h.proxy_url ?? ''} placeholder="http://proxy.example.com:3128" spellCheck={false} autoComplete="off" onChange={e => {
+          const v = e.target.value.trim()
+          setHTTP({ proxy_url: v || undefined, proxy_auth: v ? h.proxy_auth : undefined })
+        }} />
+      </Field>
+      {h.proxy_url && (
+        <div className="form-row">
+          <Field label={t('Proxy user')} htmlFor="mon-proxy-user" help={t('When the proxy asks the probes to sign in.')}>
+            <input id="mon-proxy-user" value={h.proxy_auth?.username ?? ''} spellCheck={false} autoComplete="off" onChange={e => {
+              const username = e.target.value.trim()
+              setHTTP({ proxy_auth: username ? { ...h.proxy_auth, username } : undefined })
+            }} />
+          </Field>
+          {h.proxy_auth && (
+            <SecretFile id="mon-proxy-pass" value={h.proxy_auth.password_file} onChange={password_file => setHTTP({ proxy_auth: { ...h.proxy_auth!, password_file } })} />
+          )}
+        </div>
+      )}
     </Section>
   )
 }
