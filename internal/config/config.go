@@ -105,17 +105,7 @@ type SSH struct {
 	Keep            Duration     `json:"keep"`
 	Recordings      string       `json:"recordings"`
 	RecordingsS3    RecordingsS3 `json:"recordings_s3"`
-	// Watermark is where the console's terminal shows the person's name, the time and the session over
-	// the terminal: core (on critical machines, the default), all, or off.
-	Watermark string `json:"watermark"`
 }
-
-// Watermark settings.
-const (
-	WatermarkCore = "core"
-	WatermarkAll  = "all"
-	WatermarkOff  = "off"
-)
 
 // Links holds URL templates ({service} and {alertname} are replaced) attached to alerts.
 type Links struct {
@@ -389,7 +379,6 @@ func (c *Config) defaults(sec Secrets) {
 		c.SSH.Keep = Duration(180 * 24 * time.Hour)
 	}
 	set(&c.SSH.Recordings, "dir")
-	set(&c.SSH.Watermark, WatermarkCore)
 	if c.Routing.GroupBy == nil {
 		c.Routing.GroupBy = []string{"alertname", "service"}
 	}
@@ -529,9 +518,6 @@ func (c *Config) validate() error {
 		if _, err := netip.ParsePrefix(a); err != nil {
 			bad("ssh.source_addresses: %q is not a CIDR range such as 203.0.113.7/32", a)
 		}
-	}
-	if c.SSH.Watermark != "" && !slices.Contains([]string{WatermarkCore, WatermarkAll, WatermarkOff}, c.SSH.Watermark) {
-		bad("ssh.watermark %q: core, all or off", c.SSH.Watermark)
 	}
 	if c.SSH.Keep.D() < 24*time.Hour {
 		bad("ssh.keep is at least 24h")

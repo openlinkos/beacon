@@ -15,7 +15,7 @@ package sshgate
 //
 // Beacon signs in with the login it keeps for the account (telnet_login.go), before anyone may type;
 // without one, a person types the device's login at its prompt. Each session is recorded as an SSH
-// browser session is (asciicast v3, the record, live watch, lock, share, terminate, Recheck, the audit
+// browser session is (asciicast v3, the record, live watch, share, terminate, Recheck, the audit
 // log), and its transcript is the lines entered, each checked against the command rules first, as on an
 // SSH shell without the shell integration. What a person types while the device reads a password is
 // neither recorded nor checked: Beacon tells by the device's prompt (Password:, and the like), by the line
@@ -158,7 +158,7 @@ func (g *Gate) telnetShell(ctx context.Context, who Actor, m store.Machine, io S
 		s.finish(nil, false)
 		return Transcript{}, fmt.Errorf("%w: %s: %v", ErrTelnetUnreachable, where(m), err) //nolint:errorlint // one wrapped error is enough
 	}
-	g.terminalStarted(who, m, s, io)
+	g.terminalStarted(m, s, io)
 
 	if login.kept || !g.typist(who) {
 		// What is typed meanwhile waits in the terminal's events, as a terminal's type-ahead does, and

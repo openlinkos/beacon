@@ -361,8 +361,8 @@ func TestOpenManagerSeedsExistingKeysAndTokens(t *testing.T) {
 }
 
 // TestRemovedSettingsIgnored: settings saved by an earlier build with keys Beacon no longer has (the
-// vault's credentials.policies, the sign-in password rules security.password) still load, the keys
-// ignored, and the next save drops them.
+// vault's credentials.policies, the sign-in password rules security.password, the terminal's watermark
+// ssh.watermark) still load, the keys ignored, and the next save drops them.
 func TestRemovedSettingsIgnored(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "beacon.db"))
@@ -395,6 +395,7 @@ func TestRemovedSettingsIgnored(t *testing.T) {
 	}
 	section("credentials")["policies"] = map[string]any{"no_personal_vault": true, "no_send": true, "max_lock_timeout": "1h", "removed_types": []string{"card"}}
 	section("security")["password"] = map[string]any{"min_length": 16, "min_character_kinds": 3, "min_strength": 3, "refuse_breached": true}
+	section("ssh")["watermark"] = "all"
 	old, _ := json.Marshal(raw)
 	if _, err := st.CommitSettings("beacon", "test", "an earlier build's settings", stored.Version, old, nil); err != nil {
 		t.Fatal(err)
@@ -416,6 +417,7 @@ func TestRemovedSettingsIgnored(t *testing.T) {
 	var saved struct {
 		Credentials map[string]json.RawMessage `json:"credentials"`
 		Security    map[string]json.RawMessage `json:"security"`
+		SSH         map[string]json.RawMessage `json:"ssh"`
 	}
 	if err := json.Unmarshal(stored.Config, &saved); err != nil {
 		t.Fatal(err)
@@ -425,5 +427,8 @@ func TestRemovedSettingsIgnored(t *testing.T) {
 	}
 	if _, ok := saved.Security["password"]; ok {
 		t.Errorf("security.password kept after a save: %s", saved.Security["password"])
+	}
+	if _, ok := saved.SSH["watermark"]; ok {
+		t.Errorf("ssh.watermark kept after a save: %s", saved.SSH["watermark"])
 	}
 }

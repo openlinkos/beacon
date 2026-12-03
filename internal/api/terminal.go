@@ -27,7 +27,7 @@ func init() {
 
 // terminalClientMessage is what the browser sends besides typed bytes (binary messages).
 type terminalClientMessage struct {
-	Type string `json:"type"` // input, paste (pasted text, which the access rules' paste action must allow) or resize
+	Type string `json:"type"` // input, paste (pasted text, taken as input) or resize
 	Data string `json:"data,omitempty"`
 	Cols int    `json:"cols,omitempty"`
 	Rows int    `json:"rows,omitempty"`
@@ -35,24 +35,17 @@ type terminalClientMessage struct {
 
 // terminalServerMessage is what the terminal tells the browser besides the shell's output (binary).
 type terminalServerMessage struct {
-	Type      string `json:"type"` // ready, locked, unlocked, participants, error or exit
+	Type      string `json:"type"` // ready, participants, error or exit
 	SessionID string `json:"sessionId,omitempty"`
 	// Participants are who is in the session through a share now (participants); none when nobody is.
 	Participants []sshgate.Participant `json:"participants,omitempty"`
-	By           string                `json:"by,omitempty"`     // locked: who locked the session
-	Reason       string                `json:"reason,omitempty"` // locked: why, when they said
 	Machine      string                `json:"machine,omitempty"`
 	User         string                `json:"user,omitempty"`     // ready: the account signed in as
 	Protocol     string                `json:"protocol,omitempty"` // ready: ssh, or telnet on a Telnet device
-	// Copy and Paste say whether the access rules let the person copy from and paste into the
-	// terminal (ready); Watermark the name to show over it, none for no watermark.
-	Copy      *bool  `json:"copy,omitempty"`
-	Paste     *bool  `json:"paste,omitempty"`
-	Watermark string `json:"watermark,omitempty"`
-	ExitCode  *int   `json:"exitCode,omitempty"`
-	Error     string `json:"error,omitempty"`   // what failed, as the SSH channel says it
-	Code      string `json:"code,omitempty"`    // what failed, as a stable code
-	Message   string `json:"message,omitempty"` // what failed, in the person's language
+	ExitCode     *int                  `json:"exitCode,omitempty"`
+	Error        string                `json:"error,omitempty"`   // what failed, as the SSH channel says it
+	Code         string                `json:"code,omitempty"`    // what failed, as a stable code
+	Message      string                `json:"message,omitempty"` // what failed, in the person's language
 }
 
 // terminalFailure says why a browser terminal could not open a session, as a code and in words.
@@ -134,21 +127,10 @@ func (s *Server) machineTerminal(w http.ResponseWriter, r *http.Request) {
 			mu.Lock()
 			sessionID = st.ID
 			mu.Unlock()
-			_ = ws.WriteJSON(terminalServerMessage{Type: "ready", SessionID: st.ID, Machine: name, User: st.Account, Protocol: st.Protocol,
-				Copy: &st.Copy, Paste: &st.Paste, Watermark: st.Watermark})
+			_ = ws.WriteJSON(terminalServerMessage{Type: "ready", SessionID: st.ID, Machine: name, User: st.Account, Protocol: st.Protocol})
 		},
 		Output: ws.WriteBinary,
 		Events: events,
-		Locked: func(l *sshgate.SessionLock) {
-			mu.Lock()
-			id := sessionID
-			mu.Unlock()
-			if l == nil {
-				_ = ws.WriteJSON(terminalServerMessage{Type: "unlocked", SessionID: id, Machine: name})
-				return
-			}
-			_ = ws.WriteJSON(terminalServerMessage{Type: "locked", SessionID: id, Machine: name, By: l.By, Reason: l.Reason})
-		},
 		Participants: func(ps []sshgate.Participant) {
 			mu.Lock()
 			id := sessionID
@@ -193,10 +175,8 @@ func readTerminal(ctx context.Context, cancel context.CancelFunc, ws *wsconn.Con
 				continue
 			}
 			switch cm.Type {
-			case "input":
+			case "input", "paste":
 				ev.Input = []byte(cm.Data)
-			case "paste":
-				ev.Input, ev.Paste = []byte(cm.Data), true
 			case "resize":
 				ev = sshgate.ShellEvent{Resize: true, Cols: cm.Cols, Rows: cm.Rows}
 			}

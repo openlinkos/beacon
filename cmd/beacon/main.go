@@ -136,8 +136,6 @@ func usage(w io.Writer) {
   beacon ssh pause | ssh resume | ssh status
                                               stop or allow agents' access to machines
   beacon ssh terminate SESSION -reason TEXT   end a live session now
-  beacon ssh lock SESSION [-reason TEXT] | ssh unlock SESSION
-                                              hold a live terminal session, then let it go on
   beacon kube add NAME -server https://HOST:6443 [-ca @FILE|-insecure] -token @FILE|-client-cert @FILE -client-key @FILE
          [-impersonate] [-labels k=v] [-groups g] [-critical] [-note TEXT] [-replace]
   beacon kube add NAME -kubeconfig FILE [-context NAME] [...]
@@ -716,7 +714,6 @@ func serve(args []string, stderr io.Writer) int {
 			} else {
 				gate.UpdateSettings(next.SSH.PublicAddress, next.SSH.SourceAddresses, next.SSH.Keep.D(), nextLang, nil)
 			}
-			gate.SetWatermark(next.SSH.Watermark)
 		}
 		oa.SetSettings(next.PublicURL, !next.OAuth.Documents())
 		webSrv.UpdateSettings(nextLang, next.Location, next.Agents, next.Branding)

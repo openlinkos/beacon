@@ -78,8 +78,6 @@ func gateProblem(err error) (int, string, bool) {
 		{sshgate.ErrNoSubject, http.StatusNotFound, "subject.not_found"},
 		{sshgate.ErrNotLive, http.StatusConflict, "session.not_live"},
 		{sshgate.ErrTerminateForbidden, http.StatusForbidden, "session.terminate_forbidden"},
-		{sshgate.ErrLockForbidden, http.StatusForbidden, "session.lock_forbidden"},
-		{sshgate.ErrNotLockable, http.StatusConflict, "session.not_lockable"},
 		{sshgate.ErrTerminated, http.StatusConflict, "session.terminated"},
 		{sshgate.ErrShareForbidden, http.StatusForbidden, "session.share_forbidden"},
 		{sshgate.ErrNotShareable, http.StatusConflict, "session.not_shareable"},
