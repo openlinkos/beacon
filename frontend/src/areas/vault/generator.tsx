@@ -1,13 +1,15 @@
 // The generator's parts that the Generator page and the item form share: usernames (a random word, a
-// plus-addressed or a catch-all email, as Bitwarden's), and the history of what was generated, which
-// stays in this browser tab.
+// plus-addressed or a catch-all email, or an alias from the person's email forwarding service, as
+// Bitwarden's), the forwarding services' API tokens, and the history of what was generated, which stays
+// in this browser tab.
 import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
-import { errorText } from '../../lib/api'
+import { api, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
-import { Field, Modal, copyText } from '../../ui'
-import { defaultUsernameOptions, generateUsername, historyLength, rememberGenerated, usernameKinds, useGeneratorHistory } from './shared'
-import type { GeneratedKind, UsernameOptions } from './shared'
+import { Field, Modal, Tag, copyText, toast } from '../../ui'
+import { defaultUsernameOptions, generateUsername, historyLength, rememberGenerated, usePassword, usernameKinds, useGeneratorHistory } from './shared'
+import type { Forwarder, GeneratedKind, UsernameOptions, VaultPreferences } from './shared'
 
 const optionsKey = 'beacon.vault.username-options'
 
@@ -33,13 +35,20 @@ export function useUsernameOptions(): [UsernameOptions, (o: UsernameOptions) => 
 }
 
 // useUsername makes a username for o, again whenever o changes (a moment after typing stops) or when
-// asked.
-export function useUsername(o: UsernameOptions): { out: { value: string; bits: number } | null; problem: string; again: () => void } {
+// asked. A forwarded alias is made at the person's service, so only when asked (again), for website.
+export function useUsername(o: UsernameOptions, website = ''): { out: { value: string; bits: number } | null; problem: string; again: () => void; busy: boolean } {
   const [out, setOut] = useState<{ value: string; bits: number } | null>(null)
   const [problem, setProblem] = useState('')
   const [round, setRound] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const manual = o.kind === 'forwarded'
   useEffect(() => {
     let live = true
+    if (manual) {
+      setOut(null)
+      setProblem('')
+      return
+    }
     const id = window.setTimeout(() => {
       generateUsername(o).then(
         g => { if (live) { setOut(g); setProblem('') } },
@@ -47,13 +56,34 @@ export function useUsername(o: UsernameOptions): { out: { value: string; bits: n
       )
     }, 250)
     return () => { live = false; window.clearTimeout(id) }
-  }, [o, round])
-  return { out, problem, again: () => setRound(n => n + 1) }
+  }, [o, round, manual])
+  function again() {
+    if (!manual) {
+      setRound(n => n + 1)
+      return
+    }
+    setBusy(true)
+    setProblem('')
+    generateUsername(o, website).then(
+      g => setOut(g),
+      err => { setOut(null); setProblem(errorText(err)) },
+    ).finally(() => setBusy(false))
+  }
+  return { out, problem, again, busy }
 }
 
-export function UsernameOptionsForm({ o, onChange, idPrefix = 'gen' }: { o: UsernameOptions; onChange: (o: UsernameOptions) => void; idPrefix?: string }) {
+// UsernameOptionsForm is the username generator's options. For a forwarded alias it lists the services
+// (forwarders, or the person's own preferences when not given), the website the alias is for when
+// onWebsite is given, and a button to make one (onCreate).
+export function UsernameOptionsForm({ o, onChange, idPrefix = 'gen', forwarders, website, onWebsite, onCreate, creating }: {
+  o: UsernameOptions; onChange: (o: UsernameOptions) => void; idPrefix?: string
+  forwarders?: Forwarder[]; website?: string; onWebsite?: (v: string) => void; onCreate?: () => void; creating?: boolean
+}) {
   const { t } = useI18n()
   const kind = usernameKinds.find(k => k.kind === o.kind) ?? usernameKinds[0]
+  const own = useResource<VaultPreferences>(forwarders || o.kind !== 'forwarded' ? null : '/vault/preferences')
+  const services = forwarders ?? own.data?.forwarders ?? []
+  const chosen = services.find(f => f.service === o.forwarder)
   return (
     <div className="vault-generator-options">
       <Field label={t('Type')} htmlFor={idPrefix + '-username-kind'} help={t(kind.help)}>
@@ -79,24 +109,121 @@ export function UsernameOptionsForm({ o, onChange, idPrefix = 'gen' }: { o: User
             onChange={e => onChange({ ...o, domain: e.target.value })} />
         </Field>
       )}
+      {o.kind === 'forwarded' && (
+        <>
+          <Field label={t('Service')} htmlFor={idPrefix + '-username-forwarder'}
+            help={chosen && !chosen.token_set ? t('No API token is saved for {name} yet: save one under Forwarding services on the Generator page.', { name: chosen.name }) : undefined}>
+            <select id={idPrefix + '-username-forwarder'} value={o.forwarder} onChange={e => onChange({ ...o, forwarder: e.target.value })}>
+              <option value="">{t('Choose a service')}</option>
+              {services.map(f => <option key={f.service} value={f.service}>{f.token_set ? f.name : t('{name} (no token)', { name: f.name })}</option>)}
+            </select>
+          </Field>
+          {onWebsite && (
+            <Field label={t('Website')} htmlFor={idPrefix + '-username-website'} help={t('The site the alias is for, written in its description at the service.')}>
+              <input id={idPrefix + '-username-website'} spellCheck={false} placeholder="https://example.com" value={website ?? ''} onChange={e => onWebsite(e.target.value)} />
+            </Field>
+          )}
+          {onCreate && (
+            <div className="form-actions">
+              <button type="button" className="button" disabled={creating || !chosen?.token_set} onClick={onCreate}>
+                <Icon name="wand" size="xs" /><span>{t('Create an alias')}</span>
+              </button>
+            </div>
+          )}
+        </>
+      )}
     </div>
   )
 }
 
-// UsernameGeneratorInline makes a username beside the item form's username field.
-export function UsernameGeneratorInline({ onUse }: { onUse: (value: string) => void }) {
+// ForwarderSettings saves the person's API tokens for the email forwarding services in their vault
+// preferences. Beacon keeps each sealed and never shows it again, only whether one is saved.
+export function ForwarderSettings({ preferences }: { preferences: ReturnType<typeof useResource<VaultPreferences>> }) {
+  const { t } = useI18n()
+  const [editing, setEditing] = useState<string | null>(null)
+  const [token, setToken] = useState('')
+  const [domain, setDomain] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [unlock, passwordDialog] = usePassword()
+  const list = preferences.data?.forwarders ?? []
+
+  async function save(service: string, body: { token: string; domain?: string } | null, e?: FormEvent) {
+    e?.preventDefault()
+    setBusy(true)
+    try {
+      const out = await unlock(() => api.patch<VaultPreferences>('/vault/preferences', { forwarders: { [service]: body } }))
+      if (out) {
+        preferences.setData(out)
+        setEditing(null)
+        setToken('')
+        toast(body ? t('API token saved') : t('API token removed'))
+      }
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="panel panel-pad vault-forwarders">
+      <h2>{t('Forwarding services')}</h2>
+      <p className="muted-text">{t('Your API token for each service, kept sealed in your vault preferences. Beacon\'s server uses it only to ask the service for a new alias, and never shows it again.')}</p>
+      {preferences.error && <p className="operation-error">{errorText(preferences.error)}</p>}
+      <ul className="vault-forwarder-list">
+        {list.map(f => (
+          <li key={f.service}>
+            <div className="vault-forwarder-head">
+              <strong>{f.name}</strong>
+              {f.token_set ? <Tag name={t('Token saved')} value={f.domain} /> : <span className="muted-text">{t('No token')}</span>}
+              <span className="vault-domain-actions">
+                <button type="button" className="button btn-sm" disabled={busy} onClick={() => { setEditing(f.service); setToken(''); setDomain(f.domain ?? '') }}>
+                  {f.token_set ? t('Replace') : t('Add a token')}
+                </button>
+                {f.token_set && <button type="button" className="button btn-sm" disabled={busy} onClick={() => void save(f.service, null)}>{t('Remove')}</button>}
+              </span>
+            </div>
+            {editing === f.service && (
+              <form className="ws-form" onSubmit={e => void save(f.service, { token: token.trim(), ...(f.needs_domain ? { domain: domain.trim() } : {}) }, e)}>
+                <div className="form-row">
+                  <Field label={t('API token')} htmlFor={'fwd-token-' + f.service}>
+                    <input id={'fwd-token-' + f.service} type="password" autoComplete="off" spellCheck={false} value={token} onChange={e => setToken(e.target.value)} />
+                  </Field>
+                  {f.needs_domain && (
+                    <Field label={t('Domain')} htmlFor={'fwd-domain-' + f.service} help={t('The domain the service makes your addresses at.')}>
+                      <input id={'fwd-domain-' + f.service} spellCheck={false} placeholder="example.com" value={domain} onChange={e => setDomain(e.target.value)} />
+                    </Field>
+                  )}
+                </div>
+                <div className="form-actions">
+                  <button type="button" className="button" onClick={() => setEditing(null)}>{t('Cancel')}</button>
+                  <button type="submit" className="button primary" disabled={busy || !token.trim() || (!!f.needs_domain && !domain.trim())}>{t('Save')}</button>
+                </div>
+              </form>
+            )}
+          </li>
+        ))}
+      </ul>
+      {passwordDialog}
+    </section>
+  )
+}
+
+// UsernameGeneratorInline makes a username beside the item form's username field; a forwarded alias is
+// for website, the login's first address.
+export function UsernameGeneratorInline({ onUse, website = '' }: { onUse: (value: string) => void; website?: string }) {
   const { t } = useI18n()
   const [o, setO] = useUsernameOptions()
-  const { out, problem, again } = useUsername(o)
+  const { out, problem, again, busy } = useUsername(o, website)
   return (
     <div className="vault-generator-inline">
       <div className="vault-generated">
-        <span className="mono">{out?.value ?? (problem || t('Fill in the options below.'))}</span>
-        <button type="button" className="icon-button" aria-label={t('Generate again')} title={t('Generate again')} onClick={again}>
+        <span className="mono">{out?.value ?? (problem || (o.kind === 'forwarded' ? t('Create an alias: each one is made at your service.') : t('Fill in the options below.')))}</span>
+        <button type="button" className="icon-button" aria-label={t('Generate again')} title={t('Generate again')} disabled={busy} onClick={again}>
           <Icon name="refresh-cw" size="xs" />
         </button>
       </div>
-      <UsernameOptionsForm o={o} onChange={setO} idPrefix="inline" />
+      <UsernameOptionsForm o={o} onChange={setO} idPrefix="inline" onCreate={again} creating={busy} />
       <div className="vault-generated-foot">
         <HistoryButton />
         <button type="button" className="button primary btn-sm" disabled={!out}

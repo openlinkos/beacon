@@ -11,7 +11,7 @@ import { useMe } from '../../lib/session'
 import { DataTable, EmptyState, Field, PageHeader, StatCard, Tag, copyText, toast } from '../../ui'
 import type { Column } from '../../ui'
 import { PasswordOptionsForm } from './editor'
-import { GeneratorHistory, UsernameOptionsForm, useUsername, useUsernameOptions } from './generator'
+import { ForwarderSettings, GeneratorHistory, UsernameOptionsForm, useUsername, useUsernameOptions } from './generator'
 import { lockedBy } from './lock'
 import { applyPolicy, canEdit, canManage, defaultPasswordOptions, downloadText, generatePassword, itemTypes, policyWords, rememberGenerated, strengthOf, typeOf, usePassword, useVaultPolicies } from './shared'
 import type { Collection, GeneratedKind, ItemType, PasswordOptions, Permission, VaultPolicies, VaultPreferences } from './shared'
@@ -42,7 +42,8 @@ export function GeneratorPage() {
   const { t } = useI18n()
   const [kind, setKind] = useState<GeneratedKind>('password')
   const [usernameOptions, setUsernameOptions] = useUsernameOptions()
-  const username = useUsername(usernameOptions)
+  const [website, setWebsite] = useState('')
+  const username = useUsername(usernameOptions, website)
   const [o, setO] = useState<PasswordOptions>(defaultPasswordOptions)
   const [words, setWords] = useState(6)
   const [separator, setSeparator] = useState('-')
@@ -72,6 +73,8 @@ export function GeneratorPage() {
 
   useEffect(() => { void generate() }, [kind, o, words, separator, capitalise, number]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const forwarding = kind === 'username' && usernameOptions.kind === 'forwarded'
+  const preferences = useResource<VaultPreferences>(forwarding ? '/vault/preferences' : null)
   const shown = kind === 'username' ? username.out : out
   const shownProblem = kind === 'username' ? username.problem : problem
   const strength = shown && kind !== 'username' ? strengthOf(shown.bits) : null
@@ -89,8 +92,9 @@ export function GeneratorPage() {
           ))}
         </div>
         <div className="vault-generated vault-generated-big">
-          <span className="mono">{shown?.value ?? (kind === 'username' ? t('Fill in the options below.') : t('These options cannot be met.'))}</span>
-          <button type="button" className="icon-button" aria-label={t('Generate again')} title={t('Generate again')} onClick={() => (kind === 'username' ? username.again() : void generate())}>
+          <span className="mono">{shown?.value ?? (forwarding ? t('Create an alias: each one is made at your service.') : kind === 'username' ? t('Fill in the options below.') : t('These options cannot be met.'))}</span>
+          <button type="button" className="icon-button" aria-label={t('Generate again')} title={t('Generate again')} disabled={username.busy}
+            onClick={() => (kind === 'username' ? username.again() : void generate())}>
             <Icon name="refresh-cw" size="sm" />
           </button>
           <button type="button" className="icon-button" aria-label={t('Copy')} title={t('Copy')} disabled={!shown}
@@ -100,7 +104,10 @@ export function GeneratorPage() {
         </div>
         {strength && <p className={'vault-strength tone-' + strength.tone}>{t(strength.label)} · {t('{bits} bits', { bits: shown!.bits })}</p>}
         {shownProblem && <p className="operation-error">{shownProblem}</p>}
-        {kind === 'username' && <UsernameOptionsForm o={usernameOptions} onChange={setUsernameOptions} />}
+        {kind === 'username' && (
+          <UsernameOptionsForm o={usernameOptions} onChange={setUsernameOptions} forwarders={forwarding ? preferences.data?.forwarders ?? [] : undefined}
+            website={website} onWebsite={setWebsite} onCreate={username.again} creating={username.busy} />
+        )}
         {kind === 'password' && <PasswordOptionsForm o={o} onChange={setO} />}
         {kind === 'password' && policy && <small className="muted-text">{policyWords(t, policy)}</small>}
         {kind === 'passphrase' && (
@@ -119,6 +126,7 @@ export function GeneratorPage() {
             </div>
           )}
       </section>
+      {forwarding && <ForwarderSettings preferences={preferences} />}
       <GeneratorHistory />
     </div>
   )

@@ -92,7 +92,7 @@ components:
             agent.not_found, agent.exists,
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
-            vault.collection_not_empty, vault.exposed_check_off, vault.breach_check_off, vault.policy, vault.upstream, vault.unavailable, vault.anchor_pending,
+            vault.collection_not_empty, vault.exposed_check_off, vault.breach_check_off, vault.policy, vault.upstream, vault.forwarder, vault.unavailable, vault.anchor_pending,
             vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.locked,
             send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
@@ -269,6 +269,17 @@ components:
               id: {type: string}
               domains: {type: array, items: {type: string}}
               excluded: {type: boolean}
+        forwarders:
+          type: array
+          description: "Every email forwarding service the username generator can ask for an alias, saying whether the person saved an API token for it; the token itself never comes back"
+          items:
+            type: object
+            properties:
+              service: {type: string, enum: [addy_io, fastmail, firefox_relay, forward_email, simplelogin]}
+              name: {type: string}
+              token_set: {type: boolean}
+              domain: {type: string, description: "addy.io and Forward Email: the domain their addresses are made at"}
+              needs_domain: {type: boolean}
     VaultTOTP:
       type: object
       required: [code, period, remaining, digits]
@@ -2556,12 +2567,27 @@ paths:
     patch:
       tags: [Governance]
       summary: Change the person's vault preferences
-      description: "A person: what is left out stays. lock_timeout is 1m, 5m, 15m, 30m, 1h, 4h or browser_restart (no never); equivalent_domains replaces their own groups (at most 100, each of 2 to 50 host names, kept as base domains); excluded_global_equivalent_domains replaces the global groups they exclude, by id. Recorded."
+      description: "A person: what is left out stays. lock_timeout is 1m, 5m, 15m, 30m, 1h, 4h or browser_restart (no never); equivalent_domains replaces their own groups (at most 100, each of 2 to 50 host names, kept as base domains); excluded_global_equivalent_domains replaces the global groups they exclude, by id; forwarders saves, replaces or removes the API tokens of the email forwarding services named (an empty token or null removes one), sealed with the vault's key like items' secrets, and needs the vault unlocked in the console (vault.locked) or a recent sign-in (vault.reauth_required). Recorded, never with a token."
       requestBody:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, properties: {lock_timeout: {type: string}, equivalent_domains: {type: array, items: {type: array, items: {type: string}}}, excluded_global_equivalent_domains: {type: array, items: {type: string}}}}
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                lock_timeout: {type: string}
+                equivalent_domains: {type: array, items: {type: array, items: {type: string}}}
+                excluded_global_equivalent_domains: {type: array, items: {type: string}}
+                forwarders:
+                  type: object
+                  description: "By service (addy_io, fastmail, firefox_relay, forward_email, simplelogin): the token and, for addy.io and Forward Email, the domain; null removes the service"
+                  additionalProperties:
+                    type: [object, "null"]
+                    additionalProperties: false
+                    properties:
+                      token: {type: string, maxLength: 4096, description: "Written only: never answered"}
+                      domain: {type: string}
       responses:
         "200":
           description: Change the person's vault preferences
@@ -3207,12 +3233,12 @@ paths:
     post:
       tags: [Governance]
       summary: Generate a password, a passphrase or a username
-      description: "Any person or agent. crypto/rand; a passphrase from the EFF large word list. A username (type username) as Bitwarden's generator makes them: a random word from the same list (username_type word, with capitalise and include_number, four digits), email with +random before its @ (plus_email), or a random address at domain (catch_all); the random part is eight lower-case letters and digits. Nothing generated is kept."
+      description: "Any person or agent. crypto/rand; a passphrase from the EFF large word list. A username (type username) as Bitwarden's generator makes them: a random word from the same list (username_type word, with capitalise and include_number, four digits), email with +random before its @ (plus_email), a random address at domain (catch_all), or, for a person, a new alias at their email forwarding service (forwarded: forwarder, and website, the site it is for, if any), which Beacon's server asks for with the API token saved in their vault preferences, describing it as generated by Beacon for the site; the random part is eight lower-case letters and digits. Nothing generated is kept; a forwarded alias is recorded, without the token. A service that refuses answers vault.forwarder (502) with what it said; one out of reach the same; no token saved is bad_input; an agent vault.denied."
       requestBody:
         required: false
         content:
           application/json:
-            schema: {type: object, properties: {type: {type: string, enum: [password, passphrase, username]}, username_type: {type: string, enum: [word, plus_email, catch_all]}, email: {type: string, description: "plus_email: the address to add +random to"}, domain: {type: string, description: "catch_all: the domain whose every address reaches you"}, length: {type: integer, minimum: 5, maximum: 128}, uppercase: {type: boolean}, lowercase: {type: boolean}, digits: {type: boolean}, symbols: {type: boolean}, avoid_ambiguous: {type: boolean}, min_digits: {type: integer}, min_symbols: {type: integer}, words: {type: integer, minimum: 3, maximum: 20}, separator: {type: string, maxLength: 3}, capitalise: {type: boolean}, include_number: {type: boolean}}}
+            schema: {type: object, properties: {type: {type: string, enum: [password, passphrase, username]}, username_type: {type: string, enum: [word, plus_email, catch_all, forwarded]}, email: {type: string, description: "plus_email: the address to add +random to"}, domain: {type: string, description: "catch_all: the domain whose every address reaches you"}, forwarder: {type: string, enum: [addy_io, fastmail, firefox_relay, forward_email, simplelogin], description: "forwarded: the service"}, website: {type: string, description: "forwarded: the site the alias is for, an address or a host name"}, length: {type: integer, minimum: 5, maximum: 128}, uppercase: {type: boolean}, lowercase: {type: boolean}, digits: {type: boolean}, symbols: {type: boolean}, avoid_ambiguous: {type: boolean}, min_digits: {type: integer}, min_symbols: {type: integer}, words: {type: integer, minimum: 3, maximum: 20}, separator: {type: string, maxLength: 3}, capitalise: {type: boolean}, include_number: {type: boolean}}}
       responses:
         "200":
           description: Generate a password, a passphrase or a username
