@@ -57,6 +57,8 @@ The CA's private key lets whoever holds it into every machine that trusts it. It
 
    The `Match User` block trusts Beacon's certificate authority for that one account. Certificates for any other account, `root` included, are refused by the machine itself, whatever Beacon signs. A machine added with `-user` names that account here instead; after the account is changed in Beacon, run this line again with the new one.
 
+   **Or let Beacon do it.** In the console, the machine's drawer has **Set it up for me** under **What the machine needs**, for someone who may change the machine (a person; an owner for a core machine). Give a login on the machine that may act as root, once: `root`, or an account that may use sudo, with its password or a private key (and the sudo password when sudo asks for another). Beacon signs in with it, checks that the machine shows the host key Beacon pinned (it sends nothing otherwise), runs these lines as root (reloading `ssh` or `sshd`, whichever the machine has), then checks machine SSH. Beacon keeps nothing of the login: it is in no log, audit entry or chat message, and the audit records only who set the machine up and as which account (`POST /api/v1/machines/{name}/setup`; `machine.setup_failed` says what the machine said). As JumpServer pushes accounts, but with a login you give for the occasion rather than one Beacon keeps.
+
 3. **Give the account only the rights its work needs.** What the account may do is the real boundary. For example, in `/etc/sudoers.d/beacon`:
 
    ```

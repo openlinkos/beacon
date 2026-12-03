@@ -16,7 +16,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 49 | 10 | 8 | 1 |
-| JumpServer | 37 | 6 | 8 | 5 |
+| JumpServer | 38 | 5 | 8 | 5 |
 | Vaultwarden and Bitwarden | 33 | 10 | 10 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
@@ -150,7 +150,7 @@ Beacon's bastion is for SSH. It reaches machines with certificates valid for fiv
 | What JumpServer has | Beacon | Notes |
 | --- | --- | --- |
 | Passwords and keys kept for each machine account, pushed, rotated and discovered | By design not | Machines trust Beacon's certificate authority and each connection gets a certificate valid for five minutes, so there is nothing to keep or rotate ([Goals](goals.md#design-goals), goal 7) |
-| Creating the account on the machine | Partial | Beacon prints the lines that create the account and trust its certificates; a person runs them as root ([Add a machine](../guide/machines.md#add-a-machine)) |
+| Creating the account on the machine | Yes | **Set it up for me** signs in once with a root or sudo login, checks the pinned host key and runs the lines; or a person runs them ([Add a machine](../guide/machines.md#add-a-machine)) |
 | Account templates | No | |
 | An account named at connection time, or one with the person's own name | No | Only the accounts listed for the machine |
 
@@ -366,7 +366,7 @@ Every row above marked Partial or No, in one place.
 
 **The bastion, against JumpServer:**
 
-- Partial: machines in networks the bastion cannot reach (a connector on each); creating the account on the machine (a person runs the lines); your own SSH client (registered keys only); sharing a live session (watching only); command records (exit statuses need bash 4.4, and lines inside programs are in the recording only); databases (port forwarding, no statements recorded).
+- Partial: machines in networks the bastion cannot reach (a connector on each); your own SSH client (registered keys only); sharing a live session (watching only); command records (exit statuses need bash 4.4, and lines inside programs are in the recording only); databases (port forwarding, no statements recorded).
 - No: organisations; account templates; accounts named at connection time; Ansible playbooks; SMS, RADIUS and passkeys; Kubernetes; Telnet; web applications.
 
 **The vault, against Vaultwarden and Bitwarden:**

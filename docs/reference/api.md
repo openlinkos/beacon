@@ -194,6 +194,7 @@ What a credential may do on a machine is what the access rules give it ([Access 
 | `DELETE /api/v1/machines/{name}` | `machines:write` | Forget a machine; its sessions stay on record |
 | `PUT /api/v1/machines/{name}/connector` | `machines:write` | Set or change the key a machine behind NAT connects out with; a connection made with the old key is closed |
 | `POST /api/v1/machines/{name}/check` | `machines:ssh` | Check the registered route, host key and certificate authentication for one permitted machine. No request body or remote session |
+| `POST /api/v1/machines/{name}/setup` | `machines:write`, a person | `{username, password \| private_key, passphrase?, sudo_password?}`: sign in once, check the pinned host key, run what the machine needs as root, then check SSH; nothing of the login is kept ([Add a machine](../guide/machines.md#add-a-machine)) |
 | `GET /api/v1/machines/{name}/access` | `status:read` or `machines:ssh`, and a person or `machines:write` | Who reaches the machine: each person, agent and token, as which accounts, to do what, through which rules |
 | `POST /api/v1/machines/import` | `machines:write`, with access to all machines | A CSV file of machines (the body, `text/csv`, or `{"csv": "..."}`): every row checked as adding it would check it; with `?commit=true`, the rows without problems added, each pinning its host key. `{"rows": [...]}` sends a preview's rows back ([Import machines from a file](../guide/machines.md#import-machines)); `import.bad_file` when it is not a CSV of machines |
 | `PUT /api/v1/machines/{name}/favourite`, `DELETE /api/v1/machines/{name}/favourite` | `status:read` or `machines:ssh`, and a person | Star the machine for yourself, or take the star away; lists mark it `favourite`, and `?state=favourite` keeps only those. A preference: it gives no access |
@@ -635,6 +636,7 @@ Each sends with a token of its own:
 | `auth.forbidden` | 403 | The request is not same-origin, as a WebSocket must be |
 | `machine.unreachable` | 503 | Beacon could not connect to the machine |
 | `machine.auth_refused` | 503 | The machine answered with its pinned host key but refused Beacon's certificate for the account: the account does not exist there, or its sshd does not trust Beacon's certificate authority ([Add a machine](../guide/machines.md#add-a-machine)) |
+| `machine.setup_failed` | 503 | **Set it up for me** did not finish: the machine refused the login or sudo, or a line failed; the message says what the machine said |
 | `machine.disconnected` | 503 | The machine is behind NAT and its connector is not connected |
 | `machine.exists` | 409 | A machine with this name exists; replace it explicitly |
 | `machine.alias` | 409 | Another machine has this address or host key: one machine has one record |

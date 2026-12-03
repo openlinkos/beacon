@@ -61,6 +61,12 @@ func newTarget(t *testing.T, ca ssh.PublicKey) *target {
 // newTargetKeys is a test machine whose sshd has the host keys given, the first its hostKey.
 func newTargetKeys(t *testing.T, ca ssh.PublicKey, hostKeys ...ssh.Signer) *target {
 	t.Helper()
+	return newTargetWith(t, ca, nil, hostKeys...)
+}
+
+// newTargetWith is newTargetKeys with its sshd's configuration changed by change before it listens.
+func newTargetWith(t *testing.T, ca ssh.PublicKey, change func(*ssh.ServerConfig), hostKeys ...ssh.Signer) *target {
+	t.Helper()
 	tg := &target{hostKey: hostKeys[0], home: t.TempDir()}
 	checker := &ssh.CertChecker{IsUserAuthority: func(k ssh.PublicKey) bool { return bytes.Equal(k.Marshal(), ca.Marshal()) }}
 	tg.cfg = &ssh.ServerConfig{PublicKeyCallback: func(c ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
@@ -75,6 +81,9 @@ func newTargetKeys(t *testing.T, ca ssh.PublicKey, hostKeys ...ssh.Signer) *targ
 	}}
 	for _, k := range hostKeys {
 		tg.cfg.AddHostKey(k)
+	}
+	if change != nil {
+		change(tg.cfg)
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
