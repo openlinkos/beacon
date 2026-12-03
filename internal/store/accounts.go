@@ -41,7 +41,7 @@ var Roles = []string{"viewer", "oncall", "operator", "owner"}
 // roleAdds is what each role adds to the one before it.
 var roleAdds = map[string][]string{
 	"viewer":   {"status:read", "sessions:read"},
-	"oncall":   {"alerts:write", "machines:ssh"},
+	"oncall":   {"alerts:write", "machines:ssh", "kubernetes:access"},
 	"operator": {"maintenance:write", "incidents:write", "machines:write"},
 	"owner":    {"config:write", "accounts:write", "secrets:use", "alerts:report"},
 }

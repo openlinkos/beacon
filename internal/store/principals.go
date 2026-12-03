@@ -31,7 +31,7 @@ var bucketAgents = []byte("agents")
 // PeopleScopes are the scopes of people and agents: the REST API, MCP and the SSH channel. The others
 // in Scopes are machines', on the metrics gateway.
 var PeopleScopes = []string{"status:read", "alerts:write", "incidents:write", "maintenance:write",
-	"machines:ssh", "machines:write", "sessions:read", "config:write", "accounts:write", "secrets:use", "alerts:report"}
+	"machines:ssh", "machines:write", "sessions:read", "config:write", "accounts:write", "secrets:use", "alerts:report", "kubernetes:access"}
 
 // Agent presets: what an agent may do, as a role says it for a person. An agent never does more than its
 // owner's role allows. PresetCustom keeps a list of scopes of its own (a claimed legacy token's, or one
@@ -726,6 +726,8 @@ func (s *Store) CredentialLive(cred string, p Principal) bool {
 	case "grant":
 		g, ok := s.Grant(name)
 		return ok && now.Before(g.Expires) && g.Agent == p.Agent
+	case "kube": // a person's credential for kubectl, by its ID (kube_record.go)
+		return p.Person() && s.kubeCredentialLive(p.User, name)
 	case "key":
 		if p.Person() {
 			a, ok := s.Account(p.User)

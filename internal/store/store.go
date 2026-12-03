@@ -51,7 +51,7 @@ var Buckets = [][]byte{bucketGroups, bucketTokens, bucketMeta, bucketSilences, b
 	bucketAccess, bucketChanges, bucketConfig, bucketConfigChanges, bucketConsole,
 	bucketIncidents, bucketMaintenance, bucketMachineRevisions, bucketOutcomes, bucketOutcomeDeliveries, bucketConsoleTargets, bucketSlackNotices, bucketPageLinkGenerations,
 	bucketRetired, bucketSettings, bucketUserGroups, bucketChallenges,
-	bucketMachineGroups, bucketAccessRules, bucketCommandRules, bucketJobs}
+	bucketMachineGroups, bucketAccessRules, bucketCommandRules, bucketJobs, bucketClusters}
 
 // ErrLocked means another process holds the database (the service is running).
 var ErrLocked = errors.New("another process has the database open")
@@ -264,6 +264,8 @@ type AuditEntry struct {
 	Action string    `json:"action"`
 	Target string    `json:"target,omitempty"`
 	Detail string    `json:"detail,omitempty"`
+	// Kube is a request to a Kubernetes cluster through Beacon's proxy, field by field (kube_record.go).
+	Kube *KubeRequest `json:"kube,omitempty"`
 }
 
 // Store is the state in the SQL database.
@@ -637,7 +639,7 @@ func (s *Store) DeleteGroups(drop func(Group) bool) int {
 
 // Scopes are the token scopes. PeopleScopes also work through human and delegated identities.
 var Scopes = []string{"status:read", "alerts:write", "incidents:write", "maintenance:write",
-	"machines:ssh", "machines:write", "sessions:read", "config:write", "accounts:write", "secrets:use", "alerts:report",
+	"machines:ssh", "machines:write", "sessions:read", "config:write", "accounts:write", "secrets:use", "alerts:report", "kubernetes:access",
 	"probe:write", "host:write", "heartbeat:write", "metrics:read", "alerts:send", "changes:write"}
 
 // SubjectScopes need a subject: the gateway labels everything written with it, and a heartbeat token
@@ -1144,6 +1146,13 @@ type SessionRecord struct {
 	// Critical says the machine was critical when the session started: only those who reach critical
 	// machines see it.
 	Critical bool `json:"critical,omitempty"`
+	// Cluster, Namespace, Pod and Container say where a session in a Kubernetes pod ran: an exec, an
+	// attach or a port-forward through Beacon's proxy (package kube), whose Machine is then
+	// ClusterTarget(Cluster) and whose Kind is kube_exec, kube_attach or kube_port_forward.
+	Cluster   string `json:"cluster,omitempty"`
+	Namespace string `json:"namespace,omitempty"`
+	Pod       string `json:"pod,omitempty"`
+	Container string `json:"container,omitempty"`
 
 	RecordingState  EvidenceState `json:"recording_state,omitempty"`
 	TranscriptState EvidenceState `json:"transcript_state,omitempty"`
@@ -1319,7 +1328,7 @@ func (s *Store) Audit(e AuditEntry) error {
 		e.Time = s.now().UTC()
 	}
 	_, err := s.audit.Append(events.Event{
-		Time: e.Time, Actor: e.Actor, Via: e.Via, Action: e.Action, Object: e.Target, Detail: e.Detail,
+		Time: e.Time, Actor: e.Actor, Via: e.Via, Action: e.Action, Object: e.Target, Detail: e.Detail, Context: contextOf(e),
 	})
 	if err != nil {
 		s.reportAuditFailure(e, err)
@@ -1360,7 +1369,7 @@ func (s *Store) AuditQuery(f AuditFilter) ([]AuditEntry, int, error) {
 	}
 	out := make([]AuditEntry, 0, len(got))
 	for _, e := range got {
-		out = append(out, AuditEntry{Time: e.Time, Actor: e.Actor, Via: e.Via, Action: e.Action, Target: e.Object, Detail: e.Detail})
+		out = append(out, entryOf(e))
 	}
 	return out, total, nil
 }
