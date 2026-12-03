@@ -16,9 +16,8 @@ package sshgate
 // Beacon signs in with the login it keeps for the account (telnet_login.go), before anyone may type;
 // without one, a person types the device's login at its prompt. Each session is recorded as an SSH
 // browser session is (asciicast v3, the record, live watch, share, terminate, Recheck, the audit
-// log), and its transcript is the lines entered, each checked against the command rules first, as on an
-// SSH shell without the shell integration. What a person types while the device reads a password is
-// neither recorded nor checked: Beacon tells by the device's prompt (Password:, and the like), by the line
+// log), and its transcript is the lines entered, as on an SSH shell without the shell integration.
+// What a person types while the device reads a password is not recorded: Beacon tells by the device's prompt (Password:, and the like), by the line
 // after a login prompt typed before the device printed anything more, and by a device in line mode that
 // takes over the echo after printing text, as old devices do to hide a password. The recording says only
 // that input was hidden there. Beacon cannot know what a device does with what is typed; the limits are in
@@ -173,7 +172,7 @@ func (g *Gate) telnetShell(ctx context.Context, who Actor, m store.Machine, io S
 			return t, err
 		}
 	}
-	s.takeTelnetInput(tc.secrets, &lineScreen{g: g, who: who, m: m, s: s},
+	s.takeTelnetInput(tc.secrets, &lineLog{g: g, who: who, m: m, s: s},
 		func(p []byte) error { return tc.send(p, echo) },
 		func(p []byte) error { return tc.sendHidden(p, echo) })
 	inputDone := make(chan struct{})
@@ -195,12 +194,12 @@ func (g *Gate) telnetShell(ctx context.Context, who Actor, m store.Machine, io S
 	return g.terminalEnd(s.finish(nil, true), who, m, ended.Load())
 }
 
-// takeTelnetInput lets typeIn write to a Telnet device: write for what is typed, its lines screened by
-// screen, and writeHidden for what hide says is typed at a password prompt.
-func (s *session) takeTelnetInput(hide *telnetSecrets, screen *lineScreen, write, writeHidden func([]byte) error) {
+// takeTelnetInput lets typeIn write to a Telnet device: write for what is typed, its lines taken by
+// lines, and writeHidden for what hide says is typed at a password prompt.
+func (s *session) takeTelnetInput(hide *telnetSecrets, lines *lineLog, write, writeHidden func([]byte) error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.hide, s.screen, s.write, s.writeHidden = hide, screen, write, writeHidden
+	s.hide, s.lineLog, s.write, s.writeHidden = hide, lines, write, writeHidden
 }
 
 // reachTelnet opens the TCP connection to the Telnet device m, for the connection conn on behalf of who:

@@ -16,7 +16,8 @@ import (
 // (ssh.keep), and pruned with them.
 
 // CommandRecord is one command run on a machine. Offset is where it starts in its session's recording,
-// in seconds; Risk is high when an alert rule matched it, blocked when a block rule refused it.
+// in seconds. Risk and Rule are on records from before command rules were removed: high when an alert
+// rule matched the command, blocked when a block rule refused it, and the rule's name.
 //
 // A statement sent to a database through a forwarded port is a command record of kind sql (KindSQL): its
 // session is the forward, Offset how far into it the statement came, Command the statement's text,
@@ -47,12 +48,6 @@ type CommandRecord struct {
 
 // KindSQL is the kind of a command record that is a statement sent to a database through a forward.
 const KindSQL = "sql"
-
-// Risks a command record can carry.
-const (
-	RiskHigh    = "high"
-	RiskBlocked = "blocked"
-)
 
 // commandContext is what a command record keeps beyond the event's own fields.
 type commandContext struct {

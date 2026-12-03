@@ -630,10 +630,7 @@ func dropGroupFromRules(tx kv.Tx, id string) error {
 			return err
 		}
 	}
-	if err := dropGroupFromClusters(tx, id); err != nil {
-		return err
-	}
-	return dropGroupFromCommandRules(tx, id)
+	return dropGroupFromClusters(tx, id)
 }
 
 // dropSubject takes a subject that is gone (an agent, a token, a person) out of every rule, and removes
@@ -652,7 +649,7 @@ func dropSubject(tx kv.Tx, key string) error {
 			return err
 		}
 	}
-	return dropSubjectFromCommandRules(tx, key)
+	return nil
 }
 
 // ---- a subject's own machine access, as one rule

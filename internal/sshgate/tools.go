@@ -58,7 +58,6 @@ type run struct {
 	timeout              time.Duration
 	tap                  func(p []byte, stderr bool)
 	job                  string
-	risk                 string
 	started              func(session string)
 }
 
@@ -98,7 +97,7 @@ func (g *Gate) execute(ctx context.Context, who Actor, m store.Machine, x run) (
 		return Transcript{}, false, fmt.Errorf("%w: %v", ErrUnreachable, err) //nolint:errorlint // one wrapped error is enough
 	}
 	s := g.newSession(who, m, conn+"-1")
-	s.rec.Job, s.rec.Risk = x.job, x.risk
+	s.rec.Job = x.job
 	s.stop = func(error) { stop() }
 	s.terminate = func() { stop() }
 	if err := s.start(x.kind, x.label); err != nil {
@@ -242,8 +241,7 @@ func (g *Gate) Run(ctx context.Context, who Actor, machine string, in RunInput) 
 	return out, nil
 }
 
-// runCommand admits, checks against the command rules, runs and records a command: the work Run and the
-// jobs share. x carries a job's tap, its ID and its record kind.
+// runCommand admits, runs and records a command: the work Run and the jobs share. x carries a job's tap, its ID and its record kind.
 func (g *Gate) runCommand(ctx context.Context, who Actor, machine string, in RunInput, x run) (Transcript, bool, error) {
 	if strings.TrimSpace(in.Command) == "" {
 		return Transcript{}, false, fmt.Errorf("%w: command is empty", ErrBadInput)
@@ -259,10 +257,6 @@ func (g *Gate) runCommand(ctx context.Context, who Actor, machine string, in Run
 	if x.job != "" {
 		kind = "job"
 	}
-	verdict, err := g.commandVerdict(ctx, who, m, kind, in.Command)
-	if err != nil {
-		return Transcript{}, false, err
-	}
 	timeout := defaultTimeout
 	if in.Timeout > 0 {
 		timeout = min(time.Duration(in.Timeout)*time.Second, maxTimeout)
@@ -275,18 +269,18 @@ func (g *Gate) runCommand(ctx context.Context, who Actor, machine string, in Run
 	if in.Stdin != "" {
 		stdin = []byte(in.Stdin)
 	}
-	x.kind, x.label, x.command, x.actions, x.stdin, x.timeout, x.risk = "exec", in.Command, cmd, []string{store.ActionExec}, stdin, timeout, verdict.risk
+	x.kind, x.label, x.command, x.actions, x.stdin, x.timeout = "exec", in.Command, cmd, []string{store.ActionExec}, stdin, timeout
 	if m.Telnet() { // each line typed is a command of its own on the record, where it starts in the recording
 		x.command = in.Command
 		t, timedOut, err := g.telnetRun(ctx, who, m, x)
 		for _, c := range t.Commands {
-			g.recordCommand(who, t.SessionRecord, kind, c.Command, c.Offset, nil, c.Ms, verdict)
+			g.recordCommand(who, t.SessionRecord, kind, c.Command, c.Offset, nil, c.Ms)
 		}
 		return t, timedOut, err
 	}
 	t, timedOut, err := g.execute(ctx, who, m, x)
 	if t.ID != "" {
-		g.recordCommand(who, t.SessionRecord, kind, in.Command, 0, t.Exit, t.Ended.Sub(t.Started).Milliseconds(), verdict)
+		g.recordCommand(who, t.SessionRecord, kind, in.Command, 0, t.Exit, t.Ended.Sub(t.Started).Milliseconds())
 	}
 	return t, timedOut, err
 }

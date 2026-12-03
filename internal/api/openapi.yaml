@@ -102,7 +102,7 @@ components:
             send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable,
-            access.denied, command.blocked, rule.not_found, rule.changed, rule.direct, group.not_found, subject.not_found, import.bad_file, schedule.not_found,
+            access.denied, rule.not_found, rule.changed, rule.direct, group.not_found, subject.not_found, import.bad_file, schedule.not_found,
             session.not_live, session.terminate_forbidden, session.terminated,
             session.share_forbidden, session.not_shareable, session.share_not_found, session.join_forbidden, session.participant_not_found,
             job.not_found, records.unavailable,
@@ -1028,38 +1028,6 @@ components:
         days: {type: array, items: {type: integer, minimum: 0, maximum: 6}, description: "0 Sunday to 6 Saturday; none: every day"}
         from: {type: string, description: "HH:MM"}
         until: {type: string, description: "HH:MM; not after from: past midnight into the next day (22:00 to 06:00); 00:00 to 00:00 is the whole day"}
-    CommandRule:
-      type: object
-      properties:
-        id: {type: string}
-        name: {type: string}
-        description: {type: string}
-        pattern: {type: string, description: A regular expression (RE2) matched against the command line}
-        action: {type: string, enum: [block, alert, allow]}
-        priority: {type: integer, description: Lowest first; the first rule that applies decides}
-        subjects: {type: array, items: {$ref: "#/components/schemas/Subject"}, description: "None: everyone, agents and tokens included; a person's rules apply to their agents too"}
-        machines: {$ref: "#/components/schemas/MachineSelector"}
-        message: {type: string, description: What whoever is refused reads}
-        disabled: {type: boolean}
-        version: {type: integer}
-        created: {type: string, format: date-time}
-        created_by: {type: string}
-        updated: {type: string, format: date-time}
-        updated_by: {type: string}
-    CommandRuleInput:
-      type: object
-      additionalProperties: false
-      properties:
-        name: {type: string}
-        description: {type: string}
-        pattern: {type: string}
-        action: {type: string, enum: [block, alert, allow]}
-        priority: {type: integer, minimum: 0, maximum: 10000}
-        subjects: {type: array, items: {$ref: "#/components/schemas/Subject"}}
-        machines: {$ref: "#/components/schemas/MachineSelector"}
-        message: {type: string}
-        enabled: {type: boolean}
-        if_version: {type: integer}
     Reach:
       type: object
       properties:
@@ -1086,8 +1054,8 @@ components:
         command: {type: string}
         exit: {type: integer}
         duration_ms: {type: integer}
-        risk: {type: string, enum: [high, blocked]}
-        rule: {type: string, description: The command rule that flagged or refused it}
+        risk: {type: string, enum: [high, blocked], description: "On records from before command rules were removed: high when a command rule flagged it, blocked when one refused it"}
+        rule: {type: string, description: "On records from before command rules were removed: the command rule that flagged or refused it"}
         database: {type: string, description: "sql: the database it went to, as the client asked for it"}
         database_user: {type: string, description: "sql: the database user the client signed in as"}
         prepared: {type: boolean, description: "sql: a statement prepared to run later, perhaps many times; recorded once, when prepared"}
@@ -1436,12 +1404,12 @@ components:
         recording: {type: string}
         recording_state: {$ref: "#/components/schemas/SessionEvidenceState"}
         transcript_state: {$ref: "#/components/schemas/SessionEvidenceState"}
-        stopped: {type: string, enum: [recording_limit, recording_failed, terminated, blocked], description: "Beacon closed the session itself: recording_limit when its recording reached its 16 MiB limit (of the bytes that passed), recording_failed when its recording could not be written, terminated when a person ended it"}
+        stopped: {type: string, enum: [recording_limit, recording_failed, terminated, blocked], description: "Beacon closed the session itself: recording_limit when its recording reached its 16 MiB limit (of the bytes that passed), recording_failed when its recording could not be written, terminated when a person ended it; blocked on sessions from before command rules were removed"}
         stopped_by: {type: string}
         stop_reason: {type: string}
         account: {type: string, description: The machine's account it signed in as}
         job: {type: string, description: The job it ran for}
-        risk: {type: string, enum: [high], description: A command rule flagged one of its commands}
+        risk: {type: string, enum: [high], description: "On sessions from before command rules were removed: a command rule flagged one of its commands"}
         live: {type: boolean, description: Open now}
         page: {type: string, format: uri, description: "Sign in to the console to open this session and its replay. Provided when public_url is configured and the caller may read the session."}
         participants:
@@ -4572,7 +4540,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Run a command on a machine
-      description: "Scope: machines:ssh, and an access rule that allows exec there as the account. Runs as the account (none: the default one the rules allow), in sh without a terminal. A command rule may refuse it (command.blocked) or flag it high risk. Beacon returns ssh.evidence_unavailable if it cannot start the required session record or, having stopped the command, cannot write it; and ssh.recording_limit, having stopped the command, when its recording reached its 16 MiB limit. On a Telnet device Beacon signs in with the login it keeps (machine.telnet_sign_in when it cannot), types each line of the command at the device's prompt in turn and returns what the lines printed, without their echo and the prompt; a pager (--More--) is answered with a space; cwd and stdin are refused (bad_input); exit_code is null, and note says why."
+      description: "Scope: machines:ssh, and an access rule that allows exec there as the account. Runs as the account (none: the default one the rules allow), in sh without a terminal. Every run is a recorded session with a command record. Beacon returns ssh.evidence_unavailable if it cannot start the required session record or, having stopped the command, cannot write it; and ssh.recording_limit, having stopped the command, when its recording reached its 16 MiB limit. On a Telnet device Beacon signs in with the login it keeps (machine.telnet_sign_in when it cannot), types each line of the command at the device's prompt in turn and returns what the lines printed, without their echo and the prompt; a pager (--More--) is answered with a space; cwd and stdin are refused (bad_input); exit_code is null, and note says why."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -4997,8 +4965,7 @@ paths:
         or a wrong code), session.join_forbidden (they may not see the session, or were removed from it),
         session.not_live, session.not_found, bad_input (their own session). The browser sends what is typed as
         the browser terminal does (binary messages, `{"type":"input"|"paste","data":…}`); with mode type it
-        reaches the machine as the session's own input does (screened by the command rules, theirs and the
-        session's, recorded with a marker naming them); with watch it is
+        reaches the machine as the session's own input does (recorded with a marker naming them); with watch it is
         dropped. Joining and leaving are audited (ssh_share_join, ssh_share_leave), echoed to the chat, marked
         in the recording and shown to everyone in the session.
       parameters:
@@ -5070,7 +5037,7 @@ paths:
         carries a recorded Telnet session instead: Beacon signs in with the login it keeps for the account before
         anything typed reaches the device (machine.telnet_sign_in when it cannot), or else the person signs in at the
         device's prompt; ready's protocol is telnet, resizes reach the device when it agreed to NAWS, there is no
-        exit code, and what a person types at a password prompt is neither recorded nor checked by the command rules.
+        exit code, and what a person types at a password prompt is not recorded.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: csrf, in: query, required: true, schema: {type: string}}
@@ -5715,106 +5682,6 @@ paths:
                   every: {type: boolean, description: "An owner: every machine as every account"}
                   all: {type: boolean, description: Every machine that is not critical}
                   machines: {type: array, items: {$ref: "#/components/schemas/Reach"}}
-        default: {$ref: "#/components/responses/Error"}
-  /command-rules:
-    get:
-      tags: [Machines & SSH]
-      summary: Command rules, in the order they are applied
-      description: "Scope: status:read"
-      responses:
-        "200":
-          description: Rules
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  rules: {type: array, items: {$ref: "#/components/schemas/CommandRule"}}
-        default: {$ref: "#/components/responses/Error"}
-    post:
-      tags: [Machines & SSH]
-      summary: Add a command rule
-      description: "Scope: machines:write, a person with access to all machines."
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/CommandRuleInput"}
-      responses:
-        "201":
-          description: The rule
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/CommandRule"}
-        default: {$ref: "#/components/responses/Error"}
-  /command-rules/{id}:
-    get:
-      tags: [Machines & SSH]
-      summary: A command rule
-      description: "Scope: status:read"
-      parameters:
-        - {name: id, in: path, required: true, schema: {type: string}}
-      responses:
-        "200":
-          description: The rule
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/CommandRule"}
-        default: {$ref: "#/components/responses/Error"}
-    patch:
-      tags: [Machines & SSH]
-      summary: Change a command rule, or switch it on or off
-      description: "Scope: machines:write, a person with access to all machines."
-      parameters:
-        - {name: id, in: path, required: true, schema: {type: string}}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/CommandRuleInput"}
-      responses:
-        "200":
-          description: The rule
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/CommandRule"}
-        default: {$ref: "#/components/responses/Error"}
-    delete:
-      tags: [Machines & SSH]
-      summary: Remove a command rule
-      description: "Scope: machines:write, a person with access to all machines."
-      parameters:
-        - {name: id, in: path, required: true, schema: {type: string}}
-      responses:
-        "204": {description: Removed}
-        default: {$ref: "#/components/responses/Error"}
-  /command-rules/check:
-    post:
-      tags: [Machines & SSH]
-      summary: What the command rules would do with a command
-      description: "Scope: status:read or machines:ssh"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [command, machine]
-              properties:
-                command: {type: string}
-                machine: {type: string}
-                subject: {type: string, description: "user:NAME, agent:NAME or token:NAME; none: the caller"}
-      responses:
-        "200":
-          description: The verdict
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  action: {type: string, enum: [block, alert, allow]}
-                  rule: {$ref: "#/components/schemas/CommandRule"}
         default: {$ref: "#/components/responses/Error"}
   /share-links/{kind}/{id}:
     post:

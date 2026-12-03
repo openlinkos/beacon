@@ -80,7 +80,7 @@ func (g *Gate) telnetRun(ctx context.Context, who Actor, m store.Machine, x run)
 	defer closeOnEnd()
 
 	s := g.newSession(who, m, conn+"-1")
-	s.rec.Job, s.rec.Risk = x.job, x.risk
+	s.rec.Job = x.job
 	s.cols, s.rows = clampTermSize(runCols, runRows)
 	s.stop = func(error) { stop() }
 	s.terminate = func() { stop() }
@@ -106,7 +106,6 @@ func (g *Gate) telnetRun(ctx context.Context, who Actor, m store.Machine, x run)
 	if signErr == nil {
 		for _, line := range telnetLines(x.command) {
 			c, done := s.telnetLine(ctx, tc, out, show, login, line)
-			c.Risk = x.risk // the command's, as its records have it
 			cmds = append(cmds, c)
 			if x.tap != nil && c.Output != "" {
 				x.tap([]byte(c.Output+"\n"), false)

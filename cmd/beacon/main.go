@@ -130,9 +130,6 @@ func usage(w io.Writer) {
                                               (-clusters, the action kube)
   beacon access reach user:NAME|agent:NAME|token:NAME
                                               what a subject reaches now
-  beacon access commands list | add -name N -pattern RE [-action block|alert|allow] [-priority 100]
-         [-subjects …] [-machines …] [-message TEXT] | remove ID
-                                              command rules: refuse or flag commands, first match decides
   beacon ssh pause | ssh resume | ssh status
                                               stop or allow agents' access to machines
   beacon ssh terminate SESSION -reason TEXT   end a live session now

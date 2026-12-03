@@ -18,7 +18,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// TestAccessCommands: machine groups, a machine's assets, access rules and command rules from the host.
+// TestAccessCommands: machine groups, a machine's assets and access rules from the host.
 func TestAccessCommands(t *testing.T) {
 	hold := make(chan os.Signal, 16)
 	signal.Notify(hold, syscall.SIGTERM)
@@ -106,11 +106,8 @@ func TestAccessCommands(t *testing.T) {
 		"-actions", "exec"); code != 0 || !strings.Contains(out, "access rule ar-") {
 		t.Errorf("access add: %d %s %s", code, out, errs)
 	}
-	if code, out, errs := cli("access", "commands", "add", "-name", "no reboot", "-pattern", "^reboot"); code != 0 || !strings.Contains(out, "command rule cr-") {
-		t.Errorf("command rule: %d %s %s", code, out, errs)
-	}
-	if code, out, errs := cli("access", "commands", "list"); code != 0 || !strings.Contains(out, "no reboot") {
-		t.Errorf("command rules: %d %s %s", code, out, errs)
+	if code, _, _ := cli("access", "commands", "list"); code != 2 {
+		t.Errorf("access commands, which went with command rules: %d", code)
 	}
 	if code, out, errs := cli("access", "disable", "everyone-machines"); code != 0 || !strings.Contains(out, "disabled") {
 		t.Errorf("access disable: %d %s %s", code, out, errs)

@@ -199,7 +199,7 @@ type Command struct {
 	Started time.Time `json:"started"`
 	Ms      int64     `json:"ms"`
 	Offset  float64   `json:"offset"`         // where it starts in the recording, in seconds
-	Risk    string    `json:"risk,omitempty"` // high when an alert rule matched it
+	Risk    string    `json:"risk,omitempty"` // high when a command rule flagged it, before command rules were removed
 	// By is who entered the command when it was not the session's own user but someone who joined it
 	// through a share; byKey is their principal.
 	By    string `json:"by,omitempty"`
@@ -234,12 +234,10 @@ type shellLog struct {
 	// entered is who pressed Enter on the line typed at the prompt: nil for the session's own user, else
 	// a participant of a share.
 	entered *Actor
-	// started is told each command as it starts, with who entered it, and returns its risk (the command
-	// rules); ended each command as it ends. Either may be nil. They are called with mu held.
-	started func(command string, by *Actor) string
-	ended   func(Command)
+	// ended is told each command as it ends; it may be nil. It is called with mu held.
+	ended func(Command)
 	// byLine lists each line entered as a command while no mark has come (enteredLine): a Telnet device
-	// prints no marks. Its commands have no exit status, and their records are the line screen's.
+	// prints no marks. Its commands have no exit status, and their records are the line log's.
 	byLine bool
 }
 
@@ -261,14 +259,14 @@ func (l *shellLog) atPrompt() bool {
 // enteredLine takes a line entered at a terminal whose shell prints no marks, by by (nil: the session's
 // own user), when the log goes by lines (byLine): the command of the line before ends, and this one
 // starts, its output what the device prints until the next line is entered.
-func (l *shellLog) enteredLine(line string, by *Actor, risk string) {
+func (l *shellLog) enteredLine(line string, by *Actor) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if !l.byLine || l.marked {
 		return
 	}
 	l.endLine()
-	l.cur = &Command{Command: line, Started: l.now(), Offset: l.rec.offset(), Risk: risk}
+	l.cur = &Command{Command: line, Started: l.now(), Offset: l.rec.offset()}
 	if by != nil {
 		l.cur.By, l.cur.byKey = by.Name, by.Key
 	}
@@ -377,9 +375,6 @@ func (l *shellLog) mark(body string) {
 		l.cur = &Command{Command: cmd, Started: l.now(), Offset: l.rec.offset()}
 		if by := l.entered; by != nil {
 			l.cur.By, l.cur.byKey = by.Name, by.Key
-		}
-		if l.started != nil {
-			l.cur.Risk = l.started(cmd, l.entered)
 		}
 		l.entered = nil
 		l.state = 'C'

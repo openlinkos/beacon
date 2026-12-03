@@ -1,6 +1,5 @@
 // Machines: the bastion. The machines people and agents reach, by group; who may reach what (access
-// rules) and which commands are refused or flagged (command rules); the browser terminal with its file
-// manager; the sessions, live and recorded; every command and file transfer; and jobs on several
+// rules); the browser terminal with its file manager; the sessions, live and recorded; every command and file transfer; and jobs on several
 // machines; and the Kubernetes clusters Beacon keeps the credentials of. Every page reads and writes
 // through the REST API.
 import { api } from '../../lib/api'
@@ -9,7 +8,7 @@ import { href } from '../../lib/router'
 import type { Area } from '../../lib/router'
 import { ClustersPage } from './clusters'
 import { MachinesPage } from './machines'
-import { AccessRulesPage, CommandRulesPage } from './rules'
+import { AccessRulesPage } from './rules'
 import { CommandRecordsPage, JobsPage, TransfersPage } from './records'
 import { SchedulesPage } from './schedules'
 import { LiveSessionPage, SessionPage, SessionsPage } from './sessions'
@@ -32,7 +31,6 @@ export const access: Area = {
       { key: 'clusters', label: msg('Kubernetes clusters'), path: '/clusters', icon: 'container', scope: kube },
       { key: 'jobs', label: msg('Jobs'), path: '/jobs', icon: 'layers', scope: records },
       { key: 'access-rules', label: msg('Access rules'), path: '/access-rules', icon: 'shield', scope: 'status:read' },
-      { key: 'command-rules', label: msg('Command rules'), path: '/command-rules', icon: 'shield-check', scope: 'status:read' },
     ],
   }, {
     // What was done on the machines, beside the other records, as JumpServer keeps its audits.
@@ -58,7 +56,6 @@ export const access: Area = {
     { path: '/jobs/:id', scope: records, render: ({ params }) => <JobsPage selected={params.id} /> },
     { path: '/job-schedules', scope: records, render: () => <SchedulesPage /> },
     { path: '/access-rules', scope: 'status:read', render: () => <AccessRulesPage /> },
-    { path: '/command-rules', scope: 'status:read', render: () => <CommandRulesPage /> },
   ],
   redirects: [
     { from: '/machines/:name/terminal', to: '/terminal?machine=:name' },

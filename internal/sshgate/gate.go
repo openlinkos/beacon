@@ -134,8 +134,6 @@ var (
 	// ErrDenied is work the access rules do not allow: an account or an action on a machine the
 	// principal reaches.
 	ErrDenied = errors.New("access rules do not allow this")
-	// ErrBlocked is a command a command rule refuses.
-	ErrBlocked = errors.New("a command rule refuses this command")
 	// ErrTelnet is work on a Telnet device other than its shell and commands: it has no files, and takes
 	// no forwards (telnet.go).
 	ErrTelnet = errors.New("the machine is a Telnet device, where only a shell and commands work")

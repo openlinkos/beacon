@@ -346,6 +346,10 @@ func OpenWith(o Options) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	if err := s.dropCommandRules(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -1163,15 +1167,15 @@ type SessionRecord struct {
 	RecordingState  EvidenceState `json:"recording_state,omitempty"`
 	TranscriptState EvidenceState `json:"transcript_state,omitempty"`
 	// Stopped says Beacon closed the session itself, and why: StoppedRecordingLimit,
-	// StoppedRecordingFailed, StoppedTerminated (by StoppedBy, for StopReason) or StoppedBlocked (a
-	// command rule refused its command).
+	// StoppedRecordingFailed or StoppedTerminated (by StoppedBy, for StopReason); blocked on sessions
+	// whose command a command rule refused, before command rules were removed.
 	Stopped    string `json:"stopped,omitempty"`
 	StoppedBy  string `json:"stopped_by,omitempty"`
 	StopReason string `json:"stop_reason,omitempty"`
 
 	// Account is the machine's account the session signed in as; empty on sessions from before
 	// machines had several. Job is the job it ran for; Risk is high when a command rule flagged one
-	// of its commands.
+	// of its commands, before command rules were removed.
 	Account string `json:"account,omitempty"`
 	Job     string `json:"job,omitempty"`
 	Risk    string `json:"risk,omitempty"`
@@ -1223,9 +1227,6 @@ type SessionParticipant struct {
 
 // StoppedTerminated is the Stopped of a session someone ended (Gate.Terminate).
 const StoppedTerminated = "terminated"
-
-// StoppedBlocked is the Stopped of a session whose command a command rule refused.
-const StoppedBlocked = "blocked"
 
 // StoppedRecordingLimit is the Stopped of a session closed when its recording reached its cap.
 const StoppedRecordingLimit = "recording_limit"

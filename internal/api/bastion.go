@@ -18,7 +18,7 @@ import (
 	"github.com/openlinkos/beacon/internal/wsconn"
 )
 
-// The bastion's routes: machines and their groups, access and command rules, sessions (live and
+// The bastion's routes: machines and their groups, access rules, sessions (live and
 // recorded), command records, file transfers and jobs, and the pause switch.
 
 func init() { Routes = append(Routes, bastionRoutes...) }
@@ -38,8 +38,6 @@ var bastionRoutes = []string{
 	"POST /api/v1/machine-groups/{id}/machines",
 	"GET /api/v1/access-rules", "POST /api/v1/access-rules", "GET /api/v1/access-rules/{id}", "PATCH /api/v1/access-rules/{id}",
 	"DELETE /api/v1/access-rules/{id}", "GET /api/v1/access",
-	"GET /api/v1/command-rules", "POST /api/v1/command-rules", "GET /api/v1/command-rules/{id}", "PATCH /api/v1/command-rules/{id}",
-	"DELETE /api/v1/command-rules/{id}", "POST /api/v1/command-rules/check",
 	"GET /api/v1/sessions", "GET /api/v1/sessions/{id}", "GET /api/v1/sessions/{id}/recording", "GET /api/v1/sessions/{id}/commands",
 	"GET /api/v1/sessions/{id}/transfers", "POST /api/v1/sessions/{id}/terminate", "GET /api/v1/sessions/{id}/live",
 	"GET /api/v1/commands", "GET /api/v1/file-transfers",
@@ -89,13 +87,6 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("PATCH /api/v1/access-rules/{id}", s.with("machines:write", s.saveAccessRule))
 	mux.Handle("DELETE /api/v1/access-rules/{id}", s.with("machines:write", s.deleteAccessRule))
 	mux.Handle("GET /api/v1/access", s.with("status:read|machines:ssh", s.subjectAccess))
-
-	mux.Handle("GET /api/v1/command-rules", s.with("status:read", s.listCommandRules))
-	mux.Handle("POST /api/v1/command-rules", s.with("machines:write", s.saveCommandRule))
-	mux.Handle("GET /api/v1/command-rules/{id}", s.with("status:read", s.getCommandRule))
-	mux.Handle("PATCH /api/v1/command-rules/{id}", s.with("machines:write", s.saveCommandRule))
-	mux.Handle("DELETE /api/v1/command-rules/{id}", s.with("machines:write", s.deleteCommandRule))
-	mux.Handle("POST /api/v1/command-rules/check", s.with("status:read|machines:ssh", s.checkCommand))
 
 	mux.Handle("GET /api/v1/sessions", s.withPrincipal("status:read|machines:ssh|kubernetes:access", s.listSessions))
 	mux.Handle("GET /api/v1/sessions/{id}", s.withPrincipal("sessions:read|machines:ssh|kubernetes:access", s.getSession))
@@ -540,107 +531,6 @@ func (s *Server) deleteAccessRule(w http.ResponseWriter, r *http.Request, who br
 // caller itself.
 func (s *Server) subjectAccess(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	out, err := s.SSH.Access(gateActor(who), r.URL.Query().Get("subject"))
-	if err != nil {
-		s.gateError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-// ---- command rules
-
-func (s *Server) listCommandRules(w http.ResponseWriter, _ *http.Request, _ bridge.Actor) {
-	writeJSON(w, http.StatusOK, map[string]any{"rules": s.SSH.CommandRules()})
-}
-
-func (s *Server) getCommandRule(w http.ResponseWriter, r *http.Request, _ bridge.Actor) {
-	v, err := s.SSH.CommandRule(r.PathValue("id"))
-	if err != nil {
-		s.gateError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, v)
-}
-
-func (s *Server) saveCommandRule(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	var in struct {
-		Name        *string                `json:"name"`
-		Description *string                `json:"description"`
-		Pattern     *string                `json:"pattern"`
-		Action      *string                `json:"action"`
-		Priority    *int                   `json:"priority"`
-		Subjects    *[]store.Subject       `json:"subjects"`
-		Machines    *store.MachineSelector `json:"machines"`
-		Message     *string                `json:"message"`
-		Enabled     *bool                  `json:"enabled"`
-		IfVersion   int64                  `json:"if_version"`
-	}
-	if !readJSON(w, r, &in) {
-		return
-	}
-	var rule store.CommandRule
-	if id := r.PathValue("id"); id != "" {
-		old, err := s.SSH.CommandRule(id)
-		if err != nil {
-			s.gateError(w, err)
-			return
-		}
-		rule = old
-	}
-	for _, f := range []struct {
-		from *string
-		to   *string
-	}{{in.Name, &rule.Name}, {in.Description, &rule.Description}, {in.Pattern, &rule.Pattern}, {in.Action, &rule.Action}, {in.Message, &rule.Message}} {
-		if f.from != nil {
-			*f.to = *f.from
-		}
-	}
-	if in.Priority != nil {
-		rule.Priority = *in.Priority
-	}
-	if in.Subjects != nil {
-		rule.Subjects = *in.Subjects
-	}
-	if in.Machines != nil {
-		rule.Machines = *in.Machines
-	}
-	if in.Enabled != nil {
-		rule.Disabled = !*in.Enabled
-	}
-	v, err := s.SSH.SaveCommandRule(r.Context(), gateActor(who), rule, in.IfVersion)
-	if err != nil {
-		s.gateError(w, err)
-		return
-	}
-	status := http.StatusOK
-	if r.Method == http.MethodPost {
-		status = http.StatusCreated
-	}
-	writeJSON(w, status, v)
-}
-
-func (s *Server) deleteCommandRule(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	if err := s.SSH.DeleteCommandRule(r.Context(), gateActor(who), r.PathValue("id")); err != nil {
-		s.gateError(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// checkCommand says what the command rules would do with a command: by the caller, or by a subject.
-func (s *Server) checkCommand(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	var in struct {
-		Command string `json:"command"`
-		Machine string `json:"machine"`
-		Subject string `json:"subject"`
-	}
-	if !readJSON(w, r, &in) {
-		return
-	}
-	if in.Subject == "" {
-		in.Subject = who.Key
-	}
-	out, err := s.SSH.CheckCommand(in.Subject, in.Machine, in.Command)
 	if err != nil {
 		s.gateError(w, err)
 		return

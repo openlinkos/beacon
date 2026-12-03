@@ -13,7 +13,6 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/openlinkos/beacon/internal/ctl"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -260,8 +259,6 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "  %s\t%s\n", m.Machine, grantText(m.Access))
 		}
 		return 0
-	case "commands":
-		return commandRulesCmd(ctx, c, args[1:], stdout, stderr)
 	}
 	usage(stderr)
 	return 2
@@ -273,73 +270,6 @@ func grantText(grants []store.AccountGrant) string {
 		parts = append(parts, g.Account+" ("+strings.Join(g.Actions, ",")+")")
 	}
 	return strings.Join(parts, "; ")
-}
-
-// commandRulesCmd handles access commands list | add | remove.
-func commandRulesCmd(ctx context.Context, c *ctl.Client, args []string, stdout, stderr io.Writer) int {
-	fail := func(err error) int { fmt.Fprintln(stderr, err); return 1 }
-	if len(args) == 0 {
-		args = []string{""}
-	}
-	switch {
-	case len(args) == 1 && args[0] == "list":
-		rules, err := c.CommandRules(ctx)
-		if err != nil {
-			return fail(err)
-		}
-		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tPRIORITY\tNAME\tACTION\tPATTERN\tSUBJECTS\tMACHINES")
-		for _, r := range rules {
-			subs := subjectsText(r.Subjects)
-			if subs == "" {
-				subs = "everyone"
-			}
-			machines := selectorText(r.Machines)
-			if machines == "" {
-				machines = "all"
-			}
-			name := r.Name
-			if r.Disabled {
-				name += " (off)"
-			}
-			fmt.Fprintf(tw, "%s\t%d\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Priority, name, r.Action, r.Pattern, subs, machines)
-		}
-		_ = tw.Flush()
-		return 0
-	case len(args) >= 1 && args[0] == "add":
-		fs := flag.NewFlagSet("access commands add", flag.ContinueOnError)
-		fs.SetOutput(stderr)
-		name := fs.String("name", "", "what the rule is for")
-		pattern := fs.String("pattern", "", "a regular expression (RE2) matched against the command line")
-		action := fs.String("action", store.CommandBlock, "block, alert or allow")
-		priority := fs.Int("priority", 100, "lowest first; the first rule that applies decides")
-		subjects := fs.String("subjects", "", "who it applies to (everyone, user:NAME, group:NAME, agent:NAME, token:NAME); everyone when left out")
-		machines := fs.String("machines", "", "where it applies (all, names, group:ID, label:KEY=VALUE); every machine when left out")
-		message := fs.String("message", "", "what whoever is refused reads")
-		if err := fs.Parse(args[1:]); err != nil {
-			return 2
-		}
-		subs, err := subjectsArg(*subjects)
-		if err != nil {
-			return fail(err)
-		}
-		r, err := c.AddCommandRule(ctx, store.CommandRule{Name: *name, Pattern: *pattern, Action: *action, Priority: *priority, Subjects: subs,
-			Machines: selectorArg(*machines), Message: *message})
-		if err != nil {
-			return fail(err)
-		}
-		fmt.Fprintf(stdout, "command rule %s added: %s /%s/ at priority %d\n", r.ID, r.Action, r.Pattern, r.Priority)
-		return 0
-	case len(args) == 2 && args[0] == "remove":
-		id := args[len(args)-1]
-		if err := c.DeleteCommandRule(ctx, id); err != nil {
-			return fail(err)
-		}
-		fmt.Fprintf(stdout, "command rule %s removed\n", id)
-		return 0
-	}
-	fmt.Fprintln(stderr, "access commands list | add -name N -pattern RE [-action block|alert|allow] [-priority 100] [-subjects …] [-machines …] [-message TEXT] | remove ID")
-	return 2
 }
 
 // machineGroupCmd handles machine group list | add | remove | put | take.

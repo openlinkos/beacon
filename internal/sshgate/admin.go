@@ -12,7 +12,7 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// The bastion's administration: machine groups, access rules, command rules, who reaches what, and the
+// The bastion's administration: machine groups, access rules, who reaches what, and the
 // records of commands and file transfers. Machine groups are changed as machines are (mayChange). Rules
 // give or limit access, so they are changed by a person (or beacon on the host) with machines:write and
 // access to all machines; a rule that names a critical machine, by an owner. Every change is audited
@@ -24,7 +24,7 @@ var ErrNoRule = errors.New("no such rule")
 // ErrNoGroup is a machine group that does not exist.
 var ErrNoGroup = errors.New("no such machine group")
 
-// mayRule reports whether who may change access or command rules; critical names a critical machine the
+// mayRule reports whether who may change access rules; critical names a critical machine the
 // rule names (before or after the change).
 func (g *Gate) mayRule(who Actor, critical []string) error {
 	if cli(who) {
@@ -37,7 +37,7 @@ func (g *Gate) mayRule(who Actor, critical []string) error {
 	case who.Cred != "" && !g.d.Store.CredentialLive(who.Cred, p):
 		return fmt.Errorf("%w: the credential is no longer valid", ErrForbidden)
 	case !p.Person():
-		return fmt.Errorf("%w: only a person, or beacon on the host, changes access and command rules", ErrForbidden)
+		return fmt.Errorf("%w: only a person, or beacon on the host, changes access rules", ErrForbidden)
 	case !p.IsAll():
 		return fmt.Errorf("%w: changing rules requires access to all machines", ErrForbidden)
 	case len(critical) > 0 && !p.Owner():
@@ -73,7 +73,7 @@ func storeError(err error, notFound error) error {
 	case errors.Is(err, store.ErrDirectRule):
 		return fmt.Errorf("%w: %v", ErrDirectRule, err) //nolint:errorlint // one wrapped error is enough
 	case errors.Is(err, store.ErrGroupNotEmpty), errors.Is(err, store.ErrGroupCycle), errors.Is(err, store.ErrBadRule), errors.Is(err, store.ErrBadGroup),
-		errors.Is(err, store.ErrBadCommandRule), errors.Is(err, store.ErrExists), errors.Is(err, store.ErrMachineGroups):
+		errors.Is(err, store.ErrExists), errors.Is(err, store.ErrMachineGroups):
 		return fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
 	}
 	return err
@@ -401,82 +401,6 @@ func compact(s []string) []string {
 	out := slices.Clone(s)
 	slices.Sort(out)
 	return slices.Compact(out)
-}
-
-// ---- command rules
-
-// CommandRules lists the command rules in the order they are applied.
-func (g *Gate) CommandRules() []store.CommandRule {
-	out := g.d.Store.CommandRules()
-	if out == nil {
-		out = []store.CommandRule{}
-	}
-	return out
-}
-
-// CommandRule returns one command rule.
-func (g *Gate) CommandRule(id string) (store.CommandRule, error) {
-	r, ok := g.d.Store.CommandRule(id)
-	if !ok {
-		return store.CommandRule{}, fmt.Errorf("%w %q", ErrNoRule, id)
-	}
-	return r, nil
-}
-
-// SaveCommandRule adds a command rule (no ID) or replaces one at version ifVersion (0: whatever it is).
-func (g *Gate) SaveCommandRule(ctx context.Context, who Actor, r store.CommandRule, ifVersion int64) (store.CommandRule, error) {
-	if g == nil {
-		return store.CommandRule{}, ErrDisabled
-	}
-	if err := g.mayRule(who, nil); err != nil {
-		return store.CommandRule{}, err
-	}
-	adding := r.ID == ""
-	saved, err := g.d.Store.SaveCommandRule(r, ifVersion, who.Name, who.Via)
-	if err != nil {
-		return store.CommandRule{}, storeError(err, ErrNoRule)
-	}
-	if adding {
-		g.post(ctx, i18n.T(g.lang(), "%s added command rule %s (%s)", who.Name, saved.Name, saved.Action))
-	} else {
-		g.post(ctx, i18n.T(g.lang(), "%s changed command rule %s (%s)", who.Name, saved.Name, saved.Action))
-	}
-	return saved, nil
-}
-
-// DeleteCommandRule removes a command rule.
-func (g *Gate) DeleteCommandRule(ctx context.Context, who Actor, id string) error {
-	if g == nil {
-		return ErrDisabled
-	}
-	if err := g.mayRule(who, nil); err != nil {
-		return err
-	}
-	old, err := g.d.Store.DeleteCommandRule(id, who.Name, who.Via)
-	if err != nil {
-		return storeError(err, ErrNoRule)
-	}
-	g.post(ctx, i18n.T(g.lang(), "%s removed command rule %s", who.Name, old.Name))
-	return nil
-}
-
-// CommandCheck is which command rule would decide a command: the rule, or none (allowed).
-type CommandCheck struct {
-	Action string             `json:"action"` // block, alert or allow
-	Rule   *store.CommandRule `json:"rule,omitempty"`
-}
-
-// CheckCommand says what the command rules would do with a command by subject key on machine.
-func (g *Gate) CheckCommand(key, machine, command string) (CommandCheck, error) {
-	m, ok := g.d.Store.Machine(machine)
-	if !ok {
-		return CommandCheck{}, fmt.Errorf("%w called %q", ErrNoMachine, machine)
-	}
-	r, found := g.d.Store.CommandVerdict(key, m, command)
-	if !found {
-		return CommandCheck{Action: store.CommandAllow}, nil
-	}
-	return CommandCheck{Action: r.Action, Rule: &r}, nil
 }
 
 // ---- records of commands and transfers, as a principal may see them
