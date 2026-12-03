@@ -94,19 +94,20 @@ type (
 		ID string `json:"id" jsonschema:"the session id, as a tool result or list_sessions gives it"`
 	}
 	saveMachineIn struct {
-		Name         string                  `json:"name" jsonschema:"the machine's host name: lower case letters, digits and dashes"`
-		Address      string                  `json:"address,omitempty" jsonschema:"to add a machine (or replace one): host or host:port Beacon connects to (port 22 by default), or connector for a machine behind NAT"`
-		Replace      bool                    `json:"replace,omitempty" jsonschema:"add it again, pinning its host key again after a reinstall"`
-		User         *string                 `json:"user,omitempty" jsonschema:"the default account; beacon for a new machine"`
-		Accounts     *[]store.MachineAccount `json:"accounts,omitempty" jsonschema:"the machine's accounts, each with a note on what it may do"`
-		Platform     *string                 `json:"platform,omitempty" jsonschema:"linux or other"`
-		Labels       *map[string]string      `json:"labels,omitempty" jsonschema:"labels, key to value, replacing them all"`
-		Groups       *[]string               `json:"groups,omitempty" jsonschema:"machine group IDs, replacing them all"`
-		Critical     *bool                   `json:"critical,omitempty" jsonschema:"whether the machine is critical"`
-		Note         *string                 `json:"note,omitempty" jsonschema:"what the machine is"`
-		ConnectorKey string                  `json:"connector_key,omitempty" jsonschema:"a new machine behind NAT: the public key it connects out with (an authorized_keys line)"`
-		HostKey      string                  `json:"host_key,omitempty" jsonschema:"a new machine behind NAT: its sshd host key; left out, Beacon learns it when it first connects"`
-		IfVersion    *int64                  `json:"if_version,omitempty" jsonschema:"changing a machine: refuse if its settings version changed"`
+		Name         string                   `json:"name" jsonschema:"the machine's host name: lower case letters, digits and dashes"`
+		Address      string                   `json:"address,omitempty" jsonschema:"to add a machine (or replace one): host or host:port Beacon connects to (port 22 by default), or connector for a machine behind NAT"`
+		Replace      bool                     `json:"replace,omitempty" jsonschema:"add it again, pinning its host key again after a reinstall"`
+		User         *string                  `json:"user,omitempty" jsonschema:"the default account; beacon for a new machine"`
+		Accounts     *[]store.MachineAccount  `json:"accounts,omitempty" jsonschema:"the machine's accounts, each with a note on what it may do"`
+		Platform     *string                  `json:"platform,omitempty" jsonschema:"linux or other"`
+		Labels       *map[string]string       `json:"labels,omitempty" jsonschema:"labels, key to value, replacing them all"`
+		Groups       *[]string                `json:"groups,omitempty" jsonschema:"machine group IDs, replacing them all"`
+		Databases    *[]store.MachineDatabase `json:"databases,omitempty" jsonschema:"ports behind the machine that are databases (port, and kind postgres or mysql), replacing them all; forwards to them have their SQL statements recorded. None: 5432 is PostgreSQL and 3306 MySQL"`
+		Critical     *bool                    `json:"critical,omitempty" jsonschema:"whether the machine is critical"`
+		Note         *string                  `json:"note,omitempty" jsonschema:"what the machine is"`
+		ConnectorKey string                   `json:"connector_key,omitempty" jsonschema:"a new machine behind NAT: the public key it connects out with (an authorized_keys line)"`
+		HostKey      string                   `json:"host_key,omitempty" jsonschema:"a new machine behind NAT: its sshd host key; left out, Beacon learns it when it first connects"`
+		IfVersion    *int64                   `json:"if_version,omitempty" jsonschema:"changing a machine: refuse if its settings version changed"`
 	}
 	nameIn struct {
 		Name string `json:"name" jsonschema:"the machine's name"`
@@ -319,7 +320,7 @@ func addMachineTools(s *mcp.Server, g SSH) {
 	registerTool(s, &mcp.Tool{Name: "save_machine", Title: "Add or change a machine",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(true)},
 		Description: "Add a machine (give its address; Beacon pins its host key) or change one (its accounts, labels, groups, platform, note, " +
-			"critical flag; a field left out stays). A new machine must then trust Beacon's certificate authority: the result's setup is " +
+			"critical flag, database ports; a field left out stays). A new machine must then trust Beacon's certificate authority: the result's setup is " +
 			"what to run on it as root. A machine behind NAT is added with the address connector and the key it connects out with; the " +
 			"result's connector.script is its whole setup. Changing machines takes machines:write and access to all machines."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in saveMachineIn) (*mcp.CallToolResult, sshgate.Added, error) {
@@ -344,6 +345,9 @@ func addMachineTools(s *mcp.Server, g SSH) {
 				if in.Groups != nil {
 					add.Groups = *in.Groups
 				}
+				if in.Databases != nil {
+					add.Databases = *in.Databases
+				}
 				if in.Critical != nil {
 					add.Critical = *in.Critical
 				}
@@ -354,7 +358,7 @@ func addMachineTools(s *mcp.Server, g SSH) {
 				return nil, a, err
 			}
 			v, err := g.Gate.Update(ctx, who, in.Name, sshgate.MachineUpdate{Note: in.Note, Critical: in.Critical, User: in.User, Accounts: in.Accounts,
-				Platform: in.Platform, Labels: in.Labels, Groups: in.Groups, IfVersion: in.IfVersion})
+				Platform: in.Platform, Labels: in.Labels, Groups: in.Groups, Databases: in.Databases, IfVersion: in.IfVersion})
 			return nil, sshgate.Added{Machine: v}, err
 		})
 

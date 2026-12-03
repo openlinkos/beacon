@@ -12,7 +12,7 @@ import { useTerminalPrefs } from '../../lib/terminal-prefs'
 import { DataTable, EmptyState, ExportCSV, Field, Menu, Modal, PageHeader, Tag, Terminal, copyText, toast, useConfirm } from '../../ui'
 import type { Column, TerminalEvent } from '../../ui'
 import { ShareControls, SharedWithMe, modeText, useMayShare } from './share'
-import { enc, lockable } from './types'
+import { databaseText, enc, lockable, unrecordedText } from './types'
 import type { Session, SessionCommand, Transcript, TransferRecord } from './types'
 
 function kindText(t: (s: string) => string, k: string): string {
@@ -41,7 +41,10 @@ export function SessionsPage() {
     { key: 'started', header: t('Started'), width: '160px', value: s => s.started, render: s => <time dateTime={s.started} title={format.dateTime(s.started)}>{format.relative(s.started)}</time> },
     { key: 'agent', header: t('Who'), primary: true, render: s => <span className="subject"><Icon name={s.agent.includes(' / ') ? 'bot' : 'user'} size="xs" />{s.agent}</span> },
     { key: 'machine', header: t('Machine'), render: s => <span><strong>{s.machine}</strong>{s.account && <small className="muted-text"> {s.account}</small>}</span>, value: s => s.machine + ' ' + (s.account ?? '') },
-    { key: 'kind', header: t('What'), value: s => s.kind + ' ' + (s.command ?? ''), render: s => <span className="session-what"><Tag name={kindText(t, s.kind)} />{s.command && <code className="mono-text">{s.command}</code>}</span> },
+    {
+      key: 'kind', header: t('What'), value: s => s.kind + ' ' + (s.command ?? ''),
+      render: s => <span className="session-what"><Tag name={kindText(t, s.kind)} />{s.database && <Tag name={databaseText(s.database.kind)} />}{s.command && <code className="mono-text">{s.command}</code>}</span>,
+    },
     {
       key: 'duration', header: t('Duration'), width: '110px', phone: false, value: s => (s.ended ? Date.parse(s.ended) - Date.parse(s.started) : Infinity),
       render: s => s.live ? <span className="pill-status success"><span className="dot connected" />{t('Live')}</span> : s.ended ? format.duration(Date.parse(s.ended) - Date.parse(s.started)) : '–',
@@ -309,6 +312,15 @@ export function SessionPage({ id }: { id: string }) {
         {s.locked && <div><dt>{t('Locked')}</dt><dd>{t('By {who}', { who: s.locked.by }) + (s.locked.reason ? ': ' + s.locked.reason : '')}</dd></div>}
         {s.stopped && <div><dt>{t('Stopped')}</dt><dd>{s.stopped === 'terminated' ? t('Ended by {who}: {reason}', { who: s.stopped_by ?? '', reason: s.stop_reason ?? '' }) : s.stopped}</dd></div>}
         {s.job && <div><dt>{t('Job')}</dt><dd><a href={href('/jobs/' + enc(s.job))}>{s.job}</a></dd></div>}
+        {s.database && (
+          <div><dt>{t('Database')}</dt><dd>{databaseText(s.database.kind)}{s.database.name ? ' · ' + t('{database} as {user}', { database: s.database.name, user: s.database.user ?? '' }) : ''}</dd></div>
+        )}
+        {s.database && (
+          <div className="fact-wide"><dt>{t('SQL statements')}</dt><dd>
+            {t('{count} recorded', { count: s.database.statements })}
+            {s.database.unrecorded && <span className="pill-status warning" title={t('Statements after this point are not recorded.')}>{t('No more recorded: {why}', { why: unrecordedText(t, s.database.unrecorded) })}</span>}
+          </dd></div>
+        )}
         {(s.participants?.length ?? 0) > 0 && (
           <div><dt>{t('Joined through a share')}</dt><dd>{s.participants!.map((p, i) => (
             <span key={i} className="share-joined" title={format.dateTime(p.joined) + (p.left ? ' – ' + format.dateTime(p.left) : '')}>{p.name} <Tag name={modeText(t, p.mode)} /></span>
@@ -327,9 +339,18 @@ export function SessionPage({ id }: { id: string }) {
         </div>
         <aside className="session-side">
           <section className="drawer-section">
-            <header><h3>{t('Commands')}</h3></header>
+            <header><h3>{s.database ? t('SQL statements') : t('Commands')}</h3></header>
             <ol className="command-list">
-              {(commands.data?.commands ?? []).map((c, i) => (
+              {(commands.data?.commands ?? []).map((c, i) => c.kind === 'sql' ? (
+                <li key={i} className="sql">
+                  <span className="tag-list">
+                    <span className="offset">{format.duration(Math.round(c.offset * 1000))}</span>
+                    {c.database && <small className="muted-text">{t('in {database} as {user}', { database: c.database, user: c.database_user ?? '' })}</small>}
+                    {c.prepared && <small className="muted-text" title={t('Prepared to run later; its parameters are not recorded.')}>{t('prepared')}</small>}
+                  </span>
+                  <code className="mono-text">{c.command}</code>
+                </li>
+              ) : (
                 <li key={i} className={c.risk === 'high' ? 'risk' : undefined}>
                   <button type="button" className="link-button" onClick={() => seek(c.offset)} disabled={!replayable} title={t('Play from here')}>
                     <span className="offset">{format.duration(Math.round(c.offset * 1000))}</span>
@@ -339,7 +360,7 @@ export function SessionPage({ id }: { id: string }) {
                   {c.exit !== undefined && <span className={'exit ' + (c.exit === 0 ? 'ok' : 'bad')}>{c.exit}</span>}
                 </li>
               ))}
-              {commands.data?.commands.length === 0 && <li className="muted-text">{t('No commands recorded.')}</li>}
+              {commands.data?.commands.length === 0 && <li className="muted-text">{s.database ? t('No SQL statements recorded.') : t('No commands recorded.')}</li>}
             </ol>
           </section>
           {(transfers.data?.transfers.length ?? 0) > 0 && (

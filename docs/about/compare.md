@@ -200,7 +200,7 @@ Beacon's bastion is for SSH. It reaches machines with certificates valid for fiv
 
 | What JumpServer has | Beacon | Notes |
 | --- | --- | --- |
-| Command records with exit status and risk, searched across sessions | Partial | Exact for `ssh host command`, the tools and jobs. In a shell, exit statuses need bash 4.4 or later, and lines typed inside a program the shell runs (`sudo -i`, a nested `ssh`) are in the recording only ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
+| Command records with exit status and risk, searched across sessions | Partial | Exact for `ssh host command`, the tools and jobs, and SQL statements sent in the clear through a forward to PostgreSQL or MySQL are records too. In a shell, exit statuses need bash 4.4 or later, and lines typed inside a program the shell runs (`sudo -i`, a nested `ssh`) are in the recording only ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
 | Command filters that refuse, warn or allow | Yes | Exact on commands; on lines typed in a shell, as far as can be told ([Command rules](../guide/machines.md#command-rules)) |
 | File transfer records | Yes | SFTP operations, `scp` and `rsync` copies and the file tools; files moved by other commands are in the recording only ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
 | Commands held for someone's approval | By design not | No approval workflow ([Goals](goals.md#not-doing)) |
@@ -233,7 +233,7 @@ Beacon's bastion is for SSH. It reaches machines with certificates valid for fiv
 | What JumpServer has | Beacon | Notes |
 | --- | --- | --- |
 | SSH and SFTP | Yes | [Give agents a machine](../guide/machines.md) |
-| Databases | Partial | Through a machine, with `ssh -L`: the forward is recorded, the statements are not, and there is no web client ([Reach a database](../guide/machines.md#databases)) |
+| Databases | Partial | Through a machine, with `ssh -L`. Each PostgreSQL or MySQL statement is recorded with its database and user when the client does not use TLS; not over TLS, never the parameters bound to it, and command rules do not refuse SQL. No web client, and no other databases' protocols ([Reach a database](../guide/machines.md#databases)) |
 | RDP and VNC | By design not | No remote desktop ([Goals](goals.md#not-doing)) |
 | Kubernetes | No | |
 | Telnet | No | |
@@ -368,7 +368,7 @@ Every row above marked Partial or No, in one place.
 
 **The bastion, against JumpServer:**
 
-- Partial: machines in networks the bastion cannot reach (a connector on each); your own SSH client (registered keys only); command records (exit statuses need bash 4.4, and lines inside programs are in the recording only); databases (port forwarding, no statements recorded).
+- Partial: machines in networks the bastion cannot reach (a connector on each); your own SSH client (registered keys only); command records (exit statuses need bash 4.4, and lines inside programs are in the recording only); databases (port forwarding, statements recorded only in the clear and only for PostgreSQL and MySQL, never refused, no web client).
 - No: organisations; account templates; accounts named at connection time; Ansible playbooks; SMS and RADIUS; Kubernetes; Telnet; web applications.
 
 **The vault, against Vaultwarden and Bitwarden:**

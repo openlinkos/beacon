@@ -5,6 +5,10 @@ export const actions: Action[] = ['shell', 'exec', 'upload', 'download', 'forwar
 
 type AccountGrant = { account: string; actions: Action[] }
 export type MachineAccount = { name: string; note?: string }
+// A port behind a machine that is a database's: forwards to it have their SQL statements recorded.
+export type MachineDatabase = { port: number; kind: string }
+// What Beacon read of a forward to a database (on the forward's session, once it ended).
+export type ForwardDatabase = { kind: string; user?: string; name?: string; statements: number; unrecorded?: string }
 
 type LastSession = { id: string; started: string; actor: string; kind: string; live: boolean }
 
@@ -22,6 +26,7 @@ export type Machine = {
   platform: string
   labels: Record<string, string>
   groups: string[]
+  databases?: MachineDatabase[]
   reachable: boolean
   access: AccountGrant[]
   connector?: boolean
@@ -124,6 +129,7 @@ export type Session = {
   risk?: string
   job?: string
   pty?: boolean // it has a terminal: only such a session can be locked
+  database?: ForwardDatabase // a forward to a database's port
   live: boolean
   locked?: SessionLock // while someone has locked it
   page?: string
@@ -165,7 +171,10 @@ export type Participant = { id: string; name: string; share: string; mode: Share
 // lockable reports whether a session can be locked: a live one with a terminal, a shell or a command.
 export const lockable = (s: Session) => s.live && !!s.pty && (s.kind === 'shell' || s.kind === 'exec')
 
-export type SessionCommand = { command: string; offset: number; exit?: number; started: string; ms: number; risk?: string; by?: string }
+export type SessionCommand = {
+  command: string; offset: number; exit?: number; started: string; ms: number; risk?: string; by?: string
+  kind?: string; database?: string; database_user?: string; prepared?: boolean // kind sql: a statement sent through a forward
+}
 
 export type Transcript = Session & {
   stdin?: string
@@ -192,6 +201,9 @@ export type CommandRecord = {
   duration_ms?: number
   risk?: string
   rule?: string
+  database?: string // kind sql: the database, the user and whether it was prepared
+  database_user?: string
+  prepared?: boolean
 }
 
 export type TransferRecord = {
@@ -289,6 +301,20 @@ export function actionText(t: Translate, a: string): string {
     shell: t('Shell'), exec: t('Run commands'), upload: t('Upload'), download: t('Download'), forward: t('Port forwarding'),
     copy: t('Copy'), paste: t('Paste'),
   } as Record<string, string>)[a] ?? a
+}
+
+// databaseText names a kind of database.
+export function databaseText(kind: string): string {
+  return ({ postgres: 'PostgreSQL', mysql: 'MySQL' } as Record<string, string>)[kind] ?? kind
+}
+
+// unrecordedText says in words why Beacon stopped reading a forward's database protocol.
+export function unrecordedText(t: Translate, why: string): string {
+  return ({
+    encrypted: t('the connection is encrypted (TLS)'), compressed: t('the connection is compressed'),
+    unknown_protocol: t('the bytes were not the protocol expected'), too_large: t('a message was over 1 MiB'),
+    dropped: t('Beacon fell behind the connection'),
+  } as Record<string, string>)[why] ?? why
 }
 
 // ruleTitle is how the console names an access rule: a subject's own machine access and the rule for

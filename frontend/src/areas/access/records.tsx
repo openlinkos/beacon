@@ -55,34 +55,48 @@ export function CommandRecordsPage() {
   const machine = useQueryParam('machine')
   const person = useQueryParam('person')
   const risk = useQueryParam('risk')
-  const { res, offset, setOffset } = usePaged('/commands', { q, machine, person, risk })
+  const kind = useQueryParam('kind')
+  const { res, offset, setOffset } = usePaged('/commands', { q, machine, person, risk, kind })
   const rows = res.data?.commands as CommandRecord[] | undefined
   const columns: Column<CommandRecord>[] = [
     { key: 'time', header: t('Time'), width: '170px', render: c => <time className="nowrap" dateTime={c.time}>{format.dateTime(c.time)}</time> },
     { key: 'actor', header: t('Who'), render: c => <span className="subject"><Icon name={c.agent ? 'bot' : 'user'} size="xs" />{c.actor}</span> },
     { key: 'machine', header: t('Machine'), render: c => <span><strong>{c.machine}</strong>{c.account && <small className="muted-text"> {c.account}</small>}</span> },
-    { key: 'command', header: t('Command'), primary: true, render: c => <code className="mono-text command-cell">{c.command}</code> },
+    {
+      key: 'command', header: t('Command'), primary: true,
+      render: c => c.kind === 'sql'
+        ? <span className="sql-statement">
+          <span className="tag-list"><Tag name="SQL" />{c.database && <small className="muted-text">{t('in {database} as {user}', { database: c.database, user: c.database_user ?? '' })}</small>}{c.prepared && <small className="muted-text" title={t('Prepared to run later; its parameters are not recorded.')}>{t('prepared')}</small>}</span>
+          <code className="mono-text command-cell">{c.command}</code>
+        </span>
+        : <code className="mono-text command-cell">{c.command}</code>,
+    },
     { key: 'exit', header: t('Exit'), width: '70px', render: c => (c.exit === undefined ? '–' : <span className={'exit ' + (c.exit === 0 ? 'ok' : 'bad')}>{c.exit}</span>) },
     {
       key: 'risk', header: t('Risk'), width: '110px',
       render: c => c.risk === 'blocked' ? <span className="pill-status danger" title={c.rule}>{t('Blocked')}</span> : c.risk === 'high' ? <span className="pill-status warning" title={c.rule}>{t('High')}</span> : null,
     },
   ]
-  const chip = (value: string, text: string) => (
-    <button type="button" className={'filter-chip' + (risk === value ? ' active' : '')} aria-pressed={risk === value} onClick={() => setQuery({ risk: risk === value ? null : value })}>{text}</button>
+  const chip = (key: string, value: string, text: string, cur: string) => (
+    <button type="button" className={'filter-chip' + (cur === value ? ' active' : '')} aria-pressed={cur === value} onClick={() => setQuery({ [key]: cur === value ? null : value })}>{text}</button>
   )
   return (
     <div className="page-stack">
-      <PageHeader title={t('Command records')} subtitle={t('Every command run on a machine, across sessions: who, where, as which account, how it ended. A row opens its replay at that moment.')}
-        actions={<ExportCSV path="/commands" query={{ q, machine, person, risk }} />} />
+      <PageHeader title={t('Command records')} subtitle={t('Every command run on a machine, and every SQL statement sent to a database through a forwarded port, across sessions: who, where, as which account, how it ended. A row opens its session.')}
+        actions={<ExportCSV path="/commands" query={{ q, machine, person, risk, kind }} />} />
       <form className="records-search" onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); setQuery({ q: new FormData(e.currentTarget).get('q') as string }) }}>
         <input name="q" type="search" defaultValue={q} placeholder={t('Search commands')} aria-label={t('Search commands')} />
         <button type="submit" className="button btn-sm"><Icon name="search" size="xs" /><span>{t('Search')}</span></button>
       </form>
       <DataTable label={t('Command records')} rows={rows} loading={res.loading} error={res.error && errorText(res.error)} columns={columns} rowKey={c => String(c.seq)}
         search={false} pageSize={0}
-        filters={<>{chip('high', t('High risk'))}{chip('blocked', t('Blocked'))}<Filters fields={[{ key: 'machine', label: t('Machine') }, { key: 'person', label: t('Who') }]} /></>}
-        onRowClick={c => c.session && navigate(href('/sessions/' + enc(c.session)) + '#t=' + c.offset)}
+        filters={<>
+          {chip('risk', 'high', t('High risk'), risk)}
+          {chip('risk', 'blocked', t('Blocked'), risk)}
+          {chip('kind', 'sql', t('SQL statements'), kind)}
+          <Filters fields={[{ key: 'machine', label: t('Machine') }, { key: 'person', label: t('Who') }]} />
+        </>}
+        onRowClick={c => c.session && navigate(href('/sessions/' + enc(c.session)) + (c.kind === 'sql' ? '' : '#t=' + c.offset))}
         empty={<EmptyState icon="terminal" title={t('No commands recorded')}>{t('Commands appear here as people and agents run them on machines.')}</EmptyState>} />
       <Pager offset={offset} total={res.data?.total ?? 0} setOffset={setOffset} />
     </div>

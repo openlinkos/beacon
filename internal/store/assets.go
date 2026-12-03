@@ -30,6 +30,72 @@ type MachineAccount struct {
 	Note string `json:"note,omitempty"`
 }
 
+// MachineDatabase is a port behind a machine that speaks a database's protocol: a forward through the
+// machine to that port, on any host, is read as Kind (postgres or mysql), and the statements sent through
+// it are recorded as far as can be told (sshgate's dbinspect.go).
+type MachineDatabase struct {
+	Port int    `json:"port"`
+	Kind string `json:"kind"`
+}
+
+// Database kinds a machine's port can be.
+const (
+	DatabasePostgres = "postgres"
+	DatabaseMySQL    = "mysql"
+)
+
+// MaxMachineDatabases is how many database ports a machine declares at most.
+const MaxMachineDatabases = 16
+
+// wellKnownDatabases are the ports read as databases on a machine that declares none.
+var wellKnownDatabases = []MachineDatabase{{Port: 3306, Kind: DatabaseMySQL}, {Port: 5432, Kind: DatabasePostgres}}
+
+// DatabaseOn is the database protocol a forward through the machine to port is read as: the kind the
+// machine declares for it, or, when it declares none at all, PostgreSQL on 5432 and MySQL on 3306; ""
+// for a port that is not a database's.
+func (m Machine) DatabaseOn(port int) string {
+	list := m.Databases
+	if len(list) == 0 {
+		list = wellKnownDatabases
+	}
+	for _, d := range list {
+		if d.Port == port {
+			return d.Kind
+		}
+	}
+	return ""
+}
+
+// CheckDatabases checks a machine's database ports: each a port from 1 to 65535 of kind postgres or
+// mysql, none twice, at most MaxMachineDatabases.
+func CheckDatabases(list []MachineDatabase) error {
+	if len(list) > MaxMachineDatabases {
+		return fmt.Errorf("%w: a machine declares at most %d database ports", ErrMachineDatabases, MaxMachineDatabases)
+	}
+	seen := map[int]bool{}
+	for _, d := range list {
+		switch {
+		case d.Port < 1 || d.Port > 65535:
+			return fmt.Errorf("%w: %d is not a port", ErrMachineDatabases, d.Port)
+		case d.Kind != DatabasePostgres && d.Kind != DatabaseMySQL:
+			return fmt.Errorf("%w: port %d: the kind is postgres or mysql", ErrMachineDatabases, d.Port)
+		case seen[d.Port]:
+			return fmt.Errorf("%w: port %d is listed twice", ErrMachineDatabases, d.Port)
+		}
+		seen[d.Port] = true
+	}
+	return nil
+}
+
+// databasesText writes database ports as port=kind, by port.
+func databasesText(list []MachineDatabase) string {
+	parts := make([]string, 0, len(list))
+	for _, d := range list {
+		parts = append(parts, fmt.Sprintf("%d=%s", d.Port, d.Kind))
+	}
+	return strings.Join(parts, ",")
+}
+
 // Platforms a machine can be.
 const (
 	PlatformLinux = "linux"
@@ -43,13 +109,14 @@ var (
 	labelKeyRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]{0,62}$`)
 	machineGroupRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
-	ErrMachineAccounts = errors.New("invalid machine accounts")
-	ErrMachineLabels   = errors.New("invalid machine labels")
-	ErrMachineGroups   = errors.New("invalid machine groups")
-	ErrMachinePlatform = errors.New("platform is linux or other")
-	ErrBadGroup        = errors.New("invalid machine group")
-	ErrGroupNotEmpty   = errors.New("the machine group has groups under it; move or remove them first")
-	ErrGroupCycle      = errors.New("a machine group cannot sit under itself or a group under it")
+	ErrMachineAccounts  = errors.New("invalid machine accounts")
+	ErrMachineLabels    = errors.New("invalid machine labels")
+	ErrMachineGroups    = errors.New("invalid machine groups")
+	ErrMachinePlatform  = errors.New("platform is linux or other")
+	ErrMachineDatabases = errors.New("invalid database ports")
+	ErrBadGroup         = errors.New("invalid machine group")
+	ErrGroupNotEmpty    = errors.New("the machine group has groups under it; move or remove them first")
+	ErrGroupCycle       = errors.New("a machine group cannot sit under itself or a group under it")
 )
 
 // AccountList is the machine's accounts, the default (User) first. A machine stored before accounts were
@@ -114,6 +181,12 @@ func normalAssets(m *Machine) {
 	if m.Platform == PlatformLinux {
 		m.Platform = ""
 	}
+	if len(m.Databases) == 0 {
+		m.Databases = nil
+	} else {
+		m.Databases = slices.Clone(m.Databases)
+		slices.SortStableFunc(m.Databases, func(a, b MachineDatabase) int { return a.Port - b.Port })
+	}
 }
 
 // checkAssets checks a machine's accounts, labels, platform and groups (which must exist in tx).
@@ -155,7 +228,7 @@ func checkAssets(tx kv.Tx, m Machine) error {
 			return fmt.Errorf("%w: no machine group %q", ErrMachineGroups, id)
 		}
 	}
-	return nil
+	return CheckDatabases(m.Databases)
 }
 
 // CheckMachineAssets checks a machine's accounts, labels, platform and groups as adding it would.
@@ -386,7 +459,8 @@ func (s *Store) DeleteMachineGroup(id, actor, via string) (int, error) {
 // machineMetadataEqual reports whether two machines' restorable settings are the same.
 func machineMetadataEqual(a, b MachineMetadata) bool {
 	return a.User == b.User && a.Critical == b.Critical && a.Note == b.Note && a.Platform == b.Platform &&
-		slices.Equal(a.Accounts, b.Accounts) && slices.Equal(a.Groups, b.Groups) && maps.Equal(a.Labels, b.Labels)
+		slices.Equal(a.Accounts, b.Accounts) && slices.Equal(a.Groups, b.Groups) && maps.Equal(a.Labels, b.Labels) &&
+		slices.Equal(a.Databases, b.Databases)
 }
 
 // MachineEqual reports whether two records of a machine are the same.

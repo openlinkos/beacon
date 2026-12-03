@@ -132,6 +132,7 @@ func machine(args []string, stdout, stderr io.Writer) int {
 		accounts := fs.String("accounts", "", "more accounts the machine accepts Beacon's certificates for: name or name:note, comma-separated")
 		labels := fs.String("labels", "", "labels: key=value, comma-separated")
 		groups := fs.String("groups", "", "the machine groups it sits in, comma-separated")
+		databases := fs.String("databases", "", "ports behind it that are databases: port=postgres or port=mysql, comma-separated (none: 5432 and 3306 are read as theirs)")
 		platform := fs.String("platform", "", "linux (the default) or other")
 		critical := fs.Bool("critical", false, "mark the machine critical, for whoever works on it")
 		note := fs.String("note", "", "what the machine is")
@@ -143,10 +144,15 @@ func machine(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		if len(pos) != 2 {
-			fmt.Fprintln(stderr, "machine add NAME HOST[:PORT]|connector [-user beacon] [-accounts a,b:note] [-labels k=v] [-groups g] [-platform linux] [-critical] [-note TEXT] [-replace] [-key KEY|@FILE] [-host-key KEY|@FILE]")
+			fmt.Fprintln(stderr, "machine add NAME HOST[:PORT]|connector [-user beacon] [-accounts a,b:note] [-labels k=v] [-groups g] [-databases port=kind] [-platform linux] [-critical] [-note TEXT] [-replace] [-key KEY|@FILE] [-host-key KEY|@FILE]")
 			return 2
 		}
 		lbl, err := labelsArg(*labels)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		dbs, err := databasesArg(*databases)
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
@@ -168,7 +174,7 @@ func machine(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		a, err := c.AddMachine(ctx, sshgate.MachineInput{Name: pos[0], Address: pos[1], User: *user, Critical: *critical, Note: *note, Replace: *replace,
-			ConnectorKey: ck, HostKey: *hostKey, Accounts: more, Labels: lbl, Groups: list(*groups), Platform: *platform})
+			ConnectorKey: ck, HostKey: *hostKey, Accounts: more, Labels: lbl, Groups: list(*groups), Databases: dbs, Platform: *platform})
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1

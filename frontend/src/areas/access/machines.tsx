@@ -11,8 +11,8 @@ import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, Menu, Modal, PageHeader, Tag, Tree, copyText, toast, useConfirm } from '../../ui'
 import type { Column, TreeNode } from '../../ui'
 import { ImportMachines } from './import'
-import { actionText, enc } from './types'
-import type { MachineAccount, MachineDetail, MachineGroup, MachineList, Machine, Reacher, SSHState } from './types'
+import { actionText, databaseText, enc } from './types'
+import type { MachineAccount, MachineDatabase, MachineDetail, MachineGroup, MachineList, Machine, Reacher, SSHState } from './types'
 
 const ALL = '*'
 const NONE = '-'
@@ -497,6 +497,9 @@ function MachineDrawer({ name, groups, paths, onClose, onChanged }: {
             <div><dt>{t('Operating system')}</dt><dd>{m.platform === 'linux' ? 'Linux' : t('Other')}</dd></div>
             <div><dt>{t('Core')}</dt><dd>{m.critical ? t('Yes: reached only by rules that name it') : t('No')}</dd></div>
             <div className="fact-wide"><dt>{t('Host key')}</dt><dd className="fact-mono">{m.host_key_fingerprint || t('Learned when it first connects')}</dd></div>
+            <div className="fact-wide"><dt>{t('Database ports')}</dt><dd>{m.databases?.length
+              ? m.databases.map(d => d.port + ' ' + databaseText(d.kind)).join(', ')
+              : t('None declared: 5432 is read as PostgreSQL and 3306 as MySQL')}</dd></div>
             <div><dt>{t('Added')}</dt><dd>{format.dateTime(m.added)}{m.added_by ? ' · ' + m.added_by : ''}</dd></div>
           </dl>
           {check && <CheckResult check={check} />}
@@ -612,6 +615,27 @@ function LabelsEditor({ labels, onChange }: { labels: [string, string][]; onChan
   )
 }
 
+// DatabasesEditor lists the ports behind a machine that are databases', each with its kind.
+function DatabasesEditor({ databases, onChange }: { databases: MachineDatabase[]; onChange: (d: MachineDatabase[]) => void }) {
+  const { t } = useI18n()
+  return (
+    <div className="row-editor">
+      {databases.map((d, i) => (
+        <div key={i} className="row-editor-row">
+          <input aria-label={t('Port')} type="number" min={1} max={65535} value={d.port || ''} placeholder="5432"
+            onChange={e => onChange(databases.map((x, n) => (n === i ? { ...x, port: Number(e.target.value) } : x)))} />
+          <select aria-label={t('Kind')} value={d.kind} onChange={e => onChange(databases.map((x, n) => (n === i ? { ...x, kind: e.target.value } : x)))}>
+            <option value="postgres">PostgreSQL</option>
+            <option value="mysql">MySQL</option>
+          </select>
+          <button type="button" className="button btn-sm icon-only" aria-label={t('Remove {name}', { name: String(d.port) })} onClick={() => onChange(databases.filter((_, n) => n !== i))}><Icon name="x" size="xs" /></button>
+        </div>
+      ))}
+      <button type="button" className="button btn-sm" onClick={() => onChange([...databases, { port: 0, kind: 'postgres' }])}><Icon name="plus" size="xs" /><span>{t('Add database port')}</span></button>
+    </div>
+  )
+}
+
 function GroupPicker({ groups, value, onChange }: { groups: MachineGroup[]; value: string[]; onChange: (v: string[]) => void }) {
   const { t } = useI18n()
   if (groups.length === 0) return <p className="muted-text">{t('No machine groups yet: add one beside the tree.')}</p>
@@ -644,13 +668,17 @@ function EditMachine({ machine, groups, onClose, onSaved }: { machine: Machine; 
   const [accounts, setAccounts] = useState<MachineAccount[]>(machine.accounts)
   const [labels, setLabels] = useState<[string, string][]>(Object.entries(machine.labels))
   const [picked, setPicked] = useState<string[]>(machine.groups)
+  const [databases, setDatabases] = useState<MachineDatabase[]>(machine.databases ?? [])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   async function save(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     setError('')
-    const body: Record<string, unknown> = { note, platform, labels: Object.fromEntries(labels.filter(([k]) => k)), groups: picked, if_version: machine.metadata_version }
+    const body: Record<string, unknown> = {
+      note, platform, labels: Object.fromEntries(labels.filter(([k]) => k)), groups: picked, databases: databases.filter(d => d.port),
+      if_version: machine.metadata_version,
+    }
     if (critical !== !!machine.critical) body.critical = critical
     const named = accounts.filter(a => a.name)
     if (JSON.stringify(named) !== JSON.stringify(machine.accounts)) body.accounts = named
@@ -677,6 +705,9 @@ function EditMachine({ machine, groups, onClose, onSaved }: { machine: Machine; 
         </Field>
         <Field label={t('Machine groups')}><GroupPicker groups={groups} value={picked} onChange={setPicked} /></Field>
         <Field label={t('Labels')}><LabelsEditor labels={labels} onChange={setLabels} /></Field>
+        <Field label={t('Database ports')} help={t('Forwards through this machine to these ports, on any host, have their SQL statements recorded, unless the client uses TLS. With none listed, 5432 is read as PostgreSQL and 3306 as MySQL.')}>
+          <DatabasesEditor databases={databases} onChange={setDatabases} />
+        </Field>
         <Field label={t('Operating system')} htmlFor="em-platform">
           <select id="em-platform" value={platform} onChange={e => setPlatform(e.target.value)}><option value="linux">Linux</option><option value="other">{t('Other')}</option></select>
         </Field>

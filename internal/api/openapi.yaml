@@ -842,6 +842,7 @@ components:
         platform: {type: string, enum: [linux, other]}
         labels: {type: object, additionalProperties: {type: string}}
         groups: {type: array, items: {type: string}, description: IDs of the machine groups it sits in}
+        databases: {type: array, items: {$ref: "#/components/schemas/MachineDatabase"}, description: "The ports behind it declared as databases, whose forwards have their SQL statements recorded; none declared, 5432 is read as PostgreSQL and 3306 as MySQL"}
         access: {type: array, items: {$ref: "#/components/schemas/AccountGrant"}, description: What the caller may do there, account by account}
         last_session:
           type: object
@@ -892,6 +893,14 @@ components:
                   platform: {type: string}
                   labels: {type: object, additionalProperties: {type: string}}
                   groups: {type: array, items: {type: string}}
+                  databases: {type: array, items: {$ref: "#/components/schemas/MachineDatabase"}}
+    MachineDatabase:
+      type: object
+      required: [port, kind]
+      description: A port behind the machine that is a database's, on any host the machine reaches; forwards to it have their SQL statements recorded
+      properties:
+        port: {type: integer, minimum: 1, maximum: 65535}
+        kind: {type: string, enum: [postgres, mysql]}
     MachineAccount:
       type: object
       required: [name]
@@ -1029,17 +1038,18 @@ components:
         rules: {type: array, items: {type: string}, description: The rules of the subject's own that give it (an agent's, not its owner's)}
     CommandRecord:
       type: object
+      description: "A command run on a machine, or (kind sql) a statement sent to a database through a forwarded port: its session is the forward, command the statement's text (cut at 16 KiB, with a marker; the literals after PASSWORD and IDENTIFIED BY hidden), without the parameters bound to it"
       properties:
         seq: {type: integer}
         time: {type: string, format: date-time}
         session: {type: string}
-        offset: {type: number, description: Seconds into the session's recording where it starts}
+        offset: {type: number, description: "Seconds into the session's recording where it starts; for sql, into the forward"}
         actor: {type: string, description: "person, person / agent, or a token's name"}
         person: {type: string}
         agent: {type: string}
         principal: {type: string}
         via: {type: string}
-        kind: {type: string, enum: [shell, exec, job]}
+        kind: {type: string, enum: [shell, exec, job, sql]}
         machine: {type: string}
         account: {type: string}
         command: {type: string}
@@ -1047,6 +1057,9 @@ components:
         duration_ms: {type: integer}
         risk: {type: string, enum: [high, blocked]}
         rule: {type: string, description: The command rule that flagged or refused it}
+        database: {type: string, description: "sql: the database it went to, as the client asked for it"}
+        database_user: {type: string, description: "sql: the database user the client signed in as"}
+        prepared: {type: boolean, description: "sql: a statement prepared to run later, perhaps many times; recorded once, when prepared"}
     TransferRecord:
       type: object
       properties:
@@ -1288,6 +1301,15 @@ components:
               mode: {type: string, enum: [watch, type], description: "What they could do, as their own access allowed"}
               joined: {type: string, format: date-time}
               left: {type: string, format: date-time}
+        database:
+          type: object
+          description: "A forward to a database's port, once it ended: the protocol Beacon read it as, the user and database the client signed in to, how many SQL statements were recorded (command records of kind sql) and, when Beacon stopped reading before the forward ended, why; the statements after that point are not recorded"
+          properties:
+            kind: {type: string, enum: [postgres, mysql]}
+            user: {type: string}
+            name: {type: string, description: The database}
+            statements: {type: integer}
+            unrecorded: {type: string, enum: [encrypted, compressed, unknown_protocol, too_large, dropped], description: "encrypted: TLS or GSSAPI encryption; compressed: MySQL's compressed protocol; unknown_protocol: not the protocol expected; too_large: a message to read over 1 MiB; dropped: Beacon fell behind the connection"}
     SessionShare:
       type: object
       description: >-
@@ -4047,6 +4069,7 @@ paths:
                 platform: {type: string, enum: [linux, other]}
                 labels: {type: object, additionalProperties: {type: string}}
                 groups: {type: array, items: {type: string}}
+                databases: {type: array, items: {$ref: "#/components/schemas/MachineDatabase"}, maxItems: 16, description: "The ports behind it that are databases; none, 5432 is read as PostgreSQL and 3306 as MySQL"}
       responses:
         "201":
           description: The machine, the line for its TrustedUserCAKeys file and, for a connector machine, its setup
@@ -4092,7 +4115,7 @@ paths:
         default: {$ref: "#/components/responses/Error"}
     patch:
       tags: [Machines & SSH]
-      summary: Change a machine's note, whether it is critical, its accounts, platform, labels and groups
+      summary: Change a machine's note, whether it is critical, its accounts, platform, labels, groups and database ports
       description: "Scope: machines:write, with access to all machines. A critical machine, or a change of the critical flag, needs an owner; a change of user a person, and root beacon on the host (machine.forbidden). The host key and the address stay. A field left out stays as it is."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -4111,6 +4134,7 @@ paths:
                 platform: {type: string, enum: [linux, other]}
                 labels: {type: object, additionalProperties: {type: string}, description: Every label, replacing them}
                 groups: {type: array, items: {type: string}, description: Every group, replacing them}
+                databases: {type: array, items: {$ref: "#/components/schemas/MachineDatabase"}, maxItems: 16, description: "Every database port, replacing them; an empty list declares none, and 5432 and 3306 are read as PostgreSQL's and MySQL's"}
                 if_version: {type: integer, minimum: 0, description: Refuse the edit if the current metadata version has changed}
       responses:
         "200":
@@ -4132,7 +4156,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: List metadata revisions for the current registration
-      description: "Scope: status:read or machines:ssh. The accounts, critical flag, note, platform, labels and groups are recorded."
+      description: "Scope: status:read or machines:ssh. The accounts, critical flag, note, platform, labels, groups and database ports are recorded."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: before, in: query, schema: {type: integer, minimum: 0}, description: Return versions older than this one}
@@ -4405,7 +4429,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: A session's commands, each with where it starts in the recording
-      description: "Scope: sessions:read or machines:ssh. A shell's from its shell integration (or the lines typed, without it), a command's own."
+      description: "Scope: sessions:read or machines:ssh. A shell's from its shell integration (or the lines typed, without it), a command's own, a forward's SQL statements (the latest 1,000)."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -4427,6 +4451,10 @@ paths:
                         started: {type: string, format: date-time}
                         ms: {type: integer}
                         risk: {type: string}
+                        kind: {type: string, enum: [sql], description: A statement sent to a database through the forward}
+                        database: {type: string}
+                        database_user: {type: string}
+                        prepared: {type: boolean}
         default: {$ref: "#/components/responses/Error"}
   /sessions/{id}/transfers:
     get:
@@ -4738,14 +4766,14 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Command records across sessions, newest first
-      description: "Scope: sessions:read or machines:ssh. Every command run on a machine: a shell's (as its integration reports them, or as typed), a command's, a job's; on the machines the caller covers (an owner: all, those of removed machines included)."
+      description: "Scope: sessions:read or machines:ssh. Every command run on a machine: a shell's (as its integration reports them, or as typed), a command's, a job's, and every SQL statement sent to a database through a forwarded port in the clear (kind sql); on the machines the caller covers (an owner: all, those of removed machines included)."
       parameters:
         - {name: person, in: query, schema: {type: string}, description: A person and their agents}
         - {name: actor, in: query, schema: {type: string}, description: "Exactly who: person, person / agent, a token's name"}
         - {name: machine, in: query, schema: {type: string}}
-        - {name: kind, in: query, schema: {type: string, enum: [shell, exec, job]}}
+        - {name: kind, in: query, schema: {type: string, enum: [shell, exec, job, sql]}}
         - {name: risk, in: query, schema: {type: string, enum: [high, blocked]}}
-        - {name: q, in: query, schema: {type: string}, description: A part of the command}
+        - {name: q, in: query, schema: {type: string}, description: A part of the command or statement}
         - {name: from, in: query, schema: {type: string, format: date-time}}
         - {name: to, in: query, schema: {type: string, format: date-time}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 50}}
@@ -4753,7 +4781,7 @@ paths:
         - {$ref: "#/components/parameters/Format"}
       responses:
         "200":
-          description: "Command records; with format=csv, a CSV file with the columns seq, time, actor, person, agent, principal, via, kind, machine, account, command, exit, duration_ms, risk, rule, session and offset"
+          description: "Command records; with format=csv, a CSV file with the columns seq, time, actor, person, agent, principal, via, kind, machine, account, command, exit, duration_ms, risk, rule, session, offset, database, database_user and prepared"
           headers:
             X-Export-Rows: {$ref: "#/components/headers/ExportRows"}
             X-Total-Count: {$ref: "#/components/headers/TotalCount"}

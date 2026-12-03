@@ -337,7 +337,7 @@ func copyInput(dst io.Writer, src io.Reader, s *session, screen *lineScreen) {
 }
 
 // forward relays a forwarded port (ssh -L) to the machine and files where it went. It takes the forward
-// action.
+// action. A forward to a database's port has the statements sent through it recorded (dbinspect.go).
 func (c *conn) forward(nc ssh.NewChannel) {
 	var p struct {
 		Host     string
@@ -380,15 +380,17 @@ func (c *conn) forward(nc ssh.NewChannel) {
 	s.terminate = func() { _ = tch.Close(); _ = ach.Close() }
 	go ssh.DiscardRequests(areqs)
 	go ssh.DiscardRequests(treqs)
+	var tap *dbTap
+	if kind := m.DatabaseOn(int(p.Port)); kind != "" {
+		tap = c.g.newDBTap(s, kind)
+	}
 	done := make(chan struct{})
 	go func() {
-		n, _ := io.Copy(tch, ach)
-		s.in.Add(n)
+		s.in.Add(copyTapped(tch, ach, tap, false))
 		_ = tch.CloseWrite()
 		close(done)
 	}()
-	n, _ := io.Copy(ach, tch)
-	s.out.Add(n)
+	s.out.Add(copyTapped(ach, tch, tap, true))
 	_ = ach.CloseWrite()
 	select {
 	case <-done:
@@ -396,5 +398,8 @@ func (c *conn) forward(nc ssh.NewChannel) {
 	}
 	_ = ach.Close()
 	_ = tch.Close()
+	if tap != nil {
+		s.setDatabase(tap.finish())
+	}
 	s.finish(nil, true)
 }
