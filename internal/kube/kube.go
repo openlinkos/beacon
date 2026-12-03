@@ -404,12 +404,10 @@ func (s *Service) Add(ctx context.Context, who sshgate.Actor, in ClusterInput) (
 	if _, err := store.CheckClusterServer(c.Server); err != nil {
 		return ClusterView{}, fmt.Errorf("%w: %w", ErrBadInput, err)
 	}
-	if localServer(c.Server) {
-		if !cli(who) && !s.d.LocalClusters {
-			return ClusterView{}, fmt.Errorf("%w: %s is this host's own address or link; only beacon kube on the host adds a cluster there", ErrForbidden, c.Server)
-		}
-		c.Local = true
+	if localServer(c.Server) && !cli(who) && !s.d.LocalClusters {
+		return ClusterView{}, fmt.Errorf("%w: %s is this host's own address or link; only beacon kube on the host adds a cluster there", ErrForbidden, c.Server)
 	}
+	c.Local = cli(who) // its server, by address or by a name, may be this host's own
 	_, after, err := s.d.Store.AddCluster(c, in.Replace, who.Name, who.Via, func(c *store.Cluster) error { return s.seal(c, cred) },
 		func(before, after *store.Cluster) error {
 			return s.mayManage(who, after.Critical || before != nil && before.Critical)
@@ -465,8 +463,8 @@ func (s *Service) Update(ctx context.Context, who sshgate.Actor, name string, in
 	before, after, err := s.d.Store.UpdateCluster(name, in.IfVersion, who.Name, who.Via, func(c *store.Cluster) error {
 		if in.Server != nil {
 			c.Server = strings.TrimSpace(*in.Server)
-			c.Local = localServer(c.Server)
-			if c.Local && !cli(who) && !s.d.LocalClusters {
+			c.Local = cli(who)
+			if localServer(c.Server) && !cli(who) && !s.d.LocalClusters {
 				return fmt.Errorf("%w: %s is this host's own address or link; only beacon kube on the host puts a cluster there", ErrForbidden, c.Server)
 			}
 		}

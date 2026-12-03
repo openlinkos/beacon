@@ -1024,3 +1024,33 @@ func TestParseRequest(t *testing.T) {
 		}
 	}
 }
+
+// TestLocalAddressReached: a cluster whose name leads to this host's own address is refused when Beacon
+// reaches it, unless beacon on the host gave its server.
+func TestLocalAddressReached(t *testing.T) {
+	e := setup(t)
+	e.svc.d.LocalClusters = false
+	addr := e.api.srv.Listener.Addr().String()
+	e.svc.d.Dial = func(ctx context.Context, network, _ string) (net.Conn, error) { // example.com leads here
+		var d net.Dialer
+		return d.DialContext(ctx, network, addr)
+	}
+	ca := strings.TrimSpace(string(pemOf(e.api.srv.Certificate().Raw)))
+	olivia := sshgate.Actor{Name: "olivia", Via: "api", Key: "user:olivia"}
+	for _, c := range []struct {
+		name string
+		who  sshgate.Actor
+		want int
+	}{{"by-name", olivia, http.StatusBadGateway}, {"by-host", host, http.StatusOK}} {
+		if _, err := e.svc.Add(context.Background(), c.who, ClusterInput{Name: c.name, Server: "https://example.com", CA: ca, Token: clusterToken}); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := e.st.SaveAccessRule(store.AccessRule{Name: "claude: " + c.name, Subjects: []store.Subject{{Kind: store.SubjectAgent, Name: "claude"}},
+			Clusters: store.MachineSelector{Names: []string{c.name}}, Actions: []string{store.ActionKube}}, 0, "test", "cli", nil); err != nil {
+			t.Fatal(err)
+		}
+		if resp, b := e.do(t, "GET", "/k8s/"+c.name+"/version", e.agent, ""); resp.StatusCode != c.want {
+			t.Fatalf("%s: %d %s", c.name, resp.StatusCode, b)
+		}
+	}
+}
