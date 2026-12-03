@@ -907,10 +907,11 @@ func (s *Server) commandRecords(w http.ResponseWriter, r *http.Request, p store.
 		for _, c := range out {
 			rows = append(rows, []string{strconv.FormatUint(c.Seq, 10), csvTime(c.Time), c.Actor, c.Person, c.Agent, c.Principal, c.Via, c.Kind,
 				c.Machine, c.Account, c.Command, csvInt(c.Exit), strconv.FormatInt(c.Ms, 10), c.Risk, c.Rule, c.Session,
-				strconv.FormatFloat(c.Offset, 'f', -1, 64)})
+				strconv.FormatFloat(c.Offset, 'f', -1, 64), c.Database, c.DatabaseUser, csvBool(c.Prepared)})
 		}
 		writeCSV(w, "commands", []string{"seq", "time", "actor", "person", "agent", "principal", "via", "kind", "machine", "account",
-			"command", "exit", "duration_ms", "risk", "rule", "session", "offset"}, rows, total, start+len(out) < total)
+			"command", "exit", "duration_ms", "risk", "rule", "session", "offset", "database", "database_user", "prepared"}, rows, total,
+			start+len(out) < total)
 		return
 	}
 	out, total, err := s.SSH.CommandRecords(p, f)

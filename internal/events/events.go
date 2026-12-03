@@ -484,6 +484,24 @@ func (l *Log) Append(e Event) (Event, error) {
 	return e, nil
 }
 
+// AppendAll adds es to the log in their order, in one transaction: all of them or none.
+func (l *Log) AppendAll(es []Event) error {
+	if l.write == nil {
+		return ErrReadOnly
+	}
+	if len(es) == 0 {
+		return nil
+	}
+	return l.withTx(func(tx *sql.Tx) error {
+		for _, e := range es { // a copy each attempt: a retry starts from the head as it is then
+			if err := l.AppendTx(tx, &e); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // AppendTx adds e inside a transaction the caller holds (a use and its record commit together);
 // the transaction is not committed here, so the caller can add more to it first. On PostgreSQL it
 // takes a per-log advisory lock first so two writers cannot both read the same head.

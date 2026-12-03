@@ -53,6 +53,12 @@ func (e *echoer) line(r store.SessionRecord) string {
 	case "subsystem":
 		return i18n.T(lang, "opened SSH subsystem `%s`", cmd)
 	case "forward":
+		if d := r.Database; d != nil {
+			if d.Unrecorded != "" {
+				return i18n.T(lang, "forwarded a port to %s, a database: %d SQL statements recorded, and no more because %s", cmd, d.Statements, unrecordedText(lang, d.Unrecorded))
+			}
+			return i18n.T(lang, "forwarded a port to %s, a database: %d SQL statements recorded", cmd, d.Statements)
+		}
 		return i18n.T(lang, "forwarded a port to %s", cmd)
 	case "file":
 		verb, path, _ := strings.Cut(r.Command, " ")
@@ -65,6 +71,21 @@ func (e *echoer) line(r store.SessionRecord) string {
 		return "" // reading a file is recorded, not echoed
 	}
 	return i18n.T(lang, "opened %s", r.Kind)
+}
+
+// unrecordedText says in words why Beacon stopped reading a forward's database protocol.
+func unrecordedText(lang i18n.Lang, why string) string {
+	switch why {
+	case store.UnrecordedEncrypted:
+		return i18n.T(lang, "the connection is encrypted (TLS)")
+	case store.UnrecordedCompressed:
+		return i18n.T(lang, "the connection is compressed")
+	case store.UnrecordedTooLarge:
+		return i18n.T(lang, "a message was over 1 MiB")
+	case store.UnrecordedDropped:
+		return i18n.T(lang, "Beacon fell behind the connection")
+	}
+	return i18n.T(lang, "the bytes were not the protocol expected")
 }
 
 // add queues the line for a finished session, with the link to its replay when there is one.

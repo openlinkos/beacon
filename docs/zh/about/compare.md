@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-dcc65408
+sourceHash: sha256-3d54d595
 ---
 
 # 与同类产品对比
@@ -204,7 +204,7 @@ Beacon 的跳板机只做 SSH。它用五分钟有效的证书连机器，所以
 
 | JumpServer 有的 | Beacon | 说明 |
 | --- | --- | --- |
-| 带退出码和风险等级的命令记录，可跨会话搜索 | 部分 | `ssh host command`、工具和作业的记录是准确的。在 shell 里，退出码要 bash 4.4 及以上；在 shell 启动的程序里输入的行（`sudo -i`、嵌套的 `ssh`）只在录像里（[会话、命令和传输](../guide/machines.md#sessions)） |
+| 带退出码和风险等级的命令记录，可跨会话搜索 | 部分 | `ssh host command`、工具和作业的记录是准确的；经转发以明文发往 PostgreSQL 或 MySQL 的 SQL 语句也有记录。在 shell 里，退出码要 bash 4.4 及以上；在 shell 启动的程序里输入的行（`sudo -i`、嵌套的 `ssh`）只在录像里（[会话、命令和传输](../guide/machines.md#sessions)） |
 | 拒绝、告警或放行的命令过滤 | 是 | 对命令是准确的；对 shell 里输入的行，尽力判断（[命令规则](../guide/machines.md#command-rules)） |
 | 文件传输记录 | 是 | SFTP 操作、`scp` 和 `rsync` 拷贝、文件工具；用其他命令传的文件只在录像里（[会话、命令和传输](../guide/machines.md#sessions)） |
 | 命令等人审批后再执行 | 有意不做 | 没有审批流程（[目标](goals.md#not-doing)） |
@@ -237,7 +237,7 @@ Beacon 的跳板机只做 SSH。它用五分钟有效的证书连机器，所以
 | JumpServer 有的 | Beacon | 说明 |
 | --- | --- | --- |
 | SSH 和 SFTP | 是 | [给 Agent 一台机器](../guide/machines.md) |
-| 数据库 | 部分 | 经一台机器用 `ssh -L` 连：转发有记录，SQL 语句没有，也没有网页客户端（[连数据库](../guide/machines.md#databases)） |
+| 数据库 | 部分 | 经一台机器用 `ssh -L` 连。客户端不用 TLS 时，每条 PostgreSQL 或 MySQL 语句都带着数据库和用户记录下来；走 TLS 时不记录，绑定的参数从不记录，命令规则也不拒绝 SQL。没有网页客户端，也不支持其他数据库的协议（[连数据库](../guide/machines.md#databases)） |
 | RDP 和 VNC | 有意不做 | 不做远程桌面（[目标](goals.md#not-doing)） |
 | Kubernetes | 否 | |
 | Telnet | 否 | |
@@ -372,7 +372,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 
 **跳板机，对比 JumpServer：**
 
-- 部分：跳板机连不到的网络里的机器（每台一个连接器）；用自己的 SSH 客户端（只能用登记过的密钥）；命令记录（退出码要 bash 4.4，程序里输入的行只在录像里）；数据库（端口转发，不记录语句）。
+- 部分：跳板机连不到的网络里的机器（每台一个连接器）；用自己的 SSH 客户端（只能用登记过的密钥）；命令记录（退出码要 bash 4.4，程序里输入的行只在录像里）；数据库（端口转发，语句只在明文时、只对 PostgreSQL 和 MySQL 记录，从不拒绝，没有网页客户端）。
 - 否：组织；账号模板；连接时指定账号；Ansible playbook；短信和 RADIUS；Kubernetes；Telnet；Web 应用。
 
 **密码库，对比 Vaultwarden 和 Bitwarden：**

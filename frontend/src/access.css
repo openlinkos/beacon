@@ -148,6 +148,11 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: contents; }
 .command-list .link-button { display: flex; gap: 8px; min-width: 0; flex: 1; text-align: left; }
 .command-list code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .command-list .offset { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 4.5em; }
+/* SQL statements through a forward: the statement whole, under its database */
+.sql-statement { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sql-statement code { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9em; overflow: auto; max-width: none; }
+.command-list li.sql { flex-direction: column; align-items: stretch; }
+.command-list li.sql code { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow: auto; }
 .exit { font-family: var(--font-mono); font-size: 12px; padding: 0 5px; border-radius: 4px; }
 .exit.ok { color: var(--success); }
 .exit.bad { color: var(--danger); background: var(--danger-soft); }

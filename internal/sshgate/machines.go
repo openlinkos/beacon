@@ -45,6 +45,9 @@ type MachineView struct {
 	Platform string                 `json:"platform"`
 	Labels   map[string]string      `json:"labels"`
 	Groups   []string               `json:"groups"`
+	// Databases are the ports behind it declared as databases, whose forwards have their statements
+	// recorded; none declared, PostgreSQL's 5432 and MySQL's 3306 are read as theirs.
+	Databases []store.MachineDatabase `json:"databases"`
 	// Reachable says whether the caller reaches it through the channel; Access what the caller may do
 	// there, account by account.
 	Reachable bool                 `json:"reachable"`
@@ -67,6 +70,9 @@ func (g *Gate) view(m store.Machine, t store.Principal) MachineView {
 	}
 	if v.Groups == nil {
 		v.Groups = []string{}
+	}
+	if v.Databases = m.Databases; v.Databases == nil {
+		v.Databases = []store.MachineDatabase{}
 	}
 	if v.Access == nil {
 		v.Access = []store.AccountGrant{}
@@ -208,13 +214,15 @@ type MachineInput struct {
 	Platform string                 `json:"platform,omitempty"`
 	Labels   map[string]string      `json:"labels,omitempty"`
 	Groups   []string               `json:"groups,omitempty"`
+	// Databases are the ports behind it that speak a database's protocol.
+	Databases []store.MachineDatabase `json:"databases,omitempty"`
 
 	quiet bool // a machine of an import, which tells the chat once for the whole file
 }
 
 // assets gives m the input's accounts, platform, labels and groups.
 func (in MachineInput) assets(m *store.Machine) {
-	m.Accounts, m.Platform, m.Labels, m.Groups = in.Accounts, in.Platform, in.Labels, in.Groups
+	m.Accounts, m.Platform, m.Labels, m.Groups, m.Databases = in.Accounts, in.Platform, in.Labels, in.Groups, in.Databases
 }
 
 // accountNames are the accounts a new machine is to have.
@@ -353,7 +361,8 @@ func machineVersionError(name string, err error) error {
 		return ErrMachineChanged
 	case errors.Is(err, store.ErrMachineVersion):
 		return ErrMachineVersion
-	case errors.Is(err, store.ErrMachineUser):
+	case errors.Is(err, store.ErrMachineUser), errors.Is(err, store.ErrMachineAccounts), errors.Is(err, store.ErrMachineLabels),
+		errors.Is(err, store.ErrMachineGroups), errors.Is(err, store.ErrMachinePlatform), errors.Is(err, store.ErrMachineDatabases):
 		return fmt.Errorf("%w: %w", ErrBadInput, err)
 	}
 	return err

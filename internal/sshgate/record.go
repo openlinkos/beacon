@@ -204,6 +204,12 @@ type Command struct {
 	// through a share; byKey is their principal.
 	By    string `json:"by,omitempty"`
 	byKey string
+	// Kind is sql for a statement sent to a database through a forward, with the database and the user
+	// it went to, and whether it was prepared (its parameters are not recorded).
+	Kind         string `json:"kind,omitempty"`
+	Database     string `json:"database,omitempty"`
+	DatabaseUser string `json:"database_user,omitempty"`
+	Prepared     bool   `json:"prepared,omitempty"`
 }
 
 // maxText caps the text a transcript keeps of one stream or one command's output.

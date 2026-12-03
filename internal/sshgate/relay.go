@@ -108,6 +108,13 @@ func (s *session) record() store.SessionRecord {
 	return s.rec
 }
 
+// setDatabase keeps what was read of a forward's database protocol, for its record.
+func (s *session) setDatabase(d *store.ForwardDatabase) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rec.Database = d
+}
+
 // offset is how far into the session's recording now is, in seconds.
 func (s *session) offset() float64 {
 	cast, _, _ := s.parts()

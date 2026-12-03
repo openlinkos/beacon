@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-89bf2d25
+sourceHash: sha256-7d6d3eca
 ---
 
 # 运维控制台
@@ -83,7 +83,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 | `/workspace/job-schedules` | 定时作业：每隔若干分钟或按 cron 在机器上运行的命令，每次运行都是一个作业，附最近的运行（[定时作业](machines.md#scheduled-jobs)） |
 | `/workspace/access-rules`、`/workspace/command-rules` | 谁能以哪个账号、为做什么访问哪些机器；哪些命令会被拦截或标记 |
 | `/workspace/sessions`、`/workspace/sessions/{id}`、`/workspace/sessions/{id}/live`、`/workspace/sessions/{id}/join/{share}` | 成员和 Agent 的 SSH 会话：在线的可以实时查看、锁定、共享或强制断开，结束的可以回放，带命令和文件传输（[见下](#the-sessions-page-and-its-replay)）；上方是**共享给我的**，还有加入后的共享会话；**导出 CSV** |
-| `/workspace/commands`、`/workspace/file-transfers` | 经 Beacon 执行的每条命令，以及谁、在哪台机器、退出码；每次上传和下载的文件；**导出 CSV** |
+| `/workspace/commands`、`/workspace/file-transfers` | 经 Beacon 执行的每条命令，以及谁、在哪台机器、退出码，还有经转发发出的每条 SQL 语句（**SQL 语句**）；每次上传和下载的文件；**导出 CSV** |
 | `/workspace/vault`、`/workspace/vault/items/{id}` | 密码库条目：筛选、可快速复制的列表和打开的条目（[密码库](vault.md#in-the-console)）；`/workspace/vault/collections`、`/sends`、`/emergency-access`、`/tools/generator`、`/tools/import`、`/tools/export` 和 `/reports` 是它的其他页面 |
 | `/workspace/people`、`/workspace/people/{username}` | 成员，以及待使用的邀请和重设密码链接；成员的抽屉里有角色、两步验证、登录会话、Agent 和重设链接（[邀请你的团队](people.md)）。旧的 `/workspace/members` 地址会转到这里 |
 | `/workspace/groups`、`/workspace/groups/{name}` | 用户组及其成员（[见下](#groups)） |
@@ -217,6 +217,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 - 它的 asciicast v3 录像的回放（[asciinema-player](https://github.com/asciinema/asciinema-player)），以及下载文件的**录像**。录像可以包含输入、输出、窗口尺寸变化、shell 命令标记和退出状态；
 - **命令**：每条命令及其退出状态；由通过共享加入的人输入的命令，还带着输入者的名字。点一条命令即从那里开始回放；
 - **通过共享加入**：谁加入过这个会话，各自带**观看**或**观看并输入**；
+- 到数据库的转发有**数据库**（哪种协议、登录的数据库和用户）和 **SQL 语句**：记录了多少条，Beacon 从某处停止读取时为什么之后不再记录，以及每条语句和它的数据库（[连数据库](machines.md#databases)）；
 - 不带终端执行的命令有**输出**，传过文件的会话有**文件传输**。
 
 进行中的会话有**实时观看**；有 `machines:write` 的人还有**结束会话**，需要填写原因。带终端的进行中会话还有**锁定**（先确认，原因选填），锁定后有**解锁**：会话的那一行、会话页和实时观看页都会显示是谁锁定的，它的使用者的终端也会显示（[会话、命令和传输](machines.md#sessions)）。所有者的 **…** 菜单里有**创建分享链接**和**撤销所有分享链接**（[签名链接](#signed-links)）。
