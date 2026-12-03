@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-eac8fa38
+sourceHash: sha256-3a15c7a5
 ---
 
 # 与同类产品对比
@@ -21,7 +21,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 57 | 8 | 2 | 1 |
 | JumpServer | 41 | 4 | 7 | 5 |
-| Vaultwarden 和 Bitwarden | 41 | 7 | 7 | 1 |
+| Vaultwarden 和 Bitwarden | 41 | 6 | 7 | 2 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH 和 Telnet 以外的协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
 
@@ -245,7 +245,7 @@ Beacon 的跳板机做 SSH，另在浏览器终端里为网络设备提供 Telne
 
 ## 密码库：Vaultwarden 和 Bitwarden {#the-vault-vaultwarden-and-bitwarden}
 
-Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Beacon 的服务器能解密条目，这样 Agent 才能用密钥却看不到它（[安全](../guide/vault.md#security)）。最大的差距是 Bitwarden 周边的那些应用。
+Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beacon 的服务器能解密条目，这样 Agent 才能用密钥却看不到它；Beacon 没有策略，因为它保管凭据并记录它们的使用，而不管制这种使用（[安全](../guide/vault.md#security)）。最大的差距是 Bitwarden 周边的那些应用。
 
 ### 条目 {#items}
 
@@ -277,7 +277,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | 用户组 | 是 | [个人密码库和集合](../guide/vault.md#sharing) |
 | 集合权限 | 是 | 只看不含密码、查看、可编辑但不含密码、编辑和管理（[个人密码库和集合](../guide/vault.md#sharing)） |
 | 角色：所有者、管理员、经理、用户、自定义 | 部分 | Beacon 的所有者和密码库管理员（所有者指定的人或组）管理所有集合，集合上的 `manage` 大致相当于经理；没有自定义角色（[个人密码库和集合](../guide/vault.md#sharing)） |
-| 策略 | 部分 | 两步验证、登录密码规则（长度、字符种类、强度、已知泄露）、密码生成器、不用个人密码库、关闭 Send、最长锁定时间、禁止新建的条目类型和默认匹配方式；没有 Send 选项的策略（[策略](../guide/vault.md#policies)、[密码规则](../guide/people.md#password-rules)） |
+| 策略 | 有意不做 | Beacon 保管凭据并记录它们的使用，不管制人们怎样使用它们（[安全](../guide/vault.md#security)） |
 | 事件日志 | 是 | 每次查看、复制、使用、导出、授权和修改，都在审计日志和条目的历史里（[安全](../guide/vault.md#security)） |
 | 管理员帮人恢复账号 | 是 | 所有者生成一个重置密码的链接；因为服务器持有密钥，密码库照样能读（[密码](../guide/people.md#passwords)） |
 | 多个组织 | 否 | 一个 Beacon 只有一个团队 |
@@ -378,7 +378,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 
 **密码库，对比 Vaultwarden 和 Bitwarden：**
 
-- 部分：角色（没有自定义角色）；策略（没有 Send 选项的策略）；转发服务的邮箱别名（没有 DuckDuckGo，不支持自建服务器）；紧急接管（移交条目，不是账号）；导入（十六种格式）；浏览器扩展（不在应用商店，没有 Safari 版）；命令行（只能在主机上）。
+- 部分：角色（没有自定义角色）；转发服务的邮箱别名（没有 DuckDuckGo，不支持自建服务器）；紧急接管（移交条目，不是账号）；导入（十六种格式）；浏览器扩展（不在应用商店，没有 Safari 版）；命令行（只能在主机上）。
 - 否：在登录里保存通行密钥；多个组织；二维码；YubiKey OTP 和 Duo；桌面和手机应用；离线使用密码库。
 
 ## 怎样核对 {#how-to-check}

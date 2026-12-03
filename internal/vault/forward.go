@@ -181,10 +181,9 @@ func (s *Service) setForwarders(r *prefsRow, user string, in map[string]*Forward
 	return changed, nil
 }
 
-// GenerateFor makes a password, a passphrase or a username after the owners' policies, as Generate
-// does; a forwarded email alias (username_type forwarded) is asked of the person's forwarding service.
+// GenerateFor makes a password, a passphrase or a username, as Generate does; a forwarded email alias
+// (username_type forwarded) is asked of the person's forwarding service.
 func (s *Service) GenerateFor(ctx context.Context, p store.Principal, via string, in GeneratorInput) (Generated, error) {
-	in = s.Policies().ApplyGenerator(in)
 	if in.Type != "username" || in.UsernameType != UsernameForwarded {
 		return Generate(in)
 	}

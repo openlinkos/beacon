@@ -138,8 +138,6 @@ type Credentials struct {
 	// two-step login with an authenticator app, fetched whole (nothing of the vault leaves Beacon); off
 	// unless an owner switches it on.
 	TwoFactorDirectoryCheck bool `json:"two_factor_directory_check,omitempty"`
-	// Policies are the owners' rules for everyone's vault (vault.Policies).
-	Policies vault.Policies `json:"policies,omitzero"`
 	// Admins are the vault's admins besides the owners, as Bitwarden's Admin role: people (alice) and
 	// groups of people (group:ops) who manage every collection and export the organisation, without
 	// being Beacon's owners. The vault's settings stay the owners'.
@@ -543,9 +541,6 @@ func (c *Config) validate() error {
 	}
 	if n := c.Credentials.AttachmentVaultMaxMiB; n < 0 || n > 1<<20 {
 		bad("credentials.attachment_vault_max_mib is 0 (no limit) to 1048576")
-	}
-	if err := c.Credentials.Policies.Check(); err != nil {
-		bad("credentials.policies: %v", err)
 	}
 	if err := vault.CheckAdmins(c.Credentials.Admins); err != nil {
 		bad("credentials.admins: %v", err)

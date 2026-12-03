@@ -388,3 +388,65 @@ func TestOpenManagerSeedsExistingKeysAndTokens(t *testing.T) {
 		t.Fatal("seeded SSH keys were not preserved")
 	}
 }
+
+// TestRemovedSettingsIgnored: settings saved by an earlier build with keys Beacon no longer has (the
+// vault's credentials.policies) still load, the keys ignored, and the next save drops them.
+func TestRemovedSettingsIgnored(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "beacon.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	masterKey, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenManager(st, masterKey, Seed{Language: "en"}); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := st.LoadSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(stored.Config, &raw); err != nil {
+		t.Fatal(err)
+	}
+	section := func(name string) map[string]any {
+		m, _ := raw[name].(map[string]any)
+		if m == nil {
+			m = map[string]any{}
+			raw[name] = m
+		}
+		return m
+	}
+	section("credentials")["policies"] = map[string]any{"no_personal_vault": true, "no_send": true, "max_lock_timeout": "1h", "removed_types": []string{"card"}}
+	old, _ := json.Marshal(raw)
+	if _, err := st.CommitSettings("beacon", "test", "an earlier build's settings", stored.Version, old, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr, err := OpenManager(st, masterKey, Seed{})
+	if err != nil {
+		t.Fatal("settings with removed keys do not load:", err)
+	}
+	next := mgr.View().Settings
+	_, ver := mgr.Current()
+	if _, _, err := mgr.Update(context.Background(), "alice", "console", SettingsInput{IfVersion: ver, Settings: &next}); err != nil {
+		t.Fatal(err)
+	}
+	stored, err = st.LoadSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved struct {
+		Credentials map[string]json.RawMessage `json:"credentials"`
+	}
+	if err := json.Unmarshal(stored.Config, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := saved.Credentials["policies"]; ok {
+		t.Errorf("credentials.policies kept after a save: %s", saved.Credentials["policies"])
+	}
+}

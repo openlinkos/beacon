@@ -205,7 +205,6 @@ func (s *Service) List(p store.Principal, f Filter) ([]Item, error) {
 		if pg, ok = parsePage(f.URI); !ok {
 			return nil, inputErr("uri is a web page's address of at most 4096 characters")
 		}
-		pg.match = s.Policies().DefaultMatch
 	}
 	out := []Item{}
 	err := s.read(p, func(st *state, w who) error {
@@ -328,9 +327,6 @@ func (s *Service) CreateItem(ctx context.Context, p store.Principal, via string,
 		if !w.person() {
 			return ErrDenied
 		}
-		if err := st.policy.allowType(in.Type); err != nil {
-			return err
-		}
 		it := &itemRow{ID: newID(), Schema: schema, Type: in.Type, Name: name, Created: st.now, CreatedBy: w.name(),
 			Updated: st.now, UpdatedBy: w.name(), Version: 1}
 		if in.Reprompt != nil {
@@ -359,9 +355,6 @@ func (s *Service) CreateItem(ctx context.Context, p store.Principal, via string,
 // place puts a new item in the person's vault or in collections they may edit.
 func (st *state) place(w who, it *itemRow, collections *[]string) error {
 	if collections == nil || len(*collections) == 0 {
-		if st.policy.NoPersonalVault {
-			return policyErr("an owner's policy keeps new items in collections: choose one")
-		}
 		it.Owner = w.user
 		return nil
 	}
