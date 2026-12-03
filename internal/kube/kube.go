@@ -7,7 +7,7 @@
 // sshgate), recorded, watched live and ended there.
 //
 // Its job is the channel and the record, not policy: an access rule lets a person or an agent use a
-// cluster or not (the action kube), the pause switch stops everything, and what each may do inside the
+// cluster or not (a rule that selects it), the pause switch stops everything, and what each may do inside the
 // cluster is the cluster's own RBAC (with impersonation, per person and agent). It speaks the API with
 // net/http and the standard library alone: requests and their answers pass as they are, watches and
 // followed logs stream, and exec, attach and port-forward upgrade to WebSocket (v5.channel.k8s.io and
