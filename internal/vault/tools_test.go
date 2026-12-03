@@ -529,3 +529,70 @@ func TestInactiveTwoFactorReport(t *testing.T) {
 		t.Fatalf("no copy at all: %+v %v", r, err)
 	}
 }
+
+// TestBreaches: without the owner's key the report is off; with it, the account goes to Have I Been
+// Pwned with the key, fabricated breaches are left out, the rest come newest first, and each lists the
+// caller's logins under that account for the breached site whose password is older than the breach.
+// An account in no breach has none; a refusal is an upstream error; agents may not ask.
+func TestBreaches(t *testing.T) {
+	e := newEnv(t)
+	login := func(name, user, uri string) Item {
+		it, err := e.v.CreateItem(e.ctx, e.bob, "console", ItemInput{Type: TypeLogin, Name: s(name),
+			Content: Content{Login: &Login{Username: s(user), Password: s("x7#Kq9!vR2$mPz-long"), URIs: []URI{{URI: uri}}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return it
+	}
+	shop := login("Shop", "Bob@Example.com", "https://www.shop.example.com")
+	login("Forum", "someone-else@example.com", "https://forum.example.org")
+	login("Forum (bob)", "bob@example.com", "https://forum.example.org")
+
+	if _, err := e.v.Breaches(e.ctx, e.bob, "console", "bob@example.com"); !errors.Is(err, ErrBreachOff) {
+		t.Fatalf("without a key: %v", err)
+	}
+	var asked []string
+	hibp := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.EscapedPath()+" "+r.Header.Get("hibp-api-key"))
+		switch r.URL.EscapedPath() {
+		case "/breachedaccount/nobody@example.com":
+			http.NotFound(w, r)
+		case "/breachedaccount/bob@example.com":
+			_, _ = io.WriteString(w, `[{"Name":"Shop","Title":"Shop","Domain":"shop.example.com","BreachDate":"2099-01-02","PwnCount":1000,"DataClasses":["Email addresses","Passwords"],"IsVerified":true},`+
+				`{"Name":"Old","Title":"Old forum","Domain":"forum.example.org","BreachDate":"2001-05-06","PwnCount":50,"DataClasses":["Passwords"],"IsVerified":true},`+
+				`{"Name":"Fake","Title":"Fake","Domain":"","BreachDate":"2020-01-01","IsFabricated":true}]`)
+		default:
+			http.Error(w, "unauthorised", http.StatusUnauthorized)
+		}
+	}))
+	defer hibp.Close()
+	e.v.http, e.v.d.BreachAPI = hibp.Client(), hibp.URL
+	e.v.SetBreachKey("key-1")
+	r, err := e.v.Breaches(e.ctx, e.bob, "console", " bob@example.com ")
+	if err != nil || len(r.Breaches) != 2 || r.Breaches[0].Name != "Shop" || r.Breaches[1].Name != "Old" {
+		t.Fatalf("breaches: %+v %v", r, err)
+	}
+	if b := r.Breaches[0]; len(b.Items) != 1 || b.Items[0].ID != shop.ID || !b.Verified || len(b.DataClasses) != 2 {
+		t.Errorf("the shop's breach, after the password was set: %+v", b)
+	}
+	if b := r.Breaches[1]; len(b.Items) != 0 {
+		t.Errorf("a breach older than the password: %+v", b.Items)
+	}
+	if len(asked) != 1 || asked[0] != "/breachedaccount/bob@example.com key-1" {
+		t.Errorf("asked: %v", asked)
+	}
+	if r, err := e.v.Breaches(e.ctx, e.bob, "console", "nobody@example.com"); err != nil || len(r.Breaches) != 0 {
+		t.Errorf("in no breach: %+v %v", r, err)
+	}
+	if _, err := e.v.Breaches(e.ctx, e.bob, "console", "refused@example.com"); !errors.Is(err, ErrUpstream) {
+		t.Errorf("refused: %v", err)
+	}
+	for _, bad := range []string{"", "a/b", strings.Repeat("a", 255)} {
+		if _, err := e.v.Breaches(e.ctx, e.bob, "console", bad); err == nil || errors.Is(err, ErrUpstream) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	if _, err := e.v.Breaches(e.ctx, e.agent, "api", "bob@example.com"); !errors.Is(err, ErrDenied) {
+		t.Errorf("an agent: %v", err)
+	}
+}

@@ -439,9 +439,55 @@ type Report = {
   two_factor_enabled: boolean; inactive_two_factor?: ReportItem[]; two_factor_unavailable?: boolean
 }
 
+// BreachReport is what Have I Been Pwned knows of an account's breaches (POST /vault/reports/breaches).
+type BreachReport = { account: string; breaches: { name: string; title: string; domain?: string; breach_date: string; pwn_count: number; data_classes: string[]; verified: boolean; items: ReportItem[] }[] }
+
+// Breaches checks an account (an email address or a username) against Have I Been Pwned, as Bitwarden's
+// data breach report does, when an owner saved a key.
+function Breaches({ enabled }: { enabled: boolean }) {
+  const { t, format } = useI18n()
+  const [account, setAccount] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<BreachReport | null>(null)
+  async function check(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      setResult(await api.post<BreachReport>('/vault/reports/breaches', { account: account.trim() }))
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="panel panel-pad vault-report">
+      <h2>{t('Data breach report')} {result && <span className="muted-text">{result.breaches.length}</span>}</h2>
+      <p className="muted-text">{t('The breaches an email address or a username was in, as Have I Been Pwned knows them, with your logins under it whose password is older than the breach. Only the account leaves Beacon.')}</p>
+      {!enabled ? <p>{t('An owner needs to save a Have I Been Pwned API key in the vault settings first.')}</p> : (
+        <form className="ws-form inline-form" onSubmit={e => void check(e)}>
+          <input type="text" value={account} placeholder="name@example.com" aria-label={t('Email address or username')} onChange={e => setAccount(e.target.value)} />
+          <button type="submit" className="button" disabled={busy || !account.trim()}>{t('Check')}</button>
+        </form>
+      )}
+      {result && (result.breaches.length === 0
+        ? <p className="vault-ok"><Icon name="check-circle" size="xs" /> {t('{account} is in no known breach.', { account: result.account })}</p>
+        : <ul>{result.breaches.map(b => (
+          <li key={b.name}>
+            <strong>{b.title}</strong>{b.domain && <small className="muted-text"> {b.domain}</small>}
+            <small className="muted-text"> · {format.date(b.breach_date)} · {t('{count} accounts', { count: b.pwn_count })}{b.verified ? '' : ' · ' + t('unverified')}</small>
+            {b.data_classes.length > 0 && <div className="muted-text">{b.data_classes.join(', ')}</div>}
+            {b.items.length > 0 && <div>{t('Change the password of:')} {b.items.map((i, n) => <span key={i.id}>{n > 0 && ', '}<a href={href('/vault/items/' + encodeURIComponent(i.id))}>{i.name}</a></span>)}</div>}
+          </li>
+        ))}</ul>)}
+    </section>
+  )
+}
+
 export function ReportsPage() {
   const { t, format } = useI18n()
   const me = useMe()
+  const status = useResource<{ breach_check?: boolean }>('/vault')
   const [oldDays, setOldDays] = useState(365)
   const [exposed, setExposed] = useState(false)
   const report = useResource<Report>('/vault/reports', { query: { old_days: oldDays, exposed: exposed || undefined } })
@@ -499,6 +545,7 @@ export function ReportsPage() {
             {r.inactive_two_factor && (r.inactive_two_factor.length === 0 ? <p className="vault-ok"><Icon name="check-circle" size="xs" /> {t('Nothing to do.')}</p>
               : <ul>{r.inactive_two_factor.map(i => link(i, <>{i.domain}{i.documentation && <> · <a href={i.documentation} target="_blank" rel="noopener noreferrer">{t('How to turn it on')}</a></>}</>))}</ul>)}
           </section>
+          <Breaches enabled={!!status.data?.breach_check} />
           <section className="panel panel-pad vault-report">
             <h2>{t('Exposed passwords')} {r.exposed && <span className="muted-text">{r.exposed.length}</span>}</h2>
             <p className="muted-text">{t('Passwords found in known breaches, asked of the Have I Been Pwned range API with only the first five characters of each password\'s SHA-1.')}</p>
@@ -518,7 +565,7 @@ export function ReportsPage() {
 }
 
 type Credentials = { allowed_hosts: string[]; exposed_password_check?: boolean; two_factor_directory_check?: boolean; attachment_max_mib?: number; attachment_vault_max_mib?: number; send_file_max_mib?: number }
-type Settings = { version: number; settings: { credentials: Credentials } }
+type Settings = { version: number; settings: { credentials: Credentials }; configured_secrets?: Record<string, boolean> }
 
 // VaultSettings is the vault's part of the system settings, for an owner: whether the reports may ask
 // Have I Been Pwned, and which hosts API credentials may be sent to.
@@ -540,6 +587,7 @@ function VaultSettings({ onChange }: { onChange: () => void }) {
   const settings = useResource<Settings>(me.role === 'owner' && me.features.settings ? '/settings/vault' : null)
   const [hosts, setHosts] = useState<string | null>(null)
   const [limits, setLimits] = useState<{ file: string; vault: string; send: string } | null>(null)
+  const [hibpKey, setHibpKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [unlock, passwordDialog] = usePassword()
   if (!settings.data) return null
@@ -551,11 +599,12 @@ function VaultSettings({ onChange }: { onChange: () => void }) {
     send: current.send_file_max_mib ? String(current.send_file_max_mib) : '',
   }
 
-  async function save(next: Partial<Credentials>, e?: FormEvent) {
+  async function save(next: Partial<Credentials>, e?: FormEvent, secrets?: Record<string, string>) {
     e?.preventDefault()
     setBusy(true)
     try {
-      await unlock(() => api.patch('/settings/vault', { if_version: s.version, settings: { credentials: next } }))
+      await unlock(() => api.patch('/settings/vault', { if_version: s.version, settings: { credentials: next }, secrets }))
+      setHibpKey('')
       toast(t('Vault settings saved'))
       setHosts(null)
       setLimits(null)
@@ -581,6 +630,16 @@ function VaultSettings({ onChange }: { onChange: () => void }) {
           onChange={e => void save({ two_factor_directory_check: e.target.checked })} />
         <span>{t('Find logins without two-step login for sites that offer it (2fa.directory)')}</span>
       </label>
+      <form className="ws-form" onSubmit={e => void save({}, e, { hibp_api_key: hibpKey.trim() })}>
+        <Field label={t('Have I Been Pwned API key')} htmlFor="vault-hibp"
+          help={s.configured_secrets?.hibp ? t('Set. The breach report asks Have I Been Pwned about the accounts people check. Enter a new key to replace it.') : t('For the breach report, which asks Have I Been Pwned which breaches an account was in. Without a key the report is off.')}>
+          <input id="vault-hibp" type="password" autoComplete="off" value={hibpKey} onChange={e => setHibpKey(e.target.value)} />
+        </Field>
+        <div className="form-actions">
+          <button type="submit" className="button" disabled={busy || !hibpKey.trim()}>{t('Save')}</button>
+          {s.configured_secrets?.hibp && <button type="button" className="button" disabled={busy} onClick={() => void save({}, undefined, { hibp_api_key: '' })}>{t('Remove')}</button>}
+        </div>
+      </form>
       <form className="ws-form" onSubmit={e => void save({ allowed_hosts: (hosts ?? '').split('\n').map(h => h.trim()).filter(Boolean) }, e)}>
         <Field label={t('Hosts API credentials may be sent to')} htmlFor="vault-hosts" help={t('One per line, with the port if the endpoint names one. Empty: any public host.')}>
           <textarea id="vault-hosts" rows={3} className="mono" value={hosts ?? current.allowed_hosts.join('\n')} placeholder="api.example.com" onChange={e => setHosts(e.target.value)} />

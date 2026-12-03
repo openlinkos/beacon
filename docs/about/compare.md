@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 49 | 10 | 8 | 1 |
 | JumpServer | 37 | 6 | 8 | 5 |
-| Vaultwarden and Bitwarden | 32 | 10 | 11 | 1 |
+| Vaultwarden and Bitwarden | 33 | 10 | 10 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -313,7 +313,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | Exposed passwords, through Have I Been Pwned | Yes | When an owner switches it on ([Reports](../guide/vault.md#reports)) |
 | Reused and weak passwords, and unsecured websites | Yes | And passwords not changed for a year ([Reports](../guide/vault.md#reports)) |
 | Sites where two-step login is not switched on | Yes | From 2fa.directory's list, switched on by an owner ([Reports](../guide/vault.md#reports)) |
-| A data breach report for an email address | No | |
+| A data breach report for an email address | Yes | Have I Been Pwned, with an owner's API key; lists the logins to change first ([Reports](../guide/vault.md#reports)) |
 
 ### Two-factor sign-in
 
@@ -372,7 +372,7 @@ Every row above marked Partial or No, in one place.
 **The vault, against Vaultwarden and Bitwarden:**
 
 - Partial: address matching (a short suffix list); custom fields (no linked fields); roles (no admin or custom roles); policies (two-factor only); emergency takeover (items, not the account); import (six formats); exporting a whole organisation (a collection at a time); the browser extension (no stores, no Safari); locking (no PIN or biometrics); the command line (on the host only).
-- No: passkeys; several organisations; forwarded email aliases; QR codes; a report of an email address's breaches; email codes, security keys, YubiKey and Duo; remembering a device; desktop and phone apps; the vault offline; email invitations and notices.
+- No: passkeys; several organisations; forwarded email aliases; QR codes; email codes, security keys, YubiKey and Duo; remembering a device; desktop and phone apps; the vault offline; email invitations and notices.
 
 ## How to check
 

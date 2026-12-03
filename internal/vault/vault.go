@@ -130,6 +130,7 @@ var (
 	ErrUpstream      = errors.New("the configured service could not be reached")
 	ErrNotEmpty      = errors.New("items are only in this collection; move or delete them first")
 	ErrExposedOff    = errors.New("the exposed-password check is switched off in settings")
+	ErrBreachOff     = errors.New("the breach report needs a Have I Been Pwned API key in the vault's settings")
 	ErrTooLarge      = errors.New("the file is larger than the vault allows for one attachment")
 	ErrStorageFull   = errors.New("the vault's room for attachments is used up; delete some first")
 	ErrEmergency     = errors.New("the emergency access is not in a state that allows this; reload it")
@@ -188,6 +189,10 @@ type Deps struct {
 	// it on.
 	TwoFactorCheck     bool
 	TwoFactorDirectory string
+	// BreachKey is Have I Been Pwned's API key for the breach report (none: the report is off);
+	// BreachAPI its address (tests set it).
+	BreachKey string
+	BreachAPI string
 
 	// AttachmentDir holds the attachments' encrypted files; none: "attachments" in AnchorDir.
 	AttachmentDir string
@@ -240,6 +245,9 @@ func Open(key []byte, d Deps) (*Service, error) {
 	}
 	if d.HIBP == "" {
 		d.HIBP = "https://api.pwnedpasswords.com"
+	}
+	if d.BreachAPI == "" {
+		d.BreachAPI = "https://haveibeenpwned.com/api/v3"
 	}
 	if d.TwoFactorDirectory == "" {
 		d.TwoFactorDirectory = "https://api.2fa.directory/v3/totp.json"
@@ -786,6 +794,25 @@ func (s *Service) SetTwoFactorCheck(on bool) {
 	s.d.TwoFactorCheck = on
 	s.smu.Unlock()
 }
+
+// SetBreachKey sets Have I Been Pwned's API key for the breach report, as an owner saved it.
+func (s *Service) SetBreachKey(key string) {
+	if s == nil {
+		return
+	}
+	s.smu.Lock()
+	s.d.BreachKey = key
+	s.smu.Unlock()
+}
+
+func (s *Service) breachKey() string {
+	s.smu.RLock()
+	defer s.smu.RUnlock()
+	return s.d.BreachKey
+}
+
+// BreachCheckOn reports whether an owner saved a Have I Been Pwned API key for the breach report.
+func (s *Service) BreachCheckOn() bool { return s.breachKey() != "" }
 
 // TwoFactorCheckOn reports whether an owner switched the inactive two-step login report on.
 func (s *Service) TwoFactorCheckOn() bool {

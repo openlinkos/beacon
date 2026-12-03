@@ -467,7 +467,8 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `POST /api/v1/vault/import/preview` | person | What a file (`format`, `content`, `collection_id`, `password`) holds and what cannot be imported, changing nothing |
 | `POST /api/v1/vault/import` | person | Import it into their own vault or a collection they may edit |
 | `POST /api/v1/vault/export` | person | Their own vault or a collection they manage, in Bitwarden's JSON (`format` `json` or `encrypted_json` with `export_password`) or CSV (`csv`: logins and secure notes; `items_left_out` counts the rest); needs `password` |
-| `GET /api/v1/vault/reports` | person | Weak, reused, unsecured and old passwords; exposed ones with `?exposed=true` when the check is on. `?old_days=` (365) |
+| `GET /api/v1/vault/reports` | person | Weak, reused, unsecured and old passwords; exposed ones with `?exposed=true` when the check is on; logins without two-step login when `credentials.two_factor_directory_check` is on. `?old_days=` (365) |
+| `POST /api/v1/vault/reports/breaches` | person | `{account}`: the breaches Have I Been Pwned knows the account was in, with the caller's logins to change; needs an owner's `hibp_api_key` |
 
 ### Vault errors {#vault-errors}
 
@@ -482,6 +483,7 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `vault.rate_limited` | 429 | Too many reveals, uses or wrong passwords; wait a few minutes |
 | `vault.collection_not_empty` | 409 | Items are only in this collection; move or delete them first |
 | `vault.exposed_check_off` | 409 | An owner has not switched `credentials.exposed_password_check` on |
+| `vault.breach_check_off` | 409 | No owner has saved a Have I Been Pwned API key (`hibp_api_key`) for the breach report |
 | `vault.upstream` | 503 | The API credential's service could not be reached |
 | `vault.anchor_pending` | 503 | A change was written; its rollback anchor is awaiting verification |
 | `vault.unavailable` | 503 | The vault cannot be verified or is not available on this Beacon |

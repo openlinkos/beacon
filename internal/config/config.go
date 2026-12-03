@@ -262,6 +262,7 @@ type Secrets struct {
 	NotificationWebhookURL    string
 	NotificationWebhookSecret string
 	SlackWebhookURL           string
+	HIBPAPIKey                string // Have I Been Pwned's API key, for the vault's breach report
 	PushoverUserKey           string
 	PushoverToken             string
 	BarkURL                   string
