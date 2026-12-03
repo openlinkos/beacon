@@ -80,7 +80,7 @@ components:
           type: string
           enum: [auth.required, auth.invalid, auth.scope, auth.too_many_failures, auth.bad_credentials, auth.bad_code, auth.bad_password,
             auth.challenge_expired, auth.disabled, auth.failed, auth.recent_sign_in, auth.device_scope, device.code_invalid, device.not_found,
-            auth.bad_key, webauthn.unavailable, webauthn.challenge_expired, webauthn.busy, webauthn.invalid, webauthn.not_found, webauthn.exists,
+            auth.bad_key, webauthn.unavailable, webauthn.challenge_expired, webauthn.busy, webauthn.invalid, webauthn.not_found, webauthn.exists, webauthn.none,
             webauthn.too_many, remembered.not_found,
             two_factor.unavailable, two_factor.not_pending, two_factor.off, two_factor.required, two_factor.failed, password.weak,
             sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
@@ -2569,18 +2569,30 @@ paths:
     post:
       tags: [Governance]
       summary: Unlock the vault in the console
-      description: "A person's console session only. Takes the password, and the code with two-factor sign-in, under a sign-in's limits (auth.bad_password, auth.bad_code, auth.too_many_failures), and unlocks the vault in this browser: it sets a cookie without an expiry, which a browser restart drops. Signing in unlocks it too. It counts as a recent sign-in."
+      description: "A person's console session only. Takes the password, and the code with two-factor sign-in, under a sign-in's limits (auth.bad_password, auth.bad_code, auth.too_many_failures), or the answer (credential) of one of the person's passkeys or security keys that verified them, for the options /vault/unlock/options gave (auth.bad_key), and unlocks the vault in this browser: it sets a cookie without an expiry, which a browser restart drops. Signing in unlocks it too. It counts as a recent sign-in."
       requestBody:
         required: true
         content:
           application/json:
-            schema: {type: object, required: [password], properties: {password: {type: string}, code: {type: string}}}
+            schema: {type: object, properties: {password: {type: string}, code: {type: string}, credential: {type: object, description: "A WebAuthn assertion, as navigator.credentials.get() gives it, in JSON"}}}
       responses:
         "200":
           description: Unlock the vault in the console
           content:
             application/json:
               schema: {$ref: "#/components/schemas/VaultLock"}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/unlock/options:
+    post:
+      tags: [Governance]
+      summary: Begin unlocking the vault with a passkey
+      description: "A person's console session only, with a passkey or a security key (webauthn.none without one): the options for navigator.credentials.get(), naming the person's keys and requiring that the key verify them (a fingerprint, a face or the device's PIN), as Bitwarden unlocks with biometrics. The challenge is bound to this console session and lasts five minutes."
+      responses:
+        "200":
+          description: The request options
+          content:
+            application/json:
+              schema: {type: object, properties: {publicKey: {type: object}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/lock:
     post:

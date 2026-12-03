@@ -4,6 +4,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- Unlock the vault with a passkey, as Bitwarden unlocks with biometrics: the lock screen offers **Unlock with a passkey** to anyone with a passkey or a security key, which must verify them by fingerprint, face or the device's PIN (`POST /api/v1/vault/unlock/options`, then `POST /api/v1/vault/unlock` with `credential`).
 - DNS monitors check CAA and SOA records, as Uptime Kuma's do: the probe asks for them itself (Go's resolver cannot), over UDP and over TCP when the answer is cut, from the monitor's resolver or the probe's own. A CAA record matches `expected` in dig's form, as its tag and value, or as its value; a SOA record as its primary name server or in full. Probe protocol 5.
 - MQTT monitors can subscribe to a topic and check the message, as Uptime Kuma's do: with `mqtt.topic` (a filter, wildcards allowed) a message must come within the timeout (a retained one comes at once), containing `keyword` or passing `json_query` when set. Probe protocol 5.
 - **Set it up for me** in a machine's drawer, as JumpServer pushes accounts: someone who may change the machine gives a root or sudo login on it once (a password or a private key), and Beacon signs in with it, checks the pinned host key, runs what the machine needs as root (the certificate authority trusted for its accounts, and the accounts) and checks machine SSH. Nothing of the login is kept, logged or audited (`POST /api/v1/machines/{name}/setup`, `machine.setup_failed`).
