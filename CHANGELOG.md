@@ -4,6 +4,10 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+## 0.3.0
+
+### rc.55 (2026-12-03)
+
 - **My account** puts **SSH keys** before the sign-in sessions and lists the sessions ten to a page, this one first, so that many sign-ins (from scripts, say) no longer push the keys far down; a long key fingerprint wraps instead of hiding **Remove**. A person's sessions on **People** are paged the same way.
 - A probe location's drawer offers **Issue token** only while the location has no token. Once it has one, it says when the token was issued and expires and offers **Make a new token**, which now asks first, since the probe stops pushing with the old token at once. The drawer's form no longer leaves gaps between its rows.
 - The machines area calls machine groups **Machine groups** (机器分组) in the machine form, the import preview and the group's delete dialog and toasts, where the Chinese console said 用户组, the word for people's groups.
@@ -35,8 +39,6 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - The console's terminal, as JumpServer's: **Side by side** shows two sessions at once; **Type in all tabs** sends what you type to every open session under a banner that says so, each session checked against its own rules and recorded; access rules have `copy` and `paste` actions, which the console's terminal enforces (a paste is checked again on the server, and a refused one never reaches the machine); and a faint watermark with the person's name, the time and the session lies over the terminal on core machines (`ssh.watermark`: `core`, `all` or `off`). Every rule that allowed a shell keeps copying and pasting.
 - Access rules can be limited to source networks (`sources`, CIDRs) and to times of the week (`windows`, days and hours in a `time_zone`), as JumpServer's login and connection limits are. The SSH client's address counts on the SSH channel, the HTTP client's for the console's terminal, REST and MCP. The conditions are checked at sign-in (a key whose rules give nothing from that address or at that time is refused), at each operation and every minute on what is open, so a session closes within a minute of its window's end. A rule without conditions applies as before. The console's rule form edits them, the rules table shows them, and `beacon access add` takes `-sources`, `-windows` and `-time-zone`.
 - REST answers 503 instead of 502 when a machine, a vault credential's service or something Beacon relies on cannot be reached (`machine.unreachable`, `machine.disconnected`, `vault.upstream`, `upstream`): proxies such as Cloudflare replace a 502's body with their own page, which hid the error code from agents.
-
-## 0.3.0
 
 ### rc.54 (2026-12-02)
 
