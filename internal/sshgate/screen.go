@@ -129,9 +129,9 @@ func classifyTransfer(command string) transferCommand {
 				break
 			}
 			if strings.Contains(a, "t") {
-				op = store.ActionUpload
+				op = store.TransferUpload
 			} else if strings.Contains(a, "f") {
-				op = store.ActionDownload
+				op = store.TransferDownload
 			}
 		}
 		if op == "" {
@@ -142,10 +142,10 @@ func classifyTransfer(command string) transferCommand {
 		if f[1] != "--server" {
 			return transferCommand{}
 		}
-		op := store.ActionUpload
+		op := store.TransferUpload
 		for _, a := range f[2:] {
 			if a == "--sender" {
-				op = store.ActionDownload
+				op = store.TransferDownload
 			}
 		}
 		return transferCommand{op: op, path: f[len(f)-1], protocol: "rsync"}

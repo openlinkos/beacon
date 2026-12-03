@@ -1,5 +1,5 @@
-// Access rules: who reaches which machines, as which accounts, to do what. A table page whose rows open a
-// drawer with the rule's form; the open rule is in the address (?rule=ID).
+// Access rules: who may use which machines and clusters, as which accounts. A table page whose rows open
+// a drawer with the rule's form; the open rule is in the address (?rule=ID).
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
@@ -9,8 +9,8 @@ import { setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, PageHeader, Tag, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
-import { actionText, actions, enc, ruleTitle, subjectKey } from './types'
-import type { AccessRule, Action, Cluster, MachineGroup, MachineList, MachineSelector, Subject } from './types'
+import { enc, ruleTitle, subjectKey } from './types'
+import type { AccessRule, Cluster, MachineGroup, MachineList, MachineSelector, Subject } from './types'
 
 type Person = { username: string; display_name: string }
 type Agent = { name: string; owner: string }
@@ -77,7 +77,6 @@ export function AccessRulesPage() {
       render: r => clusterText(r, paths, t).length ? <span className="tag-list">{clusterText(r, paths, t).map(x => <Tag key={x} name={x} />)}</span> : <span className="muted-text">—</span>,
     },
     { key: 'accounts', header: t('As'), phone: false, value: r => (r.accounts ?? []).join(' '), render: r => r.accounts?.length ? r.accounts.join(', ') : <span className="muted-text">{t('Every account')}</span> },
-    { key: 'actions', header: t('May'), value: r => r.actions.join(' '), render: r => <span className="tag-list">{r.actions.map(a => <Tag key={a} name={actionText(t, a)} />)}</span> },
     {
       key: 'state', header: t('State'), width: '120px', value: r => r.state,
       render: r => <span className={'pill-status ' + stateTone[r.state]} title={r.valid_until ? t('Until {when}', { when: format.dateTime(r.valid_until) }) : undefined}>{stateLabel(r.state)}</span>,
@@ -86,7 +85,7 @@ export function AccessRulesPage() {
 
   return (
     <div className="page-stack">
-      <PageHeader title={t('Access rules')} subtitle={t('Who reaches which machines, as which accounts, to do what. What a subject reaches is the union of its rules; an agent never more than its owner.')}
+      <PageHeader title={t('Access rules')} subtitle={t('Who may use which machines and clusters, as which accounts: a shell, commands, files, forwarded ports, the tools and kubectl. What a subject reaches is the union of its rules; an agent never more than its owner.')}
         actions={writer && <button type="button" className="button primary" onClick={() => setAdding(true)}><Icon name="plus" size="xs" /><span>{t('Add rule')}</span></button>} />
       <DataTable label={t('Access rules')} rows={rules.data?.rules} loading={rules.loading} error={rules.error && errorText(rules.error)} columns={columns}
         rowKey={r => r.id} urlState searchPlaceholder={t('Search rules')} onRowClick={r => setQuery({ rule: r.id })} activeKey={open}
@@ -195,7 +194,6 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
   const [machines, setMachines] = useState<MachineSelector>(rule?.machines ?? {})
   const [clusters, setClusters] = useState<MachineSelector>(rule?.clusters ?? {})
   const [accounts, setAccounts] = useState((rule?.accounts ?? []).join(', '))
-  const [acts, setActs] = useState<Action[]>(rule?.actions ?? ['shell', 'exec', 'upload', 'download', 'copy', 'paste'])
   const [from, setFrom] = useState(localInput(rule?.valid_from))
   const [until, setUntil] = useState(localInput(rule?.valid_until))
   const [enabled, setEnabled] = useState(rule?.enabled ?? true)
@@ -206,11 +204,8 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
     e.preventDefault()
     setBusy(true)
     setError('')
-    // the actions on machines when it selects machines, and kube when it selects clusters
-    const selected = (s: MachineSelector) => !!(s.all || s.names?.length || s.groups?.length || s.labels?.length)
     const body = {
       name, description, subjects, machines, clusters, enabled,
-      actions: [...(selected(machines) ? acts.filter(a => a !== 'kube') : []), ...(selected(clusters) ? ['kube'] : [])],
       accounts: accounts.split(',').map(a => a.trim()).filter(Boolean),
       valid_from: from ? new Date(from).toISOString() : '', valid_until: until ? new Date(until).toISOString() : '',
       if_version: rule?.version ?? 0,
@@ -249,11 +244,6 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
           <Field label={t('Who')} help={t('A person\'s rules do not reach their agents: name the agent too.')}><SubjectsPicker value={subjects} onChange={setSubjects} /></Field>
           <Field label={t('Machines')} help={t('A core machine is selected only by name.')}><SelectorPicker value={machines} onChange={setMachines} allLabel={t('All machines that are not core, machines added later included')} /></Field>
           <Field label={t('Accounts')} htmlFor="ar-accounts" help={t('Comma-separated; empty for every account of the machines.')}><input id="ar-accounts" value={accounts} spellCheck={false} placeholder="deploy, beacon" onChange={e => setAccounts(e.target.value)} /></Field>
-          <Field label={t('Actions')} help={t('Copy and paste apply to the console\'s terminal; an SSH client of one\'s own is not Beacon\'s to limit.')}>
-            <div className="check-grid">
-              {actions.map(a => <label key={a} className="check-line"><input type="checkbox" checked={acts.includes(a)} onChange={e => setActs(e.target.checked ? [...acts, a] : acts.filter(x => x !== a))} /> {actionText(t, a)}</label>)}
-            </div>
-          </Field>
           <Field label={t('Kubernetes clusters')} help={t('Who the rule names uses these clusters through Beacon with kubectl; what they may do in a cluster is its own RBAC. A core cluster is selected only by name.')}>
             <SelectorPicker clusters value={clusters} onChange={setClusters} allLabel={t('All clusters that are not core, clusters added later included')} />
           </Field>

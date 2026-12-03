@@ -22,7 +22,8 @@ import (
 // Kubernetes clusters Beacon keeps the credentials of (package kube): people and agents reach a
 // cluster's API through Beacon's proxy with their own Beacon credentials, and never hold the cluster's.
 // A cluster is selected by access rules as machines are (its name, the machine groups it sits in, its
-// labels; a critical cluster only by name), with the one action ActionKube. The credential is sealed
+// labels; a critical cluster only by name), and a rule that selects one lets its subjects use it with
+// kubectl through the proxy. The credential is sealed
 // with the master key by package kube before it is stored here: the store keeps it as it is given and
 // never answers it.
 
@@ -438,7 +439,7 @@ func (l accessLayer) allowsCluster(c Cluster, f MachineFacts, now time.Time) boo
 		return true
 	}
 	for _, r := range l.rules {
-		if r.Live(now) && r.Allows(ActionKube) && r.SelectsCluster(c, f, now) {
+		if r.Live(now) && r.SelectsCluster(c, f, now) {
 			return true
 		}
 	}
@@ -446,7 +447,7 @@ func (l accessLayer) allowsCluster(c Cluster, f MachineFacts, now time.Time) boo
 }
 
 // CoversCluster reports whether every layer of the principal has a live rule that gives it cluster c
-// with the kube action (an owner's layer gives every cluster), whatever its scopes: what it may see of the cluster's record. A principal without layers (a machine's token) covers
+// (an owner's layer gives every cluster), whatever its scopes: what it may see of the cluster's record. A principal without layers (a machine's token) covers
 // none.
 func (p Principal) CoversCluster(c Cluster) bool {
 	if len(p.layers) == 0 {

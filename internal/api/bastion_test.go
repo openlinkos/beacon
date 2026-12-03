@@ -104,7 +104,7 @@ func TestBastionRoutes(t *testing.T) {
 	ctx := context.Background()
 	cli := sshgate.Actor{Name: "beacon", Via: "cli"}
 	rule, err := gate.SaveAccessRule(ctx, cli, store.AccessRule{Name: "deployers", Subjects: []store.Subject{{Kind: store.SubjectToken, Name: "reader"}},
-		Machines: store.MachineSelector{Groups: []string{"production"}}, Accounts: []string{"beacon"}, Actions: []string{store.ActionDownload}}, 0)
+		Machines: store.MachineSelector{Groups: []string{"production"}}, Accounts: []string{"beacon"}}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

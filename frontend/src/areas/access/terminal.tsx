@@ -26,7 +26,7 @@ type Tab = { id: number; machine: string; account: string; key: number; event: T
 
 let nextTab = 1
 
-const shellAccounts = (m?: Machine) => (m?.access ?? []).filter(a => a.actions.includes('shell')).map(a => a.account)
+const shellAccounts = (m?: Machine) => (m?.access ?? []).map(a => a.account)
 
 // ended takes a session a person ended (session.terminated) as closed rather than failed: nothing went
 // wrong, and the banner still says who ended it.
@@ -164,7 +164,7 @@ export function TerminalWorkspace() {
       <aside className="terminal-tree" aria-label={t('Machines you may open a shell on')}>
         <h1>{t('Terminal')}</h1>
         {list.data && reachable.length === 0
-          ? <p className="muted-text">{t('You may open a shell on no machine. An access rule with the shell action gives you one.')}</p>
+          ? <p className="muted-text">{t('You may use no machine. An access rule gives you one.')}</p>
           : <Tree key={list.data && groups.data ? 'loaded' : 'loading'} nodes={nodes} label={t('Machines')} onSelect={id => { if (id.startsWith('m:')) open(id.split(':')[1]) }} defaultExpanded={openIds} />}
       </aside>
       <section className="terminal-main">

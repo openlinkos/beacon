@@ -171,8 +171,8 @@ func (g *Gate) DeleteAccessRule(ctx context.Context, who Actor, id string) error
 
 // ---- who reaches what
 
-// Reach is what a subject may do on one machine: each account and its actions, and the rules that give
-// it (the subject's own layer: an agent's rules, not its owner's).
+// Reach is what a subject may do on one machine: the accounts it may use it as, and the rules that give
+// them (the subject's own layer: an agent's rules, not its owner's).
 type Reach struct {
 	Machine  string               `json:"machine"`
 	Critical bool                 `json:"critical,omitempty"`

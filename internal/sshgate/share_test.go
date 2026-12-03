@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -68,10 +67,10 @@ func (e *env) person(t *testing.T, name, role string) {
 
 // TestShareSession: alice shares her console terminal's session. Only a person who may end it shares it;
 // people join it from the console, an agent never. bob, with a shell of his own on the machine, types in
-// it and the machine gets what he types; dave, whose rules give him no shell there, and carol, a viewer,
-// only watch, whatever the share says, and what they type is dropped. Everyone sees a line when someone
-// joins or leaves; removing someone, ending a share and its expiry
-// each close the places they hold, and ending the session ends everyone's. The recording marks whose
+// it and the machine gets what he types; dave, whose rules do not let him use it as its account, and
+// carol, a viewer, only watch, whatever the share says, and what they type is dropped. Everyone sees a
+// line when someone joins or leaves; removing someone, ending a share and its expiry each close the
+// places they hold, and ending the session ends everyone's. The recording marks whose
 // input follows, the command records name bob for his line, the session's record lists who joined, and
 // the audit log and the chat have it all.
 func TestShareSession(t *testing.T) {
@@ -87,12 +86,12 @@ func TestShareSession(t *testing.T) {
 	e.person(t, "dave", "oncall")
 	e.person(t, "carol", "viewer")
 	everyone, _ := e.st.AccessRule(store.EveryoneRuleID)
-	everyone.Actions = []string{store.ActionExec}
+	everyone.Accounts = []string{"deploy"} // box has no such account: dave reaches it, but may not use it as its own
 	if _, _, err := e.st.SaveAccessRule(everyone, 0, "alice", "test", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := e.st.SaveAccessRule(store.AccessRule{Name: "shell on box", Subjects: []store.Subject{{Kind: store.SubjectPerson, Name: "alice"},
-		{Kind: store.SubjectPerson, Name: "bob"}}, Machines: store.MachineSelector{Names: []string{"box"}}, Actions: slices.Clone(store.Actions)},
+		{Kind: store.SubjectPerson, Name: "bob"}}, Machines: store.MachineSelector{Names: []string{"box"}}},
 		0, "alice", "test", nil); err != nil {
 		t.Fatal(err)
 	}

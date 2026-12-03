@@ -41,13 +41,14 @@ func (e *env) accounts(t *testing.T) {
 	}
 }
 
-// TestAccountsAndActions: the SSH user ACCOUNT@MACHINE signs in as that account, and the access rules
-// decide which accounts and which actions: here deploy may run commands and nothing else.
-func TestAccountsAndActions(t *testing.T) {
+// TestAccountsAndUse: the SSH user ACCOUNT@MACHINE signs in as that account, and the access rules
+// decide which accounts: here deploy, as which the rule lets the token use the machine in every way
+// Beacon offers (commands, a shell, files, a forwarded port), and no other account.
+func TestAccountsAndUse(t *testing.T) {
 	needShell(t)
 	e := setup(t)
 	e.accounts(t)
-	e.ruled(t, store.AccessRule{Machines: store.MachineSelector{Names: []string{"box"}}, Accounts: []string{"deploy"}, Actions: []string{store.ActionExec}})
+	e.ruled(t, store.AccessRule{Machines: store.MachineSelector{Names: []string{"box"}}, Accounts: []string{"deploy"}})
 
 	out, _, code := e.run(t, "deploy@box", "echo hi")
 	if code != 0 || out != "hi\n" {
@@ -69,33 +70,29 @@ func TestAccountsAndActions(t *testing.T) {
 		t.Errorf("an account the rules do not give: %q %d", stderr, code)
 	}
 
-	// a shell is not among the actions
+	// a shell, as deploy
 	cl, err := e.client(t, "deploy@box", e.agentKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer cl.Close()
 	s, _ := cl.NewSession()
-	var stderr syncBuffer
-	s.Stderr = &stderr
+	var stdout, stderr syncBuffer
+	s.Stdout, s.Stderr = &stdout, &stderr
+	in, _ := s.StdinPipe()
 	_ = s.RequestPty("xterm", 24, 80, ssh.TerminalModes{})
-	_ = s.Shell()
+	if err := s.Shell(); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = in.Write([]byte("echo sh''ell-$((40+2)); exit\n"))
 	_ = s.Wait()
-	if !strings.Contains(stderr.String(), "shell on box as deploy") {
-		t.Errorf("a shell: %q", stderr.String())
+	if !strings.Contains(stdout.String(), "shell-42") {
+		t.Errorf("a shell: %q %q", stdout.String(), stderr.String())
 	}
-	// nor is a forwarded port
-	if _, err := cl.Dial("tcp", "127.0.0.1:22"); err == nil || !strings.Contains(err.Error(), ErrDenied.Error()) {
-		t.Errorf("a forwarded port: %v", err)
-	}
-	// nor reading files with the tools
+	// and reading files with the tools, as the account the rule names
 	who := Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}
-	if _, err := e.g.ReadFile(context.Background(), who, "box", "/etc/hosts", 0, 0); !errors.Is(err, ErrDenied) {
+	if _, err := e.g.ReadFile(context.Background(), who, "box", "/etc/hosts", 0, 0); err != nil {
 		t.Errorf("read_file: %v", err)
-	}
-	// scp to the machine is an upload, not a command
-	if _, stderr, code := e.run(t, "deploy@box", "scp -t /tmp/x"); code != 1 || !strings.Contains(stderr, "upload") {
-		t.Errorf("scp -t: %q %d", stderr, code)
 	}
 }
 
@@ -159,11 +156,11 @@ func TestLineLog(t *testing.T) {
 
 func TestClassifyTransfer(t *testing.T) {
 	for cmd, want := range map[string]transferCommand{
-		"scp -t /tmp/x":        {op: store.ActionUpload, path: "/tmp/x", protocol: "scp"},
-		"scp -r -d -t -- /srv": {op: store.ActionUpload, path: "/srv", protocol: "scp"},
-		"scp -f /etc/hosts":    {op: store.ActionDownload, path: "/etc/hosts", protocol: "scp"},
-		"rsync --server -vlogDtpre.iLsfxC . /srv/site":          {op: store.ActionUpload, path: "/srv/site", protocol: "rsync"},
-		"rsync --server --sender -vlogDtpre.iLsfxC . /srv/site": {op: store.ActionDownload, path: "/srv/site", protocol: "rsync"},
+		"scp -t /tmp/x":        {op: store.TransferUpload, path: "/tmp/x", protocol: "scp"},
+		"scp -r -d -t -- /srv": {op: store.TransferUpload, path: "/srv", protocol: "scp"},
+		"scp -f /etc/hosts":    {op: store.TransferDownload, path: "/etc/hosts", protocol: "scp"},
+		"rsync --server -vlogDtpre.iLsfxC . /srv/site":          {op: store.TransferUpload, path: "/srv/site", protocol: "rsync"},
+		"rsync --server --sender -vlogDtpre.iLsfxC . /srv/site": {op: store.TransferDownload, path: "/srv/site", protocol: "rsync"},
 		"scp -t /tmp/x; rm -rf /":                               {},
 		"ls -l":                                                 {},
 	} {
@@ -194,13 +191,13 @@ func packet(typ byte, id uint32, parts ...any) []byte {
 	return b
 }
 
-// TestSFTPFilter: SFTP operations are checked one by one, a refused one answered with permission
-// denied, and the files moved are on record with their sizes.
+// TestSFTPFilter: SFTP operations are checked one by one, so that one after access ended is answered
+// with permission denied, and the files moved, and refused, are on record with their sizes.
 func TestSFTPFilter(t *testing.T) {
 	e := setup(t)
-	e.ruled(t, store.AccessRule{Machines: store.MachineSelector{Names: []string{"box"}}, Actions: []string{store.ActionDownload}})
+	e.ruled(t, store.AccessRule{Name: "box", Machines: store.MachineSelector{Names: []string{"box"}}})
 	who := Actor{Name: "claude-code", Via: "ssh", Key: "token:claude-code"}
-	m, err := e.g.admit(who, "box", "", store.ActionDownload)
+	m, err := e.g.admit(who, "box", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,20 +210,33 @@ func TestSFTPFilter(t *testing.T) {
 	client := writerFunc(func(p []byte) error { mu.Lock(); defer mu.Unlock(); toClient.Write(p); return nil })
 	f := newSFTPFilter(e.g, who, m, s, client)
 
-	// the client asks: open for reading (allowed), then a read, a close; open for writing and remove (refused)
-	var fromClient bytes.Buffer
+	// the client asks: open for reading, then a read, a close; then, once its rule is gone, open for
+	// writing and remove (refused)
+	var fromClient, later bytes.Buffer
 	for _, p := range [][]byte{
 		packet(fxpInit, 0, uint32(3)),
 		packet(fxpOpen, 1, "/etc/hosts", uint32(fxfRead), uint32(0)),
 		packet(fxpRead, 2, "h1", uint64(0), uint32(32768)),
 		packet(fxpClose, 3, "h1"),
-		packet(fxpOpen, 4, "/tmp/new", uint32(fxfWrite|fxfCreat|fxfTrunc), uint32(0)),
-		packet(fxpRemove, 5, "/tmp/old"),
 	} {
 		fromClient.Write(p)
 	}
+	for _, p := range [][]byte{
+		packet(fxpOpen, 4, "/tmp/new", uint32(fxfWrite|fxfCreat|fxfTrunc), uint32(0)),
+		packet(fxpRemove, 5, "/tmp/old"),
+	} {
+		later.Write(p)
+	}
 	var toServer bytes.Buffer
 	f.fromClient(&fromClient, &toServer)
+	for _, r := range e.st.AccessRules() {
+		if r.Name == "box" {
+			if _, err := e.st.DeleteAccessRule(r.ID, "test", "test", nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	f.fromClient(&later, &toServer)
 	sent := toServer.Bytes()
 	var types []byte
 	for len(sent) >= 5 {
@@ -237,7 +247,7 @@ func TestSFTPFilter(t *testing.T) {
 	if string(types) != string([]byte{fxpInit, fxpOpen, fxpRead, fxpClose}) {
 		t.Errorf("passed to the server: %v", types)
 	}
-	if !bytes.Contains(toClient.Bytes(), []byte("upload on box")) {
+	if bytes.Count(toClient.Bytes(), []byte("beacon: you may not reach")) != 2 {
 		t.Errorf("refusals: %q", toClient.Bytes())
 	}
 	// the server answers

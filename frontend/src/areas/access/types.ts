@@ -1,9 +1,5 @@
 // The bastion's resources as the REST API answers them (internal/api/openapi.yaml).
 
-// The actions on machines, and kube: using the Kubernetes clusters a rule selects (clusters).
-export type Action = 'shell' | 'exec' | 'upload' | 'download' | 'forward' | 'copy' | 'paste' | 'kube'
-export const actions: Action[] = ['shell', 'exec', 'upload', 'download', 'forward', 'copy', 'paste']
-
 // Cluster is a Kubernetes cluster whose credential Beacon keeps (never shown: only its kind and that it
 // is set). url is where kubectl reaches it through Beacon; use, whether the reader may use it now.
 export type Cluster = {
@@ -37,7 +33,8 @@ export type KubeRequest = {
   error?: string; body?: unknown; body_omitted?: string
 }
 
-type AccountGrant = { account: string; actions: Action[] }
+// AccountGrant is an account the reader (or a subject) may use a machine as, in every way Beacon offers.
+type AccountGrant = { account: string }
 export type MachineAccount = { name: string; note?: string }
 // An account as a machine shows it: on a Telnet device, whether Beacon keeps its login (never the login)
 // and the prompts it waits for when they are not the defaults.
@@ -104,9 +101,8 @@ export type AccessRule = {
   description?: string
   subjects: Subject[]
   machines: MachineSelector
-  clusters?: MachineSelector // Kubernetes clusters, with the action kube
+  clusters?: MachineSelector // Kubernetes clusters, which the subjects use with kubectl
   accounts?: string[]
-  actions: Action[]
   valid_from?: string
   valid_until?: string
   enabled: boolean
@@ -312,14 +308,6 @@ export function enc(s: string): string {
 }
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string
-
-// actionText names an action the access rules allow, in words.
-export function actionText(t: Translate, a: string): string {
-  return ({
-    shell: t('Shell'), exec: t('Run commands'), upload: t('Upload'), download: t('Download'), forward: t('Port forwarding'),
-    copy: t('Copy'), paste: t('Paste'), kube: t('Use Kubernetes clusters'),
-  } as Record<string, string>)[a] ?? a
-}
 
 // isTelnet reports whether a machine is a Telnet device.
 export const isTelnet = (m?: { protocol?: string }) => m?.protocol === 'telnet'

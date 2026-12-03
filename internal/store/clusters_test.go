@@ -29,9 +29,8 @@ func TestClusterRules(t *testing.T) {
 		}
 	}
 	bad := []AccessRule{
-		{Name: "kube without clusters", Subjects: []Subject{{Kind: SubjectPerson, Name: "carol"}}, Machines: MachineSelector{All: true}, Actions: []string{ActionKube}},
-		{Name: "clusters without kube", Subjects: []Subject{{Kind: SubjectPerson, Name: "carol"}}, Clusters: MachineSelector{All: true}, Actions: []string{ActionShell}},
-		{Name: "no group", Subjects: []Subject{{Kind: SubjectPerson, Name: "carol"}}, Clusters: MachineSelector{Groups: []string{"nope"}}, Actions: []string{ActionKube}},
+		{Name: "neither machines nor clusters", Subjects: []Subject{{Kind: SubjectPerson, Name: "carol"}}},
+		{Name: "no group", Subjects: []Subject{{Kind: SubjectPerson, Name: "carol"}}, Clusters: MachineSelector{Groups: []string{"nope"}}},
 	}
 	for _, r := range bad {
 		if _, _, err := s.SaveAccessRule(r, 0, "alice", "api", nil); !errors.Is(err, ErrBadRule) {
@@ -40,7 +39,7 @@ func TestClusterRules(t *testing.T) {
 	}
 	rule := func(name string, sub Subject, sel MachineSelector) {
 		t.Helper()
-		if _, _, err := s.SaveAccessRule(AccessRule{Name: name, Subjects: []Subject{sub}, Clusters: sel, Actions: []string{ActionKube}}, 0, "alice", "api", nil); err != nil {
+		if _, _, err := s.SaveAccessRule(AccessRule{Name: name, Subjects: []Subject{sub}, Clusters: sel}, 0, "alice", "api", nil); err != nil {
 			t.Fatal(err)
 		}
 	}

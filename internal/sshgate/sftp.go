@@ -117,9 +117,9 @@ func sftpUint32(b []byte) (uint32, []byte, bool) {
 	return binary.BigEndian.Uint32(b), b[4:], true
 }
 
-// allowed reports whether the access rules allow action now.
-func (f *sftpFilter) allowed(action string) error {
-	return f.g.stillCheck(f.who, f.m, action)
+// allowed reports whether who may still use the machine now.
+func (f *sftpFilter) allowed() error {
+	return f.g.stillCheck(f.who, f.m)
 }
 
 // fromClient passes the client's requests to the server, refusing those the rules do not allow.
@@ -151,7 +151,7 @@ func (f *sftpFilter) request(p []byte) bool {
 	id := binary.BigEndian.Uint32(p[5:9])
 	body := p[9:]
 	op := sftpOp{kind: typ}
-	var need string
+	var need string // what the operation does, for its record should access have ended: upload or download
 	switch typ {
 	case fxpOpen:
 		path, rest, ok := sftpString(body)
@@ -160,29 +160,27 @@ func (f *sftpFilter) request(p []byte) bool {
 			return true
 		}
 		op.path, op.flags = path, flags
-		if flags&(fxfWrite|fxfAppend|fxfCreat|fxfTrunc) != 0 {
-			need = store.ActionUpload
-		}
-		if flags&fxfRead != 0 {
-			if err := f.allowed(store.ActionDownload); err != nil {
-				return f.deny(id, op, store.ActionDownload, err)
-			}
+		switch {
+		case flags&(fxfWrite|fxfAppend|fxfCreat|fxfTrunc) != 0:
+			need = store.TransferUpload
+		case flags&fxfRead != 0:
+			need = store.TransferDownload
 		}
 	case fxpRemove, fxpMkdir, fxpRmdir:
 		path, _, ok := sftpString(body)
 		if !ok {
 			return true
 		}
-		op.path, need = path, store.ActionUpload
+		op.path, need = path, store.TransferUpload
 	case fxpRename:
 		from, rest, ok := sftpString(body)
 		to, _, ok2 := sftpString(rest)
 		if !ok || !ok2 {
 			return true
 		}
-		op.path, op.to, need = from, to, store.ActionUpload
+		op.path, op.to, need = from, to, store.TransferUpload
 	case fxpSetstat, fxpFsetstat, fxpSymlink:
-		need = store.ActionUpload
+		need = store.TransferUpload
 	case fxpExtended:
 		name, rest, ok := sftpString(body)
 		if !ok {
@@ -195,10 +193,10 @@ func (f *sftpFilter) request(p []byte) bool {
 			if ok && ok2 {
 				op.kind, op.path, op.to = fxpRename, from, to
 			}
-			need = store.ActionUpload
+			need = store.TransferUpload
 		case "hardlink@openssh.com", "copy-data", "lsetstat@openssh.com", "fsetstat@openssh.com", "home-directory":
 			if name != "home-directory" {
-				need = store.ActionUpload
+				need = store.TransferUpload
 			}
 		}
 	case fxpWrite:
@@ -231,7 +229,7 @@ func (f *sftpFilter) request(p []byte) bool {
 		return true
 	}
 	if need != "" {
-		if err := f.allowed(need); err != nil {
+		if err := f.allowed(); err != nil {
 			return f.deny(id, op, need, err)
 		}
 	}
@@ -345,9 +343,9 @@ func (f *sftpFilter) answer(p []byte) {
 		rec := f.s.record()
 		switch op.kind {
 		case fxpOpen: // an open that failed
-			action := store.ActionDownload
+			action := store.TransferDownload
 			if op.flags&(fxfWrite|fxfAppend|fxfCreat|fxfTrunc) != 0 {
-				action = store.ActionUpload
+				action = store.TransferUpload
 			}
 			if failed != nil {
 				f.g.writeTransfer(rec, store.TransferRecord{Operation: action, Path: op.path, Protocol: "sftp"}, failed)
@@ -367,9 +365,9 @@ func (f *sftpFilter) answer(p []byte) {
 // transfer is the record of a file opened and moved.
 func (h *sftpFile) transfer() store.TransferRecord {
 	if h.write && (h.up > 0 || !h.read) {
-		return store.TransferRecord{Operation: store.ActionUpload, Path: h.path, Size: h.up, Protocol: "sftp"}
+		return store.TransferRecord{Operation: store.TransferUpload, Path: h.path, Size: h.up, Protocol: "sftp"}
 	}
-	return store.TransferRecord{Operation: store.ActionDownload, Path: h.path, Size: h.down, Protocol: "sftp"}
+	return store.TransferRecord{Operation: store.TransferDownload, Path: h.path, Size: h.down, Protocol: "sftp"}
 }
 
 // finish records the files still open when the session ended, as far as they went.
