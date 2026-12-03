@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -82,18 +83,24 @@ func (b *Bridge) ResetTwoFactor(ctx context.Context, who Actor, username string)
 	}
 	b.d.Store.DeleteAccountSessions(username, "")
 	b.echo(ctx, b.t("%s reset the two-factor sign-in of %s via %s", who.Name, username, b.viaName(who.Via)))
+	b.notify(ctx, username, mail.Notice{Kind: mail.NoticeTwoFactorOff, By: b.displayName(who)})
 	return nil
 }
 
 // PasskeyChanged tells the alert chat that a person added or removed one of their passkeys or security
 // keys (the API changes and audits them): a key may sign them in, so the team hears of it as of an SSH
-// key.
+// key. The person's confirmed address is told too.
 func (b *Bridge) PasskeyChanged(ctx context.Context, who Actor, name string, added bool) {
+	kind := mail.NoticeKeyRemoved
 	if added {
+		kind = mail.NoticeKeyAdded
 		b.echo(ctx, b.t("%s added the passkey or security key %s via %s", who.Name, name, b.viaName(who.Via)))
-		return
+	} else {
+		b.echo(ctx, b.t("%s removed the passkey or security key %s via %s", who.Name, name, b.viaName(who.Via)))
 	}
-	b.echo(ctx, b.t("%s removed the passkey or security key %s via %s", who.Name, name, b.viaName(who.Via)))
+	if p, ok := b.caller(who); ok && p.Person() {
+		b.notify(ctx, p.User, mail.Notice{Kind: kind, Name: name})
+	}
 }
 
 // UserSessions lists a person's console sessions, for an administrator.

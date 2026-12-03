@@ -11,7 +11,8 @@ Settings are edited live in the console's **Settings** page (`/workspace/setting
 | `ssh` | **Settings › SSH channel** | `ssh` | `s3_access_key_id`, `s3_secret_access_key` |
 | `storage` | **Settings › Storage** | `storage`, `victoriametrics`, `gateway` | `victoriametrics_password` |
 | `alerting` | **Settings › Alerting** | `routing`, `escalation`, `ack_ttl`, `feishu`, `pushover`, `bark`, `healthchecks`, `agents`, `changes`, `notification_webhook`, `slack` | The Feishu, Pushover, Bark, healthchecks.io, notification webhook and Slack secrets, and the hooks' `agent_secrets` |
-| `vault` | **Vault › Tools**, under **Vault settings** (owners) | `credentials` | — |
+| `vault` | **Vault › Tools**, under **Vault settings** (owners) | `credentials` | `hibp_api_key` |
+| `email` | **Settings › Email** | `email` | `email_password` |
 
 A section's form in the console shows the keys most deployments change; the sections below say which. Any other key of the section is set with its `PATCH`, a [JSON merge patch](https://www.rfc-editor.org/rfc/rfc7386) of the section's keys:
 
@@ -124,6 +125,21 @@ How people sign in to the console ([Two-factor sign-in](../guide/people.md#two-f
 | `security.require_two_factor` | bool | `false` | Every person signs in with a code from an authenticator app too. Someone without one sets it up at their next sign-in, before the console opens; nobody can turn theirs off while this holds. Sessions already open run to their end |
 | `security.session_lifetime` | duration | `12h` | How long a sign-in to the console lasts. Between `1h` and 30 days (`720h`) |
 | `security.recent_sign_in` | duration | `10m` | How long a sign-in, or entering the password again, counts as recent for sensitive actions such as revealing a secret or exporting. Between `1m` and `12h` |
+
+## Email {#email}
+
+Beacon's own email ([Email](../guide/people.md#email)): the invitations and password reset links an owner chooses to send, the links that confirm people's addresses, and security notices. **Settings › Email** (section `email`) shows every key below, and **Send a test email** sends one at once to your own address. Without `email.host` Beacon sends no email, and everything else works as before.
+
+| Key | Type | Default | What it is |
+| --- | --- | --- | --- |
+| `email.host` | host name or address | — | The mail server, such as `smtp.example.com`, without a port. Needs `email.from`, and `public_url`, where the links Beacon sends point |
+| `email.port` | integer | `587` | Its port: 587 for STARTTLS, 465 for TLS |
+| `email.security` | `starttls`, `tls` or `none` | `starttls` | How the connection is protected: STARTTLS, refused when the server does not offer it; TLS from the first byte; or none, for a relay on the same host or network |
+| `email.username`, `secrets.email_password` | string, secret | — | The sign-in to the mail server (SMTP `AUTH PLAIN`), which is sent only over TLS or to the local host |
+| `email.from` | address | — | The address the email comes from, such as `beacon@example.com`, without a name |
+| `email.from_name` | string | `branding.title` | The name it comes from |
+
+Messages wait in a small queue in the database, at most 500, sealed with the master key, because the links in them are one-time codes. One the server does not take is tried again after a minute, then after growing pauses up to an hour, and given up after a day (audited as `mail_give_up`). **Settings › Email** shows how many wait and the last failure, which names the step that failed (connecting, STARTTLS, signing in, the sender, a recipient, the message) and never what the server answered. The log says the same, without addresses.
 
 ## Vault {#vault}
 

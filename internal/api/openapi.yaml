@@ -102,7 +102,8 @@ components:
             access.denied, command.blocked, rule.not_found, rule.changed, rule.direct, group.not_found, subject.not_found, import.bad_file, schedule.not_found,
             session.not_live, session.terminate_forbidden, session.terminated, session.lock_forbidden, session.not_lockable,
             session.share_forbidden, session.not_shareable, session.share_not_found, session.join_forbidden, session.participant_not_found,
-            job.not_found, records.unavailable]
+            job.not_found, records.unavailable,
+            mail.off, mail.no_address, mail.queue_full, mail.too_soon, mail.failed, email.nothing_to_confirm]
         docs:
           type: string
           format: uri
@@ -2178,6 +2179,8 @@ components:
         last_sign_in: {type: string, format: date-time}
         disabled: {type: boolean}
         two_factor: {type: boolean, description: Signs in with a code from an authenticator app too}
+        email: {type: string, format: email, description: "The person's address for Beacon's own email, if they gave one"}
+        email_verified: {type: boolean, description: "They confirmed it with the link sent there: security notices go only to a confirmed address"}
         agents: {type: array, items: {type: string}, description: The agents the person owns}
         machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine that is not critical, including machines added later, and the critical machines in machines; named: only the machines in machines; none: no machine; every: every machine, critical ones included (an owner's own)"}
         machines: {type: array, items: {type: string}, description: "The machines named: with all, the critical machines it also reaches"}
@@ -2252,7 +2255,9 @@ components:
               text: {type: string}
     Link:
       type: object
-      description: A one-time link (an invitation, a password reset); url, with the code, only when it is made
+      description: >-
+        A one-time link (an invitation, a password reset); url, with the code, only when it is made, and not
+        even then when it was sent by email (email)
       properties:
         id: {type: string}
         kind: {type: string, enum: [setup, invite, reset]}
@@ -2263,6 +2268,7 @@ components:
         created: {type: string, format: date-time}
         created_by: {type: string}
         expires: {type: string, format: date-time}
+        email: {type: string, format: email, description: "Where the link was sent by email; it is then shown to nobody else"}
     SSHKey:
       type: object
       properties:
@@ -2472,7 +2478,7 @@ components:
       type: object
       properties:
         version: {type: integer}
-        section: {type: string, enum: [general, security, ssh, storage, alerting, vault]}
+        section: {type: string, enum: [general, security, ssh, storage, alerting, vault, email]}
         settings: {type: object, additionalProperties: true}
         configured_secrets: {type: object, additionalProperties: {type: boolean}}
         configured_agent_secrets:
@@ -2483,6 +2489,15 @@ components:
             properties:
               has_secret: {type: boolean}
               header_names: {type: array, items: {type: string}}
+        mail:
+          type: object
+          description: "email: how the system mailer stands. The last failure names the step that failed, never what the server said"
+          properties:
+            configured: {type: boolean, description: A mail server and a sender are set}
+            queued: {type: integer, description: Messages waiting for the mail server}
+            last_sent: {type: string, format: date-time}
+            last_error: {type: string, examples: ["the mail server refused the sign-in"]}
+            last_error_at: {type: string, format: date-time}
     AgentHookTest:
       type: object
       properties:
@@ -2550,6 +2565,15 @@ components:
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
+    VerificationSent:
+      description: The link that confirms the address is queued for it
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              email: {type: string, format: email}
+              expires: {type: string, format: date-time}
     Config:
       description: The configuration, or one kind of it
       content:
@@ -3598,6 +3622,27 @@ paths:
             application/json:
               schema: {type: object}
         default: {$ref: "#/components/responses/Error"}
+  /settings/email/test:
+    post:
+      tags: [Governance]
+      summary: Send a test email to yourself
+      description: >-
+        An owner in the console (config:write; a person, not a token or an agent): sends a test message at
+        once, not through the queue, to the caller's own address, with the saved Settings › Email. mail.off
+        (409) without a mail server; mail.no_address (409) when the caller has no address; mail.failed (502)
+        names the step that failed (connecting, STARTTLS, signing in, the sender, a recipient, the message),
+        never what the server said. Audited (mail_test).
+      responses:
+        "200":
+          description: Sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  to: {type: string, format: email}
+        default: {$ref: "#/components/responses/Error"}
   /settings/rules-token:
     post:
       tags: [Governance]
@@ -3623,10 +3668,12 @@ paths:
         language, time zone, branding, links, share-link lifetime, OAuth), security (two-factor sign-in required
         of everyone, session lifetime, recent sign-in window), ssh, storage and alerting (grouping, escalation, the
         Feishu app and group bot, Pushover, Bark, the healthchecks.io ping, agent hooks, change events and the older
-        webhook and Slack settings), and vault (the hosts API credentials may be sent to, the exposed-password check). Notification channels live with
+        webhook and Slack settings), vault (the hosts API credentials may be sent to, the exposed-password check),
+        and email (the system mailer: host, port, security, username, from and from_name, with the secret
+        email_password; mail says how it stands). Notification channels live with
         monitoring. Secrets are shown only as configured or not.
       parameters:
-        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, alerting, vault]}}
+        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, alerting, vault, email]}}
       responses:
         "200":
           description: The section
@@ -3646,7 +3693,7 @@ paths:
         patch sends all of it. With if_version, a change made meanwhile is settings.conflict (409). Validated
         (settings.invalid, 422), audited, applied at once and echoed to the alert chat.
       parameters:
-        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, alerting, vault]}}
+        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, alerting, vault, email]}}
       requestBody:
         required: true
         content:
@@ -5822,6 +5869,7 @@ paths:
                       probe_now: {type: boolean}
                       team_credentials: {type: boolean}
                       share_links: {type: boolean}
+                      mail: {type: boolean, description: "A mail server is set in Settings › Email"}
                   version: {type: string}
                   links:
                     type: object
@@ -5836,11 +5884,17 @@ paths:
                   csrf: {type: string, description: "The console session's CSRF secret; only with the console's session"}
                   groups: {type: array, items: {type: string}, description: "The person's user groups; for an agent, its owner's"}
                   terminal: {$ref: "#/components/schemas/TerminalPrefs"}
+                  email: {type: string, format: email, description: "A person's address for Beacon's own email"}
+                  email_verified: {type: boolean, description: "The person confirmed it: security notices go there"}
         default: {$ref: "#/components/responses/Error"}
     patch:
       tags: [Identity & Agents]
-      summary: Change your display name
-      description: "The console session, with X-CSRF-Token. Audited (user_profile)."
+      summary: Change your display name or email address
+      description: >-
+        The console session, with X-CSRF-Token. Audited (user_profile, user_email). A new email address ("" removes
+        it) takes a recent sign-in (auth.recent_sign_in, 403); it is unconfirmed until you open the link Beacon
+        sends there when a mail server is set (POST /me/email/verify sends it again), and the confirmed address
+        it replaces is told. bad_input for anything but one plain address.
       security: [{console: []}]
       requestBody:
         required: true
@@ -5850,6 +5904,7 @@ paths:
               type: object
               properties:
                 display_name: {type: string, maxLength: 64}
+                email: {type: string, format: email, maxLength: 254, examples: [alice@example.com]}
       responses:
         "200":
           description: Your account
@@ -6226,9 +6281,10 @@ paths:
       parameters:
         - {name: code, in: path, required: true, schema: {type: string}, description: "The code from the link's address (?code=)"}
       description: >-
-        No credential. A setup link (beacon setup), an invitation or a password reset link, without its code:
-        its kind, an invitation's role, note and who made it, the account a reset is for and the tokens of
-        that person's agents a new password leaves working. A link that does not work is link.not_found
+        No credential. A setup link (beacon setup), an invitation, a password reset link or the link that
+        confirms an email address (verify), without its code: its kind, an invitation's role, note, who made
+        it and the address it was sent to, the account a reset or a confirmation is for, the address a verify
+        link confirms, and the tokens of the person's agents a new password leaves working. A link that does not work is link.not_found
         (404: used already, or wrong; counts as a failed attempt from the address), link.expired or
         link.withdrawn (410: whoever made it may no longer make such a link); a setup link once Beacon has
         an account is setup.done (409). Too many failures from the address: auth.too_many_failures (429).
@@ -6242,11 +6298,12 @@ paths:
                 type: object
                 required: [kind, expires]
                 properties:
-                  kind: {type: string, enum: [setup, invite, reset]}
+                  kind: {type: string, enum: [setup, invite, reset, verify]}
                   role: {type: string, enum: [viewer, oncall, operator, owner]}
                   note: {type: string}
                   invited_by: {type: string}
                   user: {type: string}
+                  email: {type: string, format: email, description: "Where an invitation was sent; the address a verify link confirms"}
                   expires: {type: string, format: date-time}
                   tokens: {type: array, items: {type: string}}
         default: {$ref: "#/components/responses/Error"}
@@ -6262,7 +6319,10 @@ paths:
         agents' tokens. Either way the link is used up and the change is in the audit log. The person is
         then signed in, as POST /sign-in answers, unless the account has two-factor sign-in or the owner
         requires it: then the answer is status sign_in, and the person signs in with the new password and
-        the second step. Errors as for GET, and user.bad_username, user.reserved or bad_input (400), user.exists (409),
+        the second step. An invitation sent by email gives the new account the address it went to, confirmed.
+        A verify link takes an empty object, confirms the address it was sent to while the account still has
+        it, signs nobody in and answers {status: confirmed, username, email}; audited (user_email_confirm).
+        Errors as for GET, and user.bad_username, user.reserved or bad_input (400), user.exists (409),
         password.weak (400).
       security: []
       requestBody:
@@ -6271,7 +6331,6 @@ paths:
           application/json:
             schema:
               type: object
-              required: [password]
               properties:
                 username: {type: string, description: "Setup and invitations: 2 to 32 lower-case letters, digits, dots, dashes and underscores"}
                 display_name: {type: string, maxLength: 64}
@@ -6279,7 +6338,7 @@ paths:
                 revoke_tokens: {type: boolean, description: "Reset: also revoke the tokens of the person's agents"}
       responses:
         "200":
-          description: Signed in, or sign in next
+          description: Signed in, or sign in next; or, for a verify link, the address confirmed
           content:
             application/json:
               schema:
@@ -6288,8 +6347,9 @@ paths:
                   - type: object
                     required: [status, username]
                     properties:
-                      status: {type: string, enum: [sign_in]}
+                      status: {type: string, enum: [sign_in, confirmed]}
                       username: {type: string}
+                      email: {type: string, format: email, description: "confirmed: the address"}
         default: {$ref: "#/components/responses/Error"}
   /sign-in/confirm:
     post:
@@ -6318,6 +6378,18 @@ paths:
                 properties:
                   confirmed: {type: string, format: date-time}
                   until: {type: string, format: date-time}
+        default: {$ref: "#/components/responses/Error"}
+  /me/email/verify:
+    post:
+      tags: [Identity & Agents]
+      summary: Send the link that confirms your address again
+      description: >-
+        A person's own credential, or the console's session. A new link, valid for 24 hours, to your
+        unconfirmed address; the one before stops working. mail.off (409) without a mail server,
+        email.nothing_to_confirm (409) when your address is confirmed or you have none, mail.too_soon (429)
+        within a minute of the last; an agent or a token has no address (auth.scope, 403).
+      responses:
+        "200": {$ref: "#/components/responses/VerificationSent"}
         default: {$ref: "#/components/responses/Error"}
   /me/password:
     put:
@@ -7130,8 +7202,10 @@ paths:
         disabled account limits the person's sessions and agents
         at once (their SSH sessions that may no longer reach a machine are closed) and withdraws the links they made; Beacon always keeps an
         enabled owner (user.last_owner, 409). A raised role or an enabled account is written only with its audit entry
-        (audit.not_recorded, 503, otherwise). Audited (user_role, user_disable, user_enable, user_update) and
-        echoed to the alert chat.
+        (audit.not_recorded, 503, otherwise). Audited (user_role, user_disable, user_enable, user_update,
+        user_email) and echoed to the alert chat. email gives the person an address ("" removes it):
+        unconfirmed until they open the link Beacon sends there when a mail server is set; the confirmed
+        address it replaces is told.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -7145,6 +7219,7 @@ paths:
                 disabled: {type: boolean}
                 display_name: {type: string}
                 feishu_open_id: {type: string}
+                email: {type: string, format: email, maxLength: 254}
       responses:
         "200":
           description: The account
@@ -7186,9 +7261,19 @@ paths:
         are removed; their agents' tokens keep working unless they revoke them on the reset page. A person with
         an authenticator app still signs in with its code afterwards. The link works only while whoever made it
         could still make it. Made only with its audit entry (audit.not_recorded, 503, otherwise); audited
-        (user_reset_link) and echoed to the alert chat, without the link.
+        (user_reset_link) and echoed to the alert chat, without the link. With send, the link goes by email to
+        the person's confirmed address and is not in the answer: mail.off (409) without a mail server,
+        mail.no_address (409) without a confirmed address.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                send: {type: boolean, description: "Send the link to the person's confirmed address"}
       responses:
         "201":
           description: The reset link
@@ -7211,6 +7296,20 @@ paths:
                 type: object
                 properties:
                   withdrawn: {type: integer}
+        default: {$ref: "#/components/responses/Error"}
+  /users/{name}/email/verify:
+    post:
+      tags: [Identity & Agents]
+      summary: Send the link that confirms a person's address again
+      description: >-
+        Scope: accounts:write, within the person's role as for a change. A new link, valid for 24 hours, to the
+        person's unconfirmed address; the one before stops working. mail.off (409) without a mail server,
+        email.nothing_to_confirm (409) when the address is confirmed or there is none, mail.too_soon (429)
+        within a minute of the last.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {$ref: "#/components/responses/VerificationSent"}
         default: {$ref: "#/components/responses/Error"}
   /users/{name}/two-factor:
     delete:
@@ -7284,7 +7383,9 @@ paths:
         an owner or on the host, never by a token. A one-time link, valid for 24 hours, with which the person joins with the role,
         choosing their username and password. The link is in the answer only; Beacon keeps a hash of its code.
         It works only while whoever made it could still make it. Made only with its audit entry (audit.not_recorded, 503, otherwise);
-        audited (user_invite) and echoed to the alert chat, without the link.
+        audited (user_invite) and echoed to the alert chat, without the link. With email, the link goes to
+        that address instead of the answer, saying who invited them, to which Beacon and until when; the
+        person who joins with it has that address, confirmed. mail.off (409) without a mail server.
       requestBody:
         required: true
         content:
@@ -7295,6 +7396,7 @@ paths:
               properties:
                 role: {type: string, enum: [viewer, oncall, operator, owner]}
                 note: {type: string, maxLength: 200, description: Who it is for}
+                email: {type: string, format: email, maxLength: 254, description: "Send the link here, and show it to nobody else"}
       responses:
         "201":
           description: The invitation, with its link

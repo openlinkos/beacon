@@ -45,6 +45,9 @@ func (s *Server) registerPeople(mux *http.ServeMux) {
 // peopleError maps the operations' errors on people and keys to HTTP answers; notFound is the code for
 // a person or a key that does not exist.
 func (s *Server) peopleError(w http.ResponseWriter, err error, notFound string) {
+	if mailError(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, bridge.ErrForbidden):
 		writeError(w, http.StatusForbidden, "auth.scope", err.Error())
@@ -119,8 +122,16 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request, who bridge.A
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "username": name, "agents": agents})
 }
 
+// resetUser makes a password reset link; with {send: true} it goes to the person's confirmed address
+// instead of the answer.
 func (s *Server) resetUser(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	l, err := s.Bridge.ResetLink(r.Context(), who, r.PathValue("name"))
+	var in struct {
+		Send bool `json:"send"`
+	}
+	if r.ContentLength != 0 && !readJSON(w, r, &in) {
+		return
+	}
+	l, err := s.Bridge.ResetLinkWith(r.Context(), who, r.PathValue("name"), in.Send)
 	if err != nil {
 		s.peopleError(w, err, "user.not_found")
 		return
@@ -172,16 +183,14 @@ func (s *Server) listInvitations(w http.ResponseWriter, _ *http.Request, who bri
 	writeJSON(w, http.StatusOK, map[string]any{"invitations": invs})
 }
 
-// inviteUser makes an invitation: {role, note}. The answer's url carries the code, shown this once.
+// inviteUser makes an invitation: {role, note, email}. The answer's url carries the code, shown this
+// once; with email the link is sent to that address instead, and shown to nobody else.
 func (s *Server) inviteUser(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	var in struct {
-		Role string `json:"role"`
-		Note string `json:"note"`
-	}
+	var in bridge.InviteInput
 	if !readJSON(w, r, &in) {
 		return
 	}
-	l, err := s.Bridge.Invite(r.Context(), who, in.Role, in.Note)
+	l, err := s.Bridge.InviteWith(r.Context(), who, in)
 	if err != nil {
 		s.peopleError(w, err, "user.not_found")
 		return

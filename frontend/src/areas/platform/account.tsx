@@ -1,8 +1,8 @@
-// My account: the profile, the password, two-factor sign-in, passkeys and security keys, remembered
-// devices, one's own SSH keys, the console sessions, the vault's lock and the browser extensions, as
-// sections of one page (settings skeleton without the section list: it is one person's). All on REST:
-// PATCH /me, PUT /me/password, /me/two-factor, /me/passkeys, /me/remembered-devices, /me/sessions,
-// /ssh-keys, /vault/preferences.
+// My account: the profile, the email address, the password, two-factor sign-in, passkeys and security
+// keys, remembered devices, one's own SSH keys, the console sessions, the vault's lock and the browser
+// extensions, as sections of one page (settings skeleton without the section list: it is one person's).
+// All on REST: PATCH /me, /me/email/verify, PUT /me/password, /me/two-factor, /me/passkeys,
+// /me/remembered-devices, /me/sessions, /ssh-keys, /vault/preferences.
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
@@ -12,6 +12,7 @@ import { useCan, useMe } from '../../lib/session'
 import { DataTable, Field, Modal, Mono, PageHeader, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { VaultLockSection } from '../vault/lock'
+import { EmailSection } from './email'
 import { BrowserExtensionsSection } from './extension'
 import { PasskeysSection, RememberedDevicesSection } from './passkeys'
 import { TwoFactorSection } from './twofactor'
@@ -202,6 +203,8 @@ export function AccountPage() {
           </div>
         </form>
       </section>
+
+      <EmailSection />
 
       <section className="page-section" id="password">
         <div className="section-heading"><h2>{t('Password')}</h2></div>
