@@ -701,7 +701,9 @@ func TestExecRecorded(t *testing.T) {
 	}
 	// the command record and the request's audit entry are written as the session finishes, after it ends
 	waitFor(t, func() bool { c, _, _ := e.st.CommandRecords(store.RecordFilter{Limit: 10}); return len(c) == 1 })
-	waitFor(t, func() bool { return len(e.kubeEntries(t, store.KubeRequestAction)) == 1 && len(e.kubeEntries(t, sshgate.KindKubeExec)) == 1 })
+	waitFor(t, func() bool {
+		return len(e.kubeEntries(t, store.KubeRequestAction)) == 1 && len(e.kubeEntries(t, sshgate.KindKubeExec)) == 1
+	})
 	cmds, _, err := e.st.CommandRecords(store.RecordFilter{Limit: 10})
 	if err != nil || len(cmds) != 1 || cmds[0].Kind != sshgate.KindKubeExec || cmds[0].Machine != "cluster:prod" || cmds[0].Command != "sh -c 'cat -'" {
 		t.Fatalf("command records: %+v %v", cmds, err)
