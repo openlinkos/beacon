@@ -116,14 +116,14 @@ func TestMachineAccessIsShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	none := limited(t, e.Store, "none", store.NamedAccess(), "status:read", "machines:ssh")
-	all := limited(t, e.Store, "all", store.AllAccess("ca"), "status:read", "machines:ssh")
+	all := limited(t, e.Store, "all", store.AllAccess(), "status:read", "machines:ssh")
 	code, out := c.do("GET", "/api/v1/token", none, "")
 	if code != 200 || out["machine_scope"] != "none" || out["machine_access"] != "none" || out["machine_summary"] != "no machines" {
 		t.Errorf("whoami for no machines: %d %v", code, out)
 	}
 	code, out = c.do("GET", "/api/v1/token", all, "")
 	if code != 200 || out["machine_scope"] != "all" || out["machine_access"] != "all" ||
-		!strings.Contains(out["machine_summary"].(string), "including machines added later") || !strings.Contains(out["machine_summary"].(string), "ca") {
+		!strings.Contains(out["machine_summary"].(string), "including machines added later") {
 		t.Errorf("whoami for all: %d %v", code, out)
 	}
 	admin := e.Token(t, "admin", "status:read", "accounts:write")

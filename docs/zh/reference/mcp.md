@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d6f6cfba
+sourceHash: sha256-036bc0fa
 ---
 
 # MCP 工具
@@ -108,11 +108,11 @@ Beacon 检测的内容（[检测一个服务](../guide/monitoring.md)），以�
 
 ## 机器 {#machines}
 
-你在一台机器上能做什么，取决于访问规则给你的权限：它的账号，以及以每个账号能做的动作 `shell`、`exec`、`upload`、`download` 和 `forward`（[访问规则](permissions.md#access-rules)）。`list_machines` 对每台机器写明这些（`access`）。命令规则可能拒绝一条命令（`command.blocked`）或把它标记为高危。机器拒绝 Beacon 为该账号签发的证书时（机器上没有这个账号，或它的 sshd 不信任 Beacon 的证书颁发机构），调用以 `machine.auth_refused` 失败。在 Telnet 设备（`list_machines` 里是 `protocol: telnet`）上，`run_command` 在它的提示符处逐行输入命令，返回打印的内容，没有退出码（由 `note` 说明），经通道的 `ssh` 打开它的 shell；两者都由 Beacon 用它保存的登录信息登录（`accounts[].login_set`），你从不持有这些登录信息；Beacon 无法登录时，`machine.telnet_sign_in` 会说明原因。它没有文件：文件工具会以 `machine.telnet` 失败。管理（机器分组、访问规则和命令规则、历史、连接器密钥、SSH 密钥、暂停开关）在控制台、[REST API](api.md#machines-and-sessions) 和命令行里做。
+你在一台机器上能做什么，取决于访问规则给你的权限：你能以它的哪些账号使用它；以其中每个账号，Beacon 提供的各种用法都可以用：shell、命令、文件、端口转发和工具（[访问规则](permissions.md#access-rules)）。`list_machines` 对每台机器列出这些账号（`access`，`[{"account": "deploy"}]`）；哪个账号都不能用的机器，调用以 `access.denied` 失败。每条命令都连同它的会话记录下来。机器拒绝 Beacon 为该账号签发的证书时（机器上没有这个账号，或它的 sshd 不信任 Beacon 的证书颁发机构），调用以 `machine.auth_refused` 失败。在 Telnet 设备（`list_machines` 里是 `protocol: telnet`）上，`run_command` 在它的提示符处逐行输入命令，返回打印的内容，没有退出码（由 `note` 说明），经通道的 `ssh` 打开它的 shell；两者都由 Beacon 用它保存的登录信息登录（`accounts[].login_set`），你从不持有这些登录信息；Beacon 无法登录时，`machine.telnet_sign_in` 会说明原因。它没有文件：文件工具会以 `machine.telnet` 失败。管理（机器分组、访问规则、历史、连接器密钥、SSH 密钥、暂停开关）在控制台、[REST API](api.md#machines-and-sessions) 和命令行里做。
 
 | 工具 | 作用域 | 做什么 |
 | --- | --- | --- |
-| `list_machines` | `status:read` 或 `machines:ssh` | 机器列表，带账号、分组和标签、你在每台机器上能做什么（`access`），以及给 Agent 自己的 ssh、scp 和 rsync 用的一段 `ssh_config` 和一行 `known_hosts`。可按 `group`、`label`（`KEY` 或 `KEY=VALUE`）和 `query` 筛选 |
+| `list_machines` | `status:read` 或 `machines:ssh` | 机器列表，带账号、分组和标签、你能以哪些账号使用每台机器（`access`），以及给 Agent 自己的 ssh、scp 和 rsync 用的一段 `ssh_config` 和一行 `known_hosts`。可按 `group`、`label`（`KEY` 或 `KEY=VALUE`）和 `query` 筛选 |
 | `run_command` | `machines:ssh` | 在机器上执行一条 shell 命令（`machine`、`command`、`account`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600），不分配终端：退出码、stdout 和 stderr 都是纯文本。某一路输出超过 30,000 字符时，保留开头和结尾，中间用一行说明截掉了多少；`get_session` 能取到保留的全部。给出 `machines` 或 `groups` 时在每台机器上执行，每次 10 台，返回一个作业（`job`、`state`、`results`）；给出 `background` 时立即返回作业，由 `get_job` 跟进。在 Telnet 设备上逐行在提示符处输入；没有退出码（见 `note`；作业中的结果是 `done`），也不接受 `cwd` 和 `stdin` |
 | `get_job` | `sessions:read` 或 `machines:ssh` | 一个作业（`id`）：它的状态，以及每台机器的状态、退出码和目前为止的输出（最近 64 KiB）。`wait` 最多等 60 秒让它结束；`stop` 停止它 |
 | `search_files` | `machines:ssh` | 在一台已登记的 `machine` 上，从明确指定的绝对路径 `directory` 搜索字面文本 `query`，区分大小写，`limit` 可选。返回路径、行号、摘录和会话 ID |

@@ -27,11 +27,11 @@ An agent never does more than its owner's role allows. It may use a scope when i
 
 Owner accounts, standalone administration tokens and the local command line administer accounts. An Agent identity cannot use `accounts:write` for account or Agent administration, including when an older custom scope contains it.
 
-A standalone token is held to the roles its own scopes cover. It invites someone, makes a person's password reset link or changes a person (role, disabling, display name, contact) only when it holds every scope of that person's role, and gives a role only when it holds every scope of the role. It must also reach what the role reaches. The on-call and operator roles reach every machine that is not critical, so a token gives them, or acts on someone who has them, only with access to all machines (`all`). The owner role reaches every machine, critical ones included, and a person with critical machines named reaches those: only an owner or the command line gives the owner role, or acts on an owner or on such a person; no token does. A token with `accounts:write` alone invites, resets and changes nobody; one with an on-call person's scopes, `accounts:write` and access to all machines reaches viewers and on-call people. The local command line is not limited, and an owner account holds every scope and reaches every machine already. Withdrawing a pending link only takes access away, so any credential that administers accounts may.
+A standalone token is held to the roles its own scopes cover. It invites someone, makes a person's password reset link or changes a person (role, disabling, display name, contact) only when it holds every scope of that person's role, and gives a role only when it holds every scope of the role. It must also reach what the role reaches. The on-call and operator roles reach machines, so a token gives them, or acts on someone who has them, only with access to all machines (`all`). The owner role reaches every machine and changes critical ones: only an owner or the command line gives the owner role, or acts on an owner; no token does. A token with `accounts:write` alone invites, resets and changes nobody; one with an on-call person's scopes, `accounts:write` and access to all machines reaches viewers and on-call people. The local command line is not limited, and an owner account holds every scope and reaches every machine already. Withdrawing a pending link only takes access away, so any credential that administers accounts may.
 
 An invitation or a reset link is checked again when it is opened and when it is used: it works only while whoever made it could still make it under these rules.
 
-A new token for an agent, or an SSH key added to it, comes from the agent itself (its own keys), its owner, an owner, the command line, or a standalone token that holds every scope the agent's preset asks for and whose machine access covers the agent's, the critical machines it names included. A credential never carries more than whoever made it holds.
+A new token for an agent, or an SSH key added to it, comes from the agent itself (its own keys), its owner, an owner, the command line, or a standalone token that holds every scope the agent's preset asks for and whose machine access covers the agent's. A credential never carries more than whoever made it holds.
 
 | Preset | Scopes it asks for | Whose agents get it |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ People's and agents' scopes cover the REST API, MCP and the SSH channel. Machine
 | `sessions:read` | every role, every preset | Sessions' commands, transcripts and recordings, for the sessions the credential may see. `machines:ssh` shows the same, so `sessions:read` adds nothing to a credential that has `machines:ssh`. Both are held to the machines the credential reaches |
 | `alerts:write` | oncall and above | Acknowledging, silencing, notes, probing on demand |
 | `machines:ssh` | oncall and above | The SSH channel and its tools, on the machines the credential reaches |
-| `kubernetes:access` | oncall and above | Kubernetes clusters through Beacon's proxy, those its access rules give it (action `kube`), with a static token or a person's own credential for kubectl, never an OAuth sign-in; and the sessions and command records in their pods ([Kubernetes clusters](../guide/kubernetes.md)) |
+| `kubernetes:access` | oncall and above | Kubernetes clusters through Beacon's proxy, those its access rules give it, with a static token or a person's own credential for kubectl, never an OAuth sign-in; and the sessions and command records in their pods ([Kubernetes clusters](../guide/kubernetes.md)) |
 | `maintenance:write` | operator and above | Planning and ending maintenance windows |
 | `incidents:write` | operator and above | Reserved for incidents written by hand; no route takes it yet |
 | `machines:write` | operator and above | Adding, changing and removing machines and connector keys, with access to all machines; deleting tokens within the caller's own access; pausing agents' access |
@@ -79,50 +79,46 @@ A token of its own carries its scopes by name, fixed when it was made. An agent'
 
 ### Access rules {#access-rules}
 
-Who reaches which machine on the SSH channel, as which account, to do what, is said by **access rules**. A rule has:
+Who may use which machines on the SSH channel, as which accounts, and which Kubernetes clusters, is said by **access rules**. A rule has:
 
 - **subjects**: people (`person`), groups of people (`group`), every person (`everyone`), agents (`agent`) and tokens of their own (`token`);
-- **machines**: all of them (`all`: every machine that is not critical, machines added later included), machines by name, machine groups (a group and every group under it) and labels (`key=value`, or a key with any value);
-- **clusters**: Kubernetes clusters, selected as machines are (all that are not critical, by name, by machine group, by label), which the action `kube` lets the subjects use through Beacon's proxy ([Kubernetes clusters](../guide/kubernetes.md#access)); a rule selects machines, clusters or both;
+- **machines**: all of them (`all`, machines added later included), machines by name, machine groups (a group and every group under it) and labels (`key=value`, or a key with any value);
+- **clusters**: Kubernetes clusters, selected as machines are (all, by name, by machine group, by label), which the subjects use through Beacon's proxy ([Kubernetes clusters](../guide/kubernetes.md#access)); a rule selects machines, clusters or both;
 - **accounts**: the machines' accounts it allows, or every account;
-- **actions**: `shell` (an interactive shell: the console's terminal, `ssh` with a terminal, the menu), `exec` (a command: `ssh host command`, `run_command`, jobs), `upload` (SFTP and scp to the machine, `write_file`), `download` (SFTP and scp from it, `read_file`, `search_files`; `edit_file` takes both), `forward` (`ssh -L`), `copy` and `paste` (the clipboard in the console's terminal: selecting and copying its text, pasting into it; the console's terminal enforces them, and an SSH client of your own is not Beacon's to limit); and `kube`, using the clusters the rule selects, every request kubectl sends (what is allowed inside a cluster is its own RBAC's to say);
-- a validity (`valid_from`, `valid_until`) and a switch (`enabled`);
-- conditions, both optional: **source networks** (`sources`: CIDRs such as `192.0.2.0/24`, or single addresses) and **time windows** (`windows`: days of the week and hours, `09:00` to `18:00`, in `time_zone`, UTC when none; a window that ends before it starts runs past midnight).
+- a validity (`valid_from`, `valid_until`) and a switch (`enabled`).
 
-What a subject reaches is the union of the live rules it matches; each SFTP operation, command, shell, transfer and forwarded port is checked as it starts, and what is open is checked again whenever a rule, a machine or a credential changes. A machine marked **critical** (shown as *core* in the console) is selected only by name: `all`, groups and labels never select one. An **owner** reaches every machine as every account. An **agent** reaches only what its own rules and its owner's both allow, read afresh on every request; an OAuth sign-in no more than the machines its consent named. A person's rules (their own, their groups' and everyone's) do not apply to their agents, which need rules of their own.
+A rule lets its subjects **use** what it selects, in every way Beacon offers: a shell (the console's terminal, `ssh` with a terminal, the menu), commands (`ssh host command`, `run_command`, jobs), files (SFTP, scp, rsync, the file tools, the file manager, a file sent to many machines), forwarded ports (`ssh -L`, database forwards) and kubectl on its clusters, where what is allowed inside a cluster is its own RBAC's to say. It applies from any address at any time, within its validity. `actions`, as earlier scripts send it, is taken and ignored; a rule sent with a source network or a time window is refused (`bad_input`).
 
-A rule with conditions gives nothing outside them. The address is the SSH client's on the SSH channel, and the HTTP client's (through the trusted proxies) for the console's terminal, REST and MCP. A request whose address is not known, such as a scheduled job Beacon starts itself, gets nothing from a rule limited to networks. The conditions are checked when a person or an agent signs in to the SSH channel (a key whose rules give nothing from that address or at that time is refused, as an unknown key is), at each operation, and again on what is open every minute and after each change, so a session opened in a window closes within a minute of its end. An agent is bound by its owner's rules' conditions as well as its own. An owner reaches every machine, whatever the conditions. A rule without conditions applies from anywhere at any time, as rules did before conditions.
+What a subject reaches is the union of the live rules it matches; each shell, command, SFTP operation, transfer and forwarded port is checked as it starts, and what is open is checked again whenever a rule, a machine or a credential changes. A machine or cluster marked **critical** (shown as *core* in the console) is selected as any other, by name, `all`, a group or a label; only an owner changes it, or the mark ([Changing machines](#changing-machines)). An **owner** reaches every machine as every account. An **agent** reaches only what its own rules and its owner's both allow, read afresh on every request; an OAuth sign-in no more than the machines its consent named. A person's rules (their own, their groups' and everyone's) do not apply to their agents, which need rules of their own.
 
 ```bash
-docker exec beacon beacon access add -name "Ops from the office" -subjects group:ops -machines group:production \
-  -sources 192.0.2.0/24,2001:db8::/32 -windows 'mon-fri 08:00-20:00' -time-zone Asia/Shanghai
+docker exec beacon beacon access add -name "Ops on production" -subjects group:ops -machines group:production -accounts deploy
 ```
 
-Command rules, beside them, refuse (`block`) or flag (`alert`) commands by a regular expression; see [Give agents a machine](../guide/machines.md#command-rules).
+Beacon records what is done rather than screening it: every session, command, file transfer, SQL statement through a database forward and Kubernetes request is on record ([Give agents a machine](../guide/machines.md)). The brakes are the pause switch, ending sessions and who may use what.
 
-Access and command rules are changed by a person with `machines:write` and access to all machines, or `beacon access` on the host; a rule that names a critical machine, by an owner. Each change is audited and echoed to the chat.
+Access rules are changed by a person with `machines:write` and access to all machines, or `beacon access` on the host. Each change is audited and echoed to the chat.
 
 ### Machine access {#machine-access}
 
-Every token of its own, agent and person also has its **own machine access**: a rule of its own (`direct`, with `origin` naming the subject), which `beacon agent machines`, `beacon token machines`, `beacon user machines`, the agent's page and the consent page set, and which is changed only through the subject. It is written as before:
+Every token of its own and every agent also has its **own machine access**: a rule of its own (`direct`, with `origin` naming the subject), which `beacon agent machines`, `beacon token machines`, the agent's page and the consent page set, and which is changed only through the subject. It is written as before:
 
 | Machine access | Reaches |
 | --- | --- |
-| `all` | Every machine that is not critical, including machines added later, and the critical machines it names |
+| `all` | Every machine, including machines added later |
 | `named` | Only the machines it names |
 
-It gives every account and every action on those machines. A credential given no machine access, an empty list or a value Beacon does not know has no rule of its own. `beacon token create` and `beacon agent add` make a credential with no machines unless `-machines` names them or says `all`.
+It gives every account on those machines. A credential given no machine access, an empty list or a value Beacon does not know has no rule of its own. `beacon token create` and `beacon agent add` make a credential with no machines unless `-machines` names them or says `all`.
 
-A critical machine named for an agent's credential (an agent, a token of its own or an OAuth sign-in) is reached for 30 days unless whoever names it gives another end. The command line takes `name@72h`, `name@2026-12-31` or `name@never`. A person's own named machines do not end unless an end is given. Access stops at the end on the next request, and within a minute Beacon removes the name, records it in the audit log (`machine_access_end`) and closes what was open on it.
+A named machine may have an end, which it keeps through later changes unless they give another; the command line takes `name@72h`, `name@2026-12-31` or `name@never`. Access stops at the end on the next request, and within a minute Beacon removes the name, records it in the audit log (`machine_access_end`) and closes what was open on it.
 
-When a machine becomes critical (it is marked, or added or registered again as critical), every rule that names it for an agent or a token, and every OAuth sign-in that names it, keeps it for 30 days from then at the latest; a shorter end stays. Each change is in the audit log (`machine_access_critical`), and the alert chat lists those that keep it. An owner names it again, with another end, for those that should keep it longer. Rules for people alone are not changed, and what rules with `all` had open on it closes.
+When access rules came in, Beacon moved each token's, agent's and person's machine access onto its own rule, with the same ends, and gave every person a rule, `everyone-machines` (**Everyone: all machines**), which their role gave them before. Each move is in the audit log (`access_rule_migrate`). That rule gives every person every machine, critical ones included, as far as their role allows: narrow or remove it to give people only the machines their rules name.
 
-When access rules came in, Beacon moved each token's, agent's and person's machine access onto its own rule, with the same ends, and gave every person a rule, `everyone-machines`, for every machine that is not critical, which their role gave them before: nobody reaches more or less than before. Each move is in the audit log (`access_rule_migrate`). Narrow or remove that rule to give people only the machines their rules name.
+When rules came to have one meaning, Beacon made each rule that allowed some action on its machines a rule to use them, and each that allowed `kube` a rule to use its clusters, and removed a rule that allowed none; rules lost their source networks and times of the week, and apply from every address at every time; and the critical machines named on a person's account became an ordinary rule of theirs, with the same ends. Each rule widened, made or removed is in the audit log (`access_rule_migrate`), and the command rules of earlier versions were removed with one entry naming them (`command_rules_remove`). Review the rules the audit log names, and narrow their subjects, machines, accounts or validity where that matters.
 
 Who may give machine access:
 
 - Only a person, within their role, or `beacon` on the host gives `all`, in a rule or as a subject's own access. A token or an agent names machines, and only machines it reaches itself.
-- Only an owner or `beacon` on the host names a critical machine, for an agent, a token, an OAuth sign-in or a person. On the consent page critical machines are offered to owners alone, apart from the others and unticked, and ticking one takes a confirmation.
 - A change that gives nothing new (fewer machines, or an earlier end) is not held to the caller.
 
 ### Changing machines {#changing-machines}
@@ -137,7 +133,7 @@ A machine's gateway is part of its route, as its address is ([Machines behind a 
 
 Adding a machine takes `machines:write` and access to all machines, not an owner: agents that provision machines may enrol them. A machine is reached only once it trusts Beacon's certificate authority, which takes root on it. When you retire a machine, remove that trust from it as well as its record in Beacon.
 
-Kubernetes clusters are changed as machines are: adding, changing and removing one takes `machines:write` and access to all machines; a critical cluster, or the mark, an owner; a cluster at this host's own address or link, `beacon kube` on the host. Using one takes `kubernetes:access` and a rule with the action `kube`, an agent's own and its owner's both.
+Kubernetes clusters are changed as machines are: adding, changing and removing one takes `machines:write` and access to all machines; a critical cluster, or the mark, an owner; a cluster at this host's own address or link, `beacon kube` on the host. Using one takes `kubernetes:access` and a rule that selects it, an agent's own and its owner's both.
 
 A monitor's designated machine (its `machine`) is set, cleared or moved only with `config:write`, `machines:write` and access to the machine before and after, whichever route changes it: a put or patch of the monitor, its removal, an import or a revert.
 
@@ -145,7 +141,7 @@ A monitor's designated machine (its `machine`) is set, cleared or moved only wit
 
 `DELETE /api/v1/tokens/{name}` and the console's **Tokens** page delete a token that reaches machines, or an agent's token. They need `machines:write` and access to all machines. A token of its own is deleted only by a caller that holds every scope it holds and reaches every machine it reaches. An agent's token is deleted by the agent itself, its owner, or an administrator who manages that owner's agents (an owner, or a standalone token with `accounts:write`), as on the agent's page; never by another person, another agent or another token. Deleting ends that token at once; the agent keeps its other credentials. An agent's owner deletes its tokens on the agent's page without `machines:write`.
 
-Credentials from before machine access was explicit keep what they reached. On its first start an upgraded Beacon gives each token, agent and OAuth sign-in that named no machines `all`, with every machine critical then named. A list that named machines stays named. Each person who is not an owner gets the critical machines of then named on their account. Each change is in the audit log (`machine_access_migrate`).
+Credentials from before machine access was explicit keep what they reached. On its first start an upgraded Beacon gives each token, agent and OAuth sign-in that named no machines `all`. A list that named machines stays named. Each change is in the audit log (`machine_access_migrate`).
 
 Tokens are `lbt_` and 52 more characters, and Beacon keeps only their SHA-256. A token expires between 1 hour and 2 years from its making. A revoked token stops working at once.
 

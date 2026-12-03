@@ -7,7 +7,7 @@
 // sshgate), recorded, watched live and ended there.
 //
 // Its job is the channel and the record, not policy: an access rule lets a person or an agent use a
-// cluster or not (the action kube), the pause switch stops everything, and what each may do inside the
+// cluster or not (a rule that selects it), the pause switch stops everything, and what each may do inside the
 // cluster is the cluster's own RBAC (with impersonation, per person and agent). It speaks the API with
 // net/http and the standard library alone: requests and their answers pass as they are, watches and
 // followed logs stream, and exec, attach and port-forward upgrade to WebSocket (v5.channel.k8s.io and
@@ -203,7 +203,7 @@ func (s *Service) principal(who sshgate.Actor) (store.Principal, bool) {
 	if who.Cred != "" && !s.d.Store.CredentialLive(who.Cred, p) {
 		return store.Principal{}, false
 	}
-	return p.From(who.From), true
+	return p, true
 }
 
 // mayManage reports whether who may add, change or remove a cluster, critical before or after the
@@ -300,9 +300,8 @@ func (s *Service) view(c store.Cluster, use bool) ClusterView {
 // give it.
 func (s *Service) Clusters(p store.Principal) []ClusterView {
 	out := []ClusterView{}
-	anywhere := p.AnyAddress()
 	for _, c := range s.d.Store.Clusters() {
-		covers := anywhere.CoversCluster(c)
+		covers := p.CoversCluster(c)
 		if covers || manager(p) || p.Owner() {
 			out = append(out, s.view(c, covers && p.UsesCluster(c)))
 		}
@@ -325,7 +324,7 @@ func (s *Service) Cluster(p store.Principal, name string) (ClusterView, error) {
 	if !ok {
 		return ClusterView{}, fmt.Errorf("%w called %q", ErrNoCluster, name)
 	}
-	covers := p.AnyAddress().CoversCluster(c)
+	covers := p.CoversCluster(c)
 	if !covers && !manager(p) && !p.Owner() {
 		return ClusterView{}, fmt.Errorf("%w called %q", ErrNoCluster, name)
 	}

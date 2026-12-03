@@ -307,7 +307,7 @@ func (e *env) person(t *testing.T, name, role string) {
 func (e *env) rule(t *testing.T, name string, sub store.Subject) store.AccessRule {
 	t.Helper()
 	_, r, err := e.st.SaveAccessRule(store.AccessRule{Name: name, Subjects: []store.Subject{sub},
-		Clusters: store.MachineSelector{Names: []string{"prod"}}, Actions: []string{store.ActionKube}}, 0, "test", "cli", nil)
+		Clusters: store.MachineSelector{Names: []string{"prod"}}}, 0, "test", "cli", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +429,7 @@ func TestProxyAuthentication(t *testing.T) {
 	}
 	resp, b = e.do(t, "GET", path, codex, "")
 	reason, msg, code := status(t, b)
-	if resp.StatusCode != http.StatusForbidden || reason != "Forbidden" || code != "kube.forbidden" || !strings.Contains(msg, "action kube") {
+	if resp.StatusCode != http.StatusForbidden || reason != "Forbidden" || code != "kube.forbidden" || !strings.Contains(msg, "a rule that selects the cluster") {
 		t.Fatalf("no rule: %d %s", resp.StatusCode, b)
 	}
 	refused := e.kubeEntries(t, store.KubeRequestAction)[0]
@@ -1060,7 +1060,7 @@ func TestLocalAddressReached(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, _, err := e.st.SaveAccessRule(store.AccessRule{Name: "claude: " + c.name, Subjects: []store.Subject{{Kind: store.SubjectAgent, Name: "claude"}},
-			Clusters: store.MachineSelector{Names: []string{c.name}}, Actions: []string{store.ActionKube}}, 0, "test", "cli", nil); err != nil {
+			Clusters: store.MachineSelector{Names: []string{c.name}}}, 0, "test", "cli", nil); err != nil {
 			t.Fatal(err)
 		}
 		if resp, b := e.do(t, "GET", "/k8s/"+c.name+"/version", e.agent, ""); resp.StatusCode != c.want {

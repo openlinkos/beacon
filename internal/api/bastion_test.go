@@ -104,7 +104,7 @@ func TestBastionRoutes(t *testing.T) {
 	ctx := context.Background()
 	cli := sshgate.Actor{Name: "beacon", Via: "cli"}
 	rule, err := gate.SaveAccessRule(ctx, cli, store.AccessRule{Name: "deployers", Subjects: []store.Subject{{Kind: store.SubjectToken, Name: "reader"}},
-		Machines: store.MachineSelector{Groups: []string{"production"}}, Accounts: []string{"beacon"}, Actions: []string{store.ActionDownload}}, 0)
+		Machines: store.MachineSelector{Groups: []string{"production"}}, Accounts: []string{"beacon"}}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,8 +116,8 @@ func TestBastionRoutes(t *testing.T) {
 		t.Errorf("a reader's reach (no machines:ssh): %d %v", code, out)
 	}
 	code, out = c.do("GET", "/api/v1/access", op, "")
-	if reach, _ := out["machines"].([]any); code != 200 || out["all"] != true || len(reach) != 1 {
-		t.Errorf("the operator's reach: %d %v", code, out)
+	if reach, _ := out["machines"].([]any); code != 200 || out["all"] != true || len(reach) != 2 {
+		t.Errorf("the operator's reach, db (critical) included: %d %v", code, out)
 	}
 	if code, out := c.do("GET", "/api/v1/access?subject=token:reader", op, ""); code != 403 {
 		t.Errorf("another's reach, asked by a token: %d %v", code, out)
@@ -126,20 +126,11 @@ func TestBastionRoutes(t *testing.T) {
 		t.Errorf("who reaches web: %d %v", code, out)
 	}
 
-	// command rules
-	if code, out := c.do("POST", "/api/v1/command-rules", op, `{"name": "x", "pattern": "rm", "action": "block"}`); code != 403 {
-		t.Errorf("a command rule by a token: %d %v", code, out)
+	// command rules are gone: their routes too
+	if code, _ := c.do("GET", "/api/v1/command-rules", op, ""); code != 404 && code != 405 {
+		t.Errorf("the command rules' route answers: %d", code)
 	}
-	if _, err := gate.SaveCommandRule(ctx, cli, store.CommandRule{Name: "no reboot", Pattern: `^reboot`, Action: store.CommandBlock}, 0); err != nil {
-		t.Fatal(err)
-	}
-	if code, out := c.do("POST", "/api/v1/command-rules/check", op, `{"command": "reboot now", "machine": "web"}`); code != 200 || out["action"] != "block" {
-		t.Errorf("check: %d %v", code, out)
-	}
-	if code, out := c.do("POST", "/api/v1/machines/web/run", op, `{"command": "reboot"}`); code != 403 || out["code"] != "command.blocked" {
-		t.Errorf("a blocked command: %d %v", code, out)
-	}
-	if code, out := c.do("GET", "/api/v1/commands?risk=blocked", op, ""); code != 200 || out["total"] != float64(1) {
+	if code, out := c.do("GET", "/api/v1/commands", op, ""); code != 200 || out["total"] != float64(0) {
 		t.Errorf("command records: %d %v", code, out)
 	}
 	if code, out := c.do("GET", "/api/v1/file-transfers", op, ""); code != 200 || out["total"] != float64(0) {
@@ -190,39 +181,42 @@ func TestBastionRoutes(t *testing.T) {
 	}
 }
 
-// TestRuleConditionsThroughTheAPI: the API checks access rules limited to source addresses against the
-// client's address: a token whose only rule names another network reaches nothing; one naming the
-// client's own does.
+// TestRuleConditionsThroughTheAPI: access rules take no conditions any more. A rule sent with source
+// networks or time windows is refused, rather than saved wider than its sender meant; empty ones and a
+// time zone, as earlier scripts send, are taken and ignored; and the rule applies from any address.
 func TestRuleConditionsThroughTheAPI(t *testing.T) {
-	e, c, _ := bastionSetup(t)
+	e, _, gate := bastionSetup(t)
+	people(t, e)
 	lim := e.Token(t, "lim", "status:read", "machines:ssh")
 	if _, err := e.Store.UpdateToken("lim", func(tok *store.Token) error { tok.MachineAccess = store.NamedAccess(); return nil }); err != nil {
 		t.Fatal(err)
 	}
-	_, rule, err := e.Store.SaveAccessRule(store.AccessRule{Name: "web from the office", Subjects: []store.Subject{{Kind: store.SubjectToken, Name: "lim"}},
-		Machines: store.MachineSelector{Names: []string{"web"}}, Actions: []string{store.ActionExec}, Sources: []string{"192.0.2.0/24"}}, 0, "alice", "test", nil)
-	if err != nil {
-		t.Fatal(err)
+	alice, _ := e.Store.AccountPrincipal("alice")
+	mux := http.NewServeMux()
+	(&Server{Bridge: e.Bridge, SSH: gate, Auth: &Auth{Store: e.Store}, Log: slog.Default(), Console: testConsole{alice}}).Register(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	person := browser{c: client{t, srv}, csrf: "csrf"}
+	body := func(extra string) string {
+		return `{"name": "web for lim", "subjects": [{"kind": "token", "name": "lim"}], "machines": {"names": ["web"]}, "actions": ["exec"]` + extra + `}`
 	}
-	reachable := func() any {
-		code, out := c.do("GET", "/api/v1/machines/web", lim, "")
-		if code != 200 {
-			t.Fatalf("web: %d %v", code, out)
+	for _, extra := range []string{`, "sources": ["192.0.2.0/24"]`, `, "windows": [{"from": "09:00", "until": "18:00"}]`} {
+		if code, out := person.do("POST", "/api/v1/access-rules", body(extra)); code != 400 || out["code"] != "bad_input" {
+			t.Errorf("a rule with %s: %d %v", extra, code, out)
 		}
-		return out["machine"].(map[string]any)["reachable"]
 	}
-	if got := reachable(); got != false {
-		t.Errorf("from 127.0.0.1, a rule for 192.0.2.0/24: reachable %v", got)
+	code, out := person.do("POST", "/api/v1/access-rules", body(`, "sources": [], "windows": [], "time_zone": "Asia/Shanghai"`))
+	if code != 201 {
+		t.Fatalf("a rule with empty conditions, as earlier scripts send: %d %v", code, out)
 	}
-	if code, out := c.do("GET", "/api/v1/access-rules/"+rule.ID, lim, ""); code != 200 || out["sources"].([]any)[0] != "192.0.2.0/24" {
-		t.Errorf("the rule's sources: %d %v", code, out)
+	for _, gone := range []string{"sources", "windows", "time_zone"} {
+		if _, ok := out[gone]; ok {
+			t.Errorf("the rule has %s: %v", gone, out)
+		}
 	}
-	rule.Sources = []string{"127.0.0.0/8"}
-	if _, _, err := e.Store.SaveAccessRule(rule, 0, "alice", "test", nil); err != nil {
-		t.Fatal(err)
-	}
-	if got := reachable(); got != true {
-		t.Errorf("from 127.0.0.1, a rule for 127.0.0.0/8: reachable %v", got)
+	code, out = client{t, srv}.do("GET", "/api/v1/machines/web", lim, "")
+	if code != 200 || out["machine"].(map[string]any)["reachable"] != true {
+		t.Errorf("web, from any address: %d %v", code, out)
 	}
 }
 

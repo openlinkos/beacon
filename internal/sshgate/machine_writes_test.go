@@ -68,7 +68,7 @@ func (elsewhere) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(192, 0
 
 // TestMachineWritesNeedAllMachines: a credential that names the machines it reaches uses them and never
 // changes a machine, the ones it names included; a credential with access to all machines changes those
-// that are not critical.
+// that are not critical, and uses critical ones as any other.
 func TestMachineWritesNeedAllMachines(t *testing.T) {
 	e := setup(t)
 	e.routes(map[string]route{"box.example.net:22": {to: e.tg.addr}})
@@ -160,6 +160,9 @@ func TestMachineWritesNeedAllMachines(t *testing.T) {
 	if m, _ := e.st.Machine("db"); !m.Critical || m.Address != "db.example.com:22" {
 		t.Fatalf("the critical machine changed: %+v", m)
 	}
+	if _, _, err := e.g.machineFor(wide, "db"); err != nil {
+		t.Errorf("a credential with all machines does not reach the critical machine: %v", err)
+	}
 
 	// an owner does
 	alice, bob := e.people(t)
@@ -172,6 +175,49 @@ func TestMachineWritesNeedAllMachines(t *testing.T) {
 	}
 	if err := e.g.Remove(ctx, alice, "db"); err != nil {
 		t.Errorf("an owner removes a critical machine: %v", err)
+	}
+}
+
+// TestCriticalByLabel: a rule that selects a critical machine by its label lets its subjects use it as any
+// other machine: bob, an operator, runs a command there; and only an owner changes it, or its mark.
+func TestCriticalByLabel(t *testing.T) {
+	needShell(t)
+	e := setup(t)
+	ctx := context.Background()
+	alice, bob := e.people(t)
+	prod := map[string]string{"env": "prod"}
+	on := true
+	if _, err := e.g.Update(ctx, alice, "box", MachineUpdate{Labels: &prod, Critical: &on}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.DeleteAccessRule(store.EveryoneRuleID, "alice", "test", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.g.Run(ctx, bob, "box", RunInput{Command: "true"}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("bob without a rule: %v", err)
+	}
+	if _, _, err := e.st.SaveAccessRule(store.AccessRule{Name: "production", Subjects: []store.Subject{{Kind: store.SubjectPerson, Name: "bob"}},
+		Machines: store.MachineSelector{Labels: []store.LabelSelector{{Key: "env", Value: "prod"}}}}, 0, "alice", "test", nil); err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.g.Run(ctx, bob, "box", RunInput{Command: "echo by-l''abel"})
+	if err != nil || r.Stdout != "by-label\n" {
+		t.Fatalf("bob on the critical machine his label rule selects: %+v %v", r, err)
+	}
+	// with every machine his, as changing machines takes, he still changes no critical one
+	if _, _, err := e.st.SaveAccessRule(store.AccessRule{Name: "all for bob", Subjects: []store.Subject{{Kind: store.SubjectPerson, Name: "bob"}},
+		Machines: store.MachineSelector{All: true}}, 0, "alice", "test", nil); err != nil {
+		t.Fatal(err)
+	}
+	note, off := "changed", false
+	if _, err := e.g.Update(ctx, bob, "box", MachineUpdate{Note: &note}); !errors.Is(err, ErrForbidden) || !strings.Contains(err.Error(), "owner") {
+		t.Errorf("bob changes the critical machine: %v", err)
+	}
+	if _, err := e.g.Update(ctx, bob, "box", MachineUpdate{Critical: &off}); !errors.Is(err, ErrForbidden) {
+		t.Errorf("bob takes the mark away: %v", err)
+	}
+	if m, err := e.g.Update(ctx, alice, "box", MachineUpdate{Note: &note}); err != nil || m.Note != note {
+		t.Errorf("an owner changes the critical machine: %+v %v", m, err)
 	}
 }
 

@@ -200,20 +200,12 @@ type fileSession struct {
 	ended *atomic.Bool
 }
 
-// openFiles opens SFTP on machine as account for who, for actions (any one of them suffices).
-func (g *Gate) openFiles(ctx context.Context, who Actor, machine, account string, label string, actions ...string) (*fileSession, error) {
+// openFiles opens SFTP on machine as account for who.
+func (g *Gate) openFiles(ctx context.Context, who Actor, machine, account string, label string) (*fileSession, error) {
 	if err := g.requireLeader(); err != nil {
 		return nil, err
 	}
-	var m store.Machine
-	var err error
-	var need string
-	for _, a := range actions {
-		if m, err = g.admit(who, machine, account, a); err == nil {
-			need = a
-			break
-		}
-	}
+	m, err := g.admit(who, machine, account)
 	if err != nil {
 		return nil, err
 	}
@@ -227,9 +219,9 @@ func (g *Gate) openFiles(ctx context.Context, who Actor, machine, account string
 			_ = cl.Close()
 		}
 	}
-	untrack := g.track(stop, who, m.Name, &m, need)
+	untrack := g.track(stop, who, m.Name, &m)
 	fail := func(err error) (*fileSession, error) { untrack(); cancel(); return nil, err }
-	if err := g.stillCheck(who, m, need); err != nil {
+	if err := g.stillCheck(who, m); err != nil {
 		return fail(err)
 	}
 	conn := newID(g.now())
@@ -277,7 +269,7 @@ func (g *Gate) openFiles(ctx context.Context, who Actor, machine, account string
 // ListFiles lists a directory of machine as account (none: the default the rules allow); path empty is
 // the account's home.
 func (g *Gate) ListFiles(ctx context.Context, who Actor, machine, account, dir string) (Listing, error) {
-	fs, err := g.openFiles(ctx, who, machine, account, "list "+dir, store.ActionDownload, store.ActionUpload)
+	fs, err := g.openFiles(ctx, who, machine, account, "list "+dir)
 	if err != nil {
 		return Listing{}, err
 	}
@@ -346,7 +338,7 @@ func (g *Gate) ListFiles(ctx context.Context, who Actor, machine, account, dir s
 
 // DownloadFile streams a file of machine to w, after size tells its length; the transfer is recorded.
 func (g *Gate) DownloadFile(ctx context.Context, who Actor, machine, account, file string, size func(int64), w io.Writer) error {
-	fs, err := g.openFiles(ctx, who, machine, account, "download "+file, store.ActionDownload)
+	fs, err := g.openFiles(ctx, who, machine, account, "download "+file)
 	if err != nil {
 		return err
 	}
@@ -375,7 +367,7 @@ func (g *Gate) DownloadFile(ctx context.Context, who Actor, machine, account, fi
 		size(total)
 		for {
 			if fs.ended.Load() {
-				return g.endedError(who, fs.m, store.ActionDownload)
+				return g.endedError(who, fs.m)
 			}
 			if _, err := fs.c.send(fxpRead, h, uint64(n), uint32(32<<10)); err != nil {
 				return err
@@ -398,7 +390,7 @@ func (g *Gate) DownloadFile(ctx context.Context, who Actor, machine, account, fi
 			fs.s.out.Add(int64(len(data)))
 		}
 	}()
-	g.writeTransfer(fs.s.record(), store.TransferRecord{Operation: store.ActionDownload, Path: file, Size: n, Protocol: "sftp"}, err)
+	g.writeTransfer(fs.s.record(), store.TransferRecord{Operation: store.TransferDownload, Path: file, Size: n, Protocol: "sftp"}, err)
 	return err
 }
 
@@ -415,7 +407,7 @@ func (g *Gate) uploadFile(ctx context.Context, who Actor, machine, account, file
 	if !path.IsAbs(file) {
 		return 0, store.SessionRecord{}, fmt.Errorf("%w: give the file's absolute path", ErrBadInput)
 	}
-	fs, err := g.openFiles(ctx, who, machine, account, "upload "+file, store.ActionUpload)
+	fs, err := g.openFiles(ctx, who, machine, account, "upload "+file)
 	if err != nil {
 		return 0, store.SessionRecord{}, err
 	}
@@ -434,7 +426,7 @@ func (g *Gate) uploadFile(ctx context.Context, who Actor, machine, account, file
 		buf := make([]byte, 32<<10)
 		for {
 			if fs.ended.Load() {
-				return g.endedError(who, fs.m, store.ActionUpload)
+				return g.endedError(who, fs.m)
 			}
 			k, rerr := r.Read(buf)
 			if k > 0 {
@@ -453,7 +445,7 @@ func (g *Gate) uploadFile(ctx context.Context, who Actor, machine, account, file
 		}
 	}()
 	rec := fs.s.record()
-	g.writeTransfer(rec, store.TransferRecord{Operation: store.ActionUpload, Path: file, Size: n, Protocol: "sftp"}, err)
+	g.writeTransfer(rec, store.TransferRecord{Operation: store.TransferUpload, Path: file, Size: n, Protocol: "sftp"}, err)
 	return n, rec, err
 }
 
@@ -485,7 +477,7 @@ func (g *Gate) ChangeFiles(ctx context.Context, who Actor, machine string, op Fi
 	if !path.IsAbs(op.Path) || op.Op == "rename" && !path.IsAbs(op.To) {
 		return fmt.Errorf("%w: give absolute paths", ErrBadInput)
 	}
-	fs, err := g.openFiles(ctx, who, machine, op.Account, op.Op+" "+op.Path, store.ActionUpload)
+	fs, err := g.openFiles(ctx, who, machine, op.Account, op.Op+" "+op.Path)
 	if err != nil {
 		return err
 	}

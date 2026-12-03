@@ -308,36 +308,25 @@ type env struct {
 	clock    *storeClock
 }
 
-// storeClock is the store's clock in these tests: the real time until a test sets or moves it. The
-// channel's goroutines read it while sessions finish, so a test changes the time here, never with
-// the store's SetClock.
+// storeClock is the store's clock in these tests: the real time until a test moves it. The channel's
+// goroutines read it while sessions finish, so a test changes the time here, never with the store's
+// SetClock.
 type storeClock struct {
 	mu    sync.Mutex
-	fixed time.Time // zero: the real time, moved by shift
 	shift time.Duration
 }
 
 func (c *storeClock) now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.fixed.IsZero() {
-		return c.fixed
-	}
 	return time.Now().Add(c.shift)
 }
 
-// set holds the clock at t.
-func (c *storeClock) set(t time.Time) { c.mu.Lock(); c.fixed = t; c.mu.Unlock() }
-
-// add moves the clock on by d, held or not.
+// add moves the clock on by d.
 func (c *storeClock) add(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.fixed.IsZero() {
-		c.shift += d
-	} else {
-		c.fixed = c.fixed.Add(d)
-	}
+	c.shift += d
 }
 
 func needShell(t *testing.T) {

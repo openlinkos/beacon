@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-a4dd4310
+sourceHash: sha256-15910766
 ---
 
 # 角色、预设与权限 {#roles-presets-and-scopes}
@@ -31,11 +31,11 @@ Agent 能做的永远不超过其所有者的角色。一个 scope，要**预设
 
 只有所有者账号、独立管理令牌和本机命令行可以管理成员账号。即使旧的自定义权限包含 `accounts:write`，Agent 身份也不能用它管理成员账号或 Agent 身份。
 
-独立令牌受限于其自身 scope 覆盖的角色。只有持有某个成员角色的全部 scope，它才能邀请、为此人生成重设密码链接或修改此人（角色、停用、显示名、联系方式）；只有持有某个角色的全部 scope，它才能授予这个角色。它还必须能到这个角色能到的机器。值班和运维角色能到全部非核心机器，所以令牌只有能访问全部机器（`all`）时，才能授予这些角色或管理有这些角色的人。所有者角色能到每一台机器，含核心机器；账号上点名了核心机器的人能到那些机器：只有所有者或命令行能授予所有者角色、管理所有者或这样的人，任何令牌都不能。只有 `accounts:write` 的令牌谁都不能邀请、重设或修改；带值班成员 scope、`accounts:write` 且能访问全部机器的令牌能管到查看者和值班成员。本机命令行不受此限，所有者账号本就持有全部 scope、能到每一台机器。撤回待用的链接只会收回访问，所以任何能管理成员账号的凭据都可以撤回。
+独立令牌受限于其自身 scope 覆盖的角色。只有持有某个成员角色的全部 scope，它才能邀请、为此人生成重设密码链接或修改此人（角色、停用、显示名、联系方式）；只有持有某个角色的全部 scope，它才能授予这个角色。它还必须能到这个角色能到的机器。值班和运维角色能到机器，所以令牌只有能访问全部机器（`all`）时，才能授予这些角色或管理有这些角色的人。所有者角色能到每一台机器，并能修改核心机器：只有所有者或命令行能授予所有者角色或管理所有者，任何令牌都不能。只有 `accounts:write` 的令牌谁都不能邀请、重设或修改；带值班成员 scope、`accounts:write` 且能访问全部机器的令牌能管到查看者和值班成员。本机命令行不受此限，所有者账号本就持有全部 scope、能到每一台机器。撤回待用的链接只会收回访问，所以任何能管理成员账号的凭据都可以撤回。
 
 邀请链接和重设链接在打开时和使用时都会重新检查：只有生成它的人按上述规则仍然能生成它时，链接才有效。
 
-给 Agent 新的令牌或添加 SSH 密钥，只能由这个 Agent 自己（它自己的密钥）、它的所有者、owner、命令行，或者持有该 Agent 预设所请求的全部 scope、且机器访问覆盖该 Agent（含它点名的核心机器）的独立令牌来做。新凭据永远不会超出给出它的人所持有的。
+给 Agent 新的令牌或添加 SSH 密钥，只能由这个 Agent 自己（它自己的密钥）、它的所有者、owner、命令行，或者持有该 Agent 预设所请求的全部 scope、且机器访问覆盖该 Agent 的独立令牌来做。新凭据永远不会超出给出它的人所持有的。
 
 | 预设 | 它要的 scope | 谁的 Agent 拿到它 |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ OAuth 登录（Claude Code、Codex）还另外受限于这个人在授权页上�
 | `sessions:read` | 每个角色、每个预设 | 凭据能看到的会话的命令、记录文本与录像。`machines:ssh` 也能看到同样的内容，所以对已有 `machines:ssh` 的凭据，`sessions:read` 没有额外作用。两者都只限于凭据能到的机器 |
 | `alerts:write` | oncall 及以上 | 认领、静默、备注、按需检测 |
 | `machines:ssh` | oncall 及以上 | SSH 通道和它的工具，限凭据可达的机器 |
-| `kubernetes:access` | oncall 及以上 | 经 Beacon 的代理使用访问规则（动作 `kube`）给它的 Kubernetes 集群，用静态令牌或人自己的 kubectl 凭据，从不接受 OAuth 登录；以及这些集群 Pod 里的会话和命令记录（[Kubernetes 集群](../guide/kubernetes.md)） |
+| `kubernetes:access` | oncall 及以上 | 经 Beacon 的代理使用访问规则给它的 Kubernetes 集群，用静态令牌或人自己的 kubectl 凭据，从不接受 OAuth 登录；以及这些集群 Pod 里的会话和命令记录（[Kubernetes 集群](../guide/kubernetes.md)） |
 | `maintenance:write` | operator 及以上 | 安排和结束维护窗口 |
 | `incidents:write` | operator 及以上 | 为手工写事件预留；还没有路径用它 |
 | `machines:write` | operator 及以上 | 增删改机器和连接器密钥（需能访问全部机器）；删除不超出自己权限的令牌；暂停 Agent 的访问 |
@@ -83,50 +83,46 @@ OAuth 登录（Claude Code、Codex）还另外受限于这个人在授权页上�
 
 ### 访问规则 {#access-rules}
 
-谁能在 SSH 通道上以哪个账号到达哪台机器、做什么，由**访问规则**决定。一条规则包括：
+谁能在 SSH 通道上以哪些账号使用哪些机器，以及使用哪些 Kubernetes 集群，由**访问规则**决定。一条规则包括：
 
 - **主体**：人（`person`）、人组成的分组（`group`）、所有人（`everyone`）、Agent（`agent`）和独立令牌（`token`）；
-- **机器**：全部（`all`：所有非核心机器，含以后接入的）、按名字的机器、机器分组（分组及其下所有分组）和标签（`key=value`，或任意值的键）；
-- **集群**：Kubernetes 集群，选中方式和机器一样（全部非核心集群、按名称、按机器分组、按标签），动作 `kube` 让规则里的主体经 Beacon 的代理使用它们（[Kubernetes 集群](../guide/kubernetes.md#access)）；一条规则可以选中机器、集群，或两者都选；
+- **机器**：全部（`all`，含以后接入的）、按名字的机器、机器分组（分组及其下所有分组）和标签（`key=value`，或任意值的键）；
+- **集群**：Kubernetes 集群，选中方式和机器一样（全部、按名称、按机器分组、按标签），规则里的主体经 Beacon 的代理使用它们（[Kubernetes 集群](../guide/kubernetes.md#access)）；一条规则可以选中机器、集群，或两者都选；
 - **账号**：它允许的机器账号，或全部账号；
-- **动作**：`shell`（交互 shell：控制台终端、带终端的 `ssh`、菜单）、`exec`（命令：`ssh host command`、`run_command`、作业）、`upload`（经 SFTP 和 scp 上传、`write_file`）、`download`（经 SFTP 和 scp 下载、`read_file`、`search_files`；`edit_file` 两者都要）、`forward`（`ssh -L`）、`copy` 和 `paste`（控制台终端里的剪贴板：选中复制终端里的文字、往终端里粘贴；由控制台终端执行，你自己的 SSH 客户端不归 Beacon 管）；以及 `kube`：使用规则选中的集群，kubectl 发出的每个请求都算（集群里允许做什么由集群自己的 RBAC 决定）；
-- 有效期（`valid_from`、`valid_until`）和开关（`enabled`）；
-- 条件，两者都可选：**来源网段**（`sources`：CIDR，如 `192.0.2.0/24`，或单个地址）和**时段**（`windows`：星期几加时间，`09:00` 到 `18:00`，按 `time_zone` 计，未写时为 UTC；结束早于开始的时段跨过午夜）。
+- 有效期（`valid_from`、`valid_until`）和开关（`enabled`）。
 
-一个主体能到达的，是它匹配的所有生效规则的并集；每个 SFTP 操作、命令、shell、传输和转发端口在开始时检查，规则、机器或凭据一有变化，已打开的也会重新检查。标为**核心**的机器只能按名字选中：`all`、分组和标签永远选不中它。**owner** 能以任何账号到达所有机器。**Agent** 只能到达它自己的规则和它的所有者的规则都允许的，每次请求都重新读取；OAuth 登录不超过授权时选定的机器。人的规则（他自己的、他所在分组的和所有人的）不适用于他的 Agent，Agent 需要自己的规则。
+一条规则让它的主体以 Beacon 提供的各种用法**使用**它选中的东西：shell（控制台终端、带终端的 `ssh`、菜单）、命令（`ssh host command`、`run_command`、作业）、文件（SFTP、scp、rsync、文件工具、文件管理器、发往多台机器的文件）、端口转发（`ssh -L`、数据库转发），以及在它选中的集群上用 kubectl，集群里允许做什么由集群自己的 RBAC 决定。它在有效期内不分地址和时间都适用。旧脚本发来的 `actions` 照收但不起作用；带来源网段或时段的规则会被拒绝（`bad_input`）。
 
-带条件的规则在条件之外不给任何权限。地址在 SSH 通道上是 SSH 客户端的地址，在控制台终端、REST 和 MCP 上是 HTTP 客户端的地址（经过受信任的代理）。不知道地址的请求，比如 Beacon 自己启动的定时作业，从限定网段的规则得不到任何权限。条件在人或 Agent 登录 SSH 通道时检查（从这个地址、在这个时间规则什么都不给的密钥会被拒绝，和未知密钥一样），每次操作时检查，并且每分钟以及每次变更后对已打开的连接重新检查，所以在时段内打开的会话会在时段结束后一分钟内关闭。Agent 既受自己规则的条件约束，也受它的所有者规则的条件约束。owner 不受条件限制，能到达所有机器。没有条件的规则不限来源和时间，和引入条件之前一样。
+一个主体能到达的，是它匹配的所有生效规则的并集；每个 shell、命令、SFTP 操作、传输和转发端口在开始时检查，规则、机器或凭据一有变化，已打开的也会重新检查。标为**核心**的机器和集群与其他的一样被选中：按名字、`all`、分组或标签；只有 owner 能修改它，或修改这个标记（[修改机器](#changing-machines)）。**owner** 能以任何账号到达所有机器。**Agent** 只能到达它自己的规则和它的所有者的规则都允许的，每次请求都重新读取；OAuth 登录不超过授权时选定的机器。人的规则（他自己的、他所在分组的和所有人的）不适用于他的 Agent，Agent 需要自己的规则。
 
 ```bash
-docker exec beacon beacon access add -name "Ops from the office" -subjects group:ops -machines group:production \
-  -sources 192.0.2.0/24,2001:db8::/32 -windows 'mon-fri 08:00-20:00' -time-zone Asia/Shanghai
+docker exec beacon beacon access add -name "Ops on production" -subjects group:ops -machines group:production -accounts deploy
 ```
 
-此外，命令规则按正则表达式拒绝（`block`）或标记（`alert`）命令；见[给 Agent 一台机器](../guide/machines.md#command-rules)。
+Beacon 记录做了什么，而不是事先筛查：每个会话、命令、文件传输、经数据库转发的 SQL 语句和 Kubernetes 请求都有记录（[给 Agent 一台机器](../guide/machines.md)）。刹车是暂停开关、结束会话，以及谁能用什么。
 
-访问规则和命令规则由有 `machines:write` 且能访问全部机器的人，或主机上的 `beacon access` 修改；写明核心机器的规则需要 owner。每次修改都记入审计并回显到聊天。
+访问规则由有 `machines:write` 且能访问全部机器的人，或主机上的 `beacon access` 修改。每次修改都记入审计并回显到聊天。
 
 ### 机器访问 {#machine-access}
 
-每个独立令牌、Agent 和人还有**自己的机器访问**：一条属于它自己的规则（`direct`，`origin` 写明主体），由 `beacon agent machines`、`beacon token machines`、`beacon user machines`、Agent 页面和授权页设置，只能通过这个主体修改。写法与以前相同：
+每个独立令牌和每个 Agent 还有**自己的机器访问**：一条属于它自己的规则（`direct`，`origin` 写明主体），由 `beacon agent machines`、`beacon token machines`、Agent 页面和授权页设置，只能通过这个主体修改。写法与以前相同：
 
 | 机器访问 | 能到 |
 | --- | --- |
-| `all` | 全部非核心机器（含以后接入的），以及它点名的核心机器 |
+| `all` | 全部机器，含以后接入的 |
 | `named` | 只有它点名的机器 |
 
-它在这些机器上给出全部账号和全部动作。没有给机器访问、空列表、Beacon 不认识的值，都表示没有自己的规则。`beacon token create` 和 `beacon agent add` 建出的凭据默认没有机器，除非用 `-machines` 点名机器或写 `all`。
+它在这些机器上给出全部账号。没有给机器访问、空列表、Beacon 不认识的值，都表示没有自己的规则。`beacon token create` 和 `beacon agent add` 建出的凭据默认没有机器，除非用 `-machines` 点名机器或写 `all`。
 
-给 Agent 的凭据（Agent、独立令牌或 OAuth 登录）点名的核心机器，默认 30 天后到期，点名的人可以另给期限。命令行写成 `name@72h`、`name@2026-12-31` 或 `name@never`。人自己点名的机器默认不过期。到期后下一个请求起即无权访问；一分钟内 Beacon 去掉这个名字，记入审计日志（`machine_access_end`），并关闭在它上面打开的一切。
+点名的机器可以带期限，之后的修改不另给期限就保留它；命令行写成 `name@72h`、`name@2026-12-31` 或 `name@never`。到期后下一个请求起即无权访问；一分钟内 Beacon 去掉这个名字，记入审计日志（`machine_access_end`），并关闭在它上面打开的一切。
 
-一台机器成为核心机器时（被标记，或以核心机器的身份添加、重新添加），为 Agent 或令牌点名它的每条规则、以及点名它的每个 OAuth 登录，最迟从那时起 30 天后到期；原本更早的期限不变。每处改动都记入审计日志（`machine_access_critical`），告警群里会列出仍能访问它的。需要更久的，由 owner 重新点名并另给期限。只针对人的规则不变；用 `all` 的规则在它上面打开的一切会被关闭。
+引入访问规则时，Beacon 把每个令牌、Agent 和人的机器访问移到它自己的规则上，期限不变，并给所有人一条规则 `everyone-machines`（**所有人：全部机器**），与此前角色给他们的相同。每次迁移都记入审计日志（`access_rule_migrate`）。这条规则让每个人在角色允许的范围内使用全部机器，包括核心机器：要让人只能到达规则写明的机器，收窄或删除这条规则。
 
-引入访问规则时，Beacon 把每个令牌、Agent 和人的机器访问移到它自己的规则上，期限不变，并给所有人一条规则 `everyone-machines`，覆盖全部非核心机器，与此前角色给他们的相同：没有人因此多到或少到任何机器。每次迁移都记入审计日志（`access_rule_migrate`）。要让人只能到达规则写明的机器，收窄或删除这条规则。
+规则改为只有一种含义时，Beacon 把每条允许在机器上做某个动作的规则改为使用这些机器，把允许 `kube` 的改为使用它的集群，并删除什么动作都不允许的规则；规则去掉了来源网段和时段，不分地址和时间都适用；人账号上点名的核心机器变成此人的一条普通规则，期限不变。每条被放宽、新建或删除的规则都记入审计日志（`access_rule_migrate`），以前的命令规则被删除，记一条审计列出它们（`command_rules_remove`）。请检查审计日志列出的规则，必要时收窄它们的主体、机器、账号或有效期。
 
 谁能给出机器访问：
 
 - 只有人（不超过自己的角色）或主机上的 `beacon` 能给出 `all`，无论是在规则里还是作为主体自己的访问。令牌和 Agent 只能点名机器，而且只能点名自己能到的。
-- 只有 owner 或主机上的 `beacon` 能点名核心机器，无论是给 Agent、令牌、OAuth 登录还是人。授权页上核心机器只对 owner 显示，单独列出、默认不勾，勾选要明确确认。
 - 不增加任何东西的修改（机器更少，或更早到期）不受调用者限制。
 
 ### 修改机器 {#changing-machines}
@@ -141,7 +137,7 @@ docker exec beacon beacon access add -name "Ops from the office" -subjects group
 
 添加机器需要 `machines:write` 和对全部机器的访问，不需要 owner：负责开机器的 Agent 可以把机器接进来。机器要先信任 Beacon 的证书颁发机构才能被访问，而这需要它上面的 root。退役一台机器时，除了在 Beacon 里移除它的记录，也要在机器上去掉这份信任。
 
-Kubernetes 集群的修改方式和机器一样：添加、修改和移除集群需要 `machines:write` 并能访问所有机器；核心集群及这个标记本身需要所有者；位于本机自身地址或链路上的集群，需要主机上的 `beacon kube`。使用集群需要 `kubernetes:access`，以及一条带 `kube` 动作的规则，Agent 自己的规则和它所有者的规则都要有。
+Kubernetes 集群的修改方式和机器一样：添加、修改和移除集群需要 `machines:write` 并能访问所有机器；核心集群及这个标记本身需要所有者；位于本机自身地址或链路上的集群，需要主机上的 `beacon kube`。使用集群需要 `kubernetes:access`，以及一条选中它的规则，Agent 自己的规则和它所有者的规则都要有。
 
 监控指定的机器（它的 `machine`），无论经哪条路径设置、清除或移动（监控的 put 或 patch、删除监控、导入或回滚），都需要 `config:write`、`machines:write`，以及对改前和改后机器的访问。
 
@@ -149,7 +145,7 @@ Kubernetes 集群的修改方式和机器一样：添加、修改和移除集群
 
 `DELETE /api/v1/tokens/{name}` 和控制台的**令牌**页删除能连机器的令牌，或 Agent 的令牌。它们需要 `machines:write` 并能访问全部机器。独立令牌只能由持有它全部 scope、能到它能到的全部机器的调用者删除。Agent 的令牌由这个 Agent 自己、它的所有者，或能管理该所有者 Agent 的管理员（owner，或带 `accounts:write` 的独立令牌）删除，与 Agent 页面相同；其他人、其他 Agent 和令牌都不行。删除立即结束这个令牌；Agent 保留它的其他凭据。Agent 的所有者在 Agent 页面删除它的令牌，不需要 `machines:write`。
 
-机器访问改为明确之前的凭据保持原来能到的机器。升级后的 Beacon 第一次启动时，把没有点名机器的令牌、Agent 和 OAuth 登录改为 `all`，并点名当时所有的核心机器；已经点名机器的列表保持点名。每个不是 owner 的人，账号上点名当时的核心机器。每一项改动都记入审计日志（`machine_access_migrate`）。
+机器访问改为明确之前的凭据保持原来能到的机器。升级后的 Beacon 第一次启动时，把没有点名机器的令牌、Agent 和 OAuth 登录改为 `all`；已经点名机器的列表保持点名。每一项改动都记入审计日志（`machine_access_migrate`）。
 
 令牌是 `lbt_` 加 52 个字符，Beacon 只存它们的 SHA-256。令牌在创建后 1 小时到 2 年之间过期。吊销的令牌立即失效。
 

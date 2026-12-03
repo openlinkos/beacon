@@ -36,13 +36,12 @@ type Transcript struct {
 	textTruncated bool
 }
 
-// SessionView is a session as the API and MCP list it: its record, the link to its page, whether it
-// is open now, and who locked it when it is locked.
+// SessionView is a session as the API and MCP list it: its record, the link to its page, and whether it
+// is open now.
 type SessionView struct {
 	store.SessionRecord
-	Page   string       `json:"page,omitempty"`
-	Live   bool         `json:"live"`
-	Locked *SessionLock `json:"locked,omitempty"`
+	Page string `json:"page,omitempty"`
+	Live bool   `json:"live"`
 }
 
 // page is the signed link to a session's page; "" without a public URL.
@@ -118,7 +117,7 @@ func (g *Gate) sessionViews(f SessionFilter, access *store.SessionAccess) []Sess
 	})
 	out := make([]SessionView, 0, len(rs))
 	for _, r := range rs {
-		view := SessionView{SessionRecord: r, Live: g.Live(r.ID), Locked: g.LockOf(r.ID)}
+		view := SessionView{SessionRecord: r, Live: g.Live(r.ID)}
 		switch {
 		case access == nil:
 			view.Page = g.page(r.ID)

@@ -422,8 +422,7 @@ var (
 // and a person opens it in the browser terminal. Beacon negotiates the terminal type and the window
 // size, sent again on a resize; the person signs in at the device's prompts; the password reaches the
 // device but neither the recording nor the transcript nor any record; the lines entered are the
-// transcript and the command records; a command rule refuses a line, which never reaches the device;
-// the audit log and the chat hear of the session.
+// transcript and the command records, as typed; the audit log and the chat hear of the session.
 func TestTelnetSession(t *testing.T) {
 	e := telnetPeople(t)
 	ctx := context.Background()
@@ -443,11 +442,6 @@ func TestTelnetSession(t *testing.T) {
 	if d, err := e.g.Detail(consoleAlice, "switch-1", "beacon.example.com:17002"); err != nil || !strings.Contains(d.SSHConfig, "User switch-1") || d.Setup != "" || d.Machine.Protocol != "telnet" {
 		t.Errorf("a Telnet device's page has the ssh configuration for its shell and no setup: %+v %v", d, err)
 	}
-	if _, err := e.st.SaveCommandRule(store.CommandRule{Name: "no reloads", Pattern: `^reload`, Action: store.CommandBlock, Priority: 1,
-		Message: "reload in a change window"}, 0, "test", "test"); err != nil {
-		t.Fatal(err)
-	}
-
 	tb := e.openTelnet(t, consoleAlice, "switch-1")
 	if tb.start.Protocol != "telnet" || tb.start.Machine != "switch-1" || tb.start.ID == "" {
 		t.Errorf("the terminal's start: %+v", tb.start)
@@ -462,8 +456,6 @@ func TestTelnetSession(t *testing.T) {
 	waitFor(t, "the window size on the device", func() bool { return slices.Contains(dev.sizes(), "132x43") })
 	tb.typ("show version\r")
 	tb.wait(t, "Uptime 3 days")
-	tb.typ("reload\r")
-	tb.wait(t, "reload in a change window")
 	tb.typ("show clock\r")
 	tb.wait(t, "% Unknown command: show clock")
 	tb.typ("exit\r")
@@ -527,13 +519,13 @@ func TestTelnetSession(t *testing.T) {
 	}
 	var recorded []string
 	for _, r := range recs {
-		recorded = append(recorded, r.Command+"/"+r.Risk)
+		recorded = append(recorded, r.Command)
 		if r.Session != tr.ID {
 			t.Errorf("a record of another session: %+v", r)
 		}
 	}
 	slices.Sort(recorded)
-	if !slices.Equal(recorded, []string{"admin/", "exit/", "reload/blocked", "show clock/", "show version/"}) {
+	if !slices.Equal(recorded, []string{"admin", "exit", "show clock", "show version"}) {
 		t.Errorf("the command records: %q", recorded)
 	}
 	noSecretIn(t, e.dir)
@@ -552,7 +544,7 @@ func TestTelnetSession(t *testing.T) {
 		t.Error("the session is not in the audit log as telnet_shell")
 	}
 	e.g.echo.flush(ctx, true)
-	if !strings.Contains(e.bot.all(), "used Telnet for under a minute, 4 lines entered") || !strings.Contains(e.bot.all(), "refused alice's command on switch-1: reload") {
+	if !strings.Contains(e.bot.all(), "used Telnet for under a minute, 4 lines entered") {
 		t.Errorf("the chat: %q", e.bot.all())
 	}
 }
@@ -590,9 +582,9 @@ func TestTelnetLineMode(t *testing.T) {
 	noSecretIn(t, e.dir)
 }
 
-// TestTelnetLockTerminateRecheck: a session on a Telnet device is locked and unlocked, ended by a person,
-// and closed by Recheck once its person's access is gone, as an SSH browser session is.
-func TestTelnetLockTerminateRecheck(t *testing.T) {
+// TestTelnetTerminateRecheck: a session on a Telnet device is ended by a person, and closed by Recheck
+// once its person's access is gone, as an SSH browser session is.
+func TestTelnetTerminateRecheck(t *testing.T) {
 	e := telnetPeople(t)
 	ctx := context.Background()
 	dev := newTelnetDevice(t, "router")
@@ -601,8 +593,11 @@ func TestTelnetLockTerminateRecheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, rule, err := e.st.SaveAccessRule(store.AccessRule{Name: "switches", Subjects: []store.Subject{{Kind: store.SubjectPerson, Name: "bob"}},
-		Machines: store.MachineSelector{Names: []string{"switch-1"}}, Actions: []string{store.ActionShell}}, 0, "alice", "test", nil)
+		Machines: store.MachineSelector{Names: []string{"switch-1"}}}, 0, "alice", "test", nil)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.DeleteAccessRule(store.EveryoneRuleID, "alice", "test", nil); err != nil { // the rule naming switch-1 is bob's only
 		t.Fatal(err)
 	}
 
@@ -613,18 +608,6 @@ func TestTelnetLockTerminateRecheck(t *testing.T) {
 	tb.typ(telnetPassword + "\r")
 	tb.wait(t, "switch-1# ")
 	id := tb.start.ID
-	if _, err := e.g.Lock(ctx, consoleAlice, id, "checking the uplink"); err != nil {
-		t.Fatal(err)
-	}
-	tb.wait(t, "alice locked this session: checking the uplink")
-	tb.typ("show version\r")
-	time.Sleep(200 * time.Millisecond)
-	if slices.Contains(dev.lines(), "show version") {
-		t.Error("what was typed while locked reached the device")
-	}
-	if err := e.g.Unlock(ctx, consoleAlice, id); err != nil {
-		t.Fatal(err)
-	}
 	tb.typ("show version\r")
 	tb.wait(t, "Uptime 3 days")
 	if err := e.g.Terminate(ctx, consoleAlice, id, "maintenance starts"); err != nil {

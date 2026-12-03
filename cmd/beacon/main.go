@@ -85,7 +85,6 @@ func usage(w io.Writer) {
   beacon user list | user invite -role oncall [-note TEXT]
                                               people, and a one-time link that invites someone
   beacon user disable NAME | user enable NAME | user role NAME ROLE | user reset NAME
-  beacon user machines NAME a,b|none          the critical machines a person who is not an owner reaches
   beacon agent add NAME -owner USER [-preset oncall] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
                                               an agent of USER and its token, with the commands that use it
   beacon agent list | agent remove NAME
@@ -98,9 +97,8 @@ func usage(w io.Writer) {
   beacon token list
   beacon token revoke NAME
   beacon token ssh-key NAME add KEY|@FILE | token ssh-key NAME remove FINGERPRINT
-  beacon token machines NAME all|a,b|none     all: every machine that is not critical, machines added later
-                                              included; a critical machine only when named (name@72h,
-                                              name@2026-12-31, name@never; 30 days by default)
+  beacon token machines NAME all|a,b|none     all: every machine, machines added later included; a
+                                              machine named may end (name@72h, name@2026-12-31)
   beacon machine add NAME HOST[:PORT] [-user beacon] [-accounts a,b:note] [-labels k=v] [-groups g]
          [-platform linux] [-critical] [-note TEXT] [-replace]
                                               pin a machine's host key; prints what the machine needs
@@ -122,22 +120,14 @@ func usage(w io.Writer) {
   beacon machine group list | add NAME [-parent ID] | remove ID | put ID MACHINE… | take ID MACHINE…
   beacon access list | access remove ID | access enable ID | access disable ID
   beacon access add -name N -subjects everyone,user:U,group:G,agent:A,token:T -machines all,NAME,group:ID,label:K=V
-         [-accounts a,b] [-actions shell,exec,upload,download,forward,copy,paste] [-from T] [-until T]
-         [-sources 192.0.2.0/24,…] [-windows 'mon-fri 09:00-18:00;…'] [-time-zone Asia/Shanghai]
-         [-clusters all,NAME,group:ID,label:K=V]
-                                              who reaches which machines, as which accounts, to do what,
-                                              from where and when; and who uses which Kubernetes clusters
-                                              (-clusters, the action kube)
+         [-accounts a,b] [-from T] [-until T] [-clusters all,NAME,group:ID,label:K=V]
+                                              who may use which machines, as which accounts, and which
+                                              Kubernetes clusters: in every way Beacon offers
   beacon access reach user:NAME|agent:NAME|token:NAME
                                               what a subject reaches now
-  beacon access commands list | add -name N -pattern RE [-action block|alert|allow] [-priority 100]
-         [-subjects …] [-machines …] [-message TEXT] | remove ID
-                                              command rules: refuse or flag commands, first match decides
   beacon ssh pause | ssh resume | ssh status
                                               stop or allow agents' access to machines
   beacon ssh terminate SESSION -reason TEXT   end a live session now
-  beacon ssh lock SESSION [-reason TEXT] | ssh unlock SESSION
-                                              hold a live terminal session, then let it go on
   beacon kube add NAME -server https://HOST:6443 [-ca @FILE|-insecure] -token @FILE|-client-cert @FILE -client-key @FILE
          [-impersonate] [-labels k=v] [-groups g] [-critical] [-note TEXT] [-replace]
   beacon kube add NAME -kubeconfig FILE [-context NAME] [...]
@@ -221,7 +211,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 // migrateMachineAccess makes legacy implicit machine access explicit once, then moves machine access
-// onto access rules once, and logs each change.
+// onto access rules once, and logs each change; then makes the rules simple (SimplifyAccessRules).
 func migrateMachineAccess(st *store.Store, log *slog.Logger) error {
 	moved, err := st.MigrateMachineAccess()
 	for _, c := range moved {
@@ -234,7 +224,10 @@ func migrateMachineAccess(st *store.Store, log *slog.Logger) error {
 	for _, r := range rules {
 		log.Info("machine access moved onto an access rule", "rule", r.ID, "summary", store.RuleSummary(r))
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return st.SimplifyAccessRules()
 }
 
 func buildNotificationSenders(cfg *config.Config, log *slog.Logger, countFeishu func()) (
@@ -716,7 +709,6 @@ func serve(args []string, stderr io.Writer) int {
 			} else {
 				gate.UpdateSettings(next.SSH.PublicAddress, next.SSH.SourceAddresses, next.SSH.Keep.D(), nextLang, nil)
 			}
-			gate.SetWatermark(next.SSH.Watermark)
 		}
 		oa.SetSettings(next.PublicURL, !next.OAuth.Documents())
 		webSrv.UpdateSettings(nextLang, next.Location, next.Agents, next.Branding)

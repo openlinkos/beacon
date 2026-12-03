@@ -141,7 +141,7 @@ const GroupKey = `{}:{alertname="ServiceDown",service="hub-example-com"}`
 func GroupID() string { return bridge.GroupID(GroupKey) }
 
 // Token creates a token with scopes and returns its secret. A token with people's scopes is given access
-// to all machines that are not critical, as beacon token create -machines all gives it; tests of a
+// to all machines, as beacon token create -machines all gives it; tests of a
 // narrower access set it themselves.
 func (e *Env) Token(t *testing.T, name string, scopes ...string) string {
 	t.Helper()

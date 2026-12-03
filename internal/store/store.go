@@ -216,7 +216,7 @@ func (g *Group) Firing() bool { return g.Status == "firing" }
 // heartbeat:write token.
 //
 // SSHKeys are the public keys its holder signs in to the SSH channel with, and MachineAccess the machines
-// it may reach there (machine_access.go): all of them that are not critical, or the ones it names.
+// it may reach there (machine_access.go): all of them, or the ones it names.
 //
 // Lifetime is how long it was made to last; a renewal (renew.go) gives it a new secret that expires
 // Lifetime from now, and the old secret (OldHash) stays valid until OldUntil, so that a client can swap
@@ -342,7 +342,11 @@ func OpenWith(o Options) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	if err := s.addClipboardActions(); err != nil {
+	if err := s.dropCommandRules(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := s.SimplifyAccessRules(); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -1149,8 +1153,7 @@ type SessionRecord struct {
 	// device asked for none).
 	Protocol   string `json:"protocol,omitempty"`
 	SignedInAs string `json:"signed_in_as,omitempty"`
-	// Critical says the machine was critical when the session started: only those who reach critical
-	// machines see it.
+	// Critical says the machine was critical (core) when the session started.
 	Critical bool `json:"critical,omitempty"`
 	// Cluster, Namespace, Pod and Container say where a session in a Kubernetes pod ran: an exec, an
 	// attach or a port-forward through Beacon's proxy (package kube), whose Machine is then
@@ -1163,15 +1166,15 @@ type SessionRecord struct {
 	RecordingState  EvidenceState `json:"recording_state,omitempty"`
 	TranscriptState EvidenceState `json:"transcript_state,omitempty"`
 	// Stopped says Beacon closed the session itself, and why: StoppedRecordingLimit,
-	// StoppedRecordingFailed, StoppedTerminated (by StoppedBy, for StopReason) or StoppedBlocked (a
-	// command rule refused its command).
+	// StoppedRecordingFailed or StoppedTerminated (by StoppedBy, for StopReason); blocked on sessions
+	// whose command a command rule refused, before command rules were removed.
 	Stopped    string `json:"stopped,omitempty"`
 	StoppedBy  string `json:"stopped_by,omitempty"`
 	StopReason string `json:"stop_reason,omitempty"`
 
 	// Account is the machine's account the session signed in as; empty on sessions from before
 	// machines had several. Job is the job it ran for; Risk is high when a command rule flagged one
-	// of its commands.
+	// of its commands, before command rules were removed.
 	Account string `json:"account,omitempty"`
 	Job     string `json:"job,omitempty"`
 	Risk    string `json:"risk,omitempty"`
@@ -1223,9 +1226,6 @@ type SessionParticipant struct {
 
 // StoppedTerminated is the Stopped of a session someone ended (Gate.Terminate).
 const StoppedTerminated = "terminated"
-
-// StoppedBlocked is the Stopped of a session whose command a command rule refused.
-const StoppedBlocked = "blocked"
 
 // StoppedRecordingLimit is the Stopped of a session closed when its recording reached its cap.
 const StoppedRecordingLimit = "recording_limit"

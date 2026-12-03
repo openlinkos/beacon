@@ -14,22 +14,17 @@ import (
 )
 
 // ShellEvent carries terminal stdin bytes or a dynamic PTY window resize from an interactive client.
-// Paste marks input the person pasted, which the access rules' paste action must allow.
 type ShellEvent struct {
 	Input      []byte
-	Paste      bool
 	Resize     bool
 	Cols, Rows int
 }
 
 // ShellStart is a terminal's session as it starts: its ID, the machine and the account signed in as
-// (on a Telnet device, the account the access rules allowed, whose login Beacon keeps), the
-// protocol (ssh or telnet), whether the access rules let the person copy from it and paste into it (the
-// console's terminal enforces both), and the name to show over it as a watermark (none: no watermark).
+// (on a Telnet device, the account the access rules allowed, whose login Beacon keeps), and the
+// protocol (ssh or telnet).
 type ShellStart struct {
 	ID, Machine, Account, Protocol string
-	Copy, Paste                    bool
-	Watermark                      string
 }
 
 // ShellIO connects an interactive terminal frontend (such as the console's WebSocket terminal) to
@@ -41,18 +36,9 @@ type ShellIO struct {
 	Started    func(ShellStart) // the session as it starts, after OnStart
 	Output     func(data []byte) error
 	Events     <-chan ShellEvent
-	// Locked says that someone locked the session (the lock) or unlocked it (nil), after the line in the
-	// terminal that says so; may be nil.
-	Locked func(*SessionLock)
 	// Participants says who is in the session through a share (share.go) whenever that changes, after
 	// the line in the terminal that says who joined or left; may be nil.
 	Participants func([]Participant)
-}
-
-// mayClipboard reports whether who may copy or paste (action) in a terminal on m as its account, now.
-func (g *Gate) mayClipboard(who Actor, m store.Machine, action string) bool {
-	p, ok := g.principal(who)
-	return ok && p.Allows(m, m.User, action)
 }
 
 // InteractiveShell opens a CA-certified PTY shell on machineName for who, recording asciicast v3
@@ -63,7 +49,7 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 	if err := g.requireLeader(); err != nil {
 		return Transcript{}, err
 	}
-	m, err := g.admitAny(who, machineName, ioStreams.Account, store.ActionShell)
+	m, err := g.admitAny(who, machineName, ioStreams.Account)
 	if err != nil {
 		g.refuseAudit(who, machineName, err)
 		return Transcript{}, err
@@ -80,10 +66,10 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 		ended.Store(true)
 		cancel()
 	}
-	untrack := g.track(stop, who, m.Name, &m, store.ActionShell)
+	untrack := g.track(stop, who, m.Name, &m)
 	defer untrack()
 
-	if err := g.stillCheck(who, m, store.ActionShell); err != nil {
+	if err := g.stillCheck(who, m); err != nil {
 		g.refuseAudit(who, m.Name, err)
 		return Transcript{}, err
 	}
@@ -91,7 +77,7 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 	cl, err := g.dial(ctx, m, who, connID)
 	if err != nil {
 		if ended.Load() {
-			return Transcript{}, g.endedError(who, m, store.ActionShell)
+			return Transcript{}, g.endedError(who, m)
 		}
 		return Transcript{}, err
 	}
@@ -108,7 +94,7 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 	if err := s.start("shell", ""); err != nil {
 		return Transcript{}, err
 	}
-	screen := &lineScreen{g: g, who: who, m: m, s: s}
+	lines := &lineLog{g: g, who: who, m: m, s: s}
 
 	// Request a PTY on the remote machine and launch the shell-integrated shell.
 	ptyReq := struct {
@@ -133,8 +119,8 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 			return Transcript{}, fmt.Errorf("%w: remote host refused shell start", ErrUnreachable)
 		}
 	}
-	s.takeInput(tch, screen) // the shell runs: what is typed may reach it, the user's and participants'
-	g.terminalStarted(who, m, s, ioStreams)
+	s.takeInput(tch, lines) // the shell runs: what is typed may reach it, the user's and participants'
+	g.terminalStarted(m, s, ioStreams)
 
 	var exit atomic.Pointer[int]
 	reqsDone := make(chan struct{})
@@ -224,13 +210,6 @@ func (g *Gate) terminalSession(who Actor, m store.Machine, id string, io ShellIO
 	}
 	s.terminate = stop
 	s.notify = func(msg string) { _, _ = term.Write([]byte("\r\n" + msg + "\r\n")) }
-	if io.Locked != nil {
-		s.lockNote = func(l *SessionLock) {
-			term.mu.Lock()
-			defer term.mu.Unlock()
-			io.Locked(l)
-		}
-	}
 	if io.Participants != nil {
 		s.peopleNote = func(ps []Participant) {
 			term.mu.Lock()
@@ -241,25 +220,19 @@ func (g *Gate) terminalSession(who Actor, m store.Machine, id string, io ShellIO
 	return s, term
 }
 
-// terminalStarted tells the frontend the session started: its ID, and what the access rules let the
-// person do in it.
-func (g *Gate) terminalStarted(who Actor, m store.Machine, s *session, io ShellIO) {
+// terminalStarted tells the frontend the session started: its ID, the machine, the account and the
+// protocol.
+func (g *Gate) terminalStarted(m store.Machine, s *session, io ShellIO) {
 	if io.OnStart != nil {
 		io.OnStart(s.rec.ID)
 	}
 	if io.Started != nil {
-		st := ShellStart{ID: s.rec.ID, Machine: m.Name, Account: m.User, Protocol: m.ProtocolName(),
-			Copy: g.mayClipboard(who, m, store.ActionCopy), Paste: g.mayClipboard(who, m, store.ActionPaste)}
-		if g.watermark(m) {
-			st.Watermark = who.Name
-		}
-		io.Started(st)
+		io.Started(ShellStart{ID: s.rec.ID, Machine: m.Name, Account: m.User, Protocol: m.ProtocolName()})
 	}
 }
 
 // terminalInput passes a terminal's events to its session until they end, or ctx does (cancelled is
-// called then): each resize is recorded, then given to resize; what is typed goes through typeIn, unless
-// the session is locked, and a paste only as the access rules allow it now. When the frontend's events
+// called then): each resize is recorded, then given to resize; what is typed goes through typeIn. When the frontend's events
 // end, done closes the machine's input.
 func (g *Gate) terminalInput(ctx context.Context, who Actor, m store.Machine, s *session, events <-chan ShellEvent, resize func(cols, rows int), cancelled, done func()) {
 	defer s.stopInput()
@@ -285,13 +258,6 @@ func (g *Gate) terminalInput(ctx context.Context, who Actor, m store.Machine, s 
 				resize(c, r)
 				continue
 			}
-			if s.held() { // locked: what is typed is dropped, not kept for later
-				continue
-			}
-			if ev.Paste && !g.mayClipboard(who, m, store.ActionPaste) { // read afresh: a rule may have changed
-				s.notify("beacon: the access rules do not allow pasting into this terminal")
-				continue
-			}
 			if !s.typeIn(nil, ev.Input) {
 				return
 			}
@@ -310,7 +276,7 @@ func (g *Gate) terminalEnd(t Transcript, who Actor, m store.Machine, cut bool) (
 	case t.Stopped == store.StoppedTerminated:
 		return t, fmt.Errorf("%w: %s ended session %s: %s", ErrTerminated, t.StoppedBy, t.ID, t.StopReason)
 	case cut:
-		return t, g.endedError(who, m, store.ActionShell)
+		return t, g.endedError(who, m)
 	}
 	return t, nil
 }

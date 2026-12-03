@@ -3,16 +3,12 @@
 // recorded session on the machine as the signed-in person and answers {type: ready|error|exit} in text frames and the
 // session's output in binary frames; keystrokes go back as binary frames and the size as
 // {type: "resize", cols, rows}. It fits its box, takes the person's font and theme (or follows the
-// console's), finds text, and opens links. The server says when someone locks the session and lets it
-// go on ({type: locked|unlocked}), which onEvent passes on. With
-// watch it shows a live session read-only instead, at the session's own size. With join it joins a live
+// console's), finds text, and opens links. With watch it shows a live session read-only instead, at the
+// session's own size. With join it joins a live
 // session someone shared (GET /api/v1/sessions/{id}/shares/{share}/join): the same view, and what the
 // person types goes to the machine when the share and their own access let them type. Who joins or leaves
 // a shared session is said in the terminal as a line, and who is in it through onEvent. What goes wrong is
-// said through onEvent, for the page to show beside the terminal: never written into it. The server says
-// whether the access rules let the person copy from the terminal and paste into it, which it enforces
-// (pastes go as {type: "paste"}, which the server checks again), and whether to show a watermark over it:
-// the person's name, the session and the time.
+// said through onEvent, for the page to show beside the terminal: never written into it.
 import { lazy, Suspense } from 'react'
 import type { TerminalFont, TerminalTheme } from '../lib/terminal-prefs'
 
@@ -26,10 +22,7 @@ export type TerminalEvent = {
   status: TerminalStatus
   sessionId?: string // the recorded session, once the server names it
   user?: string // the account on the machine
-  copy?: boolean // whether the access rules let the person copy from it (false: not)
-  paste?: boolean // and paste into it
   error?: { text: string; code?: string; technical?: string } // what failed, in the person's words
-  locked?: { by: string; reason?: string } // someone locked the session: nothing typed reaches the machine
   participants?: TerminalPerson[] // who is in it through a share now
   you?: TerminalPerson // joining: the person's own place
   session?: { machine: string; account?: string; agent: string; principal?: string } // watching or joining: whose session
@@ -41,7 +34,7 @@ export type TerminalHandle = {
   findPrevious: (text: string) => boolean
   clearSearch: () => void
   paste: (text: string) => void
-  send: (text: string, paste: boolean) => void // input from elsewhere (typing in every tab): sent as is, not shown as typed here
+  send: (text: string) => void // input from elsewhere (typing in every tab): sent as is, not shown as typed here
 }
 
 export type TerminalProps = {
@@ -58,8 +51,7 @@ export type TerminalProps = {
   failedText: string // what to say when the connection is refused before it opens
   onEvent?: (event: TerminalEvent) => void
   onHandle?: (handle: TerminalHandle | null) => void
-  onInput?: (text: string, paste: boolean) => void // what the person typed or pasted here, after it was sent
-  onRefused?: (what: 'copy' | 'paste') => void // a copy or paste the access rules do not allow
+  onInput?: (text: string) => void // what the person typed or pasted here, after it was sent
 }
 
 const XTerm = lazy(() => import('./terminal-xterm'))

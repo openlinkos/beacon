@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-97f9d7f3
+sourceHash: sha256-5d550916
 ---
 
 # 运维控制台
@@ -59,7 +59,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 先在**概览**查看需要处理的事项。侧栏里每个页面只管一类东西，并以它命名；一样东西能做的事都在它自己的页面里（网页终端在机器里，Agent 的令牌在 Agent 里）。侧栏的分组：
 
 - **监控**：**监控项**、**告警**（静默和已恢复的告警是它的视图）、**状态页**、**计划维护**、**检测点**和**通知渠道**。
-- **机器**：**机器**、**终端**、**作业**、**授权规则**和**命令规则**。
+- **机器**：**机器**、**终端**、**Kubernetes 集群**、**作业**和**授权规则**。
 - **密码库**：**条目**、**集合**、**Send**、**紧急访问**、**工具**（生成器、导入和导出）和**安全报告**。
 - **审计**：**会话**、**命令记录**、**文件传输**、**登录日志**、**审计日志**和**变更记录**。
 - **管理**：**成员**、**用户组**、**Agent**、**令牌**、**设置**，以及 **MCP** 和 **API**，即 Agent 和程序怎么连到 Beacon。
@@ -78,12 +78,12 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 | `/workspace/locations`、`/workspace/locations/{id}` | 检测点，带区域、网络和各自现在有多少监控项失败；可以添加、修改和删除，并签发它的检测点令牌 |
 | `/workspace/notifications`、`/workspace/notifications/{id}` | 通知渠道，各带服务商的设置和**发送测试** |
 | `/workspace/machines`、`/workspace/machines/{name}` | 按分组树排列的机器，带标签、账号、连接状态和最近会话；机器的抽屉里有谁能访问它、**检测 SSH**、**打开终端**、给你自己的 `ssh` 用的配置、机器需要的设置和设置历史（[机器和访问](machines.md)）。星标标出你收藏的机器，**收藏**把它们放在这棵树和终端的树的最前面（`PUT /api/v1/machines/{name}/favourite`） |
-| `/workspace/terminal` | 网页终端：左边是你能访问的机器树，每个会话一个标签，可选登录账号，还有基于 SFTP 的文件管理（`?machine=` 直接打开某台机器）。**并排**同时显示两个标签页；**在所有标签页输入**把你输入的内容发到每个打开的会话，上方有横幅提示，每个会话各自检查、各自记录；复制和粘贴遵循访问规则的 `copy` 和 `paste`；核心机器的终端上淡淡地铺着带你名字、时间和会话的水印（`ssh.watermark`）。**终端外观**（滑块图标）选择字号、字体（控制台的等宽字体、JetBrains Mono、Fira Code、Source Code Pro、Cascadia Mono、Menlo、Consolas 或 DejaVu Sans Mono，需已安装）和主题（跟随控制台的浅色或深色，或深色、浅色、Solarized 深色、Solarized 浅色、高对比度）：每个标签页立即生效，并保存在你的账号里，在你登录的每个浏览器上都一样（`PUT /api/v1/me/preferences`）。会话被人锁定的标签页会显示是谁，直到解锁。**共享**把标签页的会话共享给某个人或做成链接，用于观看或观看并输入，旁边的按钮列出谁加入了，可以移除对方或结束共享（[会话、命令和传输](machines.md#sessions)）。Telnet 设备和其他机器一样在标签页里打开，标着 **Telnet**，没有账号可选，也没有文件管理：Beacon 用它保存的登录信息登录（在机器抽屉的**设备登录信息**里设置），否则由你在它的提示符处登录（[Telnet 设备](machines.md#telnet-devices)） |
+| `/workspace/terminal` | 网页终端：左边是你能访问的机器树，每个会话一个标签，可选登录账号，还有基于 SFTP 的文件管理（`?machine=` 直接打开某台机器）。**并排**同时显示两个标签页；**在所有标签页输入**把你输入的内容发到每个打开的会话，上方有横幅提示，每个会话各自检查、各自记录。**终端外观**（滑块图标）选择字号、字体（控制台的等宽字体、JetBrains Mono、Fira Code、Source Code Pro、Cascadia Mono、Menlo、Consolas 或 DejaVu Sans Mono，需已安装）和主题（跟随控制台的浅色或深色，或深色、浅色、Solarized 深色、Solarized 浅色、高对比度）：每个标签页立即生效，并保存在你的账号里，在你登录的每个浏览器上都一样（`PUT /api/v1/me/preferences`）。**共享**把标签页的会话共享给某个人或做成链接，用于观看或观看并输入，旁边的按钮列出谁加入了，可以移除对方或结束共享（[会话、命令和传输](machines.md#sessions)）。Telnet 设备和其他机器一样在标签页里打开，标着 **Telnet**，没有账号可选，也没有文件管理：Beacon 用它保存的登录信息登录（在机器抽屉的**设备登录信息**里设置），否则由你在它的提示符处登录（[Telnet 设备](machines.md#telnet-devices)） |
 | `/workspace/clusters` | Kubernetes 集群：由 Beacon 保管凭据的集群，显示服务器和凭据类型（从不显示凭据的值）；添加、修改、检查和移除集群，下载带有你自己的 `kubectl` 凭据的 kubeconfig，查看它最近的请求（[Kubernetes 集群](kubernetes.md)） |
 | `/workspace/jobs`、`/workspace/jobs/{id}` | 在多台机器上同时执行的命令，以及每台机器的输出和退出码；或者发送到多台机器同一路径的文件（[向多台机器发送文件](machines.md#send-a-file)） |
 | `/workspace/job-schedules` | 定时作业：每隔若干分钟或按 cron 在机器上运行的命令，每次运行都是一个作业，附最近的运行（[定时作业](machines.md#scheduled-jobs)） |
-| `/workspace/access-rules`、`/workspace/command-rules` | 谁能以哪个账号、为做什么访问哪些机器；哪些命令会被拦截或标记 |
-| `/workspace/sessions`、`/workspace/sessions/{id}`、`/workspace/sessions/{id}/live`、`/workspace/sessions/{id}/join/{share}` | 成员和 Agent 的 SSH 会话：在线的可以实时查看、锁定、共享或强制断开，结束的可以回放，带命令和文件传输（[见下](#the-sessions-page-and-its-replay)）；上方是**共享给我的**，还有加入后的共享会话；**导出 CSV** |
+| `/workspace/access-rules` | 谁能以哪些账号使用哪些机器，以及哪些 Kubernetes 集群 |
+| `/workspace/sessions`、`/workspace/sessions/{id}`、`/workspace/sessions/{id}/live`、`/workspace/sessions/{id}/join/{share}` | 成员和 Agent 的 SSH 会话：在线的可以实时查看、共享或强制断开，结束的可以回放，带命令和文件传输（[见下](#the-sessions-page-and-its-replay)）；上方是**共享给我的**，还有加入后的共享会话；**导出 CSV** |
 | `/workspace/commands`、`/workspace/file-transfers` | 经 Beacon 执行的每条命令，以及谁、在哪台机器、退出码，还有经转发发出的每条 SQL 语句（**SQL 语句**）；每次上传和下载的文件；**导出 CSV** |
 | `/workspace/vault`、`/workspace/vault/items/{id}` | 密码库条目：筛选、可快速复制的列表和打开的条目（[密码库](vault.md#in-the-console)）；`/workspace/vault/collections`、`/sends`、`/emergency-access`、`/tools/generator`、`/tools/import`、`/tools/export` 和 `/reports` 是它的其他页面 |
 | `/workspace/people`、`/workspace/people/{username}` | 成员，以及待使用的邀请和重设密码链接；成员的抽屉里有角色、两步验证、登录会话、Agent 和重设链接（[邀请你的团队](people.md)）。旧的 `/workspace/members` 地址会转到这里 |
@@ -211,7 +211,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 
 ## 会话页与回放 {#the-sessions-page-and-its-replay}
 
-**会话**列出机器上的每个 shell、命令、传输和工具调用，最新的在前，带操作者、机器、内容、时长和退出码。**进行中**、**结束**和**高危**可以筛选列表，也可以按机器和操作者筛选。**导出 CSV** 下载筛选选中的行，最多 10,000 行，符合条件的更多时会说明；**命令记录**、**文件传输**、**登录日志**和**审计日志**也有（[会话、命令和传输](machines.md#sessions)）。会话页显示：
+**会话**列出机器上的每个 shell、命令、传输和工具调用，最新的在前，带操作者、机器、内容、时长和退出码。**进行中**和**结束**可以筛选列表，也可以按机器和操作者筛选。**导出 CSV** 下载筛选选中的行，最多 10,000 行，符合条件的更多时会说明；**命令记录**、**文件传输**、**登录日志**和**审计日志**也有（[会话、命令和传输](machines.md#sessions)）。会话页显示：
 
 - 机器和账号、操作者、会话类型及其命令；
 - **开始**、**结束**、**退出码**、**经由**（ssh、MCP 还是 API）和**输入 / 输出字节**；会话被终止时，谁终止的、为什么；由作业执行时，它的**作业**；
@@ -221,9 +221,9 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 - 到数据库的转发有**数据库**（哪种协议、登录的数据库和用户）和 **SQL 语句**：记录了多少条，Beacon 从某处停止读取时为什么之后不再记录，以及每条语句和它的数据库（[连数据库](machines.md#databases)）；
 - 不带终端执行的命令有**输出**，传过文件的会话有**文件传输**。
 
-进行中的会话有**实时观看**；有 `machines:write` 的人还有**结束会话**，需要填写原因。带终端的进行中会话还有**锁定**（先确认，原因选填），锁定后有**解锁**：会话的那一行、会话页和实时观看页都会显示是谁锁定的，它的使用者的终端也会显示（[会话、命令和传输](machines.md#sessions)）。所有者的 **…** 菜单里有**创建分享链接**和**撤销所有分享链接**（[签名链接](#signed-links)）。
+进行中的会话有**实时观看**；有 `machines:write` 的人还有**结束会话**，需要填写原因。所有者的 **…** 菜单里有**创建分享链接**和**撤销所有分享链接**（[签名链接](#signed-links)）。
 
-带终端的进行中会话可以共享，让别人从控制台加入：会话自己的使用者在终端工具栏点**共享**，有 `machines:write` 的人在它的实时观看页点。会话页的签名链接与此不同：它把会话页和回放给没有账号的人看。**会话**页列表上方的**共享给我的**列出共享给你的进行中会话，每个都有**加入**。加入后的会话从终端的当前画面开始显示，还显示谁也在会话里，以及你能不能输入。共享允许输入、但你自己的访问规则不给你这台机器的 shell 时，你只能观看，页面会说明原因（[会话、命令和传输](machines.md#sessions)）。
+带终端的进行中会话可以共享，让别人从控制台加入：会话自己的使用者在终端工具栏点**共享**，有 `machines:write` 的人在它的实时观看页点。会话页的签名链接与此不同：它把会话页和回放给没有账号的人看。**会话**页列表上方的**共享给我的**列出共享给你的进行中会话，每个都有**加入**。加入后的会话从终端的当前画面开始显示，还显示谁也在会话里，以及你能不能输入。共享允许输入、但你自己的访问规则不让你以会话的账号使用这台机器时，你只能观看，页面会说明原因（[会话、命令和传输](machines.md#sessions)）。
 
 SFTP 和端口转发保留连接信息而不是录像，页面会这样说明。未提供可用命令集成的 shell 可能有回放，但不列出命令。
 

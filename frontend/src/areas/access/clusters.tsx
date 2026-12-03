@@ -57,7 +57,7 @@ export function ClustersPage() {
         actions={writer && <button type="button" className="button primary" onClick={() => setAdding(true)}><Icon name="plus" size="xs" /><span>{t('Add cluster')}</span></button>} />
       <DataTable label={t('Kubernetes clusters')} rows={list.data?.clusters} loading={list.loading} error={list.error && errorText(list.error)} columns={columns}
         rowKey={c => c.name} urlState searchPlaceholder={t('Search clusters')} onRowClick={c => setQuery({ cluster: c.name })} activeKey={open}
-        empty={<EmptyState icon="container" title={t('No clusters')}>{t('Add a cluster with its API server and a credential (a ServiceAccount\'s token, say). An access rule with the action kube then lets people and agents use it.')}</EmptyState>} />
+        empty={<EmptyState icon="container" title={t('No clusters')}>{t('Add a cluster with its API server and a credential (a ServiceAccount\'s token, say). An access rule that selects it then lets people and agents use it.')}</EmptyState>} />
       {(adding || selected) && (
         <ClusterDrawer key={selected?.name ?? 'new'} cluster={adding ? undefined : selected} editable={writer}
           onClose={() => { setAdding(false); setQuery({ cluster: null }) }}
@@ -254,7 +254,7 @@ function ClusterDrawer({ cluster, editable, onClose, onSaved }: { cluster?: Clus
               {groups.data?.groups.length === 0 && <li className="muted-text">{t('No machine groups')}</li>}
             </ul>
           </Field>
-          <label className="check-line"><input type="checkbox" checked={critical} disabled={!owner} onChange={e => setCritical(e.target.checked)} /> {t('Core: rules select it only by name, and only an owner changes it')}</label>
+          <label className="check-line"><input type="checkbox" checked={critical} disabled={!owner} onChange={e => setCritical(e.target.checked)} /> {t('Core: only an owner changes it, or the mark')}</label>
           <Field label={t('Note')} htmlFor="cl-note"><input id="cl-note" value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></Field>
         </fieldset>
         {error && <p className="operation-error" role="alert">{error}</p>}

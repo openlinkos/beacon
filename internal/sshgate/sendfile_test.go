@@ -67,7 +67,7 @@ func TestSendFile(t *testing.T) {
 		t.Errorf("the audit log: %+v", entries)
 	}
 
-	// a rule without upload refuses the machine
+	// a rule that gives none of the machine's accounts refuses it
 	code, _, _ := e.st.CreateSetupLink()
 	if _, err := e.st.Join(code, "alice", "", "correct horse battery"); err != nil {
 		t.Fatal(err)
@@ -79,8 +79,8 @@ func TestSendFile(t *testing.T) {
 	if _, err := e.st.DeleteAccessRule(store.EveryoneRuleID, "alice", "test", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := e.st.SaveAccessRule(store.AccessRule{Name: "box, commands only", Subjects: []store.Subject{{Kind: store.SubjectPerson, Name: "bob"}},
-		Machines: store.MachineSelector{Names: []string{"box"}}, Actions: []string{store.ActionExec}}, 0, "alice", "test", nil); err != nil {
+	if _, _, err := e.st.SaveAccessRule(store.AccessRule{Name: "box, as deploy", Subjects: []store.Subject{{Kind: store.SubjectPerson, Name: "bob"}},
+		Machines: store.MachineSelector{Names: []string{"box"}}, Accounts: []string{"deploy"}}, 0, "alice", "test", nil); err != nil {
 		t.Fatal(err)
 	}
 	j, err = e.g.SendFile(ctx, Actor{Name: "bob", Via: "console", Key: "user:bob"}, SendFileInput{Name: "x", Path: "/tmp/x", Machines: []string{"box"}}, content)
@@ -88,6 +88,6 @@ func TestSendFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	if r := e.waitJob(t, j.ID).Results[0]; r.State != "refused" || r.Code != "access.denied" {
-		t.Errorf("without upload: %+v", r)
+		t.Errorf("as an account box does not have: %+v", r)
 	}
 }

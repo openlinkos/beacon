@@ -6,7 +6,7 @@ package i18n
 const zhName = "简体中文"
 
 var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of which mention tokens; no credential here
-	// shared by the bastion (a live session) and the vault
+	// the vault
 	"Lock":   "锁定",
 	"Unlock": "解锁",
 	// Incident starts and resolved outcomes.
@@ -372,15 +372,14 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Pause all SSH access": "暂停全部 SSH 访问",
 	"Resume SSH access":    "恢复 SSH 访问",
 	// tokens
-	"SSH keys": "SSH 密钥",
-	"Created":  "创建于",
-	"Expires":  "到期",
-	"Renewed":  "续期于",
-	"All machines except core ones, including ones added later": "全部非核心机器（含以后添加的）",
-	"Selected machines":                          "指定机器",
+	"SSH keys":          "SSH 密钥",
+	"Created":           "创建于",
+	"Expires":           "到期",
+	"Renewed":           "续期于",
+	"Selected machines": "指定机器",
 	"There are no machines available to select.": "暂无可选机器。",
-	"All machines":                               "全部机器",
-	"Revoke":                                     "吊销",
+	"All machines": "全部机器",
+	"Revoke":       "吊销",
 	// the configuration
 	"Version":      "版本",
 	"Name":         "名称",
@@ -605,8 +604,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Probe location": "检测点",
 	"Silences":       "静默规则",
 	// machines added, changed and removed from the console
-	"Machine %s is critical: these credentials name it and keep it until %s at the latest: %s": "机器 %[1]s 已标为核心机器：以下凭据点名了它，最迟到 %[2]s 为止仍能访问：%[3]s",
-	"Only a person, or beacon ssh resume on the host, resumes SSH access.":                     "只有人，或在主机上执行 beacon ssh resume，才能恢复 SSH 访问。",
+	"Only a person, or beacon ssh resume on the host, resumes SSH access.": "只有人，或在主机上执行 beacon ssh resume，才能恢复 SSH 访问。",
 	// HTTP monitor and maintenance forms
 	"Cancel":               "取消",
 	"Remove monitor":       "删除监控项",
@@ -705,21 +703,10 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"The shell's commands and exit statuses are split by marks in its output, which programs in the session can also print: a guide only. The recording keeps what was typed and printed.": "shell 的命令和退出码按输出中的标记切分，会话里的程序也能打印这些标记，只能作参考。录像保留了键入和输出的原始内容。",
 	// an agent's silence, which leaves people notified
 	"Silenced by agent %s until %s; people are still notified": "Agent %s 静默到 %s，仍会通知值班的人",
-	// machine access: all machines that are not critical, or the ones named; a critical one only when named
-	"Critical machines": "核心机器",
-	"I confirm this client may reach the critical machines ticked": "我确认这个客户端可以访问所勾选的核心机器",
-	"Choose machines from the list.":                               "请从列表中选择机器。",
-	"Choose which machines it reaches.":                            "请选择它能访问哪些机器。",
-	"Only an owner gives access to critical machines.":             "只有所有者能授予核心机器的访问。",
-	"all machines that are not critical":                           "全部非核心机器",
-	"all machines that are not critical, and critical machines %s": "全部非核心机器，以及核心机器 %s",
-	"no machines": "无机器",
-	"%s set the critical machines %s reaches to %s via %s":                     "%[1]s 经%[4]s把 %[2]s 可访问的核心机器设为%[3]s",
-	"Tick at least one machine, or choose all machines that are not critical.": "请至少勾选一台机器，或选择全部非核心机器。",
-	"Critical machines are reached only when named. Tick only those this client must reach; it reaches them for %d days at most, and never longer than the agent does.": "核心机器只有被点名才能访问。只勾选这个客户端必须访问的；它最多可访问 %d 天，且不会比这个 Agent 本身更久。",
-	"Agent %s reaches no machine that is not critical, so this sign-in reaches none of them.":                                                                           "Agent %s 不能访问任何非核心机器，所以这次登录也访问不到非核心机器。",
-	"Agent %s reaches no machine that is not critical, so this sign-in reaches only the critical machines you tick below, or none.":                                     "Agent %s 不能访问任何非核心机器，所以这次登录只能访问你在下面勾选的核心机器，不勾则一台都访问不到。",
-	"Confirm that this client may reach the critical machines you ticked, or untick them.":                                                                              "请确认这个客户端可以访问所勾选的核心机器，或取消勾选。",
+	// machine access: all machines, or the ones named
+	"Choose machines from the list.":    "请从列表中选择机器。",
+	"Choose which machines it reaches.": "请选择它能访问哪些机器。",
+	"no machines":                       "无机器",
 	// Unified Console Workspace, Database Settings, Credential Custody, Web SSH & Localized Audit/MCP
 	"%s enrolled %s (%s) via %s":                              "%[1]s 经 %[4]s 签发了节点令牌 %[2]s（%[3]s）",
 	"%s rotated the rule engine token via %s":                 "%[1]s 经 %[2]s 轮换了规则引擎令牌",

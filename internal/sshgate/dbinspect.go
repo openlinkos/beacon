@@ -23,8 +23,7 @@ import (
 // a goroutine of its own, through a bounded queue: the relay never waits for it and passes every byte
 // as it came. Whatever Beacon cannot read (TLS, the compressed protocol, bytes that are not the
 // protocol, a message over maxDBMessage) stops the reading, not the forward, and the forward's record
-// says why (store.ForwardDatabase). Command rules do not apply to statements: they are recorded, not
-// screened.
+// says why (store.ForwardDatabase). Statements are recorded, never screened.
 
 const (
 	// maxDBMessage is the largest message the inspector reads whole (a statement, signing in); a larger

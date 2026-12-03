@@ -83,8 +83,7 @@ func (b *Bridge) mayRevoke(who Actor, t store.Token) error {
 			return fmt.Errorf("%w: token %s holds %s, which you do not; an owner, or beacon token revoke on the host, deletes it", ErrForbidden, t.Name, sc)
 		}
 	}
-	critical := b.d.Store.CriticalMachines()
-	if !t.Live(b.now()).Within(p.MachineAccess, func(m string) bool { return critical[m] }) {
+	if !t.Live(b.now()).Within(p.MachineAccess) {
 		return fmt.Errorf("%w: token %s reaches machines you do not; an owner, or beacon token revoke on the host, deletes it", ErrForbidden, t.Name)
 	}
 	return nil

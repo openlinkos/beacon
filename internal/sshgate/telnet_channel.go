@@ -10,8 +10,8 @@ import (
 
 // telnetSession is a session channel of an ssh client's connection to a Telnet device (ssh switch-1
 // through the channel): its shell, which Beacon opens as a Telnet session (telnet.go), signed in with the
-// login Beacon keeps, recorded, and with each line checked against the command rules, as in the
-// console's terminal. With a terminal (ssh -t) the device gets its size and each change of it; without
+// login Beacon keeps, and recorded, each line entered a command of its own, as in the console's
+// terminal. With a terminal (ssh -t) the device gets its size and each change of it; without
 // one (ssh -T, lines piped in) it gets 120 by 36. A command (ssh switch-1 'show version') or a subsystem
 // (sftp) is refused: the device has no files, and run_command types a command at its prompt. The session
 // ends when the device closes the connection, with exit status 0, or when the client closes the channel;

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,7 +19,7 @@ import (
 	"github.com/openlinkos/beacon/internal/wsconn"
 )
 
-// The bastion's routes: machines and their groups, access and command rules, sessions (live and
+// The bastion's routes: machines and their groups, access rules, sessions (live and
 // recorded), command records, file transfers and jobs, and the pause switch.
 
 func init() { Routes = append(Routes, bastionRoutes...) }
@@ -38,11 +39,8 @@ var bastionRoutes = []string{
 	"POST /api/v1/machine-groups/{id}/machines",
 	"GET /api/v1/access-rules", "POST /api/v1/access-rules", "GET /api/v1/access-rules/{id}", "PATCH /api/v1/access-rules/{id}",
 	"DELETE /api/v1/access-rules/{id}", "GET /api/v1/access",
-	"GET /api/v1/command-rules", "POST /api/v1/command-rules", "GET /api/v1/command-rules/{id}", "PATCH /api/v1/command-rules/{id}",
-	"DELETE /api/v1/command-rules/{id}", "POST /api/v1/command-rules/check",
 	"GET /api/v1/sessions", "GET /api/v1/sessions/{id}", "GET /api/v1/sessions/{id}/recording", "GET /api/v1/sessions/{id}/commands",
 	"GET /api/v1/sessions/{id}/transfers", "POST /api/v1/sessions/{id}/terminate", "GET /api/v1/sessions/{id}/live",
-	"POST /api/v1/sessions/{id}/lock", "POST /api/v1/sessions/{id}/unlock",
 	"GET /api/v1/commands", "GET /api/v1/file-transfers",
 	"GET /api/v1/jobs", "POST /api/v1/jobs", "POST /api/v1/jobs/files", "GET /api/v1/jobs/{id}", "POST /api/v1/jobs/{id}/stop",
 }
@@ -91,21 +89,12 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/v1/access-rules/{id}", s.with("machines:write", s.deleteAccessRule))
 	mux.Handle("GET /api/v1/access", s.with("status:read|machines:ssh", s.subjectAccess))
 
-	mux.Handle("GET /api/v1/command-rules", s.with("status:read", s.listCommandRules))
-	mux.Handle("POST /api/v1/command-rules", s.with("machines:write", s.saveCommandRule))
-	mux.Handle("GET /api/v1/command-rules/{id}", s.with("status:read", s.getCommandRule))
-	mux.Handle("PATCH /api/v1/command-rules/{id}", s.with("machines:write", s.saveCommandRule))
-	mux.Handle("DELETE /api/v1/command-rules/{id}", s.with("machines:write", s.deleteCommandRule))
-	mux.Handle("POST /api/v1/command-rules/check", s.with("status:read|machines:ssh", s.checkCommand))
-
 	mux.Handle("GET /api/v1/sessions", s.withPrincipal("status:read|machines:ssh|kubernetes:access", s.listSessions))
 	mux.Handle("GET /api/v1/sessions/{id}", s.withPrincipal("sessions:read|machines:ssh|kubernetes:access", s.getSession))
 	mux.Handle("GET /api/v1/sessions/{id}/recording", s.withPrincipal("sessions:read|machines:ssh|kubernetes:access", s.getRecording))
 	mux.Handle("GET /api/v1/sessions/{id}/commands", s.withPrincipal("sessions:read|machines:ssh|kubernetes:access", s.sessionCommands))
 	mux.Handle("GET /api/v1/sessions/{id}/transfers", s.withPrincipal("sessions:read|machines:ssh|kubernetes:access", s.sessionTransfers))
 	mux.Handle("POST /api/v1/sessions/{id}/terminate", s.with("machines:write|machines:ssh", s.terminateSession))
-	mux.Handle("POST /api/v1/sessions/{id}/lock", s.with("machines:write|machines:ssh", s.lockSession))
-	mux.Handle("POST /api/v1/sessions/{id}/unlock", s.with("machines:write|machines:ssh", s.unlockSession))
 	mux.Handle("GET /api/v1/sessions/{id}/live", s.withPrincipal("sessions:read|machines:ssh|kubernetes:access", s.watchSession))
 	mux.HandleFunc("GET /api/v1/machines/{name}/terminal", s.machineTerminal)
 	s.registerSessionShares(mux) // session_shares.go
@@ -451,7 +440,11 @@ func optionalTime(v *string, into *time.Time) error {
 	return nil
 }
 
-// ruleInput is an access rule as POST sends it whole and PATCH sends what changes.
+// ruleInput is an access rule as POST sends it whole and PATCH sends what changes. A rule lets its
+// subjects use what it selects: Actions, which earlier scripts send, is taken and ignored. Sources,
+// Windows and TimeZone were the rules' conditions, which are gone: an empty list or a time zone alone is
+// taken and ignored, as earlier scripts send them; a network or a time window is refused rather than
+// dropped, so that nobody believes a rule narrower than it is.
 type ruleInput struct {
 	Name        *string                `json:"name"`
 	Description *string                `json:"description"`
@@ -459,11 +452,11 @@ type ruleInput struct {
 	Machines    *store.MachineSelector `json:"machines"`
 	Clusters    *store.MachineSelector `json:"clusters"`
 	Accounts    *[]string              `json:"accounts"`
-	Actions     *[]string              `json:"actions"`
+	Actions     []string               `json:"actions"` // ignored
 	ValidFrom   *string                `json:"valid_from"`
 	ValidUntil  *string                `json:"valid_until"`
-	Sources     *[]string              `json:"sources"`
-	Windows     *[]store.TimeWindow    `json:"windows"`
+	Sources     []string               `json:"sources"`
+	Windows     []json.RawMessage      `json:"windows"`
 	TimeZone    *string                `json:"time_zone"`
 	Enabled     *bool                  `json:"enabled"`
 	IfVersion   int64                  `json:"if_version"`
@@ -472,6 +465,10 @@ type ruleInput struct {
 func (s *Server) saveAccessRule(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	var in ruleInput
 	if !readJSON(w, r, &in) {
+		return
+	}
+	if len(in.Sources) > 0 || len(in.Windows) > 0 {
+		writeError(w, http.StatusBadRequest, "bad_input", "access rules no longer take sources or windows: a rule applies from every address at every time; leave them out")
 		return
 	}
 	var rule store.AccessRule
@@ -502,16 +499,6 @@ func (s *Server) saveAccessRule(w http.ResponseWriter, r *http.Request, who brid
 	if in.Accounts != nil {
 		rule.Accounts = *in.Accounts
 	}
-	if in.Actions != nil {
-		rule.Actions = *in.Actions
-	}
-	if in.Sources != nil {
-		rule.Sources = *in.Sources
-	}
-	if in.Windows != nil {
-		rule.Windows = *in.Windows
-	}
-	set(in.TimeZone, &rule.TimeZone)
 	if in.Enabled != nil {
 		rule.Disabled = !*in.Enabled
 	}
@@ -543,107 +530,6 @@ func (s *Server) deleteAccessRule(w http.ResponseWriter, r *http.Request, who br
 // caller itself.
 func (s *Server) subjectAccess(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	out, err := s.SSH.Access(gateActor(who), r.URL.Query().Get("subject"))
-	if err != nil {
-		s.gateError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-// ---- command rules
-
-func (s *Server) listCommandRules(w http.ResponseWriter, _ *http.Request, _ bridge.Actor) {
-	writeJSON(w, http.StatusOK, map[string]any{"rules": s.SSH.CommandRules()})
-}
-
-func (s *Server) getCommandRule(w http.ResponseWriter, r *http.Request, _ bridge.Actor) {
-	v, err := s.SSH.CommandRule(r.PathValue("id"))
-	if err != nil {
-		s.gateError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, v)
-}
-
-func (s *Server) saveCommandRule(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	var in struct {
-		Name        *string                `json:"name"`
-		Description *string                `json:"description"`
-		Pattern     *string                `json:"pattern"`
-		Action      *string                `json:"action"`
-		Priority    *int                   `json:"priority"`
-		Subjects    *[]store.Subject       `json:"subjects"`
-		Machines    *store.MachineSelector `json:"machines"`
-		Message     *string                `json:"message"`
-		Enabled     *bool                  `json:"enabled"`
-		IfVersion   int64                  `json:"if_version"`
-	}
-	if !readJSON(w, r, &in) {
-		return
-	}
-	var rule store.CommandRule
-	if id := r.PathValue("id"); id != "" {
-		old, err := s.SSH.CommandRule(id)
-		if err != nil {
-			s.gateError(w, err)
-			return
-		}
-		rule = old
-	}
-	for _, f := range []struct {
-		from *string
-		to   *string
-	}{{in.Name, &rule.Name}, {in.Description, &rule.Description}, {in.Pattern, &rule.Pattern}, {in.Action, &rule.Action}, {in.Message, &rule.Message}} {
-		if f.from != nil {
-			*f.to = *f.from
-		}
-	}
-	if in.Priority != nil {
-		rule.Priority = *in.Priority
-	}
-	if in.Subjects != nil {
-		rule.Subjects = *in.Subjects
-	}
-	if in.Machines != nil {
-		rule.Machines = *in.Machines
-	}
-	if in.Enabled != nil {
-		rule.Disabled = !*in.Enabled
-	}
-	v, err := s.SSH.SaveCommandRule(r.Context(), gateActor(who), rule, in.IfVersion)
-	if err != nil {
-		s.gateError(w, err)
-		return
-	}
-	status := http.StatusOK
-	if r.Method == http.MethodPost {
-		status = http.StatusCreated
-	}
-	writeJSON(w, status, v)
-}
-
-func (s *Server) deleteCommandRule(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	if err := s.SSH.DeleteCommandRule(r.Context(), gateActor(who), r.PathValue("id")); err != nil {
-		s.gateError(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// checkCommand says what the command rules would do with a command: by the caller, or by a subject.
-func (s *Server) checkCommand(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	var in struct {
-		Command string `json:"command"`
-		Machine string `json:"machine"`
-		Subject string `json:"subject"`
-	}
-	if !readJSON(w, r, &in) {
-		return
-	}
-	if in.Subject == "" {
-		in.Subject = who.Key
-	}
-	out, err := s.SSH.CheckCommand(in.Subject, in.Machine, in.Command)
 	if err != nil {
 		s.gateError(w, err)
 		return
@@ -698,16 +584,12 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request, p store.Pr
 		ss = ss[:min(len(ss), limit)]
 		rows := make([][]string, 0, len(ss))
 		for _, v := range ss {
-			locked := ""
-			if v.Locked != nil {
-				locked = v.Locked.By
-			}
 			rows = append(rows, []string{v.ID, csvTime(v.Started), csvTime(v.Ended), v.Agent, v.Principal, v.Via, v.Machine, v.Account,
-				v.Kind, v.Command, strconv.FormatBool(v.Live), locked, csvInt(v.Exit), strconv.FormatInt(v.BytesIn, 10),
+				v.Kind, v.Command, strconv.FormatBool(v.Live), csvInt(v.Exit), strconv.FormatInt(v.BytesIn, 10),
 				strconv.FormatInt(v.BytesOut, 10), strconv.Itoa(v.Commands), v.Risk, v.Stopped, v.StoppedBy, v.StopReason, v.Job})
 		}
 		writeCSV(w, "sessions", []string{"id", "started", "ended", "agent", "principal", "via", "machine", "account", "kind", "command",
-			"live", "locked_by", "exit", "bytes_in", "bytes_out", "commands", "risk", "stopped", "stopped_by", "stop_reason", "job"}, rows, -1, truncated)
+			"live", "exit", "bytes_in", "bytes_out", "commands", "risk", "stopped", "stopped_by", "stop_reason", "job"}, rows, -1, truncated)
 		return
 	}
 	next := ""
@@ -747,9 +629,8 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request, p store.Prin
 	}
 	writeJSON(w, http.StatusOK, struct {
 		sshgate.Transcript
-		Live   bool                 `json:"live"`
-		Locked *sshgate.SessionLock `json:"locked,omitempty"`
-	}{t, s.SSH.Live(t.ID), s.SSH.LockOf(t.ID)})
+		Live bool `json:"live"`
+	}{t, s.SSH.Live(t.ID)})
 }
 
 func (s *Server) sessionCommands(w http.ResponseWriter, r *http.Request, p store.Principal) {
@@ -782,33 +663,6 @@ func (s *Server) terminateSession(w http.ResponseWriter, r *http.Request, who br
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"session": r.PathValue("id"), "terminated": true})
-}
-
-// lockSession locks a live session with a terminal until it is unlocked: what its user types is dropped
-// and what the machine prints is recorded but not shown to them. The body, with an optional reason, may
-// be left out.
-func (s *Server) lockSession(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	var in struct {
-		Reason string `json:"reason"`
-	}
-	if r.ContentLength != 0 && !readJSON(w, r, &in) {
-		return
-	}
-	l, err := s.SSH.Lock(r.Context(), gateActor(who), r.PathValue("id"), in.Reason)
-	if err != nil {
-		s.gateError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"session": r.PathValue("id"), "locked": l})
-}
-
-// unlockSession lets a locked session go on.
-func (s *Server) unlockSession(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	if err := s.SSH.Unlock(r.Context(), gateActor(who), r.PathValue("id")); err != nil {
-		s.gateError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"session": r.PathValue("id"), "locked": nil})
 }
 
 // watchSession follows a live session over a WebSocket: a header message, the output so far, then each

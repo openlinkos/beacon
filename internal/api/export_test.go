@@ -178,14 +178,6 @@ func TestExportRecordsAndSessions(t *testing.T) {
 		resp.Header.Get("X-Export-Truncated") != "false" || resp.Header.Get("X-Total-Count") != "" {
 		t.Errorf("sessions: %q %v", rows, resp.Header)
 	}
-
-	// locking takes a session that is open
-	if code, out := c.do("POST", "/api/v1/sessions/20261203-101500-abcdef-1/lock", op, `{"reason": "x"}`); code != 409 || out["code"] != "session.not_live" {
-		t.Errorf("locking an ended session: %d %v", code, out)
-	}
-	if code, out := c.do("POST", "/api/v1/sessions/20261130-120000-abcdef-1/unlock", op, ""); code != 404 || out["code"] != "session.not_found" {
-		t.Errorf("unlocking a session that does not exist: %d %v", code, out)
-	}
 }
 
 // TestSQLStatementRecords: statements sent to a database through a forward are command records of kind

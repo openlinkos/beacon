@@ -17,7 +17,7 @@ import (
 // The SSH channel's routes: machines, the tools that work on them, sessions, the pause switch.
 
 func gateActor(who bridge.Actor) sshgate.Actor {
-	return sshgate.Actor{Name: who.Name, Via: who.Via, Key: who.Key, Cred: who.Cred, From: who.From}
+	return sshgate.Actor{Name: who.Name, Via: who.Via, Key: who.Key, Cred: who.Cred}
 }
 
 // gateError maps the channel's errors to HTTP answers.
@@ -70,7 +70,6 @@ func gateProblem(err error) (int, string, bool) {
 		{sshgate.ErrRecordingUnavailable, http.StatusNotFound, "session.recording_unavailable"},
 		{sshgate.ErrBadInput, http.StatusBadRequest, "bad_input"},
 		{sshgate.ErrDenied, http.StatusForbidden, "access.denied"},
-		{sshgate.ErrBlocked, http.StatusForbidden, "command.blocked"},
 		{sshgate.ErrNoRule, http.StatusNotFound, "rule.not_found"},
 		{sshgate.ErrRuleChanged, http.StatusConflict, "rule.changed"},
 		{sshgate.ErrDirectRule, http.StatusConflict, "rule.direct"},
@@ -78,8 +77,6 @@ func gateProblem(err error) (int, string, bool) {
 		{sshgate.ErrNoSubject, http.StatusNotFound, "subject.not_found"},
 		{sshgate.ErrNotLive, http.StatusConflict, "session.not_live"},
 		{sshgate.ErrTerminateForbidden, http.StatusForbidden, "session.terminate_forbidden"},
-		{sshgate.ErrLockForbidden, http.StatusForbidden, "session.lock_forbidden"},
-		{sshgate.ErrNotLockable, http.StatusConflict, "session.not_lockable"},
 		{sshgate.ErrTerminated, http.StatusConflict, "session.terminated"},
 		{sshgate.ErrShareForbidden, http.StatusForbidden, "session.share_forbidden"},
 		{sshgate.ErrNotShareable, http.StatusConflict, "session.not_shareable"},

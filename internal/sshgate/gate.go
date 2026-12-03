@@ -17,7 +17,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -68,9 +67,6 @@ type Deps struct {
 	Pages *link.Pages
 	// Leader reports whether this instance holds the HA lease. Nil means always leader (no HA).
 	Leader func() bool
-	// Watermark is where the console's terminal shows a watermark: core (critical machines; the
-	// default), all or off (config ssh.watermark).
-	Watermark string
 }
 
 // Gate is the SSH channel.
@@ -107,9 +103,6 @@ type Actor struct {
 	Via  string
 	Key  string
 	Cred string // the credential it came with: token:NAME, grant:ID or key:FINGERPRINT; none for the console and the command line
-	// From is where it came from: the SSH client's address, or the HTTP client's; invalid when none (the
-	// command line, a scheduled job). Access rules limited to source addresses check it each time.
-	From netip.Addr
 }
 
 // Errors the API and MCP turn into answers. They are wrapped with details.
@@ -134,11 +127,9 @@ var (
 	ErrNoMatch     = errors.New("old_string is not in the file")
 	ErrAmbiguous   = errors.New("old_string occurs more than once")
 	ErrNoSession   = errors.New("no such session")
-	// ErrDenied is work the access rules do not allow: an account or an action on a machine the
-	// principal reaches.
+	// ErrDenied is work the access rules do not allow: an account on a machine the principal reaches
+	// that no rule lets it use.
 	ErrDenied = errors.New("access rules do not allow this")
-	// ErrBlocked is a command a command rule refuses.
-	ErrBlocked = errors.New("a command rule refuses this command")
 	// ErrTelnet is work on a Telnet device other than its shell and commands: it has no files, and takes
 	// no forwards (telnet.go).
 	ErrTelnet = errors.New("the machine is a Telnet device, where only a shell and commands work")
@@ -210,30 +201,6 @@ func (g *Gate) UpdateSettings(publicAddr string, sourceAddrs []string, keep time
 	g.d.Lang = lang
 	g.d.Bot = bot
 	g.cfgMu.Unlock()
-}
-
-// SetWatermark sets where the console's terminal shows a watermark: core, all or off.
-func (g *Gate) SetWatermark(mode string) {
-	if g == nil {
-		return
-	}
-	g.cfgMu.Lock()
-	g.d.Watermark = mode
-	g.cfgMu.Unlock()
-}
-
-// watermark reports whether the console's terminal shows a watermark over a session on m.
-func (g *Gate) watermark(m store.Machine) bool {
-	g.cfgMu.RLock()
-	mode := g.d.Watermark
-	g.cfgMu.RUnlock()
-	switch mode {
-	case "all":
-		return true
-	case "off":
-		return false
-	}
-	return m.Critical
 }
 
 // PublicAddress returns the configured external host:port of the SSH channel.
@@ -326,17 +293,16 @@ type tracked struct {
 	who     Actor
 	machine string
 	pinned  *store.Machine
-	actions []string
 	// check, when set, says whether it may stay open in place of the machine checks: a request or
 	// stream through the Kubernetes proxy (kube.go).
 	check func() bool
 }
 
 // track remembers how to close something who has open on machine, until the returned function is called.
-func (g *Gate) track(closer func(), who Actor, machine string, pinned *store.Machine, actions ...string) func() {
+func (g *Gate) track(closer func(), who Actor, machine string, pinned *store.Machine) func() {
 	id := g.seq.Add(1)
 	g.mu.Lock()
-	g.open[id] = tracked{close: closer, who: who, machine: machine, pinned: pinned, actions: actions}
+	g.open[id] = tracked{close: closer, who: who, machine: machine, pinned: pinned}
 	g.mu.Unlock()
 	return func() {
 		g.mu.Lock()
@@ -346,10 +312,10 @@ func (g *Gate) track(closer func(), who Actor, machine string, pinned *store.Mac
 }
 
 // trackPart is track for a session or a forwarded port inside a connection that is tracked already.
-func (g *Gate) trackPart(closer func(), who Actor, pinned *store.Machine, actions ...string) func() {
+func (g *Gate) trackPart(closer func(), who Actor, pinned *store.Machine) func() {
 	id := g.seq.Add(1)
 	g.mu.Lock()
-	g.parts[id] = tracked{close: closer, who: who, machine: pinned.Name, pinned: pinned, actions: actions}
+	g.parts[id] = tracked{close: closer, who: who, machine: pinned.Name, pinned: pinned}
 	g.mu.Unlock()
 	return func() {
 		g.mu.Lock()
@@ -410,7 +376,7 @@ func (g *Gate) still(t tracked) bool {
 		return true
 	}
 	if t.pinned != nil {
-		return g.stillCheck(who, *t.pinned, t.actions...) == nil
+		return g.stillCheck(who, *t.pinned) == nil
 	}
 	p, ok := g.principal(who)
 	if !ok || !p.Has("machines:ssh") || t.machine != "" && !p.Reaches(t.machine) { // no machine: the menu, on no machine yet
@@ -512,13 +478,12 @@ func (g *Gate) post(ctx context.Context, text string) {
 	}
 }
 
-// principal resolves who, afresh: what it may do now, from where it came.
+// principal resolves who, afresh: what it may do now.
 func (g *Gate) principal(who Actor) (store.Principal, bool) {
 	if who.Key == "" {
 		return store.Principal{}, false
 	}
-	p, ok := g.d.Store.PrincipalWith(who.Key, who.Cred)
-	return p.From(who.From), ok
+	return g.d.Store.PrincipalWith(who.Key, who.Cred)
 }
 
 // reachable lists the machines the principal may reach.
@@ -550,7 +515,10 @@ func (g *Gate) machineFor(who Actor, name string) (store.Machine, store.Principa
 		return store.Machine{}, store.Principal{}, fmt.Errorf("%w: the SSH credential is no longer valid", ErrForbidden)
 	}
 	m, found := g.d.Store.Machine(name)
-	if !found || !t.Reaches(name) || len(t.Grants(m)) == 0 {
+	if found && t.Reaches(name) && len(t.Grants(m)) == 0 { // reached, as none of its accounts
+		return store.Machine{}, store.Principal{}, fmt.Errorf("%w: %s as any of its accounts (%s)", ErrDenied, m.Name, strings.Join(m.AccountNames(), ", "))
+	}
+	if !found || !t.Reaches(name) {
 		list := strings.Join(g.reachable(t), ", ")
 		if list == "" {
 			list = "none"
@@ -563,14 +531,12 @@ func (g *Gate) machineFor(who Actor, name string) (store.Machine, store.Principa
 	return m, t, nil
 }
 
-// admit checks that who may work on the machine now as account doing every one of actions, and returns
-// the machine with User the account to sign in as. No account is the machine's default account if the
-// rules allow the actions as it, or else the first of its accounts they do. No actions asks only that
-// some work is allowed as the account (a connection, which opens its sessions later). A Telnet device is
-// refused (ErrTelnet): what admit lets in works over SSH (the file tools); a shell or a command reaches a
+// admit checks that who may use the machine now as account, and returns the machine with User the
+// account to sign in as. No account is the machine's default account if the rules allow it, or else the
+// first of its accounts they do. A Telnet device is refused (ErrTelnet): what admit lets in works over SSH (the file tools); a shell or a command reaches a
 // Telnet device through admitAny (telnet.go).
-func (g *Gate) admit(who Actor, name, account string, actions ...string) (store.Machine, error) {
-	m, err := g.admitAny(who, name, account, actions...)
+func (g *Gate) admit(who Actor, name, account string) (store.Machine, error) {
+	m, err := g.admitAny(who, name, account)
 	if err == nil && m.Telnet() {
 		return store.Machine{}, telnetError(m)
 	}
@@ -579,22 +545,12 @@ func (g *Gate) admit(who Actor, name, account string, actions ...string) (store.
 
 // admitAny is admit for a machine of either protocol: shells, commands, Check SSH and the checks that
 // what is open may stay open.
-func (g *Gate) admitAny(who Actor, name, account string, actions ...string) (store.Machine, error) {
+func (g *Gate) admitAny(who Actor, name, account string) (store.Machine, error) {
 	m, p, err := g.machineFor(who, name)
 	if err != nil {
 		return store.Machine{}, err
 	}
-	allowed := func(acc string) bool {
-		if len(actions) == 0 {
-			return p.AllowsAny(m, acc, store.Actions...)
-		}
-		for _, a := range actions {
-			if !p.Allows(m, acc, a) {
-				return false
-			}
-		}
-		return true
-	}
+	allowed := func(acc string) bool { return p.Allows(m, acc) }
 	if account == "" {
 		account = m.User
 		if !allowed(account) {
@@ -610,24 +566,20 @@ func (g *Gate) admitAny(who Actor, name, account string, actions ...string) (sto
 		return store.Machine{}, fmt.Errorf("%w: %s has no account %q; its accounts are %s", ErrDenied, m.Name, account, strings.Join(m.AccountNames(), ", "))
 	}
 	if !allowed(account) {
-		what := "work"
-		if len(actions) > 0 {
-			what = strings.Join(actions, " and ")
-		}
-		return store.Machine{}, fmt.Errorf("%w: %s on %s as %s; you may: %s", ErrDenied, what, m.Name, account, grantWords(p.Grants(m)))
+		return store.Machine{}, fmt.Errorf("%w: %s as %s; you may use it as: %s", ErrDenied, m.Name, account, grantWords(p.Grants(m)))
 	}
 	m.User = account
 	return m, nil
 }
 
-// grantWords says what a principal may do on a machine: deploy (shell, exec), beacon (download).
+// grantWords says the accounts a principal may use a machine as: deploy, beacon.
 func grantWords(grants []store.AccountGrant) string {
 	if len(grants) == 0 {
-		return "nothing"
+		return "no account"
 	}
 	parts := make([]string, 0, len(grants))
 	for _, gr := range grants {
-		parts = append(parts, gr.Account+" ("+strings.Join(gr.Actions, ", ")+")")
+		parts = append(parts, gr.Account)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -773,14 +725,6 @@ func remoteIP(c net.Conn) string {
 	return host
 }
 
-// addrOf is a connection's remote address, for access rules limited to source addresses.
-func addrOf(a net.Addr) netip.Addr {
-	if ap, err := netip.ParseAddrPort(a.String()); err == nil {
-		return ap.Addr().Unmap()
-	}
-	return netip.Addr{}
-}
-
 // Serve answers SSH connections on ln until ln is closed or ctx ends: agents', whose user name is the
 // machine they want, and connector machines', which sign in as themselves (connector.go). Ctx is this
 // instance's hold on the channel: when it ends (the HA lease is lost, or Beacon stops), ln is closed, and
@@ -868,8 +812,7 @@ func (g *Gate) serveConn(ctx context.Context, nc net.Conn, cfg *ssh.ServerConfig
 		g.serveConnector(sc, chans, reqs, name) // a machine's own connection: not an agent's, so not tracked for the pause switch
 		return
 	}
-	who := Actor{Name: sc.Permissions.Extensions["name"], Via: "ssh", Key: sc.Permissions.Extensions["principal"], Cred: sc.Permissions.Extensions["cred"],
-		From: addrOf(nc.RemoteAddr())}
+	who := Actor{Name: sc.Permissions.Extensions["name"], Via: "ssh", Key: sc.Permissions.Extensions["principal"], Cred: sc.Permissions.Extensions["cred"]}
 	if g.menuTarget(who, sc.User()) {
 		g.signedIn(sshSignIn(sc, remoteIP(nc), "menu", nil))
 		g.serveMenu(ctx, sc, chans, reqs, who)

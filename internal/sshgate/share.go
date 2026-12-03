@@ -22,13 +22,12 @@ import (
 // or makes a link that any person signed in to the console may use, to watch it or to watch and type in
 // it, for 10 minutes to 24 hours and never beyond the session. People join from the console; an agent or
 // a token never joins. A share widens nobody's access: joining takes seeing the session in detail as the
-// joiner, as watching it does; typing takes the access rules' shell action on the machine as the
-// session's account, checked as they join and again whenever access changes (Recheck closes them), and
-// their lines go through the command rules, theirs and the session's. Without a shell of their own they
-// watch, and are told why.
+// joiner, as watching it does; typing takes the access rules letting them use the machine as the
+// session's account, checked as they join and again whenever access changes (Recheck closes them).
+// Without a shell of their own they watch, and are told why.
 //
 // What a participant types reaches the machine as the session's own input does, one typist at a time
-// (typeIn): dropped while the session is locked, screened, recorded. The recording marks whose input
+// (typeIn): screened, recorded. The recording marks whose input
 // follows whenever the typist changes ("beacon: input from NAME"), the transcript and the command records
 // name who entered a command that was not the session's own user, and the session's record lists who
 // joined. Everyone in the session sees a line when someone joins or leaves: its user in their terminal,
@@ -105,15 +104,10 @@ type SessionShares struct {
 	Participants []Participant  `json:"participants"`
 }
 
-// Joined is what a participant gets first: the session as a watcher gets it, their own place in it, and
-// what the console's terminal lets them do (copy, paste, as the access rules say for them) and the name
-// for its watermark (none: no watermark).
+// Joined is what a participant gets first: the session as a watcher gets it, and their own place in it.
 type Joined struct {
 	LiveHeader
-	You       Participant `json:"you"`
-	Copy      bool        `json:"copy"`
-	Paste     bool        `json:"paste"`
-	Watermark string      `json:"watermark,omitempty"`
+	You Participant `json:"you"`
 }
 
 // share is a share as Beacon keeps it: a link's code as its SHA-256 only, and the timer that ends it.
@@ -220,7 +214,7 @@ func (g *Gate) Share(ctx context.Context, who Actor, id string, in ShareInput) (
 	switch {
 	case ending:
 		return SessionShare{}, fmt.Errorf("%w: %s is ending", ErrNotLive, id)
-	case !lockable(rec):
+	case !withTerminal(rec):
 		return SessionShare{}, ErrNotShareable
 	}
 	now := g.now().UTC()
@@ -245,7 +239,7 @@ func (g *Gate) Share(ctx context.Context, who Actor, id string, in ShareInput) (
 			return SessionShare{}, fmt.Errorf("%w: %s may not see sessions on %s", ErrJoinForbidden, in.Person, rec.Machine)
 		}
 		if in.Mode == ShareType {
-			sh.Capped = capCode(g.stillCheck(Actor{Name: p.Name(), Via: "console", Key: p.Key()}, g.sessionMachine(rec), store.ActionShell))
+			sh.Capped = capCode(g.stillCheck(Actor{Name: p.Name(), Via: "console", Key: p.Key()}, g.sessionMachine(rec)))
 		}
 	}
 	ls.sharing.Lock()
@@ -392,7 +386,7 @@ func (g *Gate) SharedWith(who Actor) []SessionShare {
 		ls.sharing.Unlock()
 		for _, sh := range mine {
 			if sh.Mode == ShareType {
-				sh.Capped = capCode(g.stillCheck(who, g.sessionMachine(ls.rec), store.ActionShell))
+				sh.Capped = capCode(g.stillCheck(who, g.sessionMachine(ls.rec)))
 			}
 			out = append(out, sh)
 		}
@@ -457,7 +451,7 @@ func (g *Gate) Join(ctx context.Context, who Actor, id, shareID, code string, ty
 	mode = shareMode
 	var capped string
 	if mode == ShareType {
-		if capped = capCode(g.stillCheck(who, m, store.ActionShell)); capped != "" {
+		if capped = capCode(g.stillCheck(who, m)); capped != "" {
 			mode = ShareWatch
 		}
 	}
@@ -492,7 +486,7 @@ func (g *Gate) Join(ctx context.Context, who Actor, id, shareID, code string, ty
 	after := context.WithoutCancel(ctx) // for what is said as they leave, once their place has ended
 	untrack := func() {}
 	if mode == ShareType { // Recheck closes it when their access to the machine ends
-		untrack = g.trackPart(func() { g.part(after, ls, pt, Actor{}, partAccess) }, who, &m, store.ActionShell)
+		untrack = g.trackPart(func() { g.part(after, ls, pt, Actor{}, partAccess) }, who, &m)
 	}
 	line := "beacon: " + pt.Name + " joined the session to " + modeWords(mode)
 	if !cast.event("m", line) {
@@ -521,8 +515,6 @@ func (g *Gate) Join(ctx context.Context, who Actor, id, shareID, code string, ty
 					g.part(after, ls, pt, Actor{}, partLeft)
 					return
 				case !typing || ev.Resize || len(ev.Input) == 0: // a watcher's keys, and their size, go nowhere
-				case ev.Paste && !g.mayClipboard(who, m, store.ActionPaste): // read afresh: a rule may have changed
-					tell("beacon: the access rules do not allow pasting into this terminal")
 				default:
 					typing = s.typeIn(&typist{who: who, tell: tell}, ev.Input)
 				}
@@ -531,12 +523,7 @@ func (g *Gate) Join(ctx context.Context, who Actor, id, shareID, code string, ty
 	}()
 
 	h.Participants = people
-	out := Joined{LiveHeader: h, You: pt.Participant, Copy: g.mayClipboard(who, m, store.ActionCopy),
-		Paste: mode == ShareType && g.mayClipboard(who, m, store.ActionPaste)}
-	if g.watermark(m) {
-		out.Watermark = pt.Name
-	}
-	return out, events, nil
+	return Joined{LiveHeader: h, You: pt.Participant}, events, nil
 }
 
 // tellSession tells everyone in ls a line, and who is in it now: its user in their terminal and their

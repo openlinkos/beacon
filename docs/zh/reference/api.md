@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-0ebd41a3
+sourceHash: sha256-c8f0bc17
 ---
 
 # REST API
@@ -69,12 +69,12 @@ curl -H "Authorization: Bearer $TOKEN" -o commands.csv \
 | `alerts:write` | 处理告警：认领、静默和结束静默、备注、按需重测 |
 | `alerts:report` | 为分配给该回报方的钩子投递记录执行结果，并检查首次演练配置 |
 | `machines:ssh` | 用 Agent 自己的密钥登录 SSH 通道，使用机器工具（执行、读、写、改）和作业，在访问规则给它的机器上、以给它的账号；查看这些机器上的会话 |
-| `machines:write` | 添加、修改和删除机器、机器分组和连接器密钥，删除能上机器的令牌和 Agent 的令牌（都需能访问全部机器）；对人而言，还有访问规则、命令规则和结束会话；暂停和恢复 Agent 上机器 |
+| `machines:write` | 添加、修改和删除机器、机器分组和连接器密钥，删除能上机器的令牌和 Agent 的令牌（都需能访问全部机器）；对人而言，还有访问规则和结束会话；暂停和恢复 Agent 上机器 |
 | `sessions:read` | 会话的文字记录和录像 |
 | `config:write` | 修改 Beacon 监控的内容（监控、标签、通知渠道、检测点和到期资源）和状态页，也能读取 |
 | `accounts:write` | 管理成员账号、所有人的 Agent 和系统设置，供所有者账号或独立管理令牌使用 |
 | `secrets:use` | Agent 使用密码库：列出、使用和读取授权给它的条目 |
-| `kubernetes:access` | 通过 Beacon 的代理（`/k8s/CLUSTER`）使用访问规则（动作 `kube`）给它的 Kubernetes 集群；这些集群的 kubeconfig、检查，以及它们 Pod 里的会话和命令记录 |
+| `kubernetes:access` | 通过 Beacon 的代理（`/k8s/CLUSTER`）使用访问规则给它的 Kubernetes 集群；这些集群的 kubeconfig、检查，以及它们 Pod 里的会话和命令记录 |
 | `maintenance:write` | 安排和结束维护：状态页会公告它，维护期间相关监控保持安静 |
 | `incidents:write` | 留给在状态页上手写事件；目前还没有接口用到（事件来自告警组） |
 | `probe:write` | 检测点：推送结果，获取它的检测目标、检测模块和设置，按需重测。只能以它自己的检测点身份写入 |
@@ -183,14 +183,14 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 
 ## 机器与会话 {#machines-and-sessions}
 
-一个凭据在机器上能做什么，取决于访问规则给它的权限（[访问规则](permissions.md#access-rules)）：每台机器的账号，以及以每个账号能做的动作 `shell`、`exec`、`upload`、`download` 和 `forward`。机器的视图在 `access` 里写明。
+一个凭据在机器上能做什么，取决于访问规则给它的权限（[访问规则](permissions.md#access-rules)）：它能以机器的哪些账号使用这台机器；以其中每个账号，Beacon 提供的各种用法都可以用：shell、命令、文件、端口转发、工具和作业。机器的视图在 `access` 里列出这些账号（`[{"account": "deploy"}]`）。哪个账号都不能用的机器，以 `access.denied` 拒绝。
 
 | 接口 | 作用域 | 做什么 |
 | --- | --- | --- |
 | `GET /api/v1/ssh` | `status:read` 或 `machines:ssh` | SSH 通道的状态（是否暂停）、它的主机密钥，以及机器信任的 CA 公钥 |
 | `POST /api/v1/ssh/pause` | `machines:write` | 关掉所有 Agent 在机器上的会话，并拒绝新会话 |
 | `POST /api/v1/ssh/resume` | `machines:write` | 让 Agent 重新能上机器。只有人能恢复通道；Agent 或令牌的凭据得到 `ssh.resume_forbidden`（主机上的 `beacon ssh resume` 也能恢复） |
-| `GET /api/v1/machines` | `status:read` 或 `machines:ssh` | 机器列表，带 `accounts`、`platform`、`labels`、`groups`、调用者能做什么（`access`）、连接器的状态（`connector`、`connected`、`connected_since`）、`protocol`（`ssh`，Telnet 设备是 `telnet`，Beacon 为某个账号保存了登录信息时，该账号带 `login_set`）、线路（`gateway` 是它经过的机器，`gateway_for` 是经它连接的机器）和最近一次会话（`last_session`），以及给调用者自己的 ssh 用的一段 `ssh_config` 和一行 `known_hosts`。筛选：`group`（含下级分组）、`label`（`KEY` 或 `KEY=VALUE`）、`state`（`connected`、`disconnected`、`core`、`reachable`）、`q` |
+| `GET /api/v1/machines` | `status:read` 或 `machines:ssh` | 机器列表，带 `accounts`、`platform`、`labels`、`groups`、调用者能以哪些账号使用它（`access`）、连接器的状态（`connector`、`connected`、`connected_since`）、`protocol`（`ssh`，Telnet 设备是 `telnet`，Beacon 为某个账号保存了登录信息时，该账号带 `login_set`）、线路（`gateway` 是它经过的机器，`gateway_for` 是经它连接的机器）和最近一次会话（`last_session`），以及给调用者自己的 ssh 用的一段 `ssh_config` 和一行 `known_hosts`。筛选：`group`（含下级分组）、`label`（`KEY` 或 `KEY=VALUE`）、`state`（`connected`、`disconnected`、`core`、`reachable`）、`q` |
 | `POST /api/v1/machines` | `machines:write` | 添加一台机器并固定它的主机密钥，可带 `accounts`、`labels`、`groups`、`databases` 和 `platform`；NAT 后面的机器用 `address: connector`，带上它连出来用的密钥；Beacon 到不了的网络中的机器用 `gateway`，`address` 填它在那个网络中的地址（[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）；Telnet 设备用 `protocol: telnet`，它有 shell 和提示符处的命令，没有文件，通过地址（默认端口 23）或网关访问，添加时 Beacon 不连接它，它没有主机密钥，也不需要设置（[Telnet 设备](../guide/machines.md#telnet-devices)）。返回机器上需要做的设置（`setup`，NAT 后面的机器是 `connector`）。这一条和下面每一种修改机器的操作都需要能访问全部机器；核心机器、`critical` 标记或核心网关需要 owner，`beacon` 以外的账号需要人（`root` 只能由主机上的 `beacon`）；Beacon 自己主机上的地址（回环、链路本地、`localhost`），或那里的网关，需要主机上的 `beacon`，否则为 `machine.forbidden`。在另一台机器的地址上（同一个网关之后，或都不经网关）、或用另一台机器名下的任何一把主机密钥添加，返回 `machine.alias`（[修改机器](permissions.md#changing-machines)）。只和审计条目一起写入（否则为 `audit.not_recorded`），下面的连接器密钥和经连接器学到的主机密钥也一样 |
 | `GET /api/v1/machines/{name}` | `status:read` 或 `machines:ssh` | 一台机器、调用者连它用的 `ssh_config`、所在分组的路径；有 `machines:write` 时还有 `setup`（网关的 `setup` 会说明它的 sshd 要为后面的机器允许什么） |
 | `PATCH /api/v1/machines/{name}` | `machines:write` | 修改机器的 `note`、`critical`、`user`（默认账号）、`accounts`、`platform`、`labels`、`groups`、`databases`（它后面属于数据库的端口，每个是一个 `port` 加 `kind`，`postgres` 或 `mysql`：[连数据库](../guide/machines.md#databases)）或 `gateway`（它的线路：另一台机器，`""` 表示不经网关）。不填的字段保持原样。可用 `if_version` 防止覆盖较新的设置。主机密钥和地址不变。以被移除的账号打开的连接、旧线路上打开的连接会关掉 |
@@ -202,58 +202,50 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `DELETE /api/v1/machines/{name}/accounts/{account}/login` | `machines:write`，且是人 | 删除 Beacon 为 Telnet 设备某个账号保存的登录信息：之后由人在设备提示符处输入，Agent 只能访问不要求登录的设备 |
 | `POST /api/v1/machines/{name}/check` | `machines:ssh` | 检查有权访问的机器的登记路径、主机密钥和证书验证；经网关时先检查网关这一跳（`gateway_unreachable`、`gateway_host_key_mismatch`、`gateway_refused`、`gateway_forward_failed`）。无需请求正文，也无需打开远程会话。Telnet 设备只检查它是否应答连接：`ready`、`telnet_silent` 或 `telnet_closed` |
 | `POST /api/v1/machines/{name}/setup` | `machines:write`，且必须是人 | `{username, password \| private_key, passphrase?, sudo_password?}`：登录一次，核对固定的主机密钥，以 root 身份执行机器需要的命令，再检查 SSH；登录信息不会保存（[添加机器](../guide/machines.md#add-a-machine)） |
-| `GET /api/v1/machines/{name}/access` | `status:read` 或 `machines:ssh`，并且是人或有 `machines:write` | 谁能到达这台机器：每个人、Agent 和令牌，以哪些账号、能做什么、经由哪些规则 |
+| `GET /api/v1/machines/{name}/access` | `status:read` 或 `machines:ssh`，并且是人或有 `machines:write` | 谁能到达这台机器：每个人、Agent 和令牌，以哪些账号、经由哪些规则 |
 | `POST /api/v1/machines/import` | `machines:write`，并能访问全部机器 | 一个 CSV 机器文件（请求体本身，`text/csv`，或 `{"csv": "..."}`）：每一行按添加机器时的规则检查；带 `?commit=true` 时添加没有问题的行，每台固定主机密钥。`{"rows": [...]}` 把预览返回的行发回来（[从文件导入机器](../guide/machines.md#import-machines)）；文件不是机器的 CSV 时返回 `import.bad_file` |
 | `PUT /api/v1/machines/{name}/favourite`、`DELETE /api/v1/machines/{name}/favourite` | `status:read` 或 `machines:ssh`，并且是人 | 给自己收藏这台机器，或取消收藏；列表里标为 `favourite`，`?state=favourite` 只留下收藏的。只是偏好，不给任何权限 |
-| `POST /api/v1/machines/{name}/run` | `machines:ssh` | 以机器的某个账号（`account`；不填则用规则允许的默认账号），在 `sh` 里、不分配终端执行一条命令（`command`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600）：返回退出码、stdout 和 stderr。需要 `exec`；命令规则可能拒绝它（`command.blocked`）或标记为高危。在 Telnet 设备上，Beacon 先登录，再在设备提示符处逐行输入命令，返回这些行打印的内容，去掉回显和提示符；`exit_code` 是 null，并带 `note`，`cwd` 和 `stdin` 会被拒绝 |
-| `POST /api/v1/machines/{name}/search` | `machines:ssh` | 在指定的物理项目目录按字面、区分大小写搜索文本。返回路径、行号、摘录、完整性和会话 ID。需要 `download` |
-| `GET /api/v1/machines/{name}/files/text` | `machines:ssh` | 文本文件的若干行，带行号（`path`、`offset`、`limit`：默认 2000 行）。需要 `download` |
-| `PUT /api/v1/machines/{name}/files/text` | `machines:ssh` | 写入整个文件，最多 1 MiB，需要时创建目录。需要 `upload` |
-| `PATCH /api/v1/machines/{name}/files/text` | `machines:ssh` | 替换一段完全一致的文本，一处或全部（`old_string`、`new_string`、`replace_all`）；读取之后文件变过则拒绝。需要 `download` 和 `upload` |
-| `GET /api/v1/machines/{name}/files` | `machines:ssh` | 文件管理：经 SFTP 列出一个目录（`path`，默认为账号的主目录；`account`），目录在前。需要 `upload` 或 `download` |
-| `POST /api/v1/machines/{name}/files` | `machines:ssh` | 创建目录、重命名或删除（`op`：`mkdir`、`rename`、`remove`；`path`、`to`、`account`）。需要 `upload`；记为文件传输 |
-| `GET /api/v1/machines/{name}/files/content` | `machines:ssh` | 下载文件（`path`、`account`），流式传输。需要 `download`；记为文件传输 |
-| `PUT /api/v1/machines/{name}/files/content` | `machines:ssh` | 上传文件：请求体（最多 1 GiB）替换 `path`。需要 `upload`；记为文件传输 |
+| `POST /api/v1/machines/{name}/run` | `machines:ssh` | 以机器的某个账号（`account`；不填则用规则允许的默认账号），在 `sh` 里、不分配终端执行一条命令（`command`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600）：返回退出码、stdout 和 stderr。每次运行都是一次记录在案的会话，并留下命令记录。在 Telnet 设备上，Beacon 先登录，再在设备提示符处逐行输入命令，返回这些行打印的内容，去掉回显和提示符；`exit_code` 是 null，并带 `note`，`cwd` 和 `stdin` 会被拒绝 |
+| `POST /api/v1/machines/{name}/search` | `machines:ssh` | 在指定的物理项目目录按字面、区分大小写搜索文本。返回路径、行号、摘录、完整性和会话 ID |
+| `GET /api/v1/machines/{name}/files/text` | `machines:ssh` | 文本文件的若干行，带行号（`path`、`offset`、`limit`：默认 2000 行） |
+| `PUT /api/v1/machines/{name}/files/text` | `machines:ssh` | 写入整个文件，最多 1 MiB，需要时创建目录 |
+| `PATCH /api/v1/machines/{name}/files/text` | `machines:ssh` | 替换一段完全一致的文本，一处或全部（`old_string`、`new_string`、`replace_all`）；读取之后文件变过则拒绝 |
+| `GET /api/v1/machines/{name}/files` | `machines:ssh` | 文件管理：经 SFTP 列出一个目录（`path`，默认为账号的主目录；`account`），目录在前 |
+| `POST /api/v1/machines/{name}/files` | `machines:ssh` | 创建目录、重命名或删除（`op`：`mkdir`、`rename`、`remove`；`path`、`to`、`account`），记为文件传输 |
+| `GET /api/v1/machines/{name}/files/content` | `machines:ssh` | 下载文件（`path`、`account`），流式传输，记为文件传输 |
+| `PUT /api/v1/machines/{name}/files/content` | `machines:ssh` | 上传文件：请求体（最多 1 GiB）替换 `path`。记为文件传输 |
 | `GET /api/v1/machine-groups` | `status:read` 或 `machines:ssh` | 机器树：每个分组的 `id`、`name`、`parent`、`path` 和其中机器的数量 |
 | `POST /api/v1/machine-groups` | `machines:write` | 添加分组（`name`、`parent`、`note`），需能访问全部机器 |
 | `PATCH /api/v1/machine-groups/{id}` | `machines:write` | 重命名、移动分组或修改备注；分组不能放到自己下面 |
 | `DELETE /api/v1/machine-groups/{id}` | `machines:write` | 删除没有下级分组的分组；其中的机器离开它，规则不再选中它 |
 | `POST /api/v1/machine-groups/{id}/machines` | `machines:write` | 把机器放进分组（`add`）或移出（`remove`），每一项都是那台机器设置的一次修改 |
 | `GET /api/v1/access-rules` | `status:read` | 访问规则，带各自的 `state`（`active`、`scheduled`、`expired`、`disabled`）；主体自己的机器访问是单独一条规则（`direct`） |
-| `POST /api/v1/access-rules` | `machines:write` | 添加规则：`name`、`subjects`、`machines`（`all`、`names`、`groups`、`labels`）、`accounts`、`actions`、`valid_from`、`valid_until`。需要能访问全部机器的人；写明核心机器需要 owner |
+| `POST /api/v1/access-rules` | `machines:write` | 添加规则：`name`、`subjects`、`machines`（`all`、`names`、`groups`、`labels`）、`clusters`（选法相同）、`accounts`、`valid_from`、`valid_until`。需要能访问全部机器的人。规则让它的主体使用它选中的机器和集群，核心机器和集群与其他一样，不分地址和时间。在这里和 `PATCH` 上，`actions` 照收但不起作用，以兼容旧脚本；`sources` 或 `windows` 里有网段或时段的会被拒绝（`bad_input`），空列表，以及单独的 `time_zone`，照收但不起作用 |
 | `GET /api/v1/access-rules/{id}` | `status:read` | 一条规则 |
 | `PATCH /api/v1/access-rules/{id}` | `machines:write` | 修改规则，或启用、停用（`enabled`），可带 `if_version`；主体自己的规则返回 `rule.direct`。不再被允许的已打开连接会关掉 |
 | `DELETE /api/v1/access-rules/{id}` | `machines:write` | 删除规则；它允许的已打开连接会关掉 |
-| `GET /api/v1/access` | `status:read` 或 `machines:ssh` | 一个主体现在能到达什么（`subject=user:NAME`、`agent:NAME`、`token:NAME`；不填则为调用者），逐台机器列出账号、动作和规则。查询别人需要有 `machines:write` 的人 |
-| `GET /api/v1/command-rules` | `status:read` | 命令规则，按应用顺序 |
-| `POST /api/v1/command-rules` | `machines:write` | 添加命令规则：`name`、`pattern`（RE2）、`action`（`block`、`alert`、`allow`）、`priority`、`subjects`、`machines`、`message`。需要能访问全部机器的人 |
-| `GET /api/v1/command-rules/{id}` | `status:read` | 一条命令规则 |
-| `PATCH /api/v1/command-rules/{id}` | `machines:write` | 修改命令规则，或启用、停用 |
-| `DELETE /api/v1/command-rules/{id}` | `machines:write` | 删除命令规则 |
-| `POST /api/v1/command-rules/check` | `status:read` 或 `machines:ssh` | 规则会怎样处理某个 `subject`（默认为调用者）在 `machine` 上执行的 `command` |
-| `GET /api/v1/sessions` | `status:read` 或 `machines:ssh` | 有权查看的机器上的会话，新的在前，可按 `state`（`live`、`ended`）、`machine`、`actor`、`kind`、`risk`、`from`、`to` 筛选，`before` 取下一页（`limit`，默认 50，最多 1000）。仅有 `status:read` 权限时返回会话元数据。被锁定的会话带 `locked`（`by`、`at`、`reason`）。加 `format=csv` 得到 CSV 文件（[导出](#csv-exports)） |
+| `GET /api/v1/access` | `status:read` 或 `machines:ssh` | 一个主体现在能到达什么（`subject=user:NAME`、`agent:NAME`、`token:NAME`；不填则为调用者），逐台机器列出账号和规则。查询别人需要有 `machines:write` 的人 |
+| `GET /api/v1/sessions` | `status:read` 或 `machines:ssh` | 有权查看的机器上的会话，新的在前，可按 `state`（`live`、`ended`）、`machine`、`actor`、`kind`、`risk`（命令规则移除之前被它标记过的会话）、`from`、`to` 筛选，`before` 取下一页（`limit`，默认 50，最多 1000）。仅有 `status:read` 权限时返回会话元数据。加 `format=csv` 得到 CSV 文件（[导出](#csv-exports)） |
 | `GET /api/v1/sessions/{id}` | `sessions:read` 或 `machines:ssh` | 会话的文字记录：命令的输出，或者交互 shell 的每条命令及其输出、退出码和在录像中的 `offset` |
 | `GET /api/v1/sessions/{id}/recording` | `sessions:read` 或 `machines:ssh` | 录像文件，asciicast v3，可以用 asciinema 回放 |
-| `GET /api/v1/sessions/{id}/commands` | `sessions:read` 或 `machines:ssh` | 会话的命令，每条带在录像中的起点、退出码和风险；到数据库的转发则是它最近的 1,000 条 SQL 语句（`kind: sql`），每条带 `database` |
+| `GET /api/v1/sessions/{id}/commands` | `sessions:read` 或 `machines:ssh` | 会话的命令，每条带在录像中的起点和退出码（命令规则移除之前的记录还带 `risk`）；到数据库的转发则是它最近的 1,000 条 SQL 语句（`kind: sql`），每条带 `database` |
 | `GET /api/v1/sessions/{id}/transfers` | `sessions:read` 或 `machines:ssh` | 会话的文件传输 |
 | `POST /api/v1/sessions/{id}/terminate` | `machines:write` 或 `machines:ssh` | 立即结束一个进行中的会话，需给出 `reason`：可由有 `machines:write` 且能看到它的人，或会话自己的主体结束。会话记录、审计日志和聊天会写明是谁、为什么 |
-| `POST /api/v1/sessions/{id}/lock` | `machines:write` 或 `machines:ssh` | 锁定一个带终端的进行中会话，直到解锁，`reason` 选填：能结束它的人都能锁定。使用者输入的内容被丢弃，机器的输出照常录制但不发给对方；连接保持打开，对方的终端、录像、审计日志（`ssh_lock`）和聊天会写明是谁。不带终端的会话得到 `session.not_lockable`。返回锁定信息（`by`、`at`、`reason`） |
-| `POST /api/v1/sessions/{id}/unlock` | `machines:write` 或 `machines:ssh` | 让被锁定的会话继续：有 `machines:write` 且能看到它的人，或锁定它的人。记入审计日志（`ssh_unlock`），并同步到聊天 |
-| `GET /api/v1/sessions/{id}/live` | `sessions:read` 或 `machines:ssh` | 通过 WebSocket（同源）实时观看会话：先是 `header` 消息和已有输出，然后是每个事件（`o` 输出、`r` 调整大小、`m` 命令、`x` 退出、`l` 会话被锁定或解锁；共享的会话还有 `n`，一行关于谁加入或离开的提示，和 `p`，谁在会话里）和 `end`。键入的内容不发送 |
+| `GET /api/v1/sessions/{id}/live` | `sessions:read` 或 `machines:ssh` | 通过 WebSocket（同源）实时观看会话：先是 `header` 消息和已有输出，然后是每个事件（`o` 输出、`r` 调整大小、`m` 命令、`x` 退出；共享的会话还有 `n`，一行关于谁加入或离开的提示，和 `p`，谁在会话里）和 `end`。键入的内容不发送 |
 | `POST /api/v1/sessions/{id}/shares` | `machines:write` 或 `machines:ssh`，且是成员本人 | 共享一个带终端的进行中会话（[会话、命令和传输](../guide/machines.md#sessions)）：`person`（用户名）或 `link: true`，`mode`（`watch` 或 `type`）和 `minutes`（10 到 1440）。会话自己的使用者，或有 `machines:write` 且能看到它的人（否则 `session.share_forbidden`）；不带终端的会话得到 `session.not_shareable`，自己看不到这个会话的人得到 `session.join_forbidden`。返回里有 `url`，即控制台里加入的页面，链接的 `code` 只在此时给出；`capped` 说明按对方现在的权限只能观看。记入审计日志（`ssh_share`），并同步到聊天 |
 | `GET /api/v1/sessions/{id}/shares` | `machines:write` 或 `machines:ssh`，且是成员本人 | 会话的共享（不含代码）和 `participants`：现在谁在会话里，各自带 `mode` 和 `capped` |
 | `DELETE /api/v1/sessions/{id}/shares/{share}` | `machines:write` 或 `machines:ssh`，且是成员本人 | 结束一个共享：通过它加入的人会离开。记入审计日志（`ssh_share_end`），并同步到聊天 |
 | `DELETE /api/v1/sessions/{id}/participants/{name}` | `machines:write` 或 `machines:ssh`，且是成员本人 | 把一个人移出会话：对方的连接关闭，这个会话的任何共享都不能再让其加入（对方不在会话里时为 `session.participant_not_found`）。记入审计日志（`ssh_share_remove`），并同步到聊天 |
-| `GET /api/v1/sessions/{id}/shares/{share}/join` | 成员的控制台会话，且有 `sessions:read` 或 `machines:ssh` | 通过 WebSocket 加入共享的会话，只能从 Beacon 自己的页面发起，带 `csrf`，链接还要带它的 `code`。服务器先发 `header`（带 `you`：`mode` 和 `capped`，以及 `copy`、`paste`、`watermark`），然后像 `live` 一样发会话的事件，或者发带 `session.share_not_found`、`session.join_forbidden` 的 `error`；键入的字节和浏览器终端一样上行，只有 `mode` 为 `type` 时才会到达机器。Agent 和令牌永远不能加入 |
+| `GET /api/v1/sessions/{id}/shares/{share}/join` | 成员的控制台会话，且有 `sessions:read` 或 `machines:ssh` | 通过 WebSocket 加入共享的会话，只能从 Beacon 自己的页面发起，带 `csrf`，链接还要带它的 `code`。服务器先发 `header`（带 `you`：`mode` 和 `capped`），然后像 `live` 一样发会话的事件，或者发带 `session.share_not_found`、`session.join_forbidden` 的 `error`；键入的字节和浏览器终端一样上行，只有 `mode` 为 `type` 时才会到达机器。Agent 和令牌永远不能加入 |
 | `GET /api/v1/shared-sessions` | `sessions:read` 或 `machines:ssh`，且是成员本人 | 共享给调用者的进行中会话，各自带用于加入的 `url`，只能观看时带 `capped` |
 | `GET /api/v1/machines/{name}/terminal` | 成员的控制台会话，且有 `machines:ssh` | 浏览器终端：通过 WebSocket 打开一个录制的交互式 shell，只能从 Beacon 自己的页面发起，查询参数带会话的 CSRF 密钥 `csrf`，以及 `account`、`cols` 和 `rows`。键入的字节和输出都是二进制消息；`ready`、`exit` 和 `error`（带稳定的 `code` 和成员语言的 `message`）是 JSON。Telnet 设备上 WebSocket 承载录制的 Telnet 会话，`ready` 带 `protocol: telnet`，Beacon 用它保存的登录信息登录（无法登录时是 `machine.telnet_sign_in`），否则由人在设备提示符处登录。Agent 用 SSH 或 `run_command` |
-| `GET /api/v1/commands` | `sessions:read` 或 `machines:ssh` | 跨会话的命令记录，新的在前：时间、谁、机器、账号、命令、退出码、风险（`high`、`blocked`）。经转发发出的 SQL 语句是 `kind` 为 `sql` 的记录，带 `database`、`database_user` 和 `prepared`（[连数据库](../guide/machines.md#databases)）。可按 `person`（含其 Agent）、`actor`、`machine`、`kind`、`risk`、`q`、`from`、`to` 筛选；`limit` 和 `offset`，带 `total`。加 `format=csv` 得到 CSV 文件（[导出](#csv-exports)） |
+| `GET /api/v1/commands` | `sessions:read` 或 `machines:ssh` | 跨会话的命令记录，新的在前：时间、谁、机器、账号、命令、退出码，命令规则移除之前的记录还有 `risk`（`high`、`blocked`）和 `rule`。经转发发出的 SQL 语句是 `kind` 为 `sql` 的记录，带 `database`、`database_user` 和 `prepared`（[连数据库](../guide/machines.md#databases)）。可按 `person`（含其 Agent）、`actor`、`machine`、`kind`、`risk`、`q`、`from`、`to` 筛选；`limit` 和 `offset`，带 `total`。加 `format=csv` 得到 CSV 文件（[导出](#csv-exports)） |
 | `GET /api/v1/file-transfers` | `sessions:read` 或 `machines:ssh` | 传到机器上和从机器上取下的文件：SFTP 逐个操作、scp 和 rsync 的拷贝、文件工具，带方向、路径、大小和结果（`ok`、`failed`、`denied`）。筛选同命令记录，另有 `operation` 和 `result`。加 `format=csv` 得到 CSV 文件（[导出](#csv-exports)） |
 | `GET /api/v1/jobs` | `sessions:read` 或 `machines:ssh` | 作业，新的在前：调用者自己的，以及能看到其机器会话的作业 |
 | `POST /api/v1/jobs` | `machines:ssh` | 在多台 `machines` 和 `groups` 里的机器上（最多 100 台）执行 `command`，每次 10 台，每台都是一次记录在案的会话，检查与 `run` 相同。立即返回 `202` |
 | `GET /api/v1/jobs/{id}` | `sessions:read` 或 `machines:ssh` | 一个作业，带每台机器的状态、退出码和目前为止的输出（最近 64 KiB） |
 | `POST /api/v1/jobs/{id}/stop` | `machines:ssh` 或 `machines:write` | 停止作业：由启动它的人或有 `machines:write` 的人 |
-| `POST /api/v1/jobs/files` | `machines:ssh` | 把请求体（一个最大 64 MiB 的文件）发送到多台 `machines` 和 `groups`（逗号分隔）里机器的 `path`，每次 10 台，每台都经 SFTP、按那里的 `upload` 动作检查，都是一次记录在案的会话并留下文件传输记录（[向多台机器发送文件](../guide/machines.md#send-a-file)）。返回 `202` 和作业 |
+| `POST /api/v1/jobs/files` | `machines:ssh` | 把请求体（一个最大 64 MiB 的文件）发送到多台 `machines` 和 `groups`（逗号分隔）里机器的 `path`，每次 10 台，每台都经 SFTP、写到访问规则给它的机器上，都是一次记录在案的会话并留下文件传输记录（[向多台机器发送文件](../guide/machines.md#send-a-file)）。返回 `202` 和作业 |
 | `GET /api/v1/job-schedules`、`GET /api/v1/job-schedules/{id}` | `sessions:read` 或 `machines:ssh` | 定时作业及其最近的运行：调用者自己的；有 `machines:write` 的人看到全部。`GET /api/v1/jobs?schedule=ID` 列出某个定时作业的作业 |
 | `POST /api/v1/job-schedules` | `machines:ssh`，并且是人 | 在 `machines` 和 `groups` 上按计划运行 `command`：`cron`（按 `time_zone` 计的五个字段）或 `every`（分钟）。以创建者的身份运行，每次运行都重新检查（[定时作业](../guide/machines.md#scheduled-jobs)） |
 | `PATCH /api/v1/job-schedules/{id}`、`DELETE /api/v1/job-schedules/{id}` | `machines:ssh` 或 `machines:write` | 修改或删除定时作业：运行的内容只有创建者能改；有 `machines:write` 的人可以停用、启用或删除任何人的 |
@@ -289,7 +281,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/kubernetes/clusters/{name}/check` | `kubernetes:access` 或 `machines:write` | 用 Beacon 保管的凭据向集群请求 `/version`、`/api` 和一次 SelfSubjectReview：`reachable`、`authenticated`、`version`、`user`、`problem`。写入审计（`cluster_check`） |
 | `GET /api/v1/kubernetes/clusters/{name}/kubeconfig` | `kubernetes:access` 或 `machines:write` | 一个服务器地址为 `https://BEACON/k8s/NAME` 的 kubeconfig（YAML）：`namespace`、`token_file`（kubectl 从这个文件读令牌）、`run`（`ALERT/DELIVERY`，写在服务器地址的路径里）。在控制台里的人会得到一个专属的 kubectl 凭据（`lbk_…`，只用于这个集群，12 小时有效），签发它需要最近登录过（`auth.recent_sign_in`），并写入审计（`kube_credential_issue`）；其他调用者得到一个占位符，填入自己已有的 Beacon 令牌 |
 
-代理本身是 `https://BEACON/k8s/CLUSTER/…`，在 17001 端口上，不在 `/api/v1` 下：使用 Kubernetes API 自己的路径和方法，`Authorization: Bearer` 里放 Beacon 令牌（Agent 或独立令牌的 `lbt_…`，或者人的 `lbk_…`；从不接受 OAuth 访问令牌），并需要 `kubernetes:access` 和一条带 `kube` 动作的访问规则。`/k8s/CLUSTER/run/ALERT/DELIVERY/…` 或 `X-Beacon-Run` 头写明 Agent 的运行。它像 Kubernetes API 那样回答：拒绝时返回一个 `Status`（`reason` 为 `Forbidden`、`Unauthorized`、`NotFound`…），Beacon 的错误码放在 `details.causes` 里，也放在 `X-Beacon-Code` 头里。exec 和 attach 只升级到 WebSocket（SPDY 返回 `kube.spdy`）；端口转发可以用 WebSocket 或 SPDY。
+代理本身是 `https://BEACON/k8s/CLUSTER/…`，在 17001 端口上，不在 `/api/v1` 下：使用 Kubernetes API 自己的路径和方法，`Authorization: Bearer` 里放 Beacon 令牌（Agent 或独立令牌的 `lbt_…`，或者人的 `lbk_…`；从不接受 OAuth 访问令牌），并需要 `kubernetes:access` 和一条选中该集群的访问规则。`/k8s/CLUSTER/run/ALERT/DELIVERY/…` 或 `X-Beacon-Run` 头写明 Agent 的运行。它像 Kubernetes API 那样回答：拒绝时返回一个 `Status`（`reason` 为 `Forbidden`、`Unauthorized`、`NotFound`…），Beacon 的错误码放在 `details.causes` 里，也放在 `X-Beacon-Code` 头里。exec 和 attach 只升级到 WebSocket（SPDY 返回 `kube.spdy`）；端口转发可以用 WebSocket 或 SPDY。
 
 做过什么，用记录现有的接口读取：每个请求是一条动作为 `kube_request` 的审计记录（watch 和持续跟随的日志在开始时还有一条 `kube_stream`），目标为 `cluster:NAME`，via 为 `kube`，它的 `kube` 字段包括 `verb`、`api_group`、`api_version`、`resource`、`subresource`、`namespace`、`name`、`path`、`status`、`duration_ms`、`bytes_in`、`bytes_out`、`run`、`session`、`impersonated`、`user_agent`、`refused`、`error`，写操作还有它的 `body`，其中 Secret 的值都换成了 `(redacted)`（`body_omitted`：`too_large`、`not_json`）。类型为 `kube_exec`、`kube_attach` 和 `kube_port_forward` 的会话，机器是 `cluster:NAME`，并带有 `cluster`、`namespace`、`pod` 和 `container`；exec 的命令是一条类型为 `kube_exec` 的命令记录。`kubernetes:access` 能读取这些会话和命令记录，和 `sessions:read`、`machines:ssh` 一样。
 
@@ -444,7 +436,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `DELETE /api/v1/ssh-keys` | `machines:ssh` | 移除一个，`?fingerprint=SHA256:…`；凭它登录的连接会被关闭 |
 | `GET /api/v1/agents` | 成员本人或管理员（禁止 Agent 调用） | 列出可见的 Agent 及其所有者、预设、有效作用域与主机范围（管理员可用 `?owner=` 筛选） |
 | `GET /api/v1/agents/{name}` | 成员本人或管理员（禁止 Agent 调用） | 查看单个 Agent 的有效作用域、主机范围、令牌、OAuth 授权与 SSH 密钥 |
-| `POST /api/v1/agents` | 任何凭据；由 bridge 决定 | 创建一个 Agent：`name`、`owner`、`preset`、`scopes`、`machine_access`（`all` 或 `named`）、`machines`、`expires`。没有 `machine_access` 和 `machines` 时 Agent 一台机器也到不了；只有人能给出 `all`，只有 owner 能点名核心机器（[机器访问](permissions.md#machine-access)）。自定义 scope 需要人或旧式令牌持有 `accounts:write`，绝不是 Agent，且不超过所有者的角色和调用者自己能做的。调用者绝不会给 Agent 一个自己并不持有的 scope 或机器。`expires`（如 `90d`）会把令牌的密钥返回一次（名字已被占用时为 `agent.exists`） |
+| `POST /api/v1/agents` | 任何凭据；由 bridge 决定 | 创建一个 Agent：`name`、`owner`、`preset`、`scopes`、`machine_access`（`all` 或 `named`）、`machines`、`expires`。没有 `machine_access` 和 `machines` 时 Agent 一台机器也到不了；只有人能给出 `all`，即全部机器，包括以后添加的（[机器访问](permissions.md#machine-access)）。自定义 scope 需要人或旧式令牌持有 `accounts:write`，绝不是 Agent，且不超过所有者的角色和调用者自己能做的。调用者绝不会给 Agent 一个自己并不持有的 scope 或机器。`expires`（如 `90d`）会把令牌的密钥返回一次（名字已被占用时为 `agent.exists`） |
 | `PATCH /api/v1/agents/{name}` | 任何凭据；由 bridge 决定 | 修改 `preset`、`scopes`，或 `machine_access` 和 `machines`。不填的字段保持原样；空的 `machines` 列表表示一台也不点名，Agent 一台机器也到不了。自定义 scope 遵循同一条规则。调用者绝不会给 Agent 一个自己并不持有的 scope 或机器；收窄 Agent 仍然允许。未知的名字，包括旧式令牌，是 `agent.not_found` |
 | `DELETE /api/v1/agents/{name}` | 成员本人或管理员（禁止 Agent 调用） | 删除一个 Agent 及其全部令牌、OAuth 登录和 SSH 密钥，并立即关闭其打开的机器会话 |
 | `POST /api/v1/agents/{name}/tokens` | Agent 的所有者或 owner | 给 Agent 再发一个令牌（`expires`，默认 30 天）：密钥只在应答里出现 |
@@ -686,17 +678,14 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `machine.not_found` | 404 | 没有这个名字的机器 |
 | `machine.version_not_found` | 404 | 该机器设置版本无法访问 |
 | `machine.forbidden` | 403 | 调用者不能到达这台机器，或不能对它做这项修改 |
-| `access.denied` | 403 | 访问规则不允许以这个账号或做这个动作；消息里写明调用者在这台机器上能做什么 |
-| `command.blocked` | 403 | 命令规则拒绝了这条命令；消息里给出规则的说明和名称 |
-| `rule.not_found` | 404 | 没有这个 ID 的访问规则或命令规则 |
+| `access.denied` | 403 | 访问规则不允许以这个账号（或它的任何账号）使用这台机器；消息里写明调用者在那里能用哪些账号 |
+| `rule.not_found` | 404 | 没有这个 ID 的访问规则 |
 | `rule.changed` | 409 | 规则在读取后被修改过；请重新读取 |
-| `rule.direct` | 409 | 这条规则是某个主体自己的机器访问；请通过那个 Agent、令牌或人修改 |
+| `rule.direct` | 409 | 这条规则是某个主体自己的机器访问；请通过那个 Agent 或令牌修改 |
 | `group.not_found` | 404 | 没有这个 ID 的机器分组 |
 | `subject.not_found` | 404 | 没有这个键对应的人、Agent 或令牌 |
 | `session.not_live` | 409 | 会话没有在进行中 |
 | `session.terminate_forbidden` | 403 | 结束这个会话需要有 `machines:write` 且能看到它的人，或会话自己的主体 |
-| `session.lock_forbidden` | 403 | 锁定这个会话需要能结束它的人；解锁需要有 `machines:write` 且能看到它的人，或锁定它的人 |
-| `session.not_lockable` | 409 | 只有带终端的会话能锁定；这个会话只能结束 |
 | `session.share_forbidden` | 403 | 共享会话、查看或结束它的共享，需要能结束它的成员：会话自己的使用者，或有 `machines:write` 且能看到它的人 |
 | `session.not_shareable` | 409 | 只有带终端的进行中会话能共享 |
 | `session.share_not_found` | 404 | 没有给你的这个共享：已结束、已过期、是共享给别人的，或链接的代码不对 |

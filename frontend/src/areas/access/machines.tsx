@@ -13,7 +13,7 @@ import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, Menu, Modal, PageHeader, Tag, Tree, copyText, toast, useConfirm } from '../../ui'
 import type { Column, TreeNode } from '../../ui'
 import { ImportMachines } from './import'
-import { actionText, databaseText, enc, isTelnet, protocolText } from './types'
+import { databaseText, enc, isTelnet, protocolText } from './types'
 import type { MachineAccount, MachineAccountView, MachineDatabase, MachineDetail, MachineGroup, MachineList, Machine, Reacher, SSHState } from './types'
 
 const ALL = '*'
@@ -191,7 +191,7 @@ export function MachinesPage({ selected }: { selected?: string }) {
   if (ssh) {
     columns.push({
       key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '48px',
-      render: m => m.access.some(g => g.actions.includes('shell'))
+      render: m => m.access.length > 0
         ? <a className="button btn-sm icon-only" href={href('/terminal?machine=' + enc(m.name))} title={t('Open a terminal')} aria-label={t('Open a terminal on {name}', { name: m.name })} onClick={e => e.stopPropagation()}><Icon name="terminal" size="xs" /></a>
         : null,
     })
@@ -541,7 +541,7 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
       toast(errorText(err), 'danger')
     }
   }
-  const shell = m?.access.find(a => a.actions.includes('shell'))
+  const shell = m?.access[0]
   const telnet = isTelnet(m)
   return (
     <Drawer open wide title={name} subtitle={m?.note} onClose={onClose}
@@ -567,7 +567,7 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
               </dd></div>
             )}
             <div><dt>{t('Operating system')}</dt><dd>{m.platform === 'linux' ? 'Linux' : t('Other')}</dd></div>
-            <div><dt>{t('Core')}</dt><dd>{m.critical ? t('Yes: reached only by rules that name it') : t('No')}</dd></div>
+            <div><dt>{t('Core')}</dt><dd>{m.critical ? t('Yes: only an owner changes it') : t('No')}</dd></div>
             <div className="fact-wide"><dt>{t('Host key')}</dt><dd className={telnet ? undefined : 'fact-mono'}>{telnet ? t('None: Telnet does not identify the device') : m.host_key_fingerprint || t('Learned when it first connects')}</dd></div>
             {!telnet && <div className="fact-wide"><dt>{t('Database ports')}</dt><dd>{m.databases?.length
               ? m.databases.map(d => d.port + ' ' + databaseText(d.kind)).join(', ')
@@ -607,7 +607,7 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
                     {i === 0 && <Tag name={t('Default')} />}
                     {a.note && <span className="muted-text">{a.note}</span>}
                     <span className="account-actions">
-                      {g ? g.actions.map(x => <Tag key={x} name={actionText(t, x)} />) : <span className="muted-text">{t('You may not use it')}</span>}
+                      {g ? <Tag name={t('You may use it')} /> : <span className="muted-text">{t('You may not use it')}</span>}
                     </span>
                   </li>
                 )
@@ -630,7 +630,7 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
                   {reachers.data.reachers.map(r => (
                     <tr key={r.subject}>
                       <td><Icon name={r.kind === 'agent' ? 'bot' : r.kind === 'token' ? 'key-round' : 'user'} size="xs" /> {r.name}</td>
-                      <td>{r.access.map(a => <div key={a.account}><code className="mono-text">{a.account}</code> <span className="muted-text">{a.actions.map(x => actionText(t, x)).join(t(', '))}</span></div>)}</td>
+                      <td>{r.access.map(a => <div key={a.account}><code className="mono-text">{a.account}</code></div>)}</td>
                       <td>{r.owner ? t('Owner') : r.rules.map(id => <a key={id} href={href('/access-rules?rule=' + enc(id))}>{id}</a>)}</td>
                     </tr>
                   ))}
@@ -844,7 +844,7 @@ function EditMachine({ machine, groups, machines, onClose, onSaved }: { machine:
           <select id="em-platform" value={platform} onChange={e => setPlatform(e.target.value)}><option value="linux">Linux</option><option value="other">{t('Other')}</option></select>
         </Field>
         {me.role === 'owner' && (
-          <label className="check-line"><input type="checkbox" checked={critical} onChange={e => setCritical(e.target.checked)} /> {t('Core machine: reached only by rules that name it')}</label>
+          <label className="check-line"><input type="checkbox" checked={critical} onChange={e => setCritical(e.target.checked)} /> {t('Core machine: only an owner changes it')}</label>
         )}
         {error && <p className="operation-error" role="alert">{error}</p>}
       </form>
@@ -958,7 +958,7 @@ function AddMachine({ groups, machines, onClose, onAdded }: { groups: MachineGro
           </Field>
         )}
         <Field label={t('Note')} htmlFor="am-note"><input id="am-note" value={note} onChange={e => setNote(e.target.value)} /></Field>
-        {me.role === 'owner' && <label className="check-line"><input type="checkbox" checked={critical} onChange={e => setCritical(e.target.checked)} /> {t('Core machine: reached only by rules that name it')}</label>}
+        {me.role === 'owner' && <label className="check-line"><input type="checkbox" checked={critical} onChange={e => setCritical(e.target.checked)} /> {t('Core machine: only an owner changes it')}</label>}
         {error && <p className="operation-error" role="alert">{error}</p>}
       </form>
     </Drawer>

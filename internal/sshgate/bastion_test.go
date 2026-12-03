@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -40,13 +41,14 @@ func (e *env) accounts(t *testing.T) {
 	}
 }
 
-// TestAccountsAndActions: the SSH user ACCOUNT@MACHINE signs in as that account, and the access rules
-// decide which accounts and which actions: here deploy may run commands and nothing else.
-func TestAccountsAndActions(t *testing.T) {
+// TestAccountsAndUse: the SSH user ACCOUNT@MACHINE signs in as that account, and the access rules
+// decide which accounts: here deploy, as which the rule lets the token use the machine in every way
+// Beacon offers (commands, a shell, files, a forwarded port), and no other account.
+func TestAccountsAndUse(t *testing.T) {
 	needShell(t)
 	e := setup(t)
 	e.accounts(t)
-	e.ruled(t, store.AccessRule{Machines: store.MachineSelector{Names: []string{"box"}}, Accounts: []string{"deploy"}, Actions: []string{store.ActionExec}})
+	e.ruled(t, store.AccessRule{Machines: store.MachineSelector{Names: []string{"box"}}, Accounts: []string{"deploy"}})
 
 	out, _, code := e.run(t, "deploy@box", "echo hi")
 	if code != 0 || out != "hi\n" {
@@ -68,111 +70,97 @@ func TestAccountsAndActions(t *testing.T) {
 		t.Errorf("an account the rules do not give: %q %d", stderr, code)
 	}
 
-	// a shell is not among the actions
+	// a shell, as deploy
 	cl, err := e.client(t, "deploy@box", e.agentKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer cl.Close()
 	s, _ := cl.NewSession()
-	var stderr syncBuffer
-	s.Stderr = &stderr
+	var stdout, stderr syncBuffer
+	s.Stdout, s.Stderr = &stdout, &stderr
+	in, _ := s.StdinPipe()
 	_ = s.RequestPty("xterm", 24, 80, ssh.TerminalModes{})
-	_ = s.Shell()
+	if err := s.Shell(); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = in.Write([]byte("echo sh''ell-$((40+2)); exit\n"))
 	_ = s.Wait()
-	if !strings.Contains(stderr.String(), "shell on box as deploy") {
-		t.Errorf("a shell: %q", stderr.String())
+	if !strings.Contains(stdout.String(), "shell-42") {
+		t.Errorf("a shell: %q %q", stdout.String(), stderr.String())
 	}
-	// nor is a forwarded port
-	if _, err := cl.Dial("tcp", "127.0.0.1:22"); err == nil || !strings.Contains(err.Error(), ErrDenied.Error()) {
-		t.Errorf("a forwarded port: %v", err)
-	}
-	// nor reading files with the tools
+	// and reading files with the tools, as the account the rule names
 	who := Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}
-	if _, err := e.g.ReadFile(context.Background(), who, "box", "/etc/hosts", 0, 0); !errors.Is(err, ErrDenied) {
+	if _, err := e.g.ReadFile(context.Background(), who, "box", "/etc/hosts", 0, 0); err != nil {
 		t.Errorf("read_file: %v", err)
-	}
-	// scp to the machine is an upload, not a command
-	if _, stderr, code := e.run(t, "deploy@box", "scp -t /tmp/x"); code != 1 || !strings.Contains(stderr, "upload") {
-		t.Errorf("scp -t: %q %d", stderr, code)
 	}
 }
 
-// TestCommandRules: a block rule refuses a command, with its message, through ssh and run_command; an
-// alert rule lets it run, marked high risk, and the chat hears of it; every command is on record.
-func TestCommandRules(t *testing.T) {
+// TestCommandRecords: every command run through ssh and run_command has a record, with its exit status
+// and its session, whatever it is: Beacon records commands rather than blocking or flagging them.
+func TestCommandRecords(t *testing.T) {
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
 	who := Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}
-	if _, err := e.st.SaveCommandRule(store.CommandRule{Name: "no wiping", Pattern: `rm\s+-rf\s+/`, Action: store.CommandBlock, Priority: 1,
-		Message: "wiping is done by hand"}, 0, "test", "test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.st.SaveCommandRule(store.CommandRule{Name: "restarts", Pattern: `^systemctl restart`, Action: store.CommandAlert, Priority: 2}, 0, "test", "test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, stderr, code := e.run(t, "box", "rm -rf /"); code != 1 || !strings.Contains(stderr, "wiping is done by hand") {
+	if _, stderr, code := e.run(t, "box", "echo rm -rf /nothing-here >/dev/null"); code != 0 {
 		t.Errorf("ssh: %q %d", stderr, code)
-	}
-	if _, err := e.g.Run(ctx, who, "box", RunInput{Command: "rm  -rf /var"}); !errors.Is(err, ErrBlocked) || !strings.Contains(err.Error(), `"no wiping"`) {
-		t.Errorf("run_command: %v", err)
 	}
 	r, err := e.g.Run(ctx, who, "box", RunInput{Command: "systemctl restart x 2>/dev/null; exit 3"})
 	if err != nil || r.ExitCode == nil || *r.ExitCode != 3 {
-		t.Fatalf("an alerted command: %+v %v", r, err)
+		t.Fatalf("a command: %+v %v", r, err)
 	}
-	if !strings.Contains(e.bot.all(), "High-risk command (rule restarts)") || !strings.Contains(e.bot.all(), "refused claude-code's command") {
-		t.Errorf("the chat: %q", e.bot.all())
+	var recs []store.CommandRecord
+	waitFor(t, "two command records", func() bool {
+		recs, _, _ = e.st.CommandRecords(store.RecordFilter{})
+		return len(recs) == 2
+	})
+	byCommand := map[string]store.CommandRecord{}
+	for _, c := range recs {
+		byCommand[c.Command] = c
+		if c.Risk != "" || c.Rule != "" {
+			t.Errorf("a record with a risk or a rule: %+v", c)
+		}
 	}
-	recs, total, err := e.st.CommandRecords(store.RecordFilter{})
-	if err != nil || total != 3 {
-		t.Fatalf("command records: %d %v %+v", total, err, recs)
+	if c := byCommand["systemctl restart x 2>/dev/null; exit 3"]; c.Exit == nil || *c.Exit != 3 || c.Session != r.Session || c.Kind != "exec" {
+		t.Errorf("run_command's record: %+v", c)
 	}
-	if recs[0].Risk != store.RiskHigh || recs[0].Exit == nil || *recs[0].Exit != 3 || recs[0].Rule != "restarts" || recs[0].Session != r.Session {
-		t.Errorf("the alerted record: %+v", recs[0])
-	}
-	if recs[1].Risk != store.RiskBlocked || recs[2].Risk != store.RiskBlocked {
-		t.Errorf("the blocked records: %+v", recs[1:])
+	if c := byCommand["echo rm -rf /nothing-here >/dev/null"]; c.Exit == nil || *c.Exit != 0 || c.Via != "ssh" {
+		t.Errorf("ssh's record: %+v", c)
 	}
 	if got, _, _ := e.st.CommandRecords(store.RecordFilter{Search: "systemctl"}); len(got) != 1 {
 		t.Errorf("search: %+v", got)
 	}
-	if s, _ := e.st.Session(r.Session); s.Risk != store.RiskHigh {
-		t.Errorf("the session's risk: %+v", s)
-	}
 }
 
-// TestLineScreen: a blocked line typed into a terminal is not entered: Enter is withheld and the line
-// erased, and the terminal says why.
-func TestLineScreen(t *testing.T) {
+// TestLineLog: without the shell integration, each line typed into a terminal is a command record as it
+// was entered, its edits applied; keys that enter nothing make none.
+func TestLineLog(t *testing.T) {
 	e := setup(t)
-	if _, err := e.st.SaveCommandRule(store.CommandRule{Name: "no reboot", Pattern: `^reboot`, Action: store.CommandBlock}, 0, "test", "test"); err != nil {
-		t.Fatal(err)
-	}
 	m, _ := e.st.Machine("box")
-	var said []string
 	s := e.g.newSession(Actor{Name: "claude-code", Key: "token:claude-code"}, m, "20261130-120000-abcdef-1")
-	s.notify = func(msg string) { said = append(said, msg) }
-	l := &lineScreen{g: e.g, who: s.who, m: m, s: s}
-	if got := l.screen([]byte("ls -l\r")); string(got) != "ls -l\r" {
-		t.Errorf("an allowed line: %q", got)
+	l := &lineLog{g: e.g, who: s.who, m: m, s: s}
+	l.take([]byte("ls -l\r"))
+	l.take([]byte("rebx\x7foot now\r"))
+	l.take([]byte("\x1b[A\r"))
+	recs, total, err := e.st.CommandRecords(store.RecordFilter{})
+	if err != nil || total != 2 {
+		t.Fatalf("command records: %d %v %+v", total, err, recs)
 	}
-	if got := l.screen([]byte("rebx\x7foot now\r")); string(got) != "rebx\x7foot now\x05\x15" {
-		t.Errorf("a blocked line: %q", got)
-	}
-	if len(said) != 1 || !strings.Contains(said[0], "no reboot") {
-		t.Errorf("the terminal was told: %q", said)
+	got := []string{recs[0].Command, recs[1].Command}
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"ls -l", "reboot now"}) || recs[0].Kind != "shell" || recs[0].Actor != "claude-code" {
+		t.Errorf("the lines recorded: %+v", recs)
 	}
 }
 
 func TestClassifyTransfer(t *testing.T) {
 	for cmd, want := range map[string]transferCommand{
-		"scp -t /tmp/x":        {op: store.ActionUpload, path: "/tmp/x", protocol: "scp"},
-		"scp -r -d -t -- /srv": {op: store.ActionUpload, path: "/srv", protocol: "scp"},
-		"scp -f /etc/hosts":    {op: store.ActionDownload, path: "/etc/hosts", protocol: "scp"},
-		"rsync --server -vlogDtpre.iLsfxC . /srv/site":          {op: store.ActionUpload, path: "/srv/site", protocol: "rsync"},
-		"rsync --server --sender -vlogDtpre.iLsfxC . /srv/site": {op: store.ActionDownload, path: "/srv/site", protocol: "rsync"},
+		"scp -t /tmp/x":        {op: store.TransferUpload, path: "/tmp/x", protocol: "scp"},
+		"scp -r -d -t -- /srv": {op: store.TransferUpload, path: "/srv", protocol: "scp"},
+		"scp -f /etc/hosts":    {op: store.TransferDownload, path: "/etc/hosts", protocol: "scp"},
+		"rsync --server -vlogDtpre.iLsfxC . /srv/site":          {op: store.TransferUpload, path: "/srv/site", protocol: "rsync"},
+		"rsync --server --sender -vlogDtpre.iLsfxC . /srv/site": {op: store.TransferDownload, path: "/srv/site", protocol: "rsync"},
 		"scp -t /tmp/x; rm -rf /":                               {},
 		"ls -l":                                                 {},
 	} {
@@ -203,13 +191,13 @@ func packet(typ byte, id uint32, parts ...any) []byte {
 	return b
 }
 
-// TestSFTPFilter: SFTP operations are checked one by one, a refused one answered with permission
-// denied, and the files moved are on record with their sizes.
+// TestSFTPFilter: SFTP operations are checked one by one, so that one after access ended is answered
+// with permission denied, and the files moved, and refused, are on record with their sizes.
 func TestSFTPFilter(t *testing.T) {
 	e := setup(t)
-	e.ruled(t, store.AccessRule{Machines: store.MachineSelector{Names: []string{"box"}}, Actions: []string{store.ActionDownload}})
+	e.ruled(t, store.AccessRule{Name: "box", Machines: store.MachineSelector{Names: []string{"box"}}})
 	who := Actor{Name: "claude-code", Via: "ssh", Key: "token:claude-code"}
-	m, err := e.g.admit(who, "box", "", store.ActionDownload)
+	m, err := e.g.admit(who, "box", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,20 +210,33 @@ func TestSFTPFilter(t *testing.T) {
 	client := writerFunc(func(p []byte) error { mu.Lock(); defer mu.Unlock(); toClient.Write(p); return nil })
 	f := newSFTPFilter(e.g, who, m, s, client)
 
-	// the client asks: open for reading (allowed), then a read, a close; open for writing and remove (refused)
-	var fromClient bytes.Buffer
+	// the client asks: open for reading, then a read, a close; then, once its rule is gone, open for
+	// writing and remove (refused)
+	var fromClient, later bytes.Buffer
 	for _, p := range [][]byte{
 		packet(fxpInit, 0, uint32(3)),
 		packet(fxpOpen, 1, "/etc/hosts", uint32(fxfRead), uint32(0)),
 		packet(fxpRead, 2, "h1", uint64(0), uint32(32768)),
 		packet(fxpClose, 3, "h1"),
-		packet(fxpOpen, 4, "/tmp/new", uint32(fxfWrite|fxfCreat|fxfTrunc), uint32(0)),
-		packet(fxpRemove, 5, "/tmp/old"),
 	} {
 		fromClient.Write(p)
 	}
+	for _, p := range [][]byte{
+		packet(fxpOpen, 4, "/tmp/new", uint32(fxfWrite|fxfCreat|fxfTrunc), uint32(0)),
+		packet(fxpRemove, 5, "/tmp/old"),
+	} {
+		later.Write(p)
+	}
 	var toServer bytes.Buffer
 	f.fromClient(&fromClient, &toServer)
+	for _, r := range e.st.AccessRules() {
+		if r.Name == "box" {
+			if _, err := e.st.DeleteAccessRule(r.ID, "test", "test", nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	f.fromClient(&later, &toServer)
 	sent := toServer.Bytes()
 	var types []byte
 	for len(sent) >= 5 {
@@ -246,7 +247,7 @@ func TestSFTPFilter(t *testing.T) {
 	if string(types) != string([]byte{fxpInit, fxpOpen, fxpRead, fxpClose}) {
 		t.Errorf("passed to the server: %v", types)
 	}
-	if !bytes.Contains(toClient.Bytes(), []byte("upload on box")) {
+	if bytes.Count(toClient.Bytes(), []byte("beacon: you may not reach")) != 2 {
 		t.Errorf("refusals: %q", toClient.Bytes())
 	}
 	// the server answers
