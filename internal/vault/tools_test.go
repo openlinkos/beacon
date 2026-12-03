@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/kv"
+	"github.com/openlinkos/beacon/internal/passwords"
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/signedhead"
 )
@@ -108,14 +109,11 @@ func TestGenerator(t *testing.T) {
 	if err != nil || len(strings.Split(p.Value, " ")) != 5 || p.Value[0] < 'A' || p.Value[0] > 'Z' || !strings.ContainsAny(p.Value, "0123456789") {
 		t.Fatal(p, err)
 	}
-	if len(words()) != 7776 {
-		t.Fatalf("the EFF list has %d words", len(words()))
-	}
 }
 
 func TestUsernameGenerator(t *testing.T) {
 	inList := map[string]bool{}
-	for _, w := range words() {
+	for _, w := range passwords.Words() {
 		inList[w] = true
 	}
 	w, err := Generate(GeneratorInput{Type: "username"})
@@ -157,24 +155,6 @@ func TestUsernameGenerator(t *testing.T) {
 	} {
 		if _, err := Generate(bad); !errors.Is(err, ErrInput) {
 			t.Errorf("%+v accepted", bad)
-		}
-	}
-}
-
-func TestStrength(t *testing.T) {
-	for _, c := range []struct {
-		pw   string
-		max  int
-		min  int
-		hint string
-	}{
-		{"password", 0, 0, ""}, {"123456", 0, 0, ""}, {"Summer2024", 2, 0, ""}, {"aaaaaaaa", 1, 0, ""},
-		{"alice2024", 1, 0, "alice"}, {"abcdefgh", 1, 0, ""},
-		{"x7#Kq9!vR2$mPz", 4, 4, ""}, {"correct-horse-battery-staple", 4, 3, ""},
-	} {
-		got := Strength(c.pw, c.hint)
-		if got > c.max || got < c.min {
-			t.Errorf("%q: %d, want %d..%d", c.pw, got, c.min, c.max)
 		}
 	}
 }
@@ -387,7 +367,7 @@ func TestReports(t *testing.T) {
 		_, _ = fmt.Fprintf(w, "%s:42\r\n0000000000000000000000000000000000A:0\r\n", h[5:])
 	}))
 	defer hibp.Close()
-	e.v.http, e.v.d.HIBP = hibp.Client(), hibp.URL
+	e.v.breaches = &passwords.Breaches{Base: hibp.URL, Client: hibp.Client(), Keep: time.Hour}
 	e.v.UpdateSettings(nil, true, "", nil)
 	r, err = e.v.Reports(e.ctx, e.bob, "console", ReportInput{Exposed: true})
 	if err != nil || len(r.Exposed) != 1 || r.Exposed[0].Count != 42 {

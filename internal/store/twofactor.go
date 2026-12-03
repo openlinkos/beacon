@@ -45,13 +45,14 @@ func (a Account) RecoveryCodesLeft() int {
 }
 
 // How a sign-in was made, as the sign-in log and the sessions name it. The second steps (MethodTOTP,
-// MethodRecoveryCode, MethodSecurityKey) and MethodRememberedDevice follow the password; MethodPasskey
-// is a passkey alone, which verified the person, as both factors.
+// MethodRecoveryCode, MethodSecurityKey, MethodEmailCode) and MethodRememberedDevice follow the
+// password; MethodPasskey is a passkey alone, which verified the person, as both factors.
 const (
 	MethodPassword         = "password"
 	MethodTOTP             = "totp"
 	MethodRecoveryCode     = "recovery_code"
 	MethodSecurityKey      = "security_key"
+	MethodEmailCode        = "email_code"
 	MethodPasskey          = "passkey"
 	MethodRememberedDevice = "remembered_device"
 	MethodToken            = "token"

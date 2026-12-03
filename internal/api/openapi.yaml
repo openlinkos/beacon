@@ -83,6 +83,9 @@ components:
             auth.bad_key, webauthn.unavailable, webauthn.challenge_expired, webauthn.busy, webauthn.invalid, webauthn.not_found, webauthn.exists, webauthn.none,
             webauthn.too_many, remembered.not_found,
             two_factor.unavailable, two_factor.not_pending, two_factor.off, two_factor.required, two_factor.failed, password.weak,
+            auth.code_expired, two_factor.email_off, two_factor.email_on, two_factor.email_unavailable, two_factor.email_too_soon,
+            two_factor.email_limit, password.too_short, password.too_few_kinds, password.too_guessable, password.breached,
+            password.check_unavailable,
             sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
             ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.setup_failed, machine.exists, machine.alias,
             machine.changed, machine.version_not_found, machine.gateway_in_use,
@@ -2349,16 +2352,16 @@ components:
         untrusted: {$ref: "#/components/schemas/Untrusted"}
     SignInStep:
       type: object
-      description: "The second step a sign-in asks for: a code or a security key (two_factor), or setting up an authenticator and its first code (two_factor_setup)"
+      description: "The second step a sign-in asks for: a code, a security key or a code by email (two_factor), or setting up an authenticator and its first code (two_factor_setup)"
       required: [status, challenge, expires]
       properties:
         status: {type: string, enum: [two_factor, two_factor_setup]}
-        challenge: {type: string, description: "For POST /sign-in/two-factor; five minutes and five wrong answers at most"}
+        challenge: {type: string, description: "For POST /sign-in/two-factor; five minutes and five wrong answers at most, or while an email code sent for it works"}
         expires: {type: string, format: date-time}
         methods:
           type: array
-          items: {type: string, enum: [totp, security_key]}
-          description: "two_factor: what the second step takes: totp (a code from the authenticator app, or a recovery code), security_key (a passkey or a security key, after POST /sign-in/two-factor/options)"
+          items: {type: string, enum: [totp, security_key, email]}
+          description: "two_factor: what the second step takes: totp (a code from the authenticator app, or a recovery code), security_key (a passkey or a security key, after POST /sign-in/two-factor/options), email (a code sent to the confirmed address, after POST /sign-in/two-factor/email; offered only while a mail server is set)"
         secret: {type: string, description: "two_factor_setup: the new authenticator's secret, base32"}
         otpauth_uri: {type: string, description: "two_factor_setup: the same as an otpauth URI, for a QR code"}
     SignedIn:
@@ -2378,7 +2381,7 @@ components:
       required: [password]
       properties:
         password: {type: string}
-        code: {type: string, description: "With two-factor sign-in: the current code, or a recovery code"}
+        code: {type: string, description: "With an authenticator app or email codes: the current code, a recovery code, or the code POST /sign-in/confirm/email sent for this session"}
     TwoFactorStatus:
       type: object
       properties:
@@ -2386,7 +2389,26 @@ components:
         since: {type: string, format: date-time}
         recovery_codes_left: {type: integer}
         security_keys: {type: integer, description: "Passkeys and security keys, each a second factor too"}
+        email_codes: {type: boolean, description: "Codes sent to your confirmed address are a second step too"}
+        email_codes_since: {type: string, format: date-time}
+        email_codes_available: {type: boolean, description: "A mail server is set and your address is confirmed: email codes can be turned on, and sent"}
         required: {type: boolean, description: The owner requires two-factor sign-in of everyone}
+    EmailCodeSent:
+      type: object
+      description: An email code on its way
+      properties:
+        email: {type: string, description: "Where it went; masked (a•••@example.com) for a sign-in"}
+        expires: {type: string, format: date-time, description: "Ten minutes after it was sent"}
+        next_at: {type: string, format: date-time, description: "When another may be asked for: 30 seconds later"}
+        left: {type: integer, description: "How many more may go for this sign-in, or this session in ten minutes"}
+    PasswordRules:
+      type: object
+      description: "The owner's rules for new sign-in passwords (security.password), beyond Beacon's own: at least 10 characters, not the username, not one of the commonest"
+      properties:
+        min_length: {type: integer, minimum: 10, maximum: 128}
+        min_character_kinds: {type: integer, minimum: 0, maximum: 4, description: "Of lower case, upper case, digits and symbols"}
+        min_strength: {type: integer, minimum: 0, maximum: 4, description: "The least strength, as the vault's reports score it: 0 (guessed at once) to 4 (strong)"}
+        refuse_breached: {type: boolean, description: "Passwords found in known breaches are refused, through Have I Been Pwned's range API"}
     Passkey:
       type: object
       description: A passkey or a security key on your account; Beacon keeps its public key, never anything secret
@@ -3703,7 +3725,7 @@ paths:
       description: >-
         Scope: config:write or accounts:write; not an agent. The sections are general (public URL, proxies,
         language, time zone, branding, links, share-link lifetime, OAuth), security (two-factor sign-in required
-        of everyone, session lifetime, recent sign-in window), ssh, storage and alerting (grouping, escalation, the
+        of everyone, session lifetime, recent sign-in window, the password rules), ssh, storage and alerting (grouping, escalation, the
         Feishu app and group bot, Pushover, Bark, the healthchecks.io ping, agent hooks, change events and the older
         webhook and Slack settings), vault (the hosts API credentials may be sent to, the exposed-password check),
         and email (the system mailer: host, port, security, username, from and from_name, with the secret
@@ -5925,6 +5947,8 @@ paths:
                   terminal: {$ref: "#/components/schemas/TerminalPrefs"}
                   email: {type: string, format: email, description: "A person's address for Beacon's own email"}
                   email_verified: {type: boolean, description: "The person confirmed it: security notices go there"}
+                  password_rules: {$ref: "#/components/schemas/PasswordRules"}
+                  password_below_rules: {type: boolean, description: "A person's password did not meet the password rules in force when they last signed in with it: change it"}
         default: {$ref: "#/components/responses/Error"}
     patch:
       tags: [Identity & Agents]
@@ -5933,7 +5957,8 @@ paths:
         The console session, with X-CSRF-Token. Audited (user_profile, user_email). A new email address ("" removes
         it) takes a recent sign-in (auth.recent_sign_in, 403); it is unconfirmed until you open the link Beacon
         sends there when a mail server is set (POST /me/email/verify sends it again), and the confirmed address
-        it replaces is told. bad_input for anything but one plain address.
+        it replaces is told. bad_input for anything but one plain address; two_factor.email_on (409) to remove it
+        while email codes are on (change it to another, or turn them off first).
       security: [{console: []}]
       requestBody:
         required: true
@@ -6157,16 +6182,21 @@ paths:
       description: >-
         No credential. The username and the password, from Beacon's own pages (a browser marking the request as
         from another site gets auth.csrf, 403). When the account has a second factor (an authenticator app, a
-        passkey or a security key), the answer is status two_factor with the methods it takes and a challenge
-        for POST /sign-in/two-factor, unless this browser is remembered for the account (the
-        __Host-beacon-remember cookie): then the person is signed in with method remembered_device. When the
+        passkey or a security key, email codes), the answer is status two_factor with the methods it takes and a
+        challenge for POST /sign-in/two-factor, unless this browser is remembered for the account (the
+        __Host-beacon-remember cookie): then the person is signed in with method remembered_device. Email codes
+        are offered only while a mail server is set and the address is confirmed; when they are the account's
+        only second factor and none can be sent, the sign-in is refused (two_factor.email_unavailable, 503) until
+        an owner resets the person's two-factor sign-in. When the
         owner requires two-factor sign-in and the person has none yet, status two_factor_setup with a new
         authenticator's secret and otpauth URI (show it as a QR code) and a challenge. Otherwise the person is
         signed in: the answer is status signed_in and sets the console's session cookie (__Host-beacon-console,
         HttpOnly, Secure, SameSite=Strict) for the session lifetime in the security settings. Wrong passwords
         count per address and per username (auth.too_many_failures, 429, with Retry-After); a wrong username and a
         wrong password get the same answer (auth.bad_credentials, 401); a disabled account auth.disabled (403) once
-        the password is right. Every attempt is in the sign-in log.
+        the password is right. Every attempt is in the sign-in log. The password given is judged by the
+        owner's password rules, and a person whose password no longer meets them sees a note on My account
+        (password_below_rules on GET /me); only that is kept.
       security: []
       requestBody:
         required: true
@@ -6198,7 +6228,9 @@ paths:
         of the recovery codes (each works once); when setting up, the new authenticator's first code, and the
         answer carries the recovery codes, shown this once. Or, instead of a code, credential: a passkey's or a
         security key's answer to the options POST /sign-in/two-factor/options gave (the person verified if the
-        key can; method security_key). A code is accepted once. A wrong code is auth.bad_code (401), a key that
+        key can; method security_key). Or, with method email, the code POST /sign-in/two-factor/email sent
+        (method email_code in the sign-in log); a code that expired, or none sent, is auth.code_expired (401)
+        and counts as a wrong code. A code is accepted once. A wrong code is auth.bad_code (401), a key that
         is not accepted auth.bad_key (401: another origin or relying party ID, the person not present, a
         signature or a sign counter that does not hold), and either counts like a wrong password; after five the
         challenge ends (auth.challenge_expired, 401: sign in again with the password), as it does after five
@@ -6217,6 +6249,7 @@ paths:
               properties:
                 challenge: {type: string}
                 code: {type: string, description: "Six digits, or a recovery code such as abcde-fghjk"}
+                method: {type: string, enum: [totp, email], description: "email for a code sent by email; none: the authenticator's, or the email code for an account without an authenticator app"}
                 credential: {$ref: "#/components/schemas/WebAuthnCredential"}
                 remember: {type: boolean, description: "Remember this browser for 30 days: the password alone signs in here"}
                 next: {type: string}
@@ -6226,6 +6259,37 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/SignedIn"}
+        default: {$ref: "#/components/responses/Error"}
+  /sign-in/two-factor/email:
+    post:
+      tags: [Identity & Agents]
+      summary: Send a code by email for the second step
+      description: >-
+        No credential, from Beacon's own pages. The challenge from POST /sign-in, when its methods include
+        email: a code of six digits goes to the account's confirmed address, valid for ten minutes, and the
+        challenge stays open while it works. Beacon keeps only its SHA-256, bound to this sign-in and to the
+        address. The message says the code, what it is for, when it expires and the address and browser that
+        asked, and holds no link. Only the latest code works. At most five codes for one sign-in
+        (two_factor.email_limit, 429), 30 seconds apart (two_factor.email_too_soon, 429, with Retry-After), and
+        ten to one account in ten minutes. An account without email codes is two_factor.email_off (409); no
+        mail server, or an address no longer confirmed, two_factor.email_unavailable (503); a challenge that
+        is over auth.challenge_expired (401).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge]
+              properties:
+                challenge: {type: string}
+      responses:
+        "200":
+          description: The code is on its way
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EmailCodeSent"}
         default: {$ref: "#/components/responses/Error"}
   /sign-in/two-factor/options:
     post:
@@ -6323,7 +6387,8 @@ paths:
         No credential. A setup link (beacon setup), an invitation, a password reset link or the link that
         confirms an email address (verify), without its code: its kind, an invitation's role, note, who made
         it and the address it was sent to, the account a reset or a confirmation is for, the address a verify
-        link confirms, and the tokens of the person's agents a new password leaves working. A link that does not work is link.not_found
+        link confirms, the tokens of the person's agents a new password leaves working, and, for a link that
+        sets a password, the password rules it must meet. A link that does not work is link.not_found
         (404: used already, or wrong; counts as a failed attempt from the address), link.expired or
         link.withdrawn (410: whoever made it may no longer make such a link); a setup link once Beacon has
         an account is setup.done (409). Too many failures from the address: auth.too_many_failures (429).
@@ -6345,6 +6410,7 @@ paths:
                   email: {type: string, format: email, description: "Where an invitation was sent; the address a verify link confirms"}
                   expires: {type: string, format: date-time}
                   tokens: {type: array, items: {type: string}}
+                  password_rules: {$ref: "#/components/schemas/PasswordRules"}
         default: {$ref: "#/components/responses/Error"}
     post:
       tags: [Identity & Agents]
@@ -6362,7 +6428,10 @@ paths:
         A verify link takes an empty object, confirms the address it was sent to while the account still has
         it, signs nobody in and answers {status: confirmed, username, email}; audited (user_email_confirm).
         Errors as for GET, and user.bad_username, user.reserved or bad_input (400), user.exists (409),
-        password.weak (400).
+        password.weak (400: shorter than 10 characters, the username, or one of the commonest), and the owner's
+        password rules, each naming the rule: password.too_short, password.too_few_kinds,
+        password.too_guessable, password.breached (400), password.check_unavailable (503) when the breach
+        check cannot reach Have I Been Pwned.
       security: []
       requestBody:
         required: true
@@ -6396,7 +6465,9 @@ paths:
       summary: Enter the password again, for sensitive actions
       description: >-
         The console session, with X-CSRF-Token. The password, and a code when the person has an authenticator
-        app (a passkey or a security key is not asked for here). Sensitive actions (revealing a secret,
+        app or email codes: the authenticator's, a recovery code, or the code POST /sign-in/confirm/email sent
+        for this session (a passkey or a security key is not asked for here). With email codes alone and no
+        code sent, or one that expired, auth.code_expired (401). Sensitive actions (revealing a secret,
         exporting, changing two-factor sign-in, adding or removing a passkey) then work in this session for the
         recent sign-in window in the security settings (10 minutes by default); before it, they answer
         auth.recent_sign_in (403). A sign-in counts as recent from its start, with a passkey too. Wrong answers
@@ -6418,6 +6489,25 @@ paths:
                   confirmed: {type: string, format: date-time}
                   until: {type: string, format: date-time}
         default: {$ref: "#/components/responses/Error"}
+  /sign-in/confirm/email:
+    post:
+      tags: [Identity & Agents]
+      summary: Send a code by email, to enter the password again
+      description: >-
+        The console session, with X-CSRF-Token, of a person with email codes. A code of six digits to the
+        confirmed address, valid for ten minutes, for POST /sign-in/confirm and every form that asks for the
+        password and a code in this session (unlocking the vault, two-factor changes). At most five in ten
+        minutes, 30 seconds apart (two_factor.email_limit, two_factor.email_too_soon, 429); two_factor.email_off
+        (409) without email codes; two_factor.email_unavailable (503) without a mail server or a confirmed
+        address.
+      security: [{console: []}]
+      responses:
+        "200":
+          description: The code is on its way
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EmailCodeSent"}
+        default: {$ref: "#/components/responses/Error"}
   /me/email/verify:
     post:
       tags: [Identity & Agents]
@@ -6436,8 +6526,9 @@ paths:
       summary: Change your password
       description: >-
         The console session, with X-CSRF-Token. At least 10 characters, not the username, not one of the
-        commonest (password.weak, 400). A wrong current password is auth.bad_password (403) and counts like a
-        failed sign-in. Your other console sessions end, and the OAuth sign-ins of your agents; this session
+        commonest (password.weak, 400), and the owner's password rules (password.too_short,
+        password.too_few_kinds, password.too_guessable, password.breached, 400; password.check_unavailable,
+        503). A wrong current password is auth.bad_password (403) and counts like a failed sign-in. Your other console sessions end, and the OAuth sign-ins of your agents; this session
         and your agents' tokens stay. Audited (user_password).
       security: [{console: []}]
       requestBody:
@@ -6495,7 +6586,7 @@ paths:
       description: >-
         The console session, with X-CSRF-Token; the password and a code. Turns the authenticator app off, and
         forgets your remembered devices. Refused while the owner requires two-factor sign-in and you have no
-        passkey or security key (two_factor.required, 409): set up a new authenticator instead. Audited
+        passkey, security key or email codes (two_factor.required, 409): set up a new authenticator instead. Audited
         (two_factor_disable).
       security: [{console: []}]
       requestBody:
@@ -6505,6 +6596,58 @@ paths:
             schema: {$ref: "#/components/schemas/PasswordAndCode"}
       responses:
         "200": {description: Turned off}
+        default: {$ref: "#/components/responses/Error"}
+  /me/two-factor/email:
+    post:
+      tags: [Identity & Agents]
+      summary: Begin turning email codes on
+      description: >-
+        The console session, with X-CSRF-Token and a recent sign-in (auth.recent_sign_in, 403). Sends a code
+        to your confirmed address, so that only a mailbox that works turns email codes on; nothing changes
+        until POST /me/two-factor/email/confirm. mail.off (409) without a mail server, mail.no_address (409)
+        without a confirmed address, two_factor.email_on (409) when they are on; the limits of
+        POST /sign-in/confirm/email.
+      security: [{console: []}]
+      responses:
+        "200":
+          description: The code is on its way
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EmailCodeSent"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Identity & Agents]
+      summary: Turn email codes off
+      description: >-
+        The console session, with X-CSRF-Token and a recent sign-in. Forgets your remembered devices. Refused
+        while the owner requires two-factor sign-in and they are your last second factor (two_factor.required,
+        409). Audited (two_factor_email_disable), echoed to the alert chat, and told to your address.
+      security: [{console: []}]
+      responses:
+        "200": {description: Turned off}
+        default: {$ref: "#/components/responses/Error"}
+  /me/two-factor/email/confirm:
+    post:
+      tags: [Identity & Agents]
+      summary: Turn email codes on with the code sent
+      description: >-
+        The console session, with X-CSRF-Token and a recent sign-in. The code POST /me/two-factor/email sent;
+        a wrong one is auth.bad_code (400) and counts like a failed sign-in, one expired or used
+        auth.code_expired (401). Email codes are then a second step of signing in, and count as two-factor
+        sign-in when the owner requires it. Audited (two_factor_email_enable), echoed to the alert chat, and
+        told to your address.
+      security: [{console: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: {type: string}
+      responses:
+        "200": {description: Turned on}
         default: {$ref: "#/components/responses/Error"}
   /me/two-factor/confirm:
     post:

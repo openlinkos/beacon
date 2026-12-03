@@ -13,6 +13,8 @@ import { useMe } from '../../lib/session'
 import { DataTable, Mono, toast, useConfirm } from '../../ui'
 import { device } from './account'
 import { AuthLayout } from './signin'
+import { codeError, SecondFactorCode } from './twofactor'
+import type { TwoFactorStatus } from './twofactor'
 
 export type Device = { id: string; name: string; address?: string; user_agent?: string; created: string; last_seen?: string; expires: string }
 
@@ -30,7 +32,7 @@ export function ConnectExtensionPage({ query }: { query: URLSearchParams }) {
   const challenge = query.get('challenge') ?? ''
   const state = query.get('state') ?? ''
   const name = (query.get('name') ?? '').trim().slice(0, 64) || t('Browser extension')
-  const twoFactor = useResource<{ enabled: boolean }>(me.kind === 'person' ? '/me/two-factor' : null)
+  const twoFactor = useResource<TwoFactorStatus>(me.kind === 'person' ? '/me/two-factor' : null)
   const [confirming, setConfirming] = useState(false)
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
@@ -65,12 +67,8 @@ export function ConnectExtensionPage({ query }: { query: URLSearchParams }) {
     } catch (err) {
       if (err instanceof ApiError && err.code === 'auth.recent_sign_in') {
         setConfirming(true)
-      } else if (err instanceof ApiError && err.code === 'auth.bad_password') {
-        setError(t('The password is wrong.'))
-      } else if (err instanceof ApiError && err.code === 'auth.bad_code') {
-        setError(t('The code is wrong, or it was just used. Wait for the next code in your authenticator app, or use a recovery code.'))
-      } else if (err instanceof ApiError && err.code === 'auth.too_many_failures') {
-        setError(t('Too many failed sign-ins; try again in a few minutes.'))
+      } else if (err instanceof ApiError && ['auth.bad_password', 'auth.bad_code', 'auth.code_expired', 'auth.too_many_failures'].includes(err.code)) {
+        setError(codeError(err, t))
       } else {
         setError(errorText(err))
       }
@@ -104,12 +102,7 @@ export function ConnectExtensionPage({ query }: { query: URLSearchParams }) {
               <span>{t('Password')}</span>
               <input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required maxLength={1024} autoFocus />
             </label>
-            {twoFactor.data?.enabled && (
-              <label className="field">
-                <span>{t('Code')}</span>
-                <input value={code} onChange={e => setCode(e.target.value)} autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} required maxLength={32} />
-              </label>
-            )}
+            <SecondFactorCode id="extension-code" status={twoFactor.data} value={code} onChange={setCode} />
           </>
         )}
         <div className="form-actions">

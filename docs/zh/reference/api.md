@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-0c587ba9
+sourceHash: sha256-7aa1e9a2
 ---
 
 # REST API
@@ -315,7 +315,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `GET /api/v1/settings` | `config:write` 或 `accounts:write` | 读取当前设置版本 `version`、`settings` 对象、已配置密钥布尔摘要 `configured_secrets` 和 `ssh_identity` 公钥（从不返回密钥明文） |
 | `PUT /api/v1/settings` | `accounts:write` 和 `config:write` | 基于 `if_version` 原子校验、加密保存并热重载 `settings` 与 `secrets`（版本冲突返回 `settings.conflict`，校验失败返回 `settings.invalid`）。`settings` 替换当前的全部设置，所以要把 `GET` 返回的整个对象发回；只改密钥时不带它。hook 的 `agent_secrets` 在这里和 `alerting` 分区的 `PATCH` 里都按 hook 逐个合并（[Agent hook](config.md#agent-hooks)） |
 | `POST /api/v1/settings/rules-token` | `accounts:write` | 生成、保存并热重载新的规则引擎 bearer 令牌，在响应中返回一次 `{"rules_token": "…"}` |
-| `GET /api/v1/settings/{section}` | `config:write` 或 `accounts:write` | 控制台设置页上的一个分区：`general`（公开地址、代理、语言、时区、品牌、链接、分享链接有效期、OAuth）、`security`（是否要求两步验证、会话有效期、最近登录窗口）、`alerting`（路由、升级、认领、飞书应用、Pushover、Bark、healthchecks.io、Agent 的钩子、变更事件，以及旧的通知 Webhook 和 Slack 设置）、`ssh`、`storage`、`vault`（API 凭据可发往的主机、泄露密码检查）或 `email`（系统发信设置，附带 `mail`：排队中的邮件数、上次发出的时间、最近一次失败）；其中的密钥只显示是否已设置（其他名字返回 `settings.no_section`） |
+| `GET /api/v1/settings/{section}` | `config:write` 或 `accounts:write` | 控制台设置页上的一个分区：`general`（公开地址、代理、语言、时区、品牌、链接、分享链接有效期、OAuth）、`security`（是否要求两步验证、会话有效期、最近登录窗口、密码规则）、`alerting`（路由、升级、认领、飞书应用、Pushover、Bark、healthchecks.io、Agent 的钩子、变更事件，以及旧的通知 Webhook 和 Slack 设置）、`ssh`、`storage`、`vault`（API 凭据可发往的主机、泄露密码检查）或 `email`（系统发信设置，附带 `mail`：排队中的邮件数、上次发出的时间、最近一次失败）；其中的密钥只显示是否已设置（其他名字返回 `settings.no_section`） |
 | `PATCH /api/v1/settings/{section}` | `accounts:write` 和 `config:write` | 修改一个分区：`settings` 是该分区各键的 JSON merge patch，`secrets` 设置该分区的密钥，`if_version` 防止覆盖期间别人的修改（其他分区的键返回 `settings.not_in_section`）。在 `alerting` 分区里，`secrets.agent_secrets` 按 hook 逐个合并设置密钥，只能用于修改后 `agents` 中列出的 hook；分区的 `configured_agent_secrets` 显示哪些 hook 设了密钥 |
 | `POST /api/v1/settings/email/test` | `config:write`，且是一个人 | 用已保存的「设置 › 邮箱」立即给调用者自己的地址发一封测试邮件：返回 `{ok, to}`，或返回 `mail.failed` 并指出失败的步骤（`mail.off`、`mail.no_address`）；记入审计 |
 | `POST /api/v1/agent-hooks/{name}/test` | `accounts:write` 和 `config:write` | 试一下已保存的 hook：发出一次 `event` 为 `test`、不涉及任何告警的签名调用；GitHub hook 则读取它的 workflow。返回 `ok`、接收端的 `status` 和 `error`；记入审计，不重试（[试一下 hook](config.md#try-a-hook)） |
@@ -335,29 +335,36 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 
 成员用自己的账号登录。控制台通过下面这些接口登录，成员自己的脚本也可以；Agent 则用它自己的凭据。登录会设置控制台的会话 cookie（`__Host-beacon-console`，HttpOnly、Secure、SameSite=Strict），有效期取安全设置中的会话有效期，默认 12 小时。用这个会话做的每次修改都要在 `X-CSRF-Token` 中带上它的 CSRF 密钥；浏览器表明请求来自别的站点时一律拒绝（`auth.csrf`）。
 
-账号有第二步验证时，第一步回答 `{"status": "two_factor", "challenge": …, "methods": […]}`，第二步接收身份验证器应用中的验证码或十个恢复码之一（`totp`），或者通行密钥、安全密钥的应答（`security_key`）。这个账号记住的浏览器（`__Host-beacon-remember` cookie）跳过第二步。所有者要求两步验证（`security.require_two_factor`）而此人还没有设置时，第一步回答 `two_factor_setup`，附新身份验证器的 `secret` 和 `otpauth_uri`（以二维码显示）；第二步接收它的第一个验证码，并回答恢复码，只显示这一次。密码、验证码和密钥出错的次数按地址和用户名计算，与令牌相同。每次尝试都记入登录日志。
+账号有第二步验证时，第一步回答 `{"status": "two_factor", "challenge": …, "methods": […]}`，第二步接收身份验证器应用中的验证码或十个恢复码之一（`totp`）、通行密钥或安全密钥的应答（`security_key`），或者发到邮箱的验证码（`email`，[邮箱验证码](../guide/people.md#email-codes)）。只有设置了邮件服务器且地址已确认时才提供邮箱验证码；它是账号唯一的第二步验证而又发不出时，第一步以 `two_factor.email_unavailable` 拒绝，直到所有者重置此人的两步验证。这个账号记住的浏览器（`__Host-beacon-remember` cookie）跳过第二步。所有者要求两步验证（`security.require_two_factor`）而此人还没有设置时，第一步回答 `two_factor_setup`，附新身份验证器的 `secret` 和 `otpauth_uri`（以二维码显示）；第二步接收它的第一个验证码，并回答恢复码，只显示这一次。密码、验证码和密钥出错的次数按地址和用户名计算，与令牌相同。每次尝试都记入登录日志。
+
+新密码除了符合 Beacon 自己的要求，还要符合所有者的密码规则（`security.password`，[密码规则](../guide/people.md#password-rules)）：加入时、用重设链接设置时，以及修改密码时。被拒绝时会说明是哪一条：`password.too_short`、`password.too_few_kinds`、`password.too_guessable`、`password.breached`，泄露检查连不上 Have I Been Pwned 时是 `password.check_unavailable`。
 
 通行密钥和安全密钥是绑定到 `public_url` 主机名的 WebAuthn 凭据（[通行密钥和安全密钥](../guide/people.md#passkeys)）。取选项的接口回答 `{"publicKey": …}`，即 `navigator.credentials.create()` 或 `get()` 的选项，采用 WebAuthn 的 JSON 形式，二进制字段为 base64url；把浏览器的应答以同样的形式（`PublicKeyCredential.toJSON()`）作为 `credential` 发回。每个挑战只能用一次，有效五分钟。这些接口只属于成员本人：令牌、Agent 和 MCP 客户端都用不了。
 
 | 接口 | 谁 | 做什么 |
 | --- | --- | --- |
 | `POST /api/v1/sign-in` | 任何人 | 第一步：`username`、`password` 和 `next`（本站路径；`/oauth/authorize…` 表示为 MCP 客户端授权而登录）。回答已完成的登录（`status: signed_in`、`user`、`csrf`、`expires`、`session`）或第二步（`auth.bad_credentials`、`auth.disabled`、`auth.too_many_failures`） |
-| `POST /api/v1/sign-in/two-factor` | 任何人 | 第二步：`challenge` 和 `code`，或 `challenge` 和密钥的 `credential`；带 `remember` 时，这个浏览器 30 天内跳过第二步。每个验证码只能用一次；输错返回 `auth.bad_code`，密钥未通过返回 `auth.bad_key`，错满五次或过了五分钟，这次登录就结束（`auth.challenge_expired`）。密钥的挑战已用过或已过期时返回 `webauthn.challenge_expired` |
+| `POST /api/v1/sign-in/two-factor` | 任何人 | 第二步：`challenge` 和 `code`，或 `challenge` 和密钥的 `credential`；`method` 为 `email` 时是发到邮箱的验证码（没有身份验证器应用的账号不带 `method` 也行）；带 `remember` 时，这个浏览器 30 天内跳过第二步。每个验证码只能用一次；输错返回 `auth.bad_code`，邮箱验证码已过期或从未发出返回 `auth.code_expired`，密钥未通过返回 `auth.bad_key`，错满五次或过了五分钟，这次登录就结束（`auth.challenge_expired`）。密钥的挑战已用过或已过期时返回 `webauthn.challenge_expired` |
+| `POST /api/v1/sign-in/two-factor/email` | 任何人 | 为第二步发送邮箱验证码：给出第一步的 `challenge`。六位数字发到已确认的地址，十分钟内有效，只有最新的有效，只保存绑定到这次登录的 SHA-256；验证码有效期间这次登录保持打开。回答发往的地址（打码的 `email`）、`expires`、`next_at`，以及还能发几个（`left`）。一次登录最多五个，间隔 30 秒，同一账号十分钟内最多十个（`two_factor.email_limit`、`two_factor.email_too_soon`）；`two_factor.email_off`、`two_factor.email_unavailable` |
 | `POST /api/v1/sign-in/two-factor/options` | 任何人 | 用密钥完成第二步的选项：给出第一步的 `challenge`；以账号的密钥作为 `allowCredentials`，用户验证为 preferred（没有密钥时返回 `webauthn.not_found`） |
 | `POST /api/v1/sign-in/passkey/options` | 任何人 | 用通行密钥登录的选项：不带 `allowCredentials`，必须验证用户。同一地址十分钟内最多 60 次（`webauthn.busy`）；`public_url` 没有可用于通行密钥的主机名时返回 `webauthn.unavailable` |
 | `POST /api/v1/sign-in/passkey` | 任何人 | 只用通行密钥登录：它的 `credential` 和 `next`。算作两步都已完成，登录成功时与第一步的回答相同（`auth.bad_key`、`webauthn.challenge_expired`、`auth.disabled`） |
 | `POST /api/v1/sign-out` | 本会话 | 结束这个会话 |
-| `GET /api/v1/links/{code}` | 任何人 | 一次性链接是做什么的（不含其代码）：初始化链接（`beacon setup`）、邀请（`role`、`note`、`invited_by`，以及发往的 `email`）、重设密码（`user`，以及新密码不会让其失效的、此人 Agent 的 `tokens`）或确认邮箱地址的链接（`verify`：`user` 和 `email`）。不能用的链接返回 `link.not_found`（并计为一次失败尝试）、`link.expired`、`link.withdrawn`，Beacon 已有账号时初始化链接返回 `setup.done` |
-| `POST /api/v1/links/{code}` | 任何人 | 使用链接：初始化或加入时给 `username`、`display_name` 和 `password`，重设时给 `password` 和 `revoke_tokens`。回答已完成的登录；账号开启了两步验证或所有者要求两步验证时回答 `status: sign_in`（`user.bad_username`、`user.reserved`、`user.exists`、`password.weak`）。用通过邮件发来的邀请加入时，新账号会得到这个地址，且已确认。`verify` 链接接受 `{}`，确认地址后回答 `status: confirmed`，不让任何人登录 |
-| `POST /api/v1/sign-in/confirm` | 本会话 | 再输入一次 `password`，开启两步验证时再加 `code`：此后在最近登录窗口内（`security.recent_sign_in`，默认 10 分钟），这个会话可以做敏感操作。窗口之外，敏感操作回答 `auth.recent_sign_in` |
-| `PATCH /api/v1/me` | 本会话 | 修改你的 `display_name`；或在最近登录过的情况下修改你的 `email`（`""` 表示移除）：新地址在你打开发到那里的链接之前处于未确认状态，被替换的已确认地址会收到通知 |
+| `GET /api/v1/links/{code}` | 任何人 | 一次性链接是做什么的（不含其代码）：初始化链接（`beacon setup`）、邀请（`role`、`note`、`invited_by`，以及发往的 `email`）、重设密码（`user`，以及新密码不会让其失效的、此人 Agent 的 `tokens`）或确认邮箱地址的链接（`verify`：`user` 和 `email`）。设置密码的链接还给出要符合的 `password_rules`。不能用的链接返回 `link.not_found`（并计为一次失败尝试）、`link.expired`、`link.withdrawn`，Beacon 已有账号时初始化链接返回 `setup.done` |
+| `POST /api/v1/links/{code}` | 任何人 | 使用链接：初始化或加入时给 `username`、`display_name` 和 `password`，重设时给 `password` 和 `revoke_tokens`。回答已完成的登录；账号开启了两步验证或所有者要求两步验证时回答 `status: sign_in`（`user.bad_username`、`user.reserved`、`user.exists`、`password.weak`，以及密码规则的错误码）。用通过邮件发来的邀请加入时，新账号会得到这个地址，且已确认。`verify` 链接接受 `{}`，确认地址后回答 `status: confirmed`，不让任何人登录 |
+| `POST /api/v1/sign-in/confirm` | 本会话 | 再输入一次 `password`，开启两步验证时再加 `code`（身份验证器的验证码、恢复码，或为这个会话发到邮箱的验证码）：此后在最近登录窗口内（`security.recent_sign_in`，默认 10 分钟），这个会话可以做敏感操作。窗口之外，敏感操作回答 `auth.recent_sign_in`。只有邮箱验证码而还没发验证码时返回 `auth.code_expired` |
+| `POST /api/v1/sign-in/confirm/email` | 本会话 | 为在这个会话里再次输入密码发送邮箱验证码，在这里以及其他要求密码和验证码的地方（解锁密码库、修改两步验证）都能用。回答 `email`、`expires`、`next_at`、`left`。十分钟内最多五个，间隔 30 秒（`two_factor.email_off`、`two_factor.email_unavailable`、`two_factor.email_limit`、`two_factor.email_too_soon`） |
+| `PATCH /api/v1/me` | 本会话 | 修改你的 `display_name`；或在最近登录过的情况下修改你的 `email`（`""` 表示移除）：新地址在你打开发到那里的链接之前处于未确认状态，被替换的已确认地址会收到通知。邮箱验证码开启期间，地址可以更换但不能删除（`two_factor.email_on`） |
 | `POST /api/v1/me/email/verify` | 你自己的凭据 | 重新发送确认你邮箱地址的链接：返回 `{email, expires}`（`mail.off`、`email.nothing_to_confirm`、`mail.too_soon`） |
-| `PUT /api/v1/me/password` | 本会话 | 修改你的密码（`current_password`、`new_password`）；你的其他会话和你的 Agent 的 OAuth 登录随之结束（`auth.bad_password`、`password.weak`） |
-| `GET /api/v1/me/two-factor` | 本会话 | 是否开启了两步验证、从何时开始、还剩几个恢复码、所有者是否要求 |
+| `PUT /api/v1/me/password` | 本会话 | 修改你的密码（`current_password`、`new_password`）；你的其他会话和你的 Agent 的 OAuth 登录随之结束（`auth.bad_password`、`password.weak`，以及密码规则的错误码） |
+| `GET /api/v1/me/two-factor` | 本会话 | 是否开启了两步验证、从何时开始、还剩几个恢复码、有几把密钥、是否开启了邮箱验证码（`email_codes`，从 `email_codes_since` 开始）以及现在能否发送（`email_codes_available`：有邮件服务器且地址已确认）、所有者是否要求 |
 | `POST /api/v1/me/two-factor` | 本会话 | 设置身份验证器，需要 `password`（替换现有的身份验证器时还需要它的 `code`）：回答 `secret` 和 `otpauth_uri`。确认之前什么都不会变，确认须在 30 分钟内完成 |
 | `POST /api/v1/me/two-factor/confirm` | 本会话 | 新身份验证器的第一个 `code`：两步验证随即开启，回答中有十个恢复码，只显示这一次 |
 | `POST /api/v1/me/two-factor/recovery-codes` | 本会话 | 生成新的恢复码，需要 `password` 和 `code`；旧的恢复码随即失效 |
-| `DELETE /api/v1/me/two-factor` | 本会话 | 关闭两步验证，需要 `password` 和 `code`；所有者要求两步验证而你没有密钥时不能关闭（`two_factor.required`）。你记住的设备随之失效 |
+| `DELETE /api/v1/me/two-factor` | 本会话 | 关闭两步验证，需要 `password` 和 `code`；所有者要求两步验证而你没有密钥或邮箱验证码时不能关闭（`two_factor.required`）。你记住的设备随之失效 |
+| `POST /api/v1/me/two-factor/email` | 本会话，且最近登录过 | 开始开启邮箱验证码：一个验证码发到你已确认的地址（`mail.off`、`mail.no_address`、`two_factor.email_on`，以及 `POST /api/v1/sign-in/confirm/email` 的限制）。确认之前什么都不会变 |
+| `POST /api/v1/me/two-factor/email/confirm` | 本会话，且最近登录过 | 发来的 `code`：邮箱验证码随即开启。输错返回 `auth.bad_code`，并像登录失败一样计数；已过期或已用过返回 `auth.code_expired`。记入审计日志（`two_factor_email_enable`），同步到告警群，并通知你的地址 |
+| `DELETE /api/v1/me/two-factor/email` | 本会话，且最近登录过 | 关闭邮箱验证码；所有者要求两步验证时，不能关掉你最后一种第二步验证（`two_factor.required`）。你记住的设备随之失效。记入审计日志（`two_factor_email_disable`），同步到告警群，并通知你的地址 |
 | `GET /api/v1/me/passkeys` | 本会话 | 你的通行密钥和安全密钥：`id`、`name`、`discoverable`、`transports`、`aaguid`、`created`、`last_used`；以及 `public_url` 是否允许使用它们（`available`） |
 | `POST /api/v1/me/passkeys/options` | 本会话，需近期登录 | 添加密钥的选项：`kind` 为 `passkey`（可发现、要验证你）或 `security_key`。挑战属于本会话（`auth.recent_sign_in`、`webauthn.unavailable`、`webauthn.too_many`） |
 | `POST /api/v1/me/passkeys` | 本会话，需近期登录 | 添加：浏览器的 `credential` 和一个 `name`。应答不成立返回 `webauthn.invalid`；已经登记过返回 `webauthn.exists`。最多 20 把 |
@@ -533,7 +540,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/tokens/{name}/renew` | 令牌本身 | 一个新的密钥，只显示一次，有效期从现在起重新算；旧密钥还能用十分钟。必须用路径里点名的那个令牌发送（否则返回 `token.not_yours`）。每 24 小时最多一次；登记的机器的令牌不能续期，OAuth 访问令牌也不能，它由客户端刷新 |
 | `POST /api/v1/tokens/{name}/claim` | `accounts:write` | 把一个旧式令牌变成某个 Agent 的令牌（`owner`、`agent`、`preset`），绝不扩大它能做的事 |
 | `DELETE /api/v1/tokens/{name}` | Agent 的令牌：这个 Agent、它的所有者或 owner；其他：`machines:write` | 删除一个令牌。Agent 的令牌由这个 Agent、它的所有者或 owner 删除，和在 Agent 页面上一样。独立令牌只有能上机器（`machines:ssh`）时才能在这里删除，调用者需要 `machines:write`、能访问全部机器，并持有它全部的 scope 和机器（[删除令牌](permissions.md#deleting-tokens)）。它在机器上打开着的会话立即关闭，Agent 保留它的其他凭据。检测点、主机、心跳、规则引擎、变更发送方和指标读取方的令牌只能在中心上吊销。调用者无权删除的令牌，和不存在的令牌得到同样的回答（`token.not_found`） |
-| `GET /api/v1/me` | 不限，或控制台会话 | 调用方：`kind`（`person`、`agent` 或 `token`）、`username`、`display_name`、`role`、`scopes`、机器访问范围、成员所在的 `groups`、`language`、启用了哪些 `features`、`version`、指向文档、本 API 描述、MCP 端点和公开站点（`home`）的 `links`；用控制台会话调用时还有 `csrf` 密钥和会话到期时间 |
+| `GET /api/v1/me` | 不限，或控制台会话 | 调用方：`kind`（`person`、`agent` 或 `token`）、`username`、`display_name`、`role`、`scopes`、机器访问范围、成员所在的 `groups`、`language`、启用了哪些 `features`、`version`、指向文档、本 API 描述、MCP 端点和公开站点（`home`）的 `links`；用控制台会话调用时还有 `csrf` 密钥和会话到期时间；对成员，还有新密码要符合的 `password_rules`，以及在最近一次登录时密码不符合规则时的 `password_below_rules` |
 | `PUT /api/v1/me/preferences` | 成员本人，或控制台会话 | 把成员的控制台语言 `language`（`en` 或 `zh`）保存在账号和浏览器里，以及控制台终端的外观 `terminal`：`font_size`（10 到 24）、`font_family`（`jetbrains-mono`、`fira-code`、`source-code-pro`、`cascadia-mono`、`menlo`、`consolas`、`dejavu-sans-mono`）和 `theme`（`dark`、`light`、`solarized-dark`、`solarized-light`、`high-contrast`），留空即 Beacon 的默认。两者可以只给一个；`GET /api/v1/me` 会返回它们。Agent 和令牌没有偏好（`auth.person_required`） |
 | `GET /api/v1/i18n` | 无 | 控制台查找文字用的词表，语言按 `?lang=`，否则按浏览器的控制台语言：`language`、以英文为键的 `entries`，以及各自用本语言命名的 `languages` |
 | `GET /api/v1/openapi.yaml` | 不需要 | OpenAPI 文档 |
@@ -601,6 +608,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `auth.bad_code` | 401、400 | 身份验证器的验证码或恢复码不对，或已经用过 |
 | `auth.bad_password` | 403 | 为确认修改而输入的密码不对 |
 | `auth.challenge_expired` | 401 | 这次登录的第二步已经结束（五分钟，或输错五次）：重新用密码登录 |
+| `auth.code_expired` | 401 | 邮箱验证码已过期或已用过，或者还没有发：请重新获取 |
 | `auth.disabled` | 403 | 账号已停用；所有者可以重新启用 |
 | `auth.csrf` | 403 | 用控制台会话写入时，`X-CSRF-Token` 里没有会话的 CSRF 密钥，或带的不对；刷新控制台 |
 | `auth.failed` | 500 | 登录在 Beacon 这边失败；请重试 |
@@ -624,6 +632,16 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `two_factor.required` | 409 | 所有者要求两步验证，不能关闭；请改为设置新的身份验证器 |
 | `two_factor.failed` | 500 | 两步验证的修改在 Beacon 这边失败 |
 | `password.weak` | 400 | 新密码短于 10 个字符、与用户名相同，或是最常见的密码之一 |
+| `password.too_short` | 400 | 新密码短于密码规则的最短长度 |
+| `password.too_few_kinds` | 400 | 新密码包含的字符种类（小写字母、大写字母、数字、符号）少于密码规则的要求 |
+| `password.too_guessable` | 400 | 新密码的强度低于密码规则的最低强度 |
+| `password.breached` | 400 | 新密码出现在已知的数据泄露中（Have I Been Pwned）；请换一个 |
+| `password.check_unavailable` | 503 | 泄露检查连不上 Have I Been Pwned，所以新密码被拒绝；请一分钟后再试 |
+| `two_factor.email_off` | 409 | 这个账号没有开启邮箱验证码 |
+| `two_factor.email_on` | 409 | 邮箱验证码已经开启，或者开启期间不能删除地址：请换一个地址，或先关闭邮箱验证码 |
+| `two_factor.email_unavailable` | 503 | 发不了邮箱验证码：Beacon 没有邮件服务器，或者地址未确认。请用别的方式登录，或请所有者重置两步验证 |
+| `two_factor.email_too_soon` | 429 | 不到 30 秒前刚发过验证码；响应带有 `Retry-After` |
+| `two_factor.email_limit` | 429 | 已经发了 Beacon 允许的那么多验证码：一次登录五个（请重新登录），或同一账号十分钟内十个 |
 | `sign_ins.unavailable` | 500 | 无法读取登录日志 |
 | `auth.cross_origin` | 403 | 控制台会话来自不是 Beacon 自己的页面；其他客户端请用 bearer 凭据 |
 | `auth.person_required` | 403 | 只有成员本人才有：Agent 和令牌没有偏好、收藏的机器，也没有共享给它的会话 |

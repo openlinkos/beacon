@@ -43,8 +43,10 @@ type WebAuthnCredential struct {
 }
 
 // HasSecondFactor reports whether the account has a second step to sign in with: an authenticator app,
-// or a passkey or a security key.
-func (a Account) HasSecondFactor() bool { return a.TwoFactorEnabled() || len(a.WebAuthn) > 0 }
+// a passkey or a security key, or email codes.
+func (a Account) HasSecondFactor() bool {
+	return a.TwoFactorEnabled() || len(a.WebAuthn) > 0 || a.EmailCodesOn()
+}
 
 // WebAuthnCredential returns the account's credential with this ID.
 func (a Account) WebAuthnCredential(id string) (WebAuthnCredential, bool) {
@@ -416,8 +418,8 @@ func (a Account) SameUserHandle(handle []byte) bool {
 }
 
 // ResetSecondFactors takes every second factor off the account, for someone who lost them: the
-// authenticator app (a pending one too), the recovery codes, the passkeys and security keys, and the
-// remembered devices. It returns the account as it was and how many keys went; ErrTwoFactorOff when it
+// authenticator app (a pending one too), the recovery codes, the passkeys and security keys, email
+// codes, and the remembered devices. It returns the account as it was and how many keys went; ErrTwoFactorOff when it
 // had none. record gives the audit entries written with it.
 func (s *Store) ResetSecondFactors(username string, record Record[Account]) (Account, int, error) {
 	var before Account
@@ -427,12 +429,12 @@ func (s *Store) ResetSecondFactors(username string, record Record[Account]) (Acc
 		if !ok {
 			return ErrNotFound
 		}
-		if a.TwoFactor == nil && len(a.WebAuthn) == 0 {
+		if a.TwoFactor == nil && len(a.WebAuthn) == 0 && !a.EmailCodesOn() {
 			return ErrTwoFactorOff
 		}
 		before, keys = a, len(a.WebAuthn)
 		had := a.HasSecondFactor()
-		a.TwoFactor, a.WebAuthn = nil, nil
+		a.TwoFactor, a.WebAuthn, a.EmailCodes = nil, nil, time.Time{}
 		if err := putAccount(tx, a); err != nil {
 			return err
 		}

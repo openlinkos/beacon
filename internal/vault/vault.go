@@ -30,6 +30,7 @@ import (
 	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/kv"
+	"github.com/openlinkos/beacon/internal/passwords"
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/signedhead"
 	"github.com/openlinkos/beacon/internal/store"
@@ -229,13 +230,13 @@ type Service struct {
 	allowed map[string]bool
 
 	limits    *limiter
-	verified  sync.Map // console proof -> time.Time of the last Verify
-	totpSeen  sync.Map // principal key + item -> time.Time of the last audited TOTP look
-	emergSeen sync.Map // principal key + emergency access -> time.Time of the last audited look
-	hibp      sync.Map // SHA-1 prefix -> hibpCache
-	tfa       tfaCache // 2fa.directory's sites, read at most once a day
-	policies  Policies // the owners' policies (policies.go), under smu
-	admins    []string // the vault's admins besides the owners (policies.go), under smu
+	verified  sync.Map            // console proof -> time.Time of the last Verify
+	totpSeen  sync.Map            // principal key + item -> time.Time of the last audited TOTP look
+	emergSeen sync.Map            // principal key + emergency access -> time.Time of the last audited look
+	breaches  *passwords.Breaches // the exposed-password check, its answers kept an hour
+	tfa       tfaCache            // 2fa.directory's sites, read at most once a day
+	policies  Policies            // the owners' policies (policies.go), under smu
+	admins    []string            // the vault's admins besides the owners (policies.go), under smu
 }
 
 // Open opens the vault in Deps.Store, checks the key against the database, and migrates the team
@@ -287,6 +288,7 @@ func Open(key []byte, d Deps) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{d: d, aead: a, allowed: allowed, http: httpClient(d.RootCAs), limits: newLimiter(d.Now)}
+	s.breaches = &passwords.Breaches{Base: d.HIBP, Client: s.http, Keep: time.Hour, Now: d.Now}
 	s.head = signedhead.Table{
 		Name: tableName, Bucket: bucket, HeadKey: headKey, SK: func() []byte { return mac },
 		Anchor: signedhead.FileAnchor{Dir: d.AnchorDir},

@@ -31,6 +31,9 @@ type QueuedMail struct {
 	NextAt   time.Time `json:"next_at"`
 	Attempts int       `json:"attempts,omitempty"`
 	LastErr  string    `json:"last_error,omitempty"`
+	// Until is when the message is of no more use, such as a code that expires then: it is dropped
+	// undelivered after. None: tried for a day.
+	Until time.Time `json:"until,omitzero"`
 }
 
 // MailState is how the mailer last fared: when a message last went, and the last failure, without

@@ -73,7 +73,7 @@ The display name is only how the console shows the person.
 
 ## Passwords {#passwords}
 
-A password has at least 10 characters, is not the username, and is not one of the commonest passwords. There are no other rules. Beacon keeps only its argon2id hash, compared in constant time.
+A password has at least 10 characters, is not the username, and is not one of the commonest passwords. An owner may ask more of new passwords ([Password rules](#password-rules)). Beacon keeps only its argon2id hash, compared in constant time.
 
 - **To change your own**, open **My account** at the foot of the console's sidebar. Give the current password with the new one.
 - **A forgotten password** is reset by an owner, with **Password reset link** on the **People** page, or on the centre with `beacon user reset bob`. That prints a link that is shown once, works once and lasts 30 minutes. With it the person chooses a new password. When the person has a confirmed address and a mail server is set, **Email a password reset link** on their page sends the link there instead, and nobody else sees it.
@@ -91,23 +91,36 @@ The tokens of the person's agents keep working. The reset page names them, and *
 
 **People** lists the reset links not yet used, and **Withdraw** ends one.
 
+### Password rules {#password-rules}
+
+An owner sets rules for new passwords in **Settings › Security**, as Bitwarden sets master password requirements (`security.password`, [Signing in](../reference/config.md#signing-in)):
+
+- **Least length**: from 10, Beacon's own, up to 128 characters.
+- **Kinds of character**: at least this many of the four kinds, lower case, upper case, digits and symbols (0 to 4).
+- **Least strength**: 0 (any) to 4 (strong), by the same estimate the vault's reports use for weak passwords. The username, display name and address count as words an attacker knows.
+- **Refuse breached passwords**: a password found in known data breaches is refused. Beacon asks Have I Been Pwned's range API with only the first five hexadecimal digits of the password's SHA-1, with padding, so that neither the password nor its hash leaves Beacon. Off by default; on only when an owner switches it on. When the API cannot be reached, the new password is refused, not let through unchecked: try again in a minute.
+
+The rules apply whenever a password is set: joining with an invitation or the setup link, changing your own on **My account**, and choosing one with a reset link. There is no way for an owner to set someone's password: an owner makes a reset link, and the person's new password meets the rules there. The join and reset pages and **My account** show the rules in force, and a refusal names the rule a password breaks (`password.too_short`, `password.too_few_kinds`, `password.too_guessable`, `password.breached`).
+
+Passwords already set are not forced to change. When a person signs in with a password, Beacon judges it by the rules in force, and keeps only whether it met them. A password that does not shows a note on **My account**, asking the person to change it, until they do or the owner changes the rules. Nothing else about the password is kept.
+
 ## Two-factor sign-in {#two-factor-sign-in}
 
-A person may sign in with a second factor after the password: a code from an authenticator app, or a passkey or security key ([below](#passkeys)). Any app that reads `otpauth://` QR codes works: 1Password, Google Authenticator, Microsoft Authenticator and the like. On **My account**, under **Two-factor sign-in**, give your password, scan the code the page shows, and enter the six digits the app then shows. The page gives you ten **recovery codes**: keep them somewhere safe. Each signs you in once if you lose the app, and they are not shown again.
+A person may sign in with a second factor after the password: a code from an authenticator app, a passkey or security key ([below](#passkeys)), or a code sent by email ([below](#email-codes)). Any app that reads `otpauth://` QR codes works: 1Password, Google Authenticator, Microsoft Authenticator and the like. On **My account**, under **Two-factor sign-in**, give your password, scan the code the page shows, and enter the six digits the app then shows. The page gives you ten **recovery codes**: keep them somewhere safe. Each signs you in once if you lose the app, and they are not shown again.
 
 From then on the sign-in page asks for the code after the password. A code works once. Wrong codes count against the same limits as wrong passwords. Turning the app off, or making new recovery codes, takes your password and a code.
 
-An owner can require a second factor of everyone, in **Settings**, **Security** (`security.require_two_factor`). Someone without one then sets up an authenticator app at their next sign-in, before the console opens. Nobody can then remove their last second factor: the app goes only while a passkey or security key stays, and the last key only while the app stays. Sessions already open run to their end.
+An owner can require a second factor of everyone, in **Settings**, **Security** (`security.require_two_factor`). Someone without one then sets up an authenticator app at their next sign-in, before the console opens. An app, a key and email codes each meet the requirement. Nobody can then remove their last second factor: the app, the last key, or email codes go only while another of them stays. Sessions already open run to their end.
 
-Someone who lost the app and the recovery codes, or their keys, asks an owner, who uses **Reset two-factor sign-in** on their page on **People** (`DELETE /api/v1/users/{name}/two-factor`), or on the centre:
+Someone who lost the app and the recovery codes, or their keys, or whose email codes cannot reach them, asks an owner, who uses **Reset two-factor sign-in** on their page on **People** (`DELETE /api/v1/users/{name}/two-factor`), or on the centre:
 
 ```bash
 docker exec beacon beacon user two-factor-reset bob
 ```
 
-The reset removes the app, the passkeys and security keys, and the remembered devices. They then sign in with their password alone, and set it up again when the owner requires it. A password reset link alone never passes the second factor.
+The reset removes the app, the passkeys and security keys, email codes, and the remembered devices. They then sign in with their password alone, and set it up again when the owner requires it. A password reset link alone never passes the second factor.
 
-Before a sensitive action, such as revealing a secret, exporting or adding a passkey, the console asks for your password again when you signed in more than ten minutes ago (`security.recent_sign_in`), and for a code when you have an authenticator app. A key is not asked for there.
+Before a sensitive action, such as revealing a secret, exporting or adding a passkey, the console asks for your password again when you signed in more than ten minutes ago (`security.recent_sign_in`), and for a code when you have an authenticator app or email codes: the app's code, a recovery code, or a code the console emails you for it. A key is not asked for there.
 
 ### Passkeys and security keys {#passkeys}
 
@@ -124,11 +137,31 @@ Keys work only at Beacon's `public_url`: the relying party ID is its host, and t
 
 Every key's answer is checked by Beacon itself. Attestation is not verified: Beacon takes any make of authenticator ([Security model](../self-hosting/security.md#passkeys)).
 
+### Email codes {#email-codes}
+
+A code sent to your email address can be the second step, as in Bitwarden's email two-step login. It needs a confirmed address ([Your address](#your-address)) and a mail server set by an owner ([Email](#email)).
+
+On **My account**, **Turn on** under **Email codes** sends a code to your address, with a sign-in within the last ten minutes, and you enter it there. So only a mailbox that works turns them on. Turning them off takes a recent sign-in too, and forgets your remembered devices. Both are in the audit log (`two_factor_email_enable`, `two_factor_email_disable`), echoed to the alert chat, and told to your address.
+
+At sign-in, after the password, choose **Email me a code**:
+
+- The code has six digits and works for ten minutes, once. Only the latest code sent works.
+- A sign-in sends at most five codes, at least 30 seconds apart, and one account gets at most ten in ten minutes.
+- The email says the code, what it is for, when it expires, and the address and browser that asked for it. It never holds a link that signs you in.
+- Beacon keeps only the code's SHA-256, bound to that sign-in and to the address it went to: a code from another sign-in does not work.
+- A wrong code counts like a wrong authenticator code against the limits. The sign-in log names the method `email_code`.
+
+Email codes are a second factor like the app and keys, and you may have any mix of them. **Remember this device** works with them, and so does entering your password again before a sensitive action, with a code the console emails for it.
+
+While email codes are on, your address can change but not go: codes go to the new address once you confirm it. To remove the address, turn email codes off first.
+
+Without a mail server, or without a confirmed address, Beacon sends no code, so email codes cannot be turned on and are not offered at sign-in. When an owner removes the mail server later, a person who also has an app or a key signs in with that. A person whose only second factor is email codes is refused at sign-in with a message saying so (`two_factor.email_unavailable`), as for a lost authenticator: an owner resets their two-factor sign-in, and they sign in with their password and set one up again. A browser remembered for them still signs them in. The password alone never does.
+
 ### Remember this device {#remember-this-device}
 
 The second step offers **Remember this device for 30 days**. This browser then skips the second step for 30 days, but the password is still asked every time. Do not tick it on a shared computer. Beacon puts a random token in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie and keeps only its SHA-256, bound to your account.
 
-**My account** lists them under **Remembered devices**: the browser, the address, when each was remembered and last used. **Forget** ends one; **Forget all** ends every one, this browser's too. All of them also end when your password changes or is reset, when you turn the authenticator app off, when an owner resets your two-factor sign-in, and when your last key goes while you have no app.
+**My account** lists them under **Remembered devices**: the browser, the address, when each was remembered and last used. **Forget** ends one; **Forget all** ends every one, this browser's too. All of them also end when your password changes or is reset, when you turn the authenticator app or email codes off, when an owner resets your two-factor sign-in, and when your last key goes while you have no other second factor.
 
 ## Sessions and the sign-in log {#sessions-and-the-sign-in-log}
 
@@ -136,7 +169,7 @@ The second step offers **Remember this device for 30 days**. This browser then s
 
 The **Sign-ins** page is the sign-in log: every attempt to sign in to the console, for an MCP client's consent, and to the SSH channel, whether it worked or not, with the time, the username, the address, the browser and how. An owner sees everyone's; anyone else sees their own. It is kept as long as the audit log.
 
-How a console sign-in was made is its method: `password` alone, `totp` or `recovery_code` (the password, then a code), `security_key` (the password, then a passkey or security key), `remembered_device` (the password on a remembered browser), or `passkey` (a passkey alone). A key that is not accepted is logged as `wrong_key`, with why: another origin, a signature or a sign counter that does not hold.
+How a console sign-in was made is its method: `password` alone, `totp` or `recovery_code` (the password, then a code), `security_key` (the password, then a passkey or security key), `email_code` (the password, then a code sent by email), `remembered_device` (the password on a remembered browser), or `passkey` (a passkey alone). A key that is not accepted is logged as `wrong_key`, with why: another origin, a signature or a sign counter that does not hold.
 
 **Export CSV** there and on the **Audit log** downloads the entries the filters select, the newest first, up to 10,000; when more match, the console says the export stopped there. Scripts get the same file with `format=csv` on `GET /api/v1/sign-ins` or `GET /api/v1/audit`, under the same permissions: an export holds only what you may read.
 
@@ -159,6 +192,7 @@ Each notice goes to the person it concerns, in their language: the console's lan
 | New sign-in | A sign-in to the console, or for an MCP client's consent, from a kind of browser the account has not signed in from before (the same browser on the same system, whatever its version), or one that remembered the browser for the second step. The account's very first sign-in is not new |
 | Password changed | You changed your password, or chose a new one with a reset link |
 | Two-factor sign-in turned off | You turned the authenticator app off, or an owner reset your two-factor sign-in |
+| Email codes turned on or off | On **My account** |
 | Passkey or security key added or removed | On **My account** |
 | Emergency access | Your emergency contact asked for access to your vault (to you); you approved their request (to them); the wait ran out (to both) |
 | Email address changed | To the confirmed address it replaces |
