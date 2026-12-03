@@ -85,7 +85,6 @@ func usage(w io.Writer) {
   beacon user list | user invite -role oncall [-note TEXT]
                                               people, and a one-time link that invites someone
   beacon user disable NAME | user enable NAME | user role NAME ROLE | user reset NAME
-  beacon user machines NAME a,b|none          the critical machines a person who is not an owner reaches
   beacon agent add NAME -owner USER [-preset oncall] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
                                               an agent of USER and its token, with the commands that use it
   beacon agent list | agent remove NAME
@@ -98,9 +97,8 @@ func usage(w io.Writer) {
   beacon token list
   beacon token revoke NAME
   beacon token ssh-key NAME add KEY|@FILE | token ssh-key NAME remove FINGERPRINT
-  beacon token machines NAME all|a,b|none     all: every machine that is not critical, machines added later
-                                              included; a critical machine only when named (name@72h,
-                                              name@2026-12-31, name@never; 30 days by default)
+  beacon token machines NAME all|a,b|none     all: every machine, machines added later included; a
+                                              machine named may end (name@72h, name@2026-12-31)
   beacon machine add NAME HOST[:PORT] [-user beacon] [-accounts a,b:note] [-labels k=v] [-groups g]
          [-platform linux] [-critical] [-note TEXT] [-replace]
                                               pin a machine's host key; prints what the machine needs

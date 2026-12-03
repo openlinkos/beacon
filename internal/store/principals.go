@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -599,8 +598,7 @@ func (s *Store) ClaimToken(name, owner, agentName, preset, by string) (Agent, To
 		case ok:
 			// into an existing agent only when that gives the token nothing it could not do already
 			wider := slices.ContainsFunc(existing.Wanted(), func(sc string) bool { return !slices.Contains(t.Scopes, sc) })
-			critical := criticalIn(tx)
-			if !existing.Live(s.now()).Within(t.Live(s.now()), func(m string) bool { return critical[m] }) {
+			if !existing.Live(s.now()).Within(t.Live(s.now())) {
 				wider = true
 			}
 			if wider {
@@ -663,12 +661,11 @@ type Principal struct {
 	Subject string    `json:"subject,omitempty"`
 	Expires time.Time `json:"expires,omitzero"`
 
-	proof    credentialProof
-	owner    bool            // a person whose role is owner
-	critical map[string]bool // the machines critical when it was resolved
-	layers   []accessLayer   // what each layer's rules allow: its own, its owner's (access_rules.go)
-	facts    MachineFacts
-	at       time.Time // when it was resolved
+	proof  credentialProof
+	owner  bool          // a person whose role is owner
+	layers []accessLayer // what each layer's rules allow: its own, its owner's (access_rules.go)
+	facts  MachineFacts
+	at     time.Time // when it was resolved
 }
 
 // Name is how the audit log, the chat and the console name the principal: the person, "person / agent"
@@ -754,60 +751,42 @@ func (p Principal) Reaches(machine string) bool {
 	return p.Has("machines:ssh") && p.Covers(machine)
 }
 
-// Covers reports whether the principal's machine access covers machine (machines:ssh aside): a critical
-// machine only when it names it, or when it is an owner.
+// Covers reports whether the principal's machine access covers machine (machines:ssh aside).
 func (p Principal) Covers(machine string) bool {
-	return p.MachineAccess.Covers(machine, p.critical[machine])
+	return p.MachineAccess.Covers(machine)
 }
 
 // NoMachines reports whether the principal's machine access covers no machine at all.
 func (p Principal) NoMachines() bool { return p.None() }
 
 // MachinesLimited reports whether some enrolled or future machine is outside the principal's access:
-// anything short of an owner's, unless it is all and names every critical machine there is.
-func (p Principal) MachinesLimited() bool {
-	if p.IsEvery() {
-		return false
-	}
-	if !p.IsAll() {
-		return true
-	}
-	for m := range p.critical {
-		if !p.Names(m) {
-			return true
-		}
-	}
-	return false
-}
+// anything short of all machines.
+func (p Principal) MachinesLimited() bool { return !p.IsAll() }
 
-// Critical reports whether machine was critical when the principal was resolved.
-func (p Principal) Critical(machine string) bool { return p.critical[machine] }
-
-// Owner reports whether the principal is a person whose role is owner: the only principal that reaches
-// critical machines without naming them, and that may name or mark them.
+// Owner reports whether the principal is a person whose role is owner: the only principal that changes a
+// critical machine or cluster, or marks one.
 func (p Principal) Owner() bool { return p.owner && p.Person() }
 
 // Person reports whether the principal is a person signed in to the console.
 func (p Principal) Person() bool { return p.User != "" && p.Agent == "" }
 
-// accountAccess is a person's machine access: every machine for an owner; for anyone else every machine
-// that is not critical, and the critical machines named on their account.
+// accountAccess is a person's machine access as their role has it: every machine for an owner; all
+// machines for anyone else, which their access rules narrow.
 func accountAccess(a Account) MachineAccess {
 	if a.Role == "owner" {
 		return MachineAccess{Access: AccessEvery}
 	}
-	return MachineAccess{Access: AccessAll, Machines: slices.Clone(a.CriticalMachines), MachineUntil: maps.Clone(a.CriticalUntil)}.normal()
+	return MachineAccess{Access: AccessAll}
 }
 
 // resolved finishes a principal: its machine access is what every layer allows now, and a principal
 // that reaches no machine holds no machines:ssh either.
-func resolved(p Principal, critical map[string]bool, now time.Time, layers ...MachineAccess) Principal {
+func resolved(p Principal, now time.Time, layers ...MachineAccess) Principal {
 	live := make([]MachineAccess, len(layers))
 	for i, l := range layers {
 		live[i] = l.Live(now)
 	}
-	p.critical = critical
-	p.MachineAccess = IntersectAccess(func(m string) bool { return critical[m] }, live...)
+	p.MachineAccess = IntersectAccess(live...)
 	if p.NoMachines() {
 		p.Scopes = slices.DeleteFunc(p.Scopes, func(s string) bool { return s == "machines:ssh" })
 	}
@@ -828,17 +807,11 @@ func intersect(a, b []string) []string {
 // (an OAuth sign-in's consent): its machine access is what every layer and ceiling allows now.
 func resolveRules(tx kv.Tx, p Principal, now time.Time, layers []accessLayer, ceilings ...MachineAccess) Principal {
 	machines, facts := machineFacts(tx)
-	critical := map[string]bool{}
-	for _, m := range machines {
-		if m.Critical {
-			critical[m.Name] = true
-		}
-	}
 	coarse := make([]MachineAccess, 0, len(layers)+len(ceilings))
 	for _, l := range layers {
 		coarse = append(coarse, l.coarse(machines, facts, now))
 	}
-	p = resolved(p, critical, now, append(coarse, ceilings...)...)
+	p = resolved(p, now, append(coarse, ceilings...)...)
 	p.layers, p.facts, p.at = layers, facts, now
 	return p
 }
@@ -955,7 +928,7 @@ func (s *Store) TokenPrincipal(t Token) (Principal, bool) {
 		p = Principal{Token: t.Name, Scopes: slices.Clone(t.Scopes), Subject: t.Subject, Expires: t.Expires}
 		if !slices.ContainsFunc(t.Scopes, func(sc string) bool { return slices.Contains(PeopleScopes, sc) }) {
 			// a machine's or a service's token, on the gateway's hot path: it never reaches a machine
-			return resolved(p, nil, now, NamedAccess()), true
+			return resolved(p, now, NamedAccess()), true
 		}
 		_ = s.db.View(func(tx kv.Tx) error {
 			p = resolveRules(tx, p, now, []accessLayer{layerFor(tx, "token:"+t.Name, now)})

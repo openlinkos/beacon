@@ -116,8 +116,8 @@ func TestBastionRoutes(t *testing.T) {
 		t.Errorf("a reader's reach (no machines:ssh): %d %v", code, out)
 	}
 	code, out = c.do("GET", "/api/v1/access", op, "")
-	if reach, _ := out["machines"].([]any); code != 200 || out["all"] != true || len(reach) != 1 {
-		t.Errorf("the operator's reach: %d %v", code, out)
+	if reach, _ := out["machines"].([]any); code != 200 || out["all"] != true || len(reach) != 2 {
+		t.Errorf("the operator's reach, db (critical) included: %d %v", code, out)
 	}
 	if code, out := c.do("GET", "/api/v1/access?subject=token:reader", op, ""); code != 403 {
 		t.Errorf("another's reach, asked by a token: %d %v", code, out)

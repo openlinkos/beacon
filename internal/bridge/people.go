@@ -41,8 +41,8 @@ type UserView struct {
 	Email         string   `json:"email,omitempty"`
 	EmailVerified bool     `json:"email_verified"`
 	Agents        []string `json:"agents,omitempty"`
-	// The person's own machine access: every machine for an owner; every machine that is not critical,
-	// and the critical machines named on the account, for anyone else.
+	// The person's own machine access: every machine for an owner; all machines, as their access rules
+	// give them, for anyone else.
 	MachineAccessView
 }
 
@@ -129,8 +129,7 @@ type AgentCreated struct {
 
 // AgentInput makes an agent. Owner defaults to the person making it; Preset to the strongest their role
 // allows; TTL is its first token's lifetime (zero: no token, as for an OAuth client). Machines is its
-// machine access, none unless given; a critical machine named in it is reached for
-// store.CriticalGrantTTL unless it gives an end, or Forever names the machine.
+// machine access, none unless given; Forever names the machines whose end, if they had one, goes.
 type AgentInput struct {
 	Name     string
 	Owner    string
@@ -251,12 +250,11 @@ func linkMaker(who Actor) store.LinkMaker {
 
 // withinRole reports whether who may act on an account with role, or give someone that role: the
 // command line may; anyone else, read afresh, must hold every scope the role gives, and reach what the
-// role reaches (store.RoleWithin). acc is the account acted on, whose critical machines count too; nil
-// for an invitation. So a token with accounts:write but less than an owner's scopes cannot invite an
-// owner, reset an owner's password or change an owner; only an owner gives or acts on the owner role, or
-// acts on someone with critical machines named; and a role that reaches machines is given or acted on
-// only by a caller with access to all machines. It changes nothing.
-func (b *Bridge) withinRole(who Actor, role string, acc *store.Account) error {
+// role reaches (store.RoleWithin). So a token with accounts:write but less than an owner's scopes cannot
+// invite an owner, reset an owner's password or change an owner; only an owner gives or acts on the
+// owner role; and a role that reaches machines is given or acted on only by a caller with access to all
+// machines. It changes nothing.
+func (b *Bridge) withinRole(who Actor, role string) error {
 	if cliActor(who) {
 		return nil
 	}
@@ -269,15 +267,9 @@ func (b *Bridge) withinRole(who Actor, role string, acc *store.Account) error {
 			return fmt.Errorf("%w: the %s role gives %s, which you do not hold", ErrForbidden, role, sc)
 		}
 	}
-	var named store.MachineAccess
-	if acc != nil {
-		named = acc.CriticalAccess().Live(b.now())
-	}
-	switch err := store.RoleWithin(role, named, caller.Owner(), caller.MachineAccess); {
+	switch err := store.RoleWithin(role, caller.Owner(), caller.MachineAccess); {
 	case errors.Is(err, store.ErrRoleMachines):
-		return fmt.Errorf("%w: the %s role reaches every machine that is not critical, so giving it, or acting on someone who has it, needs access to all machines; this credential reaches only the machines it names", ErrForbidden, role)
-	case errors.Is(err, store.ErrNamedCritical):
-		return fmt.Errorf("%w: %s reaches critical machines named on their account (%s); only an owner, or beacon on the host, acts on them", ErrForbidden, acc.Username, strings.Join(named.Machines, ", "))
+		return fmt.Errorf("%w: the %s role reaches machines, so giving it, or acting on someone who has it, needs access to all machines; this credential reaches only the machines it names", ErrForbidden, role)
 	case err != nil:
 		return fmt.Errorf("%w: %v", ErrForbidden, err) //nolint:errorlint // one wrapped error is enough
 	}
@@ -286,7 +278,7 @@ func (b *Bridge) withinRole(who Actor, role string, acc *store.Account) error {
 
 // mayEquip reports whether who may give agent a a new credential (a token) or an SSH key: its owner, a
 // person; beacon on the host; or a caller, read afresh, that holds every scope the agent's preset asks
-// for and whose machine access covers the agent's, the critical machines it names included. So a new
+// for and whose machine access covers the agent's. So a new
 // credential never carries more than whoever made it holds, now or after the owner's role changes. It
 // changes nothing.
 func (b *Bridge) mayEquip(who Actor, a store.Agent) error {
@@ -305,8 +297,7 @@ func (b *Bridge) mayEquip(who Actor, a store.Agent) error {
 			return fmt.Errorf("%w: agent %s may use %s, which you do not hold; its owner, an owner, or beacon on the host gives it a credential", ErrForbidden, a.Name, sc)
 		}
 	}
-	critical := b.d.Store.CriticalMachines()
-	if !a.Live(b.now()).Within(p.MachineAccess, func(m string) bool { return critical[m] }) {
+	if !a.Live(b.now()).Within(p.MachineAccess) {
 		return fmt.Errorf("%w: agent %s reaches machines you do not (%s); its owner, an owner, or beacon on the host gives it a credential", ErrForbidden, a.Name, a.Live(b.now()).Summary())
 	}
 	return nil
@@ -480,17 +471,17 @@ func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch 
 			return UserView{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
 		}
 	}
-	if err := b.withinRole(who, before.Role, &before); err != nil {
+	if err := b.withinRole(who, before.Role); err != nil {
 		return UserView{}, err
 	}
 	if ch.Role != nil && store.ValidRole(*ch.Role) {
-		if err := b.withinRole(who, *ch.Role, &before); err != nil {
+		if err := b.withinRole(who, *ch.Role); err != nil {
 			return UserView{}, err
 		}
 	}
 	recorded := map[string]bool{} // the entries written with the change
 	a, err := b.d.Store.UpdateAccountRecorded(username, func(a *store.Account) error {
-		if a.Role != before.Role || a.Disabled != before.Disabled || !slices.Equal(a.CriticalMachines, before.CriticalMachines) {
+		if a.Role != before.Role || a.Disabled != before.Disabled {
 			return fmt.Errorf("%w: %s changed meanwhile; look again and retry", ErrBadInput, username)
 		}
 		if ch.Role != nil {
@@ -566,7 +557,7 @@ func (b *Bridge) ResetLink(ctx context.Context, who Actor, username string) (Lin
 		return LinkView{}, fmt.Errorf("%w: resetting a password needs an owner account or a standalone token with accounts:write", ErrForbidden)
 	}
 	if a, ok := b.d.Store.Account(username); ok {
-		if err := b.withinRole(who, a.Role, &a); err != nil {
+		if err := b.withinRole(who, a.Role); err != nil {
 			return LinkView{}, err
 		}
 	}
@@ -844,7 +835,7 @@ func (b *Bridge) CreateAgent(ctx context.Context, who Actor, in AgentInput) (Age
 // AgentUpdate changes an agent. A nil field stays as it is. Scopes is nil to keep them; a non-nil list
 // sets the custom scopes (and is refused when it is empty). Scopes are applied only when the result is
 // custom; a preset clears them. Machines is the new machine access; a machine it keeps keeps its end,
-// and a critical machine newly named ends as for AgentInput, unless Forever names it.
+// and Forever names the machines whose end, if they had one, goes.
 type AgentUpdate struct {
 	Preset   *string
 	Machines *store.MachineAccess
@@ -1052,9 +1043,8 @@ func (b *Bridge) LegacyTokens() []store.Token {
 // person's, by its name, is never changed, and the grant may do no more than it may (a preset no
 // stronger than its own, machine access within its own), so that allowing a client never widens an agent
 // or its other credentials. The preset may not exceed the person's role, and the machine access is held
-// to the person as any other (withinCaller): only an owner names a critical machine, and it is reached for
-// store.CriticalGrantTTL at most. It returns the agent and the grant's machine access. Audited and echoed
-// to the chat.
+// to the person as any other (withinCaller). It returns the agent and the grant's machine access. Audited
+// and echoed to the chat.
 func (b *Bridge) OAuthAgent(ctx context.Context, who Actor, clientID, clientName, name, preset string, machines store.MachineAccess, until time.Time) (store.Agent, store.MachineAccess, error) {
 	p, ok := b.caller(who)
 	if !ok || !p.Person() {
@@ -1088,8 +1078,7 @@ func (b *Bridge) OAuthAgent(ctx context.Context, who Actor, clientID, clientName
 		if a.Preset != store.PresetCustom && !store.PresetAtMost(preset, a.Preset) {
 			return store.Agent{}, store.MachineAccess{}, fmt.Errorf("%w: agent %s may do only what %s allows; choose that or less, or change the agent first", ErrBadInput, name, a.Preset)
 		}
-		critical := b.d.Store.CriticalMachines()
-		if !machines.Within(a.Live(b.now()), func(m string) bool { return critical[m] }) {
+		if !machines.Within(a.Live(b.now())) {
 			return store.Agent{}, store.MachineAccess{}, fmt.Errorf("%w: agent %s reaches %s; allow that or less, or change the agent first", ErrBadInput, name, a.Live(b.now()).Summary())
 		}
 	}

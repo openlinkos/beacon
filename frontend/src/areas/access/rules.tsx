@@ -242,10 +242,10 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
           <Field label={t('Name')} htmlFor="ar-name"><input id="ar-name" value={name} autoFocus maxLength={100} onChange={e => setName(e.target.value)} /></Field>
           <Field label={t('Description')} htmlFor="ar-desc"><input id="ar-desc" value={description} onChange={e => setDescription(e.target.value)} /></Field>
           <Field label={t('Who')} help={t('A person\'s rules do not reach their agents: name the agent too.')}><SubjectsPicker value={subjects} onChange={setSubjects} /></Field>
-          <Field label={t('Machines')} help={t('A core machine is selected only by name.')}><SelectorPicker value={machines} onChange={setMachines} allLabel={t('All machines that are not core, machines added later included')} /></Field>
+          <Field label={t('Machines')}><SelectorPicker value={machines} onChange={setMachines} allLabel={t('All machines, machines added later included')} /></Field>
           <Field label={t('Accounts')} htmlFor="ar-accounts" help={t('Comma-separated; empty for every account of the machines.')}><input id="ar-accounts" value={accounts} spellCheck={false} placeholder="deploy, beacon" onChange={e => setAccounts(e.target.value)} /></Field>
-          <Field label={t('Kubernetes clusters')} help={t('Who the rule names uses these clusters through Beacon with kubectl; what they may do in a cluster is its own RBAC. A core cluster is selected only by name.')}>
-            <SelectorPicker clusters value={clusters} onChange={setClusters} allLabel={t('All clusters that are not core, clusters added later included')} />
+          <Field label={t('Kubernetes clusters')} help={t('Who the rule names uses these clusters through Beacon with kubectl; what they may do in a cluster is its own RBAC.')}>
+            <SelectorPicker clusters value={clusters} onChange={setClusters} allLabel={t('All clusters, clusters added later included')} />
           </Field>
           <div className="field-pair">
             <Field label={t('Valid from')} htmlFor="ar-from"><input id="ar-from" type="datetime-local" value={from} onChange={e => setFrom(e.target.value)} /></Field>

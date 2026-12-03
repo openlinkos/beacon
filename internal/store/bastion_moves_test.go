@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -246,5 +247,73 @@ func TestRuleActionsBecomeUse(t *testing.T) {
 		if e, ok := entries[id]; ok {
 			t.Errorf("%s changed nothing that matters, and is logged: %+v", id, e)
 		}
+	}
+}
+
+// TestCriticalGrantsBecomeRules: the critical machines an earlier version named on a person (their own
+// rule) become an ordinary rule of theirs, with the same ends, so that they lose nothing, and the audit
+// log says so; a rule that selects a critical machine by label now reaches it, and the log names it;
+// the rule for everyone takes the name that says what it reaches.
+func TestCriticalGrantsBecomeRules(t *testing.T) {
+	s, now := openTest(t)
+	owner(t, s, "alice")
+	invite(t, s, "bob", "operator")
+	invite(t, s, "carol", "operator")
+	for _, m := range []Machine{
+		{Name: "web", Address: "web.example.com:22", User: "beacon", Labels: map[string]string{"env": "prod"}},
+		{Name: "vault", Address: "vault.example.com:22", User: "beacon", Labels: map[string]string{"env": "prod"}, Critical: true},
+		{Name: "ca", Address: "ca.example.com:22", User: "beacon", Critical: true},
+	} {
+		if err := s.PutMachine(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	end := now.Add(48 * time.Hour)
+	// as the earlier version kept them: the rule for everyone (narrowed to web here), bob's critical
+	// machine as his own rule, and carol's rule for production by label, which did not reach vault
+	putRaw(t, s, bucketAccessRules, EveryoneRuleID, map[string]any{"id": EveryoneRuleID, "name": "Everyone: machines that are not critical",
+		"subjects": []map[string]any{{"kind": "everyone"}}, "machines": map[string]any{"names": []string{"web"}}, "actions": []string{"shell"},
+		"version": 1, "created_by": "beacon"})
+	putRaw(t, s, bucketAccessRules, "direct:user:bob", map[string]any{"id": "direct:user:bob", "name": "person bob: own machine access", "origin": "user:bob",
+		"subjects": []map[string]any{{"kind": "person", "name": "bob"}}, "machines": map[string]any{"names": []string{"ca"}},
+		"machine_until": map[string]time.Time{"ca": end}, "actions": []string{"shell", "exec", "upload", "download", "forward"}, "version": 1})
+	putRaw(t, s, bucketAccessRules, "ar-prod", map[string]any{"id": "ar-prod", "name": "production", "subjects": []map[string]any{{"kind": "person", "name": "carol"}},
+		"machines": map[string]any{"labels": []map[string]any{{"key": "env", "value": "prod"}}}, "actions": []string{"shell", "exec", "upload", "download", "forward"}, "version": 1})
+	unsimplify(t, s)
+	if err := s.SimplifyAccessRules(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := s.AccessRule("direct:user:bob"); ok {
+		t.Error("bob keeps a rule of his own")
+	}
+	var made AccessRule
+	for _, r := range s.AccessRules() {
+		if r.Matches("user:bob") && !r.Direct() && slices.Equal(r.Machines.Names, []string{"ca"}) {
+			made = r
+		}
+	}
+	if made.ID == "" || !made.MachineUntil["ca"].Equal(end) || made.Origin != "" {
+		t.Fatalf("bob's critical machine as an ordinary rule: %+v", made)
+	}
+	bob, _ := s.AccountPrincipal("bob")
+	ca, _ := s.Machine("ca")
+	if !bob.Reaches("ca") || !bob.Allows(ca, "beacon") || !bob.Until("ca").Equal(end) {
+		t.Errorf("bob lost ca, or its end: %+v", bob.MachineAccess)
+	}
+	carol, _ := s.AccountPrincipal("carol")
+	vault, _ := s.Machine("vault")
+	if !carol.Reaches("vault") || !carol.Allows(vault, "beacon") {
+		t.Errorf("a label rule does not reach the critical machine it selects: %+v", carol.MachineAccess)
+	}
+	if r, _ := s.AccessRule(EveryoneRuleID); r.Name != everyoneName {
+		t.Errorf("the rule for everyone: %q", r.Name)
+	}
+	entries := migrationEntries(s)
+	if e := entries["rule:"+made.ID]; !strings.Contains(e.Detail, "made from the critical machines named on bob's account") {
+		t.Errorf("the entry for bob's rule: %+v", e)
+	}
+	if e := entries["rule:ar-prod"]; !strings.Contains(e.Detail, "it now reaches the critical machines vault") {
+		t.Errorf("the entry for the label rule: %+v", e)
 	}
 }

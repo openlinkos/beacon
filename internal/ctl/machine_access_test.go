@@ -14,8 +14,9 @@ import (
 	"github.com/openlinkos/beacon/internal/testutil"
 )
 
-// TestMachineListsOverTheSocket: the command line gives tokens, agents and people explicit machine
-// access, with ends for critical machines; a token made without machines reaches none.
+// TestMachineListsOverTheSocket: the command line gives tokens and agents explicit machine access, all
+// covering critical machines as any other, with ends for the machines named; a token made without
+// machines reaches none.
 func TestMachineListsOverTheSocket(t *testing.T) {
 	e := testutil.New(t)
 	ctx := context.Background()
@@ -51,14 +52,21 @@ func TestMachineListsOverTheSocket(t *testing.T) {
 	if p, _ := e.Store.Authenticate(out.Secret); p.Reaches("box") {
 		t.Error("a token made without machines reaches one")
 	}
-	info, err := c.SetTokenMachines(ctx, "plain", []string{"all", "ca"})
-	if err != nil || info.Access != store.AccessAll || len(info.Machines) != 1 || info.Until["ca"].IsZero() {
-		t.Fatalf("all and a critical machine: %+v %v", info, err)
+	info, err := c.SetTokenMachines(ctx, "plain", []string{"all"})
+	if err != nil || info.Access != store.AccessAll || len(info.Machines) != 0 || info.Summary != "all machines, including machines added later" {
+		t.Fatalf("all: %+v %v", info, err)
 	}
-	if !strings.Contains(info.Summary, "critical machines named: ca (until") {
-		t.Errorf("the summary: %q", info.Summary)
+	if p, _ := e.Store.Authenticate(out.Secret); !p.Reaches("ca") || !p.Reaches("box") {
+		t.Error("all does not reach the critical machine")
 	}
-	if info, err = c.SetTokenMachines(ctx, "plain", []string{"all", "ca@never"}); err != nil || !info.Until["ca"].IsZero() {
+	info, err = c.SetTokenMachines(ctx, "plain", []string{"box", "ca@72h"})
+	if err != nil || info.Access != store.AccessNamed || time.Until(info.Until["ca"]) > 73*time.Hour || !info.Until["box"].IsZero() {
+		t.Fatalf("named, one for 72 hours: %+v %v", info, err)
+	}
+	if info, err = c.SetTokenMachines(ctx, "plain", []string{"box", "ca"}); err != nil || info.Until["ca"].IsZero() {
+		t.Errorf("a machine named again keeps its end: %+v %v", info, err)
+	}
+	if info, err = c.SetTokenMachines(ctx, "plain", []string{"box", "ca@never"}); err != nil || !info.Until["ca"].IsZero() {
 		t.Errorf("an end of never: %+v %v", info, err)
 	}
 	if _, err := c.SetTokenMachines(ctx, "plain", []string{"ca@soon"}); err == nil {
@@ -69,24 +77,11 @@ func TestMachineListsOverTheSocket(t *testing.T) {
 	if err != nil || a.Agent.Access != store.AccessAll {
 		t.Fatalf("an agent with all: %+v %v", a.Agent, err)
 	}
-	v, err := c.SetAgentMachines(ctx, "ci", []string{"all", "ca@72h"})
-	if err != nil || time.Until(v.Until["ca"]) > 73*time.Hour {
-		t.Fatalf("an agent's critical machine for 72 hours: %+v %v", v, err)
-	}
-	if p, _ := e.Store.Authenticate(a.Secret); p.Reaches("ca") {
-		t.Error("an agent reaches a critical machine its owner does not")
-	}
-	u, err := c.SetUserMachines(ctx, "bob", []string{"ca"})
-	if err != nil || len(u.Machines) != 1 || len(u.Until) != 0 {
-		t.Fatalf("a person's critical machine: %+v %v", u, err)
-	}
 	if p, _ := e.Store.Authenticate(a.Secret); !p.Reaches("ca") {
-		t.Error("an agent within its owner's critical machine")
+		t.Error("an agent of all does not reach the critical machine its owner reaches")
 	}
-	if _, err := c.SetUserMachines(ctx, "bob", []string{"all"}); err == nil {
-		t.Error("all for a person")
-	}
-	if u, err := c.SetUserMachines(ctx, "bob", []string{"none"}); err != nil || len(u.Machines) != 0 {
-		t.Errorf("none for a person: %+v %v", u, err)
+	v, err := c.SetAgentMachines(ctx, "ci", []string{"ca@72h"})
+	if err != nil || time.Until(v.Until["ca"]) > 73*time.Hour || v.Until["ca"].IsZero() {
+		t.Fatalf("an agent's machine for 72 hours: %+v %v", v, err)
 	}
 }

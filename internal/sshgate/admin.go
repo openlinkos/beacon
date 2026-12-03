@@ -15,8 +15,8 @@ import (
 // The bastion's administration: machine groups, access rules, who reaches what, and the
 // records of commands and file transfers. Machine groups are changed as machines are (mayChange). Rules
 // give or limit access, so they are changed by a person (or beacon on the host) with machines:write and
-// access to all machines; a rule that names a critical machine, by an owner. Every change is audited
-// and echoed to the chat, and what is open on the channel is checked again at once (Recheck).
+// access to all machines. Every change is audited and echoed to the chat, and what is open on the
+// channel is checked again at once (Recheck).
 
 // ErrNoRule is a rule that does not exist.
 var ErrNoRule = errors.New("no such rule")
@@ -24,9 +24,8 @@ var ErrNoRule = errors.New("no such rule")
 // ErrNoGroup is a machine group that does not exist.
 var ErrNoGroup = errors.New("no such machine group")
 
-// mayRule reports whether who may change access rules; critical names a critical machine the
-// rule names (before or after the change).
-func (g *Gate) mayRule(who Actor, critical []string) error {
+// mayRule reports whether who may change access rules.
+func (g *Gate) mayRule(who Actor) error {
 	if cli(who) {
 		return nil
 	}
@@ -40,25 +39,8 @@ func (g *Gate) mayRule(who Actor, critical []string) error {
 		return fmt.Errorf("%w: only a person, or beacon on the host, changes access rules", ErrForbidden)
 	case !p.IsAll():
 		return fmt.Errorf("%w: changing rules requires access to all machines", ErrForbidden)
-	case len(critical) > 0 && !p.Owner():
-		return fmt.Errorf("%w: %s is a critical machine; only an owner, or beacon on the host, names one in a rule", ErrForbidden, strings.Join(critical, ", "))
 	}
 	return nil
-}
-
-// criticalNamed lists the critical machines a rule names.
-func (g *Gate) criticalNamed(r *store.AccessRule) []string {
-	if r == nil {
-		return nil
-	}
-	crit := g.d.Store.CriticalMachines()
-	var out []string
-	for _, m := range r.Machines.Names {
-		if crit[m] {
-			out = append(out, m)
-		}
-	}
-	return out
 }
 
 // storeError maps the store's errors of rules and groups to the channel's.
@@ -138,9 +120,7 @@ func (g *Gate) SaveAccessRule(ctx context.Context, who Actor, r store.AccessRule
 	if g == nil {
 		return AccessRuleView{}, ErrDisabled
 	}
-	check := func(before, after *store.AccessRule) error {
-		return g.mayRule(who, append(g.criticalNamed(before), g.criticalNamed(after)...))
-	}
+	check := func(_, _ *store.AccessRule) error { return g.mayRule(who) }
 	before, after, err := g.d.Store.SaveAccessRule(r, ifVersion, who.Name, who.Via, check)
 	if err != nil {
 		return AccessRuleView{}, storeError(err, ErrNoRule)
@@ -159,7 +139,7 @@ func (g *Gate) DeleteAccessRule(ctx context.Context, who Actor, id string) error
 	if g == nil {
 		return ErrDisabled
 	}
-	check := func(before, _ *store.AccessRule) error { return g.mayRule(who, g.criticalNamed(before)) }
+	check := func(_, _ *store.AccessRule) error { return g.mayRule(who) }
 	old, err := g.d.Store.DeleteAccessRule(id, who.Name, who.Via, check)
 	if err != nil {
 		return storeError(err, ErrNoRule)
@@ -185,7 +165,7 @@ type SubjectAccess struct {
 	Subject  string  `json:"subject"`
 	Name     string  `json:"name"`
 	Every    bool    `json:"every,omitempty"` // an owner: every machine, as every account
-	All      bool    `json:"all,omitempty"`   // every machine that is not critical, machines added later included
+	All      bool    `json:"all,omitempty"`   // every machine, machines added later included
 	Machines []Reach `json:"machines"`
 }
 

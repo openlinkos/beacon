@@ -216,7 +216,7 @@ func (g *Group) Firing() bool { return g.Status == "firing" }
 // heartbeat:write token.
 //
 // SSHKeys are the public keys its holder signs in to the SSH channel with, and MachineAccess the machines
-// it may reach there (machine_access.go): all of them that are not critical, or the ones it names.
+// it may reach there (machine_access.go): all of them, or the ones it names.
 //
 // Lifetime is how long it was made to last; a renewal (renew.go) gives it a new secret that expires
 // Lifetime from now, and the old secret (OldHash) stays valid until OldUntil, so that a client can swap
@@ -1153,8 +1153,7 @@ type SessionRecord struct {
 	// device asked for none).
 	Protocol   string `json:"protocol,omitempty"`
 	SignedInAs string `json:"signed_in_as,omitempty"`
-	// Critical says the machine was critical when the session started: only those who reach critical
-	// machines see it.
+	// Critical says the machine was critical (core) when the session started.
 	Critical bool `json:"critical,omitempty"`
 	// Cluster, Namespace, Pod and Container say where a session in a Kubernetes pod ran: an exec, an
 	// attach or a port-forward through Beacon's proxy (package kube), whose Machine is then

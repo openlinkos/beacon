@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// TestClusterRules: a rule selects clusters as it selects machines, with the action kube; a critical
-// cluster only by name; an agent uses a cluster only when its rules and its owner's both give it.
+// TestClusterRules: a rule selects clusters as it selects machines, a critical cluster as any other; an
+// agent uses a cluster only when its rules and its owner's both give it.
 func TestClusterRules(t *testing.T) {
 	s, _ := openTest(t)
 	owner(t, s, "alice")
@@ -51,8 +51,8 @@ func TestClusterRules(t *testing.T) {
 	}
 	rule("carol: production", Subject{Kind: SubjectPerson, Name: "carol"}, MachineSelector{Groups: []string{g.ID}, Labels: []LabelSelector{{Key: "env"}}})
 	carol, _ = s.AccountPrincipal("carol")
-	if !carol.UsesCluster(prod) || carol.UsesCluster(core) {
-		t.Fatalf("carol: prod %t, core (critical, by label) %t", carol.UsesCluster(prod), carol.UsesCluster(core))
+	if !carol.UsesCluster(prod) || !carol.UsesCluster(core) {
+		t.Fatalf("carol: prod %t, core (critical, by label, as any other) %t", carol.UsesCluster(prod), carol.UsesCluster(core))
 	}
 	bot, _ := s.AgentPrincipalAnyway("bot")
 	if bot.UsesCluster(prod) {
@@ -60,8 +60,8 @@ func TestClusterRules(t *testing.T) {
 	}
 	rule("bot: core and prod", Subject{Kind: SubjectAgent, Name: "bot"}, MachineSelector{Names: []string{"prod", "core"}})
 	bot, _ = s.AgentPrincipalAnyway("bot")
-	if !bot.UsesCluster(prod) || bot.UsesCluster(core) {
-		t.Fatalf("the agent: prod %t, core (its owner has no rule naming it) %t", bot.UsesCluster(prod), bot.UsesCluster(core))
+	if !bot.UsesCluster(prod) || !bot.UsesCluster(core) {
+		t.Fatalf("the agent: prod %t, core (its owner's label reaches it) %t", bot.UsesCluster(prod), bot.UsesCluster(core))
 	}
 	alice, _ := s.AccountPrincipal("alice")
 	if !alice.UsesCluster(core) {

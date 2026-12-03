@@ -597,6 +597,9 @@ func TestTelnetTerminateRecheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := e.st.DeleteAccessRule(store.EveryoneRuleID, "alice", "test", nil); err != nil { // the rule naming switch-1 is bob's only
+		t.Fatal(err)
+	}
 
 	tb := e.openTelnet(t, consoleBob, "switch-1")
 	tb.wait(t, "Username: ")

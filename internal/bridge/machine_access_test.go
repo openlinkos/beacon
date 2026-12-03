@@ -13,9 +13,9 @@ import (
 	"github.com/openlinkos/beacon/internal/testutil"
 )
 
-// TestWhoGivesMachineAccess: only a person or the command line gives access to all machines; only an
-// owner or the command line names a critical machine, for an agent or a person; a critical machine
-// named for an agent ends after 30 days unless told otherwise.
+// TestWhoGivesMachineAccess: only a person or the command line gives access to all machines; a person
+// names a critical machine they reach for their agent as any other, with no end unless they give one;
+// a machine named keeps its end, unless the command line says @never.
 func TestWhoGivesMachineAccess(t *testing.T) {
 	e := testutil.New(t)
 	ctx := context.Background()
@@ -48,53 +48,39 @@ func TestWhoGivesMachineAccess(t *testing.T) {
 	if _, err := e.Bridge.CreateAgent(ctx, script, bridge.AgentInput{Name: "narrow", Owner: "bob", Preset: "operator", Machines: store.NamedAccess("box")}); err != nil {
 		t.Errorf("a token names a machine it reaches: %v", err)
 	}
-	// a person who is not an owner names no critical machine, for their agent or anyone
-	if _, err := e.Bridge.CreateAgent(ctx, operator, bridge.AgentInput{Name: "bobs", Preset: "operator", Machines: store.AllAccess("ca")}); !errors.Is(err, bridge.ErrForbidden) || !strings.Contains(err.Error(), "critical") {
-		t.Errorf("an operator names a critical machine: %v", err)
+	// a person names a critical machine they reach for their agent, as any other, with no end of its own
+	out, err := e.Bridge.CreateAgent(ctx, operator, bridge.AgentInput{Name: "bobs", Preset: "operator", Machines: store.NamedAccess("ca")})
+	if err != nil {
+		t.Fatalf("an operator names a critical machine he reaches: %v", err)
 	}
-	if _, err := e.Bridge.CreateAgent(ctx, operator, bridge.AgentInput{Name: "bobs", Preset: "operator", Machines: store.AllAccess()}); err != nil {
+	if !out.Agent.Until["ca"].IsZero() {
+		t.Errorf("a critical machine named takes an end: %v", out.Agent.Until["ca"])
+	}
+	if _, err := e.Bridge.CreateAgent(ctx, operator, bridge.AgentInput{Name: "bobs-all", Preset: "operator", Machines: store.AllAccess()}); err != nil {
 		t.Errorf("an operator gives all machines: %v", err)
 	}
-	if _, err := e.Bridge.SetCriticalMachines(ctx, operator, "bob", store.NamedAccess("ca")); !errors.Is(err, bridge.ErrForbidden) {
-		t.Errorf("an operator names a critical machine on an account: %v", err)
-	}
-	if _, err := e.Bridge.SetCriticalMachines(ctx, script, "bob", store.NamedAccess("ca")); !errors.Is(err, bridge.ErrForbidden) {
-		t.Errorf("a token names a critical machine on an account: %v", err)
-	}
-	// an owner names it, for an agent for 30 days unless told otherwise
-	out, err := e.Bridge.CreateAgent(ctx, owner, bridge.AgentInput{Name: "alices", Preset: "operator", Machines: store.AllAccess("ca")})
-	if err != nil {
-		t.Fatalf("an owner names a critical machine: %v", err)
-	}
-	if until := out.Agent.Until["ca"]; until.IsZero() || time.Until(until) > store.CriticalGrantTTL+time.Minute || time.Until(until) < store.CriticalGrantTTL-time.Hour {
-		t.Errorf("the critical machine's end: %v", until)
-	}
-	forever := store.AllAccess("ca")
-	if _, err := e.Bridge.UpdateAgent(ctx, cli, "alices", bridge.AgentUpdate{Machines: &forever, Forever: []string{"ca"}}); err != nil {
+	// an end given is kept by a change that keeps the machine, unless the command line says never
+	end := time.Now().Add(72 * time.Hour).UTC().Truncate(time.Second)
+	ending := store.MachineAccess{Access: store.AccessNamed, Machines: []string{"ca"}, MachineUntil: map[string]time.Time{"ca": end}}
+	if _, err := e.Bridge.UpdateAgent(ctx, cli, "bobs", bridge.AgentUpdate{Machines: &ending}); err != nil {
 		t.Fatal(err)
 	}
-	if a, _ := e.Store.Agent("alices"); !a.Until("ca").IsZero() {
+	kept := store.NamedAccess("ca", "box")
+	if _, err := e.Bridge.UpdateAgent(ctx, cli, "bobs", bridge.AgentUpdate{Machines: &kept}); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := e.Store.Agent("bobs"); !a.Until("ca").Equal(end) {
+		t.Errorf("the end kept: %v", a.Until("ca"))
+	}
+	if _, err := e.Bridge.UpdateAgent(ctx, cli, "bobs", bridge.AgentUpdate{Machines: &kept, Forever: []string{"ca"}}); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := e.Store.Agent("bobs"); !a.Until("ca").IsZero() {
 		t.Errorf("the command line gives no end: %v", a.Until("ca"))
 	}
-	// and for a person, without an end; their agents follow
-	if _, err := e.Bridge.SetCriticalMachines(ctx, owner, "bob", store.NamedAccess("ca", "nope")); !errors.Is(err, bridge.ErrBadInput) {
-		t.Errorf("a machine that is not enrolled: %v", err)
+	// a token names only machines it reaches
+	if _, err := e.Bridge.CreateAgent(ctx, script, bridge.AgentInput{Name: "narrow-ca", Owner: "bob", Preset: "operator", Machines: store.NamedAccess("nope")}); err == nil {
+		t.Error("a machine that is not enrolled")
 	}
-	v, err := e.Bridge.SetCriticalMachines(ctx, owner, "bob", store.NamedAccess("ca"))
-	if err != nil || v.Access != store.AccessAll || len(v.Machines) != 1 || len(v.Until) != 0 {
-		t.Fatalf("an owner names a critical machine on an account: %+v %v", v, err)
-	}
-	if !strings.Contains(strings.Join(e.Bot.Texts, "\n"), "set the critical machines bob reaches") {
-		t.Errorf("chat: %v", e.Bot.Texts)
-	}
-	if bob, _ := e.Store.AccountPrincipal("bob"); !bob.Reaches("ca") {
-		t.Error("the person does not reach the critical machine named on them")
-	}
-	// a person who reaches a critical machine still does not pass it on
-	bob, _ = e.Store.AccountPrincipal("bob")
-	operator = bridge.ActorOf(bob, "console")
-	both := store.AllAccess("ca")
-	if _, err := e.Bridge.UpdateAgent(ctx, operator, "bobs", bridge.AgentUpdate{Machines: &both}); !errors.Is(err, bridge.ErrForbidden) {
-		t.Errorf("an operator passes on a critical machine: %v", err)
-	}
+	_ = owner
 }

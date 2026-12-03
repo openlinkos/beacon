@@ -567,7 +567,7 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
               </dd></div>
             )}
             <div><dt>{t('Operating system')}</dt><dd>{m.platform === 'linux' ? 'Linux' : t('Other')}</dd></div>
-            <div><dt>{t('Core')}</dt><dd>{m.critical ? t('Yes: reached only by rules that name it') : t('No')}</dd></div>
+            <div><dt>{t('Core')}</dt><dd>{m.critical ? t('Yes: only an owner changes it') : t('No')}</dd></div>
             <div className="fact-wide"><dt>{t('Host key')}</dt><dd className={telnet ? undefined : 'fact-mono'}>{telnet ? t('None: Telnet does not identify the device') : m.host_key_fingerprint || t('Learned when it first connects')}</dd></div>
             {!telnet && <div className="fact-wide"><dt>{t('Database ports')}</dt><dd>{m.databases?.length
               ? m.databases.map(d => d.port + ' ' + databaseText(d.kind)).join(', ')
@@ -844,7 +844,7 @@ function EditMachine({ machine, groups, machines, onClose, onSaved }: { machine:
           <select id="em-platform" value={platform} onChange={e => setPlatform(e.target.value)}><option value="linux">Linux</option><option value="other">{t('Other')}</option></select>
         </Field>
         {me.role === 'owner' && (
-          <label className="check-line"><input type="checkbox" checked={critical} onChange={e => setCritical(e.target.checked)} /> {t('Core machine: reached only by rules that name it')}</label>
+          <label className="check-line"><input type="checkbox" checked={critical} onChange={e => setCritical(e.target.checked)} /> {t('Core machine: only an owner changes it')}</label>
         )}
         {error && <p className="operation-error" role="alert">{error}</p>}
       </form>
@@ -958,7 +958,7 @@ function AddMachine({ groups, machines, onClose, onAdded }: { groups: MachineGro
           </Field>
         )}
         <Field label={t('Note')} htmlFor="am-note"><input id="am-note" value={note} onChange={e => setNote(e.target.value)} /></Field>
-        {me.role === 'owner' && <label className="check-line"><input type="checkbox" checked={critical} onChange={e => setCritical(e.target.checked)} /> {t('Core machine: reached only by rules that name it')}</label>}
+        {me.role === 'owner' && <label className="check-line"><input type="checkbox" checked={critical} onChange={e => setCritical(e.target.checked)} /> {t('Core machine: only an owner changes it')}</label>}
         {error && <p className="operation-error" role="alert">{error}</p>}
       </form>
     </Drawer>
