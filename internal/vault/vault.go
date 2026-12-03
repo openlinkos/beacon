@@ -235,8 +235,7 @@ type Service struct {
 	emergSeen sync.Map            // principal key + emergency access -> time.Time of the last audited look
 	breaches  *passwords.Breaches // the exposed-password check, its answers kept an hour
 	tfa       tfaCache            // 2fa.directory's sites, read at most once a day
-	policies  Policies            // the owners' policies (policies.go), under smu
-	admins    []string            // the vault's admins besides the owners (policies.go), under smu
+	admins    []string            // the vault's admins besides the owners (admins.go), under smu
 }
 
 // Open opens the vault in Deps.Store, checks the key against the database, and migrates the team
@@ -473,7 +472,6 @@ type state struct {
 	h      signedhead.LoadResult
 	now    time.Time
 	lang   i18n.Lang
-	policy Policies // the owners' policies when the state was read
 	items  map[string]*itemRow
 	colls  map[string]*Collection
 	grants map[string]*Grant
@@ -496,7 +494,7 @@ func (s *Service) newState(tx kv.Tx) (*state, error) {
 		return nil, ErrState
 	}
 	lang, _, _ := s.settings()
-	st := &state{s: s, tx: tx, h: h, now: s.d.Now().UTC(), lang: lang, policy: s.Policies(), items: map[string]*itemRow{}, colls: map[string]*Collection{},
+	st := &state{s: s, tx: tx, h: h, now: s.d.Now().UTC(), lang: lang, items: map[string]*itemRow{}, colls: map[string]*Collection{},
 		grants: map[string]*Grant{}, emerg: map[string]*emergencyRow{}, owners: map[string]*who{}, people: map[string]*store.Account{},
 		put: map[string][]byte{}}
 	for key := range h.Head.Entries {

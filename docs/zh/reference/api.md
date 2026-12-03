@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ffb9a5d8
+sourceHash: sha256-2d9e3545
 ---
 
 # REST API
@@ -517,7 +517,6 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `vault.rate_limited` | 429 | 查看密钥、使用或输错密码的次数过多；请等几分钟 |
 | `vault.collection_not_empty` | 409 | 有条目只在这个集合里；请先移走或删除它们 |
 | `vault.exposed_check_off` | 409 | 所有者还没有开启 `credentials.exposed_password_check` |
-| `vault.policy` | 403 | 所有者的密码库策略不允许；消息里会说明是哪条（[策略](../guide/vault.md#policies)） |
 | `vault.breach_check_off` | 409 | 还没有所有者为数据泄露报告保存 Have I Been Pwned 的 API 密钥（`hibp_api_key`） |
 | `vault.upstream` | 503 | 无法连接 API 凭据对应的服务 |
 | `vault.forwarder` | 502 | 邮件转发服务没有创建别名；消息会转述该服务的说法，从不含令牌 |

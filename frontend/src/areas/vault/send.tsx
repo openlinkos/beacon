@@ -11,7 +11,7 @@ import { api, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { DataTable, EmptyState, Field, Menu, Modal, PageHeader, Tag, copyText, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
-import { formatBytes, fromBase64URL, toBase64URL, uploadSendFile, useVaultPolicies } from './shared'
+import { formatBytes, fromBase64URL, toBase64URL, uploadSendFile } from './shared'
 
 type Send = {
   id: string; type: 'text' | 'file'; file_size?: number; file_uploaded?: boolean
@@ -99,8 +99,7 @@ export function SendsPage() {
     },
   ]
 
-  const policies = useVaultPolicies()
-  const newButton = policies.no_send ? <span className="muted-text">{t('An owner\'s policy turned Send off: Sends can only be deleted.')}</span> : (
+  const newButton = (
     <button type="button" className="button primary" onClick={() => setMaking(true)}>
       <Icon name="plus" size="xs" /><span>{t('New Send')}</span>
     </button>

@@ -32,7 +32,7 @@ func (s *Service) timeoutOf(p store.Principal) (string, error) {
 		if !w.person() {
 			return ErrDenied
 		}
-		t = st.policy.capLock(st.prefsOf(w.user).lockTimeout())
+		t = st.prefsOf(w.user).lockTimeout()
 		return nil
 	})
 	return t, err

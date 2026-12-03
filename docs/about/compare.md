@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 57 | 8 | 2 | 1 |
 | JumpServer | 41 | 4 | 7 | 5 |
-| Vaultwarden and Bitwarden | 41 | 7 | 7 | 1 |
+| Vaultwarden and Bitwarden | 41 | 6 | 7 | 2 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, the protocols beyond SSH and Telnet, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -241,7 +241,7 @@ Beacon's bastion is for SSH, with Telnet for network devices in the browser term
 
 ## The vault: Vaultwarden and Bitwarden
 
-Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon's server can decrypt the items, so that an agent can use a secret without seeing it ([Security](../guide/vault.md#security)). The apps around Bitwarden are the largest gap.
+Beacon's vault follows Bitwarden's model, with two deliberate differences: Beacon's server can decrypt the items, so that an agent can use a secret without seeing it, and Beacon has no policies, since it keeps credentials and records their use rather than policing it ([Security](../guide/vault.md#security)). The apps around Bitwarden are the largest gap.
 
 ### Items
 
@@ -273,7 +273,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | Groups | Yes | [Personal vault and collections](../guide/vault.md#sharing) |
 | Collection permissions | Yes | View without passwords, view, edit except passwords, edit and manage ([Personal vault and collections](../guide/vault.md#sharing)) |
 | Roles: owner, admin, manager, user, custom | Partial | Beacon's owners and the vault's admins (people or groups an owner names) manage every collection, and `manage` on a collection is much like a manager; no custom roles ([Personal vault and collections](../guide/vault.md#sharing)) |
-| Policies | Partial | Two-factor sign-in, rules for the sign-in password (length, kinds of character, strength, known breaches), the password generator, no personal vault, no Send, the longest vault timeout, removed item types and the default match; none for Send's options ([Policies](../guide/vault.md#policies), [Password rules](../guide/people.md#password-rules)) |
+| Policies | By design not | Beacon keeps credentials and records their use; it does not police how people use them ([Security](../guide/vault.md#security)) |
 | Event logs | Yes | Every reveal, copy, use, export, grant and change, in the audit log and the item's history ([Security](../guide/vault.md#security)) |
 | An administrator recovering someone's account | Yes | An owner makes a password reset link; the vault stays readable, since the server holds its key ([Passwords](../guide/people.md#passwords)) |
 | Several organisations | No | One team per Beacon |
@@ -374,7 +374,7 @@ Every row above marked Partial or No, in one place.
 
 **The vault, against Vaultwarden and Bitwarden:**
 
-- Partial: roles (no custom roles); policies (none for Send's options); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); import (sixteen formats); the browser extension (no stores, no Safari); the command line (on the host only).
+- Partial: roles (no custom roles); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); import (sixteen formats); the browser extension (no stores, no Safari); the command line (on the host only).
 - No: passkeys kept in logins; several organisations; QR codes; YubiKey OTP and Duo; desktop and phone apps; the vault offline.
 
 ## How to check

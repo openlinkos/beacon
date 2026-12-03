@@ -13,8 +13,8 @@ import type { Column } from '../../ui'
 import { PasswordOptionsForm } from './editor'
 import { ForwarderSettings, GeneratorHistory, UsernameOptionsForm, useUsername, useUsernameOptions } from './generator'
 import { lockedBy } from './lock'
-import { applyPolicy, useManagesVault, canEdit, canManage, defaultPasswordOptions, downloadText, generatePassword, itemTypes, policyWords, rememberGenerated, strengthOf, typeOf, usePassword, useVaultPolicies } from './shared'
-import type { Collection, GeneratedKind, ItemType, PasswordOptions, Permission, VaultPolicies, VaultPreferences } from './shared'
+import { useManagesVault, canEdit, canManage, defaultPasswordOptions, downloadText, generatePassword, rememberGenerated, strengthOf, typeOf, usePassword } from './shared'
+import type { Collection, GeneratedKind, ItemType, PasswordOptions, Permission, VaultPreferences } from './shared'
 
 // ---- generator
 
@@ -51,14 +51,12 @@ export function GeneratorPage() {
   const [number, setNumber] = useState(false)
   const [out, setOut] = useState<{ value: string; bits: number } | null>(() => generatePassword(defaultPasswordOptions))
   const [problem, setProblem] = useState('')
-  const policy = useVaultPolicies().generator
-  useEffect(() => { if (policy && kind === 'password') setOut(generatePassword(applyPolicy(o, policy))) }, [policy]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function generate(next = { kind, o, words, separator, capitalise, number }) {
     setProblem('')
     if (next.kind === 'username') return
     if (next.kind === 'password') {
-      setOut(generatePassword(applyPolicy(next.o, policy)))
+      setOut(generatePassword(next.o))
       return
     }
     try {
@@ -109,7 +107,6 @@ export function GeneratorPage() {
             website={website} onWebsite={setWebsite} onCreate={username.again} creating={username.busy} />
         )}
         {kind === 'password' && <PasswordOptionsForm o={o} onChange={setO} />}
-        {kind === 'password' && policy && <small className="muted-text">{policyWords(t, policy)}</small>}
         {kind === 'passphrase' && (
             <div className="vault-generator-options">
               <label className="vault-length">
@@ -592,7 +589,7 @@ export function ReportsPage() {
   )
 }
 
-type Credentials = { allowed_hosts: string[]; exposed_password_check?: boolean; two_factor_directory_check?: boolean; policies?: VaultPolicies; admins?: string[]; attachment_max_mib?: number; attachment_vault_max_mib?: number; send_file_max_mib?: number }
+type Credentials = { allowed_hosts: string[]; exposed_password_check?: boolean; two_factor_directory_check?: boolean; admins?: string[]; attachment_max_mib?: number; attachment_vault_max_mib?: number; send_file_max_mib?: number }
 type Settings = { version: number; settings: { credentials: Credentials }; configured_secrets?: Record<string, boolean> }
 
 // VaultSettings is the vault's part of the system settings, for an owner: whether the reports may ask
@@ -706,92 +703,7 @@ function VaultSettings({ onChange }: { onChange: () => void }) {
           <button type="submit" className="button" disabled={busy || admins === null}>{t('Save')}</button>
         </div>
       </form>
-      <PoliciesForm current={current.policies ?? {}} busy={busy} onSave={(policies, e) => void save({ policies }, e)} />
       {passwordDialog}
     </section>
-  )
-}
-
-const lockLimits: [string, string][] = [['', msg('No limit')], ['1m', msg('1 minute')], ['5m', msg('5 minutes')], ['15m', msg('15 minutes')],
-  ['30m', msg('30 minutes')], ['1h', msg('1 hour')], ['4h', msg('4 hours')]]
-const matchDefaults: [string, string][] = [['', msg('Base domain')], ['host', msg('Host')], ['starts_with', msg('Starts with')], ['exact', msg('Exact')], ['never', msg('Never')]]
-
-// PoliciesForm is the owners' policies for everyone's vault, as Bitwarden's organisation policies.
-function PoliciesForm({ current, busy, onSave }: { current: VaultPolicies; busy: boolean; onSave: (p: VaultPolicies, e: FormEvent) => void }) {
-  const { t } = useI18n()
-  const [p, setP] = useState<VaultPolicies>(current)
-  useEffect(() => setP(current), [JSON.stringify(current)]) // eslint-disable-line react-hooks/exhaustive-deps
-  const g = p.generator ?? {}
-  const gen = (next: Partial<NonNullable<VaultPolicies['generator']>>) => {
-    const merged = { ...g, ...next }
-    const empty = !merged.min_length && !merged.uppercase && !merged.lowercase && !merged.digits && !merged.symbols && !merged.min_digits && !merged.min_symbols
-    setP({ ...p, generator: empty ? undefined : merged })
-  }
-  const num = (v: string) => (v.trim() === '' ? undefined : Math.max(0, Number(v)))
-  return (
-    <form className="ws-form vault-policies" onSubmit={e => onSave(p, e)}>
-      <h3>{t('Policies')}</h3>
-      <p className="muted-text">{t('Rules for everyone\'s vault, as Bitwarden\'s organisation policies. Beacon holds to them on the server.')}</p>
-      <label className="checkbox-row">
-        <input type="checkbox" checked={!!p.no_personal_vault} onChange={e => setP({ ...p, no_personal_vault: e.target.checked || undefined })} />
-        <span>{t('Keep new items in collections (no personal vault)')}</span>
-      </label>
-      <label className="checkbox-row">
-        <input type="checkbox" checked={!!p.no_send} onChange={e => setP({ ...p, no_send: e.target.checked || undefined })} />
-        <span>{t('Turn Send off')}</span>
-      </label>
-      <div className="form-row">
-        <Field label={t('Longest vault timeout')} htmlFor="pol-lock">
-          <select id="pol-lock" value={p.max_lock_timeout ?? ''} onChange={e => setP({ ...p, max_lock_timeout: e.target.value || undefined })}>
-            {lockLimits.map(([v, l]) => <option key={v} value={v}>{t(l)}</option>)}
-          </select>
-        </Field>
-        <Field label={t('Default match for addresses')} htmlFor="pol-match">
-          <select id="pol-match" value={p.default_match ?? ''} onChange={e => setP({ ...p, default_match: e.target.value || undefined })}>
-            {matchDefaults.map(([v, l]) => <option key={v} value={v}>{t(l)}</option>)}
-          </select>
-        </Field>
-      </div>
-      <fieldset className="vault-policy-types">
-        <legend>{t('Item types nobody may create')}</legend>
-        <div className="vault-policy-checks">
-        {itemTypes.map(x => (
-          <label key={x.type} className="checkbox-row">
-            <input type="checkbox" checked={!!p.removed_types?.includes(x.type)}
-              onChange={e => {
-                const next = (p.removed_types ?? []).filter(y => y !== x.type).concat(e.target.checked ? [x.type] : [])
-                setP({ ...p, removed_types: next.length ? next : undefined })
-              }} />
-            <span>{t(x.label)}</span>
-          </label>
-        ))}
-        </div>
-      </fieldset>
-      <fieldset className="vault-policy-generator">
-        <legend>{t('Password generator')}</legend>
-        <div className="form-row">
-          <Field label={t('Least length')} htmlFor="pol-len">
-            <input id="pol-len" type="number" min={0} max={128} value={g.min_length ?? ''} onChange={e => gen({ min_length: num(e.target.value) })} />
-          </Field>
-          <Field label={t('Least digits')} htmlFor="pol-dig">
-            <input id="pol-dig" type="number" min={0} max={9} value={g.min_digits ?? ''} onChange={e => gen({ min_digits: num(e.target.value) })} />
-          </Field>
-          <Field label={t('Least symbols')} htmlFor="pol-sym">
-            <input id="pol-sym" type="number" min={0} max={9} value={g.min_symbols ?? ''} onChange={e => gen({ min_symbols: num(e.target.value) })} />
-          </Field>
-        </div>
-        <div className="vault-policy-checks">
-        {(['uppercase', 'lowercase', 'digits', 'symbols'] as const).map(k => (
-          <label key={k} className="checkbox-row">
-            <input type="checkbox" checked={!!g[k]} onChange={e => gen({ [k]: e.target.checked || undefined })} />
-            <span>{{ uppercase: 'A–Z', lowercase: 'a–z', digits: '0–9', symbols: '!@#$%^&*' }[k]}</span>
-          </label>
-        ))}
-        </div>
-      </fieldset>
-      <div className="form-actions">
-        <button type="submit" className="button" disabled={busy || JSON.stringify(p) === JSON.stringify(current)}>{t('Save')}</button>
-      </div>
-    </form>
   )
 }
