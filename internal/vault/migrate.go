@@ -169,3 +169,47 @@ func (s *Service) convert(r legacyRow) (*itemRow, *Content, error) {
 	}
 	return it, c, nil
 }
+
+// legacyEditExceptSecrets is a collection permission of earlier builds, Bitwarden's "can edit, except
+// passwords", which edited items without seeing their secrets.
+const legacyEditExceptSecrets = "edit_except_secrets" //nolint:gosec // G101: a permission's name
+
+// migratePermissions gives the members who had edit_except_secrets in a collection view_without_secrets
+// there, the narrower choice: a migration never widens who sees secrets. It is one signed commit, with an
+// audit record for each collection it changes naming the people and groups; once done, there is nothing
+// left for it to do.
+func (s *Service) migratePermissions() error {
+	return s.write(context.Background(), nil, func(st *state, _ who) error {
+		ids := make([]string, 0, len(st.colls))
+		for id := range st.colls {
+			ids = append(ids, id)
+		}
+		slices.Sort(ids)
+		for _, id := range ids {
+			c := st.colls[id]
+			var changed []string
+			next := *c
+			next.Members = slices.Clone(c.Members)
+			for i, m := range next.Members {
+				if m.Permission == legacyEditExceptSecrets {
+					next.Members[i].Permission = PermViewWithoutSecrets
+					changed = append(changed, m.Kind+" "+m.Name)
+				}
+			}
+			if len(changed) == 0 {
+				continue
+			}
+			next.Version++
+			next.Updated = st.now
+			st.colls[id] = &next
+			if err := st.save(collectionKey+id, &next); err != nil {
+				return err
+			}
+			e := systemEvent("vault.migrate", "collection "+quoteName(c.Name)+": "+legacyEditExceptSecrets+" became "+
+				PermViewWithoutSecrets+" for "+strings.Join(changed, ", "))
+			e.Object = id
+			st.record(e)
+		}
+		return nil
+	})
+}

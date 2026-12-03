@@ -704,7 +704,7 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
         </section>
       )}
 
-      <AttachmentsSection item={item} canUpload={attachable} canDownload={secrets} canDelete={attachable && secrets} uploads={files.uploads}
+      <AttachmentsSection item={item} canUpload={attachable} canDownload={secrets} canDelete={attachable} uploads={files.uploads}
         onAdd={list => void files.add(list)} onDismiss={files.dismiss} onChanged={() => { void detail.reload(); onChanged() }} unlock={unlock} />
 
       {!trashed && !borrowed && folders.length > 0 && (

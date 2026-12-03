@@ -271,7 +271,7 @@ Beacon's vault follows Bitwarden's model, with two deliberate differences: Beaco
 | --- | --- | --- |
 | Collections | Yes | [Personal vault and collections](../guide/vault.md#sharing) |
 | Groups | Yes | [Personal vault and collections](../guide/vault.md#sharing) |
-| Collection permissions | Yes | View without passwords, view, edit except passwords, edit and manage ([Personal vault and collections](../guide/vault.md#sharing)) |
+| Collection permissions | Yes | View without passwords, view, edit and manage ([Personal vault and collections](../guide/vault.md#sharing)) |
 | Roles: owner, admin, manager, user, custom | Partial | Beacon's owners and the vault's admins (people or groups an owner names) manage every collection, and `manage` on a collection is much like a manager; no custom roles ([Personal vault and collections](../guide/vault.md#sharing)) |
 | Policies | By design not | Beacon keeps credentials and records their use; it does not police how people use them ([Security](../guide/vault.md#security)) |
 | Event logs | Yes | Every reveal, copy, use, export, grant and change, in the audit log and the item's history ([Security](../guide/vault.md#security)) |
@@ -389,7 +389,7 @@ Each part's code is in the repository, with its tests beside it:
 | Sign-in: email codes and password rules | `internal/api`, `internal/store`, `internal/passwords` | `TestEmailCodeSignIn`, `TestEmailCodeRefusals`, `TestEmailCodesWithoutAMailer`, `TestEmailCodes`, `TestPasswordRules`, `TestNewPasswordCheck` |
 | Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges`, `TestStatusPageLook`, `TestBadgeLooks` |
 | The bastion | `internal/sshgate`, `internal/store` (access and command rules, schedules) | `TestAccessRules`, `TestAccessRuleConditions`, `TestRuleConditionsOnTheChannel`, `TestCommandRules`, `TestTerminateAndWatch`, `TestLockSession`, `TestShareSession`, `TestTerminalClipboardAndWatermark`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines`, `TestGatewayAddAndReach`, `TestGatewayHops`, `TestTelnetSession`, `TestTelnetRefused` |
-| The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestEditExceptSecrets`, `TestPreferences`, `TestVaultLock`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestMoreImportFormats`, `TestExportTheOrganisation`, `TestLinkedFields`, `TestForwardedEmailAliases`, `TestReports` |
+| The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestMigrateEditExceptSecrets`, `TestPreferences`, `TestVaultLock`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestMoreImportFormats`, `TestExportTheOrganisation`, `TestLinkedFields`, `TestForwardedEmailAliases`, `TestReports` |
 | The timeline | `internal/bridge` | `TestTimeline` |
 | The console | `frontend/src/areas`: monitoring, access, vault and platform | No unit tests of its own; `internal/web` tests what serves it |
 

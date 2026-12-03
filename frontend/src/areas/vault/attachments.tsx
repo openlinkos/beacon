@@ -2,7 +2,7 @@
 // open item, with progress; download, which counts as revealing a secret (a recent sign-in, the
 // password again for a reprompt item, recorded before the file leaves); delete. The vault encrypts
 // each file as it arrives (POST /api/v1/vault/items/{id}/attachments). Uploading needs a permission that
-// edits; downloading one that sees secrets; deleting both.
+// edits, as does deleting one; downloading one that sees secrets.
 import { useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 import { Icon } from '../../icons'

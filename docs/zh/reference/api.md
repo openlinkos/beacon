@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-2d9e3545
+sourceHash: sha256-7401ec97
 ---
 
 # REST API
@@ -452,7 +452,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `GET /api/v1/vault/items` | 人或 Agent | 不含内容的条目，按名称排列；`?type=`、`?folder=`（或 `none`）、`?collection=`（或 `personal`）、`?favourite=true`、`?trash=true`、`?search=`，以及 `?uri=` 一个网页地址：只列出有地址[与它匹配](../guide/vault.md#matching)的登录项，计入此人的等效域名，每项说明是否在页面本身的主机上匹配（`same_host`）。Agent 只能看到授权给它的条目，永远看不到回收站；浏览器扩展只能看到登录项 |
 | `POST /api/v1/vault/items` | 人 | 在自己的密码库或自己可以编辑的集合中添加条目（`type`、`name`、`notes`、`fields`、`login`、`card`、`identity`、`ssh_key`、`api`、`reprompt`、`collection_ids`、`folder_id`、`favourite`、`generate_key`） |
 | `GET /api/v1/vault/items/{id}` | 人或 Agent | 单个条目及其内容，不含密钥 |
-| `PATCH /api/v1/vault/items/{id}` | 有 `edit` 权限的人 | 在给定的 `revision` 上修改条目；没有给出的字段保持不变。修改文件夹和收藏只需要此人能看到该条目。有 `edit_except_secrets` 权限时，如果修改中带有密钥或隐藏字段的值，或修改了隐藏字段、SSH 密钥、API 凭据的端点、方法或请求头，或所属的集合，就回答 `vault.denied` |
+| `PATCH /api/v1/vault/items/{id}` | 有 `edit` 权限的人 | 在给定的 `revision` 上修改条目；没有给出的字段保持不变。修改文件夹和收藏只需要此人能看到该条目 |
 | `DELETE /api/v1/vault/items/{id}` | 有 `edit` 权限的人 | 移入回收站 |
 | `POST /api/v1/vault/items/{id}/restore` | 有 `edit` 权限的人 | 从回收站恢复 |
 | `POST /api/v1/vault/items/{id}/purge` | 有 `manage` 权限的人 | 永久删除回收站里的条目 |
@@ -467,7 +467,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `GET /api/v1/vault/items/{id}/attachments` | 人 | 条目的附件：`id`、`name`、`size`、`uploaded_at`、`uploaded_by` |
 | `POST /api/v1/vault/items/{id}/attachments` | 有 `edit` 权限的人 | 添加附件：请求体就是文件，`?name=` 是文件名。不超过 `credentials.attachment_max_mib`，且在密码库的空间之内 |
 | `POST /api/v1/vault/items/{id}/attachments/{attachment}/download` | 有 `view` 权限的人 | 下载附件，与查看密钥相同：需要密码库已解锁，每次输入密码的条目还要给出 `password` |
-| `DELETE /api/v1/vault/items/{id}/attachments/{attachment}` | 有 `edit` 权限的人 | 删除附件（`edit_except_secrets` 不能） |
+| `DELETE /api/v1/vault/items/{id}/attachments/{attachment}` | 有 `edit` 权限的人 | 删除附件 |
 | `GET /api/v1/vault/folders` | 人 | 自己的文件夹，及每个文件夹里有多少条目 |
 | `POST /api/v1/vault/folders` | 人 | 添加文件夹（`name`）；`Work/Clients` 表示 Work 里面的 Clients |
 | `PATCH /api/v1/vault/folders/{id}` | 人 | 重命名，嵌套在里面的文件夹一并改名 |
