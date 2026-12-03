@@ -63,6 +63,9 @@ func (g *Gate) menuItems(who Actor) []menuItem {
 		if m.Connector() && g.connectors.get(m.Name) == nil {
 			where = append([]string{"(not connected)"}, where...)
 		}
+		if m.Gateway != "" {
+			where = append(where, "via "+m.Gateway)
+		}
 		out = append(out, menuItem{m: m, accounts: accounts, where: strings.Join(where, " · ")})
 	}
 	slices.SortFunc(out, func(a, b menuItem) int { return strings.Compare(a.m.Name, b.m.Name) })

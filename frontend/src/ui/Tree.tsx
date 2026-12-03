@@ -12,6 +12,8 @@ export type TreeNode = {
   label: string
   count?: number
   icon?: string
+  // hint is a few muted words after the label (a machine's route, say); the search does not read it.
+  hint?: string
   children?: TreeNode[]
   // action is a small button at the end of the row (a star, say), shown on hover and while pressed; it
   // is not a tab stop of its own, so the tree stays one.
@@ -139,7 +141,7 @@ export function Tree({ nodes, selected, onSelect, label, searchable = true, defa
               {!row.leaf && <Icon name={row.open ? 'chevron-down' : 'chevron-right'} size="xs" />}
             </span>
             {row.node.icon && <Icon name={row.node.icon} size="xs" />}
-            <span className="tree-label">{highlight(row.node.label, q)}</span>
+            <span className="tree-label">{highlight(row.node.label, q)}{row.node.hint && <small className="tree-hint">{row.node.hint}</small>}</span>
             {row.node.count !== undefined && <span className="tree-count">{row.node.count}</span>}
             {row.node.action && (
               <button type="button" tabIndex={-1} className={'tree-action' + (row.node.action.pressed ? ' on' : '')} aria-label={row.node.action.label}

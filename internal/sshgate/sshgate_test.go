@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -41,7 +42,8 @@ func signer(t *testing.T) ssh.Signer {
 }
 
 // target is a machine for the tests: an SSH server that trusts only the CA and runs what it is asked with
-// sh, as sshd does. With a terminal requested it merges stderr into stdout, as a terminal would.
+// sh, as sshd does. With a terminal requested it merges stderr into stdout, as a terminal would. It
+// forwards ports as sshd does, so that one target can be the gateway of another.
 type target struct {
 	addr            string
 	hostKey         ssh.Signer
@@ -49,8 +51,23 @@ type target struct {
 	home            string
 	mu              sync.Mutex
 	keyIDs          []string
-	sources         []string // the source-address option of each certificate accepted
+	sources         []string           // the source-address option of each certificate accepted
+	certs           []*ssh.Certificate // each certificate accepted
+	forwarded       []string           // the address each forward asked for, as asked
+	network         map[string]string  // addresses in the target's own network: where a forward to each goes (a gateway's private addresses)
+	prohibit        bool               // refuse every forward, as an sshd with AllowTcpForwarding no does
+	sftp            string             // the sftp-server it runs for the sftp subsystem; none: it has no SFTP server
 	forwardRequests atomic.Int64
+}
+
+// sftpServer is OpenSSH's sftp-server on the machine the tests run on, or "".
+func sftpServer() string {
+	for _, p := range []string{"/usr/libexec/sftp-server", "/usr/lib/openssh/sftp-server", "/usr/lib/ssh/sftp-server", "/usr/libexec/openssh/sftp-server"} {
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			return p
+		}
+	}
+	return ""
 }
 
 func newTarget(t *testing.T, ca ssh.PublicKey) *target {
@@ -68,13 +85,15 @@ func newTargetKeys(t *testing.T, ca ssh.PublicKey, hostKeys ...ssh.Signer) *targ
 func newTargetWith(t *testing.T, ca ssh.PublicKey, change func(*ssh.ServerConfig), hostKeys ...ssh.Signer) *target {
 	t.Helper()
 	tg := &target{hostKey: hostKeys[0], home: t.TempDir()}
-	checker := &ssh.CertChecker{IsUserAuthority: func(k ssh.PublicKey) bool { return bytes.Equal(k.Marshal(), ca.Marshal()) }}
+	checker := &ssh.CertChecker{IsUserAuthority: func(k ssh.PublicKey) bool { return bytes.Equal(k.Marshal(), ca.Marshal()) },
+		SupportedCriticalOptions: []string{"force-command"}}
 	tg.cfg = &ssh.ServerConfig{PublicKeyCallback: func(c ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
 		p, err := checker.Authenticate(c, k)
 		if err == nil {
 			tg.mu.Lock()
 			tg.keyIDs = append(tg.keyIDs, k.(*ssh.Certificate).KeyId)
 			tg.sources = append(tg.sources, k.(*ssh.Certificate).CriticalOptions["source-address"])
+			tg.certs = append(tg.certs, k.(*ssh.Certificate))
 			tg.mu.Unlock()
 		}
 		return p, err
@@ -104,8 +123,9 @@ func newTargetWith(t *testing.T, ca ssh.PublicKey, change func(*ssh.ServerConfig
 }
 
 // forwardPort connects a forwarded port to the address it names, as sshd does, closing each direction's
-// write side when the other's read side ends.
-func forwardPort(nch ssh.NewChannel) {
+// write side when the other's read side ends. An address network has goes where it says instead, as the
+// machine's own network would take it.
+func forwardPort(nch ssh.NewChannel, network map[string]string) {
 	var p struct {
 		Host     string
 		Port     uint32
@@ -116,7 +136,11 @@ func forwardPort(nch ssh.NewChannel) {
 		_ = nch.Reject(ssh.ConnectionFailed, "bad forward")
 		return
 	}
-	nc, err := net.Dial("tcp", net.JoinHostPort(p.Host, fmt.Sprint(p.Port)))
+	addr := net.JoinHostPort(p.Host, fmt.Sprint(p.Port))
+	if to, ok := network[addr]; ok {
+		addr = to
+	}
+	nc, err := net.Dial("tcp", addr)
 	if err != nil {
 		_ = nch.Reject(ssh.ConnectionFailed, err.Error())
 		return
@@ -151,7 +175,22 @@ func (tg *target) serve(nc net.Conn) {
 	for nch := range chans {
 		if nch.ChannelType() == "direct-tcpip" {
 			tg.forwardRequests.Add(1)
-			go forwardPort(nch)
+			var p struct {
+				Host     string
+				Port     uint32
+				OrigHost string
+				OrigPort uint32
+			}
+			_ = ssh.Unmarshal(nch.ExtraData(), &p)
+			tg.mu.Lock()
+			tg.forwarded = append(tg.forwarded, net.JoinHostPort(p.Host, fmt.Sprint(p.Port)))
+			prohibit, network := tg.prohibit, maps.Clone(tg.network)
+			tg.mu.Unlock()
+			if prohibit {
+				_ = nch.Reject(ssh.Prohibited, "administratively prohibited")
+				continue
+			}
+			go forwardPort(nch, network)
 			continue
 		}
 		if nch.ChannelType() != "session" {
@@ -201,6 +240,30 @@ func (tg *target) serve(nc net.Conn) {
 					}
 					_ = ch.CloseWrite()
 					_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{uint32(code)}))
+					_ = ch.Close()
+					return
+				case "subsystem":
+					var p struct{ Name string }
+					_ = ssh.Unmarshal(r.Payload, &p)
+					tg.mu.Lock()
+					server := tg.sftp
+					tg.mu.Unlock()
+					if p.Name != "sftp" || server == "" {
+						_ = r.Reply(false, nil)
+						continue
+					}
+					cmd := exec.Command(server)
+					cmd.Dir, cmd.Stdout, cmd.Stderr = home, ch, io.Discard
+					stdin, err := cmd.StdinPipe()
+					if err != nil {
+						_ = r.Reply(false, nil)
+						continue
+					}
+					go func() { _, _ = io.Copy(stdin, ch); _ = stdin.Close() }()
+					_ = r.Reply(true, nil)
+					_ = cmd.Run()
+					_ = ch.CloseWrite()
+					_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{0}))
 					_ = ch.Close()
 					return
 				default:
