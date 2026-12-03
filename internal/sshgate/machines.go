@@ -37,8 +37,7 @@ type MachineView struct {
 	// GatewayFor lists the machines that go through it.
 	Gateway    string   `json:"gateway,omitempty"`
 	GatewayFor []string `json:"gateway_for,omitempty"`
-	// Protocol is ssh, or telnet for a Telnet device, which people reach in the console's terminal only
-	// and which has no host key.
+	// Protocol is ssh, or telnet for a Telnet device, which has a shell and no files, and no host key.
 	Protocol string    `json:"protocol"`
 	User     string    `json:"user"` // the default account
 	HostKey  string    `json:"host_key_fingerprint"`
@@ -48,10 +47,10 @@ type MachineView struct {
 	AddedBy  string    `json:"added_by,omitempty"`
 	// Accounts are the machine's accounts, the default first; Platform linux or other; Labels its
 	// labels; Groups the IDs of the machine groups it sits in.
-	Accounts []store.MachineAccount `json:"accounts"`
-	Platform string                 `json:"platform"`
-	Labels   map[string]string      `json:"labels"`
-	Groups   []string               `json:"groups"`
+	Accounts []AccountView     `json:"accounts"`
+	Platform string            `json:"platform"`
+	Labels   map[string]string `json:"labels"`
+	Groups   []string          `json:"groups"`
 	// Databases are the ports behind it declared as databases, whose forwards have their statements
 	// recorded; none declared, PostgreSQL's 5432 and MySQL's 3306 are read as theirs.
 	Databases []store.MachineDatabase `json:"databases"`
@@ -67,11 +66,39 @@ type MachineView struct {
 	ConnectedSince time.Time `json:"connected_since,omitzero"`
 }
 
+// AccountView is a machine's account as the API shows it. On a Telnet device, LoginSet says that Beacon
+// keeps a login for it, which it signs in with; the login itself is never shown. The prompts are those
+// Beacon waits for, when they are not the defaults (telnet_login.go).
+type AccountView struct {
+	store.MachineAccount
+	LoginSet       bool   `json:"login_set,omitempty"`
+	LoginPrompt    string `json:"login_prompt,omitempty"`
+	PasswordPrompt string `json:"password_prompt,omitempty"`
+	ShellPrompt    string `json:"shell_prompt,omitempty"`
+}
+
+// accountViews are m's accounts as the API shows them.
+func (g *Gate) accountViews(m store.Machine) []AccountView {
+	var logins map[string]store.MachineLogin
+	if m.Telnet() {
+		logins = g.d.Store.MachineLogins(m.Name)
+	}
+	var out []AccountView
+	for _, a := range m.AccountList() {
+		v := AccountView{MachineAccount: a}
+		if l, ok := logins[a.Name]; ok {
+			v.LoginSet, v.LoginPrompt, v.PasswordPrompt, v.ShellPrompt = true, l.LoginPrompt, l.PasswordPrompt, l.ShellPrompt
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
 // view is a machine as the API shows it to t.
 func (g *Gate) view(m store.Machine, t store.Principal) MachineView {
 	v := MachineView{Name: m.Name, Version: m.MetadataVersion, Address: m.Address, Gateway: m.Gateway, Protocol: m.ProtocolName(), User: m.User, HostKey: fingerprint(m.HostKey), Critical: m.Critical,
 		Note: m.Note, Added: m.Added, AddedBy: m.AddedBy, Reachable: t.Reaches(m.Name), Registration: m.Registration(),
-		Accounts: m.AccountList(), Platform: m.PlatformName(), Labels: m.Labels, Groups: m.Groups, Access: t.Grants(m)}
+		Accounts: g.accountViews(m), Platform: m.PlatformName(), Labels: m.Labels, Groups: m.Groups, Access: t.Grants(m)}
 	if v.Labels == nil {
 		v.Labels = map[string]string{}
 	}
@@ -138,8 +165,7 @@ func (g *Gate) List(who Actor, address string) (Machines, error) {
 		v := g.view(m, t)
 		v.GatewayFor = users[m.Name]
 		out.Machines = append(out.Machines, v)
-		if v.Reachable && host != "" && !m.Telnet() { // a Telnet device is not for ssh
-
+		if v.Reachable && host != "" { // a Telnet device too: ssh opens its shell
 			cfg.WriteString(sshHostConfig(m.Name, m.Name, host, port))
 			cfg.WriteString("\n\n")
 		}
@@ -187,7 +213,7 @@ func (g *Gate) Detail(who Actor, name, address string) (MachineDetail, error) {
 			d.Connector.Script = note + d.Connector.Script
 		}
 	}
-	if host, port, err := net.SplitHostPort(address); err == nil && host != "" && d.Machine.Reachable && !m.Telnet() {
+	if host, port, err := net.SplitHostPort(address); err == nil && host != "" && d.Machine.Reachable {
 		d.SSHConfig = sshHostConfig(m.Name, m.Name, host, port)
 		d.KnownHosts = "beacon " + g.HostKey()
 	}
@@ -208,7 +234,7 @@ func (g *Gate) ConnectionConfig(who Actor, address, machine string) (config, kno
 	if host == "" || !ok || !p.Person() || !p.Reaches(machine) {
 		return "", ""
 	}
-	if m, ok := g.d.Store.Machine(machine); !ok || m.Telnet() {
+	if _, ok := g.d.Store.Machine(machine); !ok {
 		return "", ""
 	}
 	config = sshHostConfig("beacon-"+machine, machine, host, port)
@@ -234,10 +260,10 @@ type MachineInput struct {
 	Replace      bool   `json:"replace,omitempty"`
 	ConnectorKey string `json:"connector_key,omitempty"`
 	HostKey      string `json:"host_key,omitempty"`
-	// Protocol is ssh (none) or telnet, for a Telnet device people reach in the console's terminal: at
-	// its address (port 23 by default) or through a gateway, with no host key, nothing to set up on it,
-	// and its accounts only names for access rules (telnet.go). Like the address, it changes only when
-	// the machine is added again with Replace.
+	// Protocol is ssh (none) or telnet, for a Telnet device: at its address (port 23 by default) or
+	// through a gateway, with no host key and nothing to set up on it; its accounts are names for access
+	// rules, each with the login Beacon keeps for it, if any (telnet_login.go). Like the address, it
+	// changes only when the machine is added again with Replace, which forgets the logins kept.
 	Protocol string `json:"protocol,omitempty"`
 	// Accounts are the machine's accounts (the first the default, unless User names another); Platform
 	// linux or other; Labels its labels; Groups the machine groups it sits in.

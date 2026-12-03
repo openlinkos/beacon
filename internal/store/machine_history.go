@@ -187,6 +187,9 @@ func (s *Store) registerMachine(m Machine, previous *Machine, via string, record
 		if err := s.startMachineHistory(tx, &m, "registered", via); err != nil {
 			return err
 		}
+		if err := dropMachineLogins(tx, m.Name, nil); err != nil { // a device registered again keeps no login
+			return err
+		}
 		if record != nil {
 			if err := s.appendRecords(raw, record(old, m)); err != nil {
 				return err
@@ -349,6 +352,9 @@ func (s *Store) PatchMachineMetadata(name string, patch MachineMetadataUpdate, r
 			return err
 		}
 		if err := writeMachine(tx, after); err != nil {
+			return err
+		}
+		if err := dropMachineLogins(tx, name, keptAccounts(after)); err != nil { // an account gone takes its login with it
 			return err
 		}
 		event := machineMetadataAudit(before, after, rev)

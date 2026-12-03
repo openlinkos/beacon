@@ -139,9 +139,9 @@ var (
 	ErrDenied = errors.New("access rules do not allow this")
 	// ErrBlocked is a command a command rule refuses.
 	ErrBlocked = errors.New("a command rule refuses this command")
-	// ErrTelnet is work on a Telnet device other than a person's shell in the console's browser terminal:
-	// agents, the tools, ssh and its copies and forwards do not reach one (telnet.go).
-	ErrTelnet = errors.New("the machine is a Telnet device, which people reach in the console's browser terminal only")
+	// ErrTelnet is work on a Telnet device other than its shell and commands: it has no files, and takes
+	// no forwards (telnet.go).
+	ErrTelnet = errors.New("the machine is a Telnet device, where only a shell and commands work")
 
 	ErrEvidenceUnavailable = errors.New("cannot start an SSH session while its evidence cannot be stored")
 	ErrRecordingLimit      = errors.New("the session reached its recording limit and Beacon closed it")
@@ -561,8 +561,8 @@ func (g *Gate) machineFor(who Actor, name string) (store.Machine, store.Principa
 // the machine with User the account to sign in as. No account is the machine's default account if the
 // rules allow the actions as it, or else the first of its accounts they do. No actions asks only that
 // some work is allowed as the account (a connection, which opens its sessions later). A Telnet device is
-// refused (ErrTelnet): what admit lets in works over SSH; a person's shell in the browser terminal
-// reaches a Telnet device through admitAny (telnet.go).
+// refused (ErrTelnet): what admit lets in works over SSH (the file tools); a shell or a command reaches a
+// Telnet device through admitAny (telnet.go).
 func (g *Gate) admit(who Actor, name, account string, actions ...string) (store.Machine, error) {
 	m, err := g.admitAny(who, name, account, actions...)
 	if err == nil && m.Telnet() {
@@ -571,8 +571,8 @@ func (g *Gate) admit(who Actor, name, account string, actions ...string) (store.
 	return m, err
 }
 
-// admitAny is admit for a machine of either protocol: the browser terminal's shell, Check SSH and the
-// checks that what is open may stay open.
+// admitAny is admit for a machine of either protocol: shells, commands, Check SSH and the checks that
+// what is open may stay open.
 func (g *Gate) admitAny(who Actor, name, account string, actions ...string) (store.Machine, error) {
 	m, p, err := g.machineFor(who, name)
 	if err != nil {
@@ -682,7 +682,7 @@ func machineClientConfig(m store.Machine, key ssh.PublicKey, auth ssh.AuthMethod
 // gateway (gateway.go).
 func (g *Gate) reach(ctx context.Context, m *store.Machine, who Actor, conn string) (net.Conn, error) {
 	switch {
-	case m.Telnet(): // its own way, for a person's terminal alone (telnet.go)
+	case m.Telnet(): // its own way, with no SSH on it (telnet.go)
 		return nil, telnetError(*m)
 	case m.Connector():
 		return g.connect(ctx, m) // fails fast when the connector is not connected
@@ -870,7 +870,7 @@ func (g *Gate) serveConn(ctx context.Context, nc net.Conn, cfg *ssh.ServerConfig
 		return
 	}
 	account, machine := splitTarget(sc.User())
-	m, merr := g.admit(who, machine, account)
+	m, merr := g.admitAny(who, machine, account) // a Telnet device takes a shell alone (conn.telnetSession)
 	var pinned *store.Machine
 	if merr == nil {
 		pinned = &m
@@ -892,7 +892,7 @@ func (g *Gate) serveConn(ctx context.Context, nc net.Conn, cfg *ssh.ServerConfig
 			}
 		}
 	}()
-	c := &conn{g: g, who: who, machine: m, id: newID(g.now())}
+	c := &conn{g: g, ctx: ctx, who: who, machine: m, id: newID(g.now())}
 	defer c.close()
 	for ch := range chans {
 		if merr == nil { // each channel may still use the machine as it was when the connection opened
@@ -904,10 +904,14 @@ func (g *Gate) serveConn(ctx context.Context, nc net.Conn, cfg *ssh.ServerConfig
 			go refuse(ch, merr)
 			continue
 		}
-		switch ch.ChannelType() {
-		case "session":
+		switch typ := ch.ChannelType(); {
+		case typ == "session" && m.Telnet():
+			go c.telnetSession(ch)
+		case typ == "session":
 			go c.session(ch)
-		case "direct-tcpip":
+		case typ == "direct-tcpip" && m.Telnet():
+			go refuse(ch, telnetError(m))
+		case typ == "direct-tcpip":
 			go c.forward(ch)
 		default:
 			_ = ch.Reject(ssh.UnknownChannelType, "the SSH channel carries sessions and forwarded ports")
@@ -963,6 +967,7 @@ func splitTarget(user string) (account, machine string) {
 // the machine is opened with the first channel and shared by the rest.
 type conn struct {
 	g       *Gate
+	ctx     context.Context // the instance's hold on the channel
 	who     Actor
 	machine store.Machine
 	id      string

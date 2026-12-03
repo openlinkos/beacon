@@ -5,6 +5,9 @@ export const actions: Action[] = ['shell', 'exec', 'upload', 'download', 'forwar
 
 type AccountGrant = { account: string; actions: Action[] }
 export type MachineAccount = { name: string; note?: string }
+// An account as a machine shows it: on a Telnet device, whether Beacon keeps its login (never the login)
+// and the prompts it waits for when they are not the defaults.
+export type MachineAccountView = MachineAccount & { login_set?: boolean; login_prompt?: string; password_prompt?: string; shell_prompt?: string }
 // A port behind a machine that is a database's: forwards to it have their SQL statements recorded.
 export type MachineDatabase = { port: number; kind: string }
 // What Beacon read of a forward to a database (on the forward's session, once it ended).
@@ -18,8 +21,8 @@ export type Machine = {
   address: string // where its gateway connects to, for a machine behind one
   gateway?: string // the machine Beacon reaches it through
   gateway_for?: string[] // the machines that go through it
-  // telnet: a network device people open in the terminal and sign in to at its prompt; no host key, no
-  // setup, its accounts only names for access rules, and no file manager
+  // telnet: a network device with a shell and no files: no host key, no setup, no file manager; Beacon
+  // signs in with the login it keeps for the account (login_set), or a person types it at its prompt
   protocol: 'ssh' | 'telnet'
   user: string
   host_key_fingerprint: string
@@ -27,7 +30,7 @@ export type Machine = {
   note?: string
   added: string
   added_by?: string
-  accounts: MachineAccount[]
+  accounts: MachineAccountView[]
   platform: string
   labels: Record<string, string>
   groups: string[]
@@ -137,6 +140,7 @@ export type Session = {
   pty?: boolean // it has a terminal: only such a session can be locked
   database?: ForwardDatabase // a forward to a database's port
   protocol?: 'telnet' // a session on a Telnet device; none for SSH
+  signed_in_as?: string // on a Telnet device: the device's user Beacon signed in as
   live: boolean
   locked?: SessionLock // while someone has locked it
   page?: string

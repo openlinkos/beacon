@@ -23,7 +23,7 @@ type ShellEvent struct {
 }
 
 // ShellStart is a terminal's session as it starts: its ID, the machine and the account signed in as
-// (on a Telnet device, the account the access rules allowed; the person signs in at its prompt), the
+// (on a Telnet device, the account the access rules allowed, whose login Beacon keeps), the
 // protocol (ssh or telnet), whether the access rules let the person copy from it and paste into it (the
 // console's terminal enforces both), and the name to show over it as a watermark (none: no watermark).
 type ShellStart struct {
@@ -58,15 +58,12 @@ func (g *Gate) mayClipboard(who Actor, m store.Machine, action string) bool {
 // InteractiveShell opens a CA-certified PTY shell on machineName for who, recording asciicast v3
 // replay and OSC 133 command transcripts identically to direct SSH sessions, and immediately
 // revoking the session if access ends or the channel is paused. On a Telnet device it opens a Telnet
-// session instead, for a person in the console's browser terminal alone (telnet.go).
+// session instead, which Beacon signs in to with the login it keeps (telnet.go).
 func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName string, ioStreams ShellIO) (Transcript, error) {
 	if err := g.requireLeader(); err != nil {
 		return Transcript{}, err
 	}
 	m, err := g.admitAny(who, machineName, ioStreams.Account, store.ActionShell)
-	if err == nil && m.Telnet() {
-		err = g.mayTelnet(who, m)
-	}
 	if err != nil {
 		g.refuseAudit(who, machineName, err)
 		return Transcript{}, err

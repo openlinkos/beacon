@@ -16,6 +16,8 @@ import (
 // Bastion is what the SSH channel offers the socket beyond Machines.
 type Bastion interface {
 	Update(ctx context.Context, who sshgate.Actor, name string, in sshgate.MachineUpdate) (sshgate.MachineView, error)
+	SetTelnetLogin(ctx context.Context, who sshgate.Actor, machine, account string, in sshgate.TelnetLoginInput) (sshgate.MachineView, error)
+	ClearTelnetLogin(ctx context.Context, who sshgate.Actor, machine, account string) (sshgate.MachineView, error)
 	MachineGroups() []sshgate.MachineGroupView
 	SaveMachineGroup(ctx context.Context, who sshgate.Actor, g store.MachineGroup) (sshgate.MachineGroupView, error)
 	DeleteMachineGroup(ctx context.Context, who sshgate.Actor, id string) error
@@ -79,6 +81,18 @@ func bastionRoutes(mux *http.ServeMux, m Machines, actor func(*http.Request) str
 			return
 		}
 		v, err := b.Update(r.Context(), who(r), r.PathValue("name"), in)
+		answer(w, http.StatusOK, v, err)
+	})
+	mux.HandleFunc("PUT /v1/machines/{name}/accounts/{account}/login", func(w http.ResponseWriter, r *http.Request) {
+		var in sshgate.TelnetLoginInput
+		if !decode(w, r, &in) {
+			return
+		}
+		v, err := b.SetTelnetLogin(r.Context(), who(r), r.PathValue("name"), defaultAccount(r.PathValue("account")), in)
+		answer(w, http.StatusOK, v, err)
+	})
+	mux.HandleFunc("DELETE /v1/machines/{name}/accounts/{account}/login", func(w http.ResponseWriter, r *http.Request) {
+		v, err := b.ClearTelnetLogin(r.Context(), who(r), r.PathValue("name"), defaultAccount(r.PathValue("account")))
 		answer(w, http.StatusOK, v, err)
 	})
 	mux.HandleFunc("GET /v1/machines/{name}/access", func(w http.ResponseWriter, r *http.Request) {
@@ -172,6 +186,37 @@ func (c *Client) UpdateMachine(ctx context.Context, name string, in sshgate.Mach
 	var out sshgate.MachineView
 	err := c.do(ctx, http.MethodPatch, "/v1/machines/"+name, in, &out)
 	return out, err
+}
+
+// SetTelnetLogin keeps the login Beacon signs in to a Telnet device's account with (account "": the
+// default one), or changes it.
+func (c *Client) SetTelnetLogin(ctx context.Context, machine, account string, in sshgate.TelnetLoginInput) (sshgate.MachineView, error) {
+	var out sshgate.MachineView
+	err := c.do(ctx, http.MethodPut, loginPath(machine, account), in, &out)
+	return out, err
+}
+
+// ClearTelnetLogin forgets the login Beacon keeps for a Telnet device's account.
+func (c *Client) ClearTelnetLogin(ctx context.Context, machine, account string) (sshgate.MachineView, error) {
+	var out sshgate.MachineView
+	err := c.do(ctx, http.MethodDelete, loginPath(machine, account), nil, &out)
+	return out, err
+}
+
+// defaultAccount reads an account in a path: "-" is the machine's default one.
+func defaultAccount(a string) string {
+	if a == "-" {
+		return ""
+	}
+	return a
+}
+
+// loginPath is where a Telnet device's kept login is on the socket; "-" stands for its default account.
+func loginPath(machine, account string) string {
+	if account == "" {
+		account = "-"
+	}
+	return "/v1/machines/" + url.PathEscape(machine) + "/accounts/" + url.PathEscape(account) + "/login"
 }
 
 // MachineReachers lists who reaches a machine.

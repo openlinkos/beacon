@@ -179,7 +179,7 @@ func TestSSHFinalisationPreservesRemoteResultAndIndependentArtifacts(t *testing.
 			e.g.d.Files = tc.fault
 			who := Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}
 			run, err := e.g.Run(context.Background(), who, "box", RunInput{Command: "printf retained; exit 7"})
-			if err != nil || run.ExitCode != 7 || run.Stdout != "retained" || run.RecordingState != tc.recording || run.TranscriptState != tc.transcript {
+			if err != nil || run.ExitCode == nil || *run.ExitCode != 7 || run.Stdout != "retained" || run.RecordingState != tc.recording || run.TranscriptState != tc.transcript {
 				t.Fatalf("remote result or evidence was misreported: %+v, %v", run, err)
 			}
 			r, ok := e.st.Session(run.Session)

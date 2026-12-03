@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -395,6 +396,87 @@ func machineGroupCmd(args []string, stdout, stderr io.Writer) int {
 }
 
 // machineSetCmd handles machine set NAME [-accounts …] [-labels …] [-groups …] [-databases …] [-platform …] [-note …] [-critical …] [-gateway …].
+const machineLoginUsage = `machine login NAME [-account ACCOUNT] [-username USER] [-password-file FILE|-] [-login-prompt RE] [-password-prompt RE] [-shell-prompt RE]
+machine login NAME [-account ACCOUNT] -clear`
+
+// machineLoginCmd keeps the login Beacon signs in to a Telnet device with, or forgets it. The password
+// is read from a file, or from standard input with -password-file -, never from the command line.
+func machineLoginCmd(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("machine login", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	account := fs.String("account", "", "the device's account in Beacon (none: its default one)")
+	username := fs.String("username", "", "the device's user name")
+	pwFile := fs.String("password-file", "", "a file holding the device's password, or - for standard input")
+	loginPrompt := fs.String("login-prompt", "", "the login prompt, a regular expression (\"\" for the default)")
+	passwordPrompt := fs.String("password-prompt", "", "the password prompt, a regular expression (\"\" for the default)")
+	shellPrompt := fs.String("shell-prompt", "", "the shell prompt, a regular expression (\"\" for the default)")
+	clearIt := fs.Bool("clear", false, "forget the login Beacon keeps")
+	pos, ok := positional(fs, args)
+	if !ok || len(pos) != 1 {
+		fmt.Fprintln(stderr, machineLoginUsage)
+		return 2
+	}
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	c, ok := dial(stderr)
+	if !ok {
+		return 1
+	}
+	ctx := context.Background()
+	if *clearIt {
+		if _, err := c.ClearTelnetLogin(ctx, pos[0], *account); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "Beacon keeps no login for %s now; a person types it at the device's prompt\n", pos[0])
+		return 0
+	}
+	var in sshgate.TelnetLoginInput
+	if set["username"] {
+		in.Username = username
+	}
+	if set["password-file"] {
+		var b []byte
+		var err error
+		if *pwFile == "-" {
+			b, err = io.ReadAll(io.LimitReader(os.Stdin, 4096))
+		} else {
+			b, err = os.ReadFile(*pwFile)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		pw := strings.TrimRight(string(b), "\r\n")
+		clear(b)
+		in.Password = &pw
+	}
+	if set["login-prompt"] {
+		in.LoginPrompt = loginPrompt
+	}
+	if set["password-prompt"] {
+		in.PasswordPrompt = passwordPrompt
+	}
+	if set["shell-prompt"] {
+		in.ShellPrompt = shellPrompt
+	}
+	if len(set) == 0 || len(set) == 1 && set["account"] {
+		fmt.Fprintln(stderr, machineLoginUsage)
+		return 2
+	}
+	v, err := c.SetTelnetLogin(ctx, pos[0], *account, in)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	for _, a := range v.Accounts {
+		if a.LoginSet && (a.Name == *account || *account == "" && a.Name == v.User) {
+			fmt.Fprintf(stdout, "Beacon keeps the login for account %s on %s and signs in with it for whoever opens its shell or runs a command there\n", a.Name, v.Name)
+		}
+	}
+	return 0
+}
+
 func machineSetCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("machine set", flag.ContinueOnError)
 	fs.SetOutput(stderr)

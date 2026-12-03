@@ -63,7 +63,7 @@ func (g *Gate) SetupMachine(ctx context.Context, who Actor, name string, in Setu
 	if err := g.mayChange(who, machineChange{critical: m.Critical}); err != nil {
 		return SetupResult{}, err
 	}
-	if m.Telnet() { // nothing to set up: Beacon signs in to it as nobody
+	if m.Telnet() { // nothing to set up: Beacon signs in with the login it keeps (telnet_login.go)
 		return SetupResult{}, telnetError(m)
 	}
 	if !setupUserRe.MatchString(in.Username) {

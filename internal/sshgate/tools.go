@@ -190,7 +190,8 @@ func cut(s string, t Transcript) (string, bool) {
 }
 
 // RunInput runs a command. Timeout is in seconds (default 120, at most 600). Account is the machine's
-// account to run it as; none is the default one the access rules allow.
+// account to run it as; none is the default one the access rules allow. On a Telnet device each line of
+// the command is typed at its prompt in turn (telnet_run.go); it takes neither Cwd nor Stdin.
 type RunInput struct {
 	Command string `json:"command"`
 	Cwd     string `json:"cwd,omitempty"`
@@ -199,11 +200,12 @@ type RunInput struct {
 	Account string `json:"account,omitempty"`
 }
 
-// RunResult is what a command did. ExitCode is -1 when it timed out.
+// RunResult is what a command did. ExitCode is -1 when it timed out, and null on a Telnet device, which
+// reports no exit status (Note says so).
 type RunResult struct {
 	Machine   string `json:"machine"`
 	Account   string `json:"account,omitempty"`
-	ExitCode  int    `json:"exit_code"`
+	ExitCode  *int   `json:"exit_code"`
 	Stdout    string `json:"stdout"`
 	Stderr    string `json:"stderr"`
 	TimedOut  bool   `json:"timed_out,omitempty"`
@@ -213,18 +215,25 @@ type RunResult struct {
 
 	RecordingState  store.EvidenceState `json:"recording_state,omitempty"`
 	TranscriptState store.EvidenceState `json:"transcript_state,omitempty"`
+	// Note says what the result cannot tell: on a Telnet device, the exit status.
+	Note string `json:"note,omitempty"`
 }
 
-// Run runs a command on a machine, as one of its accounts, in a shell without a terminal.
+// Run runs a command on a machine, as one of its accounts, in a shell without a terminal; on a Telnet
+// device, at its prompt.
 func (g *Gate) Run(ctx context.Context, who Actor, machine string, in RunInput) (RunResult, error) {
 	t, timedOut, err := g.runCommand(ctx, who, machine, in, run{})
 	if err != nil {
 		return RunResult{}, err
 	}
-	out := RunResult{Machine: t.Machine, Account: t.Account, ExitCode: -1, TimedOut: timedOut, Truncated: t.textTruncated, Ms: t.Ended.Sub(t.Started).Milliseconds(), Session: t.ID,
+	out := RunResult{Machine: t.Machine, Account: t.Account, ExitCode: t.Exit, TimedOut: timedOut, Truncated: t.textTruncated, Ms: t.Ended.Sub(t.Started).Milliseconds(), Session: t.ID,
 		RecordingState: t.RecordingState, TranscriptState: t.TranscriptState}
-	if t.Exit != nil {
-		out.ExitCode = *t.Exit
+	switch {
+	case t.Protocol == store.ProtocolTelnet:
+		out.Note = TelnetNoExit
+	case out.ExitCode == nil:
+		n := -1
+		out.ExitCode = &n
 	}
 	var c1, c2 bool
 	out.Stdout, c1 = cut(t.Stdout, t)
@@ -239,9 +248,12 @@ func (g *Gate) runCommand(ctx context.Context, who Actor, machine string, in Run
 	if strings.TrimSpace(in.Command) == "" {
 		return Transcript{}, false, fmt.Errorf("%w: command is empty", ErrBadInput)
 	}
-	m, err := g.admit(who, machine, in.Account, store.ActionExec)
+	m, err := g.admitAny(who, machine, in.Account, store.ActionExec)
 	if err != nil {
 		return Transcript{}, false, err
+	}
+	if m.Telnet() && (in.Cwd != "" || in.Stdin != "") {
+		return Transcript{}, false, fmt.Errorf("%w: %s is a Telnet device: each line of the command is typed at its prompt, with no working directory (cwd) and no standard input (stdin)", ErrBadInput, m.Name)
 	}
 	kind := "exec"
 	if x.job != "" {
@@ -264,6 +276,14 @@ func (g *Gate) runCommand(ctx context.Context, who Actor, machine string, in Run
 		stdin = []byte(in.Stdin)
 	}
 	x.kind, x.label, x.command, x.actions, x.stdin, x.timeout, x.risk = "exec", in.Command, cmd, []string{store.ActionExec}, stdin, timeout, verdict.risk
+	if m.Telnet() { // each line typed is a command of its own on the record, where it starts in the recording
+		x.command = in.Command
+		t, timedOut, err := g.telnetRun(ctx, who, m, x)
+		for _, c := range t.Commands {
+			g.recordCommand(who, t.SessionRecord, kind, c.Command, c.Offset, nil, c.Ms, verdict)
+		}
+		return t, timedOut, err
+	}
 	t, timedOut, err := g.execute(ctx, who, m, x)
 	if t.ID != "" {
 		g.recordCommand(who, t.SessionRecord, kind, in.Command, 0, t.Exit, t.Ended.Sub(t.Started).Milliseconds(), verdict)
