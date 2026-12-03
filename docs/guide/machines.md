@@ -105,7 +105,7 @@ First every row is checked as adding the machine would check it, without reachin
 
 After configuring and reloading sshd, open the machine on **Machines** and choose **Check SSH** at the foot of its drawer (`POST /api/v1/machines/{name}/check`). You need `machines:ssh` (the On call role or above) and access to that machine; the button is there only when you have both. Beacon checks the registered route, verifies the pinned host key and tries its short-lived certificate without opening a shell or running a command. The drawer says in a sentence where the check stopped and what to look at, such as that the connector is offline or that certificate login did not complete, with the outcome's code (`connector_disconnected`, `host_key_mismatch`, `authentication_incomplete`, …) and the time beneath it. The audit log records the attempt as `machine_ssh_check`.
 
-**Machine SSH is ready** confirms the handshake from Beacon to the machine. Continue with the personal connection below to verify your workstation's key and reachability. If certificate login did not complete, check the machine account, `TrustedUserCAKeys`, and sshd's logs. For a host key mismatch, verify the machine's fingerprint before updating the pin. For a machine behind NAT, verify that its connector has registered the forward to the correct sshd port. For a machine behind a gateway, the check goes through the gateway first and says which hop stopped it: `gateway_unreachable`, `gateway_host_key_mismatch`, `gateway_refused` or `gateway_forward_failed` for the gateway and its way on, the usual outcomes for the machine itself ([Machines behind a gateway](#machines-behind-a-gateway)).
+**Machine SSH is ready** confirms the handshake from Beacon to the machine. Continue with the personal connection below to verify your workstation's key and reachability. If certificate login did not complete, check the machine account, `TrustedUserCAKeys`, and sshd's logs. For a host key mismatch, verify the machine's fingerprint before updating the pin. For a machine behind NAT, verify that its connector has registered the forward to the correct sshd port. For a machine behind a gateway, the check goes through the gateway first and says which hop stopped it: `gateway_unreachable`, `gateway_host_key_mismatch`, `gateway_refused` or `gateway_forward_failed` for the gateway and its way on, the usual outcomes for the machine itself ([Machines behind a gateway](#machines-behind-a-gateway)). On a Telnet device the button is **Check connection**, which only sees whether the device answers ([Telnet devices](#telnet-devices)).
 
 The check signs in as the machine's default account. When a terminal, a command or a file operation as another account cannot start because the machine refuses Beacon's certificate for it, Beacon says so with `machine.auth_refused`: the account does not exist on the machine, or its sshd does not trust Beacon's certificate authority for it ([Add a machine](#add-a-machine)). `machine.unreachable` means Beacon could not connect at all; for a machine behind a gateway, its message says whether the gateway or the gateway's way on to the machine failed.
 
@@ -355,6 +355,37 @@ When something fails, the error and **Check SSH** say which hop failed:
 | `gateway_refused` | `the gateway edge-gw did not accept Beacon's certificate for beacon` | The gateway's account and its `TrustedUserCAKeys` |
 | `gateway_forward_failed` | `the gateway edge-gw could not reach 10.0.0.12:22` | `AllowTcpForwarding` and `PermitOpen` on the gateway, and the address in its network |
 | `host_key_mismatch`, `authentication_incomplete` | `db-1 (through the gateway edge-gw) …` | db-1 itself, as for any machine |
+
+## Telnet devices {#telnet-devices}
+
+Switches, routers and older appliances often speak only Telnet. Add one as a machine of protocol `telnet`, and people open it in the console's terminal, as they do in JumpServer's, with every session recorded. Telnet is for people in the browser: agents do not use it.
+
+**Telnet is not encrypted.** Anyone on the way can read what passes, the device's password included, and the device has no host key: Beacon cannot tell it from anything else at its address. Use Telnet only on networks you trust, or through a gateway in the device's network, so that the plaintext never leaves that network.
+
+1. **Add the device**, best behind a gateway in its network: any machine there that Beacon reaches over SSH ([Machines behind a gateway](#machines-behind-a-gateway)).
+
+   ```bash
+   docker exec beacon beacon machine add core-sw1 10.0.0.2 -protocol telnet -gateway edge-gw -note "core switch"
+   ```
+
+   You will see `added the Telnet device core-sw1 at 10.0.0.2:23 through the gateway edge-gw; …`. The port is 23 unless you give one. Beacon does not connect to add it, pins no key and prints no setup: nothing is installed on the device, and the gateway's sshd lets its default account forward to `10.0.0.2:23` as for any machine behind it. In the console, **Add machine** has **Protocol: Telnet, for a network device**, which hides the accounts, NAT and the operating system and shows this warning; REST and MCP take `protocol: telnet` (`POST /api/v1/machines`, `save_machine`). Like the address, the protocol changes only when the machine is added again with `-replace`.
+
+2. **Check it.** **Check connection** in its drawer (`POST /api/v1/machines/{name}/check`) opens the connection on its route, reads the first bytes the device sends and closes it, sending nothing: `ready` when it answered, `telnet_silent` when it took the connection but sent nothing within 5 seconds, `telnet_closed` when it closed it at once, `unreachable` when nothing answered, and the gateway's outcomes through a gateway. Nothing in it verifies which device answered.
+
+3. **Open it** from **Terminal**, or **Open terminal** in its drawer, and sign in at the device's own prompt with its user name and password. Beacon signs in as nobody there and keeps no device password.
+
+How it holds together:
+
+- **Access is a shell.** Reaching a Telnet device is the `shell` action on it, so access rules apply unchanged: subjects, machines by name, group or label, validity, source networks and times of the week. A device's accounts name nobody on the device; they only let rules that name accounts select it (`beacon` unless you choose another), and the console hides them. A critical device is reached only by rules that name it.
+- **People, in the browser.** Agents, the tools (`run_command`, `read_file` and the rest), `ssh`, `scp`, `sftp` and forwards through the channel, the file manager and **Set it up for me** refuse it with `machine.telnet`. The menu of machines and the `ssh_config` blocks leave it out, and jobs on a group pass it by.
+- **Recorded as an SSH session is.** The session is recorded in asciicast v3 and can be replayed, watched live, locked, shared and ended; the pause switch and access that ends close it. Its record says `protocol: telnet`, the audit log `telnet_shell`, and the chat `used Telnet for …, N lines entered`.
+- **The transcript is the lines entered.** A device prints no shell-integration marks, so each line entered is a command, the login name among them, with what the device printed after it and no exit status, and each is a command record. Command rules apply to the lines as on an SSH shell without the shell integration: a refused line is not entered, and the terminal says why.
+- **Passwords are not recorded.** What is typed while the device reads a password goes to the device and nowhere else: not to the recording, which says only `beacon: NAME typed at a password prompt; not recorded`, nor to the transcript, the command records or the command rules. Beacon takes a line as a password when the device's last line is a prompt for one (`Password:`, `Enter password for …:`, `PIN:`, `Enable secret:`, and their Chinese words), when it follows a login prompt before the device printed anything more (a name and a password pasted together), or when a device in line mode takes over the echo to hide it.
+- **The terminal.** Beacon asks the device to echo and to suppress go-ahead, gives its terminal type (`xterm-256color`) and window size (NAWS, again at each resize), and refuses every other option. For a device that does not echo, Beacon echoes what is typed, except a password.
+
+Beacon reads the device's prompt, not its mind, and these are the limits. A password typed before its prompt appears (other than straight after the login name), or at a prompt that names no password on a device that does not hide it, is recorded as typed. A prompt made to look like a password prompt (a device's or a shell's ending in `Password:`) hides the lines typed at it from the recording and the command rules, though not what the device prints back. A hidden line ends at Enter, and is no longer hidden after 1 KiB. Use a gateway, and change a device password that may have been recorded.
+
+A Telnet device is reached at its address or through a gateway, which may itself be a machine behind NAT; it runs no connector. A device dialled at a name that turns out to be Beacon's own host or its link is refused, and only `beacon machine` on the host adds one at such an address. A Telnet device is nobody's gateway. Beacon does not fill in a login from the vault: the person types it.
 
 ## Check it
 
