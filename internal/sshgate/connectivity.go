@@ -39,10 +39,12 @@ var errCheckHostKey = errors.New("the machine presented a different host key")
 
 // SSHCheck reports a point-in-time attempt by Beacon. Ready means the pinned key matched and
 // the machine accepted Beacon's certificate. The check never asks the machine to open a session.
+// Route is direct, connector or gateway; Gateway names the machine's gateway on the last.
 type SSHCheck struct {
 	ID        string         `json:"check_id"`
 	Machine   string         `json:"machine"`
 	Route     string         `json:"route"`
+	Gateway   string         `json:"gateway,omitempty"`
 	Status    SSHCheckStatus `json:"status"`
 	CheckedAt time.Time      `json:"checked_at"`
 }
@@ -60,10 +62,7 @@ func (g *Gate) CheckSSH(ctx context.Context, who Actor, machine, registration st
 	if err := g.requireLeader(); err != nil {
 		return SSHCheck{}, err
 	}
-	result := SSHCheck{ID: newID(g.now()), Machine: m.Name, Route: "direct"}
-	if m.Connector() {
-		result.Route = "connector"
-	}
+	result := SSHCheck{ID: newID(g.now()), Machine: m.Name, Route: m.Route(), Gateway: m.Gateway}
 	audit := store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "machine_ssh_check", Target: m.Name, Detail: result.ID + " started"}
 	if err := g.d.Store.Audit(audit); err != nil {
 		return SSHCheck{}, ErrSSHCheckUnavailable
@@ -139,14 +138,33 @@ func (g *Gate) checkMachine(ctx context.Context, m store.Machine, who Actor, id 
 	if err != nil {
 		return "", ErrSSHCheckUnavailable
 	}
-	if relay == nil {
-		conn, err := g.d.Dial(ctx, "tcp", m.Address)
+	switch {
+	case relay != nil:
+		return relay.checkSSH(ctx, m, key, signer), nil
+	case m.Gateway != "": // the gateway's hop first, each failure there named for it
+		conn, err := g.throughGateway(ctx, m, who, id)
 		if err != nil {
-			return checkTimeout(ctx, err, SSHCheckUnreachable), nil
+			return gatewayCheck(ctx, err), nil
 		}
 		return checkHandshake(ctx, m, conn, key, signer, false), nil
 	}
-	return relay.checkSSH(ctx, m, key, signer), nil
+	conn, err := g.d.Dial(ctx, "tcp", m.Address)
+	if err != nil {
+		return checkTimeout(ctx, err, SSHCheckUnreachable), nil
+	}
+	return checkHandshake(ctx, m, conn, key, signer, false), nil
+}
+
+// gatewayCheck is the outcome of a check that stopped on the way through the gateway.
+func gatewayCheck(ctx context.Context, err error) SSHCheckStatus {
+	var hop *hopError
+	if !errors.As(err, &hop) {
+		return checkTimeout(ctx, err, SSHCheckGatewayUnreachable)
+	}
+	if hop.status == SSHCheckGatewayUnreachable || hop.status == SSHCheckGatewayRefused {
+		return checkTimeout(ctx, err, hop.status)
+	}
+	return hop.status
 }
 
 // The SSH mux waits for a channel-open reply and does not accept a context. Allow just one

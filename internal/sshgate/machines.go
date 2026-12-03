@@ -28,17 +28,21 @@ func newKey() (ssh.Signer, error) {
 
 // MachineView is a machine as the API shows it.
 type MachineView struct {
-	Name                string    `json:"name"`
-	Version             int64     `json:"metadata_version"`
-	Registration        string    `json:"-"`
-	MonitorRegistration string    `json:"registration,omitempty"`
-	Address             string    `json:"address"`
-	User                string    `json:"user"` // the default account
-	HostKey             string    `json:"host_key_fingerprint"`
-	Critical            bool      `json:"critical,omitempty"`
-	Note                string    `json:"note,omitempty"`
-	Added               time.Time `json:"added"`
-	AddedBy             string    `json:"added_by,omitempty"`
+	Name                string `json:"name"`
+	Version             int64  `json:"metadata_version"`
+	Registration        string `json:"-"`
+	MonitorRegistration string `json:"registration,omitempty"`
+	Address             string `json:"address"`
+	// Gateway is the machine Beacon reaches it through (Address is then in the gateway's network);
+	// GatewayFor lists the machines that go through it.
+	Gateway    string    `json:"gateway,omitempty"`
+	GatewayFor []string  `json:"gateway_for,omitempty"`
+	User       string    `json:"user"` // the default account
+	HostKey    string    `json:"host_key_fingerprint"`
+	Critical   bool      `json:"critical,omitempty"`
+	Note       string    `json:"note,omitempty"`
+	Added      time.Time `json:"added"`
+	AddedBy    string    `json:"added_by,omitempty"`
 	// Accounts are the machine's accounts, the default first; Platform linux or other; Labels its
 	// labels; Groups the IDs of the machine groups it sits in.
 	Accounts []store.MachineAccount `json:"accounts"`
@@ -62,7 +66,7 @@ type MachineView struct {
 
 // view is a machine as the API shows it to t.
 func (g *Gate) view(m store.Machine, t store.Principal) MachineView {
-	v := MachineView{Name: m.Name, Version: m.MetadataVersion, Address: m.Address, User: m.User, HostKey: fingerprint(m.HostKey), Critical: m.Critical,
+	v := MachineView{Name: m.Name, Version: m.MetadataVersion, Address: m.Address, Gateway: m.Gateway, User: m.User, HostKey: fingerprint(m.HostKey), Critical: m.Critical,
 		Note: m.Note, Added: m.Added, AddedBy: m.AddedBy, Reachable: t.Reaches(m.Name), Registration: m.Registration(),
 		Accounts: m.AccountList(), Platform: m.PlatformName(), Labels: m.Labels, Groups: m.Groups, Access: t.Grants(m)}
 	if v.Labels == nil {
@@ -119,10 +123,17 @@ func (g *Gate) List(who Actor, address string) (Machines, error) {
 	out := Machines{Machines: []MachineView{}}
 	ms := g.d.Store.Machines()
 	slices.SortFunc(ms, func(a, b store.Machine) int { return strings.Compare(a.Name, b.Name) })
+	users := map[string][]string{} // gateway: the machines that go through it, by name
+	for _, m := range ms {
+		if m.Gateway != "" {
+			users[m.Gateway] = append(users[m.Gateway], m.Name)
+		}
+	}
 	var cfg strings.Builder
 	host, port, _ := net.SplitHostPort(address)
 	for _, m := range ms {
 		v := g.view(m, t)
+		v.GatewayFor = users[m.Name]
 		out.Machines = append(out.Machines, v)
 		if v.Reachable && host != "" {
 			cfg.WriteString(sshHostConfig(m.Name, m.Name, host, port))
@@ -164,6 +175,14 @@ func (g *Gate) Detail(who Actor, name, address string) (MachineDetail, error) {
 	if m.Connector() {
 		d.Connector = g.connectorSetup(m)
 	}
+	d.Machine.GatewayFor = g.d.Store.GatewayUsers(m.Name)
+	if len(d.Machine.GatewayFor) > 0 { // what its sshd must allow, said with what it needs
+		note := g.gatewaySetupNote(m, d.Machine.GatewayFor)
+		d.Setup = note + d.Setup
+		if d.Connector != nil {
+			d.Connector.Script = note + d.Connector.Script
+		}
+	}
 	if host, port, err := net.SplitHostPort(address); err == nil && host != "" && d.Machine.Reachable {
 		d.SSHConfig = sshHostConfig(m.Name, m.Name, host, port)
 		d.KnownHosts = "beacon " + g.HostKey()
@@ -198,10 +217,13 @@ func (g *Gate) ConnectionConfig(who Actor, address, machine string) (config, kno
 // the machine again, pinning its host key again after it was reinstalled, say; like every other change
 // of a machine it takes access to all machines (machine_writes.go). ConnectorKey is the public key a connector
 // machine signs in with, and HostKey its sshd's host key, which Beacon otherwise learns the first time
-// the machine connects; both are for connector machines only.
+// the machine connects; both are for connector machines only. Gateway names the machine Beacon reaches
+// it through, for a machine in a network Beacon cannot reach (gateway.go): Address is then where the
+// gateway connects to.
 type MachineInput struct {
 	Name         string `json:"name"`
 	Address      string `json:"address"`
+	Gateway      string `json:"gateway,omitempty"`
 	User         string `json:"user,omitempty"`
 	Critical     bool   `json:"critical,omitempty"`
 	Note         string `json:"note,omitempty"`
@@ -261,7 +283,11 @@ func (g *Gate) Add(ctx context.Context, who Actor, in MachineInput) (Added, erro
 		return Added{}, fmt.Errorf("%w: user %q is not an account name", ErrBadInput, in.User)
 	}
 	addr := strings.TrimSpace(in.Address)
+	in.Gateway = strings.TrimSpace(in.Gateway)
 	if addr == store.ConnectorAddress {
+		if in.Gateway != "" {
+			return Added{}, fmt.Errorf("%w: a machine behind NAT connects out to Beacon itself and goes through no gateway", ErrBadInput)
+		}
 		return g.addConnector(ctx, who, in)
 	}
 	if in.ConnectorKey != "" || in.HostKey != "" {
@@ -278,28 +304,50 @@ func (g *Gate) Add(ctx context.Context, who Actor, in MachineInput) (Added, erro
 	if err := g.mayRegister(who, in, old, exists); err != nil {
 		return Added{}, err
 	}
+	var gw store.Machine
+	if in.Gateway != "" {
+		var err error
+		if gw, err = g.checkGatewayInput(in.Name, in.Gateway); err != nil {
+			return Added{}, err
+		}
+	}
+	// Beacon's own host is protected where Beacon dials from it: at the machine's address, or at its
+	// gateway's. Behind a gateway elsewhere, a local address is the gateway's own host.
 	local := cli(who) || g.d.LocalMachines
-	if !local && localHost(h) {
+	switch {
+	case in.Gateway == "" && !local && localHost(h):
 		return Added{}, errLocal(addr)
+	case in.Gateway != "" && !local && localGateway(gw):
+		return Added{}, errLocalGateway(gw)
 	}
 	if exists && !in.Replace {
 		return Added{}, fmt.Errorf("%w (%s at %s); add it with replace to pin its host key again", ErrExists, old.Name, old.Address)
 	}
-	if why := g.d.Store.MachineAlias(store.Machine{Name: in.Name, Address: addr}); why != "" { // before Beacon dials it
+	if why := g.d.Store.MachineAlias(store.Machine{Name: in.Name, Address: addr, Gateway: in.Gateway}); why != "" { // before Beacon dials it
 		return Added{}, aliasError(why)
 	}
-	keys, err := g.hostKeys(ctx, addr, local)
-	if err != nil {
-		if errors.Is(err, ErrForbidden) {
-			return Added{}, err
+	var keys hostKeySet
+	var err error
+	if in.Gateway != "" {
+		keys, err = g.hostKeysVia(ctx, gw, store.Machine{Name: in.Name, Address: addr, User: in.User}, who, local)
+		if err != nil && !errors.Is(err, ErrForbidden) && !errors.Is(err, ErrUnreachable) {
+			err = fmt.Errorf("%w: %s through the gateway %s: %v", ErrUnreachable, addr, gw.Name, err) //nolint:errorlint // one wrapped error is enough
 		}
-		return Added{}, fmt.Errorf("%w: %s: %v", ErrUnreachable, addr, err) //nolint:errorlint // one wrapped error is enough
+	} else if keys, err = g.hostKeys(ctx, addr, local); err != nil && !errors.Is(err, ErrForbidden) {
+		err = fmt.Errorf("%w: %s: %v", ErrUnreachable, addr, err) //nolint:errorlint // one wrapped error is enough
 	}
-	m := store.Machine{Name: in.Name, Address: addr, User: in.User, HostKey: keys.pinned(), HostKeys: keys.lines(),
+	if err != nil {
+		return Added{}, err
+	}
+	m := store.Machine{Name: in.Name, Address: addr, Gateway: in.Gateway, User: in.User, HostKey: keys.pinned(), HostKeys: keys.lines(),
 		Critical: in.Critical, Note: strings.TrimSpace(in.Note), Added: g.now().UTC(), AddedBy: who.Name}
 	in.assets(&m)
+	route := addr
+	if in.Gateway != "" {
+		route += " through the gateway " + in.Gateway
+	}
 	m, err = g.registerMachine(who, m, old, exists, func(_, m store.Machine) []store.AuditEntry {
-		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Action: "machine_add", Target: m.Name, Detail: addr + " " + keys.fingerprints()}}
+		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Action: "machine_add", Target: m.Name, Detail: route + " " + keys.fingerprints()}}
 	})
 	if err != nil {
 		return Added{}, err
@@ -309,7 +357,11 @@ func (g *Gate) Add(ctx context.Context, who Actor, in MachineInput) (Added, erro
 		g.Recheck()
 	}
 	if !in.quiet {
-		g.post(ctx, i18n.T(g.lang(), "%s added machine %s (%s)", who.Name, m.Name, addr))
+		if in.Gateway != "" {
+			g.post(ctx, i18n.T(g.lang(), "%s added machine %s (%s through the gateway %s)", who.Name, m.Name, addr, in.Gateway))
+		} else {
+			g.post(ctx, i18n.T(g.lang(), "%s added machine %s (%s)", who.Name, m.Name, addr))
+		}
 	}
 	if m.Critical && (!exists || !old.Critical) {
 		g.postCriticalNames(ctx, m.Name)
@@ -362,8 +414,13 @@ func machineVersionError(name string, err error) error {
 	case errors.Is(err, store.ErrMachineVersion):
 		return ErrMachineVersion
 	case errors.Is(err, store.ErrMachineUser), errors.Is(err, store.ErrMachineAccounts), errors.Is(err, store.ErrMachineLabels),
-		errors.Is(err, store.ErrMachineGroups), errors.Is(err, store.ErrMachinePlatform), errors.Is(err, store.ErrMachineDatabases):
+		errors.Is(err, store.ErrMachineGroups), errors.Is(err, store.ErrMachinePlatform), errors.Is(err, store.ErrMachineDatabases),
+		errors.Is(err, store.ErrMachineGateway):
 		return fmt.Errorf("%w: %w", ErrBadInput, err)
+	case errors.Is(err, store.ErrGatewayInUse):
+		return fmt.Errorf("%w: %s", ErrGatewayInUse, strings.TrimPrefix(err.Error(), store.ErrGatewayInUse.Error()+": "))
+	case errors.Is(err, store.ErrMachineAlias): // a gateway changed to one where another machine is at the address
+		return aliasError(strings.TrimPrefix(err.Error(), store.ErrMachineAlias.Error()+": "))
 	}
 	return err
 }
@@ -414,10 +471,15 @@ func (g *Gate) applyMachineMetadata(ctx context.Context, who Actor, name string,
 		return MachineView{}, machineVersionError(name, err)
 	}
 	if before.MetadataVersion != m.MetadataVersion {
-		g.Recheck() // another account, or the critical mark: what was open by whoever no longer reaches it closes
-		if restore > 0 {
+		g.Recheck() // another account, the critical mark or another route: what was open by whoever no longer reaches it, or on the old route, closes
+		switch {
+		case restore > 0:
 			g.post(ctx, i18n.T(g.lang(), "%s restored machine %s to settings from version %d", who.Name, m.Name, restore))
-		} else {
+		case m.Gateway != before.Gateway && m.Gateway == "":
+			g.post(ctx, i18n.T(g.lang(), "%s changed machine %s: Beacon reaches it at %s, through no gateway", who.Name, m.Name, m.Address))
+		case m.Gateway != before.Gateway:
+			g.post(ctx, i18n.T(g.lang(), "%s changed machine %s: Beacon reaches it at %s through the gateway %s", who.Name, m.Name, m.Address, m.Gateway))
+		default:
 			g.post(ctx, i18n.T(g.lang(), "%s changed machine %s", who.Name, m.Name))
 		}
 		if m.Critical && !before.Critical {
@@ -458,8 +520,8 @@ func (g *Gate) remove(ctx context.Context, who Actor, name string) error {
 	}
 	check := func(m store.Machine) error { return g.mayChange(who, machineChange{critical: m.Critical}) }
 	if err := g.d.Store.DeleteMachineIf(name, check); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return fmt.Errorf("%w called %q", ErrNoMachine, name)
+		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrGatewayInUse) {
+			return machineVersionError(name, err)
 		}
 		return err
 	}

@@ -493,4 +493,27 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"None declared: 5432 is read as PostgreSQL and 3306 as MySQL": "未声明：5432 按 PostgreSQL 读取，3306 按 MySQL 读取",
 	"Add database port":                                           "添加数据库端口",
 	"Forwards through this machine to these ports, on any host, have their SQL statements recorded, unless the client uses TLS. With none listed, 5432 is read as PostgreSQL and 3306 as MySQL.": "经这台机器转发到这些端口（任意主机）的连接，其中的 SQL 语句都会被记录，除非客户端使用 TLS。一个都不列时，5432 按 PostgreSQL 读取，3306 按 MySQL 读取。",
+
+	// Machines behind a gateway: the console.
+	"Gateway":     "网关",
+	"Gateway for": "作为网关的机器",
+	"via {name}":  "经 {name}",
+	"Beacon reaches it through the gateway {name}": "Beacon 经网关 {name} 连接它",
+	"reaches {address} in its network":             "在它的网络中连接 {address}",
+	"None: Beacon connects to it itself":           "无：Beacon 自己连接它",
+	"{name} (behind NAT)":                          "{name}（NAT 之后）",
+	"Other machines go through it as their gateway ({names}): give them another gateway, or none, before removing it.":                                                                                     "其他机器经它作为网关（{names}）：先给它们换一个网关或不用网关，再删除它。",
+	"Other machines go through this one, so it goes through no gateway itself.":                                                                                                                            "其他机器经这台机器连接，所以它自己不经过网关。",
+	"The machine Beacon reaches it through, at {address} in the gateway's network. Changing it changes the machine's route: what is open on the old route closes.":                                         "Beacon 经这台机器连接它，连接网关网络中的 {address}。修改它就是修改这台机器的线路：旧线路上打开的会话会被关闭。",
+	"For a machine in a network Beacon cannot reach: another machine there that Beacon reaches relays SSH to it, as ssh -J does. Its sshd must let its default account forward TCP.":                       "用于 Beacon 无法直接到达的网络中的机器：由那里一台 Beacon 能连上的机器为它转接 SSH，就像 ssh -J 一样。网关的 sshd 必须允许它的默认账号做 TCP 转发。",
+	"Its address in the gateway's network: host or host:port, port 22 by default. Beacon connects through the gateway once to pin its host key.":                                                           "它在网关网络中的地址：host 或 host:port，默认端口 22。Beacon 会经网关连接一次，以固定它的主机密钥。",
+	"Beacon could not connect to the machine's gateway. Check the gateway's address, firewall and SSH service, or its connector.":                                                                          "Beacon 无法连接这台机器的网关。请检查网关的地址、防火墙和 SSH 服务，或者它的连接器。",
+	"The gateway presented a different host key. Verify its fingerprint on the gateway before changing its pin.":                                                                                           "网关出示了不同的主机密钥。修改固定的密钥之前，请先在网关上核对指纹。",
+	"The gateway did not accept Beacon's certificate. Check the gateway's default account and that its sshd trusts Beacon's certificate authority.":                                                        "网关没有接受 Beacon 的证书。请检查网关的默认账号，以及它的 sshd 是否信任 Beacon 的证书颁发机构。",
+	"The gateway could not reach the machine's address. Check that its sshd lets its default account forward TCP (AllowTcpForwarding, PermitOpen) and that the address is right in the gateway's network.": "网关无法连到这台机器的地址。请检查网关的 sshd 是否允许它的默认账号做 TCP 转发（AllowTcpForwarding、PermitOpen），以及这个地址在网关的网络中是否正确。",
+
+	// Machines behind a gateway: the chat.
+	"%s added machine %s (%s through the gateway %s)":                       "%s 添加了机器 %s（%s，经网关 %s）",
+	"%s changed machine %s: Beacon reaches it at %s, through no gateway":    "%s 修改了机器 %s：Beacon 直接连接 %s，不再经过网关",
+	"%s changed machine %s: Beacon reaches it at %s through the gateway %s": "%s 修改了机器 %s：Beacon 连接 %s，经网关 %s",
 }

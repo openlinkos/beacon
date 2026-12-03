@@ -52,18 +52,22 @@ type MachineMetadata struct {
 	Groups   []string          `json:"groups,omitempty"`
 	// Databases are its database ports; a version from before they were declared has none.
 	Databases []MachineDatabase `json:"databases,omitempty"`
+	// Gateway is the machine it was reached through (machine_gateway.go); none for a machine dialled at
+	// its address or behind NAT.
+	Gateway string `json:"gateway,omitempty"`
 }
 
 func (m Machine) metadata() MachineMetadata {
 	normalAssets(&m)
 	return MachineMetadata{User: m.User, Critical: m.Critical, Note: m.Note, Accounts: m.Accounts, Platform: m.Platform,
-		Labels: m.Labels, Groups: m.Groups, Databases: m.Databases}
+		Labels: m.Labels, Groups: m.Groups, Databases: m.Databases, Gateway: m.Gateway}
 }
 
-// apply sets the machine's restorable settings to md's. Groups that no longer exist are left out.
+// apply sets the machine's restorable settings to md's. Groups that no longer exist are left out; a
+// gateway that can no longer be one is refused when the machine is written (checkGateway).
 func (md MachineMetadata) apply(tx kv.Tx, m *Machine) {
 	m.User, m.Critical, m.Note, m.Accounts, m.Platform, m.Labels = md.User, md.Critical, md.Note, slices.Clone(md.Accounts), md.Platform, maps.Clone(md.Labels)
-	m.Databases = slices.Clone(md.Databases)
+	m.Databases, m.Gateway = slices.Clone(md.Databases), md.Gateway
 	m.Groups = slices.DeleteFunc(slices.Clone(md.Groups), func(id string) bool { return tx.Get(bucketMachineGroups, []byte(id)) == nil })
 }
 
@@ -91,7 +95,10 @@ type MachineMetadataUpdate struct {
 	Labels    *map[string]string `json:"labels,omitempty"`
 	Groups    *[]string          `json:"groups,omitempty"`
 	Databases *[]MachineDatabase `json:"databases,omitempty"` // every database port, replacing them
-	IfVersion *int64             `json:"if_version,omitempty"`
+	// Gateway is the machine it is reached through, "" for none: a change of its route
+	// (machine_gateway.go).
+	Gateway   *string `json:"gateway,omitempty"`
+	IfVersion *int64  `json:"if_version,omitempty"`
 }
 
 func machineIn(tx kv.Tx, name string) (Machine, error) {
@@ -169,6 +176,9 @@ func (s *Store) registerMachine(m Machine, previous *Machine, via string, record
 		}
 		normalAssets(&m)
 		if err := checkAssets(tx, m); err != nil {
+			return err
+		}
+		if err := checkGateway(tx, m); err != nil {
 			return err
 		}
 		if err := s.startMachineHistory(tx, &m, "registered", via); err != nil {
@@ -312,6 +322,14 @@ func (s *Store) PatchMachineMetadata(name string, patch MachineMetadataUpdate, r
 		if machineMetadataEqual(after.metadata(), before.metadata()) {
 			return nil
 		}
+		if after.Gateway != before.Gateway { // a change of route: through a gateway that may be one, to no other machine's
+			if err := checkGateway(tx, after); err != nil {
+				return err
+			}
+			if err := checkAlias(tx, after); err != nil {
+				return err
+			}
+		}
 		if check != nil {
 			if err := check(before, after); err != nil {
 				return err
@@ -368,6 +386,9 @@ func machineMetadataAudit(before, after Machine, rev MachineRevision) events.Eve
 		if a, b := databasesText(before.Databases), databasesText(after.Databases); a != b {
 			event.Detail += "; databases " + a + " -> " + b
 		}
+		if before.Gateway != after.Gateway {
+			event.Detail += "; gateway " + gatewayText(before.Gateway) + " -> " + gatewayText(after.Gateway)
+		}
 	}
 	return event
 }
@@ -400,6 +421,9 @@ func (p MachineMetadataUpdate) apply(m *Machine) {
 	}
 	if p.Note != nil {
 		m.Note = strings.TrimSpace(*p.Note)
+	}
+	if p.Gateway != nil {
+		m.Gateway = strings.TrimSpace(*p.Gateway)
 	}
 	if p.Critical != nil {
 		m.Critical = *p.Critical

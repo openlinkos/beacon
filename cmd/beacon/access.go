@@ -394,7 +394,7 @@ func machineGroupCmd(args []string, stdout, stderr io.Writer) int {
 	return 2
 }
 
-// machineSetCmd handles machine set NAME [-accounts …] [-labels …] [-groups …] [-databases …] [-platform …] [-note …] [-critical …].
+// machineSetCmd handles machine set NAME [-accounts …] [-labels …] [-groups …] [-databases …] [-platform …] [-note …] [-critical …] [-gateway …].
 func machineSetCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("machine set", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -405,14 +405,22 @@ func machineSetCmd(args []string, stdout, stderr io.Writer) int {
 	platform := fs.String("platform", "", "linux or other")
 	note := fs.String("note", "", "what the machine is")
 	critical := fs.String("critical", "", "true or false")
+	gateway := fs.String("gateway", "", "the machine Beacon reaches it through (\"-\" for none: Beacon dials its address itself)")
 	pos, ok := positional(fs, args)
 	if !ok || len(pos) != 1 {
-		fmt.Fprintln(stderr, "machine set NAME [-accounts a,b:note] [-labels k=v,…] [-groups g,…] [-databases port=kind,…] [-platform linux|other] [-note TEXT] [-critical true|false]")
+		fmt.Fprintln(stderr, "machine set NAME [-accounts a,b:note] [-labels k=v,…] [-groups g,…] [-databases port=kind,…] [-platform linux|other] [-note TEXT] [-critical true|false] [-gateway MACHINE|-]")
 		return 2
 	}
 	var up sshgate.MachineUpdate
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if set["gateway"] {
+		g := *gateway
+		if g == "-" {
+			g = ""
+		}
+		up.Gateway = &g
+	}
 	if set["accounts"] {
 		a := accountsArg(*accounts)
 		up.Accounts = &a
@@ -473,8 +481,12 @@ func machineSetCmd(args []string, stdout, stderr io.Writer) int {
 	for _, a := range v.Accounts {
 		names = append(names, a.Name)
 	}
-	fmt.Fprintf(stdout, "machine %s: accounts %s; groups %s; labels %s; databases %s; version %d\n", v.Name, strings.Join(names, ","),
-		strings.Join(v.Groups, ","), labelsText(v.Labels), databasesText(v.Databases), v.Version)
+	route := ""
+	if v.Gateway != "" {
+		route = "; through the gateway " + v.Gateway
+	}
+	fmt.Fprintf(stdout, "machine %s: accounts %s; groups %s; labels %s; databases %s%s; version %d\n", v.Name, strings.Join(names, ","),
+		strings.Join(v.Groups, ","), labelsText(v.Labels), databasesText(v.Databases), route, v.Version)
 	return 0
 }
 

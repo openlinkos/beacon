@@ -412,10 +412,10 @@ func (g *Gate) still(t tracked) bool {
 
 // sameMachine reports whether cur is still the machine that was when work on it began: the same enrolment,
 // account (both as admitted: User is the account signed in as, which admit checks is still listed),
-// address, host key and connector key. A host key a connector machine's first connection pinned since
-// counts as the same: only that can fill an empty one within an enrolment.
+// address, gateway, host key and connector key. A host key a connector machine's first connection pinned
+// since counts as the same: only that can fill an empty one within an enrolment.
 func sameMachine(was, cur store.Machine) bool {
-	return cur.Registration() == was.Registration() && cur.User == was.User && cur.Address == was.Address &&
+	return cur.Registration() == was.Registration() && cur.User == was.User && cur.Address == was.Address && cur.Gateway == was.Gateway &&
 		(cur.HostKey == was.HostKey || was.HostKey == "" && was.Connector()) &&
 		cur.ConnectorFingerprint == was.ConnectorFingerprint
 }
@@ -612,22 +612,35 @@ func grantWords(grants []store.AccountGrant) string {
 
 // cert issues the certificate for one connection to a machine.
 func (g *Gate) cert(m store.Machine, who Actor, conn string) (ssh.Signer, error) {
+	return g.sign(m, fmt.Sprintf("beacon %s for %s via %s", conn, who.Name, who.Via),
+		ssh.Permissions{Extensions: map[string]string{"permit-pty": "", "permit-port-forwarding": ""}})
+}
+
+// sign issues a certificate for m's account (m.User) with the key ID and permissions given, valid for
+// certValidity. With source addresses configured it carries them, the loopback addresses too for a
+// connector machine, whose sshd sees the connection come from the connector on the machine itself; a
+// machine behind a gateway sees it come from the gateway, at an address in its own network that Beacon
+// does not know, and its certificates carry none.
+func (g *Gate) sign(m store.Machine, keyID string, perms ssh.Permissions) (ssh.Signer, error) {
 	now := g.now()
 	c := &ssh.Certificate{
 		Key:             g.key.PublicKey(),
 		Serial:          uint64(now.UnixNano()),
 		CertType:        ssh.UserCert,
-		KeyId:           fmt.Sprintf("beacon %s for %s via %s", conn, who.Name, who.Via),
+		KeyId:           keyID,
 		ValidPrincipals: []string{m.User},
 		ValidAfter:      uint64(now.Add(-time.Minute).Unix()),
 		ValidBefore:     uint64(now.Add(certValidity).Unix()),
-		Permissions:     ssh.Permissions{Extensions: map[string]string{"permit-pty": "", "permit-port-forwarding": ""}},
+		Permissions:     perms,
 	}
-	if src := g.sourceAddresses(); len(src) > 0 {
-		if m.Connector() { // its sshd sees the connection come from the connector on the machine itself
+	if src := g.sourceAddresses(); len(src) > 0 && m.Gateway == "" {
+		if m.Connector() {
 			src = append(src, "127.0.0.1/32", "::1/128")
 		}
-		c.CriticalOptions = map[string]string{"source-address": strings.Join(src, ",")}
+		if c.CriticalOptions == nil {
+			c.CriticalOptions = map[string]string{}
+		}
+		c.CriticalOptions["source-address"] = strings.Join(src, ",")
 	}
 	if err := c.SignCert(rand.Reader, g.d.CA); err != nil {
 		return nil, err
@@ -648,20 +661,37 @@ func machineClientConfig(m store.Machine, key ssh.PublicKey, auth ssh.AuthMethod
 		HostKeyCallback: ssh.FixedHostKey(key), HostKeyAlgorithms: algorithms(key)}
 }
 
-// dial connects to a machine as who: to its address, or through its connector for a machine behind NAT.
+// reach opens a connection to m's sshd, for the connection conn on behalf of who: at its address, through
+// its connector for a machine behind NAT (learning its host key first if need be, into m), or through its
+// gateway (gateway.go).
+func (g *Gate) reach(ctx context.Context, m *store.Machine, who Actor, conn string) (net.Conn, error) {
+	switch {
+	case m.Connector():
+		return g.connect(ctx, m) // fails fast when the connector is not connected
+	case m.Gateway != "":
+		return g.throughGateway(ctx, *m, who, conn)
+	}
+	nc, err := g.d.Dial(ctx, "tcp", m.Address)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %v", ErrUnreachable, m.Name, err) //nolint:errorlint // one wrapped error is enough
+	}
+	return nc, nil
+}
+
+// where names m in an error about reaching it: with its gateway, for a machine behind one.
+func where(m store.Machine) string {
+	if m.Gateway != "" {
+		return m.Name + " (through the gateway " + m.Gateway + ")"
+	}
+	return m.Name
+}
+
+// dial connects to a machine as who: to its address, through its connector for a machine behind NAT, or
+// through its gateway.
 func (g *Gate) dial(ctx context.Context, m store.Machine, who Actor, conn string) (*ssh.Client, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	var nc net.Conn
-	var err error
-	if m.Connector() {
-		nc, err = g.connect(ctx, &m) // fails fast when the connector is not connected
-	} else {
-		nc, err = g.d.Dial(ctx, "tcp", m.Address)
-		if err != nil {
-			err = fmt.Errorf("%w: %s: %v", ErrUnreachable, m.Name, err) //nolint:errorlint // one wrapped error is enough
-		}
-	}
+	nc, err := g.reach(ctx, &m, who, conn)
 	if err != nil {
 		return nil, err
 	}
@@ -693,9 +723,9 @@ func (g *Gate) dial(ctx context.Context, m store.Machine, who Actor, conn string
 		_ = nc.Close()
 		if keyShown && !connectionFailed(err) {
 			return nil, fmt.Errorf("%w: %s did not accept it for %s; check that the account exists there and that its sshd trusts Beacon's certificate authority (%s): %v",
-				ErrAuthRefused, m.Name, m.User, AddMachineDocs, err) //nolint:errorlint // one wrapped error is enough
+				ErrAuthRefused, where(m), m.User, AddMachineDocs, err) //nolint:errorlint // one wrapped error is enough
 		}
-		return nil, fmt.Errorf("%w: %s: %v", ErrUnreachable, m.Name, err) //nolint:errorlint // one wrapped error is enough
+		return nil, fmt.Errorf("%w: %s: %v", ErrUnreachable, where(m), err) //nolint:errorlint // one wrapped error is enough
 	}
 	_ = nc.SetDeadline(time.Time{})
 	return ssh.NewClient(c, chans, reqs), nil

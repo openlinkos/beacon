@@ -139,12 +139,13 @@ func machine(args []string, stdout, stderr io.Writer) int {
 		replace := fs.Bool("replace", false, "pin the host key of a machine that is added already again")
 		key := fs.String("key", "", "connector machines: the public key the machine connects out with (an authorized_keys line), or @FILE")
 		hostKey := fs.String("host-key", "", "connector machines: the machine's host key (its /etc/ssh/ssh_host_ed25519_key.pub), or @FILE; learned at its first connection otherwise")
+		gateway := fs.String("gateway", "", "the machine Beacon reaches this one through, as ssh -J does; HOST[:PORT] is then its address in the gateway's network")
 		pos, ok := positional(fs, args[1:])
 		if !ok {
 			return 2
 		}
 		if len(pos) != 2 {
-			fmt.Fprintln(stderr, "machine add NAME HOST[:PORT]|connector [-user beacon] [-accounts a,b:note] [-labels k=v] [-groups g] [-databases port=kind] [-platform linux] [-critical] [-note TEXT] [-replace] [-key KEY|@FILE] [-host-key KEY|@FILE]")
+			fmt.Fprintln(stderr, "machine add NAME HOST[:PORT]|connector [-gateway MACHINE] [-user beacon] [-accounts a,b:note] [-labels k=v] [-groups g] [-databases port=kind] [-platform linux] [-critical] [-note TEXT] [-replace] [-key KEY|@FILE] [-host-key KEY|@FILE]")
 			return 2
 		}
 		lbl, err := labelsArg(*labels)
@@ -173,7 +174,7 @@ func machine(args []string, stdout, stderr io.Writer) int {
 		if !ok {
 			return 1
 		}
-		a, err := c.AddMachine(ctx, sshgate.MachineInput{Name: pos[0], Address: pos[1], User: *user, Critical: *critical, Note: *note, Replace: *replace,
+		a, err := c.AddMachine(ctx, sshgate.MachineInput{Name: pos[0], Address: pos[1], Gateway: *gateway, User: *user, Critical: *critical, Note: *note, Replace: *replace,
 			ConnectorKey: ck, HostKey: *hostKey, Accounts: more, Labels: lbl, Groups: list(*groups), Databases: dbs, Platform: *platform})
 		if err != nil {
 			fmt.Fprintln(stderr, err)
@@ -187,7 +188,11 @@ func machine(args []string, stdout, stderr io.Writer) int {
 		for _, acc := range a.Machine.Accounts {
 			names = append(names, acc.Name)
 		}
-		fmt.Fprintf(stdout, "added %s at %s as %s; its host key is %s\n", a.Machine.Name, a.Machine.Address, strings.Join(names, ","), a.Machine.HostKey)
+		at := a.Machine.Address
+		if a.Machine.Gateway != "" {
+			at += " through the gateway " + a.Machine.Gateway
+		}
+		fmt.Fprintf(stdout, "added %s at %s as %s; its host key is %s\n", a.Machine.Name, at, strings.Join(names, ","), a.Machine.HostKey)
 		fmt.Fprintf(stdout, "On the machine, as root, if not done yet (Beacon's certificates are trusted for %s alone):\n", strings.Join(names, ", "))
 		for _, line := range strings.Split(strings.TrimRight(a.Setup, "\n"), "\n") {
 			fmt.Fprintf(stdout, "  %s\n", line)
@@ -246,6 +251,9 @@ func machine(args []string, stdout, stderr io.Writer) int {
 				if hk == "" {
 					hk = "(learned at its first connection)"
 				}
+			}
+			if m.Gateway != "" {
+				addr += " via " + m.Gateway
 			}
 			var accounts []string
 			for _, a := range m.Accounts {

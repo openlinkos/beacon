@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"regexp"
 	"strings"
 	"sync"
@@ -104,14 +103,14 @@ func (g *Gate) SetupMachine(ctx context.Context, who Actor, name string, in Setu
 
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	var nc net.Conn
-	if m.Connector() {
-		nc, err = g.connect(ctx, &m)
-	} else {
-		nc, err = g.d.Dial(ctx, "tcp", m.Address)
-	}
+	// Through a gateway, the gateway's hop is Beacon's own certificate, as for any connection; the login
+	// given is for the machine alone.
+	nc, err := g.reach(ctx, &m, who, newID(g.now()))
 	if err != nil {
-		return SetupResult{}, fmt.Errorf("%w: %s: %v", ErrUnreachable, m.Name, err) //nolint:errorlint // one wrapped error is enough
+		if m.Connector() {
+			err = fmt.Errorf("%w: %s: %v", ErrUnreachable, m.Name, err) //nolint:errorlint // one wrapped error is enough
+		}
+		return SetupResult{}, err
 	}
 	if dl, ok := ctx.Deadline(); ok {
 		_ = nc.SetDeadline(dl)
@@ -121,10 +120,10 @@ func (g *Gate) SetupMachine(ctx context.Context, who Actor, name string, in Setu
 	if err != nil {
 		_ = nc.Close()
 		if strings.Contains(err.Error(), "host key mismatch") {
-			return SetupResult{}, fmt.Errorf("%w: %s did not show its pinned host key; nothing was sent", ErrUnreachable, m.Name)
+			return SetupResult{}, fmt.Errorf("%w: %s did not show its pinned host key; nothing was sent", ErrUnreachable, where(m))
 		}
 		if connectionFailed(err) {
-			return SetupResult{}, fmt.Errorf("%w: %s: %v", ErrUnreachable, m.Name, err) //nolint:errorlint // one wrapped error is enough
+			return SetupResult{}, fmt.Errorf("%w: %s: %v", ErrUnreachable, where(m), err) //nolint:errorlint // one wrapped error is enough
 		}
 		return SetupResult{}, fmt.Errorf("%w: %s did not accept the login for %s", ErrSetupFailed, m.Name, in.Username)
 	}

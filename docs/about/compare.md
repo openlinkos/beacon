@@ -16,7 +16,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 54 | 11 | 2 | 1 |
-| JumpServer | 40 | 4 | 8 | 5 |
+| JumpServer | 41 | 3 | 8 | 5 |
 | Vaultwarden and Bitwarden | 38 | 8 | 8 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
@@ -140,7 +140,7 @@ Beacon's bastion is for SSH. It reaches machines with certificates valid for fiv
 | Labels | Yes | [Accounts, groups and access rules](../guide/machines.md#access-rules) |
 | Several accounts on one machine | Yes | [Accounts, groups and access rules](../guide/machines.md#access-rules) |
 | A connectivity test | Yes | [Check machine SSH](../guide/machines.md#check-machine-ssh) |
-| Machines in networks the bastion cannot reach | Partial | Each such machine connects out with `ssh -R`; no gateway reaches a whole network ([Machines behind NAT](../guide/machines.md#machines-behind-nat)) |
+| Machines in networks the bastion cannot reach | Yes | A gateway: one machine Beacon reaches relays SSH to the others in its network, as `ssh -J` does, with Beacon's own certificate for the hop and access to the target alone; one hop, no chains ([Machines behind a gateway](../guide/machines.md#machines-behind-a-gateway)). Or each machine connects out with `ssh -R` ([Machines behind NAT](../guide/machines.md#machines-behind-nat)) |
 | Importing machines from a file | Yes | A CSV file, every row checked before any is added; in the console, with `beacon machine import` and through REST ([Import machines from a file](../guide/machines.md#import-machines)) |
 | Organisations, each with its own machines and people | No | One team per Beacon |
 | Favourite machines | Yes | A star, and **Favourites** first in the machine tree and the terminal's ([The pages](../guide/console.md#the-pages)) |
@@ -368,7 +368,7 @@ Every row above marked Partial or No, in one place.
 
 **The bastion, against JumpServer:**
 
-- Partial: machines in networks the bastion cannot reach (a connector on each); your own SSH client (registered keys only); command records (exit statuses need bash 4.4, and lines inside programs are in the recording only); databases (port forwarding, statements recorded only in the clear and only for PostgreSQL and MySQL, never refused, no web client).
+- Partial: your own SSH client (registered keys only); command records (exit statuses need bash 4.4, and lines inside programs are in the recording only); databases (port forwarding, statements recorded only in the clear and only for PostgreSQL and MySQL, never refused, no web client).
 - No: organisations; account templates; accounts named at connection time; Ansible playbooks; SMS and RADIUS; Kubernetes; Telnet; web applications.
 
 **The vault, against Vaultwarden and Bitwarden:**
@@ -385,7 +385,7 @@ Each part's code is in the repository, with its tests beside it:
 | Monitors and their verdict | `internal/monitor`, `internal/monitors`, `internal/probe` | `TestQuorumOfLocations`, `TestDownAfterRetriesUpOnFirstSuccess`, `TestUpsideDownPauseMaintenance`, `TestClearStats` |
 | Notification channels | `internal/channels` | `TestChannelsDeliverAndRetry`, `TestTemplatesUsedForFiringAndRecovery` |
 | Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges`, `TestStatusPageLook`, `TestBadgeLooks` |
-| The bastion | `internal/sshgate`, `internal/store` (access and command rules, schedules) | `TestAccessRules`, `TestAccessRuleConditions`, `TestRuleConditionsOnTheChannel`, `TestCommandRules`, `TestTerminateAndWatch`, `TestLockSession`, `TestShareSession`, `TestTerminalClipboardAndWatermark`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines` |
+| The bastion | `internal/sshgate`, `internal/store` (access and command rules, schedules) | `TestAccessRules`, `TestAccessRuleConditions`, `TestRuleConditionsOnTheChannel`, `TestCommandRules`, `TestTerminateAndWatch`, `TestLockSession`, `TestShareSession`, `TestTerminalClipboardAndWatermark`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines`, `TestGatewayAddAndReach`, `TestGatewayHops` |
 | The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestEditExceptSecrets`, `TestPreferences`, `TestVaultLock`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestMoreImportFormats`, `TestExportTheOrganisation`, `TestLinkedFields`, `TestForwardedEmailAliases`, `TestReports` |
 | The timeline | `internal/bridge` | `TestTimeline` |
 | The console | `frontend/src/areas`: monitoring, access, vault and platform | No unit tests of its own; `internal/web` tests what serves it |

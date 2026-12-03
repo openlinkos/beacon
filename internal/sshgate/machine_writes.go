@@ -28,7 +28,10 @@ import (
 // loopback, unspecified or link-local address, or at localhost, is added only by beacon on the host:
 // Beacon's own host holds the certificate authority. Beacon checks the address it was given and the one
 // it reached. A host key given for a connector machine by anyone but a person or beacon on the host is an
-// Ed25519 key, the only kind Beacon pins when it learns one through a connector.
+// Ed25519 key, the only kind Beacon pins when it learns one through a connector. A machine's gateway is
+// part of its route, as its address is (gateway.go): setting or changing it takes what any change of the
+// machine takes, an owner when the gateway named is critical, and beacon on the host for a gateway on
+// Beacon's own host.
 
 // rootUser is the account only the command line may have Beacon sign certificates for.
 const rootUser = "root"
@@ -119,11 +122,12 @@ func (g *Gate) mayChange(who Actor, c machineChange) error {
 }
 
 // mayRegister checks a new machine, or one registered again in place of old (exists): a new machine's
-// account other than beacon is a change of account, as is another account for one registered again.
+// account other than beacon is a change of account, as is another account for one registered again;
+// naming a critical gateway is a change of that critical machine's use.
 func (g *Gate) mayRegister(who Actor, in MachineInput, old store.Machine, exists bool) error {
 	names := in.accountNames()
 	other := slices.ContainsFunc(names, func(a string) bool { return a != defaultUser })
-	return g.mayChange(who, machineChange{critical: in.Critical || exists && old.Critical,
+	return g.mayChange(who, machineChange{critical: in.Critical || exists && old.Critical || g.criticalGateway(old, store.Machine{Gateway: in.Gateway}, exists),
 		user: !exists && other || exists && !slices.Equal(old.AccountNames(), names),
 		root: slices.Contains(names, rootUser) && (!exists || !old.HasAccount(rootUser))})
 }
@@ -155,11 +159,16 @@ func registrationError(name string, err error) error {
 	return machineVersionError(name, err)
 }
 
-// mayEdit checks a change of a machine's settings from before to after.
+// mayEdit checks a change of a machine's settings from before to after, its route among them: a change
+// of gateway takes what any change of the machine takes, an owner when the new gateway is critical, and
+// beacon on the host when it puts the machine where Beacon dials its own host (mayRoute).
 func (g *Gate) mayEdit(who Actor, before, after store.Machine) error {
-	return g.mayChange(who, machineChange{critical: before.Critical || after.Critical,
+	if err := g.mayChange(who, machineChange{critical: before.Critical || after.Critical || g.criticalGateway(before, after, true),
 		user: !slices.Equal(before.AccountNames(), after.AccountNames()),
-		root: after.HasAccount(rootUser) && !before.HasAccount(rootUser)})
+		root: after.HasAccount(rootUser) && !before.HasAccount(rootUser)}); err != nil {
+		return err
+	}
+	return g.mayRoute(who, before, after)
 }
 
 // TidyMachineAccess forgets the named machines whose access ended, on every credential and account, each

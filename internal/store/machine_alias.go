@@ -16,9 +16,11 @@ import (
 // One machine, one record. A machine's access, its critical mark and its account belong to its record,
 // so a second record for the same machine would reach it past them: Beacon keeps no two machines dialled
 // at the same address, and none that share a host key, the pinned one or another each offered
-// (Machine.HostKeys; a connector machine's connector key is its own as well, writeMachine). The checks
-// run when a machine is registered and when its host keys or connector key are set, in the same
-// transaction.
+// (Machine.HostKeys; a connector machine's connector key is its own as well, writeMachine). An address is
+// a place on the network of whatever dials it: Beacon's own for a machine it dials, its gateway's for a
+// machine behind one (machine_gateway.go), so two machines behind different gateways may share one,
+// while their host keys may not. The checks run when a machine is registered, when its host keys or
+// connector key are set, and when its gateway changes, in the same transaction.
 
 // ErrMachineAlias is the answer for a machine that would be another machine's second record.
 var ErrMachineAlias = errors.New("another machine has this address or host key")
@@ -81,7 +83,10 @@ func aliasOf(m, other Machine) string {
 	switch {
 	case other.Name == m.Name:
 		return ""
-	case m.Address != "" && !m.Connector() && !other.Connector() && NormalAddress(m.Address) == NormalAddress(other.Address):
+	case m.Address != "" && !m.Connector() && !other.Connector() && m.Gateway == other.Gateway && NormalAddress(m.Address) == NormalAddress(other.Address):
+		if other.Gateway != "" {
+			return fmt.Sprintf("machine %s is reached at %s through the gateway %s", other.Name, other.Address, other.Gateway)
+		}
 		return fmt.Sprintf("machine %s is dialled at %s", other.Name, other.Address)
 	}
 	theirs := other.hostKeyIDs()
@@ -106,10 +111,10 @@ func machineAlias(tx kv.Tx, m Machine) string {
 	return why
 }
 
-// checkAlias refuses m when it would be another machine's second record, unless it keeps the address it
-// is stored with already and is known by no host key it was not known by (knownAlready).
+// checkAlias refuses m when it would be another machine's second record, unless it keeps the address (and
+// gateway) it is stored with already and is known by no host key it was not known by (knownAlready).
 func checkAlias(tx kv.Tx, m Machine) error {
-	if old, err := machineIn(tx, m.Name); err == nil && old.Address == m.Address && knownAlready(m, old) {
+	if old, err := machineIn(tx, m.Name); err == nil && old.Address == m.Address && old.Gateway == m.Gateway && knownAlready(m, old) {
 		return nil
 	}
 	if why := machineAlias(tx, m); why != "" {
