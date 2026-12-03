@@ -89,13 +89,30 @@ var Providers = map[string][]Field{
 	"home_assistant": {{Name: "server_url", Required: true, Kind: "url"}, {Name: "access_token", Secret: true, Required: true}, {Name: "service", Required: true}},
 	"splunk_oncall":  {{Name: "rest_url", Secret: true, Required: true, Kind: "url"}},
 	"line":           {{Name: "channel_access_token", Secret: true, Required: true}, {Name: "to", Required: true}},
+
+	"zulip": {{Name: "site_url", Required: true, Kind: "url"}, {Name: "bot_email", Required: true, Kind: "email"}, {Name: "api_key", Secret: true, Required: true},
+		{Name: "channel"}, {Name: "topic"}, {Name: "recipients"}},
+	"webex":     {{Name: "bot_token", Secret: true, Required: true}, {Name: "room_id", Required: true}},
+	"flock":     {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
+	"kook":      {{Name: "bot_token", Secret: true, Required: true}, {Name: "channel_id", Required: true}},
+	"pushsafer": {{Name: "private_key", Secret: true, Required: true}, {Name: "device", Default: "a"}},
+	"gorush": {{Name: "server_url", Required: true, Kind: "url"}, {Name: "device_tokens", Required: true},
+		{Name: "platform", Kind: "choice", Choices: []string{"ios", "android"}, Default: "ios"}, {Name: "topic"}},
+	"threema":        {{Name: "from", Required: true}, {Name: "to", Required: true}, {Name: "secret", Secret: true, Required: true}},
+	"grafana_oncall": {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
+	"goalert":        {{Name: "integration_url", Secret: true, Required: true, Kind: "url"}},
+	"pagertree":      {{Name: "integration_url", Secret: true, Required: true, Kind: "url"}},
+	"signl4":         {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
+	"squadcast":      {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
+	"alerta":         {{Name: "api_url", Required: true, Kind: "url"}, {Name: "api_key", Secret: true, Required: true}, {Name: "environment", Default: "Production"}},
 }
 
 // Types lists the kinds of channel, in the order the console offers them: the signed webhook; chat;
 // email; the services of mainland China; push to phones and homes; other messengers; incident tools; SMS.
-var Types = []string{"webhook", "slack", "discord", "telegram", "teams", "google_chat", "mattermost", "rocket_chat", "email",
-	"feishu", "dingtalk", "wecom", "serverchan", "pushplus", "pushdeer", "pushover", "pushbullet", "bark", "ntfy", "gotify",
-	"home_assistant", "matrix", "signal", "line", "pagerduty", "opsgenie", "splunk_oncall", "twilio"}
+var Types = []string{"webhook", "slack", "discord", "telegram", "teams", "google_chat", "mattermost", "rocket_chat", "zulip", "webex", "flock",
+	"email", "feishu", "dingtalk", "wecom", "kook", "serverchan", "pushplus", "pushdeer", "pushover", "pushbullet", "pushsafer", "bark", "ntfy",
+	"gotify", "gorush", "home_assistant", "matrix", "signal", "threema", "line", "pagerduty", "opsgenie", "splunk_oncall", "grafana_oncall",
+	"goalert", "pagertree", "signl4", "squadcast", "alerta", "twilio"}
 
 // apiURLs are the addresses of the services whose address is not a setting, by service (and region);
 // tests point them at a server of their own.
@@ -109,6 +126,10 @@ var apiURLs = map[string]string{
 	"serverchan":   "https://sctapi.ftqq.com",
 	"pushplus":     "https://www.pushplus.plus",
 	"line":         "https://api.line.me",
+	"webex":        "https://webexapis.com",
+	"kook":         "https://www.kookapp.cn",
+	"pushsafer":    "https://www.pushsafer.com",
+	"threema":      "https://msgapi.threema.ch",
 }
 
 // regional is a service's address in the region a channel names.
@@ -376,6 +397,99 @@ func Send(ctx context.Context, typ string, settings, secrets map[string]string, 
 		return post(ctx, "line", http.MethodPost, apiURLs["line"]+"/v2/bot/message/push", "application/json",
 			asJSON(map[string]any{"to": all["to"], "messages": []map[string]any{{"type": "text", "text": trunc(text, 4900)}}}),
 			map[string]string{"Authorization": "Bearer " + all["channel_access_token"]}, nil)
+	case "zulip":
+		return sendZulip(ctx, all, m)
+	case "webex":
+		return post(ctx, "webex", http.MethodPost, apiURLs["webex"]+"/v1/messages", "application/json",
+			asJSON(map[string]any{"roomId": all["room_id"], "text": trunc(text, 7000)}), map[string]string{"Authorization": "Bearer " + all["bot_token"]}, nil)
+	case "flock":
+		return post(ctx, "flock", http.MethodPost, all["webhook_url"], "application/json", asJSON(map[string]any{"text": trunc(text, 4000)}), nil, nil)
+	case "kook":
+		// type 1 is plain text: the default, KMarkdown, would read the text as markup
+		return post(ctx, "kook", http.MethodPost, apiURLs["kook"]+"/api/v3/message/create", "application/json",
+			asJSON(map[string]any{"type": 1, "target_id": all["channel_id"], "content": trunc(text, 4000)}),
+			map[string]string{"Authorization": "Bot " + all["bot_token"]}, jsonOK("code", 0))
+	case "pushsafer":
+		form := url.Values{"k": {all["private_key"]}, "d": {get(all, "device", "a")}, "t": {trunc(m.Title, 250)}, "m": {trunc(m.Text, 4000)}}
+		if m.URL != "" {
+			form.Set("u", m.URL)
+		}
+		if form.Get("m") == "" {
+			form.Set("m", trunc(m.Title, 4000))
+		}
+		// status 1 is a message sent; Pushsafer refuses with status lines of its own (250 and up), which look like a 2xx
+		return post(ctx, "pushsafer", http.MethodPost, apiURLs["pushsafer"]+"/api", "application/x-www-form-urlencoded", []byte(form.Encode()), nil,
+			jsonOK("status", 1))
+	case "gorush":
+		platform := 1 // iOS
+		if get(all, "platform", "ios") == "android" {
+			platform = 2
+		}
+		push := map[string]any{"tokens": list(all["device_tokens"]), "platform": platform, "title": trunc(m.Title, 250), "message": trunc(body(m), 2000),
+			"priority": "high"}
+		if m.Text == "" {
+			push["message"] = trunc(m.Title, 2000)
+		}
+		if t := all["topic"]; t != "" {
+			push["topic"] = t
+		}
+		return post(ctx, "gorush", http.MethodPost, strings.TrimSuffix(all["server_url"], "/")+"/api/push", "application/json",
+			asJSON(map[string]any{"notifications": []any{push}}), nil, jsonOK("success", "ok"))
+	case "threema":
+		form := url.Values{"from": {strings.ToUpper(all["from"])}, "to": {strings.ToUpper(all["to"])}, "text": {trunc(text, 3400)}, "secret": {all["secret"]}}
+		return post(ctx, "threema", http.MethodPost, apiURLs["threema"]+"/send_simple", "application/x-www-form-urlencoded", []byte(form.Encode()), nil, nil)
+	case "grafana_oncall":
+		state := "alerting"
+		if m.Event == "resolved" {
+			state = "ok"
+		}
+		alert := map[string]any{"alert_uid": incidentKey(m), "title": trunc(m.Title, 500), "state": state, "message": trunc(body(m), 4000)}
+		if m.URL != "" {
+			alert["link_to_upstream_details"] = m.URL
+		}
+		return post(ctx, "grafana_oncall", http.MethodPost, all["webhook_url"], "application/json", asJSON(alert), nil, nil)
+	case "goalert":
+		alert := map[string]any{"summary": trunc(m.Title, 1000), "details": trunc(body(m), 4000), "dedup": incidentKey(m)}
+		if m.Event == "resolved" {
+			alert["action"] = "close"
+		}
+		return post(ctx, "goalert", http.MethodPost, all["integration_url"], "application/json", asJSON(alert), nil, nil)
+	case "pagertree":
+		if m.Event == "reminder" {
+			return nil // another create would open a second alert
+		}
+		ev := map[string]any{"event_type": "resolve", "Id": incidentKey(m)}
+		if m.Event != "resolved" {
+			ev["event_type"], ev["Title"], ev["Description"] = "create", trunc(m.Title, 500), trunc(orTitle(body(m), m), 4000)
+		}
+		return post(ctx, "pagertree", http.MethodPost, all["integration_url"], "application/json", asJSON(ev), nil, nil)
+	case "signl4":
+		if m.Event == "reminder" {
+			return nil // another "new" would open a second alert
+		}
+		ev := map[string]any{"X-S4-ExternalID": incidentKey(m), "X-S4-Status": "resolved"}
+		if m.Event != "resolved" {
+			ev["X-S4-Status"], ev["Title"], ev["Message"] = "new", trunc(m.Title, 500), trunc(orTitle(body(m), m), 4000)
+		}
+		return post(ctx, "signl4", http.MethodPost, all["webhook_url"], "application/json", asJSON(ev), nil, nil)
+	case "squadcast":
+		if m.Event == "reminder" {
+			return nil // another trigger would open a second incident
+		}
+		ev := map[string]any{"status": "resolve", "event_id": incidentKey(m)}
+		if m.Event != "resolved" {
+			priority := "P3"
+			switch {
+			case m.Event == "test" || m.Severity == "info":
+				priority = "P5"
+			case m.Severity == "critical":
+				priority = "P1"
+			}
+			ev["status"], ev["message"], ev["description"], ev["priority"] = "trigger", trunc(m.Title, 500), trunc(body(m), 4000), priority
+		}
+		return post(ctx, "squadcast", http.MethodPost, all["webhook_url"], "application/json", asJSON(ev), nil, nil)
+	case "alerta":
+		return sendAlerta(ctx, all, m)
 	case "email":
 		return sendMail(ctx, all, m)
 	}
@@ -383,8 +497,10 @@ func Send(ctx context.Context, typ string, settings, secrets map[string]string, 
 }
 
 // incidentKey names an alert's incident in an incident tool (PagerDuty's dedup_key, Opsgenie's alias,
-// Splunk On-Call's entity_id): the same for an episode's firing, reminders and recovery, so that the
-// recovery closes what the firing opened, and new for the alert's next episode. A test has its own.
+// Splunk On-Call's entity_id, Grafana OnCall's alert_uid, GoAlert's dedup, PagerTree's Id, SIGNL4's
+// X-S4-ExternalID, Squadcast's event_id, Alerta's event): the same for an episode's firing, reminders and
+// recovery, so that the recovery closes what the firing opened, and new for the alert's next episode. A
+// test has its own.
 func incidentKey(m Message) string {
 	if m.Alert == "" {
 		return "beacon-test-" + m.Delivery
@@ -464,6 +580,67 @@ func sendOpsgenie(ctx context.Context, all map[string]string, m Message) error {
 		alert["entity"] = trunc(m.Monitor, 500)
 	}
 	return post(ctx, "opsgenie", http.MethodPost, base, "application/json", asJSON(alert), auth, nil)
+}
+
+// sendAlerta sends an alert keyed by its resource (the monitor) and event (the incident's key), so that
+// the recovery, at severity normal and status closed, closes what the firing opened.
+func sendAlerta(ctx context.Context, all map[string]string, m Message) error {
+	alert := map[string]any{"resource": trunc(about(m), 250), "event": incidentKey(m), "environment": get(all, "environment", "Production"),
+		"origin": "Beacon", "text": trunc(line(m), 4000)}
+	switch {
+	case m.Event == "resolved":
+		alert["severity"], alert["status"] = "normal", "closed"
+	case m.Event == "test" || m.Severity == "info":
+		alert["severity"] = "informational"
+	case m.Severity == "critical":
+		alert["severity"] = "critical"
+	default:
+		alert["severity"] = "warning"
+	}
+	if m.Service != "" {
+		alert["service"] = []string{trunc(m.Service, 250)}
+	}
+	if m.Reason != "" {
+		alert["value"] = trunc(m.Reason, 250)
+	}
+	return post(ctx, "alerta", http.MethodPost, strings.TrimSuffix(all["api_url"], "/")+"/alert", "application/json", asJSON(alert),
+		map[string]string{"Authorization": "Key " + all["api_key"]}, nil)
+}
+
+// sendZulip posts to a channel's topic (the monitor's when none is set) or, with recipients, as a direct
+// message.
+func sendZulip(ctx context.Context, all map[string]string, m Message) error {
+	form := url.Values{"content": {trunc(line(m), 9000)}}
+	if to := list(all["recipients"]); len(to) > 0 {
+		form.Set("type", "direct")
+		form.Set("to", string(asJSON(to)))
+	} else {
+		form.Set("type", "stream")
+		form.Set("to", string(asJSON(all["channel"])))
+		form.Set("topic", clip(get(all, "topic", about(m)), 60))
+	}
+	auth := "Basic " + base64.StdEncoding.EncodeToString([]byte(all["bot_email"]+":"+all["api_key"]))
+	return post(ctx, "zulip", http.MethodPost, strings.TrimSuffix(all["site_url"], "/")+"/api/v1/messages", "application/x-www-form-urlencoded",
+		[]byte(form.Encode()), map[string]string{"Authorization": auth}, jsonOK("result", "success"))
+}
+
+// about is what an alert is about: its monitor, else its service, else Beacon.
+func about(m Message) string {
+	switch {
+	case m.Monitor != "":
+		return m.Monitor
+	case m.Service != "":
+		return m.Service
+	}
+	return "Beacon"
+}
+
+// orTitle is s, or the message's title when s is empty: for services that refuse an empty description.
+func orTitle(s string, m Message) string {
+	if s == "" {
+		return m.Title
+	}
+	return s
 }
 
 // pushDeerOK says whether PushDeer took a message: code 0 and a result for at least one device.
