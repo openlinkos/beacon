@@ -15,7 +15,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 47 | 10 | 10 | 1 |
+| Uptime Kuma | 48 | 9 | 10 | 1 |
 | JumpServer | 34 | 8 | 9 | 5 |
 | Vaultwarden and Bitwarden | 29 | 11 | 13 | 1 |
 
@@ -89,7 +89,7 @@ Beacon also checks container registries, Git repositories and when a domain's re
 | Maintenance on the page | Yes | [Maintenance](../guide/status-pages.md#maintenance) |
 | Custom CSS | Yes | For one page and its incidents; it may restyle anything but load nothing, so no fonts or images from elsewhere ([In the browser](../guide/status-pages.md#in-the-browser)) |
 | The page refreshing itself in the browser | Yes | Every 5 minutes, or `refresh_seconds`, without a reload ([In the browser](../guide/status-pages.md#in-the-browser)) |
-| Analytics, and hiding the page from search engines | Partial | `noindex` hides it from search engines; no analytics, since a page loads nothing from elsewhere ([In the browser](../guide/status-pages.md#in-the-browser)) |
+| Analytics, and hiding the page from search engines | Yes | Plausible, Umami, Matomo or Google Analytics, the page's security policy letting in that service alone; `noindex` hides it from search engines ([In the browser](../guide/status-pages.md#in-the-browser)) |
 
 ### Maintenance and badges
 
@@ -361,7 +361,7 @@ Every row above marked Partial or No, in one place.
 
 **Monitoring, against Uptime Kuma:**
 
-- Partial: JSON queries (a path, not JSONata); DNS (no CAA or SOA); Docker (each probe's own host only); MongoDB (no command of your own); MQTT (connection only); gRPC (health service only); notification services (28 against about 90); analytics and hiding a page from search engines (hiding only); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
+- Partial: JSON queries (a path, not JSONata); DNS (no CAA or SOA); Docker (each probe's own host only); MongoDB (no command of your own); MQTT (connection only); gRPC (health service only); notification services (28 against about 90); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
 - No: Microsoft SQL Server, Kafka, RabbitMQ, RADIUS, SNMP, game servers, a real browser and Tailscale monitors; NTLM, OAuth 2 and client certificates; HTTP and SOCKS proxies.
 
 **The bastion, against JumpServer:**

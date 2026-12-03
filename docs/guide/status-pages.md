@@ -76,6 +76,9 @@ status_pages:
     noindex: false                   # true asks search engines to leave the page out
     css: |                           # the page's own stylesheet; it may load nothing
       :root { --ol-accent: #0b7285; }
+    analytics:                       # count readers with Plausible, Umami, Matomo or Google Analytics
+      provider: plausible
+      site_id: status.example.com
     pinned:                          # an announcement at the top, until removed
       title: New sign-in page from Monday
       body: Sign-in moves to https://example.com/login.
@@ -254,6 +257,23 @@ Within those limits it can change anything the page draws, the design system's v
 ```
 
 It can also hide what visitors need, such as the state of a component, or the line about Beacon, which `branding.powered_by` turns off properly. Keep what it does to colours and sizes, and check the page in both themes. A stylesheet that would load something is refused with `config.invalid`, and is not served if one ever reaches the database another way.
+
+**Analytics.** `analytics` (**Analytics** in the editor) counts the page's readers with a web analytics service, as Uptime Kuma's pages can:
+
+| `provider` | `site_id` | `url` |
+| --- | --- | --- |
+| `plausible` | The domain the site has in Plausible | The script's address; `https://plausible.io/js/script.js` when left out |
+| `umami` | The website's id | The script's address, such as `https://umami.example.com/script.js` |
+| `matomo` | The site's id, a number | The Matomo server's address; the page loads its `matomo.js` and reports to its `matomo.php` |
+| `google` | The measurement id, `G-…` | None |
+
+```yaml
+    analytics:
+      provider: plausible
+      site_id: status.example.com
+```
+
+The page loads that service's script, and its Content-Security-Policy adds that service's address to what scripts may load and fetch, and no other. Google Analytics and Matomo need starting: Beacon's own small script (`/static/status-analytics.js`) does it from the page, so there is still no inline script. The service sees every reader of the page and incident pages. Say so wherever your site says what it collects.
 
 ## A host of its own
 

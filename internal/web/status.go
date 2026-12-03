@@ -29,7 +29,7 @@ import (
 // Beacon), need no script (Beacon's own small one reads a page again in the browser every so often,
 // status-refresh.js), and are public and cacheable: a short Cache-Control and an ETag, indexed by search
 // engines unless the page says noindex (robots.txt allows them), a Content-Security-Policy that allows
-// nothing but Beacon's own styles, fonts and script. A page's own stylesheet is served as a file of its
+// nothing but Beacon's own styles, fonts and script, and the one analytics service a page may name. A page's own stylesheet is served as a file of its
 // own, /status/<name>/style.css, checked to load nothing (catalog.CheckStatusCSS).
 
 //go:embed templates/status/*.html
@@ -177,13 +177,16 @@ func statusNotFound(w http.ResponseWriter) {
 // public writes a public answer with its entity tag, or 304 when the client has it already. Open is
 // for what other sites may embed or fetch (the JSON, the feed, the badges).
 func public(w http.ResponseWriter, r *http.Request, contentType string, body []byte, open bool) {
-	cached(w, r, contentType, body, open, statusMaxAge)
+	cached(w, r, contentType, body, open, statusMaxAge, "")
 }
 
-// cached is public with the Cache-Control given.
-func cached(w http.ResponseWriter, r *http.Request, contentType string, body []byte, open bool, cacheControl string) {
+// cached is public with the Cache-Control given, and the Content-Security-Policy given ("": statusCSP).
+func cached(w http.ResponseWriter, r *http.Request, contentType string, body []byte, open bool, cacheControl, csp string) {
 	statusHeaders(w)
 	h := w.Header()
+	if csp != "" {
+		h.Set("Content-Security-Policy", csp)
+	}
 	sum := sha256.Sum256(body)
 	etag := `"` + hex.EncodeToString(sum[:12]) + `"`
 	h.Set("ETag", etag)
@@ -299,7 +302,11 @@ func (s *Server) renderPublic(w http.ResponseWriter, r *http.Request, t *templat
 	if len(v.Langs) > 1 { // which language, and the links that keep to it, follow the browser's
 		w.Header().Set("Vary", "Accept-Language")
 	}
-	cached(w, r, "text/html; charset=utf-8", buf.Bytes(), false, cacheControl)
+	csp := ""
+	if v.Analytics != nil {
+		csp = v.Analytics.csp
+	}
+	cached(w, r, "text/html; charset=utf-8", buf.Bytes(), false, cacheControl, csp)
 }
 
 func (s *Server) statusJSON(w http.ResponseWriter, r *http.Request, name string) {
@@ -385,10 +392,60 @@ type statusView struct {
 	Refresh                           int    // seconds between the browser's reads of the page; 0: none
 	NoIndex                           bool   // search engines are asked to leave the page out
 	CSS                               string // the address of the page's own stylesheet, if it has one
+	Analytics                         *analyticsView
 
 	viewState
 	private  bool                        // the page names the reader's sign-in
 	certDays func(status.Component) *int // the soonest certificate expiry of a component's monitors; nil: not shown
+}
+
+// analyticsView is how a page loads the web analytics it names: the service's script with the attributes
+// it reads (Plausible's data-domain, Umami's data-website-id), and for Google Analytics and Matomo first
+// Beacon's starter (status-analytics.js), which sets them up from its own data-* attributes. The page's
+// Content-Security-Policy (csp) adds the service's address to what scripts may load and fetch.
+type analyticsView struct {
+	Provider, SiteID, Script string
+	Domain, Website, Base    string
+	Start                    bool
+	csp                      string
+}
+
+func analyticsOf(a *catalog.StatusAnalytics) *analyticsView {
+	if a == nil {
+		return nil
+	}
+	origin := func(raw string) string {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return ""
+		}
+		return u.Scheme + "://" + u.Host
+	}
+	v := &analyticsView{Provider: a.Provider, SiteID: a.SiteID}
+	var scripts, connects string
+	switch a.Provider {
+	case "plausible":
+		v.Script, v.Domain = cmp.Or(a.URL, catalog.PlausibleScript), a.SiteID
+		scripts, connects = origin(v.Script), origin(v.Script)
+	case "umami":
+		v.Script, v.Website = a.URL, a.SiteID
+		scripts, connects = origin(v.Script), origin(v.Script)
+	case "matomo":
+		v.Base = strings.TrimSuffix(a.URL, "/") + "/"
+		v.Script, v.Start = v.Base+"matomo.js", true
+		scripts, connects = origin(v.Base), origin(v.Base)
+	case "google":
+		v.Script, v.Start = "https://www.googletagmanager.com/gtag/js?id="+url.QueryEscape(a.SiteID), true
+		scripts = "https://www.googletagmanager.com"
+		connects = "https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com"
+	default:
+		return nil
+	}
+	if scripts == "" {
+		return nil
+	}
+	v.csp = strings.Replace(strings.Replace(statusCSP, "script-src 'self'", "script-src 'self' "+scripts, 1), "connect-src 'self'", "connect-src 'self' "+connects, 1)
+	return v
 }
 
 // certTone is how a certificate's days left look: due within a week danger, within 30 days warning.
@@ -498,7 +555,7 @@ func (s *Server) statusView(r *http.Request, p *status.Page, def catalog.StatusP
 	v := &statusView{Lang: l.HTML(), Title: p.Title, Name: p.Title, Brand: brand, Version: s.version(), Icons: statusSprite, P: p, L: statusLabelsIn(l),
 		Root: root + q, Canonical: canonical, Feed: base + "/feed.atom", JSON: jsonPath, Description: p.Description, Locations: len(p.Locations), LocationCount: locationCount(l, len(p.Locations))}
 	v.Mark, v.MarkHero = marks(brand)
-	v.Refresh, v.NoIndex, v.CSS = def.Refresh(), def.NoIndex, cssAddress(def, base)
+	v.Refresh, v.NoIndex, v.CSS, v.Analytics = def.Refresh(), def.NoIndex, cssAddress(def, base), analyticsOf(def.Analytics)
 	v.SignIn, v.private = s.consoleLink(r, l, onHost)
 	v.Powered = s.poweredBy(l)
 	v.base, v.q, v.l, v.loc = base, q, l, s.loc()

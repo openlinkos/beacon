@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-98075f77
+sourceHash: sha256-f4bb90bf
 ---
 
 # 发布状态页
@@ -80,6 +80,9 @@ status_pages:
     noindex: false                   # true 时请搜索引擎不要收录
     css: |                           # 页面自己的样式表；不能加载任何东西
       :root { --ol-accent: #0b7285; }
+    analytics:                       # 用 Plausible、Umami、Matomo 或 Google Analytics 统计访问
+      provider: plausible
+      site_id: status.example.com
     pinned:                          # 页面顶部的公告，直到被移除
       title: New sign-in page from Monday
       body: Sign-in moves to https://example.com/login.
@@ -258,6 +261,23 @@ Agent 或独立令牌安排的维护属于 Agent，和它的静默一样（[接�
 ```
 
 它也可能藏起访客需要的东西，比如组件的状态，或者关于 Beacon 的那一行（要去掉它，请用 `branding.powered_by`）。尽量只改颜色和大小，并在两种主题下检查页面。会加载东西的样式表以 `config.invalid` 拒绝；万一它经别的途径进了数据库，也不会被提供。
+
+**访问统计。** `analytics`（编辑器里的**访问统计**）用一个网站统计服务统计状态页的访问，Uptime Kuma 的状态页也能这样做：
+
+| `provider` | `site_id` | `url` |
+| --- | --- | --- |
+| `plausible` | 网站在 Plausible 里的域名 | 脚本地址；不填就是 `https://plausible.io/js/script.js` |
+| `umami` | 网站的 ID | 脚本地址，比如 `https://umami.example.com/script.js` |
+| `matomo` | 站点 ID，是一个数字 | Matomo 服务器的地址；页面会加载它的 `matomo.js`，并向它的 `matomo.php` 上报 |
+| `google` | 衡量 ID，`G-…` | 不填 |
+
+```yaml
+    analytics:
+      provider: plausible
+      site_id: status.example.com
+```
+
+页面会加载该服务的脚本。页面的 Content-Security-Policy 只把这一个服务的地址加进允许加载脚本和发请求的范围，不加别的。Google Analytics 和 Matomo 需要先初始化，这由 Beacon 自己的小脚本（`/static/status-analytics.js`）在页面上完成，所以仍然没有内联脚本。该服务会看到状态页和事故页的每一位访客，请在你的网站说明收集哪些数据的地方写明这一点。
 
 ## 独立域名 {#a-host-of-its-own}
 

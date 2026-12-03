@@ -53,6 +53,62 @@ type StatusPage struct {
 	RefreshSeconds int    `yaml:"refresh_seconds,omitempty" json:"refresh_seconds,omitempty"`
 	NoIndex        bool   `yaml:"noindex,omitempty" json:"noindex,omitempty"`
 	CSS            string `yaml:"css,omitempty" json:"css,omitempty"`
+	// Analytics counts the page's readers with a web analytics service.
+	Analytics *StatusAnalytics `yaml:"analytics,omitempty" json:"analytics,omitempty"`
+}
+
+// StatusAnalytics counts a status page's readers with a web analytics service, as Uptime Kuma's pages
+// can: Plausible, Umami or Matomo (each the service's own or one of your own) or Google Analytics. The
+// page loads the service's script, and its Content-Security-Policy allows that service and no other.
+type StatusAnalytics struct {
+	// Provider is plausible, umami, matomo or google.
+	Provider string `yaml:"provider" json:"provider"`
+	// URL is the script's https address for plausible (https://plausible.io/js/script.js when empty) and
+	// umami, and the server's for matomo (its matomo.js and matomo.php are under it); none for google.
+	URL string `yaml:"url,omitempty" json:"url,omitempty"`
+	// SiteID is the site as the service knows it: plausible's domain, umami's website id, matomo's site
+	// id (a number) or google's measurement id (G-…).
+	SiteID string `yaml:"site_id" json:"site_id"`
+}
+
+// AnalyticsProviders are the web analytics services a status page may use.
+var AnalyticsProviders = []string{"plausible", "umami", "matomo", "google"}
+
+// PlausibleScript is Plausible's own script, for a page that names no other.
+const PlausibleScript = "https://plausible.io/js/script.js"
+
+var analyticsSiteRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+
+// check says what is wrong with the analytics, if anything.
+func (a StatusAnalytics) check() string {
+	if !slices.Contains(AnalyticsProviders, a.Provider) {
+		return "analytics.provider is " + strings.Join(AnalyticsProviders, ", ")
+	}
+	if !analyticsSiteRe.MatchString(a.SiteID) {
+		return "analytics.site_id is the site's id at the service: letters, digits, dots, dashes and underscores, at most 100"
+	}
+	switch a.Provider {
+	case "matomo":
+		if strings.Trim(a.SiteID, "0123456789") != "" {
+			return "analytics.site_id of matomo is a number"
+		}
+	case "google":
+		if !strings.HasPrefix(a.SiteID, "G-") {
+			return "analytics.site_id of google is a measurement id, G-…"
+		}
+		if a.URL != "" {
+			return "analytics.url is not for google"
+		}
+		return ""
+	}
+	if a.URL == "" && a.Provider == "plausible" {
+		return ""
+	}
+	u, err := url.Parse(a.URL)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(a.URL) > 500 {
+		return "analytics.url is the https:// address of the service's script (plausible, umami) or server (matomo), without a query"
+	}
+	return ""
 }
 
 // How often a status page in a browser reads itself again: every 5 minutes unless the page says, and
@@ -387,6 +443,11 @@ func (c *Catalog) validateStatusPages(bad func(string, ...any)) {
 		}
 		checkText("title", p.Title, 120, true)
 		checkText("footer", p.Footer, 500, false)
+		if p.Analytics != nil {
+			if why := p.Analytics.check(); why != "" {
+				bad("%s: %s", where, why)
+			}
+		}
 		if p.Logo != "" {
 			if u, err := url.Parse(p.Logo); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || len(p.Logo) > 1000 {
 				bad("%s: logo is an https:// address of an image", where)

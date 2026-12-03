@@ -403,6 +403,7 @@ var staticFiles = map[string]string{
 	"favicon.svg":                       "image/svg+xml",
 	"status.css":                        "text/css; charset=utf-8",
 	"status-refresh.js":                 "text/javascript; charset=utf-8",
+	"status-analytics.js":               "text/javascript; charset=utf-8",
 	"ol/ui.css":                         "text/css; charset=utf-8",
 	"ol/fonts/Geist-Variable.woff2":     "font/woff2",
 	"ol/fonts/GeistMono-Variable.woff2": "font/woff2",
