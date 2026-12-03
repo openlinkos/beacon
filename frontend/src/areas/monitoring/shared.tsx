@@ -31,7 +31,7 @@ export type Status = 'up' | 'down' | 'pending' | 'degraded' | 'maintenance' | 'p
 export type MonitorTag = { name: string; value?: string }
 export type TagView = { name: string; color: string; monitors: number }
 
-type HTTPSettings = {
+export type HTTPSettings = {
   method?: string
   headers?: Record<string, string>
   body?: string
@@ -45,6 +45,10 @@ type HTTPSettings = {
   max_redirects?: number
   ignore_tls?: boolean
   require_tls?: boolean
+  proxy_url?: string
+  proxy_auth?: { username: string; password_file?: string }
+  tls_config?: { ca_file?: string; cert_file?: string; key_file?: string; server_name?: string }
+  oauth2?: { client_id: string; client_secret_file?: string; token_url: string; scopes?: string[]; endpoint_params?: Record<string, string> }
 }
 
 export type Monitor = {
@@ -297,6 +301,8 @@ const reasonWords: Record<string, string> = {
   not_found: msg('Container not found'),
   not_running: msg('Container not running'),
   unhealthy: msg('Container unhealthy'),
+  proxy: msg('Proxy failed'),
+  oauth2: msg('No OAuth 2 token'),
 }
 
 // reasonText says a reason in words; a gRPC status's (grpc_unavailable) names the status.

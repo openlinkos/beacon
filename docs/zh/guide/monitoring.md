@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3c3e176c
+sourceHash: sha256-6d248638
 ---
 
 # 检测一个服务
@@ -40,7 +40,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 | 类型 | 目标 | 什么算通过 | 它的设置 |
 | --- | --- | --- | --- |
-| `http` | `http` 或 `https` URL | 状态码在接受范围内（默认 `200-299`），设置了关键字或 JSON 查询时也要满足 | `http`：`method`、`headers`、`body`、`accepted_status`（状态码和范围，如 `200-299`、`301`）、`keyword`（加 `keyword_absent` 表示不能出现，加 `keyword_regex` 表示是正则表达式）、`json_query`（`path`、`operator`（`==`、`!=`、`<`、`<=`、`>`、`>=` 或 `contains`）、`value`）、`basic_auth`、`bearer_token_file`、`max_redirects`（默认 10，0 表示不跟随）、`ignore_tls`、`require_tls` |
+| `http` | `http` 或 `https` URL | 状态码在接受范围内（默认 `200-299`），设置了关键字或 JSON 查询时也要满足 | `http`：`method`、`headers`、`body`、`accepted_status`（状态码和范围，如 `200-299`、`301`）、`keyword`（加 `keyword_absent` 表示不能出现，加 `keyword_regex` 表示是正则表达式）、`json_query`（`path`、`operator`（`==`、`!=`、`<`、`<=`、`>`、`>=` 或 `contains`）、`value`）、`basic_auth`、`bearer_token_file`、`max_redirects`（默认 10，0 表示不跟随）、`ignore_tls`、`require_tls`，以及 `proxy_url`、`proxy_auth`、`tls_config` 和 `oauth2`（[代理、客户端证书和 OAuth 2](#http-options)） |
 | `tcp` | `host:port` | 端口接受连接 | `tcp`：`tls`、`ignore_tls`、`query_response`（依次 `send` 的行和 `expect` 的正则表达式） |
 | `ping` | 主机名或地址 | ICMP echo 有回应 | `ping`：`packets`（1 到 10） |
 | `dns` | 要解析的名字 | 名字能解析；给了 `expected` 时解析结果要是其中之一 | `dns`：`record_type`（`A`、`AAAA`、`CNAME`、`MX`、`NS`、`TXT`、`SRV` 或 `PTR`）、`resolver`（默认用各检测点自己的）、`expected` |
@@ -69,7 +69,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 **IPv4 还是 IPv6。** 默认情况下，检测点连接目标的 IPv4 地址；目标没有 IPv4 地址时连接它的 IPv6 地址。`ip_version: ip4` 或 `ip6` 只用这一类地址，目标没有这类地址时检测以 `dns` 失败。控制台表单里的对应项是**检测位置**下的 **IP 版本**。`dns` 监控用它能用的方式询问解析服务器，`docker`、`push` 和 `group` 监控不连接任何地址，所以都不需要这一项。
 
-**HTTP 认证、数据库、Redis、MQTT、镜像仓库和 Git 的密码与令牌**从不写进监控。`password_file` 和 `bearer_token_file` 只写各检测点密钥目录（默认 `/etc/beacon-probe/secrets`）里的文件名。带路径的值会被拒绝，返回 `config.invalid`，所以有 `config:write` 也无法让检测点读取它机器上的任意文件。
+**HTTP 认证、代理、客户端证书、OAuth 2、数据库、Redis、MQTT、镜像仓库和 Git 的密码、令牌与私钥**从不写进监控。`password_file`、`bearer_token_file` 和其他 `*_file` 设置只写各检测点密钥目录（默认 `/etc/beacon-probe/secrets`）里的文件名。带路径的值会被拒绝，返回 `config.invalid`，所以有 `config:write` 也无法让检测点读取它机器上的任意文件。
 
 **数据库、消息 Broker 和邮件服务器**用它们自己的协议检测，检测点上不装任何驱动。给检测点单独建一个账号，权限只够登录和执行查询。需要知道的几点：
 
@@ -82,6 +82,28 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 **gRPC** 监控像 `grpc_health_probe` 那样调用标准健康检查服务，检测点上不装任何 gRPC 库。调用走 TLS，证书的到期时间也是检测结果，所以 `cert_expiry_days` 会提醒。设置 `plaintext` 后改用明文 HTTP/2（h2c），服务器必须不经升级直接接受它。没有健康检查服务的服务器检测失败，原因为 `grpc_unimplemented`；不认识所问 `service` 的服务器，原因为 `grpc_not_found`。其他不是 `OK` 的状态，原因为 `grpc_` 加上状态名；返回的不是 `SERVING` 时，原因为 `not_serving`。
 
 **Ping** 不需要在检测点上装额外的软件。系统允许时它用非特权 ICMP 套接字（Linux 上在 `net.ipv4.ping_group_range` 范围内的用户、macOS、BSD），否则用原始套接字，这需要 root 或 `CAP_NET_RAW`。两者都打不开时，检测失败，原因为 `config`，并说明为什么。
+
+### 代理、客户端证书和 OAuth 2 {#http-options}
+
+`http` 监控可以经代理访问、出示客户端证书、用自己的 CA 校验服务器，以及用 OAuth 2 登录。这些设置沿用 Prometheus Blackbox Exporter 的名字。在控制台表单里，它们在**认证**和**代理**下面，CA 文件和服务器名称在 **HTTP 请求**下面。
+
+```json
+"http": {
+  "proxy_url": "socks5h://proxy.example.com:1080",
+  "proxy_auth": {"username": "probe", "password_file": "proxy-password"},
+  "tls_config": {"ca_file": "internal-ca.pem", "cert_file": "probe.pem", "key_file": "probe-key.pem", "server_name": "api.example.com"},
+  "oauth2": {"client_id": "beacon", "client_secret_file": "oauth-secret", "token_url": "https://auth.example.com/oauth/token",
+             "scopes": ["health:read"], "endpoint_params": {"audience": "https://api.example.com"}}
+}
+```
+
+- **`proxy_url`** 是 `http://`、`https://`、`socks5://` 或 `socks5h://` 代理。用 SOCKS 5 时，两种写法都由代理解析目标的名字。URL 里不写用户名和密码：用户名写在 `proxy_auth` 里，密码由它的 `password_file` 给出。连不上代理，或代理拒绝检测点（密码不对、规则不允许）时，检测失败，原因为 `proxy`。代理连不上目标时，原因为 `connect`，和直接连接目标一样。到 `https://` 代理的 TLS 用检测点自己的根证书校验：监控的 TLS 设置只用于目标。
+- **`tls_config`**：`cert_file` 和 `key_file` 是 PEM 格式的客户端证书和私钥，用于要求双向 TLS 的服务器。两个都要给，也可以把同一个文件写两次。`ca_file` 是服务器证书必须由之签发的 CA，代替系统自带的 CA。`server_name` 是服务器证书上应有的名称，也作为 SNI 发送，用于 URL 写的是地址或另一个主机名的情况。服务器拒绝客户端证书，或服务器自己的证书不符时，检测失败，原因为 `tls`。
+- **`oauth2`** 是客户端凭据授权。检测点以 `client_id` 的身份、用 `client_secret_file` 里的密钥向 `token_url` 申请令牌，再把令牌作为 Bearer 令牌发送。令牌一直沿用到到期前 30 秒；应答没说何时到期时沿用 5 分钟。客户端先用 HTTP Basic 认证；服务器不接受时，再把 id 和密钥放在请求体里。没有 `client_secret_file` 时只发送 id，用于凭证书识别客户端的服务器。`scopes` 和 `endpoint_params`（如 `audience`）随请求一起发送。目标以 401 拒绝沿用的令牌时，检测点重新申请一个，再请求一次。
+- **令牌端点没有给出令牌**时，检测失败，原因为 `oauth2`，并且不会访问目标。检测点经监控的代理访问令牌端点，用自己的根证书和 `ca_file` 校验它的证书，它要求时出示客户端证书。
+- **这些文件**和密码一样放在各检测点的密钥目录里，只写文件名。检测点每次检测都会重新读取，所以续期后的证书从下一次检测起生效。
+
+这些设置属于第五版检测协议：旧的检测点会跳过用到它们的监控（[从哪里检测](#targets)）。
 
 ### Docker 容器 {#docker}
 
@@ -149,7 +171,7 @@ Beacon 根据检测点推送的结果，自己判断每个监控：
 
 推送和分组监控不由检测点检测。检测点在下一次拉取时（一分钟内）拿到修改，并按每个监控自己的间隔检测。
 
-检测点会跳过它不能检测的监控，也不为它们上报任何结果。第一版检测协议的检测点继续检测自己能描述的 HTTP、TCP、镜像仓库、Git 和 RDAP 监控（按它们自己的间隔），跳过 ping、DNS、关键字和 JSON 查询、请求体、认证和 TLS 选项。第二版的检测点也检测这些，但跳过数据库、消息 Broker 和邮件服务器的监控（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt` 和 `smtp`）。第三版的检测点这些也检测，但跳过 `grpc` 和 `docker`。升级某个检测点上的 `beacon-probe`，它就会全部检测。
+检测点会跳过它不能检测的监控，也不为它们上报任何结果。第一版检测协议的检测点继续检测自己能描述的 HTTP、TCP、镜像仓库、Git 和 RDAP 监控（按它们自己的间隔），跳过 ping、DNS、关键字和 JSON 查询、请求体、认证和 TLS 选项。第二版的检测点也检测这些，但跳过数据库、消息 Broker 和邮件服务器的监控（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt` 和 `smtp`）。第三版的检测点这些也检测，但跳过 `grpc` 和 `docker`。第四版的检测点这些也检测，但跳过使用代理、客户端证书、`ca_file` 或 `server_name`，或者 OAuth 2 的 HTTP 监控。升级某个检测点上的 `beacon-probe`，它就会全部检测。
 
 ## 添加检测点 {#locations}
 
@@ -179,6 +201,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `dns` | 名字解析不出来 |
 | `dns_answer` | 名字解析出来了，但不是预期的结果 |
 | `connect` | 连接被拒绝或被重置，或者检测点的 `-docker-host` 上没有 Docker Engine 应答 |
+| `proxy` | 连不上监控的代理，或代理拒绝了检测点（密码不对、规则不允许） |
 | `timeout` | 没有按时应答 |
 | `tls` | TLS 握手或证书出错 |
 | `not_ssl` | 要求 HTTPS，却是明文 HTTP |
@@ -190,6 +213,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `banner` | 服务器没说出预期的内容：一行 TCP 回应、一个错误、一次拒绝，或者与 `expected` 不同的值 |
 | `no_reply` | ping 没有收到 echo 回应 |
 | `auth`、`manifest` | 凭据被拒绝（数据库、Redis、MQTT Broker、镜像仓库、Docker 套接字代理），或者镜像仓库没有这个 manifest |
+| `oauth2` | OAuth 2 令牌端点没有给出令牌：拒绝了客户端、给的不是令牌，或者连不上。没有访问目标 |
 | `grpc_…` | gRPC 调用以这个状态失败：`grpc_unimplemented`（没有健康检查服务）、`grpc_not_found`（服务器不认识这个服务）、`grpc_unavailable`、`grpc_unauthenticated` 等。代理返回的 HTTP 状态按 gRPC 客户端的方式换算：502、503 和 504 算 `grpc_unavailable` |
 | `not_serving` | gRPC 健康检查服务应答了，但不是 `SERVING` |
 | `not_found`、`not_running`、`unhealthy` | Docker Engine 没有这个容器；容器没有运行（检测点日志和 `probe_docker_container_state` 会说明是已退出、暂停还是正在重启）；容器的健康检查不是 `healthy` |

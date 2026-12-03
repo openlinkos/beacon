@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-56ce0ae1
+sourceHash: sha256-09ef2c6f
 ---
 
 # 与同类产品对比
@@ -19,7 +19,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 45 | 12 | 10 | 1 |
+| Uptime Kuma | 46 | 13 | 8 | 1 |
 | JumpServer | 34 | 8 | 9 | 5 |
 | Vaultwarden 和 Bitwarden | 29 | 11 | 13 | 1 |
 
@@ -68,8 +68,8 @@ Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期
 | Basic 认证和 Bearer 令牌 | 是 | 密钥是每个检测点上的一个文件，从不写在监控项里（[监控类型](../guide/monitoring.md#types)） |
 | 带值和颜色的标签、描述、所属分组 | 是 | [监控类型](../guide/monitoring.md#types) |
 | 只用 IPv4 或 IPv6 | 是 | `ip_version`，控制台表单里的 **IP 版本**（[监控类型](../guide/monitoring.md#types)） |
-| NTLM、OAuth 2 客户端凭据、客户端证书（mTLS） | 否 | |
-| HTTP 或 SOCKS 代理 | 否 | |
+| NTLM、OAuth 2 客户端凭据、客户端证书（mTLS） | 部分 | OAuth 2 客户端凭据，以及客户端证书和自定的 CA、服务器名称；没有 NTLM。密钥和私钥是每个检测点上的文件（[代理、客户端证书和 OAuth 2](../guide/monitoring.md#http-options)） |
+| HTTP 或 SOCKS 代理 | 是 | HTTP、HTTPS 和 SOCKS 5，可带用户名和密码；在每个监控项上设置，而不是从共用的列表里选（[代理、客户端证书和 OAuth 2](../guide/monitoring.md#http-options)） |
 
 ### 通知 {#notifications}
 
@@ -365,8 +365,8 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 
 **监控，对比 Uptime Kuma：**
 
-- 部分：JSON 查询（点分路径，不是 JSONata）；DNS（没有 CAA 和 SOA）；Docker（只问检测点自己的主机）；MongoDB（不能执行自定义命令）；MQTT（只检查连接）；gRPC（只调用健康检查服务）；通知服务（14 种，对方约 90 种）；统计分析和不让搜索引擎收录（只能不让收录）；徽章（可用率只有 24 小时或 30 天，响应时间是最近一次的）；语言（英文和中文）；Prometheus 指标（按检测点的结果，不是监控项的状态）；历史保留多久（在 VictoriaMetrics 上设置）。
-- 否：Microsoft SQL Server、Kafka、RabbitMQ、RADIUS、SNMP、游戏服务器、真实浏览器和 Tailscale 监控；NTLM、OAuth 2 和客户端证书；HTTP 和 SOCKS 代理。
+- 部分：JSON 查询（点分路径，不是 JSONata）；DNS（没有 CAA 和 SOA）；Docker（只问检测点自己的主机）；MongoDB（不能执行自定义命令）；MQTT（只检查连接）；gRPC（只调用健康检查服务）；HTTP 认证（没有 NTLM）；通知服务（14 种，对方约 90 种）；统计分析和不让搜索引擎收录（只能不让收录）；徽章（可用率只有 24 小时或 30 天，响应时间是最近一次的）；语言（英文和中文）；Prometheus 指标（按检测点的结果，不是监控项的状态）；历史保留多久（在 VictoriaMetrics 上设置）。
+- 否：Microsoft SQL Server、Kafka、RabbitMQ、RADIUS、SNMP、游戏服务器、真实浏览器和 Tailscale 监控。
 
 **跳板机，对比 JumpServer：**
 

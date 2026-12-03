@@ -141,7 +141,7 @@ Results use the Blackbox Exporter's metric names (`probe_success`, `probe_durati
 
 A `grpc` check also gives `probe_grpc_status_code` and `probe_grpc_healthcheck_response{serving_status}`, as the Blackbox Exporter does, and a `docker` check `probe_docker_container_state{state}`.
 
-`password_file` and `bearer_token_file` name a file in the probe's secrets directory: a name such as `git-password`, never a path. The directory is `/etc/beacon-probe/secrets`, unless `beacon-probe` is started with `-secrets-dir`. A value with a path separator or `..`, an absolute path, or a control character is refused (`config.invalid`). So `config:write` cannot have a probe read any file on its machine. A probe handed such a module by an older Beacon refuses each probe that would read it, and reads nothing.
+`password_file`, `bearer_token_file` and the other `*_file` fields (an HTTP module's `tls_config` `ca_file`, `cert_file` and `key_file`, and `oauth2` `client_secret_file`) name a file in the probe's secrets directory: a name such as `git-password`, never a path. The directory is `/etc/beacon-probe/secrets`, unless `beacon-probe` is started with `-secrets-dir`. A value with a path separator or `..`, an absolute path, or a control character is refused (`config.invalid`). So `config:write` cannot have a probe read any file on its machine. A probe handed such a module by an older Beacon refuses each probe that would read it, and reads nothing.
 
 ## Before monitors {#before-monitors}
 
@@ -163,7 +163,8 @@ Every change passes these checks, whatever it comes through: a put, a delete, an
 | A location, monitor, resource or status page listed twice | Refused, `config.invalid` |
 | A monitor's target that does not fit its type, or a setting out of range | Refused, `config.invalid`, with the field |
 | A monitor naming a location or a group that does not exist | Refused, `config.invalid` |
-| A `password_file` or `bearer_token_file` that is not a plain file name | Refused, `config.invalid` |
+| A `password_file`, `bearer_token_file` or other `*_file` field that is not a plain file name | Refused, `config.invalid` |
+| A proxy's URL with a user or password in it | Refused, `config.invalid`, without repeating the URL |
 | A designated machine the SSH channel does not have (a put; an import and a revert take one) | Refused for a put, a warning for an import or a revert |
 
 A change that passes takes effect at once, with nothing to reload and no probe to redeploy. It becomes a version in the history, with who changed what, when, through what and why. The version can be reverted.

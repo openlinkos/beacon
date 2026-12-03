@@ -15,7 +15,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 45 | 12 | 10 | 1 |
+| Uptime Kuma | 46 | 13 | 8 | 1 |
 | JumpServer | 34 | 8 | 9 | 5 |
 | Vaultwarden and Bitwarden | 29 | 11 | 13 | 1 |
 
@@ -64,8 +64,8 @@ Beacon also checks container registries, Git repositories and when a domain's re
 | Basic authentication and a bearer token | Yes | The secret is a file on each probe, never in the monitor ([Monitor types](../guide/monitoring.md#types)) |
 | Tags with values and colours, a description, a parent group | Yes | [Monitor types](../guide/monitoring.md#types) |
 | IPv4 or IPv6 only | Yes | `ip_version`, **IP version** in the console's form ([Monitor types](../guide/monitoring.md#types)) |
-| NTLM, OAuth 2 client credentials, a client certificate (mTLS) | No | |
-| An HTTP or SOCKS proxy | No | |
+| NTLM, OAuth 2 client credentials, a client certificate (mTLS) | Partial | OAuth 2 client credentials, and a client certificate with a CA and server name of its own; no NTLM. Secrets and keys are files on each probe ([Proxies, client certificates and OAuth 2](../guide/monitoring.md#http-options)) |
+| An HTTP or SOCKS proxy | Yes | HTTP, HTTPS and SOCKS 5, with a user and password; set on each monitor rather than chosen from a shared list ([Proxies, client certificates and OAuth 2](../guide/monitoring.md#http-options)) |
 
 ### Notifications
 
@@ -361,8 +361,8 @@ Every row above marked Partial or No, in one place.
 
 **Monitoring, against Uptime Kuma:**
 
-- Partial: JSON queries (a path, not JSONata); DNS (no CAA or SOA); Docker (each probe's own host only); MongoDB (no command of your own); MQTT (connection only); gRPC (health service only); notification services (14 against about 90); analytics and hiding a page from search engines (hiding only); badges (uptime over 24 hours or 30 days, the latest response time); languages (English and Chinese); Prometheus metrics (results by location, not the monitors' state); how long history is kept (set on VictoriaMetrics).
-- No: Microsoft SQL Server, Kafka, RabbitMQ, RADIUS, SNMP, game servers, a real browser and Tailscale monitors; NTLM, OAuth 2 and client certificates; HTTP and SOCKS proxies.
+- Partial: JSON queries (a path, not JSONata); DNS (no CAA or SOA); Docker (each probe's own host only); MongoDB (no command of your own); MQTT (connection only); gRPC (health service only); HTTP authentication (no NTLM); notification services (14 against about 90); analytics and hiding a page from search engines (hiding only); badges (uptime over 24 hours or 30 days, the latest response time); languages (English and Chinese); Prometheus metrics (results by location, not the monitors' state); how long history is kept (set on VictoriaMetrics).
+- No: Microsoft SQL Server, Kafka, RabbitMQ, RADIUS, SNMP, game servers, a real browser and Tailscale monitors.
 
 **The bastion, against JumpServer:**
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-1842cad2
+sourceHash: sha256-ae52561f
 ---
 
 # 常见问题
@@ -102,6 +102,7 @@ sudo -u beacon-probe /opt/beacon-probe/bin/beacon-probe run -modules /var/lib/be
 - 监控不接受服务返回的状态码，或不允许重定向（`http_status`、`redirects`；看 `accepted_status` 和 `max_redirects`）；
 - 服务不接受这个请求方法；
 - 监控用了 `password_file`，检测程序的密钥目录里却没有这个文件（`config`）；
+- 这个检测点连不上代理，或代理拒绝了它（`proxy`），或者令牌端点没有给它令牌（`oauth2`；检测点日志里写着令牌端点的应答）；
 - 只有从这个检测点出发的线路慢（`timeout`；看检测点的 `probe.timeout` 和 `probe.retries`）。
 
 ## 告警 {#alerts}

@@ -161,7 +161,9 @@ type TagDef struct {
 // HTTP is how an HTTP monitor asks and what it accepts. Accepted are status codes and ranges such as
 // 200-299 (the default); Keyword must be in the body (with KeywordAbsent, must not be; with
 // KeywordRegex it is a regular expression); JSONQuery checks one value of a JSON body. Secrets
-// (BasicAuth's password, the bearer token) are files in the probes' secrets directory, by name.
+// (BasicAuth's and ProxyAuth's passwords, the bearer token, the client certificate's key, OAuth 2's
+// client secret) are files in the probes' secrets directory, by name. ProxyURL, ProxyAuth, TLSConfig
+// and OAuth2 take the Blackbox Exporter's names, and are of the fifth probe protocol.
 type HTTP struct {
 	Method          string            `json:"method,omitempty" yaml:"method,omitempty"`
 	Headers         map[string]string `json:"headers,omitempty" yaml:"headers,omitempty"`
@@ -178,6 +180,39 @@ type HTTP struct {
 	IgnoreTLS    bool `json:"ignore_tls,omitempty" yaml:"ignore_tls,omitempty"`
 	// RequireTLS fails a plain-HTTP answer (after redirects).
 	RequireTLS bool `json:"require_tls,omitempty" yaml:"require_tls,omitempty"`
+
+	// ProxyURL sends the requests through an HTTP, HTTPS or SOCKS 5 proxy (http://, https://, socks5://
+	// or socks5h://), without credentials in it: ProxyAuth signs in to the proxy.
+	ProxyURL  string     `json:"proxy_url,omitempty" yaml:"proxy_url,omitempty"`
+	ProxyAuth *BasicAuth `json:"proxy_auth,omitempty" yaml:"proxy_auth,omitempty"`
+	// TLSConfig checks the server against a CA of its own and for another name, and presents a client
+	// certificate.
+	TLSConfig *TLSFiles `json:"tls_config,omitempty" yaml:"tls_config,omitempty"`
+	// OAuth2 gets a bearer token with the client-credentials grant.
+	OAuth2 *OAuth2 `json:"oauth2,omitempty" yaml:"oauth2,omitempty"`
+}
+
+// TLSFiles are an HTTP monitor's TLS files, in the probes' secrets directory: CAFile, the CA the
+// server's certificate must chain to (in place of the system's); CertFile and KeyFile, the client
+// certificate and its key, in PEM (they may name one file); and ServerName, the name the server's
+// certificate must carry, sent in SNI, in place of the URL's host.
+type TLSFiles struct {
+	CAFile     string `json:"ca_file,omitempty" yaml:"ca_file,omitempty"`
+	CertFile   string `json:"cert_file,omitempty" yaml:"cert_file,omitempty"`
+	KeyFile    string `json:"key_file,omitempty" yaml:"key_file,omitempty"`
+	ServerName string `json:"server_name,omitempty" yaml:"server_name,omitempty"`
+}
+
+// OAuth2 is the client-credentials grant: the probes ask TokenURL for a token as ClientID, with the
+// secret in ClientSecretFile (a file in their secrets directory; without one, the client is known by
+// its certificate or its id alone), for Scopes and with EndpointParams, and keep it until shortly
+// before it expires.
+type OAuth2 struct {
+	ClientID         string            `json:"client_id" yaml:"client_id"`
+	ClientSecretFile string            `json:"client_secret_file,omitempty" yaml:"client_secret_file,omitempty"`
+	TokenURL         string            `json:"token_url" yaml:"token_url"`
+	Scopes           []string          `json:"scopes,omitempty" yaml:"scopes,omitempty"`
+	EndpointParams   map[string]string `json:"endpoint_params,omitempty" yaml:"endpoint_params,omitempty"`
 }
 
 // JSONQuery is a path into a JSON body, a comparison and a value: data.status == ok.
@@ -380,6 +415,7 @@ func (m *Monitor) Normalize() {
 		if len(h.Headers) == 0 {
 			h.Headers = nil
 		}
+		h.normalizeFifth()
 	}
 	if d := m.DNS; d != nil {
 		d.RecordType = strings.ToUpper(strings.TrimSpace(d.RecordType))
@@ -724,6 +760,7 @@ func (m *Monitor) checkSettings(bad func(string, ...any)) {
 		if err := probe.SecretName("http.bearer_token_file", h.BearerTokenFile); err != nil {
 			bad("%v", err)
 		}
+		h.checkFifth(bad)
 	}
 	if t := m.TCP; t != nil {
 		for _, l := range t.QueryResponse {
@@ -894,6 +931,12 @@ func (m Monitor) Clone() Monitor {
 		if m.HTTP.MaxRedirects != nil {
 			n := *m.HTTP.MaxRedirects
 			h.MaxRedirects = &n
+		}
+		h.ProxyAuth, h.TLSConfig = clonePtr(m.HTTP.ProxyAuth), clonePtr(m.HTTP.TLSConfig)
+		if o := m.HTTP.OAuth2; o != nil {
+			a := *o
+			a.Scopes, a.EndpointParams = slices.Clone(o.Scopes), maps.Clone(o.EndpointParams)
+			h.OAuth2 = &a
 		}
 		c.HTTP = &h
 	}

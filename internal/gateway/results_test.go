@@ -86,7 +86,8 @@ func TestPushRoute(t *testing.T) {
 	code(t, e.do("GET", "/api/v1/push/"+e.beat+"?status=sideways", "", ""), http.StatusBadRequest, "bad_input")
 }
 
-// A probe that asks with ?protocol=2 gets every module and target; an older one only those it reads.
+// A probe gets the modules and targets of the protocol it asks with (?protocol=5) and the older ones; an
+// older probe only those it reads.
 func TestProtocolFiltersTargets(t *testing.T) {
 	e := newEnv(t, false)
 	set, err := targets.Build(map[string][]targets.Group{"all-monitors": {
@@ -94,13 +95,14 @@ func TestProtocolFiltersTargets(t *testing.T) {
 		{Targets: []string{"b.example"}, Labels: map[string]string{"module": "monitor-b", "service": "b"}},
 		{Targets: []string{"db.example:5432"}, Labels: map[string]string{"module": "monitor-c", "service": "c"}},
 		{Targets: []string{"web-container"}, Labels: map[string]string{"module": "monitor-d", "service": "d"}},
+		{Targets: []string{"https://partner.example/"}, Labels: map[string]string{"module": "monitor-e", "service": "e"}},
 	}}, []string{"edge-a-us1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.deps.Targets = func() *targets.Set { return set }
 	e.deps.ModuleProtocol = func(name string) int {
-		return map[string]int{"monitor-a": 1, "monitor-b": 2, "monitor-c": 3, "monitor-d": 4}[name]
+		return map[string]int{"monitor-a": 1, "monitor-b": 2, "monitor-c": 3, "monitor-d": 4, "monitor-e": 5}[name]
 	}
 	e.deps.Modules = func(p int) []byte { return []byte("modules: {} # protocol " + string(rune('0'+p)) + "\n") }
 	e.h = Handler(e.deps)
@@ -116,8 +118,12 @@ func TestProtocolFiltersTargets(t *testing.T) {
 	if !strings.Contains(three.Body.String(), "db.example") || strings.Contains(three.Body.String(), "web-container") {
 		t.Fatalf("a probe of protocol 3 skips the gRPC and Docker monitors: %s", three.Body)
 	}
-	if now := e.do("GET", "/api/v1/targets?protocol=4", e.probe, ""); !strings.Contains(now.Body.String(), "web-container") {
-		t.Fatalf("a probe of protocol 4: %s", now.Body)
+	if four := e.do("GET", "/api/v1/targets?protocol=4", e.probe, ""); !strings.Contains(four.Body.String(), "web-container") ||
+		strings.Contains(four.Body.String(), "partner.example") {
+		t.Fatalf("a probe of protocol 4 skips the monitors with a proxy, a client certificate or OAuth 2: %s", four.Body)
+	}
+	if now := e.do("GET", "/api/v1/targets?protocol=5", e.probe, ""); !strings.Contains(now.Body.String(), "partner.example") {
+		t.Fatalf("a probe of protocol 5: %s", now.Body)
 	}
 	if m := e.do("GET", "/api/v1/modules?protocol=2", e.probe, ""); !strings.Contains(m.Body.String(), "protocol 2") {
 		t.Fatalf("modules: %s", m.Body)
