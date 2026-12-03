@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3c3e176c
+sourceHash: sha256-da5c277c
 ---
 
 # 检测一个服务
@@ -205,15 +205,29 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | 类型 | 需要什么 |
 | --- | --- |
 | `webhook` | 一个 URL 和签名密钥：签名的 JSON，与[通知 Webhook](../integrations/notification-webhook.md) 的格式相同，`version` 为 2，并带 `title`、`text` 以及告警的 `monitor`、`service` 和 `reason` |
-| `slack`、`discord`、`teams`、`wecom` | 传入 Webhook 的 URL |
+| `slack`、`discord`、`teams`、`google_chat`、`rocket_chat`、`wecom` | 传入 Webhook 的 URL |
+| `mattermost` | 传入 Webhook 的 URL；想发到 Webhook 自己以外的频道、用别的用户名发帖时，再填频道和用户名（用户名要服务器允许集成覆盖才生效） |
 | `feishu`、`dingtalk` | 群机器人的 Webhook URL，设置了签名时还有签名密钥 |
 | `telegram` | 机器人令牌和 chat id |
 | `email` | SMTP 主机、端口、加密方式（`starttls`、`tls` 或 `none`）、用户名、密码、发件人和收件人 |
+| `serverchan` | Server酱 Turbo 版的 SendKey（`SCT…`）；不接受 Server酱³ 的 key（`sctp…`） |
+| `pushplus` | PushPlus 推送加的 token |
+| `pushdeer` | PushKey；自建服务器时还有服务器地址（默认 `https://api2.pushdeer.com`） |
 | `pushover` | 用户 key、应用令牌和优先级 |
+| `pushbullet` | 访问令牌；推送发到你的所有设备 |
 | `bark` | 设备 URL |
 | `ntfy` | 服务器（默认 `https://ntfy.sh`）、主题、需要时的令牌和优先级 |
 | `gotify` | 服务器、应用令牌和优先级 |
+| `home_assistant` | Home Assistant 服务器、长期访问令牌和通知动作，如 `mobile_app_my_phone` |
 | `matrix` | homeserver、房间 id 和访问令牌 |
+| `signal` | 一台 [signal-cli-rest-api](https://github.com/bbernhard/signal-cli-rest-api) 服务器、发送用的号码和接收方：手机号或群组 id，用逗号分隔 |
+| `line` | LINE Messaging API 的频道访问令牌，以及推送给哪个用户、群组或聊天室的 id |
+| `pagerduty` | Events API v2 集成的集成密钥，以及区域（`us` 或 `eu`） |
+| `opsgenie` | API 集成的密钥，以及区域（`us` 或 `eu`） |
+| `splunk_oncall` | REST 端点 URL，末尾是路由键 |
+| `twilio` | 账户 SID、身份验证令牌、发送用的 Twilio 号码和接收号码：发一条短信 |
+
+事件管理工具里，一条告警对应一个事件：触发时打开（PagerDuty 的 `trigger`、Opsgenie 的告警、Splunk On-Call 的 `CRITICAL`），提醒落在同一个事件上，恢复时关闭（`resolve`、关闭告警、`RECOVERY`）。事件按告警和它的这一轮命名（`beacon-<告警>-<轮次>`，作为 PagerDuty 的 `dedup_key`、Opsgenie 的 `alias` 和 Splunk On-Call 的 `entity_id`），所以恢复关闭的正是触发时打开的那个，告警下一轮触发则是新的事件。严重告警对应 PagerDuty 的 `critical` 和 Opsgenie 的 `P1`，警告对应 `warning` 和 `P3`。**发送测试**会在 PagerDuty 打开一个事件（严重程度 `info`），在 Opsgenie 创建一条告警（`P5`），需要你在那边关闭；在 Splunk On-Call 是时间线上的一条 `INFO` 消息，不会打开事件。
 
 - **密钥**（带令牌的 URL、密码、机器人令牌）用主密钥封存，之后不再显示。控制台只显示哪些已设置。修改时没给出的密钥保持不变。
 - **哪些渠道收到告警**：监控的 `channels`。没有指定渠道的监控的告警，以及不属于任何监控的告警，发到默认渠道，即勾选了**默认：新监控项使用此渠道**的渠道。新监控没有指定自己的渠道时，会用默认渠道。**现在加到所有监控项**在保存时把一个渠道加到所有监控上，**关闭：不发送**关掉一个渠道。
@@ -252,7 +266,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 {url}
 ```
 
-除此之外都不允许：没有 `range`，不能用别的模板，也不能用 `printf`、`call` 或其他函数，所以模板执行得快，也只能说出这些值里有的东西。标题只有一行，至多 300 字符，生成至多 250 字符；正文至多 4000 字符，生成至多 4000 字符。正文自己决定链接放在哪里：在想放的地方写 `{url}`，Beacon 不再给纯文本消息加自己的链接。Slack、Pushover、Bark 和 ntfy 的链接按钮，以及签名 webhook 的 JSON 字段（`alert.url` 等）保持不变。如果发送时模板出错，渠道照旧用它平常的措辞，并记录这次失败。
+除此之外都不允许：没有 `range`，不能用别的模板，也不能用 `printf`、`call` 或其他函数，所以模板执行得快，也只能说出这些值里有的东西。标题只有一行，至多 300 字符，生成至多 250 字符；正文至多 4000 字符，生成至多 4000 字符。正文自己决定链接放在哪里：在想放的地方写 `{url}`，Beacon 不再给纯文本消息加自己的链接。Slack、Pushover、Pushbullet、Bark 和 ntfy 的链接按钮，PagerDuty 的 `client_url`，以及签名 webhook 的 JSON 字段（`alert.url` 等）保持不变。如果发送时模板出错，渠道照旧用它平常的措辞，并记录这次失败。
 
 ## 维护 {#maintenance}
 

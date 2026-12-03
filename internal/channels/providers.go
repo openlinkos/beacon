@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/openlinkos/beacon/internal/notify"
 	"github.com/openlinkos/beacon/internal/version"
@@ -73,10 +74,50 @@ var Providers = map[string][]Field{
 	"ntfy":   {{Name: "server_url", Kind: "url", Default: "https://ntfy.sh"}, {Name: "topic", Required: true}, {Name: "token", Secret: true}, {Name: "priority", Kind: "choice", Choices: []string{"1", "2", "3", "4", "5"}, Default: "4"}},
 	"gotify": {{Name: "server_url", Required: true, Kind: "url"}, {Name: "app_token", Secret: true, Required: true}, {Name: "priority", Kind: "number", Default: "8"}},
 	"matrix": {{Name: "homeserver_url", Required: true, Kind: "url"}, {Name: "room_id", Required: true}, {Name: "access_token", Secret: true, Required: true}},
+
+	"google_chat":    {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
+	"mattermost":     {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}, {Name: "channel"}, {Name: "username"}},
+	"rocket_chat":    {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
+	"pagerduty":      {{Name: "routing_key", Secret: true, Required: true}, {Name: "region", Kind: "choice", Choices: []string{"us", "eu"}, Default: "us"}},
+	"opsgenie":       {{Name: "api_key", Secret: true, Required: true}, {Name: "region", Kind: "choice", Choices: []string{"us", "eu"}, Default: "us"}},
+	"signal":         {{Name: "server_url", Required: true, Kind: "url"}, {Name: "number", Required: true}, {Name: "recipients", Required: true}},
+	"pushbullet":     {{Name: "access_token", Secret: true, Required: true}},
+	"twilio":         {{Name: "account_sid", Required: true}, {Name: "auth_token", Secret: true, Required: true}, {Name: "from", Required: true}, {Name: "to", Required: true}},
+	"serverchan":     {{Name: "send_key", Secret: true, Required: true}},
+	"pushplus":       {{Name: "token", Secret: true, Required: true}},
+	"pushdeer":       {{Name: "push_key", Secret: true, Required: true}, {Name: "server_url", Kind: "url", Default: "https://api2.pushdeer.com"}},
+	"home_assistant": {{Name: "server_url", Required: true, Kind: "url"}, {Name: "access_token", Secret: true, Required: true}, {Name: "service", Required: true}},
+	"splunk_oncall":  {{Name: "rest_url", Secret: true, Required: true, Kind: "url"}},
+	"line":           {{Name: "channel_access_token", Secret: true, Required: true}, {Name: "to", Required: true}},
 }
 
-// Types lists the kinds of channel, in the order the console offers them.
-var Types = []string{"webhook", "slack", "discord", "telegram", "teams", "email", "feishu", "dingtalk", "wecom", "pushover", "bark", "ntfy", "gotify", "matrix"}
+// Types lists the kinds of channel, in the order the console offers them: the signed webhook; chat;
+// email; the services of mainland China; push to phones and homes; other messengers; incident tools; SMS.
+var Types = []string{"webhook", "slack", "discord", "telegram", "teams", "google_chat", "mattermost", "rocket_chat", "email",
+	"feishu", "dingtalk", "wecom", "serverchan", "pushplus", "pushdeer", "pushover", "pushbullet", "bark", "ntfy", "gotify",
+	"home_assistant", "matrix", "signal", "line", "pagerduty", "opsgenie", "splunk_oncall", "twilio"}
+
+// apiURLs are the addresses of the services whose address is not a setting, by service (and region);
+// tests point them at a server of their own.
+var apiURLs = map[string]string{
+	"pagerduty":    "https://events.pagerduty.com",
+	"pagerduty.eu": "https://events.eu.pagerduty.com",
+	"opsgenie":     "https://api.opsgenie.com",
+	"opsgenie.eu":  "https://api.eu.opsgenie.com",
+	"pushbullet":   "https://api.pushbullet.com",
+	"twilio":       "https://api.twilio.com",
+	"serverchan":   "https://sctapi.ftqq.com",
+	"pushplus":     "https://www.pushplus.plus",
+	"line":         "https://api.line.me",
+}
+
+// regional is a service's address in the region a channel names.
+func regional(service, region string) string {
+	if u, ok := apiURLs[service+"."+region]; ok {
+		return u
+	}
+	return apiURLs[service]
+}
 
 var client = &http.Client{
 	Timeout:       15 * time.Second,
@@ -267,17 +308,209 @@ func Send(ctx context.Context, typ string, settings, secrets map[string]string, 
 			"/send/m.room.message/" + hex.EncodeToString(txn[:])
 		return post(ctx, "matrix", http.MethodPut, u, "application/json", asJSON(map[string]any{"msgtype": "m.text", "body": trunc(text, 8000)}),
 			map[string]string{"Authorization": "Bearer " + all["access_token"]}, nil)
+	case "google_chat":
+		return post(ctx, "google_chat", http.MethodPost, all["webhook_url"], "application/json; charset=UTF-8",
+			asJSON(map[string]any{"text": trunc(text, 4000)}), nil, nil)
+	case "mattermost":
+		msg := map[string]any{"text": trunc(text, 16000)}
+		if c := all["channel"]; c != "" {
+			msg["channel"] = c
+		}
+		if u := all["username"]; u != "" {
+			msg["username"] = u
+		}
+		return post(ctx, "mattermost", http.MethodPost, all["webhook_url"], "application/json", asJSON(msg), nil, nil)
+	case "rocket_chat":
+		return post(ctx, "rocket_chat", http.MethodPost, all["webhook_url"], "application/json", asJSON(map[string]any{"text": trunc(text, 4000)}),
+			nil, jsonOK("success", true))
+	case "pagerduty":
+		return post(ctx, "pagerduty", http.MethodPost, regional("pagerduty", get(all, "region", "us"))+"/v2/enqueue", "application/json",
+			asJSON(pagerDutyEvent(all["routing_key"], m)), nil, nil)
+	case "opsgenie":
+		return sendOpsgenie(ctx, all, m)
+	case "signal":
+		u := strings.TrimSuffix(all["server_url"], "/") + "/v2/send"
+		return post(ctx, "signal", http.MethodPost, u, "application/json",
+			asJSON(map[string]any{"message": trunc(text, 4000), "number": all["number"], "recipients": list(all["recipients"])}), nil, nil)
+	case "pushbullet":
+		push := map[string]any{"type": "note", "title": trunc(m.Title, 250), "body": trunc(m.Text, 4000)}
+		if m.URL != "" {
+			push["type"], push["url"] = "link", m.URL
+		}
+		return post(ctx, "pushbullet", http.MethodPost, apiURLs["pushbullet"]+"/v2/pushes", "application/json", asJSON(push),
+			map[string]string{"Access-Token": all["access_token"]}, nil)
+	case "twilio":
+		form := url.Values{"To": {all["to"]}, "From": {all["from"]}, "Body": {trunc(text, 1500)}}
+		u := apiURLs["twilio"] + "/2010-04-01/Accounts/" + url.PathEscape(all["account_sid"]) + "/Messages.json"
+		auth := "Basic " + base64.StdEncoding.EncodeToString([]byte(all["account_sid"]+":"+all["auth_token"]))
+		return post(ctx, "twilio", http.MethodPost, u, "application/x-www-form-urlencoded", []byte(form.Encode()),
+			map[string]string{"Authorization": auth}, nil)
+	case "serverchan":
+		form := url.Values{"title": {clip(m.Title, 32)}, "desp": {paragraphs(trunc(body(m), 30000))}}
+		u := apiURLs["serverchan"] + "/" + url.PathEscape(all["send_key"]) + ".send"
+		return post(ctx, "serverchan", http.MethodPost, u, "application/x-www-form-urlencoded", []byte(form.Encode()), nil, jsonOK("code", 0))
+	case "pushplus":
+		return post(ctx, "pushplus", http.MethodPost, apiURLs["pushplus"]+"/send", "application/json",
+			asJSON(map[string]any{"token": all["token"], "title": clip(m.Title, 100), "content": trunc(body(m), 4000), "template": "txt"}), nil,
+			jsonOK("code", 200))
+	case "pushdeer":
+		form := url.Values{"pushkey": {all["push_key"]}, "text": {trunc(m.Title, 250)}, "desp": {paragraphs(trunc(body(m), 4000))}, "type": {"markdown"}}
+		u := strings.TrimSuffix(get(all, "server_url", "https://api2.pushdeer.com"), "/") + "/message/push"
+		return post(ctx, "pushdeer", http.MethodPost, u, "application/x-www-form-urlencoded", []byte(form.Encode()), nil, pushDeerOK)
+	case "home_assistant":
+		u := strings.TrimSuffix(all["server_url"], "/") + "/api/services/notify/" + url.PathEscape(strings.TrimPrefix(all["service"], "notify."))
+		return post(ctx, "home_assistant", http.MethodPost, u, "application/json",
+			asJSON(map[string]any{"title": m.Title, "message": trunc(body(m), 4000)}), map[string]string{"Authorization": "Bearer " + all["access_token"]}, nil)
+	case "splunk_oncall":
+		kind := "CRITICAL"
+		switch m.Event {
+		case "resolved":
+			kind = "RECOVERY"
+		case "test":
+			kind = "INFO" // on the timeline, without an incident
+		}
+		return post(ctx, "splunk_oncall", http.MethodPost, all["rest_url"], "application/json",
+			asJSON(map[string]any{"message_type": kind, "entity_id": incidentKey(m), "entity_display_name": trunc(m.Title, 250),
+				"state_message": trunc(body(m), 4000), "state_start_time": m.At.Unix(), "monitoring_tool": "Beacon"}), nil, jsonOK("result", "success"))
+	case "line":
+		return post(ctx, "line", http.MethodPost, apiURLs["line"]+"/v2/bot/message/push", "application/json",
+			asJSON(map[string]any{"to": all["to"], "messages": []map[string]any{{"type": "text", "text": trunc(text, 4900)}}}),
+			map[string]string{"Authorization": "Bearer " + all["channel_access_token"]}, nil)
 	case "email":
 		return sendMail(ctx, all, m)
 	}
 	return &errSend{provider: typ, reason: "unknown channel type"}
 }
 
+// incidentKey names an alert's incident in an incident tool (PagerDuty's dedup_key, Opsgenie's alias,
+// Splunk On-Call's entity_id): the same for an episode's firing, reminders and recovery, so that the
+// recovery closes what the firing opened, and new for the alert's next episode. A test has its own.
+func incidentKey(m Message) string {
+	if m.Alert == "" {
+		return "beacon-test-" + m.Delivery
+	}
+	key := "beacon-" + m.Alert
+	if m.Episode != "" {
+		key += "-" + m.Episode
+	}
+	if len(key) > 200 {
+		sum := sha256.Sum256([]byte(key))
+		key = "beacon-" + hex.EncodeToString(sum[:])
+	}
+	return key
+}
+
+// pagerDutyEvent is an Events API v2 event: a trigger, or the resolve of the same dedup_key.
+func pagerDutyEvent(routingKey string, m Message) map[string]any {
+	ev := map[string]any{"routing_key": routingKey, "dedup_key": incidentKey(m)}
+	if m.Event == "resolved" {
+		ev["event_action"] = "resolve"
+		return ev
+	}
+	severity := "error"
+	switch {
+	case m.Event == "test":
+		severity = "info"
+	case m.Severity == "critical", m.Severity == "warning", m.Severity == "info":
+		severity = m.Severity
+	}
+	source := "Beacon"
+	if m.Service != "" {
+		source = m.Service
+	} else if m.Monitor != "" {
+		source = m.Monitor
+	}
+	details := map[string]any{"text": trunc(body(m), 4000), "event": m.Event}
+	if m.Reason != "" {
+		details["reason"] = m.Reason
+	}
+	payload := map[string]any{"summary": trunc(m.Title, 1000), "source": trunc(source, 250), "severity": severity,
+		"timestamp": m.At.UTC().Format(time.RFC3339), "custom_details": details}
+	if m.Monitor != "" {
+		payload["component"] = m.Monitor
+	}
+	ev["event_action"], ev["payload"], ev["client"] = "trigger", payload, "Beacon"
+	if m.URL != "" {
+		ev["client_url"] = m.URL
+	}
+	return ev
+}
+
+// sendOpsgenie creates an alert on firing, reminders and tests, and closes it by its alias on recovery.
+func sendOpsgenie(ctx context.Context, all map[string]string, m Message) error {
+	base := regional("opsgenie", get(all, "region", "us")) + "/v2/alerts"
+	auth := map[string]string{"Authorization": "GenieKey " + all["api_key"]}
+	alias := incidentKey(m)
+	if m.Event == "resolved" {
+		return post(ctx, "opsgenie", http.MethodPost, base+"/"+url.PathEscape(alias)+"/close?identifierType=alias", "application/json",
+			asJSON(map[string]any{"source": "Beacon", "note": trunc(line(m), 4000)}), auth, nil)
+	}
+	priority := "P3"
+	switch {
+	case m.Event == "test" || m.Severity == "info":
+		priority = "P5"
+	case m.Severity == "critical":
+		priority = "P1"
+	}
+	details := map[string]string{"event": m.Event}
+	for k, v := range map[string]string{"reason": m.Reason, "url": m.URL, "service": m.Service} {
+		if v != "" {
+			details[k] = trunc(v, 1000)
+		}
+	}
+	alert := map[string]any{"message": clip(m.Title, 130), "alias": alias, "description": trunc(body(m), 10000), "priority": priority,
+		"source": "Beacon", "details": details, "tags": []string{"beacon"}}
+	if m.Monitor != "" {
+		alert["entity"] = trunc(m.Monitor, 500)
+	}
+	return post(ctx, "opsgenie", http.MethodPost, base, "application/json", asJSON(alert), auth, nil)
+}
+
+// pushDeerOK says whether PushDeer took a message: code 0 and a result for at least one device.
+func pushDeerOK(b []byte) bool {
+	var v struct {
+		Code    *int `json:"code"`
+		Content struct {
+			Result []json.RawMessage `json:"result"`
+		} `json:"content"`
+	}
+	return json.Unmarshal(b, &v) == nil && v.Code != nil && *v.Code == 0 && len(v.Content.Result) > 0
+}
+
+// list is a comma-separated setting as its items.
+func list(s string) []string {
+	out := []string{}
+	for _, v := range strings.Split(s, ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// paragraphs keeps a plain message's lines apart where it is read as Markdown.
+func paragraphs(s string) string {
+	return strings.ReplaceAll(s, "\n", "\n\n")
+}
+
+// trunc cuts s to at most n bytes and an ellipsis, never inside a character. A service's limit in
+// characters, or in UTF-16 units, holds too.
 func trunc(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
 	return s[:n] + "…"
+}
+
+// clip cuts s to at most n characters, the last an ellipsis when it was cut.
+func clip(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n-1]) + "…"
 }
 
 // encodeHeader keeps a header's value to printable ASCII (RFC 2047 when it is not).
