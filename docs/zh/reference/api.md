@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d8b050f3
+sourceHash: sha256-0f3eaacf
 ---
 
 # REST API
@@ -190,9 +190,9 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `POST /api/v1/ssh/pause` | `machines:write` | 关掉所有 Agent 在机器上的会话，并拒绝新会话 |
 | `POST /api/v1/ssh/resume` | `machines:write` | 让 Agent 重新能上机器。只有人能恢复通道；Agent 或令牌的凭据得到 `ssh.resume_forbidden`（主机上的 `beacon ssh resume` 也能恢复） |
 | `GET /api/v1/machines` | `status:read` 或 `machines:ssh` | 机器列表，带 `accounts`、`platform`、`labels`、`groups`、调用者能做什么（`access`）、连接器的状态（`connector`、`connected`、`connected_since`）和最近一次会话（`last_session`），以及给调用者自己的 ssh 用的一段 `ssh_config` 和一行 `known_hosts`。筛选：`group`（含下级分组）、`label`（`KEY` 或 `KEY=VALUE`）、`state`（`connected`、`disconnected`、`core`、`reachable`）、`q` |
-| `POST /api/v1/machines` | `machines:write` | 添加一台机器并固定它的主机密钥，可带 `accounts`、`labels`、`groups` 和 `platform`；NAT 后面的机器用 `address: connector`，带上它连出来用的密钥。返回机器上需要做的设置（`setup`，NAT 后面的机器是 `connector`）。这一条和下面每一种修改机器的操作都需要能访问全部机器；核心机器或 `critical` 标记需要 owner，`beacon` 以外的账号需要人（`root` 只能由主机上的 `beacon`）；Beacon 自己主机上的地址（回环、链路本地、`localhost`）需要主机上的 `beacon`，否则为 `machine.forbidden`。在另一台机器的地址上、或用另一台机器名下的任何一把主机密钥添加，返回 `machine.alias`（[修改机器](permissions.md#changing-machines)）。只和审计条目一起写入（否则为 `audit.not_recorded`），下面的连接器密钥和经连接器学到的主机密钥也一样 |
+| `POST /api/v1/machines` | `machines:write` | 添加一台机器并固定它的主机密钥，可带 `accounts`、`labels`、`groups`、`databases` 和 `platform`；NAT 后面的机器用 `address: connector`，带上它连出来用的密钥。返回机器上需要做的设置（`setup`，NAT 后面的机器是 `connector`）。这一条和下面每一种修改机器的操作都需要能访问全部机器；核心机器或 `critical` 标记需要 owner，`beacon` 以外的账号需要人（`root` 只能由主机上的 `beacon`）；Beacon 自己主机上的地址（回环、链路本地、`localhost`）需要主机上的 `beacon`，否则为 `machine.forbidden`。在另一台机器的地址上、或用另一台机器名下的任何一把主机密钥添加，返回 `machine.alias`（[修改机器](permissions.md#changing-machines)）。只和审计条目一起写入（否则为 `audit.not_recorded`），下面的连接器密钥和经连接器学到的主机密钥也一样 |
 | `GET /api/v1/machines/{name}` | `status:read` 或 `machines:ssh` | 一台机器、调用者连它用的 `ssh_config`、所在分组的路径；有 `machines:write` 时还有 `setup` |
-| `PATCH /api/v1/machines/{name}` | `machines:write` | 修改机器的 `note`、`critical`、`user`（默认账号）、`accounts`、`platform`、`labels` 或 `groups`。不填的字段保持原样。可用 `if_version` 防止覆盖较新的设置。主机密钥和地址不变。以被移除的账号打开的连接会关掉 |
+| `PATCH /api/v1/machines/{name}` | `machines:write` | 修改机器的 `note`、`critical`、`user`（默认账号）、`accounts`、`platform`、`labels`、`groups` 或 `databases`（它后面属于数据库的端口，每个是一个 `port` 加 `kind`，`postgres` 或 `mysql`：[连数据库](../guide/machines.md#databases)）。不填的字段保持原样。可用 `if_version` 防止覆盖较新的设置。主机密钥和地址不变。以被移除的账号打开的连接会关掉 |
 | `GET /api/v1/machines/{name}/history` | `status:read` 或 `machines:ssh` | 查看当前设置版本和变更历史。用 `before`（不含该版本）及 `limit`（默认 30，最多 100）翻页 |
 | `POST /api/v1/machines/{name}/restore` | `machines:write` | 将早期 `version` 的设置复制到新版本，并传入当前 `if_version`；不一致时返回 `409 machine.changed` |
 | `DELETE /api/v1/machines/{name}` | `machines:write` | 移除一台机器；它的会话记录保留 |
@@ -231,7 +231,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `GET /api/v1/sessions` | `status:read` 或 `machines:ssh` | 有权查看的机器上的会话，新的在前，可按 `state`（`live`、`ended`）、`machine`、`actor`、`kind`、`risk`、`from`、`to` 筛选，`before` 取下一页（`limit`，默认 50，最多 1000）。仅有 `status:read` 权限时返回会话元数据。被锁定的会话带 `locked`（`by`、`at`、`reason`）。加 `format=csv` 得到 CSV 文件（[导出](#csv-exports)） |
 | `GET /api/v1/sessions/{id}` | `sessions:read` 或 `machines:ssh` | 会话的文字记录：命令的输出，或者交互 shell 的每条命令及其输出、退出码和在录像中的 `offset` |
 | `GET /api/v1/sessions/{id}/recording` | `sessions:read` 或 `machines:ssh` | 录像文件，asciicast v3，可以用 asciinema 回放 |
-| `GET /api/v1/sessions/{id}/commands` | `sessions:read` 或 `machines:ssh` | 会话的命令，每条带在录像中的起点、退出码和风险 |
+| `GET /api/v1/sessions/{id}/commands` | `sessions:read` 或 `machines:ssh` | 会话的命令，每条带在录像中的起点、退出码和风险；到数据库的转发则是它最近的 1,000 条 SQL 语句（`kind: sql`），每条带 `database` |
 | `GET /api/v1/sessions/{id}/transfers` | `sessions:read` 或 `machines:ssh` | 会话的文件传输 |
 | `POST /api/v1/sessions/{id}/terminate` | `machines:write` 或 `machines:ssh` | 立即结束一个进行中的会话，需给出 `reason`：可由有 `machines:write` 且能看到它的人，或会话自己的主体结束。会话记录、审计日志和聊天会写明是谁、为什么 |
 | `POST /api/v1/sessions/{id}/lock` | `machines:write` 或 `machines:ssh` | 锁定一个带终端的进行中会话，直到解锁，`reason` 选填：能结束它的人都能锁定。使用者输入的内容被丢弃，机器的输出照常录制但不发给对方；连接保持打开，对方的终端、录像、审计日志（`ssh_lock`）和聊天会写明是谁。不带终端的会话得到 `session.not_lockable`。返回锁定信息（`by`、`at`、`reason`） |
@@ -244,7 +244,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `GET /api/v1/sessions/{id}/shares/{share}/join` | 成员的控制台会话，且有 `sessions:read` 或 `machines:ssh` | 通过 WebSocket 加入共享的会话，只能从 Beacon 自己的页面发起，带 `csrf`，链接还要带它的 `code`。服务器先发 `header`（带 `you`：`mode` 和 `capped`，以及 `copy`、`paste`、`watermark`），然后像 `live` 一样发会话的事件，或者发带 `session.share_not_found`、`session.join_forbidden` 的 `error`；键入的字节和浏览器终端一样上行，只有 `mode` 为 `type` 时才会到达机器。Agent 和令牌永远不能加入 |
 | `GET /api/v1/shared-sessions` | `sessions:read` 或 `machines:ssh`，且是成员本人 | 共享给调用者的进行中会话，各自带用于加入的 `url`，只能观看时带 `capped` |
 | `GET /api/v1/machines/{name}/terminal` | 成员的控制台会话，且有 `machines:ssh` | 浏览器终端：通过 WebSocket 打开一个录制的交互式 shell，只能从 Beacon 自己的页面发起，查询参数带会话的 CSRF 密钥 `csrf`，以及 `account`、`cols` 和 `rows`。键入的字节和输出都是二进制消息；`ready`、`exit` 和 `error`（带稳定的 `code` 和成员语言的 `message`）是 JSON。Agent 用 SSH 或 `run_command` |
-| `GET /api/v1/commands` | `sessions:read` 或 `machines:ssh` | 跨会话的命令记录，新的在前：时间、谁、机器、账号、命令、退出码、风险（`high`、`blocked`）。可按 `person`（含其 Agent）、`actor`、`machine`、`kind`、`risk`、`q`、`from`、`to` 筛选；`limit` 和 `offset`，带 `total`。加 `format=csv` 得到 CSV 文件（[导出](#csv-exports)） |
+| `GET /api/v1/commands` | `sessions:read` 或 `machines:ssh` | 跨会话的命令记录，新的在前：时间、谁、机器、账号、命令、退出码、风险（`high`、`blocked`）。经转发发出的 SQL 语句是 `kind` 为 `sql` 的记录，带 `database`、`database_user` 和 `prepared`（[连数据库](../guide/machines.md#databases)）。可按 `person`（含其 Agent）、`actor`、`machine`、`kind`、`risk`、`q`、`from`、`to` 筛选；`limit` 和 `offset`，带 `total`。加 `format=csv` 得到 CSV 文件（[导出](#csv-exports)） |
 | `GET /api/v1/file-transfers` | `sessions:read` 或 `machines:ssh` | 传到机器上和从机器上取下的文件：SFTP 逐个操作、scp 和 rsync 的拷贝、文件工具，带方向、路径、大小和结果（`ok`、`failed`、`denied`）。筛选同命令记录，另有 `operation` 和 `result`。加 `format=csv` 得到 CSV 文件（[导出](#csv-exports)） |
 | `GET /api/v1/jobs` | `sessions:read` 或 `machines:ssh` | 作业，新的在前：调用者自己的，以及能看到其机器会话的作业 |
 | `POST /api/v1/jobs` | `machines:ssh` | 在多台 `machines` 和 `groups` 里的机器上（最多 100 台）执行 `command`，每次 10 台，每台都是一次记录在案的会话，检查与 `run` 相同。立即返回 `202` |

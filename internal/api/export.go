@@ -108,6 +108,14 @@ func csvInt(n *int) string {
 	return strconv.Itoa(*n)
 }
 
+// csvBool is a flag in a cell: true, or empty for false.
+func csvBool(b bool) string {
+	if b {
+		return "true"
+	}
+	return ""
+}
+
 // writeCSV answers with rows under header as the file name-YYYYMMDD-HHMMSS.csv. total is how many rows
 // match (-1: not known), truncated whether more matched than the file holds.
 func writeCSV(w http.ResponseWriter, name string, header []string, rows [][]string, total int, truncated bool) {

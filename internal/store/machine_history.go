@@ -50,17 +50,20 @@ type MachineMetadata struct {
 	Platform string            `json:"platform,omitempty"`
 	Labels   map[string]string `json:"labels,omitempty"`
 	Groups   []string          `json:"groups,omitempty"`
+	// Databases are its database ports; a version from before they were declared has none.
+	Databases []MachineDatabase `json:"databases,omitempty"`
 }
 
 func (m Machine) metadata() MachineMetadata {
 	normalAssets(&m)
 	return MachineMetadata{User: m.User, Critical: m.Critical, Note: m.Note, Accounts: m.Accounts, Platform: m.Platform,
-		Labels: m.Labels, Groups: m.Groups}
+		Labels: m.Labels, Groups: m.Groups, Databases: m.Databases}
 }
 
 // apply sets the machine's restorable settings to md's. Groups that no longer exist are left out.
 func (md MachineMetadata) apply(tx kv.Tx, m *Machine) {
 	m.User, m.Critical, m.Note, m.Accounts, m.Platform, m.Labels = md.User, md.Critical, md.Note, slices.Clone(md.Accounts), md.Platform, maps.Clone(md.Labels)
+	m.Databases = slices.Clone(md.Databases)
 	m.Groups = slices.DeleteFunc(slices.Clone(md.Groups), func(id string) bool { return tx.Get(bucketMachineGroups, []byte(id)) == nil })
 }
 
@@ -87,6 +90,7 @@ type MachineMetadataUpdate struct {
 	Platform  *string            `json:"platform,omitempty"`
 	Labels    *map[string]string `json:"labels,omitempty"`
 	Groups    *[]string          `json:"groups,omitempty"`
+	Databases *[]MachineDatabase `json:"databases,omitempty"` // every database port, replacing them
 	IfVersion *int64             `json:"if_version,omitempty"`
 }
 
@@ -361,6 +365,9 @@ func machineMetadataAudit(before, after Machine, rev MachineRevision) events.Eve
 		if before.PlatformName() != after.PlatformName() {
 			event.Detail += "; platform " + before.PlatformName() + " -> " + after.PlatformName()
 		}
+		if a, b := databasesText(before.Databases), databasesText(after.Databases); a != b {
+			event.Detail += "; databases " + a + " -> " + b
+		}
 	}
 	return event
 }
@@ -387,6 +394,9 @@ func (p MachineMetadataUpdate) apply(m *Machine) {
 	}
 	if p.Groups != nil {
 		m.Groups = slices.Clone(*p.Groups)
+	}
+	if p.Databases != nil {
+		m.Databases = slices.Clone(*p.Databases)
 	}
 	if p.Note != nil {
 		m.Note = strings.TrimSpace(*p.Note)

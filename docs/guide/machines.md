@@ -204,7 +204,7 @@ Sign in as an account with `ssh -l deploy@edge-1 -p 17002 beacon.example.com`, o
 
 **Command rules** are regular expressions (RE2) on the commands run on machines, applied in priority order, lowest first: the first rule that applies decides. `block` refuses the command with the rule's message (`command.blocked` for the tools); `alert` lets it run, marks it and its session high risk and tells the chat; `allow` lets it run, an exception to a rule below it. A rule applies to its subjects (everyone when it names none; a person's rules apply to their agents too) on the machines it selects (every machine, critical ones included, when it selects none).
 
-They are applied exactly to commands: `ssh host command`, `run_command` and jobs. In an interactive shell they are applied, as far as can be told, to each line when it is entered: a blocked line is not entered, and the terminal says why. The channel sees keys, not the line the shell will run, so a line made with tab completion, history, aliases, pasted text or a line editor's moves is checked as typed, and can be missed; with the shell integration Beacon starts bash 4.4 or later with, lines are checked at the prompt only, and an alert rule sees the command the shell reports. An older bash, such as the 4.2 of RHEL 7, gets no integration: its lines are checked and recorded as typed. Treat command rules as a brake against mistakes, not as a boundary: what an account may do on the machine is the boundary.
+They are applied exactly to commands: `ssh host command`, `run_command` and jobs. In an interactive shell they are applied, as far as can be told, to each line when it is entered: a blocked line is not entered, and the terminal says why. The channel sees keys, not the line the shell will run, so a line made with tab completion, history, aliases, pasted text or a line editor's moves is checked as typed, and can be missed; with the shell integration Beacon starts bash 4.4 or later with, lines are checked at the prompt only, and an alert rule sees the command the shell reports. An older bash, such as the 4.2 of RHEL 7, gets no integration: its lines are checked and recorded as typed. Treat command rules as a brake against mistakes, not as a boundary: what an account may do on the machine is the boundary. They do not apply to SQL statements sent through a forwarded port, which are recorded only ([Reach a database](#databases)).
 
 ## Sessions, commands and transfers {#sessions}
 
@@ -218,7 +218,7 @@ A share never gives anyone more than their own access. To join, a person must be
 
 The record names who did what. The recording has a marker for each join and leave, and `beacon: input from NAME` before input whenever the typist changes. A command someone else entered names them in the transcript (`by`) and in its command record. The session's record lists who joined, with their mode and when they joined and left. The audit log has `ssh_share`, `ssh_share_join`, `ssh_share_leave`, `ssh_share_remove` and `ssh_share_end`, and the chat hears of shares, joins, departures and removals.
 
-Every command run on a machine is a **command record**: time, who (a person, or the person's agent), machine, account, command, exit status and risk, searchable across sessions. Every file moved is a **file transfer**: SFTP operation by operation (each checked against `upload` and `download`), `scp` and `rsync` copies, and the file tools, with direction, path, size and result (`denied` when a rule refused it). Both are kept as long as sessions are.
+Every command run on a machine is a **command record**: time, who (a person, or the person's agent), machine, account, command, exit status and risk, searchable across sessions. So is every SQL statement sent in the clear to a database through a forwarded port, with its database ([Reach a database](#databases)). Every file moved is a **file transfer**: SFTP operation by operation (each checked against `upload` and `download`), `scp` and `rsync` copies, and the file tools, with direction, path, size and result (`denied` when a rule refused it). Both are kept as long as sessions are.
 
 **Export CSV** on **Sessions**, **Command records** and **File transfers** downloads what the filters select, the newest first, up to 10,000 rows; when more match, the console says the export stopped there, so narrow the filters to get the rest. Scripts get the same file from the list's own endpoint with `format=csv`. A cell that a spreadsheet would run as a formula (one starting with `=`, `+`, `-` or `@`) starts with a single quote.
 
@@ -238,10 +238,36 @@ A database is reached through the machine that can reach it, with a forwarded po
 
 ```bash
 ssh -p 17002 -N -L 5433:127.0.0.1:5432 db-1@beacon.example.com
-psql -h 127.0.0.1 -p 5433 -U app appdb      # or point DBeaver, DataGrip or any client at 127.0.0.1:5433
+psql "host=127.0.0.1 port=5433 user=app dbname=appdb sslmode=disable"   # or point DBeaver, DataGrip or any client at 127.0.0.1:5433
 ```
 
-The forward is a session: who opened it, from which machine, to which address and port, when, how long and how many bytes, on the session's page and in the audit log; pausing, ending the session or a change of the rules closes it at once. Beacon does not read the database protocol, so command rules and command records do not see SQL statements: keep the database's own audit log (PostgreSQL's `log_statement`, MySQL's audit plugin) for statement-level records, and give agents database accounts with only the rights they need. A web database client and RDP sessions are not part of Beacon ([Goals](../about/goals.md#not-doing)).
+The forward is a session: who opened it, from which machine, to which address and port, when, how long and how many bytes, on the session's page and in the audit log; pausing, ending the session or a change of the rules closes it at once.
+
+**SQL statements.** As Beacon relays a forward to a database's port, it reads the PostgreSQL or MySQL protocol (MariaDB's too) on the way and records each statement the client sends. Each is a command record of kind `sql`: who, the machine, the forward's session, the database and the database user as the client gave them, the time and the statement's text. They are on the forward's session page and under **Command records** (**SQL statements**, or `GET /api/v1/commands?kind=sql`), searched and exported as CSV like any command; a session's page lists its latest 1,000. The forward's own record says which protocol it was read as, the user and the database it signed in to, and how many statements were recorded. Beacon reads a copy of what passes: it never holds the connection up or changes a byte of it.
+
+Which ports are read:
+
+- The ports the machine declares as databases, each a port and `postgres` or `mysql`, on whatever host the forward goes to: **Database ports** in the machine's **Edit**, `databases` in `PATCH /api/v1/machines/{name}` and `save_machine`, or `beacon machine set db-1 -databases 5432=postgres,6432=postgres`.
+- While a machine declares none, a forward to port 5432 is read as PostgreSQL and one to 3306 as MySQL.
+- A forward to any other port is relayed and not read.
+
+What is recorded, and what is not:
+
+- A simple query, and the statement of a prepared statement (PostgreSQL's extended protocol, which most drivers use, and MySQL's `COM_STMT_PREPARE`), as sent. A prepared statement is recorded once, when it is prepared, and marked as such; the times it runs are not recorded again.
+- Never the password or anything else of signing in. Never the values bound to a prepared statement's parameters, which may hold secrets, nor MySQL's query attributes, nor the data of `COPY` and `LOAD DATA LOCAL INFILE`.
+- A literal that a statement sets a password with (`PASSWORD '…'`, `IDENTIFIED BY '…'`) is recorded as `'***'`, as far as can be told. A secret written anywhere else in a statement's text is recorded as sent.
+- A statement over 16 KiB is cut, with a marker that says how long it was.
+- In MySQL, a `USE` statement or a change of database moves the database the next statements are recorded with; whether the server accepted it is not checked.
+
+When Beacon cannot read a forward, it stops reading and goes on relaying; the forward's session page says why, and the statements after that point are not recorded:
+
+- **Encrypted**: the client and the server agreed on TLS (or PostgreSQL's GSSAPI encryption), or the client started TLS at once. Statements are recorded only from clients that do not use TLS. `psql`, MySQL's client and most drivers try TLS first and use it whenever the server offers it, as MySQL 8 does out of the box, so turn it off for connections through Beacon: `sslmode=disable` for PostgreSQL, `--ssl-mode=DISABLED` for MySQL. The SSH channel encrypts the forward as far as the machine; from there to a database on another host the connection is then in the clear, so do this where that network is trusted, or with the database on the machine itself.
+- **Compressed**: a MySQL client and server agreed on the compressed protocol.
+- **Not the protocol expected**: the bytes on a database's port were not PostgreSQL's or MySQL's.
+- **A message over 1 MiB**: a statement larger than that stops the reading.
+- **Beacon fell behind**: rather than slow the connection down, Beacon stops reading it.
+
+Command rules apply to shells and commands, not to SQL: a statement is recorded, never refused or marked high risk, since that would take parsing SQL safely. Keep the database's own audit log (PostgreSQL's `log_statement`, MySQL's audit plugin) where every statement must be on record whatever the client does, and give agents database accounts with only the rights they need. A web database client and RDP sessions are not part of Beacon ([Goals](../about/goals.md#not-doing)).
 
 ## Pause, or stop one agent
 

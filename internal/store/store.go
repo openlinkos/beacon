@@ -1023,6 +1023,9 @@ type Machine struct {
 	Platform string            `json:"platform,omitempty"`
 	Labels   map[string]string `json:"labels,omitempty"`
 	Groups   []string          `json:"groups,omitempty"`
+	// Databases are the ports behind the machine that speak a database's protocol, whose forwards have
+	// their statements recorded (assets.go); none declared, the well-known ports are.
+	Databases []MachineDatabase `json:"databases,omitempty"`
 }
 
 // MachineName is what a machine may be called: its host name, as probe locations are.
@@ -1145,7 +1148,36 @@ type SessionRecord struct {
 	// Participants are the people who joined the session through a share while it ran, each time they
 	// joined.
 	Participants []SessionParticipant `json:"participants,omitempty"`
+
+	// Database is what Beacon read of a forwarded port's database protocol, on a forward to a database
+	// port: set as the forward ends.
+	Database *ForwardDatabase `json:"database,omitempty"`
 }
+
+// ForwardDatabase is what Beacon read of a forward to a database: the protocol it read it as, the user
+// and the database the client signed in to, how many statements it recorded, and, when it stopped
+// reading before the forward ended, why (Unrecorded): the statements after that point are not recorded.
+type ForwardDatabase struct {
+	Kind       string `json:"kind"` // postgres or mysql
+	User       string `json:"user,omitempty"`
+	Name       string `json:"name,omitempty"`
+	Statements int    `json:"statements"`
+	Unrecorded string `json:"unrecorded,omitempty"`
+}
+
+// Why Beacon stopped reading a forward's database protocol (ForwardDatabase.Unrecorded).
+const (
+	// UnrecordedEncrypted: the client and the server agreed on TLS (or GSSAPI encryption).
+	UnrecordedEncrypted = "encrypted"
+	// UnrecordedCompressed: a MySQL client and server agreed on the compressed protocol.
+	UnrecordedCompressed = "compressed"
+	// UnrecordedUnknown: the bytes were not the protocol expected on that port.
+	UnrecordedUnknown = "unknown_protocol"
+	// UnrecordedTooLarge: a message to read was over the inspector's limit (1 MiB).
+	UnrecordedTooLarge = "too_large"
+	// UnrecordedDropped: the inspector fell behind the connection and was dropped.
+	UnrecordedDropped = "dropped"
+)
 
 // SessionParticipant is a person who joined a shared live session: through which share, whether they
 // could type in it (Mode type) or only watch it (watch), and when they joined and left.
