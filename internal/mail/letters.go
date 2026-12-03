@@ -13,12 +13,13 @@ import (
 )
 
 // letter is what one message says, written once for its plain text and its HTML: a subject, which is
-// also its heading; paragraphs; facts (what, when, from where); at most one action, a link with what it
-// does; more paragraphs; and a footer saying where it comes from.
+// also its heading; paragraphs; a code to enter, shown large; facts (what, when, from where); at most one
+// action, a link with what it does; more paragraphs; and a footer saying where it comes from.
 type letter struct {
 	Lang    i18n.Lang
 	Subject string
 	Lines   []string
+	Code    string
 	Facts   []fact
 	Action  *action
 	After   []string
@@ -37,6 +38,7 @@ var page = template.Must(template.New("mail").Parse(`<!DOCTYPE html>
 <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e7e5e4;border-radius:8px;padding:24px">
 <h1 style="margin:0 0 16px;font-size:19px;line-height:1.3">{{.Subject}}</h1>
 {{range .Lines}}<p style="margin:0 0 12px">{{.}}</p>
+{{end}}{{with .Code}}<p style="margin:4px 0 16px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:28px;font-weight:700;letter-spacing:6px">{{.}}</p>
 {{end}}{{if .Facts}}<table role="presentation" style="border-collapse:collapse;margin:4px 0 16px">
 {{range .Facts}}<tr><td style="padding:2px 16px 2px 0;color:#57534e;vertical-align:top;white-space:nowrap">{{.Label}}</td><td style="padding:2px 0;word-break:break-word">{{.Value}}</td></tr>
 {{end}}</table>
@@ -55,6 +57,9 @@ func (l letter) render() (text, html string, err error) {
 	t.WriteString(l.Subject + "\n\n")
 	for _, p := range l.Lines {
 		t.WriteString(p + "\n\n")
+	}
+	if l.Code != "" {
+		t.WriteString("    " + l.Code + "\n\n")
 	}
 	if len(l.Facts) > 0 {
 		for _, f := range l.Facts {

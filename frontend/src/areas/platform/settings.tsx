@@ -95,6 +95,10 @@ function useSections() {
           { path: 'security.require_two_factor', label: t('Require two-factor sign-in of everyone'), help: t('People without it set it up at their next sign-in, before the console opens, and nobody can turn theirs off.'), kind: 'bool' },
           { path: 'security.session_lifetime', label: t('A sign-in lasts'), help: t('From 1h to 720h.'), kind: 'duration' },
           { path: 'security.recent_sign_in', label: t('Recent sign-in for sensitive actions'), help: t('How long a sign-in, or entering the password again, counts as recent for revealing a secret or exporting: from 1m to 12h.'), kind: 'duration' },
+          { path: 'security.password.min_length', label: t('Passwords have at least'), help: t('Characters, from 10 to 128. The password rules apply when a password is chosen: joining, a reset link, a change on My account. Passwords already set keep working; their people see a note on My account after their next sign-in.'), kind: 'number' },
+          { path: 'security.password.min_character_kinds', label: t('Kinds of character'), help: t('How many of lower case, upper case, numbers and symbols a password has: from 0 (any) to 4.'), kind: 'number' },
+          { path: 'security.password.min_strength', label: t('Least strength'), help: t('How hard a password is to guess, as the vault scores it: from 0 (any) to 4 (strong).'), kind: 'number' },
+          { path: 'security.password.refuse_breached', label: t('Refuse passwords found in known breaches'), help: t('Asks Have I Been Pwned, sending the first five characters of the password\'s SHA-1 hash only. While it cannot be reached, new passwords are refused rather than let through unchecked.'), kind: 'bool' },
         ],
       },
       {

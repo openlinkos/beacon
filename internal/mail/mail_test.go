@@ -370,7 +370,7 @@ func TestNoticesGoOnlyToConfirmedAddresses(t *testing.T) {
 func TestEveryNoticeIsWritten(t *testing.T) {
 	set := Settings{Title: "Beacon", PublicURL: "https://beacon.example.com", Location: time.UTC}
 	for _, kind := range []string{NoticeSignIn, NoticePassword, NoticeTwoFactorOff, NoticeKeyAdded, NoticeKeyRemoved, NoticeEmergencyRequested,
-		NoticeEmergencyApproved, NoticeEmergencyGranted, NoticeEmergencyLapsed, NoticeEmailChanged} {
+		NoticeEmergencyApproved, NoticeEmergencyGranted, NoticeEmergencyLapsed, NoticeEmailChanged, NoticeEmailCodesOn, NoticeEmailCodesOff} {
 		for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
 			l, ok := notice(set, lang, "alice", Notice{Kind: kind, NewBrowser: true, Name: "bob", WaitDays: 7, At: time.Now(), Email: "new@example.com"})
 			if !ok || l.Subject == "" || len(l.Lines) == 0 || len(l.After) != 1 || l.Action != nil {
@@ -384,6 +384,74 @@ func TestEveryNoticeIsWritten(t *testing.T) {
 	}
 	if _, ok := notice(set, i18n.EN, "alice", Notice{Kind: NoticeSignIn}); ok {
 		t.Error("a sign-in from a known browser, not remembered, is no notice")
+	}
+}
+
+// TestEmailCodeMessages: a code goes only to a confirmed address, in the person's language, saying the
+// code, what it is for, when it expires and who asked, with no link; sealed in the queue, and dropped
+// undelivered once it expired.
+func TestEmailCodeMessages(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	alice := f.person("alice", "alice@example.com", false, "")
+	bob := f.person("bob", "bob@example.com", true, "")
+	code := Code{Purpose: CodeSignIn, Code: "407193", Expires: f.now.Add(10 * time.Minute), Address: "203.0.113.7",
+		UserAgent: "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0"}
+	if err := f.m.SendCode(alice, code); !errors.Is(err, ErrNoAddress) {
+		t.Fatalf("an unconfirmed address: %v", err)
+	}
+	if err := f.m.SendCode(bob, Code{Purpose: "other", Code: "1"}); !errors.Is(err, ErrNoAddress) {
+		t.Errorf("an unknown purpose: %v", err)
+	}
+	if err := f.m.SendCode(bob, code); err != nil {
+		t.Fatal(err)
+	}
+	q := f.st.QueuedMail()
+	raw, _ := json.Marshal(q)
+	if len(q) != 1 || q[0].Kind != "code:sign_in" || !q[0].Until.Equal(code.Expires) || bytes.Contains(raw, []byte("407193")) {
+		t.Fatalf("queued, sealed, until it expires: %+v", q)
+	}
+	f.m.Deliver(ctx)
+	msgs := f.srv.Wait(1, 5*time.Second)
+	if len(msgs) != 1 || msgs[0].To[0] != "bob@example.com" {
+		t.Fatalf("to the confirmed address: %+v", msgs)
+	}
+	p := parse(t, msgs[0].Data)
+	if got := decode(t, p.header.Get("Subject")); got != "Your code to sign in to Beacon Example" || strings.Contains(got, "407193") {
+		t.Errorf("the subject, without the code: %q", got)
+	}
+	for _, want := range []string{"Enter this code to finish signing in to your account bob on Beacon Example:", "    407193",
+		"Expires: 2026-12-03 17:10 (UTC+08:00)", "203.0.113.7", "Firefox · Linux", "Give this code to nobody"} {
+		if !strings.Contains(p.text, want) {
+			t.Errorf("the text lacks %q:\n%s", want, p.text)
+		}
+	}
+	if !strings.Contains(p.html, ">407193</p>") || strings.Contains(p.html, "<a ") {
+		t.Errorf("the HTML shows the code and has no link:\n%s", p.html)
+	}
+	urls := regexp.MustCompile(`https?://[^\s]+`).FindAllString(p.text, -1)
+	if len(urls) != 1 || strings.TrimSuffix(urls[0], ".") != "https://beacon.example.com" {
+		t.Errorf("a code names Beacon's address and no other: %q", urls)
+	}
+	// every purpose is written, in both languages
+	for _, purpose := range []string{CodeSignIn, CodeEnable, CodeConfirm} {
+		for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
+			l, ok := codeLetter(f.m.settings(), lang, "bob", Code{Purpose: purpose, Code: "123456", Expires: f.now})
+			if !ok || l.Subject == "" || l.Code != "123456" || l.Action != nil {
+				t.Errorf("%s in %s: %+v", purpose, lang, l)
+			}
+		}
+	}
+	// a code the server does not take in time is dropped
+	f.srv.Refuse(1000)
+	if err := f.m.SendCode(bob, code); err != nil {
+		t.Fatal(err)
+	}
+	f.m.Deliver(ctx)
+	f.advance(10 * time.Minute)
+	f.m.Deliver(ctx)
+	if q := f.st.QueuedMail(); len(q) != 0 {
+		t.Fatalf("an expired code still queued: %+v", q)
 	}
 }
 

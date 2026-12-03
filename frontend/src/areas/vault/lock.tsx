@@ -17,6 +17,8 @@ import { useMe } from '../../lib/session'
 import * as webauthn from '../../lib/webauthn'
 import type { RequestOptionsJSON } from '../../lib/webauthn'
 import { Field, PageHeader, SkeletonRows, toast } from '../../ui'
+import { codeError, needsCode, SecondFactorCode } from '../platform/twofactor'
+import type { TwoFactorStatus } from '../platform/twofactor'
 import type { VaultPreferences } from './shared'
 
 // Lock is the vault's lock for this console session. timeout is "15m", "1h" or "browser_restart";
@@ -256,7 +258,7 @@ export function VaultGate({ children }: { children: ReactNode }) {
 function unlockProblem(err: unknown, t: (s: string) => string): string {
   if (err instanceof ApiError) {
     if (err.code === 'auth.bad_password') return t('The password is wrong.')
-    if (err.code === 'auth.bad_code') return t('The code is wrong, or it was just used. Wait for the next code in your authenticator app, or use a recovery code.')
+    if (err.code === 'auth.bad_code' || err.code === 'auth.code_expired') return codeError(err, t)
     if (err.code === 'auth.too_many_failures') return t('Too many failed sign-ins; try again in a few minutes.')
   }
   return errorText(err)
@@ -265,14 +267,14 @@ function unlockProblem(err: unknown, t: (s: string) => string): string {
 function LockScreen() {
   const { t } = useI18n()
   const me = useMe()
-  const twoFactor = useResource<{ enabled: boolean }>(me.kind === 'person' ? '/me/two-factor' : null)
+  const twoFactor = useResource<TwoFactorStatus>(me.kind === 'person' ? '/me/two-factor' : null)
   const keys = useResource<{ available: boolean; passkeys: unknown[] }>(me.kind === 'person' ? '/me/passkeys' : null)
   const withKey = webauthn.supported() && !!keys.data?.available && (keys.data?.passkeys.length ?? 0) > 0
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const withCode = !!twoFactor.data?.enabled
+  const withCode = needsCode(twoFactor.data)
 
   async function unlock(e: FormEvent) {
     e.preventDefault()
@@ -317,12 +319,7 @@ function LockScreen() {
           <input id="vault-unlock-password" type="password" value={password} onChange={e => setPassword(e.target.value)}
             autoComplete="current-password" autoFocus required maxLength={1024} />
         </Field>
-        {withCode && (
-          <Field label={t('Code')} htmlFor="vault-unlock-code">
-            <input id="vault-unlock-code" value={code} onChange={e => setCode(e.target.value)}
-              autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} required maxLength={32} />
-          </Field>
-        )}
+        <SecondFactorCode id="vault-unlock-code" status={twoFactor.data} value={code} onChange={setCode} />
         <div className="form-actions">
           <button type="submit" className="button primary" disabled={busy || !password || twoFactor.loading}>
             <Icon name="lock" size="xs" />

@@ -183,8 +183,14 @@ func (s *Server) signInRefused(w http.ResponseWriter, r *http.Request, username 
 		writeError(w, http.StatusUnauthorized, "auth.bad_credentials", "wrong username or password")
 	case errors.Is(err, store.ErrBadCode):
 		writeError(w, http.StatusUnauthorized, "auth.bad_code", err.Error())
+	case errors.Is(err, store.ErrEmailCodeExpired):
+		writeError(w, http.StatusUnauthorized, "auth.code_expired", err.Error())
 	case errors.Is(err, store.ErrNoChallenge):
 		writeError(w, http.StatusUnauthorized, "auth.challenge_expired", err.Error())
+	case errors.Is(err, errEmailUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "two_factor.email_unavailable", err.Error())
+	case errors.Is(err, store.ErrEmailCodesOff):
+		writeError(w, http.StatusConflict, "two_factor.email_off", err.Error())
 	case errors.Is(err, store.ErrTwoFactorUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "two_factor.unavailable", err.Error())
 	case errors.Is(err, errBadKey):
@@ -263,8 +269,9 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 
 // signInCode is the second step: {challenge, code} or {challenge, credential}, where code is the
 // authenticator's current code or a recovery code (or, when setting up, the new authenticator's first
-// code), and credential a security key's answer to the options POST /sign-in/two-factor/options gave.
-// With remember, this browser skips the second step for 30 days (webauthn.go).
+// code), or with method email the code POST /sign-in/two-factor/email sent (emailcodes.go), and
+// credential a security key's answer to the options POST /sign-in/two-factor/options gave. With
+// remember, this browser skips the second step for 30 days (webauthn.go).
 func (s *Server) signInCode(w http.ResponseWriter, r *http.Request) {
 	if !fromSameSite(w, r) {
 		return
@@ -273,6 +280,7 @@ func (s *Server) signInCode(w http.ResponseWriter, r *http.Request) {
 		Challenge  string          `json:"challenge"`
 		Code       string          `json:"code"`
 		Credential json.RawMessage `json:"credential"`
+		Method     string          `json:"method"` // email for a code sent by email; none: as the account has it
 		Remember   bool            `json:"remember"`
 		Next       string          `json:"next"`
 	}
@@ -285,9 +293,12 @@ func (s *Server) signInCode(w http.ResponseWriter, r *http.Request) {
 	}
 	var step Step
 	var err error
-	if len(in.Credential) > 0 && string(in.Credential) != "null" {
+	switch {
+	case len(in.Credential) > 0 && string(in.Credential) != "null":
 		step, err = s.Auth.KeyStep(r, in.Challenge, in.Credential)
-	} else {
+	case s.Auth.useEmailCode(in.Challenge, in.Method):
+		step, err = s.Auth.EmailCodeStep(r, in.Challenge, in.Code)
+	default:
 		step, err = s.Auth.CodeStep(r, in.Challenge, in.Code)
 	}
 	if err != nil {
@@ -307,7 +318,9 @@ func (s *Server) signOut(w http.ResponseWriter, _ *http.Request, c Session) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// passwordAndCode is what a sensitive change asks for again.
+// passwordAndCode is what a sensitive change asks for again: the password, and a code when the person
+// signs in with codes (from the authenticator app, a recovery code, or the email code POST
+// /sign-in/confirm/email sent).
 type passwordAndCode struct {
 	Password string `json:"password"`
 	Code     string `json:"code"`
@@ -315,7 +328,7 @@ type passwordAndCode struct {
 
 // reconfirm checks the password (and code) again, answering the refusal itself.
 func (s *Server) reconfirm(w http.ResponseWriter, r *http.Request, c Session, in passwordAndCode) bool {
-	err := s.Auth.Reconfirm(r, c.Account.Username, in.Password, in.Code)
+	err := s.Auth.Reconfirm(r, c.Account.Username, in.Password, in.Code, c.Session.Hash)
 	switch {
 	case err == nil:
 		return true
@@ -403,28 +416,34 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, c Sessio
 	case errors.Is(err, store.ErrBadCredentials):
 		s.Auth.countFailure(r, c.Account.Username)
 		writeError(w, http.StatusForbidden, "auth.bad_password", "the current password is wrong")
-	case errors.Is(err, store.ErrPasswordShort), errors.Is(err, store.ErrPasswordLong), errors.Is(err, store.ErrPasswordUsername), errors.Is(err, store.ErrPasswordCommon):
-		writeError(w, http.StatusBadRequest, "password.weak", err.Error())
+	case passwordError(w, err):
 	default:
 		s.peopleError(w, err, "user.not_found")
 	}
 }
 
 // TwoFactorStatus is a person's two-factor sign-in as they see it: Enabled is the authenticator app;
-// SecurityKeys counts their passkeys and security keys, each a second factor too.
+// SecurityKeys counts their passkeys and security keys, each a second factor too; EmailCodes says
+// whether they sign in with codes sent by email (emailcodes.go), and EmailCodesAvailable whether a code
+// can go to them now: a mail server is set and their address is confirmed.
 type TwoFactorStatus struct {
-	Enabled           bool      `json:"enabled"`
-	Since             time.Time `json:"since,omitzero"`
-	RecoveryCodesLeft int       `json:"recovery_codes_left"`
-	SecurityKeys      int       `json:"security_keys"`
-	Required          bool      `json:"required"` // the owner requires it of everyone
+	Enabled             bool      `json:"enabled"`
+	Since               time.Time `json:"since,omitzero"`
+	RecoveryCodesLeft   int       `json:"recovery_codes_left"`
+	SecurityKeys        int       `json:"security_keys"`
+	EmailCodes          bool      `json:"email_codes"`
+	EmailCodesSince     time.Time `json:"email_codes_since,omitzero"`
+	EmailCodesAvailable bool      `json:"email_codes_available"`
+	Required            bool      `json:"required"` // the owner requires it of everyone
 }
 
 func (s *Server) twoFactorStatus(w http.ResponseWriter, _ *http.Request, c Session) {
-	st := TwoFactorStatus{Enabled: c.Account.TwoFactorEnabled(), RecoveryCodesLeft: c.Account.RecoveryCodesLeft(),
-		SecurityKeys: len(c.Account.WebAuthn), Required: s.Auth.policy().RequireTwoFactor}
+	a := c.Account
+	st := TwoFactorStatus{Enabled: a.TwoFactorEnabled(), RecoveryCodesLeft: a.RecoveryCodesLeft(), SecurityKeys: len(a.WebAuthn),
+		EmailCodes: a.EmailCodesOn(), EmailCodesSince: a.EmailCodes, EmailCodesAvailable: s.Mail.Enabled() && mail.Confirmed(a),
+		Required: s.Auth.policy().RequireTwoFactor}
 	if st.Enabled {
-		st.Since = c.Account.TwoFactor.Enabled
+		st.Since = a.TwoFactor.Enabled
 	}
 	writeJSON(w, http.StatusOK, st)
 }
@@ -494,7 +513,8 @@ func (s *Server) confirmTwoFactor(w http.ResponseWriter, r *http.Request, c Sess
 }
 
 // disableTwoFactor turns the authenticator app off, with the password and a code; not while the owner
-// requires two-factor sign-in, unless a passkey or a security key stays. The remembered devices go.
+// requires two-factor sign-in, unless a passkey, a security key or email codes stay. The remembered
+// devices go.
 func (s *Server) disableTwoFactor(w http.ResponseWriter, r *http.Request, c Session) {
 	var in passwordAndCode
 	if !readJSON(w, r, &in) {
@@ -504,7 +524,7 @@ func (s *Server) disableTwoFactor(w http.ResponseWriter, r *http.Request, c Sess
 		s.twoFactorError(w, store.ErrTwoFactorOff)
 		return
 	}
-	if s.Auth.policy().RequireTwoFactor && len(c.Account.WebAuthn) == 0 {
+	if s.Auth.policy().RequireTwoFactor && len(c.Account.WebAuthn) == 0 && !c.Account.EmailCodesOn() {
 		writeError(w, http.StatusConflict, "two_factor.required", "the owner requires two-factor sign-in; set up a new authenticator instead of turning it off")
 		return
 	}

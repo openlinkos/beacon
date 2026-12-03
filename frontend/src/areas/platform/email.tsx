@@ -8,6 +8,8 @@ import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { useMe } from '../../lib/session'
 import { Field, toast } from '../../ui'
+import { codeError, SecondFactorCode } from './twofactor'
+import type { TwoFactorStatus } from './twofactor'
 
 type Own = { email?: string; email_verified?: boolean }
 
@@ -15,7 +17,7 @@ export function EmailSection() {
   const { t } = useI18n()
   const me = useMe()
   const own = useResource<Own>('/users/' + encodeURIComponent(me.username ?? ''))
-  const twoFactor = useResource<{ enabled: boolean }>('/me/two-factor')
+  const twoFactor = useResource<TwoFactorStatus>('/me/two-factor')
   const [email, setEmail] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [password, setPassword] = useState('')
@@ -28,9 +30,8 @@ export function EmailSection() {
   function problem(err: unknown): string {
     if (!(err instanceof ApiError)) return errorText(err)
     switch (err.code) {
-      case 'auth.bad_password': return t('The password is wrong.')
-      case 'auth.bad_code': return t('The code is wrong, or it was just used. Wait for the next code in your authenticator app, or use a recovery code.')
-      case 'auth.too_many_failures': return t('Too many failed sign-ins; try again in a few minutes.')
+      case 'auth.bad_password': case 'auth.bad_code': case 'auth.code_expired': case 'auth.too_many_failures': return codeError(err, t)
+      case 'two_factor.email_on': return t('Email codes are on, so your address stays: change it to another, or turn email codes off first.')
       case 'bad_input': return t('Give one email address, such as alice@example.com.')
       case 'mail.too_soon': return t('A link was sent less than a minute ago; wait for it.')
       case 'mail.off': return t('No mail server is set: an owner sets one in Settings › Email.')
@@ -95,11 +96,7 @@ export function EmailSection() {
               <Field label={t('Password')} htmlFor="email-password">
                 <input id="email-password" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required />
               </Field>
-              {twoFactor.data?.enabled && (
-                <Field label={t('Authenticator code')} htmlFor="email-code">
-                  <input id="email-code" value={code} onChange={e => setCode(e.target.value)} autoComplete="one-time-code" inputMode="numeric" required />
-                </Field>
-              )}
+              <SecondFactorCode id="email-code" status={twoFactor.data} value={code} onChange={setCode} />
             </div>
           </>
         )}

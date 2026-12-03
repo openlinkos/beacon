@@ -20,6 +20,8 @@ const (
 	NoticeEmergencyGranted   = "emergency_granted"   // to the contact: the wait ran out
 	NoticeEmergencyLapsed    = "emergency_lapsed"    // to the grantor: the wait ran out, the contact has access
 	NoticeEmailChanged       = "email_changed"       // to the old address: the address changed or was removed
+	NoticeEmailCodesOn       = "email_codes_on"      // email codes turned on as a second step
+	NoticeEmailCodesOff      = "email_codes_off"     // email codes turned off
 )
 
 // Notice is a security notice for one person: what happened (Kind), when, from where (the client's
@@ -113,10 +115,18 @@ func notice(set Settings, lang i18n.Lang, username string, n Notice) (letter, bo
 	case NoticeTwoFactorOff:
 		l.Subject = i18n.T(lang, "Two-factor sign-in was turned off for your account on %s", title)
 		if n.By != "" {
-			lines = append(lines, i18n.T(lang, "%s reset two-factor sign-in for your account %s on %s: your authenticator app, passkeys, security keys and remembered browsers were removed.", n.By, username, title))
+			lines = append(lines, i18n.T(lang, "%s reset two-factor sign-in for your account %s on %s: your authenticator app, passkeys, security keys, email codes and remembered browsers were removed.", n.By, username, title))
 		} else {
 			lines = append(lines, i18n.T(lang, "The authenticator app was turned off as a second step of signing in to your account %s on %s.", username, title))
 		}
+		after = i18n.T(lang, "If you did not do or ask for this, change your password at once, set two-factor sign-in up again on My account, and tell an owner.")
+	case NoticeEmailCodesOn:
+		l.Subject = i18n.T(lang, "Email codes were turned on for your account on %s", title)
+		lines = append(lines, i18n.T(lang, "Email codes were turned on as a second step of signing in to your account %s on %s: signing in may now ask for a code sent to this address.", username, title))
+		after = i18n.T(lang, "If you did not do this, change your password at once, turn email codes off on My account, and tell an owner.")
+	case NoticeEmailCodesOff:
+		l.Subject = i18n.T(lang, "Email codes were turned off for your account on %s", title)
+		lines = append(lines, i18n.T(lang, "Email codes were turned off as a second step of signing in to your account %s on %s.", username, title))
 		after = i18n.T(lang, "If you did not do or ask for this, change your password at once, set two-factor sign-in up again on My account, and tell an owner.")
 	case NoticeKeyAdded:
 		l.Subject = i18n.T(lang, "A passkey or security key was added to your account on %s", title)
