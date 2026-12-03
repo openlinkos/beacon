@@ -530,3 +530,134 @@ func (t tfaSites) match(uris []URI) (domain, doc string, ok bool) {
 	}
 	return "", "", false
 }
+
+// ---- breaches of an account
+
+// Breach is a breach Have I Been Pwned knows an account was in.
+type Breach struct {
+	Name        string   `json:"name"`
+	Title       string   `json:"title"`
+	Domain      string   `json:"domain,omitempty"`
+	BreachDate  string   `json:"breach_date"` // YYYY-MM-DD
+	PwnCount    int      `json:"pwn_count"`
+	DataClasses []string `json:"data_classes"`
+	Verified    bool     `json:"verified"`
+	// Items are the caller's logins for the breached site under this account whose password has not
+	// changed since the breach: the ones to change first.
+	Items []ReportItem `json:"items"`
+}
+
+// BreachReport is what Have I Been Pwned knows of one account's breaches.
+type BreachReport struct {
+	Account  string   `json:"account"`
+	Breaches []Breach `json:"breaches"`
+}
+
+// MaxBreachAccount is the longest account (an email address or a username) the breach report takes.
+const MaxBreachAccount = 254
+
+// Breaches asks Have I Been Pwned which breaches an account (an email address or a username) was in,
+// as Bitwarden's data breach report does, with the owner's API key, and finds the caller's logins under
+// that account for each breached site whose password is older than the breach. Only the account leaves
+// Beacon. People only; recorded in the vault's audit without the account itself.
+func (s *Service) Breaches(ctx context.Context, p store.Principal, via, account string) (BreachReport, error) {
+	if !p.Person() {
+		return BreachReport{}, ErrDenied
+	}
+	key := s.breachKey()
+	if key == "" {
+		return BreachReport{}, ErrBreachOff
+	}
+	account = strings.TrimSpace(account)
+	if account == "" || len(account) > MaxBreachAccount || strings.ContainsFunc(account, func(r rune) bool { return r <= ' ' || r == 0x7f || r == '/' }) {
+		return BreachReport{}, inputErr("account is an email address or a username, at most 254 characters")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		strings.TrimSuffix(s.d.BreachAPI, "/")+"/breachedaccount/"+url.PathEscape(account)+"?truncateResponse=false", nil)
+	if err != nil {
+		return BreachReport{}, ErrUpstream
+	}
+	req.Header.Set("hibp-api-key", key)
+	req.Header.Set("User-Agent", "Beacon")
+	res, err := s.http.Do(req)
+	if err != nil {
+		return BreachReport{}, ErrUpstream
+	}
+	defer func() { _ = res.Body.Close() }()
+	out := BreachReport{Account: account, Breaches: []Breach{}}
+	var found []struct {
+		Name, Title, Domain, BreachDate string
+		PwnCount                        int
+		DataClasses                     []string
+		IsVerified, IsFabricated        bool
+	}
+	switch res.StatusCode {
+	case http.StatusNotFound: // in no breach
+	case http.StatusOK:
+		if err := json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&found); err != nil {
+			return BreachReport{}, ErrUpstream
+		}
+	default:
+		s.d.Log.Warn("Have I Been Pwned refused the breach report", "status", res.StatusCode)
+		return BreachReport{}, ErrUpstream
+	}
+	type login struct {
+		ref     ReportItem
+		domains []string
+		changed time.Time
+	}
+	var mine []login
+	err = s.read(p, func(st *state, w who) error {
+		st.eachItem(func(it *itemRow) {
+			a := st.itemAccess(w, it)
+			if !it.Deleted.IsZero() || !a.sees() || st.borrowed(w, it) || it.Type != TypeLogin || !strings.EqualFold(it.Summary.Username, account) {
+				return
+			}
+			l := login{ref: ReportItem{ID: it.ID, Name: it.Name, Type: it.Type, Owner: it.Owner, CollectionIDs: slices.Clone(it.Collections)}, changed: it.PasswordChanged}
+			if l.ref.CollectionIDs == nil {
+				l.ref.CollectionIDs = []string{}
+			}
+			if l.changed.IsZero() {
+				l.changed = it.Created
+			}
+			for _, u := range it.Summary.URIs {
+				if _, base := hostOf(strings.TrimSpace(u.URI)); base != "" {
+					l.domains = append(l.domains, base)
+				}
+			}
+			mine = append(mine, l)
+		})
+		return nil
+	})
+	if err != nil {
+		return BreachReport{}, err
+	}
+	for _, f := range found {
+		if f.IsFabricated {
+			continue
+		}
+		b := Breach{Name: f.Name, Title: f.Title, Domain: strings.ToLower(f.Domain), BreachDate: f.BreachDate, PwnCount: f.PwnCount,
+			DataClasses: f.DataClasses, Verified: f.IsVerified, Items: []ReportItem{}}
+		if b.DataClasses == nil {
+			b.DataClasses = []string{}
+		}
+		when, _ := time.Parse(time.DateOnly, f.BreachDate)
+		if b.Domain != "" && !when.IsZero() {
+			_, base := hostOf(b.Domain)
+			for _, l := range mine {
+				if slices.Contains(l.domains, base) && l.changed.Before(when.AddDate(0, 0, 1)) {
+					b.Items = append(b.Items, l.ref)
+				}
+			}
+		}
+		out.Breaches = append(out.Breaches, b)
+	}
+	slices.SortFunc(out.Breaches, func(a, b Breach) int { return strings.Compare(b.BreachDate, a.BreachDate) })
+	err = s.write(ctx, &p, func(st *state, w who) error {
+		st.record(w.event(via, "vault.report.breaches", "", itoa(len(out.Breaches))+" breaches found for an account"))
+		return nil
+	})
+	return out, err
+}

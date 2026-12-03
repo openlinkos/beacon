@@ -519,6 +519,7 @@ func serve(args []string, stderr io.Writer) int {
 			AllowedHosts:   cfg.Credentials.AllowedHosts,
 			ExposedCheck:   cfg.Credentials.ExposedPasswordCheck,
 			TwoFactorCheck: cfg.Credentials.TwoFactorDirectoryCheck,
+			BreachKey:      cfg.Secrets.HIBPAPIKey,
 			Lang:           lang,
 			Log:            log,
 			// attachments' encrypted files, beside the database; backups take this directory too
@@ -684,6 +685,7 @@ func serve(args []string, stderr io.Writer) int {
 				vlt.UpdateSettings(next.Credentials.AllowedHosts, next.Credentials.ExposedPasswordCheck, nextLang, nil)
 			}
 			vlt.SetTwoFactorCheck(next.Credentials.TwoFactorDirectoryCheck)
+			vlt.SetBreachKey(next.Secrets.HIBPAPIKey)
 			vlt.SetAttachmentLimits(next.Credentials.AttachmentLimits())
 			vlt.SetSendFileMax(next.Credentials.SendFileLimit())
 		}

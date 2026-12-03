@@ -81,6 +81,7 @@ var vaultRoutes = []vaultRoute{
 	{"POST " + vaultPath + "/import", vaultImport},
 	{"POST " + vaultPath + "/export", vaultExport},
 	{"GET " + vaultPath + "/reports", vaultReports},
+	{"POST " + vaultPath + "/reports/breaches", vaultBreaches},
 }
 
 // vaultPublicRoute and vaultPublicFileRoute are the routes without a credential: a Send's recipient
@@ -134,6 +135,7 @@ func vaultError(w http.ResponseWriter, err error) {
 		vault.ErrRateLimited:       {http.StatusTooManyRequests, "vault.rate_limited"},
 		vault.ErrNotEmpty:          {http.StatusConflict, "vault.collection_not_empty"},
 		vault.ErrExposedOff:        {http.StatusConflict, "vault.exposed_check_off"},
+		vault.ErrBreachOff:         {http.StatusConflict, "vault.breach_check_off"},
 		vault.ErrUpstream:          {http.StatusServiceUnavailable, "vault.upstream"},
 		vault.ErrAnchorPending:     {http.StatusServiceUnavailable, "vault.anchor_pending"},
 		vault.ErrSendGone:          {http.StatusNotFound, "send.not_found"},
@@ -202,6 +204,7 @@ func vaultStatus(w http.ResponseWriter, _ *http.Request, p store.Principal, v *v
 		"available":                  true,
 		"recent_window_seconds":      int(vault.RecentWindow / time.Second),
 		"exposed_check":              v.ExposedCheckOn(),
+		"breach_check":               v.BreachCheckOn(),
 		"import_formats":             vault.ImportFormats,
 		"types":                      vault.Types,
 		"permissions":                vault.Permissions,
@@ -601,5 +604,18 @@ func vaultReports(w http.ResponseWriter, r *http.Request, p store.Principal, v *
 		in.OldDays = n
 	}
 	out, err := v.Reports(r.Context(), p, "api", in)
+	vaultAnswer(w, http.StatusOK, out, err)
+}
+
+// vaultBreaches asks Have I Been Pwned which breaches an account was in (POST, so that the address is in
+// no URL or access log).
+func vaultBreaches(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in struct {
+		Account string `json:"account"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	out, err := v.Breaches(r.Context(), p, "api", in.Account)
 	vaultAnswer(w, http.StatusOK, out, err)
 }

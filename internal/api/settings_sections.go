@@ -35,7 +35,7 @@ var SettingsSections = map[string]settingsSection{
 	"storage":  {keys: []string{"storage", "victoriametrics", "gateway"}, secrets: []string{"victoriametrics_password"}},
 	// vault is the password vault's: the hosts API credentials may be sent to, and whether the reports
 	// may ask Have I Been Pwned.
-	"vault": {keys: []string{"credentials"}},
+	"vault": {keys: []string{"credentials"}, secrets: []string{"hibp_api_key"}},
 	// alerting is the way to the people on call (monitoring's): grouping, escalation, the Feishu app and
 	// its group bot, Pushover, Bark, the healthchecks.io ping, the agents' hooks with their secrets and
 	// change events, and the older webhook and Slack settings that notification channels replace.
@@ -125,6 +125,8 @@ func sectionView(name string, sec settingsSection, view config.SettingsView) (Se
 				out.Configured["notification_webhook"] = c.NotificationWebhook
 			case "slack_webhook_url":
 				out.Configured["slack_webhook"] = c.SlackWebhook
+			case "hibp_api_key":
+				out.Configured["hibp"] = c.HIBP
 			case agentSecrets:
 				out.Hooks = c.AgentSecrets
 			}
