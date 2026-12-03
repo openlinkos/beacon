@@ -42,13 +42,16 @@ const (
 	ReasonNotFound   = "not_found"   // the Docker Engine has no such container
 	ReasonNotRunning = "not_running" // the container is not running (exited, paused, restarting, …)
 	ReasonUnhealthy  = "unhealthy"   // the container runs, but its health check does not say healthy
+	ReasonProxy      = "proxy"       // the proxy could not be reached, or refused the probe
+	ReasonOAuth2     = "oauth2"      // the OAuth 2 token endpoint gave no token
 )
 
 // Reasons lists every failure reason, for the console's filters and the documentation: a gRPC
 // server's status other than OK is one of its own (GRPCReason).
 var Reasons = append([]string{ReasonDNS, ReasonConnect, ReasonTimeout, ReasonTLS, ReasonNotSSL, ReasonHTTPStatus, ReasonBody,
 	ReasonBanner, ReasonProtocol, ReasonAuth, ReasonManifest, ReasonConfig, ReasonKeyword, ReasonJSON, ReasonNoReply,
-	ReasonDNSAnswer, ReasonRedirects, ReasonNotServing, ReasonNotFound, ReasonNotRunning, ReasonUnhealthy}, grpcReasons()...)
+	ReasonDNSAnswer, ReasonRedirects, ReasonNotServing, ReasonNotFound, ReasonNotRunning, ReasonUnhealthy, ReasonProxy, ReasonOAuth2},
+	grpcReasons()...)
 
 // Sample is one line of the result: name{labels} value. Type is gauge unless set (counter).
 type Sample struct {
@@ -69,13 +72,16 @@ type Result struct {
 // Prober runs probes. RootCAs is nil for the system's roots and Resolver nil for the system's resolver
 // (tests set their own). SecretsDir is the one directory the files modules name (password_file) are read
 // from (secrets.go); empty for DefaultSecretsDir. DockerHost is the Docker Engine the docker prober asks
-// (docker.go), as the probe's operator configured it; empty for DefaultDockerHost.
+// (docker.go), as the probe's operator configured it; empty for DefaultDockerHost. A Prober keeps the
+// OAuth 2 tokens it gets between probes (oauth2.go), so one is meant to run them all; use it by pointer.
 type Prober struct {
 	RootCAs    *x509.CertPool
 	Resolver   *net.Resolver
 	UserAgent  string
 	SecretsDir string
 	DockerHost string
+
+	tokens tokens
 }
 
 // Run probes target with module m, within the module's timeout and ctx.
@@ -149,6 +155,7 @@ func (e *stepError) Unwrap() error { return e.err }
 // classify turns an error from dialling or a request into a reason.
 func classify(ctx context.Context, err error) string {
 	var se *stepError
+	var op *net.OpError
 	var certErr *tls.CertificateVerificationError
 	var recErr tls.RecordHeaderError
 	var unknownAuth x509.UnknownAuthorityError
@@ -160,6 +167,8 @@ func classify(ctx context.Context, err error) string {
 		return se.reason
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || errors.Is(err, os.ErrDeadlineExceeded):
 		return ReasonTimeout
+	case errors.As(err, &op) && strings.HasPrefix(op.Op, "socks "):
+		return socksReason(op.Err)
 	case errors.As(err, &certErr), errors.As(err, &recErr), errors.As(err, &unknownAuth), errors.As(err, &hostErr),
 		errors.As(err, &invalid), errors.As(err, &alert):
 		return ReasonTLS
@@ -250,25 +259,8 @@ func (p *Prober) client(ip IPConfig, follow bool) *http.Client {
 // clientWith is client with at most maxRedirects redirects (0: 10) and, with insecure, no check of the
 // server's certificate.
 func (p *Prober) clientWith(ip IPConfig, follow bool, maxRedirects int, insecure bool) *http.Client {
-	tr := &http.Transport{
-		DialContext:       p.dial(ip),
-		TLSClientConfig:   &tls.Config{RootCAs: p.RootCAs, MinVersion: tls.VersionTLS12, InsecureSkipVerify: insecure}, //nolint:gosec // G402: only when the module asks for it
-		DisableKeepAlives: true,
-		ForceAttemptHTTP2: true,
-	}
-	c := &http.Client{Transport: tr}
-	switch {
-	case !follow:
-		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	case maxRedirects > 0:
-		c.CheckRedirect = func(_ *http.Request, via []*http.Request) error {
-			if len(via) > maxRedirects {
-				return errTooManyRedirects
-			}
-			return nil
-		}
-	}
-	return c
+	conf := &tls.Config{RootCAs: p.RootCAs, MinVersion: tls.VersionTLS12, InsecureSkipVerify: insecure} //nolint:gosec // G402: only when the module asks for it
+	return redirecting(p.transport(ip, conf, nil), follow, maxRedirects)
 }
 
 func (p *Prober) request(ctx context.Context, method, url string, headers map[string]string) (*http.Request, error) {

@@ -98,6 +98,7 @@ It prints the result's metrics and, when it fails, `failed: <reason>: <detail>`.
 - a monitor that does not accept the status the service answers with, or allows no redirects (`http_status`, `redirects`; see `accepted_status` and `max_redirects`);
 - a method the service refuses;
 - a monitor that names a `password_file` the probe's secrets directory does not hold (`config`);
+- a proxy that the location cannot reach or that refuses it (`proxy`), or a token endpoint that gives it no token (`oauth2`; the probe's log says what the endpoint answered);
 - a path that is slow from that location only (`timeout`; see the location's `probe.timeout` and `probe.retries`).
 
 ## Alerts

@@ -276,7 +276,18 @@ func TestMonitors(t *testing.T) {
 		!strings.Contains(string(e.s.ModulesFor(3)), dbModule) {
 		t.Errorf("a gRPC monitor needs protocol 4, and a probe of protocol 3 still gets the rest")
 	}
-	for p := 1; p <= 3; p++ {
+	mtls := monitor.Monitor{ID: "partner", Type: monitor.TypeHTTP, Target: "https://partner.example.com/health", HTTP: &monitor.HTTP{
+		ProxyURL: "socks5h://proxy.example.com:1080", TLSConfig: &monitor.TLSFiles{CertFile: "probe.pem", KeyFile: "probe-key.pem"},
+		OAuth2: &monitor.OAuth2{ClientID: "beacon", ClientSecretFile: "oauth-secret", TokenURL: "https://auth.example.com/token"}}}
+	if _, _, err := e.s.SaveMonitor(ctx, api, mtls, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	mtlsModule := monitor.ModuleName("partner")
+	if e.s.ModuleProtocol(mtlsModule) != 5 || strings.Contains(string(e.s.ModulesFor(4)), mtlsModule) || !strings.Contains(string(e.s.ModulesFor(5)), mtlsModule) ||
+		!strings.Contains(string(e.s.ModulesFor(4)), grpcModule) || strings.Contains(string(e.s.ModulesFor(4)), "oauth2") {
+		t.Errorf("a monitor with a proxy, a client certificate or OAuth 2 needs protocol 5, and a probe of protocol 4 still gets the rest")
+	}
+	for p := 1; p <= 4; p++ {
 		if _, err := probe.ParseModules(e.s.ModulesFor(p)); err != nil {
 			t.Errorf("probes of protocol %d read their modules: %v", p, err)
 		}

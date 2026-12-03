@@ -52,7 +52,8 @@ func usage(w io.Writer) {
   beacon-probe run [-modules FILE] [-secrets-dir DIR] [-docker-host ADDR] MODULE TARGET
                                                      probe once and print the result
   beacon-probe version
-The files modules name (password_file) are read from the secrets directory only, by file name.
+The files modules name (password_file and every other *_file) are read from the secrets directory
+only, by file name.
 Docker containers are asked of -docker-host only (unix:///path or tcp://host:port), never of an
 address a module names; the probe only reads, with GET /containers/{name}/json.
 `)
@@ -88,7 +89,7 @@ func userAgent() string { return "beacon-probe/" + version.Version }
 
 // secretsDirFlag is the one directory the files modules name are read from.
 func secretsDirFlag(fs *flag.FlagSet) *string {
-	return fs.String("secrets-dir", probe.DefaultSecretsDir, "directory of the files modules name in password_file; they are named without a path, and nothing outside it is read")
+	return fs.String("secrets-dir", probe.DefaultSecretsDir, "directory of the files modules name in password_file and the other *_file fields; they are named without a path, and nothing outside it is read")
 }
 
 // dockerHostFlag is the Docker Engine docker modules ask: the operator's, never a module's.
