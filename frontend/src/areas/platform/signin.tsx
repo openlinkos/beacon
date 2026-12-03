@@ -1,7 +1,8 @@
 // Signing in, over REST: the password (POST /sign-in), then, when the account has a second factor or
-// the owner requires one, the code from the authenticator app or a recovery code, or a passkey or
-// security key (POST /sign-in/two-factor, after /sign-in/two-factor/options for a key), with the choice
-// to remember this browser for 30 days. Or a passkey alone (POST /sign-in/passkey/options, then
+// the owner requires one, the code from the authenticator app or a recovery code, a passkey or security
+// key (POST /sign-in/two-factor, after /sign-in/two-factor/options for a key), or a code sent by email
+// (after /sign-in/two-factor/email, with method email), with the choice to remember this browser for 30
+// days. Or a passkey alone (POST /sign-in/passkey/options, then
 // /sign-in/passkey), which counts as both factors. Setting up an authenticator on the way shows its QR
 // code and then the recovery codes, once. The session's cookie is set by the answer; the console then
 // loads as usual.
@@ -11,12 +12,12 @@ import { BeaconMark, Icon } from '../../icons'
 import { api, ApiError } from '../../lib/api'
 import { useI18n, useT } from '../../lib/i18n'
 import * as webauthn from '../../lib/webauthn'
-import { QRCode, RecoveryCodes } from './twofactor'
+import { emailCodeProblem, QRCode, RecoveryCodes } from './twofactor'
 
 type Step = {
   status: 'signed_in' | 'two_factor' | 'two_factor_setup'
   challenge?: string
-  methods?: ('totp' | 'security_key')[]
+  methods?: ('totp' | 'security_key' | 'email')[]
   secret?: string
   otpauth_uri?: string
   recovery_codes?: string[]
@@ -88,9 +89,13 @@ export function SignInPage({ next: rawNext }: { next: string | null }) {
   const [remember, setRemember] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [emailSent, setEmailSent] = useState('') // where the email code went, masked
+  const [byEmail, setByEmail] = useState(false) // the code entered is the one sent by email
   const canUseKeys = useMemo(() => webauthn.supported(), [])
   const methods = step?.status === 'two_factor' ? step.methods ?? ['totp'] : []
-  const withCode = step !== null && (step.status === 'two_factor_setup' || methods.includes('totp'))
+  const withEmail = methods.includes('email')
+  const emailMode = withEmail && (byEmail || !methods.includes('totp'))
+  const withCode = step !== null && (step.status === 'two_factor_setup' || methods.includes('totp') && !emailMode || emailMode && emailSent !== '')
   const withKey = methods.includes('security_key') && canUseKeys
 
   function problem(err: unknown): string {
@@ -100,7 +105,10 @@ export function SignInPage({ next: rawNext }: { next: string | null }) {
       case 'auth.bad_credentials': return t('Wrong username or password.')
       case 'auth.disabled': return t('This account is disabled; an owner can enable it.')
       case 'auth.too_many_failures': return t('Too many failed sign-ins; try again in a few minutes.')
-      case 'auth.bad_code': return t('The code is wrong, or it was just used. Wait for the next code in your authenticator app, or use a recovery code.')
+      case 'auth.bad_code': return emailMode ? t('The code is wrong; enter the latest code Beacon sent to your email.')
+        : t('The code is wrong, or it was just used. Wait for the next code in your authenticator app, or use a recovery code.')
+      case 'auth.code_expired': case 'two_factor.email_unavailable': case 'two_factor.email_too_soon': case 'two_factor.email_limit': case 'mail.queue_full':
+        return emailCodeProblem(err, t) ?? t('Signing in failed; try again.')
       case 'auth.challenge_expired': return t('The sign-in has expired; sign in again with your password.')
       case 'auth.bad_key': return t('The passkey or security key was not accepted. Try again, or sign in another way.')
       case 'webauthn.challenge_expired': return t('The key took too long to answer; try again.')
@@ -113,9 +121,33 @@ export function SignInPage({ next: rawNext }: { next: string | null }) {
   function failed(err: unknown) {
     setError(problem(err))
     if (err instanceof ApiError && err.code === 'auth.challenge_expired') {
-      setStep(null)
-      setCode('')
+      reset()
       setPassword('')
+    }
+  }
+
+  // reset goes back to the first step.
+  function reset() {
+    setStep(null)
+    setCode('')
+    setEmailSent('')
+    setByEmail(false)
+  }
+
+  // sendEmailCode asks for a code by email for this sign-in's second step.
+  async function sendEmailCode() {
+    if (!step) return
+    setBusy(true)
+    setError('')
+    try {
+      const out = await api.post<{ email: string }>('/sign-in/two-factor/email', { challenge: step.challenge })
+      setEmailSent(out.email)
+      setByEmail(true)
+      setCode('')
+    } catch (err) {
+      failed(err)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -168,7 +200,7 @@ export function SignInPage({ next: rawNext }: { next: string | null }) {
         if (out.status === 'signed_in') done(out)
         else setStep(out)
       } else {
-        const out = await api.post<Step>('/sign-in/two-factor', { challenge: step.challenge, code: code.trim(), remember, next })
+        const out = await api.post<Step>('/sign-in/two-factor', { challenge: step.challenge, code: code.trim(), method: emailMode ? 'email' : undefined, remember, next })
         done(out)
       }
     } catch (err) {
@@ -208,15 +240,29 @@ export function SignInPage({ next: rawNext }: { next: string | null }) {
           <>
             <p>{step.status === 'two_factor_setup'
               ? t('The owner requires two-factor sign-in. Add this key to an authenticator app, then enter the code it shows.')
-              : withCode
-                ? t('Enter the code from your authenticator app, or one of your recovery codes.')
-                : t('Use your passkey or security key to finish signing in.')}</p>
+              : emailMode && emailSent
+                ? t('A code is on its way to {address}. It works for 10 minutes; only the latest one does.', { address: emailSent })
+                : emailMode
+                  ? t('Beacon can email a code to the address you confirmed. Ask for one, then enter it here.')
+                  : withCode
+                    ? t('Enter the code from your authenticator app, or one of your recovery codes.')
+                    : t('Use your passkey or security key to finish signing in.')}</p>
             {step.status === 'two_factor_setup' && step.otpauth_uri && <QRCode text={step.otpauth_uri} secret={step.secret} />}
             {withCode && (
               <label className="field">
-                <span>{t('Code')}</span>
-                <input name="code" value={code} onChange={e => setCode(e.target.value)} autoComplete="one-time-code" inputMode="text" autoCapitalize="none" spellCheck={false} required maxLength={32} autoFocus />
+                <span>{emailMode ? t('Code sent to your email') : t('Code')}</span>
+                <input name="code" value={code} onChange={e => setCode(e.target.value)} autoComplete="one-time-code" inputMode={emailMode ? 'numeric' : 'text'} autoCapitalize="none" spellCheck={false} required maxLength={32} autoFocus />
               </label>
+            )}
+            {withEmail && (
+              <button type="button" className="button" onClick={() => void sendEmailCode()} disabled={busy}>
+                <Icon name="mail" size="xs" /><span>{emailSent ? t('Send another code') : emailMode ? t('Email me a code') : t('Email me a code instead')}</span>
+              </button>
+            )}
+            {emailMode && methods.includes('totp') && (
+              <button type="button" className="button" onClick={() => { setByEmail(false); setCode('') }} disabled={busy}>
+                <Icon name="key-square" size="xs" /><span>{t('Use my authenticator app instead')}</span>
+              </button>
             )}
             {withKey && (
               <button type="button" className="button" onClick={() => void withSecurityKey()} disabled={busy}>
@@ -232,7 +278,7 @@ export function SignInPage({ next: rawNext }: { next: string | null }) {
           </>
         )}
         <div className="form-actions">
-          {step && <button type="button" className="button" onClick={() => { setStep(null); setCode(''); setError('') }}>{t('Back')}</button>}
+          {step && <button type="button" className="button" onClick={() => { reset(); setError('') }}>{t('Back')}</button>}
           {(!step || withCode) && <button type="submit" className="button primary" disabled={busy}>{step ? t('Verify') : t('Sign in')}</button>}
         </div>
         {!step && canUseKeys && (

@@ -167,6 +167,12 @@ func newID() string {
 
 // queue seals and queues one message of kind to one address.
 func (s *Service) queue(kind, to string, l letter) error {
+	return s.queueUntil(kind, to, l, time.Time{})
+}
+
+// queueUntil is queue for a message of no use after until (none: tried for a day), which is then dropped
+// undelivered.
+func (s *Service) queueUntil(kind, to string, l letter, until time.Time) error {
 	if !s.Enabled() {
 		return ErrOff
 	}
@@ -187,7 +193,7 @@ func (s *Service) queue(kind, to string, l letter) error {
 	if err != nil {
 		return err
 	}
-	err = s.d.Store.QueueMail(store.QueuedMail{ID: id, Kind: kind, Sealed: box, Created: now, NextAt: now}, maxQueued)
+	err = s.d.Store.QueueMail(store.QueuedMail{ID: id, Kind: kind, Sealed: box, Created: now, NextAt: now, Until: until.UTC()}, maxQueued)
 	if errors.Is(err, store.ErrMailQueueFull) {
 		s.d.Log.Warn("a message was not queued: too many are waiting for the mail server", "kind", kind)
 		return ErrQueueFull
@@ -218,8 +224,9 @@ func (s *Service) Run(ctx context.Context) {
 }
 
 // Deliver sends the messages that are due, a few at a time, the oldest first. A message the server does
-// not take waits a minute, then longer, and is given up after a day; each failure is logged and kept for
-// Settings › Email, never with the address or anything the server answered.
+// not take waits a minute, then longer, and is given up after a day, or dropped once it is of no more use
+// (a code that expired); each failure is logged and kept for Settings › Email, never with the address or
+// anything the server answered.
 func (s *Service) Deliver(ctx context.Context) {
 	if s == nil {
 		return
@@ -232,6 +239,11 @@ func (s *Service) Deliver(ctx context.Context) {
 	for _, m := range s.d.Store.QueuedMail() {
 		if sent >= atOnce || ctx.Err() != nil {
 			return
+		}
+		if !m.Until.IsZero() && !now.Before(m.Until) {
+			s.d.Log.Info("a message of no more use was dropped undelivered", "id", m.ID, "kind", m.Kind, "attempts", m.Attempts)
+			_ = s.d.Store.FinishMail(m, true)
+			continue
 		}
 		if now.Sub(m.Created) > giveUpAfter {
 			s.d.Log.Warn("a message was given up after a day", "id", m.ID, "kind", m.Kind, "attempts", m.Attempts, "last_error", m.LastErr)

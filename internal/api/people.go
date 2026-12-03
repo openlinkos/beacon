@@ -59,6 +59,8 @@ func (s *Server) peopleError(w http.ResponseWriter, err error, notFound string) 
 		writeError(w, http.StatusNotFound, notFound, err.Error())
 	case errors.Is(err, store.ErrTwoFactorOff):
 		writeError(w, http.StatusConflict, "two_factor.off", err.Error())
+	case errors.Is(err, store.ErrEmailCodesNeedAddress):
+		writeError(w, http.StatusConflict, "two_factor.email_on", err.Error())
 	case errors.Is(err, bridge.ErrBadInput), errors.Is(err, store.ErrBadDisplayName):
 		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
 	case errors.Is(err, bridge.ErrUnrecorded), errors.Is(err, store.ErrUnrecorded):

@@ -282,10 +282,11 @@ type Store struct {
 	retired map[string]time.Time // hashes of revoked and replaced secrets, until when (retired.go)
 	recheck func() bool          // read a cached token again before accepting it (recheck.go)
 
-	auditFailed atomic.Pointer[func(AuditEntry, error)] // audit_failure.go
-	twoFactor   atomic.Pointer[twoFactorKey]            // twofactor.go
-	signIns     *events.Log                             // signins.go
-	ceremonies  atomic.Int64                            // when ended WebAuthn ceremonies were last cleared (webauthn.go)
+	auditFailed   atomic.Pointer[func(AuditEntry, error)] // audit_failure.go
+	twoFactor     atomic.Pointer[twoFactorKey]            // twofactor.go
+	passwordCheck atomic.Pointer[PasswordCheck]           // accounts.go: the owner's rules for new passwords
+	signIns       *events.Log                             // signins.go
+	ceremonies    atomic.Int64                            // when ended WebAuthn ceremonies were last cleared (webauthn.go)
 }
 
 // Options is how the database is opened. The zero options beside Path (SQLite) or DSN (PostgreSQL)

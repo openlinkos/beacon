@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-cc7d49ef
+sourceHash: sha256-d01bafaa
 ---
 
 # 与同类产品对比
@@ -21,7 +21,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 57 | 8 | 2 | 1 |
 | JumpServer | 41 | 3 | 8 | 5 |
-| Vaultwarden 和 Bitwarden | 40 | 7 | 7 | 1 |
+| Vaultwarden 和 Bitwarden | 41 | 7 | 7 | 1 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH 以外的所有协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
 
@@ -226,7 +226,7 @@ Beacon 的跳板机只做 SSH。它用五分钟有效的证书连机器，所以
 | 谁改了什么的操作日志 | 是 | 哈希链（[审计日志记谁的名字](../guide/people.md#who-the-audit-log-names)） |
 | 列出和结束人的登录会话 | 是 | [会话与登录日志](../guide/people.md#sessions-and-the-sign-in-log) |
 | 把日志导出成文件 | 是 | 会话、命令记录、文件传输、登录日志和审计日志上的**导出 CSV**：筛选选中的内容，最多 10,000 行，并防范电子表格公式；脚本在同样的端点上加 `format=csv`（[CSV 导出](../reference/api.md#csv-exports)） |
-| 两步验证（TOTP），管理员可以强制要求 | 是 | [两步验证](../guide/people.md#two-factor-sign-in) |
+| 两步验证（TOTP），管理员可以强制要求 | 是 | 发到邮箱的验证码也算（[两步验证](../guide/people.md#two-factor-sign-in)、[邮箱验证码](../guide/people.md#email-codes)） |
 | 通行密钥 | 是 | 只用通行密钥即可登录，算作两步都已完成；通行密钥或安全密钥也可以作为第二步；浏览器可以记住 30 天（[通行密钥和安全密钥](../guide/people.md#passkeys)） |
 | 短信和 RADIUS | 否 | |
 | LDAP、Active Directory、OIDC、SAML、CAS，以及飞书、钉钉或企业微信登录 | 有意不做 | 人只用 Beacon 自己的账号登录（[邀请你的团队](../guide/people.md)） |
@@ -277,7 +277,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | 用户组 | 是 | [个人密码库和集合](../guide/vault.md#sharing) |
 | 集合权限 | 是 | 只看不含密码、查看、可编辑但不含密码、编辑和管理（[个人密码库和集合](../guide/vault.md#sharing)） |
 | 角色：所有者、管理员、经理、用户、自定义 | 部分 | Beacon 的所有者和密码库管理员（所有者指定的人或组）管理所有集合，集合上的 `manage` 大致相当于经理；没有自定义角色（[个人密码库和集合](../guide/vault.md#sharing)） |
-| 策略 | 部分 | 两步验证、密码生成器、不用个人密码库、关闭 Send、最长锁定时间、禁止新建的条目类型和默认匹配方式；没有登录密码规则和 Send 选项（[策略](../guide/vault.md#policies)） |
+| 策略 | 部分 | 两步验证、登录密码规则（长度、字符种类、强度、已知泄露）、密码生成器、不用个人密码库、关闭 Send、最长锁定时间、禁止新建的条目类型和默认匹配方式；没有 Send 选项的策略（[策略](../guide/vault.md#policies)、[密码规则](../guide/people.md#password-rules)） |
 | 事件日志 | 是 | 每次查看、复制、使用、导出、授权和修改，都在审计日志和条目的历史里（[安全](../guide/vault.md#security)） |
 | 管理员帮人恢复账号 | 是 | 所有者生成一个重置密码的链接；因为服务器持有密钥，密码库照样能读（[密码](../guide/people.md#passwords)） |
 | 多个组织 | 否 | 一个 Beacon 只有一个团队 |
@@ -326,7 +326,8 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | --- | --- | --- |
 | 验证器应用的验证码，带恢复码 | 是 | [两步验证](../guide/people.md#two-factor-sign-in) |
 | 安全密钥（WebAuthn），包括经 FIDO2 使用的 YubiKey | 是 | 也支持通行密钥，它还能单独完成登录；不验证证明（attestation）（[通行密钥和安全密钥](../guide/people.md#passkeys)） |
-| 邮件验证码、YubiKey OTP 和 Duo | 否 | |
+| 邮箱验证码 | 是 | 六位数字发到已确认的地址，十分钟内有效，需要设置邮件服务器（[邮箱验证码](../guide/people.md#email-codes)） |
+| YubiKey OTP 和 Duo | 否 | |
 | 记住设备 | 是 | 30 天，仍要输入密码；在我的账号里列出并可忘记（[记住此设备](../guide/people.md#remember-this-device)） |
 
 ### 应用和填写 {#apps-and-filling}
@@ -377,8 +378,8 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 
 **密码库，对比 Vaultwarden 和 Bitwarden：**
 
-- 部分：角色（没有自定义角色）；策略（没有登录密码规则和 Send 选项）；转发服务的邮箱别名（没有 DuckDuckGo，不支持自建服务器）；紧急接管（移交条目，不是账号）；导入（十六种格式）；浏览器扩展（不在应用商店，没有 Safari 版）；命令行（只能在主机上）。
-- 否：在登录里保存通行密钥；多个组织；二维码；邮件验证码、YubiKey OTP 和 Duo；桌面和手机应用；离线使用密码库。
+- 部分：角色（没有自定义角色）；策略（没有 Send 选项的策略）；转发服务的邮箱别名（没有 DuckDuckGo，不支持自建服务器）；紧急接管（移交条目，不是账号）；导入（十六种格式）；浏览器扩展（不在应用商店，没有 Safari 版）；命令行（只能在主机上）。
+- 否：在登录里保存通行密钥；多个组织；二维码；YubiKey OTP 和 Duo；桌面和手机应用；离线使用密码库。
 
 ## 怎样核对 {#how-to-check}
 
@@ -389,6 +390,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | 监控项及其判定 | `internal/monitor`、`internal/monitors`、`internal/probe` | `TestQuorumOfLocations`、`TestDownAfterRetriesUpOnFirstSuccess`、`TestUpsideDownPauseMaintenance`、`TestClearStats` |
 | 通知渠道 | `internal/channels` | `TestChannelsDeliverAndRetry`、`TestTemplatesUsedForFiringAndRecovery` |
 | 邮件、邀请和通知 | `internal/mail`、`internal/api` | `TestQueueRetriesAndKeepsNoSecret`、`TestNoticesGoOnlyToConfirmedAddresses`、`TestInvitationByEmail`、`TestAddressesConfirmedBeforeNotices`、`TestSignInNotices` |
+| 登录：邮箱验证码和密码规则 | `internal/api`、`internal/store`、`internal/passwords` | `TestEmailCodeSignIn`、`TestEmailCodeRefusals`、`TestEmailCodesWithoutAMailer`、`TestEmailCodes`、`TestPasswordRules`、`TestNewPasswordCheck` |
 | 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges`、`TestStatusPageLook`、`TestBadgeLooks` |
 | 跳板机 | `internal/sshgate`、`internal/store`（访问规则、命令规则和定时作业） | `TestAccessRules`、`TestAccessRuleConditions`、`TestRuleConditionsOnTheChannel`、`TestCommandRules`、`TestTerminateAndWatch`、`TestLockSession`、`TestShareSession`、`TestTerminalClipboardAndWatermark`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines`、`TestGatewayAddAndReach`、`TestGatewayHops` |
 | 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestMoreImportFormats`、`TestExportTheOrganisation`、`TestLinkedFields`、`TestForwardedEmailAliases`、`TestReports` |

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b83c9628
+sourceHash: sha256-059cbd9f
 ---
 
 # 安全模型
@@ -14,7 +14,8 @@ Beacon 掌握着 Agent 永远看不见的东西：
 
 ## 谁能做什么 {#who-may-do-what}
 
-- **成员用 Beacon 自己的账号登录**。用户名和密码，argon2id 哈希，角色（viewer、on call、operator、owner），第二步验证可以是身份验证器应用、通行密钥或安全密钥。没有别的入口，也没有外部的身份提供方。见[角色](../guide/people.md#roles)、[两步验证](../guide/people.md#two-factor-sign-in)。
+- **成员用 Beacon 自己的账号登录**。用户名和密码，argon2id 哈希，角色（viewer、on call、operator、owner），第二步验证可以是身份验证器应用、通行密钥或安全密钥，或者发到已确认邮箱的验证码。邮箱验证码只保存 SHA-256，绑定到它的那次登录和所发往的地址，十分钟内有效、只能用一次；没有邮件服务器时不发验证码，只有邮箱验证码的人会被拒绝登录，直到所有者重置他的两步验证。没有别的入口，也没有外部的身份提供方。见[角色](../guide/people.md#roles)、[两步验证](../guide/people.md#two-factor-sign-in)、[邮箱验证码](../guide/people.md#email-codes)。
+- **新密码要符合所有者的规则**。最短长度、字符种类和强度；所有者打开时，还不能出现在已知泄露中：向 Have I Been Pwned 的 range API 查询时只发送密码 SHA-1 的五位十六进制数字并要求填充，查询不了时拒绝密码而不是放行。对已经设置的密码，Beacon 只记下它在最近一次登录时是否符合规则。见[密码规则](../guide/people.md#password-rules)。
 - **Agent 替某一位成员行事，绝不超过这个人**。它以 MCP 的 OAuth 或一个带作用域的令牌登录。它能做什么，即预设在其所有者角色内的范围，每次请求都重新判定。所以所有者被降权，它的 Agent 立刻跟着收窄。见[Agent](../guide/people.md#agents)。
 - **机器的令牌只能以自己的主体写入**，过期的机器写不进任何东西。规则引擎的告警需要规则令牌。
 - **令牌只存 SHA-256 哈希**，带作用域、会过期。失败尝试按地址限流。
@@ -29,7 +30,7 @@ Beacon 掌握着 Agent 永远看不见的东西：
 - **检查哪些内容。** 客户端数据的类型、挑战和来源；依赖方 ID 的哈希；用户在场标志；只用通行密钥登录时还要用户已验证标志，这时它算作两步都已完成；用保存的公钥验证签名（ES256、EdDSA 或 RS256）；还有签名计数器。计数器没有前进，而它和保存的计数器都大于零时，密钥被拒绝，并记一条警告日志：这把密钥可能被复制过。
 - **不验证证明（attestation）。** 接受 `none` 格式。packed 自证明用新密钥检查其签名。其他格式，以及带证书的 packed 证明，都当作 `none`。不检查证书链，大多数网站也不检查，所以 Beacon 既不知道也不限制成员用哪种品牌的验证器。
 - **不保存任何机密。** 每把密钥保存：ID、公钥、签名计数器、传输方式、是否可发现，以及 AAGUID。账号得到一个随机的用户句柄，绝不是用户名。添加和移除密钥需要在控制台会话里近期登录过，记入审计日志（`webauthn_add`、`webauthn_remove`），并回显到告警群。令牌、Agent 和 MCP 客户端都碰不到它们。
-- **记住的设备只跳过第二步。** 随机令牌放在 `HttpOnly`、`Secure`、`SameSite=Lax` 的 cookie 里，只保存 SHA-256，绑定到账号，有效 30 天。每次仍要输入密码。它们记入审计日志（`remembered_device_add`、`remembered_device_remove`）；修改或重设密码、关闭身份验证器应用、重置两步验证，以及在没有应用时移除最后一把密钥，都会让它们全部失效。
+- **记住的设备只跳过第二步。** 随机令牌放在 `HttpOnly`、`Secure`、`SameSite=Lax` 的 cookie 里，只保存 SHA-256，绑定到账号，有效 30 天。每次仍要输入密码。它们记入审计日志（`remembered_device_add`、`remembered_device_remove`）；修改或重设密码、关闭身份验证器应用或邮箱验证码、重置两步验证，以及在没有其他第二步验证时移除最后一把密钥，都会让它们全部失效。
 
 ## SSH 通道 {#the-ssh-channel}
 

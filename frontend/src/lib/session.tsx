@@ -1,6 +1,7 @@
 // Who is signed in: GET /api/v1/me, read once by the shell and given to every page.
 import { createContext, useContext } from 'react'
 import type { TerminalPrefs } from './terminal-prefs'
+import type { PasswordRules } from '../areas/platform/passwordrules'
 
 export type Me = {
   kind: 'person' | 'agent' | 'token'
@@ -35,6 +36,8 @@ export type Me = {
   terminal?: TerminalPrefs // a person's: how the console's terminal looks
   email?: string // a person's address for Beacon's own email
   email_verified?: boolean // they confirmed it: notices go there
+  password_rules?: PasswordRules // a person's: the rules a new password meets
+  password_below_rules?: boolean // their password did not meet them when they last signed in with it
 }
 
 export const MeContext = createContext<Me | null>(null)

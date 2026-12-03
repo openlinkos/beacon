@@ -61,9 +61,10 @@ func (b *Bridge) actOnPerson(who Actor, username, what string) (store.Account, e
 }
 
 // ResetTwoFactor takes a person's second factors off their account, for someone who lost their
-// authenticator and their recovery codes, or their keys: the authenticator app, the passkeys and
-// security keys, and the remembered devices. They sign in with their password alone next, and are asked
-// to set it up again when the owner requires it. Their console sessions end.
+// authenticator and their recovery codes, or their keys, or whose email codes cannot reach them: the
+// authenticator app, the passkeys and security keys, email codes, and the remembered devices. They sign
+// in with their password alone next, and are asked to set it up again when the owner requires it.
+// Their console sessions end.
 func (b *Bridge) ResetTwoFactor(ctx context.Context, who Actor, username string) error {
 	if _, err := b.actOnPerson(who, username, "resetting two-factor sign-in"); err != nil {
 		return err
@@ -100,6 +101,21 @@ func (b *Bridge) PasskeyChanged(ctx context.Context, who Actor, name string, add
 	}
 	if p, ok := b.caller(who); ok && p.Person() {
 		b.notify(ctx, p.User, mail.Notice{Kind: kind, Name: name})
+	}
+}
+
+// EmailCodesChanged tells the alert chat that a person turned email codes on or off as a second step
+// of signing in (the API changes and audits it), and tells their confirmed address.
+func (b *Bridge) EmailCodesChanged(ctx context.Context, who Actor, on bool) {
+	kind := mail.NoticeEmailCodesOff
+	if on {
+		kind = mail.NoticeEmailCodesOn
+		b.echo(ctx, b.t("%s turned email codes on via %s", who.Name, b.viaName(who.Via)))
+	} else {
+		b.echo(ctx, b.t("%s turned email codes off via %s", who.Name, b.viaName(who.Via)))
+	}
+	if p, ok := b.caller(who); ok && p.Person() {
+		b.notify(ctx, p.User, mail.Notice{Kind: kind})
 	}
 }
 

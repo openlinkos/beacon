@@ -46,8 +46,10 @@ func CleanEmail(s string) (string, error) {
 }
 
 // SetEmail gives the account called username an email address ("" removes it), unconfirmed, and
-// withdraws the links that would confirm the one before. The same address again changes nothing. It
-// returns the account before and after; record gives the audit entries written with a change.
+// withdraws the links that would confirm the one before. The same address again changes nothing. While
+// email codes are on, the address may change but not go (ErrEmailCodesNeedAddress): the codes go to the
+// new one once it is confirmed. It returns the account before and after; record gives the audit entries
+// written with a change.
 func (s *Store) SetEmail(username, email string, record Record[Account]) (before, after Account, err error) {
 	email, err = CleanEmail(email)
 	if err != nil {
@@ -61,6 +63,9 @@ func (s *Store) SetEmail(username, email string, record Record[Account]) (before
 		before, after = a, a
 		if a.Email == email {
 			return nil
+		}
+		if email == "" && a.EmailCodesOn() {
+			return ErrEmailCodesNeedAddress
 		}
 		a.Email, a.EmailVerified = email, time.Time{}
 		if err := deleteLinks(tx, func(l AccountLink) bool { return l.Kind == LinkVerify && l.User == username }); err != nil {

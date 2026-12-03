@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/passwords"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -39,6 +40,8 @@ type LinkInfo struct {
 	// Tokens, for a reset, are the tokens of the person's agents that a new password leaves working
 	// unless the reset revokes them too.
 	Tokens []string `json:"tokens,omitempty"`
+	// PasswordRules, for a link that sets a password, are the rules it must meet.
+	PasswordRules *passwords.Rules `json:"password_rules,omitempty"`
 }
 
 // linkBlocked answers 429 when the address has failed too often.
@@ -72,8 +75,7 @@ func (s *Server) linkError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
 	case errors.Is(err, store.ErrExists):
 		writeError(w, http.StatusConflict, "user.exists", err.Error())
-	case errors.Is(err, store.ErrPasswordShort), errors.Is(err, store.ErrPasswordLong), errors.Is(err, store.ErrPasswordUsername), errors.Is(err, store.ErrPasswordCommon):
-		writeError(w, http.StatusBadRequest, "password.weak", err.Error())
+	case passwordError(w, err):
 	case errors.Is(err, bridge.ErrUnrecorded), errors.Is(err, store.ErrUnrecorded):
 		writeError(w, http.StatusServiceUnavailable, "audit.not_recorded", err.Error())
 	default:
@@ -104,6 +106,9 @@ func (s *Server) getLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := LinkInfo{Kind: l.Kind, Role: l.Role, Expires: l.Expires}
+	if l.Kind != store.LinkVerify {
+		out.PasswordRules = s.Auth.rulesView()
+	}
 	switch l.Kind {
 	case store.LinkInvite:
 		out.Note, out.InvitedBy, out.Email = l.Note, l.CreatedBy, l.Email

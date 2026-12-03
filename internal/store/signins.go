@@ -34,7 +34,7 @@ const (
 
 // SignIn is one attempt in the sign-in log. Username is the name given (lower case, at most 64
 // characters), or the person an agent belongs to, with Agent naming the agent; Method is how
-// (MethodPassword, MethodTOTP, MethodRecoveryCode, MethodSecurityKey, MethodPasskey,
+// (MethodPassword, MethodTOTP, MethodRecoveryCode, MethodSecurityKey, MethodEmailCode, MethodPasskey,
 // MethodRememberedDevice, MethodToken, or the SSH channel's own: public_key, certificate). Detail says
 // more, such as the machine on the SSH channel or why it was refused.
 type SignIn struct {
