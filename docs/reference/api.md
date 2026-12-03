@@ -448,7 +448,7 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `GET /api/v1/vault/items` | person or agent | Items without their content, by name; `?type=`, `?folder=` (or `none`), `?collection=` (or `personal`), `?favourite=true`, `?trash=true`, `?search=`, and `?uri=` a web page's address: only logins with an address that [matches it](../guide/vault.md#matching), with the person's equivalent domains, each saying whether it matches on the page's own host (`same_host`). An agent sees only its granted items, never the trash; a browser extension only logins |
 | `POST /api/v1/vault/items` | person | Add an item (`type`, `name`, `notes`, `fields`, `login`, `card`, `identity`, `ssh_key`, `api`, `reprompt`, `collection_ids`, `folder_id`, `favourite`, `generate_key`) to their own vault or collections they may edit |
 | `GET /api/v1/vault/items/{id}` | person or agent | One item with its content, without secrets |
-| `PATCH /api/v1/vault/items/{id}` | person with `edit` | Change an item at its `revision`; what is left out stays. Folder and favourite need only that the person sees it. With `edit_except_secrets`, a change that sends a secret or a hidden field's value, or changes the hidden fields, an SSH key, an API credential's endpoint, method or header, or the collections, answers `vault.denied` |
+| `PATCH /api/v1/vault/items/{id}` | person with `edit` | Change an item at its `revision`; what is left out stays. Folder and favourite need only that the person sees it |
 | `DELETE /api/v1/vault/items/{id}` | person with `edit` | Move it to the trash |
 | `POST /api/v1/vault/items/{id}/restore` | person with `edit` | Bring it back from the trash |
 | `POST /api/v1/vault/items/{id}/purge` | person with `manage` | Delete a trashed item for good |
@@ -463,7 +463,7 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `GET /api/v1/vault/items/{id}/attachments` | person | The item's files: `id`, `name`, `size`, `uploaded_at`, `uploaded_by` |
 | `POST /api/v1/vault/items/{id}/attachments` | person with `edit` | Attach a file: the body is the file, `?name=` its name. At most `credentials.attachment_max_mib`, within the vault's room |
 | `POST /api/v1/vault/items/{id}/attachments/{attachment}/download` | person with `view` | The file, as a reveal: the vault unlocked, and `password` for a reprompt item |
-| `DELETE /api/v1/vault/items/{id}/attachments/{attachment}` | person with `edit` | Delete a file (`edit_except_secrets` cannot) |
+| `DELETE /api/v1/vault/items/{id}/attachments/{attachment}` | person with `edit` | Delete a file |
 | `GET /api/v1/vault/folders` | person | Their folders, each with how many items it holds |
 | `POST /api/v1/vault/folders` | person | Add a folder (`name`); `Work/Clients` nests Clients inside Work |
 | `PATCH /api/v1/vault/folders/{id}` | person | Rename it, and the folders nested in it with it |

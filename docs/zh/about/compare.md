@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3a15c7a5
+sourceHash: sha256-27074782
 ---
 
 # 与同类产品对比
@@ -275,7 +275,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | --- | --- | --- |
 | 集合 | 是 | [个人密码库和集合](../guide/vault.md#sharing) |
 | 用户组 | 是 | [个人密码库和集合](../guide/vault.md#sharing) |
-| 集合权限 | 是 | 只看不含密码、查看、可编辑但不含密码、编辑和管理（[个人密码库和集合](../guide/vault.md#sharing)） |
+| 集合权限 | 是 | 只看不含密码、查看、编辑和管理（[个人密码库和集合](../guide/vault.md#sharing)） |
 | 角色：所有者、管理员、经理、用户、自定义 | 部分 | Beacon 的所有者和密码库管理员（所有者指定的人或组）管理所有集合，集合上的 `manage` 大致相当于经理；没有自定义角色（[个人密码库和集合](../guide/vault.md#sharing)） |
 | 策略 | 有意不做 | Beacon 保管凭据并记录它们的使用，不管制人们怎样使用它们（[安全](../guide/vault.md#security)） |
 | 事件日志 | 是 | 每次查看、复制、使用、导出、授权和修改，都在审计日志和条目的历史里（[安全](../guide/vault.md#security)） |
@@ -393,7 +393,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | 登录：邮箱验证码和密码规则 | `internal/api`、`internal/store`、`internal/passwords` | `TestEmailCodeSignIn`、`TestEmailCodeRefusals`、`TestEmailCodesWithoutAMailer`、`TestEmailCodes`、`TestPasswordRules`、`TestNewPasswordCheck` |
 | 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges`、`TestStatusPageLook`、`TestBadgeLooks` |
 | 跳板机 | `internal/sshgate`、`internal/store`（访问规则、命令规则和定时作业） | `TestAccessRules`、`TestAccessRuleConditions`、`TestRuleConditionsOnTheChannel`、`TestCommandRules`、`TestTerminateAndWatch`、`TestLockSession`、`TestShareSession`、`TestTerminalClipboardAndWatermark`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines`、`TestGatewayAddAndReach`、`TestGatewayHops`、`TestTelnetSession`、`TestTelnetRefused` |
-| 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestMoreImportFormats`、`TestExportTheOrganisation`、`TestLinkedFields`、`TestForwardedEmailAliases`、`TestReports` |
+| 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestMigrateEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestMoreImportFormats`、`TestExportTheOrganisation`、`TestLinkedFields`、`TestForwardedEmailAliases`、`TestReports` |
 | 时间线 | `internal/bridge` | `TestTimeline` |
 | 控制台 | `frontend/src/areas`：monitoring、access、vault 和 platform | 自身没有单元测试；`internal/web` 测试提供它的部分 |
 

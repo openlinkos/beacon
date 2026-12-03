@@ -102,8 +102,7 @@ Any item can hold files of any type, as in Bitwarden: recovery codes, a signed c
 | --- | --- |
 | `view_without_secrets` | see each file's name, size, and who uploaded it when |
 | `view` | also download it, as a reveal: with the vault unlocked, and the password every time for a reprompt item |
-| `edit_except_secrets` | what `view_without_secrets` may, and upload files while the item is out of the trash; never download or delete one |
-| `edit` | what `view` may, and upload and delete files, while the item is out of the trash |
+| `edit` | also upload and delete files, while the item is out of the trash |
 
 Every upload, download and deletion is in the audit log and the item's history, a download before the file leaves Beacon. Agents never reach attachments, whatever their grant.
 
@@ -121,13 +120,10 @@ Owners create collections and manage all of them, and so do the vault's admins, 
 | --- | --- |
 | `view_without_secrets` | see the items without their secrets, and send an API credential's request (the way Bitwarden's "hide passwords" still autofills) |
 | `view` | also reveal and copy secrets and see TOTP codes |
-| `edit_except_secrets` | what `view_without_secrets` may, and add, change, trash and restore items without ever seeing, copying or changing their secrets: Bitwarden's "can edit, except passwords" |
-| `edit` | what `view` and `edit_except_secrets` may together, and move items in or out of the collection |
+| `edit` | also add, change, trash and restore items, and move them in or out of the collection |
 | `manage` | also delete items for good, rename the collection, change its members, delete it, and grant it or its items to agents |
 
-A person's permission on a shared item is what their collections give together: `view` in one and `edit_except_secrets` in another make `edit`. Folders and favourites need only that the person sees the item.
-
-With `edit_except_secrets` a person changes what they see: the name and notes, a login's username and addresses, text and yes/no fields, a card's holder, brand and expiry, an identity's details. A change is refused when it sends a secret (even the one already there, so that nobody can test a guess), a hidden field's value or a new key pair, or when it changes the hidden fields, an SSH key, where an API credential's secret is sent (its endpoint, method or header) or the item's collections; the secrets stay as they were. They may add items with secrets they type, clone an item (the copy has no secrets) and upload files, but never download or delete one. As with `view_without_secrets`, the browser extension neither copies nor fills such a login for them. A login's addresses decide where the extension offers it to the others, so give this permission to people you would trust with that.
+Each permission gives what the one before it gives, and more, so nobody changes an item whose secrets they may not see. A person's permission on a shared item is the strongest their collections give. Folders and favourites need only that the person sees the item. Members who had `edit_except_secrets`, a permission of earlier builds, have `view_without_secrets` instead, from the first start of this version, which the audit log records for each collection.
 
 ## Agents: use without seeing {#agents}
 

@@ -480,8 +480,8 @@ func (s *Service) DeleteAttachment(ctx context.Context, p store.Principal, via, 
 		switch {
 		case i < 0:
 			return ErrNotFound
-		case !st.itemAccess(w, it).canEdit() || !st.itemAccess(w, it).canSecrets():
-			return ErrDenied // a file is a secret: deleting one needs seeing it
+		case !st.itemAccess(w, it).canEdit():
+			return ErrDenied
 		case !it.Deleted.IsZero():
 			return inputErr("restore the item from the trash before changing it")
 		}

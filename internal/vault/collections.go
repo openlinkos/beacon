@@ -116,7 +116,7 @@ func (s *Service) checkMembers(ms []Member) ([]Member, error) {
 	for _, m := range ms {
 		m.Name = strings.TrimSpace(m.Name)
 		if accessOf(m.Permission) == accessNone {
-			return nil, inputErr("a member's permission is view_without_secrets, view, edit_except_secrets, edit or manage")
+			return nil, inputErr("a member's permission is view_without_secrets, view, edit or manage")
 		}
 		switch m.Kind {
 		case MemberPerson:

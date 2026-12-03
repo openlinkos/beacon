@@ -203,7 +203,7 @@ components:
             folder_id: {type: string, description: "The caller's own folder"}
             favourite: {type: boolean, description: "The caller's own mark"}
             reprompt: {type: boolean, description: "Secrets need the person's password every time"}
-            permission: {type: string, enum: [view_without_secrets, view, edit_except_secrets, edit, manage], description: "A person's permission: what their collections give together (view and edit_except_secrets make edit)"}
+            permission: {type: string, enum: [view_without_secrets, view, edit, manage], description: "A person's permission: the strongest their collections give"}
             same_host: {type: boolean, description: "In a list for a page's address (uri): one of the login's addresses that match the page is on the page's own host and port, never only its base domain or an equivalent domain. What a browser extension fills when a page loads"}
             grant:
               type: object
@@ -300,7 +300,7 @@ components:
       properties:
         kind: {type: string, enum: [person, group]}
         name: {type: string}
-        permission: {type: string, enum: [view_without_secrets, view, edit_except_secrets, edit, manage]}
+        permission: {type: string, enum: [view_without_secrets, view, edit, manage]}
     VaultCollection:
       type: object
       required: [id, name, members, permission, items, revision]
@@ -309,7 +309,7 @@ components:
         name: {type: string}
         description: {type: string}
         members: {type: array, items: {$ref: "#/components/schemas/VaultMember"}}
-        permission: {type: string, enum: [view_without_secrets, view, edit_except_secrets, edit, manage], description: "The caller's; owners manage every collection"}
+        permission: {type: string, enum: [view_without_secrets, view, edit, manage], description: "The caller's; owners manage every collection"}
         items: {type: integer}
         revision: {type: integer}
         created_at: {type: string, format: date-time}
@@ -2841,7 +2841,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Change an item
-      description: "A person with edit (folder and favourite: anyone who sees it). Secrets that change go to the password history (the last 5). With edit_except_secrets, only what the person sees changes: a body with a secret value (a password, a TOTP, a card's number or code, a document number, a private key, an API secret, a hidden field's value, generate_key), or that changes the hidden fields, an SSH key's public half, an API credential's endpoint, method or header, or the collections, is refused (vault.denied)."
+      description: "A person with edit (folder and favourite: anyone who sees it). Secrets that change go to the password history (the last 5)."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -2971,7 +2971,7 @@ paths:
     post:
       tags: [Governance]
       summary: Reveal an item's secrets
-      description: "A person with view (edit_except_secrets is not enough) and, in the console, the vault unlocked there (vault.locked otherwise), from a browser extension a recent sign-in (password every time for a reprompt item), naming the field and purpose (view, copy or fill) for the audit log; an agent with a read grant, giving its reason. A browser extension's device credential reveals only a login's password (field password) or its current TOTP code (field totp), to copy or fill, and gets the username, the addresses and that one secret (never the TOTP's secret, notes, custom fields or password history); recorded with via extension. Recorded before the secrets are unsealed. Limited to 60 in 10 minutes."
+      description: "A person with view and, in the console, the vault unlocked there (vault.locked otherwise), from a browser extension a recent sign-in (password every time for a reprompt item), naming the field and purpose (view, copy or fill) for the audit log; an agent with a read grant, giving its reason. A browser extension's device credential reveals only a login's password (field password) or its current TOTP code (field totp), to copy or fill, and gets the username, the addresses and that one secret (never the TOTP's secret, notes, custom fields or password history); recorded with via extension. Recorded before the secrets are unsealed. Limited to 60 in 10 minutes."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -3075,7 +3075,7 @@ paths:
     post:
       tags: [Governance]
       summary: Download an attachment
-      description: "As a reveal: a person with view on the item (view_without_secrets and edit_except_secrets are not enough), the vault unlocked in the console, and password for a reprompt item. Recorded before the file is sent. Agents cannot."
+      description: "As a reveal: a person with view on the item (view_without_secrets is not enough), the vault unlocked in the console, and password for a reprompt item. Recorded before the file is sent. Agents cannot."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
         - {name: attachment, in: path, required: true, schema: {type: string}}

@@ -1,11 +1,6 @@
 // The add and edit form for an item, by type, with the password generator beside the password. On a
 // change, a secret field left empty keeps its value (the API leaves out what is not sent), and a
 // hidden custom field keeps its value unless a new one is typed.
-//
-// A person whose permission edits an item without its secrets (edit except secrets) changes it here too,
-// limited: its secrets are neither shown nor sent, hidden custom fields go back by name without a value
-// and stay as they were, an SSH key and an API credential's address stay as they are, and so do its
-// collections. The vault refuses a change that sends any of them.
 import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
@@ -13,7 +8,7 @@ import { api, ApiError, errorText } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { Field, Modal, toast } from '../../ui'
 import { HistoryButton, UsernameGeneratorInline } from './generator'
-import { canSeeSecrets, defaultPasswordOptions, generatePassword, itemTypes, rememberGenerated, strengthOf, typeOf } from './shared'
+import { defaultPasswordOptions, generatePassword, itemTypes, rememberGenerated, strengthOf, typeOf } from './shared'
 import type { APICredential, Card, Collection, CustomField, Folder, Identity, Item, ItemType, Login, PasswordOptions, SSHKey, URIEntry } from './shared'
 
 type Draft = {
@@ -86,31 +81,20 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
   const setIn = <S extends 'login' | 'card' | 'identity' | 'ssh_key' | 'api'>(section: S, k: keyof Draft[S], v: string) =>
     setD(x => ({ ...x, [section]: { ...x[section], [k]: v } }))
   const editing = !!item
-  const limited = !!item && !canSeeSecrets(item.permission) // edits it without its secrets
-  const secretHint = limited ? t('Your permission does not show or change this.') : editing ? t('Leave empty to keep the current value') : undefined
+  const secretHint = editing ? t('Leave empty to keep the current value') : undefined
   const shared = item ? item.collection_ids.length > 0 : d.collection_ids.length > 0
 
   function body() {
     const out: Record<string, unknown> = {
       name: d.name.trim(), notes: d.notes, reprompt: d.reprompt, favourite: d.favourite, folder_id: d.folder_id,
-      fields: d.fields.filter(f => f.name.trim() !== '').map(f => (f.type === 'hidden' && (limited || !f.value) ? { name: f.name, type: f.type } : f)),
+      fields: d.fields.filter(f => f.name.trim() !== '').map(f => (f.type === 'hidden' && !f.value ? { name: f.name, type: f.type } : f)),
     }
     if (!editing) {
       out.type = d.type
       out.collection_ids = d.collection_ids
     } else {
       out.revision = item!.revision
-      if (!limited && d.collection_ids.join() !== item!.collection_ids.join() && d.collection_ids.length > 0) out.collection_ids = d.collection_ids
-    }
-    if (limited) {
-      // Never a secret, not even an empty one; an SSH key and an API credential are left out whole, so
-      // they stay as they are.
-      switch (d.type) {
-        case 'login': out.login = without({ ...d.login, uris: d.login.uris.filter(u => u.uri.trim() !== '') }, loginSecrets); break
-        case 'card': out.card = without(d.card, cardSecrets); break
-        case 'identity': out.identity = without(d.identity, identitySecrets); break
-      }
-      return out
+      if (d.collection_ids.join() !== item!.collection_ids.join() && d.collection_ids.length > 0) out.collection_ids = d.collection_ids
     }
     const clean = <T extends object>(o: T, secrets: (keyof T)[]): T => {
       const c = { ...o }
@@ -148,10 +132,10 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
     }
   }
 
-  const input = (id: string, label: string, value: string | undefined, onChange: (v: string) => void, extra: { type?: string; mono?: boolean; help?: string; placeholder?: string; auto?: string; disabled?: boolean } = {}) => (
+  const input = (id: string, label: string, value: string | undefined, onChange: (v: string) => void, extra: { type?: string; mono?: boolean; help?: string; placeholder?: string; auto?: string } = {}) => (
     <Field label={label} htmlFor={id} help={extra.help}>
       <input id={id} type={extra.type ?? 'text'} className={extra.mono ? 'mono' : undefined} value={value ?? ''} placeholder={extra.placeholder}
-        autoComplete={extra.auto ?? 'off'} spellCheck={false} disabled={extra.disabled} onChange={e => onChange(e.target.value)} />
+        autoComplete={extra.auto ?? 'off'} spellCheck={false} onChange={e => onChange(e.target.value)} />
     </Field>
   )
 
@@ -192,18 +176,16 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
               onUse={v => { setIn('login', 'username', v); setUsernames(false) }} />}
             <Field label={t('Password')} htmlFor="vi-password" help={secretHint}>
               <div className="vault-input-with">
-                <input id="vi-password" type="password" className="mono" value={d.login.password ?? ''} autoComplete="new-password" disabled={limited}
+                <input id="vi-password" type="password" className="mono" value={d.login.password ?? ''} autoComplete="new-password"
                   onChange={e => setIn('login', 'password', e.target.value)} />
-                {!limited && (
-                  <button type="button" className="button" onClick={() => setGenerator(g => !g)} aria-expanded={generator}>
-                    <Icon name="wand" size="xs" />
-                    <span>{t('Generate')}</span>
-                  </button>
-                )}
+                <button type="button" className="button" onClick={() => setGenerator(g => !g)} aria-expanded={generator}>
+                  <Icon name="wand" size="xs" />
+                  <span>{t('Generate')}</span>
+                </button>
               </div>
             </Field>
-            {generator && !limited && <GeneratorInline onUse={v => { setIn('login', 'password', v); setGenerator(false) }} />}
-            {input('vi-totp', t('TOTP secret or otpauth:// address'), d.login.totp, v => setIn('login', 'totp', v), { mono: true, help: secretHint, disabled: limited })}
+            {generator && <GeneratorInline onUse={v => { setIn('login', 'password', v); setGenerator(false) }} />}
+            {input('vi-totp', t('TOTP secret or otpauth:// address'), d.login.totp, v => setIn('login', 'totp', v), { mono: true, help: secretHint })}
             <Field label={t('Websites')}>
               <div className="vault-uris">
                 {d.login.uris.map((u, i) => (
@@ -231,11 +213,11 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
           <Section title={t(typeOf('card').label)}>
             {input('vi-holder', t('Cardholder'), d.card.cardholder_name, v => setIn('card', 'cardholder_name', v))}
             {input('vi-brand', t('Brand'), d.card.brand, v => setIn('card', 'brand', v), { placeholder: 'Visa' })}
-            {input('vi-number', t('Number'), d.card.number, v => setIn('card', 'number', v), { mono: true, help: secretHint, disabled: limited })}
+            {input('vi-number', t('Number'), d.card.number, v => setIn('card', 'number', v), { mono: true, help: secretHint })}
             <div className="form-row">
               {input('vi-month', t('Expiry month'), d.card.exp_month, v => setIn('card', 'exp_month', v), { placeholder: '12' })}
               {input('vi-year', t('Expiry year'), d.card.exp_year, v => setIn('card', 'exp_year', v), { placeholder: '2030' })}
-              {input('vi-code', t('Security code'), d.card.code, v => setIn('card', 'code', v), { type: 'password', help: secretHint, disabled: limited })}
+              {input('vi-code', t('Security code'), d.card.code, v => setIn('card', 'code', v), { type: 'password', help: secretHint })}
             </div>
           </Section>
         )}
@@ -262,63 +244,59 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
               {input('vi-country', t('Country'), d.identity.country, v => setIn('identity', 'country', v))}
             </div>
             <div className="form-row">
-              {input('vi-ssn', t('National insurance or social security number'), d.identity.ssn, v => setIn('identity', 'ssn', v), { help: secretHint, disabled: limited })}
-              {input('vi-passport', t('Passport number'), d.identity.passport_number, v => setIn('identity', 'passport_number', v), { help: secretHint, disabled: limited })}
-              {input('vi-licence', t('Licence number'), d.identity.license_number, v => setIn('identity', 'license_number', v), { help: secretHint, disabled: limited })}
+              {input('vi-ssn', t('National insurance or social security number'), d.identity.ssn, v => setIn('identity', 'ssn', v), { help: secretHint })}
+              {input('vi-passport', t('Passport number'), d.identity.passport_number, v => setIn('identity', 'passport_number', v), { help: secretHint })}
+              {input('vi-licence', t('Licence number'), d.identity.license_number, v => setIn('identity', 'license_number', v), { help: secretHint })}
             </div>
           </Section>
         )}
         {d.type === 'ssh_key' && (
           <Section title={t(typeOf('ssh_key').label)}>
-            {!limited && (
-              <label className="checkbox-row">
-                <input type="checkbox" checked={d.generate_key} onChange={e => set('generate_key', e.target.checked)} />
-                <span>{editing ? t('Replace it with a new Ed25519 key pair') : t('Generate a new Ed25519 key pair')}</span>
-              </label>
-            )}
+            <label className="checkbox-row">
+              <input type="checkbox" checked={d.generate_key} onChange={e => set('generate_key', e.target.checked)} />
+              <span>{editing ? t('Replace it with a new Ed25519 key pair') : t('Generate a new Ed25519 key pair')}</span>
+            </label>
             {!d.generate_key && (
               <>
                 <Field label={t('Private key')} htmlFor="vi-private" help={secretHint}>
-                  <textarea id="vi-private" className="mono" rows={5} value={d.ssh_key.private_key ?? ''} spellCheck={false} disabled={limited}
-                    placeholder={limited ? undefined : '-----BEGIN OPENSSH PRIVATE KEY-----'} onChange={e => setIn('ssh_key', 'private_key', e.target.value)} />
+                  <textarea id="vi-private" className="mono" rows={5} value={d.ssh_key.private_key ?? ''} spellCheck={false}
+                    placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" onChange={e => setIn('ssh_key', 'private_key', e.target.value)} />
                 </Field>
                 {input('vi-public', t('Public key'), d.ssh_key.public_key, v => setIn('ssh_key', 'public_key', v),
-                  { mono: true, help: limited ? t('Your permission does not change the key pair.') : t('Worked out from the private key when left empty'), disabled: limited })}
+                  { mono: true, help: t('Worked out from the private key when left empty') })}
               </>
             )}
           </Section>
         )}
         {d.type === 'api' && (
           <Section title={t(typeOf('api').label)}>
-            {input('vi-endpoint', t('Endpoint'), d.api.endpoint, v => setIn('api', 'endpoint', v), { mono: true, placeholder: 'https://api.example.com/v1', disabled: limited,
-              help: limited ? t('Your permission does not change where the secret is sent.') : t('Agents with a grant can send requests here, under this address, without seeing the secret.') })}
+            {input('vi-endpoint', t('Endpoint'), d.api.endpoint, v => setIn('api', 'endpoint', v), { mono: true, placeholder: 'https://api.example.com/v1',
+              help: t('Agents with a grant can send requests here, under this address, without seeing the secret.') })}
             <div className="form-row">
               <Field label={t('Method')} htmlFor="vi-method">
-                <select id="vi-method" value={d.api.method ?? 'GET'} disabled={limited} onChange={e => setIn('api', 'method', e.target.value)}>
+                <select id="vi-method" value={d.api.method ?? 'GET'} onChange={e => setIn('api', 'method', e.target.value)}>
                   {['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].map(m => <option key={m}>{m}</option>)}
                 </select>
               </Field>
-              {input('vi-header', t('Header'), d.api.header_name, v => setIn('api', 'header_name', v), { mono: true, placeholder: 'Authorization', help: t('Empty: Authorization: Bearer'), disabled: limited })}
+              {input('vi-header', t('Header'), d.api.header_name, v => setIn('api', 'header_name', v), { mono: true, placeholder: 'Authorization', help: t('Empty: Authorization: Bearer') })}
             </div>
-            {input('vi-secret', t('Secret'), d.api.secret, v => setIn('api', 'secret', v), { type: 'password', mono: true, help: secretHint, auto: 'new-password', disabled: limited })}
+            {input('vi-secret', t('Secret'), d.api.secret, v => setIn('api', 'secret', v), { type: 'password', mono: true, help: secretHint, auto: 'new-password' })}
           </Section>
         )}
 
         <Section title={t('Custom fields')}>
           {d.fields.map((f, i) => {
-            // Without the secrets, a hidden field is kept as it is: its name and type too.
-            const fixed = limited && f.type === 'hidden'
             return (
               <div key={i} className="vault-custom-field">
-                <input value={f.name} placeholder={t('Name')} aria-label={t('Field name')} disabled={fixed}
+                <input value={f.name} placeholder={t('Name')} aria-label={t('Field name')}
                   onChange={e => set('fields', d.fields.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
-                <select value={f.type} aria-label={t('Field type')} disabled={fixed}
+                <select value={f.type} aria-label={t('Field type')}
                   onChange={e => {
                     const type = e.target.value as CustomField['type']
                     set('fields', d.fields.map((x, j) => (j === i ? { ...x, type, value: type === 'linked' ? 'username' : '' } : x)))
                   }}>
                   <option value="text">{t('Text')}</option>
-                  {(!limited || fixed) && <option value="hidden">{t('Hidden')}</option>}
+                  <option value="hidden">{t('Hidden')}</option>
                   <option value="boolean">{t('Yes or no')}</option>
                   {(d.type === 'login' || f.type === 'linked') && <option value="linked">{t('Linked')}</option>}
                 </select>
@@ -336,23 +314,16 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
                   </select>
                 )}
                 {(f.type === 'text' || f.type === 'hidden') && (
-                  <input type={f.type === 'hidden' ? 'password' : 'text'} value={fixed ? '' : f.value ?? ''} aria-label={t('Value')} disabled={fixed}
+                  <input type={f.type === 'hidden' ? 'password' : 'text'} value={f.value ?? ''} aria-label={t('Value')}
                     placeholder={f.type === 'hidden' && editing ? t('Unchanged') : ''} autoComplete="off"
                     onChange={e => set('fields', d.fields.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
                 )}
-                {fixed
-                  ? <span aria-hidden="true" />
-                  : (
-                    <button type="button" className="icon-button" aria-label={t('Remove')} onClick={() => set('fields', d.fields.filter((_, j) => j !== i))}>
-                      <Icon name="x" size="xs" />
-                    </button>
-                  )}
+                <button type="button" className="icon-button" aria-label={t('Remove')} onClick={() => set('fields', d.fields.filter((_, j) => j !== i))}>
+                  <Icon name="x" size="xs" />
+                </button>
               </div>
             )
           })}
-          {limited && d.fields.some(f => f.type === 'hidden') && (
-            <small className="muted-text">{t('Hidden fields stay as they are: your permission does not show or change them.')}</small>
-          )}
           {d.fields.some(f => f.type === 'linked') && (
             <small className="muted-text">{t('A linked field\'s name is the page\'s field, by its id, name, label or placeholder; the browser extension fills the login\'s username or password there.')}</small>
           )}
@@ -373,7 +344,7 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
                 {folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
               </select>
             </Field>
-            <Field label={t('Owner')} help={limited ? t('Your permission does not move it to other collections.') : undefined}>
+            <Field label={t('Owner')}>
               <div className="vault-collections-choice">
                 {(!editing || !shared) && (
                   <label className="checkbox-row">
@@ -383,7 +354,7 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
                 )}
                 {collections.map(c => (
                   <label key={c.id} className="checkbox-row">
-                    <input type="checkbox" checked={d.collection_ids.includes(c.id)} disabled={limited}
+                    <input type="checkbox" checked={d.collection_ids.includes(c.id)}
                       onChange={e => set('collection_ids', e.target.checked ? [...d.collection_ids, c.id] : d.collection_ids.filter(x => x !== c.id))} />
                     <span>{c.name}</span>
                   </label>

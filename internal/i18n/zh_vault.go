@@ -73,8 +73,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 
 	"Also reveals and copies secrets and sees TOTP codes.": "还能查看、复制密钥和看到 TOTP 验证码。",
 
-	"Adds, changes, trashes and restores items, but never sees, copies or changes their secrets.": "能添加、修改条目，移入回收站和恢复，但看不到、不能复制也不能修改其中的密钥。",
-	"Reveals and copies secrets, and adds, changes, trashes and restores items.":                  "能查看、复制密钥，也能添加、修改条目，移入回收站和恢复。",
+	"Reveals and copies secrets, and adds, changes, trashes and restores items.": "能查看、复制密钥，也能添加、修改条目，移入回收站和恢复。",
 
 	"Also changes the members, deletes items for good and gives agents access.": "还能修改成员、永久删除条目和给 Agent 授权。",
 
@@ -583,14 +582,6 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Downloaded and decrypted in this browser.":                                                    "已在这个浏览器里下载并解密。",
 	"The file does not open with this link's key: it may have been changed on the way. Try again.": "这个链接的密钥打不开该文件：它可能在传输中被改动了。请重试。",
 	"Largest file Send (MiB)":                                                                      "文件 Send 的上限（MiB）",
-
-	// edit, except secrets
-	"Edit, except secrets":                                                          "编辑，不含密钥",
-	"Your permission does not show or change this.":                                 "你的权限看不到也不能修改这一项。",
-	"Your permission does not change the key pair.":                                 "你的权限不能修改这对密钥。",
-	"Your permission does not change where the secret is sent.":                     "你的权限不能修改密钥发往的地址。",
-	"Your permission does not move it to other collections.":                        "你的权限不能把它移到其他集合。",
-	"Hidden fields stay as they are: your permission does not show or change them.": "隐藏字段保持不变：你的权限看不到也不能修改它们。",
 
 	// domain rules
 	"Domain rules":       "域名规则",
