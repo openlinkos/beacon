@@ -145,20 +145,8 @@ func (g *Gate) telnetShell(ctx context.Context, who Actor, m store.Machine, io S
 		return nil
 	}
 	s.takeTelnetInput(tc.secrets, &lineScreen{g: g, who: who, m: m, s: s},
-		func(p []byte) error {
-			e, err := tc.send(p)
-			if err != nil {
-				return err
-			}
-			return echo(e)
-		},
-		func(p []byte) error {
-			e, err := tc.sendHidden(p)
-			if err != nil {
-				return err
-			}
-			return echo(e)
-		})
+		func(p []byte) error { return tc.send(p, echo) },
+		func(p []byte) error { return tc.sendHidden(p, echo) })
 	if err := tc.offer(); err != nil {
 		s.finish(nil, false)
 		return Transcript{}, fmt.Errorf("%w: %s: %v", ErrTelnetUnreachable, where(m), err) //nolint:errorlint // one wrapped error is enough
@@ -322,34 +310,37 @@ func (c *telnetConn) Read(p []byte) (int, error) {
 	}
 }
 
-// send sends what was typed and returns what Beacon echoes of it: nothing while the device echoes.
-func (c *telnetConn) send(p []byte) ([]byte, error) {
-	if err := c.write(telnetInput(p)); err != nil {
-		return nil, err
-	}
+// send sends what was typed, once show has shown what Beacon echoes of it: nothing while the device
+// echoes. As a terminal that echoes locally does, Beacon shows the input before the device has it, so
+// that the device's answer never comes before it; and who echoes is read then too: a device may answer a
+// line by taking the echo over (to read a password next), which is about what is typed after the line.
+func (c *telnetConn) send(p []byte, show func([]byte) error) error {
+	remote := c.remoteEcho()
 	shown := c.localEcho(p)
-	c.mu.Lock()
-	remote := c.codec.echoes()
-	c.mu.Unlock()
-	if remote {
-		return nil, nil
+	if !remote && len(shown) > 0 {
+		if err := show(shown); err != nil {
+			return err
+		}
 	}
-	return shown, nil
+	return c.write(telnetInput(p))
 }
 
-// sendHidden sends what was typed at a password prompt: Beacon echoes none of it, only the new line
-// when it ends, for a device that does not echo.
-func (c *telnetConn) sendHidden(p []byte) ([]byte, error) {
-	if err := c.write(telnetInput(p)); err != nil {
-		return nil, err
-	}
+// remoteEcho reports whether the device echoes what is typed now.
+func (c *telnetConn) remoteEcho() bool {
 	c.mu.Lock()
-	remote := c.codec.echoes()
-	c.mu.Unlock()
-	if !remote && bytes.ContainsAny(p, "\r\n") {
-		return []byte("\r\n"), nil
+	defer c.mu.Unlock()
+	return c.codec.echoes()
+}
+
+// sendHidden sends what was typed at a password prompt: Beacon shows none of it, only the new line when
+// it ends, for a device that does not echo.
+func (c *telnetConn) sendHidden(p []byte, show func([]byte) error) error {
+	if !c.remoteEcho() && bytes.ContainsAny(p, "\r\n") {
+		if err := show([]byte("\r\n")); err != nil {
+			return err
+		}
 	}
-	return nil, nil
+	return c.write(telnetInput(p))
 }
 
 // localEcho is what a terminal shows of what was typed, for a device that does not echo: the printable
