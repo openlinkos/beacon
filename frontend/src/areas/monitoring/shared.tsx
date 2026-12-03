@@ -77,6 +77,7 @@ export type HTTPSettings = {
   proxy_auth?: { username: string; password_file?: string }
   tls_config?: { ca_file?: string; cert_file?: string; key_file?: string; server_name?: string }
   oauth2?: { client_id: string; client_secret_file?: string; token_url: string; scopes?: string[]; endpoint_params?: Record<string, string> }
+  ntlm?: { username: string; password_file?: string; domain?: string; workstation?: string }
 }
 
 export type Monitor = {

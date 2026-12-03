@@ -500,8 +500,9 @@ function HTTPSection({ m, setHTTP }: { m: Monitor; setHTTP: SetHTTP }) {
   )
 }
 
-type AuthMethod = 'none' | 'basic' | 'bearer' | 'oauth2'
+type AuthMethod = 'none' | 'basic' | 'bearer' | 'oauth2' | 'ntlm'
 type OAuth2Settings = NonNullable<HTTPSettings['oauth2']>
+type NTLMSettings = NonNullable<HTTPSettings['ntlm']>
 type TLSFiles = NonNullable<HTTPSettings['tls_config']>
 
 // HTTPAuthSection is how an HTTP monitor signs in, grouped as Uptime Kuma groups it: one method, and a
@@ -510,12 +511,14 @@ function HTTPAuthSection({ m, setHTTP }: { m: Monitor; setHTTP: SetHTTP }) {
   const { t } = useI18n()
   const h = m.http ?? {}
   const o = h.oauth2
-  const [method, setMethod] = useState<AuthMethod>(o ? 'oauth2' : h.basic_auth ? 'basic' : h.bearer_token_file ? 'bearer' : 'none')
+  const n = h.ntlm
+  const [method, setMethod] = useState<AuthMethod>(n ? 'ntlm' : o ? 'oauth2' : h.basic_auth ? 'basic' : h.bearer_token_file ? 'bearer' : 'none')
   const [mtls, setMTLS] = useState(!!(h.tls_config?.cert_file || h.tls_config?.key_file))
   // the scopes and parameters as typed, so that a space or a line not yet finished stays
   const [scopes, setScopes] = useState((o?.scopes ?? []).join(' '))
   const [params, setParams] = useState(Object.entries(o?.endpoint_params ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n'))
   const setOAuth = (p: Partial<OAuth2Settings>) => setHTTP({ oauth2: { client_id: '', token_url: '', ...o, ...p } })
+  const setNTLM = (p: Partial<NTLMSettings>) => setHTTP({ ntlm: { username: '', ...n, ...p } })
   const setTLS = (p: Partial<TLSFiles>) => setHTTP({ tls_config: clean({ ...h.tls_config, ...p }) })
   return (
     <Section title={t('Authentication')}>
@@ -525,12 +528,16 @@ function HTTPAuthSection({ m, setHTTP }: { m: Monitor; setHTTP: SetHTTP }) {
           setMethod(v)
           setScopes('')
           setParams('')
-          setHTTP({ basic_auth: undefined, bearer_token_file: undefined, oauth2: v === 'oauth2' ? { client_id: '', token_url: '' } : undefined })
+          setHTTP({
+            basic_auth: undefined, bearer_token_file: undefined, oauth2: v === 'oauth2' ? { client_id: '', token_url: '' } : undefined,
+            ntlm: v === 'ntlm' ? { username: '' } : undefined,
+          })
         }}>
           <option value="none">{t('None')}</option>
           <option value="basic">{t('Basic authentication')}</option>
           <option value="bearer">{t('Bearer token')}</option>
           <option value="oauth2">{t('OAuth 2 client credentials')}</option>
+          <option value="ntlm">{t('NTLM (Windows authentication)')}</option>
         </select>
       </Field>
       {method === 'basic' && (
@@ -575,6 +582,24 @@ function HTTPAuthSection({ m, setHTTP }: { m: Monitor; setHTTP: SetHTTP }) {
                 setParams(e.target.value)
                 setOAuth({ endpoint_params: headers(e.target.value) })
               }} />
+            </Field>
+          </div>
+        </>
+      )}
+      {method === 'ntlm' && (
+        <>
+          <div className="form-row">
+            <Field label={t('User')} htmlFor="mon-ntlm-user">
+              <input id="mon-ntlm-user" required value={n?.username ?? ''} spellCheck={false} autoComplete="off" onChange={e => setNTLM({ username: e.target.value })} />
+            </Field>
+            <SecretFile id="mon-ntlm-pass" value={n?.password_file} onChange={password_file => setNTLM({ password_file })} />
+          </div>
+          <div className="form-row">
+            <Field label={t('Windows domain')} htmlFor="mon-ntlm-domain" help={t('Such as EXAMPLE. Leave it empty when the user is written as {example}.', { example: 'DOMAIN\\user' })}>
+              <input id="mon-ntlm-domain" value={n?.domain ?? ''} spellCheck={false} autoComplete="off" onChange={e => setNTLM({ domain: e.target.value.trim() || undefined })} />
+            </Field>
+            <Field label={t('Workstation')} htmlFor="mon-ntlm-ws" help={t('The name the probes give their machine; it may be left empty.')}>
+              <input id="mon-ntlm-ws" value={n?.workstation ?? ''} spellCheck={false} autoComplete="off" onChange={e => setNTLM({ workstation: e.target.value.trim() || undefined })} />
             </Field>
           </div>
         </>

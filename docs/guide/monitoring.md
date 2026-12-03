@@ -36,7 +36,7 @@ If a service has one machine operators should open during an outage, set the mon
 
 | Type | Target | What passes | Its settings |
 | --- | --- | --- | --- |
-| `http` | An `http` or `https` URL | An accepted status code (`200-299` by default), and the keyword or JSON query when set | `http`: `method`, `headers`, `body`, `accepted_status` (codes and ranges such as `200-299`, `301`), `keyword` (with `keyword_absent` it must not appear, with `keyword_regex` it is a regular expression), `json_query` (`path`, `operator` `==`, `!=`, `<`, `<=`, `>`, `>=` or `contains`, `value`), `basic_auth`, `bearer_token_file`, `max_redirects` (10 by default, 0 for none), `ignore_tls`, `require_tls`, and `proxy_url`, `proxy_auth`, `tls_config` and `oauth2` ([Proxies, client certificates and OAuth 2](#http-options)) |
+| `http` | An `http` or `https` URL | An accepted status code (`200-299` by default), and the keyword or JSON query when set | `http`: `method`, `headers`, `body`, `accepted_status` (codes and ranges such as `200-299`, `301`), `keyword` (with `keyword_absent` it must not appear, with `keyword_regex` it is a regular expression), `json_query` (`path`, `operator` `==`, `!=`, `<`, `<=`, `>`, `>=` or `contains`, `value`), `basic_auth`, `bearer_token_file`, `max_redirects` (10 by default, 0 for none), `ignore_tls`, `require_tls`, and `proxy_url`, `proxy_auth`, `tls_config`, `oauth2` and `ntlm` ([Proxies, client certificates, OAuth 2 and NTLM](#http-options)) |
 | `tcp` | `host:port` | The port accepts a connection | `tcp`: `tls`, `ignore_tls`, `query_response` (lines to `send` and to `expect`, a regular expression, in turn) |
 | `ping` | A host name or address | An ICMP echo is answered | `ping`: `packets` (1 to 10) |
 | `dns` | The name to resolve | The name resolves, to one of `expected` when given | `dns`: `record_type` (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `SRV`, `PTR`, `CAA` or `SOA`; a CAA record matches `expected` as `0 issue "letsencrypt.org"`, `issue letsencrypt.org` or `letsencrypt.org`, a SOA record as its primary name server or in full), `resolver` (each probe's own by default), `expected` |
@@ -91,9 +91,9 @@ Every type shares:
 
 **Ping** needs no extra software on the probe. It uses an unprivileged ICMP socket where the system allows one (Linux within `net.ipv4.ping_group_range`, macOS, the BSDs), and a raw socket otherwise, which needs root or `CAP_NET_RAW`. Where neither opens, the check fails with the reason `config` and says why.
 
-### Proxies, client certificates and OAuth 2 {#http-options}
+### Proxies, client certificates, OAuth 2 and NTLM {#http-options}
 
-An `http` monitor can go through a proxy, present a client certificate, check the server against a CA of its own, and sign in with OAuth 2. The settings take the Prometheus Blackbox Exporter's names. In the console's form they are under **Authentication** and **Proxy**, and the CA file and server name under **HTTP request**.
+An `http` monitor can go through a proxy, present a client certificate, check the server against a CA of its own, and sign in with OAuth 2 or NTLM. The settings take the Prometheus Blackbox Exporter's names, and NTLM, which it does not have, names of its own. In the console's form they are under **Authentication** and **Proxy**, and the CA file and server name under **HTTP request**.
 
 ```json
 "http": {
@@ -109,6 +109,14 @@ An `http` monitor can go through a proxy, present a client certificate, check th
 - **`tls_config`**: `cert_file` and `key_file` are the client certificate and its key in PEM, for a server that wants mutual TLS. Give both, or one file twice. `ca_file` is the CA the server's certificate must chain to, in place of the system's. `server_name` is the name the certificate must carry, also sent in SNI, when the URL names an address or another host. A server that refuses the client certificate, or whose own does not fit, fails the check with `tls`.
 - **`oauth2`** is the client-credentials grant. The probe asks `token_url` for a token as `client_id`, with the secret in `client_secret_file`, and sends the token as the bearer token. It keeps the token until 30 seconds before it expires, or for 5 minutes when the answer does not say. The client signs in with HTTP Basic, then, if the server refuses that, with its id and secret in the request's body. Without `client_secret_file`, it sends its id alone, for a server that knows it by its certificate. `scopes` and `endpoint_params` (such as `audience`) go with the request. When the target refuses a kept token with 401, the probe gets a new one and asks once more.
 - **A token endpoint that gives no token** fails the check with `oauth2`, and the target is not asked. The probe reaches the token endpoint through the monitor's proxy, checks its certificate against its own roots and the `ca_file`, and shows it the client certificate when it asks for one.
+- **`ntlm`** signs in with NTLMv2, as Windows authentication in IIS, Exchange or SharePoint asks, in place of `basic_auth`, `bearer_token_file` and `oauth2`:
+
+  ```json
+  "http": {"ntlm": {"username": "probe", "password_file": "ntlm-password", "domain": "EXAMPLE", "workstation": "PROBE-FRA"}}
+  ```
+
+  `domain` may be left out when the username is written `EXAMPLE\probe`; `workstation`, the name the probe gives its machine, may be left out too. The probe sends NTLM's negotiation, reads the server's challenge from its 401, and answers it on the same connection, over HTTP/1.1, since NTLM signs in a connection rather than a request. The password never crosses the network. A redirect to the URL's own host signs in again; one to another host is followed without signing in there.
+- **A refused NTLM sign-in** fails the check with `auth`, and so does a server that offers no NTLM (Basic alone, or Negotiate alone for Kerberos), or that closes the connection between its challenge and the answer; the probe's log says which. NTLMv1 and Kerberos are not supported, nor is a site that requires Extended Protection (channel binding), which IIS leaves off by default.
 - **The files** are in each probe's secrets directory, by name, as for passwords. The probe reads them at each check, so a renewed certificate is used from the next check on.
 
 These settings are of the fifth probe protocol: an older probe skips the monitors that use them ([Where it is checked from](#targets)).
@@ -201,7 +209,7 @@ The rule engine keeps `ProbeLocationDown` (a probe location stops reporting) and
 
 A push or group monitor is not probed. The probes pick up a change on their next fetch, within a minute, and check each monitor at its own interval.
 
-A probe skips the monitors it cannot check, and reports nothing for them. Probes of the first probe protocol keep checking the HTTP, TCP, registry, Git and RDAP monitors they can describe, at their own interval, and skip ping, DNS, keyword and JSON queries, request bodies, authentication and TLS options. Probes of the second also check those, and skip the database, broker and mail server monitors (`postgres`, `mysql`, `mongodb`, `redis`, `mqtt` and `smtp`). Probes of the third check those too, and skip `grpc` and `docker`. Probes of the fourth check those too, and skip HTTP monitors with a proxy, a client certificate, a `ca_file` or `server_name`, or OAuth 2, the `sqlserver`, `rabbitmq`, `kafka`, `snmp`, `radius` and `game` monitors, MQTT monitors with a `topic`, and MongoDB monitors with a `username`, `command` or `json_query`. Upgrade `beacon-probe` on a location to have it check them all.
+A probe skips the monitors it cannot check, and reports nothing for them. Probes of the first probe protocol keep checking the HTTP, TCP, registry, Git and RDAP monitors they can describe, at their own interval, and skip ping, DNS, keyword and JSON queries, request bodies, authentication and TLS options. Probes of the second also check those, and skip the database, broker and mail server monitors (`postgres`, `mysql`, `mongodb`, `redis`, `mqtt` and `smtp`). Probes of the third check those too, and skip `grpc` and `docker`. Probes of the fourth check those too, and skip HTTP monitors with a proxy, a client certificate, a `ca_file` or `server_name`, OAuth 2 or NTLM, the `sqlserver`, `rabbitmq`, `kafka`, `snmp`, `radius` and `game` monitors, MQTT monitors with a `topic`, and MongoDB monitors with a `username`, `command` or `json_query`. Upgrade `beacon-probe` on a location to have it check them all.
 
 ## Add a probe location {#locations}
 
@@ -242,7 +250,7 @@ Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_
 | `protocol` | An answer of the wrong kind: not JSON, not the protocol of the database, broker, mail server, SNMP agent, RADIUS or game server, or not gRPC over HTTP/2 |
 | `banner` | A server did not say what was expected: a TCP line, an error, a refusal, or a value other than `expected` |
 | `no_reply` | No echo reply to a ping |
-| `auth`, `manifest` | The credentials were refused (a database, Redis, an MQTT broker, RabbitMQ, Kafka, a RADIUS server, a registry, a Docker socket proxy), or a registry has no such manifest |
+| `auth`, `manifest` | The credentials were refused (a database, Redis, an MQTT broker, RabbitMQ, Kafka, a RADIUS server, a registry, a Docker socket proxy, an NTLM sign-in) or a server offers no NTLM, or a registry has no such manifest |
 | `alarm` | A RabbitMQ node has a memory or disk alarm in effect, in the cluster or on the node |
 | `topic` | A Kafka topic is missing or in error, has a partition without a leader, or its leader refused the record written to it |
 | `no_such_object`, `value` | An SNMP agent has no such OID; its value did not meet the condition |

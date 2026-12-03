@@ -112,3 +112,67 @@ func TestHTTPProxyTLSAndOAuth2(t *testing.T) {
 		t.Errorf("from a module file: %+v", legacy)
 	}
 }
+
+// An HTTP monitor's NTLM: tidied, checked (a username, its password file by name, and no other way to
+// sign in beside it), compiled to a module of the fifth probe protocol, and carried over from a module
+// file from before monitors.
+func TestHTTPNTLM(t *testing.T) {
+	m := Monitor{ID: "intranet", Type: TypeHTTP, Target: "https://intranet.example.com/health", HTTP: &HTTP{
+		NTLM: &NTLM{Username: " probe ", PasswordFile: "ntlm-password", Domain: " EXAMPLE ", Workstation: "PROBE-FRA"}}}
+	m.Normalize()
+	if err := m.Check(Known{}); err != nil {
+		t.Fatal(err)
+	}
+	mod, err := m.Module()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := mod.HTTP.NTLM; mod.Protocol() != 5 || n == nil || n.Username != "probe" || n.Domain != "EXAMPLE" || n.PasswordFile != "ntlm-password" ||
+		n.Workstation != "PROBE-FRA" {
+		t.Fatalf("module: protocol %d, %+v", mod.Protocol(), mod.HTTP.NTLM)
+	}
+	out, err := yaml.Marshal(&probe.Modules{Modules: map[string]*probe.Module{"m": mod}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, err := probe.ParseModules(out)
+	if err != nil || probe.CheckSecretFiles(ms) != nil || ms.Modules["m"].HTTP.NTLM == nil {
+		t.Errorf("a probe reads the module back: %v\n%s", err, out)
+	}
+	c := m.Clone()
+	c.HTTP.NTLM.Username = "x"
+	if m.HTTP.NTLM.Username != "probe" {
+		t.Error("a clone shares NTLM")
+	}
+	empty := Monitor{ID: "e", Type: TypeHTTP, Target: "https://example.com", HTTP: &HTTP{NTLM: &NTLM{Username: " "}}}
+	empty.Normalize()
+	if empty.HTTP.NTLM != nil {
+		t.Error("an empty NTLM is dropped")
+	}
+
+	for want, h := range map[string]*HTTP{
+		"http.ntlm needs a username":              {NTLM: &NTLM{PasswordFile: "ntlm-password", Domain: "EXAMPLE"}},
+		"http.ntlm.password_file":                 {NTLM: &NTLM{Username: "probe", PasswordFile: "/etc/shadow"}},
+		"http.ntlm.workstation":                   {NTLM: &NTLM{Username: "probe", Workstation: strings.Repeat("w", 300)}},
+		"http.ntlm signs in on its own":           {NTLM: &NTLM{Username: "probe"}, BasicAuth: &BasicAuth{Username: "u"}},
+		"http.ntlm signs in on its own: not with": {NTLM: &NTLM{Username: "probe"}, BearerTokenFile: "token"},
+		"signs in on its own":                     {NTLM: &NTLM{Username: "probe"}, OAuth2: &OAuth2{ClientID: "c", TokenURL: "https://auth.example.com/token"}},
+	} {
+		m := Monitor{ID: "a", Type: TypeHTTP, Target: "https://intranet.example.com", HTTP: h}
+		m.Normalize()
+		if err := m.Check(Known{}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+
+	file := []byte("modules:\n  iis:\n    prober: http\n    http:\n      ntlm: {username: probe, password_file: ntlm-password, domain: EXAMPLE}\n")
+	ms, err = probe.ParseModules(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, _, _ := FromLegacy(Legacy{Modules: ms, Sets: map[string][]targets.Group{"all": {{Targets: []string{"https://intranet.example.com/"},
+		Labels: map[string]string{"module": "iis", "service": "intranet"}}}}}, nil)
+	if len(legacy) != 1 || legacy[0].HTTP == nil || legacy[0].HTTP.NTLM == nil || legacy[0].HTTP.NTLM.Domain != "EXAMPLE" {
+		t.Errorf("from a module file: %+v", legacy)
+	}
+}

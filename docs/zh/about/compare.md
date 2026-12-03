@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-66f32a13
+sourceHash: sha256-1aace488
 ---
 
 # 与同类产品对比
@@ -19,7 +19,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 56 | 9 | 2 | 1 |
+| Uptime Kuma | 57 | 8 | 2 | 1 |
 | JumpServer | 41 | 3 | 8 | 5 |
 | Vaultwarden 和 Bitwarden | 40 | 7 | 7 | 1 |
 
@@ -68,8 +68,8 @@ Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期
 | Basic 认证和 Bearer 令牌 | 是 | 密钥是每个检测点上的一个文件，从不写在监控项里（[监控类型](../guide/monitoring.md#types)） |
 | 带值和颜色的标签、描述、所属分组 | 是 | [监控类型](../guide/monitoring.md#types) |
 | 只用 IPv4 或 IPv6 | 是 | `ip_version`，控制台表单里的 **IP 版本**（[监控类型](../guide/monitoring.md#types)） |
-| NTLM、OAuth 2 客户端凭据、客户端证书（mTLS） | 部分 | OAuth 2 客户端凭据，以及客户端证书和自定的 CA、服务器名称；没有 NTLM。密钥和私钥是每个检测点上的文件（[代理、客户端证书和 OAuth 2](../guide/monitoring.md#http-options)） |
-| HTTP 或 SOCKS 代理 | 是 | HTTP、HTTPS 和 SOCKS 5，可带用户名和密码；在每个监控项上设置，而不是从共用的列表里选（[代理、客户端证书和 OAuth 2](../guide/monitoring.md#http-options)） |
+| NTLM、OAuth 2 客户端凭据、客户端证书（mTLS） | 是 | NTLMv2（可设域和工作站）、OAuth 2 客户端凭据，以及客户端证书和自定的 CA、服务器名称。密钥和私钥是每个检测点上的文件（[代理、客户端证书、OAuth 2 和 NTLM](../guide/monitoring.md#http-options)） |
+| HTTP 或 SOCKS 代理 | 是 | HTTP、HTTPS 和 SOCKS 5，可带用户名和密码；在每个监控项上设置，而不是从共用的列表里选（[代理、客户端证书、OAuth 2 和 NTLM](../guide/monitoring.md#http-options)） |
 
 ### 通知 {#notifications}
 
@@ -367,7 +367,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 
 **监控，对比 Uptime Kuma：**
 
-- 部分：JSON 查询（点分路径，不是 JSONata）；Docker（只问检测点自己的主机）；gRPC（只调用健康检查服务）；Kafka（不能用 AWS IAM 登录）；游戏服务器（只有 Minecraft 和 Source 引擎）；HTTP 认证（没有 NTLM）；通知服务（41 种，对方约 90 种）；语言（英文和中文）；历史保留多久（在 VictoriaMetrics 上设置）。
+- 部分：JSON 查询（点分路径，不是 JSONata）；Docker（只问检测点自己的主机）；gRPC（只调用健康检查服务）；Kafka（不能用 AWS IAM 登录）；游戏服务器（只有 Minecraft 和 Source 引擎）；通知服务（41 种，对方约 90 种）；语言（英文和中文）；历史保留多久（在 VictoriaMetrics 上设置）。
 - 否：真实浏览器和 Tailscale 监控。
 
 **跳板机，对比 JumpServer：**

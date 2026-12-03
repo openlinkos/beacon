@@ -47,7 +47,12 @@ func (h *HTTPModule) checkFifth() error {
 		}
 	}
 	if o := h.OAuth2; o != nil {
-		return o.check()
+		if err := o.check(); err != nil {
+			return err
+		}
+	}
+	if n := h.NTLM; n != nil {
+		return n.check(h)
 	}
 	return nil
 }
