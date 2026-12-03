@@ -440,7 +440,11 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
           {!channel && (
             <Field label={t('Kind')} htmlFor="channel-type">
               <select id="channel-type" value={type} onChange={e => { setType(e.target.value); setSettings({}); setSecrets({}) }}>
-                {types.map(x => <option key={x} value={x}>{t(providerWords[x] ?? x)}</option>)}
+                {groupTypes(types).map(([group, kinds]) => (
+                  <optgroup key={group} label={t(group)}>
+                    {kinds.map(x => <option key={x} value={x}>{t(providerWords[x] ?? x)}</option>)}
+                  </optgroup>
+                ))}
               </select>
             </Field>
           )}
@@ -499,4 +503,23 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
       {confirmDialog}
     </Drawer>
   )
+}
+
+// channelGroups sort the kinds of channel in the picker, as Uptime Kuma groups its notification types; a
+// kind the server offers that is in none is listed under Other.
+const channelGroups: [string, string[]][] = [
+  [msg('Webhook and email'), ['webhook', 'email']],
+  [msg('Team chat'), ['slack', 'discord', 'teams', 'google_chat', 'mattermost', 'rocket_chat', 'zulip', 'webex', 'flock', 'matrix']],
+  [msg('Messengers'), ['telegram', 'signal', 'line', 'threema', 'kook']],
+  [msg('Mainland China'), ['feishu', 'dingtalk', 'wecom', 'serverchan', 'pushplus', 'pushdeer']],
+  [msg('Push to phones and homes'), ['pushover', 'pushbullet', 'pushsafer', 'bark', 'ntfy', 'gotify', 'gorush', 'home_assistant']],
+  [msg('Incident and on-call tools'), ['pagerduty', 'opsgenie', 'splunk_oncall', 'grafana_oncall', 'goalert', 'pagertree', 'signl4', 'squadcast', 'alerta']],
+  [msg('SMS'), ['twilio']],
+]
+
+function groupTypes(types: string[]): [string, string[]][] {
+  const out: [string, string[]][] = channelGroups.map(([g, kinds]) => [g, kinds.filter(k => types.includes(k))])
+  const known = new Set(channelGroups.flatMap(([, kinds]) => kinds))
+  out.push([msg('Other'), types.filter(k => !known.has(k))])
+  return out.filter(([, kinds]) => kinds.length > 0)
 }
