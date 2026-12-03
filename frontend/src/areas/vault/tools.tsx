@@ -11,7 +11,7 @@ import { useMe } from '../../lib/session'
 import { DataTable, EmptyState, Field, PageHeader, StatCard, Tag, copyText, toast } from '../../ui'
 import type { Column } from '../../ui'
 import { PasswordOptionsForm } from './editor'
-import { GeneratorHistory, UsernameOptionsForm, useUsername, useUsernameOptions } from './generator'
+import { ForwarderSettings, GeneratorHistory, UsernameOptionsForm, useUsername, useUsernameOptions } from './generator'
 import { lockedBy } from './lock'
 import { applyPolicy, canEdit, canManage, defaultPasswordOptions, downloadText, generatePassword, itemTypes, policyWords, rememberGenerated, strengthOf, typeOf, usePassword, useVaultPolicies } from './shared'
 import type { Collection, GeneratedKind, ItemType, PasswordOptions, Permission, VaultPolicies, VaultPreferences } from './shared'
@@ -42,7 +42,8 @@ export function GeneratorPage() {
   const { t } = useI18n()
   const [kind, setKind] = useState<GeneratedKind>('password')
   const [usernameOptions, setUsernameOptions] = useUsernameOptions()
-  const username = useUsername(usernameOptions)
+  const [website, setWebsite] = useState('')
+  const username = useUsername(usernameOptions, website)
   const [o, setO] = useState<PasswordOptions>(defaultPasswordOptions)
   const [words, setWords] = useState(6)
   const [separator, setSeparator] = useState('-')
@@ -72,6 +73,8 @@ export function GeneratorPage() {
 
   useEffect(() => { void generate() }, [kind, o, words, separator, capitalise, number]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const forwarding = kind === 'username' && usernameOptions.kind === 'forwarded'
+  const preferences = useResource<VaultPreferences>(forwarding ? '/vault/preferences' : null)
   const shown = kind === 'username' ? username.out : out
   const shownProblem = kind === 'username' ? username.problem : problem
   const strength = shown && kind !== 'username' ? strengthOf(shown.bits) : null
@@ -89,8 +92,9 @@ export function GeneratorPage() {
           ))}
         </div>
         <div className="vault-generated vault-generated-big">
-          <span className="mono">{shown?.value ?? (kind === 'username' ? t('Fill in the options below.') : t('These options cannot be met.'))}</span>
-          <button type="button" className="icon-button" aria-label={t('Generate again')} title={t('Generate again')} onClick={() => (kind === 'username' ? username.again() : void generate())}>
+          <span className="mono">{shown?.value ?? (forwarding ? t('Create an alias: each one is made at your service.') : kind === 'username' ? t('Fill in the options below.') : t('These options cannot be met.'))}</span>
+          <button type="button" className="icon-button" aria-label={t('Generate again')} title={t('Generate again')} disabled={username.busy}
+            onClick={() => (kind === 'username' ? username.again() : void generate())}>
             <Icon name="refresh-cw" size="sm" />
           </button>
           <button type="button" className="icon-button" aria-label={t('Copy')} title={t('Copy')} disabled={!shown}
@@ -100,7 +104,10 @@ export function GeneratorPage() {
         </div>
         {strength && <p className={'vault-strength tone-' + strength.tone}>{t(strength.label)} · {t('{bits} bits', { bits: shown!.bits })}</p>}
         {shownProblem && <p className="operation-error">{shownProblem}</p>}
-        {kind === 'username' && <UsernameOptionsForm o={usernameOptions} onChange={setUsernameOptions} />}
+        {kind === 'username' && (
+          <UsernameOptionsForm o={usernameOptions} onChange={setUsernameOptions} forwarders={forwarding ? preferences.data?.forwarders ?? [] : undefined}
+            website={website} onWebsite={setWebsite} onCreate={username.again} creating={username.busy} />
+        )}
         {kind === 'password' && <PasswordOptionsForm o={o} onChange={setO} />}
         {kind === 'password' && policy && <small className="muted-text">{policyWords(t, policy)}</small>}
         {kind === 'passphrase' && (
@@ -119,6 +126,7 @@ export function GeneratorPage() {
             </div>
           )}
       </section>
+      {forwarding && <ForwarderSettings preferences={preferences} />}
       <GeneratorHistory />
     </div>
   )
@@ -133,6 +141,16 @@ const formats: { id: string; label: string; accept: string }[] = [
   { id: 'chrome_csv', label: msg('Chrome, Edge and other Chromium browsers (CSV)'), accept: '.csv' },
   { id: 'firefox_csv', label: msg('Firefox (CSV)'), accept: '.csv' },
   { id: 'keepass_xml', label: msg('KeePass 2 (XML)'), accept: '.xml' },
+  { id: 'keepassxc_csv', label: msg('KeePassXC (CSV)'), accept: '.csv' },
+  { id: 'lastpass_csv', label: msg('LastPass (CSV)'), accept: '.csv' },
+  { id: 'apple_csv', label: msg('Apple Passwords and Safari (CSV)'), accept: '.csv' },
+  { id: 'dashlane_csv', label: msg('Dashlane (credentials.csv)'), accept: '.csv' },
+  { id: 'protonpass_csv', label: msg('Proton Pass (CSV)'), accept: '.csv' },
+  { id: 'nordpass_csv', label: msg('NordPass (CSV)'), accept: '.csv' },
+  { id: 'keeper_csv', label: msg('Keeper (CSV)'), accept: '.csv' },
+  { id: 'enpass_json', label: msg('Enpass (JSON)'), accept: '.json' },
+  { id: 'roboform_csv', label: msg('RoboForm (CSV)'), accept: '.csv' },
+  { id: 'zohovault_csv', label: msg('Zoho Vault (CSV)'), accept: '.csv' },
 ]
 
 type Preview = { total: number; by_type: Record<string, number>; folders: string[]; names: string[]; problems: { record: number; name?: string; message: string }[]; imported?: number }
@@ -245,8 +263,12 @@ export function ImportPage() {
 
 // ---- export
 
+// organisation is the Export page's scope for every collection at once: an owner's.
+const organisation = '*organisation'
+
 export function ExportPage() {
   const { t } = useI18n()
+  const me = useMe()
   const collections = useCollectionsWhere(canManage)
   const [scope, setScope] = useState('')
   const [format, setFormat] = useState<'encrypted_json' | 'json' | 'csv'>('encrypted_json')
@@ -266,7 +288,8 @@ export function ExportPage() {
     setProblem('')
     try {
       const out = await api.post<{ filename: string; content: string; items: number; attachments_left_out?: number; items_left_out?: number }>('/vault/export', {
-        format, collection_id: scope || undefined, password, export_password: format === 'encrypted_json' ? exportPassword : undefined,
+        format, password, export_password: format === 'encrypted_json' ? exportPassword : undefined,
+        ...(scope === organisation ? { organization: true } : { collection_id: scope || undefined }),
       })
       downloadText(out.filename, out.content, format === 'csv' ? 'text/csv' : 'application/json')
       toast(t('{count} items exported', { count: out.items }))
@@ -290,6 +313,7 @@ export function ExportPage() {
           <Field label={t('What')} htmlFor="exp-scope">
             <select id="exp-scope" value={scope} onChange={e => setScope(e.target.value)}>
               <option value="">{t('My vault')}</option>
+              {me.role === 'owner' && <option value={organisation}>{t('Every collection (the organisation)')}</option>}
               {collections.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </Field>
@@ -301,6 +325,7 @@ export function ExportPage() {
             </select>
           </Field>
         </div>
+        {scope === organisation && <p className="muted-text">{t('Every shared item, with the collections it is in, as Bitwarden\'s organisation export. Personal vaults are not in it. The alert chat is told.')}</p>}
         <p className="muted-text">{t('Attachments are not exported, as in Bitwarden: download them from each item.')}</p>
         {format === 'csv' && <p className="muted-text">{t('A CSV file holds logins and secure notes only, as Bitwarden\'s does; API credentials go in as logins. Export JSON to keep cards, identities and SSH keys.')}</p>}
         {format !== 'encrypted_json' && <p className="callout callout-warning">{t('A plain export holds every secret readable. Keep it somewhere safe and delete it when done.')}</p>}

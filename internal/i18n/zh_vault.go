@@ -10,6 +10,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"%s let agent %s %s %s until %s via %s":                "%[1]s 经%[6]s允许 Agent %[2]s 以 %[3]s 方式使用 %[4]s，直到 %[5]s",
 	"%s revoked agent %s's access to %s via %s":            "%[1]s 经%[4]s撤销了 Agent %[2]s 对 %[3]s 的访问",
 	"%s imported %d items into vault collection %s via %s": "%[1]s 经%[4]s向密码库集合 %[3]s 导入了 %[2]d 个条目",
+	"%s exported every vault collection (%d items) via %s": "%[1]s 经%[3]s导出了全部密码库集合（%[2]d 个条目）",
 
 	// chat echoes of emergency access
 	"%s named %s as an emergency contact who may view their vault after a wait of %d days, via %s":      "%[1]s 经%[4]s指定 %[2]s 为紧急联系人：申请后等待 %[3]d 天即可查看其密码库",
@@ -644,4 +645,47 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"1 hour":             "1 小时",
 	"4 hours":            "4 小时",
 	"On browser restart": "浏览器重启时",
+
+	// linked custom fields
+	"Linked":                 "关联",
+	"Linked to":              "关联到",
+	"Linked to the username": "关联到用户名",
+	"Linked to the password": "关联到密码",
+	"A linked field's name is the page's field, by its id, name, label or placeholder; the browser extension fills the login's username or password there.": "关联字段的名称是网页上的字段，按其 id、name、标签或占位文字匹配；浏览器扩展会在那里填入此登录的用户名或密码。",
+
+	// more import formats
+	"KeePassXC (CSV)":                  "KeePassXC（CSV）",
+	"LastPass (CSV)":                   "LastPass（CSV）",
+	"Apple Passwords and Safari (CSV)": "Apple 密码和 Safari（CSV）",
+	"Dashlane (credentials.csv)":       "Dashlane（credentials.csv）",
+	"Proton Pass (CSV)":                "Proton Pass（CSV）",
+	"NordPass (CSV)":                   "NordPass（CSV）",
+	"Keeper (CSV)":                     "Keeper（CSV）",
+	"Enpass (JSON)":                    "Enpass（JSON）",
+	"RoboForm (CSV)":                   "RoboForm（CSV）",
+	"Zoho Vault (CSV)":                 "Zoho Vault（CSV）",
+
+	// forwarded email aliases in the username generator
+	"Forwarded email alias": "转发邮箱别名",
+	"A new address at your email forwarding service, which Beacon asks for with your API token: mail to it reaches you, and you can switch it off there.": "在你的邮件转发服务上新建一个地址，由 Beacon 用你的 API 令牌申请：发往它的邮件会转到你的邮箱，你也可以在该服务上停用它。",
+	"Choose a service":  "选择服务",
+	"{name} (no token)": "{name}（未保存令牌）",
+	"No API token is saved for {name} yet: save one under Forwarding services on the Generator page.": "还没有为 {name} 保存 API 令牌：请在生成器页面的“转发服务”中保存。",
+	"The site the alias is for, written in its description at the service.":                           "这个别名用于哪个网站，会写进它在该服务上的描述。",
+	"Create an alias": "新建别名",
+	"Create an alias: each one is made at your service.": "点击“新建别名”：每个别名都会在你的服务上创建。",
+	"Forwarding services":                                "转发服务",
+	"Your API token for each service, kept sealed in your vault preferences. Beacon's server uses it only to ask the service for a new alias, and never shows it again.": "每个服务的 API 令牌，加密保存在你的密码库偏好设置中。Beacon 服务器只用它向该服务申请新别名，之后不会再显示。",
+	"Token saved":       "已保存令牌",
+	"No token":          "未保存令牌",
+	"Replace":           "替换",
+	"Add a token":       "添加令牌",
+	"API token":         "API 令牌",
+	"API token saved":   "API 令牌已保存",
+	"API token removed": "API 令牌已移除",
+	"The domain the service makes your addresses at.": "该服务为你创建地址所用的域名。",
+
+	// exporting the whole organisation
+	"Every collection (the organisation)": "全部集合（整个组织）",
+	"Every shared item, with the collections it is in, as Bitwarden's organisation export. Personal vaults are not in it. The alert chat is told.": "所有共享条目及其所在集合，与 Bitwarden 的组织导出相同。不含个人密码库。告警群会收到通知。",
 }

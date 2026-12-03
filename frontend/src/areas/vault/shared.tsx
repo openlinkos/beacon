@@ -13,7 +13,9 @@ export type ItemType = 'login' | 'note' | 'card' | 'identity' | 'ssh_key' | 'api
 export type Permission = 'view_without_secrets' | 'view' | 'edit_except_secrets' | 'edit' | 'manage'
 
 export type URIEntry = { uri: string; match?: string }
-export type CustomField = { name: string; type: 'text' | 'hidden' | 'boolean'; value?: string }
+// CustomField is a custom field; a linked one (logins only) names a page field, and its value is the
+// login's field it takes there: username or password.
+export type CustomField = { name: string; type: 'text' | 'hidden' | 'boolean' | 'linked'; value?: string }
 export type Login = { username?: string; password?: string; totp?: string; uris?: URIEntry[] }
 export type Card = { cardholder_name?: string; brand?: string; number?: string; exp_month?: string; exp_year?: string; code?: string }
 export type Identity = {
@@ -197,7 +199,12 @@ export type VaultPreferences = {
   equivalent_domains: string[][]
   excluded_global_equivalent_domains: string[]
   global_equivalent_domains: { id: string; domains: string[]; excluded?: boolean }[]
+  forwarders?: Forwarder[]
 }
+
+// Forwarder is an email forwarding service as the person's preferences list it: whether they saved an
+// API token for it, never the token.
+export type Forwarder = { service: string; name: string; token_set: boolean; domain?: string; needs_domain?: boolean }
 
 export type Grant = {
   id: string; agent: string; owner: string; item_id?: string; item_name?: string; collection_id?: string; collection_name?: string
@@ -465,25 +472,29 @@ export function generatePassword(o: PasswordOptions): { value: string; bits: num
 
 // ---- usernames, made by the server (POST /vault/generate), which holds the word list
 
-export type UsernameKind = 'word' | 'plus_email' | 'catch_all'
-export type UsernameOptions = { kind: UsernameKind; capitalise: boolean; number: boolean; email: string; domain: string }
+export type UsernameKind = 'word' | 'plus_email' | 'catch_all' | 'forwarded'
+export type UsernameOptions = { kind: UsernameKind; capitalise: boolean; number: boolean; email: string; domain: string; forwarder: string }
 
-export const defaultUsernameOptions: UsernameOptions = { kind: 'word', capitalise: false, number: false, email: '', domain: '' }
+export const defaultUsernameOptions: UsernameOptions = { kind: 'word', capitalise: false, number: false, email: '', domain: '', forwarder: '' }
 
 export const usernameKinds: { kind: UsernameKind; label: string; help: string }[] = [
   { kind: 'word', label: msg('Random word'), help: msg('A word from the EFF list, with a number if you like.') },
   { kind: 'plus_email', label: msg('Plus-addressed email'), help: msg('Your address with +random before the @: mail still reaches you, and each site gets its own.') },
   { kind: 'catch_all', label: msg('Catch-all email'), help: msg('A random address at a domain whose every address reaches you.') },
+  { kind: 'forwarded', label: msg('Forwarded email alias'), help: msg('A new address at your email forwarding service, which Beacon asks for with your API token: mail to it reaches you, and you can switch it off there.') },
 ]
 
 // generateUsername asks the vault for a username, or null when the options are not complete yet (no
-// address or domain); it throws what the API says is wrong.
-export async function generateUsername(o: UsernameOptions): Promise<{ value: string; bits: number } | null> {
+// address, domain or service); it throws what the API says is wrong. A forwarded alias is made at the
+// person's service, for website when one is given.
+export async function generateUsername(o: UsernameOptions, website = ''): Promise<{ value: string; bits: number } | null> {
   if (o.kind === 'plus_email' && !o.email.includes('@')) return null
   if (o.kind === 'catch_all' && !o.domain.trim()) return null
+  if (o.kind === 'forwarded' && !o.forwarder) return null
   const g = await api.post<{ value: string; entropy_bits: number }>('/vault/generate', {
     type: 'username', username_type: o.kind, capitalise: o.capitalise, include_number: o.number,
     email: o.kind === 'plus_email' ? o.email.trim() : undefined, domain: o.kind === 'catch_all' ? o.domain.trim() : undefined,
+    forwarder: o.kind === 'forwarded' ? o.forwarder : undefined, website: o.kind === 'forwarded' && website.trim() ? website.trim() : undefined,
   })
   return { value: g.value, bits: Math.round(g.entropy_bits) }
 }

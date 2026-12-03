@@ -8,7 +8,7 @@
 
 import { fillLogin } from './fill'
 import { inlineOrigins, normaliseOrigin } from './origin'
-import { secretsAllowed, type Device, type FillResult, type InlineFillResult, type Item, type Message, type OfferResult, type OfferView, type PageSettings, type Reply, type Revealed, type State, type User } from './types'
+import { secretsAllowed, type Device, type FillResult, type InlineFillResult, type Item, type Linked, type Message, type OfferResult, type OfferView, type PageSettings, type Reply, type Revealed, type State, type User } from './types'
 
 type Credential = { origin: string; token: string; expires: string; user: User; device: Device }
 type Pending = { origin: string; verifier: string; state: string; tabId?: number; started: number }
@@ -274,12 +274,18 @@ async function fill(tabId: number, url: string, id: string, password?: string, o
     results = await chrome.scripting.executeScript({
       target: { tabId, frameIds: [0] },
       func: fillLogin,
-      args: [r.login?.username ?? '', r.login?.password ?? '', origin, onLoad],
+      args: [r.login?.username ?? '', r.login?.password ?? '', origin, onLoad, linkedOf(r)],
     })
   } catch {
     throw new Failure('no_access')
   }
   return { filled: !!results[0]?.result?.filled }
+}
+
+// linkedOf is a login's linked fields: the page fields that take its username or its password.
+function linkedOf(r: Revealed): Linked[] {
+  return (r.fields ?? []).filter(f => f.type === 'linked' && (f.value === 'username' || f.value === 'password') && f.name.trim() !== '')
+    .map(f => ({ name: f.name, value: f.value as string }))
 }
 
 function openPopup(tabId: number, item?: string): Promise<unknown> {

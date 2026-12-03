@@ -1,0 +1,4 @@
+Title,URL,Username,Password,Notes,OTPAuth
+mail.example.com (alice@example.com),https://mail.example.com/,alice@example.com,Mail-pass-1,"Recovery codes
+in the safe",otpauth://totp/mail.example.com:alice%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=mail.example.com&algorithm=SHA1&digits=6&period=30
+shop.example.com,https://shop.example.com/,alice,Shop-pass-2,,

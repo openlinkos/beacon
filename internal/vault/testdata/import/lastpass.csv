@@ -1,0 +1,28 @@
+url,username,password,totp,extra,name,grouping,fav
+https://mail.example.com/login,alice@example.com,Mail-pass-1,JBSWY3DPEHPK3PXP,Recovery codes in the safe,Example Mail,Email,1
+https://shop.example.com,alice,Shop-pass-2,,,Example Shop,Shopping\Online,0
+http://sn,,,,"NoteType:Credit Card
+Language:en-US
+Name on Card:Alice Example
+Type:Visa
+Number:4111111111111111
+Security Code:123
+Start Date:,
+Expiration Date:June,2030
+Notes:Backup card
+for travel",Travel card,Finance,0
+http://sn,,,,"NoteType:Address
+Language:en-US
+Title:Ms
+First Name:Alice
+Middle Name:
+Last Name:Example
+Company:Example Ltd
+Address 1:1 Example Street
+City / Town:Exampleton
+Zip / Postal Code:EX1 2MP
+Country:GB
+Email Address:alice@example.com
+Notes:",Home address,(none),0
+http://sn,,,,Door code 4512,Office door,,0
+http://,admin,Router-pass-3,,,Router,,0

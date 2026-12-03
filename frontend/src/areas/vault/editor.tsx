@@ -189,7 +189,8 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
                 </button>
               </div>
             </Field>
-            {usernames && <UsernameGeneratorInline onUse={v => { setIn('login', 'username', v); setUsernames(false) }} />}
+            {usernames && <UsernameGeneratorInline website={d.login.uris.find(u => u.uri.trim() !== '')?.uri.trim()}
+              onUse={v => { setIn('login', 'username', v); setUsernames(false) }} />}
             <Field label={t('Password')} htmlFor="vi-password" help={secretHint}>
               <div className="vault-input-with">
                 <input id="vi-password" type="password" className="mono" value={d.login.password ?? ''} autoComplete="new-password" disabled={limited}
@@ -313,23 +314,33 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
                 <input value={f.name} placeholder={t('Name')} aria-label={t('Field name')} disabled={fixed}
                   onChange={e => set('fields', d.fields.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
                 <select value={f.type} aria-label={t('Field type')} disabled={fixed}
-                  onChange={e => set('fields', d.fields.map((x, j) => (j === i ? { ...x, type: e.target.value as CustomField['type'], value: '' } : x)))}>
+                  onChange={e => {
+                    const type = e.target.value as CustomField['type']
+                    set('fields', d.fields.map((x, j) => (j === i ? { ...x, type, value: type === 'linked' ? 'username' : '' } : x)))
+                  }}>
                   <option value="text">{t('Text')}</option>
                   {(!limited || fixed) && <option value="hidden">{t('Hidden')}</option>}
                   <option value="boolean">{t('Yes or no')}</option>
+                  {(d.type === 'login' || f.type === 'linked') && <option value="linked">{t('Linked')}</option>}
                 </select>
-                {f.type === 'boolean'
-                  ? (
-                    <select value={f.value ?? 'false'} aria-label={t('Value')} onChange={e => set('fields', d.fields.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))}>
-                      <option value="true">{t('Yes')}</option>
-                      <option value="false">{t('No')}</option>
-                    </select>
-                  )
-                  : (
-                    <input type={f.type === 'hidden' ? 'password' : 'text'} value={fixed ? '' : f.value ?? ''} aria-label={t('Value')} disabled={fixed}
-                      placeholder={f.type === 'hidden' && editing ? t('Unchanged') : ''} autoComplete="off"
-                      onChange={e => set('fields', d.fields.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
-                  )}
+                {f.type === 'boolean' && (
+                  <select value={f.value ?? 'false'} aria-label={t('Value')} onChange={e => set('fields', d.fields.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))}>
+                    <option value="true">{t('Yes')}</option>
+                    <option value="false">{t('No')}</option>
+                  </select>
+                )}
+                {f.type === 'linked' && (
+                  <select value={f.value === 'password' ? 'password' : 'username'} aria-label={t('Linked to')}
+                    onChange={e => set('fields', d.fields.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))}>
+                    <option value="username">{t('Username')}</option>
+                    <option value="password">{t('Password')}</option>
+                  </select>
+                )}
+                {(f.type === 'text' || f.type === 'hidden') && (
+                  <input type={f.type === 'hidden' ? 'password' : 'text'} value={fixed ? '' : f.value ?? ''} aria-label={t('Value')} disabled={fixed}
+                    placeholder={f.type === 'hidden' && editing ? t('Unchanged') : ''} autoComplete="off"
+                    onChange={e => set('fields', d.fields.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
+                )}
                 {fixed
                   ? <span aria-hidden="true" />
                   : (
@@ -342,6 +353,9 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
           })}
           {limited && d.fields.some(f => f.type === 'hidden') && (
             <small className="muted-text">{t('Hidden fields stay as they are: your permission does not show or change them.')}</small>
+          )}
+          {d.fields.some(f => f.type === 'linked') && (
+            <small className="muted-text">{t('A linked field\'s name is the page\'s field, by its id, name, label or placeholder; the browser extension fills the login\'s username or password there.')}</small>
           )}
           <button type="button" className="button btn-sm" onClick={() => set('fields', [...d.fields, { name: '', type: 'text', value: '' }])}>
             <Icon name="plus" size="xs" /><span>{t('Add field')}</span>

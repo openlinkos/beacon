@@ -12,10 +12,10 @@ import (
 	"github.com/openlinkos/beacon/internal/vault"
 )
 
-const vaultUsage = `vault import -collection NAME -format FORMAT [-password-file FILE] FILE
+var vaultUsage = `vault import -collection NAME -format FORMAT [-password-file FILE] FILE
 vault export -collection NAME -password-file FILE -out FILE
 vault purge
-formats: ` + "bitwarden_json, bitwarden_csv, 1password_csv, chrome_csv, firefox_csv, keepass_xml"
+formats: ` + strings.Join(vault.ImportFormats, ", ")
 
 // vaultCmd handles what an operator needs of the vault without the console: import into and export a
 // collection, and purge the trash and expired Sends now. People's own vaults are never in reach.
