@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-41c93727
+sourceHash: sha256-42e87db8
 ---
 
 # 使用 Beacon
@@ -33,7 +33,8 @@ Agent 客户端和钩子另一端的程序，见[接入](../integrations/index.m
 Agent 怎样不持有密钥就登上服务器，以及怎样让它停下。
 
 1. [给 Agent 一台机器](machines.md)：打开通道、添加机器（NAT 后面的也行）、给 Agent 访问权限。
-2. [停下 Agent，暂停一切](stop.md)：每一种刹车，以及各自关掉什么。
+2. [Kubernetes 集群](kubernetes.md)：把集群的凭据交给 Beacon 保管，让人和 Agent 用 `kubectl` 使用它，每个请求都有记录。
+3. [停下 Agent，暂停一切](stop.md)：每一种刹车，以及各自关掉什么。
 
 ## 团队与权限 {#the-team-and-permissions}
 

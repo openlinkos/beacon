@@ -29,7 +29,8 @@ The agent clients and the other end of a hook are in [Integrations](../integrati
 How an agent reaches a server without holding a key, and how to stop it.
 
 1. [Give agents a machine](machines.md): turn the channel on, add machines (behind NAT too) and give an agent access.
-2. [Stop an agent, pause everything](stop.md): every brake, and what each one closes.
+2. [Kubernetes clusters](kubernetes.md): keep a cluster's credential in Beacon, and let people and agents use it with `kubectl`, every request on record.
+3. [Stop an agent, pause everything](stop.md): every brake, and what each one closes.
 
 ## The team and permissions {#the-team-and-permissions}
 

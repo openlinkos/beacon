@@ -48,7 +48,7 @@ Any other client that speaks MCP over HTTP connects in one of these two ways. Wh
 
 - **No credential, or one that does not verify.** The request gets a `401` whose `WWW-Authenticate` names the protected resource metadata (`Bearer resource_metadata="https://status.example.com/.well-known/oauth-protected-resource/mcp"`). There an MCP client finds how to sign in.
 - **Too many failed attempts.** An address locked out after 20 failed attempts in 10 minutes gets a 401 as well, because the MCP library has no 429. The text says the address is locked and how long to wait (`too many failed sign-ins from this address; try again in 9 minutes`). The response carries `Retry-After`: the same wait the [REST API](api.md) reports as `auth.too_many_failures`.
-- **The server's instructions.** They tell the agent what each group of tools is for, and how to use the write tools with care.
+- **The server's instructions.** They tell the agent what each group of tools is for, and how to use the write tools with care. There is no tool for Kubernetes: the instructions send the agent to `kubectl`, with a kubeconfig whose server is `https://BEACON/k8s/CLUSTER` and whose token is its own ([Kubernetes clusters](../guide/kubernetes.md#kubectl)).
 - **A missing scope.** A credential sees every tool, but a call without the scope it needs is refused. The message names the scope. For an agent, it also says what its preset within its owner's role allows (`alice / claude-code may not use the config:write scope: its preset (oncall) within its owner's role allows status:read, sessions:read, alerts:write, machines:ssh; …`).
 
 ## Areas and prompts {#capabilities}

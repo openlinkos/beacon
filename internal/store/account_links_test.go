@@ -100,7 +100,7 @@ func TestLinksWorkOnlyWhileTheirMakerMay(t *testing.T) {
 	}
 
 	// a maker is held to the role it gives, or the role of the account it resets now
-	_, _, _ = s.CreateToken("people", []string{"accounts:write", "status:read", "sessions:read", "alerts:write", "machines:ssh"}, 2*time.Hour, "cli:root")
+	_, _, _ = s.CreateToken("people", []string{"accounts:write", "status:read", "sessions:read", "alerts:write", "machines:ssh", "kubernetes:access"}, 2*time.Hour, "cli:root")
 	_, _ = s.UpdateToken("people", func(t *Token) error { t.MachineAccess = AllAccess(); return nil })
 	byPeople := LinkMaker{Name: "people", Key: "token:people"}
 	inv, _, _ = s.CreateInvitation("owner", "", byPeople)

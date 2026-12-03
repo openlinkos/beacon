@@ -45,6 +45,10 @@ Machines: list_machines (with an ssh_config block for your own ssh, scp and rsyn
 write_file, edit_file and search_files work on enrolled machines you reach; list_sessions and get_session
 show what was done, with the recording and transcript.
 
+Kubernetes: no tool here. Use kubectl with a kubeconfig whose server is https://BEACON/k8s/CLUSTER and whose
+token is your own Beacon token (GET /api/v1/kubernetes/clusters/CLUSTER/kubeconfig writes one): Beacon keeps
+the cluster's credential, and records every request, exec and port-forward (exec needs kubectl 1.30 or later).
+
 Vault: list_secrets, then use_secret to make a request with a secret you may use without seeing it, or
 read_secret where the grant allows reading.
 

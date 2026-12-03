@@ -1,7 +1,7 @@
 // Package server routes the service's HTTP requests: health and readiness, metrics (direct
 // connections only), Feishu's HTTP callbacks, the drill check, the REST API, the MCP endpoint and the
-// pages (the public ones at the root, the console under /console). Machines (probes, the rule engine)
-// use the gateway's own listener.
+// pages (the public ones at the root, the console under /console), and the Kubernetes proxy under
+// /k8s/. Machines (probes, the rule engine) use the gateway's own listener.
 package server
 
 import (
@@ -40,6 +40,8 @@ type Deps struct {
 	// OAuth is Beacon's authorization server for MCP clients: its metadata, registration, token and
 	// revocation endpoints (the console serves /oauth/authorize); nil leaves them out.
 	OAuth *oauth.Server
+	// Kube is the Kubernetes proxy, served under /k8s/ (package kube); nil leaves it out.
+	Kube http.Handler
 }
 
 // CSP for everything the service serves itself; the pages bring their own.
@@ -107,6 +109,9 @@ func Handler(d Deps) http.Handler {
 	})
 	d.API.Register(mux)
 	mux.Handle("/mcp", d.MCP)
+	if d.Kube != nil {
+		mux.Handle("/k8s/", d.Kube)
+	}
 	if d.OAuth != nil {
 		d.OAuth.Register(mux)
 	}
