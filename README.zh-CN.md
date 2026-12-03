@@ -25,7 +25,7 @@ Beacon 是共用一套身份、一份记录的三个产品：
 - **常见的监控类型都有**：HTTP(s)（状态码、关键字、JSON 查询）、TCP 端口、Ping、DNS 记录、Push（心跳）、证书和域名到期、PostgreSQL、MySQL、MongoDB、Redis、MQTT、SMTP、gRPC 健康检查和 Docker 容器、容器镜像仓库和 Git，以及监控项分组。每项有自己的检测间隔、重试次数、重试间隔、提醒、标签、通知渠道、暂停和反转。
 - **从用户所在的地方检测。** 不到 20 MB 的检测程序装在任何小机器上，从它所在的位置检测，并说清失败原因：解析、连接、TLS、超时、状态码、关键字。从多个检测点检测的监控项，要至少两个、且不少于有结果的检测点一半都失败才算故障，一个检测点网络不好不会吵醒任何人。
 - **Uptime Kuma 式的控制台**：左边是带心跳条和 24 小时可用率的监控项列表，右边是选中项的响应时间、24 小时、30 天和一年的可用率、按检测点分线的响应时间图、各检测点的状态和事件；所有类型一张表单；可以克隆、批量暂停和恢复。
-- **通知渠道**：webhook（带签名）、Slack、Discord、Telegram、Microsoft Teams、Google Chat、Mattermost、Rocket.Chat、邮件、飞书、钉钉、企业微信、Server酱、PushPlus、PushDeer、Pushover、Pushbullet、Bark、ntfy、Gotify、Home Assistant、Matrix、Signal、LINE、PagerDuty、Opsgenie、Splunk On-Call 和 Twilio 短信，每个都有**测试**按钮，发送队列重启不丢；飞书卡片可以认领和静默，没人响应时升级到手机。
+- **通知渠道**：webhook（带签名）、Slack、Discord、Telegram、Microsoft Teams、Google Chat、Mattermost、Rocket.Chat、Zulip、Webex、Flock、邮件、飞书（以及 Lark）、钉钉、企业微信、KOOK、Server酱、PushPlus、PushDeer、Pushover、Pushbullet、Pushsafer、Bark、ntfy、Gotify、gorush、Home Assistant、Matrix、Signal、Threema、LINE、PagerDuty、Opsgenie、Splunk On-Call、Grafana OnCall、GoAlert、PagerTree、SIGNL4、Squadcast、Alerta 和 Twilio 短信，每个都有**测试**按钮，发送队列重启不丢；飞书卡片可以认领和静默，没人响应时升级到手机。
 - **状态页、维护和徽章**：公开状态页就地编辑，有分组、logo、置顶公告和 90 天历史；维护可以一次性、每周、每月或按 cron 安排，支持任意时区；状态、可用率、响应时间和证书的 SVG 徽章。
 
 ## 管理机器的跳板机

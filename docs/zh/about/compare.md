@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e3ab3db9
+sourceHash: sha256-1843536c
 ---
 
 # 与同类产品对比
@@ -75,7 +75,7 @@ Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期
 
 | Uptime Kuma 有的 | Beacon | 说明 |
 | --- | --- | --- |
-| 大量通知服务 | 部分 | 28 种：带签名的 webhook；Slack、Discord、Telegram、Microsoft Teams、Google Chat、Mattermost 和 Rocket.Chat；邮件；飞书、钉钉、企业微信、Server酱、PushPlus 和 PushDeer；Pushover、Pushbullet、Bark、ntfy、Gotify 和 Home Assistant；Matrix、Signal 和 LINE；PagerDuty、Opsgenie 和 Splunk On-Call，恢复时关闭触发时打开的事件；以及经 Twilio 发送的短信。Uptime Kuma 有约 90 种（[通知渠道](../guide/monitoring.md#channels)） |
+| 大量通知服务 | 部分 | 41 种：带签名的 webhook；Slack、Discord、Telegram、Microsoft Teams、Google Chat、Mattermost、Rocket.Chat、Zulip、Webex 和 Flock；邮件；飞书（以及 Lark）、钉钉、企业微信、KOOK、Server酱、PushPlus 和 PushDeer；Pushover、Pushbullet、Pushsafer、Bark、ntfy、Gotify、gorush 和 Home Assistant；Matrix、Signal、Threema 和 LINE；PagerDuty、Opsgenie、Splunk On-Call、Grafana OnCall、GoAlert、PagerTree、SIGNL4、Squadcast 和 Alerta，恢复时关闭触发时打开的事件；以及经 Twilio 发送的短信。Uptime Kuma 有约 90 种（[通知渠道](../guide/monitoring.md#channels)） |
 | **测试**按钮 | 是 | [通知渠道](../guide/monitoring.md#channels) |
 | 默认渠道，以及把一个渠道加到所有监控项 | 是 | [通知渠道](../guide/monitoring.md#channels) |
 | 自定义消息模板 | 是 | 每个渠道一个标题和一个正文，用占位符或 Go 模板，在渠道表单里预览；函数只有一小组安全的，不是 LiquidJS（[消息模板](../guide/monitoring.md#message-templates)） |
@@ -367,7 +367,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 
 **监控，对比 Uptime Kuma：**
 
-- 部分：JSON 查询（点分路径，不是 JSONata）；Docker（只问检测点自己的主机）；MongoDB（不能执行自定义命令）；gRPC（只调用健康检查服务）；Kafka（只有 SASL/PLAIN）；SNMP（没有 v3）；游戏服务器（只有 Minecraft 和 Source 引擎）；HTTP 认证（没有 NTLM）；通知服务（28 种，对方约 90 种）；语言（英文和中文）；历史保留多久（在 VictoriaMetrics 上设置）。
+- 部分：JSON 查询（点分路径，不是 JSONata）；Docker（只问检测点自己的主机）；MongoDB（不能执行自定义命令）；gRPC（只调用健康检查服务）；Kafka（只有 SASL/PLAIN）；SNMP（没有 v3）；游戏服务器（只有 Minecraft 和 Source 引擎）；HTTP 认证（没有 NTLM）；通知服务（41 种，对方约 90 种）；语言（英文和中文）；历史保留多久（在 VictoriaMetrics 上设置）。
 - 否：真实浏览器和 Tailscale 监控。
 
 **跳板机，对比 JumpServer：**
