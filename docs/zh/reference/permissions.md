@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b11a58dc
+sourceHash: sha256-2f7a7026
 ---
 
 # 角色、预设与权限 {#roles-presets-and-scopes}
@@ -159,10 +159,9 @@ docker exec beacon beacon access add -name "Ops from the office" -subjects group
 | --- | --- |
 | `view_without_secrets` | 查看条目，但看不到密钥；发送 API 凭据的请求 |
 | `view` | 还能查看和复制密钥，看到 TOTP 验证码 |
-| `edit_except_secrets` | `view_without_secrets` 能做的，加上添加、修改、移入回收站和恢复条目，但始终不能查看、复制或修改其中的密钥（Bitwarden 的“可编辑，但不含密码”） |
-| `edit` | `view` 和 `edit_except_secrets` 合起来能做的，加上把条目移入或移出集合 |
+| `edit` | 还能添加、修改、移入回收站和恢复条目，并把条目移入或移出集合 |
 | `manage` | 还能永久删除条目、重命名集合、更改成员、删除集合，以及把集合或其中的条目授权给 Agent |
 
-一个人对某个条目的权限，是它所在各集合给此人的权限合起来的结果：一个集合给 `view`、另一个给 `edit_except_secrets`，合起来就是 `edit`。在控制台中，查看密钥、TOTP 验证码、下载和导出需要那里的密码库已解锁，它会在此人选定的闲置时间后锁定（[锁定](../guide/vault.md#lock)）；在浏览器扩展中，以及授权时，需要在 15 分钟内登录过或再次输入密码。导出和设置了每次输入密码的条目则每次都要输入密码。
+一个人对某个条目的权限，是它所在各集合给此人的权限中最强的那一种。在控制台中，查看密钥、TOTP 验证码、下载和导出需要那里的密码库已解锁，它会在此人选定的闲置时间后锁定（[锁定](../guide/vault.md#lock)）；在浏览器扩展中，以及授权时，需要在 15 分钟内登录过或再次输入密码。导出和设置了每次输入密码的条目则每次都要输入密码。
 
 Agent 只能通过授权得到条目或集合：`use` 模式（发送 API 凭据的请求，看不到密钥）或 `read` 模式（读取密钥，需说明理由），有效期最长 365 天。Agent 需要 `secrets:use`（无论主人是什么角色，每个预设都带有它；自定义 Agent 需要选上它），得到的永远不会超过它的主人：主人能看到该条目时 `use` 才有效，主人能看到它的密钥时 `read` 才有效。命令行的 `beacon vault` 在主机上管理集合，从不触及个人密码库（[密码库](../guide/vault.md)）。

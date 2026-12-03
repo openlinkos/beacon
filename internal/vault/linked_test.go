@@ -18,7 +18,7 @@ func TestLinkedFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// a linked field carries no secret: shown in a detail, kept by edit except secrets
+	// a linked field carries no secret: shown in a detail without a reveal
 	got, err := e.v.Get(e.bob, it.ID)
 	if err != nil || len(got.Fields) != 3 || got.Fields[1].Type != FieldLinked || str(got.Fields[1].Value) != LinkedPassword || got.Fields[2].Value != nil {
 		t.Fatalf("the detail: %+v %v", got.Content, err)

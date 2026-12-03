@@ -152,10 +152,6 @@ func vaultError(w http.ResponseWriter, err error) {
 			return
 		}
 	}
-	if errors.Is(err, vault.ErrPolicy) { // says which policy
-		writeError(w, http.StatusForbidden, "vault.policy", err.Error())
-		return
-	}
 	if errors.Is(err, vault.ErrForwarder) { // says what the service said, never the token
 		writeError(w, http.StatusBadGateway, "vault.forwarder", err.Error())
 		return
@@ -213,7 +209,6 @@ func vaultStatus(w http.ResponseWriter, _ *http.Request, p store.Principal, v *v
 		"recent_window_seconds":      int(vault.RecentWindow / time.Second),
 		"exposed_check":              v.ExposedCheckOn(),
 		"breach_check":               v.BreachCheckOn(),
-		"policies":                   v.Policies(),
 		"manages":                    v.Manages(p),
 		"import_formats":             vault.ImportFormats,
 		"types":                      vault.Types,

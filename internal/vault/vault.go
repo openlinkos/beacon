@@ -39,19 +39,17 @@ import (
 // UseScope is the scope an agent needs to use or read a secret it has been granted.
 const UseScope = "secrets:use"
 
-// Permissions in a collection, weakest first. Edit except secrets (Bitwarden's "Can edit, except
-// passwords") edits items without seeing their secrets, so it is not between view and edit: what each
-// permission may do is a set of capabilities (access), never a rank.
+// Permissions in a collection, weakest first: each gives what the one before it gives, and more. The
+// checks ask for what they need (access), not for a rank.
 const (
 	PermViewWithoutSecrets = "view_without_secrets"
 	PermView               = "view"
-	PermEditWithoutSecrets = "edit_except_secrets" //nolint:gosec // G101: a permission's name
 	PermEdit               = "edit"
 	PermManage             = "manage"
 )
 
 // Permissions lists the collection permissions, weakest first.
-var Permissions = []string{PermViewWithoutSecrets, PermView, PermEditWithoutSecrets, PermEdit, PermManage}
+var Permissions = []string{PermViewWithoutSecrets, PermView, PermEdit, PermManage}
 
 // Grant modes for agents.
 const (
@@ -60,7 +58,7 @@ const (
 )
 
 // access is what a person may do with an item or in a collection: the capabilities their permission
-// gives, joined over every collection that gives them one (view and edit except secrets make edit).
+// gives, joined over every collection that gives them one, so the strongest of them.
 type access uint8
 
 const (
@@ -75,7 +73,6 @@ const (
 var permAccess = map[string]access{
 	PermViewWithoutSecrets: accessSee,
 	PermView:               accessSee | accessSecrets,
-	PermEditWithoutSecrets: accessSee | accessEdit,
 	PermEdit:               accessSee | accessSecrets | accessEdit,
 	PermManage:             accessSee | accessSecrets | accessEdit | accessManage,
 }
@@ -93,10 +90,8 @@ func permName(a access) string {
 	switch {
 	case a.canManage():
 		return PermManage
-	case a.canEdit() && a.canSecrets():
-		return PermEdit
 	case a.canEdit():
-		return PermEditWithoutSecrets
+		return PermEdit
 	case a.canSecrets():
 		return PermView
 	case a.sees():
@@ -235,12 +230,11 @@ type Service struct {
 	emergSeen sync.Map            // principal key + emergency access -> time.Time of the last audited look
 	breaches  *passwords.Breaches // the exposed-password check, its answers kept an hour
 	tfa       tfaCache            // 2fa.directory's sites, read at most once a day
-	policies  Policies            // the owners' policies (policies.go), under smu
-	admins    []string            // the vault's admins besides the owners (policies.go), under smu
+	admins    []string            // the vault's admins besides the owners (admins.go), under smu
 }
 
-// Open opens the vault in Deps.Store, checks the key against the database, and migrates the team
-// credentials of earlier versions into items.
+// Open opens the vault in Deps.Store, checks the key against the database, migrates the team
+// credentials of earlier versions into items, and moves members off permissions earlier builds had.
 func Open(key []byte, d Deps) (*Service, error) {
 	if d.Store == nil || d.AnchorDir == "" {
 		return nil, ErrInput
@@ -298,6 +292,9 @@ func Open(key []byte, d Deps) (*Service, error) {
 		return nil, err
 	}
 	if err := s.migrate(); err != nil {
+		return nil, err
+	}
+	if err := s.migratePermissions(); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -473,7 +470,6 @@ type state struct {
 	h      signedhead.LoadResult
 	now    time.Time
 	lang   i18n.Lang
-	policy Policies // the owners' policies when the state was read
 	items  map[string]*itemRow
 	colls  map[string]*Collection
 	grants map[string]*Grant
@@ -496,7 +492,7 @@ func (s *Service) newState(tx kv.Tx) (*state, error) {
 		return nil, ErrState
 	}
 	lang, _, _ := s.settings()
-	st := &state{s: s, tx: tx, h: h, now: s.d.Now().UTC(), lang: lang, policy: s.Policies(), items: map[string]*itemRow{}, colls: map[string]*Collection{},
+	st := &state{s: s, tx: tx, h: h, now: s.d.Now().UTC(), lang: lang, items: map[string]*itemRow{}, colls: map[string]*Collection{},
 		grants: map[string]*Grant{}, emerg: map[string]*emergencyRow{}, owners: map[string]*who{}, people: map[string]*store.Account{},
 		put: map[string][]byte{}}
 	for key := range h.Head.Entries {

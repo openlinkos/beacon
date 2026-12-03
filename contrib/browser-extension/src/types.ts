@@ -22,8 +22,8 @@ export type Item = {
 }
 
 // secretsAllowed reports whether the person's permission on an item lets them reveal, copy and fill its
-// secrets: view, edit and manage do; view_without_secrets and edit_except_secrets do not, nor does a
-// permission this extension does not know, nor none.
+// secrets: view, edit and manage do; view_without_secrets does not, nor does a permission this extension
+// does not know, nor none.
 export function secretsAllowed(i: Pick<Item, 'permission'>): boolean {
   return i.permission === 'view' || i.permission === 'edit' || i.permission === 'manage'
 }

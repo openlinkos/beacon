@@ -213,7 +213,6 @@ function CollectionDrawer({ collection, onClose, onSaved, onDeleted }: {
         <dl className="vault-permission-help">
           <dt>{t(permissionLabels.view_without_secrets)}</dt><dd>{t('Sees the items without their secrets, and may send an API credential\'s request.')}</dd>
           <dt>{t(permissionLabels.view)}</dt><dd>{t('Also reveals and copies secrets and sees TOTP codes.')}</dd>
-          <dt>{t(permissionLabels.edit_except_secrets)}</dt><dd>{t('Adds, changes, trashes and restores items, but never sees, copies or changes their secrets.')}</dd>
           <dt>{t(permissionLabels.edit)}</dt><dd>{t('Reveals and copies secrets, and adds, changes, trashes and restores items.')}</dd>
           <dt>{t(permissionLabels.manage)}</dt><dd>{t('Also changes the members, deletes items for good and gives agents access.')}</dd>
         </dl>

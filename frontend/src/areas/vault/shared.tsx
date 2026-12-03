@@ -10,7 +10,7 @@ import { Field, Modal } from '../../ui'
 import { lockedBy } from './lock'
 
 export type ItemType = 'login' | 'note' | 'card' | 'identity' | 'ssh_key' | 'api'
-export type Permission = 'view_without_secrets' | 'view' | 'edit_except_secrets' | 'edit' | 'manage'
+export type Permission = 'view_without_secrets' | 'view' | 'edit' | 'manage'
 
 export type URIEntry = { uri: string; match?: string }
 // CustomField is a custom field; a linked one (logins only) names a page field, and its value is the
@@ -225,22 +225,20 @@ export function typeOf(type: ItemType) {
 }
 
 // permissions are a collection's permissions, weakest first, as the pickers offer them.
-export const permissions: Permission[] = ['view_without_secrets', 'view', 'edit_except_secrets', 'edit', 'manage']
+export const permissions: Permission[] = ['view_without_secrets', 'view', 'edit', 'manage']
 
 export const permissionLabels: Record<Permission, string> = {
   view_without_secrets: msg('View, without secrets'),
   view: msg('View'),
-  edit_except_secrets: msg('Edit, except secrets'),
   edit: msg('Edit'),
   manage: msg('Manage'),
 }
 
-// capabilities are what each permission lets a person do. They are not a ranking: edit except secrets
-// changes items but never sees their secrets, which view does.
+// capabilities are what each permission lets a person do; each gives what the one before it gives, and
+// more.
 const capabilities: Record<Permission, { secrets: boolean; edit: boolean; manage: boolean }> = {
   view_without_secrets: { secrets: false, edit: false, manage: false },
   view: { secrets: true, edit: false, manage: false },
-  edit_except_secrets: { secrets: false, edit: true, manage: false },
   edit: { secrets: true, edit: true, manage: false },
   manage: { secrets: true, edit: true, manage: true },
 }
@@ -399,49 +397,10 @@ export const defaultPasswordOptions: PasswordOptions = {
 
 const symbolSet = '!@#$%^&*-_=+?'
 
-// VaultPolicies are the owners' policies (internal/vault/policies.go), as GET /vault gives them. The
-// server holds to them whatever the console sends; the console follows them so nobody meets a refusal.
-export type GeneratorPolicy = { min_length?: number; uppercase?: boolean; lowercase?: boolean; digits?: boolean; symbols?: boolean; min_digits?: number; min_symbols?: number }
-export type VaultPolicies = {
-  generator?: GeneratorPolicy; no_personal_vault?: boolean; no_send?: boolean; max_lock_timeout?: string
-  removed_types?: string[]; default_match?: string
-}
-
-export function useVaultPolicies(): VaultPolicies {
-  return useResource<{ policies?: VaultPolicies }>('/vault').data?.policies ?? {}
-}
-
 // useManagesVault reports whether the person manages the whole vault: an owner, or one of the vault's
 // admins (credentials.admins), as Bitwarden's Admin role.
 export function useManagesVault(): boolean {
   return !!useResource<{ manages?: boolean }>('/vault').data?.manages
-}
-
-// applyPolicy raises password options to the generator policy, as the server does.
-export function applyPolicy(o: PasswordOptions, g?: GeneratorPolicy): PasswordOptions {
-  if (!g) return o
-  return {
-    ...o,
-    length: Math.max(o.length, g.min_length ?? 0),
-    uppercase: o.uppercase || !!g.uppercase,
-    lowercase: o.lowercase || !!g.lowercase,
-    digits: o.digits || !!g.digits || (g.min_digits ?? 0) > 0,
-    symbols: o.symbols || !!g.symbols || (g.min_symbols ?? 0) > 0,
-    min_digits: Math.max(o.min_digits, g.min_digits ?? 0),
-    min_symbols: Math.max(o.min_symbols, g.min_symbols ?? 0),
-  }
-}
-
-// policyWords says in a line what the generator policy asks for, or '' when there is none.
-export function policyWords(t: (s: string, v?: Record<string, string | number>) => string, g?: GeneratorPolicy): string {
-  if (!g) return ''
-  const parts: string[] = []
-  if (g.min_length) parts.push(t('at least {count} characters', { count: g.min_length }))
-  if (g.uppercase) parts.push(t('capitals'))
-  if (g.lowercase) parts.push(t('small letters'))
-  if (g.digits || g.min_digits) parts.push(g.min_digits ? t('at least {count} digits', { count: g.min_digits }) : t('digits'))
-  if (g.symbols || g.min_symbols) parts.push(g.min_symbols ? t('at least {count} symbols', { count: g.min_symbols }) : t('symbols'))
-  return parts.length ? t('An owner\'s policy asks for {what}.', { what: parts.join(', ') }) : ''
 }
 
 function randomBelow(n: number): number {
