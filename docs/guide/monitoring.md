@@ -254,9 +254,12 @@ Besides the on-call people (cards, the incident chat, phone escalation), alerts 
 | Type | What it needs |
 | --- | --- |
 | `webhook` | A URL and a signing secret: signed JSON like the [notification webhook](../integrations/notification-webhook.md)'s, at `version` 2, with `title`, `text` and the alert's `monitor`, `service` and `reason` |
-| `slack`, `discord`, `teams`, `google_chat`, `rocket_chat`, `wecom` | The incoming webhook URL |
+| `slack`, `discord`, `teams`, `google_chat`, `rocket_chat`, `flock`, `wecom` | The incoming webhook URL |
 | `mattermost` | The incoming webhook URL, and a channel and a username to post as when you want others than the webhook's (the username only when the server lets integrations override it) |
-| `feishu`, `dingtalk` | The group bot's webhook URL, and its signing secret when set |
+| `zulip` | The Zulip site, a bot's email address and API key, and either a channel and a topic (each monitor's own topic when none is given) or the recipients of a direct message: users' email addresses, comma-separated |
+| `webex` | A bot's access token and the id of a space the bot is in |
+| `feishu`, `dingtalk` | The group bot's webhook URL, and its signing secret when set. A Lark custom bot's webhook (`open.larksuite.com`) works as `feishu` |
+| `kook` | A bot token and the id of a text channel the bot may post in |
 | `telegram` | A bot token and a chat id |
 | `email` | An SMTP host, port, security (`starttls`, `tls` or `none`), username, password, sender and recipients |
 | `serverchan` | A ServerChan Turbo SendKey (`SCT…`); ServerChan³ keys (`sctp…`) are refused |
@@ -264,19 +267,42 @@ Besides the on-call people (cards, the incident chat, phone escalation), alerts 
 | `pushdeer` | A push key, and the server when you run your own (`https://api2.pushdeer.com` by default) |
 | `pushover` | A user key, an application token and a priority |
 | `pushbullet` | An access token; the push goes to all your devices |
+| `pushsafer` | A private or alias key, and the device: a device id, a device group id (`gs…`), or `a` for all your devices (the default) |
 | `bark` | The device URL |
 | `ntfy` | A server (`https://ntfy.sh` by default), a topic, a token when needed and a priority |
 | `gotify` | A server, an application token and a priority |
+| `gorush` | A [gorush](https://github.com/appleboy/gorush) server, the device tokens (comma-separated), the platform (`ios` or `android`) and, for iOS, the app's bundle id when your server needs it |
 | `home_assistant` | The Home Assistant server, a long-lived access token and the notify action, such as `mobile_app_my_phone` |
 | `matrix` | A homeserver, a room id and an access token |
 | `signal` | A [signal-cli-rest-api](https://github.com/bbernhard/signal-cli-rest-api) server, the number it sends from and the recipients: phone numbers or group ids, comma-separated |
+| `threema` | A Threema Gateway ID in basic mode (`*…`), its API secret and the recipient's Threema ID |
 | `line` | A LINE Messaging API channel access token and the user, group or room id to push to |
 | `pagerduty` | The integration key of an Events API v2 integration, and the region (`us` or `eu`) |
 | `opsgenie` | The key of an API integration, and the region (`us` or `eu`) |
 | `splunk_oncall` | The REST endpoint URL, with the routing key at its end |
+| `grafana_oncall` | The URL of a Formatted Webhook integration in Grafana OnCall or Grafana IRM |
+| `goalert` | The URL of a Generic API integration key, with its token |
+| `pagertree` | The URL of a Webhook integration |
+| `signl4` | The team's webhook URL, with the team secret at its end |
+| `squadcast` | The webhook URL of an Incident Webhook alert source |
+| `alerta` | The API's address, such as `https://alerta.example.com/api`, an API key and the environment (`Production` by default) |
 | `twilio` | An account SID, an auth token, the Twilio number to send from and the number to send to: a text message |
 
-The incident tools keep one incident per alert: firing opens it (a PagerDuty `trigger`, an Opsgenie alert, a Splunk On-Call `CRITICAL`), reminders land on it, and recovery closes it (`resolve`, closing the alert, `RECOVERY`). The incident is named after the alert and its episode (`beacon-<alert>-<episode>` as PagerDuty's `dedup_key`, Opsgenie's `alias` and Splunk On-Call's `entity_id`), so the recovery closes what the firing opened, and the alert's next episode is a new incident. A critical alert is PagerDuty's `critical` and Opsgenie's `P1`; a warning is `warning` and `P3`. **Send a test** opens an incident in PagerDuty (severity `info`) and an alert in Opsgenie (`P5`), which you close there; in Splunk On-Call it is an `INFO` message on the timeline, which opens nothing.
+The incident tools keep one incident per alert: firing opens it, reminders land on it, and recovery closes it. The incident is named after the alert and its episode, `beacon-<alert>-<episode>`, so the recovery closes what the firing opened, and the alert's next episode is a new incident:
+
+| Tool | Firing | Recovery | The key, as |
+| --- | --- | --- | --- |
+| `pagerduty` | `trigger` | `resolve` | `dedup_key` |
+| `opsgenie` | A new alert | Closing the alert | `alias` |
+| `splunk_oncall` | `CRITICAL` | `RECOVERY` | `entity_id` |
+| `grafana_oncall` | `state` `alerting` | `state` `ok` | `alert_uid` |
+| `goalert` | A new alert | `action` `close` | `dedup` |
+| `pagertree` | `create` | `resolve` | `Id` |
+| `signl4` | `X-S4-Status` `new` | `X-S4-Status` `resolved` | `X-S4-ExternalID` |
+| `squadcast` | `trigger` | `resolve` | `event_id` |
+| `alerta` | A new alert, with the monitor as its `resource` | Severity `normal` and status `closed` | `event` |
+
+PagerTree, SIGNL4 and Squadcast are sent no reminders, since another create there would open a second incident. A critical alert is PagerDuty's and Alerta's `critical` and Opsgenie's and Squadcast's `P1`; a warning is `warning` and `P3`. **Send a test** opens an incident in each tool, which you close there: PagerDuty's at severity `info`, Opsgenie's and Squadcast's at `P5`, Alerta's at `informational`. In Splunk On-Call a test is an `INFO` message on the timeline, which opens nothing.
 
 - **Secrets** (URLs with tokens in them, passwords, bot tokens) are sealed with the master key and never shown again. The console shows only which are set. A change that leaves a secret out keeps it.
 - **Which channels hear of an alert**: the monitor's `channels`. An alert of a monitor that names none, or of no monitor at all, goes to the default channels: those marked **Default: new monitors use this channel**. A new monitor gets the default channels unless it names its own. **Add it to every monitor now** adds a channel to every monitor when you save it, and **Off: send nothing** switches a channel off.
@@ -315,7 +341,7 @@ From: {locations}
 {url}
 ```
 
-Nothing else is allowed: no `range`, no other templates, and no `printf`, `call` or other functions, so a template is quick and says only what these values hold. The title is one line of at most 300 characters and makes at most 250; the body is at most 4000 characters and makes at most 4000. The body places the link itself: put `{url}` where it should go, and Beacon adds no link of its own to a plain-text message. Slack's button, Pushover's, Pushbullet's, Bark's and ntfy's links, PagerDuty's `client_url`, and the signed webhook's JSON fields (`alert.url` and the rest), stay as they are. If a template fails when a message is sent, the channel says what it always has, and the failure is logged.
+Nothing else is allowed: no `range`, no other templates, and no `printf`, `call` or other functions, so a template is quick and says only what these values hold. The title is one line of at most 300 characters and makes at most 250; the body is at most 4000 characters and makes at most 4000. The body places the link itself: put `{url}` where it should go, and Beacon adds no link of its own to a plain-text message. Slack's button, Pushover's, Pushbullet's, Pushsafer's, Bark's and ntfy's links, PagerDuty's `client_url`, Grafana OnCall's `link_to_upstream_details`, and the signed webhook's JSON fields (`alert.url` and the rest), stay as they are. If a template fails when a message is sent, the channel says what it always has, and the failure is logged.
 
 ## Maintenance {#maintenance}
 
