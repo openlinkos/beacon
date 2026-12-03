@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-7be7acc2
+sourceHash: sha256-3a85d8fc
 ---
 
 # REST API
@@ -437,8 +437,8 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/vault/unlock/options` | 本会话 | 开始用通行密钥或安全密钥[解锁密码库](../guide/vault.md#lock)：给出 `navigator.credentials.get()` 用的选项，要求验证本人；再用 `credential` 调用 `POST /api/v1/vault/unlock`（`auth.bad_key`、`webauthn.none`） |
 | `POST /api/v1/vault/lock` | 本会话 | 立即锁定这个浏览器中的密码库 |
 | `POST /api/v1/vault/activity` | 本会话 | 此人正在控制台中操作：已解锁的密码库从现在起在超时时长内保持解锁；已锁定的仍保持锁定 |
-| `GET /api/v1/vault/preferences` | 人 | 此人的 `lock_timeout`、自己的 `equivalent_domains`、`global_equivalent_domains`，以及其中被此人排除的（`excluded_global_equivalent_domains`） |
-| `PATCH /api/v1/vault/preferences` | 人 | 修改它们；没有给出的保持不变。`lock_timeout` 为 `1m`、`5m`、`15m`、`30m`、`1h`、`4h` 或 `browser_restart`；`equivalent_domains` 替换此人自己的分组（最多 100 组，每组 2 到 50 个域名）；`excluded_global_equivalent_domains` 按 `id` 替换此人排除的全局分组 |
+| `GET /api/v1/vault/preferences` | 人 | 此人的 `lock_timeout`、自己的 `equivalent_domains`、`global_equivalent_domains`，以及其中被此人排除的（`excluded_global_equivalent_domains`），还有各个邮件转发服务（`forwarders`）及此人是否为它保存了令牌 |
+| `PATCH /api/v1/vault/preferences` | 人 | 修改它们；没有给出的保持不变。`lock_timeout` 为 `1m`、`5m`、`15m`、`30m`、`1h`、`4h` 或 `browser_restart`；`equivalent_domains` 替换此人自己的分组（最多 100 组，每组 2 到 50 个域名）；`excluded_global_equivalent_domains` 按 `id` 替换此人排除的全局分组；`forwarders` 保存、替换或移除（`null`）某个邮件转发服务的 API 令牌（`token`），`addy_io` 和 `forward_email` 还要给出 `domain`，需要密码库已解锁。`GET` 只用 `token_set` 说明是否已保存，从不返回令牌 |
 | `GET /api/v1/vault/items` | 人或 Agent | 不含内容的条目，按名称排列；`?type=`、`?folder=`（或 `none`）、`?collection=`（或 `personal`）、`?favourite=true`、`?trash=true`、`?search=`，以及 `?uri=` 一个网页地址：只列出有地址[与它匹配](../guide/vault.md#matching)的登录项，计入此人的等效域名，每项说明是否在页面本身的主机上匹配（`same_host`）。Agent 只能看到授权给它的条目，永远看不到回收站；浏览器扩展只能看到登录项 |
 | `POST /api/v1/vault/items` | 人 | 在自己的密码库或自己可以编辑的集合中添加条目（`type`、`name`、`notes`、`fields`、`login`、`card`、`identity`、`ssh_key`、`api`、`reprompt`、`collection_ids`、`folder_id`、`favourite`、`generate_key`） |
 | `GET /api/v1/vault/items/{id}` | 人或 Agent | 单个条目及其内容，不含密钥 |
@@ -480,7 +480,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/vault/emergency-access/{id}/reject` | 授予者 | 拒绝待处理的申请，或撤销已授予的访问 |
 | `GET /api/v1/vault/emergency-access/{id}/items` | 已获授权的联系人 | 授予者的个人条目，只读；每个条目通过它自己的接口打开 |
 | `POST /api/v1/vault/emergency-access/{id}/takeover` | 已获接管授权的联系人 | 把授予者的全部个人条目移到自己的密码库，或自己可以编辑的集合（`collection_id`）；需要 `password` |
-| `POST /api/v1/vault/generate` | 人或 Agent | 生成密码（`length`、`uppercase`、`lowercase`、`digits`、`symbols`、`avoid_ambiguous`、`min_digits`、`min_symbols`）、口令短语（`type: passphrase`、`words`、`separator`、`capitalise`、`include_number`）或用户名（`type: username`；`username_type` 为 `word` 时可用 `capitalise` 和 `include_number`，为 `plus_email` 时给出 `email`，为 `catch_all` 时给出 `domain`），附带其熵值 |
+| `POST /api/v1/vault/generate` | 人或 Agent | 生成密码（`length`、`uppercase`、`lowercase`、`digits`、`symbols`、`avoid_ambiguous`、`min_digits`、`min_symbols`）、口令短语（`type: passphrase`、`words`、`separator`、`capitalise`、`include_number`）或用户名（`type: username`；`username_type` 为 `word` 时可用 `capitalise` 和 `include_number`，为 `plus_email` 时给出 `email`，为 `catch_all` 时给出 `domain`，为 `forwarded` 时给出 `forwarder` 和可选的 `website`：由此人的邮件转发服务新建一个别名），附带其熵值 |
 | `GET /api/v1/vault/sends` | 人 | 自己的 Send |
 | `POST /api/v1/vault/sends` | 人 | 保存一个浏览器已加密的 Send（`ciphertext`、`iv`、`name`、`password`、`hide_sender`、`disabled`、`max_views`、`expires_at`、`deletion_at`）；文件 Send 另带 `type: file` 和 `file_size`（加密后文件的长度），不超过 `credentials.send_file_max_mib` |
 | `PATCH /api/v1/vault/sends/{id}` | 创建它的人 | 在给定的 `revision` 上修改 |
@@ -490,7 +490,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/vault/sends/{id}/access/file` | 不需要 | 文件 Send 加密后的文件，有密码时附上 `password`。计一次查看 |
 | `POST /api/v1/vault/import/preview` | 人 | 文件（`format`、`content`、`collection_id`、`password`）里有什么、哪些无法导入，不做任何改动 |
 | `POST /api/v1/vault/import` | 人 | 导入到自己的密码库或自己可以编辑的集合 |
-| `POST /api/v1/vault/export` | 人 | 以 Bitwarden 的 JSON（`format` 为 `json`，或 `encrypted_json` 并附 `export_password`）或 CSV（`csv`：只含登录和安全笔记，其余的数量见 `items_left_out`）导出自己的密码库或自己管理的集合；需要 `password` |
+| `POST /api/v1/vault/export` | 人 | 以 Bitwarden 的 JSON（`format` 为 `json`，或 `encrypted_json` 并附 `export_password`）或 CSV（`csv`：只含登录和安全笔记，其余的数量见 `items_left_out`）导出自己的密码库、自己管理的集合（`collection_id`），或由所有者导出全部集合（`organization: true`）；需要 `password` |
 | `GET /api/v1/vault/reports` | 人 | 弱密码、重复使用的密码、不安全的密码和旧密码；检查开启时，用 `?exposed=true` 查看已泄露的密码；开启 `credentials.two_factor_directory_check` 后还有没开两步验证的登录。`?old_days=`（默认 365） |
 | `POST /api/v1/vault/reports/breaches` | 人 | `{account}`：Have I Been Pwned 所知的该账号出现过的泄露事件，以及调用者应当修改的登录；需要所有者提供的 `hibp_api_key` |
 
@@ -510,6 +510,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `vault.policy` | 403 | 所有者的密码库策略不允许；消息里会说明是哪条（[策略](../guide/vault.md#policies)） |
 | `vault.breach_check_off` | 409 | 还没有所有者为数据泄露报告保存 Have I Been Pwned 的 API 密钥（`hibp_api_key`） |
 | `vault.upstream` | 503 | 无法连接 API 凭据对应的服务 |
+| `vault.forwarder` | 502 | 邮件转发服务没有创建别名；消息会转述该服务的说法，从不含令牌 |
 | `vault.anchor_pending` | 503 | 变更已写入，它的防回滚锚点正在等待验证 |
 | `vault.unavailable` | 503 | 无法验证密码库，或这个 Beacon 上没有密码库 |
 | `vault.attachment_too_large` | 413 | 文件超过了 `credentials.attachment_max_mib` 允许的大小 |

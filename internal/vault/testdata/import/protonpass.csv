@@ -1,0 +1,7 @@
+type,name,url,autofillUrls,email,username,password,note,totp,createTime,modifyTime,vault
+login,Example Mail,https://mail.example.com,"[{""url"":""https://mail.example.com"",""mode"":0},{""url"":""https://webmail.example.com/login"",""mode"":1}]",alice@example.com,alice,Mail-pass-1,Recovery codes in the safe,otpauth://totp/Example%20Mail:alice?secret=JBSWY3DPEHPK3PXP,1764936000,1764936000,Personal
+login,Example Shop,"https://shop.example.com, https://store.example.com",,alice@example.com,,Shop-pass-2,,,1764936000,1764936000,Shopping
+note,Office door,,,,,,Door code 4512,,1764936000,1764936000,Personal
+creditCard,Travel card,,,,,,"{""cardholderName"":""Alice Example"",""cardType"":2,""number"":""4111111111111111"",""verificationNumber"":""123"",""expirationDate"":""2030-06"",""pin"":""4321"",""note"":""Backup card""}",,1764936000,1764936000,Personal
+identity,Alice,,,,,,"{""fullName"":""Alice Q Example"",""email"":""alice@example.com"",""phoneNumber"":""+44 20 7946 0000"",""organization"":""Example Ltd"",""streetAddress"":""1 Example Street"",""zipOrPostalCode"":""EX1 2MP"",""city"":""Exampleton"",""countryOrRegion"":""GB"",""passportNumber"":""123456789"",""note"":""""}",,1764936000,1764936000,Personal
+alias,Newsletter alias,,,news.k3x9@alias.example.com,,,,,1764936000,1764936000,Personal

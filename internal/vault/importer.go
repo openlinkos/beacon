@@ -28,7 +28,9 @@ const (
 )
 
 // ImportFormats lists the formats Import reads.
-var ImportFormats = []string{FormatBitwardenJSON, FormatBitwardenCSV, FormatOnePasswordCSV, FormatChromeCSV, FormatFirefoxCSV, FormatKeePassXML}
+var ImportFormats = []string{FormatBitwardenJSON, FormatBitwardenCSV, FormatOnePasswordCSV, FormatChromeCSV, FormatFirefoxCSV, FormatKeePassXML,
+	FormatLastPassCSV, FormatAppleCSV, FormatDashlaneCSV, FormatProtonCSV, FormatNordPassCSV, FormatKeeperCSV, FormatKeePassXCCSV,
+	FormatEnpassJSON, FormatRoboFormCSV, FormatZohoVaultCSV}
 
 // MaxImport is the largest file Import reads.
 const MaxImport = 16 << 20
@@ -82,6 +84,26 @@ func parseImport(in ImportInput) ([]importRecord, []ImportProblem, error) {
 		return parseCSV(in.Format, in.Content)
 	case FormatKeePassXML:
 		return parseKeePass(in.Content)
+	case FormatLastPassCSV:
+		return parseLastPass(in.Content)
+	case FormatAppleCSV:
+		return parseApple(in.Content)
+	case FormatDashlaneCSV:
+		return parseDashlane(in.Content)
+	case FormatProtonCSV:
+		return parseProton(in.Content)
+	case FormatNordPassCSV:
+		return parseNordPass(in.Content)
+	case FormatKeeperCSV:
+		return parseKeeper(in.Content)
+	case FormatKeePassXCCSV:
+		return parseKeePassXC(in.Content)
+	case FormatEnpassJSON:
+		return parseEnpass([]byte(in.Content))
+	case FormatRoboFormCSV:
+		return parseRoboForm(in.Content)
+	case FormatZohoVaultCSV:
+		return parseZohoVault(in.Content)
 	}
 	return nil, nil, inputErr("format is one of " + strings.Join(ImportFormats, ", "))
 }
@@ -151,6 +173,12 @@ type bwField struct {
 	Type     int     `json:"type"`
 	LinkedID *int    `json:"linkedId"`
 }
+
+// A linked field's linkedId for a login's username and password, as Bitwarden's LoginLinkedId.
+const (
+	bwLinkedUsername = 100
+	bwLinkedPassword = 101
+)
 
 type bwLogin struct {
 	URIs     []bwURI `json:"uris"`
@@ -289,16 +317,22 @@ func parseBitwardenJSON(raw []byte, password string) ([]importRecord, []ImportPr
 		reprompt := it.Reprompt == 1
 		r.in.Reprompt = &reprompt
 		for _, f := range it.Fields {
-			ft := FieldText
+			ft, value := FieldText, f.Value
 			switch f.Type {
 			case 1:
 				ft = FieldHidden
 			case 2:
 				ft = FieldBoolean
-			case 3:
-				continue // linked fields point at a login's own fields
+			case 3: // linked: Beacon keeps a login's links to its username and password
+				if r.in.Type != TypeLogin || f.LinkedID == nil || *f.LinkedID != bwLinkedUsername && *f.LinkedID != bwLinkedPassword {
+					continue
+				}
+				ft, value = FieldLinked, ptr(LinkedUsername)
+				if *f.LinkedID == bwLinkedPassword {
+					value = ptr(LinkedPassword)
+				}
 			}
-			r.in.Fields = append(r.in.Fields, Field{Name: str(f.Name), Type: ft, Value: f.Value})
+			r.in.Fields = append(r.in.Fields, Field{Name: str(f.Name), Type: ft, Value: value})
 		}
 		for _, h := range it.PasswordHistory {
 			r.history = append(r.history, PasswordHistory{Password: h.Password, LastUsed: h.LastUsedDate})
@@ -509,6 +543,20 @@ func parseKeePass(content string) ([]importRecord, []ImportProblem, error) {
 
 // ---- preview and commit
 
+// keepOddTOTP moves a login's TOTP that is neither a base32 secret nor an otpauth:// URI (another
+// manager's own form) to a hidden field, so that the login is still imported.
+func keepOddTOTP(r *importRecord) {
+	l := r.in.Login
+	if l == nil || l.TOTP == nil || strings.TrimSpace(*l.TOTP) == "" {
+		return
+	}
+	if _, err := ParseTOTP(strings.TrimSpace(*l.TOTP)); err != nil {
+		v := *l.TOTP
+		r.in.Fields = append(r.in.Fields, Field{Name: "TOTP", Type: FieldHidden, Value: &v})
+		l.TOTP = nil
+	}
+}
+
 // Import reads a file and, unless preview, adds what it holds to the caller's vault or a collection
 // they may edit, in one commit. Records that cannot be imported are listed and skipped.
 func (s *Service) Import(ctx context.Context, p store.Principal, via string, in ImportInput, preview bool) (ImportPreview, error) {
@@ -526,6 +574,7 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 	}
 	var ok []importRecord
 	for i, r := range recs {
+		keepOddTOTP(&r)
 		c := r.in.Content
 		if _, err := validName(str(r.in.Name)); err != nil {
 			out.Problems = append(out.Problems, ImportProblem{Record: i + 1, Message: "it has no name"})

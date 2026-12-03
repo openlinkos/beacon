@@ -94,7 +94,7 @@ components:
             agent.not_found, agent.exists,
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
-            vault.collection_not_empty, vault.exposed_check_off, vault.breach_check_off, vault.policy, vault.upstream, vault.unavailable, vault.anchor_pending,
+            vault.collection_not_empty, vault.exposed_check_off, vault.breach_check_off, vault.policy, vault.upstream, vault.forwarder, vault.unavailable, vault.anchor_pending,
             vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.locked,
             send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
@@ -118,8 +118,8 @@ components:
       required: [name, type]
       properties:
         name: {type: string, maxLength: 200}
-        type: {type: string, enum: [text, hidden, boolean]}
-        value: {type: string, description: "Left out of a hidden field unless revealed; on a change, a hidden field without a value keeps the value of the field of that name"}
+        type: {type: string, enum: [text, hidden, boolean, linked], description: "linked (a login's only, as Bitwarden's): name is a page's field, by its id, name, label or placeholder, which a browser extension fills with the login's own field named in value"}
+        value: {type: string, description: "Left out of a hidden field unless revealed; on a change, a hidden field without a value keeps the value of the field of that name. A boolean field's is true or false; a linked field's is username or password, never a secret"}
     VaultContent:
       type: object
       description: "An item's content. Secrets (login.password and totp, card.number and code, identity.ssn, passport_number and license_number, ssh_key.private_key, api.secret, hidden fields' values, password_history) appear only in a reveal. On a change, a field left out stays and an empty string clears it."
@@ -271,6 +271,17 @@ components:
               id: {type: string}
               domains: {type: array, items: {type: string}}
               excluded: {type: boolean}
+        forwarders:
+          type: array
+          description: "Every email forwarding service the username generator can ask for an alias, saying whether the person saved an API token for it; the token itself never comes back"
+          items:
+            type: object
+            properties:
+              service: {type: string, enum: [addy_io, fastmail, firefox_relay, forward_email, simplelogin]}
+              name: {type: string}
+              token_set: {type: boolean}
+              domain: {type: string, description: "addy.io and Forward Email: the domain their addresses are made at"}
+              needs_domain: {type: boolean}
     VaultTOTP:
       type: object
       required: [code, period, remaining, digits]
@@ -406,7 +417,7 @@ components:
       additionalProperties: false
       required: [format, content]
       properties:
-        format: {type: string, enum: [bitwarden_json, bitwarden_csv, 1password_csv, chrome_csv, firefox_csv, keepass_xml]}
+        format: {type: string, enum: [bitwarden_json, bitwarden_csv, 1password_csv, chrome_csv, firefox_csv, keepass_xml, lastpass_csv, apple_csv, dashlane_csv, protonpass_csv, nordpass_csv, keeper_csv, keepassxc_csv, enpass_json, roboform_csv, zohovault_csv], description: "apple_csv: Apple Passwords and Safari; dashlane_csv: Dashlane's credentials.csv; keeper_csv: Keeper's CSV, which has no header"}
         content: {type: string, description: "The file's text, at most 16 MiB"}
         collection_id: {type: string, description: "Empty: the caller's own vault"}
         password: {type: string, description: "A password-protected Bitwarden export's password"}
@@ -2633,12 +2644,27 @@ paths:
     patch:
       tags: [Governance]
       summary: Change the person's vault preferences
-      description: "A person: what is left out stays. lock_timeout is 1m, 5m, 15m, 30m, 1h, 4h or browser_restart (no never); equivalent_domains replaces their own groups (at most 100, each of 2 to 50 host names, kept as base domains); excluded_global_equivalent_domains replaces the global groups they exclude, by id. Recorded."
+      description: "A person: what is left out stays. lock_timeout is 1m, 5m, 15m, 30m, 1h, 4h or browser_restart (no never); equivalent_domains replaces their own groups (at most 100, each of 2 to 50 host names, kept as base domains); excluded_global_equivalent_domains replaces the global groups they exclude, by id; forwarders saves, replaces or removes the API tokens of the email forwarding services named (an empty token or null removes one), sealed with the vault's key like items' secrets, and needs the vault unlocked in the console (vault.locked) or a recent sign-in (vault.reauth_required). Recorded, never with a token."
       requestBody:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, properties: {lock_timeout: {type: string}, equivalent_domains: {type: array, items: {type: array, items: {type: string}}}, excluded_global_equivalent_domains: {type: array, items: {type: string}}}}
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                lock_timeout: {type: string}
+                equivalent_domains: {type: array, items: {type: array, items: {type: string}}}
+                excluded_global_equivalent_domains: {type: array, items: {type: string}}
+                forwarders:
+                  type: object
+                  description: "By service (addy_io, fastmail, firefox_relay, forward_email, simplelogin): the token and, for addy.io and Forward Email, the domain; null removes the service"
+                  additionalProperties:
+                    type: [object, "null"]
+                    additionalProperties: false
+                    properties:
+                      token: {type: string, maxLength: 4096, description: "Written only: never answered"}
+                      domain: {type: string}
       responses:
         "200":
           description: Change the person's vault preferences
@@ -3284,12 +3310,12 @@ paths:
     post:
       tags: [Governance]
       summary: Generate a password, a passphrase or a username
-      description: "Any person or agent. crypto/rand; a passphrase from the EFF large word list. A username (type username) as Bitwarden's generator makes them: a random word from the same list (username_type word, with capitalise and include_number, four digits), email with +random before its @ (plus_email), or a random address at domain (catch_all); the random part is eight lower-case letters and digits. Nothing generated is kept."
+      description: "Any person or agent. crypto/rand; a passphrase from the EFF large word list. A username (type username) as Bitwarden's generator makes them: a random word from the same list (username_type word, with capitalise and include_number, four digits), email with +random before its @ (plus_email), a random address at domain (catch_all), or, for a person, a new alias at their email forwarding service (forwarded: forwarder, and website, the site it is for, if any), which Beacon's server asks for with the API token saved in their vault preferences, describing it as generated by Beacon for the site; the random part is eight lower-case letters and digits. Nothing generated is kept; a forwarded alias is recorded, without the token. A service that refuses answers vault.forwarder (502) with what it said; one out of reach the same; no token saved is bad_input; an agent vault.denied."
       requestBody:
         required: false
         content:
           application/json:
-            schema: {type: object, properties: {type: {type: string, enum: [password, passphrase, username]}, username_type: {type: string, enum: [word, plus_email, catch_all]}, email: {type: string, description: "plus_email: the address to add +random to"}, domain: {type: string, description: "catch_all: the domain whose every address reaches you"}, length: {type: integer, minimum: 5, maximum: 128}, uppercase: {type: boolean}, lowercase: {type: boolean}, digits: {type: boolean}, symbols: {type: boolean}, avoid_ambiguous: {type: boolean}, min_digits: {type: integer}, min_symbols: {type: integer}, words: {type: integer, minimum: 3, maximum: 20}, separator: {type: string, maxLength: 3}, capitalise: {type: boolean}, include_number: {type: boolean}}}
+            schema: {type: object, properties: {type: {type: string, enum: [password, passphrase, username]}, username_type: {type: string, enum: [word, plus_email, catch_all, forwarded]}, email: {type: string, description: "plus_email: the address to add +random to"}, domain: {type: string, description: "catch_all: the domain whose every address reaches you"}, forwarder: {type: string, enum: [addy_io, fastmail, firefox_relay, forward_email, simplelogin], description: "forwarded: the service"}, website: {type: string, description: "forwarded: the site the alias is for, an address or a host name"}, length: {type: integer, minimum: 5, maximum: 128}, uppercase: {type: boolean}, lowercase: {type: boolean}, digits: {type: boolean}, symbols: {type: boolean}, avoid_ambiguous: {type: boolean}, min_digits: {type: integer}, min_symbols: {type: integer}, words: {type: integer, minimum: 3, maximum: 20}, separator: {type: string, maxLength: 3}, capitalise: {type: boolean}, include_number: {type: boolean}}}
       responses:
         "200":
           description: Generate a password, a passphrase or a username
@@ -3450,12 +3476,12 @@ paths:
     post:
       tags: [Governance]
       summary: Export
-      description: "A person, giving their password, with the vault unlocked in the console: their own vault, or a collection they manage, in Bitwarden's JSON (json), its password-protected form (encrypted_json, needs export_password) or Bitwarden's CSV (csv: logins and secure notes only, with a personal vault's columns or, for a collection, an organisation's; an API credential is a login). Recorded."
+      description: "A person, giving their password, with the vault unlocked in the console: their own vault, a collection they manage, or, for an owner, the whole organisation (organization: every collection at once, named in the file as Bitwarden's organisation export names them, each item with its collectionIds), in Bitwarden's JSON (json), its password-protected form (encrypted_json, needs export_password) or Bitwarden's CSV (csv: logins and secure notes only, with a personal vault's columns or, for a collection or the organisation, an organisation's, each item's collections named in collections and joined by commas; an API credential is a login; linked fields are left out). Recorded; the organisation's export is also told in the alert chat. Someone other than an owner asking for the organisation gets vault.denied."
       requestBody:
         required: true
         content:
           application/json:
-            schema: {type: object, required: [format, password], properties: {format: {type: string, enum: [json, encrypted_json, csv]}, collection_id: {type: string}, password: {type: string}, export_password: {type: string, minLength: 8}}}
+            schema: {type: object, additionalProperties: false, required: [format, password], properties: {format: {type: string, enum: [json, encrypted_json, csv]}, collection_id: {type: string}, organization: {type: boolean, description: "Every collection at once: owners only; not with collection_id"}, password: {type: string}, export_password: {type: string, minLength: 8}}}
       responses:
         "200":
           description: Export

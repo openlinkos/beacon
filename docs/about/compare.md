@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 54 | 11 | 2 | 1 |
 | JumpServer | 40 | 4 | 8 | 5 |
-| Vaultwarden and Bitwarden | 36 | 9 | 9 | 1 |
+| Vaultwarden and Bitwarden | 38 | 8 | 8 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -250,7 +250,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | Logins with a username, a password, a TOTP secret and addresses | Yes | [What it holds](../guide/vault.md#items) |
 | Matching a login's addresses to a page | Partial | Bitwarden's six match types, and equivalent domains: Bitwarden's well-known groups, which each person may exclude, and groups of their own. The base domain comes from a short built-in list, not the Public Suffix List ([How addresses match](../guide/vault.md#matching)) |
 | Secure notes, cards, identities and SSH keys | Yes | And API credentials, which Bitwarden lacks ([What it holds](../guide/vault.md#items)) |
-| Custom fields | Partial | Text, hidden and yes/no; no linked fields ([What it holds](../guide/vault.md#items)) |
+| Custom fields | Yes | Text, hidden, yes/no and linked, which the browser extension fills ([What it holds](../guide/vault.md#items)) |
 | Password history | Yes | The last five ([What it holds](../guide/vault.md#items)) |
 | Asking for the password again on an item | Yes | "Reprompt" ([What it holds](../guide/vault.md#items)) |
 | Cloning an item | Yes | Everything you may see, secrets under a reveal's rules; never attachments ([Clone an item](../guide/vault.md#clone)) |
@@ -285,7 +285,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | Passwords and passphrases | Yes | [Generator and TOTP](../guide/vault.md#generator) |
 | TOTP codes counting down, with SHA-1, SHA-256 or SHA-512 and `otpauth://` addresses | Yes | [Generator and TOTP](../guide/vault.md#generator) |
 | Usernames: a random word, a plus-addressed or a catch-all email | Yes | [Generator and TOTP](../guide/vault.md#generator) |
-| Email aliases from forwarding services (SimpleLogin, addy.io and others) | No | |
+| Email aliases from forwarding services (SimpleLogin, addy.io and others) | Partial | SimpleLogin, addy.io, Firefox Relay, Fastmail and Forward Email; not DuckDuckGo, which publishes no API, nor self-hosted servers ([Generator and TOTP](../guide/vault.md#generator)) |
 | The history of generated passwords | Yes | The last 20 values copied or used, kept in the browser tab only ([Generator and TOTP](../guide/vault.md#generator)) |
 | Reading a TOTP secret from a QR code | No | Paste the secret or its `otpauth://` address |
 
@@ -303,9 +303,9 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 
 | What Bitwarden has | Beacon | Notes |
 | --- | --- | --- |
-| Import from other password managers | Partial | Bitwarden JSON and CSV, 1Password CSV, Chrome, Edge and Firefox CSV and KeePass 2 XML; Bitwarden reads far more ([Import and export](../guide/vault.md#import-export)) |
+| Import from other password managers | Partial | Sixteen formats: Bitwarden JSON and CSV, 1Password, LastPass, Dashlane, Proton Pass, NordPass, Keeper, RoboForm and Zoho Vault CSV, Enpass JSON, KeePass 2 XML and KeePassXC CSV, and the CSV of Chrome, Edge, Firefox, Safari and Apple Passwords; Bitwarden reads more ([Import and export](../guide/vault.md#import-export)) |
 | Export | Yes | Bitwarden's JSON, plain or password-protected, and its CSV ([Import and export](../guide/vault.md#import-export)) |
-| Exporting an organisation's items | Partial | One collection at a time ([Import and export](../guide/vault.md#import-export)) |
+| Exporting an organisation's items | Yes | Every collection at once, by an owner, or one collection ([Import and export](../guide/vault.md#import-export)) |
 
 ### Reports
 
@@ -373,8 +373,8 @@ Every row above marked Partial or No, in one place.
 
 **The vault, against Vaultwarden and Bitwarden:**
 
-- Partial: address matching (a short suffix list); custom fields (no linked fields); roles (no admin or custom roles); policies (none for the sign-in password or Send's options); emergency takeover (items, not the account); import (six formats); exporting a whole organisation (a collection at a time); the browser extension (no stores, no Safari); the command line (on the host only).
-- No: passkeys kept in logins; several organisations; forwarded email aliases; QR codes; email codes, YubiKey OTP and Duo; desktop and phone apps; the vault offline; email invitations and notices.
+- Partial: address matching (a short suffix list); roles (no admin or custom roles); policies (none for the sign-in password or Send's options); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); import (sixteen formats); the browser extension (no stores, no Safari); the command line (on the host only).
+- No: passkeys kept in logins; several organisations; QR codes; email codes, YubiKey OTP and Duo; desktop and phone apps; the vault offline; email invitations and notices.
 
 ## How to check
 
@@ -386,7 +386,7 @@ Each part's code is in the repository, with its tests beside it:
 | Notification channels | `internal/channels` | `TestChannelsDeliverAndRetry`, `TestTemplatesUsedForFiringAndRecovery` |
 | Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges`, `TestStatusPageLook`, `TestBadgeLooks` |
 | The bastion | `internal/sshgate`, `internal/store` (access and command rules, schedules) | `TestAccessRules`, `TestAccessRuleConditions`, `TestRuleConditionsOnTheChannel`, `TestCommandRules`, `TestTerminateAndWatch`, `TestLockSession`, `TestShareSession`, `TestTerminalClipboardAndWatermark`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines` |
-| The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestEditExceptSecrets`, `TestPreferences`, `TestVaultLock`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestReports` |
+| The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestEditExceptSecrets`, `TestPreferences`, `TestVaultLock`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestMoreImportFormats`, `TestExportTheOrganisation`, `TestLinkedFields`, `TestForwardedEmailAliases`, `TestReports` |
 | The timeline | `internal/bridge` | `TestTimeline` |
 | The console | `frontend/src/areas`: monitoring, access, vault and platform | No unit tests of its own; `internal/web` tests what serves it |
 

@@ -8,7 +8,12 @@
 // a sign-in form nobody has started on. It leaves alone a form whose password field holds anything,
 // whose username field holds another username than the login's, or whose password field is for a new
 // password, and never fills a lone username field.
-export function fillLogin(username: string, password: string, expectedOrigin: string, onLoad: boolean): { filled: boolean; reason?: string } {
+//
+// linked are the login's linked fields, as Bitwarden's: each names a page field that takes the login's
+// username or password, for sites whose fields the usual guesses miss. A name matches a field's id, name,
+// label or placeholder, case aside, or only one of them when it starts with "id=", "name=", "label=" or
+// "placeholder=". A field a link finds is used in place of the one guessed.
+export function fillLogin(username: string, password: string, expectedOrigin: string, onLoad: boolean, linked: { name: string; value: string }[] = []): { filled: boolean; reason?: string } {
   if (window !== window.top || location.origin !== expectedOrigin) return { filled: false, reason: 'origin' }
 
   const docs: Document[] = [document]
@@ -40,13 +45,31 @@ export function fillLogin(username: string, password: string, expectedOrigin: st
     el.dispatchEvent(new Event('change', { bubbles: true }))
   }
 
+  const labelOf = (el: HTMLInputElement): string =>
+    ((el.labels ? Array.from(el.labels).map(l => l.textContent ?? '').join(' ') : '') || el.getAttribute('aria-label') || '').trim()
+  const named = (el: HTMLInputElement, spec: string): boolean => {
+    const m = /^(id|name|label|placeholder)=(.*)$/i.exec(spec.trim())
+    const want = (m ? m[2] : spec).trim().toLowerCase()
+    if (!want) return false
+    const props: Record<string, string> = { id: el.id, name: el.name, label: labelOf(el), placeholder: el.placeholder }
+    return (m ? [m[1].toLowerCase()] : Object.keys(props)).some(k => props[k].trim().toLowerCase() === want)
+  }
+  const linkedIn = (doc: Document, value: string): HTMLInputElement | undefined => {
+    const inputs = Array.from(doc.querySelectorAll('input')).filter(i => i.type !== 'hidden' && visible(i))
+    for (const l of linked) {
+      const el = l.value === value ? inputs.find(i => named(i, l.name)) : undefined
+      if (el) return el
+    }
+    return undefined
+  }
+
   for (const doc of docs) {
     const inputs = Array.from(doc.querySelectorAll('input'))
-    const target = inputs.find(i => i.type === 'password' && visible(i))
+    const target = linkedIn(doc, 'password') ?? inputs.find(i => i.type === 'password' && visible(i))
     if (!target) continue
     const before = inputs.filter(i => i !== target && textual(i) && visible(i) && i.form === target.form &&
       (i.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)
-    const user = before.find(i => /\b(username|email)\b/.test(i.autocomplete)) ?? before[before.length - 1]
+    const user = linkedIn(doc, 'username') ?? before.find(i => /\b(username|email)\b/.test(i.autocomplete)) ?? before[before.length - 1]
     const typed = user?.value.trim() ?? ''
     if (onLoad && (target.value || target.autocomplete === 'new-password' || (typed && typed.toLowerCase() !== username.trim().toLowerCase()))) {
       return { filled: false, reason: 'in_use' }
@@ -59,7 +82,7 @@ export function fillLogin(username: string, password: string, expectedOrigin: st
 
   if (username && !onLoad) {
     for (const doc of docs) {
-      const lone = Array.from(doc.querySelectorAll('input')).find(i => textual(i) && visible(i) && userish(i))
+      const lone = linkedIn(doc, 'username') ?? Array.from(doc.querySelectorAll('input')).find(i => textual(i) && visible(i) && userish(i))
       if (lone) {
         set(lone, username)
         return { filled: true }

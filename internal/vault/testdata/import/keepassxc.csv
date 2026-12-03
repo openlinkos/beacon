@@ -1,0 +1,3 @@
+"Group","Title","Username","Password","URL","Notes","TOTP","Icon","Last Modified","Created"
+"Root","Example Mail","alice@example.com","Mail-pass-1","https://mail.example.com","Recovery codes in the safe","otpauth://totp/Example%20Mail:alice?secret=JBSWY3DPEHPK3PXP&period=30&digits=6&issuer=Example%20Mail","0","2026-11-30T12:00:00Z","2026-11-30T12:00:00Z"
+"Root/Servers/Databases","db1","postgres","Db-pass-4","https://db1.example.com","","","0","2026-11-30T12:00:00Z","2026-11-30T12:00:00Z"

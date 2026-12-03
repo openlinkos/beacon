@@ -13,8 +13,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 
+	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -25,11 +28,14 @@ const (
 	ExportCSV           = "csv"            // Bitwarden's CSV: logins and secure notes only
 )
 
-// ExportInput says what to export: the caller's own vault, or a collection they manage. A person gives
-// their account password; an encrypted export also an export password, which the file is sealed with.
+// ExportInput says what to export: the caller's own vault, a collection they manage, or, for an owner,
+// the whole organisation (Organization): every collection at once, named in the file as Bitwarden's
+// organisation export names them. A person gives their account password; an encrypted export also an
+// export password, which the file is sealed with.
 type ExportInput struct {
 	Format         string `json:"format"`
 	CollectionID   string `json:"collection_id,omitempty"`
+	Organization   bool   `json:"organization,omitempty"`
 	Password       string `json:"password,omitempty"`
 	ExportPassword string `json:"export_password,omitempty"`
 }
@@ -50,8 +56,9 @@ type Exported struct {
 // pbkdf2Iterations is the KDF strength of a password-protected export, as Bitwarden's default.
 const pbkdf2Iterations = 600000
 
-// Export writes the caller's own vault, or a collection they manage, in Bitwarden's JSON, plain or
-// password-protected, or in Bitwarden's CSV. It needs the person's password every time and is recorded.
+// Export writes the caller's own vault, a collection they manage, or (for an owner) every collection, in
+// Bitwarden's JSON, plain or password-protected, or in Bitwarden's CSV. It needs the person's password
+// every time and is recorded; an organisation's export is also told in the alert chat.
 func (s *Service) Export(ctx context.Context, p store.Principal, via string, in ExportInput) (Exported, error) {
 	if !p.Person() {
 		return Exported{}, ErrDenied
@@ -76,6 +83,8 @@ func (in ExportInput) check() error {
 		return inputErr("format is json, encrypted_json or csv")
 	case in.Format == ExportEncryptedJSON && len(in.ExportPassword) < 8:
 		return inputErr("an encrypted export needs an export password of at least 8 characters")
+	case in.Organization && in.CollectionID != "":
+		return inputErr("export one collection or the whole organisation, not both")
 	}
 	return nil
 }
@@ -85,12 +94,25 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 	var rows []itemRow
 	var label string
 	folderNames := map[string]string{} // the caller's folders: name by id as exported (a UUID)
+	collNames := map[string]string{}   // the exported collections: name by id as exported (a UUID)
+	shared := in.CollectionID != "" || in.Organization
 	err := s.writeWith(ctx, resolve, func(st *state, w who) error {
 		if !w.person() {
 			return ErrDenied
 		}
 		ex = bwExport{Folders: []bwFolder{}, Items: []bwItem{}}
-		if in.CollectionID != "" {
+		if in.Organization {
+			if !w.owner {
+				return ErrDenied
+			}
+			ids := slices.Sorted(maps.Keys(st.colls))
+			for _, id := range ids {
+				c := st.colls[id]
+				ex.Collections = append(ex.Collections, bwCollection{ID: uuidOf(c.ID), OrganizationID: orgID, Name: c.Name})
+				collNames[uuidOf(c.ID)] = c.Name
+			}
+			label = "the organisation (" + itoa(len(ids)) + " collections)"
+		} else if in.CollectionID != "" {
 			c := st.colls[in.CollectionID]
 			if c == nil || !st.collAccess(w, c.ID).sees() {
 				return ErrNotFound
@@ -100,6 +122,7 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 			}
 			label = c.Name
 			ex.Collections = []bwCollection{{ID: uuidOf(c.ID), OrganizationID: orgID, Name: c.Name}}
+			collNames[uuidOf(c.ID)] = c.Name
 		} else {
 			if w.user == "" {
 				return inputErr("export a collection")
@@ -114,7 +137,16 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 			if !it.Deleted.IsZero() {
 				return
 			}
-			if in.CollectionID != "" && containsStr(it.Collections, in.CollectionID) || in.CollectionID == "" && it.Owner != "" && it.Owner == w.user {
+			switch {
+			case in.Organization:
+				if it.Owner == "" && len(it.Collections) > 0 {
+					rows = append(rows, *it)
+				}
+			case in.CollectionID != "":
+				if containsStr(it.Collections, in.CollectionID) {
+					rows = append(rows, *it)
+				}
+			case it.Owner != "" && it.Owner == w.user:
 				rows = append(rows, *it)
 			}
 		})
@@ -124,8 +156,11 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 			exported -= csvLeftOut(rows)
 		}
 		st.record(w.event(via, "vault.export", in.CollectionID, in.Format+": "+itoa(exported)+" items of "+label))
+		if in.Organization {
+			st.tell(i18n.T(st.lang, "%s exported every vault collection (%d items) via %s", w.name(), exported, via))
+		}
 		for i := range rows {
-			if w.user != "" && in.CollectionID == "" {
+			if w.user != "" && !shared {
 				pr := st.prefs(w.user, rows[i].ID)
 				ex.Items = append(ex.Items, bwItem{FolderID: ptrUUID(pr.Folder), Favorite: pr.Favourite})
 			} else {
@@ -143,21 +178,34 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 			return Exported{}, err
 		}
 		item := toBitwarden(&rows[i], &c, ex.Items[i])
-		if in.CollectionID != "" {
+		switch {
+		case in.Organization:
+			item.OrganizationID = ptr(orgID)
+			item.CollectionIDs = []string{}
+			for _, id := range rows[i].Collections {
+				if _, ok := collNames[uuidOf(id)]; ok {
+					item.CollectionIDs = append(item.CollectionIDs, uuidOf(id))
+				}
+			}
+		case in.CollectionID != "":
 			item.OrganizationID = ptr(orgID)
 			item.CollectionIDs = []string{uuidOf(in.CollectionID)}
 		}
 		ex.Items[i] = item
 	}
 	stamp := s.d.Now().UTC().Format("20060102150405")
+	kind := "export_"
+	if in.Organization {
+		kind = "organisation_export_"
+	}
 	if in.Format == ExportCSV {
-		return s.exportCSV(rows, ex.Items, folderNames, label, in.CollectionID != "", stamp)
+		return s.exportCSV(rows, ex.Items, folderNames, collNames, shared, "beacon_vault_"+kind+stamp+".csv")
 	}
 	plain, err := json.MarshalIndent(ex, "", "  ")
 	if err != nil {
 		return Exported{}, err
 	}
-	out := Exported{Filename: "beacon_vault_export_" + stamp + ".json", Content: string(plain), Items: len(rows)}
+	out := Exported{Filename: "beacon_vault_" + kind + stamp + ".json", Content: string(plain), Items: len(rows)}
 	for i := range rows {
 		out.AttachmentsLeftOut += len(rows[i].Attachments)
 	}
@@ -167,7 +215,7 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 		if err != nil {
 			return Exported{}, err
 		}
-		out.Content, out.Filename = string(sealed), "beacon_vault_encrypted_export_"+stamp+".json"
+		out.Content, out.Filename = string(sealed), "beacon_vault_encrypted_"+kind+stamp+".json"
 	}
 	return out, nil
 }
@@ -240,15 +288,21 @@ func toBitwarden(it *itemRow, c *Content, base bwItem) bwItem {
 		out.Reprompt = 1
 	}
 	for _, f := range c.Fields {
-		t := 0
+		name := f.Name
+		field := bwField{Name: &name, Value: f.Value}
 		switch f.Type {
 		case FieldHidden:
-			t = 1
+			field.Type = 1
 		case FieldBoolean:
-			t = 2
+			field.Type = 2
+		case FieldLinked:
+			id := bwLinkedUsername
+			if str(f.Value) == LinkedPassword {
+				id = bwLinkedPassword
+			}
+			field.Type, field.Value, field.LinkedID = 3, nil, &id
 		}
-		name := f.Name
-		out.Fields = append(out.Fields, bwField{Name: &name, Value: f.Value, Type: t})
+		out.Fields = append(out.Fields, field)
 	}
 	for _, h := range c.PasswordHistory {
 		out.PasswordHistory = append(out.PasswordHistory, bwHistory{LastUsedDate: h.LastUsed, Password: h.Password})

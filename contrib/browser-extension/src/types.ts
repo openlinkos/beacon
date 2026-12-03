@@ -30,14 +30,20 @@ export function secretsAllowed(i: Pick<Item, 'permission'>): boolean {
 
 export type TOTPCode = { code: string; period: number; remaining: number; digits: number }
 
-// Revealed is what a reveal gives the extension: the one field it asked for.
+// Revealed is what a reveal gives the extension: the one field it asked for, and with the password the
+// login's linked fields, each naming a page field (name) and the login's field it takes (value: username
+// or password).
 export type Revealed = {
   id: string
   name: string
   reprompt: boolean
   login?: { username?: string; password?: string; uris?: URIMatch[] }
+  fields?: { name: string; type: string; value?: string }[]
   totp?: TOTPCode
 }
+
+// Linked is a linked field as fillLogin takes it.
+export type Linked = { name: string; value: string }
 
 // State is what the extension knows about its connection, without the credential.
 export type State = {
