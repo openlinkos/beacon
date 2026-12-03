@@ -15,7 +15,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 49 | 10 | 8 | 1 |
+| Uptime Kuma | 52 | 13 | 2 | 1 |
 | JumpServer | 37 | 6 | 8 | 5 |
 | Vaultwarden and Bitwarden | 31 | 10 | 12 | 1 |
 
@@ -42,12 +42,12 @@ Beacon is closest to the three where they meet what agents need: checks of HTTP 
 | MQTT | Partial | Checks that the broker accepts a connection; does not subscribe to a topic or check a message ([Monitor types](../guide/monitoring.md#types)) |
 | gRPC | Partial | Calls the standard health service only, where Uptime Kuma calls any method and looks for a keyword ([Monitor types](../guide/monitoring.md#types)) |
 | A warning before a certificate expires | Yes | `cert_expiry_days` ([When a monitor is down](../guide/monitoring.md#evaluation)) |
-| Microsoft SQL Server | No | |
-| Kafka producer | No | |
-| RabbitMQ | No | |
-| RADIUS | No | |
-| SNMP | No | |
-| Game servers (Steam, GameDig) | No | |
+| Microsoft SQL Server | Yes | Signs in with SQL Server authentication, encrypted as the server asks, and runs a query with an optional expected value; for a named instance, give its port ([SQL Server](../guide/monitoring.md#more-services)) |
+| Kafka producer | Partial | Asks the brokers for the topic's metadata and can write a record to it, over TLS; signs in with SASL/PLAIN only, no SCRAM or AWS IAM ([Kafka](../guide/monitoring.md#more-services)) |
+| RabbitMQ | Yes | The management API's health checks, on each node in turn ([RabbitMQ](../guide/monitoring.md#more-services)) |
+| RADIUS | Yes | An Access-Request with PAP, the NAS identifier and the station ids ([RADIUS](../guide/monitoring.md#more-services)) |
+| SNMP | Partial | Gets one OID with v1 or v2c, with a condition on its value; no SNMP v3 ([SNMP](../guide/monitoring.md#more-services)) |
+| Game servers (Steam, GameDig) | Partial | Minecraft (Java edition) and the Source engine's A2S_INFO, with the players online; GameDig knows hundreds of games ([Game servers](../guide/monitoring.md#more-services)) |
 | A real browser (Chromium) | No | |
 | Tailscale ping | No | |
 
@@ -361,8 +361,8 @@ Every row above marked Partial or No, in one place.
 
 **Monitoring, against Uptime Kuma:**
 
-- Partial: JSON queries (a path, not JSONata); DNS (no CAA or SOA); Docker (each probe's own host only); MongoDB (no command of your own); MQTT (connection only); gRPC (health service only); HTTP authentication (no NTLM); notification services (28 against about 90); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
-- No: Microsoft SQL Server, Kafka, RabbitMQ, RADIUS, SNMP, game servers, a real browser and Tailscale monitors.
+- Partial: JSON queries (a path, not JSONata); DNS (no CAA or SOA); Docker (each probe's own host only); MongoDB (no command of your own); MQTT (connection only); gRPC (health service only); Kafka (SASL/PLAIN only); SNMP (no v3); game servers (Minecraft and the Source engine only); HTTP authentication (no NTLM); notification services (28 against about 90); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
+- No: a real browser and Tailscale monitors.
 
 **The bastion, against JumpServer:**
 

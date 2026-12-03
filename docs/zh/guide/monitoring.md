@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-95f6107f
+sourceHash: sha256-f4a41bfb
 ---
 
 # 检测一个服务
@@ -47,12 +47,18 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 | `push` | 无 | 任务至少每个间隔上报一次 | 一个令牌，只显示一次（[推送监控](heartbeats.md)） |
 | `postgres` | 主机，或 `host:port`（默认 5432） | 没有 `username` 时，服务器应答启动消息即可，要求输入密码也算。有 `username` 时，检测点登录并执行查询，给了 `expected` 时结果要与它相同 | `postgres`：`tls`、`ignore_tls`、`username`、`database`、`password_file`、`query`（默认 `SELECT 1`）、`expected`（第一行的第一个值） |
 | `mysql` | 主机，或 `host:port`（默认 3306） | 没有 `username` 时，服务器发来握手包即可。有 `username` 时，检测点登录，ping 或查询成功，给了 `expected` 时结果要与它相同 | `mysql`：同 `postgres`；没有 `query` 时做一次 ping |
+| `sqlserver` | 主机，或 `host:port`（默认 1433） | 没有 `username` 时，Microsoft SQL Server 应答 `PRELOGIN` 即可。有 `username` 时，检测点用 SQL Server 身份验证登录；给了 `query` 时执行查询，给了 `expected` 时结果要与它相同 | `sqlserver`：同 `postgres`；没有 `query` 时登录成功即可（[SQL Server](#more-services)） |
 | `mongodb` | 主机，或 `host:port`（默认 27017） | 服务器对 `hello` 应答 `ok: 1`；设置了 `require_primary` 时还要是可写主节点 | `mongodb`：`tls`、`ignore_tls`、`require_primary` |
 | `redis` | 主机，或 `host:port`（默认 6379） | `PING` 得到 `PONG`；设置了 `password_file` 时先登录 | `redis`：`tls`、`ignore_tls`、`username`（ACL 用户，需配合 `password_file`）、`password_file` |
 | `mqtt` | 主机，或 `host:port`（默认 1883，使用 TLS 时 8883） | Broker 接受 MQTT 3.1.1 连接 | `mqtt`：`tls`、`ignore_tls`、`username`、`password_file` |
+| `rabbitmq` | 第一个节点的管理 URL，如 `https://rabbit.example.com:15672` | 有一个节点的管理 API 对健康检查回答 `ok`：集群和节点本身都没有告警 | `rabbitmq`：`nodes`（其他节点的管理 URL，依次询问）、`username`（带 `monitoring` 标签）、`password_file`、`ignore_tls`（[RabbitMQ](#more-services)） |
+| `kafka` | 一个 Broker：主机，或 `host:port`（默认 9092） | 有 Broker 应答；给了 `topic` 时，主题存在且每个分区都有 Leader；设置了 `produce` 时，还要成功写入一条消息 | `kafka`：`brokers`（其他 Broker，依次询问）、`topic`、`tls`、`ignore_tls`、`username` 和 `password_file`（SASL/PLAIN）、`produce`、`message`（[Kafka](#more-services)） |
 | `smtp` | 主机，或 `host:port`（默认 25，`tls` 时 465） | 服务器以 220 问候，并以 2xx 应答 `EHLO`；要求时先完成 `STARTTLS` | `smtp`：`starttls`（服务器必须提供）、`tls`（一开始就用 TLS）、`ignore_tls` |
 | `grpc` | `host:port` | 标准健康检查服务 `grpc.health.v1.Health/Check` 返回 `SERVING` | `grpc`：`service`（默认检查整个服务器）、`plaintext`（用明文 HTTP/2，即 h2c，而不是 TLS）、`ignore_tls`、`metadata`（作为请求头发送：键用小写，不能是 `grpc-…`） |
 | `docker` | 容器的名称或 ID | 在检测它的每个检测点自己的主机上，容器正在运行；容器配置了健康检查时，还要是健康的 | 没有自己的设置；`locations` 写运行该容器的主机上的检测点（[Docker 容器](#docker)） |
+| `snmp` | 主机，或 `host:port`（默认 UDP 161） | 代理给出该 OID 的值；设置了条件时，值要满足条件 | `snmp`：`version`（`1`，默认 `2c`）、`community_file`（不给时用 `public`）、`oid`、`operator`（同 `json_query`）和 `expected`（[SNMP](#more-services)） |
+| `radius` | 主机，或 `host:port`（默认 UDP 1812） | 服务器对 Access-Request 回答 Access-Accept | `radius`：`username`、`password_file`、`secret_file`（共享密钥）、`nas_identifier`（默认 `beacon-probe`）、`called_station_id`、`calling_station_id`（[RADIUS](#more-services)） |
+| `game` | 主机，或 `host:port` | 游戏服务器应答状态查询；每次检测都显示在线人数和人数上限 | `game`：`protocol`，`minecraft`（Java 版，默认 TCP 25565 或该域名的 SRV 记录）或 `source`（Source 引擎的 A2S_INFO，默认 UDP 27015）（[游戏服务器](#more-services)） |
 | `registry` | 镜像仓库的 `https` URL | 仓库能给出镜像的 manifest | `registry`：`repository`、`reference`、`username`、`password_file` |
 | `git` | 仓库的 `https` URL | 仓库返回它的 refs | `git`：`username`、`password_file` |
 | `rdap` | 域名 | 域名已注册；读出它的到期时间 | `rdap`：`server`（默认 `https://rdap.org`） |
@@ -69,7 +75,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 **IPv4 还是 IPv6。** 默认情况下，检测点连接目标的 IPv4 地址；目标没有 IPv4 地址时连接它的 IPv6 地址。`ip_version: ip4` 或 `ip6` 只用这一类地址，目标没有这类地址时检测以 `dns` 失败。控制台表单里的对应项是**检测位置**下的 **IP 版本**。`dns` 监控用它能用的方式询问解析服务器，`docker`、`push` 和 `group` 监控不连接任何地址，所以都不需要这一项。
 
-**HTTP 认证、代理、客户端证书、OAuth 2、数据库、Redis、MQTT、镜像仓库和 Git 的密码、令牌与私钥**从不写进监控。`password_file`、`bearer_token_file` 和其他 `*_file` 设置只写各检测点密钥目录（默认 `/etc/beacon-probe/secrets`）里的文件名。带路径的值会被拒绝，返回 `config.invalid`，所以有 `config:write` 也无法让检测点读取它机器上的任意文件。
+**HTTP 认证、代理、客户端证书、OAuth 2、数据库、Redis、MQTT、RabbitMQ、Kafka、镜像仓库和 Git 的密码、令牌与私钥，以及 SNMP 团体名和 RADIUS 共享密钥**从不写进监控。`password_file`、`bearer_token_file` 和其他 `*_file` 设置只写各检测点密钥目录（默认 `/etc/beacon-probe/secrets`）里的文件名。带路径的值会被拒绝，返回 `config.invalid`，所以有 `config:write` 也无法让检测点读取它机器上的任意文件。
 
 **数据库、消息 Broker 和邮件服务器**用它们自己的协议检测，检测点上不装任何驱动。给检测点单独建一个账号，权限只够登录和执行查询。需要知道的几点：
 
@@ -77,6 +83,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 - **PostgreSQL** 用 SCRAM-SHA-256 或 MD5 登录。检测点只在 TLS 上发送明文密码：服务器在明文连接上要求明文密码时，检测失败，原因为 `auth`。
 - **MySQL 和 MariaDB** 用 `mysql_native_password` 或 `caching_sha2_password` 登录。服务器缓存里没有这个密码时，`caching_sha2_password` 需要密码本身。检测点通过 TLS 发送它；没有 TLS 时，像 `mysql --get-server-public-key` 那样向服务器要 RSA 公钥，用它加密后发送。如果线路上有人可能冒充服务器，请使用 TLS。
 - **SMTP** 读取问候语并发送 `EHLO`。不发邮件，也从不登录。
+- **SQL Server、RabbitMQ、Kafka、SNMP、RADIUS 和游戏服务器**见[它们自己的一节](#more-services)。
 - **监控项页面**会说明检测方式：是否使用 TLS、以哪个用户登录、执行的查询和预期的值。
 
 **gRPC** 监控像 `grpc_health_probe` 那样调用标准健康检查服务，检测点上不装任何 gRPC 库。调用走 TLS，证书的到期时间也是检测结果，所以 `cert_expiry_days` 会提醒。设置 `plaintext` 后改用明文 HTTP/2（h2c），服务器必须不经升级直接接受它。没有健康检查服务的服务器检测失败，原因为 `grpc_unimplemented`；不认识所问 `service` 的服务器，原因为 `grpc_not_found`。其他不是 `OK` 的状态，原因为 `grpc_` 加上状态名；返回的不是 `SERVING` 时，原因为 `not_serving`。
@@ -104,6 +111,25 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 - **这些文件**和密码一样放在各检测点的密钥目录里，只写文件名。检测点每次检测都会重新读取，所以续期后的证书从下一次检测起生效。
 
 这些设置属于第五版检测协议：旧的检测点会跳过用到它们的监控（[从哪里检测](#targets)）。
+
+### SQL Server、RabbitMQ、Kafka、SNMP、RADIUS 和游戏服务器 {#more-services}
+
+这些类型也属于第五版检测协议，旧的检测点会跳过它们（[从哪里检测](#targets)）。每种都用它自己的协议检测，检测点上不多装任何东西。SNMP、RADIUS 和 Source 引擎的查询走 UDP：检测点每秒重发一次请求，直到超时；端口关闭时以 `connect` 失败。
+
+- **SQL Server** 说 TDS 7.4，用 SQL Server 身份验证登录。设置了 `tls` 时，检测点要求整个连接加密，并检查证书（设置了 `ignore_tls` 时不检查）；证书的到期时间也是结果之一。没有 `tls` 时，检测点按服务器的回答来：服务器不能加密就不加密，服务器关闭了加密就只加密登录，服务器要求加密就全部加密。这几种情况下不检查证书，和 SQL Server 自己的客户端在不加密时的做法一样，因为没有配置证书的服务器会出示一张自签名证书。
+  - 登录被拒绝时以 `auth` 失败；数据库打不开、查询失败时以 `banner` 失败。
+  - 查询的第一个值支持常见类型：整数、`bit`、`real`、`float`、`decimal` 和字符类型。其他类型在给了 `expected` 时以 `protocol` 失败：请把它转成文本再查，如 `CAST(created AS nvarchar(30))`。给了 `expected` 而没有 `query` 时，执行 `SELECT 1`。
+  - 不支持 Windows 和 Microsoft Entra 登录、命名实例（请改写实例的端口）以及 TDS 8 的严格加密。
+- **RabbitMQ** 和 Uptime Kuma 一样，通过管理插件的 HTTP API 检测，用带 `monitoring` 标签的用户登录。检测点询问 `/api/health/checks/alarms` 和 `/api/health/checks/local-alarms`：先问目标所在的节点，前面的失败时再依次问 `nodes` 里的节点，每个节点平分剩下的时间。最后一个节点的失败就是结果。有内存或磁盘告警生效时以 `alarm` 失败；用户被拒绝或没有该标签时以 `auth` 失败；RabbitMQ 早于 3.8.10、没有健康检查时以 `http_status` 失败。
+- **Kafka** 说 Kafka 自己的协议：先 ApiVersions，再 Metadata；Broker 支持时用第 4 版，这样询问主题时绝不会创建它。先问目标，再依次问 `brokers`，每个 Broker 平分剩下的时间。
+  - 没有 `topic` 时，有 Broker 应答即可。给了 `topic` 时，主题必须存在且每个分区都有 Leader，否则以 `topic` 失败。
+  - 设置了 `produce` 时，检测点还会向主题的 0 号分区的 Leader 写入一条内容为 `message`（默认 `beacon-probe`）的消息，Leader 必须接收（需要 Kafka 0.11 或更新）。不该有人写入的主题，不要打开它。
+  - `username` 用 SASL/PLAIN 登录，被拒绝时以 `auth` 失败。除非 Broker 在你自己的网络里，请同时打开 `tls`。不支持 SCRAM、OAUTHBEARER 和 Kerberos。
+- **SNMP** 用 SNMP v1 或 v2c 读取一个 OID；不支持 SNMP v3。团体名从 `community_file` 读取，不给时为 `public`。SNMP 代理会一声不响地丢掉团体名不认识的请求，所以团体名错误表现为 `timeout`。
+  - 设置了 `operator`，或只给了 `expected`（即 `==`）时，值必须满足条件，两边都是数字时按数字比较，否则以 `value` 失败。代理没有这个 OID 时以 `no_such_object` 失败。
+  - 数字按数字显示（`TimeTicks` 以百分之一秒为单位），文本按文本显示，其他字节用十六进制显示。数字还会记为 `probe_snmp_value`，可以画图或写规则。
+- **RADIUS** 发送 Access-Request，带上密码（PAP，按 RFC 2865 用共享密钥隐藏）、Message-Authenticator，以及设置了的 `called_station_id` 和 `calling_station_id`，要求返回 Access-Accept。服务器必须把每个检测点的地址登记为客户端，使用 `secret_file` 里的密钥。Access-Reject，以及用别的密钥签名的回答，以 `auth` 失败；Access-Challenge（服务器要的不止密码）以 `banner` 失败。很多服务器会丢掉 Message-Authenticator 校验不通过的请求，所以密钥错误也可能表现为 `timeout`。
+- **游戏服务器**按游戏自己的服务器列表那样查询状态：`minecraft` 用 Java 版的服务器列表查询，`source` 用 Source 引擎的 A2S_INFO 查询，Counter-Strike、Team Fortress 2、Garry’s Mod、Rust 等众多游戏都会应答。每次检测都显示在线人数和人数上限，并记为 `probe_game_players` 和 `probe_game_max_players`。不支持 Minecraft 基岩版和其他游戏自己的协议。
 
 ### Docker 容器 {#docker}
 
@@ -171,7 +197,7 @@ Beacon 根据检测点推送的结果，自己判断每个监控：
 
 推送和分组监控不由检测点检测。检测点在下一次拉取时（一分钟内）拿到修改，并按每个监控自己的间隔检测。
 
-检测点会跳过它不能检测的监控，也不为它们上报任何结果。第一版检测协议的检测点继续检测自己能描述的 HTTP、TCP、镜像仓库、Git 和 RDAP 监控（按它们自己的间隔），跳过 ping、DNS、关键字和 JSON 查询、请求体、认证和 TLS 选项。第二版的检测点也检测这些，但跳过数据库、消息 Broker 和邮件服务器的监控（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt` 和 `smtp`）。第三版的检测点这些也检测，但跳过 `grpc` 和 `docker`。第四版的检测点这些也检测，但跳过使用代理、客户端证书、`ca_file` 或 `server_name`，或者 OAuth 2 的 HTTP 监控。升级某个检测点上的 `beacon-probe`，它就会全部检测。
+检测点会跳过它不能检测的监控，也不为它们上报任何结果。第一版检测协议的检测点继续检测自己能描述的 HTTP、TCP、镜像仓库、Git 和 RDAP 监控（按它们自己的间隔），跳过 ping、DNS、关键字和 JSON 查询、请求体、认证和 TLS 选项。第二版的检测点也检测这些，但跳过数据库、消息 Broker 和邮件服务器的监控（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt` 和 `smtp`）。第三版的检测点这些也检测，但跳过 `grpc` 和 `docker`。第四版的检测点这些也检测，但跳过使用代理、客户端证书、`ca_file` 或 `server_name`，或者 OAuth 2 的 HTTP 监控，以及 `sqlserver`、`rabbitmq`、`kafka`、`snmp`、`radius` 和 `game` 监控。升级某个检测点上的 `beacon-probe`，它就会全部检测。
 
 ## 添加检测点 {#locations}
 
@@ -209,10 +235,13 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `http_status` | 监控不接受的状态码 |
 | `body`、`keyword` | 缺少关键字，或者出现了必须不存在的关键字 |
 | `json_query` | JSON 查询不成立 |
-| `protocol` | 应答的类型不对：不是 JSON，不是该数据库、消息 Broker 或邮件服务器的协议，或者不是基于 HTTP/2 的 gRPC |
+| `protocol` | 应答的类型不对：不是 JSON，不是该数据库、消息 Broker、邮件服务器、SNMP 代理、RADIUS 或游戏服务器的协议，或者不是基于 HTTP/2 的 gRPC |
 | `banner` | 服务器没说出预期的内容：一行 TCP 回应、一个错误、一次拒绝，或者与 `expected` 不同的值 |
 | `no_reply` | ping 没有收到 echo 回应 |
-| `auth`、`manifest` | 凭据被拒绝（数据库、Redis、MQTT Broker、镜像仓库、Docker 套接字代理），或者镜像仓库没有这个 manifest |
+| `auth`、`manifest` | 凭据被拒绝（数据库、Redis、MQTT Broker、RabbitMQ、Kafka、RADIUS 服务器、镜像仓库、Docker 套接字代理），或者镜像仓库没有这个 manifest |
+| `alarm` | RabbitMQ 节点有内存或磁盘告警生效，在集群里或在节点本身 |
+| `topic` | Kafka 主题不存在或出错，有分区没有 Leader，或者它的 Leader 拒绝了写入的消息 |
+| `no_such_object`、`value` | SNMP 代理没有这个 OID；它的值不满足条件 |
 | `oauth2` | OAuth 2 令牌端点没有给出令牌：拒绝了客户端、给的不是令牌，或者连不上。没有访问目标 |
 | `grpc_…` | gRPC 调用以这个状态失败：`grpc_unimplemented`（没有健康检查服务）、`grpc_not_found`（服务器不认识这个服务）、`grpc_unavailable`、`grpc_unauthenticated` 等。代理返回的 HTTP 状态按 gRPC 客户端的方式换算：502、503 和 504 算 `grpc_unavailable` |
 | `not_serving` | gRPC 健康检查服务应答了，但不是 `SERVING` |
