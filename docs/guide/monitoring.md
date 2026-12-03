@@ -271,6 +271,8 @@ Besides the on-call people (cards, the incident chat, phone escalation), alerts 
 | --- | --- |
 | `webhook` | A URL and a signing secret: signed JSON like the [notification webhook](../integrations/notification-webhook.md)'s, at `version` 2, with `title`, `text` and the alert's `monitor`, `service` and `reason` |
 | `slack`, `discord`, `teams`, `google_chat`, `rocket_chat`, `flock`, `wecom` | The incoming webhook URL |
+| `stackfield` | The URL of a room's Chat Message webhook |
+| `bitrix24` | An inbound webhook's URL with the `im` scope, such as `https://example.bitrix24.com/rest/1/abc123/`, and the chat: `chat` and a group chat's number, such as `chat42`, or a user's number for a personal chat |
 | `mattermost` | The incoming webhook URL, and a channel and a username to post as when you want others than the webhook's (the username only when the server lets integrations override it) |
 | `zulip` | The Zulip site, a bot's email address and API key, and either a channel and a topic (each monitor's own topic when none is given) or the recipients of a direct message: users' email addresses, comma-separated |
 | `webex` | A bot's access token and the id of a space the bot is in |
@@ -278,6 +280,10 @@ Besides the on-call people (cards, the incident chat, phone escalation), alerts 
 | `kook` | A bot token and the id of a text channel the bot may post in |
 | `telegram` | A bot token and a chat id |
 | `email` | An SMTP host, port, security (`starttls`, `tls` or `none`), username, password, sender and recipients |
+| `mailgun` | An API key (or the domain's sending key), the sending domain, a sender, the recipients (comma-separated) and the region (`us` or `eu`) |
+| `sendgrid` | An API key, a verified sender, the recipients and the region (`us`, or `eu` for a subuser in the European region) |
+| `resend` | An API key, a sender on a verified domain and up to 50 recipients |
+| `brevo` | An API key, a verified sender and the recipients |
 | `serverchan` | A ServerChan Turbo SendKey (`SCT…`); ServerChan³ keys (`sctp…`) are refused |
 | `pushplus` | A PushPlus token |
 | `pushdeer` | A push key, and the server when you run your own (`https://api2.pushdeer.com` by default) |
@@ -288,11 +294,16 @@ Besides the on-call people (cards, the incident chat, phone escalation), alerts 
 | `ntfy` | A server (`https://ntfy.sh` by default), a topic, a token when needed and a priority |
 | `gotify` | A server, an application token and a priority |
 | `gorush` | A [gorush](https://github.com/appleboy/gorush) server, the device tokens (comma-separated), the platform (`ios` or `android`) and, for iOS, the app's bundle id when your server needs it |
+| `techulus_push` | An account or team API key, and a channel when you want another than the feed |
+| `apprise_api` | An [Apprise API](https://github.com/caronc/apprise-api) server, and either the key of a configuration saved there or Apprise URLs; tags to choose among the configuration's URLs, and a user and password when the server asks for them |
 | `home_assistant` | The Home Assistant server, a long-lived access token and the notify action, such as `mobile_app_my_phone` |
 | `matrix` | A homeserver, a room id and an access token |
 | `signal` | A [signal-cli-rest-api](https://github.com/bbernhard/signal-cli-rest-api) server, the number it sends from and the recipients: phone numbers or group ids, comma-separated |
 | `threema` | A Threema Gateway ID in basic mode (`*…`), its API secret and the recipient's Threema ID |
 | `line` | A LINE Messaging API channel access token and the user, group or room id to push to |
+| `onebot` | A [OneBot v11](https://github.com/botuniverse/onebot-11) server's HTTP address, its access token when it has one, and a QQ user's or group's number (`message_type` `private` or `group`) |
+| `whapi` | A [Whapi.Cloud](https://whapi.cloud) channel's API token and the recipient: a phone number without `+`, or a chat id ending in `@s.whatsapp.net` or `@g.us` |
+| `waha` | A [WAHA](https://waha.devlike.pro) server, its API key, the session (`default` by default) and a chat id, such as `15551234567@c.us`, or a group's ending in `@g.us` |
 | `pagerduty` | The integration key of an Events API v2 integration, and the region (`us` or `eu`) |
 | `opsgenie` | The key of an API integration, and the region (`us` or `eu`) |
 | `splunk_oncall` | The REST endpoint URL, with the routing key at its end |
@@ -302,7 +313,15 @@ Besides the on-call people (cards, the incident chat, phone escalation), alerts 
 | `signl4` | The team's webhook URL, with the team secret at its end |
 | `squadcast` | The webhook URL of an Incident Webhook alert source |
 | `alerta` | The API's address, such as `https://alerta.example.com/api`, an API key and the environment (`Production` by default) |
+| `keep` | Keep's API (`https://api.keephq.dev` by default, or your own Keep backend) and an API key with the `write:alert` scope |
 | `twilio` | An account SID, an auth token, the Twilio number to send from and the number to send to: a text message |
+| `sevenio` | A seven.io API key, the recipients (comma-separated) and a sender name or number when you want another than the account's |
+| `46elks` | The API username and password, a sender (a name of 3 to 11 letters and digits, or a number) and the number to send to |
+| `octopush` | The account's email address and API key, the recipients, a sender name where the operator allows one, and the type (`sms_premium` or `sms_low_cost`) |
+| `smsc` | The SMSC login and password, the recipients, a registered sender name if you want one, and the site (`https://smsc.ru` by default, or your country's, such as `https://smsc.kz`) |
+| `smseagle` | An [SMSEagle](https://www.smseagle.eu) device's address, an API access token allowed to send SMS (API v2) and the recipients |
+
+The email services send the title as the subject and the message, with its link, as plain text (Brevo also as HTML, which it requires), from the sender to every recipient. The SMS gateways send the title, the message and the link as one text message; give phone numbers in international format, such as `+15551234567`. Octopush's are sent as transactional alerts, which need no STOP mention.
 
 The incident tools keep one incident per alert: firing opens it, reminders land on it, and recovery closes it. The incident is named after the alert and its episode, `beacon-<alert>-<episode>`, so the recovery closes what the firing opened, and the alert's next episode is a new incident:
 
@@ -317,8 +336,9 @@ The incident tools keep one incident per alert: firing opens it, reminders land 
 | `signl4` | `X-S4-Status` `new` | `X-S4-Status` `resolved` | `X-S4-ExternalID` |
 | `squadcast` | `trigger` | `resolve` | `event_id` |
 | `alerta` | A new alert, with the monitor as its `resource` | Severity `normal` and status `closed` | `event` |
+| `keep` | `status` `firing` | `status` `resolved` | `fingerprint` |
 
-PagerTree, SIGNL4 and Squadcast are sent no reminders, since another create there would open a second incident. A critical alert is PagerDuty's and Alerta's `critical` and Opsgenie's and Squadcast's `P1`; a warning is `warning` and `P3`. **Send a test** opens an incident in each tool, which you close there: PagerDuty's at severity `info`, Opsgenie's and Squadcast's at `P5`, Alerta's at `informational`. In Splunk On-Call a test is an `INFO` message on the timeline, which opens nothing.
+PagerTree, SIGNL4 and Squadcast are sent no reminders, since another create there would open a second incident. A critical alert is PagerDuty's, Alerta's and Keep's `critical` and Opsgenie's and Squadcast's `P1`; a warning is `warning` and `P3`. **Send a test** opens an incident in each tool, which you close there: PagerDuty's and Keep's at severity `info`, Opsgenie's and Squadcast's at `P5`, Alerta's at `informational`. In Splunk On-Call a test is an `INFO` message on the timeline, which opens nothing.
 
 - **Secrets** (URLs with tokens in them, passwords, bot tokens) are sealed with the master key and never shown again. The console shows only which are set. A change that leaves a secret out keeps it.
 - **Which channels hear of an alert**: the monitor's `channels`. An alert of a monitor that names none, or of no monitor at all, goes to the default channels: those marked **Default: new monitors use this channel**. A new monitor gets the default channels unless it names its own. **Add it to every monitor now** adds a channel to every monitor when you save it, and **Off: send nothing** switches a channel off.
@@ -357,7 +377,7 @@ From: {locations}
 {url}
 ```
 
-Nothing else is allowed: no `range`, no other templates, and no `printf`, `call` or other functions, so a template is quick and says only what these values hold. The title is one line of at most 300 characters and makes at most 250; the body is at most 4000 characters and makes at most 4000. The body places the link itself: put `{url}` where it should go, and Beacon adds no link of its own to a plain-text message. Slack's button, Pushover's, Pushbullet's, Pushsafer's, Bark's and ntfy's links, PagerDuty's `client_url`, Grafana OnCall's `link_to_upstream_details`, and the signed webhook's JSON fields (`alert.url` and the rest), stay as they are. If a template fails when a message is sent, the channel says what it always has, and the failure is logged.
+Nothing else is allowed: no `range`, no other templates, and no `printf`, `call` or other functions, so a template is quick and says only what these values hold. The title is one line of at most 300 characters and makes at most 250; the body is at most 4000 characters and makes at most 4000. The body places the link itself: put `{url}` where it should go, and Beacon adds no link of its own to a plain-text message. Slack's button, Pushover's, Pushbullet's, Pushsafer's, Bark's, ntfy's and Techulus Push's links, PagerDuty's `client_url`, Grafana OnCall's `link_to_upstream_details`, Keep's `url`, and the signed webhook's JSON fields (`alert.url` and the rest), stay as they are. If a template fails when a message is sent, the channel says what it always has, and the failure is logged.
 
 ## Maintenance {#maintenance}
 

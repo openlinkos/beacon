@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-6a3e0615
+sourceHash: sha256-e23d99be
 ---
 
 # 检测一个服务
@@ -275,6 +275,8 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | --- | --- |
 | `webhook` | 一个 URL 和签名密钥：签名的 JSON，与[通知 Webhook](../integrations/notification-webhook.md) 的格式相同，`version` 为 2，并带 `title`、`text` 以及告警的 `monitor`、`service` 和 `reason` |
 | `slack`、`discord`、`teams`、`google_chat`、`rocket_chat`、`flock`、`wecom` | 传入 Webhook 的 URL |
+| `stackfield` | 房间的 Chat Message Webhook 的 URL |
+| `bitrix24` | 带 `im` 权限的入站 Webhook 的 URL，如 `https://example.bitrix24.com/rest/1/abc123/`，以及聊天：`chat` 加群聊编号，如 `chat42`；私聊则填用户编号 |
 | `mattermost` | 传入 Webhook 的 URL；想发到 Webhook 自己以外的频道、用别的用户名发帖时，再填频道和用户名（用户名要服务器允许集成覆盖才生效） |
 | `zulip` | Zulip 站点、机器人的邮箱地址和 API 密钥，再加上频道和话题（不填话题时每个监控项用自己的话题），或者私信的接收方：用户的邮箱地址，用逗号分隔 |
 | `webex` | 机器人的访问令牌，以及机器人所在空间的 id |
@@ -282,6 +284,10 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `kook` | 机器人令牌，以及机器人可以发言的文字频道的 id |
 | `telegram` | 机器人令牌和 chat id |
 | `email` | SMTP 主机、端口、加密方式（`starttls`、`tls` 或 `none`）、用户名、密码、发件人和收件人 |
+| `mailgun` | API 密钥（或该域名的发信密钥）、发信域名、发件人、收件人（用逗号分隔）和区域（`us` 或 `eu`） |
+| `sendgrid` | API 密钥、已验证的发件人、收件人和区域（`us`，或欧洲区子用户的 `eu`） |
+| `resend` | API 密钥、已验证域名上的发件人，以及至多 50 个收件人 |
+| `brevo` | API 密钥、已验证的发件人和收件人 |
 | `serverchan` | Server酱 Turbo 版的 SendKey（`SCT…`）；不接受 Server酱³ 的 key（`sctp…`） |
 | `pushplus` | PushPlus 推送加的 token |
 | `pushdeer` | PushKey；自建服务器时还有服务器地址（默认 `https://api2.pushdeer.com`） |
@@ -292,11 +298,16 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `ntfy` | 服务器（默认 `https://ntfy.sh`）、主题、需要时的令牌和优先级 |
 | `gotify` | 服务器、应用令牌和优先级 |
 | `gorush` | 一台 [gorush](https://github.com/appleboy/gorush) 服务器、设备令牌（用逗号分隔）、平台（`ios` 或 `android`），以及 iOS 上服务器需要时应用的 Bundle ID |
+| `techulus_push` | 账号或团队的 API 密钥；想发到 feed 以外的频道时再填频道 |
+| `apprise_api` | 一台 [Apprise API](https://github.com/caronc/apprise-api) 服务器，以及其上已保存的配置的键，或者 Apprise URL；可以用标签从配置的 URL 中挑选，服务器要求登录时还要填用户名和密码 |
 | `home_assistant` | Home Assistant 服务器、长期访问令牌和通知动作，如 `mobile_app_my_phone` |
 | `matrix` | homeserver、房间 id 和访问令牌 |
 | `signal` | 一台 [signal-cli-rest-api](https://github.com/bbernhard/signal-cli-rest-api) 服务器、发送用的号码和接收方：手机号或群组 id，用逗号分隔 |
 | `threema` | 基本模式的 Threema Gateway ID（`*…`）、它的 API 密钥和接收方的 Threema ID |
 | `line` | LINE Messaging API 的频道访问令牌，以及推送给哪个用户、群组或聊天室的 id |
+| `onebot` | [OneBot v11](https://github.com/botuniverse/onebot-11) 服务器的 HTTP 地址、它设置了的访问令牌，以及 QQ 用户或群的号码（`message_type` 为 `private` 或 `group`） |
+| `whapi` | [Whapi.Cloud](https://whapi.cloud) 通道的 API 令牌和接收方：不带 `+` 的手机号，或以 `@s.whatsapp.net` 或 `@g.us` 结尾的聊天 id |
+| `waha` | 一台 [WAHA](https://waha.devlike.pro) 服务器、它的 API 密钥、会话（默认 `default`）和聊天 id，如 `15551234567@c.us`；群组的以 `@g.us` 结尾 |
 | `pagerduty` | Events API v2 集成的集成密钥，以及区域（`us` 或 `eu`） |
 | `opsgenie` | API 集成的密钥，以及区域（`us` 或 `eu`） |
 | `splunk_oncall` | REST 端点 URL，末尾是路由键 |
@@ -306,7 +317,15 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `signl4` | 团队的 Webhook URL，末尾是团队密钥 |
 | `squadcast` | Incident Webhook 告警源的 Webhook URL |
 | `alerta` | API 的地址，如 `https://alerta.example.com/api`，API 密钥和环境（默认 `Production`） |
+| `keep` | Keep 的 API（默认 `https://api.keephq.dev`，或你自己的 Keep 后端），以及带 `write:alert` 权限的 API 密钥 |
 | `twilio` | 账户 SID、身份验证令牌、发送用的 Twilio 号码和接收号码：发一条短信 |
+| `sevenio` | seven.io 的 API 密钥、接收方（用逗号分隔），想用账号以外的发送方时再填发送方名称或号码 |
+| `46elks` | API 用户名和密码、发送方（3 到 11 个字母和数字的名称，或者号码）和接收号码 |
+| `octopush` | 账号的邮箱地址和 API 密钥、接收方、运营商允许时的发送方名称，以及类型（`sms_premium` 或 `sms_low_cost`） |
+| `smsc` | SMSC 的登录名和密码、接收方、需要时已登记的发送方名称，以及站点（默认 `https://smsc.ru`，或你所在国家的，如 `https://smsc.kz`） |
+| `smseagle` | [SMSEagle](https://www.smseagle.eu) 设备的地址、允许发送短信的 API 访问令牌（API v2）和接收方 |
+
+邮件服务把标题作为主题，把消息连同链接作为纯文本（Brevo 必须有 HTML，所以也发一份 HTML），从发件人发给每个收件人。短信网关把标题、消息和链接作为一条短信发送；手机号用国际格式，如 `+15551234567`。Octopush 的短信作为事务性告警发送，不需要退订说明。
 
 事件管理工具里，一条告警对应一个事件：触发时打开，提醒落在同一个事件上，恢复时关闭。事件按告警和它的这一轮命名，即 `beacon-<告警>-<轮次>`，所以恢复关闭的正是触发时打开的那个，告警下一轮触发则是新的事件：
 
@@ -321,8 +340,9 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `signl4` | `X-S4-Status` 为 `new` | `X-S4-Status` 为 `resolved` | `X-S4-ExternalID` |
 | `squadcast` | `trigger` | `resolve` | `event_id` |
 | `alerta` | 新建告警，监控项作为它的 `resource` | 严重程度 `normal`，状态 `closed` | `event` |
+| `keep` | `status` 为 `firing` | `status` 为 `resolved` | `fingerprint` |
 
-PagerTree、SIGNL4 和 Squadcast 不发提醒，因为在那边再创建一次会打开第二个事件。严重告警对应 PagerDuty 和 Alerta 的 `critical`、Opsgenie 和 Squadcast 的 `P1`，警告对应 `warning` 和 `P3`。**发送测试**会在每个工具里打开一个事件，需要你在那边关闭：PagerDuty 的严重程度为 `info`，Opsgenie 和 Squadcast 的为 `P5`，Alerta 的为 `informational`。在 Splunk On-Call，测试是时间线上的一条 `INFO` 消息，不会打开事件。
+PagerTree、SIGNL4 和 Squadcast 不发提醒，因为在那边再创建一次会打开第二个事件。严重告警对应 PagerDuty、Alerta 和 Keep 的 `critical`、Opsgenie 和 Squadcast 的 `P1`，警告对应 `warning` 和 `P3`。**发送测试**会在每个工具里打开一个事件，需要你在那边关闭：PagerDuty 和 Keep 的严重程度为 `info`，Opsgenie 和 Squadcast 的为 `P5`，Alerta 的为 `informational`。在 Splunk On-Call，测试是时间线上的一条 `INFO` 消息，不会打开事件。
 
 - **密钥**（带令牌的 URL、密码、机器人令牌）用主密钥封存，之后不再显示。控制台只显示哪些已设置。修改时没给出的密钥保持不变。
 - **哪些渠道收到告警**：监控的 `channels`。没有指定渠道的监控的告警，以及不属于任何监控的告警，发到默认渠道，即勾选了**默认：新监控项使用此渠道**的渠道。新监控没有指定自己的渠道时，会用默认渠道。**现在加到所有监控项**在保存时把一个渠道加到所有监控上，**关闭：不发送**关掉一个渠道。
@@ -361,7 +381,7 @@ PagerTree、SIGNL4 和 Squadcast 不发提醒，因为在那边再创建一次�
 {url}
 ```
 
-除此之外都不允许：没有 `range`，不能用别的模板，也不能用 `printf`、`call` 或其他函数，所以模板执行得快，也只能说出这些值里有的东西。标题只有一行，至多 300 字符，生成至多 250 字符；正文至多 4000 字符，生成至多 4000 字符。正文自己决定链接放在哪里：在想放的地方写 `{url}`，Beacon 不再给纯文本消息加自己的链接。Slack、Pushover、Pushbullet、Pushsafer、Bark 和 ntfy 的链接按钮，PagerDuty 的 `client_url`，Grafana OnCall 的 `link_to_upstream_details`，以及签名 webhook 的 JSON 字段（`alert.url` 等）保持不变。如果发送时模板出错，渠道照旧用它平常的措辞，并记录这次失败。
+除此之外都不允许：没有 `range`，不能用别的模板，也不能用 `printf`、`call` 或其他函数，所以模板执行得快，也只能说出这些值里有的东西。标题只有一行，至多 300 字符，生成至多 250 字符；正文至多 4000 字符，生成至多 4000 字符。正文自己决定链接放在哪里：在想放的地方写 `{url}`，Beacon 不再给纯文本消息加自己的链接。Slack、Pushover、Pushbullet、Pushsafer、Bark、ntfy 和 Techulus Push 的链接按钮，PagerDuty 的 `client_url`，Grafana OnCall 的 `link_to_upstream_details`，Keep 的 `url`，以及签名 webhook 的 JSON 字段（`alert.url` 等）保持不变。如果发送时模板出错，渠道照旧用它平常的措辞，并记录这次失败。
 
 ## 维护 {#maintenance}
 

@@ -71,7 +71,7 @@ Beacon also checks container registries, Git repositories and when a domain's re
 
 | What Uptime Kuma has | Beacon | Notes |
 | --- | --- | --- |
-| Many notification services | Partial | 41: a signed webhook; Slack, Discord, Telegram, Microsoft Teams, Google Chat, Mattermost, Rocket.Chat, Zulip, Webex and Flock; email; Feishu (and Lark), DingTalk, WeCom, KOOK, ServerChan, PushPlus and PushDeer; Pushover, Pushbullet, Pushsafer, Bark, ntfy, Gotify, gorush and Home Assistant; Matrix, Signal, Threema and LINE; PagerDuty, Opsgenie, Splunk On-Call, Grafana OnCall, GoAlert, PagerTree, SIGNL4, Squadcast and Alerta, which close on recovery the incident the firing opened; and SMS through Twilio. Uptime Kuma has about 90 ([Notification channels](../guide/monitoring.md#channels)) |
+| Many notification services | Partial | 58: a signed webhook; Slack, Discord, Telegram, Microsoft Teams, Google Chat, Mattermost, Rocket.Chat, Zulip, Webex, Flock, Stackfield and Bitrix24; email by SMTP, Mailgun, SendGrid, Resend and Brevo; Feishu (and Lark), DingTalk, WeCom, KOOK, ServerChan, PushPlus and PushDeer; Pushover, Pushbullet, Pushsafer, Bark, ntfy, Gotify, gorush, Techulus Push, Apprise API and Home Assistant; Matrix, Signal, Threema, LINE, OneBot (QQ), Whapi.Cloud and WAHA (WhatsApp); PagerDuty, Opsgenie, Splunk On-Call, Grafana OnCall, GoAlert, PagerTree, SIGNL4, Squadcast, Alerta and Keep, which close on recovery the incident the firing opened; and SMS through Twilio, seven.io, 46elks, Octopush, SMSC and SMSEagle. Uptime Kuma has about 90 ([Notification channels](../guide/monitoring.md#channels)) |
 | A **Test** button | Yes | [Notification channels](../guide/monitoring.md#channels) |
 | Default channels, and adding a channel to every monitor | Yes | [Notification channels](../guide/monitoring.md#channels) |
 | Message templates of your own | Yes | A title and a body per channel, with placeholders or Go templates, previewed in the channel's form; a small, safe set of functions rather than LiquidJS ([Message templates](../guide/monitoring.md#message-templates)) |
@@ -363,7 +363,7 @@ Every row above marked Partial or No, in one place.
 
 **Monitoring, against Uptime Kuma:**
 
-- Partial: JSON queries (a path, not JSONata); Docker (each probe's own host only); gRPC (health service only); Kafka (no AWS IAM sign-in); game servers (Minecraft and the Source engine only); notification services (41 against about 90); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
+- Partial: JSON queries (a path, not JSONata); Docker (each probe's own host only); gRPC (health service only); Kafka (no AWS IAM sign-in); game servers (Minecraft and the Source engine only); notification services (58 against about 90); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
 - No: a real browser and Tailscale monitors.
 
 **The bastion, against JumpServer:**
