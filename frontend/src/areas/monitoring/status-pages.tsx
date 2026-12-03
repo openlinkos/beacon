@@ -368,8 +368,9 @@ const pageLanguages: [string, string][] = [
 
 // badgeKinds are the badges a monitor on a public page has (internal/web/monitor_badges.go).
 const badgeKinds: [string, string][] = [
-  ['status', msg('Status')], ['uptime', msg('Uptime, 24 hours')], ['uptime-30d', msg('Uptime, 30 days')],
-  ['response', msg('Response time')], ['cert', msg('Certificate')],
+  ['status', msg('Status')], ['uptime', msg('Uptime, 24 hours')], ['uptime-7d', msg('Uptime, 7 days')], ['uptime-30d', msg('Uptime, 30 days')],
+  ['uptime-1y', msg('Uptime, a year')], ['response', msg('Response time')], ['avg-response', msg('Response time, 24-hour average')],
+  ['cert', msg('Certificate')], ['domain', msg('Domain')],
 ]
 
 // badgeStyles are shields.io's styles, as the badges take them (internal/web/badgestyle.go).

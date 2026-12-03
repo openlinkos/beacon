@@ -298,7 +298,7 @@ A monitor that a public status page shows has badges for a README or a wiki:
 https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime
 ```
 
-`kind` is `status` (the default), `uptime` (24 hours), `uptime-30d`, `response` (milliseconds) or `cert` (days the certificate has left). A badge says no more than the page does, so a monitor no public page shows has none. `?lang=zh` gives the words in Chinese. In the console, a component's **…** menu in the status page's editor has **Badges**: each kind, as it looks now, in the style, label and colour you choose, with its Markdown to copy.
+`kind` is `status` (the default), `uptime` (24 hours), `uptime-7d`, `uptime-30d`, `uptime-1y`, `response` (the latest check's milliseconds), `avg-response` (the average over 24 hours), `cert` (days the certificate has left) or `domain` (days the domain has left). `uptime` and `avg-response` take a window of your own with `duration`: hours, as Uptime Kuma's badges take them (`720`), or hours or days (`72h`, `14d`), up to a year. A window longer than two days counts whole days, today's included. A badge says no more than the page does, so a monitor no public page shows has none. `?lang=zh` gives the words in Chinese. In the console, a component's **…** menu in the status page's editor has **Badges**: each kind, as it looks now, in the style, label and colour you choose, with its Markdown to copy.
 
 The address also sets the badge's look, as [shields.io](https://shields.io/badges)'s badges and Uptime Kuma's take it:
 

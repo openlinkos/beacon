@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-dbf17df4
+sourceHash: sha256-79f5693c
 ---
 
 # 指标与告警规则 {#metrics-and-alert-rules}
@@ -42,6 +42,11 @@ sourceHash: sha256-dbf17df4
 | `beacon_probe_now_requests_total` | | Agent 发起的按需检测请求 |
 | `beacon_probe_now_answers_total` | `location` | 检测点对按需检测请求的应答 |
 | `beacon_probe_now_missing_total` | `location` | 没有按时应答的位置 |
+| `beacon_monitor_status` | `monitor`、`type`、`state` | Beacon 判定的每个监控项当前状态为 1（`up`、`down`、`degraded`、`pending`、`maintenance`、`paused`、`unknown`），其余为 0：`beacon_monitor_status{state="down"} == 1` 就列出宕机的 |
+| `beacon_monitor_response_seconds` | `monitor`、`type` | 每个监控项最近一次通过的检测的响应时间 |
+| `beacon_monitor_uptime_ratio` | `monitor`、`type`、`window` | 每个监控项在 `24h`、`7d`、`30d`、`1y` 内通过的检测所占比例，按 Beacon 自己的计数 |
+| `beacon_monitor_cert_expiry_timestamp_seconds` | `monitor`、`type` | 监控项检测到的证书何时到期 |
+| `beacon_monitor_domain_expiry_timestamp_seconds` | `monitor`、`type` | 监控项查到的域名何时到期 |
 | `beacon_expected_location` | `location`、`region`、`network` | 此刻应该上报的每个位置为 1：谁没了声音一条规则就能查出 |
 | `beacon_resource_expiry_timestamp_seconds` | `resource`、`kind` | 服务器、域名、证书或令牌何时到期，来自目录 |
 | `beacon_rotation_resolve_success` | `rotation` | CDN 集群的 DNS 名是否解析成功 |

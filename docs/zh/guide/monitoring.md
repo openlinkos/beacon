@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-da5c277c
+sourceHash: sha256-7564b043
 ---
 
 # 检测一个服务
@@ -302,7 +302,7 @@ Agent 或独立令牌安排的维护只公告、不让任何东西安静：期�
 https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime
 ```
 
-`kind` 是 `status`（默认）、`uptime`（24 小时）、`uptime-30d`、`response`（毫秒）或 `cert`（证书剩余天数）。徽章说的不会比状态页多，所以没有公开状态页展示的监控没有徽章。`?lang=zh` 用中文显示文字。在控制台里，状态页编辑器中组件的 **…** 菜单里有**徽章**：每一种徽章按你选的样式、文字和颜色显示现在的样子，以及可以复制的 Markdown。
+`kind` 是 `status`（默认）、`uptime`（24 小时）、`uptime-7d`、`uptime-30d`、`uptime-1y`、`response`（最近一次检测的毫秒数）、`avg-response`（24 小时平均）、`cert`（证书剩余天数）或 `domain`（域名剩余天数）。`uptime` 和 `avg-response` 可以用 `duration` 自定时段：按 Uptime Kuma 徽章的写法给小时数（`720`），或写成小时或天（`72h`、`14d`），最长一年。超过两天的时段按整天算，包括今天。徽章说的不会比状态页多，所以没有公开状态页展示的监控没有徽章。`?lang=zh` 用中文显示文字。在控制台里，状态页编辑器中组件的 **…** 菜单里有**徽章**：每一种徽章按你选的样式、文字和颜色显示现在的样子，以及可以复制的 Markdown。
 
 地址还可以设置徽章的外观，和 [shields.io](https://shields.io/badges) 的徽章以及 Uptime Kuma 的一样：
 

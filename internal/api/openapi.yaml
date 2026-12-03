@@ -1515,6 +1515,7 @@ components:
       type: object
       properties:
         uptime_24h: {type: number}
+        uptime_7d: {type: number}
         uptime_30d: {type: number}
         uptime_1y: {type: number}
         avg_latency_24h_ms: {type: number}

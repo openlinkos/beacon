@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b8e2dca0
+sourceHash: sha256-98075f77
 ---
 
 # 发布状态页
@@ -292,7 +292,7 @@ Beacon 的其他一切都不在这个域名上应答：控制台、API、MCP 都
 | `/status/<name>.json`（默认页是 `/status.json`） | 页面的状态：各组件的当前状态和 90 天历史、事件及其进展、维护窗口、链接。格式是稳定的：只加字段，不改不删 |
 | `/status/<name>/feed.atom` | 事件和维护窗口的 Atom 订阅 |
 | `/status/<name>/badge.svg` 和 `/status/<name>/components/<component>/badge.svg` | 一枚徽章，页面或单个组件的状态，用设计系统的配色，或按地址给出的 `style`、`label`、`labelColor` 和 `color` 显示（[徽章](monitoring.md#badges)） |
-| `/status/<name>/monitors/<id>/badge.svg?kind=…` | 页面展示的某个监控的徽章：状态、24 小时或 30 天可用率、响应时间或证书剩余天数（[徽章](monitoring.md#badges)） |
+| `/status/<name>/monitors/<id>/badge.svg?kind=…` | 页面展示的某个监控的徽章：状态、24 小时、7 天、30 天、一年或自定时段的可用率、最近一次或平均响应时间、证书或域名剩余天数（[徽章](monitoring.md#badges)） |
 
 它们与页面一样接受 `?lang=`。其他站点可以嵌入、取用它们（`Access-Control-Allow-Origin: *`）。
 

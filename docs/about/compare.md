@@ -15,7 +15,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 45 | 12 | 10 | 1 |
+| Uptime Kuma | 47 | 10 | 10 | 1 |
 | JumpServer | 34 | 8 | 9 | 5 |
 | Vaultwarden and Bitwarden | 29 | 11 | 13 | 1 |
 
@@ -98,7 +98,7 @@ Beacon also checks container registries, Git repositories and when a domain's re
 | Manual maintenance, and a single window | Yes | [Maintenance](../guide/monitoring.md#maintenance) |
 | Recurring on weekdays, on days of the month, or by cron, in a time zone | Yes | [Maintenance](../guide/monitoring.md#maintenance) |
 | Recurring every so many days | Yes | `interval`, 1 to 365 days, from a time of day in a time zone ([Maintenance](../guide/monitoring.md#maintenance)) |
-| Badges for status, uptime, response time and certificate expiry | Partial | Uptime over 24 hours or 30 days, not any period; response time is the latest check's, not an average ([Badges](../guide/monitoring.md#badges)) |
+| Badges for status, uptime, response time and certificate expiry | Yes | Uptime over 24 hours, 7 or 30 days, a year or any window up to a year; the latest or the average response time; certificate and domain days ([Badges](../guide/monitoring.md#badges)) |
 | A badge's style, label and colours set in its address | Yes | shields.io's four styles, `label`, `labelColor` and `color` ([Badges](../guide/monitoring.md#badges)) |
 
 ### The console
@@ -121,7 +121,7 @@ Beacon also checks container registries, Git repositories and when a domain's re
 | --- | --- | --- |
 | A sign-in with two-factor codes | Yes | Several people with roles, where Uptime Kuma has one user ([Two-factor sign-in](../guide/people.md#two-factor-sign-in)) |
 | API keys | Yes | Tokens with scopes and an expiry, for the whole REST API and MCP ([Scopes](../reference/api.md#scopes)) |
-| Prometheus metrics | Partial | Each location's results are in VictoriaMetrics, queried with PromQL; the monitors' own state is not a metric ([Metrics and alert rules](../reference/metrics.md)) |
+| Prometheus metrics | Yes | Each monitor's state, response time, uptime and expiries on `/metrics`, and each location's results in VictoriaMetrics, queried with PromQL ([Metrics and alert rules](../reference/metrics.md)) |
 | Leaving the sign-in to a reverse proxy, or turning it off | By design not | People sign in only with Beacon's own accounts ([Invite your team](../guide/people.md)) |
 | SQLite, or a database server | Yes | SQLite, or [PostgreSQL](../self-hosting/postgres.md) rather than MariaDB |
 | Choosing how long history is kept | Partial | Set on VictoriaMetrics (400 days in the reference deployment), not in the console ([Backup and restore](../self-hosting/backup.md)) |
@@ -361,7 +361,7 @@ Every row above marked Partial or No, in one place.
 
 **Monitoring, against Uptime Kuma:**
 
-- Partial: JSON queries (a path, not JSONata); DNS (no CAA or SOA); Docker (each probe's own host only); MongoDB (no command of your own); MQTT (connection only); gRPC (health service only); notification services (28 against about 90); analytics and hiding a page from search engines (hiding only); badges (uptime over 24 hours or 30 days, the latest response time); languages (English and Chinese); Prometheus metrics (results by location, not the monitors' state); how long history is kept (set on VictoriaMetrics).
+- Partial: JSON queries (a path, not JSONata); DNS (no CAA or SOA); Docker (each probe's own host only); MongoDB (no command of your own); MQTT (connection only); gRPC (health service only); notification services (28 against about 90); analytics and hiding a page from search engines (hiding only); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
 - No: Microsoft SQL Server, Kafka, RabbitMQ, RADIUS, SNMP, game servers, a real browser and Tailscale monitors; NTLM, OAuth 2 and client certificates; HTTP and SOCKS proxies.
 
 **The bastion, against JumpServer:**

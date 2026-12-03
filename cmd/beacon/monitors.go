@@ -98,7 +98,26 @@ func monitorFigures(cdb *configdb.Service, e *monitor.Evaluator) func(id string)
 			return web.MonitorFigures{}, false
 		}
 		sum, st := e.Summary(m, 0), e.Stats(m)
-		return web.MonitorFigures{Name: m.Name, Status: sum.Status, Uptime24h: st.Uptime24h, Uptime30d: st.Uptime30d,
-			LatencyMS: sum.LatencyMS, CertDays: sum.CertDays}, true
+		return web.MonitorFigures{Name: m.Name, Status: sum.Status, Uptime24h: st.Uptime24h, Uptime7d: st.Uptime7d, Uptime30d: st.Uptime30d,
+			Uptime1y: st.Uptime1y, LatencyMS: sum.LatencyMS, AvgLatency24hMS: st.AvgLatency24hMS, CertDays: sum.CertDays, DomainDays: sum.DomainDays}, true
+	}
+}
+
+// monitorUptime is a monitor's uptime and average response time over a badge's own window.
+func monitorUptime(cdb *configdb.Service, e *monitor.Evaluator) func(id string, window time.Duration) (*float64, *float64) {
+	return func(id string, window time.Duration) (*float64, *float64) {
+		m, ok := cdb.Monitor(id)
+		if !ok {
+			return nil, nil
+		}
+		share, latency, ok := e.Uptime(m, window)
+		if !ok {
+			return nil, nil
+		}
+		var avg *float64
+		if latency > 0 {
+			avg = &latency
+		}
+		return &share, avg
 	}
 }
