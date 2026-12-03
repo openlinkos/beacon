@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-a2d62596
+sourceHash: sha256-e3f1a5e8
 ---
 
 # 检测一个服务
@@ -48,15 +48,15 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 | `postgres` | 主机，或 `host:port`（默认 5432） | 没有 `username` 时，服务器应答启动消息即可，要求输入密码也算。有 `username` 时，检测点登录并执行查询，给了 `expected` 时结果要与它相同 | `postgres`：`tls`、`ignore_tls`、`username`、`database`、`password_file`、`query`（默认 `SELECT 1`）、`expected`（第一行的第一个值） |
 | `mysql` | 主机，或 `host:port`（默认 3306） | 没有 `username` 时，服务器发来握手包即可。有 `username` 时，检测点登录，ping 或查询成功，给了 `expected` 时结果要与它相同 | `mysql`：同 `postgres`；没有 `query` 时做一次 ping |
 | `sqlserver` | 主机，或 `host:port`（默认 1433） | 没有 `username` 时，Microsoft SQL Server 应答 `PRELOGIN` 即可。有 `username` 时，检测点用 SQL Server 身份验证登录；给了 `query` 时执行查询，给了 `expected` 时结果要与它相同 | `sqlserver`：同 `postgres`；没有 `query` 时登录成功即可（[SQL Server](#more-services)） |
-| `mongodb` | 主机，或 `host:port`（默认 27017） | 服务器对 `hello` 应答 `ok: 1`；设置了 `require_primary` 时还要是可写主节点 | `mongodb`：`tls`、`ignore_tls`、`require_primary` |
+| `mongodb` | 主机，或 `host:port`（默认 27017） | 服务器对 `hello` 应答 `ok: 1`；设置了 `require_primary` 时还要是可写主节点；给了 `command` 时，命令应答 `ok: 1`；设置了 `json_query` 时它要成立 | `mongodb`：`tls`、`ignore_tls`、`require_primary`，`username`、`password_file` 和 `auth_source`（默认 `admin`），`command`（一个 JSON 对象）和 `database`（默认 `admin`），`json_query`（同 `http`） |
 | `redis` | 主机，或 `host:port`（默认 6379） | `PING` 得到 `PONG`；设置了 `password_file` 时先登录 | `redis`：`tls`、`ignore_tls`、`username`（ACL 用户，需配合 `password_file`）、`password_file` |
 | `mqtt` | 主机，或 `host:port`（默认 1883，使用 TLS 时 8883） | Broker 接受 MQTT 3.1.1 连接；设了 `topic` 时，超时前该主题上要来一条消息（保留消息会立刻收到），设了 `keyword` 就要包含它，设了 `json_query` 就要满足它 | `mqtt`：`tls`、`ignore_tls`、`username`、`password_file`、`topic`、`keyword`、`json_query` |
 | `rabbitmq` | 第一个节点的管理 URL，如 `https://rabbit.example.com:15672` | 有一个节点的管理 API 对健康检查回答 `ok`：集群和节点本身都没有告警 | `rabbitmq`：`nodes`（其他节点的管理 URL，依次询问）、`username`（带 `monitoring` 标签）、`password_file`、`ignore_tls`（[RabbitMQ](#more-services)） |
-| `kafka` | 一个 Broker：主机，或 `host:port`（默认 9092） | 有 Broker 应答；给了 `topic` 时，主题存在且每个分区都有 Leader；设置了 `produce` 时，还要成功写入一条消息 | `kafka`：`brokers`（其他 Broker，依次询问）、`topic`、`tls`、`ignore_tls`、`username` 和 `password_file`（SASL/PLAIN）、`produce`、`message`（[Kafka](#more-services)） |
+| `kafka` | 一个 Broker：主机，或 `host:port`（默认 9092） | 有 Broker 应答；给了 `topic` 时，主题存在且每个分区都有 Leader；设置了 `produce` 时，还要成功写入一条消息 | `kafka`：`brokers`（其他 Broker，依次询问）、`topic`、`tls`、`ignore_tls`、`username`、`password_file` 和 `mechanism`（默认 `plain`，或 `scram-sha-256`、`scram-sha-512`）、`produce`、`message`（[Kafka](#more-services)） |
 | `smtp` | 主机，或 `host:port`（默认 25，`tls` 时 465） | 服务器以 220 问候，并以 2xx 应答 `EHLO`；要求时先完成 `STARTTLS` | `smtp`：`starttls`（服务器必须提供）、`tls`（一开始就用 TLS）、`ignore_tls` |
 | `grpc` | `host:port` | 标准健康检查服务 `grpc.health.v1.Health/Check` 返回 `SERVING` | `grpc`：`service`（默认检查整个服务器）、`plaintext`（用明文 HTTP/2，即 h2c，而不是 TLS）、`ignore_tls`、`metadata`（作为请求头发送：键用小写，不能是 `grpc-…`） |
 | `docker` | 容器的名称或 ID | 在检测它的每个检测点自己的主机上，容器正在运行；容器配置了健康检查时，还要是健康的 | 没有自己的设置；`locations` 写运行该容器的主机上的检测点（[Docker 容器](#docker)） |
-| `snmp` | 主机，或 `host:port`（默认 UDP 161） | 代理给出该 OID 的值；设置了条件时，值要满足条件 | `snmp`：`version`（`1`，默认 `2c`）、`community_file`（不给时用 `public`）、`oid`、`operator`（同 `json_query`）和 `expected`（[SNMP](#more-services)） |
+| `snmp` | 主机，或 `host:port`（默认 UDP 161） | 代理给出该 OID 的值；设置了条件时，值要满足条件 | `snmp`：`version`（`1`，默认 `2c`，或 `3`）、`community_file`（v1 和 v2c；不给时用 `public`）、`oid`、`operator`（同 `json_query`）和 `expected`；v3 还有 `username`、`auth_protocol` 和 `auth_password_file`、`priv_protocol` 和 `priv_password_file`、`context_name`（[SNMP](#more-services)） |
 | `radius` | 主机，或 `host:port`（默认 UDP 1812） | 服务器对 Access-Request 回答 Access-Accept | `radius`：`username`、`password_file`、`secret_file`（共享密钥）、`nas_identifier`（默认 `beacon-probe`）、`called_station_id`、`calling_station_id`（[RADIUS](#more-services)） |
 | `game` | 主机，或 `host:port` | 游戏服务器应答状态查询；每次检测都显示在线人数和人数上限 | `game`：`protocol`，`minecraft`（Java 版，默认 TCP 25565 或该域名的 SRV 记录）或 `source`（Source 引擎的 A2S_INFO，默认 UDP 27015）（[游戏服务器](#more-services)） |
 | `registry` | 镜像仓库的 `https` URL | 仓库能给出镜像的 manifest | `registry`：`repository`、`reference`、`username`、`password_file` |
@@ -75,13 +75,18 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 **IPv4 还是 IPv6。** 默认情况下，检测点连接目标的 IPv4 地址；目标没有 IPv4 地址时连接它的 IPv6 地址。`ip_version: ip4` 或 `ip6` 只用这一类地址，目标没有这类地址时检测以 `dns` 失败。控制台表单里的对应项是**检测位置**下的 **IP 版本**。`dns` 监控用它能用的方式询问解析服务器，`docker`、`push` 和 `group` 监控不连接任何地址，所以都不需要这一项。
 
-**HTTP 认证、代理、客户端证书、OAuth 2、数据库、Redis、MQTT、RabbitMQ、Kafka、镜像仓库和 Git 的密码、令牌与私钥，以及 SNMP 团体名和 RADIUS 共享密钥**从不写进监控。`password_file`、`bearer_token_file` 和其他 `*_file` 设置只写各检测点密钥目录（默认 `/etc/beacon-probe/secrets`）里的文件名。带路径的值会被拒绝，返回 `config.invalid`，所以有 `config:write` 也无法让检测点读取它机器上的任意文件。
+**HTTP 认证、代理、客户端证书、OAuth 2、数据库、Redis、MQTT、RabbitMQ、Kafka、镜像仓库和 Git 的密码、令牌与私钥，以及 SNMP 团体名和 v3 密码、RADIUS 共享密钥**从不写进监控。`password_file`、`bearer_token_file` 和其他 `*_file` 设置只写各检测点密钥目录（默认 `/etc/beacon-probe/secrets`）里的文件名。带路径的值会被拒绝，返回 `config.invalid`，所以有 `config:write` 也无法让检测点读取它机器上的任意文件。
 
 **数据库、消息 Broker 和邮件服务器**用它们自己的协议检测，检测点上不装任何驱动。给检测点单独建一个账号，权限只够登录和执行查询。需要知道的几点：
 
 - **TLS。** 设置 `tls` 后，PostgreSQL 和 MySQL 像它们的客户端一样在协议里请求 TLS；服务器不提供时检测失败，原因为 `tls`。证书的到期时间也是检测结果，和 HTTPS 一样，所以 `cert_expiry_days` 会提醒。
 - **PostgreSQL** 用 SCRAM-SHA-256 或 MD5 登录。检测点只在 TLS 上发送明文密码：服务器在明文连接上要求明文密码时，检测失败，原因为 `auth`。
 - **MySQL 和 MariaDB** 用 `mysql_native_password` 或 `caching_sha2_password` 登录。服务器缓存里没有这个密码时，`caching_sha2_password` 需要密码本身。检测点通过 TLS 发送它；没有 TLS 时，像 `mysql --get-server-public-key` 那样向服务器要 RSA 公钥，用它加密后发送。如果线路上有人可能冒充服务器，请使用 TLS。
+- **MongoDB** 询问 `hello`，它不需要登录。给了 `username` 时，检测点接着登录 `auth_source`（默认 `admin`），用 SCRAM-SHA-256；服务器只为该用户提供 SCRAM-SHA-1 时用 SCRAM-SHA-1。检测点还会确认服务器也知道这个密码。登录被拒绝，或者服务器证明不了，以 `auth` 失败。ASCII 以外的密码按原样发送，不做 SASLprep。
+  - 给了 `command`（一个 JSON 对象，第一个键是命令名，如 `{"serverStatus": 1}`）时，检测点在 `database`（默认 `admin`）上执行它。应答不是 `ok: 1` 时以 `banner` 失败，并带上服务器的说法。键保持原来的顺序。整数写成 `int32`，超出范围写成 `int64`；`{"$numberLong": "…"}` 写成 `int64`。
+  - `json_query` 检查命令应答中的一个值（没有命令时检查 `hello` 的应答），和 HTTP 一样，不成立时以 `json_query` 失败。日期读作 RFC 3339（`2026-12-03T09:30:00Z`），ObjectId 读作十六进制，二进制数据读作 base64，decimal 读作文本。整个拿来比较的文档或数组写成 JSON，最多 1 MiB。
+  - 应答最多读 16 MiB，即 MongoDB 自己的上限。
+  - 这些设置属于第五版检测协议：旧的检测点会跳过用到它们的监控（[从哪里检测](#targets)）。
 - **SMTP** 读取问候语并发送 `EHLO`。不发邮件，也从不登录。
 - **SQL Server、RabbitMQ、Kafka、SNMP、RADIUS 和游戏服务器**见[它们自己的一节](#more-services)。
 - **监控项页面**会说明检测方式：是否使用 TLS、以哪个用户登录、执行的查询和预期的值。
@@ -124,8 +129,11 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 - **Kafka** 说 Kafka 自己的协议：先 ApiVersions，再 Metadata；Broker 支持时用第 4 版，这样询问主题时绝不会创建它。先问目标，再依次问 `brokers`，每个 Broker 平分剩下的时间。
   - 没有 `topic` 时，有 Broker 应答即可。给了 `topic` 时，主题必须存在且每个分区都有 Leader，否则以 `topic` 失败。
   - 设置了 `produce` 时，检测点还会向主题的 0 号分区的 Leader 写入一条内容为 `message`（默认 `beacon-probe`）的消息，Leader 必须接收（需要 Kafka 0.11 或更新）。不该有人写入的主题，不要打开它。
-  - `username` 用 SASL/PLAIN 登录，被拒绝时以 `auth` 失败。除非 Broker 在你自己的网络里，请同时打开 `tls`。不支持 SCRAM、OAUTHBEARER 和 Kerberos。
-- **SNMP** 用 SNMP v1 或 v2c 读取一个 OID；不支持 SNMP v3。团体名从 `community_file` 读取，不给时为 `public`。SNMP 代理会一声不响地丢掉团体名不认识的请求，所以团体名错误表现为 `timeout`。
+  - `username` 按 `mechanism` 用 SASL 登录：`plain`（默认）、`scram-sha-256` 或 `scram-sha-512`，与 Broker 监听器的设置一致。用 SCRAM 时密码不经过网络，检测点还会检查 Broker 的最后一条消息，它证明 Broker 也知道这个密码。被拒绝，或者 Broker 证明不了，以 `auth` 失败。除非 Broker 在你自己的网络里，用 `plain` 时请同时打开 `tls`。不支持 OAUTHBEARER、AWS IAM 和 Kerberos（GSSAPI）。
+- **SNMP** 用 SNMP v1、v2c 或 v3 读取一个 OID。v1 和 v2c 的团体名从 `community_file` 读取，不给时为 `public`。SNMP 代理会一声不响地丢掉团体名不认识的请求，所以团体名错误表现为 `timeout`。
+  - 设为 `version: 3` 时，检测点按基于用户的安全模型（USM）以 `username` 登录。`auth_protocol`（`MD5`、`SHA`、`SHA224`、`SHA256`、`SHA384` 或 `SHA512`）加上 `auth_password_file` 里的密码为每条消息做认证（authNoPriv）。`priv_protocol`（`DES`，或表示 AES-128 的 `AES`）加上 `priv_password_file` 里的密码还会加密消息（authPriv）。两者都不给时为 noAuthNoPriv。`context_name` 指定代理默认上下文以外的上下文。密码至少 8 个字符。
+  - 检测点先像 SNMP v3 那样获取代理的引擎 ID、启动次数和时间，并检查应答能用该用户的密钥通过认证。用户不存在、认证密码错误、用户不允许使用该安全级别、应答通不过认证时，以 `auth` 失败；代理不认识该上下文时，以 `banner` 失败。加密密码错误时请求会变成乱码，大多数代理会直接丢弃，所以表现为 `timeout`。
+  - 不支持 AES-192 和 AES-256：厂商扩展它们的密钥有两种互不兼容的做法。
   - 设置了 `operator`，或只给了 `expected`（即 `==`）时，值必须满足条件，两边都是数字时按数字比较，否则以 `value` 失败。代理没有这个 OID 时以 `no_such_object` 失败。
   - 数字按数字显示（`TimeTicks` 以百分之一秒为单位），文本按文本显示，其他字节用十六进制显示。数字还会记为 `probe_snmp_value`，可以画图或写规则。
 - **RADIUS** 发送 Access-Request，带上密码（PAP，按 RFC 2865 用共享密钥隐藏）、Message-Authenticator，以及设置了的 `called_station_id` 和 `calling_station_id`，要求返回 Access-Accept。服务器必须把每个检测点的地址登记为客户端，使用 `secret_file` 里的密钥。Access-Reject，以及用别的密钥签名的回答，以 `auth` 失败；Access-Challenge（服务器要的不止密码）以 `banner` 失败。很多服务器会丢掉 Message-Authenticator 校验不通过的请求，所以密钥错误也可能表现为 `timeout`。
@@ -197,7 +205,7 @@ Beacon 根据检测点推送的结果，自己判断每个监控：
 
 推送和分组监控不由检测点检测。检测点在下一次拉取时（一分钟内）拿到修改，并按每个监控自己的间隔检测。
 
-检测点会跳过它不能检测的监控，也不为它们上报任何结果。第一版检测协议的检测点继续检测自己能描述的 HTTP、TCP、镜像仓库、Git 和 RDAP 监控（按它们自己的间隔），跳过 ping、DNS、关键字和 JSON 查询、请求体、认证和 TLS 选项。第二版的检测点也检测这些，但跳过数据库、消息 Broker 和邮件服务器的监控（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt` 和 `smtp`）。第三版的检测点这些也检测，但跳过 `grpc` 和 `docker`。第四版的检测点这些也检测，但跳过使用代理、客户端证书、`ca_file` 或 `server_name`，或者 OAuth 2 的 HTTP 监控，`sqlserver`、`rabbitmq`、`kafka`、`snmp`、`radius` 和 `game` 监控，以及设了 `topic` 的 MQTT 监控。升级某个检测点上的 `beacon-probe`，它就会全部检测。
+检测点会跳过它不能检测的监控，也不为它们上报任何结果。第一版检测协议的检测点继续检测自己能描述的 HTTP、TCP、镜像仓库、Git 和 RDAP 监控（按它们自己的间隔），跳过 ping、DNS、关键字和 JSON 查询、请求体、认证和 TLS 选项。第二版的检测点也检测这些，但跳过数据库、消息 Broker 和邮件服务器的监控（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt` 和 `smtp`）。第三版的检测点这些也检测，但跳过 `grpc` 和 `docker`。第四版的检测点这些也检测，但跳过使用代理、客户端证书、`ca_file` 或 `server_name`，或者 OAuth 2 的 HTTP 监控，`sqlserver`、`rabbitmq`、`kafka`、`snmp`、`radius` 和 `game` 监控，设了 `topic` 的 MQTT 监控，以及设了 `username`、`command` 或 `json_query` 的 MongoDB 监控。升级某个检测点上的 `beacon-probe`，它就会全部检测。
 
 ## 添加检测点 {#locations}
 
