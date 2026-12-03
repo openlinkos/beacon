@@ -1681,6 +1681,15 @@ components:
             style: {type: string, enum: [info, warning, danger, success]}
         refresh_seconds: {type: integer, minimum: 30, maximum: 86400, description: "How often the page, open in a browser, reads itself again without reloading; 300 by default"}
         noindex: {type: boolean, description: "Asks search engines to leave out the page, its incidents, JSON and feed"}
+        analytics:
+          type: object
+          additionalProperties: false
+          required: [provider, site_id]
+          description: "Counts the page's readers with a web analytics service; the page's Content-Security-Policy lets that service in and no other"
+          properties:
+            provider: {type: string, enum: [plausible, umami, matomo, google]}
+            url: {type: string, format: uri, description: "The https address of the script (plausible, https://plausible.io/js/script.js when empty; umami) or of the server (matomo); none for google"}
+            site_id: {type: string, maxLength: 100, description: "Plausible's domain, Umami's website id, Matomo's site id (a number) or Google's measurement id (G-…)"}
         css: {type: string, maxLength: 16384, description: "The page's own stylesheet, served at /status/<name>/style.css; refused when it could load anything (url(, image-set(, @import, @font-face, a backslash or <)"}
         menu:
           type: object

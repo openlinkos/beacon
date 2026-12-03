@@ -39,10 +39,23 @@ type Page = {
   refresh_seconds?: number
   noindex?: boolean
   css?: string
+  analytics?: Analytics
   pinned?: { title: Text; body?: Text; style?: string }
 }
 
 type PageList = { version: number; status_pages?: Page[] }
+
+// Analytics counts a page's readers with a web analytics service (internal/catalog/status.go).
+type Analytics = { provider: string; url?: string; site_id: string }
+
+// analyticsProviders are the services a page can count its readers with, with what each calls the site
+// and what its address is.
+const analyticsProviders: { value: string; name: string; site: string; sitePlaceholder: string; url?: string; urlPlaceholder?: string }[] = [
+  { value: 'plausible', name: 'Plausible', site: msg('Domain'), sitePlaceholder: 'status.example.com', url: msg('Script address (empty: plausible.io)'), urlPlaceholder: 'https://plausible.io/js/script.js' },
+  { value: 'umami', name: 'Umami', site: msg('Website ID'), sitePlaceholder: '94db1cb1-74f4-4a40-ad6c-962362670409', url: msg('Script address'), urlPlaceholder: 'https://umami.example.com/script.js' },
+  { value: 'matomo', name: 'Matomo', site: msg('Site ID'), sitePlaceholder: '1', url: msg('Matomo address'), urlPlaceholder: 'https://matomo.example.com/' },
+  { value: 'google', name: 'Google Analytics', site: msg('Measurement ID'), sitePlaceholder: 'G-XXXXXXXXXX' },
+]
 
 const styles = ['info', 'warning', 'danger', 'success']
 const styleWords: Record<string, string> = { info: msg('Information'), warning: msg('Warning'), danger: msg('Outage'), success: msg('Resolved') }
@@ -349,6 +362,7 @@ function Editor({ page, version, onSaved }: { page: Page; version: number; onSav
               onChange={e => set('css', e.target.value || undefined)} />
           </label>
           <small className="muted-text">{t('Restyles this page and its incidents only. It may not load anything: no url(), @import, @font-face, image-set() or backslashes, at most 16 KiB.')}</small>
+          <AnalyticsFields value={p.analytics} onChange={v => set('analytics', v)} />
         </section>
       </fieldset>
       {picking !== null && (
@@ -492,5 +506,38 @@ function TextInput({ label, value, onChange, multiline, placeholder, className }
         <span key={l} className="sp-lang"><small>{l}</small>{input(obj[l] ?? '', s => onChange({ ...obj, [l]: s }), l)}</span>
       ))}
     </span>
+  )
+}
+
+// AnalyticsFields choose the web analytics service a page counts its readers with, if any. The page
+// loads that service's script, and nothing else from outside Beacon.
+function AnalyticsFields({ value, onChange }: { value?: Analytics; onChange: (v: Analytics | undefined) => void }) {
+  const { t } = useI18n()
+  const p = analyticsProviders.find(x => x.value === value?.provider)
+  return (
+    <>
+      <Inline label={t('Analytics')}>
+        <select value={value?.provider ?? ''}
+          onChange={e => onChange(e.target.value ? { provider: e.target.value, site_id: value?.site_id ?? '', url: e.target.value === 'google' ? undefined : value?.url } : undefined)}>
+          <option value="">{t('None')}</option>
+          {analyticsProviders.map(x => <option key={x.value} value={x.value}>{x.name}</option>)}
+        </select>
+      </Inline>
+      {value && p && (
+        <>
+          <Inline label={t(p.site)}>
+            <input value={value.site_id} placeholder={p.sitePlaceholder} spellCheck={false}
+              onChange={e => onChange({ ...value, site_id: e.target.value.trim() })} />
+          </Inline>
+          {p.url && (
+            <Inline label={t(p.url)}>
+              <input type="url" value={value.url ?? ''} placeholder={p.urlPlaceholder} spellCheck={false}
+                onChange={e => onChange({ ...value, url: e.target.value.trim() || undefined })} />
+            </Inline>
+          )}
+        </>
+      )}
+      <small className="muted-text">{t('Counts the page\'s readers with the service you choose: the page loads its script, and its security policy lets that service in and nothing else.')}</small>
+    </>
   )
 }

@@ -63,3 +63,40 @@ func TestStatusPageLook(t *testing.T) {
 		t.Errorf("robots.txt still lets crawlers read the noindex: %q", r.body)
 	}
 }
+
+// A page's web analytics: the service's script with what it reads, Beacon's starter first for Google
+// Analytics and Matomo, and a Content-Security-Policy that lets that service in and no other. A page
+// without analytics keeps the plain policy.
+func TestStatusPageAnalytics(t *testing.T) {
+	for _, c := range []struct {
+		yaml, script, csp string
+		start             bool
+	}{
+		{"{provider: plausible, site_id: status.example.com}", `<script src="https://plausible.io/js/script.js" data-domain="status.example.com" defer></script>`,
+			"script-src 'self' https://plausible.io; connect-src 'self' https://plausible.io;", false},
+		{"{provider: umami, url: 'https://stats.example.com/script.js', site_id: 94db1cb1-74f4-4a40-ad6c-962362670409}",
+			`<script src="https://stats.example.com/script.js" data-website-id="94db1cb1-74f4-4a40-ad6c-962362670409" defer></script>`,
+			"script-src 'self' https://stats.example.com; connect-src 'self' https://stats.example.com;", false},
+		{"{provider: matomo, url: 'https://matomo.example.com', site_id: '7'}", `<script src="https://matomo.example.com/matomo.js" defer></script>`,
+			"script-src 'self' https://matomo.example.com; connect-src 'self' https://matomo.example.com;", true},
+		{"{provider: google, site_id: G-ABC123}", `<script src="https://www.googletagmanager.com/gtag/js?id=G-ABC123" defer></script>`,
+			"script-src 'self' https://www.googletagmanager.com; connect-src 'self' https://*.google-analytics.com", true},
+	} {
+		e := newStatusEnvWith(t, strings.Replace(statusCatalogue, "    brand: linkos-status\n", "    brand: linkos-status\n    analytics: "+c.yaml+"\n", 1))
+		a := e.get("/status/public")
+		if a.code != 200 || !strings.Contains(a.body, c.script) || !strings.Contains(a.header.Get("Content-Security-Policy"), c.csp) {
+			t.Errorf("%s: %d %q\n%s", c.yaml, a.code, a.header.Get("Content-Security-Policy"), a.body)
+		}
+		if start := strings.Contains(a.body, `<script src="/static/status-analytics.js?v=test"`); start != c.start ||
+			start && strings.Index(a.body, "status-analytics.js") > strings.Index(a.body, c.script) {
+			t.Errorf("%s: the starter: %v", c.yaml, start)
+		}
+	}
+	plain := newStatusEnv(t).get("/status/public")
+	if plain.header.Get("Content-Security-Policy") != statusCSP || strings.Contains(plain.body, "analytics") {
+		t.Errorf("a page without analytics: %q", plain.header.Get("Content-Security-Policy"))
+	}
+	if js := newStatusEnv(t).get("/static/status-analytics.js"); js.code != 200 || !strings.Contains(js.body, "setSiteId") {
+		t.Errorf("the starter: %d", js.code)
+	}
+}

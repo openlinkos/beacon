@@ -16,6 +16,8 @@
 <link rel="stylesheet" href="/static/status.css?v={{.Version}}">
 {{if .CSS}}<link rel="stylesheet" href="{{.CSS}}">
 {{end}}{{if .Refresh}}<script src="/static/status-refresh.js?v={{.Version}}" defer></script>
+{{end}}{{with .Analytics}}{{if .Start}}<script src="/static/status-analytics.js?v={{$.Version}}" data-provider="{{.Provider}}" data-id="{{.SiteID}}"{{if .Base}} data-url="{{.Base}}"{{end}} defer></script>
+{{end}}<script src="{{.Script}}"{{if .Domain}} data-domain="{{.Domain}}"{{end}}{{if .Website}} data-website-id="{{.Website}}"{{end}} defer></script>
 {{end}}</head>
 <body data-brand="{{.Brand}}"{{if .Refresh}} data-refresh="{{.Refresh}}"{{end}}>
 {{.Icons}}

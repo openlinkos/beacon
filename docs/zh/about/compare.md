@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-053c968a
+sourceHash: sha256-ad5f05ee
 ---
 
 # 与同类产品对比
@@ -19,7 +19,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 47 | 10 | 10 | 1 |
+| Uptime Kuma | 48 | 9 | 10 | 1 |
 | JumpServer | 34 | 8 | 9 | 5 |
 | Vaultwarden 和 Bitwarden | 29 | 11 | 13 | 1 |
 
@@ -93,7 +93,7 @@ Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期
 | 页面上显示维护 | 是 | [维护](../guide/status-pages.md#maintenance) |
 | 自定义 CSS | 是 | 只作用于一个页面及其事故页；可以改变任何样式，但不能加载任何东西，所以不能用别处的字体或图片（[在浏览器中](../guide/status-pages.md#in-the-browser)） |
 | 页面在浏览器里自动刷新 | 是 | 每 5 分钟，或按 `refresh_seconds`，不整页刷新（[在浏览器中](../guide/status-pages.md#in-the-browser)） |
-| 统计分析，以及不让搜索引擎收录 | 部分 | `noindex` 让搜索引擎不收录；没有统计分析，因为页面不从别处加载任何东西（[在浏览器中](../guide/status-pages.md#in-the-browser)） |
+| 统计分析，以及不让搜索引擎收录 | 是 | Plausible、Umami、Matomo 或 Google Analytics，页面的安全策略只放行这一个服务；`noindex` 让搜索引擎不收录（[在浏览器中](../guide/status-pages.md#in-the-browser)） |
 
 ### 维护和徽章 {#maintenance-and-badges}
 
@@ -365,7 +365,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 
 **监控，对比 Uptime Kuma：**
 
-- 部分：JSON 查询（点分路径，不是 JSONata）；DNS（没有 CAA 和 SOA）；Docker（只问检测点自己的主机）；MongoDB（不能执行自定义命令）；MQTT（只检查连接）；gRPC（只调用健康检查服务）；通知服务（28 种，对方约 90 种）；统计分析和不让搜索引擎收录（只能不让收录）；语言（英文和中文）；历史保留多久（在 VictoriaMetrics 上设置）。
+- 部分：JSON 查询（点分路径，不是 JSONata）；DNS（没有 CAA 和 SOA）；Docker（只问检测点自己的主机）；MongoDB（不能执行自定义命令）；MQTT（只检查连接）；gRPC（只调用健康检查服务）；通知服务（28 种，对方约 90 种）；语言（英文和中文）；历史保留多久（在 VictoriaMetrics 上设置）。
 - 否：Microsoft SQL Server、Kafka、RabbitMQ、RADIUS、SNMP、游戏服务器、真实浏览器和 Tailscale 监控；NTLM、OAuth 2 和客户端证书；HTTP 和 SOCKS 代理。
 
 **跳板机，对比 JumpServer：**
