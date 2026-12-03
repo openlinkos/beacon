@@ -2,13 +2,16 @@
 // on the browser terminal's WebSocket (GET /api/v1/machines/{name}/terminal). The server opens a
 // recorded session on the machine as the signed-in person and answers {type: ready|error|exit} in text frames and the
 // session's output in binary frames; keystrokes go back as binary frames and the size as
-// {type: "resize", cols, rows}. It fits its box, follows the theme, finds text, and opens links. With
+// {type: "resize", cols, rows}. It fits its box, takes the person's font and theme (or follows the
+// console's), finds text, and opens links. The server says when someone locks the session and lets it
+// go on ({type: locked|unlocked}), which onEvent passes on. With
 // watch it shows a live session read-only instead, at the session's own size. What goes wrong is said
 // through onEvent, for the page to show beside the terminal: never written into it. The server says whether
 // the access rules let the person copy from the terminal and paste into it, which it enforces (pastes go
 // as {type: "paste"}, which the server checks again), and whether to show a watermark over it: the
 // person's name, the session and the time.
 import { lazy, Suspense } from 'react'
+import type { TerminalFont, TerminalTheme } from '../lib/terminal-prefs'
 
 export type TerminalStatus = 'connecting' | 'connected' | 'closed' | 'error'
 
@@ -19,6 +22,7 @@ export type TerminalEvent = {
   copy?: boolean // whether the access rules let the person copy from it (false: not)
   paste?: boolean // and paste into it
   error?: { text: string; code?: string; technical?: string } // what failed, in the person's words
+  locked?: { by: string; reason?: string } // someone locked the session: nothing typed reaches the machine
 }
 
 export type TerminalHandle = {
@@ -36,6 +40,8 @@ export type TerminalProps = {
   csrf: string // the session's CSRF secret
   account?: string // the account on the machine, when the person chooses one
   fontSize?: number // default 13
+  fontFamily?: TerminalFont // default: the console's monospace
+  theme?: TerminalTheme // default: the console's light or dark
   connectKey?: number // change it to connect again
   label: string // for screen readers: "SSH terminal on edge-1"
   failedText: string // what to say when the connection is refused before it opens

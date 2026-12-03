@@ -2,14 +2,18 @@
 // sessions as tabs, each on a machine as one of its accounts, with reconnect, paste, find and a file
 // manager over SFTP. /terminal?machine=NAME&account=ACCOUNT opens a tab. Each tab is a recorded session.
 // Two tabs can sit side by side (split), and what is typed can go to every open tab at once, under a
-// banner that says so. Copying and pasting follow the access rules' copy and paste actions.
+// banner that says so. Copying and pasting follow the access rules' copy and paste actions. The font
+// size, the font and the theme are the person's own, kept on their account, in every tab. A tab whose
+// session someone locked says so until it is unlocked.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, apiURL, csrf, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, setQuery, useQueryParam } from '../../lib/router'
-import { Drawer, EmptyState, Terminal, Tree, toast, useAsk, useConfirm } from '../../ui'
+import { defaultFontSize, fontSizes, terminalFonts, terminalThemes, useTerminalPrefs } from '../../lib/terminal-prefs'
+import type { TerminalFont, TerminalPrefs, TerminalTheme } from '../../lib/terminal-prefs'
+import { Drawer, EmptyState, Field, Modal, Terminal, Tree, toast, useAsk, useConfirm } from '../../ui'
 import type { TerminalEvent, TerminalHandle, TreeNode } from '../../ui'
 import { FAV, groupTree, setFavourite } from './machines'
 import { enc } from './types'
@@ -33,7 +37,10 @@ export function TerminalWorkspace() {
   const wantAccount = useQueryParam('account')
   const [tabs, setTabs] = useState<Tab[]>([])
   const [active, setActive] = useState(0)
-  const [fontSize, setFontSize] = useState(() => Number(localStorage.getItem('beacon.terminal.font')) || 13)
+  const [prefs, setPrefs] = useTerminalPrefs()
+  const [appearance, setAppearance] = useState(false)
+  const fontSize = prefs.font_size || defaultFontSize
+  const keep = (next: TerminalPrefs) => setPrefs(next, err => toast(errorText(err), 'danger'))
   const [files, setFiles] = useState(false)
   const [find, setFind] = useState('')
   const [split, setSplit] = useState(false)
@@ -126,8 +133,6 @@ export function TerminalWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantMachine, list.data])
 
-  useEffect(() => { localStorage.setItem('beacon.terminal.font', String(fontSize)) }, [fontSize])
-
   const update = (id: number, change: Partial<Tab>) => setTabs(ts => ts.map(x => (x.id === id ? { ...x, ...change } : x)))
   const close = (id: number) => {
     setTabs(ts => {
@@ -169,6 +174,7 @@ export function TerminalWorkspace() {
             <div key={x.id} role="tab" aria-selected={x.id === active} tabIndex={0} className={'terminal-tab ' + x.event.status} onClick={() => show(x.id)}
               onKeyDown={e => { if (e.key === 'Enter') show(x.id) }}>
               <span className={'dot ' + x.event.status} aria-hidden="true" />
+              {x.event.locked && <Icon name="lock" size="xs" />}
               <span>{x.machine}</span><small>{x.account}</small>
               <button type="button" className="tab-close" aria-label={t('Close {name}', { name: x.machine })} onClick={e => { e.stopPropagation(); close(x.id) }}><Icon name="x" size="xs" /></button>
             </div>
@@ -194,9 +200,10 @@ export function TerminalWorkspace() {
             <button type="button" className="button btn-sm" aria-pressed={broadcast} onClick={() => { setBroadcast(b => !b); refocus() }} disabled={!broadcast && tabs.length < 2}>
               <Icon name="radio-tower" size="xs" /><span>{t('Type in all tabs')}</span>
             </button>
-            <button type="button" className="button btn-sm icon-only" aria-label={t('Smaller text')} onClick={() => setFontSize(f => Math.max(10, f - 1))}><Icon name="minus" size="xs" /></button>
+            <button type="button" className="button btn-sm icon-only" aria-label={t('Smaller text')} onClick={() => keep({ ...prefs, font_size: Math.max(fontSizes.min, fontSize - 1) })}><Icon name="minus" size="xs" /></button>
             <span className="font-size" aria-live="polite">{fontSize}</span>
-            <button type="button" className="button btn-sm icon-only" aria-label={t('Larger text')} onClick={() => setFontSize(f => Math.min(24, f + 1))}><Icon name="plus" size="xs" /></button>
+            <button type="button" className="button btn-sm icon-only" aria-label={t('Larger text')} onClick={() => keep({ ...prefs, font_size: Math.min(fontSizes.max, fontSize + 1) })}><Icon name="plus" size="xs" /></button>
+            <button type="button" className="button btn-sm icon-only" aria-label={t('Terminal appearance')} title={t('Terminal appearance')} onClick={() => setAppearance(true)}><Icon name="sliders" size="xs" /></button>
             <button type="button" className="button btn-sm" onClick={() => update(current.id, { key: current.key + 1, event: { status: 'connecting' } })}><Icon name="refresh-cw" size="xs" /><span>{t('Reconnect')}</span></button>
             <button type="button" className="button btn-sm" onClick={() => setFiles(true)}><Icon name="folder" size="xs" /><span>{t('Files')}</span></button>
           </div>
@@ -206,6 +213,12 @@ export function TerminalWorkspace() {
             <Icon name="radio-tower" size="xs" />
             <span>{t('What you type goes to every open session ({count} connected), each as its own access rules allow. Every session records it.', { count: connected })}</span>
             <button type="button" className="button btn-sm" onClick={() => setBroadcast(false)}>{t('Stop typing in all tabs')}</button>
+          </div>
+        )}
+        {current?.event.status === 'connected' && current.event.locked && (
+          <div className="terminal-banner warning" role="status">
+            <Icon name="lock" size="xs" />
+            <span>{t('{who} locked this session. Nothing you type reaches the machine, and you see nothing it prints, until it is unlocked.', { who: current.event.locked.by })}{current.event.locked.reason ? ' ' + t('Reason: {reason}', { reason: current.event.locked.reason }) : ''}</span>
           </div>
         )}
         {(current?.event.status === 'error' || current?.event.status === 'closed') && current.event.error && (
@@ -227,7 +240,7 @@ export function TerminalWorkspace() {
             return (
               <div key={x.id} className={'terminal-slot' + (side ? ' ' + side : '') + (split && x.id === active ? ' focused' : '')}
                 hidden={split ? !side : x.id !== active} onMouseDown={() => { if (x.id !== active) setActive(x.id) }}>
-                <Terminal machine={x.machine} account={x.account} csrf={csrf()} fontSize={fontSize} connectKey={x.key}
+                <Terminal machine={x.machine} account={x.account} csrf={csrf()} fontSize={fontSize} fontFamily={prefs.font_family} theme={prefs.theme} connectKey={x.key}
                   label={t('SSH terminal on {name}', { name: x.machine })}
                   failedText={t('The browser terminal could not open a session on the machine')}
                   onEvent={e => update(x.id, { event: ended(e) })}
@@ -240,7 +253,44 @@ export function TerminalWorkspace() {
         </div>
       </section>
       {files && current && <FileManager machine={current.machine} account={current.account} onClose={() => setFiles(false)} />}
+      {appearance && <Appearance prefs={prefs} onChange={keep} onClose={() => { setAppearance(false); refocus() }} />}
     </div>
+  )
+}
+
+// Appearance chooses the terminal's font size, font and theme: each tab shows a choice at once, and the
+// person's account keeps it, for every browser they sign in to.
+function Appearance({ prefs, onChange, onClose }: { prefs: TerminalPrefs; onChange: (next: TerminalPrefs) => void; onClose: () => void }) {
+  const { t } = useI18n()
+  const themeNames: Record<TerminalTheme, string> = {
+    '': t('Follow the console'), 'dark': t('Dark'), 'light': t('Light'), 'solarized-dark': t('Solarized dark'),
+    'solarized-light': t('Solarized light'), 'high-contrast': t('High contrast'),
+  }
+  const sizes = Array.from({ length: fontSizes.max - fontSizes.min + 1 }, (_, i) => fontSizes.min + i)
+  return (
+    <Modal open title={t('Terminal appearance')} onClose={onClose}
+      footer={<>
+        <button type="button" className="button" onClick={() => onChange({})}>{t('Reset')}</button>
+        <button type="button" className="button primary" onClick={onClose}>{t('Done')}</button>
+      </>}>
+      <p className="muted-text">{t('Every tab shows it at once, and your account keeps it for every browser you sign in to. A font that is not installed on this computer falls back to the console\'s.')}</p>
+      <Field label={t('Font size')} htmlFor="term-font-size">
+        <select id="term-font-size" value={prefs.font_size || defaultFontSize} onChange={e => onChange({ ...prefs, font_size: Number(e.target.value) })}>
+          {sizes.map(n => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </Field>
+      <Field label={t('Font')} htmlFor="term-font">
+        <select id="term-font" value={prefs.font_family ?? ''} onChange={e => onChange({ ...prefs, font_family: e.target.value as TerminalFont })}>
+          <option value="">{t('The console\'s monospace')}</option>
+          {terminalFonts.map(f => <option key={f.value} value={f.value}>{f.name}</option>)}
+        </select>
+      </Field>
+      <Field label={t('Theme')} htmlFor="term-theme">
+        <select id="term-theme" value={prefs.theme ?? ''} onChange={e => onChange({ ...prefs, theme: e.target.value as TerminalTheme })}>
+          {terminalThemes.map(th => <option key={th} value={th}>{themeNames[th]}</option>)}
+        </select>
+      </Field>
+    </Modal>
   )
 }
 

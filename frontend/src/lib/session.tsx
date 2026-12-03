@@ -1,5 +1,6 @@
 // Who is signed in: GET /api/v1/me, read once by the shell and given to every page.
 import { createContext, useContext } from 'react'
+import type { TerminalPrefs } from './terminal-prefs'
 
 export type Me = {
   kind: 'person' | 'agent' | 'token'
@@ -30,6 +31,7 @@ export type Me = {
   links: { docs: string; api: string; openapi: string; mcp: string; repo: string; home: string }
   expires?: string
   csrf?: string
+  terminal?: TerminalPrefs // a person's: how the console's terminal looks
 }
 
 export const MeContext = createContext<Me | null>(null)

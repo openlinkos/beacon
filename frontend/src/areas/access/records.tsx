@@ -1,6 +1,6 @@
 // Command records and file transfers across sessions: table pages searched and filtered on the server,
-// a page at a time; a row leads to its session's replay at the right moment. And jobs: a command on
-// several machines at once, with each machine's output.
+// a page at a time, and exported as CSV as filtered; a row leads to its session's replay at the right
+// moment. And jobs: a command on several machines at once, with each machine's output.
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
@@ -8,7 +8,7 @@ import { api, apiURL, csrf, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
-import { DataTable, Drawer, EmptyState, Field, PageHeader, Tag, toast } from '../../ui'
+import { DataTable, Drawer, EmptyState, ExportCSV, Field, PageHeader, Tag, toast } from '../../ui'
 import type { Column } from '../../ui'
 import { enc } from './types'
 import type { CommandRecord, Job, MachineGroup, MachineList, TransferRecord } from './types'
@@ -73,7 +73,8 @@ export function CommandRecordsPage() {
   )
   return (
     <div className="page-stack">
-      <PageHeader title={t('Command records')} subtitle={t('Every command run on a machine, across sessions: who, where, as which account, how it ended. A row opens its replay at that moment.')} />
+      <PageHeader title={t('Command records')} subtitle={t('Every command run on a machine, across sessions: who, where, as which account, how it ended. A row opens its replay at that moment.')}
+        actions={<ExportCSV path="/commands" query={{ q, machine, person, risk }} />} />
       <form className="records-search" onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); setQuery({ q: new FormData(e.currentTarget).get('q') as string }) }}>
         <input name="q" type="search" defaultValue={q} placeholder={t('Search commands')} aria-label={t('Search commands')} />
         <button type="submit" className="button btn-sm"><Icon name="search" size="xs" /><span>{t('Search')}</span></button>
@@ -124,7 +125,8 @@ export function TransfersPage() {
   )
   return (
     <div className="page-stack">
-      <PageHeader title={t('File transfers')} subtitle={t('Files moved to and from machines: SFTP operation by operation, scp, rsync, the file manager and the file tools.')} />
+      <PageHeader title={t('File transfers')} subtitle={t('Files moved to and from machines: SFTP operation by operation, scp, rsync, the file manager and the file tools.')}
+        actions={<ExportCSV path="/file-transfers" query={{ q, machine, person, operation, result }} />} />
       <form className="records-search" onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); setQuery({ q: new FormData(e.currentTarget).get('q') as string }) }}>
         <input name="q" type="search" defaultValue={q} placeholder={t('Search paths')} aria-label={t('Search paths')} />
         <button type="submit" className="button btn-sm"><Icon name="search" size="xs" /><span>{t('Search')}</span></button>

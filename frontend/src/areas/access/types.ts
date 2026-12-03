@@ -123,9 +123,17 @@ export type Session = {
   stop_reason?: string
   risk?: string
   job?: string
+  pty?: boolean // it has a terminal: only such a session can be locked
   live: boolean
+  locked?: SessionLock // while someone has locked it
   page?: string
 }
+
+// SessionLock is who locked a live session, when and why.
+export type SessionLock = { by: string; at: string; reason?: string }
+
+// lockable reports whether a session can be locked: a live one with a terminal, a shell or a command.
+export const lockable = (s: Session) => s.live && !!s.pty && (s.kind === 'shell' || s.kind === 'exec')
 
 export type SessionCommand = { command: string; offset: number; exit?: number; started: string; ms: number; risk?: string }
 
