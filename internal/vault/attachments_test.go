@@ -197,11 +197,14 @@ func TestAttachmentPermissions(t *testing.T) {
 	_, err = e.v.AddAttachment(e.ctx, e.alice, "console", mine.ID, "x.txt", 1, strings.NewReader("x"))
 	want(t, err, ErrNotFound, "an owner uploading to a personal vault")
 
-	// A download is a reveal: a recent sign-in, and the password again for a reprompt item.
+	// A download is a reveal: the vault unlocked, and the password again for a reprompt item.
 	e.advance(RecentWindow + time.Minute)
 	_, err = e.download(e.bob, it.ID, a.ID, "")
-	want(t, err, ErrReauth, "download long after sign-in")
-	if _, err := e.download(e.bob, it.ID, a.ID, "password-of-bob"); err != nil {
+	want(t, err, ErrLocked, "download long after sign-in")
+	_, err = e.download(e.bob, it.ID, a.ID, "password-of-bob")
+	want(t, err, ErrLocked, "download with the password, the vault locked")
+	e.fresh(e.bob)
+	if _, err := e.download(e.bob, it.ID, a.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	cur, _ := e.v.Get(e.alice, it.ID)

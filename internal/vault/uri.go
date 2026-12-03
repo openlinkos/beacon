@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -18,6 +19,10 @@ import (
 //   - regex: the login's address is a regular expression (RE2, case-insensitive) the page's address matches;
 //   - never: never.
 //
+// A login whose address matches by base domain also matches a page on a domain equivalent to it, as
+// Bitwarden's equivalent domains (domains.go): the global groups the person did not exclude, and their
+// own. The other match types never use them.
+//
 // A login's address without a scheme is read as http://. The base domain is the registrable part of a
 // host name: its last two labels, or three under a shared suffix (sharedSuffix). Beacon keeps a short list
 // rather than the whole Public Suffix List, so a site under a shared domain the list lacks (a hosting
@@ -30,9 +35,10 @@ const MaxPageURI = 4096
 
 // page is a web page's address, as matching needs it.
 type page struct {
-	raw    string
-	host   string // the host and the port, when it is not the scheme's own; empty without a host
-	domain string // the base domain of the host name
+	raw        string
+	host       string          // the host and the port, when it is not the scheme's own; empty without a host
+	domain     string          // the base domain of the host name
+	equivalent map[string]bool // the base domains that are one site with domain (domains.go), for whoever asks
 }
 
 // parsePage reads the page's address; false when it is too long or not an address.
@@ -121,7 +127,7 @@ func (u URI) matches(p page) bool {
 	switch u.Match {
 	case "", "domain":
 		_, domain := hostOf(u.URI)
-		return domain != "" && domain == p.domain
+		return domain != "" && (domain == p.domain || p.equivalent[domain])
 	case "host":
 		host, _ := hostOf(u.URI)
 		return host != "" && host == p.host
@@ -138,10 +144,16 @@ func (u URI) matches(p page) bool {
 
 // matchesAny reports whether any of the login's addresses matches the page.
 func matchesAny(uris []URI, p page) bool {
-	for _, u := range uris {
-		if u.matches(p) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(uris, func(u URI) bool { return u.matches(p) })
+}
+
+// sameHost reports whether one of the login's addresses that match the page is on the page's own host
+// (the host name, and the port when it is not the scheme's own): never a match through the base domain
+// of another host or through an equivalent domain. A browser extension fills when a page loads only
+// such a login.
+func sameHost(uris []URI, p page) bool {
+	return p.host != "" && slices.ContainsFunc(uris, func(u URI) bool {
+		host, _ := hostOf(u.URI)
+		return host == p.host && u.matches(p)
+	})
 }

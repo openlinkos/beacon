@@ -68,7 +68,7 @@ func (st *state) collView(w who, c *Collection) CollectionView {
 	if ms == nil {
 		ms = []Member{}
 	}
-	return CollectionView{ID: c.ID, Name: c.Name, Description: c.Description, Members: ms, Permission: permName(st.collRank(w, c.ID)),
+	return CollectionView{ID: c.ID, Name: c.Name, Description: c.Description, Members: ms, Permission: permName(st.collAccess(w, c.ID)),
 		Items: n, Revision: c.Version, CreatedAt: c.Created, CreatedBy: c.CreatedBy, UpdatedAt: c.Updated}
 }
 
@@ -80,7 +80,7 @@ func (s *Service) Collections(p store.Principal) ([]CollectionView, error) {
 			return ErrDenied
 		}
 		for _, c := range st.colls {
-			if st.collRank(w, c.ID) > rankNone {
+			if st.collAccess(w, c.ID).sees() {
 				out = append(out, st.collView(w, c))
 			}
 		}
@@ -97,7 +97,7 @@ func (s *Service) Collection(p store.Principal, id string) (CollectionView, erro
 	var out CollectionView
 	err := s.read(p, func(st *state, w who) error {
 		c := st.colls[id]
-		if !w.person() || c == nil || st.collRank(w, id) == rankNone {
+		if !w.person() || c == nil || !st.collAccess(w, id).sees() {
 			return ErrNotFound
 		}
 		out = st.collView(w, c)
@@ -115,8 +115,8 @@ func (s *Service) checkMembers(ms []Member) ([]Member, error) {
 	g := s.groups()
 	for _, m := range ms {
 		m.Name = strings.TrimSpace(m.Name)
-		if rank(m.Permission) == 0 {
-			return nil, inputErr("a member's permission is view_without_secrets, view, edit or manage")
+		if accessOf(m.Permission) == accessNone {
+			return nil, inputErr("a member's permission is view_without_secrets, view, edit_except_secrets, edit or manage")
 		}
 		switch m.Kind {
 		case MemberPerson:
@@ -216,10 +216,10 @@ func (s *Service) UpdateCollection(ctx context.Context, p store.Principal, via, 
 	var out CollectionView
 	err := s.write(ctx, &p, func(st *state, w who) error {
 		old := st.colls[id]
-		if !w.person() || old == nil || st.collRank(w, id) == rankNone {
+		if !w.person() || old == nil || !st.collAccess(w, id).sees() {
 			return ErrNotFound
 		}
-		if st.collRank(w, id) < rankManage {
+		if !st.collAccess(w, id).canManage() {
 			return ErrDenied
 		}
 		if in.Revision != old.Version {
@@ -263,10 +263,10 @@ func memberWords(ms []Member) string {
 func (s *Service) DeleteCollection(ctx context.Context, p store.Principal, via, id string) error {
 	return s.write(ctx, &p, func(st *state, w who) error {
 		c := st.colls[id]
-		if !w.person() || c == nil || st.collRank(w, id) == rankNone {
+		if !w.person() || c == nil || !st.collAccess(w, id).sees() {
 			return ErrNotFound
 		}
-		if st.collRank(w, id) < rankManage {
+		if !st.collAccess(w, id).canManage() {
 			return ErrDenied
 		}
 		var lonely bool

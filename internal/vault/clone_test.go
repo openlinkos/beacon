@@ -102,7 +102,7 @@ func TestCloneAsksWhatARevealAsks(t *testing.T) {
 	}
 	e.advance(RecentWindow + time.Minute)
 	_, err = e.v.Clone(e.ctx, e.bob, "console", mail.ID, CloneInput{})
-	want(t, err, ErrReauth, "secrets long after the sign-in")
+	want(t, err, ErrLocked, "secrets long after the sign-in")
 	// what holds no secret needs no recent sign-in
 	if cl, err := e.v.Clone(e.ctx, e.bob, "console", note.ID, CloneInput{}); err != nil || cl.Type != TypeNote {
 		t.Fatalf("a note: %+v %v", cl, err)

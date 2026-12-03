@@ -66,28 +66,31 @@ func (s *Service) unseal(it *itemRow) (Content, error) {
 // Item is an item as people and agents see it. A list leaves out Content; a detail has it without
 // secrets; a reveal has it whole.
 type Item struct {
-	ID                   string       `json:"id"`
-	Type                 string       `json:"type"`
-	Name                 string       `json:"name"`
-	Owner                string       `json:"owner,omitempty"`
-	CollectionIDs        []string     `json:"collection_ids"`
-	FolderID             string       `json:"folder_id,omitempty"`
-	Favourite            bool         `json:"favourite"`
-	Reprompt             bool         `json:"reprompt"`
-	Permission           string       `json:"permission,omitempty"`
-	Grant                *GrantMode   `json:"grant,omitempty"`
-	Summary              Summary      `json:"summary"`
-	Revision             int64        `json:"revision"`
-	CreatedAt            time.Time    `json:"created_at"`
-	CreatedBy            string       `json:"created_by,omitempty"`
-	UpdatedAt            time.Time    `json:"updated_at"`
-	UpdatedBy            string       `json:"updated_by,omitempty"`
-	PasswordChangedAt    time.Time    `json:"password_changed_at,omitzero"`
-	DeletedAt            time.Time    `json:"deleted_at,omitzero"`
-	DeletedBy            string       `json:"deleted_by,omitempty"`
-	PasswordHistoryCount int          `json:"password_history_count,omitempty"`
-	TOTP                 *TOTPCode    `json:"totp,omitempty"` // a reveal's current code
-	Attachments          []Attachment `json:"attachments,omitempty"`
+	ID                   string     `json:"id"`
+	Type                 string     `json:"type"`
+	Name                 string     `json:"name"`
+	Owner                string     `json:"owner,omitempty"`
+	CollectionIDs        []string   `json:"collection_ids"`
+	FolderID             string     `json:"folder_id,omitempty"`
+	Favourite            bool       `json:"favourite"`
+	Reprompt             bool       `json:"reprompt"`
+	Permission           string     `json:"permission,omitempty"`
+	Grant                *GrantMode `json:"grant,omitempty"`
+	Summary              Summary    `json:"summary"`
+	Revision             int64      `json:"revision"`
+	CreatedAt            time.Time  `json:"created_at"`
+	CreatedBy            string     `json:"created_by,omitempty"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+	UpdatedBy            string     `json:"updated_by,omitempty"`
+	PasswordChangedAt    time.Time  `json:"password_changed_at,omitzero"`
+	DeletedAt            time.Time  `json:"deleted_at,omitzero"`
+	DeletedBy            string     `json:"deleted_by,omitempty"`
+	PasswordHistoryCount int        `json:"password_history_count,omitempty"`
+	TOTP                 *TOTPCode  `json:"totp,omitempty"` // a reveal's current code
+	// SameHost, in a list for a web page's address, says that one of the login's addresses that match it
+	// is on the page's own host (uri.go): what a browser extension fills when a page loads.
+	SameHost    bool         `json:"same_host,omitempty"`
+	Attachments []Attachment `json:"attachments,omitempty"`
 	*Content
 }
 
@@ -137,9 +140,9 @@ func (st *state) view(w who, it *itemRow) Item {
 		}
 		return v
 	}
-	r := st.itemRank(w, it)
-	v.Permission = permName(r)
-	if r < rankView {
+	a := st.itemAccess(w, it)
+	v.Permission = permName(a)
+	if !a.canSecrets() {
 		v.Summary.HasTOTP = false
 	}
 	if len(it.Attachments) > 0 {
@@ -208,12 +211,16 @@ func (s *Service) List(p store.Principal, f Filter) ([]Item, error) {
 		if w.agent != nil && f.Trash {
 			return nil
 		}
+		if f.URI != "" && w.person() {
+			pg.equivalent = st.prefsOf(w.user).equivalents(pg.domain)
+		}
 		st.eachItem(func(it *itemRow) {
 			if !st.visible(w, it) || st.borrowed(w, it) {
 				return
 			}
 			v := st.view(w, it)
 			if f.admits(v, it) && (f.URI == "" || it.Type == TypeLogin && matchesAny(it.Summary.URIs, pg)) {
+				v.SameHost = f.URI != "" && sameHost(it.Summary.URIs, pg)
 				out = append(out, v)
 			}
 		})
@@ -247,7 +254,7 @@ func (st *state) visible(w who, it *itemRow) bool {
 		_, ok := st.agentGrant(w.agent, it)
 		return ok
 	}
-	return st.itemRank(w, it) > rankNone
+	return st.itemAccess(w, it).sees()
 }
 
 // Get returns one item with its content, without secrets.
@@ -356,7 +363,7 @@ func (st *state) place(w who, it *itemRow, collections *[]string) error {
 		if st.colls[id] == nil {
 			return ErrNotFound
 		}
-		if st.collRank(w, id) < rankEdit {
+		if !st.collAccess(w, id).canEdit() {
 			return ErrDenied
 		}
 	}
@@ -365,9 +372,13 @@ func (st *state) place(w who, it *itemRow, collections *[]string) error {
 }
 
 // finish seals c into it, refreshes the summary, and saves it.
-func (st *state) finish(it *itemRow, c *Content) error {
+func (st *state) finish(it *itemRow, c *Content) error { return st.finishWith(it, c, true) }
+
+// finishWith is finish, refusing a secret in the name, the username, an address or the endpoint when
+// plain is set.
+func (st *state) finishWith(it *itemRow, c *Content, plain bool) error {
 	it.Summary = summarise(it.Type, c)
-	if secretsInPlainSight(it.Name, it.Summary, c) {
+	if plain && secretsInPlainSight(it.Name, it.Summary, c) {
 		return inputErr("a secret appears in the name, username, URI or endpoint")
 	}
 	if err := st.s.seal(it, c); err != nil {
@@ -400,7 +411,8 @@ func secretOf(c *Content) string {
 }
 
 // UpdateItem changes an item at its current revision. Folder and favourite are the person's own and
-// need only that they see the item; the rest needs edit.
+// need only that they see the item; the rest needs edit. Someone who edits without seeing the item's
+// secrets (edit_except_secrets) changes only what they see: keepsSecrets says what they may not send.
 func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id string, in ItemInput) (Item, error) {
 	var out Item
 	err := s.write(ctx, &p, func(st *state, w who) error {
@@ -408,7 +420,7 @@ func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id str
 		if !w.person() || it == nil || !st.visible(w, it) {
 			return ErrNotFound
 		}
-		r := st.itemRank(w, it)
+		a := st.itemAccess(w, it)
 		if st.borrowed(w, it) {
 			return ErrDenied
 		}
@@ -420,8 +432,10 @@ func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id str
 			return nil
 		}
 		switch {
-		case r < rankEdit, p.Device() && it.Reprompt: // a reprompt item changes in the console only
+		case !a.canEdit(), p.Device() && it.Reprompt: // a reprompt item changes in the console only
 			return ErrDenied
+		case !a.canSecrets() && !sentNoSecret(in):
+			return ErrDenied // whether it is refused never depends on the secrets' values
 		case !it.Deleted.IsZero():
 			return inputErr("restore the item from the trash before changing it")
 		case in.Revision != it.Version:
@@ -443,6 +457,10 @@ func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id str
 			next.Reprompt = *in.Reprompt
 		}
 		if in.CollectionIDs != nil {
+			// Moving an item could put it where its secrets show: it needs seeing them already.
+			if !a.canSecrets() && !slices.Equal(slices.Compact(slices.Sorted(slices.Values(*in.CollectionIDs))), it.Collections) {
+				return ErrDenied
+			}
 			if err := st.move(w, &next, *in.CollectionIDs); err != nil {
 				return err
 			}
@@ -460,6 +478,9 @@ func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id str
 		if err := s.validate(it.Type, &c); err != nil {
 			return err
 		}
+		if !a.canSecrets() && !keepsSecrets(old, c) {
+			return ErrDenied
+		}
 		if was, now := secretOf(&old), secretOf(&c); was != now {
 			next.PasswordChanged = st.now
 			if was != "" {
@@ -469,7 +490,9 @@ func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id str
 		}
 		next.Version++
 		next.Updated, next.UpdatedBy = st.now, w.name()
-		if err := st.finish(&next, &c); err != nil {
+		// The check for secrets in plain sight would tell someone who may not see them whether a name
+		// they typed holds one; they could write it in the notes anyway.
+		if err := st.finishWith(&next, &c, a.canSecrets()); err != nil {
 			return err
 		}
 		if err := st.setItemPrefs(w, it.ID, st.prefs(w.user, it.ID), in.FolderID, in.Favourite); err != nil {
@@ -481,6 +504,63 @@ func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id str
 		return nil
 	})
 	return out, err
+}
+
+// sentNoSecret reports whether a change holds no secret value at all: no password, TOTP, card number or
+// code, document number, private key or API secret, no hidden field's value, and no new key pair. A
+// change from someone who may not see the item's secrets must not, so that they can neither change a
+// secret nor learn from the answer whether a guess was right.
+func sentNoSecret(in ItemInput) bool {
+	ch := in.Content
+	for _, f := range ch.Fields {
+		if f.Type == FieldHidden && f.Value != nil {
+			return false
+		}
+	}
+	switch {
+	case in.GenerateKey,
+		ch.Login != nil && (ch.Login.Password != nil || ch.Login.TOTP != nil),
+		ch.Card != nil && (ch.Card.Number != nil || ch.Card.Code != nil),
+		ch.Identity != nil && (ch.Identity.SSN != nil || ch.Identity.PassportNumber != nil || ch.Identity.LicenseNumber != nil),
+		ch.SSHKey != nil && ch.SSHKey.PrivateKey != nil,
+		ch.API != nil && ch.API.Secret != nil,
+		ch.PasswordHistory != nil:
+		return false
+	}
+	return true
+}
+
+// keepsSecrets reports whether next, a change by someone who may not see the item's secrets, leaves
+// them as old had them: the same secret values, the same hidden custom fields, an SSH key's public half
+// as it was, and an API credential's secret sent where it was (endpoint, method and header), since
+// whoever may use the credential could otherwise send its secret to a service of their own.
+func keepsSecrets(old, next Content) bool {
+	sorted := func(c Content) []string { return slices.Sorted(slices.Values(secretsOf(&c))) }
+	hidden := func(c Content) []string {
+		var names []string
+		for _, f := range c.Fields {
+			if f.Type == FieldHidden {
+				names = append(names, f.Name)
+			}
+		}
+		return slices.Sorted(slices.Values(names))
+	}
+	if !slices.Equal(sorted(old), sorted(next)) || !slices.Equal(hidden(old), hidden(next)) {
+		return false
+	}
+	ok, nk := orEmpty(old.SSHKey), orEmpty(next.SSHKey)
+	oa, na := orEmpty(old.API), orEmpty(next.API)
+	return str(ok.PublicKey) == str(nk.PublicKey) && str(ok.Fingerprint) == str(nk.Fingerprint) &&
+		str(oa.Endpoint) == str(na.Endpoint) && str(oa.Method) == str(na.Method) && str(oa.HeaderName) == str(na.HeaderName)
+}
+
+// orEmpty is *p, or T's zero value when p is nil.
+func orEmpty[T any](p *T) T {
+	if p == nil {
+		var zero T
+		return zero
+	}
+	return *p
 }
 
 // move changes a shared item's collections: each one added or removed needs edit there; a personal
@@ -503,7 +583,7 @@ func (st *state) move(w who, it *itemRow, ids []string) error {
 		if slices.Contains(ids, id) && slices.Contains(it.Collections, id) {
 			continue
 		}
-		if st.collRank(w, id) < rankEdit {
+		if !st.collAccess(w, id).canEdit() {
 			return ErrDenied
 		}
 	}
@@ -589,7 +669,7 @@ func (s *Service) trashState(ctx context.Context, p store.Principal, via, id str
 		if !w.person() || it == nil || !st.visible(w, it) {
 			return ErrNotFound
 		}
-		if st.itemRank(w, it) < rankEdit {
+		if !st.itemAccess(w, it).canEdit() {
 			return ErrDenied
 		}
 		if trash == !it.Deleted.IsZero() {
@@ -623,7 +703,7 @@ func (s *Service) Purge(ctx context.Context, p store.Principal, via, id string) 
 		if !w.person() || it == nil || !st.visible(w, it) {
 			return ErrNotFound
 		}
-		if st.itemRank(w, it) < rankManage {
+		if !st.itemAccess(w, it).canManage() {
 			return ErrDenied
 		}
 		if it.Deleted.IsZero() {
@@ -705,7 +785,7 @@ func (s *Service) Reveal(ctx context.Context, p store.Principal, via, id string,
 		}
 		action, detail := "vault.item.reveal", in.Field+st.borrowedNote(w, it)
 		if w.person() {
-			if st.itemRank(w, it) < rankView || p.Device() && it.Type != TypeLogin {
+			if !st.itemAccess(w, it).canSecrets() || p.Device() && it.Type != TypeLogin {
 				return ErrDenied
 			}
 			switch in.Purpose {
@@ -769,8 +849,9 @@ func (s *Service) deviceReveal(out Item, c Content, field string) Item {
 	return out
 }
 
-// gate checks what a person must prove before a secret leaves the vault: a recent sign-in, and their
-// password again for a reprompt item.
+// gate checks what a person must prove before a secret leaves the vault: in the console, the vault
+// unlocked there (lock.go); from a browser extension, a recent sign-in; and their password again for a
+// reprompt item.
 func (s *Service) gate(p store.Principal, id, password string) error {
 	if !p.Person() {
 		return nil
@@ -786,6 +867,14 @@ func (s *Service) gate(p store.Principal, id, password string) error {
 	})
 	if err != nil {
 		return err
+	}
+	if Lockable(p) {
+		if err := s.unlocked(p); err != nil {
+			return err
+		}
+		if !reprompt {
+			return nil
+		}
 	}
 	if reprompt {
 		if password == "" {

@@ -82,7 +82,7 @@ func TestSetAndComparePassword(t *testing.T) {
 	}
 	e.advance(RecentWindow + time.Minute)
 	_, err = e.v.ComparePassword(e.bob, own.ID, "x")
-	want(t, err, ErrReauth, "long after the sign-in")
+	want(t, err, ErrLocked, "long after the sign-in")
 	e.fresh(e.bob)
 
 	// set: with edit, keeping the old password in the history

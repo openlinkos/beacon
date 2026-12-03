@@ -28,6 +28,8 @@ const vaultPath = "/api/v1/vault"
 var vaultRoutes = []vaultRoute{
 	{"GET " + vaultPath, vaultStatus},
 	{"POST " + vaultPath + "/verify", vaultVerify},
+	{"GET " + vaultPath + "/preferences", vaultPreferences},
+	{"PATCH " + vaultPath + "/preferences", vaultSetPreferences},
 	{"GET " + vaultPath + "/items", vaultListItems},
 	{"POST " + vaultPath + "/items", vaultCreateItem},
 	{"GET " + vaultPath + "/items/{id}", vaultGetItem},
@@ -90,6 +92,7 @@ const (
 
 func init() {
 	Routes = append(Routes, vaultPublicRoute, vaultPublicFileRoute)
+	Routes = append(Routes, vaultLockRoutes...)
 	for _, rt := range vaultRoutes {
 		Routes = append(Routes, rt.pattern)
 	}
@@ -104,6 +107,7 @@ func (s *Server) registerVault(mux *http.ServeMux) {
 	}
 	mux.HandleFunc(vaultPublicRoute, s.accessSend)
 	mux.HandleFunc(vaultPublicFileRoute, s.downloadSendFile)
+	s.registerVaultLock(mux)
 }
 
 func (s *Server) vaultHandle(h vaultHandler) func(http.ResponseWriter, *http.Request, store.Principal) {
@@ -139,6 +143,7 @@ func vaultError(w http.ResponseWriter, err error) {
 		vault.ErrTooLarge:          {http.StatusRequestEntityTooLarge, "vault.attachment_too_large"},
 		vault.ErrStorageFull:       {http.StatusRequestEntityTooLarge, "vault.storage_full"},
 		vault.ErrEmergency:         {http.StatusConflict, "vault.emergency_state"},
+		vault.ErrLocked:            {http.StatusForbidden, "vault.locked"},
 	} {
 		if errors.Is(err, target) {
 			writeError(w, a.status, a.code, target.Error())
@@ -204,7 +209,25 @@ func vaultStatus(w http.ResponseWriter, _ *http.Request, p store.Principal, v *v
 	if !until.IsZero() {
 		out["verified_until"] = until
 	}
+	if lock, ok := v.LockState(p); ok {
+		out["lock"] = lock
+	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// vaultPreferences answers the person's own vault preferences: the lock timeout and the domain rules.
+func vaultPreferences(w http.ResponseWriter, _ *http.Request, p store.Principal, v *vault.Service) {
+	out, err := v.Preferences(p)
+	vaultAnswer(w, http.StatusOK, out, err)
+}
+
+func vaultSetPreferences(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.PreferencesInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	out, err := v.SetPreferences(r.Context(), p, viaOf(r), in)
+	vaultAnswer(w, http.StatusOK, out, err)
 }
 
 func vaultVerify(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {

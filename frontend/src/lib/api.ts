@@ -72,7 +72,8 @@ async function request<T>(method: string, path: string, body?: unknown, options:
   }
   if (!response.ok) {
     const data: { code?: string; error?: string } = await response.json().catch(() => ({}))
-    if (response.status === 401) onUnauthorized?.()
+    // A wrong two-factor code (auth.bad_code) is the request's fault; any other 401 ends the session.
+    if (response.status === 401 && data.code !== 'auth.bad_code') onUnauthorized?.()
     throw new ApiError(response.status, data.code ?? '', data.error ?? response.statusText)
   }
   if (response.status === 204) return undefined as T

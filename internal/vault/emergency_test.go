@@ -45,11 +45,25 @@ func (e *env) contact(level string, days int) EmergencyAccess {
 }
 
 // fresh signs p's password in again, as the console does after a long wait.
-func (e *env) fresh(p store.Principal) {
+// fresh enters p's password again, which counts as a recent sign-in, and unlocks the vault in p's
+// console session as the API's unlock does: the env's own principal of that person gets the browser's
+// new unlock cookie, which the returned principal holds too.
+func (e *env) fresh(p store.Principal) store.Principal {
 	e.t.Helper()
 	if _, err := e.v.Verify(p, "password-of-"+p.User); err != nil {
 		e.t.Fatal(err)
 	}
+	key, _, err := e.v.Unlock(p)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	p = p.WithVaultKey(key)
+	for _, own := range []*store.Principal{&e.alice, &e.bob, &e.carol} {
+		if own.User == p.User && own.SessionProof() == p.SessionProof() {
+			*own = p
+		}
+	}
+	return p
 }
 
 func (e *env) emergencyOf(p store.Principal, id string) EmergencyAccess {
@@ -124,9 +138,9 @@ func TestEmergencyAccessLifecycle(t *testing.T) {
 	if !hasAction(e.actions(inv.ID), "beacon vault.emergency.auto_approve carol to bob's vault") || !hasAction(e.actions(inv.ID), "carol vault.emergency.view") {
 		t.Fatalf("audit: %v", e.actions(inv.ID))
 	}
-	// Reading needs the contact's own recent sign-in; it is recorded as emergency access.
+	// Reading needs the contact's own vault unlocked; it is recorded as emergency access.
 	_, err = e.v.Reveal(e.ctx, e.carol, "console", secret.ID, RevealInput{})
-	want(t, err, ErrReauth, "reveal without a recent sign-in")
+	want(t, err, ErrLocked, "reveal with the vault locked")
 	e.fresh(e.carol)
 	rv, err := e.v.Reveal(e.ctx, e.carol, "console", secret.ID, RevealInput{Field: "password"})
 	if err != nil || str(rv.Login.Password) != "Correct-Horse-9" {
@@ -272,6 +286,7 @@ func TestEmergencyTakeover(t *testing.T) {
 	if err != nil || got.Owner != "carol" || got.Permission != PermManage || len(got.Attachments) != 1 {
 		t.Fatal(got, err)
 	}
+	e.fresh(e.carol)
 	if data, err := e.download(e.carol, mail.ID, file.ID, "password-of-carol"); err != nil || string(data) != "1234 5678" {
 		t.Fatal(string(data), err)
 	}

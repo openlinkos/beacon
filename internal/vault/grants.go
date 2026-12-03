@@ -72,19 +72,19 @@ func (st *state) grantView(g *Grant) GrantView {
 	return v
 }
 
-// targetRank is w's permission on what g (or an input) names.
-func (st *state) targetRank(w who, item, collection string) (int, bool) {
+// targetAccess is what w may do with what g (or an input) names.
+func (st *state) targetAccess(w who, item, collection string) (access, bool) {
 	if item != "" {
 		it := st.item(item)
 		if it == nil {
-			return rankNone, false
+			return accessNone, false
 		}
-		return st.itemRank(w, it), true
+		return st.itemAccess(w, it), true
 	}
 	if st.colls[collection] == nil {
-		return rankNone, false
+		return accessNone, false
 	}
-	return st.collRank(w, collection), true
+	return st.collAccess(w, collection), true
 }
 
 // Grants lists the grants p manages, and those given to p's own agents.
@@ -98,7 +98,7 @@ func (s *Service) Grants(p store.Principal, f GrantFilter) ([]GrantView, error) 
 			if f.Item != "" && g.Item != f.Item || f.Collection != "" && g.Collection != f.Collection || f.Agent != "" && g.Agent != f.Agent {
 				continue
 			}
-			if r, _ := st.targetRank(w, g.Item, g.Collection); r >= rankManage || g.Owner == w.user {
+			if a, _ := st.targetAccess(w, g.Item, g.Collection); a.canManage() || g.Owner == w.user {
 				out = append(out, st.grantView(g))
 			}
 		}
@@ -137,11 +137,11 @@ func (s *Service) CreateGrant(ctx context.Context, p store.Principal, via string
 	}
 	var out GrantView
 	err := s.write(ctx, &p, func(st *state, w who) error {
-		r, found := st.targetRank(w, in.ItemID, in.CollectionID)
-		if !found || r == rankNone {
+		mine, found := st.targetAccess(w, in.ItemID, in.CollectionID)
+		if !found || !mine.sees() {
 			return ErrNotFound
 		}
-		if r < rankManage {
+		if !mine.canManage() {
 			return ErrDenied
 		}
 		if it := st.item(in.ItemID); it != nil && !it.Deleted.IsZero() {
@@ -158,11 +158,8 @@ func (s *Service) CreateGrant(ctx context.Context, p store.Principal, via string
 			return inputErr("the agent needs the secrets:use scope: every preset gives it, and a custom agent must choose it")
 		}
 		owner, ok := s.personWho(st.tx, a.Owner)
-		need := rankViewWithoutSecrets
-		if in.Mode == ModeRead {
-			need = rankView
-		}
-		if or, _ := st.targetRank(owner, in.ItemID, in.CollectionID); !ok || or < need {
+		// use needs the owner to see the item; read, to see its secrets too
+		if oa, _ := st.targetAccess(owner, in.ItemID, in.CollectionID); !ok || !oa.sees() || in.Mode == ModeRead && !oa.canSecrets() {
 			return inputErr("the agent's owner cannot see this themselves, so their agent cannot either")
 		}
 		for id, g := range st.grants {
@@ -194,7 +191,7 @@ func (s *Service) RevokeGrant(ctx context.Context, p store.Principal, via, id st
 		if !w.person() || g == nil {
 			return ErrNotFound
 		}
-		if r, _ := st.targetRank(w, g.Item, g.Collection); r < rankManage && g.Owner != w.user {
+		if a, _ := st.targetAccess(w, g.Item, g.Collection); !a.canManage() && g.Owner != w.user {
 			return ErrNotFound
 		}
 		v := st.grantView(g)
