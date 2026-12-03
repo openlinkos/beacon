@@ -11,11 +11,12 @@ import (
 	"unicode"
 )
 
-// A module's file fields (password_file) name files on the probe's machine, and whoever holds
-// config:write chooses their values. So that such a holder cannot have a probe read any file on its
-// machine and send it as a credential, the values are file names in one directory, the secrets
-// directory (beacon-probe -secrets-dir), never paths: the probe refuses anything else before reading
-// (reason config), and the centre refuses it when a module is put or imported (config.invalid).
+// A module's file fields (password_file, and every other *_file: tokens, client secrets, certificates,
+// keys and CAs) name files on the probe's machine, and whoever holds config:write chooses their values.
+// So that such a holder cannot have a probe read any file on its machine and send it as a credential,
+// the values are file names in one directory, the secrets directory (beacon-probe -secrets-dir), never
+// paths: the probe refuses anything else before reading (reason config), and the centre refuses it when
+// a module is put or imported (config.invalid).
 
 // DefaultSecretsDir is where a probe looks for the files its modules name.
 const DefaultSecretsDir = "/etc/beacon-probe/secrets" //nolint:gosec // G101: a directory, not a credential
@@ -45,6 +46,16 @@ func (m *Module) secretFiles() []secretFile {
 		{"mqtt.password_file", m.MQTT.PasswordFile}}
 	if m.HTTP.BasicAuth != nil {
 		out = append(out, secretFile{"http.basic_auth.password_file", m.HTTP.BasicAuth.PasswordFile})
+	}
+	if m.HTTP.ProxyAuth != nil {
+		out = append(out, secretFile{"http.proxy_auth.password_file", m.HTTP.ProxyAuth.PasswordFile})
+	}
+	if c := m.HTTP.TLSConfig; c != nil {
+		out = append(out, secretFile{"http.tls_config.ca_file", c.CAFile}, secretFile{"http.tls_config.cert_file", c.CertFile},
+			secretFile{"http.tls_config.key_file", c.KeyFile})
+	}
+	if o := m.HTTP.OAuth2; o != nil {
+		out = append(out, secretFile{"http.oauth2.client_secret_file", o.ClientSecretFile})
 	}
 	return out
 }
