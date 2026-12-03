@@ -8,6 +8,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ### rc.55 (2026-12-03)
 
+- A gRPC monitor whose server takes the connection and then hangs up on the request, as an HTTP/1 server in clear text often does, fails with the reason `protocol` (the server does not speak gRPC) instead of `connect`.
 - **My account** puts **SSH keys** before the sign-in sessions and lists the sessions ten to a page, this one first, so that many sign-ins (from scripts, say) no longer push the keys far down; a long key fingerprint wraps instead of hiding **Remove**. A person's sessions on **People** are paged the same way.
 - A probe location's drawer offers **Issue token** only while the location has no token. Once it has one, it says when the token was issued and expires and offers **Make a new token**, which now asks first, since the probe stops pushing with the old token at once. The drawer's form no longer leaves gaps between its rows.
 - The machines area calls machine groups **Machine groups** (机器分组) in the machine form, the import preview and the group's delete dialog and toasts, where the Chinese console said 用户组, the word for people's groups.
