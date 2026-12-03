@@ -1,6 +1,7 @@
 // Package monitor is what a person adds and edits to watch a service: a monitor of one type (HTTP,
 // TCP, ping, DNS, push, a database, a message broker or a mail server, gRPC health, a Docker container,
-// registry, git, RDAP, or a group of other monitors), how often it is checked and from which probe
+// an SNMP agent, a RADIUS server, a game server, registry, git, RDAP, or a group of other monitors),
+// how often it is checked and from which probe
 // locations, when it counts as down, and which notification channels hear of it.
 //
 // Monitors live in Beacon's configuration (package configdb), with its versions, history and revert.
@@ -46,11 +47,19 @@ const (
 	TypeGit      = "git"      // a Git repository answers over HTTP
 	TypeRDAP     = "rdap"     // a domain's registration, and its expiry
 	TypeGroup    = "group"    // a group of monitors: down when one of them is
+
+	TypeSQLServer = "sqlserver" // a Microsoft SQL Server answers (signs in, and runs a query)
+	TypeRabbitMQ  = "rabbitmq"  // a RabbitMQ node's management API reports no alarm
+	TypeKafka     = "kafka"     // Kafka brokers answer (the topic has leaders; a record is written)
+	TypeSNMP      = "snmp"      // an SNMP agent gives an OID's value (that meets a condition)
+	TypeRADIUS    = "radius"    // a RADIUS server accepts a sign-in
+	TypeGame      = "game"      // a game server (Minecraft, Source engine) answers its status query
 )
 
 // Types lists the types of monitor, in the order the console offers them.
-var Types = []string{TypeHTTP, TypeTCP, TypePing, TypeDNS, TypePush, TypePostgres, TypeMySQL, TypeMongoDB, TypeRedis, TypeMQTT,
-	TypeSMTP, TypeGRPC, TypeDocker, TypeRegistry, TypeGit, TypeRDAP, TypeGroup}
+var Types = []string{TypeHTTP, TypeTCP, TypePing, TypeDNS, TypePush, TypePostgres, TypeMySQL, TypeSQLServer, TypeMongoDB, TypeRedis,
+	TypeMQTT, TypeRabbitMQ, TypeKafka, TypeSMTP, TypeGRPC, TypeDocker, TypeSNMP, TypeRADIUS, TypeGame, TypeRegistry, TypeGit, TypeRDAP,
+	TypeGroup}
 
 // ServiceTypes are the types that speak a service's own protocol to a host, on its usual port unless
 // the target names another.
@@ -143,6 +152,14 @@ type Monitor struct {
 	GRPC     *GRPC     `json:"grpc,omitempty" yaml:"grpc,omitempty"`
 	// A docker monitor has no settings of its own: its target names the container, and each probe
 	// asks the Docker Engine its operator gave it.
+
+	// The fifth probe protocol's types (fifth.go).
+	SQLServer *SQL      `json:"sqlserver,omitempty" yaml:"sqlserver,omitempty"`
+	RabbitMQ  *RabbitMQ `json:"rabbitmq,omitempty" yaml:"rabbitmq,omitempty"`
+	Kafka     *Kafka    `json:"kafka,omitempty" yaml:"kafka,omitempty"`
+	SNMP      *SNMP     `json:"snmp,omitempty" yaml:"snmp,omitempty"`
+	RADIUS    *RADIUS   `json:"radius,omitempty" yaml:"radius,omitempty"`
+	Game      *Game     `json:"game,omitempty" yaml:"game,omitempty"`
 }
 
 // Tag puts a monitor in a tag, with an optional value (env: production). The tag's colour is the
@@ -468,8 +485,9 @@ func (m *Monitor) Normalize() {
 	if m.Type != TypeGRPC {
 		m.GRPC = nil
 	}
+	m.normalizeFifth()
 	// the certificate is checked unless TLS is on and asked not to be
-	for _, s := range []*SQL{m.Postgres, m.MySQL} {
+	for _, s := range []*SQL{m.Postgres, m.MySQL, m.SQLServer} {
 		if s != nil {
 			s.Username, s.Database, s.Query = strings.TrimSpace(s.Username), strings.TrimSpace(s.Database), strings.TrimSpace(s.Query)
 			s.IgnoreTLS = s.IgnoreTLS && s.TLS
@@ -654,6 +672,10 @@ func (m *Monitor) checkTarget(bad func(string, ...any)) {
 	switch m.Type {
 	case TypePush, TypeGroup:
 		return
+	case TypeRabbitMQ:
+		if probe.RabbitMQNode(t) != nil {
+			bad("target: the node's management URL, such as https://rabbit.example.com:15672, without credentials")
+		}
 	case TypeHTTP, TypeRegistry, TypeGit:
 		u, err := url.Parse(t)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.Fragment != "" ||
@@ -673,7 +695,7 @@ func (m *Monitor) checkTarget(bad func(string, ...any)) {
 		if !hostOK(t) {
 			bad("target: a host name or an address")
 		}
-	case TypePostgres, TypeMySQL, TypeMongoDB, TypeRedis, TypeMQTT, TypeSMTP:
+	case TypePostgres, TypeMySQL, TypeMongoDB, TypeRedis, TypeMQTT, TypeSMTP, TypeSQLServer, TypeKafka, TypeSNMP, TypeRADIUS, TypeGame:
 		host, port, err := net.SplitHostPort(t)
 		if err != nil {
 			host, port = t, ""
@@ -818,7 +840,7 @@ func (m *Monitor) checkServices(bad func(string, ...any)) {
 	for _, q := range []struct {
 		name string
 		s    *SQL
-	}{{TypePostgres, m.Postgres}, {TypeMySQL, m.MySQL}} {
+	}{{TypePostgres, m.Postgres}, {TypeMySQL, m.MySQL}, {TypeSQLServer, m.SQLServer}} {
 		if q.s == nil {
 			continue
 		}
@@ -869,6 +891,7 @@ func (m *Monitor) checkServices(bad func(string, ...any)) {
 		bad("locations: name the probe locations whose hosts run the container, and no region: " +
 			"each location asks its own host's Docker Engine")
 	}
+	m.checkFifth(bad)
 }
 
 // statusRange reads a status code or a range of them.
@@ -973,6 +996,7 @@ func (m Monitor) Clone() Monitor {
 		g.Metadata = maps.Clone(m.GRPC.Metadata)
 		c.GRPC = &g
 	}
+	m.cloneFifth(&c)
 	return c
 }
 

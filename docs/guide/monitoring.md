@@ -43,12 +43,18 @@ If a service has one machine operators should open during an outage, set the mon
 | `push` | None | A job reports in at least every interval | A token, shown once ([Push monitors](heartbeats.md)) |
 | `postgres` | A host, or `host:port` (5432 by default) | Without `username`, the server answers the startup message, even by asking for a password. With it, the probe signs in and the query runs, returning `expected` when given | `postgres`: `tls`, `ignore_tls`, `username`, `database`, `password_file`, `query` (`SELECT 1` by default), `expected` (the first value of the first row) |
 | `mysql` | A host, or `host:port` (3306 by default) | Without `username`, the server sends its handshake. With it, the probe signs in and a ping, or the query, succeeds, returning `expected` when given | `mysql`: as for `postgres`; with no `query`, a ping |
+| `sqlserver` | A host, or `host:port` (1433 by default) | Without `username`, Microsoft SQL Server answers `PRELOGIN`. With it, the probe signs in with SQL Server authentication and, with `query`, the query runs, returning `expected` when given | `sqlserver`: as for `postgres`; with no `query`, signing in is enough ([SQL Server](#more-services)) |
 | `mongodb` | A host, or `host:port` (27017 by default) | The server answers `hello` with `ok: 1`, and is the writable primary when `require_primary` is set | `mongodb`: `tls`, `ignore_tls`, `require_primary` |
 | `redis` | A host, or `host:port` (6379 by default) | `PING` is answered with `PONG`, after signing in when `password_file` is set | `redis`: `tls`, `ignore_tls`, `username` (an ACL user, with `password_file`), `password_file` |
 | `mqtt` | A host, or `host:port` (1883 by default, 8883 with TLS) | The broker accepts an MQTT 3.1.1 connection | `mqtt`: `tls`, `ignore_tls`, `username`, `password_file` |
+| `rabbitmq` | The first node's management URL, such as `https://rabbit.example.com:15672` | A node's management API answers `ok` to its health checks: no alarm in the cluster or on the node | `rabbitmq`: `nodes` (further management URLs, asked in turn), `username` (with the `monitoring` tag), `password_file`, `ignore_tls` ([RabbitMQ](#more-services)) |
+| `kafka` | A broker: a host, or `host:port` (9092 by default) | A broker answers; with `topic`, the topic exists with a leader for every partition; with `produce`, a record is written to it | `kafka`: `brokers` (further brokers, asked in turn), `topic`, `tls`, `ignore_tls`, `username` and `password_file` (SASL/PLAIN), `produce`, `message` ([Kafka](#more-services)) |
 | `smtp` | A host, or `host:port` (25 by default, 465 with `tls`) | The server greets with 220 and answers `EHLO` with 2xx, after `STARTTLS` when asked | `smtp`: `starttls` (the server must offer it), `tls` (TLS from the start), `ignore_tls` |
 | `grpc` | `host:port` | The standard health service, `grpc.health.v1.Health/Check`, answers `SERVING` | `grpc`: `service` (the server as a whole by default), `plaintext` (HTTP/2 in clear text, h2c, rather than over TLS), `ignore_tls`, `metadata` (request headers: lower-case keys, never `grpc-…`) |
 | `docker` | A container's name or id | The container runs on the host of each location that checks it and, when it has a health check, is healthy | None of its own; `locations` names the locations whose hosts run it ([Docker containers](#docker)) |
+| `snmp` | A host, or `host:port` (UDP 161 by default) | The agent gives the OID's value, which meets the condition when one is set | `snmp`: `version` (`1`, or `2c` by default), `community_file` (`public` without one), `oid`, `operator` (as for `json_query`) and `expected` ([SNMP](#more-services)) |
+| `radius` | A host, or `host:port` (UDP 1812 by default) | The server answers an Access-Request with Access-Accept | `radius`: `username`, `password_file`, `secret_file` (the shared secret), `nas_identifier` (`beacon-probe` by default), `called_station_id`, `calling_station_id` ([RADIUS](#more-services)) |
+| `game` | A host, or `host:port` | The game server answers its status query; the players online and the most it takes are shown on each check | `game`: `protocol`, `minecraft` (Java edition, TCP 25565 or the name's SRV record by default) or `source` (the Source engine's A2S_INFO, UDP 27015 by default) ([Game servers](#more-services)) |
 | `registry` | The registry's `https` URL | The registry serves the image's manifest | `registry`: `repository`, `reference`, `username`, `password_file` |
 | `git` | The repository's `https` URL | The repository answers with its refs | `git`: `username`, `password_file` |
 | `rdap` | A domain | The domain is registered; its expiry is read | `rdap`: `server` (`https://rdap.org` by default) |
@@ -65,7 +71,7 @@ Every type shares:
 
 **IPv4 or IPv6.** By default a probe connects to the target's IPv4 address, or to its IPv6 address when it has no IPv4 one. `ip_version: ip4` or `ip6` uses that family alone, so that a target without an address of it fails with `dns`. In the console's form it is **IP version**, under **From where**. A `dns` monitor asks its resolver whichever way it can, and `docker`, `push` and `group` monitors connect to nothing, so they take none.
 
-**Passwords, tokens and keys** for HTTP authentication, proxies, client certificates, OAuth 2, databases, Redis, MQTT, registries and Git are never in the monitor. `password_file`, `bearer_token_file` and the other `*_file` settings name a file in each probe's secrets directory (`/etc/beacon-probe/secrets` by default), by name only. A value with a path in it is refused with `config.invalid`, so `config:write` cannot have a probe read any file on its machine.
+**Passwords, tokens and keys** for HTTP authentication, proxies, client certificates, OAuth 2, databases, Redis, MQTT, RabbitMQ, Kafka, registries and Git, SNMP communities and RADIUS shared secrets are never in the monitor. `password_file`, `bearer_token_file` and the other `*_file` settings name a file in each probe's secrets directory (`/etc/beacon-probe/secrets` by default), by name only. A value with a path in it is refused with `config.invalid`, so `config:write` cannot have a probe read any file on its machine.
 
 **Databases, brokers and mail servers** are checked in their own protocol, with no driver on the probe. Give the probe an account of its own that can do no more than sign in and run the query. A few things to know:
 
@@ -73,6 +79,7 @@ Every type shares:
 - **PostgreSQL** signs in with SCRAM-SHA-256 or MD5. The probe sends a password in clear text only over TLS: a server that asks for it on a plain connection fails the check with `auth`.
 - **MySQL and MariaDB** sign in with `mysql_native_password` or `caching_sha2_password`. When the server's cache does not hold the password, `caching_sha2_password` needs the password itself. The probe sends it over TLS, or, without TLS, encrypted with the RSA key it asks the server for, as `mysql --get-server-public-key` does. Use TLS where someone on the path could pose as the server.
 - **SMTP** reads the greeting and says `EHLO`. It sends no mail and never signs in.
+- **SQL Server, RabbitMQ, Kafka, SNMP, RADIUS and game servers** are described in [their own section](#more-services).
 - **The monitor's page** says how the check is made: over TLS, as which user, the query and the value expected.
 
 **gRPC** monitors call the standard health service, as `grpc_health_probe` does, with no gRPC library on the probe. The call goes over TLS, and the certificate's expiry is a result, so `cert_expiry_days` warns of it. With `plaintext`, it goes over HTTP/2 in clear text (h2c), which the server must accept without an upgrade. A server without the health service fails with `grpc_unimplemented`, and one that does not know the `service` asked about with `grpc_not_found`. Any other status than `OK` fails with `grpc_` and the status's name, and an answer other than `SERVING` with `not_serving`.
@@ -100,6 +107,25 @@ An `http` monitor can go through a proxy, present a client certificate, check th
 - **The files** are in each probe's secrets directory, by name, as for passwords. The probe reads them at each check, so a renewed certificate is used from the next check on.
 
 These settings are of the fifth probe protocol: an older probe skips the monitors that use them ([Where it is checked from](#targets)).
+
+### SQL Server, RabbitMQ, Kafka, SNMP, RADIUS and game servers {#more-services}
+
+These types are of the fifth probe protocol too, so an older probe skips them ([Where it is checked from](#targets)). Each is spoken in its own protocol, with nothing added to the probe. SNMP, RADIUS and the Source engine's query go over UDP: the probe sends its request again every second until the timeout, and a closed port fails with `connect`.
+
+- **SQL Server** speaks TDS 7.4 and signs in with SQL Server authentication. With `tls`, the probe asks for the whole connection to be encrypted and checks the certificate unless `ignore_tls` is set; its expiry is a result. Without `tls`, the probe does what the server answers: no encryption when the server cannot encrypt, the sign-in alone encrypted when the server has encryption off, everything when it requires encryption. In those cases the certificate is not checked, as SQL Server's own clients do with encryption off, since a server without a certificate of its own presents a self-signed one.
+  - A refused sign-in fails with `auth`; a database that cannot be opened, and a failing query, with `banner`.
+  - The query's first value is read for the common types: integers, `bit`, `real`, `float`, `decimal` and the character types. For another, with `expected`, the check fails with `protocol`: select it as text, such as `CAST(created AS nvarchar(30))`. With `expected` and no `query`, `SELECT 1` runs.
+  - Windows and Microsoft Entra sign-in, named instances (give the instance's port instead) and TDS 8's strict encryption are not supported.
+- **RabbitMQ** is checked as Uptime Kuma checks it, through the management plugin's HTTP API, as a user with the `monitoring` tag. The probe asks `/api/health/checks/alarms` and `/api/health/checks/local-alarms`: the target's node first, then each of `nodes` in turn while those before it fail, each with an equal share of the time left. The last node's failure is the result. A memory or disk alarm in effect fails with `alarm`; a user refused, or without the tag, with `auth`; a RabbitMQ older than 3.8.10, which has no health checks, with `http_status`.
+- **Kafka** speaks Kafka's protocol: ApiVersions, then Metadata, version 4 when the broker speaks it, so that asking about a topic never creates it. The target is asked first, then `brokers` in turn, each with an equal share of the time left.
+  - Without `topic`, a broker that answers is enough. With `topic`, the topic must exist with a leader for every partition, or the check fails with `topic`.
+  - With `produce`, the probe also writes one record holding `message` (`beacon-probe` by default) to the topic's partition 0, on its leader, which must take it (Kafka 0.11 or later). Leave it off where nothing should write to the topic.
+  - `username` signs in with SASL/PLAIN, and a refusal fails with `auth`. Use it with `tls` unless the brokers are on a network of their own. SCRAM, OAUTHBEARER and Kerberos are not supported.
+- **SNMP** gets one OID with SNMP v1 or v2c; SNMP v3 is not supported. The community is read from `community_file`, and is `public` without one. An agent drops a request with a community it does not know without a word, so a wrong community shows as `timeout`.
+  - With `operator`, or `expected` alone (meaning `==`), the value must meet the condition, compared as numbers when both are numbers, or the check fails with `value`. An OID the agent does not have fails with `no_such_object`.
+  - Numbers are shown as numbers (`TimeTicks` in hundredths of a second), text as text and other bytes in hex. A number is also kept as `probe_snmp_value`, to chart or to write rules on.
+- **RADIUS** sends an Access-Request with the password (PAP, hidden with the shared secret as RFC 2865 says), a Message-Authenticator, and `called_station_id` and `calling_station_id` when set, and wants Access-Accept. The server must know each probe location's address as a client with the secret in `secret_file`. Access-Reject, and an answer signed with another secret, fail with `auth`; Access-Challenge, when the server wants more than a password, with `banner`. Many servers drop a request whose Message-Authenticator does not check, so a wrong secret can also show as `timeout`.
+- **Game servers** are asked for their status as the game's own server list asks: `minecraft` with Java edition's server list ping, `source` with the Source engine's A2S_INFO query, which Counter-Strike, Team Fortress 2, Garry's Mod, Rust and many others answer. The players online and the most the server takes are shown on each check, and kept as `probe_game_players` and `probe_game_max_players`. Minecraft's Bedrock edition and other games' own protocols are not supported.
 
 ### Docker containers {#docker}
 
@@ -167,7 +193,7 @@ The rule engine keeps `ProbeLocationDown` (a probe location stops reporting) and
 
 A push or group monitor is not probed. The probes pick up a change on their next fetch, within a minute, and check each monitor at its own interval.
 
-A probe skips the monitors it cannot check, and reports nothing for them. Probes of the first probe protocol keep checking the HTTP, TCP, registry, Git and RDAP monitors they can describe, at their own interval, and skip ping, DNS, keyword and JSON queries, request bodies, authentication and TLS options. Probes of the second also check those, and skip the database, broker and mail server monitors (`postgres`, `mysql`, `mongodb`, `redis`, `mqtt` and `smtp`). Probes of the third check those too, and skip `grpc` and `docker`. Probes of the fourth check those too, and skip HTTP monitors with a proxy, a client certificate, a `ca_file` or `server_name`, or OAuth 2. Upgrade `beacon-probe` on a location to have it check them all.
+A probe skips the monitors it cannot check, and reports nothing for them. Probes of the first probe protocol keep checking the HTTP, TCP, registry, Git and RDAP monitors they can describe, at their own interval, and skip ping, DNS, keyword and JSON queries, request bodies, authentication and TLS options. Probes of the second also check those, and skip the database, broker and mail server monitors (`postgres`, `mysql`, `mongodb`, `redis`, `mqtt` and `smtp`). Probes of the third check those too, and skip `grpc` and `docker`. Probes of the fourth check those too, and skip HTTP monitors with a proxy, a client certificate, a `ca_file` or `server_name`, or OAuth 2, and the `sqlserver`, `rabbitmq`, `kafka`, `snmp`, `radius` and `game` monitors. Upgrade `beacon-probe` on a location to have it check them all.
 
 ## Add a probe location {#locations}
 
@@ -205,10 +231,13 @@ Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_
 | `http_status` | A status code the monitor does not accept |
 | `body`, `keyword` | The keyword is missing, or one that must be absent is there |
 | `json_query` | The JSON query did not hold |
-| `protocol` | An answer of the wrong kind: not JSON, not the protocol of the database, broker or mail server, or not gRPC over HTTP/2 |
+| `protocol` | An answer of the wrong kind: not JSON, not the protocol of the database, broker, mail server, SNMP agent, RADIUS or game server, or not gRPC over HTTP/2 |
 | `banner` | A server did not say what was expected: a TCP line, an error, a refusal, or a value other than `expected` |
 | `no_reply` | No echo reply to a ping |
-| `auth`, `manifest` | The credentials were refused (a database, Redis, an MQTT broker, a registry, a Docker socket proxy), or a registry has no such manifest |
+| `auth`, `manifest` | The credentials were refused (a database, Redis, an MQTT broker, RabbitMQ, Kafka, a RADIUS server, a registry, a Docker socket proxy), or a registry has no such manifest |
+| `alarm` | A RabbitMQ node has a memory or disk alarm in effect, in the cluster or on the node |
+| `topic` | A Kafka topic is missing or in error, has a partition without a leader, or its leader refused the record written to it |
+| `no_such_object`, `value` | An SNMP agent has no such OID; its value did not meet the condition |
 | `oauth2` | The OAuth 2 token endpoint gave no token: it refused the client, gave something else or could not be reached. The target was not asked |
 | `grpc_…` | A gRPC call failed with that status: `grpc_unimplemented` (no health service), `grpc_not_found` (the server does not know the service), `grpc_unavailable`, `grpc_unauthenticated` and the rest. An HTTP status from a proxy counts as gRPC clients take it: 502, 503 and 504 as `grpc_unavailable` |
 | `not_serving` | The gRPC health service answered, but not `SERVING` |

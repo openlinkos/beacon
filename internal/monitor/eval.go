@@ -41,6 +41,7 @@ type Result struct {
 	CertExpiry   time.Time
 	DomainExpiry time.Time
 	Message      string
+	Players      *Players // a game server's
 }
 
 // StateStore keeps the evaluator's state; *store.Store has it.
@@ -231,7 +232,7 @@ func (e *Evaluator) Observe(results []Result) {
 			l.Failures++
 		}
 		e.settle(m, s, r.At, locs)
-		b := Beat{At: r.At, Status: s.Status, OK: ok, Location: r.Location, Reason: reason}
+		b := Beat{At: r.At, Status: s.Status, OK: ok, Location: r.Location, Reason: reason, Players: r.Players}
 		if r.Latency > 0 {
 			ms := l.LatencyMS
 			b.LatencyMS = &ms

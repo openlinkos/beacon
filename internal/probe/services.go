@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"time"
 )
 
-// The service probers (Redis, PostgreSQL, MySQL, MongoDB, MQTT and SMTP) speak just enough of each
+// The service probers (Redis, PostgreSQL, MySQL, MongoDB, MQTT and SMTP, and those of the fifth
+// protocol: Kafka, SQL Server, SNMP, RADIUS and game servers) speak just enough of each
 // protocol to tell a working server from one that is not, with the standard library alone: no driver
 // is linked into the probe, which runs where memory is short. Each failure has its reason: dns,
 // connect, timeout and tls as for any connection; auth when the server refuses the credentials;
@@ -27,7 +29,7 @@ func (m *Module) checkServices() error {
 	for _, q := range []struct {
 		name string
 		sql  SQLModule
-	}{{"postgres", m.Postgres}, {"mysql", m.MySQL}} {
+	}{{"postgres", m.Postgres}, {"mysql", m.MySQL}, {"sqlserver", m.SQLServer}} {
 		if q.sql.Username == "" && (q.sql.PasswordFile != "" || q.sql.Database != "" || q.sql.Query != "" || q.sql.Expect != "") {
 			return fmt.Errorf("%s: a password file, a database, a query or an expected value needs a username to sign in with", q.name)
 		}
@@ -48,6 +50,98 @@ func (m *Module) checkServices() error {
 		return errors.New("smtp: starttls or tls, not both")
 	}
 	return nil
+}
+
+// checkFifthProbers checks the settings of the fifth protocol's probers: each section's own form, and
+// what its prober cannot do without.
+func (m *Module) checkFifthProbers() error {
+	for _, check := range []func() error{m.RabbitMQ.check, m.Kafka.check, m.SNMP.check, m.RADIUS.check, m.Game.check} {
+		if err := check(); err != nil {
+			return err
+		}
+	}
+	switch {
+	case m.Prober == "rabbitmq" && m.RabbitMQ.Username == "":
+		return errors.New("rabbitmq: a username to sign in to the management API with")
+	case m.Prober == "snmp" && m.SNMP.OID == "":
+		return errors.New("snmp: the oid to get, such as 1.3.6.1.2.1.1.3.0")
+	case m.Prober == "radius" && (m.RADIUS.Username == "" || m.RADIUS.SecretFile == ""):
+		return errors.New("radius: a username and the shared secret's file")
+	case m.Prober == "game" && m.Game.Protocol == "":
+		return fmt.Errorf("game: the protocol, one of %s", strings.Join(GameProtocols, ", "))
+	}
+	return nil
+}
+
+// oneLine reports whether s is at most n bytes on one line.
+func oneLine(s string, n int) bool {
+	return len(s) <= n && !strings.ContainsFunc(s, isControl)
+}
+
+// maxDatagram bounds a datagram a prober reads over UDP.
+const maxDatagram = 64 << 10
+
+// dialUDP resolves addr's host as dial does and sets a UDP socket to talk to its first address alone,
+// with the context's deadline. A closed port shows as a connect failure when the probe reads.
+func (p *Prober) dialUDP(ctx context.Context, ip IPConfig, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, &stepError{ReasonConfig, err}
+	}
+	ips, err := p.resolve(ctx, ip, host)
+	if err != nil {
+		return nil, err
+	}
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "udp", net.JoinHostPort(ips[0].String(), port))
+	if err != nil {
+		return nil, &stepError{ReasonConnect, err}
+	}
+	if dl, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(dl)
+	}
+	return conn, nil
+}
+
+// udpResend is how long a prober waits for an answer over UDP before it sends its request again.
+const udpResend = time.Second
+
+// exchangeUDP sends req over conn and returns the first datagram that answers it (accept says which
+// do; others, such as a late answer to an earlier request, are passed over), sending req again every
+// udpResend until the context ends. No answer in time is a timeout; a closed port, connect.
+func exchangeUDP(ctx context.Context, conn net.Conn, req []byte, accept func([]byte) bool) ([]byte, error) {
+	buf := make([]byte, maxDatagram)
+	for {
+		if _, err := conn.Write(req); err != nil {
+			return nil, err
+		}
+		wait := time.Now().Add(udpResend)
+		if dl, ok := ctx.Deadline(); ok && dl.Before(wait) {
+			wait = dl
+		}
+		_ = conn.SetReadDeadline(wait)
+		for {
+			n, err := conn.Read(buf)
+			if err != nil {
+				var ne net.Error
+				if errors.As(err, &ne) && ne.Timeout() && ctx.Err() == nil && time.Now().Before(deadlineOf(ctx)) {
+					break // send again
+				}
+				return nil, err
+			}
+			if accept(buf[:n]) {
+				return buf[:n], nil
+			}
+		}
+	}
+}
+
+// deadlineOf is the context's deadline, or a time far ahead when it has none.
+func deadlineOf(ctx context.Context) time.Time {
+	if dl, ok := ctx.Deadline(); ok {
+		return dl
+	}
+	return time.Now().Add(time.Hour)
 }
 
 // withPort is target with port added when it names none.

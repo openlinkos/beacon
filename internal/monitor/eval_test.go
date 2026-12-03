@@ -128,6 +128,16 @@ func web(retries int) Monitor {
 		FailureDomain: "origin-1", Labels: map[string]string{"page": "public"}}
 }
 
+// A game server's players come with its check, for the heartbeat bar to show.
+func TestGamePlayersInBeats(t *testing.T) {
+	h := newHarness(t, Monitor{ID: "mc", Type: TypeGame, Target: "mc.example.com", Game: &Game{Protocol: "minecraft"}, Severity: "warning"})
+	h.now = h.now.Add(time.Minute)
+	h.e.Observe([]Result{{Monitor: "mc", Location: "us", At: h.now, OK: true, Players: &Players{Online: 3, Max: 20}}})
+	if b := h.e.Heartbeats("mc", "", 1); len(b) != 1 || b[0].Players == nil || *b[0].Players != (Players{Online: 3, Max: 20}) {
+		t.Errorf("beats: %+v", b)
+	}
+}
+
 func TestDownAfterRetriesUpOnFirstSuccess(t *testing.T) {
 	h := newHarness(t, web(1))
 	h.check("web", map[string]bool{"us": true})

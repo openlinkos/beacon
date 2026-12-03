@@ -57,6 +57,42 @@ func serveFake(t *testing.T, handle func(net.Conn)) string {
 	return ln.Addr().String()
 }
 
+// serveUDP listens on a local UDP port and answers each datagram with what handle returns for it (none,
+// one or more datagrams).
+func serveUDP(t *testing.T, handle func(req []byte) [][]byte) string {
+	t.Helper()
+	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pc.Close() })
+	go func() {
+		buf := make([]byte, 64<<10)
+		for {
+			n, from, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			for _, out := range handle(bytes.Clone(buf[:n])) {
+				_, _ = pc.WriteTo(out, from)
+			}
+		}
+	}()
+	return pc.LocalAddr().String()
+}
+
+// closedUDP is a local UDP address nothing listens on.
+func closedUDP(t *testing.T) string {
+	t.Helper()
+	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := pc.LocalAddr().String()
+	_ = pc.Close()
+	return addr
+}
+
 // fakeTLS is a server certificate for 127.0.0.1 and a pool that trusts it.
 func fakeTLS(t *testing.T) (*tls.Config, *x509.CertPool) {
 	t.Helper()
@@ -94,7 +130,15 @@ func runService(t *testing.T, p *Prober, m Module, target string) Result {
 	if err := m.check(); err != nil {
 		t.Fatal(err)
 	}
-	return p.Run(context.Background(), &m, target)
+	return p.runT(&m, target)
+}
+
+// runT runs a probe as the tests do, in the background context. The tests call Run through it alone,
+// so that Run has few callers: gosec's taint analysis looks at the first 32 callers of a function, and
+// with more, which of them it sees (and so which of its findings the nolint directives answer) shifts
+// with the size of the package and the system linted for.
+func (p *Prober) runT(m *Module, target string) Result {
+	return p.Run(context.Background(), m, target)
 }
 
 func wantReason(t *testing.T, what string, r Result, reason string) {

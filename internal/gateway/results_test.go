@@ -43,18 +43,25 @@ probe_http_status_code{monitor="web",instance="https://example.com/"} 503 179350
 probe_ssl_earliest_cert_expiry{monitor="web",instance="https://example.com/"} 1800000000 1793500000000
 probe_success{service="legacy",instance="https://x.example/"} 1 1793500000000
 probe_duration_seconds{monitor="half",instance="https://y.example/"} 0.1 1793500000000
+probe_success{monitor="mc",instance="mc.example.com"} 1 1793500000000
+probe_game_players{monitor="mc",instance="mc.example.com"} 3 1793500000000
+probe_game_max_players{monitor="mc",instance="mc.example.com"} 20 1793500000000
 `
 	vmURL := e.deps.VM
 	e.deps.VM = nil // VictoriaMetrics is not there: the results still count
 	e.h = Handler(e.deps)
 	e.do("POST", "/api/v1/import/prometheus", e.probe, body)
-	if len(o.results) != 1 {
+	if len(o.results) != 2 {
 		t.Fatalf("results: %+v", o.results)
 	}
 	r := o.results[0]
 	if r.Monitor != "web" || r.Location != "edge-a-us1" || r.OK || r.Reason != "http_status" || r.HTTPStatus != 503 ||
-		r.Latency != 250*time.Millisecond || r.CertExpiry.Unix() != 1800000000 || r.At.UnixMilli() != 1793500000000 {
+		r.Latency != 250*time.Millisecond || r.CertExpiry.Unix() != 1800000000 || r.At.UnixMilli() != 1793500000000 || r.Players != nil {
 		t.Fatalf("result: %+v", r)
+	}
+	// a game server's players come with its result
+	if g := o.results[1]; g.Monitor != "mc" || !g.OK || g.Players == nil || g.Players.Online != 3 || g.Players.Max != 20 {
+		t.Fatalf("game result: %+v", g)
 	}
 	// a heartbeat's sample is a push of its monitor
 	o.results = nil

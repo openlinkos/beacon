@@ -287,6 +287,20 @@ func TestMonitors(t *testing.T) {
 		!strings.Contains(string(e.s.ModulesFor(4)), grpcModule) || strings.Contains(string(e.s.ModulesFor(4)), "oauth2") {
 		t.Errorf("a monitor with a proxy, a client certificate or OAuth 2 needs protocol 5, and a probe of protocol 4 still gets the rest")
 	}
+	for _, m := range []monitor.Monitor{
+		{ID: "events", Type: monitor.TypeKafka, Target: "kafka.example.com", Kafka: &monitor.Kafka{Topic: "orders"}},
+		{ID: "queue", Type: monitor.TypeRabbitMQ, Target: "https://rabbit.example.com:15672", RabbitMQ: &monitor.RabbitMQ{Username: "probe"}},
+		{ID: "mc", Type: monitor.TypeGame, Target: "mc.example.com", Game: &monitor.Game{Protocol: "minecraft"}},
+	} {
+		if _, _, err := e.s.SaveMonitor(ctx, api, m, "", 0); err != nil {
+			t.Fatal(err)
+		}
+		name := monitor.ModuleName(m.ID)
+		if e.s.ModuleProtocol(name) != 5 || strings.Contains(string(e.s.ModulesFor(4)), name) || !strings.Contains(string(e.s.ModulesFor(5)), name) ||
+			strings.Contains(string(e.s.ModulesFor(4)), "prober: "+m.Type) || !strings.Contains(string(e.s.ModulesFor(4)), grpcModule) {
+			t.Errorf("a %s monitor needs protocol 5, and a probe of protocol 4 neither gets it nor loses the rest", m.Type)
+		}
+	}
 	for p := 1; p <= 4; p++ {
 		if _, err := probe.ParseModules(e.s.ModulesFor(p)); err != nil {
 			t.Errorf("probes of protocol %d read their modules: %v", p, err)

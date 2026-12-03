@@ -246,6 +246,7 @@ function beatTip(t: (s: string, v?: Record<string, string | number>) => string, 
   if (b.latency_ms !== undefined) parts.push(format.number(Math.round(b.latency_ms)) + ' ms')
   if (b.reason) parts.push(reasonText(t, b.reason))
   if (b.message) parts.push(b.message)
+  if (b.players) parts.push(t('{online} of {max} players', { online: format.number(b.players.online), max: format.number(b.players.max) }))
   return parts.join(' · ')
 }
 
