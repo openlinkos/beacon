@@ -380,4 +380,11 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"How to install it": "如何安装",
 	"No browser extension is connected to your vault.": "还没有浏览器扩展连接到你的密码库。",
 	"Approved in the console":                          "在控制台上批准",
+
+	// exporting logs and records as CSV
+	"Export CSV": "导出 CSV",
+	"The rows the filters select, at most 10,000": "当前筛选选中的行，最多 10,000 行",
+	"Exported {rows} rows.":                       "已导出 {rows} 行。",
+	"Exported the newest {rows} of {total} rows: an export holds at most 10,000. Narrow the filters to export the rest.":      "已导出 {total} 行中最新的 {rows} 行：一次导出最多 10,000 行。缩小筛选范围，再导出其余的行。",
+	"Exported the newest {rows} rows; more match, and an export holds at most 10,000. Narrow the filters to export the rest.": "已导出最新的 {rows} 行；还有更多符合条件的行，一次导出最多 10,000 行。缩小筛选范围，再导出其余的行。",
 }

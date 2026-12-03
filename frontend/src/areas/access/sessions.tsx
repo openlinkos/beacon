@@ -1,15 +1,16 @@
-// Sessions: live ones and their history (a table page), one session's page with its replay, its
-// commands (a click seeks the replay) and its file transfers, and the live view of a session as it
-// happens, with ending it.
+// Sessions: live ones and their history (a table page, exported as CSV), one session's page with its
+// replay, its commands (a click seeks the replay) and its file transfers, and the live view of a session
+// as it happens, with locking, unlocking and ending it.
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../../icons'
 import { api, apiURL, csrf, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { fullURL, href, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
-import { DataTable, EmptyState, Field, Menu, Modal, PageHeader, Tag, Terminal, copyText, toast, useConfirm } from '../../ui'
+import { useTerminalPrefs } from '../../lib/terminal-prefs'
+import { DataTable, EmptyState, ExportCSV, Field, Menu, Modal, PageHeader, Tag, Terminal, copyText, toast, useConfirm } from '../../ui'
 import type { Column, TerminalEvent } from '../../ui'
-import { enc } from './types'
+import { enc, lockable } from './types'
 import type { Session, SessionCommand, Transcript, TransferRecord } from './types'
 
 function kindText(t: (s: string) => string, k: string): string {
@@ -18,6 +19,7 @@ function kindText(t: (s: string) => string, k: string): string {
 
 export function SessionsPage() {
   const { t, format } = useI18n()
+  const writer = useCan('machines:write')
   const state = useQueryParam('state')
   const machine = useQueryParam('machine')
   const actor = useQueryParam('actor')
@@ -45,18 +47,25 @@ export function SessionsPage() {
     {
       key: 'flags', header: '', width: '120px', sortable: false, searchable: false, phone: false,
       render: s => <span className="tag-list">
+        {s.locked && <span className="pill-status warning" title={s.locked.reason}><Icon name="lock" size="xs" />{t('Locked by {who}', { who: s.locked.by })}</span>}
         {s.risk === 'high' && <span className="pill-status warning">{t('High risk')}</span>}
         {s.stopped === 'terminated' && <span className="pill-status danger" title={s.stop_reason}>{t('Ended by {who}', { who: s.stopped_by ?? '' })}</span>}
         {s.exit !== undefined && s.exit !== 0 && <span className="pill-status neutral">{t('Exit {code}', { code: s.exit })}</span>}
       </span>,
     },
+    ...(writer ? [{
+      key: 'lock', header: '', width: '110px', sortable: false, searchable: false, phone: false,
+      // a click on the button, or in its dialog, is not a click on the row
+      render: (s: Session) => lockable(s) ? <span onClick={e => e.stopPropagation()}><LockControl session={s} compact onDone={() => void sessions.reload()} /></span> : null,
+    }] : []),
   ]
   const chip = (key: string, value: string, text: string, cur: string) => (
     <button type="button" className={'filter-chip' + (cur === value ? ' active' : '')} aria-pressed={cur === value} onClick={() => setQuery({ [key]: cur === value ? null : value })}>{text}</button>
   )
   return (
     <div className="page-stack">
-      <PageHeader title={t('Sessions')} subtitle={t('Every shell, command, transfer and tool call on machines, recorded. Live ones can be watched and ended.')} />
+      <PageHeader title={t('Sessions')} subtitle={t('Every shell, command, transfer and tool call on machines, recorded. Live ones can be watched, locked and ended.')}
+        actions={<ExportCSV path="/sessions" query={{ state, machine, actor, risk }} />} />
       <DataTable label={t('Sessions')} rows={rows} loading={sessions.loading} error={sessions.error && errorText(sessions.error)} columns={columns}
         rowKey={s => s.id} pageSize={0} searchPlaceholder={t('Search the sessions shown')}
         filters={<>
@@ -162,6 +171,60 @@ function Terminate({ id, onDone }: { id: string; onDone: () => void }) {
   )
 }
 
+// LockControl locks a live terminal session, after asking, until someone unlocks it; or unlocks a locked
+// one. Its user's terminal says who locked it; what they type is dropped and what the machine prints is
+// recorded but not shown to them.
+function LockControl({ session, compact, onDone }: { session: Session; compact?: boolean; onDone: () => void }) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  if (!lockable(session)) return null
+  const path = '/sessions/' + enc(session.id)
+  const size = compact ? ' btn-sm' : ''
+  async function run(what: 'lock' | 'unlock') {
+    setBusy(true)
+    setError('')
+    try {
+      if (what === 'lock') {
+        await api.post(path + '/lock', reason.trim() ? { reason: reason.trim() } : {})
+        toast(t('Session locked'))
+        setOpen(false)
+        setReason('')
+      } else {
+        await api.post(path + '/unlock')
+        toast(t('Session unlocked'))
+      }
+      onDone()
+    } catch (err) {
+      if (what === 'lock') setError(errorText(err))
+      else toast(errorText(err), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (session.locked) {
+    return <button type="button" className={'button' + size} onClick={() => void run('unlock')} disabled={busy}><Icon name="lock-open" size="xs" /><span>{t('Unlock')}</span></button>
+  }
+  return (
+    <>
+      <button type="button" className={'button' + size} onClick={() => setOpen(true)}><Icon name="lock" size="xs" /><span>{t('Lock')}</span></button>
+      <Modal open={open} title={t('Lock this session?')} onClose={() => { if (!busy) setOpen(false) }}
+        footer={<>
+          <button type="button" className="button" onClick={() => setOpen(false)} disabled={busy}>{t('Cancel')}</button>
+          <button type="button" className="button danger" onClick={() => void run('lock')} disabled={busy}><Icon name="lock" size="xs" /><span>{t('Lock session')}</span></button>
+        </>}>
+        <p>{t('Until the session is unlocked, what {who} types is dropped rather than sent to the machine, and what the machine prints is recorded but not shown to them. The connection stays open, and their terminal says who locked it. The recording, the audit log and the chat note it.', { who: session.agent })}</p>
+        <Field label={t('Reason (optional)')} htmlFor={'lock-reason-' + session.id}>
+          <input id={'lock-reason-' + session.id} value={reason} autoFocus maxLength={300} onChange={e => setReason(e.target.value)} />
+        </Field>
+        {error && <p className="operation-error" role="alert">{error}</p>}
+      </Modal>
+    </>
+  )
+}
+
 // Share gives an owner a signed link to the session and its recording for someone without an account,
 // and revokes every link given before.
 function Share({ id }: { id: string }) {
@@ -229,6 +292,7 @@ export function SessionPage({ id }: { id: string }) {
         badge={s.live ? <span className="pill-status success">{t('Live')}</span> : undefined}
         actions={<>
           {s.live && <a className="button" href={href('/sessions/' + enc(id) + '/live')}><Icon name="eye" size="xs" /><span>{t('Watch live')}</span></a>}
+          {s.live && writer && <LockControl session={s} onDone={() => void session.reload()} />}
           {s.live && writer && <Terminate id={id} onDone={() => void session.reload()} />}
           {replayable && <a className="button" href={apiURL('/sessions/' + enc(id) + '/recording')} download={id + '.cast'}><Icon name="download" size="xs" /><span>{t('Recording')}</span></a>}
           <Share id={id} />
@@ -239,6 +303,7 @@ export function SessionPage({ id }: { id: string }) {
         <div><dt>{t('Exit status')}</dt><dd>{s.exit ?? '–'}</dd></div>
         <div><dt>{t('Through')}</dt><dd>{s.via}</dd></div>
         <div><dt>{t('Bytes in and out')}</dt><dd>{s.bytes_in} / {s.bytes_out}</dd></div>
+        {s.locked && <div><dt>{t('Locked')}</dt><dd>{t('By {who}', { who: s.locked.by }) + (s.locked.reason ? ': ' + s.locked.reason : '')}</dd></div>}
         {s.stopped && <div><dt>{t('Stopped')}</dt><dd>{s.stopped === 'terminated' ? t('Ended by {who}: {reason}', { who: s.stopped_by ?? '', reason: s.stop_reason ?? '' }) : s.stopped}</dd></div>}
         {s.job && <div><dt>{t('Job')}</dt><dd><a href={href('/jobs/' + enc(s.job))}>{s.job}</a></dd></div>}
       </dl>
@@ -287,6 +352,7 @@ export function LiveSessionPage({ id }: { id: string }) {
   const writer = useCan('machines:write')
   const session = useResource<Transcript & { live: boolean }>('/sessions/' + enc(id), { interval: 10_000 })
   const [event, setEvent] = useState<TerminalEvent>({ status: 'connecting' })
+  const [prefs] = useTerminalPrefs()
   const s = session.data
   return (
     <div className="page-stack live-page">
@@ -294,12 +360,19 @@ export function LiveSessionPage({ id }: { id: string }) {
         badge={<span className={'pill-status ' + (event.status === 'connected' ? 'success' : 'neutral')}>{event.status === 'connected' ? t('Live') : event.status === 'closed' ? t('Ended') : t('Connecting…')}</span>}
         actions={<>
           <a className="button" href={href('/sessions/' + enc(id))}><Icon name="history" size="xs" /><span>{t('Session page')}</span></a>
+          {writer && s?.live && <LockControl session={s} onDone={() => void session.reload()} />}
           {writer && s?.live && <Terminate id={id} onDone={() => void session.reload()} />}
         </>} />
+      {s?.live && s.locked && event.status !== 'closed' && (
+        <div className="terminal-banner warning" role="status">
+          <Icon name="lock" size="xs" />
+          <span>{t('{who} locked this session. Until it is unlocked, its user sees nothing the machine prints (you still see it here), and nothing they type reaches the machine.', { who: s.locked.by })}{s.locked.reason ? ' ' + t('Reason: {reason}', { reason: s.locked.reason }) : ''}</span>
+        </div>
+      )}
       {event.status === 'error' && <div className="terminal-banner" role="alert"><Icon name="circle-alert" size="xs" /><span>{event.error?.text}</span></div>}
       {event.status === 'closed' && <div className="terminal-banner info" role="status"><Icon name="info" size="xs" /><span>{t('The session has ended; its replay is on its page.')}</span></div>}
       <div className="terminal-stage watch">
-        <Terminal machine={s?.machine ?? ''} watch={id} csrf={csrf()} label={t('Live view of session {id}', { id })} failedText={t('The session is not open, or you may not watch it.')} onEvent={setEvent} />
+        <Terminal machine={s?.machine ?? ''} watch={id} csrf={csrf()} fontSize={prefs.font_size || undefined} fontFamily={prefs.font_family} theme={prefs.theme} label={t('Live view of session {id}', { id })} failedText={t('The session is not open, or you may not watch it.')} onEvent={setEvent} />
       </div>
     </div>
   )

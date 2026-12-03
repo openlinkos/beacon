@@ -16,7 +16,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 48 | 9 | 10 | 1 |
-| JumpServer | 34 | 8 | 9 | 5 |
+| JumpServer | 37 | 6 | 8 | 5 |
 | Vaultwarden and Bitwarden | 29 | 11 | 13 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
@@ -180,7 +180,7 @@ Beacon's bastion is for SSH. It reaches machines with certificates valid for fiv
 | --- | --- | --- |
 | Tabs, with the machines in a tree beside them | Yes | [The pages](../guide/console.md#the-pages) |
 | A file manager: upload, download, rename, delete, new folder | Yes | Over SFTP, each operation a file transfer record ([The pages](../guide/console.md#the-pages)) |
-| Font size and terminal theme | Partial | The font size; the terminal follows the console's light or dark theme |
+| Font size and terminal theme | Yes | The font size, the font (the console's monospace or seven others, where installed) and six themes (following the console, dark, light, solarized dark and light, high contrast), kept on the person's account for every tab and browser ([The pages](../guide/console.md#the-pages)) |
 | Sharing a live session, so that someone else can type in it | Partial | Others can watch a live session, not type in it ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
 | Typing into several sessions at once | Yes | **Type in all tabs**, under a banner; each session checked and recorded as its own ([The pages](../guide/console.md#the-pages)) |
 | Split screen | Yes | **Side by side**: two sessions at once ([The pages](../guide/console.md#the-pages)) |
@@ -194,7 +194,7 @@ Beacon's bastion is for SSH. It reaches machines with certificates valid for fiv
 | Replaying and downloading recordings | Yes | asciicast v3 ([The session's page and its replay](../guide/console.md#the-sessions-page-and-its-replay)) |
 | Recordings in S3-compatible storage | Yes | `ssh.recordings: s3` ([The SSH channel](../reference/config.md#the-ssh-channel)) |
 | Choosing how long sessions are kept | Yes | `ssh.keep`, 180 days by default ([The SSH channel](../reference/config.md#the-ssh-channel)) |
-| Locking one session and letting it go on later | No | The pause switch closes every session at once ([Pause the whole channel](../guide/stop.md#pause-the-whole-channel)) |
+| Locking one session and letting it go on later | Yes | A session with a terminal: its user is told who locked it, nothing they type reaches the machine and they see nothing it prints until it is unlocked, while the recording and those watching see it all. Sessions without a terminal can only be ended ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
 
 ### Commands and files
 
@@ -221,7 +221,7 @@ Beacon's bastion is for SSH. It reaches machines with certificates valid for fiv
 | The sign-in log, accepted and refused | Yes | Console, OAuth and SSH ([Sessions and the sign-in log](../guide/people.md#sessions-and-the-sign-in-log)) |
 | The log of who changed what | Yes | Hash-chained ([Who the audit log names](../guide/people.md#who-the-audit-log-names)) |
 | People's sign-in sessions, listed and ended | Yes | [Sessions and the sign-in log](../guide/people.md#sessions-and-the-sign-in-log) |
-| Logs exported to a file | Partial | As JSON through the REST API; not from the console |
+| Logs exported to a file | Yes | **Export CSV** on sessions, command records, file transfers, sign-ins and the audit log: what the filters select, up to 10,000 rows, guarded against spreadsheet formulas; `format=csv` on the same endpoints for scripts ([CSV exports](../reference/api.md#csv-exports)) |
 | Two-factor codes (TOTP), which an administrator can require | Yes | [Two-factor sign-in](../guide/people.md#two-factor-sign-in) |
 | SMS, RADIUS and passkeys | No | |
 | LDAP, Active Directory, OIDC, SAML, CAS, and sign-in with Feishu, DingTalk or WeCom | By design not | People sign in only with Beacon's own accounts ([Invite your team](../guide/people.md)) |
@@ -366,8 +366,8 @@ Every row above marked Partial or No, in one place.
 
 **The bastion, against JumpServer:**
 
-- Partial: machines in networks the bastion cannot reach (a connector on each); creating the account on the machine (a person runs the lines); your own SSH client (registered keys only); terminal font and theme; sharing a live session (watching only); command records (exit statuses need bash 4.4, and lines inside programs are in the recording only); exporting logs (JSON through the API); databases (port forwarding, no statements recorded).
-- No: organisations; account templates; accounts named at connection time; locking one session; Ansible playbooks; SMS, RADIUS and passkeys; Kubernetes; Telnet; web applications.
+- Partial: machines in networks the bastion cannot reach (a connector on each); creating the account on the machine (a person runs the lines); your own SSH client (registered keys only); sharing a live session (watching only); command records (exit statuses need bash 4.4, and lines inside programs are in the recording only); databases (port forwarding, no statements recorded).
+- No: organisations; account templates; accounts named at connection time; Ansible playbooks; SMS, RADIUS and passkeys; Kubernetes; Telnet; web applications.
 
 **The vault, against Vaultwarden and Bitwarden:**
 
@@ -383,7 +383,7 @@ Each part's code is in the repository, with its tests beside it:
 | Monitors and their verdict | `internal/monitor`, `internal/monitors`, `internal/probe` | `TestQuorumOfLocations`, `TestDownAfterRetriesUpOnFirstSuccess`, `TestUpsideDownPauseMaintenance`, `TestClearStats` |
 | Notification channels | `internal/channels` | `TestChannelsDeliverAndRetry`, `TestTemplatesUsedForFiringAndRecovery` |
 | Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges`, `TestStatusPageLook`, `TestBadgeLooks` |
-| The bastion | `internal/sshgate`, `internal/store` (access and command rules, schedules) | `TestAccessRules`, `TestAccessRuleConditions`, `TestRuleConditionsOnTheChannel`, `TestCommandRules`, `TestTerminateAndWatch`, `TestTerminalClipboardAndWatermark`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines` |
+| The bastion | `internal/sshgate`, `internal/store` (access and command rules, schedules) | `TestAccessRules`, `TestAccessRuleConditions`, `TestRuleConditionsOnTheChannel`, `TestCommandRules`, `TestTerminateAndWatch`, `TestLockSession`, `TestTerminalClipboardAndWatermark`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines` |
 | The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestReports` |
 | The timeline | `internal/bridge` | `TestTimeline` |
 | The console | `frontend/src/areas`: monitoring, access, vault and platform | No unit tests of its own; `internal/web` tests what serves it |

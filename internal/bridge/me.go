@@ -3,6 +3,7 @@ package bridge
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
@@ -19,23 +20,66 @@ func (b *Bridge) OwnAccount(p store.Principal) (store.Account, bool) {
 	return b.d.Store.Account(p.User)
 }
 
-// SetLanguage keeps the console's language for the person p is (en or zh), audited (preferences). An
-// agent or a token has no preferences of its own (ErrForbidden).
-func (b *Bridge) SetLanguage(p store.Principal, via string, lang i18n.Lang) error {
+// SetPreferences keeps the preferences of the person p is: the console's language (en or zh; "" leaves
+// it) and how the console's terminal looks (nil leaves it; the zero value is Beacon's own look), audited
+// (preferences) when they change. An agent or a token has no preferences of its own (ErrForbidden); a
+// terminal preference the console does not offer is store.ErrBadTerminalPrefs.
+func (b *Bridge) SetPreferences(p store.Principal, via string, lang i18n.Lang, term *store.TerminalPrefs) error {
 	if !p.Person() {
 		return fmt.Errorf("%w: preferences belong to people's accounts", ErrForbidden)
 	}
+	if term != nil {
+		if err := term.Check(); err != nil {
+			return err
+		}
+	}
 	_, err := b.d.Store.UpdateAccountRecorded(p.User, func(a *store.Account) error {
-		a.Language = string(lang)
+		if lang != "" {
+			a.Language = string(lang)
+		}
+		if term != nil {
+			a.Terminal = nil
+			if *term != (store.TerminalPrefs{}) {
+				t := *term
+				a.Terminal = &t
+			}
+		}
 		return nil
 	}, func(before, after store.Account) []store.AuditEntry {
-		if before.Language == after.Language {
+		var changed []string
+		if before.Language != after.Language {
+			changed = append(changed, "language "+after.Language)
+		}
+		if t0, t1 := terminalText(before.Terminal), terminalText(after.Terminal); t0 != t1 {
+			changed = append(changed, "terminal "+t1)
+		}
+		if len(changed) == 0 {
 			return nil
 		}
-		return []store.AuditEntry{{Time: b.now(), Actor: p.Name(), Via: via, Action: "preferences", Target: p.User, Detail: "language " + after.Language}}
+		return []store.AuditEntry{{Time: b.now(), Actor: p.Name(), Via: via, Action: "preferences", Target: p.User, Detail: strings.Join(changed, "; ")}}
 	})
 	if errors.Is(err, store.ErrUnrecorded) {
 		return unrecorded("preferences", p.User)
 	}
 	return err
+}
+
+// terminalText says what terminal preferences hold, for the audit log ("font size 14, font fira-code,
+// theme default"), with default for what is Beacon's own.
+func terminalText(t *store.TerminalPrefs) string {
+	var v store.TerminalPrefs
+	if t != nil {
+		v = *t
+	}
+	size, family, theme := "default", "default", "default"
+	if v.FontSize != 0 {
+		size = fmt.Sprint(v.FontSize)
+	}
+	if v.FontFamily != "" {
+		family = v.FontFamily
+	}
+	if v.Theme != "" {
+		theme = v.Theme
+	}
+	return "font size " + size + ", font " + family + ", theme " + theme
 }

@@ -301,7 +301,7 @@ func addMachineTools(s *mcp.Server, g SSH) {
 			if in.State != "" && in.State != "live" && in.State != "ended" {
 				return nil, sessionsOut{}, errors.New("bad_input: state is live or ended")
 			}
-			ss, err := g.Gate.SessionsFor(p, sshgate.SessionFilter{Machine: in.Machine, Agent: in.Agent, Limit: in.Limit, State: in.State})
+			ss, err := g.Gate.SessionsFor(p, sshgate.SessionFilter{Machine: in.Machine, Agent: in.Agent, Limit: min(in.Limit, 1000), State: in.State})
 			return nil, sessionsOut{Sessions: ss}, err
 		})
 

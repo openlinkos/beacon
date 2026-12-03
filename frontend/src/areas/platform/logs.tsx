@@ -1,12 +1,12 @@
 // The audit log and the sign-in log: table pages. Filters live in the address (?actor=, ?result=, ?from=),
 // the server filters and pages (limit and offset), and "Load more" reads the next page. A row opens a
-// drawer with the whole entry. GET /audit and GET /sign-ins.
+// drawer with the whole entry; Export CSV downloads what the filters select. GET /audit and GET /sign-ins.
 import { useEffect, useMemo, useState } from 'react'
 import { api, errorText } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
-import { DataTable, Drawer, Mono, PageHeader } from '../../ui'
+import { DataTable, Drawer, ExportCSV, Mono, PageHeader } from '../../ui'
 import type { Column } from '../../ui'
 import { device, useMethodName } from './account'
 
@@ -95,7 +95,8 @@ export function AuditPage() {
   ]
   return (
     <div className="page-stack">
-      <PageHeader title={t('Audit log')} subtitle={t('Every change made through the console, the API, MCP, the cards and the command line, with who made it. The log is hash-chained.')} />
+      <PageHeader title={t('Audit log')} subtitle={t('Every change made through the console, the API, MCP, the cards and the command line, with who made it. The log is hash-chained.')}
+        actions={<ExportCSV path="/audit" query={query} />} />
       <DataTable
         label={t('Audit log')}
         rows={log.rows}
@@ -176,6 +177,7 @@ export function SignInsPage() {
         subtitle={admin
           ? t('Every attempt to sign in to the console, for an MCP client and to the SSH channel, whether it worked or not.')
           : t('Your attempts to sign in, whether they worked or not.')}
+        actions={<ExportCSV path="/sign-ins" query={query} />}
       />
       <DataTable
         label={t('Sign-ins')}
