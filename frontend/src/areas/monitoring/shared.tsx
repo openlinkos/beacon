@@ -15,6 +15,7 @@ export type MonitorType = 'http' | 'tcp' | 'ping' | 'dns' | 'push' | 'postgres' 
 export type ServiceType = 'postgres' | 'mysql' | 'sqlserver' | 'mongodb' | 'redis' | 'mqtt' | 'kafka' | 'smtp' | 'snmp' | 'radius'
 export type SQLSettings = { tls?: boolean; ignore_tls?: boolean; username?: string; database?: string; password_file?: string; query?: string; expected?: string }
 export type LoginSettings = { tls?: boolean; ignore_tls?: boolean; username?: string; password_file?: string }
+export type MQTTSettings = LoginSettings & { topic?: string; keyword?: string; json_query?: { path: string; operator?: string; value: string } }
 export type MongoSettings = { tls?: boolean; ignore_tls?: boolean; require_primary?: boolean }
 export type SMTPSettings = { tls?: boolean; starttls?: boolean; ignore_tls?: boolean }
 export const serviceTypes: ServiceType[] = ['postgres', 'mysql', 'sqlserver', 'mongodb', 'redis', 'mqtt', 'kafka', 'smtp', 'snmp', 'radius']
@@ -99,7 +100,7 @@ export type Monitor = {
   mysql?: SQLSettings
   mongodb?: MongoSettings
   redis?: LoginSettings
-  mqtt?: LoginSettings
+  mqtt?: MQTTSettings
   smtp?: SMTPSettings
   grpc?: GRPCSettings
   sqlserver?: SQLSettings

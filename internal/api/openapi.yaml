@@ -1502,7 +1502,7 @@ components:
             ignore_tls: {type: boolean, description: Do not check the certificate}
             require_primary: {type: boolean, description: Up only when the server is the writable primary}
         redis: {$ref: "#/components/schemas/MonitorLogin"}
-        mqtt: {$ref: "#/components/schemas/MonitorLogin"}
+        mqtt: {$ref: "#/components/schemas/MonitorMQTT"}
         smtp:
           type: object
           additionalProperties: false
@@ -1594,6 +1594,26 @@ components:
         ignore_tls: {type: boolean, description: Do not check the certificate}
         username: {type: string, description: "A Redis ACL user (with a password file), or the MQTT user name"}
         password_file: {type: string, description: "A file name in the probes' secrets directory"}
+    MonitorMQTT:
+      type: object
+      description: How an mqtt monitor connects and, with a topic, the message it waits for (Uptime Kuma's MQTT monitor)
+      additionalProperties: false
+      properties:
+        tls: {type: boolean}
+        ignore_tls: {type: boolean, description: Do not check the certificate}
+        username: {type: string, description: The MQTT user name}
+        password_file: {type: string, description: "A file name in the probes' secrets directory"}
+        topic: {type: string, description: "Subscribe to this topic filter (wildcards allowed) and wait for a message within the timeout; a retained one comes at once"}
+        keyword: {type: string, description: The message must contain it}
+        json_query:
+          type: object
+          additionalProperties: false
+          required: [path, value]
+          description: Must hold of the message, read as JSON
+          properties:
+            path: {type: string, examples: ["state"]}
+            operator: {type: string, enum: ["==", "!=", "<", "<=", ">", ">=", contains]}
+            value: {type: string}
     MonitorState:
       type: object
       description: What Beacon judged of a monitor

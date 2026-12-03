@@ -898,3 +898,86 @@ func TestSMTP(t *testing.T) {
 		t.Error("starttls and tls together")
 	}
 }
+
+// fakeMQTTPublish is a broker that takes any CONNECT, answers a SUBSCRIBE (refusing it when refuse is
+// set) and then publishes payload with the QoS given, unless payload is nil.
+func fakeMQTTPublish(payload []byte, qos byte, refuse bool) func(net.Conn) {
+	return func(c net.Conn) {
+		rd := bufio.NewReader(c)
+		read := func() (byte, []byte) {
+			kind, err := rd.ReadByte()
+			if err != nil {
+				return 0, nil
+			}
+			n, mul := 0, 1
+			for {
+				b, err := rd.ReadByte()
+				if err != nil {
+					return 0, nil
+				}
+				n += int(b&0x7f) * mul
+				mul *= 128
+				if b&0x80 == 0 {
+					break
+				}
+			}
+			body := make([]byte, n)
+			_, _ = io.ReadFull(rd, body)
+			return kind, body
+		}
+		if kind, _ := read(); kind != 0x10 {
+			return
+		}
+		_, _ = c.Write([]byte{0x20, 2, 0, 0})
+		kind, sub := read()
+		if kind != 0x82 || len(sub) < 5 {
+			return
+		}
+		code := byte(0)
+		if refuse {
+			code = 0x80
+		}
+		_, _ = c.Write([]byte{0x90, 3, sub[0], sub[1], code})
+		if payload != nil && !refuse {
+			topic := "status/web"
+			body := binary.BigEndian.AppendUint16(nil, uint16(len(topic)))
+			body = append(body, topic...)
+			if qos > 0 {
+				body = append(body, 0, 7)
+			}
+			body = append(body, payload...)
+			_, _ = c.Write(append(append([]byte{0x30 | qos<<1}, mqttLength(len(body))...), body...))
+		}
+		_, _ = io.Copy(io.Discard, rd)
+	}
+}
+
+// TestMQTTMessage: with a topic the probe subscribes and checks the first message with a keyword or a
+// JSON query (QoS 0 or 1), fails a refused subscription as auth, and a topic that stays silent as a
+// timeout. Such a module is of the fifth protocol, and a check without a topic is a mistake.
+func TestMQTTMessage(t *testing.T) {
+	p := &Prober{}
+	mod := func(m MQTTModule) Module {
+		return Module{Prober: "mqtt", Timeout: Duration(500 * time.Millisecond), MQTT: m}
+	}
+	on := serveFake(t, fakeMQTTPublish([]byte(`{"state":"on","load":0.4}`), 0, false))
+	wantReason(t, "the keyword", runService(t, p, mod(MQTTModule{Topic: "status/#", Keyword: `"on"`}), on), "")
+	wantReason(t, "no keyword", runService(t, p, mod(MQTTModule{Topic: "status/#", Keyword: "off"}), on), ReasonKeyword)
+	wantReason(t, "a JSON query", runService(t, p, mod(MQTTModule{Topic: "status/web", JSONQuery: &JSONQuery{Path: "state", Value: "on"}}), on), "")
+	wantReason(t, "a JSON query that does not hold", runService(t, p, mod(MQTTModule{Topic: "status/web", JSONQuery: &JSONQuery{Path: "load", Operator: "<", Value: "0.1"}}), on), ReasonJSON)
+	qos1 := serveFake(t, fakeMQTTPublish([]byte("ready"), 1, false))
+	wantReason(t, "QoS 1", runService(t, p, mod(MQTTModule{Topic: "status/web", Keyword: "ready"}), qos1), "")
+	wantReason(t, "any message", runService(t, p, mod(MQTTModule{Topic: "status/web"}), qos1), "")
+	wantReason(t, "a refused subscription", runService(t, p, mod(MQTTModule{Topic: "secret/#"}), serveFake(t, fakeMQTTPublish(nil, 0, true))), ReasonAuth)
+	wantReason(t, "silence", runService(t, p, mod(MQTTModule{Topic: "status/web"}), serveFake(t, fakeMQTTPublish(nil, 0, false))), ReasonTimeout)
+
+	if m := mod(MQTTModule{Topic: "status/web"}); m.Protocol() != 5 {
+		t.Errorf("a topic is of protocol %d", m.Protocol())
+	}
+	if m := mod(MQTTModule{}); m.Protocol() != 3 {
+		t.Errorf("a connection only is of protocol %d", m.Protocol())
+	}
+	if m := mod(MQTTModule{Keyword: "x"}); m.check() == nil {
+		t.Error("a keyword without a topic")
+	}
+}

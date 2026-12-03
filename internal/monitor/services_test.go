@@ -23,7 +23,7 @@ func TestServiceTypes(t *testing.T) {
 		{ID: "my", Type: TypeMySQL, Target: "[2001:db8::1]:3306", MySQL: &SQL{Username: "probe", PasswordFile: "mysql"}},
 		{ID: "mongo", Type: TypeMongoDB, Target: "mongo.example.com", MongoDB: &MongoDB{RequirePrimary: true}},
 		{ID: "redis", Type: TypeRedis, Target: "cache.example.com:6380", Redis: &Login{TLS: true, Username: "probe", PasswordFile: "redis"}},
-		{ID: "mqtt", Type: TypeMQTT, Target: "broker.example.com", MQTT: &Login{Username: "probe", PasswordFile: "mqtt"}},
+		{ID: "mqtt", Type: TypeMQTT, Target: "broker.example.com", MQTT: &MQTT{Login: Login{Username: "probe", PasswordFile: "mqtt"}}},
 		{ID: "smtp", Type: TypeSMTP, Target: "mail.example.com:587", SMTP: &SMTP{StartTLS: true}},
 	}
 	for _, m := range good {
@@ -58,7 +58,7 @@ func TestServiceTypes(t *testing.T) {
 		"target: a host":    {ID: "a", Type: TypeMySQL, Target: "db.example.com:99999"},
 		"needs a user":      {ID: "a", Type: TypePostgres, Target: "db.example.com", Postgres: &SQL{Query: "SELECT 1"}},
 		"password_file":     {ID: "a", Type: TypeMySQL, Target: "db.example.com", MySQL: &SQL{Username: "u", PasswordFile: "/etc/shadow"}},
-		"mqtt.username":     {ID: "a", Type: TypeMQTT, Target: "broker.example.com", MQTT: &Login{PasswordFile: "mqtt"}},
+		"mqtt.username":     {ID: "a", Type: TypeMQTT, Target: "broker.example.com", MQTT: &MQTT{Login: Login{PasswordFile: "mqtt"}}},
 		"redis.username":    {ID: "a", Type: TypeRedis, Target: "cache.example.com", Redis: &Login{Username: "probe"}},
 		"not both":          {ID: "a", Type: TypeSMTP, Target: "mail.example.com", SMTP: &SMTP{TLS: true, StartTLS: true}},
 		"postgres.expected": {ID: "a", Type: TypePostgres, Target: "db.example.com", Postgres: &SQL{Username: "u", Expected: "a\nb"}},
@@ -165,5 +165,30 @@ func TestGroupUpsideDownRefused(t *testing.T) {
 	p := Monitor{ID: "job", Type: TypePush, UpsideDown: true}
 	if p.Refused() != nil {
 		t.Error("other types keep upside-down")
+	}
+}
+
+// An MQTT monitor with a topic compiles to a module of the fifth protocol that subscribes and checks the
+// message; a keyword without a topic, or a JSON query that does not parse, is refused.
+func TestMQTTMessageMonitor(t *testing.T) {
+	m := Monitor{ID: "lights", Name: "Lights", Type: TypeMQTT, Target: "broker.example.com",
+		MQTT: &MQTT{Topic: "home/lights/#", JSONQuery: &JSONQuery{Path: "state", Value: "on"}}}
+	m.Normalize()
+	if err := m.Check(Known{}); err != nil {
+		t.Fatalf("a good one: %v", err)
+	}
+	mod, err := m.Module()
+	if err != nil || mod.MQTT.Topic != "home/lights/#" || mod.MQTT.JSONQuery == nil || mod.MQTT.JSONQuery.Path != "state" || mod.Protocol() != 5 {
+		t.Fatalf("compiled: %+v %v", mod, err)
+	}
+	for name, q := range map[string]*MQTT{
+		"a keyword without a topic": {Keyword: "on"},
+		"a bad JSON path":           {Topic: "x", JSONQuery: &JSONQuery{Path: "a..b", Value: "1"}},
+	} {
+		bad := Monitor{ID: "x", Name: "X", Type: TypeMQTT, Target: "broker.example.com", MQTT: q}
+		bad.Normalize()
+		if bad.Check(Known{}) == nil {
+			t.Errorf("%s passed", name)
+		}
 	}
 }

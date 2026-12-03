@@ -238,7 +238,11 @@ func (m *Monitor) Module() (*probe.Module, error) {
 		mod.Redis = probe.RedisModule{IPConfig: ip, ServiceTLS: serviceTLS(l.TLS, l.IgnoreTLS), Username: l.Username, PasswordFile: l.PasswordFile}
 	case TypeMQTT:
 		l := orZero(m.MQTT)
-		mod.MQTT = probe.MQTTModule{IPConfig: ip, ServiceTLS: serviceTLS(l.TLS, l.IgnoreTLS), Username: l.Username, PasswordFile: l.PasswordFile}
+		mod.MQTT = probe.MQTTModule{IPConfig: ip, ServiceTLS: serviceTLS(l.TLS, l.IgnoreTLS), Username: l.Username, PasswordFile: l.PasswordFile,
+			Topic: l.Topic, Keyword: l.Keyword}
+		if q := l.JSONQuery; q != nil {
+			mod.MQTT.JSONQuery = &probe.JSONQuery{Path: q.Path, Operator: q.Operator, Value: q.Value}
+		}
 	case TypeSMTP:
 		s := orZero(m.SMTP)
 		mod.SMTP = probe.SMTPModule{IPConfig: ip, ServiceTLS: serviceTLS(s.TLS, s.IgnoreTLS), StartTLS: s.StartTLS}

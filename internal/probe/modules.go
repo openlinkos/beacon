@@ -301,6 +301,13 @@ type MQTTModule struct {
 	ServiceTLS   `yaml:",inline"`
 	Username     string `yaml:"username,omitempty"`
 	PasswordFile string `yaml:"password_file,omitempty"`
+
+	// Protocol 5: with Topic, the probe also subscribes to it (a filter, wildcards allowed) and waits,
+	// within the timeout, for a message, as Uptime Kuma's MQTT monitor does: a retained one comes at once.
+	// Keyword must then be in the message; JSONQuery must hold of it.
+	Topic     string     `yaml:"topic,omitempty"`
+	Keyword   string     `yaml:"keyword,omitempty"`
+	JSONQuery *JSONQuery `yaml:"json_query,omitempty"`
 }
 
 // SMTPModule reads a mail server's greeting (220) and says EHLO; with StartTLS it then upgrades the
@@ -422,7 +429,7 @@ func (d Duration) IsZero() bool { return d == 0 }
 func (m *Module) Protocol() int {
 	h := m.HTTP
 	switch {
-	case h.ProxyURL != "", h.ProxyAuth != nil, h.OAuth2 != nil, h.TLSConfig.fifth(), slices.Contains(FifthProbers, m.Prober):
+	case h.ProxyURL != "", h.ProxyAuth != nil, h.OAuth2 != nil, h.TLSConfig.fifth(), slices.Contains(FifthProbers, m.Prober), m.MQTT.Topic != "":
 		return 5
 	case slices.Contains(FourthProbers, m.Prober):
 		return 4
@@ -542,6 +549,22 @@ func (m *Module) check() error {
 		}
 		if _, err := parseJSONPath(q.Path); err != nil {
 			return fmt.Errorf("json_query.path %q: %w", q.Path, err)
+		}
+	}
+	if q := m.MQTT; q.Topic == "" && (q.Keyword != "" || q.JSONQuery != nil) {
+		return errors.New("mqtt.keyword and mqtt.json_query check a message: they need mqtt.topic")
+	} else if len(q.Topic) > 1024 || strings.ContainsAny(q.Topic, "\x00") {
+		return errors.New("mqtt.topic is a topic filter of at most 1024 bytes")
+	}
+	if q := m.MQTT.JSONQuery; q != nil {
+		if q.Operator == "" {
+			q.Operator = "=="
+		}
+		if !slices.Contains(JSONOperators, q.Operator) {
+			return fmt.Errorf("mqtt.json_query.operator must be one of %s, not %q", strings.Join(JSONOperators, " "), q.Operator)
+		}
+		if _, err := parseJSONPath(q.Path); err != nil {
+			return fmt.Errorf("mqtt.json_query.path %q: %w", q.Path, err)
 		}
 	}
 	if m.HTTP.MaxRedirects < 0 || m.HTTP.MaxRedirects > 30 {

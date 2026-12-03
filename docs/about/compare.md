@@ -15,7 +15,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 52 | 13 | 2 | 1 |
+| Uptime Kuma | 53 | 12 | 2 | 1 |
 | JumpServer | 38 | 5 | 8 | 5 |
 | Vaultwarden and Bitwarden | 33 | 10 | 10 | 1 |
 
@@ -39,7 +39,7 @@ Beacon is closest to the three where they meet what agents need: checks of HTTP 
 | PostgreSQL, MySQL and MariaDB, Redis | Yes | In their own protocols, with an optional query and expected value ([Monitor types](../guide/monitoring.md#types)) |
 | MongoDB | Partial | Asks `hello`, and can require the primary; runs no command of your own ([Monitor types](../guide/monitoring.md#types)) |
 | SMTP | Yes | Greeting, `EHLO` and optional `STARTTLS`; sends no mail ([Monitor types](../guide/monitoring.md#types)) |
-| MQTT | Partial | Checks that the broker accepts a connection; does not subscribe to a topic or check a message ([Monitor types](../guide/monitoring.md#types)) |
+| MQTT | Yes | The connection, or a message on a topic checked with a keyword or a JSON query ([Monitor types](../guide/monitoring.md#types)) |
 | gRPC | Partial | Calls the standard health service only, where Uptime Kuma calls any method and looks for a keyword ([Monitor types](../guide/monitoring.md#types)) |
 | A warning before a certificate expires | Yes | `cert_expiry_days` ([When a monitor is down](../guide/monitoring.md#evaluation)) |
 | Microsoft SQL Server | Yes | Signs in with SQL Server authentication, encrypted as the server asks, and runs a query with an optional expected value; for a named instance, give its port ([SQL Server](../guide/monitoring.md#more-services)) |
@@ -361,7 +361,7 @@ Every row above marked Partial or No, in one place.
 
 **Monitoring, against Uptime Kuma:**
 
-- Partial: JSON queries (a path, not JSONata); DNS (no CAA or SOA); Docker (each probe's own host only); MongoDB (no command of your own); MQTT (connection only); gRPC (health service only); Kafka (SASL/PLAIN only); SNMP (no v3); game servers (Minecraft and the Source engine only); HTTP authentication (no NTLM); notification services (28 against about 90); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
+- Partial: JSON queries (a path, not JSONata); DNS (no CAA or SOA); Docker (each probe's own host only); MongoDB (no command of your own); gRPC (health service only); Kafka (SASL/PLAIN only); SNMP (no v3); game servers (Minecraft and the Source engine only); HTTP authentication (no NTLM); notification services (28 against about 90); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
 - No: a real browser and Tailscale monitors.
 
 **The bastion, against JumpServer:**
