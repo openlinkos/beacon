@@ -416,7 +416,8 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, c Sessio
 	case errors.Is(err, store.ErrBadCredentials):
 		s.Auth.countFailure(r, c.Account.Username)
 		writeError(w, http.StatusForbidden, "auth.bad_password", "the current password is wrong")
-	case passwordError(w, err):
+	case errors.Is(err, store.ErrPasswordShort), errors.Is(err, store.ErrPasswordLong), errors.Is(err, store.ErrPasswordUsername), errors.Is(err, store.ErrPasswordCommon):
+		writeError(w, http.StatusBadRequest, "password.weak", err.Error())
 	default:
 		s.peopleError(w, err, "user.not_found")
 	}

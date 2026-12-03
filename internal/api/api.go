@@ -54,12 +54,10 @@ type Server struct {
 }
 
 // Register adds the API's routes to mux. It also gives the sign-in the server's mailer, for email codes
-// (emailcodes.go), and the store the owner's rules for new passwords (passwordrules.go), which every
-// password set through it meets.
+// (emailcodes.go).
 func (s *Server) Register(mux *http.ServeMux) {
 	if s.Auth != nil {
 		s.Auth.Mail = s.Mail
-		s.Auth.Store.SetPasswordCheck(s.Auth.CheckNewPassword)
 	}
 	mux.HandleFunc("GET /api/v1/openapi.yaml", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml; charset=utf-8")

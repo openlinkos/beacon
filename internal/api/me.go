@@ -14,7 +14,6 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/mail"
-	"github.com/openlinkos/beacon/internal/passwords"
 	"github.com/openlinkos/beacon/internal/store"
 	buildinfo "github.com/openlinkos/beacon/internal/version"
 )
@@ -70,11 +69,6 @@ type Me struct {
 	// Email is a person's address for Beacon's own email, and EmailVerified whether they confirmed it.
 	Email         string `json:"email,omitempty"`
 	EmailVerified bool   `json:"email_verified,omitempty"`
-
-	// PasswordRules, for a person, are the owner's rules a new password meets (passwordrules.go), and
-	// PasswordBelowRules says their password did not meet them when they last signed in with it.
-	PasswordRules      *passwords.Rules `json:"password_rules,omitempty"`
-	PasswordBelowRules bool             `json:"password_below_rules,omitempty"`
 }
 
 // MeLinks are where the console points people for more.
@@ -168,7 +162,6 @@ func (s *Server) MeOf(p store.Principal, lang i18n.Lang) Me {
 		if p.Person() {
 			out.DisplayName = acc.DisplayName
 			out.Email, out.EmailVerified = acc.Email, mail.Confirmed(acc)
-			out.PasswordRules, out.PasswordBelowRules = s.Auth.rulesView(), s.Auth.PasswordBelowRules(acc)
 			t := terminalOf(acc)
 			out.Terminal = &t
 		}

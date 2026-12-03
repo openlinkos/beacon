@@ -13,7 +13,6 @@ import (
 
 	"github.com/openlinkos/beacon/internal/clientip"
 	"github.com/openlinkos/beacon/internal/mail"
-	"github.com/openlinkos/beacon/internal/passwords"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -44,9 +43,6 @@ type Auth struct {
 	// Mail is the system mailer, which sends email codes (emailcodes.go); Server.Register sets it to the
 	// server's own. nil sends none, and email codes are not offered.
 	Mail *mail.Service
-	// Breaches checks new passwords against known breaches when the owner's rules ask
-	// (passwordrules.go); nil asks Have I Been Pwned's range API itself.
-	Breaches *passwords.Breaches
 
 	mu            sync.Mutex
 	fails         windows[netip.Prefix]

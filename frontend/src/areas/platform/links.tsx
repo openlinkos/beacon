@@ -1,21 +1,15 @@
 // The pages a one-time link opens, before anyone is signed in: setting Beacon up with its first owner
 // (/setup, from beacon setup), joining with an invitation (/join), choosing a new password with a reset
 // link (/reset) and confirming an email address (/verify). Each reads what its link is for (GET
-// /api/v1/links/{code}), with the owner's password rules for a new password, and uses it (POST), which
-// signs the person in, or sends them to sign in when their account has two-factor sign-in; confirming an
-// address signs nobody in.
+// /api/v1/links/{code}) and uses it (POST), which signs the person in, or sends them to sign in when their
+// account has two-factor sign-in; confirming an address signs nobody in.
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, ApiError, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
-import { minLength, PasswordRulesHelp, usePasswordProblem } from './passwordrules'
-import type { PasswordRules } from './passwordrules'
 import { AuthLayout } from './signin'
 
-type LinkInfo = {
-  kind: 'setup' | 'invite' | 'reset' | 'verify'; role?: string; note?: string; invited_by?: string; user?: string; email?: string; expires: string
-  tokens?: string[]; password_rules?: PasswordRules
-}
+type LinkInfo = { kind: 'setup' | 'invite' | 'reset' | 'verify'; role?: string; note?: string; invited_by?: string; user?: string; email?: string; expires: string; tokens?: string[] }
 
 type LinkRoute = 'setup' | 'join' | 'reset' | 'verify'
 
@@ -30,7 +24,6 @@ export function LinkPage({ route, code }: { route: LinkRoute; code: string }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
-  const rulesProblem = usePasswordProblem()
 
   const heading = { setup: t('Set Beacon up'), join: t('Join Beacon'), reset: t('Choose a new password'), verify: t('Confirm your email address') }[route]
   const roleName = (role?: string) => ({ viewer: t('Viewer'), oncall: t('On call'), operator: t('Operator'), owner: t('Owner') } as Record<string, string>)[role ?? ''] ?? role ?? ''
@@ -54,9 +47,7 @@ export function LinkPage({ route, code }: { route: LinkRoute; code: string }) {
       case 'user.reserved': return t('That username is reserved; choose another.')
       case 'user.exists': return t('Someone has this username; choose another.')
       case 'bad_input': return t('The display name is at most 64 characters.')
-      case 'password.weak': case 'password.too_short': case 'password.too_few_kinds': case 'password.too_guessable': case 'password.breached':
-      case 'password.check_unavailable':
-        return rulesProblem(err) ?? t('That did not work; the log says why.')
+      case 'password.weak': return t('At least 10 characters; not your username, not one of the commonest passwords.')
       case 'auth.too_many_failures': return t('Too many failed sign-ins; try again in a few minutes.')
       case 'audit.not_recorded': return t('The audit log cannot be written now, so nothing was changed; try again once it can.')
     }
@@ -157,12 +148,12 @@ export function LinkPage({ route, code }: { route: LinkRoute; code: string }) {
         )}
         <label className="field">
           <span>{info.kind === 'reset' ? t('New password') : t('Password')}</span>
-          <input name="password" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="new-password" required minLength={minLength(info.password_rules)} maxLength={1024} autoFocus={info.kind === 'reset'} />
-          <small><PasswordRulesHelp rules={info.password_rules} /></small>
+          <input name="password" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="new-password" required minLength={10} maxLength={1024} autoFocus={info.kind === 'reset'} />
+          <small>{t('At least 10 characters; not your username, not one of the commonest passwords.')}</small>
         </label>
         <label className="field">
           <span>{t('Password again')}</span>
-          <input name="again" type="password" value={again} onChange={e => setAgain(e.target.value)} autoComplete="new-password" required minLength={minLength(info.password_rules)} maxLength={1024} />
+          <input name="again" type="password" value={again} onChange={e => setAgain(e.target.value)} autoComplete="new-password" required minLength={10} maxLength={1024} />
         </label>
         {info.kind === 'reset' && info.tokens?.length ? (
           <label className="choice">

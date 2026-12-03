@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c039fc2a
+sourceHash: sha256-1deb492f
 ---
 
 # 系统设置
@@ -122,19 +122,13 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 
 ## 登录 {#signing-in}
 
-成员如何登录控制台（[两步验证](../guide/people.md#two-factor-sign-in)），以及新密码的规则，即对象 `security.password`（[密码规则](../guide/people.md#password-rules)）。下面每个键都在**设置 › 安全**（分区 `security`）里。
+成员如何登录控制台（[两步验证](../guide/people.md#two-factor-sign-in)）。新密码至少 10 个字符，不能是用户名，也不能是最常见的密码；这一点没有设置项。下面每个键都在**设置 › 安全**（分区 `security`）里。
 
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
 | `security.require_two_factor` | 布尔 | `false` | 每个人登录时都还要第二步验证：身份验证器应用、通行密钥或安全密钥，或者邮箱验证码。还没有的人，下次登录时先设置好身份验证器应用，才能进入控制台；开启期间谁也不能移除自己最后一种第二步验证。已经打开的会话持续到各自结束 |
 | `security.session_lifetime` | 时长 | `12h` | 一次控制台登录的有效期。介于 `1h` 与 30 天（`720h`）之间 |
 | `security.recent_sign_in` | 时长 | `10m` | 登录或再次输入密码之后，多长时间内算作"最近登录"，可以做显示密钥、导出这类敏感操作。介于 `1m` 与 `12h` 之间 |
-| `security.password.min_length` | 整数 | `10` | 新密码至少有多少个字符。介于 `10` 与 `128` 之间 |
-| `security.password.min_character_kinds` | 整数 | `0` | 新密码至少包含四类字符中的几类：小写字母、大写字母、数字、符号。介于 `0` 与 `4` 之间 |
-| `security.password.min_strength` | 整数 | `0` | 新密码的最低强度，用密码库报告的那套估算：`0`（不限）到 `4`（强） |
-| `security.password.refuse_breached` | 布尔 | `false` | 拒绝在已知数据泄露中出现过的新密码。Beacon 向 Have I Been Pwned 的 range API 查询时只发送密码 SHA-1 的五位十六进制数字，并要求填充；连不上这个 API 时拒绝密码 |
-
-密码规则在设置密码时生效：用邀请链接或初始设置链接加入、用重设链接设置新密码，以及在**我的账号**里修改密码。已经设置的密码保持不变；密码不再符合规则的人，下次登录后会在**我的账号**上看到提示。
 
 ## 邮件 {#email}
 
