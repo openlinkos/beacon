@@ -115,6 +115,9 @@ func usage(w io.Writer) {
   beacon machine list | machine remove NAME | machine ca
   beacon machine set NAME [-accounts a,b:note] [-labels k=v,…] [-groups g,…] [-platform P] [-note T] [-critical B]
          [-gateway MACHINE|-]
+  beacon machine login NAME [-account A] [-username U] [-password-file FILE|-] [-login-prompt RE]
+         [-password-prompt RE] [-shell-prompt RE] | machine login NAME [-account A] -clear
+                                              the login Beacon keeps for a Telnet device and signs in with
   beacon machine who NAME                     who reaches it, as which accounts, through which rules
   beacon machine group list | add NAME [-parent ID] | remove ID | put ID MACHINE… | take ID MACHINE…
   beacon access list | access remove ID | access enable ID | access disable ID
@@ -303,6 +306,13 @@ func serve(args []string, stderr io.Writer) int {
 		return 1
 	}
 	st.SetTwoFactorKey(twoFactorKey)
+	// The logins Beacon keeps for Telnet devices are sealed with a key of their own, too.
+	loginKey, err := secrets.DeriveAEAD(masterKey, "beacon/machine-logins/v1")
+	if err != nil {
+		log.Error("cannot derive the key for devices' logins", "err", err)
+		return 1
+	}
+	st.SetMachineLoginKey(loginKey)
 
 	mgr, err := config.OpenManager(st, masterKey, boot.Seed)
 	if err != nil {

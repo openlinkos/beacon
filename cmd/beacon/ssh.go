@@ -123,6 +123,8 @@ func machine(args []string, stdout, stderr io.Writer) int {
 		return machineGroupCmd(args[1:], stdout, stderr)
 	case "set":
 		return machineSetCmd(args[1:], stdout, stderr)
+	case "login":
+		return machineLoginCmd(args[1:], stdout, stderr)
 	case "who":
 		return machineWhoCmd(args[1:], stdout, stderr)
 	case "add":
@@ -194,7 +196,7 @@ func machine(args []string, stdout, stderr io.Writer) int {
 			at += " through the gateway " + a.Machine.Gateway
 		}
 		if a.Machine.Protocol == store.ProtocolTelnet {
-			fmt.Fprintf(stdout, "added the Telnet device %s at %s; people open it in the console's terminal and sign in at its prompt\n", a.Machine.Name, at)
+			fmt.Fprintf(stdout, "added the Telnet device %s at %s; give Beacon its login (beacon machine login %s -username USER -password-file -) for agents to reach it, or people sign in at its prompt\n", a.Machine.Name, at, a.Machine.Name)
 			fmt.Fprintln(stdout, "Telnet is not encrypted and Beacon cannot verify the device: use it on networks you trust, or through a gateway in the device's network")
 			return 0
 		}

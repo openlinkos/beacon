@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-8f44e199
+sourceHash: sha256-af4d011a
 ---
 
 # 命令行
@@ -28,7 +28,7 @@ docker exec beacon beacon token list
 | `user` | 成员：[list、invite、disable、enable、role、machines、reset](#beacon-setup-user-agent) |
 | `agent` | 某个成员名下的 Agent：[add、list、machines、remove](#beacon-setup-user-agent) |
 | `token` | 凭据：[create、list、revoke、ssh-key、machines、claim](#beacon-token) |
-| `machine` | 机器：[add、set、who、group、connector、list、remove、ca](#beacon-machine-ssh) |
+| `machine` | 机器：[add、set、login、who、group、connector、list、remove、ca](#beacon-machine-ssh) |
 | `access` | 访问规则和命令规则：[list、add、remove、enable、disable、reach、commands](#beacon-machine-ssh) |
 | `ssh` | SSH 通道：[pause、resume、status、terminate、lock、unlock](#beacon-machine-ssh) |
 | `enroll` | 机器的网关令牌：[probe、host 或 heartbeat](#beacon-enroll-silence-drill) |
@@ -104,10 +104,11 @@ docker exec beacon beacon token list
 
 | 子命令 | 参数 | 作用 |
 | --- | --- | --- |
-| `add` NAME HOST[:PORT] | `-protocol`、`-gateway`、`-user`、`-accounts`、`-labels`、`-groups`、`-databases`、`-platform`、`-critical`、`-note`、`-replace`、`-key`、`-host-key` | 固定机器的 host key 并按地址到达它。`-gateway` 指定另一台机器，Beacon 像 `ssh -J` 一样经它到达这台机器，用于 Beacon 到不了的网络中的机器：这时 HOST[:PORT] 是它在网关网络中的地址（[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）。`-user` 是机器上的默认账号（默认 `beacon`）；`-accounts` 是更多账号，`name` 或 `name:note`，逗号分隔（它打印的配置只为这些账号信任 Beacon 的证书）；`-labels` 是 `key=value` 标签；`-groups` 是它所在的机器分组；`-databases` 是它后面属于数据库的端口，`port=postgres` 或 `port=mysql`，逗号分隔，转发到这些端口时会记录 SQL 语句（不填时 5432 和 3306 按各自的数据库读取；[连数据库](../guide/machines.md#databases)）；`-platform` 为 `linux` 或 `other`；`-critical` 标记为核心机器，只有点名它的规则和 owner 能到；`-note` 写明它是什么；`-replace` 重新固定已添加机器的 host key。`-protocol telnet` 添加一台由人在控制台终端里打开的 Telnet 设备：默认端口 23，通过地址或 `-gateway` 访问，没有 host key，也不需要设置；协议和地址一样，只有用 `-replace` 才会改变（[Telnet 设备](../guide/machines.md#telnet-devices)） |
+| `add` NAME HOST[:PORT] | `-protocol`、`-gateway`、`-user`、`-accounts`、`-labels`、`-groups`、`-databases`、`-platform`、`-critical`、`-note`、`-replace`、`-key`、`-host-key` | 固定机器的 host key 并按地址到达它。`-gateway` 指定另一台机器，Beacon 像 `ssh -J` 一样经它到达这台机器，用于 Beacon 到不了的网络中的机器：这时 HOST[:PORT] 是它在网关网络中的地址（[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）。`-user` 是机器上的默认账号（默认 `beacon`）；`-accounts` 是更多账号，`name` 或 `name:note`，逗号分隔（它打印的配置只为这些账号信任 Beacon 的证书）；`-labels` 是 `key=value` 标签；`-groups` 是它所在的机器分组；`-databases` 是它后面属于数据库的端口，`port=postgres` 或 `port=mysql`，逗号分隔，转发到这些端口时会记录 SQL 语句（不填时 5432 和 3306 按各自的数据库读取；[连数据库](../guide/machines.md#databases)）；`-platform` 为 `linux` 或 `other`；`-critical` 标记为核心机器，只有点名它的规则和 owner 能到；`-note` 写明它是什么；`-replace` 重新固定已添加机器的 host key。`-protocol telnet` 添加一台 Telnet 设备，它有 shell 和命令，没有文件：默认端口 23，通过地址或 `-gateway` 访问，没有 host key，也不需要设置；协议和地址一样，只有用 `-replace` 才会改变，重新添加会删除 Beacon 保存的登录信息（[Telnet 设备](../guide/machines.md#telnet-devices)） |
 | `add` NAME connector | 同上 | NAT 后的机器，用 `ssh -R` 向外连到 Beacon；`-key` 是它外连用的公钥，`-host-key` 它的 host key（缺省在首次连接时学习） |
 | `import` FILE | `-commit` | 逐行检查一个 CSV 机器文件（`name`、`address`、`accounts`、`groups`、`labels`、`note`）；加 `-commit` 时添加没有问题的行，并打印它们还剩什么要做（[从文件导入机器](../guide/machines.md#import-machines)） |
 | `set` NAME | `-accounts`、`-labels`、`-groups`、`-databases`、`-platform`、`-note`、`-critical`、`-gateway` | 修改机器的设置：给出的每个参数替换对应设置（`-labels -`、`-groups -` 和 `-databases -` 清空；`-critical true` 或 `false`；`-gateway MACHINE` 修改它的线路，`-gateway -` 让 Beacon 自己连接它的地址） |
+| `login` NAME | `-account`、`-username`、`-password-file`、`-login-prompt`、`-password-prompt`、`-shell-prompt`、`-clear` | 保存 Beacon 登录 Telnet 设备时某个账号（`-account`；不填则是默认账号）所用的登录信息：`-username` 是设备用户名，`-password-file FILE` 是密码，从文件读取，或用 `-` 从标准输入读取，从不写在命令行里；提示符是正则表达式（`""` 表示默认值）。没给的参数保持已保存的内容。`-clear` 删除它。Beacon 之后不再显示它（[Telnet 设备](../guide/machines.md#telnet-devices)） |
 | `who` NAME | | 谁能到达这台机器：每个人、Agent 和令牌，以哪些账号、能做什么、经由哪些规则 |
 | `group` | `-parent` | 机器树：`group list`、`group add NAME [-parent ID]`、`group remove ID`、`group put ID MACHINE…` 和 `group take ID MACHINE…` |
 | `connector` NAME | `-key` | 设置或更换连接器机器外连用的密钥 |

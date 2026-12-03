@@ -119,7 +119,7 @@ func TestCommandRules(t *testing.T) {
 		t.Errorf("run_command: %v", err)
 	}
 	r, err := e.g.Run(ctx, who, "box", RunInput{Command: "systemctl restart x 2>/dev/null; exit 3"})
-	if err != nil || r.ExitCode != 3 {
+	if err != nil || r.ExitCode == nil || *r.ExitCode != 3 {
 		t.Fatalf("an alerted command: %+v %v", r, err)
 	}
 	if !strings.Contains(e.bot.all(), "High-risk command (rule restarts)") || !strings.Contains(e.bot.all(), "refused claude-code's command") {

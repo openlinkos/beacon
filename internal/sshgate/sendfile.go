@@ -65,7 +65,7 @@ func (g *Gate) SendFile(ctx context.Context, who Actor, in SendFileInput, conten
 	if !ok || !p.Has("machines:ssh") {
 		return store.Job{}, fmt.Errorf("%w: sending files requires the machines:ssh scope", ErrForbidden)
 	}
-	machines, err := g.jobMachines(p, JobInput{Machines: in.Machines, Groups: in.Groups})
+	machines, err := g.jobMachines(p, JobInput{Machines: in.Machines, Groups: in.Groups, files: true})
 	if err != nil {
 		return store.Job{}, err
 	}

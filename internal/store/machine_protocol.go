@@ -9,11 +9,12 @@ import (
 )
 
 // Protocols. A machine is reached over SSH unless it says otherwise. A Telnet device (a switch, a router,
-// an old appliance) is reached over Telnet, by people in the console's browser terminal only: Beacon
-// signs in as nobody there, keeps no host key for it and signs no certificate, and the person types the
-// device's own login at its prompt. It is reached at its address or through a gateway, which is a machine
-// reached over SSH; it runs no connector of its own, and no machine goes through it. The protocol is part
-// of the enrolment, as the address is: it changes only when the machine is registered again.
+// an old appliance) is reached over Telnet, for its shell and commands typed at its prompt: Beacon keeps
+// no host key for it and signs no certificate; it signs in with the device's own login, which it keeps
+// for the account (machine_logins.go), or a person types it. It is reached at its address or through a
+// gateway, which is a machine reached over SSH; it runs no connector of its own, and no machine goes
+// through it. The protocol is part of the enrolment, as the address is: it changes only when the machine
+// is registered again.
 
 // Machine protocols (Machine.Protocol keeps none for SSH).
 const (

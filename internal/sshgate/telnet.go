@@ -1,9 +1,11 @@
 package sshgate
 
 // Telnet devices. A switch, a router or an old appliance that speaks only Telnet is a machine of protocol
-// telnet (store/machine_protocol.go). People reach it in the console's browser terminal, and nowhere
-// else: agents, the tools, ssh and its copies and forwards, jobs and the menu of machines refuse it
-// (ErrTelnet). Reaching it is the shell action, so access rules apply to it as to any machine's shell.
+// telnet (store/machine_protocol.go). People and agents reach its shell: in the console's browser
+// terminal, the menu of machines, an ssh client through the channel, and run_command and jobs, which type
+// a command line at its prompt (telnet_run.go). It has no files: the file tools, scp, sftp and forwarded
+// ports refuse it (ErrTelnet). A shell is the shell action and a command the exec action, so access
+// rules apply to it as to any machine.
 //
 // Telnet is not encrypted, and the device shows no key that Beacon could pin: Beacon cannot tell the
 // device from anything else at its address. So a device is best reached through a gateway, a machine in
@@ -11,10 +13,11 @@ package sshgate
 // through a direct-tcpip channel exactly as the gateway's hop for an SSH machine, and the plaintext stays
 // on the device's network. A device dialled at a name that turns out to be Beacon's own host is refused.
 //
-// Beacon signs in as nobody: the person types the device's login at its prompt. Each session is recorded
-// as an SSH browser session is (asciicast v3, the record, live watch, lock, share, terminate, Recheck, the
-// audit log), and its transcript is the lines entered, each checked against the command rules first, as
-// on an SSH shell without the shell integration. What is typed while the device reads a password is
+// Beacon signs in with the login it keeps for the account (telnet_login.go), before anyone may type;
+// without one, a person types the device's login at its prompt. Each session is recorded as an SSH
+// browser session is (asciicast v3, the record, live watch, lock, share, terminate, Recheck, the audit
+// log), and its transcript is the lines entered, each checked against the command rules first, as on an
+// SSH shell without the shell integration. What a person types while the device reads a password is
 // neither recorded nor checked: Beacon tells by the device's prompt (Password:, and the like), by the line
 // after a login prompt typed before the device printed anything more, and by a device in line mode that
 // takes over the echo after printing text, as old devices do to hide a password. The recording says only
@@ -79,23 +82,24 @@ const (
 // ErrTelnetUnreachable is a Telnet device Beacon could not connect to at its address.
 var ErrTelnetUnreachable = fmt.Errorf("%w over Telnet", ErrUnreachable)
 
-// telnetError refuses work on the Telnet device m that is not a person's shell in the browser terminal.
+// telnetError refuses work on the Telnet device m that is neither a shell nor a command: it has no files,
+// and takes no forwards.
 func telnetError(m store.Machine) error {
-	return fmt.Errorf("%w: %s; a person opens it in the console's terminal, and agents, the tools, ssh, scp, sftp and forwards do not reach it", ErrTelnet, m.Name)
+	return fmt.Errorf("%w: %s has no files to read, write, search or copy (scp, sftp) and takes no forwarded ports; open its shell (the console's terminal, or ssh) or run commands on it (run_command)", ErrTelnet, m.Name)
 }
 
-// mayTelnet reports whether who may open a shell on the Telnet device m: a person, in the console's
-// browser terminal. The access rules are checked as for any shell.
-func (g *Gate) mayTelnet(who Actor, m store.Machine) error {
+// typist reports whether who may type a device's login at its prompt: a person may; an agent never holds
+// a device's login, so Beacon signs in for it or the device asks for none.
+func (g *Gate) typist(who Actor) bool {
 	p, ok := g.principal(who)
-	if who.Via != "console" || !ok || !p.Person() {
-		return telnetError(m)
-	}
-	return nil
+	return ok && p.Person()
 }
 
 // telnetShell opens a recorded Telnet session on m, a Telnet device admitted for who's shell, and passes
-// the terminal's events to it until either side ends it.
+// the terminal's events to it until either side ends it: the console's browser terminal, the menu of
+// machines, or an ssh client's session through the channel (conn.telnetSession). Beacon signs in first
+// with the login it keeps for the account; without one a person types it, and an agent reaches only a
+// device that asks for none (telnet_login.go).
 func (g *Gate) telnetShell(ctx context.Context, who Actor, m store.Machine, io ShellIO) (Transcript, error) {
 	connID := newID(g.now())
 	ctx, cancel := context.WithCancel(ctx)
@@ -110,6 +114,10 @@ func (g *Gate) telnetShell(ctx context.Context, who Actor, m store.Machine, io S
 	defer untrack()
 	if err := g.stillCheck(who, m, store.ActionShell); err != nil {
 		g.refuseAudit(who, m.Name, err)
+		return Transcript{}, err
+	}
+	login, err := g.telnetLoginFor(m)
+	if err != nil {
 		return Transcript{}, err
 	}
 
@@ -131,54 +139,59 @@ func (g *Gate) telnetShell(ctx context.Context, who Actor, m store.Machine, io S
 	if err := s.start("shell", ""); err != nil {
 		return Transcript{}, err
 	}
-	echo := func(b []byte) error { // what Beacon echoes for a device that does not: shown and recorded as output
+	out := readDevice(tc, login.scrubbed())
+	defer out.stop()
+	echo := func(b []byte) error { // what Beacon shows: the device's output while it signs in, and its echo for a device that does not
 		if len(b) == 0 {
 			return nil
 		}
-		out, ok := s.output(b, false)
+		shown, ok := s.output(b, false)
 		if !ok {
 			return errUnrecorded
 		}
-		if len(out) > 0 {
-			_, _ = term.Write(out)
+		if len(shown) > 0 {
+			_, _ = term.Write(shown)
 		}
 		return nil
 	}
-	s.takeTelnetInput(tc.secrets, &lineScreen{g: g, who: who, m: m, s: s},
-		func(p []byte) error {
-			e, err := tc.send(p)
-			if err != nil {
-				return err
-			}
-			return echo(e)
-		},
-		func(p []byte) error {
-			e, err := tc.sendHidden(p)
-			if err != nil {
-				return err
-			}
-			return echo(e)
-		})
 	if err := tc.offer(); err != nil {
 		s.finish(nil, false)
 		return Transcript{}, fmt.Errorf("%w: %s: %v", ErrTelnetUnreachable, where(m), err) //nolint:errorlint // one wrapped error is enough
 	}
 	g.terminalStarted(who, m, s, io)
 
+	if login.kept || !g.typist(who) {
+		// What is typed meanwhile waits in the terminal's events, as a terminal's type-ahead does, and
+		// reaches the device once Beacon has signed in; a resize waits too.
+		if err := g.signIn(m, s, tc, out, echo, login); err != nil {
+			cancel()
+			_ = nc.Close()
+			t, stopped := g.terminalEnd(s.finish(nil, true), who, m, ended.Load())
+			if stopped != nil { // ended by a person, its access, or its recording, rather than by the device
+				return t, stopped
+			}
+			return t, err
+		}
+	}
+	s.takeTelnetInput(tc.secrets, &lineScreen{g: g, who: who, m: m, s: s},
+		func(p []byte) error { return tc.send(p, echo) },
+		func(p []byte) error { return tc.sendHidden(p, echo) })
 	inputDone := make(chan struct{})
 	go func() {
 		defer close(inputDone)
 		closeDevice := func() { _ = nc.Close() }
 		g.terminalInput(ctx, who, m, s, io.Events, func(c, r int) { _ = tc.resize(c, r) }, closeDevice, closeDevice)
 	}()
-	relay(term, tc, func(p []byte) ([]byte, bool) { return s.output(p, false) })
-
-	cancel()
-	_ = nc.Close()
-	select {
-	case <-inputDone:
-	case <-time.After(250 * time.Millisecond):
+	end := func() {
+		cancel()
+		_ = nc.Close()
+		select {
+		case <-inputDone:
+		case <-time.After(250 * time.Millisecond):
+		}
 	}
+	relay(term, out, func(p []byte) ([]byte, bool) { return s.output(p, false) })
+	end()
 	return g.terminalEnd(s.finish(nil, true), who, m, ended.Load())
 }
 
@@ -322,34 +335,37 @@ func (c *telnetConn) Read(p []byte) (int, error) {
 	}
 }
 
-// send sends what was typed and returns what Beacon echoes of it: nothing while the device echoes.
-func (c *telnetConn) send(p []byte) ([]byte, error) {
-	if err := c.write(telnetInput(p)); err != nil {
-		return nil, err
-	}
+// send sends what was typed, once show has shown what Beacon echoes of it: nothing while the device
+// echoes. As a terminal that echoes locally does, Beacon shows the input before the device has it, so
+// that the device's answer never comes before it; and who echoes is read then too: a device may answer a
+// line by taking the echo over (to read a password next), which is about what is typed after the line.
+func (c *telnetConn) send(p []byte, show func([]byte) error) error {
+	remote := c.remoteEcho()
 	shown := c.localEcho(p)
-	c.mu.Lock()
-	remote := c.codec.echoes()
-	c.mu.Unlock()
-	if remote {
-		return nil, nil
+	if !remote && len(shown) > 0 {
+		if err := show(shown); err != nil {
+			return err
+		}
 	}
-	return shown, nil
+	return c.write(telnetInput(p))
 }
 
-// sendHidden sends what was typed at a password prompt: Beacon echoes none of it, only the new line
-// when it ends, for a device that does not echo.
-func (c *telnetConn) sendHidden(p []byte) ([]byte, error) {
-	if err := c.write(telnetInput(p)); err != nil {
-		return nil, err
-	}
+// remoteEcho reports whether the device echoes what is typed now.
+func (c *telnetConn) remoteEcho() bool {
 	c.mu.Lock()
-	remote := c.codec.echoes()
-	c.mu.Unlock()
-	if !remote && bytes.ContainsAny(p, "\r\n") {
-		return []byte("\r\n"), nil
+	defer c.mu.Unlock()
+	return c.codec.echoes()
+}
+
+// sendHidden sends what was typed at a password prompt: Beacon shows none of it, only the new line when
+// it ends, for a device that does not echo.
+func (c *telnetConn) sendHidden(p []byte, show func([]byte) error) error {
+	if !c.remoteEcho() && bytes.ContainsAny(p, "\r\n") {
+		if err := show([]byte("\r\n")); err != nil {
+			return err
+		}
 	}
-	return nil, nil
+	return c.write(telnetInput(p))
 }
 
 // localEcho is what a terminal shows of what was typed, for a device that does not echo: the printable

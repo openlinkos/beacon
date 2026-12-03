@@ -16,7 +16,9 @@ import (
 // Jobs: one command on several machines at once, each machine's run a recorded session of its own.
 // People start them from the console as batches; agents start them with run_command on several
 // machines, or with background, and follow them with get_job. A job runs on the instance that holds
-// the channel; one running when Beacon stops is marked interrupted when it starts again.
+// the channel; one running when Beacon stops is marked interrupted when it starts again. On a Telnet
+// device the command is typed at its prompt (telnet_run.go), which reports no exit status: a run that got
+// its prompt back is done, rather than ok or failed.
 
 // MaxJobMachines is how many machines one job runs on at most.
 const MaxJobMachines = 100
@@ -36,7 +38,12 @@ type JobInput struct {
 	Background bool     `json:"-"`
 
 	schedule string // the schedule (store.JobSchedule) whose run this is
+	files    bool   // a file sent (sendfile.go): a Telnet device in a group, which has no files, is passed by
 }
+
+// JobRan is a machine's state in a job when the command ran to its end on a Telnet device, which reports
+// no exit status.
+const JobRan = "done"
 
 // ErrNoJob is a job that does not exist, or that the caller may not see.
 var ErrNoJob = errors.New("no such job")
@@ -71,8 +78,8 @@ func (g *Gate) jobMachines(p store.Principal, in JobInput) ([]string, error) {
 			if !ok {
 				return nil, fmt.Errorf("%w: no machine group %q", ErrBadInput, id)
 			}
-			for _, m := range g.d.Store.Machines() { // a Telnet device in a group runs no command; one named is refused
-				if slices.ContainsFunc(m.Groups, func(gid string) bool { return slices.Contains(ids, gid) }) && p.Reaches(m.Name) && !m.Telnet() {
+			for _, m := range g.d.Store.Machines() { // a Telnet device in a group takes no file; one named is refused
+				if slices.ContainsFunc(m.Groups, func(gid string) bool { return slices.Contains(ids, gid) }) && p.Reaches(m.Name) && (!in.files || !m.Telnet()) {
 					out = append(out, m.Name)
 				}
 			}
@@ -170,15 +177,22 @@ func (g *Gate) runJob(ctx context.Context, who Actor, in JobInput, rj *runningJo
 	g.jobs.mu.Lock()
 	delete(g.jobs.by, j.ID)
 	g.jobs.mu.Unlock()
-	ok, failed := 0, 0
+	ok, ran, failed := 0, 0, 0
 	for _, r := range j.Results {
-		if r.State == "ok" {
+		switch r.State {
+		case "ok":
 			ok++
-		} else {
+		case JobRan:
+			ran++
+		default:
 			failed++
 		}
 	}
-	g.echo.queue(who.Name, fmt.Sprintf("%d machines", len(j.Results)), i18n.T(g.lang(), "job %s: %d succeeded, %d did not: %s", j.ID, ok, failed, short(j.Command, 120)))
+	text := i18n.T(g.lang(), "job %s: %d succeeded, %d did not: %s", j.ID, ok, failed, short(j.Command, 120))
+	if ran > 0 {
+		text = i18n.T(g.lang(), "job %s: %d succeeded, %d ran on Telnet devices, which report no exit status, %d did not: %s", j.ID, ok, ran, failed, short(j.Command, 120))
+	}
+	g.echo.queue(who.Name, fmt.Sprintf("%d machines", len(j.Results)), text)
 }
 
 // runJobMachine runs the job's command on its i-th machine.
@@ -230,6 +244,8 @@ func (g *Gate) runJobMachine(ctx context.Context, who Actor, in JobInput, rj *ru
 			}
 		case timedOut:
 			r.State = "timed_out"
+		case t.Protocol == store.ProtocolTelnet && t.Exit == nil:
+			r.State = JobRan
 		case t.Exit != nil && *t.Exit == 0:
 			r.State = "ok"
 		default:
@@ -408,6 +424,7 @@ func ErrorCode(err error) string {
 		{ErrRecordingLimit, "ssh.recording_limit"}, {ErrEvidenceUnavailable, "ssh.evidence_unavailable"},
 		{ErrRecordingFailed, "ssh.evidence_unavailable"}, {ErrTerminated, "session.terminated"}, {ErrStandby, "ssh.standby"},
 		{ErrMachineChanged, "machine.changed"}, {ErrBadInput, "bad_input"}, {ErrExists, "machine.exists"}, {ErrAlias, "machine.alias"},
+		{ErrTelnet, "machine.telnet"}, {ErrTelnetSignIn, "machine.telnet_sign_in"},
 	} {
 		if errors.Is(err, e.err) {
 			return e.code

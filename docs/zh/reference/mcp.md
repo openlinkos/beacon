@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3b69a77c
+sourceHash: sha256-c2674193
 ---
 
 # MCP 工具
@@ -108,12 +108,12 @@ Beacon 检测的内容（[检测一个服务](../guide/monitoring.md)），以�
 
 ## 机器 {#machines}
 
-你在一台机器上能做什么，取决于访问规则给你的权限：它的账号，以及以每个账号能做的动作 `shell`、`exec`、`upload`、`download` 和 `forward`（[访问规则](permissions.md#access-rules)）。`list_machines` 对每台机器写明这些（`access`）。命令规则可能拒绝一条命令（`command.blocked`）或把它标记为高危。机器拒绝 Beacon 为该账号签发的证书时（机器上没有这个账号，或它的 sshd 不信任 Beacon 的证书颁发机构），调用以 `machine.auth_refused` 失败。Telnet 设备（`list_machines` 里是 `protocol: telnet`）只给人在控制台终端里用：任何工具用在它上面都以 `machine.telnet` 失败。管理（机器分组、访问规则和命令规则、历史、连接器密钥、SSH 密钥、暂停开关）在控制台、[REST API](api.md#machines-and-sessions) 和命令行里做。
+你在一台机器上能做什么，取决于访问规则给你的权限：它的账号，以及以每个账号能做的动作 `shell`、`exec`、`upload`、`download` 和 `forward`（[访问规则](permissions.md#access-rules)）。`list_machines` 对每台机器写明这些（`access`）。命令规则可能拒绝一条命令（`command.blocked`）或把它标记为高危。机器拒绝 Beacon 为该账号签发的证书时（机器上没有这个账号，或它的 sshd 不信任 Beacon 的证书颁发机构），调用以 `machine.auth_refused` 失败。在 Telnet 设备（`list_machines` 里是 `protocol: telnet`）上，`run_command` 在它的提示符处逐行输入命令，返回打印的内容，没有退出码（由 `note` 说明），经通道的 `ssh` 打开它的 shell；两者都由 Beacon 用它保存的登录信息登录（`accounts[].login_set`），你从不持有这些登录信息；Beacon 无法登录时，`machine.telnet_sign_in` 会说明原因。它没有文件：文件工具会以 `machine.telnet` 失败。管理（机器分组、访问规则和命令规则、历史、连接器密钥、SSH 密钥、暂停开关）在控制台、[REST API](api.md#machines-and-sessions) 和命令行里做。
 
 | 工具 | 作用域 | 做什么 |
 | --- | --- | --- |
 | `list_machines` | `status:read` 或 `machines:ssh` | 机器列表，带账号、分组和标签、你在每台机器上能做什么（`access`），以及给 Agent 自己的 ssh、scp 和 rsync 用的一段 `ssh_config` 和一行 `known_hosts`。可按 `group`、`label`（`KEY` 或 `KEY=VALUE`）和 `query` 筛选 |
-| `run_command` | `machines:ssh` | 在机器上执行一条 shell 命令（`machine`、`command`、`account`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600），不分配终端：退出码、stdout 和 stderr 都是纯文本。某一路输出超过 30,000 字符时，保留开头和结尾，中间用一行说明截掉了多少；`get_session` 能取到保留的全部。给出 `machines` 或 `groups` 时在每台机器上执行，每次 10 台，返回一个作业（`job`、`state`、`results`）；给出 `background` 时立即返回作业，由 `get_job` 跟进 |
+| `run_command` | `machines:ssh` | 在机器上执行一条 shell 命令（`machine`、`command`、`account`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600），不分配终端：退出码、stdout 和 stderr 都是纯文本。某一路输出超过 30,000 字符时，保留开头和结尾，中间用一行说明截掉了多少；`get_session` 能取到保留的全部。给出 `machines` 或 `groups` 时在每台机器上执行，每次 10 台，返回一个作业（`job`、`state`、`results`）；给出 `background` 时立即返回作业，由 `get_job` 跟进。在 Telnet 设备上逐行在提示符处输入；没有退出码（见 `note`；作业中的结果是 `done`），也不接受 `cwd` 和 `stdin` |
 | `get_job` | `sessions:read` 或 `machines:ssh` | 一个作业（`id`）：它的状态，以及每台机器的状态、退出码和目前为止的输出（最近 64 KiB）。`wait` 最多等 60 秒让它结束；`stop` 停止它 |
 | `search_files` | `machines:ssh` | 在一台已登记的 `machine` 上，从明确指定的绝对路径 `directory` 搜索字面文本 `query`，区分大小写，`limit` 可选。返回路径、行号、摘录和会话 ID |
 | `read_file` | `machines:ssh` | 文本文件的若干行（`machine`、`path`、`offset`、`limit`：默认 2000 行，最多 10,000 行），每行是行号、一个制表符和这一行内容，和 `cat -n` 一样；超过 2000 字符的行会截断。结果里写明文件共有多少行、后面还有没有 |
@@ -121,7 +121,7 @@ Beacon 检测的内容（[检测一个服务](../guide/monitoring.md)），以�
 | `edit_file` | `machines:ssh` | 替换文本文件里一段完全一致的文本（`machine`、`path`、`old_string`、`new_string`、`replace_all`）。没设 `replace_all` 时，`old_string` 必须只出现一次；期间文件变过则拒绝，不会覆盖 |
 | `list_sessions` | `status:read` 或 `machines:ssh` | 通过 SSH 通道和工具产生的会话，新的在前（`machine`、`agent`、`state` 为 live 或 ended、`limit`，默认 50）。Beacon 先按凭据的机器范围筛选，再应用条数限制。仅有 `status:read` 权限时返回会话元数据 |
 | `get_session` | `sessions:read` 或 `machines:ssh` | 查询可见会话（`id`），包括已保留的命令输出、可用的交互命令与退出状态及其在录像中的 `offset`，或会话元数据。`page` 字段指向控制台登录入口 |
-| `save_machine` | `machines:write` | 添加一台机器（`name`、`address`，可选 `user`、`accounts`、`platform`、`labels`、`groups`、`databases`、`critical`、`note`、`replace`；NAT 后面的机器用 `address: connector`，带上 `connector_key`，可选 `host_key`；Beacon 到不了的网络中的机器用 `gateway`，`address` 填它在网关网络中的地址；由人在控制台终端里打开、任何工具都连不到的 Telnet 设备用 `protocol: telnet`）并固定它的主机密钥：结果里的 `setup` 说明机器上需要做什么。不给 `address` 时修改已有的机器；不填的字段保持原样，`gateway` 修改它的线路（`""` 表示不经网关），`if_version` 防止覆盖较新的设置；协议只有带 `replace` 重新添加机器时才会改变。修改机器都需要能访问全部机器；核心机器、`critical` 标记或核心网关需要 owner，`beacon` 以外的账号需要人（[修改机器](permissions.md#changing-machines)、[经网关的机器](../guide/machines.md#machines-behind-a-gateway)） |
+| `save_machine` | `machines:write` | 添加一台机器（`name`、`address`，可选 `user`、`accounts`、`platform`、`labels`、`groups`、`databases`、`critical`、`note`、`replace`；NAT 后面的机器用 `address: connector`，带上 `connector_key`，可选 `host_key`；Beacon 到不了的网络中的机器用 `gateway`，`address` 填它在网关网络中的地址；Telnet 设备用 `protocol: telnet`，它的登录信息由人在控制台或用 `beacon machine login` 交给 Beacon）并固定它的主机密钥：结果里的 `setup` 说明机器上需要做什么。不给 `address` 时修改已有的机器；不填的字段保持原样，`gateway` 修改它的线路（`""` 表示不经网关），`if_version` 防止覆盖较新的设置；协议只有带 `replace` 重新添加机器时才会改变。修改机器都需要能访问全部机器；核心机器、`critical` 标记或核心网关需要 owner，`beacon` 以外的账号需要人（[修改机器](permissions.md#changing-machines)、[经网关的机器](../guide/machines.md#machines-behind-a-gateway)） |
 | `remove_machine` | `machines:write` | 移除一台机器（`name`）；它的会话记录保留。其他机器还经它作为网关时，要等它们不再用它才能移除 |
 
 首次设置 Agent 时，用 `run_command` 执行 `hostname`，确认命令执行成功并查看该会话。

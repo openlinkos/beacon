@@ -282,10 +282,11 @@ type Store struct {
 	retired map[string]time.Time // hashes of revoked and replaced secrets, until when (retired.go)
 	recheck func() bool          // read a cached token again before accepting it (recheck.go)
 
-	auditFailed atomic.Pointer[func(AuditEntry, error)] // audit_failure.go
-	twoFactor   atomic.Pointer[twoFactorKey]            // twofactor.go
-	signIns     *events.Log                             // signins.go
-	ceremonies  atomic.Int64                            // when ended WebAuthn ceremonies were last cleared (webauthn.go)
+	auditFailed   atomic.Pointer[func(AuditEntry, error)] // audit_failure.go
+	twoFactor     atomic.Pointer[twoFactorKey]            // twofactor.go
+	machineLogins atomic.Pointer[machineLoginKey]         // machine_logins.go
+	signIns       *events.Log                             // signins.go
+	ceremonies    atomic.Int64                            // when ended WebAuthn ceremonies were last cleared (webauthn.go)
 }
 
 // Options is how the database is opened. The zero options beside Path (SQLite) or DSN (PostgreSQL)
@@ -1093,6 +1094,9 @@ func (s *Store) DeleteMachineIf(name string, check func(Machine) error) error {
 		if err := checkGatewayInUse(tx, name); err != nil {
 			return err
 		}
+		if err := dropMachineLogins(tx, name, nil); err != nil {
+			return err
+		}
 		return tx.Delete(bucketMachines, []byte(name))
 	})
 }
@@ -1137,9 +1141,12 @@ type SessionRecord struct {
 	// Gateway is the machine the session reached its machine through (Machine.Gateway); none when Beacon
 	// reached it at its address or through its connector.
 	Gateway string `json:"gateway,omitempty"`
-	// Protocol is telnet for a session on a Telnet device, a shell in the console's browser terminal;
-	// none for SSH.
-	Protocol string `json:"protocol,omitempty"`
+	// Protocol is telnet for a session on a Telnet device (a shell, or a command run at its prompt);
+	// none for SSH. SignedInAs is the device's user Beacon signed in to it as, with the login it keeps
+	// for the account (machine_logins.go); none when Beacon typed no login (a person typed it, or the
+	// device asked for none).
+	Protocol   string `json:"protocol,omitempty"`
+	SignedInAs string `json:"signed_in_as,omitempty"`
 	// Critical says the machine was critical when the session started: only those who reach critical
 	// machines see it.
 	Critical bool `json:"critical,omitempty"`
