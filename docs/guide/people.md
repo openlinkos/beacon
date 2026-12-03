@@ -80,9 +80,10 @@ A new password, chosen either way, ends:
 
 - the person's other console sign-ins;
 - the OAuth sign-ins of the person's agents (Claude Code, Codex and the like sign in again), with what they have open on machines and the SSH keys they added;
+- the browsers remembered for the second step ([below](#remember-this-device));
 - the other reset links for the person.
 
-A reset link also removes the person's own SSH keys, and what was open with them closes: someone else may have held the account, and a key they registered would outlast the new password. The person adds their keys again afterwards. Changing your own password keeps your keys.
+A reset link also removes the person's own SSH keys, passkeys and security keys, and what was open with the SSH keys closes: someone else may have held the account, and a key they registered would outlast the new password. The person adds their keys again afterwards. Changing your own password keeps your keys.
 
 The tokens of the person's agents keep working. The reset page names them, and **Also revoke these tokens now** revokes them with the new password. Otherwise revoke them on the agent's page. A reset also withdraws the invitations and reset links the person made.
 
@@ -90,27 +91,50 @@ The tokens of the person's agents keep working. The reset page names them, and *
 
 ## Two-factor sign-in {#two-factor-sign-in}
 
-A person may sign in with a code from an authenticator app too (any app that reads `otpauth://` QR codes: 1Password, Google Authenticator, Microsoft Authenticator and the like). On **My account**, under **Two-factor sign-in**, give your password, scan the code the page shows, and enter the six digits the app then shows. The page gives you ten **recovery codes**: keep them somewhere safe. Each signs you in once if you lose the app, and they are not shown again.
+A person may sign in with a second factor after the password: a code from an authenticator app, or a passkey or security key ([below](#passkeys)). Any app that reads `otpauth://` QR codes works: 1Password, Google Authenticator, Microsoft Authenticator and the like. On **My account**, under **Two-factor sign-in**, give your password, scan the code the page shows, and enter the six digits the app then shows. The page gives you ten **recovery codes**: keep them somewhere safe. Each signs you in once if you lose the app, and they are not shown again.
 
-From then on the sign-in page asks for the code after the password. A code works once. Wrong codes count against the same limits as wrong passwords. Turning two-factor sign-in off, or making new recovery codes, takes your password and a code.
+From then on the sign-in page asks for the code after the password. A code works once. Wrong codes count against the same limits as wrong passwords. Turning the app off, or making new recovery codes, takes your password and a code.
 
-An owner can require it of everyone, in **Settings**, **Security** (`security.require_two_factor`). Someone without it then sets it up at their next sign-in, before the console opens, and nobody can turn theirs off. Sessions already open run to their end.
+An owner can require a second factor of everyone, in **Settings**, **Security** (`security.require_two_factor`). Someone without one then sets up an authenticator app at their next sign-in, before the console opens. Nobody can then remove their last second factor: the app goes only while a passkey or security key stays, and the last key only while the app stays. Sessions already open run to their end.
 
-Someone who lost both the app and the recovery codes asks an owner, who uses **Reset two-factor sign-in** on their page on **People** (`DELETE /api/v1/users/{name}/two-factor`), or on the centre:
+Someone who lost the app and the recovery codes, or their keys, asks an owner, who uses **Reset two-factor sign-in** on their page on **People** (`DELETE /api/v1/users/{name}/two-factor`), or on the centre:
 
 ```bash
 docker exec beacon beacon user two-factor-reset bob
 ```
 
-They then sign in with their password alone, and set it up again when the owner requires it. A password reset link alone never passes the second factor.
+The reset removes the app, the passkeys and security keys, and the remembered devices. They then sign in with their password alone, and set it up again when the owner requires it. A password reset link alone never passes the second factor.
 
-Before a sensitive action, such as revealing a secret or exporting, the console asks for your password (and a code) again when you signed in more than ten minutes ago (`security.recent_sign_in`).
+Before a sensitive action, such as revealing a secret, exporting or adding a passkey, the console asks for your password again when you signed in more than ten minutes ago (`security.recent_sign_in`), and for a code when you have an authenticator app. A key is not asked for there.
+
+### Passkeys and security keys {#passkeys}
+
+A passkey signs you in by itself: your computer, your phone or a password manager keeps it, and asks for your fingerprint, face or PIN. A security key, such as a YubiKey, is a second step after your password. Both are WebAuthn credentials, and Beacon keeps only their public keys.
+
+On **My account**, under **Passkeys and security keys**:
+
+- **Add a passkey** asks the browser for a passkey that verifies you; **Add a security key** for any key, to use as a second step. Give it a name you will recognise. Adding one needs a sign-in within the last ten minutes, or the page asks for your password again.
+- The list shows each key, with when it was added and last used. **Remove** takes one off, also with a recent sign-in.
+
+On the sign-in page, **Sign in with a passkey** lets you pick one of your passkeys, with no username or password. A passkey that verified you counts as both factors. After the password, an account with keys is offered **Use a passkey or security key** as the second step, beside the code when it also has an authenticator app. A person may have an app, keys, or both. Each is a second factor, so either meets the owner's requirement.
+
+Keys work only at Beacon's `public_url`: the relying party ID is its host, and the page must be at that URL's origin. An IP address cannot be one. Set `public_url` before people add keys, and keep its host: a key made for one host does not work on another. Someone with keys only, who cannot use them any more, asks an owner for the reset above. An authenticator app beside your keys gives you recovery codes; a second key does as well.
+
+Every key's answer is checked by Beacon itself. Attestation is not verified: Beacon takes any make of authenticator ([Security model](../self-hosting/security.md#passkeys)).
+
+### Remember this device {#remember-this-device}
+
+The second step offers **Remember this device for 30 days**. This browser then skips the second step for 30 days, but the password is still asked every time. Do not tick it on a shared computer. Beacon puts a random token in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie and keeps only its SHA-256, bound to your account.
+
+**My account** lists them under **Remembered devices**: the browser, the address, when each was remembered and last used. **Forget** ends one; **Forget all** ends every one, this browser's too. All of them also end when your password changes or is reset, when you turn the authenticator app off, when an owner resets your two-factor sign-in, and when your last key goes while you have no app.
 
 ## Sessions and the sign-in log {#sessions-and-the-sign-in-log}
 
 **My account** lists your console sessions below your SSH keys, this session first and then the newest, ten to a page: the browser and device, the address, how you signed in, and when each was last used. **Sign out** ends one; **Sign out everywhere else** ends all but this one. A new password ends the others too. An owner signs someone out everywhere from their page on **People**. A sign-in lasts 12 hours (`security.session_lifetime`).
 
 The **Sign-ins** page is the sign-in log: every attempt to sign in to the console, for an MCP client's consent, and to the SSH channel, whether it worked or not, with the time, the username, the address, the browser and how. An owner sees everyone's; anyone else sees their own. It is kept as long as the audit log.
+
+How a console sign-in was made is its method: `password` alone, `totp` or `recovery_code` (the password, then a code), `security_key` (the password, then a passkey or security key), `remembered_device` (the password on a remembered browser), or `passkey` (a passkey alone). A key that is not accepted is logged as `wrong_key`, with why: another origin, a signature or a sign counter that does not hold.
 
 **Export CSV** there and on the **Audit log** downloads the entries the filters select, the newest first, up to 10,000; when more match, the console says the export stopped there. Scripts get the same file with `format=csv` on `GET /api/v1/sign-ins` or `GET /api/v1/audit`, under the same permissions: an export holds only what you may read.
 

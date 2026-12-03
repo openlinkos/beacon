@@ -1,7 +1,7 @@
 // Two-factor sign-in on My account: its state, setting up an authenticator (password, QR code, first
 // code, recovery codes), new recovery codes, turning it off. The QR code is drawn here, from the
 // otpauth URI the API gives, so the secret never leaves the browser for a picture.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, useResource } from '../../lib/api'
@@ -9,7 +9,7 @@ import { useI18n } from '../../lib/i18n'
 import { encode, svgPath } from '../../lib/qr'
 import { copyText, Field, Modal, toast } from '../../ui'
 
-type Status = { enabled: boolean; since?: string; recovery_codes_left: number; required: boolean }
+type Status = { enabled: boolean; since?: string; recovery_codes_left: number; security_keys?: number; required: boolean }
 
 export function QRCode({ text, secret }: { text: string; secret?: string }) {
   const { t } = useI18n()
@@ -59,9 +59,13 @@ function codeError(err: unknown, t: (s: string) => string): string {
 
 type Flow = 'enable' | 'replace' | 'codes' | 'disable' | null
 
-export function TwoFactorSection() {
+// TwoFactorSection is the authenticator app on My account; onChange runs after a change, which may have
+// forgotten the remembered devices, and changed reloads it after a key was added or removed.
+export function TwoFactorSection({ onChange, changed = 0 }: { onChange?: () => void; changed?: number }) {
   const { t, format } = useI18n()
   const status = useResource<Status>('/me/two-factor')
+  const reload = status.reload
+  useEffect(() => { if (changed) void reload() }, [changed, reload])
   const [flow, setFlow] = useState<Flow>(null)
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
@@ -74,6 +78,7 @@ export function TwoFactorSection() {
   function close() {
     setFlow(null); setPassword(''); setCode(''); setSetup(null); setCodes(null); setError('')
     void status.reload()
+    onChange?.()
   }
 
   async function submit(e: FormEvent) {
@@ -121,7 +126,7 @@ export function TwoFactorSection() {
             <>
               <button type="button" className="button btn-sm" onClick={() => setFlow('codes')}>{t('New recovery codes')}</button>
               <button type="button" className="button btn-sm" onClick={() => setFlow('replace')}>{t('New authenticator')}</button>
-              {!s.required && <button type="button" className="button btn-sm danger" onClick={() => setFlow('disable')}>{t('Turn off')}</button>}
+              {(!s.required || (s.security_keys ?? 0) > 0) && <button type="button" className="button btn-sm danger" onClick={() => setFlow('disable')}>{t('Turn off')}</button>}
             </>
           )}
         </div>
@@ -130,7 +135,9 @@ export function TwoFactorSection() {
         <p className="field-help">
           {s.enabled
             ? t('On since {date}. {count} recovery codes left.', { date: s.since ? format.date(s.since) : '', count: s.recovery_codes_left })
-            : t('Off: you sign in with your password alone. With it on, you also enter a code from an authenticator app.')}
+            : (s.security_keys ?? 0) > 0
+              ? t('No authenticator app: your passkeys and security keys are your second step. An app adds recovery codes, in case you lose them.')
+              : t('Off: you sign in with your password alone. With it on, you also enter a code from an authenticator app.')}
           {s.required && ' ' + t('The owner requires it of everyone.')}
         </p>
       )}

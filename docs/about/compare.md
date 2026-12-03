@@ -16,8 +16,8 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 54 | 11 | 2 | 1 |
-| JumpServer | 39 | 4 | 8 | 5 |
-| Vaultwarden and Bitwarden | 33 | 10 | 10 | 1 |
+| JumpServer | 40 | 4 | 8 | 5 |
+| Vaultwarden and Bitwarden | 35 | 10 | 9 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -223,7 +223,8 @@ Beacon's bastion is for SSH. It reaches machines with certificates valid for fiv
 | People's sign-in sessions, listed and ended | Yes | [Sessions and the sign-in log](../guide/people.md#sessions-and-the-sign-in-log) |
 | Logs exported to a file | Yes | **Export CSV** on sessions, command records, file transfers, sign-ins and the audit log: what the filters select, up to 10,000 rows, guarded against spreadsheet formulas; `format=csv` on the same endpoints for scripts ([CSV exports](../reference/api.md#csv-exports)) |
 | Two-factor codes (TOTP), which an administrator can require | Yes | [Two-factor sign-in](../guide/people.md#two-factor-sign-in) |
-| SMS, RADIUS and passkeys | No | |
+| Passkeys | Yes | A passkey alone signs in, as both factors, or a passkey or security key is the second step; a browser can be remembered for 30 days ([Passkeys and security keys](../guide/people.md#passkeys)) |
+| SMS and RADIUS | No | |
 | LDAP, Active Directory, OIDC, SAML, CAS, and sign-in with Feishu, DingTalk or WeCom | By design not | People sign in only with Beacon's own accounts ([Invite your team](../guide/people.md)) |
 | Tickets: asking for access, confirming a sign-in | By design not | No approval workflow ([Goals](goals.md#not-doing)) |
 
@@ -320,8 +321,9 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | What Bitwarden has | Beacon | Notes |
 | --- | --- | --- |
 | Authenticator app codes, with recovery codes | Yes | [Two-factor sign-in](../guide/people.md#two-factor-sign-in) |
-| Email codes, security keys (WebAuthn), YubiKey OTP and Duo | No | |
-| Remembering a device | No | |
+| Security keys (WebAuthn), YubiKey among them over FIDO2 | Yes | Passkeys too, which also sign in alone; attestation is not verified ([Passkeys and security keys](../guide/people.md#passkeys)) |
+| Email codes, YubiKey OTP and Duo | No | |
+| Remembering a device | Yes | For 30 days, the password still asked; listed and forgotten on My account ([Remember this device](../guide/people.md#remember-this-device)) |
 
 ### Apps and filling
 
@@ -367,12 +369,12 @@ Every row above marked Partial or No, in one place.
 **The bastion, against JumpServer:**
 
 - Partial: machines in networks the bastion cannot reach (a connector on each); your own SSH client (registered keys only); command records (exit statuses need bash 4.4, and lines inside programs are in the recording only); databases (port forwarding, no statements recorded).
-- No: organisations; account templates; accounts named at connection time; Ansible playbooks; SMS, RADIUS and passkeys; Kubernetes; Telnet; web applications.
+- No: organisations; account templates; accounts named at connection time; Ansible playbooks; SMS and RADIUS; Kubernetes; Telnet; web applications.
 
 **The vault, against Vaultwarden and Bitwarden:**
 
 - Partial: address matching (a short suffix list); custom fields (no linked fields); roles (no admin or custom roles); policies (none for the sign-in password or Send's options); emergency takeover (items, not the account); import (six formats); exporting a whole organisation (a collection at a time); the browser extension (no stores, no Safari); locking (no PIN or biometrics); the command line (on the host only).
-- No: passkeys; several organisations; forwarded email aliases; QR codes; email codes, security keys, YubiKey and Duo; remembering a device; desktop and phone apps; the vault offline; email invitations and notices.
+- No: passkeys kept in logins; several organisations; forwarded email aliases; QR codes; email codes, YubiKey OTP and Duo; desktop and phone apps; the vault offline; email invitations and notices.
 
 ## How to check
 

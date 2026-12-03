@@ -17,7 +17,7 @@ Every route but `GET /api/v1/openapi.yaml`, `GET /api/v1/i18n` and [signing in](
 | An agent that runs alone, a script, a CI job | An agent's token, `lbt_…` | The console's **Agents** page, or `beacon agent add` on the centre ([Headless agents and CI](../integrations/headless.md#make-an-agent-and-its-token)) |
 | An MCP client a person signed in, such as Claude Code | An OAuth access token, `lba_…`, valid for an hour; the client refreshes it | Signing in through the browser ([Claude Code](../integrations/claude-code.md)) |
 | A machine or a service (probes, hosts, heartbeats, change senders, metrics readers), or an expert | A token with scopes by name, `lbt_…` | `beacon enroll`, or `beacon token create NAME -scopes … -expires …` on the centre |
-| A person, in the console | The console's session cookie, with its CSRF secret in `X-CSRF-Token` on every change | [Signing in](#signing-in) with the account's password, and a code when two-factor sign-in is on |
+| A person, in the console | The console's session cookie, with its CSRF secret in `X-CSRF-Token` on every change | [Signing in](#signing-in) with the account's password and its second factor (a code, a passkey or a security key) when it has one, or with a passkey alone |
 | A person's browser extension | A device credential, `lbd_…`, that reaches only the vault's logins | [Connecting the extension](#browser-extensions), approved in the console |
 
 For a script that works alerts:
@@ -330,12 +330,17 @@ The public pages themselves need no token ([below](#other-routes-on-port-17001))
 
 People sign in with their account. The console does it through these routes, and so can a person's own script; agents use their own credentials instead. Signing in sets the console's session cookie (`__Host-beacon-console`, HttpOnly, Secure, SameSite=Strict) for the session lifetime in the security settings, 12 hours by default. Every change made with the session sends its CSRF secret in `X-CSRF-Token`; a browser that says the request came from another site is refused (`auth.csrf`).
 
-With two-factor sign-in on the account, the first step answers `{"status": "two_factor", "challenge": …}` and the second takes the code from the authenticator app, or one of the ten recovery codes. When the owner requires two-factor sign-in (`security.require_two_factor`) and the person has none yet, the first step answers `two_factor_setup` with the new authenticator's `secret` and `otpauth_uri` (show it as a QR code), and the second step takes its first code and answers the recovery codes, shown once. Wrong passwords and codes count per address and per username, as for tokens. Every attempt goes to the sign-in log.
+With a second factor on the account, the first step answers `{"status": "two_factor", "challenge": …, "methods": […]}`, and the second takes the code from the authenticator app or one of the ten recovery codes (`totp`), or a passkey's or security key's answer (`security_key`). A browser remembered for the account (the `__Host-beacon-remember` cookie) skips the second step. When the owner requires two-factor sign-in (`security.require_two_factor`) and the person has none yet, the first step answers `two_factor_setup` with the new authenticator's `secret` and `otpauth_uri` (show it as a QR code), and the second step takes its first code and answers the recovery codes, shown once. Wrong passwords, codes and keys count per address and per username, as for tokens. Every attempt goes to the sign-in log.
+
+Passkeys and security keys are WebAuthn credentials bound to the host of `public_url` ([Passkeys and security keys](../guide/people.md#passkeys)). An options route answers `{"publicKey": …}`, the options for `navigator.credentials.create()` or `get()` in WebAuthn's JSON form, binary fields in base64url; send the browser's answer back as `credential`, in the same form (`PublicKeyCredential.toJSON()`). Each challenge works once, for five minutes. These routes are a person's own: no token, agent or MCP client reaches them.
 
 | Route | Who | What |
 | --- | --- | --- |
 | `POST /api/v1/sign-in` | anyone | The first step: `username`, `password`, and `next` (a path on this site; `/oauth/authorize…` marks a sign-in for an MCP client's consent). Answers the finished sign-in (`status: signed_in`, the `user`, `csrf`, `expires`, the `session`) or the second step (`auth.bad_credentials`, `auth.disabled`, `auth.too_many_failures`) |
-| `POST /api/v1/sign-in/two-factor` | anyone | The second step: `challenge` and `code`. A code works once; a wrong one is `auth.bad_code`, and after five, or five minutes, the challenge ends (`auth.challenge_expired`) |
+| `POST /api/v1/sign-in/two-factor` | anyone | The second step: `challenge` and `code`, or `challenge` and a key's `credential`; with `remember`, this browser skips the second step for 30 days. A code works once; a wrong one is `auth.bad_code`, a key not accepted `auth.bad_key`, and after five, or five minutes, the challenge ends (`auth.challenge_expired`). A key's challenge used or expired is `webauthn.challenge_expired` |
+| `POST /api/v1/sign-in/two-factor/options` | anyone | The options for the second step with a key: the `challenge` from the first step; the account's keys as `allowCredentials`, user verification preferred (`webauthn.not_found` without keys) |
+| `POST /api/v1/sign-in/passkey/options` | anyone | The options to sign in with a passkey: no `allowCredentials`, user verification required. At most 60 from an address in ten minutes (`webauthn.busy`); `webauthn.unavailable` when `public_url` names no host for passkeys |
+| `POST /api/v1/sign-in/passkey` | anyone | Sign in with a passkey alone: its `credential` and `next`. It counts as both factors, and answers as the first step does when it signs in (`auth.bad_key`, `webauthn.challenge_expired`, `auth.disabled`) |
 | `POST /api/v1/sign-out` | the session | End this session |
 | `GET /api/v1/links/{code}` | anyone | What a one-time link is for, without its code: a setup link (`beacon setup`), an invitation (its `role`, `note`, `invited_by`) or a password reset (the `user`, and the `tokens` of their agents a new password leaves working). One that does not work is `link.not_found` (and counts as a failed attempt), `link.expired`, `link.withdrawn` or, once Beacon has an account, `setup.done` |
 | `POST /api/v1/links/{code}` | anyone | Use it: `username`, `display_name` and `password` to set up or join, `password` and `revoke_tokens` to reset. Answers the finished sign-in, or `status: sign_in` when the account has two-factor sign-in or the owner requires it (`user.bad_username`, `user.reserved`, `user.exists`, `password.weak`) |
@@ -346,11 +351,18 @@ With two-factor sign-in on the account, the first step answers `{"status": "two_
 | `POST /api/v1/me/two-factor` | the session | Set up an authenticator, with the `password` (and a `code` from the current one, to replace it): answers its `secret` and `otpauth_uri`. Nothing changes until it is confirmed, within 30 minutes |
 | `POST /api/v1/me/two-factor/confirm` | the session | The new authenticator's first `code`: two-factor sign-in is on, and the answer holds ten recovery codes, shown once |
 | `POST /api/v1/me/two-factor/recovery-codes` | the session | New recovery codes, with the `password` and a `code`; the old ones stop working |
-| `DELETE /api/v1/me/two-factor` | the session | Turn it off, with the `password` and a `code`; not while the owner requires it (`two_factor.required`) |
+| `DELETE /api/v1/me/two-factor` | the session | Turn it off, with the `password` and a `code`; not while the owner requires it and you have no key (`two_factor.required`). Your remembered devices are forgotten |
+| `GET /api/v1/me/passkeys` | the session | Your passkeys and security keys: `id`, `name`, `discoverable`, `transports`, `aaguid`, `created`, `last_used`; and whether `public_url` lets them be used (`available`) |
+| `POST /api/v1/me/passkeys/options` | the session, with a recent sign-in | The options to add one: `kind` `passkey` (discoverable, verifying you) or `security_key`. The challenge belongs to this session (`auth.recent_sign_in`, `webauthn.unavailable`, `webauthn.too_many`) |
+| `POST /api/v1/me/passkeys` | the session, with a recent sign-in | Add it: the browser's `credential` and a `name`. An answer that does not hold is `webauthn.invalid`; one registered already `webauthn.exists`. At most 20 |
+| `DELETE /api/v1/me/passkeys/{id}` | the session, with a recent sign-in | Remove one (`webauthn.not_found`); not your last second factor while the owner requires two-factor sign-in (`two_factor.required`) |
+| `GET /api/v1/me/remembered-devices` | the session | The browsers that skip your second step: `id`, `current`, `address`, `user_agent`, `created`, `last_used`, `expires` |
+| `DELETE /api/v1/me/remembered-devices/{id}` | the session | Forget one (`remembered.not_found`) |
+| `DELETE /api/v1/me/remembered-devices` | the session | Forget them all; answers how many were `forgotten` |
 | `GET /api/v1/me/sessions` | the session | Your sessions: device (`user_agent`), `address`, how it signed in, when, when last used, and which is this one; `kind` `extension` for a browser extension, with its `name` |
 | `DELETE /api/v1/me/sessions/{id}` | the session | End one of your sessions |
 | `DELETE /api/v1/me/sessions` | the session | Sign out everywhere else |
-| `GET /api/v1/sign-ins` | an owner, `accounts:write`, or a person for their own | The sign-in log, newest first: `username`, `kind` (`console`, `oauth`, `ssh`, `extension`), `result` (`success`, `wrong_password`, `wrong_code`, `locked`, `disabled`, `refused`), `from`, `to`, `limit`, `offset`. Each attempt has its time, method, address and user agent. Agents read none. With `format=csv`, a CSV file ([exports](#csv-exports)) |
+| `GET /api/v1/sign-ins` | an owner, `accounts:write`, or a person for their own | The sign-in log, newest first: `username`, `kind` (`console`, `oauth`, `ssh`, `extension`), `result` (`success`, `wrong_password`, `wrong_code`, `wrong_key`, `locked`, `disabled`, `refused`), `from`, `to`, `limit`, `offset`. Each attempt has its time, method (`password`, `totp`, `recovery_code`, `security_key`, `passkey`, `remembered_device` and the SSH channel's), address and user agent. Agents read none. With `format=csv`, a CSV file ([exports](#csv-exports)) |
 
 ### Browser extensions {#browser-extensions}
 
@@ -587,6 +599,15 @@ Each sends with a token of its own:
 | `auth.device_scope` | 403 | A browser extension's device credential reaches only the vault's logins; other clients use a token |
 | `device.code_invalid` | 400 | Connecting a browser extension: the code is unknown, used or expired, or the code verifier does not match; connect again |
 | `device.not_found` | 404 | No such browser extension of yours, or the request did not come with one's credential |
+| `auth.bad_key` | 401 | Signing in: the passkey or security key is unknown, or its answer did not hold (another origin or relying party ID, nobody present, not verified where it must be, a signature or a sign counter that does not hold) |
+| `webauthn.unavailable` | 503 | `public_url` names no host passkeys can be bound to: set it to Beacon's `https` address with a domain name |
+| `webauthn.challenge_expired` | 400 | The passkey request's challenge is unknown, used already, expired, or of another session or sign-in: ask for options again |
+| `webauthn.busy` | 429, 503 | Too many passkey sign-ins from this address, or under way at once; the response carries `Retry-After` |
+| `webauthn.invalid` | 400 | Adding a key: its answer is malformed or does not hold; the message says what |
+| `webauthn.not_found` | 404 | No such passkey or security key of yours, or the account has none for the second step |
+| `webauthn.exists` | 409 | The passkey or security key is registered already |
+| `webauthn.too_many` | 409 | An account holds at most 20 passkeys and security keys |
+| `remembered.not_found` | 404 | No such remembered device of yours |
 | `two_factor.unavailable` | 503 | Beacon cannot seal authenticator secrets now |
 | `two_factor.not_pending` | 409 | There is no new authenticator to confirm, or it waited more than 30 minutes; set it up again |
 | `two_factor.off` | 409 | The account has no two-factor sign-in |

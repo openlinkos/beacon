@@ -498,7 +498,7 @@ func serve(args []string, stderr io.Writer) int {
 	announceSetup(br, st, log)
 
 	ipResolver := clientip.New(cfg.Proxies, false)
-	auth := &api.Auth{Store: st, IP: ipResolver, Policy: func() api.SignInPolicy {
+	auth := &api.Auth{Store: st, IP: ipResolver, Log: log, Policy: func() api.SignInPolicy {
 		c, _ := mgr.Current()
 		return api.PolicyOf(c)
 	}}

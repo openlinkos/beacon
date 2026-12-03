@@ -62,7 +62,7 @@ Use the **Overview** to check what needs attention. Each page in the sidebar man
 
 Groups fold away; the one holding the current page stays open.
 
-Your own profile, password and SSH keys are under **My account**, from your name at the foot of the sidebar. The house icon beside it (**Public home**), the footer and the sign-in page (**Beacon home**) link to the public site: the first published status page, or Beacon's home page until one is published.
+Your own profile, password, two-factor sign-in, passkeys and security keys, remembered devices and SSH keys are under **My account**, from your name at the foot of the sidebar. The house icon beside it (**Public home**), the footer and the sign-in page (**Beacon home**) link to the public site: the first published status page, or Beacon's home page until one is published.
 
 | Page | What it shows |
 | --- | --- |

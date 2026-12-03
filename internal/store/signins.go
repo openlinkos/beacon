@@ -26,15 +26,17 @@ const (
 	SignInSuccess       = "success"
 	SignInWrongPassword = "wrong_password" // also an unknown username: the answer does not tell them apart
 	SignInWrongCode     = "wrong_code"
-	SignInLocked        = "locked"   // too many failures from the address or for the username
-	SignInDisabled      = "disabled" // the password was right, the account is disabled
-	SignInRefused       = "refused"  // the SSH channel refused the key, the certificate or the machine
+	SignInWrongKey      = "wrong_key" // a passkey or a security key unknown, or its answer did not verify
+	SignInLocked        = "locked"    // too many failures from the address or for the username
+	SignInDisabled      = "disabled"  // the password was right, the account is disabled
+	SignInRefused       = "refused"   // the SSH channel refused the key, the certificate or the machine
 )
 
 // SignIn is one attempt in the sign-in log. Username is the name given (lower case, at most 64
 // characters), or the person an agent belongs to, with Agent naming the agent; Method is how
-// (MethodPassword, MethodTOTP, MethodRecoveryCode, MethodToken, or the SSH channel's own: public_key,
-// certificate). Detail says more, such as the machine on the SSH channel or why it was refused.
+// (MethodPassword, MethodTOTP, MethodRecoveryCode, MethodSecurityKey, MethodPasskey,
+// MethodRememberedDevice, MethodToken, or the SSH channel's own: public_key, certificate). Detail says
+// more, such as the machine on the SSH channel or why it was refused.
 type SignIn struct {
 	Seq       uint64    `json:"seq"`
 	Time      time.Time `json:"time"`

@@ -143,6 +143,7 @@ function useResultName(): (r: string) => { label: string; tone: string } {
     success: { label: t('Succeeded'), tone: 'success' },
     wrong_password: { label: t('Wrong password'), tone: 'danger' },
     wrong_code: { label: t('Wrong code'), tone: 'danger' },
+    wrong_key: { label: t('Key not accepted'), tone: 'danger' },
     locked: { label: t('Locked out'), tone: 'warning' },
     disabled: { label: t('Account disabled'), tone: 'warning' },
     refused: { label: t('Refused'), tone: 'danger' },
@@ -169,7 +170,7 @@ export function SignInsPage() {
     { key: 'address', header: t('Address'), render: s => s.address ? <Mono>{s.address}</Mono> : '—' },
     { key: 'device', header: t('Device'), value: s => s.user_agent ? device(s.user_agent) : '', phone: false },
   ]
-  const results = ['success', 'wrong_password', 'wrong_code', 'locked', 'disabled', 'refused']
+  const results = ['success', 'wrong_password', 'wrong_code', 'wrong_key', 'locked', 'disabled', 'refused']
   return (
     <div className="page-stack">
       <PageHeader
