@@ -49,7 +49,7 @@ func vaultServerWith(t *testing.T) (*httptest.Server, map[string]store.Principal
 		}
 		sid, _, _ := db.CreateAccountSession(a, time.Hour, store.SessionInfo{})
 		p, _ := db.AccountPrincipal(name)
-		people[name] = p.InConsoleSession(sid)
+		people[name] = unlockedIn(t, db, p.InConsoleSession(sid))
 	}
 	join("alice", "owner")
 	join("bob", "viewer")

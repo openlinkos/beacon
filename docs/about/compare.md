@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 48 | 9 | 10 | 1 |
 | JumpServer | 37 | 6 | 8 | 5 |
-| Vaultwarden and Bitwarden | 29 | 11 | 13 | 1 |
+| Vaultwarden and Bitwarden | 31 | 10 | 12 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -247,7 +247,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | What Bitwarden has | Beacon | Notes |
 | --- | --- | --- |
 | Logins with a username, a password, a TOTP secret and addresses | Yes | [What it holds](../guide/vault.md#items) |
-| Matching a login's addresses to a page | Partial | Bitwarden's six match types; the base domain comes from a short built-in list, not the Public Suffix List, and there are no equivalent domains ([How addresses match](../guide/vault.md#matching)) |
+| Matching a login's addresses to a page | Partial | Bitwarden's six match types, and equivalent domains: Bitwarden's well-known groups, which each person may exclude, and groups of their own. The base domain comes from a short built-in list, not the Public Suffix List ([How addresses match](../guide/vault.md#matching)) |
 | Secure notes, cards, identities and SSH keys | Yes | And API credentials, which Bitwarden lacks ([What it holds](../guide/vault.md#items)) |
 | Custom fields | Partial | Text, hidden and yes/no; no linked fields ([What it holds](../guide/vault.md#items)) |
 | Password history | Yes | The last five ([What it holds](../guide/vault.md#items)) |
@@ -270,7 +270,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | --- | --- | --- |
 | Collections | Yes | [Personal vault and collections](../guide/vault.md#sharing) |
 | Groups | Yes | [Personal vault and collections](../guide/vault.md#sharing) |
-| Collection permissions | Partial | View without passwords, view, edit and manage; no "edit, except passwords" ([Personal vault and collections](../guide/vault.md#sharing)) |
+| Collection permissions | Yes | View without passwords, view, edit except passwords, edit and manage ([Personal vault and collections](../guide/vault.md#sharing)) |
 | Roles: owner, admin, manager, user, custom | Partial | Beacon's owners manage every collection, and `manage` on a collection is much like a manager; no admin or custom roles ([Personal vault and collections](../guide/vault.md#sharing)) |
 | Policies | Partial | Two-factor sign-in can be required; the other policies are missing ([Two-factor sign-in](../guide/people.md#two-factor-sign-in)) |
 | Event logs | Yes | Every reveal, copy, use, export, grant and change, in the audit log and the item's history ([Security](../guide/vault.md#security)) |
@@ -331,8 +331,8 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | A browser extension | Partial | Chrome, Edge and Firefox, built from the repository; not in the browsers' stores, and none for Safari ([Install](../guide/vault.md#browser-install)) |
 | Listing, copying and filling the page's logins, with a shortcut and an icon in login fields | Yes | [Use](../guide/vault.md#browser-use) |
 | Offering to save a new login, or to update a changed password | Yes | A bar in the page, once switched on; a changed password is told at sign-in within 15 minutes of entering your Beacon password ([Use](../guide/vault.md#browser-use)) |
-| Filling when a page loads | No | |
-| Locking the vault after a time, with a PIN or biometrics | Partial | Secrets need a sign-in within the last 15 minutes; there is no lock, PIN or biometrics ([What the extension may do](../guide/vault.md#browser-security)) |
+| Filling when a page loads | Yes | Off at first, with Bitwarden's warning; only an `https` page's one login, saved for its very host ([Use](../guide/vault.md#browser-use)) |
+| Locking the vault after a time, with a PIN or biometrics | Partial | The console locks after 1 minute to 4 hours without activity, or when the browser restarts, and unlocks with the password and code; the extension's secrets need a sign-in within the last 15 minutes; no PIN or biometrics ([Locking](../guide/vault.md#lock)) |
 | A command line | Partial | On the host only: import and export of collections, and the purge; agents use REST and MCP instead ([Command line](../guide/vault.md#cli)) |
 | Desktop apps | No | |
 | Phone apps, filling in other apps | No | |
@@ -371,8 +371,8 @@ Every row above marked Partial or No, in one place.
 
 **The vault, against Vaultwarden and Bitwarden:**
 
-- Partial: address matching (short suffix list, no equivalent domains); custom fields (no linked fields); collection permissions (no "edit, except passwords"); roles (no admin or custom roles); policies (two-factor only); emergency takeover (items, not the account); import (six formats); exporting a whole organisation (a collection at a time); the browser extension (no stores, no Safari); locking (a recent sign-in, no lock); the command line (on the host only).
-- No: passkeys; several organisations; forwarded email aliases; QR codes; reports of missing two-step login and of breaches; email codes, security keys, YubiKey and Duo; remembering a device; filling when a page loads; desktop and phone apps; the vault offline; email invitations and notices.
+- Partial: address matching (a short suffix list); custom fields (no linked fields); roles (no admin or custom roles); policies (two-factor only); emergency takeover (items, not the account); import (six formats); exporting a whole organisation (a collection at a time); the browser extension (no stores, no Safari); locking (no PIN or biometrics); the command line (on the host only).
+- No: passkeys; several organisations; forwarded email aliases; QR codes; reports of missing two-step login and of breaches; email codes, security keys, YubiKey and Duo; remembering a device; desktop and phone apps; the vault offline; email invitations and notices.
 
 ## How to check
 
@@ -384,7 +384,7 @@ Each part's code is in the repository, with its tests beside it:
 | Notification channels | `internal/channels` | `TestChannelsDeliverAndRetry`, `TestTemplatesUsedForFiringAndRecovery` |
 | Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges`, `TestStatusPageLook`, `TestBadgeLooks` |
 | The bastion | `internal/sshgate`, `internal/store` (access and command rules, schedules) | `TestAccessRules`, `TestAccessRuleConditions`, `TestRuleConditionsOnTheChannel`, `TestCommandRules`, `TestTerminateAndWatch`, `TestLockSession`, `TestTerminalClipboardAndWatermark`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines` |
-| The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestReports` |
+| The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestEditExceptSecrets`, `TestPreferences`, `TestVaultLock`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestReports` |
 | The timeline | `internal/bridge` | `TestTimeline` |
 | The console | `frontend/src/areas`: monitoring, access, vault and platform | No unit tests of its own; `internal/web` tests what serves it |
 

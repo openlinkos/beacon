@@ -107,7 +107,7 @@ func TestSettingsEnrollDeleteAgentAndCredentialRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	ownerPrincipal, _ := e.Store.AccountPrincipal("alice")
-	ownerPrincipal = ownerPrincipal.InConsoleSession(sessID)
+	ownerPrincipal = unlockedIn(t, e.Store, ownerPrincipal.InConsoleSession(sessID))
 	name, pw, user := "DB Password", "s3cr3t-db-pw", "app"
 	coll, err := vlt.CreateCollection(context.Background(), ownerPrincipal, "console", vault.CollectionInput{Name: &name})
 	if err != nil {

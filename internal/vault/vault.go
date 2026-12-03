@@ -38,16 +38,19 @@ import (
 // UseScope is the scope an agent needs to use or read a secret it has been granted.
 const UseScope = "secrets:use"
 
-// Permissions in a collection, weakest first.
+// Permissions in a collection, weakest first. Edit except secrets (Bitwarden's "Can edit, except
+// passwords") edits items without seeing their secrets, so it is not between view and edit: what each
+// permission may do is a set of capabilities (access), never a rank.
 const (
 	PermViewWithoutSecrets = "view_without_secrets"
 	PermView               = "view"
+	PermEditWithoutSecrets = "edit_except_secrets" //nolint:gosec // G101: a permission's name
 	PermEdit               = "edit"
 	PermManage             = "manage"
 )
 
 // Permissions lists the collection permissions, weakest first.
-var Permissions = []string{PermViewWithoutSecrets, PermView, PermEdit, PermManage}
+var Permissions = []string{PermViewWithoutSecrets, PermView, PermEditWithoutSecrets, PermEdit, PermManage}
 
 // Grant modes for agents.
 const (
@@ -55,21 +58,50 @@ const (
 	ModeRead = "read" // the agent may read the item's secrets, giving a reason each time
 )
 
+// access is what a person may do with an item or in a collection: the capabilities their permission
+// gives, joined over every collection that gives them one (view and edit except secrets make edit).
+type access uint8
+
 const (
-	rankNone = iota
-	rankViewWithoutSecrets
-	rankView
-	rankEdit
-	rankManage
+	accessSee     access = 1 << iota // sees the item, without its secrets
+	accessSecrets                    // reveals and copies its secrets, sees its TOTP codes, downloads its files
+	accessEdit                       // adds, changes, trashes and restores items
+	accessManage                     // deletes items for good, changes the collection and its members, grants agents
+
+	accessNone access = 0
 )
 
-func rank(perm string) int { return slices.Index(Permissions, perm) + 1 }
+var permAccess = map[string]access{
+	PermViewWithoutSecrets: accessSee,
+	PermView:               accessSee | accessSecrets,
+	PermEditWithoutSecrets: accessSee | accessEdit,
+	PermEdit:               accessSee | accessSecrets | accessEdit,
+	PermManage:             accessSee | accessSecrets | accessEdit | accessManage,
+}
 
-func permName(r int) string {
-	if r <= 0 {
-		return ""
+// accessOf is what perm gives; none for an unknown permission.
+func accessOf(perm string) access { return permAccess[perm] }
+
+func (a access) sees() bool       { return a&accessSee != 0 }
+func (a access) canSecrets() bool { return a&accessSecrets != 0 }
+func (a access) canEdit() bool    { return a&accessEdit != 0 }
+func (a access) canManage() bool  { return a&accessManage != 0 }
+
+// permName is the permission that gives exactly a, as people read it; "" for none.
+func permName(a access) string {
+	switch {
+	case a.canManage():
+		return PermManage
+	case a.canEdit() && a.canSecrets():
+		return PermEdit
+	case a.canEdit():
+		return PermEditWithoutSecrets
+	case a.canSecrets():
+		return PermView
+	case a.sees():
+		return PermViewWithoutSecrets
 	}
-	return Permissions[r-1]
+	return ""
 }
 
 // Limits and windows.
@@ -101,6 +133,7 @@ var (
 	ErrTooLarge      = errors.New("the file is larger than the vault allows for one attachment")
 	ErrStorageFull   = errors.New("the vault's room for attachments is used up; delete some first")
 	ErrEmergency     = errors.New("the emergency access is not in a state that allows this; reload it")
+	ErrLocked        = errors.New("the vault is locked: unlock it with your password")
 
 	bucket      = []byte("team_credentials")
 	personal    = []byte("vault_personal")
@@ -521,45 +554,46 @@ func (st *state) record(e events.Event) { st.audit = append(st.audit, e) }
 
 func (st *state) tell(text string) { st.tells = append(st.tells, text) }
 
-// collRank is w's permission in collection id.
-func (st *state) collRank(w who, id string) int {
+// collAccess is what w may do in collection id: an owner manages every collection; a member gets what
+// their permissions there give, as a person and through their groups.
+func (st *state) collAccess(w who, id string) access {
 	c := st.colls[id]
 	if c == nil || w.agent != nil {
-		return rankNone
+		return accessNone
 	}
 	if w.owner {
-		return rankManage
+		return accessOf(PermManage)
 	}
-	best := rankNone
+	a := accessNone
 	for _, m := range c.Members {
 		if m.Kind == MemberPerson && m.Name == w.user || m.Kind == MemberGroup && slices.Contains(w.groups, m.Name) {
-			best = max(best, rank(m.Permission))
+			a |= accessOf(m.Permission)
 		}
 	}
-	return best
+	return a
 }
 
-// itemRank is a person's permission on an item: the owner of a personal item manages it, and an
-// emergency contact whose access is granted may view it; a shared item gives the best of its
-// collections.
-func (st *state) itemRank(w who, it *itemRow) int {
+// itemAccess is what a person may do with an item: the owner of a personal item manages it, and an
+// emergency contact whose access is granted may view it; a shared item gives what its collections give
+// together.
+func (st *state) itemAccess(w who, it *itemRow) access {
 	if w.agent != nil {
-		return rankNone
+		return accessNone
 	}
 	if it.Owner != "" {
 		if it.Owner == w.user {
-			return rankManage
+			return accessOf(PermManage)
 		}
 		if w.direct && st.emergencyFor(w.user, it.Owner) != nil {
-			return rankView
+			return accessOf(PermView)
 		}
-		return rankNone
+		return accessNone
 	}
-	best := rankNone
+	a := accessNone
 	for _, c := range it.Collections {
-		best = max(best, st.collRank(w, c))
+		a |= st.collAccess(w, c)
 	}
-	return best
+	return a
 }
 
 func (st *state) ownerOf(a *store.Agent) *who {
@@ -584,7 +618,7 @@ func (st *state) agentGrant(a *store.Agent, it *itemRow) (Grant, bool) {
 	if owner == nil {
 		return Grant{}, false
 	}
-	ownerRank := st.itemRank(*owner, it)
+	ownerAccess := st.itemAccess(*owner, it)
 	var best Grant
 	found := false
 	for _, g := range st.grants {
@@ -592,10 +626,10 @@ func (st *state) agentGrant(a *store.Agent, it *itemRow) (Grant, bool) {
 			continue
 		}
 		mode := g.Mode
-		if mode == ModeRead && ownerRank < rankView {
+		if mode == ModeRead && !ownerAccess.canSecrets() {
 			mode = ModeUse
 		}
-		if ownerRank < rankViewWithoutSecrets {
+		if !ownerAccess.sees() {
 			continue
 		}
 		if !found || mode == ModeRead && best.Mode != ModeRead || mode == best.Mode && g.Until.After(best.Until) {

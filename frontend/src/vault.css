@@ -227,6 +227,16 @@ button.vault-folder-caret:focus-visible { outline: 2px solid var(--accent); outl
 .vault-permission-help dt { font-weight: 600; }
 .vault-permission-help dd { margin: 0; color: var(--muted); }
 
+/* the lock: beside Items in the navigation, and the lock screen */
+.nav-lock { display: inline-flex; align-items: center; color: var(--muted); }
+.vault-unlock { max-width: 420px; }
+
+/* domain rules */
+.vault-domain-groups { display: flex; flex-direction: column; gap: 6px; }
+.vault-domain-group { display: grid; grid-template-columns: minmax(0, 1fr) 28px; gap: 6px; align-items: center; }
+.vault-domains { overflow-wrap: anywhere; font-size: 13px; }
+.vault-domain-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
+
 /* reports */
 .vault-report h2 { margin: 0 0 4px; font-size: 15px; }
 .vault-report ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }

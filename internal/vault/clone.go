@@ -50,7 +50,7 @@ func (s *Service) Clone(ctx context.Context, p store.Principal, via, id string, 
 		if err != nil {
 			return err
 		}
-		if st.itemRank(w, it) >= rankView {
+		if st.itemAccess(w, it).canSecrets() {
 			c, err := s.unseal(it)
 			if err != nil {
 				return err
@@ -77,7 +77,7 @@ func (s *Service) Clone(ctx context.Context, p store.Principal, via, id string, 
 		if err != nil {
 			return err
 		}
-		withSecrets := st.itemRank(w, it) >= rankView
+		withSecrets := st.itemAccess(w, it).canSecrets()
 		if !withSecrets {
 			c = withoutSecrets(c)
 		} else if len(secretsOf(&c)) > 0 && !gated {

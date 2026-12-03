@@ -63,7 +63,7 @@ func (s *Service) ItemTOTP(ctx context.Context, p store.Principal, via, id, pass
 		if it == nil || !st.visible(w, it) {
 			return ErrNotFound
 		}
-		if st.itemRank(w, it) < rankView {
+		if !st.itemAccess(w, it).canSecrets() {
 			return ErrDenied
 		}
 		if !it.Summary.HasTOTP {

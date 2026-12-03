@@ -6,7 +6,7 @@ import type { FormEvent } from 'react'
 import { api, errorText } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { Field, Modal, toast } from '../../ui'
-import { may, usePassword } from './shared'
+import { canEdit, canSeeSecrets, usePassword } from './shared'
 import type { Collection, Folder, Item } from './shared'
 
 export function CloneDialog({ item, folders, collections, onClose, onCloned }: {
@@ -23,8 +23,8 @@ export function CloneDialog({ item, folders, collections, onClose, onCloned }: {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const [unlock, passwordDialog] = usePassword()
-  const editable = collections.filter(c => may(c.permission, 'edit'))
-  const secrets = may(item.permission, 'view')
+  const editable = collections.filter(c => canEdit(c.permission))
+  const secrets = canSeeSecrets(item.permission)
   const files = item.attachments?.length ?? 0
 
   async function clone(e: FormEvent) {

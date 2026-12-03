@@ -153,9 +153,10 @@ Every person has a personal vault that only they can see, owners included. Share
 | --- | --- |
 | `view_without_secrets` | See items without their secrets; send an API credential's request |
 | `view` | Also reveal and copy secrets and see TOTP codes |
-| `edit` | Also add, change, trash and restore items, and move them in or out of the collection |
+| `edit_except_secrets` | What `view_without_secrets` may, and add, change, trash and restore items without ever seeing, copying or changing their secrets (Bitwarden's "can edit, except passwords") |
+| `edit` | What `view` and `edit_except_secrets` may together, and move items in or out of the collection |
 | `manage` | Also delete items for good, rename the collection, change its members, delete it, and grant it or its items to agents |
 
-A person's permission on an item is the strongest of its collections. Revealing, TOTP codes and grants need a sign-in or the password entered again within 15 minutes; exporting and reprompt items need the password every time.
+A person's permission on an item is what its collections give them together: `view` in one and `edit_except_secrets` in another make `edit`. In the console, revealing, TOTP codes, downloads and exports need the vault unlocked there, which locks after the person's chosen time without activity ([Locking](../guide/vault.md#lock)); in the browser extension, and for grants, a sign-in or the password entered again within 15 minutes. Exporting and reprompt items need the password every time.
 
 An agent gets an item or a collection only by a grant, in `use` mode (send an API credential's request without seeing the secret) or `read` mode (read the secrets, giving a reason), until a time within 365 days. It needs `secrets:use`, which every preset gives whatever the owner's role (a custom agent must choose it), and never gets more than its owner: `use` works while the owner sees the item, `read` while the owner may see its secrets. The command line's `beacon vault` manages collections on the host and never reaches personal vaults ([The vault](../guide/vault.md)).

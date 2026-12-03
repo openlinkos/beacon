@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f9200aca
+sourceHash: sha256-0e1dbcbf
 ---
 
 # REST API
@@ -412,27 +412,32 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 
 | 接口 | 谁 | 做什么 |
 | --- | --- | --- |
-| `GET /api/v1/vault` | 人或 Agent | 近期登录是否仍有效（`verified_until`）、有效窗口、支持的导入格式，以及泄露密码检查是否开启 |
-| `POST /api/v1/vault/verify` | 人 | 再次输入密码（`password`）；查看密钥、TOTP 验证码和授权都需要在 15 分钟内登录过或做过这一步 |
-| `GET /api/v1/vault/items` | 人或 Agent | 不含内容的条目，按名称排列；`?type=`、`?folder=`（或 `none`）、`?collection=`（或 `personal`）、`?favourite=true`、`?trash=true`、`?search=`，以及 `?uri=` 一个网页地址：只列出有地址[与它匹配](../guide/vault.md#matching)的登录项。Agent 只能看到授权给它的条目，永远看不到回收站；浏览器扩展只能看到登录项 |
+| `GET /api/v1/vault` | 人或 Agent | 近期登录是否仍有效（`verified_until`）、有效窗口、支持的导入格式、泄露密码检查是否开启，以及在控制台中，密码库在那里的 `lock`（`timeout`、`locked`、`locks_at`） |
+| `POST /api/v1/vault/verify` | 人 | 再次输入密码（`password`）；授权、紧急访问和浏览器扩展查看密钥都需要在 15 分钟内登录过或做过这一步 |
+| `POST /api/v1/vault/unlock` | 本会话 | 用 `password` 在这个浏览器中[解锁密码库](../guide/vault.md#lock)，开启两步验证时还要给出 `code`（`auth.bad_password`、`auth.bad_code`、`auth.too_many_failures`）；设置一个没有过期时间的 cookie，并算作近期登录。登录也会解锁它 |
+| `POST /api/v1/vault/lock` | 本会话 | 立即锁定这个浏览器中的密码库 |
+| `POST /api/v1/vault/activity` | 本会话 | 此人正在控制台中操作：已解锁的密码库从现在起在超时时长内保持解锁；已锁定的仍保持锁定 |
+| `GET /api/v1/vault/preferences` | 人 | 此人的 `lock_timeout`、自己的 `equivalent_domains`、`global_equivalent_domains`，以及其中被此人排除的（`excluded_global_equivalent_domains`） |
+| `PATCH /api/v1/vault/preferences` | 人 | 修改它们；没有给出的保持不变。`lock_timeout` 为 `1m`、`5m`、`15m`、`30m`、`1h`、`4h` 或 `browser_restart`；`equivalent_domains` 替换此人自己的分组（最多 100 组，每组 2 到 50 个域名）；`excluded_global_equivalent_domains` 按 `id` 替换此人排除的全局分组 |
+| `GET /api/v1/vault/items` | 人或 Agent | 不含内容的条目，按名称排列；`?type=`、`?folder=`（或 `none`）、`?collection=`（或 `personal`）、`?favourite=true`、`?trash=true`、`?search=`，以及 `?uri=` 一个网页地址：只列出有地址[与它匹配](../guide/vault.md#matching)的登录项，计入此人的等效域名，每项说明是否在页面本身的主机上匹配（`same_host`）。Agent 只能看到授权给它的条目，永远看不到回收站；浏览器扩展只能看到登录项 |
 | `POST /api/v1/vault/items` | 人 | 在自己的密码库或自己可以编辑的集合中添加条目（`type`、`name`、`notes`、`fields`、`login`、`card`、`identity`、`ssh_key`、`api`、`reprompt`、`collection_ids`、`folder_id`、`favourite`、`generate_key`） |
 | `GET /api/v1/vault/items/{id}` | 人或 Agent | 单个条目及其内容，不含密钥 |
-| `PATCH /api/v1/vault/items/{id}` | 有 `edit` 权限的人 | 在给定的 `revision` 上修改条目；没有给出的字段保持不变。修改文件夹和收藏只需要此人能看到该条目 |
+| `PATCH /api/v1/vault/items/{id}` | 有 `edit` 权限的人 | 在给定的 `revision` 上修改条目；没有给出的字段保持不变。修改文件夹和收藏只需要此人能看到该条目。有 `edit_except_secrets` 权限时，如果修改中带有密钥或隐藏字段的值，或修改了隐藏字段、SSH 密钥、API 凭据的端点、方法或请求头，或所属的集合，就回答 `vault.denied` |
 | `DELETE /api/v1/vault/items/{id}` | 有 `edit` 权限的人 | 移入回收站 |
 | `POST /api/v1/vault/items/{id}/restore` | 有 `edit` 权限的人 | 从回收站恢复 |
 | `POST /api/v1/vault/items/{id}/purge` | 有 `manage` 权限的人 | 永久删除回收站里的条目 |
 | `PUT /api/v1/vault/items/{id}/password` | 有 `edit` 权限的人，或其浏览器扩展 | 修改登录项的 `password`，旧密码进入历史；扩展从不修改每次输入密码的登录项 |
 | `POST /api/v1/vault/items/{id}/password/compare` | 有 `view` 权限的人，或其浏览器扩展 | 按查看密钥的规则回答 `password` 与登录项的密码是否不同（`changed`）；什么都不离开 Beacon，也不记录 |
 | `POST /api/v1/vault/logins` | 人，或其浏览器扩展 | 把登录表单中的登录项（`uri`、`username`、`password`、`name`）保存到本人的密码库，以页面的源作为地址 |
-| `POST /api/v1/vault/items/{id}/clone` | 能看到该条目的人 | 以它为基础新建一个条目，包含此人能看到的全部内容：只有 `view` 及以上才复制密钥（这时需要最近登录过，每次输入密码的条目还要给出 `password`），从不复制附件和密码历史。放进本人的密码库或其可编辑的 `collection_ids`，可指定 `name` 和 `folder_id`。不能经由紧急访问克隆，也不能克隆回收站中的条目 |
+| `POST /api/v1/vault/items/{id}/clone` | 能看到该条目的人 | 以它为基础新建一个条目，包含此人能看到的全部内容：只有 `view`、`edit` 或 `manage` 才复制密钥（这时需要密码库已解锁，每次输入密码的条目还要给出 `password`），从不复制附件和密码历史。放进本人的密码库或其可编辑的 `collection_ids`，可指定 `name` 和 `folder_id`。不能经由紧急访问克隆，也不能克隆回收站中的条目 |
 | `POST /api/v1/vault/items/{id}/reveal` | 有 `view` 权限的人，或有 `read` 授权的 Agent | 完整的条目，连同密码历史和当前的 TOTP 验证码。人要给出 `field` 和 `purpose`（`view`、`copy` 或 `fill`），每次输入密码的条目还要给出 `password`；Agent 要给出 `reason`。浏览器扩展只拿到登录项的用户名、地址和 `field` 指定的那一个密钥（`password`，或 `totp` 表示当前验证码） |
 | `POST /api/v1/vault/items/{id}/totp` | 有 `view` 权限的人 | 当前验证码、周期和剩余秒数 |
 | `GET /api/v1/vault/items/{id}/history` | 人 | 对该条目做过的操作，最新的在前 |
 | `POST /api/v1/vault/items/{id}/use` | 人，或有 `use` 或 `read` 授权的 Agent | 带上密钥发送 API 凭据的请求（`path`、`query`、`body`、`content_type`）；返回 `status`、`content_type` 和去掉了密钥的响应文本 |
 | `GET /api/v1/vault/items/{id}/attachments` | 人 | 条目的附件：`id`、`name`、`size`、`uploaded_at`、`uploaded_by` |
 | `POST /api/v1/vault/items/{id}/attachments` | 有 `edit` 权限的人 | 添加附件：请求体就是文件，`?name=` 是文件名。不超过 `credentials.attachment_max_mib`，且在密码库的空间之内 |
-| `POST /api/v1/vault/items/{id}/attachments/{attachment}/download` | 有 `view` 权限的人 | 下载附件，与查看密钥相同：需要最近登录，每次输入密码的条目还要给出 `password` |
-| `DELETE /api/v1/vault/items/{id}/attachments/{attachment}` | 有 `edit` 权限的人 | 删除附件 |
+| `POST /api/v1/vault/items/{id}/attachments/{attachment}/download` | 有 `view` 权限的人 | 下载附件，与查看密钥相同：需要密码库已解锁，每次输入密码的条目还要给出 `password` |
+| `DELETE /api/v1/vault/items/{id}/attachments/{attachment}` | 有 `edit` 权限的人 | 删除附件（`edit_except_secrets` 不能） |
 | `GET /api/v1/vault/folders` | 人 | 自己的文件夹，及每个文件夹里有多少条目 |
 | `POST /api/v1/vault/folders` | 人 | 添加文件夹（`name`）；`Work/Clients` 表示 Work 里面的 Clients |
 | `PATCH /api/v1/vault/folders/{id}` | 人 | 重命名，嵌套在里面的文件夹一并改名 |
@@ -476,6 +481,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `vault.denied` | 403 | 调用者的权限不允许这样做，或调用者没有密码库（独立的令牌、没有 `secrets:use` 的 Agent） |
 | `vault.conflict` | 409 | 它在给定的 `revision` 之后已被修改；请重新读取 |
 | `vault.reauth_required` | 403 | 这需要在 15 分钟内登录过或再次输入密码（`POST /api/v1/vault/verify`） |
+| `vault.locked` | 403 | 这个浏览器中的密码库已锁定：请解锁（`POST /api/v1/vault/unlock`） |
 | `vault.password_wrong` | 403 | 密码不对 |
 | `vault.rate_limited` | 429 | 查看密钥、使用或输错密码的次数过多；请等几分钟 |
 | `vault.collection_not_empty` | 409 | 有条目只在这个集合里；请先移走或删除它们 |

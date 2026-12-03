@@ -377,8 +377,6 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"%s locked %s's session on %s: %s": "%s 锁定了 %s 在 %s 上的会话：%s",
 	"%s locked %s's session on %s":     "%s 锁定了 %s 在 %s 上的会话",
 	"%s unlocked %s's session on %s":   "%s 解锁了 %s 在 %s 上的会话",
-	"Lock":                             "锁定",
-	"Unlock":                           "解锁",
 	"Locked":                           "已锁定",
 	"Locked by {who}":                  "{who} 已锁定",
 	"By {who}":                         "由 {who}",
