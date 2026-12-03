@@ -2,6 +2,8 @@ package probe
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"crypto/sha512"
 	"crypto/tls"
 	"encoding/binary"
 	"hash/crc32"
@@ -29,6 +31,7 @@ type kafkaFake struct {
 	noProduce   bool  // speaks Produce up to v2 only
 	user, pass  string
 	mechanisms  []string // offered SASL mechanisms; PLAIN when empty
+	badSCRAM    bool     // answers SCRAM with a server signature that does not prove the password
 	produceCode int16
 	tls         *tls.Config
 
@@ -105,6 +108,7 @@ type kafkaFakeReq struct {
 
 func (f *kafkaFake) serve(c net.Conn) {
 	authed := f.user == ""
+	var srv *scramServer // the SCRAM conversation, once a SCRAM mechanism is chosen
 	for {
 		var n [4]byte
 		if _, err := io.ReadFull(c, n[:]); err != nil {
@@ -138,6 +142,15 @@ func (f *kafkaFake) serve(c net.Conn) {
 					code = 0
 				}
 			}
+			switch {
+			case code == 0 && mech == "SCRAM-SHA-256":
+				srv = newSCRAMServer(sha256.New, f.user, f.pass)
+			case code == 0 && mech == "SCRAM-SHA-512":
+				srv = newSCRAMServer(sha512.New, f.user, f.pass)
+			}
+			if srv != nil {
+				srv.badSignature = f.badSCRAM
+			}
 			out = binary.BigEndian.AppendUint16(nil, uint16(code))
 			out = binary.BigEndian.AppendUint32(out, uint32(len(offered)))
 			for _, m := range offered {
@@ -146,15 +159,28 @@ func (f *kafkaFake) serve(c net.Conn) {
 		case kafkaSaslAuthenticate:
 			ln := int(req.rd.int32())
 			auth := string(req.rd.take(ln))
-			if auth == "\x00"+f.user+"\x00"+f.pass {
-				authed = true
+			var reply string
+			ok := false
+			switch {
+			case srv != nil && srv.serverFirst == "":
+				reply, ok = srv.first(auth)
+			case srv != nil:
+				if reply, ok = srv.final(auth); ok {
+					authed = true
+				}
+			case auth == "\x00"+f.user+"\x00"+f.pass:
+				ok, authed = true, true
+			}
+			if ok {
 				out = binary.BigEndian.AppendUint16(nil, 0)
 				out = binary.BigEndian.AppendUint16(out, 0xffff)
+				out = binary.BigEndian.AppendUint32(out, uint32(len(reply)))
+				out = append(out, reply...)
 			} else {
 				out = binary.BigEndian.AppendUint16(nil, 58)
 				out = kafkaString(out, "Authentication failed: Invalid username or password")
+				out = binary.BigEndian.AppendUint32(out, 0)
 			}
-			out = binary.BigEndian.AppendUint32(out, 0)
 		case kafkaMetadata:
 			if !authed {
 				return // as a SASL listener does with a request before the sign-in
@@ -473,9 +499,43 @@ func TestKafkaSASLAndTLS(t *testing.T) {
 	wantReason(t, "tls on plain", runService(t, &Prober{}, kafkaModule(KafkaModule{ServiceTLS: ServiceTLS{TLS: true}}), addr), ReasonTLS)
 }
 
+// SASL/SCRAM-SHA-256 and SCRAM-SHA-512: the right password signs in, a wrong one is refused, and a
+// broker that cannot prove it knows the password is refused by the probe.
+func TestKafkaSCRAM(t *testing.T) {
+	p := &Prober{SecretsDir: secretsWith(t, "s3cret")}
+	wrong := &Prober{SecretsDir: secretsWith(t, "guess")}
+	for _, mech := range []string{"scram-sha-256", "scram-sha-512"} {
+		offered := []string{"PLAIN", strings.ToUpper(mech)}
+		addr := startKafka(t, &kafkaFake{topics: kafkaTopics(), user: "probe", pass: "s3cret", mechanisms: offered})
+		m := kafkaModule(KafkaModule{Username: "probe", PasswordFile: "pw", Mechanism: mech, Topic: "orders", Produce: true})
+		wantReason(t, mech, runService(t, p, m, addr), "")
+		r := runService(t, wrong, m, addr)
+		wantReason(t, mech+" wrong password", r, ReasonAuth)
+		if strings.Contains(r.Detail, "guess") || !strings.Contains(r.Detail, "SASL_AUTHENTICATION_FAILED") {
+			t.Errorf("%s: the detail: %s", mech, r.Detail)
+		}
+		other := kafkaModule(KafkaModule{Username: "someone", PasswordFile: "pw", Mechanism: mech})
+		wantReason(t, mech+" unknown user", runService(t, p, other, addr), ReasonAuth)
+		forged := startKafka(t, &kafkaFake{topics: kafkaTopics(), user: "probe", pass: "s3cret", mechanisms: offered, badSCRAM: true})
+		r = runService(t, p, m, forged)
+		wantReason(t, mech+" wrong server signature", r, ReasonAuth)
+		if !strings.Contains(r.Detail, "signature") || strings.Contains(r.Detail, "s3cret") {
+			t.Errorf("%s: the detail: %s", mech, r.Detail)
+		}
+	}
+	plainOnly := startKafka(t, &kafkaFake{user: "probe", pass: "s3cret"})
+	r := runService(t, p, kafkaModule(KafkaModule{Username: "probe", PasswordFile: "pw", Mechanism: "scram-sha-256"}), plainOnly)
+	wantReason(t, "SCRAM not offered", r, ReasonAuth)
+	if !strings.Contains(r.Detail, "SCRAM-SHA-256, only PLAIN") {
+		t.Errorf("the detail names what is offered: %s", r.Detail)
+	}
+	sha512Only := startKafka(t, &kafkaFake{user: "probe", pass: "s3cret", mechanisms: []string{"SCRAM-SHA-512"}})
+	wantReason(t, "plain by name", runService(t, p, kafkaModule(KafkaModule{Username: "probe", PasswordFile: "pw", Mechanism: "plain"}), sha512Only), ReasonAuth)
+}
+
 func TestKafkaModuleCheck(t *testing.T) {
 	good := []KafkaModule{{}, {Brokers: []string{"kafka-2.example.com:9092", "kafka-3.example.com", "[2001:db8::1]:9093"}, Topic: "orders.v1_x-y",
-		Username: "probe", PasswordFile: "kafka", Produce: true, Message: "hi"}}
+		Username: "probe", PasswordFile: "kafka", Mechanism: "scram-sha-512", Produce: true, Message: "hi"}}
 	for _, k := range good {
 		m := kafkaModule(k)
 		if err := m.Check(); err != nil {
@@ -486,16 +546,18 @@ func TestKafkaModuleCheck(t *testing.T) {
 		}
 	}
 	for want, k := range map[string]KafkaModule{
-		"kafka.brokers: \"https": {Brokers: []string{"https://kafka.example.com"}},
-		"kafka.brokers: \"kafka": {Brokers: []string{"kafka.example.com:0"}},
-		"kafka.brokers: at most": {Brokers: make([]string, 21)},
-		"kafka.topic: \"a b\"":   {Topic: "a b"},
-		"kafka.topic: \"..\"":    {Topic: ".."},
-		"needs a topic":          {Produce: true},
-		"only with produce":      {Topic: "orders", Message: "x"},
-		"kafka.message":          {Topic: "orders", Produce: true, Message: strings.Repeat("x", maxKafkaMessage+1)},
-		"kafka.username":         {Username: "a\nb"},
-		"needs a username":       {PasswordFile: "kafka"},
+		"kafka.brokers: \"https":  {Brokers: []string{"https://kafka.example.com"}},
+		"kafka.brokers: \"kafka":  {Brokers: []string{"kafka.example.com:0"}},
+		"kafka.brokers: at most":  {Brokers: make([]string, 21)},
+		"kafka.topic: \"a b\"":    {Topic: "a b"},
+		"kafka.topic: \"..\"":     {Topic: ".."},
+		"needs a topic":           {Produce: true},
+		"only with produce":       {Topic: "orders", Message: "x"},
+		"kafka.message":           {Topic: "orders", Produce: true, Message: strings.Repeat("x", maxKafkaMessage+1)},
+		"kafka.username":          {Username: "a\nb"},
+		"needs a username":        {PasswordFile: "kafka"},
+		"kafka.mechanism: one of": {Username: "probe", Mechanism: "SCRAM-SHA-256"},
+		"a mechanism needs":       {Mechanism: "scram-sha-512"},
 	} {
 		m := kafkaModule(k)
 		if err := m.Check(); err == nil || !strings.Contains(err.Error(), want) {

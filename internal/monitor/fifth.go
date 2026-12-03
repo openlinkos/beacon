@@ -23,7 +23,8 @@ type RabbitMQ struct {
 
 // Kafka asks the broker at the target, then Brokers in turn, for the cluster's metadata: with Topic,
 // the topic must exist with a leader for every partition; with Produce, a record holding Message is
-// written to it. Username signs in with SASL/PLAIN with the password in PasswordFile; TLS speaks TLS.
+// written to it. Username signs in with SASL with the password in PasswordFile, by Mechanism: plain
+// (when empty), scram-sha-256 or scram-sha-512; TLS speaks TLS.
 type Kafka struct {
 	Brokers      []string `json:"brokers,omitempty" yaml:"brokers,omitempty"`
 	Topic        string   `json:"topic,omitempty" yaml:"topic,omitempty"`
@@ -31,19 +32,29 @@ type Kafka struct {
 	IgnoreTLS    bool     `json:"ignore_tls,omitempty" yaml:"ignore_tls,omitempty"`
 	Username     string   `json:"username,omitempty" yaml:"username,omitempty"`
 	PasswordFile string   `json:"password_file,omitempty" yaml:"password_file,omitempty"`
+	Mechanism    string   `json:"mechanism,omitempty" yaml:"mechanism,omitempty"`
 	Produce      bool     `json:"produce,omitempty" yaml:"produce,omitempty"`
 	Message      string   `json:"message,omitempty" yaml:"message,omitempty"`
 }
 
-// SNMP gets OID from the agent at the target with Version (1, or 2c when empty) and the community in
-// CommunityFile (public when empty); with Operator it compares the value with Expected (Expected alone
-// is ==).
+// SNMP gets OID from the agent at the target with Version (1, 3, or 2c when empty); with Operator it
+// compares the value with Expected (Expected alone is ==). Versions 1 and 2c send the community in
+// CommunityFile (public when empty). Version 3 signs in as Username: with AuthProtocol and the password
+// in AuthPasswordFile (authNoPriv), and also PrivProtocol and the password in PrivPasswordFile
+// (authPriv), or with neither (noAuthNoPriv); ContextName names the context.
 type SNMP struct {
 	Version       string `json:"version,omitempty" yaml:"version,omitempty"`
 	CommunityFile string `json:"community_file,omitempty" yaml:"community_file,omitempty"`
 	OID           string `json:"oid,omitempty" yaml:"oid,omitempty"`
 	Operator      string `json:"operator,omitempty" yaml:"operator,omitempty"`
 	Expected      string `json:"expected,omitempty" yaml:"expected,omitempty"`
+
+	Username         string `json:"username,omitempty" yaml:"username,omitempty"`
+	AuthProtocol     string `json:"auth_protocol,omitempty" yaml:"auth_protocol,omitempty"`
+	AuthPasswordFile string `json:"auth_password_file,omitempty" yaml:"auth_password_file,omitempty"`
+	PrivProtocol     string `json:"priv_protocol,omitempty" yaml:"priv_protocol,omitempty"`
+	PrivPasswordFile string `json:"priv_password_file,omitempty" yaml:"priv_password_file,omitempty"`
+	ContextName      string `json:"context_name,omitempty" yaml:"context_name,omitempty"`
 }
 
 // RADIUS signs Username in at the server at the target with the password in PasswordFile (PAP), as a
@@ -95,6 +106,9 @@ func (m *Monitor) normalizeFifth() {
 		k.Topic, k.Username = strings.TrimSpace(k.Topic), strings.TrimSpace(k.Username)
 		k.Brokers = tidyOrdered(k.Brokers, m.Target)
 		k.IgnoreTLS = k.IgnoreTLS && k.TLS
+		if k.Mechanism = strings.ToLower(strings.TrimSpace(k.Mechanism)); k.Mechanism == "plain" {
+			k.Mechanism = ""
+		}
 		if !k.Produce {
 			k.Message = ""
 		}
@@ -109,6 +123,9 @@ func (m *Monitor) normalizeFifth() {
 		if s.Operator == "" && s.Expected != "" {
 			s.Operator = "=="
 		}
+		s.Username, s.ContextName = strings.TrimSpace(s.Username), strings.TrimSpace(s.ContextName)
+		s.AuthProtocol = strings.ToUpper(strings.TrimSpace(s.AuthProtocol))
+		s.PrivProtocol = strings.ToUpper(strings.TrimSpace(s.PrivProtocol))
 	}
 	if r := m.RADIUS; r != nil {
 		r.Username, r.NASIdentifier = strings.TrimSpace(r.Username), strings.TrimSpace(r.NASIdentifier)
@@ -154,13 +171,14 @@ func (m *Monitor) moduleFifth(mod *probe.Module, ip probe.IPConfig) bool {
 	case TypeKafka:
 		k := orZero(m.Kafka)
 		mod.Kafka = probe.KafkaModule{IPConfig: ip, ServiceTLS: serviceTLS(k.TLS, k.IgnoreTLS), Brokers: slices.Clone(k.Brokers), Topic: k.Topic,
-			Username: k.Username, PasswordFile: k.PasswordFile, Produce: k.Produce, Message: k.Message}
+			Username: k.Username, PasswordFile: k.PasswordFile, Mechanism: k.Mechanism, Produce: k.Produce, Message: k.Message}
 	case TypeSQLServer:
 		mod.SQLServer = sqlModule(ip, m.SQLServer)
 	case TypeSNMP:
 		s := orZero(m.SNMP)
 		mod.SNMP = probe.SNMPModule{IPConfig: ip, Version: s.Version, CommunityFile: s.CommunityFile, OID: s.OID, Operator: s.Operator,
-			Expect: s.Expected}
+			Expect: s.Expected, Username: s.Username, AuthProtocol: s.AuthProtocol, AuthPasswordFile: s.AuthPasswordFile,
+			PrivProtocol: s.PrivProtocol, PrivPasswordFile: s.PrivPasswordFile, ContextName: s.ContextName}
 	case TypeRADIUS:
 		r := orZero(m.RADIUS)
 		mod.RADIUS = probe.RADIUSModule{IPConfig: ip, Username: r.Username, PasswordFile: r.PasswordFile, SecretFile: r.SecretFile,
