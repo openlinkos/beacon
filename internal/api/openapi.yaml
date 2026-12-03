@@ -1469,7 +1469,7 @@ components:
           type: object
           additionalProperties: false
           properties:
-            record_type: {type: string, enum: [A, AAAA, CNAME, MX, NS, TXT, SRV, PTR]}
+            record_type: {type: string, enum: [A, AAAA, CNAME, MX, NS, TXT, SRV, PTR, CAA, SOA]}
             resolver: {type: string}
             expected: {type: array, items: {type: string}}
         registry:

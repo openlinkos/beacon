@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4a816ad8
+sourceHash: sha256-109fb1f4
 ---
 
 # 与同类产品对比
@@ -19,7 +19,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 53 | 12 | 2 | 1 |
+| Uptime Kuma | 54 | 11 | 2 | 1 |
 | JumpServer | 38 | 5 | 8 | 5 |
 | Vaultwarden 和 Bitwarden | 33 | 10 | 10 | 1 |
 
@@ -36,7 +36,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | JSON 查询加比较 | 部分 | 用点分路径，以 `==`、`!=`、`<`、`<=`、`>`、`>=` 或 `contains` 比较；不支持 JSONata 表达式（[监控类型](../guide/monitoring.md#types)） |
 | TCP 端口 | 是 | 可走 TLS，可逐行发送和期待（[监控类型](../guide/monitoring.md#types)） |
 | Ping | 是 | [监控类型](../guide/monitoring.md#types) |
-| DNS 记录，可指定解析服务器 | 部分 | A、AAAA、CNAME、MX、NS、TXT、SRV 和 PTR；没有 CAA 和 SOA（[监控类型](../guide/monitoring.md#types)） |
+| DNS 记录，可指定解析服务器 | 是 | A、AAAA、CNAME、MX、NS、TXT、SRV、PTR、CAA 和 SOA（[监控类型](../guide/monitoring.md#types)） |
 | Push：任务主动上报 | 是 | [推送监控](../guide/heartbeats.md#make-a-push-monitor) |
 | Docker 容器 | 部分 | 问的是每个检测点所在主机上的 Docker Engine；Beacon 不保存一份可去询问的 Docker 主机列表（[Docker 容器](../guide/monitoring.md#docker)） |
 | 监控项分组 | 是 | [监控类型](../guide/monitoring.md#types) |
@@ -365,7 +365,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 
 **监控，对比 Uptime Kuma：**
 
-- 部分：JSON 查询（点分路径，不是 JSONata）；DNS（没有 CAA 和 SOA）；Docker（只问检测点自己的主机）；MongoDB（不能执行自定义命令）；gRPC（只调用健康检查服务）；Kafka（只有 SASL/PLAIN）；SNMP（没有 v3）；游戏服务器（只有 Minecraft 和 Source 引擎）；HTTP 认证（没有 NTLM）；通知服务（28 种，对方约 90 种）；语言（英文和中文）；历史保留多久（在 VictoriaMetrics 上设置）。
+- 部分：JSON 查询（点分路径，不是 JSONata）；Docker（只问检测点自己的主机）；MongoDB（不能执行自定义命令）；gRPC（只调用健康检查服务）；Kafka（只有 SASL/PLAIN）；SNMP（没有 v3）；游戏服务器（只有 Minecraft 和 Source 引擎）；HTTP 认证（没有 NTLM）；通知服务（28 种，对方约 90 种）；语言（英文和中文）；历史保留多久（在 VictoriaMetrics 上设置）。
 - 否：真实浏览器和 Tailscale 监控。
 
 **跳板机，对比 JumpServer：**

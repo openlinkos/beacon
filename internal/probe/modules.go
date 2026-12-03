@@ -223,7 +223,7 @@ type DNSModule struct {
 }
 
 // DNSTypes are the record types a DNS probe asks for.
-var DNSTypes = []string{"A", "AAAA", "CNAME", "MX", "NS", "TXT", "SRV", "PTR"}
+var DNSTypes = []string{"A", "AAAA", "CNAME", "MX", "NS", "TXT", "SRV", "PTR", "CAA", "SOA"}
 
 // RegistryModule pulls a manifest the way a container client does: /v2/, then a token from the
 // realm the registry names (anonymously, or with the credentials), then HEAD the manifest. Nothing
@@ -429,7 +429,8 @@ func (d Duration) IsZero() bool { return d == 0 }
 func (m *Module) Protocol() int {
 	h := m.HTTP
 	switch {
-	case h.ProxyURL != "", h.ProxyAuth != nil, h.OAuth2 != nil, h.TLSConfig.fifth(), slices.Contains(FifthProbers, m.Prober), m.MQTT.Topic != "":
+	case h.ProxyURL != "", h.ProxyAuth != nil, h.OAuth2 != nil, h.TLSConfig.fifth(), slices.Contains(FifthProbers, m.Prober), m.MQTT.Topic != "",
+		m.DNS.QueryType == "CAA", m.DNS.QueryType == "SOA":
 		return 5
 	case slices.Contains(FourthProbers, m.Prober):
 		return 4
