@@ -34,7 +34,7 @@ type (
 	listMonitorsIn struct {
 		Status string `json:"status,omitempty" jsonschema:"only monitors in these states, comma-separated: up, down, pending, degraded, maintenance, paused, unknown"`
 		Tag    string `json:"tag,omitempty" jsonschema:"only monitors with this tag (name, or name:value)"`
-		Type   string `json:"type,omitempty" jsonschema:"only monitors of this type: http, tcp, ping, dns, push, postgres, mysql, mongodb, redis, mqtt, smtp, grpc, docker, registry, git, rdap, group"`
+		Type   string `json:"type,omitempty" jsonschema:"only monitors of this type: http, tcp, ping, dns, push, postgres, mysql, sqlserver, mongodb, redis, mqtt, rabbitmq, kafka, smtp, grpc, docker, snmp, radius, game, registry, git, rdap, group"`
 		Query  string `json:"q,omitempty" jsonschema:"text in the id, name, target or description"`
 		Beats  int    `json:"beats,omitempty" jsonschema:"with each monitor, its latest checks, up to 50"`
 	}
@@ -43,7 +43,7 @@ type (
 		Beats int    `json:"beats,omitempty" jsonschema:"its latest checks, up to 100; default 20"`
 	}
 	saveMonitorIn struct {
-		Monitor   map[string]any `json:"monitor" jsonschema:"the whole monitor: type, target, name, interval, retries, locations, tags, settings of its type (http, tcp, ping, dns, postgres, mysql, mongodb, redis, mqtt, smtp, grpc, registry, git, rdap; http also takes proxy_url, proxy_auth, tls_config and oauth2 with the Blackbox Exporter's fields; passwords, keys and client secrets only as *_file, a file name in the probes' secrets directory; a docker monitor's target is a container's name, checked on each of its locations' own hosts); without an id a new one gets one from its name"`
+		Monitor   map[string]any `json:"monitor" jsonschema:"the whole monitor: type, target, name, interval, retries, locations, tags, settings of its type (http, tcp, ping, dns, postgres, mysql, sqlserver, mongodb, redis, mqtt, rabbitmq, kafka, smtp, grpc, snmp, radius, game, registry, git, rdap; http also takes proxy_url, proxy_auth, tls_config and oauth2 with the Blackbox Exporter's fields; passwords, keys and client secrets only as *_file, a file name in the probes' secrets directory; a docker monitor's target is a container's name, checked on each of its locations' own hosts); without an id a new one gets one from its name"`
 		IfVersion int64          `json:"if_version,omitempty" jsonschema:"the version you last saw (list_monitors returns it): refused with config.conflict when a later one is in force"`
 		Note      string         `json:"note,omitempty" jsonschema:"why; kept with the change and shown in the alert chat"`
 	}

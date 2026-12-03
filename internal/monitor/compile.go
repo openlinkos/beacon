@@ -249,7 +249,9 @@ func (m *Monitor) Module() (*probe.Module, error) {
 	case TypeDocker:
 		// nothing more: the target names the container, and the probe's operator the Docker Engine
 	default:
-		return nil, fmt.Errorf("a %s monitor is not probed", m.Type)
+		if !m.moduleFifth(mod, ip) {
+			return nil, fmt.Errorf("a %s monitor is not probed", m.Type)
+		}
 	}
 	if err := mod.Check(); err != nil {
 		return nil, err
