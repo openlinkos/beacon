@@ -91,6 +91,9 @@ type session struct {
 	hide        *telnetSecrets
 	writeHidden func([]byte) error
 	lines       bool
+	// ran are the lines a command typed at a Telnet device's prompt, each with its output (telnet_run.go):
+	// the transcript's commands of a session without a shell.
+	ran []Command
 	// typist is whose input the recording took last: none for the session's own user, else the name of
 	// a participant (share.go); joined lists who joined through a share, for the record.
 	typist  string
@@ -554,7 +557,7 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 		return Transcript{}
 	}
 	s.finished = true
-	rec, cast, shell, cut := s.rec, s.cast, s.shell, s.cut
+	rec, cast, shell, cut, ran := s.rec, s.cast, s.shell, s.cut, s.ran
 	raw, stderr, stdin := s.stdout.String(), s.stderr.String(), s.stdin.String()
 	rec.Stopped, rec.StoppedBy, rec.StopReason = s.stopped, s.stoppedBy, s.stopReason
 	rec.Ended = s.g.now().UTC()
@@ -593,6 +596,7 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 	} else if rec.Kind == "exec" || rec.Kind == "file" {
 		t.raw = raw
 		t.Stdin, t.Stdout, t.Stderr = clean(stdin), clean(raw), clean(stderr)
+		t.Commands, rec.Commands = ran, len(ran)
 	}
 	t.Truncated = t.textTruncated || cast.truncated()
 	if rec.TranscriptState != store.EvidenceMetadataOnly {

@@ -35,8 +35,7 @@ type menuItem struct {
 	where    string
 }
 
-// menuItems lists the machines who may open a shell on now, over SSH: a Telnet device is for the
-// console's terminal.
+// menuItems lists the machines who may open a shell on now, Telnet devices among them.
 func (g *Gate) menuItems(who Actor) []menuItem {
 	p, ok := g.principal(who)
 	if !ok || !p.Has("machines:ssh") {
@@ -45,9 +44,6 @@ func (g *Gate) menuItems(who Actor) []menuItem {
 	paths := store.GroupPaths(g.d.Store.MachineGroups())
 	var out []menuItem
 	for _, m := range g.d.Store.Machines() {
-		if m.Telnet() {
-			continue
-		}
 		var accounts []store.MachineAccount
 		for _, a := range m.AccountList() {
 			if p.Allows(m, a.Name, store.ActionShell) {

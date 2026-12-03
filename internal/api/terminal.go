@@ -61,7 +61,9 @@ func terminalFailure(l i18n.Lang, err error) (code, message string) {
 	case errors.Is(err, sshgate.ErrDisconnected):
 		return "machine.disconnected", i18n.T(l, "Machine not connected: start the connector on the machine")
 	case errors.Is(err, sshgate.ErrTelnet):
-		return "machine.telnet", i18n.T(l, "This is a Telnet device: a person opens it in the console's terminal")
+		return "machine.telnet", i18n.T(l, "This is a Telnet device: only its shell and commands work there")
+	case errors.Is(err, sshgate.ErrTelnetSignIn):
+		return "machine.telnet_sign_in", i18n.T(l, "Beacon could not sign in to the Telnet device: check the login it keeps for this account and its prompts")
 	case errors.Is(err, sshgate.ErrTelnetUnreachable):
 		return "machine.unreachable", i18n.T(l, "Beacon could not reach the Telnet device: check its address, the firewall and its Telnet service")
 	case errors.Is(err, sshgate.ErrUnreachable):

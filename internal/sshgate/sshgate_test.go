@@ -25,6 +25,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -359,6 +360,11 @@ func setup(t *testing.T, scopes ...string) *env {
 	t.Cleanup(func() { _ = st.Close() })
 	clock := &storeClock{}
 	st.SetClock(clock.now)
+	loginKey, err := secrets.DeriveAEAD(bytes.Repeat([]byte{7}, 32), "beacon/machine-logins/v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SetMachineLoginKey(loginKey)
 	ca := signer(t)
 	e := &env{st: st, dbPath: dbPath, clock: clock, tg: newTarget(t, ca.PublicKey()), nat: newTarget(t, ca.PublicKey()), agentKey: signer(t), bot: &posted{}, dir: t.TempDir()}
 	g, err := New(Deps{Store: st, HostKey: signer(t), CA: ca, Dir: e.dir, Keep: 24 * time.Hour, Bot: e.bot, Lang: i18n.EN})
@@ -718,11 +724,11 @@ func TestTools(t *testing.T) {
 	who := Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}
 
 	r, err := e.g.Run(ctx, who, "box", RunInput{Command: "pwd; cat; exit 4", Cwd: "/", Stdin: "from stdin\n"})
-	if err != nil || r.ExitCode != 4 || r.Stdout != "/\nfrom stdin\n" || r.Session == "" {
+	if err != nil || r.ExitCode == nil || *r.ExitCode != 4 || r.Stdout != "/\nfrom stdin\n" || r.Session == "" {
 		t.Errorf("run: %+v %v", r, err)
 	}
 	r, err = e.g.Run(ctx, who, "box", RunInput{Command: "sleep 5", Timeout: 1})
-	if err != nil || !r.TimedOut || r.ExitCode != -1 {
+	if err != nil || !r.TimedOut || r.ExitCode == nil || *r.ExitCode != -1 {
 		t.Errorf("timeout: %+v %v", r, err)
 	}
 

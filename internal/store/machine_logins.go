@@ -1,0 +1,282 @@
+package store
+
+import (
+	"bytes"
+	"crypto/cipher"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/kv"
+	"github.com/openlinkos/beacon/internal/secrets"
+)
+
+// The logins Beacon keeps for Telnet devices. A Telnet device knows nothing of Beacon's certificates:
+// it asks for its own user name and password at its prompts. So that people and agents reach it without
+// holding that login, as they reach any machine without its keys, Beacon keeps it for one of the
+// device's accounts (the names the access rules go by) and signs in with it for whoever connects
+// (sshgate's telnet_login.go). The user name and password are sealed together with a key derived from
+// the master key (SetMachineLoginKey), bound to the device, its registration and the account: a device
+// registered again, or an account it no longer has, keeps no login. They are written, never shown: what
+// is shown is that a login is kept, and the prompts Beacon waits for.
+
+var bucketMachineLogins = []byte("machine-logins")
+
+// MachineLogin is what Beacon keeps for a Telnet device's account, its secret sealed. The prompts are
+// regular expressions Beacon matches against the device's current line; none is the default.
+type MachineLogin struct {
+	Machine        string    `json:"machine"`
+	Account        string    `json:"account"`
+	Registration   string    `json:"registration"`
+	Sealed         []byte    `json:"sealed"`
+	LoginPrompt    string    `json:"login_prompt,omitempty"`
+	PasswordPrompt string    `json:"password_prompt,omitempty"`
+	ShellPrompt    string    `json:"shell_prompt,omitempty"`
+	Set            time.Time `json:"set"`
+	SetBy          string    `json:"set_by,omitempty"`
+}
+
+// DeviceLogin is a Telnet device's user name and password, as Beacon types them at its prompts. Either
+// may be empty: a device may ask for a password alone.
+type DeviceLogin struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+// Errors of the logins Beacon keeps.
+var (
+	// ErrMachineLogin is a login Beacon may not keep as given; the message says why.
+	ErrMachineLogin = errors.New("invalid device login")
+	// ErrMachineLoginUnavailable means the store has no key to seal logins with.
+	ErrMachineLoginUnavailable = errors.New("Beacon has no key to seal the device's login with") //nolint:staticcheck // Beacon is a name
+	// ErrMachineLoginDamaged is a kept login that cannot be opened with this master key.
+	ErrMachineLoginDamaged = errors.New("the device's login Beacon keeps cannot be opened with this master key; set it again")
+)
+
+// machineLoginKey seals the logins (SetMachineLoginKey).
+type machineLoginKey struct{ aead cipher.AEAD }
+
+// SetMachineLoginKey sets the cipher that seals the logins Beacon keeps for Telnet devices: an AES-GCM
+// key derived from the master key, so that the database alone does not give them away.
+func (s *Store) SetMachineLoginKey(a cipher.AEAD) { s.machineLogins.Store(&machineLoginKey{aead: a}) }
+
+func machineLoginKeyOf(machine, account string) []byte {
+	return []byte(machine + "\x00" + account)
+}
+
+// loginContext binds a sealed login to its device, the device's registration and the account.
+func loginContext(l MachineLogin) string {
+	return "beacon/machine-login/v1\x00" + l.Machine + "\x00" + l.Registration + "\x00" + l.Account
+}
+
+// current reports whether l is still the login of m's account: m is the registration it was kept for,
+// a Telnet device, and has the account.
+func (l MachineLogin) current(m Machine) bool {
+	return m.Telnet() && l.Registration == m.Registration() && m.HasAccount(l.Account)
+}
+
+// MachineLoginChange is what PutMachineLogin keeps: the login (nil keeps the user name or password
+// kept already) and the prompts (nil keeps them; "" is the default).
+type MachineLoginChange struct {
+	Username       *string
+	Password       *string
+	LoginPrompt    *string
+	PasswordPrompt *string
+	ShellPrompt    *string
+	By             string
+}
+
+// PutMachineLogin keeps a login for the Telnet device machine's account, or changes the one kept,
+// writing what record gives (from the login kept before, nil when none, and the new one) in the same
+// transaction. check, when given, is called with the machine as it is in that transaction and may
+// refuse the change. A user name or password left out keeps what is kept; a login with neither is
+// refused.
+func (s *Store) PutMachineLogin(machine, account string, c MachineLoginChange, check func(Machine) error,
+	record func(before *MachineLogin, after MachineLogin) []AuditEntry) (MachineLogin, error) {
+	k := s.machineLogins.Load()
+	if k == nil {
+		return MachineLogin{}, ErrMachineLoginUnavailable
+	}
+	var out MachineLogin
+	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
+		m, err := machineIn(tx, machine)
+		if err != nil {
+			return err
+		}
+		if check != nil {
+			if err := check(m); err != nil {
+				return err
+			}
+		}
+		switch {
+		case !m.Telnet():
+			return fmt.Errorf("%w: %s is reached over SSH, with Beacon's certificates; Beacon keeps a login for a Telnet device alone", ErrMachineLogin, machine)
+		case !m.HasAccount(account):
+			return fmt.Errorf("%w: %s has no account %q", ErrMachineLogin, machine, account)
+		}
+		before, had := machineLoginIn(tx, m, account)
+		next := MachineLogin{Machine: machine, Account: account, Registration: m.Registration(), Set: s.now().UTC(), SetBy: c.By}
+		var secret DeviceLogin
+		if had {
+			next.LoginPrompt, next.PasswordPrompt, next.ShellPrompt = before.LoginPrompt, before.PasswordPrompt, before.ShellPrompt
+			if secret, err = openLogin(k, before); err != nil && (c.Username == nil || c.Password == nil) {
+				return err
+			}
+		}
+		if c.Username != nil {
+			secret.Username = *c.Username
+		}
+		if c.Password != nil {
+			secret.Password = *c.Password
+		}
+		if !had && (c.Username == nil && c.Password == nil) || secret.Username == "" && secret.Password == "" {
+			return fmt.Errorf("%w: give the device's user name, its password, or both", ErrMachineLogin)
+		}
+		for _, p := range []struct {
+			to   *string
+			from *string
+		}{{&next.LoginPrompt, c.LoginPrompt}, {&next.PasswordPrompt, c.PasswordPrompt}, {&next.ShellPrompt, c.ShellPrompt}} {
+			if p.from != nil {
+				*p.to = *p.from
+			}
+		}
+		plain, _ := json.Marshal(secret) //nolint:gosec // sealed at once, below: never stored or shown in the clear
+		defer clear(plain)
+		if next.Sealed, err = secrets.SealValue(k.aead, plain, loginContext(next)); err != nil {
+			return err
+		}
+		b, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		if err := tx.Put(bucketMachineLogins, machineLoginKeyOf(machine, account), b); err != nil {
+			return err
+		}
+		out = next
+		if record == nil {
+			return nil
+		}
+		var was *MachineLogin
+		if had {
+			was = &before
+		}
+		return s.appendRecords(raw, record(was, next))
+	})
+	return out, err
+}
+
+// DeleteMachineLogin forgets the login kept for machine's account, and reports whether one was kept.
+func (s *Store) DeleteMachineLogin(machine, account string) (bool, error) {
+	found := false
+	err := s.db.Update(func(tx kv.Tx) error {
+		key := machineLoginKeyOf(machine, account)
+		found = tx.Get(bucketMachineLogins, key) != nil
+		return tx.Delete(bucketMachineLogins, key)
+	})
+	return found, err
+}
+
+// MachineLogin is the login kept for machine's account, its secret still sealed; false when none is
+// kept for the machine as it is registered now.
+func (s *Store) MachineLogin(machine, account string) (MachineLogin, bool) {
+	var l MachineLogin
+	var ok bool
+	_ = s.db.View(func(tx kv.Tx) error {
+		m, err := machineIn(tx, machine)
+		if err == nil {
+			l, ok = machineLoginIn(tx, m, account)
+		}
+		return nil
+	})
+	return l, ok
+}
+
+// MachineLogins are the logins kept for machine's accounts, their secrets sealed, by account.
+func (s *Store) MachineLogins(machine string) map[string]MachineLogin {
+	out := map[string]MachineLogin{}
+	_ = s.db.View(func(tx kv.Tx) error {
+		m, err := machineIn(tx, machine)
+		if err == nil { // no machine, no logins
+			tx.Range(bucketMachineLogins, kv.Range{Prefix: append([]byte(machine), 0)}, func(_, v []byte) bool {
+				var l MachineLogin
+				if json.Unmarshal(v, &l) == nil && l.Machine == machine && l.current(m) {
+					out[l.Account] = l
+				}
+				return true
+			})
+		}
+		return nil
+	})
+	return out
+}
+
+// OpenMachineLogin is the login kept for machine's account, with its user name and password, for
+// Beacon to sign in with; false when none is kept. A login that cannot be opened is an error
+// (ErrMachineLoginDamaged), never a login of none.
+func (s *Store) OpenMachineLogin(machine, account string) (MachineLogin, DeviceLogin, bool, error) {
+	l, ok := s.MachineLogin(machine, account)
+	if !ok {
+		return MachineLogin{}, DeviceLogin{}, false, nil
+	}
+	k := s.machineLogins.Load()
+	if k == nil {
+		return l, DeviceLogin{}, true, ErrMachineLoginUnavailable
+	}
+	d, err := openLogin(k, l)
+	return l, d, true, err
+}
+
+func openLogin(k *machineLoginKey, l MachineLogin) (DeviceLogin, error) {
+	plain, err := secrets.UnsealValue(k.aead, l.Sealed, loginContext(l))
+	if err != nil {
+		return DeviceLogin{}, ErrMachineLoginDamaged
+	}
+	defer clear(plain)
+	var d DeviceLogin
+	if json.Unmarshal(plain, &d) != nil {
+		return DeviceLogin{}, ErrMachineLoginDamaged
+	}
+	return d, nil
+}
+
+// machineLoginIn is the login kept for m's account in tx, when it is current (MachineLogin.current).
+func machineLoginIn(tx kv.Tx, m Machine, account string) (MachineLogin, bool) {
+	v := tx.Get(bucketMachineLogins, machineLoginKeyOf(m.Name, account))
+	if v == nil {
+		return MachineLogin{}, false
+	}
+	var l MachineLogin
+	if json.Unmarshal(v, &l) != nil || !l.current(m) {
+		return MachineLogin{}, false
+	}
+	return l, true
+}
+
+// dropMachineLogins forgets, in tx, the logins kept for the machine called name that keep (given the
+// account) says go: all of them when keep is nil. A machine removed or registered again keeps none, and
+// one that loses an account loses its login, so that neither comes back with the name.
+func dropMachineLogins(tx kv.Tx, name string, keep func(account string) bool) error {
+	var gone [][]byte
+	tx.Range(bucketMachineLogins, kv.Range{Prefix: append([]byte(name), 0)}, func(k, v []byte) bool {
+		var l MachineLogin
+		if json.Unmarshal(v, &l) != nil || l.Machine != name || keep == nil || !keep(l.Account) {
+			gone = append(gone, bytes.Clone(k))
+		}
+		return true
+	})
+	for _, k := range gone {
+		if err := tx.Delete(bucketMachineLogins, k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// keptAccounts is dropMachineLogins' keep for a machine that has the accounts m has now.
+func keptAccounts(m Machine) func(string) bool {
+	names := m.AccountNames()
+	return func(a string) bool { return m.Telnet() && slices.Contains(names, a) }
+}

@@ -87,7 +87,7 @@ components:
             two_factor.email_limit,
             sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
             ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.setup_failed, machine.exists, machine.alias,
-            machine.changed, machine.version_not_found, machine.gateway_in_use, machine.telnet,
+            machine.changed, machine.version_not_found, machine.gateway_in_use, machine.telnet, machine.telnet_sign_in,
             file.not_found, file.not_regular, file.binary, file.too_large, file.changed, edit.no_match, edit.ambiguous,
             session.not_found, session.recording_unavailable,
             config.not_found, config.invalid, config.conflict, monitor.not_found, monitor.unavailable, monitor.not_probed, channel.not_found, channel.exists, status.not_found, maintenance.not_found, maintenance.ended,
@@ -853,9 +853,9 @@ components:
         address: {type: string, description: "host:port Beacon connects to (its gateway does, for a machine behind one), or connector for a machine behind NAT that connects out to the channel itself"}
         gateway: {type: string, description: "The machine Beacon reaches it through, as ssh -J does; only on machines behind a gateway"}
         gateway_for: {type: array, items: {type: string}, description: The machines that go through it, by name; only on a gateway}
-        protocol: {type: string, enum: [ssh, telnet], description: "telnet for a Telnet device: people reach it in the console's browser terminal only, and agents, the tools and ssh do not (machine.telnet). It has no host key, nothing to set up, and is not encrypted; its accounts only name it for access rules. Set when the machine is added"}
+        protocol: {type: string, enum: [ssh, telnet], description: "telnet for a Telnet device: people and agents reach its shell (the console's terminal, ssh through the channel) and run commands at its prompt (run_command, jobs); the file tools, scp, sftp and forwards do not reach it (machine.telnet). It has no host key, nothing to set up, and is not encrypted; Beacon signs in with the login it keeps for the account (login_set). Set when the machine is added"}
         user: {type: string, description: The default account on the machine}
-        accounts: {type: array, items: {$ref: "#/components/schemas/MachineAccount"}, description: "The accounts the machine accepts Beacon's certificates for, the default first"}
+        accounts: {type: array, items: {$ref: "#/components/schemas/MachineAccountView"}, description: "The accounts the machine accepts Beacon's certificates for, the default first; on a Telnet device, the names the access rules go by, each with whether Beacon keeps its login"}
         platform: {type: string, enum: [linux, other]}
         labels: {type: object, additionalProperties: {type: string}}
         groups: {type: array, items: {type: string}, description: IDs of the machine groups it sits in}
@@ -925,6 +925,16 @@ components:
       properties:
         name: {type: string, description: The login name}
         note: {type: string, description: What it may do there}
+    MachineAccountView:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, description: The login name}
+        note: {type: string, description: What it may do there}
+        login_set: {type: boolean, description: "On a Telnet device: Beacon keeps a login for the account and signs in with it (PUT /machines/{name}/accounts/{account}/login). The login itself is never shown"}
+        login_prompt: {type: string, description: "The login prompt Beacon waits for, when not the default"}
+        password_prompt: {type: string, description: "The password prompt Beacon waits for, when not the default"}
+        shell_prompt: {type: string, description: "The shell prompt Beacon waits for, when not the default"}
     AccountGrant:
       type: object
       required: [account, actions]
@@ -1129,7 +1139,7 @@ components:
             properties:
               machine: {type: string}
               account: {type: string}
-              state: {type: string, enum: [pending, running, ok, failed, timed_out, refused, stopped, interrupted]}
+              state: {type: string, enum: [pending, running, ok, done, failed, timed_out, refused, stopped, interrupted], description: "done: the command ran to the end on a Telnet device, which reports no exit status"}
               exit_code: {type: integer}
               session: {type: string}
               started: {type: string, format: date-time}
@@ -1212,8 +1222,8 @@ components:
       properties:
         machine: {type: string}
         account: {type: string}
-        exit_code: {type: integer, description: -1 when the command timed out}
-        stdout: {type: string, description: Plain text, terminal codes removed; long output keeps its start and end}
+        exit_code: {type: [integer, "null"], description: "-1 when the command timed out; null on a Telnet device, which reports none (note says so)"}
+        stdout: {type: string, description: "Plain text, terminal codes removed; long output keeps its start and end. On a Telnet device, what each line printed, without its echo and the prompt"}
         stderr: {type: string}
         timed_out: {type: boolean}
         truncated: {type: boolean, description: Output in this response was cut; consult transcript_state for the stored result}
@@ -1221,6 +1231,7 @@ components:
         session: {type: string}
         recording_state: {$ref: "#/components/schemas/SessionEvidenceState"}
         transcript_state: {$ref: "#/components/schemas/SessionEvidenceState"}
+        note: {type: string, description: "What the result cannot tell: on a Telnet device, the exit status"}
     SSHCheck:
       type: object
       required: [check_id, machine, route, status, checked_at]
@@ -1289,7 +1300,8 @@ components:
         via: {type: string, enum: [ssh, mcp, api]}
         machine: {type: string}
         gateway: {type: string, description: The machine Beacon reached the machine through; none when it reached it at its address or through its connector}
-        protocol: {type: string, enum: [telnet], description: "telnet for a session on a Telnet device, a shell in the console's browser terminal whose commands are the lines entered (none of what was typed at a password prompt); none for SSH"}
+        protocol: {type: string, enum: [telnet], description: "telnet for a session on a Telnet device: a shell whose commands are the lines entered (none of what a person typed at a password prompt), or a command (exec) whose lines Beacon typed at the device's prompt, each with its output; none for SSH"}
+        signed_in_as: {type: string, description: "On a Telnet device: the device's user Beacon signed in as, with the login it keeps; none when Beacon typed no user name (a person typed the login, or the device asked for none or for a password alone; the recording says which)"}
         kind: {type: string, enum: [exec, shell, sftp, subsystem, forward, file], description: "subsystem: any subsystem other than sftp, whose requested name is the command"}
         command: {type: string}
         started: {type: string, format: date-time}
@@ -4197,7 +4209,7 @@ paths:
                 name: {type: string}
                 address: {type: string, description: "host or host:port (22 by default, 23 for a Telnet device), or connector for a machine behind NAT; behind a gateway, where the gateway connects to"}
                 gateway: {type: string, description: "The machine Beacon reaches this one through, as ssh -J does: another machine, behind no gateway itself, reached over SSH. Its sshd must let its default account forward TCP (AllowTcpForwarding yes or local)"}
-                protocol: {type: string, enum: [ssh, telnet], default: ssh, description: "telnet for a Telnet device people open in the console's browser terminal; no host key, no setup, and its accounts only name it for access rules"}
+                protocol: {type: string, enum: [ssh, telnet], default: ssh, description: "telnet for a Telnet device: a shell and commands at its prompt, no files; no host key, no setup; Beacon signs in with the login kept for the account (PUT /machines/{name}/accounts/{account}/login)"}
                 user: {type: string, default: beacon}
                 critical: {type: boolean}
                 note: {type: string}
@@ -4337,7 +4349,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Run a command on a machine
-      description: "Scope: machines:ssh, and an access rule that allows exec there as the account. Runs as the account (none: the default one the rules allow), in sh without a terminal. A command rule may refuse it (command.blocked) or flag it high risk. Beacon returns ssh.evidence_unavailable if it cannot start the required session record or, having stopped the command, cannot write it; and ssh.recording_limit, having stopped the command, when its recording reached its 16 MiB limit."
+      description: "Scope: machines:ssh, and an access rule that allows exec there as the account. Runs as the account (none: the default one the rules allow), in sh without a terminal. A command rule may refuse it (command.blocked) or flag it high risk. Beacon returns ssh.evidence_unavailable if it cannot start the required session record or, having stopped the command, cannot write it; and ssh.recording_limit, having stopped the command, when its recording reached its 16 MiB limit. On a Telnet device Beacon signs in with the login it keeps (machine.telnet_sign_in when it cannot), types each line of the command at the device's prompt in turn and returns what the lines printed, without their echo and the prompt; a pager (--More--) is answered with a space; cwd and stdin are refused (bad_input); exit_code is null, and note says why."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -4891,11 +4903,12 @@ paths:
         someone joins it through a share or leaves (none when nobody is in it),
         `{"type":"exit","sessionId":…,"exitCode":0}`, or `{"type":"error","code":…,"message":…}` with a
         stable code (machine.disconnected, machine.unreachable, machine.auth_refused, machine.forbidden, machine.telnet,
-        access.denied, ssh.paused, ssh.disabled, session.terminated) and the reason in the person's language. Agents use
-        SSH or run_command instead. On a Telnet device (protocol telnet) the WebSocket carries a recorded Telnet
-        session instead: the person signs in at the device's prompt, ready's protocol is telnet, resizes reach the
-        device when it agreed to NAWS, there is no exit code, and what is typed at a password prompt is neither
-        recorded nor checked by the command rules.
+        machine.telnet_sign_in, access.denied, ssh.paused, ssh.disabled, session.terminated) and the reason in the
+        person's language. Agents use SSH or run_command instead. On a Telnet device (protocol telnet) the WebSocket
+        carries a recorded Telnet session instead: Beacon signs in with the login it keeps for the account before
+        anything typed reaches the device (machine.telnet_sign_in when it cannot), or else the person signs in at the
+        device's prompt; ready's protocol is telnet, resizes reach the device when it agreed to NAWS, there is no
+        exit code, and what a person types at a password prompt is neither recorded nor checked by the command rules.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: csrf, in: query, required: true, schema: {type: string}}
@@ -5844,6 +5857,60 @@ paths:
       parameters: [{$ref: "#/components/parameters/Version"}]
       responses:
         "200": {$ref: "#/components/responses/ConfigChange"}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/{name}/accounts/{account}/login:
+    put:
+      tags: [Machines & SSH]
+      summary: Keep the login Beacon signs in to a Telnet device with
+      description: >-
+        Scope: machines:write, from a person (auth: machine.forbidden, 403, for an agent or a token not a
+        person's), with access to all machines; an owner for a critical device. The device must be a Telnet
+        device and have the account. Beacon keeps the user name and password sealed with a key derived from the
+        master key, bound to the device's registration and the account, and types them at the device's prompts
+        for whoever opens its shell or runs a command on it, people and agents alike, before they may type
+        anything; neither is ever shown again, in an answer, a log, the audit log, the chat or a recording (the
+        password is taken out of what the device prints). A user name or password left out keeps the one kept;
+        a device that asks for a password alone needs no user name. The prompts are regular expressions (at most
+        200 characters, matching no empty line) matched against the device's current line; left out they stay,
+        empty they are the defaults. Registering the device again, or taking the account away, forgets the
+        login. Made only with its audit entry (audit.not_recorded, 503, otherwise), which says what changed and
+        never the login; echoed to the chat.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: account, in: path, required: true, schema: {type: string}, description: "One of the device's accounts, the names the access rules go by"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                username: {type: string, maxLength: 256, description: "The device's user name; one line without control characters"}
+                password: {type: string, maxLength: 256, format: password, description: "The device's password; one line without control characters. Write-only"}
+                login_prompt: {type: string, maxLength: 200, description: "Default (?i)(login|username|user name)\\s*:\\s*$"}
+                password_prompt: {type: string, maxLength: 200, description: "Default (?i)password\\s*:\\s*$"}
+                shell_prompt: {type: string, maxLength: 200, description: "Default [>#$%]\\s*$"}
+      responses:
+        "200":
+          description: The device, whose account now says login_set
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Machine"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Machines & SSH]
+      summary: Forget the login Beacon keeps for a Telnet device's account
+      description: "Scope: machines:write, from a person, with access to all machines; an owner for a critical device. From then on a person types the device's login at its prompt, and an agent reaches it only if it asks for none. Audited and echoed to the chat."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: account, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The device
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Machine"}
         default: {$ref: "#/components/responses/Error"}
   /machines/{name}/connector:
     put:

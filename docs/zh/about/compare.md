@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-a2c0c63b
+sourceHash: sha256-a9146c29
 ---
 
 # 与同类产品对比
@@ -20,7 +20,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 57 | 8 | 2 | 1 |
-| JumpServer | 41 | 4 | 7 | 5 |
+| JumpServer | 42 | 3 | 7 | 5 |
 | Vaultwarden 和 Bitwarden | 41 | 6 | 7 | 2 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH 和 Telnet 以外的协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
@@ -134,7 +134,7 @@ Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期
 
 ## 跳板机：JumpServer {#the-bastion-jumpserver}
 
-Beacon 的跳板机做 SSH，另在浏览器终端里为网络设备提供 Telnet。它用五分钟有效的证书连机器，所以不保存机器密码；它也没有审批流程（[目标](goals.md#not-doing)）。最大的差别是 JumpServer 的其他协议和工单。
+Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟有效的证书连机器，所以不保存机器密码；Telnet 设备自己的登录信息由它加密保存并用来登录，从不显示。它没有审批流程（[目标](goals.md#not-doing)）。最大的差别是 JumpServer 的其他协议和工单。
 
 ### 机器 {#machines}
 
@@ -240,7 +240,7 @@ Beacon 的跳板机做 SSH，另在浏览器终端里为网络设备提供 Telne
 | 数据库 | 部分 | 经一台机器用 `ssh -L` 连。客户端不用 TLS 时，每条 PostgreSQL 或 MySQL 语句都带着数据库和用户记录下来；走 TLS 时不记录，绑定的参数从不记录，命令规则也不拒绝 SQL。没有网页客户端，也不支持其他数据库的协议（[连数据库](../guide/machines.md#databases)） |
 | RDP 和 VNC | 有意不做 | 不做远程桌面（[目标](goals.md#not-doing)） |
 | Kubernetes | 否 | |
-| Telnet | 部分 | 给人在浏览器终端里用：和 SSH 会话一样录制、回放、实时观看、锁定、共享和结束，命令规则作用于输入的每一行，在 Beacon 能认出的密码提示处输入的内容不记录；通过地址或网关访问。由人在设备提示符处登录，因为 Beacon 不会替你填入保存的账号；Agent 不用它（[Telnet 设备](../guide/machines.md#telnet-devices)） |
+| Telnet | 是 | 人和 Agent 都能用：浏览器终端、经通道的 `ssh`、`run_command` 和作业，通过地址或网关访问。Beacon 用它为账号保存的设备登录信息登录，谁都读不回来，任何记录里都没有，就像 JumpServer 填入保存的账号一样；没有保存时，由人在设备提示符处登录。和 SSH 会话一样录制、回放、实时观看、锁定、共享和结束，命令规则作用于输入的每一行。设备不报告退出码，也没有文件（[Telnet 设备](../guide/machines.md#telnet-devices)） |
 | Web 应用 | 否 | |
 
 ## 密码库：Vaultwarden 和 Bitwarden {#the-vault-vaultwarden-and-bitwarden}
@@ -373,7 +373,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 
 **跳板机，对比 JumpServer：**
 
-- 部分：用自己的 SSH 客户端（只能用登记过的密钥）；命令记录（退出码要 bash 4.4，程序里输入的行只在录像里）；数据库（端口转发，语句只在明文时、只对 PostgreSQL 和 MySQL 记录，从不拒绝，没有网页客户端）；Telnet（只给人在浏览器终端里用，在设备提示符处登录）。
+- 部分：用自己的 SSH 客户端（只能用登记过的密钥）；命令记录（退出码要 bash 4.4，程序里输入的行只在录像里）；数据库（端口转发，语句只在明文时、只对 PostgreSQL 和 MySQL 记录，从不拒绝，没有网页客户端）。
 - 否：组织；账号模板；连接时指定账号；Ansible playbook；短信和 RADIUS；Kubernetes；Web 应用。
 
 **密码库，对比 Vaultwarden 和 Bitwarden：**
@@ -392,7 +392,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | 邮件、邀请和通知 | `internal/mail`、`internal/api` | `TestQueueRetriesAndKeepsNoSecret`、`TestNoticesGoOnlyToConfirmedAddresses`、`TestInvitationByEmail`、`TestAddressesConfirmedBeforeNotices`、`TestSignInNotices` |
 | 登录：邮箱验证码 | `internal/api`、`internal/store` | `TestEmailCodeSignIn`、`TestEmailCodeRefusals`、`TestEmailCodesWithoutAMailer`、`TestEmailCodes` |
 | 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges`、`TestStatusPageLook`、`TestBadgeLooks` |
-| 跳板机 | `internal/sshgate`、`internal/store`（访问规则、命令规则和定时作业） | `TestAccessRules`、`TestAccessRuleConditions`、`TestRuleConditionsOnTheChannel`、`TestCommandRules`、`TestTerminateAndWatch`、`TestLockSession`、`TestShareSession`、`TestTerminalClipboardAndWatermark`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines`、`TestGatewayAddAndReach`、`TestGatewayHops`、`TestTelnetSession`、`TestTelnetRefused` |
+| 跳板机 | `internal/sshgate`、`internal/store`（访问规则、命令规则和定时作业） | `TestAccessRules`、`TestAccessRuleConditions`、`TestRuleConditionsOnTheChannel`、`TestCommandRules`、`TestTerminateAndWatch`、`TestLockSession`、`TestShareSession`、`TestTerminalClipboardAndWatermark`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines`、`TestGatewayAddAndReach`、`TestGatewayHops`、`TestTelnetSession`、`TestTelnetRefused`、`TestTelnetKeptLogin`、`TestTelnetRun`、`TestTelnetAgentSSH`、`TestTelnetJob` |
 | 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestMigrateEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestMoreImportFormats`、`TestExportTheOrganisation`、`TestLinkedFields`、`TestForwardedEmailAliases`、`TestReports` |
 | 时间线 | `internal/bridge` | `TestTimeline` |
 | 控制台 | `frontend/src/areas`：monitoring、access、vault 和 platform | 自身没有单元测试；`internal/web` 测试提供它的部分 |

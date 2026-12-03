@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-85286334
+sourceHash: sha256-46259c39
 ---
 
 # REST API
@@ -189,20 +189,22 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `GET /api/v1/ssh` | `status:read` 或 `machines:ssh` | SSH 通道的状态（是否暂停）、它的主机密钥，以及机器信任的 CA 公钥 |
 | `POST /api/v1/ssh/pause` | `machines:write` | 关掉所有 Agent 在机器上的会话，并拒绝新会话 |
 | `POST /api/v1/ssh/resume` | `machines:write` | 让 Agent 重新能上机器。只有人能恢复通道；Agent 或令牌的凭据得到 `ssh.resume_forbidden`（主机上的 `beacon ssh resume` 也能恢复） |
-| `GET /api/v1/machines` | `status:read` 或 `machines:ssh` | 机器列表，带 `accounts`、`platform`、`labels`、`groups`、调用者能做什么（`access`）、连接器的状态（`connector`、`connected`、`connected_since`）、`protocol`（`ssh`，Telnet 设备是 `telnet`）、线路（`gateway` 是它经过的机器，`gateway_for` 是经它连接的机器）和最近一次会话（`last_session`），以及给调用者自己的 ssh 用的一段 `ssh_config` 和一行 `known_hosts`。筛选：`group`（含下级分组）、`label`（`KEY` 或 `KEY=VALUE`）、`state`（`connected`、`disconnected`、`core`、`reachable`）、`q` |
-| `POST /api/v1/machines` | `machines:write` | 添加一台机器并固定它的主机密钥，可带 `accounts`、`labels`、`groups`、`databases` 和 `platform`；NAT 后面的机器用 `address: connector`，带上它连出来用的密钥；Beacon 到不了的网络中的机器用 `gateway`，`address` 填它在那个网络中的地址（[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）；人在控制台终端里打开的 Telnet 设备用 `protocol: telnet`，通过地址（默认端口 23）或网关访问，添加时 Beacon 不连接它，它没有主机密钥，也不需要设置（[Telnet 设备](../guide/machines.md#telnet-devices)）。返回机器上需要做的设置（`setup`，NAT 后面的机器是 `connector`）。这一条和下面每一种修改机器的操作都需要能访问全部机器；核心机器、`critical` 标记或核心网关需要 owner，`beacon` 以外的账号需要人（`root` 只能由主机上的 `beacon`）；Beacon 自己主机上的地址（回环、链路本地、`localhost`），或那里的网关，需要主机上的 `beacon`，否则为 `machine.forbidden`。在另一台机器的地址上（同一个网关之后，或都不经网关）、或用另一台机器名下的任何一把主机密钥添加，返回 `machine.alias`（[修改机器](permissions.md#changing-machines)）。只和审计条目一起写入（否则为 `audit.not_recorded`），下面的连接器密钥和经连接器学到的主机密钥也一样 |
+| `GET /api/v1/machines` | `status:read` 或 `machines:ssh` | 机器列表，带 `accounts`、`platform`、`labels`、`groups`、调用者能做什么（`access`）、连接器的状态（`connector`、`connected`、`connected_since`）、`protocol`（`ssh`，Telnet 设备是 `telnet`，Beacon 为某个账号保存了登录信息时，该账号带 `login_set`）、线路（`gateway` 是它经过的机器，`gateway_for` 是经它连接的机器）和最近一次会话（`last_session`），以及给调用者自己的 ssh 用的一段 `ssh_config` 和一行 `known_hosts`。筛选：`group`（含下级分组）、`label`（`KEY` 或 `KEY=VALUE`）、`state`（`connected`、`disconnected`、`core`、`reachable`）、`q` |
+| `POST /api/v1/machines` | `machines:write` | 添加一台机器并固定它的主机密钥，可带 `accounts`、`labels`、`groups`、`databases` 和 `platform`；NAT 后面的机器用 `address: connector`，带上它连出来用的密钥；Beacon 到不了的网络中的机器用 `gateway`，`address` 填它在那个网络中的地址（[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）；Telnet 设备用 `protocol: telnet`，它有 shell 和提示符处的命令，没有文件，通过地址（默认端口 23）或网关访问，添加时 Beacon 不连接它，它没有主机密钥，也不需要设置（[Telnet 设备](../guide/machines.md#telnet-devices)）。返回机器上需要做的设置（`setup`，NAT 后面的机器是 `connector`）。这一条和下面每一种修改机器的操作都需要能访问全部机器；核心机器、`critical` 标记或核心网关需要 owner，`beacon` 以外的账号需要人（`root` 只能由主机上的 `beacon`）；Beacon 自己主机上的地址（回环、链路本地、`localhost`），或那里的网关，需要主机上的 `beacon`，否则为 `machine.forbidden`。在另一台机器的地址上（同一个网关之后，或都不经网关）、或用另一台机器名下的任何一把主机密钥添加，返回 `machine.alias`（[修改机器](permissions.md#changing-machines)）。只和审计条目一起写入（否则为 `audit.not_recorded`），下面的连接器密钥和经连接器学到的主机密钥也一样 |
 | `GET /api/v1/machines/{name}` | `status:read` 或 `machines:ssh` | 一台机器、调用者连它用的 `ssh_config`、所在分组的路径；有 `machines:write` 时还有 `setup`（网关的 `setup` 会说明它的 sshd 要为后面的机器允许什么） |
 | `PATCH /api/v1/machines/{name}` | `machines:write` | 修改机器的 `note`、`critical`、`user`（默认账号）、`accounts`、`platform`、`labels`、`groups`、`databases`（它后面属于数据库的端口，每个是一个 `port` 加 `kind`，`postgres` 或 `mysql`：[连数据库](../guide/machines.md#databases)）或 `gateway`（它的线路：另一台机器，`""` 表示不经网关）。不填的字段保持原样。可用 `if_version` 防止覆盖较新的设置。主机密钥和地址不变。以被移除的账号打开的连接、旧线路上打开的连接会关掉 |
 | `GET /api/v1/machines/{name}/history` | `status:read` 或 `machines:ssh` | 查看当前设置版本和变更历史，网关也在其中。用 `before`（不含该版本）及 `limit`（默认 30，最多 100）翻页 |
 | `POST /api/v1/machines/{name}/restore` | `machines:write` | 将早期 `version` 的设置（包括网关）复制到新版本，并传入当前 `if_version`；不一致时返回 `409 machine.changed` |
 | `DELETE /api/v1/machines/{name}` | `machines:write` | 移除一台机器；它的会话记录保留。其他机器还经它作为网关时不能移除（`409 machine.gateway_in_use`） |
 | `PUT /api/v1/machines/{name}/connector` | `machines:write` | 设置或更换 NAT 后面的机器连出来用的密钥；用旧密钥建立的连接会被关掉 |
+| `PUT /api/v1/machines/{name}/accounts/{account}/login` | `machines:write`，且是人 | 保存 Beacon 登录 Telnet 设备某个账号所用的登录信息：`username`、`password`，可选 `login_prompt`、`password_prompt` 和 `shell_prompt`，它们是不超过 200 个字符的正则表达式（留空用默认值）。没填的字段保持已保存的内容。用从主密钥派生的密钥加密保存，之后不再显示：应答、机器和所有列表只显示 `login_set`。需要修改机器所需的权限（能访问全部机器；核心设备要所有者）；令牌或 Agent 得到 `machine.forbidden`，SSH 机器得到 `bad_input`。只和审计日志（`machine_login_set`）一起写入，审计里写明改了什么，但从不包含登录信息（[Telnet 设备](../guide/machines.md#telnet-devices)） |
+| `DELETE /api/v1/machines/{name}/accounts/{account}/login` | `machines:write`，且是人 | 删除 Beacon 为 Telnet 设备某个账号保存的登录信息：之后由人在设备提示符处输入，Agent 只能访问不要求登录的设备 |
 | `POST /api/v1/machines/{name}/check` | `machines:ssh` | 检查有权访问的机器的登记路径、主机密钥和证书验证；经网关时先检查网关这一跳（`gateway_unreachable`、`gateway_host_key_mismatch`、`gateway_refused`、`gateway_forward_failed`）。无需请求正文，也无需打开远程会话。Telnet 设备只检查它是否应答连接：`ready`、`telnet_silent` 或 `telnet_closed` |
 | `POST /api/v1/machines/{name}/setup` | `machines:write`，且必须是人 | `{username, password \| private_key, passphrase?, sudo_password?}`：登录一次，核对固定的主机密钥，以 root 身份执行机器需要的命令，再检查 SSH；登录信息不会保存（[添加机器](../guide/machines.md#add-a-machine)） |
 | `GET /api/v1/machines/{name}/access` | `status:read` 或 `machines:ssh`，并且是人或有 `machines:write` | 谁能到达这台机器：每个人、Agent 和令牌，以哪些账号、能做什么、经由哪些规则 |
 | `POST /api/v1/machines/import` | `machines:write`，并能访问全部机器 | 一个 CSV 机器文件（请求体本身，`text/csv`，或 `{"csv": "..."}`）：每一行按添加机器时的规则检查；带 `?commit=true` 时添加没有问题的行，每台固定主机密钥。`{"rows": [...]}` 把预览返回的行发回来（[从文件导入机器](../guide/machines.md#import-machines)）；文件不是机器的 CSV 时返回 `import.bad_file` |
 | `PUT /api/v1/machines/{name}/favourite`、`DELETE /api/v1/machines/{name}/favourite` | `status:read` 或 `machines:ssh`，并且是人 | 给自己收藏这台机器，或取消收藏；列表里标为 `favourite`，`?state=favourite` 只留下收藏的。只是偏好，不给任何权限 |
-| `POST /api/v1/machines/{name}/run` | `machines:ssh` | 以机器的某个账号（`account`；不填则用规则允许的默认账号），在 `sh` 里、不分配终端执行一条命令（`command`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600）：返回退出码、stdout 和 stderr。需要 `exec`；命令规则可能拒绝它（`command.blocked`）或标记为高危 |
+| `POST /api/v1/machines/{name}/run` | `machines:ssh` | 以机器的某个账号（`account`；不填则用规则允许的默认账号），在 `sh` 里、不分配终端执行一条命令（`command`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600）：返回退出码、stdout 和 stderr。需要 `exec`；命令规则可能拒绝它（`command.blocked`）或标记为高危。在 Telnet 设备上，Beacon 先登录，再在设备提示符处逐行输入命令，返回这些行打印的内容，去掉回显和提示符；`exit_code` 是 null，并带 `note`，`cwd` 和 `stdin` 会被拒绝 |
 | `POST /api/v1/machines/{name}/search` | `machines:ssh` | 在指定的物理项目目录按字面、区分大小写搜索文本。返回路径、行号、摘录、完整性和会话 ID。需要 `download` |
 | `GET /api/v1/machines/{name}/files/text` | `machines:ssh` | 文本文件的若干行，带行号（`path`、`offset`、`limit`：默认 2000 行）。需要 `download` |
 | `PUT /api/v1/machines/{name}/files/text` | `machines:ssh` | 写入整个文件，最多 1 MiB，需要时创建目录。需要 `upload` |
@@ -243,7 +245,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `DELETE /api/v1/sessions/{id}/participants/{name}` | `machines:write` 或 `machines:ssh`，且是成员本人 | 把一个人移出会话：对方的连接关闭，这个会话的任何共享都不能再让其加入（对方不在会话里时为 `session.participant_not_found`）。记入审计日志（`ssh_share_remove`），并同步到聊天 |
 | `GET /api/v1/sessions/{id}/shares/{share}/join` | 成员的控制台会话，且有 `sessions:read` 或 `machines:ssh` | 通过 WebSocket 加入共享的会话，只能从 Beacon 自己的页面发起，带 `csrf`，链接还要带它的 `code`。服务器先发 `header`（带 `you`：`mode` 和 `capped`，以及 `copy`、`paste`、`watermark`），然后像 `live` 一样发会话的事件，或者发带 `session.share_not_found`、`session.join_forbidden` 的 `error`；键入的字节和浏览器终端一样上行，只有 `mode` 为 `type` 时才会到达机器。Agent 和令牌永远不能加入 |
 | `GET /api/v1/shared-sessions` | `sessions:read` 或 `machines:ssh`，且是成员本人 | 共享给调用者的进行中会话，各自带用于加入的 `url`，只能观看时带 `capped` |
-| `GET /api/v1/machines/{name}/terminal` | 成员的控制台会话，且有 `machines:ssh` | 浏览器终端：通过 WebSocket 打开一个录制的交互式 shell，只能从 Beacon 自己的页面发起，查询参数带会话的 CSRF 密钥 `csrf`，以及 `account`、`cols` 和 `rows`。键入的字节和输出都是二进制消息；`ready`、`exit` 和 `error`（带稳定的 `code` 和成员语言的 `message`）是 JSON。Telnet 设备上 WebSocket 承载录制的 Telnet 会话，`ready` 带 `protocol: telnet`，由人在设备提示符处登录。Agent 用 SSH 或 `run_command` |
+| `GET /api/v1/machines/{name}/terminal` | 成员的控制台会话，且有 `machines:ssh` | 浏览器终端：通过 WebSocket 打开一个录制的交互式 shell，只能从 Beacon 自己的页面发起，查询参数带会话的 CSRF 密钥 `csrf`，以及 `account`、`cols` 和 `rows`。键入的字节和输出都是二进制消息；`ready`、`exit` 和 `error`（带稳定的 `code` 和成员语言的 `message`）是 JSON。Telnet 设备上 WebSocket 承载录制的 Telnet 会话，`ready` 带 `protocol: telnet`，Beacon 用它保存的登录信息登录（无法登录时是 `machine.telnet_sign_in`），否则由人在设备提示符处登录。Agent 用 SSH 或 `run_command` |
 | `GET /api/v1/commands` | `sessions:read` 或 `machines:ssh` | 跨会话的命令记录，新的在前：时间、谁、机器、账号、命令、退出码、风险（`high`、`blocked`）。经转发发出的 SQL 语句是 `kind` 为 `sql` 的记录，带 `database`、`database_user` 和 `prepared`（[连数据库](../guide/machines.md#databases)）。可按 `person`（含其 Agent）、`actor`、`machine`、`kind`、`risk`、`q`、`from`、`to` 筛选；`limit` 和 `offset`，带 `total`。加 `format=csv` 得到 CSV 文件（[导出](#csv-exports)） |
 | `GET /api/v1/file-transfers` | `sessions:read` 或 `machines:ssh` | 传到机器上和从机器上取下的文件：SFTP 逐个操作、scp 和 rsync 的拷贝、文件工具，带方向、路径、大小和结果（`ok`、`failed`、`denied`）。筛选同命令记录，另有 `operation` 和 `result`。加 `format=csv` 得到 CSV 文件（[导出](#csv-exports)） |
 | `GET /api/v1/jobs` | `sessions:read` 或 `machines:ssh` | 作业，新的在前：调用者自己的，以及能看到其机器会话的作业 |
@@ -693,7 +695,8 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `machine.exists` | 409 | 已有同名机器；要替换请明确指定 |
 | `machine.alias` | 409 | 另一台机器已用这个地址或主机密钥：一台机器只有一条记录 |
 | `machine.gateway_in_use` | 409 | 其他机器还经这台机器作为网关；先给它们换一个网关或不用网关，再移除它 |
-| `machine.telnet` | 409 | 这台机器是 Telnet 设备：由人在控制台的终端里打开，Agent、工具、`ssh` 和文件管理器都连不到它 |
+| `machine.telnet` | 409 | 这台机器是 Telnet 设备，只有 shell，没有文件：文件工具、文件管理器、带命令的 `ssh`、`scp`、`sftp` 和转发都用不了；它的 shell 和 `run_command` 可以用 |
+| `machine.telnet_sign_in` | 503 | Beacon 无法登录这台 Telnet 设备：设备拒绝了 Beacon 保存的登录信息、没有要求登录，或没有及时显示 shell 提示符；或者设备要求登录，而 Beacon 没有为这个账号保存登录信息 |
 | `machine.changed` | 409 | 机器设置已有变化。读取当前版本后重试 |
 | `file.not_found` | 404 | 没有这个文件 |
 | `file.not_regular` | 400 | 这个路径不是普通文件 |

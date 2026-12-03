@@ -29,10 +29,10 @@ type (
 		Machine    string   `json:"machine,omitempty" jsonschema:"the machine, as list_machines names it"`
 		Machines   []string `json:"machines,omitempty" jsonschema:"several machines: the command runs on each, ten at a time, as a job"`
 		Groups     []string `json:"groups,omitempty" jsonschema:"machine groups: every machine in them you reach, as a job"`
-		Command    string   `json:"command" jsonschema:"the command; it runs in sh, without a terminal"`
+		Command    string   `json:"command" jsonschema:"the command; it runs in sh, without a terminal. On a Telnet device each line is typed at its prompt in turn"`
 		Account    string   `json:"account,omitempty" jsonschema:"the machine's account to run as; left out, the default one your access allows"`
-		Cwd        string   `json:"cwd,omitempty" jsonschema:"directory to run it in"`
-		Stdin      string   `json:"stdin,omitempty" jsonschema:"text for the command's standard input (one machine only)"`
+		Cwd        string   `json:"cwd,omitempty" jsonschema:"directory to run it in (not on a Telnet device)"`
+		Stdin      string   `json:"stdin,omitempty" jsonschema:"text for the command's standard input (one machine only; not on a Telnet device)"`
 		Timeout    int      `json:"timeout,omitempty" jsonschema:"seconds before it is killed; default 120, at most 600"`
 		Background bool     `json:"background,omitempty" jsonschema:"start it and answer at once with a job id; get_job returns the output so far"`
 	}
@@ -53,6 +53,7 @@ type (
 		State           string              `json:"state,omitempty"`
 		Results         []store.JobResult   `json:"results,omitempty"`
 		Next            string              `json:"next,omitempty"`
+		Note            string              `json:"note,omitempty"`
 	}
 	getJobIn struct {
 		ID   string `json:"id" jsonschema:"the job's id, as run_command gave it"`
@@ -98,7 +99,7 @@ type (
 		Address      string                   `json:"address,omitempty" jsonschema:"to add a machine (or replace one): host or host:port Beacon connects to (port 22 by default), or connector for a machine behind NAT"`
 		Gateway      *string                  `json:"gateway,omitempty" jsonschema:"the machine Beacon reaches this one through, as ssh -J does, for a machine in a network Beacon cannot reach: address is then where the gateway connects to. Another machine, behind no gateway itself; empty for none"`
 		Replace      bool                     `json:"replace,omitempty" jsonschema:"add it again, pinning its host key again after a reinstall"`
-		Protocol     string                   `json:"protocol,omitempty" jsonschema:"adding a machine: ssh (the default) or telnet, for a network device that people open in the console's terminal (port 23 by default, no host key, not encrypted; you cannot run commands on it). Changed only by adding the machine again with replace"`
+		Protocol     string                   `json:"protocol,omitempty" jsonschema:"adding a machine: ssh (the default) or telnet, for a network device reached over Telnet (port 23 by default, no host key, not encrypted, a shell and commands but no files). A person gives Beacon its login in the console or with beacon machine login; you never hold it. Changed only by adding the machine again with replace"`
 		User         *string                  `json:"user,omitempty" jsonschema:"the default account; beacon for a new machine"`
 		Accounts     *[]store.MachineAccount  `json:"accounts,omitempty" jsonschema:"the machine's accounts, each with a note on what it may do"`
 		Platform     *string                  `json:"platform,omitempty" jsonschema:"linux or other"`
@@ -134,6 +135,8 @@ func sessionToolError(err error) error {
 		return fmt.Errorf("machine.auth_refused: %w", err)
 	case errors.Is(err, sshgate.ErrTelnet):
 		return fmt.Errorf("machine.telnet: %w", err)
+	case errors.Is(err, sshgate.ErrTelnetSignIn):
+		return fmt.Errorf("machine.telnet_sign_in: %w", err)
 	}
 	return err
 }
@@ -161,7 +164,9 @@ func addMachineTools(s *mcp.Server, g SSH) {
 		Description: "The machines Beacon reaches through its SSH channel: for each, its accounts, labels and groups and what you may do there " +
 			"(access: each account and its actions: shell, exec, upload, download, forward, and copy and paste for the console's terminal), and an ssh_config block and known_hosts line for " +
 			"your own ssh, scp, sftp or rsync (sign in as MACHINE or ACCOUNT@MACHINE; no key needed beyond your own). " +
-			"A machine of protocol telnet is a network device that people open in the console's terminal: no tool and no ssh reaches it (machine.telnet)."},
+			"A machine of protocol telnet is a network device: ssh to it opens its shell and run_command types each line at its prompt, both " +
+			"signed in by Beacon with the login it keeps (accounts[].login_set; you never hold it, machine.telnet_sign_in when it cannot sign in); " +
+			"it has no files, so the file tools, scp, sftp and forwards refuse it (machine.telnet)."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in listMachinesIn) (*mcp.CallToolResult, sshgate.Machines, error) {
 			who, err := gate(ctx, "status:read", "machines:ssh")
 			if err != nil {
@@ -184,7 +189,9 @@ func addMachineTools(s *mcp.Server, g SSH) {
 			"Give machines or groups to run it on several at once, or background to start it and answer at once: either answers with a job " +
 			"(each machine's state, exit code and output); get_job follows it. Long output keeps its start and end, and says how to read the " +
 			"rest; a command whose recording reaches 16 MiB is stopped (ssh.recording_limit). A command rule may refuse a command " +
-			"(command.blocked) or flag it high risk. Every run is a recorded session (get_session)."},
+			"(command.blocked) or flag it high risk. Every run is a recorded session (get_session). On a Telnet device Beacon signs in, types " +
+			"each line at its prompt in turn and returns what the lines printed, without the echo and the prompt; it reports no exit code " +
+			"(note says so; a job's machine is done), and takes no cwd or stdin."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in runIn) (*mcp.CallToolResult, runOut, error) {
 			who, err := gate(ctx, "machines:ssh")
 			if err != nil {
@@ -199,9 +206,8 @@ func addMachineTools(s *mcp.Server, g SSH) {
 				if err != nil {
 					return nil, runOut{}, sessionToolError(err)
 				}
-				exit := r.ExitCode
-				return nil, runOut{Machine: r.Machine, Account: r.Account, ExitCode: &exit, Stdout: r.Stdout, Stderr: r.Stderr, TimedOut: r.TimedOut,
-					Truncated: r.Truncated, Ms: r.Ms, Session: r.Session, RecordingState: r.RecordingState, TranscriptState: r.TranscriptState}, nil
+				return nil, runOut{Machine: r.Machine, Account: r.Account, ExitCode: r.ExitCode, Stdout: r.Stdout, Stderr: r.Stderr, TimedOut: r.TimedOut,
+					Truncated: r.Truncated, Ms: r.Ms, Session: r.Session, RecordingState: r.RecordingState, TranscriptState: r.TranscriptState, Note: r.Note}, nil
 			}
 			if in.Stdin != "" {
 				return nil, runOut{}, errors.New("bad_input: stdin is for one machine; a job runs without it")
