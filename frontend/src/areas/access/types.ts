@@ -1,7 +1,41 @@
 // The bastion's resources as the REST API answers them (internal/api/openapi.yaml).
 
-export type Action = 'shell' | 'exec' | 'upload' | 'download' | 'forward' | 'copy' | 'paste'
+// The actions on machines, and kube: using the Kubernetes clusters a rule selects (clusters).
+export type Action = 'shell' | 'exec' | 'upload' | 'download' | 'forward' | 'copy' | 'paste' | 'kube'
 export const actions: Action[] = ['shell', 'exec', 'upload', 'download', 'forward', 'copy', 'paste']
+
+// Cluster is a Kubernetes cluster whose credential Beacon keeps (never shown: only its kind and that it
+// is set). url is where kubectl reaches it through Beacon; use, whether the reader may use it now.
+export type Cluster = {
+  name: string
+  server: string
+  ca?: string
+  insecure_skip_tls_verify?: boolean
+  tls_server_name?: string
+  credential: { kind?: 'token' | 'client_certificate'; set: boolean }
+  impersonate: boolean
+  labels?: Record<string, string>
+  groups?: string[]
+  critical?: boolean
+  note?: string
+  url?: string
+  use: boolean
+  version: number
+  added: string
+  added_by?: string
+  updated?: string
+  updated_by?: string
+}
+
+// ClusterCheck is what checking a cluster found.
+export type ClusterCheck = { cluster: string; reachable: boolean; authenticated: boolean; version?: string; user?: string; problem?: string; duration_ms: number }
+
+// KubeRequest is a request through the Kubernetes proxy, as the audit log keeps it.
+export type KubeRequest = {
+  cluster: string; verb: string; method: string; path?: string; api_group?: string; resource?: string; subresource?: string
+  namespace?: string; name?: string; status: number; duration_ms: number; run?: string; session?: string; refused?: string
+  error?: string; body?: unknown; body_omitted?: string
+}
 
 type AccountGrant = { account: string; actions: Action[] }
 export type MachineAccount = { name: string; note?: string }
@@ -71,6 +105,7 @@ export type AccessRule = {
   description?: string
   subjects: Subject[]
   machines: MachineSelector
+  clusters?: MachineSelector // Kubernetes clusters, with the action kube
   accounts?: string[]
   actions: Action[]
   valid_from?: string
@@ -137,6 +172,10 @@ export type Session = {
   pty?: boolean // it has a terminal: only such a session can be locked
   database?: ForwardDatabase // a forward to a database's port
   protocol?: 'telnet' // a session on a Telnet device; none for SSH
+  cluster?: string // a session in a Kubernetes pod (machine is then cluster:NAME): the cluster, its namespace, pod and container
+  namespace?: string
+  pod?: string
+  container?: string
   live: boolean
   locked?: SessionLock // while someone has locked it
   page?: string
@@ -306,7 +345,7 @@ type Translate = (key: string, vars?: Record<string, string | number>) => string
 export function actionText(t: Translate, a: string): string {
   return ({
     shell: t('Shell'), exec: t('Run commands'), upload: t('Upload'), download: t('Download'), forward: t('Port forwarding'),
-    copy: t('Copy'), paste: t('Paste'),
+    copy: t('Copy'), paste: t('Paste'), kube: t('Use Kubernetes clusters'),
   } as Record<string, string>)[a] ?? a
 }
 

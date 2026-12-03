@@ -16,7 +16,10 @@ import { databaseText, enc, lockable, unrecordedText } from './types'
 import type { Session, SessionCommand, Transcript, TransferRecord } from './types'
 
 function kindText(t: (s: string) => string, k: string): string {
-  return ({ shell: t('Shell'), exec: t('Command'), sftp: t('SFTP'), forward: t('Port forward'), file: t('File tool'), subsystem: t('Subsystem') } as Record<string, string>)[k] ?? k
+  return ({
+    shell: t('Shell'), exec: t('Command'), sftp: t('SFTP'), forward: t('Port forward'), file: t('File tool'), subsystem: t('Subsystem'),
+    kube_exec: t('Exec in a pod'), kube_attach: t('Attach to a pod'), kube_port_forward: t('Port forward from a pod'),
+  } as Record<string, string>)[k] ?? k
 }
 
 export function SessionsPage() {
