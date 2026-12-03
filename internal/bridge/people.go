@@ -347,7 +347,7 @@ func linkView(l store.AccountLink, u string) LinkView {
 
 func (b *Bridge) userView(a store.Account) UserView {
 	v := UserView{Username: a.Username, DisplayName: a.DisplayName, Role: a.Role, FeishuOpenID: a.FeishuOpenID, Created: a.Created,
-		CreatedBy: a.CreatedBy, LastSignIn: a.LastSignIn, Disabled: a.Disabled, TwoFactor: a.TwoFactorEnabled(), MachineAccessView: AccessView(a.MachineAccess().Live(b.now()))}
+		CreatedBy: a.CreatedBy, LastSignIn: a.LastSignIn, Disabled: a.Disabled, TwoFactor: a.HasSecondFactor(), MachineAccessView: AccessView(a.MachineAccess().Live(b.now()))}
 	for _, ag := range b.d.Store.Agents(a.Username) {
 		v.Agents = append(v.Agents, ag.Name)
 	}
@@ -623,7 +623,7 @@ func (b *Bridge) Join(ctx context.Context, code, username, displayName, password
 // the OAuth sign-ins of its agents end, its own SSH keys are removed, and what those had open on machines
 // is closed. With revokeTokens the tokens of its agents are revoked too; otherwise they keep working.
 func (b *Bridge) Reset(ctx context.Context, code, password string, revokeTokens bool) (store.Account, error) {
-	a, keys, err := b.d.Store.ResetAccount(code, password)
+	a, keys, passkeys, err := b.d.Store.ResetAccount(code, password)
 	if err != nil {
 		return store.Account{}, err
 	}
@@ -651,6 +651,14 @@ func (b *Bridge) Reset(ctx context.Context, code, password string, revokeTokens 
 	}
 	if len(removed) > 0 {
 		b.echo(ctx, b.t("The reset removed the SSH keys of %s: %s", a.Username, strings.Join(removed, ", ")))
+	}
+	var names []string
+	for _, k := range passkeys {
+		names = append(names, k.Name)
+		_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: a.Username, Via: "console", Action: "webauthn_remove", Target: a.Username, Detail: k.Name + " with a password reset"})
+	}
+	if len(names) > 0 {
+		b.echo(ctx, b.t("The reset removed the passkeys and security keys of %s: %s", a.Username, strings.Join(names, ", ")))
 	}
 	return a, nil
 }

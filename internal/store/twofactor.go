@@ -44,12 +44,17 @@ func (a Account) RecoveryCodesLeft() int {
 	return len(a.TwoFactor.Recovery)
 }
 
-// Second-factor methods, as the sign-in log names them.
+// How a sign-in was made, as the sign-in log and the sessions name it. The second steps (MethodTOTP,
+// MethodRecoveryCode, MethodSecurityKey) and MethodRememberedDevice follow the password; MethodPasskey
+// is a passkey alone, which verified the person, as both factors.
 const (
-	MethodPassword     = "password"
-	MethodTOTP         = "totp"
-	MethodRecoveryCode = "recovery_code"
-	MethodToken        = "token"
+	MethodPassword         = "password"
+	MethodTOTP             = "totp"
+	MethodRecoveryCode     = "recovery_code"
+	MethodSecurityKey      = "security_key"
+	MethodPasskey          = "passkey"
+	MethodRememberedDevice = "remembered_device"
+	MethodToken            = "token"
 )
 
 // RecoveryCodes is how many recovery codes an account gets at a time.
@@ -250,8 +255,9 @@ func (s *Store) NewRecoveryCodes(username string, record Record[Account]) ([]str
 	return codes, nil
 }
 
-// RemoveTwoFactor takes the second factor off the account, a pending one too: the person turning it off,
-// or an owner resetting it for someone who lost their authenticator. ErrTwoFactorOff when there was none.
+// RemoveTwoFactor takes the authenticator app off the account, a pending one too: the person turning it
+// off. The remembered devices go with it. ErrTwoFactorOff when there was none. (An owner resetting it for
+// someone who lost their authenticator takes every second factor: ResetSecondFactors.)
 func (s *Store) RemoveTwoFactor(username string, record Record[Account]) (Account, error) {
 	var out Account
 	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
@@ -271,6 +277,9 @@ func (s *Store) RemoveTwoFactor(username string, record Record[Account]) (Accoun
 		out = a
 		if !enabled {
 			return nil // only a pending authenticator went: nothing to record
+		}
+		if _, err := forgetRemembered(tx, username); err != nil {
+			return err
 		}
 		if record != nil {
 			return s.appendRecords(raw, record(before, a))

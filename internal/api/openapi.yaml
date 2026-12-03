@@ -80,6 +80,8 @@ components:
           type: string
           enum: [auth.required, auth.invalid, auth.scope, auth.too_many_failures, auth.bad_credentials, auth.bad_code, auth.bad_password,
             auth.challenge_expired, auth.disabled, auth.failed, auth.recent_sign_in, auth.device_scope, device.code_invalid, device.not_found,
+            auth.bad_key, webauthn.unavailable, webauthn.challenge_expired, webauthn.busy, webauthn.invalid, webauthn.not_found, webauthn.exists,
+            webauthn.too_many, remembered.not_found,
             two_factor.unavailable, two_factor.not_pending, two_factor.off, two_factor.required, two_factor.failed, password.weak,
             sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
             ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.setup_failed, machine.exists, machine.alias,
@@ -2271,12 +2273,16 @@ components:
         untrusted: {$ref: "#/components/schemas/Untrusted"}
     SignInStep:
       type: object
-      description: "The second step a sign-in asks for: a code (two_factor), or setting up an authenticator and its first code (two_factor_setup)"
+      description: "The second step a sign-in asks for: a code or a security key (two_factor), or setting up an authenticator and its first code (two_factor_setup)"
       required: [status, challenge, expires]
       properties:
         status: {type: string, enum: [two_factor, two_factor_setup]}
-        challenge: {type: string, description: "For POST /sign-in/two-factor; five minutes and five codes at most"}
+        challenge: {type: string, description: "For POST /sign-in/two-factor; five minutes and five wrong answers at most"}
         expires: {type: string, format: date-time}
+        methods:
+          type: array
+          items: {type: string, enum: [totp, security_key]}
+          description: "two_factor: what the second step takes: totp (a code from the authenticator app, or a recovery code), security_key (a passkey or a security key, after POST /sign-in/two-factor/options)"
         secret: {type: string, description: "two_factor_setup: the new authenticator's secret, base32"}
         otpauth_uri: {type: string, description: "two_factor_setup: the same as an otpauth URI, for a QR code"}
     SignedIn:
@@ -2300,10 +2306,69 @@ components:
     TwoFactorStatus:
       type: object
       properties:
-        enabled: {type: boolean}
+        enabled: {type: boolean, description: The authenticator app}
         since: {type: string, format: date-time}
         recovery_codes_left: {type: integer}
+        security_keys: {type: integer, description: "Passkeys and security keys, each a second factor too"}
         required: {type: boolean, description: The owner requires two-factor sign-in of everyone}
+    Passkey:
+      type: object
+      description: A passkey or a security key on your account; Beacon keeps its public key, never anything secret
+      properties:
+        id: {type: string, description: The credential ID, base64url}
+        name: {type: string}
+        discoverable: {type: boolean, description: "A passkey: it signs in alone, as both factors, when it verifies you"}
+        transports: {type: array, items: {type: string, enum: [usb, nfc, ble, smart-card, hybrid, internal]}}
+        aaguid: {type: string, description: "The authenticator's model, as it says, unchecked"}
+        created: {type: string, format: date-time}
+        last_used: {type: string, format: date-time}
+    RememberedDevice:
+      type: object
+      description: A browser that skips the second step of your sign-in; never its token
+      properties:
+        id: {type: string}
+        current: {type: boolean, description: This browser}
+        address: {type: string, description: Where it was remembered from}
+        user_agent: {type: string}
+        created: {type: string, format: date-time}
+        expires: {type: string, format: date-time, description: 30 days after it was remembered}
+        last_used: {type: string, format: date-time}
+    WebAuthnOptions:
+      type: object
+      description: >-
+        The options for navigator.credentials.create() (PublicKeyCredentialCreationOptionsJSON) or get()
+        (PublicKeyCredentialRequestOptionsJSON), binary fields in base64url: the browser's
+        PublicKeyCredential.parseCreationOptionsFromJSON() and parseRequestOptionsFromJSON() take them as they are.
+        The challenge is used up by its first answer and lasts five minutes (timeout).
+      required: [publicKey]
+      properties:
+        publicKey:
+          type: object
+          properties:
+            challenge: {type: string}
+            rp: {type: object, properties: {id: {type: string, examples: [beacon.example.com]}, name: {type: string}}}
+            rpId: {type: string, examples: [beacon.example.com]}
+            user: {type: object, properties: {id: {type: string, description: "A random user handle, never the username"}, name: {type: string}, displayName: {type: string}}}
+            pubKeyCredParams: {type: array, items: {type: object}, description: "ES256 (-7), EdDSA (-8), RS256 (-257)"}
+            excludeCredentials: {type: array, items: {type: object}}
+            allowCredentials: {type: array, items: {type: object}}
+            authenticatorSelection: {type: object}
+            userVerification: {type: string, enum: [required, preferred]}
+            attestation: {type: string, enum: [none]}
+            timeout: {type: integer, description: Milliseconds}
+    WebAuthnCredential:
+      type: object
+      description: >-
+        The browser's answer, in WebAuthn's JSON form (PublicKeyCredential.toJSON()): id, rawId, type
+        public-key, and response with clientDataJSON and attestationObject (a registration) or
+        authenticatorData, signature and userHandle (an assertion), binary fields in base64url.
+      required: [id, rawId, type, response]
+      properties:
+        id: {type: string}
+        rawId: {type: string}
+        type: {type: string, enum: [public-key]}
+        response: {type: object}
+        clientExtensionResults: {type: object}
     RecoveryCodes:
       type: object
       properties:
@@ -2318,7 +2383,7 @@ components:
         current: {type: boolean, description: The session the request came with}
         address: {type: string}
         user_agent: {type: string}
-        method: {type: string, enum: [password, totp, recovery_code, token, approval]}
+        method: {type: string, enum: [password, totp, recovery_code, security_key, passkey, remembered_device, token, approval]}
         created: {type: string, format: date-time}
         last_seen: {type: string, format: date-time}
         expires: {type: string, format: date-time}
@@ -2342,8 +2407,8 @@ components:
         username: {type: string, description: "The name given, or the person an agent belongs to"}
         agent: {type: string}
         kind: {type: string, enum: [console, oauth, ssh, extension]}
-        method: {type: string, examples: [password, totp, recovery_code, token, public_key, certificate, approval]}
-        result: {type: string, enum: [success, wrong_password, wrong_code, locked, disabled, refused]}
+        method: {type: string, examples: [password, totp, recovery_code, security_key, passkey, remembered_device, token, public_key, certificate, approval]}
+        result: {type: string, enum: [success, wrong_password, wrong_code, wrong_key, locked, disabled, refused]}
         address: {type: string}
         user_agent: {type: string}
         detail: {type: string}
@@ -5931,15 +5996,17 @@ paths:
       summary: Sign a person in, first step
       description: >-
         No credential. The username and the password, from Beacon's own pages (a browser marking the request as
-        from another site gets auth.csrf, 403). When the account has two-factor sign-in, the answer is
-        status two_factor and a challenge for POST /sign-in/two-factor; when the owner requires two-factor
-        sign-in and the person has none yet, status two_factor_setup with a new authenticator's secret and
-        otpauth URI (show it as a QR code) and a challenge. Otherwise the person is signed in: the answer is
-        status signed_in and sets the console's session cookie (__Host-beacon-console, HttpOnly, Secure,
-        SameSite=Strict) for the session lifetime in the security settings. Wrong passwords count per address
-        and per username (auth.too_many_failures, 429, with Retry-After); a wrong username and a wrong password get the
-        same answer (auth.bad_credentials, 401); a disabled account auth.disabled (403) once the password is right.
-        Every attempt is in the sign-in log.
+        from another site gets auth.csrf, 403). When the account has a second factor (an authenticator app, a
+        passkey or a security key), the answer is status two_factor with the methods it takes and a challenge
+        for POST /sign-in/two-factor, unless this browser is remembered for the account (the
+        __Host-beacon-remember cookie): then the person is signed in with method remembered_device. When the
+        owner requires two-factor sign-in and the person has none yet, status two_factor_setup with a new
+        authenticator's secret and otpauth URI (show it as a QR code) and a challenge. Otherwise the person is
+        signed in: the answer is status signed_in and sets the console's session cookie (__Host-beacon-console,
+        HttpOnly, Secure, SameSite=Strict) for the session lifetime in the security settings. Wrong passwords
+        count per address and per username (auth.too_many_failures, 429, with Retry-After); a wrong username and a
+        wrong password get the same answer (auth.bad_credentials, 401); a disabled account auth.disabled (403) once
+        the password is right. Every attempt is in the sign-in log.
       security: []
       requestBody:
         required: true
@@ -5969,9 +6036,16 @@ paths:
       description: >-
         No credential. The challenge from POST /sign-in and the current code from the authenticator app, or one
         of the recovery codes (each works once); when setting up, the new authenticator's first code, and the
-        answer carries the recovery codes, shown this once. A code is accepted once. A wrong code is
-        auth.bad_code (401) and counts like a wrong password; after five the challenge ends
-        (auth.challenge_expired, 401: sign in again with the password), as it does after five minutes.
+        answer carries the recovery codes, shown this once. Or, instead of a code, credential: a passkey's or a
+        security key's answer to the options POST /sign-in/two-factor/options gave (the person verified if the
+        key can; method security_key). A code is accepted once. A wrong code is auth.bad_code (401), a key that
+        is not accepted auth.bad_key (401: another origin or relying party ID, the person not present, a
+        signature or a sign counter that does not hold), and either counts like a wrong password; after five the
+        challenge ends (auth.challenge_expired, 401: sign in again with the password), as it does after five
+        minutes. A key's challenge used or expired is webauthn.challenge_expired (400): ask for options again.
+        With remember, this browser skips the second step for 30 days: the answer sets __Host-beacon-remember
+        (HttpOnly, Secure, SameSite=Lax), a random token Beacon keeps only as its SHA-256. Audited
+        (remembered_device_add).
       security: []
       requestBody:
         required: true
@@ -5979,10 +6053,89 @@ paths:
           application/json:
             schema:
               type: object
-              required: [challenge, code]
+              required: [challenge]
               properties:
                 challenge: {type: string}
                 code: {type: string, description: "Six digits, or a recovery code such as abcde-fghjk"}
+                credential: {$ref: "#/components/schemas/WebAuthnCredential"}
+                remember: {type: boolean, description: "Remember this browser for 30 days: the password alone signs in here"}
+                next: {type: string}
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SignedIn"}
+        default: {$ref: "#/components/responses/Error"}
+  /sign-in/two-factor/options:
+    post:
+      tags: [Identity & Agents]
+      summary: Options for the second step with a security key
+      description: >-
+        No credential, from Beacon's own pages. The challenge from POST /sign-in, when its methods include
+        security_key: the options for navigator.credentials.get(), with the account's passkeys and security keys
+        as allowCredentials and userVerification preferred, bound to that sign-in. Send the answer to POST
+        /sign-in/two-factor as credential. An account without keys is webauthn.not_found (404); a challenge
+        that is over auth.challenge_expired (401); public_url without a host for passkeys webauthn.unavailable (503).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge]
+              properties:
+                challenge: {type: string}
+      responses:
+        "200":
+          description: The options
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/WebAuthnOptions"}
+        default: {$ref: "#/components/responses/Error"}
+  /sign-in/passkey/options:
+    post:
+      tags: [Identity & Agents]
+      summary: Options to sign in with a passkey
+      description: >-
+        No credential, from Beacon's own pages, no body. The options for navigator.credentials.get() with no
+        allowCredentials, so that the person picks one of their passkeys, and userVerification required. The relying
+        party ID is the host of public_url (webauthn.unavailable, 503, when it names none). At most 60 from one
+        address in ten minutes, and 5,000 under way at once (webauthn.busy, 429 or 503, with Retry-After); none
+        while the address is locked out (auth.too_many_failures, 429).
+      security: []
+      responses:
+        "200":
+          description: The options
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/WebAuthnOptions"}
+        default: {$ref: "#/components/responses/Error"}
+  /sign-in/passkey:
+    post:
+      tags: [Identity & Agents]
+      summary: Sign a person in with a passkey
+      description: >-
+        No credential, from Beacon's own pages. The browser's answer to the options POST /sign-in/passkey/options
+        gave. A passkey that verified the person (PIN, biometrics) counts as both factors: the person is signed
+        in as POST /sign-in answers (method passkey), whatever second factor the account has. Checked: the
+        client data's type, challenge (used up by its first answer, five minutes) and origin (public_url's), the
+        relying party ID's hash, the user present and verified flags, the user handle, the signature with the
+        stored key, and the sign counter (one that does not move on, when both are above zero, refuses the key
+        and is logged). A passkey that is not accepted is auth.bad_key (401) and counts as a failed attempt from
+        the address; a challenge used or expired webauthn.challenge_expired (400); a disabled account
+        auth.disabled (403). Every attempt is in the sign-in log.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [credential]
+              properties:
+                credential: {$ref: "#/components/schemas/WebAuthnCredential"}
                 next: {type: string}
       responses:
         "200":
@@ -6039,7 +6192,7 @@ paths:
       description: >-
         No credential, from Beacon's own pages. A setup link or an invitation makes the account (username,
         display name, password); a reset link sets the account's new password, ends its console sign-ins
-        and its agents' OAuth sign-ins, removes its own SSH keys and, with revoke_tokens, revokes its
+        and its agents' OAuth sign-ins, forgets its remembered devices, removes its own SSH keys, passkeys and security keys and, with revoke_tokens, revokes its
         agents' tokens. Either way the link is used up and the change is in the audit log. The person is
         then signed in, as POST /sign-in answers, unless the account has two-factor sign-in or the owner
         requires it: then the answer is status sign_in, and the person signs in with the new password and
@@ -6077,11 +6230,12 @@ paths:
       tags: [Identity & Agents]
       summary: Enter the password again, for sensitive actions
       description: >-
-        The console session, with X-CSRF-Token. The password, and a code when the person has two-factor
-        sign-in. Sensitive actions (revealing a secret, exporting, changing two-factor sign-in) then work in
-        this session for the recent sign-in window in the security settings (10 minutes by default); before it,
-        they answer auth.recent_sign_in (403). A sign-in counts as recent from its start. Wrong answers count
-        like a wrong password and are in the sign-in log.
+        The console session, with X-CSRF-Token. The password, and a code when the person has an authenticator
+        app (a passkey or a security key is not asked for here). Sensitive actions (revealing a secret,
+        exporting, changing two-factor sign-in, adding or removing a passkey) then work in this session for the
+        recent sign-in window in the security settings (10 minutes by default); before it, they answer
+        auth.recent_sign_in (403). A sign-in counts as recent from its start, with a passkey too. Wrong answers
+        count like a wrong password and are in the sign-in log.
       security: [{console: []}]
       requestBody:
         required: true
@@ -6162,8 +6316,9 @@ paths:
       tags: [Identity & Agents]
       summary: Turn two-factor sign-in off
       description: >-
-        The console session, with X-CSRF-Token; the password and a code. Refused while the owner requires
-        two-factor sign-in (two_factor.required, 409): set up a new authenticator instead. Audited
+        The console session, with X-CSRF-Token; the password and a code. Turns the authenticator app off, and
+        forgets your remembered devices. Refused while the owner requires two-factor sign-in and you have no
+        passkey or security key (two_factor.required, 409): set up a new authenticator instead. Audited
         (two_factor_disable).
       security: [{console: []}]
       requestBody:
@@ -6258,6 +6413,142 @@ paths:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
         "200": {description: Ended}
+        default: {$ref: "#/components/responses/Error"}
+  /me/passkeys:
+    get:
+      tags: [Identity & Agents]
+      summary: Your passkeys and security keys
+      description: "The console session only: no token, agent or MCP client. available says whether public_url lets passkeys be used."
+      security: [{console: []}]
+      responses:
+        "200":
+          description: Your keys
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  available: {type: boolean}
+                  passkeys: {type: array, items: {$ref: "#/components/schemas/Passkey"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Identity & Agents]
+      summary: Add a passkey or a security key
+      description: >-
+        The console session only, with X-CSRF-Token and a recent sign-in (auth.recent_sign_in, 403). The
+        browser's answer to the options POST /me/passkeys/options gave in this session, and a name (one line,
+        at most 64 characters; Passkey or Security key when empty). Checked: the client data's type, challenge
+        and origin, the relying party ID's hash, the user present flag, the user verified flag for a passkey, a
+        new credential with an ES256, EdDSA or RS256 key; the attestation format none is taken, packed
+        self-attestation has its signature checked, any other format is taken as none, and no certificate chain
+        is checked. Beacon keeps the credential's ID, public key, sign counter, transports, whether it is
+        discoverable and its AAGUID: nothing secret. An answer that does not hold is webauthn.invalid (400); a
+        challenge used, expired or of another session webauthn.challenge_expired (400); a key registered already
+        webauthn.exists (409); more than 20 webauthn.too_many (409). Audited (webauthn_add), or not kept when the
+        audit log cannot be written (audit.not_recorded); echoed to the alert chat.
+      security: [{console: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [credential]
+              properties:
+                name: {type: string, maxLength: 64}
+                credential: {$ref: "#/components/schemas/WebAuthnCredential"}
+      responses:
+        "201":
+          description: The new key
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Passkey"}
+        default: {$ref: "#/components/responses/Error"}
+  /me/passkeys/options:
+    post:
+      tags: [Identity & Agents]
+      summary: Options to add a passkey or a security key
+      description: >-
+        The console session only, with X-CSRF-Token and a recent sign-in. kind passkey asks for a discoverable
+        credential that verifies you (it signs in alone); security_key for any credential, verifying you where
+        the key can (a second step after the password). The options for navigator.credentials.create(), with a
+        challenge bound to this session, your keys as excludeCredentials, attestation none and the credProps
+        extension. public_url without a host for passkeys is webauthn.unavailable (503).
+      security: [{console: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind]
+              properties:
+                kind: {type: string, enum: [passkey, security_key]}
+      responses:
+        "200":
+          description: The options
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/WebAuthnOptions"}
+        default: {$ref: "#/components/responses/Error"}
+  /me/passkeys/{id}:
+    delete:
+      tags: [Identity & Agents]
+      summary: Remove a passkey or a security key
+      description: >-
+        The console session only, with X-CSRF-Token and a recent sign-in. Not the last second factor while the
+        owner requires two-factor sign-in (two_factor.required, 409). When it was the last, your remembered
+        devices are forgotten too. webauthn.not_found (404) for one that is not yours. Audited (webauthn_remove) and echoed to the alert chat.
+      security: [{console: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: The credential ID}
+      responses:
+        "204": {description: Removed}
+        default: {$ref: "#/components/responses/Error"}
+  /me/remembered-devices:
+    get:
+      tags: [Identity & Agents]
+      summary: Your remembered devices
+      description: "The console session only. The browsers that skip your second step, the newest first, and which is this one."
+      security: [{console: []}]
+      responses:
+        "200":
+          description: Your remembered devices
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  devices: {type: array, items: {$ref: "#/components/schemas/RememberedDevice"}}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Identity & Agents]
+      summary: Forget every remembered device
+      description: >-
+        The console session only, with X-CSRF-Token. Every browser asks for your second step again. A new or
+        reset password, turning the authenticator app off, a two-factor reset by an owner and removing your
+        last key do the same. Audited (remembered_device_remove).
+      security: [{console: []}]
+      responses:
+        "200":
+          description: How many were forgotten
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  forgotten: {type: integer}
+        default: {$ref: "#/components/responses/Error"}
+  /me/remembered-devices/{id}:
+    delete:
+      tags: [Identity & Agents]
+      summary: Forget a remembered device
+      description: "The console session only, with X-CSRF-Token. remembered.not_found (404) for one that is not yours. Audited (remembered_device_remove)."
+      security: [{console: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "204": {description: Forgotten}
         default: {$ref: "#/components/responses/Error"}
   /devices/authorise:
     post:
@@ -6389,7 +6680,7 @@ paths:
       parameters:
         - {name: username, in: query, schema: {type: string}}
         - {name: kind, in: query, schema: {type: string, enum: [console, oauth, ssh, extension]}}
-        - {name: result, in: query, schema: {type: string, enum: [success, wrong_password, wrong_code, locked, disabled, refused]}}
+        - {name: result, in: query, schema: {type: string, enum: [success, wrong_password, wrong_code, wrong_key, locked, disabled, refused]}}
         - {name: from, in: query, schema: {type: string, format: date-time}}
         - {name: to, in: query, schema: {type: string, format: date-time}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 100}}
@@ -6825,9 +7116,9 @@ paths:
       description: >-
         Scope: accounts:write, within the person's role as for a change. A one-time link, valid for 30 minutes,
         with which the person chooses a new password. Their console sign-ins and the OAuth sign-ins of their
-        agents end then, with the other reset links for them, and the links they made, and their own SSH keys
+        agents end then, with the other reset links for them, the links they made and their remembered devices, and their own SSH keys, passkeys and security keys
         are removed; their agents' tokens keep working unless they revoke them on the reset page. A person with
-        two-factor sign-in still signs in with their code afterwards. The link works only while whoever made it
+        an authenticator app still signs in with its code afterwards. The link works only while whoever made it
         could still make it. Made only with its audit entry (audit.not_recorded, 503, otherwise); audited
         (user_reset_link) and echoed to the alert chat, without the link.
       parameters:
@@ -6861,7 +7152,8 @@ paths:
       summary: Reset a person's two-factor sign-in
       description: >-
         Scope: accounts:write, within the person's role as for a change. For someone who lost their
-        authenticator and their recovery codes: they sign in with their password alone next, and set it up
+        authenticator and their recovery codes, or their keys: the authenticator app, the passkeys and
+        security keys and the remembered devices go, they sign in with their password alone next, and set it up
         again when the owner requires it. Their console sessions end. two_factor.off (409) when they have none.
         Written only with its audit entry (two_factor_reset); echoed to the alert chat.
       parameters:

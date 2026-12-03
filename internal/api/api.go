@@ -78,6 +78,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerToken(mux)
 	s.registerMe(mux)
 	s.registerAccount(mux)
+	s.registerWebAuthn(mux) // webauthn.go: passkeys, security keys and remembered devices
 	s.registerDevices(mux)
 	s.registerLinks(mux)
 	s.registerGroups(mux)

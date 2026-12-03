@@ -78,9 +78,13 @@ type Account struct {
 	PasswordChanged time.Time `json:"password_changed,omitzero"`
 	Disabled        bool      `json:"disabled,omitempty"`
 	SSHKeys         []SSHKey  `json:"ssh_keys,omitempty"`
-	// TwoFactor is the account's second factor for signing in, if any (twofactor.go).
+	// TwoFactor is the account's authenticator app for signing in, if any (twofactor.go).
 	TwoFactor *TwoFactor `json:"two_factor,omitempty"`
-	Language  string     `json:"language,omitempty"` // the console's language for them (en, zh); none: Beacon's
+	// WebAuthn are the person's passkeys and security keys, and WebAuthnUser the random user handle
+	// (base64url) their authenticators hold for this account (webauthn.go).
+	WebAuthn     []WebAuthnCredential `json:"webauthn,omitempty"`
+	WebAuthnUser string               `json:"webauthn_user,omitempty"`
+	Language     string               `json:"language,omitempty"` // the console's language for them (en, zh); none: Beacon's
 	// Terminal is how the console's terminal looks for them; nil: as Beacon has it.
 	Terminal *TerminalPrefs `json:"terminal,omitempty"`
 
@@ -402,8 +406,9 @@ func owners(tx kv.Tx, except string) int {
 }
 
 // UpdateAccount changes the account called username with change, which cannot alter its username,
-// password (SetPassword does) or second factor (twofactor.go). A change that would leave no enabled owner is refused. A role lowered or
-// an account disabled limits its sessions and its agents at once: they are read afresh on every request.
+// password (SetPassword does) or second factors (twofactor.go, webauthn.go). A change that would leave no
+// enabled owner is refused. A role lowered or an account disabled limits its sessions and its agents at
+// once: they are read afresh on every request.
 func (s *Store) UpdateAccount(username string, change func(*Account) error) (Account, error) {
 	return s.updateAccount(username, change, nil)
 }
@@ -415,7 +420,7 @@ func (s *Store) updateAccount(username string, change func(*Account) error, reco
 		if !ok {
 			return ErrNotFound
 		}
-		hash, created, tf := a.PasswordHash, a.Created, a.TwoFactor
+		hash, created, tf, keys, handle := a.PasswordHash, a.Created, a.TwoFactor, a.WebAuthn, a.WebAuthnUser
 		if err := change(&a); err != nil {
 			return err
 		}
@@ -427,6 +432,7 @@ func (s *Store) updateAccount(username string, change func(*Account) error, reco
 			return err
 		}
 		a.Username, a.PasswordHash, a.Created, a.DisplayName, a.TwoFactor = username, hash, created, dn, tf
+		a.WebAuthn, a.WebAuthnUser = keys, handle
 		prev, _ := getAccount(tx, username)
 		if (a.Role != "owner" || a.Disabled) && owners(tx, username) == 0 && prev.Role == "owner" && !prev.Disabled {
 			return ErrLastOwner
@@ -502,8 +508,8 @@ func (s *Store) SignIn(username, password string) (Account, error) {
 
 // SetPassword gives the account a new password (checked with CheckPassword) and ends its console
 // sessions but the one called keep (the session that changed it; "" ends them all). It also ends the
-// OAuth sign-ins of the person's agents and deletes the reset links for the account (newPasswordEnds).
-// Their agents' tokens keep working.
+// OAuth sign-ins of the person's agents, forgets the remembered devices and deletes the reset links for
+// the account (newPasswordEnds). Their agents' tokens keep working.
 func (s *Store) SetPassword(username, password, keep string) error {
 	if err := CheckPassword(username, password); err != nil {
 		return err
@@ -531,10 +537,13 @@ func (s *Store) SetPassword(username, password, keep string) error {
 }
 
 // newPasswordEnds ends what a new password for username ends besides the console sessions: the OAuth
-// sign-ins of the person's agents (with their access tokens and the SSH keys added through them), and
-// the reset links for the account. The agents' own tokens stay: a person revokes those on purpose. The
-// OAuth tokens that end are retired at now (deleteGrants).
+// sign-ins of the person's agents (with their access tokens and the SSH keys added through them), the
+// remembered devices (remembered.go), and the reset links for the account. The agents' own tokens stay:
+// a person revokes those on purpose. The OAuth tokens that end are retired at now (deleteGrants).
 func newPasswordEnds(tx kv.Tx, username string, now time.Time) error {
+	if _, err := forgetRemembered(tx, username); err != nil {
+		return err
+	}
 	agents := map[string]bool{}
 	tx.Range(bucketAgents, kv.Range{}, func(_, v []byte) bool {
 		var a Agent
@@ -965,31 +974,32 @@ func (s *Store) join(code, username, displayName, password string, record func(A
 
 // Reset gives an account a new password with a reset link (ResetAccount), and returns the account.
 func (s *Store) Reset(code, password string) (Account, error) {
-	a, _, err := s.ResetAccount(code, password)
+	a, _, _, err := s.ResetAccount(code, password)
 	return a, err
 }
 
 // ResetAccount gives an account a new password with a reset link, which it uses up, while whoever made
 // the link could still make it. It ends what SetPassword ends (the console sessions, the OAuth sign-ins
-// of the person's agents, the reset links for the account), withdraws the invitations and reset links
-// the person made, and removes the person's own SSH keys, which it returns: a reset is for an account
-// someone else may have held, and a key registered meanwhile would outlast the new password. Their
-// agents' tokens keep working.
-func (s *Store) ResetAccount(code, password string) (Account, []SSHKey, error) {
+// of the person's agents, the remembered devices, the reset links for the account), withdraws the
+// invitations and reset links the person made, and removes the person's own SSH keys, passkeys and
+// security keys, which it returns: a reset is for an account someone else may have held, and a key
+// registered meanwhile would outlast the new password. Their agents' tokens keep working.
+func (s *Store) ResetAccount(code, password string) (Account, []SSHKey, []WebAuthnCredential, error) {
 	l, err := s.Link(LinkReset, code)
 	if err != nil {
-		return Account{}, nil, err
+		return Account{}, nil, nil, err
 	}
 	if err := CheckPassword(l.User, password); err != nil {
-		return Account{}, nil, err
+		return Account{}, nil, nil, err
 	}
 	hash, err := HashPassword(password)
 	if err != nil {
-		return Account{}, nil, err
+		return Account{}, nil, nil, err
 	}
 	now := s.now().UTC()
 	var a Account
 	var keys []SSHKey
+	var passkeys []WebAuthnCredential
 	err = s.db.Update(func(tx kv.Tx) error {
 		cur, ok := getLink(tx, code)
 		if !ok || cur.Kind != LinkReset {
@@ -1005,8 +1015,8 @@ func (s *Store) ResetAccount(code, password string) (Account, []SSHKey, error) {
 		if !ok {
 			return ErrBadLink
 		}
-		keys = acc.SSHKeys
-		acc.PasswordHash, acc.PasswordChanged, acc.SSHKeys = hash, now, nil
+		keys, passkeys = acc.SSHKeys, acc.WebAuthn
+		acc.PasswordHash, acc.PasswordChanged, acc.SSHKeys, acc.WebAuthn = hash, now, nil, nil
 		a = acc
 		if err := putAccount(tx, acc); err != nil {
 			return err
@@ -1020,15 +1030,15 @@ func (s *Store) ResetAccount(code, password string) (Account, []SSHKey, error) {
 		return deleteLinks(tx, func(l AccountLink) bool { return l.Maker == "user:"+acc.Username })
 	})
 	if err != nil {
-		return Account{}, nil, err
+		return Account{}, nil, nil, err
 	}
 	s.DeleteAccountSessions(a.Username, "")
-	return a, keys, nil
+	return a, keys, passkeys, nil
 }
 
-// DeleteAccount removes a person: their account with its SSH keys and second factor, their agents with
-// every credential those have (DeleteAgent), their console sessions, the links they made and the reset
-// links for them. It returns the account and the names of the agents that went. Beacon keeps an enabled
+// DeleteAccount removes a person: their account with its SSH keys and second factors, their agents with
+// every credential those have (DeleteAgent), their console sessions and remembered devices, the links
+// they made and the reset links for them. It returns the account and the names of the agents that went. Beacon keeps an enabled
 // owner (ErrLastOwner). What they did stays on record. record gives the audit entries written with the
 // account's removal.
 func (s *Store) DeleteAccount(username string, record func(Account, []string) []AuditEntry) (Account, []string, error) {
@@ -1066,6 +1076,9 @@ func (s *Store) DeleteAccount(username string, record func(Account, []string) []
 			return err
 		}
 		if err := tx.Delete(bucketAccounts, []byte(username)); err != nil {
+			return err
+		}
+		if _, err := forgetRemembered(tx, username); err != nil {
 			return err
 		}
 		if err := dropSubject(tx, "user:"+username); err != nil { // their rule, and their place in others

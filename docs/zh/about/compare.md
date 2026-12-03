@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-5f318509
+sourceHash: sha256-ae69c901
 ---
 
 # 与同类产品对比
@@ -20,8 +20,8 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 54 | 11 | 2 | 1 |
-| JumpServer | 39 | 4 | 8 | 5 |
-| Vaultwarden 和 Bitwarden | 33 | 10 | 10 | 1 |
+| JumpServer | 40 | 4 | 8 | 5 |
+| Vaultwarden 和 Bitwarden | 35 | 10 | 9 | 1 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH 以外的所有协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
 
@@ -227,7 +227,8 @@ Beacon 的跳板机只做 SSH。它用五分钟有效的证书连机器，所以
 | 列出和结束人的登录会话 | 是 | [会话与登录日志](../guide/people.md#sessions-and-the-sign-in-log) |
 | 把日志导出成文件 | 是 | 会话、命令记录、文件传输、登录日志和审计日志上的**导出 CSV**：筛选选中的内容，最多 10,000 行，并防范电子表格公式；脚本在同样的端点上加 `format=csv`（[CSV 导出](../reference/api.md#csv-exports)） |
 | 两步验证（TOTP），管理员可以强制要求 | 是 | [两步验证](../guide/people.md#two-factor-sign-in) |
-| 短信、RADIUS 和通行密钥 | 否 | |
+| 通行密钥 | 是 | 只用通行密钥即可登录，算作两步都已完成；通行密钥或安全密钥也可以作为第二步；浏览器可以记住 30 天（[通行密钥和安全密钥](../guide/people.md#passkeys)） |
+| 短信和 RADIUS | 否 | |
 | LDAP、Active Directory、OIDC、SAML、CAS，以及飞书、钉钉或企业微信登录 | 有意不做 | 人只用 Beacon 自己的账号登录（[邀请你的团队](../guide/people.md)） |
 | 工单：申请权限、确认登录 | 有意不做 | 没有审批流程（[目标](goals.md#not-doing)） |
 
@@ -324,8 +325,9 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | Bitwarden 有的 | Beacon | 说明 |
 | --- | --- | --- |
 | 验证器应用的验证码，带恢复码 | 是 | [两步验证](../guide/people.md#two-factor-sign-in) |
-| 邮件验证码、安全密钥（WebAuthn）、YubiKey OTP 和 Duo | 否 | |
-| 记住设备 | 否 | |
+| 安全密钥（WebAuthn），包括经 FIDO2 使用的 YubiKey | 是 | 也支持通行密钥，它还能单独完成登录；不验证证明（attestation）（[通行密钥和安全密钥](../guide/people.md#passkeys)） |
+| 邮件验证码、YubiKey OTP 和 Duo | 否 | |
+| 记住设备 | 是 | 30 天，仍要输入密码；在我的账号里列出并可忘记（[记住此设备](../guide/people.md#remember-this-device)） |
 
 ### 应用和填写 {#apps-and-filling}
 
@@ -371,12 +373,12 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 **跳板机，对比 JumpServer：**
 
 - 部分：跳板机连不到的网络里的机器（每台一个连接器）；用自己的 SSH 客户端（只能用登记过的密钥）；命令记录（退出码要 bash 4.4，程序里输入的行只在录像里）；数据库（端口转发，不记录语句）。
-- 否：组织；账号模板；连接时指定账号；Ansible playbook；短信、RADIUS 和通行密钥；Kubernetes；Telnet；Web 应用。
+- 否：组织；账号模板；连接时指定账号；Ansible playbook；短信和 RADIUS；Kubernetes；Telnet；Web 应用。
 
 **密码库，对比 Vaultwarden 和 Bitwarden：**
 
 - 部分：网址匹配（后缀列表短）；自定义字段（没有链接字段）；角色（没有管理员和自定义角色）；策略（没有登录密码规则和 Send 选项）；紧急接管（移交条目，不是账号）；导入（六种格式）；导出整个组织（一次一个集合）；浏览器扩展（不在应用商店，没有 Safari 版）；锁定（没有 PIN 或生物识别）；命令行（只能在主机上）。
-- 否：通行密钥；多个组织；转发服务的邮箱别名；二维码；邮件验证码、安全密钥、YubiKey 和 Duo；记住设备；桌面和手机应用；离线使用密码库；邮件邀请和通知。
+- 否：在登录里保存通行密钥；多个组织；转发服务的邮箱别名；二维码；邮件验证码、YubiKey OTP 和 Duo；桌面和手机应用；离线使用密码库；邮件邀请和通知。
 
 ## 怎样核对 {#how-to-check}
 
