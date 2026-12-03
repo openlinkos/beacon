@@ -214,6 +214,8 @@ func refusalReason(err error) string {
 		return "machine changed"
 	case errors.Is(err, ErrEvidenceUnavailable):
 		return "evidence unavailable"
+	case errors.Is(err, ErrTelnet):
+		return "a Telnet device"
 	case errors.Is(err, ErrForbidden):
 		return "not permitted"
 	}

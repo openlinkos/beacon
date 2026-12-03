@@ -139,6 +139,9 @@ var (
 	ErrDenied = errors.New("access rules do not allow this")
 	// ErrBlocked is a command a command rule refuses.
 	ErrBlocked = errors.New("a command rule refuses this command")
+	// ErrTelnet is work on a Telnet device other than a person's shell in the console's browser terminal:
+	// agents, the tools, ssh and its copies and forwards do not reach one (telnet.go).
+	ErrTelnet = errors.New("the machine is a Telnet device, which people reach in the console's browser terminal only")
 
 	ErrEvidenceUnavailable = errors.New("cannot start an SSH session while its evidence cannot be stored")
 	ErrRecordingLimit      = errors.New("the session reached its recording limit and Beacon closed it")
@@ -412,10 +415,11 @@ func (g *Gate) still(t tracked) bool {
 
 // sameMachine reports whether cur is still the machine that was when work on it began: the same enrolment,
 // account (both as admitted: User is the account signed in as, which admit checks is still listed),
-// address, gateway, host key and connector key. A host key a connector machine's first connection pinned
-// since counts as the same: only that can fill an empty one within an enrolment.
+// address, gateway, protocol, host key and connector key. A host key a connector machine's first
+// connection pinned since counts as the same: only that can fill an empty one within an enrolment.
 func sameMachine(was, cur store.Machine) bool {
 	return cur.Registration() == was.Registration() && cur.User == was.User && cur.Address == was.Address && cur.Gateway == was.Gateway &&
+		cur.Protocol == was.Protocol &&
 		(cur.HostKey == was.HostKey || was.HostKey == "" && was.Connector()) &&
 		cur.ConnectorFingerprint == was.ConnectorFingerprint
 }
@@ -556,8 +560,20 @@ func (g *Gate) machineFor(who Actor, name string) (store.Machine, store.Principa
 // admit checks that who may work on the machine now as account doing every one of actions, and returns
 // the machine with User the account to sign in as. No account is the machine's default account if the
 // rules allow the actions as it, or else the first of its accounts they do. No actions asks only that
-// some work is allowed as the account (a connection, which opens its sessions later).
+// some work is allowed as the account (a connection, which opens its sessions later). A Telnet device is
+// refused (ErrTelnet): what admit lets in works over SSH; a person's shell in the browser terminal
+// reaches a Telnet device through admitAny (telnet.go).
 func (g *Gate) admit(who Actor, name, account string, actions ...string) (store.Machine, error) {
+	m, err := g.admitAny(who, name, account, actions...)
+	if err == nil && m.Telnet() {
+		return store.Machine{}, telnetError(m)
+	}
+	return m, err
+}
+
+// admitAny is admit for a machine of either protocol: the browser terminal's shell, Check SSH and the
+// checks that what is open may stay open.
+func (g *Gate) admitAny(who Actor, name, account string, actions ...string) (store.Machine, error) {
 	m, p, err := g.machineFor(who, name)
 	if err != nil {
 		return store.Machine{}, err
@@ -666,6 +682,8 @@ func machineClientConfig(m store.Machine, key ssh.PublicKey, auth ssh.AuthMethod
 // gateway (gateway.go).
 func (g *Gate) reach(ctx context.Context, m *store.Machine, who Actor, conn string) (net.Conn, error) {
 	switch {
+	case m.Telnet(): // its own way, for a person's terminal alone (telnet.go)
+		return nil, telnetError(*m)
 	case m.Connector():
 		return g.connect(ctx, m) // fails fast when the connector is not connected
 	case m.Gateway != "":

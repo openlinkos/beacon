@@ -95,6 +95,13 @@ func TestAccessCommands(t *testing.T) {
 	if code, out, errs := cli("machine", "set", "web-1", "-labels", "env=staging"); code != 0 || !strings.Contains(out, "labels env=staging") {
 		t.Errorf("machine set: %d %s %s", code, out, errs)
 	}
+	if code, out, errs := cli("machine", "add", "switch-1", "192.0.2.30", "-protocol", "telnet", "-groups", "production"); code != 0 ||
+		!strings.Contains(out, "added the Telnet device switch-1 at 192.0.2.30:23") || !strings.Contains(out, "not encrypted") {
+		t.Errorf("machine add -protocol telnet: %d %s %s", code, out, errs)
+	}
+	if code, out, errs := cli("machine", "list"); code != 0 || !strings.Contains(out, "192.0.2.30:23 (telnet)") || !strings.Contains(out, "none (Telnet)") {
+		t.Errorf("machine list: %d %s %s", code, out, errs)
+	}
 	if code, out, errs := cli("access", "add", "-name", "deployers", "-subjects", "everyone", "-machines", "group:production", "-accounts", "deploy",
 		"-actions", "exec"); code != 0 || !strings.Contains(out, "access rule ar-") {
 		t.Errorf("access add: %d %s %s", code, out, errs)

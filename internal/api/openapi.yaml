@@ -85,7 +85,7 @@ components:
             two_factor.unavailable, two_factor.not_pending, two_factor.off, two_factor.required, two_factor.failed, password.weak,
             sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
             ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.setup_failed, machine.exists, machine.alias,
-            machine.changed, machine.version_not_found, machine.gateway_in_use,
+            machine.changed, machine.version_not_found, machine.gateway_in_use, machine.telnet,
             file.not_found, file.not_regular, file.binary, file.too_large, file.changed, edit.no_match, edit.ambiguous,
             session.not_found, session.recording_unavailable,
             config.not_found, config.invalid, config.conflict, monitor.not_found, monitor.unavailable, monitor.not_probed, channel.not_found, channel.exists, status.not_found, maintenance.not_found, maintenance.ended,
@@ -851,6 +851,7 @@ components:
         address: {type: string, description: "host:port Beacon connects to (its gateway does, for a machine behind one), or connector for a machine behind NAT that connects out to the channel itself"}
         gateway: {type: string, description: "The machine Beacon reaches it through, as ssh -J does; only on machines behind a gateway"}
         gateway_for: {type: array, items: {type: string}, description: The machines that go through it, by name; only on a gateway}
+        protocol: {type: string, enum: [ssh, telnet], description: "telnet for a Telnet device: people reach it in the console's browser terminal only, and agents, the tools and ssh do not (machine.telnet). It has no host key, nothing to set up, and is not encrypted; its accounts only name it for access rules. Set when the machine is added"}
         user: {type: string, description: The default account on the machine}
         accounts: {type: array, items: {$ref: "#/components/schemas/MachineAccount"}, description: "The accounts the machine accepts Beacon's certificates for, the default first"}
         platform: {type: string, enum: [linux, other]}
@@ -1228,8 +1229,8 @@ components:
         gateway: {type: string, description: The machine's gateway, on the gateway route}
         status:
           type: string
-          enum: [ready, connector_disconnected, connector_busy, connector_forward_failed, gateway_unreachable, gateway_host_key_mismatch, gateway_refused, gateway_forward_failed, unreachable, host_key_unavailable, host_key_mismatch, handshake_failed, authentication_incomplete, authentication_skipped, timed_out]
-          description: "Only ready means the machine presented its pinned host key and accepted Beacon's certificate. Through a gateway, gateway_unreachable, gateway_host_key_mismatch and gateway_refused stop at the gateway (it could not be reached, showed another host key than the one pinned, or refused Beacon's certificate), and gateway_forward_failed at its way on to the machine's address (its sshd refused to forward, or nothing answered there)."
+          enum: [ready, connector_disconnected, connector_busy, connector_forward_failed, gateway_unreachable, gateway_host_key_mismatch, gateway_refused, gateway_forward_failed, unreachable, host_key_unavailable, host_key_mismatch, handshake_failed, authentication_incomplete, authentication_skipped, timed_out, telnet_silent, telnet_closed]
+          description: "Only ready means the machine presented its pinned host key and accepted Beacon's certificate. Through a gateway, gateway_unreachable, gateway_host_key_mismatch and gateway_refused stop at the gateway (it could not be reached, showed another host key than the one pinned, or refused Beacon's certificate), and gateway_forward_failed at its way on to the machine's address (its sshd refused to forward, or nothing answered there). On a Telnet device, Beacon opens the connection, reads the first bytes and sends nothing: ready means the device answered (a banner or its options), telnet_silent that it took the connection but sent nothing within 5 seconds, telnet_closed that it closed it at once, unreachable that the connection failed. Nothing verifies which device answered."
         checked_at: {type: string, format: date-time}
     SearchResult:
       type: object
@@ -1286,6 +1287,7 @@ components:
         via: {type: string, enum: [ssh, mcp, api]}
         machine: {type: string}
         gateway: {type: string, description: The machine Beacon reached the machine through; none when it reached it at its address or through its connector}
+        protocol: {type: string, enum: [telnet], description: "telnet for a session on a Telnet device, a shell in the console's browser terminal whose commands are the lines entered (none of what was typed at a password prompt); none for SSH"}
         kind: {type: string, enum: [exec, shell, sftp, subsystem, forward, file], description: "subsystem: any subsystem other than sftp, whose requested name is the command"}
         command: {type: string}
         started: {type: string, format: date-time}
@@ -4159,7 +4161,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Add a machine, pinning its host key
-      description: "Scope: machines:write, with access to all machines; a critical machine needs an owner, an account other than beacon (or, registering again, than the one it had) a person, and root or an address on Beacon's own host (loopback, unspecified, link-local, localhost) beacon on the host: machine.forbidden otherwise. Beacon asks the machine for a host key of each kind (Ed25519, ECDSA, RSA), one connection each, and pins the Ed25519 key when there is one. A machine at another machine's address, or with any of the host keys another machine is known by, is refused with machine.alias; so are host keys a connector carries that another machine has. A host key given for a machine behind NAT is an Ed25519 key unless a person gives it, and Beacon learns only an Ed25519 key through a connector. Made only with its audit entry (audit.not_recorded, 503, otherwise). The machine then needs the returned key in its TrustedUserCAKeys file, within a Match User block for its account. A machine behind NAT is added with the address connector and the public key it connects out with; its host key is given, or learned when it first connects. A machine in a network Beacon cannot reach is added with a gateway, another machine on record and behind no gateway itself, and its address in the gateway's network: Beacon signs in to the gateway with a certificate of its own, for the gateway's default account and port forwarding alone, asks it for a forward to that address (the gateway resolves a host name) and learns the host keys over it. The checks hold through the gateway: an address once per gateway, a host key once in all; a critical gateway takes an owner, and a gateway on Beacon's own host beacon on the host. A failure says which hop failed (machine.unreachable): the gateway, or the gateway's way on to the address."
+      description: "Scope: machines:write, with access to all machines; a critical machine needs an owner, an account other than beacon (or, registering again, than the one it had) a person, and root or an address on Beacon's own host (loopback, unspecified, link-local, localhost) beacon on the host: machine.forbidden otherwise. Beacon asks the machine for a host key of each kind (Ed25519, ECDSA, RSA), one connection each, and pins the Ed25519 key when there is one. A machine at another machine's address, or with any of the host keys another machine is known by, is refused with machine.alias; so are host keys a connector carries that another machine has. A host key given for a machine behind NAT is an Ed25519 key unless a person gives it, and Beacon learns only an Ed25519 key through a connector. Made only with its audit entry (audit.not_recorded, 503, otherwise). The machine then needs the returned key in its TrustedUserCAKeys file, within a Match User block for its account. A machine behind NAT is added with the address connector and the public key it connects out with; its host key is given, or learned when it first connects. A machine in a network Beacon cannot reach is added with a gateway, another machine on record and behind no gateway itself, and its address in the gateway's network: Beacon signs in to the gateway with a certificate of its own, for the gateway's default account and port forwarding alone, asks it for a forward to that address (the gateway resolves a host name) and learns the host keys over it. The checks hold through the gateway: an address once per gateway, a host key once in all; a critical gateway takes an owner, and a gateway on Beacon's own host beacon on the host. A failure says which hop failed (machine.unreachable): the gateway, or the gateway's way on to the address. With protocol telnet, the machine is a Telnet device (a switch, a router, an old appliance) that people open in the console's browser terminal: at host or host:port (23 by default), or through a gateway, never behind NAT; Beacon does not dial it to add it, pins no host key and returns no setup. Telnet is not encrypted and Beacon cannot verify the device; through a gateway, the plaintext stays on the device's network. A Telnet device is nobody's gateway (bad_input). Like the address, the protocol changes only when the machine is added again with replace."
       requestBody:
         required: true
         content:
@@ -4170,8 +4172,9 @@ paths:
               required: [name, address]
               properties:
                 name: {type: string}
-                address: {type: string, description: "host or host:port (22 by default), or connector for a machine behind NAT; behind a gateway, where the gateway connects to"}
-                gateway: {type: string, description: "The machine Beacon reaches this one through, as ssh -J does: another machine, behind no gateway itself. Its sshd must let its default account forward TCP (AllowTcpForwarding yes or local)"}
+                address: {type: string, description: "host or host:port (22 by default, 23 for a Telnet device), or connector for a machine behind NAT; behind a gateway, where the gateway connects to"}
+                gateway: {type: string, description: "The machine Beacon reaches this one through, as ssh -J does: another machine, behind no gateway itself, reached over SSH. Its sshd must let its default account forward TCP (AllowTcpForwarding yes or local)"}
+                protocol: {type: string, enum: [ssh, telnet], default: ssh, description: "telnet for a Telnet device people open in the console's browser terminal; no host key, no setup, and its accounts only name it for access rules"}
                 user: {type: string, default: beacon}
                 critical: {type: boolean}
                 note: {type: string}
@@ -4339,7 +4342,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Check an enrolled machine's SSH handshake
-      description: "Scope: machines:ssh, with access to this machine (not to its gateway). Uses the registered route and pinned host key: through a gateway, the gateway's hop first, with Beacon's own certificate for it. Attempts certificate authentication without opening a machine session."
+      description: "Scope: machines:ssh, with access to this machine (not to its gateway). Uses the registered route and pinned host key: through a gateway, the gateway's hop first, with Beacon's own certificate for it. Attempts certificate authentication without opening a machine session. On a Telnet device, opens the TCP connection on the same route, reads the device's first bytes and closes it (Check connection in the console)."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:
@@ -4864,9 +4867,12 @@ paths:
         locks the session and lets it go on, `{"type":"participants","sessionId":…,"participants":[…Participant]}` when
         someone joins it through a share or leaves (none when nobody is in it),
         `{"type":"exit","sessionId":…,"exitCode":0}`, or `{"type":"error","code":…,"message":…}` with a
-        stable code (machine.disconnected, machine.unreachable, machine.auth_refused, machine.forbidden, access.denied, ssh.paused,
-        ssh.disabled, session.terminated) and the reason in the person's language. Agents use SSH or
-        run_command instead.
+        stable code (machine.disconnected, machine.unreachable, machine.auth_refused, machine.forbidden, machine.telnet,
+        access.denied, ssh.paused, ssh.disabled, session.terminated) and the reason in the person's language. Agents use
+        SSH or run_command instead. On a Telnet device (protocol telnet) the WebSocket carries a recorded Telnet
+        session instead: the person signs in at the device's prompt, ready's protocol is telnet, resizes reach the
+        device when it agreed to NAWS, there is no exit code, and what is typed at a password prompt is neither
+        recorded nor checked by the command rules.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: csrf, in: query, required: true, schema: {type: string}}

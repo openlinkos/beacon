@@ -98,6 +98,7 @@ type (
 		Address      string                   `json:"address,omitempty" jsonschema:"to add a machine (or replace one): host or host:port Beacon connects to (port 22 by default), or connector for a machine behind NAT"`
 		Gateway      *string                  `json:"gateway,omitempty" jsonschema:"the machine Beacon reaches this one through, as ssh -J does, for a machine in a network Beacon cannot reach: address is then where the gateway connects to. Another machine, behind no gateway itself; empty for none"`
 		Replace      bool                     `json:"replace,omitempty" jsonschema:"add it again, pinning its host key again after a reinstall"`
+		Protocol     string                   `json:"protocol,omitempty" jsonschema:"adding a machine: ssh (the default) or telnet, for a network device that people open in the console's terminal (port 23 by default, no host key, not encrypted; you cannot run commands on it). Changed only by adding the machine again with replace"`
 		User         *string                  `json:"user,omitempty" jsonschema:"the default account; beacon for a new machine"`
 		Accounts     *[]store.MachineAccount  `json:"accounts,omitempty" jsonschema:"the machine's accounts, each with a note on what it may do"`
 		Platform     *string                  `json:"platform,omitempty" jsonschema:"linux or other"`
@@ -131,6 +132,8 @@ func sessionToolError(err error) error {
 		return fmt.Errorf("session.terminated: %w", err)
 	case errors.Is(err, sshgate.ErrAuthRefused):
 		return fmt.Errorf("machine.auth_refused: %w", err)
+	case errors.Is(err, sshgate.ErrTelnet):
+		return fmt.Errorf("machine.telnet: %w", err)
 	}
 	return err
 }
@@ -157,7 +160,8 @@ func addMachineTools(s *mcp.Server, g SSH) {
 	registerTool(s, &mcp.Tool{Name: "list_machines", Title: "List machines", Annotations: read,
 		Description: "The machines Beacon reaches through its SSH channel: for each, its accounts, labels and groups and what you may do there " +
 			"(access: each account and its actions: shell, exec, upload, download, forward, and copy and paste for the console's terminal), and an ssh_config block and known_hosts line for " +
-			"your own ssh, scp, sftp or rsync (sign in as MACHINE or ACCOUNT@MACHINE; no key needed beyond your own)."},
+			"your own ssh, scp, sftp or rsync (sign in as MACHINE or ACCOUNT@MACHINE; no key needed beyond your own). " +
+			"A machine of protocol telnet is a network device that people open in the console's terminal: no tool and no ssh reaches it (machine.telnet)."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in listMachinesIn) (*mcp.CallToolResult, sshgate.Machines, error) {
 			who, err := gate(ctx, "status:read", "machines:ssh")
 			if err != nil {
@@ -332,7 +336,7 @@ func addMachineTools(s *mcp.Server, g SSH) {
 				return nil, sshgate.Added{}, err
 			}
 			if _, exists := g.Gate.Store().Machine(in.Name); !exists || in.Address != "" || in.Replace {
-				add := sshgate.MachineInput{Name: in.Name, Address: in.Address, Replace: in.Replace, ConnectorKey: in.ConnectorKey, HostKey: in.HostKey}
+				add := sshgate.MachineInput{Name: in.Name, Address: in.Address, Replace: in.Replace, ConnectorKey: in.ConnectorKey, HostKey: in.HostKey, Protocol: in.Protocol}
 				if in.Gateway != nil {
 					add.Gateway = *in.Gateway
 				}
@@ -362,6 +366,9 @@ func addMachineTools(s *mcp.Server, g SSH) {
 				}
 				a, err := g.Gate.Add(ctx, who, add)
 				return nil, a, err
+			}
+			if in.Protocol != "" {
+				return nil, sshgate.Added{}, errors.New("bad_input: a machine's protocol is set when it is added; give its address with replace to add it again as another protocol")
 			}
 			v, err := g.Gate.Update(ctx, who, in.Name, sshgate.MachineUpdate{Note: in.Note, Critical: in.Critical, User: in.User, Accounts: in.Accounts,
 				Platform: in.Platform, Labels: in.Labels, Groups: in.Groups, Databases: in.Databases, Gateway: in.Gateway, IfVersion: in.IfVersion})

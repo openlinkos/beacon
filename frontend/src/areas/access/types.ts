@@ -18,6 +18,9 @@ export type Machine = {
   address: string // where its gateway connects to, for a machine behind one
   gateway?: string // the machine Beacon reaches it through
   gateway_for?: string[] // the machines that go through it
+  // telnet: a network device people open in the terminal and sign in to at its prompt; no host key, no
+  // setup, its accounts only names for access rules, and no file manager
+  protocol: 'ssh' | 'telnet'
   user: string
   host_key_fingerprint: string
   critical?: boolean
@@ -133,6 +136,7 @@ export type Session = {
   job?: string
   pty?: boolean // it has a terminal: only such a session can be locked
   database?: ForwardDatabase // a forward to a database's port
+  protocol?: 'telnet' // a session on a Telnet device; none for SSH
   live: boolean
   locked?: SessionLock // while someone has locked it
   page?: string
@@ -304,6 +308,14 @@ export function actionText(t: Translate, a: string): string {
     shell: t('Shell'), exec: t('Run commands'), upload: t('Upload'), download: t('Download'), forward: t('Port forwarding'),
     copy: t('Copy'), paste: t('Paste'),
   } as Record<string, string>)[a] ?? a
+}
+
+// isTelnet reports whether a machine is a Telnet device.
+export const isTelnet = (m?: { protocol?: string }) => m?.protocol === 'telnet'
+
+// protocolText names a machine's protocol.
+export function protocolText(protocol?: string): string {
+  return protocol === 'telnet' ? 'Telnet' : 'SSH'
 }
 
 // databaseText names a kind of database.

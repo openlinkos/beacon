@@ -84,6 +84,13 @@ type session struct {
 	// terminal's lines against the command rules (nil without a shell on a terminal): typeIn uses both.
 	write  func([]byte) error
 	screen *lineScreen
+	// hide tells what is typed at a Telnet device's password prompt, which is neither recorded nor
+	// screened, and writeHidden passes it to the device (telnet.go); both nil over SSH. lines has the
+	// transcript take each line entered as a command, for a shell that prints no marks (a Telnet
+	// device's); set before start.
+	hide        *telnetSecrets
+	writeHidden func([]byte) error
+	lines       bool
 	// typist is whose input the recording took last: none for the session's own user, else the name of
 	// a participant (share.go); joined lists who joined through a share, for the record.
 	typist  string
@@ -100,7 +107,7 @@ type session struct {
 func (g *Gate) newSession(who Actor, m store.Machine, id string) *session {
 	return &session{g: g, who: who, rec: store.SessionRecord{ID: id, Agent: who.Name, Principal: who.Key, Credential: who.Cred,
 		Via: who.Via, Machine: m.Name, Account: m.User, MachineRegistration: m.Registration(), Critical: m.Critical, Gateway: m.Gateway,
-		Started: g.now().UTC()}}
+		Protocol: m.Protocol, Started: g.now().UTC()}}
 }
 
 // record is the session's record as it stands.
@@ -162,6 +169,9 @@ func (s *session) start(kind, command string) error {
 		return s.startError("create recording", err)
 	}
 	title := fmt.Sprintf("%s on %s", rec.Agent, rec.Machine)
+	if rec.Protocol == store.ProtocolTelnet {
+		title += " over Telnet"
+	}
 	if rec.Gateway != "" {
 		title += " via gateway " + rec.Gateway
 	}
@@ -179,7 +189,7 @@ func (s *session) start(kind, command string) error {
 	}
 	s.rec, s.cast, s.started = rec, cast, true
 	if kind == "shell" && pty {
-		s.shell = &shellLog{rec: s.cast, now: s.g.now}
+		s.shell = &shellLog{rec: s.cast, now: s.g.now, byLine: s.lines}
 		s.watchShell()
 	}
 	s.g.goLive(s, cast)
@@ -330,8 +340,10 @@ type typist struct {
 
 // typeIn passes what was typed into the session's terminal to the machine, by its own user (by nil) or
 // by a participant: dropped while the session is locked, screened by the command rules, recorded, then
-// written. One typist's input goes through at a time, in order. It reports false once the session takes
-// no more: its recording failed, or the machine's side of it closed.
+// written. What is typed at a Telnet device's password prompt (hide) is written without being screened
+// or recorded: the recording says only that input was hidden. One typist's input goes through at a
+// time, in order. It reports false once the session takes no more: its recording failed, or the
+// machine's side of it closed.
 func (s *session) typeIn(by *typist, p []byte) bool {
 	s.typing.Lock()
 	defer s.typing.Unlock()
@@ -339,25 +351,67 @@ func (s *session) typeIn(by *typist, p []byte) bool {
 		return true
 	}
 	s.mu.Lock()
-	screen, write := s.screen, s.write
+	screen, write, hide, writeHidden := s.screen, s.write, s.hide, s.writeHidden
 	s.mu.Unlock()
 	if write == nil { // the machine takes no input yet
-		return true
-	}
-	if screen != nil {
-		p = screen.screenAs(by, p)
-	}
-	if len(p) == 0 {
 		return true
 	}
 	var who *Actor
 	if by != nil {
 		who = &by.who
 	}
-	if !s.inputBy(who, p) {
+	for len(p) > 0 {
+		part, hidden, first := p, false, false
+		if hide != nil { // a line at a time, each hidden or not
+			var n int
+			n, hidden, first = hide.next(p)
+			part = p[:n]
+		}
+		p = p[len(part):]
+		if hidden {
+			if !s.hiddenInput(who, len(part), first) || writeHidden(part) != nil {
+				return false
+			}
+			continue
+		}
+		if screen != nil {
+			part = screen.screenAs(by, part)
+		}
+		if len(part) == 0 {
+			continue
+		}
+		if !s.inputBy(who, part) || write(part) != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// hiddenInput counts n bytes typed at a password prompt by by (the session's own user when nil), which
+// are not recorded: the recording has a marker instead, at the start of each hidden line (first). It
+// reports false once the session takes no more.
+func (s *session) hiddenInput(by *Actor, n int, first bool) bool {
+	s.mu.Lock()
+	if s.finished {
+		s.mu.Unlock()
 		return false
 	}
-	return write(p) == nil
+	ok := true
+	if first {
+		label := typistName(by)
+		if label == "" {
+			label = s.rec.Agent
+		}
+		ok = s.cast.event("m", "beacon: "+label+" typed at a password prompt; not recorded")
+	}
+	if ok {
+		s.in.Add(int64(n))
+	}
+	s.mu.Unlock()
+	if !ok {
+		s.halt()
+	}
+	return ok
 }
 
 // takeInput lets typeIn write to the machine with w, a terminal's lines screened by screen (nil: none).
@@ -560,6 +614,9 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 		s.g.d.Log.Error("session record was not stored", "session", rec.ID, "err", err)
 	}
 	action := "ssh_" + rec.Kind
+	if rec.Protocol == store.ProtocolTelnet {
+		action = "telnet_" + rec.Kind
+	}
 	if !reachedTarget {
 		action += "_refused"
 	}

@@ -5,7 +5,8 @@
 // banner that says so. Copying and pasting follow the access rules' copy and paste actions. The font
 // size, the font and the theme are the person's own, kept on their account, in every tab. A tab whose
 // session someone locked says so until it is unlocked. A tab's session can be shared (share.tsx), and
-// the toolbar says who joined it.
+// the toolbar says who joined it. A Telnet device opens like any machine, without an account to choose
+// (the person signs in at its prompt) or a file manager.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
@@ -19,7 +20,7 @@ import { Drawer, EmptyState, Field, Modal, Terminal, Tree, toast, useAsk, useCon
 import type { TerminalEvent, TerminalHandle, TreeNode } from '../../ui'
 import { FAV, groupTree, setFavourite } from './machines'
 import { ShareControls } from './share'
-import { enc } from './types'
+import { enc, isTelnet } from './types'
 import type { Listing, Machine, MachineGroup, MachineList } from './types'
 
 type Tab = { id: number; machine: string; account: string; key: number; event: TerminalEvent }
@@ -62,7 +63,8 @@ export function TerminalWorkspace() {
     const tree = groupTree(groups.data?.groups ?? [], reachable, t('All machines'), t('Not in a group'))
     // leaves: the machines under each group, each with its star, and its gateway when it is behind one
     const leaf = (m: Machine, under: string): TreeNode => ({
-      id: 'm:' + m.name + ':' + under, label: m.name, icon: 'server', hint: m.gateway ? t('via {name}', { name: m.gateway }) : undefined,
+      id: 'm:' + m.name + ':' + under, label: m.name, icon: 'server',
+      hint: [isTelnet(m) ? 'Telnet' : '', m.gateway ? t('via {name}', { name: m.gateway }) : ''].filter(Boolean).join(' · ') || undefined,
       action: { icon: 'star', pressed: !!m.favourite, label: m.favourite ? t('Remove from favourites') : t('Add to favourites'), onClick: () => void setFavourite(t, m, !m.favourite).then(() => list.reload()) },
     })
     const attach = (n: TreeNode): TreeNode => {
@@ -149,6 +151,7 @@ export function TerminalWorkspace() {
   }
   const connected = tabs.filter(x => x.event.status === 'connected').length
   const current = tabs.find(x => x.id === active)
+  const currentTelnet = isTelnet(byName.get(current?.machine ?? '')) // signed in to at its prompt; no accounts, no files
   const statusText = (e: TerminalEvent) => ({ connecting: t('Connecting…'), connected: t('Connected'), closed: t('Closed'), error: t('Failed') } as Record<string, string>)[e.status]
 
   async function paste() {
@@ -179,19 +182,23 @@ export function TerminalWorkspace() {
               onKeyDown={e => { if (e.key === 'Enter') show(x.id) }}>
               <span className={'dot ' + x.event.status} aria-hidden="true" />
               {x.event.locked && <Icon name="lock" size="xs" />}
-              <span>{x.machine}</span><small>{x.account}</small>
+              <span>{x.machine}</span><small>{isTelnet(byName.get(x.machine)) ? 'Telnet' : x.account}</small>
               <button type="button" className="tab-close" aria-label={t('Close {name}', { name: x.machine })} onClick={e => { e.stopPropagation(); close(x.id) }}><Icon name="x" size="xs" /></button>
             </div>
           ))}
         </div>
         {current && (
           <div className="terminal-toolbar">
-            <label>
-              <span className="sr-only">{t('Account')}</span>
-              <select value={current.account} aria-label={t('Account')} onChange={e => update(current.id, { account: e.target.value, key: current.key + 1 })}>
-                {shellAccounts(byName.get(current.machine)).map(a => <option key={a} value={a}>{a}</option>)}
-              </select>
-            </label>
+            {currentTelnet
+              ? <span className="pill-status warning" title={t('Telnet is not encrypted')}>Telnet</span>
+              : (
+                <label>
+                  <span className="sr-only">{t('Account')}</span>
+                  <select value={current.account} aria-label={t('Account')} onChange={e => update(current.id, { account: e.target.value, key: current.key + 1 })}>
+                    {shellAccounts(byName.get(current.machine)).map(a => <option key={a} value={a}>{a}</option>)}
+                  </select>
+                </label>
+              )}
             <span className={'pill-status ' + (current.event.status === 'connected' ? 'success' : current.event.status === 'error' ? 'danger' : 'neutral')}>{statusText(current.event)}</span>
             {current.event.sessionId && <a href={href('/sessions/' + enc(current.event.sessionId))} className="muted-text">{current.event.sessionId}</a>}
             <span className="toolbar-gap" />
@@ -209,7 +216,7 @@ export function TerminalWorkspace() {
             <button type="button" className="button btn-sm icon-only" aria-label={t('Larger text')} onClick={() => keep({ ...prefs, font_size: Math.min(fontSizes.max, fontSize + 1) })}><Icon name="plus" size="xs" /></button>
             <button type="button" className="button btn-sm icon-only" aria-label={t('Terminal appearance')} title={t('Terminal appearance')} onClick={() => setAppearance(true)}><Icon name="sliders" size="xs" /></button>
             <button type="button" className="button btn-sm" onClick={() => update(current.id, { key: current.key + 1, event: { status: 'connecting' } })}><Icon name="refresh-cw" size="xs" /><span>{t('Reconnect')}</span></button>
-            <button type="button" className="button btn-sm" onClick={() => setFiles(true)}><Icon name="folder" size="xs" /><span>{t('Files')}</span></button>
+            {!currentTelnet && <button type="button" className="button btn-sm" onClick={() => setFiles(true)}><Icon name="folder" size="xs" /><span>{t('Files')}</span></button>}
             {current.event.status === 'connected' && current.event.sessionId && (
               <ShareControls id={current.event.sessionId} owner={me.username ? 'user:' + me.username : ''} participants={current.event.participants ?? []} compact />
             )}
@@ -248,7 +255,7 @@ export function TerminalWorkspace() {
               <div key={x.id} className={'terminal-slot' + (side ? ' ' + side : '') + (split && x.id === active ? ' focused' : '')}
                 hidden={split ? !side : x.id !== active} onMouseDown={() => { if (x.id !== active) setActive(x.id) }}>
                 <Terminal machine={x.machine} account={x.account} csrf={csrf()} fontSize={fontSize} fontFamily={prefs.font_family} theme={prefs.theme} connectKey={x.key}
-                  label={t('SSH terminal on {name}', { name: x.machine })}
+                  label={isTelnet(byName.get(x.machine)) ? t('Telnet terminal on {name}', { name: x.machine }) : t('SSH terminal on {name}', { name: x.machine })}
                   failedText={t('The browser terminal could not open a session on the machine')}
                   onEvent={e => update(x.id, { event: ended(e) })}
                   onInput={(text, paste) => typed(x.id, text, paste)}
@@ -259,7 +266,7 @@ export function TerminalWorkspace() {
           })}
         </div>
       </section>
-      {files && current && <FileManager machine={current.machine} account={current.account} onClose={() => setFiles(false)} />}
+      {files && current && !currentTelnet && <FileManager machine={current.machine} account={current.account} onClose={() => setFiles(false)} />}
       {appearance && <Appearance prefs={prefs} onChange={keep} onClose={() => { setAppearance(false); refocus() }} />}
     </div>
   )
