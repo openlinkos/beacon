@@ -16,8 +16,8 @@
 // Monitors compile to modules (package monitor). A module that uses a prober or a field added after the
 // first probe protocol is of a later protocol (Module.Protocol): 2 for ping, DNS and the HTTP and TCP
 // options, 3 for the service probers, 4 for grpc and docker, 5 for HTTP through a proxy, with a client
-// certificate or a CA of its own, and with OAuth 2 (transport.go, oauth2.go), for a MongoDB sign-in or
-// command of its own, and for the rabbitmq, kafka, sqlserver, snmp, radius and game probers. The
+// certificate or a CA of its own, with OAuth 2 and with NTLM (transport.go, oauth2.go, ntlm.go), for a
+// MongoDB sign-in or command of its own, and for the rabbitmq, kafka, sqlserver, snmp, radius and game probers. The
 // gateway hands it, and the targets that use it, only to a probe that asks with that protocol or a later one
 // (?protocol=5), so that an older probe, which refuses a module file with fields it does not know or
 // skips a module of a prober it does not know, keeps checking everything else and reports no failure
@@ -132,10 +132,11 @@ type HTTPModule struct {
 	// HTTPS or SOCKS 5 proxy (http://, https://, socks5:// or socks5h://, the proxy resolving the
 	// target's name with either), signing in to it with ProxyAuth, whose password is a file in the
 	// probe's secrets directory, never in the URL; OAuth2 gets a token with the client-credentials grant
-	// and sends it as the bearer token.
+	// and sends it as the bearer token; NTLM signs in with NTLMv2 (ntlm.go).
 	ProxyURL  string     `yaml:"proxy_url,omitempty"`
 	ProxyAuth *BasicAuth `yaml:"proxy_auth,omitempty"`
 	OAuth2    *OAuth2    `yaml:"oauth2,omitempty"`
+	NTLM      *NTLM      `yaml:"ntlm,omitempty"`
 
 	bodyRe, bodyNotRe []*regexp.Regexp
 }
@@ -470,12 +471,12 @@ func (d Duration) IsZero() bool { return d == 0 }
 
 // Protocol is the probe protocol a probe needs to run the module: 1 for what every probe knows, 2 for a
 // prober or a field added with ping and DNS, 3 for a service prober, 4 for grpc and docker, 5 for an
-// HTTP proxy, client certificate, CA, server name or OAuth 2, an MQTT topic, a MongoDB sign-in, command or
-// JSON query, and for the fifth protocol's probers.
+// HTTP proxy, client certificate, CA, server name, OAuth 2 or NTLM, an MQTT topic, a MongoDB sign-in,
+// command or JSON query, and for the fifth protocol's probers.
 func (m *Module) Protocol() int {
 	h := m.HTTP
 	switch {
-	case h.ProxyURL != "", h.ProxyAuth != nil, h.OAuth2 != nil, h.TLSConfig.fifth(), slices.Contains(FifthProbers, m.Prober), m.MQTT.Topic != "", m.MongoDB.fifth(),
+	case h.ProxyURL != "", h.ProxyAuth != nil, h.OAuth2 != nil, h.NTLM != nil, h.TLSConfig.fifth(), slices.Contains(FifthProbers, m.Prober), m.MQTT.Topic != "", m.MongoDB.fifth(),
 		m.DNS.QueryType == "CAA", m.DNS.QueryType == "SOA":
 		return 5
 	case slices.Contains(FourthProbers, m.Prober):

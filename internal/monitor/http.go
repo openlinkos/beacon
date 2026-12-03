@@ -10,7 +10,7 @@ import (
 	"github.com/openlinkos/beacon/internal/probe"
 )
 
-// An HTTP monitor's proxy, TLS files and OAuth 2 client, of the fifth probe protocol: tidied here,
+// An HTTP monitor's proxy, TLS files, OAuth 2 client and NTLM, of the fifth probe protocol: tidied here,
 // checked here and by the probe's own checks of the module they make (package probe), so that the
 // centre refuses what a probe would.
 
@@ -19,7 +19,7 @@ const (
 	maxParams = 20
 )
 
-// normalizeFifth tidies the proxy, TLS files and OAuth 2 client, and drops the parts left empty.
+// normalizeFifth tidies the proxy, TLS files, OAuth 2 client and NTLM, and drops the parts left empty.
 func (h *HTTP) normalizeFifth() {
 	h.ProxyURL = strings.TrimSpace(h.ProxyURL)
 	if a := h.ProxyAuth; a != nil {
@@ -50,10 +50,16 @@ func (h *HTTP) normalizeFifth() {
 			h.OAuth2 = nil
 		}
 	}
+	if n := h.NTLM; n != nil {
+		n.Username, n.Domain, n.Workstation = strings.TrimSpace(n.Username), strings.TrimSpace(n.Domain), strings.TrimSpace(n.Workstation)
+		if *n == (NTLM{}) {
+			h.NTLM = nil
+		}
+	}
 }
 
-// checkFifth checks the proxy, TLS files and OAuth 2 client. No message repeats the proxy's URL, which
-// may hold a password being refused.
+// checkFifth checks the proxy, TLS files, OAuth 2 client and NTLM. No message repeats the proxy's URL,
+// which may hold a password being refused.
 func (h *HTTP) checkFifth(bad func(string, ...any)) {
 	oneLine := func(field, s string, n int) {
 		if utf8.RuneCountInString(s) > n || strings.ContainsFunc(s, unicode.IsControl) {
@@ -105,12 +111,26 @@ func (h *HTTP) checkFifth(bad func(string, ...any)) {
 		pm.HTTP.OAuth2 = &probe.OAuth2{ClientID: o.ClientID, ClientSecretFile: o.ClientSecretFile, TokenURL: o.TokenURL, Scopes: o.Scopes,
 			EndpointParams: o.EndpointParams}
 	}
+	if n := h.NTLM; n != nil {
+		oneLine("http.ntlm.username", n.Username, 256)
+		oneLine("http.ntlm.domain", n.Domain, 256)
+		oneLine("http.ntlm.workstation", n.Workstation, 256)
+		if err := probe.SecretName("http.ntlm.password_file", n.PasswordFile); err != nil {
+			bad("%v", err)
+		}
+		// with the other ways to sign in, which the probe's check refuses beside it
+		pm.HTTP.NTLM = &probe.NTLM{Username: n.Username, PasswordFile: n.PasswordFile, Domain: n.Domain, Workstation: n.Workstation}
+		if a := h.BasicAuth; a != nil && a.Username != "" { // one without a username is refused above
+			pm.HTTP.BasicAuth = &probe.BasicAuth{Username: a.Username}
+		}
+		pm.HTTP.BearerTokenFile = h.BearerTokenFile
+	}
 	if err := pm.Check(); err != nil {
 		bad("http.%v", err)
 	}
 }
 
-// fifth puts the proxy, TLS files and OAuth 2 client in the module.
+// fifth puts the proxy, TLS files, OAuth 2 client and NTLM in the module.
 func (h *HTTP) fifth(hm *probe.HTTPModule) {
 	hm.ProxyURL = h.ProxyURL
 	if a := h.ProxyAuth; a != nil {
@@ -126,6 +146,9 @@ func (h *HTTP) fifth(hm *probe.HTTPModule) {
 		hm.OAuth2 = &probe.OAuth2{ClientID: o.ClientID, ClientSecretFile: o.ClientSecretFile, TokenURL: o.TokenURL,
 			Scopes: slices.Clone(o.Scopes), EndpointParams: maps.Clone(o.EndpointParams)}
 	}
+	if n := h.NTLM; n != nil {
+		hm.NTLM = &probe.NTLM{Username: n.Username, PasswordFile: n.PasswordFile, Domain: n.Domain, Workstation: n.Workstation}
+	}
 }
 
 // fifthFromModule is fifth the other way round, for a module file from before monitors.
@@ -140,5 +163,8 @@ func fifthFromModule(h probe.HTTPModule, s *HTTP) {
 	if o := h.OAuth2; o != nil {
 		s.OAuth2 = &OAuth2{ClientID: o.ClientID, ClientSecretFile: o.ClientSecretFile, TokenURL: o.TokenURL, Scopes: slices.Clone(o.Scopes),
 			EndpointParams: maps.Clone(o.EndpointParams)}
+	}
+	if n := h.NTLM; n != nil {
+		s.NTLM = &NTLM{Username: n.Username, PasswordFile: n.PasswordFile, Domain: n.Domain, Workstation: n.Workstation}
 	}
 }

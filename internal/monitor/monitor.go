@@ -178,9 +178,9 @@ type TagDef struct {
 // HTTP is how an HTTP monitor asks and what it accepts. Accepted are status codes and ranges such as
 // 200-299 (the default); Keyword must be in the body (with KeywordAbsent, must not be; with
 // KeywordRegex it is a regular expression); JSONQuery checks one value of a JSON body. Secrets
-// (BasicAuth's and ProxyAuth's passwords, the bearer token, the client certificate's key, OAuth 2's
-// client secret) are files in the probes' secrets directory, by name. ProxyURL, ProxyAuth, TLSConfig
-// and OAuth2 take the Blackbox Exporter's names, and are of the fifth probe protocol.
+// (BasicAuth's, ProxyAuth's and NTLM's passwords, the bearer token, the client certificate's key, OAuth
+// 2's client secret) are files in the probes' secrets directory, by name. ProxyURL, ProxyAuth, TLSConfig
+// and OAuth2 take the Blackbox Exporter's names, and are of the fifth probe protocol, as NTLM is.
 type HTTP struct {
 	Method          string            `json:"method,omitempty" yaml:"method,omitempty"`
 	Headers         map[string]string `json:"headers,omitempty" yaml:"headers,omitempty"`
@@ -207,6 +207,18 @@ type HTTP struct {
 	TLSConfig *TLSFiles `json:"tls_config,omitempty" yaml:"tls_config,omitempty"`
 	// OAuth2 gets a bearer token with the client-credentials grant.
 	OAuth2 *OAuth2 `json:"oauth2,omitempty" yaml:"oauth2,omitempty"`
+	// NTLM signs in with NTLMv2, as Windows authentication asks; not with BasicAuth, BearerTokenFile or
+	// OAuth2.
+	NTLM *NTLM `json:"ntlm,omitempty" yaml:"ntlm,omitempty"`
+}
+
+// NTLM is NTLMv2 authentication: Username of Domain (or DOMAIN\user in Username), with the password in
+// PasswordFile (a file in the probes' secrets directory), the probe naming its machine Workstation.
+type NTLM struct {
+	Username     string `json:"username" yaml:"username"`
+	PasswordFile string `json:"password_file,omitempty" yaml:"password_file,omitempty"`
+	Domain       string `json:"domain,omitempty" yaml:"domain,omitempty"`
+	Workstation  string `json:"workstation,omitempty" yaml:"workstation,omitempty"`
 }
 
 // TLSFiles are an HTTP monitor's TLS files, in the probes' secrets directory: CAFile, the CA the
@@ -1001,7 +1013,7 @@ func (m Monitor) Clone() Monitor {
 			n := *m.HTTP.MaxRedirects
 			h.MaxRedirects = &n
 		}
-		h.ProxyAuth, h.TLSConfig = clonePtr(m.HTTP.ProxyAuth), clonePtr(m.HTTP.TLSConfig)
+		h.ProxyAuth, h.TLSConfig, h.NTLM = clonePtr(m.HTTP.ProxyAuth), clonePtr(m.HTTP.TLSConfig), clonePtr(m.HTTP.NTLM)
 		if o := m.HTTP.OAuth2; o != nil {
 			a := *o
 			a.Scopes, a.EndpointParams = slices.Clone(o.Scopes), maps.Clone(o.EndpointParams)

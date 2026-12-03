@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e3f1a5e8
+sourceHash: sha256-e23d99be
 ---
 
 # 检测一个服务
@@ -40,7 +40,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 | 类型 | 目标 | 什么算通过 | 它的设置 |
 | --- | --- | --- | --- |
-| `http` | `http` 或 `https` URL | 状态码在接受范围内（默认 `200-299`），设置了关键字或 JSON 查询时也要满足 | `http`：`method`、`headers`、`body`、`accepted_status`（状态码和范围，如 `200-299`、`301`）、`keyword`（加 `keyword_absent` 表示不能出现，加 `keyword_regex` 表示是正则表达式）、`json_query`（`path`、`operator`（`==`、`!=`、`<`、`<=`、`>`、`>=` 或 `contains`）、`value`）、`basic_auth`、`bearer_token_file`、`max_redirects`（默认 10，0 表示不跟随）、`ignore_tls`、`require_tls`，以及 `proxy_url`、`proxy_auth`、`tls_config` 和 `oauth2`（[代理、客户端证书和 OAuth 2](#http-options)） |
+| `http` | `http` 或 `https` URL | 状态码在接受范围内（默认 `200-299`），设置了关键字或 JSON 查询时也要满足 | `http`：`method`、`headers`、`body`、`accepted_status`（状态码和范围，如 `200-299`、`301`）、`keyword`（加 `keyword_absent` 表示不能出现，加 `keyword_regex` 表示是正则表达式）、`json_query`（`path`、`operator`（`==`、`!=`、`<`、`<=`、`>`、`>=` 或 `contains`）、`value`）、`basic_auth`、`bearer_token_file`、`max_redirects`（默认 10，0 表示不跟随）、`ignore_tls`、`require_tls`，以及 `proxy_url`、`proxy_auth`、`tls_config`、`oauth2` 和 `ntlm`（[代理、客户端证书、OAuth 2 和 NTLM](#http-options)） |
 | `tcp` | `host:port` | 端口接受连接 | `tcp`：`tls`、`ignore_tls`、`query_response`（依次 `send` 的行和 `expect` 的正则表达式） |
 | `ping` | 主机名或地址 | ICMP echo 有回应 | `ping`：`packets`（1 到 10） |
 | `dns` | 要解析的名字 | 名字能解析；给了 `expected` 时解析结果要是其中之一 | `dns`：`record_type`（`A`、`AAAA`、`CNAME`、`MX`、`NS`、`TXT`、`SRV`、`PTR`、`CAA` 或 `SOA`；CAA 记录可以按 `0 issue "letsencrypt.org"`、`issue letsencrypt.org` 或 `letsencrypt.org` 与 `expected` 匹配，SOA 记录按主名称服务器或完整内容匹配）、`resolver`（默认用各检测点自己的）、`expected` |
@@ -95,9 +95,9 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 **Ping** 不需要在检测点上装额外的软件。系统允许时它用非特权 ICMP 套接字（Linux 上在 `net.ipv4.ping_group_range` 范围内的用户、macOS、BSD），否则用原始套接字，这需要 root 或 `CAP_NET_RAW`。两者都打不开时，检测失败，原因为 `config`，并说明为什么。
 
-### 代理、客户端证书和 OAuth 2 {#http-options}
+### 代理、客户端证书、OAuth 2 和 NTLM {#http-options}
 
-`http` 监控可以经代理访问、出示客户端证书、用自己的 CA 校验服务器，以及用 OAuth 2 登录。这些设置沿用 Prometheus Blackbox Exporter 的名字。在控制台表单里，它们在**认证**和**代理**下面，CA 文件和服务器名称在 **HTTP 请求**下面。
+`http` 监控可以经代理访问、出示客户端证书、用自己的 CA 校验服务器，以及用 OAuth 2 或 NTLM 登录。这些设置沿用 Prometheus Blackbox Exporter 的名字；它没有 NTLM，NTLM 用 Beacon 自己的名字。在控制台表单里，它们在**认证**和**代理**下面，CA 文件和服务器名称在 **HTTP 请求**下面。
 
 ```json
 "http": {
@@ -113,6 +113,14 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 - **`tls_config`**：`cert_file` 和 `key_file` 是 PEM 格式的客户端证书和私钥，用于要求双向 TLS 的服务器。两个都要给，也可以把同一个文件写两次。`ca_file` 是服务器证书必须由之签发的 CA，代替系统自带的 CA。`server_name` 是服务器证书上应有的名称，也作为 SNI 发送，用于 URL 写的是地址或另一个主机名的情况。服务器拒绝客户端证书，或服务器自己的证书不符时，检测失败，原因为 `tls`。
 - **`oauth2`** 是客户端凭据授权。检测点以 `client_id` 的身份、用 `client_secret_file` 里的密钥向 `token_url` 申请令牌，再把令牌作为 Bearer 令牌发送。令牌一直沿用到到期前 30 秒；应答没说何时到期时沿用 5 分钟。客户端先用 HTTP Basic 认证；服务器不接受时，再把 id 和密钥放在请求体里。没有 `client_secret_file` 时只发送 id，用于凭证书识别客户端的服务器。`scopes` 和 `endpoint_params`（如 `audience`）随请求一起发送。目标以 401 拒绝沿用的令牌时，检测点重新申请一个，再请求一次。
 - **令牌端点没有给出令牌**时，检测失败，原因为 `oauth2`，并且不会访问目标。检测点经监控的代理访问令牌端点，用自己的根证书和 `ca_file` 校验它的证书，它要求时出示客户端证书。
+- **`ntlm`** 按 IIS、Exchange 或 SharePoint 的 Windows 身份验证的要求，用 NTLMv2 登录，代替 `basic_auth`、`bearer_token_file` 和 `oauth2`：
+
+  ```json
+  "http": {"ntlm": {"username": "probe", "password_file": "ntlm-password", "domain": "EXAMPLE", "workstation": "PROBE-FRA"}}
+  ```
+
+  用户名写成 `EXAMPLE\probe` 时可以不写 `domain`；`workstation` 是检测点报给服务器的本机名称，也可以不写。检测点先发出 NTLM 的协商消息，从服务器的 401 里读出质询，再在同一个连接上、用 HTTP/1.1 应答，因为 NTLM 登录的是连接而不是单个请求。密码不会在网络上传输。重定向到 URL 自己的主机时会再次登录；重定向到别的主机时照样跟随，但不在那里登录。
+- **NTLM 登录被拒绝**时，检测失败，原因为 `auth`；服务器不提供 NTLM（只有 Basic，或只有用于 Kerberos 的 Negotiate），或者在质询和应答之间关闭了连接，也是如此。检测点的日志会说明是哪一种。不支持 NTLMv1 和 Kerberos，也不支持要求扩展保护（通道绑定）的站点，IIS 默认不开启扩展保护。
 - **这些文件**和密码一样放在各检测点的密钥目录里，只写文件名。检测点每次检测都会重新读取，所以续期后的证书从下一次检测起生效。
 
 这些设置属于第五版检测协议：旧的检测点会跳过用到它们的监控（[从哪里检测](#targets)）。
@@ -205,7 +213,7 @@ Beacon 根据检测点推送的结果，自己判断每个监控：
 
 推送和分组监控不由检测点检测。检测点在下一次拉取时（一分钟内）拿到修改，并按每个监控自己的间隔检测。
 
-检测点会跳过它不能检测的监控，也不为它们上报任何结果。第一版检测协议的检测点继续检测自己能描述的 HTTP、TCP、镜像仓库、Git 和 RDAP 监控（按它们自己的间隔），跳过 ping、DNS、关键字和 JSON 查询、请求体、认证和 TLS 选项。第二版的检测点也检测这些，但跳过数据库、消息 Broker 和邮件服务器的监控（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt` 和 `smtp`）。第三版的检测点这些也检测，但跳过 `grpc` 和 `docker`。第四版的检测点这些也检测，但跳过使用代理、客户端证书、`ca_file` 或 `server_name`，或者 OAuth 2 的 HTTP 监控，`sqlserver`、`rabbitmq`、`kafka`、`snmp`、`radius` 和 `game` 监控，设了 `topic` 的 MQTT 监控，以及设了 `username`、`command` 或 `json_query` 的 MongoDB 监控。升级某个检测点上的 `beacon-probe`，它就会全部检测。
+检测点会跳过它不能检测的监控，也不为它们上报任何结果。第一版检测协议的检测点继续检测自己能描述的 HTTP、TCP、镜像仓库、Git 和 RDAP 监控（按它们自己的间隔），跳过 ping、DNS、关键字和 JSON 查询、请求体、认证和 TLS 选项。第二版的检测点也检测这些，但跳过数据库、消息 Broker 和邮件服务器的监控（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt` 和 `smtp`）。第三版的检测点这些也检测，但跳过 `grpc` 和 `docker`。第四版的检测点这些也检测，但跳过使用代理、客户端证书、`ca_file` 或 `server_name`，OAuth 2 或 NTLM 的 HTTP 监控，`sqlserver`、`rabbitmq`、`kafka`、`snmp`、`radius` 和 `game` 监控，设了 `topic` 的 MQTT 监控，以及设了 `username`、`command` 或 `json_query` 的 MongoDB 监控。升级某个检测点上的 `beacon-probe`，它就会全部检测。
 
 ## 添加检测点 {#locations}
 
@@ -246,7 +254,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `protocol` | 应答的类型不对：不是 JSON，不是该数据库、消息 Broker、邮件服务器、SNMP 代理、RADIUS 或游戏服务器的协议，或者不是基于 HTTP/2 的 gRPC |
 | `banner` | 服务器没说出预期的内容：一行 TCP 回应、一个错误、一次拒绝，或者与 `expected` 不同的值 |
 | `no_reply` | ping 没有收到 echo 回应 |
-| `auth`、`manifest` | 凭据被拒绝（数据库、Redis、MQTT Broker、RabbitMQ、Kafka、RADIUS 服务器、镜像仓库、Docker 套接字代理），或者镜像仓库没有这个 manifest |
+| `auth`、`manifest` | 凭据被拒绝（数据库、Redis、MQTT Broker、RabbitMQ、Kafka、RADIUS 服务器、镜像仓库、Docker 套接字代理、NTLM 登录）或服务器不提供 NTLM，或者镜像仓库没有这个 manifest |
 | `alarm` | RabbitMQ 节点有内存或磁盘告警生效，在集群里或在节点本身 |
 | `topic` | Kafka 主题不存在或出错，有分区没有 Leader，或者它的 Leader 拒绝了写入的消息 |
 | `no_such_object`、`value` | SNMP 代理没有这个 OID；它的值不满足条件 |
@@ -267,6 +275,8 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | --- | --- |
 | `webhook` | 一个 URL 和签名密钥：签名的 JSON，与[通知 Webhook](../integrations/notification-webhook.md) 的格式相同，`version` 为 2，并带 `title`、`text` 以及告警的 `monitor`、`service` 和 `reason` |
 | `slack`、`discord`、`teams`、`google_chat`、`rocket_chat`、`flock`、`wecom` | 传入 Webhook 的 URL |
+| `stackfield` | 房间的 Chat Message Webhook 的 URL |
+| `bitrix24` | 带 `im` 权限的入站 Webhook 的 URL，如 `https://example.bitrix24.com/rest/1/abc123/`，以及聊天：`chat` 加群聊编号，如 `chat42`；私聊则填用户编号 |
 | `mattermost` | 传入 Webhook 的 URL；想发到 Webhook 自己以外的频道、用别的用户名发帖时，再填频道和用户名（用户名要服务器允许集成覆盖才生效） |
 | `zulip` | Zulip 站点、机器人的邮箱地址和 API 密钥，再加上频道和话题（不填话题时每个监控项用自己的话题），或者私信的接收方：用户的邮箱地址，用逗号分隔 |
 | `webex` | 机器人的访问令牌，以及机器人所在空间的 id |
@@ -274,6 +284,10 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `kook` | 机器人令牌，以及机器人可以发言的文字频道的 id |
 | `telegram` | 机器人令牌和 chat id |
 | `email` | SMTP 主机、端口、加密方式（`starttls`、`tls` 或 `none`）、用户名、密码、发件人和收件人 |
+| `mailgun` | API 密钥（或该域名的发信密钥）、发信域名、发件人、收件人（用逗号分隔）和区域（`us` 或 `eu`） |
+| `sendgrid` | API 密钥、已验证的发件人、收件人和区域（`us`，或欧洲区子用户的 `eu`） |
+| `resend` | API 密钥、已验证域名上的发件人，以及至多 50 个收件人 |
+| `brevo` | API 密钥、已验证的发件人和收件人 |
 | `serverchan` | Server酱 Turbo 版的 SendKey（`SCT…`）；不接受 Server酱³ 的 key（`sctp…`） |
 | `pushplus` | PushPlus 推送加的 token |
 | `pushdeer` | PushKey；自建服务器时还有服务器地址（默认 `https://api2.pushdeer.com`） |
@@ -284,11 +298,16 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `ntfy` | 服务器（默认 `https://ntfy.sh`）、主题、需要时的令牌和优先级 |
 | `gotify` | 服务器、应用令牌和优先级 |
 | `gorush` | 一台 [gorush](https://github.com/appleboy/gorush) 服务器、设备令牌（用逗号分隔）、平台（`ios` 或 `android`），以及 iOS 上服务器需要时应用的 Bundle ID |
+| `techulus_push` | 账号或团队的 API 密钥；想发到 feed 以外的频道时再填频道 |
+| `apprise_api` | 一台 [Apprise API](https://github.com/caronc/apprise-api) 服务器，以及其上已保存的配置的键，或者 Apprise URL；可以用标签从配置的 URL 中挑选，服务器要求登录时还要填用户名和密码 |
 | `home_assistant` | Home Assistant 服务器、长期访问令牌和通知动作，如 `mobile_app_my_phone` |
 | `matrix` | homeserver、房间 id 和访问令牌 |
 | `signal` | 一台 [signal-cli-rest-api](https://github.com/bbernhard/signal-cli-rest-api) 服务器、发送用的号码和接收方：手机号或群组 id，用逗号分隔 |
 | `threema` | 基本模式的 Threema Gateway ID（`*…`）、它的 API 密钥和接收方的 Threema ID |
 | `line` | LINE Messaging API 的频道访问令牌，以及推送给哪个用户、群组或聊天室的 id |
+| `onebot` | [OneBot v11](https://github.com/botuniverse/onebot-11) 服务器的 HTTP 地址、它设置了的访问令牌，以及 QQ 用户或群的号码（`message_type` 为 `private` 或 `group`） |
+| `whapi` | [Whapi.Cloud](https://whapi.cloud) 通道的 API 令牌和接收方：不带 `+` 的手机号，或以 `@s.whatsapp.net` 或 `@g.us` 结尾的聊天 id |
+| `waha` | 一台 [WAHA](https://waha.devlike.pro) 服务器、它的 API 密钥、会话（默认 `default`）和聊天 id，如 `15551234567@c.us`；群组的以 `@g.us` 结尾 |
 | `pagerduty` | Events API v2 集成的集成密钥，以及区域（`us` 或 `eu`） |
 | `opsgenie` | API 集成的密钥，以及区域（`us` 或 `eu`） |
 | `splunk_oncall` | REST 端点 URL，末尾是路由键 |
@@ -298,7 +317,15 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `signl4` | 团队的 Webhook URL，末尾是团队密钥 |
 | `squadcast` | Incident Webhook 告警源的 Webhook URL |
 | `alerta` | API 的地址，如 `https://alerta.example.com/api`，API 密钥和环境（默认 `Production`） |
+| `keep` | Keep 的 API（默认 `https://api.keephq.dev`，或你自己的 Keep 后端），以及带 `write:alert` 权限的 API 密钥 |
 | `twilio` | 账户 SID、身份验证令牌、发送用的 Twilio 号码和接收号码：发一条短信 |
+| `sevenio` | seven.io 的 API 密钥、接收方（用逗号分隔），想用账号以外的发送方时再填发送方名称或号码 |
+| `46elks` | API 用户名和密码、发送方（3 到 11 个字母和数字的名称，或者号码）和接收号码 |
+| `octopush` | 账号的邮箱地址和 API 密钥、接收方、运营商允许时的发送方名称，以及类型（`sms_premium` 或 `sms_low_cost`） |
+| `smsc` | SMSC 的登录名和密码、接收方、需要时已登记的发送方名称，以及站点（默认 `https://smsc.ru`，或你所在国家的，如 `https://smsc.kz`） |
+| `smseagle` | [SMSEagle](https://www.smseagle.eu) 设备的地址、允许发送短信的 API 访问令牌（API v2）和接收方 |
+
+邮件服务把标题作为主题，把消息连同链接作为纯文本（Brevo 必须有 HTML，所以也发一份 HTML），从发件人发给每个收件人。短信网关把标题、消息和链接作为一条短信发送；手机号用国际格式，如 `+15551234567`。Octopush 的短信作为事务性告警发送，不需要退订说明。
 
 事件管理工具里，一条告警对应一个事件：触发时打开，提醒落在同一个事件上，恢复时关闭。事件按告警和它的这一轮命名，即 `beacon-<告警>-<轮次>`，所以恢复关闭的正是触发时打开的那个，告警下一轮触发则是新的事件：
 
@@ -313,8 +340,9 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `signl4` | `X-S4-Status` 为 `new` | `X-S4-Status` 为 `resolved` | `X-S4-ExternalID` |
 | `squadcast` | `trigger` | `resolve` | `event_id` |
 | `alerta` | 新建告警，监控项作为它的 `resource` | 严重程度 `normal`，状态 `closed` | `event` |
+| `keep` | `status` 为 `firing` | `status` 为 `resolved` | `fingerprint` |
 
-PagerTree、SIGNL4 和 Squadcast 不发提醒，因为在那边再创建一次会打开第二个事件。严重告警对应 PagerDuty 和 Alerta 的 `critical`、Opsgenie 和 Squadcast 的 `P1`，警告对应 `warning` 和 `P3`。**发送测试**会在每个工具里打开一个事件，需要你在那边关闭：PagerDuty 的严重程度为 `info`，Opsgenie 和 Squadcast 的为 `P5`，Alerta 的为 `informational`。在 Splunk On-Call，测试是时间线上的一条 `INFO` 消息，不会打开事件。
+PagerTree、SIGNL4 和 Squadcast 不发提醒，因为在那边再创建一次会打开第二个事件。严重告警对应 PagerDuty、Alerta 和 Keep 的 `critical`、Opsgenie 和 Squadcast 的 `P1`，警告对应 `warning` 和 `P3`。**发送测试**会在每个工具里打开一个事件，需要你在那边关闭：PagerDuty 和 Keep 的严重程度为 `info`，Opsgenie 和 Squadcast 的为 `P5`，Alerta 的为 `informational`。在 Splunk On-Call，测试是时间线上的一条 `INFO` 消息，不会打开事件。
 
 - **密钥**（带令牌的 URL、密码、机器人令牌）用主密钥封存，之后不再显示。控制台只显示哪些已设置。修改时没给出的密钥保持不变。
 - **哪些渠道收到告警**：监控的 `channels`。没有指定渠道的监控的告警，以及不属于任何监控的告警，发到默认渠道，即勾选了**默认：新监控项使用此渠道**的渠道。新监控没有指定自己的渠道时，会用默认渠道。**现在加到所有监控项**在保存时把一个渠道加到所有监控上，**关闭：不发送**关掉一个渠道。
@@ -353,7 +381,7 @@ PagerTree、SIGNL4 和 Squadcast 不发提醒，因为在那边再创建一次�
 {url}
 ```
 
-除此之外都不允许：没有 `range`，不能用别的模板，也不能用 `printf`、`call` 或其他函数，所以模板执行得快，也只能说出这些值里有的东西。标题只有一行，至多 300 字符，生成至多 250 字符；正文至多 4000 字符，生成至多 4000 字符。正文自己决定链接放在哪里：在想放的地方写 `{url}`，Beacon 不再给纯文本消息加自己的链接。Slack、Pushover、Pushbullet、Pushsafer、Bark 和 ntfy 的链接按钮，PagerDuty 的 `client_url`，Grafana OnCall 的 `link_to_upstream_details`，以及签名 webhook 的 JSON 字段（`alert.url` 等）保持不变。如果发送时模板出错，渠道照旧用它平常的措辞，并记录这次失败。
+除此之外都不允许：没有 `range`，不能用别的模板，也不能用 `printf`、`call` 或其他函数，所以模板执行得快，也只能说出这些值里有的东西。标题只有一行，至多 300 字符，生成至多 250 字符；正文至多 4000 字符，生成至多 4000 字符。正文自己决定链接放在哪里：在想放的地方写 `{url}`，Beacon 不再给纯文本消息加自己的链接。Slack、Pushover、Pushbullet、Pushsafer、Bark、ntfy 和 Techulus Push 的链接按钮，PagerDuty 的 `client_url`，Grafana OnCall 的 `link_to_upstream_details`，Keep 的 `url`，以及签名 webhook 的 JSON 字段（`alert.url` 等）保持不变。如果发送时模板出错，渠道照旧用它平常的措辞，并记录这次失败。
 
 ## 维护 {#maintenance}
 

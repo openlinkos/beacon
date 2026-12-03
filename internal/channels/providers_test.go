@@ -9,9 +9,12 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +39,20 @@ func (r request) json(t *testing.T) map[string]any {
 		t.Fatalf("%s %s: the body is not JSON: %v: %s", r.method, r.path, err, r.body)
 	}
 	return v
+}
+
+// multipart reads a multipart/form-data body's fields.
+func (r request) multipart(t *testing.T) map[string][]string {
+	t.Helper()
+	mt, params, err := mime.ParseMediaType(r.header.Get("Content-Type"))
+	if err != nil || mt != "multipart/form-data" {
+		t.Fatalf("%s: Content-Type %q, want multipart/form-data", r.path, r.header.Get("Content-Type"))
+	}
+	f, err := multipart.NewReader(bytes.NewReader(r.body), params["boundary"]).ReadForm(1 << 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.Value
 }
 
 func (r request) form(t *testing.T) url.Values {
@@ -428,6 +445,205 @@ func TestProvidersSend(t *testing.T) {
 					t.Error("alerta: a firing leaves the status to Alerta")
 				}
 			}},
+		{typ: "mailgun", settings: map[string]string{"domain": "mg.example.com", "from": "Beacon <alerts@mg.example.com>", "to": "ops@example.com, Bob <bob@example.com>",
+			"region": "eu"}, secrets: map[string]string{"api_key": "key-m41l"}, reply: `{"id":"<1@mg.example.com>","message":"Queued. Thank you."}`,
+			check: func(t *testing.T, r request) {
+				want(t, "path", r.path, "/eu/v3/mg.example.com/messages")
+				want(t, "Authorization", r.header.Get("Authorization"), "Basic "+base64.StdEncoding.EncodeToString([]byte("api:key-m41l")))
+				f := r.multipart(t)
+				want(t, "from", f["from"], []string{`"Beacon" <alerts@mg.example.com>`})
+				want(t, "to", f["to"], []string{"ops@example.com", `"Bob" <bob@example.com>`})
+				want(t, "subject", f["subject"], []string{"[Firing] Shop is down"})
+				want(t, "text", f["text"], []string{"Critical · timeout\n" + sampleFiring.URL})
+			}},
+		{typ: "sendgrid", settings: map[string]string{"from": "Beacon <alerts@example.com>", "to": "ops@example.com"}, secrets: map[string]string{"api_key": "SG.k3y"},
+			status: http.StatusAccepted,
+			check: func(t *testing.T, r request) {
+				want(t, "path", r.path, "/v3/mail/send")
+				want(t, "Authorization", r.header.Get("Authorization"), "Bearer SG.k3y")
+				b := r.json(t)
+				want(t, "personalizations", b["personalizations"], []any{map[string]any{"to": []any{map[string]string{"email": "ops@example.com"}}}})
+				want(t, "from", b["from"], map[string]string{"email": "alerts@example.com", "name": "Beacon"})
+				want(t, "subject", b["subject"], "[Firing] Shop is down")
+				want(t, "content", b["content"], []any{map[string]string{"type": "text/plain", "value": "Critical · timeout\n" + sampleFiring.URL}})
+			}},
+		{typ: "resend", settings: map[string]string{"from": "Beacon <alerts@example.com>", "to": "ops@example.com, dev@example.com"}, secrets: map[string]string{"api_key": "re_k3y"},
+			reply: `{"id":"49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"}`,
+			check: func(t *testing.T, r request) {
+				want(t, "path", r.path, "/emails")
+				want(t, "Authorization", r.header.Get("Authorization"), "Bearer re_k3y")
+				b := r.json(t)
+				want(t, "from", b["from"], `"Beacon" <alerts@example.com>`)
+				want(t, "to", b["to"], []string{"ops@example.com", "dev@example.com"})
+				want(t, "subject", b["subject"], "[Firing] Shop is down")
+				want(t, "text", b["text"], "Critical · timeout\n"+sampleFiring.URL)
+			}},
+		{typ: "brevo", settings: map[string]string{"from": "alerts@example.com", "to": "Ops <ops@example.com>"}, secrets: map[string]string{"api_key": "xkeysib-k3y"},
+			status: http.StatusCreated, reply: `{"messageId":"<1@smtp-relay.mailin.fr>"}`,
+			check: func(t *testing.T, r request) {
+				want(t, "path", r.path, "/v3/smtp/email")
+				want(t, "api-key", r.header.Get("api-key"), "xkeysib-k3y")
+				b := r.json(t)
+				want(t, "sender", b["sender"], map[string]string{"email": "alerts@example.com"})
+				want(t, "to", b["to"], []any{map[string]string{"email": "ops@example.com", "name": "Ops"}})
+				want(t, "subject", b["subject"], "[Firing] Shop is down")
+				want(t, "textContent", b["textContent"], "Critical · timeout\n"+sampleFiring.URL)
+				want(t, "htmlContent", b["htmlContent"], "<p>Critical · timeout<br>\n"+sampleFiring.URL+"</p>")
+			}},
+		{typ: "sevenio", settings: map[string]string{"to": "+491761234567, 491769876543", "from": "Beacon"}, secrets: map[string]string{"api_key": "s3v3n"},
+			reply: `{"success":"100","total_price":0.15,"balance":10,"messages":[]}`,
+			check: func(t *testing.T, r request) {
+				want(t, "path", r.path, "/api/sms")
+				want(t, "X-Api-Key", r.header.Get("X-Api-Key"), "s3v3n")
+				want(t, "Accept", r.header.Get("Accept"), "application/json")
+				f := r.form(t)
+				want(t, "to", f.Get("to"), "+491761234567,491769876543")
+				want(t, "from", f.Get("from"), "Beacon")
+				want(t, "text", f.Get("text"), "[Firing] Shop is down\nCritical · timeout\n"+sampleFiring.URL)
+			}},
+		{typ: "46elks", settings: map[string]string{"username": "u1234", "from": "Beacon", "to": "+46700000000"}, secrets: map[string]string{"password": "3lks"},
+			reply: `{"status":"created","id":"s1","from":"Beacon","to":"+46700000000"}`,
+			check: func(t *testing.T, r request) {
+				want(t, "path", r.path, "/a1/sms")
+				want(t, "Authorization", r.header.Get("Authorization"), "Basic "+base64.StdEncoding.EncodeToString([]byte("u1234:3lks")))
+				f := r.form(t)
+				want(t, "from", f.Get("from"), "Beacon")
+				want(t, "to", f.Get("to"), "+46700000000")
+				want(t, "message", f.Get("message"), "[Firing] Shop is down\nCritical · timeout\n"+sampleFiring.URL)
+			}},
+		{typ: "octopush", settings: map[string]string{"api_login": "ops@example.com", "to": "+33600000000", "sender": "Beacon", "sms_type": "sms_low_cost"},
+			secrets: map[string]string{"api_key": "0ct0"}, status: http.StatusCreated, reply: `{"sms_ticket":"sms_1","number_of_contacts":1,"total_cost":0.05}`,
+			check: func(t *testing.T, r request) {
+				want(t, "path", r.path, "/v1/public/sms-campaign/send")
+				want(t, "api-key", r.header.Get("api-key"), "0ct0")
+				want(t, "api-login", r.header.Get("api-login"), "ops@example.com")
+				b := r.json(t)
+				want(t, "recipients", b["recipients"], []any{map[string]string{"phone_number": "+33600000000"}})
+				want(t, "text", b["text"], "[Firing] Shop is down\nCritical · timeout\n"+sampleFiring.URL)
+				want(t, "type", b["type"], "sms_low_cost")
+				want(t, "purpose", b["purpose"], "alert")
+				want(t, "sender", b["sender"], "Beacon")
+			}},
+		{typ: "smsc", settings: map[string]string{"login": "beacon", "to": "+77001234567", "server_url": srv.URL + "/smsc/"}, secrets: map[string]string{"password": "smsc-pw"},
+			reply: `{"id":42,"cnt":1}`,
+			check: func(t *testing.T, r request) {
+				want(t, "path", r.path, "/smsc/sys/send.php")
+				f := r.form(t)
+				want(t, "login", f.Get("login"), "beacon")
+				want(t, "psw", f.Get("psw"), "smsc-pw")
+				want(t, "phones", f.Get("phones"), "+77001234567")
+				want(t, "mes", f.Get("mes"), "[Firing] Shop is down\nCritical · timeout\n"+sampleFiring.URL)
+				want(t, "charset", f.Get("charset"), "utf-8")
+				want(t, "fmt", f.Get("fmt"), "3")
+				want(t, "sender", f.Has("sender"), false)
+			}},
+		{typ: "smseagle", settings: map[string]string{"server_url": srv.URL + "/eagle/", "to": "+48123456789, 123456789"}, secrets: map[string]string{"access_token": "3agl3"},
+			reply: `[{"status":"queued","message":"OK","number":"+48123456789","id":1},{"status":"queued","message":"OK","number":"123456789","id":2}]`,
+			check: func(t *testing.T, r request) {
+				want(t, "path", r.path, "/eagle/api/v2/messages/sms")
+				want(t, "access-token", r.header.Get("access-token"), "3agl3")
+				b := r.json(t)
+				want(t, "to", b["to"], []string{"+48123456789", "123456789"})
+				want(t, "text", b["text"], "[Firing] Shop is down\nCritical · timeout\n"+sampleFiring.URL)
+			}},
+		{typ: "techulus_push", settings: map[string]string{"channel": "ops-alerts"}, secrets: map[string]string{"api_key": "t3chulus"},
+			reply: `{"success":true,"message":"Notification sent","responses":[]}`,
+			check: func(t *testing.T, r request) {
+				want(t, "path", r.path, "/api/v1/notify")
+				want(t, "x-api-key", r.header.Get("x-api-key"), "t3chulus")
+				b := r.json(t)
+				want(t, "title", b["title"], "[Firing] Shop is down")
+				want(t, "body", b["body"], "Critical · timeout")
+				want(t, "link", b["link"], sampleFiring.URL)
+				want(t, "channel", b["channel"], "ops-alerts")
+				want(t, "timeSensitive", b["timeSensitive"], true)
+			}},
+		{typ: "stackfield", secrets: map[string]string{"webhook_url": srv.URL + "/apiwh/6f1b2c3d"},
+			check: func(t *testing.T, r request) {
+				want(t, "path", r.path, "/apiwh/6f1b2c3d")
+				want(t, "Content-Type", r.header.Get("Content-Type"), "application/json")
+				want(t, "Title", r.json(t)["Title"], "[Firing] Shop is down\nCritical · timeout\n"+sampleFiring.URL)
+			}},
+		{typ: "bitrix24", settings: map[string]string{"dialog_id": "chat42"}, secrets: map[string]string{"webhook_url": srv.URL + "/rest/1/w3bh00k/"},
+			reply: `{"result":123,"time":{"start":1}}`,
+			check: func(t *testing.T, r request) {
+				want(t, "path", r.path, "/rest/1/w3bh00k/im.message.add.json")
+				b := r.json(t)
+				want(t, "DIALOG_ID", b["DIALOG_ID"], "chat42")
+				want(t, "MESSAGE", b["MESSAGE"], "[Firing] Shop is down\nCritical · timeout\n"+sampleFiring.URL)
+				want(t, "URL_PREVIEW", b["URL_PREVIEW"], "N")
+			}},
+		{typ: "apprise_api", settings: map[string]string{"server_url": srv.URL + "/apprise", "tag": "ops"}, secrets: map[string]string{"config_key": "beacon-alerts"},
+			reply: `{"error":null,"details":[]}`,
+			check: func(t *testing.T, r request) {
+				want(t, "path", r.path, "/apprise/notify/beacon-alerts")
+				want(t, "Accept", r.header.Get("Accept"), "application/json")
+				want(t, "Authorization", r.header.Get("Authorization"), "")
+				b := r.json(t)
+				want(t, "title", b["title"], "[Firing] Shop is down")
+				want(t, "body", b["body"], "Critical · timeout\n"+sampleFiring.URL)
+				want(t, "type", b["type"], "failure")
+				want(t, "format", b["format"], "text")
+				want(t, "tag", b["tag"], "ops")
+				if _, ok := b["urls"]; ok {
+					t.Error("apprise_api: a saved configuration takes no urls")
+				}
+			}},
+		{typ: "apprise_api", settings: map[string]string{"server_url": srv.URL, "username": "beacon"}, secrets: map[string]string{"urls": "tgram://b0t/123", "password": "4ppr1se"},
+			check: func(t *testing.T, r request) {
+				want(t, "path", r.path, "/notify")
+				want(t, "Authorization", r.header.Get("Authorization"), "Basic "+base64.StdEncoding.EncodeToString([]byte("beacon:4ppr1se")))
+				want(t, "urls", r.json(t)["urls"], "tgram://b0t/123")
+			}},
+		{typ: "keep", settings: map[string]string{"api_url": srv.URL + "/keep/"}, secrets: map[string]string{"api_key": "k33p"}, status: http.StatusAccepted,
+			reply: `{"task_name":"process_event"}`,
+			check: func(t *testing.T, r request) {
+				want(t, "path", r.path, "/keep/alerts/event")
+				want(t, "X-API-KEY", r.header.Get("X-API-KEY"), "k33p")
+				b := r.json(t)
+				want(t, "name", b["name"], "[Firing] Shop is down")
+				want(t, "status", b["status"], "firing")
+				want(t, "severity", b["severity"], "critical")
+				want(t, "fingerprint", b["fingerprint"], sampleKey)
+				want(t, "description", b["description"], "Critical · timeout\n"+sampleFiring.URL)
+				want(t, "source", b["source"], []string{"beacon"})
+				want(t, "url", b["url"], sampleFiring.URL)
+				want(t, "service", b["service"], "shop")
+				want(t, "lastReceived", b["lastReceived"], "2026-12-01T08:00:00Z")
+			}},
+		{typ: "onebot", settings: map[string]string{"server_url": srv.URL + "/onebot", "message_type": "group", "target_id": "123456789"},
+			secrets: map[string]string{"access_token": "0n3b0t"}, reply: `{"status":"ok","retcode":0,"data":{"message_id":1}}`,
+			check: func(t *testing.T, r request) {
+				want(t, "path", r.path, "/onebot/send_msg")
+				want(t, "Authorization", r.header.Get("Authorization"), "Bearer 0n3b0t")
+				b := r.json(t)
+				want(t, "message_type", b["message_type"], "group")
+				want(t, "group_id", b["group_id"], 123456789)
+				want(t, "message", b["message"], "[Firing] Shop is down\nCritical · timeout\n"+sampleFiring.URL)
+				want(t, "auto_escape", b["auto_escape"], true)
+				if _, ok := b["user_id"]; ok {
+					t.Error("onebot: a group message has no user_id")
+				}
+			}},
+		{typ: "whapi", settings: map[string]string{"to": "15551234567", "api_url": srv.URL + "/whapi"}, secrets: map[string]string{"token": "wh4p1"},
+			reply: `{"sent":true,"message":{"id":"m1"}}`,
+			check: func(t *testing.T, r request) {
+				want(t, "path", r.path, "/whapi/messages/text")
+				want(t, "Authorization", r.header.Get("Authorization"), "Bearer wh4p1")
+				b := r.json(t)
+				want(t, "to", b["to"], "15551234567")
+				want(t, "body", b["body"], "[Firing] Shop is down\nCritical · timeout\n"+sampleFiring.URL)
+			}},
+		{typ: "waha", settings: map[string]string{"server_url": srv.URL + "/waha", "chat_id": "15551234567@c.us"}, secrets: map[string]string{"api_key": "w4h4"},
+			status: http.StatusCreated, reply: `{"id":"true_15551234567@c.us_ABC"}`,
+			check: func(t *testing.T, r request) {
+				want(t, "path", r.path, "/waha/api/sendText")
+				want(t, "X-Api-Key", r.header.Get("X-Api-Key"), "w4h4")
+				b := r.json(t)
+				want(t, "session", b["session"], "default")
+				want(t, "chatId", b["chatId"], "15551234567@c.us")
+				want(t, "text", b["text"], "[Firing] Shop is down\nCritical · timeout\n"+sampleFiring.URL)
+			}},
 	} {
 		t.Run(c.typ, func(t *testing.T) {
 			all := map[string]string{}
@@ -471,10 +687,21 @@ func TestProvidersUseTemplates(t *testing.T) {
 	if err := Send(context.Background(), "pushbullet", nil, map[string]string{"access_token": "o.pb"}, m); err != nil {
 		t.Fatal(err)
 	}
+	if err := Send(context.Background(), "resend", map[string]string{"from": "alerts@example.com", "to": "ops@example.com"},
+		map[string]string{"api_key": "re_k3y"}, m); err != nil {
+		t.Fatal(err)
+	}
+	p.reply = `{"success":"100"}`
+	if err := Send(context.Background(), "sevenio", map[string]string{"to": "+491761234567"}, map[string]string{"api_key": "s3v3n"}, m); err != nil {
+		t.Fatal(err)
+	}
 	rs := p.take()
 	want(t, "line", rs[0].json(t)["messages"], []map[string]string{{"type": "text", "text": "Shop: DOWN\nFrom Frankfurt\nSee " + m.URL}})
 	want(t, "pushbullet title", rs[1].json(t)["title"], "Shop: DOWN")
 	want(t, "pushbullet body", rs[1].json(t)["body"], "From Frankfurt\nSee "+m.URL)
+	want(t, "resend subject", rs[2].json(t)["subject"], "Shop: DOWN")
+	want(t, "resend text", rs[2].json(t)["text"], "From Frankfurt\nSee "+m.URL)
+	want(t, "sevenio text", rs[3].form(t).Get("text"), "Shop: DOWN\nFrom Frankfurt\nSee "+m.URL)
 }
 
 // An answer that says the message was not sent is a failure, though its status is 200.
@@ -498,6 +725,20 @@ func TestProvidersReadTheAnswer(t *testing.T) {
 		{"gorush", map[string]string{"server_url": srv.URL, "device_tokens": "t"}, nil, `{"error":"bad request"}`, `{"counts":1,"logs":[],"success":"ok"}`},
 		{"zulip", map[string]string{"site_url": srv.URL, "bot_email": "b@example.com", "channel": "ops"}, map[string]string{"api_key": "k"},
 			`{"result":"error","msg":"Channel 'ops' does not exist","code":"STREAM_DOES_NOT_EXIST"}`, `{"result":"success","id":1}`},
+		{"sevenio", map[string]string{"to": "+491761234567"}, map[string]string{"api_key": "k"}, `{"success":"900","messages":[]}`, `{"success":"100","messages":[]}`},
+		{"smsc", map[string]string{"login": "l", "to": "+77001234567", "server_url": srv.URL}, map[string]string{"password": "p"},
+			`{"error":"invalid number","error_code":7,"id":5}`, `{"id":5,"cnt":1}`},
+		{"smsc", map[string]string{"login": "l", "to": "+77001234567", "server_url": srv.URL}, map[string]string{"password": "p"},
+			`{"error":"authorise error","error_code":2}`, `{"id":6,"cnt":1}`},
+		{"smseagle", map[string]string{"server_url": srv.URL, "to": "123456789"}, map[string]string{"access_token": "t"},
+			`[{"status":"error","message":"Invalid number","number":"123456789"}]`, `[{"status":"queued","message":"OK","number":"123456789","id":1}]`},
+		{"techulus_push", nil, map[string]string{"api_key": "k"}, `{"success":false,"message":"no devices"}`, `{"success":true}`},
+		{"bitrix24", map[string]string{"dialog_id": "1"}, map[string]string{"webhook_url": srv.URL + "/rest/1/x/"}, `{"result":false}`, `{"result":7}`},
+		{"bitrix24", map[string]string{"dialog_id": "1"}, map[string]string{"webhook_url": srv.URL + "/rest/1/x/"},
+			`{"error":"ACCESS_ERROR","error_description":"no access to the chat"}`, `{"result":8}`},
+		{"onebot", map[string]string{"server_url": srv.URL, "target_id": "10001"}, nil, `{"status":"failed","retcode":100,"msg":"no such friend"}`,
+			`{"status":"ok","retcode":0,"data":{"message_id":2}}`},
+		{"whapi", map[string]string{"to": "15551234567", "api_url": srv.URL}, map[string]string{"token": "t"}, `{"sent":false}`, `{"sent":true}`},
 	} {
 		p.status, p.reply = http.StatusOK, c.refuse
 		if c.typ == "pushdeer" {
@@ -544,6 +785,7 @@ func TestIncidentToolsCloseWhatTheyOpened(t *testing.T) {
 		{ID: "squadcast", Name: "Squadcast", Type: "squadcast", Default: true, Secrets: map[string]string{"webhook_url": srv.URL + "/squadcast/v2/incidents/api/k1"}},
 		{ID: "alerta", Name: "Alerta", Type: "alerta", Default: true, Settings: map[string]string{"api_url": srv.URL + "/alerta/api", "environment": "Staging"},
 			Secrets: map[string]string{"api_key": "al3rta"}},
+		{ID: "keep", Name: "Keep", Type: "keep", Default: true, Settings: map[string]string{"api_url": srv.URL + "/keep"}, Secrets: map[string]string{"api_key": "k33p"}},
 	} {
 		if _, err := s.Save(ctx, who, in, false); err != nil {
 			t.Fatalf("%s: %v", in.Type, err)
@@ -551,7 +793,7 @@ func TestIncidentToolsCloseWhatTheyOpened(t *testing.T) {
 	}
 	// keyField is where each tool is told the incident's key
 	keyField := map[string]string{"pd": "dedup_key", "og": "alias", "so": "entity_id", "oncall": "alert_uid", "goalert": "dedup", "pagertree": "Id",
-		"signl4": "X-S4-ExternalID", "squadcast": "event_id", "alerta": "event"}
+		"signl4": "X-S4-ExternalID", "squadcast": "event_id", "alerta": "event", "keep": "fingerprint"}
 	p.status, p.reply = http.StatusAccepted, `{"result":"success"}`
 	byService := func() map[string][]request {
 		out := map[string][]request{}
@@ -569,7 +811,7 @@ func TestIncidentToolsCloseWhatTheyOpened(t *testing.T) {
 		return out
 	}
 	deliver := func() {
-		for range 4 {
+		for range 5 {
 			s.Deliver(ctx) // a round sends eight at most
 		}
 	}
@@ -639,6 +881,7 @@ func TestIncidentToolsCloseWhatTheyOpened(t *testing.T) {
 		{"signl4", "X-S4-Status", []any{"new", "resolved"}},
 		{"squadcast", "status", []any{"trigger", "resolve"}},
 		{"alerta", "severity", []any{"warning", "warning", "normal"}},
+		{"keep", "status", []any{"firing", "firing", "resolved"}},
 	} {
 		rs := got[c.svc]
 		if len(rs) != len(c.values) {
@@ -711,6 +954,7 @@ func TestIncidentToolsCloseWhatTheyOpened(t *testing.T) {
 	}
 	want(t, "Squadcast test priority", got["squadcast"][0].json(t)["priority"], "P5")
 	want(t, "Alerta test severity", got["alerta"][0].json(t)["severity"], "informational")
+	want(t, "Keep test severity", got["keep"][0].json(t)["severity"], "info")
 	want(t, "PagerTree test", got["pagertree"][0].json(t)["event_type"], "create")
 	want(t, "SIGNL4 test", got["signl4"][0].json(t)["X-S4-Status"], "new")
 }
@@ -734,6 +978,20 @@ func TestNoSecretInErrors(t *testing.T) {
 		for _, f := range Providers[typ] {
 			v := f.Default
 			switch {
+			case typ == "apprise_api" && f.Name == "urls":
+				v = "" // a configuration key, not both
+			case (f.Name == "from" || f.Name == "to") && slices.Contains([]string{"mailgun", "sendgrid", "resend", "brevo"}, typ):
+				v = "ops@example.com"
+			case f.Name == "domain":
+				v = "mg.example.com"
+			case typ == "whapi" && f.Name == "to":
+				v = "15550000001"
+			case typ == "waha" && f.Name == "chat_id":
+				v = "15550000001@c.us"
+			case f.Name == "dialog_id":
+				v = "chat1"
+			case f.Name == "target_id":
+				v = "10001"
 			case f.Kind == "url" && f.Secret:
 				v = srv.URL + "/" + typ + "/" + secret
 			case f.Kind == "url":
@@ -832,6 +1090,28 @@ func TestProviderChecks(t *testing.T) {
 		{"alerta", map[string]string{"api_url": "https://alerta.example.com/api"}, nil, "alerta needs api_key"},
 		{"kook", map[string]string{"channel_id": "1"}, nil, "kook needs bot_token"},
 		{"signl4", nil, map[string]string{"webhook_url": "connect.signl4.com/webhook/x"}, "webhook_url is an http:// or https:// address"},
+		{"mailgun", map[string]string{"domain": "mg.example.com", "from": "alerts@example.com", "to": "ops"}, map[string]string{"api_key": "k"}, "email addresses"},
+		{"mailgun", map[string]string{"domain": "mg example", "from": "alerts@example.com", "to": "ops@example.com"}, map[string]string{"api_key": "k"},
+			"sending domain"},
+		{"sendgrid", map[string]string{"from": "alerts", "to": "ops@example.com"}, map[string]string{"api_key": "k"}, "from is an email address"},
+		{"resend", map[string]string{"from": "alerts@example.com", "to": strings.Repeat("ops@example.com,", 51)}, map[string]string{"api_key": "k"}, "at most 50"},
+		{"brevo", map[string]string{"from": "alerts@example.com"}, map[string]string{"api_key": "k"}, "brevo needs to"},
+		{"sevenio", map[string]string{"to": "+49 176 1234"}, map[string]string{"api_key": "k"}, "phone numbers"},
+		{"46elks", map[string]string{"username": "u", "from": "Beacon", "to": "0700000000"}, map[string]string{"password": "p"}, "international format"},
+		{"46elks", map[string]string{"username": "u", "from": "1Beacon", "to": "+46700000000"}, map[string]string{"password": "p"}, "from is a name"},
+		{"octopush", map[string]string{"api_login": "ops@example.com", "to": "+33600000000", "sms_type": "sms_gold"}, map[string]string{"api_key": "k"},
+			"sms_type is one of sms_premium, sms_low_cost"},
+		{"smseagle", map[string]string{"server_url": "https://eagle.example.com"}, map[string]string{"access_token": "t"}, "smseagle needs to"},
+		{"techulus_push", map[string]string{"channel": "ops alerts"}, map[string]string{"api_key": "k"}, "channel is letters"},
+		{"bitrix24", map[string]string{"dialog_id": "general"}, map[string]string{"webhook_url": "https://example.bitrix24.com/rest/1/abc/"}, "dialog_id"},
+		{"apprise_api", map[string]string{"server_url": "https://apprise.example.com"}, nil, "a configuration key, or urls"},
+		{"apprise_api", map[string]string{"server_url": "https://apprise.example.com"}, map[string]string{"config_key": "a", "urls": "mailto://x"}, "not both"},
+		{"apprise_api", map[string]string{"server_url": "https://apprise.example.com"}, map[string]string{"config_key": "../etc"}, "config_key is"},
+		{"keep", nil, nil, "keep needs api_key"},
+		{"onebot", map[string]string{"server_url": "http://127.0.0.1:5700", "target_id": "qq"}, nil, "target_id is a QQ number"},
+		{"onebot", map[string]string{"server_url": "http://127.0.0.1:5700", "target_id": "1", "message_type": "discuss"}, nil, "message_type is one of private, group"},
+		{"whapi", map[string]string{"to": "+15551234567"}, map[string]string{"token": "t"}, "without +"},
+		{"waha", map[string]string{"server_url": "http://waha.example.com:3000", "chat_id": "15551234567"}, nil, "chat_id is a chat id"},
 	} {
 		all := map[string]string{}
 		for k, v := range c.settings {

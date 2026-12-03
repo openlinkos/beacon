@@ -15,7 +15,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 56 | 9 | 2 | 1 |
+| Uptime Kuma | 57 | 8 | 2 | 1 |
 | JumpServer | 41 | 3 | 8 | 5 |
 | Vaultwarden and Bitwarden | 40 | 7 | 7 | 1 |
 
@@ -64,14 +64,14 @@ Beacon also checks container registries, Git repositories and when a domain's re
 | Basic authentication and a bearer token | Yes | The secret is a file on each probe, never in the monitor ([Monitor types](../guide/monitoring.md#types)) |
 | Tags with values and colours, a description, a parent group | Yes | [Monitor types](../guide/monitoring.md#types) |
 | IPv4 or IPv6 only | Yes | `ip_version`, **IP version** in the console's form ([Monitor types](../guide/monitoring.md#types)) |
-| NTLM, OAuth 2 client credentials, a client certificate (mTLS) | Partial | OAuth 2 client credentials, and a client certificate with a CA and server name of its own; no NTLM. Secrets and keys are files on each probe ([Proxies, client certificates and OAuth 2](../guide/monitoring.md#http-options)) |
-| An HTTP or SOCKS proxy | Yes | HTTP, HTTPS and SOCKS 5, with a user and password; set on each monitor rather than chosen from a shared list ([Proxies, client certificates and OAuth 2](../guide/monitoring.md#http-options)) |
+| NTLM, OAuth 2 client credentials, a client certificate (mTLS) | Yes | NTLMv2 with a domain and workstation, OAuth 2 client credentials, and a client certificate with a CA and server name of its own. Secrets and keys are files on each probe ([Proxies, client certificates, OAuth 2 and NTLM](../guide/monitoring.md#http-options)) |
+| An HTTP or SOCKS proxy | Yes | HTTP, HTTPS and SOCKS 5, with a user and password; set on each monitor rather than chosen from a shared list ([Proxies, client certificates, OAuth 2 and NTLM](../guide/monitoring.md#http-options)) |
 
 ### Notifications
 
 | What Uptime Kuma has | Beacon | Notes |
 | --- | --- | --- |
-| Many notification services | Partial | 41: a signed webhook; Slack, Discord, Telegram, Microsoft Teams, Google Chat, Mattermost, Rocket.Chat, Zulip, Webex and Flock; email; Feishu (and Lark), DingTalk, WeCom, KOOK, ServerChan, PushPlus and PushDeer; Pushover, Pushbullet, Pushsafer, Bark, ntfy, Gotify, gorush and Home Assistant; Matrix, Signal, Threema and LINE; PagerDuty, Opsgenie, Splunk On-Call, Grafana OnCall, GoAlert, PagerTree, SIGNL4, Squadcast and Alerta, which close on recovery the incident the firing opened; and SMS through Twilio. Uptime Kuma has about 90 ([Notification channels](../guide/monitoring.md#channels)) |
+| Many notification services | Partial | 58: a signed webhook; Slack, Discord, Telegram, Microsoft Teams, Google Chat, Mattermost, Rocket.Chat, Zulip, Webex, Flock, Stackfield and Bitrix24; email by SMTP, Mailgun, SendGrid, Resend and Brevo; Feishu (and Lark), DingTalk, WeCom, KOOK, ServerChan, PushPlus and PushDeer; Pushover, Pushbullet, Pushsafer, Bark, ntfy, Gotify, gorush, Techulus Push, Apprise API and Home Assistant; Matrix, Signal, Threema, LINE, OneBot (QQ), Whapi.Cloud and WAHA (WhatsApp); PagerDuty, Opsgenie, Splunk On-Call, Grafana OnCall, GoAlert, PagerTree, SIGNL4, Squadcast, Alerta and Keep, which close on recovery the incident the firing opened; and SMS through Twilio, seven.io, 46elks, Octopush, SMSC and SMSEagle. Uptime Kuma has about 90 ([Notification channels](../guide/monitoring.md#channels)) |
 | A **Test** button | Yes | [Notification channels](../guide/monitoring.md#channels) |
 | Default channels, and adding a channel to every monitor | Yes | [Notification channels](../guide/monitoring.md#channels) |
 | Message templates of your own | Yes | A title and a body per channel, with placeholders or Go templates, previewed in the channel's form; a small, safe set of functions rather than LiquidJS ([Message templates](../guide/monitoring.md#message-templates)) |
@@ -363,7 +363,7 @@ Every row above marked Partial or No, in one place.
 
 **Monitoring, against Uptime Kuma:**
 
-- Partial: JSON queries (a path, not JSONata); Docker (each probe's own host only); gRPC (health service only); Kafka (no AWS IAM sign-in); game servers (Minecraft and the Source engine only); HTTP authentication (no NTLM); notification services (41 against about 90); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
+- Partial: JSON queries (a path, not JSONata); Docker (each probe's own host only); gRPC (health service only); Kafka (no AWS IAM sign-in); game servers (Minecraft and the Source engine only); notification services (58 against about 90); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
 - No: a real browser and Tailscale monitors.
 
 **The bastion, against JumpServer:**

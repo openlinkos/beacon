@@ -62,6 +62,9 @@ func (m *Module) secretFiles() []secretFile {
 	if o := m.HTTP.OAuth2; o != nil {
 		out = append(out, secretFile{"http.oauth2.client_secret_file", o.ClientSecretFile})
 	}
+	if n := m.HTTP.NTLM; n != nil {
+		out = append(out, secretFile{"http.ntlm.password_file", n.PasswordFile})
+	}
 	return out
 }
 
