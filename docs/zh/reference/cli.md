@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-8f44e199
+sourceHash: sha256-0a0c3385
 ---
 
 # 命令行
@@ -120,7 +120,7 @@ docker exec beacon beacon token list
 | 子命令 | 参数 | 作用 |
 | --- | --- | --- |
 | `list` | | 所有访问规则：主体、机器、账号、动作、状态 |
-| `add` | `-name`、`-subjects`、`-machines`、`-accounts`、`-actions`、`-from`、`-until`、`-sources`、`-windows`、`-time-zone` | 一条规则。`-subjects` 为 `everyone`、`user:NAME`、`group:NAME`、`agent:NAME`、`token:NAME`，逗号分隔；`-machines` 为 `all`、机器名、`group:ID`、`label:KEY=VALUE`（核心机器只能按名字）；`-accounts` 允许的账号（不填为全部）；`-actions` 取自 `shell`、`exec`、`upload`、`download`、`forward`、`copy`、`paste`（默认全部）；`-from` 和 `-until` 为 RFC 3339 时间；`-sources` 规则适用的来源网段（CIDR 或地址，逗号分隔）；`-windows` 规则适用的时段（`mon-fri 09:00-18:00;sat 10:00-14:00`），按 `-time-zone` 计（默认 UTC） |
+| `add` | `-name`、`-subjects`、`-machines`、`-clusters`、`-accounts`、`-actions`、`-from`、`-until`、`-sources`、`-windows`、`-time-zone` | 一条规则。`-subjects` 为 `everyone`、`user:NAME`、`group:NAME`、`agent:NAME`、`token:NAME`，逗号分隔；`-machines` 为 `all`、机器名、`group:ID`、`label:KEY=VALUE`（核心机器只能按名字）；`-clusters` 用同样的方式选中 Kubernetes 集群，动作 `kube` 让规则里的主体使用它们（[Kubernetes 集群](../guide/kubernetes.md#access)）；`-accounts` 允许的账号（不填为全部）；`-actions` 取自 `shell`、`exec`、`upload`、`download`、`forward`、`copy`、`paste`（默认全部）和 `kube`（给了 `-clusters` 而没给 `-machines` 时默认只有它）；`-from` 和 `-until` 为 RFC 3339 时间；`-sources` 规则适用的来源网段（CIDR 或地址，逗号分隔）；`-windows` 规则适用的时段（`mon-fri 09:00-18:00;sat 10:00-14:00`），按 `-time-zone` 计（默认 UTC） |
 | `remove` ID、`enable` ID、`disable` ID | | 删除规则，或启用、停用 |
 | `reach` SUBJECT | | 一个主体（`user:NAME`、`agent:NAME`、`token:NAME`）现在能到达什么，逐台机器列出 |
 | `commands` | `-name`、`-pattern`、`-action`、`-priority`、`-subjects`、`-machines`、`-message` | 命令规则：`commands list`、`commands add`（正则表达式 `-pattern`；`-action` 为 `block`、`alert` 或 `allow`；`-priority` 小的先应用；`-message` 是被拒绝者看到的话）和 `commands remove ID` |
@@ -135,6 +135,18 @@ docker exec beacon beacon token list
 | `terminate` SESSION `-reason` TEXT | 立即结束一个进行中的会话；会话记录、审计日志和聊天会写明原因 |
 | `lock` SESSION [`-reason` TEXT] | 锁定一个带终端的进行中会话，直到解锁：使用者输入的内容被丢弃，机器的输出照常录制但不显示给对方 |
 | `unlock` SESSION | 让被锁定的会话继续 |
+
+### beacon kube {#beacon-kube}
+
+由 Beacon 保管凭据的 Kubernetes 集群（[Kubernetes 集群](../guide/kubernetes.md)），以主机上的 `beacon` 身份操作：它可以在本机自身地址上添加集群，也能修改核心集群。写成 `@FILE` 的值从文件读取。
+
+| 子命令 | 参数 | 做什么 |
+| --- | --- | --- |
+| `add` NAME | `-server`、`-ca`、`-insecure`、`-tls-server-name`、`-token`、`-client-cert`、`-client-key`、`-kubeconfig`、`-context`、`-impersonate`、`-labels`、`-groups`、`-critical`、`-note`、`-replace` | 添加集群：它的 API 服务器（`-server`，https），它所链到的 CA 证书（`-ca`，PEM；不填则用系统根证书），或用 `-insecure` 不校验证书，校验时使用的名称（`-tls-server-name`），以及 Beacon 保管的凭据：`-token`，或者 `-client-cert` 和 `-client-key`。也可以只给 `-kubeconfig FILE`，取其中 `-context` 的集群和用户（不填则用它的当前上下文；通过插件取凭据的用户会被拒绝）。`-impersonate` 让 Beacon 以操作者的身份访问集群；`-labels` 为 `key=value` 对，`-groups` 为机器分组 ID，供规则选中它；`-critical` 表示只能按名称选中；`-replace` 替换同名集群 |
+| `list` | | 所有集群：服务器、凭据类型、是否模拟身份、是否核心、经 Beacon 访问的地址 |
+| `remove` NAME | | 移除集群及其凭据；其上打开的连接随之关闭 |
+| `check` NAME | | 向集群询问它的版本，以及它是否接受 Beacon 保管的凭据 |
+| `config` NAME | `-namespace`、`-token-file`、`-run`、`-ca` | 打印一个经 Beacon 访问集群的 kubeconfig：服务器地址是 Beacon 的公开地址加 `/k8s/NAME`，用户里是 Beacon 令牌的占位符，或者用 `-token-file` 指定 kubectl 从哪个文件读取令牌；`-run` 用 `ALERT/DELIVERY` 在服务器地址里写明 Agent 的运行；`-ca` 是 Beacon 自己的 CA 证书，在它的证书不是公共证书时使用 |
 
 ### beacon enroll, silence, drill
 

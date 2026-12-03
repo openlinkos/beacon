@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3b69a77c
+sourceHash: sha256-f1f3da5a
 ---
 
 # MCP 工具
@@ -52,7 +52,7 @@ bearer_token_env_var = "BEACON_TOKEN"
 
 - **没有凭据，或凭据通不过校验**。请求得到 `401`，它的 `WWW-Authenticate` 指向受保护资源的元数据（`Bearer resource_metadata="https://status.example.com/.well-known/oauth-protected-resource/mcp"`）。MCP 客户端从那里找到怎样登录。
 - **失败次数太多**。一个地址在 10 分钟内失败 20 次后被锁定，得到的也是 401，因为 MCP 的库没有 429。正文会写明这个地址已被锁定、还要等多久（`too many failed sign-ins from this address; try again in 9 minutes`）。响应也带 `Retry-After`：和 [REST API](api.md) 用 `auth.too_many_failures` 报告的是同一段等待。
-- **server 自带的说明**。它告诉 Agent 每组工具是做什么的，以及写工具要怎样谨慎地用。
+- **server 自带的说明**。它告诉 Agent 每组工具是做什么的，以及写工具要怎样谨慎地用。Kubernetes 没有对应的工具：说明会让 Agent 用 `kubectl`，配一个服务器地址为 `https://BEACON/k8s/CLUSTER`、令牌是它自己的 kubeconfig（[Kubernetes 集群](../guide/kubernetes.md#kubectl)）。
 - **缺少作用域**。每个凭据都能看到全部工具，但调用时缺少所需的作用域会被拒绝。消息里写明缺的是哪个。对 Agent，还会说明它的预设在所有者角色范围内允许什么（`alice / claude-code may not use the config:write scope: its preset (oncall) within its owner's role allows status:read, sessions:read, alerts:write, machines:ssh; …`）。
 
 ## 领域与提示词 {#capabilities}

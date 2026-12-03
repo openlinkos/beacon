@@ -17,7 +17,7 @@ A person's role, weakest first. Each may do what the one before it may, and more
 | Role | Scopes | What it is for |
 | --- | --- | --- |
 | `viewer` | `status:read`, `sessions:read` | Seeing what happens: alerts, evidence, sessions, the console |
-| `oncall` | + `alerts:write`, `machines:ssh` | Working an alert: acknowledging, silencing, notes, and reaching machines through the SSH channel |
+| `oncall` | + `alerts:write`, `machines:ssh`, `kubernetes:access` | Working an alert: acknowledging, silencing, notes, and reaching machines through the SSH channel and Kubernetes clusters through Beacon's proxy |
 | `operator` | + `maintenance:write`, `incidents:write`, `machines:write` | Changing what is run: maintenance windows, machines and their keys |
 | `owner` | + `config:write`, `accounts:write`, `secrets:use`, `alerts:report` | Deployment configuration, people, every vault collection and delegation of execution reporting |
 
@@ -36,7 +36,7 @@ A new token for an agent, or an SSH key added to it, comes from the agent itself
 | Preset | Scopes it asks for | Whose agents get it |
 | --- | --- | --- |
 | `readonly` | `status:read`, `sessions:read` | the strongest a viewer's agents may have |
-| `oncall` | + `alerts:write`, `machines:ssh` | the strongest an on-call person's agents may have |
+| `oncall` | + `alerts:write`, `machines:ssh`, `kubernetes:access` | the strongest an on-call person's agents may have |
 | `operator` | + `maintenance:write`, `incidents:write`, `machines:write` | the strongest an operator's or an owner's agents may have |
 | `custom` | A list of its own from the scopes of people and agents, at least one | chosen on purpose: in the console by an owner who is a person, through the API and MCP by a person or a legacy token with `accounts:write` (never an agent), with `beacon agent add -scopes`, or a claimed legacy token whose scopes no preset matches exactly. Never beyond the owner's role or what the caller may do. Claiming never widens what a token may do |
 
@@ -54,6 +54,7 @@ People's and agents' scopes cover the REST API, MCP and the SSH channel. Machine
 | `sessions:read` | every role, every preset | Sessions' commands, transcripts and recordings, for the sessions the credential may see. `machines:ssh` shows the same, so `sessions:read` adds nothing to a credential that has `machines:ssh`. Both are held to the machines the credential reaches |
 | `alerts:write` | oncall and above | Acknowledging, silencing, notes, probing on demand |
 | `machines:ssh` | oncall and above | The SSH channel and its tools, on the machines the credential reaches |
+| `kubernetes:access` | oncall and above | Kubernetes clusters through Beacon's proxy, those its access rules give it (action `kube`), with a static token or a person's own credential for kubectl, never an OAuth sign-in; and the sessions and command records in their pods ([Kubernetes clusters](../guide/kubernetes.md)) |
 | `maintenance:write` | operator and above | Planning and ending maintenance windows |
 | `incidents:write` | operator and above | Reserved for incidents written by hand; no route takes it yet |
 | `machines:write` | operator and above | Adding, changing and removing machines and connector keys, with access to all machines; deleting tokens within the caller's own access; pausing agents' access |
@@ -82,8 +83,9 @@ Who reaches which machine on the SSH channel, as which account, to do what, is s
 
 - **subjects**: people (`person`), groups of people (`group`), every person (`everyone`), agents (`agent`) and tokens of their own (`token`);
 - **machines**: all of them (`all`: every machine that is not critical, machines added later included), machines by name, machine groups (a group and every group under it) and labels (`key=value`, or a key with any value);
+- **clusters**: Kubernetes clusters, selected as machines are (all that are not critical, by name, by machine group, by label), which the action `kube` lets the subjects use through Beacon's proxy ([Kubernetes clusters](../guide/kubernetes.md#access)); a rule selects machines, clusters or both;
 - **accounts**: the machines' accounts it allows, or every account;
-- **actions**: `shell` (an interactive shell: the console's terminal, `ssh` with a terminal, the menu), `exec` (a command: `ssh host command`, `run_command`, jobs), `upload` (SFTP and scp to the machine, `write_file`), `download` (SFTP and scp from it, `read_file`, `search_files`; `edit_file` takes both), `forward` (`ssh -L`), `copy` and `paste` (the clipboard in the console's terminal: selecting and copying its text, pasting into it; the console's terminal enforces them, and an SSH client of your own is not Beacon's to limit);
+- **actions**: `shell` (an interactive shell: the console's terminal, `ssh` with a terminal, the menu), `exec` (a command: `ssh host command`, `run_command`, jobs), `upload` (SFTP and scp to the machine, `write_file`), `download` (SFTP and scp from it, `read_file`, `search_files`; `edit_file` takes both), `forward` (`ssh -L`), `copy` and `paste` (the clipboard in the console's terminal: selecting and copying its text, pasting into it; the console's terminal enforces them, and an SSH client of your own is not Beacon's to limit); and `kube`, using the clusters the rule selects, every request kubectl sends (what is allowed inside a cluster is its own RBAC's to say);
 - a validity (`valid_from`, `valid_until`) and a switch (`enabled`);
 - conditions, both optional: **source networks** (`sources`: CIDRs such as `192.0.2.0/24`, or single addresses) and **time windows** (`windows`: days of the week and hours, `09:00` to `18:00`, in `time_zone`, UTC when none; a window that ends before it starts runs past midnight).
 
@@ -134,6 +136,8 @@ One machine has one record. A machine is not added, or added again with `replace
 A machine's gateway is part of its route, as its address is ([Machines behind a gateway](../guide/machines.md#machines-behind-a-gateway)). Setting or changing it takes what any change of the machine takes, is kept in its settings history, audited and told to the chat, and closes what was open on the old route. Naming a critical machine as a gateway takes an owner; the machines behind it are not critical for that. A gateway on Beacon's own host is named only by `beacon machine` on the host: whatever address a machine behind it has is one that host dials, and may be its own. Behind any other gateway a loopback address is the gateway's own host, a machine on record already, which the one-record rule refuses by its host keys. Addresses are compared per gateway, host keys across all machines. Reaching a machine through its gateway takes access to the machine alone: the gateway hop is Beacon's own certificate, for the gateway's default account and port forwarding alone, never the person's or agent's, and grants nothing on the gateway.
 
 Adding a machine takes `machines:write` and access to all machines, not an owner: agents that provision machines may enrol them. A machine is reached only once it trusts Beacon's certificate authority, which takes root on it. When you retire a machine, remove that trust from it as well as its record in Beacon.
+
+Kubernetes clusters are changed as machines are: adding, changing and removing one takes `machines:write` and access to all machines; a critical cluster, or the mark, an owner; a cluster at this host's own address or link, `beacon kube` on the host. Using one takes `kubernetes:access` and a rule with the action `kube`, an agent's own and its owner's both.
 
 A monitor's designated machine (its `machine`) is set, cleared or moved only with `config:write`, `machines:write` and access to the machine before and after, whichever route changes it: a put or patch of the monitor, its removal, an import or a revert.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-7bcf72a3
+sourceHash: sha256-b2a749d9
 ---
 
 # 安全模型
@@ -58,6 +58,18 @@ Beacon 掌握着 Agent 永远看不见的东西：
 
 刹车只有两个：暂停开关（见[暂停整条通道](../guide/stop.md#pause-the-whole-channel)）和每台机器的访问权限。Beacon 不调用任何模型。
 
+## Kubernetes 集群 {#kubernetes-clusters}
+
+Beacon 保管每个集群的凭据，让人和 Agent 用 `kubectl` 使用集群，却永远拿不到这个凭据（[Kubernetes 集群](../guide/kubernetes.md)）。它负责的是通道和记录；每个人在集群里能做什么，由集群自己的 RBAC 决定。
+
+- 凭据（令牌，或客户端证书和私钥）用主密钥加密封存，绑定到集群的名称和登记，永远不会出现在回答、日志或审计里：各处只显示它的类型和已设置。用户通过插件取凭据的 kubeconfig 会被拒绝，所以 Beacon 不为取得凭据运行任何程序。
+- 代理接受 Agent 或独立令牌的静态令牌（只存 SHA-256），或人自己的 `kubectl` 凭据（`lbk_…`，只存 SHA-256，只用于一个集群，12 小时有效，需最近登录才能签发，随这个人的会话一起结束），并要求 `kubernetes:access` 和一条带 `kube` 动作的访问规则；Agent 自己的规则和它所有者的规则都要有，每次请求都重新读取。OAuth 访问令牌永远到不了集群。
+- 调用者的 `Authorization` 和 `Impersonate-*` 头永远到不了集群。开启模拟身份后，Beacon 写明操作者（`beacon:NAME`、`beacon:agent:NAME`），它保管的身份只需要模拟身份的权限。
+- 访问结束时（规则、凭据、集群被移除或重新添加）、使用暂停开关时，或者实例失去 HA 租约时，正在进行的连接都会关闭：watch、exec、attach 和端口转发。
+- 每个请求都连同元数据写入审计。写操作的请求体会保留，但每个 Secret 的值、重复这些值的 last-applied 注解、发给 Secret 的 JSON patch 里的值，以及 TokenReview 的令牌都会被遮蔽；回答永远不保留。exec 和 attach 记录成会话，录像写不进去时会话随即关闭；端口转发按元数据记录。
+- Beacon 不做的事：它会把回答里 Secret 的值传给集群允许读取它们的人，不记录端口转发的数据，也不记录通过 SPDY 的 exec 和 attach，所以拒绝它们。
+- 集群的 API 服务器是能修改集群的人给出的一个 URL，所以只有能修改所有机器的人才能添加集群，而位于本机自身地址或链路上的集群，只有主机上的 `beacon kube` 能添加。
+
 ## 密码库 {#the-vault}
 
 - **服务器能解密。** 密码库的条目用 AES-256-GCM 加密，密钥由 `master.key` 派生，所以只拿到数据库的副本什么也看不到。但 Beacon 持有这把密钥，能够解密：替一个无权查看 API 凭据的 Agent 发送它，就需要解密。Bitwarden 的服务器则从不接触任何密钥。请像保护这些密钥本身一样保护 `master.key` 和主机。参见[密码库](../guide/vault.md#security)。
@@ -88,7 +100,7 @@ Beacon 掌握着 Agent 永远看不见的东西：
 ## 运维的人要背的事 {#what-the-operator-carries}
 
 1. **`public_url` 上的 HTTPS**。控制台的 cookie 带 `Secure`，OAuth 客户端会核对签发者。所以请通过 HTTPS（或 `localhost`）提供 Beacon；参考部署用 Caddy 挡在前面。见[配置](configuration.md)。
-2. **`master.key` 和它封存的东西**。设置里的密钥、通知渠道的密钥、SSH 通道的密钥和密码库，都在数据库里用 `<data-dir>/master.key` 加密。它们只写不读，不进日志，也不出现在错误信息里。像保护这些密钥本身一样保护数据目录和它的备份：Beacon 不依赖任何密钥管理器。见[数据库中的加密密钥](configuration.md#encrypted-secrets-in-the-database)。
+2. **`master.key` 和它封存的东西**。设置里的密钥、通知渠道的密钥、SSH 通道的密钥、Kubernetes 集群的凭据和密码库，都在数据库里用 `<data-dir>/master.key` 加密。它们只写不读，不进日志，也不出现在错误信息里。像保护这些密钥本身一样保护数据目录和它的备份：Beacon 不依赖任何密钥管理器。见[数据库中的加密密钥](configuration.md#encrypted-secrets-in-the-database)。
 3. **端口**。参考部署里对公网开放的只有 80 和 443（Caddy）以及 17002（SSH 通道）。17001、17006、8428 和 8880 都绑在 `127.0.0.1` 上。`/metrics` 只应答直连，不会经代理暴露。见[端口](index.md#ports)。
 4. **一个私有的聊天**。卡片和它打开的签名链接都发到你的聊天工具。拿着链接的人在它过期前都能看到那个页面，所以链接发往的聊天必须是私有的。见[签名链接](../guide/console.md#signed-links)。
 5. **机器上的账号才是真正的边界**。证书指名的是 `beacon` 账号。只给它工作所需的权限，比如 sudoers 里写明确切的命令。还要把中心的地址从 OpenSSH 的惩罚机制里豁免。见[装在服务器上](install.md#3-the-first-machine)。

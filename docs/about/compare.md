@@ -16,10 +16,10 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 57 | 8 | 2 | 1 |
-| JumpServer | 41 | 4 | 7 | 5 |
+| JumpServer | 41 | 5 | 6 | 5 |
 | Vaultwarden and Bitwarden | 41 | 7 | 7 | 1 |
 
-Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, the protocols beyond SSH and Telnet, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
+Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, the protocols beyond SSH, Telnet and the Kubernetes API, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
 ## Monitoring and alerts: Uptime Kuma
 
@@ -235,7 +235,7 @@ Beacon's bastion is for SSH, with Telnet for network devices in the browser term
 | SSH and SFTP | Yes | [Give agents a machine](../guide/machines.md) |
 | Databases | Partial | Through a machine, with `ssh -L`. Each PostgreSQL or MySQL statement is recorded with its database and user when the client does not use TLS; not over TLS, never the parameters bound to it, and command rules do not refuse SQL. No web client, and no other databases' protocols ([Reach a database](../guide/machines.md#databases)) |
 | RDP and VNC | By design not | No remote desktop ([Goals](goals.md#not-doing)) |
-| Kubernetes | No | |
+| Kubernetes | Partial | Clusters whose credentials Beacon keeps, used with `kubectl` through Beacon by people and agents, who never hold the credential: every request audited with its metadata and a write's body (Secrets' values redacted), exec and attach recorded as sessions to replay, watch live and end, port-forwards recorded; access rules select clusters as machines, with optional impersonation for the cluster's own RBAC. No web terminal or file manager for pods yet, no rules within a cluster (that is its RBAC's), and the port of a `kubectl port-forward` is not recorded ([Kubernetes clusters](../guide/kubernetes.md)) |
 | Telnet | Partial | For people, in the browser terminal: recorded, replayed, watched, locked, shared and ended as SSH sessions are, with command rules on the lines entered and nothing typed at a password prompt recorded, as far as Beacon can tell; at an address or through a gateway. The person signs in at the device's prompt, since Beacon fills in no stored account, and agents do not use it ([Telnet devices](../guide/machines.md#telnet-devices)) |
 | Web applications | No | |
 
@@ -369,8 +369,8 @@ Every row above marked Partial or No, in one place.
 
 **The bastion, against JumpServer:**
 
-- Partial: your own SSH client (registered keys only); command records (exit statuses need bash 4.4, and lines inside programs are in the recording only); databases (port forwarding, statements recorded only in the clear and only for PostgreSQL and MySQL, never refused, no web client); Telnet (people in the browser terminal only, signing in at the device's prompt).
-- No: organisations; account templates; accounts named at connection time; Ansible playbooks; SMS and RADIUS; Kubernetes; web applications.
+- Partial: your own SSH client (registered keys only); command records (exit statuses need bash 4.4, and lines inside programs are in the recording only); databases (port forwarding, statements recorded only in the clear and only for PostgreSQL and MySQL, never refused, no web client); Telnet (people in the browser terminal only, signing in at the device's prompt); Kubernetes (`kubectl` only, no web console for pods, no port recorded for `kubectl port-forward`).
+- No: organisations; account templates; accounts named at connection time; Ansible playbooks; SMS and RADIUS; web applications.
 
 **The vault, against Vaultwarden and Bitwarden:**
 
@@ -389,6 +389,7 @@ Each part's code is in the repository, with its tests beside it:
 | Sign-in: email codes and password rules | `internal/api`, `internal/store`, `internal/passwords` | `TestEmailCodeSignIn`, `TestEmailCodeRefusals`, `TestEmailCodesWithoutAMailer`, `TestEmailCodes`, `TestPasswordRules`, `TestNewPasswordCheck` |
 | Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges`, `TestStatusPageLook`, `TestBadgeLooks` |
 | The bastion | `internal/sshgate`, `internal/store` (access and command rules, schedules) | `TestAccessRules`, `TestAccessRuleConditions`, `TestRuleConditionsOnTheChannel`, `TestCommandRules`, `TestTerminateAndWatch`, `TestLockSession`, `TestShareSession`, `TestTerminalClipboardAndWatermark`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines`, `TestGatewayAddAndReach`, `TestGatewayHops`, `TestTelnetSession`, `TestTelnetRefused` |
+| Kubernetes clusters | `internal/kube`, `internal/store` (clusters, their rules and records) | `TestProxyAuthentication`, `TestProxyHeaders`, `TestRequestRecord`, `TestWriteBodies`, `TestWatchAndPause`, `TestExecRecorded`, `TestRecheckAndTerminate`, `TestKubeconfig`, `TestImportKubeconfig`, `TestClusterRules` |
 | The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestEditExceptSecrets`, `TestPreferences`, `TestVaultLock`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestMoreImportFormats`, `TestExportTheOrganisation`, `TestLinkedFields`, `TestForwardedEmailAliases`, `TestReports` |
 | The timeline | `internal/bridge` | `TestTimeline` |
 | The console | `frontend/src/areas`: monitoring, access, vault and platform | No unit tests of its own; `internal/web` tests what serves it |
