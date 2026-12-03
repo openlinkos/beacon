@@ -4,8 +4,7 @@ package sshgate
 // telnet (store/machine_protocol.go). People and agents reach its shell: in the console's browser
 // terminal, the menu of machines, an ssh client through the channel, and run_command and jobs, which type
 // a command line at its prompt (telnet_run.go). It has no files: the file tools, scp, sftp and forwarded
-// ports refuse it (ErrTelnet). A shell is the shell action and a command the exec action, so access
-// rules apply to it as to any machine.
+// ports refuse it (ErrTelnet). Access rules apply to it as to any machine.
 //
 // Telnet is not encrypted, and the device shows no key that Beacon could pin: Beacon cannot tell the
 // device from anything else at its address. So a device is best reached through a gateway, a machine in
@@ -109,9 +108,9 @@ func (g *Gate) telnetShell(ctx context.Context, who Actor, m store.Machine, io S
 		ended.Store(true)
 		cancel()
 	}
-	untrack := g.track(stop, who, m.Name, &m, store.ActionShell)
+	untrack := g.track(stop, who, m.Name, &m)
 	defer untrack()
-	if err := g.stillCheck(who, m, store.ActionShell); err != nil {
+	if err := g.stillCheck(who, m); err != nil {
 		g.refuseAudit(who, m.Name, err)
 		return Transcript{}, err
 	}
@@ -123,7 +122,7 @@ func (g *Gate) telnetShell(ctx context.Context, who Actor, m store.Machine, io S
 	nc, err := g.reachTelnet(ctx, m, who, connID)
 	if err != nil {
 		if ended.Load() {
-			return Transcript{}, g.endedError(who, m, store.ActionShell)
+			return Transcript{}, g.endedError(who, m)
 		}
 		return Transcript{}, err
 	}

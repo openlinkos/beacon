@@ -112,13 +112,13 @@ func (g *Gate) CheckSSH(ctx context.Context, who Actor, machine, registration st
 }
 
 // stillCheck reports why who may no longer work on m as it was when the work began (its User the
-// account signed in as), doing actions; nil while it may. The pause switch, the credential, the access
-// rules and the machine's identity are read afresh, and this instance must still hold the channel.
-func (g *Gate) stillCheck(who Actor, m store.Machine, actions ...string) error {
+// account signed in as); nil while it may. The pause switch, the credential, the access rules and the
+// machine's identity are read afresh, and this instance must still hold the channel.
+func (g *Gate) stillCheck(who Actor, m store.Machine) error {
 	if cur, ok := g.d.Store.Machine(m.Name); ok && !cur.HasAccount(m.User) {
 		return ErrMachineChanged // the account it signed in as is no longer the machine's
 	}
-	current, err := g.admitAny(who, m.Name, m.User, actions...)
+	current, err := g.admitAny(who, m.Name, m.User)
 	if err != nil {
 		return err
 	}

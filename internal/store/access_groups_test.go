@@ -23,11 +23,11 @@ func TestGroupSubjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, _, err := s.SaveAccessRule(AccessRule{Name: "ops", Subjects: []Subject{{Kind: SubjectGroup, Name: "ops"}},
-		Machines: MachineSelector{All: true}, Actions: []string{ActionShell}}, 0, "alice", "test", nil); err != nil {
+		Machines: MachineSelector{All: true}}, 0, "alice", "test", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.SaveAccessRule(AccessRule{Name: "nobody", Subjects: []Subject{{Kind: SubjectGroup, Name: "nope"}},
-		Machines: MachineSelector{All: true}, Actions: []string{ActionShell}}, 0, "alice", "test", nil); err == nil {
+		Machines: MachineSelector{All: true}}, 0, "alice", "test", nil); err == nil {
 		t.Error("a rule for a group that does not exist")
 	}
 	bob, _ := s.AccountPrincipal("bob")

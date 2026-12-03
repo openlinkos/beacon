@@ -97,7 +97,7 @@ function ScheduleDrawer({ schedule, onClose, onSaved }: { schedule?: JobSchedule
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirm, confirmDialog] = useConfirm()
-  const runnable = useMemo(() => (machines.data?.machines ?? []).filter(m => m.access.some(a => a.actions.includes('exec')) || picked.includes(m.name)), [machines.data, picked])
+  const runnable = useMemo(() => (machines.data?.machines ?? []).filter(m => m.access.length > 0 || picked.includes(m.name)), [machines.data, picked])
 
   async function save(e: FormEvent) {
     e.preventDefault()

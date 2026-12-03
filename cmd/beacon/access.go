@@ -110,6 +110,14 @@ func subjectsArg(s string) ([]store.Subject, error) {
 	return out, nil
 }
 
+// orDash is s, or - for nothing.
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
 func selectorText(sel store.MachineSelector) string {
 	var parts []string
 	if sel.All {
@@ -151,13 +159,13 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 			return fail(err)
 		}
 		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tNAME\tSUBJECTS\tMACHINES\tACCOUNTS\tACTIONS\tSTATE")
+		fmt.Fprintln(tw, "ID\tNAME\tSUBJECTS\tMACHINES\tCLUSTERS\tACCOUNTS\tSTATE")
 		for _, r := range rules {
 			accounts := "all"
 			if len(r.Accounts) > 0 {
 				accounts = strings.Join(r.Accounts, ",")
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Name, subjectsText(r.Subjects), selectorText(r.Machines), accounts, strings.Join(r.Actions, ","), r.State)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Name, subjectsText(r.Subjects), orDash(selectorText(r.Machines)), orDash(selectorText(r.Clusters)), accounts, r.State)
 		}
 		_ = tw.Flush()
 		return 0
@@ -168,8 +176,8 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 		subjects := fs.String("subjects", "", "everyone, user:NAME, group:NAME, agent:NAME, token:NAME, comma-separated")
 		machines := fs.String("machines", "", "all, machine names, group:ID, label:KEY=VALUE, comma-separated; a critical machine only by name")
 		accounts := fs.String("accounts", "", "the machines' accounts it allows; every account when left out")
-		clusters := fs.String("clusters", "", "Kubernetes clusters, selected as machines are, which the action kube lets the subjects use")
-		actions := fs.String("actions", strings.Join(store.Actions, ","), strings.Join(store.RuleActions, ", ")+"; kube alone with -clusters and no -machines")
+		clusters := fs.String("clusters", "", "Kubernetes clusters, selected as machines are, which the subjects use with kubectl")
+		_ = fs.String("actions", "", "ignored: a rule lets its subjects use what it selects (kept for earlier scripts)")
 		from := fs.String("from", "", "valid from (RFC 3339)")
 		until := fs.String("until", "", "valid until (RFC 3339)")
 		if err := fs.Parse(args[1:]); err != nil {
@@ -179,18 +187,7 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(err)
 		}
-		r := store.AccessRule{Name: *name, Subjects: subs, Machines: selectorArg(*machines), Accounts: list(*accounts), Actions: list(*actions)}
-		if *clusters != "" {
-			r.Clusters = selectorArg(*clusters)
-			given := false
-			fs.Visit(func(f *flag.Flag) { given = given || f.Name == "actions" })
-			switch {
-			case !given && *machines == "":
-				r.Actions = []string{store.ActionKube}
-			case !given:
-				r.Actions = append(r.Actions, store.ActionKube)
-			}
-		}
+		r := store.AccessRule{Name: *name, Subjects: subs, Machines: selectorArg(*machines), Clusters: selectorArg(*clusters), Accounts: list(*accounts)}
 		for _, t := range []struct {
 			text string
 			into *time.Time
@@ -250,12 +247,13 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 	return 2
 }
 
+// grantText says the accounts a subject may use a machine as: as deploy, beacon.
 func grantText(grants []store.AccountGrant) string {
 	var parts []string
 	for _, g := range grants {
-		parts = append(parts, g.Account+" ("+strings.Join(g.Actions, ",")+")")
+		parts = append(parts, g.Account)
 	}
-	return strings.Join(parts, "; ")
+	return "as " + strings.Join(parts, ", ")
 }
 
 // machineGroupCmd handles machine group list | add | remove | put | take.

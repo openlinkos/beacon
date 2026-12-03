@@ -81,13 +81,42 @@ func (s *Store) dropCommandRules() error {
 
 var metaAccessRulesSimple = []byte("access_rules_simple_v1")
 
-// storedRule is what an earlier version kept on an access rule beyond what a rule has now: its
-// conditions, the source networks and the times of the week (in a time zone) outside which it allowed
-// nothing.
+// storedRule is what an earlier version kept on an access rule beyond what a rule has now: the actions
+// it allowed (nil: none kept, a rule written since), and its conditions, the source networks and the
+// times of the week (in a time zone) outside which it allowed nothing.
 type storedRule struct {
+	Actions  *[]string     `json:"actions"`
 	Sources  []string      `json:"sources"`
 	Windows  []storedTimes `json:"windows"`
 	TimeZone string        `json:"time_zone"`
+}
+
+// machineActions were the actions on machines a rule could allow; kube was the one on clusters.
+// Copying and pasting in the console's terminal went before (copy, paste), and count for nothing here.
+var machineActions = []string{"shell", "exec", "upload", "download", "forward"}
+
+// actionChanges works out what becoming a use rule does to r, which allowed actions: the selectors it
+// allowed nothing on are cleared, each said in changes (gone: nothing is left, and the rule goes), and a
+// change says the actions it had on machines when they were fewer than every use of them.
+func actionChanges(r *AccessRule, actions []string) (gone bool, changes []string) {
+	onMachines := slices.ContainsFunc(actions, func(a string) bool { return slices.Contains(machineActions, a) })
+	kube := slices.Contains(actions, "kube")
+	if !r.Machines.Empty() && !onMachines {
+		r.Machines, r.MachineUntil = MachineSelector{}, nil
+		changes = append(changes, "it allowed no action on its machines, and selects none now")
+	}
+	if !r.Clusters.Empty() && !kube {
+		r.Clusters = MachineSelector{}
+		changes = append(changes, "it allowed no action on its clusters, and selects none now")
+	}
+	if r.Machines.Empty() && r.Clusters.Empty() {
+		return true, nil
+	}
+	if !r.Machines.Empty() && slices.ContainsFunc(machineActions, func(a string) bool { return !slices.Contains(actions, a) }) {
+		had := slices.DeleteFunc(slices.Clone(actions), func(a string) bool { return a == "kube" })
+		changes = append(changes, "actions "+strings.Join(had, ",")+" became use: it now allows every way of using its machines")
+	}
+	return false, changes
 }
 
 // storedTimes is one of a rule's times of the week: on Days (0 Sunday; none, every day), From until
@@ -132,9 +161,15 @@ func (o storedRule) conditionWords() string {
 }
 
 // SimplifyAccessRules moves the access rules an earlier version kept to what a rule is now, once the
-// database has rules (MigrateAccessRules), so that nobody loses reach: a rule's conditions are dropped,
-// and it applies from every address at every time. Each rule changed is in the audit log
-// (access_rule_migrate), in the same transaction. A database moved already is left alone.
+// database has rules (MigrateAccessRules), so that nobody loses reach:
+//
+//   - a rule's actions go, and it lets its subjects use what it selects in every way: a rule that
+//     allowed any action on machines uses them, and one that allowed kube uses its clusters; a rule that
+//     allowed nothing on what it selected (no action at all) is removed;
+//   - its conditions go, and it applies from every address at every time.
+//
+// Each rule whose reach changed, or that was removed, is in the audit log (access_rule_migrate), in the
+// same transaction. A database moved already is left alone.
 func (s *Store) SimplifyAccessRules() error {
 	now := s.now().UTC()
 	s.tokenMu.Lock()
@@ -167,10 +202,23 @@ func (s *Store) SimplifyAccessRules() error {
 		for _, x := range rules {
 			r := x.rule
 			var changes []string
+			if x.old.Actions != nil {
+				gone, changed := actionChanges(&r, *x.old.Actions)
+				if gone {
+					if err := tx.Delete(bucketAccessRules, []byte(r.ID)); err != nil {
+						return err
+					}
+					entries = append(entries, &events.Event{Time: now, Actor: "beacon", Via: "migration", Action: "access_rule_migrate",
+						Object: "rule:" + r.ID, Detail: fmt.Sprintf("%q removed: it allowed no action on what it selected (actions: %s)", r.Name,
+							strings.Join(*x.old.Actions, ","))})
+					continue
+				}
+				changes = append(changes, changed...)
+			}
 			if c := x.old.conditionWords(); c != "" {
 				changes = append(changes, "conditions removed ("+c+"): it applies from every address at every time")
 			}
-			if len(changes) == 0 && x.old.TimeZone == "" {
+			if len(changes) == 0 && x.old.TimeZone == "" && x.old.Actions == nil {
 				continue
 			}
 			if err := putAccessRule(tx, r); err != nil {

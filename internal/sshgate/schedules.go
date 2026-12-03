@@ -85,7 +85,7 @@ func (g *Gate) Schedule(who Actor, id string) (ScheduleView, error) {
 // account, and some machine in each group.
 func (g *Gate) mayRunOn(who Actor, p store.Principal, s store.JobSchedule) error {
 	for _, name := range s.Machines {
-		if _, err := g.admit(who, name, s.Account, store.ActionExec); err != nil {
+		if _, err := g.admit(who, name, s.Account); err != nil {
 			return err
 		}
 	}

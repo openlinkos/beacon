@@ -49,7 +49,7 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 	if err := g.requireLeader(); err != nil {
 		return Transcript{}, err
 	}
-	m, err := g.admitAny(who, machineName, ioStreams.Account, store.ActionShell)
+	m, err := g.admitAny(who, machineName, ioStreams.Account)
 	if err != nil {
 		g.refuseAudit(who, machineName, err)
 		return Transcript{}, err
@@ -66,10 +66,10 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 		ended.Store(true)
 		cancel()
 	}
-	untrack := g.track(stop, who, m.Name, &m, store.ActionShell)
+	untrack := g.track(stop, who, m.Name, &m)
 	defer untrack()
 
-	if err := g.stillCheck(who, m, store.ActionShell); err != nil {
+	if err := g.stillCheck(who, m); err != nil {
 		g.refuseAudit(who, m.Name, err)
 		return Transcript{}, err
 	}
@@ -77,7 +77,7 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 	cl, err := g.dial(ctx, m, who, connID)
 	if err != nil {
 		if ended.Load() {
-			return Transcript{}, g.endedError(who, m, store.ActionShell)
+			return Transcript{}, g.endedError(who, m)
 		}
 		return Transcript{}, err
 	}
@@ -276,7 +276,7 @@ func (g *Gate) terminalEnd(t Transcript, who Actor, m store.Machine, cut bool) (
 	case t.Stopped == store.StoppedTerminated:
 		return t, fmt.Errorf("%w: %s ended session %s: %s", ErrTerminated, t.StoppedBy, t.ID, t.StopReason)
 	case cut:
-		return t, g.endedError(who, m, store.ActionShell)
+		return t, g.endedError(who, m)
 	}
 	return t, nil
 }

@@ -22,7 +22,7 @@ import (
 // or makes a link that any person signed in to the console may use, to watch it or to watch and type in
 // it, for 10 minutes to 24 hours and never beyond the session. People join from the console; an agent or
 // a token never joins. A share widens nobody's access: joining takes seeing the session in detail as the
-// joiner, as watching it does; typing takes the access rules' shell action on the machine as the
+// joiner, as watching it does; typing takes the access rules letting them use the machine as the
 // session's account, checked as they join and again whenever access changes (Recheck closes them).
 // Without a shell of their own they watch, and are told why.
 //
@@ -239,7 +239,7 @@ func (g *Gate) Share(ctx context.Context, who Actor, id string, in ShareInput) (
 			return SessionShare{}, fmt.Errorf("%w: %s may not see sessions on %s", ErrJoinForbidden, in.Person, rec.Machine)
 		}
 		if in.Mode == ShareType {
-			sh.Capped = capCode(g.stillCheck(Actor{Name: p.Name(), Via: "console", Key: p.Key()}, g.sessionMachine(rec), store.ActionShell))
+			sh.Capped = capCode(g.stillCheck(Actor{Name: p.Name(), Via: "console", Key: p.Key()}, g.sessionMachine(rec)))
 		}
 	}
 	ls.sharing.Lock()
@@ -386,7 +386,7 @@ func (g *Gate) SharedWith(who Actor) []SessionShare {
 		ls.sharing.Unlock()
 		for _, sh := range mine {
 			if sh.Mode == ShareType {
-				sh.Capped = capCode(g.stillCheck(who, g.sessionMachine(ls.rec), store.ActionShell))
+				sh.Capped = capCode(g.stillCheck(who, g.sessionMachine(ls.rec)))
 			}
 			out = append(out, sh)
 		}
@@ -451,7 +451,7 @@ func (g *Gate) Join(ctx context.Context, who Actor, id, shareID, code string, ty
 	mode = shareMode
 	var capped string
 	if mode == ShareType {
-		if capped = capCode(g.stillCheck(who, m, store.ActionShell)); capped != "" {
+		if capped = capCode(g.stillCheck(who, m)); capped != "" {
 			mode = ShareWatch
 		}
 	}
@@ -486,7 +486,7 @@ func (g *Gate) Join(ctx context.Context, who Actor, id, shareID, code string, ty
 	after := context.WithoutCancel(ctx) // for what is said as they leave, once their place has ended
 	untrack := func() {}
 	if mode == ShareType { // Recheck closes it when their access to the machine ends
-		untrack = g.trackPart(func() { g.part(after, ls, pt, Actor{}, partAccess) }, who, &m, store.ActionShell)
+		untrack = g.trackPart(func() { g.part(after, ls, pt, Actor{}, partAccess) }, who, &m)
 	}
 	line := "beacon: " + pt.Name + " joined the session to " + modeWords(mode)
 	if !cast.event("m", line) {

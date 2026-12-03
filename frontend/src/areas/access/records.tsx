@@ -211,7 +211,7 @@ function NewJob({ onClose, onStarted }: { onClose: () => void; onStarted: (j: Jo
   const [timeout, setTimeoutSecs] = useState(120)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const runnable = useMemo(() => (machines.data?.machines ?? []).filter(m => m.access.some(a => a.actions.includes('exec'))), [machines.data])
+  const runnable = useMemo(() => (machines.data?.machines ?? []).filter(m => m.access.length > 0), [machines.data])
   async function start(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
@@ -277,7 +277,7 @@ function SendFile({ onClose, onStarted }: { onClose: () => void; onStarted: (j: 
   const [account, setAccount] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const writable = useMemo(() => (machines.data?.machines ?? []).filter(m => m.access.some(a => a.actions.includes('upload'))), [machines.data])
+  const writable = useMemo(() => (machines.data?.machines ?? []).filter(m => m.access.length > 0), [machines.data])
   const where = target.endsWith('/') && file ? target + file.name : target
   async function send(e: FormEvent) {
     e.preventDefault()

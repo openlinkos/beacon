@@ -127,8 +127,8 @@ var (
 	ErrNoMatch     = errors.New("old_string is not in the file")
 	ErrAmbiguous   = errors.New("old_string occurs more than once")
 	ErrNoSession   = errors.New("no such session")
-	// ErrDenied is work the access rules do not allow: an account or an action on a machine the
-	// principal reaches.
+	// ErrDenied is work the access rules do not allow: an account on a machine the principal reaches
+	// that no rule lets it use.
 	ErrDenied = errors.New("access rules do not allow this")
 	// ErrTelnet is work on a Telnet device other than its shell and commands: it has no files, and takes
 	// no forwards (telnet.go).
@@ -293,17 +293,16 @@ type tracked struct {
 	who     Actor
 	machine string
 	pinned  *store.Machine
-	actions []string
 	// check, when set, says whether it may stay open in place of the machine checks: a request or
 	// stream through the Kubernetes proxy (kube.go).
 	check func() bool
 }
 
 // track remembers how to close something who has open on machine, until the returned function is called.
-func (g *Gate) track(closer func(), who Actor, machine string, pinned *store.Machine, actions ...string) func() {
+func (g *Gate) track(closer func(), who Actor, machine string, pinned *store.Machine) func() {
 	id := g.seq.Add(1)
 	g.mu.Lock()
-	g.open[id] = tracked{close: closer, who: who, machine: machine, pinned: pinned, actions: actions}
+	g.open[id] = tracked{close: closer, who: who, machine: machine, pinned: pinned}
 	g.mu.Unlock()
 	return func() {
 		g.mu.Lock()
@@ -313,10 +312,10 @@ func (g *Gate) track(closer func(), who Actor, machine string, pinned *store.Mac
 }
 
 // trackPart is track for a session or a forwarded port inside a connection that is tracked already.
-func (g *Gate) trackPart(closer func(), who Actor, pinned *store.Machine, actions ...string) func() {
+func (g *Gate) trackPart(closer func(), who Actor, pinned *store.Machine) func() {
 	id := g.seq.Add(1)
 	g.mu.Lock()
-	g.parts[id] = tracked{close: closer, who: who, machine: pinned.Name, pinned: pinned, actions: actions}
+	g.parts[id] = tracked{close: closer, who: who, machine: pinned.Name, pinned: pinned}
 	g.mu.Unlock()
 	return func() {
 		g.mu.Lock()
@@ -377,7 +376,7 @@ func (g *Gate) still(t tracked) bool {
 		return true
 	}
 	if t.pinned != nil {
-		return g.stillCheck(who, *t.pinned, t.actions...) == nil
+		return g.stillCheck(who, *t.pinned) == nil
 	}
 	p, ok := g.principal(who)
 	if !ok || !p.Has("machines:ssh") || t.machine != "" && !p.Reaches(t.machine) { // no machine: the menu, on no machine yet
@@ -516,7 +515,10 @@ func (g *Gate) machineFor(who Actor, name string) (store.Machine, store.Principa
 		return store.Machine{}, store.Principal{}, fmt.Errorf("%w: the SSH credential is no longer valid", ErrForbidden)
 	}
 	m, found := g.d.Store.Machine(name)
-	if !found || !t.Reaches(name) || len(t.Grants(m)) == 0 {
+	if found && t.Reaches(name) && len(t.Grants(m)) == 0 { // reached, as none of its accounts
+		return store.Machine{}, store.Principal{}, fmt.Errorf("%w: %s as any of its accounts (%s)", ErrDenied, m.Name, strings.Join(m.AccountNames(), ", "))
+	}
+	if !found || !t.Reaches(name) {
 		list := strings.Join(g.reachable(t), ", ")
 		if list == "" {
 			list = "none"
@@ -529,14 +531,12 @@ func (g *Gate) machineFor(who Actor, name string) (store.Machine, store.Principa
 	return m, t, nil
 }
 
-// admit checks that who may work on the machine now as account doing every one of actions, and returns
-// the machine with User the account to sign in as. No account is the machine's default account if the
-// rules allow the actions as it, or else the first of its accounts they do. No actions asks only that
-// some work is allowed as the account (a connection, which opens its sessions later). A Telnet device is
-// refused (ErrTelnet): what admit lets in works over SSH (the file tools); a shell or a command reaches a
+// admit checks that who may use the machine now as account, and returns the machine with User the
+// account to sign in as. No account is the machine's default account if the rules allow it, or else the
+// first of its accounts they do. A Telnet device is refused (ErrTelnet): what admit lets in works over SSH (the file tools); a shell or a command reaches a
 // Telnet device through admitAny (telnet.go).
-func (g *Gate) admit(who Actor, name, account string, actions ...string) (store.Machine, error) {
-	m, err := g.admitAny(who, name, account, actions...)
+func (g *Gate) admit(who Actor, name, account string) (store.Machine, error) {
+	m, err := g.admitAny(who, name, account)
 	if err == nil && m.Telnet() {
 		return store.Machine{}, telnetError(m)
 	}
@@ -545,22 +545,12 @@ func (g *Gate) admit(who Actor, name, account string, actions ...string) (store.
 
 // admitAny is admit for a machine of either protocol: shells, commands, Check SSH and the checks that
 // what is open may stay open.
-func (g *Gate) admitAny(who Actor, name, account string, actions ...string) (store.Machine, error) {
+func (g *Gate) admitAny(who Actor, name, account string) (store.Machine, error) {
 	m, p, err := g.machineFor(who, name)
 	if err != nil {
 		return store.Machine{}, err
 	}
-	allowed := func(acc string) bool {
-		if len(actions) == 0 {
-			return p.AllowsAny(m, acc, store.Actions...)
-		}
-		for _, a := range actions {
-			if !p.Allows(m, acc, a) {
-				return false
-			}
-		}
-		return true
-	}
+	allowed := func(acc string) bool { return p.Allows(m, acc) }
 	if account == "" {
 		account = m.User
 		if !allowed(account) {
@@ -576,24 +566,20 @@ func (g *Gate) admitAny(who Actor, name, account string, actions ...string) (sto
 		return store.Machine{}, fmt.Errorf("%w: %s has no account %q; its accounts are %s", ErrDenied, m.Name, account, strings.Join(m.AccountNames(), ", "))
 	}
 	if !allowed(account) {
-		what := "work"
-		if len(actions) > 0 {
-			what = strings.Join(actions, " and ")
-		}
-		return store.Machine{}, fmt.Errorf("%w: %s on %s as %s; you may: %s", ErrDenied, what, m.Name, account, grantWords(p.Grants(m)))
+		return store.Machine{}, fmt.Errorf("%w: %s as %s; you may use it as: %s", ErrDenied, m.Name, account, grantWords(p.Grants(m)))
 	}
 	m.User = account
 	return m, nil
 }
 
-// grantWords says what a principal may do on a machine: deploy (shell, exec), beacon (download).
+// grantWords says the accounts a principal may use a machine as: deploy, beacon.
 func grantWords(grants []store.AccountGrant) string {
 	if len(grants) == 0 {
-		return "nothing"
+		return "no account"
 	}
 	parts := make([]string, 0, len(grants))
 	for _, gr := range grants {
-		parts = append(parts, gr.Account+" ("+strings.Join(gr.Actions, ", ")+")")
+		parts = append(parts, gr.Account)
 	}
 	return strings.Join(parts, ", ")
 }

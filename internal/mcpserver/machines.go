@@ -159,8 +159,8 @@ func addMachineTools(s *mcp.Server, g SSH) {
 	acts := &mcp.ToolAnnotations{DestructiveHint: t(true), OpenWorldHint: t(true)}
 
 	registerTool(s, &mcp.Tool{Name: "list_machines", Title: "List machines", Annotations: read,
-		Description: "The machines Beacon reaches through its SSH channel: for each, its accounts, labels and groups and what you may do there " +
-			"(access: each account and its actions: shell, exec, upload, download, forward, and copy and paste for the console's terminal), and an ssh_config block and known_hosts line for " +
+		Description: "The machines Beacon reaches through its SSH channel: for each, its accounts, labels and groups and the accounts you may " +
+			"use it as (access: a shell, commands, files, forwarded ports and the tools, as each account listed), and an ssh_config block and known_hosts line for " +
 			"your own ssh, scp, sftp or rsync (sign in as MACHINE or ACCOUNT@MACHINE; no key needed beyond your own). " +
 			"A machine of protocol telnet is a network device: ssh to it opens its shell and run_command types each line at its prompt, both " +
 			"signed in by Beacon with the login it keeps (accounts[].login_set; you never hold it, machine.telnet_sign_in when it cannot sign in); " +

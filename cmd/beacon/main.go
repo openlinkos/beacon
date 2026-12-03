@@ -122,11 +122,9 @@ func usage(w io.Writer) {
   beacon machine group list | add NAME [-parent ID] | remove ID | put ID MACHINE… | take ID MACHINE…
   beacon access list | access remove ID | access enable ID | access disable ID
   beacon access add -name N -subjects everyone,user:U,group:G,agent:A,token:T -machines all,NAME,group:ID,label:K=V
-         [-accounts a,b] [-actions shell,exec,upload,download,forward,copy,paste] [-from T] [-until T]
-         [-clusters all,NAME,group:ID,label:K=V]
-                                              who reaches which machines, as which accounts, to do what;
-                                              and who uses which Kubernetes clusters
-                                              (-clusters, the action kube)
+         [-accounts a,b] [-from T] [-until T] [-clusters all,NAME,group:ID,label:K=V]
+                                              who may use which machines, as which accounts, and which
+                                              Kubernetes clusters: in every way Beacon offers
   beacon access reach user:NAME|agent:NAME|token:NAME
                                               what a subject reaches now
   beacon ssh pause | ssh resume | ssh status

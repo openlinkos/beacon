@@ -861,7 +861,7 @@ components:
         labels: {type: object, additionalProperties: {type: string}}
         groups: {type: array, items: {type: string}, description: IDs of the machine groups it sits in}
         databases: {type: array, items: {$ref: "#/components/schemas/MachineDatabase"}, description: "The ports behind it declared as databases, whose forwards have their SQL statements recorded; none declared, 5432 is read as PostgreSQL and 3306 as MySQL"}
-        access: {type: array, items: {$ref: "#/components/schemas/AccountGrant"}, description: What the caller may do there, account by account}
+        access: {type: array, items: {$ref: "#/components/schemas/AccountGrant"}, description: "The accounts the caller may use the machine as: in every way Beacon offers (a shell, commands, files, forwarded ports, the tools, jobs)"}
         last_session:
           type: object
           description: The latest session on it the caller may see (in lists and on GET /machines/{name})
@@ -938,14 +938,10 @@ components:
         shell_prompt: {type: string, description: "The shell prompt Beacon waits for, when not the default"}
     AccountGrant:
       type: object
-      required: [account, actions]
+      description: An account on a machine that its subject may use it as
+      required: [account]
       properties:
         account: {type: string}
-        actions: {type: array, items: {$ref: "#/components/schemas/Action"}}
-    Action:
-      type: string
-      enum: [shell, exec, upload, download, forward, copy, paste, kube]
-      description: "shell: an interactive shell; exec: a command (run_command, jobs, ssh host command); upload and download: files (SFTP, scp, rsync, write_file, read_file; edit_file takes both); forward: ssh -L; copy and paste: the clipboard in the console's terminal (the console's terminal only). kube: using the Kubernetes clusters the rule selects (clusters) through Beacon's proxy, every request kubectl sends; what is allowed inside the cluster is its own RBAC's to say"
     Subject:
       type: object
       required: [kind]
@@ -979,15 +975,15 @@ components:
         created_by: {type: string}
     AccessRule:
       type: object
+      description: "Who may use which machines and clusters, as which accounts: a rule lets its subjects use what it selects in every way Beacon offers (a shell, commands, files, forwarded ports, the tools, jobs, kubectl on a cluster), from any address at any time, within its validity"
       properties:
         id: {type: string}
         name: {type: string}
         description: {type: string}
         subjects: {type: array, items: {$ref: "#/components/schemas/Subject"}}
         machines: {$ref: "#/components/schemas/MachineSelector"}
-        clusters: {$ref: "#/components/schemas/MachineSelector", description: "Kubernetes clusters, selected as machines are (by name, all, machine group or label; a critical cluster only by name), which the action kube lets the subjects use. A rule selects machines, clusters or both"}
+        clusters: {$ref: "#/components/schemas/MachineSelector", description: "Kubernetes clusters, selected as machines are (by name, all, machine group or label; a critical cluster only by name), which the subjects use with kubectl through Beacon's proxy (what is allowed inside a cluster is its own RBAC's to say). A rule selects machines, clusters or both"}
         accounts: {type: array, items: {type: string}, description: "None: every account of the machines selected"}
-        actions: {type: array, items: {$ref: "#/components/schemas/Action"}}
         valid_from: {type: string, format: date-time}
         valid_until: {type: string, format: date-time}
         enabled: {type: boolean}
@@ -1008,9 +1004,9 @@ components:
         description: {type: string}
         subjects: {type: array, items: {$ref: "#/components/schemas/Subject"}}
         machines: {$ref: "#/components/schemas/MachineSelector"}
-        clusters: {$ref: "#/components/schemas/MachineSelector", description: "Kubernetes clusters, with the action kube; an empty selector for none"}
+        clusters: {$ref: "#/components/schemas/MachineSelector", description: "Kubernetes clusters; an empty selector for none"}
         accounts: {type: array, items: {type: string}}
-        actions: {type: array, items: {$ref: "#/components/schemas/Action"}}
+        actions: {type: array, items: {type: string}, deprecated: true, description: "Taken and ignored, as earlier scripts send it: a rule lets its subjects use what it selects in every way (a shell, commands, files, forwarded ports, the tools, jobs, kubectl)"}
         valid_from: {type: string, description: "RFC 3339, or an empty string for none"}
         valid_until: {type: string, description: "RFC 3339, or an empty string for none"}
         sources: {type: array, maxItems: 0, items: {type: string}, deprecated: true, description: "Gone with the rules' conditions: a rule applies from every address. An empty list is taken, as earlier scripts send it; a network is refused (bad_input)"}
@@ -4216,7 +4212,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Kubernetes clusters
-      description: "Scope: status:read, kubernetes:access or machines:write. Whoever may change clusters (machines:write with access to all machines) and owners see every cluster; anyone else those an access rule gives them (action kube). The credential is never shown, only its kind and that it is set. kube.unavailable when the SSH channel, which records the proxy's sessions, is off."
+      description: "Scope: status:read, kubernetes:access or machines:write. Whoever may change clusters (machines:write with access to all machines) and owners see every cluster; anyone else those an access rule gives them. The credential is never shown, only its kind and that it is set. kube.unavailable when the SSH channel, which records the proxy's sessions, is off."
       responses:
         "200":
           description: Clusters
@@ -4530,7 +4526,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Run a command on a machine
-      description: "Scope: machines:ssh, and an access rule that allows exec there as the account. Runs as the account (none: the default one the rules allow), in sh without a terminal. Every run is a recorded session with a command record. Beacon returns ssh.evidence_unavailable if it cannot start the required session record or, having stopped the command, cannot write it; and ssh.recording_limit, having stopped the command, when its recording reached its 16 MiB limit. On a Telnet device Beacon signs in with the login it keeps (machine.telnet_sign_in when it cannot), types each line of the command at the device's prompt in turn and returns what the lines printed, without their echo and the prompt; a pager (--More--) is answered with a space; cwd and stdin are refused (bad_input); exit_code is null, and note says why."
+      description: "Scope: machines:ssh, and an access rule that gives the machine as the account. Runs as the account (none: the default one the rules allow), in sh without a terminal. Every run is a recorded session with a command record. Beacon returns ssh.evidence_unavailable if it cannot start the required session record or, having stopped the command, cannot write it; and ssh.recording_limit, having stopped the command, when its recording reached its 16 MiB limit. On a Telnet device Beacon signs in with the login it keeps (machine.telnet_sign_in when it cannot), types each line of the command at the device's prompt in turn and returns what the lines printed, without their echo and the prompt; a pager (--More--) is answered with a space; cwd and stdin are refused (bad_input); exit_code is null, and note says why."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -5169,7 +5165,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Send a file to the same path on several machines
-      description: "Scope: machines:ssh. The body is the file (at most 64 MiB). Beacon writes it over SFTP to path on each machine, making the directories that are missing (named, and those in the groups the caller reaches; at most 100), ten at a time, each as the access rules' upload action allows there, as account (the machine's default the rules allow when none), each a recorded SFTP session with its file transfer. A job of its own: answers 202 at once; GET /jobs/{id} follows each machine's result."
+      description: "Scope: machines:ssh. The body is the file (at most 64 MiB). Beacon writes it over SFTP to path on each machine, making the directories that are missing (named, and those in the groups the caller reaches; at most 100), ten at a time, each where the access rules give it, as account (the machine's default the rules allow when none), each a recorded SFTP session with its file transfer. A job of its own: answers 202 at once; GET /jobs/{id} follows each machine's result."
       parameters:
         - {name: path, in: query, required: true, schema: {type: string}, description: "Absolute; a directory when it ends in /, where the file keeps its name"}
         - {name: name, in: query, schema: {type: string}, description: The file's name}

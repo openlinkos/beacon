@@ -49,6 +49,12 @@ type CommandRecord struct {
 // KindSQL is the kind of a command record that is a statement sent to a database through a forward.
 const KindSQL = "sql"
 
+// The operations of a file transfer that move a file: to the machine, and from it.
+const (
+	TransferUpload   = "upload"
+	TransferDownload = "download"
+)
+
 // commandContext is what a command record keeps beyond the event's own fields.
 type commandContext struct {
 	Session      string  `json:"session"`

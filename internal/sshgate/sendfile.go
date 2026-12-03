@@ -17,7 +17,7 @@ import (
 
 // Sending a file to many machines, as JumpServer's file distribution: a person uploads the file once,
 // and Beacon writes it to the same path on each machine over SFTP, ten at a time, each as the access
-// rules' upload action allows there and each write a recorded SFTP session with its file transfer on
+// rules let the person use the machine and each write a recorded SFTP session with its file transfer on
 // record. The directories the file goes in are made when they are missing. It is a job of its own (kind file), followed like any other: each machine's result, its
 // session, why one was refused.
 

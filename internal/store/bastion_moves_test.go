@@ -119,7 +119,7 @@ func TestRuleConditionsDropped(t *testing.T) {
 	for _, who := range []string{"bob", "carol"} {
 		p, _ := s.AccountPrincipal(who)
 		m, _ := s.Machine("web")
-		if !p.Reaches("web") || !p.Allows(m, "beacon", ActionShell) {
+		if !p.Reaches("web") || !p.Allows(m, "beacon") {
 			t.Errorf("%s does not reach web from anywhere at any time", who)
 		}
 	}
@@ -138,5 +138,113 @@ func TestRuleConditionsDropped(t *testing.T) {
 	n := len(s.AuditLog(1000))
 	if err := s.SimplifyAccessRules(); err != nil || len(s.AuditLog(1000)) != n {
 		t.Errorf("a second move: %v, %d entries for %d", err, len(s.AuditLog(1000)), n)
+	}
+}
+
+// TestRuleActionsBecomeUse: the actions an earlier version kept on rules go. A rule that allowed some
+// actions on machines lets its subjects use them in every way, so nobody loses what it gave, and the
+// widening is in the audit log; one that allowed every action, as a subject's own rule does, changes
+// nothing that matters and is not logged; kube becomes using the rule's clusters; a rule with no action
+// left (none at all, or only the clipboard's, which went before) is removed, and the log names it. A
+// rule written since, without actions, is left alone.
+func TestRuleActionsBecomeUse(t *testing.T) {
+	s, _ := openTest(t)
+	owner(t, s, "alice")
+	invite(t, s, "bob", "oncall")
+	invite(t, s, "carol", "oncall")
+	for _, m := range []Machine{
+		{Name: "web", Address: "web.example.com:22", User: "deploy", Accounts: []MachineAccount{{Name: "deploy"}, {Name: "root"}}},
+		{Name: "db", Address: "db.example.com:22", User: "beacon"},
+	} {
+		if err := s.PutMachine(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := s.AddCluster(Cluster{Name: "prod", Server: "https://k8s.example.com", Credential: CredentialToken, Sealed: []byte("sealed")},
+		false, "alice", "api", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Update(func(tx kv.Tx) error { return tx.Delete(bucketAccessRules, []byte(EveryoneRuleID)) }); err != nil {
+		t.Fatal(err)
+	}
+	bob := []map[string]any{{"kind": "person", "name": "bob"}}
+	carol := []map[string]any{{"kind": "person", "name": "carol"}}
+	every := []string{"shell", "exec", "upload", "download", "forward", "copy", "paste"}
+	putRaw(t, s, bucketAccessRules, "ar-read", map[string]any{"id": "ar-read", "name": "web, reading", "subjects": bob,
+		"machines": map[string]any{"names": []string{"web"}}, "accounts": []string{"deploy"}, "actions": []string{"download"}, "version": 1})
+	putRaw(t, s, bucketAccessRules, "ar-all", map[string]any{"id": "ar-all", "name": "db, everything", "subjects": bob,
+		"machines": map[string]any{"names": []string{"db"}}, "actions": every, "version": 1})
+	putRaw(t, s, bucketAccessRules, "ar-kube", map[string]any{"id": "ar-kube", "name": "prod", "subjects": carol,
+		"clusters": map[string]any{"names": []string{"prod"}}, "actions": []string{"kube"}, "version": 1})
+	putRaw(t, s, bucketAccessRules, "ar-none", map[string]any{"id": "ar-none", "name": "nothing at all", "subjects": carol,
+		"machines": map[string]any{"names": []string{"db"}}, "actions": []string{}, "version": 1})
+	putRaw(t, s, bucketAccessRules, "ar-clip", map[string]any{"id": "ar-clip", "name": "the clipboard alone", "subjects": carol,
+		"machines": map[string]any{"names": []string{"web"}}, "actions": []string{"copy", "paste"}, "version": 1})
+	putRaw(t, s, bucketAccessRules, "ar-new", map[string]any{"id": "ar-new", "name": "written since", "subjects": carol,
+		"machines": map[string]any{"names": []string{"db"}}, "version": 1})
+
+	// what each could do something on before, by machine and account: the clipboard alone was nothing
+	before := map[string]map[string][]string{
+		"bob":   {"web": {"deploy"}, "db": {"beacon"}},
+		"carol": {"db": {"beacon"}},
+	}
+	unsimplify(t, s)
+	if err := s.SimplifyAccessRules(); err != nil {
+		t.Fatal(err)
+	}
+
+	// nobody lost reach, and what each rule gave it now gives in every way
+	for who, reach := range before {
+		p, _ := s.AccountPrincipal(who)
+		for name, accounts := range reach {
+			m, _ := s.Machine(name)
+			for _, account := range accounts {
+				if !p.Allows(m, account) {
+					t.Errorf("%s lost %s as %s", who, name, account)
+				}
+			}
+		}
+	}
+	web, _ := s.Machine("web")
+	bobP, _ := s.AccountPrincipal("bob")
+	if !bobP.Allows(web, "deploy") || bobP.Allows(web, "root") {
+		t.Errorf("bob's rule for reading web is a use rule as deploy alone: %v", bobP.Grants(web))
+	}
+	carolP, _ := s.AccountPrincipal("carol")
+	prod, _ := s.Cluster("prod")
+	if !carolP.CoversCluster(prod) {
+		t.Error("kube became using the rule's clusters")
+	}
+	if carolP.Allows(web, "deploy") {
+		t.Error("a rule with the clipboard's actions alone gives web")
+	}
+	for _, id := range []string{"ar-none", "ar-clip"} {
+		if _, ok := s.AccessRule(id); ok {
+			t.Errorf("%s, with no action left, is kept", id)
+		}
+	}
+	if r, ok := s.AccessRule("ar-new"); !ok || r.Version != 1 {
+		t.Errorf("a rule written since: %+v %v", r, ok)
+	}
+	var raw string
+	_ = s.db.View(func(tx kv.Tx) error { raw = string(tx.Get(bucketAccessRules, []byte("ar-all"))); return nil })
+	if strings.Contains(raw, "actions") {
+		t.Errorf("a rule keeps its actions: %s", raw)
+	}
+
+	entries := migrationEntries(s)
+	if e := entries["rule:ar-read"]; !strings.Contains(e.Detail, "actions download became use") {
+		t.Errorf("the widened rule's entry: %+v", e)
+	}
+	if e := entries["rule:ar-none"]; !strings.Contains(e.Detail, `"nothing at all" removed`) {
+		t.Errorf("the removed rule's entry: %+v", e)
+	}
+	if e := entries["rule:ar-clip"]; !strings.Contains(e.Detail, `"the clipboard alone" removed`) || !strings.Contains(e.Detail, "copy,paste") {
+		t.Errorf("the clipboard rule's entry: %+v", e)
+	}
+	for _, id := range []string{"rule:ar-all", "rule:ar-kube", "rule:ar-new"} {
+		if e, ok := entries[id]; ok {
+			t.Errorf("%s changed nothing that matters, and is logged: %+v", id, e)
+		}
 	}
 }

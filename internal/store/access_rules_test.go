@@ -216,15 +216,13 @@ func TestMigrateAccessRulesKeepsReach(t *testing.T) {
 				if got := p.Covers(m); got != want {
 					t.Errorf("%s at +%s covers %s: %v, before rules %v", sub.name, at.Sub(start), m, got, want)
 				}
-				// and as every account, for every action, wherever it reaches (machines:ssh aside)
+				// and uses it as every account wherever it reaches (machines:ssh aside)
 				if !p.Has("machines:ssh") {
 					continue
 				}
 				for _, account := range machinesNow[m].AccountNames() {
-					for _, action := range Actions {
-						if got := p.Allows(machinesNow[m], account, action); got != want {
-							t.Errorf("%s at +%s %s on %s as %s: %v, want %v", sub.name, at.Sub(start), action, m, account, got, want)
-						}
+					if got := p.Allows(machinesNow[m], account); got != want {
+						t.Errorf("%s at +%s on %s as %s: %v, want %v", sub.name, at.Sub(start), m, account, got, want)
 					}
 				}
 			}
@@ -288,7 +286,7 @@ func TestAccessRules(t *testing.T) {
 
 	_, r, err := s.SaveAccessRule(AccessRule{Name: "Databases for bob", Subjects: []Subject{{Kind: SubjectPerson, Name: "bob"}},
 		Machines: MachineSelector{Groups: []string{prod.ID}, Labels: []LabelSelector{{Key: "env", Value: "prod"}}},
-		Accounts: []string{"deploy", "beacon"}, Actions: []string{ActionShell, ActionDownload}}, 0, "alice", "test", nil)
+		Accounts: []string{"deploy", "beacon"}}, 0, "alice", "test", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,27 +299,25 @@ func TestAccessRules(t *testing.T) {
 		t.Error("a group or a label selects a critical machine")
 	case p.Reaches("lab"):
 		t.Error("a machine no rule selects")
-	case !p.Allows(machine("web"), "deploy", ActionShell) || p.Allows(machine("web"), "root", ActionShell):
+	case !p.Allows(machine("web"), "deploy") || p.Allows(machine("web"), "root"):
 		t.Error("the accounts a rule names")
-	case p.Allows(machine("web"), "deploy", ActionUpload) || p.Allows(machine("pg"), "beacon", ActionExec):
-		t.Error("an action the rule does not give")
-	case fmt.Sprint(p.Grants(machine("web"))) != fmt.Sprint([]AccountGrant{{Account: "deploy", Actions: []string{ActionShell, ActionDownload}}}):
+	case fmt.Sprint(p.Grants(machine("web"))) != fmt.Sprint([]AccountGrant{{Account: "deploy"}}):
 		t.Errorf("grants: %+v", p.Grants(machine("web")))
 	}
 
 	// a critical machine by name; an agent within its owner
 	if _, _, err := s.SaveAccessRule(AccessRule{Name: "vault", Subjects: []Subject{{Kind: SubjectPerson, Name: "bob"}, {Kind: SubjectAgent, Name: "helper"}},
-		Machines: MachineSelector{Names: []string{"vault"}}, Actions: []string{ActionExec}}, 0, "alice", "test", nil); err == nil {
+		Machines: MachineSelector{Names: []string{"vault"}}}, 0, "alice", "test", nil); err == nil {
 		t.Error("a rule for an agent that does not exist")
 	}
 	if _, err := s.CreateAgent(Agent{Name: "helper", Owner: "bob", Preset: "oncall", MachineAccess: AllAccess()}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.SaveAccessRule(AccessRule{Name: "vault", Subjects: []Subject{{Kind: SubjectPerson, Name: "bob"}},
-		Machines: MachineSelector{Names: []string{"vault"}}, Actions: []string{ActionExec}}, 0, "alice", "test", nil); err != nil {
+		Machines: MachineSelector{Names: []string{"vault"}}}, 0, "alice", "test", nil); err != nil {
 		t.Fatal(err)
 	}
-	if p := bob(); !p.Reaches("vault") || !p.Allows(machine("vault"), "beacon", ActionExec) {
+	if p := bob(); !p.Reaches("vault") || !p.Allows(machine("vault"), "beacon") {
 		t.Errorf("a critical machine named: %+v", p.MachineAccess)
 	}
 	if _, _, err := s.CreateAgentToken("helper", 30*24*time.Hour, "bob"); err != nil {
@@ -333,8 +329,8 @@ func TestAccessRules(t *testing.T) {
 		t.Error("an agent beyond its owner")
 	case agent.Reaches("vault"):
 		t.Error("an agent's all reaches a critical machine its owner was named")
-	case !agent.Allows(machine("web"), "deploy", ActionShell) || agent.Allows(machine("web"), "deploy", ActionUpload):
-		t.Error("an agent may do what its own rule and its owner's both allow")
+	case !agent.Allows(machine("web"), "deploy") || agent.Allows(machine("web"), "root"):
+		t.Error("an agent may use what its own rule and its owner's both allow")
 	}
 
 	// validity and the switch
@@ -421,45 +417,5 @@ func TestMachineAssets(t *testing.T) {
 	if _, restored, err := s.PatchMachineMetadata("web", MachineMetadataUpdate{IfVersion: &cur}, h.Revisions[len(h.Revisions)-1].Version, "alice", "test", nil); err != nil ||
 		!slices.Equal(restored.AccountNames(), []string{"beacon"}) || len(restored.Labels) != 0 {
 		t.Errorf("restored: %+v %v", restored, err)
-	}
-}
-
-// TestClipboardActionsAdded: a database from before the copy and paste actions gives them, once, to every
-// rule that allows a shell, so that nobody's terminal loses copying and pasting; a rule without a shell
-// does not get them, and a rule changed afterwards keeps what it was given.
-func TestClipboardActionsAdded(t *testing.T) {
-	s, _ := openTest(t)
-	owner(t, s, "alice")
-	invite(t, s, "bob", "oncall")
-	put := func(r AccessRule) {
-		t.Helper()
-		putRaw(t, s, bucketAccessRules, r.ID, r)
-	}
-	put(AccessRule{ID: "ar-shell", Name: "shell", Subjects: []Subject{{Kind: SubjectPerson, Name: "bob"}}, Machines: MachineSelector{All: true},
-		Actions: []string{ActionShell, ActionExec}, Version: 1})
-	put(AccessRule{ID: "ar-exec", Name: "exec", Subjects: []Subject{{Kind: SubjectPerson, Name: "bob"}}, Machines: MachineSelector{All: true},
-		Actions: []string{ActionExec}, Version: 1})
-	if err := s.db.Update(func(tx kv.Tx) error { return tx.Delete(bucketMeta, metaClipboardActions) }); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.addClipboardActions(); err != nil {
-		t.Fatal(err)
-	}
-	if r, _ := s.AccessRule("ar-shell"); strings.Join(r.Actions, ",") != "shell,exec,copy,paste" {
-		t.Errorf("a rule with a shell: %v", r.Actions)
-	}
-	if r, _ := s.AccessRule("ar-exec"); strings.Join(r.Actions, ",") != "exec" {
-		t.Errorf("a rule without a shell: %v", r.Actions)
-	}
-	r, _ := s.AccessRule("ar-shell")
-	r.Actions = []string{ActionShell}
-	if _, _, err := s.SaveAccessRule(r, 0, "alice", "test", nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.addClipboardActions(); err != nil {
-		t.Fatal(err)
-	}
-	if r, _ := s.AccessRule("ar-shell"); strings.Join(r.Actions, ",") != "shell" {
-		t.Errorf("once only: %v", r.Actions)
 	}
 }

@@ -14,34 +14,18 @@ import (
 )
 
 // The channels of an agent's or a person's own SSH connection: sessions (a shell, a command, SFTP)
-// and forwarded ports. Each is checked against the access rules for what it does as it starts: a shell
-// takes shell, a command exec (or upload or download for scp and rsync's server side), SFTP upload or
-// download (each operation is checked, sftp.go), a forwarded port forward. A shell's lines are recorded
-// as far as they can be told (screen.go).
+// and forwarded ports. Each is checked against the access rules as it starts, and SFTP at each
+// operation (sftp.go): the machine is theirs to use as the account, or it is not. A shell's lines are
+// recorded as far as they can be told (screen.go), and scp's and rsync's copies as file transfers.
 
-// authorize checks the request that starts a session's operation, and returns the actions it needs and
-// what it copies when it is scp or rsync.
-func (c *conn) authorize(typ, payload string) ([]string, transferCommand, error) {
-	switch typ {
-	case "shell":
-		return []string{store.ActionShell}, transferCommand{}, c.g.stillCheck(c.who, c.machine, store.ActionShell)
-	case "exec":
-		if tr := classifyTransfer(payload); tr.op != "" {
-			return []string{tr.op}, tr, c.g.stillCheck(c.who, c.machine, tr.op)
-		}
-		return []string{store.ActionExec}, transferCommand{}, c.g.stillCheck(c.who, c.machine, store.ActionExec)
-	case "subsystem":
-		if payload != "sftp" {
-			return []string{store.ActionExec}, transferCommand{}, c.g.stillCheck(c.who, c.machine, store.ActionExec)
-		}
-		up := c.g.stillCheck(c.who, c.machine, store.ActionUpload)
-		down := c.g.stillCheck(c.who, c.machine, store.ActionDownload)
-		if up != nil && down != nil {
-			return nil, transferCommand{}, down
-		}
-		return nil, transferCommand{}, nil
+// authorize checks the request that starts a session's operation, and returns what it copies when it is
+// scp or rsync.
+func (c *conn) authorize(typ, payload string) (transferCommand, error) {
+	var tr transferCommand
+	if typ == "exec" {
+		tr = classifyTransfer(payload)
 	}
-	return nil, transferCommand{}, nil
+	return tr, c.g.stillCheck(c.who, c.machine)
 }
 
 // session relays one session channel between the agent and the machine.
@@ -148,7 +132,7 @@ func (c *conn) session(nc ssh.NewChannel) {
 					_ = ssh.Unmarshal(payload, &p)
 					arg = p.Text
 				}
-				actions, transfer, err := c.authorize(typ, arg)
+				transfer, err := c.authorize(typ, arg)
 				if startErr = err; startErr != nil {
 					c.g.refuseAudit(c.who, c.machine.Name, startErr)
 					break
@@ -174,7 +158,7 @@ func (c *conn) session(nc ssh.NewChannel) {
 				if startErr == nil {
 					m := c.machine
 					untrackMu.Lock()
-					untrack = c.g.trackPart(func() { _ = tch.Close() }, c.who, &m, actions...)
+					untrack = c.g.trackPart(func() { _ = tch.Close() }, c.who, &m)
 					untrackMu.Unlock()
 				}
 			}
@@ -284,7 +268,7 @@ func (c *conn) session(nc ssh.NewChannel) {
 	switch {
 	case transfer.op != "":
 		size := t.BytesIn
-		if transfer.op == store.ActionDownload {
+		if transfer.op == store.TransferDownload {
 			size = t.BytesOut
 		}
 		var failed error
@@ -329,8 +313,7 @@ func copyInput(dst io.Writer, src io.Reader, s *session, lines *lineLog) {
 	}
 }
 
-// forward relays a forwarded port (ssh -L) to the machine and files where it went. It takes the forward
-// action. A forward to a database's port has the statements sent through it recorded (dbinspect.go).
+// forward relays a forwarded port (ssh -L) to the machine and files where it went. A forward to a database's port has the statements sent through it recorded (dbinspect.go).
 func (c *conn) forward(nc ssh.NewChannel) {
 	var p struct {
 		Host     string
@@ -339,7 +322,7 @@ func (c *conn) forward(nc ssh.NewChannel) {
 		OrigPort uint32
 	}
 	_ = ssh.Unmarshal(nc.ExtraData(), &p)
-	if err := c.g.stillCheck(c.who, c.machine, store.ActionForward); err != nil {
+	if err := c.g.stillCheck(c.who, c.machine); err != nil {
 		c.g.refuseAudit(c.who, c.machine.Name, err)
 		refuse(nc, err)
 		return
@@ -368,7 +351,7 @@ func (c *conn) forward(nc ssh.NewChannel) {
 		return
 	}
 	m := c.machine
-	untrack := c.g.trackPart(func() { _ = tch.Close(); _ = ach.Close() }, c.who, &m, store.ActionForward)
+	untrack := c.g.trackPart(func() { _ = tch.Close(); _ = ach.Close() }, c.who, &m)
 	defer untrack()
 	s.terminate = func() { _ = tch.Close(); _ = ach.Close() }
 	go ssh.DiscardRequests(areqs)

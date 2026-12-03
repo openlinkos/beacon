@@ -593,7 +593,7 @@ func TestTelnetTerminateRecheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, rule, err := e.st.SaveAccessRule(store.AccessRule{Name: "switches", Subjects: []store.Subject{{Kind: store.SubjectPerson, Name: "bob"}},
-		Machines: store.MachineSelector{Names: []string{"switch-1"}}, Actions: []string{store.ActionShell}}, 0, "alice", "test", nil)
+		Machines: store.MachineSelector{Names: []string{"switch-1"}}}, 0, "alice", "test", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

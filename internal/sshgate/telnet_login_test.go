@@ -262,7 +262,7 @@ func TestTelnetSignInFails(t *testing.T) {
 // what it printed without the echo and the prompt, with no exit status and a note that says so. A pager
 // is answered; a command still running at the timeout ends the run; the password is taken out of what
 // the device prints, there and in every record; each line is a command record and a command of the
-// transcript, with its output; access rules give exec, not shell.
+// transcript, with its output; an access rule that does not give the device's account refuses it.
 func TestTelnetRun(t *testing.T) {
 	e := telnetPeople(t)
 	ctx := context.Background()
@@ -317,17 +317,17 @@ func TestTelnetRun(t *testing.T) {
 		t.Errorf("a command that does not end: %+v %v", r, err)
 	}
 
-	e.ruled(t, store.AccessRule{Machines: store.MachineSelector{Names: []string{"switch-1"}}, Actions: []string{store.ActionShell}})
+	e.ruled(t, store.AccessRule{Machines: store.MachineSelector{Names: []string{"switch-1"}}, Accounts: []string{"nobody"}})
 	if _, err := e.g.Run(ctx, telnetAgent, "switch-1", RunInput{Command: "show version"}); !errors.Is(err, ErrDenied) {
-		t.Errorf("run with shell alone: %v", err)
+		t.Errorf("run as an account no rule gives: %v", err)
 	}
 	e.noSecretAnywhere(t)
 }
 
 // TestTelnetAgentSSH: an agent's ssh to a Telnet device through the channel gets its shell, signed in by
 // Beacon: the lines it types reach the device, the session is recorded with the agent's lines as its
-// commands, and it ends with exit status 0 when the device closes it. An access
-// rule without shell refuses it.
+// commands, and it ends with exit status 0 when the device closes it. An access rule that does not give
+// the device's account refuses it.
 func TestTelnetAgentSSH(t *testing.T) {
 	e := telnetPeople(t)
 	dev := e.telnetDeviceAt(t, "switch-1", "router", map[string]route{})
@@ -382,7 +382,7 @@ func TestTelnetAgentSSH(t *testing.T) {
 		t.Errorf("the transcript: %+v", full.Commands)
 	}
 
-	e.ruled(t, store.AccessRule{Machines: store.MachineSelector{Names: []string{"switch-1"}}, Actions: []string{store.ActionExec}})
+	e.ruled(t, store.AccessRule{Machines: store.MachineSelector{Names: []string{"switch-1"}}, Accounts: []string{"nobody"}})
 	cl2, err := e.client(t, "switch-1", e.agentKey)
 	if err != nil {
 		t.Fatal(err)
@@ -393,11 +393,8 @@ func TestTelnetAgentSSH(t *testing.T) {
 	s2.Stderr = &errb
 	if err := s2.Shell(); err == nil {
 		if werr := s2.Wait(); werr == nil || !strings.Contains(errb.String(), "access rules do not allow") {
-			t.Errorf("a shell with exec alone: %v %q", werr, errb.String())
+			t.Errorf("a shell as an account no rule gives: %v %q", werr, errb.String())
 		}
-	}
-	if r, err := e.g.Run(context.Background(), telnetAgent, "switch-1", RunInput{Command: "show version"}); err != nil || r.Stdout == "" {
-		t.Errorf("run with exec alone: %+v %v", r, err)
 	}
 	e.noSecretAnywhere(t)
 }

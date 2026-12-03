@@ -440,10 +440,11 @@ func optionalTime(v *string, into *time.Time) error {
 	return nil
 }
 
-// ruleInput is an access rule as POST sends it whole and PATCH sends what changes. Sources, Windows and
-// TimeZone were the rules' conditions, which are gone: an empty list or a time zone alone is taken and
-// ignored, as earlier scripts send them; a network or a time window is refused rather than dropped, so
-// that nobody believes a rule narrower than it is.
+// ruleInput is an access rule as POST sends it whole and PATCH sends what changes. A rule lets its
+// subjects use what it selects: Actions, which earlier scripts send, is taken and ignored. Sources,
+// Windows and TimeZone were the rules' conditions, which are gone: an empty list or a time zone alone is
+// taken and ignored, as earlier scripts send them; a network or a time window is refused rather than
+// dropped, so that nobody believes a rule narrower than it is.
 type ruleInput struct {
 	Name        *string                `json:"name"`
 	Description *string                `json:"description"`
@@ -451,7 +452,7 @@ type ruleInput struct {
 	Machines    *store.MachineSelector `json:"machines"`
 	Clusters    *store.MachineSelector `json:"clusters"`
 	Accounts    *[]string              `json:"accounts"`
-	Actions     *[]string              `json:"actions"`
+	Actions     []string               `json:"actions"` // ignored
 	ValidFrom   *string                `json:"valid_from"`
 	ValidUntil  *string                `json:"valid_until"`
 	Sources     []string               `json:"sources"`
@@ -497,9 +498,6 @@ func (s *Server) saveAccessRule(w http.ResponseWriter, r *http.Request, who brid
 	}
 	if in.Accounts != nil {
 		rule.Accounts = *in.Accounts
-	}
-	if in.Actions != nil {
-		rule.Actions = *in.Actions
 	}
 	if in.Enabled != nil {
 		rule.Disabled = !*in.Enabled
