@@ -1,7 +1,9 @@
 // Package channels is where alerts are told besides the on-call people: notification channels of
-// fourteen kinds (a signed JSON webhook, Slack, Discord, Telegram, Microsoft Teams, email, a Feishu or
-// DingTalk or WeCom group bot, Pushover, Bark, ntfy, Gotify, Matrix). Each keeps its provider's settings
-// and, sealed with the master key, its secrets, which are never shown again. A monitor names its
+// twenty-eight kinds (a signed JSON webhook; Slack, Discord, Telegram, Microsoft Teams, Google Chat,
+// Mattermost and Rocket.Chat; email; a Feishu, DingTalk or WeCom group bot, ServerChan, PushPlus and
+// PushDeer; Pushover, Pushbullet, Bark, ntfy, Gotify and Home Assistant; Matrix, Signal and LINE; the
+// incident tools PagerDuty, Opsgenie and Splunk On-Call; SMS by Twilio). Each keeps its provider's
+// settings and, sealed with the master key, its secrets, which are never shown again. A monitor names its
 // channels; an alert without a monitor, or whose monitor names none, goes to the default channels.
 // Firing, recovery and reminders while a monitor stays down wait in a queue in the database until
 // delivered, retried with growing pauses for a day, so that a restart or an outage of a provider loses
@@ -269,7 +271,8 @@ func check(typ string, settings, all map[string]string) error {
 			return fmt.Errorf("%w: %s is one line of at most 4096 characters", ErrBadInput, f.Name)
 		}
 	}
-	if typ == "email" {
+	switch typ {
+	case "email":
 		for _, a := range strings.Split(all["to"], ",") {
 			if a = strings.TrimSpace(a); a != "" {
 				if _, err := mail.ParseAddress(a); err != nil {
@@ -277,9 +280,24 @@ func check(typ string, settings, all map[string]string) error {
 				}
 			}
 		}
+	case "signal":
+		if len(list(all["recipients"])) == 0 {
+			return fmt.Errorf("%w: recipients is a list of phone numbers or group ids separated by commas", ErrBadInput)
+		}
+	case "home_assistant":
+		if !notifyServiceRe.MatchString(all["service"]) {
+			return fmt.Errorf("%w: service is the name of a notify action, such as mobile_app_my_phone", ErrBadInput)
+		}
+	case "serverchan":
+		if strings.HasPrefix(strings.ToLower(all["send_key"]), "sctp") {
+			return fmt.Errorf("%w: send_key is a ServerChan Turbo SendKey (SCT...); ServerChan 3 keys (sctp...) are not supported", ErrBadInput)
+		}
 	}
 	return nil
 }
+
+// notifyServiceRe is a Home Assistant notify action, with or without its domain.
+var notifyServiceRe = regexp.MustCompile(`^(notify\.)?[a-z0-9_]+$`)
 
 func (s *Service) seal(id string, values map[string]string) ([]byte, []string, error) {
 	var names []string

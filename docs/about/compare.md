@@ -71,7 +71,7 @@ Beacon also checks container registries, Git repositories and when a domain's re
 
 | What Uptime Kuma has | Beacon | Notes |
 | --- | --- | --- |
-| Many notification services | Partial | 14: a signed webhook, Slack, Discord, Telegram, Microsoft Teams, email, Feishu, DingTalk, WeCom, Pushover, Bark, ntfy, Gotify and Matrix. Uptime Kuma has about 90 ([Notification channels](../guide/monitoring.md#channels)) |
+| Many notification services | Partial | 28: a signed webhook; Slack, Discord, Telegram, Microsoft Teams, Google Chat, Mattermost and Rocket.Chat; email; Feishu, DingTalk, WeCom, ServerChan, PushPlus and PushDeer; Pushover, Pushbullet, Bark, ntfy, Gotify and Home Assistant; Matrix, Signal and LINE; PagerDuty, Opsgenie and Splunk On-Call, which close on recovery the incident the firing opened; and SMS through Twilio. Uptime Kuma has about 90 ([Notification channels](../guide/monitoring.md#channels)) |
 | A **Test** button | Yes | [Notification channels](../guide/monitoring.md#channels) |
 | Default channels, and adding a channel to every monitor | Yes | [Notification channels](../guide/monitoring.md#channels) |
 | Message templates of your own | Yes | A title and a body per channel, with placeholders or Go templates, previewed in the channel's form; a small, safe set of functions rather than LiquidJS ([Message templates](../guide/monitoring.md#message-templates)) |
@@ -361,7 +361,7 @@ Every row above marked Partial or No, in one place.
 
 **Monitoring, against Uptime Kuma:**
 
-- Partial: JSON queries (a path, not JSONata); DNS (no CAA or SOA); Docker (each probe's own host only); MongoDB (no command of your own); MQTT (connection only); gRPC (health service only); notification services (14 against about 90); analytics and hiding a page from search engines (hiding only); badges (uptime over 24 hours or 30 days, the latest response time); languages (English and Chinese); Prometheus metrics (results by location, not the monitors' state); how long history is kept (set on VictoriaMetrics).
+- Partial: JSON queries (a path, not JSONata); DNS (no CAA or SOA); Docker (each probe's own host only); MongoDB (no command of your own); MQTT (connection only); gRPC (health service only); notification services (28 against about 90); analytics and hiding a page from search engines (hiding only); badges (uptime over 24 hours or 30 days, the latest response time); languages (English and Chinese); Prometheus metrics (results by location, not the monitors' state); how long history is kept (set on VictoriaMetrics).
 - No: Microsoft SQL Server, Kafka, RabbitMQ, RADIUS, SNMP, game servers, a real browser and Tailscale monitors; NTLM, OAuth 2 and client certificates; HTTP and SOCKS proxies.
 
 **The bastion, against JumpServer:**
