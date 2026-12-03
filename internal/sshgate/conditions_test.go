@@ -24,6 +24,8 @@ func TestRuleConditionsOnTheChannel(t *testing.T) {
 	e := setup(t)
 	e.run(t, "box", "true") // the channel serves (and has read the store's clock as it started): the clock may change
 	e.waitOpen(t, 0)
+	// the session leaves the open list before it writes its audit entry, which reads the clock
+	waitFor(t, "the first session's audit entry", func() bool { a := e.st.AuditLog(1); return len(a) == 1 && a[0].Action == "ssh_exec" })
 	var mu sync.Mutex
 	clock := time.Now().UTC()
 	now := func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }
