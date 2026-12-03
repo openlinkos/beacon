@@ -193,6 +193,39 @@ type env struct {
 	bot      *posted
 	dir      string
 	dbPath   string // the store's database file
+	clock    *storeClock
+}
+
+// storeClock is the store's clock in these tests: the real time until a test sets or moves it. The
+// channel's goroutines read it while sessions finish, so a test changes the time here, never with
+// the store's SetClock.
+type storeClock struct {
+	mu    sync.Mutex
+	fixed time.Time // zero: the real time, moved by shift
+	shift time.Duration
+}
+
+func (c *storeClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.fixed.IsZero() {
+		return c.fixed
+	}
+	return time.Now().Add(c.shift)
+}
+
+// set holds the clock at t.
+func (c *storeClock) set(t time.Time) { c.mu.Lock(); c.fixed = t; c.mu.Unlock() }
+
+// add moves the clock on by d, held or not.
+func (c *storeClock) add(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.fixed.IsZero() {
+		c.shift += d
+	} else {
+		c.fixed = c.fixed.Add(d)
+	}
 }
 
 func needShell(t *testing.T) {
@@ -213,8 +246,10 @@ func setup(t *testing.T, scopes ...string) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	clock := &storeClock{}
+	st.SetClock(clock.now)
 	ca := signer(t)
-	e := &env{st: st, dbPath: dbPath, tg: newTarget(t, ca.PublicKey()), nat: newTarget(t, ca.PublicKey()), agentKey: signer(t), bot: &posted{}, dir: t.TempDir()}
+	e := &env{st: st, dbPath: dbPath, clock: clock, tg: newTarget(t, ca.PublicKey()), nat: newTarget(t, ca.PublicKey()), agentKey: signer(t), bot: &posted{}, dir: t.TempDir()}
 	g, err := New(Deps{Store: st, HostKey: signer(t), CA: ca, Dir: e.dir, Keep: 24 * time.Hour, Bot: e.bot, Lang: i18n.EN})
 	if err != nil {
 		t.Fatal(err)

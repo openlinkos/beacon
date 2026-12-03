@@ -342,7 +342,7 @@ func TestRefusedKeysAnswerAsUnknown(t *testing.T) {
 	}
 	// the live key the client never signed with is no refusal: Beacon took it
 	refusals(3)
-	e.st.SetClock(func() time.Time { return time.Now().Add(48 * time.Hour) }) // past the tokens' expiry
+	e.clock.add(48 * time.Hour) // past the tokens' expiry
 	if offered(e.agentKey) {
 		t.Error("an expired token's key was taken when offered")
 	}

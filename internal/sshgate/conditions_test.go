@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/netip"
-	"sync"
 	"testing"
 	"time"
 
@@ -22,14 +21,10 @@ func TestRuleConditionsOnTheChannel(t *testing.T) {
 	needShell(t)
 	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
-	e.run(t, "box", "true") // the channel serves (and has read the store's clock as it started): the clock may change
+	e.run(t, "box", "true") // the channel serves
 	e.waitOpen(t, 0)
-	// the session leaves the open list before it writes its audit entry, which reads the clock
-	waitFor(t, "the first session's audit entry", func() bool { a := e.st.AuditLog(1); return len(a) == 1 && a[0].Action == "ssh_exec" })
-	var mu sync.Mutex
 	clock := time.Now().UTC()
-	now := func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }
-	e.st.SetClock(now)
+	e.clock.set(clock)
 	code, _, _ := e.st.CreateSetupLink()
 	if _, err := e.st.Join(code, "alice", "", "correct horse battery"); err != nil {
 		t.Fatal(err)
@@ -94,9 +89,8 @@ func TestRuleConditionsOnTheChannel(t *testing.T) {
 	}
 	done := e.open(t, key)
 	alive(t, done, "a recheck within the window")
-	mu.Lock()
 	clock = clock.Add(90 * time.Minute)
-	mu.Unlock()
+	e.clock.set(clock)
 	if n := e.g.Recheck(); n != 1 {
 		t.Errorf("Recheck after the window closed %d, want 1", n)
 	}
