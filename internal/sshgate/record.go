@@ -238,6 +238,9 @@ type shellLog struct {
 	// rules); ended each command as it ends. Either may be nil. They are called with mu held.
 	started func(command string, by *Actor) string
 	ended   func(Command)
+	// byLine lists each line entered as a command while no mark has come (enteredLine): a Telnet device
+	// prints no marks. Its commands have no exit status, and their records are the line screen's.
+	byLine bool
 }
 
 // integrated reports whether the shell integration's marks have come.
@@ -247,11 +250,57 @@ func (l *shellLog) integrated() bool {
 	return l.marked
 }
 
-// atPrompt reports whether what is typed now is a command line at the prompt.
+// atPrompt reports whether what is typed now is a command line at the prompt: always until a mark has
+// come, since it cannot be told.
 func (l *shellLog) atPrompt() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.state != 'C'
+	return !l.marked || l.state != 'C'
+}
+
+// enteredLine takes a line entered at a terminal whose shell prints no marks, by by (nil: the session's
+// own user), when the log goes by lines (byLine): the command of the line before ends, and this one
+// starts, its output what the device prints until the next line is entered.
+func (l *shellLog) enteredLine(line string, by *Actor, risk string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.byLine || l.marked {
+		return
+	}
+	l.endLine()
+	l.cur = &Command{Command: line, Started: l.now(), Offset: l.rec.offset(), Risk: risk}
+	if by != nil {
+		l.cur.By, l.cur.byKey = by.Name, by.Key
+	}
+	l.state = 'C'
+	l.rec.event("m", line)
+}
+
+// endLine ends the command of the line entered last (lineOutput). mu is held.
+func (l *shellLog) endLine() {
+	if l.cur == nil {
+		return
+	}
+	c := *l.cur
+	c.Ms = l.now().Sub(c.Started).Milliseconds()
+	c.Output = lineOutput(c, true)
+	l.commands = append(l.commands, c)
+	l.cur = nil
+}
+
+// lineOutput is what the device printed after a line entered: without the device's echo of the line,
+// when it came after the line was sent whole (pasted, say), and, once the next line is entered (next),
+// without its last line, the prompt that next line was typed at.
+func lineOutput(c Command, next bool) string {
+	out := strings.TrimLeft(strings.TrimPrefix(clean(c.Output), c.Command), "\n")
+	if next {
+		if i := strings.LastIndexByte(out, '\n'); i >= 0 {
+			out = out[:i]
+		} else {
+			out = ""
+		}
+	}
+	return strings.TrimRight(out, " \t\n")
 }
 
 var markStart = []byte("\x1b]133;")
@@ -361,6 +410,9 @@ func (l *shellLog) input(p []byte) { l.inputBy(p, nil) }
 func (l *shellLog) inputBy(p []byte, by *Actor) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.byLine && !l.marked { // each line is a command of its own (enteredLine)
+		return
+	}
 	switch l.state {
 	case 'B':
 		room := maxText - l.typed.Len()
@@ -399,7 +451,11 @@ func (l *shellLog) done() ([]Command, bool) {
 	out := append([]Command(nil), l.commands...)
 	if l.cur != nil {
 		c := *l.cur
-		c.Output = clean(c.Output)
+		if l.byLine && !l.marked {
+			c.Output = lineOutput(c, false)
+		} else {
+			c.Output = clean(c.Output)
+		}
 		c.Ms = l.now().Sub(c.Started).Milliseconds()
 		out = append(out, c)
 	}

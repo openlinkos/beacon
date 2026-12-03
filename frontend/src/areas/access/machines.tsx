@@ -1,6 +1,7 @@
 // Machines: the tree of machine groups on the left, the machines in a table on the right, and a drawer
 // with one machine (/machines/:name): its accounts, groups and labels, who reaches it, what it needs to
-// trust Beacon, a check of its SSH and its settings' history. Everything goes through the REST API.
+// trust Beacon, a check of its SSH and its settings' history. A Telnet device has no accounts, host key
+// or setup to show, and says plainly that Telnet is not encrypted. Everything goes through the REST API.
 import { useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
@@ -11,7 +12,7 @@ import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, Menu, Modal, PageHeader, Tag, Tree, copyText, toast, useConfirm } from '../../ui'
 import type { Column, TreeNode } from '../../ui'
 import { ImportMachines } from './import'
-import { actionText, databaseText, enc } from './types'
+import { actionText, databaseText, enc, isTelnet, protocolText } from './types'
 import type { MachineAccount, MachineDatabase, MachineDetail, MachineGroup, MachineList, Machine, Reacher, SSHState } from './types'
 
 const ALL = '*'
@@ -72,6 +73,20 @@ function descendants(groups: MachineGroup[], id: string): Set<string> {
     for (const g of groups) if (g.parent && out.has(g.parent) && !out.has(g.id)) { out.add(g.id); grew = true }
   }
   return out
+}
+
+// TelnetWarning says what a Telnet device is, wherever one is added or shown.
+function TelnetWarning() {
+  const { t } = useI18n()
+  return (
+    <div className="check-result bad" role="note">
+      <Icon name="circle-alert" size="xs" />
+      <div className="check-result-body">
+        <strong>{t('Telnet is not encrypted')}</strong>
+        <p>{t('Beacon cannot verify the device, and anyone on the way can read what passes, passwords included. Use it only on networks you trust, or through a gateway in the device\'s network. People open it in the terminal and sign in at its prompt; agents and the tools do not reach it.')}</p>
+      </div>
+    </div>
+  )
 }
 
 function ConnectionPill({ m }: { m: Machine }) {
@@ -141,13 +156,21 @@ export function MachinesPage({ selected }: { selected?: string }) {
     },
     { key: 'address', header: t('Address'), width: '150px', render: m => m.connector ? <span className="muted-text nowrap">{t('Behind NAT')}</span> : <code className="mono-text nowrap">{m.address}</code>, value: m => m.address },
     {
+      key: 'protocol', header: t('Protocol'), width: '90px', value: m => protocolText(m.protocol),
+      render: m => isTelnet(m)
+        ? <span className="pill-status warning" title={t('Telnet is not encrypted')}>{protocolText(m.protocol)}</span>
+        : <span className="muted-text">{protocolText(m.protocol)}</span>,
+    },
+    {
       key: 'accounts', header: t('Accounts'), searchable: true,
-      value: m => m.accounts.map(a => a.name).join(' '),
-      render: m => (
-        <span className="account-names">
-          {m.accounts.map(a => <code key={a.name} className={m.access.some(g => g.account === a.name) ? undefined : 'muted-text'} title={a.note}>{a.name}</code>)}
-        </span>
-      ),
+      value: m => (isTelnet(m) ? '' : m.accounts.map(a => a.name).join(' ')),
+      render: m => isTelnet(m)
+        ? <span className="muted-text">{t('At its prompt')}</span>
+        : (
+          <span className="account-names">
+            {m.accounts.map(a => <code key={a.name} className={m.access.some(g => g.account === a.name) ? undefined : 'muted-text'} title={a.note}>{a.name}</code>)}
+          </span>
+        ),
     },
     {
       key: 'labels', header: t('Labels'), phone: false, value: m => Object.keys(m.labels).join(' '),
@@ -400,17 +423,30 @@ const checkWords: Record<string, string> = {
   authentication_incomplete: msg('The host key matched, but certificate login did not complete. Check the machine account, TrustedUserCAKeys and sshd logs.'),
   authentication_skipped: msg('The machine let Beacon in without using its certificate. Check the SSH service\'s authentication settings.'),
   timed_out: msg('The machine did not finish the check in 8 seconds. Check the connection and the SSH service.'),
+  telnet_silent: msg('The device took the connection but sent nothing within 5 seconds: it may wait for a key, or not speak Telnet.'),
+  telnet_closed: msg('The device closed the connection at once: it may take no more sessions, or none from this address.'),
 }
 
-function CheckResult({ check }: { check: Check }) {
+// What Check connection's outcomes mean on a Telnet device, where they differ.
+const telnetCheckWords: Record<string, string> = {
+  ready: msg('The device answered. Nothing verifies which device it is: Telnet has no host key.'),
+  unreachable: msg('Beacon could not connect to the device\'s address. Check the address, the firewall and its Telnet service.'),
+  timed_out: msg('The device did not answer in 8 seconds. Check the connection and its Telnet service.'),
+}
+
+function CheckResult({ check, telnet }: { check: Check; telnet?: boolean }) {
   const { t, format } = useI18n()
   const ready = check.status === 'ready'
+  const words = (telnet && telnetCheckWords[check.status]) || checkWords[check.status]
+  const title = telnet
+    ? (ready ? t('The device answered') : t('The device needs attention'))
+    : (ready ? t('Machine SSH is ready') : t('Machine SSH needs attention'))
   return (
     <div className={'check-result ' + (ready ? 'ok' : 'bad')} role="status">
       <Icon name={ready ? 'check-circle' : 'circle-alert'} size="xs" />
       <div className="check-result-body">
-        <strong>{ready ? t('Machine SSH is ready') : t('Machine SSH needs attention')}</strong>
-        <p>{checkWords[check.status] ? t(checkWords[check.status]) : t('The check stopped at: {status}', { status: check.status })}</p>
+        <strong>{title}</strong>
+        <p>{words ? t(words) : t('The check stopped at: {status}', { status: check.status })}</p>
         <small><code>{check.status}</code> · {format.dateTime(check.checked_at)}</small>
       </div>
     </div>
@@ -492,18 +528,21 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
     }
   }
   const shell = m?.access.find(a => a.actions.includes('shell'))
+  const telnet = isTelnet(m)
   return (
     <Drawer open wide title={name} subtitle={m?.note} onClose={onClose}
       footer={m && <>
         {writer && <button type="button" className="button danger drawer-foot-start" onClick={remove}><Icon name="trash" size="xs" /><span>{t('Remove')}</span></button>}
         {writer && <button type="button" className="button" onClick={() => setEditing(true)}><Icon name="edit" size="xs" /><span>{t('Edit')}</span></button>}
-        {m.reachable && <button type="button" className="button" onClick={runCheck} disabled={checking}><Icon name="shield-check" size="xs" /><span>{checking ? t('Checking…') : t('Check SSH')}</span></button>}
+        {m.reachable && <button type="button" className="button" onClick={runCheck} disabled={checking}><Icon name="shield-check" size="xs" /><span>{checking ? t('Checking…') : telnet ? t('Check connection') : t('Check SSH')}</span></button>}
         {shell && <a className="button primary" href={href('/terminal?machine=' + enc(name) + '&account=' + enc(shell.account))}><Icon name="terminal" size="xs" /><span>{t('Open terminal')}</span></a>}
       </>}>
       {!m ? <p className="muted-text">{t('Loading…')}</p> : (
         <>
+          {telnet && <TelnetWarning />}
           <dl className="facts">
             <div><dt>{t('Address')}</dt><dd className="fact-mono">{m.connector ? t('Behind NAT') : m.address}</dd></div>
+            <div><dt>{t('Protocol')}</dt><dd>{protocolText(m.protocol)}</dd></div>
             <div><dt>{t('Connection')}</dt><dd><ConnectionPill m={m} /></dd></div>
             {m.gateway && (
               <div><dt>{t('Gateway')}</dt><dd><a href={href('/machines/' + enc(m.gateway)) + location.search}>{m.gateway}</a> <small className="muted-text">{t('reaches {address} in its network', { address: m.address })}</small></dd></div>
@@ -515,14 +554,15 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
             )}
             <div><dt>{t('Operating system')}</dt><dd>{m.platform === 'linux' ? 'Linux' : t('Other')}</dd></div>
             <div><dt>{t('Core')}</dt><dd>{m.critical ? t('Yes: reached only by rules that name it') : t('No')}</dd></div>
-            <div className="fact-wide"><dt>{t('Host key')}</dt><dd className="fact-mono">{m.host_key_fingerprint || t('Learned when it first connects')}</dd></div>
-            <div className="fact-wide"><dt>{t('Database ports')}</dt><dd>{m.databases?.length
+            <div className="fact-wide"><dt>{t('Host key')}</dt><dd className={telnet ? undefined : 'fact-mono'}>{telnet ? t('None: Telnet does not identify the device') : m.host_key_fingerprint || t('Learned when it first connects')}</dd></div>
+            {!telnet && <div className="fact-wide"><dt>{t('Database ports')}</dt><dd>{m.databases?.length
               ? m.databases.map(d => d.port + ' ' + databaseText(d.kind)).join(', ')
-              : t('None declared: 5432 is read as PostgreSQL and 3306 as MySQL')}</dd></div>
+              : t('None declared: 5432 is read as PostgreSQL and 3306 as MySQL')}</dd></div>}
+            {telnet && <div className="fact-wide"><dt>{t('Sign-in')}</dt><dd>{t('The person types the device\'s login at its prompt; what is typed at a password prompt is not recorded.')}</dd></div>}
             <div><dt>{t('Added')}</dt><dd>{format.dateTime(m.added)}{m.added_by ? ' · ' + m.added_by : ''}</dd></div>
           </dl>
-          {check && <CheckResult check={check} />}
-          <Section title={t('Accounts')}>
+          {check && <CheckResult check={check} telnet={telnet} />}
+          {!telnet && <Section title={t('Accounts')}>
             <ul className="account-list">
               {m.accounts.map((a, i) => {
                 const g = m.access.find(x => x.account === a.name)
@@ -538,7 +578,7 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
                 )
               })}
             </ul>
-          </Section>
+          </Section>}
           <Section title={t('Groups and labels')}>
             <p className="tag-list">
               {m.groups.length ? m.groups.map(g => <Tag key={g} name={paths.get(g) ?? g} />) : <span className="muted-text">{t('Not in a group')}</span>}
@@ -679,7 +719,8 @@ function problemText(t: (s: string, v?: Record<string, string | number>) => stri
 }
 
 // GatewaySelect picks the machine Beacon reaches another through, as ssh -J does: none, or a machine
-// Beacon reaches at its address or through its own connector (behind no gateway itself: one hop).
+// Beacon reaches over SSH at its address or through its own connector (behind no gateway itself: one
+// hop; a Telnet device is nobody's gateway).
 function GatewaySelect({ id, machines, self, value, disabled, onChange }: {
   id: string
   machines: Machine[]
@@ -689,7 +730,7 @@ function GatewaySelect({ id, machines, self, value, disabled, onChange }: {
   onChange: (v: string) => void
 }) {
   const { t } = useI18n()
-  const candidates = machines.filter(m => !m.gateway && m.name !== self)
+  const candidates = machines.filter(m => !m.gateway && m.name !== self && !isTelnet(m))
   return (
     <select id={id} value={value} disabled={disabled} onChange={e => onChange(e.target.value)}>
       <option value="">{t('None: Beacon connects to it itself')}</option>
@@ -711,6 +752,7 @@ function EditMachine({ machine, groups, machines, onClose, onSaved }: { machine:
   const [databases, setDatabases] = useState<MachineDatabase[]>(machine.databases ?? [])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const telnet = isTelnet(machine)
   async function save(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
@@ -722,7 +764,8 @@ function EditMachine({ machine, groups, machines, onClose, onSaved }: { machine:
     if (critical !== !!machine.critical) body.critical = critical
     if (gateway !== (machine.gateway ?? '')) body.gateway = gateway
     const named = accounts.filter(a => a.name)
-    if (JSON.stringify(named) !== JSON.stringify(machine.accounts)) body.accounts = named
+    if (!telnet && JSON.stringify(named) !== JSON.stringify(machine.accounts)) body.accounts = named
+    if (telnet) delete body.databases
     try {
       await api.patch('/machines/' + enc(machine.name), body)
       toast(t('Machine {name} saved', { name: machine.name }))
@@ -749,14 +792,18 @@ function EditMachine({ machine, groups, machines, onClose, onSaved }: { machine:
             <GatewaySelect id="em-gateway" machines={machines} self={machine.name} value={gateway} disabled={!!machine.gateway_for?.length} onChange={setGateway} />
           </Field>
         )}
-        <Field label={t('Accounts')} help={t('The first is the default. Changing accounts takes a person; the machine must trust Beacon for each (see what the machine needs).')}>
-          <AccountsEditor accounts={accounts} onChange={setAccounts} />
-        </Field>
+        {!telnet && (
+          <Field label={t('Accounts')} help={t('The first is the default. Changing accounts takes a person; the machine must trust Beacon for each (see what the machine needs).')}>
+            <AccountsEditor accounts={accounts} onChange={setAccounts} />
+          </Field>
+        )}
         <Field label={t('Machine groups')}><GroupPicker groups={groups} value={picked} onChange={setPicked} /></Field>
         <Field label={t('Labels')}><LabelsEditor labels={labels} onChange={setLabels} /></Field>
-        <Field label={t('Database ports')} help={t('Forwards through this machine to these ports, on any host, have their SQL statements recorded, unless the client uses TLS. With none listed, 5432 is read as PostgreSQL and 3306 as MySQL.')}>
-          <DatabasesEditor databases={databases} onChange={setDatabases} />
-        </Field>
+        {!telnet && (
+          <Field label={t('Database ports')} help={t('Forwards through this machine to these ports, on any host, have their SQL statements recorded, unless the client uses TLS. With none listed, 5432 is read as PostgreSQL and 3306 as MySQL.')}>
+            <DatabasesEditor databases={databases} onChange={setDatabases} />
+          </Field>
+        )}
         <Field label={t('Operating system')} htmlFor="em-platform">
           <select id="em-platform" value={platform} onChange={e => setPlatform(e.target.value)}><option value="linux">Linux</option><option value="other">{t('Other')}</option></select>
         </Field>
@@ -773,7 +820,9 @@ function AddMachine({ groups, machines, onClose, onAdded }: { groups: MachineGro
   const { t } = useI18n()
   const me = useMe()
   const [name, setName] = useState('')
-  const [nat, setNat] = useState(false)
+  const [telnet, setTelnet] = useState(false)
+  const [natChosen, setNat] = useState(false)
+  const nat = natChosen && !telnet // a Telnet device runs no connector
   const [address, setAddress] = useState('')
   const [gateway, setGateway] = useState('')
   const [connectorKey, setConnectorKey] = useState('')
@@ -793,10 +842,15 @@ function AddMachine({ groups, machines, onClose, onAdded }: { groups: MachineGro
     try {
       const named = accounts.filter(a => a.name)
       const added = await api.post<{ machine: Machine; setup?: string; connector?: { script: string } }>('/machines', {
-        name: name.trim(), address: nat ? 'connector' : address.trim(), gateway: !nat && gateway ? gateway : undefined, user: named[0]?.name, accounts: named, platform,
+        name: name.trim(), address: nat ? 'connector' : address.trim(), gateway: !nat && gateway ? gateway : undefined,
+        protocol: telnet ? 'telnet' : undefined, user: telnet ? undefined : named[0]?.name, accounts: telnet ? undefined : named, platform: telnet ? 'other' : platform,
         labels: Object.fromEntries(labels.filter(([k]) => k)), groups: picked, critical, note, connector_key: nat ? connectorKey.trim() : undefined,
       })
       toast(t('Machine {name} added', { name: added.machine.name }))
+      if (telnet) { // nothing to run on a Telnet device
+        await onAdded(added.machine.name)
+        return
+      }
       setSetup({ name: added.machine.name, script: added.connector?.script ?? added.setup ?? '' })
     } catch (err) {
       setError(problemText(t, err))
@@ -824,32 +878,49 @@ function AddMachine({ groups, machines, onClose, onAdded }: { groups: MachineGro
         <Field label={t('Name')} htmlFor="am-name" help={t('Its host name: lower-case letters, digits and dashes.')}>
           <input id="am-name" value={name} autoFocus spellCheck={false} onChange={e => setName(e.target.value.toLowerCase())} />
         </Field>
-        <Field label={t('How Beacon reaches it')}>
+        <Field label={t('Protocol')}>
           <div className="segmented-choice">
-            <label><input type="radio" checked={!nat} onChange={() => setNat(false)} /> {t('At an address')}</label>
-            <label><input type="radio" checked={nat} onChange={() => setNat(true)} /> {t('Behind NAT: it connects out')}</label>
+            <label><input type="radio" checked={!telnet} onChange={() => setTelnet(false)} /> SSH</label>
+            <label><input type="radio" checked={telnet} onChange={() => setTelnet(true)} /> {t('Telnet, for a network device')}</label>
           </div>
         </Field>
+        {telnet && <TelnetWarning />}
+        {!telnet && (
+          <Field label={t('How Beacon reaches it')}>
+            <div className="segmented-choice">
+              <label><input type="radio" checked={!nat} onChange={() => setNat(false)} /> {t('At an address')}</label>
+              <label><input type="radio" checked={nat} onChange={() => setNat(true)} /> {t('Behind NAT: it connects out')}</label>
+            </div>
+          </Field>
+        )}
         {nat
           ? <Field label={t('Key it connects out with')} htmlFor="am-key" help={t('The content of /etc/ssh/beacon_connect_key.pub on the machine; it can be set later.')}>
             <textarea id="am-key" className="mono-textarea" rows={2} value={connectorKey} onChange={e => setConnectorKey(e.target.value)} />
           </Field>
           : <>
-            <Field label={t('Gateway')} htmlFor="am-gateway" help={t('For a machine in a network Beacon cannot reach: another machine there that Beacon reaches relays SSH to it, as ssh -J does. Its sshd must let its default account forward TCP.')}>
+            <Field label={t('Gateway')} htmlFor="am-gateway" help={telnet
+              ? t('Recommended: a machine in the device\'s network that Beacon reaches over SSH opens the Telnet connection, so the plaintext stays in that network. Its sshd must let its default account forward TCP.')
+              : t('For a machine in a network Beacon cannot reach: another machine there that Beacon reaches relays SSH to it, as ssh -J does. Its sshd must let its default account forward TCP.')}>
               <GatewaySelect id="am-gateway" machines={machines} value={gateway} onChange={setGateway} />
             </Field>
-            <Field label={t('Address')} htmlFor="am-address" help={gateway
-              ? t('Its address in the gateway\'s network: host or host:port, port 22 by default. Beacon connects through the gateway once to pin its host key.')
-              : t('host or host:port; port 22 by default. Beacon connects once to pin its host key.')}>
-              <input id="am-address" value={address} spellCheck={false} placeholder={gateway ? '10.0.0.12' : 'edge-1.example.com'} onChange={e => setAddress(e.target.value)} />
+            <Field label={t('Address')} htmlFor="am-address" help={telnet
+              ? (gateway
+                ? t('Its address in the gateway\'s network: host or host:port, port 23 by default.')
+                : t('host or host:port; port 23 by default. Beacon does not connect to add it: Check connection does.'))
+              : gateway
+                ? t('Its address in the gateway\'s network: host or host:port, port 22 by default. Beacon connects through the gateway once to pin its host key.')
+                : t('host or host:port; port 22 by default. Beacon connects once to pin its host key.')}>
+              <input id="am-address" value={address} spellCheck={false} placeholder={gateway ? '10.0.0.12' : telnet ? 'switch-1.example.com' : 'edge-1.example.com'} onChange={e => setAddress(e.target.value)} />
             </Field>
           </>}
-        <Field label={t('Accounts')} help={t('The first is the default. An account other than beacon takes a person.')}><AccountsEditor accounts={accounts} onChange={setAccounts} /></Field>
+        {!telnet && <Field label={t('Accounts')} help={t('The first is the default. An account other than beacon takes a person.')}><AccountsEditor accounts={accounts} onChange={setAccounts} /></Field>}
         <Field label={t('Machine groups')}><GroupPicker groups={groups} value={picked} onChange={setPicked} /></Field>
         <Field label={t('Labels')}><LabelsEditor labels={labels} onChange={setLabels} /></Field>
-        <Field label={t('Operating system')} htmlFor="am-platform">
-          <select id="am-platform" value={platform} onChange={e => setPlatform(e.target.value)}><option value="linux">Linux</option><option value="other">{t('Other')}</option></select>
-        </Field>
+        {!telnet && (
+          <Field label={t('Operating system')} htmlFor="am-platform">
+            <select id="am-platform" value={platform} onChange={e => setPlatform(e.target.value)}><option value="linux">Linux</option><option value="other">{t('Other')}</option></select>
+          </Field>
+        )}
         <Field label={t('Note')} htmlFor="am-note"><input id="am-note" value={note} onChange={e => setNote(e.target.value)} /></Field>
         {me.role === 'owner' && <label className="check-line"><input type="checkbox" checked={critical} onChange={e => setCritical(e.target.checked)} /> {t('Core machine: reached only by rules that name it')}</label>}
         {error && <p className="operation-error" role="alert">{error}</p>}

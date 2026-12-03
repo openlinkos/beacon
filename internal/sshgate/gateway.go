@@ -16,6 +16,10 @@ package sshgate
 // SSH, encrypted end to end and recorded as the machine's session. Each connection to a machine behind a
 // gateway has its own connection to the gateway, closed with it.
 //
+// A Telnet device behind a gateway is reached the same way (telnet.go): the gateway's channel carries its
+// Telnet, encrypted from Beacon to the gateway and in the clear only from the gateway to the device, in
+// the device's own network. A Telnet device is nobody's gateway.
+//
 // Naming a gateway is a change of the machine's route, which takes what changing its address takes
 // (machine_writes.go), and an owner when the gateway is critical. A gateway on Beacon's own host (a
 // loopback or link-local address, or localhost) dials from that host, so whatever address a machine
@@ -285,6 +289,9 @@ func (g *Gate) checkGatewayInput(name, gateway string) (store.Machine, error) {
 	if gw.Gateway != "" {
 		return store.Machine{}, fmt.Errorf("%w: %s is itself behind the gateway %s; a gateway is a machine Beacon reaches at its address or through its own connector (one hop)",
 			ErrBadInput, gw.Name, gw.Gateway)
+	}
+	if gw.Telnet() {
+		return store.Machine{}, fmt.Errorf("%w: %s is a Telnet device; a gateway is a machine Beacon reaches over SSH", ErrBadInput, gw.Name)
 	}
 	if users := g.d.Store.GatewayUsers(name); len(users) > 0 {
 		return store.Machine{}, fmt.Errorf("%w: %s is the gateway of %s, so it is reached directly or through its own connector (one hop)", ErrBadInput, name, strings.Join(users, ", "))
