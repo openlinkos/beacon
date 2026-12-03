@@ -24,6 +24,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -91,6 +92,15 @@ func closedUDP(t *testing.T) string {
 	addr := pc.LocalAddr().String()
 	_ = pc.Close()
 	return addr
+}
+
+// closedUDPReason is how a datagram to a closed port fails: the ICMP answer refuses it, except on
+// Windows, where the read waits until the timeout.
+func closedUDPReason() string {
+	if runtime.GOOS == "windows" {
+		return ReasonTimeout
+	}
+	return ReasonConnect
 }
 
 // fakeTLS is a server certificate for 127.0.0.1 and a pool that trusts it.

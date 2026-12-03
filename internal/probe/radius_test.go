@@ -141,7 +141,7 @@ func TestRADIUS(t *testing.T) {
 	quick := mod("pw", "secret")
 	quick.Timeout = Duration(300 * time.Millisecond)
 	wantReason(t, "silent", runService(t, p, quick, silent), ReasonTimeout)
-	wantReason(t, "closed", runService(t, p, mod("pw", "secret"), closedUDP(t)), ReasonConnect)
+	wantReason(t, "closed", runService(t, p, mod("pw", "secret"), closedUDP(t)), closedUDPReason())
 	// an answer to another request, and a short one, are passed over
 	stray := serveUDP(t, func(req []byte) [][]byte { return [][]byte{{2, req[1] + 1, 0, 20}, {2}} })
 	wantReason(t, "stray", runService(t, p, quick, stray), ReasonTimeout)
