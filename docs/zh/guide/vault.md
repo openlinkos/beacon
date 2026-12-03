@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-309408eb
+sourceHash: sha256-79bc60d1
 ---
 
 # 密码库
@@ -69,7 +69,7 @@ sh scripts/build-extension.sh   # contrib/browser-extension/dist/chrome、dist/f
 | `regex` | 页面地址匹配登录项的地址，它是一个不区分大小写的正则表达式（RE2） |
 | `never` | 从不匹配 |
 
-基础域名是主机名的最后两段，在共享后缀之下则是最后三段：各国域名常见的二级域名（`co.uk`、`com.au`、`ne.jp`）和知名托管平台（`github.io`、`vercel.app`、`pages.dev`）。Beacon 只内置这份简短的列表，而不是完整的公共后缀列表（Public Suffix List），所以在列表之外的共享域名下，网站会用 `domain` 匹配到同一域名下的其他网站：请给这样的登录项设置 `host` 匹配。IP 地址或只有一段的名称（例如 `localhost`）本身就是基础域名。
+基础域名按[公共后缀列表](https://publicsuffix.org)（Public Suffix List）取主机名中可注册的部分，和 Bitwarden 一样：包括 ICANN 部分（`example.co.uk`、`example.com.au`）和私有部分，后者是托管平台在自己域名下分给每个客户的名字（`alice.github.io` 和 `bob.github.io` 是两个网站，`s3.amazonaws.com` 下的两个存储桶也是）。这份列表随 Beacon 发布，新旧与版本相同。IP 地址、只有一段的名称（例如 `localhost`）或列表读不懂的名称，本身就是基础域名。
 
 **等效域名**把几个基础域名当作同一个网站，和 Bitwarden 的域名规则一样：地址按 `domain`（默认）匹配的登录项，也会匹配其所在分组中任一域名下的页面，所以为 `google.com` 保存的登录项在 `youtube.com` 上也会列出。其他匹配方式从不使用等效域名。Beacon 内置了 Bitwarden 的知名分组（Google、Apple、Microsoft，Amazon 和 eBay 的各国站点，以及另外四十来组）；在**密码库 › 工具 › 域名规则**中，每个人可以排除其中任意一组，也可以添加自己的分组，每组 2 到 50 个域名（按基础域名保存），最多 100 组。它们归每个人自己所有，凡是 Beacon 把此人的登录项与页面匹配的地方都适用，浏览器扩展也不例外。它们和谁能做什么的规则一样，位于密码库的签名头之下，因为它们决定登录项会在哪些网站上列出。
 

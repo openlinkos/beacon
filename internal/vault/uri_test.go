@@ -23,6 +23,14 @@ func TestBaseDomain(t *testing.T) {
 		"2001:db8::1":              "2001:db8::1",
 		"intranet":                 "intranet",
 		"service.internal.example": "internal.example",
+		// beyond a short list: the whole Public Suffix List, its private section too
+		"shop.example.kawasaki.jp":         "shop.example.kawasaki.jp", // *.kawasaki.jp is a suffix
+		"bucket.s3.amazonaws.com":          "bucket.s3.amazonaws.com",
+		"alice.blogspot.com":               "alice.blogspot.com",
+		"www.example.gov.uk":               "example.gov.uk",
+		"login.example.org.cn":             "example.org.cn",
+		"mail.example.xn--fiqs8s":          "example.xn--fiqs8s",
+		"tenant.example.azurewebsites.net": "example.azurewebsites.net",
 	} {
 		if got := baseDomain(name); got != want {
 			t.Errorf("baseDomain(%q) = %q, want %q", name, got, want)

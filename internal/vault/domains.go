@@ -22,7 +22,7 @@ type EquivalentGroup struct {
 var globalEquivalents = []EquivalentGroup{
 	{ID: "alibaba", Domains: []string{"alibaba.com", "aliexpress.com", "aliyun.com"}},
 	{ID: "amazon", Domains: []string{"amazon.com", "amazon.ca", "amazon.com.mx", "amazon.com.br", "amazon.co.uk", "amazon.de",
-		"amazon.fr", "amazon.it", "amazon.es", "amazon.nl", "amazon.se", "amazon.pl", "amazon.com.be", "amazon.com.tr", "amazon.ae",
+		"amazon.fr", "amazon.it", "amazon.es", "amazon.nl", "amazon.se", "amazon.pl", "amazon.com.tr", "amazon.ae",
 		"amazon.sa", "amazon.in", "amazon.co.jp", "amazon.sg", "amazon.com.au"}},
 	{ID: "apple", Domains: []string{"apple.com", "icloud.com"}},
 	{ID: "atlassian", Domains: []string{"atlassian.com", "atlassian.net", "bitbucket.org", "jira.com", "statuspage.io", "trello.com"}},

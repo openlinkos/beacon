@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 54 | 11 | 2 | 1 |
 | JumpServer | 40 | 4 | 8 | 5 |
-| Vaultwarden and Bitwarden | 38 | 8 | 8 | 1 |
+| Vaultwarden and Bitwarden | 39 | 7 | 8 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -248,7 +248,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | What Bitwarden has | Beacon | Notes |
 | --- | --- | --- |
 | Logins with a username, a password, a TOTP secret and addresses | Yes | [What it holds](../guide/vault.md#items) |
-| Matching a login's addresses to a page | Partial | Bitwarden's six match types, and equivalent domains: Bitwarden's well-known groups, which each person may exclude, and groups of their own. The base domain comes from a short built-in list, not the Public Suffix List ([How addresses match](../guide/vault.md#matching)) |
+| Matching a login's addresses to a page | Yes | Bitwarden's six match types, base domains by the Public Suffix List, and equivalent domains: Bitwarden's well-known groups, which each person may exclude, and groups of their own ([How addresses match](../guide/vault.md#matching)) |
 | Secure notes, cards, identities and SSH keys | Yes | And API credentials, which Bitwarden lacks ([What it holds](../guide/vault.md#items)) |
 | Custom fields | Yes | Text, hidden, yes/no and linked, which the browser extension fills ([What it holds](../guide/vault.md#items)) |
 | Password history | Yes | The last five ([What it holds](../guide/vault.md#items)) |
@@ -373,7 +373,7 @@ Every row above marked Partial or No, in one place.
 
 **The vault, against Vaultwarden and Bitwarden:**
 
-- Partial: address matching (a short suffix list); roles (no admin or custom roles); policies (none for the sign-in password or Send's options); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); import (sixteen formats); the browser extension (no stores, no Safari); the command line (on the host only).
+- Partial: roles (no admin or custom roles); policies (none for the sign-in password or Send's options); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); import (sixteen formats); the browser extension (no stores, no Safari); the command line (on the host only).
 - No: passkeys kept in logins; several organisations; QR codes; email codes, YubiKey OTP and Duo; desktop and phone apps; the vault offline; email invitations and notices.
 
 ## How to check

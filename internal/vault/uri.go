@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // Matching a web page's address against a login's addresses, with Bitwarden's match types, so that a
@@ -24,11 +26,10 @@ import (
 // own. The other match types never use them.
 //
 // A login's address without a scheme is read as http://. The base domain is the registrable part of a
-// host name: its last two labels, or three under a shared suffix (sharedSuffix). Beacon keeps a short list
-// rather than the whole Public Suffix List, so a site under a shared domain the list lacks (a hosting
-// platform that gives each customer a name under its own) shares its base domain with that platform's
-// other customers: use host for such sites. An IP address or a name of one label (localhost) is its own
-// base domain.
+// host name by the Public Suffix List, as Bitwarden reads it: its ICANN section (example.co.uk, example.com.au)
+// and its private one, where hosting platforms give each customer a name under their own
+// (alice.github.io and bob.github.io are two sites). An IP address, a name of one label (localhost) or a
+// name the list cannot read (a public suffix itself, a made-up top level) is its own base domain.
 
 // MaxPageURI is the longest page address a list matches.
 const MaxPageURI = 4096
@@ -81,46 +82,14 @@ func hostOf(raw string) (host, domain string) {
 
 // baseDomain is a host name's registrable domain: see the comment at the top.
 func baseDomain(name string) string {
-	if _, err := netip.ParseAddr(name); err == nil {
+	if _, err := netip.ParseAddr(name); err == nil || !strings.Contains(name, ".") {
 		return name
 	}
-	labels := strings.Split(name, ".")
-	n := len(labels)
-	if n <= 2 {
+	d, err := publicsuffix.EffectiveTLDPlusOne(name)
+	if err != nil {
 		return name
 	}
-	if sharedSuffix(labels[n-2], labels[n-1]) {
-		return strings.Join(labels[n-3:], ".")
-	}
-	return strings.Join(labels[n-2:], ".")
-}
-
-// sharedSuffix reports whether second.top is a public suffix of two labels: a generic second level under a
-// country's domain (co.uk, com.au, ne.jp), or a platform that gives its customers names under its own.
-func sharedSuffix(second, top string) bool {
-	if len(top) == 2 && countrySecondLevels[second] {
-		return true
-	}
-	return platformSuffixes[second+"."+top]
-}
-
-// countrySecondLevels are the second levels that countries' registries open to everyone: example.co.uk and
-// example.com.au are registered whole.
-var countrySecondLevels = map[string]bool{
-	"ac": true, "co": true, "com": true, "ed": true, "edu": true, "gen": true, "go": true, "gob": true, "gov": true,
-	"gr": true, "info": true, "lg": true, "ltd": true, "me": true, "mil": true, "ne": true, "net": true, "nic": true,
-	"nom": true, "or": true, "org": true, "plc": true, "sch": true, "biz": true, "web": true,
-}
-
-// platformSuffixes are common hosting platforms whose customers each get a name under the platform's.
-var platformSuffixes = map[string]bool{
-	"amplifyapp.com": true, "appspot.com": true, "azurestaticapps.net": true, "azurewebsites.net": true,
-	"bitbucket.io": true, "blogspot.com": true, "cloudfront.net": true, "deno.dev": true, "duckdns.org": true,
-	"elasticbeanstalk.com": true, "firebaseapp.com": true, "fly.dev": true, "github.io": true, "gitlab.io": true,
-	"glitch.me": true, "herokuapp.com": true, "myshopify.com": true, "netlify.app": true, "ngrok-free.app": true,
-	"ngrok.app": true, "ngrok.io": true, "onrender.com": true, "pages.dev": true, "readthedocs.io": true,
-	"replit.app": true, "run.app": true, "surge.sh": true, "synology.me": true, "trycloudflare.com": true,
-	"ts.net": true, "vercel.app": true, "web.app": true, "wixsite.com": true, "workers.dev": true,
+	return d
 }
 
 // matches reports whether the login's address u matches the page, by its match type.
