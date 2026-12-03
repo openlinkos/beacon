@@ -590,9 +590,9 @@ func TestTelnetLineMode(t *testing.T) {
 	noSecretIn(t, e.dir)
 }
 
-// TestTelnetLockTerminateRecheck: a session on a Telnet device is locked and unlocked, ended by a person,
-// and closed by Recheck once its person's access is gone, as an SSH browser session is.
-func TestTelnetLockTerminateRecheck(t *testing.T) {
+// TestTelnetTerminateRecheck: a session on a Telnet device is ended by a person, and closed by Recheck
+// once its person's access is gone, as an SSH browser session is.
+func TestTelnetTerminateRecheck(t *testing.T) {
 	e := telnetPeople(t)
 	ctx := context.Background()
 	dev := newTelnetDevice(t, "router")
@@ -613,18 +613,6 @@ func TestTelnetLockTerminateRecheck(t *testing.T) {
 	tb.typ(telnetPassword + "\r")
 	tb.wait(t, "switch-1# ")
 	id := tb.start.ID
-	if _, err := e.g.Lock(ctx, consoleAlice, id, "checking the uplink"); err != nil {
-		t.Fatal(err)
-	}
-	tb.wait(t, "alice locked this session: checking the uplink")
-	tb.typ("show version\r")
-	time.Sleep(200 * time.Millisecond)
-	if slices.Contains(dev.lines(), "show version") {
-		t.Error("what was typed while locked reached the device")
-	}
-	if err := e.g.Unlock(ctx, consoleAlice, id); err != nil {
-		t.Fatal(err)
-	}
 	tb.typ("show version\r")
 	tb.wait(t, "Uptime 3 days")
 	if err := e.g.Terminate(ctx, consoleAlice, id, "maintenance starts"); err != nil {

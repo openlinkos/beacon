@@ -172,7 +172,7 @@ export type Session = {
   stop_reason?: string
   risk?: string
   job?: string
-  pty?: boolean // it has a terminal: only such a session can be locked
+  pty?: boolean // it has a terminal: only such a session can be shared
   database?: ForwardDatabase // a forward to a database's port
   protocol?: 'telnet' // a session on a Telnet device; none for SSH
   signed_in_as?: string // on a Telnet device: the device's user Beacon signed in as
@@ -181,13 +181,9 @@ export type Session = {
   pod?: string
   container?: string
   live: boolean
-  locked?: SessionLock // while someone has locked it
   page?: string
   participants?: SessionParticipant[] // who joined it through a share, each time they joined
 }
-
-// SessionLock is who locked a live session, when and why.
-export type SessionLock = { by: string; at: string; reason?: string }
 
 // SessionParticipant is someone who joined a session through a share, on its record.
 export type SessionParticipant = { name: string; principal: string; share: string; mode: ShareMode; joined: string; left?: string }
@@ -217,9 +213,6 @@ export type SessionShare = {
 
 // Participant is someone in a shared session now.
 export type Participant = { id: string; name: string; share: string; mode: ShareMode; joined: string; capped?: string }
-
-// lockable reports whether a session can be locked: a live one with a terminal, a shell or a command.
-export const lockable = (s: Session) => s.live && !!s.pty && (s.kind === 'shell' || s.kind === 'exec')
 
 export type SessionCommand = {
   command: string; offset: number; exit?: number; started: string; ms: number; risk?: string; by?: string

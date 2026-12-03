@@ -28,7 +28,7 @@ import (
 // watch, and are told why.
 //
 // What a participant types reaches the machine as the session's own input does, one typist at a time
-// (typeIn): dropped while the session is locked, screened, recorded. The recording marks whose input
+// (typeIn): screened, recorded. The recording marks whose input
 // follows whenever the typist changes ("beacon: input from NAME"), the transcript and the command records
 // name who entered a command that was not the session's own user, and the session's record lists who
 // joined. Everyone in the session sees a line when someone joins or leaves: its user in their terminal,
@@ -105,15 +105,10 @@ type SessionShares struct {
 	Participants []Participant  `json:"participants"`
 }
 
-// Joined is what a participant gets first: the session as a watcher gets it, their own place in it, and
-// what the console's terminal lets them do (copy, paste, as the access rules say for them) and the name
-// for its watermark (none: no watermark).
+// Joined is what a participant gets first: the session as a watcher gets it, and their own place in it.
 type Joined struct {
 	LiveHeader
-	You       Participant `json:"you"`
-	Copy      bool        `json:"copy"`
-	Paste     bool        `json:"paste"`
-	Watermark string      `json:"watermark,omitempty"`
+	You Participant `json:"you"`
 }
 
 // share is a share as Beacon keeps it: a link's code as its SHA-256 only, and the timer that ends it.
@@ -220,7 +215,7 @@ func (g *Gate) Share(ctx context.Context, who Actor, id string, in ShareInput) (
 	switch {
 	case ending:
 		return SessionShare{}, fmt.Errorf("%w: %s is ending", ErrNotLive, id)
-	case !lockable(rec):
+	case !withTerminal(rec):
 		return SessionShare{}, ErrNotShareable
 	}
 	now := g.now().UTC()
@@ -521,8 +516,6 @@ func (g *Gate) Join(ctx context.Context, who Actor, id, shareID, code string, ty
 					g.part(after, ls, pt, Actor{}, partLeft)
 					return
 				case !typing || ev.Resize || len(ev.Input) == 0: // a watcher's keys, and their size, go nowhere
-				case ev.Paste && !g.mayClipboard(who, m, store.ActionPaste): // read afresh: a rule may have changed
-					tell("beacon: the access rules do not allow pasting into this terminal")
 				default:
 					typing = s.typeIn(&typist{who: who, tell: tell}, ev.Input)
 				}
@@ -531,12 +524,7 @@ func (g *Gate) Join(ctx context.Context, who Actor, id, shareID, code string, ty
 	}()
 
 	h.Participants = people
-	out := Joined{LiveHeader: h, You: pt.Participant, Copy: g.mayClipboard(who, m, store.ActionCopy),
-		Paste: mode == ShareType && g.mayClipboard(who, m, store.ActionPaste)}
-	if g.watermark(m) {
-		out.Watermark = pt.Name
-	}
-	return out, events, nil
+	return Joined{LiveHeader: h, You: pt.Participant}, events, nil
 }
 
 // tellSession tells everyone in ls a line, and who is in it now: its user in their terminal and their

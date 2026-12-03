@@ -103,7 +103,7 @@ components:
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable,
             access.denied, command.blocked, rule.not_found, rule.changed, rule.direct, group.not_found, subject.not_found, import.bad_file, schedule.not_found,
-            session.not_live, session.terminate_forbidden, session.terminated, session.lock_forbidden, session.not_lockable,
+            session.not_live, session.terminate_forbidden, session.terminated,
             session.share_forbidden, session.not_shareable, session.share_not_found, session.join_forbidden, session.participant_not_found,
             job.not_found, records.unavailable,
             mail.off, mail.no_address, mail.queue_full, mail.too_soon, mail.failed, email.nothing_to_confirm]
@@ -1443,7 +1443,6 @@ components:
         job: {type: string, description: The job it ran for}
         risk: {type: string, enum: [high], description: A command rule flagged one of its commands}
         live: {type: boolean, description: Open now}
-        locked: {$ref: "#/components/schemas/SessionLock"}
         page: {type: string, format: uri, description: "Sign in to the console to open this session and its replay. Provided when public_url is configured and the caller may read the session."}
         participants:
           type: array
@@ -1507,14 +1506,6 @@ components:
         font_size: {type: integer, minimum: 0, maximum: 24, description: "In pixels, 10 to 24; 0 or absent: 13"}
         font_family: {type: string, enum: ["", jetbrains-mono, fira-code, source-code-pro, cascadia-mono, menlo, consolas, dejavu-sans-mono]}
         theme: {type: string, enum: ["", dark, light, solarized-dark, solarized-light, high-contrast]}
-    SessionLock:
-      type: object
-      description: "Who locked a live session, when and why; absent while it runs"
-      required: [by, at]
-      properties:
-        by: {type: string}
-        at: {type: string, format: date-time}
-        reason: {type: string}
     Transcript:
       allOf:
         - {$ref: "#/components/schemas/Session"}
@@ -4767,7 +4758,7 @@ paths:
         - {$ref: "#/components/parameters/Format"}
       responses:
         "200":
-          description: "Sessions; with format=csv, a CSV file with the columns id, started, ended, agent, principal, via, machine, account, kind, command, live, locked_by, exit, bytes_in, bytes_out, commands, risk, stopped, stopped_by, stop_reason and job"
+          description: "Sessions; with format=csv, a CSV file with the columns id, started, ended, agent, principal, via, machine, account, kind, command, live, exit, bytes_in, bytes_out, commands, risk, stopped, stopped_by, stop_reason and job"
           headers:
             X-Export-Rows: {$ref: "#/components/headers/ExportRows"}
             X-Total-Count: {$ref: "#/components/headers/TotalCount"}
@@ -4885,63 +4876,6 @@ paths:
                   session: {type: string}
                   terminated: {type: boolean}
         default: {$ref: "#/components/responses/Error"}
-  /sessions/{id}/lock:
-    post:
-      tags: [Machines & SSH]
-      summary: Lock a live terminal session until it is unlocked
-      description: >-
-        Scope: machines:write or machines:ssh, and whoever may end the session: a person with machines:write who may
-        see it, or the session's own principal (session.lock_forbidden otherwise). Only a session with a terminal
-        (a shell, or a command run with one) can be locked (session.not_lockable otherwise). The connection stays
-        open: its user's terminal says who locked it; what they type is dropped, never sent to the machine; what
-        the machine prints is recorded, and seen by those who watch, but not sent to them. The recording has a
-        marker, the audit log ssh_lock, and the chat hears of it. Ending the session, the pause switch and an
-        access that ends close it as any other. A session locked already keeps its lock, and the answer gives it.
-        A session that has ended gets session.not_live.
-      parameters:
-        - {name: id, in: path, required: true, schema: {type: string}}
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              properties:
-                reason: {type: string, description: "Optional: one line, at most 300 characters, shown in the user's terminal"}
-      responses:
-        "200":
-          description: Locked
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  session: {type: string}
-                  locked: {$ref: "#/components/schemas/SessionLock"}
-        default: {$ref: "#/components/responses/Error"}
-  /sessions/{id}/unlock:
-    post:
-      tags: [Machines & SSH]
-      summary: Let a locked session go on
-      description: >-
-        Scope: machines:write or machines:ssh: a person with machines:write who may see the session, or whoever
-        locked it (session.lock_forbidden otherwise). Its user's terminal says who unlocked it; from then on what
-        they type reaches the machine and what it prints reaches them. Audited (ssh_unlock) and echoed to the
-        chat. A session that is not locked stays as it is. No body.
-      parameters:
-        - {name: id, in: path, required: true, schema: {type: string}}
-      responses:
-        "200":
-          description: Unlocked
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  session: {type: string}
-                  locked: {type: "null", description: "null: the session is not locked"}
-        default: {$ref: "#/components/responses/Error"}
   /sessions/{id}/shares:
     post:
       tags: [Machines & SSH]
@@ -5056,16 +4990,15 @@ paths:
         server sends JSON text messages: first a header, as for watching
         (`{"type":"header","session":{…Session},"cols":120,"rows":40,"participants":[…]}`), with `you` (the
         person's Participant: mode type or watch, and capped when the share lets them type but their own access
-        gives them no shell on the machine as the session's account), `copy` and `paste` (as the access rules
-        say for them) and `watermark`; then the session's events as GET /sessions/{id}/live sends them, n
-        and p included, the last n before the end saying why Beacon closed their place (removed, the share
+        gives them no shell on the machine as the session's account); then the session's events as GET
+        /sessions/{id}/live sends them, n and p included, the last n before the end saying why Beacon closed their place (removed, the share
         ended or expired, their access ended). Or, instead of the header, `{"type":"error","code":…,"error":…}`
         with a stable code: session.share_not_found (no such share for them: ended, expired, someone else's,
         or a wrong code), session.join_forbidden (they may not see the session, or were removed from it),
         session.not_live, session.not_found, bad_input (their own session). The browser sends what is typed as
         the browser terminal does (binary messages, `{"type":"input"|"paste","data":…}`); with mode type it
-        reaches the machine as the session's own input does (dropped while the session is locked, screened by
-        the command rules, theirs and the session's, recorded with a marker naming them); with watch it is
+        reaches the machine as the session's own input does (screened by the command rules, theirs and the
+        session's, recorded with a marker naming them); with watch it is
         dropped. Joining and leaving are audited (ssh_share_join, ssh_share_leave), echoed to the chat, marked
         in the recording and shown to everyone in the session.
       parameters:
@@ -5102,16 +5035,14 @@ paths:
       description: |
         Scope: sessions:read or machines:ssh, and the session visible in detail. Same-origin only. Upgrades to
         a WebSocket on which the server sends JSON text messages: first
-        `{"type":"header","session":{…Session},"cols":120,"rows":40}` (with `"locked":{…SessionLock}` while the
-        session is locked), then the output so far (up to 256 KiB)
+        `{"type":"header","session":{…Session},"cols":120,"rows":40}`, then the output so far (up to 256 KiB)
         and each event as it comes: `{"type":"o","t":12.345,"data":"…"}` (output; t is seconds since the
         session started, as in its recording), `{"type":"r","t":…,"data":"132x43"}` (resize),
         `{"type":"m","t":…,"data":"systemctl status nginx"}` (a command starts, or a marker from Beacon such as
-        "beacon: alice locked the session"), `{"type":"x","t":…,"data":"0"}`
-        (exit status), `{"type":"l","locked":{…SessionLock}}` when someone locks the session (without locked
-        when they unlock it), and `{"type":"end"}` when the session ends. A shared session adds
+        "beacon: alice ended the session"), `{"type":"x","t":…,"data":"0"}`
+        (exit status), and `{"type":"end"}` when the session ends. A shared session adds
         `{"type":"n","data":"beacon: bob joined the session to watch and type"}` (a line for everyone in it:
-        someone joined or left, or locked or unlocked it) and `{"type":"p","participants":[…Participant]}` (who
+        someone joined or left it) and `{"type":"p","participants":[…Participant]}` (who
         is in it now); the header has `participants` too. What is typed is not sent. The client sends
         nothing; closing the socket stops watching. A session that is not open gets session.not_live.
       parameters:
@@ -5130,8 +5061,7 @@ paths:
         machine, as the account (query account, else the machine's default). The browser sends what is typed
         as binary messages and `{"type":"resize","cols":120,"rows":36}`; the server sends the shell's output
         as binary messages and JSON text messages: `{"type":"ready","sessionId":…,"machine":…}`,
-        `{"type":"locked","sessionId":…,"by":"alice","reason":…}` and `{"type":"unlocked","sessionId":…}` when someone
-        locks the session and lets it go on, `{"type":"participants","sessionId":…,"participants":[…Participant]}` when
+        `{"type":"participants","sessionId":…,"participants":[…Participant]}` when
         someone joins it through a share or leaves (none when nobody is in it),
         `{"type":"exit","sessionId":…,"exitCode":0}`, or `{"type":"error","code":…,"message":…}` with a
         stable code (machine.disconnected, machine.unreachable, machine.auth_refused, machine.forbidden, machine.telnet,

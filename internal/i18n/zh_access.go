@@ -2,6 +2,7 @@ package i18n
 
 // zhAccess holds the Chinese for machines, SSH access, the terminal, sessions and access rules.
 var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of which mention keys and accounts; no credential here
+	"Every shell, command, transfer and tool call on machines, recorded. Live ones can be watched and ended.": "机器上的每个 shell、命令、传输和工具调用都有记录。进行中的会话可以实时观看和结束。",
 	"%s ended %s's session on %s: %s":                                                             "%s 结束了 %s 在 %s 上的会话：%s",
 	"Command rule %s refused %s's command on %s: %s":                                              "命令规则 %s 拒绝了 %s 在 %s 上的命令：%s",
 	"High-risk command (rule %s) by %s on %s: %s":                                                 "高危命令（规则 %s）由 %s 在 %s 上执行：%s",
@@ -71,12 +72,11 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Download":                "下载",
 	"Downloads":               "下载",
 	"Empty: each machine's default the rules allow.": "留空：每台机器上规则允许的默认账号。",
-	"End session":              "结束会话",
-	"End this session now?":    "现在结束这个会话？",
-	"Ended by {who}: {reason}": "{who} 结束：{reason}",
-	"Ended by {who}":           "{who} 结束",
-	"Every account":            "所有账号",
-	"Every shell, command, transfer and tool call on machines, recorded. Live ones can be watched, locked and ended.": "机器上的每个 shell、命令、传输和工具调用都有记录。进行中的会话可以实时观看、锁定和结束。",
+	"End session":               "结束会话",
+	"End this session now?":     "现在结束这个会话？",
+	"Ended by {who}: {reason}":  "{who} 结束：{reason}",
+	"Ended by {who}":            "{who} 结束",
+	"Every account":             "所有账号",
 	"Everyone, agents included": "所有人，包括 Agent",
 	"Everyone":                  "所有人",
 	"Exit {code}":               "退出码 {code}",
@@ -280,19 +280,13 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"{subject}: own machine access":                                                           "{subject} 自己的机器访问",
 	"Everyone: machines that are not critical":                                                "所有人：非核心机器",
 
-	// the console's terminal: the clipboard, the watermark, side by side and typing in every tab
+	// the console's terminal: side by side and typing in every tab
 	"Copy and paste apply to the console's terminal; an SSH client of one's own is not Beacon's to limit.": "复制和粘贴只管控制台终端；自己的 SSH 客户端不归 Beacon 管。",
-	"The access rules do not allow copying from this terminal.":                                            "访问规则不允许从这个终端复制。",
-	"The access rules do not allow pasting into this terminal.":                                            "访问规则不允许向这个终端粘贴。",
 	"Side by side":            "并排",
 	"Type in all tabs":        "在所有标签页输入",
 	"Stop typing in all tabs": "停止在所有标签页输入",
 	"What you type goes to every open session ({count} connected), each as its own access rules allow. Every session records it.": "你输入的内容会发送到所有打开的会话（{count} 个已连接），各按自己的访问规则执行。每个会话都会记录。",
-	"Choose a machine, or a tab, to show it here.":                          "选择一台机器或一个标签页，在这里显示。",
-	"Watermark in the console's terminal":                                   "控制台终端水印",
-	"The person's name, the time and the session, faint over the terminal.": "人名、时间和会话，淡淡地铺在终端上。",
-	"On core machines": "核心机器上",
-	"On every machine": "所有机器上",
+	"Choose a machine, or a tab, to show it here.": "选择一台机器或一个标签页，在这里显示。",
 
 	// sending a file to many machines
 	"%s sent %s to %s: %d of %d machines":                                       "%s 把 %s 发送到 %s：%d/%d 台机器",
@@ -381,21 +375,6 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"The rule gives nothing outside them; what is open closes within a minute of a window's end. A window ending before it starts runs past midnight.":            "时段之外这条规则不给任何权限；时段结束后一分钟内，已打开的连接会关闭。结束早于开始的时段跨过午夜。",
 
 	// locking a live session
-	"%s locked %s's session on %s: %s": "%s 锁定了 %s 在 %s 上的会话：%s",
-	"%s locked %s's session on %s":     "%s 锁定了 %s 在 %s 上的会话",
-	"%s unlocked %s's session on %s":   "%s 解锁了 %s 在 %s 上的会话",
-	"Locked":                           "已锁定",
-	"Locked by {who}":                  "{who} 已锁定",
-	"By {who}":                         "由 {who}",
-	"Lock session":                     "锁定会话",
-	"Lock this session?":               "锁定这个会话？",
-	"Session locked":                   "会话已锁定",
-	"Session unlocked":                 "会话已解锁",
-	"Reason (optional)":                "原因（选填）",
-	"Reason: {reason}":                 "原因：{reason}",
-	"Until the session is unlocked, what {who} types is dropped rather than sent to the machine, and what the machine prints is recorded but not shown to them. The connection stays open, and their terminal says who locked it. The recording, the audit log and the chat note it.": "解锁之前，{who} 输入的内容会被丢弃，不会发到机器上；机器的输出照常录制，但不会显示给对方。连接保持打开，对方的终端会显示是谁锁定的。录像、审计日志和群聊都会记下这件事。",
-	"{who} locked this session. Until it is unlocked, its user sees nothing the machine prints (you still see it here), and nothing they type reaches the machine.":                                                                                                                   "{who} 锁定了这个会话。解锁之前，会话的使用者看不到机器的输出（你在这里仍能看到），输入的内容也不会到达机器。",
-	"{who} locked this session. Nothing you type reaches the machine, and you see nothing it prints, until it is unlocked.":                                                                                                                                                           "{who} 锁定了这个会话。解锁之前，你输入的内容不会到达机器，也看不到机器的输出。",
 
 	// the terminal's appearance
 	"Terminal appearance":     "终端外观",
@@ -465,7 +444,6 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"What you type reaches the machine as {owner}'s own input does. The recording names you.":                           "你输入的内容会像 {owner} 自己的输入一样到达机器。录像会写明是你。",
 	"You can only watch: {reason}. The share lets you type, but a share never gives anyone more than their own access.": "你只能观看：{reason}。共享允许输入，但共享永远不会给任何人超出其自身权限的访问。",
 	"You can watch this session; what you type goes nowhere.":                                                           "你可以观看这个会话；你输入的内容不会发往任何地方。",
-	"{who} locked this session. Nothing anyone types reaches the machine until it is unlocked.":                         "{who} 锁定了这个会话。解锁之前，任何人输入的内容都不会到达机器。",
 	"Your place in the session has ended.":                                                                              "你在这个会话中的连接已结束。",
 	"In the session: {names}":                                                                                           "会话中：{names}",
 	"Joined through a share":                                                                                            "通过共享加入",

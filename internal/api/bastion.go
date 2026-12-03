@@ -42,7 +42,6 @@ var bastionRoutes = []string{
 	"DELETE /api/v1/command-rules/{id}", "POST /api/v1/command-rules/check",
 	"GET /api/v1/sessions", "GET /api/v1/sessions/{id}", "GET /api/v1/sessions/{id}/recording", "GET /api/v1/sessions/{id}/commands",
 	"GET /api/v1/sessions/{id}/transfers", "POST /api/v1/sessions/{id}/terminate", "GET /api/v1/sessions/{id}/live",
-	"POST /api/v1/sessions/{id}/lock", "POST /api/v1/sessions/{id}/unlock",
 	"GET /api/v1/commands", "GET /api/v1/file-transfers",
 	"GET /api/v1/jobs", "POST /api/v1/jobs", "POST /api/v1/jobs/files", "GET /api/v1/jobs/{id}", "POST /api/v1/jobs/{id}/stop",
 }
@@ -104,8 +103,6 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/sessions/{id}/commands", s.withPrincipal("sessions:read|machines:ssh|kubernetes:access", s.sessionCommands))
 	mux.Handle("GET /api/v1/sessions/{id}/transfers", s.withPrincipal("sessions:read|machines:ssh|kubernetes:access", s.sessionTransfers))
 	mux.Handle("POST /api/v1/sessions/{id}/terminate", s.with("machines:write|machines:ssh", s.terminateSession))
-	mux.Handle("POST /api/v1/sessions/{id}/lock", s.with("machines:write|machines:ssh", s.lockSession))
-	mux.Handle("POST /api/v1/sessions/{id}/unlock", s.with("machines:write|machines:ssh", s.unlockSession))
 	mux.Handle("GET /api/v1/sessions/{id}/live", s.withPrincipal("sessions:read|machines:ssh|kubernetes:access", s.watchSession))
 	mux.HandleFunc("GET /api/v1/machines/{name}/terminal", s.machineTerminal)
 	s.registerSessionShares(mux) // session_shares.go
@@ -698,16 +695,12 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request, p store.Pr
 		ss = ss[:min(len(ss), limit)]
 		rows := make([][]string, 0, len(ss))
 		for _, v := range ss {
-			locked := ""
-			if v.Locked != nil {
-				locked = v.Locked.By
-			}
 			rows = append(rows, []string{v.ID, csvTime(v.Started), csvTime(v.Ended), v.Agent, v.Principal, v.Via, v.Machine, v.Account,
-				v.Kind, v.Command, strconv.FormatBool(v.Live), locked, csvInt(v.Exit), strconv.FormatInt(v.BytesIn, 10),
+				v.Kind, v.Command, strconv.FormatBool(v.Live), csvInt(v.Exit), strconv.FormatInt(v.BytesIn, 10),
 				strconv.FormatInt(v.BytesOut, 10), strconv.Itoa(v.Commands), v.Risk, v.Stopped, v.StoppedBy, v.StopReason, v.Job})
 		}
 		writeCSV(w, "sessions", []string{"id", "started", "ended", "agent", "principal", "via", "machine", "account", "kind", "command",
-			"live", "locked_by", "exit", "bytes_in", "bytes_out", "commands", "risk", "stopped", "stopped_by", "stop_reason", "job"}, rows, -1, truncated)
+			"live", "exit", "bytes_in", "bytes_out", "commands", "risk", "stopped", "stopped_by", "stop_reason", "job"}, rows, -1, truncated)
 		return
 	}
 	next := ""
@@ -747,9 +740,8 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request, p store.Prin
 	}
 	writeJSON(w, http.StatusOK, struct {
 		sshgate.Transcript
-		Live   bool                 `json:"live"`
-		Locked *sshgate.SessionLock `json:"locked,omitempty"`
-	}{t, s.SSH.Live(t.ID), s.SSH.LockOf(t.ID)})
+		Live bool `json:"live"`
+	}{t, s.SSH.Live(t.ID)})
 }
 
 func (s *Server) sessionCommands(w http.ResponseWriter, r *http.Request, p store.Principal) {
@@ -782,33 +774,6 @@ func (s *Server) terminateSession(w http.ResponseWriter, r *http.Request, who br
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"session": r.PathValue("id"), "terminated": true})
-}
-
-// lockSession locks a live session with a terminal until it is unlocked: what its user types is dropped
-// and what the machine prints is recorded but not shown to them. The body, with an optional reason, may
-// be left out.
-func (s *Server) lockSession(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	var in struct {
-		Reason string `json:"reason"`
-	}
-	if r.ContentLength != 0 && !readJSON(w, r, &in) {
-		return
-	}
-	l, err := s.SSH.Lock(r.Context(), gateActor(who), r.PathValue("id"), in.Reason)
-	if err != nil {
-		s.gateError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"session": r.PathValue("id"), "locked": l})
-}
-
-// unlockSession lets a locked session go on.
-func (s *Server) unlockSession(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	if err := s.SSH.Unlock(r.Context(), gateActor(who), r.PathValue("id")); err != nil {
-		s.gateError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"session": r.PathValue("id"), "locked": nil})
 }
 
 // watchSession follows a live session over a WebSocket: a header message, the output so far, then each

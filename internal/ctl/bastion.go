@@ -32,8 +32,6 @@ type Bastion interface {
 	SaveCommandRule(ctx context.Context, who sshgate.Actor, r store.CommandRule, ifVersion int64) (store.CommandRule, error)
 	DeleteCommandRule(ctx context.Context, who sshgate.Actor, id string) error
 	Terminate(ctx context.Context, who sshgate.Actor, id, reason string) error
-	Lock(ctx context.Context, who sshgate.Actor, id, reason string) (sshgate.SessionLock, error)
-	Unlock(ctx context.Context, who sshgate.Actor, id string) error
 }
 
 // GroupMachinesRequest puts machines in a group and takes others out.
@@ -168,17 +166,6 @@ func bastionRoutes(mux *http.ServeMux, m Machines, actor func(*http.Request) str
 		}
 		answer(w, http.StatusOK, map[string]bool{"ok": true}, b.Terminate(r.Context(), who(r), r.PathValue("id"), in.Reason))
 	})
-	mux.HandleFunc("POST /v1/sessions/{id}/lock", func(w http.ResponseWriter, r *http.Request) {
-		var in TerminateRequest
-		if !decode(w, r, &in) {
-			return
-		}
-		l, err := b.Lock(r.Context(), who(r), r.PathValue("id"), in.Reason)
-		answer(w, http.StatusOK, l, err)
-	})
-	mux.HandleFunc("POST /v1/sessions/{id}/unlock", func(w http.ResponseWriter, r *http.Request) {
-		answer(w, http.StatusOK, map[string]bool{"ok": true}, b.Unlock(r.Context(), who(r), r.PathValue("id")))
-	})
 }
 
 // UpdateMachine changes a machine's settings.
@@ -307,16 +294,4 @@ func (c *Client) DeleteCommandRule(ctx context.Context, id string) error {
 // Terminate ends a live session.
 func (c *Client) Terminate(ctx context.Context, id, reason string) error {
 	return c.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(id)+"/terminate", TerminateRequest{Reason: reason}, nil)
-}
-
-// Lock locks a live session with a terminal, saying why (reason may be empty), and returns its lock.
-func (c *Client) Lock(ctx context.Context, id, reason string) (sshgate.SessionLock, error) {
-	var out sshgate.SessionLock
-	err := c.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(id)+"/lock", TerminateRequest{Reason: reason}, &out)
-	return out, err
-}
-
-// Unlock lets a locked session go on.
-func (c *Client) Unlock(ctx context.Context, id string) error {
-	return c.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(id)+"/unlock", nil, nil)
 }

@@ -70,7 +70,7 @@ func (e *env) person(t *testing.T, name, role string) {
 // people join it from the console, an agent never. bob, with a shell of his own on the machine, types in
 // it and the machine gets what he types; dave, whose rules give him no shell there, and carol, a viewer,
 // only watch, whatever the share says, and what they type is dropped. Everyone sees a line when someone
-// joins or leaves; a lock stops participants' input too; removing someone, ending a share and its expiry
+// joins or leaves; removing someone, ending a share and its expiry
 // each close the places they hold, and ending the session ends everyone's. The recording marks whose
 // input follows, the command records name bob for his line, the session's record lists who joined, and
 // the audit log and the chat have it all.
@@ -177,7 +177,7 @@ func TestShareSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.start.You.Mode != ShareType || b.start.You.Capped != "" || !b.start.Paste || b.start.Session.ID != id || len(b.start.Participants) != 1 {
+	if b.start.You.Mode != ShareType || b.start.You.Capped != "" || b.start.Session.ID != id || len(b.start.Participants) != 1 {
 		t.Errorf("bob's start: %+v", b.start)
 	}
 	waitFor(t, "the line saying bob joined", func() bool {
@@ -194,7 +194,7 @@ func TestShareSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.start.You.Mode != ShareWatch || d.start.You.Capped != "access.denied" || d.start.Paste {
+	if d.start.You.Mode != ShareWatch || d.start.You.Capped != "access.denied" {
 		t.Errorf("dave's start: %+v", d.start)
 	}
 	waitFor(t, "bob to see dave join", func() bool { return b.seen.saw("n", "beacon: dave joined the session to watch") })
@@ -217,23 +217,11 @@ func TestShareSession(t *testing.T) {
 		t.Errorf("bob listing the shares: %v", err)
 	}
 
-	// a lock stops bob's input too
-	if _, err := e.g.Lock(ctx, alice, id, ""); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "bob to hear of the lock", func() bool { return b.seen.saw("n", "alice locked the session") && b.seen.saw("l", "") })
-	typedWhileLocked := filepath.Join(t.TempDir(), "typed-while-locked")
-	b.typed <- ShellEvent{Input: []byte("touch " + typedWhileLocked + "\n")}
-	time.Sleep(300 * time.Millisecond)
-	if err := e.g.Unlock(ctx, alice, id); err != nil {
-		t.Fatal(err)
-	}
-	b.typed <- ShellEvent{Input: []byte("echo af''ter-unlock\n")}
-	waitFor(t, "bob's line after the unlock", func() bool { return strings.Contains(out.String(), "after-unlock") })
-	for _, f := range []string{typedByDave, typedWhileLocked} {
-		if _, err := os.Stat(f); !os.IsNotExist(err) {
-			t.Errorf("%s reached the machine: %v", filepath.Base(f), err)
-		}
+	// what dave, who only watches, typed never reached the machine
+	b.typed <- ShellEvent{Input: []byte("echo af''ter-dave\n")}
+	waitFor(t, "bob's line after dave's", func() bool { return strings.Contains(out.String(), "after-dave") })
+	if _, err := os.Stat(typedByDave); !os.IsNotExist(err) {
+		t.Errorf("%s reached the machine: %v", filepath.Base(typedByDave), err)
 	}
 
 	// removing dave closes his place, and he may not come back
@@ -331,7 +319,7 @@ func TestShareSession(t *testing.T) {
 			t.Errorf("the recording has no %s", want)
 		}
 	}
-	if strings.Contains(string(cast), "typed-by-dave") || strings.Contains(string(cast), "typed-while-locked") || strings.Contains(string(cast), "typed-by-watcher") {
+	if strings.Contains(string(cast), "typed-by-dave") || strings.Contains(string(cast), "typed-by-watcher") {
 		t.Error("the recording has input that did not reach the machine")
 	}
 	if i, j := strings.Index(string(cast), "beacon: input from bob"), strings.Index(string(cast), "fr''om-bob"); i < 0 || j < i {
