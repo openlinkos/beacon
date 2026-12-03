@@ -27,7 +27,6 @@ type People interface {
 	DeleteAgent(ctx context.Context, who bridge.Actor, name string) error
 	ClaimToken(ctx context.Context, who bridge.Actor, token, owner, agent, preset string) (bridge.AgentView, error)
 	UpdateAgent(ctx context.Context, who bridge.Actor, name string, up bridge.AgentUpdate) (bridge.AgentView, error)
-	SetCriticalMachines(ctx context.Context, who bridge.Actor, username string, named store.MachineAccess) (bridge.UserView, error)
 	ResetTwoFactor(ctx context.Context, who bridge.Actor, username string) error
 }
 
@@ -193,26 +192,6 @@ func PeopleHandler(p People) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
-	mux.HandleFunc("PUT /v1/users/{name}/machines", func(w http.ResponseWriter, r *http.Request) {
-		var in MachinesRequest
-		if !decode(w, r, &in) {
-			return
-		}
-		named, _, err := store.ParseMachineList(strings.Join(in.Machines, ","), time.Now())
-		if err == nil && named.IsAll() {
-			err = errors.New("a person reaches every machine that is not critical already; name the critical machines they also reach, or none")
-		}
-		if err != nil {
-			fail(w, http.StatusBadRequest, err)
-			return
-		}
-		out, err := p.SetCriticalMachines(r.Context(), who(r), r.PathValue("name"), named)
-		if err != nil {
-			peopleFail(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, out)
-	})
 	mux.HandleFunc("DELETE /v1/agents/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if err := p.DeleteAgent(r.Context(), who(r), r.PathValue("name")); err != nil {
 			peopleFail(w, err)
@@ -306,12 +285,5 @@ func (c *Client) Claim(ctx context.Context, in ClaimRequest) (bridge.AgentView, 
 func (c *Client) SetAgentMachines(ctx context.Context, agent string, machines []string) (bridge.AgentView, error) {
 	var out bridge.AgentView
 	err := c.do(ctx, http.MethodPut, "/v1/agents/"+url.PathEscape(agent)+"/machines", MachinesRequest{Machines: machines}, &out)
-	return out, err
-}
-
-// SetUserMachines names the critical machines a person who is not an owner reaches (none: no more).
-func (c *Client) SetUserMachines(ctx context.Context, username string, machines []string) (bridge.UserView, error) {
-	var out bridge.UserView
-	err := c.do(ctx, http.MethodPut, "/v1/users/"+url.PathEscape(username)+"/machines", MachinesRequest{Machines: machines}, &out)
 	return out, err
 }

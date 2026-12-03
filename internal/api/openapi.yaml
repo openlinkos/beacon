@@ -951,8 +951,8 @@ components:
     MachineSelector:
       type: object
       properties:
-        all: {type: boolean, description: Every machine that is not critical, machines added later included}
-        names: {type: array, items: {type: string}, description: Machines by name; the only way a rule selects a critical machine}
+        all: {type: boolean, description: Every machine, machines added later included}
+        names: {type: array, items: {type: string}, description: Machines by name}
         groups: {type: array, items: {type: string}, description: Machine group IDs; a group selects the groups under it too}
         labels:
           type: array
@@ -982,7 +982,7 @@ components:
         description: {type: string}
         subjects: {type: array, items: {$ref: "#/components/schemas/Subject"}}
         machines: {$ref: "#/components/schemas/MachineSelector"}
-        clusters: {$ref: "#/components/schemas/MachineSelector", description: "Kubernetes clusters, selected as machines are (by name, all, machine group or label; a critical cluster only by name), which the subjects use with kubectl through Beacon's proxy (what is allowed inside a cluster is its own RBAC's to say). A rule selects machines, clusters or both"}
+        clusters: {$ref: "#/components/schemas/MachineSelector", description: "Kubernetes clusters, selected as machines are (by name, all, machine group or label), which the subjects use with kubectl through Beacon's proxy (what is allowed inside a cluster is its own RBAC's to say). A rule selects machines, clusters or both"}
         accounts: {type: array, items: {type: string}, description: "None: every account of the machines selected"}
         valid_from: {type: string, format: date-time}
         valid_until: {type: string, format: date-time}
@@ -990,7 +990,7 @@ components:
         state: {type: string, enum: [active, scheduled, expired, disabled]}
         direct: {type: boolean, description: "A subject's own machine access (origin): changed through the agent, the token or the person, never here"}
         origin: {type: string}
-        machine_until: {type: object, additionalProperties: {type: string, format: date-time}, description: When access to a named machine ends (a critical machine named for an agent or a token)}
+        machine_until: {type: object, additionalProperties: {type: string, format: date-time}, description: When access to a named machine ends}
         version: {type: integer}
         created: {type: string, format: date-time}
         created_by: {type: string}
@@ -1246,7 +1246,7 @@ components:
         impersonate: {type: boolean, description: "Beacon sends Impersonate-User and Impersonate-Group naming who acts, so the cluster's RBAC applies to each"}
         labels: {type: object, additionalProperties: {type: string}}
         groups: {type: array, items: {type: string}, description: Machine group IDs}
-        critical: {type: boolean, description: "Selected by rules only by name; changed only by an owner"}
+        critical: {type: boolean, description: "Core: selected by rules as any other; only an owner changes it, or the mark"}
         note: {type: string}
         url: {type: string, description: "Where kubectl reaches it through Beacon: https://BEACON/k8s/NAME"}
         use: {type: boolean, description: Whether the caller may use it now}
@@ -2258,8 +2258,8 @@ components:
         scopes: {type: array, items: {type: string}}
         subject: {type: string, description: "The location or host a machine's token writes as"}
         machine_scope: {type: string, enum: [all, listed, none], description: "The effective machine selection, in the older words of machine_access. Each operation also requires its own scope."}
-        machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine that is not critical, including machines added later, and the critical machines in machines; named: only the machines in machines; none: no machine; every: every machine, critical ones included (an owner's own)"}
-        machines: {type: array, items: {type: string}, description: "The machines named: with all, the critical machines it also reaches"}
+        machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine, including machines added later; named: only the machines in machines; none: no machine; every: every machine, as an owner reaches them"}
+        machines: {type: array, items: {type: string}, description: "The machines named, with named"}
         machine_until: {type: object, additionalProperties: {type: string, format: date-time}, description: When the access to a named machine ends; a machine not listed does not end}
         machine_summary: {type: string, description: The machine access in a sentence}
         ssh_keys: {type: array, items: {type: string}, description: Fingerprints of the keys it signs in to the SSH channel with}
@@ -2303,8 +2303,8 @@ components:
         email: {type: string, format: email, description: "The person's address for Beacon's own email, if they gave one"}
         email_verified: {type: boolean, description: "They confirmed it with the link sent there: security notices go only to a confirmed address"}
         agents: {type: array, items: {type: string}, description: The agents the person owns}
-        machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine that is not critical, including machines added later, and the critical machines in machines; named: only the machines in machines; none: no machine; every: every machine, critical ones included (an owner's own)"}
-        machines: {type: array, items: {type: string}, description: "The machines named: with all, the critical machines it also reaches"}
+        machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine, including machines added later; named: only the machines in machines; none: no machine; every: every machine, as an owner reaches them"}
+        machines: {type: array, items: {type: string}, description: "The machines named, with named"}
         machine_until: {type: object, additionalProperties: {type: string, format: date-time}, description: When the access to a named machine ends; a machine not listed does not end}
         machine_summary: {type: string, description: The machine access in a sentence}
     Agent:
@@ -2319,8 +2319,8 @@ components:
         preset: {type: string, enum: [readonly, oncall, operator, custom]}
         wanted: {type: array, items: {type: string}}
         scopes: {type: array, items: {type: string}}
-        machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine that is not critical, including machines added later, and the critical machines in machines; named: only the machines in machines; none: no machine; every: every machine, critical ones included (an owner's own)"}
-        machines: {type: array, items: {type: string}, description: "The machines named: with all, the critical machines it also reaches"}
+        machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine, including machines added later; named: only the machines in machines; none: no machine; every: every machine, as an owner reaches them"}
+        machines: {type: array, items: {type: string}, description: "The machines named, with named"}
         machine_until: {type: object, additionalProperties: {type: string, format: date-time}, description: When the access to a named machine ends; a machine not listed does not end}
         machine_summary: {type: string, description: The machine access in a sentence}
         ssh_keys: {type: array, items: {$ref: "#/components/schemas/SSHKey"}}
@@ -5594,7 +5594,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Add an access rule
-      description: "Scope: machines:write, a person with access to all machines; naming a critical machine takes an owner. Made with its audit entry; what is open on the channel is checked again at once."
+      description: "Scope: machines:write, a person with access to all machines. A rule reaches a critical machine or cluster as any other. Made with its audit entry; what is open on the channel is checked again at once."
       requestBody:
         required: true
         content:
@@ -5666,7 +5666,7 @@ paths:
                   subject: {type: string}
                   name: {type: string}
                   every: {type: boolean, description: "An owner: every machine as every account"}
-                  all: {type: boolean, description: Every machine that is not critical}
+                  all: {type: boolean, description: "Every machine, machines added later included"}
                   machines: {type: array, items: {$ref: "#/components/schemas/Reach"}}
         default: {$ref: "#/components/responses/Error"}
   /share-links/{kind}/{id}:
@@ -7242,8 +7242,8 @@ paths:
                   type: array
                   items: {type: string}
                   description: "Custom only. The people's scopes, within the owner's role and within what the caller may do. At least one."
-                machine_access: {type: string, enum: [all, named], description: "all: every machine that is not critical, including machines added later; only a person gives it. named (or left out): only the machines listed"}
-                machines: {type: array, items: {type: string}, description: "The machines named; left out or empty, with machine_access named or left out, the agent reaches no machine. A critical machine is reached only when named, and only an owner names one"}
+                machine_access: {type: string, enum: [all, named], description: "all: every machine, including machines added later; only a person gives it. named (or left out): only the machines listed"}
+                machines: {type: array, items: {type: string}, description: "The machines named; left out or empty, with machine_access named or left out, the agent reaches no machine. A machine named may end (machine_until)"}
                 expires: {type: string, examples: ["90d", "12h"], description: "The first token's lifetime; absent: no token"}
       responses:
         "201":
@@ -7274,7 +7274,7 @@ paths:
         out stays. Custom scopes follow the same rule as making an agent: accounts:write, not an agent,
         within the owner's role and within what the caller may do. Sending a preset other than custom
         clears custom scopes. A caller never gives an agent a scope or a machine it does not hold itself;
-        narrowing an agent stays allowed. An empty machines list names none, so the agent reaches no machine; only a person gives machine_access all, and only an owner names a critical machine. An unknown agent is agent.not_found
+        narrowing an agent stays allowed. An empty machines list names none, so the agent reaches no machine; only a person gives machine_access all. An unknown agent is agent.not_found
         (404), including a legacy token, which is not an agent and is not widened by this route.
         A change that widens the agent is written only with its audit entry (audit.not_recorded, 503, otherwise).
         Audited (agent_update, with the preset and scopes before and after) and echoed to the alert chat.
@@ -7448,7 +7448,7 @@ paths:
       description: >-
         Scope: accounts:write. A standalone token must also hold every scope of the person's role and of the role
         it gives, and reach what those roles reach (auth.scope, 403, otherwise): a role with machines:ssh needs access to all machines; an
-        owner, and a person with critical machines named, are changed only by an owner or on the host, never by a token. A lowered role or a
+        owner is changed only by an owner or on the host, never by a token. A lowered role or a
         disabled account limits the person's sessions and agents
         at once (their SSH sessions that may no longer reach a machine are closed) and withdraws the links they made; Beacon always keeps an
         enabled owner (user.last_owner, 409). A raised role or an enabled account is written only with its audit entry

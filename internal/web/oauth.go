@@ -23,15 +23,12 @@ import (
 // client exchanges for its tokens; denying tells the client so. A token's sign-in cannot allow a client:
 // an OAuth client always acts for a person.
 //
-// The machines are all those that are not critical, or only those ticked: ticking none is asked again,
-// never taken for all. Critical machines are offered only to an owner, apart and unticked, and ticking
-// one takes a confirmation; the sign-in reaches them for store.CriticalGrantTTL at most. A reused agent's
-// sign-in reaches no machine the agent does not, and none for longer than the agent does; a reused agent
-// that reaches no machine that is not critical is allowed with the critical machines ticked, or none.
+// The machines are all of them, or only those ticked: ticking none is asked again, never taken for all.
+// A reused agent's sign-in reaches no machine the agent does not, and none for longer than the agent
+// does; a reused agent that reaches no machine is allowed with none.
 
 type consentLabels struct {
 	Agent, AgentHint, Preset, Machines, All, Some, Duration, Allow, Deny, SignedIn, SignOut, Back string
-	Critical, CriticalHint, CriticalConfirm                                                       string
 }
 
 type consentPage struct {
@@ -41,11 +38,11 @@ type consentPage struct {
 	Fields             []kv
 	AgentName          string
 	Presets, Durations []option
-	Machines, Critical []option
+	Machines           []option
 	AllMachines        bool
 	CanAll             bool
-	// NoMachines says that a reused agent reaches no machine that is not critical, so that there is
-	// nothing to choose among them: the sign-in reaches the critical machines ticked, or none.
+	// NoMachines says that a reused agent reaches no machine, so that there is nothing to choose: the
+	// sign-in reaches none.
 	NoMachines         string
 	Error, Broken      string
 	SignedInAs, Return string
@@ -89,10 +86,7 @@ func (s *Server) consentLabels() consentLabels {
 		Agent: s.t("Agent name"), AgentHint: s.t("Its name in the audit log and the chat, after yours. The same name later reuses the agent."),
 		Preset: s.t("What it may do"), Machines: s.t("Machines"), Some: s.t("Only these"),
 		Duration: s.t("For how long"), Allow: s.t("Allow"), Deny: s.t("Deny"), SignOut: s.t("Sign out"),
-		All:             s.t("All machines except core ones, including ones added later"),
-		Critical:        s.t("Critical machines"),
-		CriticalHint:    s.t("Critical machines are reached only when named. Tick only those this client must reach; it reaches them for %d days at most, and never longer than the agent does.", int(store.CriticalGrantTTL.Hours()/24)),
-		CriticalConfirm: s.t("I confirm this client may reach the critical machines ticked"),
+		All: s.t("All machines, including ones added later"),
 	}
 }
 
@@ -158,12 +152,11 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	s.consentForm(w, r, v, q, http.StatusOK, s.consentDefaults(v, q))
 }
 
-// consentChoice is what the person chose, or what the form starts with: Machines the machines that are
-// not critical (all, or those ticked), Critical the critical machines ticked.
+// consentChoice is what the person chose, or what the form starts with: Machines all of them, or those
+// ticked.
 type consentChoice struct {
 	Agent, Preset string
 	Machines      store.MachineAccess
-	Critical      []string
 	Duration      int // index in oauth.Durations
 	Problem       string
 }
@@ -171,8 +164,7 @@ type consentChoice struct {
 // consentDefaults are what the consent form starts with: the person's agent made for this client, or a
 // new name after the client's (never an existing agent made for another client, or for none: the name
 // is the client's own say); the strongest preset the client asked for within the person's role (or the
-// role's own); all machines that are not critical (a reused agent's own, when it names them); no
-// critical machine; 30 days.
+// role's own); all machines (a reused agent's own, when it names them); 30 days.
 func (s *Server) consentDefaults(v *viewer, q oauth.Request) consentChoice {
 	c := consentChoice{Duration: 1, Machines: store.AllAccess()}
 	role := v.Account.Role
@@ -202,8 +194,7 @@ func (s *Server) consentDefaults(v *viewer, q oauth.Request) consentChoice {
 			c.Preset = a.Preset
 		}
 		if !a.IsAll() {
-			critical := s.Store.CriticalMachines()
-			c.Machines = store.NamedAccess(slices.DeleteFunc(slices.Clone(a.Live(s.now()).Machines), func(m string) bool { return critical[m] })...)
+			c.Machines = store.NamedAccess(a.Live(s.now()).Machines...)
 		}
 	}
 	return c
@@ -272,23 +263,15 @@ func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, 
 		page.AllMachines = page.AllMachines && page.CanAll
 	}
 	for _, m := range s.Store.Machines() {
-		switch {
-		case !agentAccess.Covers(m.Name, m.Critical):
+		if !agentAccess.Covers(m.Name) {
 			continue // a reused agent: no machine beyond its own
-		case m.Critical && v.Principal.Owner():
-			page.Critical = append(page.Critical, option{Value: m.Name, Label: m.Name, Selected: slices.Contains(c.Critical, m.Name)})
-		case !m.Critical:
-			page.Machines = append(page.Machines, option{Value: m.Name, Label: m.Name, Selected: !c.Machines.IsAll() && c.Machines.Names(m.Name)})
 		}
+		page.Machines = append(page.Machines, option{Value: m.Name, Label: m.Name, Selected: !c.Machines.IsAll() && c.Machines.Names(m.Name)})
 	}
 	slices.SortFunc(page.Machines, func(a, b option) int { return strings.Compare(a.Value, b.Value) })
-	slices.SortFunc(page.Critical, func(a, b option) int { return strings.Compare(a.Value, b.Value) })
-	if !page.CanAll && len(page.Machines) == 0 { // nothing to choose among the machines that are not critical
+	if !page.CanAll && len(page.Machines) == 0 { // nothing to choose
 		page.AllMachines = false
-		page.NoMachines = s.t("Agent %s reaches no machine that is not critical, so this sign-in reaches none of them.", c.Agent)
-		if len(page.Critical) > 0 {
-			page.NoMachines = s.t("Agent %s reaches no machine that is not critical, so this sign-in reaches only the critical machines you tick below, or none.", c.Agent)
-		}
+		page.NoMachines = s.t("Agent %s reaches no machine, so this sign-in reaches none.", c.Agent)
 	}
 	for i, d := range oauth.Durations {
 		label := s.t("%d days", int(d.Hours()/24))
@@ -335,7 +318,7 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		i = 1
 	}
 	c.Duration = i
-	access, why := s.consentMachines(v, f, &c)
+	access, why := s.consentMachines(f, &c)
 	if why != "" {
 		c.Problem = why
 		s.consentForm(w, r, v, q, http.StatusBadRequest, c)
@@ -367,18 +350,16 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 }
 
 // consentMachines reads the machines the person chose into c, and returns the grant's machine access, or
-// what to ask again: no machine ticked under only these, a machine that is not enrolled, a critical
-// machine ticked without the confirmation or by someone who is not an owner. none, which the form sends
-// for a reused agent that reaches no machine that is not critical, is none of those machines: never
-// all.
-func (s *Server) consentMachines(v *viewer, f url.Values, c *consentChoice) (store.MachineAccess, string) {
-	enrolled := map[string]store.Machine{}
+// what to ask again: no machine ticked under only these, a machine that is not enrolled. none, which the
+// form sends for a reused agent that reaches no machine, is none: never all.
+func (s *Server) consentMachines(f url.Values, c *consentChoice) (store.MachineAccess, string) {
+	enrolled := map[string]bool{}
 	for _, m := range s.Store.Machines() {
-		enrolled[m.Name] = m
+		enrolled[m.Name] = true
 	}
 	var names []string
 	for _, name := range f["machine"] {
-		if m, ok := enrolled[name]; !ok || m.Critical {
+		if !enrolled[name] {
 			return store.MachineAccess{}, s.t("Choose machines from the list.")
 		}
 		names = append(names, name)
@@ -389,7 +370,7 @@ func (s *Server) consentMachines(v *viewer, f url.Values, c *consentChoice) (sto
 	case "some":
 		c.Machines = store.NamedAccess(names...)
 		if len(names) == 0 {
-			return store.MachineAccess{}, s.t("Tick at least one machine, or choose all machines that are not critical.")
+			return store.MachineAccess{}, s.t("Tick at least one machine, or choose all machines.")
 		}
 	case "none":
 		c.Machines = store.NamedAccess()
@@ -399,22 +380,5 @@ func (s *Server) consentMachines(v *viewer, f url.Values, c *consentChoice) (sto
 	default:
 		return store.MachineAccess{}, s.t("Choose which machines it reaches.")
 	}
-	for _, name := range f["critical"] {
-		if m, ok := enrolled[name]; !ok || !m.Critical {
-			return store.MachineAccess{}, s.t("Choose machines from the list.")
-		}
-		c.Critical = append(c.Critical, name)
-	}
-	if len(c.Critical) > 0 && !v.Principal.Owner() {
-		return store.MachineAccess{}, s.t("Only an owner gives access to critical machines.")
-	}
-	if len(c.Critical) > 0 && f.Get("critical_confirm") != "yes" {
-		return store.MachineAccess{}, s.t("Confirm that this client may reach the critical machines you ticked, or untick them.")
-	}
-	access := c.Machines
-	access.Machines = append(slices.Clone(access.Machines), c.Critical...)
-	if access.IsAll() {
-		return store.AllAccess(access.Machines...), ""
-	}
-	return store.NamedAccess(access.Machines...), ""
+	return c.Machines, ""
 }

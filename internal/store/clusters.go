@@ -22,8 +22,7 @@ import (
 // Kubernetes clusters Beacon keeps the credentials of (package kube): people and agents reach a
 // cluster's API through Beacon's proxy with their own Beacon credentials, and never hold the cluster's.
 // A cluster is selected by access rules as machines are (its name, the machine groups it sits in, its
-// labels; a critical cluster only by name), and a rule that selects one lets its subjects use it with
-// kubectl through the proxy. The credential is sealed
+// labels), and a rule that selects one lets its subjects use it with kubectl through the proxy. The credential is sealed
 // with the master key by package kube before it is stored here: the store keeps it as it is given and
 // never answers it.
 
@@ -407,13 +406,10 @@ func clusterChange(a, b Cluster) string {
 // ---- who reaches a cluster
 
 // SelectsCluster reports whether the rule selects cluster c at now, as Selects does a machine: by name,
-// every cluster that is not critical, by machine group (and the groups under it) and by label.
+// every cluster, by machine group (and the groups under it) and by label.
 func (r AccessRule) SelectsCluster(c Cluster, f MachineFacts, now time.Time) bool {
 	if slices.Contains(r.Clusters.Names, c.Name) {
 		return true
-	}
-	if c.Critical {
-		return false
 	}
 	if r.Clusters.All {
 		return true

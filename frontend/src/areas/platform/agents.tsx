@@ -40,13 +40,13 @@ function MachinesPicker({ access, machines, onChange }: { access: string; machin
     <div className="admin-form">
       <div className="choice-list">
         <label className="choice"><input type="radio" checked={access === 'none'} onChange={() => onChange('none', [])} /><span>{t('No machines')}</span></label>
-        <label className="choice"><input type="radio" checked={access === 'all'} onChange={() => onChange('all', machines.filter(m => list.data?.machines.find(x => x.name === m)?.critical))} /><span>{t('All machines except core ones, including ones added later')}</span></label>
+        <label className="choice"><input type="radio" checked={access === 'all'} onChange={() => onChange('all', [])} /><span>{t('All machines, including ones added later')}</span></label>
         <label className="choice"><input type="radio" checked={access === 'named'} onChange={() => onChange('named', machines)} /><span>{t('Selected machines')}</span></label>
       </div>
       {access === 'none' && <p className="field-help">{t('An agent reaches no machine until you choose some here or an access rule names it.')}</p>}
-      {access !== 'none' && (
+      {access === 'named' && (
         <div className="member-list">
-          {(list.data?.machines ?? []).filter(m => access === 'named' || m.critical).map(m => (
+          {(list.data?.machines ?? []).map(m => (
             <label key={m.name} className="choice">
               <input type="checkbox" checked={machines.includes(m.name)} onChange={e => onChange(access, e.target.checked ? [...machines, m.name] : machines.filter(x => x !== m.name))} />
               <span><Mono>{m.name}</Mono>{m.critical && <span className="state-pill" data-tone="warning">{t('Core')}</span>}</span>

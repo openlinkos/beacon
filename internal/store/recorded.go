@@ -44,20 +44,6 @@ func (s *Store) UpdateAccountRecorded(username string, change func(*Account) err
 	return s.updateAccount(username, change, record)
 }
 
-// SetCriticalMachinesRecorded is SetCriticalMachines, writing what record gives in the same transaction.
-func (s *Store) SetCriticalMachinesRecorded(username string, named MachineAccess, record Record[Account]) (before, after Account, err error) {
-	named = named.normal()
-	if err := named.check(); err != nil {
-		return Account{}, Account{}, err
-	}
-	after, err = s.updateAccount(username, func(a *Account) error {
-		before = *a
-		a.CriticalMachines, a.CriticalUntil = named.Machines, named.MachineUntil
-		return nil
-	}, record)
-	return before, after, err
-}
-
 // UpdateAgentRecorded is UpdateAgent, writing what record gives in the same transaction.
 func (s *Store) UpdateAgentRecorded(name string, change func(*Agent) error, record Record[Agent]) (Agent, error) {
 	return s.updateAgent(name, change, record)
@@ -156,22 +142,10 @@ func (s *Store) AddAgentSSHKeyRecorded(agent string, k SSHKey, record Record[Age
 	return s.addAgentSSHKey(agent, k, record)
 }
 
-// grantedAccess reports whether after reaches a machine before did not, or reaches one for longer.
-func grantedAccess(before, after MachineAccess, critical func(string) bool, now time.Time) bool {
-	return !after.Live(now).Within(before.Live(now), critical)
-}
-
 // TokenAccessWidens reports whether a token's machine access after a change reaches something it did
-// not before: all machines, a machine it did not reach, or one for longer. critical says which machines
-// are critical now.
-func TokenAccessWidens(before, after MachineAccess, critical map[string]bool, now time.Time) bool {
-	return grantedAccess(before, after, func(m string) bool { return critical[m] }, now)
-}
-
-// CriticalNamesWiden reports whether the critical machines named on an account after a change include a
-// machine not named before, or one for longer.
-func CriticalNamesWiden(before, after Account, now time.Time) bool {
-	return grantedAccess(before.CriticalAccess(), after.CriticalAccess(), func(string) bool { return true }, now)
+// not before: all machines, a machine it did not reach, or one for longer.
+func TokenAccessWidens(before, after MachineAccess, now time.Time) bool {
+	return !after.Live(now).Within(before.Live(now))
 }
 
 // RoleRaised reports whether role gives a scope that before does not.

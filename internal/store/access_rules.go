@@ -27,12 +27,12 @@ import (
 //
 // What a subject reaches is the union of the live rules it matches. An owner reaches every machine as
 // every account. An agent reaches only what its own rules and its owner both allow, read afresh on every
-// request; an OAuth sign-in no more than its consent named (oauth.go). A critical machine is selected
-// only by name: all, groups and labels never select one.
+// request; an OAuth sign-in no more than its consent named (oauth.go). A critical machine or cluster is
+// selected as any other: the mark says only an owner changes it.
 //
-// A rule with an Origin is a subject's own machine access: what `beacon agent machines`, a token's
-// machines and a person's critical machines set (machine_access.go keeps their rules for giving it).
-// There is one such rule per subject, and it is changed through that subject, never as a rule.
+// A rule with an Origin is a subject's own machine access: what `beacon agent machines` and a token's
+// machines set (machine_access.go keeps their rules for giving it). There is one such rule per subject,
+// and it is changed through that subject, never as a rule.
 
 var bucketAccessRules = []byte("access_rules")
 
@@ -89,7 +89,7 @@ type LabelSelector struct {
 }
 
 // MachineSelector selects machines: all of them, those named, those in the groups (or under them) and
-// those carrying any of the labels. Only Names selects a critical machine.
+// those carrying any of the labels.
 type MachineSelector struct {
 	All    bool            `json:"all,omitempty"`
 	Names  []string        `json:"names,omitempty"`
@@ -105,7 +105,7 @@ func (s MachineSelector) Empty() bool {
 // AccessRule is one rule. Accounts empty is every account of the machines selected. MachineUntil is when
 // access to a named machine ends, earlier than the rule; ValidFrom and ValidUntil bound the whole rule.
 // Clusters selects Kubernetes clusters as Machines selects machines (by name, all, machine group or
-// label; a critical cluster only by name), which the subjects use through Beacon's proxy.
+// label), which the subjects use through Beacon's proxy.
 type AccessRule struct {
 	ID           string               `json:"id"`
 	Name         string               `json:"name"`
@@ -156,17 +156,14 @@ type MachineFacts struct {
 	Descendants map[string][]string
 }
 
-// Selects reports whether the rule selects m at now. A critical machine is selected only by name.
+// Selects reports whether the rule selects m at now.
 func (r AccessRule) Selects(m Machine, f MachineFacts, now time.Time) bool {
+	if r.Machines.All {
+		return true
+	}
 	if slices.Contains(r.Machines.Names, m.Name) {
 		u := r.MachineUntil[m.Name]
 		return u.IsZero() || now.Before(u)
-	}
-	if m.Critical {
-		return false
-	}
-	if r.Machines.All {
-		return true
 	}
 	for _, g := range r.Machines.Groups {
 		for _, d := range f.Descendants[g] {
@@ -695,9 +692,8 @@ func (l accessLayer) coarse(machines []Machine, f MachineFacts, now time.Time) M
 			x.until = u
 		}
 	}
-	critical := map[string]bool{}
-	for _, m := range machines {
-		critical[m.Name] = m.Critical
+	if out.Access == AccessAll { // every machine: names add nothing
+		return out.normal()
 	}
 	// Named machines are reached whether enrolled yet or not; the others only as selected now.
 	for _, r := range l.rules {
@@ -705,21 +701,13 @@ func (l accessLayer) coarse(machines []Machine, f MachineFacts, now time.Time) M
 			if u := r.MachineUntil[name]; !u.IsZero() && !now.Before(u) {
 				continue
 			}
-			if out.Access == AccessAll && !critical[name] {
-				continue
-			}
 			add(name, r.end(name))
 		}
 	}
-	if out.Access != AccessAll {
-		for _, m := range machines {
-			if m.Critical {
-				continue
-			}
-			for _, r := range l.rules {
-				if len(r.Machines.Groups)+len(r.Machines.Labels) > 0 && r.Selects(m, f, now) {
-					add(m.Name, r.end(m.Name))
-				}
+	for _, m := range machines {
+		for _, r := range l.rules {
+			if len(r.Machines.Groups)+len(r.Machines.Labels) > 0 && r.Selects(m, f, now) {
+				add(m.Name, r.end(m.Name))
 			}
 		}
 	}
@@ -765,7 +753,7 @@ func machineFacts(tx kv.Tx) ([]Machine, MachineFacts) {
 // holds machines:ssh, its machine access covers m (every layer, the OAuth consent's too), and every layer
 // has a live rule that selects m and the account. The machine is as the caller read it, now.
 func (p Principal) Allows(m Machine, account string) bool {
-	if !p.Has("machines:ssh") || !p.MachineAccess.Covers(m.Name, m.Critical) || !m.HasAccount(account) {
+	if !p.Has("machines:ssh") || !p.MachineAccess.Covers(m.Name) || !m.HasAccount(account) {
 		return false
 	}
 	if len(p.layers) == 0 {
@@ -814,15 +802,21 @@ func (p Principal) RulesFor(m Machine) []AccessRule {
 
 var metaAccessRules = []byte("access_rules_v1")
 
-// EveryoneRuleID is the rule the move to access rules gives every person: every machine that is not
-// critical, as every account, for every action, as people reached them before rules.
+// EveryoneRuleID is the rule the move to access rules gives every person: every machine, as every
+// account, as people reached them before rules.
 const EveryoneRuleID = "everyone-machines"
 
-// MigrateAccessRules moves machine access onto rules, once, so that nobody reaches more or less than
-// before: each token of its own, agent and person (the critical machines named on their account) gets
-// its own rule holding the machine access it had, with the same ends; and a rule gives every person
-// every machine that is not critical, which their role gave them before. OAuth sign-ins keep their
-// consent, which bounds their agent as before. Each rule is in the audit log, in the same transaction. A
+// The everyone rule's name and description as Beacon writes them.
+const (
+	everyoneName        = "Everyone: all machines"
+	everyoneDescription = "Every person may use every machine, as far as their role allows. Narrow or remove it to give people only the machines their rules name."
+)
+
+// MigrateAccessRules moves machine access onto rules, once, so that nobody reaches less than before:
+// each token of its own, agent and person (the critical machines an earlier version named on their
+// account, which SimplifyAccessRules then makes an ordinary rule) gets its own rule holding the machine
+// access it had, with the same ends; and a rule gives every person every machine, which their role gave
+// them before. OAuth sign-ins keep their consent, which bounds their agent as before. Each rule is in the audit log, in the same transaction. A
 // database moved already is left alone.
 func (s *Store) MigrateAccessRules() ([]AccessRule, error) {
 	var out []AccessRule
@@ -872,15 +866,22 @@ func (s *Store) MigrateAccessRules() ([]AccessRule, error) {
 			return fail
 		}
 		tx.Range(bucketAccounts, kv.Range{}, func(k, v []byte) bool {
+			// the critical machines an earlier version named on a person's account, which it reached by name
+			var named struct {
+				Machines []string             `json:"critical_machines"`
+				Until    map[string]time.Time `json:"critical_until"`
+			}
+			if fail = json.Unmarshal(v, &named); fail != nil {
+				return false
+			}
+			if len(named.Machines) == 0 {
+				return true
+			}
 			var a Account
 			if fail = json.Unmarshal(v, &a); fail != nil {
 				return false
 			}
-			if len(a.CriticalMachines) == 0 {
-				return true
-			}
-			access := a.CriticalAccess()
-			a.CriticalMachines, a.CriticalUntil = nil, nil
+			access := MachineAccess{Access: AccessNamed, Machines: named.Machines, MachineUntil: named.Until}.normal()
 			moves = append(moves, move{"user:" + a.Username, access, bucketAccounts, bytesClone(k), a})
 			return true
 		})
@@ -954,7 +955,11 @@ func (s *Store) seedAccessRules() error {
 			if err := putAccessRule(tx, everyoneRule(now)); err != nil {
 				return err
 			}
-			return tx.Put(bucketMeta, metaAccessRules, []byte(now.Format(time.RFC3339Nano)))
+			mark := []byte(now.Format(time.RFC3339Nano))
+			if err := tx.Put(bucketMeta, metaAccessRulesSimple, mark); err != nil { // its rules are simple from the start
+				return err
+			}
+			return tx.Put(bucketMeta, metaAccessRules, mark)
 		})
 	case explicit:
 		_, err := s.MigrateAccessRules()
@@ -963,12 +968,11 @@ func (s *Store) seedAccessRules() error {
 	return nil
 }
 
-// everyoneRule gives every person every machine that is not critical, as every account: what their role
-// gave them before access rules.
+// everyoneRule gives every person every machine, as every account: what their role gave them before
+// access rules.
 func everyoneRule(now time.Time) AccessRule {
-	return AccessRule{ID: EveryoneRuleID, Name: "Everyone: machines that are not critical",
-		Description: "Every person reaches every machine that is not critical, as far as their role allows. Narrow or remove it to give people only the machines their rules name.",
-		Subjects:    []Subject{{Kind: SubjectEveryone}}, Machines: MachineSelector{All: true},
+	return AccessRule{ID: EveryoneRuleID, Name: everyoneName, Description: everyoneDescription,
+		Subjects: []Subject{{Kind: SubjectEveryone}}, Machines: MachineSelector{All: true},
 		Version: 1, Created: now, CreatedBy: "beacon"}
 }
 

@@ -336,6 +336,6 @@ export function unrecordedText(t: Translate, why: string): string {
 export function ruleTitle(t: Translate, r: AccessRule): string {
   const s = r.subjects[0]
   if (r.direct && s) return t('{subject}: own machine access', { subject: s.name ?? '' })
-  if (r.id === 'everyone-machines' && r.name === 'Everyone: machines that are not critical') return t('Everyone: machines that are not critical')
+  if (r.id === 'everyone-machines' && r.name === 'Everyone: all machines') return t('Everyone: all machines')
   return r.name
 }

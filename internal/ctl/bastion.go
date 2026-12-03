@@ -11,7 +11,7 @@ import (
 )
 
 // The bastion's administration on the socket, for beacon machine, beacon access and beacon ssh: as
-// beacon on the host, which may do all of it (critical machines and rules included).
+// beacon on the host, which may do all of it (critical machines included).
 
 // Bastion is what the SSH channel offers the socket beyond Machines.
 type Bastion interface {

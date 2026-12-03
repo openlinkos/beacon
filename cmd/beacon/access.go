@@ -174,7 +174,7 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 		fs.SetOutput(stderr)
 		name := fs.String("name", "", "what the rule is for")
 		subjects := fs.String("subjects", "", "everyone, user:NAME, group:NAME, agent:NAME, token:NAME, comma-separated")
-		machines := fs.String("machines", "", "all, machine names, group:ID, label:KEY=VALUE, comma-separated; a critical machine only by name")
+		machines := fs.String("machines", "", "all, machine names, group:ID, label:KEY=VALUE, comma-separated")
 		accounts := fs.String("accounts", "", "the machines' accounts it allows; every account when left out")
 		clusters := fs.String("clusters", "", "Kubernetes clusters, selected as machines are, which the subjects use with kubectl")
 		_ = fs.String("actions", "", "ignored: a rule lets its subjects use what it selects (kept for earlier scripts)")
@@ -234,7 +234,7 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 		case a.Every:
 			fmt.Fprintf(stdout, "%s reaches every machine as every account (an owner)\n", a.Name)
 		case a.All:
-			fmt.Fprintf(stdout, "%s reaches every machine that is not critical, and:\n", a.Name)
+			fmt.Fprintf(stdout, "%s reaches every machine:\n", a.Name)
 		default:
 			fmt.Fprintf(stdout, "%s reaches:\n", a.Name)
 		}

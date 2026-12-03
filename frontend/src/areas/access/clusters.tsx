@@ -254,7 +254,7 @@ function ClusterDrawer({ cluster, editable, onClose, onSaved }: { cluster?: Clus
               {groups.data?.groups.length === 0 && <li className="muted-text">{t('No machine groups')}</li>}
             </ul>
           </Field>
-          <label className="check-line"><input type="checkbox" checked={critical} disabled={!owner} onChange={e => setCritical(e.target.checked)} /> {t('Core: rules select it only by name, and only an owner changes it')}</label>
+          <label className="check-line"><input type="checkbox" checked={critical} disabled={!owner} onChange={e => setCritical(e.target.checked)} /> {t('Core: only an owner changes it, or the mark')}</label>
           <Field label={t('Note')} htmlFor="cl-note"><input id="cl-note" value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></Field>
         </fieldset>
         {error && <p className="operation-error" role="alert">{error}</p>}

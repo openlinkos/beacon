@@ -118,8 +118,8 @@ func TestLinksWorkOnlyWhileTheirMakerMay(t *testing.T) {
 		t.Errorf("a reset link for someone promoted beyond its maker: %v", err)
 	}
 
-	// and to what the role reaches: an on-call person reaches every machine that is not critical, so a
-	// maker narrowed to some machines, or a person with a critical machine named, withdraws the link
+	// and to what the role reaches: an on-call person reaches machines, so a maker narrowed to some
+	// machines withdraws the link
 	if _, err := s.UpdateAccount("bob", func(a *Account) error { a.Role = "oncall"; return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -136,14 +136,8 @@ func TestLinksWorkOnlyWhileTheirMakerMay(t *testing.T) {
 		t.Errorf("an on-call reset link from a token narrowed to one machine: %v", err)
 	}
 	_, _ = s.UpdateToken("people", func(t *Token) error { t.MachineAccess = AllAccess(); return nil })
-	if _, _, err := s.SetCriticalMachines("bob", NamedAccess("ca")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Link(LinkReset, reset); !errors.Is(err, ErrLinkWithdrawn) {
-		t.Errorf("a token's reset link for someone with a critical machine named: %v", err)
-	}
-	if _, _, err := s.SetCriticalMachines("bob", NamedAccess()); err != nil {
-		t.Fatal(err)
+	if _, err := s.Link(LinkReset, reset); err != nil {
+		t.Errorf("the reset link again, its maker reaching all machines: %v", err)
 	}
 
 	// a link that names no maker, made before makers were recorded: refused, and not listed

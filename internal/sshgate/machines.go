@@ -412,9 +412,6 @@ func (g *Gate) Add(ctx context.Context, who Actor, in MachineInput) (Added, erro
 			g.post(ctx, i18n.T(g.lang(), "%s added machine %s (%s)", who.Name, m.Name, addr))
 		}
 	}
-	if m.Critical && (!exists || !old.Critical) {
-		g.postCriticalNames(ctx, m.Name)
-	}
 	t, _ := g.principal(who)
 	return Added{Machine: g.view(m, t), TrustedUserCAKey: g.CAPublicKey(), Setup: g.machineSetup(m)}, nil
 }
@@ -449,9 +446,6 @@ func (g *Gate) addTelnet(ctx context.Context, who Actor, in MachineInput, addr s
 		} else {
 			g.post(ctx, i18n.T(g.lang(), "%s added Telnet device %s (%s)", who.Name, m.Name, addr))
 		}
-	}
-	if m.Critical && (!exists || !old.Critical) {
-		g.postCriticalNames(ctx, m.Name)
 	}
 	t, _ := g.principal(who)
 	return Added{Machine: g.view(m, t)}, nil
@@ -572,27 +566,9 @@ func (g *Gate) applyMachineMetadata(ctx context.Context, who Actor, name string,
 		default:
 			g.post(ctx, i18n.T(g.lang(), "%s changed machine %s", who.Name, m.Name))
 		}
-		if m.Critical && !before.Critical {
-			g.postCriticalNames(ctx, m.Name)
-		}
 	}
 	t, _ := g.principal(who)
 	return g.view(m, t), nil
-}
-
-// postCriticalNames tells the chat which credentials keep a machine just marked critical, and until
-// when at the latest (store.CriticalGrantTTL).
-func (g *Gate) postCriticalNames(ctx context.Context, machine string) {
-	named := g.d.Store.NamedOn(machine)
-	if len(named) == 0 {
-		return
-	}
-	var names []string
-	for _, c := range named {
-		names = append(names, c.Kind+":"+c.Name)
-	}
-	until := g.now().Add(store.CriticalGrantTTL).UTC().Format("2006-01-02")
-	g.post(ctx, i18n.T(g.lang(), "Machine %s is critical: these credentials name it and keep it until %s at the latest: %s", machine, until, strings.Join(names, ", ")))
 }
 
 // Remove forgets a machine; its sessions stay on record. What is open on it closes, and a connector

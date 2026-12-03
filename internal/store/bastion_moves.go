@@ -166,10 +166,14 @@ func (o storedRule) conditionWords() string {
 //   - a rule's actions go, and it lets its subjects use what it selects in every way: a rule that
 //     allowed any action on machines uses them, and one that allowed kube uses its clusters; a rule that
 //     allowed nothing on what it selected (no action at all) is removed;
-//   - its conditions go, and it applies from every address at every time.
+//   - its conditions go, and it applies from every address at every time;
+//   - the critical machines named on a person's account, which they reached by name alone, become an
+//     ordinary rule for that person, with the same ends;
+//   - a rule that selects all, or groups or labels, now reaches the critical machines and clusters they
+//     select, as any other: the everyone rule Beacon made takes the name that says so.
 //
-// Each rule whose reach changed, or that was removed, is in the audit log (access_rule_migrate), in the
-// same transaction. A database moved already is left alone.
+// Each rule whose reach changed, or that was removed or made, is in the audit log (access_rule_migrate),
+// in the same transaction. A database moved already is left alone.
 func (s *Store) SimplifyAccessRules() error {
 	now := s.now().UTC()
 	s.tokenMu.Lock()
@@ -198,10 +202,24 @@ func (s *Store) SimplifyAccessRules() error {
 		if fail != nil {
 			return fail
 		}
+		machines, facts := machineFacts(tx)
+		cs := clusters(tx)
 		var entries []*events.Event
 		for _, x := range rules {
 			r := x.rule
 			var changes []string
+			if owner, person := strings.CutPrefix(r.Origin, "user:"); person { // the critical machines named on an account
+				if err := tx.Delete(bucketAccessRules, []byte(r.ID)); err != nil {
+					return err
+				}
+				r.ID, r.Origin = newRuleID("ar-"), ""
+				r.Name = owner + ": the critical machines named on their account"
+				r.Description = "Made from the critical machines named on " + owner + "'s account, which they reached by name alone, when critical machines came to be reached as any other."
+				changes = append(changes, "made from the critical machines named on "+owner+"'s account (rule "+directRuleID("user:"+owner)+")")
+			}
+			if r.ID == EveryoneRuleID && r.Name == "Everyone: machines that are not critical" {
+				r.Name, r.Description = everyoneName, everyoneDescription
+			}
 			if x.old.Actions != nil {
 				gone, changed := actionChanges(&r, *x.old.Actions)
 				if gone {
@@ -218,7 +236,8 @@ func (s *Store) SimplifyAccessRules() error {
 			if c := x.old.conditionWords(); c != "" {
 				changes = append(changes, "conditions removed ("+c+"): it applies from every address at every time")
 			}
-			if len(changes) == 0 && x.old.TimeZone == "" && x.old.Actions == nil {
+			changes = append(changes, criticalReach(r, machines, cs, facts, now)...)
+			if len(changes) == 0 && x.old.TimeZone == "" && x.old.Actions == nil && r.Name == x.rule.Name {
 				continue
 			}
 			if err := putAccessRule(tx, r); err != nil {
@@ -236,4 +255,28 @@ func (s *Store) SimplifyAccessRules() error {
 		}
 		return tx.Put(bucketMeta, metaAccessRulesSimple, []byte(now.Format(time.RFC3339Nano)))
 	})
+}
+
+// criticalReach says what critical machines and clusters r now reaches that it did not when only a name
+// reached one: those it selects by all, groups or labels.
+func criticalReach(r AccessRule, machines []Machine, cs []Cluster, f MachineFacts, now time.Time) []string {
+	var out []string
+	var ms, kc []string
+	for _, m := range machines {
+		if m.Critical && !slices.Contains(r.Machines.Names, m.Name) && r.Selects(m, f, now) {
+			ms = append(ms, m.Name)
+		}
+	}
+	for _, c := range cs {
+		if c.Critical && !slices.Contains(r.Clusters.Names, c.Name) && r.SelectsCluster(c, f, now) {
+			kc = append(kc, c.Name)
+		}
+	}
+	if len(ms) > 0 {
+		out = append(out, "it now reaches the critical machines "+strings.Join(ms, ", ")+", which it selects without naming them")
+	}
+	if len(kc) > 0 {
+		out = append(out, "it now reaches the critical clusters "+strings.Join(kc, ", ")+", which it selects without naming them")
+	}
+	return out
 }

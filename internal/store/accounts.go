@@ -63,9 +63,7 @@ func ValidRole(role string) bool { return slices.Contains(Roles, role) }
 
 // Account is a person. Username is how they sign in and how the audit log names them; it never changes.
 // PasswordHash is the argon2id hash of their password in the PHC string form. FeishuOpenID is a contact
-// field for the cards, never used to sign in. CriticalMachines are the critical machines a person who is
-// not an owner reaches (an owner reaches all of them), each until CriticalUntil says, if it does: only
-// an owner or the command line names them (SetCriticalMachines).
+// field for the cards, never used to sign in.
 type Account struct {
 	Username        string    `json:"username"`
 	DisplayName     string    `json:"display_name"`
@@ -95,9 +93,6 @@ type Account struct {
 	EmailCodes time.Time `json:"email_codes,omitzero"`
 	// Terminal is how the console's terminal looks for them; nil: as Beacon has it.
 	Terminal *TerminalPrefs `json:"terminal,omitempty"`
-
-	CriticalMachines []string             `json:"critical_machines,omitempty"`
-	CriticalUntil    map[string]time.Time `json:"critical_until,omitempty"`
 }
 
 // TerminalPrefs is how a person's terminal in the console looks, in every tab and every browser:
@@ -136,20 +131,9 @@ func (p TerminalPrefs) Check() error {
 	return nil
 }
 
-// CriticalAccess is the critical machines named on the account, as a MachineAccess of their own.
-func (a Account) CriticalAccess() MachineAccess {
-	return MachineAccess{Access: AccessNamed, Machines: a.CriticalMachines, MachineUntil: a.CriticalUntil}.normal()
-}
-
-// MachineAccess is the person's own machine access: every machine for an owner, every machine that is not
-// critical and the critical machines named on the account for anyone else.
+// MachineAccess is the person's own machine access, the most their role lets their rules give: every
+// machine as an owner, or all machines for anyone else (their access rules say which).
 func (a Account) MachineAccess() MachineAccess { return accountAccess(a) }
-
-// SetCriticalMachines names the critical machines a person who is not an owner reaches (named: none of
-// them), each until the access says. It returns the account before and after.
-func (s *Store) SetCriticalMachines(username string, named MachineAccess) (before, after Account, err error) {
-	return s.SetCriticalMachinesRecorded(username, named, nil)
-}
 
 // Account errors.
 var (
@@ -361,19 +345,14 @@ func (s *Store) Accounts() []Account {
 			}
 			return true
 		})
-		for i := range out {
-			fillCritical(tx, &out[i])
-		}
 		return nil
 	})
 	sort.Slice(out, func(i, j int) bool { return out[i].Username < out[j].Username })
 	return out
 }
 
-// putAccount stores the account without the critical machines named on it, which its own rule holds
-// (access_rules.go): updateAccount changes that.
+// putAccount stores the account.
 func putAccount(tx kv.Tx, a Account) error {
-	a.CriticalMachines, a.CriticalUntil = nil, nil
 	v, err := json.Marshal(a)
 	if err != nil {
 		return err
@@ -387,17 +366,7 @@ func getAccount(tx kv.Tx, username string) (Account, bool) {
 	if v == nil || json.Unmarshal(v, &a) != nil {
 		return a, false
 	}
-	fillCritical(tx, &a)
 	return a, true
-}
-
-// fillCritical reads the critical machines named on a person from their own rule.
-func fillCritical(tx kv.Tx, a *Account) {
-	if a.Username == "" {
-		return
-	}
-	named := directAccess(tx, "user:"+a.Username)
-	a.CriticalMachines, a.CriticalUntil = named.Machines, named.MachineUntil
 }
 
 // owners counts the enabled owners in tx, leaving out one username.
@@ -457,11 +426,6 @@ func (s *Store) updateAccount(username string, change func(*Account) error, reco
 		out = a
 		if err := putAccount(tx, a); err != nil {
 			return err
-		}
-		if !sameAccess(prev.CriticalAccess(), a.CriticalAccess()) {
-			if err := putDirectAccess(tx, "user:"+username, a.CriticalAccess(), s.now().UTC()); err != nil {
-				return err
-			}
 		}
 		if record != nil {
 			return s.appendRecords(raw, record(prev, a))
@@ -663,13 +627,12 @@ func linkMakerMay(tx kv.Tx, l AccountLink, now time.Time) error {
 		return ErrLinkWithdrawn
 	}
 	role := l.Role
-	var named MachineAccess
 	if l.Kind == LinkReset {
 		a, ok := getAccount(tx, l.User)
 		if !ok {
 			return ErrBadLink
 		}
-		role, named = a.Role, a.CriticalAccess().Live(now)
+		role = a.Role
 	}
 	if !slices.Contains(scopes, "accounts:write") {
 		return ErrLinkWithdrawn
@@ -679,7 +642,7 @@ func linkMakerMay(tx kv.Tx, l AccountLink, now time.Time) error {
 			return ErrLinkWithdrawn
 		}
 	}
-	if RoleWithin(role, named, owner, access) != nil {
+	if RoleWithin(role, owner, access) != nil {
 		return ErrLinkWithdrawn
 	}
 	return nil
@@ -687,21 +650,18 @@ func linkMakerMay(tx kv.Tx, l AccountLink, now time.Time) error {
 
 // Why RoleWithin refuses.
 var (
-	// ErrOwnerRole means the role is owner, which reaches every machine, critical ones included.
-	ErrOwnerRole = errors.New("the owner role reaches every machine, critical ones included; only an owner, or beacon on the host, gives it or acts on an owner")
-	// ErrRoleMachines means the role reaches every machine that is not critical.
-	ErrRoleMachines = errors.New("the role reaches every machine that is not critical, so giving it, or acting on someone who has it, needs access to all machines")
-	// ErrNamedCritical means the person reaches critical machines named on their account.
-	ErrNamedCritical = errors.New("the person reaches critical machines named on their account; only an owner, or beacon on the host, acts on them")
+	// ErrOwnerRole means the role is owner, which reaches every machine and changes core ones.
+	ErrOwnerRole = errors.New("the owner role reaches every machine and changes core ones; only an owner, or beacon on the host, gives it or acts on an owner")
+	// ErrRoleMachines means the role reaches machines.
+	ErrRoleMachines = errors.New("the role reaches machines, so giving it, or acting on someone who has it, needs access to all machines")
 )
 
-// RoleWithin reports whether a caller may give someone role, or act on a person with role and the
-// critical machines named (live) on their account, as far as machines go (the scopes are checked
-// besides): the owner role, which reaches every machine, critical ones included, only an owner; a role
-// that reaches machines (machines:ssh) only a caller with access to all machines; a person with critical
-// machines named only an owner, who alone names them. owner says whether the caller is an owner, a
-// person; access is the caller's machine access. The command line is not asked.
-func RoleWithin(role string, named MachineAccess, owner bool, access MachineAccess) error {
+// RoleWithin reports whether a caller may give someone role, or act on a person with role, as far as
+// machines go (the scopes are checked besides): the owner role, which reaches every machine and changes
+// core ones, only an owner; a role that reaches machines (machines:ssh) only a caller with access to all
+// machines. owner says whether the caller is an owner, a person; access is the caller's machine access.
+// The command line is not asked.
+func RoleWithin(role string, owner bool, access MachineAccess) error {
 	switch {
 	case owner:
 		return nil
@@ -709,8 +669,6 @@ func RoleWithin(role string, named MachineAccess, owner bool, access MachineAcce
 		return ErrOwnerRole
 	case slices.Contains(RoleScopes(role), "machines:ssh") && !access.IsAll():
 		return ErrRoleMachines
-	case len(named.Machines) > 0:
-		return ErrNamedCritical
 	}
 	return nil
 }

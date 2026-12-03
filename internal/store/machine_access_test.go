@@ -78,9 +78,10 @@ func TestEmptyMachineAccessReachesNoMachine(t *testing.T) {
 	}
 }
 
-// TestCriticalMachinesTakeANamedGrant: all covers every machine that is not critical, machines added
-// later included; a critical machine is reached only by a credential that names it, or by an owner.
-func TestCriticalMachinesTakeANamedGrant(t *testing.T) {
+// TestCriticalMachinesReachedAsAnyOther: all covers every machine, critical ones and machines added
+// later included; marking a machine critical takes it from nobody; a person, an agent and a grant reach
+// a critical machine as any other, within their layers.
+func TestCriticalMachinesReachedAsAnyOther(t *testing.T) {
 	s, _ := openTest(t)
 	owner(t, s, "alice")
 	invite(t, s, "bob", "operator")
@@ -89,67 +90,44 @@ func TestCriticalMachinesTakeANamedGrant(t *testing.T) {
 	secret, _, _ := s.CreateToken("wide", []string{"machines:ssh"}, time.Hour, "test")
 	_, _ = s.UpdateToken("wide", func(t *Token) error { t.MachineAccess = AllAccess(); return nil })
 	p, _ := s.Authenticate(secret)
-	if !p.Reaches("box") || !p.Reaches("added-later") || p.Reaches("ca") || !p.IsAll() || !p.MachinesLimited() {
+	if !p.Reaches("box") || !p.Reaches("added-later") || !p.Reaches("ca") || !p.IsAll() || p.MachinesLimited() {
 		t.Errorf("all: %+v", p)
 	}
-	_, _ = s.UpdateToken("wide", func(t *Token) error { t.MachineAccess = AllAccess("ca"); return nil })
-	if p, _ := s.Authenticate(secret); !p.Reaches("ca") || !p.Reaches("box") || p.MachinesLimited() {
-		t.Errorf("all, naming the critical machine: %+v", p)
-	}
 	_, _ = s.UpdateToken("wide", func(t *Token) error { t.MachineAccess = NamedAccess("ca"); return nil })
-	if p, _ := s.Authenticate(secret); !p.Reaches("ca") || p.Reaches("box") {
+	if p, _ := s.Authenticate(secret); !p.Reaches("ca") || p.Reaches("box") || !p.MachinesLimited() {
 		t.Errorf("a named list with the critical machine: %+v", p)
 	}
 
-	// marking a machine critical takes it away from all at once
+	// marking a machine critical takes it from nobody
 	_, _ = s.UpdateToken("wide", func(t *Token) error { t.MachineAccess = AllAccess(); return nil })
 	m, _ := s.Machine("box")
 	m.Critical = true
 	_ = s.PutMachine(m)
-	if p, _ := s.Authenticate(secret); p.Reaches("box") {
-		t.Error("a machine marked critical is still reached through all")
+	if p, _ := s.Authenticate(secret); !p.Reaches("box") {
+		t.Error("a machine marked critical is no longer reached through all")
 	}
-	m.Critical = false
-	_ = s.PutMachine(m)
 
-	// people: an owner reaches every machine; anyone else a critical one only when it is named on them
+	// people: an owner reaches every machine; anyone else as their rules say, critical ones included
 	alice, _ := s.AccountPrincipal("alice")
 	if !alice.Reaches("ca") || !alice.Owner() || !alice.IsEvery() {
 		t.Errorf("an owner: %+v", alice)
 	}
 	bob, _ := s.AccountPrincipal("bob")
-	if !bob.Reaches("box") || bob.Reaches("ca") || bob.Owner() {
-		t.Errorf("an operator: %+v", bob)
+	if !bob.Reaches("box") || !bob.Reaches("ca") || bob.Owner() {
+		t.Errorf("an operator, through the rule for everyone: %+v", bob)
 	}
-	// and an agent no more than its owner, whatever it names
-	if _, err := s.CreateAgent(Agent{Name: "bobs", Owner: "bob", Preset: "operator", MachineAccess: AllAccess("ca")}); err != nil {
+	// an agent within its owner
+	if _, err := s.CreateAgent(Agent{Name: "bobs", Owner: "bob", Preset: "operator", MachineAccess: AllAccess()}); err != nil {
 		t.Fatal(err)
 	}
 	agentSecret, _, _ := s.CreateAgentToken("bobs", time.Hour, "test")
-	if p, _ := s.Authenticate(agentSecret); !p.Reaches("box") || p.Reaches("ca") {
-		t.Errorf("an agent beyond its owner: %+v", p)
-	}
-	if _, _, err := s.SetCriticalMachines("bob", NamedAccess("ca")); err != nil {
-		t.Fatal(err)
-	}
-	if bob, _ := s.AccountPrincipal("bob"); !bob.Reaches("ca") {
-		t.Errorf("an operator named on the critical machine: %+v", bob)
-	}
-	if p, _ := s.Authenticate(agentSecret); !p.Reaches("ca") {
-		t.Errorf("an agent within its owner's named machine: %+v", p)
-	}
-	// an agent of an owner still needs the critical machine named
-	if _, err := s.CreateAgent(Agent{Name: "alices", Owner: "alice", Preset: "operator", MachineAccess: AllAccess()}); err != nil {
-		t.Fatal(err)
-	}
-	aliceSecret, _, _ := s.CreateAgentToken("alices", time.Hour, "test")
-	if p, _ := s.Authenticate(aliceSecret); !p.Reaches("box") || p.Reaches("ca") {
-		t.Errorf("an owner's agent reaches a critical machine unnamed: %+v", p)
+	if p, _ := s.Authenticate(agentSecret); !p.Reaches("box") || !p.Reaches("ca") {
+		t.Errorf("an agent of all: %+v", p)
 	}
 	// a grant within its agent
-	g, _ := s.CreateGrant(Grant{Agent: "alices", Client: "c", Preset: "operator", MachineAccess: AllAccess("ca"), Expires: time.Now().Add(time.Hour)}, false)
-	if p, _ := s.Authenticate(g.Access); !p.Reaches("box") || p.Reaches("ca") {
-		t.Errorf("a grant beyond its agent: %+v", p)
+	g, _ := s.CreateGrant(Grant{Agent: "bobs", Client: "c", Preset: "operator", MachineAccess: NamedAccess("ca"), Expires: time.Now().Add(time.Hour)}, false)
+	if p, _ := s.Authenticate(g.Access); p.Reaches("box") || !p.Reaches("ca") {
+		t.Errorf("a grant naming the critical machine: %+v", p)
 	}
 }
 
@@ -163,14 +141,18 @@ func TestNamedMachineEnds(t *testing.T) {
 	end := now.Add(2 * time.Hour)
 	secret, _, _ := s.CreateToken("deploy", []string{"machines:ssh"}, 24*time.Hour, "test")
 	_, _ = s.UpdateToken("deploy", func(t *Token) error {
-		t.MachineAccess = AllAccess("ca")
-		t.MachineUntil = map[string]time.Time{"ca": end}
+		t.MachineAccess = MachineAccess{Access: AccessNamed, Machines: []string{"box", "ca"}, MachineUntil: map[string]time.Time{"ca": end}}
 		return nil
 	})
 	if _, err := s.CreateAgent(Agent{Name: "bot", Owner: "alice", Preset: "operator", MachineAccess: MachineAccess{Access: AccessNamed, Machines: []string{"ca"}, MachineUntil: map[string]time.Time{"ca": end}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.SetCriticalMachines("bob", MachineAccess{Access: AccessNamed, Machines: []string{"ca"}, MachineUntil: map[string]time.Time{"ca": end}}); err != nil {
+	if _, err := s.DeleteAccessRule(EveryoneRuleID, "alice", "test", nil); err != nil {
+		t.Fatal(err)
+	}
+	_, bobs, err := s.SaveAccessRule(AccessRule{Name: "ca for bob", Subjects: []Subject{{Kind: SubjectPerson, Name: "bob"}},
+		Machines: MachineSelector{Names: []string{"ca"}}, MachineUntil: map[string]time.Time{"ca": end}}, 0, "alice", "test", nil)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if p, _ := s.Authenticate(secret); !p.Reaches("ca") || !p.Until("ca").Equal(end) {
@@ -191,14 +173,14 @@ func TestNamedMachineEnds(t *testing.T) {
 	if err != nil || len(ended) != 3 {
 		t.Fatalf("the tidy: %+v %v", ended, err)
 	}
-	if tok := tokenNamed(s, "deploy"); tok.Names("ca") || tok.Access != AccessAll {
+	if tok := tokenNamed(s, "deploy"); tok.Names("ca") || !tok.Names("box") {
 		t.Errorf("the tidied token: %+v", tok.MachineAccess)
 	}
 	if a, _ := s.Agent("bot"); a.Names("ca") || a.Access != AccessNamed {
 		t.Errorf("the tidied agent: %+v", a.MachineAccess)
 	}
-	if a, _ := s.Account("bob"); len(a.CriticalMachines) != 0 {
-		t.Errorf("the tidied account: %+v", a.CriticalMachines)
+	if r, _ := s.AccessRule(bobs.ID); len(r.Machines.Names) != 0 || !r.Disabled {
+		t.Errorf("the tidied rule, left selecting nothing: %+v", r)
 	}
 	audited := 0
 	for _, e := range s.AuditLog(100) {
@@ -270,8 +252,8 @@ func TestMigrateMachineAccess(t *testing.T) {
 	for _, c := range moved {
 		got[c.Kind+":"+c.Name] = c.Access.String()
 	}
-	want := map[string]string{"token:everywhere": "all + ca", "token:one": "named box", "agent:agent": "all + ca",
-		"agent:limited": "named box, ca", "grant:g1": "all + ca", "account:bob": "named ca"}
+	want := map[string]string{"token:everywhere": "all", "token:one": "named box", "agent:agent": "all",
+		"agent:limited": "named box, ca", "grant:g1": "all"}
 	if len(got) != len(want) {
 		t.Errorf("moved %v, want %v", got, want)
 	}
@@ -286,9 +268,6 @@ func TestMigrateMachineAccess(t *testing.T) {
 	everywhere, _ := s.TokenPrincipal(tokenNamed(s, "everywhere"))
 	if !everywhere.Reaches("ca") || !everywhere.Reaches("box") || !everywhere.IsAll() {
 		t.Errorf("an empty list keeps reaching every machine: %+v", everywhere)
-	}
-	if a, _ := s.Account("alice"); len(a.CriticalMachines) != 0 {
-		t.Errorf("an owner named on machines: %+v", a.CriticalMachines)
 	}
 	audited := 0
 	for _, e := range s.AuditLog(100) {
@@ -322,7 +301,7 @@ func TestParseMachineList(t *testing.T) {
 		{in: "none", want: "none"},
 		{in: "all", want: "all"},
 		{in: "box,ca", want: "named box, ca"},
-		{in: "all,ca@72h", want: "all + ca (until 2026-11-05 10:00Z)"},
+		{in: "all,ca@72h", want: "all"},
 		{in: "ca@30d", want: "named ca (until 2026-12-02 10:00Z)"},
 		{in: "ca@2026-12-31", want: "named ca (until 2026-12-31 00:00Z)"},
 		{in: "ca@never", want: "named ca", forever: []string{"ca"}},
@@ -342,25 +321,24 @@ func TestParseMachineList(t *testing.T) {
 }
 
 func TestMachineAccessWithinAndIntersect(t *testing.T) {
-	critical := func(m string) bool { return m == "ca" }
 	end := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	ending := MachineAccess{Access: AccessAll, Machines: []string{"ca"}, MachineUntil: map[string]time.Time{"ca": end}}
+	ending := MachineAccess{Access: AccessNamed, Machines: []string{"ca"}, MachineUntil: map[string]time.Time{"ca": end}}
 	for _, tc := range []struct {
 		name string
 		a, b MachineAccess
 		want bool
 	}{
 		{"named within all", NamedAccess("box"), AllAccess(), true},
-		{"a critical machine is not within all", NamedAccess("ca"), AllAccess(), false},
+		{"a critical machine within all", NamedAccess("ca"), AllAccess(), true},
 		{"all is not within named", AllAccess(), NamedAccess("box"), false},
 		{"all within all", AllAccess(), AllAccess(), true},
-		{"a critical name within its name", AllAccess("ca"), AllAccess("ca"), true},
-		{"no end is not within an end", AllAccess("ca"), ending, false},
-		{"an end within no end", ending, AllAccess("ca"), true},
-		{"anything within every machine", AllAccess("ca"), MachineAccess{Access: AccessEvery}, true},
+		{"a name within its name", NamedAccess("ca"), NamedAccess("ca"), true},
+		{"no end is not within an end", NamedAccess("ca"), ending, false},
+		{"an end within no end", ending, NamedAccess("ca"), true},
+		{"anything within every machine", AllAccess(), MachineAccess{Access: AccessEvery}, true},
 		{"none within named none", NamedAccess(), NamedAccess(), true},
 	} {
-		if got := tc.a.Within(tc.b, critical); got != tc.want {
+		if got := tc.a.Within(tc.b); got != tc.want {
 			t.Errorf("%s: %v", tc.name, got)
 		}
 	}
@@ -369,14 +347,14 @@ func TestMachineAccessWithinAndIntersect(t *testing.T) {
 		layers []MachineAccess
 		want   string
 	}{
-		{"an agent within an owner", []MachineAccess{AllAccess("ca"), {Access: AccessEvery}}, "all + ca"},
-		{"an agent within a person", []MachineAccess{AllAccess("ca"), AllAccess()}, "all"},
-		{"named within all", []MachineAccess{NamedAccess("box", "ca"), AllAccess()}, "named box"},
-		{"the earliest end", []MachineAccess{ending, AllAccess("ca")}, "all + ca (until 2026-12-01 00:00Z)"},
+		{"an agent within an owner", []MachineAccess{AllAccess(), {Access: AccessEvery}}, "all"},
+		{"an agent within a person", []MachineAccess{AllAccess(), AllAccess()}, "all"},
+		{"named within all", []MachineAccess{NamedAccess("box", "ca"), AllAccess()}, "named box, ca"},
+		{"the earliest end", []MachineAccess{ending, NamedAccess("ca")}, "named ca (until 2026-12-01 00:00Z)"},
 		{"nothing in common", []MachineAccess{NamedAccess("box"), NamedAccess("db")}, "none"},
 		{"a missing access", []MachineAccess{{}, AllAccess()}, "none"},
 	} {
-		if got := IntersectAccess(critical, tc.layers...).String(); got != tc.want {
+		if got := IntersectAccess(tc.layers...).String(); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
@@ -408,8 +386,7 @@ func olderCap(a, b []string) []string {
 
 // TestOlderVersionsReachNoMachine: what is stored reads, to a version from before machine access was
 // explicit, as a list naming one machine that cannot exist, whatever the access: such a version run on
-// this database reaches no machine with any token, agent or OAuth grant. Accounts store their named
-// critical machines under a key of their own.
+// this database reaches no machine with any token, agent or OAuth grant.
 func TestOlderVersionsReachNoMachine(t *testing.T) {
 	s, _ := openTest(t)
 	owner(t, s, "alice")
@@ -420,7 +397,7 @@ func TestOlderVersionsReachNoMachine(t *testing.T) {
 	}
 	exp := time.Hour
 	for name, access := range map[string]MachineAccess{
-		"wide": AllAccess("ca"), "nothing": NamedAccess(), "one": NamedAccess("box"), "all": AllAccess(),
+		"wide": NamedAccess("box", "ca"), "nothing": NamedAccess(), "one": NamedAccess("box"), "all": AllAccess(),
 	} {
 		if _, _, err := s.CreateToken(name, []string{"machines:ssh"}, exp, "test"); err != nil {
 			t.Fatal(err)
@@ -429,7 +406,7 @@ func TestOlderVersionsReachNoMachine(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for name, access := range map[string]MachineAccess{"agent-all": AllAccess("ca"), "agent-none": NamedAccess(), "agent-box": NamedAccess("box")} {
+	for name, access := range map[string]MachineAccess{"agent-all": AllAccess(), "agent-none": NamedAccess(), "agent-box": NamedAccess("box")} {
 		if _, err := s.CreateAgent(Agent{Name: name, Owner: "alice", Preset: "operator", MachineAccess: access}); err != nil {
 			t.Fatal(err)
 		}
@@ -440,10 +417,6 @@ func TestOlderVersionsReachNoMachine(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := s.SetCriticalMachines("bob", NamedAccess("ca")); err != nil {
-		t.Fatal(err)
-	}
-
 	type older struct {
 		Agent    string   `json:"agent"`
 		Machines []string `json:"machines"`
@@ -488,13 +461,10 @@ func TestOlderVersionsReachNoMachine(t *testing.T) {
 	_ = s.db.View(func(tx kv.Tx) error {
 		raw := tx.Get(bucketAccounts, []byte("bob"))
 		if strings.Contains(string(raw), `"machines"`) || strings.Contains(string(raw), `"critical_machines"`) {
-			t.Errorf("an account as stored (its critical machines are its own rule's): %s", raw)
+			t.Errorf("an account as stored: %s", raw)
 		}
 		return nil
 	})
-	if a, _ := s.Account("bob"); !slices.Equal(a.CriticalMachines, []string{"ca"}) {
-		t.Errorf("an account read back: %v", a.CriticalMachines)
-	}
 
 	// and this version reads what it wrote as it was given
 	if p, _ := s.TokenPrincipal(tokenNamed(s, "wide")); !p.Reaches("box") || !p.Reaches("ca") {
@@ -518,7 +488,7 @@ func TestOlderVersionsReachNoMachine(t *testing.T) {
 	if p, _ := s.TokenPrincipal(tokenNamed(s, "rewritten")); p.Reaches("box") || !p.NoMachines() {
 		t.Errorf("a record an older version wrote: %+v", p.MachineAccess)
 	}
-	moved, err := migratedAccess([]byte(raw), []string{"ca"})
+	moved, err := migratedAccess([]byte(raw))
 	if err != nil || !moved.None() {
 		t.Errorf("the move reads the one name as %s (%v)", moved, err)
 	}

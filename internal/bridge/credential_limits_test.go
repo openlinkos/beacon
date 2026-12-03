@@ -58,13 +58,13 @@ func tokenActor(t *testing.T, e *testutil.Env, name string, access store.Machine
 
 // TestAgentCredentialsStayWithinWhoGivesThem: a new token for an agent, or a key added to it, comes from
 // its owner, an owner, the command line, or a caller holding every scope the agent asks for and machine
-// access covering the agent's, its critical machines included: never more than the caller holds.
+// access covering the agent's: never more than the caller holds.
 func TestAgentCredentialsStayWithinWhoGivesThem(t *testing.T) {
 	e := testutil.New(t)
 	ctx := context.Background()
 	cli := accounts(t, e)
 	machines(t, e)
-	if _, err := e.Bridge.CreateAgent(ctx, cli, bridge.AgentInput{Name: "deploy", Owner: "alice", Preset: "operator", Machines: store.AllAccess("ca")}); err != nil {
+	if _, err := e.Bridge.CreateAgent(ctx, cli, bridge.AgentInput{Name: "deploy", Owner: "alice", Preset: "operator", Machines: store.AllAccess()}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.Bridge.CreateAgent(ctx, cli, bridge.AgentInput{Name: "helper", Owner: "bob", Preset: "oncall", Machines: store.NamedAccess("box")}); err != nil {
@@ -73,7 +73,7 @@ func TestAgentCredentialsStayWithinWhoGivesThem(t *testing.T) {
 	operator := append(store.RoleScopes("operator"), "accounts:write")
 	bare := tokenActor(t, e, "accounts-only", store.NamedAccess(), "accounts:write")
 	wide := tokenActor(t, e, "operator-admin", store.AllAccess(), operator...)
-	named := tokenActor(t, e, "named-admin", store.AllAccess("ca"), operator...)
+	boxed := tokenActor(t, e, "box-admin", store.NamedAccess("box", "ca"), operator...)
 	audits, texts := len(e.Store.AuditLog(100)), len(e.Bot.Texts)
 
 	for what, err := range map[string]error{
@@ -85,12 +85,12 @@ func TestAgentCredentialsStayWithinWhoGivesThem(t *testing.T) {
 			_, err := e.Bridge.AddSSHKey(ctx, bare, "deploy", sshKeyLine(t), "")
 			return err
 		}(),
-		"a token for an agent with a critical machine the caller does not name": func() error {
-			_, err := e.Bridge.NewAgentToken(ctx, wide, "deploy", time.Hour)
+		"a token for an agent with all machines from a caller naming some": func() error {
+			_, err := e.Bridge.NewAgentToken(ctx, boxed, "deploy", time.Hour)
 			return err
 		}(),
-		"a key for an agent with a critical machine the caller does not name": func() error {
-			_, err := e.Bridge.AddSSHKey(ctx, wide, "deploy", sshKeyLine(t), "")
+		"a key for an agent with all machines from a caller naming some": func() error {
+			_, err := e.Bridge.AddSSHKey(ctx, boxed, "deploy", sshKeyLine(t), "")
 			return err
 		}(),
 		"a token for an agent that asks for scopes the caller lacks": func() error {
@@ -113,10 +113,10 @@ func TestAgentCredentialsStayWithinWhoGivesThem(t *testing.T) {
 	}
 
 	// within the caller, it may; and the agent's owner, an owner and the command line may
-	if _, err := e.Bridge.NewAgentToken(ctx, named, "deploy", time.Hour); err != nil {
+	if _, err := e.Bridge.NewAgentToken(ctx, wide, "deploy", time.Hour); err != nil {
 		t.Errorf("a caller holding all the agent may use: %v", err)
 	}
-	if _, err := e.Bridge.AddSSHKey(ctx, named, "deploy", sshKeyLine(t), ""); err != nil {
+	if _, err := e.Bridge.AddSSHKey(ctx, wide, "deploy", sshKeyLine(t), ""); err != nil {
 		t.Errorf("a key from a caller holding all the agent may use: %v", err)
 	}
 	if _, err := e.Bridge.NewAgentToken(ctx, wide, "helper", time.Hour); err != nil {
@@ -135,8 +135,8 @@ func TestAgentCredentialsStayWithinWhoGivesThem(t *testing.T) {
 }
 
 // TestAccountRolesStayWithinWhatTheCallerReaches: giving a role, or acting on a person with it, needs
-// machine access that covers what the role reaches. Only an owner gives or acts on the owner role, and
-// on a person with critical machines named; a role that reaches machines needs access to all machines.
+// machine access that covers what the role reaches. Only an owner gives or acts on the owner role; a
+// role that reaches machines needs access to all machines.
 // Links made within that stop working once the maker no longer reaches what the role does.
 func TestAccountRolesStayWithinWhatTheCallerReaches(t *testing.T) {
 	e := testutil.New(t)
@@ -151,26 +151,22 @@ func TestAccountRolesStayWithinWhatTheCallerReaches(t *testing.T) {
 	if _, err := e.Bridge.Join(ctx, linkCode(t, inv), "dave", "", "correct horse battery"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Bridge.SetCriticalMachines(ctx, cli, "dave", store.NamedAccess("ca")); err != nil {
-		t.Fatal(err)
-	}
 	every := store.PeopleScopes
 	oneBox := tokenActor(t, e, "one-box", store.NamedAccess("box"), every...)
 	all := tokenActor(t, e, "all-machines", store.AllAccess(), every...)
-	allCA := tokenActor(t, e, "all-and-ca", store.AllAccess("ca"), every...)
 	audits, texts := len(e.Store.AuditLog(100)), len(e.Bot.Texts)
 
 	owner, operator, viewer := "owner", "operator", "viewer"
 	enable, disable := false, true
 	for what, err := range map[string]error{
 		"invite an owner from a token reaching one machine": func() error { _, err := e.Bridge.Invite(ctx, oneBox, "owner", ""); return err }(),
-		"invite an owner from a token reaching all machines and the critical one": func() error {
-			_, err := e.Bridge.Invite(ctx, allCA, "owner", "")
+		"invite an owner from a token reaching all machines": func() error {
+			_, err := e.Bridge.Invite(ctx, all, "owner", "")
 			return err
 		}(),
 		"reset an owner's password from a token": func() error { _, err := e.Bridge.ResetLink(ctx, all, "alice"); return err }(),
 		"promote someone to owner from a token": func() error {
-			_, err := e.Bridge.UpdateUser(ctx, allCA, "bob", bridge.UserChange{Role: &owner})
+			_, err := e.Bridge.UpdateUser(ctx, all, "bob", bridge.UserChange{Role: &owner})
 			return err
 		}(),
 		"disable an owner from a token": func() error {
@@ -185,15 +181,6 @@ func TestAccountRolesStayWithinWhatTheCallerReaches(t *testing.T) {
 		}(),
 		"demote an on-call person from one machine": func() error {
 			_, err := e.Bridge.UpdateUser(ctx, oneBox, "bob", bridge.UserChange{Role: &viewer})
-			return err
-		}(),
-		"reset someone with a critical machine named from a token": func() error { _, err := e.Bridge.ResetLink(ctx, allCA, "dave"); return err }(),
-		"promote someone with a critical machine named from a token": func() error {
-			_, err := e.Bridge.UpdateUser(ctx, allCA, "dave", bridge.UserChange{Role: &operator})
-			return err
-		}(),
-		"enable someone with a critical machine named from a token": func() error {
-			_, err := e.Bridge.UpdateUser(ctx, allCA, "dave", bridge.UserChange{Disabled: &enable})
 			return err
 		}(),
 	} {
@@ -226,12 +213,15 @@ func TestAccountRolesStayWithinWhatTheCallerReaches(t *testing.T) {
 	if err != nil {
 		t.Fatalf("an on-call invitation from all machines: %v", err)
 	}
-	// an owner and the command line act on owners and on critical machines named
+	// a token reaching all machines acts on an on-call person; an owner and the command line on owners
+	if _, err := e.Bridge.ResetLink(ctx, all, "dave"); err != nil {
+		t.Errorf("resetting an on-call person from all machines: %v", err)
+	}
+	if _, err := e.Bridge.UpdateUser(ctx, all, "dave", bridge.UserChange{Disabled: &enable}); err != nil {
+		t.Errorf("enabling an on-call person from all machines: %v", err)
+	}
 	ap, _ := e.Store.AccountPrincipal("alice")
 	for _, who := range []bridge.Actor{cli, bridge.ActorOf(ap, "console")} {
-		if _, err := e.Bridge.ResetLink(ctx, who, "dave"); err != nil {
-			t.Errorf("%s resetting someone with a critical machine: %v", who.Name, err)
-		}
 		if _, err := e.Bridge.Invite(ctx, who, "owner", ""); err != nil {
 			t.Errorf("%s inviting an owner: %v", who.Name, err)
 		}
@@ -250,8 +240,8 @@ func TestAccountRolesStayWithinWhatTheCallerReaches(t *testing.T) {
 }
 
 // TestAccessIsRecordedOrRefused: while audit entries cannot be written, invitations, reset links,
-// promotions, enabling, widening an agent, naming critical machines and allowing an OAuth client are not
-// made; narrowing and taking access away still are.
+// promotions, enabling, widening an agent and allowing an OAuth client are not made; narrowing and taking
+// access away still are.
 func TestAccessIsRecordedOrRefused(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.db")
 	st, err := store.Open(path)
@@ -299,10 +289,6 @@ func TestAccessIsRecordedOrRefused(t *testing.T) {
 			_, err := e.Bridge.UpdateAgent(ctx, cli, "codex", bridge.AgentUpdate{Preset: &oncall, Machines: &wider})
 			return err
 		}(),
-		"naming a critical machine": func() error {
-			_, err := e.Bridge.SetCriticalMachines(ctx, cli, "bob", store.NamedAccess("ca"))
-			return err
-		}(),
 		"allowing an OAuth client": func() error {
 			_, _, err := e.Bridge.OAuthAgent(ctx, owner, "lbc_fixture", "Fixture", "fixture", "oncall", store.NamedAccess("box"), time.Now().Add(24*time.Hour))
 			return err
@@ -315,7 +301,7 @@ func TestAccessIsRecordedOrRefused(t *testing.T) {
 	if len(e.Store.Invitations()) != 0 || len(e.Store.ResetLinks()) != 0 {
 		t.Error("a link was made without its record")
 	}
-	if a, _ := e.Store.Account("bob"); !a.Disabled || a.Role != "oncall" || len(a.CriticalMachines) != 0 {
+	if a, _ := e.Store.Account("bob"); !a.Disabled || a.Role != "oncall" {
 		t.Errorf("bob changed without a record: %+v", a)
 	}
 	if a, _ := e.Store.Agent("codex"); a.Preset != "readonly" || a.IsAll() {

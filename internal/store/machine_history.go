@@ -153,14 +153,12 @@ func (s *Store) startMachineHistory(tx kv.Tx, m *Machine, action, via string) er
 
 // RegisterMachine atomically starts a new history when a machine is enrolled or explicitly replaced.
 // previous is the registration as read before any host key discovery, or nil for a new machine. A machine
-// that would be another's second record is refused (ErrMachineAlias, machine_alias.go). A machine
-// critical now that was not gives the credentials that name it an end (critical_names.go).
+// that would be another's second record is refused (ErrMachineAlias, machine_alias.go).
 func (s *Store) RegisterMachine(m Machine, previous *Machine, via string) (Machine, error) {
 	return s.registerMachine(m, previous, via, nil)
 }
 
 func (s *Store) registerMachine(m Machine, previous *Machine, via string, record Record[Machine]) (Machine, error) {
-	tokens := false
 	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		old, err := machineIn(tx, m.Name)
 		switch {
@@ -191,19 +189,10 @@ func (s *Store) registerMachine(m Machine, previous *Machine, via string, record
 			return err
 		}
 		if record != nil {
-			if err := s.appendRecords(raw, record(old, m)); err != nil {
-				return err
-			}
+			return s.appendRecords(raw, record(old, m))
 		}
-		if !m.Critical || previous != nil && old.Critical {
-			return nil
-		}
-		tokens, err = s.endCriticalNames(tx, raw, m.Name, s.now(), m.AddedBy, via)
-		return err
+		return nil
 	})
-	if err == nil && tokens {
-		err = s.RefreshTokens()
-	}
 	return m, err
 }
 
@@ -288,11 +277,9 @@ func (s *Store) MachineMetadataHistory(name string, before int64, limit int) (Ma
 // PatchMachineMetadata applies an edit or copies an older snapshot under the expected version. The
 // returned before and after, and the new revision, describe the same atomic update. check, if given,
 // decides in the same transaction whether the change from before to after may be made; its error is
-// returned and nothing is written. A machine marked critical gives the credentials that name it an end
-// (critical_names.go), in the same transaction.
+// returned and nothing is written.
 func (s *Store) PatchMachineMetadata(name string, patch MachineMetadataUpdate, restore int64, actor, via string, check func(before, after Machine) error) (Machine, Machine, error) {
 	var before, after Machine
-	tokens := false
 	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		var err error
 		before, err = machineIn(tx, name)
@@ -358,17 +345,8 @@ func (s *Store) PatchMachineMetadata(name string, patch MachineMetadataUpdate, r
 			return err
 		}
 		event := machineMetadataAudit(before, after, rev)
-		if err := s.audit.AppendTx(raw, &event); err != nil {
-			return err
-		}
-		if after.Critical && !before.Critical { // the names of it given while it was not take an end
-			tokens, err = s.endCriticalNames(tx, raw, name, rev.At, actor, via)
-		}
-		return err
+		return s.audit.AppendTx(raw, &event)
 	})
-	if err == nil && tokens {
-		err = s.RefreshTokens()
-	}
 	return before, after, err
 }
 
