@@ -22,6 +22,17 @@ func gateActor(who bridge.Actor) sshgate.Actor {
 
 // gateError maps the channel's errors to HTTP answers.
 func (s *Server) gateError(w http.ResponseWriter, err error) {
+	if status, code, ok := gateProblem(err); ok {
+		writeError(w, status, code, err.Error())
+		return
+	}
+	s.Log.Error("ssh channel operation failed", "err", err)
+	writeError(w, http.StatusServiceUnavailable, "upstream", err.Error())
+}
+
+// gateProblem is the HTTP status and the stable code of one of the channel's errors; false for one it
+// does not know.
+func gateProblem(err error) (int, string, bool) {
 	for _, e := range []struct {
 		err    error
 		status int
@@ -67,18 +78,21 @@ func (s *Server) gateError(w http.ResponseWriter, err error) {
 		{sshgate.ErrLockForbidden, http.StatusForbidden, "session.lock_forbidden"},
 		{sshgate.ErrNotLockable, http.StatusConflict, "session.not_lockable"},
 		{sshgate.ErrTerminated, http.StatusConflict, "session.terminated"},
+		{sshgate.ErrShareForbidden, http.StatusForbidden, "session.share_forbidden"},
+		{sshgate.ErrNotShareable, http.StatusConflict, "session.not_shareable"},
+		{sshgate.ErrNoShare, http.StatusNotFound, "session.share_not_found"},
+		{sshgate.ErrJoinForbidden, http.StatusForbidden, "session.join_forbidden"},
+		{sshgate.ErrNoParticipant, http.StatusNotFound, "session.participant_not_found"},
 		{sshgate.ErrNoJob, http.StatusNotFound, "job.not_found"},
 		{sshgate.ErrNoSchedule, http.StatusNotFound, "schedule.not_found"},
 		{sshgate.ErrDisconnected, http.StatusServiceUnavailable, "machine.disconnected"},
 		{store.ErrUnrecorded, http.StatusServiceUnavailable, "audit.not_recorded"},
 	} {
 		if errors.Is(err, e.err) {
-			writeError(w, e.status, e.code, err.Error())
-			return
+			return e.status, e.code, true
 		}
 	}
-	s.Log.Error("ssh channel operation failed", "err", err)
-	writeError(w, http.StatusServiceUnavailable, "upstream", err.Error())
+	return 0, "", false
 }
 
 // readBody is readJSON with a larger limit, for file contents.

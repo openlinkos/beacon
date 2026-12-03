@@ -10,7 +10,7 @@ import { useI18n } from '../lib/i18n'
 import { terminalFonts } from '../lib/terminal-prefs'
 import type { TerminalFont, TerminalTheme } from '../lib/terminal-prefs'
 import { useThemeVersion } from '../lib/theme-version'
-import type { TerminalEvent, TerminalProps } from './Terminal'
+import type { TerminalEvent, TerminalPerson, TerminalProps } from './Terminal'
 
 // Beacon's pages allow no inline style (Content-Security-Policy style-src 'self'), and xterm's DOM
 // renderer colours cells with style attributes and sets its theme and sizes in <style> elements, which
@@ -102,7 +102,19 @@ function themeFor(mode: 'light' | 'dark', chosen?: TerminalTheme): ITheme {
   return { ...lightPalette, background: v('--surface'), foreground: v('--ink'), cursor: v('--accent'), cursorAccent: v('--surface'), selectionBackground: 'rgba(37, 99, 235, 0.22)' }
 }
 
-type Server = { type?: string; sessionId?: string; user?: string; error?: string; code?: string; message?: string; copy?: boolean; paste?: boolean; watermark?: string; by?: string; reason?: string }
+type Server = {
+  type?: string; sessionId?: string; user?: string; error?: string; code?: string; message?: string; copy?: boolean; paste?: boolean; watermark?: string; by?: string; reason?: string
+  participants?: TerminalPerson[]
+}
+
+// Followed is what the live view and a shared session's WebSocket send: the header, the session's
+// events, and for a share the person's own place and what they may do, or why they could not join.
+type Followed = {
+  type?: string; data?: string; cols?: number; rows?: number; code?: string; error?: string
+  participants?: TerminalPerson[]; you?: TerminalPerson; copy?: boolean; paste?: boolean; watermark?: string
+  locked?: { by: string; reason?: string }
+  session?: { machine: string; account?: string; agent: string; principal?: string }
+}
 
 // Watermark is the person's name, the session and the time, faint over the terminal: whoever photographs
 // the screen photographs who it was. It takes no clicks and no selection.
@@ -132,7 +144,7 @@ function fontFor(chosen?: TerminalFont): string {
   return font ? font.stack + ', ' + base : base
 }
 
-export default function XTermView({ machine, watch, csrf, account, fontSize = 13, fontFamily, theme: chosenTheme, connectKey = 0, label, failedText, onEvent, onHandle, onInput, onRefused }: TerminalProps) {
+export default function XTermView({ machine, watch, join, csrf, account, fontSize = 13, fontFamily, theme: chosenTheme, connectKey = 0, label, failedText, onEvent, onHandle, onInput, onRefused }: TerminalProps) {
   const host = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLDivElement>(null)
   const term = useRef<XTerm | null>(null)
@@ -145,6 +157,11 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
   const refused = useRef(onRefused)
   refused.current = onRefused
   const allow = useRef({ copy: true, paste: true }) // as the server says when the session is ready
+  // follows: a session someone else opened, watched or joined, at its own size; readOnly: nothing typed
+  // here goes anywhere (watching, or a share the person may only watch through)
+  const follows = useRef(!!(watch || join))
+  follows.current = !!(watch || join)
+  const readOnly = useRef(follows.current)
   const [mark, setMark] = useState<{ name: string; session: string } | null>(null)
   const theme = useThemeVersion()
 
@@ -200,7 +217,7 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
       inputs.current?.(text, pasting)
     })
     const onPaste = (e: ClipboardEvent) => {
-      if (watch) return
+      if (readOnly.current) return
       e.preventDefault()
       e.stopPropagation()
       const text = e.clipboardData?.getData('text/plain') ?? ''
@@ -222,7 +239,7 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
       if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'resize', cols, rows }))
     })
     const observer = new ResizeObserver(() => {
-      if (watch) return // a watched session keeps its own size
+      if (follows.current) return // a watched or joined session keeps its own size
       try {
         fitAddon.fit()
       } catch {
@@ -237,7 +254,7 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
       clearSearch: () => search.clearDecorations(),
       paste: text => pasteText(text),
       send: (text, paste) => {
-        if (watch) return
+        if (readOnly.current) return
         if (!paste) send(encoder.encode(text))
         else if (allow.current.paste) sendPaste(text)
         else refused.current?.('paste')
@@ -283,56 +300,109 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
     }
   }, [fontSize, fontFamily])
 
-  // Watching a live session: its output as it comes, at its size; nothing typed goes anywhere.
+  // Watching a live session, or joining one someone shared: its output as it comes, at its size, from the
+  // current screen, with a line when someone joins or leaves. Watching, nothing typed goes anywhere;
+  // joined through a share to type, with a shell of one's own there, what is typed goes to the machine.
+  const joinSession = join?.session ?? ''
+  const joinShare = join?.share ?? ''
+  const joinCode = join?.code ?? ''
   useEffect(() => {
     const t = term.current
-    if (!t || !watch) return
+    const live = watch || joinSession
+    if (!t || !live) return
     t.reset()
     t.options.disableStdin = true
+    readOnly.current = true
+    allow.current = { copy: true, paste: true }
+    setMark(null)
     const report = events.current ?? (() => undefined)
     report({ status: 'connecting' })
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const ws = new WebSocket(`${proto}//${location.host}/api/v1/sessions/${encodeURIComponent(watch)}/live`)
+    const path = watch
+      ? `/api/v1/sessions/${encodeURIComponent(watch)}/live`
+      : `/api/v1/sessions/${encodeURIComponent(joinSession)}/shares/${encodeURIComponent(joinShare)}/join?` +
+        new URLSearchParams(joinCode ? { csrf, code: joinCode } : { csrf })
+    const ws = new WebSocket(`${proto}//${location.host}${path}`)
+    ws.binaryType = 'arraybuffer'
+    if (!watch) socket.current = ws // what a participant types goes up this socket
     let opened = false
     let ended = false
+    let failed = false
+    let state: TerminalEvent = { status: 'connected', sessionId: live }
     ws.onopen = () => { opened = true }
     ws.onmessage = event => {
-      let msg: { type?: string; data?: string; cols?: number; rows?: number }
+      let msg: Followed
       try {
-        msg = JSON.parse(String(event.data))
+        msg = JSON.parse(String(event.data)) as Followed
       } catch {
         return
       }
       if (msg.type === 'header') {
         if (msg.cols && msg.rows) t.resize(msg.cols, msg.rows)
-        report({ status: 'connected', sessionId: watch })
+        const s = msg.session
+        state = {
+          status: 'connected', sessionId: live, participants: msg.participants ?? [], you: msg.you,
+          locked: msg.locked ? { by: msg.locked.by, reason: msg.locked.reason } : undefined,
+          session: s ? { machine: s.machine, account: s.account, agent: s.agent, principal: s.principal } : undefined,
+        }
+        if (msg.you) {
+          allow.current = { copy: msg.copy !== false, paste: msg.paste === true }
+          state = { ...state, copy: allow.current.copy, paste: allow.current.paste }
+          setMark(msg.watermark ? { name: msg.watermark, session: live } : null)
+          if (msg.you.mode === 'type') {
+            readOnly.current = false
+            t.options.disableStdin = false
+            t.focus()
+          }
+        }
+        report(state)
       } else if (msg.type === 'o' && msg.data) {
         t.write(msg.data)
       } else if (msg.type === 'r' && msg.data) {
         const [c, r] = msg.data.split('x').map(Number)
         if (c && r) t.resize(c, r)
+      } else if (msg.type === 'n' && msg.data) {
+        t.write('\r\n' + msg.data + '\r\n')
+      } else if (msg.type === 'p') {
+        state = { ...state, participants: msg.participants ?? [] }
+        report(state)
+      } else if (msg.type === 'l') {
+        state = { ...state, locked: msg.locked ? { by: msg.locked.by, reason: msg.locked.reason } : undefined }
+        report(state)
       } else if (msg.type === 'end') {
         ended = true
-        report({ status: 'closed', sessionId: watch })
+        readOnly.current = true
+        t.options.disableStdin = true
+        report({ ...state, status: 'closed' })
+      } else if (msg.type === 'error') {
+        failed = true
+        report({ status: 'error', sessionId: live, error: { text: failedText, code: msg.code, technical: msg.error } })
       }
     }
     ws.onerror = () => {
-      if (!opened) report({ status: 'error', error: { text: failedText } })
+      if (!opened && !failed) {
+        failed = true
+        report({ status: 'error', error: { text: failedText } })
+      }
     }
     ws.onclose = () => {
-      if (opened && !ended) report({ status: 'closed', sessionId: watch })
+      readOnly.current = true
+      t.options.disableStdin = true
+      if (opened && !ended && !failed) report({ ...state, status: 'closed' })
     }
     return () => {
       ws.onclose = null
       ws.onerror = null
       ws.close()
+      if (socket.current === ws) socket.current = null
     }
-  }, [watch, connectKey, failedText])
+  }, [watch, joinSession, joinShare, joinCode, csrf, connectKey, failedText])
 
   // One connection per machine, account and connectKey.
   useEffect(() => {
     const t = term.current
-    if (!t || watch) return
+    if (!t || watch || joinSession) return
+    readOnly.current = false
     try {
       fit.current?.fit()
     } catch {
@@ -352,7 +422,10 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
     let opened = false
     let failed = false
     let session: string | undefined
-    let ready: TerminalEvent = { status: 'connected' } // as it was when ready, for the lock to change
+    let ready: TerminalEvent = { status: 'connected' } // as it was when ready, for the lock and who joined to change
+    let locked: TerminalEvent['locked']
+    let people: TerminalPerson[] | undefined
+    const now = (): TerminalEvent => ({ ...ready, locked, participants: people })
     ws.onopen = () => { opened = true }
     ws.onmessage = event => {
       if (event.data instanceof ArrayBuffer) {
@@ -370,12 +443,17 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
         allow.current = { copy: msg.copy !== false, paste: msg.paste !== false }
         setMark(msg.watermark ? { name: msg.watermark, session: session ?? '' } : null)
         ready = { status: 'connected', sessionId: session, user: msg.user, copy: allow.current.copy, paste: allow.current.paste }
-        report(ready)
+        report(now())
         t.focus()
       } else if (msg.type === 'locked') {
-        report({ ...ready, locked: { by: msg.by ?? '', reason: msg.reason } })
+        locked = { by: msg.by ?? '', reason: msg.reason }
+        report(now())
       } else if (msg.type === 'unlocked') {
-        report(ready)
+        locked = undefined
+        report(now())
+      } else if (msg.type === 'participants') {
+        people = msg.participants ?? []
+        report(now())
       } else if (msg.type === 'error') {
         failed = true
         report({ status: 'error', sessionId: session, error: { text: msg.message || failedText, code: msg.code, technical: msg.error } })
@@ -399,7 +477,7 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
       ws.close()
       if (socket.current === ws) socket.current = null
     }
-  }, [machine, watch, csrf, account, connectKey, failedText])
+  }, [machine, watch, joinSession, csrf, account, connectKey, failedText])
 
   return (
     <div className="terminal-frame" ref={frame}>

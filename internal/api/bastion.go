@@ -105,6 +105,7 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/sessions/{id}/unlock", s.with("machines:write|machines:ssh", s.unlockSession))
 	mux.Handle("GET /api/v1/sessions/{id}/live", s.withPrincipal("sessions:read|machines:ssh", s.watchSession))
 	mux.HandleFunc("GET /api/v1/machines/{name}/terminal", s.machineTerminal)
+	s.registerSessionShares(mux) // session_shares.go
 	mux.Handle("GET /api/v1/commands", s.withPrincipal("sessions:read|machines:ssh", s.commandRecords))
 	mux.Handle("GET /api/v1/file-transfers", s.withPrincipal("sessions:read|machines:ssh", s.transferRecords))
 

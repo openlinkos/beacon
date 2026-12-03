@@ -319,24 +319,16 @@ func firstOf(a, b, c <-chan struct{}) <-chan struct{} {
 }
 
 // copyInput passes what the agent sends to the machine as the recording takes it, a terminal's lines
-// screened by the command rules first. What is typed while the session is locked is dropped.
+// screened by the command rules first. What is typed while the session is locked is dropped. From then
+// on, whoever joins the session through a share and may type writes to the machine too (share.go).
 func copyInput(dst io.Writer, src io.Reader, s *session, screen *lineScreen) {
+	s.takeInput(dst, screen)
+	defer s.stopInput()
 	buf := make([]byte, 32<<10)
 	for {
 		n, err := src.Read(buf)
-		if n > 0 && !s.held() {
-			p := buf[:n]
-			if screen != nil {
-				p = screen.screen(p)
-			}
-			if len(p) > 0 {
-				if !s.input(p) {
-					return
-				}
-				if _, werr := dst.Write(p); werr != nil {
-					return
-				}
-			}
+		if n > 0 && !s.typeIn(nil, buf[:n]) {
+			return
 		}
 		if err != nil {
 			return

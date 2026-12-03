@@ -1,6 +1,7 @@
-// Sessions: live ones and their history (a table page, exported as CSV), one session's page with its
-// replay, its commands (a click seeks the replay) and its file transfers, and the live view of a session
-// as it happens, with locking, unlocking and ending it.
+// Sessions: live ones and their history (a table page, exported as CSV), with the live sessions shared
+// with the person signed in above them; one session's page with its replay, its commands (a click seeks
+// the replay), who joined it and its file transfers; and the live view of a session as it happens, with
+// locking, unlocking, sharing (share.tsx) and ending it.
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../../icons'
 import { api, apiURL, csrf, errorText, useResource } from '../../lib/api'
@@ -10,6 +11,7 @@ import { useCan, useMe } from '../../lib/session'
 import { useTerminalPrefs } from '../../lib/terminal-prefs'
 import { DataTable, EmptyState, ExportCSV, Field, Menu, Modal, PageHeader, Tag, Terminal, copyText, toast, useConfirm } from '../../ui'
 import type { Column, TerminalEvent } from '../../ui'
+import { ShareControls, SharedWithMe, modeText, useMayShare } from './share'
 import { enc, lockable } from './types'
 import type { Session, SessionCommand, Transcript, TransferRecord } from './types'
 
@@ -66,6 +68,7 @@ export function SessionsPage() {
     <div className="page-stack">
       <PageHeader title={t('Sessions')} subtitle={t('Every shell, command, transfer and tool call on machines, recorded. Live ones can be watched, locked and ended.')}
         actions={<ExportCSV path="/sessions" query={{ state, machine, actor, risk }} />} />
+      <SharedWithMe />
       <DataTable label={t('Sessions')} rows={rows} loading={sessions.loading} error={sessions.error && errorText(sessions.error)} columns={columns}
         rowKey={s => s.id} pageSize={0} searchPlaceholder={t('Search the sessions shown')}
         filters={<>
@@ -306,6 +309,11 @@ export function SessionPage({ id }: { id: string }) {
         {s.locked && <div><dt>{t('Locked')}</dt><dd>{t('By {who}', { who: s.locked.by }) + (s.locked.reason ? ': ' + s.locked.reason : '')}</dd></div>}
         {s.stopped && <div><dt>{t('Stopped')}</dt><dd>{s.stopped === 'terminated' ? t('Ended by {who}: {reason}', { who: s.stopped_by ?? '', reason: s.stop_reason ?? '' }) : s.stopped}</dd></div>}
         {s.job && <div><dt>{t('Job')}</dt><dd><a href={href('/jobs/' + enc(s.job))}>{s.job}</a></dd></div>}
+        {(s.participants?.length ?? 0) > 0 && (
+          <div><dt>{t('Joined through a share')}</dt><dd>{s.participants!.map((p, i) => (
+            <span key={i} className="share-joined" title={format.dateTime(p.joined) + (p.left ? ' – ' + format.dateTime(p.left) : '')}>{p.name} <Tag name={modeText(t, p.mode)} /></span>
+          ))}</dd></div>
+        )}
       </dl>
       <div className="session-body">
         <div className="session-replay">
@@ -327,6 +335,7 @@ export function SessionPage({ id }: { id: string }) {
                     <span className="offset">{format.duration(Math.round(c.offset * 1000))}</span>
                     <code className="mono-text">{c.command}</code>
                   </button>
+                  {c.by && <small className="muted-text" title={t('Entered by {name}, who joined through a share', { name: c.by })}>{c.by}</small>}
                   {c.exit !== undefined && <span className={'exit ' + (c.exit === 0 ? 'ok' : 'bad')}>{c.exit}</span>}
                 </li>
               ))}
@@ -354,15 +363,20 @@ export function LiveSessionPage({ id }: { id: string }) {
   const [event, setEvent] = useState<TerminalEvent>({ status: 'connecting' })
   const [prefs] = useTerminalPrefs()
   const s = session.data
+  const sharer = useMayShare(s)
   return (
     <div className="page-stack live-page">
       <PageHeader title={t('Watching {machine}', { machine: s?.machine ?? '' })} subtitle={s ? s.agent + (s.account ? ' · ' + s.account : '') : undefined}
         badge={<span className={'pill-status ' + (event.status === 'connected' ? 'success' : 'neutral')}>{event.status === 'connected' ? t('Live') : event.status === 'closed' ? t('Ended') : t('Connecting…')}</span>}
         actions={<>
           <a className="button" href={href('/sessions/' + enc(id))}><Icon name="history" size="xs" /><span>{t('Session page')}</span></a>
+          {sharer && s && event.status === 'connected' && <ShareControls id={id} owner={s.principal ?? ''} participants={event.participants ?? []} />}
           {writer && s?.live && <LockControl session={s} onDone={() => void session.reload()} />}
           {writer && s?.live && <Terminate id={id} onDone={() => void session.reload()} />}
         </>} />
+      {event.status === 'connected' && (event.participants?.length ?? 0) > 0 && (
+        <p className="share-present muted-text"><Icon name="users" size="xs" /> {t('In the session: {names}', { names: (event.participants ?? []).map(p => p.name).join(', ') })}</p>
+      )}
       {s?.live && s.locked && event.status !== 'closed' && (
         <div className="terminal-banner warning" role="status">
           <Icon name="lock" size="xs" />

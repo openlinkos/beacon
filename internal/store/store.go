@@ -1140,6 +1140,21 @@ type SessionRecord struct {
 	Account string `json:"account,omitempty"`
 	Job     string `json:"job,omitempty"`
 	Risk    string `json:"risk,omitempty"`
+
+	// Participants are the people who joined the session through a share while it ran, each time they
+	// joined.
+	Participants []SessionParticipant `json:"participants,omitempty"`
+}
+
+// SessionParticipant is a person who joined a shared live session: through which share, whether they
+// could type in it (Mode type) or only watch it (watch), and when they joined and left.
+type SessionParticipant struct {
+	Name      string    `json:"name"`
+	Principal string    `json:"principal"`
+	Share     string    `json:"share"`
+	Mode      string    `json:"mode"`
+	Joined    time.Time `json:"joined"`
+	Left      time.Time `json:"left,omitzero"`
 }
 
 // StoppedTerminated is the Stopped of a session someone ended (Gate.Terminate).
