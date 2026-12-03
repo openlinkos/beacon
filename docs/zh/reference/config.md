@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-1ceee6b1
+sourceHash: sha256-fc67c90c
 ---
 
 # 系统设置
@@ -15,7 +15,8 @@ sourceHash: sha256-1ceee6b1
 | `ssh` | **设置 › SSH 通道** | `ssh` | `s3_access_key_id`、`s3_secret_access_key` |
 | `storage` | **设置 › 存储** | `storage`、`victoriametrics`、`gateway` | `victoriametrics_password` |
 | `alerting` | **设置 › 告警** | `routing`、`escalation`、`ack_ttl`、`feishu`、`pushover`、`bark`、`healthchecks`、`agents`、`changes`、`notification_webhook`、`slack` | 飞书、Pushover、Bark、healthchecks.io、通知 Webhook 和 Slack 的密钥，以及 hook 的 `agent_secrets` |
-| `vault` | **密码库 › 工具**里的**密码库设置**（所有者） | `credentials` | — |
+| `vault` | **密码库 › 工具**里的**密码库设置**（所有者） | `credentials` | `hibp_api_key` |
+| `email` | **设置 › 邮箱** | `email` | `email_password` |
 
 控制台里每个分区的表单只列出大多数部署会改的键，下面各节写明是哪些。分区里的其他键用该分区的 `PATCH` 设置，请求体是分区键的 [JSON merge patch](https://www.rfc-editor.org/rfc/rfc7386)：
 
@@ -128,6 +129,21 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 | `security.require_two_factor` | 布尔 | `false` | 每个人登录时都还要输入身份验证器应用中的验证码。还没有设置的人，下次登录时先设置好，才能进入控制台；开启期间谁也不能关闭自己的两步验证。已经打开的会话持续到各自结束 |
 | `security.session_lifetime` | 时长 | `12h` | 一次控制台登录的有效期。介于 `1h` 与 30 天（`720h`）之间 |
 | `security.recent_sign_in` | 时长 | `10m` | 登录或再次输入密码之后，多长时间内算作"最近登录"，可以做显示密钥、导出这类敏感操作。介于 `1m` 与 `12h` 之间 |
+
+## 邮件 {#email}
+
+Beacon 自己发的邮件（[邮件](../guide/people.md#email)）：所有者选择通过邮件发送的邀请和重设密码链接、确认成员邮箱地址的链接，以及安全通知。下面每个键都在**设置 › 邮箱**（分区 `email`）里，**发送测试邮件**会立即给你自己的地址发一封。没有 `email.host` 时 Beacon 不发任何邮件，其他一切照旧。
+
+| 键 | 类型 | 默认值 | 含义 |
+| --- | --- | --- | --- |
+| `email.host` | 主机名或地址 | — | 邮件服务器，例如 `smtp.example.com`，不带端口。需要同时设置 `email.from`，以及 `public_url`：Beacon 发出的链接指向那里 |
+| `email.port` | 整数 | `587` | 端口：STARTTLS 用 587，TLS 用 465 |
+| `email.security` | `starttls`、`tls` 或 `none` | `starttls` | 连接如何保护：STARTTLS，服务器不支持时拒绝发送；从第一个字节起就用 TLS；或者不加密，只用于同一主机或同一网络里的中继 |
+| `email.username`、`secrets.email_password` | 字符串、密钥 | — | 登录邮件服务器的用户名和密码（SMTP `AUTH PLAIN`），只经由 TLS 或发往本机时才会发送 |
+| `email.from` | 地址 | — | 邮件的发件地址，例如 `beacon@example.com`，不带名字 |
+| `email.from_name` | 字符串 | `branding.title` | 发件人名字 |
+
+邮件先在数据库里的一个小队列中等待，最多 500 封，用主密钥封存，因为其中的链接是一次性代码。服务器没有接收的邮件，一分钟后重试，之后间隔逐渐加长，最长一小时，一天后放弃（审计记为 `mail_give_up`）。**设置 › 邮箱**显示等待中的邮件数和最近一次失败：只指出失败的步骤（连接、STARTTLS、登录、发件人、收件人、邮件内容），从不转述服务器的回答。日志也一样，且不含地址。
 
 ## 密码库 {#vault}
 

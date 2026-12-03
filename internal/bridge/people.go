@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -35,7 +36,11 @@ type UserView struct {
 	LastSignIn   time.Time `json:"last_sign_in,omitzero"`
 	Disabled     bool      `json:"disabled"`
 	TwoFactor    bool      `json:"two_factor"` // signs in with a code from an authenticator app too
-	Agents       []string  `json:"agents,omitempty"`
+	// Email is the person's address for Beacon's own email, and EmailVerified whether they confirmed
+	// it: security notices go only to a confirmed address.
+	Email         string   `json:"email,omitempty"`
+	EmailVerified bool     `json:"email_verified"`
+	Agents        []string `json:"agents,omitempty"`
 	// The person's own machine access: every machine for an owner; every machine that is not critical,
 	// and the critical machines named on the account, for anyone else.
 	MachineAccessView
@@ -53,6 +58,8 @@ type LinkView struct {
 	Created   time.Time `json:"created"`
 	CreatedBy string    `json:"created_by,omitempty"`
 	Expires   time.Time `json:"expires"`
+	// Email is where the link was sent by email; it is then shown to nobody else (URL is empty).
+	Email string `json:"email,omitempty"`
 }
 
 // SSHKeyView is a key for the SSH channel.
@@ -141,6 +148,9 @@ type UserChange struct {
 	Disabled     *bool   `json:"disabled,omitempty"`
 	DisplayName  *string `json:"display_name,omitempty"`
 	FeishuOpenID *string `json:"feishu_open_id,omitempty"`
+	// Email gives the person an email address ("" removes it), unconfirmed until they open the link
+	// sent there (SetEmail).
+	Email *string `json:"email,omitempty"`
 }
 
 // roleName is how the chat names a role.
@@ -342,12 +352,14 @@ func (b *Bridge) consoleURL(page, code string) string {
 }
 
 func linkView(l store.AccountLink, u string) LinkView {
-	return LinkView{ID: l.ID(), Kind: l.Kind, Role: l.Role, Note: l.Note, User: l.User, URL: u, Created: l.Created, CreatedBy: l.CreatedBy, Expires: l.Expires}
+	return LinkView{ID: l.ID(), Kind: l.Kind, Role: l.Role, Note: l.Note, User: l.User, URL: u, Created: l.Created, CreatedBy: l.CreatedBy, Expires: l.Expires,
+		Email: l.Email}
 }
 
 func (b *Bridge) userView(a store.Account) UserView {
 	v := UserView{Username: a.Username, DisplayName: a.DisplayName, Role: a.Role, FeishuOpenID: a.FeishuOpenID, Created: a.Created,
-		CreatedBy: a.CreatedBy, LastSignIn: a.LastSignIn, Disabled: a.Disabled, TwoFactor: a.HasSecondFactor(), MachineAccessView: AccessView(a.MachineAccess().Live(b.now()))}
+		CreatedBy: a.CreatedBy, LastSignIn: a.LastSignIn, Disabled: a.Disabled, TwoFactor: a.HasSecondFactor(), MachineAccessView: AccessView(a.MachineAccess().Live(b.now())),
+		Email: a.Email, EmailVerified: mail.Confirmed(a)}
 	for _, ag := range b.d.Store.Agents(a.Username) {
 		v.Agents = append(v.Agents, ag.Name)
 	}
@@ -389,27 +401,10 @@ func (b *Bridge) User(who Actor, username string) (UserView, error) {
 
 // Invite makes an invitation to join with role, valid for a day; the link is shown only now. The caller
 // must hold every scope of the role and reach what it reaches (withinRole), and the invitation works
-// only while it still does. It is made with its audit entry, or not at all (ErrUnrecorded).
+// only while it still does. It is made with its audit entry, or not at all (ErrUnrecorded). InviteWith
+// may also send it by email (email.go).
 func (b *Bridge) Invite(ctx context.Context, who Actor, role, note string) (LinkView, error) {
-	if !b.admin(who) {
-		return LinkView{}, fmt.Errorf("%w: inviting people needs an owner account or a standalone token with accounts:write", ErrForbidden)
-	}
-	if store.ValidRole(role) {
-		if err := b.withinRole(who, role, nil); err != nil {
-			return LinkView{}, err
-		}
-	}
-	code, l, err := b.d.Store.CreateInvitationRecorded(role, note, linkMaker(who), func(l store.AccountLink) []store.AuditEntry {
-		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_invite", Target: l.ID(), Detail: role + " " + l.Note}}
-	})
-	switch {
-	case errors.Is(err, store.ErrUnrecorded):
-		return LinkView{}, unrecorded("user_invite", role)
-	case err != nil:
-		return LinkView{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
-	}
-	b.echo(ctx, b.t("%s invited someone to join as %s via %s", who.Name, b.roleName(role), b.viaName(who.Via)))
-	return linkView(l, b.consoleURL("/join", code)), nil
+	return b.InviteWith(ctx, who, InviteInput{Role: role, Note: note})
 }
 
 // WithdrawInvitation deletes a pending invitation.
@@ -479,6 +474,11 @@ func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch 
 	before, ok := b.d.Store.Account(username)
 	if !ok {
 		return UserView{}, fmt.Errorf("%w: no account %q", store.ErrNotFound, username)
+	}
+	if ch.Email != nil {
+		if _, err := store.CleanEmail(*ch.Email); err != nil {
+			return UserView{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
+		}
 	}
 	if err := b.withinRole(who, before.Role, &before); err != nil {
 		return UserView{}, err
@@ -550,6 +550,9 @@ func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch 
 	}
 	if a.DisplayName != before.DisplayName || a.FeishuOpenID != before.FeishuOpenID {
 		_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_update", Target: username})
+	}
+	if ch.Email != nil {
+		return b.SetEmail(ctx, who, username, *ch.Email)
 	}
 	return b.userView(a), nil
 }
@@ -638,6 +641,7 @@ func (b *Bridge) Reset(ctx context.Context, code, password string, revokeTokens 
 	b.Recheck()
 	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: a.Username, Via: "console", Action: "user_reset", Target: a.Username})
 	b.echo(ctx, b.t("%s chose a new password with a reset link", a.Username))
+	b.notify(ctx, a.Username, mail.Notice{Kind: mail.NoticePassword, ResetLink: true})
 	for _, name := range revoked {
 		_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: a.Username, Via: "console", Action: "revoke_token", Target: name, Detail: "with a password reset"})
 	}
@@ -678,8 +682,9 @@ func (b *Bridge) PersonTokens(username string) []store.Token {
 	return out
 }
 
-// ChangePassword changes the caller's own password; the console session keep stays signed in.
-func (b *Bridge) ChangePassword(_ context.Context, who Actor, current, password, keep string) error {
+// ChangePassword changes the caller's own password; the console session keep stays signed in. The
+// person's confirmed address is told.
+func (b *Bridge) ChangePassword(ctx context.Context, who Actor, current, password, keep string) error {
 	p, ok := b.caller(who)
 	if !ok || !p.Person() {
 		return ErrForbidden
@@ -689,6 +694,7 @@ func (b *Bridge) ChangePassword(_ context.Context, who Actor, current, password,
 	}
 	b.Recheck() // the OAuth sign-ins of their agents ended, and so does what those had open on machines
 	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_password", Target: p.User})
+	b.notify(ctx, p.User, mail.Notice{Kind: mail.NoticePassword})
 	return nil
 }
 

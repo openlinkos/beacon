@@ -6,7 +6,6 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -14,15 +13,15 @@ import (
 	"fmt"
 	"io"
 	"mime"
-	"net"
 	"net/http"
-	"net/smtp"
+	netmail "net/mail"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	beaconmail "github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/notify"
 	"github.com/openlinkos/beacon/internal/version"
 )
@@ -700,71 +699,37 @@ func encodeHeader(s string) string {
 	return s
 }
 
-// sendMail sends the message by SMTP, with STARTTLS, implicit TLS or neither.
+// sendMail sends the message by SMTP with Beacon's mailer code (package mail), with STARTTLS, implicit
+// TLS or neither: one message to every address in to.
 func sendMail(ctx context.Context, f map[string]string, m Message) error {
-	host, port := f["host"], get(f, "port", "587")
-	addr := net.JoinHostPort(host, port)
-	security := get(f, "security", "starttls")
-	d := net.Dialer{Timeout: 15 * time.Second}
-	var conn net.Conn
-	var err error
-	if security == "tls" {
-		conn, err = (&tls.Dialer{NetDialer: &d, Config: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}}).DialContext(ctx, "tcp", addr)
-	} else {
-		conn, err = d.DialContext(ctx, "tcp", addr)
-	}
+	port, _ := strconv.Atoi(get(f, "port", "587"))
+	srv := beaconmail.Server{Host: f["host"], Port: port, Security: get(f, "security", beaconmail.StartTLS), Username: f["username"], Password: f["password"]}
+	from, err := netmail.ParseAddress(f["from"])
 	if err != nil {
-		return &errSend{provider: "email", reason: "cannot connect to the mail server"}
+		return &errSend{provider: "email", reason: "the sender is not an email address"}
 	}
-	if dl, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(dl)
-	} else {
-		_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
-	}
-	c, err := smtp.NewClient(conn, host)
-	if err != nil {
-		_ = conn.Close()
-		return &errSend{provider: "email", reason: "the mail server did not greet"}
-	}
-	defer func() { _ = c.Close() }()
-	if security == "starttls" {
-		if err := c.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
-			return &errSend{provider: "email", reason: "STARTTLS failed"}
-		}
-	}
-	if u := f["username"]; u != "" {
-		if err := c.Auth(smtp.PlainAuth("", u, f["password"], host)); err != nil {
-			return &errSend{provider: "email", reason: "the mail server refused the sign-in"}
-		}
-	}
-	from := f["from"]
-	var to []string
+	var to []netmail.Address
+	var rcpt []string
 	for _, a := range strings.Split(f["to"], ",") {
-		if a = strings.TrimSpace(a); a != "" {
-			to = append(to, a)
+		if a = strings.TrimSpace(a); a == "" {
+			continue
 		}
-	}
-	if err := c.Mail(from); err != nil {
-		return &errSend{provider: "email", reason: "the mail server refused the sender"}
-	}
-	for _, a := range to {
-		if err := c.Rcpt(a); err != nil {
-			return &errSend{provider: "email", reason: "the mail server refused a recipient"}
+		addr, err := netmail.ParseAddress(a)
+		if err != nil {
+			return &errSend{provider: "email", reason: "a recipient is not an email address"}
 		}
+		to, rcpt = append(to, *addr), append(rcpt, addr.Address)
 	}
-	w, err := c.Data()
+	msg, err := beaconmail.Message{From: *from, To: to, Subject: m.Title, Date: m.At.UTC(), Text: body(m)}.Bytes()
 	if err != nil {
-		return &errSend{provider: "email", reason: "the mail server refused the message"}
-	}
-	msg := "From: " + from + "\r\nTo: " + strings.Join(to, ", ") + "\r\nSubject: " + mime.QEncoding.Encode("utf-8", m.Title) +
-		"\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\nDate: " +
-		m.At.UTC().Format(time.RFC1123Z) + "\r\n\r\n" + strings.ReplaceAll(body(m), "\n", "\r\n") + "\r\n"
-	if _, err := io.WriteString(w, msg); err != nil {
 		return &errSend{provider: "email", reason: "the message could not be written"}
 	}
-	if err := w.Close(); err != nil {
-		return &errSend{provider: "email", reason: "the mail server refused the message"}
+	if err := beaconmail.Send(ctx, srv, from.Address, rcpt, msg); err != nil {
+		var me *beaconmail.Error
+		if errors.As(err, &me) {
+			return &errSend{provider: "email", reason: me.Reason}
+		}
+		return &errSend{provider: "email", reason: "the message could not be sent"}
 	}
-	_ = c.Quit()
 	return nil
 }

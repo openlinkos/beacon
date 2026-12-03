@@ -76,8 +76,17 @@ func (s *Store) AddTokenSSHKeyRecorded(name string, k SSHKey, record Record[Toke
 // CreateInvitationRecorded is CreateInvitation, writing what record gives for the new link in the same
 // transaction.
 func (s *Store) CreateInvitationRecorded(role, note string, by LinkMaker, record func(AccountLink) []AuditEntry) (string, AccountLink, error) {
+	return s.CreateEmailInvitationRecorded(role, note, "", by, record)
+}
+
+// CreateEmailInvitationRecorded is CreateInvitationRecorded for an invitation sent to email (none: one
+// to pass on), which the person who joins with it has as their confirmed address.
+func (s *Store) CreateEmailInvitationRecorded(role, note, email string, by LinkMaker, record func(AccountLink) []AuditEntry) (string, AccountLink, error) {
 	l, err := invitation(role, note, by)
 	if err != nil {
+		return "", AccountLink{}, err
+	}
+	if l.Email, err = CleanEmail(email); err != nil {
 		return "", AccountLink{}, err
 	}
 	return s.createLink(l, InviteTTL, nil, record)

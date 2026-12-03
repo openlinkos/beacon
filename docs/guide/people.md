@@ -55,6 +55,8 @@ A link works once, and none works once Beacon has an account. From then on, peop
 
 2. **Send the link to that person only.** It is shown only then, and works once, for 24 hours. The person opens it, chooses a username and a password, and is signed in with the role the invitation gives.
 
+**Or send it by email.** Once an owner has set a mail server ([Email](#email)), **Invite someone** also takes the person's email address. The link then goes to that address only, and nobody sees it in the console. The message says who invited them, to which Beacon (its name and `public_url`), with which role, and until when the link works. The link is one-time and lasts 24 hours, as any invitation does. The person who joins with it has that address, confirmed, since only that mailbox had the link. The audit log records where it went (`user_invite`).
+
 **People** lists the invitations not yet used, and **Withdraw** ends one, after asking: the link stops working at once. The chat hears that someone was invited and that someone joined, never the link.
 
 Each person's name on **People** opens their page: their role and what it allows, when they last signed in, who invited them, their agents, and the reset links of theirs not yet used. An owner edits the person or makes a reset link there. Anyone else opens only their own page.
@@ -74,7 +76,7 @@ The display name is only how the console shows the person.
 A password has at least 10 characters, is not the username, and is not one of the commonest passwords. There are no other rules. Beacon keeps only its argon2id hash, compared in constant time.
 
 - **To change your own**, open **My account** at the foot of the console's sidebar. Give the current password with the new one.
-- **A forgotten password** is reset by an owner, with **Password reset link** on the **People** page, or on the centre with `beacon user reset bob`. That prints a link that is shown once, works once and lasts 30 minutes. With it the person chooses a new password.
+- **A forgotten password** is reset by an owner, with **Password reset link** on the **People** page, or on the centre with `beacon user reset bob`. That prints a link that is shown once, works once and lasts 30 minutes. With it the person chooses a new password. When the person has a confirmed address and a mail server is set, **Email a password reset link** on their page sends the link there instead, and nobody else sees it.
 
 A new password, chosen either way, ends:
 
@@ -137,6 +139,31 @@ The **Sign-ins** page is the sign-in log: every attempt to sign in to the consol
 How a console sign-in was made is its method: `password` alone, `totp` or `recovery_code` (the password, then a code), `security_key` (the password, then a passkey or security key), `remembered_device` (the password on a remembered browser), or `passkey` (a passkey alone). A key that is not accepted is logged as `wrong_key`, with why: another origin, a signature or a sign counter that does not hold.
 
 **Export CSV** there and on the **Audit log** downloads the entries the filters select, the newest first, up to 10,000; when more match, the console says the export stopped there. Scripts get the same file with `format=csv` on `GET /api/v1/sign-ins` or `GET /api/v1/audit`, under the same permissions: an export holds only what you may read.
+
+## Email {#email}
+
+Beacon sends email of its own once an owner sets a mail server in **Settings › Email**: the host, port and security (STARTTLS, TLS or none), a username and password, and the address and name the email comes from ([Email](../reference/config.md#email)). **Send a test email** there sends one at once to your own address, and says which step failed when the server does not take it. Without a mail server Beacon sends nothing, and everything on this page works as before.
+
+### Your address {#your-address}
+
+Each person may give an email address: their own on **My account**, under **Email address**, which takes a recent sign-in as adding a passkey does; or an owner gives it on the person's page on **People**. A new address is **unconfirmed**. Beacon sends a link there, valid for 24 hours, and the address is confirmed when the person opens it and chooses **Confirm the address**. The link signs nobody in. **Send the link again** sends a new one, at most once a minute. An address given by joining with an invitation sent there is confirmed already.
+
+Beacon sends security notices only to a confirmed address, so that a mistyped address, or one that is not the person's, receives nothing that could pass for a real notice. **People** and **My account** show an unconfirmed address as such. A new address is unconfirmed again, and the confirmed address it replaces is told.
+
+### Security notices {#security-notices}
+
+Each notice goes to the person it concerns, in their language: the console's language for them, or else Beacon's.
+
+| Notice | When |
+| --- | --- |
+| New sign-in | A sign-in to the console, or for an MCP client's consent, from a kind of browser the account has not signed in from before (the same browser on the same system, whatever its version), or one that remembered the browser for the second step. The account's very first sign-in is not new |
+| Password changed | You changed your password, or chose a new one with a reset link |
+| Two-factor sign-in turned off | You turned the authenticator app off, or an owner reset your two-factor sign-in |
+| Passkey or security key added or removed | On **My account** |
+| Emergency access | Your emergency contact asked for access to your vault (to you); you approved their request (to them); the wait ran out (to both) |
+| Email address changed | To the confirmed address it replaces |
+
+A notice says what happened, when, from which address and browser, and what to do if it was not you. It carries no secret and no link that signs anyone in: open Beacon yourself. Beacon never asks for a password by email.
 
 ## Change a role, disable someone {#change-a-role-disable-someone}
 
