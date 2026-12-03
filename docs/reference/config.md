@@ -133,6 +133,7 @@ The [vault](../guide/vault.md) is always on in single-centre deployments, encryp
 | --- | --- | --- | --- |
 | `credentials.allowed_hosts` | list of strings | — | The exact host names an API credential's requests may go to (with the port when the endpoint writes it). Empty: any public host, never a loopback, private or link-local address |
 | `credentials.exposed_password_check` | bool | `false` | Let the vault's reports ask the Have I Been Pwned range API whether passwords appear in known breaches. Only five hexadecimal digits of each password's SHA-1 leave Beacon. Off: Beacon calls nothing outside |
+| `credentials.two_factor_directory_check` | bool | `false` | Let the vault's reports read [2fa.directory](https://2fa.directory)'s list of sites that offer two-step login with an authenticator app, to find logins without it. The whole list is fetched at most once a day; nothing of the vault leaves Beacon |
 | `credentials.attachment_max_mib` | integer | `0` (100) | The most one file attached to a vault item may hold, in MiB: 1 to 4096 |
 | `credentials.attachment_vault_max_mib` | integer | `0` | The most the attachments of a vault may hold together, in MiB: each person's own vault with the files of their Sends, and the shared collections together. `0`: no limit beyond the disk |
 | `credentials.send_file_max_mib` | integer | `0` (100) | The largest file a Send may share, in MiB: 1 to 4096 |

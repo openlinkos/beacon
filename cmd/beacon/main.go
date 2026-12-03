@@ -514,12 +514,13 @@ func serve(args []string, stderr io.Writer) int {
 	var vlt *vault.Service
 	if !boot.HAEnabled {
 		vaultDeps := vault.Deps{
-			Store:        st,
-			AnchorDir:    filepath.Join(boot.DataDir, "team-credentials"),
-			AllowedHosts: cfg.Credentials.AllowedHosts,
-			ExposedCheck: cfg.Credentials.ExposedPasswordCheck,
-			Lang:         lang,
-			Log:          log,
+			Store:          st,
+			AnchorDir:      filepath.Join(boot.DataDir, "team-credentials"),
+			AllowedHosts:   cfg.Credentials.AllowedHosts,
+			ExposedCheck:   cfg.Credentials.ExposedPasswordCheck,
+			TwoFactorCheck: cfg.Credentials.TwoFactorDirectoryCheck,
+			Lang:           lang,
+			Log:            log,
 			// attachments' encrypted files, beside the database; backups take this directory too
 			AttachmentDir: filepath.Join(boot.DataDir, "vault-attachments"),
 			// file Sends' files, encrypted in the sender's browser; they last 31 days at most
@@ -682,6 +683,7 @@ func serve(args []string, stderr io.Writer) int {
 			} else {
 				vlt.UpdateSettings(next.Credentials.AllowedHosts, next.Credentials.ExposedPasswordCheck, nextLang, nil)
 			}
+			vlt.SetTwoFactorCheck(next.Credentials.TwoFactorDirectoryCheck)
 			vlt.SetAttachmentLimits(next.Credentials.AttachmentLimits())
 			vlt.SetSendFileMax(next.Credentials.SendFileLimit())
 		}

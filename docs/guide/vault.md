@@ -223,6 +223,7 @@ Reports look at the items whose secrets the person may see:
 - **unsecured**: login addresses that are `http://`;
 - **old**: passwords not changed for a year (or the days asked for);
 - **exposed**: passwords found in known breaches, through the Have I Been Pwned range API, only when an owner switches `credentials.exposed_password_check` on. Only the first five hexadecimal digits of each password's SHA-1 leave Beacon, and the answers are padded. Otherwise Beacon calls nothing outside.
+- **inactive two-step login**: logins for sites that offer two-step login with an authenticator app, where the item keeps no TOTP secret, as in Bitwarden. The sites are [2fa.directory](https://2fa.directory)'s list, matched by an address's host or base domain, with the site's page on turning it on. Only when an owner switches `credentials.two_factor_directory_check` on: Beacon then fetches the whole list at most once a day, so nothing of the vault leaves it. If the list cannot be read, the report says so and the rest is as usual.
 
 ## Security {#security}
 

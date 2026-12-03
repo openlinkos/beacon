@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-73ec76d4
+sourceHash: sha256-6e4f7719
 ---
 
 # 密码库
@@ -227,6 +227,7 @@ Agent 使用 MCP 工具 [`list_secrets`、`use_secret` 和 `read_secret`](../ref
 - **不安全**：使用 `http://` 的登录地址；
 - **陈旧**：一年（或指定的天数）没有更改过的密码；
 - **已泄露**：通过 Have I Been Pwned 的范围 API 查到、出现在已知泄露事件中的密码，只有所有者开启 `credentials.exposed_password_check` 后才会检查。每个密码只有其 SHA-1 的前五位十六进制数字会离开 Beacon，而且响应经过填充。未开启时，Beacon 不调用任何外部服务。
+- **未启用的两步验证**：网站支持用验证器应用做两步验证、条目里却没有 TOTP 密钥的登录，和 Bitwarden 的同名报告一样。网站名单取自 [2fa.directory](https://2fa.directory)，按地址的主机名或基础域名匹配，并附上网站介绍如何开启的页面。只有所有者开启 `credentials.two_factor_directory_check` 后才会检查：Beacon 每天至多整份下载一次名单，所以密码库里的任何内容都不会离开 Beacon。读不到名单时，报告会说明，其余部分照常。
 
 ## 安全 {#security}
 
