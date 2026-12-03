@@ -9,15 +9,19 @@ import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, navigate } from '../../lib/router'
 import { EmptyState, Field, PageHeader, SkeletonRows, Tag, copyText, toast } from '../../ui'
-import { monitorTypes, regionWords, servicePorts, serviceTypes, severities, severityWords, typeWords, useLocations } from './shared'
-import type { GRPCSettings, HTTPSettings, LoginSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, ServiceType, SQLSettings, TagView } from './shared'
+import { gameWords, monitorTypes, regionWords, servicePorts, serviceTypes, severities, severityWords, typeWords, useLocations } from './shared'
+import type {
+  GRPCSettings, HTTPSettings, KafkaSettings, LoginSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, RabbitMQSettings, RADIUSSettings,
+  ServiceType, SNMPSettings, SQLSettings, TagView,
+} from './shared'
 
 type Channel = { id: string; name: string; type: string; default: boolean; disabled: boolean }
 
 const typeIcons: Record<MonitorType, string> = {
-  http: 'globe', tcp: 'plug', ping: 'radio', dns: 'search', push: 'upload', postgres: 'database', mysql: 'cylinder', mongodb: 'leaf',
-  redis: 'database-zap', mqtt: 'radio-tower', smtp: 'mail', grpc: 'heart-pulse', docker: 'container', registry: 'layers', git: 'git-commit',
-  rdap: 'calendar-clock', group: 'group',
+  http: 'globe', tcp: 'plug', ping: 'radio', dns: 'search', push: 'upload', postgres: 'database', mysql: 'cylinder', sqlserver: 'server',
+  mongodb: 'leaf', redis: 'database-zap', mqtt: 'radio-tower', rabbitmq: 'inbox', kafka: 'workflow', smtp: 'mail', grpc: 'heart-pulse',
+  docker: 'container', snmp: 'network', radius: 'key-round', game: 'gamepad', registry: 'layers', git: 'git-commit', rdap: 'calendar-clock',
+  group: 'group',
 }
 
 const targetHelp: Partial<Record<MonitorType, string>> = {
@@ -27,12 +31,18 @@ const targetHelp: Partial<Record<MonitorType, string>> = {
   dns: 'example.com',
   postgres: 'db.example.com',
   mysql: 'db.example.com',
+  sqlserver: 'sql.example.com',
   mongodb: 'mongo.example.com',
   redis: 'cache.example.com',
   mqtt: 'broker.example.com',
+  rabbitmq: 'https://rabbit.example.com:15672',
+  kafka: 'kafka.example.com:9092',
   smtp: 'mail.example.com:587',
   grpc: 'grpc.example.com:443',
   docker: 'web',
+  snmp: 'switch.example.com',
+  radius: 'radius.example.com',
+  game: 'play.example.com',
   registry: 'https://registry.example.com',
   git: 'https://git.example.com/team/repo.git',
   rdap: 'example.com',
@@ -46,6 +56,7 @@ function isService(type: MonitorType): type is ServiceType {
 function usesTLS(m: Monitor): boolean {
   if (m.type === 'http' || m.type === 'tcp') return true
   if (m.type === 'grpc') return !m.grpc?.plaintext
+  if (m.type === 'rabbitmq') return [m.target ?? '', ...(m.rabbitmq?.nodes ?? [])].some(u => u.startsWith('https://'))
   if (!isService(m.type)) return false
   const s = m[m.type] as { tls?: boolean; starttls?: boolean } | undefined
   return !!(s?.tls || s?.starttls)
@@ -185,7 +196,11 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
             label={targetLabel(t, m.type)}
             htmlFor="mon-target"
             help={isService(m.type) ? t('Port {port} when left out.', { port: servicePort(m) ?? '' })
-              : m.type === 'docker' ? t('Its name or ID, as docker ps shows it.') : undefined}
+              : m.type === 'docker' ? t('Its name or ID, as docker ps shows it.')
+              : m.type === 'rabbitmq' ? t('The first node’s management API, which the management plugin serves on port 15672.')
+              : m.type === 'game' ? (m.game?.protocol === 'source' ? t('Port {port} when left out.', { port: 27015 })
+                : t('Port 25565, or the name’s SRV record, when left out.'))
+              : undefined}
           >
             <input id="mon-target" required value={m.target ?? ''} placeholder={targetHelp[m.type]} spellCheck={false} onChange={e => set('target', e.target.value.trim())} />
           </Field>
@@ -261,8 +276,24 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
           </Field>
         </Section>
       )}
-      {(m.type === 'postgres' || m.type === 'mysql') && (
-        <SQLSection type={m.type} value={m[m.type]} onChange={v => set(m.type as 'postgres' | 'mysql', clean(v))} />
+      {(m.type === 'postgres' || m.type === 'mysql' || m.type === 'sqlserver') && (
+        <SQLSection type={m.type} value={m[m.type]} onChange={v => set(m.type as 'postgres' | 'mysql' | 'sqlserver', clean(v))} />
+      )}
+      {m.type === 'rabbitmq' && <RabbitMQSection value={m.rabbitmq} https={usesTLS(m)} onChange={v => set('rabbitmq', clean(v))} />}
+      {m.type === 'kafka' && <KafkaSection value={m.kafka} onChange={v => set('kafka', clean(v))} />}
+      {m.type === 'snmp' && <SNMPSection value={m.snmp} onChange={v => set('snmp', clean(v))} />}
+      {m.type === 'radius' && <RADIUSSection value={m.radius} onChange={v => set('radius', clean(v))} />}
+      {m.type === 'game' && (
+        <Section title={t(typeWords.game)}>
+          <Field label={t('Game')} htmlFor="mon-game-protocol"
+            help={t('Minecraft: Java edition’s server list ping, over TCP. Source engine: the A2S_INFO query that Counter-Strike, Team Fortress 2, Garry’s Mod, Rust and many others answer, over UDP.')}>
+            <select id="mon-game-protocol" required value={m.game?.protocol ?? ''} onChange={e => set('game', clean({ protocol: e.target.value || undefined }))}>
+              <option value="">{t('Choose…')}</option>
+              {Object.entries(gameWords).map(([k, w]) => <option key={k} value={k}>{t(w)}</option>)}
+            </select>
+          </Field>
+          <p className="muted-text">{t('Up when the server answers with its status; the players online and the most it takes show on each check.')}</p>
+        </Section>
       )}
       {(m.type === 'redis' || m.type === 'mqtt') && (
         <LoginSection type={m.type} value={m[m.type]} onChange={v => set(m.type as 'redis' | 'mqtt', clean(v))} />
@@ -631,8 +662,8 @@ function SecretFile({ id, value, onChange }: { id: string; value?: string; onCha
   )
 }
 
-// SQLSection is a PostgreSQL or MySQL monitor's sign-in and query.
-function SQLSection({ type, value, onChange }: { type: 'postgres' | 'mysql'; value?: SQLSettings; onChange: (v: SQLSettings) => void }) {
+// SQLSection is a PostgreSQL, MySQL or SQL Server monitor's sign-in and query.
+function SQLSection({ type, value, onChange }: { type: 'postgres' | 'mysql' | 'sqlserver'; value?: SQLSettings; onChange: (v: SQLSettings) => void }) {
   const { t } = useI18n()
   const v = value ?? {}
   const patch = (p: Partial<SQLSettings>) => onChange({ ...v, ...p })
@@ -656,7 +687,9 @@ function SQLSection({ type, value, onChange }: { type: 'postgres' | 'mysql'; val
       {v.username && (
         <div className="form-row">
           <Field label={t('Query to run')} htmlFor="mon-sql-query"
-            help={type === 'postgres' ? t('Run after signing in; SELECT 1 when left empty.') : t('Run after signing in; a ping when left empty.')}>
+            help={type === 'postgres' ? t('Run after signing in; SELECT 1 when left empty.')
+              : type === 'sqlserver' ? t('Run after signing in; signing in is enough when left empty.')
+              : t('Run after signing in; a ping when left empty.')}>
             <input id="mon-sql-query" value={v.query ?? ''} placeholder="SELECT 1" spellCheck={false} onChange={e => patch({ query: e.target.value || undefined })} />
           </Field>
           <Field label={t('Expected first value')} htmlFor="mon-sql-expected" help={t('The first value of the first row; any answer passes when left empty.')}>
@@ -705,6 +738,140 @@ function LoginSection({ type, value, onChange }: { type: 'redis' | 'mqtt'; value
         </Field>
         <SecretFile id="mon-login-pass" value={v.password_file} onChange={password_file => patch({ password_file })} />
       </div>
+    </Section>
+  )
+}
+
+// RabbitMQSection is a RabbitMQ monitor's further nodes and the management API user.
+function RabbitMQSection({ value, https, onChange }: { value?: RabbitMQSettings; https: boolean; onChange: (v: RabbitMQSettings) => void }) {
+  const { t } = useI18n()
+  const v = value ?? {}
+  const patch = (p: Partial<RabbitMQSettings>) => onChange({ ...v, ...p })
+  return (
+    <Section title={t(typeWords.rabbitmq)}>
+      <Field label={t('Other nodes')} htmlFor="mon-rabbit-nodes" help={t('Their management URLs, one per line, asked in turn while those before them fail.')}>
+        <textarea id="mon-rabbit-nodes" rows={2} spellCheck={false} placeholder="https://rabbit-2.example.com:15672" value={(v.nodes ?? []).join('\n')}
+          onChange={e => patch({ nodes: lines(e.target.value) })} />
+      </Field>
+      <div className="form-row">
+        <Field label={t('User')} htmlFor="mon-rabbit-user" help={t('A user with the monitoring tag.')}>
+          <input id="mon-rabbit-user" required value={v.username ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ username: e.target.value.trim() || undefined })} />
+        </Field>
+        <SecretFile id="mon-rabbit-pass" value={v.password_file} onChange={password_file => patch({ password_file })} />
+      </div>
+      {https && <Check label={t('Accept any certificate')} checked={!!v.ignore_tls} onChange={on => patch({ ignore_tls: on || undefined })} />}
+      <p className="muted-text">{t('The probe asks each node’s health checks for alarms in the cluster and on the node, and is up when a node answers ok to both.')}</p>
+    </Section>
+  )
+}
+
+// KafkaSection is a Kafka monitor's further brokers, TLS, sign-in, topic and record.
+function KafkaSection({ value, onChange }: { value?: KafkaSettings; onChange: (v: KafkaSettings) => void }) {
+  const { t } = useI18n()
+  const v = value ?? {}
+  const patch = (p: Partial<KafkaSettings>) => onChange({ ...v, ...p })
+  return (
+    <Section title={t(typeWords.kafka)}>
+      <Field label={t('Other brokers')} htmlFor="mon-kafka-brokers" help={t('One per line, as host:port, asked in turn while those before them fail.')}>
+        <textarea id="mon-kafka-brokers" rows={2} spellCheck={false} placeholder="kafka-2.example.com:9092" value={(v.brokers ?? []).join('\n')}
+          onChange={e => patch({ brokers: lines(e.target.value) })} />
+      </Field>
+      <TLSChecks value={v} onChange={patch} />
+      <div className="form-row">
+        <Field label={t('User')} htmlFor="mon-kafka-user" help={t('Signs in with SASL/PLAIN; no sign-in when left empty.')}>
+          <input id="mon-kafka-user" value={v.username ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ username: e.target.value.trim() || undefined })} />
+        </Field>
+        {v.username && <SecretFile id="mon-kafka-pass" value={v.password_file} onChange={password_file => patch({ password_file })} />}
+      </div>
+      <Field label={t('Topic')} htmlFor="mon-kafka-topic" help={t('Must exist with a leader for every partition; the check never creates it. Any answer from a broker passes when left empty.')}>
+        <input id="mon-kafka-topic" value={v.topic ?? ''} spellCheck={false} autoComplete="off"
+          onChange={e => {
+            const topic = e.target.value.trim() || undefined
+            patch(topic ? { topic } : { topic, produce: undefined, message: undefined })
+          }} />
+      </Field>
+      {v.topic && (
+        <Check label={t('Also write a record to the topic')} hint={t('To its first partition, whose leader must take it.')} checked={!!v.produce}
+          onChange={on => patch({ produce: on || undefined, message: on ? v.message : undefined })} />
+      )}
+      {v.topic && v.produce && (
+        <Field label={t('Message')} htmlFor="mon-kafka-message" help={t('The record’s value; beacon-probe when left empty.')}>
+          <input id="mon-kafka-message" value={v.message ?? ''} spellCheck={false} onChange={e => patch({ message: e.target.value || undefined })} />
+        </Field>
+      )}
+    </Section>
+  )
+}
+
+// SNMPSection is an SNMP monitor's version, community, OID and condition.
+function SNMPSection({ value, onChange }: { value?: SNMPSettings; onChange: (v: SNMPSettings) => void }) {
+  const { t } = useI18n()
+  const v = value ?? {}
+  const patch = (p: Partial<SNMPSettings>) => onChange({ ...v, ...p })
+  return (
+    <Section title={t(typeWords.snmp)}>
+      <div className="form-row">
+        <Field label={t('Version')} htmlFor="mon-snmp-version">
+          <select id="mon-snmp-version" value={v.version ?? '2c'} onChange={e => patch({ version: e.target.value === '2c' ? undefined : e.target.value })}>
+            <option value="2c">v2c</option>
+            <option value="1">v1</option>
+          </select>
+        </Field>
+        <Field label={t('Community file')} htmlFor="mon-snmp-community" help={t('A file name in the probes’ secrets directory holding the community; public when left empty.')}>
+          <input id="mon-snmp-community" value={v.community_file ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ community_file: e.target.value.trim() || undefined })} />
+        </Field>
+      </div>
+      <Field label={t('OID')} htmlFor="mon-snmp-oid" help={t('In numbers, such as 1.3.6.1.2.1.1.3.0 for the uptime.')}>
+        <input id="mon-snmp-oid" required value={v.oid ?? ''} placeholder="1.3.6.1.2.1.1.3.0" spellCheck={false} autoComplete="off" onChange={e => patch({ oid: e.target.value.trim() || undefined })} />
+      </Field>
+      <div className="form-row">
+        <Field label={t('Condition')} htmlFor="mon-snmp-op">
+          <select id="mon-snmp-op" value={v.operator ?? ''} onChange={e => patch({ operator: e.target.value || undefined, expected: e.target.value ? v.expected : undefined })}>
+            <option value="">{t('Any value')}</option>
+            {operators.map(o => <option key={o} value={o}>{o}</option>)}
+          </select>
+        </Field>
+        {v.operator && (
+          <Field label={t('Expected value')} htmlFor="mon-snmp-expected" help={t('Compared as numbers when both are numbers.')}>
+            <input id="mon-snmp-expected" value={v.expected ?? ''} spellCheck={false} onChange={e => patch({ expected: e.target.value || undefined })} />
+          </Field>
+        )}
+      </div>
+      <p className="muted-text">{t('An agent drops a request with a community it does not know, so a wrong community shows as a timeout.')}</p>
+    </Section>
+  )
+}
+
+// RADIUSSection is a RADIUS monitor's user, password, shared secret and NAS identifier.
+function RADIUSSection({ value, onChange }: { value?: RADIUSSettings; onChange: (v: RADIUSSettings) => void }) {
+  const { t } = useI18n()
+  const v = value ?? {}
+  const patch = (p: Partial<RADIUSSettings>) => onChange({ ...v, ...p })
+  return (
+    <Section title={t(typeWords.radius)}>
+      <div className="form-row">
+        <Field label={t('User')} htmlFor="mon-radius-user">
+          <input id="mon-radius-user" required value={v.username ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ username: e.target.value.trim() || undefined })} />
+        </Field>
+        <SecretFile id="mon-radius-pass" value={v.password_file} onChange={password_file => patch({ password_file })} />
+      </div>
+      <div className="form-row">
+        <Field label={t('Shared secret file')} htmlFor="mon-radius-secret" help={t('A file name in the probes’ secrets directory, never the secret.')}>
+          <input id="mon-radius-secret" required value={v.secret_file ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ secret_file: e.target.value.trim() || undefined })} />
+        </Field>
+        <Field label={t('NAS identifier')} htmlFor="mon-radius-nas" help={t('How the probe names itself to the server; beacon-probe when left empty.')}>
+          <input id="mon-radius-nas" value={v.nas_identifier ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ nas_identifier: e.target.value.trim() || undefined })} />
+        </Field>
+      </div>
+      <div className="form-row">
+        <Field label={t('Called-Station-Id')} htmlFor="mon-radius-called" help={t('Sent when given, for a server whose policies ask for it.')}>
+          <input id="mon-radius-called" value={v.called_station_id ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ called_station_id: e.target.value.trim() || undefined })} />
+        </Field>
+        <Field label={t('Calling-Station-Id')} htmlFor="mon-radius-calling" help={t('Sent when given, for a server whose policies ask for it.')}>
+          <input id="mon-radius-calling" value={v.calling_station_id ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ calling_station_id: e.target.value.trim() || undefined })} />
+        </Field>
+      </div>
+      <p className="muted-text">{t('The probe sends an Access-Request with the password (PAP) and wants Access-Accept. The server must know each probe location’s address as a client with this secret.')}</p>
     </Section>
   )
 }
@@ -765,7 +932,7 @@ function targetLabel(t: (s: string) => string, type: MonitorType): string {
   switch (type) {
     case 'rdap': return t('Domain')
     case 'docker': return t('Container')
-    case 'tcp': case 'grpc': return t('Host and port')
+    case 'tcp': case 'grpc': case 'game': return t('Host and port')
     case 'ping': case 'dns': return t('Host name')
   }
   return isService(type) ? t('Host and port') : t('URL')
@@ -820,7 +987,7 @@ function clean<T extends object>(o: T): T | undefined {
 // tidy sends what the type uses, without the empty parts.
 function tidy(m: Monitor): Monitor {
   const out: Monitor = { ...m }
-  for (const k of ['http', 'tcp', 'ping', 'dns', 'registry', 'git', 'rdap', 'grpc', ...serviceTypes] as const) {
+  for (const k of ['http', 'tcp', 'ping', 'dns', 'registry', 'git', 'rdap', 'grpc', 'rabbitmq', 'game', ...serviceTypes] as const) {
     if (k !== m.type) delete out[k]
   }
   if (m.type === 'push' || m.type === 'group') delete out.target

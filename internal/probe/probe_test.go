@@ -98,7 +98,7 @@ func tlsEnv(t *testing.T, h http.HandlerFunc) (*httptest.Server, *Prober) {
 }
 
 func run(p *Prober, ms *Modules, module, target string) Result {
-	return p.Run(context.Background(), ms.Modules[module], target)
+	return p.runT(ms.Modules[module], target)
 }
 
 func TestHTTP(t *testing.T) {
@@ -127,7 +127,7 @@ func TestHTTP(t *testing.T) {
 		t.Errorf("redirect: %+v", r)
 	}
 	// an untrusted certificate
-	if r := (&Prober{}).Run(context.Background(), ms.Modules["http_head"], srv.URL+"/ok"); r.Success || r.Reason != ReasonTLS {
+	if r := (&Prober{}).runT(ms.Modules["http_head"], srv.URL+"/ok"); r.Success || r.Reason != ReasonTLS {
 		t.Errorf("untrusted: %+v", r)
 	}
 	// plain HTTP where HTTPS is required
@@ -139,7 +139,7 @@ func TestHTTP(t *testing.T) {
 	// timeout
 	m := *ms.Modules["http_head"]
 	m.Timeout = Duration(300 * time.Millisecond)
-	if r := p.Run(context.Background(), &m, srv.URL+"/slow"); r.Success || r.Reason != ReasonTimeout {
+	if r := p.runT(&m, srv.URL+"/slow"); r.Success || r.Reason != ReasonTimeout {
 		t.Errorf("timeout: %+v", r)
 	}
 	// connection refused
@@ -237,7 +237,7 @@ func TestRegistry(t *testing.T) {
 	}
 	m := *ms.Modules["mirror"]
 	m.Registry.Repository = "library/nothing"
-	if r := p.Run(context.Background(), &m, srv.URL); r.Success || r.Reason != ReasonAuth && r.Reason != ReasonManifest {
+	if r := p.runT(&m, srv.URL); r.Success || r.Reason != ReasonAuth && r.Reason != ReasonManifest {
 		t.Errorf("unknown repository: %+v", r)
 	}
 }
@@ -268,13 +268,13 @@ func TestGitAndRDAP(t *testing.T) {
 	m := *ms.Modules["domain"]
 	m.RDAP.Server = srv.URL
 	exp, _ := time.Parse(time.RFC3339, "2027-03-04T05:06:07Z")
-	if r := p.Run(context.Background(), &m, "linkos.io"); !r.Success || !has(r, "probe_domain_expiry_timestamp_seconds", float64(exp.Unix())) {
+	if r := p.runT(&m, "linkos.io"); !r.Success || !has(r, "probe_domain_expiry_timestamp_seconds", float64(exp.Unix())) {
 		t.Errorf("rdap: %+v", r)
 	}
-	if r := p.Run(context.Background(), &m, "nodate.io"); r.Success || r.Reason != ReasonProtocol {
+	if r := p.runT(&m, "nodate.io"); r.Success || r.Reason != ReasonProtocol {
 		t.Errorf("rdap without expiry: %+v", r)
 	}
-	if r := p.Run(context.Background(), &m, "a/b"); r.Success || r.Reason != ReasonConfig {
+	if r := p.runT(&m, "a/b"); r.Success || r.Reason != ReasonConfig {
 		t.Errorf("not a domain: %+v", r)
 	}
 }
@@ -358,15 +358,15 @@ func TestSecretsDir(t *testing.T) {
 	})
 	tp.SecretsDir = dir
 	m := &Module{Prober: "git", Timeout: Duration(5 * time.Second), Git: GitModule{Username: "u", PasswordFile: "git-password"}}
-	if r := tp.Run(context.Background(), m, srv.URL+"/repo.git"); !r.Success {
+	if r := tp.runT(m, srv.URL+"/repo.git"); !r.Success {
 		t.Errorf("with the password from the secrets directory: %+v", r)
 	}
 	m.Git.PasswordFile = outside
-	if r := tp.Run(context.Background(), m, srv.URL+"/repo.git"); r.Success || r.Reason != ReasonConfig || !strings.Contains(r.Detail, "secrets directory") {
+	if r := tp.runT(m, srv.URL+"/repo.git"); r.Success || r.Reason != ReasonConfig || !strings.Contains(r.Detail, "secrets directory") {
 		t.Errorf("a path is refused before anything is read: %+v", r)
 	}
 	reg := &Module{Prober: "registry", Timeout: Duration(5 * time.Second), Registry: RegistryModule{Repository: "r", PasswordFile: "/etc/passwd"}}
-	if r := tp.Run(context.Background(), reg, srv.URL); r.Success || r.Reason != ReasonConfig || !strings.Contains(r.Detail, "registry.password_file") {
+	if r := tp.runT(reg, srv.URL); r.Success || r.Reason != ReasonConfig || !strings.Contains(r.Detail, "registry.password_file") {
 		t.Errorf("the registry prober too: %+v", r)
 	}
 }

@@ -7,16 +7,29 @@ import { msg, useI18n } from '../../lib/i18n'
 import { Tag } from '../../ui'
 import type { BeatStatus, Tone } from '../../ui'
 
-export type MonitorType = 'http' | 'tcp' | 'ping' | 'dns' | 'push' | 'postgres' | 'mysql' | 'mongodb' | 'redis' | 'mqtt' | 'smtp'
-  | 'grpc' | 'docker' | 'registry' | 'git' | 'rdap' | 'group'
+export type MonitorType = 'http' | 'tcp' | 'ping' | 'dns' | 'push' | 'postgres' | 'mysql' | 'sqlserver' | 'mongodb' | 'redis' | 'mqtt'
+  | 'rabbitmq' | 'kafka' | 'smtp' | 'grpc' | 'docker' | 'snmp' | 'radius' | 'game' | 'registry' | 'git' | 'rdap' | 'group'
 
-// The database, broker and mail server types, and their settings.
-export type ServiceType = 'postgres' | 'mysql' | 'mongodb' | 'redis' | 'mqtt' | 'smtp'
+// The types that speak a service's own protocol to a host, on its usual port unless the target names
+// another, and their settings.
+export type ServiceType = 'postgres' | 'mysql' | 'sqlserver' | 'mongodb' | 'redis' | 'mqtt' | 'kafka' | 'smtp' | 'snmp' | 'radius'
 export type SQLSettings = { tls?: boolean; ignore_tls?: boolean; username?: string; database?: string; password_file?: string; query?: string; expected?: string }
 export type LoginSettings = { tls?: boolean; ignore_tls?: boolean; username?: string; password_file?: string }
 export type MongoSettings = { tls?: boolean; ignore_tls?: boolean; require_primary?: boolean }
 export type SMTPSettings = { tls?: boolean; starttls?: boolean; ignore_tls?: boolean }
-export const serviceTypes: ServiceType[] = ['postgres', 'mysql', 'mongodb', 'redis', 'mqtt', 'smtp']
+export const serviceTypes: ServiceType[] = ['postgres', 'mysql', 'sqlserver', 'mongodb', 'redis', 'mqtt', 'kafka', 'smtp', 'snmp', 'radius']
+
+// RabbitMQ asks each node's management API, the target first; Kafka asks the brokers, the target first.
+export type RabbitMQSettings = { nodes?: string[]; username?: string; password_file?: string; ignore_tls?: boolean }
+export type KafkaSettings = {
+  brokers?: string[]; topic?: string; tls?: boolean; ignore_tls?: boolean; username?: string; password_file?: string; produce?: boolean; message?: string
+}
+// SNMP gets one OID; RADIUS signs a user in; a game server answers its status query.
+export type SNMPSettings = { version?: string; community_file?: string; oid?: string; operator?: string; expected?: string }
+export type RADIUSSettings = {
+  username?: string; password_file?: string; secret_file?: string; nas_identifier?: string; called_station_id?: string; calling_station_id?: string
+}
+export type GameSettings = { protocol?: string }
 
 // A gRPC monitor asks the standard health service, over TLS unless plaintext (h2c).
 export type GRPCSettings = { service?: string; plaintext?: boolean; ignore_tls?: boolean; metadata?: Record<string, string> }
@@ -24,7 +37,8 @@ export type GRPCSettings = { service?: string; plaintext?: boolean; ignore_tls?:
 // servicePorts are the ports a service monitor's probe uses when the target names none: plain, then
 // over TLS.
 export const servicePorts: Record<ServiceType, [number, number]> = {
-  postgres: [5432, 5432], mysql: [3306, 3306], mongodb: [27017, 27017], redis: [6379, 6379], mqtt: [1883, 8883], smtp: [25, 465],
+  postgres: [5432, 5432], mysql: [3306, 3306], sqlserver: [1433, 1433], mongodb: [27017, 27017], redis: [6379, 6379], mqtt: [1883, 8883],
+  kafka: [9092, 9092], smtp: [25, 465], snmp: [161, 161], radius: [1812, 1812],
 }
 export type Status = 'up' | 'down' | 'pending' | 'degraded' | 'maintenance' | 'paused' | 'unknown'
 
@@ -88,7 +102,16 @@ export type Monitor = {
   mqtt?: LoginSettings
   smtp?: SMTPSettings
   grpc?: GRPCSettings
+  sqlserver?: SQLSettings
+  rabbitmq?: RabbitMQSettings
+  kafka?: KafkaSettings
+  snmp?: SNMPSettings
+  radius?: RADIUSSettings
+  game?: GameSettings
 }
+
+// gameWords name the game query protocols.
+export const gameWords: Record<string, string> = { minecraft: msg('Minecraft (Java edition)'), source: msg('Source engine (A2S_INFO)') }
 
 // serviceSummary says, in a few words, how a service, gRPC or Docker monitor checks: over TLS, as whom,
 // what it wants.
@@ -103,6 +126,28 @@ export function serviceSummary(t: (s: string, v?: Record<string, string | number
     return out
   }
   if (m.type === 'docker') return [t('on each location’s own host')]
+  if (m.type === 'game') return m.game?.protocol ? [t(gameWords[m.game.protocol] ?? m.game.protocol)] : out
+  if (m.type === 'rabbitmq') {
+    const r = m.rabbitmq ?? {}
+    if (r.username) out.push(t('as {user}', { user: r.username }))
+    if (r.nodes?.length) out.push(t('{count} more nodes', { count: r.nodes.length }))
+    return out
+  }
+  if (m.type === 'snmp') {
+    const s = m.snmp ?? {}
+    out.push(s.version === '1' ? 'SNMP v1' : 'SNMP v2c')
+    if (s.oid) out.push(s.oid)
+    if (s.operator) out.push(`${s.operator} ${s.expected ?? ''}`.trim())
+    return out
+  }
+  if (m.type === 'kafka') {
+    const k = m.kafka ?? {}
+    if (k.tls) out.push(k.ignore_tls ? t('TLS, any certificate') : 'TLS')
+    if (k.username) out.push(t('as {user}', { user: k.username }))
+    if (k.topic) out.push(k.produce ? t('writes to {topic}', { topic: k.topic }) : t('topic {topic}', { topic: k.topic }))
+    if (k.brokers?.length) out.push(t('{count} more brokers', { count: k.brokers.length }))
+    return out
+  }
   const s = m[m.type as ServiceType] as (SQLSettings & LoginSettings & MongoSettings & SMTPSettings) | undefined
   if (!s || !serviceTypes.includes(m.type as ServiceType)) return out
   if (s.starttls) out.push('STARTTLS')
@@ -114,7 +159,9 @@ export function serviceSummary(t: (s: string, v?: Record<string, string | number
   return out
 }
 
-export type Beat = { at: string; status: string; ok: boolean; location?: string; latency_ms?: number; reason?: string; message?: string }
+export type Beat = {
+  at: string; status: string; ok: boolean; location?: string; latency_ms?: number; reason?: string; message?: string; players?: { online: number; max: number }
+}
 
 type MonitorState = {
   status: Status
@@ -260,12 +307,18 @@ export const typeWords: Record<MonitorType, string> = {
   push: msg('Push'),
   postgres: msg('PostgreSQL'),
   mysql: msg('MySQL / MariaDB'),
+  sqlserver: msg('Microsoft SQL Server'),
   mongodb: msg('MongoDB'),
   redis: msg('Redis'),
   mqtt: msg('MQTT'),
+  rabbitmq: msg('RabbitMQ'),
+  kafka: msg('Kafka'),
   smtp: msg('SMTP'),
   grpc: msg('gRPC health'),
   docker: msg('Docker container'),
+  snmp: msg('SNMP'),
+  radius: msg('RADIUS'),
+  game: msg('Game server'),
   registry: msg('Container registry'),
   git: msg('Git repository'),
   rdap: msg('Domain expiry'),
@@ -303,6 +356,10 @@ const reasonWords: Record<string, string> = {
   unhealthy: msg('Container unhealthy'),
   proxy: msg('Proxy failed'),
   oauth2: msg('No OAuth 2 token'),
+  alarm: msg('Resource alarm in effect'),
+  topic: msg('Topic unavailable'),
+  no_such_object: msg('No such OID'),
+  value: msg('Value did not match'),
 }
 
 // reasonText says a reason in words; a gRPC status's (grpc_unavailable) names the status.

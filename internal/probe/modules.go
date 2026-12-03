@@ -5,17 +5,19 @@
 // registry (token, then manifest), a Git repository over HTTP, a domain's expiry (RDAP), the
 // services people run beside their websites: Redis, PostgreSQL, MySQL, MongoDB, MQTT and SMTP, each
 // spoken with the standard library alone (services.go and a file per service), a gRPC server's
-// standard health service (grpc.go), and a container on the probe's own host (docker.go).
+// standard health service (grpc.go), a container on the probe's own host (docker.go), and RabbitMQ,
+// Kafka, Microsoft SQL Server, SNMP, RADIUS and game servers (a file each), again by hand.
 //
 // The module file is the Blackbox Exporter's format for the http, tcp and icmp probers (the subset this
 // package implements; anything else is an error rather than silently ignored), plus Beacon's dns,
-// registry, git, rdap, service, grpc and docker probers and a few fields of its own (json_query,
-// max_redirects).
+// registry, git, rdap, service, grpc, docker, rabbitmq, kafka, sqlserver, snmp, radius and game probers
+// and a few fields of its own (json_query, max_redirects).
 //
 // Monitors compile to modules (package monitor). A module that uses a prober or a field added after the
 // first probe protocol is of a later protocol (Module.Protocol): 2 for ping, DNS and the HTTP and TCP
 // options, 3 for the service probers, 4 for grpc and docker, 5 for HTTP through a proxy, with a client
-// certificate or a CA of its own, and with OAuth 2 (transport.go, oauth2.go). The gateway hands it,
+// certificate or a CA of its own, and with OAuth 2 (transport.go, oauth2.go), and for the rabbitmq,
+// kafka, sqlserver, snmp, radius and game probers. The gateway hands it,
 // and the targets that use it, only to a probe that asks with that protocol or a later one
 // (?protocol=5), so that an older probe, which refuses a module file with fields it does not know or
 // skips a module of a prober it does not know, keeps checking everything else and reports no failure
@@ -38,7 +40,7 @@ import (
 
 // Probers are the kinds of check.
 var Probers = []string{"http", "tcp", "icmp", "dns", "registry", "git", "rdap", "redis", "postgres", "mysql", "mongodb", "mqtt", "smtp",
-	"grpc", "docker"}
+	"grpc", "docker", "rabbitmq", "kafka", "sqlserver", "snmp", "radius", "game"}
 
 // LegacyProbers are the probers of the first probe protocol, which every probe understands.
 var LegacyProbers = []string{"http", "tcp", "registry", "git", "rdap"}
@@ -49,6 +51,10 @@ var ServiceProbers = []string{"redis", "postgres", "mysql", "mongodb", "mqtt", "
 // FourthProbers are the probers of the fourth probe protocol: a gRPC server's health, and a container
 // on the probe's own host.
 var FourthProbers = []string{"grpc", "docker"}
+
+// FifthProbers are the probers of the fifth probe protocol: a RabbitMQ node's management API, Kafka
+// brokers, Microsoft SQL Server, an SNMP agent, a RADIUS server and a game server.
+var FifthProbers = []string{"rabbitmq", "kafka", "sqlserver", "snmp", "radius", "game"}
 
 // Protocol is the newest probe protocol this package speaks: a probe asks the gateway for its modules
 // and targets with ?protocol=Protocol.
@@ -82,6 +88,14 @@ type Module struct {
 	// Protocol 4: gRPC health. The docker prober has no settings: the target names the container, and
 	// the probe's operator, never a module, says which Docker Engine it asks (Prober.DockerHost).
 	GRPC GRPCModule `yaml:"grpc,omitempty"`
+
+	// Protocol 5: further services.
+	RabbitMQ  RabbitMQModule `yaml:"rabbitmq,omitempty"`
+	Kafka     KafkaModule    `yaml:"kafka,omitempty"`
+	SQLServer SQLModule      `yaml:"sqlserver,omitempty"`
+	SNMP      SNMPModule     `yaml:"snmp,omitempty"`
+	RADIUS    RADIUSModule   `yaml:"radius,omitempty"`
+	Game      GameModule     `yaml:"game,omitempty"`
 }
 
 // IPConfig chooses the address family: ip4 or ip6 (default ip6, as in the Blackbox Exporter), with or
@@ -253,12 +267,14 @@ type RedisModule struct {
 	PasswordFile string `yaml:"password_file,omitempty"`
 }
 
-// SQLModule is a PostgreSQL or MySQL check. Without Username the probe reads the server's greeting
-// only: a PostgreSQL server that asks the probe to authenticate, or a MySQL server's handshake, is up.
-// With Username it signs in (with the password from PasswordFile when the server asks for one) to
-// Database, runs Query (PostgreSQL: SELECT 1 when empty; MySQL pings when it is empty) and, with
-// Expect, wants the first value of the first row to be Expect. The target is host:port (5432 or 3306
-// when left out).
+// SQLModule is a PostgreSQL, MySQL or Microsoft SQL Server check. Without Username the probe reads the
+// server's greeting only: a PostgreSQL server that asks the probe to authenticate, a MySQL server's
+// handshake, or a SQL Server's answer to PRELOGIN, is up. With Username it signs in (with the password
+// from PasswordFile when the server asks for one) to Database, runs Query (PostgreSQL: SELECT 1 when
+// empty; MySQL pings when it is empty; for SQL Server the sign-in is enough when it is empty, and
+// SELECT 1 runs when only Expect is set) and, with
+// Expect, wants the first value of the first row to be Expect. The target is host:port (5432, 3306 or
+// 1433 when left out).
 type SQLModule struct {
 	IPConfig     `yaml:",inline"`
 	ServiceTLS   `yaml:",inline"`
@@ -308,6 +324,79 @@ type GRPCModule struct {
 	Metadata   map[string]string `yaml:"metadata,omitempty"`
 }
 
+// RabbitMQModule asks a RabbitMQ node's management API (the management plugin, port 15672) whether
+// an alarm is in effect in the cluster (/api/health/checks/alarms) or on the node itself
+// (/api/health/checks/local-alarms), as Username with the password from PasswordFile; the user needs
+// the management plugin's monitoring tag. The target is the first node's management URL, such as
+// https://rabbit-1.example.com:15672; Nodes are the URLs of further nodes, asked in turn while those
+// before them fail. Up when a node answers ok to both. TLSConfig can skip the certificate check.
+type RabbitMQModule struct {
+	IPConfig     `yaml:",inline"`
+	Nodes        []string   `yaml:"nodes,omitempty"`
+	Username     string     `yaml:"username,omitempty"`
+	PasswordFile string     `yaml:"password_file,omitempty"`
+	TLSConfig    *TLSConfig `yaml:"tls_config,omitempty"`
+}
+
+// KafkaModule asks Kafka brokers for their API versions and the cluster's metadata, in Kafka's own
+// protocol. The target is a broker, host:port (9092 when left out); Brokers are further ones, asked in
+// turn while those before them fail. Up when a broker answers; with Topic, the topic must exist with a
+// leader for every partition; with Produce, a record holding Message is also written to the topic's
+// first partition, whose leader must take it. Username signs in with SASL/PLAIN, with the password
+// from PasswordFile.
+type KafkaModule struct {
+	IPConfig     `yaml:",inline"`
+	ServiceTLS   `yaml:",inline"`
+	Brokers      []string `yaml:"brokers,omitempty"`
+	Topic        string   `yaml:"topic,omitempty"`
+	Username     string   `yaml:"username,omitempty"`
+	PasswordFile string   `yaml:"password_file,omitempty"`
+	Produce      bool     `yaml:"produce,omitempty"`
+	Message      string   `yaml:"message,omitempty"`
+}
+
+// SNMPModule gets one OID's value from an SNMP agent with SNMP v1 or v2c (Version "1" or "2c", the
+// default), with the community from CommunityFile (public when empty), and with Operator compares the
+// value with Expect: ==, !=, <, <=, >, >= (as numbers when both are numbers) or contains, as a JSON
+// query does; Expect alone is ==. The target is host or host:port (UDP 161 when left out).
+type SNMPModule struct {
+	IPConfig      `yaml:",inline"`
+	Version       string `yaml:"version,omitempty"`
+	CommunityFile string `yaml:"community_file,omitempty"`
+	OID           string `yaml:"oid,omitempty"`
+	Operator      string `yaml:"operator,omitempty"`
+	Expect        string `yaml:"expect,omitempty"`
+}
+
+// SNMPVersions are the SNMP versions an SNMP probe speaks.
+var SNMPVersions = []string{"1", "2c"}
+
+// RADIUSModule sends an Access-Request (RFC 2865) for Username with the password from PasswordFile
+// (PAP), signed with the shared secret from SecretFile, naming the probe NASIdentifier when set, and
+// with CalledStationID and CallingStationID when set; up on Access-Accept. The target is host or
+// host:port (UDP 1812 when left out).
+type RADIUSModule struct {
+	IPConfig         `yaml:",inline"`
+	Username         string `yaml:"username,omitempty"`
+	PasswordFile     string `yaml:"password_file,omitempty"`
+	SecretFile       string `yaml:"secret_file,omitempty"`
+	NASIdentifier    string `yaml:"nas_identifier,omitempty"`
+	CalledStationID  string `yaml:"called_station_id,omitempty"`
+	CallingStationID string `yaml:"calling_station_id,omitempty"`
+}
+
+// GameModule asks a game server for its status in the game's own protocol: minecraft, Minecraft Java
+// edition's server list ping (TCP 25565 when the target names no port), or source, the Source engine's
+// A2S_INFO query (UDP 27015). Up when the server answers; the players online and the most it takes are
+// results (probe_game_players, probe_game_max_players).
+type GameModule struct {
+	IPConfig `yaml:",inline"`
+	Protocol string `yaml:"protocol,omitempty"`
+}
+
+// GameProtocols are the game query protocols a game probe speaks.
+var GameProtocols = []string{"minecraft", "source"}
+
 // Duration is a time.Duration written as "20s" in YAML.
 type Duration time.Duration
 
@@ -329,11 +418,11 @@ func (d Duration) IsZero() bool { return d == 0 }
 
 // Protocol is the probe protocol a probe needs to run the module: 1 for what every probe knows, 2 for a
 // prober or a field added with ping and DNS, 3 for a service prober, 4 for grpc and docker, 5 for an
-// HTTP proxy, client certificate, CA, server name or OAuth 2.
+// HTTP proxy, client certificate, CA, server name or OAuth 2, and for the fifth protocol's probers.
 func (m *Module) Protocol() int {
 	h := m.HTTP
 	switch {
-	case h.ProxyURL != "", h.ProxyAuth != nil, h.OAuth2 != nil, h.TLSConfig.fifth():
+	case h.ProxyURL != "", h.ProxyAuth != nil, h.OAuth2 != nil, h.TLSConfig.fifth(), slices.Contains(FifthProbers, m.Prober):
 		return 5
 	case slices.Contains(FourthProbers, m.Prober):
 		return 4
@@ -423,7 +512,8 @@ func (m *Module) check() error {
 		m.Timeout = Duration(10 * time.Second)
 	}
 	for _, ip := range []IPConfig{m.HTTP.IPConfig, m.TCP.IPConfig, m.ICMP.IPConfig, m.Registry.IPConfig, m.Git.IPConfig, m.RDAP.IPConfig,
-		m.Redis.IPConfig, m.Postgres.IPConfig, m.MySQL.IPConfig, m.MongoDB.IPConfig, m.MQTT.IPConfig, m.SMTP.IPConfig, m.GRPC.IPConfig} {
+		m.Redis.IPConfig, m.Postgres.IPConfig, m.MySQL.IPConfig, m.MongoDB.IPConfig, m.MQTT.IPConfig, m.SMTP.IPConfig, m.GRPC.IPConfig,
+		m.RabbitMQ.IPConfig, m.Kafka.IPConfig, m.SQLServer.IPConfig, m.SNMP.IPConfig, m.RADIUS.IPConfig, m.Game.IPConfig} {
 		if p := ip.PreferredIPProtocol; p != "" && p != "ip4" && p != "ip6" {
 			return fmt.Errorf("preferred_ip_protocol must be ip4 or ip6, not %q", p)
 		}
@@ -464,7 +554,7 @@ func (m *Module) check() error {
 		return err
 	}
 	for _, c := range []*TLSConfig{m.TCP.TLSConfig, m.Redis.TLSConfig, m.Postgres.TLSConfig, m.MySQL.TLSConfig, m.MongoDB.TLSConfig,
-		m.MQTT.TLSConfig, m.SMTP.TLSConfig, m.GRPC.TLSConfig} {
+		m.MQTT.TLSConfig, m.SMTP.TLSConfig, m.GRPC.TLSConfig, m.RabbitMQ.TLSConfig, m.Kafka.TLSConfig, m.SQLServer.TLSConfig} {
 		if c.fifth() {
 			return errors.New("tls_config: ca_file, cert_file, key_file and server_name are for the http prober only")
 		}
@@ -498,6 +588,9 @@ func (m *Module) check() error {
 		return err
 	}
 	if err := m.GRPC.check(); err != nil {
+		return err
+	}
+	if err := m.checkFifthProbers(); err != nil {
 		return err
 	}
 	if m.HTTP.Method == "" {
