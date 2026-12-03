@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -439,7 +440,10 @@ func optionalTime(v *string, into *time.Time) error {
 	return nil
 }
 
-// ruleInput is an access rule as POST sends it whole and PATCH sends what changes.
+// ruleInput is an access rule as POST sends it whole and PATCH sends what changes. Sources, Windows and
+// TimeZone were the rules' conditions, which are gone: an empty list or a time zone alone is taken and
+// ignored, as earlier scripts send them; a network or a time window is refused rather than dropped, so
+// that nobody believes a rule narrower than it is.
 type ruleInput struct {
 	Name        *string                `json:"name"`
 	Description *string                `json:"description"`
@@ -450,8 +454,8 @@ type ruleInput struct {
 	Actions     *[]string              `json:"actions"`
 	ValidFrom   *string                `json:"valid_from"`
 	ValidUntil  *string                `json:"valid_until"`
-	Sources     *[]string              `json:"sources"`
-	Windows     *[]store.TimeWindow    `json:"windows"`
+	Sources     []string               `json:"sources"`
+	Windows     []json.RawMessage      `json:"windows"`
 	TimeZone    *string                `json:"time_zone"`
 	Enabled     *bool                  `json:"enabled"`
 	IfVersion   int64                  `json:"if_version"`
@@ -460,6 +464,10 @@ type ruleInput struct {
 func (s *Server) saveAccessRule(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	var in ruleInput
 	if !readJSON(w, r, &in) {
+		return
+	}
+	if len(in.Sources) > 0 || len(in.Windows) > 0 {
+		writeError(w, http.StatusBadRequest, "bad_input", "access rules no longer take sources or windows: a rule applies from every address at every time; leave them out")
 		return
 	}
 	var rule store.AccessRule
@@ -493,13 +501,6 @@ func (s *Server) saveAccessRule(w http.ResponseWriter, r *http.Request, who brid
 	if in.Actions != nil {
 		rule.Actions = *in.Actions
 	}
-	if in.Sources != nil {
-		rule.Sources = *in.Sources
-	}
-	if in.Windows != nil {
-		rule.Windows = *in.Windows
-	}
-	set(in.TimeZone, &rule.TimeZone)
 	if in.Enabled != nil {
 		rule.Disabled = !*in.Enabled
 	}

@@ -214,7 +214,6 @@ func (g *Gate) Access(who Actor, key string) (SubjectAccess, error) {
 	if !ok {
 		return SubjectAccess{}, fmt.Errorf("%w %q: give user:NAME, agent:NAME or token:NAME", ErrNoSubject, key)
 	}
-	p = p.AnyAddress() // what its rules give from wherever they allow, the rules saying where
 	out := SubjectAccess{Subject: key, Name: p.Name(), Every: p.IsEvery(), All: p.IsAll() && !p.IsEvery(), Machines: []Reach{}}
 	for _, m := range g.d.Store.Machines() {
 		grants := p.Grants(m)
@@ -253,7 +252,6 @@ func (g *Gate) Reachers(name string) ([]Reacher, error) {
 	}
 	out := []Reacher{}
 	add := func(kind string, p store.Principal) {
-		p = p.AnyAddress() // from wherever its rules allow; the rules say where
 		grants := p.Grants(m)
 		if len(grants) == 0 {
 			return

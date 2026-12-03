@@ -313,8 +313,7 @@ func (s *Service) authenticate(r *http.Request) (sshgate.Actor, store.Principal,
 		}
 		return sshgate.Actor{}, store.Principal{}, "", unauthorised("auth.invalid", "the token is unknown or has expired")
 	}
-	p = p.From(s.d.Auth.ClientAddr(r))
-	who := sshgate.Actor{Name: p.Name(), Via: Via, Key: p.Key(), Cred: p.Cred(), From: p.Address()}
+	who := sshgate.Actor{Name: p.Name(), Via: Via, Key: p.Key(), Cred: p.Cred()}
 	cluster := ""
 	if person {
 		who.Cred, cluster = "kube:"+cs.ID(), cs.Name

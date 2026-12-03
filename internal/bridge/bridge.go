@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"net/netip"
 	"slices"
 	"sort"
 	"strings"
@@ -1055,14 +1054,11 @@ type Actor struct {
 	Via  string
 	Key  string
 	Cred string // the credential it came with (store.Principal.Cred), for the SSH channel's later checks
-	// From is where the request came from (store.Principal.From), for access rules limited to source
-	// addresses; invalid when not known.
-	From netip.Addr
 }
 
 // ActorOf is the actor a principal is when it comes through via.
 func ActorOf(p store.Principal, via string) Actor {
-	return Actor{Name: p.Name(), Via: via, Key: p.Key(), Cred: p.Cred(), From: p.Address()}
+	return Actor{Name: p.Name(), Via: via, Key: p.Key(), Cred: p.Cred()}
 }
 
 // GroupView is an alert group as the API shows it.

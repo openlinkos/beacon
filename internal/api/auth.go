@@ -170,8 +170,8 @@ func (a *Auth) client(r *http.Request) netip.Addr {
 	return netip.Addr{}
 }
 
-// ClientAddr is the request's client address, through the trusted proxies: what access rules limited
-// to source addresses check (store.Principal.From). Without a resolver, the connection's own address.
+// ClientAddr is the request's client address, through the trusted proxies. Without a resolver, the
+// connection's own address.
 func (a *Auth) ClientAddr(r *http.Request) netip.Addr {
 	if a == nil {
 		return netip.Addr{}

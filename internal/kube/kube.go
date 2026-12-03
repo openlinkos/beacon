@@ -203,7 +203,7 @@ func (s *Service) principal(who sshgate.Actor) (store.Principal, bool) {
 	if who.Cred != "" && !s.d.Store.CredentialLive(who.Cred, p) {
 		return store.Principal{}, false
 	}
-	return p.From(who.From), true
+	return p, true
 }
 
 // mayManage reports whether who may add, change or remove a cluster, critical before or after the
@@ -300,9 +300,8 @@ func (s *Service) view(c store.Cluster, use bool) ClusterView {
 // give it.
 func (s *Service) Clusters(p store.Principal) []ClusterView {
 	out := []ClusterView{}
-	anywhere := p.AnyAddress()
 	for _, c := range s.d.Store.Clusters() {
-		covers := anywhere.CoversCluster(c)
+		covers := p.CoversCluster(c)
 		if covers || manager(p) || p.Owner() {
 			out = append(out, s.view(c, covers && p.UsesCluster(c)))
 		}
@@ -325,7 +324,7 @@ func (s *Service) Cluster(p store.Principal, name string) (ClusterView, error) {
 	if !ok {
 		return ClusterView{}, fmt.Errorf("%w called %q", ErrNoCluster, name)
 	}
-	covers := p.AnyAddress().CoversCluster(c)
+	covers := p.CoversCluster(c)
 	if !covers && !manager(p) && !p.Owner() {
 		return ClusterView{}, fmt.Errorf("%w called %q", ErrNoCluster, name)
 	}

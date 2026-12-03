@@ -172,9 +172,6 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 		actions := fs.String("actions", strings.Join(store.Actions, ","), strings.Join(store.RuleActions, ", ")+"; kube alone with -clusters and no -machines")
 		from := fs.String("from", "", "valid from (RFC 3339)")
 		until := fs.String("until", "", "valid until (RFC 3339)")
-		sources := fs.String("sources", "", "only from these networks: CIDRs or addresses, comma-separated; from anywhere when left out")
-		windows := fs.String("windows", "", "only at these times: [DAYS] HH:MM-HH:MM, semicolon-separated (mon-fri 09:00-18:00;sat 10:00-14:00); at any time when left out")
-		zone := fs.String("time-zone", "", "the windows' time zone, such as Asia/Shanghai; UTC when left out")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
@@ -182,8 +179,7 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(err)
 		}
-		r := store.AccessRule{Name: *name, Subjects: subs, Machines: selectorArg(*machines), Accounts: list(*accounts), Actions: list(*actions),
-			Sources: list(*sources), TimeZone: *zone}
+		r := store.AccessRule{Name: *name, Subjects: subs, Machines: selectorArg(*machines), Accounts: list(*accounts), Actions: list(*actions)}
 		if *clusters != "" {
 			r.Clusters = selectorArg(*clusters)
 			given := false
@@ -194,16 +190,6 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 			case !given:
 				r.Actions = append(r.Actions, store.ActionKube)
 			}
-		}
-		for _, text := range strings.Split(*windows, ";") {
-			if strings.TrimSpace(text) == "" {
-				continue
-			}
-			w, err := store.ParseTimeWindow(text)
-			if err != nil {
-				return fail(err)
-			}
-			r.Windows = append(r.Windows, w)
 		}
 		for _, t := range []struct {
 			text string

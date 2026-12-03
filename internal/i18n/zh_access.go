@@ -333,22 +333,6 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"{count} machines imported": "已导入 {count} 台机器",
 	"{ready} ready to import, {problems} with problems, which are left out.": "{ready} 台可以导入，{problems} 台有问题，不会导入。",
 
-	// access rules' conditions
-	"All week":                     "每天",
-	"From {network}":               "来自 {network}",
-	"From {count} networks":        "来自 {count} 个网段",
-	"Where and when":               "来源与时段",
-	"Anywhere, any time":           "不限来源和时段",
-	"No time windows: at any time": "没有时段限制：任何时间",
-	"Days of the window":           "时段所在的日子",
-	"Add time window":              "添加时段",
-	"Source networks":              "来源网段",
-	"Time windows":                 "时段",
-	"One per line: a network such as 192.0.2.0/24, or one address. Empty: from anywhere. The SSH client's address counts, or the browser's and the API client's.": "每行一个：网段（如 192.0.2.0/24）或单个地址。留空表示不限来源。看的是 SSH 客户端的地址，或浏览器、API 客户端的地址。",
-	"The rule gives nothing outside them; what is open closes within a minute of a window's end. A window ending before it starts runs past midnight.":            "时段之外这条规则不给任何权限；时段结束后一分钟内，已打开的连接会关闭。结束早于开始的时段跨过午夜。",
-
-	// locking a live session
-
 	// the terminal's appearance
 	"Terminal appearance":     "终端外观",
 	"Font size":               "字号",

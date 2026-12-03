@@ -17,7 +17,7 @@ import (
 // The SSH channel's routes: machines, the tools that work on them, sessions, the pause switch.
 
 func gateActor(who bridge.Actor) sshgate.Actor {
-	return sshgate.Actor{Name: who.Name, Via: who.Via, Key: who.Key, Cred: who.Cred, From: who.From}
+	return sshgate.Actor{Name: who.Name, Via: who.Via, Key: who.Key, Cred: who.Cred}
 }
 
 // gateError maps the channel's errors to HTTP answers.

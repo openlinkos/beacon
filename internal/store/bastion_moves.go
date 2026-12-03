@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -73,5 +74,118 @@ func (s *Store) dropCommandRules() error {
 			}
 		}
 		return tx.Put(bucketMeta, metaCommandRulesDropped, []byte(now.Format(time.RFC3339Nano)))
+	})
+}
+
+// ---- access rules made simple
+
+var metaAccessRulesSimple = []byte("access_rules_simple_v1")
+
+// storedRule is what an earlier version kept on an access rule beyond what a rule has now: its
+// conditions, the source networks and the times of the week (in a time zone) outside which it allowed
+// nothing.
+type storedRule struct {
+	Sources  []string      `json:"sources"`
+	Windows  []storedTimes `json:"windows"`
+	TimeZone string        `json:"time_zone"`
+}
+
+// storedTimes is one of a rule's times of the week: on Days (0 Sunday; none, every day), From until
+// Until.
+type storedTimes struct {
+	Days  []int  `json:"days"`
+	From  string `json:"from"`
+	Until string `json:"until"`
+}
+
+// words says the times in a line: 1,2 09:00-18:00, or every day 22:00-06:00.
+func (w storedTimes) words() string {
+	days := "every day"
+	if len(w.Days) > 0 {
+		ds := make([]string, 0, len(w.Days))
+		for _, d := range w.Days {
+			ds = append(ds, strconv.Itoa(d))
+		}
+		days = "days " + strings.Join(ds, ",")
+	}
+	return days + " " + w.From + "-" + w.Until
+}
+
+// conditionWords says what a stored rule's conditions were, for the audit log; empty without any.
+func (o storedRule) conditionWords() string {
+	var parts []string
+	if len(o.Sources) > 0 {
+		parts = append(parts, "sources "+strings.Join(o.Sources, ","))
+	}
+	if len(o.Windows) > 0 {
+		ws := make([]string, 0, len(o.Windows))
+		for _, w := range o.Windows {
+			ws = append(ws, w.words())
+		}
+		zone := o.TimeZone
+		if zone == "" {
+			zone = "UTC"
+		}
+		parts = append(parts, "windows "+strings.Join(ws, ", ")+" "+zone)
+	}
+	return strings.Join(parts, "; ")
+}
+
+// SimplifyAccessRules moves the access rules an earlier version kept to what a rule is now, once the
+// database has rules (MigrateAccessRules), so that nobody loses reach: a rule's conditions are dropped,
+// and it applies from every address at every time. Each rule changed is in the audit log
+// (access_rule_migrate), in the same transaction. A database moved already is left alone.
+func (s *Store) SimplifyAccessRules() error {
+	now := s.now().UTC()
+	s.tokenMu.Lock()
+	defer s.tokenMu.Unlock()
+	return s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
+		if tx.Get(bucketMeta, metaAccessRulesSimple) != nil || tx.Get(bucketMeta, metaAccessRules) == nil {
+			return nil
+		}
+		type stored struct {
+			rule AccessRule
+			old  storedRule
+		}
+		var rules []stored
+		var fail error
+		tx.Range(bucketAccessRules, kv.Range{}, func(_, v []byte) bool {
+			var x stored
+			if fail = json.Unmarshal(v, &x.rule); fail != nil {
+				return false
+			}
+			if fail = json.Unmarshal(v, &x.old); fail != nil {
+				return false
+			}
+			rules = append(rules, x)
+			return true
+		})
+		if fail != nil {
+			return fail
+		}
+		var entries []*events.Event
+		for _, x := range rules {
+			r := x.rule
+			var changes []string
+			if c := x.old.conditionWords(); c != "" {
+				changes = append(changes, "conditions removed ("+c+"): it applies from every address at every time")
+			}
+			if len(changes) == 0 && x.old.TimeZone == "" {
+				continue
+			}
+			if err := putAccessRule(tx, r); err != nil {
+				return err
+			}
+			if len(changes) > 0 {
+				entries = append(entries, &events.Event{Time: now, Actor: "beacon", Via: "migration", Action: "access_rule_migrate",
+					Object: "rule:" + r.ID, Detail: fmt.Sprintf("%q: %s; now %s", r.Name, strings.Join(changes, "; "), RuleSummary(r))})
+			}
+		}
+		for _, e := range entries {
+			if err := s.audit.AppendTx(raw, e); err != nil {
+				return err
+			}
+		}
+		return tx.Put(bucketMeta, metaAccessRulesSimple, []byte(now.Format(time.RFC3339Nano)))
 	})
 }

@@ -423,3 +423,43 @@ func TestMachineAssets(t *testing.T) {
 		t.Errorf("restored: %+v %v", restored, err)
 	}
 }
+
+// TestClipboardActionsAdded: a database from before the copy and paste actions gives them, once, to every
+// rule that allows a shell, so that nobody's terminal loses copying and pasting; a rule without a shell
+// does not get them, and a rule changed afterwards keeps what it was given.
+func TestClipboardActionsAdded(t *testing.T) {
+	s, _ := openTest(t)
+	owner(t, s, "alice")
+	invite(t, s, "bob", "oncall")
+	put := func(r AccessRule) {
+		t.Helper()
+		putRaw(t, s, bucketAccessRules, r.ID, r)
+	}
+	put(AccessRule{ID: "ar-shell", Name: "shell", Subjects: []Subject{{Kind: SubjectPerson, Name: "bob"}}, Machines: MachineSelector{All: true},
+		Actions: []string{ActionShell, ActionExec}, Version: 1})
+	put(AccessRule{ID: "ar-exec", Name: "exec", Subjects: []Subject{{Kind: SubjectPerson, Name: "bob"}}, Machines: MachineSelector{All: true},
+		Actions: []string{ActionExec}, Version: 1})
+	if err := s.db.Update(func(tx kv.Tx) error { return tx.Delete(bucketMeta, metaClipboardActions) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.addClipboardActions(); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := s.AccessRule("ar-shell"); strings.Join(r.Actions, ",") != "shell,exec,copy,paste" {
+		t.Errorf("a rule with a shell: %v", r.Actions)
+	}
+	if r, _ := s.AccessRule("ar-exec"); strings.Join(r.Actions, ",") != "exec" {
+		t.Errorf("a rule without a shell: %v", r.Actions)
+	}
+	r, _ := s.AccessRule("ar-shell")
+	r.Actions = []string{ActionShell}
+	if _, _, err := s.SaveAccessRule(r, 0, "alice", "test", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.addClipboardActions(); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := s.AccessRule("ar-shell"); strings.Join(r.Actions, ",") != "shell" {
+		t.Errorf("once only: %v", r.Actions)
+	}
+}

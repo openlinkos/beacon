@@ -432,13 +432,13 @@ func (r AccessRule) SelectsCluster(c Cluster, f MachineFacts, now time.Time) boo
 	return false
 }
 
-// allowsCluster reports whether the layer gives its principal cluster c, from o.
-func (l accessLayer) allowsCluster(c Cluster, f MachineFacts, now time.Time, o origin) bool {
+// allowsCluster reports whether the layer gives its principal cluster c.
+func (l accessLayer) allowsCluster(c Cluster, f MachineFacts, now time.Time) bool {
 	if l.every {
 		return true
 	}
 	for _, r := range l.rules {
-		if r.Live(now) && r.InWindow(now) && r.admits(o) && r.Allows(ActionKube) && r.SelectsCluster(c, f, now) {
+		if r.Live(now) && r.Allows(ActionKube) && r.SelectsCluster(c, f, now) {
 			return true
 		}
 	}
@@ -446,15 +446,14 @@ func (l accessLayer) allowsCluster(c Cluster, f MachineFacts, now time.Time, o o
 }
 
 // CoversCluster reports whether every layer of the principal has a live rule that gives it cluster c
-// with the kube action (an owner's layer gives every cluster), from where its request came, whatever its
-// scopes: what it may see of the cluster's record. A principal without layers (a machine's token) covers
+// with the kube action (an owner's layer gives every cluster), whatever its scopes: what it may see of the cluster's record. A principal without layers (a machine's token) covers
 // none.
 func (p Principal) CoversCluster(c Cluster) bool {
 	if len(p.layers) == 0 {
 		return false
 	}
 	for _, l := range p.layers {
-		if !l.allowsCluster(c, p.facts, p.at, p.from) {
+		if !l.allowsCluster(c, p.facts, p.at) {
 			return false
 		}
 	}
@@ -468,13 +467,11 @@ func (p Principal) UsesCluster(c Cluster) bool {
 	return p.Has(ClusterKubeScope) && p.Grant == "" && p.CoversCluster(c)
 }
 
-// ClustersCovered lists the names of the clusters p covers (CoversCluster) from wherever its rules
-// allow: for showing what it may see.
+// ClustersCovered lists the names of the clusters p covers (CoversCluster): for showing what it may see.
 func (s *Store) ClustersCovered(p Principal) []string {
 	var out []string
-	any := p.AnyAddress()
 	for _, c := range s.Clusters() {
-		if any.CoversCluster(c) {
+		if p.CoversCluster(c) {
 			out = append(out, c.Name)
 		}
 	}

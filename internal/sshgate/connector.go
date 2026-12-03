@@ -151,7 +151,7 @@ func (g *Gate) registerConnectorMetrics(m *metrics.Metrics) {
 func (g *Gate) publicKey(cm ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
 	fp := ssh.FingerprintSHA256(k)
 	if p, ok := g.d.Store.PrincipalBySSHKey(fp); ok {
-		if p = p.From(addrOf(cm.RemoteAddr())); !p.Has("machines:ssh") { // from here, at this time (access rules' conditions)
+		if !p.Has("machines:ssh") {
 			return nil, errUnknownKey
 		}
 		user := p.User
