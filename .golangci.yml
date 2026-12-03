@@ -28,6 +28,12 @@ linters:
     rules:
       - path: (_test\.go|internal/testutil/|tools/)
         linters: [gosec, noctx, bodyclose, usestdlibvars, errcheck]
+      # The probe requests the targets it is configured with, which is its job rather than a forged
+      # request; gosec's G704 also fires on these calls only some of the time, so per-line directives
+      # come and go as unused (nolintlint).
+      - path: internal/probe/
+        linters: [gosec]
+        text: G704
 
 formatters:
   enable:

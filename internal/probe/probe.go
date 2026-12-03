@@ -272,7 +272,7 @@ func (p *Prober) requestBody(ctx context.Context, method, url string, headers ma
 	if body != "" {
 		rd = strings.NewReader(body)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, url, rd) //nolint:gosec // G704: requesting the configured target is what a probe is for
+	req, err := http.NewRequestWithContext(ctx, method, url, rd)
 	if err != nil {
 		return nil, err
 	}

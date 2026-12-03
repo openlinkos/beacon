@@ -125,7 +125,7 @@ func (p *Prober) docker(ctx context.Context, target string) Result {
 	if err != nil {
 		return fail(ReasonConfig, err)
 	}
-	resp, err := (&http.Client{Transport: tr}).Do(req) //nolint:gosec,bodyclose // G704: the operator's own Engine; drain closes the body
+	resp, err := (&http.Client{Transport: tr}).Do(req) //nolint:bodyclose // drain closes the body
 	if err != nil {
 		return fail(classify(ctx, err), err)
 	}
