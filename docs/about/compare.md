@@ -16,7 +16,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 57 | 8 | 2 | 1 |
-| JumpServer | 41 | 4 | 7 | 5 |
+| JumpServer | 42 | 3 | 7 | 5 |
 | Vaultwarden and Bitwarden | 41 | 7 | 7 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, the protocols beyond SSH and Telnet, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
@@ -130,7 +130,7 @@ Beacon also checks container registries, Git repositories and when a domain's re
 
 ## The bastion: JumpServer
 
-Beacon's bastion is for SSH, with Telnet for network devices in the browser terminal. It reaches machines with certificates valid for five minutes, so it keeps no machine passwords, and it has no approval workflow ([Goals](goals.md#not-doing)). JumpServer's other protocols and its tickets are the largest differences.
+Beacon's bastion is for SSH, with Telnet for network devices. It reaches machines with certificates valid for five minutes, so it keeps no machine passwords; a Telnet device's own login it keeps sealed and signs in with, never showing it. It has no approval workflow ([Goals](goals.md#not-doing)). JumpServer's other protocols and its tickets are the largest differences.
 
 ### Machines
 
@@ -236,7 +236,7 @@ Beacon's bastion is for SSH, with Telnet for network devices in the browser term
 | Databases | Partial | Through a machine, with `ssh -L`. Each PostgreSQL or MySQL statement is recorded with its database and user when the client does not use TLS; not over TLS, never the parameters bound to it, and command rules do not refuse SQL. No web client, and no other databases' protocols ([Reach a database](../guide/machines.md#databases)) |
 | RDP and VNC | By design not | No remote desktop ([Goals](goals.md#not-doing)) |
 | Kubernetes | No | |
-| Telnet | Partial | For people, in the browser terminal: recorded, replayed, watched, locked, shared and ended as SSH sessions are, with command rules on the lines entered and nothing typed at a password prompt recorded, as far as Beacon can tell; at an address or through a gateway. The person signs in at the device's prompt, since Beacon fills in no stored account, and agents do not use it ([Telnet devices](../guide/machines.md#telnet-devices)) |
+| Telnet | Yes | For people and agents: the browser terminal, `ssh` through the channel, `run_command` and jobs, at an address or through a gateway. Beacon signs in with the device's login it keeps for the account, which nobody reads back and no record holds, as JumpServer fills in a stored account; without one, a person signs in at the device's prompt. Recorded, replayed, watched, locked, shared and ended as SSH sessions are, with command rules on the lines entered. A device reports no exit status, and has no files ([Telnet devices](../guide/machines.md#telnet-devices)) |
 | Web applications | No | |
 
 ## The vault: Vaultwarden and Bitwarden
@@ -369,7 +369,7 @@ Every row above marked Partial or No, in one place.
 
 **The bastion, against JumpServer:**
 
-- Partial: your own SSH client (registered keys only); command records (exit statuses need bash 4.4, and lines inside programs are in the recording only); databases (port forwarding, statements recorded only in the clear and only for PostgreSQL and MySQL, never refused, no web client); Telnet (people in the browser terminal only, signing in at the device's prompt).
+- Partial: your own SSH client (registered keys only); command records (exit statuses need bash 4.4, and lines inside programs are in the recording only); databases (port forwarding, statements recorded only in the clear and only for PostgreSQL and MySQL, never refused, no web client).
 - No: organisations; account templates; accounts named at connection time; Ansible playbooks; SMS and RADIUS; Kubernetes; web applications.
 
 **The vault, against Vaultwarden and Bitwarden:**
@@ -388,7 +388,7 @@ Each part's code is in the repository, with its tests beside it:
 | Email, invitations and notices | `internal/mail`, `internal/api` | `TestQueueRetriesAndKeepsNoSecret`, `TestNoticesGoOnlyToConfirmedAddresses`, `TestInvitationByEmail`, `TestAddressesConfirmedBeforeNotices`, `TestSignInNotices` |
 | Sign-in: email codes and password rules | `internal/api`, `internal/store`, `internal/passwords` | `TestEmailCodeSignIn`, `TestEmailCodeRefusals`, `TestEmailCodesWithoutAMailer`, `TestEmailCodes`, `TestPasswordRules`, `TestNewPasswordCheck` |
 | Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges`, `TestStatusPageLook`, `TestBadgeLooks` |
-| The bastion | `internal/sshgate`, `internal/store` (access and command rules, schedules) | `TestAccessRules`, `TestAccessRuleConditions`, `TestRuleConditionsOnTheChannel`, `TestCommandRules`, `TestTerminateAndWatch`, `TestLockSession`, `TestShareSession`, `TestTerminalClipboardAndWatermark`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines`, `TestGatewayAddAndReach`, `TestGatewayHops`, `TestTelnetSession`, `TestTelnetRefused` |
+| The bastion | `internal/sshgate`, `internal/store` (access and command rules, schedules) | `TestAccessRules`, `TestAccessRuleConditions`, `TestRuleConditionsOnTheChannel`, `TestCommandRules`, `TestTerminateAndWatch`, `TestLockSession`, `TestShareSession`, `TestTerminalClipboardAndWatermark`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines`, `TestGatewayAddAndReach`, `TestGatewayHops`, `TestTelnetSession`, `TestTelnetRefused`, `TestTelnetKeptLogin`, `TestTelnetRun`, `TestTelnetAgentSSH`, `TestTelnetJob` |
 | The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestEditExceptSecrets`, `TestPreferences`, `TestVaultLock`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestMoreImportFormats`, `TestExportTheOrganisation`, `TestLinkedFields`, `TestForwardedEmailAliases`, `TestReports` |
 | The timeline | `internal/bridge` | `TestTimeline` |
 | The console | `frontend/src/areas`: monitoring, access, vault and platform | No unit tests of its own; `internal/web` tests what serves it |
