@@ -57,6 +57,7 @@ func gateProblem(err error) (int, string, bool) {
 		{sshgate.ErrAlias, http.StatusConflict, "machine.alias"},
 		{sshgate.ErrGatewayInUse, http.StatusConflict, "machine.gateway_in_use"},
 		{sshgate.ErrTelnet, http.StatusConflict, "machine.telnet"},
+		{sshgate.ErrTelnetSignIn, http.StatusServiceUnavailable, "machine.telnet_sign_in"},
 		{sshgate.ErrResumeByPerson, http.StatusForbidden, "ssh.resume_forbidden"},
 		{sshgate.ErrNoFile, http.StatusNotFound, "file.not_found"},
 		{sshgate.ErrNotRegular, http.StatusBadRequest, "file.not_regular"},
@@ -281,6 +282,31 @@ func (s *Server) setConnector(w http.ResponseWriter, r *http.Request, who bridge
 		return
 	}
 	v, err := s.SSH.SetConnector(r.Context(), gateActor(who), r.PathValue("name"), in.Key)
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// setTelnetLogin keeps the login Beacon signs in to a Telnet device's account with, or changes it. The
+// answer is the machine, which says that a login is kept and never what it is.
+func (s *Server) setTelnetLogin(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in sshgate.TelnetLoginInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	v, err := s.SSH.SetTelnetLogin(r.Context(), gateActor(who), r.PathValue("name"), r.PathValue("account"), in)
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// clearTelnetLogin forgets the login Beacon keeps for a Telnet device's account.
+func (s *Server) clearTelnetLogin(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	v, err := s.SSH.ClearTelnetLogin(r.Context(), gateActor(who), r.PathValue("name"), r.PathValue("account"))
 	if err != nil {
 		s.gateError(w, err)
 		return

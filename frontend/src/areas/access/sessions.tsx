@@ -309,6 +309,7 @@ export function SessionPage({ id }: { id: string }) {
         <div><dt>{t('Exit status')}</dt><dd>{s.exit ?? '–'}</dd></div>
         <div><dt>{t('Through')}</dt><dd>{s.via}</dd></div>
         {s.protocol === 'telnet' && <div><dt>{t('Protocol')}</dt><dd>Telnet</dd></div>}
+        {s.signed_in_as && <div><dt>{t('Signed in by Beacon as')}</dt><dd className="fact-mono">{s.signed_in_as}</dd></div>}
         {s.gateway && <div><dt>{t('Gateway')}</dt><dd><a href={href('/machines/' + enc(s.gateway))}>{s.gateway}</a></dd></div>}
         <div><dt>{t('Bytes in and out')}</dt><dd>{s.bytes_in} / {s.bytes_out}</dd></div>
         {s.locked && <div><dt>{t('Locked')}</dt><dd>{t('By {who}', { who: s.locked.by }) + (s.locked.reason ? ': ' + s.locked.reason : '')}</dd></div>}

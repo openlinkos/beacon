@@ -1,7 +1,8 @@
 // Machines: the tree of machine groups on the left, the machines in a table on the right, and a drawer
 // with one machine (/machines/:name): its accounts, groups and labels, who reaches it, what it needs to
-// trust Beacon, a check of its SSH and its settings' history. A Telnet device has no accounts, host key
-// or setup to show, and says plainly that Telnet is not encrypted. Everything goes through the REST API.
+// trust Beacon, a check of its SSH and its settings' history. A Telnet device has no host key or setup
+// to show, says plainly that Telnet is not encrypted, and shows instead whether Beacon keeps the login it
+// signs in with, which a person sets and nobody reads back. Everything goes through the REST API.
 import { useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
@@ -13,7 +14,7 @@ import { DataTable, Drawer, EmptyState, Field, Menu, Modal, PageHeader, Tag, Tre
 import type { Column, TreeNode } from '../../ui'
 import { ImportMachines } from './import'
 import { actionText, databaseText, enc, isTelnet, protocolText } from './types'
-import type { MachineAccount, MachineDatabase, MachineDetail, MachineGroup, MachineList, Machine, Reacher, SSHState } from './types'
+import type { MachineAccount, MachineAccountView, MachineDatabase, MachineDetail, MachineGroup, MachineList, Machine, Reacher, SSHState } from './types'
 
 const ALL = '*'
 const NONE = '-'
@@ -83,7 +84,7 @@ function TelnetWarning() {
       <Icon name="circle-alert" size="xs" />
       <div className="check-result-body">
         <strong>{t('Telnet is not encrypted')}</strong>
-        <p>{t('Beacon cannot verify the device, and anyone on the way can read what passes, passwords included. Use it only on networks you trust, or through a gateway in the device\'s network. People open it in the terminal and sign in at its prompt; agents and the tools do not reach it.')}</p>
+        <p>{t('Beacon cannot verify the device, and anyone on the way can read what passes, passwords included. Use it only on networks you trust, or through a gateway in the device\'s network. Beacon signs in with the login it keeps for the device, for people and agents alike; without one, people sign in at its prompt. It has a shell and no files.')}</p>
       </div>
     </div>
   )
@@ -479,6 +480,7 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
   const history = useResource<History>(showHistory ? '/machines/' + enc(name) + '/history' : null)
   const [editing, setEditing] = useState(false)
   const [settingUp, setSettingUp] = useState(false)
+  const [loginFor, setLoginFor] = useState<MachineAccountView | null>(null)
   const [check, setCheck] = useState<Check | null>(null)
   const [checking, setChecking] = useState(false)
   const [confirm, confirmDialog] = useConfirm()
@@ -514,6 +516,18 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
         toast(t('Machine {name} removed', { name }))
         await onChanged()
         onClose()
+      },
+    })
+  }
+  function forgetLogin(account: string) {
+    confirm({
+      title: t('Forget the login of {account} on {name}?', { account, name }),
+      consequence: t('Beacon no longer signs in to the device as this account: people type the login at its prompt, and agents reach it only if it asks for none.'),
+      confirmLabel: t('Forget login'),
+      run: async () => {
+        await api.del('/machines/' + enc(name) + '/accounts/' + enc(account) + '/login')
+        toast(t('Beacon keeps no login for {account} now', { account }))
+        await Promise.all([detail.reload(), onChanged()])
       },
     })
   }
@@ -558,10 +572,31 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
             {!telnet && <div className="fact-wide"><dt>{t('Database ports')}</dt><dd>{m.databases?.length
               ? m.databases.map(d => d.port + ' ' + databaseText(d.kind)).join(', ')
               : t('None declared: 5432 is read as PostgreSQL and 3306 as MySQL')}</dd></div>}
-            {telnet && <div className="fact-wide"><dt>{t('Sign-in')}</dt><dd>{t('The person types the device\'s login at its prompt; what is typed at a password prompt is not recorded.')}</dd></div>}
+            {telnet && <div className="fact-wide"><dt>{t('Sign-in')}</dt><dd>{m.accounts.find(a => a.name === m.user)?.login_set
+              ? t('Beacon signs in with the login it keeps for {account}, for people and agents alike; nobody sees it, and recordings do not hold the password.', { account: m.user })
+              : t('Beacon keeps no login for {account}: a person types it at the device\'s prompt (what is typed at a password prompt is not recorded), and agents reach the device only if it asks for none.', { account: m.user })}</dd></div>}
             <div><dt>{t('Added')}</dt><dd>{format.dateTime(m.added)}{m.added_by ? ' · ' + m.added_by : ''}</dd></div>
           </dl>
           {check && <CheckResult check={check} telnet={telnet} />}
+          {telnet && (
+            <Section title={t('Device login')}>
+              <ul className="account-list">
+                {m.accounts.map(a => (
+                  <li key={a.name}>
+                    <code className="mono-text">{a.name}</code>
+                    {a.login_set ? <span className="pill-status success">{t('Kept by Beacon')}</span> : <span className="pill-status neutral">{t('Not kept')}</span>}
+                    {a.note && <span className="muted-text">{a.note}</span>}
+                    {writer && me.kind === 'person' && (
+                      <span className="account-actions">
+                        <button type="button" className="button btn-sm" onClick={() => setLoginFor(a)}><Icon name="key-round" size="xs" /><span>{a.login_set ? t('Change login') : t('Set login')}</span></button>
+                        {a.login_set && <button type="button" className="button btn-sm" onClick={() => forgetLogin(a.name)}><Icon name="trash" size="xs" /><span>{t('Forget login')}</span></button>}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
           {!telnet && <Section title={t('Accounts')}>
             <ul className="account-list">
               {m.accounts.map((a, i) => {
@@ -634,6 +669,7 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
         </>
       )}
       {settingUp && m && <SetupMachine name={m.name} onClose={() => setSettingUp(false)} />}
+      {loginFor && m && <DeviceLogin name={m.name} account={loginFor} onClose={() => setLoginFor(null)} onSaved={async () => { setLoginFor(null); await Promise.all([detail.reload(), onChanged()]) }} />}
       {editing && m && <EditMachine machine={m} groups={groups} machines={machines} onClose={() => setEditing(false)} onSaved={async () => { setEditing(false); await Promise.all([detail.reload(), onChanged()]) }} />}
       {confirmDialog}
     </Drawer>
@@ -934,6 +970,72 @@ type SetupAnswer = { machine: string; output: string; check?: Check }
 // SetupMachine has Beacon set a machine up with a login on it given once, as JumpServer pushes accounts:
 // it signs in with the login, checks the pinned host key, runs what the machine needs as root and checks
 // SSH. Beacon keeps nothing of the login (POST /machines/{name}/setup).
+// The prompts Beacon waits for when a login does not say otherwise (internal/sshgate/telnet_login.go).
+const defaultPrompts = { login: '(?i)(login|username|user name)\\s*:\\s*$', password: '(?i)password\\s*:\\s*$', shell: '[>#$%]\\s*$' }
+
+// DeviceLogin gives Beacon the login of a Telnet device's account, or changes it: write-only, so the
+// form starts empty and a field left empty keeps what Beacon keeps.
+function DeviceLogin({ name, account, onClose, onSaved }: { name: string; account: MachineAccountView; onClose: () => void; onSaved: () => void | Promise<void> }) {
+  const { t } = useI18n()
+  const kept = !!account.login_set
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [loginPrompt, setLoginPrompt] = useState(account.login_prompt ?? '')
+  const [passwordPrompt, setPasswordPrompt] = useState(account.password_prompt ?? '')
+  const [shellPrompt, setShellPrompt] = useState(account.shell_prompt ?? '')
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setProblem('')
+    try {
+      const body: Record<string, string> = { login_prompt: loginPrompt.trim(), password_prompt: passwordPrompt.trim(), shell_prompt: shellPrompt.trim() }
+      if (!kept || username) body.username = username
+      if (!kept || password) body.password = password
+      await api.put('/machines/' + enc(name) + '/accounts/' + enc(account.name) + '/login', body)
+      setPassword('')
+      toast(t('Beacon keeps the login for {account}', { account: account.name }))
+      await onSaved()
+    } catch (err) {
+      setProblem(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal open title={t('Login for {account} on {name}', { account: account.name, name })} onClose={onClose}
+      footer={<>
+        <button type="button" className="button" onClick={onClose}>{t('Cancel')}</button>
+        <button type="submit" form="device-login" className="button primary" disabled={busy || (!kept && !username && !password)}>{t('Save')}</button>
+      </>}>
+      <form id="device-login" className="ws-form" onSubmit={e => void submit(e)}>
+        <p className="muted-text">{t('Beacon keeps the device\'s user name and password sealed, types them at its prompts for whoever opens its shell or runs a command there, people and agents alike, and never shows them again: not here, not in a recording.')}</p>
+        <Field label={t('Username')} htmlFor="dl-user" help={kept ? t('Leave a field empty to keep what Beacon keeps for it.') : t('Leave it empty for a device that asks for a password alone.')}>
+          <input id="dl-user" value={username} autoComplete="off" spellCheck={false} onChange={e => setUsername(e.target.value)} />
+        </Field>
+        <Field label={t('Password')} htmlFor="dl-pw">
+          <input id="dl-pw" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
+        </Field>
+        <details open={!!(account.login_prompt || account.password_prompt || account.shell_prompt)}>
+          <summary>{t('Device prompts')}</summary>
+          <p className="muted-text">{t('Regular expressions matched against the line the device is printing; empty for the default shown.')}</p>
+          <Field label={t('Login prompt')} htmlFor="dl-lp">
+            <input id="dl-lp" className="mono" value={loginPrompt} spellCheck={false} placeholder={defaultPrompts.login} onChange={e => setLoginPrompt(e.target.value)} />
+          </Field>
+          <Field label={t('Password prompt')} htmlFor="dl-pp">
+            <input id="dl-pp" className="mono" value={passwordPrompt} spellCheck={false} placeholder={defaultPrompts.password} onChange={e => setPasswordPrompt(e.target.value)} />
+          </Field>
+          <Field label={t('Shell prompt')} htmlFor="dl-sp">
+            <input id="dl-sp" className="mono" value={shellPrompt} spellCheck={false} placeholder={defaultPrompts.shell} onChange={e => setShellPrompt(e.target.value)} />
+          </Field>
+        </details>
+        {problem && <p className="operation-error">{problem}</p>}
+      </form>
+    </Modal>
+  )
+}
+
 function SetupMachine({ name, onClose }: { name: string; onClose: () => void }) {
   const { t } = useI18n()
   const [username, setUsername] = useState('root')

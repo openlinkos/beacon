@@ -298,7 +298,7 @@ func TestConnectorSessions(t *testing.T) {
 	}
 	// the tools
 	r, err := e.g.Run(ctx, Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}, "nat-box", RunInput{Command: "cat", Stdin: "tooled\n"})
-	if err != nil || r.ExitCode != 0 || r.Stdout != "tooled\n" {
+	if err != nil || r.ExitCode == nil || *r.ExitCode != 0 || r.Stdout != "tooled\n" {
 		t.Errorf("run tool: %+v %v", r, err)
 	}
 	// only a connector machine's certificate allows the loopback source

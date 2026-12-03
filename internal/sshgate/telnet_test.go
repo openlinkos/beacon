@@ -28,7 +28,10 @@ const telnetPassword = "s3cret-Pa55"
 // password (not echoed), then answers commands at a prompt. As an old device in line mode (mode line) it
 // refuses every option, leaves the echo to the client and takes it over only while it reads a token,
 // at a prompt Beacon cannot read as a password's. A silent device takes the connection and says nothing;
-// a closing one closes it at once.
+// a closing one closes it at once. An open device asks for no login; one without a prompt (noprompt)
+// signs in and then shows none. At its prompt a device shows its version, its configuration with the
+// password in it (show running-config), a long listing behind a pager (show long, --More--), and
+// answers nothing to hang.
 type telnetDevice struct {
 	addr  string
 	mode  string
@@ -81,6 +84,12 @@ func (d *telnetDevice) serve(nc net.Conn) {
 	}
 	line := d.mode == "line"
 	c := &deviceConn{nc: nc, d: d, r: bufio.NewReader(nc), pending: -1}
+	if d.mode == "open" {
+		c.send(tnIAC, tnWILL, optEcho, tnIAC, tnWILL, optSGA)
+		c.say("\r\nWelcome, nobody asked\r\n")
+		d.shell(c, "\r\nswitch-1> ", true)
+		return
+	}
 	if line {
 		c.say("\r\nold-box\r\nlogin: ")
 	} else {
@@ -110,13 +119,22 @@ func (d *telnetDevice) serve(nc net.Conn) {
 		c.say("\r\n% Login invalid\r\n")
 		return
 	}
-	prompt := "\r\nswitch-1# "
-	if line {
-		prompt = "\r\nold-box$ "
+	switch {
+	case d.mode == "noprompt":
+		c.say("\r\nWelcome\r\n")
+		_, _ = io.Copy(io.Discard, nc)
+	case line:
+		d.shell(c, "\r\nold-box$ ", false)
+	default:
+		d.shell(c, "\r\nswitch-1# ", true)
 	}
+}
+
+// shell answers commands at prompt until the client leaves, echoing what is typed when echo.
+func (d *telnetDevice) shell(c *deviceConn, prompt string, echo bool) {
 	for {
 		c.say(prompt)
-		cmd, ok := c.line(!line)
+		cmd, ok := c.line(echo)
 		if !ok {
 			return
 		}
@@ -124,6 +142,18 @@ func (d *telnetDevice) serve(nc net.Conn) {
 		case "":
 		case "show version":
 			c.say("\r\nBeacon test switch 1.0\r\nUptime 3 days")
+		case "show running-config":
+			c.say("\r\nhostname switch-1\r\nusername admin password 0 " + telnetPassword + "\r\nend")
+		case "show long":
+			c.say("\r\nline 1\r\nline 2\r\n --More-- ")
+			if b, ok := c.next(); !ok || b != ' ' {
+				return
+			}
+			c.say("\b\b\b\b\b\b\b\b\b\b          \b\b\b\b\b\b\b\b\b\bline 3")
+		case "hang":
+			if _, ok := c.line(false); !ok {
+				return
+			}
 		case "exit":
 			c.say("\r\nbye\r\n")
 			return
@@ -410,8 +440,8 @@ func TestTelnetSession(t *testing.T) {
 	if !strings.Contains(e.bot.all(), "added Telnet device switch-1 (switch-1.example.net:23)") {
 		t.Errorf("the chat: %q", e.bot.all())
 	}
-	if d, err := e.g.Detail(consoleAlice, "switch-1", "beacon.example.com:17002"); err != nil || d.SSHConfig != "" || d.Setup != "" || d.Machine.Protocol != "telnet" {
-		t.Errorf("a Telnet device's page has no ssh configuration and no setup: %+v %v", d, err)
+	if d, err := e.g.Detail(consoleAlice, "switch-1", "beacon.example.com:17002"); err != nil || !strings.Contains(d.SSHConfig, "User switch-1") || d.Setup != "" || d.Machine.Protocol != "telnet" {
+		t.Errorf("a Telnet device's page has the ssh configuration for its shell and no setup: %+v %v", d, err)
 	}
 	if _, err := e.st.SaveCommandRule(store.CommandRule{Name: "no reloads", Pattern: `^reload`, Action: store.CommandBlock, Priority: 1,
 		Message: "reload in a change window"}, 0, "test", "test"); err != nil {
@@ -685,10 +715,10 @@ func TestTelnetThroughGateway(t *testing.T) {
 	noSecretIn(t, e.dir)
 }
 
-// TestTelnetRefused: a Telnet device is for people in the browser terminal. Agents, the tools, ssh
-// through the channel, the menu of machines, the file manager and setting it up refuse it, with a stable
-// error; jobs on a group pass it by. A device behind NAT, a machine through a Telnet device and a name
-// that turns out to be Beacon's own host are refused.
+// TestTelnetRefused: a Telnet device has a shell and no files. The file tools, the file manager, sending
+// a file, setting it up, ssh with a command, sftp and a forwarded port refuse it with a stable error that
+// says what works there; a file sent to a group passes it by. A device behind NAT, a machine through a
+// Telnet device and a name that turns out to be Beacon's own host are refused.
 func TestTelnetRefused(t *testing.T) {
 	e := telnetPeople(t)
 	ctx := context.Background()
@@ -700,39 +730,49 @@ func TestTelnetRefused(t *testing.T) {
 	agent := Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}
 	refused := func(what string, err error) {
 		t.Helper()
-		if !errors.Is(err, ErrTelnet) || !strings.Contains(err.Error(), "switch-1") {
+		if !errors.Is(err, ErrTelnet) || !strings.Contains(err.Error(), "switch-1") || !strings.Contains(err.Error(), "run_command") {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
-	_, err := e.g.Run(ctx, agent, "switch-1", RunInput{Command: "show version"})
-	refused("run_command", err)
-	_, err = e.g.ReadFile(ctx, agent, "switch-1", "/etc/motd", 0, 0)
+	_, err := e.g.ReadFile(ctx, agent, "switch-1", "/etc/motd", 0, 0)
 	refused("read_file", err)
 	_, err = e.g.WriteFile(ctx, agent, "switch-1", "/tmp/x", "x")
 	refused("write_file", err)
-	_, err = e.g.InteractiveShell(ctx, agent, "switch-1", ShellIO{Events: make(chan ShellEvent)})
-	refused("an agent's terminal", err)
-	_, err = e.g.InteractiveShell(ctx, Actor{Name: "alice", Via: "ssh", Key: "user:alice"}, "switch-1", ShellIO{Events: make(chan ShellEvent)})
-	refused("a person's own ssh", err)
+	_, err = e.g.EditFile(ctx, agent, "switch-1", EditInput{Path: "/tmp/x", OldString: "a", NewString: "b"})
+	refused("edit_file", err)
+	_, err = e.g.SearchFiles(ctx, agent, "switch-1", SearchInput{Directory: "/etc", Query: "x"})
+	refused("search_files", err)
 	_, err = e.g.ListFiles(ctx, consoleAlice, "switch-1", "", "/")
 	refused("the file manager", err)
 	_, err = e.g.SetupMachine(ctx, consoleAlice, "switch-1", SetupInput{Username: "root", Password: "x"})
 	refused("setting it up", err)
-	for _, it := range e.g.menuItems(consoleAlice) {
-		if it.m.Name == "switch-1" {
-			t.Error("the menu of machines lists the Telnet device")
-		}
-	}
-	if l, _ := e.g.List(consoleAlice, "beacon.example.com:17002"); strings.Contains(l.SSHConfig, "switch-1") {
-		t.Errorf("the ssh configuration names the Telnet device: %s", l.SSHConfig)
+	if _, err := e.g.Run(ctx, agent, "switch-1", RunInput{Command: "show version", Cwd: "/tmp"}); !errors.Is(err, ErrBadInput) {
+		t.Errorf("a command with a working directory: %v", err)
 	}
 
 	_, stderr, code := e.run(t, "switch-1", "show version")
-	if code != 1 || !strings.Contains(stderr, "Telnet device") {
-		t.Errorf("ssh through the channel: %d %q", code, stderr)
+	if code != 1 || !strings.Contains(stderr, "Telnet device") || !strings.Contains(stderr, "run_command") {
+		t.Errorf("ssh with a command: %d %q", code, stderr)
+	}
+	cl, err := e.client(t, "switch-1", e.agentKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	s, err := cl.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderrPipe, _ := s.StderrPipe()
+	_ = s.RequestSubsystem("sftp")
+	if b, _ := io.ReadAll(stderrPipe); !strings.Contains(string(b), "Telnet device") {
+		t.Errorf("sftp: %q", b)
+	}
+	if _, err := cl.Dial("tcp", "10.0.0.1:80"); err == nil || !strings.Contains(err.Error(), "Telnet device") {
+		t.Errorf("a forwarded port: %v", err)
 	}
 	if len(dev.lines()) != 0 {
-		t.Errorf("an agent reached the device: %q", dev.lines())
+		t.Errorf("a refused request reached the device: %q", dev.lines())
 	}
 
 	g, err := e.st.SaveMachineGroup(store.MachineGroup{Name: "Network"}, "alice", "test")
@@ -743,8 +783,18 @@ func TestTelnetRefused(t *testing.T) {
 	if _, _, err := e.st.PatchMachineMetadata("switch-1", store.MachineMetadataUpdate{Groups: &sw}, 0, "alice", "test", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.g.jobMachines(mustPrincipal(t, e, "alice"), JobInput{Groups: []string{g.ID}}); !errors.Is(err, ErrBadInput) {
-		t.Errorf("a job on a group of Telnet devices alone: %v", err)
+	if got, err := e.g.jobMachines(mustPrincipal(t, e, "alice"), JobInput{Groups: []string{g.ID}}); err != nil || !slices.Equal(got, []string{"switch-1"}) {
+		t.Errorf("a job on a group of Telnet devices: %v %v", got, err)
+	}
+	if _, err := e.g.jobMachines(mustPrincipal(t, e, "alice"), JobInput{Groups: []string{g.ID}, files: true}); !errors.Is(err, ErrBadInput) {
+		t.Errorf("a file sent to a group of Telnet devices alone: %v", err)
+	}
+	j, err := e.g.SendFile(ctx, consoleAlice, SendFileInput{Name: "x", Path: "/tmp/x", Machines: []string{"switch-1"}}, []byte("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j, err = e.g.WaitJob(ctx, mustPrincipal(t, e, "alice"), j.ID, testWait); err != nil || j.Results[0].State != "refused" || j.Results[0].Code != "machine.telnet" {
+		t.Errorf("a file sent to a Telnet device: %+v %v", j.Results, err)
 	}
 
 	if _, err := e.g.Add(ctx, consoleAlice, MachineInput{Name: "nat-sw", Address: store.ConnectorAddress, Protocol: "telnet"}); !errors.Is(err, ErrBadInput) {
