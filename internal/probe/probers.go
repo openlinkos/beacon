@@ -45,7 +45,15 @@ func (p *Prober) http(ctx context.Context, m HTTPModule, target, challenge strin
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	client := p.clientWith(m.IPConfig, follow, m.MaxRedirects, m.TLSConfig != nil && m.TLSConfig.InsecureSkipVerify)
+	files, err := p.readTLSFiles(m.TLSConfig)
+	if err != nil {
+		return fail(ReasonConfig, err)
+	}
+	proxy, err := p.proxy(m)
+	if err != nil {
+		return fail(ReasonConfig, err)
+	}
+	client := redirecting(p.transport(m.IPConfig, p.targetTLS(m.TLSConfig, files), proxy), follow, m.MaxRedirects)
 	if challenge != "" {
 		req.Header.Set(exercise.ChallengeHeader, challenge)
 		req.Header.Set(exercise.SampleHeader, strconv.FormatInt(at.UnixMilli(), 10))
@@ -60,13 +68,42 @@ func (p *Prober) http(ctx context.Context, m HTTPModule, target, challenge strin
 			}
 		}
 	}
-	resp, err := client.Do(req) //nolint:gosec,bodyclose // G704: requesting the configured target is what a probe is for; drain closes the body
-	if err != nil {
-		// No answer, no status: 0, as the Blackbox Exporter says, so that the last answer's status is not
-		// read as this check's.
-		r := fail(classify(ctx, err), err)
+	// No answer, no status: 0, as the Blackbox Exporter says, so that the last answer's status is not read
+	// as this check's.
+	noAnswer := func(reason string, err error) Result {
+		r := fail(reason, err)
 		r.Samples = append(r.Samples, statusSample(0))
 		return r
+	}
+	kept := false
+	if m.OAuth2 != nil {
+		auth, k, reason, err := p.oauth2Token(ctx, m, files, proxy, false)
+		if err != nil {
+			return noAnswer(reason, err)
+		}
+		req.Header.Set("Authorization", auth)
+		kept = k
+	}
+	resp, err := client.Do(req) //nolint:gosec,bodyclose // G704: requesting the configured target is what a probe is for; drain closes the body
+	if err == nil && kept && resp.StatusCode == http.StatusUnauthorized {
+		// The target no longer takes the token kept from before (revoked, or the server restarted): a new
+		// one, and the request once more.
+		drain(resp.Body, 64<<10)
+		auth, _, reason, terr := p.oauth2Token(ctx, m, files, proxy, true)
+		if terr != nil {
+			return noAnswer(reason, terr)
+		}
+		again := req.Clone(ctx)
+		if req.GetBody != nil {
+			if again.Body, err = req.GetBody(); err != nil {
+				return fail(ReasonConfig, err)
+			}
+		}
+		again.Header.Set("Authorization", auth)
+		resp, err = client.Do(again) //nolint:gosec,bodyclose // G704: as above; drain closes the body
+	}
+	if err != nil {
+		return noAnswer(classify(ctx, err), err)
 	}
 	body := drain(resp.Body, 1<<20)
 	r := Result{Samples: []Sample{statusSample(resp.StatusCode)}}
@@ -74,6 +111,8 @@ func (p *Prober) http(ctx context.Context, m HTTPModule, target, challenge strin
 		r.Samples = append(r.Samples, Sample{Name: "probe_ssl_earliest_cert_expiry", Value: exp})
 	}
 	switch {
+	case m.ProxyURL != "" && resp.StatusCode == http.StatusProxyAuthRequired:
+		r.Reason, r.Detail = ReasonProxy, "the proxy refused the probe: "+resp.Status
 	case m.FailIfNotSSL && resp.TLS == nil:
 		r.Reason = ReasonNotSSL
 	case len(m.ValidStatusCodes) > 0 && !slices.Contains(m.ValidStatusCodes, resp.StatusCode),
