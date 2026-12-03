@@ -7,7 +7,9 @@ export type Device = { id: string; name: string; created: string; last_seen?: st
 
 export type URIMatch = { uri: string; match?: string }
 
-// Item is a login as the vault lists it: never a secret.
+// Item is a login as the vault lists it: never a secret. same_host, in the logins listed for a page:
+// one of the login's addresses that matches the page is on the page's own host (host name and port),
+// not only its base domain or an equivalent domain.
 export type Item = {
   id: string
   type: string
@@ -15,7 +17,15 @@ export type Item = {
   reprompt: boolean
   permission?: string
   favourite?: boolean
+  same_host?: boolean
   summary: { username?: string; uris?: URIMatch[]; has_password?: boolean; has_totp?: boolean }
+}
+
+// secretsAllowed reports whether the person's permission on an item lets them reveal, copy and fill its
+// secrets: view, edit and manage do; view_without_secrets and edit_except_secrets do not, nor does a
+// permission this extension does not know, nor none.
+export function secretsAllowed(i: Pick<Item, 'permission'>): boolean {
+  return i.permission === 'view' || i.permission === 'edit' || i.permission === 'manage'
 }
 
 export type TOTPCode = { code: string; period: number; remaining: number; digits: number }
@@ -38,6 +48,7 @@ export type State = {
   user?: User
   device?: Device
   inlineIcon: boolean
+  autofillOnLoad: boolean
   saveOffers: boolean
   neverSave: string[]
 }
@@ -48,8 +59,9 @@ export type OfferView = { kind: 'save' | 'update'; host: string; username: strin
 // OfferResult is what came of the person's click on the bar.
 export type OfferResult = { done: boolean; id?: string; name?: string }
 
-// PageSettings say what the content script does on a page: the icon in login fields, the offers.
-export type PageSettings = { inlineIcon: boolean; saveOffers: boolean }
+// PageSettings say what the content script does on a page: the icon in login fields, filling when the
+// page loads, the offers.
+export type PageSettings = { inlineIcon: boolean; autofillOnLoad: boolean; saveOffers: boolean }
 
 export type Message =
   | { type: 'state' }
@@ -64,6 +76,7 @@ export type Message =
   | { type: 'fill'; tabId: number; url: string; id: string; password?: string }
   | { type: 'clearClipboardLater' }
   | { type: 'setInline'; on: boolean }
+  | { type: 'setAutofill'; on: boolean }
   | { type: 'setSaveOffers'; on: boolean }
   | { type: 'removeNever'; origin: string }
   | { type: 'pageSettings' }
@@ -74,6 +87,7 @@ export type Message =
   | { type: 'showOffer'; offer: OfferView }
   | { type: 'inlineMatches' }
   | { type: 'inlineFill'; id: string }
+  | { type: 'autofillOnLoad' }
   | { type: 'openPopup'; item?: string }
   | { type: 'offscreenClear'; target: 'offscreen' }
   | { type: 'changed' }
