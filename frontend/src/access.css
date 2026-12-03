@@ -201,6 +201,20 @@ main:has(> .terminal-workspace) { width: 100%; padding: 0; }
 .terminal-stage.watch { height: 70vh; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: auto; }
 .live-page .terminal-stage.watch .terminal { min-height: 60vh; }
 
+/* Sharing a live session: who is in it and its shares, the sessions shared with me */
+.share-popover { min-width: 320px; max-width: 420px; padding: 10px 12px; gap: 6px; }
+.share-popover h3 { margin: 4px 0 2px; font-size: 12.5px; font-weight: 560; color: var(--ink-2); }
+.share-popover ul, .shared-with-me ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.share-popover li, .shared-with-me li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.share-popover li > .button, .shared-with-me li > .button { margin-left: auto; flex: none; }
+.share-who { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.share-who small { flex-basis: 100%; }
+.shared-with-me { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.shared-with-me h2 { margin: 0 0 8px; font-size: 14px; }
+.share-present { display: flex; align-items: center; gap: 6px; margin: 0; }
+.share-joined { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; }
+.share-made .mono-input { width: 100%; }
+
 /* The file manager */
 .file-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
 .file-path { display: flex; gap: 6px; flex: 1; min-width: 220px; }

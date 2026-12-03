@@ -16,7 +16,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 54 | 11 | 2 | 1 |
-| JumpServer | 38 | 5 | 8 | 5 |
+| JumpServer | 39 | 4 | 8 | 5 |
 | Vaultwarden and Bitwarden | 33 | 10 | 10 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
@@ -181,7 +181,7 @@ Beacon's bastion is for SSH. It reaches machines with certificates valid for fiv
 | Tabs, with the machines in a tree beside them | Yes | [The pages](../guide/console.md#the-pages) |
 | A file manager: upload, download, rename, delete, new folder | Yes | Over SFTP, each operation a file transfer record ([The pages](../guide/console.md#the-pages)) |
 | Font size and terminal theme | Yes | The font size, the font (the console's monospace or seven others, where installed) and six themes (following the console, dark, light, solarized dark and light, high contrast), kept on the person's account for every tab and browser ([The pages](../guide/console.md#the-pages)) |
-| Sharing a live session, so that someone else can type in it | Partial | Others can watch a live session, not type in it ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
+| Sharing a live session, so that someone else can type in it | Yes | With a person, or as a link anyone signed in may use, to watch or to watch and type, for up to 24 hours; joiners see who else is in it, and the session's own person removes them or ends the share. A share never gives anyone more than their own access, and the recording names who typed what ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
 | Typing into several sessions at once | Yes | **Type in all tabs**, under a banner; each session checked and recorded as its own ([The pages](../guide/console.md#the-pages)) |
 | Split screen | Yes | **Side by side**: two sessions at once ([The pages](../guide/console.md#the-pages)) |
 | A watermark | Yes | The person's name, the time and the session; on core machines by default, `ssh.watermark` ([The SSH channel](../reference/config.md#the-ssh-channel)) |
@@ -366,7 +366,7 @@ Every row above marked Partial or No, in one place.
 
 **The bastion, against JumpServer:**
 
-- Partial: machines in networks the bastion cannot reach (a connector on each); your own SSH client (registered keys only); sharing a live session (watching only); command records (exit statuses need bash 4.4, and lines inside programs are in the recording only); databases (port forwarding, no statements recorded).
+- Partial: machines in networks the bastion cannot reach (a connector on each); your own SSH client (registered keys only); command records (exit statuses need bash 4.4, and lines inside programs are in the recording only); databases (port forwarding, no statements recorded).
 - No: organisations; account templates; accounts named at connection time; Ansible playbooks; SMS, RADIUS and passkeys; Kubernetes; Telnet; web applications.
 
 **The vault, against Vaultwarden and Bitwarden:**
@@ -383,7 +383,7 @@ Each part's code is in the repository, with its tests beside it:
 | Monitors and their verdict | `internal/monitor`, `internal/monitors`, `internal/probe` | `TestQuorumOfLocations`, `TestDownAfterRetriesUpOnFirstSuccess`, `TestUpsideDownPauseMaintenance`, `TestClearStats` |
 | Notification channels | `internal/channels` | `TestChannelsDeliverAndRetry`, `TestTemplatesUsedForFiringAndRecovery` |
 | Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges`, `TestStatusPageLook`, `TestBadgeLooks` |
-| The bastion | `internal/sshgate`, `internal/store` (access and command rules, schedules) | `TestAccessRules`, `TestAccessRuleConditions`, `TestRuleConditionsOnTheChannel`, `TestCommandRules`, `TestTerminateAndWatch`, `TestLockSession`, `TestTerminalClipboardAndWatermark`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines` |
+| The bastion | `internal/sshgate`, `internal/store` (access and command rules, schedules) | `TestAccessRules`, `TestAccessRuleConditions`, `TestRuleConditionsOnTheChannel`, `TestCommandRules`, `TestTerminateAndWatch`, `TestLockSession`, `TestShareSession`, `TestTerminalClipboardAndWatermark`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines` |
 | The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestEditExceptSecrets`, `TestPreferences`, `TestVaultLock`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestReports` |
 | The timeline | `internal/bridge` | `TestTimeline` |
 | The console | `frontend/src/areas`: monitoring, access, vault and platform | No unit tests of its own; `internal/web` tests what serves it |

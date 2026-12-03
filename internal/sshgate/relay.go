@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -62,6 +63,12 @@ type session struct {
 	// lockOps lets one lock or unlock (live.go) at a time tell the user and the record, in order; what
 	// passes through the session never waits for it.
 	lockOps sync.Mutex
+	// typing passes one typist's input at a time to the command rules, the recording and the machine, in
+	// that order: the session's own user's, and that of whoever joined it through a share (share.go).
+	typing sync.Mutex
+	// peopleNote tells a frontend that shows the session (the console's terminal) who joined it through
+	// a share, whenever that changes; may be nil.
+	peopleNote func([]Participant)
 
 	mu         sync.Mutex
 	started    bool
@@ -73,11 +80,19 @@ type session struct {
 	lockKey    string       // the principal that locked it
 	cast       *recorder
 	shell      *shellLog
-	stdin      strings.Builder
-	stdout     strings.Builder
-	stderr     strings.Builder
-	cut        bool
-	in, out    atomic.Int64
+	// write passes typed input to the machine once it takes it (nil before), and screen checks a
+	// terminal's lines against the command rules (nil without a shell on a terminal): typeIn uses both.
+	write  func([]byte) error
+	screen *lineScreen
+	// typist is whose input the recording took last: none for the session's own user, else the name of
+	// a participant (share.go); joined lists who joined through a share, for the record.
+	typist  string
+	joined  []store.SessionParticipant
+	stdin   strings.Builder
+	stdout  strings.Builder
+	stderr  strings.Builder
+	cut     bool
+	in, out atomic.Int64
 }
 
 // newSession makes a session on m, as admitted: its User is the account signed in as.
@@ -160,7 +175,8 @@ func (s *session) start(kind, command string) error {
 }
 
 // watchShell has the shell's commands, as its integration reports them, checked by the alert rules as
-// they start and recorded as they end. s.mu is held.
+// they start and recorded as they end. A command someone entered through a share is checked against
+// their rules as well as the session's, and its record is theirs. s.mu is held.
 func (s *session) watchShell() {
 	g, who := s.g, s.who
 	machine := func() store.Machine {
@@ -168,22 +184,37 @@ func (s *session) watchShell() {
 		m.User = s.rec.Account
 		return m
 	}
-	s.shell.started = func(cmd string) string {
-		r, ok := g.d.Store.CommandVerdict(who.Key, machine(), cmd)
-		if !ok || r.Action != store.CommandAlert {
-			return ""
+	s.shell.started = func(cmd string, by *Actor) string {
+		for _, a := range typists(who, by) {
+			r, ok := g.d.Store.CommandVerdict(a.Key, machine(), cmd)
+			if !ok || r.Action != store.CommandAlert {
+				continue
+			}
+			v, _ := g.commandVerdictAsync(a, machine(), "shell", cmd, r, "", 0)
+			go s.flag(v.risk)
+			return v.risk
 		}
-		v, _ := g.commandVerdictAsync(who, machine(), "shell", cmd, r, "", 0)
-		go s.flag(v.risk)
-		return v.risk
+		return ""
 	}
 	s.shell.ended = func(c Command) {
 		rec := s.rec // mu is not held here: the shell's lock is
+		if c.By != "" {
+			rec.Agent, rec.Principal = c.By, c.byKey
+		}
 		go func() {
 			v := verdict{risk: c.Risk}
 			g.recordCommand(who, rec, "shell", c.Command, c.Offset, c.Exit, c.Ms, v)
 		}()
 	}
+}
+
+// typists are whose command rules a line typed into a session applies: the session's own principal's,
+// and those of who typed it when that was someone else, through a share.
+func typists(own Actor, by *Actor) []Actor {
+	if by == nil || by.Key == own.Key {
+		return []Actor{own}
+	}
+	return []Actor{own, *by}
 }
 
 func metadataOnlyRecording(kind string) bool { return kind == "sftp" || kind == "forward" }
@@ -228,7 +259,12 @@ func (s *session) parts() (*recorder, *shellLog, string) {
 // input takes what the agent sends: typed into a terminal, or a command's stdin. It reports whether p may
 // pass to the machine: not once the recording is full or cannot be written, which closes the session, so
 // that nothing reaches the machine unrecorded.
-func (s *session) input(p []byte) bool {
+func (s *session) input(p []byte) bool { return s.inputBy(nil, p) }
+
+// inputBy is input typed by by: the session's own user when nil, else a participant of a share. When the
+// typist changes, the recording first has a marker that says whose input follows ("beacon: input from
+// NAME"), so a session nobody joined records as it always did.
+func (s *session) inputBy(by *Actor, p []byte) bool {
 	s.mu.Lock()
 	if s.finished {
 		s.mu.Unlock()
@@ -239,11 +275,21 @@ func (s *session) input(p []byte) bool {
 		s.mu.Unlock()
 		return true
 	}
-	ok := s.cast.event("i", string(p))
+	ok := true
+	if name := typistName(by); name != s.typist {
+		label := name
+		if label == "" {
+			label = s.rec.Agent
+		}
+		if ok = s.cast.event("m", "beacon: input from "+label); ok {
+			s.typist = name
+		}
+	}
+	ok = ok && s.cast.event("i", string(p))
 	if ok {
 		s.in.Add(int64(len(p)))
 		if s.shell != nil {
-			s.shell.input(p)
+			s.shell.inputBy(p, by)
 		} else if s.rec.Kind == "exec" || s.rec.Kind == "file" { // the transcript keeps a command's stdin
 			s.keep(&s.stdin, p)
 		}
@@ -253,6 +299,71 @@ func (s *session) input(p []byte) bool {
 		s.halt()
 	}
 	return ok
+}
+
+// typistName is the name a typist goes by in the recording: none for the session's own user.
+func typistName(by *Actor) string {
+	if by == nil {
+		return ""
+	}
+	return by.Name
+}
+
+// typist is someone typing into a session's terminal through a share (share.go): who, and how to tell
+// them something on their screen.
+type typist struct {
+	who  Actor
+	tell func(msg string)
+}
+
+// typeIn passes what was typed into the session's terminal to the machine, by its own user (by nil) or
+// by a participant: dropped while the session is locked, screened by the command rules, recorded, then
+// written. One typist's input goes through at a time, in order. It reports false once the session takes
+// no more: its recording failed, or the machine's side of it closed.
+func (s *session) typeIn(by *typist, p []byte) bool {
+	s.typing.Lock()
+	defer s.typing.Unlock()
+	if s.held() { // locked: what is typed is dropped, not kept for later
+		return true
+	}
+	s.mu.Lock()
+	screen, write := s.screen, s.write
+	s.mu.Unlock()
+	if write == nil { // the machine takes no input yet
+		return true
+	}
+	if screen != nil {
+		p = screen.screenAs(by, p)
+	}
+	if len(p) == 0 {
+		return true
+	}
+	var who *Actor
+	if by != nil {
+		who = &by.who
+	}
+	if !s.inputBy(who, p) {
+		return false
+	}
+	return write(p) == nil
+}
+
+// takeInput lets typeIn write to the machine with w, a terminal's lines screened by screen (nil: none).
+func (s *session) takeInput(w io.Writer, screen *lineScreen) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.screen = screen
+	s.write = func(p []byte) error {
+		_, err := w.Write(p)
+		return err
+	}
+}
+
+// stopInput ends typeIn's writing to the machine: its input side is closed.
+func (s *session) stopInput() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.write = nil
 }
 
 // keep adds p to one of the transcript's texts, up to maxText. s.mu is held.
@@ -380,10 +491,16 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 	rec, cast, shell, cut := s.rec, s.cast, s.shell, s.cut
 	raw, stderr, stdin := s.stdout.String(), s.stderr.String(), s.stdin.String()
 	rec.Stopped, rec.StoppedBy, rec.StopReason = s.stopped, s.stoppedBy, s.stopReason
+	rec.Ended = s.g.now().UTC()
+	rec.Participants = slices.Clone(s.joined)
+	for i := range rec.Participants { // whoever is still in leaves as it ends
+		if rec.Participants[i].Left.IsZero() {
+			rec.Participants[i].Left = rec.Ended
+		}
+	}
 	s.mu.Unlock()
 	defer s.g.endLive(rec.ID)
 
-	rec.Ended = s.g.now().UTC()
 	rec.Exit = exit
 	rec.BytesIn, rec.BytesOut = s.in.Load(), s.out.Load()
 	if exit != nil && rec.RecordingState != store.EvidenceMetadataOnly {

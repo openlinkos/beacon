@@ -13,7 +13,7 @@
 Beacon 是共用一套身份、一份记录的三个产品：
 
 - **监控告警**，以 [Uptime Kuma](https://github.com/louislam/uptime-kuma) 为标准：常见的监控类型都有，从多个地方同时检测，有心跳条、可用率和响应时间历史、通知渠道、状态页和维护窗口。
-- **管理机器的跳板机**，以 [JumpServer](https://github.com/jumpserver/jumpserver) 为标准：机器分组、授权规则、带多标签和文件管理的网页终端、可实时查看和强制断开的在线会话、命令记录、文件传输和批量作业，每个 Shell 和命令会话都录像。
+- **管理机器的跳板机**，以 [JumpServer](https://github.com/jumpserver/jumpserver) 为标准：机器分组、授权规则、带多标签和文件管理的网页终端、可实时查看、共享和强制断开的在线会话、命令记录、文件传输和批量作业，每个 Shell 和命令会话都录像。
 - **密码库**，以 [Vaultwarden](https://github.com/dani-garcia/vaultwarden) 为标准：登录、银行卡、身份、笔记、SSH 密钥和 API 凭据放在个人密码库和共享集合里，有 TOTP 验证码、生成器、Send 链接、导入导出和安全报告。
 
 用惯了其中任何一个的人，在这里能做日常的那些工作；另外还有它们都没有的：**AI Agent 是一等用户**。故障发生时，Beacon 叫醒你的 Agent（Claude Code、Codex，或任何会用 MCP 或 HTTP 的 Agent），一次调用交给它全部证据；Agent 经 Beacon 用自己的 `ssh` 或 Beacon 的工具上机器，从不拿到任何密钥；它能在请求里用密码库里的 API 凭据却看不到；它做的每件事，人都看得到、能回放、能叫停。Agent 能做的从不超过它所代表的那个人。Beacon 眼下还有哪些地方不如这三个产品，[与同类产品对比](docs/zh/about/compare.md)逐项列出。

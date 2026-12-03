@@ -547,7 +547,11 @@ func (g *Gate) SessionCommands(ctx context.Context, p store.Principal, id string
 		recs, _, _ := g.d.Store.CommandRecordsOn(store.RecordFilter{Machine: r.Machine, From: r.Started, Limit: 1000, To: endOr(r.Ended)}, nil)
 		for _, c := range recs {
 			if c.Session == id {
-				out = append(out, Command{Command: c.Command, Exit: c.Exit, Started: c.Time, Offset: c.Offset, Risk: c.Risk})
+				cmd := Command{Command: c.Command, Exit: c.Exit, Started: c.Time, Offset: c.Offset, Risk: c.Risk}
+				if c.Principal != r.Principal { // typed by someone who joined it through a share
+					cmd.By = c.Actor
+				}
+				out = append(out, cmd)
 			}
 		}
 		slices.SortFunc(out, func(a, b Command) int { return a.Started.Compare(b.Started) })
