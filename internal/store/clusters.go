@@ -42,8 +42,9 @@ const (
 // TLSServerName the name to check it for, when not Server's host. Credential is the kind of credential
 // it keeps, and Sealed that credential sealed by package kube, never shown. Impersonate has Beacon send
 // Impersonate-User and Impersonate-Group headers naming who acts, so that the cluster's own RBAC can
-// apply to each person and agent. Local says beacon on the host added it at a loopback or link-local
-// address, which nobody else may (as for machines). Registration changes when the cluster is added again
+// apply to each person and agent. Local says beacon on the host gave its server, which may then be at
+// this host's own address or link, by address or by a name that leads there; nobody else's may (as for
+// machines). Registration changes when the cluster is added again
 // under the same name, so what was open on the old one is closed and the old seal does not open.
 type Cluster struct {
 	Name          string            `json:"name"`
