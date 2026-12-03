@@ -179,6 +179,9 @@ func (g *Gate) sessionDetail(ctx context.Context, r store.SessionRecord, page st
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	t := g.transcript(ctx, r, page)
+	if r.Ended.IsZero() { // live: who joined it so far, which its record gets as it ends
+		t.Participants = g.joinedSoFar(r.ID)
+	}
 	f, err := g.openRecording(ctx, r)
 	t.RecordingAvailable = new(err == nil)
 	if f != nil {
@@ -355,6 +358,7 @@ func (g *Gate) Tidy(ctx context.Context) {
 		case <-recheck.C: // credentials that expired meanwhile, and access rules' windows that ended
 			g.TidyMachineAccess()
 			g.Recheck()
+			g.expireShares(g.now()) // as their timers do, should the clock have jumped
 		case <-schedules.C:
 			g.RunSchedules(ctx)
 		case <-prune.C:

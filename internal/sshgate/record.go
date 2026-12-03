@@ -200,6 +200,10 @@ type Command struct {
 	Ms      int64     `json:"ms"`
 	Offset  float64   `json:"offset"`         // where it starts in the recording, in seconds
 	Risk    string    `json:"risk,omitempty"` // high when an alert rule matched it
+	// By is who entered the command when it was not the session's own user but someone who joined it
+	// through a share; byKey is their principal.
+	By    string `json:"by,omitempty"`
+	byKey string
 }
 
 // maxText caps the text a transcript keeps of one stream or one command's output.
@@ -221,9 +225,12 @@ type shellLog struct {
 	rec      *recorder
 	now      func() time.Time
 	commands []Command
-	// started is told each command as it starts and returns its risk (the command rules); ended each
-	// command as it ends. Either may be nil. They are called with mu held.
-	started func(command string) string
+	// entered is who pressed Enter on the line typed at the prompt: nil for the session's own user, else
+	// a participant of a share.
+	entered *Actor
+	// started is told each command as it starts, with who entered it, and returns its risk (the command
+	// rules); ended each command as it ends. Either may be nil. They are called with mu held.
+	started func(command string, by *Actor) string
 	ended   func(Command)
 }
 
@@ -304,6 +311,7 @@ func (l *shellLog) mark(body string) {
 	case body == "A": // a new prompt; a prompt redrawn (after a resize, say) repeats only B
 		l.state = 'B'
 		l.typed.Reset()
+		l.entered = nil
 	case body == "B":
 		l.state = 'B'
 	case body == "C" || strings.HasPrefix(body, "C;"):
@@ -312,9 +320,13 @@ func (l *shellLog) mark(body string) {
 			cmd = strings.TrimSpace(strings.ReplaceAll(l.typed.String(), "\r", "\n"))
 		}
 		l.cur = &Command{Command: cmd, Started: l.now(), Offset: l.rec.offset()}
-		if l.started != nil {
-			l.cur.Risk = l.started(cmd)
+		if by := l.entered; by != nil {
+			l.cur.By, l.cur.byKey = by.Name, by.Key
 		}
+		if l.started != nil {
+			l.cur.Risk = l.started(cmd, l.entered)
+		}
+		l.entered = nil
 		l.state = 'C'
 		l.line.Reset()
 		l.rec.event("m", cmd)
@@ -336,7 +348,11 @@ func (l *shellLog) mark(body string) {
 }
 
 // input takes the bytes the agent typed.
-func (l *shellLog) input(p []byte) {
+func (l *shellLog) input(p []byte) { l.inputBy(p, nil) }
+
+// inputBy takes the bytes by typed: the session's own user when nil, else a participant of a share.
+// Whoever enters the line at the prompt is who the command is by.
+func (l *shellLog) inputBy(p []byte, by *Actor) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	switch l.state {
@@ -346,6 +362,13 @@ func (l *shellLog) input(p []byte) {
 			l.full = true
 		}
 		l.typed.Write(p[:min(len(p), room)])
+		if bytes.ContainsAny(p, "\r\n") {
+			l.entered = nil
+			if by != nil {
+				who := *by
+				l.entered = &who
+			}
+		}
 	case 'C':
 		if l.cur == nil {
 			return

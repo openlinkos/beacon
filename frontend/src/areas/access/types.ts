@@ -127,15 +127,45 @@ export type Session = {
   live: boolean
   locked?: SessionLock // while someone has locked it
   page?: string
+  participants?: SessionParticipant[] // who joined it through a share, each time they joined
 }
 
 // SessionLock is who locked a live session, when and why.
 export type SessionLock = { by: string; at: string; reason?: string }
 
+// SessionParticipant is someone who joined a session through a share, on its record.
+export type SessionParticipant = { name: string; principal: string; share: string; mode: ShareMode; joined: string; left?: string }
+
+// ShareMode is what a share lets someone do: watch, or watch and type.
+export type ShareMode = 'watch' | 'type'
+
+// SessionShare is a share of a live session: with a person, or a link any signed-in person may use.
+// capped says why that person would only watch though the share lets them type; code, a link's secret,
+// comes once, when the link is made.
+export type SessionShare = {
+  id: string
+  session: string
+  machine: string
+  account?: string
+  owner: string
+  person?: string
+  link?: boolean
+  mode: ShareMode
+  by: string
+  created: string
+  expires: string
+  capped?: string
+  code?: string
+  url?: string
+}
+
+// Participant is someone in a shared session now.
+export type Participant = { id: string; name: string; share: string; mode: ShareMode; joined: string; capped?: string }
+
 // lockable reports whether a session can be locked: a live one with a terminal, a shell or a command.
 export const lockable = (s: Session) => s.live && !!s.pty && (s.kind === 'shell' || s.kind === 'exec')
 
-export type SessionCommand = { command: string; offset: number; exit?: number; started: string; ms: number; risk?: string }
+export type SessionCommand = { command: string; offset: number; exit?: number; started: string; ms: number; risk?: string; by?: string }
 
 export type Transcript = Session & {
   stdin?: string

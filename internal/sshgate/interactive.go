@@ -43,6 +43,9 @@ type ShellIO struct {
 	// Locked says that someone locked the session (the lock) or unlocked it (nil), after the line in the
 	// terminal that says so; may be nil.
 	Locked func(*SessionLock)
+	// Participants says who is in the session through a share (share.go) whenever that changes, after
+	// the line in the terminal that says who joined or left; may be nil.
+	Participants func([]Participant)
 }
 
 // mayClipboard reports whether who may copy or paste (action) in a terminal on m as its account, now.
@@ -125,6 +128,13 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 			ioStreams.Locked(l)
 		}
 	}
+	if ioStreams.Participants != nil {
+		s.peopleNote = func(ps []Participant) {
+			outMu.Lock()
+			defer outMu.Unlock()
+			ioStreams.Participants(ps)
+		}
+	}
 	if err := s.start("shell", ""); err != nil {
 		return Transcript{}, err
 	}
@@ -153,6 +163,7 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 			return Transcript{}, fmt.Errorf("%w: remote host refused shell start", ErrUnreachable)
 		}
 	}
+	s.takeInput(tch, screen) // the shell runs: what is typed may reach it, the user's and participants'
 
 	if ioStreams.OnStart != nil {
 		ioStreams.OnStart(s.rec.ID)
@@ -196,6 +207,7 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 	inputDone := make(chan struct{})
 	go func() {
 		defer close(inputDone)
+		defer s.stopInput()
 		for {
 			select {
 			case <-ctx.Done():
@@ -203,6 +215,7 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 				return
 			case ev, ok := <-ioStreams.Events:
 				if !ok {
+					s.stopInput()
 					_ = tch.CloseWrite()
 					return
 				}
@@ -225,13 +238,8 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 					s.notify("beacon: the access rules do not allow pasting into this terminal")
 					continue
 				}
-				if in := screen.screen(ev.Input); len(in) > 0 {
-					if !s.input(in) {
-						return
-					}
-					if _, werr := tch.Write(in); werr != nil {
-						return
-					}
+				if !s.typeIn(nil, ev.Input) {
+					return
 				}
 			}
 		}

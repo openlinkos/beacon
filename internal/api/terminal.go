@@ -35,12 +35,14 @@ type terminalClientMessage struct {
 
 // terminalServerMessage is what the terminal tells the browser besides the shell's output (binary).
 type terminalServerMessage struct {
-	Type      string `json:"type"` // ready, locked, unlocked, error or exit
+	Type      string `json:"type"` // ready, locked, unlocked, participants, error or exit
 	SessionID string `json:"sessionId,omitempty"`
-	By        string `json:"by,omitempty"`     // locked: who locked the session
-	Reason    string `json:"reason,omitempty"` // locked: why, when they said
-	Machine   string `json:"machine,omitempty"`
-	User      string `json:"user,omitempty"` // ready: the account signed in as
+	// Participants are who is in the session through a share now (participants); none when nobody is.
+	Participants []sshgate.Participant `json:"participants,omitempty"`
+	By           string                `json:"by,omitempty"`     // locked: who locked the session
+	Reason       string                `json:"reason,omitempty"` // locked: why, when they said
+	Machine      string                `json:"machine,omitempty"`
+	User         string                `json:"user,omitempty"` // ready: the account signed in as
 	// Copy and Paste say whether the access rules let the person copy from and paste into the
 	// terminal (ready); Watermark the name to show over it, none for no watermark.
 	Copy      *bool  `json:"copy,omitempty"`
@@ -139,6 +141,12 @@ func (s *Server) machineTerminal(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			_ = ws.WriteJSON(terminalServerMessage{Type: "locked", SessionID: id, Machine: name, By: l.By, Reason: l.Reason})
+		},
+		Participants: func(ps []sshgate.Participant) {
+			mu.Lock()
+			id := sessionID
+			mu.Unlock()
+			_ = ws.WriteJSON(terminalServerMessage{Type: "participants", SessionID: id, Machine: name, Participants: ps})
 		},
 	})
 	mu.Lock()

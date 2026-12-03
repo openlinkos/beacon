@@ -11,6 +11,7 @@ import { AccessRulesPage, CommandRulesPage } from './rules'
 import { CommandRecordsPage, JobsPage, TransfersPage } from './records'
 import { SchedulesPage } from './schedules'
 import { LiveSessionPage, SessionPage, SessionsPage } from './sessions'
+import { JoinSessionPage } from './share'
 import { TerminalWorkspace } from './terminal'
 import { enc } from './types'
 import type { MachineList, Session } from './types'
@@ -45,6 +46,7 @@ export const access: Area = {
     { path: '/sessions', scope: read, render: () => <SessionsPage /> },
     { path: '/sessions/:id', scope: records, render: ({ params }) => <SessionPage key={params.id} id={params.id} /> },
     { path: '/sessions/:id/live', scope: records, render: ({ params }) => <LiveSessionPage key={params.id} id={params.id} /> },
+    { path: '/sessions/:id/join/:share', scope: records, render: ({ params }) => <JoinSessionPage key={params.id + '/' + params.share} id={params.id} share={params.share} /> },
     { path: '/commands', scope: records, render: () => <CommandRecordsPage /> },
     { path: '/file-transfers', scope: records, render: () => <TransfersPage /> },
     { path: '/jobs', scope: records, render: () => <JobsPage /> },

@@ -99,6 +99,7 @@ components:
             share.not_found, share.unavailable,
             access.denied, command.blocked, rule.not_found, rule.changed, rule.direct, group.not_found, subject.not_found, import.bad_file, schedule.not_found,
             session.not_live, session.terminate_forbidden, session.terminated, session.lock_forbidden, session.not_lockable,
+            session.share_forbidden, session.not_shareable, session.share_not_found, session.join_forbidden, session.participant_not_found,
             job.not_found, records.unavailable]
         docs:
           type: string
@@ -1273,6 +1274,51 @@ components:
         live: {type: boolean, description: Open now}
         locked: {$ref: "#/components/schemas/SessionLock"}
         page: {type: string, format: uri, description: "Sign in to the console to open this session and its replay. Provided when public_url is configured and the caller may read the session."}
+        participants:
+          type: array
+          description: "The people who joined the session through a share, each time they joined (on a live session's detail, so far)"
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              principal: {type: string}
+              share: {type: string}
+              mode: {type: string, enum: [watch, type], description: "What they could do, as their own access allowed"}
+              joined: {type: string, format: date-time}
+              left: {type: string, format: date-time}
+    SessionShare:
+      type: object
+      description: >-
+        A share of a live session: whose session on which machine and account, with whom (person, or a link any
+        person signed in may use), to watch or to watch and type, made by whom and until when. capped, for a
+        person, says why they would only watch though the share lets them type, as their access stands
+        (access.denied: no shell there as that account; machine.forbidden: not the machine at all). code, a
+        link's secret, is given only when the link is made; url is the console's page that joins through it.
+      properties:
+        id: {type: string}
+        session: {type: string}
+        machine: {type: string}
+        account: {type: string}
+        owner: {type: string, description: Whose session it is}
+        person: {type: string, description: Whom it is shared with; absent for a link}
+        link: {type: boolean}
+        mode: {type: string, enum: [watch, type]}
+        by: {type: string}
+        created: {type: string, format: date-time}
+        expires: {type: string, format: date-time}
+        capped: {type: string, enum: [access.denied, machine.forbidden, ssh.paused]}
+        code: {type: string}
+        url: {type: string}
+    Participant:
+      type: object
+      description: "Someone in a shared session now: what they may do (type, or watch), and why they only watch when the share lets them type (capped, as in SessionShare)"
+      properties:
+        id: {type: string}
+        name: {type: string}
+        share: {type: string}
+        mode: {type: string, enum: [watch, type]}
+        joined: {type: string, format: date-time}
+        capped: {type: string, enum: [access.denied, machine.forbidden, ssh.paused]}
     TerminalPrefs:
       type: object
       additionalProperties: false
@@ -1315,6 +1361,7 @@ components:
                   exit: {type: integer}
                   started: {type: string, format: date-time}
                   ms: {type: integer}
+                  by: {type: string, description: "Who entered it, when not the session's own user but someone who joined it through a share"}
     Location:
       type: object
       description: A probe location, as in the catalogue's locations list (docs/guide/monitoring.md)
@@ -4264,6 +4311,159 @@ paths:
                   session: {type: string}
                   locked: {type: "null", description: "null: the session is not locked"}
         default: {$ref: "#/components/responses/Error"}
+  /sessions/{id}/shares:
+    post:
+      tags: [Machines & SSH]
+      summary: Share a live terminal session with a person, or as a link
+      description: >-
+        Scope: machines:write or machines:ssh, and a person who may end the session: its own person, or a
+        person with machines:write who may see it (session.share_forbidden otherwise; agents and tokens never
+        share). Only a session with a terminal (a shell, or a command run with one) can be shared
+        (session.not_shareable otherwise). Give person, an account's name, or link true; mode watch or type;
+        minutes, 10 to 1440. The share ends at its expiry, when someone ends it, or with the session. A person
+        who may not see the session themselves cannot be given it (session.join_forbidden): a share widens
+        nobody's access. Typing also takes the joiner's own shell on the machine as the session's account,
+        checked when they join; capped says, for a person, that they would only watch as their access stands.
+        A link's code comes once, in this answer, with url, the console's page that joins through it: Beacon
+        keeps only its SHA-256. A session has at most 20 shares. Audited (ssh_share) and echoed to the chat.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mode, minutes]
+              properties:
+                person: {type: string, description: "An account's name; or link"}
+                link: {type: boolean, description: "A link any person signed in to the console may use; or person"}
+                mode: {type: string, enum: [watch, type]}
+                minutes: {type: integer, minimum: 10, maximum: 1440}
+      responses:
+        "201":
+          description: Shared
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SessionShare"}
+        default: {$ref: "#/components/responses/Error"}
+    get:
+      tags: [Machines & SSH]
+      summary: What a live session is shared with, and who is in it
+      description: >-
+        Scope: machines:write or machines:ssh, and a person who may end the session (session.share_forbidden
+        otherwise). The shares, without links' codes, and who is in the session through them now.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The shares and the participants
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  shares: {type: array, items: {$ref: "#/components/schemas/SessionShare"}}
+                  participants: {type: array, items: {$ref: "#/components/schemas/Participant"}}
+        default: {$ref: "#/components/responses/Error"}
+  /sessions/{id}/shares/{share}:
+    delete:
+      tags: [Machines & SSH]
+      summary: End a share of a live session
+      description: >-
+        Scope: machines:write or machines:ssh, and a person who may end the session (session.share_forbidden
+        otherwise). Whoever joined through it leaves, told why; everyone in the session sees a line. Audited
+        (ssh_share_end) and echoed to the chat. A share that ended or expired already gets
+        session.share_not_found.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: share, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Ended
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: {type: string}
+                  share: {type: string}
+                  ended: {type: boolean}
+        default: {$ref: "#/components/responses/Error"}
+  /sessions/{id}/participants/{name}:
+    delete:
+      tags: [Machines & SSH]
+      summary: Remove a person from a shared session
+      description: >-
+        Scope: machines:write or machines:ssh, and a person who may end the session (session.share_forbidden
+        otherwise). Every place the person called name has in the session closes, told why, and none of its
+        shares lets them in again. Audited (ssh_share_remove) and echoed to the chat. Someone who is not in it
+        gets session.participant_not_found.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: {type: string}
+                  removed: {type: string}
+        default: {$ref: "#/components/responses/Error"}
+  /sessions/{id}/shares/{share}/join:
+    get:
+      tags: [Machines & SSH]
+      summary: Join a shared live session (WebSocket)
+      description: |
+        A person's console session only, from Beacon's own pages (auth.cross_origin otherwise), with the
+        session's CSRF secret in the csrf query parameter (auth.csrf otherwise) and sessions:read or
+        machines:ssh; agents and tokens never join. A link's share takes its code. Upgrades to a WebSocket. The
+        server sends JSON text messages: first a header, as for watching
+        (`{"type":"header","session":{…Session},"cols":120,"rows":40,"participants":[…]}`), with `you` (the
+        person's Participant: mode type or watch, and capped when the share lets them type but their own access
+        gives them no shell on the machine as the session's account), `copy` and `paste` (as the access rules
+        say for them) and `watermark`; then the session's events as GET /sessions/{id}/live sends them, n
+        and p included, the last n before the end saying why Beacon closed their place (removed, the share
+        ended or expired, their access ended). Or, instead of the header, `{"type":"error","code":…,"error":…}`
+        with a stable code: session.share_not_found (no such share for them: ended, expired, someone else's,
+        or a wrong code), session.join_forbidden (they may not see the session, or were removed from it),
+        session.not_live, session.not_found, bad_input (their own session). The browser sends what is typed as
+        the browser terminal does (binary messages, `{"type":"input"|"paste","data":…}`); with mode type it
+        reaches the machine as the session's own input does (dropped while the session is locked, screened by
+        the command rules, theirs and the session's, recorded with a marker naming them); with watch it is
+        dropped. Joining and leaving are audited (ssh_share_join, ssh_share_leave), echoed to the chat, marked
+        in the recording and shown to everyone in the session.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: share, in: path, required: true, schema: {type: string}}
+        - {name: csrf, in: query, required: true, schema: {type: string}}
+        - {name: code, in: query, schema: {type: string}, description: "A link's code"}
+      responses:
+        "101": {description: Switching protocols}
+        default: {$ref: "#/components/responses/Error"}
+  /shared-sessions:
+    get:
+      tags: [Machines & SSH]
+      summary: Live sessions shared with me
+      description: >-
+        Scope: sessions:read or machines:ssh, and a person (auth.person_required otherwise). The shares made to
+        the person calling, of live sessions they may see, newest first, each with url, the console's page that
+        joins through it, and capped when they would only watch though the share lets them type. Links are not
+        listed: they are opened by their address.
+      responses:
+        "200":
+          description: The shares
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  shares: {type: array, items: {$ref: "#/components/schemas/SessionShare"}}
+        default: {$ref: "#/components/responses/Error"}
   /sessions/{id}/live:
     get:
       tags: [Machines & SSH]
@@ -4277,7 +4477,11 @@ paths:
         session started, as in its recording), `{"type":"r","t":…,"data":"132x43"}` (resize),
         `{"type":"m","t":…,"data":"systemctl status nginx"}` (a command starts, or a marker from Beacon such as
         "beacon: alice locked the session"), `{"type":"x","t":…,"data":"0"}`
-        (exit status), and `{"type":"end"}` when the session ends. What is typed is not sent. The client sends
+        (exit status), `{"type":"l","locked":{…SessionLock}}` when someone locks the session (without locked
+        when they unlock it), and `{"type":"end"}` when the session ends. A shared session adds
+        `{"type":"n","data":"beacon: bob joined the session to watch and type"}` (a line for everyone in it:
+        someone joined or left, or locked or unlocked it) and `{"type":"p","participants":[…Participant]}` (who
+        is in it now); the header has `participants` too. What is typed is not sent. The client sends
         nothing; closing the socket stops watching. A session that is not open gets session.not_live.
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4296,7 +4500,9 @@ paths:
         as binary messages and `{"type":"resize","cols":120,"rows":36}`; the server sends the shell's output
         as binary messages and JSON text messages: `{"type":"ready","sessionId":…,"machine":…}`,
         `{"type":"locked","sessionId":…,"by":"alice","reason":…}` and `{"type":"unlocked","sessionId":…}` when someone
-        locks the session and lets it go on, `{"type":"exit","sessionId":…,"exitCode":0}`, or `{"type":"error","code":…,"message":…}` with a
+        locks the session and lets it go on, `{"type":"participants","sessionId":…,"participants":[…Participant]}` when
+        someone joins it through a share or leaves (none when nobody is in it),
+        `{"type":"exit","sessionId":…,"exitCode":0}`, or `{"type":"error","code":…,"message":…}` with a
         stable code (machine.disconnected, machine.unreachable, machine.auth_refused, machine.forbidden, access.denied, ssh.paused,
         ssh.disabled, session.terminated) and the reason in the person's language. Agents use SSH or
         run_command instead.
