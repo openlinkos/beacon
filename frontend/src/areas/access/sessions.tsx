@@ -43,7 +43,7 @@ export function SessionsPage() {
     { key: 'machine', header: t('Machine'), render: s => <span><strong>{s.machine}</strong>{s.account && <small className="muted-text"> {s.account}</small>}</span>, value: s => s.machine + ' ' + (s.account ?? '') },
     {
       key: 'kind', header: t('What'), value: s => s.kind + ' ' + (s.command ?? ''),
-      render: s => <span className="session-what"><Tag name={kindText(t, s.kind)} />{s.database && <Tag name={databaseText(s.database.kind)} />}{s.command && <code className="mono-text">{s.command}</code>}</span>,
+      render: s => <span className="session-what"><Tag name={kindText(t, s.kind)} />{s.protocol === 'telnet' && <Tag name="Telnet" />}{s.database && <Tag name={databaseText(s.database.kind)} />}{s.command && <code className="mono-text">{s.command}</code>}</span>,
     },
     {
       key: 'duration', header: t('Duration'), width: '110px', phone: false, value: s => (s.ended ? Date.parse(s.ended) - Date.parse(s.started) : Infinity),
@@ -308,6 +308,7 @@ export function SessionPage({ id }: { id: string }) {
         <div><dt>{t('Ended')}</dt><dd>{s.ended ? format.dateTime(s.ended) : '–'}</dd></div>
         <div><dt>{t('Exit status')}</dt><dd>{s.exit ?? '–'}</dd></div>
         <div><dt>{t('Through')}</dt><dd>{s.via}</dd></div>
+        {s.protocol === 'telnet' && <div><dt>{t('Protocol')}</dt><dd>Telnet</dd></div>}
         {s.gateway && <div><dt>{t('Gateway')}</dt><dd><a href={href('/machines/' + enc(s.gateway))}>{s.gateway}</a></dd></div>}
         <div><dt>{t('Bytes in and out')}</dt><dd>{s.bytes_in} / {s.bytes_out}</dd></div>
         {s.locked && <div><dt>{t('Locked')}</dt><dd>{t('By {who}', { who: s.locked.by }) + (s.locked.reason ? ': ' + s.locked.reason : '')}</dd></div>}

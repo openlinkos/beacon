@@ -42,7 +42,8 @@ type terminalServerMessage struct {
 	By           string                `json:"by,omitempty"`     // locked: who locked the session
 	Reason       string                `json:"reason,omitempty"` // locked: why, when they said
 	Machine      string                `json:"machine,omitempty"`
-	User         string                `json:"user,omitempty"` // ready: the account signed in as
+	User         string                `json:"user,omitempty"`     // ready: the account signed in as
+	Protocol     string                `json:"protocol,omitempty"` // ready: ssh, or telnet on a Telnet device
 	// Copy and Paste say whether the access rules let the person copy from and paste into the
 	// terminal (ready); Watermark the name to show over it, none for no watermark.
 	Copy      *bool  `json:"copy,omitempty"`
@@ -59,6 +60,10 @@ func terminalFailure(l i18n.Lang, err error) (code, message string) {
 	switch {
 	case errors.Is(err, sshgate.ErrDisconnected):
 		return "machine.disconnected", i18n.T(l, "Machine not connected: start the connector on the machine")
+	case errors.Is(err, sshgate.ErrTelnet):
+		return "machine.telnet", i18n.T(l, "This is a Telnet device: a person opens it in the console's terminal")
+	case errors.Is(err, sshgate.ErrTelnetUnreachable):
+		return "machine.unreachable", i18n.T(l, "Beacon could not reach the Telnet device: check its address, the firewall and its Telnet service")
 	case errors.Is(err, sshgate.ErrUnreachable):
 		return "machine.unreachable", i18n.T(l, "Beacon could not reach the machine: check its address, firewall and SSH service")
 	case errors.Is(err, sshgate.ErrAuthRefused):
@@ -127,7 +132,7 @@ func (s *Server) machineTerminal(w http.ResponseWriter, r *http.Request) {
 			mu.Lock()
 			sessionID = st.ID
 			mu.Unlock()
-			_ = ws.WriteJSON(terminalServerMessage{Type: "ready", SessionID: st.ID, Machine: name, User: st.Account,
+			_ = ws.WriteJSON(terminalServerMessage{Type: "ready", SessionID: st.ID, Machine: name, User: st.Account, Protocol: st.Protocol,
 				Copy: &st.Copy, Paste: &st.Paste, Watermark: st.Watermark})
 		},
 		Output: ws.WriteBinary,

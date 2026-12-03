@@ -35,14 +35,17 @@ type MachineView struct {
 	Address             string `json:"address"`
 	// Gateway is the machine Beacon reaches it through (Address is then in the gateway's network);
 	// GatewayFor lists the machines that go through it.
-	Gateway    string    `json:"gateway,omitempty"`
-	GatewayFor []string  `json:"gateway_for,omitempty"`
-	User       string    `json:"user"` // the default account
-	HostKey    string    `json:"host_key_fingerprint"`
-	Critical   bool      `json:"critical,omitempty"`
-	Note       string    `json:"note,omitempty"`
-	Added      time.Time `json:"added"`
-	AddedBy    string    `json:"added_by,omitempty"`
+	Gateway    string   `json:"gateway,omitempty"`
+	GatewayFor []string `json:"gateway_for,omitempty"`
+	// Protocol is ssh, or telnet for a Telnet device, which people reach in the console's terminal only
+	// and which has no host key.
+	Protocol string    `json:"protocol"`
+	User     string    `json:"user"` // the default account
+	HostKey  string    `json:"host_key_fingerprint"`
+	Critical bool      `json:"critical,omitempty"`
+	Note     string    `json:"note,omitempty"`
+	Added    time.Time `json:"added"`
+	AddedBy  string    `json:"added_by,omitempty"`
 	// Accounts are the machine's accounts, the default first; Platform linux or other; Labels its
 	// labels; Groups the IDs of the machine groups it sits in.
 	Accounts []store.MachineAccount `json:"accounts"`
@@ -66,7 +69,7 @@ type MachineView struct {
 
 // view is a machine as the API shows it to t.
 func (g *Gate) view(m store.Machine, t store.Principal) MachineView {
-	v := MachineView{Name: m.Name, Version: m.MetadataVersion, Address: m.Address, Gateway: m.Gateway, User: m.User, HostKey: fingerprint(m.HostKey), Critical: m.Critical,
+	v := MachineView{Name: m.Name, Version: m.MetadataVersion, Address: m.Address, Gateway: m.Gateway, Protocol: m.ProtocolName(), User: m.User, HostKey: fingerprint(m.HostKey), Critical: m.Critical,
 		Note: m.Note, Added: m.Added, AddedBy: m.AddedBy, Reachable: t.Reaches(m.Name), Registration: m.Registration(),
 		Accounts: m.AccountList(), Platform: m.PlatformName(), Labels: m.Labels, Groups: m.Groups, Access: t.Grants(m)}
 	if v.Labels == nil {
@@ -135,7 +138,8 @@ func (g *Gate) List(who Actor, address string) (Machines, error) {
 		v := g.view(m, t)
 		v.GatewayFor = users[m.Name]
 		out.Machines = append(out.Machines, v)
-		if v.Reachable && host != "" {
+		if v.Reachable && host != "" && !m.Telnet() { // a Telnet device is not for ssh
+
 			cfg.WriteString(sshHostConfig(m.Name, m.Name, host, port))
 			cfg.WriteString("\n\n")
 		}
@@ -183,7 +187,7 @@ func (g *Gate) Detail(who Actor, name, address string) (MachineDetail, error) {
 			d.Connector.Script = note + d.Connector.Script
 		}
 	}
-	if host, port, err := net.SplitHostPort(address); err == nil && host != "" && d.Machine.Reachable {
+	if host, port, err := net.SplitHostPort(address); err == nil && host != "" && d.Machine.Reachable && !m.Telnet() {
 		d.SSHConfig = sshHostConfig(m.Name, m.Name, host, port)
 		d.KnownHosts = "beacon " + g.HostKey()
 	}
@@ -204,7 +208,7 @@ func (g *Gate) ConnectionConfig(who Actor, address, machine string) (config, kno
 	if host == "" || !ok || !p.Person() || !p.Reaches(machine) {
 		return "", ""
 	}
-	if _, ok := g.d.Store.Machine(machine); !ok {
+	if m, ok := g.d.Store.Machine(machine); !ok || m.Telnet() {
 		return "", ""
 	}
 	config = sshHostConfig("beacon-"+machine, machine, host, port)
@@ -230,6 +234,11 @@ type MachineInput struct {
 	Replace      bool   `json:"replace,omitempty"`
 	ConnectorKey string `json:"connector_key,omitempty"`
 	HostKey      string `json:"host_key,omitempty"`
+	// Protocol is ssh (none) or telnet, for a Telnet device people reach in the console's terminal: at
+	// its address (port 23 by default) or through a gateway, with no host key, nothing to set up on it,
+	// and its accounts only names for access rules (telnet.go). Like the address, it changes only when
+	// the machine is added again with Replace.
+	Protocol string `json:"protocol,omitempty"`
 	// Accounts are the machine's accounts (the first the default, unless User names another); Platform
 	// linux or other; Labels its labels; Groups the machine groups it sits in.
 	Accounts []store.MachineAccount `json:"accounts,omitempty"`
@@ -284,8 +293,16 @@ func (g *Gate) Add(ctx context.Context, who Actor, in MachineInput) (Added, erro
 	}
 	addr := strings.TrimSpace(in.Address)
 	in.Gateway = strings.TrimSpace(in.Gateway)
+	proto, err := store.NormalProtocol(in.Protocol)
+	if err != nil {
+		return Added{}, fmt.Errorf("%w: %w", ErrBadInput, err)
+	}
+	telnet := proto == store.ProtocolTelnet
 	if addr == store.ConnectorAddress {
-		if in.Gateway != "" {
+		switch {
+		case telnet:
+			return Added{}, fmt.Errorf("%w: a Telnet device is reached at its address, or through a gateway in its network; it runs no connector", ErrBadInput)
+		case in.Gateway != "":
 			return Added{}, fmt.Errorf("%w: a machine behind NAT connects out to Beacon itself and goes through no gateway", ErrBadInput)
 		}
 		return g.addConnector(ctx, who, in)
@@ -294,7 +311,11 @@ func (g *Gate) Add(ctx context.Context, who Actor, in MachineInput) (Added, erro
 		return Added{}, fmt.Errorf("%w: connector_key and host_key are for a machine behind NAT, added with the address %s; Beacon pins the host key of a machine it dials itself", ErrBadInput, store.ConnectorAddress)
 	}
 	if _, _, err := net.SplitHostPort(addr); err != nil {
-		addr = net.JoinHostPort(addr, "22")
+		port := "22"
+		if telnet {
+			port = "23"
+		}
+		addr = net.JoinHostPort(addr, port)
 	}
 	h, port, _ := net.SplitHostPort(addr)
 	if n, err := strconv.Atoi(port); h == "" || err != nil || n < 1 || n > 65535 {
@@ -326,8 +347,10 @@ func (g *Gate) Add(ctx context.Context, who Actor, in MachineInput) (Added, erro
 	if why := g.d.Store.MachineAlias(store.Machine{Name: in.Name, Address: addr, Gateway: in.Gateway}); why != "" { // before Beacon dials it
 		return Added{}, aliasError(why)
 	}
+	if telnet {
+		return g.addTelnet(ctx, who, in, addr, old, exists)
+	}
 	var keys hostKeySet
-	var err error
 	if in.Gateway != "" {
 		keys, err = g.hostKeysVia(ctx, gw, store.Machine{Name: in.Name, Address: addr, User: in.User}, who, local)
 		if err != nil && !errors.Is(err, ErrForbidden) && !errors.Is(err, ErrUnreachable) {
@@ -370,9 +393,50 @@ func (g *Gate) Add(ctx context.Context, who Actor, in MachineInput) (Added, erro
 	return Added{Machine: g.view(m, t), TrustedUserCAKey: g.CAPublicKey(), Setup: g.machineSetup(m)}, nil
 }
 
+// addTelnet adds the Telnet device in at addr, in place of old when it exists, once Add has checked what
+// adding any machine takes. Beacon does not dial it: a Telnet device shows no host key to pin, and Check
+// connection says whether it answers. It needs nothing on its side, and runs no setup.
+func (g *Gate) addTelnet(ctx context.Context, who Actor, in MachineInput, addr string, old store.Machine, exists bool) (Added, error) {
+	if in.Platform == "" {
+		in.Platform = store.PlatformOther
+	}
+	m := store.Machine{Name: in.Name, Address: addr, Gateway: in.Gateway, Protocol: store.ProtocolTelnet, User: in.User,
+		Critical: in.Critical, Note: strings.TrimSpace(in.Note), Added: g.now().UTC(), AddedBy: who.Name}
+	in.assets(&m)
+	route := addr + " over Telnet"
+	if in.Gateway != "" {
+		route += " through the gateway " + in.Gateway
+	}
+	m, err := g.registerMachine(who, m, old, exists, func(_, m store.Machine) []store.AuditEntry {
+		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Action: "machine_add", Target: m.Name, Detail: route}}
+	})
+	if err != nil {
+		return Added{}, err
+	}
+	if exists { // what was open on the machine it replaces closes, and a connector it had ends
+		g.connectors.close(in.Name)
+		g.Recheck()
+	}
+	if !in.quiet {
+		if in.Gateway != "" {
+			g.post(ctx, i18n.T(g.lang(), "%s added Telnet device %s (%s through the gateway %s)", who.Name, m.Name, addr, in.Gateway))
+		} else {
+			g.post(ctx, i18n.T(g.lang(), "%s added Telnet device %s (%s)", who.Name, m.Name, addr))
+		}
+	}
+	if m.Critical && (!exists || !old.Critical) {
+		g.postCriticalNames(ctx, m.Name)
+	}
+	t, _ := g.principal(who)
+	return Added{Machine: g.view(m, t)}, nil
+}
+
 // machineSetup is what a machine Beacon dials needs, as root: the certificate authority, trusted for
-// the machine's accounts alone, and each account.
+// the machine's accounts alone, and each account. A Telnet device needs nothing.
 func (g *Gate) machineSetup(m store.Machine) string {
+	if m.Telnet() {
+		return ""
+	}
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "echo '%s' > /etc/ssh/beacon_ca.pub\n", g.CAPublicKey())
 	sb.WriteString(TrustAccounts(m.AccountNames(), ">"))
@@ -415,7 +479,7 @@ func machineVersionError(name string, err error) error {
 		return ErrMachineVersion
 	case errors.Is(err, store.ErrMachineUser), errors.Is(err, store.ErrMachineAccounts), errors.Is(err, store.ErrMachineLabels),
 		errors.Is(err, store.ErrMachineGroups), errors.Is(err, store.ErrMachinePlatform), errors.Is(err, store.ErrMachineDatabases),
-		errors.Is(err, store.ErrMachineGateway):
+		errors.Is(err, store.ErrMachineGateway), errors.Is(err, store.ErrMachineProtocol):
 		return fmt.Errorf("%w: %w", ErrBadInput, err)
 	case errors.Is(err, store.ErrGatewayInUse):
 		return fmt.Errorf("%w: %s", ErrGatewayInUse, strings.TrimPrefix(err.Error(), store.ErrGatewayInUse.Error()+": "))

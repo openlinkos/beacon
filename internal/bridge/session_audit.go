@@ -18,7 +18,7 @@ func (b *Bridge) FilterSessionAudit(p store.Principal, entries []store.AuditEntr
 	}
 	for i := range entries {
 		switch strings.TrimSuffix(entries[i].Action, "_refused") {
-		case "ssh_exec", "ssh_shell", "ssh_file", "ssh_sftp", "ssh_subsystem", "ssh_forward":
+		case "ssh_exec", "ssh_shell", "ssh_file", "ssh_sftp", "ssh_subsystem", "ssh_forward", "telnet_shell":
 			if full && p.IsAll() && p.Covers(entries[i].Target) {
 				continue
 			}

@@ -47,6 +47,9 @@ func (e *echoer) line(r store.SessionRecord) string {
 		if d >= time.Minute {
 			took = i18n.T(lang, "%d min", int(d.Minutes()))
 		}
+		if r.Protocol == store.ProtocolTelnet {
+			return i18n.T(lang, "used Telnet for %s, %d lines entered", took, r.Commands)
+		}
 		return i18n.T(lang, "used a shell for %s, %d commands", took, r.Commands)
 	case "sftp":
 		return i18n.T(lang, "transferred files")

@@ -38,8 +38,9 @@ var ErrSSHCheckUnavailable = errors.New("could not prepare or audit the machine 
 var errCheckHostKey = errors.New("the machine presented a different host key")
 
 // SSHCheck reports a point-in-time attempt by Beacon. Ready means the pinned key matched and
-// the machine accepted Beacon's certificate. The check never asks the machine to open a session.
-// Route is direct, connector or gateway; Gateway names the machine's gateway on the last.
+// the machine accepted Beacon's certificate; on a Telnet device, that it answered (telnet.go). The
+// check never asks the machine to open a session. Route is direct, connector or gateway; Gateway names
+// the machine's gateway on the last.
 type SSHCheck struct {
 	ID        string         `json:"check_id"`
 	Machine   string         `json:"machine"`
@@ -52,7 +53,7 @@ type SSHCheck struct {
 // CheckSSH checks a single enrolled machine through the ordinary SSH authorization and pause
 // policy. A nonempty registration binds the console form to the page that offered the check.
 func (g *Gate) CheckSSH(ctx context.Context, who Actor, machine, registration string) (SSHCheck, error) {
-	m, err := g.admit(who, machine, "")
+	m, err := g.admitAny(who, machine, "")
 	if err != nil {
 		return SSHCheck{}, err
 	}
@@ -98,7 +99,12 @@ func (g *Gate) CheckSSH(ctx context.Context, who Actor, machine, registration st
 		return SSHCheck{}, ErrSSHCheckUnavailable
 	}
 	text := i18n.T(g.lang(), "could not verify machine SSH")
-	if result.Status == SSHCheckReady {
+	switch {
+	case m.Telnet() && result.Status == SSHCheckReady:
+		text = i18n.T(g.lang(), "reached the Telnet device, which answered")
+	case m.Telnet():
+		text = i18n.T(g.lang(), "could not reach the Telnet device")
+	case result.Status == SSHCheckReady:
 		text = i18n.T(g.lang(), "verified the machine's host key and SSH certificate login")
 	}
 	g.echo.queue(who.Name, m.Name, text)
@@ -112,7 +118,7 @@ func (g *Gate) stillCheck(who Actor, m store.Machine, actions ...string) error {
 	if cur, ok := g.d.Store.Machine(m.Name); ok && !cur.HasAccount(m.User) {
 		return ErrMachineChanged // the account it signed in as is no longer the machine's
 	}
-	current, err := g.admit(who, m.Name, m.User, actions...)
+	current, err := g.admitAny(who, m.Name, m.User, actions...)
 	if err != nil {
 		return err
 	}
@@ -123,6 +129,9 @@ func (g *Gate) stillCheck(who Actor, m store.Machine, actions ...string) error {
 }
 
 func (g *Gate) checkMachine(ctx context.Context, m store.Machine, who Actor, id string) (SSHCheckStatus, error) {
+	if m.Telnet() {
+		return g.checkTelnet(ctx, m, who, id)
+	}
 	var relay *connector
 	if m.Connector() {
 		relay = g.connectors.get(m.Name)

@@ -69,9 +69,13 @@ func (l *lineScreen) screen(p []byte) []byte {
 		case c == '\r' || c == '\n':
 			typed := strings.TrimSpace(string(l.line))
 			l.line = l.line[:0]
-			if typed != "" && l.atPrompt() && l.blocked(typed) {
-				out = append(out, 0x05, 0x15) // end of line, then erase it: the shell runs nothing
-				continue
+			if typed != "" && l.atPrompt() {
+				block, risk := l.blocked(typed)
+				if block {
+					out = append(out, 0x05, 0x15) // end of line, then erase it: the shell runs nothing
+					continue
+				}
+				l.entered(typed, risk)
 			}
 		case c == 0x7f || c == 0x08:
 			if len(l.line) > 0 {
@@ -94,9 +98,24 @@ func (l *lineScreen) screen(p []byte) []byte {
 	return out
 }
 
+// entered tells the shell's log a line entered, with its risk: a Telnet device's transcript is its lines
+// (shellLog.enteredLine).
+func (l *lineScreen) entered(typed, risk string) {
+	_, shell, _ := l.s.parts()
+	if shell == nil {
+		return
+	}
+	var by *Actor
+	if l.by != nil {
+		who := l.by.who
+		by = &who
+	}
+	shell.enteredLine(typed, by, risk)
+}
+
 // blocked applies the command rules to a typed line. A block rule withholds it; without the shell
-// integration the line is also what is recorded, with an alert rule's risk.
-func (l *lineScreen) blocked(typed string) bool {
+// integration the line is also what is recorded, with an alert rule's risk, which it returns.
+func (l *lineScreen) blocked(typed string) (bool, string) {
 	who, rec := l.who, l.s.record()
 	var by *Actor
 	if l.by != nil { // entered through a share: theirs, on the record
@@ -119,7 +138,7 @@ func (l *lineScreen) blocked(typed string) bool {
 			if l.by != nil && l.by.tell != nil {
 				l.by.tell(msg)
 			}
-			return true
+			return true, ""
 		}
 		rules = append(rules, found{r, ok})
 	}
@@ -133,8 +152,9 @@ func (l *lineScreen) blocked(typed string) bool {
 		}
 		l.s.flag(v.risk)
 		l.g.recordCommand(who, rec, "shell", typed, l.s.offset(), nil, 0, v)
+		return false, v.risk
 	}
-	return false
+	return false, ""
 }
 
 // commandVerdictAsync is commandVerdict for a rule already found, telling the chat without waiting:

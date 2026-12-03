@@ -56,6 +56,7 @@ func gateProblem(err error) (int, string, bool) {
 		{sshgate.ErrExists, http.StatusConflict, "machine.exists"},
 		{sshgate.ErrAlias, http.StatusConflict, "machine.alias"},
 		{sshgate.ErrGatewayInUse, http.StatusConflict, "machine.gateway_in_use"},
+		{sshgate.ErrTelnet, http.StatusConflict, "machine.telnet"},
 		{sshgate.ErrResumeByPerson, http.StatusForbidden, "ssh.resume_forbidden"},
 		{sshgate.ErrNoFile, http.StatusNotFound, "file.not_found"},
 		{sshgate.ErrNotRegular, http.StatusBadRequest, "file.not_regular"},
