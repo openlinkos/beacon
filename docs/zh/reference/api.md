@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-95691ff5
+sourceHash: sha256-6a47e787
 ---
 
 # REST API
@@ -198,6 +198,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `DELETE /api/v1/machines/{name}` | `machines:write` | 移除一台机器；它的会话记录保留 |
 | `PUT /api/v1/machines/{name}/connector` | `machines:write` | 设置或更换 NAT 后面的机器连出来用的密钥；用旧密钥建立的连接会被关掉 |
 | `POST /api/v1/machines/{name}/check` | `machines:ssh` | 检查有权访问的机器的登记路径、主机密钥和证书验证。无需请求正文，也无需打开远程会话 |
+| `POST /api/v1/machines/{name}/setup` | `machines:write`，且必须是人 | `{username, password \| private_key, passphrase?, sudo_password?}`：登录一次，核对固定的主机密钥，以 root 身份执行机器需要的命令，再检查 SSH；登录信息不会保存（[添加机器](../guide/machines.md#add-a-machine)） |
 | `GET /api/v1/machines/{name}/access` | `status:read` 或 `machines:ssh`，并且是人或有 `machines:write` | 谁能到达这台机器：每个人、Agent 和令牌，以哪些账号、能做什么、经由哪些规则 |
 | `POST /api/v1/machines/import` | `machines:write`，并能访问全部机器 | 一个 CSV 机器文件（请求体本身，`text/csv`，或 `{"csv": "..."}`）：每一行按添加机器时的规则检查；带 `?commit=true` 时添加没有问题的行，每台固定主机密钥。`{"rows": [...]}` 把预览返回的行发回来（[从文件导入机器](../guide/machines.md#import-machines)）；文件不是机器的 CSV 时返回 `import.bad_file` |
 | `PUT /api/v1/machines/{name}/favourite`、`DELETE /api/v1/machines/{name}/favourite` | `status:read` 或 `machines:ssh`，并且是人 | 给自己收藏这台机器，或取消收藏；列表里标为 `favourite`，`?state=favourite` 只留下收藏的。只是偏好，不给任何权限 |
@@ -639,6 +640,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `auth.forbidden` | 403 | 请求不是同源的，而 WebSocket 必须同源 |
 | `machine.unreachable` | 503 | Beacon 连不上这台机器 |
 | `machine.auth_refused` | 503 | 机器用固定的主机密钥应答了，但拒绝了 Beacon 为这个账号签发的证书：机器上没有这个账号，或者它的 sshd 不信任 Beacon 的证书颁发机构（[添加机器](../guide/machines.md#add-a-machine)） |
+| `machine.setup_failed` | 503 | **替我设置**没有完成：机器拒绝了登录或 sudo，或者某条命令失败；消息里有机器的回答 |
 | `machine.disconnected` | 503 | 机器在 NAT 后面，它的连接器没有连上 |
 | `machine.exists` | 409 | 已有同名机器；要替换请明确指定 |
 | `machine.alias` | 409 | 另一台机器已用这个地址或主机密钥：一台机器只有一条记录 |

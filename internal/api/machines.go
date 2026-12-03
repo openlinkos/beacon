@@ -41,6 +41,7 @@ func (s *Server) gateError(w http.ResponseWriter, err error) {
 		{sshgate.ErrForbidden, http.StatusForbidden, "machine.forbidden"},
 		{sshgate.ErrUnreachable, http.StatusServiceUnavailable, "machine.unreachable"},
 		{sshgate.ErrAuthRefused, http.StatusServiceUnavailable, "machine.auth_refused"},
+		{sshgate.ErrSetupFailed, http.StatusServiceUnavailable, "machine.setup_failed"},
 		{sshgate.ErrExists, http.StatusConflict, "machine.exists"},
 		{sshgate.ErrAlias, http.StatusConflict, "machine.alias"},
 		{sshgate.ErrResumeByPerson, http.StatusForbidden, "ssh.resume_forbidden"},
@@ -121,6 +122,20 @@ func (s *Server) sshPause(paused bool) handler {
 
 func (s *Server) checkMachineSSH(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	out, err := s.SSH.CheckSSH(r.Context(), gateActor(who), r.PathValue("name"), "")
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// setupMachine sets a machine up with a login on it given once (POST, never logged).
+func (s *Server) setupMachine(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in sshgate.SetupInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	out, err := s.SSH.SetupMachine(r.Context(), gateActor(who), r.PathValue("name"), in)
 	if err != nil {
 		s.gateError(w, err)
 		return

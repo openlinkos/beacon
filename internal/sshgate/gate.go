@@ -77,6 +77,9 @@ type Deps struct {
 type Gate struct {
 	d   Deps
 	key ssh.Signer // the throwaway key every certificate is issued for
+	// testSetupScript stands in for what a setup runs as root (setup.go), so that tests never touch the
+	// machine they run on.
+	testSetupScript func(store.Machine) string
 
 	mu   sync.Mutex
 	open map[uint64]tracked // what is open on the channel: agent connections, tool calls

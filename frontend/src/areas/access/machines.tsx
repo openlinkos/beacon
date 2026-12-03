@@ -434,6 +434,7 @@ function MachineDrawer({ name, groups, paths, onClose, onChanged }: {
   const [showHistory, setShowHistory] = useState(false)
   const history = useResource<History>(showHistory ? '/machines/' + enc(name) + '/history' : null)
   const [editing, setEditing] = useState(false)
+  const [settingUp, setSettingUp] = useState(false)
   const [check, setCheck] = useState<Check | null>(null)
   const [checking, setChecking] = useState(false)
   const [confirm, confirmDialog] = useConfirm()
@@ -550,6 +551,9 @@ function MachineDrawer({ name, groups, paths, onClose, onChanged }: {
             <Section title={t('What the machine needs')} actions={<button type="button" className="button btn-sm" onClick={() => void copyText(detail.data!.connector?.script ?? detail.data!.setup!, t('Copied'))}><Icon name="copy" size="xs" /><span>{t('Copy')}</span></button>}>
               <p className="muted-text">{t('Run as root on the machine: it trusts Beacon\'s certificate authority for its accounts alone.')}</p>
               <pre className="mono-block">{detail.data?.connector?.script ?? detail.data?.setup}</pre>
+              {!detail.data?.connector && m && (
+                <button type="button" className="button btn-sm" onClick={() => setSettingUp(true)}><Icon name="terminal" size="xs" /><span>{t('Set it up for me')}</span></button>
+              )}
             </Section>
           )}
           <Section title={t('Settings history')} actions={!showHistory && <button type="button" className="button btn-sm" onClick={() => setShowHistory(true)}><Icon name="history" size="xs" /><span>{t('Show')}</span></button>}>
@@ -567,6 +571,7 @@ function MachineDrawer({ name, groups, paths, onClose, onChanged }: {
           </Section>
         </>
       )}
+      {settingUp && m && <SetupMachine name={m.name} onClose={() => setSettingUp(false)} />}
       {editing && m && <EditMachine machine={m} groups={groups} onClose={() => setEditing(false)} onSaved={async () => { setEditing(false); await Promise.all([detail.reload(), onChanged()]) }} />}
       {confirmDialog}
     </Drawer>
@@ -765,3 +770,91 @@ function AddMachine({ groups, onClose, onAdded }: { groups: MachineGroup[]; onCl
   )
 }
 
+type SetupAnswer = { machine: string; output: string; check?: Check }
+
+// SetupMachine has Beacon set a machine up with a login on it given once, as JumpServer pushes accounts:
+// it signs in with the login, checks the pinned host key, runs what the machine needs as root and checks
+// SSH. Beacon keeps nothing of the login (POST /machines/{name}/setup).
+function SetupMachine({ name, onClose }: { name: string; onClose: () => void }) {
+  const { t } = useI18n()
+  const [username, setUsername] = useState('root')
+  const [method, setMethod] = useState<'password' | 'key'>('password')
+  const [password, setPassword] = useState('')
+  const [key, setKey] = useState('')
+  const [passphrase, setPassphrase] = useState('')
+  const [sudo, setSudo] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [answer, setAnswer] = useState<SetupAnswer | null>(null)
+  const [problem, setProblem] = useState('')
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setProblem('')
+    try {
+      setAnswer(await api.post<SetupAnswer>('/machines/' + enc(name) + '/setup', {
+        username: username.trim(),
+        password: method === 'password' ? password : undefined,
+        private_key: method === 'key' ? key : undefined,
+        passphrase: method === 'key' && passphrase ? passphrase : undefined,
+        sudo_password: username.trim() !== 'root' && sudo ? sudo : undefined,
+      }))
+      setPassword('')
+      setKey('')
+      setPassphrase('')
+      setSudo('')
+    } catch (err) {
+      setProblem(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal open title={t('Set up {name}', { name })} onClose={onClose}
+      footer={answer ? <button type="button" className="button primary" onClick={onClose}>{t('Done')}</button> : (
+        <>
+          <button type="button" className="button" onClick={onClose}>{t('Cancel')}</button>
+          <button type="submit" form="machine-setup" className="button primary" disabled={busy || !username.trim() || (method === 'password' ? !password : !key.trim())}>
+            {busy ? t('Setting up…') : t('Set up')}
+          </button>
+        </>
+      )}>
+      {answer ? (
+        <div className="page-stack">
+          {answer.output && <pre className="mono-block">{answer.output}</pre>}
+          {answer.check && <CheckResult check={answer.check} />}
+        </div>
+      ) : (
+        <form id="machine-setup" className="ws-form" onSubmit={e => void submit(e)}>
+          <p className="muted-text">{t('Beacon signs in once with a login on the machine that may act as root, checks the host key it pinned, and runs the lines above as root. It keeps nothing of the login.')}</p>
+          <Field label={t('Username')} htmlFor="setup-user" help={t('root, or an account that may use sudo.')}>
+            <input id="setup-user" value={username} autoComplete="off" spellCheck={false} onChange={e => setUsername(e.target.value)} />
+          </Field>
+          <div className="segmented" role="radiogroup" aria-label={t('Sign in with')}>
+            <button type="button" role="radio" aria-checked={method === 'password'} className={method === 'password' ? 'active' : ''} onClick={() => setMethod('password')}>{t('Password')}</button>
+            <button type="button" role="radio" aria-checked={method === 'key'} className={method === 'key' ? 'active' : ''} onClick={() => setMethod('key')}>{t('Private key')}</button>
+          </div>
+          {method === 'password' ? (
+            <Field label={t('Password')} htmlFor="setup-pw">
+              <input id="setup-pw" type="password" autoComplete="off" value={password} onChange={e => setPassword(e.target.value)} />
+            </Field>
+          ) : (
+            <>
+              <Field label={t('Private key')} htmlFor="setup-key">
+                <textarea id="setup-key" className="mono" rows={5} spellCheck={false} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" value={key} onChange={e => setKey(e.target.value)} />
+              </Field>
+              <Field label={t('Passphrase')} htmlFor="setup-pp">
+                <input id="setup-pp" type="password" autoComplete="off" value={passphrase} onChange={e => setPassphrase(e.target.value)} />
+              </Field>
+            </>
+          )}
+          {username.trim() !== 'root' && (
+            <Field label={t('Sudo password')} htmlFor="setup-sudo" help={t('When sudo asks for a password other than the login\'s. Leave it empty if sudo asks for none, or for the login\'s.')}>
+              <input id="setup-sudo" type="password" autoComplete="off" value={sudo} onChange={e => setSudo(e.target.value)} />
+            </Field>
+          )}
+          {problem && <p className="operation-error">{problem}</p>}
+        </form>
+      )}
+    </Modal>
+  )
+}

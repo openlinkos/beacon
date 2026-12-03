@@ -82,7 +82,7 @@ components:
             auth.challenge_expired, auth.disabled, auth.failed, auth.recent_sign_in, auth.device_scope, device.code_invalid, device.not_found,
             two_factor.unavailable, two_factor.not_pending, two_factor.off, two_factor.required, two_factor.failed, password.weak,
             sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
-            ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.exists, machine.alias,
+            ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.setup_failed, machine.exists, machine.alias,
             machine.changed, machine.version_not_found,
             file.not_found, file.not_regular, file.binary, file.too_large, file.changed, edit.no_match, edit.ambiguous,
             session.not_found, session.recording_unavailable,
@@ -4018,6 +4018,43 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/SSHCheck"}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/{name}/setup:
+    post:
+      tags: [Machines & SSH]
+      summary: Set a machine up with a login on it given once
+      description: >-
+        Scope: machines:write with access to all machines (an owner for a critical machine), and a person: as JumpServer pushes
+        accounts. Beacon signs in once with the login given (root, or an account with sudo; a password or a private key), checks
+        that the machine shows its pinned host key, runs what the machine needs (the certificate authority trusted for its accounts,
+        and the accounts) as root, then Check SSH. Nothing of the login is kept, logged or audited. machine.setup_failed says what
+        the machine said.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username]
+              properties:
+                username: {type: string}
+                password: {type: string, format: password}
+                private_key: {type: string, format: password}
+                passphrase: {type: string, format: password}
+                sudo_password: {type: string, format: password, description: "When sudo asks for a password other than the login's"}
+      responses:
+        "200":
+          description: What the machine said, and Check SSH afterwards
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  machine: {type: string}
+                  output: {type: string}
+                  check: {$ref: "#/components/schemas/SSHCheck"}
         default: {$ref: "#/components/responses/Error"}
   /machines/{name}/search:
     post:
