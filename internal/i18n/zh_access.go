@@ -2,6 +2,7 @@ package i18n
 
 // zhAccess holds the Chinese for machines, SSH access, the terminal, sessions and access rules.
 var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of which mention keys and accounts; no credential here
+	"Add a cluster with its API server and a credential (a ServiceAccount's token, say). An access rule that selects it then lets people and agents use it.": "添加集群时填写它的 API 服务器和一个凭据（例如 ServiceAccount 的令牌）。之后用选中它的授权规则让人和 Agent 使用它。",
 	"Agent %s reaches no machine, so this sign-in reaches none.": "Agent %s 不能访问任何机器，所以这次登录也访问不到任何机器。",
 	"All clusters, clusters added later included":                "全部集群，包括以后添加的集群",
 	"All machines, including ones added later":                   "全部机器，包括以后添加的",
@@ -524,7 +525,6 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Attach to a pod":                               "附加到 Pod",
 	"Port forward from a pod":                       "从 Pod 转发端口",
 	"Add cluster":                                   "添加集群",
-	"Add a cluster with its API server and a credential (a ServiceAccount's token, say). An access rule with the action kube then lets people and agents use it.":                                  "添加集群时填写它的 API 服务器和一个凭据（例如 ServiceAccount 的令牌）。之后用带 kube 动作的访问规则让人和 Agent 使用它。",
 	"Beacon keeps each cluster's credential. People and agents use a cluster with kubectl through Beacon, with their own Beacon credential, and every request, exec and port-forward is recorded.": "Beacon 保管每个集群的凭据。人和 Agent 用自己的 Beacon 凭据通过 Beacon 用 kubectl 使用集群，每个请求、exec 和端口转发都会被记录。",
 	"Beacon forgets its credential, and what is open on it closes at once. What was done on it stays on record.":                                                                                   "Beacon 会删除它的凭据，其上打开的连接立即关闭。在它上面做过的事仍保留在记录中。",
 	"Beacon keeps it sealed and never shows it again.": "Beacon 加密保管它，之后不会再显示。",

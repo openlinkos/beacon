@@ -429,7 +429,7 @@ func TestProxyAuthentication(t *testing.T) {
 	}
 	resp, b = e.do(t, "GET", path, codex, "")
 	reason, msg, code := status(t, b)
-	if resp.StatusCode != http.StatusForbidden || reason != "Forbidden" || code != "kube.forbidden" || !strings.Contains(msg, "action kube") {
+	if resp.StatusCode != http.StatusForbidden || reason != "Forbidden" || code != "kube.forbidden" || !strings.Contains(msg, "a rule that selects the cluster") {
 		t.Fatalf("no rule: %d %s", resp.StatusCode, b)
 	}
 	refused := e.kubeEntries(t, store.KubeRequestAction)[0]
