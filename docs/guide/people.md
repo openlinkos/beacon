@@ -73,7 +73,7 @@ The display name is only how the console shows the person.
 
 ## Passwords {#passwords}
 
-A password has at least 10 characters, is not the username, and is not one of the commonest passwords. An owner may ask more of new passwords ([Password rules](#password-rules)). Beacon keeps only its argon2id hash, compared in constant time.
+A password has at least 10 characters, is not the username, and is not one of the commonest passwords. There are no other rules: Beacon keeps credentials and records their use, and does not police how people choose them. Beacon keeps only the password's argon2id hash, compared in constant time.
 
 - **To change your own**, open **My account** at the foot of the console's sidebar. Give the current password with the new one.
 - **A forgotten password** is reset by an owner, with **Password reset link** on the **People** page, or on the centre with `beacon user reset bob`. That prints a link that is shown once, works once and lasts 30 minutes. With it the person chooses a new password. When the person has a confirmed address and a mail server is set, **Email a password reset link** on their page sends the link there instead, and nobody else sees it.
@@ -90,19 +90,6 @@ A reset link also removes the person's own SSH keys, passkeys and security keys,
 The tokens of the person's agents keep working. The reset page names them, and **Also revoke these tokens now** revokes them with the new password. Otherwise revoke them on the agent's page. A reset also withdraws the invitations and reset links the person made.
 
 **People** lists the reset links not yet used, and **Withdraw** ends one.
-
-### Password rules {#password-rules}
-
-An owner sets rules for new passwords in **Settings › Security**, as Bitwarden sets master password requirements (`security.password`, [Signing in](../reference/config.md#signing-in)):
-
-- **Least length**: from 10, Beacon's own, up to 128 characters.
-- **Kinds of character**: at least this many of the four kinds, lower case, upper case, digits and symbols (0 to 4).
-- **Least strength**: 0 (any) to 4 (strong), by the same estimate the vault's reports use for weak passwords. The username, display name and address count as words an attacker knows.
-- **Refuse breached passwords**: a password found in known data breaches is refused. Beacon asks Have I Been Pwned's range API with only the first five hexadecimal digits of the password's SHA-1, with padding, so that neither the password nor its hash leaves Beacon. Off by default; on only when an owner switches it on. When the API cannot be reached, the new password is refused, not let through unchecked: try again in a minute.
-
-The rules apply whenever a password is set: joining with an invitation or the setup link, changing your own on **My account**, and choosing one with a reset link. There is no way for an owner to set someone's password: an owner makes a reset link, and the person's new password meets the rules there. The join and reset pages and **My account** show the rules in force, and a refusal names the rule a password breaks (`password.too_short`, `password.too_few_kinds`, `password.too_guessable`, `password.breached`).
-
-Passwords already set are not forced to change. When a person signs in with a password, Beacon judges it by the rules in force, and keeps only whether it met them. A password that does not shows a note on **My account**, asking the person to change it, until they do or the owner changes the rules. Nothing else about the password is kept.
 
 ## Two-factor sign-in {#two-factor-sign-in}
 

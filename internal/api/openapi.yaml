@@ -84,8 +84,7 @@ components:
             webauthn.too_many, remembered.not_found,
             two_factor.unavailable, two_factor.not_pending, two_factor.off, two_factor.required, two_factor.failed, password.weak,
             auth.code_expired, two_factor.email_off, two_factor.email_on, two_factor.email_unavailable, two_factor.email_too_soon,
-            two_factor.email_limit, password.too_short, password.too_few_kinds, password.too_guessable, password.breached,
-            password.check_unavailable,
+            two_factor.email_limit,
             sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
             ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.setup_failed, machine.exists, machine.alias,
             machine.changed, machine.version_not_found, machine.gateway_in_use, machine.telnet,
@@ -2403,14 +2402,6 @@ components:
         expires: {type: string, format: date-time, description: "Ten minutes after it was sent"}
         next_at: {type: string, format: date-time, description: "When another may be asked for: 30 seconds later"}
         left: {type: integer, description: "How many more may go for this sign-in, or this session in ten minutes"}
-    PasswordRules:
-      type: object
-      description: "The owner's rules for new sign-in passwords (security.password), beyond Beacon's own: at least 10 characters, not the username, not one of the commonest"
-      properties:
-        min_length: {type: integer, minimum: 10, maximum: 128}
-        min_character_kinds: {type: integer, minimum: 0, maximum: 4, description: "Of lower case, upper case, digits and symbols"}
-        min_strength: {type: integer, minimum: 0, maximum: 4, description: "The least strength, as the vault's reports score it: 0 (guessed at once) to 4 (strong)"}
-        refuse_breached: {type: boolean, description: "Passwords found in known breaches are refused, through Have I Been Pwned's range API"}
     Passkey:
       type: object
       description: A passkey or a security key on your account; Beacon keeps its public key, never anything secret
@@ -3727,7 +3718,7 @@ paths:
       description: >-
         Scope: config:write or accounts:write; not an agent. The sections are general (public URL, proxies,
         language, time zone, branding, links, share-link lifetime, OAuth), security (two-factor sign-in required
-        of everyone, session lifetime, recent sign-in window, the password rules), ssh, storage and alerting (grouping, escalation, the
+        of everyone, session lifetime, recent sign-in window), ssh, storage and alerting (grouping, escalation, the
         Feishu app and group bot, Pushover, Bark, the healthchecks.io ping, agent hooks, change events and the older
         webhook and Slack settings), vault (the hosts API credentials may be sent to, the exposed-password check),
         and email (the system mailer: host, port, security, username, from and from_name, with the secret
@@ -5953,8 +5944,6 @@ paths:
                   terminal: {$ref: "#/components/schemas/TerminalPrefs"}
                   email: {type: string, format: email, description: "A person's address for Beacon's own email"}
                   email_verified: {type: boolean, description: "The person confirmed it: security notices go there"}
-                  password_rules: {$ref: "#/components/schemas/PasswordRules"}
-                  password_below_rules: {type: boolean, description: "A person's password did not meet the password rules in force when they last signed in with it: change it"}
         default: {$ref: "#/components/responses/Error"}
     patch:
       tags: [Identity & Agents]
@@ -6200,9 +6189,7 @@ paths:
         HttpOnly, Secure, SameSite=Strict) for the session lifetime in the security settings. Wrong passwords
         count per address and per username (auth.too_many_failures, 429, with Retry-After); a wrong username and a
         wrong password get the same answer (auth.bad_credentials, 401); a disabled account auth.disabled (403) once
-        the password is right. Every attempt is in the sign-in log. The password given is judged by the
-        owner's password rules, and a person whose password no longer meets them sees a note on My account
-        (password_below_rules on GET /me); only that is kept.
+        the password is right. Every attempt is in the sign-in log.
       security: []
       requestBody:
         required: true
@@ -6393,8 +6380,7 @@ paths:
         No credential. A setup link (beacon setup), an invitation, a password reset link or the link that
         confirms an email address (verify), without its code: its kind, an invitation's role, note, who made
         it and the address it was sent to, the account a reset or a confirmation is for, the address a verify
-        link confirms, the tokens of the person's agents a new password leaves working, and, for a link that
-        sets a password, the password rules it must meet. A link that does not work is link.not_found
+        link confirms, and the tokens of the person's agents a new password leaves working. A link that does not work is link.not_found
         (404: used already, or wrong; counts as a failed attempt from the address), link.expired or
         link.withdrawn (410: whoever made it may no longer make such a link); a setup link once Beacon has
         an account is setup.done (409). Too many failures from the address: auth.too_many_failures (429).
@@ -6416,7 +6402,6 @@ paths:
                   email: {type: string, format: email, description: "Where an invitation was sent; the address a verify link confirms"}
                   expires: {type: string, format: date-time}
                   tokens: {type: array, items: {type: string}}
-                  password_rules: {$ref: "#/components/schemas/PasswordRules"}
         default: {$ref: "#/components/responses/Error"}
     post:
       tags: [Identity & Agents]
@@ -6434,10 +6419,7 @@ paths:
         A verify link takes an empty object, confirms the address it was sent to while the account still has
         it, signs nobody in and answers {status: confirmed, username, email}; audited (user_email_confirm).
         Errors as for GET, and user.bad_username, user.reserved or bad_input (400), user.exists (409),
-        password.weak (400: shorter than 10 characters, the username, or one of the commonest), and the owner's
-        password rules, each naming the rule: password.too_short, password.too_few_kinds,
-        password.too_guessable, password.breached (400), password.check_unavailable (503) when the breach
-        check cannot reach Have I Been Pwned.
+        password.weak (400: shorter than 10 characters, the username, or one of the commonest).
       security: []
       requestBody:
         required: true
@@ -6532,9 +6514,7 @@ paths:
       summary: Change your password
       description: >-
         The console session, with X-CSRF-Token. At least 10 characters, not the username, not one of the
-        commonest (password.weak, 400), and the owner's password rules (password.too_short,
-        password.too_few_kinds, password.too_guessable, password.breached, 400; password.check_unavailable,
-        503). A wrong current password is auth.bad_password (403) and counts like a failed sign-in. Your other console sessions end, and the OAuth sign-ins of your agents; this session
+        commonest (password.weak, 400). A wrong current password is auth.bad_password (403) and counts like a failed sign-in. Your other console sessions end, and the OAuth sign-ins of your agents; this session
         and your agents' tokens stay. Audited (user_password).
       security: [{console: []}]
       requestBody:

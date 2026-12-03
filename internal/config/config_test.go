@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openlinkos/beacon/internal/passwords"
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -89,34 +88,6 @@ func TestRoutingErrors(t *testing.T) {
 		cfg.Routing = r
 		if _, err := Compile(cfg, Secrets{}); err == nil {
 			t.Errorf("%s: expected an error", name)
-		}
-	}
-}
-
-func TestPasswordRulesSettings(t *testing.T) {
-	c, err := Compile(Defaults(), Secrets{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !c.Security.Password.IsDefault() || c.Security.Password.MinLength != passwords.MinLength {
-		t.Errorf("the default rules: %+v", c.Security.Password)
-	}
-	good := Defaults()
-	good.Security.Password = passwords.Rules{MinLength: 128, MinKinds: 4, MinStrength: 4, RefuseBreached: true}
-	if _, err := Compile(good, Secrets{}); err != nil {
-		t.Errorf("the strictest rules: %v", err)
-	}
-	for name, r := range map[string]passwords.Rules{
-		"length below 10":  {MinLength: 9},
-		"length above 128": {MinLength: 129},
-		"five kinds":       {MinLength: 10, MinKinds: 5},
-		"negative kinds":   {MinLength: 10, MinKinds: -1},
-		"strength 5":       {MinLength: 10, MinStrength: 5},
-	} {
-		cfg := Defaults()
-		cfg.Security.Password = r
-		if _, err := Compile(cfg, Secrets{}); err == nil || !strings.Contains(err.Error(), "security.password.") {
-			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
@@ -390,7 +361,8 @@ func TestOpenManagerSeedsExistingKeysAndTokens(t *testing.T) {
 }
 
 // TestRemovedSettingsIgnored: settings saved by an earlier build with keys Beacon no longer has (the
-// vault's credentials.policies) still load, the keys ignored, and the next save drops them.
+// vault's credentials.policies, the sign-in password rules security.password) still load, the keys
+// ignored, and the next save drops them.
 func TestRemovedSettingsIgnored(t *testing.T) {
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "beacon.db"))
@@ -422,6 +394,7 @@ func TestRemovedSettingsIgnored(t *testing.T) {
 		return m
 	}
 	section("credentials")["policies"] = map[string]any{"no_personal_vault": true, "no_send": true, "max_lock_timeout": "1h", "removed_types": []string{"card"}}
+	section("security")["password"] = map[string]any{"min_length": 16, "min_character_kinds": 3, "min_strength": 3, "refuse_breached": true}
 	old, _ := json.Marshal(raw)
 	if _, err := st.CommitSettings("beacon", "test", "an earlier build's settings", stored.Version, old, nil); err != nil {
 		t.Fatal(err)
@@ -442,11 +415,15 @@ func TestRemovedSettingsIgnored(t *testing.T) {
 	}
 	var saved struct {
 		Credentials map[string]json.RawMessage `json:"credentials"`
+		Security    map[string]json.RawMessage `json:"security"`
 	}
 	if err := json.Unmarshal(stored.Config, &saved); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := saved.Credentials["policies"]; ok {
 		t.Errorf("credentials.policies kept after a save: %s", saved.Credentials["policies"])
+	}
+	if _, ok := saved.Security["password"]; ok {
+		t.Errorf("security.password kept after a save: %s", saved.Security["password"])
 	}
 }

@@ -38,53 +38,6 @@ func TestStrength(t *testing.T) {
 	}
 }
 
-func TestRules(t *testing.T) {
-	if !(Rules{}).IsDefault() || !Default.IsDefault() || (Rules{MinLength: 12}).IsDefault() || (Rules{RefuseBreached: true}).IsDefault() {
-		t.Fatal("the default rules")
-	}
-	if n := (Rules{MinLength: 4, MinKinds: 9, MinStrength: -1}).Normal(); n != (Rules{MinLength: 10, MinKinds: 4}) {
-		t.Errorf("normal: %+v", n)
-	}
-	if (Rules{MinLength: 12}).Fingerprint() == (Rules{MinLength: 14}).Fingerprint() || (Rules{}).Fingerprint() != Default.Fingerprint() {
-		t.Error("fingerprints")
-	}
-	for _, c := range []struct {
-		pw    string
-		kinds int
-	}{{"abcdef", 1}, {"abcDEF", 2}, {"abc DEF 12", 4}, {"ÄÖü123", 3}, {"שלום", 1}} {
-		if got := Kinds(c.pw); got != c.kinds {
-			t.Errorf("Kinds(%q) = %d, want %d", c.pw, got, c.kinds)
-		}
-	}
-	rule := func(err error) string {
-		var re *RuleError
-		if !errors.As(err, &re) {
-			return fmt.Sprint(err)
-		}
-		return fmt.Sprintf("%s %d/%d", re.Rule, re.Got, re.Want)
-	}
-	r := Rules{MinLength: 14, MinKinds: 3, MinStrength: 3}
-	for _, c := range []struct{ pw, hint, want string }{
-		{"short-Pass1", "", "length 11/14"},
-		{"a very long passphrase", "", "kinds 2/3"},
-		{"Password12345!", "", "strength 0/3"},
-		{"Alice-Alice-2024", "alice", "strength 2/3"},
-		{"Tumble-Orbit-Velvet-41", "", "<nil>"},
-	} {
-		if got := rule(r.Check(c.pw, c.hint)); got != c.want {
-			t.Errorf("%q: %s, want %s", c.pw, got, c.want)
-		}
-	}
-	if err := Default.Check("ten chars!"); err != nil {
-		t.Errorf("the default rules ask nothing more: %v", err)
-	}
-	for _, rr := range []string{RuleLength, RuleKinds, RuleStrength, RuleBreached} {
-		if msg := (&RuleError{Rule: rr, Want: 3, Got: 1}).Error(); !strings.Contains(msg, "password") {
-			t.Errorf("%s: %q", rr, msg)
-		}
-	}
-}
-
 // TestBreaches: only five hex digits of the SHA-1 leave, with padding asked for; a password in the
 // answer is counted, padding (count 0) is not, answers are kept as asked, and a failure is said.
 func TestBreaches(t *testing.T) {

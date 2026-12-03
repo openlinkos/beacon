@@ -1,8 +1,7 @@
-// Package passwords is what Beacon knows about passwords, for the vault and for people's sign-in: the
-// EFF word list the generator draws passphrases from, an estimate of how hard a password is to guess
-// (Strength), an owner's rules for new sign-in passwords (Rules), and the check against known breaches
-// through Have I Been Pwned's range API (Breaches), which sends only five hexadecimal digits of a
-// password's SHA-1 out of Beacon.
+// Package passwords is what Beacon knows about passwords, for the vault: the EFF word list the generator
+// draws passphrases from, an estimate of how hard a password is to guess (Strength), and the check
+// against known breaches through Have I Been Pwned's range API (Breaches), which sends only five
+// hexadecimal digits of a password's SHA-1 out of Beacon.
 package passwords
 
 import (

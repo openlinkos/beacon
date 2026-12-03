@@ -93,10 +93,6 @@ type Account struct {
 	// EmailCodes is when the person turned email codes on as a second step of signing in, sent to their
 	// confirmed address (emailcodes.go); zero while they are off.
 	EmailCodes time.Time `json:"email_codes,omitzero"`
-	// PasswordUnmet names the owner's password rules (passwords.Rules.Fingerprint) that the person's
-	// password did not meet when they last signed in with it, for the note on My account while those
-	// rules stand; empty when it met them, or has not been judged. Nothing else is kept of it.
-	PasswordUnmet string `json:"password_unmet,omitempty"`
 	// Terminal is how the console's terminal looks for them; nil: as Beacon has it.
 	Terminal *TerminalPrefs `json:"terminal,omitempty"`
 
@@ -248,48 +244,6 @@ func CheckPassword(username, password string) error {
 		return ErrPasswordCommon
 	}
 	return nil
-}
-
-// PasswordCheck checks a new sign-in password for username beyond CheckPassword: an owner's rules
-// (the settings' security.password), which SetPasswordCheck installs. It also says what is wrong with a
-// password shorter than MinPassword, by the rules' own least length.
-type PasswordCheck func(username, password string) error
-
-// SetPasswordCheck installs the check every new password goes through besides CheckPassword: when one
-// joins, changes their password, or chooses one with a reset link (CheckNewPassword). nil removes it.
-func (s *Store) SetPasswordCheck(f PasswordCheck) {
-	if f == nil {
-		s.passwordCheck.Store(nil)
-		return
-	}
-	s.passwordCheck.Store(&f)
-}
-
-// CheckNewPassword says what is wrong with a new password for username, or nil: CheckPassword, then
-// the check SetPasswordCheck installed, which also says a short password's least length.
-func (s *Store) CheckNewPassword(username, password string) error {
-	err := CheckPassword(username, password)
-	f := s.passwordCheck.Load()
-	if f == nil || err != nil && !errors.Is(err, ErrPasswordShort) {
-		return err
-	}
-	if rerr := (*f)(username, password); rerr != nil {
-		return rerr
-	}
-	return err
-}
-
-// NotePasswordRules keeps what was found of the person's password at sign-in: the fingerprint of the
-// rules it did not meet, or "" when it met them (Account.PasswordUnmet).
-func (s *Store) NotePasswordRules(username, unmet string) error {
-	return s.db.Update(func(tx kv.Tx) error {
-		a, ok := getAccount(tx, username)
-		if !ok || a.PasswordUnmet == unmet {
-			return nil
-		}
-		a.PasswordUnmet = unmet
-		return putAccount(tx, a)
-	})
 }
 
 // Argon2Params are the argon2id parameters of a password hash.
@@ -475,11 +429,11 @@ func (s *Store) updateAccount(username string, change func(*Account) error, reco
 			return ErrNotFound
 		}
 		hash, created, tf, keys, handle := a.PasswordHash, a.Created, a.TwoFactor, a.WebAuthn, a.WebAuthnUser
-		email, verified, codes, unmet := a.Email, a.EmailVerified, a.EmailCodes, a.PasswordUnmet
+		email, verified, codes := a.Email, a.EmailVerified, a.EmailCodes
 		if err := change(&a); err != nil {
 			return err
 		}
-		a.Email, a.EmailVerified, a.EmailCodes, a.PasswordUnmet = email, verified, codes, unmet
+		a.Email, a.EmailVerified, a.EmailCodes = email, verified, codes
 		if !ValidRole(a.Role) {
 			return fmt.Errorf("unknown role %q; roles are %s", a.Role, strings.Join(Roles, ", "))
 		}
@@ -562,12 +516,12 @@ func (s *Store) SignIn(username, password string) (Account, error) {
 	return a, err
 }
 
-// SetPassword gives the account a new password (checked with CheckNewPassword) and ends its console
+// SetPassword gives the account a new password (checked with CheckPassword) and ends its console
 // sessions but the one called keep (the session that changed it; "" ends them all). It also ends the
 // OAuth sign-ins of the person's agents, forgets the remembered devices and deletes the reset links for
 // the account (newPasswordEnds). Their agents' tokens keep working.
 func (s *Store) SetPassword(username, password, keep string) error {
-	if err := s.CheckNewPassword(username, password); err != nil {
+	if err := CheckPassword(username, password); err != nil {
 		return err
 	}
 	hash, err := HashPassword(password)
@@ -579,7 +533,7 @@ func (s *Store) SetPassword(username, password, keep string) error {
 		if !ok {
 			return ErrNotFound
 		}
-		a.PasswordHash, a.PasswordChanged, a.PasswordUnmet = hash, s.now().UTC(), ""
+		a.PasswordHash, a.PasswordChanged = hash, s.now().UTC()
 		if err := newPasswordEnds(tx, username, s.now()); err != nil {
 			return err
 		}
@@ -984,11 +938,7 @@ func (s *Store) join(code, username, displayName, password string, record func(A
 	if err != nil {
 		return Account{}, err
 	}
-	// The link first: the password's check may ask outside Beacon, and only for someone with a link.
-	if _, err := s.Link("", code); err != nil {
-		return Account{}, err
-	}
-	if err := s.CheckNewPassword(username, password); err != nil {
+	if err := CheckPassword(username, password); err != nil {
 		return Account{}, err
 	}
 	hash, err := HashPassword(password)
@@ -1058,7 +1008,7 @@ func (s *Store) ResetAccount(code, password string) (Account, []SSHKey, []WebAut
 	if err != nil {
 		return Account{}, nil, nil, err
 	}
-	if err := s.CheckNewPassword(l.User, password); err != nil {
+	if err := CheckPassword(l.User, password); err != nil {
 		return Account{}, nil, nil, err
 	}
 	hash, err := HashPassword(password)
@@ -1085,7 +1035,7 @@ func (s *Store) ResetAccount(code, password string) (Account, []SSHKey, []WebAut
 			return ErrBadLink
 		}
 		keys, passkeys = acc.SSHKeys, acc.WebAuthn
-		acc.PasswordHash, acc.PasswordChanged, acc.PasswordUnmet, acc.SSHKeys, acc.WebAuthn = hash, now, "", nil, nil
+		acc.PasswordHash, acc.PasswordChanged, acc.SSHKeys, acc.WebAuthn = hash, now, nil, nil
 		a = acc
 		if err := putAccount(tx, acc); err != nil {
 			return err

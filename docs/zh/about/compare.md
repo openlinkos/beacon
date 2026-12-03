@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-27074782
+sourceHash: sha256-a2c0c63b
 ---
 
 # 与同类产品对比
@@ -277,7 +277,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | 用户组 | 是 | [个人密码库和集合](../guide/vault.md#sharing) |
 | 集合权限 | 是 | 只看不含密码、查看、编辑和管理（[个人密码库和集合](../guide/vault.md#sharing)） |
 | 角色：所有者、管理员、经理、用户、自定义 | 部分 | Beacon 的所有者和密码库管理员（所有者指定的人或组）管理所有集合，集合上的 `manage` 大致相当于经理；没有自定义角色（[个人密码库和集合](../guide/vault.md#sharing)） |
-| 策略 | 有意不做 | Beacon 保管凭据并记录它们的使用，不管制人们怎样使用它们（[安全](../guide/vault.md#security)） |
+| 策略，包括主密码要求 | 有意不做 | Beacon 保管凭据并记录它们的使用，不管制人们怎样使用它们（[安全](../guide/vault.md#security)） |
 | 事件日志 | 是 | 每次查看、复制、使用、导出、授权和修改，都在审计日志和条目的历史里（[安全](../guide/vault.md#security)） |
 | 管理员帮人恢复账号 | 是 | 所有者生成一个重置密码的链接；因为服务器持有密钥，密码库照样能读（[密码](../guide/people.md#passwords)） |
 | 多个组织 | 否 | 一个 Beacon 只有一个团队 |
@@ -390,7 +390,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | 监控项及其判定 | `internal/monitor`、`internal/monitors`、`internal/probe` | `TestQuorumOfLocations`、`TestDownAfterRetriesUpOnFirstSuccess`、`TestUpsideDownPauseMaintenance`、`TestClearStats` |
 | 通知渠道 | `internal/channels` | `TestChannelsDeliverAndRetry`、`TestTemplatesUsedForFiringAndRecovery` |
 | 邮件、邀请和通知 | `internal/mail`、`internal/api` | `TestQueueRetriesAndKeepsNoSecret`、`TestNoticesGoOnlyToConfirmedAddresses`、`TestInvitationByEmail`、`TestAddressesConfirmedBeforeNotices`、`TestSignInNotices` |
-| 登录：邮箱验证码和密码规则 | `internal/api`、`internal/store`、`internal/passwords` | `TestEmailCodeSignIn`、`TestEmailCodeRefusals`、`TestEmailCodesWithoutAMailer`、`TestEmailCodes`、`TestPasswordRules`、`TestNewPasswordCheck` |
+| 登录：邮箱验证码 | `internal/api`、`internal/store` | `TestEmailCodeSignIn`、`TestEmailCodeRefusals`、`TestEmailCodesWithoutAMailer`、`TestEmailCodes` |
 | 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges`、`TestStatusPageLook`、`TestBadgeLooks` |
 | 跳板机 | `internal/sshgate`、`internal/store`（访问规则、命令规则和定时作业） | `TestAccessRules`、`TestAccessRuleConditions`、`TestRuleConditionsOnTheChannel`、`TestCommandRules`、`TestTerminateAndWatch`、`TestLockSession`、`TestShareSession`、`TestTerminalClipboardAndWatermark`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines`、`TestGatewayAddAndReach`、`TestGatewayHops`、`TestTelnetSession`、`TestTelnetRefused` |
 | 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestMigrateEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestMoreImportFormats`、`TestExportTheOrganisation`、`TestLinkedFields`、`TestForwardedEmailAliases`、`TestReports` |

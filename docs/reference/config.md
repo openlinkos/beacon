@@ -118,19 +118,13 @@ In the `general` section. **Settings › General** shows `pages.link_ttl` and `b
 
 ## Signing in {#signing-in}
 
-How people sign in to the console ([Two-factor sign-in](../guide/people.md#two-factor-sign-in)), and the rules for new passwords, the object `security.password` ([Password rules](../guide/people.md#password-rules)). **Settings › Security** (section `security`) shows every key below.
+How people sign in to the console ([Two-factor sign-in](../guide/people.md#two-factor-sign-in)). A new password has at least 10 characters, is not the username and is not one of the commonest; there are no settings for it. **Settings › Security** (section `security`) shows every key below.
 
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |
 | `security.require_two_factor` | bool | `false` | Every person signs in with a second factor too: an authenticator app, a passkey or security key, or email codes. Someone without one sets up an authenticator app at their next sign-in, before the console opens; nobody can remove their last second factor while this holds. Sessions already open run to their end |
 | `security.session_lifetime` | duration | `12h` | How long a sign-in to the console lasts. Between `1h` and 30 days (`720h`) |
 | `security.recent_sign_in` | duration | `10m` | How long a sign-in, or entering the password again, counts as recent for sensitive actions such as revealing a secret or exporting. Between `1m` and `12h` |
-| `security.password.min_length` | int | `10` | The fewest characters a new password has. Between `10` and `128` |
-| `security.password.min_character_kinds` | int | `0` | How many of the four kinds of character a new password has at least: lower case, upper case, digits, symbols. Between `0` and `4` |
-| `security.password.min_strength` | int | `0` | The least strength of a new password, by the estimate the vault's reports use: `0` (any) to `4` (strong) |
-| `security.password.refuse_breached` | bool | `false` | Refuse a new password found in known data breaches. Beacon asks Have I Been Pwned's range API with five hexadecimal digits of the password's SHA-1, with padding, and refuses the password when the API cannot be reached |
-
-The password rules apply when a password is set: joining with an invitation or the setup link, a reset link, and a change on **My account**. Passwords already set stay; a person whose password no longer meets the rules sees a note on **My account** after their next sign-in.
 
 ## Email {#email}
 
