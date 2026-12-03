@@ -43,7 +43,7 @@ type (
 		Beats int    `json:"beats,omitempty" jsonschema:"its latest checks, up to 100; default 20"`
 	}
 	saveMonitorIn struct {
-		Monitor   map[string]any `json:"monitor" jsonschema:"the whole monitor: type, target, name, interval, retries, locations, tags, settings of its type (http, tcp, ping, dns, postgres, mysql, mongodb, redis, mqtt, smtp, grpc, registry, git, rdap; passwords only as password_file, a file name in the probes' secrets directory; a docker monitor's target is a container's name, checked on each of its locations' own hosts); without an id a new one gets one from its name"`
+		Monitor   map[string]any `json:"monitor" jsonschema:"the whole monitor: type, target, name, interval, retries, locations, tags, settings of its type (http, tcp, ping, dns, postgres, mysql, mongodb, redis, mqtt, smtp, grpc, registry, git, rdap; http also takes proxy_url, proxy_auth, tls_config and oauth2 with the Blackbox Exporter's fields; passwords, keys and client secrets only as *_file, a file name in the probes' secrets directory; a docker monitor's target is a container's name, checked on each of its locations' own hosts); without an id a new one gets one from its name"`
 		IfVersion int64          `json:"if_version,omitempty" jsonschema:"the version you last saw (list_monitors returns it): refused with config.conflict when a later one is in force"`
 		Note      string         `json:"note,omitempty" jsonschema:"why; kept with the change and shown in the alert chat"`
 	}
@@ -136,8 +136,8 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(true), IdempotentHint: true, OpenWorldHint: t(false)},
 		Description: "Add a monitor, or replace one whole (read it with get_monitor first and change what you were asked to). It is checked with the whole " +
 			"configuration (config.invalid says what to put right) and every probe location picks it up at once. A new push monitor's token is in the " +
-			"answer, shown once: its job reports with GET /api/v1/push/<token> on the gateway. Secrets for HTTP authentication are file names in the " +
-			"probes' secrets directory, never values."},
+			"answer, shown once: its job reports with GET /api/v1/push/<token> on the gateway. Secrets for HTTP authentication, proxies, client certificates and " +
+			"OAuth 2 are file names in the probes' secrets directory, never values."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in saveMonitorIn) (*mcp.CallToolResult, monitors.Saved, error) {
 			p, err := needPrincipal(ctx, "config:write")
 			if err != nil {

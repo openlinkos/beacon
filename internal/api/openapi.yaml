@@ -1373,6 +1373,35 @@ components:
             max_redirects: {type: integer, minimum: 0, maximum: 30, description: "Left out: 10"}
             ignore_tls: {type: boolean}
             require_tls: {type: boolean}
+            proxy_url: {type: string, description: "The proxy the requests go through: http://, https://, socks5:// or socks5h:// (the proxy resolves the target's name with either), without credentials", examples: ["http://proxy.example.com:3128"]}
+            proxy_auth:
+              type: object
+              description: How the probes sign in to the proxy
+              additionalProperties: false
+              required: [username]
+              properties:
+                username: {type: string}
+                password_file: {type: string, description: "A file name in the probes' secrets directory"}
+            tls_config:
+              type: object
+              description: "Files in the probes' secrets directory, by name: a CA the server's certificate must chain to, in place of the system's, and a client certificate and its key in PEM (both, or one file named twice); and the name the server's certificate must carry, sent in SNI"
+              additionalProperties: false
+              properties:
+                ca_file: {type: string}
+                cert_file: {type: string}
+                key_file: {type: string}
+                server_name: {type: string, examples: [api.example.com]}
+            oauth2:
+              type: object
+              description: "OAuth 2 client credentials: the probes get a token from token_url, send it as the bearer token and keep it until shortly before it expires. A failure there is the reason oauth2"
+              additionalProperties: false
+              required: [client_id, token_url]
+              properties:
+                client_id: {type: string}
+                client_secret_file: {type: string, description: "A file name in the probes' secrets directory; left out, the client is known by its certificate or its id alone"}
+                token_url: {type: string, examples: ["https://auth.example.com/oauth/token"]}
+                scopes: {type: array, items: {type: string}}
+                endpoint_params: {type: object, additionalProperties: {type: string}, description: "More parameters for the token request, such as audience; not grant_type, client_id, client_secret or scope"}
         tcp:
           type: object
           additionalProperties: false

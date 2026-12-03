@@ -36,7 +36,7 @@ If a service has one machine operators should open during an outage, set the mon
 
 | Type | Target | What passes | Its settings |
 | --- | --- | --- | --- |
-| `http` | An `http` or `https` URL | An accepted status code (`200-299` by default), and the keyword or JSON query when set | `http`: `method`, `headers`, `body`, `accepted_status` (codes and ranges such as `200-299`, `301`), `keyword` (with `keyword_absent` it must not appear, with `keyword_regex` it is a regular expression), `json_query` (`path`, `operator` `==`, `!=`, `<`, `<=`, `>`, `>=` or `contains`, `value`), `basic_auth`, `bearer_token_file`, `max_redirects` (10 by default, 0 for none), `ignore_tls`, `require_tls` |
+| `http` | An `http` or `https` URL | An accepted status code (`200-299` by default), and the keyword or JSON query when set | `http`: `method`, `headers`, `body`, `accepted_status` (codes and ranges such as `200-299`, `301`), `keyword` (with `keyword_absent` it must not appear, with `keyword_regex` it is a regular expression), `json_query` (`path`, `operator` `==`, `!=`, `<`, `<=`, `>`, `>=` or `contains`, `value`), `basic_auth`, `bearer_token_file`, `max_redirects` (10 by default, 0 for none), `ignore_tls`, `require_tls`, and `proxy_url`, `proxy_auth`, `tls_config` and `oauth2` ([Proxies, client certificates and OAuth 2](#http-options)) |
 | `tcp` | `host:port` | The port accepts a connection | `tcp`: `tls`, `ignore_tls`, `query_response` (lines to `send` and to `expect`, a regular expression, in turn) |
 | `ping` | A host name or address | An ICMP echo is answered | `ping`: `packets` (1 to 10) |
 | `dns` | The name to resolve | The name resolves, to one of `expected` when given | `dns`: `record_type` (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `SRV` or `PTR`), `resolver` (each probe's own by default), `expected` |
@@ -65,7 +65,7 @@ Every type shares:
 
 **IPv4 or IPv6.** By default a probe connects to the target's IPv4 address, or to its IPv6 address when it has no IPv4 one. `ip_version: ip4` or `ip6` uses that family alone, so that a target without an address of it fails with `dns`. In the console's form it is **IP version**, under **From where**. A `dns` monitor asks its resolver whichever way it can, and `docker`, `push` and `group` monitors connect to nothing, so they take none.
 
-**Passwords and tokens** for HTTP authentication, databases, Redis, MQTT, registries and Git are never in the monitor. `password_file` and `bearer_token_file` name a file in each probe's secrets directory (`/etc/beacon-probe/secrets` by default), by name only. A value with a path in it is refused with `config.invalid`, so `config:write` cannot have a probe read any file on its machine.
+**Passwords, tokens and keys** for HTTP authentication, proxies, client certificates, OAuth 2, databases, Redis, MQTT, registries and Git are never in the monitor. `password_file`, `bearer_token_file` and the other `*_file` settings name a file in each probe's secrets directory (`/etc/beacon-probe/secrets` by default), by name only. A value with a path in it is refused with `config.invalid`, so `config:write` cannot have a probe read any file on its machine.
 
 **Databases, brokers and mail servers** are checked in their own protocol, with no driver on the probe. Give the probe an account of its own that can do no more than sign in and run the query. A few things to know:
 
@@ -78,6 +78,28 @@ Every type shares:
 **gRPC** monitors call the standard health service, as `grpc_health_probe` does, with no gRPC library on the probe. The call goes over TLS, and the certificate's expiry is a result, so `cert_expiry_days` warns of it. With `plaintext`, it goes over HTTP/2 in clear text (h2c), which the server must accept without an upgrade. A server without the health service fails with `grpc_unimplemented`, and one that does not know the `service` asked about with `grpc_not_found`. Any other status than `OK` fails with `grpc_` and the status's name, and an answer other than `SERVING` with `not_serving`.
 
 **Ping** needs no extra software on the probe. It uses an unprivileged ICMP socket where the system allows one (Linux within `net.ipv4.ping_group_range`, macOS, the BSDs), and a raw socket otherwise, which needs root or `CAP_NET_RAW`. Where neither opens, the check fails with the reason `config` and says why.
+
+### Proxies, client certificates and OAuth 2 {#http-options}
+
+An `http` monitor can go through a proxy, present a client certificate, check the server against a CA of its own, and sign in with OAuth 2. The settings take the Prometheus Blackbox Exporter's names. In the console's form they are under **Authentication** and **Proxy**, and the CA file and server name under **HTTP request**.
+
+```json
+"http": {
+  "proxy_url": "socks5h://proxy.example.com:1080",
+  "proxy_auth": {"username": "probe", "password_file": "proxy-password"},
+  "tls_config": {"ca_file": "internal-ca.pem", "cert_file": "probe.pem", "key_file": "probe-key.pem", "server_name": "api.example.com"},
+  "oauth2": {"client_id": "beacon", "client_secret_file": "oauth-secret", "token_url": "https://auth.example.com/oauth/token",
+             "scopes": ["health:read"], "endpoint_params": {"audience": "https://api.example.com"}}
+}
+```
+
+- **`proxy_url`** is an `http://`, `https://`, `socks5://` or `socks5h://` proxy. With SOCKS 5, the proxy resolves the target's name either way. The URL holds no user or password: `proxy_auth` gives the user, and its `password_file` the password. A proxy that cannot be reached, or that refuses the probe (a wrong password, a rule), fails the check with `proxy`. A proxy that cannot reach the target fails it with `connect`, as the target would directly. TLS to an `https://` proxy is checked against the probe's own roots: the monitor's TLS settings are the target's.
+- **`tls_config`**: `cert_file` and `key_file` are the client certificate and its key in PEM, for a server that wants mutual TLS. Give both, or one file twice. `ca_file` is the CA the server's certificate must chain to, in place of the system's. `server_name` is the name the certificate must carry, also sent in SNI, when the URL names an address or another host. A server that refuses the client certificate, or whose own does not fit, fails the check with `tls`.
+- **`oauth2`** is the client-credentials grant. The probe asks `token_url` for a token as `client_id`, with the secret in `client_secret_file`, and sends the token as the bearer token. It keeps the token until 30 seconds before it expires, or for 5 minutes when the answer does not say. The client signs in with HTTP Basic, then, if the server refuses that, with its id and secret in the request's body. Without `client_secret_file`, it sends its id alone, for a server that knows it by its certificate. `scopes` and `endpoint_params` (such as `audience`) go with the request. When the target refuses a kept token with 401, the probe gets a new one and asks once more.
+- **A token endpoint that gives no token** fails the check with `oauth2`, and the target is not asked. The probe reaches the token endpoint through the monitor's proxy, checks its certificate against its own roots and the `ca_file`, and shows it the client certificate when it asks for one.
+- **The files** are in each probe's secrets directory, by name, as for passwords. The probe reads them at each check, so a renewed certificate is used from the next check on.
+
+These settings are of the fifth probe protocol: an older probe skips the monitors that use them ([Where it is checked from](#targets)).
 
 ### Docker containers {#docker}
 
@@ -145,7 +167,7 @@ The rule engine keeps `ProbeLocationDown` (a probe location stops reporting) and
 
 A push or group monitor is not probed. The probes pick up a change on their next fetch, within a minute, and check each monitor at its own interval.
 
-A probe skips the monitors it cannot check, and reports nothing for them. Probes of the first probe protocol keep checking the HTTP, TCP, registry, Git and RDAP monitors they can describe, at their own interval, and skip ping, DNS, keyword and JSON queries, request bodies, authentication and TLS options. Probes of the second also check those, and skip the database, broker and mail server monitors (`postgres`, `mysql`, `mongodb`, `redis`, `mqtt` and `smtp`). Probes of the third check those too, and skip `grpc` and `docker`. Upgrade `beacon-probe` on a location to have it check them all.
+A probe skips the monitors it cannot check, and reports nothing for them. Probes of the first probe protocol keep checking the HTTP, TCP, registry, Git and RDAP monitors they can describe, at their own interval, and skip ping, DNS, keyword and JSON queries, request bodies, authentication and TLS options. Probes of the second also check those, and skip the database, broker and mail server monitors (`postgres`, `mysql`, `mongodb`, `redis`, `mqtt` and `smtp`). Probes of the third check those too, and skip `grpc` and `docker`. Probes of the fourth check those too, and skip HTTP monitors with a proxy, a client certificate, a `ca_file` or `server_name`, or OAuth 2. Upgrade `beacon-probe` on a location to have it check them all.
 
 ## Add a probe location {#locations}
 
@@ -175,6 +197,7 @@ Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_
 | `dns` | The name did not resolve |
 | `dns_answer` | The name resolved, but not to what was expected |
 | `connect` | The connection was refused or reset, or no Docker Engine answers at the probe's `-docker-host` |
+| `proxy` | The monitor's proxy could not be reached, or refused the probe (its password, its rules) |
 | `timeout` | No answer in time |
 | `tls` | The TLS handshake or the certificate failed |
 | `not_ssl` | Plain HTTP where HTTPS was required |
@@ -186,6 +209,7 @@ Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_
 | `banner` | A server did not say what was expected: a TCP line, an error, a refusal, or a value other than `expected` |
 | `no_reply` | No echo reply to a ping |
 | `auth`, `manifest` | The credentials were refused (a database, Redis, an MQTT broker, a registry, a Docker socket proxy), or a registry has no such manifest |
+| `oauth2` | The OAuth 2 token endpoint gave no token: it refused the client, gave something else or could not be reached. The target was not asked |
 | `grpc_…` | A gRPC call failed with that status: `grpc_unimplemented` (no health service), `grpc_not_found` (the server does not know the service), `grpc_unavailable`, `grpc_unauthenticated` and the rest. An HTTP status from a proxy counts as gRPC clients take it: 502, 503 and 504 as `grpc_unavailable` |
 | `not_serving` | The gRPC health service answered, but not `SERVING` |
 | `not_found`, `not_running`, `unhealthy` | The Docker Engine has no such container; it is not running (the probe's log and `probe_docker_container_state` say whether exited, paused or restarting); its health check does not say `healthy` |

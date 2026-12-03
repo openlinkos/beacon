@@ -181,7 +181,7 @@ Machines, their groups, access and command rules, and the SSH channel ([Give age
 
 ## beacon-probe
 
-The probe agent ([Probe locations](../self-hosting/probes.md)). The files modules name in `password_file` are read from `-secrets-dir` only (default `/etc/beacon-probe/secrets`), by file name. A module that names a path is refused. `docker` modules ask the Docker Engine at `-docker-host` only (default `unix:///var/run/docker.sock`; `tcp://host:port` for one listening on TCP without TLS, such as a socket proxy), never an address from the centre ([Docker containers](../guide/monitoring.md#docker)).
+The probe agent ([Probe locations](../self-hosting/probes.md)). The files modules name in `password_file` and the other `*_file` fields are read from `-secrets-dir` only (default `/etc/beacon-probe/secrets`), by file name. A module that names a path is refused. `docker` modules ask the Docker Engine at `-docker-host` only (default `unix:///var/run/docker.sock`; `tcp://host:port` for one listening on TCP without TLS, such as a socket proxy), never an address from the centre ([Docker containers](../guide/monitoring.md#docker)).
 
 | Subcommand | Flags | What it does |
 | --- | --- | --- |

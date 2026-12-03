@@ -209,6 +209,7 @@ func fromGroup(id, name, set string, g targets.Group, target string, l Legacy) (
 		if a := h.BasicAuth; a != nil {
 			s.BasicAuth = &BasicAuth{Username: a.Username, PasswordFile: a.PasswordFile}
 		}
+		fifthFromModule(h, s)
 		m.HTTP = s
 		if strings.HasPrefix(target, "https://") {
 			m.CertExpiryDays = 14
