@@ -411,6 +411,12 @@ export function useVaultPolicies(): VaultPolicies {
   return useResource<{ policies?: VaultPolicies }>('/vault').data?.policies ?? {}
 }
 
+// useManagesVault reports whether the person manages the whole vault: an owner, or one of the vault's
+// admins (credentials.admins), as Bitwarden's Admin role.
+export function useManagesVault(): boolean {
+  return !!useResource<{ manages?: boolean }>('/vault').data?.manages
+}
+
 // applyPolicy raises password options to the generator policy, as the server does.
 export function applyPolicy(o: PasswordOptions, g?: GeneratorPolicy): PasswordOptions {
   if (!g) return o

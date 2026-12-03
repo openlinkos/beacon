@@ -209,11 +209,11 @@ func (s *Service) EmergencyAccessList(p store.Principal) (EmergencyLists, error)
 					out.Designated = append(out.Designated, v)
 				}
 			}
-			if w.owner {
+			if w.p.Owner() { // Beacon's owners, not the vault's admins: emergency access is personal
 				out.All = append(out.All, v)
 			}
 		}
-		if w.owner && out.All == nil {
+		if w.p.Owner() && out.All == nil {
 			out.All = []EmergencyAccess{}
 		}
 		return nil

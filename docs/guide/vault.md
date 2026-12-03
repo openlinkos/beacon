@@ -115,7 +115,7 @@ A file stays while its item is in the trash, and goes when the item is deleted f
 
 An item lives either in its creator's personal vault, which nobody else can see (owners included), or in one or more collections. A personal item can be moved into collections; a shared item stays shared ([clone it](#clone) to keep a personal copy).
 
-Owners create collections and manage all of them. Each collection lists its members, people or groups, each with a permission:
+Owners create collections and manage all of them, and so do the vault's admins, as Bitwarden's Admin role: people and groups an owner names in **Vault › Tools › Settings › Vault admins** (`credentials.admins`: `alice`, or `group:security` for a group), who need not be Beacon's owners. They also export the whole organisation. The vault's settings and policies stay the owners'. Each collection lists its members, people or groups, each with a permission:
 
 | Permission | May |
 | --- | --- |

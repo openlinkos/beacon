@@ -13,7 +13,7 @@ import type { Column } from '../../ui'
 import { PasswordOptionsForm } from './editor'
 import { ForwarderSettings, GeneratorHistory, UsernameOptionsForm, useUsername, useUsernameOptions } from './generator'
 import { lockedBy } from './lock'
-import { applyPolicy, canEdit, canManage, defaultPasswordOptions, downloadText, generatePassword, itemTypes, policyWords, rememberGenerated, strengthOf, typeOf, usePassword, useVaultPolicies } from './shared'
+import { applyPolicy, useManagesVault, canEdit, canManage, defaultPasswordOptions, downloadText, generatePassword, itemTypes, policyWords, rememberGenerated, strengthOf, typeOf, usePassword, useVaultPolicies } from './shared'
 import type { Collection, GeneratedKind, ItemType, PasswordOptions, Permission, VaultPolicies, VaultPreferences } from './shared'
 
 // ---- generator
@@ -268,7 +268,7 @@ const organisation = '*organisation'
 
 export function ExportPage() {
   const { t } = useI18n()
-  const me = useMe()
+  const manages = useManagesVault()
   const collections = useCollectionsWhere(canManage)
   const [scope, setScope] = useState('')
   const [format, setFormat] = useState<'encrypted_json' | 'json' | 'csv'>('encrypted_json')
@@ -313,7 +313,7 @@ export function ExportPage() {
           <Field label={t('What')} htmlFor="exp-scope">
             <select id="exp-scope" value={scope} onChange={e => setScope(e.target.value)}>
               <option value="">{t('My vault')}</option>
-              {me.role === 'owner' && <option value={organisation}>{t('Every collection (the organisation)')}</option>}
+              {manages && <option value={organisation}>{t('Every collection (the organisation)')}</option>}
               {collections.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </Field>
@@ -592,7 +592,7 @@ export function ReportsPage() {
   )
 }
 
-type Credentials = { allowed_hosts: string[]; exposed_password_check?: boolean; two_factor_directory_check?: boolean; policies?: VaultPolicies; attachment_max_mib?: number; attachment_vault_max_mib?: number; send_file_max_mib?: number }
+type Credentials = { allowed_hosts: string[]; exposed_password_check?: boolean; two_factor_directory_check?: boolean; policies?: VaultPolicies; admins?: string[]; attachment_max_mib?: number; attachment_vault_max_mib?: number; send_file_max_mib?: number }
 type Settings = { version: number; settings: { credentials: Credentials }; configured_secrets?: Record<string, boolean> }
 
 // VaultSettings is the vault's part of the system settings, for an owner: whether the reports may ask
@@ -616,6 +616,7 @@ function VaultSettings({ onChange }: { onChange: () => void }) {
   const [hosts, setHosts] = useState<string | null>(null)
   const [limits, setLimits] = useState<{ file: string; vault: string; send: string } | null>(null)
   const [hibpKey, setHibpKey] = useState('')
+  const [admins, setAdmins] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [unlock, passwordDialog] = usePassword()
   if (!settings.data) return null
@@ -693,6 +694,16 @@ function VaultSettings({ onChange }: { onChange: () => void }) {
         </div>
         <div className="form-actions">
           <button type="submit" className="button" disabled={busy || limits === null}>{t('Save')}</button>
+        </div>
+      </form>
+      <form className="ws-form" onSubmit={e => void save({ admins: (admins ?? '').split('\n').map(a => a.trim()).filter(Boolean) }, e).then(() => setAdmins(null))}>
+        <Field label={t('Vault admins')} htmlFor="vault-admins"
+          help={t('Besides the owners, as Bitwarden\'s Admin role: they manage every collection and export the organisation. One per line: a username, or group:NAME for a group. These settings stay the owners\'.')}>
+          <textarea id="vault-admins" rows={3} className="mono" spellCheck={false} placeholder={'alice\ngroup:security'}
+            value={admins ?? (current.admins ?? []).join('\n')} onChange={e => setAdmins(e.target.value)} />
+        </Field>
+        <div className="form-actions">
+          <button type="submit" className="button" disabled={busy || admins === null}>{t('Save')}</button>
         </div>
       </form>
       <PoliciesForm current={current.policies ?? {}} busy={busy} onSave={(policies, e) => void save({ policies }, e)} />

@@ -17,7 +17,7 @@ import { ItemEditor } from './editor'
 import { EmergencyBanner } from './emergency'
 import { GrantsPanel } from './grants'
 import { lockVault, lockedBy, useLock } from './lock'
-import { ItemIcon, canEdit, canManage, canSeeSecrets, folderTree, hostOf, itemTypes, permissionLabels, subtitle, typeOf, usePassword, useVaultPolicies } from './shared'
+import { ItemIcon, canEdit, canManage, canSeeSecrets, folderTree, hostOf, itemTypes, permissionLabels, subtitle, typeOf, useManagesVault, usePassword, useVaultPolicies } from './shared'
 import type { Collection, Folder, FolderNode, Item, ItemType, TOTPCode } from './shared'
 
 const filterKeys = ['type', 'folder', 'collection', 'favourite', 'trash', 'q'] as const
@@ -418,6 +418,7 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
 }) {
   const { t, format } = useI18n()
   const me = useMe()
+  const manages = useManagesVault()
   const detail = useResource<Item>('/vault/items/' + encodeURIComponent(id))
   const [revealed, setRevealed] = useState<Item | null>(null)
   const [shown, setShown] = useState<Record<string, boolean>>({})
@@ -726,7 +727,7 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
               <div key={c.id} className="vault-access">
                 <strong>{c.name}</strong>
                 <span className="tag-list">
-                  {me.role === 'owner' && <Tag name={t('Owners manage every collection')} />}
+                  {manages && <Tag name={t('Owners and vault admins manage every collection')} />}
                   {c.members.map(m => <Tag key={m.kind + m.name} name={(m.kind === 'group' ? t('Group') + ' ' : '') + m.name} value={t(permissionLabels[m.permission])} />)}
                 </span>
               </div>

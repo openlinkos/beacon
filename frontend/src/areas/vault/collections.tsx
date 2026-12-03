@@ -11,13 +11,12 @@ import { useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, PageHeader, Tag, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { GrantsPanel } from './grants'
-import { canManage, permissionLabels, permissions } from './shared'
+import { canManage, permissionLabels, permissions, useManagesVault } from './shared'
 import type { Collection, Member, Permission } from './shared'
 
 export function CollectionsPage({ selected }: { selected?: string }) {
   const { t, format } = useI18n()
-  const me = useMe()
-  const owner = me.role === 'owner'
+  const owner = useManagesVault()
   const collections = useResource<{ collections: Collection[] }>('/vault/collections', { interval: 60_000 })
   const [adding, setAdding] = useState(false)
   const open = selected ? collections.data?.collections.find(c => c.id === selected) : undefined

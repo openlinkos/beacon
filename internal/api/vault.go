@@ -214,6 +214,7 @@ func vaultStatus(w http.ResponseWriter, _ *http.Request, p store.Principal, v *v
 		"exposed_check":              v.ExposedCheckOn(),
 		"breach_check":               v.BreachCheckOn(),
 		"policies":                   v.Policies(),
+		"manages":                    v.Manages(p),
 		"import_formats":             vault.ImportFormats,
 		"types":                      vault.Types,
 		"permissions":                vault.Permissions,

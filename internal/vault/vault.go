@@ -231,6 +231,7 @@ type Service struct {
 	hibp      sync.Map // SHA-1 prefix -> hibpCache
 	tfa       tfaCache // 2fa.directory's sites, read at most once a day
 	policies  Policies // the owners' policies (policies.go), under smu
+	admins    []string // the vault's admins besides the owners (policies.go), under smu
 }
 
 // Open opens the vault in Deps.Store, checks the key against the database, and migrates the team
@@ -435,6 +436,7 @@ func (s *Service) resolve(tx kv.Tx, p store.Principal) (who, error) {
 		if g := s.groups(); g != nil {
 			w.groups = g.GroupsOf(current.User)
 		}
+		w.owner = w.owner || s.admin(w.user, w.groups)
 		return w, nil
 	}
 	if !current.Has(UseScope) || !p.Has(UseScope) {
@@ -453,6 +455,7 @@ func (s *Service) personWho(tx kv.Tx, username string) (who, bool) {
 	if g := s.groups(); g != nil {
 		w.groups = g.GroupsOf(username)
 	}
+	w.owner = w.owner || s.admin(w.user, w.groups)
 	return w, true
 }
 
