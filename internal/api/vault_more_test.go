@@ -2,11 +2,15 @@ package api
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/openlinkos/beacon/internal/vault"
 )
 
 func vaultRaw(t *testing.T, srv string, who, method, path string, body io.Reader, header http.Header) (*http.Response, []byte) {
@@ -126,5 +130,36 @@ func TestVaultEmergencyAccessREST(t *testing.T) {
 	}
 	if code, _ := vaultDo(t, srv, "bob", "DELETE", base, ""); code != http.StatusNoContent {
 		t.Fatal(code)
+	}
+}
+
+func TestVaultForwardedAliasREST(t *testing.T) {
+	srv, _, agent, _ := vaultServerWith(t)
+	alias := `{"type": "username", "username_type": "forwarded", "forwarder": "simplelogin", "website": "https://shop.example.com"}`
+	if code, out := vaultDo(t, srv, "alice", "POST", "/api/v1/vault/generate", alias); code != http.StatusBadRequest || out["code"] != "bad_input" {
+		t.Fatalf("without a token: %d %v", code, out)
+	}
+	if code, out := vaultDo(t, srv, agent, "POST", "/api/v1/vault/generate", alias); code != http.StatusForbidden || out["code"] != "vault.denied" {
+		t.Fatalf("an agent: %d %v", code, out)
+	}
+	const token = "sl-token-0123456789"
+	code, out := vaultDo(t, srv, "alice", "PATCH", "/api/v1/vault/preferences", `{"forwarders": {"simplelogin": {"token": "`+token+`"}}}`)
+	if code != http.StatusOK {
+		t.Fatal(code, out)
+	}
+	res, raw := vaultRaw(t, srv.URL, "alice", "GET", "/api/v1/vault/preferences", nil, nil)
+	if res.StatusCode != http.StatusOK || strings.Contains(string(raw), token) || !strings.Contains(string(raw), `"service": "simplelogin"`) ||
+		!strings.Contains(string(raw), `"token_set": true`) {
+		t.Fatalf("preferences: %d %s", res.StatusCode, raw)
+	}
+	if code, out := vaultDo(t, srv, "alice", "PATCH", "/api/v1/vault/preferences", `{"forwarders": {"simplelogin": null}}`); code != http.StatusOK ||
+		strings.Contains(fmt.Sprint(out), "token_set:true") {
+		t.Fatalf("removed: %d %v", code, out)
+	}
+	// a service's refusal is a bad gateway, saying what it said
+	rec := httptest.NewRecorder()
+	vaultError(rec, fmt.Errorf("SimpleLogin refused the API token: %w", vault.ErrForwarder))
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), `"vault.forwarder"`) {
+		t.Fatalf("refusal: %d %s", rec.Code, rec.Body)
 	}
 }

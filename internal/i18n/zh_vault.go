@@ -663,6 +663,26 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"RoboForm (CSV)":                   "RoboForm（CSV）",
 	"Zoho Vault (CSV)":                 "Zoho Vault（CSV）",
 
+	// forwarded email aliases in the username generator
+	"Forwarded email alias": "转发邮箱别名",
+	"A new address at your email forwarding service, which Beacon asks for with your API token: mail to it reaches you, and you can switch it off there.": "在你的邮件转发服务上新建一个地址，由 Beacon 用你的 API 令牌申请：发往它的邮件会转到你的邮箱，你也可以在该服务上停用它。",
+	"Choose a service":  "选择服务",
+	"{name} (no token)": "{name}（未保存令牌）",
+	"No API token is saved for {name} yet: save one under Forwarding services on the Generator page.": "还没有为 {name} 保存 API 令牌：请在生成器页面的“转发服务”中保存。",
+	"The site the alias is for, written in its description at the service.":                           "这个别名用于哪个网站，会写进它在该服务上的描述。",
+	"Create an alias": "新建别名",
+	"Create an alias: each one is made at your service.": "点击“新建别名”：每个别名都会在你的服务上创建。",
+	"Forwarding services":                                "转发服务",
+	"Your API token for each service, kept sealed in your vault preferences. Beacon's server uses it only to ask the service for a new alias, and never shows it again.": "每个服务的 API 令牌，加密保存在你的密码库偏好设置中。Beacon 服务器只用它向该服务申请新别名，之后不会再显示。",
+	"Token saved":       "已保存令牌",
+	"No token":          "未保存令牌",
+	"Replace":           "替换",
+	"Add a token":       "添加令牌",
+	"API token":         "API 令牌",
+	"API token saved":   "API 令牌已保存",
+	"API token removed": "API 令牌已移除",
+	"The domain the service makes your addresses at.": "该服务为你创建地址所用的域名。",
+
 	// exporting the whole organisation
 	"Every collection (the organisation)": "全部集合（整个组织）",
 	"Every shared item, with the collections it is in, as Bitwarden's organisation export. Personal vaults are not in it. The alert chat is told.": "所有共享条目及其所在集合，与 Bitwarden 的组织导出相同。不含个人密码库。告警群会收到通知。",

@@ -189,7 +189,8 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
                 </button>
               </div>
             </Field>
-            {usernames && <UsernameGeneratorInline onUse={v => { setIn('login', 'username', v); setUsernames(false) }} />}
+            {usernames && <UsernameGeneratorInline website={d.login.uris.find(u => u.uri.trim() !== '')?.uri.trim()}
+              onUse={v => { setIn('login', 'username', v); setUsernames(false) }} />}
             <Field label={t('Password')} htmlFor="vi-password" help={secretHint}>
               <div className="vault-input-with">
                 <input id="vi-password" type="password" className="mono" value={d.login.password ?? ''} autoComplete="new-password" disabled={limited}

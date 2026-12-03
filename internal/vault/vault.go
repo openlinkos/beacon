@@ -205,6 +205,10 @@ type Deps struct {
 	// file a Send may share (none: DefaultSendFileMax).
 	SendDir     string
 	SendFileMax int64
+
+	// ForwarderBase is the API address of an email forwarding service, by its name, in place of the
+	// service's own (forward.go); tests set them.
+	ForwarderBase map[string]string
 }
 
 // Service is the vault.

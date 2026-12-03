@@ -11,7 +11,8 @@ import (
 )
 
 // A person's own vault preferences: when the vault locks in the console (Bitwarden's vault timeout),
-// and their domain rules (the global equivalent domains they exclude, and groups of their own). They
+// their domain rules (the global equivalent domains they exclude, and groups of their own), and their
+// email forwarding services' API tokens, sealed, for the username generator (forward.go). They
 // sit under the signed head like the rows that decide who may do what, since the domain rules decide
 // on which sites a login is offered; a row is bound to the account by when it was made, so that an
 // account made again under the same name starts afresh.
@@ -43,12 +44,13 @@ const prefsKey = "p/"
 
 // prefsRow is a person's preferences as the signed head keeps them.
 type prefsRow struct {
-	User        string     `json:"user"`
-	Account     time.Time  `json:"account_created"`
-	LockTimeout string     `json:"lock_timeout,omitempty"`
-	Excluded    []string   `json:"excluded_domains,omitempty"` // global groups' ids
-	Custom      [][]string `json:"custom_domains,omitempty"`
-	Updated     time.Time  `json:"updated"`
+	User        string                  `json:"user"`
+	Account     time.Time               `json:"account_created"`
+	LockTimeout string                  `json:"lock_timeout,omitempty"`
+	Excluded    []string                `json:"excluded_domains,omitempty"` // global groups' ids
+	Custom      [][]string              `json:"custom_domains,omitempty"`
+	Forwarders  map[string]forwarderRow `json:"forwarders,omitempty"`
+	Updated     time.Time               `json:"updated"`
 }
 
 // prefsOf is the person's preferences; the defaults when they have none, or theirs belonged to an
@@ -74,20 +76,24 @@ func (r prefsRow) lockTimeout() string {
 	return DefaultLockTimeout
 }
 
-// Preferences is a person's vault preferences (GET /api/v1/vault/preferences).
+// Preferences is a person's vault preferences (GET /api/v1/vault/preferences). Forwarders lists every
+// email forwarding service, saying whether the person saved a token for it, never the token.
 type Preferences struct {
 	LockTimeout  string            `json:"lock_timeout"`
 	LockTimeouts []string          `json:"lock_timeouts"`
 	Equivalent   [][]string        `json:"equivalent_domains"`
 	Excluded     []string          `json:"excluded_global_equivalent_domains"`
 	Global       []EquivalentGroup `json:"global_equivalent_domains"`
+	Forwarders   []ForwarderView   `json:"forwarders"`
 }
 
-// PreferencesInput changes a person's preferences; what is left out stays.
+// PreferencesInput changes a person's preferences; what is left out stays. Forwarders changes the
+// services named, each to ForwarderInput, or removes one given null.
 type PreferencesInput struct {
-	LockTimeout *string     `json:"lock_timeout,omitempty"`
-	Equivalent  *[][]string `json:"equivalent_domains,omitempty"`
-	Excluded    *[]string   `json:"excluded_global_equivalent_domains,omitempty"`
+	LockTimeout *string                    `json:"lock_timeout,omitempty"`
+	Equivalent  *[][]string                `json:"equivalent_domains,omitempty"`
+	Excluded    *[]string                  `json:"excluded_global_equivalent_domains,omitempty"`
+	Forwarders  map[string]*ForwarderInput `json:"forwarders,omitempty"`
 }
 
 func (r prefsRow) view(policy Policies) Preferences {
@@ -105,6 +111,7 @@ func (r prefsRow) view(policy Policies) Preferences {
 	for _, g := range globalEquivalents {
 		out.Global = append(out.Global, EquivalentGroup{ID: g.ID, Domains: slices.Clone(g.Domains), Excluded: slices.Contains(r.Excluded, g.ID)})
 	}
+	out.Forwarders = r.forwarders()
 	return out
 }
 
@@ -121,10 +128,27 @@ func (s *Service) Preferences(p store.Principal) (Preferences, error) {
 	return out, err
 }
 
-// SetPreferences changes the person's own vault preferences. Recorded; never echoed to the chat.
+// SetPreferences changes the person's own vault preferences. Recorded, never with a token; never echoed
+// to the chat. Saving or removing a forwarding service's token needs the vault unlocked in the console,
+// or a recent sign-in.
 func (s *Service) SetPreferences(ctx context.Context, p store.Principal, via string, in PreferencesInput) (Preferences, error) {
 	if !p.Person() {
 		return Preferences{}, ErrDenied
+	}
+	if in.Forwarders != nil {
+		if p.Device() {
+			return Preferences{}, ErrDenied
+		}
+		if err := checkForwarders(in.Forwarders); err != nil {
+			return Preferences{}, err
+		}
+		if Lockable(p) {
+			if err := s.unlocked(p); err != nil {
+				return Preferences{}, err
+			}
+		} else if !s.recent(p) {
+			return Preferences{}, ErrReauth
+		}
 	}
 	if in.LockTimeout != nil && !slices.Contains(LockTimeouts, *in.LockTimeout) {
 		return Preferences{}, inputErr("lock_timeout is " + strings.Join(LockTimeouts, ", "))
@@ -175,6 +199,13 @@ func (s *Service) SetPreferences(ctx context.Context, p store.Principal, via str
 				words = strings.Join(excluded, ", ")
 			}
 			changed = append(changed, "global equivalent domains excluded: "+words)
+		}
+		if in.Forwarders != nil {
+			more, err := s.setForwarders(&r, w.user, in.Forwarders)
+			if err != nil {
+				return err
+			}
+			changed = append(changed, more...)
 		}
 		if len(changed) > 0 {
 			if err := st.save(prefsKey+w.user, r); err != nil {

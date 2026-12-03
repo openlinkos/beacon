@@ -288,3 +288,9 @@ button.vault-folder-caret:focus-visible { outline: 2px solid var(--accent); outl
   .vault-row-actions { opacity: 1; }
   .vault-uri, .vault-custom-field, .vault-members li, .vault-member-add { grid-template-columns: 1fr; }
 }
+
+/* the username generator's forwarding services */
+.vault-forwarder-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.vault-forwarder-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.vault-forwarder-head .vault-domain-actions { margin-left: auto; }
+.vault-forwarders .ws-form { margin-top: 8px; }

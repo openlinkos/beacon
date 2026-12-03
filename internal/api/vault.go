@@ -156,6 +156,10 @@ func vaultError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusForbidden, "vault.policy", err.Error())
 		return
 	}
+	if errors.Is(err, vault.ErrForwarder) { // says what the service said, never the token
+		writeError(w, http.StatusBadGateway, "vault.forwarder", err.Error())
+		return
+	}
 	if errors.Is(err, vault.ErrInput) {
 		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
 		return
@@ -463,12 +467,14 @@ func vaultRevokeGrant(w http.ResponseWriter, r *http.Request, p store.Principal,
 	vaultAnswer(w, http.StatusNoContent, nil, v.RevokeGrant(r.Context(), p, "api", r.PathValue("id")))
 }
 
-func vaultGenerate(w http.ResponseWriter, r *http.Request, _ store.Principal, v *vault.Service) {
+// vaultGenerate makes a password, a passphrase or a username; a forwarded email alias comes from the
+// person's forwarding service, asked with the token in their vault preferences.
+func vaultGenerate(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
 	var in vault.GeneratorInput
 	if !readOptional(w, r, &in) {
 		return
 	}
-	g, err := vault.Generate(v.Policies().ApplyGenerator(in))
+	g, err := v.GenerateFor(r.Context(), p, viaOf(r), in)
 	vaultAnswer(w, http.StatusOK, g, err)
 }
 

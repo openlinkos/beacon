@@ -57,11 +57,14 @@ type GeneratorInput struct {
 	Capitalise     bool    `json:"capitalise,omitempty"`
 	IncludeNumber  bool    `json:"include_number,omitempty"`
 	// A username, as Bitwarden's generator makes them: a random word (UsernameWord, the default, with
-	// Capitalise and IncludeNumber), Email with +random before its @ (UsernamePlusEmail), or a random
-	// address at Domain (UsernameCatchAll).
+	// Capitalise and IncludeNumber), Email with +random before its @ (UsernamePlusEmail), a random
+	// address at Domain (UsernameCatchAll), or a new alias at the person's email forwarding service
+	// (UsernameForwarded: Forwarder, and the Website it is for, if any; Service.GenerateFor).
 	UsernameType string `json:"username_type,omitempty"`
 	Email        string `json:"email,omitempty"`
 	Domain       string `json:"domain,omitempty"`
+	Forwarder    string `json:"forwarder,omitempty"`
+	Website      string `json:"website,omitempty"`
 }
 
 // The kinds of username.
@@ -233,8 +236,10 @@ func generateUsername(in GeneratorInput) (Generated, error) {
 			return Generated{}, inputErr("domain is a domain such as example.com")
 		}
 		return Generated{Value: randomFrom(emailRandomSet, emailRandomLen) + "@" + domain, EntropyBits: round1(random)}, nil
+	case UsernameForwarded:
+		return Generated{}, inputErr("a forwarded email alias comes from the person's own forwarding service")
 	}
-	return Generated{}, inputErr("username_type is word, plus_email or catch_all")
+	return Generated{}, inputErr("username_type is word, plus_email, catch_all or forwarded")
 }
 
 // ---- SSH keys
