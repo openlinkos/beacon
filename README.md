@@ -31,7 +31,7 @@ Someone used to one of them finds the work they do every day, and gets what none
 ## A bastion for your machines
 
 - **Machines in a tree of groups**, with labels and several accounts each, behind NAT too: they connect out with plain `ssh -R`, or a gateway in their network relays SSH to them as `ssh -J` does. Machines trust Beacon's certificates, valid for five minutes, and nobody is handed a password or key.
-- **Access rules**: people, groups and agents, on machines named or chosen by group or label, with accounts, actions (shell, commands, upload, download, port forwarding) and validity; core machines only by name. **Command rules** block or flag commands.
+- **Access rules**: people, groups and agents, on machines and Kubernetes clusters named or chosen by group or label, with accounts and validity. A rule lets them use what it selects: a shell, commands, files, forwarded ports and `kubectl`.
 - **Web terminal** (xterm.js) with your machines in a tree, tabs, and a file manager over SFTP; or your own `ssh`, `scp`, `sftp`, `rsync` and `ssh -L`, with a menu of your machines when you name none.
 - **Audit**: live sessions you can watch and end, recordings to replay, the commands of each session (with exit codes where the shell reports them), SFTP, scp and rsync transfers, sign-ins and the audit log. **Jobs** run a command on many machines at once.
 
@@ -99,7 +99,7 @@ The documentation lives in [`docs/`](docs/) and is published at [beacon.openlink
 - [People and their agents](docs/guide/people.md): accounts and roles, connecting Claude Code and Codex through the browser, headless agents and their tokens
 - [Put an agent on call](docs/guide/on-call.md): waking an agent, the evidence, notes, the timeline, probing on demand, `beacon-oncall`
 - [Monitor a service](docs/guide/monitoring.md): monitors and their types, locations, notification channels, maintenance and badges
-- [Machines and access](docs/guide/machines.md): enrolling machines, access and command rules, the terminal, sessions, records and jobs, machines behind NAT or a gateway
+- [Machines and access](docs/guide/machines.md): enrolling machines, access rules, the terminal, sessions, records and jobs, machines behind NAT or a gateway
 - [The vault](docs/guide/vault.md): items, collections, sharing with people and agents, Send, import, export and reports
 - [Status pages](docs/guide/status-pages.md#create-a-public-page): preview and publish the services your users will see, with incidents, maintenance and badges
 - [The console](docs/guide/console.md): what people see, and the links cards open

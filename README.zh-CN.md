@@ -31,7 +31,7 @@ Beacon 是共用一套身份、一份记录的三个产品：
 ## 管理机器的跳板机
 
 - **机器按分组树组织**，带标签，每台可有多个登录账号，NAT 后面的机器也行：用普通的 `ssh -R` 连出来，或者由它所在网络里的网关像 `ssh -J` 一样为它转接 SSH。机器信任 Beacon 签的五分钟证书，谁都不用交出密码或密钥。
-- **授权规则**：面向人、用户组和 Agent，按名字、分组或标签选机器，规定账号、动作（Shell、执行命令、上传、下载、端口转发）和有效期；核心机器只能点名。**命令规则**拦截或标记命令。
+- **授权规则**：面向人、用户组和 Agent，按名字、分组或标签选机器和 Kubernetes 集群，规定账号和有效期。规则让他们使用它选中的东西：Shell、命令、文件、端口转发和 `kubectl`。
 - **网页终端**（xterm.js）：左边是机器树，右边多标签，还有基于 SFTP 的文件管理；也可以用自己的 `ssh`、`scp`、`sftp`、`rsync` 和 `ssh -L`，不指定机器时给出机器菜单。
 - **审计**：在线会话可实时查看和强制断开，录像可回放，每个会话的命令（Shell 报告时带退出码）、SFTP、scp 和 rsync 传输、登录日志和审计日志都有记录。**作业**一次在多台机器上执行命令。
 
@@ -99,7 +99,7 @@ claude mcp add --transport http --scope user beacon https://status.example.com/m
 - [成员和 Agent](docs/zh/guide/people.md)：账号和角色、Claude Code 和 Codex 通过浏览器接入、无界面 Agent 和它的令牌
 - [让 Agent 值班](docs/zh/guide/on-call.md)：叫醒 Agent、证据、备注、时间线、按需重测、`beacon-oncall`
 - [监控一个服务](docs/zh/guide/monitoring.md)：监控项及其类型、检测点、通知渠道、维护和徽章
-- [机器和访问](docs/zh/guide/machines.md)：接入机器、授权规则和命令规则、终端、会话、记录和作业、NAT 后面和经网关的机器
+- [机器和访问](docs/zh/guide/machines.md)：接入机器、授权规则、终端、会话、记录和作业、NAT 后面和经网关的机器
 - [密码库](docs/zh/guide/vault.md)：条目、集合、与人和 Agent 共享、Send、导入导出和安全报告
 - [状态页](docs/zh/guide/status-pages.md#create-a-public-page)：预览和发布用户可见的服务，以及相关事件、维护公告和徽章
 - [控制台](docs/zh/guide/console.md)：人看到什么，以及卡片打开的链接

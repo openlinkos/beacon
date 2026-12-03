@@ -24,7 +24,7 @@ Each role may do what the one above it may, and more:
 
 The console, the command line and the API speak of roles. The scopes stay underneath, as the [REST API](../reference/api.md#scopes) lists them.
 
-Machines marked critical are the exception to "everything". An owner reaches every machine and sees every session. Anyone else reaches, and sees the sessions of, the machines their access rules give them, and only the critical machines an owner named on their account with `beacon user machines NAME ca-1,ca-2` (`none` takes them away). The rule `everyone-machines` gives every person every machine that is not critical, as their role did before access rules; an owner narrows it on the console's **Access rules** page or with `beacon access` ([Accounts, groups and access rules](machines.md#access-rules)). [Machine access](../reference/permissions.md#machine-access) has the rules. A role is read again on every request, so a change takes effect at once, for the person and for their agents. Beacon always keeps at least one enabled owner, and refuses the change that would leave it without one.
+Machines are the exception to "everything". An owner reaches every machine and sees every session. Anyone else reaches, and sees the sessions of, the machines their access rules give them. The rule **Everyone: all machines** (`everyone-machines`) gives every person every machine, core machines included, as far as their role allows; an owner narrows it on the console's **Access rules** page or with `beacon access` ([Accounts, groups and access rules](machines.md#access-rules)). [Machine access](../reference/permissions.md#machine-access) has the rules. A role is read again on every request, so a change takes effect at once, for the person and for their agents. Beacon always keeps at least one enabled owner, and refuses the change that would leave it without one.
 
 ## The first owner {#the-first-owner}
 
@@ -200,9 +200,8 @@ A lower role limits the person's sign-ins and their agents at once. Disabling so
 
 A standalone token with `accounts:write` invites, resets and changes only people whose role's scopes it holds, and gives only such roles. It must also reach what the role reaches:
 
-- the owner role reaches every machine, critical ones included, so only an owner or the command line invites an owner, makes an owner's reset link, or changes an owner, and no token does;
-- the on-call and operator roles reach every machine that is not critical, so a token gives them, or acts on people who have them, only with access to all machines;
-- a person with critical machines named on their account is reset or changed only by an owner or the command line.
+- the owner role reaches every machine, so only an owner or the command line invites an owner, makes an owner's reset link, or changes an owner, and no token does;
+- the on-call and operator roles reach machines, so a token gives them, or acts on people who have them, only with access to all machines.
 
 A token with `accounts:write` alone reaches nobody. Owners and the command line are not limited ([Roles, presets and scopes](../reference/permissions.md#presets)).
 
@@ -214,7 +213,7 @@ An agent is a program that acts for one person, its owner. It may be Claude Code
 
 - a **name**: 2 to 40 lower-case letters, digits, dots, dashes and underscores, unique in Beacon. The audit log names it `owner / name`.
 - a **preset** (below);
-- the **machines** it may reach through the SSH channel: all of them that are not critical (machines added later included), or the ones it names, and never more than its owner reaches. With neither it reaches none, unless an access rule names the agent. A critical machine is reached only when named;
+- the **machines** it may reach through the SSH channel: all of them (machines added later included), or the ones it names, and never more than its owner reaches. With neither it reaches none, unless an access rule names the agent;
 - its **SSH keys**;
 - its **credentials**: tokens (`lbt_…`) for headless agents and CI, OAuth sign-ins for interactive clients.
 
@@ -230,7 +229,7 @@ An agent may do what its preset asks for **and** its owner's role allows, worked
 
 - No preset gives `config:write` or `accounts:write`.
 - A preset above the owner's role is refused when the agent is made or changed.
-- A caller never gives an agent a scope or a machine it does not hold itself. Only a person gives access to all machines, and only an owner names a critical machine; an owner's critical machines for an agent end after 30 days unless another end is given.
+- A caller never gives an agent a scope or a machine it does not hold itself. Only a person gives access to all machines.
 - A **custom** agent (**Custom** in the console) lists scopes of its own instead, still within the owner's role and within what the caller may do. A person or a legacy token with `accounts:write` sets them through the API (`scopes` on `POST /api/v1/agents` or `PATCH /api/v1/agents/{name}`); the command line does too (`beacon agent add … -scopes status:read,config:write`). The console shows them, and can move the agent to another preset, but does not edit them. An agent never sets them, even one that holds `accounts:write`. The list is people's scopes only, and never empty. What the agent may do stays the intersection with its owner's role, read again on every request.
 
 The console's **Agents** page lists your agents; an owner sees everyone's. **New agent** asks first **How it connects**:
@@ -241,13 +240,13 @@ The console's **Agents** page lists your agents; an owner sees everyone's. **New
 Each agent's page, opened by its name:
 
 - shows its preset and what it may do now;
-- changes its preset and machines; the critical machines it names stay as they are (`beacon agent machines` changes them);
+- changes its preset and machines;
 - lists its OAuth sign-ins, tokens and keys, and revokes or removes any of them;
 - deletes the agent with all its credentials.
 
 Revoking a token or a sign-in, removing a key and deleting the agent each ask first, and say what happens: a revoked token, for one, stops working at once, and programs using it get 401.
 
-People make and manage their own agents. An owner manages anyone's. A new token for an agent, or a key added to it, comes from its owner, an owner, the command line, or a standalone token that holds every scope the agent's preset asks for and reaches every machine the agent does, its critical machines included: a credential never carries more than whoever made it holds.
+People make and manage their own agents. An owner manages anyone's. A new token for an agent, or a key added to it, comes from its owner, an owner, the command line, or a standalone token that holds every scope the agent's preset asks for and reaches every machine the agent does: a credential never carries more than whoever made it holds.
 
 ## Connect Claude Code {#connect-claude-code}
 
@@ -257,7 +256,7 @@ Claude Code signs in through the browser, with MCP's OAuth. It reaches machines 
 
 Each OAuth sign-in keeps what you allowed as a ceiling of its own. The client may do what its sign-in's preset and machines allow, within what the agent may do, within your role. This is read afresh on every request.
 
-On the consent page, the machines are all those that are not critical, or only those you tick. **Only these** with nothing ticked is asked again, never taken for all. Critical machines are offered to owners alone, in a list of their own and unticked; ticking one takes a confirmation, and the sign-in reaches it for 30 days at most, and never longer than a reused agent does. A reused agent that reaches no machine that is not critical is allowed with the critical machines you tick, or with none; the page says so.
+On the consent page, the machines are all of them, or only those you tick. **Only these** with nothing ticked is asked again, never taken for all. For an agent you reuse, they are among the agent's own, and the sign-in reaches none for longer than the agent does; a reused agent that reaches no machine is allowed with none, and the page says so.
 
 Allowing a client never changes an existing agent. So it never widens another client's sign-in, the agent's tokens or its keys. To give an agent you reuse more, change the agent on its page first, then sign in again from the client.
 
@@ -355,7 +354,6 @@ The commands for people and agents:
 - `beacon user disable` and `beacon user enable NAME`
 - `beacon user reset NAME`
 - `beacon user two-factor-reset NAME`
-- `beacon user machines NAME a,b|none`
 - `beacon agent add NAME -owner USER [-preset P] [-scopes a,b] [-machines all|a,b] [-expires 365d] [-ssh-key KEY]`
 - `beacon agent list`
 - `beacon agent machines NAME all|a,b|none`

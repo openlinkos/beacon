@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-a656d57a
+sourceHash: sha256-b5f3a001
 ---
 
 # 停下 Agent，暂停一切
@@ -29,7 +29,7 @@ sourceHash: sha256-a656d57a
 
 吊销令牌也会结束用它登录的控制台会话。吊销你正用来登录的那个令牌，你会被登出。
 
-只想按住一个会话、而不是停下整个 Agent 时，在**会话**页上**锁定**它，或用 `beacon ssh lock SESSION`：连接保持打开，但解锁之前输入的任何内容都不会到达机器。**结束会话**或 `beacon ssh terminate` 则会关闭它（[会话、命令和传输](machines.md#sessions)）。
+只想停下一个会话、而不是停下整个 Agent 时，在**会话**页上点**结束会话**，或用 `beacon ssh terminate SESSION -reason TEXT`，它会立即关闭；记录里写明是谁结束的、为什么（[会话、命令和传输](machines.md#sessions)）。
 
 Agent 做过的事（会话、录像、备注）保留 `ssh.keep`（180 天）。停下 Agent 永远不会删除记录。
 

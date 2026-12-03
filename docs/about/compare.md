@@ -16,7 +16,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 57 | 8 | 2 | 1 |
-| JumpServer | 42 | 4 | 6 | 5 |
+| JumpServer | 37 | 4 | 6 | 11 |
 | Vaultwarden and Bitwarden | 41 | 6 | 7 | 2 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, the protocols beyond SSH, Telnet and the Kubernetes API, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
@@ -130,7 +130,7 @@ Beacon also checks container registries, Git repositories and when a domain's re
 
 ## The bastion: JumpServer
 
-Beacon's bastion is for SSH, with Telnet for network devices. It reaches machines with certificates valid for five minutes, so it keeps no machine passwords; a Telnet device's own login it keeps sealed and signs in with, never showing it. It has no approval workflow ([Goals](goals.md#not-doing)). JumpServer's other protocols and its tickets are the largest differences.
+Beacon's bastion is for SSH, with Telnet for network devices. It reaches machines with certificates valid for five minutes, so it keeps no machine passwords; a Telnet device's own login it keeps sealed and signs in with, never showing it. It has no approval workflow ([Goals](goals.md#not-doing)), and it records what people and agents do rather than blocking it: no command filters, session locks, clipboard controls or watermarks, and an access rule says who may use what, not action by action. JumpServer's other protocols and its tickets are the largest differences.
 
 ### Machines
 
@@ -158,11 +158,12 @@ Beacon's bastion is for SSH, with Telnet for network devices. It reaches machine
 
 | What JumpServer has | Beacon | Notes |
 | --- | --- | --- |
-| Rules from people and groups to machines by name, group or label, with accounts, actions and a validity | Yes | Agents and tokens are subjects too; the actions are shell, exec, upload, download, forward, copy and paste ([Access rules](../reference/permissions.md#access-rules)) |
+| Rules from people and groups to machines by name, group or label, with accounts and a validity | Yes | Agents and tokens are subjects too; a rule lets its subjects use what it selects, in every way Beacon offers ([Access rules](../reference/permissions.md#access-rules)) |
+| Actions on a rule: connect, upload, download, delete, share | By design not | Beacon records every command and session rather than blocking them; reach is decided by who may use what ([Goals](goals.md#design-goals), goal 6) |
 | Groups of people | Yes | [Groups](../guide/console.md#groups) |
 | Who reaches a machine | Yes | `beacon machine who`, and the machine's page ([Accounts, groups and access rules](../guide/machines.md#access-rules)) |
-| Allowing copy and paste or not | Yes | The access rules' `copy` and `paste` actions, which the console's terminal enforces ([Access rules](../reference/permissions.md#access-rules)) |
-| Sign-in limited by address or time of day | Yes | Source networks and times of the week on access rules, checked at sign-in, at each operation and on what is open ([Access rules](../reference/permissions.md#access-rules)) |
+| Allowing copy and paste or not | By design not | Beacon records every command and session rather than blocking them; reach is decided by who may use what ([Goals](goals.md#design-goals), goal 6) |
+| Sign-in limited by address or time of day | By design not | Beacon records every command and session rather than blocking them; reach is decided by who may use what ([Goals](goals.md#design-goals), goal 6) |
 
 ### Connecting
 
@@ -171,7 +172,7 @@ Beacon's bastion is for SSH, with Telnet for network devices. It reaches machine
 | A web terminal | Yes | [The pages](../guide/console.md#the-pages) |
 | SSH to the bastion, with a menu of machines | Yes | Sign in with your own name to get the menu ([Accounts, groups and access rules](../guide/machines.md#access-rules)) |
 | SFTP, scp and rsync through the bastion | Yes | [Let the agent connect](../guide/machines.md#let-the-agent-connect) |
-| Port forwarding | Yes | `ssh -L`, with the `forward` action ([Reach a database](../guide/machines.md#databases)) |
+| Port forwarding | Yes | `ssh -L` ([Reach a database](../guide/machines.md#databases)) |
 | Your own SSH client | Partial | With a key registered in Beacon only: no password and no one-time connection token ([Connect as yourself](../guide/machines.md#connect-as-yourself)) |
 
 ### Web terminal and files
@@ -184,7 +185,7 @@ Beacon's bastion is for SSH, with Telnet for network devices. It reaches machine
 | Sharing a live session, so that someone else can type in it | Yes | With a person, or as a link anyone signed in may use, to watch or to watch and type, for up to 24 hours; joiners see who else is in it, and the session's own person removes them or ends the share. A share never gives anyone more than their own access, and the recording names who typed what ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
 | Typing into several sessions at once | Yes | **Type in all tabs**, under a banner; each session checked and recorded as its own ([The pages](../guide/console.md#the-pages)) |
 | Split screen | Yes | **Side by side**: two sessions at once ([The pages](../guide/console.md#the-pages)) |
-| A watermark | Yes | The person's name, the time and the session; on core machines by default, `ssh.watermark` ([The SSH channel](../reference/config.md#the-ssh-channel)) |
+| A watermark | By design not | Beacon records every command and session rather than blocking them; reach is decided by who may use what ([Goals](goals.md#design-goals), goal 6) |
 
 ### Sessions
 
@@ -194,14 +195,14 @@ Beacon's bastion is for SSH, with Telnet for network devices. It reaches machine
 | Replaying and downloading recordings | Yes | asciicast v3 ([The session's page and its replay](../guide/console.md#the-sessions-page-and-its-replay)) |
 | Recordings in S3-compatible storage | Yes | `ssh.recordings: s3` ([The SSH channel](../reference/config.md#the-ssh-channel)) |
 | Choosing how long sessions are kept | Yes | `ssh.keep`, 180 days by default ([The SSH channel](../reference/config.md#the-ssh-channel)) |
-| Locking one session and letting it go on later | Yes | A session with a terminal: its user is told who locked it, nothing they type reaches the machine and they see nothing it prints until it is unlocked, while the recording and those watching see it all. Sessions without a terminal can only be ended ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
+| Locking one session and letting it go on later | By design not | Beacon records every command and session rather than blocking them; reach is decided by who may use what ([Goals](goals.md#design-goals), goal 6) |
 
 ### Commands and files
 
 | What JumpServer has | Beacon | Notes |
 | --- | --- | --- |
-| Command records with exit status and risk, searched across sessions | Partial | Exact for `ssh host command`, the tools and jobs, and SQL statements sent in the clear through a forward to PostgreSQL or MySQL are records too. In a shell, exit statuses need bash 4.4 or later, and lines typed inside a program the shell runs (`sudo -i`, a nested `ssh`) are in the recording only ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
-| Command filters that refuse, warn or allow | Yes | Exact on commands; on lines typed in a shell, as far as can be told ([Command rules](../guide/machines.md#command-rules)) |
+| Command records with exit status and risk, searched across sessions | Partial | Exact for `ssh host command`, the tools and jobs, and SQL statements sent in the clear through a forward to PostgreSQL or MySQL are records too. No risk levels: Beacon flags no command. In a shell, exit statuses need bash 4.4 or later, and lines typed inside a program the shell runs (`sudo -i`, a nested `ssh`) are in the recording only ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
+| Command filters that refuse, warn or allow | By design not | Beacon records every command and session rather than blocking them; reach is decided by who may use what ([Goals](goals.md#design-goals), goal 6) |
 | File transfer records | Yes | SFTP operations, `scp` and `rsync` copies and the file tools; files moved by other commands are in the recording only ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
 | Commands held for someone's approval | By design not | No approval workflow ([Goals](goals.md#not-doing)) |
 
@@ -212,7 +213,7 @@ Beacon's bastion is for SSH, with Telnet for network devices. It reaches machine
 | A command on many machines at once | Yes | Ten at a time, each machine a recorded session; in the background with `run_command` ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
 | Ansible playbooks | No | |
 | Scheduled and periodic jobs | Yes | Cron in a time zone, or every so many minutes; each run a job, as its maker ([Scheduled jobs](../guide/machines.md#scheduled-jobs)) |
-| A file sent to many machines | Yes | Over SFTP, each machine checked for `upload` and recorded ([Send a file to many machines](../guide/machines.md#send-a-file)) |
+| A file sent to many machines | Yes | Over SFTP, each machine checked against the access rules and recorded ([Send a file to many machines](../guide/machines.md#send-a-file)) |
 
 ### Logs, sign-in and approvals
 
@@ -233,10 +234,10 @@ Beacon's bastion is for SSH, with Telnet for network devices. It reaches machine
 | What JumpServer has | Beacon | Notes |
 | --- | --- | --- |
 | SSH and SFTP | Yes | [Give agents a machine](../guide/machines.md) |
-| Databases | Partial | Through a machine, with `ssh -L`. Each PostgreSQL or MySQL statement is recorded with its database and user when the client does not use TLS; not over TLS, never the parameters bound to it, and command rules do not refuse SQL. No web client, and no other databases' protocols ([Reach a database](../guide/machines.md#databases)) |
+| Databases | Partial | Through a machine, with `ssh -L`. Each PostgreSQL or MySQL statement is recorded with its database and user when the client does not use TLS; not over TLS, and never the parameters bound to it. No web client, and no other databases' protocols ([Reach a database](../guide/machines.md#databases)) |
 | RDP and VNC | By design not | No remote desktop ([Goals](goals.md#not-doing)) |
 | Kubernetes | Partial | Clusters whose credentials Beacon keeps, used with `kubectl` through Beacon by people and agents, who never hold the credential: every request audited with its metadata and a write's body (Secrets' values redacted), exec and attach recorded as sessions to replay, watch live and end, port-forwards recorded; access rules select clusters as machines, with optional impersonation for the cluster's own RBAC. No web terminal or file manager for pods yet, no rules within a cluster (that is its RBAC's), and the port of a `kubectl port-forward` is not recorded ([Kubernetes clusters](../guide/kubernetes.md)) |
-| Telnet | Yes | For people and agents: the browser terminal, `ssh` through the channel, `run_command` and jobs, at an address or through a gateway. Beacon signs in with the device's login it keeps for the account, which nobody reads back and no record holds, as JumpServer fills in a stored account; without one, a person signs in at the device's prompt. Recorded, replayed, watched, locked, shared and ended as SSH sessions are, with command rules on the lines entered. A device reports no exit status, and has no files ([Telnet devices](../guide/machines.md#telnet-devices)) |
+| Telnet | Yes | For people and agents: the browser terminal, `ssh` through the channel, `run_command` and jobs, at an address or through a gateway. Beacon signs in with the device's login it keeps for the account, which nobody reads back and no record holds, as JumpServer fills in a stored account; without one, a person signs in at the device's prompt. Recorded, replayed, watched, shared and ended as SSH sessions are, each line entered a command record. A device reports no exit status, and has no files ([Telnet devices](../guide/machines.md#telnet-devices)) |
 | Web applications | No | |
 
 ## The vault: Vaultwarden and Bitwarden
@@ -369,7 +370,7 @@ Every row above marked Partial or No, in one place.
 
 **The bastion, against JumpServer:**
 
-- Partial: your own SSH client (registered keys only); command records (exit statuses need bash 4.4, and lines inside programs are in the recording only); databases (port forwarding, statements recorded only in the clear and only for PostgreSQL and MySQL, never refused, no web client); Kubernetes (`kubectl` only, no web console for pods, no port recorded for `kubectl port-forward`).
+- Partial: your own SSH client (registered keys only); command records (exit statuses need bash 4.4, lines inside programs are in the recording only, and no risk levels); databases (port forwarding, statements recorded only in the clear and only for PostgreSQL and MySQL, no web client); Kubernetes (`kubectl` only, no web console for pods, no port recorded for `kubectl port-forward`).
 - No: organisations; account templates; accounts named at connection time; Ansible playbooks; SMS and RADIUS; web applications.
 
 **The vault, against Vaultwarden and Bitwarden:**
@@ -388,7 +389,7 @@ Each part's code is in the repository, with its tests beside it:
 | Email, invitations and notices | `internal/mail`, `internal/api` | `TestQueueRetriesAndKeepsNoSecret`, `TestNoticesGoOnlyToConfirmedAddresses`, `TestInvitationByEmail`, `TestAddressesConfirmedBeforeNotices`, `TestSignInNotices` |
 | Sign-in: email codes | `internal/api`, `internal/store` | `TestEmailCodeSignIn`, `TestEmailCodeRefusals`, `TestEmailCodesWithoutAMailer`, `TestEmailCodes` |
 | Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges`, `TestStatusPageLook`, `TestBadgeLooks` |
-| The bastion | `internal/sshgate`, `internal/store` (access and command rules, schedules) | `TestAccessRules`, `TestAccessRuleConditions`, `TestRuleConditionsOnTheChannel`, `TestCommandRules`, `TestTerminateAndWatch`, `TestLockSession`, `TestShareSession`, `TestTerminalClipboardAndWatermark`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines`, `TestGatewayAddAndReach`, `TestGatewayHops`, `TestTelnetSession`, `TestTelnetRefused`, `TestTelnetKeptLogin`, `TestTelnetRun`, `TestTelnetAgentSSH`, `TestTelnetJob` |
+| The bastion | `internal/sshgate`, `internal/store` (access rules, their one-time moves, schedules) | `TestAccessRules`, `TestAccountsAndUse`, `TestCriticalByLabel`, `TestRuleActionsBecomeUse`, `TestRuleConditionsDropped`, `TestCriticalGrantsBecomeRules`, `TestCommandRulesDropped`, `TestCommandRecords`, `TestLineLog`, `TestTerminateAndWatch`, `TestShareSession`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines`, `TestGatewayAddAndReach`, `TestGatewayHops`, `TestTelnetSession`, `TestTelnetRefused`, `TestTelnetKeptLogin`, `TestTelnetRun`, `TestTelnetAgentSSH`, `TestTelnetJob` |
 | Kubernetes clusters | `internal/kube`, `internal/store` (clusters, their rules and records) | `TestProxyAuthentication`, `TestProxyHeaders`, `TestRequestRecord`, `TestWriteBodies`, `TestWatchAndPause`, `TestExecRecorded`, `TestRecheckAndTerminate`, `TestKubeconfig`, `TestImportKubeconfig`, `TestClusterRules` |
 | The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestMigrateEditExceptSecrets`, `TestPreferences`, `TestVaultLock`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestMoreImportFormats`, `TestExportTheOrganisation`, `TestLinkedFields`, `TestForwardedEmailAliases`, `TestReports` |
 | The timeline | `internal/bridge` | `TestTimeline` |
