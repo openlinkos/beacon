@@ -42,7 +42,7 @@ tags:
   - name: Monitoring
     description: Monitors with their states, checks, uptime, response times and events, tags, on-demand probing, and versioned configuration for locations, expiring resources and status page definitions.
   - name: Machines & SSH
-    description: Enrolled hosts (direct or behind NAT), SSH readiness checks, command execution, file operations, recorded sessions and the SSH pause switch.
+    description: "Enrolled hosts (direct or behind NAT), SSH readiness checks, command execution, file operations, recorded sessions and the SSH pause switch; and Kubernetes clusters, whose credentials Beacon keeps and which kubectl reaches through Beacon's proxy at /k8s/CLUSTER (outside /api/v1: it answers as the Kubernetes API does, a Status with Beacon's code among its causes)."
   - name: Status & Maintenance
     description: Public status pages with 90-day component history and scheduled maintenance windows.
   - name: Identity & Agents
@@ -89,6 +89,7 @@ components:
             sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
             ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.setup_failed, machine.exists, machine.alias,
             machine.changed, machine.version_not_found, machine.gateway_in_use, machine.telnet,
+            kube.no_cluster, kube.forbidden, kube.plugin, kube.exists, kube.changed, kube.unavailable, kube.paused, kube.credential, kube.spdy, kube.upgrade, kube.unreachable,
             file.not_found, file.not_regular, file.binary, file.too_large, file.changed, edit.no_match, edit.ambiguous,
             session.not_found, session.recording_unavailable,
             config.not_found, config.invalid, config.conflict, monitor.not_found, monitor.unavailable, monitor.not_probed, channel.not_found, channel.exists, status.not_found, maintenance.not_found, maintenance.ended,
@@ -934,8 +935,8 @@ components:
         actions: {type: array, items: {$ref: "#/components/schemas/Action"}}
     Action:
       type: string
-      enum: [shell, exec, upload, download, forward, copy, paste]
-      description: "shell: an interactive shell; exec: a command (run_command, jobs, ssh host command); upload and download: files (SFTP, scp, rsync, write_file, read_file; edit_file takes both); forward: ssh -L; copy and paste: the clipboard in the console's terminal (the console's terminal only)"
+      enum: [shell, exec, upload, download, forward, copy, paste, kube]
+      description: "shell: an interactive shell; exec: a command (run_command, jobs, ssh host command); upload and download: files (SFTP, scp, rsync, write_file, read_file; edit_file takes both); forward: ssh -L; copy and paste: the clipboard in the console's terminal (the console's terminal only). kube: using the Kubernetes clusters the rule selects (clusters) through Beacon's proxy, every request kubectl sends; what is allowed inside the cluster is its own RBAC's to say"
     Subject:
       type: object
       required: [kind]
@@ -975,6 +976,7 @@ components:
         description: {type: string}
         subjects: {type: array, items: {$ref: "#/components/schemas/Subject"}}
         machines: {$ref: "#/components/schemas/MachineSelector"}
+        clusters: {$ref: "#/components/schemas/MachineSelector", description: "Kubernetes clusters, selected as machines are (by name, all, machine group or label; a critical cluster only by name), which the action kube lets the subjects use. A rule selects machines, clusters or both"}
         accounts: {type: array, items: {type: string}, description: "None: every account of the machines selected"}
         actions: {type: array, items: {$ref: "#/components/schemas/Action"}}
         valid_from: {type: string, format: date-time}
@@ -1000,6 +1002,7 @@ components:
         description: {type: string}
         subjects: {type: array, items: {$ref: "#/components/schemas/Subject"}}
         machines: {$ref: "#/components/schemas/MachineSelector"}
+        clusters: {$ref: "#/components/schemas/MachineSelector", description: "Kubernetes clusters, with the action kube; an empty selector for none"}
         accounts: {type: array, items: {type: string}}
         actions: {type: array, items: {$ref: "#/components/schemas/Action"}}
         valid_from: {type: string, description: "RFC 3339, or an empty string for none"}
@@ -1222,6 +1225,122 @@ components:
         session: {type: string}
         recording_state: {$ref: "#/components/schemas/SessionEvidenceState"}
         transcript_state: {$ref: "#/components/schemas/SessionEvidenceState"}
+    AuditEntry:
+      type: object
+      properties:
+        time: {type: string, format: date-time}
+        actor: {type: string, description: "A person, person / agent, a token's name, or beacon"}
+        via: {type: string, description: "api, console, mcp, ssh, cli, kube (the Kubernetes proxy)…"}
+        action: {type: string}
+        target: {type: string, description: "What it touched; cluster:NAME for a Kubernetes cluster"}
+        detail: {type: string}
+        kube: {$ref: "#/components/schemas/KubeRequest"}
+    KubeRequest:
+      type: object
+      description: >-
+        A request to a Kubernetes cluster through Beacon's proxy, on an entry of action kube_request (each request as it ended, or
+        was refused) or kube_stream (a watch or followed logs as it started). The detail, the path and the body are kept for an
+        owner and for whoever may use the cluster and read sessions; others see the rest.
+      properties:
+        cluster: {type: string}
+        verb: {type: string, description: "As Kubernetes reads the request: get, list, watch, create, update, patch, delete, deletecollection, proxy; a method's name for a path that is not a resource"}
+        method: {type: string}
+        path: {type: string, description: The path under the cluster, with its query}
+        api_group: {type: string}
+        api_version: {type: string}
+        resource: {type: string}
+        subresource: {type: string, description: "log, exec, attach, portforward, status, scale…"}
+        namespace: {type: string}
+        name: {type: string}
+        status: {type: integer, description: "What the cluster answered (101 for an exec, attach or port-forward that opened); Beacon's own refusal's status, with refused"}
+        duration_ms: {type: integer}
+        bytes_in: {type: integer}
+        bytes_out: {type: integer}
+        run: {type: string, description: "The agent run the client said it acts for: ALERT/DELIVERY, from /k8s/CLUSTER/run/ALERT/DELIVERY/… or the X-Beacon-Run header"}
+        session: {type: string, description: The session an exec, attach or port-forward opened}
+        impersonated: {type: string, description: "The user Beacon named to the cluster (beacon:NAME, beacon:agent:NAME, beacon:token:NAME), when the cluster impersonates"}
+        user_agent: {type: string}
+        refused: {type: string, description: "Beacon's error code, when Beacon refused the request"}
+        error: {type: string, description: Why the cluster could not be reached}
+        body: {description: "A write's body as JSON, with every Secret's data and stringData values (and kubectl's last-applied annotation of one), every value of a JSON patch to a Secret and every TokenReview's token replaced by (redacted). Answers are never kept"}
+        body_omitted: {type: string, enum: [too_large, not_json], description: Why a write's body is not kept}
+        body_bytes: {type: integer}
+    Cluster:
+      type: object
+      properties:
+        name: {type: string}
+        server: {type: string, description: The API server's https URL}
+        ca: {type: string, description: The PEM bundle its certificate chains to; none for the system's roots}
+        insecure_skip_tls_verify: {type: boolean}
+        tls_server_name: {type: string}
+        credential:
+          type: object
+          description: The credential Beacon keeps, never shown
+          properties:
+            kind: {type: string, enum: [token, client_certificate]}
+            set: {type: boolean}
+        impersonate: {type: boolean, description: "Beacon sends Impersonate-User and Impersonate-Group naming who acts, so the cluster's RBAC applies to each"}
+        labels: {type: object, additionalProperties: {type: string}}
+        groups: {type: array, items: {type: string}, description: Machine group IDs}
+        critical: {type: boolean, description: "Selected by rules only by name; changed only by an owner"}
+        note: {type: string}
+        url: {type: string, description: "Where kubectl reaches it through Beacon: https://BEACON/k8s/NAME"}
+        use: {type: boolean, description: Whether the caller may use it now}
+        version: {type: integer}
+        added: {type: string, format: date-time}
+        added_by: {type: string}
+        updated: {type: string, format: date-time}
+        updated_by: {type: string}
+    ClusterInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      description: "The server, its CA and a credential (a token, or a client certificate and key), or a kubeconfig alone, of which context's cluster and user are taken (none: its current context). A user that runs an exec or auth-provider plugin is refused (kube.plugin), as are files and passwords."
+      properties:
+        name: {type: string}
+        server: {type: string}
+        ca: {type: string}
+        insecure_skip_tls_verify: {type: boolean}
+        tls_server_name: {type: string}
+        token: {type: string, description: Write-only}
+        client_certificate: {type: string, description: PEM; write-only}
+        client_key: {type: string, description: PEM; write-only}
+        kubeconfig: {type: string, description: YAML; write-only}
+        context: {type: string}
+        impersonate: {type: boolean}
+        labels: {type: object, additionalProperties: {type: string}}
+        groups: {type: array, items: {type: string}}
+        critical: {type: boolean}
+        note: {type: string}
+        replace: {type: boolean, description: Replace a cluster of the same name (what is open on it closes)}
+    ClusterUpdate:
+      type: object
+      additionalProperties: false
+      description: What is given changes; a token, or a client certificate and key, replaces the credential kept.
+      properties:
+        server: {type: string}
+        ca: {type: string}
+        insecure_skip_tls_verify: {type: boolean}
+        tls_server_name: {type: string}
+        token: {type: string}
+        client_certificate: {type: string}
+        client_key: {type: string}
+        impersonate: {type: boolean}
+        labels: {type: object, additionalProperties: {type: string}}
+        groups: {type: array, items: {type: string}}
+        critical: {type: boolean}
+        note: {type: string}
+        if_version: {type: integer, description: Refuse the change if the cluster's version has changed (kube.changed)}
+    ClusterCheck:
+      type: object
+      properties:
+        cluster: {type: string}
+        reachable: {type: boolean, description: The API server answered /version}
+        authenticated: {type: boolean, description: "It took the credential Beacon keeps (/api answered other than 401)"}
+        version: {type: string}
+        user: {type: string, description: "Who the cluster knows the credential as, when it answers a SelfSubjectReview"}
+        problem: {type: string}
+        duration_ms: {type: integer}
     SSHCheck:
       type: object
       required: [check_id, machine, route, status, checked_at]
@@ -1291,6 +1410,10 @@ components:
         machine: {type: string}
         gateway: {type: string, description: The machine Beacon reached the machine through; none when it reached it at its address or through its connector}
         protocol: {type: string, enum: [telnet], description: "telnet for a session on a Telnet device, a shell in the console's browser terminal whose commands are the lines entered (none of what was typed at a password prompt); none for SSH"}
+        cluster: {type: string, description: "For a session in a Kubernetes pod (kind kube_exec, kube_attach or kube_port_forward, through Beacon's proxy): the cluster; machine is then cluster:NAME and account namespace/pod/container"}
+        namespace: {type: string, description: The pod's namespace, for a session in a pod}
+        pod: {type: string, description: The pod, for a session in a pod}
+        container: {type: string, description: "The container, for a session in a pod, when the client named one"}
         kind: {type: string, enum: [exec, shell, sftp, subsystem, forward, file], description: "subsystem: any subsystem other than sftp, whose requested name is the command"}
         command: {type: string}
         started: {type: string, format: date-time}
@@ -4132,9 +4255,118 @@ paths:
               schema:
                 type: object
                 properties:
-                  entries: {type: array, items: {type: object}}
+                  entries: {type: array, items: {$ref: "#/components/schemas/AuditEntry"}}
                   total: {type: integer}
             text/csv:
+              schema: {type: string}
+        default: {$ref: "#/components/responses/Error"}
+  /kubernetes/clusters:
+    get:
+      tags: [Machines & SSH]
+      summary: Kubernetes clusters
+      description: "Scope: status:read, kubernetes:access or machines:write. Whoever may change clusters (machines:write with access to all machines) and owners see every cluster; anyone else those an access rule gives them (action kube). The credential is never shown, only its kind and that it is set. kube.unavailable when the SSH channel, which records the proxy's sessions, is off."
+      responses:
+        "200":
+          description: Clusters
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  clusters: {type: array, items: {$ref: "#/components/schemas/Cluster"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Machines & SSH]
+      summary: Add a Kubernetes cluster and the credential Beacon keeps for it
+      description: "Scope: machines:write with access to all machines; an owner for a critical cluster. The credential is sealed with the master key and never shown again. A cluster at this host's own address or link is added only by beacon kube on the host (kube.forbidden). Audited (cluster_add) and echoed to the chat."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ClusterInput"}
+      responses:
+        "201":
+          description: The cluster
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Cluster"}
+        default: {$ref: "#/components/responses/Error"}
+  /kubernetes/clusters/{name}:
+    get:
+      tags: [Machines & SSH]
+      summary: A Kubernetes cluster
+      description: "Scope: status:read, kubernetes:access or machines:write; kube.no_cluster for one the caller may not see."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The cluster
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Cluster"}
+        default: {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [Machines & SSH]
+      summary: Change a Kubernetes cluster, or replace its credential
+      description: "Scope: machines:write with access to all machines; an owner for a critical cluster or its mark. Audited (cluster_update, without the credential) and echoed to the chat when the server or the credential changes."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ClusterUpdate"}
+      responses:
+        "200":
+          description: The cluster
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Cluster"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Machines & SSH]
+      summary: Remove a Kubernetes cluster and its credential
+      description: "Scope: machines:write with access to all machines; an owner for a critical cluster. What is open on it (watches, exec, attach, port-forward) closes. Rules naming it keep naming it."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "204": {description: Removed}
+        default: {$ref: "#/components/responses/Error"}
+  /kubernetes/clusters/{name}/check:
+    post:
+      tags: [Machines & SSH]
+      summary: Check that Beacon reaches a cluster with its credential
+      description: "Scope: kubernetes:access with a rule that gives the cluster, or machines:write with access to all machines. Asks /version, then /api and a SelfSubjectReview with the credential Beacon keeps. Audited (cluster_check)."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: What the check found, including when the cluster cannot be reached
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ClusterCheck"}
+        default: {$ref: "#/components/responses/Error"}
+  /kubernetes/clusters/{name}/kubeconfig:
+    get:
+      tags: [Machines & SSH]
+      summary: A kubeconfig that reaches the cluster through Beacon
+      description: >-
+        Scope: kubernetes:access with a rule that gives the cluster, or machines:write with access to all machines. The cluster's
+        server is https://BEACON/k8s/NAME (Beacon's public URL). A person in the console gets a credential of their own for
+        kubectl in it (lbk_…, for this cluster only, 12 hours, ending with their sessions), which takes a recent sign-in
+        (auth.recent_sign_in); it is audited (kube_credential_issue). Anyone else gets a placeholder for the Beacon token they
+        already have (Beacon never shows a token again), or token_file. The proxy takes an agent's or a token's lbt_ token or a
+        person's lbk_ credential, never an OAuth access token.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: namespace, in: query, schema: {type: string}, description: The context's namespace}
+        - {name: token_file, in: query, schema: {type: string}, description: "A path kubectl reads the Beacon token from (tokenFile), instead of a placeholder"}
+        - {name: run, in: query, schema: {type: string}, description: "ALERT/DELIVERY: the agent run the requests are for, in the server's path, for the record"}
+      responses:
+        "200":
+          description: The kubeconfig
+          content:
+            application/yaml:
               schema: {type: string}
         default: {$ref: "#/components/responses/Error"}
   /ssh:
@@ -4518,7 +4750,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Sessions on machines, newest first
-      description: "Scope: status:read or machines:ssh. Machine restrictions apply before the limit. A credential with status:read alone sees session metadata on the machines it may see."
+      description: "Scope: status:read, machines:ssh or kubernetes:access. Machine restrictions apply before the limit. A credential with status:read alone sees session metadata on the machines it may see. Sessions in Kubernetes pods (kind kube_exec, kube_attach, kube_port_forward; machine cluster:NAME) are seen by owners and by whoever a rule gives the cluster."
       parameters:
         - {name: state, in: query, schema: {type: string, enum: [live, ended]}}
         - {name: machine, in: query, schema: {type: string}}

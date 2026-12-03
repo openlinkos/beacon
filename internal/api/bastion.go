@@ -95,18 +95,18 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/v1/command-rules/{id}", s.with("machines:write", s.deleteCommandRule))
 	mux.Handle("POST /api/v1/command-rules/check", s.with("status:read|machines:ssh", s.checkCommand))
 
-	mux.Handle("GET /api/v1/sessions", s.withPrincipal("status:read|machines:ssh", s.listSessions))
-	mux.Handle("GET /api/v1/sessions/{id}", s.withPrincipal("sessions:read|machines:ssh", s.getSession))
-	mux.Handle("GET /api/v1/sessions/{id}/recording", s.withPrincipal("sessions:read|machines:ssh", s.getRecording))
-	mux.Handle("GET /api/v1/sessions/{id}/commands", s.withPrincipal("sessions:read|machines:ssh", s.sessionCommands))
-	mux.Handle("GET /api/v1/sessions/{id}/transfers", s.withPrincipal("sessions:read|machines:ssh", s.sessionTransfers))
+	mux.Handle("GET /api/v1/sessions", s.withPrincipal("status:read|machines:ssh|kubernetes:access", s.listSessions))
+	mux.Handle("GET /api/v1/sessions/{id}", s.withPrincipal("sessions:read|machines:ssh|kubernetes:access", s.getSession))
+	mux.Handle("GET /api/v1/sessions/{id}/recording", s.withPrincipal("sessions:read|machines:ssh|kubernetes:access", s.getRecording))
+	mux.Handle("GET /api/v1/sessions/{id}/commands", s.withPrincipal("sessions:read|machines:ssh|kubernetes:access", s.sessionCommands))
+	mux.Handle("GET /api/v1/sessions/{id}/transfers", s.withPrincipal("sessions:read|machines:ssh|kubernetes:access", s.sessionTransfers))
 	mux.Handle("POST /api/v1/sessions/{id}/terminate", s.with("machines:write|machines:ssh", s.terminateSession))
 	mux.Handle("POST /api/v1/sessions/{id}/lock", s.with("machines:write|machines:ssh", s.lockSession))
 	mux.Handle("POST /api/v1/sessions/{id}/unlock", s.with("machines:write|machines:ssh", s.unlockSession))
-	mux.Handle("GET /api/v1/sessions/{id}/live", s.withPrincipal("sessions:read|machines:ssh", s.watchSession))
+	mux.Handle("GET /api/v1/sessions/{id}/live", s.withPrincipal("sessions:read|machines:ssh|kubernetes:access", s.watchSession))
 	mux.HandleFunc("GET /api/v1/machines/{name}/terminal", s.machineTerminal)
 	s.registerSessionShares(mux) // session_shares.go
-	mux.Handle("GET /api/v1/commands", s.withPrincipal("sessions:read|machines:ssh", s.commandRecords))
+	mux.Handle("GET /api/v1/commands", s.withPrincipal("sessions:read|machines:ssh|kubernetes:access", s.commandRecords))
 	mux.Handle("GET /api/v1/file-transfers", s.withPrincipal("sessions:read|machines:ssh", s.transferRecords))
 
 	mux.Handle("GET /api/v1/jobs", s.withPrincipal("sessions:read|machines:ssh", s.listJobs))
@@ -454,6 +454,7 @@ type ruleInput struct {
 	Description *string                `json:"description"`
 	Subjects    *[]store.Subject       `json:"subjects"`
 	Machines    *store.MachineSelector `json:"machines"`
+	Clusters    *store.MachineSelector `json:"clusters"`
 	Accounts    *[]string              `json:"accounts"`
 	Actions     *[]string              `json:"actions"`
 	ValidFrom   *string                `json:"valid_from"`
@@ -491,6 +492,9 @@ func (s *Server) saveAccessRule(w http.ResponseWriter, r *http.Request, who brid
 	}
 	if in.Machines != nil {
 		rule.Machines = *in.Machines
+	}
+	if in.Clusters != nil {
+		rule.Clusters = *in.Clusters
 	}
 	if in.Accounts != nil {
 		rule.Accounts = *in.Accounts

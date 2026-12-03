@@ -545,4 +545,14 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Its address in the gateway's network: host or host:port, port 23 by default.":                                                                                                                        "它在网关网络中的地址：host 或 host:port，默认端口 23。",
 	"host or host:port; port 23 by default. Beacon does not connect to add it: Check connection does.":                                                                                                    "host 或 host:port，默认端口 23。添加时 Beacon 不会连接它；要检测请用「检测连接」。",
 	"Telnet terminal on {name}": "{name} 上的 Telnet 终端",
+
+	// Kubernetes clusters.
+	"%s added Kubernetes cluster %s (%s)":  "%s 添加了 Kubernetes 集群 %s（%s）",
+	"%s changed Kubernetes cluster %s: %s": "%s 修改了 Kubernetes 集群 %s：%s",
+	"%s removed Kubernetes cluster %s":     "%s 移除了 Kubernetes 集群 %s",
+	"ran `%s` in pod %s (exit %d)":         "在 Pod %[2]s 中运行 `%[1]s`（退出码 %[3]d）",
+	"ran `%s` in pod %s":                   "在 Pod %[2]s 中运行 `%[1]s`",
+	"attached to pod %s":                   "附加到 Pod %s",
+	"forwarded port %s of pod %s":          "转发了 Pod %[2]s 的端口 %[1]s",
+	"forwarded a port of pod %s":           "转发了 Pod %s 的一个端口",
 }

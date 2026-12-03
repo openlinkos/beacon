@@ -156,7 +156,7 @@ func (s *session) start(kind, command string) error {
 	if metadataOnlyRecording(kind) {
 		rec.RecordingState = store.EvidenceMetadataOnly
 	}
-	if kind == "exec" || kind == "file" || (kind == "shell" && pty) {
+	if commandKind(kind) || (kind == "shell" && pty) {
 		rec.TranscriptState = store.EvidenceCapturing
 	}
 
@@ -169,6 +169,9 @@ func (s *session) start(kind, command string) error {
 		return s.startError("create recording", err)
 	}
 	title := fmt.Sprintf("%s on %s", rec.Agent, rec.Machine)
+	if rec.Cluster != "" {
+		title = fmt.Sprintf("%s in pod %s/%s on cluster %s", rec.Agent, rec.Namespace, rec.Pod, rec.Cluster)
+	}
 	if rec.Protocol == store.ProtocolTelnet {
 		title += " over Telnet"
 	}
@@ -239,7 +242,15 @@ func typists(own Actor, by *Actor) []Actor {
 	return []Actor{own, *by}
 }
 
-func metadataOnlyRecording(kind string) bool { return kind == "sftp" || kind == "forward" }
+func metadataOnlyRecording(kind string) bool {
+	return kind == "sftp" || kind == "forward" || kind == KindKubePortForward
+}
+
+// commandKind reports whether a session of kind runs one command, whose stdin, stdout and stderr its
+// transcript keeps: ssh host command, a file tool's, an exec or an attach in a pod.
+func commandKind(kind string) bool {
+	return kind == "exec" || kind == "file" || kind == KindKubeExec || kind == KindKubeAttach
+}
 
 func (s *session) startError(stage string, err error) error {
 	s.g.d.Log.Error("SSH evidence unavailable at session start", "session", s.rec.ID, "stage", stage, "err", err)
@@ -312,7 +323,7 @@ func (s *session) inputBy(by *Actor, p []byte) bool {
 		s.in.Add(int64(len(p)))
 		if s.shell != nil {
 			s.shell.inputBy(p, by)
-		} else if s.rec.Kind == "exec" || s.rec.Kind == "file" { // the transcript keeps a command's stdin
+		} else if commandKind(s.rec.Kind) { // the transcript keeps a command's stdin
 			s.keep(&s.stdin, p)
 		}
 	}
@@ -590,7 +601,7 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 		if len(t.Commands) == 0 {
 			rec.TranscriptState = store.EvidenceMetadataOnly
 		}
-	} else if rec.Kind == "exec" || rec.Kind == "file" {
+	} else if commandKind(rec.Kind) {
 		t.raw = raw
 		t.Stdin, t.Stdout, t.Stderr = clean(stdin), clean(raw), clean(stderr)
 	}
@@ -614,6 +625,9 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 		s.g.d.Log.Error("session record was not stored", "session", rec.ID, "err", err)
 	}
 	action := "ssh_" + rec.Kind
+	if rec.Cluster != "" { // in a pod: kube_exec, kube_attach or kube_port_forward
+		action = rec.Kind
+	}
 	if rec.Protocol == store.ProtocolTelnet {
 		action = "telnet_" + rec.Kind
 	}

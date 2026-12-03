@@ -121,8 +121,10 @@ func usage(w io.Writer) {
   beacon access add -name N -subjects everyone,user:U,group:G,agent:A,token:T -machines all,NAME,group:ID,label:K=V
          [-accounts a,b] [-actions shell,exec,upload,download,forward,copy,paste] [-from T] [-until T]
          [-sources 192.0.2.0/24,…] [-windows 'mon-fri 09:00-18:00;…'] [-time-zone Asia/Shanghai]
+         [-clusters all,NAME,group:ID,label:K=V]
                                               who reaches which machines, as which accounts, to do what,
-                                              from where and when
+                                              from where and when; and who uses which Kubernetes clusters
+                                              (-clusters, the action kube)
   beacon access reach user:NAME|agent:NAME|token:NAME
                                               what a subject reaches now
   beacon access commands list | add -name N -pattern RE [-action block|alert|allow] [-priority 100]
@@ -133,6 +135,13 @@ func usage(w io.Writer) {
   beacon ssh terminate SESSION -reason TEXT   end a live session now
   beacon ssh lock SESSION [-reason TEXT] | ssh unlock SESSION
                                               hold a live terminal session, then let it go on
+  beacon kube add NAME -server https://HOST:6443 [-ca @FILE|-insecure] -token @FILE|-client-cert @FILE -client-key @FILE
+         [-impersonate] [-labels k=v] [-groups g] [-critical] [-note TEXT] [-replace]
+  beacon kube add NAME -kubeconfig FILE [-context NAME] [...]
+                                              a Kubernetes cluster and the credential Beacon keeps for it
+  beacon kube list | kube remove NAME | kube check NAME
+  beacon kube config NAME [-namespace NS] [-token-file PATH] [-run ALERT/DELIVERY] [-ca @FILE]
+                                              a kubeconfig that reaches the cluster through Beacon
   beacon silence create -matchers 'alertname=X,service=Y' -duration 4h -comment TEXT
                                               stop notifying alerts with these labels (or -alert GROUP_ID)
   beacon silence list | silence expire ID
@@ -184,6 +193,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return sshCmd(args[1:], stdout, stderr)
 	case "access":
 		return accessCmd(args[1:], stdout, stderr)
+	case "kube":
+		return kubeCmd(args[1:], stdout, stderr)
 	case "silence":
 		return silenceCmd(args[1:], stdout, stderr)
 	case "vault":
@@ -574,6 +585,15 @@ func serve(args []string, stderr io.Writer) int {
 		Vault:           vlt,
 		VaultConfigured: !boot.HAEnabled,
 	}
+	kubeSvc, err := newKube(st, gate, masterKey, auth, mgr, log)
+	if err != nil {
+		log.Error("cannot start", "err", err)
+		return 1
+	}
+	var kubeProxy http.Handler
+	if kubeSvc != nil {
+		apiSrv.Kube, kubeProxy = kubeSvc, kubeSvc
+	}
 	webSrv := &web.Server{
 		Bridge:   br,
 		SSH:      gate,
@@ -603,6 +623,7 @@ func serve(args []string, stderr io.Writer) int {
 		Exercise: drillProof,
 		Log:      log,
 		OAuth:    oa,
+		Kube:     kubeProxy,
 		Web:      webSrv,
 		Feishu: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if h := feishuHTTP.Load(); h != nil {
@@ -881,6 +902,14 @@ func serve(args []string, stderr io.Writer) int {
 		socket.Handle("/v1/drill", ctl.DrillHandler(st, br.RecordDrill))
 		if vlt != nil {
 			socket.Handle("/v1/vault/", ctl.VaultHandler(vlt))
+		}
+		if kubeSvc != nil {
+			socket.Handle("/v1/kube/", ctl.KubeHandler(kubeSvc, func() string {
+				if c, _ := mgr.Current(); c != nil {
+					return c.PublicURL
+				}
+				return ""
+			}))
 		}
 		socket.Handle("/", ctl.Handler(st, active, machines))
 		cs := &http.Server{Handler: socket, ReadHeaderTimeout: 5 * time.Second, ConnContext: ctl.ConnContext}
