@@ -7,8 +7,10 @@ import { SearchAddon } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
 import { useI18n } from '../lib/i18n'
+import { terminalFonts } from '../lib/terminal-prefs'
+import type { TerminalFont, TerminalTheme } from '../lib/terminal-prefs'
 import { useThemeVersion } from '../lib/theme-version'
-import type { TerminalProps } from './Terminal'
+import type { TerminalEvent, TerminalProps } from './Terminal'
 
 // Beacon's pages allow no inline style (Content-Security-Policy style-src 'self'), and xterm's DOM
 // renderer colours cells with style attributes and sets its theme and sizes in <style> elements, which
@@ -71,7 +73,27 @@ const lightPalette = {
   brightBlack: '#475569', brightRed: '#dc2626', brightGreen: '#059669', brightYellow: '#ca8a04', brightBlue: '#2563eb', brightMagenta: '#9333ea', brightCyan: '#0891b2', brightWhite: '#f1f5f9',
 }
 
-function themeFor(mode: 'light' | 'dark'): ITheme {
+// The solarized palette (Ethan Schoonover's), as terminals map it.
+const solarized = {
+  black: '#073642', red: '#dc322f', green: '#859900', yellow: '#b58900', blue: '#268bd2', magenta: '#d33682', cyan: '#2aa198', white: '#eee8d5',
+  brightBlack: '#002b36', brightRed: '#cb4b16', brightGreen: '#586e75', brightYellow: '#657b83', brightBlue: '#839496', brightMagenta: '#6c71c4', brightCyan: '#93a1a1', brightWhite: '#fdf6e3',
+}
+
+// The themes a person may choose instead of following the console's.
+const fixedThemes: Record<Exclude<TerminalTheme, ''>, ITheme> = {
+  'dark': { ...darkPalette, background: '#0f172a', foreground: '#e2e8f0', cursor: '#60a5fa', cursorAccent: '#0f172a', selectionBackground: 'rgba(96, 165, 250, 0.35)' },
+  'light': { ...lightPalette, background: '#ffffff', foreground: '#0f172a', cursor: '#2563eb', cursorAccent: '#ffffff', selectionBackground: 'rgba(37, 99, 235, 0.22)' },
+  'solarized-dark': { ...solarized, background: '#002b36', foreground: '#839496', cursor: '#93a1a1', cursorAccent: '#002b36', selectionBackground: 'rgba(147, 161, 161, 0.3)' },
+  'solarized-light': { ...solarized, background: '#fdf6e3', foreground: '#657b83', cursor: '#586e75', cursorAccent: '#fdf6e3', selectionBackground: 'rgba(88, 110, 117, 0.25)' },
+  'high-contrast': {
+    black: '#000000', red: '#ff6b6b', green: '#5dff5d', yellow: '#ffff55', blue: '#6cb6ff', magenta: '#ff79ff', cyan: '#5dffff', white: '#ffffff',
+    brightBlack: '#bfbfbf', brightRed: '#ff9e9e', brightGreen: '#a8ffa8', brightYellow: '#ffffa8', brightBlue: '#a8d4ff', brightMagenta: '#ffb3ff', brightCyan: '#a8ffff', brightWhite: '#ffffff',
+    background: '#000000', foreground: '#ffffff', cursor: '#ffff00', cursorAccent: '#000000', selectionBackground: '#ffff00', selectionForeground: '#000000',
+  },
+}
+
+function themeFor(mode: 'light' | 'dark', chosen?: TerminalTheme): ITheme {
+  if (chosen) return fixedThemes[chosen] ?? themeFor(mode)
   const css = getComputedStyle(document.documentElement)
   const v = (name: string) => css.getPropertyValue(name).trim()
   if (mode === 'dark') {
@@ -80,7 +102,7 @@ function themeFor(mode: 'light' | 'dark'): ITheme {
   return { ...lightPalette, background: v('--surface'), foreground: v('--ink'), cursor: v('--accent'), cursorAccent: v('--surface'), selectionBackground: 'rgba(37, 99, 235, 0.22)' }
 }
 
-type Server = { type?: string; sessionId?: string; user?: string; error?: string; code?: string; message?: string; copy?: boolean; paste?: boolean; watermark?: string }
+type Server = { type?: string; sessionId?: string; user?: string; error?: string; code?: string; message?: string; copy?: boolean; paste?: boolean; watermark?: string; by?: string; reason?: string }
 
 // Watermark is the person's name, the session and the time, faint over the terminal: whoever photographs
 // the screen photographs who it was. It takes no clicks and no selection.
@@ -102,8 +124,17 @@ function Watermark({ name, session }: { name: string; session: string }) {
 // A monospace stack with CJK monospace fallbacks, so that Chinese cells keep their width.
 const cjkMono = '"Sarasa Mono SC", "Noto Sans Mono CJK SC", "Source Han Mono SC", "PingFang SC", "Microsoft YaHei UI", monospace'
 
-export default function XTermView({ machine, watch, csrf, account, fontSize = 13, connectKey = 0, label, failedText, onEvent, onHandle, onInput, onRefused }: TerminalProps) {
+// fontFor is the CSS font stack of a chosen font: the font, then the console's monospace.
+function fontFor(chosen?: TerminalFont): string {
+  const css = getComputedStyle(document.documentElement)
+  const base = (css.getPropertyValue('--font-mono').trim() || 'monospace') + ', ' + cjkMono
+  const font = terminalFonts.find(f => f.value === chosen)
+  return font ? font.stack + ', ' + base : base
+}
+
+export default function XTermView({ machine, watch, csrf, account, fontSize = 13, fontFamily, theme: chosenTheme, connectKey = 0, label, failedText, onEvent, onHandle, onInput, onRefused }: TerminalProps) {
   const host = useRef<HTMLDivElement>(null)
+  const frame = useRef<HTMLDivElement>(null)
   const term = useRef<XTerm | null>(null)
   const fit = useRef<FitAddon | null>(null)
   const socket = useRef<WebSocket | null>(null)
@@ -122,14 +153,13 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
     const el = host.current
     if (!el) return
     allowStyleAttributes()
-    const css = getComputedStyle(document.documentElement)
     const t = new XTerm({
-      fontFamily: (css.getPropertyValue('--font-mono').trim() || 'monospace') + ', ' + cjkMono,
+      fontFamily: fontFor(fontFamily),
       fontSize,
       cursorBlink: true,
       scrollback: 5000,
       allowProposedApi: true,
-      theme: themeFor(theme),
+      theme: themeFor(theme, chosenTheme),
       screenReaderMode: false,
     })
     const fitAddon = new FitAddon()
@@ -229,20 +259,29 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
     }
   }, [])
 
+  // A theme of the person's own paints the frame too (the console's own leaves it to the page), and the
+  // watermark in its ink, so that it stays faint but legible on it.
   useEffect(() => {
-    if (term.current) term.current.options.theme = themeFor(theme)
-  }, [theme])
+    const th = themeFor(theme, chosenTheme)
+    if (term.current) term.current.options.theme = th
+    const el = frame.current
+    if (!el) return
+    el.style.backgroundColor = chosenTheme ? th.background ?? '' : ''
+    if (chosenTheme && th.foreground) el.style.setProperty('--terminal-ink', th.foreground)
+    else el.style.removeProperty('--terminal-ink')
+  }, [theme, chosenTheme])
 
   useEffect(() => {
     const t = term.current
     if (!t) return
     t.options.fontSize = fontSize
+    t.options.fontFamily = fontFor(fontFamily)
     try {
       fit.current?.fit()
     } catch {
       // Not laid out yet.
     }
-  }, [fontSize])
+  }, [fontSize, fontFamily])
 
   // Watching a live session: its output as it comes, at its size; nothing typed goes anywhere.
   useEffect(() => {
@@ -313,6 +352,7 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
     let opened = false
     let failed = false
     let session: string | undefined
+    let ready: TerminalEvent = { status: 'connected' } // as it was when ready, for the lock to change
     ws.onopen = () => { opened = true }
     ws.onmessage = event => {
       if (event.data instanceof ArrayBuffer) {
@@ -329,8 +369,13 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
       if (msg.type === 'ready') {
         allow.current = { copy: msg.copy !== false, paste: msg.paste !== false }
         setMark(msg.watermark ? { name: msg.watermark, session: session ?? '' } : null)
-        report({ status: 'connected', sessionId: session, user: msg.user, copy: allow.current.copy, paste: allow.current.paste })
+        ready = { status: 'connected', sessionId: session, user: msg.user, copy: allow.current.copy, paste: allow.current.paste }
+        report(ready)
         t.focus()
+      } else if (msg.type === 'locked') {
+        report({ ...ready, locked: { by: msg.by ?? '', reason: msg.reason } })
+      } else if (msg.type === 'unlocked') {
+        report(ready)
       } else if (msg.type === 'error') {
         failed = true
         report({ status: 'error', sessionId: session, error: { text: msg.message || failedText, code: msg.code, technical: msg.error } })
@@ -357,7 +402,7 @@ export default function XTermView({ machine, watch, csrf, account, fontSize = 13
   }, [machine, watch, csrf, account, connectKey, failedText])
 
   return (
-    <div className="terminal-frame">
+    <div className="terminal-frame" ref={frame}>
       <div className="terminal" ref={host} />
       {mark && <Watermark name={mark.name} session={mark.session} />}
     </div>

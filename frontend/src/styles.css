@@ -3616,7 +3616,7 @@ dialog.drawer[open] {
   transform: rotate(-18deg);
   white-space: nowrap;
   font-size: 12px;
-  color: var(--ink);
+  color: var(--terminal-ink, var(--ink));
   opacity: 0.12;
 }
 

@@ -98,7 +98,8 @@ components:
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable,
             access.denied, command.blocked, rule.not_found, rule.changed, rule.direct, group.not_found, subject.not_found, import.bad_file, schedule.not_found,
-            session.not_live, session.terminate_forbidden, session.terminated, job.not_found, records.unavailable]
+            session.not_live, session.terminate_forbidden, session.terminated, session.lock_forbidden, session.not_lockable,
+            job.not_found, records.unavailable]
         docs:
           type: string
           format: uri
@@ -1244,7 +1245,24 @@ components:
         job: {type: string, description: The job it ran for}
         risk: {type: string, enum: [high], description: A command rule flagged one of its commands}
         live: {type: boolean, description: Open now}
+        locked: {$ref: "#/components/schemas/SessionLock"}
         page: {type: string, format: uri, description: "Sign in to the console to open this session and its replay. Provided when public_url is configured and the caller may read the session."}
+    TerminalPrefs:
+      type: object
+      additionalProperties: false
+      description: "How the console's terminal looks for a person; a field left out or empty is Beacon's own (13 pixels, the console's monospace, the console's light or dark theme). A font not installed on the computer falls back to its monospace."
+      properties:
+        font_size: {type: integer, minimum: 0, maximum: 24, description: "In pixels, 10 to 24; 0 or absent: 13"}
+        font_family: {type: string, enum: ["", jetbrains-mono, fira-code, source-code-pro, cascadia-mono, menlo, consolas, dejavu-sans-mono]}
+        theme: {type: string, enum: ["", dark, light, solarized-dark, solarized-light, high-contrast]}
+    SessionLock:
+      type: object
+      description: "Who locked a live session, when and why; absent while it runs"
+      required: [by, at]
+      properties:
+        by: {type: string}
+        at: {type: string, format: date-time}
+        reason: {type: string}
     Transcript:
       allOf:
         - {$ref: "#/components/schemas/Session"}
@@ -2195,6 +2213,16 @@ components:
         error: {type: string, description: Why it failed, without an address or a secret}
         delivery: {type: string, description: "A webhook's test delivery id, also in X-Beacon-Delivery"}
         duration_ms: {type: integer}
+  headers:
+    ExportRows:
+      description: "With format=csv: how many rows the file holds"
+      schema: {type: integer}
+    TotalCount:
+      description: "With format=csv: how many rows match the filters, where that is known (not for sessions)"
+      schema: {type: integer}
+    ExportTruncated:
+      description: "With format=csv: true when more rows match than the file holds, because the cap of 10,000 or the limit cut it"
+      schema: {type: boolean}
   parameters:
     Note:
       name: note
@@ -2222,6 +2250,15 @@ components:
       in: path
       required: true
       schema: {type: integer, minimum: 1}
+    Format:
+      name: format
+      in: query
+      description: >-
+        csv answers with a CSV file of the rows the filters select, newest first, at most 10,000 (limit, 1 to
+        10,000, makes it fewer), instead of a page of JSON; so does an Accept header that prefers text/csv. The
+        columns are the JSON fields. A cell that starts with =, +, -, @, a tab or a carriage return starts with
+        a single quote, so that a spreadsheet does not run it as a formula.
+      schema: {type: string, enum: [json, csv], default: json}
     IfVersion:
       name: if_version
       in: query
@@ -3559,9 +3596,14 @@ paths:
           in: query
           description: Only entries at or before this RFC 3339 time.
           schema: {type: string, format: date-time}
+        - {$ref: "#/components/parameters/Format"}
       responses:
         "200":
-          description: Audit entries and how many match in all
+          description: "Audit entries and how many match in all; with format=csv, a CSV file with the columns time, actor, via, action, target and detail"
+          headers:
+            X-Export-Rows: {$ref: "#/components/headers/ExportRows"}
+            X-Total-Count: {$ref: "#/components/headers/TotalCount"}
+            X-Export-Truncated: {$ref: "#/components/headers/ExportTruncated"}
           content:
             application/json:
               schema:
@@ -3569,6 +3611,8 @@ paths:
                 properties:
                   entries: {type: array, items: {type: object}}
                   total: {type: integer}
+            text/csv:
+              schema: {type: string}
         default: {$ref: "#/components/responses/Error"}
   /ssh:
     get:
@@ -3920,9 +3964,14 @@ paths:
         - {name: to, in: query, schema: {type: string, format: date-time}}
         - {name: before, in: query, schema: {type: string}, description: "A session ID: list those that started before it (next)"}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 50}}
+        - {$ref: "#/components/parameters/Format"}
       responses:
         "200":
-          description: Sessions
+          description: "Sessions; with format=csv, a CSV file with the columns id, started, ended, agent, principal, via, machine, account, kind, command, live, locked_by, exit, bytes_in, bytes_out, commands, risk, stopped, stopped_by, stop_reason and job"
+          headers:
+            X-Export-Rows: {$ref: "#/components/headers/ExportRows"}
+            X-Total-Count: {$ref: "#/components/headers/TotalCount"}
+            X-Export-Truncated: {$ref: "#/components/headers/ExportTruncated"}
           content:
             application/json:
               schema:
@@ -3930,6 +3979,8 @@ paths:
                 properties:
                   sessions: {type: array, items: {$ref: "#/components/schemas/Session"}}
                   next: {type: string, description: "The before of the next page; empty on the last"}
+            text/csv:
+              schema: {type: string}
         default: {$ref: "#/components/responses/Error"}
   /sessions/{id}:
     get:
@@ -4030,6 +4081,63 @@ paths:
                   session: {type: string}
                   terminated: {type: boolean}
         default: {$ref: "#/components/responses/Error"}
+  /sessions/{id}/lock:
+    post:
+      tags: [Machines & SSH]
+      summary: Lock a live terminal session until it is unlocked
+      description: >-
+        Scope: machines:write or machines:ssh, and whoever may end the session: a person with machines:write who may
+        see it, or the session's own principal (session.lock_forbidden otherwise). Only a session with a terminal
+        (a shell, or a command run with one) can be locked (session.not_lockable otherwise). The connection stays
+        open: its user's terminal says who locked it; what they type is dropped, never sent to the machine; what
+        the machine prints is recorded, and seen by those who watch, but not sent to them. The recording has a
+        marker, the audit log ssh_lock, and the chat hears of it. Ending the session, the pause switch and an
+        access that ends close it as any other. A session locked already keeps its lock, and the answer gives it.
+        A session that has ended gets session.not_live.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason: {type: string, description: "Optional: one line, at most 300 characters, shown in the user's terminal"}
+      responses:
+        "200":
+          description: Locked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: {type: string}
+                  locked: {$ref: "#/components/schemas/SessionLock"}
+        default: {$ref: "#/components/responses/Error"}
+  /sessions/{id}/unlock:
+    post:
+      tags: [Machines & SSH]
+      summary: Let a locked session go on
+      description: >-
+        Scope: machines:write or machines:ssh: a person with machines:write who may see the session, or whoever
+        locked it (session.lock_forbidden otherwise). Its user's terminal says who unlocked it; from then on what
+        they type reaches the machine and what it prints reaches them. Audited (ssh_unlock) and echoed to the
+        chat. A session that is not locked stays as it is. No body.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Unlocked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: {type: string}
+                  locked: {type: "null", description: "null: the session is not locked"}
+        default: {$ref: "#/components/responses/Error"}
   /sessions/{id}/live:
     get:
       tags: [Machines & SSH]
@@ -4037,10 +4145,12 @@ paths:
       description: |
         Scope: sessions:read or machines:ssh, and the session visible in detail. Same-origin only. Upgrades to
         a WebSocket on which the server sends JSON text messages: first
-        `{"type":"header","session":{…Session},"cols":120,"rows":40}`, then the output so far (up to 256 KiB)
+        `{"type":"header","session":{…Session},"cols":120,"rows":40}` (with `"locked":{…SessionLock}` while the
+        session is locked), then the output so far (up to 256 KiB)
         and each event as it comes: `{"type":"o","t":12.345,"data":"…"}` (output; t is seconds since the
         session started, as in its recording), `{"type":"r","t":…,"data":"132x43"}` (resize),
-        `{"type":"m","t":…,"data":"systemctl status nginx"}` (a command starts), `{"type":"x","t":…,"data":"0"}`
+        `{"type":"m","t":…,"data":"systemctl status nginx"}` (a command starts, or a marker from Beacon such as
+        "beacon: alice locked the session"), `{"type":"x","t":…,"data":"0"}`
         (exit status), and `{"type":"end"}` when the session ends. What is typed is not sent. The client sends
         nothing; closing the socket stops watching. A session that is not open gets session.not_live.
       parameters:
@@ -4059,7 +4169,8 @@ paths:
         machine, as the account (query account, else the machine's default). The browser sends what is typed
         as binary messages and `{"type":"resize","cols":120,"rows":36}`; the server sends the shell's output
         as binary messages and JSON text messages: `{"type":"ready","sessionId":…,"machine":…}`,
-        `{"type":"exit","sessionId":…,"exitCode":0}`, or `{"type":"error","code":…,"message":…}` with a
+        `{"type":"locked","sessionId":…,"by":"alice","reason":…}` and `{"type":"unlocked","sessionId":…}` when someone
+        locks the session and lets it go on, `{"type":"exit","sessionId":…,"exitCode":0}`, or `{"type":"error","code":…,"message":…}` with a
         stable code (machine.disconnected, machine.unreachable, machine.auth_refused, machine.forbidden, access.denied, ssh.paused,
         ssh.disabled, session.terminated) and the reason in the person's language. Agents use SSH or
         run_command instead.
@@ -4088,9 +4199,14 @@ paths:
         - {name: to, in: query, schema: {type: string, format: date-time}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 50}}
         - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+        - {$ref: "#/components/parameters/Format"}
       responses:
         "200":
-          description: Command records
+          description: "Command records; with format=csv, a CSV file with the columns seq, time, actor, person, agent, principal, via, kind, machine, account, command, exit, duration_ms, risk, rule, session and offset"
+          headers:
+            X-Export-Rows: {$ref: "#/components/headers/ExportRows"}
+            X-Total-Count: {$ref: "#/components/headers/TotalCount"}
+            X-Export-Truncated: {$ref: "#/components/headers/ExportTruncated"}
           content:
             application/json:
               schema:
@@ -4098,6 +4214,8 @@ paths:
                 properties:
                   commands: {type: array, items: {$ref: "#/components/schemas/CommandRecord"}}
                   total: {type: integer}
+            text/csv:
+              schema: {type: string}
         default: {$ref: "#/components/responses/Error"}
   /file-transfers:
     get:
@@ -4115,9 +4233,14 @@ paths:
         - {name: to, in: query, schema: {type: string, format: date-time}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 50}}
         - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+        - {$ref: "#/components/parameters/Format"}
       responses:
         "200":
-          description: File transfers
+          description: "File transfers; with format=csv, a CSV file with the columns seq, time, actor, person, agent, principal, via, machine, account, operation, path, to, size, result, error, protocol and session"
+          headers:
+            X-Export-Rows: {$ref: "#/components/headers/ExportRows"}
+            X-Total-Count: {$ref: "#/components/headers/TotalCount"}
+            X-Export-Truncated: {$ref: "#/components/headers/ExportTruncated"}
           content:
             application/json:
               schema:
@@ -4125,6 +4248,8 @@ paths:
                 properties:
                   transfers: {type: array, items: {$ref: "#/components/schemas/TransferRecord"}}
                   total: {type: integer}
+            text/csv:
+              schema: {type: string}
         default: {$ref: "#/components/responses/Error"}
   /jobs:
     get:
@@ -5093,6 +5218,7 @@ paths:
                   expires: {type: string, format: date-time, description: "When the credential, or the console's session, ends"}
                   csrf: {type: string, description: "The console session's CSRF secret; only with the console's session"}
                   groups: {type: array, items: {type: string}, description: "The person's user groups; for an agent, its owner's"}
+                  terminal: {$ref: "#/components/schemas/TerminalPrefs"}
         default: {$ref: "#/components/responses/Error"}
     patch:
       tags: [Identity & Agents]
@@ -5117,20 +5243,23 @@ paths:
   /me/preferences:
     put:
       tags: [Identity & Agents]
-      summary: Keep a person's language
+      summary: Keep a person's language and how their terminal looks
       description: >-
-        A person's own credential, or the console's session. The console shows itself in this language from then on,
-        in every browser the person signs in to. An agent or a token has no preferences (auth.person_required, 403).
-        Audited (preferences).
+        A person's own credential, or the console's session. The console shows itself in the language from then on,
+        and its terminal with the font size, font and theme, in every tab and every browser the person signs in to.
+        Give language, terminal or both; what is left out stays (bad_input when both are). terminal replaces the
+        terminal preferences whole: a field left out is Beacon's own. An agent or a token has no preferences
+        (auth.person_required, 403). Audited (preferences) when something changes.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [language]
+              additionalProperties: false
               properties:
                 language: {type: string, enum: [en, zh]}
+                terminal: {$ref: "#/components/schemas/TerminalPrefs"}
       responses:
         "200":
           description: The preferences
@@ -5140,6 +5269,7 @@ paths:
                 type: object
                 properties:
                   language: {type: string, enum: [en, zh]}
+                  terminal: {$ref: "#/components/schemas/TerminalPrefs"}
         default: {$ref: "#/components/responses/Error"}
   /i18n:
     get:
@@ -5778,9 +5908,14 @@ paths:
         - {name: to, in: query, schema: {type: string, format: date-time}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 100}}
         - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+        - {$ref: "#/components/parameters/Format"}
       responses:
         "200":
-          description: The attempts
+          description: "The attempts; with format=csv, a CSV file with the columns seq, time, username, agent, kind, method, result, address, user_agent and detail"
+          headers:
+            X-Export-Rows: {$ref: "#/components/headers/ExportRows"}
+            X-Total-Count: {$ref: "#/components/headers/TotalCount"}
+            X-Export-Truncated: {$ref: "#/components/headers/ExportTruncated"}
           content:
             application/json:
               schema:
@@ -5788,6 +5923,8 @@ paths:
                 properties:
                   sign_ins: {type: array, items: {$ref: "#/components/schemas/SignInEntry"}}
                   total: {type: integer}
+            text/csv:
+              schema: {type: string}
         default: {$ref: "#/components/responses/Error"}
   /token:
     get:

@@ -127,6 +127,8 @@ func usage(w io.Writer) {
   beacon ssh pause | ssh resume | ssh status
                                               stop or allow agents' access to machines
   beacon ssh terminate SESSION -reason TEXT   end a live session now
+  beacon ssh lock SESSION [-reason TEXT] | ssh unlock SESSION
+                                              hold a live terminal session, then let it go on
   beacon silence create -matchers 'alertname=X,service=Y' -duration 4h -comment TEXT
                                               stop notifying alerts with these labels (or -alert GROUP_ID)
   beacon silence list | silence expire ID

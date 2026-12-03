@@ -112,6 +112,8 @@ Before a sensitive action, such as revealing a secret or exporting, the console 
 
 The **Sign-ins** page is the sign-in log: every attempt to sign in to the console, for an MCP client's consent, and to the SSH channel, whether it worked or not, with the time, the username, the address, the browser and how. An owner sees everyone's; anyone else sees their own. It is kept as long as the audit log.
 
+**Export CSV** there and on the **Audit log** downloads the entries the filters select, the newest first, up to 10,000; when more match, the console says the export stopped there. Scripts get the same file with `format=csv` on `GET /api/v1/sign-ins` or `GET /api/v1/audit`, under the same permissions: an export holds only what you may read.
+
 ## Change a role, disable someone {#change-a-role-disable-someone}
 
 On the **People** page, or on the centre:

@@ -522,10 +522,18 @@ func (s *Server) endOtherSessions(w http.ResponseWriter, _ *http.Request, c Sess
 func (s *Server) signIns(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	q := r.URL.Query()
 	f := store.SignInFilter{Username: strings.ToLower(strings.TrimSpace(q.Get("username"))), Kind: q.Get("kind"), Result: q.Get("result"), Limit: 100}
-	if !pageParams(w, q, &f.Limit, &f.Offset) {
+	asCSV, ok := wantsCSV(w, r)
+	if !ok {
+		return
+	}
+	if asCSV && !exportParams(w, q, &f.Limit, &f.Offset) || !asCSV && !pageParams(w, q, &f.Limit, &f.Offset) {
 		return
 	}
 	if !timeParams(w, q, &f.From, &f.To) {
+		return
+	}
+	if asCSV {
+		s.exportSignIns(w, who, f)
 		return
 	}
 	out, total, err := s.Bridge.SignIns(who, f)
@@ -538,6 +546,34 @@ func (s *Server) signIns(w http.ResponseWriter, r *http.Request, who bridge.Acto
 	default:
 		writeJSON(w, http.StatusOK, map[string]any{"sign_ins": out, "total": total})
 	}
+}
+
+// exportSignIns answers with the sign-ins f selects as CSV, as far as who may read them.
+func (s *Server) exportSignIns(w http.ResponseWriter, who bridge.Actor, f store.SignInFilter) {
+	start := f.Offset
+	if f.To.IsZero() { // what comes in while the export reads its pages does not move them
+		f.To = time.Now()
+	}
+	out, total, err := exportPages(start, f.Limit, func(offset, n int) ([]store.SignIn, int, error) {
+		f.Offset, f.Limit = offset, n
+		return s.Bridge.SignIns(who, f)
+	})
+	switch {
+	case errors.Is(err, bridge.ErrForbidden):
+		writeError(w, http.StatusForbidden, "auth.scope", err.Error())
+		return
+	case err != nil:
+		s.Log.Error("sign-in log unreadable", "err", err)
+		writeError(w, http.StatusInternalServerError, "sign_ins.unavailable", "the sign-in log cannot be read")
+		return
+	}
+	rows := make([][]string, 0, len(out))
+	for _, x := range out {
+		rows = append(rows, []string{strconv.FormatUint(x.Seq, 10), csvTime(x.Time), x.Username, x.Agent, x.Kind, x.Method, x.Result,
+			x.Address, x.UserAgent, x.Detail})
+	}
+	writeCSV(w, "sign-ins", []string{"seq", "time", "username", "agent", "kind", "method", "result", "address", "user_agent", "detail"},
+		rows, total, start+len(out) < total)
 }
 
 // pageParams reads limit (1 to 1000) and offset (0 or more) into their places, keeping what is there

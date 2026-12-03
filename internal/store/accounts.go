@@ -81,9 +81,47 @@ type Account struct {
 	// TwoFactor is the account's second factor for signing in, if any (twofactor.go).
 	TwoFactor *TwoFactor `json:"two_factor,omitempty"`
 	Language  string     `json:"language,omitempty"` // the console's language for them (en, zh); none: Beacon's
+	// Terminal is how the console's terminal looks for them; nil: as Beacon has it.
+	Terminal *TerminalPrefs `json:"terminal,omitempty"`
 
 	CriticalMachines []string             `json:"critical_machines,omitempty"`
 	CriticalUntil    map[string]time.Time `json:"critical_until,omitempty"`
+}
+
+// TerminalPrefs is how a person's terminal in the console looks, in every tab and every browser:
+// FontSize in pixels (0: the console's 13), FontFamily one of TerminalFonts ("": the console's own
+// monospace) and Theme one of TerminalThemes ("": the console's light or dark theme).
+type TerminalPrefs struct {
+	FontSize   int    `json:"font_size,omitempty"`
+	FontFamily string `json:"font_family,omitempty"`
+	Theme      string `json:"theme,omitempty"`
+}
+
+// The choices of TerminalPrefs. The console maps each font to a CSS font stack that ends in the system's
+// monospace, for a computer without it.
+var (
+	TerminalFonts  = []string{"jetbrains-mono", "fira-code", "source-code-pro", "cascadia-mono", "menlo", "consolas", "dejavu-sans-mono"}
+	TerminalThemes = []string{"dark", "light", "solarized-dark", "solarized-light", "high-contrast"}
+)
+
+// Terminal font sizes, in pixels.
+const (
+	TerminalFontMin = 10
+	TerminalFontMax = 24
+)
+
+// ErrBadTerminalPrefs is a font size, font or theme the console does not offer.
+var ErrBadTerminalPrefs = errors.New("terminal preferences: font_size is 0 or 10 to 24, font_family empty or one of " +
+	strings.Join(TerminalFonts, ", ") + ", theme empty or one of " + strings.Join(TerminalThemes, ", "))
+
+// Check reports whether p holds only what the console offers (ErrBadTerminalPrefs).
+func (p TerminalPrefs) Check() error {
+	if p.FontSize != 0 && (p.FontSize < TerminalFontMin || p.FontSize > TerminalFontMax) ||
+		p.FontFamily != "" && !slices.Contains(TerminalFonts, p.FontFamily) ||
+		p.Theme != "" && !slices.Contains(TerminalThemes, p.Theme) {
+		return ErrBadTerminalPrefs
+	}
+	return nil
 }
 
 // CriticalAccess is the critical machines named on the account, as a MachineAccess of their own.
