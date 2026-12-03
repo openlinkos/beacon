@@ -2,12 +2,15 @@ package probe
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"hash/crc32"
 	"io"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,20 +19,24 @@ import (
 // ---- kafka
 
 // Kafka's own protocol, the requests encoded by hand: ApiVersions (v0), which every broker since Kafka
-// 0.10 answers before any sign-in; with a username, SASL/PLAIN (SaslHandshake v1, then
-// SaslAuthenticate v0, Kafka 1.0 or later); then Metadata, v4 when the broker speaks it, so that asking
-// for a topic never creates it (allow_auto_topic_creation false), v1 otherwise. Without a topic the
-// probe asks for no topics at all, so that the answer stays small on a large cluster. With produce, one
-// record holding the message (a record batch of magic 2, its CRC32C computed here) is written with
-// Produce v3 and acks=1 to the topic's partition 0, on that partition's leader: the broker the probe is
-// talking to when it is the only one, or the leader's advertised address otherwise, as clients do.
+// 0.10 answers before any sign-in; with a username, a SASL sign-in (SaslHandshake v1, then
+// SaslAuthenticate v0, Kafka 1.0 or later): PLAIN, or SCRAM-SHA-256 or SCRAM-SHA-512 (RFC 5802 and
+// 7677, as KIP-84 has Kafka speak them: the client's first and final messages each in a
+// SaslAuthenticate, and the server's signature checked); then Metadata, v4 when the broker speaks it,
+// so that asking for a topic never creates it (allow_auto_topic_creation false), v1 otherwise. Without
+// a topic the probe asks for no topics at all, so that the answer stays small on a large cluster. With
+// produce, one record holding the message (a record batch of magic 2, its CRC32C computed here) is
+// written with Produce v3 and acks=1 to the topic's partition 0, on that partition's leader: the broker
+// the probe is talking to when it is the only one, or the leader's advertised address otherwise, as
+// clients do.
 //
 // The target is tried first and then the further brokers, each with an equal share of the time left,
 // so that one that hangs leaves the others time; the first broker that answers ApiVersions decides,
 // and when none answers, the last one's failure is the result. Failures: dns, connect, timeout and tls
 // as for any connection; protocol when what answers is not a Kafka broker, or one too old for the
-// requests above (Produce v3 needs Kafka 0.11); auth when SASL/PLAIN is refused (or the broker closes
-// the connection on it, or after ApiVersions when no username is set, as a SASL listener does), and
+// requests above (Produce v3 needs Kafka 0.11); auth when the sign-in is refused (or the broker closes
+// the connection on it, or after ApiVersions when no username is set, as a SASL listener does, or
+// does not prove with SCRAM that it knows the password too), and
 // when the user may not see or write the topic; topic when the topic is missing or in error, has no
 // partition, a partition in error or without a leader, or its leader refuses the record. The password
 // never appears in a failure.
@@ -112,6 +119,12 @@ func (k *KafkaModule) check() error {
 	}
 	if k.PasswordFile != "" && k.Username == "" {
 		return errors.New("kafka: a password file needs a username")
+	}
+	if k.Mechanism != "" && !slices.Contains(KafkaMechanisms, k.Mechanism) {
+		return fmt.Errorf("kafka.mechanism: one of %s, not %q", strings.Join(KafkaMechanisms, ", "), k.Mechanism)
+	}
+	if k.Mechanism != "" && k.Username == "" {
+		return errors.New("kafka: a mechanism needs a username to sign in with")
 	}
 	return nil
 }
@@ -260,7 +273,7 @@ func (p *Prober) kafkaOpen(ctx context.Context, m KafkaModule, password, addr st
 		return nil, false, err
 	}
 	if m.Username != "" {
-		if err := c.saslPlain(m.Username, password); err != nil {
+		if err := c.sasl(m.Mechanism, m.Username, password); err != nil {
 			_ = conn.Close()
 			return nil, true, err
 		}
@@ -330,12 +343,19 @@ func (c *kafkaConn) apiVersions() error {
 	return nil
 }
 
-// saslPlain signs in with SASL/PLAIN.
-func (c *kafkaConn) saslPlain(user, password string) error {
+// sasl signs in with SASL by mechanism: PLAIN when empty, or SCRAM-SHA-256 or SCRAM-SHA-512.
+func (c *kafkaConn) sasl(mechanism, user, password string) error {
+	mech, sc := "PLAIN", (*scram)(nil)
+	switch mechanism {
+	case "scram-sha-256":
+		mech, sc = "SCRAM-SHA-256", newSCRAM(sha256.New, user, password)
+	case "scram-sha-512":
+		mech, sc = "SCRAM-SHA-512", newSCRAM(sha512.New, user, password)
+	}
 	if !c.speaks(kafkaSaslHandshake, 1) || !c.speaks(kafkaSaslAuthenticate, 0) {
 		return protocolError("the broker does not speak SaslHandshake v1 and SaslAuthenticate (Kafka 1.0 or later)")
 	}
-	b, err := c.call(kafkaSaslHandshake, 1, kafkaString(nil, "PLAIN"))
+	b, err := c.call(kafkaSaslHandshake, 1, kafkaString(nil, mech))
 	if err != nil {
 		return err
 	}
@@ -349,29 +369,56 @@ func (c *kafkaConn) saslPlain(user, password string) error {
 	case rd.err != nil:
 		return rd.err
 	case code == 33:
-		return authError("the broker does not offer SASL/PLAIN, only %s", strings.Join(offered, ", "))
+		return authError("the broker does not offer SASL/%s, only %s", mech, strings.Join(offered, ", "))
 	case code != 0:
 		return authError("SaslHandshake: %s", kafkaErrorName(code))
 	}
-	auth := "\x00" + user + "\x00" + password
-	body := binary.BigEndian.AppendUint32(nil, uint32(len(auth)))
-	b, err = c.call(kafkaSaslAuthenticate, 0, append(body, auth...))
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return authError("the broker closed the connection on SASL/PLAIN")
+	if sc == nil {
+		_, err := c.saslAuthenticate(mech, []byte("\x00"+user+"\x00"+password))
+		return err
 	}
+	serverFirst, err := c.saslAuthenticate(mech, []byte(sc.clientFirst()))
 	if err != nil {
 		return err
 	}
-	rd = kafkaReader{b: b}
-	code = rd.int16()
+	final, err := sc.clientFinal(string(serverFirst))
+	if err != nil {
+		return err
+	}
+	serverFinal, err := c.saslAuthenticate(mech, []byte(final))
+	if err != nil {
+		return err
+	}
+	return sc.verify(string(serverFinal))
+}
+
+// saslAuthenticate sends one SaslAuthenticate (v0) and returns what the broker sends back; a refusal
+// is an auth failure.
+func (c *kafkaConn) saslAuthenticate(mech string, auth []byte) ([]byte, error) {
+	body := binary.BigEndian.AppendUint32(nil, uint32(len(auth)))
+	b, err := c.call(kafkaSaslAuthenticate, 0, append(body, auth...))
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, authError("the broker closed the connection on SASL/%s", mech)
+	}
+	if err != nil {
+		return nil, err
+	}
+	rd := kafkaReader{b: b}
+	code := rd.int16()
 	msg := rd.str()
+	var out []byte
+	if code == 0 {
+		if n := rd.int32(); n > 0 {
+			out = rd.take(int(n))
+		}
+	}
 	if rd.err != nil {
-		return rd.err
+		return nil, rd.err
 	}
 	if code != 0 {
-		return authError("SASL/PLAIN: %s %.200s", kafkaErrorName(code), msg)
+		return nil, authError("SASL/%s: %s %.200s", mech, kafkaErrorName(code), msg)
 	}
-	return nil
+	return out, nil
 }
 
 type kafkaPartition struct {

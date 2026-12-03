@@ -24,11 +24,15 @@ func TestFifthTypes(t *testing.T) {
 		{ID: "kafka", Type: TypeKafka, Target: "kafka-1.example.com", Kafka: &Kafka{Brokers: []string{"kafka-2.example.com:9093"},
 			Topic: "orders", TLS: true, Username: "probe", PasswordFile: "kafka-password", Produce: true, Message: "ping"}},
 		{ID: "kafka-plain", Type: TypeKafka, Target: "10.0.0.7:9092"},
+		{ID: "kafka-scram", Type: TypeKafka, Target: "kafka.example.com", Kafka: &Kafka{Username: "probe", PasswordFile: "kafka-password",
+			Mechanism: " SCRAM-SHA-512 "}},
 		{ID: "mssql", Type: TypeSQLServer, Target: "sql.example.com", SQLServer: &SQL{Username: "probe", PasswordFile: "mssql", Database: "shop"}},
 		{ID: "mssql-greeting", Type: TypeSQLServer, Target: "sql.example.com:14330"},
 		{ID: "switch", Type: TypeSNMP, Target: "192.0.2.10", SNMP: &SNMP{OID: ".1.3.6.1.2.1.1.3.0", Version: "2C", Expected: "0", Operator: ">"}},
 		{ID: "printer", Type: TypeSNMP, Target: "printer.example.com:1161", SNMP: &SNMP{OID: "1.3.6.1.2.1.1.1.0", Version: "1",
 			CommunityFile: "snmp-community", Expected: "LaserJet"}},
+		{ID: "switch-v3", Type: TypeSNMP, Target: "192.0.2.11", SNMP: &SNMP{OID: "1.3.6.1.2.1.1.3.0", Version: "3", Username: " probe ",
+			AuthProtocol: "sha256", AuthPasswordFile: "snmp-auth", PrivProtocol: " aes ", PrivPasswordFile: "snmp-priv", ContextName: "vlan-10"}},
 		{ID: "radius", Type: TypeRADIUS, Target: "radius.example.com", RADIUS: &RADIUS{Username: "probe", PasswordFile: "radius-password",
 			SecretFile: "radius-secret", NASIdentifier: "edge-a", CalledStationID: " AA-BB-CC-DD-EE-FF:corp ", CallingStationID: "11-22-33-44-55-66"}},
 		{ID: "mc", Type: TypeGame, Target: "mc.example.com", Game: &Game{Protocol: " Minecraft "}},
@@ -71,17 +75,24 @@ func TestFifthTypes(t *testing.T) {
 	if km := k.Kafka; !km.TLS || km.Topic != "orders" || !km.Produce || km.Message != "ping" || km.Brokers[0] != "kafka-2.example.com:9093" {
 		t.Errorf("kafka module: %+v", km)
 	}
-	s := good[5]
+	if k, _ := good[3].Module(); k.Kafka.Mechanism != "scram-sha-512" {
+		t.Errorf("the mechanism normalised: %q", k.Kafka.Mechanism)
+	}
+	s := good[6]
 	if s.SNMP.OID != "1.3.6.1.2.1.1.3.0" || s.SNMP.Version != "" {
 		t.Errorf("snmp normalised: %+v", s.SNMP)
 	}
-	if p := good[6]; p.SNMP.Operator != "==" {
+	if p := good[7]; p.SNMP.Operator != "==" {
 		t.Errorf("an expected value alone is ==: %+v", p.SNMP)
 	}
-	if rm, _ := good[7].Module(); rm.RADIUS.CalledStationID != "AA-BB-CC-DD-EE-FF:corp" || rm.RADIUS.CallingStationID != "11-22-33-44-55-66" {
+	if v3, _ := good[8].Module(); v3.SNMP.Version != "3" || v3.SNMP.Username != "probe" || v3.SNMP.AuthProtocol != "SHA256" ||
+		v3.SNMP.PrivProtocol != "AES" || v3.SNMP.PrivPasswordFile != "snmp-priv" || v3.SNMP.ContextName != "vlan-10" {
+		t.Errorf("snmp v3 module: %+v", v3.SNMP)
+	}
+	if rm, _ := good[9].Module(); rm.RADIUS.CalledStationID != "AA-BB-CC-DD-EE-FF:corp" || rm.RADIUS.CallingStationID != "11-22-33-44-55-66" {
 		t.Errorf("radius module: %+v", rm.RADIUS)
 	}
-	if g := good[8]; g.Game.Protocol != "minecraft" {
+	if g := good[10]; g.Game.Protocol != "minecraft" {
 		t.Errorf("game normalised: %+v", g.Game)
 	}
 	c := good[1].Clone()
@@ -102,6 +113,12 @@ func TestFifthTypes(t *testing.T) {
 		"snmp: the oid":                     {ID: "a", Type: TypeSNMP, Target: "192.0.2.1"},
 		"snmp.":                             {ID: "a", Type: TypeSNMP, Target: "192.0.2.1", SNMP: &SNMP{OID: "1.3.6.1", Version: "3"}},
 		"oid":                               {ID: "a", Type: TypeSNMP, Target: "192.0.2.1", SNMP: &SNMP{OID: "iso.org.dod"}},
+		"snmp.priv_protocol needs": {ID: "a", Type: TypeSNMP, Target: "192.0.2.1", SNMP: &SNMP{OID: "1.3.6.1", Version: "3", Username: "u",
+			PrivProtocol: "AES", PrivPasswordFile: "p"}},
+		"snmp.auth_password_file": {ID: "a", Type: TypeSNMP, Target: "192.0.2.1", SNMP: &SNMP{OID: "1.3.6.1", Version: "3", Username: "u",
+			AuthProtocol: "SHA", AuthPasswordFile: "/etc/pw"}},
+		"are for SNMP v3":                   {ID: "a", Type: TypeSNMP, Target: "192.0.2.1", SNMP: &SNMP{OID: "1.3.6.1", Username: "u"}},
+		"kafka.mechanism":                   {ID: "a", Type: TypeKafka, Target: "kafka.example.com", Kafka: &Kafka{Username: "u", Mechanism: "gssapi"}},
 		"radius: a username and the shared": {ID: "a", Type: TypeRADIUS, Target: "radius.example.com", RADIUS: &RADIUS{Username: "u"}},
 		"radius.secret_file":                {ID: "a", Type: TypeRADIUS, Target: "radius.example.com", RADIUS: &RADIUS{Username: "u", SecretFile: "../secret"}},
 		"game: the protocol":                {ID: "a", Type: TypeGame, Target: "mc.example.com"},

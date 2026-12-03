@@ -232,7 +232,11 @@ func (m *Monitor) Module() (*probe.Module, error) {
 		mod.MySQL = sqlModule(ip, m.MySQL)
 	case TypeMongoDB:
 		d := orZero(m.MongoDB)
-		mod.MongoDB = probe.MongoDBModule{IPConfig: ip, ServiceTLS: serviceTLS(d.TLS, d.IgnoreTLS), RequirePrimary: d.RequirePrimary}
+		mod.MongoDB = probe.MongoDBModule{IPConfig: ip, ServiceTLS: serviceTLS(d.TLS, d.IgnoreTLS), RequirePrimary: d.RequirePrimary,
+			Username: d.Username, PasswordFile: d.PasswordFile, AuthSource: d.AuthSource, Database: d.Database, Command: d.Command}
+		if q := d.JSONQuery; q != nil {
+			mod.MongoDB.JSONQuery = &probe.JSONQuery{Path: q.Path, Operator: q.Operator, Value: q.Value}
+		}
 	case TypeRedis:
 		l := orZero(m.Redis)
 		mod.Redis = probe.RedisModule{IPConfig: ip, ServiceTLS: serviceTLS(l.TLS, l.IgnoreTLS), Username: l.Username, PasswordFile: l.PasswordFile}

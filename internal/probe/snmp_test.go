@@ -365,7 +365,7 @@ func TestSNMPCheck(t *testing.T) {
 		t.Errorf("good: %v %q", err, good.OID)
 	}
 	for want, s := range map[string]SNMPModule{
-		"snmp.version":  {Version: "3"},
+		"snmp.version":  {Version: "4"},
 		"snmp.oid: two": {OID: "1"},
 		"first number":  {OID: "3.1"},
 		"second number": {OID: "1.40"},

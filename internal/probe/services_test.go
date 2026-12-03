@@ -7,19 +7,16 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/md5"
-	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/pem"
 	"io"
-	"math"
 	"math/big"
 	"net"
 	"os"
@@ -368,28 +365,16 @@ func (f pgFake) serve(c net.Conn) {
 		if !bytes.HasPrefix(first, []byte("SCRAM-SHA-256\x00")) {
 			return
 		}
-		clientFirst := string(first[len("SCRAM-SHA-256\x00")+4:])
-		bare := strings.TrimPrefix(clientFirst, "n,,")
-		salt := []byte("salt-of-the-earth")
-		serverFirst := "r=" + scramAttrs(bare)['r'] + "server-nonce,s=" + base64.StdEncoding.EncodeToString(salt) + ",i=4096"
+		srv := newSCRAMServer(sha256.New, "", f.password)
+		serverFirst, known := srv.first(string(first[len("SCRAM-SHA-256\x00")+4:]))
+		if !known {
+			return
+		}
 		auth(11, []byte(serverFirst))
 		_, final := readMsg(true)
-		withoutProof, proof, _ := strings.Cut(string(final), ",p=")
-		authMessage := bare + "," + serverFirst + "," + withoutProof
-		salted, _ := pbkdf2.Key(sha256.New, f.password, salt, 4096, 32)
-		clientKey := hmacSHA256(salted, "Client Key")
-		stored := sha256.Sum256(clientKey)
-		sig := hmacSHA256(stored[:], authMessage)
-		got, _ := base64.StdEncoding.DecodeString(proof)
-		if len(got) == len(sig) {
-			for i := range got {
-				got[i] ^= sig[i]
-			}
-			candidate := sha256.Sum256(got)
-			ok = candidate == stored
-		}
-		if ok {
-			auth(12, []byte("v="+base64.StdEncoding.EncodeToString(hmacSHA256(hmacSHA256(salted, "Server Key"), authMessage))))
+		var serverFinal string
+		if serverFinal, ok = srv.final(string(final)); ok {
+			auth(12, []byte(serverFinal))
 		}
 	}
 	if !ok {
@@ -460,7 +445,7 @@ func TestPostgres(t *testing.T) {
 
 // TestSCRAMVector checks the client's side of SCRAM-SHA-256 with RFC 7677's example.
 func TestSCRAMVector(t *testing.T) {
-	s := &scram{password: "pencil", nonce: "rOprNGfwEbeRWgbNEkqO", clientFirstBare: "n=user,r=rOprNGfwEbeRWgbNEkqO"}
+	s := &scram{hash: sha256.New, password: "pencil", nonce: "rOprNGfwEbeRWgbNEkqO", clientFirstBare: "n=user,r=rOprNGfwEbeRWgbNEkqO"}
 	final, err := s.clientFinal("r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096")
 	if err != nil || final != "c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=" {
 		t.Fatalf("client final: %v %s", err, final)
@@ -471,7 +456,7 @@ func TestSCRAMVector(t *testing.T) {
 	if err := s.verify("v=AAAA"); err == nil {
 		t.Error("a wrong server signature")
 	}
-	if _, err := (&scram{nonce: "abc"}).clientFinal("r=xyz,s=c2FsdA==,i=1"); err == nil {
+	if _, err := (&scram{hash: sha256.New, nonce: "abc"}).clientFinal("r=xyz,s=c2FsdA==,i=1"); err == nil {
 		t.Error("a nonce that does not extend the client's")
 	}
 }
@@ -668,95 +653,6 @@ func TestMySQL(t *testing.T) {
 	wantReason(t, "untrusted", runService(t, p, login(SQLModule{ServiceTLS: ServiceTLS{TLS: true}}), secure), ReasonTLS)
 	unknown := serveFake(t, myFake{plugin: myCachingSHA2, switchTo: "auth_gssapi_client", password: "s3cret"}.serve)
 	wantReason(t, "an unknown plugin", runService(t, p, login(SQLModule{}), unknown), ReasonAuth)
-}
-
-// ---- mongodb
-
-func bsonElem(typ byte, name string, payload []byte) []byte {
-	return append(append(append([]byte{typ}, name...), 0), payload...)
-}
-
-func bsonDouble(name string, v float64) []byte {
-	return bsonElem(0x01, name, binary.LittleEndian.AppendUint64(nil, math.Float64bits(v)))
-}
-
-func bsonBool(name string, v bool) []byte {
-	b := byte(0)
-	if v {
-		b = 1
-	}
-	return bsonElem(0x08, name, []byte{b})
-}
-
-func fakeMongo(answer func(cmd bsonDoc) []byte) func(net.Conn) {
-	return func(c net.Conn) {
-		for {
-			var h [16]byte
-			if _, err := io.ReadFull(c, h[:]); err != nil {
-				return
-			}
-			rest := make([]byte, binary.LittleEndian.Uint32(h[:])-16)
-			if _, err := io.ReadFull(c, rest); err != nil {
-				return
-			}
-			cmd, err := parseBSON(rest[5:])
-			if err != nil {
-				return
-			}
-			doc := answer(cmd)
-			out := binary.LittleEndian.AppendUint32(nil, uint32(16+5+len(doc)))
-			out = binary.LittleEndian.AppendUint32(out, 7)
-			out = append(out, h[4:8]...)
-			out = binary.LittleEndian.AppendUint32(out, opMsg)
-			out = append(binary.LittleEndian.AppendUint32(out, 0), 0)
-			_, _ = c.Write(append(out, doc...))
-		}
-	}
-}
-
-func TestMongoDB(t *testing.T) {
-	topology := bsonDocument(bsonElem(0x07, "processId", make([]byte, 12)), bsonElem(0x12, "counter", make([]byte, 8)))
-	hosts := bsonDocument(bsonString("0", "db1.example.com:27017"), bsonString("1", "db2.example.com:27017"))
-	primary := func(isPrimary bool) func(bsonDoc) []byte {
-		return func(cmd bsonDoc) []byte {
-			if cmd.num("hello") != 1 || cmd.str("$db") != "admin" {
-				return bsonDocument(bsonDouble("ok", 0), bsonString("errmsg", "unexpected command"))
-			}
-			return bsonDocument(bsonBool("isWritablePrimary", isPrimary), bsonElem(0x03, "topologyVersion", topology),
-				bsonElem(0x04, "hosts", hosts), bsonString("setName", "rs0"), bsonElem(0x09, "localTime", make([]byte, 8)),
-				bsonElem(0x0b, "re", []byte("a.*\x00i\x00")), bsonElem(0x0a, "nothing", nil), bsonInt32("maxWireVersion", 21),
-				bsonElem(0x05, "bin", append(binary.LittleEndian.AppendUint32(nil, 3), 0, 1, 2, 3)), bsonDouble("ok", 1))
-		}
-	}
-	p := &Prober{}
-	wantReason(t, "primary", runService(t, p, Module{Prober: "mongodb", MongoDB: MongoDBModule{RequirePrimary: true}}, serveFake(t, fakeMongo(primary(true)))), "")
-	secondary := serveFake(t, fakeMongo(primary(false)))
-	wantReason(t, "secondary", runService(t, p, Module{Prober: "mongodb"}, secondary), "")
-	wantReason(t, "secondary, primary required", runService(t, p, Module{Prober: "mongodb", MongoDB: MongoDBModule{RequirePrimary: true}}, secondary), ReasonBanner)
-	old := serveFake(t, fakeMongo(func(cmd bsonDoc) []byte {
-		if cmd.num("isMaster") == 1 {
-			return bsonDocument(bsonBool("ismaster", true), bsonInt32("ok", 1))
-		}
-		return bsonDocument(bsonDouble("ok", 0), bsonString("errmsg", "no such command: 'hello'"), bsonInt32("code", 59))
-	}))
-	wantReason(t, "isMaster", runService(t, p, Module{Prober: "mongodb", MongoDB: MongoDBModule{RequirePrimary: true}}, old), "")
-	refusing := serveFake(t, fakeMongo(func(bsonDoc) []byte {
-		return bsonDocument(bsonDouble("ok", 0), bsonString("errmsg", "command hello requires authentication"), bsonInt32("code", 13))
-	}))
-	wantReason(t, "unauthorised", runService(t, p, Module{Prober: "mongodb"}, refusing), ReasonAuth)
-	broken := serveFake(t, fakeMongo(func(bsonDoc) []byte { return []byte{9, 0, 0, 0, 0x42, 'x', 0, 0, 0} }))
-	wantReason(t, "unreadable BSON", runService(t, p, Module{Prober: "mongodb"}, broken), ReasonProtocol)
-
-	cfg, pool := fakeTLS(t)
-	secure := serveFake(t, func(c net.Conn) {
-		tc := tls.Server(c, cfg)
-		if tc.Handshake() == nil {
-			fakeMongo(primary(true))(tc)
-		}
-	})
-	if r := runService(t, &Prober{RootCAs: pool}, Module{Prober: "mongodb", MongoDB: MongoDBModule{ServiceTLS: ServiceTLS{TLS: true}}}, secure); !r.Success || !hasCertExpiry(r) {
-		t.Errorf("tls: %+v", r)
-	}
 }
 
 // ---- mqtt

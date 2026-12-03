@@ -26,10 +26,11 @@ import (
 // request, or names another OID; no_such_object when the agent has no such object or instance (v2c's
 // noSuchObject, noSuchInstance and endOfMibView, v1's noSuchName); auth for authorizationError and
 // noAccess; banner for any other error status (tooBig, genErr, …); value when the value does not meet
-// the module's condition. The community is a secret: it is never in an error or a result.
+// the module's condition. The community is a secret: it is never in an error or a result. SNMP v3 is
+// in snmpv3.go.
 
 // snmpVersions are the version field's values by SNMPModule.Version.
-var snmpVersions = map[string]int64{"1": 0, "2c": 1, "": 1}
+var snmpVersions = map[string]int64{"1": 0, "2c": 1, "": 1, "3": 3}
 
 // snmpErrors are the error-status values by number (RFC 3416).
 var snmpErrors = []string{"noError", "tooBig", "noSuchName", "badValue", "readOnly", "genErr", "noAccess", "wrongType", "wrongLength",
@@ -124,7 +125,7 @@ func (s *SNMPModule) check() error {
 	if !oneLine(s.Expect, 1024) {
 		return errors.New("snmp.expect: at most 1024 bytes, on one line")
 	}
-	return nil
+	return s.checkV3()
 }
 
 func (p *Prober) snmp(ctx context.Context, m SNMPModule, target string) Result {
@@ -136,6 +137,14 @@ func (p *Prober) snmp(ctx context.Context, m SNMPModule, target string) Result {
 		}
 		community = c
 	}
+	var user *usmUser
+	if m.Version == "3" {
+		u, err := p.usmUser(m)
+		if err != nil {
+			return fail(ReasonConfig, err)
+		}
+		user = u
+	}
 	arcs, err := parseOID(m.OID)
 	if err != nil {
 		return fail(ReasonConfig, configError("snmp.oid: %v", err))
@@ -144,9 +153,7 @@ func (p *Prober) snmp(ctx context.Context, m SNMPModule, target string) Result {
 	if !ok {
 		return fail(ReasonConfig, configError("snmp.version: one of %s", strings.Join(SNMPVersions, ", ")))
 	}
-	var idb [4]byte
-	_, _ = rand.Read(idb[:])
-	id := int64(binary.BigEndian.Uint32(idb[:]) & 0x7fffffff)
+	id := snmpRandomID()
 
 	var r Result
 	conn, err := p.dialUDP(ctx, m.IPConfig, withPort(target, "161"))
@@ -154,14 +161,24 @@ func (p *Prober) snmp(ctx context.Context, m SNMPModule, target string) Result {
 		return failed(ctx, r, err)
 	}
 	defer func() { _ = conn.Close() }()
-	ans, err := exchangeUDP(ctx, conn, snmpGet(version, community, id, arcs), func(b []byte) bool {
-		h, err := parseSNMP(b)
-		return err != nil || h.id == id // anything but another request's answer
-	})
-	if err != nil {
-		return failed(ctx, r, err)
+	var text string
+	var num float64
+	var isNum bool
+	if user != nil {
+		var h snmpHeader
+		if h, err = user.get(ctx, conn, id, arcs); err == nil {
+			text, num, isNum, err = snmpPDUAnswer(h, id, oidText(arcs))
+		}
+	} else {
+		var ans []byte
+		ans, err = exchangeUDP(ctx, conn, snmpGet(version, community, id, arcs), func(b []byte) bool {
+			h, err := parseSNMP(b)
+			return err != nil || h.id == id // anything but another request's answer
+		})
+		if err == nil {
+			text, num, isNum, err = snmpAnswer(ans, version, id, oidText(arcs))
+		}
 	}
-	text, num, isNum, err := snmpAnswer(ans, version, id, oidText(arcs))
 	if isNum {
 		r.Samples = append(r.Samples, Sample{Name: "probe_snmp_value", Value: num})
 	}
@@ -195,19 +212,33 @@ func snmpCondition(m SNMPModule, value string) error {
 	return &stepError{ReasonValue, fmt.Errorf("%s is %s, expected %s %s", m.OID, shown, op, m.Expect)}
 }
 
-// snmpAnswer reads a GetResponse to request id for oid: the value as text, and as a number when it
-// is one.
+// snmpRandomID is a request id (or a message id) at random, from 0 to 2³¹-1.
+func snmpRandomID() int64 {
+	var b [4]byte
+	_, _ = rand.Read(b[:])
+	return int64(binary.BigEndian.Uint32(b[:]) & 0x7fffffff)
+}
+
+// snmpAnswer reads a v1 or v2c GetResponse to request id for oid: the value as text, and as a number
+// when it is one.
 func snmpAnswer(b []byte, version, id int64, oid string) (text string, num float64, isNum bool, err error) {
 	h, err := parseSNMP(b)
 	switch {
 	case err != nil:
 		return "", 0, false, protocolError("not an SNMP message: %v", err)
+	case h.version != version:
+		return "", 0, false, protocolError("an answer in another SNMP version (%d)", h.version)
+	}
+	return snmpPDUAnswer(h, id, oid)
+}
+
+// snmpPDUAnswer reads the PDU of an answer to request id for oid, of any version.
+func snmpPDUAnswer(h snmpHeader, id int64, oid string) (text string, num float64, isNum bool, err error) {
+	switch {
 	case h.pdu != snmpRespPDU:
 		return "", 0, false, protocolError("not a GetResponse (PDU 0x%02x)", h.pdu)
 	case h.id != id:
 		return "", 0, false, protocolError("an answer to another request")
-	case h.version != version:
-		return "", 0, false, protocolError("an answer in another SNMP version (%d)", h.version)
 	case h.status == 2:
 		return "", 0, false, &stepError{ReasonNoSuch, fmt.Errorf("%s: noSuchName", oid)}
 	case h.status == 6 || h.status == 16:
@@ -487,28 +518,35 @@ func parseSNMP(b []byte) (snmpHeader, error) {
 	if h.community, msg, err = berExpect(msg, berOctets, "the community"); err != nil {
 		return h, err
 	}
-	var pdu []byte
-	if h.pdu, pdu, _, err = berRead(msg); err != nil {
-		return h, fmt.Errorf("the PDU: %w", err)
+	err = parsePDU(msg, &h) // before h is returned: a return's operands are not evaluated in a set order
+	return h, err
+}
+
+// parsePDU reads a PDU up to its variable bindings into h.
+func parsePDU(b []byte, h *snmpHeader) error {
+	var pdu, v []byte
+	var err error
+	if h.pdu, pdu, _, err = berRead(b); err != nil {
+		return fmt.Errorf("the PDU: %w", err)
 	}
 	if h.pdu&0xe0 != 0xa0 {
-		return h, fmt.Errorf("the PDU: tag 0x%02x", h.pdu)
+		return fmt.Errorf("the PDU: tag 0x%02x", h.pdu)
 	}
 	for _, f := range []struct {
 		to   *int64
 		what string
 	}{{&h.id, "the request id"}, {&h.status, "the error status"}, {&h.index, "the error index"}} {
 		if v, pdu, err = berExpect(pdu, berInteger, f.what); err != nil {
-			return h, err
+			return err
 		}
 		if *f.to, err = berSigned(v); err != nil {
-			return h, fmt.Errorf("%s: %w", f.what, err)
+			return fmt.Errorf("%s: %w", f.what, err)
 		}
 	}
 	if h.bindings, _, err = berExpect(pdu, berSequence, "the variable bindings"); err != nil {
-		return h, err
+		return err
 	}
-	return h, nil
+	return nil
 }
 
 // firstBinding reads the first variable binding: its OID, and its value's tag and content.

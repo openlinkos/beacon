@@ -4,19 +4,14 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/hmac"
 	"crypto/md5" //nolint:gosec // G501: PostgreSQL's md5 authentication is MD5 by definition
-	"crypto/pbkdf2"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net"
-	"strconv"
 	"strings"
 )
 
@@ -199,7 +194,7 @@ func (c *pgConn) authenticate(login bool, user, password string, hasPassword, ov
 				if !bytes.Contains(data, []byte("SCRAM-SHA-256\x00")) {
 					return authError("the server offers no SASL mechanism the probe knows (SCRAM-SHA-256)")
 				}
-				sc = newSCRAM(password)
+				sc = newSCRAM(sha256.New, "", password) // the user is the startup message's
 				first := sc.clientFirst()
 				msg := append([]byte("SCRAM-SHA-256\x00"), binary.BigEndian.AppendUint32(nil, uint32(len(first)))...)
 				err = c.send('p', append(msg, first...))
@@ -287,80 +282,6 @@ func compareExpected(expect string, value *string) error {
 		return answerError("the query returned no row; expected %q", expect)
 	case *value != expect:
 		return answerError("the query returned %.80q; expected %q", *value, expect)
-	}
-	return nil
-}
-
-// ---- SCRAM-SHA-256 (RFC 5802, RFC 7677), as PostgreSQL speaks it: without channel binding and with
-// the user name left out of the messages (the startup message carries it).
-
-type scram struct {
-	password, nonce, clientFirstBare, authMessage string
-	salted                                        []byte
-}
-
-func newSCRAM(password string) *scram {
-	b := make([]byte, 18)
-	_, _ = rand.Read(b)
-	return &scram{password: password, nonce: base64.RawStdEncoding.EncodeToString(b)}
-}
-
-func (s *scram) clientFirst() string {
-	s.clientFirstBare = "n=,r=" + s.nonce
-	return "n,," + s.clientFirstBare
-}
-
-func scramAttrs(msg string) map[byte]string {
-	out := map[byte]string{}
-	for _, part := range strings.Split(msg, ",") {
-		if len(part) >= 2 && part[1] == '=' {
-			out[part[0]] = part[2:]
-		}
-	}
-	return out
-}
-
-func hmacSHA256(key []byte, msg string) []byte {
-	h := hmac.New(sha256.New, key)
-	h.Write([]byte(msg))
-	return h.Sum(nil)
-}
-
-func (s *scram) clientFinal(serverFirst string) (string, error) {
-	a := scramAttrs(serverFirst)
-	salt, err := base64.StdEncoding.DecodeString(a['s'])
-	iter, ierr := strconv.Atoi(a['i'])
-	switch {
-	case !strings.HasPrefix(a['r'], s.nonce) || len(a['r']) == len(s.nonce):
-		return "", authError("SCRAM: the server's nonce does not extend the probe's")
-	case err != nil || len(salt) == 0 || ierr != nil || iter < 1 || iter > 1<<20:
-		return "", protocolError("SCRAM: an unreadable salt or iteration count")
-	}
-	s.salted, err = pbkdf2.Key(sha256.New, s.password, salt, iter, sha256.Size)
-	if err != nil {
-		return "", err
-	}
-	withoutProof := "c=biws,r=" + a['r']
-	s.authMessage = s.clientFirstBare + "," + serverFirst + "," + withoutProof
-	clientKey := hmacSHA256(s.salted, "Client Key")
-	stored := sha256.Sum256(clientKey)
-	sig := hmacSHA256(stored[:], s.authMessage)
-	for i := range clientKey {
-		clientKey[i] ^= sig[i]
-	}
-	return withoutProof + ",p=" + base64.StdEncoding.EncodeToString(clientKey), nil
-}
-
-// verify checks the server's signature: the server knew the password too.
-func (s *scram) verify(serverFinal string) error {
-	a := scramAttrs(serverFinal)
-	if e, ok := a['e']; ok {
-		return authError("SCRAM: %s", e)
-	}
-	got, err := base64.StdEncoding.DecodeString(a['v'])
-	want := hmacSHA256(hmacSHA256(s.salted, "Server Key"), s.authMessage)
-	if err != nil || !hmac.Equal(got, want) {
-		return authError("SCRAM: the server's signature does not match")
 	}
 	return nil
 }
