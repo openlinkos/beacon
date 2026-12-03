@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d8b050f3
+sourceHash: sha256-7be7acc2
 ---
 
 # REST API
@@ -434,6 +434,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `GET /api/v1/vault` | 人或 Agent | 近期登录是否仍有效（`verified_until`）、有效窗口、支持的导入格式、泄露密码检查是否开启，以及在控制台中，密码库在那里的 `lock`（`timeout`、`locked`、`locks_at`） |
 | `POST /api/v1/vault/verify` | 人 | 再次输入密码（`password`）；授权、紧急访问和浏览器扩展查看密钥都需要在 15 分钟内登录过或做过这一步 |
 | `POST /api/v1/vault/unlock` | 本会话 | 用 `password` 在这个浏览器中[解锁密码库](../guide/vault.md#lock)，开启两步验证时还要给出 `code`（`auth.bad_password`、`auth.bad_code`、`auth.too_many_failures`）；设置一个没有过期时间的 cookie，并算作近期登录。登录也会解锁它 |
+| `POST /api/v1/vault/unlock/options` | 本会话 | 开始用通行密钥或安全密钥[解锁密码库](../guide/vault.md#lock)：给出 `navigator.credentials.get()` 用的选项，要求验证本人；再用 `credential` 调用 `POST /api/v1/vault/unlock`（`auth.bad_key`、`webauthn.none`） |
 | `POST /api/v1/vault/lock` | 本会话 | 立即锁定这个浏览器中的密码库 |
 | `POST /api/v1/vault/activity` | 本会话 | 此人正在控制台中操作：已解锁的密码库从现在起在超时时长内保持解锁；已锁定的仍保持锁定 |
 | `GET /api/v1/vault/preferences` | 人 | 此人的 `lock_timeout`、自己的 `equivalent_domains`、`global_equivalent_domains`，以及其中被此人排除的（`excluded_global_equivalent_domains`） |
@@ -609,6 +610,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `webauthn.busy` | 429、503 | 这个地址发起的通行密钥登录太多，或同时进行的太多；响应带 `Retry-After` |
 | `webauthn.invalid` | 400 | 添加密钥：它的应答格式不对或不成立；消息里写明是哪一处 |
 | `webauthn.not_found` | 404 | 没有这把属于你的通行密钥或安全密钥，或账号没有可用于第二步的密钥 |
+| `webauthn.none` | 409 | 用通行密钥解锁密码库需要先有一个：请先在“我的账号”里添加通行密钥或安全密钥 |
 | `webauthn.exists` | 409 | 这把通行密钥或安全密钥已经登记过 |
 | `webauthn.too_many` | 409 | 一个账号最多 20 把通行密钥和安全密钥 |
 | `remembered.not_found` | 404 | 没有这个属于你的记住的设备 |

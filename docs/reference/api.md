@@ -430,6 +430,7 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `GET /api/v1/vault` | person or agent | Whether a recent sign-in is in force (`verified_until`), the window, the import formats, whether the exposed-password check is on, and in the console the vault's `lock` there (`timeout`, `locked`, `locks_at`) |
 | `POST /api/v1/vault/verify` | person | Take the password again (`password`); grants, emergency access and the browser extension's reveals need a sign-in or this within 15 minutes |
 | `POST /api/v1/vault/unlock` | the session | [Unlock the vault](../guide/vault.md#lock) in this browser with the `password`, and a `code` under two-factor sign-in (`auth.bad_password`, `auth.bad_code`, `auth.too_many_failures`); sets a cookie without an expiry, and counts as a recent sign-in. Signing in unlocks it too |
+| `POST /api/v1/vault/unlock/options` | the session | Begin [unlocking the vault](../guide/vault.md#lock) with a passkey or a security key: the options for `navigator.credentials.get()`, the person verified; then `POST /api/v1/vault/unlock` with `credential` (`auth.bad_key`, `webauthn.none`) |
 | `POST /api/v1/vault/lock` | the session | Lock the vault in this browser at once |
 | `POST /api/v1/vault/activity` | the session | The person is at work in the console: an unlocked vault stays unlocked for the timeout from now; a locked one stays locked |
 | `GET /api/v1/vault/preferences` | person | Their `lock_timeout`, their own `equivalent_domains`, the `global_equivalent_domains` and those they excluded (`excluded_global_equivalent_domains`) |
@@ -605,6 +606,7 @@ Each sends with a token of its own:
 | `webauthn.busy` | 429, 503 | Too many passkey sign-ins from this address, or under way at once; the response carries `Retry-After` |
 | `webauthn.invalid` | 400 | Adding a key: its answer is malformed or does not hold; the message says what |
 | `webauthn.not_found` | 404 | No such passkey or security key of yours, or the account has none for the second step |
+| `webauthn.none` | 409 | Unlocking the vault with a passkey needs one: add a passkey or a security key on My account first |
 | `webauthn.exists` | 409 | The passkey or security key is registered already |
 | `webauthn.too_many` | 409 | An account holds at most 20 passkeys and security keys |
 | `remembered.not_found` | 404 | No such remembered device of yours |
