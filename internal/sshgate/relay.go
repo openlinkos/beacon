@@ -54,8 +54,14 @@ type session struct {
 	stop      func(why error)
 	terminate func()
 	notify    func(msg string)
+	// lockNote tells a frontend that shows the session (the console's terminal) that it was locked (the
+	// lock) or unlocked (nil); may be nil.
+	lockNote func(*SessionLock)
 	// who is the actor whose session it is, for the command records of its shell.
 	who Actor
+	// lockOps lets one lock or unlock (live.go) at a time tell the user and the record, in order; what
+	// passes through the session never waits for it.
+	lockOps sync.Mutex
 
 	mu         sync.Mutex
 	started    bool
@@ -63,6 +69,8 @@ type session struct {
 	stopped    string // closed by Beacon, and why: store.StoppedRecordingLimit, StoppedRecordingFailed, StoppedTerminated
 	stoppedBy  string
 	stopReason string
+	lock       *SessionLock // who locked the session (live.go); nil while it runs
+	lockKey    string       // the principal that locked it
 	cast       *recorder
 	shell      *shellLog
 	stdin      strings.Builder
@@ -191,6 +199,25 @@ func (s *session) abandonEvidence(w captureWriter) {
 	}
 }
 
+// locked is who locked the session, or nil.
+func (s *session) locked() *SessionLock {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lock == nil {
+		return nil
+	}
+	l := *s.lock
+	return &l
+}
+
+// held reports whether the session is locked: what its user types is dropped, and what the machine
+// prints is recorded but not passed on.
+func (s *session) held() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lock != nil
+}
+
 // parts returns the recording, the shell's log and the kind, which start sets on another goroutine.
 func (s *session) parts() (*recorder, *shellLog, string) {
 	s.mu.Lock()
@@ -241,7 +268,8 @@ func (s *session) keep(b *strings.Builder, p []byte) {
 
 // output takes what the machine sends and returns what the agent should see (an interactive shell's
 // marks removed), and whether it may: not once the recording is full, which closes the session. The
-// recording keeps the bytes as the machine sent them, marks and all.
+// recording keeps the bytes as the machine sent them, marks and all. While the session is locked, the
+// recording, its watchers and the transcript still get what the machine sends, and the agent nothing.
 func (s *session) output(p []byte, stderr bool) ([]byte, bool) {
 	cast, shell, kind := s.parts()
 	if metadataOnlyRecording(kind) || kind == "" {
@@ -254,7 +282,11 @@ func (s *session) output(p []byte, stderr bool) ([]byte, bool) {
 	}
 	s.out.Add(int64(len(p)))
 	if shell != nil && !stderr {
-		return shell.output(p), true
+		out := shell.output(p)
+		if s.held() {
+			return nil, true
+		}
+		return out, true
 	}
 	s.mu.Lock()
 	b := &s.stdout
@@ -262,7 +294,11 @@ func (s *session) output(p []byte, stderr bool) ([]byte, bool) {
 		b = &s.stderr
 	}
 	s.keep(b, p)
+	held := s.lock != nil
 	s.mu.Unlock()
+	if held {
+		return nil, true
+	}
 	return p, true
 }
 

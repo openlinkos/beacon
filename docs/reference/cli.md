@@ -26,7 +26,7 @@ docker exec beacon beacon token list
 | `token` | Credentials: [create, list, revoke, ssh-key, machines, claim](#beacon-token) |
 | `machine` | Machines: [add, set, who, group, connector, list, remove, ca](#beacon-machine-ssh) |
 | `access` | Access rules and command rules: [list, add, remove, enable, disable, reach, commands](#beacon-machine-ssh) |
-| `ssh` | The SSH channel: [pause, resume, status, terminate](#beacon-machine-ssh) |
+| `ssh` | The SSH channel: [pause, resume, status, terminate, lock, unlock](#beacon-machine-ssh) |
 | `enroll` | A machine's gateway token: [probe, host or heartbeat](#beacon-enroll-silence-drill) |
 | `silence` | Silences: [create, list, expire](#beacon-enroll-silence-drill) |
 | `vault` | The vault's collections on the host: [import, export, purge](#beacon-vault) |
@@ -129,6 +129,8 @@ Machines, their groups, access and command rules, and the SSH channel ([Give age
 | `resume` | Allow it again |
 | `status` | Whether the channel is on, paused since when, and its host key |
 | `terminate` SESSION `-reason` TEXT | End a live session now; its record, the audit log and the chat say why |
+| `lock` SESSION [`-reason` TEXT] | Lock a live session with a terminal until it is unlocked: what its user types is dropped, and what the machine prints is recorded but not shown to them |
+| `unlock` SESSION | Let a locked session go on |
 
 ### beacon enroll, silence, drill
 

@@ -36,12 +36,13 @@ type Transcript struct {
 	textTruncated bool
 }
 
-// SessionView is a session as the API and MCP list it: its record, the link to its page, and whether it
-// is open now.
+// SessionView is a session as the API and MCP list it: its record, the link to its page, whether it
+// is open now, and who locked it when it is locked.
 type SessionView struct {
 	store.SessionRecord
-	Page string `json:"page,omitempty"`
-	Live bool   `json:"live"`
+	Page   string       `json:"page,omitempty"`
+	Live   bool         `json:"live"`
+	Locked *SessionLock `json:"locked,omitempty"`
 }
 
 // page is the signed link to a session's page; "" without a public URL.
@@ -98,11 +99,15 @@ func (g *Gate) SessionsFor(p store.Principal, f SessionFilter) ([]SessionView, e
 	return g.sessionViews(f, &access), nil
 }
 
+// MaxSessionsListed is the most sessions one list holds: an export's 10,000, and one more to tell that
+// there were more.
+const MaxSessionsListed = 10001
+
 func (g *Gate) sessionViews(f SessionFilter, access *store.SessionAccess) []SessionView {
 	if f.Limit <= 0 {
 		f.Limit = 50
 	}
-	rs := g.d.Store.Sessions(min(f.Limit, 1000), func(r store.SessionRecord) bool {
+	rs := g.d.Store.Sessions(min(f.Limit, MaxSessionsListed), func(r store.SessionRecord) bool {
 		live := g.Live(r.ID)
 		return (f.Machine == "" || r.Machine == f.Machine) && (f.Agent == "" || RanBy(r.Agent, f.Agent)) &&
 			(f.Kind == "" || r.Kind == f.Kind) && (f.Risk == "" || r.Risk == f.Risk) &&
@@ -113,7 +118,7 @@ func (g *Gate) sessionViews(f SessionFilter, access *store.SessionAccess) []Sess
 	})
 	out := make([]SessionView, 0, len(rs))
 	for _, r := range rs {
-		view := SessionView{SessionRecord: r, Live: g.Live(r.ID)}
+		view := SessionView{SessionRecord: r, Live: g.Live(r.ID), Locked: g.LockOf(r.ID)}
 		switch {
 		case access == nil:
 			view.Page = g.page(r.ID)

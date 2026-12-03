@@ -247,10 +247,22 @@ func (s *Server) expireSilence(w http.ResponseWriter, r *http.Request, who bridg
 }
 
 // audit reads the audit log: actor, action, target (the object touched), from and to (RFC 3339), limit
-// (1 to 1000, 100 by default) and offset; newest first, with the total that match.
+// (1 to 1000, 100 by default) and offset; newest first, with the total that match. As CSV, the entries
+// those filters select, up to an export's cap.
 func (s *Server) audit(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	q := r.URL.Query()
+	asCSV, ok := wantsCSV(w, r)
+	if !ok {
+		return
+	}
 	f := store.AuditFilter{Limit: 100, Actor: q.Get("actor"), Action: q.Get("action"), Target: q.Get("target")}
+	if asCSV {
+		if !exportParams(w, q, &f.Limit, &f.Offset) || !timeParams(w, q, &f.From, &f.To) {
+			return
+		}
+		s.exportAudit(w, p, f)
+		return
+	}
 	if !pageParams(w, q, &f.Limit, &f.Offset) || !timeParams(w, q, &f.From, &f.To) {
 		return
 	}
@@ -264,4 +276,26 @@ func (s *Server) audit(w http.ResponseWriter, r *http.Request, p store.Principal
 		entries = []store.AuditEntry{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"entries": entries, "total": total})
+}
+
+// exportAudit answers with the audit entries f selects as CSV, as p may read them.
+func (s *Server) exportAudit(w http.ResponseWriter, p store.Principal, f store.AuditFilter) {
+	start := f.Offset
+	if f.To.IsZero() { // what comes in while the export reads its pages does not move them
+		f.To = time.Now()
+	}
+	entries, total, err := exportPages(start, f.Limit, func(offset, n int) ([]store.AuditEntry, int, error) {
+		f.Offset, f.Limit = offset, n
+		return s.Bridge.AuditQuery(f)
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "audit.unavailable", "the audit log cannot be read")
+		return
+	}
+	s.Bridge.FilterSessionAudit(p, entries)
+	rows := make([][]string, 0, len(entries))
+	for _, e := range entries {
+		rows = append(rows, []string{csvTime(e.Time), e.Actor, e.Via, e.Action, e.Target, e.Detail})
+	}
+	writeCSV(w, "audit", []string{"time", "actor", "via", "action", "target", "detail"}, rows, total, start+len(entries) < total)
 }
