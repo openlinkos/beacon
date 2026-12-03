@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-baa031cd
+sourceHash: sha256-e48dc755
 ---
 
 # 配置
@@ -22,7 +22,7 @@ Beacon 将所有运行配置和加密密钥保存在自身数据库中，不再�
 | 在控制台 | API 分区 | 决定什么 |
 | --- | --- | --- |
 | **设置 › 常规** | `general` | `public_url`、`trusted_proxies`、`language`（`zh` 或 `en`）、`timezone`、`branding`、`pages.link_ttl`；只能通过 API 改的有 `links` 和 `oauth.client_id_documents` |
-| **设置 › 安全** | `security` | `security`（`require_two_factor`、`session_lifetime`、`recent_sign_in`） |
+| **设置 › 安全** | `security` | `security`（`require_two_factor`、`session_lifetime`、`recent_sign_in`、`password`） |
 | **设置 › SSH 通道** | `ssh` | `ssh`（`public_address`、`source_addresses`、`keep`、`recordings`、`recordings_s3`），S3 密钥作为密钥字段 |
 | **设置 › 存储** | `storage` | `storage.audit.retention`、`storage.incident_retention`、`victoriametrics`（密码作为密钥字段）；只能通过 API 改的有 `storage.audit.checkpoint_interval` 和 `gateway.exercise_target` |
 | **设置 › 告警** | `alerting` | 飞书应用（`feishu.domain`、`feishu.chat_id`、应用 ID 和密钥、值班人员 `feishu.on_call`）与群机器人、`escalation.critical`、`ack_ttl`、Pushover、Bark、healthchecks.io 和唤醒 Agent 的 `agents` 钩子；只能通过 API 改的有 `routing`、`warning` 和 `info` 级别的 `escalation`、`feishu` 的其余字段（`callback`、`monthly_budget`、`webhook_keyword` 以及回调的密钥）、`changes.keep`，以及由[通知渠道](../guide/monitoring.md#channels)取代的旧设置 `notification_webhook` 和 `slack` |

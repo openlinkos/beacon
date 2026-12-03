@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 56 | 9 | 2 | 1 |
 | JumpServer | 41 | 3 | 8 | 5 |
-| Vaultwarden and Bitwarden | 40 | 7 | 7 | 1 |
+| Vaultwarden and Bitwarden | 41 | 7 | 7 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -222,7 +222,7 @@ Beacon's bastion is for SSH. It reaches machines with certificates valid for fiv
 | The log of who changed what | Yes | Hash-chained ([Who the audit log names](../guide/people.md#who-the-audit-log-names)) |
 | People's sign-in sessions, listed and ended | Yes | [Sessions and the sign-in log](../guide/people.md#sessions-and-the-sign-in-log) |
 | Logs exported to a file | Yes | **Export CSV** on sessions, command records, file transfers, sign-ins and the audit log: what the filters select, up to 10,000 rows, guarded against spreadsheet formulas; `format=csv` on the same endpoints for scripts ([CSV exports](../reference/api.md#csv-exports)) |
-| Two-factor codes (TOTP), which an administrator can require | Yes | [Two-factor sign-in](../guide/people.md#two-factor-sign-in) |
+| Two-factor codes (TOTP), which an administrator can require | Yes | Codes sent by email count too ([Two-factor sign-in](../guide/people.md#two-factor-sign-in), [Email codes](../guide/people.md#email-codes)) |
 | Passkeys | Yes | A passkey alone signs in, as both factors, or a passkey or security key is the second step; a browser can be remembered for 30 days ([Passkeys and security keys](../guide/people.md#passkeys)) |
 | SMS and RADIUS | No | |
 | LDAP, Active Directory, OIDC, SAML, CAS, and sign-in with Feishu, DingTalk or WeCom | By design not | People sign in only with Beacon's own accounts ([Invite your team](../guide/people.md)) |
@@ -273,7 +273,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | Groups | Yes | [Personal vault and collections](../guide/vault.md#sharing) |
 | Collection permissions | Yes | View without passwords, view, edit except passwords, edit and manage ([Personal vault and collections](../guide/vault.md#sharing)) |
 | Roles: owner, admin, manager, user, custom | Partial | Beacon's owners and the vault's admins (people or groups an owner names) manage every collection, and `manage` on a collection is much like a manager; no custom roles ([Personal vault and collections](../guide/vault.md#sharing)) |
-| Policies | Partial | Two-factor sign-in, the password generator, no personal vault, no Send, the longest vault timeout, removed item types and the default match; no rules for the sign-in password or Send's options ([Policies](../guide/vault.md#policies)) |
+| Policies | Partial | Two-factor sign-in, rules for the sign-in password (length, kinds of character, strength, known breaches), the password generator, no personal vault, no Send, the longest vault timeout, removed item types and the default match; none for Send's options ([Policies](../guide/vault.md#policies), [Password rules](../guide/people.md#password-rules)) |
 | Event logs | Yes | Every reveal, copy, use, export, grant and change, in the audit log and the item's history ([Security](../guide/vault.md#security)) |
 | An administrator recovering someone's account | Yes | An owner makes a password reset link; the vault stays readable, since the server holds its key ([Passwords](../guide/people.md#passwords)) |
 | Several organisations | No | One team per Beacon |
@@ -322,7 +322,8 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | --- | --- | --- |
 | Authenticator app codes, with recovery codes | Yes | [Two-factor sign-in](../guide/people.md#two-factor-sign-in) |
 | Security keys (WebAuthn), YubiKey among them over FIDO2 | Yes | Passkeys too, which also sign in alone; attestation is not verified ([Passkeys and security keys](../guide/people.md#passkeys)) |
-| Email codes, YubiKey OTP and Duo | No | |
+| Email codes | Yes | Six digits to a confirmed address, valid for ten minutes, while a mail server is set ([Email codes](../guide/people.md#email-codes)) |
+| YubiKey OTP and Duo | No | |
 | Remembering a device | Yes | For 30 days, the password still asked; listed and forgotten on My account ([Remember this device](../guide/people.md#remember-this-device)) |
 
 ### Apps and filling
@@ -373,8 +374,8 @@ Every row above marked Partial or No, in one place.
 
 **The vault, against Vaultwarden and Bitwarden:**
 
-- Partial: roles (no custom roles); policies (none for the sign-in password or Send's options); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); import (sixteen formats); the browser extension (no stores, no Safari); the command line (on the host only).
-- No: passkeys kept in logins; several organisations; QR codes; email codes, YubiKey OTP and Duo; desktop and phone apps; the vault offline.
+- Partial: roles (no custom roles); policies (none for Send's options); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); import (sixteen formats); the browser extension (no stores, no Safari); the command line (on the host only).
+- No: passkeys kept in logins; several organisations; QR codes; YubiKey OTP and Duo; desktop and phone apps; the vault offline.
 
 ## How to check
 
@@ -385,6 +386,7 @@ Each part's code is in the repository, with its tests beside it:
 | Monitors and their verdict | `internal/monitor`, `internal/monitors`, `internal/probe` | `TestQuorumOfLocations`, `TestDownAfterRetriesUpOnFirstSuccess`, `TestUpsideDownPauseMaintenance`, `TestClearStats` |
 | Notification channels | `internal/channels` | `TestChannelsDeliverAndRetry`, `TestTemplatesUsedForFiringAndRecovery` |
 | Email, invitations and notices | `internal/mail`, `internal/api` | `TestQueueRetriesAndKeepsNoSecret`, `TestNoticesGoOnlyToConfirmedAddresses`, `TestInvitationByEmail`, `TestAddressesConfirmedBeforeNotices`, `TestSignInNotices` |
+| Sign-in: email codes and password rules | `internal/api`, `internal/store`, `internal/passwords` | `TestEmailCodeSignIn`, `TestEmailCodeRefusals`, `TestEmailCodesWithoutAMailer`, `TestEmailCodes`, `TestPasswordRules`, `TestNewPasswordCheck` |
 | Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges`, `TestStatusPageLook`, `TestBadgeLooks` |
 | The bastion | `internal/sshgate`, `internal/store` (access and command rules, schedules) | `TestAccessRules`, `TestAccessRuleConditions`, `TestRuleConditionsOnTheChannel`, `TestCommandRules`, `TestTerminateAndWatch`, `TestLockSession`, `TestShareSession`, `TestTerminalClipboardAndWatermark`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines`, `TestGatewayAddAndReach`, `TestGatewayHops` |
 | The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestEditExceptSecrets`, `TestPreferences`, `TestVaultLock`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestMoreImportFormats`, `TestExportTheOrganisation`, `TestLinkedFields`, `TestForwardedEmailAliases`, `TestReports` |
