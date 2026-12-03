@@ -432,10 +432,11 @@ export function DomainRulesPage() {
 
 // ---- reports
 
-type ReportItem = { id: string; name: string; type: string; score?: number; uris?: string[]; changed_at?: string; days?: number; count?: number }
+type ReportItem = { id: string; name: string; type: string; score?: number; uris?: string[]; changed_at?: string; days?: number; count?: number; domain?: string; documentation?: string }
 type Report = {
   checked: number; weak: ReportItem[]; reused: { count: number; items: ReportItem[] }[]; unsecured: ReportItem[]; old: ReportItem[]
   old_days: number; exposed_enabled: boolean; exposed?: ReportItem[]
+  two_factor_enabled: boolean; inactive_two_factor?: ReportItem[]; two_factor_unavailable?: boolean
 }
 
 export function ReportsPage() {
@@ -471,6 +472,7 @@ export function ReportsPage() {
             <StatCard label={t('Unsecured websites')} value={String(r.unsecured.length)} tone={r.unsecured.length ? 'warning' : 'success'} />
             <StatCard label={t('Old')} value={String(r.old.length)} tone={r.old.length ? 'warning' : 'success'} />
             {r.exposed && <StatCard label={t('Exposed')} value={String(r.exposed.length)} tone={r.exposed.length ? 'danger' : 'success'} />}
+            {r.inactive_two_factor && <StatCard label={t('Two-step login off')} value={String(r.inactive_two_factor.length)} tone={r.inactive_two_factor.length ? 'warning' : 'success'} />}
           </div>
           {section(t('Weak passwords'), t('Easy to guess with a dictionary and the common patterns.'), r.weak.length,
             r.weak.map(i => link(i, t('{score} of 4', { score: i.score ?? 0 }))))}
@@ -490,6 +492,14 @@ export function ReportsPage() {
               : <ul>{r.old.map(i => link(i, t('changed {when}', { when: format.date(i.changed_at) })))}</ul>}
           </section>
           <section className="panel panel-pad vault-report">
+            <h2>{t('Inactive two-step login')} {r.inactive_two_factor && <span className="muted-text">{r.inactive_two_factor.length}</span>}</h2>
+            <p className="muted-text">{t('Logins for sites that offer two-step login with an authenticator app, as 2fa.directory lists them, where the item keeps no TOTP secret. Turn it on at the site and keep the secret in the item.')}</p>
+            {!r.two_factor_enabled && <p>{t('The check is switched off, so Beacon reads nothing outside. An owner can switch it on below.')}</p>}
+            {r.two_factor_unavailable && <p className="operation-error">{t('2fa.directory could not be read just now. Try again later.')}</p>}
+            {r.inactive_two_factor && (r.inactive_two_factor.length === 0 ? <p className="vault-ok"><Icon name="check-circle" size="xs" /> {t('Nothing to do.')}</p>
+              : <ul>{r.inactive_two_factor.map(i => link(i, <>{i.domain}{i.documentation && <> · <a href={i.documentation} target="_blank" rel="noopener noreferrer">{t('How to turn it on')}</a></>}</>))}</ul>)}
+          </section>
+          <section className="panel panel-pad vault-report">
             <h2>{t('Exposed passwords')} {r.exposed && <span className="muted-text">{r.exposed.length}</span>}</h2>
             <p className="muted-text">{t('Passwords found in known breaches, asked of the Have I Been Pwned range API with only the first five characters of each password\'s SHA-1.')}</p>
             {!r.exposed_enabled && <p>{t('The check is switched off, so Beacon asks nothing outside. An owner can switch it on below.')}</p>}
@@ -507,7 +517,7 @@ export function ReportsPage() {
   )
 }
 
-type Credentials = { allowed_hosts: string[]; exposed_password_check?: boolean; attachment_max_mib?: number; attachment_vault_max_mib?: number; send_file_max_mib?: number }
+type Credentials = { allowed_hosts: string[]; exposed_password_check?: boolean; two_factor_directory_check?: boolean; attachment_max_mib?: number; attachment_vault_max_mib?: number; send_file_max_mib?: number }
 type Settings = { version: number; settings: { credentials: Credentials } }
 
 // VaultSettings is the vault's part of the system settings, for an owner: whether the reports may ask
@@ -565,6 +575,11 @@ function VaultSettings({ onChange }: { onChange: () => void }) {
         <input type="checkbox" checked={!!current.exposed_password_check} disabled={busy}
           onChange={e => void save({ exposed_password_check: e.target.checked })} />
         <span>{t('Check passwords against known breaches (Have I Been Pwned)')}</span>
+      </label>
+      <label className="checkbox-row">
+        <input type="checkbox" checked={!!current.two_factor_directory_check} disabled={busy}
+          onChange={e => void save({ two_factor_directory_check: e.target.checked })} />
+        <span>{t('Find logins without two-step login for sites that offer it (2fa.directory)')}</span>
       </label>
       <form className="ws-form" onSubmit={e => void save({ allowed_hosts: (hosts ?? '').split('\n').map(h => h.trim()).filter(Boolean) }, e)}>
         <Field label={t('Hosts API credentials may be sent to')} htmlFor="vault-hosts" help={t('One per line, with the port if the endpoint names one. Empty: any public host.')}>

@@ -183,6 +183,11 @@ type Deps struct {
 	Now          func() time.Time
 	RootCAs      *x509.CertPool // nil uses the system trust store
 	HIBP         string         // the range API's base address; tests set it
+	// TwoFactorCheck lets the reports read 2fa.directory's list of sites that offer two-step login with
+	// an authenticator app (TwoFactorDirectory, its address; tests set it); off unless an owner switches
+	// it on.
+	TwoFactorCheck     bool
+	TwoFactorDirectory string
 
 	// AttachmentDir holds the attachments' encrypted files; none: "attachments" in AnchorDir.
 	AttachmentDir string
@@ -215,6 +220,7 @@ type Service struct {
 	totpSeen  sync.Map // principal key + item -> time.Time of the last audited TOTP look
 	emergSeen sync.Map // principal key + emergency access -> time.Time of the last audited look
 	hibp      sync.Map // SHA-1 prefix -> hibpCache
+	tfa       tfaCache // 2fa.directory's sites, read at most once a day
 }
 
 // Open opens the vault in Deps.Store, checks the key against the database, and migrates the team
@@ -234,6 +240,9 @@ func Open(key []byte, d Deps) (*Service, error) {
 	}
 	if d.HIBP == "" {
 		d.HIBP = "https://api.pwnedpasswords.com"
+	}
+	if d.TwoFactorDirectory == "" {
+		d.TwoFactorDirectory = "https://api.2fa.directory/v3/totp.json"
 	}
 	if d.AttachmentDir == "" {
 		d.AttachmentDir = filepath.Join(d.AnchorDir, "attachments")
@@ -766,6 +775,23 @@ func (st *state) echo(w who, action string, it *itemRow, via string) {
 		name = it.Name
 	}
 	st.tell(i18n.T(st.lang, "%s performed %s on vault item %s via %s", w.name(), action, name, via))
+}
+
+// SetTwoFactorCheck switches the inactive two-step login report on or off, as an owner saved it.
+func (s *Service) SetTwoFactorCheck(on bool) {
+	if s == nil {
+		return
+	}
+	s.smu.Lock()
+	s.d.TwoFactorCheck = on
+	s.smu.Unlock()
+}
+
+// TwoFactorCheckOn reports whether an owner switched the inactive two-step login report on.
+func (s *Service) TwoFactorCheckOn() bool {
+	s.smu.RLock()
+	defer s.smu.RUnlock()
+	return s.d.TwoFactorCheck
 }
 
 // ExposedCheckOn reports whether an owner switched the exposed-password check on.

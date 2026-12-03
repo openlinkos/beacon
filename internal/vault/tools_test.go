@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -454,5 +455,77 @@ func TestMigrationFromTeamCredentials(t *testing.T) {
 	v2 := e.open()
 	if cs, _ := v2.Collections(e.alice); len(cs) != 2 {
 		t.Fatal("migrated twice")
+	}
+}
+
+// TestInactiveTwoFactorReport: with the check on, logins for sites 2fa.directory lists as offering an
+// authenticator app (by host, base domain or an additional domain) and keeping no TOTP secret are
+// reported with the site's page on turning it on; one with a secret is not, nor anything else. The list
+// is read once a day, and a failure to read it says so without failing the report.
+func TestInactiveTwoFactorReport(t *testing.T) {
+	e := newEnv(t)
+	login := func(name, uri, totp string) Item {
+		l := &Login{Username: s("bob"), Password: s("x7#Kq9!vR2$mPz-long"), URIs: []URI{{URI: uri}}}
+		if totp != "" {
+			l.TOTP = s(totp)
+		}
+		it, err := e.v.CreateItem(e.ctx, e.bob, "console", ItemInput{Type: TypeLogin, Name: s(name), Content: Content{Login: l}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return it
+	}
+	shop := login("Shop", "https://www.shop.example.com/sign-in", "")
+	mail := login("Mail", "https://mail.example.org", "")
+	login("Bank", "https://bank.example.net", "JBSWY3DPEHPK3PXP")
+	login("Intranet", "https://intranet.example.edu", "")
+
+	reads := 0
+	up := true
+	dir := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reads++
+		if !up {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = io.WriteString(w, `[["Shop",{"domain":"example.com","documentation":"https://help.example.com/2fa"}],`+
+			`["Mail",{"domain":"mail.example.net","additional-domains":["mail.example.org"],"documentation":"javascript:alert(1)"}],`+
+			`["Bank",{"domain":"bank.example.net","documentation":"https://bank.example.net/2fa"}],["Odd",{"documentation":"https://x.example"}]]`)
+	}))
+	defer dir.Close()
+	e.v.http, e.v.d.TwoFactorDirectory = dir.Client(), dir.URL
+
+	r, err := e.v.Reports(e.ctx, e.bob, "console", ReportInput{})
+	if err != nil || r.TwoFactorEnabled || r.InactiveTwoFactor != nil || reads != 0 {
+		t.Fatalf("off: %+v %v (read %d)", r.InactiveTwoFactor, err, reads)
+	}
+	e.v.SetTwoFactorCheck(true)
+	r, err = e.v.Reports(e.ctx, e.bob, "console", ReportInput{})
+	if err != nil || !r.TwoFactorEnabled || len(r.InactiveTwoFactor) != 2 {
+		t.Fatalf("on: %+v %v", r.InactiveTwoFactor, err)
+	}
+	got := map[string]InactiveTwoFactorItem{}
+	for _, x := range r.InactiveTwoFactor {
+		got[x.ID] = x
+	}
+	if x := got[shop.ID]; x.Domain != "example.com" || x.Documentation != "https://help.example.com/2fa" {
+		t.Errorf("by base domain: %+v", x)
+	}
+	if x := got[mail.ID]; x.Domain != "mail.example.org" || x.Documentation != "" {
+		t.Errorf("by an additional domain, without a page that is not https: %+v", x)
+	}
+	if _, err := e.v.Reports(e.ctx, e.bob, "console", ReportInput{}); err != nil || reads != 1 {
+		t.Fatalf("read again within the day: %d %v", reads, err)
+	}
+	e.advance(25 * time.Hour)
+	up = false
+	if r, err := e.v.Reports(e.ctx, e.bob, "console", ReportInput{}); err != nil || r.TwoFactorUnavailable || len(r.InactiveTwoFactor) != 2 || reads != 2 {
+		t.Fatalf("the day-old copy when the list cannot be read: %+v %v %d", r, err, reads)
+	}
+	e2 := newEnv(t)
+	e2.v.http, e2.v.d.TwoFactorDirectory = dir.Client(), dir.URL
+	e2.v.SetTwoFactorCheck(true)
+	if r, err := e2.v.Reports(e2.ctx, e2.bob, "console", ReportInput{}); err != nil || !r.TwoFactorUnavailable || r.InactiveTwoFactor != nil {
+		t.Fatalf("no copy at all: %+v %v", r, err)
 	}
 }

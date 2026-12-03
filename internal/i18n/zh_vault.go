@@ -393,6 +393,13 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Passwords found in known breaches, asked of the Have I Been Pwned range API with only the first five characters of each password's SHA-1.": "在已知泄露事件中出现过的密码；向 Have I Been Pwned 范围查询接口询问时，只发送每个密码 SHA-1 的前五个字符。",
 
 	"The check is switched off, so Beacon asks nothing outside. An owner can switch it on below.": "这项检查已关闭，Beacon 不会向外部发送任何请求。所有者可以在下面开启。",
+	"Two-step login off":      "未开两步验证",
+	"Inactive two-step login": "未启用的两步验证",
+	"Logins for sites that offer two-step login with an authenticator app, as 2fa.directory lists them, where the item keeps no TOTP secret. Turn it on at the site and keep the secret in the item.": "2fa.directory 列出的、支持用验证器应用做两步验证的网站，其登录条目里却没有 TOTP 密钥。请在网站上开启两步验证，并把密钥存进条目。",
+	"The check is switched off, so Beacon reads nothing outside. An owner can switch it on below.":                                                                                                    "这项检查已关闭，Beacon 不会从外部读取任何东西。所有者可以在下面开启。",
+	"2fa.directory could not be read just now. Try again later.":                                                                                                                                      "暂时读不到 2fa.directory，请稍后再试。",
+	"How to turn it on": "如何开启",
+	"Find logins without two-step login for sites that offer it (2fa.directory)": "找出网站支持两步验证、但条目没有开启的登录（2fa.directory）",
 
 	"None found.":          "没有发现。",
 	"seen {count} times":   "出现过 {count} 次",

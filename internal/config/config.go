@@ -132,6 +132,10 @@ type Credentials struct {
 	// ExposedPasswordCheck lets the vault's reports ask the Have I Been Pwned range API about passwords
 	// (five hexadecimal digits of each SHA-1); off unless an owner switches it on.
 	ExposedPasswordCheck bool `json:"exposed_password_check,omitempty"`
+	// TwoFactorDirectoryCheck lets the vault's reports read 2fa.directory's list of sites that offer
+	// two-step login with an authenticator app, fetched whole (nothing of the vault leaves Beacon); off
+	// unless an owner switches it on.
+	TwoFactorDirectoryCheck bool `json:"two_factor_directory_check,omitempty"`
 	// AttachmentMaxMiB is the most one file attached to an item may hold, in MiB (0: 100).
 	AttachmentMaxMiB int `json:"attachment_max_mib,omitempty"`
 	// AttachmentVaultMaxMiB is the most a vault's attachments may hold together, in MiB: each person's

@@ -5,8 +5,13 @@ import (
 	"context"
 	"crypto/sha1" //nolint:gosec // the HIBP range API is keyed by SHA-1
 	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,6 +62,15 @@ type ExposedItem struct {
 	Count int `json:"count"`
 }
 
+// InactiveTwoFactorItem is a login for a site that offers two-step login with an authenticator app,
+// where the item keeps no TOTP secret: turn it on at the site, and keep the secret in the item.
+type InactiveTwoFactorItem struct {
+	ReportItem
+	Domain string `json:"domain"`
+	// Documentation is the site's page on turning it on, as 2fa.directory lists it.
+	Documentation string `json:"documentation,omitempty"`
+}
+
 // Report is the vault's health: of the items the caller may see the secrets of.
 type Report struct {
 	Checked        int             `json:"checked"`
@@ -67,6 +81,11 @@ type Report struct {
 	OldDays        int             `json:"old_days"`
 	ExposedEnabled bool            `json:"exposed_enabled"`
 	Exposed        []ExposedItem   `json:"exposed,omitempty"`
+	// TwoFactorEnabled says an owner switched the inactive two-step login report on; InactiveTwoFactor
+	// is that report, and TwoFactorUnavailable says 2fa.directory could not be read just now.
+	TwoFactorEnabled     bool                    `json:"two_factor_enabled"`
+	InactiveTwoFactor    []InactiveTwoFactorItem `json:"inactive_two_factor,omitempty"`
+	TwoFactorUnavailable bool                    `json:"two_factor_unavailable,omitempty"`
 }
 
 // ReportInput says how old is old, and whether to check for exposed passwords (only when the
@@ -99,6 +118,7 @@ func (s *Service) Reports(ctx context.Context, p store.Principal, via string, in
 		user   string
 		uris   []URI
 		secret bool
+		totp   bool
 	}
 	var es []entry
 	err := s.read(p, func(st *state, w who) error {
@@ -111,7 +131,8 @@ func (s *Service) Reports(ctx context.Context, p store.Principal, via string, in
 			if ref.CollectionIDs == nil {
 				ref.CollectionIDs = []string{}
 			}
-			es = append(es, entry{ref: ref, row: *it, user: it.Summary.Username, uris: it.Summary.URIs, secret: a.canSecrets() && it.Summary.HasPassword})
+			es = append(es, entry{ref: ref, row: *it, user: it.Summary.Username, uris: it.Summary.URIs, secret: a.canSecrets() && it.Summary.HasPassword,
+				totp: it.Summary.HasTOTP})
 		})
 		return nil
 	})
@@ -119,7 +140,22 @@ func (s *Service) Reports(ctx context.Context, p store.Principal, via string, in
 		return Report{}, err
 	}
 	out := Report{Weak: []WeakItem{}, Reused: []ReusedGroup{}, Unsecured: []UnsecuredItem{}, Old: []OldItem{}, OldDays: in.OldDays,
-		ExposedEnabled: exposedOn}
+		ExposedEnabled: exposedOn, TwoFactorEnabled: s.TwoFactorCheckOn()}
+	if out.TwoFactorEnabled {
+		if sites, ok := s.twoFactorSites(ctx); !ok {
+			out.TwoFactorUnavailable = true
+		} else {
+			out.InactiveTwoFactor = []InactiveTwoFactorItem{}
+			for _, e := range es {
+				if e.row.Type != TypeLogin || e.totp {
+					continue
+				}
+				if domain, doc, ok := sites.match(e.uris); ok {
+					out.InactiveTwoFactor = append(out.InactiveTwoFactor, InactiveTwoFactorItem{ReportItem: e.ref, Domain: domain, Documentation: doc})
+				}
+			}
+		}
+	}
 	now := s.d.Now()
 	byPassword := map[string][]ReportItem{}
 	var secrets []struct {
@@ -395,4 +431,102 @@ func reverse(s string) string {
 func leetWord(s string) bool {
 	plain := strings.NewReplacer("0", "o", "1", "l", "3", "e", "4", "a", "5", "s", "7", "t", "@", "a", "$", "s").Replace(s)
 	return plain != s && (effSet()[plain] || commonPasswords()[plain])
+}
+
+// ---- inactive two-step login
+
+// tfaSites are the sites 2fa.directory lists as offering two-step login with an authenticator app, by
+// domain (its additional domains included), with the page on turning it on.
+type tfaSites map[string]string
+
+// tfaCache keeps 2fa.directory's list for a day.
+type tfaCache struct {
+	mu    sync.Mutex
+	at    time.Time
+	sites tfaSites
+}
+
+// tfaDirectoryMax is the most of 2fa.directory's list Beacon reads.
+const tfaDirectoryMax = 8 << 20
+
+// twoFactorSites reads 2fa.directory's list of sites that offer TOTP, at most once a day; ok is false
+// when it cannot be read and there is no earlier copy. Nothing of the vault leaves Beacon: the list is
+// fetched whole and matched here.
+func (s *Service) twoFactorSites(ctx context.Context) (tfaSites, bool) {
+	s.tfa.mu.Lock()
+	defer s.tfa.mu.Unlock()
+	now := s.d.Now()
+	if s.tfa.sites != nil && now.Sub(s.tfa.at) < 24*time.Hour {
+		return s.tfa.sites, true
+	}
+	sites, err := s.fetchTwoFactorSites(ctx)
+	if err != nil {
+		s.d.Log.Warn("2fa.directory could not be read", "err", err)
+		return s.tfa.sites, s.tfa.sites != nil
+	}
+	s.tfa.sites, s.tfa.at = sites, now
+	return sites, true
+}
+
+func (s *Service) fetchTwoFactorSites(ctx context.Context) (tfaSites, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.d.TwoFactorDirectory, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Beacon")
+	res, err := s.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("2fa.directory answered %d", res.StatusCode)
+	}
+	// [["Site", {"domain": "example.com", "additional-domains": [...], "documentation": "https://..."}], ...]
+	var list [][2]json.RawMessage
+	if err := json.NewDecoder(io.LimitReader(res.Body, tfaDirectoryMax)).Decode(&list); err != nil {
+		return nil, fmt.Errorf("2fa.directory's list: %w", err)
+	}
+	sites := tfaSites{}
+	for _, e := range list {
+		var site struct {
+			Domain        string   `json:"domain"`
+			Additional    []string `json:"additional-domains"`
+			Documentation string   `json:"documentation"`
+		}
+		if json.Unmarshal(e[1], &site) != nil || site.Domain == "" {
+			continue
+		}
+		doc := site.Documentation
+		if u, err := url.Parse(doc); err != nil || u.Scheme != "https" || u.Host == "" {
+			doc = ""
+		}
+		for _, d := range append([]string{site.Domain}, site.Additional...) {
+			if d = strings.ToLower(strings.TrimSpace(d)); d != "" && len(d) <= 253 {
+				sites[d] = doc
+			}
+		}
+	}
+	if len(sites) == 0 {
+		return nil, errors.New("2fa.directory's list is empty")
+	}
+	return sites, nil
+}
+
+// match finds the first of a login's addresses whose host, or whose base domain, the list names.
+func (t tfaSites) match(uris []URI) (domain, doc string, ok bool) {
+	for _, u := range uris {
+		host, base := hostOf(strings.TrimSpace(u.URI))
+		if host == "" {
+			continue
+		}
+		for _, d := range []string{strings.TrimPrefix(host, "www."), base} {
+			if doc, ok := t[d]; ok {
+				return d, doc, true
+			}
+		}
+	}
+	return "", "", false
 }
