@@ -23,9 +23,8 @@ import (
 // it, for 10 minutes to 24 hours and never beyond the session. People join from the console; an agent or
 // a token never joins. A share widens nobody's access: joining takes seeing the session in detail as the
 // joiner, as watching it does; typing takes the access rules' shell action on the machine as the
-// session's account, checked as they join and again whenever access changes (Recheck closes them), and
-// their lines go through the command rules, theirs and the session's. Without a shell of their own they
-// watch, and are told why.
+// session's account, checked as they join and again whenever access changes (Recheck closes them).
+// Without a shell of their own they watch, and are told why.
 //
 // What a participant types reaches the machine as the session's own input does, one typist at a time
 // (typeIn): screened, recorded. The recording marks whose input

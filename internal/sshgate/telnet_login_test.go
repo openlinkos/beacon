@@ -261,18 +261,13 @@ func TestTelnetSignInFails(t *testing.T) {
 // TestTelnetRun: run_command on a Telnet device signs in, types each line at its prompt and returns
 // what it printed without the echo and the prompt, with no exit status and a note that says so. A pager
 // is answered; a command still running at the timeout ends the run; the password is taken out of what
-// the device prints, there and in every record; the command rules apply to the command as on any
-// machine; each line is a command record and a command of the transcript, with its output; access rules
-// give exec, not shell.
+// the device prints, there and in every record; each line is a command record and a command of the
+// transcript, with its output; access rules give exec, not shell.
 func TestTelnetRun(t *testing.T) {
 	e := telnetPeople(t)
 	ctx := context.Background()
-	dev := e.telnetDeviceAt(t, "switch-1", "router", map[string]route{})
+	e.telnetDeviceAt(t, "switch-1", "router", map[string]route{})
 	e.keptLogin(t, "switch-1", TelnetLoginInput{})
-	if _, err := e.st.SaveCommandRule(store.CommandRule{Name: "no reloads", Pattern: `reload`, Action: store.CommandBlock, Priority: 1,
-		Message: "reload in a change window"}, 0, "test", "test"); err != nil {
-		t.Fatal(err)
-	}
 
 	r, err := e.g.Run(ctx, telnetAgent, "switch-1", RunInput{Command: "show version"})
 	if err != nil {
@@ -316,13 +311,6 @@ func TestTelnetRun(t *testing.T) {
 		t.Errorf("the command records: %q", recorded)
 	}
 
-	if _, err := e.g.Run(ctx, telnetAgent, "switch-1", RunInput{Command: "show version\nreload"}); !errors.Is(err, ErrBlocked) {
-		t.Errorf("a command a rule refuses: %v", err)
-	}
-	if slices.Contains(dev.lines(), "reload") {
-		t.Error("a refused command reached the device")
-	}
-
 	start := time.Now()
 	r, err = e.g.Run(ctx, telnetAgent, "switch-1", RunInput{Command: "show version\nhang\nshow version", Timeout: 2})
 	if err != nil || !r.TimedOut || r.ExitCode != nil || r.Stdout != "Beacon test switch 1.0\nUptime 3 days" || time.Since(start) > 10*time.Second {
@@ -337,17 +325,13 @@ func TestTelnetRun(t *testing.T) {
 }
 
 // TestTelnetAgentSSH: an agent's ssh to a Telnet device through the channel gets its shell, signed in by
-// Beacon: the lines it types reach the device, a command rule refuses one, the session is recorded with
-// the agent's lines as its commands, and it ends with exit status 0 when the device closes it. An access
+// Beacon: the lines it types reach the device, the session is recorded with the agent's lines as its
+// commands, and it ends with exit status 0 when the device closes it. An access
 // rule without shell refuses it.
 func TestTelnetAgentSSH(t *testing.T) {
 	e := telnetPeople(t)
 	dev := e.telnetDeviceAt(t, "switch-1", "router", map[string]route{})
 	e.keptLogin(t, "switch-1", TelnetLoginInput{})
-	if _, err := e.st.SaveCommandRule(store.CommandRule{Name: "no reloads", Pattern: `^reload`, Action: store.CommandBlock, Priority: 1,
-		Message: "reload in a change window"}, 0, "test", "test"); err != nil {
-		t.Fatal(err)
-	}
 	cl, err := e.client(t, "switch-1", e.agentKey)
 	if err != nil {
 		t.Fatal(err)
@@ -373,13 +357,13 @@ func TestTelnetAgentSSH(t *testing.T) {
 	waitOut("switch-1# ")
 	_, _ = in.Write([]byte("show version\r"))
 	waitOut("Uptime 3 days")
-	_, _ = in.Write([]byte("reload\r"))
-	waitOut("reload in a change window")
+	_, _ = in.Write([]byte("show clock\r"))
+	waitOut("% Unknown command: show clock")
 	_, _ = in.Write([]byte("exit\r"))
 	if err := s.Wait(); err != nil {
 		t.Errorf("the session's end: %v", err)
 	}
-	if got := dev.lines(); !slices.Equal(got, []string{"admin", telnetPassword, "show version", "exit"}) {
+	if got := dev.lines(); !slices.Equal(got, []string{"admin", telnetPassword, "show version", "show clock", "exit"}) {
 		t.Errorf("the device read %q", got)
 	}
 	if strings.Contains(out.String(), telnetPassword) {
@@ -394,7 +378,7 @@ func TestTelnetAgentSSH(t *testing.T) {
 	for _, c := range full.Commands {
 		lines = append(lines, c.Command)
 	}
-	if !slices.Equal(lines, []string{"show version", "exit"}) || full.Commands[0].Output != "Beacon test switch 1.0\nUptime 3 days" {
+	if !slices.Equal(lines, []string{"show version", "show clock", "exit"}) || full.Commands[0].Output != "Beacon test switch 1.0\nUptime 3 days" {
 		t.Errorf("the transcript: %+v", full.Commands)
 	}
 

@@ -57,7 +57,7 @@ type session struct {
 	notify    func(msg string)
 	// who is the actor whose session it is, for the command records of its shell.
 	who Actor
-	// typing passes one typist's input at a time to the command rules, the recording and the machine, in
+	// typing passes one typist's input at a time to the line log, the recording and the machine, in
 	// that order: the session's own user's, and that of whoever joined it through a share (share.go).
 	typing sync.Mutex
 	// peopleNote tells a frontend that shows the session (the console's terminal) who joined it through
@@ -72,10 +72,10 @@ type session struct {
 	stopReason string
 	cast       *recorder
 	shell      *shellLog
-	// write passes typed input to the machine once it takes it (nil before), and screen checks a
-	// terminal's lines against the command rules (nil without a shell on a terminal): typeIn uses both.
-	write  func([]byte) error
-	screen *lineScreen
+	// write passes typed input to the machine once it takes it (nil before), and lineLog takes a
+	// terminal's lines as they are entered (nil without a shell on a terminal): typeIn uses both.
+	write   func([]byte) error
+	lineLog *lineLog
 	// hide tells what is typed at a Telnet device's password prompt, which is neither recorded nor
 	// screened, and writeHidden passes it to the device (telnet.go); both nil over SSH. lines has the
 	// transcript take each line entered as a command, for a shell that prints no marks (a Telnet
@@ -123,16 +123,6 @@ func (s *session) setDatabase(d *store.ForwardDatabase) {
 func (s *session) offset() float64 {
 	cast, _, _ := s.parts()
 	return cast.offset()
-}
-
-// flag marks the session high risk when risk says so.
-func (s *session) flag(risk string) {
-	if risk != store.RiskHigh {
-		return
-	}
-	s.mu.Lock()
-	s.rec.Risk = store.RiskHigh
-	s.mu.Unlock()
 }
 
 // start makes the local header and initial index durable before any remote operation starts.
@@ -194,47 +184,17 @@ func (s *session) start(kind, command string) error {
 	return nil
 }
 
-// watchShell has the shell's commands, as its integration reports them, checked by the alert rules as
-// they start and recorded as they end. A command someone entered through a share is checked against
-// their rules as well as the session's, and its record is theirs. s.mu is held.
+// watchShell has the shell's commands, as its integration reports them, recorded as they end. A command
+// someone entered through a share has a record of theirs. s.mu is held.
 func (s *session) watchShell() {
 	g, who := s.g, s.who
-	machine := func() store.Machine {
-		m, _ := g.d.Store.Machine(s.rec.Machine)
-		m.User = s.rec.Account
-		return m
-	}
-	s.shell.started = func(cmd string, by *Actor) string {
-		for _, a := range typists(who, by) {
-			r, ok := g.d.Store.CommandVerdict(a.Key, machine(), cmd)
-			if !ok || r.Action != store.CommandAlert {
-				continue
-			}
-			v, _ := g.commandVerdictAsync(a, machine(), "shell", cmd, r, "", 0)
-			go s.flag(v.risk)
-			return v.risk
-		}
-		return ""
-	}
 	s.shell.ended = func(c Command) {
 		rec := s.rec // mu is not held here: the shell's lock is
 		if c.By != "" {
 			rec.Agent, rec.Principal = c.By, c.byKey
 		}
-		go func() {
-			v := verdict{risk: c.Risk}
-			g.recordCommand(who, rec, "shell", c.Command, c.Offset, c.Exit, c.Ms, v)
-		}()
+		go g.recordCommand(who, rec, "shell", c.Command, c.Offset, c.Exit, c.Ms)
 	}
-}
-
-// typists are whose command rules a line typed into a session applies: the session's own principal's,
-// and those of who typed it when that was someone else, through a share.
-func typists(own Actor, by *Actor) []Actor {
-	if by == nil || by.Key == own.Key {
-		return []Actor{own}
-	}
-	return []Actor{own, *by}
 }
 
 func metadataOnlyRecording(kind string) bool {
@@ -326,16 +286,15 @@ type typist struct {
 }
 
 // typeIn passes what was typed into the session's terminal to the machine, by its own user (by nil) or
-// by a participant: screened by the command rules, recorded, then
-// written. What is typed at a Telnet device's password prompt (hide) is written without being screened
-// or recorded: the recording says only that input was hidden. One typist's input goes through at a
+// by a participant: its lines logged, recorded, then written. What is typed at a Telnet device's
+// password prompt (hide) is written without being logged or recorded: the recording says only that input was hidden. One typist's input goes through at a
 // time, in order. It reports false once the session takes no more: its recording failed, or the
 // machine's side of it closed.
 func (s *session) typeIn(by *typist, p []byte) bool {
 	s.typing.Lock()
 	defer s.typing.Unlock()
 	s.mu.Lock()
-	screen, write, hide, writeHidden := s.screen, s.write, s.hide, s.writeHidden
+	lines, write, hide, writeHidden := s.lineLog, s.write, s.hide, s.writeHidden
 	s.mu.Unlock()
 	if write == nil { // the machine takes no input yet
 		return true
@@ -358,11 +317,8 @@ func (s *session) typeIn(by *typist, p []byte) bool {
 			}
 			continue
 		}
-		if screen != nil {
-			part = screen.screenAs(by, part)
-		}
-		if len(part) == 0 {
-			continue
+		if lines != nil {
+			lines.takeAs(by, part)
 		}
 		if !s.inputBy(who, part) || write(part) != nil {
 			return false
@@ -398,11 +354,11 @@ func (s *session) hiddenInput(by *Actor, n int, first bool) bool {
 	return ok
 }
 
-// takeInput lets typeIn write to the machine with w, a terminal's lines screened by screen (nil: none).
-func (s *session) takeInput(w io.Writer, screen *lineScreen) {
+// takeInput lets typeIn write to the machine with w, a terminal's lines taken by lines (nil: none).
+func (s *session) takeInput(w io.Writer, lines *lineLog) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.screen = screen
+	s.lineLog = lines
 	s.write = func(p []byte) error {
 		_, err := w.Write(p)
 		return err

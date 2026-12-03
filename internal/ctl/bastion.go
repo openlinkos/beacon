@@ -28,9 +28,6 @@ type Bastion interface {
 	DeleteAccessRule(ctx context.Context, who sshgate.Actor, id string) error
 	Access(who sshgate.Actor, key string) (sshgate.SubjectAccess, error)
 	Reachers(name string) ([]sshgate.Reacher, error)
-	CommandRules() []store.CommandRule
-	SaveCommandRule(ctx context.Context, who sshgate.Actor, r store.CommandRule, ifVersion int64) (store.CommandRule, error)
-	DeleteCommandRule(ctx context.Context, who sshgate.Actor, id string) error
 	Terminate(ctx context.Context, who sshgate.Actor, id, reason string) error
 }
 
@@ -147,18 +144,6 @@ func bastionRoutes(mux *http.ServeMux, m Machines, actor func(*http.Request) str
 		v, err := b.Access(who(r), r.URL.Query().Get("subject"))
 		answer(w, http.StatusOK, v, err)
 	})
-	mux.HandleFunc("GET /v1/command-rules", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, b.CommandRules()) })
-	mux.HandleFunc("POST /v1/command-rules", func(w http.ResponseWriter, r *http.Request) {
-		var in store.CommandRule
-		if !decode(w, r, &in) {
-			return
-		}
-		v, err := b.SaveCommandRule(r.Context(), who(r), in, 0)
-		answer(w, http.StatusOK, v, err)
-	})
-	mux.HandleFunc("DELETE /v1/command-rules/{id}", func(w http.ResponseWriter, r *http.Request) {
-		answer(w, http.StatusOK, map[string]bool{"ok": true}, b.DeleteCommandRule(r.Context(), who(r), r.PathValue("id")))
-	})
 	mux.HandleFunc("POST /v1/sessions/{id}/terminate", func(w http.ResponseWriter, r *http.Request) {
 		var in TerminateRequest
 		if !decode(w, r, &in) {
@@ -270,25 +255,6 @@ func (c *Client) Access(ctx context.Context, subject string) (sshgate.SubjectAcc
 	var out sshgate.SubjectAccess
 	err := c.do(ctx, http.MethodGet, "/v1/access?subject="+url.QueryEscape(subject), nil, &out)
 	return out, err
-}
-
-// CommandRules lists the command rules.
-func (c *Client) CommandRules(ctx context.Context) ([]store.CommandRule, error) {
-	var out []store.CommandRule
-	err := c.do(ctx, http.MethodGet, "/v1/command-rules", nil, &out)
-	return out, err
-}
-
-// AddCommandRule adds a command rule.
-func (c *Client) AddCommandRule(ctx context.Context, r store.CommandRule) (store.CommandRule, error) {
-	var out store.CommandRule
-	err := c.do(ctx, http.MethodPost, "/v1/command-rules", r, &out)
-	return out, err
-}
-
-// DeleteCommandRule removes a command rule.
-func (c *Client) DeleteCommandRule(ctx context.Context, id string) error {
-	return c.do(ctx, http.MethodDelete, "/v1/command-rules/"+url.PathEscape(id), nil, nil)
 }
 
 // Terminate ends a live session.

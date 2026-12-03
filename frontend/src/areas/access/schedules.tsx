@@ -155,7 +155,7 @@ function ScheduleDrawer({ schedule, onClose, onSaved }: { schedule?: JobSchedule
       <form id="job-schedule" className="ws-form" onSubmit={save}>
         <fieldset disabled={!mine}>
           <Field label={t('Name')} htmlFor="js-name"><input id="js-name" value={name} maxLength={100} autoFocus onChange={e => setName(e.target.value)} /></Field>
-          <Field label={t('Command')} htmlFor="js-command" help={t('It runs in sh, without a terminal, ten machines at a time. Command rules apply.')}>
+          <Field label={t('Command')} htmlFor="js-command" help={t('It runs in sh, without a terminal, ten machines at a time. Every run is recorded.')}>
             <textarea id="js-command" className="mono-textarea" rows={3} value={command} onChange={e => setCommand(e.target.value)} />
           </Field>
           <Field label={t('A machine group')} htmlFor="js-group">

@@ -188,7 +188,7 @@ func (k *KubeSession) Finish(exit *int) store.SessionRecord {
 	t := k.s.finish(exit, true)
 	rec := t.SessionRecord
 	if rec.Kind == KindKubeExec && rec.Command != "" {
-		k.g.recordCommand(k.s.who, rec, KindKubeExec, rec.Command, 0, exit, rec.Ended.Sub(rec.Started).Milliseconds(), verdict{})
+		k.g.recordCommand(k.s.who, rec, KindKubeExec, rec.Command, 0, exit, rec.Ended.Sub(rec.Started).Milliseconds())
 	}
 	return rec
 }

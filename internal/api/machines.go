@@ -70,7 +70,6 @@ func gateProblem(err error) (int, string, bool) {
 		{sshgate.ErrRecordingUnavailable, http.StatusNotFound, "session.recording_unavailable"},
 		{sshgate.ErrBadInput, http.StatusBadRequest, "bad_input"},
 		{sshgate.ErrDenied, http.StatusForbidden, "access.denied"},
-		{sshgate.ErrBlocked, http.StatusForbidden, "command.blocked"},
 		{sshgate.ErrNoRule, http.StatusNotFound, "rule.not_found"},
 		{sshgate.ErrRuleChanged, http.StatusConflict, "rule.changed"},
 		{sshgate.ErrDirectRule, http.StatusConflict, "rule.direct"},

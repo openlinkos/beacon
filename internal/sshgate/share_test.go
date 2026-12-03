@@ -464,16 +464,15 @@ func TestShareSessionOverSSH(t *testing.T) {
 }
 
 // TestShellLogNamesWhoEntered: with the shell integration, a command entered by someone who joined the
-// session through a share names them in the transcript and goes to the command rules with them; the
-// session's own user's commands name nobody, whoever typed part of the line.
+// session through a share names them in the transcript and its record; the session's own user's
+// commands name nobody, whoever typed part of the line.
 func TestShellLogNamesWhoEntered(t *testing.T) {
 	l := &shellLog{now: time.Now}
-	var checked []string
-	l.started = func(cmd string, by *Actor) string {
-		if by != nil {
-			checked = append(checked, cmd+" by "+by.Name)
+	var ended []string
+	l.ended = func(c Command) {
+		if c.By != "" {
+			ended = append(ended, c.Command+" by "+c.By)
 		}
-		return ""
 	}
 	bob := Actor{Name: "bob", Key: "user:bob"}
 	l.output([]byte("\x1b]133;A\a$ \x1b]133;B\a"))
@@ -487,7 +486,7 @@ func TestShellLogNamesWhoEntered(t *testing.T) {
 	if len(cs) != 2 || cs[0].By != "bob" || cs[0].byKey != "user:bob" || cs[1].By != "" {
 		t.Errorf("commands %+v", cs)
 	}
-	if strings.Join(checked, ", ") != "echo hi by bob" {
-		t.Errorf("the command rules were asked about %q", checked)
+	if strings.Join(ended, ", ") != "echo hi by bob" {
+		t.Errorf("the records were told of %q", ended)
 	}
 }

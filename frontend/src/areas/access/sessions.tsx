@@ -27,15 +27,14 @@ export function SessionsPage() {
   const state = useQueryParam('state')
   const machine = useQueryParam('machine')
   const actor = useQueryParam('actor')
-  const risk = useQueryParam('risk')
   const [extra, setExtra] = useState<Session[]>([])
   const [more, setMore] = useState('')
-  const sessions = useResource<{ sessions: Session[]; next: string }>('/sessions', { interval: state === 'live' ? 5_000 : 30_000, query: { state, machine, actor, risk, limit: 100 } })
-  useEffect(() => { setExtra([]); setMore('') }, [state, machine, actor, risk])
+  const sessions = useResource<{ sessions: Session[]; next: string }>('/sessions', { interval: state === 'live' ? 5_000 : 30_000, query: { state, machine, actor, limit: 100 } })
+  useEffect(() => { setExtra([]); setMore('') }, [state, machine, actor])
   const rows = sessions.data ? [...sessions.data.sessions, ...extra] : undefined
   const next = more || sessions.data?.next || ''
   async function loadMore() {
-    const page = await api.get<{ sessions: Session[]; next: string }>('/sessions', { query: { state, machine, actor, risk, limit: 100, before: next } })
+    const page = await api.get<{ sessions: Session[]; next: string }>('/sessions', { query: { state, machine, actor, limit: 100, before: next } })
     setExtra(x => [...x, ...page.sessions])
     setMore(page.next || 'end')
   }
@@ -54,7 +53,6 @@ export function SessionsPage() {
     {
       key: 'flags', header: '', width: '120px', sortable: false, searchable: false, phone: false,
       render: s => <span className="tag-list">
-        {s.risk === 'high' && <span className="pill-status warning">{t('High risk')}</span>}
         {s.stopped === 'terminated' && <span className="pill-status danger" title={s.stop_reason}>{t('Ended by {who}', { who: s.stopped_by ?? '' })}</span>}
         {s.exit !== undefined && s.exit !== 0 && <span className="pill-status neutral">{t('Exit {code}', { code: s.exit })}</span>}
       </span>,
@@ -66,14 +64,13 @@ export function SessionsPage() {
   return (
     <div className="page-stack">
       <PageHeader title={t('Sessions')} subtitle={t('Every shell, command, transfer and tool call on machines, recorded. Live ones can be watched and ended.')}
-        actions={<ExportCSV path="/sessions" query={{ state, machine, actor, risk }} />} />
+        actions={<ExportCSV path="/sessions" query={{ state, machine, actor }} />} />
       <SharedWithMe />
       <DataTable label={t('Sessions')} rows={rows} loading={sessions.loading} error={sessions.error && errorText(sessions.error)} columns={columns}
         rowKey={s => s.id} pageSize={0} searchPlaceholder={t('Search the sessions shown')}
         filters={<>
           {chip('state', 'live', t('Live'), state)}
           {chip('state', 'ended', t('Ended'), state)}
-          {chip('risk', 'high', t('High risk'), risk)}
           <input className="filter-input" type="search" value={machine} placeholder={t('Machine')} aria-label={t('Filter by machine')} onChange={e => setQuery({ machine: e.target.value })} />
           <input className="filter-input" type="search" value={actor} placeholder={t('Who')} aria-label={t('Filter by who')} onChange={e => setQuery({ actor: e.target.value })} />
         </>}
@@ -294,7 +291,7 @@ export function SessionPage({ id }: { id: string }) {
                   <code className="mono-text">{c.command}</code>
                 </li>
               ) : (
-                <li key={i} className={c.risk === 'high' ? 'risk' : undefined}>
+                <li key={i}>
                   <button type="button" className="link-button" onClick={() => seek(c.offset)} disabled={!replayable} title={t('Play from here')}>
                     <span className="offset">{format.duration(Math.round(c.offset * 1000))}</span>
                     <code className="mono-text">{c.command}</code>

@@ -126,20 +126,11 @@ func TestBastionRoutes(t *testing.T) {
 		t.Errorf("who reaches web: %d %v", code, out)
 	}
 
-	// command rules
-	if code, out := c.do("POST", "/api/v1/command-rules", op, `{"name": "x", "pattern": "rm", "action": "block"}`); code != 403 {
-		t.Errorf("a command rule by a token: %d %v", code, out)
+	// command rules are gone: their routes too
+	if code, _ := c.do("GET", "/api/v1/command-rules", op, ""); code != 404 && code != 405 {
+		t.Errorf("the command rules' route answers: %d", code)
 	}
-	if _, err := gate.SaveCommandRule(ctx, cli, store.CommandRule{Name: "no reboot", Pattern: `^reboot`, Action: store.CommandBlock}, 0); err != nil {
-		t.Fatal(err)
-	}
-	if code, out := c.do("POST", "/api/v1/command-rules/check", op, `{"command": "reboot now", "machine": "web"}`); code != 200 || out["action"] != "block" {
-		t.Errorf("check: %d %v", code, out)
-	}
-	if code, out := c.do("POST", "/api/v1/machines/web/run", op, `{"command": "reboot"}`); code != 403 || out["code"] != "command.blocked" {
-		t.Errorf("a blocked command: %d %v", code, out)
-	}
-	if code, out := c.do("GET", "/api/v1/commands?risk=blocked", op, ""); code != 200 || out["total"] != float64(1) {
+	if code, out := c.do("GET", "/api/v1/commands", op, ""); code != 200 || out["total"] != float64(0) {
 		t.Errorf("command records: %d %v", code, out)
 	}
 	if code, out := c.do("GET", "/api/v1/file-transfers", op, ""); code != 200 || out["total"] != float64(0) {

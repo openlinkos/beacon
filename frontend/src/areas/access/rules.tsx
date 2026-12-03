@@ -1,6 +1,5 @@
-// Access rules (who reaches which machines, as which accounts, to do what) and command rules (which
-// commands are refused or flagged). Table pages whose rows open a drawer with the rule's form; the open
-// rule is in the address (?rule=ID).
+// Access rules: who reaches which machines, as which accounts, to do what. A table page whose rows open a
+// drawer with the rule's form; the open rule is in the address (?rule=ID).
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
@@ -11,7 +10,7 @@ import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, PageHeader, Tag, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { actionText, actions, enc, ruleTitle, subjectKey } from './types'
-import type { AccessRule, Action, Cluster, CommandRule, MachineGroup, MachineList, MachineSelector, Subject, TimeWindow } from './types'
+import type { AccessRule, Action, Cluster, MachineGroup, MachineList, MachineSelector, Subject, TimeWindow } from './types'
 
 type Person = { username: string; display_name: string }
 type Agent = { name: string; owner: string }
@@ -331,129 +330,6 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
             <WindowsEditor value={windows} onChange={setWindows} />
           </Field>
           {windows.length > 0 && <Field label={t('Time zone')} htmlFor="ar-zone"><input id="ar-zone" value={zone} spellCheck={false} placeholder="Asia/Shanghai" onChange={e => setZone(e.target.value)} /></Field>}
-          <label className="check-line"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /> {t('On')}</label>
-        </fieldset>
-        {error && <p className="operation-error" role="alert">{error}</p>}
-      </form>
-      {confirmDialog}
-    </Drawer>
-  )
-}
-
-export function CommandRulesPage() {
-  const { t } = useI18n()
-  const me = useMe()
-  const writer = useCan('machines:write') && me.kind === 'person'
-  const rules = useResource<{ rules: CommandRule[] }>('/command-rules', { interval: 60_000 })
-  const groups = useResource<{ groups: MachineGroup[] }>('/machine-groups')
-  const paths = useMemo(() => new Map((groups.data?.groups ?? []).map(g => [g.id, g.path])), [groups.data])
-  const open = useQueryParam('rule')
-  const [adding, setAdding] = useState(false)
-  const selected = rules.data?.rules.find(r => r.id === open)
-  const actionTone: Record<string, string> = { block: 'danger', alert: 'warning', allow: 'success' }
-  const actionLabel: Record<string, string> = { block: t('Block'), alert: t('Alert'), allow: t('Allow') }
-  const columns: Column<CommandRule>[] = [
-    { key: 'priority', header: t('Priority'), width: '90px', value: r => r.priority },
-    { key: 'name', header: t('Rule'), primary: true, render: r => <span className="machine-name"><strong>{r.name}</strong>{r.disabled && <small>{t('Off')}</small>}</span>, value: r => r.name },
-    { key: 'pattern', header: t('Pattern'), render: r => <code className="mono-text">{r.pattern}</code> },
-    { key: 'action', header: t('Action'), width: '110px', render: r => <span className={'pill-status ' + actionTone[r.action]}>{actionLabel[r.action]}</span>, value: r => r.action },
-    { key: 'subjects', header: t('Who'), phone: false, value: r => (r.subjects ?? []).map(subjectKey).join(' '), render: r => r.subjects?.length ? <span className="tag-list">{r.subjects.map(s => <SubjectText key={subjectKey(s)} s={s} />)}</span> : <span className="muted-text">{t('Everyone, agents included')}</span> },
-    {
-      key: 'machines', header: t('Machines'), phone: false, value: r => (r.machines ? selectorText(r.machines, paths, t) : []).join(' '),
-      render: r => r.machines && selectorText(r.machines, paths, t).length
-        ? <span className="tag-list">{selectorText(r.machines, paths, t).map(x => <Tag key={x} name={x} />)}</span>
-        : <span className="muted-text">{t('Every machine, core ones included')}</span>,
-    },
-  ]
-  return (
-    <div className="page-stack">
-      <PageHeader title={t('Command rules')} subtitle={t('Refuse or flag commands by a regular expression; the first rule that applies decides. A brake against mistakes, not a boundary.')}
-        actions={writer && <button type="button" className="button primary" onClick={() => setAdding(true)}><Icon name="plus" size="xs" /><span>{t('Add rule')}</span></button>} />
-      <DataTable label={t('Command rules')} rows={rules.data?.rules} loading={rules.loading} error={rules.error && errorText(rules.error)} columns={columns}
-        rowKey={r => r.id} defaultSort={{ key: 'priority', dir: 'asc' }} searchPlaceholder={t('Search rules')} onRowClick={r => setQuery({ rule: r.id })} activeKey={open}
-        empty={<EmptyState icon="shield-check" title={t('No command rules')}>{t('Add a rule to refuse a dangerous command, or to flag it and tell the chat.')}</EmptyState>} />
-      {(adding || selected) && (
-        <CommandRuleDrawer key={selected?.id ?? 'new'} rule={adding ? undefined : selected} editable={writer}
-          onClose={() => { setAdding(false); setQuery({ rule: null }) }}
-          onSaved={async r => { setAdding(false); await rules.reload(); setQuery({ rule: r?.id ?? null }) }} />
-      )}
-    </div>
-  )
-}
-
-function CommandRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: CommandRule; editable: boolean; onClose: () => void; onSaved: (r?: CommandRule) => void | Promise<void> }) {
-  const { t } = useI18n()
-  const [name, setName] = useState(rule?.name ?? '')
-  const [pattern, setPattern] = useState(rule?.pattern ?? '')
-  const [action, setAction] = useState<CommandRule['action']>(rule?.action ?? 'block')
-  const [priority, setPriority] = useState(rule?.priority ?? 100)
-  const [subjects, setSubjects] = useState<Subject[]>(rule?.subjects ?? [])
-  const [machines, setMachines] = useState<MachineSelector>(rule?.machines ?? { all: true })
-  const [message, setMessage] = useState(rule?.message ?? '')
-  const [enabled, setEnabled] = useState(!rule?.disabled)
-  const [sample, setSample] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [confirm, confirmDialog] = useConfirm()
-  let matches: boolean | null = null
-  try {
-    matches = sample && pattern ? new RegExp(pattern).test(sample) : null
-  } catch {
-    matches = null
-  }
-  async function save(e: FormEvent) {
-    e.preventDefault()
-    setBusy(true)
-    setError('')
-    const body = { name, pattern, action, priority, subjects, machines, message, enabled, if_version: rule?.version ?? 0 }
-    try {
-      const saved = rule ? await api.patch<CommandRule>('/command-rules/' + enc(rule.id), body) : await api.post<CommandRule>('/command-rules', body)
-      toast(rule ? t('Rule {name} saved', { name: saved.name }) : t('Rule {name} added', { name: saved.name }))
-      await onSaved(saved)
-    } catch (err) {
-      setError(errorText(err))
-    } finally {
-      setBusy(false)
-    }
-  }
-  function remove() {
-    if (!rule) return
-    confirm({
-      title: t('Delete the rule {name}?', { name: rule.name }),
-      consequence: t('Commands it refused or flagged run without it from now on.'),
-      confirmLabel: t('Delete rule'),
-      run: async () => { await api.del('/command-rules/' + enc(rule.id)); toast(t('Rule {name} deleted', { name: rule.name })); await onSaved(undefined) },
-    })
-  }
-  return (
-    <Drawer open wide title={rule ? rule.name : t('Add rule')} onClose={onClose}
-      footer={editable ? <>
-        {rule && <button type="button" className="button danger drawer-foot-start" onClick={remove} disabled={busy}><Icon name="trash" size="xs" /><span>{t('Delete rule')}</span></button>}
-        <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
-        <button type="submit" form="command-rule" className="button primary" disabled={busy || !name.trim() || !pattern}>{rule ? t('Save') : t('Add rule')}</button>
-      </> : undefined}>
-      <form id="command-rule" className="ws-form" onSubmit={save}>
-        <fieldset disabled={!editable}>
-          <Field label={t('Name')} htmlFor="cr-name"><input id="cr-name" value={name} autoFocus maxLength={100} onChange={e => setName(e.target.value)} /></Field>
-          <Field label={t('Pattern')} htmlFor="cr-pattern" help={t('A regular expression (RE2) matched against the whole command line; (?i) ignores case.')}>
-            <input id="cr-pattern" className="mono-input" value={pattern} spellCheck={false} placeholder={'rm\\s+-rf\\s+/'} onChange={e => setPattern(e.target.value)} />
-          </Field>
-          <Field label={t('Try a command')} htmlFor="cr-sample" help={matches === null ? undefined : matches ? t('The pattern matches.') : t('The pattern does not match.')}>
-            <input id="cr-sample" className="mono-input" value={sample} spellCheck={false} onChange={e => setSample(e.target.value)} />
-          </Field>
-          <div className="field-pair">
-            <Field label={t('Action')} htmlFor="cr-action">
-              <select id="cr-action" value={action} onChange={e => setAction(e.target.value as CommandRule['action'])}>
-                <option value="block">{t('Block: refuse it')}</option>
-                <option value="alert">{t('Alert: run it, mark it high risk and tell the chat')}</option>
-                <option value="allow">{t('Allow: an exception to a rule below')}</option>
-              </select>
-            </Field>
-            <Field label={t('Priority')} htmlFor="cr-priority" help={t('Lowest first.')}><input id="cr-priority" type="number" min={0} max={10000} value={priority} onChange={e => setPriority(Number(e.target.value))} /></Field>
-          </div>
-          {action === 'block' && <Field label={t('Message')} htmlFor="cr-message" help={t('What whoever is refused reads.')}><input id="cr-message" value={message} maxLength={300} onChange={e => setMessage(e.target.value)} /></Field>}
-          <Field label={t('Who')} help={t('Nobody named: everyone, agents and tokens included. A person\'s rules apply to their agents too.')}><SubjectsPicker value={subjects} onChange={setSubjects} /></Field>
-          <Field label={t('Machines')}><SelectorPicker value={machines} onChange={setMachines} allLabel={t('Every machine, core ones included')} /></Field>
           <label className="check-line"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /> {t('On')}</label>
         </fieldset>
         {error && <p className="operation-error" role="alert">{error}</p>}

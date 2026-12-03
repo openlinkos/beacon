@@ -94,7 +94,7 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 	if err := s.start("shell", ""); err != nil {
 		return Transcript{}, err
 	}
-	screen := &lineScreen{g: g, who: who, m: m, s: s}
+	lines := &lineLog{g: g, who: who, m: m, s: s}
 
 	// Request a PTY on the remote machine and launch the shell-integrated shell.
 	ptyReq := struct {
@@ -119,7 +119,7 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 			return Transcript{}, fmt.Errorf("%w: remote host refused shell start", ErrUnreachable)
 		}
 	}
-	s.takeInput(tch, screen) // the shell runs: what is typed may reach it, the user's and participants'
+	s.takeInput(tch, lines) // the shell runs: what is typed may reach it, the user's and participants'
 	g.terminalStarted(m, s, ioStreams)
 
 	var exit atomic.Pointer[int]

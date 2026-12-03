@@ -128,24 +128,6 @@ export type AccessRule = {
   updated_by?: string
 }
 
-export type CommandRule = {
-  id: string
-  name: string
-  description?: string
-  pattern: string
-  action: 'block' | 'alert' | 'allow'
-  priority: number
-  subjects?: Subject[]
-  machines: MachineSelector
-  message?: string
-  disabled?: boolean
-  version: number
-  created: string
-  created_by?: string
-  updated?: string
-  updated_by?: string
-}
-
 export type Reacher = { subject: string; name: string; kind: 'person' | 'agent' | 'token'; owner?: boolean; access: AccountGrant[]; rules: string[] }
 
 export type Session = {

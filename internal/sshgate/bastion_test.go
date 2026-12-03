@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -98,71 +99,61 @@ func TestAccountsAndActions(t *testing.T) {
 	}
 }
 
-// TestCommandRules: a block rule refuses a command, with its message, through ssh and run_command; an
-// alert rule lets it run, marked high risk, and the chat hears of it; every command is on record.
-func TestCommandRules(t *testing.T) {
+// TestCommandRecords: every command run through ssh and run_command has a record, with its exit status
+// and its session, whatever it is: Beacon records commands rather than blocking or flagging them.
+func TestCommandRecords(t *testing.T) {
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
 	who := Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}
-	if _, err := e.st.SaveCommandRule(store.CommandRule{Name: "no wiping", Pattern: `rm\s+-rf\s+/`, Action: store.CommandBlock, Priority: 1,
-		Message: "wiping is done by hand"}, 0, "test", "test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.st.SaveCommandRule(store.CommandRule{Name: "restarts", Pattern: `^systemctl restart`, Action: store.CommandAlert, Priority: 2}, 0, "test", "test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, stderr, code := e.run(t, "box", "rm -rf /"); code != 1 || !strings.Contains(stderr, "wiping is done by hand") {
+	if _, stderr, code := e.run(t, "box", "echo rm -rf /nothing-here >/dev/null"); code != 0 {
 		t.Errorf("ssh: %q %d", stderr, code)
-	}
-	if _, err := e.g.Run(ctx, who, "box", RunInput{Command: "rm  -rf /var"}); !errors.Is(err, ErrBlocked) || !strings.Contains(err.Error(), `"no wiping"`) {
-		t.Errorf("run_command: %v", err)
 	}
 	r, err := e.g.Run(ctx, who, "box", RunInput{Command: "systemctl restart x 2>/dev/null; exit 3"})
 	if err != nil || r.ExitCode == nil || *r.ExitCode != 3 {
-		t.Fatalf("an alerted command: %+v %v", r, err)
+		t.Fatalf("a command: %+v %v", r, err)
 	}
-	if !strings.Contains(e.bot.all(), "High-risk command (rule restarts)") || !strings.Contains(e.bot.all(), "refused claude-code's command") {
-		t.Errorf("the chat: %q", e.bot.all())
+	var recs []store.CommandRecord
+	waitFor(t, "two command records", func() bool {
+		recs, _, _ = e.st.CommandRecords(store.RecordFilter{})
+		return len(recs) == 2
+	})
+	byCommand := map[string]store.CommandRecord{}
+	for _, c := range recs {
+		byCommand[c.Command] = c
+		if c.Risk != "" || c.Rule != "" {
+			t.Errorf("a record with a risk or a rule: %+v", c)
+		}
 	}
-	recs, total, err := e.st.CommandRecords(store.RecordFilter{})
-	if err != nil || total != 3 {
-		t.Fatalf("command records: %d %v %+v", total, err, recs)
+	if c := byCommand["systemctl restart x 2>/dev/null; exit 3"]; c.Exit == nil || *c.Exit != 3 || c.Session != r.Session || c.Kind != "exec" {
+		t.Errorf("run_command's record: %+v", c)
 	}
-	if recs[0].Risk != store.RiskHigh || recs[0].Exit == nil || *recs[0].Exit != 3 || recs[0].Rule != "restarts" || recs[0].Session != r.Session {
-		t.Errorf("the alerted record: %+v", recs[0])
-	}
-	if recs[1].Risk != store.RiskBlocked || recs[2].Risk != store.RiskBlocked {
-		t.Errorf("the blocked records: %+v", recs[1:])
+	if c := byCommand["echo rm -rf /nothing-here >/dev/null"]; c.Exit == nil || *c.Exit != 0 || c.Via != "ssh" {
+		t.Errorf("ssh's record: %+v", c)
 	}
 	if got, _, _ := e.st.CommandRecords(store.RecordFilter{Search: "systemctl"}); len(got) != 1 {
 		t.Errorf("search: %+v", got)
 	}
-	if s, _ := e.st.Session(r.Session); s.Risk != store.RiskHigh {
-		t.Errorf("the session's risk: %+v", s)
-	}
 }
 
-// TestLineScreen: a blocked line typed into a terminal is not entered: Enter is withheld and the line
-// erased, and the terminal says why.
-func TestLineScreen(t *testing.T) {
+// TestLineLog: without the shell integration, each line typed into a terminal is a command record as it
+// was entered, its edits applied; keys that enter nothing make none.
+func TestLineLog(t *testing.T) {
 	e := setup(t)
-	if _, err := e.st.SaveCommandRule(store.CommandRule{Name: "no reboot", Pattern: `^reboot`, Action: store.CommandBlock}, 0, "test", "test"); err != nil {
-		t.Fatal(err)
-	}
 	m, _ := e.st.Machine("box")
-	var said []string
 	s := e.g.newSession(Actor{Name: "claude-code", Key: "token:claude-code"}, m, "20261130-120000-abcdef-1")
-	s.notify = func(msg string) { said = append(said, msg) }
-	l := &lineScreen{g: e.g, who: s.who, m: m, s: s}
-	if got := l.screen([]byte("ls -l\r")); string(got) != "ls -l\r" {
-		t.Errorf("an allowed line: %q", got)
+	l := &lineLog{g: e.g, who: s.who, m: m, s: s}
+	l.take([]byte("ls -l\r"))
+	l.take([]byte("rebx\x7foot now\r"))
+	l.take([]byte("\x1b[A\r"))
+	recs, total, err := e.st.CommandRecords(store.RecordFilter{})
+	if err != nil || total != 2 {
+		t.Fatalf("command records: %d %v %+v", total, err, recs)
 	}
-	if got := l.screen([]byte("rebx\x7foot now\r")); string(got) != "rebx\x7foot now\x05\x15" {
-		t.Errorf("a blocked line: %q", got)
-	}
-	if len(said) != 1 || !strings.Contains(said[0], "no reboot") {
-		t.Errorf("the terminal was told: %q", said)
+	got := []string{recs[0].Command, recs[1].Command}
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"ls -l", "reboot now"}) || recs[0].Kind != "shell" || recs[0].Actor != "claude-code" {
+		t.Errorf("the lines recorded: %+v", recs)
 	}
 }
 
