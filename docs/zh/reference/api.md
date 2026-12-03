@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-afa392a2
+sourceHash: sha256-0c587ba9
 ---
 
 # REST API
@@ -315,8 +315,9 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `GET /api/v1/settings` | `config:write` 或 `accounts:write` | 读取当前设置版本 `version`、`settings` 对象、已配置密钥布尔摘要 `configured_secrets` 和 `ssh_identity` 公钥（从不返回密钥明文） |
 | `PUT /api/v1/settings` | `accounts:write` 和 `config:write` | 基于 `if_version` 原子校验、加密保存并热重载 `settings` 与 `secrets`（版本冲突返回 `settings.conflict`，校验失败返回 `settings.invalid`）。`settings` 替换当前的全部设置，所以要把 `GET` 返回的整个对象发回；只改密钥时不带它。hook 的 `agent_secrets` 在这里和 `alerting` 分区的 `PATCH` 里都按 hook 逐个合并（[Agent hook](config.md#agent-hooks)） |
 | `POST /api/v1/settings/rules-token` | `accounts:write` | 生成、保存并热重载新的规则引擎 bearer 令牌，在响应中返回一次 `{"rules_token": "…"}` |
-| `GET /api/v1/settings/{section}` | `config:write` 或 `accounts:write` | 控制台设置页上的一个分区：`general`（公开地址、代理、语言、时区、品牌、链接、分享链接有效期、OAuth）、`security`（是否要求两步验证、会话有效期、最近登录窗口）、`alerting`（路由、升级、认领、飞书应用、Pushover、Bark、healthchecks.io、Agent 的钩子、变更事件，以及旧的通知 Webhook 和 Slack 设置）、`ssh`、`storage` 或 `vault`（API 凭据可发往的主机、泄露密码检查）；其中的密钥只显示是否已设置（其他名字返回 `settings.no_section`） |
+| `GET /api/v1/settings/{section}` | `config:write` 或 `accounts:write` | 控制台设置页上的一个分区：`general`（公开地址、代理、语言、时区、品牌、链接、分享链接有效期、OAuth）、`security`（是否要求两步验证、会话有效期、最近登录窗口）、`alerting`（路由、升级、认领、飞书应用、Pushover、Bark、healthchecks.io、Agent 的钩子、变更事件，以及旧的通知 Webhook 和 Slack 设置）、`ssh`、`storage`、`vault`（API 凭据可发往的主机、泄露密码检查）或 `email`（系统发信设置，附带 `mail`：排队中的邮件数、上次发出的时间、最近一次失败）；其中的密钥只显示是否已设置（其他名字返回 `settings.no_section`） |
 | `PATCH /api/v1/settings/{section}` | `accounts:write` 和 `config:write` | 修改一个分区：`settings` 是该分区各键的 JSON merge patch，`secrets` 设置该分区的密钥，`if_version` 防止覆盖期间别人的修改（其他分区的键返回 `settings.not_in_section`）。在 `alerting` 分区里，`secrets.agent_secrets` 按 hook 逐个合并设置密钥，只能用于修改后 `agents` 中列出的 hook；分区的 `configured_agent_secrets` 显示哪些 hook 设了密钥 |
+| `POST /api/v1/settings/email/test` | `config:write`，且是一个人 | 用已保存的「设置 › 邮箱」立即给调用者自己的地址发一封测试邮件：返回 `{ok, to}`，或返回 `mail.failed` 并指出失败的步骤（`mail.off`、`mail.no_address`）；记入审计 |
 | `POST /api/v1/agent-hooks/{name}/test` | `accounts:write` 和 `config:write` | 试一下已保存的 hook：发出一次 `event` 为 `test`、不涉及任何告警的签名调用；GitHub hook 则读取它的 workflow。返回 `ok`、接收端的 `status` 和 `error`；记入审计，不重试（[试一下 hook](config.md#try-a-hook)） |
 
 ## 状态页与维护 {#status-pages-and-maintenance}
@@ -346,10 +347,11 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/sign-in/passkey/options` | 任何人 | 用通行密钥登录的选项：不带 `allowCredentials`，必须验证用户。同一地址十分钟内最多 60 次（`webauthn.busy`）；`public_url` 没有可用于通行密钥的主机名时返回 `webauthn.unavailable` |
 | `POST /api/v1/sign-in/passkey` | 任何人 | 只用通行密钥登录：它的 `credential` 和 `next`。算作两步都已完成，登录成功时与第一步的回答相同（`auth.bad_key`、`webauthn.challenge_expired`、`auth.disabled`） |
 | `POST /api/v1/sign-out` | 本会话 | 结束这个会话 |
-| `GET /api/v1/links/{code}` | 任何人 | 一次性链接是做什么的（不含其代码）：初始化链接（`beacon setup`）、邀请（`role`、`note`、`invited_by`）或重设密码（`user`，以及新密码不会让其失效的、此人 Agent 的 `tokens`）。不能用的链接返回 `link.not_found`（并计为一次失败尝试）、`link.expired`、`link.withdrawn`，Beacon 已有账号时初始化链接返回 `setup.done` |
-| `POST /api/v1/links/{code}` | 任何人 | 使用链接：初始化或加入时给 `username`、`display_name` 和 `password`，重设时给 `password` 和 `revoke_tokens`。回答已完成的登录；账号开启了两步验证或所有者要求两步验证时回答 `status: sign_in`（`user.bad_username`、`user.reserved`、`user.exists`、`password.weak`） |
+| `GET /api/v1/links/{code}` | 任何人 | 一次性链接是做什么的（不含其代码）：初始化链接（`beacon setup`）、邀请（`role`、`note`、`invited_by`，以及发往的 `email`）、重设密码（`user`，以及新密码不会让其失效的、此人 Agent 的 `tokens`）或确认邮箱地址的链接（`verify`：`user` 和 `email`）。不能用的链接返回 `link.not_found`（并计为一次失败尝试）、`link.expired`、`link.withdrawn`，Beacon 已有账号时初始化链接返回 `setup.done` |
+| `POST /api/v1/links/{code}` | 任何人 | 使用链接：初始化或加入时给 `username`、`display_name` 和 `password`，重设时给 `password` 和 `revoke_tokens`。回答已完成的登录；账号开启了两步验证或所有者要求两步验证时回答 `status: sign_in`（`user.bad_username`、`user.reserved`、`user.exists`、`password.weak`）。用通过邮件发来的邀请加入时，新账号会得到这个地址，且已确认。`verify` 链接接受 `{}`，确认地址后回答 `status: confirmed`，不让任何人登录 |
 | `POST /api/v1/sign-in/confirm` | 本会话 | 再输入一次 `password`，开启两步验证时再加 `code`：此后在最近登录窗口内（`security.recent_sign_in`，默认 10 分钟），这个会话可以做敏感操作。窗口之外，敏感操作回答 `auth.recent_sign_in` |
-| `PATCH /api/v1/me` | 本会话 | 修改你的 `display_name` |
+| `PATCH /api/v1/me` | 本会话 | 修改你的 `display_name`；或在最近登录过的情况下修改你的 `email`（`""` 表示移除）：新地址在你打开发到那里的链接之前处于未确认状态，被替换的已确认地址会收到通知 |
+| `POST /api/v1/me/email/verify` | 你自己的凭据 | 重新发送确认你邮箱地址的链接：返回 `{email, expires}`（`mail.off`、`email.nothing_to_confirm`、`mail.too_soon`） |
 | `PUT /api/v1/me/password` | 本会话 | 修改你的密码（`current_password`、`new_password`）；你的其他会话和你的 Agent 的 OAuth 登录随之结束（`auth.bad_password`、`password.weak`） |
 | `GET /api/v1/me/two-factor` | 本会话 | 是否开启了两步验证、从何时开始、还剩几个恢复码、所有者是否要求 |
 | `POST /api/v1/me/two-factor` | 本会话 | 设置身份验证器，需要 `password`（替换现有的身份验证器时还需要它的 `code`）：回答 `secret` 和 `otpauth_uri`。确认之前什么都不会变，确认须在 30 分钟内完成 |
@@ -394,14 +396,15 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `GET /api/v1/users` | `accounts:write` | 成员（用户名、显示名、角色、最近登录、是否停用、是否使用两步验证、他们的 Agent；从不包括密码或它的哈希）、尚未使用的邀请，以及尚未使用的重设密码链接（`reset_links`），都不带链接的 code |
 | `GET /api/v1/users/{name}` | `accounts:write`，或成员本人 | 一位成员
 | `DELETE /api/v1/users/{name}` | `accounts:write` | 移除一位成员，连同他的 Agent 及其全部凭据、他的会话和他创建的链接；他做过的事仍留在记录里。谁也不能移除自己的账号，Beacon 始终保留一位启用的所有者 |
-| `PATCH /api/v1/users/{name}` | `accounts:write` | 修改成员的 `role`、`display_name` 或 `feishu_open_id`（联系信息，从不用于登录），或设置 `disabled`；立即作用于他的会话和 Agent。Beacon 始终保留一个启用的所有者（`user.last_owner`） |
-| `POST /api/v1/users/{name}/reset` | `accounts:write` | 一个一次性的重设密码链接，30 分钟内有效，只在应答里出现。设置新密码会结束此人在控制台的登录和其 Agent 的 OAuth 登录，并移除此人自己的 SSH 密钥；开启了两步验证的人之后登录仍要输入验证码 |
+| `PATCH /api/v1/users/{name}` | `accounts:write` | 修改成员的 `role`、`display_name`、`feishu_open_id`（联系信息，从不用于登录）或 `email`（在他打开发到那里的链接之前处于未确认状态），或设置 `disabled`；立即作用于他的会话和 Agent。Beacon 始终保留一个启用的所有者（`user.last_owner`） |
+| `POST /api/v1/users/{name}/email/verify` | `accounts:write` | 重新发送确认此人邮箱地址的链接（`mail.off`、`email.nothing_to_confirm`、`mail.too_soon`） |
+| `POST /api/v1/users/{name}/reset` | `accounts:write` | 一个一次性的重设密码链接，30 分钟内有效，只在应答里出现；带 `{"send": true}` 时改为发到此人已确认的邮箱地址（`mail.off`、`mail.no_address`）。设置新密码会结束此人在控制台的登录和其 Agent 的 OAuth 登录，并移除此人自己的 SSH 密钥；开启了两步验证的人之后登录仍要输入验证码 |
 | `DELETE /api/v1/users/{name}/reset` | `accounts:write` | 撤回此人待用的重设链接 |
 | `DELETE /api/v1/users/{name}/two-factor` | `accounts:write` | 为丢失了身份验证器和恢复码的人重置两步验证；他的会话随之结束（没有开启时返回 `two_factor.off`） |
 | `GET /api/v1/users/{name}/sessions` | `accounts:write` | 此人的控制台会话 |
 | `DELETE /api/v1/users/{name}/sessions` | `accounts:write` | 让此人在所有地方退出登录；他可以重新登录 |
 | `GET /api/v1/invitations` | `accounts:write` | 尚未使用的邀请，不带链接的 code |
-| `POST /api/v1/invitations` | `accounts:write` | 邀请一个人，带 `role` 和 `note`：一个一次性链接，24 小时内有效，只在应答里出现 |
+| `POST /api/v1/invitations` | `accounts:write` | 邀请一个人，带 `role` 和 `note`：一个一次性链接，24 小时内有效，只在应答里出现；带 `email` 时改为发到这个地址，不给任何人看（`mail.off`） |
 | `DELETE /api/v1/invitations/{id}` | `accounts:write` | 按 `id` 撤回一条待用的邀请或重设链接（没有待用的链接时返回 `link.not_found`） |
 | `GET /api/v1/groups` | `status:read` | 用户组：授权规则和共享密码库集合可以一次指定的一组人员，每个带 `name`、`description` 和 `members`（用户名） |
 | `GET /api/v1/groups/{name}` | `status:read` | 一个用户组（没有时返回 `group.not_found`） |
@@ -701,7 +704,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `settings.unavailable` | 503 | 当前实例无法读写系统设置 |
 | `settings.invalid` | 422 | 系统设置或密钥未通过校验；没有写入任何修改 |
 | `settings.conflict` | 409 | 系统设置在 `if_version` 之后已有改动；重新调用 `GET /api/v1/settings` 后重试 |
-| `settings.no_section` | 404 | 没有这个名字的设置分区；分区有 `general`、`security`、`alerting`、`ssh`、`storage` 和 `vault` |
+| `settings.no_section` | 404 | 没有这个名字的设置分区；分区有 `general`、`security`、`alerting`、`ssh`、`storage`、`vault` 和 `email` |
 | `settings.not_in_section` | 400 | 属于另一个分区的键或密钥 |
 | `enroll.exists` | 409 | 同类型与名称的网关节点已注册；传入 `rotate: true` 可轮换其令牌 |
 | `status.not_found` | 404 | 没有这个名字的状态页 |
@@ -720,6 +723,12 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `link.expired` | 410 | 一次性链接已过期；请索取新链接（初始化链接用 `beacon setup`） |
 | `link.withdrawn` | 410 | 生成链接的人已不能再生成这样的链接，链接随之失效 |
 | `link.failed` | 500 | Beacon 这边使用链接失败；请重试 |
+| `mail.off` | 409 | 「设置 › 邮箱」中没有设置邮件服务器，所以 Beacon 不发邮件 |
+| `mail.no_address` | 409 | 此人没有邮箱地址，或没有确认过的地址可发 |
+| `mail.queue_full` | 503 | 等待邮件服务器的邮件太多；请稍后重试 |
+| `mail.too_soon` | 429 | 确认这个地址的链接不到一分钟前刚发过 |
+| `mail.failed` | 502 | 邮件服务器没有接收测试邮件；消息会指出失败的步骤，从不转述服务器的回答 |
+| `email.nothing_to_confirm` | 409 | 地址已经确认过，或者没有地址 |
 | `setup.done` | 409 | Beacon 已有账号：请登录，或请所有者发邀请 |
 | `user.bad_username` | 400 | 用户名不是 2 到 32 个小写字母、数字、点、短横线和下划线，或不以字母或数字开头 |
 | `user.reserved` | 400 | 这个用户名是保留的 |

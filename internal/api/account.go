@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/webauthn"
 )
@@ -111,7 +112,7 @@ func (s *Server) withSession(h func(w http.ResponseWriter, r *http.Request, c Se
 			return
 		}
 		s.Auth.Store.TouchConsoleSession(c.Session)
-		h(w, r, c)
+		h(w, s.withClient(r), c)
 	})
 }
 
@@ -203,13 +204,16 @@ func (s *Server) signInRefused(w http.ResponseWriter, r *http.Request, username 
 	}
 }
 
-// finish starts the session of a finished sign-in and answers with it.
+// finish starts the session of a finished sign-in and answers with it. A sign-in from a browser of a new
+// kind, or one that remembered the browser, is told to the person's confirmed address.
 func (s *Server) finish(w http.ResponseWriter, r *http.Request, step Step, next string) {
+	newBrowser := s.newBrowser(r, step.Account.Username) // before this sign-in is in the log
 	id, cs, err := s.Auth.StartSession(r, step)
 	if err != nil {
 		s.signInRefused(w, r, step.Account.Username, err)
 		return
 	}
+	s.signInNotice(r, step, newBrowser)
 	http.SetCookie(w, s.sessionCookie(id, cs.Expires))
 	s.unlockAtSignIn(w, step.Account.Username, id)
 	_ = s.Auth.Store.Audit(store.AuditEntry{Time: s.Auth.now(), Actor: step.Account.Username, Via: "console", Action: "console_sign_in",
@@ -291,7 +295,7 @@ func (s *Server) signInCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Remember {
-		s.rememberDevice(w, r, step.Account.Username)
+		step.Remembered = s.rememberDevice(w, r, step.Account.Username)
 	}
 	s.finish(w, r, step, localNext(in.Next))
 }
@@ -340,21 +344,41 @@ func (s *Server) confirmSignIn(w http.ResponseWriter, r *http.Request, c Session
 
 // ---- the person's own account
 
+// updateMe changes the person's display name, their email address, or both: {display_name, email}. A new
+// address ("" removes it) takes a recent sign-in, is unconfirmed until they open the link sent there,
+// and the confirmed address it replaces is told.
 func (s *Server) updateMe(w http.ResponseWriter, r *http.Request, c Session) {
 	var in struct {
 		DisplayName *string `json:"display_name"`
+		Email       *string `json:"email"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if in.DisplayName == nil {
-		writeJSON(w, http.StatusOK, s.Bridge.UserViewOf(c.Account))
-		return
+	u := s.Bridge.UserViewOf(c.Account)
+	if in.Email != nil {
+		clean, err := store.CleanEmail(*in.Email)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+			return
+		}
+		if clean != c.Account.Email && !s.recentSignIn(w, c, "changing your email address") {
+			return
+		}
 	}
-	u, err := s.Bridge.UpdateProfile(r.Context(), c.actor(), *in.DisplayName)
-	if err != nil {
-		s.peopleError(w, err, "user.not_found")
-		return
+	if in.DisplayName != nil {
+		var err error
+		if u, err = s.Bridge.UpdateProfile(r.Context(), c.actor(), *in.DisplayName); err != nil {
+			s.peopleError(w, err, "user.not_found")
+			return
+		}
+	}
+	if in.Email != nil {
+		var err error
+		if u, err = s.Bridge.SetEmail(r.Context(), c.actor(), c.Account.Username, *in.Email); err != nil {
+			s.peopleError(w, err, "user.not_found")
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, u)
 }
@@ -494,6 +518,7 @@ func (s *Server) disableTwoFactor(w http.ResponseWriter, r *http.Request, c Sess
 		s.twoFactorError(w, err)
 		return
 	}
+	s.Mail.Notify(r.Context(), c.Account.Username, mail.Notice{Kind: mail.NoticeTwoFactorOff})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

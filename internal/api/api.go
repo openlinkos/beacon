@@ -18,6 +18,7 @@ import (
 	"github.com/openlinkos/beacon/internal/channels"
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/configdb"
+	"github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/monitors"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/status"
@@ -46,6 +47,7 @@ type Server struct {
 	VaultConfigured bool              // configured but temporarily unavailable when Vault is nil
 	Monitors        *monitors.Service // the monitors (monitors.go); nil: none
 	Channels        *channels.Service // the notification channels (channels.go); nil: none
+	Mail            *mail.Service     // the system mailer (mail.go); nil: none
 	Console         Console           // the console's signed-in sessions (session.go); nil: bearer credentials only
 
 	deviceCodes deviceCodes // browser extensions' approvals waiting for their exchange (devices.go)
@@ -61,6 +63,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerMonitors(mux)
 	s.registerChannels(mux)
 	s.registerSettings(mux)
+	s.registerMail(mux) // mail.go: the test email, people's addresses
 	s.registerVault(mux)
 	mux.Handle("GET /api/v1/alerts", s.withPrincipal("status:read", s.listAlerts))
 	mux.Handle("GET /api/v1/alerts/{id}", s.withPrincipal("status:read", s.getAlert))
@@ -136,7 +139,7 @@ func (s *Server) with(scope string, h handler) http.Handler {
 // (session.go).
 func (s *Server) withPrincipal(scope string, next func(w http.ResponseWriter, r *http.Request, p store.Principal)) http.Handler {
 	h := func(w http.ResponseWriter, r *http.Request, p store.Principal) { // from the client's address, for access rules limited to some
-		next(w, r, p.From(s.Auth.ClientAddr(r)))
+		next(w, s.withClient(r), p.From(s.Auth.ClientAddr(r)))
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		lockedOut := func(d time.Duration) {

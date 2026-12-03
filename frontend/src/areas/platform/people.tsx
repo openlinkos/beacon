@@ -1,7 +1,8 @@
 // People: a table page of everyone who signs in (GET /users), with the invitations and reset links not
-// yet used; a row opens a drawer (/people/:name) to change the role, disable, make a reset link, reset
-// two-factor sign-in, sign them out everywhere or remove them. Invitations: POST /invitations, the link
-// shown once. Everything is REST, and the API's error codes say what is wrong.
+// yet used; a row opens a drawer (/people/:name) to change the role or the email address, disable, make a
+// reset link (or send it to their confirmed address), reset two-factor sign-in, sign them out everywhere
+// or remove them. Invitations: POST /invitations, the link shown once, or sent to an address when a mail
+// server is set. Everything is REST, and the API's error codes say what is wrong.
 import { machineAccessText } from '../../lib/words'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
@@ -13,13 +14,15 @@ import { useMe } from '../../lib/session'
 import { copyText, DataTable, Drawer, EmptyState, Field, Menu, Modal, Mono, PageHeader, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { roleName, SessionsTable } from './account'
+import { EmailState } from './email'
 import type { SessionRow } from './account'
 
 type User = {
   username: string; display_name: string; role: string; created: string; created_by?: string; last_sign_in?: string
   disabled: boolean; two_factor: boolean; agents?: string[]; machine_summary?: string; machine_access?: string; machines?: string[]
+  email?: string; email_verified?: boolean
 }
-type Link = { id: string; kind: string; role?: string; note?: string; user?: string; url?: string; created: string; created_by?: string; expires: string }
+type Link = { id: string; kind: string; role?: string; note?: string; user?: string; url?: string; created: string; created_by?: string; expires: string; email?: string }
 type Users = { users: User[]; invitations: Link[]; reset_links: Link[] }
 
 const roles = ['viewer', 'oncall', 'operator', 'owner']
@@ -28,6 +31,10 @@ function problem(err: unknown, t: (s: string, v?: Record<string, string>) => str
   if (err instanceof ApiError) {
     if (err.code === 'user.last_owner') return t('That would leave Beacon without an owner; make someone else owner first.')
     if (err.code === 'auth.scope') return err.message
+    if (err.code === 'mail.off') return t('No mail server is set: an owner sets one in Settings › Email.')
+    if (err.code === 'mail.no_address') return t('They have no confirmed email address to send it to.')
+    if (err.code === 'mail.too_soon') return t('A link was sent less than a minute ago; wait for it.')
+    if (err.code === 'bad_input' && err.message.includes('email')) return t('Give one email address, such as alice@example.com.')
   }
   return errorText(err)
 }
@@ -37,7 +44,7 @@ export function PeoplePage({ selected }: { selected?: string }) {
   const me = useMe()
   const data = useResource<Users>('/users', { interval: 30_000 })
   const [confirm, confirmDialog] = useConfirm()
-  const [inviting, setInviting] = useState<{ role: string; note: string } | null>(null)
+  const [inviting, setInviting] = useState<{ role: string; note: string; email: string } | null>(null)
   const [shown, setShown] = useState<{ title: string; link: Link } | null>(null)
   const [error, setError] = useState('')
   const open = selected ? data.data?.users.find(u => u.username === selected) : undefined
@@ -48,9 +55,10 @@ export function PeoplePage({ selected }: { selected?: string }) {
     if (!inviting) return
     setError('')
     try {
-      const l = await api.post<Link>('/invitations', inviting)
+      const l = await api.post<Link>('/invitations', { role: inviting.role, note: inviting.note, email: inviting.email.trim() || undefined })
       setInviting(null)
-      setShown({ title: t('Invitation'), link: l })
+      if (l.email) toast(t('Invitation sent to {address}', { address: l.email }))
+      else setShown({ title: t('Invitation'), link: l })
       await data.reload()
     } catch (err) {
       setError(problem(err, t))
@@ -80,12 +88,16 @@ export function PeoplePage({ selected }: { selected?: string }) {
       key: 'two_factor', header: t('Two-factor'), value: u => (u.two_factor ? 1 : 0), width: '120px', phone: false,
       render: u => u.two_factor ? <span className="state-pill" data-tone="success"><Icon name="shield-check" size="xs" />{t('On')}</span> : <span className="muted-text">{t('Off')}</span>,
     },
+    {
+      key: 'email', header: t('Email address'), value: u => u.email ?? '', phone: false,
+      render: u => u.email ? <EmailState email={u.email} confirmed={u.email_verified} /> : <span className="muted-text">—</span>,
+    },
     { key: 'agents', header: t('Agents'), value: u => u.agents?.length ?? 0, width: '90px', phone: false },
     { key: 'last_sign_in', header: t('Last sign-in'), value: u => u.last_sign_in ?? '', render: u => u.last_sign_in ? <time dateTime={u.last_sign_in} title={format.dateTime(u.last_sign_in)}>{format.relative(u.last_sign_in)}</time> : <span className="muted-text">{t('Never')}</span> },
   ]
   const pending = [...(data.data?.invitations ?? []), ...(data.data?.reset_links ?? [])]
   const inviteButton = (
-    <button type="button" className="button primary" onClick={() => { setError(''); setInviting({ role: 'viewer', note: '' }) }}>
+    <button type="button" className="button primary" onClick={() => { setError(''); setInviting({ role: 'viewer', note: '', email: '' }) }}>
       <Icon name="plus" size="xs" /><span>{t('Invite someone')}</span>
     </button>
   )
@@ -118,7 +130,7 @@ export function PeoplePage({ selected }: { selected?: string }) {
             rowKey={l => l.id}
             columns={[
               { key: 'kind', header: t('Link'), primary: true, value: l => l.kind === 'reset' ? t('Password reset for {user}', { user: l.user ?? '' }) : t('Invitation as {role}', { role: roleName(t, l.role) }) },
-              { key: 'note', header: t('Note'), render: l => l.note || '—' },
+              { key: 'note', header: t('Note'), render: l => [l.email ? t('Sent to {address}', { address: l.email }) : '', l.note ?? ''].filter(Boolean).join(' · ') || '—' },
               { key: 'created_by', header: t('Made by'), render: l => l.created_by || '—', phone: false },
               { key: 'expires', header: t('Expires'), render: l => <time dateTime={l.expires}>{format.relative(l.expires)}</time> },
               { key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '120px', render: l => <button type="button" className="button btn-sm" onClick={() => withdraw(l)}>{t('Withdraw')}</button> },
@@ -134,7 +146,7 @@ export function PeoplePage({ selected }: { selected?: string }) {
         footer={(
           <>
             <button type="button" className="button" onClick={() => setInviting(null)}>{t('Cancel')}</button>
-            <button type="submit" form="invite-form" className="button primary">{t('Make the link')}</button>
+            <button type="submit" form="invite-form" className="button primary">{inviting?.email.trim() ? t('Send the invitation') : t('Make the link')}</button>
           </>
         )}
       >
@@ -149,6 +161,11 @@ export function PeoplePage({ selected }: { selected?: string }) {
             <Field label={t('Note')} help={t('Who it is for; the link itself works for whoever has it, once, for 24 hours.')} htmlFor="invite-note">
               <input id="invite-note" value={inviting.note} onChange={e => setInviting({ ...inviting, note: e.target.value })} maxLength={200} />
             </Field>
+            {me.features.mail && (
+              <Field label={t('Email address')} help={t('Optional. The link goes to this address only, and nobody sees it here; whoever joins with it has this address, confirmed.')} htmlFor="invite-email">
+                <input id="invite-email" type="email" value={inviting.email} onChange={e => setInviting({ ...inviting, email: e.target.value })} maxLength={254} autoComplete="off" />
+              </Field>
+            )}
           </form>
         )}
       </Modal>
@@ -170,7 +187,9 @@ function PersonDrawer({ user, self, onClose, onChanged, onLink }: {
   user: User; self: boolean; onClose: () => void; onChanged: () => void; onLink: (title: string, l: Link) => void
 }) {
   const { t, format } = useI18n()
+  const me = useMe()
   const [confirm, confirmDialog] = useConfirm()
+  const [email, setEmail] = useState<string | null>(null) // the address being edited
   const sessions = useResource<{ sessions: SessionRow[] }>('/users/' + encodeURIComponent(user.username) + '/sessions')
   const path = '/users/' + encodeURIComponent(user.username)
 
@@ -184,11 +203,28 @@ function PersonDrawer({ user, self, onClose, onChanged, onLink }: {
     }
   }
 
+  async function saveEmail(e: FormEvent) {
+    e.preventDefault()
+    if (email === null) return
+    const saved = me.features.mail ? t('Email address saved; the link that confirms it is on its way.') : t('Email address saved')
+    await patch({ email: email.trim() }, email.trim() ? saved : t('Email address removed'))
+    setEmail(null)
+  }
+
   const actions = [
     {
       label: t('Make a password reset link'), icon: 'key-round', onSelect: () => void api.post<Link>(path + '/reset')
         .then(l => { onLink(t('Password reset link'), l); onChanged() }).catch(err => toast(problem(err, t), 'danger')),
     },
+    ...(me.features.mail && user.email_verified ? [{
+      label: t('Email a password reset link'), icon: 'send', onSelect: () => void api.post<Link>(path + '/reset', { send: true })
+        .then(l => { toast(t('Password reset link sent to {address}', { address: l.email ?? '' })); onChanged() }).catch(err => toast(problem(err, t), 'danger')),
+    }] : []),
+    { label: t('Change the email address'), icon: 'mail', onSelect: () => setEmail(user.email ?? '') },
+    ...(me.features.mail && user.email && !user.email_verified ? [{
+      label: t('Send the link again'), icon: 'refresh-cw', onSelect: () => void api.post(path + '/email/verify')
+        .then(() => toast(t('The link that confirms {address} is on its way.', { address: user.email ?? '' }))).catch(err => toast(problem(err, t), 'danger')),
+    }] : []),
     ...(user.two_factor ? [{
       label: t('Reset two-factor sign-in'), icon: 'shield-check', onSelect: () => confirm({
         title: t('Reset two-factor sign-in for {name}?', { name: user.username }),
@@ -237,6 +273,7 @@ function PersonDrawer({ user, self, onClose, onChanged, onLink }: {
           </dd></div>
           <div><dt>{t('Status')}</dt><dd>{user.disabled ? t('Disabled') : t('Active')}</dd></div>
           <div><dt>{t('Two-factor sign-in')}</dt><dd>{user.two_factor ? t('On') : t('Off')}</dd></div>
+          <div><dt>{t('Email address')}</dt><dd>{user.email ? <EmailState email={user.email} confirmed={user.email_verified} /> : t('None')}</dd></div>
           <div><dt>{t('Last sign-in')}</dt><dd>{user.last_sign_in ? format.dateTime(user.last_sign_in) : t('Never')}</dd></div>
           <div><dt>{t('Joined')}</dt><dd>{format.date(user.created)}{user.created_by && user.created_by !== 'setup' ? ' · ' + t('invited by {name}', { name: user.created_by }) : ''}</dd></div>
           <div><dt>{t('Machines')}</dt><dd>{user.machine_access ? machineAccessText(t, user.machine_access, user.machines) : '—'}</dd></div>
@@ -248,6 +285,23 @@ function PersonDrawer({ user, self, onClose, onChanged, onLink }: {
         </section>
         <p className="field-help"><a href={href('/sign-ins') + '?username=' + encodeURIComponent(user.username)}>{t('Their sign-ins')}</a></p>
       </div>
+      <Modal
+        open={email !== null}
+        title={t('Email address of {name}', { name: user.username })}
+        onClose={() => setEmail(null)}
+        footer={(
+          <>
+            <button type="button" className="button" onClick={() => setEmail(null)}>{t('Cancel')}</button>
+            <button type="submit" form="person-email-form" className="button primary" disabled={(email ?? '').trim() === (user.email ?? '')}>{t('Save')}</button>
+          </>
+        )}
+      >
+        <form id="person-email-form" className="admin-form" onSubmit={e => void saveEmail(e)}>
+          <Field label={t('Email address')} help={me.features.mail ? t('Unconfirmed until they open the link Beacon sends there; security notices go only to a confirmed address. Empty removes it.') : t('No mail server is set yet, so Beacon sends nothing there for now. Empty removes it.')} htmlFor="person-email">
+            <input id="person-email" type="email" value={email ?? ''} onChange={e => setEmail(e.target.value)} maxLength={254} autoComplete="off" />
+          </Field>
+        </form>
+      </Modal>
       {confirmDialog}
     </Drawer>
   )

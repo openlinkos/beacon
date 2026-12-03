@@ -13,6 +13,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/config"
+	"github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -36,6 +37,8 @@ var SettingsSections = map[string]settingsSection{
 	// vault is the password vault's: the hosts API credentials may be sent to, and whether the reports
 	// may ask Have I Been Pwned.
 	"vault": {keys: []string{"credentials"}, secrets: []string{"hibp_api_key"}},
+	// email is the system mailer: the mail server Beacon sends its own email through, and its password.
+	"email": {keys: []string{"email"}, secrets: []string{"email_password"}},
 	// alerting is the way to the people on call (monitoring's): grouping, escalation, the Feishu app and
 	// its group bot, Pushover, Bark, the healthchecks.io ping, the agents' hooks with their secrets and
 	// change events, and the older webhook and Slack settings that notification channels replace.
@@ -66,6 +69,9 @@ type SectionView struct {
 	Settings   map[string]any                      `json:"settings"`
 	Configured map[string]bool                     `json:"configured_secrets,omitempty"`
 	Hooks      map[string]config.AgentSecretStatus `json:"configured_agent_secrets,omitempty"`
+	// Mail, for the email section, is how the mailer stands: how many messages wait, when one last
+	// went, and the last failure.
+	Mail *mail.Status `json:"mail,omitempty"`
 }
 
 // section reads the section named in the path, answering an unknown one.
@@ -127,6 +133,8 @@ func sectionView(name string, sec settingsSection, view config.SettingsView) (Se
 				out.Configured["slack_webhook"] = c.SlackWebhook
 			case "hibp_api_key":
 				out.Configured["hibp"] = c.HIBP
+			case "email_password":
+				out.Configured[k] = c.EmailPassword
 			case agentSecrets:
 				out.Hooks = c.AgentSecrets
 			}
@@ -197,6 +205,7 @@ func (s *Server) getSettingsSection(w http.ResponseWriter, r *http.Request, p st
 		writeError(w, http.StatusInternalServerError, "settings.unavailable", "the settings cannot be read")
 		return
 	}
+	s.mailStatus(&out)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -271,6 +280,7 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 			s.Bridge.AnnounceSettingsChange(r.Context(), who, after.Version)
 		}
 		out, _ := sectionView(name, sec, after)
+		s.mailStatus(&out)
 		writeJSON(w, http.StatusOK, out)
 	case errors.Is(err, config.ErrSettingsConflict):
 		writeError(w, http.StatusConflict, "settings.conflict", err.Error())

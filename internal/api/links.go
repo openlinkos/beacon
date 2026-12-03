@@ -11,9 +11,10 @@ import (
 )
 
 // One-time links, over REST and without a credential: the link that sets Beacon up with its first owner
-// (beacon setup), an invitation to join with a role, and a password reset. GET /api/v1/links/{code} says
-// what the link is for, so that its page can ask for the right things; POST uses it: a new account, or a
-// new password. Guessing codes counts against the address like guessing tokens. Using a link signs the
+// (beacon setup), an invitation to join with a role, a password reset, and the link sent to a person's
+// email address to confirm it. GET /api/v1/links/{code} says what the link is for, so that its page can
+// ask for the right things; POST uses it: a new account, a new password, or a confirmed address (which
+// signs nobody in). Guessing codes counts against the address like guessing tokens. Using a link signs the
 // person in, unless their account has two-factor sign-in or the owner requires it: a link alone never
 // passes the second factor, so they sign in with the new password then.
 
@@ -28,11 +29,12 @@ func (s *Server) registerLinks(mux *http.ServeMux) {
 
 // LinkInfo is a one-time link as its page shows it, never with its code.
 type LinkInfo struct {
-	Kind      string    `json:"kind"`                 // setup, invite or reset
+	Kind      string    `json:"kind"`                 // setup, invite, reset or verify
 	Role      string    `json:"role,omitempty"`       // an invitation's role (setup: owner)
 	Note      string    `json:"note,omitempty"`       // an invitation's note from whoever made it
 	InvitedBy string    `json:"invited_by,omitempty"` // who made an invitation
-	User      string    `json:"user,omitempty"`       // the account a reset is for
+	User      string    `json:"user,omitempty"`       // the account a reset or a confirmation is for
+	Email     string    `json:"email,omitempty"`      // where an invitation was sent; the address a verify link confirms
 	Expires   time.Time `json:"expires"`
 	// Tokens, for a reset, are the tokens of the person's agents that a new password leaves working
 	// unless the reset revokes them too.
@@ -104,7 +106,9 @@ func (s *Server) getLink(w http.ResponseWriter, r *http.Request) {
 	out := LinkInfo{Kind: l.Kind, Role: l.Role, Expires: l.Expires}
 	switch l.Kind {
 	case store.LinkInvite:
-		out.Note, out.InvitedBy = l.Note, l.CreatedBy
+		out.Note, out.InvitedBy, out.Email = l.Note, l.CreatedBy, l.Email
+	case store.LinkVerify:
+		out.User, out.Email = l.User, l.Email
 	case store.LinkReset:
 		out.User = l.User
 		for _, t := range s.Bridge.PersonTokens(l.User) {
@@ -135,6 +139,16 @@ func (s *Server) useLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := r.PathValue("code")
+	if l.Kind == store.LinkVerify { // confirms an address; signs nobody in
+		a, err := s.Bridge.VerifyEmail(r.Context(), code)
+		if err != nil {
+			s.linkError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "confirmed", "username": a.Username, "email": a.Email})
+		return
+	}
+	r = s.withClient(r)
 	var (
 		a   store.Account
 		err error

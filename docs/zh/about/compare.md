@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f54899f3
+sourceHash: sha256-66f32a13
 ---
 
 # 与同类产品对比
@@ -21,7 +21,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 56 | 9 | 2 | 1 |
 | JumpServer | 41 | 3 | 8 | 5 |
-| Vaultwarden 和 Bitwarden | 39 | 7 | 8 | 1 |
+| Vaultwarden 和 Bitwarden | 40 | 7 | 7 | 1 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH 以外的所有协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
 
@@ -299,7 +299,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | --- | --- | --- |
 | 文本 Send：在浏览器里加密，可设密码、查看次数上限、过期和删除日期，可隐藏发送人 | 是 | [Send](../guide/vault.md#send) |
 | 文件 Send | 是 | 和文本一样在浏览器中加密，最大 100 MiB，所有者可以放宽（[Send](../guide/vault.md#send)） |
-| 紧急访问：有等待期，可批准或拒绝 | 是 | 授权人通过告警群聊和密码库上方的提示得知，不是邮件（[紧急访问](../guide/vault.md#emergency-access)） |
+| 紧急访问：有等待期，可批准或拒绝 | 是 | 授权人通过告警群聊、密码库上方的提示和邮件得知（[紧急访问](../guide/vault.md#emergency-access)） |
 | 紧急接管 | 部分 | 把授权人的个人条目移给联系人；不移交账号本身（[紧急访问](../guide/vault.md#emergency-access)） |
 | 附件，有大小上限 | 是 | 在服务器上加密（[附件](../guide/vault.md#attachments)） |
 
@@ -349,7 +349,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | Bitwarden 有的 | Beacon | 说明 |
 | --- | --- | --- |
 | 管理人员：邀请、停用、登出、重置两步验证 | 是 | [邀请成员](../guide/people.md#invite-people) |
-| 邮件邀请和通知 | 否 | 邀请是一次性链接，自己转交 |
+| 邮件邀请和通知 | 是 | 经所有者设置的邮件服务器：邀请和重设密码链接发到邮箱地址；新的登录、密码和两步验证的变化、密钥和紧急访问的通知，只发到已确认的地址（[邮件](../guide/people.md#email)） |
 | 端到端加密：服务器从不接触密钥 | 有意不做 | Beacon 的服务器能解密条目，这样它才能替不许看到密钥的 Agent 发出 API 凭据的请求（[安全](../guide/vault.md#security)）。Send 是例外 |
 
 ## 只有 Beacon 做的 {#what-only-beacon-does}
@@ -378,7 +378,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 **密码库，对比 Vaultwarden 和 Bitwarden：**
 
 - 部分：角色（没有自定义角色）；策略（没有登录密码规则和 Send 选项）；转发服务的邮箱别名（没有 DuckDuckGo，不支持自建服务器）；紧急接管（移交条目，不是账号）；导入（十六种格式）；浏览器扩展（不在应用商店，没有 Safari 版）；命令行（只能在主机上）。
-- 否：在登录里保存通行密钥；多个组织；二维码；邮件验证码、YubiKey OTP 和 Duo；桌面和手机应用；离线使用密码库；邮件邀请和通知。
+- 否：在登录里保存通行密钥；多个组织；二维码；邮件验证码、YubiKey OTP 和 Duo；桌面和手机应用；离线使用密码库。
 
 ## 怎样核对 {#how-to-check}
 
@@ -388,6 +388,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | --- | --- | --- |
 | 监控项及其判定 | `internal/monitor`、`internal/monitors`、`internal/probe` | `TestQuorumOfLocations`、`TestDownAfterRetriesUpOnFirstSuccess`、`TestUpsideDownPauseMaintenance`、`TestClearStats` |
 | 通知渠道 | `internal/channels` | `TestChannelsDeliverAndRetry`、`TestTemplatesUsedForFiringAndRecovery` |
+| 邮件、邀请和通知 | `internal/mail`、`internal/api` | `TestQueueRetriesAndKeepsNoSecret`、`TestNoticesGoOnlyToConfirmedAddresses`、`TestInvitationByEmail`、`TestAddressesConfirmedBeforeNotices`、`TestSignInNotices` |
 | 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges`、`TestStatusPageLook`、`TestBadgeLooks` |
 | 跳板机 | `internal/sshgate`、`internal/store`（访问规则、命令规则和定时作业） | `TestAccessRules`、`TestAccessRuleConditions`、`TestRuleConditionsOnTheChannel`、`TestCommandRules`、`TestTerminateAndWatch`、`TestLockSession`、`TestShareSession`、`TestTerminalClipboardAndWatermark`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines`、`TestGatewayAddAndReach`、`TestGatewayHops` |
 | 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestMoreImportFormats`、`TestExportTheOrganisation`、`TestLinkedFields`、`TestForwardedEmailAliases`、`TestReports` |

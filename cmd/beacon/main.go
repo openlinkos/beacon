@@ -50,6 +50,7 @@ import (
 	"github.com/openlinkos/beacon/internal/gateway"
 	"github.com/openlinkos/beacon/internal/ha"
 	"github.com/openlinkos/beacon/internal/inventory"
+	"github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/mcpserver"
 	"github.com/openlinkos/beacon/internal/metrics"
 	"github.com/openlinkos/beacon/internal/monitors"
@@ -485,6 +486,13 @@ func serve(args []string, stderr io.Writer) int {
 	}
 
 	br = bridge.New(deps)
+	mailer, err := mail.New(mail.Deps{Store: st, Key: masterKey, Log: log})
+	if err != nil {
+		log.Error("cannot start", "err", err)
+		return 1
+	}
+	mailer.Configure(mailSettings(cfg))
+	br.SetMailer(mailer)
 	br.UpdateConfig(bridge.RuntimeDeps{
 		Config:              cfg,
 		Lang:                language(cfg),
@@ -530,6 +538,8 @@ func serve(args []string, stderr io.Writer) int {
 			// file Sends' files, encrypted in the sender's browser; they last 31 days at most
 			SendDir:     filepath.Join(boot.DataDir, "vault-sends"),
 			SendFileMax: cfg.Credentials.SendFileLimit(),
+			// emergency access's steps, told to the people in it by email
+			OnEmergency: emergencyNotices(mailer),
 		}
 		vaultDeps.AttachmentMax, vaultDeps.AttachmentVaultMax = cfg.Credentials.AttachmentLimits()
 		if bot != nil {
@@ -560,6 +570,7 @@ func serve(args []string, stderr io.Writer) int {
 		Status:          pagesOut,
 		Monitors:        monitorService,
 		Channels:        notifyChannels,
+		Mail:            mailer,
 		Vault:           vlt,
 		VaultConfigured: !boot.HAEnabled,
 	}
@@ -653,6 +664,7 @@ func serve(args []string, stderr io.Writer) int {
 		}
 		signer.SetTTL(next.Pages.LinkTTL.D())
 		pages.SetPublicURL(next.PublicURL)
+		mailer.Configure(mailSettings(next))
 
 		nbot, nfeishu, npush, nbark, nwebhook, nslack, nvmQuery, nvmStatus, nvmTransport := buildNotificationSenders(
 			next, log, func() { br.CountFeishuCall() },
@@ -833,6 +845,7 @@ func serve(args []string, stderr io.Writer) int {
 	})
 	single(func(lctx context.Context) { evaluator.Run(lctx, evaluateEvery) })
 	single(func(lctx context.Context) { runChannels(lctx, notifyChannels, mgr) })
+	single(mailer.Run) // Beacon's own email, from the queue in the database
 	inv := &inventory.Checker{Catalog: cdb.Catalog}
 	inv.Register(m)
 	go inv.Run(ctx)

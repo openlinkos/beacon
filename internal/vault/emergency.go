@@ -123,6 +123,31 @@ type TakeoverInput struct {
 	Password     string `json:"password"`
 }
 
+// The steps of emergency access the people in it are told of by email (EmergencyEvent.Kind).
+const (
+	EmergencyAsked   = "requested" // the contact asked: the grantor is told
+	EmergencyAllowed = "approved"  // the grantor approved: the contact is told
+	EmergencyLapsed  = "granted"   // the wait ran out: both are told
+)
+
+// EmergencyEvent is a step of emergency access, for Deps.OnEmergency: what happened, between whom, at
+// which level, the wait and when a pending request is granted by itself.
+type EmergencyEvent struct {
+	Kind     string
+	Grantor  string
+	Grantee  string
+	Level    string
+	WaitDays int
+	GrantsAt time.Time
+	At       time.Time
+}
+
+// note keeps a step of r for Deps.OnEmergency, told once the transaction has committed.
+func (st *state) note(kind string, r *emergencyRow) {
+	st.notes = append(st.notes, EmergencyEvent{Kind: kind, Grantor: r.Grantor, Grantee: r.Grantee, Level: r.Level, WaitDays: r.WaitDays,
+		GrantsAt: r.grantsAt(), At: st.now})
+}
+
 // Takeover is what a takeover moved.
 type Takeover struct {
 	Items        int    `json:"items"`
@@ -273,6 +298,7 @@ func (st *state) settle(r *emergencyRow) {
 	st.record(events.Event{Actor: "beacon", Via: "system", Action: "vault.emergency.auto_approve", Object: r.ID,
 		Detail: r.Grantee + " to " + r.Grantor + "'s vault (" + levelWords(r) + ")"})
 	st.tell(i18n.T(st.lang, "%s's emergency access to the vault of %s is granted: the wait of %d days ran out", r.Grantee, r.Grantor, r.WaitDays))
+	st.note(EmergencyLapsed, r)
 }
 
 // settleEmergencies settles every relationship, for the hourly sweep.
@@ -447,6 +473,7 @@ func (s *Service) RequestEmergencyAccess(ctx context.Context, p store.Principal,
 		at := next.grantsAt().Format(time.RFC3339)
 		st.record(w.event(via, "vault.emergency.request", r.ID, "to "+r.Grantor+"'s vault ("+levelWords(r)+"), granted at "+at+" unless rejected"))
 		st.tell(i18n.T(st.lang, "%s asked for emergency access to the vault of %s via %s; it is granted at %s unless %s rejects it", w.name(), r.Grantor, via, at, r.Grantor))
+		st.note(EmergencyAsked, &next)
 		out = st.emergencyView(&next)
 		return nil
 	})
@@ -475,6 +502,7 @@ func (s *Service) ApproveEmergencyAccess(ctx context.Context, p store.Principal,
 		}
 		st.record(w.event(via, "vault.emergency.approve", r.ID, r.Grantee+" ("+levelWords(r)+")"))
 		st.tell(i18n.T(st.lang, "%s granted %s emergency access to their vault via %s", w.name(), r.Grantee, via))
+		st.note(EmergencyAllowed, &next)
 		out = st.emergencyView(&next)
 		return nil
 	})

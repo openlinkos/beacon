@@ -209,6 +209,10 @@ type Deps struct {
 	// ForwarderBase is the API address of an email forwarding service, by its name, in place of the
 	// service's own (forward.go); tests set them.
 	ForwarderBase map[string]string
+
+	// OnEmergency, when set, is told of each step of emergency access the people in it hear of by email
+	// (emergency.go), once the step is committed, with the context of the request that took it.
+	OnEmergency func(ctx context.Context, e EmergencyEvent)
 }
 
 // Service is the vault.
@@ -480,7 +484,8 @@ type state struct {
 	audit []events.Event
 	uses  bool // the audit records also go to the uses log
 	tells []string
-	after []func() // once the transaction has committed: files to remove
+	notes []EmergencyEvent // to tell the people of an emergency access by email, once committed (Deps.OnEmergency)
+	after []func()         // once the transaction has committed: files to remove
 }
 
 func (s *Service) newState(tx kv.Tx) (*state, error) {
@@ -693,6 +698,7 @@ func (s *Service) writeWith(ctx context.Context, resolve func(*state) (who, erro
 	}
 	var head signedhead.Head
 	var tells []string
+	var notes []EmergencyEvent
 	var after []func()
 	err := s.d.Store.Storage().UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		st, err := s.newState(tx)
@@ -732,7 +738,7 @@ func (s *Service) writeWith(ctx context.Context, resolve func(*state) (who, erro
 				}
 			}
 		}
-		tells, after = st.tells, st.after
+		tells, notes, after = st.tells, st.notes, st.after
 		return nil
 	})
 	if err != nil {
@@ -741,6 +747,11 @@ func (s *Service) writeWith(ctx context.Context, resolve func(*state) (who, erro
 	}
 	for _, fn := range after {
 		fn()
+	}
+	if s.d.OnEmergency != nil {
+		for _, e := range notes {
+			s.d.OnEmergency(ctx, e)
+		}
 	}
 	if head.Epoch != 0 {
 		if err := s.head.AfterCommit(head); err != nil {

@@ -50,6 +50,7 @@ export const platform: Area = {
     { path: '/setup', public: true, render: ctx => <LinkPage route="setup" code={ctx.query.get('code') ?? ''} /> },
     { path: '/join', public: true, render: ctx => <LinkPage route="join" code={ctx.query.get('code') ?? ''} /> },
     { path: '/reset', public: true, render: ctx => <LinkPage route="reset" code={ctx.query.get('code') ?? ''} /> },
+    { path: '/verify', public: true, render: ctx => <LinkPage route="verify" code={ctx.query.get('code') ?? ''} /> },
     { path: '/people', scope: 'accounts:write', render: () => <PeoplePage /> },
     { path: '/people/:name', scope: 'accounts:write', render: ({ params }) => <PeoplePage selected={params.name} /> },
     { path: '/groups', scope: 'status:read', render: () => <GroupsPage /> },

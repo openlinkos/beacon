@@ -311,8 +311,9 @@ Runtime operational settings, escalation policies, Agent wake hooks and encrypte
 | `GET /api/v1/settings` | `config:write` or `accounts:write` | Current settings `version`, `settings` object, boolean `configured_secrets` summary and `ssh_identity` public keys (never secret values) |
 | `PUT /api/v1/settings` | `accounts:write` and `config:write` | Atomically validate, encrypt, store and hot-reload `settings` and/or `secrets` against `if_version` (`settings.conflict` on version mismatch, `settings.invalid` on validation error). `settings` replaces all the settings in force, so send back the whole object `GET` returned; leave it out to change only secrets. The hooks' `agent_secrets` are merged hook by hook, here and in the `alerting` section's `PATCH` ([Agent hooks](config.md#agent-hooks)) |
 | `POST /api/v1/settings/rules-token` | `accounts:write` | Generate, store and hot-reload a new bearer token for the rule engine, returning `{"rules_token": "…"}` once |
-| `GET /api/v1/settings/{section}` | `config:write` or `accounts:write` | One section as the console's Settings page shows it: `general` (public URL, proxies, language, time zone, branding, links, share-link lifetime, OAuth), `security` (two-factor sign-in required, session lifetime, recent sign-in), `alerting` (routing, escalation, acknowledgement, the Feishu app, Pushover, Bark, healthchecks.io, agents' hooks, change events, and the older notification webhook and Slack settings), `ssh`, `storage` or `vault` (the hosts API credentials may be sent to, the exposed-password check); its secrets only as set or not (`settings.no_section` for another name) |
+| `GET /api/v1/settings/{section}` | `config:write` or `accounts:write` | One section as the console's Settings page shows it: `general` (public URL, proxies, language, time zone, branding, links, share-link lifetime, OAuth), `security` (two-factor sign-in required, session lifetime, recent sign-in), `alerting` (routing, escalation, acknowledgement, the Feishu app, Pushover, Bark, healthchecks.io, agents' hooks, change events, and the older notification webhook and Slack settings), `ssh`, `storage`, `vault` (the hosts API credentials may be sent to, the exposed-password check) or `email` (the system mailer, with `mail`: how many messages wait, when one last went, the last failure); its secrets only as set or not (`settings.no_section` for another name) |
 | `PATCH /api/v1/settings/{section}` | `accounts:write` and `config:write` | Change one section: `settings` is a JSON merge patch of the section's keys, `secrets` sets its secrets, `if_version` guards against a change made meanwhile (`settings.not_in_section` for a key of another section). In `alerting`, `secrets.agent_secrets` sets hooks' secrets, merged hook by hook, for hooks the changed `agents` lists; the section answers which hooks have one in `configured_agent_secrets` |
+| `POST /api/v1/settings/email/test` | `config:write`, a person | Send a test email at once to the caller's own address with the saved **Settings › Email**: `{ok, to}`, or `mail.failed` naming the step that failed (`mail.off`, `mail.no_address`); audited |
 | `POST /api/v1/agent-hooks/{name}/test` | `accounts:write` and `config:write` | Try a saved hook: one signed call whose `event` is `test`, about no alert, or for a GitHub hook a read of its workflow. Answers `ok`, the receiver's `status` and `error`; audited, not retried ([Try a hook](config.md#try-a-hook)) |
 
 ## Status pages and maintenance
@@ -342,10 +343,11 @@ Passkeys and security keys are WebAuthn credentials bound to the host of `public
 | `POST /api/v1/sign-in/passkey/options` | anyone | The options to sign in with a passkey: no `allowCredentials`, user verification required. At most 60 from an address in ten minutes (`webauthn.busy`); `webauthn.unavailable` when `public_url` names no host for passkeys |
 | `POST /api/v1/sign-in/passkey` | anyone | Sign in with a passkey alone: its `credential` and `next`. It counts as both factors, and answers as the first step does when it signs in (`auth.bad_key`, `webauthn.challenge_expired`, `auth.disabled`) |
 | `POST /api/v1/sign-out` | the session | End this session |
-| `GET /api/v1/links/{code}` | anyone | What a one-time link is for, without its code: a setup link (`beacon setup`), an invitation (its `role`, `note`, `invited_by`) or a password reset (the `user`, and the `tokens` of their agents a new password leaves working). One that does not work is `link.not_found` (and counts as a failed attempt), `link.expired`, `link.withdrawn` or, once Beacon has an account, `setup.done` |
-| `POST /api/v1/links/{code}` | anyone | Use it: `username`, `display_name` and `password` to set up or join, `password` and `revoke_tokens` to reset. Answers the finished sign-in, or `status: sign_in` when the account has two-factor sign-in or the owner requires it (`user.bad_username`, `user.reserved`, `user.exists`, `password.weak`) |
+| `GET /api/v1/links/{code}` | anyone | What a one-time link is for, without its code: a setup link (`beacon setup`), an invitation (its `role`, `note`, `invited_by`, and the `email` it was sent to), a password reset (the `user`, and the `tokens` of their agents a new password leaves working) or the link that confirms an address (`verify`: the `user` and the `email`). One that does not work is `link.not_found` (and counts as a failed attempt), `link.expired`, `link.withdrawn` or, once Beacon has an account, `setup.done` |
+| `POST /api/v1/links/{code}` | anyone | Use it: `username`, `display_name` and `password` to set up or join, `password` and `revoke_tokens` to reset. Answers the finished sign-in, or `status: sign_in` when the account has two-factor sign-in or the owner requires it (`user.bad_username`, `user.reserved`, `user.exists`, `password.weak`). Joining with an invitation sent by email gives the account that address, confirmed. A `verify` link takes `{}`, confirms the address and answers `status: confirmed`, signing nobody in |
 | `POST /api/v1/sign-in/confirm` | the session | Enter the `password` again, with a `code` under two-factor sign-in: sensitive actions then work in this session for the recent sign-in window (`security.recent_sign_in`, 10 minutes by default). Before it they answer `auth.recent_sign_in` |
-| `PATCH /api/v1/me` | the session | Change your `display_name` |
+| `PATCH /api/v1/me` | the session | Change your `display_name`, or your `email` (`""` removes it) with a recent sign-in: a new address is unconfirmed until you open the link sent there, and the confirmed address it replaces is told |
+| `POST /api/v1/me/email/verify` | your own credential | Send the link that confirms your address again: `{email, expires}` (`mail.off`, `email.nothing_to_confirm`, `mail.too_soon`) |
 | `PUT /api/v1/me/password` | the session | Change your password (`current_password`, `new_password`); your other sessions end, and your agents' OAuth sign-ins (`auth.bad_password`, `password.weak`) |
 | `GET /api/v1/me/two-factor` | the session | Whether two-factor sign-in is on, since when, how many recovery codes are left, and whether the owner requires it |
 | `POST /api/v1/me/two-factor` | the session | Set up an authenticator, with the `password` (and a `code` from the current one, to replace it): answers its `secret` and `otpauth_uri`. Nothing changes until it is confirmed, within 30 minutes |
@@ -389,15 +391,16 @@ A token invites, resets or changes only people whose role's scopes it holds, and
 | --- | --- | --- |
 | `GET /api/v1/users` | `accounts:write` | The people (username, display name, role, last sign-in, whether disabled, whether they use two-factor sign-in, their agents; never a password or its hash), the invitations not yet used, and the password reset links not yet used (`reset_links`), never with their codes |
 | `GET /api/v1/users/{name}` | `accounts:write`, or the person | One person |
-| `PATCH /api/v1/users/{name}` | `accounts:write` | Change a person's `role`, `display_name` or `feishu_open_id` (a contact field, never used to sign in), or set `disabled`; it takes effect at once on their sessions and agents. Beacon always keeps an enabled owner (`user.last_owner`) |
+| `PATCH /api/v1/users/{name}` | `accounts:write` | Change a person's `role`, `display_name`, `feishu_open_id` (a contact field, never used to sign in) or `email` (unconfirmed until they open the link sent there), or set `disabled`; it takes effect at once on their sessions and agents. Beacon always keeps an enabled owner (`user.last_owner`) |
+| `POST /api/v1/users/{name}/email/verify` | `accounts:write` | Send the link that confirms the person's address again (`mail.off`, `email.nothing_to_confirm`, `mail.too_soon`) |
 | `DELETE /api/v1/users/{name}` | `accounts:write` | Remove a person with their agents and every credential those have, their sessions and the links they made; what they did stays on record. Nobody removes their own account, and Beacon keeps an enabled owner |
-| `POST /api/v1/users/{name}/reset` | `accounts:write` | A one-time password reset link, valid for 30 minutes, in the answer only. The new password ends the person's console sign-ins and their agents' OAuth sign-ins, and removes the person's own SSH keys; a person with two-factor sign-in still signs in with a code afterwards |
+| `POST /api/v1/users/{name}/reset` | `accounts:write` | A one-time password reset link, valid for 30 minutes, in the answer only; with `{"send": true}` it goes to the person's confirmed address instead (`mail.off`, `mail.no_address`). The new password ends the person's console sign-ins and their agents' OAuth sign-ins, and removes the person's own SSH keys; a person with two-factor sign-in still signs in with a code afterwards |
 | `DELETE /api/v1/users/{name}/reset` | `accounts:write` | Withdraw the person's pending reset links |
 | `DELETE /api/v1/users/{name}/two-factor` | `accounts:write` | Reset two-factor sign-in for someone who lost their authenticator and recovery codes; their sessions end (`two_factor.off` when they have none) |
 | `GET /api/v1/users/{name}/sessions` | `accounts:write` | The person's console sessions |
 | `DELETE /api/v1/users/{name}/sessions` | `accounts:write` | Sign the person out everywhere; they may sign in again |
 | `GET /api/v1/invitations` | `accounts:write` | The invitations not yet used, never with their codes |
-| `POST /api/v1/invitations` | `accounts:write` | Invite someone with a `role` and a `note`: a one-time link, valid for 24 hours, in the answer only |
+| `POST /api/v1/invitations` | `accounts:write` | Invite someone with a `role` and a `note`: a one-time link, valid for 24 hours, in the answer only; with `email`, sent to that address instead and shown to nobody (`mail.off`) |
 | `DELETE /api/v1/invitations/{id}` | `accounts:write` | Withdraw a pending invitation or reset link by its `id` (`link.not_found` when none is pending) |
 | `GET /api/v1/groups` | `status:read` | The user groups: teams of people that access rules and shared vault collections name at once, each with its `name`, `description` and `members` (usernames) |
 | `GET /api/v1/groups/{name}` | `status:read` | One group (`group.not_found` when there is none) |
@@ -697,7 +700,7 @@ Each sends with a token of its own:
 | `settings.unavailable` | 503 | System settings storage is unavailable on this instance |
 | `settings.invalid` | 422 | The system settings or secrets update failed validation; nothing changed |
 | `settings.conflict` | 409 | System settings changed since `if_version`; read `GET /api/v1/settings` and retry |
-| `settings.no_section` | 404 | No settings section of that name; the sections are `general`, `security`, `alerting`, `ssh`, `storage` and `vault` |
+| `settings.no_section` | 404 | No settings section of that name; the sections are `general`, `security`, `alerting`, `ssh`, `storage`, `vault` and `email` |
 | `settings.not_in_section` | 400 | A key or secret that belongs to another section |
 | `enroll.exists` | 409 | A gateway node with this kind and subject is already enrolled; set `rotate: true` to replace its token |
 | `status.not_found` | 404 | No status page of that name |
@@ -716,6 +719,12 @@ Each sends with a token of its own:
 | `link.expired` | 410 | The one-time link's time is up; ask for a new one (`beacon setup` for a setup link) |
 | `link.withdrawn` | 410 | Whoever made the link may no longer make such a link, so it no longer works |
 | `link.failed` | 500 | Using the link failed on Beacon's side; try again |
+| `mail.off` | 409 | No mail server is set in **Settings › Email**, so Beacon sends no email |
+| `mail.no_address` | 409 | The person has no email address, or none they confirmed, to send to |
+| `mail.queue_full` | 503 | Too many messages are waiting for the mail server; try again later |
+| `mail.too_soon` | 429 | A link to confirm this address was sent less than a minute ago |
+| `mail.failed` | 502 | The mail server did not take the test email; the message names the step that failed, never what the server said |
+| `email.nothing_to_confirm` | 409 | The address is confirmed already, or there is none |
 | `setup.done` | 409 | Beacon has an account already: sign in, or ask an owner for an invitation |
 | `user.bad_username` | 400 | The username is not 2 to 32 lower-case letters, digits, dots, dashes and underscores, starting with a letter or a digit |
 | `user.reserved` | 400 | The username is reserved |

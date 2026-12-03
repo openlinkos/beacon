@@ -13,6 +13,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/store"
 	buildinfo "github.com/openlinkos/beacon/internal/version"
 )
@@ -64,6 +65,10 @@ type Me struct {
 	// Terminal is how the console's terminal looks for a person (PUT /api/v1/me/preferences); none for
 	// an agent or a token.
 	Terminal *store.TerminalPrefs `json:"terminal,omitempty"`
+
+	// Email is a person's address for Beacon's own email, and EmailVerified whether they confirmed it.
+	Email         string `json:"email,omitempty"`
+	EmailVerified bool   `json:"email_verified,omitempty"`
 }
 
 // MeLinks are where the console points people for more.
@@ -86,6 +91,7 @@ type Features struct {
 	ProbeNow   bool `json:"probe_now"`
 	Vault      bool `json:"vault"`
 	ShareLinks bool `json:"share_links"`
+	Mail       bool `json:"mail"` // a mail server is set: Beacon sends email
 }
 
 func (s *Server) features() Features {
@@ -98,6 +104,7 @@ func (s *Server) features() Features {
 		ProbeNow:   s.Bridge != nil && s.Bridge.CanProbeNow(),
 		Vault:      s.Vault != nil || s.VaultConfigured,
 		ShareLinks: s.Bridge != nil && s.Bridge.AlertPage("probe") != "",
+		Mail:       s.Mail.Enabled(),
 	}
 }
 
@@ -154,6 +161,7 @@ func (s *Server) MeOf(p store.Principal, lang i18n.Lang) Me {
 		out.Groups = append(out.Groups, s.Bridge.UserGroupsOf(acc.Username)...)
 		if p.Person() {
 			out.DisplayName = acc.DisplayName
+			out.Email, out.EmailVerified = acc.Email, mail.Confirmed(acc)
 			t := terminalOf(acc)
 			out.Terminal = &t
 		}

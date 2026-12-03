@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-91b82358
+sourceHash: sha256-baa031cd
 ---
 
 # 配置
@@ -27,6 +27,7 @@ Beacon 将所有运行配置和加密密钥保存在自身数据库中，不再�
 | **设置 › 存储** | `storage` | `storage.audit.retention`、`storage.incident_retention`、`victoriametrics`（密码作为密钥字段）；只能通过 API 改的有 `storage.audit.checkpoint_interval` 和 `gateway.exercise_target` |
 | **设置 › 告警** | `alerting` | 飞书应用（`feishu.domain`、`feishu.chat_id`、应用 ID 和密钥、值班人员 `feishu.on_call`）与群机器人、`escalation.critical`、`ack_ttl`、Pushover、Bark、healthchecks.io 和唤醒 Agent 的 `agents` 钩子；只能通过 API 改的有 `routing`、`warning` 和 `info` 级别的 `escalation`、`feishu` 的其余字段（`callback`、`monthly_budget`、`webhook_keyword` 以及回调的密钥）、`changes.keep`，以及由[通知渠道](../guide/monitoring.md#channels)取代的旧设置 `notification_webhook` 和 `slack` |
 | **密码库 › 工具**（所有者） | `vault` | `credentials`（`allowed_hosts`、`exposed_password_check`、附件上限） |
+| **设置 › 邮箱** | `email` | `email`（`host`、`port`、`security`、`username`、`from`、`from_name`），邮件服务器的密码作为密钥（[邮件](../guide/people.md#email)） |
 
 通知渠道不属于设置的分区：它有自己的页面（**通知渠道**，**设置**里也有入口）和自己的路由（`/api/v1/notification-channels`）。
 

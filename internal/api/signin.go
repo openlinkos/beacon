@@ -83,6 +83,8 @@ type Step struct {
 	Account store.Account `json:"-"`
 	Method  string        `json:"-"`
 	Kind    string        `json:"-"`
+	// Remembered says the second step remembered the browser, which the person's notice tells.
+	Remembered bool `json:"-"`
 }
 
 // SignInKind is what a sign-in that goes on to next is for: an OAuth client's consent, or the console.

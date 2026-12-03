@@ -85,6 +85,11 @@ type Account struct {
 	WebAuthn     []WebAuthnCredential `json:"webauthn,omitempty"`
 	WebAuthnUser string               `json:"webauthn_user,omitempty"`
 	Language     string               `json:"language,omitempty"` // the console's language for them (en, zh); none: Beacon's
+	// Email is the person's address for Beacon's own email (package mail), if they gave one, and
+	// EmailVerified when they confirmed it, with the link sent there or by joining with an invitation
+	// sent there: security notices go only to a confirmed address. SetEmail changes them (email.go).
+	Email         string    `json:"email,omitempty"`
+	EmailVerified time.Time `json:"email_verified,omitzero"`
 	// Terminal is how the console's terminal looks for them; nil: as Beacon has it.
 	Terminal *TerminalPrefs `json:"terminal,omitempty"`
 
@@ -406,9 +411,9 @@ func owners(tx kv.Tx, except string) int {
 }
 
 // UpdateAccount changes the account called username with change, which cannot alter its username,
-// password (SetPassword does) or second factors (twofactor.go, webauthn.go). A change that would leave no
-// enabled owner is refused. A role lowered or an account disabled limits its sessions and its agents at
-// once: they are read afresh on every request.
+// password (SetPassword does), second factors (twofactor.go, webauthn.go) or email address (SetEmail).
+// A change that would leave no enabled owner is refused. A role lowered or an account disabled limits
+// its sessions and its agents at once: they are read afresh on every request.
 func (s *Store) UpdateAccount(username string, change func(*Account) error) (Account, error) {
 	return s.updateAccount(username, change, nil)
 }
@@ -421,9 +426,11 @@ func (s *Store) updateAccount(username string, change func(*Account) error, reco
 			return ErrNotFound
 		}
 		hash, created, tf, keys, handle := a.PasswordHash, a.Created, a.TwoFactor, a.WebAuthn, a.WebAuthnUser
+		email, verified := a.Email, a.EmailVerified
 		if err := change(&a); err != nil {
 			return err
 		}
+		a.Email, a.EmailVerified = email, verified
 		if !ValidRole(a.Role) {
 			return fmt.Errorf("unknown role %q; roles are %s", a.Role, strings.Join(Roles, ", "))
 		}
@@ -577,10 +584,12 @@ const (
 	LinkSetup  = "setup"
 	LinkInvite = "invite"
 	LinkReset  = "reset"
+	LinkVerify = "verify" // confirms User's email address, the link's Email (email.go)
 
 	SetupTTL  = 30 * time.Minute
 	InviteTTL = 24 * time.Hour
 	ResetTTL  = 30 * time.Minute
+	VerifyTTL = 24 * time.Hour
 
 	// expiredLinkKeep is how long an expired link stays. Opening it then still says it expired.
 	// Forgetting it at once made a newer link (beacon setup, another invitation) turn the old page
@@ -602,6 +611,10 @@ type AccountLink struct {
 	CreatedBy string    `json:"created_by,omitempty"`
 	Maker     string    `json:"maker,omitempty"`
 	Expires   time.Time `json:"expires"`
+	// Email is where an invitation was sent, or the address a verify link confirms. Joining with an
+	// invitation sent by email gives the new account that address, confirmed: only its mailbox had the
+	// link.
+	Email string `json:"email,omitempty"`
 }
 
 // ID names a pending link without its code: the start of its hash, for withdrawing it.
@@ -622,7 +635,7 @@ type LinkMaker struct {
 // of the role the account it resets has now, and reach what that role reaches (RoleWithin). A link that
 // names no maker was made before Beacon recorded makers, and is refused: who made it cannot be checked.
 func linkMakerMay(tx kv.Tx, l AccountLink, now time.Time) error {
-	if l.Kind == LinkSetup || l.Maker == LinkCLI {
+	if l.Kind == LinkSetup || l.Kind == LinkVerify || l.Maker == LinkCLI {
 		return nil
 	}
 	var scopes []string
@@ -955,6 +968,9 @@ func (s *Store) join(code, username, displayName, password string, record func(A
 			by = "setup"
 		}
 		a = Account{Username: username, DisplayName: dn, Role: l.Role, PasswordHash: hash, Created: now, CreatedBy: by, LastSignIn: now}
+		if l.Kind == LinkInvite && l.Email != "" {
+			a.Email, a.EmailVerified = l.Email, now
+		}
 		if err := putAccount(tx, a); err != nil {
 			return err
 		}
@@ -1071,7 +1087,7 @@ func (s *Store) DeleteAccount(username string, record func(Account, []string) []
 			return ErrLastOwner
 		}
 		if err := deleteLinks(tx, func(l AccountLink) bool {
-			return l.Maker == "user:"+username || l.Kind == LinkReset && l.User == username
+			return l.Maker == "user:"+username || (l.Kind == LinkReset || l.Kind == LinkVerify) && l.User == username
 		}); err != nil {
 			return err
 		}

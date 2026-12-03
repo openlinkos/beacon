@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 56 | 9 | 2 | 1 |
 | JumpServer | 41 | 3 | 8 | 5 |
-| Vaultwarden and Bitwarden | 39 | 7 | 8 | 1 |
+| Vaultwarden and Bitwarden | 40 | 7 | 7 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -295,7 +295,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | --- | --- | --- |
 | Text Sends, encrypted in the browser, with a password, a view limit, expiry and deletion dates, and the sender hidden | Yes | [Send](../guide/vault.md#send) |
 | File Sends | Yes | Encrypted in the browser like text, at most 100 MiB unless an owner allows more ([Send](../guide/vault.md#send)) |
-| Emergency access with a wait time, approved or rejected | Yes | The grantor is told in the alert chat and above their vault, not by email ([Emergency access](../guide/vault.md#emergency-access)) |
+| Emergency access with a wait time, approved or rejected | Yes | The grantor is told in the alert chat, above their vault and by email ([Emergency access](../guide/vault.md#emergency-access)) |
 | Emergency takeover | Partial | Moves the grantor's personal items to the contact; does not hand over the account itself ([Emergency access](../guide/vault.md#emergency-access)) |
 | Attachments, with size limits | Yes | Encrypted on the server ([Attachments](../guide/vault.md#attachments)) |
 
@@ -345,7 +345,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | What Bitwarden has | Beacon | Notes |
 | --- | --- | --- |
 | Managing people: invitations, disabling, signing out, resetting two-factor | Yes | [Invite your team](../guide/people.md#invite-people) |
-| Invitations and notices by email | No | Invitations are one-time links to pass on |
+| Invitations and notices by email | Yes | Through an owner's mail server: invitations and reset links sent to an address, and notices of new sign-ins, password and two-factor changes, keys and emergency access, only to a confirmed address ([Email](../guide/people.md#email)) |
 | End-to-end encryption: the server never sees a key | By design not | Beacon's server decrypts items, so that it can send an API credential for an agent that may not see it ([Security](../guide/vault.md#security)). Send is the exception |
 
 ## What only Beacon does
@@ -374,7 +374,7 @@ Every row above marked Partial or No, in one place.
 **The vault, against Vaultwarden and Bitwarden:**
 
 - Partial: roles (no custom roles); policies (none for the sign-in password or Send's options); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); import (sixteen formats); the browser extension (no stores, no Safari); the command line (on the host only).
-- No: passkeys kept in logins; several organisations; QR codes; email codes, YubiKey OTP and Duo; desktop and phone apps; the vault offline; email invitations and notices.
+- No: passkeys kept in logins; several organisations; QR codes; email codes, YubiKey OTP and Duo; desktop and phone apps; the vault offline.
 
 ## How to check
 
@@ -384,6 +384,7 @@ Each part's code is in the repository, with its tests beside it:
 | --- | --- | --- |
 | Monitors and their verdict | `internal/monitor`, `internal/monitors`, `internal/probe` | `TestQuorumOfLocations`, `TestDownAfterRetriesUpOnFirstSuccess`, `TestUpsideDownPauseMaintenance`, `TestClearStats` |
 | Notification channels | `internal/channels` | `TestChannelsDeliverAndRetry`, `TestTemplatesUsedForFiringAndRecovery` |
+| Email, invitations and notices | `internal/mail`, `internal/api` | `TestQueueRetriesAndKeepsNoSecret`, `TestNoticesGoOnlyToConfirmedAddresses`, `TestInvitationByEmail`, `TestAddressesConfirmedBeforeNotices`, `TestSignInNotices` |
 | Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges`, `TestStatusPageLook`, `TestBadgeLooks` |
 | The bastion | `internal/sshgate`, `internal/store` (access and command rules, schedules) | `TestAccessRules`, `TestAccessRuleConditions`, `TestRuleConditionsOnTheChannel`, `TestCommandRules`, `TestTerminateAndWatch`, `TestLockSession`, `TestShareSession`, `TestTerminalClipboardAndWatermark`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines`, `TestGatewayAddAndReach`, `TestGatewayHops` |
 | The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestEditExceptSecrets`, `TestPreferences`, `TestVaultLock`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestMoreImportFormats`, `TestExportTheOrganisation`, `TestLinkedFields`, `TestForwardedEmailAliases`, `TestReports` |
