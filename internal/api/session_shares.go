@@ -150,7 +150,7 @@ func (s *Server) joinSession(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	typed := make(chan sshgate.ShellEvent, 64)
-	who := gateActor(bridge.ActorOf(c.Principal.From(s.Auth.ClientAddr(r)), "console"))
+	who := gateActor(bridge.ActorOf(c.Principal, "console"))
 	start, events, err := s.SSH.Join(ctx, who, r.PathValue("id"), r.PathValue("share"), r.URL.Query().Get("code"), typed)
 	if err != nil {
 		_, code, known := gateProblem(err)

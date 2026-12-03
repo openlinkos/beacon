@@ -350,6 +350,10 @@ func OpenWith(o Options) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	if err := s.SimplifyAccessRules(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	return s, nil
 }
 

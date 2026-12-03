@@ -6,7 +6,7 @@ package i18n
 const zhName = "简体中文"
 
 var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of which mention tokens; no credential here
-	// shared by the bastion (a live session) and the vault
+	// the vault
 	"Lock":   "锁定",
 	"Unlock": "解锁",
 	// Incident starts and resolved outcomes.

@@ -658,7 +658,7 @@ func linkMakerMay(tx kv.Tx, l AccountLink, now time.Time) error {
 			return ErrLinkWithdrawn
 		}
 		machines, facts := machineFacts(tx)
-		scopes, access = t.Scopes, layerFor(tx, "token:"+name, now).coarse(machines, facts, now, origin{})
+		scopes, access = t.Scopes, layerFor(tx, "token:"+name, now).coarse(machines, facts, now)
 	default:
 		return ErrLinkWithdrawn
 	}

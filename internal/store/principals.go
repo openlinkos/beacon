@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/netip"
 	"regexp"
 	"slices"
 	"sort"
@@ -669,10 +668,7 @@ type Principal struct {
 	critical map[string]bool // the machines critical when it was resolved
 	layers   []accessLayer   // what each layer's rules allow: its own, its owner's (access_rules.go)
 	facts    MachineFacts
-	at       time.Time       // when it was resolved
-	from     origin          // where its request came from (From)
-	machines []Machine       // the machines when it was resolved, and
-	ceilings []MachineAccess // the ceilings it was resolved within, for resolving it again From an address
+	at       time.Time // when it was resolved
 }
 
 // Name is how the audit log, the chat and the console name the principal: the person, "person / agent"
@@ -840,42 +836,10 @@ func resolveRules(tx kv.Tx, p Principal, now time.Time, layers []accessLayer, ce
 	}
 	coarse := make([]MachineAccess, 0, len(layers)+len(ceilings))
 	for _, l := range layers {
-		coarse = append(coarse, l.coarse(machines, facts, now, origin{}))
+		coarse = append(coarse, l.coarse(machines, facts, now))
 	}
 	p = resolved(p, critical, now, append(coarse, ceilings...)...)
-	p.layers, p.facts, p.at, p.machines, p.ceilings = layers, facts, now, machines, ceilings
-	return p
-}
-
-// From is the principal acting from addr, where its request came from (the SSH client's address, or
-// the HTTP client's through trusted proxies): a rule limited to source addresses gives it something only
-// when addr is in one of them, and its machine access narrows to what its rules give from there (it
-// loses machines:ssh when they give it no machine). Without an address, such a rule allows no
-// operation (Allows), though the machine access still counts it, as for listing what the principal
-// would reach. An invalid addr leaves the principal as it is.
-func (p Principal) From(addr netip.Addr) Principal {
-	if !addr.IsValid() {
-		return p
-	}
-	p.from = origin{addr: addr.Unmap()}
-	if len(p.layers) == 0 {
-		return p
-	}
-	p.Scopes = slices.Clone(p.Scopes) // resolved may take machines:ssh out, which must not change the principal it came from
-	coarse := make([]MachineAccess, 0, len(p.layers)+len(p.ceilings))
-	for _, l := range p.layers {
-		coarse = append(coarse, l.coarse(p.machines, p.facts, p.at, p.from))
-	}
-	return resolved(p, p.critical, p.at, append(coarse, p.ceilings...)...)
-}
-
-// Address is where the principal's request came from (From); invalid when it is not known.
-func (p Principal) Address() netip.Addr { return p.from.addr }
-
-// AnyAddress is the principal as though it came from wherever its rules allow: for showing what it
-// reaches and through which rules, never for checking a request.
-func (p Principal) AnyAddress() Principal {
-	p.from = origin{any: true}
+	p.layers, p.facts, p.at = layers, facts, now
 	return p
 }
 

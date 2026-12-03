@@ -3,6 +3,7 @@ package store
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openlinkos/beacon/internal/kv"
 )
@@ -66,5 +67,76 @@ func TestCommandRulesDropped(t *testing.T) {
 	}
 	if n != 1 {
 		t.Errorf("%d audit entries after a second start", n)
+	}
+}
+
+// unsimplify makes the database one whose access rules have not been made simple yet.
+func unsimplify(t *testing.T, s *Store) {
+	t.Helper()
+	if err := s.db.Update(func(tx kv.Tx) error { return tx.Delete(bucketMeta, metaAccessRulesSimple) }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// migrationEntries are the audit entries of the access rules' move, by rule.
+func migrationEntries(s *Store) map[string]AuditEntry {
+	out := map[string]AuditEntry{}
+	for _, e := range s.AuditLog(1000) {
+		if e.Action == "access_rule_migrate" && e.Via == "migration" {
+			out[e.Target] = e
+		}
+	}
+	return out
+}
+
+// TestRuleConditionsDropped: a rule an earlier version limited to source networks or times of the week
+// loses its conditions once, recorded in the audit log, and reaches from every address at every time
+// what it reached from its networks in its windows, so that nobody loses reach; a rule without
+// conditions is left as it was.
+func TestRuleConditionsDropped(t *testing.T) {
+	s, now := openTest(t)
+	owner(t, s, "alice")
+	invite(t, s, "bob", "oncall")
+	invite(t, s, "carol", "oncall")
+	if err := s.PutMachine(Machine{Name: "web", Address: "web.example.com:22", User: "beacon"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Update(func(tx kv.Tx) error { return tx.Delete(bucketAccessRules, []byte(EveryoneRuleID)) }); err != nil {
+		t.Fatal(err)
+	}
+	putRaw(t, s, bucketAccessRules, "ar-office", map[string]any{"id": "ar-office", "name": "web from the office",
+		"subjects": []map[string]any{{"kind": "person", "name": "bob"}}, "machines": map[string]any{"names": []string{"web"}},
+		"actions": []string{"shell", "exec"}, "sources": []string{"192.0.2.0/24"}, "version": 1})
+	putRaw(t, s, bucketAccessRules, "ar-hours", map[string]any{"id": "ar-hours", "name": "web in working hours",
+		"subjects": []map[string]any{{"kind": "person", "name": "carol"}}, "machines": map[string]any{"names": []string{"web"}},
+		"actions": []string{"shell"}, "windows": []map[string]any{{"days": []int{1, 2, 3, 4, 5}, "from": "09:00", "until": "18:00"}},
+		"time_zone": "Asia/Shanghai", "version": 2})
+	unsimplify(t, s)
+	if err := s.SimplifyAccessRules(); err != nil {
+		t.Fatal(err)
+	}
+	*now = time.Date(2026, 11, 8, 3, 0, 0, 0, time.UTC) // a Sunday, at night in Shanghai
+	for _, who := range []string{"bob", "carol"} {
+		p, _ := s.AccountPrincipal(who)
+		m, _ := s.Machine("web")
+		if !p.Reaches("web") || !p.Allows(m, "beacon", ActionShell) {
+			t.Errorf("%s does not reach web from anywhere at any time", who)
+		}
+	}
+	entries := migrationEntries(s)
+	if e := entries["rule:ar-office"]; !strings.Contains(e.Detail, "conditions removed (sources 192.0.2.0/24)") || e.Actor != "beacon" {
+		t.Errorf("the office rule's entry: %+v", e)
+	}
+	if e := entries["rule:ar-hours"]; !strings.Contains(e.Detail, "windows days 1,2,3,4,5 09:00-18:00 Asia/Shanghai") {
+		t.Errorf("the hours rule's entry: %+v", e)
+	}
+	var raw string
+	_ = s.db.View(func(tx kv.Tx) error { raw = string(tx.Get(bucketAccessRules, []byte("ar-hours"))); return nil })
+	if strings.Contains(raw, "windows") || strings.Contains(raw, "time_zone") {
+		t.Errorf("the rule keeps its conditions: %s", raw)
+	}
+	n := len(s.AuditLog(1000))
+	if err := s.SimplifyAccessRules(); err != nil || len(s.AuditLog(1000)) != n {
+		t.Errorf("a second move: %v, %d entries for %d", err, len(s.AuditLog(1000)), n)
 	}
 }

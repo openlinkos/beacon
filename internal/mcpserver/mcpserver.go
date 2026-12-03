@@ -99,7 +99,6 @@ func Handler(b *bridge.Bridge, g SSH, a *api.Auth, log *slog.Logger, opts ...Opt
 		if err != nil {
 			return nil, auth.ErrInvalidToken
 		}
-		p = p.From(a.ClientAddr(r)) // for access rules limited to source addresses
 		return &auth.TokenInfo{Scopes: p.Scopes, Expiration: p.Expires, UserID: p.Key(), Extra: map[string]any{principalKey: p}}, nil
 	}
 	var hdl http.Handler
@@ -188,7 +187,7 @@ func need(ctx context.Context, scopes ...string) (bridge.Actor, error) {
 
 func gate(ctx context.Context, scopes ...string) (sshgate.Actor, error) {
 	who, err := need(ctx, scopes...)
-	return sshgate.Actor{Name: who.Name, Via: who.Via, Key: who.Key, Cred: who.Cred, From: who.From}, err
+	return sshgate.Actor{Name: who.Name, Via: who.Via, Key: who.Key, Cred: who.Cred}, err
 }
 
 // Tool inputs and outputs.

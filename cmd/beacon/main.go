@@ -123,10 +123,9 @@ func usage(w io.Writer) {
   beacon access list | access remove ID | access enable ID | access disable ID
   beacon access add -name N -subjects everyone,user:U,group:G,agent:A,token:T -machines all,NAME,group:ID,label:K=V
          [-accounts a,b] [-actions shell,exec,upload,download,forward,copy,paste] [-from T] [-until T]
-         [-sources 192.0.2.0/24,…] [-windows 'mon-fri 09:00-18:00;…'] [-time-zone Asia/Shanghai]
          [-clusters all,NAME,group:ID,label:K=V]
-                                              who reaches which machines, as which accounts, to do what,
-                                              from where and when; and who uses which Kubernetes clusters
+                                              who reaches which machines, as which accounts, to do what;
+                                              and who uses which Kubernetes clusters
                                               (-clusters, the action kube)
   beacon access reach user:NAME|agent:NAME|token:NAME
                                               what a subject reaches now
@@ -216,7 +215,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 // migrateMachineAccess makes legacy implicit machine access explicit once, then moves machine access
-// onto access rules once, and logs each change.
+// onto access rules once, and logs each change; then makes the rules simple (SimplifyAccessRules).
 func migrateMachineAccess(st *store.Store, log *slog.Logger) error {
 	moved, err := st.MigrateMachineAccess()
 	for _, c := range moved {
@@ -229,7 +228,10 @@ func migrateMachineAccess(st *store.Store, log *slog.Logger) error {
 	for _, r := range rules {
 		log.Info("machine access moved onto an access rule", "rule", r.ID, "summary", store.RuleSummary(r))
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return st.SimplifyAccessRules()
 }
 
 func buildNotificationSenders(cfg *config.Config, log *slog.Logger, countFeishu func()) (

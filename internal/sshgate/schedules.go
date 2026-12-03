@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/netip"
 	"slices"
 	"time"
 
@@ -198,7 +197,7 @@ func (g *Gate) RunScheduleNow(ctx context.Context, who Actor, id string) (store.
 	if !ok || s.Creator != who.Key {
 		return store.Job{}, fmt.Errorf("%w %q", ErrNoSchedule, id)
 	}
-	run, job := g.runSchedule(ctx, s, who.From)
+	run, job := g.runSchedule(ctx, s)
 	if _, err := g.d.Store.RecordScheduleRun(s.ID, -1, run, g.now()); err != nil {
 		g.d.Log.Warn("a scheduled job's run was not kept in its history", "schedule", s.ID, "err", err)
 	}
@@ -227,7 +226,7 @@ func (g *Gate) runDue(ctx context.Context, now time.Time) int {
 	}
 	n := 0
 	for _, s := range g.d.Store.DueSchedules(now) {
-		run, _ := g.runSchedule(ctx, s, netip.Addr{})
+		run, _ := g.runSchedule(ctx, s)
 		if _, err := g.d.Store.RecordScheduleRun(s.ID, s.Version, run, now); err != nil {
 			g.d.Log.Warn("a scheduled job's run was not kept in its history", "schedule", s.ID, "err", err)
 		}
@@ -240,13 +239,13 @@ func (g *Gate) runDue(ctx context.Context, now time.Time) int {
 
 // runSchedule starts one run of s as its maker, from where they asked when they ask (from: none for a
 // run Beacon starts itself), and says how it went.
-func (g *Gate) runSchedule(ctx context.Context, s store.JobSchedule, from netip.Addr) (store.ScheduleRun, store.Job) {
+func (g *Gate) runSchedule(ctx context.Context, s store.JobSchedule) (store.ScheduleRun, store.Job) {
 	run := store.ScheduleRun{At: g.now().UTC()}
 	if len(s.Runs) > 0 && s.Runs[0].Job != "" && g.jobs.get(s.Runs[0].Job) != nil {
 		run.State, run.Job = store.RunSkipped, s.Runs[0].Job
 		return run, store.Job{}
 	}
-	who := Actor{Name: s.CreatorName, Via: "schedule", Key: s.Creator, From: from}
+	who := Actor{Name: s.CreatorName, Via: "schedule", Key: s.Creator}
 	refuse := func(err error) (store.ScheduleRun, store.Job) {
 		run.State, run.Error = store.RunRefused, err.Error()
 		_ = g.d.Store.Audit(store.AuditEntry{Actor: s.CreatorName, Via: "schedule", Action: "job_schedule_refused", Target: "schedule:" + s.ID, Detail: run.Error})

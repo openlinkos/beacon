@@ -146,8 +146,8 @@ func (s *Server) with(scope string, h handler) http.Handler {
 // any credential. A request without a bearer credential may come with the console's session instead
 // (session.go).
 func (s *Server) withPrincipal(scope string, next func(w http.ResponseWriter, r *http.Request, p store.Principal)) http.Handler {
-	h := func(w http.ResponseWriter, r *http.Request, p store.Principal) { // from the client's address, for access rules limited to some
-		next(w, s.withClient(r), p.From(s.Auth.ClientAddr(r)))
+	h := func(w http.ResponseWriter, r *http.Request, p store.Principal) {
+		next(w, s.withClient(r), p)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		lockedOut := func(d time.Duration) {

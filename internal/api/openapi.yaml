@@ -990,9 +990,6 @@ components:
         actions: {type: array, items: {$ref: "#/components/schemas/Action"}}
         valid_from: {type: string, format: date-time}
         valid_until: {type: string, format: date-time}
-        sources: {type: array, items: {type: string}, description: "Only requests from these networks (CIDR) get anything from the rule: the SSH client's address, or the HTTP client's. None: from anywhere"}
-        windows: {type: array, items: {$ref: "#/components/schemas/TimeWindow"}, description: "Only within these times of the week does the rule give anything. None: at any time"}
-        time_zone: {type: string, description: "The windows' time zone (IANA); UTC when none"}
         enabled: {type: boolean}
         state: {type: string, enum: [active, scheduled, expired, disabled]}
         direct: {type: boolean, description: "A subject's own machine access (origin): changed through the agent, the token or the person, never here"}
@@ -1016,18 +1013,11 @@ components:
         actions: {type: array, items: {$ref: "#/components/schemas/Action"}}
         valid_from: {type: string, description: "RFC 3339, or an empty string for none"}
         valid_until: {type: string, description: "RFC 3339, or an empty string for none"}
-        sources: {type: array, items: {type: string}, description: "Networks (192.0.2.0/24) or addresses; an empty list for from anywhere"}
-        windows: {type: array, items: {$ref: "#/components/schemas/TimeWindow"}, description: "An empty list for at any time"}
-        time_zone: {type: string, description: "An IANA name such as Asia/Shanghai; empty for UTC"}
+        sources: {type: array, maxItems: 0, items: {type: string}, deprecated: true, description: "Gone with the rules' conditions: a rule applies from every address. An empty list is taken, as earlier scripts send it; a network is refused (bad_input)"}
+        windows: {type: array, maxItems: 0, items: {type: object}, deprecated: true, description: "Gone with the rules' conditions: a rule applies at every time. An empty list is taken, as earlier scripts send it; a window is refused (bad_input)"}
+        time_zone: {type: string, deprecated: true, description: "Gone with the rules' conditions; taken and ignored"}
         enabled: {type: boolean}
         if_version: {type: integer, description: Refuse the change if the rule's version has changed (rule.changed)}
-    TimeWindow:
-      type: object
-      required: [from, until]
-      properties:
-        days: {type: array, items: {type: integer, minimum: 0, maximum: 6}, description: "0 Sunday to 6 Saturday; none: every day"}
-        from: {type: string, description: "HH:MM"}
-        until: {type: string, description: "HH:MM; not after from: past midnight into the next day (22:00 to 06:00); 00:00 to 00:00 is the whole day"}
     Reach:
       type: object
       properties:
@@ -5227,7 +5217,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Schedule a command on machines
-      description: "Scope: machines:ssh, and a person: a scheduled job is a person's and runs as them (agents use run_command). Give cron or every. Saving checks that they may run the command on its machines now (as for a job: exec, the account); each run checks again, machine by machine, and a run whose maker may no longer run jobs is refused and recorded. A run has no client address, so an access rule limited to source networks gives it nothing. Audited and told to the chat."
+      description: "Scope: machines:ssh, and a person: a scheduled job is a person's and runs as them (agents use run_command). Give cron or every. Saving checks that they may run the command on its machines now (as for a job: exec, the account); each run checks again, machine by machine, and a run whose maker may no longer run jobs is refused and recorded. Audited and told to the chat."
       requestBody:
         required: true
         content:
