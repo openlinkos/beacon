@@ -1,0 +1,6 @@
+name,url,additional_urls,username,password,note,cardholdername,cardnumber,cvc,expirydate,zipcode,folder,full_name,phone_number,email,address1,address2,city,country,state,type,custom_fields
+Email,,,,,,,,,,,,,,,,,,,,,
+Example Mail,https://mail.example.com,"[""https://webmail.example.com""]",alice@example.com,Mail-pass-1,Recovery codes in the safe,,,,,,Email,,,,,,,,,password,"[{""label"":""Recovery PIN"",""type"":""hidden"",""value"":""2468""},{""label"":""Account ID"",""type"":""text"",""value"":""A-1001""}]"
+Travel card,,,,,Backup card,Alice Example,4111111111111111,123,06 / 30,,Finance,,,,,,,,,credit_card,
+Office door,,,,,Door code 4512,,,,,,,,,,,,,,,note,
+Home address,,,,,,,,,,EX1 2MP,,Alice Q Example,+44 20 7946 0000,alice@example.com,1 Example Street,,Exampleton,gb,,identity,

@@ -1,0 +1,4 @@
+Name,Url,MatchUrl,Login,Pwd,Note,Folder,RfFieldsV2
+Example Mail,https://mail.example.com/,https://mail.example.com/login,alice@example.com,Mail-pass-1,Recovery codes in the safe,/Email,"User ID$,,,txt,alice@example.com","Password$,,,pwd,Mail-pass-1","TOTP KEY$,,,txt,JBSWY3DPEHPK3PXP"
+Example Bank,https://bank.example.com/,https://bank.example.com/,alice,Bank-pass-5,,/Finance\Banks,"User ID$,,,txt,alice","Password$,,,pwd,Bank-pass-5","Memorable word$,,,pwd,ocean","Customer number$,,,txt,12,345"
+Office door,,,,,Door code 4512,,

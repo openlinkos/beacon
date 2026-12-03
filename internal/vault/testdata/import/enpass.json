@@ -1,0 +1,49 @@
+{
+  "folders": [
+    {"icon": "1008", "parent_uuid": "", "title": "Work", "updated_at": 1764936000, "uuid": "8d3c1b2a-0000-4000-8000-000000000001"},
+    {"icon": "1008", "parent_uuid": "8d3c1b2a-0000-4000-8000-000000000001", "title": "Clients", "updated_at": 1764936000, "uuid": "8d3c1b2a-0000-4000-8000-000000000002"}
+  ],
+  "items": [
+    {
+      "archived": 0, "auto_submit": 1, "category": "login", "createdAt": 1764936000, "favorite": 1,
+      "fields": [
+        {"deleted": 0, "label": "Username", "order": 1, "sensitive": 0, "type": "username", "uid": 10, "updated_at": 1764936000, "value": "alice", "value_updated_at": 1764936000},
+        {"deleted": 0, "label": "E-mail", "order": 2, "sensitive": 0, "type": "email", "uid": 12, "updated_at": 1764936000, "value": "alice@example.com", "value_updated_at": 1764936000},
+        {"deleted": 0, "label": "Password", "order": 3, "sensitive": 1, "type": "password", "uid": 11, "updated_at": 1764936000, "value": "Mail-pass-1", "value_updated_at": 1764936000},
+        {"deleted": 0, "label": "Website", "order": 4, "sensitive": 0, "type": "url", "uid": 13, "updated_at": 1764936000, "value": "https://mail.example.com", "value_updated_at": 1764936000},
+        {"deleted": 0, "label": "One-time code", "order": 5, "sensitive": 0, "type": "totp", "uid": 14, "updated_at": 1764936000, "value": "JBSWY3DPEHPK3PXP", "value_updated_at": 1764936000},
+        {"deleted": 0, "label": "Additional Details", "order": 6, "sensitive": 0, "type": "section", "uid": 15, "updated_at": 1764936000, "value": "", "value_updated_at": 1764936000},
+        {"deleted": 0, "label": "Security answer", "order": 7, "sensitive": 1, "type": "password", "uid": 16, "updated_at": 1764936000, "value": "blue", "value_updated_at": 1764936000},
+        {"deleted": 1, "label": "Old PIN", "order": 8, "sensitive": 1, "type": "pin", "uid": 17, "updated_at": 1764936000, "value": "1111", "value_updated_at": 1764936000}
+      ],
+      "folders": ["8d3c1b2a-0000-4000-8000-000000000002"],
+      "icon": {"fav": "mail.example.com", "image": {"file": "misc/login"}, "type": 1, "uuid": ""},
+      "note": "Recovery codes in the safe\n", "subtitle": "alice", "template_type": "login.default", "title": "Example Mail",
+      "trashed": 0, "updated_at": 1764936000, "uuid": "1b5f2c3d-0000-4000-8000-000000000010"
+    },
+    {
+      "archived": 0, "category": "creditcard", "createdAt": 1764936000, "favorite": 0,
+      "fields": [
+        {"deleted": 0, "label": "Cardholder", "order": 1, "sensitive": 0, "type": "ccName", "uid": 20, "value": "Alice Example"},
+        {"deleted": 0, "label": "Type", "order": 2, "sensitive": 0, "type": "ccType", "uid": 21, "value": "Visa"},
+        {"deleted": 0, "label": "Number", "order": 3, "sensitive": 0, "type": "ccNumber", "uid": 22, "value": "4111111111111111"},
+        {"deleted": 0, "label": "CVC", "order": 4, "sensitive": 1, "type": "ccCvc", "uid": 23, "value": "123"},
+        {"deleted": 0, "label": "PIN", "order": 5, "sensitive": 1, "type": "ccPin", "uid": 24, "value": "4321"},
+        {"deleted": 0, "label": "Expiry date", "order": 6, "sensitive": 0, "type": "ccExpiry", "uid": 25, "value": "06/30"}
+      ],
+      "folders": [], "note": "Backup card", "subtitle": "**** 1111", "template_type": "creditcard.default", "title": "Travel card",
+      "trashed": 0, "updated_at": 1764936000, "uuid": "1b5f2c3d-0000-4000-8000-000000000011"
+    },
+    {
+      "archived": 0, "category": "note", "createdAt": 1764936000, "favorite": 0, "folders": [], "note": "Door code 4512",
+      "subtitle": "", "template_type": "note.default", "title": "Office door", "trashed": 0, "updated_at": 1764936000,
+      "uuid": "1b5f2c3d-0000-4000-8000-000000000012"
+    },
+    {
+      "archived": 0, "category": "login", "createdAt": 1764936000, "favorite": 0,
+      "fields": [{"deleted": 0, "label": "Password", "order": 1, "sensitive": 1, "type": "password", "uid": 30, "value": "Old-pass-0"}],
+      "folders": [], "note": "", "subtitle": "", "template_type": "login.default", "title": "Old shop", "trashed": 1,
+      "updated_at": 1764936000, "uuid": "1b5f2c3d-0000-4000-8000-000000000013"
+    }
+  ]
+}
