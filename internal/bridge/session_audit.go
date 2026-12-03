@@ -9,8 +9,7 @@ import (
 // FilterSessionAudit removes command previews when the reader has limited session access.
 // The audit records name the machine but carry no enrolment identifier. A machine-bound
 // reader can retrieve commands from the corresponding authorised session instead. A reader
-// with access to all machines keeps the previews of every machine but the critical ones it
-// does not reach. What was done on a Kubernetes cluster (the kube_ actions: requests, their
+// with access to all machines keeps the previews of every machine. What was done on a Kubernetes cluster (the kube_ actions: requests, their
 // bodies, sessions in pods) keeps its detail, path and body for an owner and for whoever covers
 // the cluster with the scopes that read sessions; anyone else sees who did what to which
 // resource, without them.
