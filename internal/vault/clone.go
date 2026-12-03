@@ -87,6 +87,9 @@ func (s *Service) Clone(ctx context.Context, p store.Principal, via, id string, 
 		if err := s.validate(it.Type, &c); err != nil {
 			return err
 		}
+		if err := st.policy.allowType(it.Type); err != nil {
+			return err
+		}
 		next := &itemRow{ID: newID(), Schema: schema, Type: it.Type, Name: name, Reprompt: it.Reprompt, Created: st.now,
 			CreatedBy: w.name(), Updated: st.now, UpdatedBy: w.name(), Version: 1}
 		if next.Name == "" {

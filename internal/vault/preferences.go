@@ -90,9 +90,14 @@ type PreferencesInput struct {
 	Excluded    *[]string   `json:"excluded_global_equivalent_domains,omitempty"`
 }
 
-func (r prefsRow) view() Preferences {
-	out := Preferences{LockTimeout: r.lockTimeout(), LockTimeouts: slices.Clone(LockTimeouts), Equivalent: [][]string{},
+func (r prefsRow) view(policy Policies) Preferences {
+	out := Preferences{LockTimeout: policy.capLock(r.lockTimeout()), Equivalent: [][]string{},
 		Excluded: []string{}, Global: make([]EquivalentGroup, 0, len(globalEquivalents))}
+	for _, t := range LockTimeouts { // those an owner's policy allows
+		if policy.capLock(t) == t {
+			out.LockTimeouts = append(out.LockTimeouts, t)
+		}
+	}
 	for _, g := range r.Custom {
 		out.Equivalent = append(out.Equivalent, slices.Clone(g))
 	}
@@ -110,7 +115,7 @@ func (s *Service) Preferences(p store.Principal) (Preferences, error) {
 		if !w.person() {
 			return ErrDenied
 		}
-		out = st.prefsOf(w.user).view()
+		out = st.prefsOf(w.user).view(st.policy)
 		return nil
 	})
 	return out, err
@@ -123,6 +128,9 @@ func (s *Service) SetPreferences(ctx context.Context, p store.Principal, via str
 	}
 	if in.LockTimeout != nil && !slices.Contains(LockTimeouts, *in.LockTimeout) {
 		return Preferences{}, inputErr("lock_timeout is " + strings.Join(LockTimeouts, ", "))
+	}
+	if in.LockTimeout != nil && s.Policies().capLock(*in.LockTimeout) != *in.LockTimeout {
+		return Preferences{}, policyErr("an owner's policy allows a vault timeout of at most " + s.Policies().MaxLockTimeout)
 	}
 	var custom [][]string
 	if in.Equivalent != nil {
@@ -174,7 +182,7 @@ func (s *Service) SetPreferences(ctx context.Context, p store.Principal, via str
 			}
 			st.record(w.event(via, "vault.preferences", w.user, strings.Join(changed, "; ")))
 		}
-		out = r.view()
+		out = r.view(st.policy)
 		return nil
 	})
 	return out, err

@@ -22,6 +22,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/openlinkos/beacon/internal/exercise"
+	"github.com/openlinkos/beacon/internal/vault"
 )
 
 // Severities are the alert severities the bridge knows, from the most to the least urgent.
@@ -136,6 +137,8 @@ type Credentials struct {
 	// two-step login with an authenticator app, fetched whole (nothing of the vault leaves Beacon); off
 	// unless an owner switches it on.
 	TwoFactorDirectoryCheck bool `json:"two_factor_directory_check,omitempty"`
+	// Policies are the owners' rules for everyone's vault (vault.Policies).
+	Policies vault.Policies `json:"policies,omitzero"`
 	// AttachmentMaxMiB is the most one file attached to an item may hold, in MiB (0: 100).
 	AttachmentMaxMiB int `json:"attachment_max_mib,omitempty"`
 	// AttachmentVaultMaxMiB is the most a vault's attachments may hold together, in MiB: each person's
@@ -533,6 +536,9 @@ func (c *Config) validate() error {
 	}
 	if n := c.Credentials.AttachmentVaultMaxMiB; n < 0 || n > 1<<20 {
 		bad("credentials.attachment_vault_max_mib is 0 (no limit) to 1048576")
+	}
+	if err := c.Credentials.Policies.Check(); err != nil {
+		bad("credentials.policies: %v", err)
 	}
 	if n := c.Credentials.SendFileMaxMiB; n < 0 || n > MaxAttachmentMiB {
 		bad("credentials.send_file_max_mib is 1 to 4096 (0: 100)")

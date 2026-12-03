@@ -127,6 +127,21 @@ A person's permission on a shared item is what their collections give together: 
 
 With `edit_except_secrets` a person changes what they see: the name and notes, a login's username and addresses, text and yes/no fields, a card's holder, brand and expiry, an identity's details. A change is refused when it sends a secret (even the one already there, so that nobody can test a guess), a hidden field's value or a new key pair, or when it changes the hidden fields, an SSH key, where an API credential's secret is sent (its endpoint, method or header) or the item's collections; the secrets stay as they were. They may add items with secrets they type, clone an item (the copy has no secrets) and upload files, but never download or delete one. As with `view_without_secrets`, the browser extension neither copies nor fills such a login for them. A login's addresses decide where the extension offers it to the others, so give this permission to people you would trust with that.
 
+## Policies {#policies}
+
+Owners set rules for everyone's vault in **Vault › Tools › Settings › Policies** (`credentials.policies` in the vault's settings), as Bitwarden's organisation policies. Beacon holds to them on the server, whatever a client sends; the console follows them so that nobody meets a refusal (`403 vault.policy`, saying which policy):
+
+| Policy | `credentials.policies` | What it does |
+| --- | --- | --- |
+| Keep new items in collections | `no_personal_vault: true` | Nobody creates, clones or imports an item into a personal vault, as Bitwarden's "Remove individual vault". Items already there stay |
+| Turn Send off | `no_send: true` | No new Sends and no changes to the ones there are, as Bitwarden's "Remove Send". They work until they expire, or are deleted |
+| Longest vault timeout | `max_lock_timeout: 1h` | Nobody chooses a longer [timeout](#lock), nor "on browser restart"; a longer one chosen before counts as this |
+| Item types nobody may create | `removed_types: [card]` | As Bitwarden's "Remove card item type". Items of the type keep working |
+| Default match for addresses | `default_match: host` | How a login's address that names no match type matches: `domain` (the base domain, as without the policy), `host`, `starts_with`, `exact` or `never` ([How addresses match](#matching)) |
+| Password generator | `generator: {min_length: 20, digits: true, min_symbols: 2}` | The least the generator makes, in the console and through `POST /api/v1/vault/generate`: a length, the kinds of character (`uppercase`, `lowercase`, `digits`, `symbols`) and the least digits and symbols |
+
+Requiring two-step sign-in is the people's policy ([Two-factor sign-in](people.md#two-factor-sign-in)). Beacon has no rules for the sign-in password beyond its least length, and no policy for Send's options.
+
 ## Agents: use without seeing {#agents}
 
 An agent gets nothing in the vault until someone with `manage` gives it a grant on an item or a whole collection, until a time at most 365 days away:

@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
-import { api, ApiError, apiURL, csrf, errorText } from '../../lib/api'
+import { api, ApiError, apiURL, csrf, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { Field, Modal } from '../../ui'
 import { lockedBy } from './lock'
@@ -391,6 +391,45 @@ export const defaultPasswordOptions: PasswordOptions = {
 }
 
 const symbolSet = '!@#$%^&*-_=+?'
+
+// VaultPolicies are the owners' policies (internal/vault/policies.go), as GET /vault gives them. The
+// server holds to them whatever the console sends; the console follows them so nobody meets a refusal.
+export type GeneratorPolicy = { min_length?: number; uppercase?: boolean; lowercase?: boolean; digits?: boolean; symbols?: boolean; min_digits?: number; min_symbols?: number }
+export type VaultPolicies = {
+  generator?: GeneratorPolicy; no_personal_vault?: boolean; no_send?: boolean; max_lock_timeout?: string
+  removed_types?: string[]; default_match?: string
+}
+
+export function useVaultPolicies(): VaultPolicies {
+  return useResource<{ policies?: VaultPolicies }>('/vault').data?.policies ?? {}
+}
+
+// applyPolicy raises password options to the generator policy, as the server does.
+export function applyPolicy(o: PasswordOptions, g?: GeneratorPolicy): PasswordOptions {
+  if (!g) return o
+  return {
+    ...o,
+    length: Math.max(o.length, g.min_length ?? 0),
+    uppercase: o.uppercase || !!g.uppercase,
+    lowercase: o.lowercase || !!g.lowercase,
+    digits: o.digits || !!g.digits || (g.min_digits ?? 0) > 0,
+    symbols: o.symbols || !!g.symbols || (g.min_symbols ?? 0) > 0,
+    min_digits: Math.max(o.min_digits, g.min_digits ?? 0),
+    min_symbols: Math.max(o.min_symbols, g.min_symbols ?? 0),
+  }
+}
+
+// policyWords says in a line what the generator policy asks for, or '' when there is none.
+export function policyWords(t: (s: string, v?: Record<string, string | number>) => string, g?: GeneratorPolicy): string {
+  if (!g) return ''
+  const parts: string[] = []
+  if (g.min_length) parts.push(t('at least {count} characters', { count: g.min_length }))
+  if (g.uppercase) parts.push(t('capitals'))
+  if (g.lowercase) parts.push(t('small letters'))
+  if (g.digits || g.min_digits) parts.push(g.min_digits ? t('at least {count} digits', { count: g.min_digits }) : t('digits'))
+  if (g.symbols || g.min_symbols) parts.push(g.min_symbols ? t('at least {count} symbols', { count: g.min_symbols }) : t('symbols'))
+  return parts.length ? t('An owner\'s policy asks for {what}.', { what: parts.join(', ') }) : ''
+}
 
 function randomBelow(n: number): number {
   const limit = Math.floor(0x100000000 / n) * n

@@ -17,7 +17,7 @@ import { ItemEditor } from './editor'
 import { EmergencyBanner } from './emergency'
 import { GrantsPanel } from './grants'
 import { lockVault, lockedBy, useLock } from './lock'
-import { ItemIcon, canEdit, canManage, canSeeSecrets, folderTree, hostOf, itemTypes, permissionLabels, subtitle, typeOf, usePassword } from './shared'
+import { ItemIcon, canEdit, canManage, canSeeSecrets, folderTree, hostOf, itemTypes, permissionLabels, subtitle, typeOf, usePassword, useVaultPolicies } from './shared'
 import type { Collection, Folder, FolderNode, Item, ItemType, TOTPCode } from './shared'
 
 const filterKeys = ['type', 'folder', 'collection', 'favourite', 'trash', 'q'] as const
@@ -94,10 +94,11 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
         : filter.collection ? (filter.collection === 'personal' ? t('My vault') : collections.data?.collections.find(c => c.id === filter.collection)?.name ?? t('Collection'))
           : t('All items')
 
+  const policies = useVaultPolicies()
   const newButton = (
     <Menu
       label={t('New item')}
-      items={itemTypes.map(x => ({ label: t(x.label), icon: x.icon, onSelect: () => setEditing({ type: x.type }) }))}
+      items={itemTypes.filter(x => !policies.removed_types?.includes(x.type)).map(x => ({ label: t(x.label), icon: x.icon, onSelect: () => setEditing({ type: x.type }) }))}
     />
   )
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-bc9bce4e
+sourceHash: sha256-79883519
 ---
 
 # 密码库
@@ -130,6 +130,21 @@ sh scripts/build-extension.sh   # contrib/browser-extension/dist/chrome、dist/f
 一个人对共享条目的权限，是此人在该条目所属各集合中的权限合起来的结果：一个集合给 `view`、另一个给 `edit_except_secrets`，合起来就是 `edit`。文件夹和收藏只要求此人能看到该条目。
 
 有 `edit_except_secrets` 权限的人可以修改自己看得到的内容：名称和备注，登录项的用户名和地址，文本和是/否字段，银行卡的持卡人、品牌和有效期，身份的各项信息。如果修改中带有密钥（即使是原有的那个，这样谁也无法借此验证猜测）、隐藏字段的值或新的密钥对，或者修改了隐藏字段、SSH 密钥、API 凭据的密钥发往何处（端点、方法或请求头）或条目所属的集合，修改就会被拒绝；密钥保持原样。他们可以添加条目并填入自己输入的密钥，可以克隆条目（副本不含密钥），可以上传文件，但从不能下载或删除文件。和 `view_without_secrets` 一样，浏览器扩展不会为他们复制或填写这样的登录项。登录项的地址决定扩展在哪些网站上把它列给其他人，所以请只把这项权限交给你在这一点上信得过的人。
+
+## 策略 {#policies}
+
+所有者可以在**密码库 › 工具 › 设置 › 策略**里为所有人的密码库设定规则（密码库设置中的 `credentials.policies`），相当于 Bitwarden 的组织策略。无论客户端发来什么，Beacon 都在服务端强制执行；控制台也会遵循这些策略，免得有人碰到拒绝（`403 vault.policy`，并说明是哪条策略）：
+
+| 策略 | `credentials.policies` | 作用 |
+| --- | --- | --- |
+| 新条目必须放进集合 | `no_personal_vault: true` | 任何人都不能在个人密码库里新建、克隆或导入条目，相当于 Bitwarden 的“移除个人密码库”。已有的条目保留 |
+| 关闭 Send | `no_send: true` | 不能新建 Send，也不能修改现有的 Send，相当于 Bitwarden 的“移除 Send”。现有的 Send 在过期或被删除前照常可用 |
+| 最长锁定时间 | `max_lock_timeout: 1h` | 任何人都不能选择更长的[锁定时间](#lock)，也不能选“浏览器重启时”；之前选的更长时间按这个算 |
+| 禁止新建的条目类型 | `removed_types: [card]` | 相当于 Bitwarden 的“移除银行卡条目类型”。已有的该类型条目照常可用 |
+| 地址的默认匹配方式 | `default_match: host` | 登录地址没有指定匹配方式时怎样匹配：`domain`（基础域名，和没有这条策略时一样）、`host`、`starts_with`、`exact` 或 `never`（[地址怎样匹配](#matching)） |
+| 密码生成器 | `generator: {min_length: 20, digits: true, min_symbols: 2}` | 生成器至少要做到的：长度、字符种类（`uppercase`、`lowercase`、`digits`、`symbols`），以及数字和符号的最少个数。控制台和 `POST /api/v1/vault/generate` 都遵循 |
+
+要求两步验证登录属于人员的策略（[两步验证登录](people.md#two-factor-sign-in)）。除了最短长度，Beacon 对登录密码没有其他规则，也没有针对 Send 选项的策略。
 
 ## Agent：能用，看不到 {#agents}
 

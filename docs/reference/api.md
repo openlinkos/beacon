@@ -483,6 +483,7 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 | `vault.rate_limited` | 429 | Too many reveals, uses or wrong passwords; wait a few minutes |
 | `vault.collection_not_empty` | 409 | Items are only in this collection; move or delete them first |
 | `vault.exposed_check_off` | 409 | An owner has not switched `credentials.exposed_password_check` on |
+| `vault.policy` | 403 | An owner's vault policy forbids it; the message says which ([Policies](../guide/vault.md#policies)) |
 | `vault.breach_check_off` | 409 | No owner has saved a Have I Been Pwned API key (`hibp_api_key`) for the breach report |
 | `vault.upstream` | 503 | The API credential's service could not be reached |
 | `vault.anchor_pending` | 503 | A change was written; its rollback anchor is awaiting verification |

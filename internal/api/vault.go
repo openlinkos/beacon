@@ -152,6 +152,10 @@ func vaultError(w http.ResponseWriter, err error) {
 			return
 		}
 	}
+	if errors.Is(err, vault.ErrPolicy) { // says which policy
+		writeError(w, http.StatusForbidden, "vault.policy", err.Error())
+		return
+	}
 	if errors.Is(err, vault.ErrInput) {
 		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
 		return
@@ -205,6 +209,7 @@ func vaultStatus(w http.ResponseWriter, _ *http.Request, p store.Principal, v *v
 		"recent_window_seconds":      int(vault.RecentWindow / time.Second),
 		"exposed_check":              v.ExposedCheckOn(),
 		"breach_check":               v.BreachCheckOn(),
+		"policies":                   v.Policies(),
 		"import_formats":             vault.ImportFormats,
 		"types":                      vault.Types,
 		"permissions":                vault.Permissions,
@@ -458,12 +463,12 @@ func vaultRevokeGrant(w http.ResponseWriter, r *http.Request, p store.Principal,
 	vaultAnswer(w, http.StatusNoContent, nil, v.RevokeGrant(r.Context(), p, "api", r.PathValue("id")))
 }
 
-func vaultGenerate(w http.ResponseWriter, r *http.Request, _ store.Principal, _ *vault.Service) {
+func vaultGenerate(w http.ResponseWriter, r *http.Request, _ store.Principal, v *vault.Service) {
 	var in vault.GeneratorInput
 	if !readOptional(w, r, &in) {
 		return
 	}
-	g, err := vault.Generate(in)
+	g, err := vault.Generate(v.Policies().ApplyGenerator(in))
 	vaultAnswer(w, http.StatusOK, g, err)
 }
 

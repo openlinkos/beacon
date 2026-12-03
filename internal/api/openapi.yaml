@@ -92,7 +92,7 @@ components:
             agent.not_found, agent.exists,
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
-            vault.collection_not_empty, vault.exposed_check_off, vault.breach_check_off, vault.upstream, vault.unavailable, vault.anchor_pending,
+            vault.collection_not_empty, vault.exposed_check_off, vault.breach_check_off, vault.policy, vault.upstream, vault.unavailable, vault.anchor_pending,
             vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.locked,
             send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
