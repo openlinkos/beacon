@@ -15,7 +15,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 53 | 12 | 2 | 1 |
+| Uptime Kuma | 54 | 11 | 2 | 1 |
 | JumpServer | 38 | 5 | 8 | 5 |
 | Vaultwarden and Bitwarden | 33 | 10 | 10 | 1 |
 
@@ -32,7 +32,7 @@ Beacon is closest to the three where they meet what agents need: checks of HTTP 
 | A JSON query with a comparison | Partial | A dotted path compared with `==`, `!=`, `<`, `<=`, `>`, `>=` or `contains`; no JSONata expressions ([Monitor types](../guide/monitoring.md#types)) |
 | TCP port | Yes | With TLS, and lines to send and expect ([Monitor types](../guide/monitoring.md#types)) |
 | Ping | Yes | [Monitor types](../guide/monitoring.md#types) |
-| DNS records, with a chosen resolver | Partial | A, AAAA, CNAME, MX, NS, TXT, SRV and PTR; no CAA or SOA ([Monitor types](../guide/monitoring.md#types)) |
+| DNS records, with a chosen resolver | Yes | A, AAAA, CNAME, MX, NS, TXT, SRV, PTR, CAA and SOA ([Monitor types](../guide/monitoring.md#types)) |
 | Push: a job reports in | Yes | [Push monitors](../guide/heartbeats.md#make-a-push-monitor) |
 | Docker container | Partial | Asks the Docker Engine on each probe's own host; Beacon keeps no list of Docker hosts to ask ([Docker containers](../guide/monitoring.md#docker)) |
 | A group of monitors | Yes | [Monitor types](../guide/monitoring.md#types) |
@@ -361,7 +361,7 @@ Every row above marked Partial or No, in one place.
 
 **Monitoring, against Uptime Kuma:**
 
-- Partial: JSON queries (a path, not JSONata); DNS (no CAA or SOA); Docker (each probe's own host only); MongoDB (no command of your own); gRPC (health service only); Kafka (SASL/PLAIN only); SNMP (no v3); game servers (Minecraft and the Source engine only); HTTP authentication (no NTLM); notification services (28 against about 90); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
+- Partial: JSON queries (a path, not JSONata); Docker (each probe's own host only); MongoDB (no command of your own); gRPC (health service only); Kafka (SASL/PLAIN only); SNMP (no v3); game servers (Minecraft and the Source engine only); HTTP authentication (no NTLM); notification services (28 against about 90); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
 - No: a real browser and Tailscale monitors.
 
 **The bastion, against JumpServer:**

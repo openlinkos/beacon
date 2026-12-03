@@ -23,8 +23,8 @@ func (p *Prober) dns(ctx context.Context, m DNSModule, name string) Result {
 	if res == nil {
 		res = net.DefaultResolver
 	}
-	if m.Server != "" {
-		server := m.Server
+	server := m.Server
+	if server != "" {
 		if _, _, err := net.SplitHostPort(server); err != nil {
 			server = net.JoinHostPort(strings.Trim(server, "[]"), "53")
 		}
@@ -33,7 +33,13 @@ func (p *Prober) dns(ctx context.Context, m DNSModule, name string) Result {
 			return d.DialContext(ctx, network, server)
 		}}
 	}
-	answers, err := lookup(ctx, res, m.QueryType, name)
+	var answers []string
+	var err error
+	if _, raw := rawTypes[m.QueryType]; raw {
+		answers, err = rawLookup(ctx, server, m.QueryType, name)
+	} else {
+		answers, err = lookup(ctx, res, m.QueryType, name)
+	}
 	if err != nil {
 		var de *net.DNSError
 		if ctx.Err() != nil || errors.As(err, &de) && de.IsTimeout {

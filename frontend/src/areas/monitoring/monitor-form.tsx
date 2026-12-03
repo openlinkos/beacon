@@ -70,7 +70,7 @@ function servicePort(m: Monitor): number | undefined {
 }
 
 const operators = ['==', '!=', '<', '<=', '>', '>=', 'contains']
-const dnsTypes = ['A', 'AAAA', 'CNAME', 'MX', 'NS', 'TXT', 'SRV', 'PTR']
+const dnsTypes = ['A', 'AAAA', 'CNAME', 'MX', 'NS', 'TXT', 'SRV', 'PTR', 'CAA', 'SOA']
 
 function blank(type: MonitorType): Monitor {
   return { id: '', name: '', type, interval: type === 'push' ? 300 : 60, retries: 1, severity: 'critical' }
