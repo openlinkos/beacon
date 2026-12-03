@@ -45,6 +45,29 @@ func labelsArg(s string) (map[string]string, error) {
 	return out, nil
 }
 
+// databasesArg reads port=kind,port=kind: the ports behind a machine that are databases.
+func databasesArg(s string) ([]store.MachineDatabase, error) {
+	out := []store.MachineDatabase{}
+	for _, d := range list(s) {
+		p, kind, ok := strings.Cut(d, "=")
+		port, err := strconv.Atoi(p)
+		if !ok || err != nil {
+			return nil, fmt.Errorf("database port %q: write port=kind, kind postgres or mysql", d)
+		}
+		out = append(out, store.MachineDatabase{Port: port, Kind: kind})
+	}
+	return out, nil
+}
+
+// databasesText writes database ports as port=kind.
+func databasesText(list []store.MachineDatabase) string {
+	var parts []string
+	for _, d := range list {
+		parts = append(parts, fmt.Sprintf("%d=%s", d.Port, d.Kind))
+	}
+	return strings.Join(parts, ",")
+}
+
 // accountsArg reads name,name:note…
 func accountsArg(s string) []store.MachineAccount {
 	var out []store.MachineAccount
@@ -371,19 +394,20 @@ func machineGroupCmd(args []string, stdout, stderr io.Writer) int {
 	return 2
 }
 
-// machineSetCmd handles machine set NAME [-accounts …] [-labels …] [-groups …] [-platform …] [-note …] [-critical …].
+// machineSetCmd handles machine set NAME [-accounts …] [-labels …] [-groups …] [-databases …] [-platform …] [-note …] [-critical …].
 func machineSetCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("machine set", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	accounts := fs.String("accounts", "", "every account, the default first: name or name:note, comma-separated")
 	labels := fs.String("labels", "", "every label: key=value, comma-separated (\"-\" for none)")
 	groups := fs.String("groups", "", "every machine group it sits in, comma-separated (\"-\" for none)")
+	databases := fs.String("databases", "", "every port behind it that is a database: port=postgres or port=mysql, comma-separated (\"-\" for none: 5432 and 3306 are read as theirs)")
 	platform := fs.String("platform", "", "linux or other")
 	note := fs.String("note", "", "what the machine is")
 	critical := fs.String("critical", "", "true or false")
 	pos, ok := positional(fs, args)
 	if !ok || len(pos) != 1 {
-		fmt.Fprintln(stderr, "machine set NAME [-accounts a,b:note] [-labels k=v,…] [-groups g,…] [-platform linux|other] [-note TEXT] [-critical true|false]")
+		fmt.Fprintln(stderr, "machine set NAME [-accounts a,b:note] [-labels k=v,…] [-groups g,…] [-databases port=kind,…] [-platform linux|other] [-note TEXT] [-critical true|false]")
 		return 2
 	}
 	var up sshgate.MachineUpdate
@@ -410,6 +434,17 @@ func machineSetCmd(args []string, stdout, stderr io.Writer) int {
 			g = list(*groups)
 		}
 		up.Groups = &g
+	}
+	if set["databases"] {
+		d := []store.MachineDatabase{}
+		if *databases != "-" {
+			var err error
+			if d, err = databasesArg(*databases); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+		}
+		up.Databases = &d
 	}
 	if set["platform"] {
 		up.Platform = platform
@@ -438,8 +473,8 @@ func machineSetCmd(args []string, stdout, stderr io.Writer) int {
 	for _, a := range v.Accounts {
 		names = append(names, a.Name)
 	}
-	fmt.Fprintf(stdout, "machine %s: accounts %s; groups %s; labels %s; version %d\n", v.Name, strings.Join(names, ","),
-		strings.Join(v.Groups, ","), labelsText(v.Labels), v.Version)
+	fmt.Fprintf(stdout, "machine %s: accounts %s; groups %s; labels %s; databases %s; version %d\n", v.Name, strings.Join(names, ","),
+		strings.Join(v.Groups, ","), labelsText(v.Labels), databasesText(v.Databases), v.Version)
 	return 0
 }
 

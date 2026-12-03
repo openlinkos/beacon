@@ -103,6 +103,43 @@ func newTargetWith(t *testing.T, ca ssh.PublicKey, change func(*ssh.ServerConfig
 	return tg
 }
 
+// forwardPort connects a forwarded port to the address it names, as sshd does, closing each direction's
+// write side when the other's read side ends.
+func forwardPort(nch ssh.NewChannel) {
+	var p struct {
+		Host     string
+		Port     uint32
+		OrigHost string
+		OrigPort uint32
+	}
+	if err := ssh.Unmarshal(nch.ExtraData(), &p); err != nil {
+		_ = nch.Reject(ssh.ConnectionFailed, "bad forward")
+		return
+	}
+	nc, err := net.Dial("tcp", net.JoinHostPort(p.Host, fmt.Sprint(p.Port)))
+	if err != nil {
+		_ = nch.Reject(ssh.ConnectionFailed, err.Error())
+		return
+	}
+	ch, reqs, err := nch.Accept()
+	if err != nil {
+		_ = nc.Close()
+		return
+	}
+	go ssh.DiscardRequests(reqs)
+	done := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(nc, ch)
+		_ = nc.(*net.TCPConn).CloseWrite()
+		close(done)
+	}()
+	_, _ = io.Copy(ch, nc)
+	_ = ch.CloseWrite()
+	<-done
+	_ = ch.Close()
+	_ = nc.Close()
+}
+
 // serve answers one connection to the machine's sshd: dialled, or handed over by a connector.
 func (tg *target) serve(nc net.Conn) {
 	cfg, home := tg.cfg, tg.home
@@ -114,6 +151,8 @@ func (tg *target) serve(nc net.Conn) {
 	for nch := range chans {
 		if nch.ChannelType() == "direct-tcpip" {
 			tg.forwardRequests.Add(1)
+			go forwardPort(nch)
+			continue
 		}
 		if nch.ChannelType() != "session" {
 			_ = nch.Reject(ssh.Prohibited, "sessions only")

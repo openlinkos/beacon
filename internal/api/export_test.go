@@ -187,3 +187,48 @@ func TestExportRecordsAndSessions(t *testing.T) {
 		t.Errorf("unlocking a session that does not exist: %d %v", code, out)
 	}
 }
+
+// TestSQLStatementRecords: statements sent to a database through a forward are command records of kind
+// sql, filtered by kind, with their database, user and whether they were prepared, in JSON and in CSV;
+// a machine's database ports are set through PATCH and checked.
+func TestSQLStatementRecords(t *testing.T) {
+	e, c, _ := bastionSetup(t)
+	op := e.Token(t, "op", "status:read", "machines:ssh", "machines:write")
+	for _, r := range []store.CommandRecord{
+		{Session: "20261203-101500-abcdef-1", Actor: "op", Via: "ssh", Kind: "exec", Machine: "web", Account: "deploy", Command: "uptime"},
+		{Session: "20261203-101600-abcdef-1", Actor: "op", Via: "ssh", Kind: store.KindSQL, Machine: "web", Account: "deploy",
+			Command: "SELECT * FROM orders WHERE id = $1", Database: "shop", DatabaseUser: "app", Prepared: true},
+	} {
+		if err := e.Store.RecordCommand(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, out := c.do("GET", "/api/v1/commands?kind=sql", op, "")
+	cmds, _ := out["commands"].([]any)
+	if code != 200 || out["total"] != float64(1) || len(cmds) != 1 {
+		t.Fatalf("kind=sql: %d %v", code, out)
+	}
+	if got := cmds[0].(map[string]any); got["database"] != "shop" || got["database_user"] != "app" || got["prepared"] != true || got["kind"] != "sql" {
+		t.Errorf("a statement's record: %v", got)
+	}
+	if code, out := c.do("GET", "/api/v1/commands?q=FROM+orders", op, ""); code != 200 || out["total"] != float64(1) {
+		t.Errorf("searching statements: %d %v", code, out)
+	}
+	resp, body := c.get("/api/v1/commands?format=csv&kind=sql", op, "")
+	rows := readCSV(t, resp, body)
+	if len(rows) != 2 || strings.Join(rows[0][17:], ",") != "database,database_user,prepared" || strings.Join(rows[1][17:], ",") != "shop,app,true" ||
+		rows[1][7] != "sql" || rows[1][10] != "SELECT * FROM orders WHERE id = $1" {
+		t.Errorf("CSV: %q", rows)
+	}
+
+	code, out = c.do("PATCH", "/api/v1/machines/web", op, `{"databases": [{"port": 15432, "kind": "postgres"}]}`)
+	if dbs, _ := out["databases"].([]any); code != 200 || len(dbs) != 1 || dbs[0].(map[string]any)["port"] != float64(15432) {
+		t.Errorf("database ports: %d %v", code, out)
+	}
+	if code, out := c.do("PATCH", "/api/v1/machines/web", op, `{"databases": [{"port": 15432, "kind": "redis"}]}`); code != 400 || out["code"] != "bad_input" {
+		t.Errorf("a kind that is no database's: %d %v", code, out)
+	}
+	if code, out := c.do("GET", "/api/v1/machines/db", op, ""); code != 200 || out["machine"].(map[string]any)["databases"] == nil {
+		t.Errorf("a machine declaring none lists none: %d %v", code, out)
+	}
+}

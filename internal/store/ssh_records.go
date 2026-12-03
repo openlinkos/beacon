@@ -17,25 +17,36 @@ import (
 
 // CommandRecord is one command run on a machine. Offset is where it starts in its session's recording,
 // in seconds; Risk is high when an alert rule matched it, blocked when a block rule refused it.
+//
+// A statement sent to a database through a forwarded port is a command record of kind sql (KindSQL): its
+// session is the forward, Offset how far into it the statement came, Command the statement's text,
+// Database and DatabaseUser the database and the user it went to as the client asked for them, and
+// Prepared says it was prepared to run later, perhaps many times, with parameters that are not recorded.
 type CommandRecord struct {
-	Seq       uint64    `json:"seq"`
-	Time      time.Time `json:"time"`
-	Session   string    `json:"session"`
-	Offset    float64   `json:"offset"`
-	Actor     string    `json:"actor"`
-	Person    string    `json:"person,omitempty"`
-	Agent     string    `json:"agent,omitempty"`
-	Principal string    `json:"principal,omitempty"`
-	Via       string    `json:"via"`
-	Kind      string    `json:"kind"` // shell, exec, job
-	Machine   string    `json:"machine"`
-	Account   string    `json:"account,omitempty"`
-	Command   string    `json:"command"`
-	Exit      *int      `json:"exit,omitempty"`
-	Ms        int64     `json:"duration_ms,omitempty"`
-	Risk      string    `json:"risk,omitempty"`
-	Rule      string    `json:"rule,omitempty"`
+	Seq          uint64    `json:"seq"`
+	Time         time.Time `json:"time"`
+	Session      string    `json:"session"`
+	Offset       float64   `json:"offset"`
+	Actor        string    `json:"actor"`
+	Person       string    `json:"person,omitempty"`
+	Agent        string    `json:"agent,omitempty"`
+	Principal    string    `json:"principal,omitempty"`
+	Via          string    `json:"via"`
+	Kind         string    `json:"kind"` // shell, exec, job or sql
+	Machine      string    `json:"machine"`
+	Account      string    `json:"account,omitempty"`
+	Command      string    `json:"command"`
+	Exit         *int      `json:"exit,omitempty"`
+	Ms           int64     `json:"duration_ms,omitempty"`
+	Risk         string    `json:"risk,omitempty"`
+	Rule         string    `json:"rule,omitempty"`
+	Database     string    `json:"database,omitempty"`
+	DatabaseUser string    `json:"database_user,omitempty"`
+	Prepared     bool      `json:"prepared,omitempty"`
 }
+
+// KindSQL is the kind of a command record that is a statement sent to a database through a forward.
+const KindSQL = "sql"
 
 // Risks a command record can carry.
 const (
@@ -45,26 +56,35 @@ const (
 
 // commandContext is what a command record keeps beyond the event's own fields.
 type commandContext struct {
-	Session   string  `json:"session"`
-	Offset    float64 `json:"offset"`
-	Agent     string  `json:"agent,omitempty"`
-	Principal string  `json:"principal,omitempty"`
-	Account   string  `json:"account,omitempty"`
-	Exit      *int    `json:"exit,omitempty"`
-	Ms        int64   `json:"ms,omitempty"`
-	Rule      string  `json:"rule,omitempty"`
+	Session      string  `json:"session"`
+	Offset       float64 `json:"offset"`
+	Agent        string  `json:"agent,omitempty"`
+	Principal    string  `json:"principal,omitempty"`
+	Account      string  `json:"account,omitempty"`
+	Exit         *int    `json:"exit,omitempty"`
+	Ms           int64   `json:"ms,omitempty"`
+	Rule         string  `json:"rule,omitempty"`
+	Database     string  `json:"database,omitempty"`
+	DatabaseUser string  `json:"database_user,omitempty"`
+	Prepared     bool    `json:"prepared,omitempty"`
 }
 
 // RecordCommand appends a command record.
-func (s *Store) RecordCommand(r CommandRecord) error {
-	if r.Time.IsZero() {
-		r.Time = s.now().UTC()
+func (s *Store) RecordCommand(r CommandRecord) error { return s.RecordCommands([]CommandRecord{r}) }
+
+// RecordCommands appends command records in the order given, in one write.
+func (s *Store) RecordCommands(rs []CommandRecord) error {
+	es := make([]events.Event, 0, len(rs))
+	for _, r := range rs {
+		if r.Time.IsZero() {
+			r.Time = s.now().UTC()
+		}
+		c, _ := json.Marshal(commandContext{Session: r.Session, Offset: r.Offset, Agent: r.Agent, Principal: r.Principal, Account: r.Account,
+			Exit: r.Exit, Ms: r.Ms, Rule: r.Rule, Database: r.Database, DatabaseUser: r.DatabaseUser, Prepared: r.Prepared})
+		es = append(es, events.Event{Time: r.Time, Actor: r.Actor, OnBehalf: r.Person, Via: r.Via, Action: r.Kind,
+			Object: r.Machine, Detail: r.Command, Reason: r.Risk, Context: string(c)})
 	}
-	c, _ := json.Marshal(commandContext{Session: r.Session, Offset: r.Offset, Agent: r.Agent, Principal: r.Principal, Account: r.Account,
-		Exit: r.Exit, Ms: r.Ms, Rule: r.Rule})
-	_, err := s.cmds.Append(events.Event{Time: r.Time, Actor: r.Actor, OnBehalf: r.Person, Via: r.Via, Action: r.Kind,
-		Object: r.Machine, Detail: r.Command, Reason: r.Risk, Context: string(c)})
-	return err
+	return s.cmds.AppendAll(es)
 }
 
 // RecordFilter narrows command records and file transfers. Person matches a person and their agents;
@@ -103,7 +123,7 @@ func (s *Store) CommandRecordsOn(f RecordFilter, machines []string) ([]CommandRe
 		_ = json.Unmarshal([]byte(e.Context), &c)
 		out = append(out, CommandRecord{Seq: e.Seq, Time: e.Time, Session: c.Session, Offset: c.Offset, Actor: e.Actor, Person: e.OnBehalf,
 			Agent: c.Agent, Principal: c.Principal, Via: e.Via, Kind: e.Action, Machine: e.Object, Account: c.Account, Command: e.Detail,
-			Exit: c.Exit, Ms: c.Ms, Risk: e.Reason, Rule: c.Rule})
+			Exit: c.Exit, Ms: c.Ms, Risk: e.Reason, Rule: c.Rule, Database: c.Database, DatabaseUser: c.DatabaseUser, Prepared: c.Prepared})
 	}
 	return out, total, nil
 }
