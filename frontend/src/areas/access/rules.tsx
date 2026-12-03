@@ -11,7 +11,7 @@ import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, PageHeader, Tag, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { actionText, actions, enc, ruleTitle, subjectKey } from './types'
-import type { AccessRule, Action, CommandRule, MachineGroup, MachineList, MachineSelector, Subject, TimeWindow } from './types'
+import type { AccessRule, Action, Cluster, CommandRule, MachineGroup, MachineList, MachineSelector, Subject, TimeWindow } from './types'
 
 type Person = { username: string; display_name: string }
 type Agent = { name: string; owner: string }
@@ -45,7 +45,13 @@ function selectorText(sel: MachineSelector, paths: Map<string, string>, t: (s: s
   return out
 }
 
-const stateTone: Record<string, string> = { active: 'success', scheduled: 'info', expired: 'neutral', disabled: 'neutral' }
+// clusterText says the clusters a rule selects, as selectorText says its machines.
+function clusterText(r: AccessRule, paths: Map<string, string>, t: (s: string) => string): string[] {
+  const sel = r.clusters ?? {}
+  return [...(sel.all ? [t('All clusters')] : []), ...selectorText({ ...sel, all: false }, paths, t)]
+}
+
+const stateTone: Record<string, string> ={ active: 'success', scheduled: 'info', expired: 'neutral', disabled: 'neutral' }
 
 const weekdayWords = [msg('Sun'), msg('Mon'), msg('Tue'), msg('Wed'), msg('Thu'), msg('Fri'), msg('Sat')]
 const weekOrder = [1, 2, 3, 4, 5, 6, 0] // Monday first, as people read a working week
@@ -84,6 +90,10 @@ export function AccessRulesPage() {
     },
     { key: 'subjects', header: t('Who'), value: r => r.subjects.map(subjectKey).join(' '), render: r => <span className="tag-list">{r.subjects.map(s => <SubjectText key={subjectKey(s)} s={s} />)}</span> },
     { key: 'machines', header: t('Machines'), value: r => selectorText(r.machines, paths, t).join(' '), render: r => <span className="tag-list">{selectorText(r.machines, paths, t).map(x => <Tag key={x} name={x} />)}</span> },
+    {
+      key: 'clusters', header: t('Clusters'), phone: false, value: r => clusterText(r, paths, t).join(' '),
+      render: r => clusterText(r, paths, t).length ? <span className="tag-list">{clusterText(r, paths, t).map(x => <Tag key={x} name={x} />)}</span> : <span className="muted-text">—</span>,
+    },
     { key: 'accounts', header: t('As'), phone: false, value: r => (r.accounts ?? []).join(' '), render: r => r.accounts?.length ? r.accounts.join(', ') : <span className="muted-text">{t('Every account')}</span> },
     { key: 'actions', header: t('May'), value: r => r.actions.join(' '), render: r => <span className="tag-list">{r.actions.map(a => <Tag key={a} name={actionText(t, a)} />)}</span> },
     {
@@ -150,9 +160,12 @@ function SubjectsPicker({ value, onChange }: { value: Subject[]; onChange: (v: S
   )
 }
 
-function SelectorPicker({ value, onChange, allLabel }: { value: MachineSelector; onChange: (v: MachineSelector) => void; allLabel: string }) {
+// SelectorPicker picks machines, or with clusters Kubernetes clusters, as rules select them.
+function SelectorPicker({ value, onChange, allLabel, clusters }: { value: MachineSelector; onChange: (v: MachineSelector) => void; allLabel: string; clusters?: boolean }) {
   const { t } = useI18n()
-  const machines = useResource<MachineList>('/machines')
+  const machineList = useResource<MachineList>(clusters ? null : '/machines')
+  const clusterList = useResource<{ clusters: Cluster[] }>(clusters ? '/kubernetes/clusters' : null)
+  const targets: { name: string; critical?: boolean }[] = clusters ? clusterList.data?.clusters ?? [] : machineList.data?.machines ?? []
   const groups = useResource<{ groups: MachineGroup[] }>('/machine-groups')
   const [label, setLabel] = useState('')
   const toggle = (list: string[] | undefined, x: string, on: boolean) => on ? [...(list ?? []), x] : (list ?? []).filter(y => y !== x)
@@ -160,7 +173,7 @@ function SelectorPicker({ value, onChange, allLabel }: { value: MachineSelector;
     <div className="row-editor">
       <label className="check-line"><input type="checkbox" checked={!!value.all} onChange={e => onChange({ ...value, all: e.target.checked })} /> {allLabel}</label>
       <details open={!value.all}>
-        <summary>{t('Or choose machine groups, machines and labels')}</summary>
+        <summary>{clusters ? t('Or choose machine groups, clusters and labels') : t('Or choose machine groups, machines and labels')}</summary>
         <div className="picker-columns">
           <div>
             <h4>{t('Machine groups')}</h4>
@@ -170,9 +183,9 @@ function SelectorPicker({ value, onChange, allLabel }: { value: MachineSelector;
             </ul>
           </div>
           <div>
-            <h4>{t('Machines')}</h4>
+            <h4>{clusters ? t('Clusters') : t('Machines')}</h4>
             <ul className="member-list">
-              {(machines.data?.machines ?? []).map(m => <li key={m.name}><label><input type="checkbox" checked={!!value.names?.includes(m.name)} onChange={e => onChange({ ...value, names: toggle(value.names, m.name, e.target.checked) })} /> {m.name}{m.critical && <span className="pill-status warning">{t('Core')}</span>}</label></li>)}
+              {targets.map(m => <li key={m.name}><label><input type="checkbox" checked={!!value.names?.includes(m.name)} onChange={e => onChange({ ...value, names: toggle(value.names, m.name, e.target.checked) })} /> {m.name}{m.critical && <span className="pill-status warning">{t('Core')}</span>}</label></li>)}
             </ul>
           </div>
         </div>
@@ -237,6 +250,7 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
   const [description, setDescription] = useState(rule?.description ?? '')
   const [subjects, setSubjects] = useState<Subject[]>(rule?.subjects ?? [])
   const [machines, setMachines] = useState<MachineSelector>(rule?.machines ?? {})
+  const [clusters, setClusters] = useState<MachineSelector>(rule?.clusters ?? {})
   const [accounts, setAccounts] = useState((rule?.accounts ?? []).join(', '))
   const [acts, setActs] = useState<Action[]>(rule?.actions ?? ['shell', 'exec', 'upload', 'download', 'copy', 'paste'])
   const [from, setFrom] = useState(localInput(rule?.valid_from))
@@ -252,8 +266,11 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
     e.preventDefault()
     setBusy(true)
     setError('')
+    // the actions on machines when it selects machines, and kube when it selects clusters
+    const selected = (s: MachineSelector) => !!(s.all || s.names?.length || s.groups?.length || s.labels?.length)
     const body = {
-      name, description, subjects, machines, actions: acts, enabled,
+      name, description, subjects, machines, clusters, enabled,
+      actions: [...(selected(machines) ? acts.filter(a => a !== 'kube') : []), ...(selected(clusters) ? ['kube'] : [])],
       accounts: accounts.split(',').map(a => a.trim()).filter(Boolean),
       valid_from: from ? new Date(from).toISOString() : '', valid_until: until ? new Date(until).toISOString() : '',
       sources: sources.split(/[\s,]+/).map(s => s.trim()).filter(Boolean),
@@ -298,6 +315,9 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
             <div className="check-grid">
               {actions.map(a => <label key={a} className="check-line"><input type="checkbox" checked={acts.includes(a)} onChange={e => setActs(e.target.checked ? [...acts, a] : acts.filter(x => x !== a))} /> {actionText(t, a)}</label>)}
             </div>
+          </Field>
+          <Field label={t('Kubernetes clusters')} help={t('Who the rule names uses these clusters through Beacon with kubectl; what they may do in a cluster is its own RBAC. A core cluster is selected only by name.')}>
+            <SelectorPicker clusters value={clusters} onChange={setClusters} allLabel={t('All clusters that are not core, clusters added later included')} />
           </Field>
           <div className="field-pair">
             <Field label={t('Valid from')} htmlFor="ar-from"><input id="ar-from" type="datetime-local" value={from} onChange={e => setFrom(e.target.value)} /></Field>

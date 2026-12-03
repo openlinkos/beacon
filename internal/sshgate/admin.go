@@ -482,7 +482,8 @@ func (g *Gate) CheckCommand(key, machine, command string) (CommandCheck, error) 
 // ---- records of commands and transfers, as a principal may see them
 
 // recordFilter narrows f to what p may see: an owner everything; anyone else the records of the machines
-// enrolled now that it covers.
+// enrolled now that it covers, and of the clusters it covers (store.ClusterTarget). The list is never
+// nil for anyone but an owner, so that covering nothing sees nothing.
 func (g *Gate) recordFilter(p store.Principal, f store.RecordFilter) (store.RecordFilter, []string, bool) {
 	access := g.d.Store.SessionAccess(p)
 	if !access.Details() {
@@ -491,13 +492,13 @@ func (g *Gate) recordFilter(p store.Principal, f store.RecordFilter) (store.Reco
 	if p.IsEvery() {
 		return f, nil, true
 	}
-	var machines []string
+	machines := []string{}
 	for _, m := range g.d.Store.Machines() {
 		if p.Covers(m.Name) {
 			machines = append(machines, m.Name)
 		}
 	}
-	return f, machines, true
+	return f, append(machines, access.ClusterTargets()...), true
 }
 
 // CommandRecords lists the command records p may see, newest first, and how many match.
@@ -539,7 +540,7 @@ func (g *Gate) SessionCommands(ctx context.Context, p store.Principal, id string
 			c.Output = ""
 			out = append(out, c)
 		}
-	case r.Kind == "exec" && r.Command != "":
+	case (r.Kind == "exec" || r.Kind == KindKubeExec) && r.Command != "":
 		c := Command{Command: r.Command, Exit: r.Exit, Started: r.Started, Risk: r.Risk}
 		if !r.Ended.IsZero() {
 			c.Ms = r.Ended.Sub(r.Started).Milliseconds()

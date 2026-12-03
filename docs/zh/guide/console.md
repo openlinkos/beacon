@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b7fcda9e
+sourceHash: sha256-97f9d7f3
 ---
 
 # 运维控制台
@@ -79,6 +79,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 | `/workspace/notifications`、`/workspace/notifications/{id}` | 通知渠道，各带服务商的设置和**发送测试** |
 | `/workspace/machines`、`/workspace/machines/{name}` | 按分组树排列的机器，带标签、账号、连接状态和最近会话；机器的抽屉里有谁能访问它、**检测 SSH**、**打开终端**、给你自己的 `ssh` 用的配置、机器需要的设置和设置历史（[机器和访问](machines.md)）。星标标出你收藏的机器，**收藏**把它们放在这棵树和终端的树的最前面（`PUT /api/v1/machines/{name}/favourite`） |
 | `/workspace/terminal` | 网页终端：左边是你能访问的机器树，每个会话一个标签，可选登录账号，还有基于 SFTP 的文件管理（`?machine=` 直接打开某台机器）。**并排**同时显示两个标签页；**在所有标签页输入**把你输入的内容发到每个打开的会话，上方有横幅提示，每个会话各自检查、各自记录；复制和粘贴遵循访问规则的 `copy` 和 `paste`；核心机器的终端上淡淡地铺着带你名字、时间和会话的水印（`ssh.watermark`）。**终端外观**（滑块图标）选择字号、字体（控制台的等宽字体、JetBrains Mono、Fira Code、Source Code Pro、Cascadia Mono、Menlo、Consolas 或 DejaVu Sans Mono，需已安装）和主题（跟随控制台的浅色或深色，或深色、浅色、Solarized 深色、Solarized 浅色、高对比度）：每个标签页立即生效，并保存在你的账号里，在你登录的每个浏览器上都一样（`PUT /api/v1/me/preferences`）。会话被人锁定的标签页会显示是谁，直到解锁。**共享**把标签页的会话共享给某个人或做成链接，用于观看或观看并输入，旁边的按钮列出谁加入了，可以移除对方或结束共享（[会话、命令和传输](machines.md#sessions)）。Telnet 设备和其他机器一样在标签页里打开，标着 **Telnet**，没有账号可选，也没有文件管理：Beacon 用它保存的登录信息登录（在机器抽屉的**设备登录信息**里设置），否则由你在它的提示符处登录（[Telnet 设备](machines.md#telnet-devices)） |
+| `/workspace/clusters` | Kubernetes 集群：由 Beacon 保管凭据的集群，显示服务器和凭据类型（从不显示凭据的值）；添加、修改、检查和移除集群，下载带有你自己的 `kubectl` 凭据的 kubeconfig，查看它最近的请求（[Kubernetes 集群](kubernetes.md)） |
 | `/workspace/jobs`、`/workspace/jobs/{id}` | 在多台机器上同时执行的命令，以及每台机器的输出和退出码；或者发送到多台机器同一路径的文件（[向多台机器发送文件](machines.md#send-a-file)） |
 | `/workspace/job-schedules` | 定时作业：每隔若干分钟或按 cron 在机器上运行的命令，每次运行都是一个作业，附最近的运行（[定时作业](machines.md#scheduled-jobs)） |
 | `/workspace/access-rules`、`/workspace/command-rules` | 谁能以哪个账号、为做什么访问哪些机器；哪些命令会被拦截或标记 |

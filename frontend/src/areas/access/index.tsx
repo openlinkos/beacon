@@ -1,11 +1,13 @@
 // Machines: the bastion. The machines people and agents reach, by group; who may reach what (access
 // rules) and which commands are refused or flagged (command rules); the browser terminal with its file
 // manager; the sessions, live and recorded; every command and file transfer; and jobs on several
-// machines. Every page reads and writes through the REST API.
+// machines; and the Kubernetes clusters Beacon keeps the credentials of. Every page reads and writes
+// through the REST API.
 import { api } from '../../lib/api'
 import { msg } from '../../lib/i18n'
 import { href } from '../../lib/router'
 import type { Area } from '../../lib/router'
+import { ClustersPage } from './clusters'
 import { MachinesPage } from './machines'
 import { AccessRulesPage, CommandRulesPage } from './rules'
 import { CommandRecordsPage, JobsPage, TransfersPage } from './records'
@@ -18,6 +20,7 @@ import type { MachineList, Session } from './types'
 
 const read = 'status:read|machines:ssh'
 const records = 'sessions:read|machines:ssh'
+const kube = 'status:read|kubernetes:access|machines:write'
 
 export const access: Area = {
   id: 'access',
@@ -26,6 +29,7 @@ export const access: Area = {
     items: [
       { key: 'machines', label: msg('Machines'), path: '/machines', icon: 'server', scope: read },
       { key: 'terminal', label: msg('Terminal'), path: '/terminal', icon: 'terminal', scope: 'machines:ssh', when: me => me.kind === 'person' },
+      { key: 'clusters', label: msg('Kubernetes clusters'), path: '/clusters', icon: 'container', scope: kube },
       { key: 'jobs', label: msg('Jobs'), path: '/jobs', icon: 'layers', scope: records },
       { key: 'access-rules', label: msg('Access rules'), path: '/access-rules', icon: 'shield', scope: 'status:read' },
       { key: 'command-rules', label: msg('Command rules'), path: '/command-rules', icon: 'shield-check', scope: 'status:read' },
@@ -43,6 +47,7 @@ export const access: Area = {
     { path: '/machines', scope: read, render: () => <MachinesPage /> },
     { path: '/machines/:name', scope: read, render: ({ params }) => <MachinesPage selected={params.name} /> },
     { path: '/terminal', scope: 'machines:ssh', render: () => <TerminalWorkspace /> },
+    { path: '/clusters', scope: kube, render: () => <ClustersPage /> },
     { path: '/sessions', scope: read, render: () => <SessionsPage /> },
     { path: '/sessions/:id', scope: records, render: ({ params }) => <SessionPage key={params.id} id={params.id} /> },
     { path: '/sessions/:id/live', scope: records, render: ({ params }) => <LiveSessionPage key={params.id} id={params.id} /> },

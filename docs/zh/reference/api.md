@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-46259c39
+sourceHash: sha256-0ebd41a3
 ---
 
 # REST API
@@ -61,7 +61,7 @@ curl -H "Authorization: Bearer $TOKEN" -o commands.csv \
 
 ## 作用域 {#scopes}
 
-一个凭据带一个或多个作用域。前九个给人和 Agent 用，用于这个 API、MCP 和 SSH 通道。其余的给机器用，用于网关。
+一个凭据带一个或多个作用域。`probe:write` 之前的作用域给人和 Agent 用，用于这个 API、MCP、SSH 通道和 Kubernetes 代理。其余的给机器用，用于网关。
 
 | 作用域 | 允许做什么 |
 | --- | --- |
@@ -74,6 +74,7 @@ curl -H "Authorization: Bearer $TOKEN" -o commands.csv \
 | `config:write` | 修改 Beacon 监控的内容（监控、标签、通知渠道、检测点和到期资源）和状态页，也能读取 |
 | `accounts:write` | 管理成员账号、所有人的 Agent 和系统设置，供所有者账号或独立管理令牌使用 |
 | `secrets:use` | Agent 使用密码库：列出、使用和读取授权给它的条目 |
+| `kubernetes:access` | 通过 Beacon 的代理（`/k8s/CLUSTER`）使用访问规则（动作 `kube`）给它的 Kubernetes 集群；这些集群的 kubeconfig、检查，以及它们 Pod 里的会话和命令记录 |
 | `maintenance:write` | 安排和结束维护：状态页会公告它，维护期间相关监控保持安静 |
 | `incidents:write` | 留给在状态页上手写事件；目前还没有接口用到（事件来自告警组） |
 | `probe:write` | 检测点：推送结果，获取它的检测目标、检测模块和设置，按需重测。只能以它自己的检测点身份写入 |
@@ -273,6 +274,24 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 没有记录的内容不会经过会话。录像达到 16 MiB 上限（按实际经过的字节计）的机器操作会被停止，并返回 `ssh.recording_limit`，其中指明会话；该会话的 `stopped` 为 `recording_limit`。命令的文字记录除了输出，也保留它的 `stdin`。shell 的 `commands` 按输出中的 shell 集成标记切分，会话里的程序也能打印这些标记，所以 `commands_advisory` 标明它们只作参考：录像保留了键入和输出的内容。
 
 调用方拥有 `sessions:read` 或 `machines:ssh` 时，告警证据和时间线才包含命令正文和需登录的会话页面链接。其他拥有 `status:read` 的调用方仍可在这些位置读取权限范围内的会话元数据。
+
+## Kubernetes 集群 {#kubernetes-clusters}
+
+由 Beacon 保管凭据的集群，人和 Agent 通过代理用 `kubectl` 使用它们（[Kubernetes 集群](../guide/kubernetes.md)）。凭据只写不读：集群只显示它的 `credential` 的 `kind`（`token`、`client_certificate`）以及是否已 `set`。
+
+| 接口 | 作用域 | 做什么 |
+| --- | --- | --- |
+| `GET /api/v1/kubernetes/clusters` | `status:read`、`kubernetes:access` 或 `machines:write` | 集群列表：能修改集群的人和所有者看到全部，其他人看到访问规则给他们的集群。每个集群有 `server`、`ca`、`labels`、`groups`、`critical`、`impersonate`、经 Beacon 访问的 `url`，以及 `use`：调用者现在能否使用它 |
+| `POST /api/v1/kubernetes/clusters` | `machines:write`，并能访问所有机器 | 添加集群：`name`、`server`（https）、`ca`（PEM）或 `insecure_skip_tls_verify`，以及 `token`，或者 `client_certificate` 和 `client_key`；或者只给一个 `kubeconfig` 及其 `context`（通过插件取凭据的用户返回 `kube.plugin`）。`impersonate`、`labels`、`groups`、`critical`（所有者）、`note`、`replace`。写入审计（`cluster_add`）并同步到聊天 |
+| `GET /api/v1/kubernetes/clusters/{name}` | `status:read`、`kubernetes:access` 或 `machines:write` | 单个集群；调用者看不到的集群返回 `kube.no_cluster` |
+| `PATCH /api/v1/kubernetes/clusters/{name}` | `machines:write`，并能访问所有机器 | 修改给出的字段；`token`，或者 `client_certificate` 和 `client_key`，会替换凭据。`if_version` 拒绝过时的修改（`kube.changed`）。核心集群及这个标记本身需要所有者。写入审计（`cluster_update`） |
+| `DELETE /api/v1/kubernetes/clusters/{name}` | `machines:write`，并能访问所有机器 | 移除集群及其凭据：其上打开的连接随之关闭。写入审计（`cluster_remove`） |
+| `POST /api/v1/kubernetes/clusters/{name}/check` | `kubernetes:access` 或 `machines:write` | 用 Beacon 保管的凭据向集群请求 `/version`、`/api` 和一次 SelfSubjectReview：`reachable`、`authenticated`、`version`、`user`、`problem`。写入审计（`cluster_check`） |
+| `GET /api/v1/kubernetes/clusters/{name}/kubeconfig` | `kubernetes:access` 或 `machines:write` | 一个服务器地址为 `https://BEACON/k8s/NAME` 的 kubeconfig（YAML）：`namespace`、`token_file`（kubectl 从这个文件读令牌）、`run`（`ALERT/DELIVERY`，写在服务器地址的路径里）。在控制台里的人会得到一个专属的 kubectl 凭据（`lbk_…`，只用于这个集群，12 小时有效），签发它需要最近登录过（`auth.recent_sign_in`），并写入审计（`kube_credential_issue`）；其他调用者得到一个占位符，填入自己已有的 Beacon 令牌 |
+
+代理本身是 `https://BEACON/k8s/CLUSTER/…`，在 17001 端口上，不在 `/api/v1` 下：使用 Kubernetes API 自己的路径和方法，`Authorization: Bearer` 里放 Beacon 令牌（Agent 或独立令牌的 `lbt_…`，或者人的 `lbk_…`；从不接受 OAuth 访问令牌），并需要 `kubernetes:access` 和一条带 `kube` 动作的访问规则。`/k8s/CLUSTER/run/ALERT/DELIVERY/…` 或 `X-Beacon-Run` 头写明 Agent 的运行。它像 Kubernetes API 那样回答：拒绝时返回一个 `Status`（`reason` 为 `Forbidden`、`Unauthorized`、`NotFound`…），Beacon 的错误码放在 `details.causes` 里，也放在 `X-Beacon-Code` 头里。exec 和 attach 只升级到 WebSocket（SPDY 返回 `kube.spdy`）；端口转发可以用 WebSocket 或 SPDY。
+
+做过什么，用记录现有的接口读取：每个请求是一条动作为 `kube_request` 的审计记录（watch 和持续跟随的日志在开始时还有一条 `kube_stream`），目标为 `cluster:NAME`，via 为 `kube`，它的 `kube` 字段包括 `verb`、`api_group`、`api_version`、`resource`、`subresource`、`namespace`、`name`、`path`、`status`、`duration_ms`、`bytes_in`、`bytes_out`、`run`、`session`、`impersonated`、`user_agent`、`refused`、`error`，写操作还有它的 `body`，其中 Secret 的值都换成了 `(redacted)`（`body_omitted`：`too_large`、`not_json`）。类型为 `kube_exec`、`kube_attach` 和 `kube_port_forward` 的会话，机器是 `cluster:NAME`，并带有 `cluster`、`namespace`、`pod` 和 `container`；exec 的命令是一条类型为 `kube_exec` 的命令记录。`kubernetes:access` 能读取这些会话和命令记录，和 `sessions:read`、`machines:ssh` 一样。
 
 ## 管理分享链接 {#manage-share-links}
 
@@ -577,6 +596,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 
 | 路径 | 做什么 |
 | --- | --- |
+| `/k8s/{cluster}/…` | Kubernetes 代理：经 Beacon 访问集群的 API，需要 Beacon 令牌和 `kubernetes:access`（[Kubernetes 集群](#kubernetes-clusters)） |
 | `/mcp` | MCP server，streamable HTTP，用同样的 bearer 令牌或 OAuth 访问令牌；`401` 会指明去哪里登录（`WWW-Authenticate: Bearer resource_metadata="…"`）（[MCP 工具](mcp.md)） |
 | `GET /` | 公开：默认状态页，和 `/status` 的内容相同；没有状态页时，是一个写明这套部署、带**登录**按钮的页面（[状态页](../guide/status-pages.md#branding)） |
 | `GET /workspace/` 及其下的页面 | 控制台，一个只用会话 cookie 调用这套 REST API 的 React 应用，给用自己账号登录的人用（[控制台](../guide/console.md)）；其他 `/console/...` 路径会转到这里 |
@@ -698,6 +718,17 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `machine.telnet` | 409 | 这台机器是 Telnet 设备，只有 shell，没有文件：文件工具、文件管理器、带命令的 `ssh`、`scp`、`sftp` 和转发都用不了；它的 shell 和 `run_command` 可以用 |
 | `machine.telnet_sign_in` | 503 | Beacon 无法登录这台 Telnet 设备：设备拒绝了 Beacon 保存的登录信息、没有要求登录，或没有及时显示 shell 提示符；或者设备要求登录，而 Beacon 没有为这个账号保存登录信息 |
 | `machine.changed` | 409 | 机器设置已有变化。读取当前版本后重试 |
+| `kube.no_cluster` | 404 | 没有这个 Kubernetes 集群，或者调用者看不到它；在代理上，也指路径里没有写集群 |
+| `kube.forbidden` | 403 | 修改集群需要 `machines:write` 并能访问所有机器（核心集群需要所有者）；在代理上，指没有访问规则允许调用者使用这个集群 |
+| `kube.plugin` | 400 | kubeconfig 里的用户通过 `exec` 或 `auth-provider` 插件获取凭据：请改用令牌，或者客户端证书和私钥 |
+| `kube.exists` | 409 | 已有同名集群；需要明确替换 |
+| `kube.changed` | 409 | 读取之后集群已有变化（`if_version`） |
+| `kube.unavailable` | 503 | Kubernetes 代理未开启（记录其会话的 SSH 通道关闭了），或者集群的凭据无法解开 |
+| `kube.paused` | 403 | 在代理上：经 Beacon 的访问已暂停 |
+| `kube.credential` | 401、403 | 在代理上：OAuth 访问令牌或浏览器扩展的凭据，它们连不到集群；或者人的凭据属于另一个集群 |
+| `kube.spdy` | 400 | 在代理上：通过 SPDY 的 exec 或 attach，Beacon 不记录它们；请使用 kubectl 1.30 或更高版本 |
+| `kube.upgrade` | 400 | 在代理上：除 Pod 的 exec、attach 和端口转发之外的升级请求 |
+| `kube.unreachable` | 502 | 在代理上：Beacon 连不上集群的 API 服务器 |
 | `file.not_found` | 404 | 没有这个文件 |
 | `file.not_regular` | 400 | 这个路径不是普通文件 |
 | `file.binary` | 415 | 文件不是文本 |

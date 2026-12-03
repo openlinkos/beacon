@@ -72,6 +72,18 @@ func (e *echoer) line(r store.SessionRecord) string {
 			return i18n.T(lang, "edited %s", short(path, 120))
 		}
 		return "" // reading a file is recorded, not echoed
+	case KindKubeExec:
+		if r.Exit != nil {
+			return i18n.T(lang, "ran `%s` in pod %s (exit %d)", cmd, r.Account, *r.Exit)
+		}
+		return i18n.T(lang, "ran `%s` in pod %s", cmd, r.Account)
+	case KindKubeAttach:
+		return i18n.T(lang, "attached to pod %s", r.Account)
+	case KindKubePortForward:
+		if ports, ok := strings.CutPrefix(r.Command, "port-forward "); ok {
+			return i18n.T(lang, "forwarded port %s of pod %s", ports, r.Account)
+		}
+		return i18n.T(lang, "forwarded a port of pod %s", r.Account)
 	}
 	return i18n.T(lang, "opened %s", r.Kind)
 }

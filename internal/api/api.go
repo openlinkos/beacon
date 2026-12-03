@@ -18,6 +18,7 @@ import (
 	"github.com/openlinkos/beacon/internal/channels"
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/configdb"
+	"github.com/openlinkos/beacon/internal/kube"
 	"github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/monitors"
 	"github.com/openlinkos/beacon/internal/sshgate"
@@ -49,6 +50,7 @@ type Server struct {
 	Channels        *channels.Service // the notification channels (channels.go); nil: none
 	Mail            *mail.Service     // the system mailer (mail.go); nil: none
 	Console         Console           // the console's signed-in sessions (session.go); nil: bearer credentials only
+	Kube            *kube.Service     // Kubernetes clusters (kubernetes.go); nil: the proxy is off
 
 	deviceCodes deviceCodes // browser extensions' approvals waiting for their exchange (devices.go)
 }
@@ -82,6 +84,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/audit", s.withPrincipal("status:read", s.audit))
 
 	s.registerBastion(mux) // bastion.go: machines, rules, sessions, records, jobs, the pause switch
+	s.registerKube(mux)    // kubernetes.go: clusters, their check and kubeconfigs
 	s.registerToken(mux)
 	s.registerMe(mux)
 	s.registerAccount(mux)

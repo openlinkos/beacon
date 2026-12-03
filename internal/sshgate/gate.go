@@ -327,6 +327,9 @@ type tracked struct {
 	machine string
 	pinned  *store.Machine
 	actions []string
+	// check, when set, says whether it may stay open in place of the machine checks: a request or
+	// stream through the Kubernetes proxy (kube.go).
+	check func() bool
 }
 
 // track remembers how to close something who has open on machine, until the returned function is called.
@@ -398,6 +401,9 @@ func (g *Gate) Recheck() int {
 func (g *Gate) still(t tracked) bool {
 	if g.Paused() || g.requireLeader() != nil {
 		return false
+	}
+	if t.check != nil {
+		return t.check()
 	}
 	who := t.who
 	if who.Key == "" { // the command line

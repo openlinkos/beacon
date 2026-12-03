@@ -169,7 +169,8 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 		subjects := fs.String("subjects", "", "everyone, user:NAME, group:NAME, agent:NAME, token:NAME, comma-separated")
 		machines := fs.String("machines", "", "all, machine names, group:ID, label:KEY=VALUE, comma-separated; a critical machine only by name")
 		accounts := fs.String("accounts", "", "the machines' accounts it allows; every account when left out")
-		actions := fs.String("actions", strings.Join(store.Actions, ","), strings.Join(store.Actions, ", "))
+		clusters := fs.String("clusters", "", "Kubernetes clusters, selected as machines are, which the action kube lets the subjects use")
+		actions := fs.String("actions", strings.Join(store.Actions, ","), strings.Join(store.RuleActions, ", ")+"; kube alone with -clusters and no -machines")
 		from := fs.String("from", "", "valid from (RFC 3339)")
 		until := fs.String("until", "", "valid until (RFC 3339)")
 		sources := fs.String("sources", "", "only from these networks: CIDRs or addresses, comma-separated; from anywhere when left out")
@@ -184,6 +185,17 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		r := store.AccessRule{Name: *name, Subjects: subs, Machines: selectorArg(*machines), Accounts: list(*accounts), Actions: list(*actions),
 			Sources: list(*sources), TimeZone: *zone}
+		if *clusters != "" {
+			r.Clusters = selectorArg(*clusters)
+			given := false
+			fs.Visit(func(f *flag.Flag) { given = given || f.Name == "actions" })
+			switch {
+			case !given && *machines == "":
+				r.Actions = []string{store.ActionKube}
+			case !given:
+				r.Actions = append(r.Actions, store.ActionKube)
+			}
+		}
 		for _, text := range strings.Split(*windows, ";") {
 			if strings.TrimSpace(text) == "" {
 				continue
