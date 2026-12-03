@@ -18,8 +18,9 @@ const (
 // credentialProof carries the credential that was presented, by its hash, without ever being
 // serialised as principal metadata. Team credentials recheck this proof in their transaction.
 type credentialProof struct {
-	kind proofKind
-	hash string
+	kind  proofKind
+	hash  string
+	vault string // the SHA-256 of the browser's vault unlock cookie, with a console session (WithVaultKey)
 }
 
 // InConsoleSession ties the current principal to the exact console session id that was presented.

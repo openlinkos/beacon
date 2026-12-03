@@ -59,6 +59,11 @@ func (s *Service) Export(ctx context.Context, p store.Principal, via string, in 
 	if err := in.check(); err != nil {
 		return Exported{}, err
 	}
+	if Lockable(p) {
+		if err := s.unlocked(p); err != nil {
+			return Exported{}, err
+		}
+	}
 	if _, err := s.checkPassword(p, in.Password); err != nil {
 		return Exported{}, err
 	}
@@ -87,10 +92,10 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 		ex = bwExport{Folders: []bwFolder{}, Items: []bwItem{}}
 		if in.CollectionID != "" {
 			c := st.colls[in.CollectionID]
-			if c == nil || st.collRank(w, c.ID) == rankNone {
+			if c == nil || !st.collAccess(w, c.ID).sees() {
 				return ErrNotFound
 			}
-			if st.collRank(w, c.ID) < rankManage {
+			if !st.collAccess(w, c.ID).canManage() {
 				return ErrDenied
 			}
 			label = c.Name

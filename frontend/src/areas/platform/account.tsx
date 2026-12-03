@@ -1,6 +1,7 @@
-// My account: the profile, the password, two-factor sign-in, one's own SSH keys and the console
-// sessions (with the browser extensions), as sections of one page (settings skeleton without the section list: it is one person's). All
-// on REST: PATCH /me, PUT /me/password, /me/two-factor, /me/sessions, /ssh-keys.
+// My account: the profile, the password, two-factor sign-in, one's own SSH keys, the console
+// sessions, the vault's lock and the browser extensions, as sections of one page (settings skeleton
+// without the section list: it is one person's). All on REST: PATCH /me, PUT /me/password,
+// /me/two-factor, /me/sessions, /ssh-keys, /vault/preferences.
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
@@ -9,6 +10,7 @@ import { useI18n } from '../../lib/i18n'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, Field, Modal, Mono, PageHeader, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
+import { VaultLockSection } from '../vault/lock'
 import { BrowserExtensionsSection } from './extension'
 import { TwoFactorSection } from './twofactor'
 
@@ -251,6 +253,8 @@ export function AccountPage() {
         </div>
         <SessionsTable label={t('Sessions')} rows={sessions.data?.sessions} loading={sessions.loading} onEnd={endSession} />
       </section>
+
+      {me.features.vault && <VaultLockSection />}
 
       <BrowserExtensionsSection changed={devicesChanged} onChange={() => void sessions.reload()} />
 

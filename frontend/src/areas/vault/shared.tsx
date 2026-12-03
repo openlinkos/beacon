@@ -7,9 +7,10 @@ import { Icon } from '../../icons'
 import { api, ApiError, apiURL, csrf, errorText } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { Field, Modal } from '../../ui'
+import { lockedBy } from './lock'
 
 export type ItemType = 'login' | 'note' | 'card' | 'identity' | 'ssh_key' | 'api'
-export type Permission = 'view_without_secrets' | 'view' | 'edit' | 'manage'
+export type Permission = 'view_without_secrets' | 'view' | 'edit_except_secrets' | 'edit' | 'manage'
 
 export type URIEntry = { uri: string; match?: string }
 export type CustomField = { name: string; type: 'text' | 'hidden' | 'boolean'; value?: string }
@@ -188,6 +189,16 @@ export type Collection = {
   id: string; name: string; description?: string; members: Member[]; permission: Permission; items: number; revision: number
   created_at: string; created_by?: string; updated_at: string
 }
+// VaultPreferences are the person's own (GET and PATCH /vault/preferences): how long the vault stays open
+// in the console without activity, and which domains count as one site for matching logins.
+export type VaultPreferences = {
+  lock_timeout: string
+  lock_timeouts: string[]
+  equivalent_domains: string[][]
+  excluded_global_equivalent_domains: string[]
+  global_equivalent_domains: { id: string; domains: string[]; excluded?: boolean }[]
+}
+
 export type Grant = {
   id: string; agent: string; owner: string; item_id?: string; item_name?: string; collection_id?: string; collection_name?: string
   mode: 'use' | 'read'; until: string; expired: boolean; created_at: string; created_by?: string
@@ -206,18 +217,41 @@ export function typeOf(type: ItemType) {
   return itemTypes.find(x => x.type === type) ?? itemTypes[0]
 }
 
+// permissions are a collection's permissions, weakest first, as the pickers offer them.
+export const permissions: Permission[] = ['view_without_secrets', 'view', 'edit_except_secrets', 'edit', 'manage']
+
 export const permissionLabels: Record<Permission, string> = {
   view_without_secrets: msg('View, without secrets'),
   view: msg('View'),
+  edit_except_secrets: msg('Edit, except secrets'),
   edit: msg('Edit'),
   manage: msg('Manage'),
 }
 
-const rank: Record<Permission, number> = { view_without_secrets: 1, view: 2, edit: 3, manage: 4 }
+// capabilities are what each permission lets a person do. They are not a ranking: edit except secrets
+// changes items but never sees their secrets, which view does.
+const capabilities: Record<Permission, { secrets: boolean; edit: boolean; manage: boolean }> = {
+  view_without_secrets: { secrets: false, edit: false, manage: false },
+  view: { secrets: true, edit: false, manage: false },
+  edit_except_secrets: { secrets: false, edit: true, manage: false },
+  edit: { secrets: true, edit: true, manage: false },
+  manage: { secrets: true, edit: true, manage: true },
+}
 
-// may reports whether permission p reaches need.
-export function may(p: Permission | undefined, need: Permission): boolean {
-  return !!p && rank[p] >= rank[need]
+// canSeeSecrets reports whether p reveals and copies secrets, shows TOTP codes and downloads attachments.
+export function canSeeSecrets(p: Permission | undefined): boolean {
+  return !!p && !!capabilities[p]?.secrets
+}
+
+// canEdit reports whether p adds, changes, trashes and restores items and uploads attachments.
+export function canEdit(p: Permission | undefined): boolean {
+  return !!p && !!capabilities[p]?.edit
+}
+
+// canManage reports whether p changes the collection and its members, deletes items for good and gives
+// agents access.
+export function canManage(p: Permission | undefined): boolean {
+  return !!p && !!capabilities[p]?.manage
 }
 
 // subtitle is what a list shows under an item's name.
@@ -259,7 +293,8 @@ type Ask = { reason: 'reauth' | 'reprompt' | 'export'; resolve: (password: strin
 // usePassword asks the person for their password when the vault needs it: again after 15 minutes
 // (vault.reauth_required, then POST /vault/verify), or every time for a reprompt item. unlock runs call
 // with the password a reprompt item needs, asking first, and verifies and runs it again when the vault
-// wants a recent sign-in. It resolves to null when the person cancels.
+// wants a recent sign-in. It resolves to null when the person cancels, and when the vault turns out to
+// be locked (vault.locked): then the lock screen takes the page's place.
 export function usePassword(): [<T>(call: (password?: string) => Promise<T>, reprompt?: boolean) => Promise<T | null>, ReactNode] {
   const [ask, setAsk] = useState<Ask | null>(null)
   const prompt = (reason: Ask['reason']) => new Promise<string | null>(resolve => setAsk({ reason, resolve }))
@@ -276,6 +311,7 @@ export function usePassword(): [<T>(call: (password?: string) => Promise<T>, rep
         return await call(password)
       } catch (err) {
         if (!(err instanceof ApiError)) throw err
+        if (lockedBy(err)) return null
         if (err.code === 'vault.reauth_required') {
           const p = await prompt('reauth')
           if (p === null) return null

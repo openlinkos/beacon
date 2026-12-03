@@ -592,10 +592,10 @@ func (s *Service) TakeOver(ctx context.Context, p store.Principal, via, id strin
 		dest := "their own vault"
 		if in.CollectionID != "" {
 			c := st.colls[in.CollectionID]
-			if c == nil || st.collRank(w, c.ID) == rankNone {
+			if c == nil || !st.collAccess(w, c.ID).sees() {
 				return ErrNotFound
 			}
-			if st.collRank(w, c.ID) < rankEdit {
+			if !st.collAccess(w, c.ID).canEdit() {
 				return ErrDenied
 			}
 			dest = "collection " + c.Name

@@ -103,7 +103,7 @@ func (s *Service) ComparePassword(p store.Principal, id, password string) (chang
 			return ErrNotFound
 		case it.Type != TypeLogin:
 			return inputErr("only a login's password is compared")
-		case st.itemRank(w, it) < rankView || st.borrowed(w, it) || !it.Deleted.IsZero():
+		case !st.itemAccess(w, it).canSecrets() || st.borrowed(w, it) || !it.Deleted.IsZero():
 			return ErrDenied
 		}
 		row = *it

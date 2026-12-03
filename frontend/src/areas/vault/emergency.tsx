@@ -13,7 +13,7 @@ import { useMe } from '../../lib/session'
 import { DataTable, EmptyState, Field, Menu, Modal, PageHeader, SkeletonRows, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { ItemDetail, ItemRow } from './items'
-import { may, usePassword } from './shared'
+import { canEdit, usePassword } from './shared'
 import type { Collection, EmergencyAccess, EmergencyLevel, EmergencyLists, Item } from './shared'
 
 const path = '/vault/emergency-access'
@@ -301,7 +301,7 @@ export function EmergencyAccessPage() {
           unlock={unlock} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await lists.reload() }} />
       )}
       {takeover && (
-        <TakeoverDialog r={takeover} collections={(collections.data?.collections ?? []).filter(c => may(c.permission, 'edit'))}
+        <TakeoverDialog r={takeover} collections={(collections.data?.collections ?? []).filter(c => canEdit(c.permission))}
           onClose={() => setTakeover(null)} onDone={async () => { setTakeover(null); await lists.reload() }} />
       )}
       {passwordDialog}
@@ -501,7 +501,7 @@ export function EmergencyVaultPage({ id, selected }: { id: string; selected?: st
         </section>
       </div>
       {takeover && (
-        <TakeoverDialog r={r} collections={(collections.data?.collections ?? []).filter(c => may(c.permission, 'edit'))}
+        <TakeoverDialog r={r} collections={(collections.data?.collections ?? []).filter(c => canEdit(c.permission))}
           onClose={() => setTakeover(false)} onDone={async () => { setTakeover(false); navigate(href('/vault')) }} />
       )}
     </div>

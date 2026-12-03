@@ -71,7 +71,9 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Sees the items without their secrets, and may send an API credential's request.": "能看到条目但看不到其中的密钥，可以发送 API 凭据的请求。",
 
 	"Also reveals and copies secrets and sees TOTP codes.": "还能查看、复制密钥和看到 TOTP 验证码。",
-	"Also adds, changes, trashes and restores items.":      "还能添加、修改条目，移入回收站和恢复。",
+
+	"Adds, changes, trashes and restores items, but never sees, copies or changes their secrets.": "能添加、修改条目，移入回收站和恢复，但看不到、不能复制也不能修改其中的密钥。",
+	"Reveals and copies secrets, and adds, changes, trashes and restores items.":                  "能查看、复制密钥，也能添加、修改条目，移入回收站和恢复。",
 
 	"Also changes the members, deletes items for good and gives agents access.": "还能修改成员、永久删除条目和给 Agent 授权。",
 
@@ -557,4 +559,47 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Downloaded and decrypted in this browser.":                                                    "已在这个浏览器里下载并解密。",
 	"The file does not open with this link's key: it may have been changed on the way. Try again.": "这个链接的密钥打不开该文件：它可能在传输中被改动了。请重试。",
 	"Largest file Send (MiB)":                                                                      "文件 Send 的上限（MiB）",
+
+	// edit, except secrets
+	"Edit, except secrets":                                                          "编辑，不含密钥",
+	"Your permission does not show or change this.":                                 "你的权限看不到也不能修改这一项。",
+	"Your permission does not change the key pair.":                                 "你的权限不能修改这对密钥。",
+	"Your permission does not change where the secret is sent.":                     "你的权限不能修改密钥发往的地址。",
+	"Your permission does not move it to other collections.":                        "你的权限不能把它移到其他集合。",
+	"Hidden fields stay as they are: your permission does not show or change them.": "隐藏字段保持不变：你的权限看不到也不能修改它们。",
+
+	// domain rules
+	"Domain rules":       "域名规则",
+	"Domain rules saved": "域名规则已保存",
+	"A login whose website uses the default match, the base domain, also matches the other domains of its group; the other match types never do. The browser extension follows the same rules.": "网站使用默认匹配（基础域名）的登录，也会匹配同组的其他域名；其他匹配方式不会。浏览器扩展遵循同样的规则。",
+	"Custom equivalent domains": "自定义等效域名",
+	"Each group lists domains that are one site, separated by commas: 2 to 50 domains in a group, and at most 100 groups.": "每组列出属于同一网站的域名，用逗号分隔：每组 2 到 50 个域名，最多 100 组。",
+	"No groups of your own yet.": "还没有自定义分组。",
+	"Equivalent domains":         "等效域名",
+	"Add a group of domains":     "添加一组域名",
+	"Global equivalent domains":  "全局等效域名",
+	"Groups Beacon knows, such as the sites of one company. Exclude a group to keep its domains apart.": "Beacon 内置的分组，例如同一家公司的各个网站。排除某组后，其中的域名不再互相匹配。",
+	"Domains":        "域名",
+	"Excluded":       "已排除",
+	"Exclude":        "排除",
+	"Include":        "取消排除",
+	"Search domains": "搜索域名",
+
+	// locking the vault in the console
+	"Vault locked": "密码库已锁定",
+	"The vault locks after a while without activity in the console, or when you lock it. Enter your password to unlock it; the rest of the console keeps working.": "控制台闲置一段时间后，或你手动锁定时，密码库会锁定。输入密码即可解锁；控制台的其他部分照常可用。",
+	"Unlock":               "解锁",
+	"Lock":                 "锁定",
+	"Lock the vault now":   "立即锁定密码库",
+	"Lock now":             "立即锁定",
+	"Lock the vault after": "闲置多久后锁定密码库",
+	"The vault locks after this long without activity in the console. Unlocking it asks for your password, and your code with two-factor sign-in.": "控制台闲置这么久后，密码库会锁定。解锁时需要输入密码；开启了两步验证的，还需要输入验证码。",
+	"The vault is locked. Open any vault page to unlock it.": "密码库已锁定。打开任一密码库页面即可解锁。",
+	"1 minute":           "1 分钟",
+	"5 minutes":          "5 分钟",
+	"15 minutes":         "15 分钟",
+	"30 minutes":         "30 分钟",
+	"1 hour":             "1 小时",
+	"4 hours":            "4 小时",
+	"On browser restart": "浏览器重启时",
 }

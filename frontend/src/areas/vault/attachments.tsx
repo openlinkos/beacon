@@ -1,7 +1,8 @@
 // Attachments: an item's files, as in Bitwarden. Upload with the button or by dropping files on the
 // open item, with progress; download, which counts as revealing a secret (a recent sign-in, the
 // password again for a reprompt item, recorded before the file leaves); delete. The vault encrypts
-// each file as it arrives (POST /api/v1/vault/items/{id}/attachments).
+// each file as it arrives (POST /api/v1/vault/items/{id}/attachments). Uploading needs a permission that
+// edits; downloading one that sees secrets; deleting both.
 import { useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 import { Icon } from '../../icons'
@@ -63,10 +64,11 @@ export function useAttachmentUploads(item: string, enabled: boolean, onDone: () 
   return { uploads, add, dismiss: (key: number) => setUploads(u => u.filter(x => x.key !== key)), dragging, drop }
 }
 
-export function AttachmentsSection({ item, canEdit, canDownload, uploads, onAdd, onDismiss, onChanged, unlock }: {
+export function AttachmentsSection({ item, canUpload, canDownload, canDelete, uploads, onAdd, onDismiss, onChanged, unlock }: {
   item: Item
-  canEdit: boolean
+  canUpload: boolean
   canDownload: boolean
+  canDelete: boolean
   uploads: Upload[]
   onAdd: (files: FileList) => void
   onDismiss: (key: number) => void
@@ -78,7 +80,7 @@ export function AttachmentsSection({ item, canEdit, canDownload, uploads, onAdd,
   const [confirm, confirmDialog] = useConfirm()
   const [busy, setBusy] = useState('')
   const list = item.attachments ?? []
-  if (!list.length && !uploads.length && !canEdit) return null
+  if (!list.length && !uploads.length && !canUpload) return null
 
   async function download(a: Attachment) {
     setBusy(a.id)
@@ -106,14 +108,14 @@ export function AttachmentsSection({ item, canEdit, canDownload, uploads, onAdd,
     <section className="vault-notes vault-attachments">
       <h3>
         <span>{t('Attachments')}{list.length > 0 && <span className="muted-text"> · {list.length}</span>}</span>
-        {canEdit && (
+        {canUpload && (
           <button type="button" className="button btn-sm" onClick={() => input.current?.click()}>
             <Icon name="upload" size="xs" />
             <span>{t('Upload')}</span>
           </button>
         )}
       </h3>
-      {canEdit && (
+      {canUpload && (
         <input ref={input} type="file" multiple hidden aria-hidden="true" tabIndex={-1}
           onChange={e => { if (e.target.files?.length) onAdd(e.target.files); e.target.value = '' }} />
       )}
@@ -135,7 +137,7 @@ export function AttachmentsSection({ item, canEdit, canDownload, uploads, onAdd,
                     <Icon name="download" size="xs" />
                   </button>
                 )}
-                {canEdit && (
+                {canDelete && (
                   <button type="button" className="icon-button" onClick={() => remove(a)}
                     title={t('Delete {name}', { name: a.name })} aria-label={t('Delete {name}', { name: a.name })}>
                     <Icon name="trash" size="xs" />

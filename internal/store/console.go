@@ -41,6 +41,13 @@ type ConsoleSession struct {
 	Method    string    `json:"method,omitempty"`
 	LastSeen  time.Time `json:"last_seen,omitzero"`
 	Confirmed time.Time `json:"confirmed,omitzero"`
+
+	// The vault's lock in this session (vaultlock.go): VaultKey is the SHA-256 of the browser's own
+	// unlock cookie, VaultSeen when the person unlocked the vault or was last active in it, and VaultUntil
+	// when it locks unless they are active again. All empty: locked.
+	VaultKey   string    `json:"vault_key,omitempty"`
+	VaultSeen  time.Time `json:"vault_seen,omitzero"`
+	VaultUntil time.Time `json:"vault_until,omitzero"`
 }
 
 // ID names a session without its secret: the start of its hash, for listing and ending it.

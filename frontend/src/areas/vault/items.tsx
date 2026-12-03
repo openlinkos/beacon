@@ -16,7 +16,8 @@ import { CloneDialog } from './clone'
 import { ItemEditor } from './editor'
 import { EmergencyBanner } from './emergency'
 import { GrantsPanel } from './grants'
-import { ItemIcon, folderTree, hostOf, itemTypes, may, permissionLabels, subtitle, typeOf, usePassword } from './shared'
+import { lockVault, lockedBy, useLock } from './lock'
+import { ItemIcon, canEdit, canManage, canSeeSecrets, folderTree, hostOf, itemTypes, permissionLabels, subtitle, typeOf, usePassword } from './shared'
 import type { Collection, Folder, FolderNode, Item, ItemType, TOTPCode } from './shared'
 
 const filterKeys = ['type', 'folder', 'collection', 'favourite', 'trash', 'q'] as const
@@ -47,6 +48,7 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
   const [editing, setEditing] = useState<{ item?: Item; type?: ItemType } | null>(null)
   const [search, setSearch] = useState(filter.search)
   const searchBox = useRef<HTMLInputElement>(null)
+  const lock = useLock()
 
   useEffect(() => setSearch(filter.search), [filter.search])
   useEffect(() => {
@@ -84,7 +86,7 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
     return () => window.clearTimeout(id)
   }, [search]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const editable = (collections.data?.collections ?? []).filter(c => may(c.permission, 'edit'))
+  const editable = (collections.data?.collections ?? []).filter(c => canEdit(c.permission))
   const list = items.data?.items ?? []
   const heading = filter.trash ? t('Trash') : filter.favourite ? t('Favourites')
     : filter.type ? t(typeOf(filter.type as ItemType).label)
@@ -103,13 +105,21 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
     <div className="vault-page" data-open={selected ? 'true' : undefined}>
       <PageHeader title={t('Items')} subtitle={t('Your own vault and the collections shared with you.')}
         actions={(
-          <span className="vault-new">
-            <button type="button" className="button primary" onClick={() => setEditing({ type: (filter.type as ItemType) || 'login' })}>
-              <Icon name="plus" size="xs" />
-              <span>{t('New item')}</span>
-            </button>
-            {newButton}
-          </span>
+          <>
+            {lock && (
+              <button type="button" className="button" onClick={() => void lockVault()} title={t('Lock the vault now')}>
+                <Icon name="lock" size="xs" />
+                <span>{t('Lock')}</span>
+              </button>
+            )}
+            <span className="vault-new">
+              <button type="button" className="button primary" onClick={() => setEditing({ type: (filter.type as ItemType) || 'login' })}>
+                <Icon name="plus" size="xs" />
+                <span>{t('New item')}</span>
+              </button>
+              {newButton}
+            </span>
+          </>
         )} />
       <EmergencyBanner />
       <div className="vault-layout">
@@ -327,7 +337,7 @@ export function ItemRow({ item, active, onOpen }: { item: Item; active: boolean;
   const { t } = useI18n()
   const [unlock, passwordDialog] = usePassword()
   const sub = subtitle(item)
-  const canSecrets = may(item.permission, 'view') && !item.deleted_at
+  const canSecrets = canSeeSecrets(item.permission) && !item.deleted_at
 
   async function copyPassword() {
     try {
@@ -416,7 +426,7 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
   const [cloning, setCloning] = useState(false)
   const [test, setTest] = useState<string>('')
   const item = detail.data
-  const attachable = !!item && !borrowed && !item.deleted_at && may(item.permission, 'edit')
+  const attachable = !!item && !borrowed && !item.deleted_at && canEdit(item.permission)
   const files = useAttachmentUploads(id, attachable, () => { void detail.reload(); onChanged() })
 
   useEffect(() => {
@@ -433,9 +443,9 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
     )
   }
 
-  const canSecrets = may(item.permission, 'view')
-  const canEdit = may(item.permission, 'edit') && !borrowed
-  const canManage = may(item.permission, 'manage') && !borrowed
+  const secrets = canSeeSecrets(item.permission)
+  const editable = canEdit(item.permission) && !borrowed
+  const manageable = canManage(item.permission) && !borrowed
   const trashed = !!item.deleted_at
 
   async function reveal(field: string, purpose: 'view' | 'copy'): Promise<Item | null> {
@@ -524,7 +534,7 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
       const out = await api.post<{ status: number }>(`/vault/items/${item.id}/use`)
       setTest(t('The service answered HTTP {status}', { status: out.status }))
     } catch (err) {
-      setTest(errorText(err))
+      if (!lockedBy(err)) setTest(errorText(err))
     }
   }
 
@@ -532,7 +542,7 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
   const secretRow = (key: string, label: string, field: string, value: (i: Item) => string | undefined, present: boolean, mono = true) => present && (
     <Row label={label} key={key}>
       <span className={mono ? 'vault-value mono' : 'vault-value'}>{shown[key] ? value(r) ?? '' : '••••••••••'}</span>
-      {canSecrets && !trashed && (
+      {secrets && !trashed && (
         <span className="vault-value-actions">
           <IconButton icon={shown[key] ? 'eye-off' : 'eye'} label={shown[key] ? t('Hide') : t('Show')} onClick={() => void toggle(key, field)} />
           <IconButton icon="copy" label={t('Copy {what}', { what: label })} onClick={() => void copySecret(field, value)} />
@@ -579,19 +589,19 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
               <Icon name="star" size="sm" className={item.favourite ? 'vault-star' : ''} />
             </button>
           )}
-          {canEdit && !trashed && (
+          {editable && !trashed && (
             <button type="button" className="button" onClick={() => onEdit(item)}>
               <Icon name="edit" size="xs" />
               <span>{t('Edit')}</span>
             </button>
           )}
-          {canEdit && trashed && <button type="button" className="button" onClick={() => void restore()}>{t('Restore')}</button>}
+          {editable && trashed && <button type="button" className="button" onClick={() => void restore()}>{t('Restore')}</button>}
           <Menu label={t('More actions')} items={[
             ...(!trashed && !borrowed && onOpen ? [{ label: t('Clone'), icon: 'copy', onSelect: () => setCloning(true) }] : []),
             { label: t('What was done with it'), icon: 'history', onSelect: () => setSection('history') },
             ...(borrowed ? [] : [{ label: t('Who can see it'), icon: 'users', onSelect: () => setSection('access') }]),
-            ...(canEdit && !trashed ? [{ label: t('Move to trash'), icon: 'trash', danger: true, onSelect: trash }] : []),
-            ...(canManage && trashed ? [{ label: t('Delete for good'), icon: 'trash', danger: true, onSelect: purge }] : []),
+            ...(editable && !trashed ? [{ label: t('Move to trash'), icon: 'trash', danger: true, onSelect: trash }] : []),
+            ...(manageable && trashed ? [{ label: t('Delete for good'), icon: 'trash', danger: true, onSelect: purge }] : []),
           ]} />
         </div>
       </header>
@@ -601,7 +611,7 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
           <>
             {plainRow(t('Username'), item.login.username)}
             {secretRow('password', t('Password'), 'password', i => i.login?.password, !!item.summary.has_password)}
-            {item.summary.has_totp && canSecrets && !trashed && <TOTPRow item={item} unlock={unlock} />}
+            {item.summary.has_totp && secrets && !trashed && <TOTPRow item={item} unlock={unlock} />}
             {(item.login.uris ?? []).map((u, i) => (
               <Row key={'uri' + i} label={i === 0 ? t('Website') : ''}>
                 <span className="vault-value">{u.uri}</span>
@@ -673,7 +683,7 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
         </section>
       )}
 
-      {(item.password_history_count ?? 0) > 0 && canSecrets && (
+      {(item.password_history_count ?? 0) > 0 && secrets && (
         <section className="vault-notes">
           <h3>{t('Password history')}</h3>
           {shown.history && revealed?.password_history
@@ -692,7 +702,7 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
         </section>
       )}
 
-      <AttachmentsSection item={item} canEdit={attachable} canDownload={canSecrets} uploads={files.uploads}
+      <AttachmentsSection item={item} canUpload={attachable} canDownload={secrets} canDelete={attachable && secrets} uploads={files.uploads}
         onAdd={list => void files.add(list)} onDismiss={files.dismiss} onChanged={() => { void detail.reload(); onChanged() }} unlock={unlock} />
 
       {!trashed && !borrowed && folders.length > 0 && (
@@ -720,7 +730,7 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
               </div>
             ))}
           <h3>{t('Agents')}</h3>
-          <GrantsPanel target={{ item_id: item.id }} manage={canManage && !trashed} />
+          <GrantsPanel target={{ item_id: item.id }} manage={manageable && !trashed} />
         </section>
       )}
       {section === 'history' && <ItemHistory id={item.id} />}
