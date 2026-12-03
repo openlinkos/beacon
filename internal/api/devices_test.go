@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -280,7 +281,8 @@ func TestDeviceVault(t *testing.T) {
 		return it.ID
 	}
 	example := add(`{"type": "login", "name": "Example", "login": {"username": "alice", "password": "pw-example-1", "totp": "JBSWY3DPEHPK3PXP",
-		"uris": [{"uri": "https://example.com"}]}, "fields": [{"name": "pin", "type": "hidden", "value": "4321"}], "notes": "private notes"}`)
+		"uris": [{"uri": "https://example.com"}]}, "fields": [{"name": "pin", "type": "hidden", "value": "4321"},
+		{"name": "id=j_pass", "type": "linked", "value": "password"}], "notes": "private notes"}`)
 	add(`{"type": "login", "name": "Exact", "login": {"username": "a", "password": "pw-exact-22", "uris": [{"uri": "https://example.com/login", "match": "exact"}]}}`)
 	bank := add(`{"type": "login", "name": "Bank", "reprompt": true, "login": {"username": "alice", "password": "pw-bank-333", "uris": [{"uri": "https://bank.example.org"}]}}`)
 	note := add(`{"type": "note", "name": "Note", "notes": "a note about example.com"}`)
@@ -313,11 +315,13 @@ func TestDeviceVault(t *testing.T) {
 		t.Errorf("a bad page address: %d %v", code, out)
 	}
 
-	// a password to fill: only the password, recorded with via extension
+	// a password to fill: only the password, with the linked fields that say where it goes, recorded with
+	// via extension
 	code, out := d.c.do("POST", "/api/v1/vault/items/"+example+"/reveal", token, `{"field": "password", "purpose": "fill"}`)
 	login, _ := out["login"].(map[string]any)
+	fields, _ := out["fields"].([]any)
 	if code != 200 || login["password"] != "pw-example-1" || login["username"] != "alice" || login["totp"] != nil || out["totp"] != nil ||
-		out["fields"] != nil || out["notes"] != nil || out["password_history"] != nil {
+		len(fields) != 1 || fmt.Sprint(fields[0]) != "map[name:id=j_pass type:linked value:password]" || out["notes"] != nil || out["password_history"] != nil {
 		t.Fatalf("filling: %d %v", code, out)
 	}
 	entries, _, _ := d.e.Store.AuditQuery(store.AuditFilter{Target: example})
@@ -326,7 +330,7 @@ func TestDeviceVault(t *testing.T) {
 	}
 	code, out = d.c.do("POST", "/api/v1/vault/items/"+example+"/reveal", token, `{"field": "totp", "purpose": "copy"}`)
 	login, _ = out["login"].(map[string]any)
-	if totp, _ := out["totp"].(map[string]any); code != 200 || totp["code"] == nil || login["password"] != nil || login["totp"] != nil {
+	if totp, _ := out["totp"].(map[string]any); code != 200 || totp["code"] == nil || login["password"] != nil || login["totp"] != nil || out["fields"] != nil {
 		t.Fatalf("a TOTP code: %d %v", code, out)
 	}
 	for _, body := range []string{`{"field": "password", "purpose": "view"}`, `{"field": "notes", "purpose": "copy"}`, `{}`} {

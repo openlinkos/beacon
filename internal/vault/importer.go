@@ -152,6 +152,12 @@ type bwField struct {
 	LinkedID *int    `json:"linkedId"`
 }
 
+// A linked field's linkedId for a login's username and password, as Bitwarden's LoginLinkedId.
+const (
+	bwLinkedUsername = 100
+	bwLinkedPassword = 101
+)
+
 type bwLogin struct {
 	URIs     []bwURI `json:"uris"`
 	Username *string `json:"username"`
@@ -289,16 +295,22 @@ func parseBitwardenJSON(raw []byte, password string) ([]importRecord, []ImportPr
 		reprompt := it.Reprompt == 1
 		r.in.Reprompt = &reprompt
 		for _, f := range it.Fields {
-			ft := FieldText
+			ft, value := FieldText, f.Value
 			switch f.Type {
 			case 1:
 				ft = FieldHidden
 			case 2:
 				ft = FieldBoolean
-			case 3:
-				continue // linked fields point at a login's own fields
+			case 3: // linked: Beacon keeps a login's links to its username and password
+				if r.in.Type != TypeLogin || f.LinkedID == nil || *f.LinkedID != bwLinkedUsername && *f.LinkedID != bwLinkedPassword {
+					continue
+				}
+				ft, value = FieldLinked, ptr(LinkedUsername)
+				if *f.LinkedID == bwLinkedPassword {
+					value = ptr(LinkedPassword)
+				}
 			}
-			r.in.Fields = append(r.in.Fields, Field{Name: str(f.Name), Type: ft, Value: f.Value})
+			r.in.Fields = append(r.in.Fields, Field{Name: str(f.Name), Type: ft, Value: value})
 		}
 		for _, h := range it.PasswordHistory {
 			r.history = append(r.history, PasswordHistory{Password: h.Password, LastUsed: h.LastUsedDate})

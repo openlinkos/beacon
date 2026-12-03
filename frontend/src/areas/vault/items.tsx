@@ -674,7 +674,8 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
         )}
         {(item.fields ?? []).map((f, i) => f.type === 'hidden'
           ? secretRow('field' + i, f.name, f.name, x => x.fields?.[i]?.value, true)
-          : plainRow(f.name, f.type === 'boolean' ? (f.value === 'true' ? t('Yes') : t('No')) : f.value, f.type === 'text'))}
+          : plainRow(f.name, f.type === 'boolean' ? (f.value === 'true' ? t('Yes') : t('No'))
+            : f.type === 'linked' ? (f.value === 'password' ? t('Linked to the password') : t('Linked to the username')) : f.value, f.type === 'text'))}
       </dl>
 
       {item.notes && (

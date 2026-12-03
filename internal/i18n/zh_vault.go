@@ -10,6 +10,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"%s let agent %s %s %s until %s via %s":                "%[1]s 经%[6]s允许 Agent %[2]s 以 %[3]s 方式使用 %[4]s，直到 %[5]s",
 	"%s revoked agent %s's access to %s via %s":            "%[1]s 经%[4]s撤销了 Agent %[2]s 对 %[3]s 的访问",
 	"%s imported %d items into vault collection %s via %s": "%[1]s 经%[4]s向密码库集合 %[3]s 导入了 %[2]d 个条目",
+	"%s exported every vault collection (%d items) via %s": "%[1]s 经%[3]s导出了全部密码库集合（%[2]d 个条目）",
 
 	// chat echoes of emergency access
 	"%s named %s as an emergency contact who may view their vault after a wait of %d days, via %s":      "%[1]s 经%[4]s指定 %[2]s 为紧急联系人：申请后等待 %[3]d 天即可查看其密码库",
@@ -642,4 +643,15 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"1 hour":             "1 小时",
 	"4 hours":            "4 小时",
 	"On browser restart": "浏览器重启时",
+
+	// linked custom fields
+	"Linked":                 "关联",
+	"Linked to":              "关联到",
+	"Linked to the username": "关联到用户名",
+	"Linked to the password": "关联到密码",
+	"A linked field's name is the page's field, by its id, name, label or placeholder; the browser extension fills the login's username or password there.": "关联字段的名称是网页上的字段，按其 id、name、标签或占位文字匹配；浏览器扩展会在那里填入此登录的用户名或密码。",
+
+	// exporting the whole organisation
+	"Every collection (the organisation)": "全部集合（整个组织）",
+	"Every shared item, with the collections it is in, as Bitwarden's organisation export. Personal vaults are not in it. The alert chat is told.": "所有共享条目及其所在集合，与 Bitwarden 的组织导出相同。不含个人密码库。告警群会收到通知。",
 }

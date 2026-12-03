@@ -116,8 +116,8 @@ components:
       required: [name, type]
       properties:
         name: {type: string, maxLength: 200}
-        type: {type: string, enum: [text, hidden, boolean]}
-        value: {type: string, description: "Left out of a hidden field unless revealed; on a change, a hidden field without a value keeps the value of the field of that name"}
+        type: {type: string, enum: [text, hidden, boolean, linked], description: "linked (a login's only, as Bitwarden's): name is a page's field, by its id, name, label or placeholder, which a browser extension fills with the login's own field named in value"}
+        value: {type: string, description: "Left out of a hidden field unless revealed; on a change, a hidden field without a value keeps the value of the field of that name. A boolean field's is true or false; a linked field's is username or password, never a secret"}
     VaultContent:
       type: object
       description: "An item's content. Secrets (login.password and totp, card.number and code, identity.ssn, passport_number and license_number, ssh_key.private_key, api.secret, hidden fields' values, password_history) appear only in a reveal. On a change, a field left out stays and an empty string clears it."
@@ -3373,12 +3373,12 @@ paths:
     post:
       tags: [Governance]
       summary: Export
-      description: "A person, giving their password, with the vault unlocked in the console: their own vault, or a collection they manage, in Bitwarden's JSON (json), its password-protected form (encrypted_json, needs export_password) or Bitwarden's CSV (csv: logins and secure notes only, with a personal vault's columns or, for a collection, an organisation's; an API credential is a login). Recorded."
+      description: "A person, giving their password, with the vault unlocked in the console: their own vault, a collection they manage, or, for an owner, the whole organisation (organization: every collection at once, named in the file as Bitwarden's organisation export names them, each item with its collectionIds), in Bitwarden's JSON (json), its password-protected form (encrypted_json, needs export_password) or Bitwarden's CSV (csv: logins and secure notes only, with a personal vault's columns or, for a collection or the organisation, an organisation's, each item's collections named in collections and joined by commas; an API credential is a login; linked fields are left out). Recorded; the organisation's export is also told in the alert chat. Someone other than an owner asking for the organisation gets vault.denied."
       requestBody:
         required: true
         content:
           application/json:
-            schema: {type: object, required: [format, password], properties: {format: {type: string, enum: [json, encrypted_json, csv]}, collection_id: {type: string}, password: {type: string}, export_password: {type: string, minLength: 8}}}
+            schema: {type: object, additionalProperties: false, required: [format, password], properties: {format: {type: string, enum: [json, encrypted_json, csv]}, collection_id: {type: string}, organization: {type: boolean, description: "Every collection at once: owners only; not with collection_id"}, password: {type: string}, export_password: {type: string, minLength: 8}}}
       responses:
         "200":
           description: Export

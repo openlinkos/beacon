@@ -8,7 +8,7 @@ import (
 )
 
 // Bitwarden's CSV export, which its clients and Beacon's bitwarden_csv import read: a personal vault's
-// columns, and an organisation's (here one collection, named in "collections"). As in Bitwarden, the CSV
+// columns, and an organisation's (one collection or every one, named in "collections"). As in Bitwarden, the CSV
 // holds logins and secure notes only, custom fields as "name: value" lines and a login's addresses joined
 // by commas; an API credential is a login (its endpoint the address, its secret the password).
 var (
@@ -30,11 +30,12 @@ func csvLeftOut(rows []itemRow) int {
 	return n
 }
 
-// exportCSV writes items, Bitwarden's form of rows, as Bitwarden's CSV: with a personal vault's
-// columns and the caller's folders by name, or a collection's columns naming label.
-func (s *Service) exportCSV(rows []itemRow, items []bwItem, folders map[string]string, label string, collection bool, stamp string) (Exported, error) {
+// exportCSV writes items, Bitwarden's form of rows, as Bitwarden's CSV named filename: with a personal
+// vault's columns and the caller's folders by name, or an organisation's columns naming each item's
+// collections (by name, joined by commas, as Bitwarden writes them).
+func (s *Service) exportCSV(rows []itemRow, items []bwItem, folders, collections map[string]string, shared bool, filename string) (Exported, error) {
 	header := csvPersonal
-	if collection {
+	if shared {
 		header = csvCollection
 	}
 	var buf bytes.Buffer
@@ -43,7 +44,7 @@ func (s *Service) exportCSV(rows []itemRow, items []bwItem, folders map[string]s
 	if err := w.Write(header); err != nil {
 		return Exported{}, err
 	}
-	out := Exported{Filename: "beacon_vault_export_" + stamp + ".csv"}
+	out := Exported{Filename: filename}
 	for i, it := range items {
 		out.AttachmentsLeftOut += len(rows[i].Attachments)
 		if !csvHolds(rows[i].Type) {
@@ -56,6 +57,9 @@ func (s *Service) exportCSV(rows []itemRow, items []bwItem, folders map[string]s
 		}
 		fields := make([]string, 0, len(it.Fields))
 		for _, f := range it.Fields {
+			if f.LinkedID != nil {
+				continue // a link to the login's own field has no value to write
+			}
 			fields = append(fields, str(f.Name)+": "+str(f.Value))
 		}
 		rec["fields"] = strings.Join(fields, "\n")
@@ -67,8 +71,12 @@ func (s *Service) exportCSV(rows []itemRow, items []bwItem, folders map[string]s
 			rec["login_uri"] = strings.Join(uris, ",")
 			rec["login_username"], rec["login_password"], rec["login_totp"] = str(l.Username), str(l.Password), str(l.TOTP)
 		}
-		if collection {
-			rec["collections"] = label
+		if shared {
+			names := make([]string, 0, len(it.CollectionIDs))
+			for _, id := range it.CollectionIDs {
+				names = append(names, collections[id])
+			}
+			rec["collections"] = strings.Join(names, ",")
 		} else {
 			if it.FolderID != nil {
 				rec["folder"] = folders[*it.FolderID]

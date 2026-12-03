@@ -837,22 +837,29 @@ func (s *Service) Reveal(ctx context.Context, p store.Principal, via, id string,
 }
 
 // deviceReveal is what a browser extension gets of a login it copies or fills: the username and the
-// addresses with the one secret asked for, the password or the current TOTP code; never the TOTP's
-// secret, the notes, the custom fields or the password history.
+// addresses with the one secret asked for, the password or the current TOTP code, and with the password
+// the linked fields, which say which page fields take the username or the password; never the TOTP's
+// secret, the notes, the other custom fields or the password history.
 func (s *Service) deviceReveal(out Item, c Content, field string) Item {
 	login := &Login{}
+	var linked []Field
 	if c.Login != nil {
 		login.Username, login.URIs = c.Login.Username, c.Login.URIs
 		switch {
 		case field == "password":
 			login.Password = c.Login.Password
+			for _, f := range c.Fields {
+				if f.Type == FieldLinked {
+					linked = append(linked, f)
+				}
+			}
 		case field == "totp" && c.Login.TOTP != nil:
 			if code, err := s.totpNow(*c.Login.TOTP); err == nil {
 				out.TOTP = &code
 			}
 		}
 	}
-	out.Content = &Content{Login: login}
+	out.Content = &Content{Login: login, Fields: linked}
 	return out
 }
 

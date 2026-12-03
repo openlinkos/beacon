@@ -13,7 +13,9 @@ export type ItemType = 'login' | 'note' | 'card' | 'identity' | 'ssh_key' | 'api
 export type Permission = 'view_without_secrets' | 'view' | 'edit_except_secrets' | 'edit' | 'manage'
 
 export type URIEntry = { uri: string; match?: string }
-export type CustomField = { name: string; type: 'text' | 'hidden' | 'boolean'; value?: string }
+// CustomField is a custom field; a linked one (logins only) names a page field, and its value is the
+// login's field it takes there: username or password.
+export type CustomField = { name: string; type: 'text' | 'hidden' | 'boolean' | 'linked'; value?: string }
 export type Login = { username?: string; password?: string; totp?: string; uris?: URIEntry[] }
 export type Card = { cardholder_name?: string; brand?: string; number?: string; exp_month?: string; exp_year?: string; code?: string }
 export type Identity = {
