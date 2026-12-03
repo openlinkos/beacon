@@ -245,8 +245,12 @@ export function ImportPage() {
 
 // ---- export
 
+// organisation is the Export page's scope for every collection at once: an owner's.
+const organisation = '*organisation'
+
 export function ExportPage() {
   const { t } = useI18n()
+  const me = useMe()
   const collections = useCollectionsWhere(canManage)
   const [scope, setScope] = useState('')
   const [format, setFormat] = useState<'encrypted_json' | 'json' | 'csv'>('encrypted_json')
@@ -266,7 +270,8 @@ export function ExportPage() {
     setProblem('')
     try {
       const out = await api.post<{ filename: string; content: string; items: number; attachments_left_out?: number; items_left_out?: number }>('/vault/export', {
-        format, collection_id: scope || undefined, password, export_password: format === 'encrypted_json' ? exportPassword : undefined,
+        format, password, export_password: format === 'encrypted_json' ? exportPassword : undefined,
+        ...(scope === organisation ? { organization: true } : { collection_id: scope || undefined }),
       })
       downloadText(out.filename, out.content, format === 'csv' ? 'text/csv' : 'application/json')
       toast(t('{count} items exported', { count: out.items }))
@@ -290,6 +295,7 @@ export function ExportPage() {
           <Field label={t('What')} htmlFor="exp-scope">
             <select id="exp-scope" value={scope} onChange={e => setScope(e.target.value)}>
               <option value="">{t('My vault')}</option>
+              {me.role === 'owner' && <option value={organisation}>{t('Every collection (the organisation)')}</option>}
               {collections.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </Field>
@@ -301,6 +307,7 @@ export function ExportPage() {
             </select>
           </Field>
         </div>
+        {scope === organisation && <p className="muted-text">{t('Every shared item, with the collections it is in, as Bitwarden\'s organisation export. Personal vaults are not in it. The alert chat is told.')}</p>}
         <p className="muted-text">{t('Attachments are not exported, as in Bitwarden: download them from each item.')}</p>
         {format === 'csv' && <p className="muted-text">{t('A CSV file holds logins and secure notes only, as Bitwarden\'s does; API credentials go in as logins. Export JSON to keep cards, identities and SSH keys.')}</p>}
         {format !== 'encrypted_json' && <p className="callout callout-warning">{t('A plain export holds every secret readable. Keep it somewhere safe and delete it when done.')}</p>}

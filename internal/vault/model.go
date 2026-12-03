@@ -22,17 +22,27 @@ const (
 // Types are the item types.
 var Types = []string{TypeLogin, TypeNote, TypeCard, TypeIdentity, TypeSSHKey, TypeAPI}
 
-// Custom field types.
+// Custom field types. A linked field, as Bitwarden's, is a login's: its name is a page's field and its
+// value names the login's own field (LinkedUsername or LinkedPassword) that a browser extension fills
+// there, for sites whose fields have odd names. It carries no secret of its own.
 const (
 	FieldText    = "text"
 	FieldHidden  = "hidden"
 	FieldBoolean = "boolean"
+	FieldLinked  = "linked"
+)
+
+// The login fields a linked field may name.
+const (
+	LinkedUsername = "username"
+	LinkedPassword = "password"
 )
 
 // URI match types, as Bitwarden's.
 var matchTypes = []string{"", "domain", "host", "starts_with", "exact", "regex", "never"}
 
-// Field is a custom field. A hidden field's value is a secret.
+// Field is a custom field. A hidden field's value is a secret; a linked field's value is
+// LinkedUsername or LinkedPassword.
 type Field struct {
 	Name  string  `json:"name"`
 	Type  string  `json:"type"`
@@ -319,14 +329,22 @@ func (s *Service) validate(typ string, c *Content) error {
 		if f.Type == "" {
 			f.Type = FieldText
 		}
-		if !slices.Contains([]string{FieldText, FieldHidden, FieldBoolean}, f.Type) || !lineOK(f.Name, 200) {
-			return inputErr("a custom field has a name of at most 200 characters and the type text, hidden or boolean")
+		if !slices.Contains([]string{FieldText, FieldHidden, FieldBoolean, FieldLinked}, f.Type) || !lineOK(f.Name, 200) {
+			return inputErr("a custom field has a name of at most 200 characters and the type text, hidden, boolean or linked")
 		}
 		if f.Value != nil && !textOK(*f.Value, 5000) {
 			return inputErr("a custom field's value is at most 5000 bytes of text")
 		}
 		if f.Type == FieldBoolean && f.Value != nil && *f.Value != "true" && *f.Value != "false" {
 			return inputErr("a boolean field's value is true or false")
+		}
+		if f.Type == FieldLinked {
+			if typ != TypeLogin {
+				return inputErr("a linked field is a login's")
+			}
+			if v := str(f.Value); v != LinkedUsername && v != LinkedPassword || f.Name == "" {
+				return inputErr("a linked field names the page's field and links it to the login's username or password")
+			}
 		}
 	}
 	// Only the section of the item's type is kept.
