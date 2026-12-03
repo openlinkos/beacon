@@ -135,7 +135,7 @@ func machine(args []string, stdout, stderr io.Writer) int {
 		groups := fs.String("groups", "", "the machine groups it sits in, comma-separated")
 		databases := fs.String("databases", "", "ports behind it that are databases: port=postgres or port=mysql, comma-separated (none: 5432 and 3306 are read as theirs)")
 		platform := fs.String("platform", "", "linux (the default) or other")
-		critical := fs.Bool("critical", false, "mark the machine critical, for whoever works on it")
+		critical := fs.Bool("critical", false, "core: only an owner changes it, or the mark")
 		note := fs.String("note", "", "what the machine is")
 		replace := fs.Bool("replace", false, "pin the host key of a machine that is added already again")
 		key := fs.String("key", "", "connector machines: the public key the machine connects out with (an authorized_keys line), or @FILE")

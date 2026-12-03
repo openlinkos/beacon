@@ -1425,7 +1425,7 @@ components:
         A share of a live session: whose session on which machine and account, with whom (person, or a link any
         person signed in may use), to watch or to watch and type, made by whom and until when. capped, for a
         person, says why they would only watch though the share lets them type, as their access stands
-        (access.denied: no shell there as that account; machine.forbidden: not the machine at all). code, a
+        (access.denied: not the machine as that account; machine.forbidden: not the machine at all). code, a
         link's secret, is given only when the link is made; url is the console's page that joins through it.
       properties:
         id: {type: string}
@@ -5213,7 +5213,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Schedule a command on machines
-      description: "Scope: machines:ssh, and a person: a scheduled job is a person's and runs as them (agents use run_command). Give cron or every. Saving checks that they may run the command on its machines now (as for a job: exec, the account); each run checks again, machine by machine, and a run whose maker may no longer run jobs is refused and recorded. Audited and told to the chat."
+      description: "Scope: machines:ssh, and a person: a scheduled job is a person's and runs as them (agents use run_command). Give cron or every. Saving checks that they may run the command on its machines now (as for a job: the machine, as the account); each run checks again, machine by machine, and a run whose maker may no longer run jobs is refused and recorded. Audited and told to the chat."
       requestBody:
         required: true
         content:
@@ -5285,7 +5285,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: List a directory on a machine (the file manager)
-      description: "Scope: machines:ssh, and upload or download there as the account. Over SFTP to the machine, a session of its own."
+      description: "Scope: machines:ssh, and an access rule that gives the machine as the account. Over SFTP to the machine, a session of its own."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: path, in: query, schema: {type: string}, description: "None: the account's home"}
@@ -5316,7 +5316,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Make a directory, rename or remove (the file manager)
-      description: "Scope: machines:ssh, and upload there as the account. Recorded as a file transfer."
+      description: "Scope: machines:ssh, and an access rule that gives the machine as the account. Recorded as a file transfer."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -5343,7 +5343,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Download a file of a machine (the file manager)
-      description: "Scope: machines:ssh, and download there as the account. Streamed; recorded as a file transfer."
+      description: "Scope: machines:ssh, and an access rule that gives the machine as the account. Streamed; recorded as a file transfer."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: path, in: query, required: true, schema: {type: string}}
@@ -5357,7 +5357,7 @@ paths:
     put:
       tags: [Machines & SSH]
       summary: Upload a file to a machine (the file manager)
-      description: "Scope: machines:ssh, and upload there as the account. The body is the file, at most 1 GiB; it replaces what is there. Recorded as a file transfer."
+      description: "Scope: machines:ssh, and an access rule that gives the machine as the account. The body is the file, at most 1 GiB; it replaces what is there. Recorded as a file transfer."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: path, in: query, required: true, schema: {type: string}}
