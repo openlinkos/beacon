@@ -1576,7 +1576,7 @@ components:
       properties:
         id: {type: string}
         name: {type: string}
-        type: {type: string, enum: [webhook, slack, discord, telegram, teams, email, feishu, dingtalk, wecom, pushover, bark, ntfy, gotify, matrix]}
+        type: {type: string, enum: [webhook, slack, discord, telegram, teams, google_chat, mattermost, rocket_chat, email, feishu, dingtalk, wecom, serverchan, pushplus, pushdeer, pushover, pushbullet, bark, ntfy, gotify, home_assistant, matrix, signal, line, pagerduty, opsgenie, splunk_oncall, twilio]}
         settings: {type: object, additionalProperties: {type: string}}
         secrets_set: {type: array, items: {type: string}, description: The secret fields that are set}
         default: {type: boolean}

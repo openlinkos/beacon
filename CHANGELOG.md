@@ -4,6 +4,8 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+- Fourteen more kinds of notification channel, 28 in all, each a plain HTTPS API with no new dependency: Google Chat, Mattermost (with a channel and a username to post as) and Rocket.Chat incoming webhooks; PagerDuty (Events API v2), Opsgenie and Splunk On-Call (the REST endpoint), which open an incident on firing and close the same one on recovery, keyed by the alert and its episode (`beacon-<alert>-<episode>` as `dedup_key`, `alias` and `entity_id`), with PagerDuty's and Opsgenie's `us` or `eu` region; Signal through a signal-cli-rest-api server; Pushbullet; SMS through Twilio; ServerChan Turbo, PushPlus and PushDeer; Home Assistant's notify actions; and LINE Messaging API pushes. Each takes the channel's message templates, waits in the lasting queue and has **Send a test**; a test opens a PagerDuty incident (`info`) and an Opsgenie alert (`P5`) and is an `INFO` message in Splunk On-Call. The console's channel form offers them, with their fields labelled in English and Chinese, and `GET /api/v1/notification-channels` lists their fields. Text cut to a provider's limit is no longer cut inside a character.
+
 ## 0.3.0
 
 ### rc.55 (2026-12-03)
