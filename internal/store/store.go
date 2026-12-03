@@ -285,6 +285,7 @@ type Store struct {
 	auditFailed atomic.Pointer[func(AuditEntry, error)] // audit_failure.go
 	twoFactor   atomic.Pointer[twoFactorKey]            // twofactor.go
 	signIns     *events.Log                             // signins.go
+	ceremonies  atomic.Int64                            // when ended WebAuthn ceremonies were last cleared (webauthn.go)
 }
 
 // Options is how the database is opened. The zero options beside Path (SQLite) or DSN (PostgreSQL)

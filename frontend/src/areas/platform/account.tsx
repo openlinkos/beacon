@@ -1,7 +1,8 @@
-// My account: the profile, the password, two-factor sign-in, one's own SSH keys, the console
-// sessions, the vault's lock and the browser extensions, as sections of one page (settings skeleton
-// without the section list: it is one person's). All on REST: PATCH /me, PUT /me/password,
-// /me/two-factor, /me/sessions, /ssh-keys, /vault/preferences.
+// My account: the profile, the password, two-factor sign-in, passkeys and security keys, remembered
+// devices, one's own SSH keys, the console sessions, the vault's lock and the browser extensions, as
+// sections of one page (settings skeleton without the section list: it is one person's). All on REST:
+// PATCH /me, PUT /me/password, /me/two-factor, /me/passkeys, /me/remembered-devices, /me/sessions,
+// /ssh-keys, /vault/preferences.
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
@@ -12,6 +13,7 @@ import { DataTable, Field, Modal, Mono, PageHeader, toast, useConfirm } from '..
 import type { Column } from '../../ui'
 import { VaultLockSection } from '../vault/lock'
 import { BrowserExtensionsSection } from './extension'
+import { PasskeysSection, RememberedDevicesSection } from './passkeys'
 import { TwoFactorSection } from './twofactor'
 
 export type SessionRow = { id: string; kind?: string; name?: string; current: boolean; address?: string; user_agent?: string; method?: string; created: string; last_seen?: string; expires: string }
@@ -31,7 +33,10 @@ export function roleName(t: (s: string) => string, role?: string): string {
 
 export function useMethodName(): (m?: string) => string {
   const { t } = useI18n()
-  return m => ({ password: t('Password'), totp: t('Authenticator code'), recovery_code: t('Recovery code'), token: t('Token'), public_key: t('SSH key'), approval: t('Approved in the console') } as Record<string, string>)[m ?? ''] ?? (m || '')
+  return m => ({
+    password: t('Password'), totp: t('Authenticator code'), recovery_code: t('Recovery code'), security_key: t('Security key'), passkey: t('Passkey'),
+    remembered_device: t('Remembered device'), token: t('Token'), public_key: t('SSH key'), approval: t('Approved in the console'),
+  } as Record<string, string>)[m ?? ''] ?? (m || '')
 }
 
 export function SessionsTable({ rows, loading, onEnd, label }: { rows?: SessionRow[]; loading?: boolean; onEnd?: (s: SessionRow) => void; label: string }) {
@@ -86,6 +91,8 @@ export function AccountPage() {
   const [keyForm, setKeyForm] = useState<{ key: string; comment: string } | null>(null)
   const [keyError, setKeyError] = useState('')
   const [devicesChanged, setDevicesChanged] = useState(0)
+  const [rememberedChanged, setRememberedChanged] = useState(0)
+  const secondFactorChanged = () => setRememberedChanged(n => n + 1)
 
   useEffect(() => { if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView() }, [])
 
@@ -120,6 +127,7 @@ export function AccountPage() {
       setPw({ current: '', next: '', again: '' })
       toast(t('Password changed; your other sessions ended.'))
       void sessions.reload()
+      secondFactorChanged()
     } catch (err) {
       setPwError(passwordProblem(err, t))
     }
@@ -216,7 +224,11 @@ export function AccountPage() {
         </form>
       </section>
 
-      <TwoFactorSection />
+      <TwoFactorSection onChange={secondFactorChanged} changed={rememberedChanged} />
+
+      <PasskeysSection onChange={secondFactorChanged} />
+
+      <RememberedDevicesSection changed={rememberedChanged} />
 
       <section className="page-section account-keys" id="ssh-keys">
         <div className="section-heading">

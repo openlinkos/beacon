@@ -59,15 +59,20 @@ func (b *Bridge) actOnPerson(who Actor, username, what string) (store.Account, e
 	return a, nil
 }
 
-// ResetTwoFactor takes a person's second factor off their account, for someone who lost their
-// authenticator and their recovery codes. They sign in with their password alone next, and are asked to
-// set it up again when the owner requires it. Their console sessions end.
+// ResetTwoFactor takes a person's second factors off their account, for someone who lost their
+// authenticator and their recovery codes, or their keys: the authenticator app, the passkeys and
+// security keys, and the remembered devices. They sign in with their password alone next, and are asked
+// to set it up again when the owner requires it. Their console sessions end.
 func (b *Bridge) ResetTwoFactor(ctx context.Context, who Actor, username string) error {
 	if _, err := b.actOnPerson(who, username, "resetting two-factor sign-in"); err != nil {
 		return err
 	}
-	_, err := b.d.Store.RemoveTwoFactor(username, func(_, _ store.Account) []store.AuditEntry {
-		return store.TwoFactorAudit(b.now(), who.Name, who.Via, "two_factor_reset", username, "")
+	_, _, err := b.d.Store.ResetSecondFactors(username, func(before, _ store.Account) []store.AuditEntry {
+		detail := ""
+		if n := len(before.WebAuthn); n > 0 {
+			detail = fmt.Sprintf("with %d passkeys and security keys", n)
+		}
+		return store.TwoFactorAudit(b.now(), who.Name, who.Via, "two_factor_reset", username, detail)
 	})
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
@@ -78,6 +83,17 @@ func (b *Bridge) ResetTwoFactor(ctx context.Context, who Actor, username string)
 	b.d.Store.DeleteAccountSessions(username, "")
 	b.echo(ctx, b.t("%s reset the two-factor sign-in of %s via %s", who.Name, username, b.viaName(who.Via)))
 	return nil
+}
+
+// PasskeyChanged tells the alert chat that a person added or removed one of their passkeys or security
+// keys (the API changes and audits them): a key may sign them in, so the team hears of it as of an SSH
+// key.
+func (b *Bridge) PasskeyChanged(ctx context.Context, who Actor, name string, added bool) {
+	if added {
+		b.echo(ctx, b.t("%s added the passkey or security key %s via %s", who.Name, name, b.viaName(who.Via)))
+		return
+	}
+	b.echo(ctx, b.t("%s removed the passkey or security key %s via %s", who.Name, name, b.viaName(who.Via)))
 }
 
 // UserSessions lists a person's console sessions, for an administrator.

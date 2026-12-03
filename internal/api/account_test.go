@@ -24,12 +24,13 @@ import (
 // browser is a person's browser against the API: the session cookie and its CSRF secret, as the console
 // sends them (the test server is plain HTTP, where a client would not send a Secure cookie).
 type browser struct {
-	c       client
-	cookie  string
-	vault   string // the vault's unlock in this browser (VaultCookie)
-	csrf    string
-	agent   string
-	headers map[string]string
+	c        client
+	cookie   string
+	vault    string // the vault's unlock in this browser (VaultCookie)
+	remember string // this browser remembered for the second step (RememberCookie)
+	csrf     string
+	agent    string
+	headers  map[string]string
 }
 
 // unlockedIn is p, in a console session, with the vault unlocked in its browser, as signing in leaves it.
@@ -53,6 +54,9 @@ func (b *browser) do(method, path, body string) (int, map[string]any) {
 	}
 	if b.vault != "" {
 		req.Header.Add("Cookie", VaultCookie+"="+b.vault)
+	}
+	if b.remember != "" {
+		req.Header.Add("Cookie", RememberCookie+"="+b.remember)
 	}
 	if b.csrf != "" && method != http.MethodGet {
 		req.Header.Set(CSRFHeader, b.csrf)
@@ -81,6 +85,12 @@ func (b *browser) do(method, path, body string) (int, map[string]any) {
 				b.c.t.Errorf("the vault's cookie: %+v", ck)
 			}
 			b.vault = ck.Value
+		}
+		if ck.Name == RememberCookie {
+			if !ck.HttpOnly || !ck.Secure || ck.SameSite != http.SameSiteLaxMode || ck.Path != "/" || ck.Value != "" && ck.MaxAge < 29*24*3600 {
+				b.c.t.Errorf("the remembered device's cookie: %+v", ck)
+			}
+			b.remember = ck.Value
 		}
 	}
 	if csrf, ok := out["csrf"].(string); ok {

@@ -10,11 +10,22 @@ Beacon holds what agents never see:
 
 ## Who may do what
 
-- **People sign in with Beacon's own accounts.** Usernames and passwords, argon2id hashes, roles (viewer, on call, operator, owner). There is no other way in, and no outside identity provider. [Roles](../guide/people.md#roles).
+- **People sign in with Beacon's own accounts.** Usernames and passwords, argon2id hashes, roles (viewer, on call, operator, owner), with an authenticator app, passkeys or security keys as a second factor. There is no other way in, and no outside identity provider. [Roles](../guide/people.md#roles), [two-factor sign-in](../guide/people.md#two-factor-sign-in).
 - **An agent acts for one person, and never beyond them.** It signs in by MCP's OAuth or a scoped token. What it may do, its preset within its owner's role, is decided afresh on every request. So a demoted owner narrows its agents at once. [Agents](../guide/people.md#agents).
 - **A machine's token writes only as its own subject**, and an expired machine cannot write. The rule engine's alerts need the rules token.
 - **Tokens are stored as SHA-256 hashes**, carry scopes and expire. Failed attempts are limited per address.
 - **Every write is on record.** Each change through the API, MCP, a card or the command line lands in the audit log, echoed to the alert chat ([Who the audit log names](../guide/people.md#who-the-audit-log-names)). When the audit log cannot be written, a change that gives access is not made, and refused (`audit.not_recorded`): a new account, agent, token or SSH key, a token's renewal, an invitation or a reset link, a raised role or an enabled account, a wider agent or token, critical machines named, an OAuth client allowed, a machine enrolled or its token rotated (the old token keeps working). Beacon writes the entry in the same transaction as the change; allowing an OAuth client to use an existing agent is recorded before the client gets its code. A change that takes access away goes ahead. Every entry that could not be written is logged at ERROR and counted in `beacon_audit_write_failures_total`.
+
+### Passkeys, security keys and remembered devices {#passkeys}
+
+[Passkeys and security keys](../guide/people.md#passkeys) are WebAuthn credentials, checked by Beacon's own code with no outside library:
+
+- **Bound to `public_url`.** The relying party ID is its host, and the only origin taken is that URL's. A key's answer from another origin, from a frame of another site, or signed for another relying party ID is refused.
+- **Each challenge works once.** Beacon makes 32 random bytes for every registration and sign-in, keeps only their SHA-256, and ends the challenge at its first answer, right or wrong, or after five minutes. A registration's challenge belongs to the console session that asked for it; a second step's to that sign-in.
+- **What is checked.** The client data's type, challenge and origin; the relying party ID's hash; the user present flag; the user verified flag for a passkey alone, which then counts as both factors; the signature (ES256, EdDSA or RS256) with the stored public key; and the sign counter. A counter that does not move on, when both it and the stored one are above zero, refuses the key and is logged as a warning: the key may have been copied.
+- **Attestation is not verified.** The format `none` is taken. Packed self-attestation has its signature checked with the new key. Any other format, or packed attestation with a certificate, is taken as `none`. Certificate chains are not checked, as most sites do not check them, so Beacon neither learns nor limits which make of authenticator people use.
+- **Nothing secret is kept.** Per key: its ID, its public key, its sign counter, its transports, whether it is discoverable, and its AAGUID. The account gets a random user handle, never its username. Adding and removing a key need a recent sign-in in a console session, are audited (`webauthn_add`, `webauthn_remove`) and are echoed to the alert chat. No token, agent or MCP client reaches them.
+- **Remembered devices skip the second step only.** A random token in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie, kept as SHA-256 only and bound to the account, for 30 days. The password is asked every time. They are audited (`remembered_device_add`, `remembered_device_remove`), and all of them end when the password changes or is reset, when the authenticator app is turned off, at a two-factor reset, and with the last key when no app is left.
 
 ## The SSH channel
 
