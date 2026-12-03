@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b11a58dc
+sourceHash: sha256-4a26cad7
 ---
 
 # 角色、预设与权限 {#roles-presets-and-scopes}
@@ -21,7 +21,7 @@ sourceHash: sha256-b11a58dc
 | 角色 | Scope | 用来做什么 |
 | --- | --- | --- |
 | `viewer` | `status:read`、`sessions:read` | 看发生了什么：告警、证据、会话、控制台 |
-| `oncall` | + `alerts:write`、`machines:ssh` | 处理告警：认领、静默、备注，以及经 SSH 通道上机器 |
+| `oncall` | + `alerts:write`、`machines:ssh`、`kubernetes:access` | 处理告警：认领、静默、备注，以及经 SSH 通道上机器、经 Beacon 的代理使用 Kubernetes 集群 |
 | `operator` | + `maintenance:write`、`incidents:write`、`machines:write` | 改运行的东西：维护窗口、机器和它们的密钥 |
 | `owner` | + `config:write`、`accounts:write`、`secrets:use`、`alerts:report` | 管理部署配置、成员、所有密码库集合和执行回报的委托 |
 
@@ -40,7 +40,7 @@ Agent 能做的永远不超过其所有者的角色。一个 scope，要**预设
 | 预设 | 它要的 scope | 谁的 Agent 拿到它 |
 | --- | --- | --- |
 | `readonly` | `status:read`、`sessions:read` | viewer 的 Agent 至多拿到它 |
-| `oncall` | + `alerts:write`、`machines:ssh` | 值班的人的 Agent 至多拿到它 |
+| `oncall` | + `alerts:write`、`machines:ssh`、`kubernetes:access` | 值班的人的 Agent 至多拿到它 |
 | `operator` | + `maintenance:write`、`incidents:write`、`machines:write` | operator 或 owner 的 Agent 至多拿到它 |
 | `custom` | 从人和 Agent 的作用域中选至少一个 | 有意选择的：以本人身份登录的所有者在控制台里，持有 `accounts:write` 的人或旧式令牌经 API 和 MCP（绝不是 Agent），`beacon agent add -scopes`，或认领一个 scope 恰好不匹配任何预设的旧式令牌。不超过所有者的角色，也不超过调用者自己能做的。认领绝不会放大令牌的权限 |
 
@@ -58,6 +58,7 @@ OAuth 登录（Claude Code、Codex）还另外受限于这个人在授权页上�
 | `sessions:read` | 每个角色、每个预设 | 凭据能看到的会话的命令、记录文本与录像。`machines:ssh` 也能看到同样的内容，所以对已有 `machines:ssh` 的凭据，`sessions:read` 没有额外作用。两者都只限于凭据能到的机器 |
 | `alerts:write` | oncall 及以上 | 认领、静默、备注、按需检测 |
 | `machines:ssh` | oncall 及以上 | SSH 通道和它的工具，限凭据可达的机器 |
+| `kubernetes:access` | oncall 及以上 | 经 Beacon 的代理使用访问规则（动作 `kube`）给它的 Kubernetes 集群，用静态令牌或人自己的 kubectl 凭据，从不接受 OAuth 登录；以及这些集群 Pod 里的会话和命令记录（[Kubernetes 集群](../guide/kubernetes.md)） |
 | `maintenance:write` | operator 及以上 | 安排和结束维护窗口 |
 | `incidents:write` | operator 及以上 | 为手工写事件预留；还没有路径用它 |
 | `machines:write` | operator 及以上 | 增删改机器和连接器密钥（需能访问全部机器）；删除不超出自己权限的令牌；暂停 Agent 的访问 |
@@ -86,8 +87,9 @@ OAuth 登录（Claude Code、Codex）还另外受限于这个人在授权页上�
 
 - **主体**：人（`person`）、人组成的分组（`group`）、所有人（`everyone`）、Agent（`agent`）和独立令牌（`token`）；
 - **机器**：全部（`all`：所有非核心机器，含以后接入的）、按名字的机器、机器分组（分组及其下所有分组）和标签（`key=value`，或任意值的键）；
+- **集群**：Kubernetes 集群，选中方式和机器一样（全部非核心集群、按名称、按机器分组、按标签），动作 `kube` 让规则里的主体经 Beacon 的代理使用它们（[Kubernetes 集群](../guide/kubernetes.md#access)）；一条规则可以选中机器、集群，或两者都选；
 - **账号**：它允许的机器账号，或全部账号；
-- **动作**：`shell`（交互 shell：控制台终端、带终端的 `ssh`、菜单）、`exec`（命令：`ssh host command`、`run_command`、作业）、`upload`（经 SFTP 和 scp 上传、`write_file`）、`download`（经 SFTP 和 scp 下载、`read_file`、`search_files`；`edit_file` 两者都要）、`forward`（`ssh -L`）、`copy` 和 `paste`（控制台终端里的剪贴板：选中复制终端里的文字、往终端里粘贴；由控制台终端执行，你自己的 SSH 客户端不归 Beacon 管）；
+- **动作**：`shell`（交互 shell：控制台终端、带终端的 `ssh`、菜单）、`exec`（命令：`ssh host command`、`run_command`、作业）、`upload`（经 SFTP 和 scp 上传、`write_file`）、`download`（经 SFTP 和 scp 下载、`read_file`、`search_files`；`edit_file` 两者都要）、`forward`（`ssh -L`）、`copy` 和 `paste`（控制台终端里的剪贴板：选中复制终端里的文字、往终端里粘贴；由控制台终端执行，你自己的 SSH 客户端不归 Beacon 管）；以及 `kube`：使用规则选中的集群，kubectl 发出的每个请求都算（集群里允许做什么由集群自己的 RBAC 决定）；
 - 有效期（`valid_from`、`valid_until`）和开关（`enabled`）；
 - 条件，两者都可选：**来源网段**（`sources`：CIDR，如 `192.0.2.0/24`，或单个地址）和**时段**（`windows`：星期几加时间，`09:00` 到 `18:00`，按 `time_zone` 计，未写时为 UTC；结束早于开始的时段跨过午夜）。
 
@@ -138,6 +140,8 @@ docker exec beacon beacon access add -name "Ops from the office" -subjects group
 机器的网关和它的地址一样，是它线路的一部分（[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）。设置或修改网关需要修改这台机器所需的一切，会记入它的设置历史、写进审计日志、告诉聊天群，并关掉旧线路上打开的连接。把核心机器指定为网关需要 owner；它后面的机器并不因此成为核心机器。Beacon 自己主机上的网关只能由主机上的 `beacon machine` 指定：它后面的机器无论什么地址，都是从这台主机拨出的，可能就是它自己。在别处的网关之后，回环地址是网关自己的主机，已经有记录，一台机器一条记录的规则会按主机密钥拒绝它。地址按网关分别比较，主机密钥在全部机器之间比较。经网关到达一台机器只需要对这台机器的访问：网关这一跳用的是 Beacon 自己的证书，只给网关的默认账号、只能做端口转发，从不是人或 Agent 的证书，也不授予网关上的任何权限。
 
 添加机器需要 `machines:write` 和对全部机器的访问，不需要 owner：负责开机器的 Agent 可以把机器接进来。机器要先信任 Beacon 的证书颁发机构才能被访问，而这需要它上面的 root。退役一台机器时，除了在 Beacon 里移除它的记录，也要在机器上去掉这份信任。
+
+Kubernetes 集群的修改方式和机器一样：添加、修改和移除集群需要 `machines:write` 并能访问所有机器；核心集群及这个标记本身需要所有者；位于本机自身地址或链路上的集群，需要主机上的 `beacon kube`。使用集群需要 `kubernetes:access`，以及一条带 `kube` 动作的规则，Agent 自己的规则和它所有者的规则都要有。
 
 监控指定的机器（它的 `machine`），无论经哪条路径设置、清除或移动（监控的 put 或 patch、删除监控、导入或回滚），都需要 `config:write`、`machines:write`，以及对改前和改后机器的访问。
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-eac8fa38
+sourceHash: sha256-2e99ff47
 ---
 
 # 与同类产品对比
@@ -20,10 +20,10 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 57 | 8 | 2 | 1 |
-| JumpServer | 41 | 4 | 7 | 5 |
+| JumpServer | 41 | 5 | 6 | 5 |
 | Vaultwarden 和 Bitwarden | 41 | 7 | 7 | 1 |
 
-三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH 和 Telnet 以外的协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
+三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH、Telnet 和 Kubernetes API 以外的协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
 
 ## 监控告警：Uptime Kuma {#monitoring-and-alerts-uptime-kuma}
 
@@ -239,7 +239,7 @@ Beacon 的跳板机做 SSH，另在浏览器终端里为网络设备提供 Telne
 | SSH 和 SFTP | 是 | [给 Agent 一台机器](../guide/machines.md) |
 | 数据库 | 部分 | 经一台机器用 `ssh -L` 连。客户端不用 TLS 时，每条 PostgreSQL 或 MySQL 语句都带着数据库和用户记录下来；走 TLS 时不记录，绑定的参数从不记录，命令规则也不拒绝 SQL。没有网页客户端，也不支持其他数据库的协议（[连数据库](../guide/machines.md#databases)） |
 | RDP 和 VNC | 有意不做 | 不做远程桌面（[目标](goals.md#not-doing)） |
-| Kubernetes | 否 | |
+| Kubernetes | 部分 | Beacon 保管凭据的集群，人和 Agent 通过 Beacon 用 `kubectl` 使用，自己从不持有凭据：每个请求连同元数据写入审计，写操作的请求体也保留（Secret 的值被遮蔽），exec 和 attach 记录成会话，可以回放、实时观看和结束，端口转发也有记录；访问规则像选中机器一样选中集群，可选模拟身份，让集群自己的 RBAC 生效。暂时没有 Pod 的网页终端和文件管理器，集群内部没有规则（那是它的 RBAC 的事），`kubectl port-forward` 的端口不会被记录（[Kubernetes 集群](../guide/kubernetes.md)） |
 | Telnet | 部分 | 给人在浏览器终端里用：和 SSH 会话一样录制、回放、实时观看、锁定、共享和结束，命令规则作用于输入的每一行，在 Beacon 能认出的密码提示处输入的内容不记录；通过地址或网关访问。由人在设备提示符处登录，因为 Beacon 不会替你填入保存的账号；Agent 不用它（[Telnet 设备](../guide/machines.md#telnet-devices)） |
 | Web 应用 | 否 | |
 
@@ -373,8 +373,8 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 
 **跳板机，对比 JumpServer：**
 
-- 部分：用自己的 SSH 客户端（只能用登记过的密钥）；命令记录（退出码要 bash 4.4，程序里输入的行只在录像里）；数据库（端口转发，语句只在明文时、只对 PostgreSQL 和 MySQL 记录，从不拒绝，没有网页客户端）；Telnet（只给人在浏览器终端里用，在设备提示符处登录）。
-- 否：组织；账号模板；连接时指定账号；Ansible playbook；短信和 RADIUS；Kubernetes；Web 应用。
+- 部分：用自己的 SSH 客户端（只能用登记过的密钥）；命令记录（退出码要 bash 4.4，程序里输入的行只在录像里）；数据库（端口转发，语句只在明文时、只对 PostgreSQL 和 MySQL 记录，从不拒绝，没有网页客户端）；Telnet（只给人在浏览器终端里用，在设备提示符处登录）；Kubernetes（只能用 `kubectl`，没有 Pod 的网页控制台，`kubectl port-forward` 不记录端口）。
+- 否：组织；账号模板；连接时指定账号；Ansible playbook；短信和 RADIUS；Web 应用。
 
 **密码库，对比 Vaultwarden 和 Bitwarden：**
 
@@ -393,6 +393,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 | 登录：邮箱验证码和密码规则 | `internal/api`、`internal/store`、`internal/passwords` | `TestEmailCodeSignIn`、`TestEmailCodeRefusals`、`TestEmailCodesWithoutAMailer`、`TestEmailCodes`、`TestPasswordRules`、`TestNewPasswordCheck` |
 | 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges`、`TestStatusPageLook`、`TestBadgeLooks` |
 | 跳板机 | `internal/sshgate`、`internal/store`（访问规则、命令规则和定时作业） | `TestAccessRules`、`TestAccessRuleConditions`、`TestRuleConditionsOnTheChannel`、`TestCommandRules`、`TestTerminateAndWatch`、`TestLockSession`、`TestShareSession`、`TestTerminalClipboardAndWatermark`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines`、`TestGatewayAddAndReach`、`TestGatewayHops`、`TestTelnetSession`、`TestTelnetRefused` |
+| Kubernetes 集群 | `internal/kube`、`internal/store`（集群及其规则和记录） | `TestProxyAuthentication`、`TestProxyHeaders`、`TestRequestRecord`、`TestWriteBodies`、`TestWatchAndPause`、`TestExecRecorded`、`TestRecheckAndTerminate`、`TestKubeconfig`、`TestImportKubeconfig`、`TestClusterRules` |
 | 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestMoreImportFormats`、`TestExportTheOrganisation`、`TestLinkedFields`、`TestForwardedEmailAliases`、`TestReports` |
 | 时间线 | `internal/bridge` | `TestTimeline` |
 | 控制台 | `frontend/src/areas`：monitoring、access、vault 和 platform | 自身没有单元测试；`internal/web` 测试提供它的部分 |

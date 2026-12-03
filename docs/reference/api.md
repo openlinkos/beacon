@@ -57,7 +57,7 @@ curl -H "Authorization: Bearer $TOKEN" -o commands.csv \
 
 ## Scopes
 
-A credential carries one or more scopes. The first nine are for people and agents, on this API, MCP and the SSH channel. The rest are for machines, on the gateway.
+A credential carries one or more scopes. Those before `probe:write` are for people and agents, on this API, MCP, the SSH channel and the Kubernetes proxy. The rest are for machines, on the gateway.
 
 | Scope | What it allows |
 | --- | --- |
@@ -70,6 +70,7 @@ A credential carries one or more scopes. The first nine are for people and agent
 | `config:write` | Changing what Beacon monitors (monitors, tags, notification channels, probe locations and resources) and the status pages, and reading it |
 | `accounts:write` | Managing accounts, everyone's agents and system settings, for owner accounts and standalone administration tokens |
 | `secrets:use` | An agent's use of the vault: listing, using and reading the items its grants give it |
+| `kubernetes:access` | Kubernetes clusters through Beacon's proxy (`/k8s/CLUSTER`), the clusters its access rules give it (action `kube`); their kubeconfig, their check, and the sessions and command records in their pods |
 | `maintenance:write` | Planning and ending maintenance, which the status pages announce and which keeps its monitors quiet |
 | `incidents:write` | Reserved for incidents written by hand on the status pages; no route takes it yet (incidents come from alert groups) |
 | `probe:write` | A probe location: pushing results, fetching its targets, modules and settings, probing on demand. Writes only as its own location |
@@ -267,6 +268,24 @@ Beacon refuses a new machine action with `ssh.evidence_unavailable` when it cann
 Nothing passes a session unrecorded. A machine action whose recording reaches its 16 MiB limit, counted as the bytes that passed, is stopped and returns `ssh.recording_limit`, naming the session; the session's `stopped` is `recording_limit`. A command's transcript keeps its `stdin` as well as its output. A shell's `commands` are split by shell-integration marks in its output, which programs in the session can also print, so `commands_advisory` marks them as a guide: the recording keeps what was typed and printed.
 
 Alert evidence and timeline include command text and links to the signed-in session page only for callers with `sessions:read` or `machines:ssh`. Other callers with `status:read` can still read the permitted session metadata there.
+
+## Kubernetes clusters {#kubernetes-clusters}
+
+The clusters whose credentials Beacon keeps, which people and agents use with `kubectl` through the proxy ([Kubernetes clusters](../guide/kubernetes.md)). The credential is written and never answered: a cluster says only its `credential` `kind` (`token`, `client_certificate`) and that it is `set`.
+
+| Route | Scope | What |
+| --- | --- | --- |
+| `GET /api/v1/kubernetes/clusters` | `status:read`, `kubernetes:access` or `machines:write` | The clusters: every one for whoever may change them and for owners, else those an access rule gives the caller. Each has its `server`, `ca`, `labels`, `groups`, `critical`, `impersonate`, its `url` through Beacon, and `use`, whether the caller may use it now |
+| `POST /api/v1/kubernetes/clusters` | `machines:write`, with access to all machines | Add a cluster: `name`, `server` (https), `ca` (PEM) or `insecure_skip_tls_verify`, and a `token` or a `client_certificate` and `client_key`; or a `kubeconfig` alone, with its `context` (a user that runs a plugin gets `kube.plugin`). `impersonate`, `labels`, `groups`, `critical` (an owner), `note`, `replace`. Audited (`cluster_add`) and echoed to the chat |
+| `GET /api/v1/kubernetes/clusters/{name}` | `status:read`, `kubernetes:access` or `machines:write` | One cluster; `kube.no_cluster` for one the caller may not see |
+| `PATCH /api/v1/kubernetes/clusters/{name}` | `machines:write`, with access to all machines | Change what is given; a `token`, or a `client_certificate` and `client_key`, replaces the credential. `if_version` refuses a stale change (`kube.changed`). A critical cluster, or the mark, takes an owner. Audited (`cluster_update`) |
+| `DELETE /api/v1/kubernetes/clusters/{name}` | `machines:write`, with access to all machines | Remove a cluster and its credential: what is open on it closes. Audited (`cluster_remove`) |
+| `POST /api/v1/kubernetes/clusters/{name}/check` | `kubernetes:access` or `machines:write` | Ask the cluster for `/version`, `/api` and a SelfSubjectReview with the credential Beacon keeps: `reachable`, `authenticated`, `version`, `user`, `problem`. Audited (`cluster_check`) |
+| `GET /api/v1/kubernetes/clusters/{name}/kubeconfig` | `kubernetes:access` or `machines:write` | A kubeconfig (YAML) whose server is `https://BEACON/k8s/NAME`: `namespace`, `token_file` (kubectl reads the token from it), `run` (`ALERT/DELIVERY`, in the server's path). A person in the console gets a credential of their own for kubectl in it (`lbk_…`, that cluster only, 12 hours), which takes a recent sign-in (`auth.recent_sign_in`) and is audited (`kube_credential_issue`); anyone else a placeholder for the Beacon token they have |
+
+The proxy itself is `https://BEACON/k8s/CLUSTER/…`, on port 17001, outside `/api/v1`: the Kubernetes API's own paths and methods, with a Beacon token in `Authorization: Bearer` (an agent's or a token's `lbt_…`, or a person's `lbk_…`; never an OAuth access token), `kubernetes:access` and an access rule with the action `kube`. `/k8s/CLUSTER/run/ALERT/DELIVERY/…`, or the `X-Beacon-Run` header, names the agent run. It answers as the Kubernetes API does: a refusal is a `Status` (`reason` `Forbidden`, `Unauthorized`, `NotFound`…) with Beacon's code among its `details.causes` and in the `X-Beacon-Code` header. exec and attach upgrade to WebSocket only (`kube.spdy` for SPDY); port-forward to WebSocket or SPDY.
+
+What was done is read with the record's routes: each request is an audit entry of action `kube_request` (a watch or logs followed also `kube_stream` as it starts), target `cluster:NAME`, via `kube`, whose `kube` field has `verb`, `api_group`, `api_version`, `resource`, `subresource`, `namespace`, `name`, `path`, `status`, `duration_ms`, `bytes_in`, `bytes_out`, `run`, `session`, `impersonated`, `user_agent`, `refused`, `error`, and for a write its `body` with Secrets' values `(redacted)` (`body_omitted`: `too_large`, `not_json`). Sessions of kind `kube_exec`, `kube_attach` and `kube_port_forward` have machine `cluster:NAME` with `cluster`, `namespace`, `pod` and `container`; an exec's command is a command record of kind `kube_exec`. `kubernetes:access` reads these sessions and command records, as `sessions:read` and `machines:ssh` do.
 
 ## Manage share links
 
@@ -575,6 +594,7 @@ Each sends with a token of its own:
 | Route | What |
 | --- | --- |
 | `/mcp` | The MCP server, streamable HTTP, with the same bearer tokens or OAuth access tokens; a `401` names where to sign in (`WWW-Authenticate: Bearer resource_metadata="…"`) ([MCP tools](mcp.md)) |
+| `/k8s/{cluster}/…` | The Kubernetes proxy: the cluster's API through Beacon, with a Beacon token and `kubernetes:access` ([Kubernetes clusters](#kubernetes-clusters)) |
 | `GET /` | Public: the default status page, as `/status` serves it; without status pages, a page that names the deployment, with **Sign in** ([Status pages](../guide/status-pages.md#branding)) |
 | `GET /workspace/` and the pages under it | The console, a React application that calls only this REST API with its session cookie, for people signed in with their account ([The console](../guide/console.md)); other `/console/...` paths lead there |
 | `GET /.well-known/oauth-protected-resource/mcp`, `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-authorization-server` | The OAuth metadata MCP clients discover Beacon by (RFC 9728, RFC 8414) |
@@ -699,6 +719,17 @@ Each sends with a token of its own:
 | `machine.gateway_in_use` | 409 | Other machines go through this one as their gateway; give them another gateway, or none, before removing it |
 | `machine.telnet` | 409 | The machine is a Telnet device: people open it in the console's terminal, and agents, the tools, `ssh` and the file manager do not reach it |
 | `machine.changed` | 409 | The machine settings changed after you opened them. Read the current version and retry |
+| `kube.no_cluster` | 404 | No such Kubernetes cluster, or none the caller may see; on the proxy, also a path that names none |
+| `kube.forbidden` | 403 | Changing clusters takes `machines:write` with access to all machines (an owner for a critical one); on the proxy, no access rule lets the caller use the cluster |
+| `kube.plugin` | 400 | The kubeconfig's user runs an `exec` or `auth-provider` plugin for its credential: give a token or a client certificate and key |
+| `kube.exists` | 409 | A cluster with this name exists; replace it explicitly |
+| `kube.changed` | 409 | The cluster changed since it was read (`if_version`) |
+| `kube.unavailable` | 503 | The Kubernetes proxy is off (the SSH channel, which records its sessions, is off), or the cluster's credential cannot be opened |
+| `kube.paused` | 403 | On the proxy: access through Beacon is paused |
+| `kube.credential` | 401, 403 | On the proxy: an OAuth access token or a browser extension's credential, which reach no cluster; or a person's credential for another cluster |
+| `kube.spdy` | 400 | On the proxy: exec or attach over SPDY, which Beacon does not record; use kubectl 1.30 or later |
+| `kube.upgrade` | 400 | On the proxy: an upgrade other than a pod's exec, attach or port-forward |
+| `kube.unreachable` | 502 | On the proxy: Beacon could not reach the cluster's API server |
 | `file.not_found` | 404 | No such file |
 | `file.not_regular` | 400 | The path is not a regular file |
 | `file.binary` | 415 | The file is not text |

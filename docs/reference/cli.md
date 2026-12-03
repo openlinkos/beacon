@@ -116,7 +116,7 @@ Machines, their groups, access and command rules, and the SSH channel ([Give age
 | Subcommand | Flags | What it does |
 | --- | --- | --- |
 | `list` | | Every access rule: subjects, machines, accounts, actions, state |
-| `add` | `-name`, `-subjects`, `-machines`, `-accounts`, `-actions`, `-from`, `-until`, `-sources`, `-windows`, `-time-zone` | A rule. `-subjects` is `everyone`, `user:NAME`, `group:NAME`, `agent:NAME`, `token:NAME`, comma-separated; `-machines` is `all`, machine names, `group:ID`, `label:KEY=VALUE` (a critical machine only by name); `-accounts` the accounts it allows (every one when left out); `-actions` from `shell`, `exec`, `upload`, `download`, `forward`, `copy`, `paste` (all by default); `-from` and `-until` RFC 3339 times; `-sources` the networks it applies from (CIDRs or addresses, comma-separated); `-windows` the times it applies (`mon-fri 09:00-18:00;sat 10:00-14:00`) in `-time-zone` (UTC by default) |
+| `add` | `-name`, `-subjects`, `-machines`, `-clusters`, `-accounts`, `-actions`, `-from`, `-until`, `-sources`, `-windows`, `-time-zone` | A rule. `-subjects` is `everyone`, `user:NAME`, `group:NAME`, `agent:NAME`, `token:NAME`, comma-separated; `-machines` is `all`, machine names, `group:ID`, `label:KEY=VALUE` (a critical machine only by name); `-clusters` selects Kubernetes clusters the same way, which the action `kube` lets the subjects use ([Kubernetes clusters](../guide/kubernetes.md#access)); `-accounts` the accounts it allows (every one when left out); `-actions` from `shell`, `exec`, `upload`, `download`, `forward`, `copy`, `paste` (all by default) and `kube` (alone by default with `-clusters` and no `-machines`); `-from` and `-until` RFC 3339 times; `-sources` the networks it applies from (CIDRs or addresses, comma-separated); `-windows` the times it applies (`mon-fri 09:00-18:00;sat 10:00-14:00`) in `-time-zone` (UTC by default) |
 | `remove` ID, `enable` ID, `disable` ID | | Remove a rule, or switch it on or off |
 | `reach` SUBJECT | | What a subject (`user:NAME`, `agent:NAME`, `token:NAME`) reaches now, machine by machine |
 | `commands` | `-name`, `-pattern`, `-action`, `-priority`, `-subjects`, `-machines`, `-message` | Command rules: `commands list`, `commands add` (a regular expression `-pattern`; `-action` `block`, `alert` or `allow`; `-priority`, lowest first; `-message`, what whoever is refused reads) and `commands remove ID` |
@@ -131,6 +131,18 @@ Machines, their groups, access and command rules, and the SSH channel ([Give age
 | `terminate` SESSION `-reason` TEXT | End a live session now; its record, the audit log and the chat say why |
 | `lock` SESSION [`-reason` TEXT] | Lock a live session with a terminal until it is unlocked: what its user types is dropped, and what the machine prints is recorded but not shown to them |
 | `unlock` SESSION | Let a locked session go on |
+
+### beacon kube {#beacon-kube}
+
+Kubernetes clusters whose credentials Beacon keeps ([Kubernetes clusters](../guide/kubernetes.md)), as `beacon` on the host: it may add a cluster at this host's own address and change a critical one. A value given as `@FILE` is read from the file.
+
+| Subcommand | Flags | What it does |
+| --- | --- | --- |
+| `add` NAME | `-server`, `-ca`, `-insecure`, `-tls-server-name`, `-token`, `-client-cert`, `-client-key`, `-kubeconfig`, `-context`, `-impersonate`, `-labels`, `-groups`, `-critical`, `-note`, `-replace` | Add a cluster: its API server (`-server`, https), the CA bundle it chains to (`-ca`, PEM; none: the system's roots) or `-insecure` to check no certificate, the name to check it for (`-tls-server-name`), and the credential Beacon keeps: `-token`, or `-client-cert` and `-client-key`. Or `-kubeconfig FILE` alone, of which `-context`'s cluster and user are taken (its current context when left out; a user that runs a plugin is refused). `-impersonate` names who acts to the cluster; `-labels` `key=value` pairs and `-groups` machine group IDs, for rules to select it by; `-critical`, selected by name only; `-replace` replaces a cluster of the same name |
+| `list` | | Every cluster: server, the kind of credential, impersonation, critical, its URL through Beacon |
+| `remove` NAME | | Remove a cluster and its credential; what is open on it closes |
+| `check` NAME | | Ask the cluster for its version and whether it takes the credential Beacon keeps |
+| `config` NAME | `-namespace`, `-token-file`, `-run`, `-ca` | Print a kubeconfig that reaches the cluster through Beacon: its server is Beacon's public URL with `/k8s/NAME`, its user a placeholder for a Beacon token or `-token-file` for where kubectl reads it; `-run` `ALERT/DELIVERY` names an agent run in the server; `-ca` Beacon's own CA bundle, when its certificate is not a public one |
 
 ### beacon enroll, silence, drill
 

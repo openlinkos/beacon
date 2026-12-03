@@ -54,6 +54,18 @@ Equally deliberate is what it does not do:
 
 The brakes are the pause switch ([Pause the whole channel](../guide/stop.md#pause-the-whole-channel)) and each machine's access. Beacon calls no model, anywhere.
 
+## Kubernetes clusters {#kubernetes-clusters}
+
+Beacon keeps each cluster's credential so that people and agents use the cluster with `kubectl` and never hold it ([Kubernetes clusters](../guide/kubernetes.md)). Its job is the channel and the record; what each may do inside a cluster is the cluster's own RBAC.
+
+- The credential (a token, or a client certificate and key) is sealed with the master key, bound to the cluster's name and registration, and never answered, logged or audited: views say only its kind and that it is set. A kubeconfig whose user runs a plugin is refused, so Beacon runs nothing to get a credential.
+- The proxy takes an agent's or a token's static token (stored as SHA-256), or a person's own credential for `kubectl` (`lbk_…`, stored as SHA-256, for one cluster, 12 hours, issued with a recent sign-in, ending with the person's sessions), with `kubernetes:access` and an access rule with the action `kube`; an agent's own rule and its owner's both, read afresh on every request. An OAuth access token never reaches a cluster.
+- The caller's `Authorization` and `Impersonate-*` headers never reach the cluster. With impersonation on, Beacon names who acts (`beacon:NAME`, `beacon:agent:NAME`), and the identity it keeps needs only the right to impersonate.
+- When access ends (a rule, the credential, the cluster removed or added again), the pause switch is used, or the instance loses the HA lease, what is open closes: watches, exec, attach and port-forward.
+- Every request is audited with its metadata. A write's body is kept with every Secret's values, the last-applied annotation that repeats them, a JSON patch's values to a Secret and a TokenReview's token redacted; answers are never kept. exec and attach are recorded as sessions and close when their recording cannot be written; port-forward is recorded by its metadata.
+- What Beacon does not do: it passes Secrets' values in answers to whoever the cluster lets read them, records no data of a port-forward, and does not record exec or attach over SPDY, so it refuses them.
+- A cluster's API server is a URL anyone who may change clusters gives, so only those who may change all machines add one, and one at this host's own address or link only `beacon kube` on the host.
+
 ## The vault {#the-vault}
 
 - **The server can decrypt.** Vault items are sealed with AES-256-GCM under a key derived from `master.key`, so a copy of the database alone reveals nothing. Beacon holds that key and can decrypt: sending an API credential for an agent that may not see it needs that. A Bitwarden server, by contrast, never sees a key. Protect `master.key` and the host as you would the secrets themselves. [The vault](../guide/vault.md#security).
@@ -84,7 +96,7 @@ The [on-call prompt](../integrations/on-call-prompt.md) tells the agent the same
 ## What the operator carries
 
 1. **HTTPS under `public_url`.** The console's cookie is `Secure`, and the OAuth clients check the issuer. So serve Beacon over HTTPS (or on `localhost`); the reference deployment puts Caddy in front. [Configuration](configuration.md).
-2. **`master.key` and what it seals.** Settings secrets, notification channels' secrets, the SSH channel's keys and the vault are encrypted in the database under `<data-dir>/master.key`. They are written, never read back, and never logged or put in errors. Protect the data directory and its backups as you would the keys themselves: Beacon depends on no secret manager. [Encrypted secrets in the database](configuration.md#encrypted-secrets-in-the-database).
+2. **`master.key` and what it seals.** Settings secrets, notification channels' secrets, the SSH channel's keys, Kubernetes clusters' credentials and the vault are encrypted in the database under `<data-dir>/master.key`. They are written, never read back, and never logged or put in errors. Protect the data directory and its backups as you would the keys themselves: Beacon depends on no secret manager. [Encrypted secrets in the database](configuration.md#encrypted-secrets-in-the-database).
 3. **The ports.** In the reference deployment only 80 and 443 (Caddy) and 17002 (the SSH channel) face the Internet. 17001, 17006, 8428 and 8880 are bound to `127.0.0.1`. `/metrics` answers direct connections only, so it stays off the proxies. [Ports](index.md#ports).
 4. **A private chat.** Cards and the signed links they open go to your chat. Anyone holding a link sees that page until it expires, so the chat the links go to must be private. [Signed links](../guide/console.md#signed-links).
 5. **The machine account is the real boundary.** Certificates name the `beacon` account. Give it only what the work needs, such as a sudoers entry with the exact commands. Also exempt the centre's address from OpenSSH's penalties. [On a server](install.md#3-the-first-machine).
