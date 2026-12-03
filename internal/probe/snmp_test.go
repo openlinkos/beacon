@@ -202,7 +202,7 @@ func TestSNMP(t *testing.T) {
 	// silence, a closed port
 	silent := serveUDP(t, func([]byte) [][]byte { return nil })
 	wantReason(t, "silent", runService(t, p, short, silent), ReasonTimeout)
-	wantReason(t, "closed", runService(t, p, get("1.3.6.1.2.1.2.1.0", nil), closedUDP(t)), ReasonConnect)
+	wantReason(t, "closed", runService(t, p, get("1.3.6.1.2.1.2.1.0", nil), closedUDP(t)), closedUDPReason())
 }
 
 // The agent's answers that are not what was asked: the request is sent again when the first goes

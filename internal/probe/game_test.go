@@ -135,7 +135,7 @@ func TestGameSource(t *testing.T) {
 	if n, _ := sampleValue(r, "probe_game_max_players"); n != 32 {
 		t.Errorf("max players: %v", r.Samples)
 	}
-	wantReason(t, "closed", runService(t, p, src, closedUDP(t)), ReasonConnect)
+	wantReason(t, "closed", runService(t, p, src, closedUDP(t)), closedUDPReason())
 	quick := src
 	quick.Timeout = Duration(300 * time.Millisecond)
 	wantReason(t, "silent", runService(t, p, quick, serveUDP(t, func([]byte) [][]byte { return nil })), ReasonTimeout)
