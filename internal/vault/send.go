@@ -279,6 +279,9 @@ func (st *state) sendsOf(user string) []*sendRow {
 func (s *Service) CreateSend(ctx context.Context, p store.Principal, via string, in SendInput) (Send, error) {
 	var out Send
 	err := s.sendWrite(ctx, p, func(st *state, w who) error {
+		if st.policy.NoSend {
+			return policyErr("an owner's policy turned Send off")
+		}
 		if len(st.sendsOf(w.user)) >= maxSends {
 			return inputErr("a person has at most 200 Sends; delete some first")
 		}
@@ -328,6 +331,9 @@ func (s *Service) UpdateSend(ctx context.Context, p store.Principal, via, id str
 		r, ok := getSend(st.tx, id)
 		if !ok || r.Owner != w.user {
 			return ErrNotFound
+		}
+		if st.policy.NoSend {
+			return policyErr("an owner's policy turned Send off: a Send can only be deleted")
 		}
 		if in.Revision != r.Version {
 			return ErrConflict

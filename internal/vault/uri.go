@@ -39,6 +39,7 @@ type page struct {
 	host       string          // the host and the port, when it is not the scheme's own; empty without a host
 	domain     string          // the base domain of the host name
 	equivalent map[string]bool // the base domains that are one site with domain (domains.go), for whoever asks
+	match      string          // how an address that does not say matches: an owner's default_match, else domain
 }
 
 // parsePage reads the page's address; false when it is too long or not an address.
@@ -124,7 +125,11 @@ var platformSuffixes = map[string]bool{
 
 // matches reports whether the login's address u matches the page, by its match type.
 func (u URI) matches(p page) bool {
-	switch u.Match {
+	match := u.Match
+	if match == "" {
+		match = p.match
+	}
+	switch match {
 	case "", "domain":
 		_, domain := hostOf(u.URI)
 		return domain != "" && (domain == p.domain || p.equivalent[domain])

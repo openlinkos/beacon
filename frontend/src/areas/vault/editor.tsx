@@ -6,14 +6,14 @@
 // limited: its secrets are neither shown nor sent, hidden custom fields go back by name without a value
 // and stay as they were, an SSH key and an API credential's address stay as they are, and so do its
 // collections. The vault refuses a change that sends any of them.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { Field, Modal, toast } from '../../ui'
 import { HistoryButton, UsernameGeneratorInline } from './generator'
-import { canSeeSecrets, defaultPasswordOptions, generatePassword, itemTypes, rememberGenerated, strengthOf, typeOf } from './shared'
+import { applyPolicy, canSeeSecrets, defaultPasswordOptions, generatePassword, itemTypes, policyWords, rememberGenerated, strengthOf, typeOf, useVaultPolicies } from './shared'
 import type { APICredential, Card, Collection, CustomField, Folder, Identity, Item, ItemType, Login, PasswordOptions, SSHKey, URIEntry } from './shared'
 
 type Draft = {
@@ -88,6 +88,7 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
   const editing = !!item
   const limited = !!item && !canSeeSecrets(item.permission) // edits it without its secrets
   const secretHint = limited ? t('Your permission does not show or change this.') : editing ? t('Leave empty to keep the current value') : undefined
+  const policies = useVaultPolicies()
   const shared = item ? item.collection_ids.length > 0 : d.collection_ids.length > 0
 
   function body() {
@@ -361,12 +362,13 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
             </Field>
             <Field label={t('Owner')} help={limited ? t('Your permission does not move it to other collections.') : undefined}>
               <div className="vault-collections-choice">
-                {(!editing || !shared) && (
+                {(!editing || !shared) && (!policies.no_personal_vault || editing) && (
                   <label className="checkbox-row">
                     <input type="radio" name="vi-owner" checked={d.collection_ids.length === 0} onChange={() => set('collection_ids', [])} />
                     <span>{t('My vault, only for me')}</span>
                   </label>
                 )}
+                {policies.no_personal_vault && !editing && <small className="muted-text">{t('An owner\'s policy keeps new items in collections: choose one.')}</small>}
                 {collections.map(c => (
                   <label key={c.id} className="checkbox-row">
                     <input type="checkbox" checked={d.collection_ids.includes(c.id)} disabled={limited}
@@ -405,22 +407,25 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 // GeneratorInline makes a password in the browser, beside the password field.
 function GeneratorInline({ onUse }: { onUse: (value: string) => void }) {
   const { t } = useI18n()
+  const policy = useVaultPolicies().generator
   const [o, setO] = useState<PasswordOptions>(defaultPasswordOptions)
   const [out, setOut] = useState(() => generatePassword(defaultPasswordOptions))
+  useEffect(() => { if (policy) setOut(generatePassword(applyPolicy(o, policy))) }, [policy]) // eslint-disable-line react-hooks/exhaustive-deps
   const update = (next: PasswordOptions) => {
     setO(next)
-    setOut(generatePassword(next))
+    setOut(generatePassword(applyPolicy(next, policy)))
   }
   const strength = out ? strengthOf(out.bits) : null
   return (
     <div className="vault-generator-inline">
       <div className="vault-generated">
         <span className="mono">{out?.value ?? t('These options cannot be met.')}</span>
-        <button type="button" className="icon-button" aria-label={t('Generate again')} title={t('Generate again')} onClick={() => setOut(generatePassword(o))}>
+        <button type="button" className="icon-button" aria-label={t('Generate again')} title={t('Generate again')} onClick={() => setOut(generatePassword(applyPolicy(o, policy)))}>
           <Icon name="refresh-cw" size="xs" />
         </button>
       </div>
       <PasswordOptionsForm o={o} onChange={update} />
+      {policy && <small className="muted-text">{policyWords(t, policy)}</small>}
       <div className="vault-generated-foot">
         {strength && <span className={'vault-strength tone-' + strength.tone}>{t(strength.label)} · {t('{bits} bits', { bits: out!.bits })}</span>}
         <span className="vault-generated-buttons">

@@ -563,6 +563,11 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 		if err := st.place(w, probe, target); err != nil {
 			return err
 		}
+		for _, r := range ok {
+			if err := st.policy.allowType(r.in.Type); err != nil {
+				return err
+			}
+		}
 		if preview {
 			return nil
 		}
