@@ -99,20 +99,17 @@ type Service interface {
 	Audit(e store.AuditEntry) error
 	SetTime(key string, t time.Time) error
 	Time(key string) time.Time
-	CriticalMachines() map[string]bool
 }
 
-// machineAccess reads a machine access the command line sent, for a token: a critical machine newly
-// named is reached for store.CriticalGrantTTL unless it gives an end or @never; one named in before
-// keeps its end.
-func machineAccess(s Service, in []string, before store.MachineAccess) (store.MachineAccess, error) {
+// machineAccess reads a machine access the command line sent, for a token: a machine named in before
+// keeps its end unless it is given another, or @never.
+func machineAccess(in []string, before store.MachineAccess) (store.MachineAccess, error) {
 	now := time.Now()
 	access, forever, err := store.ParseMachineList(strings.Join(in, ","), now)
 	if err != nil {
 		return store.MachineAccess{}, err
 	}
-	critical := s.CriticalMachines()
-	return store.WithCriticalEnds(access, before.Live(now), func(m string) bool { return critical[m] }, forever, now), nil
+	return store.KeepEnds(access, before.Live(now), forever...), nil
 }
 
 // errUnrecorded answers a token that was not made, or a change that was not made to one, because its
@@ -192,7 +189,7 @@ func Handler(s Service, active func(location string) error, m Machines) http.Han
 			}
 			keys = append(keys, k)
 		}
-		machines, err := machineAccess(s, in.Machines, store.MachineAccess{})
+		machines, err := machineAccess(in.Machines, store.MachineAccess{})
 		if err != nil {
 			fail(w, http.StatusBadRequest, err)
 			return

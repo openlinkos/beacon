@@ -59,9 +59,9 @@ func (g *Gate) telnetRun(ctx context.Context, who Actor, m store.Machine, x run)
 	defer cancel()
 	var ended atomic.Bool // closed by the channel: access ended, or the recording is full
 	stop := func() { ended.Store(true); cancel() }
-	untrack := g.track(stop, who, m.Name, &m, x.actions...)
+	untrack := g.track(stop, who, m.Name, &m)
 	defer untrack()
-	if err := g.stillCheck(who, m, x.actions...); err != nil {
+	if err := g.stillCheck(who, m); err != nil {
 		return Transcript{}, false, err
 	}
 	login, err := g.telnetLoginFor(m)
@@ -71,7 +71,7 @@ func (g *Gate) telnetRun(ctx context.Context, who Actor, m store.Machine, x run)
 	nc, err := g.reachTelnet(ctx, m, who, conn)
 	if err != nil {
 		if ended.Load() {
-			return Transcript{}, false, g.endedError(who, m, x.actions...)
+			return Transcript{}, false, g.endedError(who, m)
 		}
 		return Transcript{}, false, err
 	}
@@ -80,7 +80,7 @@ func (g *Gate) telnetRun(ctx context.Context, who Actor, m store.Machine, x run)
 	defer closeOnEnd()
 
 	s := g.newSession(who, m, conn+"-1")
-	s.rec.Job, s.rec.Risk = x.job, x.risk
+	s.rec.Job = x.job
 	s.cols, s.rows = clampTermSize(runCols, runRows)
 	s.stop = func(error) { stop() }
 	s.terminate = func() { stop() }
@@ -106,7 +106,6 @@ func (g *Gate) telnetRun(ctx context.Context, who Actor, m store.Machine, x run)
 	if signErr == nil {
 		for _, line := range telnetLines(x.command) {
 			c, done := s.telnetLine(ctx, tc, out, show, login, line)
-			c.Risk = x.risk // the command's, as its records have it
 			cmds = append(cmds, c)
 			if x.tap != nil && c.Output != "" {
 				x.tap([]byte(c.Output+"\n"), false)
@@ -129,7 +128,7 @@ func (g *Gate) telnetRun(ctx context.Context, who Actor, m store.Machine, x run)
 	case t.Stopped == store.StoppedTerminated:
 		return t, false, fmt.Errorf("%w: %s ended session %s: %s", ErrTerminated, t.StoppedBy, t.ID, t.StopReason)
 	case ended.Load():
-		return t, false, g.endedError(who, m, x.actions...)
+		return t, false, g.endedError(who, m)
 	case signErr != nil && !timedOut:
 		return t, false, signErr
 	}

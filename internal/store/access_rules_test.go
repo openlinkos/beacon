@@ -39,10 +39,12 @@ func putRaw(t *testing.T, s *Store, bucket []byte, key string, v any) {
 	}
 }
 
-// TestMigrateAccessRulesKeepsReach: moving machine access onto rules gives nobody more or less than
-// they reached before, at every moment: each person, token, agent and OAuth sign-in reaches the same
-// machines now, after the first named machine's end and after the last, as the access stored on their
-// records gave them; and they may do everything there as every account, as before.
+// TestMigrateAccessRulesKeepsReach: moving machine access onto rules, and making the rules simple
+// (SimplifyAccessRules), takes nothing from anybody at any moment: each person, token, agent and OAuth
+// sign-in reaches, now, after the first named machine's end and after the last, every machine the access
+// stored on their records gave them when critical machines were reached by name alone, and may use it
+// as every account. The critical machines named on a person's account become an ordinary rule of
+// theirs; critical machines are reached through all as any other.
 func TestMigrateAccessRulesKeepsReach(t *testing.T) {
 	s, now := openTest(t)
 	start := *now
@@ -97,10 +99,12 @@ func TestMigrateAccessRulesKeepsReach(t *testing.T) {
 	for _, g := range grants {
 		putRaw(t, s, bucketGrants, g.ID, g)
 	}
-	for name, named := range map[string]MachineAccess{"bob": {Access: AccessNamed, Machines: []string{"ca"}, MachineUntil: until("ca", later)}, "carol": NamedAccess("db")} {
-		var a Account
-		_ = s.db.View(func(tx kv.Tx) error { decodeKey(tx, bucketAccounts, []byte(name), &a); return nil })
-		a.CriticalMachines, a.CriticalUntil = named.Machines, named.MachineUntil
+	criticalNamed := map[string]MachineAccess{"bob": {Access: AccessNamed, Machines: []string{"ca"}, MachineUntil: until("ca", later)},
+		"carol": {Access: AccessNamed, Machines: []string{"db"}}}
+	for name, named := range criticalNamed { // as an earlier version stored them on the account
+		var a map[string]any
+		_ = s.db.View(func(tx kv.Tx) error { return json.Unmarshal(tx.Get(bucketAccounts, []byte(name)), &a) })
+		a["critical_machines"], a["critical_until"] = named.Machines, named.MachineUntil
 		putRaw(t, s, bucketAccounts, name, a)
 	}
 	unmoveAccessRules(t, s)
@@ -108,12 +112,31 @@ func TestMigrateAccessRulesKeepsReach(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// What each reached before, worked out as the version before rules did, from the records as stored.
+	// What each reached before, worked out as the version before rules did, from the records as stored:
+	// all covered a critical machine only when it also named it; a named machine until its end.
 	critical := func(m string) bool { return m == "ca" || m == "db" }
+	coveredBefore := func(at time.Time, m string, layers ...MachineAccess) bool {
+		for _, l := range layers {
+			u, ends := l.MachineUntil[m]
+			named := slices.Contains(l.Machines, m) && (!ends || at.Before(u))
+			covered := l.Access == AccessEvery || named || l.Access == AccessAll && !critical(m)
+			if !covered {
+				return false
+			}
+		}
+		return len(layers) > 0
+	}
 	account := func(name string) Account {
 		var a Account
 		_ = s.db.View(func(tx kv.Tx) error { decodeKey(tx, bucketAccounts, []byte(name), &a); return nil })
 		return a
+	}
+	accountAccess := func(a Account) MachineAccess { // a person's, as the version before rules had it
+		if a.Role == "owner" {
+			return MachineAccess{Access: AccessEvery}
+		}
+		named := criticalNamed[a.Username]
+		return MachineAccess{Access: AccessAll, Machines: named.Machines, MachineUntil: named.MachineUntil}
 	}
 	type subject struct {
 		name   string
@@ -149,14 +172,9 @@ func TestMigrateAccessRulesKeepsReach(t *testing.T) {
 	for _, sub := range subjects {
 		before[sub.name] = map[time.Time]map[string]bool{}
 		for _, at := range moments {
-			var live []MachineAccess
-			for _, l := range sub.layers() {
-				live = append(live, l.Live(at))
-			}
-			access := IntersectAccess(critical, live...)
 			before[sub.name][at] = map[string]bool{}
 			for _, m := range []string{"box", "web", "ca", "db"} {
-				before[sub.name][at][m] = access.Covers(m, critical(m))
+				before[sub.name][at][m] = coveredBefore(at, m, sub.layers()...)
 			}
 		}
 	}
@@ -178,6 +196,10 @@ func TestMigrateAccessRulesKeepsReach(t *testing.T) {
 	}
 	if audited != len(moved) {
 		t.Errorf("audited %d moves, want %d", audited, len(moved))
+	}
+	unsimplify(t, s)
+	if err := s.SimplifyAccessRules(); err != nil {
+		t.Fatal(err)
 	}
 	_ = s.db.View(func(tx kv.Tx) error {
 		for _, b := range [][]byte{bucketTokens, bucketAgents, bucketAccounts} {
@@ -212,19 +234,19 @@ func TestMigrateAccessRulesKeepsReach(t *testing.T) {
 				t.Fatalf("%s does not resolve", sub.name)
 			}
 			for _, m := range []string{"box", "web", "ca", "db"} {
-				want := before[sub.name][at][m]
-				if got := p.Covers(m); got != want {
-					t.Errorf("%s at +%s covers %s: %v, before rules %v", sub.name, at.Sub(start), m, got, want)
+				if !before[sub.name][at][m] {
+					continue
 				}
-				// and as every account, for every action, wherever it reaches (machines:ssh aside)
+				if !p.Covers(m) {
+					t.Errorf("%s at +%s lost %s", sub.name, at.Sub(start), m)
+				}
+				// and uses it as every account wherever it reaches (machines:ssh aside)
 				if !p.Has("machines:ssh") {
 					continue
 				}
 				for _, account := range machinesNow[m].AccountNames() {
-					for _, action := range Actions {
-						if got := p.Allows(machinesNow[m], account, action); got != want {
-							t.Errorf("%s at +%s %s on %s as %s: %v, want %v", sub.name, at.Sub(start), action, m, account, got, want)
-						}
+					if !p.Allows(machinesNow[m], account) {
+						t.Errorf("%s at +%s lost %s as %s", sub.name, at.Sub(start), m, account)
 					}
 				}
 			}
@@ -236,11 +258,24 @@ func TestMigrateAccessRulesKeepsReach(t *testing.T) {
 	if a, _ := s.Agent("carols"); !slices.Equal(a.Machines, []string{"ca", "web"}) || a.Access != AccessNamed {
 		t.Errorf("an agent read back: %+v", a.MachineAccess)
 	}
-	if tok := tokenNamed(s, "everywhere"); !tok.IsAll() || !tok.Names("ca") || !tok.Until("ca").Equal(soon) {
+	if tok := tokenNamed(s, "everywhere"); !tok.IsAll() {
 		t.Errorf("a token read back: %+v", tok.MachineAccess)
 	}
-	if a, _ := s.Account("bob"); !slices.Equal(a.CriticalMachines, []string{"ca"}) || !a.CriticalUntil["ca"].Equal(later) {
-		t.Errorf("a person read back: %v %v", a.CriticalMachines, a.CriticalUntil)
+	// a person's critical machines are an ordinary rule of theirs, with their ends; everyone reaches ca
+	var bobs AccessRule
+	for _, r := range s.AccessRules() {
+		if r.Matches("user:bob") && !r.Direct() && slices.Equal(r.Machines.Names, []string{"ca"}) {
+			bobs = r
+		}
+	}
+	if bobs.ID == "" || !bobs.MachineUntil["ca"].Equal(later) || !strings.Contains(bobs.Name, "bob") {
+		t.Errorf("bob's critical machines as a rule: %+v", bobs)
+	}
+	if _, ok := s.AccessRule(directRuleID("user:bob")); ok {
+		t.Error("bob keeps a rule of his own")
+	}
+	if dave, _ := s.AccountPrincipal("dave"); !dave.Covers("ca") {
+		t.Error("everyone's rule does not reach a critical machine")
 	}
 
 	// once only
@@ -249,7 +284,7 @@ func TestMigrateAccessRulesKeepsReach(t *testing.T) {
 	}
 }
 
-// TestAccessRules: rules select machines by name, group and label; critical machines only by name;
+// TestAccessRules: rules select machines by name, group and label, critical machines as any other;
 // accounts and actions are what the rules say; validity and the switch apply; an agent stays within its
 // owner; and a subject's own rule is changed only through it.
 func TestAccessRules(t *testing.T) {
@@ -288,7 +323,7 @@ func TestAccessRules(t *testing.T) {
 
 	_, r, err := s.SaveAccessRule(AccessRule{Name: "Databases for bob", Subjects: []Subject{{Kind: SubjectPerson, Name: "bob"}},
 		Machines: MachineSelector{Groups: []string{prod.ID}, Labels: []LabelSelector{{Key: "env", Value: "prod"}}},
-		Accounts: []string{"deploy", "beacon"}, Actions: []string{ActionShell, ActionDownload}}, 0, "alice", "test", nil)
+		Accounts: []string{"deploy", "beacon"}}, 0, "alice", "test", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,31 +332,29 @@ func TestAccessRules(t *testing.T) {
 	switch {
 	case !p.Reaches("pg") || !p.Reaches("web"):
 		t.Errorf("a group (and the groups under it) and a label select: %+v", p.MachineAccess)
-	case p.Reaches("vault"):
-		t.Error("a group or a label selects a critical machine")
+	case !p.Reaches("vault") || !p.Allows(machine("vault"), "beacon"):
+		t.Error("a group or a label does not select a critical machine")
 	case p.Reaches("lab"):
 		t.Error("a machine no rule selects")
-	case !p.Allows(machine("web"), "deploy", ActionShell) || p.Allows(machine("web"), "root", ActionShell):
+	case !p.Allows(machine("web"), "deploy") || p.Allows(machine("web"), "root"):
 		t.Error("the accounts a rule names")
-	case p.Allows(machine("web"), "deploy", ActionUpload) || p.Allows(machine("pg"), "beacon", ActionExec):
-		t.Error("an action the rule does not give")
-	case fmt.Sprint(p.Grants(machine("web"))) != fmt.Sprint([]AccountGrant{{Account: "deploy", Actions: []string{ActionShell, ActionDownload}}}):
+	case fmt.Sprint(p.Grants(machine("web"))) != fmt.Sprint([]AccountGrant{{Account: "deploy"}}):
 		t.Errorf("grants: %+v", p.Grants(machine("web")))
 	}
 
-	// a critical machine by name; an agent within its owner
+	// a critical machine by name too; an agent within its owner
 	if _, _, err := s.SaveAccessRule(AccessRule{Name: "vault", Subjects: []Subject{{Kind: SubjectPerson, Name: "bob"}, {Kind: SubjectAgent, Name: "helper"}},
-		Machines: MachineSelector{Names: []string{"vault"}}, Actions: []string{ActionExec}}, 0, "alice", "test", nil); err == nil {
+		Machines: MachineSelector{Names: []string{"vault"}}}, 0, "alice", "test", nil); err == nil {
 		t.Error("a rule for an agent that does not exist")
 	}
 	if _, err := s.CreateAgent(Agent{Name: "helper", Owner: "bob", Preset: "oncall", MachineAccess: AllAccess()}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.SaveAccessRule(AccessRule{Name: "vault", Subjects: []Subject{{Kind: SubjectPerson, Name: "bob"}},
-		Machines: MachineSelector{Names: []string{"vault"}}, Actions: []string{ActionExec}}, 0, "alice", "test", nil); err != nil {
+		Machines: MachineSelector{Names: []string{"vault"}}}, 0, "alice", "test", nil); err != nil {
 		t.Fatal(err)
 	}
-	if p := bob(); !p.Reaches("vault") || !p.Allows(machine("vault"), "beacon", ActionExec) {
+	if p := bob(); !p.Reaches("vault") || !p.Allows(machine("vault"), "beacon") {
 		t.Errorf("a critical machine named: %+v", p.MachineAccess)
 	}
 	if _, _, err := s.CreateAgentToken("helper", 30*24*time.Hour, "bob"); err != nil {
@@ -331,10 +364,10 @@ func TestAccessRules(t *testing.T) {
 	switch {
 	case agent.Reaches("lab"):
 		t.Error("an agent beyond its owner")
-	case agent.Reaches("vault"):
-		t.Error("an agent's all reaches a critical machine its owner was named")
-	case !agent.Allows(machine("web"), "deploy", ActionShell) || agent.Allows(machine("web"), "deploy", ActionUpload):
-		t.Error("an agent may do what its own rule and its owner's both allow")
+	case !agent.Reaches("vault"):
+		t.Error("an agent's all does not reach a critical machine its owner reaches")
+	case !agent.Allows(machine("web"), "deploy") || agent.Allows(machine("web"), "root"):
+		t.Error("an agent may use what its own rule and its owner's both allow")
 	}
 
 	// validity and the switch

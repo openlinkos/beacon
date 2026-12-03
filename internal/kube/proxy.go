@@ -313,8 +313,7 @@ func (s *Service) authenticate(r *http.Request) (sshgate.Actor, store.Principal,
 		}
 		return sshgate.Actor{}, store.Principal{}, "", unauthorised("auth.invalid", "the token is unknown or has expired")
 	}
-	p = p.From(s.d.Auth.ClientAddr(r))
-	who := sshgate.Actor{Name: p.Name(), Via: Via, Key: p.Key(), Cred: p.Cred(), From: p.Address()}
+	who := sshgate.Actor{Name: p.Name(), Via: Via, Key: p.Key(), Cred: p.Cred()}
 	cluster := ""
 	if person {
 		who.Cred, cluster = "kube:"+cs.ID(), cs.Name
@@ -346,7 +345,7 @@ func (c *call) admit(name, credCluster string) *refusal {
 		return &refusal{http.StatusNotFound, "NotFound", "kube.no_cluster", "no cluster called " + name + "; clusters you may use: " + c.usable()}
 	}
 	if !c.p.UsesCluster(cl) {
-		return forbidden("kube.forbidden", "no access rule lets "+c.p.Name()+" use cluster "+name+" (a rule selecting the cluster with the action kube); clusters you may use: "+c.usable())
+		return forbidden("kube.forbidden", "no access rule lets "+c.p.Name()+" use cluster "+name+" (a rule that selects the cluster); clusters you may use: "+c.usable())
 	}
 	cc, err := s.connFor(cl)
 	if err != nil {

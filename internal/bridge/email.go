@@ -44,7 +44,7 @@ func (b *Bridge) InviteWith(ctx context.Context, who Actor, in InviteInput) (Lin
 		return LinkView{}, mail.ErrOff
 	}
 	if store.ValidRole(in.Role) {
-		if err := b.withinRole(who, in.Role, nil); err != nil {
+		if err := b.withinRole(who, in.Role); err != nil {
 			return LinkView{}, err
 		}
 	}
@@ -101,7 +101,7 @@ func (b *Bridge) ResetLinkWith(ctx context.Context, who Actor, username string, 
 	if !ok {
 		return LinkView{}, fmt.Errorf("%w: no account %q", store.ErrNotFound, username)
 	}
-	if err := b.withinRole(who, a.Role, &a); err != nil {
+	if err := b.withinRole(who, a.Role); err != nil {
 		return LinkView{}, err
 	}
 	m := b.Mailer()

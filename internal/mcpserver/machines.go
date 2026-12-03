@@ -127,8 +127,6 @@ func sessionToolError(err error) error {
 		return fmt.Errorf("ssh.recording_limit: %w", err)
 	case errors.Is(err, sshgate.ErrDenied):
 		return fmt.Errorf("access.denied: %w", err)
-	case errors.Is(err, sshgate.ErrBlocked):
-		return fmt.Errorf("command.blocked: %w", err)
 	case errors.Is(err, sshgate.ErrTerminated):
 		return fmt.Errorf("session.terminated: %w", err)
 	case errors.Is(err, sshgate.ErrAuthRefused):
@@ -161,8 +159,8 @@ func addMachineTools(s *mcp.Server, g SSH) {
 	acts := &mcp.ToolAnnotations{DestructiveHint: t(true), OpenWorldHint: t(true)}
 
 	registerTool(s, &mcp.Tool{Name: "list_machines", Title: "List machines", Annotations: read,
-		Description: "The machines Beacon reaches through its SSH channel: for each, its accounts, labels and groups and what you may do there " +
-			"(access: each account and its actions: shell, exec, upload, download, forward, and copy and paste for the console's terminal), and an ssh_config block and known_hosts line for " +
+		Description: "The machines Beacon reaches through its SSH channel: for each, its accounts, labels and groups and the accounts you may " +
+			"use it as (access: a shell, commands, files, forwarded ports and the tools, as each account listed), and an ssh_config block and known_hosts line for " +
 			"your own ssh, scp, sftp or rsync (sign in as MACHINE or ACCOUNT@MACHINE; no key needed beyond your own). " +
 			"A machine of protocol telnet is a network device: ssh to it opens its shell and run_command types each line at its prompt, both " +
 			"signed in by Beacon with the login it keeps (accounts[].login_set; you never hold it, machine.telnet_sign_in when it cannot sign in); " +
@@ -188,8 +186,8 @@ func addMachineTools(s *mcp.Server, g SSH) {
 		Description: "Run a shell command on a machine, without a terminal, and get its exit code, stdout and stderr as plain text. " +
 			"Give machines or groups to run it on several at once, or background to start it and answer at once: either answers with a job " +
 			"(each machine's state, exit code and output); get_job follows it. Long output keeps its start and end, and says how to read the " +
-			"rest; a command whose recording reaches 16 MiB is stopped (ssh.recording_limit). A command rule may refuse a command " +
-			"(command.blocked) or flag it high risk. Every run is a recorded session (get_session). On a Telnet device Beacon signs in, types " +
+			"rest; a command whose recording reaches 16 MiB is stopped (ssh.recording_limit). Every run is a recorded session (get_session), " +
+			"and each command has a record. On a Telnet device Beacon signs in, types " +
 			"each line at its prompt in turn and returns what the lines printed, without the echo and the prompt; it reports no exit code " +
 			"(note says so; a job's machine is done), and takes no cwd or stdin."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in runIn) (*mcp.CallToolResult, runOut, error) {

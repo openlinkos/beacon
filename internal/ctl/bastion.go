@@ -11,7 +11,7 @@ import (
 )
 
 // The bastion's administration on the socket, for beacon machine, beacon access and beacon ssh: as
-// beacon on the host, which may do all of it (critical machines and rules included).
+// beacon on the host, which may do all of it (critical machines included).
 
 // Bastion is what the SSH channel offers the socket beyond Machines.
 type Bastion interface {
@@ -28,12 +28,7 @@ type Bastion interface {
 	DeleteAccessRule(ctx context.Context, who sshgate.Actor, id string) error
 	Access(who sshgate.Actor, key string) (sshgate.SubjectAccess, error)
 	Reachers(name string) ([]sshgate.Reacher, error)
-	CommandRules() []store.CommandRule
-	SaveCommandRule(ctx context.Context, who sshgate.Actor, r store.CommandRule, ifVersion int64) (store.CommandRule, error)
-	DeleteCommandRule(ctx context.Context, who sshgate.Actor, id string) error
 	Terminate(ctx context.Context, who sshgate.Actor, id, reason string) error
-	Lock(ctx context.Context, who sshgate.Actor, id, reason string) (sshgate.SessionLock, error)
-	Unlock(ctx context.Context, who sshgate.Actor, id string) error
 }
 
 // GroupMachinesRequest puts machines in a group and takes others out.
@@ -149,35 +144,12 @@ func bastionRoutes(mux *http.ServeMux, m Machines, actor func(*http.Request) str
 		v, err := b.Access(who(r), r.URL.Query().Get("subject"))
 		answer(w, http.StatusOK, v, err)
 	})
-	mux.HandleFunc("GET /v1/command-rules", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, b.CommandRules()) })
-	mux.HandleFunc("POST /v1/command-rules", func(w http.ResponseWriter, r *http.Request) {
-		var in store.CommandRule
-		if !decode(w, r, &in) {
-			return
-		}
-		v, err := b.SaveCommandRule(r.Context(), who(r), in, 0)
-		answer(w, http.StatusOK, v, err)
-	})
-	mux.HandleFunc("DELETE /v1/command-rules/{id}", func(w http.ResponseWriter, r *http.Request) {
-		answer(w, http.StatusOK, map[string]bool{"ok": true}, b.DeleteCommandRule(r.Context(), who(r), r.PathValue("id")))
-	})
 	mux.HandleFunc("POST /v1/sessions/{id}/terminate", func(w http.ResponseWriter, r *http.Request) {
 		var in TerminateRequest
 		if !decode(w, r, &in) {
 			return
 		}
 		answer(w, http.StatusOK, map[string]bool{"ok": true}, b.Terminate(r.Context(), who(r), r.PathValue("id"), in.Reason))
-	})
-	mux.HandleFunc("POST /v1/sessions/{id}/lock", func(w http.ResponseWriter, r *http.Request) {
-		var in TerminateRequest
-		if !decode(w, r, &in) {
-			return
-		}
-		l, err := b.Lock(r.Context(), who(r), r.PathValue("id"), in.Reason)
-		answer(w, http.StatusOK, l, err)
-	})
-	mux.HandleFunc("POST /v1/sessions/{id}/unlock", func(w http.ResponseWriter, r *http.Request) {
-		answer(w, http.StatusOK, map[string]bool{"ok": true}, b.Unlock(r.Context(), who(r), r.PathValue("id")))
 	})
 }
 
@@ -285,38 +257,7 @@ func (c *Client) Access(ctx context.Context, subject string) (sshgate.SubjectAcc
 	return out, err
 }
 
-// CommandRules lists the command rules.
-func (c *Client) CommandRules(ctx context.Context) ([]store.CommandRule, error) {
-	var out []store.CommandRule
-	err := c.do(ctx, http.MethodGet, "/v1/command-rules", nil, &out)
-	return out, err
-}
-
-// AddCommandRule adds a command rule.
-func (c *Client) AddCommandRule(ctx context.Context, r store.CommandRule) (store.CommandRule, error) {
-	var out store.CommandRule
-	err := c.do(ctx, http.MethodPost, "/v1/command-rules", r, &out)
-	return out, err
-}
-
-// DeleteCommandRule removes a command rule.
-func (c *Client) DeleteCommandRule(ctx context.Context, id string) error {
-	return c.do(ctx, http.MethodDelete, "/v1/command-rules/"+url.PathEscape(id), nil, nil)
-}
-
 // Terminate ends a live session.
 func (c *Client) Terminate(ctx context.Context, id, reason string) error {
 	return c.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(id)+"/terminate", TerminateRequest{Reason: reason}, nil)
-}
-
-// Lock locks a live session with a terminal, saying why (reason may be empty), and returns its lock.
-func (c *Client) Lock(ctx context.Context, id, reason string) (sshgate.SessionLock, error) {
-	var out sshgate.SessionLock
-	err := c.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(id)+"/lock", TerminateRequest{Reason: reason}, &out)
-	return out, err
-}
-
-// Unlock lets a locked session go on.
-func (c *Client) Unlock(ctx context.Context, id string) error {
-	return c.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(id)+"/unlock", nil, nil)
 }

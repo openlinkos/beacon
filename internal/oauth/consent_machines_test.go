@@ -14,8 +14,8 @@ import (
 )
 
 // TestConsentMachines: on the consent page, only these with nothing ticked is asked again, never taken
-// for all; a machine must be one in the list; critical machines are offered to an owner alone, unticked,
-// and ticking one takes a confirmation; the sign-in reaches a critical machine for 30 days at most.
+// for all; a machine must be one in the list; a critical machine is offered as any other, and the
+// sign-in reaches it with no end of its own.
 func TestConsentMachines(t *testing.T) {
 	b := start(t)
 	st := b.env.Store
@@ -49,67 +49,42 @@ func TestConsentMachines(t *testing.T) {
 		}
 	}
 
-	// bob, on call: no critical machine is offered, and none may be ticked
+	// bob, on call: the critical machine is offered as any other
 	bob := b.browser()
 	bob.signIn("bob")
 	f, page := form(bob)
-	if strings.Contains(page, `name="critical"`) || strings.Contains(page, `value="ca"`) {
-		t.Errorf("a critical machine is offered to someone who is not an owner")
+	if !strings.Contains(page, `name="machine" value="ca"`) || !strings.Contains(page, `name="machine" value="box"`) {
+		t.Errorf("the machines offered: %s", page)
 	}
 	f.Set("agent", "bob-client")
-	only := url.Values{}
-	for k, v := range f {
-		only[k] = v
-	}
-	only.Set("machines", "some")
-	asked(bob, only, "only these with nothing ticked", "Tick at least one machine")
-	only.Set("machine", "elsewhere")
-	asked(bob, only, "a machine that is not enrolled", "Choose machines from the list.")
-	only.Set("machine", "ca")
-	asked(bob, only, "a critical machine in the list", "Choose machines from the list.")
-	only.Del("machine")
-	only.Set("critical", "ca")
-	only.Set("critical_confirm", "yes")
-	only.Set("machine", "box")
-	asked(bob, only, "a critical machine ticked by someone who is not an owner", "Only an owner")
+	f.Set("machines", "some")
+	asked(bob, f, "only these with nothing ticked", "Tick at least one machine")
+	f.Set("machine", "elsewhere")
+	asked(bob, f, "a machine that is not enrolled", "Choose machines from the list.")
 	if _, ok := st.Agent("bob-client"); ok {
 		t.Fatal("a refused consent made an agent")
 	}
 	f.Del("machines")
+	f.Del("machine")
 	asked(bob, f, "no machine choice", "Choose which machines it reaches.")
 
-	// alice, an owner: the critical machine is offered apart and unticked, and takes the confirmation
-	alice := b.browser()
-	alice.signIn("alice")
-	f, page = form(alice)
-	if !strings.Contains(page, `name="critical" value="ca">`) || strings.Contains(page, `name="critical" value="ca" checked`) {
-		t.Errorf("the owner's page does not offer the critical machine apart and unticked")
-	}
-	f.Set("agent", "alice-client")
 	f.Set("machines", "some")
-	f.Set("machine", "box")
-	f.Set("critical", "ca")
-	asked(alice, f, "a critical machine without the confirmation", "Confirm that this client may reach the critical machines")
-	f.Set("critical_confirm", "yes")
-	code, _, hd := alice.do(http.MethodPost, "/oauth/authorize", f)
+	f["machine"] = []string{"box", "ca"}
+	code, _, hd := bob.do(http.MethodPost, "/oauth/authorize", f)
 	if code != http.StatusSeeOther || !strings.HasPrefix(hd.Get("Location"), redirect) {
-		t.Fatalf("an owner allows a critical machine: %d %q", code, hd.Get("Location"))
+		t.Fatalf("allowing box and the critical machine: %d %q", code, hd.Get("Location"))
 	}
 	to, _ := url.Parse(hd.Get("Location"))
 	exchange := url.Values{"grant_type": {"authorization_code"}, "code": {to.Query().Get("code")}, "redirect_uri": {redirect}, "client_id": {client}, "code_verifier": {verifier}}
 	_, tok := token(t, b, exchange)
 	p, ok := st.Authenticate(tok["access_token"].(string))
-	if !ok || !p.Reaches("box") || !p.Reaches("ca") || p.IsAll() {
+	if !ok || !p.Reaches("box") || !p.Reaches("ca") || p.IsAll() || !p.Until("ca").IsZero() {
 		t.Fatalf("the sign-in: %+v %v", p, ok)
-	}
-	if until := p.Until("ca"); until.IsZero() || until.After(time.Now().Add(store.CriticalGrantTTL+time.Minute)) {
-		t.Errorf("the critical machine's access ends %v", until)
 	}
 }
 
-// TestConsentReusedAgentMachines: a reused agent's sign-in reaches a critical machine for as long as the
-// agent does, when that is less than 30 days, rather than being refused; and a reused agent that reaches
-// no machine that is not critical is allowed with its critical machines ticked, or with none.
+// TestConsentReusedAgentMachines: a reused agent's sign-in reaches a machine for as long as the agent
+// does, rather than being refused; and a reused agent that reaches no machine is allowed with none.
 func TestConsentReusedAgentMachines(t *testing.T) {
 	b := start(t)
 	st := b.env.Store
@@ -122,10 +97,6 @@ func TestConsentReusedAgentMachines(t *testing.T) {
 	}
 	soon := time.Now().Add(7 * 24 * time.Hour).UTC().Truncate(time.Second)
 	ends := map[string]time.Time{"ca": soon}
-	if _, err := b.env.Bridge.CreateAgent(ctx, cli, bridge.AgentInput{Name: "wide", Owner: "alice", Preset: "oncall",
-		Machines: store.MachineAccess{Access: store.AccessAll, Machines: []string{"ca"}, MachineUntil: ends}}); err != nil {
-		t.Fatal(err)
-	}
 	redirect := "http://127.0.0.1:41000/callback"
 	_, reg := register(t, b, `{"redirect_uris": ["`+redirect+`"], "client_name": "Fixture", "grant_types": ["authorization_code", "refresh_token"]}`)
 	client := reg["client_id"].(string)
@@ -134,6 +105,9 @@ func TestConsentReusedAgentMachines(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := st.UpdateAgent("ca-only", func(a *store.Agent) error { a.Client = client; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.env.Bridge.CreateAgent(ctx, cli, bridge.AgentInput{Name: "idle", Owner: "alice", Preset: "oncall", Machines: store.NamedAccess()}); err != nil {
 		t.Fatal(err)
 	}
 	verifier := strings.Repeat("v", 50)
@@ -164,38 +138,34 @@ func TestConsentReusedAgentMachines(t *testing.T) {
 		f.Set("decision", "allow")
 		f.Set("duration", "1")
 		f.Set("preset", "oncall")
-		f.Set("critical", "ca")
-		f.Set("critical_confirm", "yes")
 		return f
 	}
 
-	// an agent reaching all machines and a critical one for a week: the sign-in reaches it for that week
+	// the agent made for this client reaches ca for a week: the page offers ca alone, and the sign-in
+	// reaches it for that week
+	if !strings.Contains(page, `name="machine" value="ca"`) || strings.Contains(page, `name="machine" value="box"`) || strings.Contains(page, `name="machines" value="all"`) {
+		t.Fatalf("the consent page for an agent naming ca: %s", page)
+	}
 	f := form()
-	f.Set("agent", "wide")
-	f.Set("machines", "all")
-	p := allow("a critical machine ending within 30 days", f)
-	if !p.Reaches("ca") || !p.Reaches("box") || p.Until("ca").After(soon) || p.Until("ca").IsZero() {
-		t.Errorf("a sign-in of an agent whose critical access ends soon: %s", p.String())
+	f.Set("agent", "ca-only")
+	f.Set("machines", "some")
+	f.Set("machine", "ca")
+	p := allow("ca, ending within the agent's week", f)
+	if !p.Reaches("ca") || p.Reaches("box") || p.Until("ca").After(soon) || p.Until("ca").IsZero() {
+		t.Errorf("a sign-in of an agent whose access ends soon: %s", p.String())
+	}
+	for _, g := range st.Grants("ca-only") {
+		if !g.Until("ca").Equal(soon) {
+			t.Errorf("the grant's end: %v, the agent's %v", g.Until("ca"), soon)
+		}
 	}
 
-	// the agent made for this client reaches only a critical machine: the page says so and is answered
-	if !strings.Contains(page, `name="machines" value="none"`) || !strings.Contains(page, "reaches no machine that is not critical") || !strings.Contains(page, `name="critical" value="ca">`) {
-		t.Fatalf("the consent page for an agent with only a critical machine: %s", page)
-	}
+	// an agent that reaches no machine: allowed with none
 	f = form()
-	f.Set("agent", "ca-only")
-	p = allow("the critical machine ticked", f)
-	if !p.Reaches("ca") || p.Reaches("box") || p.Until("ca").After(soon) || p.Until("ca").IsZero() {
-		t.Errorf("a sign-in with the critical machine: %s", p.String())
-	}
-	f.Del("critical")
-	f.Del("critical_confirm")
-	if p := allow("no machine ticked", f); !p.NoMachines() || p.Has("machines:ssh") {
+	f.Set("agent", "idle")
+	f.Set("machines", "none")
+	f.Del("machine")
+	if p := allow("no machine", f); !p.NoMachines() || p.Has("machines:ssh") {
 		t.Errorf("a sign-in with no machine reaches %s", p.String())
-	}
-	for _, g := range st.Grants("wide") {
-		if !g.Until("ca").Equal(soon) {
-			t.Errorf("the grant's end for the critical machine: %v, the agent's %v", g.Until("ca"), soon)
-		}
 	}
 }

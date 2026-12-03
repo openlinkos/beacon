@@ -82,7 +82,7 @@ func TestClusterRoutes(t *testing.T) {
 	}
 	// rules are changed by people and beacon on the host (bastion_test.go); this one as the command line would
 	if _, _, err := e.Store.SaveAccessRule(store.AccessRule{Name: "kubeuser on prod", Subjects: []store.Subject{{Kind: store.SubjectToken, Name: "kubeuser"}},
-		Clusters: store.MachineSelector{Labels: []store.LabelSelector{{Key: "env", Value: "prod"}}}, Actions: []string{store.ActionKube}}, 0, "test", "cli", nil); err != nil {
+		Clusters: store.MachineSelector{Labels: []store.LabelSelector{{Key: "env", Value: "prod"}}}}, 0, "test", "cli", nil); err != nil {
 		t.Fatal(err)
 	}
 	code, out = c.do(http.MethodGet, "/api/v1/kubernetes/clusters", user, "")

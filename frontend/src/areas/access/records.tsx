@@ -54,9 +54,8 @@ export function CommandRecordsPage() {
   const q = useQueryParam('q')
   const machine = useQueryParam('machine')
   const person = useQueryParam('person')
-  const risk = useQueryParam('risk')
   const kind = useQueryParam('kind')
-  const { res, offset, setOffset } = usePaged('/commands', { q, machine, person, risk, kind })
+  const { res, offset, setOffset } = usePaged('/commands', { q, machine, person, kind })
   const rows = res.data?.commands as CommandRecord[] | undefined
   const columns: Column<CommandRecord>[] = [
     { key: 'time', header: t('Time'), width: '170px', render: c => <time className="nowrap" dateTime={c.time}>{format.dateTime(c.time)}</time> },
@@ -72,10 +71,6 @@ export function CommandRecordsPage() {
         : <code className="mono-text command-cell">{c.command}</code>,
     },
     { key: 'exit', header: t('Exit'), width: '70px', render: c => (c.exit === undefined ? '–' : <span className={'exit ' + (c.exit === 0 ? 'ok' : 'bad')}>{c.exit}</span>) },
-    {
-      key: 'risk', header: t('Risk'), width: '110px',
-      render: c => c.risk === 'blocked' ? <span className="pill-status danger" title={c.rule}>{t('Blocked')}</span> : c.risk === 'high' ? <span className="pill-status warning" title={c.rule}>{t('High')}</span> : null,
-    },
   ]
   const chip = (key: string, value: string, text: string, cur: string) => (
     <button type="button" className={'filter-chip' + (cur === value ? ' active' : '')} aria-pressed={cur === value} onClick={() => setQuery({ [key]: cur === value ? null : value })}>{text}</button>
@@ -83,7 +78,7 @@ export function CommandRecordsPage() {
   return (
     <div className="page-stack">
       <PageHeader title={t('Command records')} subtitle={t('Every command run on a machine, and every SQL statement sent to a database through a forwarded port, across sessions: who, where, as which account, how it ended. A row opens its session.')}
-        actions={<ExportCSV path="/commands" query={{ q, machine, person, risk, kind }} />} />
+        actions={<ExportCSV path="/commands" query={{ q, machine, person, kind }} />} />
       <form className="records-search" onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); setQuery({ q: new FormData(e.currentTarget).get('q') as string }) }}>
         <input name="q" type="search" defaultValue={q} placeholder={t('Search commands')} aria-label={t('Search commands')} />
         <button type="submit" className="button btn-sm"><Icon name="search" size="xs" /><span>{t('Search')}</span></button>
@@ -91,8 +86,6 @@ export function CommandRecordsPage() {
       <DataTable label={t('Command records')} rows={rows} loading={res.loading} error={res.error && errorText(res.error)} columns={columns} rowKey={c => String(c.seq)}
         search={false} pageSize={0}
         filters={<>
-          {chip('risk', 'high', t('High risk'), risk)}
-          {chip('risk', 'blocked', t('Blocked'), risk)}
           {chip('kind', 'sql', t('SQL statements'), kind)}
           <Filters fields={[{ key: 'machine', label: t('Machine') }, { key: 'person', label: t('Who') }]} />
         </>}
@@ -218,7 +211,7 @@ function NewJob({ onClose, onStarted }: { onClose: () => void; onStarted: (j: Jo
   const [timeout, setTimeoutSecs] = useState(120)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const runnable = useMemo(() => (machines.data?.machines ?? []).filter(m => m.access.some(a => a.actions.includes('exec'))), [machines.data])
+  const runnable = useMemo(() => (machines.data?.machines ?? []).filter(m => m.access.length > 0), [machines.data])
   async function start(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
@@ -240,7 +233,7 @@ function NewJob({ onClose, onStarted }: { onClose: () => void; onStarted: (j: Jo
         <button type="submit" form="new-job" className="button primary" disabled={busy || !command.trim() || (picked.length === 0 && !group)}>{t('Run')}</button>
       </>}>
       <form id="new-job" className="ws-form" onSubmit={start}>
-        <Field label={t('Command')} htmlFor="job-command" help={t('It runs in sh, without a terminal, ten machines at a time. Command rules apply.')}>
+        <Field label={t('Command')} htmlFor="job-command" help={t('It runs in sh, without a terminal, ten machines at a time. Every run is recorded.')}>
           <textarea id="job-command" className="mono-textarea" rows={3} value={command} autoFocus onChange={e => setCommand(e.target.value)} />
         </Field>
         <Field label={t('A machine group')} htmlFor="job-group">
@@ -284,7 +277,7 @@ function SendFile({ onClose, onStarted }: { onClose: () => void; onStarted: (j: 
   const [account, setAccount] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const writable = useMemo(() => (machines.data?.machines ?? []).filter(m => m.access.some(a => a.actions.includes('upload'))), [machines.data])
+  const writable = useMemo(() => (machines.data?.machines ?? []).filter(m => m.access.length > 0), [machines.data])
   const where = target.endsWith('/') && file ? target + file.name : target
   async function send(e: FormEvent) {
     e.preventDefault()

@@ -1,7 +1,6 @@
 package sshgate
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -15,38 +14,18 @@ import (
 )
 
 // The channels of an agent's or a person's own SSH connection: sessions (a shell, a command, SFTP)
-// and forwarded ports. Each is checked against the access rules for what it does as it starts: a shell
-// takes shell, a command exec (or upload or download for scp and rsync's server side), SFTP upload or
-// download (each operation is checked, sftp.go), a forwarded port forward. A command goes through the
-// command rules too, and a shell's lines as far as they can be told (screen.go).
+// and forwarded ports. Each is checked against the access rules as it starts, and SFTP at each
+// operation (sftp.go): the machine is theirs to use as the account, or it is not. A shell's lines are
+// recorded as far as they can be told (screen.go), and scp's and rsync's copies as file transfers.
 
-// authorize checks the request that starts a session's operation, and returns the actions it needs,
-// what it copies when it is scp or rsync, and the command rules' verdict.
-func (c *conn) authorize(typ, payload string) ([]string, transferCommand, verdict, error) {
-	switch typ {
-	case "shell":
-		return []string{store.ActionShell}, transferCommand{}, verdict{}, c.g.stillCheck(c.who, c.machine, store.ActionShell)
-	case "exec":
-		if tr := classifyTransfer(payload); tr.op != "" {
-			return []string{tr.op}, tr, verdict{}, c.g.stillCheck(c.who, c.machine, tr.op)
-		}
-		if err := c.g.stillCheck(c.who, c.machine, store.ActionExec); err != nil {
-			return nil, transferCommand{}, verdict{}, err
-		}
-		v, err := c.g.commandVerdict(context.Background(), c.who, c.machine, "exec", payload)
-		return []string{store.ActionExec}, transferCommand{}, v, err
-	case "subsystem":
-		if payload != "sftp" {
-			return []string{store.ActionExec}, transferCommand{}, verdict{}, c.g.stillCheck(c.who, c.machine, store.ActionExec)
-		}
-		up := c.g.stillCheck(c.who, c.machine, store.ActionUpload)
-		down := c.g.stillCheck(c.who, c.machine, store.ActionDownload)
-		if up != nil && down != nil {
-			return nil, transferCommand{}, verdict{}, down
-		}
-		return nil, transferCommand{}, verdict{}, nil
+// authorize checks the request that starts a session's operation, and returns what it copies when it is
+// scp or rsync.
+func (c *conn) authorize(typ, payload string) (transferCommand, error) {
+	var tr transferCommand
+	if typ == "exec" {
+		tr = classifyTransfer(payload)
 	}
-	return nil, transferCommand{}, verdict{}, nil
+	return tr, c.g.stillCheck(c.who, c.machine)
 }
 
 // session relays one session channel between the agent and the machine.
@@ -100,9 +79,8 @@ func (c *conn) session(nc ssh.NewChannel) {
 	var op struct {
 		sync.Mutex
 		transfer transferCommand
-		screen   *lineScreen
+		lines    *lineLog
 		filter   *sftpFilter
-		run      verdict
 	}
 	// The target can close as soon as it accepts a short command. Keep that close behind
 	// the acknowledgement of any request already sent to it.
@@ -154,20 +132,19 @@ func (c *conn) session(nc ssh.NewChannel) {
 					_ = ssh.Unmarshal(payload, &p)
 					arg = p.Text
 				}
-				actions, transfer, run, err := c.authorize(typ, arg)
+				transfer, err := c.authorize(typ, arg)
 				if startErr = err; startErr != nil {
 					c.g.refuseAudit(c.who, c.machine.Name, startErr)
 					break
 				}
-				s.flag(run.risk)
 				op.Lock()
-				op.transfer, op.run = transfer, run
+				op.transfer = transfer
 				switch typ {
 				case "shell":
 					startErr = s.start("shell", "")
 					if s.pty {
 						typ, payload = "exec", ssh.Marshal(struct{ Command string }{launcher})
-						op.screen = &lineScreen{g: c.g, who: c.who, m: c.machine, s: s}
+						op.lines = &lineLog{g: c.g, who: c.who, m: c.machine, s: s}
 					}
 				case "exec":
 					startErr = s.start("exec", arg)
@@ -181,7 +158,7 @@ func (c *conn) session(nc ssh.NewChannel) {
 				if startErr == nil {
 					m := c.machine
 					untrackMu.Lock()
-					untrack = c.g.trackPart(func() { _ = tch.Close() }, c.who, &m, actions...)
+					untrack = c.g.trackPart(func() { _ = tch.Close() }, c.who, &m)
 					untrackMu.Unlock()
 				}
 			}
@@ -237,12 +214,12 @@ func (c *conn) session(nc ssh.NewChannel) {
 		select {
 		case <-admitted:
 			op.Lock()
-			filter, screen := op.filter, op.screen
+			filter, lines := op.filter, op.lines
 			op.Unlock()
 			if filter != nil {
 				filter.fromClient(ach, tch)
 			} else {
-				copyInput(tch, ach, s, screen)
+				copyInput(tch, ach, s, lines)
 			}
 			_ = tch.CloseWrite()
 		case <-requestsDone:
@@ -286,12 +263,12 @@ func (c *conn) session(nc ssh.NewChannel) {
 		return
 	}
 	op.Lock()
-	transfer, run := op.transfer, op.run
+	transfer := op.transfer
 	op.Unlock()
 	switch {
 	case transfer.op != "":
 		size := t.BytesIn
-		if transfer.op == store.ActionDownload {
+		if transfer.op == store.TransferDownload {
 			size = t.BytesOut
 		}
 		var failed error
@@ -300,7 +277,7 @@ func (c *conn) session(nc ssh.NewChannel) {
 		}
 		c.g.writeTransfer(t.SessionRecord, store.TransferRecord{Operation: transfer.op, Path: transfer.path, Size: size, Protocol: transfer.protocol}, failed)
 	case t.Kind == "exec":
-		c.g.recordCommand(c.who, t.SessionRecord, "exec", t.Command, 0, t.Exit, t.Ended.Sub(t.Started).Milliseconds(), run)
+		c.g.recordCommand(c.who, t.SessionRecord, "exec", t.Command, 0, t.Exit, t.Ended.Sub(t.Started).Milliseconds())
 	}
 }
 
@@ -319,10 +296,10 @@ func firstOf(a, b, c <-chan struct{}) <-chan struct{} {
 }
 
 // copyInput passes what the agent sends to the machine as the recording takes it, a terminal's lines
-// screened by the command rules first. What is typed while the session is locked is dropped. From then
-// on, whoever joins the session through a share and may type writes to the machine too (share.go).
-func copyInput(dst io.Writer, src io.Reader, s *session, screen *lineScreen) {
-	s.takeInput(dst, screen)
+// logged as they are entered (lines, nil without a terminal). From then on, whoever joins the session
+// through a share and may type writes to the machine too (share.go).
+func copyInput(dst io.Writer, src io.Reader, s *session, lines *lineLog) {
+	s.takeInput(dst, lines)
 	defer s.stopInput()
 	buf := make([]byte, 32<<10)
 	for {
@@ -336,8 +313,7 @@ func copyInput(dst io.Writer, src io.Reader, s *session, screen *lineScreen) {
 	}
 }
 
-// forward relays a forwarded port (ssh -L) to the machine and files where it went. It takes the forward
-// action. A forward to a database's port has the statements sent through it recorded (dbinspect.go).
+// forward relays a forwarded port (ssh -L) to the machine and files where it went. A forward to a database's port has the statements sent through it recorded (dbinspect.go).
 func (c *conn) forward(nc ssh.NewChannel) {
 	var p struct {
 		Host     string
@@ -346,7 +322,7 @@ func (c *conn) forward(nc ssh.NewChannel) {
 		OrigPort uint32
 	}
 	_ = ssh.Unmarshal(nc.ExtraData(), &p)
-	if err := c.g.stillCheck(c.who, c.machine, store.ActionForward); err != nil {
+	if err := c.g.stillCheck(c.who, c.machine); err != nil {
 		c.g.refuseAudit(c.who, c.machine.Name, err)
 		refuse(nc, err)
 		return
@@ -375,7 +351,7 @@ func (c *conn) forward(nc ssh.NewChannel) {
 		return
 	}
 	m := c.machine
-	untrack := c.g.trackPart(func() { _ = tch.Close(); _ = ach.Close() }, c.who, &m, store.ActionForward)
+	untrack := c.g.trackPart(func() { _ = tch.Close(); _ = ach.Close() }, c.who, &m)
 	defer untrack()
 	s.terminate = func() { _ = tch.Close(); _ = ach.Close() }
 	go ssh.DiscardRequests(areqs)

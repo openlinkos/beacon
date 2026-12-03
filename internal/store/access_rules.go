@@ -18,20 +18,21 @@ import (
 	"github.com/openlinkos/beacon/internal/kv"
 )
 
-// Access rules say who reaches which machines through the SSH channel, as which accounts, to do what.
-// A rule names subjects (people, groups of people, everyone, agents, tokens of their own), selects
-// machines (all, by name, by group, by label), the accounts on them (all, or named) and the actions
-// allowed (shell, exec, upload, download, forward, copy, paste), and may be limited in time or switched
-// off, and to some source addresses and times of the week (access_conditions.go).
+// Access rules say who may use which machines and Kubernetes clusters, as which accounts. A rule names
+// subjects (people, groups of people, everyone, agents, tokens of their own), selects machines and
+// clusters (all, by name, by group, by label) and the accounts on the machines (all, or named), and may
+// be limited in time or switched off. It lets its subjects use what it selects in every way Beacon
+// offers: a shell, commands, files, forwarded ports, the tools, jobs, and kubectl on a cluster. It
+// applies from any address at any time: who may use what is the rule.
 //
 // What a subject reaches is the union of the live rules it matches. An owner reaches every machine as
 // every account. An agent reaches only what its own rules and its owner both allow, read afresh on every
-// request; an OAuth sign-in no more than its consent named (oauth.go). A critical machine is selected
-// only by name: all, groups and labels never select one.
+// request; an OAuth sign-in no more than its consent named (oauth.go). A critical machine or cluster is
+// selected as any other: the mark says only an owner changes it.
 //
-// A rule with an Origin is a subject's own machine access: what `beacon agent machines`, a token's
-// machines and a person's critical machines set (machine_access.go keeps their rules for giving it).
-// There is one such rule per subject, and it is changed through that subject, never as a rule.
+// A rule with an Origin is a subject's own machine access: what `beacon agent machines` and a token's
+// machines set (machine_access.go keeps their rules for giving it). There is one such rule per subject,
+// and it is changed through that subject, never as a rule.
 
 var bucketAccessRules = []byte("access_rules")
 
@@ -43,52 +44,6 @@ const (
 	SubjectAgent    = "agent"
 	SubjectToken    = "token"
 )
-
-// Actions a rule allows.
-const (
-	ActionShell    = "shell"    // an interactive shell (a terminal: ssh, the console's terminal, the menu)
-	ActionExec     = "exec"     // a command: ssh host command, run_command, jobs, search_files
-	ActionUpload   = "upload"   // writing files: sftp and scp to the machine, write_file, edit_file
-	ActionDownload = "download" // reading files: sftp and scp from the machine, read_file, edit_file, search_files
-	ActionForward  = "forward"  // ssh -L
-	// ActionCopy and ActionPaste are copying from and pasting into the console's terminal: the browser
-	// terminal enforces them; an SSH client of one's own is not Beacon's to limit.
-	ActionCopy  = "copy"
-	ActionPaste = "paste"
-)
-
-// Actions are every action on machines, in the order people read them.
-var Actions = []string{ActionShell, ActionExec, ActionUpload, ActionDownload, ActionForward, ActionCopy, ActionPaste}
-
-// ActionKube uses a Kubernetes cluster through Beacon's proxy (clusters.go): any request kubectl sends,
-// exec, attach and port-forward included. It applies to the clusters a rule selects, never to machines.
-const ActionKube = "kube"
-
-// RuleActions are the actions a rule may allow: those on machines, then the one on clusters.
-var RuleActions = append(slices.Clone(Actions), ActionKube)
-
-var metaClipboardActions = []byte("access_rules_clipboard_v1")
-
-// addClipboardActions gives every rule that allows a shell the copy and paste actions, once: the
-// console's terminal let everyone copy and paste before the actions were there to limit it.
-func (s *Store) addClipboardActions() error {
-	return s.db.Update(func(tx kv.Tx) error {
-		if tx.Get(bucketMeta, metaClipboardActions) != nil {
-			return nil
-		}
-		for _, r := range accessRules(tx) {
-			if !r.Allows(ActionShell) || r.Allows(ActionCopy) && r.Allows(ActionPaste) {
-				continue
-			}
-			r.Actions = append(r.Actions, ActionCopy, ActionPaste)
-			normalRule(&r)
-			if err := putAccessRule(tx, r); err != nil {
-				return err
-			}
-		}
-		return tx.Put(bucketMeta, metaClipboardActions, []byte(s.now().UTC().Format(time.RFC3339Nano)))
-	})
-}
 
 // Subject is who a rule applies to: a person, a group of people, everyone, an agent or a token.
 type Subject struct {
@@ -134,7 +89,7 @@ type LabelSelector struct {
 }
 
 // MachineSelector selects machines: all of them, those named, those in the groups (or under them) and
-// those carrying any of the labels. Only Names selects a critical machine.
+// those carrying any of the labels.
 type MachineSelector struct {
 	All    bool            `json:"all,omitempty"`
 	Names  []string        `json:"names,omitempty"`
@@ -150,7 +105,7 @@ func (s MachineSelector) Empty() bool {
 // AccessRule is one rule. Accounts empty is every account of the machines selected. MachineUntil is when
 // access to a named machine ends, earlier than the rule; ValidFrom and ValidUntil bound the whole rule.
 // Clusters selects Kubernetes clusters as Machines selects machines (by name, all, machine group or
-// label; a critical cluster only by name), which the action ActionKube lets the subjects use.
+// label), which the subjects use through Beacon's proxy.
 type AccessRule struct {
 	ID           string               `json:"id"`
 	Name         string               `json:"name"`
@@ -159,22 +114,16 @@ type AccessRule struct {
 	Machines     MachineSelector      `json:"machines"`
 	Clusters     MachineSelector      `json:"clusters,omitzero"`
 	Accounts     []string             `json:"accounts,omitempty"`
-	Actions      []string             `json:"actions"`
 	ValidFrom    time.Time            `json:"valid_from,omitzero"`
 	ValidUntil   time.Time            `json:"valid_until,omitzero"`
 	Disabled     bool                 `json:"disabled,omitempty"`
 	MachineUntil map[string]time.Time `json:"machine_until,omitempty"`
-	// Sources, Windows and TimeZone are the rule's conditions (access_conditions.go): none, from anywhere
-	// at any time.
-	Sources   []string     `json:"sources,omitempty"`
-	Windows   []TimeWindow `json:"windows,omitempty"`
-	TimeZone  string       `json:"time_zone,omitempty"`
-	Origin    string       `json:"origin,omitempty"`
-	Version   int64        `json:"version"`
-	Created   time.Time    `json:"created"`
-	CreatedBy string       `json:"created_by,omitempty"`
-	Updated   time.Time    `json:"updated,omitzero"`
-	UpdatedBy string       `json:"updated_by,omitempty"`
+	Origin       string               `json:"origin,omitempty"`
+	Version      int64                `json:"version"`
+	Created      time.Time            `json:"created"`
+	CreatedBy    string               `json:"created_by,omitempty"`
+	Updated      time.Time            `json:"updated,omitzero"`
+	UpdatedBy    string               `json:"updated_by,omitempty"`
 }
 
 // Live reports whether the rule applies at now: switched on and within its validity.
@@ -207,17 +156,14 @@ type MachineFacts struct {
 	Descendants map[string][]string
 }
 
-// Selects reports whether the rule selects m at now. A critical machine is selected only by name.
+// Selects reports whether the rule selects m at now.
 func (r AccessRule) Selects(m Machine, f MachineFacts, now time.Time) bool {
+	if r.Machines.All {
+		return true
+	}
 	if slices.Contains(r.Machines.Names, m.Name) {
 		u := r.MachineUntil[m.Name]
 		return u.IsZero() || now.Before(u)
-	}
-	if m.Critical {
-		return false
-	}
-	if r.Machines.All {
-		return true
 	}
 	for _, g := range r.Machines.Groups {
 		for _, d := range f.Descendants[g] {
@@ -238,9 +184,6 @@ func (r AccessRule) Selects(m Machine, f MachineFacts, now time.Time) bool {
 func (r AccessRule) AllowsAccount(m Machine, account string) bool {
 	return m.HasAccount(account) && (len(r.Accounts) == 0 || slices.Contains(r.Accounts, account))
 }
-
-// Allows reports whether the rule allows action.
-func (r AccessRule) Allows(action string) bool { return slices.Contains(r.Actions, action) }
 
 // Direct reports whether the rule is a subject's own machine access.
 func (r AccessRule) Direct() bool { return r.Origin != "" }
@@ -327,13 +270,6 @@ func normalRule(r *AccessRule) {
 	if len(r.Accounts) == 0 {
 		r.Accounts = nil
 	}
-	var actions []string
-	for _, a := range RuleActions { // in their own order
-		if slices.Contains(r.Actions, a) {
-			actions = append(actions, a)
-		}
-	}
-	r.Actions = actions
 	slices.SortFunc(r.Subjects, func(a, b Subject) int { return strings.Compare(a.Key(), b.Key()) })
 	r.Subjects = slices.CompactFunc(r.Subjects, func(a, b Subject) bool { return a.Key() == b.Key() })
 	slices.SortFunc(r.Machines.Labels, func(a, b LabelSelector) int {
@@ -356,7 +292,6 @@ func normalRule(r *AccessRule) {
 	if !r.ValidUntil.IsZero() {
 		r.ValidUntil = r.ValidUntil.UTC()
 	}
-	normalConditions(r)
 }
 
 // checkRule checks a rule against what exists in tx: its subjects, machines, groups and accounts.
@@ -376,7 +311,7 @@ func checkRule(tx kv.Tx, r AccessRule) error {
 		}
 	}
 	if r.Machines.Empty() && r.Clusters.Empty() {
-		return fmt.Errorf("%w: a rule selects machines: all, by name, by group or by label", ErrBadRule)
+		return fmt.Errorf("%w: a rule selects machines or clusters: all, by name, by group or by label", ErrBadRule)
 	}
 	if err := checkSelector(tx, "machine", r.Machines); err != nil {
 		return err
@@ -389,24 +324,10 @@ func checkRule(tx kv.Tx, r AccessRule) error {
 			return fmt.Errorf("%w: %q is not an account name", ErrBadRule, a)
 		}
 	}
-	if len(r.Actions) == 0 {
-		return fmt.Errorf("%w: a rule allows at least one action: %s", ErrBadRule, strings.Join(Actions, ", "))
-	}
-	onMachines := slices.ContainsFunc(r.Actions, func(a string) bool { return slices.Contains(Actions, a) })
-	switch {
-	case !r.Machines.Empty() && !onMachines:
-		return fmt.Errorf("%w: a rule that selects machines allows at least one of %s", ErrBadRule, strings.Join(Actions, ", "))
-	case r.Machines.Empty() && onMachines:
-		return fmt.Errorf("%w: %s are actions on machines, and the rule selects none", ErrBadRule, strings.Join(Actions, ", "))
-	case !r.Clusters.Empty() && !r.Allows(ActionKube):
-		return fmt.Errorf("%w: a rule that selects clusters allows the action %s", ErrBadRule, ActionKube)
-	case r.Clusters.Empty() && r.Allows(ActionKube):
-		return fmt.Errorf("%w: the action %s uses clusters, and the rule selects none", ErrBadRule, ActionKube)
-	}
 	if !r.ValidFrom.IsZero() && !r.ValidUntil.IsZero() && !r.ValidFrom.Before(r.ValidUntil) {
 		return fmt.Errorf("%w: valid_from is before valid_until", ErrBadRule)
 	}
-	return checkConditions(r)
+	return nil
 }
 
 // checkSelector checks a rule's selector of machines or of clusters (what): its names, its groups (which
@@ -582,11 +503,10 @@ func RuleSummary(r AccessRule) string {
 	if r.Machines.Empty() {
 		out = fmt.Sprintf("%q: %s", r.Name, strings.Join(subs, ","))
 	} else {
-		actions := slices.DeleteFunc(slices.Clone(r.Actions), func(a string) bool { return a == ActionKube })
-		out = fmt.Sprintf("%q: %s -> %s as %s: %s", r.Name, strings.Join(subs, ","), strings.Join(sel, ","), accounts, strings.Join(actions, ","))
+		out = fmt.Sprintf("%q: %s -> %s as %s", r.Name, strings.Join(subs, ","), strings.Join(sel, ","), accounts)
 	}
 	if !r.Clusters.Empty() {
-		out += " -> clusters " + selectorWords(r.Clusters) + ": " + ActionKube
+		out += " -> clusters " + selectorWords(r.Clusters)
 	}
 	if !r.ValidFrom.IsZero() {
 		out += "; from " + r.ValidFrom.Format(time.RFC3339)
@@ -594,7 +514,6 @@ func RuleSummary(r AccessRule) string {
 	if !r.ValidUntil.IsZero() {
 		out += "; until " + r.ValidUntil.Format(time.RFC3339)
 	}
-	out += conditionSummary(r)
 	if r.Disabled {
 		out += "; disabled"
 	}
@@ -630,10 +549,7 @@ func dropGroupFromRules(tx kv.Tx, id string) error {
 			return err
 		}
 	}
-	if err := dropGroupFromClusters(tx, id); err != nil {
-		return err
-	}
-	return dropGroupFromCommandRules(tx, id)
+	return dropGroupFromClusters(tx, id)
 }
 
 // dropSubject takes a subject that is gone (an agent, a token, a person) out of every rule, and removes
@@ -652,7 +568,7 @@ func dropSubject(tx kv.Tx, key string) error {
 			return err
 		}
 	}
-	return dropSubjectFromCommandRules(tx, key)
+	return nil
 }
 
 // ---- a subject's own machine access, as one rule
@@ -679,8 +595,8 @@ func ruleAccess(r AccessRule) MachineAccess {
 	return a.normal()
 }
 
-// putDirectAccess makes access the subject's own machine access: its rule allows every account and every
-// action on the machines it covers; none removes the rule.
+// putDirectAccess makes access the subject's own machine access: its rule lets it use the machines it
+// covers as every account; none removes the rule.
 func putDirectAccess(tx kv.Tx, key string, access MachineAccess, now time.Time) error {
 	access = access.normal()
 	id := directRuleID(key)
@@ -702,7 +618,7 @@ func putDirectAccess(tx kv.Tx, key string, access MachineAccess, now time.Time) 
 	r.Origin, r.Subjects = key, []Subject{sub}
 	r.Machines = MachineSelector{All: access.IsAll(), Names: slices.Clone(access.Machines)}
 	r.MachineUntil = maps.Clone(access.MachineUntil)
-	r.Accounts, r.Actions = nil, slices.Clone(Actions)
+	r.Accounts = nil
 	normalRule(&r)
 	return putAccessRule(tx, r)
 }
@@ -734,12 +650,12 @@ type accessLayer struct {
 	rules []AccessRule
 }
 
-// layerFor is the layer of the subject key at now: its live rules, within their time windows.
+// layerFor is the layer of the subject key at now: its live rules.
 func layerFor(tx kv.Tx, key string, now time.Time) accessLayer {
 	keys := subjectKeys(tx, key)
 	var l accessLayer
 	for _, r := range accessRules(tx) {
-		if r.Live(now) && r.InWindow(now) && r.Matches(keys...) {
+		if r.Live(now) && r.Matches(keys...) {
 			l.rules = append(l.rules, r)
 		}
 	}
@@ -747,17 +663,11 @@ func layerFor(tx kv.Tx, key string, now time.Time) accessLayer {
 }
 
 // coarse is the layer as a machine access over the machines there are: all when a rule selects all,
-// and the machines its rules select otherwise, each until the latest end a rule gives it. A rule limited
-// to source addresses counts from o's address, and from anywhere when o has none (the address is not
-// known yet: Principal.From narrows it once it is).
-func (l accessLayer) coarse(machines []Machine, f MachineFacts, now time.Time, o origin) MachineAccess {
+// and the machines its rules select otherwise, each until the latest end a rule gives it.
+func (l accessLayer) coarse(machines []Machine, f MachineFacts, now time.Time) MachineAccess {
 	if l.every {
 		return MachineAccess{Access: AccessEvery}
 	}
-	if !o.addr.IsValid() {
-		o.any = true
-	}
-	l.rules = slices.DeleteFunc(slices.Clone(l.rules), func(r AccessRule) bool { return !r.admits(o) })
 	out := MachineAccess{Access: AccessNamed}
 	for _, r := range l.rules {
 		if r.Machines.All {
@@ -782,9 +692,8 @@ func (l accessLayer) coarse(machines []Machine, f MachineFacts, now time.Time, o
 			x.until = u
 		}
 	}
-	critical := map[string]bool{}
-	for _, m := range machines {
-		critical[m.Name] = m.Critical
+	if out.Access == AccessAll { // every machine: names add nothing
+		return out.normal()
 	}
 	// Named machines are reached whether enrolled yet or not; the others only as selected now.
 	for _, r := range l.rules {
@@ -792,21 +701,13 @@ func (l accessLayer) coarse(machines []Machine, f MachineFacts, now time.Time, o
 			if u := r.MachineUntil[name]; !u.IsZero() && !now.Before(u) {
 				continue
 			}
-			if out.Access == AccessAll && !critical[name] {
-				continue
-			}
 			add(name, r.end(name))
 		}
 	}
-	if out.Access != AccessAll {
-		for _, m := range machines {
-			if m.Critical {
-				continue
-			}
-			for _, r := range l.rules {
-				if len(r.Machines.Groups)+len(r.Machines.Labels) > 0 && r.Selects(m, f, now) {
-					add(m.Name, r.end(m.Name))
-				}
+	for _, m := range machines {
+		for _, r := range l.rules {
+			if len(r.Machines.Groups)+len(r.Machines.Labels) > 0 && r.Selects(m, f, now) {
+				add(m.Name, r.end(m.Name))
 			}
 		}
 	}
@@ -822,13 +723,13 @@ func (l accessLayer) coarse(machines []Machine, f MachineFacts, now time.Time, o
 	return out.normal()
 }
 
-// allows reports whether the layer lets its principal act on m as account, from o.
-func (l accessLayer) allows(m Machine, account, action string, f MachineFacts, now time.Time, o origin) bool {
+// allows reports whether the layer lets its principal use m as account.
+func (l accessLayer) allows(m Machine, account string, f MachineFacts, now time.Time) bool {
 	if l.every {
 		return m.HasAccount(account)
 	}
 	for _, r := range l.rules {
-		if r.Live(now) && r.InWindow(now) && r.admits(o) && r.Selects(m, f, now) && r.AllowsAccount(m, account) && r.Allows(action) {
+		if r.Live(now) && r.Selects(m, f, now) && r.AllowsAccount(m, account) {
 			return true
 		}
 	}
@@ -848,53 +749,39 @@ func machineFacts(tx kv.Tx) ([]Machine, MachineFacts) {
 	return ms, MachineFacts{Descendants: GroupDescendants(machineGroups(tx))}
 }
 
-// Allows reports whether the principal may act on machine m as account: it holds machines:ssh, its
-// machine access covers m (every layer, the OAuth consent's too), and every layer has a live rule that
-// selects m, the account and the action, within the rule's time windows and from one of its source
-// addresses (Principal.From; a principal without an address gets nothing from a rule limited to
-// addresses). The machine is as the caller read it, now.
-func (p Principal) Allows(m Machine, account, action string) bool {
-	if !p.Has("machines:ssh") || !p.MachineAccess.Covers(m.Name, m.Critical) || !m.HasAccount(account) {
+// Allows reports whether the principal may use machine m as account, in every way Beacon offers: it
+// holds machines:ssh, its machine access covers m (every layer, the OAuth consent's too), and every layer
+// has a live rule that selects m and the account. The machine is as the caller read it, now.
+func (p Principal) Allows(m Machine, account string) bool {
+	if !p.Has("machines:ssh") || !p.MachineAccess.Covers(m.Name) || !m.HasAccount(account) {
 		return false
 	}
 	if len(p.layers) == 0 {
 		return false
 	}
 	for _, l := range p.layers {
-		if !l.allows(m, account, action, p.facts, p.at, p.from) {
+		if !l.allows(m, account, p.facts, p.at) {
 			return false
 		}
 	}
 	return true
 }
 
-// AllowsAny reports whether the principal may act on m as account in any of actions.
-func (p Principal) AllowsAny(m Machine, account string, actions ...string) bool {
-	return slices.ContainsFunc(actions, func(a string) bool { return p.Allows(m, account, a) })
-}
-
-// Grants is what the principal may do on m: for each account it may sign in as, the actions allowed, in
-// the machine's order of accounts.
+// Grants is what the principal may do on m: each account it may use the machine as, in the machine's
+// order of accounts.
 func (p Principal) Grants(m Machine) []AccountGrant {
 	var out []AccountGrant
 	for _, account := range m.AccountNames() {
-		var actions []string
-		for _, a := range Actions {
-			if p.Allows(m, account, a) {
-				actions = append(actions, a)
-			}
-		}
-		if len(actions) > 0 {
-			out = append(out, AccountGrant{Account: account, Actions: actions})
+		if p.Allows(m, account) {
+			out = append(out, AccountGrant{Account: account})
 		}
 	}
 	return out
 }
 
-// AccountGrant is an account on a machine and the actions allowed as it.
+// AccountGrant is an account on a machine that the principal may use it as.
 type AccountGrant struct {
-	Account string   `json:"account"`
-	Actions []string `json:"actions"`
+	Account string `json:"account"`
 }
 
 // RulesFor lists the live rules that give the principal's own layer access to m (an owner's: none).
@@ -915,15 +802,21 @@ func (p Principal) RulesFor(m Machine) []AccessRule {
 
 var metaAccessRules = []byte("access_rules_v1")
 
-// EveryoneRuleID is the rule the move to access rules gives every person: every machine that is not
-// critical, as every account, for every action, as people reached them before rules.
+// EveryoneRuleID is the rule the move to access rules gives every person: every machine, as every
+// account, as people reached them before rules.
 const EveryoneRuleID = "everyone-machines"
 
-// MigrateAccessRules moves machine access onto rules, once, so that nobody reaches more or less than
-// before: each token of its own, agent and person (the critical machines named on their account) gets
-// its own rule holding the machine access it had, with the same ends; and a rule gives every person
-// every machine that is not critical, which their role gave them before. OAuth sign-ins keep their
-// consent, which bounds their agent as before. Each rule is in the audit log, in the same transaction. A
+// The everyone rule's name and description as Beacon writes them.
+const (
+	everyoneName        = "Everyone: all machines"
+	everyoneDescription = "Every person may use every machine, as far as their role allows. Narrow or remove it to give people only the machines their rules name."
+)
+
+// MigrateAccessRules moves machine access onto rules, once, so that nobody reaches less than before:
+// each token of its own, agent and person (the critical machines an earlier version named on their
+// account, which SimplifyAccessRules then makes an ordinary rule) gets its own rule holding the machine
+// access it had, with the same ends; and a rule gives every person every machine, which their role gave
+// them before. OAuth sign-ins keep their consent, which bounds their agent as before. Each rule is in the audit log, in the same transaction. A
 // database moved already is left alone.
 func (s *Store) MigrateAccessRules() ([]AccessRule, error) {
 	var out []AccessRule
@@ -973,15 +866,22 @@ func (s *Store) MigrateAccessRules() ([]AccessRule, error) {
 			return fail
 		}
 		tx.Range(bucketAccounts, kv.Range{}, func(k, v []byte) bool {
+			// the critical machines an earlier version named on a person's account, which it reached by name
+			var named struct {
+				Machines []string             `json:"critical_machines"`
+				Until    map[string]time.Time `json:"critical_until"`
+			}
+			if fail = json.Unmarshal(v, &named); fail != nil {
+				return false
+			}
+			if len(named.Machines) == 0 {
+				return true
+			}
 			var a Account
 			if fail = json.Unmarshal(v, &a); fail != nil {
 				return false
 			}
-			if len(a.CriticalMachines) == 0 {
-				return true
-			}
-			access := a.CriticalAccess()
-			a.CriticalMachines, a.CriticalUntil = nil, nil
+			access := MachineAccess{Access: AccessNamed, Machines: named.Machines, MachineUntil: named.Until}.normal()
 			moves = append(moves, move{"user:" + a.Username, access, bucketAccounts, bytesClone(k), a})
 			return true
 		})
@@ -1055,7 +955,11 @@ func (s *Store) seedAccessRules() error {
 			if err := putAccessRule(tx, everyoneRule(now)); err != nil {
 				return err
 			}
-			return tx.Put(bucketMeta, metaAccessRules, []byte(now.Format(time.RFC3339Nano)))
+			mark := []byte(now.Format(time.RFC3339Nano))
+			if err := tx.Put(bucketMeta, metaAccessRulesSimple, mark); err != nil { // its rules are simple from the start
+				return err
+			}
+			return tx.Put(bucketMeta, metaAccessRules, mark)
 		})
 	case explicit:
 		_, err := s.MigrateAccessRules()
@@ -1064,12 +968,11 @@ func (s *Store) seedAccessRules() error {
 	return nil
 }
 
-// everyoneRule gives every person every machine that is not critical, as every account, for every
-// action: what their role gave them before access rules.
+// everyoneRule gives every person every machine, as every account: what their role gave them before
+// access rules.
 func everyoneRule(now time.Time) AccessRule {
-	return AccessRule{ID: EveryoneRuleID, Name: "Everyone: machines that are not critical",
-		Description: "Every person reaches every machine that is not critical, as far as their role allows. Narrow or remove it to give people only the machines their rules name.",
-		Subjects:    []Subject{{Kind: SubjectEveryone}}, Machines: MachineSelector{All: true}, Actions: slices.Clone(Actions),
+	return AccessRule{ID: EveryoneRuleID, Name: everyoneName, Description: everyoneDescription,
+		Subjects: []Subject{{Kind: SubjectEveryone}}, Machines: MachineSelector{All: true},
 		Version: 1, Created: now, CreatedBy: "beacon"}
 }
 

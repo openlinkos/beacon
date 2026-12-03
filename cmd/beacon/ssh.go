@@ -64,7 +64,6 @@ func newGate(boot config.Bootstrap, cfg *config.Config, host, ca ssh.Signer, st 
 		Log:             log,
 		PublicAddress:   cfg.SSH.PublicAddress,
 		Pages:           pages,
-		Watermark:       cfg.SSH.Watermark,
 	}
 	if bot != nil {
 		d.Bot = bot
@@ -136,7 +135,7 @@ func machine(args []string, stdout, stderr io.Writer) int {
 		groups := fs.String("groups", "", "the machine groups it sits in, comma-separated")
 		databases := fs.String("databases", "", "ports behind it that are databases: port=postgres or port=mysql, comma-separated (none: 5432 and 3306 are read as theirs)")
 		platform := fs.String("platform", "", "linux (the default) or other")
-		critical := fs.Bool("critical", false, "mark the machine critical, for whoever works on it")
+		critical := fs.Bool("critical", false, "core: only an owner changes it, or the mark")
 		note := fs.String("note", "", "what the machine is")
 		replace := fs.Bool("replace", false, "pin the host key of a machine that is added already again")
 		key := fs.String("key", "", "connector machines: the public key the machine connects out with (an authorized_keys line), or @FILE")
@@ -362,41 +361,8 @@ func sshCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "session %s ended\n", pos[0])
 		return 0
 	}
-	if len(args) >= 2 && args[0] == "lock" {
-		fs := flag.NewFlagSet("ssh lock", flag.ContinueOnError)
-		fs.SetOutput(stderr)
-		reason := fs.String("reason", "", "why, as the user's terminal, the audit log and the chat will say (optional)")
-		pos, ok := positional(fs, args[1:])
-		if !ok || len(pos) != 1 {
-			fmt.Fprintln(stderr, "ssh lock SESSION [-reason TEXT]")
-			return 2
-		}
-		c, ok := dial(stderr)
-		if !ok {
-			return 1
-		}
-		l, err := c.Lock(context.Background(), pos[0], *reason)
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		fmt.Fprintf(stdout, "session %s locked by %s; beacon ssh unlock %s lets it go on\n", pos[0], l.By, pos[0])
-		return 0
-	}
-	if len(args) == 2 && args[0] == "unlock" {
-		c, ok := dial(stderr)
-		if !ok {
-			return 1
-		}
-		if err := c.Unlock(context.Background(), args[1]); err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		fmt.Fprintf(stdout, "session %s unlocked\n", args[1])
-		return 0
-	}
 	if len(args) != 1 || (args[0] != "pause" && args[0] != "resume" && args[0] != "status") {
-		fmt.Fprintln(stderr, "ssh pause | ssh resume | ssh status | ssh terminate SESSION -reason TEXT | ssh lock SESSION [-reason TEXT] | ssh unlock SESSION")
+		fmt.Fprintln(stderr, "ssh pause | ssh resume | ssh status | ssh terminate SESSION -reason TEXT")
 		return 2
 	}
 	c, ok := dial(stderr)

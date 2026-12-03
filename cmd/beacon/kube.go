@@ -163,7 +163,7 @@ func kubeAdd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	impersonate := fs.Bool("impersonate", false, "send Impersonate-User and Impersonate-Group naming who acts")
 	labels := fs.String("labels", "", "labels, k=v,...")
 	groups := fs.String("groups", "", "machine group IDs, g,...")
-	critical := fs.Bool("critical", false, "rules select it only by name; only an owner changes it")
+	critical := fs.Bool("critical", false, "core: only an owner changes it, or the mark")
 	note := fs.String("note", "", "a note")
 	replace := fs.Bool("replace", false, "replace a cluster of the same name")
 	pos, ok := positional(fs, args)

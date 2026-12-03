@@ -419,7 +419,7 @@ func ErrorCode(err error) string {
 		err  error
 		code string
 	}{
-		{ErrPaused, "ssh.paused"}, {ErrDenied, "access.denied"}, {ErrBlocked, "command.blocked"}, {ErrNoMachine, "machine.not_found"},
+		{ErrPaused, "ssh.paused"}, {ErrDenied, "access.denied"}, {ErrNoMachine, "machine.not_found"},
 		{ErrForbidden, "machine.forbidden"}, {ErrUnreachable, "machine.unreachable"}, {ErrAuthRefused, "machine.auth_refused"}, {ErrDisconnected, "machine.disconnected"},
 		{ErrRecordingLimit, "ssh.recording_limit"}, {ErrEvidenceUnavailable, "ssh.evidence_unavailable"},
 		{ErrRecordingFailed, "ssh.evidence_unavailable"}, {ErrTerminated, "session.terminated"}, {ErrStandby, "ssh.standby"},

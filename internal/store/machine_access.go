@@ -16,33 +16,27 @@ import (
 )
 
 // Machine access: which machines a credential reaches on the SSH channel, and whether it may change
-// machines. It is always explicit. AccessAll is every machine that is not critical, machines added later
-// included; AccessNamed is only the machines named. Anything else, a missing value included, reaches no
-// machine, and so does an empty list of names: nothing ever falls back to all.
+// machines. It is always explicit. AccessAll is every machine, machines added later included;
+// AccessNamed is only the machines named. Anything else, a missing value included, reaches no machine,
+// and so does an empty list of names: nothing ever falls back to all.
 //
-// A critical machine (Machine.Critical) is reached only by a credential that names it, whatever its
-// access: all covers it only when it is also named. A named machine can carry an end (MachineUntil): from
-// then on it is not reached, and TidyMachineAccess forgets it. A person reaches every machine that is not
-// critical; an owner reaches every machine, critical ones included (AccessEvery), and anyone else only
-// the critical machines named on their account. An agent never reaches more than its owner, and an
-// OAuth grant never more than its agent.
+// A named machine can carry an end (MachineUntil): from then on it is not reached, and
+// TidyMachineAccess forgets it. A critical machine (Machine.Critical) is reached as any other: the mark
+// says only an owner changes it. An owner reaches every machine (AccessEvery); an agent never reaches
+// more than its owner, and an OAuth grant never more than its agent.
 
 // Machine access values.
 const (
-	// AccessAll is every machine that is not critical, including machines added later.
+	// AccessAll is every machine, including machines added later.
 	AccessAll = "all"
 	// AccessNamed is only the machines named.
 	AccessNamed = "named"
-	// AccessEvery is every machine, critical ones included: an owner's own access. No credential holds it.
+	// AccessEvery is every machine as an owner reaches them, through no rule. No credential holds it.
 	AccessEvery = "every"
 )
 
-// CriticalGrantTTL is how long an agent's credential reaches a critical machine it is newly given, unless
-// whoever names the machine says otherwise. A person's own named machines do not end unless they say so.
-const CriticalGrantTTL = 30 * 24 * time.Hour
-
-// MachineAccess is a credential's machine access: Access, Machines named (critical ones, with AccessAll)
-// and when the access to a named machine ends (none: it does not).
+// MachineAccess is a credential's machine access: Access, the Machines named (with AccessNamed) and when
+// the access to a named machine ends (none: it does not).
 //
 // The names are stored under machine_names. Versions before machine access was explicit read a list
 // under machines, where an empty list meant every machine; Older keeps that key holding a name no machine
@@ -76,9 +70,9 @@ type storedBefore struct {
 	Machines []string `json:"machines"`
 }
 
-// AllAccess is AccessAll, naming the critical machines names.
-func AllAccess(names ...string) MachineAccess {
-	return MachineAccess{Access: AccessAll, Machines: names}.normal()
+// AllAccess is AccessAll.
+func AllAccess() MachineAccess {
+	return MachineAccess{Access: AccessAll}.normal()
 }
 
 // NamedAccess is AccessNamed with names: none of them, no machine.
@@ -86,10 +80,10 @@ func NamedAccess(names ...string) MachineAccess {
 	return MachineAccess{Access: AccessNamed, Machines: names}.normal()
 }
 
-// IsAll reports whether the access covers every machine that is not critical.
+// IsAll reports whether the access covers every machine.
 func (a MachineAccess) IsAll() bool { return a.Access == AccessAll || a.Access == AccessEvery }
 
-// IsEvery reports whether the access covers every machine, critical ones included.
+// IsEvery reports whether the access is an owner's.
 func (a MachineAccess) IsEvery() bool { return a.Access == AccessEvery }
 
 // Names reports whether machine is named (whether or not its access has ended: see Live).
@@ -98,9 +92,9 @@ func (a MachineAccess) Names(machine string) bool { return slices.Contains(a.Mac
 // Until is when the access to the named machine ends; zero when it does not.
 func (a MachineAccess) Until(machine string) time.Time { return a.MachineUntil[machine] }
 
-// Covers reports whether the access covers machine, which is critical or not.
-func (a MachineAccess) Covers(machine string, critical bool) bool {
-	return a.IsEvery() || a.Names(machine) || a.IsAll() && !critical
+// Covers reports whether the access covers machine.
+func (a MachineAccess) Covers(machine string) bool {
+	return a.IsAll() || a.Names(machine)
 }
 
 // None reports whether the access reaches no machine at all.
@@ -137,12 +131,16 @@ func (a MachineAccess) clone() MachineAccess {
 	return MachineAccess{Access: a.Access, Machines: slices.Clone(a.Machines), MachineUntil: maps.Clone(a.MachineUntil)}
 }
 
-// normal sorts and compacts the names and keeps ends only for named machines. A missing access becomes
-// AccessNamed: what is written is always explicit, and a write without names reaches nothing.
+// normal sorts and compacts the names and keeps ends only for named machines; all names none, since it
+// covers every machine. A missing access becomes AccessNamed: what is written is always explicit, and a
+// write without names reaches nothing.
 func (a MachineAccess) normal() MachineAccess {
 	out := a.clone()
 	if out.Access == "" {
 		out.Access = AccessNamed
+	}
+	if out.IsAll() {
+		out.Machines, out.MachineUntil = nil, nil
 	}
 	out.Machines = compactNames(out.Machines)
 	for name, until := range out.MachineUntil {
@@ -176,8 +174,7 @@ func (a MachineAccess) check() error {
 }
 
 // Within reports whether a gives nothing beyond b: every machine a covers, b covers as long or longer.
-// critical says which machines are critical now.
-func (a MachineAccess) Within(b MachineAccess, critical func(string) bool) bool {
+func (a MachineAccess) Within(b MachineAccess) bool {
 	switch {
 	case b.IsEvery():
 		return true
@@ -187,7 +184,7 @@ func (a MachineAccess) Within(b MachineAccess, critical func(string) bool) bool 
 		return false
 	}
 	for _, m := range a.Machines {
-		if b.IsAll() && !critical(m) {
+		if b.IsAll() {
 			continue
 		}
 		if !b.Names(m) {
@@ -203,9 +200,8 @@ func (a MachineAccess) Within(b MachineAccess, critical func(string) bool) bool 
 }
 
 // IntersectAccess is what every layer covers: an agent's access within its owner's, a grant's within
-// its agent's. Named machines carry the earliest end any layer gives them. critical says which machines
-// are critical now.
-func IntersectAccess(critical func(string) bool, layers ...MachineAccess) MachineAccess {
+// its agent's. Named machines carry the earliest end any layer gives them.
+func IntersectAccess(layers ...MachineAccess) MachineAccess {
 	if len(layers) == 0 {
 		return NamedAccess()
 	}
@@ -227,7 +223,7 @@ func IntersectAccess(critical func(string) bool, layers ...MachineAccess) Machin
 		var until time.Time
 		covered := true
 		for _, l := range layers {
-			if !l.Covers(m, critical(m)) {
+			if !l.Covers(m) {
 				covered = false
 				break
 			}
@@ -246,14 +242,14 @@ func IntersectAccess(critical func(string) bool, layers ...MachineAccess) Machin
 			out.MachineUntil[m] = until
 		}
 	}
-	if out.IsEvery() {
+	if out.IsAll() {
 		out.Machines, out.MachineUntil = nil, nil
 	}
 	return out
 }
 
-// String is the access for the audit log and the command line: all, all + db (until …), named box, db,
-// none.
+// String is the access for the audit log and the command line: every machine, all, named box, db (until
+// …), none.
 func (a MachineAccess) String() string {
 	var names []string
 	for _, m := range a.Machines {
@@ -265,47 +261,20 @@ func (a MachineAccess) String() string {
 	switch {
 	case a.IsEvery():
 		return "every machine"
-	case a.IsAll() && len(names) == 0:
-		return "all"
 	case a.IsAll():
-		return "all + " + strings.Join(names, ", ")
+		return "all"
 	case len(names) == 0:
 		return "none"
 	}
 	return "named " + strings.Join(names, ", ")
 }
 
-// ---- the critical machines
-
-func criticalIn(tx kv.Tx) map[string]bool {
-	out := map[string]bool{}
-	tx.Range(bucketMachines, kv.Range{}, func(_, v []byte) bool {
-		var m Machine
-		if json.Unmarshal(v, &m) == nil && m.Critical {
-			out[m.Name] = true
-		}
-		return true
-	})
-	return out
-}
-
-// CriticalMachines are the names of the machines marked critical now.
-func (s *Store) CriticalMachines() map[string]bool {
-	var out map[string]bool
-	_ = s.db.View(func(tx kv.Tx) error {
-		out = criticalIn(tx)
-		return nil
-	})
-	return out
-}
-
 // ---- the machines a list names, as the command line writes them
 
 // ParseMachineList reads a machine access as the command line writes it: all, none, or names, separated
 // by commas, each optionally with @END, when its access ends: a duration (72h, 30d) from now, a date
-// (2026-12-31) or a time (RFC 3339), or never. all can be followed by named machines too (all,db@72h):
-// critical machines all does not cover. Until holds the ends given; Forever the names given @never, so
-// that a default end is not applied to them.
+// (2026-12-31) or a time (RFC 3339), or never. all covers every machine, and names after it add nothing.
+// Forever holds the names given @never.
 func ParseMachineList(text string, now time.Time) (access MachineAccess, forever []string, err error) {
 	access = MachineAccess{Access: AccessNamed}
 	for _, item := range strings.Split(text, ",") {
@@ -366,39 +335,12 @@ func parseEnd(text string, now time.Time) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("@%s: write the end as a duration (72h, 30d), a date (2026-12-31), a time (RFC 3339) or never", text)
 }
 
-// WithCriticalEnds gives every critical machine newly named in a (not named in before) the end
-// now + CriticalGrantTTL, unless it has one or is in forever. A machine named in before keeps its end
-// unless a gives it another. It is for an agent's credentials; a person's own named machines do not end
-// unless they say so.
-func WithCriticalEnds(a, before MachineAccess, critical func(string) bool, forever []string, now time.Time) MachineAccess {
-	out := a.clone()
-	for _, m := range out.Machines {
-		if _, given := out.MachineUntil[m]; given || slices.Contains(forever, m) {
-			continue
-		}
-		var until time.Time
-		switch {
-		case before.Names(m):
-			until = before.Until(m)
-		case critical(m):
-			until = now.Add(CriticalGrantTTL)
-		}
-		if !until.IsZero() {
-			if out.MachineUntil == nil {
-				out.MachineUntil = map[string]time.Time{}
-			}
-			out.MachineUntil[m] = until
-		}
-	}
-	return out.normal()
-}
-
 // KeepEnds gives every machine named in a and in before the end it had in before, unless a gives it
-// another: a change that keeps a machine keeps its end.
-func KeepEnds(a, before MachineAccess) MachineAccess {
+// another or forever names it: a change that keeps a machine keeps its end.
+func KeepEnds(a, before MachineAccess, forever ...string) MachineAccess {
 	out := a.clone()
 	for _, m := range out.Machines {
-		if _, given := out.MachineUntil[m]; given || !before.Names(m) || before.Until(m).IsZero() {
+		if _, given := out.MachineUntil[m]; given || !before.Names(m) || before.Until(m).IsZero() || slices.Contains(forever, m) {
 			continue
 		}
 		if out.MachineUntil == nil {
@@ -414,9 +356,9 @@ func KeepEnds(a, before MachineAccess) MachineAccess {
 // metaMachineAccess marks the one-time move to explicit machine access as done.
 var metaMachineAccess = []byte("machine_access_explicit")
 
-// MachineAccessChange is one credential, or one person, whose machine access Beacon changed by itself:
-// Kind is token, agent, grant or account, Name the token's, agent's or person's name or the grant's ID,
-// and Access what it is now (for an account, the critical machines named on it).
+// MachineAccessChange is one credential, or one rule, whose machine access Beacon changed by itself:
+// Kind is token, agent, grant, account or rule, Name the token's, agent's or person's name, the grant's
+// ID or the rule's, and Access what it is now.
 type MachineAccessChange struct {
 	Kind   string
 	Name   string
@@ -426,7 +368,7 @@ type MachineAccessChange struct {
 
 // migratedAccess is the explicit access of a credential stored as raw before access was explicit. A list
 // that holds NoMachineName was written since, and read by an older version: it reaches no machine.
-func migratedAccess(raw []byte, critical []string) (MachineAccess, error) {
+func migratedAccess(raw []byte) (MachineAccess, error) {
 	var old storedBefore
 	if err := json.Unmarshal(raw, &old); err != nil {
 		return MachineAccess{}, err
@@ -435,17 +377,15 @@ func migratedAccess(raw []byte, critical []string) (MachineAccess, error) {
 	case slices.Contains(old.Machines, NoMachineName):
 		return NamedAccess(), nil
 	case len(old.Machines) == 0: // an empty list used to reach every machine
-		return AllAccess(critical...), nil
+		return AllAccess(), nil
 	}
 	return NamedAccess(old.Machines...), nil
 }
 
 // MigrateMachineAccess makes the machine access of credentials from before it was explicit explicit,
 // once, so that what each reaches stays as it was: a token of its own with people's scopes, an agent or an
-// OAuth grant that named no machines (which reached every machine) gets access to all machines and names
-// every machine critical now, without an end; one that named machines keeps them. A person who is not an
-// owner gets the critical machines of now named on their account. Tokens of machines and services reach
-// no machine, as before. Each change is in the audit log, in the same transaction; a database moved
+// OAuth grant that named no machines (which reached every machine) gets access to all machines; one
+// that named machines keeps them. Tokens of machines and services reach no machine, as before. Each change is in the audit log, in the same transaction; a database moved
 // already is left alone.
 func (s *Store) MigrateMachineAccess() ([]MachineAccessChange, error) {
 	var out []MachineAccessChange
@@ -456,20 +396,12 @@ func (s *Store) MigrateMachineAccess() ([]MachineAccessChange, error) {
 		if tx.Get(bucketMeta, metaMachineAccess) != nil {
 			return nil
 		}
-		var critical []string
-		for m := range criticalIn(tx) {
-			critical = append(critical, m)
-		}
-		critical = compactNames(critical)
 		// The audit entries are written after the walks: a PostgreSQL transaction runs no other statement
 		// while a Range has its rows open.
 		var entries []*events.Event
 		record := func(c MachineAccessChange) error {
 			out = append(out, c)
 			detail := "machine access made explicit: " + c.Access.String()
-			if c.Kind == "account" {
-				detail = "critical machines named: " + strings.Join(c.Access.Machines, ", ")
-			}
 			entries = append(entries, &events.Event{Time: now, Actor: "beacon", Via: "migration", Action: "machine_access_migrate",
 				Object: c.Kind + ":" + c.Name, Detail: detail})
 			return nil
@@ -492,7 +424,7 @@ func (s *Store) MigrateMachineAccess() ([]MachineAccessChange, error) {
 			if !people { // a machine's or a service's token: it never reached a machine
 				t.MachineAccess = NamedAccess()
 			} else {
-				if t.MachineAccess, fail = migratedAccess(v, critical); fail != nil {
+				if t.MachineAccess, fail = migratedAccess(v); fail != nil {
 					return false
 				}
 				if fail = record(MachineAccessChange{Kind: "token", Name: t.Name, Access: t.MachineAccess}); fail != nil {
@@ -513,7 +445,7 @@ func (s *Store) MigrateMachineAccess() ([]MachineAccessChange, error) {
 			if a.Access != "" {
 				return true
 			}
-			if a.MachineAccess, fail = migratedAccess(v, critical); fail != nil {
+			if a.MachineAccess, fail = migratedAccess(v); fail != nil {
 				return false
 			}
 			puts = append(puts, put{bucketAgents, bytesClone(k), a})
@@ -531,27 +463,11 @@ func (s *Store) MigrateMachineAccess() ([]MachineAccessChange, error) {
 			if g.Access != "" {
 				return true
 			}
-			if g.MachineAccess, fail = migratedAccess(v, critical); fail != nil {
+			if g.MachineAccess, fail = migratedAccess(v); fail != nil {
 				return false
 			}
 			puts = append(puts, put{bucketGrants, bytesClone(k), g})
 			fail = record(MachineAccessChange{Kind: "grant", Name: g.ID, Access: g.MachineAccess})
-			return fail == nil
-		})
-		if fail != nil {
-			return fail
-		}
-		tx.Range(bucketAccounts, kv.Range{}, func(k, v []byte) bool {
-			var a Account
-			if fail = json.Unmarshal(v, &a); fail != nil {
-				return false
-			}
-			if a.Role == "owner" || len(critical) == 0 || len(a.CriticalMachines) > 0 {
-				return true
-			}
-			a.CriticalMachines = slices.Clone(critical)
-			puts = append(puts, put{bucketAccounts, bytesClone(k), a})
-			fail = record(MachineAccessChange{Kind: "account", Name: a.Username, Access: a.CriticalAccess()})
 			return fail == nil
 		})
 		if fail != nil {
@@ -702,13 +618,24 @@ func (a MachineAccess) Summary() string {
 	}
 	switch {
 	case a.IsEvery():
-		return "every machine, critical ones included"
-	case a.IsAll() && len(names) == 0:
-		return "all machines that are not critical, including machines added later"
+		return "every machine, as an owner"
 	case a.IsAll():
-		return "all machines that are not critical, including machines added later; critical machines named: " + strings.Join(names, ", ")
+		return "all machines, including machines added later"
 	case len(names) == 0:
 		return "no machines"
 	}
 	return "only the machines named: " + strings.Join(names, ", ")
+}
+
+// ruleOwner names a rule for the audit log and the chat: the subject whose own rule it is
+// (token:NAME, agent:NAME, user:NAME), or rule:ID.
+func ruleOwner(r AccessRule) (kind, name string) {
+	if r.Origin != "" {
+		kind, name, _ = strings.Cut(r.Origin, ":")
+		if kind == "user" {
+			kind = "account"
+		}
+		return kind, name
+	}
+	return "rule", r.ID
 }

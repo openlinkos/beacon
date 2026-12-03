@@ -21,12 +21,13 @@ docker exec beacon beacon token list
 | `serve` | Run the service: the console, the API and MCP, the router and the bridge, the gateway and the SSH channel. Takes `-data-dir` (default `/var/lib/beacon`), `-listen` (`:17001`), `-gateway-listen` (`:17006` or `off`), `-ssh-listen` (`:17002` or `off`), `-storage` (`sqlite` or `postgres`), `-postgres-dsn-file`, `-ha`, `-ha-name` and `-ha-id`. All runtime settings live in the database ([System settings](config.md)) |
 | `config` | The configuration in the database and the rule engine's token: [import, export, history, revert, rules-token](#beacon-config) |
 | `setup` | Print the one-time link that makes the first account, an owner, valid 30 minutes |
-| `user` | People: [list, invite, disable, enable, role, machines, reset](#beacon-setup-user-agent) |
+| `user` | People: [list, invite, disable, enable, role, reset](#beacon-setup-user-agent) |
 | `agent` | Agents of a person: [add, list, machines, remove](#beacon-setup-user-agent) |
 | `token` | Credentials: [create, list, revoke, ssh-key, machines, claim](#beacon-token) |
 | `machine` | Machines: [add, set, login, who, group, connector, list, remove, ca](#beacon-machine-ssh) |
-| `access` | Access rules and command rules: [list, add, remove, enable, disable, reach, commands](#beacon-machine-ssh) |
-| `ssh` | The SSH channel: [pause, resume, status, terminate, lock, unlock](#beacon-machine-ssh) |
+| `access` | Access rules: [list, add, remove, enable, disable, reach](#beacon-machine-ssh) |
+| `ssh` | The SSH channel: [pause, resume, status, terminate](#beacon-machine-ssh) |
+| `kube` | Kubernetes clusters whose credentials Beacon keeps: [add, list, remove, check, config](#beacon-kube) |
 | `enroll` | A machine's gateway token: [probe, host or heartbeat](#beacon-enroll-silence-drill) |
 | `silence` | Silences: [create, list, expire](#beacon-enroll-silence-drill) |
 | `vault` | The vault's collections on the host: [import, export, purge](#beacon-vault) |
@@ -65,7 +66,6 @@ People's own accounts and their agents ([Invite your team](../guide/people.md)).
 | `role` NAME ROLE | | Change the role; their sessions and agents follow at once |
 | `reset` NAME | | A one-time link to choose a new password; their console sign-ins and their agents' OAuth sign-ins end then, and their agents' tokens keep working unless revoked |
 | `two-factor-reset` NAME | | Take two-factor sign-in off the account of someone who lost their authenticator and recovery codes; their console sessions end, and they set it up again at their next sign-in when the owner requires it |
-| `machines` NAME LIST | | The critical machines a person who is not an owner reaches, beside every machine that is not critical. LIST names machines, each with `@END` optionally; `none` takes them all away. A person's named machines do not end unless given an end |
 
 **`beacon agent`** — a person's agents:
 
@@ -76,7 +76,7 @@ People's own accounts and their agents ([Invite your team](../guide/people.md)).
 | `machines` NAME LIST | | Set the machines an agent reaches, as a machine list (below) |
 | `remove` NAME | | Remove an agent, with its tokens, OAuth sign-ins and keys |
 
-A **machine list** is `all`, `none`, or machine names, separated by commas. `all` is every machine that is not critical, including machines added later; names after it are the critical machines it also reaches (`all,ca-1`). Each name can end in `@END`: a duration (`72h`, `30d`), a date (`2026-12-31`), a time in RFC 3339, or `never`. A critical machine newly named for an agent or a token is reached for 30 days unless an end is given; a machine named already keeps its end. Only `beacon` on the host and owners name critical machines ([Machine access](permissions.md#machine-access)).
+A **machine list** is `all`, `none`, or machine names, separated by commas. `all` is every machine, critical ones included, and machines added later. Each name can end in `@END`, when its access ends: a duration (`72h`, `30d`), a date (`2026-12-31`), a time in RFC 3339, or `never`. A machine named already keeps its end unless another is given ([Machine access](permissions.md#machine-access)).
 
 ### beacon token
 
@@ -89,49 +89,46 @@ Credentials with scopes by name, for machines and for experts. Agents' tokens co
 | `revoke` NAME | | Delete a token at once |
 | `ssh-key` NAME `add` KEY | | Add a public key to a token (`@FILE` reads it from a file) |
 | `ssh-key` NAME `remove` FINGERPRINT | | Remove one of a token's keys |
-| `machines` NAME LIST | | The machines a token reaches through the channel, as a [machine list](#beacon-setup-user-agent): `all` for every machine that is not critical, or names |
+| `machines` NAME LIST | | The machines a token reaches through the channel, as a [machine list](#beacon-setup-user-agent): `all` for every machine, machines added later included, or names, each of which may end |
 | `claim` NAME | `-owner`, `-agent`, `-preset` | Make a legacy token an agent of a person. `-owner` names the person; `-agent` names the agent (the token's own name by default); `-preset` is `readonly`, `oncall`, `operator` or `custom` (it keeps its scopes), never one that asks for a scope the token does not hold |
 
 ### beacon machine, ssh
 
-Machines, their groups, access and command rules, and the SSH channel ([Give agents a machine](../guide/machines.md)), as `beacon` on the host: it may do all of it, critical machines and rules included. `add` prints what the machine needs on its side.
+Machines, their groups, access rules and the SSH channel ([Give agents a machine](../guide/machines.md)), as `beacon` on the host: it may do all of it, critical machines included. `add` prints what the machine needs on its side.
 
 **`beacon machine`**:
 
 | Subcommand | Flags | What it does |
 | --- | --- | --- |
-| `add` NAME HOST[:PORT] | `-protocol`, `-gateway`, `-user`, `-accounts`, `-labels`, `-groups`, `-databases`, `-platform`, `-critical`, `-note`, `-replace`, `-key`, `-host-key` | Pin a machine's host key and reach it at its address. `-gateway` names another machine Beacon reaches it through, as `ssh -J` does, for a machine in a network Beacon cannot reach: HOST[:PORT] is then its address in the gateway's network ([Machines behind a gateway](../guide/machines.md#machines-behind-a-gateway)). `-user` is the default account on the machine (default `beacon`); `-accounts` more accounts, `name` or `name:note`, comma-separated (the setup it prints trusts Beacon's certificates for those accounts alone); `-labels` `key=value` pairs; `-groups` the machine groups it sits in; `-databases` the ports behind it that are databases, `port=postgres` or `port=mysql`, comma-separated, whose forwards have their SQL statements recorded (none: 5432 and 3306 are read as theirs; [Reach a database](../guide/machines.md#databases)); `-platform` `linux` or `other`; `-critical` marks it critical, reached only by rules that name it and by owners; `-note` says what it is; `-replace` pins the host key of a machine that is added already. `-protocol telnet` adds a Telnet device, a shell and commands but no files: port 23 by default, at its address or through `-gateway`, with no host key and no setup; like the address, the protocol changes only with `-replace`, which forgets the login Beacon keeps ([Telnet devices](../guide/machines.md#telnet-devices)) |
+| `add` NAME HOST[:PORT] | `-protocol`, `-gateway`, `-user`, `-accounts`, `-labels`, `-groups`, `-databases`, `-platform`, `-critical`, `-note`, `-replace`, `-key`, `-host-key` | Pin a machine's host key and reach it at its address. `-gateway` names another machine Beacon reaches it through, as `ssh -J` does, for a machine in a network Beacon cannot reach: HOST[:PORT] is then its address in the gateway's network ([Machines behind a gateway](../guide/machines.md#machines-behind-a-gateway)). `-user` is the default account on the machine (default `beacon`); `-accounts` more accounts, `name` or `name:note`, comma-separated (the setup it prints trusts Beacon's certificates for those accounts alone); `-labels` `key=value` pairs; `-groups` the machine groups it sits in; `-databases` the ports behind it that are databases, `port=postgres` or `port=mysql`, comma-separated, whose forwards have their SQL statements recorded (none: 5432 and 3306 are read as theirs; [Reach a database](../guide/machines.md#databases)); `-platform` `linux` or `other`; `-critical` marks it critical (core): only an owner changes it, or the mark; `-note` says what it is; `-replace` pins the host key of a machine that is added already. `-protocol telnet` adds a Telnet device, a shell and commands but no files: port 23 by default, at its address or through `-gateway`, with no host key and no setup; like the address, the protocol changes only with `-replace`, which forgets the login Beacon keeps ([Telnet devices](../guide/machines.md#telnet-devices)) |
 | `add` NAME connector | the same | A machine behind NAT, which connects out to Beacon with `ssh -R`; `-key` is the public key it connects with, `-host-key` its host key (learned at its first connection when left out) |
 | `import` FILE | `-commit` | Check a CSV file of machines row by row (`name`, `address`, `accounts`, `groups`, `labels`, `note`); with `-commit`, add the rows without problems and print what remains on them ([Import machines from a file](../guide/machines.md#import-machines)) |
 | `set` NAME | `-accounts`, `-labels`, `-groups`, `-databases`, `-platform`, `-note`, `-critical`, `-gateway` | Change a machine's settings: each flag given replaces that setting (`-labels -`, `-groups -` and `-databases -` clear them; `-critical true` or `false`; `-gateway MACHINE` changes its route, `-gateway -` has Beacon dial its address itself) |
 | `login` NAME | `-account`, `-username`, `-password-file`, `-login-prompt`, `-password-prompt`, `-shell-prompt`, `-clear` | Keep the login Beacon signs in to a Telnet device with, for an account (`-account`; none: its default one): `-username` its user name, `-password-file FILE` its password, read from the file or with `-` from standard input, never from the command line; the prompts are regular expressions (`""` for the default). A flag left out keeps what is kept. `-clear` forgets it. Beacon never shows it again ([Telnet devices](../guide/machines.md#telnet-devices)) |
-| `who` NAME | | Who reaches the machine: each person, agent and token, as which accounts, to do what, through which rules |
+| `who` NAME | | Who reaches the machine: each person, agent and token, as which accounts, through which rules |
 | `group` | `-parent` | The machine tree: `group list`, `group add NAME [-parent ID]`, `group remove ID`, `group put ID MACHINE…` and `group take ID MACHINE…` |
 | `connector` NAME | `-key` | Set or change the key a connector machine connects out with |
 | `list` | | Every machine: address (with `via GATEWAY` for a machine behind a gateway, and `(telnet)` for a Telnet device), accounts, groups, host key, whether a connector is connected |
 | `remove` NAME | | Remove a machine |
 | `ca` | | The certificate authority key machines trust (`TrustedUserCAKeys`) |
 
-**`beacon access`** — who reaches which machines, as which accounts, to do what ([Access rules](permissions.md#access-rules)):
+**`beacon access`** — who may use which machines, as which accounts, and which Kubernetes clusters ([Access rules](permissions.md#access-rules)):
 
 | Subcommand | Flags | What it does |
 | --- | --- | --- |
-| `list` | | Every access rule: subjects, machines, accounts, actions, state |
-| `add` | `-name`, `-subjects`, `-machines`, `-clusters`, `-accounts`, `-actions`, `-from`, `-until`, `-sources`, `-windows`, `-time-zone` | A rule. `-subjects` is `everyone`, `user:NAME`, `group:NAME`, `agent:NAME`, `token:NAME`, comma-separated; `-machines` is `all`, machine names, `group:ID`, `label:KEY=VALUE` (a critical machine only by name); `-clusters` selects Kubernetes clusters the same way, which the action `kube` lets the subjects use ([Kubernetes clusters](../guide/kubernetes.md#access)); `-accounts` the accounts it allows (every one when left out); `-actions` from `shell`, `exec`, `upload`, `download`, `forward`, `copy`, `paste` (all by default) and `kube` (alone by default with `-clusters` and no `-machines`); `-from` and `-until` RFC 3339 times; `-sources` the networks it applies from (CIDRs or addresses, comma-separated); `-windows` the times it applies (`mon-fri 09:00-18:00;sat 10:00-14:00`) in `-time-zone` (UTC by default) |
+| `list` | | Every access rule: subjects, machines, clusters, accounts, state |
+| `add` | `-name`, `-subjects`, `-machines`, `-clusters`, `-accounts`, `-from`, `-until`, `-actions` | A rule, which lets its subjects use what it selects in every way Beacon offers. `-subjects` is `everyone`, `user:NAME`, `group:NAME`, `agent:NAME`, `token:NAME`, comma-separated; `-machines` is `all`, machine names, `group:ID`, `label:KEY=VALUE`, critical machines as any other; `-clusters` selects Kubernetes clusters the same way, which the subjects use with kubectl ([Kubernetes clusters](../guide/kubernetes.md#access)); `-accounts` the accounts it allows (every one when left out); `-from` and `-until` RFC 3339 times. `-actions` is taken and ignored, as earlier scripts send it |
 | `remove` ID, `enable` ID, `disable` ID | | Remove a rule, or switch it on or off |
 | `reach` SUBJECT | | What a subject (`user:NAME`, `agent:NAME`, `token:NAME`) reaches now, machine by machine |
-| `commands` | `-name`, `-pattern`, `-action`, `-priority`, `-subjects`, `-machines`, `-message` | Command rules: `commands list`, `commands add` (a regular expression `-pattern`; `-action` `block`, `alert` or `allow`; `-priority`, lowest first; `-message`, what whoever is refused reads) and `commands remove ID` |
 
 **`beacon ssh`** — the brake on agents' access to machines:
 
 | Subcommand | What it does |
 | --- | --- |
-| `pause` | Stop agents' access to every machine, at once; the brake besides access and command rules |
+| `pause` | Stop agents' access to every machine, at once; the brake besides access rules and ending sessions |
 | `resume` | Allow it again |
 | `status` | Whether the channel is on, paused since when, and its host key |
 | `terminate` SESSION `-reason` TEXT | End a live session now; its record, the audit log and the chat say why |
-| `lock` SESSION [`-reason` TEXT] | Lock a live session with a terminal until it is unlocked: what its user types is dropped, and what the machine prints is recorded but not shown to them |
-| `unlock` SESSION | Let a locked session go on |
 
 ### beacon kube {#beacon-kube}
 
@@ -139,7 +136,7 @@ Kubernetes clusters whose credentials Beacon keeps ([Kubernetes clusters](../gui
 
 | Subcommand | Flags | What it does |
 | --- | --- | --- |
-| `add` NAME | `-server`, `-ca`, `-insecure`, `-tls-server-name`, `-token`, `-client-cert`, `-client-key`, `-kubeconfig`, `-context`, `-impersonate`, `-labels`, `-groups`, `-critical`, `-note`, `-replace` | Add a cluster: its API server (`-server`, https), the CA bundle it chains to (`-ca`, PEM; none: the system's roots) or `-insecure` to check no certificate, the name to check it for (`-tls-server-name`), and the credential Beacon keeps: `-token`, or `-client-cert` and `-client-key`. Or `-kubeconfig FILE` alone, of which `-context`'s cluster and user are taken (its current context when left out; a user that runs a plugin is refused). `-impersonate` names who acts to the cluster; `-labels` `key=value` pairs and `-groups` machine group IDs, for rules to select it by; `-critical`, selected by name only; `-replace` replaces a cluster of the same name |
+| `add` NAME | `-server`, `-ca`, `-insecure`, `-tls-server-name`, `-token`, `-client-cert`, `-client-key`, `-kubeconfig`, `-context`, `-impersonate`, `-labels`, `-groups`, `-critical`, `-note`, `-replace` | Add a cluster: its API server (`-server`, https), the CA bundle it chains to (`-ca`, PEM; none: the system's roots) or `-insecure` to check no certificate, the name to check it for (`-tls-server-name`), and the credential Beacon keeps: `-token`, or `-client-cert` and `-client-key`. Or `-kubeconfig FILE` alone, of which `-context`'s cluster and user are taken (its current context when left out; a user that runs a plugin is refused). `-impersonate` names who acts to the cluster; `-labels` `key=value` pairs and `-groups` machine group IDs, for rules to select it by; `-critical` marks it critical (core): only an owner changes it, or the mark; `-replace` replaces a cluster of the same name |
 | `list` | | Every cluster: server, the kind of credential, impersonation, critical, its URL through Beacon |
 | `remove` NAME | | Remove a cluster and its credential; what is open on it closes |
 | `check` NAME | | Ask the cluster for its version and whether it takes the credential Beacon keeps |

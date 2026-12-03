@@ -13,7 +13,6 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/openlinkos/beacon/internal/ctl"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -111,6 +110,14 @@ func subjectsArg(s string) ([]store.Subject, error) {
 	return out, nil
 }
 
+// orDash is s, or - for nothing.
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
 func selectorText(sel store.MachineSelector) string {
 	var parts []string
 	if sel.All {
@@ -152,13 +159,13 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 			return fail(err)
 		}
 		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tNAME\tSUBJECTS\tMACHINES\tACCOUNTS\tACTIONS\tSTATE")
+		fmt.Fprintln(tw, "ID\tNAME\tSUBJECTS\tMACHINES\tCLUSTERS\tACCOUNTS\tSTATE")
 		for _, r := range rules {
 			accounts := "all"
 			if len(r.Accounts) > 0 {
 				accounts = strings.Join(r.Accounts, ",")
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Name, subjectsText(r.Subjects), selectorText(r.Machines), accounts, strings.Join(r.Actions, ","), r.State)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Name, subjectsText(r.Subjects), orDash(selectorText(r.Machines)), orDash(selectorText(r.Clusters)), accounts, r.State)
 		}
 		_ = tw.Flush()
 		return 0
@@ -167,15 +174,12 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 		fs.SetOutput(stderr)
 		name := fs.String("name", "", "what the rule is for")
 		subjects := fs.String("subjects", "", "everyone, user:NAME, group:NAME, agent:NAME, token:NAME, comma-separated")
-		machines := fs.String("machines", "", "all, machine names, group:ID, label:KEY=VALUE, comma-separated; a critical machine only by name")
+		machines := fs.String("machines", "", "all, machine names, group:ID, label:KEY=VALUE, comma-separated")
 		accounts := fs.String("accounts", "", "the machines' accounts it allows; every account when left out")
-		clusters := fs.String("clusters", "", "Kubernetes clusters, selected as machines are, which the action kube lets the subjects use")
-		actions := fs.String("actions", strings.Join(store.Actions, ","), strings.Join(store.RuleActions, ", ")+"; kube alone with -clusters and no -machines")
+		clusters := fs.String("clusters", "", "Kubernetes clusters, selected as machines are, which the subjects use with kubectl")
+		_ = fs.String("actions", "", "ignored: a rule lets its subjects use what it selects (kept for earlier scripts)")
 		from := fs.String("from", "", "valid from (RFC 3339)")
 		until := fs.String("until", "", "valid until (RFC 3339)")
-		sources := fs.String("sources", "", "only from these networks: CIDRs or addresses, comma-separated; from anywhere when left out")
-		windows := fs.String("windows", "", "only at these times: [DAYS] HH:MM-HH:MM, semicolon-separated (mon-fri 09:00-18:00;sat 10:00-14:00); at any time when left out")
-		zone := fs.String("time-zone", "", "the windows' time zone, such as Asia/Shanghai; UTC when left out")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
@@ -183,29 +187,7 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(err)
 		}
-		r := store.AccessRule{Name: *name, Subjects: subs, Machines: selectorArg(*machines), Accounts: list(*accounts), Actions: list(*actions),
-			Sources: list(*sources), TimeZone: *zone}
-		if *clusters != "" {
-			r.Clusters = selectorArg(*clusters)
-			given := false
-			fs.Visit(func(f *flag.Flag) { given = given || f.Name == "actions" })
-			switch {
-			case !given && *machines == "":
-				r.Actions = []string{store.ActionKube}
-			case !given:
-				r.Actions = append(r.Actions, store.ActionKube)
-			}
-		}
-		for _, text := range strings.Split(*windows, ";") {
-			if strings.TrimSpace(text) == "" {
-				continue
-			}
-			w, err := store.ParseTimeWindow(text)
-			if err != nil {
-				return fail(err)
-			}
-			r.Windows = append(r.Windows, w)
-		}
+		r := store.AccessRule{Name: *name, Subjects: subs, Machines: selectorArg(*machines), Clusters: selectorArg(*clusters), Accounts: list(*accounts)}
 		for _, t := range []struct {
 			text string
 			into *time.Time
@@ -252,7 +234,7 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 		case a.Every:
 			fmt.Fprintf(stdout, "%s reaches every machine as every account (an owner)\n", a.Name)
 		case a.All:
-			fmt.Fprintf(stdout, "%s reaches every machine that is not critical, and:\n", a.Name)
+			fmt.Fprintf(stdout, "%s reaches every machine:\n", a.Name)
 		default:
 			fmt.Fprintf(stdout, "%s reaches:\n", a.Name)
 		}
@@ -260,86 +242,18 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "  %s\t%s\n", m.Machine, grantText(m.Access))
 		}
 		return 0
-	case "commands":
-		return commandRulesCmd(ctx, c, args[1:], stdout, stderr)
 	}
 	usage(stderr)
 	return 2
 }
 
+// grantText says the accounts a subject may use a machine as: as deploy, beacon.
 func grantText(grants []store.AccountGrant) string {
 	var parts []string
 	for _, g := range grants {
-		parts = append(parts, g.Account+" ("+strings.Join(g.Actions, ",")+")")
+		parts = append(parts, g.Account)
 	}
-	return strings.Join(parts, "; ")
-}
-
-// commandRulesCmd handles access commands list | add | remove.
-func commandRulesCmd(ctx context.Context, c *ctl.Client, args []string, stdout, stderr io.Writer) int {
-	fail := func(err error) int { fmt.Fprintln(stderr, err); return 1 }
-	if len(args) == 0 {
-		args = []string{""}
-	}
-	switch {
-	case len(args) == 1 && args[0] == "list":
-		rules, err := c.CommandRules(ctx)
-		if err != nil {
-			return fail(err)
-		}
-		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tPRIORITY\tNAME\tACTION\tPATTERN\tSUBJECTS\tMACHINES")
-		for _, r := range rules {
-			subs := subjectsText(r.Subjects)
-			if subs == "" {
-				subs = "everyone"
-			}
-			machines := selectorText(r.Machines)
-			if machines == "" {
-				machines = "all"
-			}
-			name := r.Name
-			if r.Disabled {
-				name += " (off)"
-			}
-			fmt.Fprintf(tw, "%s\t%d\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Priority, name, r.Action, r.Pattern, subs, machines)
-		}
-		_ = tw.Flush()
-		return 0
-	case len(args) >= 1 && args[0] == "add":
-		fs := flag.NewFlagSet("access commands add", flag.ContinueOnError)
-		fs.SetOutput(stderr)
-		name := fs.String("name", "", "what the rule is for")
-		pattern := fs.String("pattern", "", "a regular expression (RE2) matched against the command line")
-		action := fs.String("action", store.CommandBlock, "block, alert or allow")
-		priority := fs.Int("priority", 100, "lowest first; the first rule that applies decides")
-		subjects := fs.String("subjects", "", "who it applies to (everyone, user:NAME, group:NAME, agent:NAME, token:NAME); everyone when left out")
-		machines := fs.String("machines", "", "where it applies (all, names, group:ID, label:KEY=VALUE); every machine when left out")
-		message := fs.String("message", "", "what whoever is refused reads")
-		if err := fs.Parse(args[1:]); err != nil {
-			return 2
-		}
-		subs, err := subjectsArg(*subjects)
-		if err != nil {
-			return fail(err)
-		}
-		r, err := c.AddCommandRule(ctx, store.CommandRule{Name: *name, Pattern: *pattern, Action: *action, Priority: *priority, Subjects: subs,
-			Machines: selectorArg(*machines), Message: *message})
-		if err != nil {
-			return fail(err)
-		}
-		fmt.Fprintf(stdout, "command rule %s added: %s /%s/ at priority %d\n", r.ID, r.Action, r.Pattern, r.Priority)
-		return 0
-	case len(args) == 2 && args[0] == "remove":
-		id := args[len(args)-1]
-		if err := c.DeleteCommandRule(ctx, id); err != nil {
-			return fail(err)
-		}
-		fmt.Fprintf(stdout, "command rule %s removed\n", id)
-		return 0
-	}
-	fmt.Fprintln(stderr, "access commands list | add -name N -pattern RE [-action block|alert|allow] [-priority 100] [-subjects …] [-machines …] [-message TEXT] | remove ID")
-	return 2
+	return "as " + strings.Join(parts, ", ")
 }
 
 // machineGroupCmd handles machine group list | add | remove | put | take.

@@ -306,12 +306,6 @@ export function JoinSessionPage({ id, share }: { id: string; share: string }) {
               : t('You can watch this session; what you type goes nowhere.')}</span>
         </div>
       )}
-      {event.status === 'connected' && event.locked && (
-        <div className="terminal-banner warning" role="status">
-          <Icon name="lock" size="xs" />
-          <span>{t('{who} locked this session. Nothing anyone types reaches the machine until it is unlocked.', { who: event.locked.by })}</span>
-        </div>
-      )}
       {event.status === 'error' && <div className="terminal-banner" role="alert"><Icon name="circle-alert" size="xs" /><span>{joinErrorText(t, event)}</span></div>}
       {event.status === 'closed' && <div className="terminal-banner info" role="status"><Icon name="info" size="xs" /><span>{t('Your place in the session has ended.')}</span></div>}
       {(event.participants?.length ?? 0) > 0 && (

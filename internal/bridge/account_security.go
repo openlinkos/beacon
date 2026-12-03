@@ -54,7 +54,7 @@ func (b *Bridge) actOnPerson(who Actor, username, what string) (store.Account, e
 	if !ok {
 		return store.Account{}, fmt.Errorf("%w: no account %q", store.ErrNotFound, username)
 	}
-	if err := b.withinRole(who, a.Role, &a); err != nil {
+	if err := b.withinRole(who, a.Role); err != nil {
 		return store.Account{}, err
 	}
 	return a, nil

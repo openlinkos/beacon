@@ -16,7 +16,6 @@ type SessionAccess struct {
 	every    bool
 	all      bool
 	machines map[string]sessionMachine // the enrolled machines the principal covers
-	others   map[string]bool           // the enrolled critical machines it does not cover
 	clusters map[string]bool           // the clusters it covers (Principal.CoversCluster), for their sessions in pods
 }
 
@@ -44,7 +43,7 @@ func (s *Store) SessionAccess(p Principal) SessionAccess {
 		return access
 	}
 	access.all = p.IsAll()
-	access.machines, access.others = map[string]sessionMachine{}, map[string]bool{}
+	access.machines = map[string]sessionMachine{}
 	err := s.db.View(func(tx kv.Tx) error {
 		var decodeErr error
 		tx.Range(bucketMachines, kv.Range{}, func(_, v []byte) bool {
@@ -52,11 +51,8 @@ func (s *Store) SessionAccess(p Principal) SessionAccess {
 			if decodeErr = json.Unmarshal(v, &m); decodeErr != nil {
 				return false
 			}
-			switch {
-			case p.MachineAccess.Covers(m.Name, m.Critical):
+			if p.MachineAccess.Covers(m.Name) {
 				access.machines[m.Name] = sessionMachine{registration: m.Registration(), added: m.Added}
-			case m.Critical:
-				access.others[m.Name] = true
 			}
 			return true
 		})
@@ -71,7 +67,7 @@ func (s *Store) SessionAccess(p Principal) SessionAccess {
 
 // Visible reports whether the principal may see the record's session metadata. An owner sees every
 // session. Anyone else sees the sessions of the current enrolments their access covers; with access to
-// all machines also those of machines no longer enrolled, unless the session was on a critical machine.
+// all machines also those of machines no longer enrolled, and of their earlier enrolments.
 func (a SessionAccess) Visible(r SessionRecord) bool {
 	switch {
 	case !a.metadata:
@@ -84,20 +80,20 @@ func (a SessionAccess) Visible(r SessionRecord) bool {
 	}
 	m, ok := a.machines[r.Machine]
 	if !ok {
-		return a.all && !r.Critical && !a.others[r.Machine] // not enrolled now, or critical and not covered
+		return a.all // not enrolled now
 	}
 	if r.MachineRegistration != "" {
 		if r.MachineRegistration == m.registration {
 			return true
 		}
-		return a.all && !r.Critical
+		return a.all
 	}
 	// Legacy rows lack an enrolment ID. Their timestamps must place them on the current
 	// registration; missing timestamps cannot establish that.
 	if !r.Started.IsZero() && !m.added.IsZero() && !r.Started.Before(m.added) {
 		return true
 	}
-	return a.all && !r.Critical
+	return a.all
 }
 
 // Details reports whether the principal may see commands, transcripts and recordings for records

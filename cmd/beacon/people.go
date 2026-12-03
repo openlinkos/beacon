@@ -25,7 +25,6 @@ const userUsage = `user list
 user invite -role viewer|oncall|operator|owner [-note TEXT]
 user disable NAME | user enable NAME
 user role NAME viewer|oncall|operator|owner
-user machines NAME a,b|none     (the critical machines a person who is not an owner reaches; name@72h for an end)
 user reset NAME
 user two-factor-reset NAME          (for someone who lost their authenticator and recovery codes)`
 
@@ -177,18 +176,6 @@ func userCmd(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		fmt.Fprintf(stdout, "%s is %s now; their sessions and agents follow at once\n", u.Username, u.Role)
-		return 0
-	case "machines":
-		if len(args) != 3 {
-			fmt.Fprintln(stderr, "user machines NAME a,b|none")
-			return 2
-		}
-		u, err := c.SetUserMachines(ctx, args[1], strings.Split(args[2], ","))
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		fmt.Fprintf(stdout, "%s reaches %s\n", u.Username, u.MachineAccess().String())
 		return 0
 	case "reset":
 		if len(args) != 2 {

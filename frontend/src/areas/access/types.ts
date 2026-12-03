@@ -1,9 +1,5 @@
 // The bastion's resources as the REST API answers them (internal/api/openapi.yaml).
 
-// The actions on machines, and kube: using the Kubernetes clusters a rule selects (clusters).
-export type Action = 'shell' | 'exec' | 'upload' | 'download' | 'forward' | 'copy' | 'paste' | 'kube'
-export const actions: Action[] = ['shell', 'exec', 'upload', 'download', 'forward', 'copy', 'paste']
-
 // Cluster is a Kubernetes cluster whose credential Beacon keeps (never shown: only its kind and that it
 // is set). url is where kubectl reaches it through Beacon; use, whether the reader may use it now.
 export type Cluster = {
@@ -37,7 +33,8 @@ export type KubeRequest = {
   error?: string; body?: unknown; body_omitted?: string
 }
 
-type AccountGrant = { account: string; actions: Action[] }
+// AccountGrant is an account the reader (or a subject) may use a machine as, in every way Beacon offers.
+type AccountGrant = { account: string }
 export type MachineAccount = { name: string; note?: string }
 // An account as a machine shows it: on a Telnet device, whether Beacon keeps its login (never the login)
 // and the prompts it waits for when they are not the defaults.
@@ -98,47 +95,21 @@ export type Subject = { kind: 'person' | 'group' | 'everyone' | 'agent' | 'token
 type LabelSelector = { key: string; value?: string }
 export type MachineSelector = { all?: boolean; names?: string[]; groups?: string[]; labels?: LabelSelector[] }
 
-// TimeWindow is a time of the week an access rule applies: days 0 (Sunday) to 6, none for every day;
-// from and until HH:MM, until not after from running past midnight.
-export type TimeWindow = { days?: number[]; from: string; until: string }
-
 export type AccessRule = {
   id: string
   name: string
   description?: string
   subjects: Subject[]
   machines: MachineSelector
-  clusters?: MachineSelector // Kubernetes clusters, with the action kube
+  clusters?: MachineSelector // Kubernetes clusters, which the subjects use with kubectl
   accounts?: string[]
-  actions: Action[]
   valid_from?: string
   valid_until?: string
-  sources?: string[]
-  windows?: TimeWindow[]
-  time_zone?: string
   enabled: boolean
   state: 'active' | 'scheduled' | 'expired' | 'disabled'
   direct: boolean
   origin?: string
   machine_until?: Record<string, string>
-  version: number
-  created: string
-  created_by?: string
-  updated?: string
-  updated_by?: string
-}
-
-export type CommandRule = {
-  id: string
-  name: string
-  description?: string
-  pattern: string
-  action: 'block' | 'alert' | 'allow'
-  priority: number
-  subjects?: Subject[]
-  machines: MachineSelector
-  message?: string
-  disabled?: boolean
   version: number
   created: string
   created_by?: string
@@ -172,7 +143,7 @@ export type Session = {
   stop_reason?: string
   risk?: string
   job?: string
-  pty?: boolean // it has a terminal: only such a session can be locked
+  pty?: boolean // it has a terminal: only such a session can be shared
   database?: ForwardDatabase // a forward to a database's port
   protocol?: 'telnet' // a session on a Telnet device; none for SSH
   signed_in_as?: string // on a Telnet device: the device's user Beacon signed in as
@@ -181,13 +152,9 @@ export type Session = {
   pod?: string
   container?: string
   live: boolean
-  locked?: SessionLock // while someone has locked it
   page?: string
   participants?: SessionParticipant[] // who joined it through a share, each time they joined
 }
-
-// SessionLock is who locked a live session, when and why.
-export type SessionLock = { by: string; at: string; reason?: string }
 
 // SessionParticipant is someone who joined a session through a share, on its record.
 export type SessionParticipant = { name: string; principal: string; share: string; mode: ShareMode; joined: string; left?: string }
@@ -217,9 +184,6 @@ export type SessionShare = {
 
 // Participant is someone in a shared session now.
 export type Participant = { id: string; name: string; share: string; mode: ShareMode; joined: string; capped?: string }
-
-// lockable reports whether a session can be locked: a live one with a terminal, a shell or a command.
-export const lockable = (s: Session) => s.live && !!s.pty && (s.kind === 'shell' || s.kind === 'exec')
 
 export type SessionCommand = {
   command: string; offset: number; exit?: number; started: string; ms: number; risk?: string; by?: string
@@ -345,14 +309,6 @@ export function enc(s: string): string {
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string
 
-// actionText names an action the access rules allow, in words.
-export function actionText(t: Translate, a: string): string {
-  return ({
-    shell: t('Shell'), exec: t('Run commands'), upload: t('Upload'), download: t('Download'), forward: t('Port forwarding'),
-    copy: t('Copy'), paste: t('Paste'), kube: t('Use Kubernetes clusters'),
-  } as Record<string, string>)[a] ?? a
-}
-
 // isTelnet reports whether a machine is a Telnet device.
 export const isTelnet = (m?: { protocol?: string }) => m?.protocol === 'telnet'
 
@@ -380,6 +336,6 @@ export function unrecordedText(t: Translate, why: string): string {
 export function ruleTitle(t: Translate, r: AccessRule): string {
   const s = r.subjects[0]
   if (r.direct && s) return t('{subject}: own machine access', { subject: s.name ?? '' })
-  if (r.id === 'everyone-machines' && r.name === 'Everyone: machines that are not critical') return t('Everyone: machines that are not critical')
+  if (r.id === 'everyone-machines' && r.name === 'Everyone: all machines') return t('Everyone: all machines')
   return r.name
 }

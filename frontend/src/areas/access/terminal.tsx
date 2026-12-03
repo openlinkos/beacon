@@ -2,9 +2,8 @@
 // sessions as tabs, each on a machine as one of its accounts, with reconnect, paste, find and a file
 // manager over SFTP. /terminal?machine=NAME&account=ACCOUNT opens a tab. Each tab is a recorded session.
 // Two tabs can sit side by side (split), and what is typed can go to every open tab at once, under a
-// banner that says so. Copying and pasting follow the access rules' copy and paste actions. The font
-// size, the font and the theme are the person's own, kept on their account, in every tab. A tab whose
-// session someone locked says so until it is unlocked. A tab's session can be shared (share.tsx), and
+// banner that says so. The font size, the font and the theme are the person's own, kept on their account, in every tab. A tab's
+// session can be shared (share.tsx), and
 // the toolbar says who joined it. A Telnet device opens like any machine, without an account to choose
 // (the person signs in at its prompt) or a file manager.
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -27,7 +26,7 @@ type Tab = { id: number; machine: string; account: string; key: number; event: T
 
 let nextTab = 1
 
-const shellAccounts = (m?: Machine) => (m?.access ?? []).filter(a => a.actions.includes('shell')).map(a => a.account)
+const shellAccounts = (m?: Machine) => (m?.access ?? []).map(a => a.account)
 
 // ended takes a session a person ended (session.terminated) as closed rather than failed: nothing went
 // wrong, and the banner still says who ended it.
@@ -121,15 +120,12 @@ export function TerminalWorkspace() {
 
   // typed is what the person typed or pasted in tab from: with broadcast on, every other open session
   // gets it too, each as its own access rules allow.
-  function typed(from: number, text: string, paste: boolean) {
+  function typed(from: number, text: string) {
     if (!broadcastRef.current) return
     for (const x of tabsRef.current) {
-      if (x.id !== from && x.event.status === 'connected') handles.current.get(x.id)?.send(text, paste)
+      if (x.id !== from && x.event.status === 'connected') handles.current.get(x.id)?.send(text)
     }
   }
-  const refused = (what: 'copy' | 'paste') => toast(what === 'copy'
-    ? t('The access rules do not allow copying from this terminal.')
-    : t('The access rules do not allow pasting into this terminal.'), 'info')
 
   useEffect(() => {
     if (wantMachine && list.data) {
@@ -155,10 +151,6 @@ export function TerminalWorkspace() {
   const statusText = (e: TerminalEvent) => ({ connecting: t('Connecting…'), connected: t('Connected'), closed: t('Closed'), error: t('Failed') } as Record<string, string>)[e.status]
 
   async function paste() {
-    if (current?.event.paste === false) {
-      refused('paste')
-      return
-    }
     try {
       const text = await navigator.clipboard.readText()
       if (current) handles.current.get(current.id)?.paste(text)
@@ -172,7 +164,7 @@ export function TerminalWorkspace() {
       <aside className="terminal-tree" aria-label={t('Machines you may open a shell on')}>
         <h1>{t('Terminal')}</h1>
         {list.data && reachable.length === 0
-          ? <p className="muted-text">{t('You may open a shell on no machine. An access rule with the shell action gives you one.')}</p>
+          ? <p className="muted-text">{t('You may use no machine. An access rule gives you one.')}</p>
           : <Tree key={list.data && groups.data ? 'loaded' : 'loading'} nodes={nodes} label={t('Machines')} onSelect={id => { if (id.startsWith('m:')) open(id.split(':')[1]) }} defaultExpanded={openIds} />}
       </aside>
       <section className="terminal-main">
@@ -181,7 +173,6 @@ export function TerminalWorkspace() {
             <div key={x.id} role="tab" aria-selected={x.id === active} tabIndex={0} className={'terminal-tab ' + x.event.status} onClick={() => show(x.id)}
               onKeyDown={e => { if (e.key === 'Enter') show(x.id) }}>
               <span className={'dot ' + x.event.status} aria-hidden="true" />
-              {x.event.locked && <Icon name="lock" size="xs" />}
               <span>{x.machine}</span><small>{isTelnet(byName.get(x.machine)) ? 'Telnet' : x.account}</small>
               <button type="button" className="tab-close" aria-label={t('Close {name}', { name: x.machine })} onClick={e => { e.stopPropagation(); close(x.id) }}><Icon name="x" size="xs" /></button>
             </div>
@@ -205,8 +196,7 @@ export function TerminalWorkspace() {
             <form className="terminal-find" onSubmit={(e: FormEvent) => { e.preventDefault(); handles.current.get(current.id)?.findNext(find) }}>
               <input type="search" value={find} placeholder={t('Find')} aria-label={t('Find in the terminal')} onChange={e => setFind(e.target.value)} />
             </form>
-            <button type="button" className="button btn-sm" onClick={() => void paste()} disabled={current.event.paste === false}
-              title={current.event.paste === false ? t('The access rules do not allow pasting into this terminal.') : t('Paste')}><Icon name="copy" size="xs" /><span>{t('Paste')}</span></button>
+            <button type="button" className="button btn-sm" onClick={() => void paste()} title={t('Paste')}><Icon name="copy" size="xs" /><span>{t('Paste')}</span></button>
             <button type="button" className="button btn-sm" aria-pressed={split} onClick={() => { toggleSplit(); refocus() }}><Icon name="layout-dashboard" size="xs" /><span>{t('Side by side')}</span></button>
             <button type="button" className="button btn-sm" aria-pressed={broadcast} onClick={() => { setBroadcast(b => !b); refocus() }} disabled={!broadcast && tabs.length < 2}>
               <Icon name="radio-tower" size="xs" /><span>{t('Type in all tabs')}</span>
@@ -227,12 +217,6 @@ export function TerminalWorkspace() {
             <Icon name="radio-tower" size="xs" />
             <span>{t('What you type goes to every open session ({count} connected), each as its own access rules allow. Every session records it.', { count: connected })}</span>
             <button type="button" className="button btn-sm" onClick={() => setBroadcast(false)}>{t('Stop typing in all tabs')}</button>
-          </div>
-        )}
-        {current?.event.status === 'connected' && current.event.locked && (
-          <div className="terminal-banner warning" role="status">
-            <Icon name="lock" size="xs" />
-            <span>{t('{who} locked this session. Nothing you type reaches the machine, and you see nothing it prints, until it is unlocked.', { who: current.event.locked.by })}{current.event.locked.reason ? ' ' + t('Reason: {reason}', { reason: current.event.locked.reason }) : ''}</span>
           </div>
         )}
         {(current?.event.status === 'error' || current?.event.status === 'closed') && current.event.error && (
@@ -258,8 +242,7 @@ export function TerminalWorkspace() {
                   label={isTelnet(byName.get(x.machine)) ? t('Telnet terminal on {name}', { name: x.machine }) : t('SSH terminal on {name}', { name: x.machine })}
                   failedText={t('The browser terminal could not open a session on the machine')}
                   onEvent={e => update(x.id, { event: ended(e) })}
-                  onInput={(text, paste) => typed(x.id, text, paste)}
-                  onRefused={refused}
+                  onInput={text => typed(x.id, text)}
                   onHandle={h => { if (h) handles.current.set(x.id, h); else handles.current.delete(x.id) }} />
               </div>
             )

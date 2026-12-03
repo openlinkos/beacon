@@ -146,7 +146,7 @@ func machineRoutes(mux *http.ServeMux, s Service, m Machines, actor func(*http.R
 		// A change that reaches more is one write with its record, or not made; one that reaches less is
 		// recorded afterwards, and goes ahead whatever the audit log says.
 		var before string
-		critical, widened := s.CriticalMachines(), false
+		widened := false
 		entry := func(t store.Token) store.AuditEntry {
 			return store.AuditEntry{Actor: actor(r), Via: "cli", Action: "token_machines", Target: t.Name, Detail: before + " -> " + t.String()}
 		}
@@ -154,14 +154,14 @@ func machineRoutes(mux *http.ServeMux, s Service, m Machines, actor func(*http.R
 			if t.Agent != "" {
 				return fmt.Errorf("token %s is agent %s's: set the agent's machines with beacon agent machines", t.Name, t.Agent)
 			}
-			access, err := machineAccess(s, in.Machines, t.MachineAccess)
+			access, err := machineAccess(in.Machines, t.MachineAccess)
 			if err != nil {
 				return err
 			}
 			before, t.MachineAccess = t.String(), access
 			return nil
 		}, func(was, t store.Token) []store.AuditEntry {
-			if widened = store.TokenAccessWidens(was.MachineAccess, t.MachineAccess, critical, time.Now()); !widened {
+			if widened = store.TokenAccessWidens(was.MachineAccess, t.MachineAccess, time.Now()); !widened {
 				return nil
 			}
 			return []store.AuditEntry{entry(t)}

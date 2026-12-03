@@ -46,7 +46,7 @@ func (g *Gate) menuItems(who Actor) []menuItem {
 	for _, m := range g.d.Store.Machines() {
 		var accounts []store.MachineAccount
 		for _, a := range m.AccountList() {
-			if p.Allows(m, a.Name, store.ActionShell) {
+			if p.Allows(m, a.Name) {
 				accounts = append(accounts, a)
 			}
 		}

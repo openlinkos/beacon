@@ -7,26 +7,24 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
 // Live sessions: what is open on the channel can be listed, watched as it happens (the same events its
-// recording gets, without what is typed), locked and unlocked, and ended by a person.
+// recording gets, without what is typed), and ended by a person.
 
 // LiveEvent is one event of a live session as a watcher gets it: o output, r a resize ("COLSxROWS"),
-// m a command starting (the command) or a marker from Beacon, x the exit status, l the session locked
-// (Locked) or unlocked (none), and end when the session ends. A shared session (share.go) adds n, a line
-// for everyone in it (someone joined or left, locked or unlocked it), and p, who is in it now
-// (Participants). T is seconds since the session started, as in its recording.
+// m a command starting (the command) or a marker from Beacon, x the exit status, and end when the
+// session ends. A shared session (share.go) adds n, a line for everyone in it (someone joined or left
+// it), and p, who is in it now (Participants). T is seconds since the session started, as in its
+// recording.
 type LiveEvent struct {
 	Type         string        `json:"type"`
 	T            float64       `json:"t"`
 	Data         string        `json:"data,omitempty"`
 	Participants []Participant `json:"participants,omitempty"`
-	Locked       *SessionLock  `json:"locked,omitempty"`
 }
 
 // liveBacklog is how much output a watcher who joins late is given first, so the screen makes sense.
@@ -43,8 +41,8 @@ type liveSession struct {
 	subs    map[chan LiveEvent]struct{}
 	session *session
 
-	// What it is shared with (share.go), under sharing, which is taken before, never while, ls.mu, the
-	// session's or the recording's lock is held: its shares by ID, who is in it through them by
+	// What it is shared with (share.go), under sharing, which is taken before, never while, ls.mu or the
+	// recording's lock is held: its shares by ID, who is in it through them by
 	// participant ID, and the people removed from it, who may not join it again (by principal).
 	sharing sync.Mutex
 	shares  map[string]*share
@@ -131,14 +129,13 @@ func (ls *liveSession) publish(e LiveEvent) {
 	}
 }
 
-// LiveHeader is what a watcher gets first: the session, its terminal's size, who locked it when it is
-// locked, and who is in it through a share (share.go).
+// LiveHeader is what a watcher gets first: the session, its terminal's size, and who is in it through a
+// share (share.go).
 type LiveHeader struct {
 	Type         string              `json:"type"` // header
 	Session      store.SessionRecord `json:"session"`
 	Cols         int                 `json:"cols"`
 	Rows         int                 `json:"rows"`
-	Locked       *SessionLock        `json:"locked,omitempty"`
 	Participants []Participant       `json:"participants,omitempty"`
 }
 
@@ -147,14 +144,13 @@ type LiveHeader struct {
 // behind. It reports false for a session that has ended.
 func (ls *liveSession) follow(ctx context.Context) (LiveHeader, chan LiveEvent, bool) {
 	c := make(chan LiveEvent, 1024)
-	locked := ls.session.locked() // before ls.mu, which the recording takes while the session's lock is held
-	people := ls.participants()   // before ls.mu too (share.go)
+	people := ls.participants() // before ls.mu (share.go)
 	ls.mu.Lock()
 	if ls.subs == nil {
 		ls.mu.Unlock()
 		return LiveHeader{}, nil, false
 	}
-	h := LiveHeader{Type: "header", Session: ls.rec, Cols: ls.cols, Rows: ls.rows, Locked: locked, Participants: people}
+	h := LiveHeader{Type: "header", Session: ls.rec, Cols: ls.cols, Rows: ls.rows, Participants: people}
 	for _, e := range ls.backlog {
 		if len(c) == cap(c)-1 {
 			break
@@ -241,9 +237,8 @@ func (g *Gate) liveFor(id string) (*liveSession, error) {
 	return ls, nil
 }
 
-// mayStop reports whether who may end, lock or unlock ls: beacon on the host, a person with
-// machines:write who may see the session, or the principal own names (the session's own, to end or
-// lock it; the one that locked it, to unlock it).
+// mayStop reports whether who may end ls: beacon on the host, a person with machines:write who may see
+// the session, or the principal own names (the session's own).
 func (g *Gate) mayStop(who Actor, ls *liveSession, own string) bool {
 	if cli(who) {
 		return true
@@ -263,7 +258,7 @@ func (g *Gate) mayStop(who Actor, ls *liveSession, own string) bool {
 // Terminate ends a live session at once, for reason: what it runs on the machine is closed, its record
 // says who ended it and why, the audit log and the chat hear of it. It takes a person with
 // machines:write who may see the session, or the principal the session is (its own work), or beacon on
-// the host. A locked session ends the same way.
+// the host.
 func (g *Gate) Terminate(ctx context.Context, who Actor, id, reason string) error {
 	if g == nil {
 		return ErrDisabled
@@ -299,155 +294,10 @@ func (g *Gate) Terminate(ctx context.Context, who Actor, id, reason string) erro
 	return nil
 }
 
-// SessionLock is who locked a live session, when and why (Reason may be empty).
-type SessionLock struct {
-	By     string    `json:"by"`
-	At     time.Time `json:"at"`
-	Reason string    `json:"reason,omitempty"`
-}
-
-// ErrLockForbidden is the answer to whoever may not lock or unlock a session.
-var ErrLockForbidden = errors.New("locking a session takes a person with machines:write who may see it, or the session's own principal; unlocking it, such a person or whoever locked it")
-
-// ErrNotLockable is the answer to locking a session without a terminal: its input and output are data
-// (a copy, a forwarded port, a tool's command), which a lock would cut, so it can only be ended.
-var ErrNotLockable = errors.New("only a session with a terminal (a shell, or a command run with one) can be locked; end other sessions instead")
-
-// lockable reports whether a session with rec can be locked: one with a terminal, a shell or a command.
-func lockable(rec store.SessionRecord) bool {
+// withTerminal reports whether a session with rec has a terminal people can share: a shell, or a command
+// run with one.
+func withTerminal(rec store.SessionRecord) bool {
 	return rec.PTY != nil && *rec.PTY && (rec.Kind == "shell" || rec.Kind == "exec")
-}
-
-// Lock locks a live session with a terminal, as JumpServer locks one, until someone unlocks it: what its
-// user types is dropped rather than sent to the machine (nothing of it arrives later), and what the
-// machine prints is recorded, and seen by those who watch, but not sent to the user. The connection stays
-// open; the user's terminal says who locked it, and the recording has a marker. Ending the session, the
-// pause switch and Recheck close a locked session as any other. It takes whoever may end the session
-// (mayStop); reason, which may be empty, is one line. A session locked already stays as it was locked.
-func (g *Gate) Lock(ctx context.Context, who Actor, id, reason string) (SessionLock, error) {
-	if g == nil {
-		return SessionLock{}, ErrDisabled
-	}
-	reason = strings.TrimSpace(reason)
-	if len([]rune(reason)) > 300 || strings.ContainsAny(reason, "\r\n") {
-		return SessionLock{}, fmt.Errorf("%w: a reason is one line, at most 300 characters", ErrBadInput)
-	}
-	ls, err := g.liveFor(id)
-	if err != nil {
-		return SessionLock{}, err
-	}
-	if !g.mayStop(who, ls, ls.rec.Principal) {
-		return SessionLock{}, ErrLockForbidden
-	}
-	key := who.Key
-	if p, ok := g.principal(who); ok {
-		key = p.Key()
-	}
-	s := ls.session
-	s.lockOps.Lock()
-	defer s.lockOps.Unlock()
-	s.mu.Lock()
-	switch {
-	case s.finished || s.stopped != "":
-		s.mu.Unlock()
-		return SessionLock{}, fmt.Errorf("%w: %s is ending", ErrNotLive, id)
-	case !lockable(s.rec):
-		s.mu.Unlock()
-		return SessionLock{}, ErrNotLockable
-	case s.lock != nil:
-		l := *s.lock
-		s.mu.Unlock()
-		return l, nil
-	}
-	l := SessionLock{By: who.Name, At: g.now().UTC(), Reason: reason}
-	s.lock, s.lockKey = &l, key
-	cast := s.cast
-	s.mu.Unlock()
-	why := ""
-	if reason != "" {
-		why = ": " + reason
-	}
-	if !cast.event("m", "beacon: "+who.Name+" locked the session"+why) {
-		s.halt()
-	}
-	if n := s.notify; n != nil {
-		n("beacon: " + who.Name + " locked this session" + why + ". Nothing you type reaches the machine until it is unlocked.")
-	}
-	ls.announce(LiveEvent{Type: "n", Data: "beacon: " + who.Name + " locked the session" + why + ". Nothing typed reaches the machine until it is unlocked."})
-	ls.announce(LiveEvent{Type: "l", Locked: &l})
-	if n := s.lockNote; n != nil {
-		n(&l)
-	}
-	detail := id + " (" + ls.rec.Agent + ")" + why
-	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "ssh_lock", Target: ls.rec.Machine, Detail: detail})
-	if reason != "" {
-		g.post(ctx, i18n.T(g.lang(), "%s locked %s's session on %s: %s", who.Name, ls.rec.Agent, ls.rec.Machine, reason))
-	} else {
-		g.post(ctx, i18n.T(g.lang(), "%s locked %s's session on %s", who.Name, ls.rec.Agent, ls.rec.Machine))
-	}
-	return l, nil
-}
-
-// Unlock lets a locked session go on: what its user types reaches the machine again, and what the
-// machine prints reaches the user from then on (what it printed while locked is in the recording). It
-// takes a person with machines:write who may see the session, beacon on the host, or whoever locked it.
-// A session that is not locked stays as it is.
-func (g *Gate) Unlock(ctx context.Context, who Actor, id string) error {
-	if g == nil {
-		return ErrDisabled
-	}
-	ls, err := g.liveFor(id)
-	if err != nil {
-		return err
-	}
-	s := ls.session
-	s.lockOps.Lock()
-	defer s.lockOps.Unlock()
-	s.mu.Lock()
-	by := s.lockKey
-	s.mu.Unlock()
-	if !g.mayStop(who, ls, by) {
-		return ErrLockForbidden
-	}
-	s.mu.Lock()
-	if s.lock == nil {
-		s.mu.Unlock()
-		return nil
-	}
-	cast, notify := s.cast, s.notify
-	s.mu.Unlock()
-	// Tell the user first, while what the machine prints is still held back, so that the line comes
-	// before the output it lets through.
-	if notify != nil {
-		notify("beacon: " + who.Name + " unlocked this session.")
-	}
-	s.mu.Lock()
-	s.lock, s.lockKey = nil, ""
-	s.mu.Unlock()
-	if !cast.event("m", "beacon: "+who.Name+" unlocked the session") {
-		s.halt()
-	}
-	ls.announce(LiveEvent{Type: "n", Data: "beacon: " + who.Name + " unlocked the session."})
-	ls.announce(LiveEvent{Type: "l"})
-	if n := s.lockNote; n != nil {
-		n(nil)
-	}
-	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "ssh_unlock", Target: ls.rec.Machine,
-		Detail: id + " (" + ls.rec.Agent + ")"})
-	g.post(ctx, i18n.T(g.lang(), "%s unlocked %s's session on %s", who.Name, ls.rec.Agent, ls.rec.Machine))
-	return nil
-}
-
-// LockOf is who locked the live session id, or nil when it is not locked (or not live).
-func (g *Gate) LockOf(id string) *SessionLock {
-	if g == nil {
-		return nil
-	}
-	ls := g.live.get(id)
-	if ls == nil {
-		return nil
-	}
-	return ls.session.locked()
 }
 
 // liveSessions lists the sessions open now that p may see, the newest first.

@@ -1,8 +1,6 @@
 package bridge
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,13 +10,11 @@ import (
 )
 
 // Who may give machine access (store.MachineAccess). Only a person, within their role, or beacon on the
-// host gives access to all machines; a credential gives no more than it has. Only an owner or beacon on
-// the host names a critical machine. A change that gives nothing new (it narrows, or keeps what was
-// there) is not held to the caller.
+// host gives access to all machines; a credential gives no more than it has. A change that gives
+// nothing new (it narrows, or keeps what was there) is not held to the caller.
 
 // MachineAccessView is a machine access as the API shows it: Access is all, named or none; Machines the
-// machines named (with all: the critical machines it also reaches); Until when the access to a named
-// machine ends; Summary the same in a sentence.
+// machines named; Until when the access to a named machine ends; Summary the same in a sentence.
 type MachineAccessView struct {
 	Access   string               `json:"machine_access"`
 	Machines []string             `json:"machines,omitempty"`
@@ -56,8 +52,7 @@ func cliActor(who Actor) bool { return who.Via == "cli" && who.Key == "" }
 
 // withinCaller reports whether who may give an agent these scopes and this machine access. The command
 // line may. Anyone else is read afresh: every scope must be one they hold; only a person gives access to
-// all machines; only an owner names a critical machine; any other machine named must be enrolled and one
-// they reach. It changes nothing.
+// all machines; a machine named must be enrolled and one they reach. It changes nothing.
 func (b *Bridge) withinCaller(who Actor, scopes []string, access store.MachineAccess) error {
 	if cliActor(who) {
 		return nil
@@ -75,10 +70,7 @@ func (b *Bridge) withinCaller(who Actor, scopes []string, access store.MachineAc
 		return fmt.Errorf("%w: only a person, or beacon on the host, gives access to all machines; name the machines instead", ErrForbidden)
 	}
 	for _, m := range access.Machines {
-		switch {
-		case caller.Critical(m) && !caller.Owner():
-			return fmt.Errorf("%w: %s is a critical machine; only an owner, or beacon on the host, names one", ErrForbidden, m)
-		case !caller.Covers(m):
+		if !caller.Covers(m) {
 			return fmt.Errorf("%w: you cannot grant machine %s; you do not reach it", ErrForbidden, m)
 		}
 		if _, enrolled := b.d.Store.Machine(m); !enrolled {
@@ -97,88 +89,25 @@ func (b *Bridge) grantWidens(before store.Agent, scopes []string, access store.M
 			return true
 		}
 	}
-	critical := b.d.Store.CriticalMachines()
-	return !access.Within(before.Live(b.now()), func(m string) bool { return critical[m] })
+	return !access.Within(before.Live(b.now()))
 }
 
-// agentAccess is the machine access an agent is to have: a critical machine newly named gets an end
-// store.CriticalGrantTTL from now unless one is given or forever names it; a machine it named already
-// keeps its end.
+// agentAccess is the machine access an agent is to have: a machine it named already keeps its end,
+// unless access gives another or forever names it.
 func (b *Bridge) agentAccess(access, before store.MachineAccess, forever []string) store.MachineAccess {
-	critical := b.d.Store.CriticalMachines()
-	return store.WithCriticalEnds(access, before, func(m string) bool { return critical[m] }, forever, b.now())
+	return store.KeepEnds(access, before, forever...)
 }
 
 // accessWords names the machines an access covers, for the chat.
 func (b *Bridge) accessWords(a store.MachineAccess) string {
 	names := strings.Join(a.Machines, ", ")
 	switch {
-	case a.IsEvery():
-		return b.t("all machines")
-	case a.IsAll() && names == "":
-		return b.t("all machines that are not critical")
 	case a.IsAll():
-		return b.t("all machines that are not critical, and critical machines %s", names)
+		return b.t("all machines")
 	case names == "":
 		return b.t("no machines")
 	}
 	return names
-}
-
-// SetCriticalMachines names the critical machines a person who is not an owner reaches, each until its
-// end if it has one; named with no machines takes them all away. Only an owner, or beacon on the host,
-// does it. A machine named already keeps its end unless named gives another. What the person and their
-// agents have open on machines they no longer reach is closed. Audited and echoed to the chat.
-func (b *Bridge) SetCriticalMachines(ctx context.Context, who Actor, username string, named store.MachineAccess) (UserView, error) {
-	if !cliActor(who) {
-		p, ok := b.caller(who)
-		if !ok || !p.Owner() {
-			return UserView{}, fmt.Errorf("%w: only an owner, or beacon on the host, names the critical machines a person reaches", ErrForbidden)
-		}
-	}
-	if named.IsAll() {
-		return UserView{}, fmt.Errorf("%w: name the critical machines, not all", ErrBadInput)
-	}
-	for _, m := range named.Machines {
-		if _, ok := b.d.Store.Machine(m); !ok {
-			return UserView{}, fmt.Errorf("%w: no machine is called %s", ErrBadInput, m)
-		}
-	}
-	current, ok := b.d.Store.Account(username)
-	if !ok {
-		return UserView{}, fmt.Errorf("%w: no account %q", store.ErrNotFound, username)
-	}
-	named = store.KeepEnds(named, current.CriticalAccess().Live(b.now()))
-	// Naming a machine, or a longer end, is written with its audit entry, or not at all; taking machines
-	// away is recorded afterwards, and goes ahead whatever the audit log says.
-	widened := false
-	entry := func(before, after store.Account) store.AuditEntry {
-		return store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_machines", Target: username,
-			Detail: before.CriticalAccess().String() + " -> " + after.CriticalAccess().String()}
-	}
-	before, after, err := b.d.Store.SetCriticalMachinesRecorded(username, named, func(before, after store.Account) []store.AuditEntry {
-		if widened = store.CriticalNamesWiden(before, after, b.now()); !widened {
-			return nil
-		}
-		return []store.AuditEntry{entry(before, after)}
-	})
-	switch {
-	case errors.Is(err, store.ErrUnrecorded):
-		return UserView{}, unrecorded("user_machines", username)
-	case errors.Is(err, store.ErrNotFound):
-		return UserView{}, err
-	case err != nil:
-		return UserView{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
-	}
-	was, is := before.CriticalAccess().String(), after.CriticalAccess().String()
-	if was != is {
-		b.Recheck()
-		if !widened {
-			_ = b.d.Store.Audit(entry(before, after))
-		}
-		b.echo(ctx, b.t("%s set the critical machines %s reaches to %s via %s", who.Name, username, b.accessWords(after.CriticalAccess()), b.viaName(who.Via)))
-	}
-	return b.userView(after), nil
 }
 
 // MachineChoice reads a machine access sent to the API or MCP: access is all or named, machines the
@@ -196,7 +125,7 @@ func MachineChoice(access *string, machines *[]string) (*store.MachineAccess, er
 	if access != nil {
 		switch *access {
 		case store.AccessAll:
-			out = store.AllAccess(names...)
+			out = store.AllAccess()
 		case store.AccessNamed:
 		default:
 			return nil, fmt.Errorf("%w: machine_access is %s or %s", ErrBadInput, store.AccessAll, store.AccessNamed)
