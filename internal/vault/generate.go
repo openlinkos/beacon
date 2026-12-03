@@ -7,7 +7,6 @@ import (
 	"crypto/sha1" //nolint:gosec // RFC 6238 TOTP and the HIBP range API are defined over SHA-1
 	"crypto/sha256"
 	"crypto/sha512"
-	_ "embed"
 	"encoding/base32"
 	"encoding/binary"
 	"encoding/pem"
@@ -19,18 +18,12 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/openlinkos/beacon/internal/passwords"
 )
-
-// The EFF large word list (CC BY 3.0 US, Electronic Frontier Foundation): see NOTICE.
-//
-//go:embed wordlist/eff_large.txt
-var effLarge string
-
-var words = sync.OnceValue(func() []string { return strings.Fields(effLarge) })
 
 // randN is a uniform random number in [0, n) from crypto/rand.
 func randN(n int) int {
@@ -161,7 +154,7 @@ func generatePassphrase(in GeneratorInput) (Generated, error) {
 	if in.Words < 3 || in.Words > 20 || len(sep) > 3 || !lineOK(sep, 3) {
 		return Generated{}, inputErr("a passphrase has 3 to 20 words and a separator of at most 3 characters")
 	}
-	list := words()
+	list := passwords.Words()
 	parts := make([]string, in.Words)
 	for i := range parts {
 		w := list[randN(len(list))]
@@ -207,7 +200,7 @@ func generateUsername(in GeneratorInput) (Generated, error) {
 	random := float64(emailRandomLen) * math.Log2(float64(len(emailRandomSet)))
 	switch in.UsernameType {
 	case "", UsernameWord:
-		list := words()
+		list := passwords.Words()
 		w := list[randN(len(list))]
 		bits := math.Log2(float64(len(list)))
 		if in.Capitalise {

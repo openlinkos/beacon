@@ -1,7 +1,6 @@
 package vault
 
 import (
-	"bufio"
 	"context"
 	"crypto/sha1" //nolint:gosec // the HIBP range API is keyed by SHA-1
 	"encoding/hex"
@@ -9,16 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
+	"github.com/openlinkos/beacon/internal/passwords"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -188,7 +185,7 @@ func (s *Service) Reports(ctx context.Context, p store.Principal, via string, in
 		for _, u := range e.uris {
 			hints = append(hints, u.URI)
 		}
-		if score := Strength(secret, hints...); score <= 2 && e.row.Type == TypeLogin {
+		if score := passwords.Strength(secret, hints...); score <= 2 && e.row.Type == TypeLogin {
 			out.Weak = append(out.Weak, WeakItem{ReportItem: e.ref, Score: score})
 		}
 		sum := sha1.Sum([]byte(secret)) //nolint:gosec // a key to group equal passwords, never stored
@@ -235,202 +232,14 @@ func (s *Service) Reports(ctx context.Context, p store.Principal, via string, in
 	return out, nil
 }
 
-type hibpCache struct {
-	at     time.Time
-	counts map[string]int
-}
-
 // pwned asks the range API how often a password appears in breaches: only the first five hex digits
 // of its SHA-1 leave Beacon, with padding asked for so the answer's size says nothing.
 func (s *Service) pwned(ctx context.Context, password string) (int, error) {
-	sum := sha1.Sum([]byte(password)) //nolint:gosec // the range API is keyed by SHA-1
-	h := strings.ToUpper(hex.EncodeToString(sum[:]))
-	prefix, suffix := h[:5], h[5:]
-	if c, ok := s.hibp.Load(prefix); ok && s.d.Now().Sub(c.(hibpCache).at) < time.Hour {
-		return c.(hibpCache).counts[suffix], nil
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(s.d.HIBP, "/")+"/range/"+prefix, nil)
+	n, err := s.breaches.Count(ctx, password)
 	if err != nil {
 		return 0, ErrUpstream
 	}
-	req.Header.Set("Add-Padding", "true")
-	req.Header.Set("User-Agent", "Beacon")
-	res, err := s.http.Do(req)
-	if err != nil {
-		return 0, ErrUpstream
-	}
-	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != http.StatusOK {
-		return 0, ErrUpstream
-	}
-	counts := map[string]int{}
-	sc := bufio.NewScanner(res.Body)
-	for sc.Scan() {
-		suf, n, ok := strings.Cut(strings.TrimSpace(sc.Text()), ":")
-		if !ok {
-			continue
-		}
-		if v, err := strconv.Atoi(n); err == nil && v > 0 {
-			counts[strings.ToUpper(suf)] = v
-		}
-	}
-	s.hibp.Store(prefix, hibpCache{at: s.d.Now(), counts: counts})
-	return counts[suffix], nil
-}
-
-// ---- strength
-
-var commonPasswords = sync.OnceValue(func() map[string]bool {
-	m := map[string]bool{}
-	for _, p := range strings.Fields(`123456 123456789 12345678 password qwerty 12345 qwerty123 1q2w3e 1234567 111111
-		1234567890 123123 abc123 password1 iloveyou 000000 qwertyuiop 654321 666666 dragon monkey letmein football
-		baseball welcome admin login master sunshine princess shadow superman michael trustno1 starwars passw0rd
-		zaq12wsx asdfghjkl asdf1234 hello123 freedom whatever qazwsx changeme secret root toor default guest
-		administrator p@ssw0rd p@ssword summer winter spring autumn hunter2 computer internet mustang jordan23
-		killer charlie batman access flower hottie loveme zxcvbnm 987654321 123321 112233 121212 7777777 1qaz2wsx`) {
-		m[p] = true
-	}
-	return m
-})
-
-var effSet = sync.OnceValue(func() map[string]bool {
-	m := map[string]bool{}
-	for _, w := range words() {
-		m[w] = true
-	}
-	return m
-})
-
-// Strength scores a password from 0 (guessed at once) to 4 (strong), estimating the guesses an attacker
-// with a dictionary and the common patterns needs; hints (username, item name, addresses) count as
-// known words.
-func Strength(password string, hints ...string) int {
-	bits := guessBits(password, hints)
-	switch {
-	case bits < 20:
-		return 0
-	case bits < 30:
-		return 1
-	case bits < 45:
-		return 2
-	case bits < 64:
-		return 3
-	}
-	return 4
-}
-
-func guessBits(password string, hints []string) float64 {
-	lower := strings.ToLower(password)
-	if commonPasswords()[lower] || len(password) < 4 {
-		return 0
-	}
-	known := map[string]bool{}
-	for _, h := range hints {
-		for _, w := range strings.FieldsFunc(strings.ToLower(h), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-			if len(w) >= 3 {
-				known[w] = true
-			}
-		}
-	}
-	// split into runs of letters, digits and the rest; score each run by the cheapest way to guess it
-	var tokens []string
-	var kinds []int
-	kindOf := func(r rune) int {
-		switch {
-		case unicode.IsLetter(r):
-			return 0
-		case unicode.IsDigit(r):
-			return 1
-		}
-		return 2
-	}
-	for _, r := range password {
-		k := kindOf(r)
-		if n := len(tokens); n > 0 && kinds[n-1] == k {
-			tokens[n-1] += string(r)
-		} else {
-			tokens, kinds = append(tokens, string(r)), append(kinds, k)
-		}
-	}
-	bits := math.Log2(float64(len(tokens)) + 1) // where the parts go
-	for i, tok := range tokens {
-		bits += tokenBits(tok, kinds[i], known)
-	}
-	return bits
-}
-
-func tokenBits(tok string, kind int, known map[string]bool) float64 {
-	low := strings.ToLower(tok)
-	n := float64(len([]rune(tok)))
-	if repeated(low) {
-		return math.Log2(n*20 + 1)
-	}
-	if sequential(low) {
-		return math.Log2(n * 40)
-	}
-	switch kind {
-	case 0:
-		caps := 0.0
-		if tok != low {
-			caps = 1
-			if strings.ToUpper(tok) != tok && strings.ToUpper(tok[:1])+low[1:] != tok {
-				caps = n / 2
-			}
-		}
-		switch {
-		case known[low] || commonPasswords()[low]:
-			return 4 + caps
-		case effSet()[low]:
-			return math.Log2(float64(len(words()))) + caps
-		case leetWord(low):
-			return math.Log2(float64(len(words()))) + 2 + caps
-		}
-		return n*math.Log2(26) + caps
-	case 1:
-		if v, err := strconv.Atoi(tok); err == nil && len(tok) == 4 && v >= 1900 && v <= 2099 {
-			return math.Log2(200)
-		}
-		if known[low] {
-			return 4
-		}
-		return n * math.Log2(10)
-	}
-	return n * math.Log2(33)
-}
-
-func repeated(s string) bool {
-	if len(s) < 3 {
-		return false
-	}
-	for i := 1; i < len(s); i++ {
-		if s[i] != s[0] {
-			return false
-		}
-	}
-	return true
-}
-
-func sequential(s string) bool {
-	if len(s) < 3 {
-		return false
-	}
-	for _, row := range []string{"abcdefghijklmnopqrstuvwxyz", "0123456789", "qwertyuiop", "asdfghjkl", "zxcvbnm", "1qaz2wsx3edc"} {
-		if strings.Contains(row, s) || strings.Contains(reverse(row), s) {
-			return true
-		}
-	}
-	return false
-}
-
-func reverse(s string) string {
-	r := []rune(s)
-	slices.Reverse(r)
-	return string(r)
-}
-
-func leetWord(s string) bool {
-	plain := strings.NewReplacer("0", "o", "1", "l", "3", "e", "4", "a", "5", "s", "7", "t", "@", "a", "$", "s").Replace(s)
-	return plain != s && (effSet()[plain] || commonPasswords()[plain])
+	return n, nil
 }
 
 // ---- inactive two-step login
