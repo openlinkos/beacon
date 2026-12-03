@@ -1534,6 +1534,16 @@ components:
                 token_url: {type: string, examples: ["https://auth.example.com/oauth/token"]}
                 scopes: {type: array, items: {type: string}}
                 endpoint_params: {type: object, additionalProperties: {type: string}, description: "More parameters for the token request, such as audience; not grant_type, client_id, client_secret or scope"}
+            ntlm:
+              type: object
+              description: "NTLMv2, as Windows authentication asks for it: the probes negotiate, read the server's challenge and answer it on one connection. Not with basic_auth, bearer_token_file or oauth2. A refusal, or a server that offers no NTLM, is the reason auth"
+              additionalProperties: false
+              required: [username]
+              properties:
+                username: {type: string, description: "The user; DOMAIN\\user names the domain too when domain is left out"}
+                password_file: {type: string, description: "A file name in the probes' secrets directory"}
+                domain: {type: string, examples: [EXAMPLE]}
+                workstation: {type: string, description: "The name the probes give their machine"}
         tcp:
           type: object
           additionalProperties: false
