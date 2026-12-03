@@ -1,10 +1,12 @@
 // Package channels is where alerts are told besides the on-call people: notification channels of
-// twenty-eight kinds (a signed JSON webhook; Slack, Discord, Telegram, Microsoft Teams, Google Chat,
-// Mattermost and Rocket.Chat; email; a Feishu, DingTalk or WeCom group bot, ServerChan, PushPlus and
-// PushDeer; Pushover, Pushbullet, Bark, ntfy, Gotify and Home Assistant; Matrix, Signal and LINE; the
-// incident tools PagerDuty, Opsgenie and Splunk On-Call; SMS by Twilio). Each keeps its provider's
-// settings and, sealed with the master key, its secrets, which are never shown again. A monitor names its
-// channels; an alert without a monitor, or whose monitor names none, goes to the default channels.
+// forty-one kinds (a signed JSON webhook; Slack, Discord, Telegram, Microsoft Teams, Google Chat,
+// Mattermost, Rocket.Chat, Zulip, Webex and Flock; email; a Feishu (or Lark), DingTalk or WeCom group
+// bot, KOOK, ServerChan, PushPlus and PushDeer; Pushover, Pushbullet, Pushsafer, Bark, ntfy, Gotify,
+// gorush and Home Assistant; Matrix, Signal, Threema and LINE; the incident tools PagerDuty, Opsgenie,
+// Splunk On-Call, Grafana OnCall, GoAlert, PagerTree, SIGNL4, Squadcast and Alerta; SMS by Twilio).
+// Each keeps its provider's settings and, sealed with the master key, its secrets, which are never
+// shown again. A monitor names its channels; an alert without a monitor, or whose monitor names none,
+// goes to the default channels.
 // Firing, recovery and reminders while a monitor stays down wait in a queue in the database until
 // delivered, retried with growing pauses for a day, so that a restart or an outage of a provider loses
 // nothing.
@@ -292,12 +294,38 @@ func check(typ string, settings, all map[string]string) error {
 		if strings.HasPrefix(strings.ToLower(all["send_key"]), "sctp") {
 			return fmt.Errorf("%w: send_key is a ServerChan Turbo SendKey (SCT...); ServerChan 3 keys (sctp...) are not supported", ErrBadInput)
 		}
+	case "zulip":
+		to := list(all["recipients"])
+		if (strings.TrimSpace(all["channel"]) == "") == (len(to) == 0) {
+			return fmt.Errorf("%w: zulip needs a channel, or recipients for a direct message, not both", ErrBadInput)
+		}
+		for _, a := range to {
+			if _, err := mail.ParseAddress(a); err != nil {
+				return fmt.Errorf("%w: recipients is a list of Zulip users' email addresses separated by commas", ErrBadInput)
+			}
+		}
+	case "gorush":
+		if len(list(all["device_tokens"])) == 0 {
+			return fmt.Errorf("%w: device_tokens is a list of device tokens separated by commas", ErrBadInput)
+		}
+	case "threema":
+		if !threemaGatewayRe.MatchString(strings.ToUpper(all["from"])) {
+			return fmt.Errorf("%w: from is a Threema Gateway ID: * and seven letters or digits", ErrBadInput)
+		}
+		if !threemaIDRe.MatchString(strings.ToUpper(all["to"])) {
+			return fmt.Errorf("%w: to is a Threema ID of eight letters or digits", ErrBadInput)
+		}
 	}
 	return nil
 }
 
-// notifyServiceRe is a Home Assistant notify action, with or without its domain.
-var notifyServiceRe = regexp.MustCompile(`^(notify\.)?[a-z0-9_]+$`)
+var (
+	// notifyServiceRe is a Home Assistant notify action, with or without its domain.
+	notifyServiceRe = regexp.MustCompile(`^(notify\.)?[a-z0-9_]+$`)
+	// threemaGatewayRe is a Threema Gateway ID; threemaIDRe any Threema ID.
+	threemaGatewayRe = regexp.MustCompile(`^\*[0-9A-Z]{7}$`)
+	threemaIDRe      = regexp.MustCompile(`^[0-9A-Z*][0-9A-Z]{7}$`)
+)
 
 func (s *Service) seal(id string, values map[string]string) ([]byte, []string, error) {
 	var names []string
