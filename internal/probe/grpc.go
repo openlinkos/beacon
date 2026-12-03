@@ -237,7 +237,8 @@ func grpcStatusSample(code int) Sample {
 
 // grpcFailure is the reason of a failed call: what classify says of the connection, and protocol for
 // anything else, a server that does not speak HTTP/2 as gRPC needs (one that refuses HTTP/2 over TLS
-// with an alert included); tls for a plain server asked for TLS.
+// with an alert included, or one that hangs up on the HTTP/2 preface after taking the connection, so
+// that writing or reading fails); tls for a plain server asked for TLS.
 func grpcFailure(ctx context.Context, err error) string {
 	reason := classify(ctx, err)
 	var se *stepError
@@ -247,7 +248,7 @@ func grpcFailure(ctx context.Context, err error) string {
 		return ReasonProtocol
 	case strings.Contains(msg, "HTTP response to HTTPS client"):
 		return ReasonTLS
-	case reason != ReasonConnect || errors.As(err, &se) || errors.As(err, &op):
+	case reason != ReasonConnect || errors.As(err, &se) || errors.As(err, &op) && op.Op == "dial":
 		return reason
 	}
 	return ReasonProtocol

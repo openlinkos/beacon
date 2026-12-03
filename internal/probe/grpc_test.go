@@ -1,6 +1,7 @@
 package probe
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
@@ -8,7 +9,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -262,4 +265,25 @@ func hasSample(r Result, name, labels string, v float64) bool {
 		}
 	}
 	return false
+}
+
+// TestGRPCFailureAfterConnecting: a refused connection is a connection failure, but a server that took
+// the connection and then hung up on the HTTP/2 preface (a broken pipe or a reset while writing or
+// reading, which an HTTP/1 server in clear text does as often as it answers 400) does not speak gRPC.
+func TestGRPCFailureAfterConnecting(t *testing.T) {
+	post := func(op string, errno error) error {
+		return &url.Error{Op: "Post", URL: "http://127.0.0.1:1/grpc.health.v1.Health/Check", Err: &net.OpError{Op: op, Net: "tcp", Err: errno}}
+	}
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{post("dial", syscall.ECONNREFUSED), ReasonConnect},
+		{post("write", syscall.EPIPE), ReasonProtocol},
+		{post("read", syscall.ECONNRESET), ReasonProtocol},
+	} {
+		if got := grpcFailure(context.Background(), c.err); got != c.want {
+			t.Errorf("%v: %s, want %s", c.err, got, c.want)
+		}
+	}
 }
