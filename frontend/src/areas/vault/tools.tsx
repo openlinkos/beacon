@@ -133,6 +133,16 @@ const formats: { id: string; label: string; accept: string }[] = [
   { id: 'chrome_csv', label: msg('Chrome, Edge and other Chromium browsers (CSV)'), accept: '.csv' },
   { id: 'firefox_csv', label: msg('Firefox (CSV)'), accept: '.csv' },
   { id: 'keepass_xml', label: msg('KeePass 2 (XML)'), accept: '.xml' },
+  { id: 'keepassxc_csv', label: msg('KeePassXC (CSV)'), accept: '.csv' },
+  { id: 'lastpass_csv', label: msg('LastPass (CSV)'), accept: '.csv' },
+  { id: 'apple_csv', label: msg('Apple Passwords and Safari (CSV)'), accept: '.csv' },
+  { id: 'dashlane_csv', label: msg('Dashlane (credentials.csv)'), accept: '.csv' },
+  { id: 'protonpass_csv', label: msg('Proton Pass (CSV)'), accept: '.csv' },
+  { id: 'nordpass_csv', label: msg('NordPass (CSV)'), accept: '.csv' },
+  { id: 'keeper_csv', label: msg('Keeper (CSV)'), accept: '.csv' },
+  { id: 'enpass_json', label: msg('Enpass (JSON)'), accept: '.json' },
+  { id: 'roboform_csv', label: msg('RoboForm (CSV)'), accept: '.csv' },
+  { id: 'zohovault_csv', label: msg('Zoho Vault (CSV)'), accept: '.csv' },
 ]
 
 type Preview = { total: number; by_type: Record<string, number>; folders: string[]; names: string[]; problems: { record: number; name?: string; message: string }[]; imported?: number }

@@ -1,0 +1,3 @@
+Email,Example Mail,alice@example.com,Mail-pass-1,https://mail.example.com,Recovery codes in the safe,,Recovery PIN,2468,TFC:Keeper,otpauth://totp/Example%20Mail:alice?secret=JBSWY3DPEHPK3PXP&issuer=Example%20Mail
+Shopping\Online,Example Shop,alice,Shop-pass-2,https://shop.example.com,,Family,$type,login
+,Router,admin,Router-pass-3,https://router.example.com,,

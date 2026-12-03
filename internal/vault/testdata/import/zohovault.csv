@@ -1,0 +1,7 @@
+"Password Name","Description","Password URL","SecretData","Notes","CustomData","Tags","Classification","Favorite","TOTP","Folder Name"
+"Example Mail","Personal mail","https://mail.example.com","User Name:alice@example.com
+Password:Mail-pass-1","Recovery codes in the safe","Recovery PIN:2468",,"P","1","otpauth://totp/Example%20Mail:alice?secret=JBSWY3DPEHPK3PXP","Email"
+"Example Shop",,"https://shop.example.com","SecretType:Web Account
+username:alice
+password:Shop-pass-2",,,,"P","0",,"Shopping/Online"
+"Office door",,,,"Door code 4512",,,"P","0",,

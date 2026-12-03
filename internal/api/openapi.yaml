@@ -404,7 +404,7 @@ components:
       additionalProperties: false
       required: [format, content]
       properties:
-        format: {type: string, enum: [bitwarden_json, bitwarden_csv, 1password_csv, chrome_csv, firefox_csv, keepass_xml]}
+        format: {type: string, enum: [bitwarden_json, bitwarden_csv, 1password_csv, chrome_csv, firefox_csv, keepass_xml, lastpass_csv, apple_csv, dashlane_csv, protonpass_csv, nordpass_csv, keeper_csv, keepassxc_csv, enpass_json, roboform_csv, zohovault_csv], description: "apple_csv: Apple Passwords and Safari; dashlane_csv: Dashlane's credentials.csv; keeper_csv: Keeper's CSV, which has no header"}
         content: {type: string, description: "The file's text, at most 16 MiB"}
         collection_id: {type: string, description: "Empty: the caller's own vault"}
         password: {type: string, description: "A password-protected Bitwarden export's password"}

@@ -651,6 +651,18 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Linked to the password": "关联到密码",
 	"A linked field's name is the page's field, by its id, name, label or placeholder; the browser extension fills the login's username or password there.": "关联字段的名称是网页上的字段，按其 id、name、标签或占位文字匹配；浏览器扩展会在那里填入此登录的用户名或密码。",
 
+	// more import formats
+	"KeePassXC (CSV)":                  "KeePassXC（CSV）",
+	"LastPass (CSV)":                   "LastPass（CSV）",
+	"Apple Passwords and Safari (CSV)": "Apple 密码和 Safari（CSV）",
+	"Dashlane (credentials.csv)":       "Dashlane（credentials.csv）",
+	"Proton Pass (CSV)":                "Proton Pass（CSV）",
+	"NordPass (CSV)":                   "NordPass（CSV）",
+	"Keeper (CSV)":                     "Keeper（CSV）",
+	"Enpass (JSON)":                    "Enpass（JSON）",
+	"RoboForm (CSV)":                   "RoboForm（CSV）",
+	"Zoho Vault (CSV)":                 "Zoho Vault（CSV）",
+
 	// exporting the whole organisation
 	"Every collection (the organisation)": "全部集合（整个组织）",
 	"Every shared item, with the collections it is in, as Bitwarden's organisation export. Personal vaults are not in it. The alert chat is told.": "所有共享条目及其所在集合，与 Bitwarden 的组织导出相同。不含个人密码库。告警群会收到通知。",
