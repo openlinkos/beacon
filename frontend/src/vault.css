@@ -242,6 +242,12 @@ button.vault-folder-caret:focus-visible { outline: 2px solid var(--accent); outl
 .vault-report ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
 .vault-report li small { margin-left: 8px; }
 .vault-ok { display: flex; align-items: center; gap: 6px; color: var(--success); font-size: 13px; margin: 6px 0 0; }
+.vault-report-off { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+.vault-policies { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+.vault-policies h3 { margin: 0; font-size: 15px; }
+.vault-policies fieldset { border: 0; padding: 0; margin: 4px 0 0; min-width: 0; }
+.vault-policies legend { padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
+.vault-policy-checks { display: flex; flex-wrap: wrap; gap: 6px 20px; }
 
 /* the public Send page */
 .send-public { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--canvas); color: var(--ink); }

@@ -467,7 +467,7 @@ function Breaches({ enabled }: { enabled: boolean }) {
     <section className="panel panel-pad vault-report">
       <h2>{t('Data breach report')} {result && <span className="muted-text">{result.breaches.length}</span>}</h2>
       <p className="muted-text">{t('The breaches an email address or a username was in, as Have I Been Pwned knows them, with your logins under it whose password is older than the breach. Only the account leaves Beacon.')}</p>
-      {!enabled ? <p>{t('An owner needs to save a Have I Been Pwned API key in the vault settings first.')}</p> : (
+      {!enabled ? <p className="vault-report-off">{t('An owner needs to save a Have I Been Pwned API key in the vault settings first.')}</p> : (
         <form className="ws-form inline-form" onSubmit={e => void check(e)}>
           <input type="text" value={account} placeholder="name@example.com" aria-label={t('Email address or username')} onChange={e => setAccount(e.target.value)} />
           <button type="submit" className="button" disabled={busy || !account.trim()}>{t('Check')}</button>
@@ -543,7 +543,7 @@ export function ReportsPage() {
           <section className="panel panel-pad vault-report">
             <h2>{t('Inactive two-step login')} {r.inactive_two_factor && <span className="muted-text">{r.inactive_two_factor.length}</span>}</h2>
             <p className="muted-text">{t('Logins for sites that offer two-step login with an authenticator app, as 2fa.directory lists them, where the item keeps no TOTP secret. Turn it on at the site and keep the secret in the item.')}</p>
-            {!r.two_factor_enabled && <p>{t('The check is switched off, so Beacon reads nothing outside. An owner can switch it on below.')}</p>}
+            {!r.two_factor_enabled && <p className="vault-report-off">{t('The check is switched off, so Beacon reads nothing outside. An owner can switch it on below.')}</p>}
             {r.two_factor_unavailable && <p className="operation-error">{t('2fa.directory could not be read just now. Try again later.')}</p>}
             {r.inactive_two_factor && (r.inactive_two_factor.length === 0 ? <p className="vault-ok"><Icon name="check-circle" size="xs" /> {t('Nothing to do.')}</p>
               : <ul>{r.inactive_two_factor.map(i => link(i, <>{i.domain}{i.documentation && <> · <a href={i.documentation} target="_blank" rel="noopener noreferrer">{t('How to turn it on')}</a></>}</>))}</ul>)}
@@ -552,7 +552,7 @@ export function ReportsPage() {
           <section className="panel panel-pad vault-report">
             <h2>{t('Exposed passwords')} {r.exposed && <span className="muted-text">{r.exposed.length}</span>}</h2>
             <p className="muted-text">{t('Passwords found in known breaches, asked of the Have I Been Pwned range API with only the first five characters of each password\'s SHA-1.')}</p>
-            {!r.exposed_enabled && <p>{t('The check is switched off, so Beacon asks nothing outside. An owner can switch it on below.')}</p>}
+            {!r.exposed_enabled && <p className="vault-report-off">{t('The check is switched off, so Beacon asks nothing outside. An owner can switch it on below.')}</p>}
             {r.exposed_enabled && !r.exposed && <button type="button" className="button" onClick={() => setExposed(true)}>{t('Check now')}</button>}
             {r.exposed && (r.exposed.length === 0 ? <p className="vault-ok"><Icon name="check-circle" size="xs" /> {t('None found.')}</p>
               : <ul>{r.exposed.map(i => link(i, t('seen {count} times', { count: i.count ?? 0 })))}</ul>)}
@@ -718,6 +718,7 @@ function PoliciesForm({ current, busy, onSave }: { current: VaultPolicies; busy:
       </div>
       <fieldset className="vault-policy-types">
         <legend>{t('Item types nobody may create')}</legend>
+        <div className="vault-policy-checks">
         {itemTypes.map(x => (
           <label key={x.type} className="checkbox-row">
             <input type="checkbox" checked={!!p.removed_types?.includes(x.type)}
@@ -728,6 +729,7 @@ function PoliciesForm({ current, busy, onSave }: { current: VaultPolicies; busy:
             <span>{t(x.label)}</span>
           </label>
         ))}
+        </div>
       </fieldset>
       <fieldset className="vault-policy-generator">
         <legend>{t('Password generator')}</legend>
@@ -742,12 +744,14 @@ function PoliciesForm({ current, busy, onSave }: { current: VaultPolicies; busy:
             <input id="pol-sym" type="number" min={0} max={9} value={g.min_symbols ?? ''} onChange={e => gen({ min_symbols: num(e.target.value) })} />
           </Field>
         </div>
+        <div className="vault-policy-checks">
         {(['uppercase', 'lowercase', 'digits', 'symbols'] as const).map(k => (
           <label key={k} className="checkbox-row">
             <input type="checkbox" checked={!!g[k]} onChange={e => gen({ [k]: e.target.checked || undefined })} />
             <span>{{ uppercase: 'A–Z', lowercase: 'a–z', digits: '0–9', symbols: '!@#$%^&*' }[k]}</span>
           </label>
         ))}
+        </div>
       </fieldset>
       <div className="form-actions">
         <button type="submit" className="button" disabled={busy || JSON.stringify(p) === JSON.stringify(current)}>{t('Save')}</button>
