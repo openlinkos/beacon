@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-fc70bd80
+sourceHash: sha256-d69cfa77
 ---
 
 # 密码库
@@ -146,7 +146,7 @@ sh scripts/build-extension.sh   # contrib/browser-extension/dist/chrome、dist/f
 | 地址的默认匹配方式 | `default_match: host` | 登录地址没有指定匹配方式时怎样匹配：`domain`（基础域名，和没有这条策略时一样）、`host`、`starts_with`、`exact` 或 `never`（[地址怎样匹配](#matching)） |
 | 密码生成器 | `generator: {min_length: 20, digits: true, min_symbols: 2}` | 生成器至少要做到的：长度、字符种类（`uppercase`、`lowercase`、`digits`、`symbols`），以及数字和符号的最少个数。控制台和 `POST /api/v1/vault/generate` 都遵循 |
 
-要求两步验证登录属于人员的策略（[两步验证登录](people.md#two-factor-sign-in)）。除了最短长度，Beacon 对登录密码没有其他规则，也没有针对 Send 选项的策略。
+要求两步验证登录和登录密码的规则属于人员的策略（[两步验证登录](people.md#two-factor-sign-in)、[密码规则](people.md#password-rules)）。没有针对 Send 选项的策略。
 
 ## Agent：能用，看不到 {#agents}
 

@@ -142,7 +142,7 @@ Owners set rules for everyone's vault in **Vault › Tools › Settings › Poli
 | Default match for addresses | `default_match: host` | How a login's address that names no match type matches: `domain` (the base domain, as without the policy), `host`, `starts_with`, `exact` or `never` ([How addresses match](#matching)) |
 | Password generator | `generator: {min_length: 20, digits: true, min_symbols: 2}` | The least the generator makes, in the console and through `POST /api/v1/vault/generate`: a length, the kinds of character (`uppercase`, `lowercase`, `digits`, `symbols`) and the least digits and symbols |
 
-Requiring two-step sign-in is the people's policy ([Two-factor sign-in](people.md#two-factor-sign-in)). Beacon has no rules for the sign-in password beyond its least length, and no policy for Send's options.
+Requiring two-step sign-in and the rules for the sign-in password are the people's policies ([Two-factor sign-in](people.md#two-factor-sign-in), [Password rules](people.md#password-rules)). There is no policy for Send's options.
 
 ## Agents: use without seeing {#agents}
 
