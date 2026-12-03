@@ -1,10 +1,14 @@
-// The content script, registered only while the person has switched on the icon in login fields or the
-// offers to save and update logins in the options; it runs in a page's top frame and does what is on.
+// The content script, registered only while the person has switched on the icon in login fields,
+// filling when a page loads or the offers to save and update logins in the options; it runs in a page's
+// top frame and does what is on.
 //
 // The icon: beside a login form's username (or password) field it shows Beacon's mark; a click lists the
 // logins saved for this page, and choosing one asks the background to fill it. The content script never
 // holds the credential and never calls Beacon; it sees no secret either: the background fills the page
 // itself.
+//
+// Filling when a page loads: once a password field shows, within ten seconds of the script's start, the
+// script asks the background once to fill the page; the background decides whether it may, and fills.
 //
 // The offers: when the person submits a form with a password, the script hands its username and
 // password to the background, which decides whether to offer to save the login or to update its
@@ -257,25 +261,51 @@ function decorate(field: HTMLInputElement): void {
   place(d)
 }
 
-function scan(): void {
-  for (const pw of Array.from(document.querySelectorAll<HTMLInputElement>('input[type="password"]'))) {
-    if (shown(pw)) decorate(anchor(pw))
-  }
-  decorated.forEach(place)
+function passwordFields(): HTMLInputElement[] {
+  return Array.from(document.querySelectorAll<HTMLInputElement>('input[type="password"]')).filter(shown)
 }
 
-function start(): void {
-  scan()
+function scanIcons(): boolean {
+  for (const pw of passwordFields()) decorate(anchor(pw))
+  decorated.forEach(place)
+  return true
+}
+
+// watch runs each scanner now and, while the page's elements change, again at most every 400 ms; a
+// scanner that returns false is done, and the watching ends when every one is.
+function watch(scanners: (() => boolean)[]): void {
+  let live = scanners
   let pending = 0
   let scans = 0
-  new MutationObserver(() => {
+  const observer = new MutationObserver(() => {
     if (pending || scans > 300) return
     pending = window.setTimeout(() => {
       pending = 0
       scans++
-      scan()
+      run()
     }, 400)
-  }).observe(document.documentElement, { childList: true, subtree: true })
+  })
+  const run = () => {
+    live = live.filter(s => s())
+    if (live.length === 0) observer.disconnect()
+  }
+  observer.observe(document.documentElement, { childList: true, subtree: true })
+  run()
+}
+
+// autofill is the scanner that asks the background, once, to fill the page when a password field shows
+// within ten seconds.
+function autofill(): () => boolean {
+  const until = Date.now() + 10_000
+  return () => {
+    if (Date.now() > until) return false
+    if (passwordFields().length === 0) return true
+    void send({ type: 'autofillOnLoad' })
+    return false
+  }
+}
+
+function startIcons(): void {
   let frame = 0
   const replace = () => {
     if (frame) return
@@ -491,9 +521,15 @@ async function boot(): Promise<void> {
   chrome.runtime.onMessage.addListener((msg: { type?: string; offer?: OfferView }) => {
     if (msg?.type === 'showOffer' && msg.offer) showOffer(msg.offer)
   })
-  const settings = await send<{ inlineIcon: boolean; saveOffers: boolean }>({ type: 'pageSettings' })
+  const settings = await send<{ inlineIcon: boolean; autofillOnLoad: boolean; saveOffers: boolean }>({ type: 'pageSettings' })
   if (!settings.ok) return
-  if (settings.value.inlineIcon) start()
+  const scanners: (() => boolean)[] = []
+  if (settings.value.autofillOnLoad) scanners.push(autofill())
+  if (settings.value.inlineIcon) {
+    startIcons()
+    scanners.push(scanIcons)
+  }
+  if (scanners.length) watch(scanners)
   if (settings.value.saveOffers) {
     watchForms()
     const pending = await send<OfferView | null>({ type: 'pendingOffer' })

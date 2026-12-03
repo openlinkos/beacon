@@ -1,5 +1,6 @@
 // The options page: Beacon's address, connecting and disconnecting this browser, the icon in login fields,
-// the offers to save and update logins with the sites never offered, and the keyboard shortcuts.
+// filling when a page loads, the offers to save and update logins with the sites never offered, and the
+// keyboard shortcuts.
 
 import { errorText, localise, t } from './i18n'
 import { inlineOrigins, normaliseOrigin, originPattern } from './origin'
@@ -8,6 +9,7 @@ import type { State } from './types'
 
 const body = document.getElementById('connection-body')!
 const inline = document.getElementById('inline') as HTMLInputElement
+const autofill = document.getElementById('autofill') as HTMLInputElement
 const saveOffers = document.getElementById('save-offers') as HTMLInputElement
 const never = document.getElementById('never')!
 let current: State | undefined
@@ -31,6 +33,7 @@ function renderNever(st: State): void {
 function render(st: State): void {
   current = st
   inline.checked = st.inlineIcon
+  autofill.checked = st.autofillOnLoad
   saveOffers.checked = st.saveOffers
   saveOffers.disabled = !st.connected
   renderNever(st)
@@ -88,9 +91,13 @@ async function disconnect(): Promise<void> {
   await load()
 }
 
-// readsPages switches one of the two features that read the pages you open: on, it asks for every site
-// first; off, it gives every site back when neither is on any more.
-function readsPages(box: HTMLInputElement, set: (on: boolean) => Promise<unknown>, other: () => boolean): void {
+// readers are the switches of the features that read the pages you open.
+const readers: HTMLInputElement[] = []
+
+// readsPages switches one of the features that read the pages you open: on, it asks for every site
+// first; off, it gives every site back when none is on any more.
+function readsPages(box: HTMLInputElement, set: (on: boolean) => Promise<unknown>): void {
+  readers.push(box)
   box.addEventListener('change', () => void (async () => {
     if (box.checked) {
       const granted = await chrome.permissions.request({ origins: inlineOrigins })
@@ -102,7 +109,7 @@ function readsPages(box: HTMLInputElement, set: (on: boolean) => Promise<unknown
       return
     }
     await set(false)
-    if (other()) return
+    if (readers.some(b => b !== box && b.checked)) return
     await chrome.permissions.remove({ origins: inlineOrigins }).catch(() => false)
     // Taking every site back may take Beacon's own address with it: ask for that one again.
     if (current?.origin && !(await chrome.permissions.contains({ origins: [originPattern(current.origin)] }))) {
@@ -111,8 +118,9 @@ function readsPages(box: HTMLInputElement, set: (on: boolean) => Promise<unknown
   })())
 }
 
-readsPages(inline, on => ask({ type: 'setInline', on }), () => saveOffers.checked)
-readsPages(saveOffers, on => ask({ type: 'setSaveOffers', on }), () => inline.checked)
+readsPages(inline, on => ask({ type: 'setInline', on }))
+readsPages(autofill, on => ask({ type: 'setAutofill', on }))
+readsPages(saveOffers, on => ask({ type: 'setSaveOffers', on }))
 
 async function shortcuts(): Promise<void> {
   const list = document.getElementById('shortcuts')!
