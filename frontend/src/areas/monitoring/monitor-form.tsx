@@ -9,10 +9,13 @@ import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, navigate } from '../../lib/router'
 import { EmptyState, Field, PageHeader, SkeletonRows, Tag, copyText, toast } from '../../ui'
-import { gameWords, monitorTypes, regionWords, servicePorts, serviceTypes, severities, severityWords, typeWords, useLocations } from './shared'
+import {
+  gameWords, kafkaMechanisms, monitorTypes, regionWords, servicePorts, serviceTypes, severities, severityWords, snmpAuthProtocols, snmpPrivProtocols, typeWords,
+  useLocations,
+} from './shared'
 import type {
-  GRPCSettings, HTTPSettings, KafkaSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, MQTTSettings, RabbitMQSettings, RADIUSSettings,
-  ServiceType, SNMPSettings, SQLSettings, TagView,
+  GRPCSettings, HTTPSettings, KafkaSettings, MongoSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, MQTTSettings, RabbitMQSettings,
+  RADIUSSettings, ServiceType, SNMPSettings, SQLSettings, TagView,
 } from './shared'
 
 type Channel = { id: string; name: string; type: string; default: boolean; disabled: boolean }
@@ -298,13 +301,7 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
       {(m.type === 'redis' || m.type === 'mqtt') && (
         <LoginSection type={m.type} value={m[m.type]} onChange={v => set(m.type as 'redis' | 'mqtt', clean(v))} />
       )}
-      {m.type === 'mongodb' && (
-        <Section title={t(typeWords.mongodb)}>
-          <TLSChecks value={m.mongodb} onChange={v => set('mongodb', clean({ ...m.mongodb, ...v }))} />
-          <Check label={t('Up only while it is the writable primary')} checked={!!m.mongodb?.require_primary}
-            onChange={v => set('mongodb', clean({ ...m.mongodb, require_primary: v || undefined }))} />
-        </Section>
-      )}
+      {m.type === 'mongodb' && <MongoSection value={m.mongodb} onChange={v => set('mongodb', clean(v))} />}
       {m.type === 'grpc' && <GRPCSection value={m.grpc} onChange={v => set('grpc', clean(v))} />}
       {m.type === 'docker' && (
         <Section title={t(typeWords.docker)}>
@@ -653,10 +650,10 @@ function TLSChecks({ value, onChange }: { value?: { tls?: boolean; ignore_tls?: 
   )
 }
 
-function SecretFile({ id, value, onChange }: { id: string; value?: string; onChange: (v?: string) => void }) {
+function SecretFile({ id, label, value, onChange }: { id: string; label?: string; value?: string; onChange: (v?: string) => void }) {
   const { t } = useI18n()
   return (
-    <Field label={t('Password file')} htmlFor={id} help={t('A file name in the probes’ secrets directory, never the password.')}>
+    <Field label={label ?? t('Password file')} htmlFor={id} help={t('A file name in the probes’ secrets directory, never the password.')}>
       <input id={id} value={value ?? ''} spellCheck={false} autoComplete="off" onChange={e => onChange(e.target.value.trim() || undefined)} />
     </Field>
   )
@@ -821,9 +818,20 @@ function KafkaSection({ value, onChange }: { value?: KafkaSettings; onChange: (v
       </Field>
       <TLSChecks value={v} onChange={patch} />
       <div className="form-row">
-        <Field label={t('User')} htmlFor="mon-kafka-user" help={t('Signs in with SASL/PLAIN; no sign-in when left empty.')}>
-          <input id="mon-kafka-user" value={v.username ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ username: e.target.value.trim() || undefined })} />
+        <Field label={t('User')} htmlFor="mon-kafka-user" help={t('Signs in with SASL; no sign-in when left empty.')}>
+          <input id="mon-kafka-user" value={v.username ?? ''} spellCheck={false} autoComplete="off"
+            onChange={e => {
+              const username = e.target.value.trim() || undefined
+              patch(username ? { username } : { username, password_file: undefined, mechanism: undefined })
+            }} />
         </Field>
+        {v.username && (
+          <Field label={t('Mechanism')} htmlFor="mon-kafka-mechanism" help={t('As the brokers’ listener is set: sasl.enabled.mechanisms.')}>
+            <select id="mon-kafka-mechanism" value={v.mechanism ?? ''} onChange={e => patch({ mechanism: e.target.value || undefined })}>
+              {Object.entries(kafkaMechanisms).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
+            </select>
+          </Field>
+        )}
         {v.username && <SecretFile id="mon-kafka-pass" value={v.password_file} onChange={password_file => patch({ password_file })} />}
       </div>
       <Field label={t('Topic')} htmlFor="mon-kafka-topic" help={t('Must exist with a leader for every partition; the check never creates it. Any answer from a broker passes when left empty.')}>
@@ -846,24 +854,78 @@ function KafkaSection({ value, onChange }: { value?: KafkaSettings; onChange: (v
   )
 }
 
-// SNMPSection is an SNMP monitor's version, community, OID and condition.
+// SNMPSection is an SNMP monitor's version, community or v3 user, OID and condition.
 function SNMPSection({ value, onChange }: { value?: SNMPSettings; onChange: (v: SNMPSettings) => void }) {
   const { t } = useI18n()
   const v = value ?? {}
   const patch = (p: Partial<SNMPSettings>) => onChange({ ...v, ...p })
+  const v3 = v.version === '3'
+  const setVersion = (version: string) => patch(version === '3'
+    ? { version, community_file: undefined }
+    : {
+        version: version === '2c' ? undefined : version, username: undefined, auth_protocol: undefined, auth_password_file: undefined,
+        priv_protocol: undefined, priv_password_file: undefined, context_name: undefined,
+      })
   return (
     <Section title={t(typeWords.snmp)}>
       <div className="form-row">
         <Field label={t('Version')} htmlFor="mon-snmp-version">
-          <select id="mon-snmp-version" value={v.version ?? '2c'} onChange={e => patch({ version: e.target.value === '2c' ? undefined : e.target.value })}>
+          <select id="mon-snmp-version" value={v.version ?? '2c'} onChange={e => setVersion(e.target.value)}>
             <option value="2c">v2c</option>
             <option value="1">v1</option>
+            <option value="3">v3</option>
           </select>
         </Field>
-        <Field label={t('Community file')} htmlFor="mon-snmp-community" help={t('A file name in the probes’ secrets directory holding the community; public when left empty.')}>
-          <input id="mon-snmp-community" value={v.community_file ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ community_file: e.target.value.trim() || undefined })} />
-        </Field>
+        {!v3 && (
+          <Field label={t('Community file')} htmlFor="mon-snmp-community" help={t('A file name in the probes’ secrets directory holding the community; public when left empty.')}>
+            <input id="mon-snmp-community" value={v.community_file ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ community_file: e.target.value.trim() || undefined })} />
+          </Field>
+        )}
+        {v3 && (
+          <Field label={t('User')} htmlFor="mon-snmp-user">
+            <input id="mon-snmp-user" required maxLength={32} value={v.username ?? ''} spellCheck={false} autoComplete="off"
+              onChange={e => patch({ username: e.target.value.trim() || undefined })} />
+          </Field>
+        )}
       </div>
+      {v3 && (
+        <>
+          <div className="form-row">
+            <Field label={t('Authentication protocol')} htmlFor="mon-snmp-auth" help={t('None is noAuthNoPriv; with a protocol, each message is signed with the user’s key.')}>
+              <select id="mon-snmp-auth" value={v.auth_protocol ?? ''}
+                onChange={e => patch(e.target.value
+                  ? { auth_protocol: e.target.value }
+                  : { auth_protocol: undefined, auth_password_file: undefined, priv_protocol: undefined, priv_password_file: undefined })}>
+                <option value="">{t('None')}</option>
+                {snmpAuthProtocols.map(p => <option key={p} value={p}>{p}</option>)}
+              </select>
+            </Field>
+            {v.auth_protocol && (
+              <SecretFile id="mon-snmp-auth-pass" label={t('Authentication password file')} value={v.auth_password_file}
+                onChange={auth_password_file => patch({ auth_password_file })} />
+            )}
+          </div>
+          {v.auth_protocol && (
+            <div className="form-row">
+              <Field label={t('Privacy protocol')} htmlFor="mon-snmp-priv" help={t('With a protocol, each message is also encrypted (authPriv). AES is AES-128.')}>
+                <select id="mon-snmp-priv" value={v.priv_protocol ?? ''}
+                  onChange={e => patch(e.target.value ? { priv_protocol: e.target.value } : { priv_protocol: undefined, priv_password_file: undefined })}>
+                  <option value="">{t('None')}</option>
+                  {snmpPrivProtocols.map(p => <option key={p} value={p}>{p}</option>)}
+                </select>
+              </Field>
+              {v.priv_protocol && (
+                <SecretFile id="mon-snmp-priv-pass" label={t('Privacy password file')} value={v.priv_password_file}
+                  onChange={priv_password_file => patch({ priv_password_file })} />
+              )}
+            </div>
+          )}
+          <Field label={t('Context name')} htmlFor="mon-snmp-context" help={t('The agent’s default context when left empty.')}>
+            <input id="mon-snmp-context" maxLength={32} value={v.context_name ?? ''} spellCheck={false} autoComplete="off"
+              onChange={e => patch({ context_name: e.target.value.trim() || undefined })} />
+          </Field>
+        </>
+      )}
       <Field label={t('OID')} htmlFor="mon-snmp-oid" help={t('In numbers, such as 1.3.6.1.2.1.1.3.0 for the uptime.')}>
         <input id="mon-snmp-oid" required value={v.oid ?? ''} placeholder="1.3.6.1.2.1.1.3.0" spellCheck={false} autoComplete="off" onChange={e => patch({ oid: e.target.value.trim() || undefined })} />
       </Field>
@@ -880,7 +942,71 @@ function SNMPSection({ value, onChange }: { value?: SNMPSettings; onChange: (v: 
           </Field>
         )}
       </div>
-      <p className="muted-text">{t('An agent drops a request with a community it does not know, so a wrong community shows as a timeout.')}</p>
+      <p className="muted-text">
+        {v3
+          ? t('A wrong privacy password garbles the request, which most agents drop, so it shows as a timeout.')
+          : t('An agent drops a request with a community it does not know, so a wrong community shows as a timeout.')}
+      </p>
+    </Section>
+  )
+}
+
+// MongoSection is a MongoDB monitor's TLS, sign-in, command and JSON query.
+function MongoSection({ value, onChange }: { value?: MongoSettings; onChange: (v: MongoSettings) => void }) {
+  const { t } = useI18n()
+  const v = value ?? {}
+  const patch = (p: Partial<MongoSettings>) => onChange({ ...v, ...p })
+  const q = v.json_query
+  return (
+    <Section title={t(typeWords.mongodb)}>
+      <TLSChecks value={v} onChange={patch} />
+      <Check label={t('Up only while it is the writable primary')} checked={!!v.require_primary} onChange={on => patch({ require_primary: on || undefined })} />
+      <div className="form-row">
+        <Field label={t('User')} htmlFor="mon-mongo-user" help={t('Signs in with SCRAM-SHA-256, or SCRAM-SHA-1 where the server offers only that; no sign-in when left empty.')}>
+          <input id="mon-mongo-user" value={v.username ?? ''} spellCheck={false} autoComplete="off"
+            onChange={e => {
+              const username = e.target.value.trim() || undefined
+              patch(username ? { username } : { username, password_file: undefined, auth_source: undefined })
+            }} />
+        </Field>
+        {v.username && <SecretFile id="mon-mongo-pass" value={v.password_file} onChange={password_file => patch({ password_file })} />}
+        {v.username && (
+          <Field label={t('Authentication database')} htmlFor="mon-mongo-authsource" help={t('Where the user is defined; admin when left empty.')}>
+            <input id="mon-mongo-authsource" value={v.auth_source ?? ''} placeholder="admin" spellCheck={false} autoComplete="off"
+              onChange={e => patch({ auth_source: e.target.value.trim() || undefined })} />
+          </Field>
+        )}
+      </div>
+      <Field label={t('Command')} htmlFor="mon-mongo-command"
+        help={t('A JSON object whose first key is the command’s name, run after signing in; it must answer ok: 1. hello alone when left empty.')}>
+        <textarea id="mon-mongo-command" rows={2} spellCheck={false} placeholder='{"serverStatus": 1}' value={v.command ?? ''}
+          onChange={e => {
+            const command = e.target.value.trim() ? e.target.value : undefined
+            patch(command ? { command } : { command, database: undefined })
+          }} />
+      </Field>
+      {v.command && (
+        <Field label={t('Database name')} htmlFor="mon-mongo-db" help={t('Where the command runs; admin when left empty.')}>
+          <input id="mon-mongo-db" value={v.database ?? ''} placeholder="admin" spellCheck={false} autoComplete="off" onChange={e => patch({ database: e.target.value.trim() || undefined })} />
+        </Field>
+      )}
+      <Check label={t('Check a value in the reply')} hint={t('With a JSON query of the command’s reply, or of hello’s without a command.')} checked={!!q}
+        onChange={on => patch({ json_query: on ? (q ?? { path: '', value: '' }) : undefined })} />
+      {q && (
+        <div className="form-row">
+          <Field label={t('Path')} htmlFor="mon-mongo-jpath" help={t('Such as connections.current or repl.hosts[0]')}>
+            <input id="mon-mongo-jpath" required value={q.path} spellCheck={false} onChange={e => patch({ json_query: { ...q, path: e.target.value } })} />
+          </Field>
+          <Field label={t('Operator')} htmlFor="mon-mongo-jop">
+            <select id="mon-mongo-jop" value={q.operator ?? '=='} onChange={e => patch({ json_query: { ...q, operator: e.target.value === '==' ? undefined : e.target.value } })}>
+              {operators.map(o => <option key={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label={t('Value')} htmlFor="mon-mongo-jval">
+            <input id="mon-mongo-jval" value={q.value} onChange={e => patch({ json_query: { ...q, value: e.target.value } })} />
+          </Field>
+        </div>
+      )}
     </Section>
   )
 }

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-cb57f981
+sourceHash: sha256-f54899f3
 ---
 
 # 与同类产品对比
@@ -19,7 +19,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 54 | 11 | 2 | 1 |
+| Uptime Kuma | 56 | 9 | 2 | 1 |
 | JumpServer | 41 | 3 | 8 | 5 |
 | Vaultwarden 和 Bitwarden | 39 | 7 | 8 | 1 |
 
@@ -41,16 +41,16 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | Docker 容器 | 部分 | 问的是每个检测点所在主机上的 Docker Engine；Beacon 不保存一份可去询问的 Docker 主机列表（[Docker 容器](../guide/monitoring.md#docker)） |
 | 监控项分组 | 是 | [监控类型](../guide/monitoring.md#types) |
 | PostgreSQL、MySQL 和 MariaDB、Redis | 是 | 用各自的协议检测，可带查询和期望值（[监控类型](../guide/monitoring.md#types)） |
-| MongoDB | 部分 | 发 `hello`，可要求是主节点；不能执行自定义命令（[监控类型](../guide/monitoring.md#types)） |
+| MongoDB | 是 | 发 `hello`，可要求是主节点；用 SCRAM 登录，执行自定义命令，并用 JSON 查询检查它的应答（[监控类型](../guide/monitoring.md#types)） |
 | SMTP | 是 | 问候、`EHLO`，可选 `STARTTLS`；不发邮件（[监控类型](../guide/monitoring.md#types)） |
 | MQTT | 是 | 检查连接，或订阅主题、用关键字或 JSON 查询检查消息（[监控类型](../guide/monitoring.md#types)） |
 | gRPC | 部分 | 只调用标准健康检查服务；Uptime Kuma 能调用任意方法并查找关键字（[监控类型](../guide/monitoring.md#types)） |
 | 证书到期前提醒 | 是 | `cert_expiry_days`（[监控什么时候算故障](../guide/monitoring.md#evaluation)） |
 | Microsoft SQL Server | 是 | 用 SQL Server 身份验证登录，按服务器的要求加密，执行查询，可带期望值；命名实例请写它的端口（[SQL Server](../guide/monitoring.md#more-services)） |
-| Kafka 生产者 | 部分 | 向 Broker 询问主题的元数据，可向它写入一条消息，可走 TLS；只能用 SASL/PLAIN 登录，没有 SCRAM 和 AWS IAM（[Kafka](../guide/monitoring.md#more-services)） |
+| Kafka 生产者 | 部分 | 向 Broker 询问主题的元数据，可向它写入一条消息，可走 TLS；用 SASL/PLAIN、SCRAM-SHA-256 或 SCRAM-SHA-512 登录，不能用 AWS IAM 登录（[Kafka](../guide/monitoring.md#more-services)） |
 | RabbitMQ | 是 | 管理 API 的健康检查，依次询问各节点（[RabbitMQ](../guide/monitoring.md#more-services)） |
 | RADIUS | 是 | 用 PAP 发送 Access-Request，带 NAS 标识和站点 ID（[RADIUS](../guide/monitoring.md#more-services)） |
-| SNMP | 部分 | 用 v1 或 v2c 读取一个 OID，可对值设条件；没有 SNMP v3（[SNMP](../guide/monitoring.md#more-services)） |
+| SNMP | 是 | 用 v1、v2c 或 v3 读取一个 OID（认证用 MD5、SHA-1 或 SHA-2，加密用 DES 或 AES-128），可对值设条件（[SNMP](../guide/monitoring.md#more-services)） |
 | 游戏服务器（Steam、GameDig） | 部分 | Minecraft（Java 版）和 Source 引擎的 A2S_INFO，显示在线人数；GameDig 支持数百种游戏（[游戏服务器](../guide/monitoring.md#more-services)） |
 | 真实浏览器（Chromium） | 否 | |
 | Tailscale Ping | 否 | |
@@ -367,7 +367,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，只有一处有意的不同：Be
 
 **监控，对比 Uptime Kuma：**
 
-- 部分：JSON 查询（点分路径，不是 JSONata）；Docker（只问检测点自己的主机）；MongoDB（不能执行自定义命令）；gRPC（只调用健康检查服务）；Kafka（只有 SASL/PLAIN）；SNMP（没有 v3）；游戏服务器（只有 Minecraft 和 Source 引擎）；HTTP 认证（没有 NTLM）；通知服务（41 种，对方约 90 种）；语言（英文和中文）；历史保留多久（在 VictoriaMetrics 上设置）。
+- 部分：JSON 查询（点分路径，不是 JSONata）；Docker（只问检测点自己的主机）；gRPC（只调用健康检查服务）；Kafka（不能用 AWS IAM 登录）；游戏服务器（只有 Minecraft 和 Source 引擎）；HTTP 认证（没有 NTLM）；通知服务（41 种，对方约 90 种）；语言（英文和中文）；历史保留多久（在 VictoriaMetrics 上设置）。
 - 否：真实浏览器和 Tailscale 监控。
 
 **跳板机，对比 JumpServer：**

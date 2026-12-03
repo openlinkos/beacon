@@ -15,7 +15,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 54 | 11 | 2 | 1 |
+| Uptime Kuma | 56 | 9 | 2 | 1 |
 | JumpServer | 41 | 3 | 8 | 5 |
 | Vaultwarden and Bitwarden | 39 | 7 | 8 | 1 |
 
@@ -37,16 +37,16 @@ Beacon is closest to the three where they meet what agents need: checks of HTTP 
 | Docker container | Partial | Asks the Docker Engine on each probe's own host; Beacon keeps no list of Docker hosts to ask ([Docker containers](../guide/monitoring.md#docker)) |
 | A group of monitors | Yes | [Monitor types](../guide/monitoring.md#types) |
 | PostgreSQL, MySQL and MariaDB, Redis | Yes | In their own protocols, with an optional query and expected value ([Monitor types](../guide/monitoring.md#types)) |
-| MongoDB | Partial | Asks `hello`, and can require the primary; runs no command of your own ([Monitor types](../guide/monitoring.md#types)) |
+| MongoDB | Yes | Asks `hello` and can require the primary; signs in with SCRAM, runs a command of your own and checks its reply with a JSON query ([Monitor types](../guide/monitoring.md#types)) |
 | SMTP | Yes | Greeting, `EHLO` and optional `STARTTLS`; sends no mail ([Monitor types](../guide/monitoring.md#types)) |
 | MQTT | Yes | The connection, or a message on a topic checked with a keyword or a JSON query ([Monitor types](../guide/monitoring.md#types)) |
 | gRPC | Partial | Calls the standard health service only, where Uptime Kuma calls any method and looks for a keyword ([Monitor types](../guide/monitoring.md#types)) |
 | A warning before a certificate expires | Yes | `cert_expiry_days` ([When a monitor is down](../guide/monitoring.md#evaluation)) |
 | Microsoft SQL Server | Yes | Signs in with SQL Server authentication, encrypted as the server asks, and runs a query with an optional expected value; for a named instance, give its port ([SQL Server](../guide/monitoring.md#more-services)) |
-| Kafka producer | Partial | Asks the brokers for the topic's metadata and can write a record to it, over TLS; signs in with SASL/PLAIN only, no SCRAM or AWS IAM ([Kafka](../guide/monitoring.md#more-services)) |
+| Kafka producer | Partial | Asks the brokers for the topic's metadata and can write a record to it, over TLS; signs in with SASL/PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512, but not with AWS IAM ([Kafka](../guide/monitoring.md#more-services)) |
 | RabbitMQ | Yes | The management API's health checks, on each node in turn ([RabbitMQ](../guide/monitoring.md#more-services)) |
 | RADIUS | Yes | An Access-Request with PAP, the NAS identifier and the station ids ([RADIUS](../guide/monitoring.md#more-services)) |
-| SNMP | Partial | Gets one OID with v1 or v2c, with a condition on its value; no SNMP v3 ([SNMP](../guide/monitoring.md#more-services)) |
+| SNMP | Yes | Gets one OID with v1, v2c or v3 (authentication with MD5, SHA-1 or SHA-2, privacy with DES or AES-128), with a condition on its value ([SNMP](../guide/monitoring.md#more-services)) |
 | Game servers (Steam, GameDig) | Partial | Minecraft (Java edition) and the Source engine's A2S_INFO, with the players online; GameDig knows hundreds of games ([Game servers](../guide/monitoring.md#more-services)) |
 | A real browser (Chromium) | No | |
 | Tailscale ping | No | |
@@ -363,7 +363,7 @@ Every row above marked Partial or No, in one place.
 
 **Monitoring, against Uptime Kuma:**
 
-- Partial: JSON queries (a path, not JSONata); Docker (each probe's own host only); MongoDB (no command of your own); gRPC (health service only); Kafka (SASL/PLAIN only); SNMP (no v3); game servers (Minecraft and the Source engine only); HTTP authentication (no NTLM); notification services (41 against about 90); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
+- Partial: JSON queries (a path, not JSONata); Docker (each probe's own host only); gRPC (health service only); Kafka (no AWS IAM sign-in); game servers (Minecraft and the Source engine only); HTTP authentication (no NTLM); notification services (41 against about 90); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
 - No: a real browser and Tailscale monitors.
 
 **The bastion, against JumpServer:**
