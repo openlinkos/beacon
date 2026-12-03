@@ -1,7 +1,6 @@
 package probe
 
 import (
-	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -54,7 +53,7 @@ func TestHTTPProtocol2(t *testing.T) {
 		if m.Protocol() != 2 && (h.Body != "" || h.JSONQuery != nil) {
 			t.Errorf("a module with protocol 2 fields says %d", m.Protocol())
 		}
-		return p.Run(context.Background(), m, srv.URL+path)
+		return p.runT(m, srv.URL+path)
 	}
 	if r := try(HTTPModule{BasicAuth: &BasicAuth{Username: "u", PasswordFile: "pw"}}, "/basic"); !r.Success {
 		t.Errorf("basic auth: %+v", r)
@@ -90,11 +89,11 @@ func TestHTTPProtocol2(t *testing.T) {
 	plain := &Prober{}
 	m := &Module{Prober: "http", Timeout: Duration(5 * time.Second)}
 	_ = m.check()
-	if r := plain.Run(context.Background(), m, srv.URL); r.Success || r.Reason != ReasonTLS {
+	if r := plain.runT(m, srv.URL); r.Success || r.Reason != ReasonTLS {
 		t.Errorf("untrusted: %+v", r)
 	}
 	m.HTTP.TLSConfig = &TLSConfig{InsecureSkipVerify: true}
-	if r := plain.Run(context.Background(), m, srv.URL); !r.Success {
+	if r := plain.runT(m, srv.URL); !r.Success {
 		t.Errorf("ignore TLS: %+v", r)
 	}
 }
@@ -136,14 +135,14 @@ func TestDNSAndPing(t *testing.T) {
 	if err := m.check(); err != nil {
 		t.Fatal(err)
 	}
-	if r := p.Run(context.Background(), m, "localhost"); !r.Success {
+	if r := p.runT(m, "localhost"); !r.Success {
 		t.Errorf("localhost: %+v", r)
 	}
 	m.DNS.Expect = []string{"192.0.2.1"}
-	if r := p.Run(context.Background(), m, "localhost"); r.Success || r.Reason != ReasonDNSAnswer {
+	if r := p.runT(m, "localhost"); r.Success || r.Reason != ReasonDNSAnswer {
 		t.Errorf("unexpected answer: %+v", r)
 	}
-	if r := p.Run(context.Background(), m, "bad name/"); r.Reason != ReasonConfig {
+	if r := p.runT(m, "bad name/"); r.Reason != ReasonConfig {
 		t.Errorf("bad name: %+v", r)
 	}
 
@@ -155,7 +154,7 @@ func TestDNSAndPing(t *testing.T) {
 		if !errors.Is(err, errPingUnavailable) {
 			t.Fatal(err)
 		}
-		r := p.Run(context.Background(), ping, "127.0.0.1")
+		r := p.runT(ping, "127.0.0.1")
 		if r.Success || r.Reason != ReasonConfig {
 			t.Errorf("no socket: %+v", r)
 		}
@@ -163,7 +162,7 @@ func TestDNSAndPing(t *testing.T) {
 	} else {
 		_ = c.Close()
 	}
-	if r := p.Run(context.Background(), ping, "127.0.0.1"); !r.Success {
+	if r := p.runT(ping, "127.0.0.1"); !r.Success {
 		t.Errorf("ping 127.0.0.1: %+v", r)
 	}
 }

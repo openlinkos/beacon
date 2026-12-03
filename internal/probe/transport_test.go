@@ -2,7 +2,6 @@ package probe
 
 import (
 	"bufio"
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -257,11 +256,11 @@ func TestHTTPProxy(t *testing.T) {
 
 	// plain HTTP is forwarded, HTTPS tunnelled with CONNECT
 	plain := newTestProxy(t, false, "")
-	r := p.Run(context.Background(), httpModule(HTTPModule{ProxyURL: plain.srv.URL, FailIfBodyNotMatchesRegexp: []string{"test-proxy"}}), target.URL+"/a")
+	r := p.runT(httpModule(HTTPModule{ProxyURL: plain.srv.URL, FailIfBodyNotMatchesRegexp: []string{"test-proxy"}}), target.URL+"/a")
 	if !r.Success {
 		t.Fatalf("through an HTTP proxy: %+v", r)
 	}
-	r = p.Run(context.Background(), httpModule(HTTPModule{ProxyURL: plain.srv.URL}), tlsTarget.URL+"/b")
+	r = p.runT(httpModule(HTTPModule{ProxyURL: plain.srv.URL}), tlsTarget.URL+"/b")
 	if !r.Success {
 		t.Fatalf("HTTPS through an HTTP proxy: %+v", r)
 	}
@@ -273,41 +272,41 @@ func TestHTTPProxy(t *testing.T) {
 	authed := newTestProxy(t, false, "Basic "+base64.StdEncoding.EncodeToString([]byte("probe:pr0xy-s3cret")))
 	auth := func(file string) *BasicAuth { return &BasicAuth{Username: "probe", PasswordFile: file} }
 	for _, to := range []string{target.URL, tlsTarget.URL} {
-		if r := p.Run(context.Background(), httpModule(HTTPModule{ProxyURL: authed.srv.URL, ProxyAuth: auth("proxy-password")}), to); !r.Success {
+		if r := p.runT(httpModule(HTTPModule{ProxyURL: authed.srv.URL, ProxyAuth: auth("proxy-password")}), to); !r.Success {
 			t.Errorf("signed in to the proxy, %s: %+v", to, r)
 		}
-		r := p.Run(context.Background(), httpModule(HTTPModule{ProxyURL: authed.srv.URL, ProxyAuth: auth("wrong-password")}), to)
+		r := p.runT(httpModule(HTTPModule{ProxyURL: authed.srv.URL, ProxyAuth: auth("wrong-password")}), to)
 		if r.Success || r.Reason != ReasonProxy || strings.Contains(r.Detail, "not-it") || !strings.Contains(r.Detail, "407") {
 			t.Errorf("a wrong proxy password, %s: %+v", to, r)
 		}
-		if r := p.Run(context.Background(), httpModule(HTTPModule{ProxyURL: authed.srv.URL}), to); r.Success || r.Reason != ReasonProxy {
+		if r := p.runT(httpModule(HTTPModule{ProxyURL: authed.srv.URL}), to); r.Success || r.Reason != ReasonProxy {
 			t.Errorf("no proxy password, %s: %+v", to, r)
 		}
 	}
-	if r := p.Run(context.Background(), httpModule(HTTPModule{ProxyURL: authed.srv.URL, ProxyAuth: auth("missing")}), target.URL); r.Reason != ReasonConfig {
+	if r := p.runT(httpModule(HTTPModule{ProxyURL: authed.srv.URL, ProxyAuth: auth("missing")}), target.URL); r.Reason != ReasonConfig {
 		t.Errorf("a proxy password file that is not there: %+v", r)
 	}
 
 	// a proxy that is not there, or cannot reach the target
-	if r := p.Run(context.Background(), httpModule(HTTPModule{ProxyURL: "http://" + closedAddr(t)}), tlsTarget.URL); r.Reason != ReasonProxy {
+	if r := p.runT(httpModule(HTTPModule{ProxyURL: "http://" + closedAddr(t)}), tlsTarget.URL); r.Reason != ReasonProxy {
 		t.Errorf("no proxy listening: %+v", r)
 	}
 	plain.connectStatus = http.StatusBadGateway
-	if r := p.Run(context.Background(), httpModule(HTTPModule{ProxyURL: plain.srv.URL}), tlsTarget.URL); r.Reason != ReasonConnect || !strings.Contains(r.Detail, "502") {
+	if r := p.runT(httpModule(HTTPModule{ProxyURL: plain.srv.URL}), tlsTarget.URL); r.Reason != ReasonConnect || !strings.Contains(r.Detail, "502") {
 		t.Errorf("the proxy cannot reach the target: %+v", r)
 	}
 	plain.connectStatus = http.StatusForbidden
-	if r := p.Run(context.Background(), httpModule(HTTPModule{ProxyURL: plain.srv.URL}), tlsTarget.URL); r.Reason != ReasonProxy || !strings.Contains(r.Detail, "403") {
+	if r := p.runT(httpModule(HTTPModule{ProxyURL: plain.srv.URL}), tlsTarget.URL); r.Reason != ReasonProxy || !strings.Contains(r.Detail, "403") {
 		t.Errorf("the proxy refuses the tunnel: %+v", r)
 	}
 
 	// an HTTPS proxy is checked against the probe's roots, never with the target's TLS settings
 	secure := newTestProxy(t, true, "")
 	m := httpModule(HTTPModule{ProxyURL: secure.srv.URL, TLSConfig: &TLSConfig{ServerName: "example.com"}})
-	if r := p.Run(context.Background(), m, tlsTarget.URL); !r.Success || len(secure.saw()) != 1 {
+	if r := p.runT(m, tlsTarget.URL); !r.Success || len(secure.saw()) != 1 {
 		t.Errorf("through an HTTPS proxy, the target's server name the target's alone: %+v %v", r, secure.saw())
 	}
-	if r := (&Prober{}).Run(context.Background(), httpModule(HTTPModule{ProxyURL: secure.srv.URL}), target.URL); r.Reason != ReasonProxy {
+	if r := (&Prober{}).runT(httpModule(HTTPModule{ProxyURL: secure.srv.URL}), target.URL); r.Reason != ReasonProxy {
 		t.Errorf("an HTTPS proxy whose certificate the probe does not trust: %+v", r)
 	}
 
@@ -316,21 +315,21 @@ func TestHTTPProxy(t *testing.T) {
 	_, port, _ := net.SplitHostPort(target.Listener.Addr().String())
 	for _, scheme := range []string{"socks5", "socks5h"} {
 		m := httpModule(HTTPModule{ProxyURL: scheme + "://" + socks, ProxyAuth: auth("proxy-password")})
-		if r := p.Run(context.Background(), m, "http://shop.example.test:"+port+"/"); !r.Success {
+		if r := p.runT(m, "http://shop.example.test:"+port+"/"); !r.Success {
 			t.Errorf("%s: %+v", scheme, r)
 		}
 	}
-	if r := p.Run(context.Background(), httpModule(HTTPModule{ProxyURL: "socks5://" + socks, ProxyAuth: auth("proxy-password")}), tlsTarget.URL); !r.Success {
+	if r := p.runT(httpModule(HTTPModule{ProxyURL: "socks5://" + socks, ProxyAuth: auth("proxy-password")}), tlsTarget.URL); !r.Success {
 		t.Errorf("HTTPS over SOCKS 5: %+v", r)
 	}
 	if got := asked(); len(got) != 3 || got[0] != "shop.example.test" || got[2] != "127.0.0.1" {
 		t.Errorf("the SOCKS proxy was asked for %v", got)
 	}
-	r = p.Run(context.Background(), httpModule(HTTPModule{ProxyURL: "socks5://" + socks, ProxyAuth: auth("wrong-password")}), target.URL)
+	r = p.runT(httpModule(HTTPModule{ProxyURL: "socks5://" + socks, ProxyAuth: auth("wrong-password")}), target.URL)
 	if r.Reason != ReasonProxy || strings.Contains(r.Detail, "not-it") {
 		t.Errorf("a wrong SOCKS password: %+v", r)
 	}
-	r = p.Run(context.Background(), httpModule(HTTPModule{ProxyURL: "socks5://" + socks, ProxyAuth: auth("proxy-password")}), "http://"+closedAddr(t))
+	r = p.runT(httpModule(HTTPModule{ProxyURL: "socks5://" + socks, ProxyAuth: auth("proxy-password")}), "http://"+closedAddr(t))
 	if r.Reason != ReasonConnect {
 		t.Errorf("a SOCKS proxy whose target refuses the connection: %+v", r)
 	}
@@ -424,7 +423,7 @@ func TestHTTPClientCertificate(t *testing.T) {
 		if m.Protocol() != 5 {
 			t.Errorf("a module with a CA, a client certificate or a server name is of protocol 5: %d", m.Protocol())
 		}
-		return p.Run(context.Background(), m, srv.URL)
+		return p.runT(m, srv.URL)
 	}
 	if r := try(full); !r.Success {
 		t.Fatalf("with the client certificate, the CA and the server name: %+v", r)
@@ -519,7 +518,7 @@ func TestHTTPOAuth2(t *testing.T) {
 		return issued, calls
 	}
 	for i := range 3 {
-		if r := p.Run(context.Background(), m, api.URL); !r.Success {
+		if r := p.runT(m, api.URL); !r.Success {
 			t.Fatalf("check %d: %+v", i, r)
 		}
 	}
@@ -532,7 +531,7 @@ func TestHTTPOAuth2(t *testing.T) {
 	}
 	valid = "revoked" // the API no longer takes the token: a new one, and the call again
 	mu.Unlock()
-	if r := p.Run(context.Background(), m, api.URL); !r.Success {
+	if r := p.runT(m, api.URL); !r.Success {
 		t.Fatalf("after a revoked token: %+v", r)
 	}
 	if n, c := state(); n != 2 || c != 5 {
@@ -545,7 +544,7 @@ func TestHTTPOAuth2(t *testing.T) {
 	mu.Unlock()
 	short := httpModule(HTTPModule{OAuth2: &OAuth2{ClientID: "monitor/1", ClientSecretFile: "client-secret", TokenURL: tokenSrv.URL + "/token"}})
 	for range 2 {
-		if r := p.Run(context.Background(), short, api.URL); !r.Success {
+		if r := p.runT(short, api.URL); !r.Success {
 			t.Fatalf("a short-lived token: %+v", r)
 		}
 	}
@@ -555,30 +554,30 @@ func TestHTTPOAuth2(t *testing.T) {
 
 	// a server that takes the client's credentials in the body only
 	body := httpModule(HTTPModule{OAuth2: oauth("/body-only", "client-secret")})
-	if r := p.Run(context.Background(), body, api.URL); !r.Success {
+	if r := p.runT(body, api.URL); !r.Success {
 		t.Errorf("credentials in the body: %+v", r)
 	}
 
 	// failures at the token endpoint are oauth2, and the API is not called
 	_, before := state()
 	wrong := httpModule(HTTPModule{OAuth2: oauth("/token", "wrong-secret")})
-	r := p.Run(context.Background(), wrong, api.URL)
+	r := p.runT(wrong, api.URL)
 	if r.Success || r.Reason != ReasonOAuth2 || !strings.Contains(r.Detail, "invalid_client") || strings.Contains(r.Detail, "s3cret") ||
 		strings.Contains(r.Detail, "wr0ng") || r.Samples[0].Name != "probe_http_status_code" || r.Samples[0].Value != 0 {
 		t.Errorf("a wrong secret: %+v", r)
 	}
 	gone := httpModule(HTTPModule{OAuth2: &OAuth2{ClientID: "monitor/1", ClientSecretFile: "client-secret", TokenURL: "https://" + closedAddr(t) + "/token"}})
-	if r := p.Run(context.Background(), gone, api.URL); r.Reason != ReasonOAuth2 {
+	if r := p.runT(gone, api.URL); r.Reason != ReasonOAuth2 {
 		t.Errorf("no token endpoint: %+v", r)
 	}
 	untrusted := httpModule(HTTPModule{OAuth2: oauth("/token", "client-secret")})
-	if r := (&Prober{SecretsDir: dir}).Run(context.Background(), untrusted, api.URL); r.Reason != ReasonOAuth2 {
+	if r := (&Prober{SecretsDir: dir}).runT(untrusted, api.URL); r.Reason != ReasonOAuth2 {
 		t.Errorf("a token endpoint the probe does not trust: %+v", r)
 	}
 	if _, after := state(); after != before {
 		t.Errorf("the API was called without a token: %d calls, %d before", after, before)
 	}
-	if r := p.Run(context.Background(), httpModule(HTTPModule{OAuth2: oauth("/token", "missing")}), api.URL); r.Reason != ReasonConfig {
+	if r := p.runT(httpModule(HTTPModule{OAuth2: oauth("/token", "missing")}), api.URL); r.Reason != ReasonConfig {
 		t.Errorf("a client secret file that is not there: %+v", r)
 	}
 }
@@ -599,7 +598,7 @@ func TestHTTPOAuth2ThroughProxy(t *testing.T) {
 	p.SecretsDir = dir
 	proxy := newTestProxy(t, false, "")
 	o := &OAuth2{ClientID: "monitor", ClientSecretFile: "client-secret", TokenURL: tokenSrv.URL + "/token"}
-	if r := p.Run(context.Background(), httpModule(HTTPModule{ProxyURL: proxy.srv.URL, OAuth2: o}), api.URL); !r.Success {
+	if r := p.runT(httpModule(HTTPModule{ProxyURL: proxy.srv.URL, OAuth2: o}), api.URL); !r.Success {
 		t.Fatalf("OAuth 2 through a proxy: %+v", r)
 	}
 	if seen := proxy.saw(); len(seen) != 2 || seen[0] != "CONNECT "+tokenSrv.Listener.Addr().String() || seen[1] != "CONNECT "+api.Listener.Addr().String() {

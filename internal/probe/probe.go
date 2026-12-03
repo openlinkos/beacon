@@ -21,36 +21,41 @@ import (
 
 // Failure reasons, the reason label of probe_failure_info.
 const (
-	ReasonDNS        = "dns"         // the name did not resolve
-	ReasonConnect    = "connect"     // the connection was refused or reset
-	ReasonTimeout    = "timeout"     // no answer in time
-	ReasonTLS        = "tls"         // the TLS handshake or the certificate failed
-	ReasonNotSSL     = "not_ssl"     // plain HTTP where HTTPS was required
-	ReasonHTTPStatus = "http_status" // an unexpected status code
-	ReasonBody       = "body"        // the body did not match
-	ReasonBanner     = "banner"      // a server did not say what was expected (a TCP line, an error, another value)
-	ReasonProtocol   = "protocol"    // an answer of the wrong kind (content type, JSON, not the service's protocol)
-	ReasonAuth       = "auth"        // the credentials were refused, or a registry token could not be obtained
-	ReasonManifest   = "manifest"    // the registry has no such manifest
-	ReasonConfig     = "config"      // the module or target is wrong
-	ReasonKeyword    = "keyword"     // a keyword that must be absent is in the body
-	ReasonJSON       = "json_query"  // the JSON query did not hold
-	ReasonNoReply    = "no_reply"    // no echo reply to a ping
-	ReasonDNSAnswer  = "dns_answer"  // the name resolved, but not to what was expected
-	ReasonRedirects  = "redirects"   // more redirects than allowed
-	ReasonNotServing = "not_serving" // a gRPC health service answered, but not SERVING
-	ReasonNotFound   = "not_found"   // the Docker Engine has no such container
-	ReasonNotRunning = "not_running" // the container is not running (exited, paused, restarting, …)
-	ReasonUnhealthy  = "unhealthy"   // the container runs, but its health check does not say healthy
-	ReasonProxy      = "proxy"       // the proxy could not be reached, or refused the probe
-	ReasonOAuth2     = "oauth2"      // the OAuth 2 token endpoint gave no token
+	ReasonDNS        = "dns"            // the name did not resolve
+	ReasonConnect    = "connect"        // the connection was refused or reset
+	ReasonTimeout    = "timeout"        // no answer in time
+	ReasonTLS        = "tls"            // the TLS handshake or the certificate failed
+	ReasonNotSSL     = "not_ssl"        // plain HTTP where HTTPS was required
+	ReasonHTTPStatus = "http_status"    // an unexpected status code
+	ReasonBody       = "body"           // the body did not match
+	ReasonBanner     = "banner"         // a server did not say what was expected (a TCP line, an error, another value)
+	ReasonProtocol   = "protocol"       // an answer of the wrong kind (content type, JSON, not the service's protocol)
+	ReasonAuth       = "auth"           // the credentials were refused, or a registry token could not be obtained
+	ReasonManifest   = "manifest"       // the registry has no such manifest
+	ReasonConfig     = "config"         // the module or target is wrong
+	ReasonKeyword    = "keyword"        // a keyword that must be absent is in the body
+	ReasonJSON       = "json_query"     // the JSON query did not hold
+	ReasonNoReply    = "no_reply"       // no echo reply to a ping
+	ReasonDNSAnswer  = "dns_answer"     // the name resolved, but not to what was expected
+	ReasonRedirects  = "redirects"      // more redirects than allowed
+	ReasonNotServing = "not_serving"    // a gRPC health service answered, but not SERVING
+	ReasonNotFound   = "not_found"      // the Docker Engine has no such container
+	ReasonNotRunning = "not_running"    // the container is not running (exited, paused, restarting, …)
+	ReasonUnhealthy  = "unhealthy"      // the container runs, but its health check does not say healthy
+	ReasonProxy      = "proxy"          // the proxy could not be reached, or refused the probe
+	ReasonOAuth2     = "oauth2"         // the OAuth 2 token endpoint gave no token
+	ReasonAlarm      = "alarm"          // a RabbitMQ node has a resource alarm (memory, disk) in effect
+	ReasonTopic      = "topic"          // a Kafka topic is missing, has a partition without a leader, or refused a record
+	ReasonNoSuch     = "no_such_object" // an SNMP agent has no such OID
+	ReasonValue      = "value"          // an SNMP value did not meet the condition
 )
 
 // Reasons lists every failure reason, for the console's filters and the documentation: a gRPC
 // server's status other than OK is one of its own (GRPCReason).
 var Reasons = append([]string{ReasonDNS, ReasonConnect, ReasonTimeout, ReasonTLS, ReasonNotSSL, ReasonHTTPStatus, ReasonBody,
 	ReasonBanner, ReasonProtocol, ReasonAuth, ReasonManifest, ReasonConfig, ReasonKeyword, ReasonJSON, ReasonNoReply,
-	ReasonDNSAnswer, ReasonRedirects, ReasonNotServing, ReasonNotFound, ReasonNotRunning, ReasonUnhealthy, ReasonProxy, ReasonOAuth2},
+	ReasonDNSAnswer, ReasonRedirects, ReasonNotServing, ReasonNotFound, ReasonNotRunning, ReasonUnhealthy, ReasonProxy, ReasonOAuth2,
+	ReasonAlarm, ReasonTopic, ReasonNoSuch, ReasonValue},
 	grpcReasons()...)
 
 // Sample is one line of the result: name{labels} value. Type is gauge unless set (counter).
@@ -133,6 +138,18 @@ func (p *Prober) run(ctx context.Context, m *Module, target, challenge string, a
 		r = p.grpc(ctx, m.GRPC, target)
 	case "docker":
 		r = p.docker(ctx, target)
+	case "rabbitmq":
+		r = p.rabbitmq(ctx, m.RabbitMQ, target)
+	case "kafka":
+		r = p.kafka(ctx, m.Kafka, target)
+	case "sqlserver":
+		r = p.sqlserver(ctx, m.SQLServer, target)
+	case "snmp":
+		r = p.snmp(ctx, m.SNMP, target)
+	case "radius":
+		r = p.radius(ctx, m.RADIUS, target)
+	case "game":
+		r = p.game(ctx, m.Game, target)
 	default:
 		r = Result{Reason: ReasonConfig, Detail: "unknown prober " + m.Prober}
 	}
@@ -330,6 +347,9 @@ var helps = map[string]string{
 	"probe_grpc_status_code":                "The gRPC status code of the health check",
 	"probe_grpc_healthcheck_response":       "What the gRPC health service answered (1 for its serving status)",
 	"probe_docker_container_state":          "The container's state (1 for the one it is in)",
+	"probe_game_players":                    "The players on the game server",
+	"probe_game_max_players":                "The most players the game server takes",
+	"probe_snmp_value":                      "The value of the SNMP object, when it is a number",
 }
 
 // Write puts a result in the Prometheus text format.

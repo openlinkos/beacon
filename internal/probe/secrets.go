@@ -43,7 +43,10 @@ func (m *Module) secretFiles() []secretFile {
 	out := []secretFile{{"registry.password_file", m.Registry.PasswordFile}, {"git.password_file", m.Git.PasswordFile},
 		{"http.bearer_token_file", m.HTTP.BearerTokenFile}, {"redis.password_file", m.Redis.PasswordFile},
 		{"postgres.password_file", m.Postgres.PasswordFile}, {"mysql.password_file", m.MySQL.PasswordFile},
-		{"mqtt.password_file", m.MQTT.PasswordFile}}
+		{"mqtt.password_file", m.MQTT.PasswordFile}, {"rabbitmq.password_file", m.RabbitMQ.PasswordFile},
+		{"kafka.password_file", m.Kafka.PasswordFile}, {"sqlserver.password_file", m.SQLServer.PasswordFile},
+		{"snmp.community_file", m.SNMP.CommunityFile}, {"radius.password_file", m.RADIUS.PasswordFile},
+		{"radius.secret_file", m.RADIUS.SecretFile}}
 	if m.HTTP.BasicAuth != nil {
 		out = append(out, secretFile{"http.basic_auth.password_file", m.HTTP.BasicAuth.PasswordFile})
 	}
