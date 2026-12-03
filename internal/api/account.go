@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/webauthn"
 )
 
 // A person's sign-in and their own account, over REST: signing in (with the second step when two-factor
@@ -184,6 +186,17 @@ func (s *Server) signInRefused(w http.ResponseWriter, r *http.Request, username 
 		writeError(w, http.StatusUnauthorized, "auth.challenge_expired", err.Error())
 	case errors.Is(err, store.ErrTwoFactorUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "two_factor.unavailable", err.Error())
+	case errors.Is(err, errBadKey):
+		writeError(w, http.StatusUnauthorized, "auth.bad_key", err.Error())
+	case errors.Is(err, errNoKeys):
+		writeError(w, http.StatusNotFound, "webauthn.not_found", err.Error())
+	case errors.Is(err, store.ErrWebAuthnChallenge):
+		writeError(w, http.StatusBadRequest, "webauthn.challenge_expired", err.Error())
+	case errors.Is(err, store.ErrWebAuthnBusy):
+		w.Header().Set("Retry-After", RetryAfter(store.WebAuthnChallengeTTL))
+		writeError(w, http.StatusServiceUnavailable, "webauthn.busy", err.Error())
+	case errors.Is(err, webauthn.ErrUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "webauthn.unavailable", err.Error())
 	default:
 		s.Log.Error("sign-in failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "auth.failed", "signing in failed; try again")
@@ -244,16 +257,20 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	s.finish(w, r, step, next)
 }
 
-// signInCode is the second step: {challenge, code}, where code is the authenticator's current code or a
-// recovery code (or, when setting up, the new authenticator's first code).
+// signInCode is the second step: {challenge, code} or {challenge, credential}, where code is the
+// authenticator's current code or a recovery code (or, when setting up, the new authenticator's first
+// code), and credential a security key's answer to the options POST /sign-in/two-factor/options gave.
+// With remember, this browser skips the second step for 30 days (webauthn.go).
 func (s *Server) signInCode(w http.ResponseWriter, r *http.Request) {
 	if !fromSameSite(w, r) {
 		return
 	}
 	var in struct {
-		Challenge string `json:"challenge"`
-		Code      string `json:"code"`
-		Next      string `json:"next"`
+		Challenge  string          `json:"challenge"`
+		Code       string          `json:"code"`
+		Credential json.RawMessage `json:"credential"`
+		Remember   bool            `json:"remember"`
+		Next       string          `json:"next"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -262,10 +279,19 @@ func (s *Server) signInCode(w http.ResponseWriter, r *http.Request) {
 	if c, err := s.Auth.Store.Challenge(in.Challenge); err == nil {
 		user = c.User
 	}
-	step, err := s.Auth.CodeStep(r, in.Challenge, in.Code)
+	var step Step
+	var err error
+	if len(in.Credential) > 0 && string(in.Credential) != "null" {
+		step, err = s.Auth.KeyStep(r, in.Challenge, in.Credential)
+	} else {
+		step, err = s.Auth.CodeStep(r, in.Challenge, in.Code)
+	}
 	if err != nil {
 		s.signInRefused(w, r, user, err)
 		return
+	}
+	if in.Remember {
+		s.rememberDevice(w, r, step.Account.Username)
 	}
 	s.finish(w, r, step, localNext(in.Next))
 }
@@ -360,16 +386,19 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, c Sessio
 	}
 }
 
-// TwoFactorStatus is a person's two-factor sign-in as they see it.
+// TwoFactorStatus is a person's two-factor sign-in as they see it: Enabled is the authenticator app;
+// SecurityKeys counts their passkeys and security keys, each a second factor too.
 type TwoFactorStatus struct {
 	Enabled           bool      `json:"enabled"`
 	Since             time.Time `json:"since,omitzero"`
 	RecoveryCodesLeft int       `json:"recovery_codes_left"`
+	SecurityKeys      int       `json:"security_keys"`
 	Required          bool      `json:"required"` // the owner requires it of everyone
 }
 
 func (s *Server) twoFactorStatus(w http.ResponseWriter, _ *http.Request, c Session) {
-	st := TwoFactorStatus{Enabled: c.Account.TwoFactorEnabled(), RecoveryCodesLeft: c.Account.RecoveryCodesLeft(), Required: s.Auth.policy().RequireTwoFactor}
+	st := TwoFactorStatus{Enabled: c.Account.TwoFactorEnabled(), RecoveryCodesLeft: c.Account.RecoveryCodesLeft(),
+		SecurityKeys: len(c.Account.WebAuthn), Required: s.Auth.policy().RequireTwoFactor}
 	if st.Enabled {
 		st.Since = c.Account.TwoFactor.Enabled
 	}
@@ -440,8 +469,8 @@ func (s *Server) confirmTwoFactor(w http.ResponseWriter, r *http.Request, c Sess
 	writeJSON(w, http.StatusOK, map[string]any{"recovery_codes": codes})
 }
 
-// disableTwoFactor turns two-factor sign-in off, with the password and a code; not while the owner
-// requires it.
+// disableTwoFactor turns the authenticator app off, with the password and a code; not while the owner
+// requires two-factor sign-in, unless a passkey or a security key stays. The remembered devices go.
 func (s *Server) disableTwoFactor(w http.ResponseWriter, r *http.Request, c Session) {
 	var in passwordAndCode
 	if !readJSON(w, r, &in) {
@@ -451,7 +480,7 @@ func (s *Server) disableTwoFactor(w http.ResponseWriter, r *http.Request, c Sess
 		s.twoFactorError(w, store.ErrTwoFactorOff)
 		return
 	}
-	if s.Auth.policy().RequireTwoFactor {
+	if s.Auth.policy().RequireTwoFactor && len(c.Account.WebAuthn) == 0 {
 		writeError(w, http.StatusConflict, "two_factor.required", "the owner requires two-factor sign-in; set up a new authenticator instead of turning it off")
 		return
 	}

@@ -148,7 +148,7 @@ func (s *Server) useLink(w http.ResponseWriter, r *http.Request) {
 		s.linkError(w, r, err)
 		return
 	}
-	if a.TwoFactorEnabled() || s.Auth.policy().RequireTwoFactor {
+	if a.HasSecondFactor() || s.Auth.policy().RequireTwoFactor {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "sign_in", "username": a.Username})
 		return
 	}

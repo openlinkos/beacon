@@ -3,6 +3,7 @@ package api
 import (
 	"crypto/sha256"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -36,13 +37,16 @@ type Auth struct {
 	Now   func() time.Time
 	// Policy is the sign-in policy from the settings (signin.go); nil is DefaultPolicy.
 	Policy func() SignInPolicy
+	// Log is where a refused key that may have been copied is told (webauthn.go); nil is slog's default.
+	Log *slog.Logger
 
 	mu            sync.Mutex
 	fails         windows[netip.Prefix]
 	userFails     windows[string]
 	userAddrFails windows[userAddr]
-	good          seen[goodKey]  // secrets accepted from an address
-	lockNoted     seen[userAddr] // refusals by a lockout last written to the sign-in log
+	passkeyAsks   windows[netip.Prefix] // passkey sign-ins begun from an address (webauthn.go)
+	good          seen[goodKey]         // secrets accepted from an address
+	lockNoted     seen[userAddr]        // refusals by a lockout last written to the sign-in log
 }
 
 type window struct {
@@ -178,7 +182,9 @@ func (a *Auth) ClientAddr(r *http.Request) netip.Addr {
 // Separate is an Auth on the same store and client addresses that counts its failures apart. The
 // machines' gateway keeps its own, so that what people's and agents' clients get wrong never stops
 // monitoring data, and the other way round.
-func (a *Auth) Separate() *Auth { return &Auth{Store: a.Store, IP: a.IP, Now: a.Now, Policy: a.Policy} }
+func (a *Auth) Separate() *Auth {
+	return &Auth{Store: a.Store, IP: a.IP, Now: a.Now, Policy: a.Policy, Log: a.Log}
+}
 
 // BlockedFor reports how much of the address's lockout is left, and whether there is one: how long
 // the client must wait before trying again with anything but a credential that already worked from

@@ -11,11 +11,13 @@ import (
 )
 
 // Signing a person in, in one or two steps. The first takes the username and the password; when the
-// account has two-factor sign-in, or the owner requires it and the person has yet to set it up, it opens
+// account has a second factor, or the owner requires one and the person has yet to set it up, it opens
 // a challenge for the second step, which takes a code from the authenticator app or a recovery code (or,
-// when setting up, the first code from the new authenticator). Both steps count failures against the
-// same limits (per address and per username), and every attempt goes to the sign-in log. The console's
-// own form (package web) and the REST routes (sign_in_routes.go) both go through here.
+// when setting up, the first code from the new authenticator), or a security key's answer (webauthn.go).
+// A browser remembered for the account skips the second step; the password is asked all the same. A
+// passkey signs in alone, as both factors (webauthn.go). Every step counts failures against the same
+// limits (per address and per username), and every attempt goes to the sign-in log. The REST routes
+// (account.go, webauthn.go) go through here.
 
 // SignInPolicy is what signing in needs from the settings.
 type SignInPolicy struct {
@@ -23,6 +25,7 @@ type SignInPolicy struct {
 	SessionLifetime  time.Duration
 	RecentSignIn     time.Duration
 	Issuer           string // how authenticator apps name this Beacon
+	PublicURL        string // where Beacon's pages are: passkeys are bound to its host
 }
 
 // DefaultPolicy is the policy without settings: two-factor sign-in optional, 12-hour sign-ins, ten
@@ -45,6 +48,7 @@ func PolicyOf(c *config.Config) SignInPolicy {
 	if u, err := url.Parse(c.PublicURL); err == nil && u.Host != "" {
 		p.Issuer = "Beacon (" + u.Hostname() + ")"
 	}
+	p.PublicURL = c.PublicURL
 	return p
 }
 
@@ -64,12 +68,14 @@ const (
 )
 
 // Step is where a sign-in stands after a step: signed in (the account, how), or waiting for its second
-// step with the challenge to answer and, when setting up, the new authenticator's secret and otpauth URI.
-// RecoveryCodes are shown once, after setting up.
+// step with the challenge to answer, the Methods it takes (totp: a code or a recovery code;
+// security_key) and, when setting up, the new authenticator's secret and otpauth URI. RecoveryCodes are
+// shown once, after setting up.
 type Step struct {
 	Status        string    `json:"status"`
 	Challenge     string    `json:"challenge,omitempty"`
 	Expires       time.Time `json:"expires,omitzero"`
+	Methods       []string  `json:"methods,omitempty"`
 	Secret        string    `json:"secret,omitempty"`
 	URI           string    `json:"otpauth_uri,omitempty"`
 	RecoveryCodes []string  `json:"recovery_codes,omitempty"`
@@ -144,7 +150,7 @@ func (a *Auth) blocked(r *http.Request, username string) bool {
 // PasswordStep is the first step of a sign-in to kind (store.SignInConsole or SignInOAuth). It answers
 // ErrBlocked after too many failures, store.ErrBadCredentials for a wrong username or password, and
 // store.ErrDisabled for a disabled account; otherwise the person is signed in, or the Step says what the
-// second step asks for.
+// second step asks for. A browser remembered for the account (RememberCookie) signs in without it.
 func (a *Auth) PasswordStep(r *http.Request, username, password, kind string) (Step, error) {
 	username = normalUser(username)
 	acc, err := a.SignIn(r, username, password)
@@ -163,12 +169,22 @@ func (a *Auth) PasswordStep(r *http.Request, username, password, kind string) (S
 	}
 	pol := a.policy()
 	switch {
-	case acc.TwoFactorEnabled():
+	case acc.HasSecondFactor():
+		if a.remembered(r, acc.Username) {
+			return Step{Status: StepSignedIn, Account: acc, Method: store.MethodRememberedDevice, Kind: kind}, nil
+		}
 		id, c, err := a.Store.CreateSignInChallenge(acc.Username, kind, false)
 		if err != nil {
 			return Step{}, err
 		}
-		return Step{Status: StepTwoFactor, Challenge: id, Expires: c.Expires, Account: acc, Kind: kind}, nil
+		var methods []string
+		if acc.TwoFactorEnabled() {
+			methods = append(methods, store.MethodTOTP)
+		}
+		if len(acc.WebAuthn) > 0 {
+			methods = append(methods, store.MethodSecurityKey)
+		}
+		return Step{Status: StepTwoFactor, Challenge: id, Expires: c.Expires, Methods: methods, Account: acc, Kind: kind}, nil
 	case pol.RequireTwoFactor:
 		setup, err := a.Store.BeginTwoFactor(acc.Username, pol.Issuer)
 		if err != nil {
@@ -213,6 +229,9 @@ func (a *Auth) CodeStep(r *http.Request, challenge, code string) (Step, error) {
 		method, err = a.Store.CheckSecondFactor(c.User, code)
 		if method == "" {
 			method = store.MethodTOTP
+		}
+		if errors.Is(err, store.ErrTwoFactorOff) && len(acc.WebAuthn) > 0 {
+			err = store.ErrBadCode // keys only: no code is right, and the challenge stays for a key
 		}
 	}
 	switch {

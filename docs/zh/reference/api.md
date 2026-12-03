@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-65790930
+sourceHash: sha256-ab5cf404
 ---
 
 # REST API
@@ -21,7 +21,7 @@ Agent 日常用到的操作也是 [MCP 工具](mcp.md)，调用的是同一个�
 | 独自运行的 Agent、脚本、CI 任务 | Agent 的令牌，`lbt_…` | 控制台的 **Agent** 页面，或在中心上用 `beacon agent add`（[无头 Agent 与 CI](../integrations/headless.md#make-an-agent-and-its-token)） |
 | 由人登录的 MCP 客户端，比如 Claude Code | OAuth 访问令牌，`lba_…`，有效一小时，由客户端刷新 | 通过浏览器登录（[Claude Code](../integrations/claude-code.md)） |
 | 机器或服务（检测点、主机、心跳、变更发送方、指标读取方），或者熟手 | 按名字指定作用域的令牌，`lbt_…` | 在中心上用 `beacon enroll`，或 `beacon token create NAME -scopes … -expires …` |
-| 在控制台上的成员 | 控制台的会话 cookie，每次修改时在 `X-CSRF-Token` 中带上它的 CSRF 密钥 | 用账号密码[登录](#signing-in)，开启两步验证时再输入验证码 |
+| 在控制台上的成员 | 控制台的会话 cookie，每次修改时在 `X-CSRF-Token` 中带上它的 CSRF 密钥 | 用账号密码[登录](#signing-in)，有第二步验证时再用它（验证码、通行密钥或安全密钥）；或只用通行密钥登录 |
 | 成员的浏览器扩展 | 设备凭据，`lbd_…`，只能访问密码库中的登录项 | [连接扩展](#browser-extensions)，在控制台上批准 |
 
 比如一个处理告警的脚本：
@@ -327,12 +327,17 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 
 成员用自己的账号登录。控制台通过下面这些接口登录，成员自己的脚本也可以；Agent 则用它自己的凭据。登录会设置控制台的会话 cookie（`__Host-beacon-console`，HttpOnly、Secure、SameSite=Strict），有效期取安全设置中的会话有效期，默认 12 小时。用这个会话做的每次修改都要在 `X-CSRF-Token` 中带上它的 CSRF 密钥；浏览器表明请求来自别的站点时一律拒绝（`auth.csrf`）。
 
-账号开启了两步验证时，第一步回答 `{"status": "two_factor", "challenge": …}`，第二步接收身份验证器应用中的验证码，或十个恢复码之一。所有者要求两步验证（`security.require_two_factor`）而此人还没有设置时，第一步回答 `two_factor_setup`，附新身份验证器的 `secret` 和 `otpauth_uri`（以二维码显示）；第二步接收它的第一个验证码，并回答恢复码，只显示这一次。密码和验证码输错的次数按地址和用户名计算，与令牌相同。每次尝试都记入登录日志。
+账号有第二步验证时，第一步回答 `{"status": "two_factor", "challenge": …, "methods": […]}`，第二步接收身份验证器应用中的验证码或十个恢复码之一（`totp`），或者通行密钥、安全密钥的应答（`security_key`）。这个账号记住的浏览器（`__Host-beacon-remember` cookie）跳过第二步。所有者要求两步验证（`security.require_two_factor`）而此人还没有设置时，第一步回答 `two_factor_setup`，附新身份验证器的 `secret` 和 `otpauth_uri`（以二维码显示）；第二步接收它的第一个验证码，并回答恢复码，只显示这一次。密码、验证码和密钥出错的次数按地址和用户名计算，与令牌相同。每次尝试都记入登录日志。
+
+通行密钥和安全密钥是绑定到 `public_url` 主机名的 WebAuthn 凭据（[通行密钥和安全密钥](../guide/people.md#passkeys)）。取选项的接口回答 `{"publicKey": …}`，即 `navigator.credentials.create()` 或 `get()` 的选项，采用 WebAuthn 的 JSON 形式，二进制字段为 base64url；把浏览器的应答以同样的形式（`PublicKeyCredential.toJSON()`）作为 `credential` 发回。每个挑战只能用一次，有效五分钟。这些接口只属于成员本人：令牌、Agent 和 MCP 客户端都用不了。
 
 | 接口 | 谁 | 做什么 |
 | --- | --- | --- |
 | `POST /api/v1/sign-in` | 任何人 | 第一步：`username`、`password` 和 `next`（本站路径；`/oauth/authorize…` 表示为 MCP 客户端授权而登录）。回答已完成的登录（`status: signed_in`、`user`、`csrf`、`expires`、`session`）或第二步（`auth.bad_credentials`、`auth.disabled`、`auth.too_many_failures`） |
-| `POST /api/v1/sign-in/two-factor` | 任何人 | 第二步：`challenge` 和 `code`。每个验证码只能用一次；输错返回 `auth.bad_code`，错满五次或过了五分钟，这次登录就结束（`auth.challenge_expired`） |
+| `POST /api/v1/sign-in/two-factor` | 任何人 | 第二步：`challenge` 和 `code`，或 `challenge` 和密钥的 `credential`；带 `remember` 时，这个浏览器 30 天内跳过第二步。每个验证码只能用一次；输错返回 `auth.bad_code`，密钥未通过返回 `auth.bad_key`，错满五次或过了五分钟，这次登录就结束（`auth.challenge_expired`）。密钥的挑战已用过或已过期时返回 `webauthn.challenge_expired` |
+| `POST /api/v1/sign-in/two-factor/options` | 任何人 | 用密钥完成第二步的选项：给出第一步的 `challenge`；以账号的密钥作为 `allowCredentials`，用户验证为 preferred（没有密钥时返回 `webauthn.not_found`） |
+| `POST /api/v1/sign-in/passkey/options` | 任何人 | 用通行密钥登录的选项：不带 `allowCredentials`，必须验证用户。同一地址十分钟内最多 60 次（`webauthn.busy`）；`public_url` 没有可用于通行密钥的主机名时返回 `webauthn.unavailable` |
+| `POST /api/v1/sign-in/passkey` | 任何人 | 只用通行密钥登录：它的 `credential` 和 `next`。算作两步都已完成，登录成功时与第一步的回答相同（`auth.bad_key`、`webauthn.challenge_expired`、`auth.disabled`） |
 | `POST /api/v1/sign-out` | 本会话 | 结束这个会话 |
 | `GET /api/v1/links/{code}` | 任何人 | 一次性链接是做什么的（不含其代码）：初始化链接（`beacon setup`）、邀请（`role`、`note`、`invited_by`）或重设密码（`user`，以及新密码不会让其失效的、此人 Agent 的 `tokens`）。不能用的链接返回 `link.not_found`（并计为一次失败尝试）、`link.expired`、`link.withdrawn`，Beacon 已有账号时初始化链接返回 `setup.done` |
 | `POST /api/v1/links/{code}` | 任何人 | 使用链接：初始化或加入时给 `username`、`display_name` 和 `password`，重设时给 `password` 和 `revoke_tokens`。回答已完成的登录；账号开启了两步验证或所有者要求两步验证时回答 `status: sign_in`（`user.bad_username`、`user.reserved`、`user.exists`、`password.weak`） |
@@ -343,11 +348,18 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/me/two-factor` | 本会话 | 设置身份验证器，需要 `password`（替换现有的身份验证器时还需要它的 `code`）：回答 `secret` 和 `otpauth_uri`。确认之前什么都不会变，确认须在 30 分钟内完成 |
 | `POST /api/v1/me/two-factor/confirm` | 本会话 | 新身份验证器的第一个 `code`：两步验证随即开启，回答中有十个恢复码，只显示这一次 |
 | `POST /api/v1/me/two-factor/recovery-codes` | 本会话 | 生成新的恢复码，需要 `password` 和 `code`；旧的恢复码随即失效 |
-| `DELETE /api/v1/me/two-factor` | 本会话 | 关闭两步验证，需要 `password` 和 `code`；所有者要求两步验证时不能关闭（`two_factor.required`） |
+| `DELETE /api/v1/me/two-factor` | 本会话 | 关闭两步验证，需要 `password` 和 `code`；所有者要求两步验证而你没有密钥时不能关闭（`two_factor.required`）。你记住的设备随之失效 |
+| `GET /api/v1/me/passkeys` | 本会话 | 你的通行密钥和安全密钥：`id`、`name`、`discoverable`、`transports`、`aaguid`、`created`、`last_used`；以及 `public_url` 是否允许使用它们（`available`） |
+| `POST /api/v1/me/passkeys/options` | 本会话，需近期登录 | 添加密钥的选项：`kind` 为 `passkey`（可发现、要验证你）或 `security_key`。挑战属于本会话（`auth.recent_sign_in`、`webauthn.unavailable`、`webauthn.too_many`） |
+| `POST /api/v1/me/passkeys` | 本会话，需近期登录 | 添加：浏览器的 `credential` 和一个 `name`。应答不成立返回 `webauthn.invalid`；已经登记过返回 `webauthn.exists`。最多 20 把 |
+| `DELETE /api/v1/me/passkeys/{id}` | 本会话，需近期登录 | 移除一把（`webauthn.not_found`）；所有者要求两步验证时，不能移除你最后一种第二步验证（`two_factor.required`） |
+| `GET /api/v1/me/remembered-devices` | 本会话 | 跳过你第二步验证的浏览器：`id`、`current`、`address`、`user_agent`、`created`、`last_used`、`expires` |
+| `DELETE /api/v1/me/remembered-devices/{id}` | 本会话 | 忘记其中一个（`remembered.not_found`） |
+| `DELETE /api/v1/me/remembered-devices` | 本会话 | 全部忘记；回答忘记了多少个（`forgotten`） |
 | `GET /api/v1/me/sessions` | 本会话 | 你的会话：设备（`user_agent`）、`address`、登录方式、登录时间、最后使用时间，以及哪个是当前会话；浏览器扩展的 `kind` 为 `extension`，并带上它的 `name` |
 | `DELETE /api/v1/me/sessions/{id}` | 本会话 | 结束你的一个会话 |
 | `DELETE /api/v1/me/sessions` | 本会话 | 在其他所有地方退出登录 |
-| `GET /api/v1/sign-ins` | 所有者、`accounts:write`，或成员查看自己的 | 登录日志，新的在前：`username`、`kind`（`console`、`oauth`、`ssh`、`extension`）、`result`（`success`、`wrong_password`、`wrong_code`、`locked`、`disabled`、`refused`）、`from`、`to`、`limit`、`offset`。每条尝试带时间、方式、地址和 user agent。Agent 一条也看不到。加 `format=csv` 得到 CSV 文件（[导出](#csv-exports)） |
+| `GET /api/v1/sign-ins` | 所有者、`accounts:write`，或成员查看自己的 | 登录日志，新的在前：`username`、`kind`（`console`、`oauth`、`ssh`、`extension`）、`result`（`success`、`wrong_password`、`wrong_code`、`wrong_key`、`locked`、`disabled`、`refused`）、`from`、`to`、`limit`、`offset`。每条尝试带时间、方式（`password`、`totp`、`recovery_code`、`security_key`、`passkey`、`remembered_device`，以及 SSH 通道的方式）、地址和 user agent。Agent 一条也看不到。加 `format=csv` 得到 CSV 文件（[导出](#csv-exports)） |
 
 ### 浏览器扩展 {#browser-extensions}
 
@@ -581,6 +593,15 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `auth.device_scope` | 403 | 浏览器扩展的设备凭据只能访问密码库中的登录项；其他客户端请使用令牌 |
 | `device.code_invalid` | 400 | 连接浏览器扩展时，授权码未知、已用过或已过期，或 code verifier 不匹配；请重新连接 |
 | `device.not_found` | 404 | 没有这个属于你的浏览器扩展，或请求没有带扩展的凭据 |
+| `auth.bad_key` | 401 | 登录：通行密钥或安全密钥不认识，或它的应答不成立（来源或依赖方 ID 不对、用户不在场、必须验证用户时没有验证、签名或签名计数器不成立） |
+| `webauthn.unavailable` | 503 | `public_url` 没有可绑定通行密钥的主机名：把它设为 Beacon 带域名的 `https` 地址 |
+| `webauthn.challenge_expired` | 400 | 通行密钥请求的挑战不认识、已用过、已过期，或属于别的会话或别的登录：请重新获取选项 |
+| `webauthn.busy` | 429、503 | 这个地址发起的通行密钥登录太多，或同时进行的太多；响应带 `Retry-After` |
+| `webauthn.invalid` | 400 | 添加密钥：它的应答格式不对或不成立；消息里写明是哪一处 |
+| `webauthn.not_found` | 404 | 没有这把属于你的通行密钥或安全密钥，或账号没有可用于第二步的密钥 |
+| `webauthn.exists` | 409 | 这把通行密钥或安全密钥已经登记过 |
+| `webauthn.too_many` | 409 | 一个账号最多 20 把通行密钥和安全密钥 |
+| `remembered.not_found` | 404 | 没有这个属于你的记住的设备 |
 | `two_factor.unavailable` | 503 | Beacon 现在无法加密保存身份验证器密钥 |
 | `two_factor.not_pending` | 409 | 没有待确认的新身份验证器，或已等待超过 30 分钟；请重新设置 |
 | `two_factor.off` | 409 | 这个账号没有开启两步验证 |
