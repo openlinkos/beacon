@@ -1850,7 +1850,7 @@ components:
       properties:
         id: {type: string}
         name: {type: string}
-        type: {type: string, enum: [webhook, slack, discord, telegram, teams, google_chat, mattermost, rocket_chat, zulip, webex, flock, email, feishu, dingtalk, wecom, kook, serverchan, pushplus, pushdeer, pushover, pushbullet, pushsafer, bark, ntfy, gotify, gorush, home_assistant, matrix, signal, threema, line, pagerduty, opsgenie, splunk_oncall, grafana_oncall, goalert, pagertree, signl4, squadcast, alerta, twilio]}
+        type: {type: string, enum: [webhook, slack, discord, telegram, teams, google_chat, mattermost, rocket_chat, zulip, webex, flock, stackfield, bitrix24, email, mailgun, sendgrid, resend, brevo, feishu, dingtalk, wecom, kook, serverchan, pushplus, pushdeer, pushover, pushbullet, pushsafer, bark, ntfy, gotify, gorush, techulus_push, apprise_api, home_assistant, matrix, signal, threema, line, onebot, whapi, waha, pagerduty, opsgenie, splunk_oncall, grafana_oncall, goalert, pagertree, signl4, squadcast, alerta, keep, twilio, sevenio, "46elks", octopush, smsc, smseagle]}
         settings: {type: object, additionalProperties: {type: string}}
         secrets_set: {type: array, items: {type: string}, description: The secret fields that are set}
         default: {type: boolean}
