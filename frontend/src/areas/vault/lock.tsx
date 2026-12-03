@@ -14,6 +14,8 @@ import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { useMe } from '../../lib/session'
+import * as webauthn from '../../lib/webauthn'
+import type { RequestOptionsJSON } from '../../lib/webauthn'
 import { Field, PageHeader, SkeletonRows, toast } from '../../ui'
 import type { VaultPreferences } from './shared'
 
@@ -264,6 +266,8 @@ function LockScreen() {
   const { t } = useI18n()
   const me = useMe()
   const twoFactor = useResource<{ enabled: boolean }>(me.kind === 'person' ? '/me/two-factor' : null)
+  const keys = useResource<{ available: boolean; passkeys: unknown[] }>(me.kind === 'person' ? '/me/passkeys' : null)
+  const withKey = webauthn.supported() && !!keys.data?.available && (keys.data?.passkeys.length ?? 0) > 0
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
@@ -281,6 +285,24 @@ function LockScreen() {
       tell()
     } catch (err) {
       setError(unlockProblem(err, t))
+      setBusy(false)
+    }
+  }
+
+  // unlockWithKey unlocks with one of the person's passkeys or security keys, the person verified by a
+  // fingerprint, a face or the device's PIN, as Bitwarden unlocks with biometrics.
+  async function unlockWithKey() {
+    setBusy(true)
+    setError('')
+    try {
+      const o = await api.post<{ publicKey: RequestOptionsJSON }>('/vault/unlock/options', {})
+      const credential = await webauthn.get(o.publicKey)
+      const out = await api.post<Lock>('/vault/unlock', { credential })
+      lastActivity = Date.now()
+      publish(out)
+      tell()
+    } catch (err) {
+      if (!webauthn.cancelled(err)) setError(err instanceof ApiError && err.code === 'auth.bad_key' ? t('That passkey was not accepted.') : unlockProblem(err, t))
       setBusy(false)
     }
   }
@@ -306,6 +328,12 @@ function LockScreen() {
             <Icon name="lock" size="xs" />
             <span>{t('Unlock')}</span>
           </button>
+          {withKey && (
+            <button type="button" className="button" disabled={busy} onClick={() => void unlockWithKey()}>
+              <Icon name="key-round" size="xs" />
+              <span>{t('Unlock with a passkey')}</span>
+            </button>
+          )}
         </div>
       </form>
     </div>

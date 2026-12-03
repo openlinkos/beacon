@@ -411,6 +411,8 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"{count} accounts":                 "{count} 个账号",
 	"unverified":                       "未核实",
 	"Change the password of:":          "请修改这些条目的密码：",
+	"Unlock with a passkey":            "用通行密钥解锁",
+	"That passkey was not accepted.":   "这个通行密钥没有被接受。",
 	"Policies":                         "策略",
 	"Rules for everyone's vault, as Bitwarden's organisation policies. Beacon holds to them on the server.": "对所有人的密码库生效的规则，相当于 Bitwarden 的组织策略。Beacon 在服务端强制执行。",
 	"Keep new items in collections (no personal vault)":                                                     "新条目必须放进集合（不用个人密码库）",

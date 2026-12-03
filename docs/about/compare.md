@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 54 | 11 | 2 | 1 |
 | JumpServer | 40 | 4 | 8 | 5 |
-| Vaultwarden and Bitwarden | 35 | 10 | 9 | 1 |
+| Vaultwarden and Bitwarden | 36 | 9 | 9 | 1 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, every protocol but SSH, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -334,7 +334,7 @@ Beacon's vault follows Bitwarden's model, with one deliberate difference: Beacon
 | Listing, copying and filling the page's logins, with a shortcut and an icon in login fields | Yes | [Use](../guide/vault.md#browser-use) |
 | Offering to save a new login, or to update a changed password | Yes | A bar in the page, once switched on; a changed password is told at sign-in within 15 minutes of entering your Beacon password ([Use](../guide/vault.md#browser-use)) |
 | Filling when a page loads | Yes | Off at first, with Bitwarden's warning; only an `https` page's one login, saved for its very host ([Use](../guide/vault.md#browser-use)) |
-| Locking the vault after a time, with a PIN or biometrics | Partial | The console locks after 1 minute to 4 hours without activity, or when the browser restarts, and unlocks with the password and code; the extension's secrets need a sign-in within the last 15 minutes; no PIN or biometrics ([Locking](../guide/vault.md#lock)) |
+| Locking the vault after a time, with a PIN or biometrics | Yes | The console locks after 1 minute to 4 hours without activity, or when the browser restarts, and unlocks with the password and code, or with a passkey that verifies you by fingerprint, face or the device's PIN; the extension's secrets need a sign-in within the last 15 minutes ([Locking](../guide/vault.md#lock)) |
 | A command line | Partial | On the host only: import and export of collections, and the purge; agents use REST and MCP instead ([Command line](../guide/vault.md#cli)) |
 | Desktop apps | No | |
 | Phone apps, filling in other apps | No | |
@@ -373,7 +373,7 @@ Every row above marked Partial or No, in one place.
 
 **The vault, against Vaultwarden and Bitwarden:**
 
-- Partial: address matching (a short suffix list); custom fields (no linked fields); roles (no admin or custom roles); policies (none for the sign-in password or Send's options); emergency takeover (items, not the account); import (six formats); exporting a whole organisation (a collection at a time); the browser extension (no stores, no Safari); locking (no PIN or biometrics); the command line (on the host only).
+- Partial: address matching (a short suffix list); custom fields (no linked fields); roles (no admin or custom roles); policies (none for the sign-in password or Send's options); emergency takeover (items, not the account); import (six formats); exporting a whole organisation (a collection at a time); the browser extension (no stores, no Safari); the command line (on the host only).
 - No: passkeys kept in logins; several organisations; forwarded email aliases; QR codes; email codes, YubiKey OTP and Duo; desktop and phone apps; the vault offline; email invitations and notices.
 
 ## How to check
