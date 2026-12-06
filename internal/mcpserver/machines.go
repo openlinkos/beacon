@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -55,7 +56,7 @@ type (
 		Stdin      string   `json:"stdin,omitempty" jsonschema:"text for the command's standard input (one machine only; not on a Telnet device)"`
 		Timeout    int      `json:"timeout,omitempty" jsonschema:"seconds before it is killed; default 120, at most 600"`
 		Background bool     `json:"background,omitempty" jsonschema:"start it and answer at once with a job id; get_job returns the output so far"`
-		Database   string   `json:"database,omitempty" jsonschema:"a database Beacon keeps the login of (list_machines lists them under databases), instead of machines: command is then one SQL statement, run there as account (left out, the one account you may use) on a connection of its own, and the answer is its columns, rows, row count or error"`
+		Database   string   `json:"database,omitempty" jsonschema:"a database Beacon keeps the login of (list_machines lists them under databases), instead of machines: command is then one statement (SQL; for MongoDB a command document as JSON, its first key the command's name; for Redis a command line, as redis-cli reads one), run there as account (left out, the one account you may use) on a connection of its own, and the answer is its columns, rows and row count, or its reply as JSON (MongoDB's relaxed Extended JSON), or its error"`
 		runArgs
 	}
 	// runOut is one command's result (the machine's fields), or a job's (job, state and results).
@@ -76,15 +77,17 @@ type (
 		Results         []store.JobResult   `json:"results,omitempty"`
 		// A SQL statement's (database): its result, and its command record, whose output is the whole
 		// result as text.
-		Database string               `json:"database,omitempty"`
-		Columns  []sqlwire.Column     `json:"columns,omitempty"`
-		Rows     [][]*string          `json:"rows,omitempty"`
-		RowCount *int64               `json:"row_count,omitempty"`
-		Tag      string               `json:"tag,omitempty"`
-		SQLError *sqlwire.ServerError `json:"error,omitempty"`
-		Command  uint64               `json:"command,omitempty"`
-		Next     string               `json:"next,omitempty"`
-		Note     string               `json:"note,omitempty"`
+		Database  string               `json:"database,omitempty"`
+		Columns   []sqlwire.Column     `json:"columns,omitempty"`
+		Rows      [][]*string          `json:"rows,omitempty"`
+		Reply     json.RawMessage      `json:"reply,omitempty"`
+		ReplyType string               `json:"reply_type,omitempty"`
+		RowCount  *int64               `json:"row_count,omitempty"`
+		Tag       string               `json:"tag,omitempty"`
+		SQLError  *sqlwire.ServerError `json:"error,omitempty"`
+		Command   uint64               `json:"command,omitempty"`
+		Next      string               `json:"next,omitempty"`
+		Note      string               `json:"note,omitempty"`
 	}
 	getJobIn struct {
 		ID   string `json:"id" jsonschema:"the job's id, as run_command gave it"`
@@ -209,9 +212,9 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 			"A machine of protocol telnet is a network device: ssh to it opens its shell and run_command types each line at its prompt, both " +
 			"signed in by Beacon with the login it keeps (accounts[].login_set; you never hold it, machine.telnet_sign_in when it cannot sign in); " +
 			"it has no files, so the file tools, scp, sftp and forwards refuse it (machine.telnet). " +
-			"databases are the PostgreSQL and MySQL databases Beacon keeps the logins of that you may use, with their accounts: run_command with " +
-			"database runs a SQL statement there, and forward (an ssh -L on your own connection, signed in as yourself) lets your own psql or mysql " +
-			"sign in as an account without a password; every statement is recorded. " +
+			"databases are the databases Beacon keeps the logins of that you may use (PostgreSQL, MySQL, SQL Server, MongoDB, Redis), with their " +
+			"accounts: run_command with database runs a statement or command there, and forward (an ssh -L on your own connection, signed in as " +
+			"yourself) lets your own psql, mysql, sqlcmd, mongosh or redis-cli sign in as an account without a password; every statement is recorded. " +
 			"With ansible, ansible_inventory is a YAML inventory of the machines listed for your own ansible-playbook: write it to a file and " +
 			"run ansible-playbook -i FILE; the channel's host key goes in known_hosts as known_hosts says."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in listMachinesIn) (*mcp.CallToolResult, sshgate.Machines, error) {
@@ -252,9 +255,11 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 			"and each command has a record. On a Telnet device Beacon signs in, types " +
 			"each line at its prompt in turn and returns what the lines printed, without the echo and the prompt; it reports no exit code " +
 			"(note says so; a job's machine is done), and takes no cwd or stdin. " +
-			"Give database instead of machines to run command as one SQL statement on a PostgreSQL or MySQL database Beacon keeps the login of: " +
-			"Beacon signs in with that login (you never hold it) and answers its columns, rows (the first 100; next says how to read the rest), " +
-			"row_count and error; the statement and its result are recorded."},
+			"Give database instead of machines to run command as one statement on a database Beacon keeps the login of: SQL on PostgreSQL, " +
+			"MySQL and SQL Server; a command document as JSON on MongoDB ({\"find\": \"orders\", \"filter\": {…}}, Extended JSON's $oid and " +
+			"$date read); a command line on Redis (GET key). Beacon signs in with that login (you never hold it) and answers columns, rows (the " +
+			"first 100; next says how to read the rest) and row_count, or for MongoDB and Redis reply (JSON) and reply_type, and error; the " +
+			"statement and its result are recorded."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in runIn) (*mcp.CallToolResult, runOut, error) {
 			who, err := actingGate(ctx, in.runArgs, "machines:ssh")
 			if err != nil {
@@ -498,7 +503,8 @@ func runSQL(ctx context.Context, g SSH, who sshgate.Actor, in runIn) (*mcp.CallT
 		return nil, runOut{}, databaseToolError(err)
 	}
 	n := r.RowCount
-	return nil, runOut{Database: r.Database, Account: r.Account, Columns: r.Columns, Rows: r.Rows, RowCount: &n, Tag: r.Tag, SQLError: r.Error,
+	return nil, runOut{Database: r.Database, Account: r.Account, Columns: r.Columns, Rows: r.Rows, Reply: r.Reply, ReplyType: r.ReplyType,
+		RowCount: &n, Tag: r.Tag, SQLError: r.Error,
 		TimedOut: r.TimedOut, Truncated: r.Truncated, Ms: &r.Ms, Session: r.Session, Command: r.Command, RecordingState: r.RecordingState,
 		TranscriptState: r.TranscriptState, Next: r.Next, Note: r.Note}, nil
 }
