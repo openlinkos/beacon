@@ -19,10 +19,13 @@ import (
 // in seconds. Risk and Rule are on records from before command rules were removed: high when an alert
 // rule matched the command, blocked when a block rule refused it, and the rule's name.
 //
-// A statement sent to a database through a forwarded port is a command record of kind sql (KindSQL): its
-// session is the forward, Offset how far into it the statement came, Command the statement's text,
-// Database and DatabaseUser the database and the user it went to as the client asked for them, and
-// Prepared says it was prepared to run later, perhaps many times, with parameters that are not recorded.
+// A statement sent to a database is a command record of kind sql (KindSQL): its session is the forward or
+// the connection Beacon made to a database it keeps the login of (Machine DatabaseTarget, Account the
+// database's account), Offset how far into it the statement came, Command the statement's text,
+// Database and DatabaseUser the database and the user it went to, and Prepared says it was prepared to
+// run later, perhaps many times, with parameters that are not recorded. Where Beacon read the server's
+// answer (on a database it keeps the login of), Rows is how many rows the statement returned or
+// affected, Error the server's error (its code and message), and Ms how long the answer took.
 type CommandRecord struct {
 	Seq          uint64    `json:"seq"`
 	Time         time.Time `json:"time"`
@@ -44,6 +47,8 @@ type CommandRecord struct {
 	Database     string    `json:"database,omitempty"`
 	DatabaseUser string    `json:"database_user,omitempty"`
 	Prepared     bool      `json:"prepared,omitempty"`
+	Rows         *int64    `json:"rows,omitempty"`
+	Error        string    `json:"error,omitempty"`
 	// Run is the agent run the client said the command was for, and Reason why (run.go).
 	Run    string `json:"run,omitempty"`
 	Reason string `json:"reason,omitempty"`
@@ -71,6 +76,8 @@ type commandContext struct {
 	Database     string  `json:"database,omitempty"`
 	DatabaseUser string  `json:"database_user,omitempty"`
 	Prepared     bool    `json:"prepared,omitempty"`
+	Rows         *int64  `json:"rows,omitempty"`
+	Error        string  `json:"error,omitempty"`
 	Run          string  `json:"run,omitempty"`
 	Reason       string  `json:"reason,omitempty"`
 }
@@ -82,16 +89,27 @@ func (s *Store) RecordCommand(r CommandRecord) error { return s.RecordCommands([
 func (s *Store) RecordCommands(rs []CommandRecord) error {
 	es := make([]events.Event, 0, len(rs))
 	for _, r := range rs {
-		if r.Time.IsZero() {
-			r.Time = s.now().UTC()
-		}
-		c, _ := json.Marshal(commandContext{Session: r.Session, Offset: r.Offset, Agent: r.Agent, Principal: r.Principal, Account: r.Account,
-			Exit: r.Exit, Ms: r.Ms, Rule: r.Rule, Database: r.Database, DatabaseUser: r.DatabaseUser, Prepared: r.Prepared,
-			Run: r.Run, Reason: r.Reason})
-		es = append(es, events.Event{Time: r.Time, Actor: r.Actor, OnBehalf: r.Person, Via: r.Via, Action: r.Kind,
-			Object: r.Machine, Detail: r.Command, Reason: r.Risk, Context: string(c)})
+		es = append(es, s.commandEvent(r))
 	}
 	return s.cmds.AppendAll(es)
+}
+
+// RecordCommandSeq appends one command record and returns its sequence number, for an answer that names
+// it (where its output is read).
+func (s *Store) RecordCommandSeq(r CommandRecord) (uint64, error) {
+	e, err := s.cmds.Append(s.commandEvent(r))
+	return e.Seq, err
+}
+
+func (s *Store) commandEvent(r CommandRecord) events.Event {
+	if r.Time.IsZero() {
+		r.Time = s.now().UTC()
+	}
+	c, _ := json.Marshal(commandContext{Session: r.Session, Offset: r.Offset, Agent: r.Agent, Principal: r.Principal, Account: r.Account,
+		Exit: r.Exit, Ms: r.Ms, Rule: r.Rule, Database: r.Database, DatabaseUser: r.DatabaseUser, Prepared: r.Prepared,
+		Rows: r.Rows, Error: r.Error, Run: r.Run, Reason: r.Reason})
+	return events.Event{Time: r.Time, Actor: r.Actor, OnBehalf: r.Person, Via: r.Via, Action: r.Kind,
+		Object: r.Machine, Detail: r.Command, Reason: r.Risk, Context: string(c)}
 }
 
 // RecordFilter narrows command records and file transfers. Person matches a person and their agents;
@@ -144,7 +162,7 @@ func commandOf(e events.Event) CommandRecord {
 	return CommandRecord{Seq: e.Seq, Time: e.Time, Session: c.Session, Offset: c.Offset, Actor: e.Actor, Person: e.OnBehalf,
 		Agent: c.Agent, Principal: c.Principal, Via: e.Via, Kind: e.Action, Machine: e.Object, Account: c.Account, Command: e.Detail,
 		Exit: c.Exit, Ms: c.Ms, Risk: e.Reason, Rule: c.Rule, Database: c.Database, DatabaseUser: c.DatabaseUser, Prepared: c.Prepared,
-		Run: c.Run, Reason: c.Reason}
+		Rows: c.Rows, Error: c.Error, Run: c.Run, Reason: c.Reason}
 }
 
 // CommandRecordsWhere returns the command records f selects (Object is the machine, Action the kind,
@@ -318,8 +336,8 @@ func (s *Store) TransferRecord(seq uint64) (TransferRecord, bool) {
 
 // RecordScope is what of the command records and file transfers p may see: nothing (ok false) without
 // the scopes that read sessions; every record for an owner (machines nil); anyone else the records of
-// the machines enrolled now that it covers, and of the clusters it covers (ClusterTarget), never nil, so
-// that covering nothing sees nothing.
+// the machines enrolled now that it covers, and of the clusters and databases it covers (ClusterTarget,
+// DatabaseTarget), never nil, so that covering nothing sees nothing.
 func (s *Store) RecordScope(p Principal) (machines []string, ok bool) {
 	access := s.SessionAccess(p)
 	if !access.Details() {
@@ -334,7 +352,7 @@ func (s *Store) RecordScope(p Principal) (machines []string, ok bool) {
 			machines = append(machines, m.Name)
 		}
 	}
-	return append(machines, access.ClusterTargets()...), true
+	return slices.Concat(machines, access.ClusterTargets(), access.DatabaseTargets()), true
 }
 
 // PruneSSHRecords removes the command records and file transfers older than keep.
