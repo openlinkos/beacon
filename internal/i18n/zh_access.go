@@ -787,4 +787,9 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"It is not text: Beacon keeps no diff of it.":                                         "它不是文本：Beacon 不保留它的差异。",
 	"It is over 256 KiB: Beacon keeps no diff of it.":                                     "它超过 256 KiB：Beacon 不保留它的差异。",
 	"Beacon could not read what it was: it keeps no diff of it.":                          "Beacon 读不到它原来的内容：不保留它的差异。",
+
+	// A session's replay: its speed, and finding a command in it
+	"Speed":              "速度",
+	"Find a command":     "查找命令",
+	"{shown} of {count}": "{shown} / {count}",
 }

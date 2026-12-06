@@ -215,8 +215,8 @@ The full alert evidence stays for seven days after recovery, or until the group 
 
 - the machine and account, who, and what kind of session, with its command;
 - **Started**, **Ended**, **Exit status**, **Through** (ssh, MCP or the API) and **Bytes in and out**; who stopped it and why, when it was stopped; and its **Job**, when a job ran it;
-- the replay of its asciicast v3 recording, with [asciinema-player](https://github.com/asciinema/asciinema-player), and **Recording** to download the file. A recording can contain input, output, window sizes, shell command markers and the exit status;
-- **Commands**: each command with its exit status, and the name of whoever entered it when that was someone who joined through a share. Choose one to play the replay from there;
+- the replay of its asciicast v3 recording, with [asciinema-player](https://github.com/asciinema/asciinema-player), at the **Speed** chosen beneath it (0.5× to 8×, going on from where it was), and **Recording** to download the file. A recording can contain input, output, window sizes, shell command markers and the exit status;
+- **Commands**: each command with its exit status, and the name of whoever entered it when that was someone who joined through a share. Choose one to play the replay from there; **Find a command** narrows the list to those with the words typed;
 - **Joined through a share**: who joined the session, each with **Watch** or **Watch and type**;
 - for a forward to a database, **Database** (which protocol, the database and the user it signed in to) and **SQL statements**: how many were recorded, why none were after a point when Beacon stopped reading, and each statement with its database ([Reach a database](machines.md#databases));
 - **Output** for a command run without a terminal, and **File transfers** for a session that moved files.
