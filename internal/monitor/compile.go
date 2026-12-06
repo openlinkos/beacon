@@ -256,6 +256,8 @@ func (m *Monitor) Module() (*probe.Module, error) {
 			Metadata: maps.Clone(g.Metadata)}
 	case TypeDocker:
 		// nothing more: the target names the container, and the probe's operator the Docker Engine
+	case TypeBrowser:
+		m.browserModule(mod)
 	default:
 		if !m.moduleFifth(mod, ip) {
 			return nil, fmt.Errorf("a %s monitor is not probed", m.Type)
