@@ -153,10 +153,15 @@ function renderConnected(st: State): void {
     },
   })
   // Reading a QR code on the page needs the browser's leave to capture the tab, which a click on the
-  // toolbar button gives (activeTab): so only in the toolbar's popup, not in a window.
+  // toolbar button gives (activeTab): so only in the toolbar's popup, not in a window. It stands under the
+  // list, and goes while what a scan found is shown, which has its own way back.
   const scan = fillablePage() && !inWindow
-    ? h('div', { class: 'scan' }, h('button', { type: 'button', class: 'button small', onclick: () => void scanPage(results, showMatches) }, icon('qr'), t('scanPage')))
+    ? h('div', { class: 'scan' }, h('button', { type: 'button', class: 'button small', onclick: () => void scanPage(results, showMatches, scanning) }, icon('qr'), t('scanPage')))
     : null
+  const scanning = (on: boolean) => {
+    stopCode()
+    if (scan) scan.hidden = on
+  }
   main.replaceChildren(
     h('div', { class: 'search' }, icon('search'), input),
     results,
@@ -175,10 +180,12 @@ function renderConnected(st: State): void {
     const r = await ask<Item[]>({ type: 'search', query: q })
     if (seq !== searchSeq) return
     if (!r.ok) return failed(r)
+    scanning(false)
     results.replaceChildren(list(t('searchResults'), r.value, t('noResults')))
   }
 
   function showMatches(): void {
+    scanning(false)
     results.replaceChildren(fillablePage() ? list(t('forThisSite'), matched, t('noMatches')) : h('p', { class: 'empty' }, t('noPage')))
   }
 }
@@ -215,13 +222,14 @@ function blobOf(dataURL: string): Blob {
   return new Blob([bytes], { type: /^data:([^;,]+)/.exec(dataURL)?.[1] ?? 'image/png' })
 }
 
-function scanPage(results: HTMLElement, back: () => void): Promise<void> {
+function scanPage(results: HTMLElement, back: () => void, scanning: (on: boolean) => void): Promise<void> {
   return run(async () => {
     const tab = await currentTab()
     if (tab?.windowId === undefined || !tab.url || tab.url !== pageURL) {
       toast(t('errPageChanged'), 'danger')
       return
     }
+    scanning(true)
     results.replaceChildren(h('p', { class: 'empty' }, t('scanReading')))
     let shot: string
     try {
@@ -252,8 +260,7 @@ function showScanned(results: HTMLElement, found: Scanned, back: () => void): vo
     if (item.summary.has_totp && !(await askConfirm(t('scanReplaceConfirm', item.name), t('scanReplace')))) return
     const r = await ask<Item>({ type: 'setTOTP', id: item.id, totp: found.uri })
     if (!r.ok) throw r
-    toast(t('scanSaved', item.name))
-    await start()
+    showCode(results, item)
   })
   results.replaceChildren(h('section', { class: 'list-section' },
     h('h2', { class: 'section-title' }, t('scanFound')),
@@ -265,6 +272,86 @@ function showScanned(results: HTMLElement, found: Scanned, back: () => void): vo
         h('button', { type: 'button', class: 'button primary small', onclick: () => void keep(item) }, item.summary.has_totp ? t('scanReplace') : t('scanKeep')))))
       : h('p', { class: 'empty' }, t('scanNoLogin')),
     h('div', { class: 'scan' }, h('button', { type: 'button', class: 'button small', onclick: back }, t('scanBack')))))
+}
+
+// ---- the code of a secret just kept
+//
+// Kept, a secret is mostly not on yet: the site asks for its current code to turn two-step sign-in on. So
+// the popup shows the code, to copy or type, with the seconds it has left, and reads the next one from
+// Beacon when it runs out (each reading is a copy in the login's history), a few times at most; then a
+// button reads it again. Done goes back to the logins.
+
+const codeReads = 6 // about three minutes of codes before the button
+let codeTimer: number | undefined
+
+function stopCode(): void {
+  clearInterval(codeTimer)
+  codeTimer = undefined
+}
+
+function showCode(results: HTMLElement, item: Item): void {
+  stopCode()
+  let reads = 0
+  let current = ''
+  const code = h('output', { class: 'totp-code', 'aria-live': 'polite' }, '······')
+  const left = h('span', { class: 'totp-left' })
+  const copyCode = h('button', { type: 'button', class: 'button small', disabled: true, onclick: () => void run(() => copy(current, true)) }, t('scanCopyCode'))
+  const again = h('button', { type: 'button', class: 'button small', hidden: true, onclick: () => { reads = 0; void read() } }, t('scanNextCode'))
+  const blank = () => {
+    stopCode()
+    current = ''
+    code.textContent = '······'
+    left.textContent = ''
+    copyCode.disabled = true
+  }
+  results.replaceChildren(h('section', { class: 'list-section' },
+    h('h2', { class: 'section-title' }, t('scanKeptIn', item.name)),
+    h('p', { class: 'scan-note' }, t('scanEnterCode')),
+    h('div', { class: 'totp-now' }, h('div', { class: 'totp-figure' }, code, left), copyCode, again),
+    h('div', { class: 'scan' }, h('button', { type: 'button', class: 'button primary small', onclick: () => { stopCode(); void start() } }, t('scanDone')))))
+  void read()
+
+  async function read(): Promise<void> {
+    blank()
+    again.hidden = true
+    reads++
+    let r: Revealed | null
+    try {
+      r = await withPassword(item, password => ask<Revealed>({ type: 'reveal', id: item.id, field: 'totp', purpose: 'copy', password }))
+    } catch (err) {
+      again.hidden = false
+      failed(err)
+      return
+    }
+    if (!code.isConnected) return
+    if (!r?.totp) {
+      again.hidden = false
+      return
+    }
+    current = r.totp.code
+    code.textContent = current.length === 6 ? current.slice(0, 3) + ' ' + current.slice(3) : current
+    copyCode.disabled = false
+    let remaining = r.totp.remaining
+    const tick = () => {
+      if (!code.isConnected) {
+        stopCode()
+        return
+      }
+      if (remaining <= 0) {
+        if (reads < codeReads) {
+          void read()
+        } else {
+          blank()
+          again.hidden = false
+        }
+        return
+      }
+      left.textContent = t('scanSecondsLeft', String(remaining))
+      remaining--
+    }
+    tick()
+    codeTimer = window.setInterval(tick, 1000)
+  }
 }
 
 function renderNotConnected(): void {
@@ -288,6 +375,7 @@ async function currentTab(): Promise<chrome.tabs.Tab | undefined> {
 }
 
 async function start(): Promise<void> {
+  stopCode()
   main.replaceChildren(h('p', { class: 'empty' }, t('loading')))
   const st = await ask<State>({ type: 'state' })
   if (!st.ok || !st.value.connected) {
