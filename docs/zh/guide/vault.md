@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ae5aeecb
+sourceHash: sha256-fa2ab127
 ---
 
 # 密码库
@@ -216,7 +216,7 @@ Agent 使用 MCP 工具 [`list_secrets`、`use_secret` 和 `read_secret`](../ref
 
 ## 导入和导出 {#import-export}
 
-导入支持 Bitwarden JSON（未加密或受密码保护）和 CSV、1Password CSV、Chrome 和 Edge 等 Chromium 系浏览器的 CSV、Firefox CSV、KeePass 2 XML，以及下表中其他密码管理器的导出文件，可以导入到自己的密码库或自己可以编辑的集合。在做任何改动之前，预览会显示每种类型各有多少条目、包含哪些文件夹，以及哪些记录读不了、原因是什么。文件夹按名称创建。
+导入支持 Bitwarden JSON（未加密或受密码保护）和 CSV、1Password CSV、Chrome 和 Edge 等 Chromium 系浏览器的 CSV、Firefox CSV、KeePass 2 XML，以及下表中其他密码管理器的导出文件，可以导入到自己的密码库或自己可以编辑的集合。在做任何改动之前，预览会显示每种类型各有多少条目、包含哪些文件夹，以及哪些记录读不了、原因是什么。文件夹按名称创建。和 Bitwarden 一样，导入完成后，页面会说明导入了什么：每种类型各有多少条目、导入到了哪里（**我的密码库**或那个集合），以及放进了你的哪些文件夹，并附有查看它们的链接。
 
 | 来源 | 文件 | 导入的内容 |
 | --- | --- | --- |

@@ -624,8 +624,8 @@ export function ItemDetail({ id, listed, folders, collections, onBack, onEdit, o
     run: async () => {
       await api.del(`/vault/items/${item.id}`)
       toast(t('Moved to the trash'))
-      await detail.reload()
       onChanged()
+      onBack() // the item has left the list it was opened from, as in Bitwarden
     },
   })
   const deletePasskey = (k: Passkey) => confirm({
