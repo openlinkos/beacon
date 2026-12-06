@@ -216,7 +216,7 @@ function NewSend({ onClose, onMade }: { onClose: () => void; onMade: (link: stri
           : (
             <Field label={t('File')} htmlFor="send-file" error={tooLarge ? t('The file is larger than {size}, the most a Send may share.', { size: formatBytes(limit) }) : undefined}
               help={t('At most {size}. Encrypted in this browser before it leaves it; its name is encrypted too.', { size: formatBytes(limit) })}>
-              <label className="send-drop" data-dragging={dragging || undefined} data-chosen={file ? true : undefined}
+              <label className="vault-file-drop" data-dragging={dragging || undefined} data-chosen={file ? true : undefined}
                 onDragOver={e => { e.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)}
                 onDrop={e => { e.preventDefault(); setDragging(false); if (!busy && e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]) }}>
                 <Icon name={file ? 'paperclip' : 'upload'} size="sm" />

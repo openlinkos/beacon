@@ -3264,6 +3264,18 @@ dialog.drawer[open] {
   overflow-x: clip;
 }
 
+/* With no search box or bar above it, the header's corners follow the table's rounded border rather
+   than drawing square over it; so does the bar of bulk actions when it comes first. */
+.data-table > .data-scroll:first-child .data-grid thead th:first-child,
+.data-table > .bulk-bar:first-child {
+  border-top-left-radius: calc(var(--radius-lg) - 1px);
+}
+
+.data-table > .data-scroll:first-child .data-grid thead th:last-child,
+.data-table > .bulk-bar:first-child {
+  border-top-right-radius: calc(var(--radius-lg) - 1px);
+}
+
 .data-grid {
   width: 100%;
   border-collapse: separate;

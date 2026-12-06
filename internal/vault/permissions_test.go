@@ -125,7 +125,7 @@ func TestMigrateEditExceptSecrets(t *testing.T) {
 		t.Fatalf("the agent's items: %+v %v", listed, err)
 	}
 	_, err = e.v.Reveal(e.ctx, agent, "mcp", db.ID, RevealInput{Reason: "rotating the database"})
-	want(t, err, ErrDenied, "a read by bob's agent")
+	want(t, err, ErrUseOnly, "a read by bob's agent")
 
 	e.v = e.open()
 	if c2, err := e.v.Collection(e.alice, ops.ID); err != nil || c2.Revision != c.Revision {

@@ -6,7 +6,7 @@ The model follows Bitwarden's, so a team that keeps its passwords in Vaultwarden
 
 ## In the console {#in-the-console}
 
-**Vault › Items** is laid out as Bitwarden's web vault: filters on the left (all items, favourites, the trash, each type, your folders and the collections), the list in the middle with the username, the password and the TOTP code a click away, and the open item on the right. There you copy or show each field, watch the TOTP code count down, open a website, see a login's [passkeys](#passkeys), upload, download and delete its attachments (or drop files on it), see who can see the item and which agents have it, and read what was done with it. **New item** asks for the type first; the password field has the generator beside it. When a secret needs your password again, the console asks for it and carries on.
+**Vault › Items** is laid out as Bitwarden's web vault: filters on the left (all items, favourites, the trash, each type, your folders and the collections), the list in the middle, each item with its username and where it lives (**My vault** or its collections, so that items of one name are told apart), its username, password and TOTP code a click away, and the open item on the right. There you copy or show each field, watch the TOTP code count down, open a website, see a login's [passkeys](#passkeys), upload, download and delete its attachments (or drop files on it), see who can see the item and which agents have it, and read what was done with it. **New item** asks for the type first; the password field has the generator beside it. When a secret needs your password again, the console asks for it and carries on.
 
 **Collections** lists the collections you are in, with their members, permissions and agents. **Send** (texts and files), **Emergency access** and **Reports** are the pages of the same names, and **Tools** holds the generator, import, export and the domain rules ([equivalent domains](#matching)), as in Bitwarden; an owner switches the exposed-password check on, and sets the hosts API credentials may go to and the limits of attachments and file Sends, under **Tools › Settings**. ⌘ K finds an item by name.
 
@@ -128,7 +128,7 @@ A file stays while its item is in the trash, and goes when the item is deleted f
 
 ## Personal vault and collections {#sharing}
 
-An item lives either in its creator's personal vault, which nobody else can see (owners included), or in one or more collections. A personal item can be moved into collections; a shared item stays shared ([clone it](#clone) to keep a personal copy).
+An item lives either in its creator's personal vault, which nobody else can see (owners included), or in one or more collections. A personal item can be moved into collections; a shared item stays shared ([clone it](#clone) to keep a personal copy). **Assign to collections**, in an open item's **…** menu, adds it to collections you may edit or takes it out of them without editing the item, as Bitwarden's does; the same in the list does it for [several items at once](#organise).
 
 Owners create collections and manage all of them, and so do the vault's admins, as Bitwarden's Admin role: people and groups an owner names in **Vault › Tools › Settings › Vault admins** (`credentials.admins`: `alice`, or `group:security` for a group), who need not be Beacon's owners. They also export the whole organisation. The vault's settings stay the owners'. Each collection lists its members, people or groups, each with a permission:
 
@@ -150,13 +150,15 @@ An agent gets nothing in the vault until someone with `manage` gives it a grant 
 
 An agent never gets more than its owner: a grant works only while the agent holds `secrets:use` (every preset gives it, whatever the owner's role; a custom agent must choose it) and while its owner can see the item themselves (and its secrets, for `read`). A demoted owner, an agent removed from a group's collection or an expired grant stops access at the next request. Trashed items are out of every agent's reach.
 
-Agents use the MCP tools [`list_secrets`, `use_secret` and `read_secret`](../reference/mcp.md#vault) or the same operations of the [REST API](../reference/api.md#vault). An API credential's endpoint must be on a host in `credentials.allowed_hosts` when that list is set, and is never a loopback, private or link-local address.
+Agents use the MCP tools [`list_secrets`, `use_secret` and `read_secret`](../reference/mcp.md#vault) or the same operations of the [REST API](../reference/api.md#vault). A refusal tells the agent how to get what it asked for: reading an item granted for use only answers `vault.use_only`, saying what it may do with the item and that a read needs a `read` grant (and its owner seeing the item's secrets); an item no grant gives it answers `vault.not_found` with how to get one, in the same words whether the item exists or not. An API credential's endpoint must be on a host in `credentials.allowed_hosts` when that list is set, and is never a loopback, private or link-local address.
 
 ## Trash, folders and favourites {#organise}
 
 Deleting an item moves it to the trash, where it can be restored for 30 days; then Beacon deletes it for good, with its grants and attachments. Someone with `manage` can delete a trashed item for good at once. `beacon vault purge` runs the same sweep on the host.
 
 Folders are each person's own and nest as Bitwarden's do: a folder named `Work/Clients` sits inside `Work` when you have a folder `Work`, and shows under its whole name when you do not. The filters show your folders as a tree, with how many items each holds. **Add a folder inside**, in a folder's menu, makes one inside it, and renaming a folder renames those inside it too: `Work` to `Job` makes `Work/Clients` `Job/Clients`. Deleting a folder leaves its items in no folder, and the folders inside it under their whole names. A name has at most 10 levels of up to 100 characters each.
+
+Several items are moved at once, as in Bitwarden's web vault: tick them in the list, or tick the box above it for everything the list shows (its filter and search), and the **…** beside the count moves them to a folder, assigns them to collections or takes them out, or moves them to the trash; in the trash it restores them or deletes them for good. Each item is checked as it would be on its own: a folder needs only that you see the item; collections need `edit` on it and in each collection it joins or leaves, and a shared item stays in at least one; the trash needs `edit`, deleting for good `manage`. Items you may not change stay as they were, and the console lists them with the reason. Each change is recorded as it would be on its own, and the alert chat hears one line for each kind of change to shared items.
 
 ## Clone an item {#clone}
 
@@ -210,7 +212,7 @@ Owners see every relationship in the team, which gives them no access. A relatio
 
 ## Import and export {#import-export}
 
-Import reads Bitwarden JSON (unencrypted or password-protected) and CSV, 1Password CSV, Chrome, Edge and other Chromium browsers' CSV, Firefox CSV and KeePass 2 XML, and the exports of the other password managers below, into a person's own vault or a collection they may edit. A preview shows how many items of each type and which folders it holds, and which records it cannot read and why, before anything changes. Folders are made by name.
+Import reads Bitwarden JSON (unencrypted or password-protected) and CSV, 1Password CSV, Chrome, Edge and other Chromium browsers' CSV, Firefox CSV and KeePass 2 XML, and the exports of the other password managers below, into a person's own vault or a collection they may edit. A preview shows how many items of each type and which folders it holds, and which records it cannot read and why, before anything changes. Folders are made by name. Once it is done, the page says what came in, as Bitwarden's does: how many items of each type, where they went (**My vault** or the collection) and into which of your folders, with links to see them.
 
 | From | The file | What comes in |
 | --- | --- | --- |

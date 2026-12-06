@@ -71,17 +71,27 @@ button.vault-folder-caret:focus-visible { outline: 2px solid var(--accent); outl
 .vault-list { display: flex; flex-direction: column; justify-content: flex-start; min-width: 0; border-right: 1px solid var(--border); }
 .vault-list-head { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px; border-bottom: 1px solid var(--border); }
 .vault-list-head .search-input-wrap { flex: none; width: 100%; }
+/* the line under the search: what is listed, or what is chosen and what to do with it */
+.vault-list-bar { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-left: 8px; }
+.vault-list-bar > input, .vault-row-pick { flex: none; width: 15px; height: 15px; margin: 0; cursor: pointer; }
+.vault-list-bar > span { flex: 1; font-size: 13px; font-weight: 560; color: var(--accent); }
+.vault-list-bar .menu > .button.icon-only { width: 28px; min-height: 28px; }
 .vault-rows { flex: 1 1 auto; min-height: 0; list-style: none; margin: 0; padding: 4px; overflow-y: auto; }
 .vault-row { position: relative; display: flex; align-items: center; border-radius: var(--radius-md); }
+.vault-row-pick { margin-left: 8px; }
+.vault-row-pick + .vault-row-main { padding-left: 8px; }
 .vault-row:hover { background: var(--surface-hover); }
-.vault-row[aria-current='true'] { background: var(--accent-soft); }
+.vault-row[aria-current='true'], .vault-row[data-picked='true'] { background: var(--accent-soft); }
 .vault-row-main {
   flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 48px; padding: 6px 8px;
   border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer;
 }
-.vault-row-text { display: flex; flex-direction: column; min-width: 0; }
+.vault-row-text { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
 .vault-row-text strong { display: flex; align-items: center; gap: 5px; font-size: 13.5px; font-weight: 580; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vault-row-text small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-row-text small { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-size: 12.5px; }
+.vault-row-text small span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-row-place { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 3px; max-width: 60%; }
+.vault-row-place svg { flex: none; }
 .vault-row-actions { display: flex; gap: 2px; padding-right: 6px; opacity: 0; transition: opacity 120ms; }
 .vault-row:hover .vault-row-actions, .vault-row:focus-within .vault-row-actions, .vault-row[aria-current='true'] .vault-row-actions { opacity: 1; }
 .vault-shared { color: var(--muted); flex: none; }
@@ -220,7 +230,9 @@ button.vault-folder-caret:focus-visible { outline: 2px solid var(--accent); outl
 .vault-strength.tone-success { color: var(--success); }
 .vault-generator-options { display: flex; flex-direction: column; gap: 10px; }
 .vault-length { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
-.vault-length input { width: 100%; }
+.vault-length-inputs { display: flex; align-items: center; gap: 10px; }
+.vault-length-inputs input[type='range'] { flex: 1; min-width: 0; }
+.vault-length-inputs input[type='number'] { flex: none; width: 72px; }
 .vault-generator-checks { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .vault-link { font-size: 12.5px !important; }
 
@@ -258,11 +270,11 @@ button.vault-folder-caret:focus-visible { outline: 2px solid var(--accent); outl
 .send-head h1 { margin: 0; font-size: 18px; }
 .send-text { margin: 0; padding: 14px; max-height: 50vh; overflow: auto; border-radius: var(--radius-md); background: var(--surface-hover); font-family: var(--font-mono); font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .send-actions { display: flex; gap: 8px; }
-.send-drop { display: flex; align-items: center; gap: 10px; padding: 16px; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); background: var(--surface-subtle); color: var(--muted); cursor: pointer; }
-.send-drop:hover, .send-drop[data-dragging] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
-.send-drop:focus-within { outline: 2px solid var(--accent-ring, var(--accent)); outline-offset: 1px; }
-.send-drop[data-chosen] { color: var(--ink); border-style: solid; }
-.send-drop > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.vault-file-drop { display: flex; align-items: center; gap: 10px; padding: 16px; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); background: var(--surface-subtle); color: var(--muted); cursor: pointer; }
+.vault-file-drop:hover, .vault-file-drop[data-dragging] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.vault-file-drop:focus-within { outline: 2px solid var(--accent-ring, var(--accent)); outline-offset: 1px; }
+.vault-file-drop[data-chosen] { color: var(--ink); border-style: solid; }
+.vault-file-drop > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .send-name { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
 .send-name > svg { flex: none; color: var(--muted); }
 .send-file { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }

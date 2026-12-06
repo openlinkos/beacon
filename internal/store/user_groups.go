@@ -70,19 +70,25 @@ func getUserGroup(tx kv.ROTx, name string) (UserGroup, bool) {
 func (s *Store) UserGroups() []UserGroup {
 	var out []UserGroup
 	_ = s.db.View(func(tx kv.Tx) error {
-		// Collect the names first: PostgreSQL cannot read inside a range it is still walking.
-		var names []string
-		tx.Range(bucketUserGroups, kv.Range{}, func(k, _ []byte) bool {
-			names = append(names, string(k))
-			return true
-		})
-		for _, name := range names {
-			if g, ok := getUserGroup(tx, name); ok {
-				out = append(out, g)
-			}
-		}
+		out = userGroups(tx)
 		return nil
 	})
+	return out
+}
+
+func userGroups(tx kv.ROTx) []UserGroup {
+	// Collect the names first: PostgreSQL cannot read inside a range it is still walking.
+	var names []string
+	tx.Range(bucketUserGroups, kv.Range{}, func(k, _ []byte) bool {
+		names = append(names, string(k))
+		return true
+	})
+	var out []UserGroup
+	for _, name := range names {
+		if g, ok := getUserGroup(tx, name); ok {
+			out = append(out, g)
+		}
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
@@ -101,7 +107,19 @@ func (s *Store) UserGroup(name string) (UserGroup, bool) {
 // UserGroupsOf names the groups username is a member of, sorted.
 func (s *Store) UserGroupsOf(username string) []string {
 	var out []string
-	for _, g := range s.UserGroups() {
+	_ = s.db.View(func(tx kv.Tx) error {
+		out = UserGroupsOfIn(tx, username)
+		return nil
+	})
+	return out
+}
+
+// UserGroupsOfIn is UserGroupsOf in a transaction the caller already holds, which must not wait for
+// another of the database's connections: with every connection held by a reader waiting for one more,
+// none would come.
+func UserGroupsOfIn(tx kv.ROTx, username string) []string {
+	var out []string
+	for _, g := range userGroups(tx) {
 		if slices.Contains(g.Members, username) {
 			out = append(out, g.Name)
 		}
