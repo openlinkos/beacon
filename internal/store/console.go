@@ -48,6 +48,14 @@ type ConsoleSession struct {
 	VaultKey   string    `json:"vault_key,omitempty"`
 	VaultSeen  time.Time `json:"vault_seen,omitzero"`
 	VaultUntil time.Time `json:"vault_until,omitzero"`
+
+	// A connection token's (Kind SessionConnect, connect_tokens.go): Target is what it signs in to, its
+	// Name the SSH user name; Uses how many sign-ins it allows, Used how many it has made, and FirstUse
+	// the time by which the first must come.
+	Target   *ConnectTarget `json:"target,omitempty"`
+	Uses     int            `json:"uses,omitempty"`
+	Used     int            `json:"used,omitempty"`
+	FirstUse time.Time      `json:"first_use,omitzero"`
 }
 
 // ID names a session without its secret: the start of its hash, for listing and ending it.

@@ -703,9 +703,9 @@ func (p Principal) Cred() string {
 	return ""
 }
 
-// CredentialLive reports whether the credential named by cred (Principal.Cred, or key:FINGERPRINT for an
-// SSH key) still works for p: the token exists and has not expired, the grant has not been revoked or
-// expired, the key is still p's.
+// CredentialLive reports whether the credential named by cred (Principal.Cred, key:FINGERPRINT for an
+// SSH key, connect:ID for a connection token) still works for p: the token exists and has not expired,
+// the grant has not been revoked or expired, the key is still p's, the connection token has not ended.
 func (s *Store) CredentialLive(cred string, p Principal) bool {
 	kind, name, _ := strings.Cut(cred, ":")
 	now := s.now()
@@ -721,6 +721,8 @@ func (s *Store) CredentialLive(cred string, p Principal) bool {
 		return ok && now.Before(g.Expires) && g.Agent == p.Agent
 	case "kube": // a person's credential for kubectl, by its ID (kube_record.go)
 		return p.Person() && s.kubeCredentialLive(p.User, name)
+	case "connect": // a person's connection token for their own SSH client, by its ID (connect_tokens.go)
+		return p.Person() && s.connectTokenLive(p.User, name)
 	case "key":
 		if p.Person() {
 			a, ok := s.Account(p.User)
