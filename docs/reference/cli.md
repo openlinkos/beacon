@@ -28,6 +28,7 @@ docker exec beacon beacon token list
 | `access` | Access rules: [list, add, remove, enable, disable, reach](#beacon-machine-ssh) |
 | `ssh` | The SSH channel: [pause, resume, status, terminate](#beacon-machine-ssh) |
 | `kube` | Kubernetes clusters whose credentials Beacon keeps: [add, list, remove, check, config](#beacon-kube) |
+| `database` | Databases whose logins Beacon keeps: [add, set, login, list, remove](#beacon-database) |
 | `enroll` | A machine's gateway token: [probe, host or heartbeat](#beacon-enroll-silence-drill) |
 | `silence` | Silences: [create, list, expire](#beacon-enroll-silence-drill) |
 | `vault` | The vault's collections on the host: [import, export, purge](#beacon-vault) |
@@ -112,12 +113,12 @@ Machines, their groups, access rules and the SSH channel ([Give agents a machine
 | `remove` NAME | | Remove a machine |
 | `ca` | | The certificate authority key machines trust (`TrustedUserCAKeys`) |
 
-**`beacon access`** — who may use which machines, as which accounts, and which Kubernetes clusters ([Access rules](permissions.md#access-rules)):
+**`beacon access`** — who may use which machines, as which accounts, and which Kubernetes clusters and databases ([Access rules](permissions.md#access-rules)):
 
 | Subcommand | Flags | What it does |
 | --- | --- | --- |
-| `list` | | Every access rule: subjects, machines, clusters, accounts, state |
-| `add` | `-name`, `-subjects`, `-machines`, `-clusters`, `-accounts`, `-from`, `-until`, `-actions` | A rule, which lets its subjects use what it selects in every way Beacon offers. `-subjects` is `everyone`, `user:NAME`, `group:NAME`, `agent:NAME`, `token:NAME`, comma-separated; `-machines` is `all`, machine names, `group:ID`, `label:KEY=VALUE`, critical machines as any other; `-clusters` selects Kubernetes clusters the same way, which the subjects use with kubectl ([Kubernetes clusters](../guide/kubernetes.md#access)); `-accounts` the accounts it allows (every one when left out); `-from` and `-until` RFC 3339 times. `-actions` is taken and ignored, as earlier scripts send it |
+| `list` | | Every access rule: subjects, machines, accounts, clusters, databases with their accounts, state |
+| `add` | `-name`, `-subjects`, `-machines`, `-clusters`, `-databases`, `-database-accounts`, `-accounts`, `-from`, `-until`, `-actions` | A rule, which lets its subjects use what it selects in every way Beacon offers. `-subjects` is `everyone`, `user:NAME`, `group:NAME`, `agent:NAME`, `token:NAME`, comma-separated; `-machines` is `all`, machine names, `group:ID`, `label:KEY=VALUE`, critical machines as any other; `-clusters` selects Kubernetes clusters the same way, which the subjects use with kubectl ([Kubernetes clusters](../guide/kubernetes.md#access)); `-databases` selects databases Beacon keeps the logins of the same way, and `-database-accounts` the databases' accounts it allows (every one when left out; [Databases](../guide/databases.md#access)); `-accounts` the machines' accounts it allows (every one when left out); `-from` and `-until` RFC 3339 times. `-actions` is taken and ignored, as earlier scripts send it |
 | `remove` ID, `enable` ID, `disable` ID | | Remove a rule, or switch it on or off |
 | `reach` SUBJECT | | What a subject (`user:NAME`, `agent:NAME`, `token:NAME`) reaches now, machine by machine |
 
@@ -141,6 +142,18 @@ Kubernetes clusters whose credentials Beacon keeps ([Kubernetes clusters](../gui
 | `remove` NAME | | Remove a cluster and its credential; what is open on it closes |
 | `check` NAME | | Ask the cluster for its version and whether it takes the credential Beacon keeps |
 | `config` NAME | `-namespace`, `-token-file`, `-run`, `-ca` | Print a kubeconfig that reaches the cluster through Beacon: its server is Beacon's public URL with `/k8s/NAME`, its user a placeholder for a Beacon token or `-token-file` for where kubectl reads it; `-run` `ALERT/DELIVERY` names an agent run in the server; `-ca` Beacon's own CA bundle, when its certificate is not a public one |
+
+### beacon database {#beacon-database}
+
+PostgreSQL and MySQL databases whose logins Beacon keeps ([Databases](../guide/databases.md)), as `beacon` on the host: it may add a database at this host's own address (as only `beacon machine add` on the host adds a machine there), change a critical one and keep an account's login. A value given as `@FILE` is read from the file.
+
+| Subcommand | Flags | What it does |
+| --- | --- | --- |
+| `add` NAME | `-engine`, `-address`, `-accounts`, `-via`, `-tls`, `-ca`, `-tls-server-name`, `-default-database`, `-labels`, `-groups`, `-critical`, `-note`, `-replace` | Add a database: `-engine` `postgres` or `mysql` (MariaDB too), `-address` `HOST` or `HOST:PORT` (5432 or 3306 by default), `-accounts` its accounts, `name` or `name:note`, comma-separated, the names clients and access rules use. `-via` names the machine Beacon reaches it through (none: Beacon's own host); `-tls` is `off` (the default), `require` or `verify`, with `-ca` the PEM bundle its certificate chains to (none: the system's roots) and `-tls-server-name` the name to check it for; `-default-database` the database a client that names none signs in to; `-labels` `key=value` pairs and `-groups` machine group IDs, for rules to select it by; `-critical` marks it critical (core); `-replace` adds it again in place of the database of its name, without its logins. It prints the commands that keep a login and give access |
+| `set` NAME | `-address`, `-via`, `-tls`, `-ca`, `-tls-server-name`, `-default-database`, `-accounts`, `-labels`, `-groups`, `-critical`, `-note` | Change what the flags give, the rest staying; `-` clears a value (`-via -`: Beacon's own host). A new address, route or TLS forgets every login Beacon kept for it, and an account left out of `-accounts` loses its own |
+| `login` NAME | `-account`, `-user`, `-password-file`, `-clear` | Keep the login Beacon signs in to an account with (`-account`; on a database of one account it may be left out): `-user` the server's user name, `-password-file FILE` its password, read from the file or with `-` from standard input, never from the command line. A flag left out keeps what is kept. `-clear` forgets it. Beacon never shows it again |
+| `list` | | Every database: engine, address, the machine it goes through, TLS, its accounts and whether a login is kept for each, groups, note |
+| `remove` NAME | | Remove a database and the logins kept for it; what is open on it closes, and its sessions stay on record |
 
 ### beacon enroll, silence, drill
 

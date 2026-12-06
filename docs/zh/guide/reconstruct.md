@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-002e6d6e
+sourceHash: sha256-7f6508ef
 ---
 
 # 还原发生了什么
@@ -79,6 +79,7 @@ Agent 可以说明它的工作是为哪次运行、为什么。钩子的唤醒�
 | MCP | 在会动手的工具上传 `run` 和 `reason`，或带 `X-Beacon-Run` 和 `X-Beacon-Reason` 请求头（[指明 Agent 运行](../reference/mcp.md#run)） |
 | REST | `X-Beacon-Run` 和 `X-Beacon-Reason` 请求头 |
 | 它自己的 `ssh`、`scp`、`sftp`、`rsync` | 环境里的 `BEACON_RUN` 和 `BEACON_REASON`，由 Beacon 的 `ssh_config` 配置段中的 `SendEnv` 一行发送；或 `-o SetEnv=BEACON_RUN=… -o SetEnv="BEACON_REASON=…"`（[指明 Agent 运行](machines.md#run)） |
+| 它自己的 `ansible-playbook` | 环境里的 `BEACON_RUN` 和 `BEACON_REASON`，由 Beacon 给出的 Ansible 清单中的 `SendEnv` 随每个任务发送（[通过 Beacon 运行 Ansible](machines.md#ansible)） |
 | `kubectl` | `X-Beacon-Run` 请求头，或在服务器地址里加 `/run/ALERT/DELIVERY`（[Kubernetes 集群](kubernetes.md#kubectl)） |
 
 原因是一行，最多 500 个字符，按来自 Beacon 之外的文本清理。Beacon 把两者原样记在这些调用产生的会话、命令记录、文件传输、Kubernetes 请求、备注、确认和审计条目上，不核实：运行 ID 是 Agent 自己的说法。之后在时间线上用 `run=ALERT/DELIVERY`，就能列出这次运行在它的告警时间范围内做过的一切及原因：唤醒、Agent 的回报、它的备注，以及期间的每个会话、命令、文件和请求。

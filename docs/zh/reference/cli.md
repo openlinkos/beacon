@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ae3c8721
+sourceHash: sha256-200e817c
 ---
 
 # 命令行
@@ -32,6 +32,7 @@ docker exec beacon beacon token list
 | `access` | 访问规则：[list、add、remove、enable、disable、reach](#beacon-machine-ssh) |
 | `ssh` | SSH 通道：[pause、resume、status、terminate](#beacon-machine-ssh) |
 | `kube` | 由 Beacon 保管凭据的 Kubernetes 集群：[add、list、remove、check、config](#beacon-kube) |
+| `database` | 由 Beacon 保管登录凭据的数据库：[add、set、login、list、remove](#beacon-database) |
 | `enroll` | 机器的网关令牌：[probe、host 或 heartbeat](#beacon-enroll-silence-drill) |
 | `silence` | 静默：[create、list、expire](#beacon-enroll-silence-drill) |
 | `vault` | 主机上的密码库集合：[import、export、purge](#beacon-vault) |
@@ -116,12 +117,12 @@ docker exec beacon beacon token list
 | `remove` NAME | | 删除一台机器 |
 | `ca` | | 机器信任的 CA 公钥（`TrustedUserCAKeys`） |
 
-**`beacon access`** —— 谁能以哪些账号使用哪些机器，以及哪些 Kubernetes 集群（[访问规则](permissions.md#access-rules)）：
+**`beacon access`** —— 谁能以哪些账号使用哪些机器，以及哪些 Kubernetes 集群和数据库（[访问规则](permissions.md#access-rules)）：
 
 | 子命令 | 参数 | 作用 |
 | --- | --- | --- |
-| `list` | | 所有访问规则：主体、机器、集群、账号、状态 |
-| `add` | `-name`、`-subjects`、`-machines`、`-clusters`、`-accounts`、`-from`、`-until`、`-actions` | 一条规则，让它的主体以 Beacon 提供的各种用法使用它选中的机器和集群。`-subjects` 为 `everyone`、`user:NAME`、`group:NAME`、`agent:NAME`、`token:NAME`，逗号分隔；`-machines` 为 `all`、机器名、`group:ID`、`label:KEY=VALUE`，核心机器与其他机器一样；`-clusters` 用同样的方式选中 Kubernetes 集群，规则里的主体用 kubectl 使用它们（[Kubernetes 集群](../guide/kubernetes.md#access)）；`-accounts` 允许的账号（不填为全部）；`-from` 和 `-until` 为 RFC 3339 时间。`-actions` 照收但不起作用，以兼容旧脚本 |
+| `list` | | 所有访问规则：主体、机器、账号、集群、数据库及其账号、状态 |
+| `add` | `-name`、`-subjects`、`-machines`、`-clusters`、`-databases`、`-database-accounts`、`-accounts`、`-from`、`-until`、`-actions` | 一条规则，让它的主体以 Beacon 提供的各种用法使用它选中的机器、集群和数据库。`-subjects` 为 `everyone`、`user:NAME`、`group:NAME`、`agent:NAME`、`token:NAME`，逗号分隔；`-machines` 为 `all`、机器名、`group:ID`、`label:KEY=VALUE`，核心机器与其他机器一样；`-clusters` 用同样的方式选中 Kubernetes 集群，规则里的主体用 kubectl 使用它们（[Kubernetes 集群](../guide/kubernetes.md#access)）；`-databases` 用同样的方式选中由 Beacon 保管登录凭据的数据库，`-database-accounts` 是允许的数据库账号（不填为全部；[数据库](../guide/databases.md#access)）；`-accounts` 允许的机器账号（不填为全部）；`-from` 和 `-until` 为 RFC 3339 时间。`-actions` 照收但不起作用，以兼容旧脚本 |
 | `remove` ID、`enable` ID、`disable` ID | | 删除规则，或启用、停用 |
 | `reach` SUBJECT | | 一个主体（`user:NAME`、`agent:NAME`、`token:NAME`）现在能到达什么，逐台机器列出 |
 
@@ -145,6 +146,18 @@ docker exec beacon beacon token list
 | `remove` NAME | | 移除集群及其凭据；其上打开的连接随之关闭 |
 | `check` NAME | | 向集群询问它的版本，以及它是否接受 Beacon 保管的凭据 |
 | `config` NAME | `-namespace`、`-token-file`、`-run`、`-ca` | 打印一个经 Beacon 访问集群的 kubeconfig：服务器地址是 Beacon 的公开地址加 `/k8s/NAME`，用户里是 Beacon 令牌的占位符，或者用 `-token-file` 指定 kubectl 从哪个文件读取令牌；`-run` 用 `ALERT/DELIVERY` 在服务器地址里写明 Agent 的运行；`-ca` 是 Beacon 自己的 CA 证书，在它的证书不是公共证书时使用 |
+
+### beacon database {#beacon-database}
+
+由 Beacon 保管登录凭据的 PostgreSQL 和 MySQL 数据库（[数据库](../guide/databases.md)），以主机上的 `beacon` 身份操作：它可以在本机自身地址上添加数据库（就像只有主机上的 `beacon machine add` 能在那里添加机器），也能修改核心数据库、保管账号的登录凭据。写成 `@FILE` 的值从文件读取。
+
+| 子命令 | 参数 | 做什么 |
+| --- | --- | --- |
+| `add` NAME | `-engine`、`-address`、`-accounts`、`-via`、`-tls`、`-ca`、`-tls-server-name`、`-default-database`、`-labels`、`-groups`、`-critical`、`-note`、`-replace` | 添加数据库：`-engine` 为 `postgres` 或 `mysql`（MariaDB 也用它），`-address` 为 `HOST` 或 `HOST:PORT`（默认 5432 或 3306），`-accounts` 是它的账号，`name` 或 `name:note`，逗号分隔，即客户端和访问规则使用的名字。`-via` 指定 Beacon 经哪台机器到达它（不填则从 Beacon 自己的主机）；`-tls` 为 `off`（默认）、`require` 或 `verify`，`-ca` 是它的证书所链到的 PEM 证书（不填则用系统根证书），`-tls-server-name` 是校验时使用的名称；`-default-database` 是客户端没有指定时登录的数据库；`-labels` 为 `key=value` 对，`-groups` 为机器分组 ID，供规则选中它；`-critical` 标记为核心数据库；`-replace` 以同名重新添加，不带原有的登录凭据。它会打印保管登录凭据和授予访问的命令 |
+| `set` NAME | `-address`、`-via`、`-tls`、`-ca`、`-tls-server-name`、`-default-database`、`-accounts`、`-labels`、`-groups`、`-critical`、`-note` | 修改参数给出的内容，其余不变；`-` 清除一个值（`-via -`：从 Beacon 自己的主机）。新的地址、路径或 TLS 会忘掉为它保管的全部登录凭据，`-accounts` 里不再列出的账号也会失去自己的登录凭据 |
+| `login` NAME | `-account`、`-user`、`-password-file`、`-clear` | 保管 Beacon 登录某个账号时使用的登录凭据（`-account`；数据库只有一个账号时可以不写）：`-user` 是服务器上的用户名，`-password-file FILE` 是它的密码，从文件读取，或用 `-` 从标准输入读取，从不来自命令行参数。不写的参数保留已保管的值。`-clear` 忘掉它。Beacon 之后再也不会显示它 |
+| `list` | | 所有数据库：引擎、地址、经过的机器、TLS、它的账号以及每个账号是否保管了登录凭据、分组、备注 |
+| `remove` NAME | | 移除数据库以及为它保管的登录凭据；其上打开的连接随之关闭，它的会话仍留在记录里 |
 
 ### beacon enroll, silence, drill
 

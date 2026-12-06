@@ -29,12 +29,21 @@ curl -s -X POST -H "Authorization: Bearer $BEACON_TOKEN" https://beacon.example.
 }'
 ```
 
+On the centre, `beacon database add` does the same:
+
+```bash
+docker exec beacon beacon database add orders -engine postgres -address 127.0.0.1:5432 -via db-1 -tls require \
+  -default-database orders -accounts "ro:reads,rw:the application" -labels env=prod -note "orders, primary"
+```
+
+It prints the commands that keep a login and give access. `database list` lists the databases and whether a login is kept for each account; `database set NAME` changes what its flags give (`-via -` for none); `database remove NAME` removes one with its logins ([Command line](../reference/cli.md#beacon-database)).
+
 - **address** is `host` or `host:port` (5432 for PostgreSQL and 3306 for MySQL by default), as the server is dialled.
-- **via** names the machine Beacon reaches the database through, as it reaches a machine behind a gateway: it signs in to that machine with a certificate for its default account that forwards ports and nothing else, and asks it for a channel to the address, which that machine resolves in its own network. So `127.0.0.1` there is the database on the machine itself. The machine's sshd must allow TCP forwarding to the address (`AllowTcpForwarding`, and `PermitOpen` if set). It is a machine reached over SSH and behind no gateway: Beacon goes through one machine at most. Without `via`, Beacon dials the address from its own host; a database at this host's own address or link (`localhost`, `127.0.0.1`, `169.254.…`) is refused (`machine.forbidden`): reach it through the machine it runs on.
+- **via** names the machine Beacon reaches the database through, as it reaches a machine behind a gateway: it signs in to that machine with a certificate for its default account that forwards ports and nothing else, and asks it for a channel to the address, which that machine resolves in its own network. So `127.0.0.1` there is the database on the machine itself. The machine's sshd must allow TCP forwarding to the address (`AllowTcpForwarding`, and `PermitOpen` if set). It is a machine reached over SSH and behind no gateway: Beacon goes through one machine at most. Without `via`, Beacon dials the address from its own host; a database at this host's own address or link (`localhost`, `127.0.0.1`, `169.254.…`) is refused (`machine.forbidden`): reach it through the machine it runs on. Only `beacon database add` on the host adds one there, as only `beacon machine add` on the host adds a machine there.
 - **tls** is `off`, `require` (encrypted, the server's certificate not checked) or `verify` (checked against `ca`, PEM, or the system's roots, for `tls_server_name` or the address's host).
 - **default_database** is the database on the server a connection signs in to when the client names none.
 - Databases sit in machine groups and carry labels, as clusters do, so that access rules select them the same way. A critical (core) database, one reached through a critical machine, and the mark itself take an owner.
-- Adding, changing and removing a database takes `machines:write` with access to all machines, as changing machines does. Each change is in the audit log (`database_add`, `database_update`, `database_remove`) and echoed to the chat.
+- Adding, changing and removing a database takes `machines:write` with access to all machines, as changing machines does, or `beacon database` on the host. Each change is in the audit log (`database_add`, `database_update`, `database_remove`) and echoed to the chat.
 
 ## Keep its logins {#logins}
 
@@ -45,7 +54,15 @@ PUT /api/v1/databases/orders/accounts/ro/login
 {"user": "orders_ro", "password": "…"}
 ```
 
-- Only a person who may change the database gives Beacon a login; a token or an agent may not.
+On the centre, with the password on standard input or in a file, never as an argument:
+
+```bash
+printf '%s\n' 'the-password' | docker exec -i beacon beacon database login orders -account ro -user orders_ro -password-file -
+```
+
+`-account` may be left out on a database of one account; `-clear` forgets the login.
+
+- Only a person who may change the database, or `beacon database login` on the host, gives Beacon a login; a token or an agent may not.
 - The login is sealed with a key derived from the master key, bound to the database, its registration and the account, and never shown again: views say only `login_set`, when and by whom. A user name or a password left out keeps the one kept. `DELETE` on the same path forgets it. The audit log (`database_login_set`, `database_login_clear`) and the chat say that it was set, never what it is.
 - **A kept login goes only where it was kept for.** Changing the database's address, the machine it is reached through or how its TLS is checked forgets every login it keeps; so does removing an account, and adding the database again (`replace`), which is a new registration. Set them again after such a change: nobody who may change a database can send its password somewhere else.
 - Beacon signs in to PostgreSQL with SCRAM-SHA-256 (checking the server's proof), MD5, or a password in clear text over TLS only; to MySQL and MariaDB with `caching_sha2_password` (its full authentication over TLS, or with the server's RSA key), `mysql_native_password`, or `mysql_clear_password` over TLS only.
@@ -62,7 +79,12 @@ POST /api/v1/access-rules
  "databases": {"names": ["orders"]}, "database_accounts": ["ro"]}
 ```
 
-In the console, an access rule's form has **Databases** and their accounts beside **Machines** and **Kubernetes clusters**.
+In the console, an access rule's form has **Databases** and their accounts beside **Machines** and **Kubernetes clusters**. On the centre:
+
+```bash
+docker exec beacon beacon access add -name "on call: orders, reading" -subjects group:oncall,agent:claude-code \
+  -databases orders -database-accounts ro
+```
 
 - Using a database takes `machines:ssh`. A person or an agent whose rules give databases and no machine keeps it, to sign in to the SSH channel.
 - An owner uses every database as every account. Anyone else needs a rule; an agent needs a rule of its own, and its owner must be able to use the database as the account too.
@@ -125,4 +147,3 @@ Who covers a database (an owner, or a rule that gives it) sees its sessions and 
 - Signing in with Kerberos or GSSAPI, client certificates, `sha256_password`, `client_ed25519` or several factors is not supported.
 - A statement prepared once and run many times is recorded once, when prepared; its later runs are not recorded again. A batch of several statements in one message, or in one sync of PostgreSQL's extended protocol, has its rows counted in the order the server answered.
 - A MySQL client is offered neither TLS nor compression.
-- Databases are added and their logins kept through the console and the REST API; there is no `beacon` command for them yet.

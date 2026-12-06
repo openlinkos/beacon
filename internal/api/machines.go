@@ -46,6 +46,7 @@ func gateProblem(err error) (int, string, bool) {
 		{sshgate.ErrSSHCheckUnavailable, http.StatusServiceUnavailable, "ssh.check_unavailable"},
 		{sshgate.ErrSearchUnavailable, http.StatusServiceUnavailable, "ssh.search_unavailable"},
 		{sshgate.ErrRecordingLimit, http.StatusRequestEntityTooLarge, "ssh.recording_limit"},
+		{sshgate.ErrNoPublicAddress, http.StatusConflict, "ssh.no_public_address"},
 		{sshgate.ErrNoDatabase, http.StatusNotFound, "database.not_found"},
 		{sshgate.ErrDatabaseExists, http.StatusConflict, "database.exists"},
 		{sshgate.ErrDatabaseChanged, http.StatusConflict, "database.changed"},

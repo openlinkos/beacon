@@ -58,6 +58,7 @@ type target struct {
 	network         map[string]string  // addresses in the target's own network: where a forward to each goes (a gateway's private addresses)
 	prohibit        bool               // refuse every forward, as an sshd with AllowTcpForwarding no does
 	sftp            string             // the sftp-server it runs for the sftp subsystem; none: it has no SFTP server
+	exitDelay       time.Duration      // how long a command's exit status follows the end of its output (sshd sends it soon after, or before)
 	forwardRequests atomic.Int64
 }
 
@@ -240,6 +241,10 @@ func (tg *target) serve(nc net.Conn) {
 						}
 					}
 					_ = ch.CloseWrite()
+					tg.mu.Lock()
+					delay := tg.exitDelay
+					tg.mu.Unlock()
+					time.Sleep(delay)
 					_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{uint32(code)}))
 					_ = ch.Close()
 					return

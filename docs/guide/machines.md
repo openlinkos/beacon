@@ -267,6 +267,82 @@ ssh -o SetEnv=BEACON_RUN=0cdfbada62dd/9f3c -o SetEnv="BEACON_REASON=restart the 
 
 `BEACON_RUN` is `ALERT/DELIVERY`, as the hook that woke the agent gives them (`beacon-oncall` sets it in the agent program's environment), or one id of the agent's own: letters, digits, `-`, `_` and `.`. `BEACON_REASON` is one line, kept as given, cleaned as text from outside Beacon and cut at 500 characters. With the variables set in the agent's environment, the `SendEnv` line in the `ssh_config` block Beacon gives sends them on every connection; with a configuration of its own, add `-o SendEnv="BEACON_RUN BEACON_REASON"`. Each session channel sends them before its shell, command or subsystem starts; a forwarded port takes those its connection's sessions gave last. They stay on the channel: the machine never sees them. A malformed run is not recorded, and `ssh` prints why. [Reconstruct what happened](reconstruct.md) reads a run back.
 
+## Run Ansible through Beacon {#ansible}
+
+Ansible works over SSH, so people and agents run their own `ansible` and `ansible-playbook` through the channel, signed in with their own key, as with `ssh`. Beacon keeps and runs no playbooks of its own. It gives the inventory, reaches the machines and records every task.
+
+1. **Get the inventory.** `GET /api/v1/machines?format=ansible` lists the machines you may open a session on, as an inventory Ansible reads as it is (YAML):
+
+   ```bash
+   curl -fsS -H "Authorization: Bearer $BEACON_TOKEN" -o beacon.yml "https://beacon.example.com/api/v1/machines?format=ansible"
+   ```
+
+   ```yaml
+   all:
+     vars:
+       ansible_host: ssh.example.com
+       ansible_port: 17002
+       ansible_remote_tmp: $HOME/.ansible/tmp
+       ansible_ssh_common_args: -o HostKeyAlias=beacon -o SendEnv="BEACON_RUN BEACON_REASON"
+     hosts:
+       db-1:
+         ansible_user: db-1
+         beacon_accounts: [beacon]
+         beacon_critical: true
+       web-1:
+         ansible_user: web-1
+         beacon_accounts: [beacon, deploy]
+     children:
+       label_env_prod:
+         hosts:
+           db-1: {}
+           web-1: {}
+       production:
+         hosts:
+           web-1: {}
+         children:
+           databases:
+             hosts:
+               db-1: {}
+   ```
+
+   - Every machine is reached at the channel's public address (**Settings › SSH channel**; without it the answer is `ssh.no_public_address`). `ansible_user` is the machine's name, which signs in as the default account your access rules allow. With `account=deploy`, the inventory lists the machines you may use as `deploy` and signs in as `deploy@web-1`.
+   - Groups are the machine groups, nested as they are (by ID, `-` written as `_`), and the labels (`label_KEY_VALUE`). `beacon_accounts` are the accounts you may use on each machine; `beacon_critical` marks a core one.
+   - The machine list's filters apply: `group`, `label`, `state` and `q`, so `?format=ansible&group=production` gives one group.
+   - `ansible_remote_tmp` keeps Ansible's temporary files in the account's own home. Without it, Ansible looks for the home of `ansible_user`, which names the machine rather than an account on it, and leaves a directory called `~web-1` in the home.
+   - Telnet devices are left out: Ansible's modules need files and Python.
+   - Over MCP, `list_machines` with `ansible: true` answers the same inventory as `ansible_inventory`, for the machines it lists.
+
+2. **Trust the channel's host key** once, as for your own `ssh`. Add the line the inventory's comment gives, `beacon ssh-ed25519 AAAA…` (`beacon ssh status` prints the key on the centre), to `~/.ssh/known_hosts`. `HostKeyAlias=beacon` makes every machine use it.
+
+3. **Set up `ansible.cfg`**, with your own key, and pipelining on:
+
+   ```ini
+   [defaults]
+   inventory = beacon.yml
+   private_key_file = ~/.ssh/beacon-agent
+
+   [ssh_connection]
+   pipelining = True
+   ```
+
+   With pipelining, Ansible sends each module on the command's standard input. A task is then usually one session, rather than four or five without it, and the module with its arguments is kept in the session's transcript as its `stdin`. Leave Ansible's own `ControlMaster` and `ControlPersist` as they are: each machine then has one connection to the channel, carrying all its sessions.
+
+4. **Run it**, naming the run:
+
+   ```bash
+   BEACON_RUN=deploy-20261206 BEACON_REASON="roll out the new motd" ansible-playbook site.yml
+   ```
+
+What the record shows:
+
+- **Each command Ansible runs is a session** of kind `exec` and a command record with its exit status: the `python3` that runs a module, and, without pipelining, the `mkdir`, `chmod` and `rm` of its temporary directory.
+- **Each file Ansible copies is an SFTP session** with a file transfer: the module itself without pipelining (`AnsiballZ_copy.py`), and the files `copy` and `template` send, which keep their hashes and, for text, a diff ([What a file became](reconstruct.md#files)).
+- **The run.** The inventory's `SendEnv` sends `BEACON_RUN` and `BEACON_REASON` from `ansible-playbook`'s environment with every session ([Name the agent run](#run)); `-o SetEnv=BEACON_RUN=…` in `ansible_ssh_extra_args` does the same. On the timeline, `run=deploy-20261206` lists the play's sessions, commands and files in order ([Reconstruct what happened](reconstruct.md#run)).
+- **The brakes apply as for any `ssh`.** A machine the rules no longer give, a paused channel or an ended session fails its task as unreachable.
+
+Ansible's `become` runs `sudo` on the machine like any other command: what the account may do with it is the machine's `sudoers` to say.
+
 ## Reach a database {#databases}
 
 To use a PostgreSQL or MySQL database without holding its password, and to have every statement recorded with its rows or its error even when the server requires TLS, let Beacon keep its login and sign in for you: [Databases](databases.md). This section is the other way, for any database: a forward through a machine to its port, with the client holding the login.
