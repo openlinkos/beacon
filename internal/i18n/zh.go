@@ -406,12 +406,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"The probes see it failing from at least half of their locations.": "至少一半的检测点检测到失败。",
 	"The probes see it failing from some of their locations.":          "部分检测点检测到失败。",
 	"The probes see it working again.":                                 "检测点检测到已恢复正常。",
-	"Its scheduled job has not reported in time, or reported a failure.": "它的定时任务没有按时上报，或上报了失败。",
-	"Its scheduled job reports in again.":                                "它的定时任务已恢复上报。",
-	"At least one of its parts is failing.":                              "它的组成部分中至少有一项出现故障。",
-	"Its parts work again.":                                              "它的组成部分已恢复正常。",
-	"Last %d minutes": "最近 %d 分钟",
-	"The last %d minutes: an outage in %d of them, a partial outage in %d, maintenance in %d": "最近 %d 分钟：%d 分钟服务中断，%d 分钟部分中断，%d 分钟维护",
 	"We are looking into it.":                                          "我们正在处理。",
 	"On this page":                                                     "本页内容",
 	"Language":                                                         "语言",
@@ -458,6 +452,14 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Maintenance: %s":                                                  "维护：%s",
 	"The last %d days: %s available; an outage on %d of them, a partial outage on %d, maintenance on %d":                 "最近 %d 天：可用率 %s；其中 %d 天有中断，%d 天部分中断，%d 天有维护",
 	"Checked every minute from %d probe locations; an outage is what at least two of them, and at least half, agree on.": "从 %d 个检测点每分钟检测一次；至少两个、且不少于一半的检测点同时失败，才算中断。",
+	// what found an incident on a push monitor or a group
+	"Its scheduled job has not reported in time, or reported a failure.": "它的定时任务没有按时上报，或上报了失败。",
+	"Its scheduled job reports in again.":                                "它的定时任务已恢复上报。",
+	"At least one of its parts is failing.":                              "它的组成部分中至少有一项出现故障。",
+	"Its parts work again.":                                              "它的组成部分已恢复正常。",
+	// a component's last minutes
+	"Last %d minutes": "最近 %d 分钟",
+	"The last %d minutes: an outage in %d of them, a partial outage in %d, maintenance in %d": "最近 %d 分钟：%d 分钟服务中断，%d 分钟部分中断，%d 分钟维护",
 	// maintenance windows
 	"%s planned maintenance \"%s\" of %s from %s to %s via %s": "%[1]s 经%[6]s安排了维护「%[2]s」：%[3]s，%[4]s 至 %[5]s",
 	"%s ended maintenance \"%s\" via %s":                       "%[1]s 经%[3]s结束了维护「%[2]s」",

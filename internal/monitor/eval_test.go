@@ -407,7 +407,7 @@ func TestGroupBeatsEveryInterval(t *testing.T) {
 		t.Fatalf("nothing known yet: %+v", b)
 	}
 	h.check("web", map[string]bool{"us": true}) // a minute on: up, its first beat
-	for range 6 {                                // ticks every 10 seconds: one more beat once the interval has passed
+	for range 6 {                               // ticks every 10 seconds: one more beat once the interval has passed
 		h.now = h.now.Add(10 * time.Second)
 		h.e.Tick()
 	}
