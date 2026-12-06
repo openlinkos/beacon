@@ -217,7 +217,7 @@ Maintenance is planned work on some monitors ([Maintenance](monitoring.md#mainte
 | To | REST | MCP tool |
 | --- | --- | --- |
 | Plan maintenance | `POST /api/v1/maintenance` | `schedule_maintenance` |
-| End it early, or call it off | `DELETE /api/v1/maintenance/{id}` | `end_maintenance` |
+| End it early, or call it off | `DELETE /api/v1/maintenance/{id}` | `schedule_maintenance` with `end` |
 
 Both take the scope `maintenance:write`. To plan one window:
 

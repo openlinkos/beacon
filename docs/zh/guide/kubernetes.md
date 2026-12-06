@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-af61356f
+sourceHash: sha256-29563d70
 ---
 
 # Kubernetes 集群
@@ -87,7 +87,7 @@ KUBECONFIG=~/.kube/beacon-prod kubectl get deploy
 
 人在控制台的集群抽屉里下载（**下载 kubeconfig**）。其中有一个专属于这个人的 `kubectl` 凭据（`lbk_…`），只能用于这一个集群，12 小时内有效。签发它需要最近登录过；它随这个人的会话一起结束：改密码、在所有地方退出登录或停用账号都会让它失效。
 
-因为告警被叫醒的 Agent 可以写明自己的这次运行，让记录把它的请求和这次运行联系起来：在服务器地址里集群名后面加上 `/run/ALERT/DELIVERY`（获取 kubeconfig 时用 `?run=ALERT/DELIVERY`），或者发送 `X-Beacon-Run: ALERT/DELIVERY` 头。
+因为告警被叫醒的 Agent 可以写明自己的这次运行，让记录把它的请求和这次运行联系起来：在服务器地址里集群名后面加上 `/run/ALERT/DELIVERY`（获取 kubeconfig 时用 `?run=ALERT/DELIVERY`），或者发送 `X-Beacon-Run: ALERT/DELIVERY` 头。这个请求头也接受 Agent 自己的一个 ID，`X-Beacon-Reason` 用一行说明原因：请求的记录以及它在 Pod 里的会话会原样保留两者，与 REST API、MCP 和 SSH 通道相同（[把运行交回](on-call.md#pass-the-run-back)）。这两个请求头都不会转发给集群。
 
 Beacon 拒绝请求时，`kubectl` 会像打印集群自己的错误那样打印 Beacon 给出的原因：
 

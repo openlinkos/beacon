@@ -203,7 +203,7 @@ Beacon's bastion is for SSH, with Telnet for network devices. It reaches machine
 | --- | --- | --- |
 | Command records with exit status and risk, searched across sessions | Partial | Exact for `ssh host command`, the tools and jobs, and SQL statements sent in the clear through a forward to PostgreSQL or MySQL are records too. No risk levels: Beacon flags no command. In a shell, exit statuses need bash 4.4 or later, and lines typed inside a program the shell runs (`sudo -i`, a nested `ssh`) are in the recording only ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
 | Command filters that refuse, warn or allow | By design not | Beacon records every command and session rather than blocking them; reach is decided by who may use what ([Goals](goals.md#design-goals), goal 6) |
-| File transfer records | Yes | SFTP operations, `scp` and `rsync` copies and the file tools; files moved by other commands are in the recording only ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
+| File transfer records | Yes | SFTP operations, `scp` and `rsync` copies and the file tools; files moved by other commands are in the recording only ([Sessions, commands and transfers](../guide/machines.md#sessions)). A file written keeps its SHA-256 before and after and, for text, a diff ([What a file became](../guide/reconstruct.md#files)) |
 | Commands held for someone's approval | By design not | No approval workflow ([Goals](goals.md#not-doing)) |
 
 ### Jobs
@@ -222,7 +222,7 @@ Beacon's bastion is for SSH, with Telnet for network devices. It reaches machine
 | The sign-in log, accepted and refused | Yes | Console, OAuth and SSH ([Sessions and the sign-in log](../guide/people.md#sessions-and-the-sign-in-log)) |
 | The log of who changed what | Yes | Hash-chained ([Who the audit log names](../guide/people.md#who-the-audit-log-names)) |
 | People's sign-in sessions, listed and ended | Yes | [Sessions and the sign-in log](../guide/people.md#sessions-and-the-sign-in-log) |
-| Logs exported to a file | Yes | **Export CSV** on sessions, command records, file transfers, sign-ins and the audit log: what the filters select, up to 10,000 rows, guarded against spreadsheet formulas; `format=csv` on the same endpoints for scripts ([CSV exports](../reference/api.md#csv-exports)) |
+| Logs exported to a file | Yes | **Export CSV** on sessions, command records, file transfers, sign-ins and the audit log: what the filters select, up to 10,000 rows, guarded against spreadsheet formulas; `format=csv` on the same endpoints for scripts ([CSV exports](../reference/api.md#csv-exports)). The timeline of a window or an agent run exports as one bundle: recordings, transcripts, command outputs, diffs and the audit entries with the chain to a signed checkpoint, each file with its SHA-256 ([Export a bundle](../guide/reconstruct.md#export)) |
 | Two-factor codes (TOTP), which an administrator can require | Yes | Codes sent by email count too ([Two-factor sign-in](../guide/people.md#two-factor-sign-in), [Email codes](../guide/people.md#email-codes)) |
 | Passkeys | Yes | A passkey alone signs in, as both factors, or a passkey or security key is the second step; a browser can be remembered for 30 days ([Passkeys and security keys](../guide/people.md#passkeys)) |
 | SMS and RADIUS | No | |

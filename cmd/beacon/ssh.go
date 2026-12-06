@@ -36,7 +36,7 @@ func shellCommands(gate *sshgate.Gate) func(string) []bridge.ShellCommand {
 		}
 		out := make([]bridge.ShellCommand, 0, len(t.Commands))
 		for _, c := range t.Commands {
-			out = append(out, bridge.ShellCommand{Command: c.Command, Exit: c.Exit, Started: c.Started})
+			out = append(out, bridge.ShellCommand{Command: c.Command, Exit: c.Exit, Started: c.Started, Offset: c.Offset})
 		}
 		return out
 	}

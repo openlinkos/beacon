@@ -387,20 +387,8 @@ func compact(s []string) []string {
 // enrolled now that it covers, and of the clusters it covers (store.ClusterTarget). The list is never
 // nil for anyone but an owner, so that covering nothing sees nothing.
 func (g *Gate) recordFilter(p store.Principal, f store.RecordFilter) (store.RecordFilter, []string, bool) {
-	access := g.d.Store.SessionAccess(p)
-	if !access.Details() {
-		return f, nil, false
-	}
-	if p.IsEvery() {
-		return f, nil, true
-	}
-	machines := []string{}
-	for _, m := range g.d.Store.Machines() {
-		if p.Covers(m.Name) {
-			machines = append(machines, m.Name)
-		}
-	}
-	return f, append(machines, access.ClusterTargets()...), true
+	machines, ok := g.d.Store.RecordScope(p)
+	return f, machines, ok
 }
 
 // CommandRecords lists the command records p may see, newest first, and how many match.

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-38e606a4
+sourceHash: sha256-aa423823
 ---
 
 # 与同类产品对比
@@ -207,7 +207,7 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 | --- | --- | --- |
 | 带退出码和风险等级的命令记录，可跨会话搜索 | 部分 | `ssh host command`、工具和作业的记录是准确的；经转发以明文发往 PostgreSQL 或 MySQL 的 SQL 语句也有记录。没有风险等级：Beacon 不给任何命令打标记。在 shell 里，退出码要 bash 4.4 及以上；在 shell 启动的程序里输入的行（`sudo -i`、嵌套的 `ssh`）只在录像里（[会话、命令和传输](../guide/machines.md#sessions)） |
 | 拒绝、告警或放行的命令过滤 | 有意不做 | Beacon 记录每条命令和每个会话，而不是拦下它们；能到达哪里，由谁能用什么决定（[目标](goals.md#design-goals)第 6 条） |
-| 文件传输记录 | 是 | SFTP 操作、`scp` 和 `rsync` 拷贝、文件工具；用其他命令传的文件只在录像里（[会话、命令和传输](../guide/machines.md#sessions)） |
+| 文件传输记录 | 是 | SFTP 操作、`scp` 和 `rsync` 拷贝、文件工具；用其他命令传的文件只在录像里（[会话、命令和传输](../guide/machines.md#sessions)）。写入的文件保留修改前后的 SHA-256，文本文件还有差异（[文件变成了什么](../guide/reconstruct.md#files)） |
 | 命令等人审批后再执行 | 有意不做 | 没有审批流程（[目标](goals.md#not-doing)） |
 
 ### 作业 {#jobs}
@@ -226,7 +226,7 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 | 登录日志，成功和失败的都有 | 是 | 控制台、OAuth 和 SSH（[会话与登录日志](../guide/people.md#sessions-and-the-sign-in-log)） |
 | 谁改了什么的操作日志 | 是 | 哈希链（[审计日志记谁的名字](../guide/people.md#who-the-audit-log-names)） |
 | 列出和结束人的登录会话 | 是 | [会话与登录日志](../guide/people.md#sessions-and-the-sign-in-log) |
-| 把日志导出成文件 | 是 | 会话、命令记录、文件传输、登录日志和审计日志上的**导出 CSV**：筛选选中的内容，最多 10,000 行，并防范电子表格公式；脚本在同样的端点上加 `format=csv`（[CSV 导出](../reference/api.md#csv-exports)） |
+| 把日志导出成文件 | 是 | 会话、命令记录、文件传输、登录日志和审计日志上的**导出 CSV**：筛选选中的内容，最多 10,000 行，并防范电子表格公式；脚本在同样的端点上加 `format=csv`（[CSV 导出](../reference/api.md#csv-exports)）。一段时间或一次 Agent 运行的时间线可以导出为一个事件包：录像、文字记录、命令输出、差异，以及带到签名检查点的哈希链的审计条目，每个文件附 SHA-256（[导出事件包](../guide/reconstruct.md#export)） |
 | 两步验证（TOTP），管理员可以强制要求 | 是 | 发到邮箱的验证码也算（[两步验证](../guide/people.md#two-factor-sign-in)、[邮箱验证码](../guide/people.md#email-codes)） |
 | 通行密钥 | 是 | 只用通行密钥即可登录，算作两步都已完成；通行密钥或安全密钥也可以作为第二步；浏览器可以记住 30 天（[通行密钥和安全密钥](../guide/people.md#passkeys)） |
 | 短信和 RADIUS | 否 | |

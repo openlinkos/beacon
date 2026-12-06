@@ -61,7 +61,7 @@ func (g *Gate) recordCommand(who Actor, rec store.SessionRecord, kind, command s
 	}
 	err := g.d.Store.RecordCommand(store.CommandRecord{Session: rec.ID, Offset: offset, Actor: actor, Person: person, Agent: agent,
 		Principal: rec.Principal, Via: rec.Via, Kind: kind, Machine: rec.Machine, Account: rec.Account, Command: short(command, 4000),
-		Exit: exit, Ms: ms})
+		Exit: exit, Ms: ms, Run: rec.Run, Reason: rec.Reason})
 	if err != nil {
 		g.d.Log.Error("command record was not written", "session", rec.ID, "err", err)
 	}
@@ -75,6 +75,7 @@ func (g *Gate) recordTransfer(who Actor, rec store.SessionRecord, op, path strin
 // writeTransfer writes a file transfer of a session, filling in who and where from its record.
 func (g *Gate) writeTransfer(rec store.SessionRecord, t store.TransferRecord, err error) {
 	t.Session, t.Actor, t.Principal, t.Via, t.Machine, t.Account = rec.ID, rec.Agent, rec.Principal, rec.Via, rec.Machine, rec.Account
+	t.Run, t.Reason = rec.Run, rec.Reason
 	t.Person, t.Agent = actorParts(rec.Agent, rec.Principal)
 	if t.Result == "" {
 		t.Result = store.TransferOK

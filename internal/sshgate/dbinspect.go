@@ -236,7 +236,7 @@ func (t *dbTap) record(at time.Time, found []dbStatement) {
 		out = append(out, store.CommandRecord{Time: at.UTC(), Session: rec.ID, Offset: max(0, at.Sub(rec.Started).Seconds()),
 			Actor: rec.Agent, Person: person, Agent: agent, Principal: rec.Principal, Via: rec.Via, Kind: store.KindSQL,
 			Machine: rec.Machine, Account: rec.Account, Command: sqlText(f.text), Database: dbName(f.database),
-			DatabaseUser: dbName(f.user), Prepared: f.prepared})
+			DatabaseUser: dbName(f.user), Prepared: f.prepared, Run: rec.Run, Reason: rec.Reason})
 	}
 	if err := t.g.d.Store.RecordCommands(out); err != nil {
 		t.g.d.Log.Error("SQL statements were not recorded", "session", rec.ID, "statements", len(out), "err", err)

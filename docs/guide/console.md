@@ -57,7 +57,7 @@ Use the **Overview** to check what needs attention. Each page in the sidebar man
 - **Monitoring**: **Monitors**, **Alerts** (with silences and resolved alerts as views), **Status pages**, **Maintenance**, **Probe locations** and **Notification channels**.
 - **Machines**: **Machines**, **Terminal**, **Kubernetes clusters**, **Jobs** and **Access rules**.
 - **Vault**: **Items**, **Collections**, **Send**, **Emergency access**, **Tools** (the generator, import and export) and **Reports**.
-- **Audit**: **Sessions**, **Command records**, **File transfers**, **Sign-ins**, the **Audit log** and **Changes**.
+- **Audit**: the **Timeline** ([Reconstruct what happened](reconstruct.md)), **Sessions**, **Command records**, **File transfers**, **Sign-ins**, the **Audit log** and **Changes**.
 - **Administration**: **People**, **Groups**, **Agents**, **Tokens**, **Settings**, and **MCP** and **API**, how agents and programs reach Beacon.
 
 Groups fold away; the one holding the current page stays open.

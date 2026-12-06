@@ -116,7 +116,7 @@ func (g *Gate) OpenKubeSession(who Actor, t KubeTarget, terminate func()) (*Kube
 	now := g.now()
 	s := &session{g: g, who: who, cols: t.Cols, rows: t.Rows, pty: t.TTY, rec: store.SessionRecord{ID: newID(now), Agent: who.Name,
 		Principal: who.Key, Credential: who.Cred, Via: who.Via, Machine: store.ClusterTarget(t.Cluster), Account: t.where(),
-		Cluster: t.Cluster, Namespace: t.Namespace, Pod: t.Pod, Container: t.Container, Started: now.UTC()}}
+		Cluster: t.Cluster, Namespace: t.Namespace, Pod: t.Pod, Container: t.Container, Started: now.UTC(), Run: who.Run, Reason: who.Reason}}
 	s.terminate = terminate
 	s.stop = func(error) { terminate() }
 	if err := s.start(t.Kind, t.Command); err != nil {

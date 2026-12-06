@@ -96,10 +96,28 @@ func (s *Store) SignIns(f SignInFilter) ([]SignIn, int, error) {
 	}
 	out := make([]SignIn, 0, len(got))
 	for _, e := range got {
-		out = append(out, SignIn{Seq: e.Seq, Time: e.Time, Username: e.Actor, Agent: e.Context, Kind: e.Object, Method: e.Via,
-			Result: e.Action, Address: e.IP, UserAgent: e.Client, Detail: e.Detail})
+		out = append(out, signInOf(e))
 	}
 	return out, total, nil
+}
+
+func signInOf(e events.Event) SignIn {
+	return SignIn{Seq: e.Seq, Time: e.Time, Username: e.Actor, Agent: e.Context, Kind: e.Object, Method: e.Via,
+		Result: e.Action, Address: e.IP, UserAgent: e.Client, Detail: e.Detail}
+}
+
+// SignInsWhere returns the attempts f selects (Actor is the username, Object the kind, Action the
+// result), in f's order: what a timeline pages through.
+func (s *Store) SignInsWhere(f events.Filter) ([]SignIn, error) {
+	got, _, err := s.signIns.Query(f)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SignIn, 0, len(got))
+	for _, e := range got {
+		out = append(out, signInOf(e))
+	}
+	return out, nil
 }
 
 // PruneSignIns removes the attempts older than retention, keeping the chain verifiable.

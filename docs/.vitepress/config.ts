@@ -69,6 +69,7 @@ const parts = (zh: boolean): Part[] => {
           p('/guide/on-call', 'Put an agent on call', '让 Agent 值班'),
           p('/guide/drills', 'Rehearse an outage', '演练一次故障'),
           p('/guide/console', 'Review what agents did', '复查 Agent 做了什么'),
+          p('/guide/reconstruct', 'Reconstruct what happened', '还原发生了什么'),
         ),
         g(
           'Machines and the SSH channel',

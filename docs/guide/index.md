@@ -32,7 +32,7 @@ Through Beacon's SSH channel the agent still uses its own `ssh`, `scp` and `rsyn
 
 The agent's commands scroll past in a terminal nobody was watching, and the agent remembers nothing between sessions.
 
-Beacon records every session and replays it in the browser. It splits an interactive shell into commands with their exit codes, and keeps the agent's notes on the alert. You review the work afterwards, instead of approving each step in advance.
+Beacon records every session and replays it in the browser. It splits an interactive shell into commands with their exit codes, and keeps the agent's notes on the alert. You review the work afterwards, instead of approving each step in advance: one timeline puts every session, command, file change and request of a window or an agent run in order, with each command's output, each file's diff and the reason the agent gave ([Reconstruct what happened](reconstruct.md)).
 
 ## What Beacon is not
 
