@@ -72,55 +72,76 @@ func (g *Gate) forwardRedis(ctx context.Context, client *chanConn, who Actor, d 
 func oneLineText(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // redisPeekUser reads, without consuming it, the user the client's first command names: AUTH user …, or
-// HELLO … AUTH user …; "" when it names none. It waits for the first command's first line, and reads no
-// further than the buffer holds.
+// HELLO … AUTH user …; "" when it names none. It waits for the first command's bytes as they come, until
+// it can tell, reading no further than the reader's buffer holds.
 func redisPeekUser(in *bufio.Reader) (string, error) {
-	if _, err := in.Peek(1); err != nil {
-		return "", err
+	for n := 1; ; {
+		if _, err := in.Peek(n); err != nil {
+			return "", err
+		}
+		b, _ := in.Peek(in.Buffered()) // all that has come
+		if user, told := redisFirstUser(b); told {
+			return user, nil
+		}
+		if len(b) >= in.Size() {
+			return "", nil // a first command over the buffer names no user Beacon reads
+		}
+		n = len(b) + 1 // wait for a byte more
 	}
-	b, _ := in.Peek(in.Buffered())
-	if len(b) == 0 || b[0] != '*' { // inline: AUTH user password
-		line, _, _ := strings.Cut(string(b), "\n")
+}
+
+// redisFirstUser reads the user a command's first bytes name; told is false while more of the command
+// is needed to tell.
+func redisFirstUser(b []byte) (user string, told bool) {
+	if b[0] != '*' { // inline: AUTH user password, one line
+		line, _, complete := strings.Cut(string(b), "\n")
+		if !complete {
+			return "", false
+		}
 		args, err := resp.Split(line)
 		if err != nil || len(args) < 3 || !strings.EqualFold(args[0], "AUTH") {
-			return "", nil //nolint:nilerr // a line that names no user names none
+			return "", true
 		}
-		return args[1], nil
+		return args[1], true
+	}
+	head, rest, complete := strings.Cut(string(b), "\r\n")
+	if !complete {
+		return "", false
+	}
+	count, err := strconv.Atoi(head[1:])
+	if err != nil || count < 1 {
+		return "", true
 	}
 	var args []string
-	rest := b
-	for len(args) < 8 {
-		line, after, ok := strings.Cut(string(rest), "\r\n")
-		if !ok {
-			break
-		}
-		if len(args) == 0 && strings.HasPrefix(line, "*") {
-			rest = []byte(after)
-			args = append(args, "")
-			continue
+	for len(args) < min(count, 8) {
+		line, after, complete := strings.Cut(rest, "\r\n")
+		if !complete {
+			return "", false
 		}
 		n, err := strconv.Atoi(strings.TrimPrefix(line, "$"))
-		if err != nil || !strings.HasPrefix(line, "$") || n < 0 || n+2 > len(after) {
-			break
+		if err != nil || !strings.HasPrefix(line, "$") || n < 0 {
+			return "", true // not Redis's protocol: the relay says so
+		}
+		if n+2 > len(after) {
+			return "", false
 		}
 		args = append(args, after[:n])
-		rest = []byte(after[n+2:])
+		rest = after[n+2:]
+		if len(args) == 1 && !strings.EqualFold(args[0], "AUTH") && !strings.EqualFold(args[0], "HELLO") {
+			return "", true // another command names no user
+		}
 	}
-	if len(args) < 2 {
-		return "", nil
-	}
-	args = args[1:]
 	switch {
 	case strings.EqualFold(args[0], "AUTH") && len(args) >= 3:
-		return args[1], nil
+		return args[1], true
 	case strings.EqualFold(args[0], "HELLO"):
 		for i := 1; i+1 < len(args); i++ {
 			if strings.EqualFold(args[i], "AUTH") {
-				return args[i+1], nil
+				return args[i+1], true
 			}
 		}
 	}
-	return "", nil
+	return "", true
 }
 
 // redisArg is an argument of a command: kept (b), or passed on as it came (big), and its size.
