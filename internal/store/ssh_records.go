@@ -48,7 +48,10 @@ type CommandRecord struct {
 	DatabaseUser string    `json:"database_user,omitempty"`
 	Prepared     bool      `json:"prepared,omitempty"`
 	Rows         *int64    `json:"rows,omitempty"`
-	Error        string    `json:"error,omitempty"`
+	// Reply is, for a Redis command, the type of the server's reply and its size (array of 3, bulk
+	// string of 12 bytes, integer, nil): its value is not kept.
+	Reply string `json:"reply,omitempty"`
+	Error string `json:"error,omitempty"`
 	// Run is the agent run the client said the command was for, and Reason why (run.go).
 	Run    string `json:"run,omitempty"`
 	Reason string `json:"reason,omitempty"`
@@ -63,7 +66,7 @@ func (c CommandRecord) MarshalJSON() ([]byte, error) {
 		plain
 		Ms *int64 `json:"duration_ms,omitempty"`
 	}{plain: plain(c)}
-	if c.Ms != 0 || c.Exit != nil || c.Rows != nil || c.Error != "" {
+	if c.Ms != 0 || c.Exit != nil || c.Rows != nil || c.Reply != "" || c.Error != "" {
 		ms := c.Ms
 		out.Ms = &ms
 	}
@@ -93,6 +96,7 @@ type commandContext struct {
 	DatabaseUser string  `json:"database_user,omitempty"`
 	Prepared     bool    `json:"prepared,omitempty"`
 	Rows         *int64  `json:"rows,omitempty"`
+	Reply        string  `json:"reply,omitempty"`
 	Error        string  `json:"error,omitempty"`
 	Run          string  `json:"run,omitempty"`
 	Reason       string  `json:"reason,omitempty"`
@@ -123,7 +127,7 @@ func (s *Store) commandEvent(r CommandRecord) events.Event {
 	}
 	c, _ := json.Marshal(commandContext{Session: r.Session, Offset: r.Offset, Agent: r.Agent, Principal: r.Principal, Account: r.Account,
 		Exit: r.Exit, Ms: r.Ms, Rule: r.Rule, Database: r.Database, DatabaseUser: r.DatabaseUser, Prepared: r.Prepared,
-		Rows: r.Rows, Error: r.Error, Run: r.Run, Reason: r.Reason})
+		Rows: r.Rows, Reply: r.Reply, Error: r.Error, Run: r.Run, Reason: r.Reason})
 	return events.Event{Time: r.Time, Actor: r.Actor, OnBehalf: r.Person, Via: r.Via, Action: r.Kind,
 		Object: r.Machine, Detail: r.Command, Reason: r.Risk, Context: string(c)}
 }
@@ -178,7 +182,7 @@ func commandOf(e events.Event) CommandRecord {
 	return CommandRecord{Seq: e.Seq, Time: e.Time, Session: c.Session, Offset: c.Offset, Actor: e.Actor, Person: e.OnBehalf,
 		Agent: c.Agent, Principal: c.Principal, Via: e.Via, Kind: e.Action, Machine: e.Object, Account: c.Account, Command: e.Detail,
 		Exit: c.Exit, Ms: c.Ms, Risk: e.Reason, Rule: c.Rule, Database: c.Database, DatabaseUser: c.DatabaseUser, Prepared: c.Prepared,
-		Rows: c.Rows, Error: c.Error, Run: c.Run, Reason: c.Reason}
+		Rows: c.Rows, Reply: c.Reply, Error: c.Error, Run: c.Run, Reason: c.Reason}
 }
 
 // CommandRecordsWhere returns the command records f selects (Object is the machine, Action the kind,

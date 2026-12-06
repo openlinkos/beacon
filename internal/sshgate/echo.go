@@ -61,8 +61,14 @@ func (e *echoer) line(r store.SessionRecord) string {
 			n = r.Database.Statements
 		}
 		db, _ := store.TargetDatabase(r.Machine)
-		if r.Database != nil && r.Database.Unrecorded != "" {
+		commands := r.Database != nil && (r.Database.Kind == store.DatabaseMongoDB || r.Database.Kind == store.DatabaseRedis) // not SQL
+		switch {
+		case r.Database != nil && r.Database.Unrecorded != "" && commands:
+			return i18n.T(lang, "used database %s as %s: %d commands recorded, and no more because %s", db, r.Account, n, unrecordedText(lang, r.Database.Unrecorded))
+		case r.Database != nil && r.Database.Unrecorded != "":
 			return i18n.T(lang, "used database %s as %s: %d SQL statements recorded, and no more because %s", db, r.Account, n, unrecordedText(lang, r.Database.Unrecorded))
+		case commands:
+			return i18n.T(lang, "used database %s as %s: %d commands", db, r.Account, n)
 		}
 		return i18n.T(lang, "used database %s as %s: %d SQL statements", db, r.Account, n)
 	case "forward":

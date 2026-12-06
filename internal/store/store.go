@@ -1216,7 +1216,7 @@ func (r SessionRecord) DiffName(n int) string {
 // and the database the client signed in to, how many statements it recorded, and, when it stopped
 // reading before the forward ended, why (Unrecorded): the statements after that point are not recorded.
 type ForwardDatabase struct {
-	Kind       string `json:"kind"` // postgres or mysql
+	Kind       string `json:"kind"` // the engine: postgres, mysql, sqlserver, mongodb or redis
 	User       string `json:"user,omitempty"`
 	Name       string `json:"name,omitempty"`
 	Statements int    `json:"statements"`

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-42e91459
+sourceHash: sha256-51636dc3
 ---
 
 # REST API
@@ -306,21 +306,21 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 
 ## 数据库 {#databases}
 
-Beacon 保管登录凭据的 PostgreSQL 和 MySQL 数据库，人和 Agent 通过 Beacon 使用它们，不持有密码（[数据库](../guide/databases.md)）。登录凭据只写不读：每个账号只给出 `login_set`、`login_set_at` 和 `login_set_by`。
+Beacon 保管登录凭据的 PostgreSQL、MySQL、SQL Server、MongoDB 和 Redis 数据库，人和 Agent 通过 Beacon 使用它们，不持有密码（[数据库](../guide/databases.md)）。登录凭据只写不读：每个账号只给出 `login_set`、`login_set_at` 和 `login_set_by`。
 
 | 路由 | 作用域 | 作用 |
 | --- | --- | --- |
-| `GET /api/v1/databases` | `status:read` 或 `machines:ssh` | 数据库：能修改它们的人和所有者看到全部，其他人看到访问规则给了他们的。每个都有 `engine`、`address`、`via`、`tls`、`default_database`、`accounts`（每个带 `use`，即调用者能否以它使用）、`labels`、`groups`、`critical`、`use`，以及 `forward`：给调用者自己的客户端把本地端口转发到它的 `ssh` 命令 |
-| `POST /api/v1/databases` | `machines:write`，且能访问全部机器 | 添加数据库：`name`、`engine`（`postgres`、`mysql`）、`address`（`host` 或 `host:port`）、`via`（到达它所经的机器）、`tls`（`off`、`require`、`verify`）、`ca`（PEM，用于 `verify`）、`tls_server_name`、`default_database`、`accounts`（名称和备注）、`labels`、`groups`、`critical`（所有者）、`note`、`replace`。从 Beacon 主机到达、位于本机地址上的数据库会被拒绝（`machine.forbidden`）。写入审计（`database_add`）并回显到聊天群 |
+| `GET /api/v1/databases` | `status:read` 或 `machines:ssh` | 数据库：能修改它们的人和所有者看到全部，其他人看到访问规则给了他们的。每个都有 `engine`、`address`、`via`、`tls`、`default_database`、`auth_source`（MongoDB 的）、`accounts`（每个带 `use`，即调用者能否以它使用）、`labels`、`groups`、`critical`、`use`，以及 `forward`：给调用者自己的客户端把本地端口转发到它的 `ssh` 命令 |
+| `POST /api/v1/databases` | `machines:write`，且能访问全部机器 | 添加数据库：`name`、`engine`（`postgres`、`mysql`、`sqlserver`、`mongodb`、`redis`）、`address`（`host` 或 `host:port`，默认用引擎的端口）、`via`（到达它所经的机器）、`tls`（`off`、`require`、`verify`）、`ca`（PEM，用于 `verify`）、`tls_server_name`、`default_database`（Redis 为一个数字）、`auth_source`（MongoDB 的：定义它的用户的那个数据库；不写：`admin`）、`accounts`（名称和备注）、`labels`、`groups`、`critical`（所有者）、`note`、`replace`。从 Beacon 主机到达、位于本机地址上的数据库会被拒绝（`machine.forbidden`）。写入审计（`database_add`）并回显到聊天群 |
 | `GET /api/v1/databases/{name}` | `status:read` 或 `machines:ssh` | 一个数据库；调用者无权查看时返回 `database.not_found` |
-| `PATCH /api/v1/databases/{name}` | `machines:write`，且能访问全部机器 | 修改给出的字段。修改 `address`、`via` 或 TLS 会忘掉它保管的全部登录凭据；按名称保留的账号保留它的登录凭据。`if_version` 拒绝过时的修改（`database.changed`）。写入审计（`database_update`） |
+| `PATCH /api/v1/databases/{name}` | `machines:write`，且能访问全部机器 | 修改给出的字段。修改 `address`、`via` 或 TLS 会忘掉它保管的全部登录凭据（修改 `auth_source` 不会：还是同一台服务器）；按名称保留的账号保留它的登录凭据。`if_version` 拒绝过时的修改（`database.changed`）。写入审计（`database_update`） |
 | `DELETE /api/v1/databases/{name}` | `machines:write`，且能访问全部机器 | 移除数据库和它的登录凭据：在它上面打开的一切都会关闭。写入审计（`database_remove`） |
 | `PUT /api/v1/databases/{name}/accounts/{account}/login` | `machines:write`，且是人 | 保管 Beacon 以这个账号登录时用的凭据：`user` 和 `password`（不写的保留已保管的）。密封保存，从不返回。写入审计（`database_login_set`）并回显到聊天群 |
 | `DELETE /api/v1/databases/{name}/accounts/{account}/login` | `machines:write`，且是人 | 忘掉这个账号的登录凭据。写入审计（`database_login_clear`） |
 | `POST /api/v1/databases/{name}/accounts/{account}/check` | `machines:ssh` 并有规则以这个账号给了这个数据库，或 `machines:write` 且能访问全部机器 | 按执行语句的路径（从 Beacon 主机或经它所经的机器，按它的 TLS 设置）用 Beacon 保管的凭据以这个账号登录，随即退出：不执行任何语句，也不打开会话。`status` 为 `ready`、`no_login`、`unreachable`、`tls_failed`、`login_refused` 或 `protocol_error`，登录成功时带 `server_version`，否则带 `problem`；从不包含登录凭据。检查前后都写入审计（`database_check`），写不进时返回 `database.check_unavailable` |
-| `POST /api/v1/databases/{name}/run` | `machines:ssh`，并有规则以这个账号给了这个数据库 | 执行一条语句：`statement`、`account`（不写：调用者能用的那一个）、`database`（服务器上的）、`timeout`（默认 60 秒，最多 600）、`rows`（回答里的行数：默认 100，最多 1000）。回答里有 `columns`、`rows`（文本；NULL 为 null）、`row_count`、`tag`、服务器的 `error`、`timed_out`、`duration_ms`、`session`、`command`（它的记录，输出是完整结果的文本），回答的行数少于语句返回的行数时还有 `next`。`database.no_login`、`database.sign_in`、`database.unreachable`、`access.denied`。对应 MCP 中带 `database` 的 `run_command` |
+| `POST /api/v1/databases/{name}/run` | `machines:ssh`，并有规则以这个账号给了这个数据库 | 执行一条语句：`statement`（MongoDB 为 JSON 格式的命令文档，Redis 为一行命令）、`account`（不写：调用者能用的那一个）、`database`（服务器上的；MongoDB 不写时用默认数据库，否则是 `admin`）、`timeout`（默认 60 秒，最多 600）、`rows`（回答里的行数：默认 100，最多 1000；MongoDB 指文档，Redis 指元素）。回答里有 `columns`、`rows`（文本；NULL 为 null），或者对 MongoDB 和 Redis 是 `reply`（JSON：MongoDB 的为宽松模式的 Extended JSON）和 `reply_type`（Redis 的），以及 `row_count`、`tag`、服务器的 `error`、`timed_out`、`duration_ms`、`session`、`command`（它的记录，输出是完整结果的文本），回答的行数少于语句返回的行数时还有 `next`。`database.no_login`、`database.sign_in`、`database.unreachable`、`access.denied`。对应 MCP 中带 `database` 的 `run_command` |
 
-每次连接是一个 `database` 类型的会话，机器是 `database:NAME`，账号是数据库的账号，审计条目是 `database_session`；每条语句是一条 `sql` 类型的命令记录，带 `rows` 或 `error` 以及 `duration_ms`（不到一毫秒为 0），用 `GET /api/v1/commands?machine=database:NAME&kind=sql` 读取，在时间线上用 `database=NAME` 筛选。
+每次连接是一个 `database` 类型的会话，机器是 `database:NAME`，账号是数据库的账号，审计条目是 `database_session`；每条语句或命令是一条 `sql` 类型的命令记录，带 `rows`（MongoDB 的文档数）、`reply`（Redis 回复的类型和大小）或 `error` 以及 `duration_ms`（不到一毫秒为 0），用 `GET /api/v1/commands?machine=database:NAME&kind=sql` 读取，在时间线上用 `database=NAME` 筛选。
 
 ## 管理分享链接 {#manage-share-links}
 

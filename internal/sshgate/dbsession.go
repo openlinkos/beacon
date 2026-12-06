@@ -105,6 +105,9 @@ func crlf(s string) string {
 func (ds *dbSession) statement(f dbStatement, answer string) uint64 {
 	s := ds.s
 	text := sqlText(f.text)
+	if ds.d.Engine == store.DatabaseRedis || ds.d.Engine == store.DatabaseMongoDB {
+		text = recordText(f.text) // a command as its reader wrote it, its secrets out already
+	}
 	ds.mu.Lock()
 	user, database := ds.user, ds.name
 	ds.statements++
@@ -141,8 +144,8 @@ func (ds *dbSession) statement(f dbStatement, answer string) uint64 {
 	}
 	seq, err := ds.g.d.Store.RecordCommandSeq(store.CommandRecord{Time: at.UTC(), Session: rec.ID, Offset: off, Actor: rec.Agent,
 		Person: person, Agent: agent, Principal: rec.Principal, Via: rec.Via, Kind: store.KindSQL, Machine: rec.Machine, Account: rec.Account,
-		Command: text, Database: dbName(database), DatabaseUser: dbName(user), Prepared: f.prepared, Rows: f.rows, Error: f.err, Ms: f.ms,
-		Run: rec.Run, Reason: rec.Reason})
+		Command: text, Database: dbName(database), DatabaseUser: dbName(user), Prepared: f.prepared, Rows: f.rows, Reply: f.reply, Error: f.err,
+		Ms: f.ms, Run: rec.Run, Reason: rec.Reason})
 	if err != nil {
 		ds.g.d.Log.Error("a SQL statement was not recorded", "session", rec.ID, "err", err)
 		return 0
@@ -161,6 +164,8 @@ func outcomeLine(f dbStatement) string {
 		return "-- error " + f.err + " (" + took + ")"
 	case f.prepared && f.rows == nil:
 		return "-- prepared (" + took + ")"
+	case f.reply != "":
+		return "-- " + f.reply + " (" + took + ")"
 	case f.rows != nil:
 		n := *f.rows
 		if n == 1 {

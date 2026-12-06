@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c24b0d2e
+sourceHash: sha256-40b64708
 ---
 
 # 给 Agent 一台机器
@@ -348,7 +348,7 @@ Ansible 的 `become` 在机器上运行 `sudo`，和其他命令一样：账号�
 
 ## 连数据库 {#databases}
 
-想不持有密码就使用 PostgreSQL 或 MySQL 数据库，并且即使服务器要求 TLS，也让每条语句连同它的行数或错误都被记录下来，就让 Beacon 保管它的登录凭据、替你登录：见[数据库](databases.md)。本节讲的是另一种适用于任何数据库的方式：经机器转发到它的端口，由客户端持有登录凭据。
+想不持有密码就使用 PostgreSQL、MySQL、SQL Server、MongoDB 或 Redis 数据库，并且即使服务器要求 TLS，也让每条语句或命令连同它的结果都被记录下来，就让 Beacon 保管它的登录凭据、替你登录：见[数据库](databases.md)。本节讲的是另一种适用于任何数据库的方式：经机器转发到它的端口，由客户端持有登录凭据。
 
 数据库要通过能访问它的那台机器、用端口转发连接，这个人或 Agent 需要能访问那台机器。以 `db-1` 上的 PostgreSQL 为例：
 

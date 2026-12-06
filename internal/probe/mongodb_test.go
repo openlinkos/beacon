@@ -19,25 +19,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/bson"
+	"github.com/openlinkos/beacon/internal/mongowire"
 	"github.com/openlinkos/beacon/internal/scram/scramtest"
 )
 
 // ---- mongodb: fake servers that speak OP_MSG
-
-func bsonDouble(name string, v float64) []byte {
-	return bsonElem(0x01, name, binary.LittleEndian.AppendUint64(nil, math.Float64bits(v)))
-}
-
-func bsonInt64(name string, v int64) []byte {
-	return bsonElem(0x12, name, binary.LittleEndian.AppendUint64(nil, uint64(v)))
-}
 
 // mongoReply writes doc as the OP_MSG answering header h.
 func mongoReply(c net.Conn, h [16]byte, doc []byte) error {
 	out := binary.LittleEndian.AppendUint32(nil, uint32(16+5+len(doc)))
 	out = binary.LittleEndian.AppendUint32(out, 7)
 	out = append(out, h[4:8]...)
-	out = binary.LittleEndian.AppendUint32(out, opMsg)
+	out = binary.LittleEndian.AppendUint32(out, mongowire.OpMsg)
 	out = append(binary.LittleEndian.AppendUint32(out, 0), 0)
 	_, err := c.Write(append(out, doc...))
 	return err
@@ -56,14 +50,14 @@ func mongoRead(c net.Conn) ([16]byte, []byte, error) {
 	return h, rest[5:], nil
 }
 
-func fakeMongo(answer func(cmd bsonDoc) []byte) func(net.Conn) {
+func fakeMongo(answer func(cmd bson.Doc) []byte) func(net.Conn) {
 	return func(c net.Conn) {
 		for {
 			h, raw, err := mongoRead(c)
 			if err != nil {
 				return
 			}
-			cmd, err := parseBSON(raw)
+			cmd, err := bson.Parse(raw)
 			if err != nil {
 				return
 			}
@@ -75,17 +69,17 @@ func fakeMongo(answer func(cmd bsonDoc) []byte) func(net.Conn) {
 }
 
 func TestMongoDB(t *testing.T) {
-	topology := bsonDocument(bsonElem(0x07, "processId", make([]byte, 12)), bsonElem(0x12, "counter", make([]byte, 8)))
-	hosts := bsonDocument(bsonString("0", "db1.example.com:27017"), bsonString("1", "db2.example.com:27017"))
-	primary := func(isPrimary bool) func(bsonDoc) []byte {
-		return func(cmd bsonDoc) []byte {
-			if cmd.num("hello") != 1 || cmd.str("$db") != "admin" {
-				return bsonDocument(bsonDouble("ok", 0), bsonString("errmsg", "unexpected command"))
+	topology := bson.Document(bson.Elem(0x07, "processId", make([]byte, 12)), bson.Elem(0x12, "counter", make([]byte, 8)))
+	hosts := bson.Document(bson.String("0", "db1.example.com:27017"), bson.String("1", "db2.example.com:27017"))
+	primary := func(isPrimary bool) func(bson.Doc) []byte {
+		return func(cmd bson.Doc) []byte {
+			if cmd.Num("hello") != 1 || cmd.Str("$db") != "admin" {
+				return bson.Document(bson.Double("ok", 0), bson.String("errmsg", "unexpected command"))
 			}
-			return bsonDocument(bsonBool("isWritablePrimary", isPrimary), bsonElem(0x03, "topologyVersion", topology),
-				bsonElem(0x04, "hosts", hosts), bsonString("setName", "rs0"), bsonElem(0x09, "localTime", make([]byte, 8)),
-				bsonElem(0x0b, "re", []byte("a.*\x00i\x00")), bsonElem(0x0a, "nothing", nil), bsonInt32("maxWireVersion", 21),
-				bsonElem(0x05, "bin", append(binary.LittleEndian.AppendUint32(nil, 3), 0, 1, 2, 3)), bsonDouble("ok", 1))
+			return bson.Document(bson.Bool("isWritablePrimary", isPrimary), bson.Elem(0x03, "topologyVersion", topology),
+				bson.Elem(0x04, "hosts", hosts), bson.String("setName", "rs0"), bson.Elem(0x09, "localTime", make([]byte, 8)),
+				bson.Elem(0x0b, "re", []byte("a.*\x00i\x00")), bson.Elem(0x0a, "nothing", nil), bson.Int32("maxWireVersion", 21),
+				bson.Elem(0x05, "bin", append(binary.LittleEndian.AppendUint32(nil, 3), 0, 1, 2, 3)), bson.Double("ok", 1))
 		}
 	}
 	p := &Prober{}
@@ -98,18 +92,18 @@ func TestMongoDB(t *testing.T) {
 	}
 	wantReason(t, "a JSON query of hello", runService(t, p, query("hosts[1]", "==", "db2.example.com:27017"), secondary), "")
 	wantReason(t, "a JSON query of hello, not holding", runService(t, p, query("setName", "==", "rs1"), secondary), ReasonJSON)
-	old := serveFake(t, fakeMongo(func(cmd bsonDoc) []byte {
-		if cmd.num("isMaster") == 1 {
-			return bsonDocument(bsonBool("ismaster", true), bsonInt32("ok", 1))
+	old := serveFake(t, fakeMongo(func(cmd bson.Doc) []byte {
+		if cmd.Num("isMaster") == 1 {
+			return bson.Document(bson.Bool("ismaster", true), bson.Int32("ok", 1))
 		}
-		return bsonDocument(bsonDouble("ok", 0), bsonString("errmsg", "no such command: 'hello'"), bsonInt32("code", 59))
+		return bson.Document(bson.Double("ok", 0), bson.String("errmsg", "no such command: 'hello'"), bson.Int32("code", 59))
 	}))
 	wantReason(t, "isMaster", runService(t, p, Module{Prober: "mongodb", MongoDB: MongoDBModule{RequirePrimary: true}}, old), "")
-	refusing := serveFake(t, fakeMongo(func(bsonDoc) []byte {
-		return bsonDocument(bsonDouble("ok", 0), bsonString("errmsg", "command hello requires authentication"), bsonInt32("code", 13))
+	refusing := serveFake(t, fakeMongo(func(bson.Doc) []byte {
+		return bson.Document(bson.Double("ok", 0), bson.String("errmsg", "command hello requires authentication"), bson.Int32("code", 13))
 	}))
 	wantReason(t, "unauthorised", runService(t, p, Module{Prober: "mongodb"}, refusing), ReasonAuth)
-	broken := serveFake(t, fakeMongo(func(bsonDoc) []byte { return []byte{9, 0, 0, 0, 0x42, 'x', 0, 0, 0} }))
+	broken := serveFake(t, fakeMongo(func(bson.Doc) []byte { return []byte{9, 0, 0, 0, 0x42, 'x', 0, 0, 0} }))
 	wantReason(t, "unreadable BSON", runService(t, p, Module{Prober: "mongodb"}, broken), ReasonProtocol)
 
 	cfg, pool := fakeTLS(t)
@@ -132,7 +126,7 @@ type mongoServer struct {
 	wire           int32    // hello's maxWireVersion: 21 when 0
 	badSignature   bool
 	emptyExchange  bool // does not skip the empty exchange
-	answer         func(name string, cmd bsonDoc, raw []byte) []byte
+	answer         func(name string, cmd bson.Doc, raw []byte) []byte
 
 	mu   sync.Mutex
 	runs []string // each command after the sign-in, as JSON, and the mechanism signed in with
@@ -158,7 +152,7 @@ func (s *mongoServer) userMechs() []string {
 }
 
 func mongoFailure(code int32, name, msg string) []byte {
-	return bsonDocument(bsonDouble("ok", 0), bsonString("errmsg", msg), bsonInt32("code", code), bsonString("codeName", name))
+	return bson.Document(bson.Double("ok", 0), bson.String("errmsg", msg), bson.Int32("code", code), bson.String("codeName", name))
 }
 
 func (s *mongoServer) serve(c net.Conn) {
@@ -169,12 +163,12 @@ func (s *mongoServer) serve(c net.Conn) {
 		if err != nil {
 			return
 		}
-		cmd, err := parseBSON(raw)
+		cmd, err := bson.Parse(raw)
 		if err != nil {
 			return
 		}
 		var name string
-		_ = bsonEach(raw, func(_ byte, n string, _ []byte) bool { name = n; return false })
+		_ = bson.Each(raw, func(_ byte, n string, _ []byte) bool { name = n; return false })
 		var out []byte
 		switch name {
 		case "hello":
@@ -182,17 +176,17 @@ func (s *mongoServer) serve(c net.Conn) {
 			if wire == 0 {
 				wire = 21
 			}
-			elems := [][]byte{bsonBool("isWritablePrimary", true), bsonInt32("maxWireVersion", wire)}
-			if asked := cmd.str("saslSupportedMechs"); asked == "admin."+s.user && !s.silentMechs {
+			elems := [][]byte{bson.Bool("isWritablePrimary", true), bson.Int32("maxWireVersion", wire)}
+			if asked := cmd.Str("saslSupportedMechs"); asked == "admin."+s.user && !s.silentMechs {
 				var mechs [][]byte
 				for i, m := range s.userMechs() {
-					mechs = append(mechs, bsonString(string(rune('0'+i)), m))
+					mechs = append(mechs, bson.String(string(rune('0'+i)), m))
 				}
-				elems = append(elems, bsonElem(0x04, "saslSupportedMechs", bsonDocument(mechs...)))
+				elems = append(elems, bson.Elem(0x04, "saslSupportedMechs", bson.Document(mechs...)))
 			}
-			out = bsonDocument(append(elems, bsonDouble("ok", 1))...)
+			out = bson.Document(append(elems, bson.Double("ok", 1))...)
 		case "saslStart":
-			mech := cmd.str("mechanism")
+			mech := cmd.Str("mechanism")
 			var h func() hash.Hash
 			password := s.password
 			switch mech {
@@ -202,41 +196,41 @@ func (s *mongoServer) serve(c net.Conn) {
 				sum := md5.Sum([]byte(s.user + ":mongo:" + s.password))
 				h, password = sha1.New, hex.EncodeToString(sum[:])
 			}
-			if h == nil || !slices.Contains(s.userMechs(), mech) || cmd.str("$db") != "admin" {
+			if h == nil || !slices.Contains(s.userMechs(), mech) || cmd.Str("$db") != "admin" {
 				out = mongoFailure(334, "MechanismUnavailable", "Unable to use "+mech+" based authentication for user")
 				break
 			}
 			srv = scramtest.NewServer(h, s.user, password)
 			srv.BadSignature = s.badSignature
-			first, ok := srv.First(string(cmd.bin("payload")))
+			first, ok := srv.First(string(cmd.Bin("payload")))
 			if !ok {
 				out = mongoFailure(18, "AuthenticationFailed", "Authentication failed.")
 				break
 			}
 			s.note(mech)
-			out = bsonDocument(bsonInt32("conversationId", 1), bsonBool("done", false), bsonBinary("payload", []byte(first)), bsonDouble("ok", 1))
+			out = bson.Document(bson.Int32("conversationId", 1), bson.Bool("done", false), bson.Binary("payload", []byte(first)), bson.Double("ok", 1))
 		case "saslContinue":
 			switch {
-			case srv == nil || cmd.num("conversationId") != 1:
+			case srv == nil || cmd.Num("conversationId") != 1:
 				out = mongoFailure(17, "ProtocolError", "No SASL session state found")
 			case signedIn:
-				out = bsonDocument(bsonInt32("conversationId", 1), bsonBool("done", true), bsonBinary("payload", nil), bsonDouble("ok", 1))
+				out = bson.Document(bson.Int32("conversationId", 1), bson.Bool("done", true), bson.Binary("payload", nil), bson.Double("ok", 1))
 			default:
-				final, ok := srv.Final(string(cmd.bin("payload")))
+				final, ok := srv.Final(string(cmd.Bin("payload")))
 				if !ok {
 					out = mongoFailure(18, "AuthenticationFailed", "Authentication failed.")
 					break
 				}
 				signedIn = true
-				out = bsonDocument(bsonInt32("conversationId", 1), bsonBool("done", !s.emptyExchange), bsonBinary("payload", []byte(final)),
-					bsonDouble("ok", 1))
+				out = bson.Document(bson.Int32("conversationId", 1), bson.Bool("done", !s.emptyExchange), bson.Binary("payload", []byte(final)),
+					bson.Double("ok", 1))
 			}
 		default:
 			if !signedIn && s.user != "" {
 				out = mongoFailure(13, "Unauthorized", "Command "+name+" requires authentication")
 				break
 			}
-			j, _ := bsonToJSON(raw)
+			j, _ := bson.ToJSON(raw, maxJSONText)
 			s.note(string(j))
 			out = s.answer(name, cmd, raw)
 		}
@@ -250,20 +244,20 @@ func (s *mongoServer) serve(c net.Conn) {
 func serverStatus() []byte {
 	oid, _ := hex.DecodeString("65a1b2c3d4e5f60718293a4b")
 	when := time.Date(2026, 12, 3, 9, 30, 0, 123e6, time.UTC).UnixMilli()
-	return bsonDocument(
-		bsonString("host", "db1.example.com"),
-		bsonString("version", "7.0.5"),
-		bsonDouble("uptime", 12345.5),
-		bsonInt64("uptimeMillis", 12345500123),
-		bsonElem(0x09, "localTime", binary.LittleEndian.AppendUint64(nil, uint64(when))),
-		bsonElem(0x03, "connections", bsonDocument(bsonInt32("current", 42), bsonInt32("available", 838818), bsonInt64("totalCreated", 1<<40))),
-		bsonElem(0x03, "storageEngine", bsonDocument(bsonString("name", "wiredTiger"), bsonBool("persistent", true))),
-		bsonElem(0x04, "tags", bsonDocument(bsonString("0", "a"), bsonInt32("1", 2), bsonElem(0x0a, "2", nil))),
-		bsonElem(0x07, "electionId", oid),
-		bsonElem(0x11, "opTime", binary.LittleEndian.AppendUint64(nil, 1733218200<<32|7)),
-		bsonBinary("token", []byte("hi")),
-		bsonElem(0x13, "ratio", append(binary.LittleEndian.AppendUint64(nil, 15), binary.LittleEndian.AppendUint64(nil, 0x303e000000000000)...)),
-		bsonDouble("ok", 1),
+	return bson.Document(
+		bson.String("host", "db1.example.com"),
+		bson.String("version", "7.0.5"),
+		bson.Double("uptime", 12345.5),
+		bson.Int64("uptimeMillis", 12345500123),
+		bson.Elem(0x09, "localTime", binary.LittleEndian.AppendUint64(nil, uint64(when))),
+		bson.Elem(0x03, "connections", bson.Document(bson.Int32("current", 42), bson.Int32("available", 838818), bson.Int64("totalCreated", 1<<40))),
+		bson.Elem(0x03, "storageEngine", bson.Document(bson.String("name", "wiredTiger"), bson.Bool("persistent", true))),
+		bson.Elem(0x04, "tags", bson.Document(bson.String("0", "a"), bson.Int32("1", 2), bson.Elem(0x0a, "2", nil))),
+		bson.Elem(0x07, "electionId", oid),
+		bson.Elem(0x11, "opTime", binary.LittleEndian.AppendUint64(nil, 1733218200<<32|7)),
+		bson.Binary("token", []byte("hi")),
+		bson.Elem(0x13, "ratio", append(binary.LittleEndian.AppendUint64(nil, 15), binary.LittleEndian.AppendUint64(nil, 0x303e000000000000)...)),
+		bson.Double("ok", 1),
 	)
 }
 
@@ -272,18 +266,18 @@ func mongoModule(d MongoDBModule) Module { return Module{Prober: "mongodb", Mong
 func TestMongoDBSignInAndCommand(t *testing.T) {
 	p := &Prober{SecretsDir: secretsWith(t, "s3cret")}
 	wrong := &Prober{SecretsDir: secretsWith(t, "guess")}
-	answer := func(name string, cmd bsonDoc, _ []byte) []byte {
+	answer := func(name string, cmd bson.Doc, _ []byte) []byte {
 		switch name {
 		case "ping":
-			return bsonDocument(bsonDouble("ok", 1))
+			return bson.Document(bson.Double("ok", 1))
 		case "serverStatus":
 			return serverStatus()
 		case "find":
-			if cmd.str("$db") != "shop" {
+			if cmd.Str("$db") != "shop" {
 				return mongoFailure(26, "NamespaceNotFound", "ns does not exist")
 			}
-			return bsonDocument(bsonElem(0x03, "cursor", bsonDocument(bsonElem(0x04, "firstBatch", bsonDocument(
-				bsonElem(0x03, "0", bsonDocument(bsonString("status", "open"), bsonInt32("n", 3))))))), bsonDouble("ok", 1))
+			return bson.Document(bson.Elem(0x03, "cursor", bson.Document(bson.Elem(0x04, "firstBatch", bson.Document(
+				bson.Elem(0x03, "0", bson.Document(bson.String("status", "open"), bson.Int32("n", 3))))))), bson.Double("ok", 1))
 		}
 		return mongoFailure(59, "CommandNotFound", "no such command: '"+name+"'")
 	}
@@ -385,8 +379,8 @@ func TestMongoDBSignInAndCommand(t *testing.T) {
 // it is larger is refused, and one that stops short fails.
 func TestMongoDBLargeReply(t *testing.T) {
 	big := strings.Repeat("x", 1<<20)
-	s := &mongoServer{answer: func(string, bsonDoc, []byte) []byte {
-		return bsonDocument(bsonString("blob", big), bsonDouble("ok", 1))
+	s := &mongoServer{answer: func(string, bson.Doc, []byte) []byte {
+		return bson.Document(bson.String("blob", big), bson.Double("ok", 1))
 	}}
 	p := &Prober{}
 	m := mongoModule(MongoDBModule{Command: `{"getBlob": 1}`, JSONQuery: &JSONQuery{Path: "blob", Operator: "contains", Value: "xxx"}})
@@ -406,12 +400,12 @@ func TestMongoDBLargeReply(t *testing.T) {
 					return
 				}
 				if i == 0 {
-					_ = mongoReply(c, h, bsonDocument(bsonBool("isWritablePrimary", true), bsonDouble("ok", 1)))
+					_ = mongoReply(c, h, bson.Document(bson.Bool("isWritablePrimary", true), bson.Double("ok", 1)))
 					continue
 				}
 				out := binary.LittleEndian.AppendUint32(nil, n)
 				out = append(out, h[4:8]...)
-				out = binary.LittleEndian.AppendUint32(append(out, h[4:8]...), opMsg)
+				out = binary.LittleEndian.AppendUint32(append(out, h[4:8]...), mongowire.OpMsg)
 				_, _ = c.Write(append(out, make([]byte, send)...))
 				return
 			}
@@ -477,27 +471,27 @@ func TestMongoCommandBSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	var names []string
-	_ = bsonEach(b, func(_ byte, n string, _ []byte) bool { names = append(names, n); return true })
+	_ = bson.Each(b, func(_ byte, n string, _ []byte) bool { names = append(names, n); return true })
 	if !slices.Equal(names, []string{"z", "a", "m"}) {
 		t.Errorf("the order: %q", names)
 	}
 	var types []byte
 	_, arr, _, _ := bsonLookup(b, []pathStep{{key: "a"}})
-	_ = bsonEach(arr, func(t byte, _ string, _ []byte) bool { types = append(types, t); return true })
+	_ = bson.Each(arr, func(t byte, _ string, _ []byte) bool { types = append(types, t); return true })
 	if !bytes.Equal(types, []byte{0x10, 0x12, 0x12, 0x01, 0x01, 0x08, 0x0a, 0x02}) {
 		t.Errorf("the types: % x", types)
 	}
 	if typ, v, _, _ := bsonLookup(b, []pathStep{{key: "m"}}); typ != 0x12 || int64(binary.LittleEndian.Uint64(v)) != -5 {
 		t.Errorf("$numberLong: %x % x", typ, v)
 	}
-	j, err := bsonToJSON(b)
+	j, err := bson.ToJSON(b, maxJSONText)
 	if err != nil || string(j) != `{"z":1,"a":[2147483647,2147483648,-2147483649,1.5,100,true,null,"s"],"m":-5}` {
 		t.Errorf("as JSON: %s %v", j, err)
 	}
 }
 
 func TestBSONToJSON(t *testing.T) {
-	j, err := bsonToJSON(serverStatus())
+	j, err := bson.ToJSON(serverStatus(), maxJSONText)
 	want := `{"host":"db1.example.com","version":"7.0.5","uptime":12345.5,"uptimeMillis":12345500123,"localTime":"2026-12-03T09:30:00.123Z",` +
 		`"connections":{"current":42,"available":838818,"totalCreated":1099511627776},"storageEngine":{"name":"wiredTiger","persistent":true},` +
 		`"tags":["a",2,null],"electionId":"65a1b2c3d4e5f60718293a4b","opTime":{"t":1733218200,"i":7},"token":"aGk=","ratio":"1.5","ok":1}`
@@ -507,15 +501,15 @@ func TestBSONToJSON(t *testing.T) {
 	if !json.Valid(j) {
 		t.Error("not JSON")
 	}
-	deep := bsonDocument()
-	for range maxBSONDepth + 1 {
-		deep = bsonDocument(bsonElem(0x03, "d", deep))
+	deep := bson.Document()
+	for range bson.MaxDepth + 1 {
+		deep = bson.Document(bson.Elem(0x03, "d", deep))
 	}
-	if _, err := bsonToJSON(deep); err == nil {
+	if _, err := bson.ToJSON(deep, maxJSONText); err == nil {
 		t.Error("BSON nested beyond the limit")
 	}
-	odd, err := bsonToJSON(bsonDocument(bsonDouble("nan", math.NaN()), bsonDouble("inf", math.Inf(-1)), bsonElem(0x0b, "re", []byte("^a\x00i\x00")),
-		bsonElem(0x7f, "max", nil)))
+	odd, err := bson.ToJSON(bson.Document(bson.Double("nan", math.NaN()), bson.Double("inf", math.Inf(-1)), bson.Elem(0x0b, "re", []byte("^a\x00i\x00")),
+		bson.Elem(0x7f, "max", nil)), maxJSONText)
 	if err != nil || string(odd) != `{"nan":"NaN","inf":"-Infinity","re":"/^a/i","max":null}` {
 		t.Errorf("odd values: %s %v", odd, err)
 	}
@@ -545,7 +539,7 @@ func TestDecimal128(t *testing.T) {
 		{0x0001ed09bead87c1, 0, "0E-6176"},                              // above 10³⁴-1 in the first form: zero too
 		{0x3040000000000000, 0x0de0b6b3a7640000, "1000000000000000000"}, // 10¹⁸
 	} {
-		if got := decimal128(c.lo, c.hi); got != c.want {
+		if got := bson.Decimal128(c.lo, c.hi); got != c.want {
 			t.Errorf("%016x %016x: %s, want %s", c.hi, c.lo, got, c.want)
 		}
 	}
@@ -565,8 +559,8 @@ func FuzzBSON(f *testing.F) {
 	}
 	steps, _ := parseJSONPath("connections.current")
 	f.Fuzz(func(_ *testing.T, b []byte) {
-		_, _ = bsonToJSON(b)
-		_, _ = parseBSON(b)
+		_, _ = bson.ToJSON(b, maxJSONText)
+		_, _ = bson.Parse(b)
 		_, _, _, _ = bsonLookup(b, steps)
 		_ = bsonQuery(&JSONQuery{Path: "$", Operator: "contains", Value: "x"}, b)
 	})
@@ -583,7 +577,7 @@ func FuzzMongoCommand(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if _, err := bsonToJSON(b); err != nil {
+		if _, err := bson.ToJSON(b, maxJSONText); err != nil {
 			t.Fatalf("%q: %v", s, err)
 		}
 	})

@@ -20,8 +20,8 @@ import (
 	"github.com/openlinkos/beacon/internal/secrets"
 )
 
-// Databases Beacon keeps the logins of: PostgreSQL and MySQL servers that people and agents use through
-// Beacon without ever holding the database's password. A database is reached from Beacon's own host, or
+// Databases Beacon keeps the logins of: PostgreSQL, MySQL, SQL Server, MongoDB and Redis servers that
+// people and agents use through Beacon without ever holding the database's password. A database is reached from Beacon's own host, or
 // through a machine on record (Via), as a machine behind a gateway is: Beacon signs in to that machine
 // with a certificate that forwards ports and nothing else, and opens its way to the database's address
 // from there. Each database has named accounts, the names access rules and clients go by, and Beacon
@@ -56,6 +56,7 @@ const MaxDatabaseAccounts = 32
 // certificate chains to and TLSServerName the name it is checked for (none: Address's host). Default is
 // the database on the server a connection signs in to when the client names none. Local says beacon on
 // the host gave its address, which may then be this host's own; nobody else's may (as for machines).
+// AuthSource is, for MongoDB, the database its users are defined in (none: admin).
 // Registration changes when the database is added again under its name, so that what was open on the old
 // one is closed and the old logins do not open.
 type Database struct {
@@ -67,6 +68,7 @@ type Database struct {
 	CA            string            `json:"ca,omitempty"`
 	TLSServerName string            `json:"tls_server_name,omitempty"`
 	Default       string            `json:"default_database,omitempty"`
+	AuthSource    string            `json:"auth_source,omitempty"`
 	Accounts      []DatabaseAccount `json:"accounts"`
 	Labels        map[string]string `json:"labels,omitempty"`
 	Groups        []string          `json:"groups,omitempty"`
@@ -168,10 +170,20 @@ func ValidDatabaseAccount(name string) bool {
 	return true
 }
 
+// DatabaseEngines are the engines of the databases Beacon keeps the logins of.
+var DatabaseEngines = []string{DatabasePostgres, DatabaseMySQL, DatabaseSQLServer, DatabaseMongoDB, DatabaseRedis}
+
 // DatabasePort is the port a database engine listens on unless its address says otherwise.
 func DatabasePort(engine string) string {
-	if engine == DatabaseMySQL {
+	switch engine {
+	case DatabaseMySQL:
 		return "3306"
+	case DatabaseSQLServer:
+		return "1433"
+	case DatabaseMongoDB:
+		return "27017"
+	case DatabaseRedis:
+		return "6379"
 	}
 	return "5432"
 }
@@ -199,6 +211,7 @@ func normalDatabase(d *Database) {
 	d.Note = strings.TrimSpace(d.Note)
 	d.TLSServerName = strings.TrimSpace(d.TLSServerName)
 	d.Default = strings.TrimSpace(d.Default)
+	d.AuthSource = strings.TrimSpace(d.AuthSource)
 	d.Groups = compactNames(d.Groups)
 	if len(d.Labels) == 0 {
 		d.Labels = nil
@@ -226,8 +239,8 @@ func checkDatabase(tx kv.Tx, d Database) error {
 	if !DatabaseName.MatchString(d.Name) {
 		return fmt.Errorf("%w: database %q: names are lower case letters, digits and dashes, up to 63", ErrBadDatabase, d.Name)
 	}
-	if d.Engine != DatabasePostgres && d.Engine != DatabaseMySQL {
-		return fmt.Errorf("%w: the engine is %s or %s", ErrBadDatabase, DatabasePostgres, DatabaseMySQL)
+	if !slices.Contains(DatabaseEngines, d.Engine) {
+		return fmt.Errorf("%w: the engine is one of %s", ErrBadDatabase, strings.Join(DatabaseEngines, ", "))
 	}
 	if a, err := DatabaseAddress(d.Engine, d.Address); err != nil {
 		return err
@@ -251,6 +264,17 @@ func checkDatabase(tx kv.Tx, d Database) error {
 	}
 	if utf8.RuneCountInString(d.Default) > 63 || strings.ContainsFunc(d.Default, unicode.IsControl) {
 		return fmt.Errorf("%w: the default database is a name of at most 63 characters", ErrBadDatabase)
+	}
+	if d.Engine == DatabaseRedis && d.Default != "" {
+		if n, err := strconv.Atoi(d.Default); err != nil || n < 0 || n > 100000 || strconv.Itoa(n) != d.Default {
+			return fmt.Errorf("%w: a Redis database is a number (0, 1, …)", ErrBadDatabase)
+		}
+	}
+	switch {
+	case d.AuthSource != "" && d.Engine != DatabaseMongoDB:
+		return fmt.Errorf("%w: auth_source is MongoDB's, the database its users are defined in", ErrBadDatabase)
+	case d.AuthSource != "" && (len(d.AuthSource) > 63 || strings.ContainsAny(d.AuthSource, "/\\. \"$*<>:|?") || strings.ContainsFunc(d.AuthSource, unicode.IsControl)):
+		return fmt.Errorf("%w: auth_source %q is not a MongoDB database's name", ErrBadDatabase, d.AuthSource)
 	}
 	if d.Via != "" {
 		m, err := machineIn(tx, d.Via)
@@ -643,6 +667,9 @@ func DatabaseSummary(d Database) string {
 	if d.Default != "" {
 		parts = append(parts, "database "+d.Default)
 	}
+	if d.AuthSource != "" {
+		parts = append(parts, "auth source "+d.AuthSource)
+	}
 	parts = append(parts, "accounts "+strings.Join(d.AccountNames(), ","))
 	if len(d.Groups) > 0 {
 		parts = append(parts, "groups "+strings.Join(d.Groups, ","))
@@ -673,6 +700,9 @@ func databaseChange(a, b Database) string {
 	}
 	if a.Default != b.Default {
 		parts = append(parts, "database "+orNone(b.Default))
+	}
+	if a.AuthSource != b.AuthSource {
+		parts = append(parts, "auth source "+orNone(b.AuthSource))
 	}
 	if !slices.Equal(a.AccountNames(), b.AccountNames()) {
 		parts = append(parts, "accounts "+strings.Join(b.AccountNames(), ","))

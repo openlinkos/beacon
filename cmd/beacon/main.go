@@ -136,13 +136,13 @@ func usage(w io.Writer) {
   beacon kube list | kube remove NAME | kube check NAME
   beacon kube config NAME [-namespace NS] [-token-file PATH] [-run ALERT/DELIVERY] [-ca @FILE]
                                               a kubeconfig that reaches the cluster through Beacon
-  beacon database add NAME -engine postgres|mysql -address HOST[:PORT] -accounts a,b:note [-via MACHINE]
-         [-tls off|require|verify] [-ca @FILE] [-tls-server-name NAME] [-default-database DB]
+  beacon database add NAME -engine postgres|mysql|sqlserver|mongodb|redis -address HOST[:PORT] -accounts a,b:note [-via MACHINE]
+         [-tls off|require|verify] [-ca @FILE] [-tls-server-name NAME] [-default-database DB] [-auth-source DB]
          [-labels k=v] [-groups g] [-critical] [-note TEXT] [-replace]
-                                              a PostgreSQL or MySQL database whose logins Beacon keeps
+                                              a database whose logins Beacon keeps
   beacon database list | database remove NAME
   beacon database set NAME [-address HOST[:PORT]] [-via MACHINE|-] [-tls MODE] [-ca @FILE|-] [-accounts a,b:note]
-         [-labels k=v|-] [-groups g|-] [-default-database DB|-] [-tls-server-name NAME|-] [-critical B] [-note T]
+         [-labels k=v|-] [-groups g|-] [-default-database DB|-] [-auth-source DB|-] [-tls-server-name NAME|-] [-critical B] [-note T]
   beacon database login NAME [-account A] [-user U] [-password-file FILE|-] | database login NAME [-account A] -clear
                                               the login Beacon keeps for an account and signs in with
   beacon silence create -matchers 'alertname=X,service=Y' -duration 4h -comment TEXT

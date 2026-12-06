@@ -231,6 +231,8 @@ export function SessionPage({ id }: { id: string }) {
     player.current?.play?.()
   }
   const replayable = !s.live && s.recording_state !== 'metadata_only' && s.recording_available !== false
+  // MongoDB's and Redis's sessions hold commands, not SQL statements
+  const sqlEngine = s.database?.kind !== 'mongodb' && s.database?.kind !== 'redis'
   return (
     <div className="page-stack">
       <PageHeader title={s.machine + (s.account ? ' · ' + s.account : '')} subtitle={s.agent + ' · ' + kindText(t, s.kind) + (s.command ? ': ' + s.command : '')}
@@ -256,7 +258,7 @@ export function SessionPage({ id }: { id: string }) {
           <div><dt>{t('Database')}</dt><dd>{databaseText(s.database.kind)}{s.database.name ? ' · ' + t('{database} as {user}', { database: s.database.name, user: s.database.user ?? '' }) : ''}</dd></div>
         )}
         {s.database && (
-          <div className="fact-wide"><dt>{t('SQL statements')}</dt><dd>
+          <div className="fact-wide"><dt>{sqlEngine ? t('SQL statements') : t('Commands')}</dt><dd>
             {t('{count} recorded', { count: s.database.statements })}
             {s.database.unrecorded && <span className="pill-status warning" title={t('Statements after this point are not recorded.')}>{t('No more recorded: {why}', { why: unrecordedText(t, s.database.unrecorded) })}</span>}
           </dd></div>
@@ -279,7 +281,7 @@ export function SessionPage({ id }: { id: string }) {
         </div>
         <aside className="session-side">
           <section className="drawer-section">
-            <header><h3>{s.database ? t('SQL statements') : t('Commands')}</h3></header>
+            <header><h3>{s.database && sqlEngine ? t('SQL statements') : t('Commands')}</h3></header>
             <ol className="command-list">
               {(commands.data?.commands ?? []).map((c, i) => c.kind === 'sql' ? (
                 <li key={i} className="sql">
@@ -300,7 +302,7 @@ export function SessionPage({ id }: { id: string }) {
                   {c.exit !== undefined && <span className={'exit ' + (c.exit === 0 ? 'ok' : 'bad')}>{c.exit}</span>}
                 </li>
               ))}
-              {commands.data?.commands.length === 0 && <li className="muted-text">{s.database ? t('No SQL statements recorded.') : t('No commands recorded.')}</li>}
+              {commands.data?.commands.length === 0 && <li className="muted-text">{s.database && sqlEngine ? t('No SQL statements recorded.') : t('No commands recorded.')}</li>}
             </ol>
           </section>
           {(transfers.data?.transfers.length ?? 0) > 0 && (

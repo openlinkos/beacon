@@ -107,6 +107,8 @@
 /* Both keep scrolling sideways on a phone, where a page's tables become cards and stop. */
 .table-scroll.sql-scroll { overflow-x: auto; }
 .sql-value { display: block; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 60ch; max-height: 7.5em; overflow: auto; }
+/* What a MongoDB or Redis command returned, as indented JSON: scrolled, as a result's table is. */
+.mono-block.sql-reply { max-height: 400px; overflow: auto; white-space: pre; }
 /* A database's accounts in its row: a long name wraps rather than leaving the table. */
 .tag-list .pill-status { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
 

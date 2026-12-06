@@ -7,8 +7,8 @@ import (
 	"github.com/openlinkos/beacon/internal/sshgate"
 )
 
-// Databases Beacon keeps the logins of (sshgate's databases.go): PostgreSQL and MySQL servers people and
-// agents use through Beacon without holding their passwords. What was done on them is in the routes of
+// Databases Beacon keeps the logins of (sshgate's databases.go): PostgreSQL, MySQL, SQL Server, MongoDB
+// and Redis servers people and agents use through Beacon without holding their passwords. What was done on them is in the routes of
 // the record that are there already: sessions (one for each connection), command records (each
 // statement, of kind sql) and their output, the timeline and the audit log. run is the REST twin of MCP's
 // run_command with a database.
