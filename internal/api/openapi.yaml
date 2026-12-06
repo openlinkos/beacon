@@ -1162,8 +1162,9 @@ components:
       type: object
       description: >-
         One entry of a timeline. kind is started, notified, buzzed, pushover, notification, acknowledged, silenced, silence_ended,
-        agent, agent_run, probe_now, resolved (the kind alert), note, change, heartbeat or monitor (the kind monitor), session,
-        command, sql, file, kube, secret, sign_in or config. session, command, transfer and audit are the ids to read more.
+        agent, agent_run, probe_now, resolved (the kind alert), note, change, heartbeat, monitor or screenshot (the kind monitor),
+        session, command, sql, file, kube, secret, sign_in or config. session, command, transfer and audit are the ids to read more.
+        A screenshot says its check in parts: location, location_name, failure_reason and http_status.
       properties:
         at: {type: string, format: date-time}
         kind: {type: string}
@@ -1190,6 +1191,10 @@ components:
         audit: {type: integer, description: The audit entry's seq in the hash chain}
         replay: {type: string}
         diff: {type: boolean}
+        location: {type: string, description: "A screenshot's probe location, by its id"}
+        location_name: {type: string, description: "That location's public name"}
+        failure_reason: {type: string, description: "Why a screenshot's check failed: the probe's reason (body, http_status, timeout, …)"}
+        http_status: {type: integer, description: "The status of a screenshot's page"}
     TimelinePage:
       type: object
       properties:
