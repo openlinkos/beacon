@@ -94,7 +94,7 @@ components:
             kube.no_cluster, kube.forbidden, kube.plugin, kube.exists, kube.changed, kube.unavailable, kube.paused, kube.credential, kube.spdy, kube.upgrade, kube.unreachable,
             file.not_found, file.not_regular, file.binary, file.too_large, file.changed, edit.no_match, edit.ambiguous,
             session.not_found, session.recording_unavailable, command.not_found, transfer.not_found,
-            config.not_found, config.invalid, config.conflict, monitor.not_found, monitor.unavailable, monitor.not_probed, channel.not_found, channel.exists, status.not_found, maintenance.not_found, maintenance.ended,
+            config.not_found, config.invalid, config.conflict, monitor.not_found, monitor.unavailable, monitor.not_probed, screenshot.not_found, channel.not_found, channel.exists, status.not_found, maintenance.not_found, maintenance.ended,
             token.too_soon, token.not_renewable, token.not_found, token.not_revocable, token.forbidden, machine.disconnected,
             probe.busy, probe.not_found, probe.unavailable, probe.not_recorded, user.not_found, user.last_owner, group.not_found, group.exists, group.member_unknown, group.not_member, link.not_found, link.expired, link.withdrawn, link.failed, setup.done, user.bad_username, user.reserved, user.exists, key.not_found, key.exists,
             agent.not_found, agent.exists,
@@ -676,6 +676,10 @@ components:
           type: array
           description: "The heartbeats the alert's labels name (heartbeat), as HeartbeatStale and HeartbeatMissing carry it; absent otherwise"
           items: {$ref: "#/components/schemas/HeartbeatState"}
+        screenshots:
+          type: array
+          description: "What the probes' browsers saw of the alert's pages (its browser monitors) within the window, the oldest first, each with the url of its image; absent when there are none"
+          items: {$ref: "#/components/schemas/Screenshot"}
         designated_machines:
           type: array
           description: Service machines designated when the episode opened, whose enrolment still matches and whose SSH scope includes this reader.
@@ -779,8 +783,8 @@ components:
               at: {type: string, format: date-time}
               kind:
                 type: string
-                enum: [started, notified, buzzed, pushover, notification, acknowledged, note, silenced, silence_ended, agent, agent_run, change, session, command, heartbeat, probe_now, resolved]
-                description: "agent records hook delivery. agent_run records external programme execution. notification records provider acceptance or failure, with event resolved for Feishu recovery or cancel for Pushover cancellation. Acknowledgement is separate."
+                enum: [started, notified, buzzed, pushover, notification, acknowledged, note, silenced, silence_ended, agent, agent_run, change, session, command, heartbeat, screenshot, probe_now, resolved]
+                description: "agent records hook delivery. agent_run records external programme execution. notification records provider acceptance or failure, with event resolved for Feishu recovery or cancel for Pushover cancellation. Acknowledgement is separate. screenshot is what a location's browser saw of the alert's page: type failure or success, text the location and why the check failed, url its image."
               by: {type: string}
               via: {type: string}
               text: {type: string}
@@ -793,7 +797,7 @@ components:
               event: {type: string, enum: [firing, resolved, cancel]}
               result: {type: string, enum: [pending, ok, failed, running, succeeded, timed_out, not_started]}
               exit: {type: integer}
-              url: {type: string, description: "A change's link, or the signed link to a session's page where people replay it"}
+              url: {type: string, description: "A change's link, the signed link to a session's page where people replay it, or a screenshot's image"}
               related: {type: string, enum: [service, machine, agent]}
               phase: {type: string, enum: [before, during, after], description: "On changes, sessions, commands and heartbeats: before the group started, while it fired, or after it resolved"}
               probes:
@@ -2218,6 +2222,22 @@ components:
             designated_machine: {type: object, properties: {service: {type: string}, name: {type: string}, registration: {type: string}}}
             result_labels: {type: object, additionalProperties: {type: string}}
             version: {type: integer}
+            screenshots:
+              type: array
+              description: "A browser monitor's: what each location's browser saw at its latest failed check and its latest passed one"
+              items: {$ref: "#/components/schemas/Screenshot"}
+    Screenshot:
+      type: object
+      description: "A screenshot of a browser monitor's page, without its image: url is where its JPEG is read (status:read)"
+      properties:
+        monitor: {type: string}
+        location: {type: string, description: The probe location whose browser took it}
+        kind: {type: string, enum: [failure, success], description: Of the latest failed check or the latest passed one}
+        at: {type: string, format: date-time, description: When the check was made}
+        reason: {type: string, description: "Why the check failed, as the probe's reason (http_status, timeout, body, …)"}
+        http_status: {type: integer, description: "The main document's status, when the page had one"}
+        size: {type: integer, description: Bytes}
+        url: {type: string, description: "GET /api/v1/monitors/{id}/screenshots/{location}/{kind}, absolute when Beacon's public URL is set"}
     MonitorSaved:
       type: object
       properties:
@@ -8727,6 +8747,22 @@ paths:
           content:
             application/json:
               schema: {type: object, properties: {events: {type: array, items: {$ref: "#/components/schemas/MonitorEvent"}}}}
+        default: {$ref: "#/components/responses/Error"}
+  /monitors/{id}/screenshots/{location}/{kind}:
+    get:
+      tags: [Monitoring]
+      summary: What a location's browser saw of a browser monitor's page
+      description: "Scope: status:read or config:write. The JPEG of the page as the location's browser saw it at the monitor's latest failed check (failure) or its latest passed one (success), at most 1 MiB, as get_monitor, the alert's evidence and the timeline list them with their url. Served as an image alone (nosniff, a sandboxing content security policy). screenshot.not_found when there is none: a probe sends one when a check fails after passing, every five minutes while it keeps failing, when it recovers and hourly while it passes; each is kept until a newer one of its kind replaces it, the monitor or the location no longer checks the page in a browser, or 30 days pass."
+      parameters:
+        - {$ref: "#/components/parameters/ID"}
+        - {name: location, in: path, required: true, schema: {type: string}, description: A probe location's id}
+        - {name: kind, in: path, required: true, schema: {type: string, enum: [failure, success]}}
+      responses:
+        "200":
+          description: The screenshot
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
         default: {$ref: "#/components/responses/Error"}
   /monitors/{id}/pause:
     post:

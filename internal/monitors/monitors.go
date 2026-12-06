@@ -167,6 +167,34 @@ type Detail struct {
 	Machine         *store.MonitorMachine `json:"designated_machine,omitempty"`
 	Labels          map[string]string     `json:"result_labels"`
 	Version         int64                 `json:"version"`
+	// Screenshots are a browser monitor's: what each location's browser saw at its latest failed check
+	// and its latest passed one, with where to read each image.
+	Screenshots []bridge.ScreenshotView `json:"screenshots,omitempty"`
+}
+
+// Errors of a screenshot's image.
+var (
+	ErrNoScreenshot = errors.New("no such screenshot")
+	ErrBadKind      = errors.New("a screenshot's kind is failure or success")
+)
+
+// Screenshot is the image of a monitor's screenshot from a location, of its latest failed check
+// (store.ScreenshotFailure) or passed one (store.ScreenshotSuccess).
+func (s *Service) Screenshot(id, location, kind string) (store.Screenshot, error) {
+	if _, ok := s.Config.Monitor(id); !ok {
+		return store.Screenshot{}, fmt.Errorf("%w: %q", ErrNotFound, id)
+	}
+	if kind != store.ScreenshotFailure && kind != store.ScreenshotSuccess {
+		return store.Screenshot{}, ErrBadKind
+	}
+	if s.Bridge == nil {
+		return store.Screenshot{}, ErrNoScreenshot
+	}
+	shot, ok := s.Bridge.ScreenshotImage(id, location, kind)
+	if !ok {
+		return store.Screenshot{}, fmt.Errorf("%w: of %s from %s, of a %s", ErrNoScreenshot, id, location, kind)
+	}
+	return shot, nil
 }
 
 // Get is one monitor with its state, latest checks (beats of them), figures, locations, events, the
@@ -223,6 +251,9 @@ func (s *Service) Get(id string, beats int) (Detail, error) {
 			if slices.Contains(w.Services, m.ID) && w.End().After(now) && !w.Cancelled {
 				d.Maintenance = append(d.Maintenance, w)
 			}
+		}
+		if m.Type == monitor.TypeBrowser {
+			d.Screenshots = s.Bridge.Screenshots(m.ID)
 		}
 	}
 	return d, nil
