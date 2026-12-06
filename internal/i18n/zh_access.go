@@ -801,6 +801,8 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Show the machines":      "显示机器列表",
 
 	"Run again": "再次运行",
+	"Clear the checks": "清除检测结果",
+	"{count} of the machines chosen were left out: you may not use them.": "所选机器中有 {count} 台被跳过：你不能使用它们。",
 	"The user name on the server: default for a Redis with a password alone (requirepass), or an ACL user.": "服务器上的用户名：只设了密码（requirepass）的 Redis 用 default，否则填 ACL 用户。",
 
 	// The file manager: uploads with their progress, dropped files, and the editor

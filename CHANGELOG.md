@@ -6,6 +6,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Added and changed
 
+- **Machines** checks many machines at once, as JumpServer tests the connectivity of the assets chosen: choose them in the table and **Check SSH** checks each one you may use, five at a time, its outcome in a **Check** column with the sentence on hover. Before, a machine was checked from its drawer alone.
 - A finished job has **Run again**, as JumpServer's command history runs a command again: it fills **Run a command** in as the job ran, the same command on the same machines, to change or run as it was.
 - The web terminal gives the shell more room: a button before the tabs hides the tree of machines, as Luna folds its tree, and on a phone it hides by itself once a tab opens; the toolbar keeps **Find**, the text size, **Reconnect**, **Files** and **Share** on one line, the rest (**Paste**, **Side by side**, **Type in all tabs**, **Terminal appearance**, **Connect with your own client**) in its **…** menu; a middle click closes a tab. On a phone the toolbar took six lines and the tree half the screen, leaving the shell a strip. A menu near the screen's left edge opens rightwards, on screen.
 - **Sessions** narrows to a kind of session (a shell, a command, SFTP, a port forward, a file tool or a pod's), as `GET /api/v1/sessions?kind=` already did, so that a file manager's browsing, each listing an SFTP session, can be left out; **Export CSV** follows it.
