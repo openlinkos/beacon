@@ -222,6 +222,14 @@ func mongoQueryMsg(id int32, doc []byte) []byte {
 	return append(out, q...)
 }
 
+// mongoClient is a hello's client metadata as mongosh sends it, with what MongoDB requires of it.
+func mongoClient() []byte {
+	return bson.Elem(bson.TypeDocument, "client", bson.Document(
+		bson.Elem(bson.TypeDocument, "application", bson.Document(bson.String("name", "mongosh 2.14.3"))),
+		bson.Elem(bson.TypeDocument, "driver", bson.Document(bson.String("name", "nodejs|mongosh"), bson.String("version", "7.5.0|2.14.3"))),
+		bson.Elem(bson.TypeDocument, "os", bson.Document(bson.String("type", "Darwin"))), bson.String("platform", "Node.js v24")))
+}
+
 // mongoAnswer reads an answer: OP_MSG's body, or OP_REPLY's document.
 func mongoAnswer(t *testing.T, r io.Reader) bson.Doc {
 	t.Helper()
@@ -251,7 +259,7 @@ func TestDatabaseForwardMongo(t *testing.T) {
 	// a driver's watching connection: hello and nothing else, no session
 	watch := e.forward(t, "27017")
 	_, _ = watch.Write(mongoQueryMsg(1, bson.Document(bson.Int32("isMaster", 1), bson.Bool("helloOk", true),
-		bson.Elem(bson.TypeDocument, "client", bson.Document(bson.String("application", "mongosh"))))))
+		mongoClient())))
 	if d := mongoAnswer(t, watch); d.Num("ok") != 1 || !d.Flag("isWritablePrimary") {
 		t.Fatalf("hello: %+v", d)
 	}
@@ -259,7 +267,7 @@ func TestDatabaseForwardMongo(t *testing.T) {
 
 	conn := e.forward(t, "27017")
 	rd := bufio.NewReader(conn)
-	hello := bson.Document(bson.Int32("hello", 1), bson.Elem(bson.TypeDocument, "client", bson.Document(bson.String("application", "mongosh"))),
+	hello := bson.Document(bson.Int32("hello", 1), mongoClient(),
 		bson.String("saslSupportedMechs", "admin.ro"), bson.Elem(bson.TypeArray, "compression", bson.Document(bson.String("0", "zlib"))),
 		bson.String("$db", "admin"))
 	_, _ = conn.Write(mongoMsg(1, 0, hello))
@@ -333,7 +341,7 @@ func TestDatabaseForwardMongoWatching(t *testing.T) {
 	watch := e.forward(t, "27017")
 	rd := bufio.NewReader(watch)
 	_, _ = watch.Write(mongoQueryMsg(1, bson.Document(bson.Int32("isMaster", 1), bson.Bool("helloOk", true),
-		bson.Elem(bson.TypeDocument, "client", bson.Document(bson.String("application", "mongosh"))))))
+		mongoClient())))
 	if d := mongoAnswer(t, rd); d.Num("ok") != 1 {
 		t.Fatalf("hello: %+v", d)
 	}
