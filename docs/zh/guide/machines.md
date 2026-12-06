@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-40b64708
+sourceHash: sha256-e5687d6f
 ---
 
 # 给 Agent 一台机器
@@ -107,7 +107,7 @@ docker exec beacon beacon machine import /tmp/machines.csv -commit    # 添加�
 
 ## 检查机器 SSH {#check-machine-ssh}
 
-配置并重新加载 sshd 后，在**机器**页打开这台机器，在抽屉底部选择**检测 SSH**（`POST /api/v1/machines/{name}/check`）。你需要 `machines:ssh`（值班或更高角色），并且能访问这台机器；两者都有时才会出现这个按钮。Beacon 检查登记的连接路径与固定主机密钥，并尝试用短期证书登录，期间不会打开 shell 或执行命令。抽屉里用一句话说明检查停在哪一步、该查什么，例如连接器已离线，或证书登录未完成，下面附上结果代码（`connector_disconnected`、`host_key_mismatch`、`authentication_incomplete` 等）和时间。审计日志以 `machine_ssh_check` 记录这次检查。
+配置并重新加载 sshd 后，在**机器**页打开这台机器，在抽屉底部选择**检测 SSH**（`POST /api/v1/machines/{name}/check`）。你需要 `machines:ssh`（值班或更高角色），并且能访问这台机器；两者都有时才会出现这个按钮。Beacon 检查登记的连接路径与固定主机密钥，并尝试用短期证书登录，期间不会打开 shell 或执行命令。抽屉里用一句话说明检查停在哪一步、该查什么，例如连接器已离线，或证书登录未完成，下面附上结果代码（`connector_disconnected`、`host_key_mismatch`、`authentication_incomplete` 等）和时间。审计日志以 `machine_ssh_check` 记录这次检查。一次检测多台：在**机器**页的表格里勾选它们，再点表格上方栏里的**检测 SSH**，Beacon 逐台检测你能使用的机器，每次 5 台，结果显示在**检查**列，悬停可看说明，和 JumpServer 对所选资产测试连通性一样。
 
 **机器 SSH 已就绪**表示 Beacon 到机器的握手通过。接着用下文的个人连接验证工作站能否访问，以及个人密钥能否登录。证书登录未完成时，检查机器账号、`TrustedUserCAKeys` 和 sshd 日志。主机密钥不匹配时，先核对机器指纹再更新固定密钥。NAT 后的机器需要让连接器登记到正确 sshd 端口的转发。经网关的机器，检查先经过网关，并说明停在哪一跳：网关和它往下那一段是 `gateway_unreachable`、`gateway_host_key_mismatch`、`gateway_refused` 或 `gateway_forward_failed`，机器本身则是通常的结果（[经网关的机器](#machines-behind-a-gateway)）。Telnet 设备上这个按钮是**检测连接**，只看设备有没有应答（[Telnet 设备](#telnet-devices)）。
 
@@ -152,7 +152,7 @@ Host edge-1
 
 没有自己的密钥，或者用的客户端不带密钥（FileZilla、WinSCP 这类文件管理器，数据库工具的 SSH 隧道）时，生成一个**连接令牌**：它是一台机器的一个账号的密码，给你自己的 `ssh`、`sftp`、`scp`、`rsync` 或任何 SSH 客户端使用，和 JumpServer 的一样。
 
-1. **生成。** 在**机器**页打开机器，在抽屉底部选择**用自己的客户端连接**；在**终端**页，工具栏里的同一个按钮针对当前标签页的机器。需要值班或更高角色，并且有授权规则允许你使用这台机器。选择账号、令牌的有效期（15 分钟、1 小时、8 小时或 24 小时）和可登录次数（一次、最多 10 次或最多 100 次），然后点**生成连接令牌**。你最近没有登录过时，Beacon 会要求再次输入密码。
+1. **生成。** 在**机器**页打开机器，在抽屉底部选择**用自己的客户端连接**；在**终端**页，工具栏 **…** 菜单里的同一项针对当前标签页的机器。需要值班或更高角色，并且有授权规则允许你使用这台机器。选择账号、令牌的有效期（15 分钟、1 小时、8 小时或 24 小时）和可登录次数（一次、最多 10 次或最多 100 次），然后点**生成连接令牌**。你最近没有登录过时，Beacon 会要求再次输入密码。
 2. **复制。** 控制台只显示一次用户名（`deploy@edge-1`）、密码（`lbc_…`）和可复制的命令：
 
    ```bash
@@ -231,9 +231,9 @@ docker exec beacon beacon access add -name "Ops deploy" -subjects group:ops,agen
 docker exec beacon beacon access reach agent:claude-oncall
 ```
 
-Agent 只能到达它自己的规则和它的所有者的规则都允许的。`beacon machine who edge-1` 列出谁能到达一台机器；控制台里机器抽屉的**谁能访问它**也显示同样的内容。经网关的机器只需要对它自己的访问：规则不必给任何人网关（[经网关的机器](#machines-behind-a-gateway)）。
+Agent 只能到达它自己的规则和它的所有者的规则都允许的。`beacon machine who edge-1` 列出谁能到达一台机器；控制台里机器抽屉的**谁能访问它**也显示同样的内容。反过来，`beacon access reach` 和**授权规则**页的**查看某人能访问什么**列出一个人、Agent 或令牌能访问什么：逐台机器，以哪些账号，经由它的哪些规则（`GET /api/v1/access?subject=user:bob`）；没有 `machines:write` 时，**我能访问什么**列出你自己的。经网关的机器只需要对它自己的访问：规则不必给任何人网关（[经网关的机器](#machines-behind-a-gateway)）。
 
-用 `ssh -l deploy@edge-1 -p 17002 beacon.example.com` 或 `ssh -p 17002 deploy@edge-1@beacon.example.com` 以某个账号登录；只写机器名时，以规则允许的默认账号登录。用自己的名字代替机器名登录，`ssh -p 17002 alice@beacon.example.com`，会打开一个**菜单**，列出你能打开 shell 的机器：输入文字搜索，用方向键或输入编号选择，按 Enter，规则允许多个账号时再选账号。这个 shell 和其他会话一样；结束后回到菜单。不带终端时（`ssh -p 17002 alice@beacon.example.com list`）它打印机器列表和每台的连接方式。
+用 `ssh -l deploy@edge-1 -p 17002 beacon.example.com` 或 `ssh -p 17002 deploy@edge-1@beacon.example.com` 以某个账号登录；只写机器名时，以规则允许的默认账号登录。用自己的名字代替机器名登录，`ssh -p 17002 alice@beacon.example.com`，会打开一个**菜单**，列出你能打开 shell 的机器：输入文字搜索，用方向键或输入编号选择，按 Enter，规则允许多个账号时再选账号。这个 shell 和其他会话一样；结束后回到菜单。什么都没输入时按 `q`，或按 Ctrl-D，退出菜单，菜单底部那一行也这样写着。不带终端时（`ssh -p 17002 alice@beacon.example.com list`）它打印机器列表和每台的连接方式。
 
 ## 会话、命令和传输 {#sessions}
 
@@ -250,7 +250,7 @@ Agent 只能到达它自己的规则和它的所有者的规则都允许的。`b
 通过工具（`write_file`、`edit_file`、控制台的文件管理器）写入，或经 SFTP、`scp` 上传的文件，在 Beacon 能知道时，其传输记录保留文件修改前后的 SHA-256；不超过 256 KiB 的文本文件还保留一份统一格式的差异，封存在会话录像旁边。文件名表明存放密钥的文件（`.env`、`id_rsa` 等 SSH 私钥、`*.key`、`*.pem` 之类）只保留哈希（[文件变成了什么](reconstruct.md#files)）。每条命令的输出都可以单独读取，来自文字记录或录像（[一条命令的输出](reconstruct.md#output)）。
 **会话**、**命令记录**和**文件传输**页上的**导出 CSV** 会下载当前筛选选中的行，最新的在前，最多 10,000 行；符合条件的更多时，控制台会说明导出到此为止，缩小筛选范围再导出其余的行。脚本用列表自己的端点加 `format=csv` 拿到同样的文件。电子表格会当作公式执行的单元格（以 `=`、`+`、`-` 或 `@` 开头），开头会加一个单引号。
 
-**作业**在多台机器、或一个分组的所有机器上执行同一条命令，每次 10 台，每台都是一次记录在案的会话：控制台的批量命令，或带 `machines` 的 `run_command`；带 `background` 时立即返回，`get_job` 返回每台机器目前为止的输出，或停止它。
+**作业**在多台机器、或一个分组的所有机器上执行同一条命令，每次 10 台，每台都是一次记录在案的会话：控制台的批量命令，或带 `machines` 的 `run_command`；带 `background` 时立即返回，`get_job` 返回每台机器目前为止的输出，或停止它。在控制台里，已结束作业的**再次运行**按它运行时的样子填好**执行命令**：同一条命令、同样的机器，可以修改，也可以直接运行。
 
 ### 向多台机器发送文件 {#send-a-file}
 

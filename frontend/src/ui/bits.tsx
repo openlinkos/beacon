@@ -174,6 +174,9 @@ export function Menu({ items, label }: { items: MenuItem[]; label?: string }) {
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false) } }
     document.addEventListener('pointerdown', away)
     document.addEventListener('keydown', esc, true)
+    // a button near the left edge (a toolbar wrapped on a phone) opens its list rightwards, on screen
+    const list = root.current?.querySelector<HTMLElement>('[role=menu]')
+    if (list && list.getBoundingClientRect().left < 0) list.classList.add('menu-list-start')
     root.current?.querySelector<HTMLButtonElement>('[role=menuitem]:not(:disabled)')?.focus()
     return () => {
       document.removeEventListener('pointerdown', away)

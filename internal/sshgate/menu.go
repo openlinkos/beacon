@@ -308,7 +308,7 @@ func (m *menu) draw(items []menuItem) {
 	if m.status != "" {
 		b.WriteString(m.status + "\r\n")
 	}
-	b.WriteString(dim + "↑↓ choose · Enter connect · type to search or a number · Esc clear · Ctrl-D quit" + normal)
+	b.WriteString(dim + "↑↓ choose · Enter connect · type to search or a number · Esc clear · q or Ctrl-D quit" + normal)
 	b.WriteString("\x1b[u")
 	_, _ = m.out.Write([]byte(b.String()))
 }
