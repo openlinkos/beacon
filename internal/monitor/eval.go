@@ -415,6 +415,9 @@ func (e *Evaluator) judgePush(m Monitor, s *state, at time.Time) (string, string
 	if since.IsZero() {
 		since = s.FirstSeen
 	}
+	if s.Resumed.After(since) {
+		since = s.Resumed
+	}
 	l := s.Locations[""]
 	missed := int(at.Sub(since) / every)
 	switch {
@@ -461,6 +464,9 @@ func (e *Evaluator) Tick() {
 		m := ms[id]
 		s := e.get(id, now)
 		before := s.Status
+		if before == StatusPaused && !m.Paused {
+			s.Resumed = now
+		}
 		if m.Type == TypeGroup {
 			e.settleGroup(m, s, ms, now)
 		} else {
@@ -496,6 +502,9 @@ func (e *Evaluator) missedBeats(m Monitor, s *state, now time.Time) bool {
 		return false
 	}
 	last := s.FirstSeen
+	if s.Resumed.After(last) {
+		last = s.Resumed
+	}
 	if n := len(s.Beats); n > 0 && s.Beats[n-1].At.After(last) {
 		last = s.Beats[n-1].At
 	}

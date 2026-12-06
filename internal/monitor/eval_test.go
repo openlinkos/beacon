@@ -304,6 +304,29 @@ func TestPushMonitor(t *testing.T) {
 	}
 }
 
+// A push monitor resumed after a pause longer than its interval starts its interval again, as Uptime
+// Kuma's does: pushes sent while it was paused were not heard, so it is not down for them.
+func TestPushMonitorResumed(t *testing.T) {
+	h := newHarness(t, Monitor{ID: "backup", Type: TypePush, Interval: 3600, Severity: "warning"})
+	h.e.Observe([]Result{{Monitor: "backup", At: h.now, OK: true}})
+	h.e.Tick()
+	h.monitors[0].Paused = true
+	h.now = h.now.Add(3 * time.Hour)
+	h.e.Tick()
+	h.monitors[0].Paused = false
+	h.now = h.now.Add(time.Minute)
+	h.posted = nil
+	h.e.Tick()
+	if _, ok := h.firing(AlertDown); ok || h.status("backup") == StatusDown {
+		t.Fatalf("resumed: %s %+v", h.status("backup"), h.posted)
+	}
+	h.now = h.now.Add(time.Hour)
+	h.e.Tick()
+	if _, ok := h.firing(AlertDown); !ok || h.status("backup") != StatusDown {
+		t.Fatalf("an interval after it was resumed, without a push: %s", h.status("backup"))
+	}
+}
+
 // A push monitor beats for each interval its job misses, in the state it was in then, so that its bar
 // and its uptime count the silence; a gap in Beacon's own judging has one beat.
 func TestPushMonitorBeatsEachMissedInterval(t *testing.T) {

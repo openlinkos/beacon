@@ -104,6 +104,9 @@ type state struct {
 	// never reports is late from then).
 	LastPush  time.Time `json:"last_push,omitzero"`
 	FirstSeen time.Time `json:"first_seen,omitzero"`
+	// Resumed is when the monitor was last resumed: pushes sent while it was paused were not heard, so a
+	// push monitor's intervals start again from then, as Uptime Kuma's do.
+	Resumed time.Time `json:"resumed,omitzero"`
 	// DegradedSince and MainlandSince are when the partial and mainland-only failures began.
 	DegradedSince time.Time `json:"degraded_since,omitzero"`
 	MainlandSince time.Time `json:"mainland_since,omitzero"`
