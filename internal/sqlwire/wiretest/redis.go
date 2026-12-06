@@ -3,6 +3,7 @@ package wiretest
 import (
 	"bufio"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -57,6 +58,11 @@ func redisConn(s *Server, c net.Conn, user, password string, db *redisData) {
 	}
 	for {
 		args, err := redisRead(rd)
+		if errors.Is(err, errUnbalanced) { // as Redis answers an inline command whose quotes do not close, and hangs up
+			put("-ERR Protocol error: unbalanced quotes in request\r\n")
+			_ = w.Flush()
+			return
+		}
 		if err != nil {
 			return
 		}
@@ -230,6 +236,9 @@ func redisConn(s *Server, c net.Conn, user, password string, db *redisData) {
 }
 
 // redisRead reads a command: an array of bulk strings, or a line of words.
+// errUnbalanced is an inline command whose double quotes do not close.
+var errUnbalanced = errors.New("unbalanced quotes")
+
 func redisRead(rd *bufio.Reader) ([]string, error) {
 	line, err := rd.ReadString('\n')
 	if err != nil {
@@ -237,6 +246,9 @@ func redisRead(rd *bufio.Reader) ([]string, error) {
 	}
 	line = strings.TrimRight(line, "\r\n")
 	if !strings.HasPrefix(line, "*") {
+		if strings.Count(line, `"`)%2 == 1 {
+			return nil, errUnbalanced
+		}
 		return strings.Fields(line), nil
 	}
 	n, err := strconv.Atoi(line[1:])

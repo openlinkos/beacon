@@ -216,7 +216,7 @@ func (p *redisPump) one() error {
 	if line[0] != '*' { // an inline command, sent on as an array
 		words, err := resp.Split(string(line))
 		if err != nil || len(words) == 0 {
-			p.tap.sent(dbStatement{text: recordText(string(line))}, false)
+			p.tap.sent(dbStatement{text: recordText(unreadable(string(line)))}, false)
 			_, err = p.out.Write(append(line, '\r', '\n')) // the server's to refuse
 			return err
 		}

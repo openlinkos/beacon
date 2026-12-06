@@ -719,6 +719,8 @@ func TestSQLText(t *testing.T) {
 		"CREATE USER u IDENTIFIED WITH mysql_native_password BY 'it''s'": "CREATE USER u IDENTIFIED WITH mysql_native_password BY '***'",
 		"CHANGE REPLICATION SOURCE TO SOURCE_PASSWORD = \"x\"":           "CHANGE REPLICATION SOURCE TO SOURCE_PASSWORD = '***'",
 		"SELECT password FROM users":                                     "SELECT password FROM users",
+		"ALTER ROLE app PASSWORD 'no closing quote":                      "ALTER ROLE app PASSWORD '***'",
+		"CREATE LOGIN app WITH PASSWORD = N'it''s; GO":                   "CREATE LOGIN app WITH PASSWORD = '***'",
 		"SELECT 1;\x1b[2J\x00 -- \xff":                                   "SELECT 1;�[2J� -- �",
 		"SELECT\n\t1":                                                    "SELECT\n\t1",
 	} {

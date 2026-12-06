@@ -137,10 +137,16 @@ func TestDatabaseForwardRedis(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// an inline command whose quotes do not close, which Redis refuses before it hangs up: its words
+	// are not read, and none of them is kept
+	_, _ = conn.Write([]byte(`AUTH ro "pa55-unbalanced` + "\r\n"))
+	if r, err := resp.Read(rd, resp.Limits{}); err != nil || !strings.Contains(r.Text, "unbalanced quotes") {
+		t.Fatalf("an unbalanced quote: %+v %v", r, err)
+	}
 	_ = conn.Close()
 
 	rec := e.databaseSession(t)
-	if rec.Kind != KindDatabase || rec.Account != "ro" || rec.Database == nil || rec.Database.Kind != store.DatabaseRedis || rec.Database.Statements != 9 ||
+	if rec.Kind != KindDatabase || rec.Account != "ro" || rec.Database == nil || rec.Database.Kind != store.DatabaseRedis || rec.Database.Statements != 10 ||
 		rec.Database.User != "orders_ro" || rec.Database.Unrecorded != "" {
 		t.Fatalf("session: %+v %+v", rec, rec.Database)
 	}
@@ -159,6 +165,7 @@ func TestDatabaseForwardRedis(t *testing.T) {
 		"INCR n | -1 | integer | ",
 		"INCR n | -1 | integer | ",
 		"PING | -1 | PONG | ",
+		"AUTH [beacon: not read as a command, 24 bytes] | -1 |  | ERR Protocol error: unbalanced quotes in request",
 	}
 	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("records:\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
@@ -167,7 +174,7 @@ func TestDatabaseForwardRedis(t *testing.T) {
 	if saw := srv.Saw(); !strings.HasPrefix(saw, "auth orders_ro\nSELECT 1\nauth orders_ro\nSET greeting v4lue-not-kept") {
 		t.Fatalf("the server saw %q", saw)
 	}
-	e.noSecrets(t, password, "client-pa55word", "n3w-requirepass", "v4lue-not-kept")
+	e.noSecrets(t, password, "client-pa55word", "n3w-requirepass", "v4lue-not-kept", "pa55-unbalanced")
 }
 
 // TestDatabaseForwardRedisRefusals: an account no rule gives is refused with a reply that says why.
@@ -451,7 +458,15 @@ func TestRunCommandEngines(t *testing.T) {
 	if out, err := e.g.CommandOutputFor(ctx, p(e), r.Command, "", 0, 0); err != nil || strings.Contains(out.Output, "pa55-given-by-hand") {
 		t.Errorf("AUTH's output: %+v %v", out, err)
 	}
-	e.noSecrets(t, "r3dis-pw-Pa55", "pa55-given-by-hand")
+	// a line redis-cli would not read is not run, and its words are not kept: one may be a password
+	r, err = e.g.RunSQL(ctx, who, "orders", SQLInput{Statement: `AUTH someone "pa55-unbalanced`})
+	if err != nil || r.Error == nil {
+		t.Fatalf("an unbalanced quote: %+v %v", r, err)
+	}
+	if c, _ := e.st.CommandRecord(r.Command); c.Command != "AUTH [beacon: not read as a command, 29 bytes]" {
+		t.Errorf("an unbalanced quote's record: %+v", c)
+	}
+	e.noSecrets(t, "r3dis-pw-Pa55", "pa55-given-by-hand", "pa55-unbalanced")
 
 	mongo := wiretest.Mongo(t, "orders_ro", "m0ngo-pw-Pa55", nil)
 	e = engineEnv(t, store.DatabaseMongoDB, mongo.Addr, "orders_ro", "m0ngo-pw-Pa55", "shop")
@@ -469,7 +484,15 @@ func TestRunCommandEngines(t *testing.T) {
 	if err != nil || !r.Truncated || r.Next == "" {
 		t.Fatalf("big: %+v %v", r, err)
 	}
-	e.noSecrets(t, "m0ngo-pw-Pa55")
+	// mongosh's syntax, which is not JSON, is not run, and its fields are not kept: one may be a password
+	r, err = e.g.RunSQL(ctx, who, "orders", SQLInput{Statement: `{createUser: "app", pwd: "m0ngo-shell-Pa55", roles: []}`})
+	if err != nil || r.Error == nil || r.Error.Code != "BadValue" {
+		t.Fatalf("mongosh's syntax: %+v %v", r, err)
+	}
+	if c, _ := e.st.CommandRecord(r.Command); c.Command != "createUser [beacon: not read as a command, 55 bytes]" {
+		t.Errorf("mongosh's syntax's record: %+v", c)
+	}
+	e.noSecrets(t, "m0ngo-pw-Pa55", "m0ngo-shell-Pa55")
 
 	mssql := wiretest.SQLServer(t, "orders_ro", "mssql-pw-Pa55", tds.EncryptNotSup, nil)
 	e = engineEnv(t, store.DatabaseSQLServer, mssql.Addr, "orders_ro", "mssql-pw-Pa55", "orders")
