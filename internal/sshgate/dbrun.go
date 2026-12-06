@@ -180,6 +180,9 @@ func (g *Gate) RunSQL(ctx context.Context, who Actor, name string, in SQLInput) 
 	started := g.now()
 	res, qerr := c.Query(qctx, stmt, lim)
 	ms := g.since(started)
+	if res.Error != nil && !jsonReply(d.Engine) { // a server's message may repeat a password the statement sets
+		res.Error.Message = scrubSecrets(stmt, res.Error.Message)
+	}
 	terminate() // the connection is the statement's alone
 	out := SQLResult{Database: d.Name, Account: account, Name: database, Ms: ms, Session: ds.id()}
 	f := dbStatement{text: stmt, at: started, ms: ms, answered: qerr == nil}
