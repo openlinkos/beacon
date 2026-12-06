@@ -57,13 +57,15 @@ type Point struct {
 	Value float64   `json:"value"`
 }
 
-// LocationState is one location's latest result of a monitor.
+// LocationState is one location's latest result of a monitor; a push monitor's is its last push
+// (Location ""), with what its job said (Message).
 type LocationState struct {
 	Location   string     `json:"location"`
 	Status     string     `json:"status"` // up, down, pending (failing within the retries), stale
 	At         *time.Time `json:"at,omitempty"`
 	LatencyMS  *float64   `json:"latency_ms,omitempty"`
 	Reason     string     `json:"reason,omitempty"`
+	Message    string     `json:"message,omitempty"`
 	HTTPStatus int        `json:"http_status,omitempty"`
 	Failures   int        `json:"failures,omitempty"`
 	CertExpiry *time.Time `json:"cert_expires_at,omitempty"`
@@ -266,8 +268,8 @@ func (e *Evaluator) Locations(m Monitor) []LocationState {
 		case l.Failures > 0:
 			st = StatusPending
 		}
-		ls := LocationState{Location: id, Status: st, At: tp(l.At), Reason: l.Reason, HTTPStatus: l.HTTPStatus, Failures: l.Failures,
-			CertExpiry: tp(l.CertExpiry)}
+		ls := LocationState{Location: id, Status: st, At: tp(l.At), Reason: l.Reason, Message: l.Message, HTTPStatus: l.HTTPStatus,
+			Failures: l.Failures, CertExpiry: tp(l.CertExpiry)}
 		if l.LatencyMS > 0 {
 			ls.LatencyMS = fp(l.LatencyMS)
 		}

@@ -321,6 +321,8 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Last delivery failed: {error}": "上次发送失败：{error}",
 	"Last delivery failed":          "上次发送失败",
 	"Last push {when}":              "上次推送 {when}",
+	"No push yet.":                  "还没有推送。",
+	"What the job reported":         "任务上报的情况",
 	"last":                          "最后一天",
 	"lasted {duration}":             "持续 {duration}",
 	"Least timeout":                 "最短超时",

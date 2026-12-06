@@ -279,6 +279,9 @@ func TestPushMonitor(t *testing.T) {
 	if s := h.status("backup"); s != StatusUp {
 		t.Fatalf("pushed: %s", s)
 	}
+	if l := h.e.Locations(job); len(l) != 1 || l[0].Location != "" || l[0].Status != StatusUp || l[0].Message != "42 files" || !l[0].At.Equal(h.now) {
+		t.Errorf("the last push, with what the job said: %+v", l)
+	}
 	h.now = h.now.Add(61 * time.Minute)
 	h.posted = nil
 	h.e.Tick()

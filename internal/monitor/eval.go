@@ -304,7 +304,7 @@ func (e *Evaluator) observePush(m Monitor, s *state, r Result, now time.Time) {
 		l = &locState{}
 		s.Locations[""] = l
 	}
-	l.At, l.OK, l.Reason = r.At, ok, reason
+	l.At, l.OK, l.Reason, l.Message = r.At, ok, reason, clip(r.Message, 200)
 	l.LatencyMS = float64(r.Latency) / float64(time.Millisecond)
 	if ok {
 		l.Failures = 0
@@ -312,7 +312,7 @@ func (e *Evaluator) observePush(m Monitor, s *state, r Result, now time.Time) {
 		l.Failures++
 	}
 	e.settle(m, s, r.At, nil)
-	b := Beat{At: r.At, Status: s.Status, OK: ok, Reason: reason, Message: clip(r.Message, 200)}
+	b := Beat{At: r.At, Status: s.Status, OK: ok, Reason: reason, Message: l.Message}
 	if r.Latency > 0 {
 		v := l.LatencyMS
 		b.LatencyMS = &v
