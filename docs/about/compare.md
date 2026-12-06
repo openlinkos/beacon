@@ -2,7 +2,7 @@
 
 Beacon holds each of its three parts to one open-source product: monitoring to [Uptime Kuma](https://github.com/louislam/uptime-kuma), the bastion to [JumpServer](https://github.com/jumpserver/jumpserver), and the vault to [Vaultwarden](https://github.com/dani-garcia/vaultwarden) with Bitwarden's clients ([Goals](goals.md#product-goals-three-pillars)). This page lists what people use day to day in each of them, and says how far Beacon has it.
 
-It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases stood in December 2026: Uptime Kuma 2, JumpServer 4 (the community edition), and Vaultwarden with Bitwarden's web vault, browser extensions and apps. A feature is marked **Yes** only where Beacon's code does it, not where a plan says it will. Each row links to the guide that describes it, so you can try it, and [How to check](#how-to-check) says where the code and its tests are.
+It describes Beacon `v0.3.0-rc.56`, and the three as their open-source releases stood in December 2026: Uptime Kuma 2, JumpServer 4 (the community edition), and Vaultwarden with Bitwarden's web vault, browser extensions and apps. A feature is marked **Yes** only where Beacon's code does it, not where a plan says it will. Each row links to the guide that describes it, so you can try it, and [How to check](#how-to-check) says where the code and its tests are.
 
 | Mark | Means |
 | --- | --- |

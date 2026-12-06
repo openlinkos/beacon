@@ -81,11 +81,11 @@ pnpm --dir docs build          # verify bilingual docs, reference parity and lin
 
 ## Where it stands
 
-`v0.3.0-rc.53` is the last candidate before the rebuild; `main` holds the rebuild, released as the next candidate. Beacon is three products on one identity and one record, each held to the best open-source product in its field ([the goals](docs/about/goals.md)):
+`v0.3.0-rc.56` is the latest candidate. Beacon is infrastructure for people and their agents: a channel, credential custody and a record complete enough to reconstruct what happened (`docs/guide/reconstruct.md`), with no approval gates or command filters. It is three products on one identity and one record, each held to the best open-source product in its field ([the goals](docs/about/goals.md)):
 
-- **Monitoring** (Uptime Kuma): monitors of every common type (web, network, databases, brokers, mail, gRPC, Docker) judged by Beacon from several locations, heartbeat bars, uptime and response-time history, 58 kinds of notification channel with tests, status pages edited in place, maintenance schedules and badges.
-- **The bastion** (JumpServer): machine groups, labels and accounts, access rules, the web terminal with tabs and a file manager, live sessions to watch, share and end, command records, file transfers, jobs and the SSH menu.
-- **The vault** (Vaultwarden): six item types with attachments, personal vaults and shared collections with permissions, TOTP, the generator, Send, emergency access, import and export, reports, and a browser extension that fills logins; agents' use and read grants.
+- **Monitoring** (Uptime Kuma): monitors of every common type (web, a real browser with screenshots as evidence, network, databases, brokers, mail, gRPC, Docker) judged by Beacon from several locations, heartbeat bars, uptime and response-time history, 58 kinds of notification channel with tests, status pages edited in place, maintenance schedules and badges.
+- **The bastion** (JumpServer): machine groups, labels and accounts, access rules, the web terminal with tabs and a file manager, live sessions to watch, share and end, command records with their output, file transfers with their diffs, jobs, the SSH menu, connection tokens for people's own clients and Ansible through the channel; Telnet devices, Kubernetes clusters and PostgreSQL and MySQL databases whose credentials Beacon keeps and uses for people and agents.
+- **The vault** (Vaultwarden): six item types with attachments, personal vaults and shared collections with permissions, TOTP, the generator, Send, emergency access, import and export, reports, passkeys kept in logins and made and signed by Beacon, and a browser extension that fills logins, answers passkey requests and reads TOTP secrets from QR codes; agents' use and read grants.
 
 One REST API serves the console, scripts and agents; MCP has 28 tools named after what agents already do. People sign in with two-factor codes; every sign-in is logged. What remains, in order:
 
