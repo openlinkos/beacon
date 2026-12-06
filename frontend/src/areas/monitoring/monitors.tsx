@@ -1,11 +1,13 @@
 // Monitors: Uptime Kuma's two panes. The list on the left (search, state chips, tag and type filters,
-// the last checks of each as a heartbeat bar, bulk pause, resume and remove), down and degraded first,
-// then pending, not yet checked, up, in maintenance and paused, by name within each; the selected
+// the last checks of each as a heartbeat bar, bulk pause, resume and remove, each group's monitors
+// folded under it), down and degraded first, then pending, not yet checked, up, in maintenance and
+// paused, by name within each; the selected
 // monitor on the right (its state, stat cards, heartbeat bar, response times by location, each
 // location's latest result, its changes of state, maintenance and status pages). The address carries
 // the selection (/monitors/shop) and the filters (?status=down&tag=env:prod&type=http&q=shop). REST:
 // /monitors (by name, as it has always been), /tags.
 import { useMemo, useState } from 'react'
+import type { CSSProperties } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
@@ -83,12 +85,21 @@ export function MonitorsPage({ selected, query }: { selected?: string; query: UR
   const names = useMemo(() => new Map((list.data?.monitors ?? []).map(m => [m.id, m.name])), [list.data])
   const needle = q.trim().toLowerCase()
   const [tagName, tagValue] = tag.split(':')
-  const shown = all.filter(m =>
+  const matches = status || tag || type || needle ? (m: MonitorItem) =>
     (!status || m.state.status === status)
     && (!tag || (m.tags ?? []).some(x => x.name === tagName && (tagValue === undefined || x.value === tagValue)))
     && (!type || m.type === type)
-    && (!needle || [m.id, m.name, m.target ?? '', m.description ?? ''].some(s => s.toLowerCase().includes(needle))))
-    .sort(byState)
+    && (!needle || [m.id, m.name, m.target ?? '', m.description ?? ''].some(s => s.toLowerCase().includes(needle)))
+    : null
+  const [opened, setOpened] = useState(readOpenGroups)
+  const rows = listRows(all, matches, opened, selected)
+  const fold = (id: string) => setOpened(prev => {
+    const next = new Set(prev)
+    if (!next.delete(id)) next.add(id)
+    writeOpenGroups(next)
+    return next
+  })
+  const nested = all.some(m => m.type === 'group')
   const typeCounts = new Map<string, number>()
   for (const m of all) typeCounts.set(m.type, (typeCounts.get(m.type) ?? 0) + 1)
 
@@ -185,10 +196,12 @@ export function MonitorsPage({ selected, query }: { selected?: string; query: UR
               ? <EmptyState icon="activity" title={t('No monitors yet')} action={add}>{t('A monitor checks a website, a port, a name or a job from every probe location, and alerts when they agree it is down.')}</EmptyState>
               : (
                 <ul className="mon-rows">
-                  {shown.map(m => (
+                  {rows.map(({ m, depth, members, open: unfolded }) => (
                     <MonitorRow
                       key={m.id}
                       m={m}
+                      depth={depth}
+                      fold={!nested ? undefined : members ? { open: unfolded, fixed: matches !== null, onToggle: () => fold(m.id) } : null}
                       active={m.id === selected}
                       colours={colours}
                       picked={picking?.includes(m.id)}
@@ -196,7 +209,7 @@ export function MonitorsPage({ selected, query }: { selected?: string; query: UR
                       onOpen={() => open(m.id)}
                     />
                   ))}
-                  {shown.length === 0 && <li className="muted-text mon-none">{t('No monitor matches.')}</li>}
+                  {rows.length === 0 && <li className="muted-text mon-none">{t('No monitor matches.')}</li>}
                 </ul>
               )
           )}
@@ -213,8 +226,70 @@ export function MonitorsPage({ selected, query }: { selected?: string; query: UR
   )
 }
 
-function MonitorRow({ m, active, colours, picked, onPick, onOpen }: {
+type ListRow = { m: MonitorItem; depth: number; members: number; open: boolean }
+
+// listRows lays the monitors out as the list shows them, as Uptime Kuma nests them: each group's monitors
+// under it, by state, the group folded unless it was opened or holds the selected monitor. With a filter
+// or a search (matches), what it finds is shown within its groups, opened, and nothing else.
+function listRows(all: MonitorItem[], matches: ((m: MonitorItem) => boolean) | null, opened: Set<string>, selected?: string): ListRow[] {
+  const byId = new Map(all.map(m => [m.id, m]))
+  const under = new Map<string, MonitorItem[]>()
+  for (const m of all) {
+    const parent = m.parent && byId.has(m.parent) ? m.parent : ''
+    under.set(parent, [...(under.get(parent) ?? []), m])
+  }
+  const kept = new Map<string, boolean>() // with a filter: it matches, or a monitor under it does
+  const keep = (m: MonitorItem, seen: Set<string>): boolean => {
+    if (!matches) return true
+    if (!kept.has(m.id)) {
+      const inner = new Set(seen).add(m.id)
+      kept.set(m.id, matches(m) || (under.get(m.id) ?? []).some(c => !inner.has(c.id) && keep(c, inner)))
+    }
+    return kept.get(m.id)!
+  }
+  const holding = new Set<string>() // the groups above the selected monitor
+  for (let p = selected ? byId.get(selected)?.parent : undefined; p && !holding.has(p); p = byId.get(p)?.parent) holding.add(p)
+  const out: ListRow[] = []
+  const walk = (parent: string, depth: number, seen: Set<string>) => {
+    for (const m of (under.get(parent) ?? []).filter(x => !seen.has(x.id) && keep(x, seen)).sort(byState)) {
+      const inner = new Set(seen).add(m.id)
+      const members = (under.get(m.id) ?? []).filter(c => !inner.has(c.id) && keep(c, inner)).length
+      const open = members > 0 && (matches !== null || opened.has(m.id) || holding.has(m.id))
+      out.push({ m, depth, members, open })
+      if (open) walk(m.id, depth + 1, inner)
+    }
+  }
+  walk('', 0, new Set())
+  return out
+}
+
+// The groups the person opened in the list, kept in this browser; a group is folded until opened.
+const openGroupsKey = 'beacon.monitors.open-groups'
+
+function readOpenGroups(): Set<string> {
+  try {
+    const ids = JSON.parse(localStorage.getItem(openGroupsKey) ?? '[]') as unknown
+    return new Set(Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
+
+function writeOpenGroups(ids: Set<string>) {
+  try {
+    localStorage.setItem(openGroupsKey, JSON.stringify([...ids]))
+  } catch {
+    // not kept; the list still folds now
+  }
+}
+
+// MonitorRow is one monitor in the list, indented by its depth among groups. fold is a group's control
+// (fixed open while a filter shows what it found in it), null a monitor's place for one beside groups,
+// and undefined where no monitor is a group.
+function MonitorRow({ m, depth, fold, active, colours, picked, onPick, onOpen }: {
   m: MonitorItem
+  depth: number
+  fold?: { open: boolean; fixed: boolean; onToggle: () => void } | null
   active: boolean
   colours: Map<string, string>
   picked?: boolean
@@ -224,9 +299,16 @@ function MonitorRow({ m, active, colours, picked, onPick, onOpen }: {
   const { t, format } = useI18n()
   const beats = (m.state.beats ?? []).map(b => ({ status: beatStatus(b), time: b.at, tip: beatTip(t, format, b) }))
   return (
-    <li className="mon-row" aria-current={active ? 'true' : undefined} data-status={m.state.status}>
+    <li className="mon-row" aria-current={active ? 'true' : undefined} data-status={m.state.status} style={depth ? { '--depth': depth } as CSSProperties : undefined}>
       {onPick && (
         <input type="checkbox" className="mon-pick" checked={!!picked} aria-label={t('Select {name}', { name: m.name })} onChange={e => onPick(e.target.checked)} />
+      )}
+      {fold === null && <span className="mon-fold" aria-hidden="true" />}
+      {fold && (
+        <button type="button" className="mon-fold" aria-expanded={fold.open} disabled={fold.fixed} onClick={fold.onToggle}
+          aria-label={fold.open ? t('Collapse {name}', { name: m.name }) : t('Expand {name}', { name: m.name })}>
+          <Icon name={fold.open ? 'chevron-down' : 'chevron-right'} size="xs" />
+        </button>
       )}
       <button type="button" className="mon-row-main" onClick={onOpen}>
         <span className="mon-row-top">
