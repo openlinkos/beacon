@@ -63,6 +63,8 @@ type Agent struct {
 	pushMu     sync.Mutex // one push and queue drain at a time
 	pushErrors atomic.Int64
 	lastPush   atomic.Int64 // unix seconds of the last successful push
+
+	shots shots // screenshots of the pages checked in a browser (screenshots.go)
 }
 
 // New creates an agent with defaults for what is unset.
@@ -141,7 +143,7 @@ func (a *Agent) step(ctx context.Context, full, all bool) error {
 	}
 	at := a.cfg.Now()
 	var b bytes.Buffer
-	receipt := a.probeDue(ctx, &b, at, all)
+	receipt := a.probeDue(ctx, &b, at, all) // sends the screenshots too
 	if full {
 		a.host(&b, at)
 		a.self(&b, at)
@@ -297,8 +299,10 @@ func (a *Agent) probeDue(ctx context.Context, w *bytes.Buffer, at time.Time, all
 			delete(a.due, k)
 		}
 	}
+	a.shots.forget(keep)
 	jobs, results, attempts := a.probeGroups(ctx, groups, at)
 	a.writeResults(w, jobs, results, attempts, at)
+	a.sendScreenshots(ctx, jobs, results, at)
 	i := 0
 	for _, g := range groups {
 		every := secondsOr(g.IntervalSeconds, a.cfg.Interval)
@@ -358,6 +362,10 @@ func (a *Agent) probeGroups(ctx context.Context, groups []targets.Group, at time
 			var challenge *exercise.Challenge
 			if exerciseCheck != nil && j.labels["module"] == exerciseCheck.Module {
 				challenge = exerciseCheck
+			}
+			ctx := ctx
+			if m.Prober == "browser" {
+				ctx = probe.WithScreenshots(ctx, a.shots.policy(jobKey(targets.Group{Labels: j.labels}, j.target), at))
 			}
 			results[i], attempts[i] = a.run(ctx, m, j.target, challenge, at)
 		}()

@@ -367,6 +367,7 @@ func serve(args []string, stderr io.Writer) int {
 		} else if n > 0 {
 			log.Info("the sign-in log was pruned", "entries", n)
 		}
+		pruneScreenshots(cdb, st, log)
 	}
 	pruneAudit()
 	pruneStop := make(chan struct{})
@@ -961,6 +962,7 @@ func serve(args []string, stderr io.Writer) int {
 			Requests:       board,
 			Exercise:       drillProof,
 			Results:        evaluator.Observe,
+			Screenshots:    screenshotSink(cdb, st),
 			ExerciseTarget: cfg.Gateway.ExerciseTarget,
 		}
 		if lease != nil {
