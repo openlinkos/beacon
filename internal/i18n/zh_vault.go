@@ -655,6 +655,27 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"API token removed": "API 令牌已移除",
 	"The domain the service makes your addresses at.": "该服务为你创建地址所用的域名。",
 
+	// passkeys kept in logins
+	"Passkey saved":                  "已保存通行密钥",
+	"Signed in with the passkey":     "用通行密钥登录",
+	"Passkey deleted":                "已删除通行密钥",
+	"Created {date}":                 "创建于 {date}",
+	"Delete passkey":                 "删除通行密钥",
+	"Delete the passkey for {site}":  "删除 {site} 的通行密钥",
+	"Delete the passkey for {site}?": "删除 {site} 的通行密钥？",
+	"Nobody can sign in to {site} with it any more. The site still lists it until you remove it there too.":          "此后谁都无法再用它登录 {site}。在你到网站上也删除它之前，网站仍会列出它。",
+	"{count} passkeys are not in the file: their private keys leave Beacon only in a password-protected JSON export": "{count} 个通行密钥不在文件中：它们的私钥只会随有密码保护的 JSON 导出离开 Beacon",
+
+	// reading a TOTP secret from a QR code
+	"Read a QR code": "读取二维码",
+	"Reading…":       "正在读取…",
+	"Leave empty to keep the current value, or paste, drop or choose a picture of the QR code.": "留空则保留原值；也可以粘贴、拖入或选择二维码的图片。",
+	"Type the secret, or paste, drop or choose a picture of the QR code.":                       "输入密钥，或粘贴、拖入、选择二维码的图片。",
+	"No QR code was found in the picture.":                                                      "图片中没有找到二维码。",
+	"The QR code holds no otpauth://totp/ address.":                                             "这个二维码里没有 otpauth://totp/ 地址。",
+	"The TOTP secret was read from the QR code":                                                 "已从二维码读出 TOTP 密钥",
+	"The picture could not be read.":                                                            "无法读取这张图片。",
+
 	// exporting the whole organisation
 	"Every collection (the organisation)": "全部集合（整个组织）",
 	"Every shared item, with the collections it is in, as Bitwarden's organisation export. Personal vaults are not in it. The alert chat is told.": "所有共享条目及其所在集合，与 Bitwarden 的组织导出相同。不含个人密码库。告警群会收到通知。",
