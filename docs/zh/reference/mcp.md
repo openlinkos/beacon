@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-caf425f7
+sourceHash: sha256-a939e2f9
 ---
 
 # MCP 工具
@@ -112,7 +112,7 @@ Beacon 检测的内容（[检测一个服务](../guide/monitoring.md)），以�
 
 | 工具 | 作用域 | 做什么 |
 | --- | --- | --- |
-| `list_machines` | `status:read` 或 `machines:ssh` | 机器列表，带账号、分组和标签、你能以哪些账号使用每台机器（`access`），以及给 Agent 自己的 ssh、scp 和 rsync 用的一段 `ssh_config` 和一行 `known_hosts`。可按 `group`、`label`（`KEY` 或 `KEY=VALUE`）和 `query` 筛选。`databases` 列出 Beacon 保管登录凭据、你能使用的 PostgreSQL 和 MySQL 数据库，带它们的账号和 `forward`：给你自己的 `psql` 或 `mysql` 用的 `ssh` 命令（[数据库](../guide/databases.md)） |
+| `list_machines` | `status:read` 或 `machines:ssh` | 机器列表，带账号、分组和标签、你能以哪些账号使用每台机器（`access`），以及给 Agent 自己的 ssh、scp 和 rsync 用的一段 `ssh_config` 和一行 `known_hosts`。可按 `group`、`label`（`KEY` 或 `KEY=VALUE`）、`account`（你能以这个账号使用的机器）和 `query` 筛选。`databases` 列出 Beacon 保管登录凭据、你能使用的 PostgreSQL 和 MySQL 数据库，带它们的账号和 `forward`：给你自己的 `psql` 或 `mysql` 用的 `ssh` 命令（[数据库](../guide/databases.md)）。带 `ansible: true` 时，`ansible_inventory` 是列出的这些机器的 Ansible 清单（YAML），给你自己的 `ansible-playbook` 经通道使用，带 `account` 时以 `account@machine` 登录（[通过 Beacon 运行 Ansible](../guide/machines.md#ansible)） |
 | `run_command` | `machines:ssh` | 在机器上执行一条 shell 命令（`machine`、`command`、`account`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600），不分配终端：退出码、stdout 和 stderr 都是纯文本。某一路输出超过 30,000 字符时，保留开头和结尾，中间用一行说明截掉了多少；`get_session` 能取到保留的全部。给出 `machines` 或 `groups` 时在每台机器上执行，每次 10 台，返回一个作业（`job`、`state`、`results`）；给出 `background` 时立即返回作业，由 `get_job` 跟进。在 Telnet 设备上逐行在提示符处输入；没有退出码（见 `note`；作业中的结果是 `done`），也不接受 `cwd` 和 `stdin`。用 `database`（`list_machines` 列出的）代替机器时，`command` 是一条 SQL 语句，以 `account`（不写：你能用的那一个）在一条单独的连接上执行，由 Beacon 用它保管的登录凭据登录：回答里有 `columns`、`rows`（前 100 行；NULL 为 null）、`row_count`、`tag`、服务器的 `error`、`session` 和 `command`（它的记录），还有更多行时有 `next`，与 `POST /api/v1/databases/{name}/run` 相同。`database.no_login`、`database.sign_in`、`database.unreachable` |
 | `get_job` | `sessions:read` 或 `machines:ssh` | 一个作业（`id`）：它的状态，以及每台机器的状态、退出码和目前为止的输出（最近 64 KiB）。`wait` 最多等 60 秒让它结束；`stop` 停止它 |
 | `search_files` | `machines:ssh` | 在一台已登记的 `machine` 上，从明确指定的绝对路径 `directory` 搜索字面文本 `query`，区分大小写，`limit` 可选。返回路径、行号、摘录和会话 ID |

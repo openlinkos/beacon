@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e6698c30
+sourceHash: sha256-f5351c37
 ---
 
 # 给 Agent 一台机器
@@ -269,6 +269,83 @@ ssh -o SetEnv=BEACON_RUN=0cdfbada62dd/9f3c -o SetEnv="BEACON_REASON=restart the 
 ```
 
 `BEACON_RUN` 是 `ALERT/DELIVERY`，即唤醒 Agent 的钩子给出的两个 ID（`beacon-oncall` 会把它设在 Agent 程序的环境里）；也可以是 Agent 自己的一个 ID，由字母、数字、`-`、`_` 和 `.` 组成。`BEACON_REASON` 是一行文字，原样保留，按来自 Beacon 之外的文本清理，超过 500 个字符截断。变量已在 Agent 的环境里时，Beacon 给出的 `ssh_config` 配置段里的 `SendEnv` 一行会在每次连接时发送它们；用自己的配置时，加上 `-o SendEnv="BEACON_RUN BEACON_REASON"`。每个会话通道在 shell、命令或子系统开始前发送；端口转发沿用它所在连接上的会话最后给出的值。它们留在通道上：机器看不到。格式不对的运行 ID 不会被记录，`ssh` 会打印原因。[还原发生了什么](reconstruct.md)按运行 ID 读回。
+
+## 通过 Beacon 运行 Ansible {#ansible}
+
+Ansible 本来就走 SSH，所以人和 Agent 用自己的 `ansible` 和 `ansible-playbook` 经通道运行，用自己的密钥登录，和用 `ssh` 一样。Beacon 不保存、也不运行自己的 playbook。它给出清单、连上机器，并记录每个任务。
+
+1. **拿到清单。**`GET /api/v1/machines?format=ansible` 把你能在上面打开会话的机器列成一份 Ansible 原样就能读的清单（YAML）：
+
+   ```bash
+   curl -fsS -H "Authorization: Bearer $BEACON_TOKEN" -o beacon.yml "https://beacon.example.com/api/v1/machines?format=ansible"
+   ```
+
+   ```yaml
+   all:
+     vars:
+       ansible_host: ssh.example.com
+       ansible_port: 17002
+       ansible_remote_tmp: $HOME/.ansible/tmp
+       ansible_ssh_common_args: -o HostKeyAlias=beacon -o SendEnv="BEACON_RUN BEACON_REASON"
+     hosts:
+       db-1:
+         ansible_user: db-1
+         beacon_accounts: [beacon]
+         beacon_critical: true
+       web-1:
+         ansible_user: web-1
+         beacon_accounts: [beacon, deploy]
+     children:
+       label_env_prod:
+         hosts:
+           db-1: {}
+           web-1: {}
+       production:
+         hosts:
+           web-1: {}
+         children:
+           databases:
+             hosts:
+               db-1: {}
+   ```
+
+   - 每台机器都经通道的公网地址连接（**设置 › SSH 通道**；没有设置时返回 `ssh.no_public_address`）。`ansible_user` 是机器名，以你的访问规则允许的默认账号登录。带上 `account=deploy` 时，清单只列出你能以 `deploy` 使用的机器，并以 `deploy@web-1` 登录。
+   - 分组就是机器分组，按原有层级嵌套（用 ID，`-` 写成 `_`），以及标签（`label_KEY_VALUE`）。`beacon_accounts` 是你在每台机器上能用的账号；`beacon_critical` 标出核心机器。
+   - 机器列表的筛选条件同样适用：`group`、`label`、`state` 和 `q`，所以 `?format=ansible&group=production` 只给一个分组。
+   - `ansible_remote_tmp` 让 Ansible 的临时文件留在账号自己的主目录里。不设时，Ansible 会去找 `ansible_user` 的主目录，而它是机器名，不是机器上的账号，结果会在主目录里留下一个叫 `~web-1` 的目录。
+   - Telnet 设备不在清单里：Ansible 的模块需要文件和 Python。
+   - 通过 MCP，`list_machines` 带上 `ansible: true` 时，会为它列出的机器在 `ansible_inventory` 里给出同样的清单。
+
+2. **信任通道的主机密钥**，只需一次，和你自己的 `ssh` 一样。把清单注释里给出的那一行 `beacon ssh-ed25519 AAAA…`（在中心上 `beacon ssh status` 会打印这个密钥）加到 `~/.ssh/known_hosts`。`HostKeyAlias=beacon` 让每台机器都用它。
+
+3. **写好 `ansible.cfg`**，指定你自己的密钥，并打开 pipelining：
+
+   ```ini
+   [defaults]
+   inventory = beacon.yml
+   private_key_file = ~/.ssh/beacon-agent
+
+   [ssh_connection]
+   pipelining = True
+   ```
+
+   打开 pipelining 后，Ansible 把每个模块从命令的标准输入送过去。一个任务通常就是一个会话，而不打开时是四五个；模块连同参数作为会话的 `stdin` 留在文字记录里。Ansible 自己的 `ControlMaster` 和 `ControlPersist` 保持原样：这样每台机器只有一条到通道的连接，承载它的所有会话。
+
+4. **运行**，并指明这次运行：
+
+   ```bash
+   BEACON_RUN=deploy-20261206 BEACON_REASON="roll out the new motd" ansible-playbook site.yml
+   ```
+
+记录里能看到：
+
+- **Ansible 执行的每条命令都是一个会话**，类型为 `exec`，同时是一条带退出码的命令记录：运行模块的 `python3`，以及不用 pipelining 时临时目录的 `mkdir`、`chmod` 和 `rm`。
+- **Ansible 拷贝的每个文件都是一个 SFTP 会话**，带一条文件传输记录：不用 pipelining 时是模块本身（`AnsiballZ_copy.py`），以及 `copy` 和 `template` 发送的文件，它们保留哈希，文本文件还保留差异（[文件变成了什么](reconstruct.md#files)）。
+- **这次运行。**清单里的 `SendEnv` 会把 `ansible-playbook` 环境里的 `BEACON_RUN` 和 `BEACON_REASON` 随每个会话发出（[指明 Agent 运行](#run)）；在 `ansible_ssh_extra_args` 里加 `-o SetEnv=BEACON_RUN=…` 效果相同。在时间线上，`run=deploy-20261206` 按顺序列出这次 play 的会话、命令和文件（[还原发生了什么](reconstruct.md#run)）。
+- **制动和任何 `ssh` 一样起作用。**规则不再给出的机器、暂停的通道或被结束的会话，会让任务以不可达失败。
+
+Ansible 的 `become` 在机器上运行 `sudo`，和其他命令一样：账号能用它做什么，由机器的 `sudoers` 决定。
+
 ## 连数据库 {#databases}
 
 想不持有密码就使用 PostgreSQL 或 MySQL 数据库，并且即使服务器要求 TLS，也让每条语句连同它的行数或错误都被记录下来，就让 Beacon 保管它的登录凭据、替你登录：见[数据库](databases.md)。本节讲的是另一种适用于任何数据库的方式：经机器转发到它的端口，由客户端持有登录凭据。

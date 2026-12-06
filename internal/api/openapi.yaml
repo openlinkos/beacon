@@ -88,7 +88,7 @@ components:
             auth.code_expired, two_factor.email_off, two_factor.email_on, two_factor.email_unavailable, two_factor.email_too_soon,
             two_factor.email_limit,
             sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
-            ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.setup_failed, machine.exists, machine.alias,
+            ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, ssh.no_public_address, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.setup_failed, machine.exists, machine.alias,
             machine.changed, machine.version_not_found, machine.gateway_in_use, machine.telnet, machine.telnet_sign_in,
             database.not_found, database.exists, database.changed, database.no_login, database.sign_in, database.unreachable,
             kube.no_cluster, kube.forbidden, kube.plugin, kube.exists, kube.changed, kube.unavailable, kube.paused, kube.credential, kube.spdy, kube.upgrade, kube.unreachable,
@@ -4971,18 +4971,22 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Machines, and an ssh configuration for the ones the caller reaches
-      description: "Scope: status:read or machines:ssh"
+      description: "Scope: status:read or machines:ssh. With format=ansible, the machines chosen that the caller may open a session on (Telnet devices left out) as an Ansible inventory, YAML, for the caller's own ansible-playbook through the SSH channel: each at the channel's public address (ssh.no_public_address, 409, without it), ansible_user its name (account@name with account), in groups after its machine groups, nested, and its labels (label_KEY_VALUE), with beacon_accounts and beacon_critical"
       parameters:
         - {name: group, in: query, schema: {type: string}, description: A machine group's ID; the groups under it count}
         - {name: label, in: query, schema: {type: string}, description: "KEY or KEY=VALUE"}
         - {name: state, in: query, schema: {type: string, enum: [connected, disconnected, core, reachable, favourite]}, description: "favourite: the machines the person asking starred"}
+        - {name: account, in: query, schema: {type: string}, description: "The machines the caller may use as this account; an Ansible inventory then signs in as account@machine"}
         - {name: q, in: query, schema: {type: string}, description: A part of the name, address or note}
+        - {name: format, in: query, schema: {type: string, enum: [json, ansible], default: json}, description: "ansible: an Ansible inventory instead of JSON"}
       responses:
         "200":
-          description: Machines by name
+          description: Machines by name, or an Ansible inventory
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Machines"}
+            application/yaml:
+              schema: {type: string, description: "An Ansible inventory, read by Ansible's yaml inventory plugin"}
         default: {$ref: "#/components/responses/Error"}
     post:
       tags: [Machines & SSH]
