@@ -14,7 +14,8 @@ import type { Column, MenuItem } from '../../ui'
 import { ExportBundle, TimelineView } from '../platform/timeline'
 import { LocationTable } from './monitors'
 import type { LocationResult } from './monitors'
-import { Chips, reasonText, severityTone, severityWords, useLocations } from './shared'
+import { Chips, reasonText, Screenshots, severityTone, severityWords, useLocations } from './shared'
+import type { Screenshot } from './shared'
 
 type Ack = { by: string; via: string; note?: string; at: string; kind?: string; from?: string }
 type Note = { by: string; via: string; text: string; at: string }
@@ -83,6 +84,7 @@ type Detail = {
   alert: Alert
   evidence: {
     probes: { services: string[]; locations: number; failing: string[]; results: ProbeResult[] }
+    screenshots?: Screenshot[]
     designated_machines?: { name: string; service: string }[]
     related: { id: string; title: string; severity: string; service?: string; starts_at: string; why: string }[]
     changes: { id: string; time: string; source: string; kind: string; service?: string; machine?: string; summary: string; url?: string; phase: string }[]
@@ -564,6 +566,8 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
         ) : null}
       </section>
 
+      {evidence.screenshots?.length ? <EvidenceScreenshots shots={evidence.screenshots} /> : null}
+
       <div className="mon-two">
         <section className="mon-card">
           <h2 className="mon-section-title">{t('Notes')}</h2>
@@ -654,6 +658,18 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
       )}
       {confirmDialog}
     </div>
+  )
+}
+
+// EvidenceScreenshots shows what the probes' browsers saw of the alert's pages within its window.
+function EvidenceScreenshots({ shots }: { shots: Screenshot[] }) {
+  const { t } = useI18n()
+  const { locations } = useLocations()
+  return (
+    <section className="mon-card">
+      <h2 className="mon-section-title">{t('What the browser saw')}</h2>
+      <Screenshots shots={shots} locations={locations} />
+    </section>
   )
 }
 

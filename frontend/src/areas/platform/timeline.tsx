@@ -24,6 +24,13 @@ function consolePage(page: string): string {
   return at >= 0 ? page.slice(at) : ''
 }
 
+// ownPath is a route of Beacon's API (absolute when it knows its address) on this console's own address,
+// where the session's cookie goes, with the time of what it names so that the cache holds no older one.
+function ownPath(url: string, at: string): string {
+  const at0 = url.indexOf('/api/v1/')
+  return (at0 >= 0 ? url.slice(at0) : url) + '?at=' + (Date.parse(at) || 0)
+}
+
 type Page = { window: { from: string; to: string }; events: TimelineEvent[]; next?: string }
 
 export type TimelineQuery = {
@@ -43,7 +50,7 @@ const eventNames: Record<string, string> = {
   silenced: msg('Silenced'), silence_ended: msg('Silence ended'), probe_now: msg('Checked again'),
   session: msg('Session'), command: msg('Command'), change: msg('Deployed change'), heartbeat: msg('Heartbeat'),
   agent: msg('Agent woken'), agent_run: msg('Agent run'), notified: msg('People notified'),
-  monitor: msg('Monitor'), sql: msg('SQL'), file: msg('File'), kube: msg('Kubernetes'), secret: msg('Vault'),
+  monitor: msg('Monitor'), screenshot: msg('Screenshot'), sql: msg('SQL'), file: msg('File'), kube: msg('Kubernetes'), secret: msg('Vault'),
   sign_in: msg('Sign-in'), config: msg('Change of settings'), buzzed: msg('Buzzed'), pushover: msg('Pushover'), notification: msg('Notification'),
 }
 
@@ -184,7 +191,8 @@ function FileDiff({ seq }: { seq: number }) {
 function EventRow({ e, onRun }: { e: TimelineEvent; onRun?: (run: string) => void }) {
   const { t, format } = useI18n()
   const [open, setOpen] = useState(false)
-  const expandable = (e.command && (e.kind === 'command' || e.kind === 'sql' || (e.kind === 'session' && e.type === 'exec'))) || (e.kind === 'file' && e.diff && e.transfer)
+  const expandable = (e.command && (e.kind === 'command' || e.kind === 'sql' || (e.kind === 'session' && e.type === 'exec'))) || (e.kind === 'file' && e.diff && e.transfer) ||
+    (e.kind === 'screenshot' && e.url)
   const replay = e.session ? href('/sessions/' + encodeURIComponent(e.session)) + (e.offset !== undefined ? '#t=' + e.offset : '') : ''
   return (
     <li className="tl-event" data-kind={e.kind}>
@@ -215,11 +223,17 @@ function EventRow({ e, onRun }: { e: TimelineEvent; onRun?: (run: string) => voi
           {e.page && consolePage(e.page) && <a className="link-button" href={consolePage(e.page)}><Icon name="container" size="xs" />{t('Open in the cluster')}</a>}
           {expandable && (
             <button type="button" className="link-button" aria-expanded={open} onClick={() => setOpen(!open)}>
-              <Icon name={open ? 'chevron-up' : 'chevron-down'} size="xs" />{e.kind === 'file' ? t('Diff') : t('Output')}
+              <Icon name={open ? 'chevron-up' : 'chevron-down'} size="xs" />{e.kind === 'file' ? t('Diff') : e.kind === 'screenshot' ? t('What the browser saw') : t('Output')}
             </button>
+          )}
+          {e.kind === 'screenshot' && e.url && (
+            <a className="link-button" href={ownPath(e.url, e.at)} target="_blank" rel="noopener noreferrer"><Icon name="external-link" size="xs" />{t('Open the screenshot')}</a>
           )}
         </div>
         {open && e.kind === 'file' && e.transfer && <FileDiff seq={e.transfer} />}
+        {open && e.kind === 'screenshot' && e.url && (
+          <img className="tl-shot" src={ownPath(e.url, e.at)} loading="lazy" alt={t('What the browser saw')} />
+        )}
         {open && e.kind !== 'file' && e.command && <CommandOutput seq={e.command} />}
       </div>
     </li>

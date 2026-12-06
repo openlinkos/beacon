@@ -14,11 +14,11 @@ import { useCan } from '../../lib/session'
 import { Chart, EmptyState, HeartbeatBar, Menu, Mono, SkeletonRows, StatCard, copyText, toast, useConfirm } from '../../ui'
 import type { MenuItem } from '../../ui'
 import {
-  beatStatus, byState, Chips, locationName, monitorTypes, ms, percent, reasonText, serviceSummary, severityWords, statuses, StatusPill, statusWord, Tags,
-  typeWords, useLocations,
+  beatStatus, byState, Chips, locationName, monitorTypes, ms, percent, reasonText, Screenshots, serviceSummary, severityWords, statuses, StatusPill,
+  statusWord, Tags, typeWords, useLocations,
 } from './shared'
 import { regionWords } from './shared'
-import type { Beat, Maintenance, MonitorEvent, MonitorItem, MonitorList, Location, TagView } from './shared'
+import type { Beat, Maintenance, MonitorEvent, MonitorItem, MonitorList, Location, Screenshot, TagView } from './shared'
 
 type Detail = MonitorItem & {
   stats: Stats
@@ -26,6 +26,7 @@ type Detail = MonitorItem & {
   events: MonitorEvent[]
   maintenance: Maintenance[]
   status_pages: { name: string; title: string }[]
+  screenshots?: Screenshot[]
 }
 
 type LocationRow = {
@@ -519,6 +520,15 @@ function MonitorDetail({ id, colours, onChanged }: { id: string; colours: Map<st
               </>
             )
             : <p className="muted-text mon-chart-empty">{rt.loading ? t('Loading…') : t('No response times in this range yet.')}</p>}
+        </section>
+      )}
+
+      {m.type === 'browser' && (
+        <section className="mon-card">
+          <h3 className="mon-section-title">{t('What the browser saw')}</h3>
+          {m.screenshots?.length
+            ? <Screenshots shots={m.screenshots} locations={locations} />
+            : <p className="muted-text">{t('No screenshot yet. A probe keeps one when a check fails, every five minutes while it keeps failing, and when it passes again, then every hour.')}</p>}
         </section>
       )}
 
