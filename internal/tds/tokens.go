@@ -247,7 +247,8 @@ func (t *Tokens) LoginAck() (string, error) {
 	if len(b) < 6 || 6+2*int(b[5])+4 > len(b) {
 		return "", nil
 	}
-	name, v := FromUCS2(b[6:6+2*int(b[5])]), b[6+2*int(b[5]):]
+	// SQL Server pads its name with NULs ("Microsoft SQL Server\x00\x00")
+	name, v := strings.TrimRight(FromUCS2(b[6:6+2*int(b[5])]), "\x00"), b[6+2*int(b[5]):]
 	return strings.TrimSpace(name + " " + strconv.Itoa(int(v[0])) + "." + strconv.Itoa(int(v[1])) + "." +
 		strconv.Itoa(int(binary.BigEndian.Uint16(v[2:])))), nil
 }
