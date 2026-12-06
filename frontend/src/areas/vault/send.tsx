@@ -9,7 +9,7 @@ import type { FormEvent } from 'react'
 import { Icon, BeaconMark } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
-import { DataTable, EmptyState, Field, Menu, Modal, PageHeader, Tag, copyText, toast, useConfirm } from '../../ui'
+import { DataTable, EmptyState, Field, Menu, Modal, PageHeader, SecretInput, Tag, copyText, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { formatBytes, fromBase64URL, toBase64URL, uploadSendFile } from './shared'
 
@@ -246,7 +246,7 @@ function NewSend({ onClose, onMade }: { onClose: () => void; onMade: (link: stri
           </Field>
         </div>
         <Field label={t('Password')} htmlFor="send-password" help={t('Optional; the recipient needs it as well as the link.')}>
-          <input id="send-password" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
+          <SecretInput id="send-password" value={password} onChange={setPassword} />
         </Field>
         <label className="checkbox-row">
           <input type="checkbox" checked={hideSender} onChange={e => setHideSender(e.target.checked)} />

@@ -8,7 +8,7 @@ import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { href, Link, useLocation, workspacePath } from '../../lib/router'
 import { useMe } from '../../lib/session'
-import { DataTable, EmptyState, Field, PageHeader, StatCard, Tag, copyText, toast } from '../../ui'
+import { DataTable, EmptyState, Field, PageHeader, SecretInput, StatCard, Tag, copyText, toast } from '../../ui'
 import type { Column } from '../../ui'
 import { PasswordOptionsForm } from './editor'
 import { ForwarderSettings, GeneratorHistory, UsernameOptionsForm, useUsername, useUsernameOptions } from './generator'
@@ -225,7 +225,7 @@ export function ImportPage() {
         </Field>
         {format === 'bitwarden_json' && (
           <Field label={t('Export password')} htmlFor="imp-password" help={t('Only for a password-protected Bitwarden export.')}>
-            <input id="imp-password" type="password" autoComplete="off" value={password} onChange={e => setPassword(e.target.value)} />
+            <SecretInput id="imp-password" value={password} onChange={setPassword} />
           </Field>
         )}
         {problem && <p className="operation-error" role="alert">{problem}</p>}
@@ -330,10 +330,10 @@ export function ExportPage() {
         {format === 'encrypted_json' && (
           <div className="form-row">
             <Field label={t('Export password')} htmlFor="exp-pw" help={t('At least 8 characters; needed to import the file.')}>
-              <input id="exp-pw" type="password" autoComplete="new-password" value={exportPassword} onChange={e => setExportPassword(e.target.value)} />
+              <SecretInput id="exp-pw" value={exportPassword} onChange={setExportPassword} />
             </Field>
             <Field label={t('Export password again')} htmlFor="exp-pw2">
-              <input id="exp-pw2" type="password" autoComplete="new-password" value={again} onChange={e => setAgain(e.target.value)} />
+              <SecretInput id="exp-pw2" value={again} onChange={setAgain} />
             </Field>
           </div>
         )}
@@ -667,7 +667,7 @@ function VaultSettings({ onChange }: { onChange: () => void }) {
       <form className="ws-form" onSubmit={e => void save({}, e, { hibp_api_key: hibpKey.trim() })}>
         <Field label={t('Have I Been Pwned API key')} htmlFor="vault-hibp"
           help={s.configured_secrets?.hibp ? t('Set. The breach report asks Have I Been Pwned about the accounts people check. Enter a new key to replace it.') : t('For the breach report, which asks Have I Been Pwned which breaches an account was in. Without a key the report is off.')}>
-          <input id="vault-hibp" type="password" autoComplete="off" value={hibpKey} onChange={e => setHibpKey(e.target.value)} />
+          <SecretInput id="vault-hibp" value={hibpKey} onChange={setHibpKey} />
         </Field>
         <div className="form-actions">
           <button type="submit" className="button" disabled={busy || !hibpKey.trim()}>{t('Save')}</button>
