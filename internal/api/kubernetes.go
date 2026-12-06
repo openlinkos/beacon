@@ -21,7 +21,14 @@ var kubeRoutes = []string{
 	"GET /api/v1/kubernetes/clusters", "POST /api/v1/kubernetes/clusters", "GET /api/v1/kubernetes/clusters/{name}",
 	"PATCH /api/v1/kubernetes/clusters/{name}", "DELETE /api/v1/kubernetes/clusters/{name}",
 	"POST /api/v1/kubernetes/clusters/{name}/check", "GET /api/v1/kubernetes/clusters/{name}/kubeconfig",
+	"GET " + clusterProxyRoute, "POST " + clusterProxyRoute, "PUT " + clusterProxyRoute, "PATCH " + clusterProxyRoute, "DELETE " + clusterProxyRoute,
 }
+
+// clusterProxyRoute is the console's way to the proxy (clusterProxy), as the API's description names it.
+const clusterProxyRoute = "/api/v1/kubernetes/clusters/{name}/proxy/{path}"
+
+// clusterProxyMethods are the methods the console's way to the proxy takes: the Kubernetes API's.
+var clusterProxyMethods = map[string]bool{http.MethodGet: true, http.MethodPost: true, http.MethodPut: true, http.MethodPatch: true, http.MethodDelete: true}
 
 const (
 	kubeRead = "status:read|kubernetes:access|machines:write"
@@ -36,6 +43,64 @@ func (s *Server) registerKube(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/v1/kubernetes/clusters/{name}", s.with("machines:write", s.removeCluster))
 	mux.Handle("POST /api/v1/kubernetes/clusters/{name}/check", s.with(kubeUse, s.checkCluster))
 	mux.Handle("GET /api/v1/kubernetes/clusters/{name}/kubeconfig", s.withPrincipal(kubeUse, s.clusterKubeconfig))
+	mux.HandleFunc("/api/v1/kubernetes/clusters/{name}/proxy/{path...}", s.clusterProxy)
+}
+
+// clusterProxy is the console's way to a cluster: the Kubernetes API's own paths and methods under
+// /api/v1/kubernetes/clusters/NAME/proxy/, served by the Kubernetes proxy itself (kube.ServeConsole) for
+// the person signed in to the console, so that each request takes the way kubectl's take through Beacon:
+// kubernetes:access and an access rule that selects the cluster, the pause switch, the credential Beacon
+// keeps, the same audit entry (via console) and, for an exec, the same recorded session.
+//
+// It takes the console's session only, never a bearer credential (kubectl and agents use /k8s/NAME, which
+// takes no cookie). Every request must come from Beacon's own pages with the session's CSRF secret, reads
+// as well as writes: in the X-CSRF-Token header, or for an exec's WebSocket, which a browser cannot give
+// headers, in the csrf parameter, which is taken out of the query before the proxy reads it. So a page
+// elsewhere, or a link followed to the route, gets nothing of a cluster.
+func (s *Server) clusterProxy(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.ConsoleSessionOf(r)
+	if !ok || r.Header.Get("Authorization") != "" {
+		writeError(w, http.StatusUnauthorized, "auth.required", "the console's way to a cluster takes a person's console session: sign in to Beacon. "+
+			"With a Beacon token, use kubectl at /k8s/"+r.PathValue("name"))
+		return
+	}
+	if !clusterProxyMethods[r.Method] {
+		w.Header().Set("Allow", "GET, POST, PUT, PATCH, DELETE")
+		writeError(w, http.StatusMethodNotAllowed, "bad_input", "the console's way to a cluster takes the Kubernetes API's methods: GET, POST, PUT, PATCH and DELETE")
+		return
+	}
+	if !s.kubeReady(w) {
+		return
+	}
+	q := r.URL.Query()
+	upgrade := r.Header.Get("Upgrade") != ""
+	secret := r.Header.Get(CSRFHeader)
+	if upgrade {
+		secret = q.Get("csrf")
+	}
+	switch {
+	case !sameOrigin(r):
+		writeError(w, http.StatusForbidden, "auth.cross_origin", "the console's way to a cluster is open only to Beacon's own pages")
+		return
+	case !equalSecret(secret, c.Session.CSRF):
+		writeError(w, http.StatusForbidden, "auth.csrf", "every request to a cluster from the console carries the session's CSRF secret (X-CSRF-Token, or csrf for an exec's WebSocket); reload the console")
+		return
+	}
+	name := r.PathValue("name")
+	rest, found := strings.CutPrefix(r.URL.EscapedPath(), "/api/v1/kubernetes/clusters/"+name+"/proxy")
+	if !found || !strings.HasPrefix(rest, "/") {
+		writeError(w, http.StatusNotFound, "kube.no_cluster", "no cluster called "+name)
+		return
+	}
+	s.Auth.Store.TouchConsoleSession(c.Session)
+	if q.Has("csrf") { // the session's secret goes neither to the cluster nor into the record
+		q.Del("csrf")
+		u := *r.URL
+		u.RawQuery = q.Encode()
+		r = r.Clone(r.Context())
+		r.URL = &u
+	}
+	s.Kube.ServeConsole(w, r, c.Principal, name, rest)
 }
 
 // kubeError maps the proxy's errors to HTTP answers.
