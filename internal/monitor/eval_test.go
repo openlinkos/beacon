@@ -428,3 +428,30 @@ func TestGroupBeatsEveryInterval(t *testing.T) {
 		t.Errorf("paused: one beat for the change, then none: %+v", b)
 	}
 }
+
+// Changes of state are numbered in the order they are recorded, across monitors and restarts: a group's
+// change follows its monitor's in the same tick, whatever their ids, and the newest come first.
+func TestEventsInTheOrderRecorded(t *testing.T) {
+	child := web(0)
+	child.Parent = "a-site" // sorts before its monitor
+	h := newHarness(t, Monitor{ID: "a-site", Type: TypeGroup, Interval: 60}, child)
+	h.check("web", map[string]bool{"us": true})
+	h.check("web", map[string]bool{"us": false})
+	h.e.Flush()
+	h.e = h.evaluator() // a restart
+	h.now = h.now.Add(time.Minute)
+	h.e.Observe([]Result{{Monitor: "web", Location: "us", At: h.now, OK: true}})
+	h.e.Tick() // the group recovers at the same moment as its monitor
+	var got []string
+	var last uint64
+	for i, ev := range h.e.RecentEvents(time.Time{}, 100) {
+		got = append(got, ev.Monitor+":"+ev.Status)
+		if i > 0 && ev.Seq >= last {
+			t.Errorf("not numbered in order: %+v", ev)
+		}
+		last = ev.Seq
+	}
+	if want := "a-site:up web:up a-site:down web:down a-site:up web:up"; strings.Join(got, " ") != want {
+		t.Errorf("newest first: %v, want %s", got, want)
+	}
+}

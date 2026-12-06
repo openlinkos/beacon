@@ -27,6 +27,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Fixed
 
+- Changes of monitors' states at the same moment could be listed out of order in the timeline (**Up** before the **Degraded** it ended), and in the latest changes of state in any order. They are listed in the order Beacon recorded them, so that a group's change follows its monitor's that caused it, and a timeline's pages go on from where the last one ended. Each change of state (`GET /api/v1/monitors/events`, a monitor's `events`) adds `seq`, that order.
 - An upside-down monitor's failure, and a push monitor's job reporting `down`, were said as codes (`upside_down`, `push_down`) in the console and in the notification channels' messages. They are said in words, in either language: **Upside down: the check passed**, and **The job reported a failure**. The `reason` fields keep the code. A test now keeps the console's words for every reason in step with Beacon's.
 - A heartbeat bar's tips, in the list of monitors and on a monitor's page, named the location of each check by its id; they name it as the rest of the console does.
 - In Chinese, the timeline's filter for the end of its window, and an e-mail or SMS channel's recipients, read "signed in to" (登录到), the sign-ins' word. The filter is **Until** (至), as the maintenance form's is; a channel's fields are **Sender** (发送方) and **Recipients** (接收方).

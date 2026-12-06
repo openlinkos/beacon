@@ -126,3 +126,36 @@ func TestMonitorChangeInParts(t *testing.T) {
 		t.Errorf("a group's change names its monitors: %+v", g)
 	}
 }
+
+// Changes of state at the same moment are in the order they were recorded, whatever their monitors are
+// called, and a page's cursor goes on after the one it ended at.
+func TestMonitorChangesInCausalOrder(t *testing.T) {
+	e := newEnv(t)
+	at := time.Date(2026, 10, 30, 2, 0, 0, 0, time.UTC)
+	e.b.d.MonitorEvents = func(from, to time.Time) []MonitorChange {
+		return []MonitorChange{ // as the evaluator gives them: the newest first
+			{At: at, Seq: 4, Monitor: "a-shop", Status: "up", Previous: "down"},
+			{At: at, Seq: 3, Monitor: "shop-api", Status: "up", Previous: "degraded"},
+			{At: at, Seq: 2, Monitor: "shop-api", Status: "degraded", Previous: "pending"},
+			{At: at.Add(-time.Second), Seq: 1, Monitor: "shop-api", Status: "pending", Previous: "up"},
+		}
+	}
+	q := TimelineQuery{From: at.Add(-time.Minute), To: at.Add(time.Minute), Kinds: []string{KindMonitor}, Limit: 1}
+	var got []string
+	for {
+		page, err := e.b.TimelineTrusted(context.Background(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, ev := range page.Events {
+			got = append(got, ev.Target+":"+ev.Result)
+		}
+		if page.Next == "" {
+			break
+		}
+		q.Cursor = page.Next
+	}
+	if want := "shop-api:pending shop-api:degraded shop-api:up a-shop:up"; strings.Join(got, " ") != want {
+		t.Errorf("order: %v, want %s", got, want)
+	}
+}
