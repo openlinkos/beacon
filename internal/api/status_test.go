@@ -11,6 +11,7 @@ import (
 	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/status"
+	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
 )
 
@@ -41,7 +42,8 @@ func TestStatusRoutes(t *testing.T) {
 	if code != 200 || out["name"] != "public" || out["status"] != "down" || out["url"] != "https://beacon.example.com/status/public" {
 		t.Fatalf("the page, while the hub's ServiceDown fires: %d %v", code, out)
 	}
-	if in := out["incidents"].([]any); len(in) != 1 || in[0].(map[string]any)["id"] != testutil.GroupID() {
+	g, _ := e.Store.Group(testutil.GroupID())
+	if in := out["incidents"].([]any); len(in) != 1 || in[0].(map[string]any)["id"] != store.IncidentID(g.ID, g.Episode) {
 		t.Errorf("incidents: %v", in)
 	}
 	if code, out := c.do("GET", "/api/v1/status/public", write, ""); code != 403 || out["code"] != "auth.scope" {

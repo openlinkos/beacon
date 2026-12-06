@@ -23,11 +23,13 @@ var (
 // KeepStatus is how long an incident or a maintenance window stays after it ended.
 const KeepStatus = 91 * 24 * time.Hour
 
-// Incident is an alert group as a public status page may show it, its text already cleaned. Services
-// are the services of all its alerts; Firing those of the alerts firing now (none once it resolved).
-// Notes are every note on it; the page decides which to publish.
+// Incident is an episode of an alert group (one outage) as a public status page may show it, its text
+// already cleaned. ID is IncidentID's, Group the alert group's. Services are the services of all its
+// alerts; Firing those of the alerts firing now (none once it resolved). Notes are every note on it;
+// the page decides which to publish.
 type Incident struct {
 	ID         string         `json:"id"`
+	Group      string         `json:"group,omitempty"`
 	AlertName  string         `json:"alertname"`
 	Severity   string         `json:"severity"`
 	Status     string         `json:"status"` // firing or resolved
@@ -47,6 +49,15 @@ type IncidentNote struct {
 	Agent bool      `json:"agent,omitempty"`
 }
 
+// IncidentID names an episode of an alert group as an incident, so that each outage is one: the group's
+// ID and the episode's. A group from before episodes is named by its ID alone.
+func IncidentID(group, episode string) string {
+	if episode == "" {
+		return group
+	}
+	return group + "-" + episode
+}
+
 // Ended is when the incident resolved, or the zero time while it fires.
 func (i Incident) Ended() time.Time {
 	if i.Status == "firing" {
@@ -56,22 +67,42 @@ func (i Incident) Ended() time.Time {
 }
 
 // PutIncidents saves the incidents that changed and forgets those that ended before forget. It reports
-// whether anything was written.
+// whether anything was written. An incident of a group's later episode ends what is kept of an earlier
+// one still firing, which resolved unseen before it began; one kept under its group's ID alone, before
+// each outage was an incident, stays under it.
 func (s *Store) PutIncidents(in []Incident, forget time.Time) (bool, error) {
 	wrote := false
 	err := s.db.Update(func(tx kv.Tx) error {
-		for _, i := range in {
+		put := func(i Incident) error {
 			b, err := json.Marshal(i)
 			if err != nil {
 				return err
 			}
 			if old := tx.Get(bucketIncidents, []byte(i.ID)); bytes.Equal(old, b) {
-				continue
-			}
-			if err := tx.Put(bucketIncidents, []byte(i.ID), b); err != nil {
-				return err
+				return nil
 			}
 			wrote = true
+			return tx.Put(bucketIncidents, []byte(i.ID), b)
+		}
+		kept := statusRecords[Incident](tx, bucketIncidents)
+		for _, i := range in {
+			for _, old := range kept {
+				if i.Group == "" || old.ID == i.ID || old.Group != i.Group && old.ID != i.Group {
+					continue
+				}
+				switch {
+				case old.ID == i.Group && old.StartsAt.Equal(i.StartsAt):
+					i.ID = old.ID
+				case old.Status == "firing":
+					old.Status, old.Firing, old.ResolvedAt = "resolved", nil, i.StartsAt
+					if err := put(old); err != nil {
+						return err
+					}
+				}
+			}
+			if err := put(i); err != nil {
+				return err
+			}
 		}
 		var old [][]byte
 		tx.Range(bucketIncidents, kv.Range{}, func(k, v []byte) bool {
