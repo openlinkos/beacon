@@ -21,7 +21,9 @@ import (
 // batches and sp_executesql: SELECT 1; SELECT * FROM t (a row of nvarchar, datetime2, decimal,
 // uniqueidentifier, varbinary(max), money, bit, and a row of NULLs); UPDATE t SET x = 1 (3 rows); SELECT
 // bad (error 207); USE other (the database changes); WAITFOR DELAY (two seconds); CREATE LOGIN; and an
-// attention. Saw notes each LOGIN7 ("login USER database DB app APP") and each statement after it.
+// attention. Over TLS it reads a TDS packet from each record, as SQL Server does, and hangs up on a
+// record that holds anything else. Saw notes each LOGIN7 ("login USER database DB app APP") and each
+// statement after it.
 func SQLServer(t *testing.T, user, password string, encrypt byte, cfg *tls.Config) *Server {
 	t.Helper()
 	return serve(t, cfg, false, func(s *Server, c net.Conn) { tdsConn(s, c, user, password, encrypt, cfg) })
@@ -154,6 +156,33 @@ func tdsAnswer(q string) []byte {
 	return join(tdsMessage(0xaa, 102, 15, "Incorrect syntax near '"+q+"'."), tdsDone(0x02, 0))
 }
 
+// packetRecords reads TDS over TLS as SQL Server does: a record at a time, each holding one whole TDS
+// packet, as SQL Server's own clients send them (go-mssqldb found SQL Server dropping the connection when
+// Go's TLS split a packet across records). Any other record, and it hangs up.
+type packetRecords struct {
+	tc   *tls.Conn
+	saw  *Server
+	left []byte
+}
+
+func (r *packetRecords) Read(b []byte) (int, error) {
+	if len(r.left) == 0 {
+		rec := make([]byte, 1<<16)
+		n, err := r.tc.Read(rec) // a TLS connection's Read gives one record's data at most
+		if err != nil {
+			return 0, err
+		}
+		if n < 8 || int(binary.BigEndian.Uint16(rec[2:])) != n {
+			r.saw.note("a TLS record that is not one TDS packet")
+			return 0, io.ErrUnexpectedEOF
+		}
+		r.left = rec[:n]
+	}
+	n := copy(b, r.left)
+	r.left = r.left[n:]
+	return n, nil
+}
+
 // tdsLogin reads a LOGIN7's user, password (its obfuscation undone), application and database.
 func tdsLogin(b []byte) (user, password, app, database string) {
 	field := func(i int) []byte {
@@ -195,7 +224,7 @@ func tdsConn(s *Server, c net.Conn, user, password string, encrypt byte, cfg *tl
 		if err != nil {
 			return
 		}
-		srv.W, srv.R = tc, tc
+		srv.W, srv.R = tc, &packetRecords{tc: tc, saw: s}
 	}
 	login, err := srv.Read(tds.TypeLogin7)
 	if err != nil {

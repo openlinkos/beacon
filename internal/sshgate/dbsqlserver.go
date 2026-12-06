@@ -3,6 +3,7 @@ package sshgate
 import (
 	"bufio"
 	"context"
+	"encoding/binary"
 	"io"
 	"strconv"
 	"strings"
@@ -54,7 +55,37 @@ func (g *Gate) forwardSQLServer(ctx context.Context, client *chanConn, who Actor
 			name = database
 		}
 		return newPullProtocol(l.User, name, readTDSRequests, readTDSReplies)
-	}, nil)
+	}, func(sqlwire.Login) dbPump {
+		return func(tap *dbTap, server io.Writer) int64 { return copyTDSPackets(server, client, tap) }
+	})
+}
+
+// copyTDSPackets relays a client's TDS packets to the server, each whole in a write of its own, so that
+// over TLS each is a record of its own, as SQL Server's own clients send them and as SQL Server reads
+// them (tds.Handshake); the tap is handed each packet before it goes on. Bytes that are not TDS go on as
+// they come, for the reader to stop at. It returns the bytes it relayed.
+func copyTDSPackets(dst io.Writer, src io.Reader, tap *dbTap) int64 {
+	br := bufio.NewReaderSize(src, 64<<10)
+	buf := make([]byte, 1<<16)
+	var total int64
+	for {
+		n := 8
+		if h, err := br.Peek(8); err == nil {
+			n = max(8, int(binary.BigEndian.Uint16(h[2:])))
+		}
+		k, err := io.ReadFull(br, buf[:n])
+		if k > 0 {
+			tap.feed(false, buf[:k])
+			w, werr := dst.Write(buf[:k])
+			total += int64(w)
+			if werr != nil {
+				return total
+			}
+		}
+		if err != nil {
+			return total
+		}
+	}
 }
 
 // The procedures an RPC calls by number, and which of their parameters is the statement.
