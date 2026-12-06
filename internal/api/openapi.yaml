@@ -105,6 +105,7 @@ components:
             access.denied, rule.not_found, rule.changed, rule.direct, group.not_found, subject.not_found, import.bad_file, schedule.not_found,
             session.not_live, session.terminate_forbidden, session.terminated,
             session.share_forbidden, session.not_shareable, session.share_not_found, session.join_forbidden, session.participant_not_found,
+            connection_token.not_found,
             job.not_found, records.unavailable,
             mail.off, mail.no_address, mail.queue_full, mail.too_soon, mail.failed, email.nothing_to_confirm]
         docs:
@@ -1555,6 +1556,25 @@ components:
         capped: {type: string, enum: [access.denied, machine.forbidden, ssh.paused]}
         code: {type: string}
         url: {type: string}
+    ConnectionToken:
+      type: object
+      description: >-
+        A person's connection token, without its secret: what it signs in to (kind machine: machine as account,
+        the SSH user user, ACCOUNT@MACHINE), when it was made, by when its first sign-in must come (five
+        minutes after it was made), when it ends (what it opened closes then), how many sign-ins it allows
+        and how many it has made, and when it last signed in.
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [machine]}
+        machine: {type: string}
+        account: {type: string}
+        user: {type: string, description: "The SSH user it signs in as: ACCOUNT@MACHINE"}
+        created: {type: string, format: date-time}
+        first_use: {type: string, format: date-time}
+        expires: {type: string, format: date-time}
+        uses: {type: integer}
+        used: {type: integer}
+        last_used: {type: string, format: date-time}
     Participant:
       type: object
       description: "Someone in a shared session now: what they may do (type, or watch), and why they only watch when the share lets them type (capped, as in SessionShare)"
@@ -2659,11 +2679,13 @@ components:
         recovery_codes: {type: array, items: {type: string}, examples: [["abcde-fghjk"]], description: "Ten codes, each signing in once"}
     ConsoleSession:
       type: object
-      description: A console sign-in, or a browser extension's device credential (kind extension); never its secret
+      description: >-
+        A console sign-in, a browser extension's device credential (kind extension) or a connection token for
+        the person's own SSH client (kind connection_token); never its secret
       properties:
         id: {type: string}
-        kind: {type: string, enum: [console, extension]}
-        name: {type: string, description: "A browser extension's name for itself, such as Chrome on macOS"}
+        kind: {type: string, enum: [console, extension, connection_token]}
+        name: {type: string, description: "A browser extension's name for itself, such as Chrome on macOS; a connection token's SSH user, ACCOUNT@MACHINE"}
         current: {type: boolean, description: The session the request came with}
         address: {type: string}
         user_agent: {type: string}
@@ -5094,6 +5116,92 @@ paths:
                 properties:
                   shares: {type: array, items: {$ref: "#/components/schemas/SessionShare"}}
         default: {$ref: "#/components/responses/Error"}
+  /connection-tokens:
+    get:
+      tags: [Machines & SSH]
+      summary: Your connection tokens
+      description: >-
+        A person (auth.person_required otherwise: agents and tokens sign in to the SSH channel with their own
+        keys). The caller's connection tokens that have not ended, the newest first, never their secrets.
+      responses:
+        "200":
+          description: The tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tokens: {type: array, items: {$ref: "#/components/schemas/ConnectionToken"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Machines & SSH]
+      summary: Make a connection token for your own SSH client
+      description: >-
+        A person (auth.person_required otherwise: agents and tokens sign in with their own keys), with a recent
+        sign-in (auth.recent_sign_in). A token for machine as account (none: the machine's default account the
+        access rules let the person use), which they must let the person use now (machine.not_found,
+        machine.forbidden, access.denied, ssh.paused otherwise). Its password signs in to the SSH channel, by
+        password or keyboard-interactive sign-in, as the SSH user ACCOUNT@MACHINE and no other, with ssh,
+        sftp, scp, rsync or any SSH client; the connection is the person's own, its sessions recorded, and the
+        access rules are checked at each sign-in and while it is open. It lasts minutes (5 to 1440, 60 by
+        default) and signs in at most uses times (1 to 100, 10 by default), the first within five minutes;
+        what it opened closes when it ends or is revoked. The password comes once, in this answer: Beacon keeps
+        only its SHA-256. With the channel's public address set (Settings › SSH channel), the answer has host,
+        port, the known_hosts line of the channel's host key and the lines to copy. Audited
+        (connection_token_create, with each sign-in connection_token_use) and echoed to the chat.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [machine]
+              properties:
+                machine: {type: string}
+                account: {type: string}
+                minutes: {type: integer, minimum: 5, maximum: 1440, default: 60}
+                uses: {type: integer, minimum: 1, maximum: 100, default: 10}
+      responses:
+        "201":
+          description: The token, with its password
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: {$ref: "#/components/schemas/ConnectionToken"}
+                  password: {type: string, description: "lbc_…: the password to give the client; shown only now"}
+                  host: {type: string}
+                  port: {type: integer}
+                  known_hosts: {type: string, description: "The channel's host key, as a known_hosts line for host and port"}
+                  host_key_fingerprint: {type: string}
+                  commands:
+                    type: object
+                    description: "Lines to copy; sftp, scp (FILE is the file to send) and forward (ssh -L) not for a Telnet device"
+                    properties:
+                      ssh: {type: string}
+                      sftp: {type: string}
+                      scp: {type: string}
+                      forward: {type: string}
+        default: {$ref: "#/components/responses/Error"}
+  /connection-tokens/{id}:
+    delete:
+      tags: [Machines & SSH]
+      summary: Revoke one of your connection tokens
+      description: >-
+        A person (auth.person_required otherwise). The token signs in no more, and what it opened closes at
+        once. connection_token.not_found (404) for one that is not the caller's or has ended. Audited
+        (connection_token_revoke) and echoed to the chat.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The token as it was
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConnectionToken"}
+        default: {$ref: "#/components/responses/Error"}
   /sessions/{id}/live:
     get:
       tags: [Machines & SSH]
@@ -6985,7 +7093,7 @@ paths:
     delete:
       tags: [Identity & Agents]
       summary: Sign out everywhere else
-      description: "The console session, with X-CSRF-Token. Ends every other session of yours. Audited (console_sign_out)."
+      description: "The console session, with X-CSRF-Token. Ends every other session of yours, your connection tokens with them, and closes what those opened. Audited (console_sign_out)."
       security: [{console: []}]
       responses:
         "200":
@@ -7001,7 +7109,7 @@ paths:
     delete:
       tags: [Identity & Agents]
       summary: End one of your sessions
-      description: "The console session, with X-CSRF-Token. session.not_found (404) for an ID that is not one of yours. Audited (console_sign_out)."
+      description: "The console session, with X-CSRF-Token. session.not_found (404) for an ID that is not one of yours. Audited (console_sign_out); a connection token is revoked as DELETE /connection-tokens/{id} revokes it."
       security: [{console: []}]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
