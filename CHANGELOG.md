@@ -6,6 +6,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Added and changed
 
+- The terminal's file manager uploads several files at once, chosen or dropped on it, each with its progress and **Cancel**, where before it took one file and said nothing until it was there; it opens a text file of up to 1 MiB to edit and save, its file transfer keeping the diff, as JumpServer's file manager edits one; it has **Refresh**; and on a phone its actions stay on screen, the date and permissions left out.
 - A session's replay plays at the speed chosen beneath it, from 0.5× to 8×, going on from where it was, and **Find a command** narrows a long session's commands, as JumpServer's replay has.
 - A row of **Command records** opens the command with its output, as JumpServer's command records show it, and **Play from here** for its session's replay; a row of **File transfers** opens the transfer with what a file written became, its diff or its hashes and why no diff is kept. Before, a row led to the session alone, and only the timeline showed an output or a diff.
 - A group's page lists its monitors with their states, and names a failing member rather than its id; it no longer shows a response time, of which a group has none.
