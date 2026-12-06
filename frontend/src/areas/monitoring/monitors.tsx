@@ -22,7 +22,7 @@ import {
 import { regionWords } from './shared'
 import type { Beat, Maintenance, MonitorEvent, MonitorItem, MonitorList, Location, Screenshot, TagView } from './shared'
 
-type Detail = MonitorItem & {
+export type Detail = MonitorItem & {
   stats: Stats
   location_results: LocationResult[]
   events: MonitorEvent[]
