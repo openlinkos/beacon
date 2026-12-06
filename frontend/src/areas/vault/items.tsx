@@ -385,7 +385,8 @@ export function ItemRow({ item, active, onOpen }: { item: Item; active: boolean;
 
 type Activity = { time: string; actor: string; via: string; action: string; detail?: string }
 
-const actionWords: Record<string, string> = {
+// vaultActionWords names what was done to an item, as its activity and the timeline say it.
+export const vaultActionWords: Record<string, string> = {
   'vault.item.create': msg('Created'),
   'vault.item.update': msg('Changed'),
   'vault.item.trash': msg('Moved to the trash'),
@@ -868,7 +869,7 @@ function ItemHistory({ id }: { id: string }) {
         {list.map((a, i) => (
           <li key={i}>
             <time dateTime={a.time} title={format.dateTime(a.time)}>{format.relative(a.time)}</time>
-            <span><strong>{a.actor}</strong> {actionWords[a.action] ? t(actionWords[a.action]) : a.action}</span>
+            <span><strong>{a.actor}</strong> {vaultActionWords[a.action] ? t(vaultActionWords[a.action]) : a.action}</span>
             {a.detail && <small className="muted-text">{a.detail}</small>}
           </li>
         ))}
