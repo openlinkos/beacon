@@ -103,6 +103,9 @@ func testRealDatabase(t *testing.T, c realEngine, u *url.URL, mode string) {
 		password = pw
 	}
 	database := strings.TrimPrefix(u.Path, "/")
+	if password != "" && (len(password) < 8 || strings.Contains("beacon "+user+" "+database+" "+u.Host, password)) {
+		t.Fatalf("%s: the password must be one no name or path holds, so that Beacon's files can be searched for it", c.engine)
+	}
 	switch {
 	case c.engine == store.DatabaseRedis && user == "" && password != "": // requirepass
 		user = "default"

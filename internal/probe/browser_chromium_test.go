@@ -91,7 +91,7 @@ func startChromium(t *testing.T) string {
 		_ = cmd.Process.Kill()
 		<-exited
 	})
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(90 * time.Second) // a runner's first start of Chromium has taken over 30 seconds
 	for time.Now().Before(deadline) {
 		select {
 		case <-exited: // a browser this machine cannot run: not the check's fault
@@ -108,7 +108,7 @@ func startChromium(t *testing.T) string {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Fatalf("%s did not open DevTools within 30 seconds", bin)
+	t.Fatalf("%s did not open DevTools within 90 seconds:\n%s", bin, stderr.tail(2000))
 	return ""
 }
 

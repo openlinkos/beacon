@@ -76,8 +76,8 @@ func tdsEnv(typ byte, now, was string) []byte {
 
 func tdsLoginAck() []byte {
 	b := binary.BigEndian.AppendUint32([]byte{1}, tds.Version74)
-	b = append(b, bvarchar("Microsoft SQL Server")...)
-	return tdsTok(0xad, append(b, 16, 0, 0x10, 0x27)) // 16.0.4135
+	b = append(b, bvarchar("Microsoft SQL Server\x00\x00")...) // padded with NULs, as SQL Server 2022 sends it
+	return tdsTok(0xad, append(b, 16, 0, 0x10, 0x27))          // 16.0.4135
 }
 
 // column is a column of COLMETADATA: its TYPE_INFO and its name.

@@ -82,7 +82,7 @@ jobs:
         image: postgres:16
         env:
           POSTGRES_USER: beacon
-          POSTGRES_PASSWORD: beacon
+          POSTGRES_PASSWORD: Postgres-ci-Pa55
           POSTGRES_DB: beacon
         ports:
           - 5432:5432
@@ -139,7 +139,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     env:
-      BEACON_TEST_POSTGRES_DSN: postgres://beacon:beacon@127.0.0.1:5432/beacon?sslmode=disable
+      BEACON_TEST_POSTGRES_DSN: postgres://beacon:Postgres-ci-Pa55@127.0.0.1:5432/beacon?sslmode=disable
       BEACON_TEST_MYSQL_DSN: mysql://root:beacon-ci-Pa55@127.0.0.1:3306/beacon?tls=off,require
       BEACON_TEST_SQLSERVER_DSN: sqlserver://sa:Beacon-ci-Pa55w0rd@127.0.0.1:1433/master?tls=off,require
       BEACON_TEST_MONGODB_URI: mongodb://beacon:beacon-ci-Pa55@127.0.0.1:27017/beacon?authSource=admin
