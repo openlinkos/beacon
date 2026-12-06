@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c5cdb4a3
+sourceHash: sha256-1c6de3df
 ---
 
 # REST API
@@ -233,7 +233,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `GET /api/v1/sessions` | `status:read` 或 `machines:ssh` | 有权查看的机器上的会话，新的在前，可按 `state`（`live`、`ended`）、`machine`、`actor`、`kind`、`risk`（命令规则移除之前被它标记过的会话）、`from`、`to` 筛选，`before` 取下一页（`limit`，默认 50，最多 1000）。仅有 `status:read` 权限时返回会话元数据。加 `format=csv` 得到 CSV 文件（[导出](#csv-exports)） |
 | `GET /api/v1/sessions/{id}` | `sessions:read` 或 `machines:ssh` | 会话的文字记录：命令的输出，或者交互 shell 的每条命令及其输出、退出码和在录像中的 `offset` |
 | `GET /api/v1/sessions/{id}/recording` | `sessions:read` 或 `machines:ssh` | 录像文件，asciicast v3，可以用 asciinema 回放 |
-| `GET /api/v1/sessions/{id}/commands` | `sessions:read` 或 `machines:ssh` | 会话的命令，每条带在录像中的起点和退出码（命令规则移除之前的记录还带 `risk`）；到数据库的转发则是它最近的 1,000 条 SQL 语句（`kind: sql`），每条带 `database` |
+| `GET /api/v1/sessions/{id}/commands` | `sessions:read` 或 `machines:ssh` | 会话的命令，每条带在录像中的起点和退出码（命令规则移除之前的记录还带 `risk`）；到数据库的转发则是它最近的 1,000 条 SQL 语句（`kind: sql`），每条带 `database`；每条都给出它的命令记录（`record`，即记录的 `seq`），`GET /api/v1/commands/{seq}/output` 读取它的输出 |
 | `GET /api/v1/sessions/{id}/transfers` | `sessions:read` 或 `machines:ssh` | 会话的文件传输 |
 | `POST /api/v1/sessions/{id}/terminate` | `machines:write` 或 `machines:ssh` | 立即结束一个进行中的会话，需给出 `reason`：可由有 `machines:write` 且能看到它的人，或会话自己的主体结束。会话记录、审计日志和聊天会写明是谁、为什么 |
 | `GET /api/v1/sessions/{id}/live` | `sessions:read` 或 `machines:ssh` | 通过 WebSocket（同源）实时观看会话：先是 `header` 消息和已有输出，然后是每个事件（`o` 输出、`r` 调整大小、`m` 命令、`x` 退出；共享的会话还有 `n`，一行关于谁加入或离开的提示，和 `p`，谁在会话里）和 `end`。键入的内容不发送 |

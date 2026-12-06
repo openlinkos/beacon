@@ -853,4 +853,7 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Each machine is checked and recorded as its own change: a core machine is changed only by an owner.": "每台机器都单独检查、单独记录：核心机器只有所有者能修改。",
 	"%s removed %d machines: %s":                         "%s 移除了 %d 台机器：%s",
 	"%s changed the groups or labels of %d machines: %s": "%s 修改了 %d 台机器的分组或标签：%s",
+
+	// A session's page: each command's output
+	"Output of {command}": "{command} 的输出",
 }

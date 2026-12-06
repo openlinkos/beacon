@@ -11,9 +11,10 @@ import { useCan, useMe } from '../../lib/session'
 import { useTerminalPrefs } from '../../lib/terminal-prefs'
 import { DataTable, EmptyState, ExportCSV, Field, Menu, Modal, PageHeader, Tag, Terminal, copyText, toast, useConfirm } from '../../ui'
 import type { Column, TerminalEvent } from '../../ui'
+import { CommandDrawer } from './records'
 import { ShareControls, SharedWithMe, modeText, useMayShare } from './share'
 import { databaseText, enc, unrecordedText } from './types'
-import type { Session, SessionCommand, Transcript, TransferRecord } from './types'
+import type { CommandRecord, Session, SessionCommand, Transcript, TransferRecord } from './types'
 
 function kindText(t: (s: string) => string, k: string): string {
   return ({
@@ -256,6 +257,7 @@ export function SessionPage({ id }: { id: string }) {
   const transfers = useResource<{ transfers: TransferRecord[] }>('/sessions/' + enc(id) + '/transfers')
   const player = useRef<Player | null>(null)
   const [find, setFind] = useState('')
+  const [opened, setOpened] = useState<SessionCommand | null>(null) // the command whose output is open
   const s = session.data
   if (session.error) return <div className="page-stack"><PageHeader title={t('Session')} /><EmptyState icon="search" title={t('There is no session {id} you may see.', { id })}>{errorText(session.error)}</EmptyState></div>
   if (!s) return <div className="page-stack"><PageHeader title={t('Session')} /><p className="muted-text">{t('Loading…')}</p></div>
@@ -269,6 +271,17 @@ export function SessionPage({ id }: { id: string }) {
   const all = commands.data?.commands ?? []
   const needle = find.trim().toLowerCase()
   const shown = needle ? all.filter(c => c.command.toLowerCase().includes(needle)) : all
+  // output is the button that opens a command's output, as Command records does, for one with a record
+  const output = (c: SessionCommand) => c.record !== undefined && (
+    <button type="button" className="button btn-sm icon-only command-output" onClick={() => setOpened(c)}
+      aria-label={t('Output of {command}', { command: c.command })} title={t('Output')}><Icon name="scroll-text" size="xs" /></button>
+  )
+  // the command as its record has it, for the drawer Command records opens
+  const record = (c: SessionCommand): CommandRecord => ({
+    seq: c.record ?? 0, time: c.started, session: id, offset: c.offset, actor: c.by ?? s.agent, via: s.via,
+    kind: c.kind ?? s.kind, machine: s.machine, account: s.account, command: c.command, exit: c.exit,
+    duration_ms: c.exit !== undefined ? c.ms : undefined, database: c.database, database_user: c.database_user, prepared: c.prepared,
+  })
   return (
     <div className="page-stack">
       <PageHeader title={s.machine + (s.account ? ' · ' + s.account : '')} subtitle={s.agent + ' · ' + kindText(t, s.kind) + (s.command ? ': ' + s.command : '')}
@@ -333,6 +346,7 @@ export function SessionPage({ id }: { id: string }) {
                     {c.prepared && <small className="muted-text" title={t('Prepared to run later; its parameters are not recorded.')}>{t('prepared')}</small>}
                   </span>
                   <code className="mono-text">{c.command}</code>
+                  {output(c)}
                 </li>
               ) : (
                 <li key={i}>
@@ -342,6 +356,7 @@ export function SessionPage({ id }: { id: string }) {
                   </button>
                   {c.by && <small className="muted-text" title={t('Entered by {name}, who joined through a share', { name: c.by })}>{c.by}</small>}
                   {c.exit !== undefined && <span className={'exit ' + (c.exit === 0 ? 'ok' : 'bad')}>{c.exit}</span>}
+                  {output(c)}
                 </li>
               ))}
               {commands.data?.commands.length === 0 && <li className="muted-text">{s.database && sqlEngine ? t('No SQL statements recorded.') : t('No commands recorded.')}</li>}
@@ -358,6 +373,8 @@ export function SessionPage({ id }: { id: string }) {
           )}
         </aside>
       </div>
+      {opened && <CommandDrawer key={opened.record} c={record(opened)} onClose={() => setOpened(null)}
+        onPlay={replayable ? () => { setOpened(null); seek(opened.offset) } : undefined} />}
     </div>
   )
 }

@@ -159,13 +159,15 @@ export function TransfersPage() {
 }
 
 // CommandDrawer is one command record: who ran it where, how it ended, its output as Beacon has it (the
-// transcript, or the recording between it and the next command) and its session from where it starts.
-function CommandDrawer({ c, onClose }: { c: CommandRecord; onClose: () => void }) {
+// transcript, or the recording between it and the next command) and its session from where it starts. On the
+// session's own page, onPlay plays its replay from the command instead.
+export function CommandDrawer({ c, onClose, onPlay }: { c: CommandRecord; onClose: () => void; onPlay?: () => void }) {
   const { t, format } = useI18n()
   const sql = c.kind === 'sql'
   return (
     <Drawer open wide title={c.machine + (c.account ? ' · ' + c.account : '')} subtitle={c.actor + ' · ' + format.dateTime(c.time)} onClose={onClose}
-      footer={c.session && <a className="button primary" href={href('/sessions/' + enc(c.session)) + (sql ? '' : '#t=' + c.offset)}>
+      footer={onPlay ? !sql && <button type="button" className="button primary" onClick={onPlay}><Icon name="play" size="xs" /><span>{t('Play from here')}</span></button>
+        : c.session && <a className="button primary" href={href('/sessions/' + enc(c.session)) + (sql ? '' : '#t=' + c.offset)}>
         <Icon name={sql ? 'history' : 'play'} size="xs" /><span>{sql ? t('Session') : t('Play from here')}</span>
       </a>}>
       <pre className="mono-block">{c.command}</pre>

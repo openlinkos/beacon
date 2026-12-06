@@ -5523,6 +5523,7 @@ paths:
                         database: {type: string}
                         database_user: {type: string}
                         prepared: {type: boolean}
+                        record: {type: integer, description: "Its command record's seq, whose output GET /commands/{seq}/output reads; left out for a command that has none"}
         default: {$ref: "#/components/responses/Error"}
   /sessions/{id}/transfers:
     get:
