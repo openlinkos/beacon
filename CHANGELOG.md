@@ -7,7 +7,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 #### Added and changed
 
 - A finished job has **Run again**, as JumpServer's command history runs a command again: it fills **Run a command** in as the job ran, the same command on the same machines, to change or run as it was.
-- The terminal gives the terminal the room: a button before the tabs hides the tree of machines, as Luna folds its tree, and on a phone it hides by itself once a tab opens; the toolbar keeps **Find**, the text size, **Reconnect**, **Files** and **Share** on one line, the rest (**Paste**, **Side by side**, **Type in all tabs**, **Terminal appearance**, **Connect with your own client**) in its **…** menu; a middle click closes a tab. On a phone the toolbar took six lines and the tree half the screen, leaving the shell a strip. A menu near the screen's left edge opens rightwards, on screen.
+- The web terminal gives the shell more room: a button before the tabs hides the tree of machines, as Luna folds its tree, and on a phone it hides by itself once a tab opens; the toolbar keeps **Find**, the text size, **Reconnect**, **Files** and **Share** on one line, the rest (**Paste**, **Side by side**, **Type in all tabs**, **Terminal appearance**, **Connect with your own client**) in its **…** menu; a middle click closes a tab. On a phone the toolbar took six lines and the tree half the screen, leaving the shell a strip. A menu near the screen's left edge opens rightwards, on screen.
 - **Sessions** narrows to a kind of session (a shell, a command, SFTP, a port forward, a file tool or a pod's), as `GET /api/v1/sessions?kind=` already did, so that a file manager's browsing, each listing an SFTP session, can be left out; **Export CSV** follows it.
 - The terminal's file manager uploads several files at once, chosen or dropped on it, each with its progress and **Cancel**, where before it took one file and said nothing until it was there; it opens a text file of up to 1 MiB to edit and save, its file transfer keeping the diff, as JumpServer's file manager edits one; it has **Refresh**; and on a phone its actions stay on screen, the date and permissions left out.
 - A session's replay plays at the speed chosen beneath it, from 0.5× to 8×, going on from where it was, and **Find a command** narrows a long session's commands, as JumpServer's replay has.
@@ -34,6 +34,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Fixed
 
+- A Redis account's **Set login** was filled in with the account's name as the user, which a Redis with a password alone (`requirepass`) refuses; it is filled in with `default`, Redis's own user, and says to name an ACL user instead.
 - The SSH menu of machines left at `q`, as JumpServer's does, but its help line named only Ctrl-D; it says `q or Ctrl-D quit`.
 - In Chinese, the terminal's toolbar had two buttons named 共享, **Share** and the list of shares beside it; the list is 共享列表.
 - A terminal whose session someone ended said only **A person ended this session**; it says who and why (**alice ended this session: maintenance window**), as the session's page does.
