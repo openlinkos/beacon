@@ -497,8 +497,8 @@ func TestPushAndGroupComponents(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := e.page("jobs", "")
-	if c := component(t, p, "backup"); c.Status != NoData || c.History[Days-1].Status != NoData {
-		t.Errorf("before Beacon judged it: %s %+v", c.Status, c.History[Days-1])
+	if c := component(t, p, "backup"); c.Status != NoData || c.History[Days-1].Status != NoData || len(c.Recent) != RecentMinutes || c.Recent[0].Status != NoData {
+		t.Errorf("before Beacon judged it: %s %+v %+v", c.Status, c.History[Days-1], c.Recent)
 	}
 	if c := component(t, p, "api"); c.Status != Operational {
 		t.Errorf("the probed component: %s", c.Status)
@@ -542,6 +542,11 @@ func TestPushAndGroupComponents(t *testing.T) {
 	}
 	if c := component(t, p, "shop"); c.Status != Down || c.History[Days-1].Status != Down {
 		t.Errorf("the group now: %s %+v", c.Status, c.History[Days-1])
+	}
+	// its last minutes one by one, the oldest first, the minute just ended left out
+	if r := component(t, p, "shop").Recent; len(r) != RecentMinutes || !r[0].At.Equal(e.now.Add(-31*time.Minute)) ||
+		r[len(r)-1].Status != Down || r[len(r)-2].Status != Down || r[len(r)-3].Status != Operational {
+		t.Errorf("the group's last minutes: %+v", r)
 	}
 	if p.Status != Down || p.Summary != "Shop is down" {
 		t.Errorf("overall: %s %q", p.Status, p.Summary)
@@ -610,6 +615,10 @@ func TestMaintenance(t *testing.T) {
 	p = e.page("public", "")
 	if c := component(t, p, "api"); c.Status != Maintenance || c.History[Days-1].Status != Maintenance || c.History[Days-1].DownMinutes != 0 {
 		t.Errorf("during maintenance: %s %+v", c.Status, c.History[Days-1])
+	}
+	// its last minutes: operational before the window, then maintenance, the outage within it hidden
+	if r := component(t, p, "api").Recent; r[0].Status != Operational || r[len(r)-1].Status != Maintenance || slices.ContainsFunc(r, func(m Minute) bool { return m.Status == Down }) {
+		t.Errorf("the last minutes around the window: %+v", r)
 	}
 	if p.Status != Maintenance || p.Summary != "Maintenance in progress" || p.Maintenance[0].Status != "active" {
 		t.Errorf("overall: %s %q %+v", p.Status, p.Summary, p.Maintenance)

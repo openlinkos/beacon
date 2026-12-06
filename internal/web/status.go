@@ -486,7 +486,9 @@ type componentView struct {
 	State, Tone, Avail       string
 	Strip                    string
 	Cells                    []cellView
-	Cert, CertTone           string // when the page shows certificate expiry: the soonest of its monitors'
+	RecentStrip              string
+	Recent                   []cellView // its last minutes, one by one
+	Cert, CertTone           string     // when the page shows certificate expiry: the soonest of its monitors'
 }
 
 type cellView struct{ Class, Title string }
@@ -651,6 +653,21 @@ func (v *statusView) stateText(state string) string {
 	return v.L.NoData
 }
 
+// uptimeClass is the class of a day's or a minute's cell in a bar, by its state; none for no data.
+func uptimeClass(state string) string {
+	switch state {
+	case status.Operational:
+		return "ol-uptime-ok"
+	case status.Degraded:
+		return "ol-uptime-degraded"
+	case status.Down:
+		return "ol-uptime-down"
+	case status.Maintenance:
+		return "bc-uptime-maintenance"
+	}
+	return ""
+}
+
 // stateTone is the design system's tone of a state.
 func stateTone(state string) string {
 	switch state {
@@ -737,22 +754,18 @@ func (v *statusView) componentGroups(p *status.Page) []componentGroup {
 		if c.Availability != nil {
 			cv.Avail = v.L.percent(*c.Availability)
 		}
-		var down, degraded, maint int
+		days := map[string]int{}
 		for _, d := range c.History {
-			cell := cellView{Title: v.L.cell(d.Date, v.stateText(d.Status), d.Availability)}
-			switch d.Status {
-			case status.Operational:
-				cell.Class = "ol-uptime-ok"
-			case status.Degraded:
-				cell.Class, degraded = "ol-uptime-degraded", degraded+1
-			case status.Down:
-				cell.Class, down = "ol-uptime-down", down+1
-			case status.Maintenance:
-				cell.Class, maint = "bc-uptime-maintenance", maint+1
-			}
-			cv.Cells = append(cv.Cells, cell)
+			days[d.Status]++
+			cv.Cells = append(cv.Cells, cellView{Class: uptimeClass(d.Status), Title: v.L.cell(d.Date, v.stateText(d.Status), d.Availability)})
 		}
-		cv.Strip = v.L.strip(len(c.History), cv.Avail, down, degraded, maint)
+		cv.Strip = v.L.strip(len(c.History), cv.Avail, days[status.Down], days[status.Degraded], days[status.Maintenance])
+		minutes := map[string]int{}
+		for _, m := range c.Recent {
+			minutes[m.Status]++
+			cv.Recent = append(cv.Recent, cellView{Class: uptimeClass(m.Status), Title: v.L.minute(m.At.In(v.loc).Format("15:04 MST"), v.stateText(m.Status))})
+		}
+		cv.RecentStrip = v.L.recentStrip(len(c.Recent), minutes[status.Down], minutes[status.Degraded], minutes[status.Maintenance])
 		if v.certDays != nil {
 			if days := v.certDays(c); days != nil {
 				cv.Cert, cv.CertTone = v.L.certificate(*days), certTone(*days)

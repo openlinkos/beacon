@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-858e1317
+sourceHash: sha256-2f0b3bd6
 ---
 
 # 与同类产品对比
@@ -84,7 +84,7 @@ Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期
 
 | Uptime Kuma 有的 | Beacon | 说明 |
 | --- | --- | --- |
-| 多个公开状态页 | 是 | 每页都有 90 天历史、JSON 和 Atom 订阅（[定义你自己的页面](../guide/status-pages.md#define-your-own-page)） |
+| 多个公开状态页 | 是 | 每页都有 90 天历史和每个组件最近 30 分钟（相当于 Uptime Kuma 最近的心跳）、JSON 和 Atom 订阅（[定义你自己的页面](../guide/status-pages.md#define-your-own-page)） |
 | 状态页使用独立域名 | 是 | [独立域名](../guide/status-pages.md#a-host-of-its-own) |
 | 监控项放在分组标题下 | 是 | [管理组件](../guide/status-pages.md#manage-components) |
 | logo、描述和页脚 | 是 | logo 是一个 `https` 地址，不能上传（[定义你自己的页面](../guide/status-pages.md#define-your-own-page)） |

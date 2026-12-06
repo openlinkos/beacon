@@ -65,7 +65,20 @@ type Component struct {
 	Status       string   `json:"status"`
 	Availability *float64 `json:"availability,omitempty"` // percent over the history, without maintenance; none without data
 	History      []Day    `json:"history"`                // oldest first, today last
+	Recent       []Minute `json:"recent"`                 // the last RecentMinutes, the oldest first
 	services     []string
+}
+
+// RecentMinutes is how many of the latest minutes a component shows one by one, as Uptime Kuma's pages
+// show a monitor's latest beats; the minute just ended is left out, which the probes may not have
+// reported yet.
+const RecentMinutes = 30
+
+// Minute is one minute of a component's, as its days are made of them: operational, degraded, down,
+// maintenance or no_data.
+type Minute struct {
+	At     time.Time `json:"at"` // when it began
+	Status string    `json:"status"`
 }
 
 // Day is one day of a component's history. Availability is the share of the minutes with data, outside
