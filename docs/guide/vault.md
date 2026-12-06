@@ -212,7 +212,7 @@ Owners see every relationship in the team, which gives them no access. A relatio
 
 ## Import and export {#import-export}
 
-Import reads Bitwarden JSON (unencrypted or password-protected) and CSV, 1Password CSV, Chrome, Edge and other Chromium browsers' CSV, Firefox CSV and KeePass 2 XML, and the exports of the other password managers below, into a person's own vault or a collection they may edit. A preview shows how many items of each type and which folders it holds, and which records it cannot read and why, before anything changes. Folders are made by name.
+Import reads Bitwarden JSON (unencrypted or password-protected) and CSV, 1Password CSV, Chrome, Edge and other Chromium browsers' CSV, Firefox CSV and KeePass 2 XML, and the exports of the other password managers below, into a person's own vault or a collection they may edit. A preview shows how many items of each type and which folders it holds, and which records it cannot read and why, before anything changes. Folders are made by name. Once it is done, the page says what came in, as Bitwarden's does: how many items of each type, where they went (**My vault** or the collection) and into which of your folders, with links to see them.
 
 | From | The file | What comes in |
 | --- | --- | --- |

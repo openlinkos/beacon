@@ -1,7 +1,7 @@
 // The add and edit form for an item, by type, with the password generator beside the password. On a
 // change, a secret field left empty keeps its value (the API leaves out what is not sent), and a
 // hidden custom field keeps its value unless a new one is typed.
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText } from '../../lib/api'
@@ -500,6 +500,33 @@ function GeneratorInline({ onUse }: { onUse: (value: string) => void }) {
   )
 }
 
+// RangeField is a slider with a number box beside it, in step, as Bitwarden's generator has: the box
+// takes a number as it is typed, and on leaving it shows the nearest one allowed.
+export function RangeField({ id, label, min, max, value, onChange }: { id: string; label: string; min: number; max: number; value: number; onChange: (n: number) => void }) {
+  const [typed, setTyped] = useState(String(value))
+  useEffect(() => setTyped(String(value)), [value])
+  return (
+    <div className="vault-length">
+      <label htmlFor={id}>{label}</label>
+      <div className="vault-length-inputs">
+        <input type="range" min={min} max={max} value={value} aria-label={label} onChange={e => onChange(Number(e.target.value))} />
+        <input id={id} type="number" min={min} max={max} value={typed} inputMode="numeric"
+          onChange={e => {
+            setTyped(e.target.value)
+            const n = Number(e.target.value)
+            if (e.target.value !== '' && Number.isInteger(n) && n >= min && n <= max) onChange(n)
+          }}
+          onBlur={() => {
+            const n = Math.round(Number(typed))
+            const near = typed.trim() === '' || !Number.isFinite(n) ? value : Math.min(max, Math.max(min, n))
+            setTyped(String(near))
+            if (near !== value) onChange(near)
+          }} />
+      </div>
+    </div>
+  )
+}
+
 export function PasswordOptionsForm({ o, onChange }: { o: PasswordOptions; onChange: (o: PasswordOptions) => void }) {
   const { t } = useI18n()
   const toggle = (k: 'uppercase' | 'lowercase' | 'digits' | 'symbols' | 'avoid_ambiguous', label: string) => (
@@ -510,10 +537,7 @@ export function PasswordOptionsForm({ o, onChange }: { o: PasswordOptions; onCha
   )
   return (
     <div className="vault-generator-options">
-      <label className="vault-length">
-        <span>{t('Length')} <strong>{o.length}</strong></span>
-        <input type="range" min={5} max={128} value={o.length} onChange={e => onChange({ ...o, length: Number(e.target.value) })} />
-      </label>
+      <RangeField id="gen-length" label={t('Length')} min={5} max={128} value={o.length} onChange={length => onChange({ ...o, length })} />
       <div className="vault-generator-checks">
         {toggle('uppercase', 'A–Z')}
         {toggle('lowercase', 'a–z')}

@@ -1,7 +1,7 @@
 // The vault's tools: the generator, import (preview, then commit), export, the person's domain rules,
 // and the health reports with the vault's settings (the exposed-password check, the hosts API
 // credentials may go to).
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
@@ -10,11 +10,11 @@ import { href, Link, useLocation, workspacePath } from '../../lib/router'
 import { useMe } from '../../lib/session'
 import { DataTable, EmptyState, Field, PageHeader, SecretInput, StatCard, Tag, copyText, toast } from '../../ui'
 import type { Column } from '../../ui'
-import { PasswordOptionsForm } from './editor'
+import { PasswordOptionsForm, RangeField } from './editor'
 import { ForwarderSettings, GeneratorHistory, UsernameOptionsForm, useUsername, useUsernameOptions } from './generator'
 import { lockedBy } from './lock'
 import { ColouredPassword, useManagesVault, canEdit, canManage, defaultPasswordOptions, downloadText, generatePassword, placeOf, rememberGenerated, strengthOf, typeOf, usePassword } from './shared'
-import type { Collection, GeneratedKind, ItemType, PasswordOptions, Permission, VaultPreferences } from './shared'
+import type { Collection, Folder, GeneratedKind, ItemType, PasswordOptions, Permission, VaultPreferences } from './shared'
 
 // ---- generator
 
@@ -109,10 +109,7 @@ export function GeneratorPage() {
         {kind === 'password' && <PasswordOptionsForm o={o} onChange={setO} />}
         {kind === 'passphrase' && (
             <div className="vault-generator-options">
-              <label className="vault-length">
-                <span>{t('Words')} <strong>{words}</strong></span>
-                <input type="range" min={3} max={20} value={words} onChange={e => setWords(Number(e.target.value))} />
-              </label>
+              <RangeField id="gen-words" label={t('Words')} min={3} max={20} value={words} onChange={setWords} />
               <div className="form-row">
                 <Field label={t('Separator')} htmlFor="gen-sep">
                   <input id="gen-sep" value={separator} maxLength={3} onChange={e => setSeparator(e.target.value)} />
@@ -167,8 +164,11 @@ export function ImportPage() {
   const [file, setFile] = useState('')
   const [password, setPassword] = useState('')
   const [preview, setPreview] = useState<Preview | null>(null)
+  const [done, setDone] = useState<(Preview & { into: string }) | null>(null)
+  const [dragging, setDragging] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
+  const folders = useResource<{ folders: Folder[] }>('/vault/folders')
   const body = () => ({ format, content, collection_id: target || undefined, password: password || undefined })
 
   async function read(f: File | undefined) {
@@ -186,10 +186,13 @@ export function ImportPage() {
       const out = await api.post<Preview>(commit ? '/vault/import' : '/vault/import/preview', body())
       if (commit) {
         toast(out.imported === 1 ? t('1 item imported') : t('{count} items imported', { count: out.imported ?? 0 }))
+        setDone({ ...out, into: target })
         setPreview(null)
         setContent('')
         setFile('')
+        void folders.reload()
       } else {
+        setDone(null)
         setPreview(out)
       }
     } catch (err) {
@@ -217,8 +220,15 @@ export function ImportPage() {
             </select>
           </Field>
         </div>
-        <Field label={t('File')} htmlFor="imp-file" help={file || t('Or paste the file\'s text below.')}>
-          <input id="imp-file" type="file" accept={formats.find(f => f.id === format)?.accept} onChange={e => void read(e.target.files?.[0])} />
+        <Field label={t('File')} htmlFor="imp-file" help={t('Or paste the file\'s text below.')}>
+          <label className="vault-file-drop" data-dragging={dragging || undefined} data-chosen={file ? true : undefined}
+            onDragOver={e => { e.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)}
+            onDrop={e => { e.preventDefault(); setDragging(false); void read(e.dataTransfer.files[0]) }}>
+            <Icon name={file ? 'paperclip' : 'upload'} size="sm" />
+            <span>{file || t('Choose a file, or drop it here')}</span>
+            <input id="imp-file" type="file" className="sr-only" accept={formats.find(f => f.id === format)?.accept}
+              onChange={e => { void read(e.target.files?.[0]); e.target.value = '' }} />
+          </label>
         </Field>
         <Field label={t('Text')} htmlFor="imp-text">
           <textarea id="imp-text" rows={5} className="mono" value={content} spellCheck={false} onChange={e => { setContent(e.target.value); setPreview(null) }} />
@@ -238,6 +248,7 @@ export function ImportPage() {
           )}
         </div>
       </form>
+      {done && <ImportDone done={done} collections={collections} folders={folders.data?.folders ?? []} />}
       {preview && (
         <section className="panel panel-pad">
           <h2>{t('What the file holds')}</h2>
@@ -255,6 +266,39 @@ export function ImportPage() {
         </section>
       )}
     </div>
+  )
+}
+
+// ImportDone says what an import brought in, by type, where it went and into which folders, as
+// Bitwarden's import summary does, with links to see them.
+function ImportDone({ done, collections, folders }: { done: Preview & { into: string }; collections: Collection[]; folders: Folder[] }) {
+  const { t } = useI18n()
+  const n = done.imported ?? 0
+  const place = done.into ? collections.find(c => c.id === done.into)?.name ?? t('Collection') : t('My vault')
+  const there = href('/vault') + '?collection=' + encodeURIComponent(done.into || 'personal')
+  const shown = useRef<HTMLElement>(null)
+  useEffect(() => shown.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), [])
+  return (
+    <section ref={shown} className="panel panel-pad vault-import-done" aria-live="polite">
+      <h2>{t('What came in')}</h2>
+      <div className="stat-row">
+        {Object.entries(done.by_type).map(([type, count]) => <StatCard key={type} label={t(typeOf(type as ItemType).label)} value={String(count)} />)}
+        {done.problems.length > 0 && <StatCard label={t('Cannot be imported')} value={String(done.problems.length)} tone="warning" />}
+      </div>
+      <p>
+        {n === 1 ? t('1 item went into {place}.', { place }) : t('{count} items went into {place}.', { count: n, place })}{' '}
+        <a href={there}>{t('See them')}</a>
+      </p>
+      {done.folders.length > 0 && (
+        <p>
+          {t('In your folders:')}{' '}
+          {done.folders.map((name, i) => {
+            const f = folders.find(x => x.name === name)
+            return <span key={name}>{i > 0 && ', '}{f ? <a href={href('/vault') + '?folder=' + encodeURIComponent(f.id)}>{name}</a> : name}</span>
+          })}
+        </p>
+      )}
+    </section>
   )
 }
 
