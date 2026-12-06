@@ -83,8 +83,9 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/v1/silences/{id}", s.with("alerts:write", s.expireSilence))
 	mux.Handle("GET /api/v1/audit", s.withPrincipal("status:read", s.audit))
 
-	s.registerBastion(mux) // bastion.go: machines, rules, sessions, records, jobs, the pause switch
-	s.registerKube(mux)    // kubernetes.go: clusters, their check and kubeconfigs
+	s.registerBastion(mux)  // bastion.go: machines, rules, sessions, records, jobs, the pause switch
+	s.registerTimeline(mux) // timeline.go: what happened, a command's output, a file's diff, the incident bundle
+	s.registerKube(mux)     // kubernetes.go: clusters, their check and kubeconfigs
 	s.registerToken(mux)
 	s.registerMe(mux)
 	s.registerAccount(mux)
@@ -138,8 +139,25 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 // the scopes in "a|b"; h is given who it is, as the audit log names it.
 func (s *Server) with(scope string, h handler) http.Handler {
 	return s.withPrincipal(scope, func(w http.ResponseWriter, r *http.Request, p store.Principal) {
-		h(w, r, bridge.ActorOf(p, viaOf(r)))
+		who := bridge.ActorOf(p, viaOf(r))
+		run, reason, err := RunOf(r.Header)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+			return
+		}
+		who.Run, who.Reason = run, reason
+		h(w, r, who)
 	})
+}
+
+// RunOf reads the agent run a request says it acts for (X-Beacon-Run: ALERT/DELIVERY, or one id of its
+// own) and why (X-Beacon-Reason, one line), as Beacon keeps them on what the request does (store.RunHeader).
+func RunOf(h http.Header) (run, reason string, err error) {
+	run = strings.TrimSpace(h.Get(store.RunHeader))
+	if run != "" && !store.ValidRun(run) {
+		return "", "", errors.New(store.RunHeader + " is ALERT/DELIVERY, the ids of the agent run, or one id of letters, digits, dashes, underscores and dots")
+	}
+	return run, store.CleanReason(h.Get(store.ReasonHeader)), nil
 }
 
 // withPrincipal is with for a handler that needs the principal itself (token.go); an empty scope admits

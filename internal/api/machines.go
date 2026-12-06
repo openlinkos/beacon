@@ -17,7 +17,7 @@ import (
 // The SSH channel's routes: machines, the tools that work on them, sessions, the pause switch.
 
 func gateActor(who bridge.Actor) sshgate.Actor {
-	return sshgate.Actor{Name: who.Name, Via: who.Via, Key: who.Key, Cred: who.Cred}
+	return sshgate.Actor{Name: who.Name, Via: who.Via, Key: who.Key, Cred: who.Cred, Run: who.Run, Reason: who.Reason}
 }
 
 // gateError maps the channel's errors to HTTP answers.
@@ -67,6 +67,8 @@ func gateProblem(err error) (int, string, bool) {
 		{sshgate.ErrNoMatch, http.StatusUnprocessableEntity, "edit.no_match"},
 		{sshgate.ErrAmbiguous, http.StatusUnprocessableEntity, "edit.ambiguous"},
 		{sshgate.ErrNoSession, http.StatusNotFound, "session.not_found"},
+		{sshgate.ErrNoCommand, http.StatusNotFound, "command.not_found"},
+		{sshgate.ErrNoTransfer, http.StatusNotFound, "transfer.not_found"},
 		{sshgate.ErrRecordingUnavailable, http.StatusNotFound, "session.recording_unavailable"},
 		{sshgate.ErrBadInput, http.StatusBadRequest, "bad_input"},
 		{sshgate.ErrDenied, http.StatusForbidden, "access.denied"},
