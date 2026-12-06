@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-036bc0fa
+sourceHash: sha256-5ccf28a1
 ---
 
 # MCP 工具
@@ -14,9 +14,10 @@ Agent 可以是 Claude Code、Codex，或者任何支持 HTTP 上 MCP 的客户�
 - 在机器上执行命令、改文件；
 - 安排维护；
 - 在多台机器上或在后台执行命令，并跟进它；
-- 使用授予它的密码库条目。
+- 使用授予它的密码库条目；
+- 按时间范围、机器或 Agent 运行读回发生了什么，以及每条命令的输出和每个文件的差异。
 
-管理类操作（成员、Agent、令牌、SSH 密钥、设置、分享链接、审计日志和登录日志）不在这里：由成员在控制台、[REST API](api.md) 和命令行上完成。
+管理类操作（成员、Agent、令牌、SSH 密钥、设置、分享链接、审计日志和登录日志）不在这里：由成员在控制台、[REST API](api.md) 和命令行上完成。Agent 可以在 `get_timeline` 里读取它有权看到的审计日志。
 
 server 在 17001 端口的 `/mcp`（参考部署里是 `https://status.example.com/mcp`）。它用 streamable HTTP，无状态。凭据和作用域与 [REST API](api.md) 相同，每个工具调用的都是对应 REST 接口的同一个方法。
 
@@ -73,7 +74,7 @@ bearer_token_env_var = "BEACON_TOKEN"
 | 工具 | 作用域 | 做什么 |
 | --- | --- | --- |
 | `list_alerts` | `status:read` | 某个 `state` 下的告警组，新的在前，带认领人或静默人、升级到了哪一步，以及各状态的数量：`firing`（默认）、`unacknowledged`（正在触发、没人认领、也没被静默）、`silenced`、`resolved`（附上保留的已恢复故障及其结果的一页历史；用 `before` 翻页）或 `all`。可用 `severity`、`service`（监控的 id）、`q`、`since` 和 `limit`（默认 100，最多 500）缩小范围 |
-| `get_alert` | `status:read` | 判断一个告警组需要的一切，一次给全（`id`；`before`：时间窗口从告警组开始前 30 分钟算起，最多 24 小时）。告警组本身：标签、处理手册、认领、静默、升级、备注、唤醒过的 Agent、它的 `episode`，以及它在控制台里那一页的签名链接。证据：每个检测点现在的结果、从什么时候开始失败、为什么失败（`dns`、`connect`、`timeout`、`tls`、`http_status`、`keyword`、`json_query`、`no_push` 等）、耗时、HTTP 状态码、尝试次数和证书到期时间；推送监控的任务和它所在的机器；调用方 SSH 权限范围内为服务指定的机器；同一故障域里的相关告警组；变更事件；人和 Agent 已经做了什么。然后是按时间排列的时间线、覆盖它的静默，以及它已恢复各次故障的结果 |
+| `get_alert` | `status:read` | 判断一个告警组需要的一切，一次给全（`id`；`before`：时间窗口从告警组开始前 30 分钟算起，最多 24 小时）。告警组本身：标签、处理手册、认领、静默、升级、备注、唤醒过的 Agent、它的 `episode`，以及它在控制台里那一页的签名链接。证据：每个检测点现在的结果、从什么时候开始失败、为什么失败（`dns`、`connect`、`timeout`、`tls`、`http_status`、`keyword`、`json_query`、`no_push` 等）、耗时、HTTP 状态码、尝试次数和证书到期时间；推送监控的任务和它所在的机器；调用方 SSH 权限范围内为服务指定的机器；同一故障域里的相关告警组；变更事件；人和 Agent 已经做了什么。然后是按时间排列的时间线（每页 300 个事件，`timeline.next` 是读下一页的 `cursor`）、覆盖它的静默，以及它已恢复各次故障的结果。时间线上的每个事件带 `run`、`reason` 和进一步读取用的 ID（`session`、`command`、`transfer`）；`get_timeline` 加上 `alert` 还会列出它的机器上的文件、SQL 语句和审计条目 |
 | `ack_alert` | `alerts:write` | 认领一个正在触发的告警组（`id`、`note`）。Agent 或令牌的认领会被记录，对人的升级照常进行；只有人的认领才会让升级到手机暂停 `ack_ttl` 这么久（默认 4 小时）。在备注里说明正在做什么。`takeover`（只有人可以）和 `expected_ack` 与 REST 相同 |
 | `silence_alert` | `alerts:write` | 静默一个正在触发的告警组（`id`、最长 24 小时的 `duration`、必填的 `comment`），同时认领它。Agent 或令牌的静默会被记录，但仍会通知人。告警组已经静默时，新的静默取代为它设置的那条；Agent 或令牌的静默只记录在由人设置的静默旁边，后者保持有效 |
 | `expire_silence` | `alerts:write` | 立即结束一个静默（`silence_id`，即 `get_alert` 列出的那个），它覆盖的告警重新开始通知 |
@@ -89,7 +90,7 @@ bearer_token_env_var = "BEACON_TOKEN"
 
 Beacon 把故障检测和它的审计记录一起提交。存储拒绝写入时，工具报错，错误以 `probe.not_recorded` 开头。等存储恢复后再试。
 
-`get_alert` 或已恢复历史里的故障结果保留最近一次按需检测（`verification`）、恢复前后保留的完整通过检测（`passing_check`），以及每个钩子的投递和程序回报（`agent_deliveries`）。调用方的机器范围同样限制证据、时间线和保留结果里的会话记录。变更事件（`GET /api/v1/changes`）和审计日志（`GET /api/v1/audit`）仍在 [REST](api.md) 上。
+`get_alert` 或已恢复历史里的故障结果保留最近一次按需检测（`verification`）、恢复前后保留的完整通过检测（`passing_check`），以及每个钩子的投递和程序回报（`agent_deliveries`）。调用方的机器范围同样限制证据、时间线和保留结果里的会话记录。变更事件（`GET /api/v1/changes`）和审计日志（`GET /api/v1/audit`）的列表在 [REST](api.md) 上；`get_timeline` 把它们和其他记录一起按时间排列读出。
 
 ## 监控与维护 {#monitors-and-maintenance}
 
@@ -101,8 +102,7 @@ Beacon 检测的内容（[检测一个服务](../guide/monitoring.md)），以�
 | `get_monitor` | `status:read` 或 `config:write` | 一个监控（`id`；`beats` 默认 20，最多 100）：它的设置、状态、带检测点、延迟和原因的最近检测、每个检测点的最新结果、24 小时、30 天和一年的可用率、平均延迟、证书和域名到期时间、最近的状态变化、覆盖它的维护，以及展示它的状态页 |
 | `save_monitor` | `config:write` | 添加一个监控，或整个替换一个（`monitor`、`if_version`、`note`）。先用 `get_monitor` 读出来，只改被要求改的部分。它和整份配置一起校验（`config.invalid` 会说明哪里要改），每个检测点立即拿到。新推送监控的令牌在应答里，只显示一次 |
 | `delete_monitor` | `config:write` | 删除一个监控（`id`、`note`）：检测点不再检测它，它的告警随之恢复，推送监控的令牌被吊销。这次修改留在历史里，可以撤销 |
-| `schedule_maintenance` | `maintenance:write` | 为一些 `monitors` 安排工作（`title`、`description`、`starts_at`、`ends_at`）：`strategy` 可以是 `once`（默认，一个最长 7 天、90 天内开始的窗口）、`manual`（直到手动结束）、`interval`（每 `interval_days` 天）、`weekly`（`weekdays`）、`monthly`（`days_of_month`）或 `cron`，每次从 `timezone` 时区的 `start_time` 开始，持续 `minutes` 分钟。状态页会公告它。人安排的维护让相关监控保持安静；Agent 或令牌安排的只公告、不让任何东西安静，期间出的问题照样叫醒人 |
-| `end_maintenance` | `maintenance:write` | 立即结束一次维护，或在开始前取消（`id`）：相关监控重新告警，状态页也会说明 |
+| `schedule_maintenance` | `maintenance:write` | 为一些 `monitors` 安排工作（`title`、`description`、`starts_at`、`ends_at`）：`strategy` 可以是 `once`（默认，一个最长 7 天、90 天内开始的窗口）、`manual`（直到手动结束）、`interval`（每 `interval_days` 天）、`weekly`（`weekdays`）、`monthly`（`days_of_month`）或 `cron`，每次从 `timezone` 时区的 `start_time` 开始，持续 `minutes` 分钟。状态页会公告它。人安排的维护让相关监控保持安静；Agent 或令牌安排的只公告、不让任何东西安静，期间出的问题照样叫醒人。只给 `end`（一次维护的 ID）时，立即结束这次维护，或在开始前取消它：相关监控重新告警，状态页也会说明，与 `DELETE /api/v1/maintenance/{id}` 相同 |
 
 `save_monitor` 接受的监控与 `POST /api/v1/monitors` 相同（[监控](api.md#monitors)）。把 `list_monitors` 返回的版本作为 `if_version` 传入：基于更旧版本的修改会被拒绝，返回 `config.conflict`，这样 Agent 不会覆盖别人在此期间做的修改。HTTP 认证用的密钥是检测点密钥目录里的文件名，不是密钥本身。通知渠道、标签、检测点和状态页由人在控制台或通过 [REST](api.md) 修改。
 
@@ -120,7 +120,7 @@ Beacon 检测的内容（[检测一个服务](../guide/monitoring.md)），以�
 | `write_file` | `machines:ssh` | 写入整个文件（`machine`、`path`、最多 1 MiB 的 `content`），需要时创建目录；已有的文件保持原来的属主和权限 |
 | `edit_file` | `machines:ssh` | 替换文本文件里一段完全一致的文本（`machine`、`path`、`old_string`、`new_string`、`replace_all`）。没设 `replace_all` 时，`old_string` 必须只出现一次；期间文件变过则拒绝，不会覆盖 |
 | `list_sessions` | `status:read` 或 `machines:ssh` | 通过 SSH 通道和工具产生的会话，新的在前（`machine`、`agent`、`state` 为 live 或 ended、`limit`，默认 50）。Beacon 先按凭据的机器范围筛选，再应用条数限制。仅有 `status:read` 权限时返回会话元数据 |
-| `get_session` | `sessions:read` 或 `machines:ssh` | 查询可见会话（`id`），包括已保留的命令输出、可用的交互命令与退出状态及其在录像中的 `offset`，或会话元数据。`page` 字段指向控制台登录入口 |
+| `get_session` | `sessions:read` 或 `machines:ssh` | 查询可见会话（`id`），包括已保留的命令输出、可用的交互命令与退出状态及其在录像中的 `offset`，或会话元数据。`page` 字段指向控制台登录入口。给 `command`（命令记录的序号，即 `get_timeline` 给出的；有 `kubernetes:access` 也能读 Pod 里的）时，返回会话记录和 `command_output`：这条命令去掉终端控制码的输出，每次 `offset` 起 `limit` 个字符（默认 30,000，最多 200,000；`next_offset` 接着读），命令的标准错误用 `stream` `stderr`，与 `GET /api/v1/commands/{seq}/output` 相同。给 `transfer`（文件传输的序号）时，返回会话记录和 `file_diff`：文件修改前后的 SHA-256 及统一格式的差异，与 `GET /api/v1/file-transfers/{id}/diff` 相同。此时可以不给 `id` |
 | `save_machine` | `machines:write` | 添加一台机器（`name`、`address`，可选 `user`、`accounts`、`platform`、`labels`、`groups`、`databases`、`critical`、`note`、`replace`；NAT 后面的机器用 `address: connector`，带上 `connector_key`，可选 `host_key`；Beacon 到不了的网络中的机器用 `gateway`，`address` 填它在网关网络中的地址；Telnet 设备用 `protocol: telnet`，它的登录信息由人在控制台或用 `beacon machine login` 交给 Beacon）并固定它的主机密钥：结果里的 `setup` 说明机器上需要做什么。不给 `address` 时修改已有的机器；不填的字段保持原样，`gateway` 修改它的线路（`""` 表示不经网关），`if_version` 防止覆盖较新的设置；协议只有带 `replace` 重新添加机器时才会改变。修改机器都需要能访问全部机器；核心机器、`critical` 标记或核心网关需要 owner，`beacon` 以外的账号需要人（[修改机器](permissions.md#changing-machines)、[经网关的机器](../guide/machines.md#machines-behind-a-gateway)） |
 | `remove_machine` | `machines:write` | 移除一台机器（`name`）；它的会话记录保留。其他机器还经它作为网关时，要等它们不再用它才能移除 |
 
@@ -153,6 +153,20 @@ Agent 使用[密码库](../guide/vault.md)的工具。它们需要 `secrets:use`
 | `read_secret` | `secrets:use` | 给出 `reason`，读取整个条目（密码、TOTP 密钥和当前验证码、卡号、私钥、API 密钥、隐藏字段、密码历史），在密钥解封之前先记录。需要 `read` 授权 |
 
 人在控制台或通过 [REST](api.md#vault) 管理条目、集合和授权。
+
+## 发生了什么 {#what-happened}
+
+Beacon 记录下来的内容，供 Agent 事后调查：与 [`GET /api/v1/timeline`](api.md#what-happened) 是同一份记录，每个读者能看到什么的规则也相同（[还原发生了什么](../guide/reconstruct.md)）。
+
+| 工具 | 作用域 | 作用 |
+| --- | --- | --- |
+| `get_timeline` | `status:read`、`sessions:read`、`machines:ssh` 或 `kubernetes:access` | 一段时间内记录下的一切，按时间排列：告警组以及对它做过的事、变更、监控状态的变化、会话、每条命令和 SQL 语句、每次文件传输、每个 Kubernetes 集群请求、保险库的使用、登录，以及审计日志上的其余内容。可按 `from` 和 `to`（默认最近一小时，最长 7 天）、`machines`、`cluster`、`actor`、`run`（一次 Agent 运行做过的一切及原因，取它的告警的时间范围）、`alert`（可带 `before`）和 `kinds` 缩小范围。每个事件带上谁、怎么做的、它的 `run` 和 `reason`、动了什么、一行 `summary`，以及进一步读取用的 ID：`get_session` 带 `command` 读命令输出，带 `transfer` 读文件差异，带 `id` 读会话。每页 `limit` 个事件（默认 100，最多 1000）；`next` 是下一页的 `cursor` |
+
+这项工作只需要加 `get_timeline` 这一个工具。Agent 做过的事的记录必须一次查询就能拿到，而现有工具都不合适：`list_sessions` 列的是会话，不是告警、变更或审计日志。为了让工具保持 28 个，`schedule_maintenance` 并入了 `end_maintenance`，现在用 `end` 完成：两者同属一个领域、同一个作用域、同一种应答，而结束维护对 Agent 来说是很少做的事。
+
+### 指明 Agent 运行 {#run}
+
+会动手的工具（`run_command`、`read_file`、`write_file`、`edit_file`、`search_files`、`save_machine`、`remove_machine`、`ack_alert`、`add_note`、`silence_alert`、`expire_silence`、`probe_now`、`schedule_maintenance`）接受 `run` 和 `reason`。`run` 指明这次调用为哪次 Agent 运行而做：`ALERT/DELIVERY`，即唤醒 Agent 的钩子的告警组 ID 和投递 ID；或 Agent 自己的一个 ID（字母、数字、`-`、`_` 和 `.`）。`reason` 说明原因，一行，最多 500 个字符。调用做的一切都原样保留它们：会话、命令记录、文件传输、审计条目、备注和确认。Beacon 不核实它们。客户端也可以在每个请求里用 `X-Beacon-Run` 和 `X-Beacon-Reason` 请求头发送；参数会覆盖该次调用的请求头。每次唤醒启动一个 Agent 进程的执行框架只需设置一次请求头，`contrib/oncall/claude-code.sh` 就是这样做的；处理多次运行的 Agent 在每次调用时传 `run`。格式不对的运行 ID 返回 `bad_input`。
 
 ## 你的令牌 {#your-token}
 
