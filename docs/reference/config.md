@@ -29,7 +29,7 @@ Two rules hold the settings contract together:
 - **No unknown keys.** `PUT /api/v1/settings` refuses an unknown field with `400 bad_input`, and a section's `PATCH` refuses a key of another section with `400 settings.not_in_section`. An invalid value, such as a duration or a regular expression that does not parse, is refused with `422 settings.invalid`. Nothing changes.
 - **Secrets stay write-only.** Secret fields live in the `secrets` update object (never in `settings`), are encrypted at rest under `master.key`, and are never returned by `GET /api/v1/settings` or a section (`configured_secrets` reports booleans only). Passing `""` clears a secret; omitting a field leaves the stored secret unchanged.
 
-Durations are written as Go writes them: `30s`, `5m`, `4h`, `720h`.
+Durations are written as Go writes them: `30s`, `5m`, `4h`, `720h`. The console's **Settings** shows one of a day or more in days (`4320h` as `180d`, `36h` as `1d12h`) and takes days too (`180d`, `1d12h`), which it sends in hours.
 
 ## The service
 
