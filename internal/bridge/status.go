@@ -27,7 +27,7 @@ func (b *Bridge) Incidents() []store.Incident {
 }
 
 func incidentOf(g *store.Group) store.Incident {
-	in := store.Incident{ID: g.ID, AlertName: g.Common["alertname"], Severity: g.Severity, Status: g.Status, StartsAt: g.StartsAt,
+	in := store.Incident{ID: store.IncidentID(g.ID, g.Episode), Group: g.ID, AlertName: g.Common["alertname"], Severity: g.Severity, Status: g.Status, StartsAt: g.StartsAt,
 		ResolvedAt: g.ResolvedAt, Services: []string{}}
 	if in.AlertName == "" {
 		in.AlertName = g.Labels["alertname"]

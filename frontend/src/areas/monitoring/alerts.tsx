@@ -13,8 +13,8 @@ import { useCan, useMe } from '../../lib/session'
 import { DataTable, EmptyState, Field, Menu, Modal, Mono, PageHeader, SkeletonRows, copyText, toast, useConfirm } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
 import { ExportBundle, TimelineView } from '../platform/timeline'
-import { LocationTable } from './monitors'
-import type { LocationResult } from './monitors'
+import { GroupMembers, LastPush, LocationTable } from './monitors'
+import type { Detail as MonitorDetail } from './monitors'
 import { Chips, locationName, reasonText, Screenshots, severityTone, severityWords, useLocations } from './shared'
 import type { MonitorList, Screenshot } from './shared'
 import type { Silence } from './silences'
@@ -309,9 +309,13 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [confirm, confirmDialog] = useConfirm()
-  // No probe checks a group: its firing alert says which of its monitors fail and why, from their states now.
+  // The alert's monitor, when a monitor raised it: its name, and what it is. No probe checks a group or
+  // a push monitor: the page shows a group's monitors and a push monitor's last push instead of what
+  // each location sees, and offers no check again.
   const da = d.data?.alert
-  const group = da && da.status === 'firing' && da.labels.alertname === 'ServiceDown' && !d.data?.evidence.probes.results.length ? da.service : undefined
+  const mon = useResource<MonitorDetail>(da?.service ? '/monitors/' + encodeURIComponent(da.service) : null, { interval: 15_000, query: { beats: 0 } })
+  const kind = mon.data?.type
+  const group = kind === 'group' ? mon.data?.id : undefined
   const members = useResource<MonitorList>(group ? '/monitors' : null, { interval: 15_000, query: { group } })
 
   if (d.error) {
@@ -398,8 +402,11 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
   const failing = results.filter(r => !r.ok && !r.stale)
   const why = failing.length
     ? [reasonText(t, failing[0].reason), t('from {locations}', { locations: failing.map(r => locationName(locations, r.location)).join(', ') })].filter(Boolean).join(' · ')
-    : (members.data?.monitors ?? []).filter(m => m.state.status === 'down' || m.state.status === 'degraded')
-      .map(m => (m.state.reason ? t('{monitor}: {reason}', { monitor: m.name, reason: reasonText(t, m.state.reason) }) : m.name)).join(' · ')
+    : !firing ? ''
+      : kind !== 'group' ? reasonText(t, mon.data?.state.reason) // a push monitor's, or an upside-down one's
+        : (members.data?.monitors ?? []).filter(m => m.state.status === 'down' || m.state.status === 'degraded')
+          .map(m => (m.state.reason ? t('{monitor}: {reason}', { monitor: m.name, reason: reasonText(t, m.state.reason) }) : m.name)).join(' · ')
+  const probed = !mon.loading && kind !== 'group' && kind !== 'push' && !mon.data?.paused
   return (
     <div className="page-stack mon-alert">
       <header className="mon-head">
@@ -412,7 +419,7 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
             <span className="mon-pill" data-tone={severityTone(a.severity)}>{t(severityWords[a.severity] ?? a.severity)}</span>
             <AlertState a={a} />
             {a.service && (
-              <a href={href('/monitors/' + encodeURIComponent(a.service))} onClick={e => { e.preventDefault(); navigate(href('/monitors/' + encodeURIComponent(a.service!))) }}>{a.service}</a>
+              <a href={href('/monitors/' + encodeURIComponent(a.service))} onClick={e => { e.preventDefault(); navigate(href('/monitors/' + encodeURIComponent(a.service!))) }}>{mon.data?.name || a.service}</a>
             )}
             <span className="muted-text">
               {t('Started {when}', { when: format.dateTime(a.starts_at) })}
@@ -424,7 +431,7 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
             : a.description && <p className="muted-text">{a.description}</p>}
         </div>
         <div className="mon-head-actions">
-          {canWrite && firing && (
+          {canWrite && firing && probed && (
             <button type="button" className="button" disabled={busy} onClick={() => void act(() => api.post('/probe-now', { alert_id: a.id, ...(a.episode ? { expected_episode: a.episode } : {}), wait: 45 }), t('Every location checked again'))}>
               <Icon name="refresh-cw" size="xs" /><span>{t('Check again')}</span>
             </button>
@@ -489,31 +496,47 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
       )}
 
       <section className="mon-card">
-        <h2 className="mon-section-title">{t('What each location sees')}</h2>
-        {results.length === 0
-          ? (a.service ? <MonitorResults id={a.service} /> : <p className="muted-text">{t('No probe results for this alert.')}</p>)
-          : (
-            <div className="mon-table-wrap">
-              <table className="mon-table">
-                <thead><tr><th>{t('Location')}</th><th>{t('Result')}</th><th>{t('Why')}</th><th>{t('Failing since')}</th><th>{t('Response')}</th></tr></thead>
-                <tbody>
-                  {results.map((r, i) => (
-                    <tr key={i}>
-                      <td><strong>{locationName(locations, r.location)}</strong>{r.service && <small className="muted-text"> {r.service}</small>}</td>
-                      <td>
-                        <span className="mon-pill" data-tone={r.ok ? 'success' : r.stale ? 'neutral' : 'danger'}>
-                          {r.ok ? t('Passing') : r.stale ? t('No recent result') : t('Failing')}
-                        </span>
-                      </td>
-                      <td data-label={r.ok || !r.reason ? t('Why') : undefined}>{r.ok ? '–' : <>{reasonText(t, r.reason) || '–'}{r.http_status ? <small className="muted-text"> HTTP {r.http_status}</small> : null}</>}</td>
-                      <td data-label={t('Failing since')}>{r.failing_since ? format.dateTime(r.failing_since) : '–'}</td>
-                      <td data-label={t('Response')}>{r.duration_seconds !== undefined ? format.number(Math.round(r.duration_seconds * 1000)) + ' ms' : '–'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+        {mon.loading ? <SkeletonRows rows={3} /> : kind === 'group' ? (
+          <>
+            <h2 className="mon-section-title">{t('Monitors in the group')}</h2>
+            {members.data ? <GroupMembers members={members.data.monitors} /> : <SkeletonRows rows={3} />}
+          </>
+        ) : kind === 'push' ? (
+          <>
+            <h2 className="mon-section-title">{t('What the job reported')}</h2>
+            <LastPush m={mon.data!} />
+          </>
+        ) : (
+          <>
+            <h2 className="mon-section-title">{t('What each location sees')}</h2>
+            {results.length === 0
+              ? (mon.data?.location_results.length
+                ? <LocationTable rows={mon.data.location_results} locations={locations} />
+                : <p className="muted-text">{t('No probe results for this alert.')}</p>)
+              : (
+                <div className="mon-table-wrap">
+                  <table className="mon-table">
+                    <thead><tr><th>{t('Location')}</th><th>{t('Result')}</th><th>{t('Why')}</th><th>{t('Failing since')}</th><th>{t('Response')}</th></tr></thead>
+                    <tbody>
+                      {results.map((r, i) => (
+                        <tr key={i}>
+                          <td><strong>{locationName(locations, r.location)}</strong>{r.service && <small className="muted-text"> {r.service}</small>}</td>
+                          <td>
+                            <span className="mon-pill" data-tone={r.ok ? 'success' : r.stale ? 'neutral' : 'danger'}>
+                              {r.ok ? t('Passing') : r.stale ? t('No recent result') : t('Failing')}
+                            </span>
+                          </td>
+                          <td data-label={r.ok || !r.reason ? t('Why') : undefined}>{r.ok ? '–' : <>{reasonText(t, r.reason) || '–'}{r.http_status ? <small className="muted-text"> HTTP {r.http_status}</small> : null}</>}</td>
+                          <td data-label={t('Failing since')}>{r.failing_since ? format.dateTime(r.failing_since) : '–'}</td>
+                          <td data-label={t('Response')}>{r.duration_seconds !== undefined ? format.number(Math.round(r.duration_seconds * 1000)) + ' ms' : '–'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+          </>
+        )}
         {evidence.designated_machines?.length ? (
           <p className="mon-machines">
             {t('Machines for this service:')}{' '}
@@ -629,17 +652,6 @@ function EvidenceScreenshots({ shots }: { shots: Screenshot[] }) {
       <Screenshots shots={shots} locations={locations} />
     </section>
   )
-}
-
-// MonitorResults shows the alert's monitor's latest result from each location, when the metrics store
-// holds none for the alert.
-function MonitorResults({ id }: { id: string }) {
-  const { t } = useI18n()
-  const { locations } = useLocations()
-  const m = useResource<{ location_results: LocationResult[] }>('/monitors/' + encodeURIComponent(id), { interval: 15_000, query: { beats: 0 } })
-  if (m.error || (m.data && m.data.location_results.length === 0)) return <p className="muted-text">{t('No probe results for this alert.')}</p>
-  if (!m.data) return <SkeletonRows rows={3} />
-  return <LocationTable rows={m.data.location_results} locations={locations} />
 }
 
 function NoteList({ notes }: { notes: { by: string; text: string; at: string }[] }) {

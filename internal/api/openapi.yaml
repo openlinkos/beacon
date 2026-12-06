@@ -2208,6 +2208,7 @@ components:
         reason: {type: string}
         locations: {type: array, items: {type: string}}
         duration_seconds: {type: number, description: How long the state it left had lasted}
+        seq: {type: integer, description: "The order Beacon recorded it in among every monitor's changes, which breaks ties of at: a group's change comes after its monitor's that caused it"}
     MonitorStats:
       type: object
       properties:
@@ -2247,6 +2248,7 @@ components:
                   at: {type: string, format: date-time}
                   latency_ms: {type: number}
                   reason: {type: string}
+                  message: {type: string, description: "A push monitor's: what its job said with its last push (location empty)"}
                   http_status: {type: integer}
                   failures: {type: integer}
                   cert_expires_at: {type: string, format: date-time}

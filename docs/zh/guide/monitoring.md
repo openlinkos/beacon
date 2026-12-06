@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f156c487
+sourceHash: sha256-8544d024
 ---
 
 # 检测一个服务
@@ -232,7 +232,7 @@ Beacon 根据检测点推送的结果，自己判断每个监控：
 - **部分故障**：有检测点失败，但还不够算故障。
 - **恢复**：第一次成功打破上面的条件，就算恢复。
 - 连续三个间隔（且至少两分钟）没有任何上报的检测点不计入。
-- **推送监控**：任务错过的间隔数超过 `retries`，或连续这么多次上报 `down`，就算故障。
+- **推送监控**：任务错过的间隔数超过 `retries`，或连续这么多次上报 `down`，就算故障。每错过一个间隔就是一次心跳，它的心跳条和可用率都会计入。
 - **分组**取成员里最差的状态；成员部分故障时，分组算故障。它自己不做检测：每次状态变化时，以及每个间隔，它都按这个状态记一次心跳，它的心跳条和可用率按这些心跳计算。
 
 状态有 `up`、`down`、`pending`、`degraded`、`maintenance`、`paused` 和 `unknown`（还没有结果）。
@@ -314,6 +314,8 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `browser` | 检测点没有浏览器（`-browser`），或者连不上、驱动不了配给它的浏览器（[真实浏览器里的页面](#browser)） |
 | `config` | 监控或检测点无法执行这次检测 |
 | `no_push` | 推送监控的任务没有按时上报 |
+| `push_down` | 推送监控的任务上报了 `down` |
+| `upside_down` | 检测通过，而监控项是反转的 |
 
 不想等下一个间隔，可以在监控项页面选择**立即检测**，发送 `POST /api/v1/probe-now` 并以监控项的 id 作为 `service`（`{"service": "shop"}`，需要 `alerts:write`），或用 MCP 工具 `probe_now`：所有检测点立即检测，在等待时间内给出结果（默认 45 秒，最多 90 秒）。推送、分组和已暂停的监控项不会被检测（`monitor.not_probed`）。某个监控只在一个检测点总是失败时，[某个目标一直失败](../self-hosting/troubleshooting.md#a-target-always-fails)逐个讲解原因。
 

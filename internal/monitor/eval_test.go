@@ -279,6 +279,9 @@ func TestPushMonitor(t *testing.T) {
 	if s := h.status("backup"); s != StatusUp {
 		t.Fatalf("pushed: %s", s)
 	}
+	if l := h.e.Locations(job); len(l) != 1 || l[0].Location != "" || l[0].Status != StatusUp || l[0].Message != "42 files" || !l[0].At.Equal(h.now) {
+		t.Errorf("the last push, with what the job said: %+v", l)
+	}
 	h.now = h.now.Add(61 * time.Minute)
 	h.posted = nil
 	h.e.Tick()
@@ -298,6 +301,60 @@ func TestPushMonitor(t *testing.T) {
 	}
 	if b := h.e.Heartbeats("backup", "", 1); len(b) != 1 || b[0].Reason != "disk full" {
 		t.Errorf("beats: %+v", b)
+	}
+}
+
+// A push monitor beats for each interval its job misses, in the state it was in then, so that its bar
+// and its uptime count the silence; a gap in Beacon's own judging has one beat.
+func TestPushMonitorBeatsEachMissedInterval(t *testing.T) {
+	h := newHarness(t, Monitor{ID: "job", Type: TypePush, Interval: 60, Retries: 1, Severity: "warning"})
+	start := h.now
+	h.e.Observe([]Result{{Monitor: "job", At: start, OK: true}})
+	tick := func(d time.Duration) {
+		for end := h.now.Add(d); h.now.Before(end); {
+			h.now = h.now.Add(10 * time.Second)
+			h.e.Tick()
+		}
+	}
+	tick(5 * time.Minute)
+	b := h.e.Heartbeats("job", "", 100)
+	var got []string
+	for i := len(b) - 1; i >= 0; i-- {
+		got = append(got, b[i].At.Sub(start).String()+" "+b[i].Status+" "+b[i].Reason)
+	}
+	if want := "0s up |1m0s pending no_push|2m0s down no_push|3m0s down no_push|4m0s down no_push|5m0s down no_push"; strings.Join(got, "|") != want {
+		t.Fatalf("a beat at the end of each interval missed, oldest first:\n%s\nwant\n%s", strings.Join(got, "|"), want)
+	}
+	m := h.monitors[0]
+	if st := h.e.Stats(m); st.Checks24h != 6 || st.DownChecks24h != 4 || *st.Uptime24h != 2.0/6 {
+		t.Errorf("uptime counts each interval missed: %+v", st)
+	}
+	h.e.Observe([]Result{{Monitor: "job", At: h.now, OK: true}})
+	tick(50 * time.Second)
+	if b := h.e.Heartbeats("job", "", 100); len(b) != 7 || b[0].Status != StatusUp {
+		t.Errorf("a push brings it back, with no beat for the interval it ran in: %+v", b[0])
+	}
+
+	// Beacon stopped for a day: one beat, at the end of the last interval missed
+	h.now = h.now.Add(24 * time.Hour)
+	h.e.Tick()
+	b = h.e.Heartbeats("job", "", 1000)
+	if len(b) != 8 || b[0].Status != StatusDown || h.now.Sub(b[0].At) >= time.Minute {
+		t.Errorf("after a day: %d beats, the newest %+v", len(b), b[0])
+	}
+	if st := h.e.Stats(m); st.Checks24h != 1 || st.DownChecks24h != 1 {
+		t.Errorf("the day Beacon did not see counts once: %+v", st)
+	}
+	tick(time.Minute)
+	if b := h.e.Heartbeats("job", "", 2); b[0].At.Sub(b[1].At) != time.Minute {
+		t.Errorf("then one every interval: %+v", b)
+	}
+
+	// paused, nobody misses it
+	h.monitors[0].Paused = true
+	tick(5 * time.Minute)
+	if b := h.e.Heartbeats("job", "", 2); b[0].Status != StatusPaused || b[1].Status != StatusDown {
+		t.Errorf("paused: one beat for the change, then none: %+v", b)
 	}
 }
 
@@ -426,5 +483,32 @@ func TestGroupBeatsEveryInterval(t *testing.T) {
 	}
 	if b := h.e.Heartbeats("site", "", 100); len(b) != 4 || b[0].Status != StatusPaused {
 		t.Errorf("paused: one beat for the change, then none: %+v", b)
+	}
+}
+
+// Changes of state are numbered in the order they are recorded, across monitors and restarts: a group's
+// change follows its monitor's in the same tick, whatever their ids, and the newest come first.
+func TestEventsInTheOrderRecorded(t *testing.T) {
+	child := web(0)
+	child.Parent = "a-site" // sorts before its monitor
+	h := newHarness(t, Monitor{ID: "a-site", Type: TypeGroup, Interval: 60}, child)
+	h.check("web", map[string]bool{"us": true})
+	h.check("web", map[string]bool{"us": false})
+	h.e.Flush()
+	h.e = h.evaluator() // a restart
+	h.now = h.now.Add(time.Minute)
+	h.e.Observe([]Result{{Monitor: "web", Location: "us", At: h.now, OK: true}})
+	h.e.Tick() // the group recovers at the same moment as its monitor
+	var got []string
+	var last uint64
+	for i, ev := range h.e.RecentEvents(time.Time{}, 100) {
+		got = append(got, ev.Monitor+":"+ev.Status)
+		if i > 0 && ev.Seq >= last {
+			t.Errorf("not numbered in order: %+v", ev)
+		}
+		last = ev.Seq
+	}
+	if want := "a-site:up web:up a-site:down web:down a-site:up web:up"; strings.Join(got, " ") != want {
+		t.Errorf("newest first: %v, want %s", got, want)
 	}
 }

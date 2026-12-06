@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-a7437994
+sourceHash: sha256-e6c0c19a
 ---
 
 # 推送监控与到期资源
@@ -44,7 +44,7 @@ sourceHash: sha256-a7437994
 
    这样，任务迟到就变成 Agent 能处理的事。它的告警的[证据](on-call.md#the-evidence)会写出这台机器，列出这台机器上的会话和变更，包括告警之前刚发生的：比如停掉任务定时器的那次会话。
 
-任务错过一个间隔时，监控处于 pending；错过的间隔数超过 `retries` 时，它算故障，原因是 `no_push`，`ServiceDown` 触发。下一次上报就让它恢复。
+任务错过一个间隔时，监控处于 pending；错过的间隔数超过 `retries` 时，它算故障，原因是 `no_push`，`ServiceDown` 触发。下一次上报就让它恢复。每错过一个间隔，它的心跳条上就多一次心跳，先是 pending，然后是故障，和 Uptime Kuma 一样，这样它的可用率会把任务沉默的时间算进去。Beacon 自己停着的时候，任务没法向它上报：这段时间只算错过一个间隔，而不是很多个。
 
 ## 有监控之前的心跳 {#heartbeats}
 

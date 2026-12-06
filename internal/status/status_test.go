@@ -182,6 +182,16 @@ func (e *env) fire(alertname, severity string, starts time.Time, svcs ...string)
 	return bridge.GroupID(key)
 }
 
+// incident is the incident of the group's episode now.
+func (e *env) incident(group string) string {
+	e.t.Helper()
+	g, ok := e.st.Group(group)
+	if !ok {
+		e.t.Fatalf("no group %s", group)
+	}
+	return store.IncidentID(group, g.Episode)
+}
+
 func (e *env) resolve(alertname string, svcs ...string) {
 	e.t.Helper()
 	key := "{}:{alertname=\"" + alertname + "\",services=\"" + strings.Join(svcs, ",") + "\"}"
@@ -332,16 +342,17 @@ func TestIncidentsFromAlerts(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	started := e.now.Add(-20 * time.Minute)
-	id := e.fire("ServiceDown", "critical", started, "api.example.com")
+	group := e.fire("ServiceDown", "critical", started, "api.example.com")
+	id := e.incident(group)
 	e.fire("CertificateExpiring", "warning", started, "api.example.com") // not an availability alert
 	e.fire("ServiceDegraded", "warning", started, "docker.example.com", "other.example.com")
-	if _, err := e.b.AddNote(ctx, id, bridge.Actor{Name: "claude-oncall", Via: "mcp"}, "public: The API's database filled its disk; we are freeing space. <b>hi</b>"); err != nil {
+	if _, err := e.b.AddNote(ctx, group, bridge.Actor{Name: "claude-oncall", Via: "mcp"}, "public: The API's database filled its disk; we are freeing space. <b>hi</b>"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.b.AddNote(ctx, id, bridge.Actor{Name: "alex", Via: "console"}, "restarted postgres on edge-1"); err != nil {
+	if _, err := e.b.AddNote(ctx, group, bridge.Actor{Name: "alex", Via: "console"}, "restarted postgres on edge-1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.b.Ack(ctx, id, bridge.Actor{Name: "alex", Via: "console"}, ""); err != nil {
+	if _, err := e.b.Ack(ctx, group, bridge.Actor{Name: "alex", Via: "console"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	p := e.page("public", "")
@@ -410,6 +421,55 @@ func TestIncidentsFromAlerts(t *testing.T) {
 	day := component(t, p, "api").History[Days-1-8]
 	if day.Status != Down {
 		t.Errorf("eight days on, that day is down: %+v", day)
+	}
+}
+
+// Each outage is an incident of its own, a group's as any monitor's: one that fires again does not fold
+// the outages before it into its own, and they stay listed while it is active.
+func TestEachOutageItsOwnIncident(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	who := configdb.Actor{Name: "test", Via: "cli"}
+	if _, err := e.cdb.Put(ctx, who, configdb.KindMonitor, "shop", json.RawMessage(`{"type": "group"}`), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.cdb.Put(ctx, who, configdb.KindStatus, "shop", json.RawMessage(`{"title": "Shop", "components": [
+		{"name": "shop", "title": "Shop", "services": ["shop"]}]}`), ""); err != nil {
+		t.Fatal(err)
+	}
+	outage := func(from, to time.Duration) string {
+		e.now = e.now.Add(from)
+		group := e.fire("ServiceDown", "critical", e.now, "shop")
+		id := e.incident(group)
+		e.page("shop", "") // the incident is kept
+		e.now = e.now.Add(to)
+		e.resolve("ServiceDown", "shop")
+		e.page("shop", "")
+		return id
+	}
+	first := outage(0, 10*time.Minute)
+	second := outage(time.Hour, 5*time.Minute)
+	// the third resolves and the fourth begins before anything reads the incidents
+	e.now = e.now.Add(time.Hour)
+	group := e.fire("ServiceDown", "critical", e.now, "shop")
+	third := e.incident(group)
+	e.page("shop", "")
+	e.now = e.now.Add(time.Minute)
+	e.resolve("ServiceDown", "shop")
+	e.now = e.now.Add(time.Minute)
+	e.fire("ServiceDown", "critical", e.now, "shop")
+	fourth := e.incident(group)
+	p := e.page("shop", "")
+	var got []string
+	for _, in := range p.Incidents {
+		end := "active"
+		if in.Resolved != nil {
+			end = in.Resolved.Sub(in.Started).String()
+		}
+		got = append(got, in.ID+" "+end)
+	}
+	if want := []string{fourth + " active", third + " 2m0s", second + " 5m0s", first + " 10m0s"}; !slices.Equal(got, want) {
+		t.Errorf("each outage, the active first, then the newest; one whose end was not seen ends as the next begins:\n%v\nwant\n%v", got, want)
 	}
 }
 

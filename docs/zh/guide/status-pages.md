@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-857ee7db
+sourceHash: sha256-667321ed
 ---
 
 # 发布状态页
@@ -195,7 +195,7 @@ JSON、订阅源和徽章是给程序读的。除非 `?lang=` 另有指定，它
 
 ## 事件与进展 {#incidents-and-updates}
 
-事件是页面监控上的一个告警组。它是 critical 或 warning，其告警在页面计入之列（`alerts`）。
+事件是页面监控上一个告警组的一次故障：告警组的告警每触发一次，就是一个独立的事件，所以一个监控再次故障时，它之前的故障仍然列着。它是 critical 或 warning，其告警在页面计入之列（`alerts`）。
 
 默认计入 `ServiceDown`、`ServiceDegraded` 和 `MainlandPathDegraded`，即参考规则里的可用性告警。所以一张快过期的证书不会变成公开事件。
 
