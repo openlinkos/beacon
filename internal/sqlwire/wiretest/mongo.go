@@ -11,6 +11,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openlinkos/beacon/internal/bson"
 	"github.com/openlinkos/beacon/internal/scram/scramtest"
@@ -18,7 +19,8 @@ import (
 
 // Mongo is a fake MongoDB server (7.0, wire version 21) wanting user, defined in admin, with password,
 // with SCRAM-SHA-256 and SCRAM-SHA-1, over TLS from the start when cfg is given. It answers hello and
-// isMaster (OP_QUERY and OP_MSG; a second hello that names its client fails, as MongoDB's does), the
+// isMaster (OP_QUERY and OP_MSG; a second hello that names its client fails, as MongoDB's does; an
+// awaited hello that allows it, exhaustAllowed with maxAwaitTimeMS, streamed every 100 ms at most), the
 // SASL conversation, buildInfo and ping without a sign-in, and after it: find (on "orders", three
 // documents; on "big", the first 101 of 150 and a cursor left open; on another collection,
 // NamespaceNotFound), insert (n, from the body or a document sequence), update, delete, createUser,
@@ -111,7 +113,7 @@ func mongoConn(s *Server, c net.Conn, user, password string) {
 	mech := ""
 	signedIn, helloed := false, false
 	for {
-		h, _, doc, seqs, query, err := mongoReadMsg(c)
+		h, flags, doc, seqs, query, err := mongoReadMsg(c)
 		if err != nil {
 			return
 		}
@@ -213,8 +215,35 @@ func mongoConn(s *Server, c net.Conn, user, password string) {
 				answer = mongoFail(59, "CommandNotFound", "no such command: '"+name+"'")
 			}
 		}
+		if (name == "hello" || name == "isMaster") && flags&mongoExhaustAllowed != 0 && cmd.Num("maxAwaitTimeMS") > 0 {
+			mongoStream(s, c, h, answer, time.Duration(min(cmd.Num("maxAwaitTimeMS"), 100))*time.Millisecond)
+			return
+		}
 		if mongoWrite(c, h, query, answer) != nil {
 			return
 		}
+	}
+}
+
+// mongoExhaustAllowed is OP_MSG's flag by which a client lets the server stream its answers.
+const mongoExhaustAllowed = 1 << 16
+
+// mongoStream answers an awaited hello that lets the server stream, as MongoDB 4.4 and later do: after
+// each wait, the answer again, flagged moreToCome and answering the one before it, until the client hangs
+// up. A driver's watching connection sends nothing else.
+func mongoStream(s *Server, c net.Conn, h [16]byte, answer []byte, wait time.Duration) {
+	s.note("hello streamed")
+	to := binary.LittleEndian.Uint32(h[4:])
+	for id := uint32(100); ; id++ {
+		time.Sleep(wait)
+		out := binary.LittleEndian.AppendUint32(nil, uint32(16+5+len(answer)))
+		out = binary.LittleEndian.AppendUint32(out, id)
+		out = binary.LittleEndian.AppendUint32(out, to)
+		out = binary.LittleEndian.AppendUint32(out, 2013)
+		out = append(binary.LittleEndian.AppendUint32(out, 2), 0) // moreToCome
+		if _, err := c.Write(append(out, answer...)); err != nil {
+			return
+		}
+		to = id
 	}
 }

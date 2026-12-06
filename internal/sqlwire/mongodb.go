@@ -287,6 +287,28 @@ func (p *MongoPending) Pass(ctx context.Context, msg []byte) ([]byte, error) {
 	return out, err
 }
 
+// Next reads the server's next message, whole, after an answer that said more were to come
+// (MongoMoreToCome): the next answer to an awaited hello the client let the server stream
+// (exhaustAllowed), as a driver's watching connection does. ctx bounds it.
+func (p *MongoPending) Next(ctx context.Context) ([]byte, error) {
+	var out []byte
+	err := p.c.bounded(ctx, "the hello", func() error {
+		h, rest, err := mongowire.ReadMessage(p.c.rd, maxSignIn)
+		if err != nil {
+			return mongoError(err, "")
+		}
+		out = append(h[:], rest...)
+		return nil
+	})
+	return out, err
+}
+
+// MongoMoreToCome reports whether a server's message is an OP_MSG that says another answer follows it
+// without being asked for (moreToCome).
+func MongoMoreToCome(msg []byte) bool {
+	return len(msg) >= 20 && binary.LittleEndian.Uint32(msg[12:]) == mongowire.OpMsg && binary.LittleEndian.Uint32(msg[16:])&2 != 0
+}
+
 // SignIn signs in as l, commands to run on database, as Connect does. The Conn it returns is for
 // relaying (Raw); ctx bounds it.
 func (p *MongoPending) SignIn(ctx context.Context, l Login, database string) (*Conn, error) {
