@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4032edd5
+sourceHash: sha256-db63bf81
 ---
 
 # 数据库
@@ -169,7 +169,7 @@ redis-cli -p 16379
 {"database": "cache", "command": "HGETALL session:42"}
 ```
 
-它们的回答是 `reply`，为 JSON：MongoDB 的回答写成宽松模式的 Extended JSON（`{"$oid": …}`、`{"$date": …}`），`row_count` 是游标第一批的文档数或写操作的 `n`，错误是 `ok: 0` 或写操作的第一个 `writeErrors`（`code`，`codeName` 作为 `state`，`errmsg` 作为 `message`）；Redis 的回复把类型放在 `reply_type` 里（`bulk string of 12 bytes`、`array of 3 elements`、`integer`、`nil`），字符串写成字符串（不是 UTF-8 的，按 `redis-cli` 的写法用 `\xHH`），数字写成数字，nil 写成 null，数组或集合写成数组，映射写成对象，错误的第一个词（`ERR`、`WRONGTYPE`）作为 `code`。SQL Server 和其他引擎一样回答列和行，值为文本：数字，带四位小数的 `money`，按 SQL Server 写法的日期和时间（`2026-12-07 09:30:00.1234567`），写成 `0x…` 的二进制数据，以及通常形式的 `uniqueidentifier`。
+它们的回答是 `reply`，为 JSON：MongoDB 的回答写成宽松模式的 Extended JSON（`{"$oid": …}`、`{"$date": …}`；超过 2^53 的 64 位整数写成 `{"$numberLong": "…"}`，否则 JavaScript 和 MCP 会把它舍入），`row_count` 是游标第一批的文档数或写操作的 `n`，错误是 `ok: 0` 或写操作的第一个 `writeErrors`（`code`，`codeName` 作为 `state`，`errmsg` 作为 `message`）；Redis 的回复把类型放在 `reply_type` 里（`bulk string of 12 bytes`、`array of 3 elements`、`integer`、`nil`），字符串写成字符串（不是 UTF-8 的，按 `redis-cli` 的写法用 `\xHH`），数字写成数字（超过 2^53 的数和大数写成字符串，免得读取方舍入），nil 写成 null，数组或集合写成数组，映射写成对象，错误的第一个词（`ERR`、`WRONGTYPE`）作为 `code`。SQL Server 和其他引擎一样回答列和行，值为文本：数字，带四位小数的 `money`，按 SQL Server 写法的日期和时间（`2026-12-07 09:30:00.1234567`），写成 `0x…` 的二进制数据，以及通常形式的 `uniqueidentifier`。
 
 REST API 对应的是 `POST /api/v1/databases/orders/run`，参数有 `statement`、`account`、`database`（服务器上的：对 Redis 是一个数字；对 MongoDB，不写就是默认数据库，否则是 `admin`）、`timeout`（默认 60 秒，最多 600）和 `rows`（默认 100，最多 1000：MongoDB 指文档，Redis 指元素）。在控制台里，数据库抽屉有一个按引擎命名的执行面板：PostgreSQL、MySQL 和 SQL Server 是 **执行 SQL**，最多取 1000 行并显示成表格，过长的值在单元格内滚动；MongoDB（命令文档）和 Redis（命令）是 **执行命令**，回复显示为缩进的 JSON。下面是在这个数据库上执行过的内容。结果更长时，会说明显示了多少行，并链接到会话，会话页面上有完整结果。
 

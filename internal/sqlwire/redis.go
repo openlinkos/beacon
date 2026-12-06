@@ -209,8 +209,12 @@ func redisJSON(b *bytes.Buffer, r resp.Reply) {
 		return
 	}
 	switch r.Type {
-	case ':':
-		b.WriteString(strconv.FormatInt(r.Int, 10))
+	case ':': // a number, unless a float64 would round it (JSON's readers, JavaScript and MCP, hold numbers so)
+		if r.Int > 1<<53-1 || r.Int < -(1<<53-1) {
+			text(strconv.FormatInt(r.Int, 10))
+		} else {
+			b.WriteString(strconv.FormatInt(r.Int, 10))
+		}
 	case '#':
 		b.WriteString(strconv.FormatBool(r.Int == 1))
 	case ',':
@@ -220,8 +224,8 @@ func redisJSON(b *bytes.Buffer, r resp.Reply) {
 			return
 		}
 		b.WriteString(strconv.FormatFloat(f, 'g', -1, 64))
-	case '(':
-		b.WriteString(r.Text)
+	case '(': // a big number, as a string: no float64 holds it
+		text(r.Text)
 	case '*', '~', '>':
 		b.WriteByte('[')
 		for i, e := range r.Elems {

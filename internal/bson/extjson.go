@@ -17,6 +17,10 @@ import (
 // ErrTooLarge is a value whose JSON would be longer than the limit given.
 var ErrTooLarge = errors.New("the value is too large as JSON")
 
+// maxExact is the largest integer a float64 holds exactly (2^53 - 1): beyond it, an Int64 is written
+// {"$numberLong": "…"}, as canonical Extended JSON writes every one, so that no reader rounds it.
+const maxExact = 1<<53 - 1
+
 // Relaxed writes a document as MongoDB's relaxed Extended JSON (version 2), as mongosh and the drivers
 // write it: numbers as JSON numbers (a whole double with .0), and what JSON has no word for in its
 // wrapper: {"$oid": …}, {"$date": …}, {"$numberDecimal": …}, {"$binary": {"base64": …, "subType": …}},
@@ -122,8 +126,13 @@ func writeRelaxed(w *bytes.Buffer, typ byte, v []byte, depth, limit int) error {
 		w.WriteString(strconv.FormatInt(int64(int32(binary.LittleEndian.Uint32(v))), 10))
 	case TypeTimestamp:
 		fmt.Fprintf(w, `{"$timestamp":{"t":%d,"i":%d}}`, binary.LittleEndian.Uint32(v[4:]), binary.LittleEndian.Uint32(v))
-	case TypeInt64:
-		w.WriteString(strconv.FormatInt(int64(binary.LittleEndian.Uint64(v)), 10))
+	case TypeInt64: // a number, unless a float64 would round it, as JSON's readers (JavaScript, MCP) hold numbers
+		n := int64(binary.LittleEndian.Uint64(v))
+		if n > maxExact || n < -maxExact {
+			w.WriteString(`{"$numberLong":"` + strconv.FormatInt(n, 10) + `"}`)
+		} else {
+			w.WriteString(strconv.FormatInt(n, 10))
+		}
 	case TypeDecimal:
 		w.WriteString(`{"$numberDecimal":"` + Decimal128(binary.LittleEndian.Uint64(v), binary.LittleEndian.Uint64(v[8:])) + `"}`)
 	case TypeCodeScope: // its length, the code (a string), the scope (a document)
