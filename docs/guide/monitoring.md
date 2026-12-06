@@ -436,7 +436,7 @@ Maintenance is planned work on some monitors. In the console, open **Maintenance
 | Strategy | When it is in force |
 | --- | --- |
 | `once` | One window, at most 7 days long, starting within 90 days |
-| `manual` | From its start until someone ends it |
+| `manual` | From its start (now, when the console's form is given none) until someone ends it |
 | `interval` | Every so many days (`interval_days`, 1 to 365), counted from the day it starts, from a time of day, for so many minutes |
 | `weekly` | On the chosen weekdays, from a time of day, for so many minutes |
 | `monthly` | On the chosen days of the month (or the last day), from a time of day, for so many minutes |

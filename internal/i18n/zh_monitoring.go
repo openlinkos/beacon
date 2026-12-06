@@ -945,6 +945,7 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 
 	"The latest checks, until this range has more.": "这段时间的数据还不够，先显示最近几次检测。",
 	"{name} when left empty.":                       "留空则为 {name}。",
+	"Now when left empty.":                          "留空则从现在开始。",
 	"Monitors in the group":                         "组内监控项",
 	"No monitor is in the group yet. Choose the group under Group in a monitor’s form.": "组内还没有监控项。在监控项的表单里，把“分组”选为这个组。",
 }
