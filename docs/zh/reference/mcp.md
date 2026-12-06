@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-caf425f7
+sourceHash: sha256-28fca1d9
 ---
 
 # MCP 工具
@@ -99,7 +99,7 @@ Beacon 检测的内容（[检测一个服务](../guide/monitoring.md)），以�
 | 工具 | 作用域 | 做什么 |
 | --- | --- | --- |
 | `list_monitors` | `status:read` 或 `config:write` | 每个监控和它的状态（`up`、`down`、`pending`、`degraded`、`maintenance`、`paused`、`unknown`）、从何时起、为什么失败、从哪些检测点失败、最近一次延迟和 24 小时可用率，以及各状态的数量；带 `beats` 时附上最近的检测。还有正在进行或即将开始的维护，以及 `alerting`：通知到人的路径是否就绪、按级别统计的正在触发告警、认领数、配置的通知路由和群消息额度。可用 `status`、`tag`、`type` 和 `q` 缩小范围 |
-| `get_monitor` | `status:read` 或 `config:write` | 一个监控（`id`；`beats` 默认 20，最多 100）：它的设置、状态、带检测点、延迟和原因的最近检测、每个检测点的最新结果、24 小时、30 天和一年的可用率、平均延迟、证书和域名到期时间、最近的状态变化、覆盖它的维护，以及展示它的状态页 |
+| `get_monitor` | `status:read` 或 `config:write` | 一个监控（`id`；`beats` 默认 20，最多 100）：它的设置、状态、带检测点、延迟和原因的最近检测、每个检测点的最新结果、24 小时、30 天和一年的可用率、平均延迟、证书和域名到期时间、最近的状态变化、覆盖它的维护，以及展示它的状态页。浏览器监控的 `screenshots` 会列出来，每张带图片的 `url`；加 `screenshot`（`failure` 或 `success`）和可选的 `location` 时，回答还带着一张截图图片，让智能体看到浏览器所见 |
 | `save_monitor` | `config:write` | 添加一个监控，或整个替换一个（`monitor`、`if_version`、`note`）。先用 `get_monitor` 读出来，只改被要求改的部分。它和整份配置一起校验（`config.invalid` 会说明哪里要改），每个检测点立即拿到。新推送监控的令牌在应答里，只显示一次 |
 | `delete_monitor` | `config:write` | 删除一个监控（`id`、`note`）：检测点不再检测它，它的告警随之恢复，推送监控的令牌被吊销。这次修改留在历史里，可以撤销 |
 | `schedule_maintenance` | `maintenance:write` | 为一些 `monitors` 安排工作（`title`、`description`、`starts_at`、`ends_at`）：`strategy` 可以是 `once`（默认，一个最长 7 天、90 天内开始的窗口）、`manual`（直到手动结束）、`interval`（每 `interval_days` 天）、`weekly`（`weekdays`）、`monthly`（`days_of_month`）或 `cron`，每次从 `timezone` 时区的 `start_time` 开始，持续 `minutes` 分钟。状态页会公告它。人安排的维护让相关监控保持安静；Agent 或令牌安排的只公告、不让任何东西安静，期间出的问题照样叫醒人。只给 `end`（一次维护的 ID）时，立即结束这次维护，或在开始前取消它：相关监控重新告警，状态页也会说明，与 `DELETE /api/v1/maintenance/{id}` 相同 |
