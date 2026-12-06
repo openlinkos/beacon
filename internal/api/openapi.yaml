@@ -2865,8 +2865,13 @@ components:
         user_agent: {type: string}
         method: {type: string, enum: [password, totp, recovery_code, security_key, passkey, remembered_device, token, approval]}
         created: {type: string, format: date-time}
-        last_seen: {type: string, format: date-time}
+        last_seen: {type: string, format: date-time, description: "When it was last used; a connection token's latest sign-in"}
         expires: {type: string, format: date-time}
+        machine: {type: string, description: "A connection token's: the machine it signs in to"}
+        account: {type: string, description: "A connection token's: the machine's account it signs in as"}
+        uses: {type: integer, description: "A connection token's: the sign-ins it allows"}
+        used: {type: integer, description: "A connection token's: the sign-ins it has made"}
+        first_use: {type: string, format: date-time, description: "A connection token's: by when its first sign-in had to come"}
     Device:
       type: object
       description: A browser extension's device credential, as its person sees it; never its secret

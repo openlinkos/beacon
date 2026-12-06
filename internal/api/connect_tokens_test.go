@@ -105,7 +105,10 @@ func TestConnectTokens(t *testing.T) {
 	found := false
 	for _, x := range sessions["sessions"].([]any) {
 		if s := x.(map[string]any); s["id"] == id && s["kind"] == store.SessionConnect && s["name"] == "beacon@edge-1" {
-			found = true
+			found = s["machine"] == "edge-1" && s["account"] == "beacon" && s["uses"] == float64(3) && s["used"] == float64(1) &&
+				s["first_use"] != nil && s["last_seen"] != nil
+		} else if s["kind"] != store.SessionConnect && (s["uses"] != nil || s["used"] != nil) {
+			t.Errorf("a console session with a token's sign-ins: %v", s)
 		}
 	}
 	if code != 200 || !found {
