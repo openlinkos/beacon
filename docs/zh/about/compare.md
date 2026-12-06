@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-48382aa5
+sourceHash: sha256-858e1317
 ---
 
 # 与同类产品对比
@@ -39,7 +39,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | DNS 记录，可指定解析服务器 | 是 | A、AAAA、CNAME、MX、NS、TXT、SRV、PTR、CAA 和 SOA（[监控类型](../guide/monitoring.md#types)） |
 | Push：任务主动上报 | 是 | [推送监控](../guide/heartbeats.md#make-a-push-monitor) |
 | Docker 容器 | 部分 | 问的是每个检测点所在主机上的 Docker Engine；Beacon 不保存一份可去询问的 Docker 主机列表（[Docker 容器](../guide/monitoring.md#docker)） |
-| 监控项分组 | 是 | 在监控列表里，组内的监控列在分组下面，可以收起（[监控类型](../guide/monitoring.md#types)） |
+| 监控项分组 | 是 | 在监控列表里，组内的监控列在分组下面，可以收起；分组这一行有它自己的心跳条，并列出组内正常和故障的监控数（[监控类型](../guide/monitoring.md#types)） |
 | PostgreSQL、MySQL 和 MariaDB、Redis | 是 | 用各自的协议检测，可带查询和期望值（[监控类型](../guide/monitoring.md#types)） |
 | MongoDB | 是 | 发 `hello`，可要求是主节点；用 SCRAM 登录，执行自定义命令，并用 JSON 查询检查它的应答（[监控类型](../guide/monitoring.md#types)） |
 | SMTP | 是 | 问候、`EHLO`，可选 `STARTTLS`；不发邮件（[监控类型](../guide/monitoring.md#types)） |

@@ -462,10 +462,12 @@ func (e *Evaluator) Tick() {
 		} else {
 			e.settle(m, s, now, locs)
 		}
-		if s.Status != before {
-			if m.Type == TypePush || m.Type == TypeGroup || s.Status == StatusPaused || s.Status == StatusMaintenance {
-				s.addBeat(Beat{At: now, Status: s.Status, OK: s.Status != StatusDown, Reason: s.Reason})
-			}
+		beat := s.Status != before && (m.Type == TypePush || m.Type == TypeGroup || s.Status == StatusPaused || s.Status == StatusMaintenance) ||
+			m.groupBeatDue(s, now)
+		if beat {
+			s.addBeat(Beat{At: now, Status: s.Status, OK: s.Status != StatusDown, Reason: s.Reason})
+		}
+		if beat || s.Status != before {
 			e.dirty[id] = true
 		}
 		out = append(out, e.alerts(m, s, ms, now, locs)...)
@@ -476,6 +478,17 @@ func (e *Evaluator) Tick() {
 			e.d.Log.Error("monitor alerts could not be posted", "err", err)
 		}
 	}
+}
+
+// groupBeatDue says whether a group's next beat is due. A group checks nothing itself, so besides each
+// change it beats every interval with the state its monitors give it, as Uptime Kuma's do, for its
+// heartbeat bar and its uptime; not while paused, nor before anything is known.
+func (m *Monitor) groupBeatDue(s *state, now time.Time) bool {
+	if m.Type != TypeGroup || s.Status == StatusPaused || s.Status == StatusUnknown {
+		return false
+	}
+	n := len(s.Beats)
+	return n == 0 || now.Sub(s.Beats[n-1].At) >= time.Duration(m.Interval)*time.Second
 }
 
 // settleGroup gives a group the worst state of its members.
