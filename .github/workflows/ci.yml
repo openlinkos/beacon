@@ -32,7 +32,9 @@ jobs:
       - name: go vet
         run: go vet ./...
       - name: go test
-        run: go test -race -shuffle=on -count=1 ./...
+        # with one SQLite read connection, so that a read waiting for another while it holds one hangs here
+        # rather than, once four requests come at once, in a deployment (internal/kv/sqlite.go)
+        run: go test -race -shuffle=on -count=1 -ldflags=-X=github.com/openlinkos/beacon/internal/kv.sqliteReaders=1 ./...
 
   # The storage suite runs a second time on PostgreSQL (a service container): the same tests, on
   # the other backend, each in a database of its own — BEACON_TEST_POSTGRES_DSN is what the test

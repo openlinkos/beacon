@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -101,7 +102,7 @@ func OpenSQLite(o SQLiteOptions) (*SQLite, error) {
 			_ = db.Close()
 			return nil, fmt.Errorf("open %s read-only: %w", o.Path, err)
 		}
-		db.SetMaxOpenConns(4)
+		db.SetMaxOpenConns(readConns())
 		s.read = db
 		return s, nil
 	}
@@ -130,7 +131,7 @@ func OpenSQLite(o SQLiteOptions) (*SQLite, error) {
 		_ = s.Close()
 		return nil, err
 	}
-	s.read.SetMaxOpenConns(4)
+	s.read.SetMaxOpenConns(readConns())
 	if err := s.migrate(); err != nil {
 		_ = s.Close()
 		return nil, err
@@ -607,4 +608,17 @@ func (t *sqliteTx) CompareAndSwap(bucket, key, old, value []byte) error {
 		}
 		return nil
 	}
+}
+
+// sqliteReaders is how many connections read at once, as a string so that a build can set it
+// (-ldflags=-X=github.com/openlinkos/beacon/internal/kv.sqliteReaders=1). CI's tests run with one: a
+// read that waits for another connection while it holds one hangs every reader once all of them are
+// held, and with one it hangs at once, in the test that makes it.
+var sqliteReaders = "4"
+
+func readConns() int {
+	if n, err := strconv.Atoi(sqliteReaders); err == nil && n > 0 {
+		return n
+	}
+	return 4
 }
