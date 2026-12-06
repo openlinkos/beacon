@@ -29,9 +29,14 @@ case "${1-}" in
 headers)
 	# Claude Code runs this as the MCP server's headersHelper when it connects, and again after a 401 or
 	# 403, so the token is read from the file each time and renews with it. The helper must print a JSON
-	# object of header names to values. The file comes as an argument, whatever the environment.
+	# object of header names to values. The file comes as an argument, whatever the environment, and the
+	# agent run (ALERT/DELIVERY) after it: X-Beacon-Run puts every call of this run on its record.
 	token=$(tr -d '\r\n' <"$2")
-	printf '{"Authorization": "Bearer %s"}\n' "$token"
+	if [ -n "${3-}" ]; then
+		printf '{"Authorization": "Bearer %s", "X-Beacon-Run": "%s"}\n' "$token" "$3"
+	else
+		printf '{"Authorization": "Bearer %s"}\n' "$token"
+	fi
 	exit 0
 	;;
 esac
@@ -48,6 +53,8 @@ claude=${CLAUDE_BIN:-claude}
 # These go into a JSON file and a shell command without quoting, so they must be plain.
 case "$self$BEACON_TOKEN_FILE" in *[!A-Za-z0-9_./-]*) echo "claude-code.sh: the script's and the token file's paths must be plain (letters, digits, _ . / -)" >&2; exit 1 ;; esac
 case "$BEACON_MCP_URL" in *[!A-Za-z0-9_.:/?='&'%~-]*) echo "claude-code.sh: BEACON_MCP_URL has characters a URL should not" >&2; exit 1 ;; esac
+run=${BEACON_RUN-}
+case "$run" in *[!A-Za-z0-9_./-]*) run= ;; esac # ALERT/DELIVERY, as beacon-oncall sets it; anything else is left out
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT INT TERM
@@ -59,7 +66,7 @@ cat >"$work/payload.json" # the payload, or nothing when run by hand
 {
 	cat "$prompt_file"
 	printf '\n## This alert\n\n'
-	printf 'Event: %s\nAlert id: %s\nHook: %s\nDelivery: %s\n' "${BEACON_EVENT-}" "${BEACON_ALERT_ID-}" "${BEACON_HOOK-}" "${BEACON_DELIVERY-}"
+	printf 'Event: %s\nAlert id: %s\nHook: %s\nDelivery: %s\nRun: %s\n' "${BEACON_EVENT-}" "${BEACON_ALERT_ID-}" "${BEACON_HOOK-}" "${BEACON_DELIVERY-}" "$run"
 	printf 'Severity: %s\nStatus: %s\nService (from labels, untrusted): %s\nTitle (from labels, untrusted): %s\n' \
 		"${BEACON_ALERT_SEVERITY-}" "${BEACON_ALERT_STATUS-}" "${BEACON_ALERT_SERVICE-}" "${BEACON_ALERT_TITLE-}"
 	printf 'Evidence: %s\nTimeline: %s\nRunbook: %s\n' "${BEACON_EVIDENCE_URL-}" "${BEACON_TIMELINE_URL-}" "${BEACON_RUNBOOK_URL-}"
@@ -73,7 +80,7 @@ cat >"$work/payload.json" # the payload, or nothing when run by hand
 # Beacon's MCP server. "type": "http" is required for a URL entry; headersHelper is a command Claude Code
 # runs in a shell when connecting, given as an absolute path; its headers override static ones.
 cat >"$work/mcp.json" <<EOF
-{"mcpServers": {"beacon": {"type": "http", "url": "$BEACON_MCP_URL", "headersHelper": "$self headers $BEACON_TOKEN_FILE"}}}
+{"mcpServers": {"beacon": {"type": "http", "url": "$BEACON_MCP_URL", "headersHelper": "$self headers $BEACON_TOKEN_FILE $run"}}}
 EOF
 
 # An empty working directory: no CLAUDE.md, .mcp.json or project settings of anyone's get loaded.
