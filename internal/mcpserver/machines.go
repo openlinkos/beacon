@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -77,10 +76,13 @@ type (
 		Results         []store.JobResult   `json:"results,omitempty"`
 		// A SQL statement's (database): its result, and its command record, whose output is the whole
 		// result as text.
-		Database  string               `json:"database,omitempty"`
-		Columns   []sqlwire.Column     `json:"columns,omitempty"`
-		Rows      [][]*string          `json:"rows,omitempty"`
-		Reply     json.RawMessage      `json:"reply,omitempty"`
+		Database string           `json:"database,omitempty"`
+		Columns  []sqlwire.Column `json:"columns,omitempty"`
+		Rows     [][]*string      `json:"rows,omitempty"`
+		// Reply is MongoDB's or Redis's reply: JSON of any type (an object, an array, a string, a number,
+		// null), held as any so that the output schema MCP infers lets each through, as json.RawMessage's
+		// (an array of bytes) would not.
+		Reply     any                  `json:"reply,omitempty"`
 		ReplyType string               `json:"reply_type,omitempty"`
 		RowCount  *int64               `json:"row_count,omitempty"`
 		Tag       string               `json:"tag,omitempty"`
@@ -503,7 +505,11 @@ func runSQL(ctx context.Context, g SSH, who sshgate.Actor, in runIn) (*mcp.CallT
 		return nil, runOut{}, databaseToolError(err)
 	}
 	n := r.RowCount
-	return nil, runOut{Database: r.Database, Account: r.Account, Columns: r.Columns, Rows: r.Rows, Reply: r.Reply, ReplyType: r.ReplyType,
+	var reply any // none for rows: a nil json.RawMessage in it would say null
+	if r.Reply != nil {
+		reply = r.Reply
+	}
+	return nil, runOut{Database: r.Database, Account: r.Account, Columns: r.Columns, Rows: r.Rows, Reply: reply, ReplyType: r.ReplyType,
 		RowCount: &n, Tag: r.Tag, SQLError: r.Error,
 		TimedOut: r.TimedOut, Truncated: r.Truncated, Ms: &r.Ms, Session: r.Session, Command: r.Command, RecordingState: r.RecordingState,
 		TranscriptState: r.TranscriptState, Next: r.Next, Note: r.Note}, nil
