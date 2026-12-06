@@ -245,6 +245,10 @@ components:
                       credential_id: {type: string}
                       rp_id: {type: string}
                       user_name: {type: string}
+                empty_secrets:
+                  type: array
+                  description: "A card's or an identity's secret fields that hold nothing, for a view to leave out; none for an item last saved by an earlier version"
+                  items: {type: string, enum: [number, code, ssn, passport_number, license_number]}
             revision: {type: integer}
             created_at: {type: string, format: date-time}
             created_by: {type: string}

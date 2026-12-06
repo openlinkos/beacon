@@ -57,6 +57,7 @@ export type Item = Content & {
     username?: string; uris?: URIEntry[]; card_brand?: string; card_last4?: string; identity_name?: string
     fingerprint?: string; endpoint?: string; method?: string; header_name?: string; has_password?: boolean; has_totp?: boolean
     passkeys?: { credential_id: string; rp_id: string; user_name?: string }[]
+    empty_secrets?: string[] // a card's or an identity's secret fields that hold nothing
   }
   revision: number
   created_at: string

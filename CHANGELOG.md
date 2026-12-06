@@ -28,6 +28,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Fixed
 
+- An open card or identity in the vault showed a security code, a national insurance or social security number, a passport number and a licence number as hidden values even when they held nothing, and **Show** revealed nothing; Bitwarden's view leaves them out. Beacon does too, for an item saved from this version on: the item's summary names the secret fields that hold nothing in `empty_secrets`.
 - A SQL Server database's **Check** said its version with two NUL characters in it (`Microsoft SQL Server\0\0 16.0.4315`), as SQL Server pads its name; it is trimmed. The probe's SQL Server checks report it trimmed too.
 - A MongoDB 64-bit integer or a Redis integer beyond 2^53 came back rounded from MCP's `run_command` (`9007199254740993` as `…992`), as MCP, like JavaScript in the console, holds every number as a float64; a RESP3 big number was written as a JSON number too. Such an integer is written `{"$numberLong": "…"}` (MongoDB) or as a string (Redis), and a big number as a string, so that every reader has it exactly.
 - MCP's `run_command` with a MongoDB or Redis `database` failed whenever the reply was anything but nil or an array (`validating tool output … want one of "null, array"`): every MongoDB answer, and Redis's strings, numbers and maps. It answers the reply as REST does.
