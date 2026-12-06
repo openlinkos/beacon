@@ -61,9 +61,14 @@ export function MaintenancePage() {
     { key: 'strategy', header: t('Repeats'), value: m => m.schedule?.strategy ?? 'once', render: m => describe(t, m) },
     {
       key: 'when', header: t('Next occurrence'), value: m => m.next_start ?? m.starts_at,
-      render: m => m.next_start
-        ? <span>{format.dateTime(m.next_start)} – {format.time(m.next_end)}</span>
-        : <span>{format.dateTime(m.starts_at)} – {format.dateTime(m.ended ?? m.ends_at)}</span>,
+      render: m => {
+        // maintenance until ended has no end to show but its own, when someone ended it; an end on
+        // another day than the start is shown with its date
+        if (m.schedule?.strategy === 'manual' && !m.ended) return <span>{format.dateTime(m.starts_at)}</span>
+        const start = m.next_start ?? m.starts_at
+        const end = m.next_start ? m.next_end : m.ended ?? m.ends_at
+        return <span>{format.dateTime(start)} – {end && sameDay(start, end) ? format.time(end) : format.dateTime(end)}</span>
+      },
     },
     { key: 'created_by', header: t('By'), phone: false },
   ]
@@ -127,6 +132,10 @@ export function describe(t: (s: string, v?: Record<string, string | number>) => 
       return (s.cron ?? '') + ' · ' + t('{minutes} min', { minutes: s.minutes ?? 0 }) + tz
   }
   return t(strategyWords[s.strategy] ?? s.strategy)
+}
+
+function sameDay(a: string, b: string): boolean {
+  return new Date(a).toDateString() === new Date(b).toDateString()
 }
 
 function localInput(d: Date): string {
@@ -220,16 +229,20 @@ function MaintenanceDrawer({ monitors, onClose, onSaved }: { monitors?: MonitorL
           <select id="mw-strategy" value={strategy} onChange={e => {
             const next = e.target.value
             setStrategy(next)
+            // Maintenance until ended is in force from now unless a later start is given; the others
+            // start at the next hour unless another start is given.
+            const from = next === 'manual' ? '' : starts || localInput(soon)
+            setStarts(from)
             // One window needs its end; a recurring one runs for a year unless an end is given, so the
             // one-time window's end (an hour from its start) is not kept as the end of every occurrence.
-            if (next === 'once' && !ends && starts) setEnds(localInput(new Date(new Date(starts).getTime() + 60 * 60 * 1000)))
+            if (next === 'once' && !ends) setEnds(localInput(new Date(new Date(from).getTime() + 60 * 60 * 1000)))
             else if (next !== 'once' && strategy === 'once') setEnds('')
           }}>
             {Object.keys(strategyWords).map(s => <option key={s} value={s}>{t(strategyWords[s])}</option>)}
           </select>
         </Field>
         <div className="form-row">
-          <Field label={strategy === 'once' ? t('Starts') : t('From')} htmlFor="mw-starts">
+          <Field label={strategy === 'once' ? t('Starts') : t('From')} htmlFor="mw-starts" help={strategy === 'manual' ? t('Now when left empty.') : undefined}>
             <input id="mw-starts" type="datetime-local" required={strategy === 'once'} value={starts} onChange={e => setStarts(e.target.value)} />
           </Field>
           {strategy !== 'manual' && (

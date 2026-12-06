@@ -25,6 +25,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - On a phone, the locations' results on a monitor's and an alert's page were squeezed into columns a word wide; each location is a block of its own.
 - An alert's page named its probe locations by their ids; it names them as the rest of the console does.
 - A keyword that did not appear was said as **Body did not match**; it is **Keyword not found**.
+- Maintenance until ended planned in the console started at the next full hour; it starts now unless a later start is given. The list showed its end as the time it started (02:00 – 02:00); it shows the start alone until it is ended, and an end on another day with its date.
 
 ## 0.3.0
 
