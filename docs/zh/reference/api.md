@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-811bae09
+sourceHash: sha256-08421c72
 ---
 
 # REST API
@@ -419,7 +419,7 @@ Beacon 保管登录凭据的 PostgreSQL 和 MySQL 数据库，人和 Agent 通�
 | `GET /api/v1/me/remembered-devices` | 本会话 | 跳过你第二步验证的浏览器：`id`、`current`、`address`、`user_agent`、`created`、`last_used`、`expires` |
 | `DELETE /api/v1/me/remembered-devices/{id}` | 本会话 | 忘记其中一个（`remembered.not_found`） |
 | `DELETE /api/v1/me/remembered-devices` | 本会话 | 全部忘记；回答忘记了多少个（`forgotten`） |
-| `GET /api/v1/me/sessions` | 本会话 | 你的会话：设备（`user_agent`）、`address`、登录方式、登录时间、最后使用时间，以及哪个是当前会话；浏览器扩展的 `kind` 为 `extension`，并带上它的 `name` |
+| `GET /api/v1/me/sessions` | 本会话 | 你的会话：设备（`user_agent`）、`address`、登录方式、登录时间、最后使用时间，以及哪个是当前会话；浏览器扩展的 `kind` 为 `extension`，并带上它的 `name`；连接令牌的 `kind` 为 `connection_token`，带上它登录的 `machine` 和 `account`、允许的登录次数（`uses`）和已用次数（`used`），以及 `first_use` |
 | `DELETE /api/v1/me/sessions/{id}` | 本会话 | 结束你的一个会话 |
 | `DELETE /api/v1/me/sessions` | 本会话 | 在其他所有地方退出登录 |
 | `GET /api/v1/sign-ins` | 所有者、`accounts:write`，或成员查看自己的 | 登录日志，新的在前：`username`、`kind`（`console`、`oauth`、`ssh`、`extension`）、`result`（`success`、`wrong_password`、`wrong_code`、`wrong_key`、`locked`、`disabled`、`refused`）、`from`、`to`、`limit`、`offset`。每条尝试带时间、方式（`password`、`totp`、`recovery_code`、`security_key`、`passkey`、`remembered_device`，以及 SSH 通道的方式）、地址和 user agent。Agent 一条也看不到。加 `format=csv` 得到 CSV 文件（[导出](#csv-exports)） |

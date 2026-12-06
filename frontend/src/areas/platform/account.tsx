@@ -18,7 +18,11 @@ import { BrowserExtensionsSection } from './extension'
 import { PasskeysSection, RememberedDevicesSection } from './passkeys'
 import { EmailCodesSection, TwoFactorSection } from './twofactor'
 
-export type SessionRow = { id: string; kind?: string; name?: string; current: boolean; address?: string; user_agent?: string; method?: string; created: string; last_seen?: string; expires: string }
+export type SessionRow = {
+  id: string; kind?: string; name?: string; current: boolean; address?: string; user_agent?: string; method?: string; created: string; last_seen?: string; expires: string
+  // a connection token's: the machine and account it signs in to, the sign-ins it allows and has made, and by when its first had to come
+  machine?: string; account?: string; uses?: number; used?: number; first_use?: string
+}
 type Key = { key: string; fingerprint: string; comment?: string; added?: string }
 
 // device says a user agent in a few words: the browser and the system.
@@ -43,21 +47,21 @@ export function useMethodName(): (m?: string) => string {
   } as Record<string, string>)[m ?? ''] ?? (m || '')
 }
 
-// named reports whether a session is shown by its name rather than its device: a browser extension's, or
-// a connection token's SSH user (ACCOUNT@MACHINE).
-const named = (s: SessionRow) => s.kind === 'extension' || s.kind === 'connection_token'
+const isToken = (s: SessionRow) => s.kind === 'connection_token'
 
+// SessionsTable lists a person's sessions: the console's sign-ins and browser extensions (an extension shown
+// by the name it gave), and below them, apart, their connection tokens, which are no sign-in of a device
+// but a password for their own SSH client (ConnectionTokensTable).
 export function SessionsTable({ rows, loading, onEnd, label }: { rows?: SessionRow[]; loading?: boolean; onEnd?: (s: SessionRow) => void; label: string }) {
   const { t, format } = useI18n()
   const methodName = useMethodName()
   const columns: Column<SessionRow>[] = [
     {
-      key: 'device', header: t('Device'), primary: true, value: s => named(s) ? s.name ?? '' : device(s.user_agent),
+      key: 'device', header: t('Device'), primary: true, value: s => s.kind === 'extension' ? s.name ?? '' : device(s.user_agent),
       render: s => (
         <span className="session-device">
-          <strong>{named(s) ? s.name : device(s.user_agent)}</strong>
+          <strong>{s.kind === 'extension' ? s.name : device(s.user_agent)}</strong>
           {s.kind === 'extension' && <span className="state-pill" data-tone="info">{t('Browser extension')}</span>}
-          {s.kind === 'connection_token' && <span className="state-pill" data-tone="info">{t('Connection token')}</span>}
           {s.current && <span className="state-pill" data-tone="success">{t('This session')}</span>}
         </span>
       ),
@@ -70,12 +74,64 @@ export function SessionsTable({ rows, loading, onEnd, label }: { rows?: SessionR
   if (onEnd) {
     columns.push({
       key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '120px',
-      render: s => s.current ? null : <button type="button" className="button btn-sm" onClick={() => onEnd(s)}>{s.kind === 'connection_token' ? t('Revoke') : t('Sign out')}</button>,
+      render: s => s.current ? null : <button type="button" className="button btn-sm" onClick={() => onEnd(s)}>{t('Sign out')}</button>,
     })
   }
   // This session first, then the newest: ten to a page, as someone signed in from scripts has many.
-  const sorted = rows && [...rows].sort((a, b) => Number(b.current) - Number(a.current) || Date.parse(b.created) - Date.parse(a.created))
-  return <DataTable label={label} rows={sorted} loading={loading} columns={columns} rowKey={s => s.id} search={false} pageSize={10} />
+  const sorted = rows && rows.filter(s => !isToken(s)).sort((a, b) => Number(b.current) - Number(a.current) || Date.parse(b.created) - Date.parse(a.created))
+  const tokens = rows?.filter(isToken) ?? []
+  return (
+    <>
+      <DataTable label={label} rows={sorted} loading={loading} columns={columns} rowKey={s => s.id} search={false} pageSize={10} />
+      {tokens.length > 0 && <ConnectionTokensTable tokens={tokens} onEnd={onEnd} />}
+    </>
+  )
+}
+
+// ConnectionTokensTable lists connection tokens: what each signs in to (a machine, as one of its accounts),
+// when it was made, how many of the sign-ins it allows it has made and the latest, and when it ends; one
+// that signs in no more, its sign-ins made or its first not made in time, says so.
+function ConnectionTokensTable({ tokens, onEnd }: { tokens: SessionRow[]; onEnd?: (s: SessionRow) => void }) {
+  const { t, format } = useI18n()
+  const now = Date.now()
+  const when = (d: string) => <time className="nowrap" dateTime={d} title={format.dateTime(d)}>{format.relative(d)}</time>
+  const columns: Column<SessionRow>[] = [
+    {
+      key: 'target', header: t('Signs in to'), primary: true, width: '40%', value: s => (s.machine ?? s.name ?? '') + ' ' + (s.account ?? ''),
+      render: s => (
+        <span className="machine-name">
+          <span className="machine-title"><strong title={s.name}>{s.machine ?? s.name}</strong></span>
+          {s.account && <small>{t('as {account}', { account: s.account })}</small>}
+        </span>
+      ),
+    },
+    { key: 'created', header: t('Created'), value: s => s.created, render: s => when(s.created) },
+    { key: 'used', header: t('Times used'), value: s => s.used ?? 0, render: s => s.uses === undefined ? '—' : t('{used} of {uses}', { used: s.used ?? 0, uses: s.uses }) },
+    { key: 'last_seen', header: t('Last used'), phone: false, value: s => s.last_seen ?? '', render: s => s.last_seen ? when(s.last_seen) : '—' },
+    {
+      key: 'expires', header: t('Ends'), value: s => s.expires,
+      render: s => (
+        <span className="session-device">
+          {when(s.expires)}
+          {s.uses !== undefined && (s.used ?? 0) >= s.uses && <span className="state-pill">{t('All sign-ins made')}</span>}
+          {!s.used && !!s.first_use && Date.parse(s.first_use) < now && <span className="state-pill">{t('Not used in time')}</span>}
+        </span>
+      ),
+    },
+  ]
+  if (onEnd) {
+    columns.push({
+      key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '120px',
+      render: s => <button type="button" className="button btn-sm" onClick={() => onEnd(s)}>{t('Revoke')}</button>,
+    })
+  }
+  const sorted = [...tokens].sort((a, b) => Date.parse(b.created) - Date.parse(a.created))
+  return (
+    <div className="session-tokens">
+      <h3>{t('Connection tokens')}</h3>
+      <DataTable label={t('Connection tokens')} rows={sorted} columns={columns} rowKey={s => s.id} search={false} pageSize={10} />
+    </div>
+  )
 }
 
 function passwordProblem(err: unknown, t: (s: string) => string): string {
