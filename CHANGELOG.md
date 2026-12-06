@@ -31,6 +31,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Fixed
 
+- The button beside the vault's **New item** that opens the menu of types was also named "New item" to screen readers; it is **Choose the type of the new item**.
 - The vault said "Show 1 earlier passwords", "Import 1 items", "1 views left" and the like; a count of one is said in the singular, in the console and on a Send's page.
 - A person or `@group` typed in a collection's member field was dropped without a word when the collection was saved before **Add** was chosen. Saving adds them, with the permission chosen beside them.
 - On a phone, the vault's item form ran off the right of the screen (the **Generate** and **Read a QR code** buttons and the addresses cut off), and the tabs of **Vault › Tools** made the whole page scroll sideways in English. The form fits the screen, and the tabs scroll on their own.
