@@ -139,7 +139,7 @@ Beacon's bastion is for SSH, with Telnet for network devices. It reaches machine
 | A tree of nested groups | Yes | [Accounts, groups and access rules](../guide/machines.md#access-rules) |
 | Labels | Yes | [Accounts, groups and access rules](../guide/machines.md#access-rules) |
 | Several accounts on one machine | Yes | [Accounts, groups and access rules](../guide/machines.md#access-rules) |
-| A connectivity test | Yes | [Check machine SSH](../guide/machines.md#check-machine-ssh) |
+| A connectivity test | Yes | One machine from its page, or many chosen in the table at once, each outcome in a sentence ([Check machine SSH](../guide/machines.md#check-machine-ssh)) |
 | Machines in networks the bastion cannot reach | Yes | A gateway: one machine Beacon reaches relays SSH to the others in its network, as `ssh -J` does, with Beacon's own certificate for the hop and access to the target alone; one hop, no chains ([Machines behind a gateway](../guide/machines.md#machines-behind-a-gateway)). Or each machine connects out with `ssh -R` ([Machines behind NAT](../guide/machines.md#machines-behind-nat)) |
 | Importing machines from a file | Yes | A CSV file, every row checked before any is added; in the console, with `beacon machine import` and through REST ([Import machines from a file](../guide/machines.md#import-machines)) |
 | Organisations, each with its own machines and people | No | One team per Beacon |
@@ -161,7 +161,7 @@ Beacon's bastion is for SSH, with Telnet for network devices. It reaches machine
 | Rules from people and groups to machines by name, group or label, with accounts and a validity | Yes | Agents and tokens are subjects too; a rule lets its subjects use what it selects, in every way Beacon offers ([Access rules](../reference/permissions.md#access-rules)) |
 | Actions on a rule: connect, upload, download, delete, share | By design not | Beacon records every command and session rather than blocking them; reach is decided by who may use what ([Goals](goals.md#design-goals), goal 6) |
 | Groups of people | Yes | [Groups](../guide/console.md#groups) |
-| Who reaches a machine | Yes | `beacon machine who`, and the machine's page ([Accounts, groups and access rules](../guide/machines.md#access-rules)) |
+| Who reaches a machine | Yes | `beacon machine who`, and the machine's page; the other way round, what a person, an agent or a token reaches, on **Access rules** and with `beacon access reach` ([Accounts, groups and access rules](../guide/machines.md#access-rules)) |
 | Allowing copy and paste or not | By design not | Beacon records every command and session rather than blocking them; reach is decided by who may use what ([Goals](goals.md#design-goals), goal 6) |
 | Sign-in limited by address or time of day | By design not | Beacon records every command and session rather than blocking them; reach is decided by who may use what ([Goals](goals.md#design-goals), goal 6) |
 
@@ -180,7 +180,7 @@ Beacon's bastion is for SSH, with Telnet for network devices. It reaches machine
 | What JumpServer has | Beacon | Notes |
 | --- | --- | --- |
 | Tabs, with the machines in a tree beside them | Yes | [The pages](../guide/console.md#the-pages) |
-| A file manager: upload, download, rename, delete, new folder | Yes | Over SFTP, each operation a file transfer record ([The pages](../guide/console.md#the-pages)) |
+| A file manager: upload, download, rename, delete, new folder | Yes | Over SFTP, each operation a file transfer record; several files uploaded at once, chosen or dropped, each with its progress; a text file edited in place, its diff kept ([The pages](../guide/console.md#the-pages)) |
 | Font size and terminal theme | Yes | The font size, the font (the console's monospace or seven others, where installed) and six themes (following the console, dark, light, solarized dark and light, high contrast), kept on the person's account for every tab and browser ([The pages](../guide/console.md#the-pages)) |
 | Sharing a live session, so that someone else can type in it | Yes | With a person, or as a link anyone signed in may use, to watch or to watch and type, for up to 24 hours; joiners see who else is in it, and the session's own person removes them or ends the share. A share never gives anyone more than their own access, and the recording names who typed what ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
 | Typing into several sessions at once | Yes | **Type in all tabs**, under a banner; each session checked and recorded as its own ([The pages](../guide/console.md#the-pages)) |
@@ -192,7 +192,7 @@ Beacon's bastion is for SSH, with Telnet for network devices. It reaches machine
 | What JumpServer has | Beacon | Notes |
 | --- | --- | --- |
 | Live sessions, watched and ended with a reason | Yes | [Sessions, commands and transfers](../guide/machines.md#sessions) |
-| Replaying and downloading recordings | Yes | asciicast v3 ([The session's page and its replay](../guide/console.md#the-sessions-page-and-its-replay)) |
+| Replaying and downloading recordings | Yes | asciicast v3, at 0.5× to 8×, its commands found by their words and played from ([The session's page and its replay](../guide/console.md#the-sessions-page-and-its-replay)) |
 | Recordings in S3-compatible storage | Yes | `ssh.recordings: s3` ([The SSH channel](../reference/config.md#the-ssh-channel)) |
 | Choosing how long sessions are kept | Yes | `ssh.keep`, 180 days by default ([The SSH channel](../reference/config.md#the-ssh-channel)) |
 | Locking one session and letting it go on later | By design not | Beacon records every command and session rather than blocking them; reach is decided by who may use what ([Goals](goals.md#design-goals), goal 6) |
@@ -201,7 +201,7 @@ Beacon's bastion is for SSH, with Telnet for network devices. It reaches machine
 
 | What JumpServer has | Beacon | Notes |
 | --- | --- | --- |
-| Command records with exit status and risk, searched across sessions | Partial | Exact for `ssh host command`, the tools and jobs. Every statement or command on a database Beacon keeps the login of is a record too, with its rows, documents or reply type, or its error, and its duration, and so are the SQL statements sent in the clear through a forward to a machine's PostgreSQL or MySQL port. No risk levels: Beacon flags no command. In a shell, exit statuses need bash 4.4 or later, and lines typed inside a program the shell runs (`sudo -i`, a nested `ssh`) are in the recording only ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
+| Command records with exit status and risk, searched across sessions | Partial | Exact for `ssh host command`, the tools and jobs. Every statement or command on a database Beacon keeps the login of is a record too, with its rows, documents or reply type, or its error, and its duration, and so are the SQL statements sent in the clear through a forward to a machine's PostgreSQL or MySQL port. No risk levels: Beacon flags no command. In a shell, exit statuses need bash 4.4 or later, and lines typed inside a program the shell runs (`sudo -i`, a nested `ssh`) are in the recording only. Each record opens with its output, as Beacon has it ([Sessions, commands and transfers](../guide/machines.md#sessions)) |
 | Command filters that refuse, warn or allow | By design not | Beacon records every command and session rather than blocking them; reach is decided by who may use what ([Goals](goals.md#design-goals), goal 6) |
 | File transfer records | Yes | SFTP operations, `scp` and `rsync` copies and the file tools; files moved by other commands are in the recording only ([Sessions, commands and transfers](../guide/machines.md#sessions)). A file written keeps its SHA-256 before and after and, for text, a diff ([What a file became](../guide/reconstruct.md#files)) |
 | Commands held for someone's approval | By design not | No approval workflow ([Goals](goals.md#not-doing)) |
