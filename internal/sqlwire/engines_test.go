@@ -89,6 +89,16 @@ func TestRedis(t *testing.T) {
 			_ = c.Close()
 		}
 	}
+	// a user that may not run INFO (+@read alone) still says the version, from HELLO
+	reader := wiretest.Redis(t, "reader", password, nil)
+	if c, err := connectTo(t, server(Redis, reader.Addr), Login{User: "reader", Password: password}, ""); err != nil {
+		t.Errorf("reader: %v", err)
+	} else {
+		if v := c.ServerVersion(); v != "Redis 7.2.4" {
+			t.Errorf("reader's version %q", v)
+		}
+		_ = c.Close()
+	}
 	_, err = connectTo(t, server(Redis, acl.Addr), Login{User: "app", Password: "wrong-pa55word"}, "")
 	if !errors.Is(err, ErrSignIn) {
 		t.Errorf("a wrong password: %v", err)
