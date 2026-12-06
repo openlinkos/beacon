@@ -70,11 +70,13 @@ type bucket struct {
 	LatencyN   int     `json:"n,omitempty"`
 }
 
-// locState is one location's latest result of a monitor and how many failed in a row.
+// locState is one location's latest result of a monitor and how many failed in a row; a push
+// monitor's is its last push (location ""), with what its job said.
 type locState struct {
 	At           time.Time `json:"at"`
 	OK           bool      `json:"ok"`
 	Reason       string    `json:"reason,omitempty"`
+	Message      string    `json:"message,omitempty"`
 	LatencyMS    float64   `json:"latency_ms,omitempty"`
 	HTTPStatus   int       `json:"http_status,omitempty"`
 	Failures     int       `json:"failures,omitempty"`

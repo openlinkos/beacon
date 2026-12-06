@@ -2248,6 +2248,7 @@ components:
                   at: {type: string, format: date-time}
                   latency_ms: {type: number}
                   reason: {type: string}
+                  message: {type: string, description: "A push monitor's: what its job said with its last push (location empty)"}
                   http_status: {type: integer}
                   failures: {type: integer}
                   cert_expires_at: {type: string, format: date-time}
