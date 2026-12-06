@@ -4,6 +4,10 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+#### Fixed
+
+- A `dns` monitor asks for its name as written. The probe's resolver appended its search domains (`search` in `/etc/resolv.conf`, or the host's own domain) to a name that did not resolve and asked again, so a name that does not exist passed when `name.<domain>` resolved, under a wildcard for one.
+
 ## 0.3.0
 
 ### rc.56 (2026-12-07)

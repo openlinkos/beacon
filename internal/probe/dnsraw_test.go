@@ -3,6 +3,8 @@ package probe
 import (
 	"encoding/binary"
 	"net"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -120,6 +122,48 @@ func TestRawDNS(t *testing.T) {
 	wantReason(t, "no such name", run(DNSModule{Server: missing, QueryType: "CAA"}), ReasonDNS)
 	empty := fakeDNS(t, 0, func([]byte) []byte { return nil }, false)
 	wantReason(t, "no CAA record", run(DNSModule{Server: empty, QueryType: "CAA"}), ReasonDNSAnswer)
+}
+
+// TestDNSAsksTheNameAsWritten: a monitor asks for its name and nothing else. The server here has no
+// record for the name itself but answers for any longer one, as a wildcard under the probe's search
+// domain would, so the check fails rather than passing as name.<domain>.
+func TestDNSAsksTheNameAsWritten(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	server := fakeDNS(t, 0, func(q []byte) []byte {
+		var labels []string
+		for i := 0; q[i] != 0; i += int(q[i]) + 1 {
+			labels = append(labels, string(q[i+1:i+1+int(q[i])]))
+		}
+		name := strings.Join(labels, ".")
+		mu.Lock()
+		asked = append(asked, name)
+		mu.Unlock()
+		if name == "missing.example" || binary.BigEndian.Uint16(q[len(q)-4:]) != 1 {
+			return nil
+		}
+		return rr(1, []byte{192, 0, 2, 1})
+	}, false)
+	p := &Prober{}
+	m := &Module{Prober: "dns", Timeout: Duration(2 * time.Second), DNS: DNSModule{Server: server}}
+	if err := m.check(); err != nil {
+		t.Fatal(err)
+	}
+	wantReason(t, "a name with no record", p.runT(m, "missing.example"), ReasonDNS)
+	wantReason(t, "a name with one", p.runT(m, "shop.example"), "")
+	mu.Lock()
+	defer mu.Unlock()
+	for _, name := range asked {
+		if name != "missing.example" && name != "shop.example" {
+			t.Errorf("asked for %q", name)
+		}
+	}
+	for _, c := range [][3]string{{"A", "shop.example", "shop.example."}, {"MX", "shop.example.", "shop.example."},
+		{"A", "192.0.2.1", "192.0.2.1"}, {"PTR", "192.0.2.1", "192.0.2.1"}} {
+		if got := absolute(c[0], c[1]); got != c[2] {
+			t.Errorf("%s %s is asked as %q", c[0], c[1], got)
+		}
+	}
 }
 
 func TestDNSName(t *testing.T) {
