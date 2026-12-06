@@ -402,7 +402,7 @@ export function LiveSessionPage({ id }: { id: string }) {
       {event.status === 'error' && <div className="terminal-banner" role="alert"><Icon name="circle-alert" size="xs" /><span>{event.error?.text}</span></div>}
       {event.status === 'closed' && <div className="terminal-banner info" role="status"><Icon name="info" size="xs" /><span>{t('The session has ended; its replay is on its page.')}</span></div>}
       <div className="terminal-stage watch">
-        <Terminal machine={s?.machine ?? ''} watch={id} csrf={csrf()} fontSize={prefs.font_size || undefined} fontFamily={prefs.font_family} theme={prefs.theme} label={t('Live view of session {id}', { id })} failedText={t('The session is not open, or you may not watch it.')} onEvent={setEvent} />
+        <Terminal machine={s?.machine ?? ''} watch={id} csrf={csrf()} fontSize={prefs.font_size || undefined} fontFamily={prefs.font_family} theme={prefs.theme} copyOnSelect={prefs.copy_on_select} label={t('Live view of session {id}', { id })} failedText={t('The session is not open, or you may not watch it.')} onEvent={setEvent} />
       </div>
     </div>
   )

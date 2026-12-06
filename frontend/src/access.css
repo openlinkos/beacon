@@ -241,6 +241,7 @@ main:has(> .terminal-workspace) { width: 100%; padding: 0; }
 .terminal-session { max-width: 13ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .terminal-workspace.no-tree { grid-template-columns: minmax(0, 1fr); }
 .terminal-workspace.no-tree .terminal-tree { display: none; }
+.terminal-workspace:fullscreen { height: 100dvh; }
 .terminal-tree-toggle { align-self: center; margin: 0 4px 6px 0; }
 .toolbar-gap { flex: 1; }
 .toolbar-group { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }

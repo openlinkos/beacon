@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-51263f81
+sourceHash: sha256-399a49dd
 ---
 
 # REST API
@@ -597,7 +597,7 @@ Beacon 保管登录凭据的 PostgreSQL、MySQL、SQL Server、MongoDB 和 Redis
 | `POST /api/v1/tokens/{name}/claim` | `accounts:write` | 把一个旧式令牌变成某个 Agent 的令牌（`owner`、`agent`、`preset`），绝不扩大它能做的事 |
 | `DELETE /api/v1/tokens/{name}` | Agent 的令牌：这个 Agent、它的所有者或 owner；其他：`machines:write` | 删除一个令牌。Agent 的令牌由这个 Agent、它的所有者或 owner 删除，和在 Agent 页面上一样。独立令牌只有能上机器（`machines:ssh`）时才能在这里删除，调用者需要 `machines:write`、能访问全部机器，并持有它全部的 scope 和机器（[删除令牌](permissions.md#deleting-tokens)）。它在机器上打开着的会话立即关闭，Agent 保留它的其他凭据。检测点、主机、心跳、规则引擎、变更发送方和指标读取方的令牌只能在中心上吊销。调用者无权删除的令牌，和不存在的令牌得到同样的回答（`token.not_found`） |
 | `GET /api/v1/me` | 不限，或控制台会话 | 调用方：`kind`（`person`、`agent` 或 `token`）、`username`、`display_name`、`role`、`scopes`、机器访问范围、成员所在的 `groups`、`language`、启用了哪些 `features`、`version`、指向文档、本 API 描述、MCP 端点和公开站点（`home`）的 `links`；用控制台会话调用时还有 `csrf` 密钥和会话到期时间 |
-| `PUT /api/v1/me/preferences` | 成员本人，或控制台会话 | 把成员的控制台语言 `language`（`en` 或 `zh`）保存在账号和浏览器里，以及控制台终端的外观 `terminal`：`font_size`（10 到 24）、`font_family`（`jetbrains-mono`、`fira-code`、`source-code-pro`、`cascadia-mono`、`menlo`、`consolas`、`dejavu-sans-mono`）和 `theme`（`dark`、`light`、`solarized-dark`、`solarized-light`、`high-contrast`），留空即 Beacon 的默认。两者可以只给一个；`GET /api/v1/me` 会返回它们。Agent 和令牌没有偏好（`auth.person_required`） |
+| `PUT /api/v1/me/preferences` | 成员本人，或控制台会话 | 把成员的控制台语言 `language`（`en` 或 `zh`）保存在账号和浏览器里，以及控制台终端的外观 `terminal`：`font_size`（10 到 24）、`font_family`（`jetbrains-mono`、`fira-code`、`source-code-pro`、`cascadia-mono`、`menlo`、`consolas`、`dejavu-sans-mono`）和 `theme`（`dark`、`light`、`solarized-dark`、`solarized-light`、`high-contrast`），留空即 Beacon 的默认；以及 `copy_on_select`（选中即复制，右键粘贴；默认关闭）。两者可以只给一个；`GET /api/v1/me` 会返回它们。Agent 和令牌没有偏好（`auth.person_required`） |
 | `GET /api/v1/i18n` | 无 | 控制台查找文字用的词表，语言按 `?lang=`，否则按浏览器的控制台语言：`language`、以英文为键的 `entries`，以及各自用本语言命名的 `languages` |
 | `GET /api/v1/openapi.yaml` | 不需要 | OpenAPI 文档 |
 

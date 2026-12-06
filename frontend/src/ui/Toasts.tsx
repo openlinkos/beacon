@@ -40,15 +40,17 @@ function topDialog(): HTMLDialogElement | null {
   return open[open.length - 1] ?? null
 }
 
-// useTopDialog follows which modal dialog is open on top, if any.
-function useTopDialog(): HTMLDialogElement | null {
-  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null)
+// useTopDialog follows which modal dialog is open on top, if any, or else what fills the screen (the
+// terminal), where toasts must be to be seen.
+function useTopDialog(): Element | null {
+  const [dialog, setDialog] = useState<Element | null>(null)
   useEffect(() => {
-    const update = () => setDialog(topDialog())
+    const update = () => setDialog(topDialog() ?? document.fullscreenElement)
     const observer = new MutationObserver(update)
     observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] })
+    document.addEventListener('fullscreenchange', update)
     update()
-    return () => observer.disconnect()
+    return () => { observer.disconnect(); document.removeEventListener('fullscreenchange', update) }
   }, [])
   return dialog
 }

@@ -102,6 +102,9 @@ type TerminalPrefs struct {
 	FontSize   int    `json:"font_size,omitempty"`
 	FontFamily string `json:"font_family,omitempty"`
 	Theme      string `json:"theme,omitempty"`
+	// CopyOnSelect copies what is selected in the terminal to the clipboard, and a right click pastes, as
+	// PuTTY and many terminals do; off by default.
+	CopyOnSelect bool `json:"copy_on_select,omitempty"`
 }
 
 // The choices of TerminalPrefs. The console maps each font to a CSS font stack that ends in the system's
