@@ -59,6 +59,15 @@ func serveCustody(t *testing.T, serve func(net.Conn)) string {
 			go func() {
 				defer func() { _ = c.Close() }()
 				serve(c)
+				// Close as a server does, its last words read before the end: a socket closed with
+				// unread input sends a reset, and on Windows a reset discards what the client has not
+				// read yet (wsarecv: forcibly closed), so a client sent the wrong protocol would see
+				// the connection fail rather than the answer it was given.
+				if tc, ok := c.(*net.TCPConn); ok {
+					_ = tc.CloseWrite()
+					_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+					_, _ = io.Copy(io.Discard, c)
+				}
 			}()
 		}
 	}()
