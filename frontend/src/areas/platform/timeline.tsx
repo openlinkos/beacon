@@ -139,7 +139,7 @@ export function ExportBundle({ query }: { query: TimelineQuery }) {
 }
 
 // CommandOutput reads a command's output, a page at a time.
-function CommandOutput({ seq }: { seq: number }) {
+export function CommandOutput({ seq }: { seq: number }) {
   const { t } = useI18n()
   const [text, setText] = useState('')
   const [note, setNote] = useState('')
@@ -176,7 +176,7 @@ function CommandOutput({ seq }: { seq: number }) {
 }
 
 // FileDiff reads what a file transfer kept of the file it wrote.
-function FileDiff({ seq }: { seq: number }) {
+export function FileDiff({ seq }: { seq: number }) {
   const { t } = useI18n()
   const [d, setD] = useState<{ diff?: string; note?: string; sha256_before?: string; sha256_after?: string } | null>(null)
   const [error, setError] = useState('')

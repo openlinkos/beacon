@@ -79,7 +79,7 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"File tool":                "文件工具",
 	"File transfers":           "文件传输",
 	"Files moved to and from machines appear here.":                                                                   "传到机器上和从机器上取下的文件会出现在这里。",
-	"Files moved to and from machines: SFTP operation by operation, scp, rsync, the file manager and the file tools.": "传到机器上和从机器上取下的文件：SFTP 的每个操作、scp、rsync、文件管理和文件工具。",
+	"Files moved to and from machines: SFTP operation by operation, scp, rsync, the file manager and the file tools. A row shows what a file written became.": "传到机器上和从机器上取下的文件：SFTP 的每个操作、scp、rsync、文件管理和文件工具。点击一行查看写入的文件变成了什么。",
 	"Files on {name}":   "{name} 上的文件",
 	"Files":             "文件",
 	"Filter by {what}":  "按{what}筛选",
@@ -446,7 +446,7 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"the bytes were not the protocol expected":                                               "传输的字节不是预期的协议",
 	"a message was over 1 MiB":                                                               "有一条消息超过 1 MiB",
 	"Beacon fell behind the connection":                                                      "Beacon 跟不上这个连接",
-	"Every command run on a machine, and every SQL statement sent to a database through a forwarded port, across sessions: who, where, as which account, how it ended. A row opens its session.": "跨会话记录在机器上执行的每条命令，以及通过端口转发发往数据库的每条 SQL 语句：谁、在哪里、以哪个账号、结果如何。点击一行打开它的会话。",
+	"Every command run on a machine, and every SQL statement sent to a database through a forwarded port, across sessions: who, where, as which account, how it ended. A row shows its output.": "跨会话记录在机器上执行的每条命令，以及通过端口转发发往数据库的每条 SQL 语句：谁、在哪里、以哪个账号、结果如何。点击一行查看它的输出。",
 	"SQL statements":          "SQL 语句",
 	"in {database} as {user}": "在 {database}，以 {user} 的身份",
 	"{database} as {user}":    "{database}，以 {user} 的身份",
@@ -777,4 +777,14 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"The shell could not open: Beacon or the cluster refused it, or the container has no {command}. The cluster's latest requests say why.": "无法打开 shell：Beacon 或集群拒绝了它，或者容器里没有 {command}。集群最近的请求记录里写着原因。",
 	"exit {code}":         "退出码 {code}",
 	"Open in the cluster": "在集群中打开",
+
+	// A command record's and a file transfer's drawers
+	"Rows":                 "行数",
+	"Reply":                "回复",
+	"A new file":           "新文件",
+	"What the file became": "文件变成了什么",
+	"Its name says it holds secrets: Beacon keeps what it was and became as hashes alone.": "从文件名看它存放着机密：Beacon 只保留它修改前后的哈希。",
+	"It is not text: Beacon keeps no diff of it.":                                         "它不是文本：Beacon 不保留它的差异。",
+	"It is over 256 KiB: Beacon keeps no diff of it.":                                     "它超过 256 KiB：Beacon 不保留它的差异。",
+	"Beacon could not read what it was: it keeps no diff of it.":                          "Beacon 读不到它原来的内容：不保留它的差异。",
 }

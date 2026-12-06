@@ -309,6 +309,12 @@ export type TransferRecord = {
   result: 'ok' | 'failed' | 'denied'
   error?: string
   protocol: string
+  // a file written: what it was and became, and whether a diff of it is kept (or why not)
+  sha256_before?: string
+  sha256_after?: string
+  new_file?: boolean
+  diff?: boolean
+  diff_omitted?: 'secret' | 'binary' | 'too_large' | 'unknown'
 }
 
 type JobResult = {
