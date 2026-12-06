@@ -10,6 +10,7 @@ import { ApiError, api, apiURL, csrf, errorText } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { href, setQuery, useQueryParam } from '../../lib/router'
 import { EmptyState, PageHeader, SkeletonRows, toast } from '../../ui'
+import { vaultActionWords } from '../vault/items'
 
 export type TimelineEvent = {
   at: string; kind: string; by?: string; via?: string; text?: string; type?: string; machine?: string; target?: string; service?: string
@@ -186,21 +187,28 @@ function EventRow({ e, onRun }: { e: TimelineEvent; onRun?: (run: string) => voi
   const [open, setOpen] = useState(false)
   const expandable = (e.command && (e.kind === 'command' || e.kind === 'sql' || (e.kind === 'session' && e.type === 'exec'))) || (e.kind === 'file' && e.diff && e.transfer)
   const replay = e.session ? href('/sessions/' + encodeURIComponent(e.session)) + (e.offset !== undefined ? '#t=' + e.offset : '') : ''
+  // A vault event's target is its item's id: the item's name is its text, and the id opens it. What was
+  // done to it, and to settings, is the event's type: in words where the vault has them.
+  const vaultItem = e.kind === 'secret' && e.target && /^vault\.(item|attachment|passkey)\./.test(e.type ?? '') ? e.target : ''
+  const action = (e.kind === 'secret' || e.kind === 'config') && e.type ? (vaultActionWords[e.type] ? t(vaultActionWords[e.type]) : e.type) : ''
   return (
     <li className="tl-event" data-kind={e.kind}>
       <time dateTime={e.at} title={format.dateTime(e.at)}>{format.time(e.at)}</time>
       <div className="tl-body">
         <div className="tl-line">
           <span className="tl-kind">{eventNames[e.kind] ? t(eventNames[e.kind]) : e.kind}</span>
+          {action && (vaultActionWords[e.type ?? ''] ? <span>{action}</span> : <code className="mono-text">{action}</code>)}
           {e.by && <span className="tl-who"><Icon name={e.by.includes(' / ') ? 'bot' : 'user'} size="xs" />{e.by}</span>}
           {e.via && <small className="muted-text">{e.via}</small>}
-          {(e.machine || e.target) && <small className="muted-text">· {e.machine || e.target}</small>}
+          {(e.machine || e.target) && !vaultItem && <small className="muted-text">· {e.machine || e.target}</small>}
           {e.exit !== undefined && <span className={'exit ' + (e.exit === 0 ? 'ok' : 'bad')}>{e.exit}</span>}
           {e.result && e.kind !== 'command' && <small className="muted-text">{e.result}</small>}
         </div>
         {e.text && (e.kind === 'command' || e.kind === 'sql' || e.kind === 'session'
           ? <code className="mono-text tl-text">{e.text}</code>
-          : <span className="tl-text">{e.kind === 'file' && e.type ? e.type + ' ' : ''}{e.text}</span>)}
+          : vaultItem && /^vault\.item\./.test(e.type ?? '')
+            ? <a className="tl-text" href={href('/vault/items/' + encodeURIComponent(vaultItem))}>{e.text}</a>
+            : <span className="tl-text">{e.kind === 'file' && e.type ? e.type + ' ' : ''}{e.text}</span>)}
         {(e.run || e.reason) && (
           <div className="tl-run">
             {e.run && (onRun

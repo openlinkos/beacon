@@ -666,6 +666,9 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Nobody can sign in to {site} with it any more. The site still lists it until you remove it there too.":          "此后谁都无法再用它登录 {site}。在你到网站上也删除它之前，网站仍会列出它。",
 	"{count} passkeys are not in the file: their private keys leave Beacon only in a password-protected JSON export": "{count} 个通行密钥不在文件中：它们的私钥只会随有密码保护的 JSON 导出离开 Beacon",
 
+	"Passkeys": "通行密钥",
+	"Sites make passkeys through the browser extension; saving keeps them as they are. Delete one from the item.": "通行密钥由网站通过浏览器扩展创建；保存时原样保留。要删除，请在条目中删除。",
+
 	// reading a TOTP secret from a QR code
 	"Read a QR code": "读取二维码",
 	"Reading…":       "正在读取…",

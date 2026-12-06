@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e475ea55
+sourceHash: sha256-4883e5cc
 ---
 
 # 数据库
@@ -114,7 +114,7 @@ mysql -h 127.0.0.1 -P 13306 -u ro --ssl-mode=DISABLED orders
 - 客户端的用户名指定账号。它不是这个数据库的任何账号时（`psql` 会发送你的登录名），Beacon 选你能用的那唯一一个账号；你能用的账号有好几个时，它会告诉你有哪些。
 - 客户端的数据库是服务器上的数据库；没有指定，或者只写了用户名（`libpq` 默认如此）时，用这个数据库的 `default_database`。
 - Beacon 不向你的客户端提供 TLS：那一侧由 SSH 通道加密。`sslmode=prefer`（`psql` 的默认值）和 `--ssl-mode=PREFERRED` 也可以用；要求 TLS 的客户端（`sslmode=require`、`--ssl-mode=REQUIRED`）会被拒绝。Beacon 到服务器的连接按数据库的设置使用 TLS。
-- `GET /api/v1/databases` 为你能用的每个数据库给出这条 `ssh` 命令（`forward`），MCP 的 `list_machines` 在 `databases` 下也给出。Agent 用同样的 `ssh`，用它自己的密钥登录。
+- `GET /api/v1/databases` 为你能用的每个数据库给出这条 `ssh` 命令（`forward`），MCP 的 `list_machines` 在 `databases` 下也给出。Agent 用同样的 `ssh`，用它自己的密钥登录。控制台的数据库抽屉在 **用你自己的客户端使用它** 下给出这两条命令；SSH 通道还没有公开地址，或者你在 Beacon 里还没有 SSH 密钥时，它会说明。
 - 在 `psql` 里按 Ctrl-C，会经同一个转发、在一条单独的连接上发出取消请求；Beacon 把它转给服务器。
 - Beacon 不能放客户端进来时，客户端会打印原因，以 `beacon:` 开头：没有规则给这个账号、Beacon 没有为它保管登录凭据，或者服务器拒绝了登录凭据。
 
@@ -126,7 +126,7 @@ mysql -h 127.0.0.1 -P 13306 -u ro --ssl-mode=DISABLED orders
 {"database": "orders", "account": "ro", "command": "SELECT id, state FROM orders ORDER BY id DESC LIMIT 5"}
 ```
 
-REST API 对应的是 `POST /api/v1/databases/orders/run`，参数有 `statement`、`account`、`database`（服务器上的）、`timeout`（默认 60 秒，最多 600）和 `rows`（默认 100，最多 1000）。在控制台里，数据库抽屉中的 **执行 SQL** 把结果显示成表格，下面是在这个数据库上执行过的内容。
+REST API 对应的是 `POST /api/v1/databases/orders/run`，参数有 `statement`、`account`、`database`（服务器上的）、`timeout`（默认 60 秒，最多 600）和 `rows`（默认 100，最多 1000）。在控制台里，数据库抽屉中的 **执行 SQL** 以你可以使用、且 Beacon 保管了登录凭据的账户执行语句，最多取 1000 行并显示成表格，过长的值在单元格内滚动，下面是在这个数据库上执行过的内容。结果更长时，会说明显示了多少行，并链接到会话，会话页面上有完整结果。
 
 - 每次执行都是一条单独的连接：事务不会延续到语句之后。用分号分开的几条语句，回答最后一条的结果，和 `psql -c` 一样。
 - 很长的结果会被截断：`next` 说明回答里有多少行，以及怎样读到其余的，也就是这条语句的输出（见下文）。

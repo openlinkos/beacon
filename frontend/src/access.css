@@ -71,6 +71,18 @@
 .session-what { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .session-what code, .command-cell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; display: inline-block; vertical-align: bottom; }
 
+/* A database's statements: the statement takes the room the other columns leave, on one line. */
+.sql-statements td.sql-statement-cell { width: 100%; max-width: 0; }
+.sql-statements td.sql-statement-cell code { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sql-statements td.sql-result-cell { white-space: nowrap; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
+/* What Run SQL returned: scrolled both ways; a long value keeps a few lines, scrolled in its cell. */
+.table-scroll.sql-result { max-height: 400px; overflow: auto; }
+/* Both keep scrolling sideways on a phone, where a page's tables become cards and stop. */
+.table-scroll.sql-scroll { overflow-x: auto; }
+.sql-value { display: block; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 60ch; max-height: 7.5em; overflow: auto; }
+/* A database's accounts in its row: a long name wraps rather than leaving the table. */
+.tag-list .pill-status { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+
 .paused-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--danger-soft); color: var(--danger); }
 .paused-banner > div { flex: 1; min-width: 200px; }
 .paused-banner p { margin: 2px 0 0; font-size: 12.5px; color: var(--ink); }
@@ -188,6 +200,7 @@ main:has(> .terminal-workspace) { width: 100%; padding: 0; }
 .tab-close:hover { background: var(--surface-hover); color: var(--ink); }
 .terminal-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .toolbar-gap { flex: 1; }
+.toolbar-group { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .terminal-find input { width: 150px; padding: 3px 8px; font-size: 12.5px; }
 .font-size { font-variant-numeric: tabular-nums; min-width: 2ch; text-align: center; font-size: 12.5px; }
 .terminal-banner { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--danger-soft); color: var(--danger); font-size: 13px; }
