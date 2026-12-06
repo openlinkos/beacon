@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-0a2410bb
+sourceHash: sha256-527f8880
 ---
 
 # 系统设置
@@ -33,7 +33,7 @@ curl -X PATCH https://status.example.com/api/v1/settings/alerting \
 - **不接受未知键。** `PUT /api/v1/settings` 遇到未知字段返回 `400 bad_input`；分区的 `PATCH` 遇到别的分区的键返回 `400 settings.not_in_section`。无效的值，比如解析不了的时长或正则表达式，返回 `422 settings.invalid`。都不做任何修改。
 - **密钥只写不读。** 密钥字段放在 `secrets` 更新对象中（不放在 `settings` 里），由 `master.key` 静态加密保存，`GET /api/v1/settings` 和分区的 `GET` 永远不返回明文（仅在 `configured_secrets` 中返回布尔状态）。传入 `""` 清空密钥；省略字段则保留已保存的密钥。
 
-时长按 Go 的写法：`30s`、`5m`、`4h`、`720h`。
+时长按 Go 的写法：`30s`、`5m`、`4h`、`720h`。控制台的**设置**页把一天及以上的时长按天显示（`4320h` 显示为 `180d`，`36h` 显示为 `1d12h`），也接受按天填写（`180d`、`1d12h`），提交时换算成小时。
 
 ## 服务 {#the-service}
 

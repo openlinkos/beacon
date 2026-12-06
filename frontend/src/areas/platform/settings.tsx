@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
+import { goDuration, inDays } from '../../lib/duration'
 import { useI18n } from '../../lib/i18n'
 import { href, Link } from '../../lib/router'
 import { useCan } from '../../lib/session'
@@ -35,6 +36,15 @@ type FieldDef = {
   options?: [string, string][]
   secret?: string // the secret's key, for kind secret
   configured?: string // the configured_secrets flag that says it is set
+}
+
+// DurationInput is a duration in days where it is a day or more, as typed until the field is left (duration.ts).
+function DurationInput({ id, value, onChange, disabled }: { id: string; value: string; onChange: (v: string) => void; disabled: boolean }) {
+  const [text, setText] = useState<string | null>(null) // what is typed, until the field is left
+  return (
+    <input id={id} className="mono-input" value={text ?? inDays(value)} placeholder="12h, 7d" spellCheck={false} disabled={disabled}
+      onChange={e => { setText(e.target.value); onChange(goDuration(e.target.value)) }} onBlur={() => setText(null)} />
+  )
 }
 
 function get(obj: Record<string, unknown>, path: string): unknown {
@@ -362,8 +372,9 @@ function SectionForm({ id, title, subtitle, fields, extra }: {
               }
               return (
                 <Field key={fid} label={f.label} help={f.help} htmlFor={fid} error={error}>
-                  <input id={fid} value={String(value(f) ?? '')} onChange={e => set(e.target.value)} disabled={!canSave}
-                    className={f.kind === 'duration' ? 'mono-input' : undefined} placeholder={f.kind === 'duration' ? '12h' : undefined} />
+                  {f.kind === 'duration'
+                    ? <DurationInput id={fid} value={String(value(f) ?? '')} onChange={set} disabled={!canSave} />
+                    : <input id={fid} value={String(value(f) ?? '')} onChange={e => set(e.target.value)} disabled={!canSave} />}
                 </Field>
               )
             })}
