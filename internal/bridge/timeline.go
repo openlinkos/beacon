@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"math"
+	"net/url"
 	"slices"
 	"sort"
 	"strconv"
@@ -58,6 +59,10 @@ type Timeline struct {
 // the alert group, the session, the command record (its output: GET /api/v1/commands/{seq}/output), the
 // file transfer (its diff: GET /api/v1/file-transfers/{id}/diff) and the audit entry's sequence. Replay
 // is where a session, or a command in it, is replayed.
+//
+// Cluster is the Kubernetes cluster a request, a session in a pod or a command there was on, and Page
+// the console's page of what it touched there: the object a request named (a pod's logs for its logs),
+// the kind it listed, the pod of a session, or the cluster itself.
 type Event struct {
 	At      time.Time                `json:"at"`
 	Kind    string                   `json:"kind"`
@@ -90,6 +95,8 @@ type Event struct {
 	Replay   string   `json:"replay,omitempty"`
 	Offset   *float64 `json:"offset,omitempty"` // where a command starts in its session's recording, in seconds
 	Diff     bool     `json:"diff,omitempty"`   // a file transfer has a diff to read
+	Cluster  string   `json:"cluster,omitempty"`
+	Page     string   `json:"page,omitempty"`
 
 	rank int    // its source's place among events at the same moment
 	key  string // its place within its source
@@ -197,7 +204,7 @@ type TimelinePage struct {
 func timelineUntrusted(extra ...string) Untrusted {
 	return untrusted(append(extra, "events[].by", "events[].type", "events[].text", "events[].service", "events[].url",
 		"events[].probes[].instance", "events[].probes[].module", "events[].probes[].reason", "events[].reason", "events[].target",
-		"events[].summary")...)
+		"events[].summary", "events[].page")...)
 }
 
 // ---- cursors
@@ -826,6 +833,7 @@ func (b *Bridge) sessionEvents(s *scope, c cursor, n int) []Event {
 			Run: r.Run, Reason: r.Reason, rank: rankSession, key: r.ID}
 		if r.Cluster != "" {
 			e.Machine, e.Target = "", "cluster "+r.Cluster+" pod "+r.Namespace+"/"+r.Pod
+			e.Cluster, e.Page = r.Cluster, b.clusterPage(r.Cluster, &store.KubeRequest{Resource: "pods", Namespace: r.Namespace, Name: r.Pod})
 		}
 		if details {
 			e.Text = cleanLine(r.Command)
@@ -850,6 +858,42 @@ func (b *Bridge) replay(s *scope, id string, offset float64) string {
 		return ""
 	}
 	return b.apiURL(link.SignInPath(path))
+}
+
+// clusterKinds are the kinds of object the console browses on a cluster's page, by API group and
+// resource, and whether they are in a namespace.
+var clusterKinds = map[string]bool{
+	"/namespaces": false, "/nodes": false, "/events": true, "/pods": true, "/services": true, "/configmaps": true, "/secrets": true,
+	"apps/deployments": true, "apps/statefulsets": true, "apps/daemonsets": true, "batch/jobs": true, "batch/cronjobs": true,
+	"networking.k8s.io/ingresses": true,
+}
+
+// clusterPage is the console's page of what a request to cluster touched (k; nil: the cluster): the
+// object it named, or a pod's logs for its logs; the kind it listed, in its namespace; or the cluster.
+func (b *Bridge) clusterPage(cluster string, k *store.KubeRequest) string {
+	path := "/workspace/clusters/" + url.PathEscape(cluster)
+	if k == nil {
+		return b.apiURL(path)
+	}
+	namespaced, browsed := clusterKinds[k.APIGroup+"/"+k.Resource]
+	switch {
+	case !browsed:
+	case k.Name != "" && (!namespaced || k.Namespace != ""):
+		path += "/" + k.Resource
+		if namespaced {
+			path += "/" + url.PathEscape(k.Namespace)
+		}
+		path += "/" + url.PathEscape(k.Name)
+		if k.Resource == "pods" && k.Subresource == "log" {
+			path += "/logs"
+		}
+	default:
+		path += "/" + k.Resource
+		if namespaced && k.Namespace != "" {
+			path += "?namespace=" + url.QueryEscape(k.Namespace)
+		}
+	}
+	return b.apiURL(path)
 }
 
 // recordFilter is what of the command records and file transfers the scope reads: none (ok false),
@@ -914,6 +958,7 @@ func (b *Bridge) commandEvents(s *scope, c cursor, n int) []Event {
 		}
 		if cluster, ok := store.TargetCluster(r.Machine); ok {
 			e.Machine, e.Target = "", "cluster "+cluster
+			e.Cluster, e.Page = cluster, b.clusterPage(cluster, nil)
 		}
 		if r.Kind != store.KindSQL { // a forward has no recording to replay
 			off := r.Offset
@@ -1033,6 +1078,7 @@ func (b *Bridge) auditEvents(s *scope, c cursor, n int) []Event {
 			e.Kind = KindKube
 			if cluster, ok := store.TargetCluster(a.Target); ok {
 				e.Target = "cluster " + cluster
+				e.Cluster, e.Page = cluster, b.clusterPage(cluster, a.Kube)
 			}
 			if k := a.Kube; k != nil {
 				e.Result = strconv.Itoa(k.Status)
