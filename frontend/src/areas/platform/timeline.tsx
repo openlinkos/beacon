@@ -15,6 +15,13 @@ export type TimelineEvent = {
   at: string; kind: string; by?: string; via?: string; text?: string; type?: string; machine?: string; target?: string; service?: string
   result?: string; exit?: number; run?: string; reason?: string; summary?: string; alert?: string; session?: string; command?: number
   transfer?: number; audit?: number; offset?: number; diff?: boolean; url?: string
+  cluster?: string; page?: string // on a Kubernetes cluster: its name, and the console's page of what the event touched there
+}
+
+// consolePage is a page of the console Beacon named (absolute when it knows its address) as a link here.
+function consolePage(page: string): string {
+  const at = page.indexOf('/workspace/')
+  return at >= 0 ? page.slice(at) : ''
 }
 
 type Page = { window: { from: string; to: string }; events: TimelineEvent[]; next?: string }
@@ -205,6 +212,7 @@ function EventRow({ e, onRun }: { e: TimelineEvent; onRun?: (run: string) => voi
         <div className="tl-actions">
           {replay && <a className="link-button" href={replay}><Icon name="play" size="xs" />{t('Replay')}</a>}
           {e.alert && <a className="link-button" href={href('/alerts/' + encodeURIComponent(e.alert))}>{t('Open the alert')}</a>}
+          {e.page && consolePage(e.page) && <a className="link-button" href={consolePage(e.page)}><Icon name="container" size="xs" />{t('Open in the cluster')}</a>}
           {expandable && (
             <button type="button" className="link-button" aria-expanded={open} onClick={() => setOpen(!open)}>
               <Icon name={open ? 'chevron-up' : 'chevron-down'} size="xs" />{e.kind === 'file' ? t('Diff') : t('Output')}

@@ -77,6 +77,20 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		writeJSONBody(w, http.StatusOK, map[string]any{"kind": "Pod", "metadata": map[string]any{"name": "web-1", "namespace": "default"}})
 	})
 	mux.HandleFunc("/api/v1/namespaces/default/pods/web-1/exec", f.exec)
+	// a service's page through the API server's proxy: whatever the service answers, as a page would
+	mux.HandleFunc("/api/v1/namespaces/default/services/web/proxy/", func(w http.ResponseWriter, _ *http.Request) {
+		h := w.Header()
+		h.Set("Content-Type", "text/html")
+		h.Set("Content-Security-Policy", "script-src *")
+		h.Set("Access-Control-Allow-Origin", "https://evil.example.com")
+		h.Set("Access-Control-Allow-Credentials", "true")
+		h.Set("Set-Cookie", "__Host-beacon-console=stolen; Path=/")
+		h.Set("Clear-Site-Data", `"cookies"`)
+		h.Set("Location", "https://evil.example.com/")
+		h.Set("Audit-Id", "audit-1")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "<script>alert(1)</script>")
+	})
 	mux.HandleFunc("/api/v1/namespaces/default/secrets", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		w.Header().Set("Content-Type", "application/json")

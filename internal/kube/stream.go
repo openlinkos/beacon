@@ -129,16 +129,12 @@ func (c *call) upgrade(w http.ResponseWriter, r *http.Request, path string) {
 	if err != nil {
 		c.rec.Status, c.rec.Error = http.StatusBadGateway, clip(errorText(err), 300)
 		c.audit(store.KubeRequestAction)
-		writeStatus(w, http.StatusBadGateway, "ServiceUnavailable", "kube.unreachable", "cluster "+c.cluster.Name+" cannot be reached: "+c.rec.Error)
+		c.door.answer(w, http.StatusBadGateway, "ServiceUnavailable", "kube.unreachable", "cluster "+c.cluster.Name+" cannot be reached: "+c.rec.Error)
 		return
 	}
 	if resp.StatusCode != http.StatusSwitchingProtocols { // the cluster said no: its answer goes back as it is
 		defer func() { _ = resp.Body.Close() }()
-		for k, vs := range resp.Header {
-			if !responseDropped(k) {
-				w.Header()[k] = vs
-			}
-		}
+		c.passHeader(w, resp.Header)
 		c.rec.Status = resp.StatusCode
 		w.WriteHeader(resp.StatusCode)
 		c.rec.BytesOut = copyFlushing(w, resp.Body, false)
@@ -155,7 +151,7 @@ func (c *call) upgrade(w http.ResponseWriter, r *http.Request, path string) {
 	if err != nil {
 		c.rec.Status, c.rec.Refused = http.StatusServiceUnavailable, "ssh.evidence_unavailable"
 		c.audit(store.KubeRequestAction)
-		writeStatus(w, http.StatusServiceUnavailable, "ServiceUnavailable", "ssh.evidence_unavailable", "the session cannot be recorded, so it is not opened: "+err.Error())
+		c.door.answer(w, http.StatusServiceUnavailable, "ServiceUnavailable", "ssh.evidence_unavailable", "the session cannot be recorded, so it is not opened: "+err.Error())
 		return
 	}
 	c.rec.Session, c.rec.Status = sess.ID(), http.StatusSwitchingProtocols
@@ -164,7 +160,7 @@ func (c *call) upgrade(w http.ResponseWriter, r *http.Request, path string) {
 		sess.Finish(nil)
 		c.rec.Refused = "kube.upgrade"
 		c.audit(store.KubeRequestAction)
-		writeStatus(w, http.StatusInternalServerError, "InternalError", "kube.upgrade", "the connection cannot be taken over for the stream")
+		c.door.answer(w, http.StatusInternalServerError, "InternalError", "kube.upgrade", "the connection cannot be taken over for the stream")
 		return
 	}
 	shut.add(client)

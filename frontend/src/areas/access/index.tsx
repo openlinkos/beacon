@@ -1,11 +1,12 @@
 // Machines: the bastion. The machines people and agents reach, by group; who may reach what (access
 // rules); the browser terminal with its file manager; the sessions, live and recorded; every command and file transfer; and jobs on several
-// machines; and the Kubernetes clusters Beacon keeps the credentials of. Every page reads and writes
-// through the REST API.
+// machines; and the Kubernetes clusters Beacon keeps the credentials of, each with pages of its own to
+// work in it. Every page reads and writes through the REST API.
 import { api } from '../../lib/api'
 import { msg } from '../../lib/i18n'
 import { href } from '../../lib/router'
 import type { Area } from '../../lib/router'
+import { ClusterPage, ObjectPage, PodLogsPage, PodTerminalPage } from './cluster'
 import { ClustersPage } from './clusters'
 import { MachinesPage } from './machines'
 import { AccessRulesPage } from './rules'
@@ -46,6 +47,13 @@ export const access: Area = {
     { path: '/machines/:name', scope: read, render: ({ params }) => <MachinesPage selected={params.name} /> },
     { path: '/terminal', scope: 'machines:ssh', render: () => <TerminalWorkspace /> },
     { path: '/clusters', scope: kube, render: () => <ClustersPage /> },
+    // a cluster's own pages: its objects by kind, an object, a pod's logs and a shell in a pod
+    { path: '/clusters/:name', scope: 'kubernetes:access', render: ({ params }) => <ClusterPage key={params.name} cluster={params.name} kind="pods" /> },
+    { path: '/clusters/:name/:kind', scope: 'kubernetes:access', render: ({ params }) => <ClusterPage key={params.name + '/' + params.kind} cluster={params.name} kind={params.kind} /> },
+    { path: '/clusters/:name/:kind/:item', scope: 'kubernetes:access', render: ({ params }) => <ObjectPage cluster={params.name} kind={params.kind} name={params.item} /> },
+    { path: '/clusters/:name/:kind/:namespace/:item', scope: 'kubernetes:access', render: ({ params }) => <ObjectPage cluster={params.name} kind={params.kind} namespace={params.namespace} name={params.item} /> },
+    { path: '/clusters/:name/pods/:namespace/:item/logs', scope: 'kubernetes:access', render: ({ params }) => <PodLogsPage cluster={params.name} namespace={params.namespace} pod={params.item} /> },
+    { path: '/clusters/:name/pods/:namespace/:item/terminal', scope: 'kubernetes:access', render: ({ params }) => <PodTerminalPage key={[params.name, params.namespace, params.item].join('/')} cluster={params.name} namespace={params.namespace} pod={params.item} /> },
     { path: '/sessions', scope: read, render: () => <SessionsPage /> },
     { path: '/sessions/:id', scope: records, render: ({ params }) => <SessionPage key={params.id} id={params.id} /> },
     { path: '/sessions/:id/live', scope: records, render: ({ params }) => <LiveSessionPage key={params.id} id={params.id} /> },
