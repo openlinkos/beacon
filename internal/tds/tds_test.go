@@ -192,7 +192,7 @@ func TestHandshakeAndRecords(t *testing.T) {
 		records := make(chan []int, 1)
 		go func() {
 			defer func() { _ = server.Close() }()
-			var conn net.Conn = server
+			conn := server
 			if reply {
 				conn = replyPackets{server}
 			}
@@ -216,7 +216,7 @@ func TestHandshakeAndRecords(t *testing.T) {
 			}
 			records <- sizes
 		}()
-		cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12} //nolint:gosec // G402: a test's own certificate
+		cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}
 		tc, err := Handshake(context.Background(), client, bufio.NewReader(client), true, cfg)
 		if err != nil {
 			t.Fatalf("REPLY packets %t: %v", reply, err)
