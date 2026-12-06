@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3c0aa344
+sourceHash: sha256-88500e5c
 ---
 
 # 数据库
@@ -88,6 +88,7 @@ mysql -h 127.0.0.1 -P 13306 -u ro --ssl-mode=DISABLED orders
 ```
 
 - 不会要密码：你的 SSH 身份就是认证，Beacon 自己回应客户端的登录。客户端仍然发来的密码会被跳过，从不保留。
+- 所以，凡是连到这个本地端口的，转发都以你的身份放行：`ssh -L` 监听你这台机器的回环地址，这台机器上的每个用户和程序都连得到。只在你一个人用的机器上转发，用完就关掉；Beacon 把每个连接记在你名下。
 - 客户端的用户名指定账号。它不是这个数据库的任何账号时（`psql` 会发送你的登录名），Beacon 选你能用的那唯一一个账号；你能用的账号有好几个时，它会告诉你有哪些。
 - 客户端的数据库是服务器上的数据库；没有指定，或者只写了用户名（`libpq` 默认如此）时，用这个数据库的 `default_database`。
 - Beacon 不向你的客户端提供 TLS：那一侧由 SSH 通道加密。`sslmode=prefer`（`psql` 的默认值）和 `--ssl-mode=PREFERRED` 也可以用；要求 TLS 的客户端（`sslmode=require`、`--ssl-mode=REQUIRED`）会被拒绝。Beacon 到服务器的连接按数据库的设置使用 TLS。
