@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3545639a
+sourceHash: sha256-07385874
 ---
 
 # REST API
@@ -500,6 +500,7 @@ Beacon 保管登录凭据的 PostgreSQL、MySQL、SQL Server、MongoDB 和 Redis
 | `PATCH /api/v1/vault/preferences` | 人 | 修改它们；没有给出的保持不变。`lock_timeout` 为 `1m`、`5m`、`15m`、`30m`、`1h`、`4h` 或 `browser_restart`；`equivalent_domains` 替换此人自己的分组（最多 100 组，每组 2 到 50 个域名）；`excluded_global_equivalent_domains` 按 `id` 替换此人排除的全局分组；`forwarders` 保存、替换或移除（`null`）某个邮件转发服务的 API 令牌（`token`），`addy_io` 和 `forward_email` 还要给出 `domain`，需要密码库已解锁。`GET` 只用 `token_set` 说明是否已保存，从不返回令牌 |
 | `GET /api/v1/vault/items` | 人或 Agent | 不含内容的条目，按名称排列；`?type=`、`?folder=`（或 `none`）、`?collection=`（或 `personal`）、`?favourite=true`、`?trash=true`、`?search=`，以及 `?uri=` 一个网页地址：只列出有地址[与它匹配](../guide/vault.md#matching)的登录项，计入此人的等效域名，每项说明是否在页面本身的主机上匹配（`same_host`）；`?rp_id=` 一个依赖方 ID：只列出有它的通行密钥的登录项。Agent 只能看到授权给它的条目，永远看不到回收站；浏览器扩展只能看到登录项 |
 | `POST /api/v1/vault/items` | 人 | 在自己的密码库或自己可以编辑的集合中添加条目（`type`、`name`、`notes`、`fields`、`login`、`card`、`identity`、`ssh_key`、`api`、`reprompt`、`collection_ids`、`folder_id`、`favourite`、`generate_key`） |
+| `POST /api/v1/vault/items/bulk` | 人 | 对至多 1000 个条目（`ids`）执行同一个操作，就像 Bitwarden 网页版对列表中选中的条目那样：`folder`（`folder_id`，`""` 表示不放入任何文件夹）、`collections`（`add_collection_ids`、`remove_collection_ids`）、`trash`、`restore` 或 `purge`。每个条目都按单独操作时的规则检查和记录；`results` 逐条给出它现在的样子（`item`），或者它保持原样的原因（`code`、`error`），并给出完成（`done`）和未完成（`failed`）的数量 |
 | `GET /api/v1/vault/items/{id}` | 人或 Agent | 单个条目及其内容，不含密钥 |
 | `PATCH /api/v1/vault/items/{id}` | 有 `edit` 权限的人 | 在给定的 `revision` 上修改条目；没有给出的字段保持不变。修改文件夹和收藏只需要此人能看到该条目 |
 | `DELETE /api/v1/vault/items/{id}` | 有 `edit` 权限的人 | 移入回收站 |

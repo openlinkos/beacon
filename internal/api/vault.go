@@ -35,6 +35,7 @@ var vaultRoutes = []vaultRoute{
 	{"GET " + vaultPath + "/items/{id}", vaultGetItem},
 	{"PATCH " + vaultPath + "/items/{id}", vaultUpdateItem},
 	{"DELETE " + vaultPath + "/items/{id}", vaultTrashItem},
+	{"POST " + vaultPath + "/items/bulk", vaultBulk},
 	{"POST " + vaultPath + "/items/{id}/restore", vaultRestoreItem},
 	{"POST " + vaultPath + "/items/{id}/purge", vaultPurgeItem},
 	{"POST " + vaultPath + "/items/{id}/clone", vaultCloneItem},
@@ -126,6 +127,12 @@ func (s *Server) vaultHandle(h vaultHandler) func(http.ResponseWriter, *http.Req
 }
 
 func vaultError(w http.ResponseWriter, err error) {
+	status, code, msg := vaultErrorOf(err)
+	writeError(w, status, code, msg)
+}
+
+// vaultErrorOf is the status, code and message the API answers err with.
+func vaultErrorOf(err error) (status int, code, msg string) {
 	type answer struct {
 		status int
 		code   string
@@ -153,19 +160,16 @@ func vaultError(w http.ResponseWriter, err error) {
 		vault.ErrPasskeyExists:     {http.StatusConflict, "vault.passkey_exists"},
 	} {
 		if errors.Is(err, target) {
-			writeError(w, a.status, a.code, target.Error())
-			return
+			return a.status, a.code, target.Error()
 		}
 	}
 	if errors.Is(err, vault.ErrForwarder) { // says what the service said, never the token
-		writeError(w, http.StatusBadGateway, "vault.forwarder", err.Error())
-		return
+		return http.StatusBadGateway, "vault.forwarder", err.Error()
 	}
 	if errors.Is(err, vault.ErrInput) {
-		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
-		return
+		return http.StatusBadRequest, "bad_input", err.Error()
 	}
-	writeError(w, http.StatusServiceUnavailable, "vault.unavailable", vault.ErrState.Error())
+	return http.StatusServiceUnavailable, "vault.unavailable", vault.ErrState.Error()
 }
 
 func vaultAnswer(w http.ResponseWriter, code int, v any, err error) {
@@ -297,6 +301,37 @@ func vaultRestoreItem(w http.ResponseWriter, r *http.Request, p store.Principal,
 
 func vaultPurgeItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
 	vaultAnswer(w, http.StatusNoContent, nil, v.Purge(r.Context(), p, "api", r.PathValue("id")))
+}
+
+// vaultBulk does one action on several items, each checked and recorded as the action on it alone; an
+// item left as it was says why, with the code the action on it alone would have answered.
+func vaultBulk(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.BulkInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	results, err := v.Bulk(r.Context(), p, "api", in)
+	if err != nil {
+		vaultError(w, err)
+		return
+	}
+	type outcome struct {
+		ID    string      `json:"id"`
+		Item  *vault.Item `json:"item,omitempty"`
+		Code  string      `json:"code,omitempty"`
+		Error string      `json:"error,omitempty"`
+	}
+	out := make([]outcome, 0, len(results))
+	failed := 0
+	for _, res := range results {
+		o := outcome{ID: res.ID, Item: res.Item}
+		if res.Err != nil {
+			_, o.Code, o.Error = vaultErrorOf(res.Err)
+			failed++
+		}
+		out = append(out, o)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"results": out, "done": len(out) - failed, "failed": failed})
 }
 
 func vaultCloneItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {

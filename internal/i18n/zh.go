@@ -759,7 +759,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Remove an enrolled machine while keeping recorded sessions.": "移除已登记机器并保留历史会话录像。",
 	"Replace an exact string in a text file on a machine.":        "精确替换目标机器文本文件中的指定片段。",
 	"Request failed":     "请求失败",
-	"Restore":            "恢复此版本",
+	"Restore":            "恢复",
 	"Revoke share links": "撤销分享链接",
 	"Run a shell command on an enrolled machine with recorded session output.":                         "在已登记机器上执行 Shell 命令并全程记录输出。",
 	"Run multi-location on-demand checks bound to the incident episode and record verification notes.": "针对这次故障立即发起多地检测，并记录验证备注。",

@@ -482,8 +482,9 @@ type state struct {
 	audit []events.Event
 	uses  bool // the audit records also go to the uses log
 	tells []string
-	notes []EmergencyEvent // to tell the people of an emergency access by email, once committed (Deps.OnEmergency)
-	after []func()         // once the transaction has committed: files to remove
+	batch map[string][]string // a bulk action's shared items by action, to echo in one line each (bulk.go)
+	notes []EmergencyEvent    // to tell the people of an emergency access by email, once committed (Deps.OnEmergency)
+	after []func()            // once the transaction has committed: files to remove
 }
 
 func (s *Service) newState(tx kv.Tx) (*state, error) {
@@ -791,7 +792,8 @@ func (s *Service) read(p store.Principal, fn func(*state, who) error) error {
 	})
 }
 
-// echo is the chat line for an action on a shared item; personal vaults stay out of the chat.
+// echo is the chat line for an action on a shared item; personal vaults stay out of the chat. In a
+// bulk action (bulk.go) the items' names are gathered by action, for a line each.
 func (st *state) echo(w who, action string, it *itemRow, via string) {
 	if it != nil && it.Owner != "" {
 		return
@@ -799,6 +801,10 @@ func (st *state) echo(w who, action string, it *itemRow, via string) {
 	name := ""
 	if it != nil {
 		name = it.Name
+	}
+	if st.batch != nil {
+		st.batch[action] = append(st.batch[action], name)
+		return
 	}
 	st.tell(i18n.T(st.lang, "%s performed %s on vault item %s via %s", w.name(), action, name, via))
 }
