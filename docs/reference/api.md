@@ -209,10 +209,11 @@ What a credential may do on a machine is what the access rules give it ([Access 
 | `GET /api/v1/machines/{name}/files/text` | `machines:ssh` | Lines of a text file, numbered (`path`, `offset`, `limit`: 2000 lines by default) |
 | `PUT /api/v1/machines/{name}/files/text` | `machines:ssh` | Write a whole file, at most 1 MiB, making its directory if needed |
 | `PATCH /api/v1/machines/{name}/files/text` | `machines:ssh` | Replace an exact string, once or everywhere (`old_string`, `new_string`, `replace_all`); refused if the file changed since it was read |
-| `GET /api/v1/machines/{name}/files` | `machines:ssh` | The file manager: a directory (`path`, the account's home by default; `account`) over SFTP, directories first |
-| `POST /api/v1/machines/{name}/files` | `machines:ssh` | Make a directory, rename or remove (`op`: `mkdir`, `rename`, `remove`; `path`, `to`, `account`), recorded as a file transfer |
-| `GET /api/v1/machines/{name}/files/content` | `machines:ssh` | Download a file (`path`, `account`), streamed and recorded as a file transfer |
-| `PUT /api/v1/machines/{name}/files/content` | `machines:ssh` | Upload a file: the body, at most 1 GiB, replaces `path`. Recorded as a file transfer |
+| `GET /api/v1/machines/{name}/files` | `machines:ssh` | The file manager: a directory (`path`, the account's home by default; `account`) over SFTP, directories first. With `visit` (8 to 64 letters, digits, dashes and underscores, which the console makes when it opens), every operation of the same visit, on any of the file manager's routes, shares one connection and one session, `file manager`, which ends when the visit is ended, after five minutes with nothing asked of it, or as any session ends (access ending, the pause switch, a person ending it); without one, each call is a session of its own |
+| `DELETE /api/v1/machines/{name}/files/visits/{visit}` | `machines:ssh` | End your own visit of the file manager, as the console does when you leave it: its connection closes and its session ends. `204` whether or not it was open |
+| `POST /api/v1/machines/{name}/files` | `machines:ssh` | Make a directory, rename or remove (`op`: `mkdir`, `rename`, `remove`; `path`, `to`, `account`, `visit`), recorded as a file transfer |
+| `GET /api/v1/machines/{name}/files/content` | `machines:ssh` | Download a file (`path`, `account`, `visit`), streamed and recorded as a file transfer |
+| `PUT /api/v1/machines/{name}/files/content` | `machines:ssh` | Upload a file: the body, at most 1 GiB, replaces `path` (`account`, `visit`). Recorded as a file transfer |
 | `GET /api/v1/machine-groups` | `status:read` or `machines:ssh` | The machine tree: each group's `id`, `name`, `parent`, `path` and how many machines sit in it |
 | `POST /api/v1/machine-groups` | `machines:write` | Add a group (`name`, `parent`, `note`), with access to all machines |
 | `PATCH /api/v1/machine-groups/{id}` | `machines:write` | Rename, move or note a group; a group never sits under itself |

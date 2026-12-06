@@ -146,7 +146,7 @@ func (g *Gate) sendFileTo(ctx context.Context, who Actor, account string, conten
 	}
 	start := g.now().UTC()
 	update(func(r *store.JobResult) { r.State, r.Started = "running", start })
-	n, rec, err := g.uploadFile(ctx, who, machine, account, file, bytes.NewReader(content), true)
+	n, rec, err := g.uploadFile(ctx, who, machine, account, "", file, bytes.NewReader(content), true)
 	update(func(r *store.JobResult) {
 		r.Ended = g.now().UTC()
 		r.Ms = r.Ended.Sub(start).Milliseconds()

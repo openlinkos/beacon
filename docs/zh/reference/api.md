@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3545639a
+sourceHash: sha256-4f1eee9b
 ---
 
 # REST API
@@ -213,10 +213,11 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `GET /api/v1/machines/{name}/files/text` | `machines:ssh` | 文本文件的若干行，带行号（`path`、`offset`、`limit`：默认 2000 行） |
 | `PUT /api/v1/machines/{name}/files/text` | `machines:ssh` | 写入整个文件，最多 1 MiB，需要时创建目录 |
 | `PATCH /api/v1/machines/{name}/files/text` | `machines:ssh` | 替换一段完全一致的文本，一处或全部（`old_string`、`new_string`、`replace_all`）；读取之后文件变过则拒绝 |
-| `GET /api/v1/machines/{name}/files` | `machines:ssh` | 文件管理：经 SFTP 列出一个目录（`path`，默认为账号的主目录；`account`），目录在前 |
-| `POST /api/v1/machines/{name}/files` | `machines:ssh` | 创建目录、重命名或删除（`op`：`mkdir`、`rename`、`remove`；`path`、`to`、`account`），记为文件传输 |
-| `GET /api/v1/machines/{name}/files/content` | `machines:ssh` | 下载文件（`path`、`account`），流式传输，记为文件传输 |
-| `PUT /api/v1/machines/{name}/files/content` | `machines:ssh` | 上传文件：请求体（最多 1 GiB）替换 `path`。记为文件传输 |
+| `GET /api/v1/machines/{name}/files` | `machines:ssh` | 文件管理：经 SFTP 列出一个目录（`path`，默认为账号的主目录；`account`），目录在前。带上 `visit`（8 到 64 个字母、数字、短横线和下划线，控制台打开文件管理时生成）时，同一次访问在文件管理任一路由上的所有操作共用一条连接和一个会话（`file manager`），这个会话在访问结束、五分钟内没有任何操作，或像其他会话一样结束时（访问权限结束、暂停开关、有人结束它）结束；不带时，每次调用各是一个会话 |
+| `DELETE /api/v1/machines/{name}/files/visits/{visit}` | `machines:ssh` | 结束你自己的一次文件管理访问，就像控制台在你离开时做的那样：连接关闭，会话结束。无论它是否还开着都返回 `204` |
+| `POST /api/v1/machines/{name}/files` | `machines:ssh` | 创建目录、重命名或删除（`op`：`mkdir`、`rename`、`remove`；`path`、`to`、`account`、`visit`），记为文件传输 |
+| `GET /api/v1/machines/{name}/files/content` | `machines:ssh` | 下载文件（`path`、`account`、`visit`），流式传输，记为文件传输 |
+| `PUT /api/v1/machines/{name}/files/content` | `machines:ssh` | 上传文件：请求体（最多 1 GiB）替换 `path`（`account`、`visit`）。记为文件传输 |
 | `GET /api/v1/machine-groups` | `status:read` 或 `machines:ssh` | 机器树：每个分组的 `id`、`name`、`parent`、`path` 和其中机器的数量 |
 | `POST /api/v1/machine-groups` | `machines:write` | 添加分组（`name`、`parent`、`note`），需能访问全部机器 |
 | `PATCH /api/v1/machine-groups/{id}` | `machines:write` | 重命名、移动分组或修改备注；分组不能放到自己下面 |
