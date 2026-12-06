@@ -14,7 +14,7 @@ import { DataTable, EmptyState, Field, Menu, Modal, Mono, PageHeader, SkeletonRo
 import type { Column, MenuItem } from '../../ui'
 import { ExportBundle, TimelineView } from '../platform/timeline'
 import { LocationTable } from './monitors'
-import type { LocationResult } from './monitors'
+import type { Detail as MonitorDetail, LocationResult } from './monitors'
 import { Chips, locationName, reasonText, Screenshots, severityTone, severityWords, useLocations } from './shared'
 import type { MonitorList, Screenshot } from './shared'
 import type { Silence } from './silences'
@@ -309,8 +309,10 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [confirm, confirmDialog] = useConfirm()
-  // No probe checks a group: its firing alert says which of its monitors fail and why, from their states now.
+  // The alert's monitor, when a monitor raised it: its name, and what it is.
   const da = d.data?.alert
+  const mon = useResource<MonitorDetail>(da?.service ? '/monitors/' + encodeURIComponent(da.service) : null, { interval: 15_000, query: { beats: 0 } })
+  // No probe checks a group: its firing alert says which of its monitors fail and why, from their states now.
   const group = da && da.status === 'firing' && da.labels.alertname === 'ServiceDown' && !d.data?.evidence.probes.results.length ? da.service : undefined
   const members = useResource<MonitorList>(group ? '/monitors' : null, { interval: 15_000, query: { group } })
 
@@ -412,7 +414,7 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
             <span className="mon-pill" data-tone={severityTone(a.severity)}>{t(severityWords[a.severity] ?? a.severity)}</span>
             <AlertState a={a} />
             {a.service && (
-              <a href={href('/monitors/' + encodeURIComponent(a.service))} onClick={e => { e.preventDefault(); navigate(href('/monitors/' + encodeURIComponent(a.service!))) }}>{a.service}</a>
+              <a href={href('/monitors/' + encodeURIComponent(a.service))} onClick={e => { e.preventDefault(); navigate(href('/monitors/' + encodeURIComponent(a.service!))) }}>{mon.data?.name || a.service}</a>
             )}
             <span className="muted-text">
               {t('Started {when}', { when: format.dateTime(a.starts_at) })}
