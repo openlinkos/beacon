@@ -29,6 +29,15 @@ import (
 // for the record: in the path (/k8s/CLUSTER/run/ALERT/DELIVERY/...) or in the X-Beacon-Run header
 // (ALERT/DELIVERY, or one id of the caller's own), with the reason in X-Beacon-Reason, as on the REST
 // API and MCP (store.RunHeader). Neither goes on to the cluster.
+//
+// The console comes in by a door of its own to the same proxy (ServeConsole): the REST API serves it at
+// /api/v1/kubernetes/clusters/CLUSTER/proxy/... for a person signed in to the console, once it has
+// checked the session, that the request came from Beacon's own pages and the session's CSRF secret.
+// From who is asking on, everything is what kubectl gets: kubernetes:access, an access rule that selects
+// the cluster, the pause switch, the same request sent on with the same credential, the same audit entry
+// and the same recorded session for an exec. Only the answers differ: Beacon's own refusals are the REST
+// API's errors ({"error", "code"}), and of the cluster's answer the browser gets the body with the
+// headers that describe it, under a policy that runs nothing in it and caches nothing of it.
 
 // Prefix is where the proxy is served.
 const Prefix = "/k8s/"
@@ -38,6 +47,9 @@ const RunHeader = store.RunHeader
 
 // Via is how the record names the way requests came: through the Kubernetes proxy.
 const Via = "kube"
+
+// ViaConsole is how the record names the requests the console sent through the proxy.
+const ViaConsole = "console"
 
 // clusterConn is how Beacon reaches a cluster, for one registration and version of it.
 type clusterConn struct {
@@ -171,11 +183,38 @@ func forbidden(code, msg string) *refusal {
 	return &refusal{http.StatusForbidden, "Forbidden", code, msg}
 }
 
+// door is the way a request came: kubectl's (a bearer credential, answered as the Kubernetes API
+// answers) or the console's (a person's console session, answered as the REST API answers).
+type door struct{ console bool }
+
+// answer writes Beacon's own answer to a request it does not send on, as the door's clients read one.
+func (d door) answer(w http.ResponseWriter, status int, reason, code, msg string) {
+	if !d.console {
+		writeStatus(w, status, reason, code, msg)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/json; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Beacon-Code", code)
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg, "code": code})
+}
+
+func (d door) refuse(w http.ResponseWriter, f *refusal) {
+	d.answer(w, f.status, f.reason, f.code, f.msg)
+}
+
+// authenticator says who sends a request: the actor as the record names it, the principal, the cluster
+// the credential is for (none: any), or why Beacon refuses it.
+type authenticator func(r *http.Request) (sshgate.Actor, store.Principal, string, *refusal)
+
 // ---- the request
 
 // call is one request through the proxy, as it goes.
 type call struct {
 	s       *Service
+	door    door
 	who     sshgate.Actor
 	p       store.Principal
 	cluster store.Cluster
@@ -196,22 +235,47 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"name the cluster in the path: kubectl's server is https://BEACON/k8s/CLUSTER")
 		return
 	}
+	s.serve(w, r, door{}, name, path, run, s.authenticate)
+}
+
+// ServeConsole serves a request from the console to cluster name, at path under it (from its first
+// slash, escaped as it came), for p: the person signed in to the console, as the REST API resolved
+// their session after checking it came from Beacon's own pages with the session's CSRF secret. It goes
+// the way kubectl's requests go, recorded as the console's (ViaConsole).
+func (s *Service) ServeConsole(w http.ResponseWriter, r *http.Request, p store.Principal, name, path string) {
+	d := door{console: true}
+	if !store.ClusterName.MatchString(name) || !strings.HasPrefix(path, "/") {
+		d.answer(w, http.StatusNotFound, "NotFound", "kube.no_cluster", "no cluster called "+name)
+		return
+	}
+	s.serve(w, r, d, name, path, "", func(*http.Request) (sshgate.Actor, store.Principal, string, *refusal) {
+		if !p.Person() {
+			return sshgate.Actor{}, store.Principal{}, "", forbidden("auth.person_required",
+				"the console's way to clusters is a person's; agents and tokens use kubectl at /k8s/CLUSTER")
+		}
+		return sshgate.Actor{Name: p.Name(), Via: ViaConsole, Key: p.Key(), Cred: p.Cred()}, p, "", nil
+	})
+}
+
+// serve serves a request to cluster name at path under it, whichever door it came by, once authenticate
+// says who sends it; run is the agent run its path named, if any.
+func (s *Service) serve(w http.ResponseWriter, r *http.Request, d door, name, path, run string, authenticate authenticator) {
 	if h := strings.TrimSpace(r.Header.Get(RunHeader)); h != "" && run == "" {
 		if !store.ValidRun(h) {
-			writeStatus(w, http.StatusBadRequest, "BadRequest", "bad_input", RunHeader+" is ALERT/DELIVERY, the ids of the agent run, or one id of letters, digits, dashes, underscores and dots")
+			d.answer(w, http.StatusBadRequest, "BadRequest", "bad_input", RunHeader+" is ALERT/DELIVERY, the ids of the agent run, or one id of letters, digits, dashes, underscores and dots")
 			return
 		}
 		run = h
 	}
 	reason := store.CleanReason(r.Header.Get(store.ReasonHeader))
 	if s == nil || s.d.Gate == nil {
-		writeStatus(w, http.StatusServiceUnavailable, "ServiceUnavailable", "kube.unavailable",
+		d.answer(w, http.StatusServiceUnavailable, "ServiceUnavailable", "kube.unavailable",
 			"the Kubernetes proxy records through the SSH channel, which is off on this Beacon")
 		return
 	}
-	who, p, credCluster, f := s.authenticate(r)
+	who, p, credCluster, f := authenticate(r)
 	if f != nil {
-		writeStatus(w, f.status, f.reason, f.code, f.msg)
+		d.refuse(w, f)
 		return
 	}
 	unescaped, err := url.PathUnescape(path)
@@ -219,7 +283,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		unescaped = path
 	}
 	who.Run, who.Reason = run, reason // its sessions in pods keep them too
-	c := &call{s: s, who: who, p: p, req: ParseRequest(r.Method, unescaped, r.URL.Query()), start: s.now()}
+	c := &call{s: s, door: d, who: who, p: p, req: ParseRequest(r.Method, unescaped, r.URL.Query()), start: s.now()}
 	c.rec = store.KubeRequest{Cluster: name, Method: r.Method, Path: path, Run: run, Reason: reason, UserAgent: clip(r.UserAgent(), 200)}
 	if r.URL.RawQuery != "" {
 		c.rec.Path += "?" + r.URL.RawQuery
@@ -398,7 +462,7 @@ func (c *call) fill() {
 func (c *call) refuse(w http.ResponseWriter, f *refusal) {
 	c.rec.Status, c.rec.Refused = f.status, f.code
 	c.audit(store.KubeRequestAction)
-	writeStatus(w, f.status, f.reason, f.code, f.msg)
+	c.door.refuse(w, f)
 }
 
 // audit writes the request's record as an entry of action.
@@ -416,7 +480,7 @@ func (c *call) audit(action string) {
 		detail += fmt.Sprintf(" -> %d in %d ms", c.rec.Status, c.rec.Ms)
 	}
 	rec := c.rec
-	err := c.s.d.Store.Audit(store.AuditEntry{Actor: c.who.Name, Via: Via, Action: action, Target: store.ClusterTarget(c.rec.Cluster),
+	err := c.s.d.Store.Audit(store.AuditEntry{Actor: c.who.Name, Via: c.who.Via, Action: action, Target: store.ClusterTarget(c.rec.Cluster),
 		Detail: clip(detail, 500), Kube: &rec, Run: rec.Run, Reason: rec.Reason})
 	if err != nil {
 		c.s.d.Log.Error("kubernetes request was not recorded", "cluster", c.rec.Cluster, "err", err)
@@ -451,13 +515,14 @@ func (s *Service) impersonateGroups(p store.Principal) []string {
 	return []string{"beacon:tokens"}
 }
 
-// dropped are the request headers never sent on: the caller's credentials, impersonation, what proxies
-// on the way added, Beacon's own, and those of the connection (hop-by-hop).
+// dropped are the request headers never sent on: the caller's credentials (a console session's cookie
+// and CSRF secret among them), impersonation, what proxies on the way added, Beacon's own, what a
+// browser says of Beacon's pages, and those of the connection (hop-by-hop).
 func dropped(key string) bool {
 	k := http.CanonicalHeaderKey(key)
 	switch k {
-	case "Authorization", "Proxy-Authorization", "Cookie", "Forwarded", "X-Real-Ip", "Connection", "Keep-Alive",
-		"Proxy-Connection", "Te", "Trailer", "Transfer-Encoding", "Upgrade", "Sec-Websocket-Extensions", "Origin":
+	case "Authorization", "Proxy-Authorization", "Cookie", "X-Csrf-Token", "Forwarded", "X-Real-Ip", "Connection", "Keep-Alive",
+		"Proxy-Connection", "Te", "Trailer", "Transfer-Encoding", "Upgrade", "Sec-Websocket-Extensions", "Origin", "Referer":
 		return true
 	}
 	for _, prefix := range []string{"Impersonate-", "X-Remote-", "X-Forwarded-", "X-Beacon-", "Sec-Fetch-"} {
@@ -503,6 +568,39 @@ func responseDropped(key string) bool {
 		return true
 	}
 	return false
+}
+
+// consoleHeader reports whether the console gets a header of the cluster's answer: only those that
+// describe the body. Beacon's origin is the console's, so nothing the cluster (or a service it proxies)
+// says may set a policy, a cookie, a redirect or CORS there.
+func consoleHeader(key string) bool {
+	switch http.CanonicalHeaderKey(key) {
+	case "Content-Type", "Content-Encoding", "Content-Length", "Date", "Warning", "Audit-Id", "Retry-After":
+		return true
+	}
+	return false
+}
+
+// ConsoleCSP is the policy of every cluster's answer the console gets: nothing in it runs, loads or
+// shares Beacon's origin, should a browser ever show it as a page.
+const ConsoleCSP = "sandbox; default-src 'none'; frame-ancestors 'none'"
+
+// passHeader puts the headers of the cluster's answer in w as its door passes them: for kubectl all but
+// those of the connection; for the console those that describe the body, under ConsoleCSP and kept out
+// of caches (a Secret's values, say).
+func (c *call) passHeader(w http.ResponseWriter, from http.Header) {
+	h := w.Header()
+	for k, vs := range from {
+		if responseDropped(k) || c.door.console && !consoleHeader(k) {
+			continue
+		}
+		h[k] = vs
+	}
+	if c.door.console {
+		h.Set("Content-Security-Policy", ConsoleCSP)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Cache-Control", "no-store")
+	}
 }
 
 // readBody reads a write's body for the record, up to maxReadBody: the body to send on, and whether
@@ -563,15 +661,11 @@ func (c *call) forward(w http.ResponseWriter, r *http.Request, path string) {
 		if c.ctx.Err() != nil && r.Context().Err() == nil {
 			msg = "the request was closed: access through Beacon ended or was paused"
 		}
-		writeStatus(w, http.StatusBadGateway, "ServiceUnavailable", "kube.unreachable", msg)
+		c.door.answer(w, http.StatusBadGateway, "ServiceUnavailable", "kube.unreachable", msg)
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
-	for k, vs := range resp.Header {
-		if !responseDropped(k) {
-			w.Header()[k] = vs
-		}
-	}
+	c.passHeader(w, resp.Header)
 	c.rec.Status = resp.StatusCode
 	w.WriteHeader(resp.StatusCode)
 	if stream && resp.StatusCode == http.StatusOK {

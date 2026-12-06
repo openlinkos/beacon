@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-49231230
+sourceHash: sha256-faf45c7c
 ---
 
 # REST API
@@ -294,10 +294,11 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `DELETE /api/v1/kubernetes/clusters/{name}` | `machines:write`，并能访问所有机器 | 移除集群及其凭据：其上打开的连接随之关闭。写入审计（`cluster_remove`） |
 | `POST /api/v1/kubernetes/clusters/{name}/check` | `kubernetes:access` 或 `machines:write` | 用 Beacon 保管的凭据向集群请求 `/version`、`/api` 和一次 SelfSubjectReview：`reachable`、`authenticated`、`version`、`user`、`problem`。写入审计（`cluster_check`） |
 | `GET /api/v1/kubernetes/clusters/{name}/kubeconfig` | `kubernetes:access` 或 `machines:write` | 一个服务器地址为 `https://BEACON/k8s/NAME` 的 kubeconfig（YAML）：`namespace`、`token_file`（kubectl 从这个文件读令牌）、`run`（`ALERT/DELIVERY`，写在服务器地址的路径里）。在控制台里的人会得到一个专属的 kubectl 凭据（`lbk_…`，只用于这个集群，12 小时有效），签发它需要最近登录过（`auth.recent_sign_in`），并写入审计（`kube_credential_issue`）；其他调用者得到一个占位符，填入自己已有的 Beacon 令牌 |
+| `GET /api/v1/kubernetes/clusters/{name}/proxy/{path}`、`POST /api/v1/kubernetes/clusters/{name}/proxy/{path}`、`PUT /api/v1/kubernetes/clusters/{name}/proxy/{path}`、`PATCH /api/v1/kubernetes/clusters/{name}/proxy/{path}`、`DELETE /api/v1/kubernetes/clusters/{name}/proxy/{path}` | 控制台会话，限人 | 控制台通往代理的路：`path` 是 Kubernetes API 自己的路径，和 `kubectl` 发到 `/k8s/NAME/…` 的一样，由代理以同样的方式替登录的人处理（`kubernetes:access`、选中该集群的规则、暂停开关、一条 via 为 `console` 的审计记录，exec 记录成会话）。带 bearer 凭据的请求返回 `auth.required`。每个请求（读也一样）都必须来自 Beacon 自己的页面（`auth.cross_origin`），并在 `X-CSRF-Token` 里带上会话的 CSRF 密钥（`auth.csrf`）；exec 的 WebSocket 把它放在 `csrf` 参数里，集群和记录都看不到它。Beacon 自己的拒绝和这里其他接口一样是错误对象；集群的回答原样传回，只保留描述正文的响应头，并加上不执行任何内容的安全策略 |
 
 代理本身是 `https://BEACON/k8s/CLUSTER/…`，在 17001 端口上，不在 `/api/v1` 下：使用 Kubernetes API 自己的路径和方法，`Authorization: Bearer` 里放 Beacon 令牌（Agent 或独立令牌的 `lbt_…`，或者人的 `lbk_…`；从不接受 OAuth 访问令牌），并需要 `kubernetes:access` 和一条选中该集群的访问规则。`/k8s/CLUSTER/run/ALERT/DELIVERY/…` 或 `X-Beacon-Run` 头写明 Agent 的运行。它像 Kubernetes API 那样回答：拒绝时返回一个 `Status`（`reason` 为 `Forbidden`、`Unauthorized`、`NotFound`…），Beacon 的错误码放在 `details.causes` 里，也放在 `X-Beacon-Code` 头里。exec 和 attach 只升级到 WebSocket（SPDY 返回 `kube.spdy`）；端口转发可以用 WebSocket 或 SPDY。
 
-做过什么，用记录现有的接口读取：每个请求是一条动作为 `kube_request` 的审计记录（watch 和持续跟随的日志在开始时还有一条 `kube_stream`），目标为 `cluster:NAME`，via 为 `kube`，它的 `kube` 字段包括 `verb`、`api_group`、`api_version`、`resource`、`subresource`、`namespace`、`name`、`path`、`status`、`duration_ms`、`bytes_in`、`bytes_out`、`run`、`session`、`impersonated`、`user_agent`、`refused`、`error`，写操作还有它的 `body`，其中 Secret 的值都换成了 `(redacted)`（`body_omitted`：`too_large`、`not_json`）。类型为 `kube_exec`、`kube_attach` 和 `kube_port_forward` 的会话，机器是 `cluster:NAME`，并带有 `cluster`、`namespace`、`pod` 和 `container`；exec 的命令是一条类型为 `kube_exec` 的命令记录。`kubernetes:access` 能读取这些会话和命令记录，和 `sessions:read`、`machines:ssh` 一样。
+做过什么，用记录现有的接口读取：每个请求是一条动作为 `kube_request` 的审计记录（watch 和持续跟随的日志在开始时还有一条 `kube_stream`），目标为 `cluster:NAME`，via 为 `kube`（控制台发来的是 `console`），它的 `kube` 字段包括 `verb`、`api_group`、`api_version`、`resource`、`subresource`、`namespace`、`name`、`path`、`status`、`duration_ms`、`bytes_in`、`bytes_out`、`run`、`session`、`impersonated`、`user_agent`、`refused`、`error`，写操作还有它的 `body`，其中 Secret 的值都换成了 `(redacted)`（`body_omitted`：`too_large`、`not_json`）。类型为 `kube_exec`、`kube_attach` 和 `kube_port_forward` 的会话，机器是 `cluster:NAME`，并带有 `cluster`、`namespace`、`pod` 和 `container`；exec 的命令是一条类型为 `kube_exec` 的命令记录。`kubernetes:access` 能读取这些会话和命令记录，和 `sessions:read`、`machines:ssh` 一样。
 
 ## 管理分享链接 {#manage-share-links}
 
