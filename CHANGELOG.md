@@ -28,6 +28,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Fixed
 
+- On a phone, the vault's item form ran off the right of the screen (the **Generate** and **Read a QR code** buttons and the addresses cut off), and the tabs of **Vault › Tools** made the whole page scroll sideways in English. The form fits the screen, and the tabs scroll on their own.
 - An item open in the vault went on showing what it was before an edit (its old name, no password history) until it was opened again, though the list beside it showed the change. It is read again as soon as the list has a newer one, after an edit in the form or someone else's.
 - An open card or identity in the vault showed a security code, a national insurance or social security number, a passport number and a licence number as hidden values even when they held nothing, and **Show** revealed nothing; Bitwarden's view leaves them out. Beacon does too, for an item saved from this version on: the item's summary names the secret fields that hold nothing in `empty_secrets`.
 - A SQL Server database's **Check** said its version with two NUL characters in it (`Microsoft SQL Server\0\0 16.0.4315`), as SQL Server pads its name; it is trimmed. The probe's SQL Server checks report it trimmed too.
