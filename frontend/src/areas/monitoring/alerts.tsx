@@ -16,7 +16,7 @@ import { ExportBundle, TimelineView } from '../platform/timeline'
 import { LocationTable } from './monitors'
 import type { LocationResult } from './monitors'
 import { Chips, locationName, reasonText, Screenshots, severityTone, severityWords, useLocations } from './shared'
-import type { Screenshot } from './shared'
+import type { MonitorList, Screenshot } from './shared'
 import type { Silence } from './silences'
 
 type Ack = { by: string; via: string; note?: string; at: string; kind?: string; from?: string }
@@ -309,6 +309,10 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [confirm, confirmDialog] = useConfirm()
+  // No probe checks a group: its firing alert says which of its monitors fail and why, from their states now.
+  const da = d.data?.alert
+  const group = da && da.status === 'firing' && da.labels.alertname === 'ServiceDown' && !d.data?.evidence.probes.results.length ? da.service : undefined
+  const members = useResource<MonitorList>(group ? '/monitors' : null, { interval: 15_000, query: { group } })
 
   if (d.error) {
     return (
@@ -394,7 +398,8 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
   const failing = results.filter(r => !r.ok && !r.stale)
   const why = failing.length
     ? [reasonText(t, failing[0].reason), t('from {locations}', { locations: failing.map(r => locationName(locations, r.location)).join(', ') })].filter(Boolean).join(' · ')
-    : ''
+    : (members.data?.monitors ?? []).filter(m => m.state.status === 'down' || m.state.status === 'degraded')
+      .map(m => (m.state.reason ? t('{monitor}: {reason}', { monitor: m.name, reason: reasonText(t, m.state.reason) }) : m.name)).join(' · ')
   return (
     <div className="page-stack mon-alert">
       <header className="mon-head">

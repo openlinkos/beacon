@@ -71,6 +71,15 @@ func (s statusLabels) strip(days int, avail string, down, degraded, maint int) s
 		days, avail, down, degraded, maint)
 }
 
+// LastMinutes heads a component's last minutes.
+func (s statusLabels) LastMinutes(n int) string { return i18n.T(s.l, "Last %d minutes", n) }
+
+func (s statusLabels) minute(at, state string) string { return i18n.T(s.l, "%s: %s", at, state) }
+
+func (s statusLabels) recentStrip(minutes, down, degraded, maint int) string {
+	return i18n.T(s.l, "The last %d minutes: an outage in %d of them, a partial outage in %d, maintenance in %d", minutes, down, degraded, maint)
+}
+
 // certificate says how long a component's certificate has left.
 func (s statusLabels) certificate(days int) string {
 	if days < 0 {

@@ -1,4 +1,4 @@
-package channels
+package monitor
 
 import (
 	"strings"
@@ -6,9 +6,9 @@ import (
 	"github.com/openlinkos/beacon/internal/i18n"
 )
 
-// reasonWords says why a check failed (probe_failure_info{reason}) in words, in language l, as the
+// ReasonWords says why a check failed (probe_failure_info{reason}) in words, in language l, as the
 // console says it; a reason it does not know is said as it is.
-func reasonWords(l i18n.Lang, reason string) string {
+func ReasonWords(l i18n.Lang, reason string) string {
 	switch reason {
 	case "dns":
 		return i18n.T(l, "DNS lookup failed")

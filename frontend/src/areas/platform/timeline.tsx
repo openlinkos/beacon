@@ -10,7 +10,7 @@ import { ApiError, api, apiURL, csrf, errorText } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { href, setQuery, useQueryParam } from '../../lib/router'
 import { EmptyState, PageHeader, SkeletonRows, toast } from '../../ui'
-import { reasonText } from '../monitoring/shared'
+import { reasonText, StatusPill } from '../monitoring/shared'
 import { vaultActionWords } from '../vault/items'
 
 export type TimelineEvent = {
@@ -19,6 +19,7 @@ export type TimelineEvent = {
   transfer?: number; audit?: number; offset?: number; diff?: boolean; url?: string
   cluster?: string; page?: string // on a Kubernetes cluster: its name, and the console's page of what the event touched there
   location?: string; location_name?: string; failure_reason?: string; http_status?: number // a screenshot's check, in parts
+  target_name?: string; locations?: string[]; location_names?: string[] // a monitor's change: its name, and where it fails (a group's: its monitors)
 }
 
 // shotWords says a screenshot's check in words: where, why it failed and the page's status (Germany -
@@ -26,6 +27,14 @@ export type TimelineEvent = {
 function shotWords(t: (s: string, v?: Record<string, string | number>) => string, e: TimelineEvent): string {
   if (e.kind !== 'screenshot' || !e.location) return ''
   return [e.location_name || e.location, reasonText(t, e.failure_reason), e.http_status ? 'HTTP ' + e.http_status : ''].filter(Boolean).join(' · ')
+}
+
+// changeWords says why and where a monitor's change of state happened, in words: Connection failed · from
+// Germany - Frankfurt, Japan - Tokyo (a group's monitors, by name); '' for an event that does not give them.
+function changeWords(t: (s: string, v?: Record<string, string | number>) => string, e: TimelineEvent): string {
+  if (e.kind !== 'monitor' || (e.failure_reason === undefined && e.locations === undefined)) return ''
+  const where = (e.locations ?? []).map((l, i) => e.location_names?.[i] || l).join(', ')
+  return [reasonText(t, e.failure_reason), where ? t('from {locations}', { locations: where }) : ''].filter(Boolean).join(' · ')
 }
 
 // consolePage is a page of the console Beacon named (absolute when it knows its address) as a link here.
@@ -208,6 +217,7 @@ function EventRow({ e, onRun }: { e: TimelineEvent; onRun?: (run: string) => voi
   // done to it, and to settings, is the event's type: in words where the vault has them.
   const vaultItem = e.kind === 'secret' && e.target && /^vault\.(item|attachment|passkey)\./.test(e.type ?? '') ? e.target : ''
   const action = (e.kind === 'secret' || e.kind === 'config') && e.type ? (vaultActionWords[e.type] ? t(vaultActionWords[e.type]) : e.type) : ''
+  const words = shotWords(t, e) || changeWords(t, e)
   return (
     <li className="tl-event" data-kind={e.kind}>
       <time dateTime={e.at} title={format.dateTime(e.at)}>{format.time(e.at)}</time>
@@ -217,15 +227,15 @@ function EventRow({ e, onRun }: { e: TimelineEvent; onRun?: (run: string) => voi
           {action && (vaultActionWords[e.type ?? ''] ? <span>{action}</span> : <code className="mono-text">{action}</code>)}
           {e.by && <span className="tl-who"><Icon name={e.by.includes(' / ') ? 'bot' : 'user'} size="xs" />{e.by}</span>}
           {e.via && <small className="muted-text">{e.via}</small>}
-          {(e.machine || e.target) && !vaultItem && <small className="muted-text">· {e.machine || e.target}</small>}
+          {(e.machine || e.target) && !vaultItem && <small className="muted-text">· {e.machine || e.target_name || e.target}</small>}
           {e.exit !== undefined && <span className={'exit ' + (e.exit === 0 ? 'ok' : 'bad')}>{e.exit}</span>}
-          {e.result && e.kind !== 'command' && <small className="muted-text">{e.result}</small>}
+          {e.result && e.kind !== 'command' && (e.kind === 'monitor' ? <StatusPill status={e.result} /> : <small className="muted-text">{e.result}</small>)}
         </div>
-        {e.text && (e.kind === 'command' || e.kind === 'sql' || e.kind === 'session'
+        {(words || e.text) && (e.kind === 'command' || e.kind === 'sql' || e.kind === 'session'
           ? <code className="mono-text tl-text">{e.text}</code>
           : vaultItem && /^vault\.item\./.test(e.type ?? '')
             ? <a className="tl-text" href={href('/vault/items/' + encodeURIComponent(vaultItem))}>{e.text}</a>
-            : <span className="tl-text">{e.kind === 'file' && e.type ? e.type + ' ' : ''}{shotWords(t, e) || e.text}</span>)}
+            : <span className="tl-text">{e.kind === 'file' && e.type ? e.type + ' ' : ''}{words || e.text}</span>)}
         {(e.run || e.reason) && (
           <div className="tl-run">
             {e.run && (onRun

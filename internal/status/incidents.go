@@ -9,7 +9,9 @@ import (
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/catalog"
+	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -65,6 +67,7 @@ func (s *Service) incidents(def catalog.StatusPage, p *Page, l i18n.Lang, now ti
 func (s *Service) incidentsFrom(def catalog.StatusPage, p *Page, l i18n.Lang, now time.Time, records []store.Incident) []Incident {
 	oldest := dayStart(now, s.d.Location, Days-1)
 	alerts := def.IncidentAlerts()
+	st := s.d.Config.State()
 	out := []Incident{}
 	for _, rec := range records {
 		if !slices.Contains(alerts, rec.AlertName) {
@@ -93,7 +96,7 @@ func (s *Service) incidentsFrom(def catalog.StatusPage, p *Page, l i18n.Lang, no
 		} else {
 			in.Title = i18n.T(l, "Partial outage: %s", p.titles(comps, l))
 		}
-		in.Updates = updates(def, rec, in, l)
+		in.Updates = updates(def, rec, in, l, foundBy(st, rec.Services))
 		out = append(out, in)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -108,12 +111,46 @@ func (s *Service) incidentsFrom(def catalog.StatusPage, p *Page, l i18n.Lang, no
 	return out
 }
 
-// updates are an incident's steps, the newest first: when the probes found it, when someone took it on,
+// What found an incident, so that its updates say what is true of it: the probes' agreement, a push
+// monitor's job (reported to, from no location), or a group's monitors (it follows them).
+const (
+	byProbes = iota
+	byJob
+	byParts
+)
+
+// foundBy is what found an incident on svcs: a job when every one is a push monitor, its parts when every
+// one is a group, the probes otherwise.
+func foundBy(st *configdb.State, svcs []string) int {
+	by := byProbes
+	for i, svc := range svcs {
+		m, _ := st.Monitor(svc)
+		k := byProbes
+		switch m.Type {
+		case monitor.TypePush:
+			k = byJob
+		case monitor.TypeGroup:
+			k = byParts
+		}
+		if i > 0 && k != by {
+			return byProbes
+		}
+		by = k
+	}
+	return by
+}
+
+// updates are an incident's steps, the newest first: when it was found (by), when someone took it on,
 // the notes the page publishes, and when it resolved.
-func updates(def catalog.StatusPage, rec store.Incident, in Incident, l i18n.Lang) []Update {
+func updates(def catalog.StatusPage, rec store.Incident, in Incident, l i18n.Lang, by int) []Update {
 	var out []Update
-	detected := i18n.T(l, "The probes see it failing from some of their locations.")
-	if in.Impact == Down {
+	detected, recovered := i18n.T(l, "The probes see it failing from some of their locations."), i18n.T(l, "The probes see it working again.")
+	switch {
+	case by == byJob:
+		detected, recovered = i18n.T(l, "Its scheduled job has not reported in time, or reported a failure."), i18n.T(l, "Its scheduled job reports in again.")
+	case by == byParts:
+		detected, recovered = i18n.T(l, "At least one of its parts is failing."), i18n.T(l, "Its parts work again.")
+	case in.Impact == Down:
 		detected = i18n.T(l, "The probes see it failing from at least half of their locations.")
 	}
 	out = append(out, Update{At: rec.StartsAt.UTC(), Kind: "detected", Text: detected})
@@ -135,7 +172,7 @@ func updates(def catalog.StatusPage, rec store.Incident, in Incident, l i18n.Lan
 		out = append(out, Update{At: n.At.UTC(), Kind: "note", Text: text, By: by})
 	}
 	if in.Resolved != nil {
-		out = append(out, Update{At: *in.Resolved, Kind: "resolved", Text: i18n.T(l, "The probes see it working again.")})
+		out = append(out, Update{At: *in.Resolved, Kind: "resolved", Text: recovered})
 	}
 	// the oldest first, steps at the same time in the order they were taken; then turned round
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
@@ -245,11 +282,15 @@ const (
 	covered   byte = 2
 )
 
-// days is a component's history, the oldest day first, and its availability over all of it.
-func (s *Service) days(c *Component, incidents []Incident, windows []window, now time.Time) ([]Day, *float64) {
+// days is a component's history, the oldest day first, its availability over all of it, and its last
+// RecentMinutes one by one.
+func (s *Service) days(c *Component, incidents []Incident, windows []window, now time.Time) ([]Day, *float64, []Minute) {
 	loc := s.d.Location
 	out := make([]Day, 0, Days)
 	var allData, allDown int
+	recentTo := now.Truncate(time.Minute).Add(-time.Minute)
+	recentFrom := recentTo.Add(-RecentMinutes * time.Minute)
+	recent := make([]Minute, 0, RecentMinutes)
 	for d := Days - 1; d >= 0; d-- {
 		start, end := dayStart(now, loc, d), dayStart(now, loc, d-1)
 		n := min(minutesPerDay, int(end.Sub(start)/time.Minute))
@@ -302,24 +343,27 @@ func (s *Service) days(c *Component, incidents []Incident, windows []window, now
 			if maint[i] != 0 {
 				maintained++
 			}
-			if maint[i] == covered {
-				continue
+			m := minNone
+			if maint[i] != covered {
+				m = inc[i]
+				incDown = incDown || m == minDown
+				incDegraded = incDegraded || m == minDegraded
+				for _, ms := range mins {
+					m = max(m, ms[i])
+				}
+				switch m {
+				case minDown:
+					down++
+				case minDegraded:
+					degraded++
+				}
+				if m != minNone {
+					data++
+				}
 			}
-			m := inc[i]
-			incDown = incDown || m == minDown
-			incDegraded = incDegraded || m == minDegraded
-			for _, ms := range mins {
-				m = max(m, ms[i])
+			if at := start.Add(time.Duration(i) * time.Minute); !at.Before(recentFrom) && at.Before(recentTo) {
+				recent = append(recent, Minute{At: at.UTC(), Status: minuteStatus(m, maint[i])})
 			}
-			switch m {
-			case minNone:
-				continue
-			case minDown:
-				down++
-			case minDegraded:
-				degraded++
-			}
-			data++
 		}
 		day.DownMinutes, day.DegradedMinutes, day.Maintenance = down, degraded, maintained > 0
 		day.Availability = pct(data-down, data)
@@ -339,5 +383,21 @@ func (s *Service) days(c *Component, incidents []Incident, windows []window, now
 		allDown += down
 		out = append(out, day)
 	}
-	return out, pct(allData-allDown, allData)
+	return out, pct(allData-allDown, allData), recent
+}
+
+// minuteStatus is a minute's state, from what the probes or Beacon's judgement and the incidents said of
+// it (m) and the maintenance over it (maint): as a day's, without the two minutes a day needs.
+func minuteStatus(m, maint byte) string {
+	switch {
+	case m == minDown:
+		return Down
+	case m == minDegraded:
+		return Degraded
+	case maint != 0:
+		return Maintenance
+	case m == minOK:
+		return Operational
+	}
+	return NoData
 }

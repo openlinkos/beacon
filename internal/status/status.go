@@ -286,7 +286,7 @@ func (s *Service) compute(ctx context.Context, def catalog.StatusPage, lang stri
 	incidents := s.incidents(def, p, l, now)
 	for i := range p.Components {
 		c := &p.Components[i]
-		c.History, c.Availability = s.days(c, incidents, windows, now)
+		c.History, c.Availability, c.Recent = s.days(c, incidents, windows, now)
 		c.Status = s.now(c, incidents, windows, now)
 	}
 	p.all = incidents
