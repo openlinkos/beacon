@@ -555,6 +555,32 @@ func TestPushAndGroupComponents(t *testing.T) {
 			t.Errorf("push monitors and groups only from what Beacon judged, the rest only from the probes: %s", q)
 		}
 	}
+
+	// their incidents say what found them, not the probes, which check neither; a probed one still says the probes
+	for _, svc := range []string{"backup", "shop", "api.example.com"} {
+		e.fire("ServiceDown", "critical", e.now.Add(-2*time.Minute), svc)
+	}
+	e.now = e.now.Add(time.Minute)
+	for _, svc := range []string{"backup", "shop", "api.example.com"} {
+		e.resolve("ServiceDown", svc)
+	}
+	texts := map[string]string{}
+	for _, in := range e.page("jobs", "").Incidents {
+		var steps []string
+		for _, u := range in.Updates {
+			steps = append(steps, u.Text)
+		}
+		texts[in.Components[0]] = strings.Join(steps, " | ")
+	}
+	for comp, want := range map[string]string{
+		"backup": "Its scheduled job reports in again. | Its scheduled job has not reported in time, or reported a failure.",
+		"shop":   "Its parts work again. | At least one of its parts is failing.",
+		"api":    "The probes see it working again. | The probes see it failing from at least half of their locations.",
+	} {
+		if texts[comp] != want {
+			t.Errorf("%s's incident: %q, want %q", comp, texts[comp], want)
+		}
+	}
 }
 
 func TestMaintenance(t *testing.T) {
