@@ -3,6 +3,7 @@ package wiretest
 import (
 	"bufio"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -14,11 +15,13 @@ import (
 	"time"
 )
 
-// Redis is a fake Redis server wanting user (an ACL user; "" for the password alone, requirepass's) and
-// password, over TLS from the start when cfg is given. It speaks RESP 2, and RESP 3 after HELLO 3, and
-// knows AUTH, HELLO, PING, SELECT, SET, GET, DEL, INCR, RPUSH, LRANGE, HSET, HGETALL, KEYS, INFO,
-// CONFIG SET, ACL SETUSER, SUBSCRIBE (one message after it), DEBUG SLEEP and QUIT. Saw notes each AUTH's
-// user ("auth USER", "auth" for the password alone) and each other command's words, after the sign-in.
+// Redis is a fake Redis server wanting user (an ACL user; "" for the password alone, requirepass's, as a
+// Redis before 6 wants it: AUTH with a user name too is the wrong number of arguments) and password,
+// over TLS from the start when cfg is given. It speaks RESP 2, and RESP 3 after HELLO 3, and knows AUTH,
+// HELLO, PING, SELECT, SET, GET, DEL, INCR, RPUSH, LRANGE, HSET, HGETALL, KEYS, INFO, CONFIG SET, ACL
+// SETUSER, SUBSCRIBE (one message after it), DEBUG SLEEP and QUIT; a user called reader may not run INFO,
+// as an ACL user with +@read and +@connection alone may not. Saw notes each AUTH's user ("auth USER",
+// "auth" for the password alone) and each other command's words, after the sign-in.
 func Redis(t *testing.T, user, password string, cfg *tls.Config) *Server {
 	t.Helper()
 	db := &redisData{data: map[string]string{}, lists: map[string][]string{}, hashes: map[string]map[string]string{}}
@@ -57,6 +60,11 @@ func redisConn(s *Server, c net.Conn, user, password string, db *redisData) {
 	}
 	for {
 		args, err := redisRead(rd)
+		if errors.Is(err, errUnbalanced) { // as Redis answers an inline command whose quotes do not close, and hangs up
+			put("-ERR Protocol error: unbalanced quotes in request\r\n")
+			_ = w.Flush()
+			return
+		}
 		if err != nil {
 			return
 		}
@@ -65,6 +73,10 @@ func redisConn(s *Server, c net.Conn, user, password string, db *redisData) {
 		}
 		name := strings.ToUpper(args[0])
 		switch {
+		case name == "AUTH" && user == "" && len(args) != 2:
+			put("-ERR wrong number of arguments for 'auth' command\r\n")
+		case name == "INFO" && user == "reader" && authed:
+			put("-NOPERM User reader has no permissions to run the 'info' command\r\n")
 		case name == "AUTH":
 			u, p := "", ""
 			switch len(args) {
@@ -230,6 +242,9 @@ func redisConn(s *Server, c net.Conn, user, password string, db *redisData) {
 }
 
 // redisRead reads a command: an array of bulk strings, or a line of words.
+// errUnbalanced is an inline command whose double quotes do not close.
+var errUnbalanced = errors.New("unbalanced quotes")
+
 func redisRead(rd *bufio.Reader) ([]string, error) {
 	line, err := rd.ReadString('\n')
 	if err != nil {
@@ -237,6 +252,9 @@ func redisRead(rd *bufio.Reader) ([]string, error) {
 	}
 	line = strings.TrimRight(line, "\r\n")
 	if !strings.HasPrefix(line, "*") {
+		if strings.Count(line, `"`)%2 == 1 {
+			return nil, errUnbalanced
+		}
 		return strings.Fields(line), nil
 	}
 	n, err := strconv.Atoi(line[1:])

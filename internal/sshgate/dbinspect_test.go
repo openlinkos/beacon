@@ -709,6 +709,25 @@ func FuzzMySQLReader(f *testing.F) {
 
 // ---- what a statement's record keeps
 
+// TestScrubSecrets: a server's message that repeats a password the statement sets (PostgreSQL, MySQL and
+// SQL Server each quote the statement where it went wrong) keeps none of it.
+func TestScrubSecrets(t *testing.T) {
+	for _, c := range []struct{ stmt, msg, want string }{
+		{"ALTER ROLE app PASSWORD 'n3w-Pa55word", `unterminated quoted string at or near "'n3w-Pa55word"`, `unterminated quoted string at or near "'***"`},
+		{"ALTER USER 'app'@'%' IDENTIFIED BY 'n3w-Pa55word' REQUIRE NONE x",
+			"You have an error in your SQL syntax; check the manual near 'IDENTIFIED BY 'n3w-Pa55word' REQUIRE NONE x' at line 1",
+			"You have an error in your SQL syntax; check the manual near 'IDENTIFIED BY '***' REQUIRE NONE x' at line 1"},
+		{"ALTER LOGIN app WITH PASSWORD = N'n3w-Pa55word", "Unclosed quotation mark after the character string 'n3w-Pa55'.",
+			"[beacon: the server's message repeats part of a password the statement sets, and is not kept]"},
+		{"ALTER ROLE nosuch PASSWORD 'n3w-Pa55word'", `role "nosuch" does not exist`, `role "nosuch" does not exist`},
+		{"SELECT 1", "", ""},
+	} {
+		if got := scrubSecrets(c.stmt, c.msg); got != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", c.stmt, got, c.want)
+		}
+	}
+}
+
 func TestSQLText(t *testing.T) {
 	for in, want := range map[string]string{
 		"SELECT 1":                    "SELECT 1",
@@ -719,6 +738,8 @@ func TestSQLText(t *testing.T) {
 		"CREATE USER u IDENTIFIED WITH mysql_native_password BY 'it''s'": "CREATE USER u IDENTIFIED WITH mysql_native_password BY '***'",
 		"CHANGE REPLICATION SOURCE TO SOURCE_PASSWORD = \"x\"":           "CHANGE REPLICATION SOURCE TO SOURCE_PASSWORD = '***'",
 		"SELECT password FROM users":                                     "SELECT password FROM users",
+		"ALTER ROLE app PASSWORD 'no closing quote":                      "ALTER ROLE app PASSWORD '***'",
+		"CREATE LOGIN app WITH PASSWORD = N'it''s; GO":                   "CREATE LOGIN app WITH PASSWORD = '***'",
 		"SELECT 1;\x1b[2J\x00 -- \xff":                                   "SELECT 1;�[2J� -- �",
 		"SELECT\n\t1":                                                    "SELECT\n\t1",
 	} {

@@ -180,6 +180,9 @@ func (g *Gate) RunSQL(ctx context.Context, who Actor, name string, in SQLInput) 
 	started := g.now()
 	res, qerr := c.Query(qctx, stmt, lim)
 	ms := g.since(started)
+	if res.Error != nil && !jsonReply(d.Engine) { // a server's message may repeat a password the statement sets
+		res.Error.Message = scrubSecrets(stmt, res.Error.Message)
+	}
 	terminate() // the connection is the statement's alone
 	out := SQLResult{Database: d.Name, Account: account, Name: database, Ms: ms, Session: ds.id()}
 	f := dbStatement{text: stmt, at: started, ms: ms, answered: qerr == nil}
@@ -387,11 +390,11 @@ func jsonReply(engine string) bool {
 }
 
 // redisRecordLine is a Redis command line as its record keeps it (redisRecord); a line redis-cli would
-// not read, as it is.
+// not read, its first word and its size (unreadable).
 func redisRecordLine(line string) string {
 	words, err := resp.Split(line)
 	if err != nil || len(words) == 0 {
-		return line
+		return unreadable(line)
 	}
 	args := make([]redisArg, len(words))
 	for i, w := range words {
@@ -402,11 +405,11 @@ func redisRecordLine(line string) string {
 }
 
 // mongoRecordJSON is a MongoDB command, as JSON, as its record keeps it (mongoRecord); one that does not
-// read, its first 200 characters.
+// read, its first word and its size (unreadable).
 func mongoRecordJSON(cmd string) string {
 	doc, err := bson.FromExtendedJSON(cmd)
 	if err != nil {
-		return short(cmd, 200)
+		return unreadable(cmd)
 	}
 	return mongoRecord(doc, 0)
 }

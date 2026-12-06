@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"bytes"
 	"log/slog"
 	"net/http/httptest"
 	"path/filepath"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/secrets"
+	"github.com/openlinkos/beacon/internal/sqlwire/wiretest"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
@@ -114,5 +117,43 @@ func TestDatabaseTools(t *testing.T) {
 	}
 	if res, text := call(t, op, "run_command", map[string]any{"database": "nope", "command": "SELECT 1"}); !res.IsError || !strings.Contains(text, "database.not_found") {
 		t.Errorf("no such database: %s", text)
+	}
+
+	// a MongoDB or Redis reply is JSON of any type, each let through by the tool's output schema
+	loginKey, err := secrets.DeriveAEAD(bytes.Repeat([]byte{7}, 32), "beacon/machine-logins/v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Store.SetMachineLoginKey(loginKey)
+	redis := wiretest.Redis(t, "cache_rw", "r3dis-Pa55", nil)
+	mongo := wiretest.Mongo(t, "docs_ro", "m0ngo-Pa55", nil)
+	for _, d := range []struct{ name, engine, addr, user, password string }{
+		{"cache", store.DatabaseRedis, redis.Addr, "cache_rw", "r3dis-Pa55"},
+		{"docs", store.DatabaseMongoDB, mongo.Addr, "docs_ro", "m0ngo-Pa55"},
+	} {
+		if _, _, err := e.Store.AddDatabase(store.Database{Name: d.name, Engine: d.engine, Address: d.addr, Local: true,
+			Accounts: []store.DatabaseAccount{{Name: "app"}}}, false, "alice", "cli", nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.Store.PutDatabaseLogin(d.name, "app", store.DatabaseLoginChange{User: &d.user, Password: &d.password}, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := e.Store.SaveAccessRule(store.AccessRule{Name: "op: cache and docs", Subjects: []store.Subject{{Kind: store.SubjectToken, Name: "op"}},
+		Databases: store.MachineSelector{Names: []string{"cache", "docs"}}}, 0, "alice", "cli", nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ database, command, reply string }{
+		{"cache", "SET k v", `"reply":"OK"`},
+		{"cache", "INCR n", `"reply":1`},
+		{"cache", "GET nothing", `"reply_type":"nil"`},
+		{"cache", "RPUSH l a b", `"reply":2`},
+		{"cache", "LRANGE l 0 -1", `"reply":["a","b"]`},
+		{"docs", `{"find": "orders", "filter": {"state": "open"}}`, `"reply":{"cursor":{`},
+	} {
+		res, text := call(t, op, "run_command", map[string]any{"database": c.database, "command": c.command})
+		if res.IsError || !strings.Contains(text, c.reply) {
+			t.Errorf("%s on %s: %s", c.command, c.database, text)
+		}
 	}
 }

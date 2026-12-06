@@ -79,10 +79,24 @@ func TestRedis(t *testing.T) {
 		t.Errorf("the server saw %q", acl.Saw())
 	}
 
-	// the password alone; and refused, without the password in the error
-	if c, err := connectTo(t, server(Redis, legacy.Addr), Login{Password: password}, ""); err != nil {
-		t.Errorf("requirepass: %v", err)
+	// the password alone, as the user default, which a login keeps as its user name (or none): AUTH
+	// with the password alone, which a Redis before 6 also reads; and refused, without the password in
+	// the error
+	for _, user := range []string{"", "default"} {
+		if c, err := connectTo(t, server(Redis, legacy.Addr), Login{User: user, Password: password}, ""); err != nil {
+			t.Errorf("requirepass as %q: %v", user, err)
+		} else {
+			_ = c.Close()
+		}
+	}
+	// a user that may not run INFO (+@read alone) still says the version, from HELLO
+	reader := wiretest.Redis(t, "reader", password, nil)
+	if c, err := connectTo(t, server(Redis, reader.Addr), Login{User: "reader", Password: password}, ""); err != nil {
+		t.Errorf("reader: %v", err)
 	} else {
+		if v := c.ServerVersion(); v != "Redis 7.2.4" {
+			t.Errorf("reader's version %q", v)
+		}
 		_ = c.Close()
 	}
 	_, err = connectTo(t, server(Redis, acl.Addr), Login{User: "app", Password: "wrong-pa55word"}, "")
@@ -257,7 +271,20 @@ func TestSQLServer(t *testing.T) {
 		if r := query(t, c, "SELECT 1", Limits{}); len(r.Rows) != 1 || *r.Rows[0][0] != "1" || r.RowCount != 1 || r.Columns[0].Type != "int" {
 			t.Errorf("%s: %+v", name, r)
 		}
+		// a batch of several packets, each a TLS record of its own when encrypted, as SQL Server reads them
+		long := "SELECT 2 -- " + strings.Repeat("x", 3*tds.PacketSize)
+		if r := query(t, c, long, Limits{}); r.Error == nil || r.Error.Code != "102" {
+			t.Errorf("%s: a long batch: %+v", name, r.Error)
+		}
+		if r := query(t, c, "SELECT 1", Limits{}); r.RowCount != 1 {
+			t.Errorf("%s: after a long batch: %+v", name, r)
+		}
 		_ = c.Close()
+	}
+	for _, srv := range []*wiretest.Server{loginOnly, required} {
+		if strings.Contains(srv.Saw(), "not one TDS packet") {
+			t.Errorf("the server saw %q", srv.Saw())
+		}
 	}
 	c, err := connectTo(t, server(SQLServer, plain.Addr), Login{User: "app", Password: password}, "")
 	if err != nil {
