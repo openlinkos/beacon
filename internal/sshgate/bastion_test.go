@@ -208,7 +208,7 @@ func TestSFTPFilter(t *testing.T) {
 	var toClient bytes.Buffer
 	var mu sync.Mutex
 	client := writerFunc(func(p []byte) error { mu.Lock(); defer mu.Unlock(); toClient.Write(p); return nil })
-	f := newSFTPFilter(e.g, who, m, s, client)
+	f := newSFTPFilter(e.g, who, m, s, client, nil)
 
 	// the client asks: open for reading, then a read, a close; then, once its rule is gone, open for
 	// writing and remove (refused)

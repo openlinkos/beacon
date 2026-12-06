@@ -31,6 +31,10 @@ type Transcript struct {
 	RecordingAvailable    *bool     `json:"recording_available,omitempty"`
 	RecordingPublication  string    `json:"recording_publication,omitempty"`
 	TranscriptPublication string    `json:"transcript_publication,omitempty"`
+	// CommandOutput and FileDiff are what get_session reads of one command's output or one file
+	// transfer's diff in the session, when asked for, in place of its commands and streams.
+	CommandOutput *CommandOutput `json:"command_output,omitempty"`
+	FileDiff      *FileDiff      `json:"file_diff,omitempty"`
 
 	raw           string // what a command printed, before cleaning: the file tools need the bytes as they are
 	textTruncated bool
@@ -295,6 +299,18 @@ func (g *Gate) RecordingFor(p store.Principal, id string) (io.ReadCloser, error)
 var ErrRecordingUnavailable = errors.New("the session recording is unavailable")
 
 func (g *Gate) openRecording(ctx context.Context, r store.SessionRecord) (io.ReadCloser, error) {
+	f, err := g.openRecordingFile(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	if !terminal(r) {
+		return replayable(f), nil
+	}
+	return f, nil
+}
+
+// openRecordingFile opens a finished session's recording as it was sealed.
+func (g *Gate) openRecordingFile(ctx context.Context, r store.SessionRecord) (io.ReadCloser, error) {
 	if r.Recording == "" || r.Ended.IsZero() {
 		return nil, ErrRecordingUnavailable
 	}
@@ -315,9 +331,6 @@ func (g *Gate) openRecording(ctx context.Context, r store.SessionRecord) (io.Rea
 	}
 	if err != nil {
 		return nil, ErrRecordingUnavailable
-	}
-	if !terminal(r) {
-		return replayable(f), nil
 	}
 	return f, nil
 }
@@ -381,6 +394,17 @@ func (g *Gate) prune() {
 			}
 			if err := g.d.Files.Remove(r.Recording + ".json"); err != nil {
 				g.d.Log.Warn("transcript object was not deleted; the session stays until the next tidy", "session", r.ID, "err", err)
+				continue
+			}
+			kept := false
+			for i := 1; i <= r.Diffs; i++ {
+				if err := g.d.Files.Remove(r.DiffName(i)); err != nil {
+					g.d.Log.Warn("file diff was not deleted; the session stays until the next tidy", "session", r.ID, "err", err)
+					kept = true
+					break
+				}
+			}
+			if kept {
 				continue
 			}
 		}

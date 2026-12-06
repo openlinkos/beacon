@@ -27,13 +27,14 @@ import (
 // Authorization: Bearer, with kubernetes:access) and that an access rule lets them use the cluster.
 // The caller's Authorization and any Impersonate-* header are never sent on. An agent run can be named
 // for the record: in the path (/k8s/CLUSTER/run/ALERT/DELIVERY/...) or in the X-Beacon-Run header
-// (ALERT/DELIVERY).
+// (ALERT/DELIVERY, or one id of the caller's own), with the reason in X-Beacon-Reason, as on the REST
+// API and MCP (store.RunHeader). Neither goes on to the cluster.
 
 // Prefix is where the proxy is served.
 const Prefix = "/k8s/"
 
-// RunHeader names the agent run a request is for: ALERT/DELIVERY.
-const RunHeader = "X-Beacon-Run"
+// RunHeader names the agent run a request is for: ALERT/DELIVERY, or one id.
+const RunHeader = store.RunHeader
 
 // Via is how the record names the way requests came: through the Kubernetes proxy.
 const Via = "kube"
@@ -196,12 +197,13 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h := strings.TrimSpace(r.Header.Get(RunHeader)); h != "" && run == "" {
-		if !validRun(h) {
-			writeStatus(w, http.StatusBadRequest, "BadRequest", "bad_input", RunHeader+" is ALERT/DELIVERY, the ids of the agent run")
+		if !store.ValidRun(h) {
+			writeStatus(w, http.StatusBadRequest, "BadRequest", "bad_input", RunHeader+" is ALERT/DELIVERY, the ids of the agent run, or one id of letters, digits, dashes, underscores and dots")
 			return
 		}
 		run = h
 	}
+	reason := store.CleanReason(r.Header.Get(store.ReasonHeader))
 	if s == nil || s.d.Gate == nil {
 		writeStatus(w, http.StatusServiceUnavailable, "ServiceUnavailable", "kube.unavailable",
 			"the Kubernetes proxy records through the SSH channel, which is off on this Beacon")
@@ -216,8 +218,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		unescaped = path
 	}
+	who.Run, who.Reason = run, reason // its sessions in pods keep them too
 	c := &call{s: s, who: who, p: p, req: ParseRequest(r.Method, unescaped, r.URL.Query()), start: s.now()}
-	c.rec = store.KubeRequest{Cluster: name, Method: r.Method, Path: path, Run: run, UserAgent: clip(r.UserAgent(), 200)}
+	c.rec = store.KubeRequest{Cluster: name, Method: r.Method, Path: path, Run: run, Reason: reason, UserAgent: clip(r.UserAgent(), 200)}
 	if r.URL.RawQuery != "" {
 		c.rec.Path += "?" + r.URL.RawQuery
 	}
@@ -414,7 +417,7 @@ func (c *call) audit(action string) {
 	}
 	rec := c.rec
 	err := c.s.d.Store.Audit(store.AuditEntry{Actor: c.who.Name, Via: Via, Action: action, Target: store.ClusterTarget(c.rec.Cluster),
-		Detail: clip(detail, 500), Kube: &rec})
+		Detail: clip(detail, 500), Kube: &rec, Run: rec.Run, Reason: rec.Reason})
 	if err != nil {
 		c.s.d.Log.Error("kubernetes request was not recorded", "cluster", c.rec.Cluster, "err", err)
 	}
