@@ -22,19 +22,23 @@ function kindText(t: (s: string) => string, k: string): string {
   } as Record<string, string>)[k] ?? k
 }
 
+// the kinds of session the list narrows to, as GET /sessions?kind= takes them
+const sessionKinds = ['shell', 'exec', 'sftp', 'forward', 'file', 'kube_exec', 'kube_attach', 'kube_port_forward']
+
 export function SessionsPage() {
   const { t, format } = useI18n()
   const state = useQueryParam('state')
   const machine = useQueryParam('machine')
   const actor = useQueryParam('actor')
+  const kind = useQueryParam('kind')
   const [extra, setExtra] = useState<Session[]>([])
   const [more, setMore] = useState('')
-  const sessions = useResource<{ sessions: Session[]; next: string }>('/sessions', { interval: state === 'live' ? 5_000 : 30_000, query: { state, machine, actor, limit: 100 } })
-  useEffect(() => { setExtra([]); setMore('') }, [state, machine, actor])
+  const sessions = useResource<{ sessions: Session[]; next: string }>('/sessions', { interval: state === 'live' ? 5_000 : 30_000, query: { state, machine, actor, kind, limit: 100 } })
+  useEffect(() => { setExtra([]); setMore('') }, [state, machine, actor, kind])
   const rows = sessions.data ? [...sessions.data.sessions, ...extra] : undefined
   const next = more || sessions.data?.next || ''
   async function loadMore() {
-    const page = await api.get<{ sessions: Session[]; next: string }>('/sessions', { query: { state, machine, actor, limit: 100, before: next } })
+    const page = await api.get<{ sessions: Session[]; next: string }>('/sessions', { query: { state, machine, actor, kind, limit: 100, before: next } })
     setExtra(x => [...x, ...page.sessions])
     setMore(page.next || 'end')
   }
@@ -64,13 +68,17 @@ export function SessionsPage() {
   return (
     <div className="page-stack">
       <PageHeader title={t('Sessions')} subtitle={t('Every shell, command, transfer and tool call on machines, recorded. Live ones can be watched and ended.')}
-        actions={<ExportCSV path="/sessions" query={{ state, machine, actor }} />} />
+        actions={<ExportCSV path="/sessions" query={{ state, machine, actor, kind }} />} />
       <SharedWithMe />
       <DataTable label={t('Sessions')} rows={rows} loading={sessions.loading} error={sessions.error && errorText(sessions.error)} columns={columns}
         rowKey={s => s.id} pageSize={0} searchPlaceholder={t('Search the sessions shown')}
         filters={<>
           {chip('state', 'live', t('Live'), state)}
           {chip('state', 'ended', t('Ended'), state)}
+          <select className="filter-input" value={kind} aria-label={t('Filter by {what}', { what: t('What') })} onChange={e => setQuery({ kind: e.target.value || null })}>
+            <option value="">{t('Every kind')}</option>
+            {sessionKinds.map(k => <option key={k} value={k}>{kindText(t, k)}</option>)}
+          </select>
           <input className="filter-input" type="search" value={machine} placeholder={t('Machine')} aria-label={t('Filter by machine')} onChange={e => setQuery({ machine: e.target.value })} />
           <input className="filter-input" type="search" value={actor} placeholder={t('Who')} aria-label={t('Filter by who')} onChange={e => setQuery({ actor: e.target.value })} />
         </>}

@@ -211,7 +211,7 @@ The full alert evidence stays for seven days after recovery, or until the group 
 
 ## The session's page and its replay {#the-sessions-page-and-its-replay}
 
-**Sessions** lists every shell, command, transfer and tool call on machines, the newest first, with who, the machine, what, how long and the exit status. **Live** and **Ended** narrow the list, as do a machine and a name. **Export CSV** downloads what they select, up to 10,000 rows, and says so when more match; **Command records**, **File transfers**, **Sign-ins** and the **Audit log** have it too ([Sessions, commands and transfers](machines.md#sessions)). A session's page shows:
+**Sessions** lists every shell, command, transfer and tool call on machines, the newest first, with who, the machine, what, how long and the exit status. **Live** and **Ended** narrow the list, as do a machine, a name and the kind of session (a shell, a command, SFTP, a port forward, a file tool or a pod's), which leaves out, say, the SFTP sessions of a file manager's browsing. **Export CSV** downloads what they select, up to 10,000 rows, and says so when more match; **Command records**, **File transfers**, **Sign-ins** and the **Audit log** have it too ([Sessions, commands and transfers](machines.md#sessions)). A session's page shows:
 
 - the machine and account, who, and what kind of session, with its command;
 - **Started**, **Ended**, **Exit status**, **Through** (ssh, MCP or the API) and **Bytes in and out**; who stopped it and why, when it was stopped; and its **Job**, when a job ran it;
