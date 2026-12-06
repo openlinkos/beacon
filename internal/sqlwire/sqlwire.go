@@ -1,10 +1,12 @@
-// Package sqlwire speaks the wire protocols of PostgreSQL and MySQL (MariaDB's too) for Beacon's
-// custody of databases. Beacon keeps a database login sealed and signs in to the database server for
+// Package sqlwire speaks the wire protocols of PostgreSQL, MySQL (MariaDB's too), Microsoft SQL Server,
+// MongoDB and Redis for Beacon's custody of databases. Beacon keeps a database login sealed and signs in to the database server for
 // the people and agents it lets in, so that none of them holds the password: Connect signs in with the
-// kept login, and Query runs one statement and returns its result as structured data, for the API and
-// MCP. The server's side (PGAccept and PGWelcome, MyPending's Greet and MyWelcome) answers a person's
-// own client (psql, mysql) without asking for a password, after Beacon has signed in to the server for
-// it; the caller then relays the bytes between the two connections. Nothing here reads, filters or
+// kept login, and Query runs one statement (a SQL statement or batch, a MongoDB command document, a
+// Redis command line) and returns its result as structured data, for the API and MCP. The server's side
+// (PGAccept and PGWelcome, MyPending's Greet and MyWelcome, TDSAccept and TDSWelcome, and MongoDB's and
+// Redis's answers) answers a person's own client (psql, mysql, sqlcmd, mongosh, redis-cli) without
+// asking for a password, after Beacon has signed in to the server for it; the caller then relays the
+// bytes between the two connections. Nothing here reads, filters or
 // refuses a statement: the caller records what is run.
 //
 // Every read is bounded, so that neither a server nor a client can make Beacon hold more than a
@@ -18,17 +20,24 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"strings"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/mongowire"
+	"github.com/openlinkos/beacon/internal/tds"
 )
 
 // The database engines Beacon speaks to.
 const (
-	Postgres = "postgres"
-	MySQL    = "mysql"
+	Postgres  = "postgres"
+	MySQL     = "mysql"
+	SQLServer = "sqlserver"
+	MongoDB   = "mongodb"
+	Redis     = "redis"
 )
 
 // How Beacon speaks TLS to a database server.
@@ -40,11 +49,12 @@ const (
 
 // Server is where and how Beacon reaches a database server.
 type Server struct {
-	Engine     string // Postgres or MySQL
+	Engine     string // Postgres, MySQL, SQLServer, MongoDB or Redis
 	Address    string // host:port, for TLS's server name when ServerName is empty, and for messages
 	TLS        string // TLSOff, TLSRequire or TLSVerify ("" is off)
 	CA         string // a PEM bundle, for TLSVerify
 	ServerName string
+	AuthSource string // MongoDB's: the database its users are defined in (none: admin)
 	// Dial opens the TCP connection (directly, or through an SSH channel); required. A context's end
 	// reaches the connection through its deadlines, which it should honour.
 	Dial func(ctx context.Context) (net.Conn, error)
@@ -91,31 +101,58 @@ type Conn struct {
 	seq    byte   // the next packet's sequence number
 	caps   uint32 // the capabilities Beacon and the server agreed on
 	status uint16 // the status flags of the server's OK when Beacon signed in
+
+	db string // MongoDB's: the database commands run on; SQL Server's: the database now
+
+	// SQL Server's
+	tds        *tds.Conn
+	loginReply []byte // the server's answer to LOGIN7, for a client signed in on the connection
+
+	mongo     *mongowire.Conn // MongoDB's
+	helloSeen bool            // a client's hello went on the connection first
 }
+
+// Database is, for SQL Server, the database the server settled on; for MongoDB, the one commands run on.
+func (c *Conn) Database() string { return c.db }
 
 func newConn(engine string, raw net.Conn) *Conn {
 	return &Conn{engine: engine, raw: raw, conn: raw, rd: bufio.NewReader(raw), txStatus: 'I'}
 }
 
-// Engine is Postgres or MySQL.
+// Engine is Postgres, MySQL, SQLServer, MongoDB or Redis.
 func (c *Conn) Engine() string { return c.engine }
 
-// ServerVersion is PostgreSQL's server_version parameter, or the version in MySQL's greeting.
-func (c *Conn) ServerVersion() string { return c.version }
+// ServerVersion is PostgreSQL's server_version parameter, the version in MySQL's greeting, SQL Server's
+// in its LOGINACK; for MongoDB and Redis, which say theirs only when asked, it asks (buildInfo, INFO
+// server), once.
+func (c *Conn) ServerVersion() string {
+	switch {
+	case c.broken || c.relay || c.handed:
+	case c.engine == MongoDB && !strings.HasPrefix(c.version, "MongoDB "):
+		c.version = c.mongoVersion()
+	case c.engine == Redis && c.version == "":
+		c.version = c.redisVersion()
+	}
+	return c.version
+}
 
 // Caps is, for MySQL, the capability flags Beacon and the server agreed on when Beacon signed in (what
 // Beacon asked for, and the server offered); 0 for PostgreSQL.
 func (c *Conn) Caps() uint32 { return c.caps }
 
-// Close says goodbye (Terminate, or COM_QUIT) and closes the connection; after Raw, it only closes it.
+// Close says goodbye (Terminate, COM_QUIT, QUIT; SQL Server and MongoDB have none) and closes the
+// connection; after Raw, it only closes it.
 func (c *Conn) Close() error {
 	if !c.broken && !c.handed {
 		_ = c.raw.SetWriteDeadline(time.Now().Add(time.Second))
-		if c.engine == Postgres {
+		switch c.engine {
+		case Postgres:
 			_ = c.pgSend('X', nil)
-		} else {
+		case MySQL:
 			c.seq = 0
 			_ = c.myWrite([]byte{0x01})
+		case Redis:
+			_, _ = c.conn.Write([]byte("*1\r\n$4\r\nQUIT\r\n"))
 		}
 	}
 	return c.conn.Close()
@@ -153,25 +190,35 @@ func (l Limits) orDefaults() Limits {
 type Column struct {
 	Name string `json:"name"`
 	// Type is, for PostgreSQL, the type's name for common OIDs (bool, int4, text, timestamptz, …), else
-	// "oid NNN"; for MySQL, the column type's name (tiny, long, var_string, …) in lower case.
+	// "oid NNN"; for MySQL, the column type's name (tiny, long, var_string, …) in lower case; for SQL
+	// Server, the type's (int, nvarchar, datetime2, …).
 	Type string `json:"type,omitempty"`
 }
 
 // ServerError is an error the database server answered a statement with.
 type ServerError struct {
-	Code  string `json:"code"`            // PostgreSQL's SQLSTATE; MySQL's error number, as text ("1146")
-	State string `json:"state,omitempty"` // MySQL's SQLSTATE, when it gives one
+	// Code is PostgreSQL's SQLSTATE; MySQL's and SQL Server's error number, as text ("1146"); MongoDB's
+	// error code, as text ("26"); Redis's error prefix (ERR, WRONGTYPE, NOAUTH, …).
+	Code string `json:"code"`
+	// State is MySQL's SQLSTATE, when it gives one; SQL Server's state; MongoDB's codeName.
+	State string `json:"state,omitempty"`
 	// Message is the server's message; PostgreSQL's detail and hint follow it on lines of their own
 	// (DETAIL: …, HINT: …), as psql shows them.
 	Message string `json:"message"`
 }
 
-// Result is what a statement returned.
+// Result is what a statement returned: for PostgreSQL, MySQL and SQL Server, its columns and rows; for
+// MongoDB and Redis, the reply, as JSON.
 type Result struct {
 	Columns []Column    `json:"columns,omitempty"`
 	Rows    [][]*string `json:"rows,omitempty"` // in text form; nil is NULL
+	// Reply is MongoDB's answer, as relaxed Extended JSON, or Redis's reply, as JSON; ReplyType is
+	// Redis's reply's type (bulk string of 12 bytes, array of 3 elements, integer, nil, OK, …).
+	Reply     json.RawMessage `json:"reply,omitempty"`
+	ReplyType string          `json:"reply_type,omitempty"`
 	// RowCount is how many rows the statement returned (all of them, kept or not), or how many it
-	// affected.
+	// affected; MongoDB's documents in the answer's batch, or n of a write; Redis's elements of an
+	// aggregate reply, 1 for a value, 0 for nil.
 	RowCount int64 `json:"row_count"`
 	// Tag is PostgreSQL's command tag (SELECT 3, UPDATE 2), or the info string of MySQL's OK packet
 	// when it has one.
@@ -219,8 +266,23 @@ func (r *Result) keep(lim Limits, used *int, values [][]byte) {
 //
 // A ctx deadline bounds connecting and signing in.
 func Connect(ctx context.Context, s Server, l Login, database string, params map[string]string) (*Conn, error) {
-	if s.Engine != Postgres && s.Engine != MySQL {
-		return nil, fmt.Errorf("%w: engine %q is neither %s nor %s", ErrUnreachable, s.Engine, Postgres, MySQL)
+	return connect(ctx, s, l, database, params, nil)
+}
+
+// ConnectAs signs in to a SQL Server for a client whose LOGIN7 was mirror: as Connect, its LOGIN7 the
+// client's (its TDS version, packet size, options, names), with l's user and password into database.
+func ConnectAs(ctx context.Context, s Server, l Login, database string, mirror tds.Login7) (*Conn, error) {
+	if s.Engine != SQLServer {
+		return nil, fmt.Errorf("%w: a client's LOGIN7 is SQL Server's", ErrClient)
+	}
+	return connect(ctx, s, l, database, nil, &mirror)
+}
+
+func connect(ctx context.Context, s Server, l Login, database string, params map[string]string, mirror *tds.Login7) (*Conn, error) {
+	switch s.Engine {
+	case Postgres, MySQL, SQLServer, MongoDB, Redis:
+	default:
+		return nil, fmt.Errorf("%w: engine %q is none of %s, %s, %s, %s and %s", ErrUnreachable, s.Engine, Postgres, MySQL, SQLServer, MongoDB, Redis)
 	}
 	cfg, err := s.tlsConfig()
 	if err != nil {
@@ -232,8 +294,15 @@ func Connect(ctx context.Context, s Server, l Login, database string, params map
 	}
 	c := newConn(s.Engine, raw)
 	err = c.bounded(ctx, "signing in to "+s.Address, func() error {
-		if s.Engine == Postgres {
+		switch s.Engine {
+		case Postgres:
 			return c.pgSignIn(ctx, cfg, l, database, params)
+		case SQLServer:
+			return c.tdsSignIn(ctx, s, cfg, l, database, mirror)
+		case MongoDB:
+			return c.mongoSignIn(ctx, s, cfg, l, database)
+		case Redis:
+			return c.redisSignIn(ctx, cfg, l, database)
 		}
 		g, err := c.myGreet()
 		if err != nil {
@@ -278,9 +347,16 @@ func (c *Conn) Query(ctx context.Context, statement string, lim Limits) (Result,
 	var r Result
 	err := c.bounded(ctx, "the statement", func() error {
 		var err error
-		if c.engine == Postgres {
+		switch c.engine {
+		case Postgres:
 			r, err = c.pgQuery(statement, lim)
-		} else {
+		case SQLServer:
+			r, err = c.tdsQuery(statement, lim)
+		case MongoDB:
+			r, err = c.mongoQuery(statement, lim)
+		case Redis:
+			r, err = c.redisQuery(statement, lim)
+		default:
 			r, err = c.myQuery(statement, lim)
 		}
 		return err
