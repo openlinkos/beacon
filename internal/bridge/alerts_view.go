@@ -119,8 +119,9 @@ type AlertDetail struct {
 }
 
 // AlertDetail reads one alert group with its evidence and timeline over a window opening before (such
-// as 30m, the default) its start, for whoever p is.
-func (b *Bridge) AlertDetail(ctx context.Context, p store.Principal, id, before string) (AlertDetail, error) {
+// as 30m, the default) its start, for whoever p is. The timeline is a page: cursor continues from the
+// page before (its next).
+func (b *Bridge) AlertDetail(ctx context.Context, p store.Principal, id, before, cursor string) (AlertDetail, error) {
 	g, err := b.Group(id)
 	if err != nil {
 		return AlertDetail{}, err
@@ -129,7 +130,7 @@ func (b *Bridge) AlertDetail(ctx context.Context, p store.Principal, id, before 
 	if out.Evidence, err = b.EvidenceFor(ctx, p, id, before); err != nil {
 		return AlertDetail{}, err
 	}
-	if out.Timeline, err = b.TimelineFor(ctx, p, id, before); err != nil {
+	if out.Timeline, err = b.AlertTimelineFor(ctx, p, id, before, cursor, alertTimelinePage); err != nil {
 		return AlertDetail{}, err
 	}
 	if ss, err := b.Silences(ctx); err == nil {

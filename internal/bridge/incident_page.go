@@ -14,5 +14,9 @@ func (b *Bridge) IncidentPageFor(ctx context.Context, id, episode string, p stor
 	}
 	w := b.window(&g, defaultBefore)
 	access := b.d.Store.SessionAccess(p)
-	return b.view(&g), b.evidence(ctx, &g, w, &access), b.timeline(ctx, &g, w, &access), nil
+	tl, err := b.alertTimelineOf(ctx, &p, &g, "", "", allEvents)
+	if err != nil {
+		return GroupView{}, Evidence{}, Timeline{}, err
+	}
+	return b.view(&g), b.evidence(ctx, &g, w, &access), tl, nil
 }

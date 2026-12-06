@@ -158,7 +158,7 @@ func (b *Bridge) ScheduleMaintenance(ctx context.Context, who Actor, in Maintena
 		return store.Maintenance{}, err
 	}
 	what := strings.Join(m.Services, ", ")
-	_ = b.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "maintenance", Target: m.ID,
+	_ = b.d.Store.Audit(store.AuditEntry{Run: who.Run, Reason: who.Reason, Actor: who.Name, Via: who.Via, Action: "maintenance", Target: m.ID,
 		Detail: fmt.Sprintf("%s from %s to %s: %s", what, m.StartsAt.UTC().Format(time.RFC3339), m.EndsAt.UTC().Format(time.RFC3339), m.Title)})
 	b.echo(ctx, b.t("%s planned maintenance \"%s\" of %s from %s to %s via %s", who.Name, m.Title, what, b.when(m.StartsAt), b.when(m.EndsAt), b.viaName(who.Via)))
 	return m, nil
@@ -185,7 +185,7 @@ func (b *Bridge) EndMaintenance(ctx context.Context, id string, who Actor) (stor
 	if err := b.d.Store.PutMaintenance(m, now.Add(-store.KeepStatus)); err != nil {
 		return store.Maintenance{}, err
 	}
-	_ = b.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "end_maintenance", Target: m.ID, Detail: m.Title})
+	_ = b.d.Store.Audit(store.AuditEntry{Run: who.Run, Reason: who.Reason, Actor: who.Name, Via: who.Via, Action: "end_maintenance", Target: m.ID, Detail: m.Title})
 	if m.Cancelled {
 		b.echo(ctx, b.t("%s called off maintenance \"%s\" via %s", who.Name, m.Title, b.viaName(who.Via)))
 	} else {

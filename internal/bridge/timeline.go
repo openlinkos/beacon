@@ -2,28 +2,62 @@ package bridge
 
 import (
 	"context"
+	"encoding/base64"
+	"fmt"
+	"math"
+	"slices"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/web/link"
 )
+
+// The timeline: what happened, in time order, for any window, from every record Beacon keeps. Alert
+// groups and what was done about them (how people were told, acknowledgements, notes, silences, agents
+// woken and their runs), changes, monitors' changes of state, sessions on machines and in pods, each
+// command and SQL statement, each file moved, each request to a Kubernetes cluster, each use of the
+// vault, sign-ins and every other change on the audit log. It is narrowed by machine, cluster, actor,
+// agent run, alert (that alert's window, machines and services) and kind, and read in pages with a
+// cursor. Each event says who did what, how, for which agent run and why, on what, and carries the ids
+// to read more: the session (its replay), the command record (its output), the file transfer (its diff)
+// and the audit entry.
+//
+// An alert's own timeline (get_alert, the alert's page) is a view of it: the alert's window, machines
+// and services, and the kinds it always showed. A reader sees of it what the records' own routes show
+// them: session_audit.go and the session and record filters.
 
 // Timeline is an alert group's story in time order: when it started and how people were told, what
 // people and agents did, which agents were woken, and the changes and sessions on its machines around it,
-// from before it started. Heartbeats are there when its labels name a heartbeat, as in the evidence.
+// from before it started. Heartbeats are there when its labels name a heartbeat, as in the evidence. Next
+// is the cursor of the events after these, when there are more.
 type Timeline struct {
 	Alert      AlertBrief      `json:"alert"`
 	Window     Window          `json:"window"`
 	Untrusted  Untrusted       `json:"untrusted"`
 	Heartbeats []HeartbeatView `json:"heartbeats,omitempty"`
 	Events     []Event         `json:"events"`
+	Next       string          `json:"next,omitempty"`
 }
 
 // Event is one entry of a timeline. Kind is started, notified, buzzed, pushover, notification, acknowledged, note,
-// silenced, silence_ended, agent, agent_run, change, session, command (one run at a shell's prompt), heartbeat (its
-// last success), probe_now or resolved; the other fields say what each needs. URL is a change's link, or the signed
-// link to a session's page, where people replay it. Phase, on changes, sessions, commands and heartbeats,
-// says whether the event came before the group started, while it fired or after it resolved.
+// silenced, silence_ended, agent, agent_run, change, session, command (one run at a shell's prompt, or one
+// command record), heartbeat (its last success), probe_now, resolved, monitor (a monitor's change of state),
+// sql (a statement sent to a database), file (a file moved, made, renamed or removed), kube (a request to a
+// cluster), secret (a use of the vault), sign_in or config (any other change on the audit log); the other
+// fields say what each needs. URL is a change's link, or the signed link to a session's page, where people
+// replay it. Phase, on changes, sessions, commands and heartbeats of an alert's timeline, says whether the
+// event came before the group started, while it fired or after it resolved.
+//
+// Run and Reason are the agent run the actor said it acted for and why, as given. Target is what the event
+// touched when that is not a machine: a cluster, a monitor, an alert group, a vault item, a setting.
+// Summary says the event in one line. Alert, Session, Command, Transfer and Audit are the ids to read more:
+// the alert group, the session, the command record (its output: GET /api/v1/commands/{seq}/output), the
+// file transfer (its diff: GET /api/v1/file-transfers/{id}/diff) and the audit entry's sequence. Replay
+// is where a session, or a command in it, is replayed.
 type Event struct {
 	At      time.Time                `json:"at"`
 	Kind    string                   `json:"kind"`
@@ -43,58 +77,528 @@ type Event struct {
 	Related string                   `json:"related,omitempty"` // why a change or session is listed: service, machine or agent
 	Phase   string                   `json:"phase,omitempty"`   // before, during or after
 	Probes  []store.ProbeObservation `json:"probes,omitempty"`  // on-demand observations, including missing results
+
+	Run      string   `json:"run,omitempty"`
+	Reason   string   `json:"reason,omitempty"`
+	Target   string   `json:"target,omitempty"`
+	Summary  string   `json:"summary,omitempty"`
+	Alert    string   `json:"alert,omitempty"`
+	Session  string   `json:"session,omitempty"`
+	Command  uint64   `json:"command,omitempty"`
+	Transfer uint64   `json:"transfer,omitempty"`
+	Audit    uint64   `json:"audit,omitempty"`
+	Replay   string   `json:"replay,omitempty"`
+	Offset   *float64 `json:"offset,omitempty"` // where a command starts in its session's recording, in seconds
+	Diff     bool     `json:"diff,omitempty"`   // a file transfer has a diff to read
+
+	rank int    // its source's place among events at the same moment
+	key  string // its place within its source
 }
 
-// TimelineFor applies the authenticated principal's machine and session scopes to related sessions.
-func (b *Bridge) TimelineFor(ctx context.Context, p store.Principal, id, before string) (Timeline, error) {
-	access := b.d.Store.SessionAccess(p)
-	return b.readTimeline(ctx, id, before, &access)
+// The kinds a timeline can be narrowed to (TimelineQuery.Kinds). Each event's kind falls in one: the
+// alert's own events (started, notified, acknowledged, silenced, agent, resolved…) in alert, a heartbeat's
+// last success in monitor.
+const (
+	KindAlert   = "alert"
+	KindMonitor = "monitor"
+	KindChange  = "change"
+	KindSession = "session"
+	KindCommand = "command"
+	KindFile    = "file"
+	KindSQL     = "sql"
+	KindKube    = "kube"
+	KindSecret  = "secret"
+	KindSignIn  = "sign_in"
+	KindConfig  = "config"
+	KindNote    = "note"
+)
+
+// TimelineKinds are the kinds a timeline can be narrowed to.
+var TimelineKinds = []string{KindAlert, KindMonitor, KindChange, KindSession, KindCommand, KindFile, KindSQL, KindKube, KindSecret,
+	KindSignIn, KindConfig, KindNote}
+
+// alertKinds are what an alert's own timeline shows.
+var alertKinds = []string{KindAlert, KindNote, KindChange, KindSession, KindCommand, KindMonitor}
+
+// classOf is the kind a timeline is narrowed by that an event of kind falls in.
+func classOf(kind string) string {
+	switch kind {
+	case "started", "notified", "buzzed", "pushover", "notification", "acknowledged", "silenced", "silence_ended", "agent", "agent_run",
+		"probe_now", "resolved":
+		return KindAlert
+	case "heartbeat":
+		return KindMonitor
+	}
+	return kind
 }
 
-// Timeline returns the alert group id's timeline, over the window of its evidence.
-func (b *Bridge) Timeline(ctx context.Context, id, before string) (Timeline, error) {
-	return b.readTimeline(ctx, id, before, nil)
+// Limits of a timeline.
+const (
+	DefaultTimelineWindow = time.Hour
+	MaxTimelineWindow     = 7 * 24 * time.Hour
+	DefaultTimelineLimit  = 100
+	MaxTimelineLimit      = 1000
+	alertTimelinePage     = 300 // the events of an alert's timeline get_alert returns at once
+	allEvents             = math.MaxInt32
+)
+
+// The order of an event's source among events at the same moment: an alert's own story first, as it was
+// always told, then the records.
+const (
+	rankStarted = iota
+	rankNotified
+	rankAck
+	rankNote
+	rankSilence
+	rankAgent
+	rankProbe
+	rankChange
+	rankSession
+	rankHeartbeat
+	rankResolved
+	rankNotifiedLater
+	rankMonitor
+	rankCommand
+	rankFile
+	rankAudit
+	rankSignIn
+)
+
+// TimelineQuery chooses a timeline: a window (From and To; the last hour by default, at most seven
+// days), machines, a cluster, an actor (a person, matching their agents too, "person / agent", or a
+// token), an agent run, an alert group (its window, unless From and To say otherwise, opening Before its
+// start; its machines and services) and kinds; Cursor continues from a page before; Limit is how many
+// events a page holds (100 by default, at most 1000).
+type TimelineQuery struct {
+	From, To time.Time
+	Machines []string
+	Cluster  string
+	Actor    string
+	Run      string
+	Alert    string
+	Before   string
+	Kinds    []string
+	Cursor   string
+	Limit    int
 }
 
-func (b *Bridge) readTimeline(ctx context.Context, id, before string, access *store.SessionAccess) (Timeline, error) {
-	d, err := parseBefore(before)
+// TimelinePage is a page of a timeline: its window, the alert it is about, the kinds it shows, its
+// events in time order and, when there are more, the cursor that continues it.
+type TimelinePage struct {
+	Window    Window      `json:"window"`
+	Alert     *AlertBrief `json:"alert,omitempty"`
+	Kinds     []string    `json:"kinds"`
+	Untrusted Untrusted   `json:"untrusted"`
+	Events    []Event     `json:"events"`
+	Next      string      `json:"next,omitempty"`
+}
+
+// timelineUntrusted are the fields of a timeline that hold text from outside Beacon.
+func timelineUntrusted(extra ...string) Untrusted {
+	return untrusted(append(extra, "events[].by", "events[].type", "events[].text", "events[].service", "events[].url",
+		"events[].probes[].instance", "events[].probes[].module", "events[].probes[].reason", "events[].reason", "events[].target",
+		"events[].summary")...)
+}
+
+// ---- cursors
+
+// cursor is the place of the last event a page returned: its time, its source's rank and its key.
+type cursor struct {
+	set  bool
+	at   time.Time
+	rank int
+	key  string
+}
+
+func (e Event) cursor() string {
+	s := strconv.FormatInt(e.At.UnixNano(), 10) + "." + strconv.Itoa(e.rank) + "." + e.key
+	return base64.RawURLEncoding.EncodeToString([]byte(s))
+}
+
+func parseCursor(s string) (cursor, error) {
+	if s == "" {
+		return cursor{}, nil
+	}
+	bad := fmt.Errorf("%w: cursor is the next of the page before, as it was given", ErrBadInput)
+	b, err := base64.RawURLEncoding.DecodeString(s)
 	if err != nil {
-		return Timeline{}, err
+		return cursor{}, bad
 	}
-	g, ok := b.d.Store.Group(id)
-	if !ok {
-		return Timeline{}, ErrNotFound
+	parts := strings.SplitN(string(b), ".", 3)
+	if len(parts) != 3 {
+		return cursor{}, bad
 	}
-	return b.timeline(ctx, &g, b.window(&g, d), access), nil
+	ns, err1 := strconv.ParseInt(parts[0], 10, 64)
+	rank, err2 := strconv.Atoi(parts[1])
+	if err1 != nil || err2 != nil {
+		return cursor{}, bad
+	}
+	return cursor{set: true, at: time.Unix(0, ns).UTC(), rank: rank, key: parts[2]}, nil
 }
 
-func (b *Bridge) timeline(ctx context.Context, g *store.Group, w Window, access *store.SessionAccess) Timeline {
-	ev := []Event{{At: g.StartsAt, Kind: "started", Service: cleanLine(b.service(g))}}
-	add := func(e Event) {
-		if !e.At.IsZero() {
-			ev = append(ev, e)
+// less orders events: by time, then by source, then within it.
+func less(a, b Event) bool {
+	if !a.At.Equal(b.At) {
+		return a.At.Before(b.At)
+	}
+	if a.rank != b.rank {
+		return a.rank < b.rank
+	}
+	return a.key < b.key
+}
+
+// after reports whether e comes after the cursor.
+func (c cursor) after(e Event) bool {
+	if !c.set {
+		return true
+	}
+	return less(Event{At: c.at, rank: c.rank, key: c.key}, e)
+}
+
+// filter is where a source of the events logs continues from: the records after the cursor, among
+// those at the cursor's moment the ones its rank and key leave.
+func (c cursor) filter(rank int, f *events.Filter) {
+	if !c.set {
+		return
+	}
+	f.After, f.AfterTime = true, c.at
+	switch {
+	case rank < c.rank: // after the cursor's moment
+		f.AfterSeq = math.MaxInt64
+	case rank > c.rank: // from the cursor's moment
+		f.AfterTime, f.AfterSeq = c.at.Add(-time.Nanosecond), math.MaxInt64
+	default:
+		seq, _ := strconv.ParseUint(c.key, 10, 64)
+		f.AfterSeq = seq
+	}
+}
+
+// seqKey is the key of a record of an events log: its sequence, so that keys sort as they do.
+func seqKey(seq uint64) string { return fmt.Sprintf("%020d", seq) }
+
+// ---- the scope of a query
+
+// scope is a query resolved: its window, the alert it is about, what narrows it and what its reader may
+// see.
+type scope struct {
+	from, to time.Time
+	group    *store.Group
+	window   Window   // the alert's window
+	machines []string // the alert's machines
+	only     map[string]bool
+	cluster  string
+	actor    string
+	run      string
+	kinds    map[string]bool
+
+	trusted    bool
+	p          store.Principal
+	status     bool                 // alerts, changes, monitors and the audit log
+	access     *store.SessionAccess // sessions; nil: trusted
+	records    []string             // command records and file transfers of these machines; nil: any
+	recordsOK  bool
+	signIns    string // the person whose sign-ins it sees; "*" every one; "" none
+	limit      int
+	alertExact bool // an alert's own timeline, as it always was: no new kinds
+}
+
+// machineFilter is the machines events must be on: those asked for, or the alert's; nil for any.
+func (s *scope) machineFilter() map[string]bool {
+	if s.only != nil {
+		return s.only
+	}
+	if s.group != nil {
+		m := map[string]bool{}
+		for _, name := range s.machines {
+			m[name] = true
+		}
+		return m
+	}
+	return nil
+}
+
+// narrowed reports whether events that are on no machine or cluster are left out: when machines or a
+// cluster are asked for, or an alert's machines.
+func (s *scope) narrowed() bool { return s.only != nil || s.cluster != "" || s.group != nil }
+
+func (s *scope) wants(kind string) bool { return s.kinds[classOf(kind)] }
+
+// keep reports whether an event's actor and run are those asked for.
+func (s *scope) keep(e Event) bool {
+	return (s.actor == "" || ranBy(e.By, s.actor)) && (s.run == "" || e.Run == s.run)
+}
+
+// ranBy reports whether actor (as the audit log names it) is who: the whole name, or the person or the
+// agent of "person / agent".
+func ranBy(actor, who string) bool {
+	if actor == who {
+		return true
+	}
+	person, agent, ok := strings.Cut(actor, " / ")
+	return ok && (person == who || agent == who)
+}
+
+// TimelineRecords reads a page of the timeline q chooses, as p may see it.
+func (b *Bridge) TimelineRecords(ctx context.Context, p store.Principal, q TimelineQuery) (TimelinePage, error) {
+	s, err := b.scope(&p, q)
+	if err != nil {
+		return TimelinePage{}, err
+	}
+	if s.group != nil && !s.status {
+		return TimelinePage{}, fmt.Errorf("%w: an alert's timeline needs status:read", ErrForbidden)
+	}
+	return b.page(ctx, s, q.Cursor)
+}
+
+// TimelineTrusted reads a page of the timeline q chooses with nothing hidden, for the command line and
+// tests.
+func (b *Bridge) TimelineTrusted(ctx context.Context, q TimelineQuery) (TimelinePage, error) {
+	s, err := b.scope(nil, q)
+	if err != nil {
+		return TimelinePage{}, err
+	}
+	return b.page(ctx, s, q.Cursor)
+}
+
+func (b *Bridge) page(ctx context.Context, s *scope, from string) (TimelinePage, error) {
+	c, err := parseCursor(from)
+	if err != nil {
+		return TimelinePage{}, err
+	}
+	evs, next := b.collect(ctx, s, c)
+	out := TimelinePage{Window: Window{From: s.from, To: s.to}, Kinds: s.kindList(), Events: evs, Next: next,
+		Untrusted: timelineUntrusted("alert.title", "alert.description", "alert.service", "alert.services", "alert.labels")}
+	if s.group != nil {
+		brief := b.brief(s.group)
+		out.Alert = &brief
+	}
+	return out, nil
+}
+
+func (s *scope) kindList() []string {
+	out := []string{}
+	for _, k := range TimelineKinds {
+		if s.kinds[k] {
+			out = append(out, k)
 		}
 	}
+	return out
+}
+
+// scope resolves q for p (nil: nothing hidden).
+func (b *Bridge) scope(p *store.Principal, q TimelineQuery) (*scope, error) {
+	return b.scopeOf(p, q, nil)
+}
+
+// scopeOf is scope for the alert group g as read already (nil: read q.Alert).
+func (b *Bridge) scopeOf(p *store.Principal, q TimelineQuery, read *store.Group) (*scope, error) {
+	s := &scope{trusted: p == nil, actor: strings.TrimSpace(q.Actor), cluster: strings.TrimSpace(q.Cluster), kinds: map[string]bool{},
+		limit: q.Limit}
+	switch {
+	case s.limit == 0:
+		s.limit = DefaultTimelineLimit
+	case s.limit < 0 || s.limit > MaxTimelineLimit && s.limit != allEvents:
+		return nil, fmt.Errorf("%w: limit is 1 to %d", ErrBadInput, MaxTimelineLimit)
+	}
+	for _, k := range q.Kinds {
+		k = strings.TrimSpace(k)
+		if k == "" {
+			continue
+		}
+		if !slices.Contains(TimelineKinds, k) {
+			return nil, fmt.Errorf("%w: kinds are %s", ErrBadInput, strings.Join(TimelineKinds, ", "))
+		}
+		s.kinds[k] = true
+	}
+	if len(s.kinds) == 0 {
+		for _, k := range TimelineKinds {
+			s.kinds[k] = true
+		}
+	}
+	if run := strings.TrimSpace(q.Run); run != "" {
+		if !store.ValidRun(run) {
+			return nil, fmt.Errorf("%w: run is ALERT/DELIVERY, or one id of letters, digits, dashes, underscores and dots", ErrBadInput)
+		}
+		s.run = run
+	}
+	for _, m := range q.Machines {
+		if m = strings.TrimSpace(m); m != "" {
+			if s.only == nil {
+				s.only = map[string]bool{}
+			}
+			s.only[m] = true
+		}
+	}
+	explicit := !q.From.IsZero() || !q.To.IsZero()
+	if q.Alert != "" {
+		d, err := parseBefore(q.Before)
+		if err != nil {
+			return nil, err
+		}
+		g, ok := store.Group{}, read != nil
+		if read != nil {
+			g = *read
+		} else {
+			g, ok = b.d.Store.Group(q.Alert)
+		}
+		if !ok {
+			return nil, ErrNotFound
+		}
+		s.group, s.machines = &g, b.machines(&g)
+		s.window = b.window(&g, d)
+		s.from, s.to = s.window.From, s.window.To
+	} else if alert, _, ok := strings.Cut(s.run, "/"); ok && !explicit {
+		if g, found := b.d.Store.Group(alert); found { // a hook's run: its alert's window
+			w := b.window(&g, defaultBefore)
+			s.from, s.to = w.From, w.To
+			if s.to.Sub(s.from) > MaxTimelineWindow {
+				s.from = s.to.Add(-MaxTimelineWindow)
+			}
+		}
+	}
+	if explicit || s.from.IsZero() {
+		to := q.To
+		if to.IsZero() {
+			to = b.now()
+		}
+		from := q.From
+		if from.IsZero() {
+			from = to.Add(-DefaultTimelineWindow)
+		}
+		switch {
+		case !to.After(from):
+			return nil, fmt.Errorf("%w: to is after from", ErrBadInput)
+		case to.Sub(from) > MaxTimelineWindow:
+			return nil, fmt.Errorf("%w: a timeline's window is at most 7 days (168h)", ErrBadInput)
+		}
+		s.from, s.to = from.UTC(), to.UTC()
+	}
+	if p == nil {
+		s.status, s.recordsOK, s.signIns = true, true, "*"
+		return s, nil
+	}
+	s.p = *p
+	s.status = p.Has("status:read")
+	access := b.d.Store.SessionAccess(*p)
+	s.access = &access
+	s.records, s.recordsOK = b.d.Store.RecordScope(*p)
+	switch who := ActorOf(*p, ""); {
+	case b.admin(who):
+		s.signIns = "*"
+	case p.Person():
+		s.signIns = p.User
+	}
+	return s, nil
+}
+
+// collect gathers the events after c from every source, in order, and cuts them to the scope's limit;
+// next continues after the last one kept, when there are more.
+func (b *Bridge) collect(ctx context.Context, s *scope, c cursor) ([]Event, string) {
+	n := s.limit
+	if n < allEvents {
+		n++ // one more, to tell that there are more
+	}
+	var all []Event
+	add := func(evs []Event) {
+		for _, e := range evs {
+			if !e.At.IsZero() && c.after(e) && s.wants(e.Kind) {
+				all = append(all, e)
+			}
+		}
+	}
+	if s.status {
+		add(b.groupEvents(ctx, s))
+		add(b.changeEvents(s, c))
+		add(b.monitorEvents(s))
+	}
+	add(b.sessionEvents(s, c, n))
+	add(b.commandEvents(s, c, n))
+	add(b.fileEvents(s, c, n))
+	if s.status {
+		add(b.auditEvents(s, c, n))
+	}
+	add(b.signInEvents(s, c, n))
+	sort.SliceStable(all, func(i, j int) bool { return less(all[i], all[j]) })
+	next := ""
+	if s.limit < allEvents && len(all) > s.limit {
+		all = all[:s.limit]
+		next = all[len(all)-1].cursor()
+	}
+	for i := range all {
+		all[i].Summary = summary(all[i])
+	}
+	if all == nil {
+		all = []Event{}
+	}
+	return all, next
+}
+
+// ---- alert groups
+
+// groupEvents are the alert groups' own events: the alert's, in an alert's timeline, with its changes,
+// sessions, commands and heartbeats as they were always told; every group's in the window otherwise.
+func (b *Bridge) groupEvents(ctx context.Context, s *scope) []Event {
+	if s.group != nil {
+		return b.alertEvents(ctx, s)
+	}
+	if s.cluster != "" {
+		return nil
+	}
+	var out []Event
+	filter := s.machineFilter()
+	for _, g := range b.d.Store.Groups() {
+		if g.StartsAt.After(s.to) || !g.Firing() && !g.ResolvedAt.IsZero() && g.ResolvedAt.Before(s.from) {
+			continue
+		}
+		if filter != nil && !slices.ContainsFunc(b.machines(&g), func(m string) bool { return filter[m] }) {
+			continue
+		}
+		title := cleanLine(b.title(&g))
+		for _, e := range b.ownEvents(&g, Window{From: s.from, To: s.to}) {
+			if e.At.Before(s.from) || e.At.After(s.to) || !s.keep(e) {
+				continue
+			}
+			e.Alert, e.Target, e.key = g.ID, title, g.ID+"/"+e.key
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// ownEvents are g's own events, each with its rank and, as its key, its place in the order they were
+// always told in.
+func (b *Bridge) ownEvents(g *store.Group, w Window) []Event {
+	var ev []Event
+	add := func(rank int, e Event) {
+		if e.At.IsZero() {
+			return
+		}
+		e.rank, e.key = rank, fmt.Sprintf("%06d", len(ev))
+		ev = append(ev, e)
+	}
+	add(rankStarted, Event{At: g.StartsAt, Kind: "started", Service: cleanLine(b.service(g))})
 	notifications := notificationEvents(g)
 	for _, e := range notifications {
 		if e.Event.Event == "" {
-			add(e.Event)
+			add(rankNotified, e.Event)
 		}
 	}
 	for _, a := range g.PriorAcks {
-		add(Event{At: a.At, Kind: "acknowledged", By: a.By, Via: a.Via, Type: a.Kind, From: a.From, Text: clean(a.Note, maxLong, true)})
+		add(rankAck, Event{At: a.At, Kind: "acknowledged", By: a.By, Via: a.Via, Type: a.Kind, From: a.From, Text: clean(a.Note, maxLong, true),
+			Run: a.Run, Reason: a.Reason})
 	}
 	if g.Ack != nil {
-		add(Event{At: g.Ack.At, Kind: "acknowledged", By: g.Ack.By, Via: g.Ack.Via, Type: g.Ack.Kind, From: g.Ack.From, Text: clean(g.Ack.Note, maxLong, true)})
+		add(rankAck, Event{At: g.Ack.At, Kind: "acknowledged", By: g.Ack.By, Via: g.Ack.Via, Type: g.Ack.Kind, From: g.Ack.From,
+			Text: clean(g.Ack.Note, maxLong, true), Run: g.Ack.Run, Reason: g.Ack.Reason})
 	}
 	for _, n := range g.Notes {
-		add(Event{At: n.At, Kind: "note", By: n.By, Via: n.Via, Text: clean(n.Text, maxLong, true)})
+		add(rankNote, Event{At: n.At, Kind: "note", By: n.By, Via: n.Via, Text: clean(n.Text, maxLong, true), Run: n.Run, Reason: n.Reason})
 	}
 	for _, s := range b.silences(g, w) {
 		until := s.EndsAt
-		add(Event{At: s.StartsAt, Kind: "silenced", By: s.By, Text: s.Comment, ID: s.ID, Until: &until})
+		add(rankSilence, Event{At: s.StartsAt, Kind: "silenced", By: s.By, Text: s.Comment, ID: s.ID, Until: &until})
 		if !s.EndsAt.After(b.now()) {
-			add(Event{At: s.EndsAt, Kind: "silence_ended", ID: s.ID})
+			add(rankSilence, Event{At: s.EndsAt, Kind: "silence_ended", ID: s.ID})
 		}
 	}
 	for _, c := range g.Agents {
@@ -102,51 +606,634 @@ func (b *Bridge) timeline(ctx context.Context, g *store.Group, w Window, access 
 		if !c.Done.IsZero() {
 			at = c.Done
 		}
-		add(Event{At: at, Kind: "agent", By: c.Hook, Type: c.Kind, Event: c.Event, ID: c.Delivery, Result: c.Status, Text: cleanLine(c.Error)})
+		run := g.ID + "/" + c.Delivery
+		add(rankAgent, Event{At: at, Kind: "agent", By: c.Hook, Type: c.Kind, Event: c.Event, ID: c.Delivery, Result: c.Status, Text: cleanLine(c.Error),
+			Run: run})
 		for _, r := range []*store.AgentRun{c.RunStart, c.Run} {
 			if r != nil {
-				add(Event{At: r.At, Kind: "agent_run", By: c.Hook, Via: r.Via, Type: c.Kind,
-					Event: c.Event, ID: c.Delivery, Result: r.Status, Exit: r.ExitCode})
+				add(rankAgent, Event{At: r.At, Kind: "agent_run", By: c.Hook, Via: r.Via, Type: c.Kind,
+					Event: c.Event, ID: c.Delivery, Result: r.Status, Exit: r.ExitCode, Run: run})
 			}
 		}
 	}
 	for _, run := range g.ProbeRuns {
-		add(Event{At: run.At, Kind: "probe_now", By: run.By, Via: run.Via, ID: run.ID, Probes: run.Results})
-	}
-	machines := b.machines(g)
-	for _, c := range b.changesAround(g, w, machines) {
-		add(Event{At: c.Time, Kind: "change", By: c.Source, Type: c.Kind, Text: c.Summary, Service: c.Service, Machine: c.Machine, ID: c.ID,
-			URL: c.URL, Related: c.Related, Phase: c.Phase})
-	}
-	ss := b.sessions(g, w, machines, access)
-	if access == nil || access.Details() {
-		b.withCommands(ss)
-	}
-	for _, s := range ss {
-		add(Event{At: s.Started, Kind: "session", By: s.Agent, Via: s.Via, Type: s.Kind, Machine: s.Machine, Text: s.Command, ID: s.ID,
-			Exit: s.Exit, URL: s.Page, Related: s.Related, Phase: s.Phase})
-		for _, c := range s.ShellCommands {
-			add(Event{At: c.Started, Kind: "command", By: s.Agent, Via: s.Via, Type: s.Kind, Machine: s.Machine, Text: c.Command, ID: s.ID,
-				Exit: c.Exit, URL: s.Page, Related: s.Related, Phase: phase(g, c.Started)})
-		}
-	}
-	hbs := b.heartbeats(ctx, g, w)
-	for _, h := range hbs {
-		if h.LastSuccess != nil { // even when it is before the window: it is when the story began
-			add(Event{At: *h.LastSuccess, Kind: "heartbeat", ID: h.Name, Machine: h.Machine, Text: h.Description, Phase: phase(g, *h.LastSuccess)})
-		}
+		add(rankProbe, Event{At: run.At, Kind: "probe_now", By: run.By, Via: run.Via, ID: run.ID, Probes: run.Results})
 	}
 	if !g.Firing() {
-		add(Event{At: g.ResolvedAt, Kind: "resolved"})
+		add(rankResolved, Event{At: g.ResolvedAt, Kind: "resolved"})
 	}
 	for _, e := range notifications {
 		if e.Event.Event != "" {
-			add(e.Event)
+			add(rankNotifiedLater, e.Event)
 		}
 	}
-	sort.SliceStable(ev, func(i, j int) bool { return ev[i].At.Before(ev[j].At) })
-	return Timeline{Alert: b.brief(g), Window: w, Heartbeats: hbs, Events: ev,
-		Untrusted: untrusted("alert.title", "alert.description", "alert.service", "alert.services", "alert.labels",
-			"heartbeats[].description", "heartbeats[].error", "events[].by", "events[].type", "events[].text", "events[].service", "events[].url",
-			"events[].probes[].instance", "events[].probes[].module", "events[].probes[].reason")}
+	return ev
+}
+
+// alertEvents is an alert's own timeline: its events, the changes around it, the sessions on its
+// machines and by the agents that acted on it with their commands, and its heartbeats, as the alert's
+// timeline always told them; and, unless it is that view alone, the other records on its machines.
+func (b *Bridge) alertEvents(ctx context.Context, s *scope) []Event {
+	g, w := s.group, s.window
+	var out []Event
+	for _, e := range b.ownEvents(g, w) {
+		if s.keep(e) {
+			out = append(out, e)
+		}
+	}
+	machines := s.machines
+	for i, c := range b.changesAround(g, w, machines) {
+		e := Event{At: c.Time, Kind: "change", By: c.Source, Type: c.Kind, Text: c.Summary, Service: c.Service, Machine: c.Machine, ID: c.ID,
+			URL: c.URL, Related: c.Related, Phase: c.Phase, rank: rankChange, key: fmt.Sprintf("%06d", i)}
+		if s.keep(e) && (s.only == nil || s.only[c.Machine]) {
+			out = append(out, e)
+		}
+	}
+	ss := b.sessions(g, w, machines, s.access)
+	if s.access == nil || s.access.Details() {
+		b.withCommands(ss)
+	}
+	for i, v := range ss {
+		if s.only != nil && !s.only[v.Machine] {
+			continue
+		}
+		r, _ := b.d.Store.Session(v.ID)
+		e := Event{At: v.Started, Kind: "session", By: v.Agent, Via: v.Via, Type: v.Kind, Machine: v.Machine, Text: v.Command, ID: v.ID,
+			Exit: v.Exit, URL: v.Page, Related: v.Related, Phase: v.Phase, Session: v.ID, Replay: v.Page, Run: r.Run, Reason: r.Reason,
+			rank: rankSession, key: fmt.Sprintf("%06d", i)}
+		e.Command, _ = b.oneCommand(r)
+		if s.keep(e) {
+			out = append(out, e)
+		}
+		seqs := b.commandSeqs(r, v.ShellCommands)
+		for j, c := range v.ShellCommands {
+			ce := Event{At: c.Started, Kind: "command", By: v.Agent, Via: v.Via, Type: v.Kind, Machine: v.Machine, Text: c.Command, ID: v.ID,
+				Exit: c.Exit, URL: v.Page, Related: v.Related, Phase: phase(g, c.Started), Session: v.ID, Command: seqs[j], Run: r.Run, Reason: r.Reason,
+				rank: rankSession, key: fmt.Sprintf("%06d/%06d", i, j)}
+			if v.Page != "" {
+				off := c.Offset
+				ce.Replay, ce.Offset = b.replay(s, v.ID, c.Offset), &off
+			}
+			if s.keep(ce) {
+				out = append(out, ce)
+			}
+		}
+	}
+	for i, h := range b.heartbeats(ctx, g, w) {
+		if h.LastSuccess != nil { // even when it is before the window: it is when the story began
+			e := Event{At: *h.LastSuccess, Kind: "heartbeat", ID: h.Name, Machine: h.Machine, Text: h.Description, Phase: phase(g, *h.LastSuccess),
+				rank: rankHeartbeat, key: fmt.Sprintf("%06d", i)}
+			if s.only == nil && s.keep(e) {
+				out = append(out, e)
+			}
+		}
+	}
+	return out
+}
+
+// oneCommand is the command record of a session that ran one command, and its offset.
+func (b *Bridge) oneCommand(r store.SessionRecord) (uint64, float64) {
+	if r.ID == "" || r.Kind != "exec" {
+		return 0, 0
+	}
+	recs, _, err := b.d.Store.CommandRecordsOn(store.RecordFilter{Machine: r.Machine, From: r.Started, To: endOf(r), Limit: 50}, nil)
+	if err != nil {
+		return 0, 0
+	}
+	for _, c := range recs {
+		if c.Session == r.ID {
+			return c.Seq, c.Offset
+		}
+	}
+	return 0, 0
+}
+
+// commandSeqs are the command records of a shell's commands, as the transcript lists them: the record
+// that starts where each does, or 0.
+func (b *Bridge) commandSeqs(r store.SessionRecord, cs []ShellCommand) []uint64 {
+	out := make([]uint64, len(cs))
+	if r.ID == "" || len(cs) == 0 {
+		return out
+	}
+	recs, _, err := b.d.Store.CommandRecordsOn(store.RecordFilter{Machine: r.Machine, From: r.Started, To: endOf(r), Limit: 1000}, nil)
+	if err != nil {
+		return out
+	}
+	for i, c := range cs {
+		for _, rec := range recs {
+			if rec.Session == r.ID && math.Abs(rec.Offset-c.Offset) < 0.002 {
+				out[i] = rec.Seq
+				break
+			}
+		}
+	}
+	return out
+}
+
+// endOf is a little after a session ended, or a day ahead for one still open.
+func endOf(r store.SessionRecord) time.Time {
+	if r.Ended.IsZero() {
+		return time.Now().Add(24 * time.Hour)
+	}
+	return r.Ended.Add(time.Minute)
+}
+
+// ---- changes and monitors
+
+// changeEvents are the change events in the window, on the machines asked for when some are; an
+// alert's are among its own events.
+func (b *Bridge) changeEvents(s *scope, c cursor) []Event {
+	if s.group != nil || s.cluster != "" || s.run != "" {
+		return nil
+	}
+	from := s.from
+	if c.set && c.at.After(from) {
+		from = c.at
+	}
+	var out []Event
+	for _, ch := range b.d.Store.Changes(store.ChangeFilter{From: from, To: s.to, Limit: 10000}) {
+		if s.only != nil && !s.only[ch.Machine] {
+			continue
+		}
+		e := Event{At: ch.Time, Kind: "change", By: ch.Source, Type: ch.Kind, Text: ch.Summary, Service: ch.Service, Machine: ch.Machine, ID: ch.ID,
+			URL: ch.URL, rank: rankChange, key: ch.ID}
+		if s.keep(e) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// MonitorChange is a monitor's change of state, for the timeline (Deps.MonitorEvents).
+type MonitorChange struct {
+	At        time.Time
+	Monitor   string
+	Status    string
+	Previous  string
+	Reason    string
+	Locations []string
+}
+
+// monitorEvents are the monitors' changes of state in the window: not on any machine, so left out when
+// the timeline is narrowed to some, and not of an alert's own.
+func (b *Bridge) monitorEvents(s *scope) []Event {
+	if b.d.MonitorEvents == nil || s.narrowed() || s.actor != "" || s.run != "" {
+		return nil
+	}
+	var out []Event
+	for i, m := range b.d.MonitorEvents(s.from, s.to) {
+		if m.At.Before(s.from) || m.At.After(s.to) {
+			continue
+		}
+		text := cleanLine(m.Reason)
+		if len(m.Locations) > 0 {
+			text = strings.TrimSpace(text + " (" + cleanLine(strings.Join(m.Locations, ", ")) + ")")
+		}
+		out = append(out, Event{At: m.At, Kind: "monitor", Target: cleanLine(m.Monitor), Result: m.Status, Type: m.Previous, Text: text,
+			rank: rankMonitor, key: fmt.Sprintf("%s/%06d", m.Monitor, i)})
+	}
+	return out
+}
+
+// ---- sessions and the records of the SSH channel
+
+// sessionEvents are the sessions that started in the window, as the reader may see them; an alert's are
+// among its own events.
+func (b *Bridge) sessionEvents(s *scope, c cursor, n int) []Event {
+	if s.group != nil {
+		return nil
+	}
+	from := s.from
+	if c.set && c.at.After(from) {
+		from = c.at
+	}
+	filter := s.machineFilter()
+	rs := b.d.Store.SessionsStarted(from, s.to, n+1, func(r store.SessionRecord) bool {
+		switch {
+		case s.access != nil && !s.access.Visible(r),
+			filter != nil && !filter[r.Machine],
+			s.cluster != "" && r.Cluster != s.cluster,
+			s.actor != "" && !ranBy(r.Agent, s.actor),
+			s.run != "" && r.Run != s.run:
+			return false
+		}
+		return true
+	})
+	details := s.access == nil || s.access.Details()
+	out := make([]Event, 0, len(rs))
+	for _, r := range rs {
+		e := Event{At: r.Started, Kind: "session", By: r.Agent, Via: r.Via, Type: r.Kind, Machine: r.Machine, ID: r.ID, Session: r.ID, Exit: r.Exit,
+			Run: r.Run, Reason: r.Reason, rank: rankSession, key: r.ID}
+		if r.Cluster != "" {
+			e.Machine, e.Target = "", "cluster "+r.Cluster+" pod "+r.Namespace+"/"+r.Pod
+		}
+		if details {
+			e.Text = cleanLine(r.Command)
+			e.Replay = b.replay(s, r.ID, -1)
+			e.URL = e.Replay
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// replay is where a session is replayed, from offset seconds into it (none: from its start).
+func (b *Bridge) replay(s *scope, id string, offset float64) string {
+	path := link.SessionPath(id)
+	if offset >= 0 {
+		path += "#t=" + strconv.FormatFloat(offset, 'f', 3, 64)
+	}
+	if s.trusted {
+		if offset < 0 {
+			return b.SessionPage(id)
+		}
+		return ""
+	}
+	return b.apiURL(link.SignInPath(path))
+}
+
+// recordFilter is what of the command records and file transfers the scope reads: none (ok false),
+// or those of its machines (none: any).
+func (s *scope) recordFilter(rank int, c cursor, n int) (events.Filter, bool) {
+	if !s.recordsOK {
+		return events.Filter{}, false
+	}
+	f := events.Filter{From: s.from, To: s.to, Ascending: true, Limit: n, ContextContains: store.RunContext(s.run), ActorOrPart: s.actor}
+	c.filter(rank, &f)
+	var machines []string
+	switch filter := s.machineFilter(); {
+	case s.cluster != "":
+		machines = []string{store.ClusterTarget(s.cluster)}
+	case filter != nil:
+		for m := range filter {
+			machines = append(machines, m)
+		}
+		slices.Sort(machines)
+	}
+	switch {
+	case s.records == nil:
+		f.Objects = machines
+	case machines == nil:
+		f.Objects = s.records
+	default:
+		f.Objects = slices.DeleteFunc(machines, func(m string) bool { return !slices.Contains(s.records, m) })
+	}
+	if (s.records != nil || machines != nil) && len(f.Objects) == 0 {
+		return f, false
+	}
+	return f, true
+}
+
+// commandEvents are the command records in the window: each command and SQL statement. An alert's own
+// timeline has its shells' commands from their transcripts instead, and its statements from here.
+func (b *Bridge) commandEvents(s *scope, c cursor, n int) []Event {
+	if s.alertExact || !s.wants(KindCommand) && !s.wants(KindSQL) {
+		return nil
+	}
+	f, ok := s.recordFilter(rankCommand, c, n)
+	if !ok {
+		return nil
+	}
+	switch {
+	case s.group != nil || !s.wants(KindCommand):
+		f.Actions = []string{store.KindSQL}
+	case !s.wants(KindSQL):
+		f.NotActions = []string{store.KindSQL}
+	}
+	recs, err := b.d.Store.CommandRecordsWhere(f)
+	if err != nil {
+		b.d.Log.Warn("timeline: command records could not be read", "err", err)
+		return nil
+	}
+	out := make([]Event, 0, len(recs))
+	for _, r := range recs {
+		e := Event{At: r.Time, Kind: KindCommand, By: r.Actor, Via: r.Via, Type: r.Kind, Machine: r.Machine, Text: cleanLine(r.Command), Exit: r.Exit,
+			ID: r.Session, Session: r.Session, Command: r.Seq, Run: r.Run, Reason: r.Reason, rank: rankCommand, key: seqKey(r.Seq)}
+		if r.Kind == store.KindSQL {
+			e.Kind, e.Type, e.Target = KindSQL, "sql", cleanLine(strings.Trim(r.DatabaseUser+"@"+r.Database, "@"))
+		}
+		if cluster, ok := store.TargetCluster(r.Machine); ok {
+			e.Machine, e.Target = "", "cluster "+cluster
+		}
+		if r.Kind != store.KindSQL { // a forward has no recording to replay
+			off := r.Offset
+			e.Replay, e.Offset = b.replay(s, r.Session, r.Offset), &off
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// fileEvents are the file transfers in the window: each file moved, made, renamed or removed.
+func (b *Bridge) fileEvents(s *scope, c cursor, n int) []Event {
+	if s.alertExact || !s.wants(KindFile) {
+		return nil
+	}
+	f, ok := s.recordFilter(rankFile, c, n)
+	if !ok {
+		return nil
+	}
+	recs, err := b.d.Store.TransferRecordsWhere(f)
+	if err != nil {
+		b.d.Log.Warn("timeline: file transfers could not be read", "err", err)
+		return nil
+	}
+	out := make([]Event, 0, len(recs))
+	for _, t := range recs {
+		text := t.Path
+		if t.To != "" {
+			text += " -> " + t.To
+		}
+		out = append(out, Event{At: t.Time, Kind: KindFile, By: t.Actor, Via: t.Via, Type: t.Operation, Machine: t.Machine, Text: cleanLine(text),
+			Result: t.Result, ID: t.Session, Session: t.Session, Transfer: t.Seq, Diff: t.Diff, Run: t.Run, Reason: t.Reason,
+			rank: rankFile, key: seqKey(t.Seq)})
+	}
+	return out
+}
+
+// ---- the audit log and the sign-ins
+
+// The audit log's actions another source tells: a session's, which its session record holds, and those
+// an alert group keeps (while Beacon keeps the group).
+var (
+	sessionActions = []string{"ssh_exec", "ssh_shell", "ssh_file", "ssh_sftp", "ssh_subsystem", "ssh_forward", "telnet_shell", "telnet_exec",
+		"kube_exec", "kube_attach", "kube_port_forward"}
+	alertActions = []string{"ack", "silence", "expire_silence", "probe_now", "report_agent_run", "wake_agent", "add_note"}
+	kubeActions  = []string{store.KubeRequestAction, store.KubeStreamAction}
+)
+
+func withRefused(actions []string) []string {
+	out := slices.Clone(actions)
+	for _, a := range actions {
+		out = append(out, a+"_refused")
+	}
+	return out
+}
+
+// auditEvents are the audit log's entries in the window that no other source tells: requests to
+// clusters (kube), uses of the vault (secret), the alert groups' entries once Beacon no longer keeps the
+// group, and every other change (config); as the reader may see them (FilterSessionAudit).
+func (b *Bridge) auditEvents(s *scope, c cursor, n int) []Event {
+	if s.alertExact {
+		return nil
+	}
+	base := events.Filter{From: s.from, To: s.to, Ascending: true, Limit: n, ContextContains: store.RunContext(s.run), ActorOrPart: s.actor}
+	c.filter(rankAudit, &base)
+	filter := s.machineFilter()
+	var targets []string
+	switch {
+	case s.cluster != "":
+		targets = []string{store.ClusterTarget(s.cluster)}
+	case filter != nil:
+		for m := range filter {
+			targets = append(targets, m)
+		}
+		slices.Sort(targets)
+	}
+	var queries []events.Filter
+	if s.wants(KindKube) && (s.cluster != "" || !s.narrowed()) {
+		f := base
+		f.Actions, f.Objects = kubeActions, targets
+		queries = append(queries, f)
+	}
+	if s.wants(KindSecret) && !s.narrowed() {
+		f := base
+		f.ActionPrefix = "vault."
+		queries = append(queries, f)
+	}
+	if s.wants(KindConfig) && (!s.narrowed() || len(targets) > 0) {
+		f := base
+		f.NotActions = slices.Concat(withRefused(sessionActions), kubeActions, alertActions)
+		f.NotActionPrefix, f.Objects = "vault.", targets
+		queries = append(queries, f)
+	}
+	if (s.wants(KindAlert) || s.wants(KindNote)) && !s.narrowed() {
+		f := base
+		f.Actions = alertActions
+		queries = append(queries, f)
+	}
+	var entries []store.AuditEntry
+	for _, f := range queries {
+		got, err := b.d.Store.AuditWhere(f)
+		if err != nil {
+			b.d.Log.Warn("timeline: the audit log could not be read", "err", err)
+			continue
+		}
+		entries = append(entries, got...)
+	}
+	if !s.trusted {
+		b.FilterSessionAudit(s.p, entries)
+	}
+	out := make([]Event, 0, len(entries))
+	for _, a := range entries {
+		e := Event{At: a.Time, By: a.Actor, Via: a.Via, Type: a.Action, Target: cleanLine(a.Target), Text: cleanLine(a.Detail), Audit: a.Seq,
+			Run: a.Run, Reason: a.Reason, rank: rankAudit, key: seqKey(a.Seq)}
+		switch {
+		case slices.Contains(kubeActions, a.Action):
+			e.Kind = KindKube
+			if cluster, ok := store.TargetCluster(a.Target); ok {
+				e.Target = "cluster " + cluster
+			}
+			if k := a.Kube; k != nil {
+				e.Result = strconv.Itoa(k.Status)
+				e.Session = k.Session
+			}
+		case strings.HasPrefix(a.Action, "vault."):
+			e.Kind = KindSecret
+		case slices.Contains(alertActions, a.Action):
+			if _, kept := b.d.Store.Group(a.Target); kept {
+				continue // the group tells it
+			}
+			e.Kind, e.Alert = KindAlert, a.Target
+			if a.Action == "add_note" {
+				e.Kind = KindNote
+			}
+		default:
+			e.Kind = KindConfig
+			if store.MachineName.MatchString(a.Target) && filter != nil && filter[a.Target] {
+				e.Machine = a.Target
+			}
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// signInEvents are the attempts to sign in in the window: every one for an administrator, a person's
+// own for a person, none for an agent or a token.
+func (b *Bridge) signInEvents(s *scope, c cursor, n int) []Event {
+	if s.signIns == "" || !s.wants(KindSignIn) || s.narrowed() || s.run != "" {
+		return nil
+	}
+	f := events.Filter{From: s.from, To: s.to, Ascending: true, Limit: n, ActorOrPart: s.actor}
+	c.filter(rankSignIn, &f)
+	if s.signIns != "*" {
+		if s.actor != "" && !ranBy(s.signIns, s.actor) {
+			return nil
+		}
+		f.Actor, f.ActorOrPart = s.signIns, ""
+	}
+	got, err := b.d.Store.SignInsWhere(f)
+	if err != nil {
+		b.d.Log.Warn("timeline: the sign-in log could not be read", "err", err)
+		return nil
+	}
+	out := make([]Event, 0, len(got))
+	for _, si := range got {
+		by := si.Username
+		if si.Agent != "" {
+			by += " / " + si.Agent
+		}
+		out = append(out, Event{At: si.Time, Kind: KindSignIn, By: cleanLine(by), Via: si.Method, Type: si.Kind, Result: si.Result,
+			Text: cleanLine(si.Detail), Target: cleanLine(si.Address), rank: rankSignIn, key: seqKey(si.Seq)})
+	}
+	return out
+}
+
+// ---- summaries
+
+// summary says an event in one line, from its fields.
+func summary(e Event) string {
+	who := e.By
+	if who == "" {
+		who = "someone"
+	}
+	where := ""
+	switch {
+	case e.Machine != "":
+		where = " on " + e.Machine
+	case e.Target != "" && (e.Kind == "session" || e.Kind == KindCommand || e.Kind == KindKube):
+		where = " on " + e.Target
+	}
+	exit := ""
+	if e.Exit != nil {
+		exit = fmt.Sprintf(" (exit %d)", *e.Exit)
+	}
+	var s string
+	switch e.Kind {
+	case "started":
+		s = "the alert started"
+		if e.Target != "" {
+			s += ": " + e.Target
+		}
+	case "notified":
+		s = "people were told on " + e.Via
+	case "buzzed":
+		s = "the people on call were buzzed in Feishu"
+	case "pushover":
+		s = "a Pushover emergency went out (" + e.Result + ")"
+	case "notification":
+		s = strings.TrimSpace("notification on " + e.Via + ": " + e.Result + " " + e.Event)
+	case "acknowledged":
+		s = who + " acknowledged the alert"
+		if e.Text != "" {
+			s += ": " + e.Text
+		}
+	case KindNote:
+		s = who + " left a note: " + e.Text
+	case "silenced":
+		s = who + " silenced the alert"
+		if e.Text != "" {
+			s += ": " + e.Text
+		}
+	case "silence_ended":
+		s = "a silence ended"
+	case "agent":
+		s = "hook " + who + " woke an agent (" + e.Event + "): " + e.Result
+	case "agent_run":
+		s = "the agent run reported " + e.Result + exit
+	case "probe_now":
+		s = who + " had every location check again"
+	case "resolved":
+		s = "the alert resolved"
+	case "heartbeat":
+		s = "heartbeat " + e.ID + " last succeeded" + where
+	case "change":
+		s = "change from " + who + where + ": " + e.Text
+	case "monitor":
+		s = "monitor " + e.Target + " became " + e.Result
+		if e.Text != "" {
+			s += ": " + e.Text
+		}
+	case "session":
+		s = who + " opened a session (" + e.Type + ")" + where
+		if e.Text != "" {
+			s += ": " + e.Text
+		}
+	case KindCommand:
+		s = who + " ran " + e.Text + where + exit
+	case KindSQL:
+		s = who + " sent SQL" + where + ": " + e.Text
+	case KindFile:
+		s = who + " " + e.Type + " " + e.Text + where
+		if e.Result != "" && e.Result != store.TransferOK {
+			s += " (" + e.Result + ")"
+		}
+	case KindKube:
+		s = who + ": " + e.Text
+	case KindSecret, KindConfig, KindAlert:
+		s = who + ": " + e.Type
+		if e.Target != "" {
+			s += " " + e.Target
+		}
+		if e.Text != "" {
+			s += ": " + e.Text
+		}
+	case KindSignIn:
+		s = who + " signed in to " + e.Type + ": " + e.Result
+	default:
+		s = who + ": " + e.Kind
+	}
+	if e.Reason != "" {
+		s += " (why: " + e.Reason + ")"
+	}
+	return cleanLine(s)
+}
+
+// ---- an alert's own timeline
+
+// TimelineFor applies the authenticated principal's machine and session scopes to related sessions.
+func (b *Bridge) TimelineFor(ctx context.Context, p store.Principal, id, before string) (Timeline, error) {
+	return b.AlertTimelineFor(ctx, p, id, before, "", allEvents)
+}
+
+// Timeline returns the alert group id's timeline, over the window of its evidence.
+func (b *Bridge) Timeline(ctx context.Context, id, before string) (Timeline, error) {
+	return b.alertTimeline(ctx, nil, id, before, "", allEvents)
+}
+
+// AlertTimelineFor is a page of the alert group id's own timeline for p: limit events after cursor.
+func (b *Bridge) AlertTimelineFor(ctx context.Context, p store.Principal, id, before, cursor string, limit int) (Timeline, error) {
+	return b.alertTimeline(ctx, &p, id, before, cursor, limit)
+}
+
+func (b *Bridge) alertTimeline(ctx context.Context, p *store.Principal, id, before, from string, limit int) (Timeline, error) {
+	if _, err := parseBefore(before); err != nil {
+		return Timeline{}, err
+	}
+	g, ok := b.d.Store.Group(id)
+	if !ok {
+		return Timeline{}, ErrNotFound
+	}
+	return b.alertTimelineOf(ctx, p, &g, before, from, limit)
+}
+
+// alertTimelineOf is a page of g's own timeline, as read already.
+func (b *Bridge) alertTimelineOf(ctx context.Context, p *store.Principal, g *store.Group, before, from string, limit int) (Timeline, error) {
+	s, err := b.scopeOf(p, TimelineQuery{Alert: g.ID, Before: before, Kinds: alertKinds, Limit: limit}, g)
+	if err != nil {
+		return Timeline{}, err
+	}
+	s.alertExact = true
+	if p != nil {
+		s.status = true // the alert's own: the caller checked its scope
+	}
+	c, err := parseCursor(from)
+	if err != nil {
+		return Timeline{}, err
+	}
+	evs, next := b.collect(ctx, s, c)
+	return Timeline{Alert: b.brief(g), Window: s.window, Heartbeats: b.heartbeats(ctx, g, s.window), Events: evs, Next: next,
+		Untrusted: timelineUntrusted("alert.title", "alert.description", "alert.service", "alert.services", "alert.labels",
+			"heartbeats[].description", "heartbeats[].error")}, nil
 }

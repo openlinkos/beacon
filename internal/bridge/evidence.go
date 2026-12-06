@@ -226,6 +226,7 @@ type ShellCommand struct {
 	Command string    `json:"command"`
 	Exit    *int      `json:"exit,omitempty"`
 	Started time.Time `json:"started"`
+	Offset  float64   `json:"offset,omitempty"` // where it starts in the session's recording, in seconds
 }
 
 // Done is what was done about the group. Machines are those its labels name and those the catalogue
@@ -833,7 +834,7 @@ func (b *Bridge) withCommands(ss []SessionView) {
 		}
 		cs := b.d.ShellCommands(s.ID)
 		for _, c := range cs[max(0, len(cs)-maxShellCommands):] {
-			s.ShellCommands = append(s.ShellCommands, ShellCommand{Command: cleanLine(c.Command), Exit: c.Exit, Started: c.Started})
+			s.ShellCommands = append(s.ShellCommands, ShellCommand{Command: cleanLine(c.Command), Exit: c.Exit, Started: c.Started, Offset: c.Offset})
 		}
 	}
 }
