@@ -794,6 +794,12 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Find a command":     "查找命令",
 	"{shown} of {count}": "{shown} / {count}",
 
+	// The terminal's toolbar: its less frequent actions in a menu, and the tree of machines folded away
+	"More for this terminal": "此终端的更多操作",
+	"One tab at a time":      "一次显示一个标签页",
+	"Hide the machines":      "隐藏机器列表",
+	"Show the machines":      "显示机器列表",
+
 	// The file manager: uploads with their progress, dropped files, and the editor
 	"Uploaded {count} files": "已上传 {count} 个文件",
 	"Upload cancelled; {count} files uploaded before it": "上传已取消；之前已上传 {count} 个文件",

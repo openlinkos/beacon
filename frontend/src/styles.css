@@ -3097,6 +3097,11 @@ dialog.drawer[open] {
   flex-direction: column;
 }
 
+.menu-list.menu-list-start {
+  left: 0;
+  right: auto;
+}
+
 .menu-item {
   display: flex;
   align-items: center;

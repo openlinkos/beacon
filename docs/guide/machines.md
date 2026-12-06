@@ -148,7 +148,7 @@ Open **Sessions**, find the command on `edge-1` and open its page to replay it. 
 
 Without a key of your own, or with a client that has none (a file manager such as FileZilla or WinSCP, a database tool's SSH tunnel), make a **connection token**: a password for one machine as one account, for your own `ssh`, `sftp`, `scp`, `rsync` or any SSH client, as JumpServer has.
 
-1. **Make it.** Open the machine on **Machines** and choose **Connect with your own client** at the foot of its drawer; on **Terminal**, the same button in the toolbar is for the tab's machine. It takes the On call role or above and an access rule that lets you use the machine. Choose the account, how long the token lasts (15 minutes, an hour, 8 hours or 24 hours) and how many times it signs in (once, up to 10 or up to 100), then **Make connection token**. Beacon asks for your password again when you have not signed in recently.
+1. **Make it.** Open the machine on **Machines** and choose **Connect with your own client** at the foot of its drawer; on **Terminal**, the same item in the toolbar's **…** menu is for the tab's machine. It takes the On call role or above and an access rule that lets you use the machine. Choose the account, how long the token lasts (15 minutes, an hour, 8 hours or 24 hours) and how many times it signs in (once, up to 10 or up to 100), then **Make connection token**. Beacon asks for your password again when you have not signed in recently.
 2. **Copy it.** The console shows, once, the user name (`deploy@edge-1`), the password (`lbc_…`) and the lines to copy:
 
    ```bash
