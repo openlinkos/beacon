@@ -451,6 +451,8 @@ type ruleInput struct {
 	Subjects    *[]store.Subject       `json:"subjects"`
 	Machines    *store.MachineSelector `json:"machines"`
 	Clusters    *store.MachineSelector `json:"clusters"`
+	Databases   *store.MachineSelector `json:"databases"`
+	DBAccounts  *[]string              `json:"database_accounts"`
 	Accounts    *[]string              `json:"accounts"`
 	Actions     []string               `json:"actions"` // ignored
 	ValidFrom   *string                `json:"valid_from"`
@@ -495,6 +497,12 @@ func (s *Server) saveAccessRule(w http.ResponseWriter, r *http.Request, who brid
 	}
 	if in.Clusters != nil {
 		rule.Clusters = *in.Clusters
+	}
+	if in.Databases != nil {
+		rule.Databases = *in.Databases
+	}
+	if in.DBAccounts != nil {
+		rule.DatabaseAccounts = *in.DBAccounts
 	}
 	if in.Accounts != nil {
 		rule.Accounts = *in.Accounts
@@ -768,10 +776,10 @@ func (s *Server) commandRecords(w http.ResponseWriter, r *http.Request, p store.
 		for _, c := range out {
 			rows = append(rows, []string{strconv.FormatUint(c.Seq, 10), csvTime(c.Time), c.Actor, c.Person, c.Agent, c.Principal, c.Via, c.Kind,
 				c.Machine, c.Account, c.Command, csvInt(c.Exit), strconv.FormatInt(c.Ms, 10), c.Risk, c.Rule, c.Session,
-				strconv.FormatFloat(c.Offset, 'f', -1, 64), c.Database, c.DatabaseUser, csvBool(c.Prepared)})
+				strconv.FormatFloat(c.Offset, 'f', -1, 64), c.Database, c.DatabaseUser, csvBool(c.Prepared), csvInt64(c.Rows), c.Error})
 		}
 		writeCSV(w, "commands", []string{"seq", "time", "actor", "person", "agent", "principal", "via", "kind", "machine", "account",
-			"command", "exit", "duration_ms", "risk", "rule", "session", "offset", "database", "database_user", "prepared"}, rows, total,
+			"command", "exit", "duration_ms", "risk", "rule", "session", "offset", "database", "database_user", "prepared", "rows", "error"}, rows, total,
 			start+len(out) < total)
 		return
 	}

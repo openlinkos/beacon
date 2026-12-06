@@ -18,6 +18,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/scram/scramtest"
 )
 
 // ---- mongodb: fake servers that speak OP_MSG
@@ -160,7 +162,7 @@ func mongoFailure(code int32, name, msg string) []byte {
 }
 
 func (s *mongoServer) serve(c net.Conn) {
-	var srv *scramServer
+	var srv *scramtest.Server
 	signedIn := false
 	for {
 		h, raw, err := mongoRead(c)
@@ -204,9 +206,9 @@ func (s *mongoServer) serve(c net.Conn) {
 				out = mongoFailure(334, "MechanismUnavailable", "Unable to use "+mech+" based authentication for user")
 				break
 			}
-			srv = newSCRAMServer(h, s.user, password)
-			srv.badSignature = s.badSignature
-			first, ok := srv.first(string(cmd.bin("payload")))
+			srv = scramtest.NewServer(h, s.user, password)
+			srv.BadSignature = s.badSignature
+			first, ok := srv.First(string(cmd.bin("payload")))
 			if !ok {
 				out = mongoFailure(18, "AuthenticationFailed", "Authentication failed.")
 				break
@@ -220,7 +222,7 @@ func (s *mongoServer) serve(c net.Conn) {
 			case signedIn:
 				out = bsonDocument(bsonInt32("conversationId", 1), bsonBool("done", true), bsonBinary("payload", nil), bsonDouble("ok", 1))
 			default:
-				final, ok := srv.final(string(cmd.bin("payload")))
+				final, ok := srv.Final(string(cmd.bin("payload")))
 				if !ok {
 					out = mongoFailure(18, "AuthenticationFailed", "Authentication failed.")
 					break

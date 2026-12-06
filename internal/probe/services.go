@@ -8,6 +8,8 @@ import (
 	"net"
 	"strings"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/scram"
 )
 
 // The service probers (Redis, PostgreSQL, MySQL, MongoDB, MQTT and SMTP, and those of the fifth
@@ -213,6 +215,19 @@ func answerError(format string, args ...any) error {
 
 func configError(format string, args ...any) error {
 	return &stepError{ReasonConfig, fmt.Errorf(format, args...)}
+}
+
+// scramError gives an error of a SCRAM conversation (PostgreSQL's, Kafka's, MongoDB's) its reason:
+// auth for credentials refused or a server that cannot prove it knows the password, protocol for a
+// message that cannot be read.
+func scramError(err error) error {
+	switch {
+	case errors.Is(err, scram.ErrAuth):
+		return &stepError{ReasonAuth, err}
+	case errors.Is(err, scram.ErrProtocol):
+		return &stepError{ReasonProtocol, err}
+	}
+	return err
 }
 
 // serviceRun runs one service check: connect to target (port when it names none), then talk.

@@ -269,6 +269,8 @@ ssh -o SetEnv=BEACON_RUN=0cdfbada62dd/9f3c -o SetEnv="BEACON_REASON=restart the 
 
 ## Reach a database {#databases}
 
+To use a PostgreSQL or MySQL database without holding its password, and to have every statement recorded with its rows or its error even when the server requires TLS, let Beacon keep its login and sign in for you: [Databases](databases.md). This section is the other way, for any database: a forward through a machine to its port, with the client holding the login.
+
 A database is reached through the machine that can reach it, with a forwarded port, which takes access to that machine for the person or agent. For a PostgreSQL server on `db-1`:
 
 ```bash

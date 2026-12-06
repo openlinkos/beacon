@@ -45,11 +45,16 @@ Machines: list_machines (with an ssh_config block for your own ssh, scp and rsyn
 write_file, edit_file and search_files work on enrolled machines you reach; list_sessions and get_session
 show what was done, with the recording and transcript.
 
-What happened: get_timeline reads everything Beacon recorded in a window, by machine, cluster, actor, agent
-run or alert, in time order; get_session with command reads one command's output, with transfer one file's
+What happened: get_timeline reads everything Beacon recorded in a window, by machine, cluster, database, actor,
+agent run or alert, in time order; get_session with command reads one command's output, with transfer one file's
 diff. When a hook woke you, pass run (ALERT/DELIVERY, from the wake) and a one-line reason on the tools that
 act, or send the X-Beacon-Run and X-Beacon-Reason headers: people and agents later find all your run did, and
 why, with get_timeline's run.
+
+Databases: list_machines lists the PostgreSQL and MySQL databases Beacon keeps the logins of that you may
+use; run_command with database runs one SQL statement there and answers its columns and rows, or use your own
+psql or mysql through ssh -L on your own connection (each database's forward): Beacon signs in for you, and
+records every statement with its rows or error. You never hold the database's password.
 
 Kubernetes: no tool here. Use kubectl with a kubeconfig whose server is https://BEACON/k8s/CLUSTER and whose
 token is your own Beacon token (GET /api/v1/kubernetes/clusters/CLUSTER/kubeconfig writes one): Beacon keeps

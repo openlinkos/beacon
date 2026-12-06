@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-6318cdde
+sourceHash: sha256-09a8acb3
 ---
 
 # 运维控制台
@@ -81,6 +81,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 | `/workspace/terminal` | 网页终端：左边是你能访问的机器树，每个会话一个标签，可选登录账号，还有基于 SFTP 的文件管理（`?machine=` 直接打开某台机器）。**并排**同时显示两个标签页；**在所有标签页输入**把你输入的内容发到每个打开的会话，上方有横幅提示，每个会话各自检查、各自记录。**终端外观**（滑块图标）选择字号、字体（控制台的等宽字体、JetBrains Mono、Fira Code、Source Code Pro、Cascadia Mono、Menlo、Consolas 或 DejaVu Sans Mono，需已安装）和主题（跟随控制台的浅色或深色，或深色、浅色、Solarized 深色、Solarized 浅色、高对比度）：每个标签页立即生效，并保存在你的账号里，在你登录的每个浏览器上都一样（`PUT /api/v1/me/preferences`）。**共享**把标签页的会话共享给某个人或做成链接，用于观看或观看并输入，旁边的按钮列出谁加入了，可以移除对方或结束共享（[会话、命令和传输](machines.md#sessions)）。Telnet 设备和其他机器一样在标签页里打开，标着 **Telnet**，没有账号可选，也没有文件管理：Beacon 用它保存的登录信息登录（在机器抽屉的**设备登录信息**里设置），否则由你在它的提示符处登录（[Telnet 设备](machines.md#telnet-devices)） |
 | `/workspace/clusters` | Kubernetes 集群：由 Beacon 保管凭据的集群，显示服务器和凭据类型（从不显示凭据的值）；添加、修改、检查和移除集群，下载带有你自己的 `kubectl` 凭据的 kubeconfig，查看它最近的请求（[Kubernetes 集群](kubernetes.md)）。**打开**进入集群自己的页面 |
 | `/workspace/clusters/{name}/{kind}`、`/workspace/clusters/{name}/{kind}/{namespace}/{object}`、`/workspace/clusters/{name}/pods/{namespace}/{pod}/logs`、`/workspace/clusters/{name}/pods/{namespace}/{pod}/terminal` | 你能使用的集群，以你的身份经由 Beacon 的代理访问：按类型列出它的对象（命名空间、节点、事件、工作负载、Service、Ingress、ConfigMap 以及 Secret 的名称），按命名空间筛选、按名称搜索；对象的 YAML，可以以 JSON 编辑后应用、删除、伸缩或重启；Pod 的日志，可以持续跟随、搜索和下载；Pod 里的终端，会被记录成会话。每个请求都像 `kubectl` 的请求一样留在记录里（[在控制台里操作](kubernetes.md#console)） |
+| `/workspace/databases` | 数据库：Beacon 保管登录凭据的数据库，带着引擎、地址，以及哪些账号保管了登录凭据（从不显示凭据本身）；添加、修改和移除数据库，保管或清除某个账号的登录凭据，给你自己的客户端用的 `ssh` 命令，以你能用的账号 **执行 SQL**，以及在它上面执行过的内容（[数据库](databases.md)） |
 | `/workspace/jobs`、`/workspace/jobs/{id}` | 在多台机器上同时执行的命令，以及每台机器的输出和退出码；或者发送到多台机器同一路径的文件（[向多台机器发送文件](machines.md#send-a-file)） |
 | `/workspace/job-schedules` | 定时作业：每隔若干分钟或按 cron 在机器上运行的命令，每次运行都是一个作业，附最近的运行（[定时作业](machines.md#scheduled-jobs)） |
 | `/workspace/access-rules` | 谁能以哪些账号使用哪些机器，以及哪些 Kubernetes 集群 |

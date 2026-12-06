@@ -666,6 +666,9 @@ type Principal struct {
 	layers []accessLayer // what each layer's rules allow: its own, its owner's (access_rules.go)
 	facts  MachineFacts
 	at     time.Time // when it was resolved
+	// namedCeiling says a ceiling (an OAuth sign-in's consent) named machines rather than all of them: it
+	// reaches no database (databases.go).
+	namedCeiling bool
 }
 
 // Name is how the audit log, the chat and the console name the principal: the person, "person / agent"
@@ -807,14 +810,23 @@ func intersect(a, b []string) []string {
 
 // resolveRules finishes a principal from its layers of access rules (access_rules.go), within ceilings
 // (an OAuth sign-in's consent): its machine access is what every layer and ceiling allows now.
+//
+// A principal whose rules give it databases and no machine keeps machines:ssh: it signs in to the SSH
+// channel to reach them, and the databases' own checks (UsesDatabase) say which.
 func resolveRules(tx kv.Tx, p Principal, now time.Time, layers []accessLayer, ceilings ...MachineAccess) Principal {
 	machines, facts := machineFacts(tx)
 	coarse := make([]MachineAccess, 0, len(layers)+len(ceilings))
 	for _, l := range layers {
 		coarse = append(coarse, l.coarse(machines, facts, now))
 	}
+	ssh := p.Has("machines:ssh")
 	p = resolved(p, now, append(coarse, ceilings...)...)
 	p.layers, p.facts, p.at = layers, facts, now
+	p.namedCeiling = slices.ContainsFunc(ceilings, func(c MachineAccess) bool { return !c.IsAll() })
+	if ssh && !p.Has("machines:ssh") && !p.namedCeiling && len(layers) > 0 &&
+		!slices.ContainsFunc(layers, func(l accessLayer) bool { return !l.selectsDatabases(now) }) {
+		p.Scopes = append(p.Scopes, "machines:ssh")
+	}
 	return p
 }
 

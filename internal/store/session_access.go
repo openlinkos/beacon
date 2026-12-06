@@ -11,12 +11,13 @@ import (
 // machine access is limited (anything short of an owner's) it captures the current enrolments it covers
 // once, so list filters do not need nested reads.
 type SessionAccess struct {
-	metadata bool
-	details  bool
-	every    bool
-	all      bool
-	machines map[string]sessionMachine // the enrolled machines the principal covers
-	clusters map[string]bool           // the clusters it covers (Principal.CoversCluster), for their sessions in pods
+	metadata  bool
+	details   bool
+	every     bool
+	all       bool
+	machines  map[string]sessionMachine // the enrolled machines the principal covers
+	clusters  map[string]bool           // the clusters it covers (Principal.CoversCluster), for their sessions in pods
+	databases map[string]bool           // the databases it covers (Principal.CoversDatabase), for their sessions
 }
 
 type sessionMachine struct {
@@ -38,6 +39,10 @@ func (s *Store) SessionAccess(p Principal) SessionAccess {
 	access.clusters = map[string]bool{}
 	for _, name := range s.ClustersCovered(p) {
 		access.clusters[name] = true
+	}
+	access.databases = map[string]bool{}
+	for _, name := range s.DatabasesCovered(p) {
+		access.databases[name] = true
 	}
 	if p.NoMachines() {
 		return access
@@ -78,6 +83,9 @@ func (a SessionAccess) Visible(r SessionRecord) bool {
 	if cluster, ok := TargetCluster(r.Machine); ok { // a session in a pod: whoever covers its cluster now
 		return a.clusters[cluster]
 	}
+	if database, ok := TargetDatabase(r.Machine); ok { // a session on a database: whoever covers it now
+		return a.databases[database]
+	}
 	m, ok := a.machines[r.Machine]
 	if !ok {
 		return a.all // not enrolled now
@@ -109,6 +117,19 @@ func (a SessionAccess) ClusterTargets() []string {
 	out := make([]string, 0, len(a.clusters))
 	for c := range a.clusters {
 		out = append(out, ClusterTarget(c))
+	}
+	return out
+}
+
+// DatabaseTargets are the record's names (DatabaseTarget) of the databases whose sessions the principal
+// sees, for narrowing records to what it may see; nil for an owner, who sees all of them.
+func (a SessionAccess) DatabaseTargets() []string {
+	if a.every || !a.metadata {
+		return nil
+	}
+	out := make([]string, 0, len(a.databases))
+	for d := range a.databases {
+		out = append(out, DatabaseTarget(d))
 	}
 	return out
 }

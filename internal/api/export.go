@@ -108,6 +108,13 @@ func csvInt(n *int) string {
 	return strconv.Itoa(*n)
 }
 
+func csvInt64(n *int64) string {
+	if n == nil {
+		return ""
+	}
+	return strconv.FormatInt(*n, 10)
+}
+
 // csvBool is a flag in a cell: true, or empty for false.
 func csvBool(b bool) string {
 	if b {

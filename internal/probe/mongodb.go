@@ -22,6 +22,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/scram"
 )
 
 // ---- mongodb
@@ -251,13 +253,13 @@ func readGrowing(r io.Reader, n int) ([]byte, error) {
 
 // signIn signs in as user to the database source with SCRAM (mech SCRAM-SHA-256 or SCRAM-SHA-1).
 func (c *mongoConn) signIn(mech, source, user, password string) error {
-	sc := newSCRAM(sha256.New, user, password)
+	sc := scram.New(sha256.New, user, password)
 	if mech == "SCRAM-SHA-1" {
 		sum := md5.Sum([]byte(user + ":mongo:" + password)) //nolint:gosec // G401: MongoDB's SCRAM-SHA-1, as above
-		sc = newSCRAM(sha1.New, user, hex.EncodeToString(sum[:]))
+		sc = scram.New(sha1.New, user, hex.EncodeToString(sum[:]))
 	}
 	options := bsonElem(0x03, "options", bsonDocument(bsonBool("skipEmptyExchange", true)))
-	_, doc, err := c.run(bsonDocument(bsonInt32("saslStart", 1), bsonString("mechanism", mech), bsonBinary("payload", []byte(sc.clientFirst())),
+	_, doc, err := c.run(bsonDocument(bsonInt32("saslStart", 1), bsonString("mechanism", mech), bsonBinary("payload", []byte(sc.First())),
 		bsonInt32("autoAuthorize", 1), options), source, maxServiceMessage)
 	if err == nil {
 		err = mongoSASLError(mech, doc)
@@ -266,9 +268,9 @@ func (c *mongoConn) signIn(mech, source, user, password string) error {
 		return err
 	}
 	conversation := int32(doc.num("conversationId"))
-	final, err := sc.clientFinal(string(doc.bin("payload")))
+	final, err := sc.Final(string(doc.bin("payload")))
 	if err != nil {
-		return err
+		return scramError(err)
 	}
 	cont := func(payload string) (bsonDoc, error) {
 		_, doc, err := c.run(bsonDocument(bsonInt32("saslContinue", 1), bsonInt32("conversationId", conversation),
@@ -281,8 +283,8 @@ func (c *mongoConn) signIn(mech, source, user, password string) error {
 	if doc, err = cont(final); err != nil {
 		return err
 	}
-	if err := sc.verify(string(doc.bin("payload"))); err != nil {
-		return err
+	if err := sc.Verify(string(doc.bin("payload"))); err != nil {
+		return scramError(err)
 	}
 	for range 2 { // a server that does not skip the empty exchange wants one more message
 		if doc.flag("done") {

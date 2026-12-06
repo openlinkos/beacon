@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/scram"
 )
 
 // ---- kafka
@@ -345,12 +347,12 @@ func (c *kafkaConn) apiVersions() error {
 
 // sasl signs in with SASL by mechanism: PLAIN when empty, or SCRAM-SHA-256 or SCRAM-SHA-512.
 func (c *kafkaConn) sasl(mechanism, user, password string) error {
-	mech, sc := "PLAIN", (*scram)(nil)
+	mech, sc := "PLAIN", (*scram.Client)(nil)
 	switch mechanism {
 	case "scram-sha-256":
-		mech, sc = "SCRAM-SHA-256", newSCRAM(sha256.New, user, password)
+		mech, sc = "SCRAM-SHA-256", scram.New(sha256.New, user, password)
 	case "scram-sha-512":
-		mech, sc = "SCRAM-SHA-512", newSCRAM(sha512.New, user, password)
+		mech, sc = "SCRAM-SHA-512", scram.New(sha512.New, user, password)
 	}
 	if !c.speaks(kafkaSaslHandshake, 1) || !c.speaks(kafkaSaslAuthenticate, 0) {
 		return protocolError("the broker does not speak SaslHandshake v1 and SaslAuthenticate (Kafka 1.0 or later)")
@@ -377,19 +379,19 @@ func (c *kafkaConn) sasl(mechanism, user, password string) error {
 		_, err := c.saslAuthenticate(mech, []byte("\x00"+user+"\x00"+password))
 		return err
 	}
-	serverFirst, err := c.saslAuthenticate(mech, []byte(sc.clientFirst()))
+	serverFirst, err := c.saslAuthenticate(mech, []byte(sc.First()))
 	if err != nil {
 		return err
 	}
-	final, err := sc.clientFinal(string(serverFirst))
+	final, err := sc.Final(string(serverFirst))
 	if err != nil {
-		return err
+		return scramError(err)
 	}
 	serverFinal, err := c.saslAuthenticate(mech, []byte(final))
 	if err != nil {
 		return err
 	}
-	return sc.verify(string(serverFinal))
+	return scramError(sc.Verify(string(serverFinal)))
 }
 
 // saslAuthenticate sends one SaslAuthenticate (v0) and returns what the broker sends back; a refusal

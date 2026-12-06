@@ -55,6 +55,16 @@ func (e *echoer) line(r store.SessionRecord) string {
 		return i18n.T(lang, "transferred files")
 	case "subsystem":
 		return i18n.T(lang, "opened SSH subsystem `%s`", cmd)
+	case KindDatabase:
+		n := 0
+		if r.Database != nil {
+			n = r.Database.Statements
+		}
+		db, _ := store.TargetDatabase(r.Machine)
+		if r.Database != nil && r.Database.Unrecorded != "" {
+			return i18n.T(lang, "used database %s as %s: %d SQL statements recorded, and no more because %s", db, r.Account, n, unrecordedText(lang, r.Database.Unrecorded))
+		}
+		return i18n.T(lang, "used database %s as %s: %d SQL statements", db, r.Account, n)
 	case "forward":
 		if d := r.Database; d != nil {
 			if d.Unrecorded != "" {

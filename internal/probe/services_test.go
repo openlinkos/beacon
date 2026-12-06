@@ -26,6 +26,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/scram/scramtest"
 )
 
 // The service probers against fake servers in the test: each succeeds, and fails with the reason it
@@ -365,15 +367,15 @@ func (f pgFake) serve(c net.Conn) {
 		if !bytes.HasPrefix(first, []byte("SCRAM-SHA-256\x00")) {
 			return
 		}
-		srv := newSCRAMServer(sha256.New, "", f.password)
-		serverFirst, known := srv.first(string(first[len("SCRAM-SHA-256\x00")+4:]))
+		srv := scramtest.NewServer(sha256.New, "", f.password)
+		serverFirst, known := srv.First(string(first[len("SCRAM-SHA-256\x00")+4:]))
 		if !known {
 			return
 		}
 		auth(11, []byte(serverFirst))
 		_, final := readMsg(true)
 		var serverFinal string
-		if serverFinal, ok = srv.final(string(final)); ok {
+		if serverFinal, ok = srv.Final(string(final)); ok {
 			auth(12, []byte(serverFinal))
 		}
 	}
@@ -440,24 +442,6 @@ func TestPostgres(t *testing.T) {
 	bad := Module{Prober: "postgres", Postgres: SQLModule{Query: "SELECT 1"}}
 	if bad.check() == nil {
 		t.Error("a query without a user")
-	}
-}
-
-// TestSCRAMVector checks the client's side of SCRAM-SHA-256 with RFC 7677's example.
-func TestSCRAMVector(t *testing.T) {
-	s := &scram{hash: sha256.New, password: "pencil", nonce: "rOprNGfwEbeRWgbNEkqO", clientFirstBare: "n=user,r=rOprNGfwEbeRWgbNEkqO"}
-	final, err := s.clientFinal("r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096")
-	if err != nil || final != "c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=" {
-		t.Fatalf("client final: %v %s", err, final)
-	}
-	if err := s.verify("v=6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4="); err != nil {
-		t.Error(err)
-	}
-	if err := s.verify("v=AAAA"); err == nil {
-		t.Error("a wrong server signature")
-	}
-	if _, err := (&scram{hash: sha256.New, nonce: "abc"}).clientFinal("r=xyz,s=c2FsdA==,i=1"); err == nil {
-		t.Error("a nonce that does not extend the client's")
 	}
 }
 

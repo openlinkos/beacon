@@ -3,6 +3,8 @@ package sshgate
 import (
 	"encoding/binary"
 	"regexp"
+	"strconv"
+	"strings"
 
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -26,9 +28,26 @@ const (
 	mySSL              = 1 << 11
 	mySecureConnection = 1 << 15
 	myPluginAuthLenenc = 1 << 21
+	myDeprecateEOF     = 1 << 24
 	myZstdCompression  = 1 << 26
 	myQueryAttributes  = 1 << 27
 )
+
+// myMoreResults is the status flag that says another result follows (SERVER_MORE_RESULTS_EXISTS).
+const myMoreResults = 0x0008
+
+// What of an answer a MySQL reader of the answers waits for.
+const (
+	myRespSkip       = iota // nothing: no statement waits, or its answer is told
+	myRespFirst             // the answer's first packet: OK, ERR, a file asked for, or a result's column count
+	myRespColumns           // a result's column definitions
+	myRespColumnsEOF        // the EOF after them, without CLIENT_DEPRECATE_EOF
+	myRespRows              // a result's rows, until its EOF or OK
+)
+
+// myAnswerKeep is how much of a packet of the server's answer a reader of the answers keeps: an OK's,
+// an EOF's or an error's fields.
+const myAnswerKeep = 1 << 10
 
 // Commands the inspector reads.
 const (
@@ -62,6 +81,18 @@ type mysql struct {
 	skip    int64  // bytes of a packet passed over still to come
 	srvCaps uint32 // what the server can do
 	caps    uint32 // what the client and the server agreed on
+
+	// The server's packets, for a reader of the answers: the one being read (spart its header or its
+	// payload, slen its length), the bytes of it passed over still to come and those to pass over once
+	// what is kept of it is read, whether the last was 16 MiB less one (so the next continues it), what
+	// of the answer comes next, and a result's columns and rows counted so far.
+	sin               unit
+	spart, slen       int
+	sskip, sskipAfter int64
+	sfull             bool
+	resp              int
+	cols              uint64
+	rows              int64
 }
 
 func newMySQL() *mysql {
@@ -71,13 +102,27 @@ func newMySQL() *mysql {
 	return m
 }
 
+// newMySQLAnswers reads a connection Beacon signed in on itself as user to database, with the
+// capabilities both sides agreed on, from its first command on, the server's answers too.
+func newMySQLAnswers(user, database string, caps uint32) *mysql {
+	m := &mysql{r: dbReading{server: true, answers: true}, stage: myCommands, caps: caps, srvCaps: caps}
+	m.r.signedIn(user, database)
+	m.in.want(4)
+	m.sin.want(4)
+	return m
+}
+
 func (m *mysql) state() *dbReading { return &m.r }
 
 // le24 is a packet's 3-byte length.
 func le24(b []byte) int { return int(b[0]) | int(b[1])<<8 | int(b[2])<<16 }
 
-// server reads the server's greeting; after it, nothing the inspector needs.
+// server reads the server's greeting; after it, nothing the inspector needs, unless it reads the answers.
 func (m *mysql) server(b []byte) {
+	if m.r.answers {
+		m.serverPackets(b)
+		return
+	}
 	for len(b) > 0 && m.stage == myGreeting && !m.r.done {
 		var complete bool
 		if b, complete = m.srv.fill(b); !complete {
@@ -170,6 +215,8 @@ func (m *mysql) header() {
 	case m.length == 0:
 		m.r.stop(store.UnrecordedUnknown)
 	default:
+		m.r.command() // the answer to the command before is told
+		m.resp = myRespFirst
 		m.part, m.in.need = myCommand, 5
 	}
 }
@@ -214,12 +261,12 @@ func (m *mysql) payload(b []byte) {
 				return
 			}
 		}
-		m.r.statement(q, false)
+		m.r.statementIn(q, false, false)
 		if db := useDatabase.FindSubmatch(q); db != nil { // the statements after it go to that database
 			m.r.database = string(db[1]) + string(db[2])
 		}
 	case myStmtPrepare:
-		m.r.statement(b[1:], true)
+		m.r.statementIn(b[1:], true, false)
 	case myInitDB:
 		m.r.database = string(b[1:])
 	case myChangeUser:
@@ -415,4 +462,151 @@ func binarySize(t byte, b []byte) (int, bool) {
 		return len(b) - len(rest) + int(n), true
 	}
 	return 0, false
+}
+
+// serverPackets reads the server's packets, for a reader of the answers, keeping of each what an answer
+// is told by.
+func (m *mysql) serverPackets(b []byte) {
+	for len(b) > 0 && !m.r.done {
+		if m.sskip > 0 {
+			k := min(m.sskip, int64(len(b)))
+			m.sskip -= k
+			b = b[k:]
+			continue
+		}
+		var complete bool
+		if b, complete = m.sin.fill(b); !complete {
+			return
+		}
+		if m.spart == myPayload {
+			m.answer(m.sin.buf, m.slen)
+			m.spart, m.sskip, m.sskipAfter = myHeader, m.sskipAfter, 0
+			m.sin.want(4)
+			continue
+		}
+		n := le24(m.sin.buf)
+		continued := m.sfull
+		m.sfull = n == 0xffffff
+		if continued { // the rest of a packet of 16 MiB or more: nothing to tell
+			m.sskip = int64(n)
+			m.sin.want(4)
+			continue
+		}
+		keep := min(n, myAnswerKeep)
+		m.slen, m.sskipAfter = n, int64(n-keep)
+		if keep == 0 {
+			m.answer(nil, 0)
+			m.sskip, m.sskipAfter = m.sskipAfter, 0
+			m.sin.want(4)
+			continue
+		}
+		m.spart = myPayload
+		m.sin.want(keep)
+	}
+}
+
+// answer reads one packet of the server's answer to the command whose unit waits (p is what is kept of
+// it, n its length): an OK, an error, a result's column count, definitions, rows and its end.
+func (m *mysql) answer(p []byte, n int) {
+	u := m.r.head()
+	if u == nil || len(u.statements) == 0 || m.resp == myRespSkip {
+		return
+	}
+	var first byte
+	if len(p) > 0 {
+		first = p[0]
+	}
+	deprecateEOF := m.caps&myDeprecateEOF != 0
+	switch m.resp {
+	case myRespFirst:
+		switch {
+		case first == 0x00 && u.statements[len(u.statements)-1].prepared: // prepared: its definitions follow
+			m.r.completed(-1)
+			m.end()
+		case first == 0x00:
+			rows, status := myOK(p[1:])
+			m.r.completed(rows)
+			if status&myMoreResults == 0 {
+				m.end()
+			}
+		case first == 0xff:
+			m.r.failed(myErr(p))
+			m.end()
+		case first == 0xfb: // a file asked for: the client sends it, then the server says OK or why not
+		case first == 0xfe && n < 9:
+			m.end()
+		default:
+			cols, _, ok := lenenc(p)
+			if !ok || cols == 0 {
+				m.end()
+				return
+			}
+			m.cols, m.rows, m.resp = cols, 0, myRespColumns
+		}
+	case myRespColumns:
+		if m.cols--; m.cols == 0 {
+			m.resp = myRespColumnsEOF
+			if deprecateEOF {
+				m.resp = myRespRows
+			}
+		}
+	case myRespColumnsEOF:
+		m.resp = myRespRows
+	case myRespRows:
+		switch {
+		case first == 0xff:
+			m.r.failed(myErr(p))
+			m.end()
+		case first == 0xfe && (deprecateEOF && n < 0xffffff || n < 9):
+			m.r.completed(m.rows)
+			var status uint16
+			if deprecateEOF {
+				_, status = myOK(p[1:])
+			} else if len(p) >= 5 {
+				status = binary.LittleEndian.Uint16(p[3:5])
+			}
+			m.resp = myRespFirst
+			if status&myMoreResults == 0 {
+				m.end()
+			}
+		default:
+			m.rows++
+		}
+	}
+}
+
+// end tells the answer's end.
+func (m *mysql) end() {
+	m.r.ended()
+	m.resp = myRespSkip
+}
+
+// myOK reads an OK packet's body: its affected rows and its status flags.
+func myOK(b []byte) (int64, uint16) {
+	rows, rest, ok := lenenc(b)
+	if !ok {
+		return -1, 0
+	}
+	if _, rest, ok = lenenc(rest); !ok || len(rest) < 2 {
+		return int64(min(rows, 1<<62)), 0
+	}
+	return int64(min(rows, 1<<62)), binary.LittleEndian.Uint16(rest)
+}
+
+// myErr reads an error packet: its code, its SQLSTATE and its message, cut at 500 characters.
+func myErr(p []byte) string {
+	if len(p) < 3 {
+		return "error"
+	}
+	code := binary.LittleEndian.Uint16(p[1:3])
+	msg := p[3:]
+	state := ""
+	if len(msg) >= 6 && msg[0] == '#' {
+		state, msg = dbName(string(msg[1:6])), msg[6:]
+	}
+	text := strings.Join(strings.Fields(strings.ToValidUTF8(string(msg), "?")), " ")
+	if r := []rune(text); len(r) > 500 {
+		text = string(r[:500]) + "…"
+	}
+	return strings.TrimSpace(strconv.Itoa(int(code)) + " " + state + " " + text)
 }

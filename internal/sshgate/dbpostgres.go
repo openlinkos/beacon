@@ -2,6 +2,8 @@ package sshgate
 
 import (
 	"encoding/binary"
+	"strconv"
+	"strings"
 
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -36,11 +38,32 @@ type postgres struct {
 	in    unit   // the client's packet or message being read
 	typ   byte   // the type of the message whose body is being read; 0 while a header is
 	skip  int64  // bytes of a message passed over still to come
+
+	// The server's messages, for a reader of the answers: the one being read, its type (0 while its
+	// header is), the bytes of it passed over still to come, and those to pass over once what is kept
+	// of it is read.
+	sin               unit
+	styp              byte
+	sskip, sskipAfter int64
 }
 
 func newPostgres() *postgres {
 	p := &postgres{r: dbReading{server: true}}
 	p.in.want(8)
+	return p
+}
+
+// pgAnswerKeep is how much of a message the server answers with a reader of the answers keeps: a
+// command's tag, an error's fields.
+const pgAnswerKeep = 8 << 10
+
+// newPostgresAnswers reads a connection Beacon signed in on itself as user to database, from its first
+// message on, the server's answers too.
+func newPostgresAnswers(user, database string) *postgres {
+	p := &postgres{r: dbReading{server: true, answers: true}, stage: pgMessages}
+	p.r.signedIn(user, database)
+	p.in.want(5)
+	p.sin.want(5)
 	return p
 }
 
@@ -50,6 +73,10 @@ func (p *postgres) state() *dbReading { return &p.r }
 // nothing else, and after it nothing the inspector needs.
 func (p *postgres) server(b []byte) {
 	if p.r.done || len(b) == 0 {
+		return
+	}
+	if p.r.answers {
+		p.serverMessages(b)
 		return
 	}
 	if p.stage != pgAnswer {
@@ -176,7 +203,11 @@ func (p *postgres) message() {
 			p.typ = t
 			p.in.want(int(n - 4))
 		}
-	case 'B', 'C', 'c', 'd', 'D', 'E', 'f', 'F', 'H', 'p', 'S', 'X':
+	case 'S': // sync: the extended protocol's messages since the last one have their answer
+		p.r.sync()
+		p.skip = n - 4
+		p.in.want(5)
+	case 'B', 'C', 'c', 'd', 'D', 'E', 'f', 'F', 'H', 'p', 'X':
 		// bind, close, COPY done and data, describe, execute, COPY failed, a function call, flush, a
 		// password or other answer to the server's authentication, sync, terminate: no statement
 		p.skip = n - 4
@@ -202,5 +233,99 @@ func (p *postgres) body(t byte, b []byte) {
 		p.r.stop(store.UnrecordedUnknown)
 		return
 	}
-	p.r.statement(q, t == 'P')
+	p.r.statementIn(q, t == 'P', t == 'Q')
+}
+
+// serverMessages reads the server's messages, for a reader of the answers: a command completed (its tag
+// says its rows), an error (its code and message) and ready for a query (the answer ends). The rest are
+// passed over, at any size.
+func (p *postgres) serverMessages(b []byte) {
+	for len(b) > 0 && !p.r.done {
+		if p.sskip > 0 {
+			k := min(p.sskip, int64(len(b)))
+			p.sskip -= k
+			b = b[k:]
+			continue
+		}
+		var complete bool
+		if b, complete = p.sin.fill(b); !complete {
+			return
+		}
+		if p.styp != 0 {
+			p.answer(p.styp, p.sin.buf)
+			p.styp, p.sskip, p.sskipAfter = 0, p.sskipAfter, 0
+			p.sin.want(5)
+			continue
+		}
+		t := p.sin.buf[0]
+		n := int64(binary.BigEndian.Uint32(p.sin.buf[1:5])) - 4
+		if n < 0 || n > pgMaxMessage {
+			p.r.stop(store.UnrecordedUnknown)
+			return
+		}
+		switch t {
+		case 'C', 'E', 'Z':
+			keep := min(n, pgAnswerKeep)
+			if keep == 0 {
+				p.answer(t, nil)
+				p.sin.want(5)
+				continue
+			}
+			p.styp, p.sskipAfter = t, n-keep
+			p.sin.want(int(keep))
+		default:
+			p.sskip = n
+			p.sin.want(5)
+		}
+	}
+}
+
+// answer reads one of the server's messages an answer is told by.
+func (p *postgres) answer(t byte, body []byte) {
+	switch t {
+	case 'C':
+		tag, _, _ := cutNUL(body)
+		p.r.completed(tagRows(string(tag)))
+	case 'E':
+		code, msg := pgFields(body)
+		p.r.failed(strings.TrimSpace(code + " " + msg))
+	case 'Z':
+		p.r.ended()
+	}
+}
+
+// tagRows is the rows a command's tag says (SELECT 3, INSERT 0 2, UPDATE 1, COPY 5); -1 for a tag that
+// says none.
+func tagRows(tag string) int64 {
+	f := strings.Fields(tag)
+	if len(f) < 2 {
+		return -1
+	}
+	n, err := strconv.ParseInt(f[len(f)-1], 10, 64)
+	if err != nil || n < 0 {
+		return -1
+	}
+	return n
+}
+
+// pgFields reads an error's code and message, the message cut at 500 characters.
+func pgFields(body []byte) (code, msg string) {
+	for len(body) > 1 {
+		field := body[0]
+		v, rest, ok := cutNUL(body[1:])
+		if !ok {
+			break
+		}
+		switch field {
+		case 'C':
+			code = dbName(string(v))
+		case 'M':
+			msg = string(v)
+		}
+		body = rest
+	}
+	if r := []rune(strings.ToValidUTF8(msg, "?")); len(r) > 500 {
+		msg = string(r[:500]) + "…"
+	}
+	return code, strings.Join(strings.Fields(msg), " ")
 }
