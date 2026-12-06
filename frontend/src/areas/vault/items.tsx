@@ -96,7 +96,7 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
 
   const newButton = (
     <Menu
-      label={t('New item')}
+      label={t('Choose the type of the new item')}
       items={itemTypes.map(x => ({ label: t(x.label), icon: x.icon, onSelect: () => setEditing({ type: x.type }) }))}
     />
   )
