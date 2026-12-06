@@ -54,7 +54,7 @@ Lists show the newest first, 50 to a page. Every filter is a link, so every view
 
 Use the **Overview** to check what needs attention. Each page in the sidebar manages one kind of thing and is named after it; what a thing can do is on its own page (the browser terminal is part of a machine, an agent's tokens are part of the agent). The sidebar groups the pages:
 
-- **Monitoring**: **Monitors**, **Alerts** (with silences and resolved alerts as views), **Status pages**, **Maintenance**, **Probe locations** and **Notification channels**.
+- **Monitoring**: **Monitors**, **Alerts** (with resolved alerts as a view), **Silences**, **Status pages**, **Maintenance**, **Probe locations** and **Notification channels**.
 - **Machines**: **Machines**, **Terminal**, **Kubernetes clusters**, **Jobs** and **Access rules**.
 - **Vault**: **Items**, **Collections**, **Send**, **Emergency access**, **Tools** (the generator, import and export) and **Reports**.
 - **Audit**: the **Timeline** ([Reconstruct what happened](reconstruct.md)), **Sessions**, **Command records**, **File transfers**, **Sign-ins**, the **Audit log** and **Changes**.
@@ -67,7 +67,8 @@ Your own profile, password, two-factor sign-in, passkeys and security keys, reme
 | Page | What it shows |
 | --- | --- |
 | `/workspace/` (`/console`) | Overview across the three products: monitors up, down, pending, in maintenance and paused, alerts awaiting a person, what is firing, maintenance, the machines and who is on them now, the vault's health, and the latest changes of state ([below](#the-overview)) |
-| `/workspace/alerts`, `/workspace/alerts/{id}`, `/workspace/alerts/{id}/episodes/{episode}` | Alerts in the views **Firing**, **Unacknowledged**, **Silenced**, **Resolved** (with the **Incident history**) and **Silences** (`?view=`); each alert's page ([below](#the-alerts-page)) handles acknowledgement, taking over, notes, silences, checking again and share links. `/workspace/incidents` and `/workspace/silences` lead here |
+| `/workspace/alerts`, `/workspace/alerts/{id}`, `/workspace/alerts/{id}/episodes/{episode}` | Alerts in the views **Firing**, **Unacknowledged**, **Silenced** and **Resolved** (with the **Incident history**) (`?view=`); each alert's page ([below](#the-alerts-page)) handles acknowledgement, taking over, notes, silences, checking again and share links. `/workspace/incidents` leads here |
+| `/workspace/silences` | Silences: what each covers, why, by whom, until when and its state ([below](#silences-and-maintenance)). `/workspace/alerts?view=silences`, the view it was before, leads here |
 | `/workspace/monitors`, `/workspace/monitors/{id}`, `/workspace/monitors/new` | Monitors of every type with their state, heartbeats, uptime, response times, locations and events; add, edit, clone, pause, resume, check now and remove them ([below](#monitors-and-status-pages)) |
 | `/workspace/status-pages`, `/workspace/status-pages/{name}` | Public status pages: add one, and edit and publish it in place ([below](#monitors-and-status-pages)) |
 | `/workspace/maintenance` | Maintenance: once, until ended, every so many days, weekly, monthly or by cron |
@@ -133,7 +134,7 @@ Enrolling or explicitly replacing a machine starts a new history. Restoring sett
 
 ### Silences and maintenance {#silences-and-maintenance}
 
-The **Silences** view of **Alerts** and the **Maintenance** page are what keeps alerts from paging people:
+The **Silences** and **Maintenance** pages are what keeps alerts from paging people:
 
 - **Maintenance.** **Current and planned** shows what is in force and to come, **Past** what ended or was called off. Each shows its title and monitors, its state (**In progress**, **Planned**, and **Announced only** for an agent's), how it repeats, its next occurrence and who planned it.
 - **Silences** lists the silences as Alertmanager holds them: what each covers, why, by whom, until when and its state (**Active**, **Pending** or **Expired**). An agent's or a token's silence is recorded but still lets people be notified.

@@ -11,6 +11,7 @@ export function movedTarget(route: string, url: URL): string {
   if (outcome) return '/workspace/incidents/' + encodeURIComponent(outcome)
   if (route.startsWith('incident-outcomes/')) return '/workspace/incidents/' + route.slice('incident-outcomes/'.length)
   if (route === 'changes' && url.searchParams.get('view') === 'versions') return '/workspace/changes#versions'
+  if (route === 'alerts' && url.searchParams.get('view') === 'silences') return '/workspace/silences'
   if (route === 'settings' && url.hash === '#drill') return '/workspace/alerts'
   if (route === 'silences' && url.hash === '#maintenance') return '/workspace/maintenance'
   if (route === 'monitors' && url.hash === '#resources') return '/workspace/monitors?type=expiring'
