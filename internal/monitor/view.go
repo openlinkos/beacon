@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"time"
@@ -217,20 +218,21 @@ func (e *Evaluator) Events(id string, limit int) []Event {
 	return out
 }
 
-// RecentEvents are the changes of every monitor since from, the newest first, at most limit, each with
-// its monitor's id.
+// RecentEvents are the changes of every monitor since from, the newest first (at the same moment, the
+// one recorded later first), at most limit, each with its monitor's id.
 func (e *Evaluator) RecentEvents(from time.Time, limit int) []MonitorEvent {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var out []MonitorEvent
-	for id, s := range e.states {
-		for _, ev := range s.Events {
-			if !ev.At.Before(from) {
-				out = append(out, MonitorEvent{Monitor: id, Event: ev})
+	for _, id := range slices.Sorted(maps.Keys(e.states)) {
+		evs := e.states[id].Events
+		for i := len(evs) - 1; i >= 0; i-- {
+			if !evs[i].At.Before(from) {
+				out = append(out, MonitorEvent{Monitor: id, Event: evs[i]})
 			}
 		}
 	}
-	slices.SortFunc(out, func(a, b MonitorEvent) int { return b.At.Compare(a.At) })
+	slices.SortStableFunc(out, func(a, b MonitorEvent) int { return cmp.Or(b.At.Compare(a.At), cmp.Compare(b.Seq, a.Seq)) })
 	if len(out) > limit {
 		out = out[:limit]
 	}

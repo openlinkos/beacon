@@ -67,12 +67,13 @@ type Deps struct {
 	Runbooks string
 }
 
-// Evaluator holds every monitor's state.
+// Evaluator holds every monitor's state; seq is the last change of state's Seq.
 type Evaluator struct {
 	d      Deps
 	mu     sync.Mutex
 	states map[string]*state
 	dirty  map[string]bool
+	seq    uint64
 }
 
 // New makes an evaluator with the states the store holds.
@@ -101,7 +102,7 @@ func (e *Evaluator) Reload() {
 		e.d.Log.Error("monitor states could not be read; starting from what is in memory", "err", err)
 		return
 	}
-	states := map[string]*state{}
+	states, seq := map[string]*state{}, uint64(0)
 	for id, b := range raw {
 		s := &state{}
 		if err := json.Unmarshal(b, s); err != nil {
@@ -114,10 +115,13 @@ func (e *Evaluator) Reload() {
 		if s.Alerts == nil {
 			s.Alerts = map[string]*alertState{}
 		}
+		for _, ev := range s.Events {
+			seq = max(seq, ev.Seq)
+		}
 		states[id] = s
 	}
 	e.mu.Lock()
-	e.states, e.dirty = states, map[string]bool{}
+	e.states, e.dirty, e.seq = states, map[string]bool{}, max(e.seq, seq)
 	e.mu.Unlock()
 }
 
@@ -344,7 +348,7 @@ func (e *Evaluator) settle(m Monitor, s *state, at time.Time, locs map[string]st
 	}
 	// A retry is not news; nor is a recovery from one.
 	if next != StatusPending && (s.Status != StatusPending || next != StatusUp) {
-		s.addEvent(ev)
+		e.record(s, ev)
 	}
 	s.Status, s.Since, s.Reason = next, at, reason
 }
@@ -539,8 +543,15 @@ func (e *Evaluator) setState(s *state, next, reason string, failing []string, at
 	if !s.Since.IsZero() && s.Status != StatusUnknown {
 		ev.DurationSeconds = at.Sub(s.Since).Seconds()
 	}
-	s.addEvent(ev)
+	e.record(s, ev)
 	s.Status, s.Since, s.Reason = next, at, reason
+}
+
+// record keeps a change of s's state, numbered in the order changes are recorded; e.mu is held.
+func (e *Evaluator) record(s *state, ev Event) {
+	e.seq++
+	ev.Seq = e.seq
+	s.addEvent(ev)
 }
 
 // The alerts a monitor raises, by name.
