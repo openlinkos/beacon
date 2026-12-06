@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-1081bedd
+sourceHash: sha256-bf1b8673
 ---
 
 # 数据库
@@ -80,13 +80,13 @@ Beacon 怎样登录各个引擎：
 - **MySQL 和 MariaDB**：`caching_sha2_password`（它的完整认证走 TLS，或者用服务器的 RSA 公钥加密）、`mysql_native_password`，或者只在 TLS 上用 `mysql_clear_password`。
 - **SQL Server**：SQL Server 身份验证（服务器自己的登录名，不是 Windows 的）。`tls` 为 `require` 或 `verify` 时，Beacon 在 PRELOGIN 里请求加密，并按服务器的回答去做：全部走 TLS（TLS 1.2，由 TDS 7 承载），或者在服务器关闭了加密时，只让携带密码的 LOGIN7 走 TLS。`tls` 为 `off`、而服务器照样加密时，不检查它的证书，SQL Server 自己的客户端也不检查。
 - **MongoDB**：SCRAM-SHA-256，或者对只有 SCRAM-SHA-1 的用户用 SCRAM-SHA-1，向认证源（auth source）认证，并检查服务器的证明。需要 MongoDB 3.6 或更高版本。
-- **Redis**：对 Redis 访问控制列表（ACL）里的用户用 `AUTH user password`（Redis 6 及以后），登录凭据的用户名为空时用 `AUTH password`（`requirepass`）；然后 `SELECT` 默认数据库。
+- **Redis**：对 Redis 访问控制列表（ACL）里的用户用 `AUTH user password`（Redis 6 及以后）。用 `requirepass` 时，以用户名 `default` 和这个密码保管登录凭据：Beacon 用 `AUTH password` 登录，每个 Redis 都认得这种写法，Redis 5 及更早的版本也一样。然后 `SELECT` 默认数据库。
 
 在数据库里给每个账号分配你希望人和 Agent 通过它拥有的权限，比如只读账号用 `GRANT SELECT`、MongoDB 的 `read` 角色，或者带 `+@read` 的 Redis ACL 用户。Beacon 不另加限制。
 
 ### 检查登录凭据 {#check}
 
-登录凭据一保管好就会检查一次，之后在 **登录凭据** 里每个账号旁的 **检查** 可以再查：Beacon 按执行语句的路径到达服务器（从它的主机或经那台机器，按数据库的 TLS 设置），用保管的凭据登录后随即退出，不执行任何语句，也不打开会话。它会说出是否登录成功（附服务器版本：PostgreSQL、MySQL 和 SQL Server 取自登录过程，MongoDB 取自 `buildInfo`，Redis 取自 `INFO server`），否则说明原因：没有保管登录凭据、服务器无法到达、TLS 失败、登录被拒（用服务器自己的话），或者应答的一方不讲这个引擎的协议。密码错了，在这里就能看出来，而不是等到第一次使用时。通过 API 是 `POST /api/v1/databases/orders/accounts/ro/check`，能以这个账号使用数据库的人或能修改数据库的人都可以调用；每次检查都写入审计日志（`database_check`），回答里不含登录凭据的任何内容。
+登录凭据一保管好就会检查一次，之后在 **登录凭据** 里每个账号旁的 **检查** 可以再查：Beacon 按执行语句的路径到达服务器（从它的主机或经那台机器，按数据库的 TLS 设置），用保管的凭据登录后随即退出，不执行任何语句，也不打开会话。它会说出是否登录成功（附服务器版本：PostgreSQL、MySQL 和 SQL Server 取自登录过程，MongoDB 取自 `buildInfo`，Redis 取自 `INFO server`，不能执行 `INFO` 的 Redis 账号则取自 `HELLO`），否则说明原因：没有保管登录凭据、服务器无法到达、TLS 失败、登录被拒（用服务器自己的话），或者应答的一方不讲这个引擎的协议。密码错了，在这里就能看出来，而不是等到第一次使用时。通过 API 是 `POST /api/v1/databases/orders/accounts/ro/check`，能以这个账号使用数据库的人或能修改数据库的人都可以调用；每次检查都写入审计日志（`database_check`），回答里不含登录凭据的任何内容。
 
 ## 让人和 Agent 使用它 {#access}
 
@@ -151,7 +151,7 @@ redis-cli -p 16379
 每个引擎的客户端都有自己的登录方式，Beacon 一一应答：
 
 - **SQL Server。** Beacon 回答客户端的 PRELOGIN，说自己没有加密，再读取它的 LOGIN7：其中的用户名指定账号，数据库（`-d`）指定数据库，而它的密码（`sqlcmd` 要求有一个，写什么都行）会被跳过。`-No`（驱动程序用 `Encrypt=Optional`）让客户端在不加密的情况下继续；要求加密的客户端（`-N m`、`-N s`、TDS 8 的严格加密）会放弃。Beacon 用一个和客户端相仿的 LOGIN7（同样的 TDS 版本、包大小、选项和名称）登录服务器，好让服务器的回答（Beacon 把它转回去）适合这个客户端。不应答 Windows 身份验证。
-- **MongoDB。** 驱动程序的 `hello` 发往服务器（Beacon 已经拨通它，但还没有登录），服务器的回答再转回来，去掉其中会让客户端登录或压缩连接的部分（`saslSupportedMechs`、`speculativeAuthenticate`、`compression`）。驱动程序会打开一些只用来监视服务器的连接，只说 `hello`、别的什么都不说：这些连接就这样应答，不算会话。第一条其他命令让 Beacon 以这个账号登录，然后再发往服务器。要在几个账号中指定一个，用 PLAIN 和任意密码登录，Beacon 自己应答它：`mongosh "mongodb://ro:beacon@127.0.0.1:17017/shop?directConnection=true&authMechanism=PLAIN&authSource=%24external"`。SCRAM（给出用户时 `mongosh` 的默认方式）会被拒绝，并附一条说明原因的消息：它会要 Beacon 证明一个它并不持有的密码。
+- **MongoDB。** 驱动程序的 `hello` 发往服务器（Beacon 已经拨通它，但还没有登录），服务器的回答再转回来，去掉其中会让客户端登录或压缩连接的部分（`saslSupportedMechs`、`speculativeAuthenticate`、`compression`）。驱动程序会打开一些只用来监视服务器的连接，只说 `hello`、别的什么都不说：这些连接就这样应答，驱动程序保持多久就保持多久，服务器以流式发来的对等待型 `hello` 的回答随来随转，它们也不算会话。第一条其他命令让 Beacon 以这个账号登录，然后再发往服务器。要在几个账号中指定一个，用 PLAIN 和任意密码登录，Beacon 自己应答它：`mongosh "mongodb://ro:beacon@127.0.0.1:17017/shop?directConnection=true&authMechanism=PLAIN&authSource=%24external"`。SCRAM（给出用户时 `mongosh` 的默认方式）会被拒绝，并附一条说明原因的消息：它会要 Beacon 证明一个它并不持有的密码。
 - **Redis。** Redis 没有握手，所以 Beacon 在转发客户端的命令时自己读它们。第一条命令里的用户名指定账号（`redis-cli --user ro --pass beacon` 发送 `AUTH ro beacon`）；没有用户名时，Beacon 选你能用的那一个。客户端想等多久，Beacon 就等这第一条命令多久，就像 `redis-cli` 等你敲入一行。每条 `AUTH`，以及 `HELLO` 里的 `AUTH`，都换上 Beacon 保管的登录凭据、而不是客户端给的内容再转发，这样服务器照常回答它，连接也一直以这个账号登录。`-n` 和 `SELECT` 照常选择数据库。
 
 ## 执行一条语句 {#run}
@@ -189,8 +189,9 @@ REST API 对应的是 `POST /api/v1/databases/orders/run`，参数有 `statement
   - SQL Server：批处理的文本；RPC 的语句（`sp_executesql` 的、预备语句的），按名称调用的存储过程记为 `EXEC` 加上过程名；事务管理器的请求记为它所代表的语句（`BEGIN TRANSACTION`、`COMMIT TRANSACTION`）。
   - MongoDB：命令名和它的集合，对读写文档的命令再加上它的过滤条件（`find orders {"state":"open"}`：`find` 的 filter，`count` 和 `findAndModify` 的 query，`update` 和 `delete` 的第一个 `q`，`aggregate` 的 pipeline）；命令写入的文档只计数、不保留（`insert orders [3 documents]`）；其他命令记下它的其余字段。名字看起来像机密的值（`pwd`、`password`、`token`、`secret`、`credential`、API 密钥或私钥）记为 `***`，驱动程序自己添加的字段（`lsid`、`$clusterTime`、`$readPreference`）不记。
   - Redis：命令和它的参数，按 `redis-cli` 显示的方式加引号；命令写入的值不保留，只记大小（`SET session:42 [118 bytes] EX 3600`；`HSET`、`LPUSH`、`MSET` 写入的值和 `XADD` 字段的值，`PUBLISH` 的消息，`EVAL` 的参数）：它们是数据，就像语句绑定的参数一样。键、读取的字段和选项都保留。超过 16 KiB 的参数按大小记录。
+  - 不是 JSON 的 MongoDB 命令（`mongosh` 自己的写法，如 `{createUser: "app", pwd: "…"}`）或引号没有闭合的 Redis 命令行不会执行，只按第一个词和大小记录（`createUser [beacon: not read as a command, 55 bytes]`）：Beacon 分辨不出其余的词里哪个是密码。
 - **它的输出**（`GET /api/v1/commands/{seq}/output`，`get_session` 带 `command`）：Beacon 执行的语句，输出是结果的文本（MongoDB 和 Redis 是回答里的回复，写成缩进的 JSON），最多 10,000 行、1 MiB，因为这就是 Beacon 给执行者看到的内容，和保留命令的输出一样，读记录的人能看到 Agent 当时看到的东西。你自己的客户端发出的语句，输出是一行，说明它的行数、回复的类型或错误，以及耗时：这些行发给了你的客户端，不会保留，因为一个转发可以带走整个数据库的转储，保留它就等于把数据库复制进 Beacon 的记录。
-- **从不记录**密码（没有人能读回它，任何记录都不含它）、预备语句或 RPC 绑定的参数值（其中可能有机密）、`COPY`、`LOAD DATA LOCAL INFILE` 和 SQL Server 批量加载的数据、MongoDB 写入的文档，以及 Redis 写入的值。语句或命令设置的机密尽可能记录成 `***`：`PASSWORD`、`SECRET` 或 `IDENTIFIED BY` 之后的字面量（`CREATE LOGIN app WITH PASSWORD = '***'`），Redis 的 `AUTH` 和 `HELLO … AUTH`、`CONFIG SET requirepass` 和 `masterauth`、`ACL SETUSER` 的密码和哈希（`>***`）、`MIGRATE` 的 `AUTH`，以及 MongoDB 的 `createUser` 和 `updateUser`（`pwd`）。超过 16 KiB 的语句会被截断，并带上标记。
+- **从不记录**密码（没有人能读回它，任何记录都不含它）、预备语句或 RPC 绑定的参数值（其中可能有机密）、`COPY`、`LOAD DATA LOCAL INFILE` 和 SQL Server 批量加载的数据、MongoDB 写入的文档，以及 Redis 写入的值。语句或命令设置的机密尽可能记录成 `***`：`PASSWORD`、`SECRET` 或 `IDENTIFIED BY` 之后的字面量（`CREATE LOGIN app WITH PASSWORD = '***'`；引号没有闭合时直到语句结尾），Redis 的 `AUTH` 和 `HELLO … AUTH`、`CONFIG SET requirepass` 和 `masterauth`、`ACL SETUSER` 的密码和哈希（`>***`）、`MIGRATE` 的 `AUTH`，以及 MongoDB 的 `createUser` 和 `updateUser`（`pwd`）。超过 16 KiB 的语句会被截断，并带上标记。
 - **没有记录就不放行。** Beacon 在途中读到每一条语句，连接会等记录跟上，而不是抢在记录前面。录像写不进去，或者达到 16 MiB 的上限，会话就会关闭。
 
 覆盖这个数据库的人（所有者，或者有规则给了它的人），在有读取会话的权限范围时，能看到它的会话和语句；其他人看不到。
