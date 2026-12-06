@@ -2,11 +2,11 @@ package bridge
 
 import (
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
-	"unicode/utf8"
+
+	"github.com/openlinkos/beacon/internal/store"
 )
 
 // Text from outside Beacon reaches agents as data: label values (which probes and rule engines set),
@@ -36,51 +36,10 @@ const (
 	maxURL   = 2000
 )
 
-const (
-	lineSeparator      = 0x2028
-	paragraphSeparator = 0x2029
-)
-
-var termEscapes = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[@-Z\\^_=>]`)
-
 // clean makes untrusted text safe to show: valid UTF-8, without terminal escapes, control characters or
 // invisible format characters, at most limit characters (the last one … when cut). Unless multiline, line
-// breaks and tabs become spaces and runs of spaces one.
-func clean(s string, limit int, multiline bool) string {
-	s = strings.ToValidUTF8(s, string(utf8.RuneError))
-	s = termEscapes.ReplaceAllString(s, "")
-	var b strings.Builder
-	for _, r := range s {
-		switch {
-		case r == '\n' || r == lineSeparator || r == paragraphSeparator:
-			if multiline {
-				b.WriteByte('\n')
-			} else {
-				b.WriteByte(' ')
-			}
-		case r == '\t':
-			if multiline {
-				b.WriteByte('\t')
-			} else {
-				b.WriteByte(' ')
-			}
-		case unicode.IsControl(r), unicode.Is(unicode.Cf, r):
-			// dropped: carriage returns, escapes, bidirectional controls, zero-width characters, tags
-		default:
-			b.WriteRune(r)
-		}
-	}
-	out := b.String()
-	if multiline {
-		out = strings.TrimSpace(out)
-	} else {
-		out = strings.Join(strings.Fields(out), " ")
-	}
-	if utf8.RuneCountInString(out) > limit {
-		out = string([]rune(out)[:limit-1]) + "…"
-	}
-	return out
-}
+// breaks and tabs become spaces and runs of spaces one (store.CleanText).
+func clean(s string, limit int, multiline bool) string { return store.CleanText(s, limit, multiline) }
 
 // cleanLine is clean for one line of at most maxLine characters.
 func cleanLine(s string) string { return clean(s, maxLine, false) }

@@ -44,6 +44,9 @@ type CommandRecord struct {
 	Database     string    `json:"database,omitempty"`
 	DatabaseUser string    `json:"database_user,omitempty"`
 	Prepared     bool      `json:"prepared,omitempty"`
+	// Run is the agent run the client said the command was for, and Reason why (run.go).
+	Run    string `json:"run,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // KindSQL is the kind of a command record that is a statement sent to a database through a forward.
@@ -68,6 +71,8 @@ type commandContext struct {
 	Database     string  `json:"database,omitempty"`
 	DatabaseUser string  `json:"database_user,omitempty"`
 	Prepared     bool    `json:"prepared,omitempty"`
+	Run          string  `json:"run,omitempty"`
+	Reason       string  `json:"reason,omitempty"`
 }
 
 // RecordCommand appends a command record.
@@ -81,7 +86,8 @@ func (s *Store) RecordCommands(rs []CommandRecord) error {
 			r.Time = s.now().UTC()
 		}
 		c, _ := json.Marshal(commandContext{Session: r.Session, Offset: r.Offset, Agent: r.Agent, Principal: r.Principal, Account: r.Account,
-			Exit: r.Exit, Ms: r.Ms, Rule: r.Rule, Database: r.Database, DatabaseUser: r.DatabaseUser, Prepared: r.Prepared})
+			Exit: r.Exit, Ms: r.Ms, Rule: r.Rule, Database: r.Database, DatabaseUser: r.DatabaseUser, Prepared: r.Prepared,
+			Run: r.Run, Reason: r.Reason})
 		es = append(es, events.Event{Time: r.Time, Actor: r.Actor, OnBehalf: r.Person, Via: r.Via, Action: r.Kind,
 			Object: r.Machine, Detail: r.Command, Reason: r.Risk, Context: string(c)})
 	}
@@ -89,17 +95,24 @@ func (s *Store) RecordCommands(rs []CommandRecord) error {
 }
 
 // RecordFilter narrows command records and file transfers. Person matches a person and their agents;
-// Actor who acted exactly (person, person / agent, token); Search a part of the command or the path.
-// Visible, when set, keeps the records of the machines it reports true for.
+// Actor who acted exactly (person, person / agent, token); Search a part of the command or the path;
+// Run the records of one agent run (run.go). Ascending and After read them oldest first, after a place
+// (events.Filter), as a timeline pages.
 type RecordFilter struct {
 	Person, Actor, Machine, Kind, Risk, Search string
 	From, To                                   time.Time
 	Limit, Offset                              int
+	Run                                        string
+	Ascending, After                           bool
+	AfterTime                                  time.Time
+	AfterSeq                                   uint64
+	Seq                                        uint64 // the one record with this sequence number
 }
 
 func (f RecordFilter) events() events.Filter {
 	return events.Filter{Actor: f.Actor, OnBehalf: f.Person, Action: f.Kind, Object: f.Machine, Reason: f.Risk,
-		DetailContains: f.Search, From: f.From, To: f.To, Limit: f.Limit, Offset: f.Offset}
+		DetailContains: f.Search, From: f.From, To: f.To, Limit: f.Limit, Offset: f.Offset, ContextContains: RunContext(f.Run),
+		Ascending: f.Ascending, After: f.After, AfterTime: f.AfterTime, AfterSeq: f.AfterSeq, Seq: f.Seq}
 }
 
 // CommandRecords returns the command records matching f, newest first, and how many match in all.
@@ -120,13 +133,44 @@ func (s *Store) CommandRecordsOn(f RecordFilter, machines []string) ([]CommandRe
 	}
 	out := make([]CommandRecord, 0, len(got))
 	for _, e := range got {
-		var c commandContext
-		_ = json.Unmarshal([]byte(e.Context), &c)
-		out = append(out, CommandRecord{Seq: e.Seq, Time: e.Time, Session: c.Session, Offset: c.Offset, Actor: e.Actor, Person: e.OnBehalf,
-			Agent: c.Agent, Principal: c.Principal, Via: e.Via, Kind: e.Action, Machine: e.Object, Account: c.Account, Command: e.Detail,
-			Exit: c.Exit, Ms: c.Ms, Risk: e.Reason, Rule: c.Rule, Database: c.Database, DatabaseUser: c.DatabaseUser, Prepared: c.Prepared})
+		out = append(out, commandOf(e))
 	}
 	return out, total, nil
+}
+
+func commandOf(e events.Event) CommandRecord {
+	var c commandContext
+	_ = json.Unmarshal([]byte(e.Context), &c)
+	return CommandRecord{Seq: e.Seq, Time: e.Time, Session: c.Session, Offset: c.Offset, Actor: e.Actor, Person: e.OnBehalf,
+		Agent: c.Agent, Principal: c.Principal, Via: e.Via, Kind: e.Action, Machine: e.Object, Account: c.Account, Command: e.Detail,
+		Exit: c.Exit, Ms: c.Ms, Risk: e.Reason, Rule: c.Rule, Database: c.Database, DatabaseUser: c.DatabaseUser, Prepared: c.Prepared,
+		Run: c.Run, Reason: c.Reason}
+}
+
+// CommandRecordsWhere returns the command records f selects (Object is the machine, Action the kind,
+// OnBehalf the person), in f's order: what a timeline pages through.
+func (s *Store) CommandRecordsWhere(f events.Filter) ([]CommandRecord, error) {
+	got, _, err := s.cmds.Query(f)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]CommandRecord, 0, len(got))
+	for _, e := range got {
+		out = append(out, commandOf(e))
+	}
+	return out, nil
+}
+
+// CommandRecord returns the command record with sequence number seq.
+func (s *Store) CommandRecord(seq uint64) (CommandRecord, bool) {
+	if seq == 0 {
+		return CommandRecord{}, false
+	}
+	got, _, err := s.CommandRecords(RecordFilter{Seq: seq, Limit: 1})
+	if err != nil || len(got) == 0 {
+		return CommandRecord{}, false
+	}
+	return got[0], true
 }
 
 // TransferRecord is one file operation on a machine: a file uploaded or downloaded (Size its bytes, as
@@ -150,7 +194,29 @@ type TransferRecord struct {
 	Result    string    `json:"result"`
 	Error     string    `json:"error,omitempty"`
 	Protocol  string    `json:"protocol"` // sftp, scp or tool
+	// Run is the agent run the client said the transfer was for, and Reason why (run.go).
+	Run    string `json:"run,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	// What a file written to the machine was and became, when Beacon can know: the SHA-256 of its
+	// content before and after (hex), whether there was no file before (NewFile), and whether a unified
+	// diff of the change is sealed beside the session's recording (Diff; DiffFile names it).
+	// DiffOmitted says why no diff is kept for a file written: DiffSecret (its name says it holds
+	// secrets, so only the hashes are kept), DiffBinary, DiffTooLarge or DiffUnknown.
+	SHA256Before string `json:"sha256_before,omitempty"`
+	SHA256After  string `json:"sha256_after,omitempty"`
+	NewFile      bool   `json:"new_file,omitempty"`
+	Diff         bool   `json:"diff,omitempty"`
+	DiffOmitted  string `json:"diff_omitted,omitempty"`
+	DiffFile     string `json:"-"`
 }
+
+// Why no diff is kept for a file written (TransferRecord.DiffOmitted).
+const (
+	DiffSecret   = "secret"    // the file's name says it holds secrets: contents not kept, only the hashes
+	DiffBinary   = "binary"    // not text
+	DiffTooLarge = "too_large" // over the bound a diff is kept for
+	DiffUnknown  = "unknown"   // Beacon could not tell what was there before, or what was written
+)
 
 // Results of a transfer.
 const (
@@ -160,14 +226,21 @@ const (
 )
 
 type transferContext struct {
-	Session   string `json:"session"`
-	Agent     string `json:"agent,omitempty"`
-	Principal string `json:"principal,omitempty"`
-	Account   string `json:"account,omitempty"`
-	To        string `json:"to,omitempty"`
-	Size      int64  `json:"size"`
-	Error     string `json:"error,omitempty"`
-	Protocol  string `json:"protocol"`
+	Session      string `json:"session"`
+	Agent        string `json:"agent,omitempty"`
+	Principal    string `json:"principal,omitempty"`
+	Account      string `json:"account,omitempty"`
+	To           string `json:"to,omitempty"`
+	Size         int64  `json:"size"`
+	Error        string `json:"error,omitempty"`
+	Protocol     string `json:"protocol"`
+	Run          string `json:"run,omitempty"`
+	Reason       string `json:"reason,omitempty"`
+	SHA256Before string `json:"sha256_before,omitempty"`
+	SHA256After  string `json:"sha256_after,omitempty"`
+	NewFile      bool   `json:"new_file,omitempty"`
+	DiffFile     string `json:"diff_file,omitempty"`
+	DiffOmitted  string `json:"diff_omitted,omitempty"`
 }
 
 // RecordTransfer appends a file transfer.
@@ -176,7 +249,8 @@ func (s *Store) RecordTransfer(r TransferRecord) error {
 		r.Time = s.now().UTC()
 	}
 	c, _ := json.Marshal(transferContext{Session: r.Session, Agent: r.Agent, Principal: r.Principal, Account: r.Account, To: r.To,
-		Size: r.Size, Error: r.Error, Protocol: r.Protocol})
+		Size: r.Size, Error: r.Error, Protocol: r.Protocol, Run: r.Run, Reason: r.Reason, SHA256Before: r.SHA256Before,
+		SHA256After: r.SHA256After, NewFile: r.NewFile, DiffFile: r.DiffFile, DiffOmitted: r.DiffOmitted})
 	_, err := s.moves.Append(events.Event{Time: r.Time, Actor: r.Actor, OnBehalf: r.Person, Via: r.Via, Action: r.Operation,
 		Object: r.Machine, Detail: r.Path, Reason: r.Result, Context: string(c)})
 	return err
@@ -201,13 +275,66 @@ func (s *Store) TransferRecordsOn(f RecordFilter, machines []string) ([]Transfer
 	}
 	out := make([]TransferRecord, 0, len(got))
 	for _, e := range got {
-		var c transferContext
-		_ = json.Unmarshal([]byte(e.Context), &c)
-		out = append(out, TransferRecord{Seq: e.Seq, Time: e.Time, Session: c.Session, Actor: e.Actor, Person: e.OnBehalf, Agent: c.Agent,
-			Principal: c.Principal, Via: e.Via, Machine: e.Object, Account: c.Account, Operation: e.Action, Path: e.Detail, To: c.To,
-			Size: c.Size, Result: e.Reason, Error: c.Error, Protocol: c.Protocol})
+		out = append(out, transferOf(e))
 	}
 	return out, total, nil
+}
+
+func transferOf(e events.Event) TransferRecord {
+	var c transferContext
+	_ = json.Unmarshal([]byte(e.Context), &c)
+	return TransferRecord{Seq: e.Seq, Time: e.Time, Session: c.Session, Actor: e.Actor, Person: e.OnBehalf, Agent: c.Agent,
+		Principal: c.Principal, Via: e.Via, Machine: e.Object, Account: c.Account, Operation: e.Action, Path: e.Detail, To: c.To,
+		Size: c.Size, Result: e.Reason, Error: c.Error, Protocol: c.Protocol, Run: c.Run, Reason: c.Reason,
+		SHA256Before: c.SHA256Before, SHA256After: c.SHA256After, NewFile: c.NewFile, Diff: c.DiffFile != "", DiffFile: c.DiffFile,
+		DiffOmitted: c.DiffOmitted}
+}
+
+// TransferRecordsWhere returns the file transfers f selects (Object is the machine, Action the
+// operation), in f's order: what a timeline pages through.
+func (s *Store) TransferRecordsWhere(f events.Filter) ([]TransferRecord, error) {
+	got, _, err := s.moves.Query(f)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TransferRecord, 0, len(got))
+	for _, e := range got {
+		out = append(out, transferOf(e))
+	}
+	return out, nil
+}
+
+// TransferRecord returns the file transfer with sequence number seq.
+func (s *Store) TransferRecord(seq uint64) (TransferRecord, bool) {
+	if seq == 0 {
+		return TransferRecord{}, false
+	}
+	got, _, err := s.TransferRecords(RecordFilter{Seq: seq, Limit: 1})
+	if err != nil || len(got) == 0 {
+		return TransferRecord{}, false
+	}
+	return got[0], true
+}
+
+// RecordScope is what of the command records and file transfers p may see: nothing (ok false) without
+// the scopes that read sessions; every record for an owner (machines nil); anyone else the records of
+// the machines enrolled now that it covers, and of the clusters it covers (ClusterTarget), never nil, so
+// that covering nothing sees nothing.
+func (s *Store) RecordScope(p Principal) (machines []string, ok bool) {
+	access := s.SessionAccess(p)
+	if !access.Details() {
+		return nil, false
+	}
+	if p.IsEvery() {
+		return nil, true
+	}
+	machines = []string{}
+	for _, m := range s.Machines() {
+		if p.Covers(m.Name) {
+			machines = append(machines, m.Name)
+		}
+	}
+	return append(machines, access.ClusterTargets()...), true
 }
 
 // PruneSSHRecords removes the command records and file transfers older than keep.

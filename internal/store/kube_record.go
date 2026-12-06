@@ -46,6 +46,7 @@ type KubeRequest struct {
 	BytesIn      int64           `json:"bytes_in,omitempty"`
 	BytesOut     int64           `json:"bytes_out,omitempty"`
 	Run          string          `json:"run,omitempty"`
+	Reason       string          `json:"reason,omitempty"`
 	Session      string          `json:"session,omitempty"`
 	Impersonated string          `json:"impersonated,omitempty"`
 	UserAgent    string          `json:"user_agent,omitempty"`
@@ -56,30 +57,43 @@ type KubeRequest struct {
 	BodyBytes    int64           `json:"body_bytes,omitempty"`
 }
 
-// auditContext is what an audit entry keeps in its event's context.
+// auditContext is what an audit entry keeps in its event's context: a Kubernetes request, and the agent
+// run the caller acted for with its reason (run.go). A request through the proxy keeps its run in Kube.
 type auditContext struct {
-	Kube *KubeRequest `json:"kube,omitempty"`
+	Kube   *KubeRequest `json:"kube,omitempty"`
+	Run    string       `json:"run,omitempty"`
+	Reason string       `json:"reason,omitempty"`
 }
 
 // contextOf is an audit entry's context as the event keeps it; none for an entry with nothing there.
 func contextOf(e AuditEntry) string {
-	if e.Kube == nil {
+	c := auditContext{Kube: e.Kube, Run: e.Run, Reason: e.Reason}
+	if c.Kube != nil && c.Kube.Run == c.Run && c.Kube.Reason == c.Reason {
+		c.Run, c.Reason = "", "" // the request has them
+	}
+	if c.Kube == nil && c.Run == "" && c.Reason == "" {
 		return ""
 	}
-	b, err := json.Marshal(auditContext{Kube: e.Kube})
+	b, err := json.Marshal(c)
 	if err != nil {
 		return ""
 	}
 	return string(b)
 }
 
+// AuditEntryOf reads an audit log's record as an entry.
+func AuditEntryOf(e events.Event) AuditEntry { return entryOf(e) }
+
 // entryOf reads an audit event back as an entry.
 func entryOf(e events.Event) AuditEntry {
-	out := AuditEntry{Time: e.Time, Actor: e.Actor, Via: e.Via, Action: e.Action, Target: e.Object, Detail: e.Detail}
-	if strings.HasPrefix(e.Context, `{"kube"`) {
+	out := AuditEntry{Seq: e.Seq, Time: e.Time, Actor: e.Actor, Via: e.Via, Action: e.Action, Target: e.Object, Detail: e.Detail}
+	if strings.HasPrefix(e.Context, `{"`) {
 		var c auditContext
 		if json.Unmarshal([]byte(e.Context), &c) == nil {
-			out.Kube = c.Kube
+			out.Kube, out.Run, out.Reason = c.Kube, c.Run, c.Reason
+			if c.Kube != nil && out.Run == "" && out.Reason == "" {
+				out.Run, out.Reason = c.Kube.Run, c.Kube.Reason
+			}
 		}
 	}
 	return out
