@@ -27,6 +27,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - A keyword that did not appear was said as **Body did not match**; it is **Keyword not found**.
 - Maintenance until ended planned in the console started at the next full hour; it starts now unless a later start is given. The list showed its end as the time it started (02:00 – 02:00); it shows the start alone until it is ended, and an end on another day with its date.
 - A notification channel's message for a firing alert said its reason as a code (`Critical · http_status`) and named no location. It says the reason in words, in the configured language, and the failing locations by name: `Critical · Unexpected HTTP status · from Germany - Frankfurt, Japan - Tokyo`. The `reason` field of the signed webhook and the `{reason}` placeholder of a template keep the code.
+- The page of a monitor's alert said why and where in the English written for chat and agents (`from edge-1, edge-2: body`), and in Chinese not at all. It says them in words, in either language, from what each location sees: **Unexpected HTTP status · from Germany - Frankfurt, Japan - Tokyo**.
 
 ## 0.3.0
 

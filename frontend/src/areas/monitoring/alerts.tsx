@@ -354,7 +354,7 @@ function SilencesView() {
 }
 
 export function AlertPage({ id, episode }: { id: string; episode?: string }) {
-  const { t, format, language } = useI18n()
+  const { t, format } = useI18n()
   const me = useMe()
   const canWrite = useCan('alerts:write')
   const canShare = useCan('accounts:write') && me.features.share_links && me.kind !== 'agent'
@@ -445,6 +445,12 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
   }
 
   const results = evidence.probes.results
+  // Beacon's own alerts say why and where in words, from what each location sees, rather than in the
+  // English description written for chat and agents (from edge-1, edge-2: body)
+  const failing = results.filter(r => !r.ok && !r.stale)
+  const why = failing.length
+    ? [reasonText(t, failing[0].reason), t('from {locations}', { locations: failing.map(r => locationName(locations, r.location)).join(', ') })].filter(Boolean).join(' · ')
+    : ''
   return (
     <div className="page-stack mon-alert">
       <header className="mon-head">
@@ -464,7 +470,9 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
               {a.resolved_at ? ' · ' + t('resolved {when}', { when: format.dateTime(a.resolved_at) }) : ''}
             </span>
           </div>
-          {a.description && (!isOwnAlert(a) || language === 'en') && <p className="muted-text">{a.description}</p>}
+          {isOwnAlert(a)
+            ? why && <p className="muted-text">{why}</p>
+            : a.description && <p className="muted-text">{a.description}</p>}
         </div>
         <div className="mon-head-actions">
           {canWrite && firing && (
