@@ -37,6 +37,16 @@ func TestCheckAndRun(t *testing.T) {
 		!strings.Contains(errb.String(), "-docker-host") {
 		t.Fatalf("a Docker Engine the probe cannot ask: %d %s", code, errb.String())
 	}
+	errb.Reset()
+	if code := run([]string{"run", "-modules", f, "-browser", "127.0.0.1:9222", "http_204", srv.URL}, &out, &errb); code != 2 ||
+		!strings.Contains(errb.String(), "-browser") {
+		t.Fatalf("a browser the probe cannot reach: %d %s", code, errb.String())
+	}
+	t.Setenv("BEACON_PROBE_BROWSER", "ftp://chrome.example.com")
+	errb.Reset()
+	if code := run([]string{"run", "-modules", f, "http_204", srv.URL}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "-browser") {
+		t.Fatalf("BEACON_PROBE_BROWSER is the default: %d %s", code, errb.String())
+	}
 }
 
 // TestSecretsDir: check refuses a module whose password_file is a path, as the centre does; run reads
