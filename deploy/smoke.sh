@@ -310,13 +310,13 @@ if ! token=$(beacon agent add recovery -owner duty-person -preset operator 2>"$w
   exit 1
 fi
 printf '::add-mask::%s\n' "$token"
-recovery_rule=$(beacon access add -name 'Reference recovery agent' -subjects agent:recovery -machines target \
-  -actions shell,exec,upload,download | sed -n 's/^access rule \([^ ]*\) added:.*/\1/p')
+recovery_rule=$(beacon access add -name 'Reference recovery agent' -subjects agent:recovery -machines target |
+  sed -n 's/^access rule \([^ ]*\) added:.*/\1/p')
 test -n "$recovery_rule"
-beacon access reach agent:recovery | grep -Eq '^[[:space:]]+target[[:space:]]+beacon \(shell,exec,upload,download\)$'
+beacon access reach agent:recovery | grep -Eq '^[[:space:]]+target[[:space:]]+as beacon$'
 owner_api GET /machines/target/access |
   jq -e --arg rule "$recovery_rule" 'any(.reachers[]; .subject == "agent:recovery" and .rules == [$rule] and
-    .access == [{account: "beacon", actions: ["shell", "exec", "upload", "download"]}])' >/dev/null
+    .access == [{account: "beacon"}])' >/dev/null
 printf '%s\n' "$token" > "$work/agent-check-token"
 check_args=(-url "$status_url" -owner duty-person -agent recovery -machine target
   -agent-token-file "$work/agent-check-token" -report-token-file "$work/report-token")
