@@ -6,6 +6,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Added and changed
 
+- A terminal tab whose session ended says so, and Enter in it opens a new session there, as **Reconnect** does; before, only the tab's status said **Closed**.
 - **Access rules** shows what someone reaches, as JumpServer lists a user's authorised assets: **What someone reaches** takes a person, an agent or a token and lists the machines it may use now, as which accounts and through which of its rules, as `beacon access reach` and `GET /api/v1/access?subject=` did; someone who may not change rules sees **What I reach**. Before, the console said only who reaches a machine, from the machine's side.
 - **Machines** checks many machines at once, as JumpServer tests the connectivity of the assets chosen: choose them in the table and **Check SSH** checks each one you may use, five at a time, its outcome in a **Check** column with the sentence on hover. Before, a machine was checked from its drawer alone.
 - A finished job has **Run again**, as JumpServer's command history runs a command again: it fills **Run a command** in as the job ran, the same command on the same machines, to change or run as it was.

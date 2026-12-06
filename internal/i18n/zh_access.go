@@ -798,6 +798,7 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"More for this terminal": "此终端的更多操作",
 	"One tab at a time":      "一次显示一个标签页",
 	"Hide the machines":      "隐藏机器列表",
+	"The session has ended. Press Enter in the terminal, or Reconnect, to open a new one.": "会话已结束。在终端里按 Enter，或点重新连接，打开一个新会话。",
 	"Show the machines":      "显示机器列表",
 
 	"Run again": "再次运行",
