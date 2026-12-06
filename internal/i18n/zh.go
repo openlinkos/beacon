@@ -441,6 +441,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Daily history for %s":                                             "逐日记录（%s）",
 	"From":                                                             "从",
 	"Until":                                                            "至",
+	"until the work is done":                                           "直至工作完成",
 	"%s%%":                                                             "%s%%",
 	"%s: %s, %s available":                                             "%s：%s，可用率 %s",
 	"%s available":                                                     "可用率 %s",

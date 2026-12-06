@@ -578,3 +578,22 @@ func TestLocationCount(t *testing.T) {
 		t.Errorf("zh: %q", got)
 	}
 }
+
+// TestManualMaintenanceOnThePage: the page and its feed say that maintenance lasting until it is ended
+// goes on until the work is done, not until the day a year on when it would stop on its own.
+func TestManualMaintenanceOnThePage(t *testing.T) {
+	e := newStatusEnv(t)
+	who := bridge.Actor{Name: "alice", Via: "console", Key: "user:alice"}
+	if _, err := e.b.ScheduleMaintenance(context.Background(), who, bridge.MaintenanceInput{Services: []string{"api.example.com"},
+		Title: "Moving the database", Schedule: &store.MaintenanceSchedule{Strategy: store.MaintenanceManual}}); err != nil {
+		t.Fatal(err)
+	}
+	a := e.get("/status/public")
+	if a.code != http.StatusOK || !strings.Contains(a.body, "Moving the database") || !strings.Contains(a.body, "until the work is done") ||
+		strings.Contains(a.body, "2027") {
+		t.Errorf("the page: %d\n%s", a.code, a.body)
+	}
+	if f := e.get("/status/public/feed.atom"); !strings.Contains(f.body, "until the work is done") || strings.Contains(f.body, "Until 2027") {
+		t.Errorf("the feed: %s", f.body)
+	}
+}

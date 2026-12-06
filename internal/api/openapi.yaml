@@ -2497,6 +2497,7 @@ components:
               components: {type: array, items: {type: string}}
               starts: {type: string, format: date-time}
               ends: {type: string, format: date-time}
+              until_ended: {type: boolean, description: "In force until someone ends it; ends is only when it would stop on its own, a year after it was planned"}
         links:
           type: object
           properties:
