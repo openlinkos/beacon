@@ -131,6 +131,8 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - A Telnet device that offered its echo the moment it answered, before Beacon's own offer went out, was taken for one that does not echo: Beacon echoed every line a second time, and its transcript kept the echo in each command's output; a window size the device asked for that early was never sent again on a resize. Beacon now asks only for the options the device has not settled.
 - The console's toasts ("Copied", "Saved", what failed) showed behind an open dialog or drawer, dimmed by its backdrop and out of reach: they are now drawn above it.
 - **Databases**: **Run SQL** picks the account Beacon keeps a login for, offers those without one but does not let them be chosen, and says who sets a login when none of the reader's accounts has one. It asks for up to 1000 rows; a longer result says how many rows it shows and links to the session that holds the whole result, rather than the API's note for agents. A long value is scrolled in its cell, an empty result says **No rows**, and a statement that timed out says so in the reader's language. **What was run** fits the drawer, in Chinese and on a phone, with the account beside who ran it. **Use it with your own client** names only accounts with a login, and says when the SSH channel has no public address or the reader has no SSH key.
+- **Connect with your own client**: the user name and the password are shown and copied as the commands are, across the dialog.
+- The terminal's toolbar keeps the text size and appearance controls together when it wraps.
 
 ## 0.3.0
 
