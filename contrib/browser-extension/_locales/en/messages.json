@@ -98,5 +98,35 @@
   "offerUpdated": { "message": "Password updated; the old one is in the item's history." },
   "offerGone": { "message": "This offer has expired. Sign in again to see it." },
   "offerConflict": { "message": "The login changed meanwhile. Update it in Beacon." },
-  "offerFailed": { "message": "Not saved: $1" }
+  "offerFailed": { "message": "Not saved: $1" },
+
+  "scanPage": { "message": "Scan the page for a QR code" },
+  "scanReading": { "message": "Reading the page…" },
+  "scanNoCapture": { "message": "The browser does not let the extension see this tab. Open the extension from the page itself." },
+  "scanNothing": { "message": "No QR code is in view. Scroll it into view and try again." },
+  "scanNotTotp": { "message": "The QR code holds no otpauth://totp/ address." },
+  "scanFound": { "message": "A two-step sign-in secret" },
+  "scanKeep": { "message": "Keep it here" },
+  "scanReplace": { "message": "Replace" },
+  "scanReplaceConfirm": { "message": "$1 has a TOTP secret already. Replace it with this one?" },
+  "scanSaved": { "message": "Kept in $1. Enter its code on the site to finish." },
+  "scanNoLogin": { "message": "No login saved for this site that you may change. Save the login first, then scan again." },
+  "scanBack": { "message": "Back" },
+
+  "sectionPasskeys": { "message": "Passkeys" },
+  "passkeysToggle": { "message": "Offer Beacon when a site asks for a passkey" },
+  "passkeysHelp": { "message": "When a site makes or asks for a passkey, a small window of the extension's offers to save it in Beacon or sign in with one Beacon keeps, or to use the browser's own passkey or security key. Beacon keeps the passkey's private key and signs for you; it never leaves Beacon. Each use needs your Beacon password entered within the last 15 minutes, and is in the login's history. The extension then reads the pages you open; a site Beacon has no passkey for is left to the browser." },
+
+  "passkeyTitle": { "message": "Passkey" },
+  "passkeySignInTitle": { "message": "Sign in to $1 with a passkey" },
+  "passkeySignInHelp": { "message": "Beacon signs for $1 with the passkey you choose. Its private key never leaves Beacon." },
+  "passkeyUse": { "message": "Sign in" },
+  "passkeySaveTitle": { "message": "Save a passkey for $1" },
+  "passkeySaveHelp": { "message": "$1 asks for a new passkey. Beacon makes it and keeps its private key; you sign in with it from any browser connected to your Beacon." },
+  "passkeyWhere": { "message": "Keep it in" },
+  "passkeyNewLogin": { "message": "A new login in my vault" },
+  "passkeySave": { "message": "Save to Beacon" },
+  "passkeyExcluded": { "message": "Beacon already keeps a passkey for this account on this site." },
+  "passkeyBrowser": { "message": "Use the browser's own" },
+  "passkeyGone": { "message": "This request is over: the page gave up or asked again." }
 }

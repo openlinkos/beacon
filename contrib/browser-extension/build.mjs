@@ -20,7 +20,7 @@ mkdirSync(stage, { recursive: true })
 
 // ---- scripts
 
-for (const name of ['background', 'popup', 'options', 'content', 'offscreen']) {
+for (const name of ['background', 'popup', 'options', 'content', 'offscreen', 'passkey', 'passkeys-page', 'passkeys-bridge']) {
   await build({
     configFile: false,
     root: here,
@@ -34,14 +34,14 @@ for (const name of ['background', 'popup', 'options', 'content', 'offscreen']) {
       sourcemap: false,
       copyPublicDir: false,
       reportCompressedSize: false,
-      lib: { entry: join(here, 'src', name + '.ts'), formats: ['iife'], name: 'beacon_' + name, fileName: () => name + '.js' },
+      lib: { entry: join(here, 'src', name + '.ts'), formats: ['iife'], name: 'beacon_' + name.replace(/-/g, '_'), fileName: () => name + '.js' },
     },
   })
 }
 
 // ---- pages, styles, locales
 
-for (const file of ['popup.html', 'options.html', 'offscreen.html', 'styles.css']) cpSync(join(here, file), join(stage, file))
+for (const file of ['popup.html', 'options.html', 'offscreen.html', 'passkey.html', 'styles.css']) cpSync(join(here, file), join(stage, file))
 cpSync(join(here, '_locales'), join(stage, '_locales'), { recursive: true })
 
 // ---- icons: Beacon's mark in the console's accent, drawn with 4x4 samples a pixel
