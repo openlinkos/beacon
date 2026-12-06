@@ -103,6 +103,23 @@ func TestEmptySecrets(t *testing.T) {
 	}
 }
 
+// TestSearchCardDigits: a card is found by the last four digits of its number, as its row shows them.
+func TestSearchCardDigits(t *testing.T) {
+	e := newEnv(t)
+	card, err := e.v.CreateItem(e.ctx, e.bob, "console", ItemInput{Type: TypeCard, Name: s("Visa"),
+		Content: Content{Card: &Card{Brand: s("Visa"), Number: s("4111 1111 1111 4242")}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.login(e.bob, "Mail")
+	if found, err := e.v.List(e.bob, Filter{Search: "4242"}); err != nil || len(found) != 1 || found[0].ID != card.ID {
+		t.Fatalf("search by the last four digits: %+v %v", found, err)
+	}
+	if found, _ := e.v.List(e.bob, Filter{Search: "4111"}); len(found) != 0 {
+		t.Fatalf("the rest of the number is no part of a search: %+v", found)
+	}
+}
+
 func TestHiddenFieldsAndValidation(t *testing.T) {
 	e := newEnv(t)
 	it, err := e.v.CreateItem(e.ctx, e.bob, "console", ItemInput{Type: TypeLogin, Name: s("DB"),
