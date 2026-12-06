@@ -15,6 +15,7 @@ import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, Menu, PageHeader, Tag, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { Check } from './monitor-form'
+import { providerWords } from './shared'
 
 type ProviderField = { name: string; secret?: boolean; required?: boolean; kind?: string; choices?: string[]; default?: string }
 
@@ -39,67 +40,6 @@ type Channel = {
 }
 
 type ChannelList = { channels: Channel[]; providers: Record<string, ProviderField[]>; types: string[] }
-
-const providerWords: Record<string, string> = {
-  webhook: msg('Webhook (signed JSON)'),
-  slack: msg('Slack'),
-  discord: msg('Discord'),
-  telegram: msg('Telegram'),
-  teams: msg('Microsoft Teams'),
-  email: msg('E-mail (SMTP)'),
-  feishu: msg('Feishu group bot'),
-  dingtalk: msg('DingTalk'),
-  wecom: msg('WeCom'),
-  pushover: msg('Pushover'),
-  bark: msg('Bark'),
-  ntfy: msg('ntfy'),
-  gotify: msg('Gotify'),
-  matrix: msg('Matrix'),
-  google_chat: msg('Google Chat'),
-  mattermost: msg('Mattermost'),
-  rocket_chat: msg('Rocket.Chat'),
-  pagerduty: msg('PagerDuty'),
-  opsgenie: msg('Opsgenie'),
-  signal: msg('Signal (signal-cli-rest-api)'),
-  pushbullet: msg('Pushbullet'),
-  twilio: msg('Twilio SMS'),
-  serverchan: msg('ServerChan'),
-  pushplus: msg('PushPlus'),
-  pushdeer: msg('PushDeer'),
-  home_assistant: msg('Home Assistant'),
-  splunk_oncall: msg('Splunk On-Call (VictorOps)'),
-  line: msg('LINE'),
-  zulip: msg('Zulip'),
-  webex: msg('Webex'),
-  flock: msg('Flock'),
-  kook: msg('KOOK'),
-  pushsafer: msg('Pushsafer'),
-  gorush: msg('gorush'),
-  threema: msg('Threema'),
-  grafana_oncall: msg('Grafana OnCall'),
-  goalert: msg('GoAlert'),
-  pagertree: msg('PagerTree'),
-  signl4: msg('SIGNL4'),
-  squadcast: msg('Squadcast'),
-  alerta: msg('Alerta'),
-  stackfield: msg('Stackfield'),
-  bitrix24: msg('Bitrix24'),
-  mailgun: msg('Mailgun'),
-  sendgrid: msg('SendGrid'),
-  resend: msg('Resend'),
-  brevo: msg('Brevo'),
-  techulus_push: msg('Techulus Push'),
-  apprise_api: msg('Apprise API'),
-  onebot: msg('OneBot (QQ)'),
-  whapi: msg('Whapi.Cloud (WhatsApp)'),
-  waha: msg('WAHA (WhatsApp HTTP API)'),
-  keep: msg('Keep'),
-  sevenio: msg('seven.io SMS'),
-  '46elks': msg('46elks SMS'),
-  octopush: msg('Octopush SMS'),
-  smsc: msg('SMSC'),
-  smseagle: msg('SMSEagle'),
-}
 
 // fieldWords label a provider's fields by name; a provider's own word for one, keyed type.name, comes first.
 const fieldWords: Record<string, string> = {
