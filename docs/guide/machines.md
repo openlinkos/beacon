@@ -247,7 +247,7 @@ A file written through the tools (`write_file`, `edit_file`, the console's file 
 
 **Export CSV** on **Sessions**, **Command records** and **File transfers** downloads what the filters select, the newest first, up to 10,000 rows; when more match, the console says the export stopped there, so narrow the filters to get the rest. Scripts get the same file from the list's own endpoint with `format=csv`. A cell that a spreadsheet would run as a formula (one starting with `=`, `+`, `-` or `@`) starts with a single quote.
 
-A **job** runs one command on several machines, or every machine of a group, ten at a time, each a recorded session: the console's batch commands, or `run_command` with `machines`; with `background` it answers at once, and `get_job` returns each machine's output so far or stops it.
+A **job** runs one command on several machines, or every machine of a group, ten at a time, each a recorded session: the console's batch commands, or `run_command` with `machines`; with `background` it answers at once, and `get_job` returns each machine's output so far or stops it. In the console, a finished job's **Run again** fills **Run a command** in as it ran, the same command on the same machines, to change or run as it was.
 
 ### Send a file to many machines {#send-a-file}
 

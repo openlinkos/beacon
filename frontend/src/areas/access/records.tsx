@@ -247,7 +247,7 @@ export function JobsPage({ selected }: { selected?: string }) {
   const { t, format } = useI18n()
   const ssh = useCan('machines:ssh')
   const jobs = useResource<{ jobs: Job[] }>('/jobs', { interval: 10_000 })
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState<Job | boolean>(false) // a job to run again, or a new one
   const [sending, setSending] = useState(false)
   const columns: Column<Job>[] = [
     { key: 'created', header: t('Started'), width: '170px', value: j => j.created, render: j => <time className="nowrap" dateTime={j.created}>{format.dateTime(j.created)}</time> },
@@ -272,22 +272,23 @@ export function JobsPage({ selected }: { selected?: string }) {
       <DataTable label={t('Jobs')} rows={jobs.data?.jobs} loading={jobs.loading} error={jobs.error && errorText(jobs.error)} columns={columns} rowKey={j => j.id}
         defaultSort={{ key: 'created', dir: 'desc' }} onRowClick={j => navigate(href('/jobs/' + enc(j.id)))} activeKey={selected}
         empty={<EmptyState icon="layers" title={t('No jobs yet')}>{t('Run a command on several machines, or every machine of a group, and see each one\'s output.')}</EmptyState>} />
-      {adding && <NewJob onClose={() => setAdding(false)} onStarted={async j => { setAdding(false); await jobs.reload(); navigate(href('/jobs/' + enc(j.id))) }} />}
+      {adding && <NewJob again={typeof adding === 'object' ? adding : undefined} onClose={() => setAdding(false)} onStarted={async j => { setAdding(false); await jobs.reload(); navigate(href('/jobs/' + enc(j.id))) }} />}
       {sending && <SendFile onClose={() => setSending(false)} onStarted={async j => { setSending(false); await jobs.reload(); navigate(href('/jobs/' + enc(j.id))) }} />}
-      {selected && <JobDrawer id={selected} onClose={() => navigate(href('/jobs'))} onChanged={() => void jobs.reload()} />}
+      {selected && <JobDrawer id={selected} onClose={() => navigate(href('/jobs'))} onChanged={() => void jobs.reload()} onRunAgain={ssh ? j => setAdding(j) : undefined} />}
     </div>
   )
 }
 
-function NewJob({ onClose, onStarted }: { onClose: () => void; onStarted: (j: Job) => void | Promise<void> }) {
+// NewJob runs a command on machines; again fills it in as an earlier job ran, to change or run as it was.
+function NewJob({ again, onClose, onStarted }: { again?: Job; onClose: () => void; onStarted: (j: Job) => void | Promise<void> }) {
   const { t } = useI18n()
   const machines = useResource<MachineList>('/machines')
   const groups = useResource<{ groups: MachineGroup[] }>('/machine-groups')
-  const [command, setCommand] = useState('')
-  const [picked, setPicked] = useState<string[]>([])
+  const [command, setCommand] = useState(again?.command ?? '')
+  const [picked, setPicked] = useState<string[]>(again?.results.map(r => r.machine) ?? [])
   const [group, setGroup] = useState('')
-  const [account, setAccount] = useState('')
-  const [timeout, setTimeoutSecs] = useState(120)
+  const [account, setAccount] = useState(again && new Set(again.results.map(r => r.account)).size === 1 ? again.results[0].account ?? '' : '')
+  const [timeout, setTimeoutSecs] = useState(again?.timeout || 120)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const runnable = useMemo(() => (machines.data?.machines ?? []).filter(m => m.access.length > 0), [machines.data])
@@ -409,7 +410,7 @@ function SendFile({ onClose, onStarted }: { onClose: () => void; onStarted: (j: 
   )
 }
 
-function JobDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+function JobDrawer({ id, onClose, onChanged, onRunAgain }: { id: string; onClose: () => void; onChanged: () => void; onRunAgain?: (j: Job) => void }) {
   const { t, format } = useI18n()
   const me = useMe()
   const job = useResource<Job>('/jobs/' + enc(id), { interval: 3_000 })
@@ -426,7 +427,9 @@ function JobDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void
   }
   return (
     <Drawer open wide title={j ? (j.file ? j.file.name + ' → ' + j.file.path : j.command) : id} subtitle={j ? j.actor + ' · ' + format.dateTime(j.created) : undefined} onClose={onClose}
-      footer={j?.state === 'running' && (me.scopes.includes('machines:write') || j.actor === me.name) ? <button type="button" className="button danger" onClick={() => void stop()}><Icon name="x" size="xs" /><span>{t('Stop job')}</span></button> : undefined}>
+      footer={j?.state === 'running'
+        ? (me.scopes.includes('machines:write') || j.actor === me.name) && <button type="button" className="button danger" onClick={() => void stop()}><Icon name="x" size="xs" /><span>{t('Stop job')}</span></button>
+        : j && !j.file && onRunAgain && <button type="button" className="button primary" onClick={() => onRunAgain(j)}><Icon name="play" size="xs" /><span>{t('Run again')}</span></button>}>
       {job.error && <p className="operation-error">{errorText(job.error)}</p>}
       {j?.file && (
         <dl className="job-file">
