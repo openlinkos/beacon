@@ -105,6 +105,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 - A passphrase leaves out the words that hold its separator: with `-`, the EFF list's `t-shirt`, `yo-yo`, `drop-down` and `felt-tip`, which made it read as a word more than asked for. Its entropy is that of the words drawn from.
 - The Kubernetes proxy's refusal of a request without a token says that kubectl sends its token over HTTPS only.
+- A Telnet device that offered its echo the moment it answered, before Beacon's own offer went out, was taken for one that does not echo: Beacon echoed every line a second time, and its transcript kept the echo in each command's output; a window size the device asked for that early was never sent again on a resize. Beacon now asks only for the options the device has not settled.
 
 ## 0.3.0
 
