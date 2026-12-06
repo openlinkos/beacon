@@ -1947,6 +1947,9 @@ details[open] > summary {
 
 .segmented-tabs {
   display: inline-flex;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   padding: 3px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
@@ -2864,6 +2867,19 @@ dialog.drawer[open] {
 
 .form-field > input, .form-field > textarea, .form-field > select {
   width: 100%;
+}
+
+/* A secret field with Show beside it. */
+.secret-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.secret-input input {
+  flex: 1;
+  min-width: 0;
+  width: 0;
 }
 
 /* A search box in a column (a form, a tree) takes the column's width, not the toolbar's basis. */

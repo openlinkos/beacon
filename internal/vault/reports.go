@@ -24,8 +24,17 @@ type ReportItem struct {
 	ID            string   `json:"id"`
 	Name          string   `json:"name"`
 	Type          string   `json:"type"`
+	Username      string   `json:"username,omitempty"` // a login's, to tell items of one name apart
 	Owner         string   `json:"owner,omitempty"`
 	CollectionIDs []string `json:"collection_ids"`
+}
+
+func reportItem(it *itemRow) ReportItem {
+	ref := ReportItem{ID: it.ID, Name: it.Name, Type: it.Type, Username: it.Summary.Username, Owner: it.Owner, CollectionIDs: slices.Clone(it.Collections)}
+	if ref.CollectionIDs == nil {
+		ref.CollectionIDs = []string{}
+	}
+	return ref
 }
 
 // WeakItem is an item whose password is easy to guess: a score of 0 to 2 of 4.
@@ -124,11 +133,7 @@ func (s *Service) Reports(ctx context.Context, p store.Principal, via string, in
 			if !it.Deleted.IsZero() || !a.sees() || st.borrowed(w, it) {
 				return
 			}
-			ref := ReportItem{ID: it.ID, Name: it.Name, Type: it.Type, Owner: it.Owner, CollectionIDs: slices.Clone(it.Collections)}
-			if ref.CollectionIDs == nil {
-				ref.CollectionIDs = []string{}
-			}
-			es = append(es, entry{ref: ref, row: *it, user: it.Summary.Username, uris: it.Summary.URIs, secret: a.canSecrets() && it.Summary.HasPassword,
+			es = append(es, entry{ref: reportItem(it), row: *it, user: it.Summary.Username, uris: it.Summary.URIs, secret: a.canSecrets() && it.Summary.HasPassword,
 				totp: it.Summary.HasTOTP})
 		})
 		return nil
@@ -424,10 +429,7 @@ func (s *Service) Breaches(ctx context.Context, p store.Principal, via, account 
 			if !it.Deleted.IsZero() || !a.sees() || st.borrowed(w, it) || it.Type != TypeLogin || !strings.EqualFold(it.Summary.Username, account) {
 				return
 			}
-			l := login{ref: ReportItem{ID: it.ID, Name: it.Name, Type: it.Type, Owner: it.Owner, CollectionIDs: slices.Clone(it.Collections)}, changed: it.PasswordChanged}
-			if l.ref.CollectionIDs == nil {
-				l.ref.CollectionIDs = []string{}
-			}
+			l := login{ref: reportItem(it), changed: it.PasswordChanged}
 			if l.changed.IsZero() {
 				l.changed = it.Created
 			}

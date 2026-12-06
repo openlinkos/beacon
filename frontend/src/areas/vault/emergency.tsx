@@ -81,7 +81,7 @@ function Status({ r, side }: { r: EmergencyAccess; side: 'grantor' | 'grantee' |
       {main}
       <small className="muted-text">{note}</small>
       {r.taken_over_at && (
-        <small className="muted-text">{t('{count} items taken over {when}', { count: r.taken_over_items ?? 0, when: format.dateTime(r.taken_over_at) })}</small>
+        <small className="muted-text">{r.taken_over_items === 1 ? t('1 item taken over {when}', { when: format.dateTime(r.taken_over_at) }) : t('{count} items taken over {when}', { count: r.taken_over_items ?? 0, when: format.dateTime(r.taken_over_at) })}</small>
       )}
     </span>
   )
@@ -404,7 +404,7 @@ function TakeoverDialog({ r, collections, onClose, onDone }: {
     setProblem('')
     try {
       const out = await api.post<{ items: number }>(`${path}/${encodeURIComponent(r.id)}/takeover`, { collection_id: destination || undefined, password })
-      toast(t('{count} items moved to {where}', { count: out.items, where }))
+      toast(out.items === 1 ? t('1 item moved to {where}', { where }) : t('{count} items moved to {where}', { count: out.items, where }))
       await onDone()
     } catch (err) {
       setProblem(errorText(err))

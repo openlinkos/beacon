@@ -73,7 +73,7 @@ export function CloneDialog({ item, folders, collections, onClose, onCloned }: {
         </div>
         <ul className="vault-clone-notes muted-text">
           <li>{secrets ? t('Its secrets are copied too; this is recorded, as showing them would be.') : t('Its secrets stay behind: you may see this item without them.')}</li>
-          <li>{files > 0 ? t('Its {count} attachments stay with the original.', { count: files }) : t('Attachments are never copied.')}</li>
+          <li>{files === 1 ? t('Its attachment stays with the original.') : files > 0 ? t('Its {count} attachments stay with the original.', { count: files }) : t('Attachments are never copied.')}</li>
           <li>{t('The password history starts afresh.')}</li>
         </ul>
         {problem && <p className="operation-error" role="alert">{problem}</p>}

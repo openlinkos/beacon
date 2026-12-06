@@ -12,7 +12,7 @@ import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { href, navigate } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
-import { DataTable, Drawer, EmptyState, Field, Menu, PageHeader, Tag, toast, useConfirm } from '../../ui'
+import { DataTable, Drawer, EmptyState, Field, Menu, PageHeader, SecretInput, Tag, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { Check } from './monitor-form'
 import { providerWords } from './shared'
@@ -535,30 +535,6 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
       </form>
       {confirmDialog}
     </Drawer>
-  )
-}
-
-// SecretInput is a secret field: hidden as it is typed, and shown on asking, so that a long URL or token
-// can be checked before it is saved. What was saved is never sent back, so only what is typed shows.
-function SecretInput({ id, value, required, placeholder, onChange }: {
-  id: string
-  value: string
-  required?: boolean
-  placeholder?: string
-  onChange: (v: string) => void
-}) {
-  const { t } = useI18n()
-  const [shown, setShown] = useState(false)
-  return (
-    <span className="secret-input">
-      <input id={id} type={shown && value ? 'text' : 'password'} autoComplete="new-password" spellCheck={false} required={required} value={value}
-        placeholder={placeholder} onChange={e => onChange(e.target.value)} />
-      {value && (
-        <button type="button" className="icon-button" aria-label={shown ? t('Hide') : t('Show')} aria-pressed={shown} onClick={() => setShown(!shown)}>
-          <Icon name={shown ? 'eye-off' : 'eye'} size="xs" />
-        </button>
-      )}
-    </span>
   )
 }
 
