@@ -104,7 +104,7 @@ type Actor struct {
 	Name   string
 	Via    string
 	Key    string
-	Cred   string // the credential it came with: token:NAME, grant:ID or key:FINGERPRINT; none for the console and the command line
+	Cred   string // the credential it came with: token:NAME, grant:ID, key:FINGERPRINT or connect:ID (a connection token); none for the console and the command line
 	Run    string
 	Reason string
 }
@@ -729,13 +729,14 @@ func remoteIP(c net.Conn) string {
 	return host
 }
 
-// Serve answers SSH connections on ln until ln is closed or ctx ends: agents', whose user name is the
-// machine they want, and connector machines', which sign in as themselves (connector.go). Ctx is this
-// instance's hold on the channel: when it ends (the HA lease is lost, or Beacon stops), ln is closed, and
+// Serve answers SSH connections on ln until ln is closed or ctx ends: people's and agents', whose user
+// name is the machine they want, signed in with a key or a person's connection token (connect_tokens.go),
+// and connector machines', which sign in as themselves (connector.go). Ctx is this instance's hold on
+// the channel: when it ends (the HA lease is lost, or Beacon stops), ln is closed, and
 // so is everything open on the channel here, connections and tool calls alike, so that none outlives the
 // pause switch, revocation and the checks every minute that the instance holding the lease runs.
 func (g *Gate) Serve(ctx context.Context, ln net.Listener) error {
-	cfg := &ssh.ServerConfig{
+	cfg := &ssh.ServerConfig{ // each connection takes connection tokens too (serveConn)
 		PublicKeyCallback: g.publicKey,
 		VerifiedPublicKeyCallback: func(_ ssh.ConnMetadata, _ ssh.PublicKey, p *ssh.Permissions, _ string) (*ssh.Permissions, error) {
 			return p, nil
@@ -791,12 +792,13 @@ func (g *Gate) serveConn(ctx context.Context, nc net.Conn, cfg *ssh.ServerConfig
 		_ = nc.SetDeadline(start.Add(signIn))
 		return ""
 	}
-	refusedAs := "" // the SSH user a key was refused for, for the sign-in log when none is accepted
+	var refused *store.SignIn // the last key or connection token refused, for the sign-in log when none is accepted
 	conf.AuthLogCallback = func(cm ssh.ConnMetadata, method string, err error) {
 		if method == "publickey" && err != nil {
-			refusedAs = cm.User()
+			refused = &store.SignIn{Username: cm.User(), Method: "public_key", Detail: "no key Beacon knows"}
 		}
 	}
+	g.tokenSignIn(&conf, addr, &refused) // a person's own client with a connection token (connect_tokens.go)
 	sc, chans, reqs, err := ssh.NewServerConn(rc, &conf)
 	release()
 	if err != nil {
@@ -804,9 +806,10 @@ func (g *Gate) serveConn(ctx context.Context, nc net.Conn, cfg *ssh.ServerConfig
 			g.fail(addr)
 		}
 		var auth *ssh.ServerAuthError
-		if refusedAs != "" && errors.As(err, &auth) {
-			g.signedIn(store.SignIn{Username: refusedAs, Method: "public_key", Result: store.SignInRefused,
-				Address: remoteIP(nc), Detail: "no key Beacon knows"})
+		if refused != nil && errors.As(err, &auth) {
+			e := *refused
+			e.Result, e.Address = store.SignInRefused, remoteIP(nc)
+			g.signedIn(e)
 		}
 		return
 	}
@@ -817,7 +820,14 @@ func (g *Gate) serveConn(ctx context.Context, nc net.Conn, cfg *ssh.ServerConfig
 		return
 	}
 	who := Actor{Name: sc.Permissions.Extensions["name"], Via: "ssh", Key: sc.Permissions.Extensions["principal"], Cred: sc.Permissions.Extensions["cred"]}
-	if g.menuTarget(who, sc.User()) {
+	token := sc.Permissions.Extensions["connect"] != "" // signed in with a connection token: its user name alone, never the menu
+	if token {
+		if until := g.tokenUsed(sc, who, remoteIP(nc)); !until.IsZero() { // what it opened closes when it ends, if Recheck has not closed it already
+			end := time.AfterFunc(until.Sub(g.now()), func() { _ = sc.Close() })
+			defer end.Stop()
+		}
+	}
+	if !token && g.menuTarget(who, sc.User()) {
 		g.signedIn(sshSignIn(sc, remoteIP(nc), "menu", nil))
 		g.serveMenu(ctx, sc, chans, reqs, who)
 		return

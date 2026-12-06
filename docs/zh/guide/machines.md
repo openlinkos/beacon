@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ddb3bdd2
+sourceHash: sha256-49a55040
 ---
 
 # 给 Agent 一台机器
@@ -115,7 +115,7 @@ docker exec beacon beacon machine import /tmp/machines.csv -commit    # 添加�
 
 ## 以自己的身份连接 {#connect-as-yourself}
 
-要在浏览器里操作，在机器抽屉底部选择**打开终端**：它以你能开 shell 的第一个账号，在**终端**页打开这台机器，不需要你自己的密钥。要用你自己的 `ssh`、`scp` 和 `rsync`，按本节其余步骤操作。
+要在浏览器里操作，在机器抽屉底部选择**打开终端**：它以你能开 shell 的第一个账号，在**终端**页打开这台机器，不需要你自己的密钥。要用你自己的 `ssh`、`scp` 和 `rsync`，按本节其余步骤操作；没有密钥时，[用令牌连接](#connect-with-a-token)。
 
 有值班或更高角色时，在**我的账号 › SSH 密钥**里用**添加 SSH 公钥**登记专供个人账号使用的公钥。需要新密钥时，在工作站上生成。
 
@@ -147,6 +147,36 @@ Host edge-1
 这段配置把通道的主机密钥称为 `beacon`，所以 `~/.ssh/known_hosts` 要为它加一行：`beacon` 后面跟中心上 `beacon ssh status` 打印的密钥（`beacon ssh-ed25519 AAAA…`）。`GET /api/v1/machines/edge-1` 返回的 `known_hosts` 就是这一行。然后运行 `ssh -F ~/.ssh/beacon-personal.conf edge-1 hostname`。这份独立配置会选用你的密钥，因此连接属于你的个人账号。
 
 打开**会话**，找到 `edge-1` 上刚执行的命令，打开它的页面回放。操作人应显示为你的用户名。Agent 的会话记为 `人 / Agent`。在**我的账号 › SSH 密钥**移除个人公钥，会关闭它已打开的连接，并阻止它再次登录。
+
+## 用令牌连接 {#connect-with-a-token}
+
+没有自己的密钥，或者用的客户端不带密钥（FileZilla、WinSCP 这类文件管理器，数据库工具的 SSH 隧道）时，生成一个**连接令牌**：它是一台机器的一个账号的密码，给你自己的 `ssh`、`sftp`、`scp`、`rsync` 或任何 SSH 客户端使用，和 JumpServer 的一样。
+
+1. **生成。** 在**机器**页打开机器，在抽屉底部选择**用自己的客户端连接**；在**终端**页，工具栏里的同一个按钮针对当前标签页的机器。需要值班或更高角色，并且有授权规则允许你使用这台机器。选择账号、令牌的有效期（15 分钟、1 小时、8 小时或 24 小时）和可登录次数（一次、最多 10 次或最多 100 次），然后点**生成连接令牌**。你最近没有登录过时，Beacon 会要求再次输入密码。
+2. **复制。** 控制台只显示一次用户名（`deploy@edge-1`）、密码（`lbc_…`）和可复制的命令：
+
+   ```bash
+   ssh -p 17002 -o PubkeyAuthentication=no deploy@edge-1@ssh.example.com
+   sftp -P 17002 -o PubkeyAuthentication=no deploy@edge-1@ssh.example.com
+   scp -P 17002 -o PubkeyAuthentication=no FILE deploy@edge-1@ssh.example.com:/tmp/
+   ssh -p 17002 -o PubkeyAuthentication=no -N -L 5433:127.0.0.1:5432 deploy@edge-1@ssh.example.com
+   ```
+
+   `-o PubkeyAuthentication=no` 让客户端不先去试你的密钥。这些命令需要通道的公开地址（**设置 › SSH 通道**）；没有设置时，控制台只给出用户名和密码。带表单的客户端填主机、端口、用户名和密码即可。
+3. **登录。** 客户端要求输入密码时粘贴它（OpenSSH 的提示是 `Connection token:`）。第一次连接时，客户端会问是否信任通道：控制台显示了它主机密钥的指纹，也给出了可以直接加入的 `known_hosts` 行（`[ssh.example.com]:17002 ssh-ed25519 AAAA…`）。
+
+它是这样运作的：
+
+- **只对应一个用户名。** 令牌通过密码或 keyboard-interactive 登录，只能以生成它时的用户名 `ACCOUNT@MACHINE` 登录，别的都不行：不能只用机器名，不能换账号，也不能打开菜单。
+- **会话是你自己的。** 和用你的密钥一样，连接属于你：登录时和连接期间都按授权规则检查，规则改了、不再允许你以这个账号使用这台机器，连接就会关闭。每个会话都以你的名字录制，会话记录里写明用的是哪个令牌（`connect:ID`）。
+- **次数少，时间短。** 首次登录必须在 5 分钟内，否则令牌失效。之后可以按你选的次数登录：允许多次，是因为客户端会开不止一个连接（`ssh` 之外再开 `sftp`、文件管理器的并行传输、数据库工具重连隧道）。有效期按你选的，5 分钟到 24 小时（不指定时为 1 小时）；到期时，它打开的连接随之关闭。有效期和次数限定了一个被复制走的令牌能做的事。
+- **可以列出和撤销。** **用自己的客户端连接**列出你在这台机器上的令牌，**我的账号 › 会话**以**连接令牌**列出全部。**撤销**会结束一个令牌，并立即关闭它打开的连接。在其他地方全部退出、改了密码、账号被禁用，也都会结束它们。
+- **只存哈希。** Beacon 只保存密码的 SHA-256，密码只显示一次。
+- **错的令牌得不到任何信息。** 错的或已结束的令牌，以及对的令牌配上别的用户名，得到的回答和错的密钥一样。每一次都像一次失败的登录一样计入来源地址：10 分钟内 20 次，这个地址在这 10 分钟剩下的时间里被拒之门外，对的令牌也一样。登录日志记录每一次尝试，方式为**连接令牌**；密码是某人的令牌时，被拒绝的记录记在令牌所有者名下。
+- **全部留痕。** 生成、使用和撤销令牌都记入审计日志（`connection_token_create`；`connection_token_use`，带来源地址和这是第几次登录；`connection_token_revoke`），也出现在机器的[时间线](reconstruct.md)上。生成和撤销时会通知告警群。
+- **只给人用。** Agent 和令牌有密钥和证书：它们申请连接令牌时得到 `auth.person_required`。
+
+REST：`POST /api/v1/connection-tokens`，参数 `machine`、`account`、`minutes` 和 `uses`；`GET` 列出你的令牌；`DELETE /api/v1/connection-tokens/{id}` 撤销一个（[REST API](../reference/api.md#machines-and-sessions)）。
 
 ## 给 Agent 权限 {#give-an-agent-access}
 

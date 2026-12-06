@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-aa423823
+sourceHash: sha256-f126ba34
 ---
 
 # 与同类产品对比
@@ -20,7 +20,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 57 | 8 | 2 | 1 |
-| JumpServer | 37 | 4 | 6 | 11 |
+| JumpServer | 38 | 3 | 6 | 11 |
 | Vaultwarden 和 Bitwarden | 41 | 6 | 7 | 2 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH、Telnet 和 Kubernetes API 以外的协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
@@ -177,7 +177,7 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 | SSH 登录跳板机，有机器菜单 | 是 | 用自己的名字登录就会出现菜单（[账号、分组和访问规则](../guide/machines.md#access-rules)） |
 | 经跳板机用 SFTP、scp 和 rsync | 是 | [让 Agent 连上来](../guide/machines.md#let-the-agent-connect) |
 | 端口转发 | 是 | `ssh -L`（[连数据库](../guide/machines.md#databases)） |
-| 用自己的 SSH 客户端 | 部分 | 只能用在 Beacon 登记过的密钥：不能用密码，也没有一次性连接令牌（[以自己的身份连接](../guide/machines.md#connect-as-yourself)） |
+| 用自己的 SSH 客户端 | 是 | 用在 Beacon 登记过的密钥，或者用连接令牌：在控制台为一台机器的一个账号生成的密码，`ssh`、`sftp`、`scp`、`rsync` 和任何 SSH 客户端都能用它登录，可以只用一次或最多 100 次，最长 24 小时；它结束或被撤销时，它打开的连接随之关闭（[以自己的身份连接](../guide/machines.md#connect-as-yourself)、[用令牌连接](../guide/machines.md#connect-with-a-token)） |
 
 ### 网页终端和文件 {#web-terminal-and-files}
 
@@ -374,7 +374,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 
 **跳板机，对比 JumpServer：**
 
-- 部分：用自己的 SSH 客户端（只能用登记过的密钥）；命令记录（退出码要 bash 4.4，程序里输入的行只在录像里，没有风险等级）；数据库（端口转发，语句只在明文时、只对 PostgreSQL 和 MySQL 记录，没有网页客户端）；Kubernetes（只能用 `kubectl`，没有 Pod 的网页控制台，`kubectl port-forward` 不记录端口）。
+- 部分：命令记录（退出码要 bash 4.4，程序里输入的行只在录像里，没有风险等级）；数据库（端口转发，语句只在明文时、只对 PostgreSQL 和 MySQL 记录，没有网页客户端）；Kubernetes（只能用 `kubectl`，没有 Pod 的网页控制台，`kubectl port-forward` 不记录端口）。
 - 否：组织；账号模板；连接时指定账号；Ansible playbook；短信和 RADIUS；Web 应用。
 
 **密码库，对比 Vaultwarden 和 Bitwarden：**
@@ -393,7 +393,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | 邮件、邀请和通知 | `internal/mail`、`internal/api` | `TestQueueRetriesAndKeepsNoSecret`、`TestNoticesGoOnlyToConfirmedAddresses`、`TestInvitationByEmail`、`TestAddressesConfirmedBeforeNotices`、`TestSignInNotices` |
 | 登录：邮箱验证码 | `internal/api`、`internal/store` | `TestEmailCodeSignIn`、`TestEmailCodeRefusals`、`TestEmailCodesWithoutAMailer`、`TestEmailCodes` |
 | 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges`、`TestStatusPageLook`、`TestBadgeLooks` |
-| 跳板机 | `internal/sshgate`、`internal/store`（访问规则、它们的一次性迁移和定时作业） | `TestAccessRules`、`TestAccountsAndUse`、`TestCriticalByLabel`、`TestRuleActionsBecomeUse`、`TestRuleConditionsDropped`、`TestCriticalGrantsBecomeRules`、`TestCommandRulesDropped`、`TestCommandRecords`、`TestLineLog`、`TestTerminateAndWatch`、`TestShareSession`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines`、`TestGatewayAddAndReach`、`TestGatewayHops`、`TestTelnetSession`、`TestTelnetRefused`、`TestTelnetKeptLogin`、`TestTelnetRun`、`TestTelnetAgentSSH`、`TestTelnetJob` |
+| 跳板机 | `internal/sshgate`、`internal/store`（访问规则、它们的一次性迁移和定时作业） | `TestAccessRules`、`TestAccountsAndUse`、`TestCriticalByLabel`、`TestRuleActionsBecomeUse`、`TestRuleConditionsDropped`、`TestCriticalGrantsBecomeRules`、`TestCommandRulesDropped`、`TestCommandRecords`、`TestLineLog`、`TestTerminateAndWatch`、`TestShareSession`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines`、`TestGatewayAddAndReach`、`TestGatewayHops`、`TestTelnetSession`、`TestTelnetRefused`、`TestTelnetKeptLogin`、`TestTelnetRun`、`TestTelnetAgentSSH`、`TestTelnetJob`、`TestConnectToken`、`TestConnectTokenEnds` |
 | Kubernetes 集群 | `internal/kube`、`internal/store`（集群及其规则和记录） | `TestProxyAuthentication`、`TestProxyHeaders`、`TestRequestRecord`、`TestWriteBodies`、`TestWatchAndPause`、`TestExecRecorded`、`TestRecheckAndTerminate`、`TestKubeconfig`、`TestImportKubeconfig`、`TestClusterRules` |
 | 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestMigrateEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestMoreImportFormats`、`TestExportTheOrganisation`、`TestLinkedFields`、`TestForwardedEmailAliases`、`TestReports` |
 | 时间线 | `internal/bridge` | `TestTimeline` |
