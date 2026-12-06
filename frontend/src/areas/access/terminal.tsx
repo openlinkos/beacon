@@ -357,9 +357,17 @@ type Sending = { name: string; size: number; sent: number }
 
 const editable = 1 << 20 // the largest file the editor opens
 
+// newVisit names a visit of the file manager, whose operations share one connection to the machine and
+// one session on record.
+function newVisit(): string {
+  const b = crypto.getRandomValues(new Uint8Array(12))
+  return 'v-' + Array.from(b, x => x.toString(16).padStart(2, '0')).join('')
+}
+
 // FileManager browses a machine's files over SFTP as an account: open directories, download, upload
 // (several files at once, chosen or dropped, each with its progress), edit a text file, make a directory,
-// rename and remove; each is a file transfer on record, and a file edited keeps its diff.
+// rename and remove; each is a file transfer on record, and a file edited keeps its diff. One visit (the
+// file manager open on a machine as an account) is one session, which ends as the person leaves it.
 function FileManager({ machine, account, onClose }: { machine: string; account: string; onClose: () => void }) {
   const { t, format } = useI18n()
   const [path, setPath] = useState('')
@@ -375,12 +383,22 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
   const [ask, askDialog] = useAsk()
   const upload = useRef<HTMLInputElement>(null)
   const base = '/machines/' + enc(machine) + '/files'
+  const visit = useMemo(newVisit, [machine, account])
+  // Leaving the file manager, or the page, ends its visit: its connection closes and its session ends.
+  useEffect(() => {
+    const end = () => {
+      void fetch(apiURL(base + '/visits/' + visit), { method: 'DELETE', keepalive: true, credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf() } })
+        .catch(() => undefined)
+    }
+    window.addEventListener('pagehide', end)
+    return () => { window.removeEventListener('pagehide', end); end() }
+  }, [base, visit])
 
   async function load(p: string) {
     setBusy(true)
     setError('')
     try {
-      const l = await api.get<Listing>(base, { query: { path: p, account } })
+      const l = await api.get<Listing>(base, { query: { path: p, account, visit } })
       setListing(l)
       setPath(l.path)
     } catch (err) {
@@ -393,7 +411,7 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
 
   async function op(body: Record<string, string>, done: string) {
     try {
-      await api.post(base, { ...body, account })
+      await api.post(base, { ...body, account, visit })
       toast(done)
       await load(path)
     } catch (err) {
@@ -412,7 +430,7 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
       for (const [i, file] of files.entries()) {
         setQueued(files.length - i - 1)
         setSending({ name: file.name, size: file.size, sent: 0 })
-        await putFile(apiURL(base + '/content', { path: join(dir, file.name), account }), file,
+        await putFile(apiURL(base + '/content', { path: join(dir, file.name), account, visit }), file,
           sent => setSending({ name: file.name, size: file.size, sent }), ctl.signal)
         done++
       }
@@ -473,7 +491,7 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
                 <td className="file-wide">{f.modified ? format.dateTime(f.modified) : ''}</td>
                 <td className="file-wide"><code className="mono-text">{f.mode}</code></td>
                 <td className="file-actions">
-                  {f.type === 'file' && <a className="button btn-sm icon-only" aria-label={t('Download {name}', { name: f.name })} title={t('Download {name}', { name: f.name })} href={apiURL(base + '/content', { path: join(path, f.name), account })} download={f.name}><Icon name="download" size="xs" /></a>}
+                  {f.type === 'file' && <a className="button btn-sm icon-only" aria-label={t('Download {name}', { name: f.name })} title={t('Download {name}', { name: f.name })} href={apiURL(base + '/content', { path: join(path, f.name), account, visit })} download={f.name}><Icon name="download" size="xs" /></a>}
                   {f.type === 'file' && f.size <= editable && <button type="button" className="button btn-sm icon-only" aria-label={t('Edit {name}', { name: f.name })} title={t('Edit {name}', { name: f.name })} onClick={() => setEditing(join(path, f.name))}><Icon name="file-text" size="xs" /></button>}
                   <button type="button" className="button btn-sm icon-only" aria-label={t('Rename {name}', { name: f.name })} title={t('Rename {name}', { name: f.name })} onClick={async () => {
                     const to = await ask({ title: t('Rename {name}', { name: f.name }), label: t('New name'), value: f.name })
@@ -493,7 +511,7 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
           </tbody>
         </table>
       </div>
-      {editing && <FileEditor url={apiURL(base + '/content', { path: editing, account })} path={editing} onClose={() => setEditing(null)} onSaved={() => void load(path)} />}
+      {editing && <FileEditor url={apiURL(base + '/content', { path: editing, account, visit })} path={editing} onClose={() => setEditing(null)} onSaved={() => void load(path)} />}
       {confirmDialog}
       {askDialog}
     </Drawer>

@@ -3030,6 +3030,11 @@ components:
       description: "With format=csv: true when more rows match than the file holds, because the cap of 10,000 or the limit cut it"
       schema: {type: boolean}
   parameters:
+    FileVisit:
+      name: visit
+      in: query
+      description: "A visit of the file manager, which the console names (8 to 64 letters, digits, dashes and underscores) when it opens on a machine as an account: its operations share one connection and one session"
+      schema: {type: string}
     Note:
       name: note
       in: query
@@ -6192,11 +6197,12 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: List a directory on a machine (the file manager)
-      description: "Scope: machines:ssh, and an access rule that gives the machine as the account. Over SFTP to the machine, a session of its own."
+      description: "Scope: machines:ssh, and an access rule that gives the machine as the account. Over SFTP to the machine: the operations of one visit (the same visit) share one connection and one session, of kind sftp and command file manager, which ends when the visit is ended (DELETE /machines/{name}/files/visits/{visit}), after five minutes with nothing asked of it, or as any session ends; without a visit, a session of its own. Each operation is checked against the access rules as it starts."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: path, in: query, schema: {type: string}, description: "None: the account's home"}
         - {name: account, in: query, schema: {type: string}}
+        - {$ref: "#/components/parameters/FileVisit"}
       responses:
         "200":
           description: The directory, directories first
@@ -6239,12 +6245,24 @@ paths:
                 path: {type: string}
                 to: {type: string}
                 account: {type: string}
+                visit: {type: string, description: "The visit of the file manager it is part of, as for listing"}
       responses:
         "200":
           description: Done
           content:
             application/json:
               schema: {type: object, properties: {ok: {type: boolean}}}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/{name}/files/visits/{visit}:
+    delete:
+      tags: [Machines & SSH]
+      summary: End a visit of the file manager
+      description: "Scope: machines:ssh. Closes the caller's own visit of the file manager on the machine, as the console does when the person leaves it: its connection closes and its session ends. A visit that is not open, or not the caller's, is left alone."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: visit, in: path, required: true, schema: {type: string}}
+      responses:
+        "204": {description: Ended, or not open}
         default: {$ref: "#/components/responses/Error"}
   /machines/{name}/files/content:
     get:
@@ -6255,6 +6273,7 @@ paths:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: path, in: query, required: true, schema: {type: string}}
         - {name: account, in: query, schema: {type: string}}
+        - {$ref: "#/components/parameters/FileVisit"}
       responses:
         "200":
           description: The file
@@ -6269,6 +6288,7 @@ paths:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: path, in: query, required: true, schema: {type: string}}
         - {name: account, in: query, schema: {type: string}}
+        - {$ref: "#/components/parameters/FileVisit"}
       requestBody:
         required: true
         content:

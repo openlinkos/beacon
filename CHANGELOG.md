@@ -6,6 +6,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Added and changed
 
+- The terminal's file manager is one session while it is open on a machine as an account, as JumpServer's is, rather than an SFTP session for every directory listed: its operations share one connection to the machine, each still checked against the access rules as it starts and recorded as a file transfer of that session. The session ends when you close the file manager or leave the page, after five minutes with nothing done in it, or as any session ends (your access ending, the pause switch, a person ending it). The API names the visit with `visit` on the file manager's routes and ends it with `DELETE /api/v1/machines/{name}/files/visits/{visit}`; a call without one is a session of its own, as before.
 - A new Send in the console takes an expiry of its own beside its deletion date, as Bitwarden's does: **Expires after** an hour or a day, say, while the Send stays in your list, ended, until **Deleted after**. Before, the console set both to the deletion date, though the API took them apart.
 - A password the vault shows (generated, in the generator's history, an item's password or its earlier ones once shown) has its digits and symbols in colours of their own, as Bitwarden shows them, so that 0 and O, or 1 and l, are told apart at a glance. What is copied is unchanged.
 - The vault's search finds a card by the last four digits of its number, which its row shows, as Bitwarden's search does.
