@@ -18,9 +18,19 @@ import (
 
 // Redis, as redis-cli speaks it (package resp): over TLS when the database says so, from the start (Redis
 // has no request for it); signed in with AUTH, as the kept login's user (an ACL user, Redis 6 and later)
-// or, without a user, with the password alone (requirepass); then SELECT of the database asked for, a
-// number. Beacon's own connections speak RESP 2; a client's connection, relayed, speaks what the client
-// asks for (HELLO 3).
+// or, as the user default (or none), with the password alone (requirepass, which is the user default's
+// password since Redis 6, and the only one before); then SELECT of the database asked for, a number.
+// Beacon's own connections speak RESP 2; a client's connection, relayed, speaks what the client asks
+// for (HELLO 3).
+
+// RedisAuth is the AUTH command that signs in as l: AUTH user password for an ACL user, AUTH password
+// for the user default (requirepass), which every Redis reads, Redis 5 and before too.
+func RedisAuth(l Login) []string {
+	if l.User == "" || l.User == "default" {
+		return []string{"AUTH", l.Password}
+	}
+	return []string{"AUTH", l.User, l.Password}
+}
 
 // redisSignIn signs in to a Redis server as l and selects database (none: the server's 0).
 func (c *Conn) redisSignIn(ctx context.Context, cfg *tls.Config, l Login, database string) error {
@@ -31,11 +41,7 @@ func (c *Conn) redisSignIn(ctx context.Context, cfg *tls.Config, l Login, databa
 	}
 	c.rd = bufio.NewReaderSize(c.conn, 64<<10)
 	if l.Password != "" || l.User != "" {
-		args := []string{"AUTH", l.Password}
-		if l.User != "" {
-			args = []string{"AUTH", l.User, l.Password}
-		}
-		r, err := c.redisCall(resp.Limits{Bytes: maxSignIn}, args...)
+		r, err := c.redisCall(resp.Limits{Bytes: maxSignIn}, RedisAuth(l)...)
 		switch {
 		case err != nil:
 			return err

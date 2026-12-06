@@ -297,10 +297,7 @@ func (p *redisPump) whole(args []redisArg) error {
 func redisSignInAs(args []string, l sqlwire.Login) []string {
 	switch strings.ToUpper(args[0]) {
 	case "AUTH":
-		if l.User != "" {
-			return []string{args[0], l.User, l.Password}
-		}
-		return []string{args[0], l.Password}
+		return sqlwire.RedisAuth(l)
 	case "HELLO":
 		out := []string{args[0]}
 		for i := 1; i < len(args); i++ {
