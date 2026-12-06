@@ -32,6 +32,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Fixed
 
+- A terminal whose session someone ended said only **A person ended this session**; it says who and why (**alice ended this session: maintenance window**), as the session's page does.
 - An access rule's **Who** added a person, a group or an agent only when **Add** was pressed after choosing them; chosen and not added, the rule failed to save with a message at the foot of a long form, out of sight. Choosing one now adds them, **Add rule** waits until the rule names someone, and a refusal is scrolled into view.
 - On a phone, a session's long command ran out of its card on **Sessions**; it is cut at the card's edge.
 - A SQL Server database's **Check** said its version with two NUL characters in it (`Microsoft SQL Server\0\0 16.0.4315`), as SQL Server pads its name; it is trimmed. The probe's SQL Server checks report it trimmed too.

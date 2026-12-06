@@ -12,6 +12,7 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/sshgate"
+	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/wsconn"
 )
 
@@ -75,6 +76,15 @@ func terminalFailure(l i18n.Lang, err error) (code, message string) {
 		return "ssh.disabled", i18n.T(l, "The SSH channel is off")
 	}
 	return "failed", i18n.T(l, "The browser terminal could not open a session on the machine")
+}
+
+// terminatedMessage says who ended a session and why, as its record has them, for the person whose
+// terminal it was: as the session's page and the chat say it.
+func terminatedMessage(l i18n.Lang, r store.SessionRecord) string {
+	if r.StoppedBy == "" {
+		return i18n.T(l, "A person ended this session")
+	}
+	return i18n.T(l, "%s ended this session: %s", r.StoppedBy, r.StopReason)
 }
 
 func (s *Server) machineTerminal(w http.ResponseWriter, r *http.Request) {
@@ -150,6 +160,9 @@ func (s *Server) machineTerminal(w http.ResponseWriter, r *http.Request) {
 			lang = s.Console.Language(r)
 		}
 		code, message := terminalFailure(lang, shellErr)
+		if errors.Is(shellErr, sshgate.ErrTerminated) {
+			message = terminatedMessage(lang, transcript.SessionRecord)
+		}
 		_ = ws.WriteJSON(terminalServerMessage{Type: "error", SessionID: sid, Machine: name, Error: shellErr.Error(), Code: code, Message: message})
 		return
 	}
