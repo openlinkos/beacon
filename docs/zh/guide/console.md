@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-6ee7168a
+sourceHash: sha256-fb5fc0eb
 ---
 
 # 运维控制台
@@ -79,7 +79,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 | `/workspace/locations`、`/workspace/locations/{id}` | 检测点，带区域、网络和各自现在有多少监控项失败；可以添加、修改和删除，并签发它的检测点令牌 |
 | `/workspace/notifications`、`/workspace/notifications/{id}` | 通知渠道，各带服务商的设置和**发送测试** |
 | `/workspace/machines`、`/workspace/machines/{name}` | 按分组树排列的机器，带标签、账号、连接状态和最近会话；机器的抽屉里有谁能访问它、**检测 SSH**、**打开终端**、给你自己的 `ssh` 用的配置、机器需要的设置和设置历史（[机器和访问](machines.md)）。星标标出你收藏的机器，**收藏**把它们放在这棵树和终端的树的最前面（`PUT /api/v1/machines/{name}/favourite`） |
-| `/workspace/terminal` | 网页终端：左边是你能访问的机器树，每个会话一个标签，可选登录账号，还有基于 SFTP 的文件管理（`?machine=` 直接打开某台机器）。**并排**同时显示两个标签页；**在所有标签页输入**把你输入的内容发到每个打开的会话，上方有横幅提示，每个会话各自检查、各自记录。**终端外观**（滑块图标）选择字号、字体（控制台的等宽字体、JetBrains Mono、Fira Code、Source Code Pro、Cascadia Mono、Menlo、Consolas 或 DejaVu Sans Mono，需已安装）和主题（跟随控制台的浅色或深色，或深色、浅色、Solarized 深色、Solarized 浅色、高对比度）：每个标签页立即生效，并保存在你的账号里，在你登录的每个浏览器上都一样（`PUT /api/v1/me/preferences`）。**共享**把标签页的会话共享给某个人或做成链接，用于观看或观看并输入，旁边的按钮列出谁加入了，可以移除对方或结束共享（[会话、命令和传输](machines.md#sessions)）。Telnet 设备和其他机器一样在标签页里打开，标着 **Telnet**，没有账号可选，也没有文件管理：Beacon 用它保存的登录信息登录（在机器抽屉的**设备登录信息**里设置），否则由你在它的提示符处登录（[Telnet 设备](machines.md#telnet-devices)） |
+| `/workspace/terminal` | 网页终端：左边是你能访问的机器树，每个会话一个标签，可选登录账号，还有基于 SFTP 的文件管理（`?machine=` 直接打开某台机器）。**文件**以标签页的账号浏览机器：一次上传多个文件（选择或拖进来），每个都显示进度并可**取消**（取消前已传上去的部分会留在机器上）；下载；打开不超过 1 MiB 的文本文件编辑并保存；新建目录、重命名和删除。每一项都是一条文件传输记录，保存的文件保留差异。**并排**同时显示两个标签页；**在所有标签页输入**把你输入的内容发到每个打开的会话，上方有横幅提示，每个会话各自检查、各自记录。**终端外观**（滑块图标）选择字号、字体（控制台的等宽字体、JetBrains Mono、Fira Code、Source Code Pro、Cascadia Mono、Menlo、Consolas 或 DejaVu Sans Mono，需已安装）和主题（跟随控制台的浅色或深色，或深色、浅色、Solarized 深色、Solarized 浅色、高对比度）：每个标签页立即生效，并保存在你的账号里，在你登录的每个浏览器上都一样（`PUT /api/v1/me/preferences`）。**共享**把标签页的会话共享给某个人或做成链接，用于观看或观看并输入，旁边的按钮列出谁加入了，可以移除对方或结束共享（[会话、命令和传输](machines.md#sessions)）。Telnet 设备和其他机器一样在标签页里打开，标着 **Telnet**，没有账号可选，也没有文件管理：Beacon 用它保存的登录信息登录（在机器抽屉的**设备登录信息**里设置），否则由你在它的提示符处登录（[Telnet 设备](machines.md#telnet-devices)） |
 | `/workspace/clusters` | Kubernetes 集群：由 Beacon 保管凭据的集群，显示服务器和凭据类型（从不显示凭据的值）；添加、修改、检查和移除集群，下载带有你自己的 `kubectl` 凭据的 kubeconfig，查看它最近的请求（[Kubernetes 集群](kubernetes.md)）。**打开**进入集群自己的页面 |
 | `/workspace/clusters/{name}/{kind}`、`/workspace/clusters/{name}/{kind}/{namespace}/{object}`、`/workspace/clusters/{name}/pods/{namespace}/{pod}/logs`、`/workspace/clusters/{name}/pods/{namespace}/{pod}/terminal` | 你能使用的集群，以你的身份经由 Beacon 的代理访问：按类型列出它的对象（命名空间、节点、事件、工作负载、Service、Ingress、ConfigMap 以及 Secret 的名称），按命名空间筛选、按名称搜索；对象的 YAML，可以以 JSON 编辑后应用、删除、伸缩或重启；Pod 的日志，可以持续跟随、搜索和下载；Pod 里的终端，会被记录成会话。每个请求都像 `kubectl` 的请求一样留在记录里（[在控制台里操作](kubernetes.md#console)） |
 | `/workspace/databases` | 数据库：Beacon 保管登录凭据的数据库，带着引擎、地址，以及哪些账号保管了登录凭据（从不显示凭据本身）；添加、修改和移除数据库，保管或清除某个账号的登录凭据，给你自己的客户端用的 `ssh` 命令，以你能用的账号 **执行 SQL**，以及在它上面执行过的内容（[数据库](databases.md)） |

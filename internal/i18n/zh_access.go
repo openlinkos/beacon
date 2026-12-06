@@ -792,4 +792,16 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Speed":              "速度",
 	"Find a command":     "查找命令",
 	"{shown} of {count}": "{shown} / {count}",
+
+	// The file manager: uploads with their progress, dropped files, and the editor
+	"Uploaded {count} files": "已上传 {count} 个文件",
+	"Upload cancelled; {count} files uploaded before it": "上传已取消；之前已上传 {count} 个文件",
+	"Or drop files here":                      "也可以把文件拖到这里",
+	"{count} more to go":                      "还有 {count} 个",
+	"Drop the files to upload them to {path}": "松开即把文件上传到 {path}",
+	"Only a file of up to 1 MiB opens here; download it instead.":                                                         "这里只能打开不超过 1 MiB 的文件；请下载它。",
+	"It is not UTF-8 text; download it instead.":                                                                          "它不是 UTF-8 文本；请下载它。",
+	"Discard your changes to {name}?":                                                                                     "放弃对 {name} 的修改？",
+	"What you changed is not saved on the machine.":                                                                       "你的修改不会保存到机器上。",
+	"Saving writes the whole file back. Its file transfer keeps what changed, as a diff for a text file of up to 256 KiB.": "保存会写回整个文件。它的文件传输记录保留改了什么：不超过 256 KiB 的文本文件保留差异。",
 }
