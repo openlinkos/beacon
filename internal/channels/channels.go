@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/mail"
 	"net/url"
 	"regexp"
@@ -427,6 +428,29 @@ func (s *Service) unseal(c store.NotificationChannel) (map[string]string, error)
 	return out, json.Unmarshal(raw, &out)
 }
 
+// fill reads a channel's form into the secrets it keeps (current, changed in place) and returns its
+// settings, once both are checked for its type. A secret given replaces the one kept; one given as ""
+// clears it, or with keep leaves it.
+func fill(in Input, current map[string]string, keep bool) (map[string]string, error) {
+	for k, v := range in.Secrets {
+		if !slices.ContainsFunc(Providers[in.Type], func(f Field) bool { return f.Name == k && f.Secret }) {
+			return nil, fmt.Errorf("%w: %s has no secret %q", ErrBadInput, in.Type, k)
+		}
+		if v = strings.TrimSpace(v); v != "" || !keep {
+			current[k] = v
+		}
+	}
+	settings := map[string]string{}
+	for k, v := range in.Settings {
+		if v = strings.TrimSpace(v); v != "" {
+			settings[k] = v
+		}
+	}
+	all := maps.Clone(settings)
+	maps.Copy(all, current)
+	return settings, check(in.Type, settings, all)
+}
+
 // Save adds a channel (no id: one made from its name) or changes one (id given and existing, when
 // existing is true). Secrets left out keep their values.
 func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) (View, error) {
@@ -470,27 +494,8 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 	if err != nil {
 		return View{}, err
 	}
-	for k, v := range in.Secrets {
-		f := slices.IndexFunc(Providers[in.Type], func(f Field) bool { return f.Name == k && f.Secret })
-		if f < 0 {
-			return View{}, fmt.Errorf("%w: %s has no secret %q", ErrBadInput, in.Type, k)
-		}
-		current[k] = strings.TrimSpace(v)
-	}
-	settings := map[string]string{}
-	for k, v := range in.Settings {
-		if v = strings.TrimSpace(v); v != "" {
-			settings[k] = v
-		}
-	}
-	all := map[string]string{}
-	for k, v := range settings {
-		all[k] = v
-	}
-	for k, v := range current {
-		all[k] = v
-	}
-	if err := check(in.Type, settings, all); err != nil {
+	settings, err := fill(in, current, false)
+	if err != nil {
 		return View{}, err
 	}
 	in.TitleTemplate, in.BodyTemplate = strings.TrimSpace(in.TitleTemplate), strings.TrimRightFunc(in.BodyTemplate, unicode.IsSpace)
@@ -552,22 +557,69 @@ func (s *Service) Test(ctx context.Context, who Actor, id string) (TestResult, e
 	}
 	sec, err := s.unseal(c)
 	if err != nil {
-		return TestResult{OK: false, Error: err.Error()}, nil
+		return TestResult{OK: false, Error: err.Error()}, nil //nolint:nilerr // secrets that cannot be opened fail the test, which says why
 	}
+	return s.test(ctx, who, c.ID, c.Name, c.Type, c.Settings, sec, ""), nil
+}
+
+// TestForm sends a test message with a channel's form as it stands, before it is saved, as Test does:
+// its type, settings and secrets, checked as a save checks them. With the id of a saved channel, a
+// secret left empty is the channel's own and the type is the channel's. Nothing is saved.
+func (s *Service) TestForm(ctx context.Context, who Actor, in Input) (TestResult, error) {
+	in.Name, in.Type = strings.TrimSpace(in.Name), strings.ToLower(strings.TrimSpace(in.Type))
+	if len(in.Name) > 100 || strings.ContainsAny(in.Name, "\r\n") {
+		return TestResult{}, fmt.Errorf("%w: give the channel a name of at most 100 characters", ErrBadInput)
+	}
+	sec := map[string]string{}
+	if in.ID != "" {
+		c, ok := s.d.Store.Channel(in.ID)
+		if !ok {
+			return TestResult{}, fmt.Errorf("%w: %q", ErrNotFound, in.ID)
+		}
+		if in.Type == "" {
+			in.Type = c.Type
+		}
+		if in.Type != c.Type {
+			return TestResult{}, fmt.Errorf("%w: a channel's type cannot change; add another channel", ErrBadInput)
+		}
+		if in.Name == "" {
+			in.Name = c.Name
+		}
+		var err error
+		if sec, err = s.unseal(c); err != nil {
+			return TestResult{OK: false, Error: err.Error()}, nil //nolint:nilerr // as in Test
+		}
+	}
+	settings, err := fill(in, sec, true)
+	if err != nil {
+		return TestResult{}, err
+	}
+	if in.Name == "" {
+		in.Name = in.Type
+	}
+	return s.test(ctx, who, in.ID, in.Name, in.Type, settings, sec, "the form, unsaved: "), nil
+}
+
+// test sends the test message and records it in the audit log (on target, with how it went after
+// note), never with a secret.
+func (s *Service) test(ctx context.Context, who Actor, target, name, typ string, settings, sec map[string]string, note string) TestResult {
 	now := s.d.Now()
-	m := Message{Event: "test", Title: i18n.T(s.lang(), "Test from Beacon"), Text: i18n.T(s.lang(), "%s sent this test to notification channel %s.", who.Name, c.Name),
+	m := Message{Event: "test", Title: i18n.T(s.lang(), "Test from Beacon"), Text: i18n.T(s.lang(), "%s sent this test to notification channel %s.", who.Name, name),
 		At: now, Delivery: newID()}
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	err = Send(ctx, c.Type, c.Settings, sec, m)
+	err := Send(ctx, typ, settings, sec, m)
 	res := TestResult{OK: err == nil, DurationMS: time.Since(start).Milliseconds()}
 	result := "ok"
 	if err != nil {
 		res.Error, result = err.Error(), "failed: "+err.Error()
 	}
-	_ = s.d.Store.Audit(store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Action: "channel_test", Target: id, Detail: result})
-	return res, nil
+	if note != "" {
+		result = note + typ + ": " + name + ": " + result
+	}
+	_ = s.d.Store.Audit(store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Action: "channel_test", Target: target, Detail: result})
+	return res
 }
 
 func newID() string {

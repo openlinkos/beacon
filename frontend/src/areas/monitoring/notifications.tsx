@@ -1,8 +1,9 @@
 // Notification channels: where alerts go besides the people on call (Slack, Telegram, e-mail, a signed
 // webhook and the rest). A table page whose rows open a drawer with the provider's own fields; secrets
-// are written, never shown again (a channel says which are set). Test sends a message at once. A
-// channel may word its messages itself (a title and a body template), previewed as they are typed.
-// REST: /notification-channels (with the providers and their fields), /notification-channels/{id}/test,
+// are written, never shown again (a channel says which are set). Test sends a message at once, with the
+// form as it stands, before it is saved. A channel may word its messages itself (a title and a body
+// template), previewed as they are typed. REST: /notification-channels (with the providers and their
+// fields), /notification-channels/test (a form) and /{id}/test (a saved channel as it is),
 // /notification-channels/preview.
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -433,15 +434,20 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
     || Object.keys(secrets).length > 0 || JSON.stringify(settings) !== JSON.stringify(channel.settings)
     || titleTemplate !== (channel.title_template ?? '') || bodyTemplate !== (channel.body_template ?? '')
 
+  // what the form says of where to send: what a test sends with, and a save keeps
+  const destination = () => ({
+    name: name.trim() || fallbackName, type,
+    settings: Object.fromEntries(fields.filter(f => !f.secret).map(f => [f.name, settings[f.name] ?? '']).filter(([, v]) => v !== '')),
+    secrets,
+  })
+
   async function save(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     setProblem('')
     try {
       const body = {
-        name: name.trim() || fallbackName, type,
-        settings: Object.fromEntries(fields.filter(f => !f.secret).map(f => [f.name, settings[f.name] ?? '']).filter(([, v]) => v !== '')),
-        secrets, default: isDefault, disabled, apply_to_all: applyAll || undefined,
+        ...destination(), default: isDefault, disabled, apply_to_all: applyAll || undefined,
         title_template: titleTemplate.trim() || undefined, body_template: bodyTemplate.trim() ? bodyTemplate : undefined,
       }
       const saved = channel
@@ -458,12 +464,17 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
     }
   }
 
-  async function sendTest() {
-    if (!channel) return
+  // sendTest sends a test with the form as it stands, saved or not, as Uptime Kuma's Test does; a saved
+  // channel's secrets stand in for those left empty. A saved channel left as it is tests itself, and is
+  // recorded so.
+  async function sendTest(form: HTMLFormElement | null) {
+    if (form && !form.reportValidity()) return
     setBusy(true)
     setTest(null)
     try {
-      setTest(await api.post('/notification-channels/' + encodeURIComponent(channel.id) + '/test'))
+      setTest(channel && !changed
+        ? await api.post('/notification-channels/' + encodeURIComponent(channel.id) + '/test')
+        : await api.post('/notification-channels/test', { ...destination(), id: channel?.id }))
     } catch (err) {
       setTest({ ok: false, error: errorText(err), duration_ms: 0 })
     } finally {
@@ -510,7 +521,7 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
       footer={editable && (
         <>
           {channel && <span className="drawer-foot-start"><Menu items={[{ label: t('Remove channel'), icon: 'trash', danger: true, onSelect: remove }]} /></span>}
-          {channel && <button type="button" className="button" disabled={busy || changed} onClick={() => void sendTest()}>{t('Send a test')}</button>}
+          <button type="button" form="channel-form" className="button" disabled={busy} onClick={e => void sendTest(e.currentTarget.form)}>{t('Send a test')}</button>
           <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
           <button type="submit" form="channel-form" className="button primary" disabled={busy || !changed || !(name.trim() || fallbackName)}>{channel ? t('Save') : t('Add channel')}</button>
         </>

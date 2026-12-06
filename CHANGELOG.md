@@ -12,6 +12,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - A new notification channel with no name is named after its kind. A secret field shows what was typed on **Show**; what was saved is never sent back. A test's result says in colour whether it was sent.
 - The overview of a Beacon with no monitors says so and offers **Add monitor**.
 - Status pages show push monitors and groups, as Uptime Kuma's show every monitor: their state now and 90 days of history, from what Beacon judged of them. Every minute Beacon writes each one's state to VictoriaMetrics as `beacon_monitor_up` (`job="beacon"`, 1 up, 0 down), where the pages read it; probed monitors are shown from the probes' agreement as before. Before, such a component always said **No data**. Its days start from the upgrade.
+- A notification channel's **Send a test** works before the channel is saved, as Uptime Kuma's **Test** does: it sends with the form as it stands, and a saved channel's secrets stand in for those left empty. Before, it was offered only once the channel was saved, and waited for unsaved changes to be saved. New: `POST /api/v1/notification-channels/test`, recorded in the audit log as `channel_test` like any other test.
 
 #### Fixed
 

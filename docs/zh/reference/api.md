@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-42e91459
+sourceHash: sha256-dfc322ae
 ---
 
 # REST API
@@ -181,6 +181,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `PUT /api/v1/notification-channels/{id}` | `config:write` | 修改一个渠道；没给出的密钥保留原值，给出 `""` 的被清除，类型不能改 |
 | `DELETE /api/v1/notification-channels/{id}` | `config:write` | 删除一个渠道和等着发给它的通知 |
 | `POST /api/v1/notification-channels/{id}/test` | `config:write` | 立即发一条测试消息：`ok`、`error`（服务商的应答，不含地址或密钥）和 `duration_ms` |
+| `POST /api/v1/notification-channels/test` | `config:write` | 同上，但用渠道表单里的内容，不必先保存：`type`、`settings`、`secrets` 和 `name`，按保存时的规则检查。带上已保存渠道的 `id` 时，没给或为空的密钥用该渠道自己的。什么都不保存 |
 | `POST /api/v1/notification-channels/preview` | `config:write` | `title_template` 和 `body_template` 对一个示例监控的 `firing` 和 `resolved` 消息生成什么；`bad_input` 说明它们哪里不对。渠道把模板存为 `title_template` 和 `body_template`（[消息模板](../guide/monitoring.md#message-templates)） |
 
 ## 机器与会话 {#machines-and-sessions}

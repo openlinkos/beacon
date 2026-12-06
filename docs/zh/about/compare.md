@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-70bbe15c
+sourceHash: sha256-4d50ad78
 ---
 
 # 与同类产品对比
@@ -76,7 +76,7 @@ Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期
 | Uptime Kuma 有的 | Beacon | 说明 |
 | --- | --- | --- |
 | 大量通知服务 | 部分 | 58 种：带签名的 webhook；Slack、Discord、Telegram、Microsoft Teams、Google Chat、Mattermost、Rocket.Chat、Zulip、Webex、Flock、Stackfield 和 Bitrix24；经 SMTP、Mailgun、SendGrid、Resend 和 Brevo 发送的邮件；飞书（以及 Lark）、钉钉、企业微信、KOOK、Server酱、PushPlus 和 PushDeer；Pushover、Pushbullet、Pushsafer、Bark、ntfy、Gotify、gorush、Techulus Push、Apprise API 和 Home Assistant；Matrix、Signal、Threema、LINE、OneBot（QQ）、Whapi.Cloud 和 WAHA（WhatsApp）；PagerDuty、Opsgenie、Splunk On-Call、Grafana OnCall、GoAlert、PagerTree、SIGNL4、Squadcast、Alerta 和 Keep，恢复时关闭触发时打开的事件；以及经 Twilio、seven.io、46elks、Octopush、SMSC 和 SMSEagle 发送的短信。Uptime Kuma 有约 90 种（[通知渠道](../guide/monitoring.md#channels)） |
-| **测试**按钮 | 是 | [通知渠道](../guide/monitoring.md#channels) |
+| **测试**按钮 | 是 | 按表单当前的内容发送，不必先保存（[通知渠道](../guide/monitoring.md#channels)） |
 | 默认渠道，以及把一个渠道加到所有监控项 | 是 | [通知渠道](../guide/monitoring.md#channels) |
 | 自定义消息模板 | 是 | 每个渠道一个标题和一个正文，用占位符或 Go 模板，在渠道表单里预览；函数只有一小组安全的，不是 LiquidJS（[消息模板](../guide/monitoring.md#message-templates)） |
 
