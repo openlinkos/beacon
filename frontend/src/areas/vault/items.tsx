@@ -17,7 +17,7 @@ import { ItemEditor } from './editor'
 import { EmergencyBanner } from './emergency'
 import { GrantsPanel } from './grants'
 import { lockVault, lockedBy, useLock } from './lock'
-import { ItemIcon, canEdit, canManage, canSeeSecrets, folderTree, hostOf, itemTypes, permissionLabels, subtitle, typeOf, useManagesVault, usePassword } from './shared'
+import { ColouredPassword, ItemIcon, canEdit, canManage, canSeeSecrets, folderTree, hostOf, itemTypes, permissionLabels, subtitle, typeOf, useManagesVault, usePassword } from './shared'
 import type { Collection, Folder, FolderNode, Item, ItemType, Passkey, TOTPCode } from './shared'
 
 const filterKeys = ['type', 'folder', 'collection', 'favourite', 'trash', 'q'] as const
@@ -577,7 +577,7 @@ export function ItemDetail({ id, listed, folders, collections, onBack, onEdit, o
   const holds = (field: string) => !item.summary.empty_secrets?.includes(field)
   const secretRow = (key: string, label: string, field: string, value: (i: Item) => string | undefined, present: boolean, mono = true) => present && (
     <Row label={label} key={key}>
-      <span className={mono ? 'vault-value mono' : 'vault-value'}>{shown[key] ? value(r) ?? '' : '••••••••••'}</span>
+      <span className={mono ? 'vault-value mono' : 'vault-value'}>{!shown[key] ? '••••••••••' : key === 'password' ? <ColouredPassword value={value(r) ?? ''} /> : value(r) ?? ''}</span>
       {secrets && !trashed && (
         <span className="vault-value-actions">
           <IconButton icon={shown[key] ? 'eye-off' : 'eye'} label={shown[key] ? t('Hide') : t('Show')} onClick={() => void toggle(key, field)} />
@@ -740,7 +740,7 @@ export function ItemDetail({ id, listed, folders, collections, onBack, onEdit, o
             ? (
               <ul className="vault-history">
                 {revealed.password_history.map((h, i) => (
-                  <li key={i}><span className="mono">{h.password}</span><small className="muted-text">{t('Replaced {when}', { when: format.dateTime(h.last_used) })}</small></li>
+                  <li key={i}><span className="mono"><ColouredPassword value={h.password} /></span><small className="muted-text">{t('Replaced {when}', { when: format.dateTime(h.last_used) })}</small></li>
                 ))}
               </ul>
             )

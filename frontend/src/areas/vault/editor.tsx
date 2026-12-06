@@ -9,7 +9,7 @@ import { msg, useI18n } from '../../lib/i18n'
 import { readQR } from '../../lib/qrscan'
 import { Field, Modal, SecretInput, toast } from '../../ui'
 import { HistoryButton, UsernameGeneratorInline } from './generator'
-import { defaultPasswordOptions, generatePassword, itemTypes, rememberGenerated, strengthOf, typeOf } from './shared'
+import { ColouredPassword, defaultPasswordOptions, generatePassword, itemTypes, rememberGenerated, strengthOf, typeOf } from './shared'
 import type { APICredential, Card, Collection, CustomField, Folder, Identity, Item, ItemType, Login, PasswordOptions, SSHKey, URIEntry } from './shared'
 
 type Draft = {
@@ -482,7 +482,7 @@ function GeneratorInline({ onUse }: { onUse: (value: string) => void }) {
   return (
     <div className="vault-generator-inline">
       <div className="vault-generated">
-        <span className="mono">{out?.value ?? t('These options cannot be met.')}</span>
+        <span className="mono">{out ? <ColouredPassword value={out.value} /> : t('These options cannot be met.')}</span>
         <button type="button" className="icon-button" aria-label={t('Generate again')} title={t('Generate again')} onClick={() => setOut(generatePassword(o))}>
           <Icon name="refresh-cw" size="xs" />
         </button>

@@ -8,7 +8,7 @@ import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { Field, Modal, Tag, copyText, toast } from '../../ui'
-import { defaultUsernameOptions, generateUsername, historyLength, rememberGenerated, usePassword, usernameKinds, useGeneratorHistory } from './shared'
+import { ColouredPassword, defaultUsernameOptions, generateUsername, historyLength, rememberGenerated, usePassword, usernameKinds, useGeneratorHistory } from './shared'
 import type { Forwarder, GeneratedKind, UsernameOptions, VaultPreferences } from './shared'
 
 const optionsKey = 'beacon.vault.username-options'
@@ -248,7 +248,7 @@ export function GeneratorHistory({ bare = false }: { bare?: boolean }) {
           <ul className="vault-generated-history">
             {list.map(x => (
               <li key={x.at + x.value}>
-                <span className="mono">{x.value}</span>
+                <span className="mono">{x.kind === 'username' ? x.value : <ColouredPassword value={x.value} />}</span>
                 <small className="muted-text">{t(kindLabels[x.kind])} · <time dateTime={x.at} title={format.dateTime(x.at)}>{format.relative(x.at)}</time></small>
                 <button type="button" className="icon-button" aria-label={t('Copy')} title={t('Copy')}
                   onClick={() => void copyText(x.value, t('Copied; the clipboard clears in 30 seconds'), true)}>

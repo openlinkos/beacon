@@ -302,3 +302,7 @@ button.vault-folder-caret:focus-visible { outline: 2px solid var(--accent); outl
 .vault-forwarder-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .vault-forwarder-head .vault-domain-actions { margin-left: auto; }
 .vault-forwarders .ws-form { margin-top: 8px; }
+
+/* a password's digits and symbols, as Bitwarden colours them */
+.pw-digit { color: var(--accent); }
+.pw-symbol { color: var(--danger); }
