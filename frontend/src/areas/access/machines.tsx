@@ -12,6 +12,7 @@ import { href, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, Menu, Modal, PageHeader, Tag, Tree, copyText, toast, useConfirm } from '../../ui'
 import type { Column, TreeNode } from '../../ui'
+import { ConnectWithClient } from './connect'
 import { ImportMachines } from './import'
 import { databaseText, enc, isTelnet, protocolText } from './types'
 import type { MachineAccount, MachineAccountView, MachineDatabase, MachineDetail, MachineGroup, MachineList, Machine, Reacher, SSHState } from './types'
@@ -481,6 +482,7 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
   const [editing, setEditing] = useState(false)
   const [settingUp, setSettingUp] = useState(false)
   const [loginFor, setLoginFor] = useState<MachineAccountView | null>(null)
+  const [connecting, setConnecting] = useState(false)
   const [check, setCheck] = useState<Check | null>(null)
   const [checking, setChecking] = useState(false)
   const [confirm, confirmDialog] = useConfirm()
@@ -549,6 +551,7 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
         {writer && <button type="button" className="button danger drawer-foot-start" onClick={remove}><Icon name="trash" size="xs" /><span>{t('Remove')}</span></button>}
         {writer && <button type="button" className="button" onClick={() => setEditing(true)}><Icon name="edit" size="xs" /><span>{t('Edit')}</span></button>}
         {m.reachable && <button type="button" className="button" onClick={runCheck} disabled={checking}><Icon name="shield-check" size="xs" /><span>{checking ? t('Checking…') : telnet ? t('Check connection') : t('Check SSH')}</span></button>}
+        {shell && me.kind === 'person' && <button type="button" className="button" onClick={() => setConnecting(true)}><Icon name="key-round" size="xs" /><span>{t('Connect with your own client')}</span></button>}
         {shell && <a className="button primary" href={href('/terminal?machine=' + enc(name) + '&account=' + enc(shell.account))}><Icon name="terminal" size="xs" /><span>{t('Open terminal')}</span></a>}
       </>}>
       {!m ? <p className="muted-text">{t('Loading…')}</p> : (
@@ -669,6 +672,7 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
         </>
       )}
       {settingUp && m && <SetupMachine name={m.name} onClose={() => setSettingUp(false)} />}
+      {connecting && m && <ConnectWithClient machine={m.name} accounts={m.access.map(a => a.account)} onClose={() => setConnecting(false)} />}
       {loginFor && m && <DeviceLogin name={m.name} account={loginFor} onClose={() => setLoginFor(null)} onSaved={async () => { setLoginFor(null); await Promise.all([detail.reload(), onChanged()]) }} />}
       {editing && m && <EditMachine machine={m} groups={groups} machines={machines} onClose={() => setEditing(false)} onSaved={async () => { setEditing(false); await Promise.all([detail.reload(), onChanged()]) }} />}
       {confirmDialog}

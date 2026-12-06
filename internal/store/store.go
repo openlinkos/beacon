@@ -1137,7 +1137,7 @@ type SessionRecord struct {
 	ID         string    `json:"id"`
 	Agent      string    `json:"agent"`                // display name of the actor (historical field name)
 	Principal  string    `json:"principal,omitempty"`  // user:NAME, agent:NAME or token:NAME
-	Credential string    `json:"credential,omitempty"` // public key fingerprint, token name or grant ID
+	Credential string    `json:"credential,omitempty"` // key:FINGERPRINT, token:NAME, grant:ID or connect:ID (a connection token)
 	Via        string    `json:"via"`                  // ssh, mcp or api
 	Machine    string    `json:"machine"`
 	Kind       string    `json:"kind"` // exec, shell, sftp, subsystem, forward or file

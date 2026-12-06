@@ -134,6 +134,7 @@ func (b *Bridge) EndUserSessions(ctx context.Context, who Actor, username string
 		return 0, err
 	}
 	n := b.d.Store.DeleteAccountSessions(username, "")
+	b.Recheck() // what their connection tokens opened closes at once
 	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_sessions_end", Target: username, Detail: fmt.Sprint(n)})
 	if n > 0 {
 		b.echo(ctx, b.t("%s signed %s out everywhere via %s", who.Name, username, b.viaName(who.Via)))

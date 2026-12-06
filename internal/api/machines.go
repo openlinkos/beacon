@@ -88,6 +88,8 @@ func gateProblem(err error) (int, string, bool) {
 		{sshgate.ErrNoJob, http.StatusNotFound, "job.not_found"},
 		{sshgate.ErrNoSchedule, http.StatusNotFound, "schedule.not_found"},
 		{sshgate.ErrDisconnected, http.StatusServiceUnavailable, "machine.disconnected"},
+		{sshgate.ErrPersonOnly, http.StatusForbidden, "auth.person_required"},
+		{sshgate.ErrNoConnectToken, http.StatusNotFound, "connection_token.not_found"},
 		{store.ErrUnrecorded, http.StatusServiceUnavailable, "audit.not_recorded"},
 	} {
 		if errors.Is(err, e.err) {
