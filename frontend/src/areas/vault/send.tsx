@@ -412,7 +412,7 @@ export function PublicSendPage({ id }: { id: string }) {
           <p className="muted-text send-meta">
             {shown.access.sender && <span>{t('Sent by {who}.', { who: shown.access.sender })}</span>}
             <span>{t('Available until {when}.', { when: format.dateTime(shown.access.expires_at || shown.access.deletion_at) })}</span>
-            {shown.access.views_left !== undefined && <span>{t('{count} views left.', { count: shown.access.views_left })}</span>}
+            {shown.access.views_left !== undefined && <span>{shown.access.views_left === 1 ? t('1 view left.') : t('{count} views left.', { count: shown.access.views_left })}</span>}
           </p>
         )}
         <footer className="muted-text send-foot">{t('Shared with Beacon. The key never left the sender\'s and your browsers.')}</footer>
