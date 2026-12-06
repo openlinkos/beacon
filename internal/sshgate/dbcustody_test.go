@@ -299,10 +299,11 @@ func TestDatabaseForwardPostgres(t *testing.T) {
 	if err != nil || !strings.Contains(out.Output, "1 row") || out.Source != SourceTranscript {
 		t.Errorf("output: %+v %v", out, err)
 	}
-	e.g.echo.flush(context.Background(), true)
-	if !strings.Contains(e.bot.all(), "used database orders as ro: 4 SQL statements") {
-		t.Errorf("echo %q", e.bot.all())
-	}
+	// The chat hears of the session as it closes, which may come after its record: wait for it.
+	waitFor(t, "the chat's echo of the session", func() bool {
+		e.g.echo.flush(context.Background(), true)
+		return strings.Contains(e.bot.all(), "used database orders as ro: 4 SQL statements")
+	})
 	e.noSecrets(t, password)
 }
 
