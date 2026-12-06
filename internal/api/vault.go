@@ -41,6 +41,7 @@ var vaultRoutes = []vaultRoute{
 	{"PUT " + vaultPath + "/items/{id}/password", vaultSetPassword},
 	{"POST " + vaultPath + "/items/{id}/password/compare", vaultComparePassword},
 	{"POST " + vaultPath + "/logins", vaultSaveLogin},
+	{"PUT " + vaultPath + "/items/{id}/totp", vaultSetTOTP},
 	{"POST " + vaultPath + "/passkeys", vaultCreatePasskey},
 	{"POST " + vaultPath + "/items/{id}/passkeys/{credential}/sign", vaultSignPasskey},
 	{"DELETE " + vaultPath + "/items/{id}/passkeys/{credential}", vaultDeletePasskey},
@@ -340,6 +341,19 @@ func vaultComparePassword(w http.ResponseWriter, r *http.Request, p store.Princi
 	}
 	changed, err := v.ComparePassword(p, r.PathValue("id"), in.Password)
 	vaultAnswer(w, http.StatusOK, map[string]any{"changed": changed}, err)
+}
+
+// vaultSetTOTP keeps a TOTP secret in a login: what a browser extension offers after it reads one from a
+// QR code on the page.
+func vaultSetTOTP(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in struct {
+		TOTP string `json:"totp"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	it, err := v.SetTOTP(r.Context(), p, vaultVia(r), r.PathValue("id"), in.TOTP)
+	vaultAnswer(w, http.StatusOK, it, err)
 }
 
 // vaultCreatePasskey makes a passkey for a site's navigator.credentials.create(), in a login of the
