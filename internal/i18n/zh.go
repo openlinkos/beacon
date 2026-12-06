@@ -9,6 +9,8 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	// the vault
 	"Lock":   "锁定",
 	"Unlock": "解锁",
+	// a moment ago, as the console's relative times say it
+	"just now": "刚刚",
 	// Incident starts and resolved outcomes.
 
 	// Incident handover checks.

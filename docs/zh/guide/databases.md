@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4883e5cc
+sourceHash: sha256-22a97e62
 ---
 
 # 数据库
@@ -72,6 +72,10 @@ printf '%s\n' 'the-password' | docker exec -i beacon beacon database login order
 - Beacon 登录 PostgreSQL 时用 SCRAM-SHA-256（并检查服务器的证明）、MD5，或者只在 TLS 上发送明文密码；登录 MySQL 和 MariaDB 时用 `caching_sha2_password`（它的完整认证走 TLS，或者用服务器的 RSA 公钥加密）、`mysql_native_password`，或者只在 TLS 上用 `mysql_clear_password`。
 
 在数据库里给每个账号分配你希望人和 Agent 通过它拥有的权限，比如只读账号用 `GRANT SELECT`。Beacon 不另加限制。
+
+### 检查登录凭据 {#check}
+
+登录凭据一保管好就会检查一次，之后在 **登录凭据** 里每个账号旁的 **检查** 可以再查：Beacon 按执行语句的路径到达服务器（从它的主机或经那台机器，按数据库的 TLS 设置），用保管的凭据登录后随即退出，不执行任何语句，也不打开会话。它会说出是否登录成功（附服务器版本），否则说明原因：没有保管登录凭据、服务器无法到达、TLS 失败、登录被拒（用服务器自己的话），或者应答的一方不讲这个引擎的协议。密码错了，在这里就能看出来，而不是等到第一次使用时。通过 API 是 `POST /api/v1/databases/orders/accounts/ro/check`，能以这个账号使用数据库的人或能修改数据库的人都可以调用；每次检查都写入审计日志（`database_check`），回答里不含登录凭据的任何内容。
 
 ## 让人和 Agent 使用它 {#access}
 

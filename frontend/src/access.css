@@ -134,6 +134,8 @@
 .check-result-body code { font-family: var(--font-mono); font-size: 11.5px; }
 .check-result.ok { background: var(--success-soft); color: var(--success); }
 .check-result.bad { background: var(--warning-soft); color: var(--warning); }
+.check-result.account-check { flex-basis: 100%; padding: 8px 10px; }
+.check-result-body .check-problem { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Forms */
 .row-editor { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }

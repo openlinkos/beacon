@@ -18,7 +18,8 @@ func init() { Routes = append(Routes, databaseRoutes...) }
 var databaseRoutes = []string{
 	"GET /api/v1/databases", "POST /api/v1/databases", "GET /api/v1/databases/{name}", "PATCH /api/v1/databases/{name}",
 	"DELETE /api/v1/databases/{name}", "PUT /api/v1/databases/{name}/accounts/{account}/login",
-	"DELETE /api/v1/databases/{name}/accounts/{account}/login", "POST /api/v1/databases/{name}/run",
+	"DELETE /api/v1/databases/{name}/accounts/{account}/login", "POST /api/v1/databases/{name}/accounts/{account}/check",
+	"POST /api/v1/databases/{name}/run",
 }
 
 func (s *Server) registerDatabases(mux *http.ServeMux) {
@@ -29,6 +30,7 @@ func (s *Server) registerDatabases(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/v1/databases/{name}", s.with("machines:write", s.removeDatabase))
 	mux.Handle("PUT /api/v1/databases/{name}/accounts/{account}/login", s.with("machines:write", s.setDatabaseLogin))
 	mux.Handle("DELETE /api/v1/databases/{name}/accounts/{account}/login", s.with("machines:write", s.clearDatabaseLogin))
+	mux.Handle("POST /api/v1/databases/{name}/accounts/{account}/check", s.with("machines:ssh|machines:write", s.checkDatabase))
 	mux.Handle("POST /api/v1/databases/{name}/run", s.with("machines:ssh", s.runSQL))
 }
 
@@ -107,6 +109,17 @@ func (s *Server) clearDatabaseLogin(w http.ResponseWriter, r *http.Request, who 
 		return
 	}
 	writeJSON(w, http.StatusOK, v)
+}
+
+// checkDatabase signs in to a database as one of its accounts with the login Beacon keeps, and says what
+// it found: ready, no_login, unreachable, tls_failed, login_refused or protocol_error. Never the login.
+func (s *Server) checkDatabase(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	out, err := s.SSH.CheckDatabase(r.Context(), gateActor(who), r.PathValue("name"), r.PathValue("account"))
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // runSQL runs one statement on a database as the account the caller may use, and answers its result.

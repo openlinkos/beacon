@@ -69,6 +69,10 @@ printf '%s\n' 'the-password' | docker exec -i beacon beacon database login order
 
 Give each account the rights you want people and agents to have through it, in the database itself: `GRANT SELECT` for a reading account, say. Beacon adds no restriction of its own.
 
+### Check a login {#check}
+
+A login is checked as soon as it is kept, and again with **Check** beside each account in **Logins**: Beacon reaches the server the way a statement would (from its host or through the machine, with the database's TLS settings), signs in with the login it keeps and signs out at once, running nothing and opening no session. It says whether it signed in (with the server's version), and otherwise why not: no login kept, the server unreachable, TLS failed, the login refused (in the server's words), or something answering that does not speak the engine's protocol. A wrong password shows there, not at the first use. Through the API, `POST /api/v1/databases/orders/accounts/ro/check`, for whoever may use the database as the account or may change databases; each check is in the audit log (`database_check`), and nothing of the login is in the answer.
+
 ## Let people and agents use it {#access}
 
 An access rule lets its subjects use the databases it selects, as it lets them use its machines and clusters: all of them, by name, by machine group or by label. `database_accounts` names the accounts they use; none is every account.

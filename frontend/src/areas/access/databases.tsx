@@ -14,7 +14,7 @@ import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, PageHeader, copyText, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { databaseText, enc, isTelnet } from './types'
-import type { CommandRecord, Database, DatabaseAccount, MachineGroup, MachineList, SQLResult } from './types'
+import type { CommandRecord, Database, DatabaseAccount, DatabaseCheck, MachineGroup, MachineList, SQLResult } from './types'
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string
 type Engine = Database['engine']
@@ -140,6 +140,8 @@ function DatabaseDrawer({ database, editable, onClose, onChanged, onSaved }: {
   const [critical, setCritical] = useState(database?.critical ?? false)
   const [note, setNote] = useState(database?.note ?? '')
   const [loginFor, setLoginFor] = useState('')
+  const [checks, setChecks] = useState<Record<string, DatabaseCheck>>({})
+  const [checking, setChecking] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirm, confirmDialog] = useConfirm()
@@ -191,6 +193,20 @@ function DatabaseDrawer({ database, editable, onClose, onChanged, onSaved }: {
     })
   }
 
+  // check signs in as an account with the login Beacon keeps, and shows what it found under the account.
+  async function check(account: string) {
+    if (!database) return
+    setChecking(account)
+    try {
+      const found = await api.post<DatabaseCheck>('/databases/' + enc(database.name) + '/accounts/' + enc(account) + '/check')
+      setChecks(c => ({ ...c, [account]: found }))
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    } finally {
+      setChecking('')
+    }
+  }
+
   function forgetLogin(account: string) {
     if (!database) return
     confirm({
@@ -200,6 +216,7 @@ function DatabaseDrawer({ database, editable, onClose, onChanged, onSaved }: {
       run: async () => {
         await api.del('/databases/' + enc(database.name) + '/accounts/' + enc(account) + '/login')
         toast(t('Beacon keeps no login for {account} now', { account }))
+        setChecks(c => { const next = { ...c }; delete next[account]; return next })
         await onChanged()
       },
     })
@@ -235,7 +252,7 @@ function DatabaseDrawer({ database, editable, onClose, onChanged, onSaved }: {
                         <td className="sql-result-cell">{c.error
                           ? <span className="exit bad" title={c.error}>{c.error}</span>
                           : c.rows === undefined ? '–' : c.rows === 1 ? t('1 row') : t('{count} rows', { count: format.number(c.rows) })}</td>
-                        <td className="nowrap">{c.duration_ms === undefined ? '–' : milliseconds(format.number, c.duration_ms)}</td>
+                        <td className="nowrap">{c.duration_ms === undefined && c.rows === undefined && !c.error ? '–' : milliseconds(format.number, c.duration_ms ?? 0)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -250,23 +267,30 @@ function DatabaseDrawer({ database, editable, onClose, onChanged, onSaved }: {
           <header><h3>{t('Logins')}</h3></header>
           <p className="muted-text">{t('Beacon keeps each account\'s user name and password on the server sealed, signs in with them for whoever uses the database through Beacon, people and agents alike, and never shows them again.')}</p>
           <ul className="account-list">
-            {database.accounts.map(a => (
-              <li key={a.name}>
-                <code className="mono-text">{a.name}</code>
-                {a.login_set ? <span className="pill-status success">{t('Kept by Beacon')}</span> : <span className="pill-status neutral">{t('Not kept')}</span>}
-                {a.login_set && a.login_set_at && <small className="muted-text" title={format.dateTime(a.login_set_at)}>{t('Set {when} by {who}', { when: format.relative(a.login_set_at), who: a.login_set_by ?? '–' })}</small>}
-                {a.note && <span className="muted-text">{a.note}</span>}
-                {editable && loginFor !== a.name && (
-                  <span className="account-actions">
-                    <button type="button" className="button btn-sm" onClick={() => setLoginFor(a.name)}><Icon name="key-round" size="xs" /><span>{a.login_set ? t('Change login') : t('Set login')}</span></button>
-                    {a.login_set && <button type="button" className="button btn-sm" onClick={() => forgetLogin(a.name)}><Icon name="trash" size="xs" /><span>{t('Forget login')}</span></button>}
-                  </span>
-                )}
-                {editable && loginFor === a.name && (
-                  <LoginForm database={database} account={a} onCancel={() => setLoginFor('')} onSaved={async () => { setLoginFor(''); await onChanged() }} />
-                )}
-              </li>
-            ))}
+            {database.accounts.map(a => {
+              // Whoever may use the account, or keeps the logins, checks a login kept.
+              const checkable = a.login_set && (editable || a.use)
+              return (
+                <li key={a.name}>
+                  <code className="mono-text">{a.name}</code>
+                  {a.login_set ? <span className="pill-status success">{t('Kept by Beacon')}</span> : <span className="pill-status neutral">{t('Not kept')}</span>}
+                  {a.login_set && a.login_set_at && <small className="muted-text" title={format.dateTime(a.login_set_at)}>{t('Set by {who} {when}', { who: a.login_set_by ?? '–', when: format.relative(a.login_set_at) })}</small>}
+                  {a.note && <span className="muted-text">{a.note}</span>}
+                  {loginFor !== a.name && (editable || checkable) && (
+                    <span className="account-actions">
+                      {checkable && <button type="button" className="button btn-sm" disabled={!!checking} onClick={() => void check(a.name)}><Icon name="shield-check" size="xs" /><span>{checking === a.name ? t('Checking…') : t('Check')}</span></button>}
+                      {editable && <button type="button" className="button btn-sm" onClick={() => setLoginFor(a.name)}><Icon name="key-round" size="xs" /><span>{a.login_set ? t('Change login') : t('Set login')}</span></button>}
+                      {editable && a.login_set && <button type="button" className="button btn-sm" onClick={() => forgetLogin(a.name)}><Icon name="trash" size="xs" /><span>{t('Forget login')}</span></button>}
+                    </span>
+                  )}
+                  {editable && loginFor === a.name && (
+                    <LoginForm database={database} account={a} onCancel={() => setLoginFor('')}
+                      onSaved={async () => { setLoginFor(''); await onChanged(); await check(a.name) }} />
+                  )}
+                  {loginFor !== a.name && checks[a.name] && <DatabaseCheckResult check={checks[a.name]} />}
+                </li>
+              )
+            })}
           </ul>
         </section>
       )}
@@ -344,9 +368,42 @@ function DatabaseDrawer({ database, editable, onClose, onChanged, onSaved }: {
   )
 }
 
-// milliseconds writes a duration in milliseconds in the reader's language.
+// milliseconds writes a duration in milliseconds in the reader's language: under a millisecond, <1 ms.
 function milliseconds(number: (n: number, options?: Intl.NumberFormatOptions) => string, ms: number): string {
-  return number(ms, { style: 'unit', unit: 'millisecond', unitDisplay: 'narrow' })
+  const unit: Intl.NumberFormatOptions = { style: 'unit', unit: 'millisecond', unitDisplay: 'narrow' }
+  return ms < 1 ? '<' + number(1, unit) : number(ms, unit)
+}
+
+// DatabaseCheckResult says what checking an account's login found: that Beacon signed in, with the
+// server's version, or why it could not, with what to put right and the problem in Beacon's and the
+// server's words.
+function DatabaseCheckResult({ check }: { check: DatabaseCheck }) {
+  const { t, format } = useI18n()
+  const engine = databaseText(check.engine)
+  const ready = check.status === 'ready'
+  const [title, text] = ({
+    ready: [t('The login works'), check.server_version
+      ? t('Beacon signed in as {account} and signed out at once: {engine} {version}.', { account: check.account, engine, version: check.server_version })
+      : t('Beacon signed in as {account} and signed out at once.', { account: check.account })],
+    no_login: [t('No login kept'), t('Beacon keeps no login for {account}: set one, then check it.', { account: check.account })],
+    unreachable: [t('The server could not be reached'), check.via
+      ? t('Beacon could not reach it through {machine}, or it did not answer in time.', { machine: check.via })
+      : t('Beacon could not reach it from its own host, or it did not answer in time.')],
+    tls_failed: [t('TLS to the server failed'), t('The server offers no TLS, or its certificate does not check against the database\'s TLS settings.')],
+    login_refused: [t('The server refused the login'), t('Check the user name and the password, and that the default database exists, then set the login again.')],
+    protocol_error: [t('The server does not speak {engine}', { engine }), t('Something answered at its address, but not as {engine} does: check the address and the engine.', { engine })],
+  } satisfies Record<DatabaseCheck['status'], [string, string]>)[check.status] ?? [t('The check stopped at: {status}', { status: check.status }), '']
+  return (
+    <div className={'check-result account-check ' + (ready ? 'ok' : 'bad')} role="status">
+      <Icon name={ready ? 'check-circle' : 'circle-alert'} size="xs" />
+      <div className="check-result-body">
+        <strong>{title}</strong>
+        {text && <p>{text}</p>}
+        {check.problem && check.status !== 'no_login' && <code className="check-problem">{check.problem}</code>}
+        <small><code>{check.status}</code> · {format.dateTime(check.checked_at)} · {milliseconds(format.number, check.duration_ms)}</small>
+      </div>
+    </div>
+  )
 }
 
 // OwnClient says how to reach a database with the reader's own psql or mysql: the ssh command that forwards
