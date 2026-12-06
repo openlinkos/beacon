@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-29563d70
+sourceHash: sha256-737da6df
 ---
 
 # Kubernetes 集群
@@ -95,11 +95,30 @@ Beacon 拒绝请求时，`kubectl` 会像打印集群自己的错误那样打印
 Error from server (Forbidden): beacon: no access rule lets alice / claude-code use cluster prod (a rule that selects the cluster); clusters you may use: staging
 ```
 
+## 在控制台里操作 {#console}
+
+人也可以在浏览器里操作集群，就像用 Headlamp、Lens 或 Kubernetes Dashboard 那样。**Kubernetes 集群**列出各个集群；在你能使用的集群旁边点**打开**，进入它自己的页面：
+
+- **按类型列出它的对象**（`/workspace/clusters/prod/pods`）：命名空间、节点和事件；Pod、Deployment、StatefulSet、DaemonSet、Job 和 CronJob；Service 和 Ingress；ConfigMap 和 Secret。列表的列就是 `kubectl get` 打印的那些，由集群的 API 服务器给出（Pod 的就绪容器、状态、重启次数、存在时长和节点），可以按命名空间筛选、按名称搜索。Secret 的列表只有名称、类型和值的个数，从不包含值本身。
+- **一个对象的页面**：它的 YAML，和 `kubectl get -o yaml` 显示的一样，不含 managed fields。**编辑**把对象显示成 JSON，**应用**原样发送它，是一次更新，和 `kubectl replace` 发送的一样：如果对象在读取之后被改过，集群会拒绝。**删除**会先确认，和任何控制台一样。Deployment 和 StatefulSet 有**伸缩**；Deployment、StatefulSet 和 DaemonSet 有**重启**，它像 `kubectl rollout restart` 那样修改 Pod 模板。
+- **Pod 的日志**：选择容器、看最后多少行、上一个容器的日志和时间戳；**持续跟随**像 `kubectl logs -f` 那样持续输出；搜索只保留匹配的行；**下载**保存完整的日志。
+- **Pod 里的终端**：在你选择的容器里打开一个 shell（除非你写了别的命令，否则是 `sh`），用的是和机器终端相同的终端，带着你的字体和主题。
+
+这些操作每一个都是一次请求，经由控制台通往代理的路，以你的身份走和 `kubectl` 相同的代理：`/api/v1/kubernetes/clusters/prod/proxy/…`，后面是 Kubernetes API 自己在这个集群下的路径（[API 参考](../reference/api.md#kubernetes-clusters)）。它只接受你的控制台会话，必须来自 Beacon 自己的页面，并且每个请求（读也一样）都带上会话的密钥，所以别的页面、或者点开指向它的链接，都拿不到集群的任何东西。从这里开始，就和 `kubectl` 走的路一样：
+
+- 同样的检查：`kubernetes:access` 权限范围、一条选中该集群的访问规则，以及暂停开关；
+- 同样的凭据，也就是 Beacon 保管的那一个，浏览器从来看不到它；
+- 同样的记录：每个请求是一条审计记录（`kube_request`，via 为 `console`），写操作带着正文，其中 Secret 的值已被隐去；终端是一个类型为 `kube_exec` 的会话，会被录制，可以在**会话**里实时观看和结束，并能在那里和时间线上回放。
+
+你在集群里能做什么，由集群的 RBAC 决定：针对 Beacon 保管的身份，或者在开启模拟身份时针对你本人；Beacon 不加自己的规则。YAML 会像 `kubectl get -o yaml` 那样显示 Secret 的值（编码后的），前提是集群允许你读取它们。编辑用 JSON，是因为 Kubernetes API 原样接受 JSON，而记录只以 JSON 形式保存写操作的正文；你读到的 YAML 由 Beacon 自己生成，不依赖任何库，Beacon 也不读回 YAML。
+
+在时间线上，对集群的请求、Pod 里的会话以及其中的命令都会写明 `cluster`，并带有 `page`，即控制台里它所涉及之物的页面：请求指定的对象、日志请求对应的 Pod 日志、列出的那类资源、会话所在的 Pod，或者集群本身。**在集群中打开**会跳转过去。
+
 ## 记录了什么 {#record}
 
 所有内容都通过记录现有的接口读取，人或 Agent 都能据此还原发生了什么：
 
-- **每个请求**都是一条审计记录（`GET /api/v1/audit?action=kube_request&target=cluster:prod`），包括操作者（某个人，或 `person / agent`）、`via` 为 `kube`，并在它的 `kube` 字段里记下集群、Kubernetes 解读出的动词（`get`、`list`、`watch`、`create`、`patch`、`delete`…）、API 组、版本、资源、子资源、命名空间和名称、路径、集群回答的状态码、耗时、字节数、Agent 的运行和 `kubectl` 的版本。被拒绝的请求带有 Beacon 拒绝它时的错误码。
+- **每个请求**都是一条审计记录（`GET /api/v1/audit?action=kube_request&target=cluster:prod`），包括操作者（某个人，或 `person / agent`）、`via` 为 `kube`（控制台发来的是 `console`），并在它的 `kube` 字段里记下集群、Kubernetes 解读出的动词（`get`、`list`、`watch`、`create`、`patch`、`delete`…）、API 组、版本、资源、子资源、命名空间和名称、路径、集群回答的状态码、耗时、字节数、Agent 的运行和 `kubectl` 的版本。被拒绝的请求带有 Beacon 拒绝它时的错误码。
 - **watch 和持续跟随的日志**在开始时有一条记录（`kube_stream`），结束时再有一条，写明持续了多久。
 - **写操作**（`create`、`update`、`patch`、`delete`）会以 JSON 保留请求体。每个 Secret 的 `data` 和 `stringData` 里的值、Secret 上 `kubectl.kubernetes.io/last-applied-configuration` 注解（它会重复这些值）、发给 Secret 的 JSON patch 里的每个值，以及每个 TokenReview 的令牌，都会被替换成 `(redacted)`。超过 128 KiB 或者不是 JSON（protobuf、YAML）的请求体不保留；`body_omitted` 说明原因。回答永远不保留。
 - **exec 和 attach** 是堡垒机的会话（类型为 `kube_exec` 或 `kube_attach`，机器为 `cluster:prod`，并带有 `namespace`、`pod` 和 `container`）：以 asciicast v3 记录输入（stdin）、输出（stdout 和 stderr）、每次窗口大小变化，以及退出码。它们出现在 **会话** 里，可以在那里实时观看和结束（`POST /api/v1/sessions/{id}/terminate`），也能像 SSH 会话一样回放。exec 运行的命令是一条命令记录（`GET /api/v1/commands?kind=kube_exec`）。没有任何内容能不经记录就通过：录像写不进去，或者达到 16 MiB 上限时，会话会被关闭。
@@ -153,4 +172,5 @@ subjects:
 - 通过 SPDY 的 exec 和 attach（`kubectl` 1.30 之前，或设置了 `KUBECTL_REMOTE_COMMAND_WEBSOCKETS=false`）会以 `kube.spdy` 被拒绝：Beacon 只在 WebSocket 上记录它们。
 - 除 Pod 的 exec、attach 和端口转发之外的升级请求（例如通过 `proxy` 连到服务的 WebSocket）会以 `kube.upgrade` 被拒绝；普通的 `proxy` 请求可以通过，并会被记录。
 - Pod 里的会话不能共享；可以观看和结束。
-- 控制台暂时还没有 Pod 的终端和文件管理器；人用 `kubectl`。
+- 控制台浏览的是[在控制台里操作](#console)里列出的那些类型；其他类型（包括自定义资源）用 `kubectl` 访问。控制台没有 Pod 的文件管理器、端口转发，也不能 attach 到正在运行的容器；这些用经过 Beacon 的 `kubectl cp`、`port-forward` 和 `attach` 来做，记录方式同上。
+- 控制台的终端会在你在这个 Pod 里正在进行的会话中找出它打开的那个，用来链接过去；如果同一个容器里同时开着两个 shell，链接可能指向另一个。
