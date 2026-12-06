@@ -67,7 +67,8 @@ components:
         who connected it and reaches only GET /vault, POST /vault/verify, GET /vault/items (logins),
         POST /vault/items/{id}/reveal (a login's password or TOTP code), /devices/current, and to offer to
         save or update a login after a sign-in form, POST /vault/logins, PUT /vault/items/{id}/password and
-        POST /vault/items/{id}/password/compare; and for a site's passkeys, POST /vault/passkeys and POST
+        POST /vault/items/{id}/password/compare; to keep a TOTP secret read from a QR code, PUT
+        /vault/items/{id}/totp; and for a site's passkeys, POST /vault/passkeys and POST
         /vault/items/{id}/passkeys/{credential}/sign; anything else
         answers auth.device_scope (403). It lasts 30 days from its last use and ends with the person's
         sessions.
@@ -3323,6 +3324,24 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/VaultTOTP"}
+        default: {$ref: "#/components/responses/Error"}
+    put:
+      tags: [Governance]
+      summary: Keep a TOTP secret in a login
+      description: "A person with edit on the login, out of the trash, with their console session or browser extension's device credential: what the extension offers after it reads the secret from a QR code on the page. totp is a base32 secret or an otpauth://totp/ URI; nothing else changes. A browser extension never changes a reprompt login (vault.denied). Recorded as a change, with via extension from the extension."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [totp], properties: {totp: {type: string}}}
+      responses:
+        "200":
+          description: The login, without its secrets
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultItem"}
         default: {$ref: "#/components/responses/Error"}
   /vault/items/{id}/history:
     get:

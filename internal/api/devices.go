@@ -39,8 +39,9 @@ import (
 // extension, under the vault's recent sign-in and reprompt rules), the password entered again, and the
 // credential itself; and, for the offer to save or update a login after a sign-in form is submitted,
 // saving a login into the person's own vault, changing the password of a login they may edit (never a
-// reprompt one), and whether a password differs from a login's (under a reveal's rules); and, when the
-// person chooses Beacon for a site's passkey, making the passkey in a login and signing the site's sign-in with it (under a reveal's rules,
+// reprompt one), and whether a password differs from a login's (under a reveal's rules); keeping in such a
+// login a TOTP secret read from a QR code on the page; and, when the person chooses Beacon for a site's
+// passkey, making the passkey in a login and signing the site's sign-in with it (under a reveal's rules,
 // the private key never leaving Beacon). Anything else answers auth.device_scope. It lasts 30 days from
 // its last use, is listed with the person's sessions, and ends with them.
 
@@ -62,6 +63,8 @@ var deviceRoutes = map[string]bool{
 	"POST " + vaultPath + "/logins":                      true,
 	"PUT " + vaultPath + "/items/{id}/password":          true,
 	"POST " + vaultPath + "/items/{id}/password/compare": true,
+	// a TOTP secret read from a QR code on the page
+	"PUT " + vaultPath + "/items/{id}/totp": true,
 	// passkeys: making one for a site, and signing its sign-in
 	"POST " + vaultPath + "/passkeys":                              true,
 	"POST " + vaultPath + "/items/{id}/passkeys/{credential}/sign": true,

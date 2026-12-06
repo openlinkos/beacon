@@ -81,6 +81,34 @@ func (s *Service) SetPassword(ctx context.Context, p store.Principal, via, id, p
 	return s.UpdateItem(ctx, p, via, id, ItemInput{Revision: revision, Content: Content{Login: &Login{Password: &password}}})
 }
 
+// SetTOTP keeps a TOTP secret (base32, or an otpauth:// URI) in a login: a browser extension's offer
+// after it read the secret from a QR code on the page. As SetPassword, it needs edit on the login, out of
+// the trash, and a browser extension never changes a reprompt login.
+func (s *Service) SetTOTP(ctx context.Context, p store.Principal, via, id, totp string) (Item, error) {
+	if !p.Person() {
+		return Item{}, ErrDenied
+	}
+	if strings.TrimSpace(totp) == "" {
+		return Item{}, inputErr("give the TOTP secret or its otpauth:// URI")
+	}
+	var revision int64
+	err := s.read(p, func(st *state, w who) error {
+		it := st.item(id)
+		if it == nil || !st.visible(w, it) {
+			return ErrNotFound
+		}
+		if it.Type != TypeLogin {
+			return inputErr("only a login keeps a TOTP secret")
+		}
+		revision = it.Version
+		return nil
+	})
+	if err != nil {
+		return Item{}, err
+	}
+	return s.UpdateItem(ctx, p, via, id, ItemInput{Revision: revision, Content: Content{Login: &Login{TOTP: &totp}}})
+}
+
 // ComparePassword says whether password differs from a login's own, without either leaving Beacon: a
 // browser extension asks before it offers to update a login. It asks what a reveal asks (view, a recent
 // sign-in, and never a reprompt item without the person's password, which the extension does not give)
