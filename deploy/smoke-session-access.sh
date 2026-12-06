@@ -18,13 +18,13 @@ AllowUsers beacon
 CONFIG
   sudo /usr/sbin/sshd -f "$work/second_sshd.conf"
   beacon machine add second-target "$addr" >/dev/null
-  # A standalone token reaches the second machine, to run commands only, through an access rule of its own.
+  # A standalone token reaches the second machine through an access rule of its own.
   writer=$(beacon token create smoke-second-machine -scopes machines:ssh -expires 1h)
   printf '::add-mask::%s\n' "$writer"
-  rule=$(beacon access add -name 'Reference second machine' -subjects token:smoke-second-machine -machines second-target \
-    -actions exec | sed -n 's/^access rule \([^ ]*\) added:.*/\1/p')
+  rule=$(beacon access add -name 'Reference second machine' -subjects token:smoke-second-machine -machines second-target |
+    sed -n 's/^access rule \([^ ]*\) added:.*/\1/p')
   test -n "$rule"
-  beacon access reach token:smoke-second-machine | grep -Eq '^[[:space:]]+second-target[[:space:]]+beacon \(exec\)$'
+  beacon access reach token:smoke-second-machine | grep -Eq '^[[:space:]]+second-target[[:space:]]+as beacon$'
   run=$(token=$writer rpc '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"run_command","arguments":{"machine":"second-target","command":"id -un"}}}')
   other=$(jq -er '.result.structuredContent | select(.exit_code == 0 and .stdout == "beacon\n") | .session' <<< "$run")
   test "$other" != "$allowed"
