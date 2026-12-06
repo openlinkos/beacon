@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-8558ddcb
+sourceHash: sha256-df3bbd04
 ---
 
 # 检测点位置
@@ -87,6 +87,7 @@ the gateway at https://metrics.example.com accepted the first push; the location
 - **监控来自中心**。检测程序每分钟拉取网关交给它的内容，按每个监控自己的间隔检测。改检测内容或方式，都不用再动检测点。
 - **更新检测程序**：复制一份新的 `probe/` 目录，再执行一遍同样的命令，用 `-version vX.Y.Z` 指定版本。脚本是幂等的，只替换有变化的部分。检测程序和服务一起发布，所以新取的 `deploy/` 里的版本与中心相配。
 - **检测点自己主机上的容器**由 `docker` 监控检测，前提是检测点能问到主机上的 Docker Engine（`-docker-host`）。这个访问权限等于主机上的 root，所以请给检测点一个只允许查看容器的套接字代理：[Docker 容器](../guide/monitoring.md#docker)。
+- **真实浏览器里的页面**由 `browser` 监控检测，前提是给检测点配一个可驱动的 Chromium（`-browser`，或 `/etc/beacon-probe/agent.env` 里的 `BEACON_PROBE_BROWSER`）：同一主机上的，或者别处的浏览器服务。检测点自己不运行浏览器，所以仍然很小；浏览器本身另需几百 MB 内存：[真实浏览器里的页面](../guide/monitoring.md#browser)。
 - **慢路径或易断的连接**是检测点自己的属性，不是每个监控的。目录里的 `probe.timeout` 只为这一个检测点放宽所有监控的超时。`probe.retries` 让没收到应答的检测立刻重试一次（[检测点](../guide/monitoring.md#locations)）。
 - **机器上要报到的任务**，比如备份，结束时执行 `beacon-heartbeat <name>`，对应一个 `machine` 为本检测点的推送监控。安装脚本已经把它装在检测程序旁边。其余见[推送监控与到期资源](../guide/heartbeats.md)。
 - **检测程序自己的状态**在检测点机器的 `127.0.0.1:17009/metrics` 上：最近一次推送、失败，以及网关连不上时暂存结果的磁盘队列。

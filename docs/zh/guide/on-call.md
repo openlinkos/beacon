@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c718b6b9
+sourceHash: sha256-b3a4e530
 ---
 
 # 让 Agent 值班
@@ -161,6 +161,7 @@ docker compose exec -T caddy wget -q -O - "http://$beacon_gateway:17007/healthz"
 ```
 
 - **probes** 是告警组的服务在每个检测点的一条结果：是否正常、从什么时候开始失败、为什么失败（`dns`、`connect`、`timeout`、`tls` 等）。推送监控的告警还会加上任务的监控和要去的机器（[推送监控](heartbeats.md)）。
+- **screenshots** 用于在浏览器里检测的页面：时间窗口内每个检测点的浏览器所见，每张带图片的 `url`（[真实浏览器里的页面](monitoring.md#browser)）。
 - **designated_machines** 列出故障开启时为服务指定的机器。原登记仍有效且调用方有该机器的 SSH 权限时，Beacon 会返回这项绑定，供处置时查找机器。
 - **related** 是同一故障域里其他正在触发的告警组。
 - **changes** 是窗口内的[变更事件](#change-events)。

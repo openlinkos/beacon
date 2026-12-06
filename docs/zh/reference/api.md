@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-17ce7560
+sourceHash: sha256-b5570057
 ---
 
 # REST API
@@ -139,6 +139,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `GET /api/v1/monitors/{id}/stats` | `status:read` 或 `config:write` | 24 小时、30 天和一年的可用率，平均延迟，证书和域名到期时间，每日可用率，以及在 `range`（`1h`、`3h`、`6h`、默认 `24h` 或 `7d`）内按检测点的 `response_time` |
 | `DELETE /api/v1/monitors/{id}/stats` | `config:write` | 清除 Beacon 保存的统计数据：可用率、最近检测、响应时间和状态变化。它的状态、告警和 VictoriaMetrics 里的结果不变。先记入审计（否则返回 `audit.not_recorded`）并回显到告警群；返回这个监控 |
 | `GET /api/v1/monitors/{id}/events` | `status:read` 或 `config:write` | 它的状态变化，新的在前，每条带离开的那个状态持续了多久 |
+| `GET /api/v1/monitors/{id}/screenshots/{location}/{kind}` | `status:read` 或 `config:write` | 浏览器监控的页面在该检测地点的浏览器里最近一次失败（`failure`）或最近一次通过（`success`）时的样子：最大 1 MiB 的 JPEG，只作为图片返回。监控的 `screenshots` 列出它们，每张带这个 `url`；没有时返回 `screenshot.not_found`（[真实浏览器里的页面](../guide/monitoring.md#browser)） |
 | `POST /api/v1/monitors/{id}/pause` | `config:write` | 暂停：检测点不再检测它，它的告警随之恢复 |
 | `POST /api/v1/monitors/{id}/resume` | `config:write` | 恢复一个暂停的监控 |
 | `POST /api/v1/monitors/{id}/clone` | `config:write` | 添加一个暂停状态的副本，可选新的 `id` 和 `name` |
@@ -277,7 +278,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 
 | 路由 | 作用域 | 作用 |
 | --- | --- | --- |
-| `GET /api/v1/timeline` | `status:read`、`sessions:read`、`machines:ssh` 或 `kubernetes:access` | 按时间排列的事件：告警组以及对它做过的事（确认、备注、静默、唤醒的 Agent 和它们的运行）、变更、监控状态的变化、会话、每条命令和 SQL 语句、每次文件传输、每个 Kubernetes 集群请求、保险库的使用、登录，以及审计日志上的其他每一项变更。每个事件有 `kind`、`at`、`by`、`via`、`run`、`reason`、`machine` 或 `target`、一行 `summary`，以及进一步读取用的 ID：`session`（带 `replay`）、`command`、`transfer`（带 `diff`）和 `audit`；发生在集群上的事件还有 `cluster` 和 `page`，即控制台里它所涉及之物的页面（对象、Pod 的日志、列出的那类资源、会话所在的 Pod，或集群本身）。筛选：`from` 和 `to`（RFC 3339；默认最近一小时，最长 7 天）、`machine`（可多个，或用逗号分隔）、`cluster`、`database`（Beacon 保管登录凭据的数据库；不能和 `cluster` 同时给）、`actor`（某人及其 Agent、`person / agent`、某个 Agent 或令牌）、`run`（不给 `from` 和 `to` 时取它的告警的时间范围）、`alert`（它的时间范围，从开始前 `before` 起，以及它的机器和服务）和 `kinds`（`alert`、`monitor`、`change`、`session`、`command`、`file`、`sql`、`kube`、`secret`、`sign_in`、`config`、`note`）。每页 `limit` 个事件（默认 100，最多 1000）：`next` 是下一页的 `cursor` |
+| `GET /api/v1/timeline` | `status:read`、`sessions:read`、`machines:ssh` 或 `kubernetes:access` | 按时间排列的事件：告警组以及对它做过的事（确认、备注、静默、唤醒的 Agent 和它们的运行）、变更、监控状态的变化、会话、每条命令和 SQL 语句、每次文件传输、每个 Kubernetes 集群请求、保险库的使用、登录，以及审计日志上的其他每一项变更。每个事件有 `kind`、`at`、`by`、`via`、`run`、`reason`、`machine` 或 `target`、一行 `summary`（`screenshot` 事件属于 `monitor` 类，带浏览器所见的 `url`），以及进一步读取用的 ID：`session`（带 `replay`）、`command`、`transfer`（带 `diff`）和 `audit`；发生在集群上的事件还有 `cluster` 和 `page`，即控制台里它所涉及之物的页面（对象、Pod 的日志、列出的那类资源、会话所在的 Pod，或集群本身）。筛选：`from` 和 `to`（RFC 3339；默认最近一小时，最长 7 天）、`machine`（可多个，或用逗号分隔）、`cluster`、`database`（Beacon 保管登录凭据的数据库；不能和 `cluster` 同时给）、`actor`（某人及其 Agent、`person / agent`、某个 Agent 或令牌）、`run`（不给 `from` 和 `to` 时取它的告警的时间范围）、`alert`（它的时间范围，从开始前 `before` 起，以及它的机器和服务）和 `kinds`（`alert`、`monitor`、`change`、`session`、`command`、`file`、`sql`、`kube`、`secret`、`sign_in`、`config`、`note`）。每页 `limit` 个事件（默认 100，最多 1000）：`next` 是下一页的 `cursor` |
 | `GET /api/v1/commands/{seq}/output` | `sessions:read`、`machines:ssh` 或 `kubernetes:access` | 一条命令记录的输出，已去掉终端控制码：来自其会话封存的文字记录（单条命令、作业的命令、在 Telnet 设备上输入的一行、shell 集成切分出的 shell 命令），或来自录像中从这条命令到会话下一条命令之间的部分。命令的 `stream` 为 `stdout`（默认）或 `stderr`；`offset` 和 `limit`（默认 30,000 个字符，最多 200,000）分页，`next_offset` 接着读。Beacon 保管登录凭据的数据库上的 SQL 语句，输出是 Beacon 显示的结果（它执行的语句），或者说明行数或错误以及耗时的一行（客户端经 SSH 通道发来的语句）；经转发发往机器端口的语句没有记录输出，`note` 会说明。调用方无权查看其会话详情时返回 `command.not_found` |
 | `GET /api/v1/file-transfers/{id}/diff` | `sessions:read` 或 `machines:ssh` | 一次文件传输对它写入的文件保留了什么：`sha256_before`、`sha256_after`、`new_file` 和统一格式的 `diff`；通过工具、控制台的文件管理器、SFTP 或 scp 上传写入的、不超过 256 KiB 的文本文件才保留差异。文件名表明存放密钥的文件只保留哈希（`diff_omitted: secret`）。调用方无权查看其会话详情时返回 `transfer.not_found` |
 | `POST /api/v1/timeline/export` | 同 `GET /api/v1/timeline` | JSON 请求体所选时间线的事件包（筛选相同：`from`、`to`、`machines`、`cluster`、`database`、`actor`、`run`、`alert`、`before`、`kinds`；请求体为空即最近一小时）：一个 zip，内有 `timeline.json`；其中每个会话的 `sessions/ID/recording.cast`、`transcript.json` 和 `commands/SEQ.txt`（以及 `SEQ.stderr.txt`）；`diffs/SEQ.diff`；`audit/entries.json`、`audit/chain.json` 和 `audit/checkpoint.json`；以及 `MANIFEST.json`，列出每个文件的 SHA-256 和核对方法。最多 20,000 个事件、256 MiB：截掉的内容在清单里写明。导出在 zip 发出之前记入审计日志（`timeline_export`）；无法记录时返回 `audit.not_recorded` |
@@ -611,11 +612,12 @@ Beacon 保管登录凭据的 PostgreSQL 和 MySQL 数据库，人和 Agent 通�
 | --- | --- | --- |
 | `POST /api/v1/import/prometheus` | `probe:write`、`host:write`、`heartbeat:write` | Prometheus 文本格式的样本（`beacon-probe` 推送的就是这种），以及心跳；打上令牌的主体和种类（`job`）标签，一次导入最多 200,000 个样本。网关不放行的行会被丢弃（[数据来源](sources.md#what-the-gateway-passes)） |
 | `POST /api/v1/write` | `probe:write`、`host:write` | Prometheus remote write 第 1 版，snappy 压缩；解压后最多 16 MiB |
-| `GET /api/v1/targets` | `probe:write` | 这个检测点要检测的目标，带每个分组的检测间隔。检测点按它请求时带的协议版本，拿到它能读懂的模块对应的目标（`?protocol=5` 拿到全部目标）；不带版本的只拿到第一版协议的目标 |
+| `GET /api/v1/targets` | `probe:write` | 这个检测点要检测的目标，带每个分组的检测间隔。检测点按它请求时带的协议版本，拿到它能读懂的模块对应的目标（`?protocol=6` 拿到全部目标）；不带版本的只拿到第一版协议的目标 |
 | `GET /api/v1/modules` | `probe:write` | 由监控编译出的检测模块文件，按检测点请求的协议版本给出 |
 | `GET /api/v1/agent` | `probe:write` | 检测点的设置：它的 id、检测超时和重试次数 |
 | `GET /api/v1/agent/requests` | `probe:write` | 按需重测：长轮询（`?wait=25s`，最长 55 秒），等待要立刻检测的目标 |
 | `POST /api/v1/agent/requests/{id}` | `probe:write` | 检测点交回某个请求的检测结果 |
+| `POST /api/v1/screenshots` | `probe:write` | 检测点在浏览器里检测页面时拍下的截图：最大 1 MiB 的 JPEG（`Content-Type: image/jpeg`），查询参数带 `monitor`、`at`（Unix 毫秒，一小时以内）、`ok`（`1` 或 `0`）、`reason` 和 `status`。只为令牌所属的检测地点、且该地点用浏览器检测的监控保留；每个检测地点每分钟最多 30 张。返回 204 |
 | `POST /api/v1/agent/exercise-observations` | `probe:write` | 已登记的检测点交回被分配的内置目标所返回的演练响应凭据 |
 | `GET /api/v1/push/{token}`、`POST /api/v1/push/{token}` | 推送监控的令牌（`heartbeat:write`） | 任务为它的推送监控上报：`status`（`up`，默认，或 `down`）、`msg` 和 `ping`（毫秒），放在查询参数或表单里。应答 `{"ok": true}` |
 | `POST /api/v1/push` | 推送监控的令牌（`heartbeat:write`） | 同上，但令牌作为 bearer 发送，不放在路径里 |
@@ -778,6 +780,7 @@ Beacon 保管登录凭据的 PostgreSQL 和 MySQL 数据库，人和 Agent 通�
 | `transfer.not_found` | 404 | 在调用方可以查看详情的会话中，没有这个 ID 的文件传输 |
 | `session.recording_unavailable` | 404 | 会话可见，录像当前无法打开 |
 | `monitor.not_found` | 404 | 没有这个 id 的监控 |
+| `screenshot.not_found` | 404 | 这个监控没有该检测地点这一类的截图：它不是浏览器监控，或者检测点还没发来，或者已被清理 |
 | `monitor.unavailable` | 503 | 这个 Beacon 现在做不了这件事，比如没有 bridge 时签发推送令牌 |
 | `monitor.not_probed` | 409 | 推送、分组或暂停的监控不能按需重测 |
 | `channel.not_found` | 404 | 没有这个 id 的通知渠道 |
@@ -841,3 +844,7 @@ Beacon 保管登录凭据的 PostgreSQL 和 MySQL 数据库，人和 Agent 通�
 | `exercise.invalid_receipt` | 400 | 网关：演练响应凭据对此检测点或目标无效，或已经过期 |
 | `exercise.not_current` | 409 | 网关：记录观测结果时演练已切换，或已达到观测记录上限 |
 | `not_found` | 404 | 网关：没有这个接口 |
+| `screenshot.not_checked` | 400 | 网关：检测点所在的检测地点不用浏览器检测这个监控 |
+| `screenshot.type` | 415 | 网关：截图须是 JPEG，以 `image/jpeg` 发送 |
+| `screenshot.too_large` | 413 | 网关：一张截图最大 1 MiB |
+| `screenshot.too_many` | 429 | 网关：这个检测地点这一分钟发来的截图超过 30 张 |

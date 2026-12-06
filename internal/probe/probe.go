@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -48,6 +49,7 @@ const (
 	ReasonTopic      = "topic"          // a Kafka topic is missing, has a partition without a leader, or refused a record
 	ReasonNoSuch     = "no_such_object" // an SNMP agent has no such OID
 	ReasonValue      = "value"          // an SNMP value did not meet the condition
+	ReasonBrowser    = "browser"        // the probe has no browser, or cannot reach or drive the one it was given
 )
 
 // Reasons lists every failure reason, for the console's filters and the documentation: a gRPC
@@ -55,7 +57,7 @@ const (
 var Reasons = append([]string{ReasonDNS, ReasonConnect, ReasonTimeout, ReasonTLS, ReasonNotSSL, ReasonHTTPStatus, ReasonBody,
 	ReasonBanner, ReasonProtocol, ReasonAuth, ReasonManifest, ReasonConfig, ReasonKeyword, ReasonJSON, ReasonNoReply,
 	ReasonDNSAnswer, ReasonRedirects, ReasonNotServing, ReasonNotFound, ReasonNotRunning, ReasonUnhealthy, ReasonProxy, ReasonOAuth2,
-	ReasonAlarm, ReasonTopic, ReasonNoSuch, ReasonValue},
+	ReasonAlarm, ReasonTopic, ReasonNoSuch, ReasonValue, ReasonBrowser},
 	grpcReasons()...)
 
 // Sample is one line of the result: name{labels} value. Type is gauge unless set (counter).
@@ -64,7 +66,8 @@ type Sample struct {
 	Value                    float64
 }
 
-// Result is what a probe found.
+// Result is what a probe found. Screenshot is a browser check's JPEG of the page, when it was asked
+// for one (WithScreenshots).
 type Result struct {
 	Success         bool
 	Reason          string // why it failed
@@ -72,21 +75,27 @@ type Result struct {
 	Duration        time.Duration
 	Samples         []Sample
 	ExerciseReceipt string `json:"-"`
+	Screenshot      []byte `json:"-"`
 }
 
 // Prober runs probes. RootCAs is nil for the system's roots and Resolver nil for the system's resolver
 // (tests set their own). SecretsDir is the one directory the files modules name (password_file) are read
 // from (secrets.go); empty for DefaultSecretsDir. DockerHost is the Docker Engine the docker prober asks
-// (docker.go), as the probe's operator configured it; empty for DefaultDockerHost. A Prober keeps the
-// OAuth 2 tokens it gets between probes (oauth2.go), so one is meant to run them all; use it by pointer.
+// (docker.go), as the probe's operator configured it; empty for DefaultDockerHost. Browser is the
+// DevTools address of the Chromium the browser prober drives (browser.go), as the operator configured
+// it; empty for none. A Prober keeps the OAuth 2 tokens it gets between probes (oauth2.go) and the
+// browser's turns, so one is meant to run them all; use it by pointer.
 type Prober struct {
 	RootCAs    *x509.CertPool
 	Resolver   *net.Resolver
 	UserAgent  string
 	SecretsDir string
 	DockerHost string
+	Browser    string
 
-	tokens tokens
+	tokens       tokens
+	browserOnce  sync.Once
+	browserSlots chan struct{}
 }
 
 // Run probes target with module m, within the module's timeout and ctx.
@@ -103,6 +112,13 @@ func (p *Prober) RunExercise(ctx context.Context, m *Module, target string, chal
 }
 
 func (p *Prober) run(ctx context.Context, m *Module, target, challenge string, at time.Time) Result {
+	if m.Prober == "browser" { // the browser loads a few pages at a time; the wait for a turn is not the page's
+		release, err := p.browserSlot(ctx)
+		if err != nil {
+			return Result{Reason: ReasonTimeout, Detail: "waiting for a turn at the browser: " + err.Error()}
+		}
+		defer release()
+	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(m.Timeout))
 	defer cancel()
 	start := time.Now()
@@ -150,10 +166,14 @@ func (p *Prober) run(ctx context.Context, m *Module, target, challenge string, a
 		r = p.radius(ctx, m.RADIUS, target)
 	case "game":
 		r = p.game(ctx, m.Game, target)
+	case "browser":
+		r = p.browser(ctx, m.Browser, target)
 	default:
 		r = Result{Reason: ReasonConfig, Detail: "unknown prober " + m.Prober}
 	}
-	r.Duration = time.Since(start)
+	if r.Duration == 0 { // the browser's is the page's load time, not the check's
+		r.Duration = time.Since(start)
+	}
 	if !r.Success && r.Reason == "" {
 		r.Reason = ReasonProtocol
 	}

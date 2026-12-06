@@ -301,7 +301,17 @@ func TestMonitors(t *testing.T) {
 			t.Errorf("a %s monitor needs protocol 5, and a probe of protocol 4 neither gets it nor loses the rest", m.Type)
 		}
 	}
-	for p := 1; p <= 4; p++ {
+	shop := monitor.Monitor{ID: "shop", Type: monitor.TypeBrowser, Target: "https://shop.example.com/", Locations: []string{"edge-a-us1"},
+		Browser: &monitor.Browser{Keyword: "Welcome"}}
+	if _, _, err := e.s.SaveMonitor(ctx, api, shop, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	shopModule := monitor.ModuleName("shop")
+	if e.s.ModuleProtocol(shopModule) != 6 || strings.Contains(string(e.s.ModulesFor(5)), shopModule) || !strings.Contains(string(e.s.ModulesFor(6)), shopModule) ||
+		strings.Contains(string(e.s.ModulesFor(5)), "prober: browser") || !strings.Contains(string(e.s.ModulesFor(5)), mtlsModule) {
+		t.Errorf("a browser monitor needs protocol 6, and a probe of protocol 5 neither gets it nor loses the rest")
+	}
+	for p := 1; p <= 5; p++ {
 		if _, err := probe.ParseModules(e.s.ModulesFor(p)); err != nil {
 			t.Errorf("probes of protocol %d read their modules: %v", p, err)
 		}

@@ -23,6 +23,7 @@ var monitorRoutes = []string{
 	"GET /api/v1/monitors", "POST /api/v1/monitors", "GET /api/v1/monitors/events", "POST /api/v1/monitors/bulk",
 	"GET /api/v1/monitors/{id}", "PUT /api/v1/monitors/{id}", "PATCH /api/v1/monitors/{id}", "DELETE /api/v1/monitors/{id}",
 	"GET /api/v1/monitors/{id}/heartbeats", "GET /api/v1/monitors/{id}/stats", "DELETE /api/v1/monitors/{id}/stats", "GET /api/v1/monitors/{id}/events",
+	"GET /api/v1/monitors/{id}/screenshots/{location}/{kind}",
 	"POST /api/v1/monitors/{id}/pause", "POST /api/v1/monitors/{id}/resume", "POST /api/v1/monitors/{id}/clone",
 	"POST /api/v1/monitors/{id}/push-token",
 	"GET /api/v1/tags", "PUT /api/v1/tags/{name}", "DELETE /api/v1/tags/{name}",
@@ -49,6 +50,7 @@ func (s *Server) registerMonitors(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/monitors/{id}/stats", s.with(monitorRead, s.monitorStats))
 	mux.Handle("DELETE /api/v1/monitors/{id}/stats", s.withMonitorActor(s.clearMonitorStats))
 	mux.Handle("GET /api/v1/monitors/{id}/events", s.with(monitorRead, s.monitorEvents))
+	mux.Handle("GET /api/v1/monitors/{id}/screenshots/{location}/{kind}", s.with(monitorRead, s.monitorScreenshot))
 	mux.Handle("POST /api/v1/monitors/{id}/pause", s.withMonitorActor(s.pauseMonitor(true)))
 	mux.Handle("POST /api/v1/monitors/{id}/resume", s.withMonitorActor(s.pauseMonitor(false)))
 	mux.Handle("POST /api/v1/monitors/{id}/clone", s.withMonitorActor(s.cloneMonitor))
@@ -295,6 +297,34 @@ func (s *Server) monitorEvents(w http.ResponseWriter, r *http.Request, _ bridge.
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"events": evs})
+}
+
+// monitorScreenshot answers a screenshot's JPEG: what a location's browser saw of a monitor's page at its
+// latest failed check, or its latest passed one. The page's own content, so it is served as an image
+// alone: never sniffed, nothing in it run.
+func (s *Server) monitorScreenshot(w http.ResponseWriter, r *http.Request, _ bridge.Actor) {
+	shot, err := s.Monitors.Screenshot(r.PathValue("id"), r.PathValue("location"), r.PathValue("kind"))
+	switch {
+	case errors.Is(err, monitors.ErrBadKind):
+		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+		return
+	case errors.Is(err, monitors.ErrNoScreenshot):
+		writeError(w, http.StatusNotFound, "screenshot.not_found", err.Error())
+		return
+	case err != nil:
+		s.monitorError(w, err)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "image/jpeg")
+	h.Set("Content-Length", strconv.Itoa(len(shot.Data)))
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", "private, no-cache")
+	h.Set("Last-Modified", shot.At.UTC().Format(http.TimeFormat))
+	h.Set("Content-Disposition", `inline; filename="`+shot.Monitor+"-"+shot.Location+"-"+shot.Kind+`.jpg"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(shot.Data)
 }
 
 func (s *Server) recentMonitorEvents(w http.ResponseWriter, r *http.Request, _ bridge.Actor) {

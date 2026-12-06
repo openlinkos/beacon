@@ -157,6 +157,7 @@ Here is the evidence, trimmed. Two locations cannot connect to `git.example.com`
 ```
 
 - **probes** is one result per location for the group's service: whether it works, since when it fails, and why (`dns`, `connect`, `timeout`, `tls`, …). For a push monitor's alert it adds the job's monitor and the machine to reach ([Push monitors](heartbeats.md)).
+- **screenshots**, for a page checked in a browser, are what each location's browser saw within the window, each with the `url` of its image ([Pages in a real browser](monitoring.md#browser)).
 - **designated_machines** lists the service machines selected when the episode opened. Beacon includes each machine while its original enrolment still matches and the caller’s SSH scope includes it. The designation identifies the machine chosen for triage.
 - **related** are the other groups firing in the same failure domain.
 - **changes** are the [change events](#change-events) in the window.

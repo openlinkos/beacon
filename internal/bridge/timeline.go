@@ -47,6 +47,8 @@ type Timeline struct {
 // Event is one entry of a timeline. Kind is started, notified, buzzed, pushover, notification, acknowledged, note,
 // silenced, silence_ended, agent, agent_run, change, session, command (one run at a shell's prompt, or one
 // command record), heartbeat (its last success), probe_now, resolved, monitor (a monitor's change of state),
+// screenshot (what a location's browser saw of a monitor's page: Type failure or success, Text the location and why
+// it failed, URL its image),
 // sql (a statement sent to a database), file (a file moved, made, renamed or removed), kube (a request to a
 // cluster), secret (a use of the vault), sign_in or config (any other change on the audit log); the other
 // fields say what each needs. URL is a change's link, or the signed link to a session's page, where people
@@ -133,7 +135,7 @@ func classOf(kind string) string {
 	case "started", "notified", "buzzed", "pushover", "notification", "acknowledged", "silenced", "silence_ended", "agent", "agent_run",
 		"probe_now", "resolved":
 		return KindAlert
-	case "heartbeat":
+	case "heartbeat", "screenshot":
 		return KindMonitor
 	}
 	return kind
@@ -704,6 +706,14 @@ func (b *Bridge) alertEvents(ctx context.Context, s *scope) []Event {
 			}
 		}
 	}
+	if s.only == nil {
+		for _, e := range b.screenshotEvents(b.groupServices(g), w) {
+			e.Phase = phase(g, e.At)
+			if s.keep(e) {
+				out = append(out, e)
+			}
+		}
+	}
 	for i, h := range b.heartbeats(ctx, g, w) {
 		if h.LastSuccess != nil { // even when it is before the window: it is when the story began
 			e := Event{At: *h.LastSuccess, Kind: "heartbeat", ID: h.Name, Machine: h.Machine, Text: h.Description, Phase: phase(g, *h.LastSuccess),
@@ -802,11 +812,15 @@ type MonitorChange struct {
 // monitorEvents are the monitors' changes of state in the window: not on any machine, so left out when
 // the timeline is narrowed to some, and not of an alert's own.
 func (b *Bridge) monitorEvents(s *scope) []Event {
-	if b.d.MonitorEvents == nil || s.narrowed() || s.actor != "" || s.run != "" {
+	if s.narrowed() || s.actor != "" || s.run != "" {
 		return nil
 	}
+	var changes []MonitorChange
+	if b.d.MonitorEvents != nil {
+		changes = b.d.MonitorEvents(s.from, s.to)
+	}
 	var out []Event
-	for i, m := range b.d.MonitorEvents(s.from, s.to) {
+	for i, m := range changes {
 		if m.At.Before(s.from) || m.At.After(s.to) {
 			continue
 		}
@@ -816,6 +830,24 @@ func (b *Bridge) monitorEvents(s *scope) []Event {
 		}
 		out = append(out, Event{At: m.At, Kind: "monitor", Target: cleanLine(m.Monitor), Result: m.Status, Type: m.Previous, Text: text,
 			rank: rankMonitor, key: fmt.Sprintf("%s/%06d", m.Monitor, i)})
+	}
+	return append(out, b.screenshotEvents(nil, Window{From: s.from, To: s.to})...)
+}
+
+// screenshotEvents are the screenshots of the monitors (every monitor's for nil) taken within w: Text
+// says from where and, of a failed check, why (edge-1: http_status 503).
+func (b *Bridge) screenshotEvents(monitors []string, w Window) []Event {
+	var out []Event
+	for _, v := range b.screenshotsIn(monitors, w) {
+		text := v.Location
+		if v.Kind == store.ScreenshotFailure {
+			text += ": " + v.Reason
+			if v.HTTPStatus > 0 {
+				text += " " + strconv.Itoa(v.HTTPStatus)
+			}
+		}
+		out = append(out, Event{At: v.At, Kind: "screenshot", Target: cleanLine(v.Monitor), Service: cleanLine(v.Monitor), Type: v.Kind,
+			Text: cleanLine(text), URL: v.URL, rank: rankMonitor, key: "shot/" + v.Monitor + "/" + v.Location + "/" + v.Kind})
 	}
 	return out
 }
@@ -1232,6 +1264,11 @@ func summary(e Event) string {
 		s = "monitor " + e.Target + " became " + e.Result
 		if e.Text != "" {
 			s += ": " + e.Text
+		}
+	case "screenshot":
+		s = "screenshot of " + e.Target + " passing, from " + e.Text
+		if e.Type == store.ScreenshotFailure {
+			s = "screenshot of " + e.Target + " failing, from " + e.Text
 		}
 	case "session":
 		s = who + " opened a session (" + e.Type + ")" + where

@@ -2,13 +2,26 @@
 // and tones of the states, small pieces (a status pill, chips, a tag list) and the probe locations.
 import type { ReactNode } from 'react'
 import { Icon } from '../../icons'
-import { useResource } from '../../lib/api'
+import { apiURL, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { Tag } from '../../ui'
 import type { BeatStatus, Tone } from '../../ui'
 
-export type MonitorType = 'http' | 'tcp' | 'ping' | 'dns' | 'push' | 'postgres' | 'mysql' | 'sqlserver' | 'mongodb' | 'redis' | 'mqtt'
+export type MonitorType = 'http' | 'browser' | 'tcp' | 'ping' | 'dns' | 'push' | 'postgres' | 'mysql' | 'sqlserver' | 'mongodb' | 'redis' | 'mqtt'
   | 'rabbitmq' | 'kafka' | 'smtp' | 'grpc' | 'docker' | 'snmp' | 'radius' | 'game' | 'registry' | 'git' | 'rdap' | 'group'
+
+// A browser monitor loads its page in the Chromium each probe was given: the statuses that pass, a
+// keyword in the page's text once its scripts ran, and the viewport.
+export type BrowserSettings = {
+  accepted_status?: string[]; keyword?: string; keyword_absent?: boolean; keyword_regex?: boolean; ignore_tls?: boolean
+  viewport_width?: number; viewport_height?: number
+}
+
+// Screenshot is what a location's browser saw of a browser monitor's page at its latest failed or passed
+// check; its image is read at screenshotSrc.
+export type Screenshot = {
+  monitor: string; location: string; kind: 'failure' | 'success'; at: string; reason?: string; http_status?: number; size: number; url: string
+}
 
 // The types that speak a service's own protocol to a host, on its usual port unless the target names
 // another, and their settings.
@@ -123,6 +136,7 @@ export type Monitor = {
   snmp?: SNMPSettings
   radius?: RADIUSSettings
   game?: GameSettings
+  browser?: BrowserSettings
 }
 
 // gameWords name the game query protocols.
@@ -141,6 +155,12 @@ export function serviceSummary(t: (s: string, v?: Record<string, string | number
     return out
   }
   if (m.type === 'docker') return [t('on each location’s own host')]
+  if (m.type === 'browser') {
+    const b = m.browser ?? {}
+    if (b.keyword) out.push(b.keyword_absent ? t('without {keyword}', { keyword: b.keyword }) : t('with {keyword}', { keyword: b.keyword }))
+    out.push(`${b.viewport_width ?? 1280}×${b.viewport_height ?? 720}`)
+    return out
+  }
   if (m.type === 'game') return m.game?.protocol ? [t(gameWords[m.game.protocol] ?? m.game.protocol)] : out
   if (m.type === 'rabbitmq') {
     const r = m.rabbitmq ?? {}
@@ -323,6 +343,7 @@ export const regionWords: Record<string, string> = { overseas: msg('Overseas'), 
 
 export const typeWords: Record<MonitorType, string> = {
   http: msg('HTTP(s)'),
+  browser: msg('Browser (Chromium)'),
   tcp: msg('TCP port'),
   ping: msg('Ping'),
   dns: msg('DNS'),
@@ -382,6 +403,7 @@ const reasonWords: Record<string, string> = {
   topic: msg('Topic unavailable'),
   no_such_object: msg('No such OID'),
   value: msg('Value did not match'),
+  browser: msg('No browser at the probe'),
 }
 
 // reasonText says a reason in words; a gRPC status's (grpc_unavailable) names the status.
@@ -432,6 +454,43 @@ export function Tags({ tags, colours }: { tags?: MonitorTag[]; colours?: Map<str
     <span className="tag-list">
       {tags.map(tg => <Tag key={tg.name + (tg.value ?? '')} name={tg.name} value={tg.value} color={colours?.get(tg.name)} />)}
     </span>
+  )
+}
+
+// screenshotSrc is where the console reads a screenshot's image, with the session's cookie; the time
+// it was taken in the address, so that a newer one is never an older one from the cache.
+export function screenshotSrc(s: Screenshot): string {
+  return apiURL('/monitors/' + encodeURIComponent(s.monitor) + '/screenshots/' + encodeURIComponent(s.location) + '/' + s.kind, { at: Date.parse(s.at) || 0 })
+}
+
+// Screenshots shows what the locations' browsers saw of a page: each failure first, the newest first, a
+// thumbnail that opens the image whole.
+export function Screenshots({ shots, locations }: { shots: Screenshot[]; locations: Location[] }) {
+  const { t, format } = useI18n()
+  const sorted = [...shots].sort((a, b) => (a.kind === b.kind ? Date.parse(b.at) - Date.parse(a.at) : a.kind === 'failure' ? -1 : 1))
+  return (
+    <ul className="mon-shots">
+      {sorted.map(s => {
+        const where = locationName(locations, s.location)
+        const what = s.kind === 'failure'
+          ? t('Failed: {reason}', { reason: reasonText(t, s.reason) + (s.http_status ? ' (HTTP ' + s.http_status + ')' : '') })
+          : t('Passed')
+        return (
+          <li key={s.location + s.kind}>
+            <figure className="mon-shot" data-kind={s.kind}>
+              <a href={screenshotSrc(s)} target="_blank" rel="noopener noreferrer" aria-label={t('Open the screenshot from {location} whole', { location: where })}>
+                <img src={screenshotSrc(s)} loading="lazy" alt={t('What the browser at {location} saw: {what}', { location: where, what })} />
+              </a>
+              <figcaption>
+                <strong>{where}</strong>
+                <span className="mon-pill" data-tone={s.kind === 'failure' ? 'danger' : 'success'}>{what}</span>
+                <time className="muted-text" dateTime={s.at}>{format.dateTime(s.at)}</time>
+              </figcaption>
+            </figure>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 

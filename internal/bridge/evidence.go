@@ -114,11 +114,14 @@ type AlertLinks struct {
 // Evidence is what an agent needs to judge an alert group. Heartbeats are there when its labels name a
 // heartbeat (HeartbeatStale, HeartbeatMissing).
 type Evidence struct {
-	Alert              AlertBrief          `json:"alert"`
-	Window             Window              `json:"window"`
-	Untrusted          Untrusted           `json:"untrusted"`
-	Probes             ProbeEvidence       `json:"probes"`
-	Heartbeats         []HeartbeatView     `json:"heartbeats,omitempty"`
+	Alert      AlertBrief      `json:"alert"`
+	Window     Window          `json:"window"`
+	Untrusted  Untrusted       `json:"untrusted"`
+	Probes     ProbeEvidence   `json:"probes"`
+	Heartbeats []HeartbeatView `json:"heartbeats,omitempty"`
+	// Screenshots are what the probes' browsers saw of the alert's pages within the window: the latest
+	// of a failed check and of a passed one at each location, each with where to read its image.
+	Screenshots        []ScreenshotView    `json:"screenshots,omitempty"`
 	DesignatedMachines []DesignatedMachine `json:"designated_machines,omitempty"`
 	Related            []RelatedAlert      `json:"related"`
 	Changes            []ChangeView        `json:"changes"` // related ones first, then the newest
@@ -381,10 +384,11 @@ func (b *Bridge) evidence(ctx context.Context, g *store.Group, w Window, access 
 			"designated_machines[].service",
 			"related[].title", "related[].service", "related[].why", "changes[].source", "changes[].kind", "changes[].summary", "changes[].service", "changes[].object", "changes[].url",
 			"changes[].revision", "changes[].severity", "changes[].machine", "done.ack.note", "done.silences[].comment", "done.notes[].text",
-			"done.agents[].error", "done.sessions[].command", "done.sessions[].shell_commands[].command",
+			"done.agents[].error", "done.sessions[].command", "done.sessions[].shell_commands[].command", "screenshots[].reason",
 			"links.runbook", "links.dashboard"),
 		Probes: b.probeEvidence(ctx, g, w), Heartbeats: b.heartbeats(ctx, g, w), Related: b.related(g),
-		Changes: b.changesAround(g, w, machines), Done: done, Links: b.links(g),
+		Screenshots: b.screenshotsIn(b.groupServices(g), w),
+		Changes:     b.changesAround(g, w, machines), Done: done, Links: b.links(g),
 		LinkedMachines: explicit, MonitorMachines: designated,
 	}
 }

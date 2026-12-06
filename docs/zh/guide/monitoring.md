@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e23d99be
+sourceHash: sha256-6d414e01
 ---
 
 # 检测一个服务
@@ -41,6 +41,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 | 类型 | 目标 | 什么算通过 | 它的设置 |
 | --- | --- | --- | --- |
 | `http` | `http` 或 `https` URL | 状态码在接受范围内（默认 `200-299`），设置了关键字或 JSON 查询时也要满足 | `http`：`method`、`headers`、`body`、`accepted_status`（状态码和范围，如 `200-299`、`301`）、`keyword`（加 `keyword_absent` 表示不能出现，加 `keyword_regex` 表示是正则表达式）、`json_query`（`path`、`operator`（`==`、`!=`、`<`、`<=`、`>`、`>=` 或 `contains`）、`value`）、`basic_auth`、`bearer_token_file`、`max_redirects`（默认 10，0 表示不跟随）、`ignore_tls`、`require_tls`，以及 `proxy_url`、`proxy_auth`、`tls_config`、`oauth2` 和 `ntlm`（[代理、客户端证书、OAuth 2 和 NTLM](#http-options)） |
+| `browser` | `http` 或 `https` URL | 页面在超时前于真实的 Chromium 中加载完成，主文档的状态码在接受范围内（默认 `200-299`），设置了关键字时，页面脚本运行后的文字里有这个关键字 | `browser`：`accepted_status`、`keyword`（加 `keyword_absent` 表示不能出现，加 `keyword_regex` 表示是正则表达式）、`ignore_tls`、`viewport_width` 和 `viewport_height`（默认 1280×720）；`locations` 或 `regions` 须是检测点配有浏览器的那些（[真实浏览器里的页面](#browser)） |
 | `tcp` | `host:port` | 端口接受连接 | `tcp`：`tls`、`ignore_tls`、`query_response`（依次 `send` 的行和 `expect` 的正则表达式） |
 | `ping` | 主机名或地址 | ICMP echo 有回应 | `ping`：`packets`（1 到 10） |
 | `dns` | 要解析的名字 | 名字能解析；给了 `expected` 时解析结果要是其中之一 | `dns`：`record_type`（`A`、`AAAA`、`CNAME`、`MX`、`NS`、`TXT`、`SRV`、`PTR`、`CAA` 或 `SOA`；CAA 记录可以按 `0 issue "letsencrypt.org"`、`issue letsencrypt.org` 或 `letsencrypt.org` 与 `expected` 匹配，SOA 记录按主名称服务器或完整内容匹配）、`resolver`（默认用各检测点自己的）、`expected` |
@@ -73,7 +74,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 - `channels`，即接收它通知的[通知渠道](#channels)，以及 `resend_interval`；
 - `paused`、`upside_down`、`cert_expiry_days`、`ip_version`，以及它所属的分组 `parent`。
 
-**IPv4 还是 IPv6。** 默认情况下，检测点连接目标的 IPv4 地址；目标没有 IPv4 地址时连接它的 IPv6 地址。`ip_version: ip4` 或 `ip6` 只用这一类地址，目标没有这类地址时检测以 `dns` 失败。控制台表单里的对应项是**检测位置**下的 **IP 版本**。`dns` 监控用它能用的方式询问解析服务器，`docker`、`push` 和 `group` 监控不连接任何地址，所以都不需要这一项。
+**IPv4 还是 IPv6。** 默认情况下，检测点连接目标的 IPv4 地址；目标没有 IPv4 地址时连接它的 IPv6 地址。`ip_version: ip4` 或 `ip6` 只用这一类地址，目标没有这类地址时检测以 `dns` 失败。控制台表单里的对应项是**检测位置**下的 **IP 版本**。`dns` 监控用它能用的方式询问解析服务器，`browser` 监控由浏览器自己解析域名，`docker`、`push` 和 `group` 监控不连接任何地址，所以都不需要这一项。
 
 **HTTP 认证、代理、客户端证书、OAuth 2、数据库、Redis、MQTT、RabbitMQ、Kafka、镜像仓库和 Git 的密码、令牌与私钥，以及 SNMP 团体名和 v3 密码、RADIUS 共享密钥**从不写进监控。`password_file`、`bearer_token_file` 和其他 `*_file` 设置只写各检测点密钥目录（默认 `/etc/beacon-probe/secrets`）里的文件名。带路径的值会被拒绝，返回 `config.invalid`，所以有 `config:write` 也无法让检测点读取它机器上的任意文件。
 
@@ -174,6 +175,54 @@ server {
 
 然后用 `-docker-host tcp://127.0.0.1:2375` 启动检测点：用参考部署的 unit 时，在 `/etc/beacon-probe/agent.env` 里加上 `BEACON_PROBE_DOCKER_HOST=tcp://127.0.0.1:2375` 并重启。如果改为直接读 Engine 自己的 socket，unit 还需要 socket 所属的组（`systemctl edit beacon-probe`，`SupplementaryGroups=docker`）。允许 `/containers` 下所有 `GET` 的通用代理也会返回日志、从容器里拷出文件；请把它限制在 `/json`。
 
+### 真实浏览器里的页面 {#browser}
+
+`browser` 监控像人的浏览器那样加载页面，连同页面脚本一起运行：在每个检测地点的真实 Chromium 里加载，和 Uptime Kuma 的浏览器引擎监控一样。普通 HTTP 请求判断不了的页面用它：内容由脚本填充的页面，或者脚本运行之后才显示出错的页面。
+
+```json
+{"id": "shop", "name": "Shop", "type": "browser", "target": "https://shop.example.com/", "locations": ["edge-1", "edge-2"],
+ "timeout": 30, "browser": {"keyword": "Add to basket", "viewport_width": 390, "viewport_height": 844}}
+```
+
+- **怎样算通过。** 主文档的状态码在接受范围内（`accepted_status`，与 `http` 相同；默认 `200-299`），页面在超时前触发 load 事件；设置了 `keyword` 时，页面脚本运行后的文字里有这个关键字。加 `keyword_absent` 表示文字里不能有它，加 `keyword_regex` 表示关键字是正则表达式。load 事件之后，检测点等页面的网络安静半秒（最多等五秒）再读文字；必须出现的关键字还没出现时，每秒再读一次，直到时间用完。
+- **响应时间**就是加载时间：从请求页面到它的 load 事件。
+- **检测为什么失败。** `dns`、`connect`、`timeout`、`tls`、`redirects` 和 `proxy` 来自 Chromium 给出的网络错误。`timeout` 也表示页面没能按时加载完。`http_status` 表示状态码不在接受范围内。`body` 表示关键字没有出现，`keyword` 表示不该出现的关键字出现了。`browser` 表示检测点没有浏览器，或者连不上、驱动不了配给它的浏览器，所以浏览器坏了绝不会被当成网站坏了。
+- **每次检测**都打开一个自己的浏览器上下文，不带上次的 Cookie 和缓存，使用给定的视口（默认 1280×720，最大 1920×1080）。`ignore_tls` 接受任何证书。浏览器监控不需要 `ip_version`，也没有自己的请求头、凭据或代理。
+- **从哪里检测。** 浏览器监控要写明 `locations` 或 `regions`：即检测点配有浏览器的那些。没有浏览器的检测点以 `browser` 判定检测失败。
+- 这些监控属于第六版检测协议：旧的检测点会跳过它们（[从哪里检测](#targets)）。
+
+**浏览器所见。** 检测失败时，检测点把浏览器停下时页面的截图发给 Beacon：视口的 JPEG，最大 1 MiB。持续失败期间每五分钟再发一张，恢复通过时发一张，通过期间每小时发一张。对每个检测地点，Beacon 保留最近一次失败和最近一次通过的截图，直到有更新的一张取代它，或者这个监控、这个检测地点不再用浏览器检测这个页面，或者过了 30 天。截图是证据，不是检测结果：网关收不下的截图不会留着以后再发。
+
+- **在控制台里**，监控页面的**浏览器所见**显示这些截图，告警页面显示在告警时间窗口内拍下的截图。
+- **通过 API**，`GET /api/v1/monitors/{id}` 在 `screenshots` 下列出它们，每张带图片的 `url`：`GET /api/v1/monitors/{id}/screenshots/{location}/failure`（或 `success`），需要 `status:read`。
+- **在告警的证据里**，`get_alert` 列出在告警时间窗口内拍下的截图，时间线里每张截图都有一条 `screenshot` 事件。
+- **智能体查看截图**用 MCP 工具 `get_monitor`，加 `screenshot: "failure"`（用 `location` 选哪个检测地点的）：回答里带着这张图片。
+
+**给检测点配一个浏览器。** 检测点不运行浏览器，也不内置浏览器：它常驻内存约 15 MB，做不到。它驱动配给它的浏览器，用 DevTools 协议通信。用哪个浏览器在检测点上设置，绝不由中心决定：`beacon-probe -browser`，用参考部署的 unit 时则在 `/etc/beacon-probe/agent.env` 里设 `BEACON_PROBE_BROWSER`。取值是下面两种之一：
+
+- `http://127.0.0.1:9222`：用 `--remote-debugging-port=9222` 启动的 Chromium。每次检测前，检测点向它询问 DevTools 地址（`/json/version`），这个地址在浏览器重启后会变。Chromium 只回答用 IP 地址或 `localhost` 发来的询问，不回答用主机名发来的。
+- `ws://…` 或 `wss://…`：浏览器的 DevTools WebSocket 本身，例如浏览器服务提供的地址。
+
+浏览器需要的内存比检测点多得多：几百 MB，页面复杂时更多。把它放在内存充裕的检测点主机上，或者放在检测点能访问的另一台机器上。用 Docker 时，[browserless](https://github.com/browserless/browserless) 可以运行一个：
+
+```bash
+docker run -d --name chromium --restart unless-stopped -p 127.0.0.1:3000:3000 \
+  -e TOKEN=a-long-random-token -e CONCURRENT=4 ghcr.io/browserless/chromium
+```
+
+检测点设 `BEACON_PROBE_BROWSER=ws://127.0.0.1:3000?token=a-long-random-token`。也可以直接运行无头的 Chromium：
+
+```bash
+chromium --headless=new --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \
+  --user-data-dir=/var/lib/beacon-chromium
+```
+
+检测点设 `BEACON_PROBE_BROWSER=http://127.0.0.1:9222`。然后重启检测点。
+
+- **DevTools 端口只给检测点用。** 能连上它的人就能驱动浏览器：打开浏览器能访问的地址，读到浏览器读到的内容。让它只监听回环接口，或者只有检测点能访问的网络；服务支持令牌时设上令牌。检测点的日志从不显示地址里的查询参数，令牌就放在那里。
+- **一次两个页面。** 一个检测点最多同时让它的浏览器加载两个页面。检测要等轮到自己才开始计时。
+- **检测点占用多少。** 每个页面最多占一张截图（1 MiB）和页面文字（一百万个字符），截图发出后不再保留。
+
 ## 监控什么时候算故障 {#evaluation}
 
 Beacon 根据检测点推送的结果，自己判断每个监控：
@@ -213,7 +262,7 @@ Beacon 根据检测点推送的结果，自己判断每个监控：
 
 推送和分组监控不由检测点检测。检测点在下一次拉取时（一分钟内）拿到修改，并按每个监控自己的间隔检测。
 
-检测点会跳过它不能检测的监控，也不为它们上报任何结果。第一版检测协议的检测点继续检测自己能描述的 HTTP、TCP、镜像仓库、Git 和 RDAP 监控（按它们自己的间隔），跳过 ping、DNS、关键字和 JSON 查询、请求体、认证和 TLS 选项。第二版的检测点也检测这些，但跳过数据库、消息 Broker 和邮件服务器的监控（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt` 和 `smtp`）。第三版的检测点这些也检测，但跳过 `grpc` 和 `docker`。第四版的检测点这些也检测，但跳过使用代理、客户端证书、`ca_file` 或 `server_name`，OAuth 2 或 NTLM 的 HTTP 监控，`sqlserver`、`rabbitmq`、`kafka`、`snmp`、`radius` 和 `game` 监控，设了 `topic` 的 MQTT 监控，以及设了 `username`、`command` 或 `json_query` 的 MongoDB 监控。升级某个检测点上的 `beacon-probe`，它就会全部检测。
+检测点会跳过它不能检测的监控，也不为它们上报任何结果。第一版检测协议的检测点继续检测自己能描述的 HTTP、TCP、镜像仓库、Git 和 RDAP 监控（按它们自己的间隔），跳过 ping、DNS、关键字和 JSON 查询、请求体、认证和 TLS 选项。第二版的检测点也检测这些，但跳过数据库、消息 Broker 和邮件服务器的监控（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt` 和 `smtp`）。第三版的检测点这些也检测，但跳过 `grpc` 和 `docker`。第四版的检测点这些也检测，但跳过使用代理、客户端证书、`ca_file` 或 `server_name`，OAuth 2 或 NTLM 的 HTTP 监控，`sqlserver`、`rabbitmq`、`kafka`、`snmp`、`radius` 和 `game` 监控，设了 `topic` 的 MQTT 监控，以及设了 `username`、`command` 或 `json_query` 的 MongoDB 监控。第五版的检测点这些也检测，但跳过 `browser` 监控。升级某个检测点上的 `beacon-probe`，它就会全部检测。
 
 ## 添加检测点 {#locations}
 
@@ -262,6 +311,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `grpc_…` | gRPC 调用以这个状态失败：`grpc_unimplemented`（没有健康检查服务）、`grpc_not_found`（服务器不认识这个服务）、`grpc_unavailable`、`grpc_unauthenticated` 等。代理返回的 HTTP 状态按 gRPC 客户端的方式换算：502、503 和 504 算 `grpc_unavailable` |
 | `not_serving` | gRPC 健康检查服务应答了，但不是 `SERVING` |
 | `not_found`、`not_running`、`unhealthy` | Docker Engine 没有这个容器；容器没有运行（检测点日志和 `probe_docker_container_state` 会说明是已退出、暂停还是正在重启）；容器的健康检查不是 `healthy` |
+| `browser` | 检测点没有浏览器（`-browser`），或者连不上、驱动不了配给它的浏览器（[真实浏览器里的页面](#browser)） |
 | `config` | 监控或检测点无法执行这次检测 |
 | `no_push` | 推送监控的任务没有按时上报 |
 
