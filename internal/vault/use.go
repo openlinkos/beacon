@@ -122,7 +122,7 @@ func (s *Service) Use(ctx context.Context, p store.Principal, via, id string, in
 	err := s.write(ctx, &p, func(st *state, w who) error {
 		it := st.item(id)
 		if it == nil || !st.visible(w, it) || !it.Deleted.IsZero() {
-			return ErrNotFound
+			return w.notFound()
 		}
 		if it.Type != TypeAPI || it.Summary.Endpoint == "" {
 			return inputErr("only an API credential with an endpoint can be used; ask for a read grant to see other secrets")

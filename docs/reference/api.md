@@ -558,8 +558,9 @@ The [vault](../guide/vault.md): people reach it with their console session, agen
 
 | Code | HTTP | Meaning |
 | --- | --- | --- |
-| `vault.not_found` | 404 | No such item, collection, folder or grant, or it is not shared with the caller |
-| `vault.denied` | 403 | The caller's permission does not allow this, or the caller has no vault (a token of its own, an agent without `secrets:use`) |
+| `vault.not_found` | 404 | No such item, collection, folder or grant, or it is not shared with the caller. An agent is told how to get a grant, in the same words whether the item exists or not |
+| `vault.denied` | 403 | The caller's permission does not allow this, or the caller has no vault (a token of its own, an agent without `secrets:use`, which is named) |
+| `vault.use_only` | 403 | An agent asked to read an item its grant gives it for use only: the message says what it may do with the item and what a read would take (a `read` grant from someone who manages it, and its owner seeing the item's secrets) |
 | `vault.conflict` | 409 | It changed since the `revision` given; read it again |
 | `vault.reauth_required` | 403 | This needs a sign-in or the password entered again (`POST /api/v1/vault/verify`) within 15 minutes |
 | `vault.locked` | 403 | The vault is locked in this browser: unlock it (`POST /api/v1/vault/unlock`) |

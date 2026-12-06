@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-313db702
+sourceHash: sha256-ae5aeecb
 ---
 
 # 密码库
@@ -154,7 +154,7 @@ sh scripts/build-extension.sh   # contrib/browser-extension/dist/chrome、dist/f
 
 Agent 得到的永远不会超过它的主人：只有当 Agent 持有 `secrets:use`（无论主人是什么角色，每个预设都带有它；自定义 Agent 需要选上它），并且它的主人自己能看到该条目（`read` 还要求能看到其中的密钥）时，授权才有效。所有者被降级、Agent 失去经由某个组获得的集合，或授权到期，访问都会在下一次请求时停止。回收站里的条目任何 Agent 都够不到。
 
-Agent 使用 MCP 工具 [`list_secrets`、`use_secret` 和 `read_secret`](../reference/mcp.md#vault)，或 [REST API](../reference/api.md#vault) 中的相同操作。设置了 `credentials.allowed_hosts` 时，API 凭据的端点必须在其中列出的主机上；端点也绝不能是回环、私有或链路本地地址。
+Agent 使用 MCP 工具 [`list_secrets`、`use_secret` 和 `read_secret`](../reference/mcp.md#vault)，或 [REST API](../reference/api.md#vault) 中的相同操作。被拒绝时，回答会告诉 Agent 怎样才能得到所要的：读取一个只授权使用的条目，回答 `vault.use_only`，说明它可以拿这个条目做什么，以及读取需要 `read` 授权（并且它的主人能看到条目中的密钥）；条目没有授权给它，回答 `vault.not_found` 并说明怎样获得授权，条目存在与否措辞都一样。设置了 `credentials.allowed_hosts` 时，API 凭据的端点必须在其中列出的主机上；端点也绝不能是回环、私有或链路本地地址。
 
 ## 回收站、文件夹和收藏 {#organise}
 

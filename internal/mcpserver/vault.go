@@ -2,9 +2,11 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/vault"
 )
 
@@ -37,38 +39,48 @@ type readSecretIn struct {
 	Reason string `json:"reason" jsonschema:"why you need the secret now; recorded in the audit log before it is unsealed"`
 }
 
+// vaultToolError says why a vault tool did nothing, its code first, as the API says it: what the agent's
+// grant allows and what it would take, where that is the reason.
+func vaultToolError(err error) error {
+	if err == nil {
+		return nil
+	}
+	_, code, msg := api.VaultErrorOf(err)
+	return errors.New(code + ": " + msg)
+}
+
 func addVaultTools(s *mcp.Server, v *vault.Service) {
 	registerTool(s, &mcp.Tool{Name: "list_secrets", Title: "List the secrets granted to you",
 		Description: "List the vault items your grants give you, without their secrets: each with its type, what a list shows (username, addresses, an API credential's endpoint and method) and your grant's mode (use or read) and end.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: t(false)}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in listSecretsIn) (*mcp.CallToolResult, secretsOut, error) {
 			if v == nil {
-				return nil, secretsOut{}, vault.ErrState
+				return nil, secretsOut{}, vaultToolError(vault.ErrState)
 			}
 			p, _ := principal(ctx)
 			list, err := v.List(p, vault.Filter{Search: in.Search, Type: in.Type, URI: in.URI})
-			return nil, secretsOut{Secrets: list}, err
+			return nil, secretsOut{Secrets: list}, vaultToolError(err)
 		})
 	registerTool(s, &mcp.Tool{Name: "use_secret", Title: "Use an API credential without seeing it",
 		Description: "Send an API credential's request: Beacon adds the secret in the item's header, sends the item's method to its endpoint (plus path and query) and returns the status and the answer's text with the secret taken out. You never see the secret. Needs a use or read grant; recorded.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(true)}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in useSecretIn) (*mcp.CallToolResult, vault.UseResult, error) {
 			if v == nil {
-				return nil, vault.UseResult{}, vault.ErrState
+				return nil, vault.UseResult{}, vaultToolError(vault.ErrState)
 			}
 			p, _ := principal(ctx)
 			out, err := v.Use(ctx, p, "mcp", in.ID, vault.UseInput{Path: in.Path, Query: in.Query, Body: in.Body, ContentType: in.ContentType})
-			return nil, out, err
+			return nil, out, vaultToolError(err)
 		})
 	registerTool(s, &mcp.Tool{Name: "read_secret", Title: "Read a secret granted for reading",
 		Description: "Read a vault item whole: password, TOTP secret and the current code, card number, private key, API secret, hidden fields and password history. Needs a read grant and a reason, recorded in the audit log before the secret is unsealed. Prefer use_secret for API credentials.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(false)}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in readSecretIn) (*mcp.CallToolResult, vault.Item, error) {
 			if v == nil {
-				return nil, vault.Item{}, vault.ErrState
+				return nil, vault.Item{}, vaultToolError(vault.ErrState)
 			}
 			p, _ := principal(ctx)
 			out, err := v.Reveal(ctx, p, "mcp", in.ID, vault.RevealInput{Reason: in.Reason})
-			return nil, out, err
+			return nil, out, vaultToolError(err)
 		})
 }
