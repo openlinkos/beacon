@@ -212,7 +212,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 ## Maintenance
 
-Maintenance is planned work on some monitors ([Maintenance](monitoring.md#maintenance)): once, until ended, or recurring weekly, monthly or by a cron expression. The pages announce it ahead of time, show its components in maintenance while it is in force, and mark those days. Recurring maintenance shows its next occurrence.
+Maintenance is planned work on some monitors ([Maintenance](monitoring.md#maintenance)): once, until ended, or recurring weekly, monthly or by a cron expression. The pages announce it ahead of time, show its components in maintenance while it is in force, and mark those days. Recurring maintenance shows its next occurrence. Maintenance until ended says it lasts until the work is done, rather than naming an end, and once ended is listed with the time it ended.
 
 | To | REST | MCP tool |
 | --- | --- | --- |
