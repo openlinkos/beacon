@@ -320,6 +320,48 @@ func TestDatabaseForwardMongo(t *testing.T) {
 	e.noSecrets(t, password, "client-pa55word", "filter-s3cret", "b0b-s3cret", "doc-v4lue-1")
 }
 
+// TestDatabaseForwardMongoWatching: a driver's watching connection lives as long as the driver keeps
+// it, past the handshake's time, and an awaited hello it lets the server stream is streamed (MongoDB 4.4's
+// streaming protocol, which Node's driver and mongosh speak): an answer that ended the stream would be,
+// to the driver, a failure of the server, and it would drop its connections and start over.
+func TestDatabaseForwardMongoWatching(t *testing.T) {
+	defer func(was time.Duration) { dbHandshakeWait = was }(dbHandshakeWait)
+	dbHandshakeWait = 300 * time.Millisecond
+	srv := wiretest.Mongo(t, "orders_ro", "m0ngo-s3cret-Pa55", nil)
+	e := engineEnv(t, store.DatabaseMongoDB, srv.Addr, "orders_ro", "m0ngo-s3cret-Pa55", "shop")
+	watch := e.forward(t, "27017")
+	rd := bufio.NewReader(watch)
+	_, _ = watch.Write(mongoQueryMsg(1, bson.Document(bson.Int32("isMaster", 1), bson.Bool("helloOk", true),
+		bson.Elem(bson.TypeDocument, "client", bson.Document(bson.String("application", "mongosh"))))))
+	if d := mongoAnswer(t, rd); d.Num("ok") != 1 {
+		t.Fatalf("hello: %+v", d)
+	}
+	time.Sleep(2 * dbHandshakeWait) // a heartbeat later
+	_, _ = watch.Write(mongoMsg(2, 0, bson.Document(bson.Int32("hello", 1), bson.String("$db", "admin"))))
+	if d := mongoAnswer(t, rd); d.Num("ok") != 1 {
+		t.Fatalf("a hello a heartbeat later: %+v", d)
+	}
+	awaited := bson.Document(bson.Int32("hello", 1), bson.Int32("maxAwaitTimeMS", 100),
+		bson.Elem(bson.TypeDocument, "topologyVersion", bson.Document(bson.Int64("counter", 0))), bson.String("$db", "admin"))
+	_, _ = watch.Write(mongoMsg(3, 1<<16, awaited)) // exhaustAllowed
+	for i := range 5 {                              // half a second of answers, past the handshake's time
+		h, rest, err := mongowire.ReadMessage(rd, 1<<20)
+		if err != nil {
+			t.Fatalf("streamed answer %d: %v", i, err)
+		}
+		if flags := binary.LittleEndian.Uint32(rest); binary.LittleEndian.Uint32(h[12:]) != mongowire.OpMsg || flags&2 == 0 {
+			t.Fatalf("streamed answer %d says no more is to come: flags %#x", i, flags)
+		}
+	}
+	_ = watch.Close()
+	if saw := srv.Saw(); !strings.Contains(saw, "hello streamed") {
+		t.Errorf("the server saw %q", saw)
+	}
+	if got := e.st.Sessions(10, func(r store.SessionRecord) bool { return r.Machine == store.DatabaseTarget("orders") }); len(got) != 0 {
+		t.Errorf("%d sessions: a watching connection is none", len(got))
+	}
+}
+
 // ---- SQL Server
 
 // TestDatabaseForwardSQLServer: sqlcmd's PRELOGIN is answered without encryption, its LOGIN7's user
