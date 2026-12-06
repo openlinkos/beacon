@@ -228,7 +228,7 @@ Beacon judges every monitor itself, from the results the probes push:
 - **It is degraded** when some locations fail it, but too few to call it down.
 - **It is up again** on the first success that breaks that.
 - A location that has reported nothing for three intervals (and at least two minutes) is not counted.
-- **A push monitor** is down once its job has missed more intervals than its `retries`, or has reported `down` that many times in a row.
+- **A push monitor** is down once its job has missed more intervals than its `retries`, or has reported `down` that many times in a row. Each interval missed is a beat, which its heartbeat bar and its uptime count.
 - **A group** takes the worst state of its monitors; a degraded member makes the group down. It checks nothing itself: at each change, and every interval besides, it records a beat of that state, which its heartbeat bar and its uptime count.
 
 The states are `up`, `down`, `pending`, `degraded`, `maintenance`, `paused` and `unknown` (no result yet).
