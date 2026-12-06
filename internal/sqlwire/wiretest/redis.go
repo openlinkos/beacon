@@ -19,8 +19,9 @@ import (
 // Redis before 6 wants it: AUTH with a user name too is the wrong number of arguments) and password,
 // over TLS from the start when cfg is given. It speaks RESP 2, and RESP 3 after HELLO 3, and knows AUTH,
 // HELLO, PING, SELECT, SET, GET, DEL, INCR, RPUSH, LRANGE, HSET, HGETALL, KEYS, INFO, CONFIG SET, ACL
-// SETUSER, SUBSCRIBE (one message after it), DEBUG SLEEP and QUIT. Saw notes each AUTH's user ("auth
-// USER", "auth" for the password alone) and each other command's words, after the sign-in.
+// SETUSER, SUBSCRIBE (one message after it), DEBUG SLEEP and QUIT; a user called reader may not run INFO,
+// as an ACL user with +@read and +@connection alone may not. Saw notes each AUTH's user ("auth USER",
+// "auth" for the password alone) and each other command's words, after the sign-in.
 func Redis(t *testing.T, user, password string, cfg *tls.Config) *Server {
 	t.Helper()
 	db := &redisData{data: map[string]string{}, lists: map[string][]string{}, hashes: map[string]map[string]string{}}
@@ -74,6 +75,8 @@ func redisConn(s *Server, c net.Conn, user, password string, db *redisData) {
 		switch {
 		case name == "AUTH" && user == "" && len(args) != 2:
 			put("-ERR wrong number of arguments for 'auth' command\r\n")
+		case name == "INFO" && user == "reader" && authed:
+			put("-NOPERM User reader has no permissions to run the 'info' command\r\n")
 		case name == "AUTH":
 			u, p := "", ""
 			switch len(args) {
