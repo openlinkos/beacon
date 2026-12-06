@@ -301,6 +301,60 @@ func TestPushMonitor(t *testing.T) {
 	}
 }
 
+// A push monitor beats for each interval its job misses, in the state it was in then, so that its bar
+// and its uptime count the silence; a gap in Beacon's own judging has one beat.
+func TestPushMonitorBeatsEachMissedInterval(t *testing.T) {
+	h := newHarness(t, Monitor{ID: "job", Type: TypePush, Interval: 60, Retries: 1, Severity: "warning"})
+	start := h.now
+	h.e.Observe([]Result{{Monitor: "job", At: start, OK: true}})
+	tick := func(d time.Duration) {
+		for end := h.now.Add(d); h.now.Before(end); {
+			h.now = h.now.Add(10 * time.Second)
+			h.e.Tick()
+		}
+	}
+	tick(5 * time.Minute)
+	b := h.e.Heartbeats("job", "", 100)
+	var got []string
+	for i := len(b) - 1; i >= 0; i-- {
+		got = append(got, b[i].At.Sub(start).String()+" "+b[i].Status+" "+b[i].Reason)
+	}
+	if want := "0s up |1m0s pending no_push|2m0s down no_push|3m0s down no_push|4m0s down no_push|5m0s down no_push"; strings.Join(got, "|") != want {
+		t.Fatalf("a beat at the end of each interval missed, oldest first:\n%s\nwant\n%s", strings.Join(got, "|"), want)
+	}
+	m := h.monitors[0]
+	if st := h.e.Stats(m); st.Checks24h != 6 || st.DownChecks24h != 4 || *st.Uptime24h != 2.0/6 {
+		t.Errorf("uptime counts each interval missed: %+v", st)
+	}
+	h.e.Observe([]Result{{Monitor: "job", At: h.now, OK: true}})
+	tick(50 * time.Second)
+	if b := h.e.Heartbeats("job", "", 100); len(b) != 7 || b[0].Status != StatusUp {
+		t.Errorf("a push brings it back, with no beat for the interval it ran in: %+v", b[0])
+	}
+
+	// Beacon stopped for a day: one beat, at the end of the last interval missed
+	h.now = h.now.Add(24 * time.Hour)
+	h.e.Tick()
+	b = h.e.Heartbeats("job", "", 1000)
+	if len(b) != 8 || b[0].Status != StatusDown || h.now.Sub(b[0].At) >= time.Minute {
+		t.Errorf("after a day: %d beats, the newest %+v", len(b), b[0])
+	}
+	if st := h.e.Stats(m); st.Checks24h != 1 || st.DownChecks24h != 1 {
+		t.Errorf("the day Beacon did not see counts once: %+v", st)
+	}
+	tick(time.Minute)
+	if b := h.e.Heartbeats("job", "", 2); b[0].At.Sub(b[1].At) != time.Minute {
+		t.Errorf("then one every interval: %+v", b)
+	}
+
+	// paused, nobody misses it
+	h.monitors[0].Paused = true
+	tick(5 * time.Minute)
+	if b := h.e.Heartbeats("job", "", 2); b[0].Status != StatusPaused || b[1].Status != StatusDown {
+		t.Errorf("paused: one beat for the change, then none: %+v", b)
+	}
+}
+
 // groupAlert is the down alert of the group site that the last tick posted.
 func groupAlert(h *harness) router.Postable {
 	for _, a := range h.posted {

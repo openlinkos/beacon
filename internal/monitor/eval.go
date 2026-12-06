@@ -466,12 +466,13 @@ func (e *Evaluator) Tick() {
 		} else {
 			e.settle(m, s, now, locs)
 		}
-		beat := s.Status != before && (m.Type == TypePush || m.Type == TypeGroup || s.Status == StatusPaused || s.Status == StatusMaintenance) ||
+		missed := e.missedBeats(m, s, now)
+		beat := s.Status != before && (m.Type == TypeGroup || s.Status == StatusPaused || s.Status == StatusMaintenance) ||
 			m.groupBeatDue(s, now)
 		if beat {
 			s.addBeat(Beat{At: now, Status: s.Status, OK: s.Status != StatusDown, Reason: s.Reason})
 		}
-		if beat || s.Status != before {
+		if beat || missed || s.Status != before {
 			e.dirty[id] = true
 		}
 		out = append(out, e.alerts(m, s, ms, now, locs)...)
@@ -482,6 +483,33 @@ func (e *Evaluator) Tick() {
 			e.d.Log.Error("monitor alerts could not be posted", "err", err)
 		}
 	}
+}
+
+// missedBeats gives a push monitor a beat for each interval its job lets pass without a push, as Uptime
+// Kuma does, so that its bar and its uptime count the time it is silent rather than only the change: at
+// the end of the interval, in the state it is in then. A gap in Beacon's own judging (it stopped, or the
+// monitor was paused) has one beat, at the end of its last interval, as no job can report to a Beacon
+// that is not listening. It reports whether it gave one; e.mu is held.
+func (e *Evaluator) missedBeats(m Monitor, s *state, now time.Time) bool {
+	every := time.Duration(m.Interval) * time.Second
+	if m.Type != TypePush || m.Paused || every <= 0 {
+		return false
+	}
+	last := s.FirstSeen
+	if n := len(s.Beats); n > 0 && s.Beats[n-1].At.After(last) {
+		last = s.Beats[n-1].At
+	}
+	if l := s.Locations[""]; l != nil && l.At.After(last) {
+		last = l.At
+	}
+	n := now.Sub(last) / every
+	if n < 1 {
+		return false
+	}
+	at := last.Add(n * every)
+	status, _, _ := e.judgeState(m, s, at, nil)
+	s.addBeat(Beat{At: at, Status: status, Reason: "no_push"})
+	return true
 }
 
 // groupBeatDue says whether a group's next beat is due. A group checks nothing itself, so besides each
