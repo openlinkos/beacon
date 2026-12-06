@@ -16,7 +16,12 @@ export type URIEntry = { uri: string; match?: string }
 // CustomField is a custom field; a linked one (logins only) names a page field, and its value is the
 // login's field it takes there: username or password.
 export type CustomField = { name: string; type: 'text' | 'hidden' | 'boolean' | 'linked'; value?: string }
-export type Login = { username?: string; password?: string; totp?: string; uris?: URIEntry[] }
+// Passkey is a passkey kept in a login, without its private key, which never leaves Beacon.
+export type Passkey = {
+  credential_id: string; rp_id: string; rp_name?: string; user_handle?: string; user_name?: string; user_display_name?: string
+  counter: number; created: string; discoverable: boolean
+}
+export type Login = { username?: string; password?: string; totp?: string; uris?: URIEntry[]; passkeys?: Passkey[] }
 export type Card = { cardholder_name?: string; brand?: string; number?: string; exp_month?: string; exp_year?: string; code?: string }
 export type Identity = {
   title?: string; first_name?: string; middle_name?: string; last_name?: string
@@ -51,6 +56,7 @@ export type Item = Content & {
   summary: {
     username?: string; uris?: URIEntry[]; card_brand?: string; card_last4?: string; identity_name?: string
     fingerprint?: string; endpoint?: string; method?: string; header_name?: string; has_password?: boolean; has_totp?: boolean
+    passkeys?: { credential_id: string; rp_id: string; user_name?: string }[]
   }
   revision: number
   created_at: string

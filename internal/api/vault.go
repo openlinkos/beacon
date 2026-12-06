@@ -41,6 +41,10 @@ var vaultRoutes = []vaultRoute{
 	{"PUT " + vaultPath + "/items/{id}/password", vaultSetPassword},
 	{"POST " + vaultPath + "/items/{id}/password/compare", vaultComparePassword},
 	{"POST " + vaultPath + "/logins", vaultSaveLogin},
+	{"PUT " + vaultPath + "/items/{id}/totp", vaultSetTOTP},
+	{"POST " + vaultPath + "/passkeys", vaultCreatePasskey},
+	{"POST " + vaultPath + "/items/{id}/passkeys/{credential}/sign", vaultSignPasskey},
+	{"DELETE " + vaultPath + "/items/{id}/passkeys/{credential}", vaultDeletePasskey},
 	{"POST " + vaultPath + "/items/{id}/reveal", vaultRevealItem},
 	{"POST " + vaultPath + "/items/{id}/totp", vaultItemTOTP},
 	{"GET " + vaultPath + "/items/{id}/history", vaultItemHistory},
@@ -146,6 +150,7 @@ func vaultError(w http.ResponseWriter, err error) {
 		vault.ErrStorageFull:       {http.StatusRequestEntityTooLarge, "vault.storage_full"},
 		vault.ErrEmergency:         {http.StatusConflict, "vault.emergency_state"},
 		vault.ErrLocked:            {http.StatusForbidden, "vault.locked"},
+		vault.ErrPasskeyExists:     {http.StatusConflict, "vault.passkey_exists"},
 	} {
 		if errors.Is(err, target) {
 			writeError(w, a.status, a.code, target.Error())
@@ -252,7 +257,7 @@ func vaultVerify(w http.ResponseWriter, r *http.Request, p store.Principal, v *v
 func vaultListItems(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
 	q := r.URL.Query()
 	f := vault.Filter{Type: q.Get("type"), Folder: q.Get("folder"), Collection: q.Get("collection"), Search: q.Get("search"),
-		Favourite: q.Get("favourite") == "true", Trash: q.Get("trash") == "true", URI: q.Get("uri")}
+		Favourite: q.Get("favourite") == "true", Trash: q.Get("trash") == "true", URI: q.Get("uri"), RPID: q.Get("rp_id")}
 	items, err := v.List(p, f)
 	vaultAnswer(w, http.StatusOK, map[string]any{"items": items}, err)
 }
@@ -336,6 +341,46 @@ func vaultComparePassword(w http.ResponseWriter, r *http.Request, p store.Princi
 	}
 	changed, err := v.ComparePassword(p, r.PathValue("id"), in.Password)
 	vaultAnswer(w, http.StatusOK, map[string]any{"changed": changed}, err)
+}
+
+// vaultSetTOTP keeps a TOTP secret in a login: what a browser extension offers after it reads one from a
+// QR code on the page.
+func vaultSetTOTP(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in struct {
+		TOTP string `json:"totp"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	it, err := v.SetTOTP(r.Context(), p, vaultVia(r), r.PathValue("id"), in.TOTP)
+	vaultAnswer(w, http.StatusOK, it, err)
+}
+
+// vaultCreatePasskey makes a passkey for a site's navigator.credentials.create(), in a login of the
+// person's or a new one: what a browser extension asks when the person saves a passkey to Beacon.
+func vaultCreatePasskey(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.PasskeyInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	out, err := v.CreatePasskey(r.Context(), p, vaultVia(r), in)
+	vaultAnswer(w, http.StatusCreated, out, err)
+}
+
+// vaultSignPasskey signs a site's navigator.credentials.get() with a login's passkey.
+func vaultSignPasskey(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.PasskeySignInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	out, err := v.SignPasskey(r.Context(), p, vaultVia(r), r.PathValue("id"), r.PathValue("credential"), in)
+	vaultAnswer(w, http.StatusOK, out, err)
+}
+
+// vaultDeletePasskey removes a passkey from a login, with its private key.
+func vaultDeletePasskey(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	it, err := v.DeletePasskey(r.Context(), p, "api", r.PathValue("id"), r.PathValue("credential"))
+	vaultAnswer(w, http.StatusOK, it, err)
 }
 
 func vaultRevealItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {

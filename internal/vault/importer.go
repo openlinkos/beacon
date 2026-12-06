@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"io"
 	"net/url"
 	"slices"
@@ -65,6 +66,7 @@ type importRecord struct {
 	folder    string
 	favourite bool
 	history   []PasswordHistory
+	keys      passkeyKeys // the private keys of the login's passkeys
 }
 
 func newRecord(typ, name string) importRecord {
@@ -185,6 +187,9 @@ type bwLogin struct {
 	Username *string `json:"username"`
 	Password *string `json:"password"`
 	TOTP     *string `json:"totp"`
+	// Fido2Credentials are the login's passkeys (passkeys.go); an export carries them only when it is
+	// password-protected.
+	Fido2Credentials []bwFido2 `json:"fido2Credentials,omitempty"`
 }
 
 type bwURI struct {
@@ -288,6 +293,25 @@ func parseBitwardenJSON(raw []byte, password string) ([]importRecord, []ImportPr
 			if it.Beacon != nil && it.Beacon.Type == TypeAPI {
 				r.in.Type, r.in.Login = TypeAPI, nil
 				r.in.API = &API{Endpoint: ptr(it.Beacon.Endpoint), Method: ptr(it.Beacon.Method), HeaderName: ptr(it.Beacon.HeaderName), Secret: l.Password}
+			} else if it.Login != nil {
+				for _, f := range it.Login.Fido2Credentials {
+					pk, der, err := fromBWFido2(f, time.Now())
+					if err == nil && len(l.Passkeys) >= maxPasskeys {
+						err = errors.New("the login holds more than 20")
+					}
+					if err != nil {
+						problems = append(problems, ImportProblem{Record: i + 1, Name: it.Name, Message: "a passkey was left out: " + err.Error()})
+						continue
+					}
+					if r.keys == nil {
+						r.keys = passkeyKeys{}
+					}
+					if _, dup := r.keys[pk.CredentialID]; dup {
+						continue
+					}
+					l.Passkeys = append(l.Passkeys, pk)
+					r.keys[pk.CredentialID] = der
+				}
 			}
 		case 2:
 			r = newRecord(TypeNote, it.Name)
@@ -634,6 +658,9 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 			}
 			it.Summary = summarise(it.Type, &c)
 			if err := s.seal(it, &c); err != nil {
+				return err
+			}
+			if err := s.sealKeys(it, r.keys); err != nil {
 				return err
 			}
 			if err := st.saveItem(it); err != nil {

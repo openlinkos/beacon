@@ -28,7 +28,7 @@ func cloneName(name string) string {
 }
 
 // Clone copies an item as a new one: everything the person may see of it, its secrets only when they
-// may reveal them (view or more), never its attachments or its password history. Copying secrets asks
+// may reveal them (view or more), never its attachments, its passkeys or its password history. Copying secrets asks
 // what a reveal asks: a recent sign-in, and the password again for a reprompt item. An item seen through
 // emergency access, an item in the trash, an agent and a browser extension cannot be cloned. Recorded
 // on both items.
@@ -84,6 +84,9 @@ func (s *Service) Clone(ctx context.Context, p store.Principal, via, id string, 
 			return ErrConflict // it gained secrets since they were asked for
 		}
 		c.PasswordHistory = nil
+		if c.Login != nil {
+			c.Login.Passkeys = nil // a passkey is one credential of one site, as Bitwarden's clone leaves it out
+		}
 		if err := s.validate(it.Type, &c); err != nil {
 			return err
 		}

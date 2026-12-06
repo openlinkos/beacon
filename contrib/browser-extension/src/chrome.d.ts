@@ -56,6 +56,7 @@ declare namespace chrome {
     function remove(id: number): Promise<void>
     function update(id: number, props: { active?: boolean }): Promise<Tab>
     function sendMessage<T = unknown>(tabId: number, message: unknown, options?: { frameId?: number }): Promise<T>
+    function captureVisibleTab(windowId?: number, options?: { format?: 'png' | 'jpeg'; quality?: number }): Promise<string>
     const onUpdated: { addListener(cb: (tabId: number, changeInfo: ChangeInfo, tab: Tab) => void): void }
     const onRemoved: { addListener(cb: (tabId: number) => void): void }
   }
@@ -63,6 +64,8 @@ declare namespace chrome {
   namespace windows {
     function create(props: { url: string; type?: 'popup' | 'normal'; width?: number; height?: number; focused?: boolean }): Promise<{ id?: number }>
     function update(id: number, props: { focused?: boolean }): Promise<unknown>
+    function remove(id: number): Promise<void>
+    const onRemoved: { addListener(cb: (windowId: number) => void): void }
   }
 
   namespace permissions {
@@ -93,6 +96,7 @@ declare namespace chrome {
       runAt?: 'document_start' | 'document_end' | 'document_idle'
       allFrames?: boolean
       persistAcrossSessions?: boolean
+      world?: 'ISOLATED' | 'MAIN'
     }
     function registerContentScripts(scripts: RegisteredContentScript[]): Promise<void>
     function unregisterContentScripts(filter?: { ids?: string[] }): Promise<void>

@@ -1,6 +1,6 @@
 // The options page: Beacon's address, connecting and disconnecting this browser, the icon in login fields,
-// filling when a page loads, the offers to save and update logins with the sites never offered, and the
-// keyboard shortcuts.
+// filling when a page loads, Beacon for passkeys, the offers to save and update logins with the sites
+// never offered, and the keyboard shortcuts.
 
 import { errorText, localise, t } from './i18n'
 import { inlineOrigins, normaliseOrigin, originPattern } from './origin'
@@ -11,6 +11,7 @@ const body = document.getElementById('connection-body')!
 const inline = document.getElementById('inline') as HTMLInputElement
 const autofill = document.getElementById('autofill') as HTMLInputElement
 const saveOffers = document.getElementById('save-offers') as HTMLInputElement
+const passkeys = document.getElementById('passkeys') as HTMLInputElement
 const never = document.getElementById('never')!
 let current: State | undefined
 
@@ -36,6 +37,8 @@ function render(st: State): void {
   autofill.checked = st.autofillOnLoad
   saveOffers.checked = st.saveOffers
   saveOffers.disabled = !st.connected
+  passkeys.checked = st.passkeys
+  passkeys.disabled = !st.connected
   renderNever(st)
   if (st.connected) {
     const who = st.user ? (st.user.display_name && st.user.display_name !== st.user.username ? `${st.user.display_name} (${st.user.username})` : st.user.username) : ''
@@ -121,6 +124,7 @@ function readsPages(box: HTMLInputElement, set: (on: boolean) => Promise<unknown
 readsPages(inline, on => ask({ type: 'setInline', on }))
 readsPages(autofill, on => ask({ type: 'setAutofill', on }))
 readsPages(saveOffers, on => ask({ type: 'setSaveOffers', on }))
+readsPages(passkeys, on => ask({ type: 'setPasskeys', on }))
 
 async function shortcuts(): Promise<void> {
   const list = document.getElementById('shortcuts')!

@@ -18,7 +18,7 @@ import { EmergencyBanner } from './emergency'
 import { GrantsPanel } from './grants'
 import { lockVault, lockedBy, useLock } from './lock'
 import { ItemIcon, canEdit, canManage, canSeeSecrets, folderTree, hostOf, itemTypes, permissionLabels, subtitle, typeOf, useManagesVault, usePassword } from './shared'
-import type { Collection, Folder, FolderNode, Item, ItemType, TOTPCode } from './shared'
+import type { Collection, Folder, FolderNode, Item, ItemType, Passkey, TOTPCode } from './shared'
 
 const filterKeys = ['type', 'folder', 'collection', 'favourite', 'trash', 'q'] as const
 
@@ -401,6 +401,9 @@ const actionWords: Record<string, string> = {
   'vault.attachment.upload': msg('File attached'),
   'vault.attachment.download': msg('File downloaded'),
   'vault.attachment.delete': msg('File deleted'),
+  'vault.passkey.create': msg('Passkey saved'),
+  'vault.passkey.sign': msg('Signed in with the passkey'),
+  'vault.passkey.delete': msg('Passkey deleted'),
 }
 
 // ItemDetail is the open item. borrowed: someone else's personal item, seen through emergency
@@ -503,6 +506,17 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
     run: async () => {
       await api.del(`/vault/items/${item.id}`)
       toast(t('Moved to the trash'))
+      await detail.reload()
+      onChanged()
+    },
+  })
+  const deletePasskey = (k: Passkey) => confirm({
+    title: t('Delete the passkey for {site}?', { site: k.rp_id }),
+    consequence: t('Nobody can sign in to {site} with it any more. The site still lists it until you remove it there too.', { site: k.rp_id }),
+    confirmLabel: t('Delete passkey'),
+    run: async () => {
+      await api.del(`/vault/items/${item.id}/passkeys/${encodeURIComponent(k.credential_id)}`)
+      toast(t('Passkey deleted'))
       await detail.reload()
       onChanged()
     },
@@ -624,6 +638,19 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
                   )}
                   <IconButton icon="copy" label={t('Copy {what}', { what: u.uri })} onClick={() => void copyText(u.uri, t('Copied'))} />
                 </span>
+              </Row>
+            ))}
+            {(item.login.passkeys ?? []).map((k, i) => (
+              <Row key={'passkey' + k.credential_id} label={i === 0 ? t('Passkey') : ''}>
+                <span className="vault-value vault-passkey">
+                  <span>{[k.rp_id, k.user_name || k.user_display_name].filter(Boolean).join(' · ')}</span>
+                  <small>{t('Created {date}', { date: format.date(k.created) })}</small>
+                </span>
+                {editable && !trashed && (
+                  <span className="vault-value-actions">
+                    <IconButton icon="trash" label={t('Delete the passkey for {site}', { site: k.rp_id })} onClick={() => deletePasskey(k)} />
+                  </span>
+                )}
               </Row>
             ))}
           </>

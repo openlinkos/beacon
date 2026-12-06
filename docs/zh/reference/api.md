@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b3a05d4d
+sourceHash: sha256-f6e41981
 ---
 
 # REST API
@@ -408,7 +408,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 
 ### 浏览器扩展 {#browser-extensions}
 
-成员的[浏览器扩展](../guide/vault.md#browser)用自己的设备凭据 `lbd_…` 填写登录信息，以 `Authorization: Bearer` 发送。连接走 OAuth 授权码流程加 PKCE：扩展在一个标签页中打开 `/workspace/connect-extension?challenge=…&state=…&name=…`，成员在那里批准，控制台把一次性的授权码（两分钟内有效）放进这个标签页地址的片段（`/workspace/connect-extension/done#code=…&state=…`），扩展再用自己的 code verifier 换取凭据。这个凭据代表成员本人，只能访问 `GET /api/v1/vault`、`POST /api/v1/vault/verify`、`GET /api/v1/vault/items`（只有登录项）、`POST /api/v1/vault/items/{id}/reveal`（登录项的 `password` 或 `totp`，用于 `copy` 或 `fill`）和 `/api/v1/devices/current`；以及为了在提交登录表单后提示保存或更新登录项，`POST /api/v1/vault/logins`、`PUT /api/v1/vault/items/{id}/password` 和 `POST /api/v1/vault/items/{id}/password/compare`。访问其他接口都回答 `auth.device_scope`。它在最后一次使用后保持 30 天，和成员的会话列在一起，也和会话一起结束：设置新密码、重置密码、在其他所有地方退出登录，或账号被停用。查看密钥仍按密码库的规则（最近登录过，每次输入密码的条目要输入密码），并以 `via` `extension` 记入审计日志。
+成员的[浏览器扩展](../guide/vault.md#browser)用自己的设备凭据 `lbd_…` 填写登录信息，以 `Authorization: Bearer` 发送。连接走 OAuth 授权码流程加 PKCE：扩展在一个标签页中打开 `/workspace/connect-extension?challenge=…&state=…&name=…`，成员在那里批准，控制台把一次性的授权码（两分钟内有效）放进这个标签页地址的片段（`/workspace/connect-extension/done#code=…&state=…`），扩展再用自己的 code verifier 换取凭据。这个凭据代表成员本人，只能访问 `GET /api/v1/vault`、`POST /api/v1/vault/verify`、`GET /api/v1/vault/items`（只有登录项）、`POST /api/v1/vault/items/{id}/reveal`（登录项的 `password` 或 `totp`，用于 `copy` 或 `fill`）和 `/api/v1/devices/current`；为了在提交登录表单后提示保存或更新登录项，`POST /api/v1/vault/logins`、`PUT /api/v1/vault/items/{id}/password` 和 `POST /api/v1/vault/items/{id}/password/compare`；为了保存从页面二维码读出的 TOTP 密钥，`PUT /api/v1/vault/items/{id}/totp`；以及为了网站的[通行密钥](../guide/vault.md#passkeys)，`POST /api/v1/vault/passkeys` 和 `POST /api/v1/vault/items/{id}/passkeys/{credential}/sign`。访问其他接口都回答 `auth.device_scope`。它在最后一次使用后保持 30 天，和成员的会话列在一起，也和会话一起结束：设置新密码、重置密码、在其他所有地方退出登录，或账号被停用。查看密钥仍按密码库的规则（最近登录过，每次输入密码的条目要输入密码），并以 `via` `extension` 记入审计日志。
 
 | 接口 | 谁 | 做什么 |
 | --- | --- | --- |
@@ -478,7 +478,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/vault/activity` | 本会话 | 此人正在控制台中操作：已解锁的密码库从现在起在超时时长内保持解锁；已锁定的仍保持锁定 |
 | `GET /api/v1/vault/preferences` | 人 | 此人的 `lock_timeout`、自己的 `equivalent_domains`、`global_equivalent_domains`，以及其中被此人排除的（`excluded_global_equivalent_domains`），还有各个邮件转发服务（`forwarders`）及此人是否为它保存了令牌 |
 | `PATCH /api/v1/vault/preferences` | 人 | 修改它们；没有给出的保持不变。`lock_timeout` 为 `1m`、`5m`、`15m`、`30m`、`1h`、`4h` 或 `browser_restart`；`equivalent_domains` 替换此人自己的分组（最多 100 组，每组 2 到 50 个域名）；`excluded_global_equivalent_domains` 按 `id` 替换此人排除的全局分组；`forwarders` 保存、替换或移除（`null`）某个邮件转发服务的 API 令牌（`token`），`addy_io` 和 `forward_email` 还要给出 `domain`，需要密码库已解锁。`GET` 只用 `token_set` 说明是否已保存，从不返回令牌 |
-| `GET /api/v1/vault/items` | 人或 Agent | 不含内容的条目，按名称排列；`?type=`、`?folder=`（或 `none`）、`?collection=`（或 `personal`）、`?favourite=true`、`?trash=true`、`?search=`，以及 `?uri=` 一个网页地址：只列出有地址[与它匹配](../guide/vault.md#matching)的登录项，计入此人的等效域名，每项说明是否在页面本身的主机上匹配（`same_host`）。Agent 只能看到授权给它的条目，永远看不到回收站；浏览器扩展只能看到登录项 |
+| `GET /api/v1/vault/items` | 人或 Agent | 不含内容的条目，按名称排列；`?type=`、`?folder=`（或 `none`）、`?collection=`（或 `personal`）、`?favourite=true`、`?trash=true`、`?search=`，以及 `?uri=` 一个网页地址：只列出有地址[与它匹配](../guide/vault.md#matching)的登录项，计入此人的等效域名，每项说明是否在页面本身的主机上匹配（`same_host`）；`?rp_id=` 一个依赖方 ID：只列出有它的通行密钥的登录项。Agent 只能看到授权给它的条目，永远看不到回收站；浏览器扩展只能看到登录项 |
 | `POST /api/v1/vault/items` | 人 | 在自己的密码库或自己可以编辑的集合中添加条目（`type`、`name`、`notes`、`fields`、`login`、`card`、`identity`、`ssh_key`、`api`、`reprompt`、`collection_ids`、`folder_id`、`favourite`、`generate_key`） |
 | `GET /api/v1/vault/items/{id}` | 人或 Agent | 单个条目及其内容，不含密钥 |
 | `PATCH /api/v1/vault/items/{id}` | 有 `edit` 权限的人 | 在给定的 `revision` 上修改条目；没有给出的字段保持不变。修改文件夹和收藏只需要此人能看到该条目 |
@@ -488,6 +488,10 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `PUT /api/v1/vault/items/{id}/password` | 有 `edit` 权限的人，或其浏览器扩展 | 修改登录项的 `password`，旧密码进入历史；扩展从不修改每次输入密码的登录项 |
 | `POST /api/v1/vault/items/{id}/password/compare` | 有 `view` 权限的人，或其浏览器扩展 | 按查看密钥的规则回答 `password` 与登录项的密码是否不同（`changed`）；什么都不离开 Beacon，也不记录 |
 | `POST /api/v1/vault/logins` | 人，或其浏览器扩展 | 把登录表单中的登录项（`uri`、`username`、`password`、`name`）保存到本人的密码库，以页面的源作为地址 |
+| `PUT /api/v1/vault/items/{id}/totp` | 有 `edit` 权限的人，或其浏览器扩展 | 把 TOTP 密钥（`totp`：base32 密钥或 `otpauth://totp/` URI）保存到登录项，其他不变；扩展从不修改每次都要输入密码的登录项 |
+| `POST /api/v1/vault/passkeys` | 人，或其浏览器扩展 | 为网站创建[通行密钥](../guide/vault.md#passkeys)：`origin`、`rp`、`user`、`challenge`、`algorithms`、`exclude_credentials`、`cred_props`，保存在此人可编辑的登录项（`item_id`）或本人密码库中的新登录项（`name`）里，每次都要输入密码的登录项需给 `password`。要求与查看密钥相同；回答条目（`item`）和给网站的 `credential`（WebAuthn 的 RegistrationResponseJSON）。私钥从不离开 Beacon |
+| `POST /api/v1/vault/items/{id}/passkeys/{credential}/sign` | 有 `view` 权限的人，或其浏览器扩展 | 用登录项的通行密钥为网站的登录签名：`origin`、`rp_id`、`challenge`，每次都要输入密码的登录项需给 `password`。要求与查看密钥相同；回答 WebAuthn 的 AuthenticationResponseJSON，先记录，计数器加一 |
+| `DELETE /api/v1/vault/items/{id}/passkeys/{credential}` | 有 `edit` 权限的人 | 从登录项中删除一个通行密钥及其私钥 |
 | `POST /api/v1/vault/items/{id}/clone` | 能看到该条目的人 | 以它为基础新建一个条目，包含此人能看到的全部内容：只有 `view`、`edit` 或 `manage` 才复制密钥（这时需要密码库已解锁，每次输入密码的条目还要给出 `password`），从不复制附件和密码历史。放进本人的密码库或其可编辑的 `collection_ids`，可指定 `name` 和 `folder_id`。不能经由紧急访问克隆，也不能克隆回收站中的条目 |
 | `POST /api/v1/vault/items/{id}/reveal` | 有 `view` 权限的人，或有 `read` 授权的 Agent | 完整的条目，连同密码历史和当前的 TOTP 验证码。人要给出 `field` 和 `purpose`（`view`、`copy` 或 `fill`），每次输入密码的条目还要给出 `password`；Agent 要给出 `reason`。浏览器扩展只拿到登录项的用户名、地址和 `field` 指定的那一个密钥（`password`，或 `totp` 表示当前验证码） |
 | `POST /api/v1/vault/items/{id}/totp` | 有 `view` 权限的人 | 当前验证码、周期和剩余秒数 |
@@ -554,6 +558,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `vault.attachment_too_large` | 413 | 文件超过了 `credentials.attachment_max_mib` 允许的大小 |
 | `vault.storage_full` | 413 | 密码库的附件总量将超过 `credentials.attachment_vault_max_mib` |
 | `vault.emergency_state` | 409 | 紧急访问当前的状态不允许这样做（尚未接受、没有申请、尚未授予）；请重新读取 |
+| `vault.passkey_exists` | 409 | 网站的这个账号已有保存在 Beacon 中的通行密钥（网站把它列在要排除的凭据中）：请用它登录，或改用其他验证器 |
 | `send.not_found` | 404 | Send 不存在或已不再可用 |
 | `send.password_required` | 401 | Send 受密码保护 |
 | `send.password_wrong` | 403 | Send 的密码不对 |
