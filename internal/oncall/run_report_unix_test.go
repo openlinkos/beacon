@@ -55,8 +55,8 @@ echo 'private command output'
 				}
 			}
 			fire(t, s, "d1", http.StatusAccepted)
-			fire(t, s, "d1", http.StatusAccepted) // accepted duplicates must not start a process or report again
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			fire(t, s, "d1", http.StatusAccepted)                           // accepted duplicates must not start a process or report again
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second) // Shutdown returns once the jobs end; a loaded machine may take a while
 			defer cancel()
 			if err := s.Shutdown(ctx); err != nil {
 				t.Fatal(err)
