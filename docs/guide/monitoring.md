@@ -228,7 +228,7 @@ Beacon judges every monitor itself, from the results the probes push:
 - **It is degraded** when some locations fail it, but too few to call it down.
 - **It is up again** on the first success that breaks that.
 - A location that has reported nothing for three intervals (and at least two minutes) is not counted.
-- **A push monitor** is down once its job has missed more intervals than its `retries`, or has reported `down` that many times in a row.
+- **A push monitor** is down once its job has missed more intervals than its `retries`, or has reported `down` that many times in a row. Each interval missed is a beat, which its heartbeat bar and its uptime count.
 - **A group** takes the worst state of its monitors; a degraded member makes the group down. It checks nothing itself: at each change, and every interval besides, it records a beat of that state, which its heartbeat bar and its uptime count.
 
 The states are `up`, `down`, `pending`, `degraded`, `maintenance`, `paused` and `unknown` (no result yet).
@@ -310,6 +310,8 @@ Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_
 | `browser` | The probe has no browser (`-browser`), or cannot reach or drive the one it was given ([Pages in a real browser](#browser)) |
 | `config` | The monitor or the probe cannot run the check |
 | `no_push` | A push monitor's job did not report in time |
+| `push_down` | A push monitor's job reported `down` |
+| `upside_down` | The check passed, and the monitor is upside down |
 
 To check a monitor again without waiting for its interval, choose **Check now** on its page, send `POST /api/v1/probe-now` with the monitor's id as `service` (`{"service": "shop"}`, with `alerts:write`), or use the MCP tool `probe_now`: every location checks it at once and answers within the wait (45 seconds by default, at most 90). A push, group or paused monitor is not probed (`monitor.not_probed`). When a monitor always fails from one location only, [A target always fails](../self-hosting/troubleshooting.md#a-target-always-fails) walks the reasons.
 

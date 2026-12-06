@@ -50,3 +50,37 @@ func TestIncidentsAndMaintenance(t *testing.T) {
 		t.Error("by id")
 	}
 }
+
+// Each outage of an alert group is an incident: one kept under its group's ID alone, from before, stays
+// under it, and one still firing when the next outage of its group begins ended unseen before it.
+func TestIncidentEpisodes(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	now := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
+	forget := now.Add(-KeepStatus)
+	legacy := Incident{ID: "g", AlertName: "ServiceDown", Status: "firing", Services: []string{"a"}, Firing: []string{"a"}, StartsAt: now.Add(-time.Hour)}
+	if _, err := s.PutIncidents([]Incident{legacy}, forget); err != nil {
+		t.Fatal(err)
+	}
+	same := legacy
+	same.ID, same.Group = IncidentID("g", "e1"), "g"
+	if _, err := s.PutIncidents([]Incident{same}, forget); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Incidents(); len(got) != 1 || got[0].ID != "g" || got[0].Group != "g" {
+		t.Fatalf("the outage keeps the name it had: %+v", got)
+	}
+	next := Incident{ID: IncidentID("g", "e2"), Group: "g", AlertName: "ServiceDown", Status: "firing", Services: []string{"a"}, Firing: []string{"a"},
+		StartsAt: now}
+	if _, err := s.PutIncidents([]Incident{next}, forget); err != nil {
+		t.Fatal(err)
+	}
+	got := s.Incidents()
+	if len(got) != 2 || got[0].ID != "g-e2" || got[0].Status != "firing" || got[1].ID != "g" || got[1].Status != "resolved" ||
+		!got[1].ResolvedAt.Equal(now) || got[1].Firing != nil {
+		t.Errorf("the next outage, and the one before ended as it began: %+v", got)
+	}
+}

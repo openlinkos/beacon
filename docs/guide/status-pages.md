@@ -191,7 +191,7 @@ Days begin at midnight in the `timezone` setting (**Time zone** in **Settings â€
 
 ## Incidents and updates
 
-An incident is an alert group on the page's monitors. It is critical or warning, and its alert is one the page counts (`alerts`).
+An incident is an outage of an alert group on the page's monitors: each time the group's alert fires is an incident of its own, so the earlier outages of a monitor that fails again stay listed. It is critical or warning, and its alert is one the page counts (`alerts`).
 
 By default, the page counts `ServiceDown`, `ServiceDegraded` and `MainlandPathDegraded`, the availability alerts of the reference rules. So an expiring certificate is not a public incident.
 

@@ -67,12 +67,13 @@ type Deps struct {
 	Runbooks string
 }
 
-// Evaluator holds every monitor's state.
+// Evaluator holds every monitor's state; seq is the last change of state's Seq.
 type Evaluator struct {
 	d      Deps
 	mu     sync.Mutex
 	states map[string]*state
 	dirty  map[string]bool
+	seq    uint64
 }
 
 // New makes an evaluator with the states the store holds.
@@ -101,7 +102,7 @@ func (e *Evaluator) Reload() {
 		e.d.Log.Error("monitor states could not be read; starting from what is in memory", "err", err)
 		return
 	}
-	states := map[string]*state{}
+	states, seq := map[string]*state{}, uint64(0)
 	for id, b := range raw {
 		s := &state{}
 		if err := json.Unmarshal(b, s); err != nil {
@@ -114,10 +115,13 @@ func (e *Evaluator) Reload() {
 		if s.Alerts == nil {
 			s.Alerts = map[string]*alertState{}
 		}
+		for _, ev := range s.Events {
+			seq = max(seq, ev.Seq)
+		}
 		states[id] = s
 	}
 	e.mu.Lock()
-	e.states, e.dirty = states, map[string]bool{}
+	e.states, e.dirty, e.seq = states, map[string]bool{}, max(e.seq, seq)
 	e.mu.Unlock()
 }
 
@@ -300,7 +304,7 @@ func (e *Evaluator) observePush(m Monitor, s *state, r Result, now time.Time) {
 		l = &locState{}
 		s.Locations[""] = l
 	}
-	l.At, l.OK, l.Reason = r.At, ok, reason
+	l.At, l.OK, l.Reason, l.Message = r.At, ok, reason, clip(r.Message, 200)
 	l.LatencyMS = float64(r.Latency) / float64(time.Millisecond)
 	if ok {
 		l.Failures = 0
@@ -308,7 +312,7 @@ func (e *Evaluator) observePush(m Monitor, s *state, r Result, now time.Time) {
 		l.Failures++
 	}
 	e.settle(m, s, r.At, nil)
-	b := Beat{At: r.At, Status: s.Status, OK: ok, Reason: reason, Message: clip(r.Message, 200)}
+	b := Beat{At: r.At, Status: s.Status, OK: ok, Reason: reason, Message: l.Message}
 	if r.Latency > 0 {
 		v := l.LatencyMS
 		b.LatencyMS = &v
@@ -344,7 +348,7 @@ func (e *Evaluator) settle(m Monitor, s *state, at time.Time, locs map[string]st
 	}
 	// A retry is not news; nor is a recovery from one.
 	if next != StatusPending && (s.Status != StatusPending || next != StatusUp) {
-		s.addEvent(ev)
+		e.record(s, ev)
 	}
 	s.Status, s.Since, s.Reason = next, at, reason
 }
@@ -462,12 +466,13 @@ func (e *Evaluator) Tick() {
 		} else {
 			e.settle(m, s, now, locs)
 		}
-		beat := s.Status != before && (m.Type == TypePush || m.Type == TypeGroup || s.Status == StatusPaused || s.Status == StatusMaintenance) ||
+		missed := e.missedBeats(m, s, now)
+		beat := s.Status != before && (m.Type == TypeGroup || s.Status == StatusPaused || s.Status == StatusMaintenance) ||
 			m.groupBeatDue(s, now)
 		if beat {
 			s.addBeat(Beat{At: now, Status: s.Status, OK: s.Status != StatusDown, Reason: s.Reason})
 		}
-		if beat || s.Status != before {
+		if beat || missed || s.Status != before {
 			e.dirty[id] = true
 		}
 		out = append(out, e.alerts(m, s, ms, now, locs)...)
@@ -478,6 +483,33 @@ func (e *Evaluator) Tick() {
 			e.d.Log.Error("monitor alerts could not be posted", "err", err)
 		}
 	}
+}
+
+// missedBeats gives a push monitor a beat for each interval its job lets pass without a push, as Uptime
+// Kuma does, so that its bar and its uptime count the time it is silent rather than only the change: at
+// the end of the interval, in the state it is in then. A gap in Beacon's own judging (it stopped, or the
+// monitor was paused) has one beat, at the end of its last interval, as no job can report to a Beacon
+// that is not listening. It reports whether it gave one; e.mu is held.
+func (e *Evaluator) missedBeats(m Monitor, s *state, now time.Time) bool {
+	every := time.Duration(m.Interval) * time.Second
+	if m.Type != TypePush || m.Paused || every <= 0 {
+		return false
+	}
+	last := s.FirstSeen
+	if n := len(s.Beats); n > 0 && s.Beats[n-1].At.After(last) {
+		last = s.Beats[n-1].At
+	}
+	if l := s.Locations[""]; l != nil && l.At.After(last) {
+		last = l.At
+	}
+	n := now.Sub(last) / every
+	if n < 1 {
+		return false
+	}
+	at := last.Add(n * every)
+	status, _, _ := e.judgeState(m, s, at, nil)
+	s.addBeat(Beat{At: at, Status: status, Reason: "no_push"})
+	return true
 }
 
 // groupBeatDue says whether a group's next beat is due. A group checks nothing itself, so besides each
@@ -539,8 +571,15 @@ func (e *Evaluator) setState(s *state, next, reason string, failing []string, at
 	if !s.Since.IsZero() && s.Status != StatusUnknown {
 		ev.DurationSeconds = at.Sub(s.Since).Seconds()
 	}
-	s.addEvent(ev)
+	e.record(s, ev)
 	s.Status, s.Since, s.Reason = next, at, reason
+}
+
+// record keeps a change of s's state, numbered in the order changes are recorded; e.mu is held.
+func (e *Evaluator) record(s *state, ev Event) {
+	e.seq++
+	ev.Seq = e.seq
+	s.addEvent(ev)
 }
 
 // The alerts a monitor raises, by name.

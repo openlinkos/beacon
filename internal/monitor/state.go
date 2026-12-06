@@ -48,7 +48,8 @@ type Players struct {
 }
 
 // Event is a change of a monitor's state: what it became, from what, why, from which locations, and
-// how long the state it left had lasted.
+// how long the state it left had lasted. Seq is the order Beacon recorded it in among every monitor's
+// changes, which breaks ties of At: a group's change comes after its monitor's that caused it.
 type Event struct {
 	At              time.Time `json:"at"`
 	Status          string    `json:"status"`
@@ -56,6 +57,7 @@ type Event struct {
 	Reason          string    `json:"reason,omitempty"`
 	Locations       []string  `json:"locations,omitempty"`
 	DurationSeconds float64   `json:"duration_seconds,omitempty"`
+	Seq             uint64    `json:"seq,omitempty"`
 }
 
 // bucket counts the checks of an hour or a day: up (or pending, or degraded) and down, and the
@@ -68,11 +70,13 @@ type bucket struct {
 	LatencyN   int     `json:"n,omitempty"`
 }
 
-// locState is one location's latest result of a monitor and how many failed in a row.
+// locState is one location's latest result of a monitor and how many failed in a row; a push
+// monitor's is its last push (location ""), with what its job said.
 type locState struct {
 	At           time.Time `json:"at"`
 	OK           bool      `json:"ok"`
 	Reason       string    `json:"reason,omitempty"`
+	Message      string    `json:"message,omitempty"`
 	LatencyMS    float64   `json:"latency_ms,omitempty"`
 	HTTPStatus   int       `json:"http_status,omitempty"`
 	Failures     int       `json:"failures,omitempty"`

@@ -817,9 +817,10 @@ func (b *Bridge) changeEvents(s *scope, c cursor) []Event {
 
 // MonitorChange is a monitor's change of state, for the timeline (Deps.MonitorEvents): Name is the
 // monitor's, Names what Locations are called (the probe locations' public names, or a group's monitors'
-// names), in the same order.
+// names), in the same order; Seq is the order it was recorded in among every monitor's changes.
 type MonitorChange struct {
 	At        time.Time
+	Seq       uint64
 	Monitor   string
 	Name      string
 	Status    string
@@ -840,7 +841,7 @@ func (b *Bridge) monitorEvents(s *scope) []Event {
 		changes = b.d.MonitorEvents(s.from, s.to)
 	}
 	var out []Event
-	for i, m := range changes {
+	for i, m := range changes { // the newest first
 		if m.At.Before(s.from) || m.At.After(s.to) {
 			continue
 		}
@@ -849,7 +850,7 @@ func (b *Bridge) monitorEvents(s *scope) []Event {
 			text = strings.TrimSpace(text + " (" + cleanLine(strings.Join(m.Locations, ", ")) + ")")
 		}
 		e := Event{At: m.At, Kind: "monitor", Target: cleanLine(m.Monitor), TargetName: cleanLine(m.Name), Result: m.Status, Type: m.Previous,
-			Text: text, FailureReason: cleanLine(m.Reason), rank: rankMonitor, key: fmt.Sprintf("%s/%06d", m.Monitor, i)}
+			Text: text, FailureReason: cleanLine(m.Reason), rank: rankMonitor, key: fmt.Sprintf("%s/%s/%06d", seqKey(m.Seq), m.Monitor, len(changes)-i)}
 		for _, l := range m.Locations {
 			e.Locations = append(e.Locations, cleanLine(l))
 		}

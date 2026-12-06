@@ -386,6 +386,8 @@ const reasonWords: Record<string, string> = {
   json_query: msg('JSON query did not match'),
   no_push: msg('No push received'),
   failed: msg('The job reported a failure'),
+  push_down: msg('The job reported a failure'),
+  upside_down: msg('Upside down: the check passed'),
   no_reply: msg('No echo reply'),
   dns_answer: msg('Unexpected DNS answer'),
   auth: msg('Authentication failed'),

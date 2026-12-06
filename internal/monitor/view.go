@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"time"
@@ -56,13 +57,15 @@ type Point struct {
 	Value float64   `json:"value"`
 }
 
-// LocationState is one location's latest result of a monitor.
+// LocationState is one location's latest result of a monitor; a push monitor's is its last push
+// (Location ""), with what its job said (Message).
 type LocationState struct {
 	Location   string     `json:"location"`
 	Status     string     `json:"status"` // up, down, pending (failing within the retries), stale
 	At         *time.Time `json:"at,omitempty"`
 	LatencyMS  *float64   `json:"latency_ms,omitempty"`
 	Reason     string     `json:"reason,omitempty"`
+	Message    string     `json:"message,omitempty"`
 	HTTPStatus int        `json:"http_status,omitempty"`
 	Failures   int        `json:"failures,omitempty"`
 	CertExpiry *time.Time `json:"cert_expires_at,omitempty"`
@@ -217,20 +220,21 @@ func (e *Evaluator) Events(id string, limit int) []Event {
 	return out
 }
 
-// RecentEvents are the changes of every monitor since from, the newest first, at most limit, each with
-// its monitor's id.
+// RecentEvents are the changes of every monitor since from, the newest first (at the same moment, the
+// one recorded later first), at most limit, each with its monitor's id.
 func (e *Evaluator) RecentEvents(from time.Time, limit int) []MonitorEvent {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var out []MonitorEvent
-	for id, s := range e.states {
-		for _, ev := range s.Events {
-			if !ev.At.Before(from) {
-				out = append(out, MonitorEvent{Monitor: id, Event: ev})
+	for _, id := range slices.Sorted(maps.Keys(e.states)) {
+		evs := e.states[id].Events
+		for i := len(evs) - 1; i >= 0; i-- {
+			if !evs[i].At.Before(from) {
+				out = append(out, MonitorEvent{Monitor: id, Event: evs[i]})
 			}
 		}
 	}
-	slices.SortFunc(out, func(a, b MonitorEvent) int { return b.At.Compare(a.At) })
+	slices.SortStableFunc(out, func(a, b MonitorEvent) int { return cmp.Or(b.At.Compare(a.At), cmp.Compare(b.Seq, a.Seq)) })
 	if len(out) > limit {
 		out = out[:limit]
 	}
@@ -264,8 +268,8 @@ func (e *Evaluator) Locations(m Monitor) []LocationState {
 		case l.Failures > 0:
 			st = StatusPending
 		}
-		ls := LocationState{Location: id, Status: st, At: tp(l.At), Reason: l.Reason, HTTPStatus: l.HTTPStatus, Failures: l.Failures,
-			CertExpiry: tp(l.CertExpiry)}
+		ls := LocationState{Location: id, Status: st, At: tp(l.At), Reason: l.Reason, Message: l.Message, HTTPStatus: l.HTTPStatus,
+			Failures: l.Failures, CertExpiry: tp(l.CertExpiry)}
 		if l.LatencyMS > 0 {
 			ls.LatencyMS = fp(l.LatencyMS)
 		}

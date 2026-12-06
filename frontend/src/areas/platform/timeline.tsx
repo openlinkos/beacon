@@ -343,7 +343,7 @@ export function TimelinePage() {
         actions={<ExportBundle query={query} />} />
       <form className="tl-filters" onSubmit={submit} key={JSON.stringify(query)}>
         <label>{t('From')}<input name="from" type="datetime-local" defaultValue={query.from ? toInput(query.from) : ''} /></label>
-        <label>{t('To')}<input name="to" type="datetime-local" defaultValue={query.to ? toInput(query.to) : ''} /></label>
+        <label>{t('Until')}<input name="to" type="datetime-local" defaultValue={query.to ? toInput(query.to) : ''} /></label>
         <input name="machine" type="search" defaultValue={query.machine} placeholder={t('Machines')} aria-label={t('Machines')} />
         <input name="cluster" type="search" defaultValue={query.cluster} placeholder={t('Cluster')} aria-label={t('Cluster')} />
         <input name="actor" type="search" defaultValue={query.actor} placeholder={t('Who')} aria-label={t('Who')} />

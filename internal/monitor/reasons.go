@@ -30,8 +30,10 @@ func ReasonWords(l i18n.Lang, reason string) string {
 		return i18n.T(l, "JSON query did not match")
 	case "no_push":
 		return i18n.T(l, "No push received")
-	case "failed":
+	case "failed", "push_down":
 		return i18n.T(l, "The job reported a failure")
+	case "upside_down":
+		return i18n.T(l, "Upside down: the check passed")
 	case "no_reply":
 		return i18n.T(l, "No echo reply")
 	case "dns_answer":
