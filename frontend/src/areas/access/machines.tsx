@@ -117,6 +117,8 @@ export function MachinesPage({ selected }: { selected?: string }) {
   const [confirm, confirmDialog] = useConfirm()
   const channel = useResource<SSHState>('/ssh')
   const me = useMe()
+  // the outcome of Check SSH on the machines chosen in the table, by name: as it came, or what failed
+  const [checks, setChecks] = useState<Record<string, Check | 'checking' | string>>({})
 
   const machines = list.data?.machines ?? []
   const allGroups = groups.data?.groups ?? []
@@ -201,6 +203,38 @@ export function MachinesPage({ selected }: { selected?: string }) {
         : <span className="muted-text">{t('Never')}</span>,
     },
   ]
+  if (Object.keys(checks).length > 0) {
+    columns.splice(columns.findIndex(c => c.key === 'connection') + 1, 0, {
+      key: 'check', header: t('Check'), value: m => { const c = checks[m.name]; return typeof c === 'object' ? c.status : c ?? '' },
+      render: m => {
+        const c = checks[m.name]
+        if (c === undefined) return null
+        if (c === 'checking') return <span className="pill-status neutral">{t('Checking…')}</span>
+        if (typeof c === 'string') return <span className="pill-status danger" title={c}>{t('Failed')}</span>
+        const words = (isTelnet(m) && telnetCheckWords[c.status]) || checkWords[c.status]
+        return <span className={'pill-status ' + (c.status === 'ready' ? 'success' : 'danger')} title={words ? t(words) : c.status}>{c.status === 'ready' ? t('Ready') : c.status}</span>
+      },
+    })
+  }
+  // checkAll runs Check SSH on the machines chosen, five at a time, each result in its row as it comes.
+  async function checkAll(chosen: Machine[]) {
+    const todo = chosen.filter(m => m.reachable)
+    if (todo.length < chosen.length) toast(t('{count} of the machines chosen were left out: you may not use them.', { count: chosen.length - todo.length }), 'info')
+    setChecks(cs => ({ ...cs, ...Object.fromEntries(todo.map(m => [m.name, 'checking'])) }))
+    const queue = [...todo]
+    const worker = async () => {
+      for (let m = queue.shift(); m; m = queue.shift()) {
+        const name = m.name
+        try {
+          const c = await api.post<Check>('/machines/' + enc(name) + '/check')
+          setChecks(cs => ({ ...cs, [name]: c }))
+        } catch (err) {
+          setChecks(cs => ({ ...cs, [name]: errorText(err) }))
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(5, todo.length) }, worker))
+  }
   if (ssh) {
     columns.push({
       key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '48px',
@@ -323,6 +357,11 @@ export function MachinesPage({ selected }: { selected?: string }) {
             columns={columns}
             rowKey={m => m.name}
             urlState
+            selectable={ssh}
+            bulkActions={chosen => <>
+              <button type="button" className="button btn-sm" onClick={() => void checkAll(chosen)}><Icon name="shield-check" size="xs" /><span>{t('Check SSH')}</span></button>
+              {Object.keys(checks).length > 0 && <button type="button" className="button btn-sm" onClick={() => setChecks({})}>{t('Clear the checks')}</button>}
+            </>}
             defaultSort={{ key: 'name', dir: 'asc' }}
             searchPlaceholder={t('Search machines, accounts, labels')}
             filters={<>
