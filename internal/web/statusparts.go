@@ -29,7 +29,7 @@ type statusLabels struct {
 	Detected, Acknowledged, Update, ByAgent, ByPerson, Affected   string
 	Started, Ended, Lasted, Back, Subscribe, JSONLink, Home, Docs string
 	Abuse, Privacy, Legend, AllUpdates, Today, DailyHistory       string
-	From, Until, Locations                                        string
+	From, Until, UntilEnded, Locations                            string
 }
 
 func statusLabelsIn(l i18n.Lang) statusLabels {
@@ -48,7 +48,7 @@ func statusLabelsIn(l i18n.Lang) statusLabels {
 		Legend:     i18n.T(l, "Legend"),
 		AllUpdates: i18n.T(l, "All updates"), Today: i18n.T(l, "Today"),
 		DailyHistory: i18n.T(l, "Daily history"),
-		From:         i18n.T(l, "From"), Until: i18n.T(l, "Until"), Locations: i18n.T(l, "Probe locations"),
+		From:         i18n.T(l, "From"), Until: i18n.T(l, "Until"), UntilEnded: i18n.T(l, "until the work is done"), Locations: i18n.T(l, "Probe locations"),
 	}
 }
 
@@ -228,6 +228,9 @@ func (s *Server) statusFeed(w http.ResponseWriter, r *http.Request, name string,
 	}
 	for _, mw := range p.Maintenance {
 		text := v.L.From + " " + v.clock(mw.Starts) + " " + v.L.Until + " " + v.clock(mw.Ends)
+		if mw.UntilEnded {
+			text = v.L.From + " " + v.clock(mw.Starts) + " " + v.L.UntilEnded
+		}
 		if mw.Description != "" {
 			text += "\n" + mw.Description
 		}

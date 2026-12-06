@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-6d414e01
+sourceHash: sha256-67e93449
 ---
 
 # 检测一个服务
@@ -17,7 +17,7 @@ sourceHash: sha256-6d414e01
 
 ## 添加监控 {#add-an-http-monitor}
 
-在控制台打开**监控项**，选择**添加监控**。选择类型，填写名字和目标，再选择检测点、检测间隔，以及连续失败多少次算故障。表单会显示每种类型自己的设置。保存后立即生效：一个间隔之内，监控页面就会有检测结果。
+在控制台打开**监控项**，选择**添加监控**。选择类型，填写目标和名字（名字留空时取 URL 的主机名，或者目标本身），再选择检测点、检测间隔，以及连续失败多少次算故障。表单会显示每种类型自己的设置。保存后立即生效：一个间隔之内，监控页面就会有检测结果。
 
 通过 API，用有 `config:write` 的凭据：
 
@@ -44,7 +44,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 | `browser` | `http` 或 `https` URL | 页面在超时前于真实的 Chromium 中加载完成，主文档的状态码在接受范围内（默认 `200-299`），设置了关键字时，页面脚本运行后的文字里有这个关键字 | `browser`：`accepted_status`、`keyword`（加 `keyword_absent` 表示不能出现，加 `keyword_regex` 表示是正则表达式）、`ignore_tls`、`viewport_width` 和 `viewport_height`（默认 1280×720）；`locations` 或 `regions` 须是检测点配有浏览器的那些（[真实浏览器里的页面](#browser)） |
 | `tcp` | `host:port` | 端口接受连接 | `tcp`：`tls`、`ignore_tls`、`query_response`（依次 `send` 的行和 `expect` 的正则表达式） |
 | `ping` | 主机名或地址 | ICMP echo 有回应 | `ping`：`packets`（1 到 10） |
-| `dns` | 要解析的名字 | 名字能解析；给了 `expected` 时解析结果要是其中之一 | `dns`：`record_type`（`A`、`AAAA`、`CNAME`、`MX`、`NS`、`TXT`、`SRV`、`PTR`、`CAA` 或 `SOA`；CAA 记录可以按 `0 issue "letsencrypt.org"`、`issue letsencrypt.org` 或 `letsencrypt.org` 与 `expected` 匹配，SOA 记录按主名称服务器或完整内容匹配）、`resolver`（默认用各检测点自己的）、`expected` |
+| `dns` | 要解析的名字 | 名字能解析；给了 `expected` 时解析结果要是其中之一。按写下的名字查询，不会附加检测点的搜索域 | `dns`：`record_type`（`A`、`AAAA`、`CNAME`、`MX`、`NS`、`TXT`、`SRV`、`PTR`、`CAA` 或 `SOA`；CAA 记录可以按 `0 issue "letsencrypt.org"`、`issue letsencrypt.org` 或 `letsencrypt.org` 与 `expected` 匹配，SOA 记录按主名称服务器或完整内容匹配）、`resolver`（默认用各检测点自己的）、`expected` |
 | `push` | 无 | 任务至少每个间隔上报一次 | 一个令牌，只显示一次（[推送监控](heartbeats.md)） |
 | `postgres` | 主机，或 `host:port`（默认 5432） | 没有 `username` 时，服务器应答启动消息即可，要求输入密码也算。有 `username` 时，检测点登录并执行查询，给了 `expected` 时结果要与它相同 | `postgres`：`tls`、`ignore_tls`、`username`、`database`、`password_file`、`query`（默认 `SELECT 1`）、`expected`（第一行的第一个值） |
 | `mysql` | 主机，或 `host:port`（默认 3306） | 没有 `username` 时，服务器发来握手包即可。有 `username` 时，检测点登录，ping 或查询成功，给了 `expected` 时结果要与它相同 | `mysql`：同 `postgres`；没有 `query` 时做一次 ping |
@@ -396,7 +396,7 @@ PagerTree、SIGNL4 和 Squadcast 不发提醒，因为在那边再创建一次�
 
 - **密钥**（带令牌的 URL、密码、机器人令牌）用主密钥封存，之后不再显示。控制台只显示哪些已设置。修改时没给出的密钥保持不变。
 - **哪些渠道收到告警**：监控的 `channels`。没有指定渠道的监控的告警，以及不属于任何监控的告警，发到默认渠道，即勾选了**默认：新监控项使用此渠道**的渠道。新监控没有指定自己的渠道时，会用默认渠道。**现在加到所有监控项**在保存时把一个渠道加到所有监控上，**关闭：不发送**关掉一个渠道。
-- **说什么**：触发和恢复，用配置的语言，带监控、原因和事故链接；监控要求时，持续故障期间还会发提醒。渠道可以用自己的措辞（[消息模板](#message-templates)）。
+- **说什么**：触发和恢复，用配置的语言，带监控、用文字说明的原因、按名称列出的失败检测点和事故链接（`严重 · HTTP 状态码不符 · 来自 Germany - Frankfurt, Japan - Tokyo`）；监控要求时，持续故障期间还会发提醒。渠道可以用自己的措辞（[消息模板](#message-templates)）。
 - **投递**：消息在数据库里的队列中等待。失败的消息一分钟后重试，之后间隔翻倍，最长一小时，一天后放弃。重启不会丢消息。列表显示每个渠道有多少消息在等待、最近一次投递是否失败；渠道的抽屉显示最近一次错误。
 
 渠道由人或独立凭据用 `config:write` 修改；Agent 不行，因为渠道会把告警发出 Beacon。REST 接口见[通知渠道](../reference/api.md#notification-channels)。
@@ -440,7 +440,7 @@ PagerTree、SIGNL4 和 Squadcast 不发提醒，因为在那边再创建一次�
 | 策略 | 何时生效 |
 | --- | --- |
 | `once` | 一个窗口，最长 7 天，90 天内开始 |
-| `manual` | 从开始起，直到有人结束它 |
+| `manual` | 从开始起（控制台的表单里不填开始时间，就从现在开始），直到有人结束它 |
 | `interval` | 每隔若干天（`interval_days`，1 到 365），从开始那天算起，从某个时刻起，持续若干分钟 |
 | `weekly` | 在选定的星期几，从某个时刻起，持续若干分钟 |
 | `monthly` | 在每月选定的日子（或最后一天），从某个时刻起，持续若干分钟 |

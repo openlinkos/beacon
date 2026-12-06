@@ -33,6 +33,7 @@ export function OverviewPage() {
   const { t, format } = useI18n()
   const me = useMe()
   const reads = useCan('status:read|config:write')
+  const canAdd = useCan('config:write')
   const list = useResource<MonitorList>(reads ? '/monitors' : null, { interval: 15_000 })
   const alertsRead = useCan('status:read')
   const alerts = useResource<{ alerts: Alert[]; counts: Record<string, number> }>(alertsRead ? '/alerts' : null, { interval: 15_000 })
@@ -71,7 +72,16 @@ export function OverviewPage() {
           <Icon name="triangle-alert" size="xs" /> {t('Alerts may not reach people: {why}', { why: (alerting.not_ready ?? []).map(w => (readinessWords.includes(w) ? t(w) : w)).join('; ') })}
         </p>
       )}
-      {list.loading ? <SkeletonRows rows={2} /> : (
+      {list.loading ? <SkeletonRows rows={2} /> : list.data?.total === 0 ? (
+        <EmptyState icon="activity" title={t('No monitors yet')} action={canAdd && (
+          <button type="button" className="button primary" onClick={() => navigate(href('/monitors/new'))}>
+            <Icon name="plus" size="xs" />
+            <span>{t('Add monitor')}</span>
+          </button>
+        )}>
+          {t('A monitor checks a website, a port, a name or a job from every probe location, and alerts when they agree it is down.')}
+        </EmptyState>
+      ) : (
         <div className="stat-row">
           <StatCard label={t('Up')} value={c.up ?? 0} tone="success" />
           <StatCard label={t('Down')} value={down} tone={down ? 'danger' : undefined} />

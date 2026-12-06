@@ -38,7 +38,7 @@ func (p *Prober) dns(ctx context.Context, m DNSModule, name string) Result {
 	if _, raw := rawTypes[m.QueryType]; raw {
 		answers, err = rawLookup(ctx, server, m.QueryType, name)
 	} else {
-		answers, err = lookup(ctx, res, m.QueryType, name)
+		answers, err = lookup(ctx, res, m.QueryType, absolute(m.QueryType, name))
 	}
 	if err != nil {
 		var de *net.DNSError
@@ -64,6 +64,17 @@ func (p *Prober) dns(ctx context.Context, m DNSModule, name string) Result {
 	}
 	r.Success = true
 	return r
+}
+
+// absolute is the name as the resolver is asked for it: ending in a dot, so that it never appends the
+// probe's search domains (resolv.conf's search, or the host's own domain). Otherwise a name that does
+// not exist is asked for again as name.<domain>, and passes when that one resolves. A PTR's target is
+// an address, and an address is no name; both are asked for as written.
+func absolute(qtype, name string) string {
+	if qtype == "PTR" || strings.HasSuffix(name, ".") || net.ParseIP(name) != nil {
+		return name
+	}
+	return name + "."
 }
 
 func sameAnswer(a, b string) bool {

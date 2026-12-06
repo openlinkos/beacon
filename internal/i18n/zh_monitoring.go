@@ -211,7 +211,7 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Bark":                                                                         "Bark",
 	"Beacon pings it while alerting works, so that you hear when Beacon itself stops.": "告警正常时 Beacon 会定期访问它，这样 Beacon 自身停止时你也能知道。",
 	"Bearer token file":               "Bearer 令牌文件",
-	"Body did not match":              "响应内容不符",
+	"Keyword not found":               "未找到关键词",
 	"Body":                            "请求体",
 	"Bot token":                       "机器人令牌",
 	"Buzz the people on call after":   "加急值班人员的时间",
@@ -942,4 +942,12 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Passed":           "通过",
 	"Open the screenshot from {location} whole":  "查看来自 {location} 的完整截图",
 	"What the browser at {location} saw: {what}": "{location} 的浏览器所见：{what}",
+
+	"The latest checks, until this range has more.": "这段时间的数据还不够，先显示最近几次检测。",
+	"{name} when left empty.":                       "留空则为 {name}。",
+	"Now when left empty.":                          "留空则从现在开始。",
+	"Monitors in the group":                         "组内监控项",
+	"from %s":                                       "来自 %s",
+	"gRPC status %s":                                "gRPC 状态 %s",
+	"No monitor is in the group yet. Choose the group under Group in a monitor’s form.": "组内还没有监控项。在监控项的表单里，把“分组”选为这个组。",
 }

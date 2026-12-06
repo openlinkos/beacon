@@ -119,6 +119,9 @@ type Window struct {
 	Components  []string  `json:"components"`
 	Starts      time.Time `json:"starts"`
 	Ends        time.Time `json:"ends"`
+	// UntilEnded marks maintenance in force until someone ends it: Ends is only when it would stop on
+	// its own, a year after it was planned, and says nothing of when the work will be done.
+	UntilEnded bool `json:"until_ended,omitempty"`
 }
 
 // Links are where the page points people.

@@ -98,11 +98,12 @@ func TestTemplatesUsedForFiringAndRecovery(t *testing.T) {
 	if m := got["ops resolved"]; m.Title != "Resolved: Website" || m.Text != "Website is back at 2026-12-01 08:00 UTC.\nSee https://status.example.com/alerts/g1" {
 		t.Errorf("recovery in its own words: %+v", m)
 	}
-	if m := got["plain firing"]; m.Title != "[Firing] Website is down" || m.Text != "Critical · timeout" || m.Templated {
-		t.Errorf("a channel without templates says what it always has: %+v", m)
+	if m := got["plain firing"]; m.Title != "[Firing] Website is down" || m.Text != "Critical · Timed out · from Los Angeles, edge-2" || m.Templated ||
+		m.Reason != "timeout" {
+		t.Errorf("a channel without templates says what fails and where, in words: %+v", m)
 	}
 	if line(got["ops firing"]) != "Firing: Website\nWebsite fails from Los Angeles, edge-2: timeout.\nSee https://status.example.com/alerts/g1" ||
-		line(got["plain firing"]) != "[Firing] Website is down\nCritical · timeout\nhttps://status.example.com/alerts/g1" {
+		line(got["plain firing"]) != "[Firing] Website is down\nCritical · Timed out · from Los Angeles, edge-2\nhttps://status.example.com/alerts/g1" {
 		t.Errorf("plain text: the link once, where the template put it: %q", line(got["ops firing"]))
 	}
 

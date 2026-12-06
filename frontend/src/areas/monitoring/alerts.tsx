@@ -14,7 +14,7 @@ import type { Column, MenuItem } from '../../ui'
 import { ExportBundle, TimelineView } from '../platform/timeline'
 import { LocationTable } from './monitors'
 import type { LocationResult } from './monitors'
-import { Chips, reasonText, Screenshots, severityTone, severityWords, useLocations } from './shared'
+import { Chips, locationName, reasonText, Screenshots, severityTone, severityWords, useLocations } from './shared'
 import type { Screenshot } from './shared'
 
 type Ack = { by: string; via: string; note?: string; at: string; kind?: string; from?: string }
@@ -354,13 +354,14 @@ function SilencesView() {
 }
 
 export function AlertPage({ id, episode }: { id: string; episode?: string }) {
-  const { t, format, language } = useI18n()
+  const { t, format } = useI18n()
   const me = useMe()
   const canWrite = useCan('alerts:write')
   const canShare = useCan('accounts:write') && me.features.share_links && me.kind !== 'agent'
   const d = useResource<Detail>('/alerts/' + encodeURIComponent(id), { interval: 15_000 })
   const [silencing, setSilencing] = useState(false)
   const [takingOver, setTakingOver] = useState(false)
+  const { locations } = useLocations()
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [confirm, confirmDialog] = useConfirm()
@@ -444,6 +445,12 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
   }
 
   const results = evidence.probes.results
+  // Beacon's own alerts say why and where in words, from what each location sees, rather than in the
+  // English description written for chat and agents (from edge-1, edge-2: body)
+  const failing = results.filter(r => !r.ok && !r.stale)
+  const why = failing.length
+    ? [reasonText(t, failing[0].reason), t('from {locations}', { locations: failing.map(r => locationName(locations, r.location)).join(', ') })].filter(Boolean).join(' · ')
+    : ''
   return (
     <div className="page-stack mon-alert">
       <header className="mon-head">
@@ -463,7 +470,9 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
               {a.resolved_at ? ' · ' + t('resolved {when}', { when: format.dateTime(a.resolved_at) }) : ''}
             </span>
           </div>
-          {a.description && (!isOwnAlert(a) || language === 'en') && <p className="muted-text">{a.description}</p>}
+          {isOwnAlert(a)
+            ? why && <p className="muted-text">{why}</p>
+            : a.description && <p className="muted-text">{a.description}</p>}
         </div>
         <div className="mon-head-actions">
           {canWrite && firing && (
@@ -541,15 +550,15 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
                 <tbody>
                   {results.map((r, i) => (
                     <tr key={i}>
-                      <td><strong>{r.location}</strong>{r.service && <small className="muted-text"> {r.service}</small>}</td>
+                      <td><strong>{locationName(locations, r.location)}</strong>{r.service && <small className="muted-text"> {r.service}</small>}</td>
                       <td>
                         <span className="mon-pill" data-tone={r.ok ? 'success' : r.stale ? 'neutral' : 'danger'}>
                           {r.ok ? t('Passing') : r.stale ? t('No recent result') : t('Failing')}
                         </span>
                       </td>
-                      <td>{r.ok ? '–' : <>{reasonText(t, r.reason) || '–'}{r.http_status ? <small className="muted-text"> HTTP {r.http_status}</small> : null}</>}</td>
-                      <td>{r.failing_since ? format.dateTime(r.failing_since) : '–'}</td>
-                      <td>{r.duration_seconds !== undefined ? format.number(Math.round(r.duration_seconds * 1000)) + ' ms' : '–'}</td>
+                      <td data-label={r.ok || !r.reason ? t('Why') : undefined}>{r.ok ? '–' : <>{reasonText(t, r.reason) || '–'}{r.http_status ? <small className="muted-text"> HTTP {r.http_status}</small> : null}</>}</td>
+                      <td data-label={t('Failing since')}>{r.failing_since ? format.dateTime(r.failing_since) : '–'}</td>
+                      <td data-label={t('Response')}>{r.duration_seconds !== undefined ? format.number(Math.round(r.duration_seconds * 1000)) + ' ms' : '–'}</td>
                     </tr>
                   ))}
                 </tbody>

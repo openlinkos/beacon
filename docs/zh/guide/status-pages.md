@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b5ef4bba
+sourceHash: sha256-a86856d0
 ---
 
 # 发布状态页
@@ -216,7 +216,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 ## 维护 {#maintenance}
 
-维护是对一些监控的计划内工作（[维护](monitoring.md#maintenance)）：一次性的、直到手动结束的，或者每周、每月、按 cron 表达式周期进行的。页面提前公告，生效期间把相关组件显示为维护中，并把那些天标出来。周期性的维护显示下一次的时间。
+维护是对一些监控的计划内工作（[维护](monitoring.md#maintenance)）：一次性的、直到手动结束的，或者每周、每月、按 cron 表达式周期进行的。页面提前公告，生效期间把相关组件显示为维护中，并把那些天标出来。周期性的维护显示下一次的时间。直到手动结束的维护写明持续到工作完成，不写结束时间；结束之后，按实际结束的时间列出。
 
 | 要做的事 | REST | MCP 工具 |
 | --- | --- | --- |

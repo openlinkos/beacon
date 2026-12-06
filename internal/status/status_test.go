@@ -540,6 +540,31 @@ func TestMaintenance(t *testing.T) {
 	}
 }
 
+// TestManualMaintenance: maintenance that lasts until someone ends it says so, rather than naming the
+// day a year on when it would stop on its own; once ended, it has an end like any other.
+func TestManualMaintenance(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	who := bridge.Actor{Name: "alice", Via: "console", Key: "user:alice"}
+	m, err := e.b.ScheduleMaintenance(ctx, who, bridge.MaintenanceInput{Services: []string{"api.example.com"}, Title: "Moving the database",
+		Schedule: &store.MaintenanceSchedule{Strategy: store.MaintenanceManual}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := e.page("public", "")
+	if len(p.Maintenance) != 1 || p.Maintenance[0].Status != "active" || !p.Maintenance[0].UntilEnded {
+		t.Fatalf("in force until ended: %+v", p.Maintenance)
+	}
+	e.now = e.now.Add(time.Hour)
+	if _, err := e.b.EndMaintenance(ctx, m.ID, who); err != nil {
+		t.Fatal(err)
+	}
+	p = e.page("public", "")
+	if len(p.Maintenance) != 1 || p.Maintenance[0].Status != "completed" || p.Maintenance[0].UntilEnded || !p.Maintenance[0].Ends.Equal(e.now) {
+		t.Errorf("ended: %+v", p.Maintenance)
+	}
+}
+
 // TestAgentMaintenanceHidesNothing: a window an agent or a token schedules is an agent's: its silences
 // mute nothing, so people are still paged, and the pages announce it without covering an outage
 // meanwhile. A silence an agent made is no window at all.

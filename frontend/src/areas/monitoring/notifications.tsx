@@ -427,6 +427,8 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
   const [confirm, confirmDialog] = useConfirm()
   const fields = providers[type] ?? []
   const set = channel?.secrets_set ?? []
+  // a new channel is named after its kind unless named otherwise
+  const fallbackName = channel ? '' : t(providerWords[type] ?? type)
   const changed = !channel || name !== channel.name || isDefault !== channel.default || disabled !== channel.disabled || applyAll
     || Object.keys(secrets).length > 0 || JSON.stringify(settings) !== JSON.stringify(channel.settings)
     || titleTemplate !== (channel.title_template ?? '') || bodyTemplate !== (channel.body_template ?? '')
@@ -437,7 +439,7 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
     setProblem('')
     try {
       const body = {
-        name: name.trim(), type,
+        name: name.trim() || fallbackName, type,
         settings: Object.fromEntries(fields.filter(f => !f.secret).map(f => [f.name, settings[f.name] ?? '']).filter(([, v]) => v !== '')),
         secrets, default: isDefault, disabled, apply_to_all: applyAll || undefined,
         title_template: titleTemplate.trim() || undefined, body_template: bodyTemplate.trim() ? bodyTemplate : undefined,
@@ -510,7 +512,7 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
           {channel && <span className="drawer-foot-start"><Menu items={[{ label: t('Remove channel'), icon: 'trash', danger: true, onSelect: remove }]} /></span>}
           {channel && <button type="button" className="button" disabled={busy || changed} onClick={() => void sendTest()}>{t('Send a test')}</button>}
           <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
-          <button type="submit" form="channel-form" className="button primary" disabled={busy || !changed || !name.trim()}>{channel ? t('Save') : t('Add channel')}</button>
+          <button type="submit" form="channel-form" className="button primary" disabled={busy || !changed || !(name.trim() || fallbackName)}>{channel ? t('Save') : t('Add channel')}</button>
         </>
       )}
     >
@@ -527,8 +529,8 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
               </select>
             </Field>
           )}
-          <Field label={t('Name')} htmlFor="channel-name">
-            <input id="channel-name" required maxLength={100} value={name} onChange={e => setName(e.target.value)} />
+          <Field label={t('Name')} htmlFor="channel-name" help={fallbackName ? t('{name} when left empty.', { name: fallbackName }) : undefined}>
+            <input id="channel-name" required={!fallbackName} maxLength={100} value={name} placeholder={fallbackName} onChange={e => setName(e.target.value)} />
           </Field>
           {fields.map(f => {
             const id = 'channel-' + f.name
@@ -539,8 +541,8 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
               const isSet = set.includes(f.name)
               return (
                 <Field key={f.name} label={label} htmlFor={id} help={isSet ? t('Set. Leave empty to keep it.') : help}>
-                  <input id={id} type="password" autoComplete="new-password" required={f.required && !isSet} value={secrets[f.name] ?? ''}
-                    placeholder={isSet ? '••••••••' : ''} onChange={e => setSecrets(s => ({ ...s, [f.name]: e.target.value }))} />
+                  <SecretInput id={id} required={f.required && !isSet} value={secrets[f.name] ?? ''}
+                    placeholder={isSet ? '••••••••' : ''} onChange={v => setSecrets(s => ({ ...s, [f.name]: v }))} />
                 </Field>
               )
             }
@@ -573,7 +575,8 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
         )}
         {channel?.last_error && <p className="operation-error">{t('Last delivery failed: {error}', { error: channel.last_error })}</p>}
         {test && (
-          <p className={test.ok ? 'callout' : 'operation-error'} role="status">
+          <p className={test.ok ? 'callout callout-success' : 'operation-error'} role="status">
+            <Icon name={test.ok ? 'check-circle' : 'circle-alert'} size="xs" />{' '}
             {test.ok ? t('Test sent in {ms} ms.', { ms: test.duration_ms }) : t('Test failed: {error}', { error: test.error ?? '' })}
           </p>
         )}
@@ -581,6 +584,30 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
       </form>
       {confirmDialog}
     </Drawer>
+  )
+}
+
+// SecretInput is a secret field: hidden as it is typed, and shown on asking, so that a long URL or token
+// can be checked before it is saved. What was saved is never sent back, so only what is typed shows.
+function SecretInput({ id, value, required, placeholder, onChange }: {
+  id: string
+  value: string
+  required?: boolean
+  placeholder?: string
+  onChange: (v: string) => void
+}) {
+  const { t } = useI18n()
+  const [shown, setShown] = useState(false)
+  return (
+    <span className="secret-input">
+      <input id={id} type={shown && value ? 'text' : 'password'} autoComplete="new-password" spellCheck={false} required={required} value={value}
+        placeholder={placeholder} onChange={e => onChange(e.target.value)} />
+      {value && (
+        <button type="button" className="icon-button" aria-label={shown ? t('Hide') : t('Show')} aria-pressed={shown} onClick={() => setShown(!shown)}>
+          <Icon name={shown ? 'eye-off' : 'eye'} size="xs" />
+        </button>
+      )}
+    </span>
   )
 }
 

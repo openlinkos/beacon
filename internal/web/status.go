@@ -515,6 +515,7 @@ type updateView struct {
 type windowView struct {
 	Title, Description, Components   string
 	Starts, StartsISO, Ends, EndsISO string
+	UntilEnded                       bool
 }
 
 type pastItem struct {
@@ -726,7 +727,8 @@ func joinList(l i18n.Lang, items []string) string {
 
 func (v *statusView) window(w status.Window) windowView {
 	return windowView{Title: w.Title, Description: w.Description, Components: v.componentTitles(w.Components),
-		Starts: v.clock(w.Starts), StartsISO: w.Starts.UTC().Format(time.RFC3339), Ends: v.clock(w.Ends), EndsISO: w.Ends.UTC().Format(time.RFC3339)}
+		Starts: v.clock(w.Starts), StartsISO: w.Starts.UTC().Format(time.RFC3339), Ends: v.clock(w.Ends), EndsISO: w.Ends.UTC().Format(time.RFC3339),
+		UntilEnded: w.UntilEnded}
 }
 
 func (v *statusView) componentGroups(p *status.Page) []componentGroup {

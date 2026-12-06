@@ -84,22 +84,21 @@ func (s *Service) message(t bridge.Transition) Message {
 		m.Title = i18n.T(s.lang(), "[Still firing] %s", t.Title)
 		m.Text = i18n.T(s.lang(), "%s since %s.", severity, t.StartsAt.UTC().Format("2006-01-02 15:04 UTC"))
 	default:
+		// what fails and where, in words: Critical · Unexpected HTTP status · from Frankfurt, Tokyo
 		m.Title = i18n.T(s.lang(), "[Firing] %s", t.Title)
 		m.Text = severity
 		if t.Reason != "" {
-			m.Text += " · " + t.Reason
+			m.Text += " · " + reasonWords(s.lang(), t.Reason)
+		}
+		if where := s.locationNames(t); where != "" {
+			m.Text += " · " + i18n.T(s.lang(), "from %s", where)
 		}
 	}
 	return m
 }
 
-// templateData is what a channel's templates say of a transition.
-func (s *Service) templateData(t bridge.Transition, m Message) TemplateData {
-	d := TemplateData{Monitor: t.Title, Status: statusWord(s.lang(), t.Event), Event: t.Event, Reason: t.Reason, URL: t.URL,
-		Severity: s.severity(t.Severity), Title: m.Title}
-	if mon, ok := s.monitor(t); ok && mon.Name != "" {
-		d.Monitor = mon.Name
-	}
+// locationNames are the probe locations failing a transition, by name, comma-separated.
+func (s *Service) locationNames(t bridge.Transition) string {
 	var locs []string
 	for _, id := range strings.Split(t.Locations, ",") {
 		if id = strings.TrimSpace(id); id == "" {
@@ -112,7 +111,17 @@ func (s *Service) templateData(t bridge.Transition, m Message) TemplateData {
 		}
 		locs = append(locs, id)
 	}
-	d.Locations = strings.Join(locs, ", ")
+	return strings.Join(locs, ", ")
+}
+
+// templateData is what a channel's templates say of a transition.
+func (s *Service) templateData(t bridge.Transition, m Message) TemplateData {
+	d := TemplateData{Monitor: t.Title, Status: statusWord(s.lang(), t.Event), Event: t.Event, Reason: t.Reason, URL: t.URL,
+		Severity: s.severity(t.Severity), Title: m.Title}
+	if mon, ok := s.monitor(t); ok && mon.Name != "" {
+		d.Monitor = mon.Name
+	}
+	d.Locations = s.locationNames(t)
 	at := s.d.Now()
 	switch {
 	case t.Event == "resolved" && !t.ResolvedAt.IsZero():
