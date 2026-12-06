@@ -385,13 +385,13 @@ func (c *kafkaConn) sasl(mechanism, user, password string) error {
 	}
 	final, err := sc.Final(string(serverFirst))
 	if err != nil {
-		return scramError(err)
+		return err
 	}
 	serverFinal, err := c.saslAuthenticate(mech, []byte(final))
 	if err != nil {
 		return err
 	}
-	return scramError(sc.Verify(string(serverFinal)))
+	return sc.Verify(string(serverFinal))
 }
 
 // saslAuthenticate sends one SaslAuthenticate (v0) and returns what the broker sends back; a refusal

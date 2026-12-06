@@ -210,19 +210,17 @@ func (m *Message) Ended() bool { return m.last && m.left == 0 }
 // PreloginBody is a PRELOGIN: a version (none in particular), the encryption asked for (or, from a
 // server, answered), the default instance and no thread id; MARS, unsaid, is off.
 func PreloginBody(encrypt byte) []byte {
-	opts := []struct {
-		typ  byte
-		data []byte
-	}{{0x00, make([]byte, 6)}, {0x01, []byte{encrypt}}, {0x02, []byte{0}}, {0x03, make([]byte, 4)}}
-	off := len(opts)*5 + 1
-	var head, data []byte
-	for _, o := range opts {
-		head = append(head, o.typ)
-		head = binary.BigEndian.AppendUint16(head, uint16(off+len(data)))
-		head = binary.BigEndian.AppendUint16(head, uint16(len(o.data)))
-		data = append(data, o.data...)
+	return []byte{
+		0x00, 0, 21, 0, 6, // the version: 6 bytes at 21
+		0x01, 0, 27, 0, 1, // the encryption: 1 byte at 27
+		0x02, 0, 28, 0, 1, // the instance: 1 byte at 28
+		0x03, 0, 29, 0, 4, // the thread id: 4 bytes at 29
+		0xff,
+		0, 0, 0, 0, 0, 0, // no version in particular
+		encrypt,
+		0,          // the default instance
+		0, 0, 0, 0, // no thread id
 	}
-	return append(append(head, 0xff), data...)
 }
 
 // PreloginOptions reads the options of a PRELOGIN message.

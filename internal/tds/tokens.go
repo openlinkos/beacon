@@ -46,26 +46,18 @@ const (
 // Tokens reads the tokens of a server's answer, little-endian as TDS has them, from a message. Limit
 // bounds a four-byte length a token gives of what follows (0: 2 GiB), past which the answer is not TDS.
 type Tokens struct {
-	m     source
+	m     *Message
 	Limit int
-}
-
-// source is what tokens are read from: a message, or its payload already read.
-type source interface {
-	io.Reader
-	Ended() bool
 }
 
 // NewTokens reads the tokens of message m.
 func NewTokens(m *Message) *Tokens { return &Tokens{m: m} }
 
-// TokensOf reads the tokens of a message's payload, read already.
-func TokensOf(payload []byte) *Tokens { return &Tokens{m: &read{bytes.NewReader(payload)}} }
-
-// read is a payload read already.
-type read struct{ *bytes.Reader }
-
-func (r *read) Ended() bool { return r.Len() == 0 }
+// TokensOf reads the tokens of a message's payload, read already: a message of one packet, the last,
+// whose header is passed.
+func TokensOf(payload []byte) *Tokens {
+	return &Tokens{m: &Message{r: bytes.NewReader(payload), left: len(payload), last: true, Packets: 1}}
+}
 
 // Kind reads a token's type: -1 at the message's end.
 func (t *Tokens) Kind() (int, error) {
@@ -92,6 +84,8 @@ func (t *Tokens) Bytes(n int) ([]byte, error) {
 }
 
 // U8 reads a byte.
+//
+//go:noinline // as Bytes, read in many places of the probe: kept out of line
 func (t *Tokens) U8() (int, error) {
 	b, err := t.Bytes(1)
 	if err != nil {
@@ -101,6 +95,8 @@ func (t *Tokens) U8() (int, error) {
 }
 
 // U16 reads two bytes.
+//
+//go:noinline // as Bytes, read in many places of the probe: kept out of line
 func (t *Tokens) U16() (int, error) {
 	b, err := t.Bytes(2)
 	if err != nil {
@@ -110,6 +106,8 @@ func (t *Tokens) U16() (int, error) {
 }
 
 // Length reads a four-byte length of what follows, which cannot be longer than t.Limit.
+//
+//go:noinline // as U8 and U16
 func (t *Tokens) Length() (int, error) {
 	b, err := t.Bytes(4)
 	if err != nil {
@@ -140,11 +138,13 @@ func (t *Tokens) Skip(n int) error {
 
 // SkipLong passes over what a two-byte (or with long, four-byte) length says.
 func (t *Tokens) SkipLong(long bool) error {
-	read := t.U16
+	var n int
+	var err error
 	if long {
-		read = t.Length
+		n, err = t.Length()
+	} else {
+		n, err = t.U16()
 	}
-	n, err := read()
 	if err != nil {
 		return err
 	}

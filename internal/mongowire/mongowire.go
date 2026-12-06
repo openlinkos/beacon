@@ -124,21 +124,23 @@ func ReadGrowing(r io.Reader, n int) ([]byte, error) {
 // that asked for the user's (saslSupportedMechs): SCRAM-SHA-256 when it says the user has it, or says
 // nothing of the user on a server that speaks it (4.0, wire version 7, or later); SCRAM-SHA-1 otherwise.
 func Mechanism(hello []byte, doc bson.Doc) string {
-	typ, mechs, found := bson.Find(hello, "saslSupportedMechs")
-	if !found || typ != bson.TypeArray {
-		if doc.Num("maxWireVersion") >= 7 {
-			return "SCRAM-SHA-256"
+	mech, said := "SCRAM-SHA-1", false
+	_ = bson.Each(hello, func(typ byte, name string, v []byte) bool {
+		if name != "saslSupportedMechs" || typ != bson.TypeArray {
+			return true
 		}
-		return "SCRAM-SHA-1"
-	}
-	mech := "SCRAM-SHA-1"
-	_ = bson.Each(mechs, func(typ byte, _ string, v []byte) bool {
-		if typ == bson.TypeString && string(v[4:len(v)-1]) == "SCRAM-SHA-256" {
-			mech = "SCRAM-SHA-256"
-			return false
-		}
-		return true
+		said = true
+		_ = bson.Each(v, func(typ byte, _ string, v []byte) bool {
+			if typ == bson.TypeString && string(v[4:len(v)-1]) == "SCRAM-SHA-256" {
+				mech = "SCRAM-SHA-256"
+			}
+			return mech != "SCRAM-SHA-256"
+		})
+		return false
 	})
+	if !said && doc.Num("maxWireVersion") >= 7 {
+		return "SCRAM-SHA-256"
+	}
 	return mech
 }
 
@@ -146,7 +148,7 @@ func Mechanism(hello []byte, doc bson.Doc) string {
 const maxSignIn = 256 << 10
 
 // SignIn signs in as user to the database source with SCRAM (mech SCRAM-SHA-256 or SCRAM-SHA-1),
-// checking the server's proof.
+// checking the server's proof. A failure of the conversation itself is package scram's error, as it is.
 func (c *Conn) SignIn(mech, source, user, password string) error {
 	sc := scram.New(sha256.New, user, password)
 	if mech == "SCRAM-SHA-1" {
@@ -165,7 +167,7 @@ func (c *Conn) SignIn(mech, source, user, password string) error {
 	conversation := int32(doc.Num("conversationId"))
 	final, err := sc.Final(string(doc.Bin("payload")))
 	if err != nil {
-		return scramError(err)
+		return err
 	}
 	cont := func(payload string) (bson.Doc, error) {
 		_, doc, err := c.Run(bson.Document(bson.Int32("saslContinue", 1), bson.Int32("conversationId", conversation),
@@ -179,7 +181,7 @@ func (c *Conn) SignIn(mech, source, user, password string) error {
 		return err
 	}
 	if err := sc.Verify(string(doc.Bin("payload"))); err != nil {
-		return scramError(err)
+		return err
 	}
 	for range 2 { // a server that does not skip the empty exchange wants one more message
 		if doc.Flag("done") {
@@ -201,12 +203,4 @@ func saslError(mech string, doc bson.Doc) error {
 		return nil
 	}
 	return fmt.Errorf("%w: %s: %.200s", ErrAuth, mech, strings.TrimSpace(doc.Str("codeName")+" "+doc.Str("errmsg")))
-}
-
-// scramError gives a SCRAM conversation's failure its kind.
-func scramError(err error) error {
-	if errors.Is(err, scram.ErrProtocol) {
-		return fmt.Errorf("%w: %w", ErrProtocol, err)
-	}
-	return fmt.Errorf("%w: %w", ErrAuth, err)
 }

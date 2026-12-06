@@ -206,14 +206,14 @@ func (c *pgConn) authenticate(login bool, user, password string, hasPassword, ov
 				}
 				var final string
 				if final, err = sc.Final(string(data)); err != nil {
-					return scramError(err)
+					return err
 				}
 				err = c.send('p', []byte(final))
 			case 12:
 				if sc == nil {
 					return protocolError("a SASL outcome before SASL began")
 				}
-				err = scramError(sc.Verify(string(data)))
+				err = sc.Verify(string(data))
 			default:
 				return authError("authentication method %d is not one the probe speaks (cleartext, MD5, SCRAM-SHA-256)", code)
 			}

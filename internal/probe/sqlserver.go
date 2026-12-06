@@ -8,7 +8,6 @@ import (
 	"net"
 	"slices"
 	"strconv"
-	"unicode/utf16"
 
 	"github.com/openlinkos/beacon/internal/tds"
 )
@@ -45,8 +44,7 @@ func (p *Prober) sqlserver(ctx context.Context, m SQLModule, target string) Resu
 	if err != nil {
 		return fail(ReasonConfig, err)
 	}
-	if len(utf16.Encode([]rune(password))) > tds.MaxChars || len(utf16.Encode([]rune(m.Username))) > tds.MaxChars ||
-		len(utf16.Encode([]rune(m.Database))) > tds.MaxChars {
+	if len(tds.UCS2(password)) > 2*tds.MaxChars || len(tds.UCS2(m.Username)) > 2*tds.MaxChars || len(tds.UCS2(m.Database)) > 2*tds.MaxChars {
 		return fail(ReasonConfig, configError("sqlserver: a username, password and database of at most %d characters", tds.MaxChars))
 	}
 	plain := m.ServiceTLS

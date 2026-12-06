@@ -53,12 +53,17 @@ func Document(elems ...[]byte) []byte {
 	return append(append(out, body...), 0)
 }
 
-// Elem is an element: its type, its name and its value's bytes.
+// Elem is an element: its type, its name and its value's bytes. It is not inlined: the documents built
+// of elements stay small in the probe, which builds a few.
+//
+//go:noinline
 func Elem(typ byte, name string, payload []byte) []byte {
 	return append(append(append([]byte{typ}, name...), 0), payload...)
 }
 
 // Int32 is an element of a 32-bit integer.
+//
+//go:noinline // as Elem
 func Int32(name string, v int32) []byte {
 	return Elem(TypeInt32, name, binary.LittleEndian.AppendUint32(nil, uint32(v)))
 }
@@ -74,6 +79,8 @@ func Double(name string, v float64) []byte {
 }
 
 // String is an element of a string.
+//
+//go:noinline // as Elem
 func String(name, v string) []byte {
 	b := binary.LittleEndian.AppendUint32(nil, uint32(len(v)+1))
 	return Elem(TypeString, name, append(append(b, v...), 0))
