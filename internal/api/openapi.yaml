@@ -4452,6 +4452,60 @@ paths:
             application/yaml:
               schema: {type: string}
         default: {$ref: "#/components/responses/Error"}
+  /kubernetes/clusters/{name}/proxy/{path}:
+    get:
+      tags: [Machines & SSH]
+      summary: The console's way to a cluster
+      description: >-
+        The console's session only (a request with a bearer credential is refused with auth.required: kubectl and agents
+        use https://BEACON/k8s/NAME). PATH is the Kubernetes API's own path under the cluster, with its query and methods, as
+        kubectl sends it to /k8s/NAME/PATH, and the Kubernetes proxy serves it the same way, for the person signed in:
+        kubernetes:access and an access rule that selects the cluster, the pause switch (kube.paused), the credential Beacon
+        keeps, an audit entry for each request (kube_request, via console; a write with its body, Secrets' values
+        redacted) and an exec or attach recorded as a session (kube_exec, kube_attach). Every request, reads included, comes
+        from Beacon's own pages (auth.cross_origin) with the session's CSRF secret in X-CSRF-Token (auth.csrf); an exec's
+        WebSocket (v5.channel.k8s.io or v4.channel.k8s.io) gives it in the csrf parameter, which neither the cluster nor
+        the record sees. Beacon's own refusals are errors as everywhere in this API (kube.forbidden, kube.no_cluster,
+        kube.unreachable, kube.upgrade…); the cluster's answers pass as they are, a Kubernetes Status for its own
+        refusals, with only the headers that describe the body, under a Content-Security-Policy that runs nothing.
+      parameters: &clusterProxyParameters
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: path, in: path, required: true, schema: {type: string}, description: "The Kubernetes API's path, such as api/v1/namespaces/default/pods"}
+        - {name: csrf, in: query, schema: {type: string}, description: "An exec's or attach's WebSocket only: the session's CSRF secret"}
+      responses: &clusterProxyResponses
+        "200":
+          description: The cluster's answer, as it gave it
+          content:
+            application/json:
+              schema: {type: object}
+            text/plain:
+              schema: {type: string}
+        "101": {description: "An exec or attach in a pod, relayed and recorded"}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Machines & SSH]
+      summary: The console's way to a cluster (create)
+      description: "As GET, with X-CSRF-Token. The body goes to the cluster as it is; the audit entry keeps it, as JSON, with Secrets' values redacted."
+      parameters: *clusterProxyParameters
+      responses: *clusterProxyResponses
+    put:
+      tags: [Machines & SSH]
+      summary: The console's way to a cluster (update)
+      description: "As POST."
+      parameters: *clusterProxyParameters
+      responses: *clusterProxyResponses
+    patch:
+      tags: [Machines & SSH]
+      summary: The console's way to a cluster (patch)
+      description: "As POST: a merge, strategic merge or JSON patch, by its Content-Type."
+      parameters: *clusterProxyParameters
+      responses: *clusterProxyResponses
+    delete:
+      tags: [Machines & SSH]
+      summary: The console's way to a cluster (delete)
+      description: "As POST."
+      parameters: *clusterProxyParameters
+      responses: *clusterProxyResponses
   /ssh:
     get:
       tags: [Machines & SSH]

@@ -125,12 +125,41 @@ function fontFor(chosen?: TerminalFont): string {
   return font ? font.stack + ', ' + base : base
 }
 
-export default function XTermView({ machine, watch, join, csrf, account, fontSize = 13, fontFamily, theme: chosenTheme, connectKey = 0, label, failedText, onEvent, onHandle, onInput }: TerminalProps) {
+// Kubernetes' channels, as a pod's exec speaks them: the first byte of each binary message.
+const chanStdin = 0
+const chanStdout = 1
+const chanStderr = 2
+const chanError = 3
+const chanResize = 4
+
+// kubeFrame is data on channel ch.
+function kubeFrame(ch: number, data: Uint8Array): Uint8Array {
+  const out = new Uint8Array(data.length + 1)
+  out[0] = ch
+  out.set(data, 1)
+  return out
+}
+
+// exitOf reads the error channel's Status: the exit status, or why the command failed.
+function exitOf(text: string): { exit?: number; message?: string } {
+  try {
+    const st = JSON.parse(text) as { status?: string; message?: string; details?: { causes?: { reason?: string; message?: string }[] } }
+    if (st.status === 'Success') return { exit: 0 }
+    const code = st.details?.causes?.find(c => c.reason === 'ExitCode')?.message
+    if (code !== undefined && !Number.isNaN(Number(code))) return { exit: Number(code) }
+    return { message: st.message }
+  } catch {
+    return { message: text.trim() }
+  }
+}
+
+export default function XTermView({ machine, watch, join, pod, csrf, account, fontSize = 13, fontFamily, theme: chosenTheme, connectKey = 0, label, failedText, onEvent, onHandle, onInput }: TerminalProps) {
   const host = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLDivElement>(null)
   const term = useRef<XTerm | null>(null)
   const fit = useRef<FitAddon | null>(null)
   const socket = useRef<WebSocket | null>(null)
+  const channels = useRef(false) // the socket speaks Kubernetes' channels (a shell in a pod)
   const events = useRef(onEvent)
   events.current = onEvent
   const inputs = useRef(onInput)
@@ -168,7 +197,7 @@ export default function XTermView({ machine, watch, join, csrf, account, fontSiz
     const encoder = new TextEncoder()
     const send = (bytes: Uint8Array) => {
       const ws = socket.current
-      if (ws && ws.readyState === WebSocket.OPEN && bytes.length) ws.send(bytes)
+      if (ws && ws.readyState === WebSocket.OPEN && bytes.length) ws.send(channels.current ? kubeFrame(chanStdin, bytes) : bytes)
     }
     const pasteText = (text: string) => {
       if (!readOnly.current) t.paste(text) // bracketed when the program asked for it; onData sends it
@@ -180,7 +209,9 @@ export default function XTermView({ machine, watch, join, csrf, account, fontSiz
     const binary = t.onBinary(text => send(Uint8Array.from(text, c => c.charCodeAt(0) & 0xff)))
     const resize = t.onResize(({ cols, rows }) => {
       const ws = socket.current
-      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'resize', cols, rows }))
+      if (!ws || ws.readyState !== WebSocket.OPEN) return
+      if (channels.current) ws.send(kubeFrame(chanResize, encoder.encode(JSON.stringify({ Width: cols, Height: rows }))))
+      else ws.send(JSON.stringify({ type: 'resize', cols, rows }))
     })
     const observer = new ResizeObserver(() => {
       if (follows.current) return // a watched or joined session keeps its own size
@@ -324,10 +355,87 @@ export default function XTermView({ machine, watch, join, csrf, account, fontSiz
     }
   }, [watch, joinSession, joinShare, joinCode, csrf, connectKey, failedText])
 
+  // A shell in a pod: one exec per pod, container, command and connectKey, recorded by Beacon's proxy.
+  const podKey = pod ? JSON.stringify(pod) : ''
+  useEffect(() => {
+    const t = term.current
+    if (!t || !pod || watch || joinSession) return
+    readOnly.current = false
+    t.options.disableStdin = false
+    try {
+      fit.current?.fit()
+    } catch {
+      // Not laid out yet.
+    }
+    t.reset()
+    const report = events.current ?? (() => undefined)
+    report({ status: 'connecting' })
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const query = new URLSearchParams({ stdin: 'true', stdout: 'true', stderr: 'true', tty: 'true', csrf })
+    if (pod.container) query.set('container', pod.container)
+    for (const word of pod.command) query.append('command', word)
+    const path = `/api/v1/kubernetes/clusters/${encodeURIComponent(pod.cluster)}/proxy/api/v1/namespaces/${encodeURIComponent(pod.namespace)}` +
+      `/pods/${encodeURIComponent(pod.pod)}/exec?${query}`
+    const ws = new WebSocket(`${proto}//${location.host}${path}`, ['v5.channel.k8s.io', 'v4.channel.k8s.io'])
+    ws.binaryType = 'arraybuffer'
+    socket.current = ws
+    channels.current = true
+    const encoder = new TextEncoder()
+    const decoder = new TextDecoder()
+    let opened = false
+    let failed = false
+    let exit: number | undefined
+    ws.onopen = () => {
+      opened = true
+      ws.send(kubeFrame(chanResize, encoder.encode(JSON.stringify({ Width: t.cols, Height: t.rows }))))
+      report({ status: 'connected' })
+      t.focus()
+    }
+    ws.onmessage = event => {
+      if (!(event.data instanceof ArrayBuffer)) return
+      const bytes = new Uint8Array(event.data)
+      if (bytes.length === 0) return
+      const data = bytes.subarray(1)
+      switch (bytes[0]) {
+        case chanStdout:
+        case chanStderr:
+          t.write(data)
+          break
+        case chanError: {
+          const st = exitOf(decoder.decode(data))
+          if (st.exit !== undefined) exit = st.exit
+          else if (st.message) {
+            failed = true
+            report({ status: 'error', error: { text: st.message } })
+          }
+        }
+      }
+    }
+    ws.onerror = () => {
+      if (!opened && !failed) {
+        failed = true
+        report({ status: 'error', error: { text: failedText } })
+      }
+    }
+    ws.onclose = () => {
+      readOnly.current = true
+      t.options.disableStdin = true
+      if (!failed) report({ status: 'closed', exit })
+    }
+    return () => {
+      ws.onclose = null
+      ws.onerror = null
+      ws.close()
+      if (socket.current === ws) socket.current = null
+      channels.current = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [podKey, watch, joinSession, csrf, connectKey, failedText])
+
   // One connection per machine, account and connectKey.
   useEffect(() => {
     const t = term.current
-    if (!t || watch || joinSession) return
+    if (!t || pod || watch || joinSession) return
     readOnly.current = false
     try {
       fit.current?.fit()
@@ -392,7 +500,7 @@ export default function XTermView({ machine, watch, join, csrf, account, fontSiz
       ws.close()
       if (socket.current === ws) socket.current = null
     }
-  }, [machine, watch, joinSession, csrf, account, connectKey, failedText])
+  }, [machine, podKey, watch, joinSession, csrf, account, connectKey, failedText])
 
   return (
     <div className="terminal-frame" ref={frame}>

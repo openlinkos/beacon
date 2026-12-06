@@ -209,7 +209,7 @@ func kubeAdd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "cluster %s added; Beacon keeps its credential (%s)\n", v.Name, v.Credential.Kind)
 	fmt.Fprintf(stdout, "check it:          beacon kube check %s\n", v.Name)
-	fmt.Fprintf(stdout, "let someone use it: beacon access add -name NAME -subjects agent:AGENT -clusters %s -actions kube\n", v.Name)
+	fmt.Fprintf(stdout, "let someone use it: beacon access add -name NAME -subjects agent:AGENT -clusters %s\n", v.Name)
 	fmt.Fprintf(stdout, "a kubeconfig:      beacon kube config %s\n", v.Name)
 	return 0
 }
