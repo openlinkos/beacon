@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "check": "tsc --noEmit",
+    "check": "tsc --noEmit && node --experimental-strip-types --test src/lib/qrdecode.test.mjs",
     "build": "pnpm check && vite build",
     "preview": "vite preview"
   },
