@@ -229,7 +229,7 @@ Beacon judges every monitor itself, from the results the probes push:
 - **It is up again** on the first success that breaks that.
 - A location that has reported nothing for three intervals (and at least two minutes) is not counted.
 - **A push monitor** is down once its job has missed more intervals than its `retries`, or has reported `down` that many times in a row.
-- **A group** takes the worst state of its monitors; a degraded member makes the group down.
+- **A group** takes the worst state of its monitors; a degraded member makes the group down. It checks nothing itself: at each change, and every interval besides, it records a beat of that state, which its heartbeat bar and its uptime count.
 
 The states are `up`, `down`, `pending`, `degraded`, `maintenance`, `paused` and `unknown` (no result yet).
 
@@ -241,7 +241,7 @@ The states are `up`, `down`, `pending`, `degraded`, `maintenance`, `paused` and 
 | `CertificateExpiring` | The certificate expires within `cert_expiry_days` | `warning`, `critical` within 7 days |
 | `DomainExpiring` | An `rdap` monitor's domain expires within `cert_expiry_days` | `warning`, `critical` within 7 days |
 
-The alerts go to the on-call people, cards, agents' hooks and the [notification channels](#channels), and resolve when the monitor recovers. Each carries the reason and the failing locations, and [the evidence](on-call.md#the-evidence) shows each location's result.
+The alerts go to the on-call people, cards, agents' hooks and the [notification channels](#channels), and resolve when the monitor recovers. Each carries the reason and the failing locations, and [the evidence](on-call.md#the-evidence) shows each location's result. A group's names its monitors failing instead, with why in words (`Shop is down: Shop API (Connection failed), Shop web (Unexpected HTTP status).`), and in the annotation `members` by id with the reason (`shop-api: connect, shop-web: http_status`); its `reason` is that of its worst monitor. The alert's page and the channels say the same in the reader's language.
 
 - **Upside-down** (`upside_down: true`) turns each check round: a failing check counts as up, a passing one as down. Use it for something that must stay unreachable. A group has none of its own, since its state is its monitors': set it on the monitors in the group. A change that asks for it on a group is refused with `config.invalid`, and the console's form does not offer it.
 - **Paused** monitors are not checked, and their alerts resolve.
@@ -392,7 +392,7 @@ PagerTree, SIGNL4 and Squadcast are sent no reminders, since another create ther
 
 - **Secrets** (URLs with tokens in them, passwords, bot tokens) are sealed with the master key and never shown again. The console shows only which are set. A change that leaves a secret out keeps it.
 - **Which channels hear of an alert**: the monitor's `channels`. An alert of a monitor that names none, or of no monitor at all, goes to the default channels: those marked **Default: new monitors use this channel**. A new monitor gets the default channels unless it names its own. **Add it to every monitor now** adds a channel to every monitor when you save it, and **Off: send nothing** switches a channel off.
-- **What they say**: firing and recovery, in the configured language, with the monitor, the reason in words, the failing locations by name and a link to the incident (`Critical · Unexpected HTTP status · from Germany - Frankfurt, Japan - Tokyo`); and reminders while the monitor stays down, when it asks for them. A channel can say it in its own words ([Message templates](#message-templates)).
+- **What they say**: firing and recovery, in the configured language, with the monitor, the reason in words, the failing locations by name and a link to the incident (`Critical · Unexpected HTTP status · from Germany - Frankfurt, Japan - Tokyo`; a group's, its monitors failing by name with why: `Critical · Shop API: Connection failed, Shop web: Unexpected HTTP status`); and reminders while the monitor stays down, when it asks for them. A channel can say it in its own words ([Message templates](#message-templates)).
 - **Delivery**: messages wait in a queue in the database. One that fails is tried again after a minute, then after doubling pauses up to an hour, and given up after a day. A restart loses nothing. The list shows how many messages wait for each channel and whether its last delivery failed; the channel's drawer shows the last error.
 
 Channels are changed by a person, or a standalone credential, with `config:write`; an agent cannot, since a channel sends alerts out of Beacon. The REST routes are in [Notification channels](../reference/api.md#notification-channels).

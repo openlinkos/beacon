@@ -35,7 +35,7 @@ Beacon is closest to the three where they meet what agents need: checks of HTTP 
 | DNS records, with a chosen resolver | Yes | A, AAAA, CNAME, MX, NS, TXT, SRV, PTR, CAA and SOA ([Monitor types](../guide/monitoring.md#types)) |
 | Push: a job reports in | Yes | [Push monitors](../guide/heartbeats.md#make-a-push-monitor) |
 | Docker container | Partial | Asks the Docker Engine on each probe's own host; Beacon keeps no list of Docker hosts to ask ([Docker containers](../guide/monitoring.md#docker)) |
-| A group of monitors | Yes | Its monitors listed under it in the list of monitors, folded until opened ([Monitor types](../guide/monitoring.md#types)) |
+| A group of monitors | Yes | Its monitors listed under it in the list of monitors, folded until opened; its row has its own heartbeat bar and counts its monitors up and down ([Monitor types](../guide/monitoring.md#types)) |
 | PostgreSQL, MySQL and MariaDB, Redis | Yes | In their own protocols, with an optional query and expected value ([Monitor types](../guide/monitoring.md#types)) |
 | MongoDB | Yes | Asks `hello` and can require the primary; signs in with SCRAM, runs a command of your own and checks its reply with a JSON query ([Monitor types](../guide/monitoring.md#types)) |
 | SMTP | Yes | Greeting, `EHLO` and optional `STARTTLS`; sends no mail ([Monitor types](../guide/monitoring.md#types)) |
@@ -80,7 +80,7 @@ Beacon also checks container registries, Git repositories and when a domain's re
 
 | What Uptime Kuma has | Beacon | Notes |
 | --- | --- | --- |
-| Several public pages | Yes | Each with 90 days of history, JSON and an Atom feed ([Define your own page](../guide/status-pages.md#define-your-own-page)) |
+| Several public pages | Yes | Each with 90 days of history and each component's last 30 minutes, as Uptime Kuma's latest beats, JSON and an Atom feed ([Define your own page](../guide/status-pages.md#define-your-own-page)) |
 | A page on a domain of its own | Yes | [A host of its own](../guide/status-pages.md#a-host-of-its-own) |
 | Monitors under group headings | Yes | [Manage components](../guide/status-pages.md#manage-components) |
 | A logo, a description and a footer | Yes | The logo is an `https` address, not an upload ([Define your own page](../guide/status-pages.md#define-your-own-page)) |

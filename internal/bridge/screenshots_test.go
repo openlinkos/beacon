@@ -92,3 +92,37 @@ func TestScreenshotEvidence(t *testing.T) {
 		t.Errorf("screenshots in a timeline of changes: %v %+v", err, page.Events)
 	}
 }
+
+// A monitor's change of state in a timeline gives its text as before, and the same in parts for whoever
+// says it in words: the monitor's name, the reason and the locations by id and by name (a group's: its
+// monitors).
+func TestMonitorChangeInParts(t *testing.T) {
+	e := newEnv(t)
+	at := time.Date(2026, 10, 30, 2, 0, 0, 0, time.UTC)
+	e.b.d.MonitorEvents = func(from, to time.Time) []MonitorChange {
+		return []MonitorChange{
+			{At: at, Monitor: "shop-api", Name: "Shop API", Status: "down", Previous: "up", Reason: "connect",
+				Locations: []string{"edge-1", "edge-2"}, Names: []string{"Germany - Frankfurt", "Japan - Tokyo"}},
+			{At: at.Add(time.Second), Monitor: "shop", Name: "Shop", Status: "down", Previous: "up", Reason: "connect",
+				Locations: []string{"shop-api"}, Names: []string{"Shop API"}},
+		}
+	}
+	page, err := e.b.TimelineTrusted(context.Background(), TimelineQuery{From: at.Add(-time.Minute), To: at.Add(time.Minute), Kinds: []string{KindMonitor}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Events) != 2 {
+		t.Fatalf("events: %+v", page.Events)
+	}
+	x := page.Events[0]
+	if x.Kind != "monitor" || x.Target != "shop-api" || x.Result != "down" || x.Type != "up" || x.Text != "connect (edge-1, edge-2)" {
+		t.Errorf("the change as before: %+v", x)
+	}
+	if x.TargetName != "Shop API" || x.FailureReason != "connect" || !slices.Equal(x.Locations, []string{"edge-1", "edge-2"}) ||
+		!slices.Equal(x.LocationNames, []string{"Germany - Frankfurt", "Japan - Tokyo"}) {
+		t.Errorf("the change in parts: %+v", x)
+	}
+	if g := page.Events[1]; g.TargetName != "Shop" || !slices.Equal(g.Locations, []string{"shop-api"}) || !slices.Equal(g.LocationNames, []string{"Shop API"}) {
+		t.Errorf("a group's change names its monitors: %+v", g)
+	}
+}

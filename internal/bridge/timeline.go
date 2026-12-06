@@ -46,9 +46,11 @@ type Timeline struct {
 
 // Event is one entry of a timeline. Kind is started, notified, buzzed, pushover, notification, acknowledged, note,
 // silenced, silence_ended, agent, agent_run, change, session, command (one run at a shell's prompt, or one
-// command record), heartbeat (its last success), probe_now, resolved, monitor (a monitor's change of state),
-// screenshot (what a location's browser saw of a monitor's page: Type failure or success, Text the location and why
-// it failed, and the same in parts in Location, LocationName, FailureReason and HTTPStatus, URL its image),
+// command record), heartbeat (its last success), probe_now, resolved, monitor (a monitor's change of state:
+// Result the state it took, Type the one it left, Text why and where, and the same in parts in TargetName,
+// FailureReason, Locations and LocationNames), screenshot (what a location's browser saw of a monitor's
+// page: Type failure or success, Text the location and why it failed, and the same in parts in Location,
+// LocationName, FailureReason and HTTPStatus, URL its image),
 // sql (a statement sent to a database), file (a file moved, made, renamed or removed), kube (a request to a
 // cluster), secret (a use of the vault), sign_in or config (any other change on the audit log); the other
 // fields say what each needs. URL is a change's link, or the signed link to a session's page, where people
@@ -106,6 +108,13 @@ type Event struct {
 	LocationName  string `json:"location_name,omitempty"`
 	FailureReason string `json:"failure_reason,omitempty"`
 	HTTPStatus    int    `json:"http_status,omitempty"`
+
+	// A monitor's change of state, in parts: the monitor's name, why (FailureReason, the reason it was
+	// judged by, such as connect or no_push), and the locations failing by id and by public name (a
+	// group's: its monitors failing, by id and by name).
+	TargetName    string   `json:"target_name,omitempty"`
+	Locations     []string `json:"locations,omitempty"`
+	LocationNames []string `json:"location_names,omitempty"`
 
 	rank int    // its source's place among events at the same moment
 	key  string // its place within its source
@@ -806,14 +815,18 @@ func (b *Bridge) changeEvents(s *scope, c cursor) []Event {
 	return out
 }
 
-// MonitorChange is a monitor's change of state, for the timeline (Deps.MonitorEvents).
+// MonitorChange is a monitor's change of state, for the timeline (Deps.MonitorEvents): Name is the
+// monitor's, Names what Locations are called (the probe locations' public names, or a group's monitors'
+// names), in the same order.
 type MonitorChange struct {
 	At        time.Time
 	Monitor   string
+	Name      string
 	Status    string
 	Previous  string
 	Reason    string
 	Locations []string
+	Names     []string
 }
 
 // monitorEvents are the monitors' changes of state in the window: not on any machine, so left out when
@@ -835,8 +848,15 @@ func (b *Bridge) monitorEvents(s *scope) []Event {
 		if len(m.Locations) > 0 {
 			text = strings.TrimSpace(text + " (" + cleanLine(strings.Join(m.Locations, ", ")) + ")")
 		}
-		out = append(out, Event{At: m.At, Kind: "monitor", Target: cleanLine(m.Monitor), Result: m.Status, Type: m.Previous, Text: text,
-			rank: rankMonitor, key: fmt.Sprintf("%s/%06d", m.Monitor, i)})
+		e := Event{At: m.At, Kind: "monitor", Target: cleanLine(m.Monitor), TargetName: cleanLine(m.Name), Result: m.Status, Type: m.Previous,
+			Text: text, FailureReason: cleanLine(m.Reason), rank: rankMonitor, key: fmt.Sprintf("%s/%06d", m.Monitor, i)}
+		for _, l := range m.Locations {
+			e.Locations = append(e.Locations, cleanLine(l))
+		}
+		for _, n := range m.Names {
+			e.LocationNames = append(e.LocationNames, cleanLine(n))
+		}
+		out = append(out, e)
 	}
 	return append(out, b.screenshotEvents(nil, Window{From: s.from, To: s.to})...)
 }

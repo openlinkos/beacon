@@ -45,6 +45,35 @@ func newEvaluator(cdb *configdb.Service, st *store.Store, rt *router.Router, log
 	})
 }
 
+// monitorChanges are the monitors' changes of state between from and to, for the timeline, each with its
+// monitor's name and what its locations are called: the probe locations' public names, or a group's
+// monitors' names.
+func monitorChanges(cdb *configdb.Service, e *monitor.Evaluator) func(from, to time.Time) []bridge.MonitorChange {
+	return func(from, to time.Time) []bridge.MonitorChange {
+		st, cat := cdb.State(), cdb.Catalog()
+		var out []bridge.MonitorChange
+		for _, ev := range e.RecentEvents(from, 10000) {
+			if ev.At.After(to) {
+				continue
+			}
+			c := bridge.MonitorChange{At: ev.At, Monitor: ev.Monitor, Status: ev.Status, Previous: ev.Previous, Reason: ev.Reason, Locations: ev.Locations}
+			m, _ := st.Monitor(ev.Monitor)
+			c.Name = m.Name
+			for _, id := range ev.Locations {
+				name := id
+				if member, ok := st.Monitor(id); ok && m.Type == monitor.TypeGroup {
+					name = member.Name
+				} else if l, ok := cat.Location(id); ok && m.Type != monitor.TypeGroup {
+					name = l.Name
+				}
+				c.Names = append(c.Names, name)
+			}
+			out = append(out, c)
+		}
+		return out
+	}
+}
+
 // recordJudged writes what Beacon judged of the push monitors and groups to VictoriaMetrics, a few
 // seconds into every minute, stamped with the minute, until ctx ends: the status pages' history of them
 // (monitor.JudgedMetric). A minute it cannot write shows no data.

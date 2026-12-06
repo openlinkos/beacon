@@ -60,7 +60,8 @@ func TestTemplatesChecked(t *testing.T) {
 // A channel with templates says firing and recovery in its own words, with the monitor's name, the
 // failing locations by name, the reason, the link and the time; channels without keep Beacon's words.
 func TestTemplatesUsedForFiringAndRecovery(t *testing.T) {
-	ms := []monitor.Monitor{{ID: "web", Name: "Website", Channels: []string{"ops", "plain"}}}
+	ms := []monitor.Monitor{{ID: "web", Name: "Website", Channels: []string{"ops", "plain"}}, {ID: "shop", Name: "Shop", Type: monitor.TypeGroup, Channels: []string{"plain"}},
+		{ID: "shop-api", Name: "Shop API", Parent: "shop"}}
 	s, st, now := newService(t, ms, map[string]bool{})
 	s.d.LocationName = func(id string) string { return map[string]string{"edge-1": "Los Angeles"}[id] }
 	ctx := context.Background()
@@ -83,28 +84,34 @@ func TestTemplatesUsedForFiringAndRecovery(t *testing.T) {
 		Locations: "edge-1, edge-2", URL: "https://status.example.com/alerts/g1", StartsAt: starts})
 	s.Notify(bridge.Transition{Event: "resolved", Group: "g1", Severity: "critical", Title: "Website is down", Monitor: "web",
 		URL: "https://status.example.com/alerts/g1", StartsAt: starts, ResolvedAt: *now})
+	s.Notify(bridge.Transition{Event: "firing", Group: "g2", Severity: "critical", Title: "Shop is down", Monitor: "shop", Reason: "connect",
+		Members: "shop-api: connect, shop-web: http_status", StartsAt: starts})
 	got := map[string]Message{}
 	for _, n := range st.Notices() {
 		var m Message
 		if err := json.Unmarshal(n.Body, &m); err != nil {
 			t.Fatal(err)
 		}
-		got[n.Channel+" "+n.Event] = m
+		got[n.Channel+" "+n.Event+" "+n.Group] = m
 	}
-	if m := got["ops firing"]; m.Title != "Firing: Website" || !m.Templated ||
+	if m := got["ops firing g1"]; m.Title != "Firing: Website" || !m.Templated ||
 		m.Text != "Website fails from Los Angeles, edge-2: timeout.\nSee https://status.example.com/alerts/g1" || m.URL == "" {
 		t.Errorf("firing in its own words: %+v", m)
 	}
-	if m := got["ops resolved"]; m.Title != "Resolved: Website" || m.Text != "Website is back at 2026-12-01 08:00 UTC.\nSee https://status.example.com/alerts/g1" {
+	if m := got["ops resolved g1"]; m.Title != "Resolved: Website" || m.Text != "Website is back at 2026-12-01 08:00 UTC.\nSee https://status.example.com/alerts/g1" {
 		t.Errorf("recovery in its own words: %+v", m)
 	}
-	if m := got["plain firing"]; m.Title != "[Firing] Website is down" || m.Text != "Critical · Timed out · from Los Angeles, edge-2" || m.Templated ||
+	if m := got["plain firing g1"]; m.Title != "[Firing] Website is down" || m.Text != "Critical · Timed out · from Los Angeles, edge-2" || m.Templated ||
 		m.Reason != "timeout" {
 		t.Errorf("a channel without templates says what fails and where, in words: %+v", m)
 	}
-	if line(got["ops firing"]) != "Firing: Website\nWebsite fails from Los Angeles, edge-2: timeout.\nSee https://status.example.com/alerts/g1" ||
-		line(got["plain firing"]) != "[Firing] Website is down\nCritical · Timed out · from Los Angeles, edge-2\nhttps://status.example.com/alerts/g1" {
-		t.Errorf("plain text: the link once, where the template put it: %q", line(got["ops firing"]))
+	if line(got["ops firing g1"]) != "Firing: Website\nWebsite fails from Los Angeles, edge-2: timeout.\nSee https://status.example.com/alerts/g1" ||
+		line(got["plain firing g1"]) != "[Firing] Website is down\nCritical · Timed out · from Los Angeles, edge-2\nhttps://status.example.com/alerts/g1" {
+		t.Errorf("plain text: the link once, where the template put it: %q", line(got["ops firing g1"]))
+	}
+
+	if m := got["plain firing g2"]; m.Text != "Critical · Shop API: Connection failed, shop-web: Unexpected HTTP status" || m.Reason != "connect" {
+		t.Errorf("a group's names its monitors failing and why, in words: %+v", m)
 	}
 
 	// the preview: the same words, from sample values

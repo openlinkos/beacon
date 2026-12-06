@@ -688,6 +688,22 @@ body {
   .bc-axis-30 { display: none; }
 }
 
+/* The last minutes one by one, as Uptime Kuma's pages show a monitor's latest beats */
+.bc-recent {
+  display: flex;
+  align-items: center;
+  gap: var(--ol-space-2);
+  font-size: 0.76rem;
+  color: var(--ol-color-fg-muted);
+}
+.bc-recent-label { flex: none; }
+.bc-recent-cells {
+  --ol-uptime-height: 0.85rem;
+  --ol-uptime-cell: 0.5rem;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
 .bc-history > summary {
   min-block-size: var(--ol-size-control-sm);
   font-size: 0.8rem;

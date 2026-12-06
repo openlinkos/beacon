@@ -1165,7 +1165,9 @@ components:
         One entry of a timeline. kind is started, notified, buzzed, pushover, notification, acknowledged, silenced, silence_ended,
         agent, agent_run, probe_now, resolved (the kind alert), note, change, heartbeat, monitor or screenshot (the kind monitor),
         session, command, sql, file, kube, secret, sign_in or config. session, command, transfer and audit are the ids to read more.
-        A screenshot says its check in parts: location, location_name, failure_reason and http_status.
+        A monitor's change of state says the state it took in result and the one it left in type, the monitor's name in target_name,
+        and why and where in parts: failure_reason, locations and location_names. A screenshot says its check in parts: location,
+        location_name, failure_reason and http_status.
       properties:
         at: {type: string, format: date-time}
         kind: {type: string}
@@ -1194,7 +1196,10 @@ components:
         diff: {type: boolean}
         location: {type: string, description: "A screenshot's probe location, by its id"}
         location_name: {type: string, description: "That location's public name"}
-        failure_reason: {type: string, description: "Why a screenshot's check failed: the probe's reason (body, http_status, timeout, …)"}
+        failure_reason: {type: string, description: "Why a screenshot's check failed, or why a monitor changed state: the reason (body, http_status, connect, no_push, …)"}
+        target_name: {type: string, description: "A monitor's name, on its change of state"}
+        locations: {type: array, items: {type: string}, description: "On a monitor's change of state, the locations failing by id; a group's: its monitors failing"}
+        location_names: {type: array, items: {type: string}, description: "The same by name: the locations' public names, or the group's monitors' names"}
         http_status: {type: integer, description: "The status of a screenshot's page"}
     TimelinePage:
       type: object
@@ -2465,6 +2470,14 @@ components:
                     degraded_minutes: {type: integer}
                     incidents: {type: array, items: {type: string}}
                     maintenance: {type: boolean}
+              recent:
+                type: array
+                description: "The last 30 minutes, the oldest first, the minute just ended left out: each as the days say them"
+                items:
+                  type: object
+                  properties:
+                    at: {type: string, format: date-time, description: When the minute began}
+                    status: {$ref: "#/components/schemas/StatusState"}
         groups:
           type: array
           items:

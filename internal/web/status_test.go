@@ -269,8 +269,11 @@ func TestStatusPageRenders(t *testing.T) {
 		t.Error("the status page rendered decorative descriptions")
 	}
 	noInlineScripts(t, a.body)
-	if n := strings.Count(a.body, `<span class="ol-uptime-`) + strings.Count(a.body, `<span title="`); n != 2*status.Days {
-		t.Errorf("%d cells for two components, want %d", n, 2*status.Days)
+	if n := strings.Count(a.body, `<span class="ol-uptime-`) + strings.Count(a.body, `<span title="`); n != 2*(status.Days+status.RecentMinutes) {
+		t.Errorf("%d cells for two components, want %d: 90 days and 30 minutes each", n, 2*(status.Days+status.RecentMinutes))
+	}
+	if strings.Count(a.body, `<span class="bc-recent-label">Last 30 minutes</span><div class="ol-uptime bc-recent-cells" role="img" aria-label="The last 30 minutes: `) != 2 {
+		t.Error("each component's last minutes, one by one")
 	}
 	// public, cacheable, indexed, under a CSP that allows Beacon's own files and nothing inline
 	h := a.header
