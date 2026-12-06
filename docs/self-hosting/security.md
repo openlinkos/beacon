@@ -34,6 +34,7 @@ The channel's promise is that an agent reaches a machine without ever holding a 
 What the channel does:
 
 - The agent signs in to Beacon with its own key.
+- A person signs in with their own key, or with a connection token made in the console after a recent sign-in: a password for one machine as one account, kept as SHA-256 only, which signs in a few times, the first within five minutes, and lasts at most 24 hours; what it opened closes when it ends or is revoked. A wrong token is answered as a wrong key is and counts against its address ([Connect with a token](../guide/machines.md#connect-with-a-token)).
 - Machines trust only Beacon's certificate authority.
 - Every connection gets a certificate valid for five minutes, which names the account on the machine.
 - Only the machines an agent may reach are connected to.
