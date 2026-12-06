@@ -51,8 +51,16 @@ func TestPeopleCommands(t *testing.T) {
 		code := run(args, &out, &errb)
 		return code, out.String(), errb.String()
 	}
+	// The admin socket may answer before the HTTP listener opens: wait for both.
+	listening := func() bool {
+		c, err := net.DialTimeout("tcp", addr, time.Second)
+		if err == nil {
+			_ = c.Close()
+		}
+		return err == nil
+	}
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if code, _, _ := cli("user", "list"); code == 0 {
+		if code, _, _ := cli("user", "list"); code == 0 && listening() {
 			break
 		}
 		if time.Now().After(deadline) {
