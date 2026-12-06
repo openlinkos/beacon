@@ -161,6 +161,7 @@ export function TerminalWorkspace() {
     try {
       const text = await navigator.clipboard.readText()
       if (current) handles.current.get(current.id)?.paste(text)
+      refocus()
     } catch {
       toast(t('The browser did not let Beacon read the clipboard; paste with Ctrl+Shift+V or the context menu.'), 'info')
     }

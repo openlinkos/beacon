@@ -36,6 +36,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Fixed
 
+- After the terminal's **Paste**, the keyboard stayed on the button, so that Enter pasted again rather than running the line; it goes back to the terminal.
 - A Redis account's **Set login** was filled in with the account's name as the user, which a Redis with a password alone (`requirepass`) refuses; it is filled in with `default`, Redis's own user, and says to name an ACL user instead.
 - The SSH menu of machines left at `q`, as JumpServer's does, but its help line named only Ctrl-D; it says `q or Ctrl-D quit`.
 - In Chinese, the terminal's toolbar had two buttons named 共享, **Share** and the list of shares beside it; the list is 共享列表.
