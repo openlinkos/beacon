@@ -2869,6 +2869,19 @@ dialog.drawer[open] {
   width: 100%;
 }
 
+/* A secret field with Show beside it. */
+.secret-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.secret-input input {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+}
+
 /* A search box in a column (a form, a tree) takes the column's width, not the toolbar's basis. */
 .form-field .search-input-wrap, .tree-search {
   flex: none;

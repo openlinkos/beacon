@@ -202,9 +202,7 @@ button.mon-fold:focus-visible { outline: 2px solid var(--accent-ring); }
 .sp-canvas { max-width: 860px; gap: 16px; }
 .sp-hero, .sp-group, .sp-foot, .sp-pinned { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); background: var(--surface); }
 .channel-templates { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
-.secret-input { display: flex; align-items: center; gap: 6px; }
 .callout-success { background: var(--success-soft); color: var(--success); }
-.secret-input input { flex: 1; min-width: 0; }
 .channel-templates code { font-size: 12px; }
 .channel-templates .mono { font-family: var(--font-mono); font-size: 12px; }
 .channel-templates-open { align-self: flex-start; margin-top: 4px; }

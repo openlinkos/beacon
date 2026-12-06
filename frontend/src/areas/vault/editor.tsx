@@ -7,7 +7,7 @@ import { Icon } from '../../icons'
 import { api, ApiError, errorText } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { readQR } from '../../lib/qrscan'
-import { Field, Modal, toast } from '../../ui'
+import { Field, Modal, SecretInput, toast } from '../../ui'
 import { HistoryButton, UsernameGeneratorInline } from './generator'
 import { defaultPasswordOptions, generatePassword, itemTypes, rememberGenerated, strengthOf, typeOf } from './shared'
 import type { APICredential, Card, Collection, CustomField, Folder, Identity, Item, ItemType, Login, PasswordOptions, SSHKey, URIEntry } from './shared'
@@ -134,10 +134,14 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
     }
   }
 
-  const input = (id: string, label: string, value: string | undefined, onChange: (v: string) => void, extra: { type?: string; mono?: boolean; help?: string; placeholder?: string; auto?: string } = {}) => (
+  const input = (id: string, label: string, value: string | undefined, onChange: (v: string) => void, extra: { secret?: boolean; mono?: boolean; help?: string; placeholder?: string } = {}) => (
     <Field label={label} htmlFor={id} help={extra.help}>
-      <input id={id} type={extra.type ?? 'text'} className={extra.mono ? 'mono' : undefined} value={value ?? ''} placeholder={extra.placeholder}
-        autoComplete={extra.auto ?? 'off'} spellCheck={false} onChange={e => onChange(e.target.value)} />
+      {extra.secret
+        ? <SecretInput id={id} mono={extra.mono} value={value ?? ''} placeholder={extra.placeholder} onChange={onChange} />
+        : (
+          <input id={id} className={extra.mono ? 'mono' : undefined} value={value ?? ''} placeholder={extra.placeholder}
+            autoComplete="off" spellCheck={false} onChange={e => onChange(e.target.value)} />
+        )}
     </Field>
   )
 
@@ -178,8 +182,7 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
               onUse={v => { setIn('login', 'username', v); setUsernames(false) }} />}
             <Field label={t('Password')} htmlFor="vi-password" help={secretHint}>
               <div className="vault-input-with">
-                <input id="vi-password" type="password" className="mono" value={d.login.password ?? ''} autoComplete="new-password"
-                  onChange={e => setIn('login', 'password', e.target.value)} />
+                <SecretInput id="vi-password" mono value={d.login.password ?? ''} onChange={v => setIn('login', 'password', v)} />
                 <button type="button" className="button" onClick={() => setGenerator(g => !g)} aria-expanded={generator}>
                   <Icon name="wand" size="xs" />
                   <span>{t('Generate')}</span>
@@ -227,11 +230,11 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
           <Section title={t(typeOf('card').label)}>
             {input('vi-holder', t('Cardholder'), d.card.cardholder_name, v => setIn('card', 'cardholder_name', v))}
             {input('vi-brand', t('Brand'), d.card.brand, v => setIn('card', 'brand', v), { placeholder: 'Visa' })}
-            {input('vi-number', t('Number'), d.card.number, v => setIn('card', 'number', v), { mono: true, help: secretHint })}
+            {input('vi-number', t('Number'), d.card.number, v => setIn('card', 'number', v), { secret: true, mono: true, help: secretHint })}
             <div className="form-row">
               {input('vi-month', t('Expiry month'), d.card.exp_month, v => setIn('card', 'exp_month', v), { placeholder: '12' })}
               {input('vi-year', t('Expiry year'), d.card.exp_year, v => setIn('card', 'exp_year', v), { placeholder: '2030' })}
-              {input('vi-code', t('Security code'), d.card.code, v => setIn('card', 'code', v), { type: 'password', help: secretHint })}
+              {input('vi-code', t('Security code'), d.card.code, v => setIn('card', 'code', v), { secret: true, help: secretHint })}
             </div>
           </Section>
         )}
@@ -294,7 +297,7 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
               </Field>
               {input('vi-header', t('Header'), d.api.header_name, v => setIn('api', 'header_name', v), { mono: true, placeholder: 'Authorization', help: t('Empty: Authorization: Bearer') })}
             </div>
-            {input('vi-secret', t('Secret'), d.api.secret, v => setIn('api', 'secret', v), { type: 'password', mono: true, help: secretHint, auto: 'new-password' })}
+            {input('vi-secret', t('Secret'), d.api.secret, v => setIn('api', 'secret', v), { secret: true, mono: true, help: secretHint })}
           </Section>
         )}
 
@@ -327,10 +330,13 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
                     <option value="password">{t('Password')}</option>
                   </select>
                 )}
-                {(f.type === 'text' || f.type === 'hidden') && (
-                  <input type={f.type === 'hidden' ? 'password' : 'text'} value={f.value ?? ''} aria-label={t('Value')}
-                    placeholder={f.type === 'hidden' && editing ? t('Unchanged') : ''} autoComplete="off"
+                {f.type === 'text' && (
+                  <input value={f.value ?? ''} aria-label={t('Value')} autoComplete="off"
                     onChange={e => set('fields', d.fields.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
+                )}
+                {f.type === 'hidden' && (
+                  <SecretInput value={f.value ?? ''} label={t('Value')} placeholder={editing ? t('Unchanged') : ''}
+                    onChange={v => set('fields', d.fields.map((x, j) => (j === i ? { ...x, value: v } : x)))} />
                 )}
                 <button type="button" className="icon-button" aria-label={t('Remove')} onClick={() => set('fields', d.fields.filter((_, j) => j !== i))}>
                   <Icon name="x" size="xs" />
