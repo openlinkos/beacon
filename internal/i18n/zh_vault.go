@@ -682,4 +682,19 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	// exporting the whole organisation
 	"Every collection (the organisation)": "全部集合（整个组织）",
 	"Every shared item, with the collections it is in, as Bitwarden's organisation export. Personal vaults are not in it. The alert chat is told.": "所有共享条目及其所在集合，与 Bitwarden 的组织导出相同。不含个人密码库。告警群会收到通知。",
+
+	// counts of one
+	"Show the earlier password":               "显示 1 个旧密码",
+	"Its attachment stays with the original.": "它的 1 个附件留在原条目上。",
+	"1 item imported":                         "已导入 1 个条目",
+	"Import 1 item":                           "导入 1 个条目",
+	"1 item exported":                         "已导出 1 个条目",
+	"1 item · changed {when}":                 "1 个条目 · {when} 修改",
+	"1 item taken over {when}":                "于 {when} 接管了 1 个条目",
+	"1 item moved to {where}":                 "已把 1 个条目移到 {where}",
+	"1 view left.":                            "还可查看 1 次。",
+	"seen once":                               "出现过 1 次",
+	"1 attachment is not in the file: download it from its item":                                           "文件中不含 1 个附件：请在相应条目中下载",
+	"1 card, identity or SSH key is not in the CSV file: export JSON for it":                               "有 1 个银行卡、身份或 SSH 密钥不在 CSV 文件中：请用 JSON 导出它",
+	"1 passkey is not in the file: its private key leaves Beacon only in a password-protected JSON export": "1 个通行密钥不在文件中：它的私钥只会随有密码保护的 JSON 导出离开 Beacon",
 }

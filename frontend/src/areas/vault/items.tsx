@@ -732,7 +732,7 @@ export function ItemDetail({ id, listed, folders, collections, onBack, onEdit, o
             )
             : (
               <button type="button" className="button btn-sm" onClick={() => void toggle('history', 'password_history')}>
-                {t('Show {count} earlier passwords', { count: item.password_history_count ?? 0 })}
+                {item.password_history_count === 1 ? t('Show the earlier password') : t('Show {count} earlier passwords', { count: item.password_history_count ?? 0 })}
               </button>
             )}
         </section>

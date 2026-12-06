@@ -185,7 +185,7 @@ export function ImportPage() {
     try {
       const out = await api.post<Preview>(commit ? '/vault/import' : '/vault/import/preview', body())
       if (commit) {
-        toast(t('{count} items imported', { count: out.imported ?? 0 }))
+        toast(out.imported === 1 ? t('1 item imported') : t('{count} items imported', { count: out.imported ?? 0 }))
         setPreview(null)
         setContent('')
         setFile('')
@@ -233,7 +233,7 @@ export function ImportPage() {
           <button type="submit" className="button" disabled={busy || content.trim() === ''}>{t('Preview')}</button>
           {preview && (
             <button type="button" className="button primary" disabled={busy || preview.total === 0} onClick={e => void run(e as unknown as FormEvent, true)}>
-              {t('Import {count} items', { count: preview.total })}
+              {preview.total === 1 ? t('Import 1 item') : t('Import {count} items', { count: preview.total })}
             </button>
           )}
         </div>
@@ -289,10 +289,10 @@ export function ExportPage() {
         ...(scope === organisation ? { organization: true } : { collection_id: scope || undefined }),
       })
       downloadText(out.filename, out.content, format === 'csv' ? 'text/csv' : 'application/json')
-      toast(t('{count} items exported', { count: out.items }))
-      if (out.items_left_out) toast(t('{count} cards, identities and SSH keys are not in the CSV file: export JSON for them', { count: out.items_left_out }), 'info')
-      if (out.attachments_left_out) toast(t('{count} attachments are not in the file: download them from their items', { count: out.attachments_left_out }), 'info')
-      if (out.passkeys_left_out) toast(t('{count} passkeys are not in the file: their private keys leave Beacon only in a password-protected JSON export', { count: out.passkeys_left_out }), 'info')
+      toast(out.items === 1 ? t('1 item exported') : t('{count} items exported', { count: out.items }))
+      if (out.items_left_out) toast(out.items_left_out === 1 ? t('1 card, identity or SSH key is not in the CSV file: export JSON for it') : t('{count} cards, identities and SSH keys are not in the CSV file: export JSON for them', { count: out.items_left_out }), 'info')
+      if (out.attachments_left_out) toast(out.attachments_left_out === 1 ? t('1 attachment is not in the file: download it from its item') : t('{count} attachments are not in the file: download them from their items', { count: out.attachments_left_out }), 'info')
+      if (out.passkeys_left_out) toast(out.passkeys_left_out === 1 ? t('1 passkey is not in the file: its private key leaves Beacon only in a password-protected JSON export') : t('{count} passkeys are not in the file: their private keys leave Beacon only in a password-protected JSON export', { count: out.passkeys_left_out }), 'info')
       setPassword('')
     } catch (err) {
       if (lockedBy(err)) return
@@ -578,7 +578,7 @@ export function ReportsPage() {
             {!r.exposed_enabled && <p className="vault-report-off">{t('The check is switched off, so Beacon asks nothing outside. An owner can switch it on below.')}</p>}
             {r.exposed_enabled && !r.exposed && <button type="button" className="button" onClick={() => setExposed(true)}>{t('Check now')}</button>}
             {r.exposed && (r.exposed.length === 0 ? <p className="vault-ok"><Icon name="check-circle" size="xs" /> {t('None found.')}</p>
-              : <ul>{r.exposed.map(i => link(i, t('seen {count} times', { count: i.count ?? 0 })))}</ul>)}
+              : <ul>{r.exposed.map(i => link(i, i.count === 1 ? t('seen once') : t('seen {count} times', { count: i.count ?? 0 })))}</ul>)}
           </section>
         </>
       )}
