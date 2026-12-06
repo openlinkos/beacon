@@ -390,7 +390,7 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Watch":                                            "观看",
 	"Watch and type":                                   "观看并输入",
 	"Share":                                            "共享",
-	"Shares":                                           "共享",
+	"Shares":                                           "共享列表",
 	"Share this live session":                          "共享这个进行中的会话",
 	"Share with":                                       "共享给",
 	"A person":                                         "某个人",
