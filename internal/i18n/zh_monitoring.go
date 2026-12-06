@@ -841,6 +841,7 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"SMSEagle":                 "SMSEagle",
 	"Sending domain":           "发信域名",
 	"Account email":            "账号邮箱",
+	"Sender":                   "发送方",
 	"Sender name":              "发送方名称",
 	"Sender name or number":    "发送方名称或号码",
 	"SMS type":                 "短信类型",
