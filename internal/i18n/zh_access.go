@@ -27,6 +27,7 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Add a machine, or change its accounts, groups, labels, note or critical flag.":                           "添加机器，或修改它的账号、分组、标签、备注和核心标记。",
 	"Follow a job on several machines: each one's output so far; stop it.":                                    "跟进在多台机器上运行的作业：每台到目前为止的输出；也可以停止它。",
 	"A person ended this session":                                                                             "有人结束了这个会话",
+	"%s ended this session: %s":                                                                               "%s 结束了这个会话：%s",
 	"The access rules do not give you a shell on this machine as this account":                                "访问规则不允许你以这个账号在这台机器上打开 shell",
 	"{name} renamed":            "{name} 已重命名",
 	"{ok} of {count} succeeded": "{count} 台中 {ok} 台成功",

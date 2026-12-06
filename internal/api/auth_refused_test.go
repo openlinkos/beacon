@@ -10,6 +10,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/sshgate"
+	"github.com/openlinkos/beacon/internal/store"
 )
 
 // TestAuthRefusedHasItsCode: a machine that refuses the account's certificate answers 503 with a code of
@@ -35,5 +36,20 @@ func TestAuthRefusedHasItsCode(t *testing.T) {
 	}
 	if code, _ := terminalFailure(i18n.EN, fmt.Errorf("%w: web-1: connection refused", sshgate.ErrUnreachable)); code != "machine.unreachable" {
 		t.Errorf("an unreachable machine: %s", code)
+	}
+}
+
+// TestTerminatedSaysWho: a browser terminal whose session a person ended says who ended it and why, as
+// the session's record has them, in the person's language; without a name on record, that a person did.
+func TestTerminatedSaysWho(t *testing.T) {
+	rec := store.SessionRecord{StoppedBy: "alice", StopReason: "maintenance window"}
+	if got := terminatedMessage(i18n.EN, rec); got != "alice ended this session: maintenance window" {
+		t.Errorf("English: %q", got)
+	}
+	if got := terminatedMessage(i18n.ZH, rec); got == terminatedMessage(i18n.EN, rec) || !strings.Contains(got, "alice") || !strings.Contains(got, "maintenance window") {
+		t.Errorf("Chinese: %q", got)
+	}
+	if got := terminatedMessage(i18n.EN, store.SessionRecord{}); got != "A person ended this session" {
+		t.Errorf("no name on record: %q", got)
 	}
 }
