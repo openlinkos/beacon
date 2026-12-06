@@ -90,7 +90,7 @@ components:
             machine.changed, machine.version_not_found, machine.gateway_in_use, machine.telnet, machine.telnet_sign_in,
             kube.no_cluster, kube.forbidden, kube.plugin, kube.exists, kube.changed, kube.unavailable, kube.paused, kube.credential, kube.spdy, kube.upgrade, kube.unreachable,
             file.not_found, file.not_regular, file.binary, file.too_large, file.changed, edit.no_match, edit.ambiguous,
-            session.not_found, session.recording_unavailable,
+            session.not_found, session.recording_unavailable, command.not_found, transfer.not_found,
             config.not_found, config.invalid, config.conflict, monitor.not_found, monitor.unavailable, monitor.not_probed, channel.not_found, channel.exists, status.not_found, maintenance.not_found, maintenance.ended,
             token.too_soon, token.not_renewable, token.not_found, token.not_revocable, token.forbidden, machine.disconnected,
             probe.busy, probe.not_found, probe.unavailable, probe.not_recorded, user.not_found, user.last_owner, group.not_found, group.exists, group.member_unknown, group.not_member, link.not_found, link.expired, link.withdrawn, link.failed, setup.done, user.bad_username, user.reserved, user.exists, key.not_found, key.exists,
@@ -1045,6 +1045,8 @@ components:
         database: {type: string, description: "sql: the database it went to, as the client asked for it"}
         database_user: {type: string, description: "sql: the database user the client signed in as"}
         prepared: {type: boolean, description: "sql: a statement prepared to run later, perhaps many times; recorded once, when prepared"}
+        run: {type: string, description: "The agent run the client said it acted for (X-Beacon-Run, BEACON_RUN, an MCP tool's run), as given"}
+        reason: {type: string, description: "Why, in the client's words (one line, at most 500 characters, cleaned), as given"}
     TransferRecord:
       type: object
       properties:
@@ -1065,6 +1067,111 @@ components:
         result: {type: string, enum: [ok, failed, denied]}
         error: {type: string}
         protocol: {type: string, enum: [sftp, scp, rsync, tool]}
+        run: {type: string, description: The agent run the client said it acted for, as given}
+        reason: {type: string, description: Why, in the client's words, as given}
+        sha256_before: {type: string, description: "A file written: the SHA-256 of what it was, when Beacon could know it"}
+        sha256_after: {type: string, description: "A file written: the SHA-256 of what it became, when Beacon could know it"}
+        new_file: {type: boolean, description: There was no file before}
+        diff: {type: boolean, description: "A unified diff of the change is kept: GET /file-transfers/{id}/diff"}
+        diff_omitted: {type: string, enum: [secret, binary, too_large, unknown], description: "Why no diff is kept: secret is a file whose name says it holds secrets (contents not kept, hashes only)"}
+    CommandOutput:
+      type: object
+      description: A page of one command's output, cleaned of terminal codes
+      properties:
+        seq: {type: integer}
+        session: {type: string}
+        machine: {type: string}
+        kind: {type: string}
+        command: {type: string}
+        exit: {type: integer}
+        run: {type: string}
+        reason: {type: string}
+        stream: {type: string, enum: [output, stdout, stderr]}
+        source: {type: string, enum: [transcript, recording, none], description: "Where it was read from: the sealed transcript, or the recording between this command and the next"}
+        output: {type: string}
+        offset: {type: integer, description: Characters into the stream where this page starts}
+        total: {type: integer, description: Characters in the stream}
+        next_offset: {type: integer, description: Where the next page starts; absent at the end}
+        stderr_chars: {type: integer, description: "With stdout: how many characters of stderr there are to read"}
+        truncated: {type: boolean, description: Beacon's capture of it was cut at its limit}
+        replay: {type: string, description: The session's page, from where the command starts}
+        at: {type: number, description: Seconds into the recording where it starts}
+        note: {type: string, description: "Why there is no output (a SQL statement has none on record; an open session), or what to know of it"}
+    FileDiff:
+      type: object
+      properties:
+        seq: {type: integer}
+        time: {type: string, format: date-time}
+        session: {type: string}
+        machine: {type: string}
+        actor: {type: string}
+        path: {type: string}
+        protocol: {type: string}
+        run: {type: string}
+        reason: {type: string}
+        sha256_before: {type: string}
+        sha256_after: {type: string}
+        new_file: {type: boolean}
+        diff: {type: string, description: A unified diff of the change}
+        diff_omitted: {type: string, enum: [secret, binary, too_large, unknown]}
+        note: {type: string}
+    TimelineEvent:
+      type: object
+      description: >-
+        One entry of a timeline. kind is started, notified, buzzed, pushover, notification, acknowledged, silenced, silence_ended,
+        agent, agent_run, probe_now, resolved (the kind alert), note, change, heartbeat or monitor (the kind monitor), session,
+        command, sql, file, kube, secret, sign_in or config. session, command, transfer and audit are the ids to read more.
+      properties:
+        at: {type: string, format: date-time}
+        kind: {type: string}
+        by: {type: string}
+        via: {type: string}
+        text: {type: string}
+        type: {type: string}
+        machine: {type: string}
+        service: {type: string}
+        target: {type: string}
+        id: {type: string}
+        result: {type: string}
+        exit: {type: integer}
+        url: {type: string}
+        related: {type: string}
+        phase: {type: string, enum: [before, during, after]}
+        run: {type: string}
+        reason: {type: string}
+        summary: {type: string}
+        alert: {type: string}
+        session: {type: string}
+        command: {type: integer, description: "The command record's seq: GET /commands/{seq}/output"}
+        transfer: {type: integer, description: "The file transfer's seq: GET /file-transfers/{id}/diff"}
+        audit: {type: integer, description: The audit entry's seq in the hash chain}
+        replay: {type: string}
+        diff: {type: boolean}
+    TimelinePage:
+      type: object
+      properties:
+        window:
+          type: object
+          properties:
+            from: {type: string, format: date-time}
+            to: {type: string, format: date-time}
+        alert: {type: object}
+        kinds: {type: array, items: {type: string}}
+        untrusted: {type: object}
+        events: {type: array, items: {$ref: "#/components/schemas/TimelineEvent"}}
+        next: {type: string, description: The cursor of the next page; absent at the end}
+    TimelineQuery:
+      type: object
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        machines: {type: array, items: {type: string}}
+        cluster: {type: string}
+        actor: {type: string}
+        run: {type: string}
+        alert: {type: string}
+        before: {type: string}
+        kinds: {type: array, items: {type: string, enum: [alert, monitor, change, session, command, file, sql, kube, secret, sign_in, config, note]}}
     Job:
       type: object
       properties:
@@ -1199,6 +1306,9 @@ components:
         target: {type: string, description: "What it touched; cluster:NAME for a Kubernetes cluster"}
         detail: {type: string}
         kube: {$ref: "#/components/schemas/KubeRequest"}
+        seq: {type: integer, description: The entry's place in the hash chain}
+        run: {type: string, description: The agent run the caller said it acted for, as given}
+        reason: {type: string, description: Why, in the caller's words, as given}
     KubeRequest:
       type: object
       description: >-
@@ -1419,6 +1529,9 @@ components:
             name: {type: string, description: The database}
             statements: {type: integer}
             unrecorded: {type: string, enum: [encrypted, compressed, unknown_protocol, too_large, dropped], description: "encrypted: TLS or GSSAPI encryption; compressed: MySQL's compressed protocol; unknown_protocol: not the protocol expected; too_large: a message to read over 1 MiB; dropped: Beacon fell behind the connection"}
+        run: {type: string, description: "The agent run the client said the session was for (X-Beacon-Run, ssh -o SetEnv=BEACON_RUN=…, an MCP tool's run), as given"}
+        reason: {type: string, description: "Why, in the client's words (X-Beacon-Reason, BEACON_REASON, an MCP tool's reason), as given"}
+        diffs: {type: integer, description: How many file diffs the session keeps beside its recording}
     SessionShare:
       type: object
       description: >-
@@ -5100,6 +5213,99 @@ paths:
                   total: {type: integer}
             text/csv:
               schema: {type: string}
+        default: {$ref: "#/components/responses/Error"}
+  /file-transfers/{id}/diff:
+    get:
+      tags: [Machines & SSH]
+      summary: What a file transfer kept of the file it wrote
+      description: >-
+        Scope: sessions:read or machines:ssh, and the transfer's session visible to the caller in detail, as on its own routes
+        (transfer.not_found otherwise). The SHA-256 of the file before and after, whether it was new, and the unified diff, kept
+        for a text file of at most 256 KiB written through the tools, the console's file manager or an SFTP or scp upload. A file
+        whose name says it holds secrets (.env, id_rsa, *.key and the like) keeps its hashes only: diff_omitted secret.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}, description: The transfer's seq}
+      responses:
+        "200":
+          description: The transfer's file change
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FileDiff"}
+        default: {$ref: "#/components/responses/Error"}
+  /commands/{seq}/output:
+    get:
+      tags: [Machines & SSH]
+      summary: A page of one command's output
+      description: >-
+        Scope: sessions:read, machines:ssh or kubernetes:access, and the command's session visible to the caller in detail
+        (command.not_found otherwise). Read from the session's sealed transcript (a command, a job, a line typed at a Telnet
+        device, a shell command its integration delimited) or from its recording between this command and the next (any other
+        shell command), cleaned of terminal codes; nothing is copied into the store. A SQL statement has no output on record:
+        note says so. Long output comes in pages: next_offset continues it.
+      parameters:
+        - {name: seq, in: path, required: true, schema: {type: integer}}
+        - {name: stream, in: query, schema: {type: string, enum: [stdout, stderr, output]}, description: "A command's stdout (the default) or stderr; a shell command has one stream, output"}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0}, description: Characters to skip}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200000, default: 30000}, description: Characters to return}
+      responses:
+        "200":
+          description: A page of the output
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CommandOutput"}
+        default: {$ref: "#/components/responses/Error"}
+  /timeline:
+    get:
+      tags: [Governance]
+      summary: What happened, in time order, for any window
+      description: >-
+        Scope: status:read, sessions:read, machines:ssh or kubernetes:access; each reader sees what the records' own routes show
+        them (alerts, changes, monitors and the audit log with status:read; sessions by their machine access, their commands and
+        transfers with sessions:read or machines:ssh; sign-ins: an administrator every one, a person their own). Events of every
+        kind in time order: the alert groups and what was done about them, changes, monitors' changes of state, sessions, commands
+        and SQL statements, file transfers, requests to Kubernetes clusters, uses of the vault, sign-ins and the rest of the audit
+        log. Each carries who, how, the agent run and its reason, what it touched, a one-line summary, and the ids to read more.
+        Paged with a cursor.
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date-time}, description: "The window's start; an hour before to by default"}
+        - {name: to, in: query, schema: {type: string, format: date-time}, description: "The window's end; now by default. The window is at most 7 days"}
+        - {name: machine, in: query, schema: {type: string}, description: "Only these machines' events; give several, or comma-separated"}
+        - {name: cluster, in: query, schema: {type: string}, description: Only this Kubernetes cluster's requests and sessions}
+        - {name: actor, in: query, schema: {type: string}, description: "A person (with their agents), person / agent, an agent or a token"}
+        - {name: run, in: query, schema: {type: string}, description: "An agent run (ALERT/DELIVERY, or one id): everything it did, over its alert's window when from and to are left out"}
+        - {name: alert, in: query, schema: {type: string}, description: "An alert group: its window, its machines and services"}
+        - {name: before, in: query, schema: {type: string}, description: "With alert: how long before it started the window opens; 30m by default, at most 24h"}
+        - {name: kinds, in: query, schema: {type: string}, description: "Comma-separated: alert, monitor, change, session, command, file, sql, kube, secret, sign_in, config, note"}
+        - {name: cursor, in: query, schema: {type: string}, description: next of the page before}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 100}}
+      responses:
+        "200":
+          description: A page of the timeline
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TimelinePage"}
+        default: {$ref: "#/components/responses/Error"}
+  /timeline/export:
+    post:
+      tags: [Governance]
+      summary: The incident bundle of a timeline
+      description: >-
+        Scope as GET /timeline; the body takes the same filters as JSON (none: the last hour). A zip holding timeline.json; for
+        each session in it its recording (recording.cast), its transcript and its commands' outputs; the files' diffs; the audit
+        entries with the chain's links to the nearest signed checkpoint; and MANIFEST.json with the SHA-256 of every file and how
+        to check them. It holds what the caller may see, at most 20,000 events and 256 MiB: what is cut is named in the manifest.
+        The export is on the audit log (timeline_export) before it is given; audit.not_recorded when it cannot be.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TimelineQuery"}
+      responses:
+        "200":
+          description: The bundle
+          content:
+            application/zip:
+              schema: {type: string, format: binary}
         default: {$ref: "#/components/responses/Error"}
   /jobs:
     get:
