@@ -91,11 +91,30 @@ When Beacon refuses a request, `kubectl` prints Beacon's reason as the cluster's
 Error from server (Forbidden): beacon: no access rule lets alice / claude-code use cluster prod (a rule that selects the cluster); clusters you may use: staging
 ```
 
+## Work in the console {#console}
+
+A person works with a cluster in the browser too, as with Headlamp, Lens or the Kubernetes Dashboard. **Kubernetes clusters** lists the clusters; **Open**, beside one you may use, opens its pages:
+
+- **Its objects, kind by kind** (`/workspace/clusters/prod/pods`): namespaces, nodes and events; pods, Deployments, StatefulSets, DaemonSets, Jobs and CronJobs; Services and Ingresses; ConfigMaps and Secrets. A list has the columns `kubectl get` prints, as the cluster's API server prints them (a pod's ready containers, status, restarts, age and node), is filtered by namespace and searched by name. A list of Secrets has their names, types and how many values they hold, never the values.
+- **An object's page**: its YAML, as `kubectl get -o yaml` shows it, without the managed fields. **Edit** shows the object as JSON, which **Apply** sends as it is, an update as `kubectl replace` sends one: the cluster refuses it if the object changed since it was read. **Delete** asks first, as any console does. A Deployment or a StatefulSet has **Scale**; a Deployment, a StatefulSet or a DaemonSet has **Restart**, which changes its pod template as `kubectl rollout restart` does.
+- **A pod's logs**: choose the container, how many of the last lines, the previous container's logs and timestamps; **Follow** streams them as `kubectl logs -f` does; search keeps the lines that match; **Download** saves the whole log.
+- **A terminal in a pod**: a shell in the container you choose (`sh` unless you name another command), in the same terminal as the machines' terminal, with your font and theme.
+
+Every one of these is a request through the same proxy as `kubectl`'s, for you, by the console's way to it: `/api/v1/kubernetes/clusters/prod/proxy/…`, the Kubernetes API's own path under the cluster ([API reference](../reference/api.md#kubernetes-clusters)). It takes only your console session, from Beacon's own pages and with the session's secret on every request, reads too, so no other page, and no link followed to it, gets anything of a cluster. From there it is `kubectl`'s way:
+
+- the same checks: the scope `kubernetes:access`, an access rule that selects the cluster, and the pause switch;
+- the same credential, the one Beacon keeps, which the browser never sees;
+- the same record: each request an audit entry (`kube_request`, via `console`), a write with its body and Secrets' values redacted; the terminal a session of kind `kube_exec`, recorded, watched live and ended in **Sessions**, replayed there and on the timeline.
+
+What a cluster lets you do is its RBAC's, for the identity Beacon keeps or, with impersonation, for you: Beacon adds no rule of its own. The YAML shows a Secret's values as `kubectl get -o yaml` does, encoded, when the cluster lets you read them. An edit is JSON because the Kubernetes API takes JSON as it is and the record keeps a write's body only as JSON; Beacon writes the YAML you read itself, without a library, and does not read YAML back.
+
+On the timeline, a request to a cluster, a session in a pod and a command there name the `cluster` and carry a `page`, the console's page of what they touched: the object a request named, a pod's logs for its logs, the kind it listed, the session's pod, or the cluster. **Open in the cluster** follows it.
+
 ## What is recorded {#record}
 
 Everything is read through the routes the record already has, so a person or an agent can reconstruct what happened:
 
-- **Every request** is an audit entry (`GET /api/v1/audit?action=kube_request&target=cluster:prod`) with who (the person, or `person / agent`), `via` `kube`, and in its `kube` field the cluster, the verb as Kubernetes reads it (`get`, `list`, `watch`, `create`, `patch`, `delete`…), the API group, version, resource, subresource, namespace and name, the path, the status the cluster answered, the duration, the bytes, the agent run and the `kubectl` version. A refused request has the code Beacon refused it with.
+- **Every request** is an audit entry (`GET /api/v1/audit?action=kube_request&target=cluster:prod`) with who (the person, or `person / agent`), `via` `kube` (`console` for the console's), and in its `kube` field the cluster, the verb as Kubernetes reads it (`get`, `list`, `watch`, `create`, `patch`, `delete`…), the API group, version, resource, subresource, namespace and name, the path, the status the cluster answered, the duration, the bytes, the agent run and the `kubectl` version. A refused request has the code Beacon refused it with.
 - **Watches and logs followed** have an entry as they start (`kube_stream`) and one as they end, with how long they streamed.
 - **Writes** (`create`, `update`, `patch`, `delete`) keep their body, as JSON. Every Secret's `data` and `stringData` values, the `kubectl.kubernetes.io/last-applied-configuration` annotation of a Secret (which repeats them), every value of a JSON patch to a Secret and every TokenReview's token are replaced by `(redacted)`. A body over 128 KiB, or not JSON (protobuf, YAML), is not kept; `body_omitted` says why. Answers are never kept.
 - **exec and attach** are sessions of the bastion (kind `kube_exec` or `kube_attach`, machine `cluster:prod`, with `namespace`, `pod` and `container`): recorded as asciicast v3 with what was typed (stdin), printed (stdout and stderr) and every resize, and the exit status. They show in **Sessions**, can be watched live and ended there (`POST /api/v1/sessions/{id}/terminate`), and replay as SSH sessions do. The command an exec runs is a command record (`GET /api/v1/commands?kind=kube_exec`). Nothing passes unrecorded: a recording that cannot be written, or reaches its 16 MiB limit, closes the session.
@@ -149,4 +168,5 @@ subjects:
 - exec and attach over SPDY (`kubectl` before 1.30, or with `KUBECTL_REMOTE_COMMAND_WEBSOCKETS=false`) are refused with `kube.spdy`: Beacon records them only over WebSocket.
 - Upgrades other than a pod's exec, attach and port-forward (a WebSocket to a service through `proxy`) are refused with `kube.upgrade`; plain `proxy` requests pass and are recorded.
 - A session in a pod cannot be shared; it can be watched and ended.
-- The console has no terminal or file manager for pods yet; people use `kubectl`.
+- The console browses the kinds listed in [Work in the console](#console); others, custom resources among them, are reached with `kubectl`. It has no file manager for pods, no port-forward, and no attach to a running container; `kubectl cp`, `port-forward` and `attach` through Beacon do these, recorded as above.
+- The console's terminal finds the session it opened among your live sessions in the pod, to link to it; with two shells open in the same container, the link may name the other.
