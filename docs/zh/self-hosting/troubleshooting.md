@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-bb010d96
+sourceHash: sha256-22e987f0
 ---
 
 # 常见问题
@@ -237,6 +237,7 @@ API 或 MCP 返回 401 或 403。或者 MCP 客户端说连不上，或者要求
 - **组件写的 `page` 标签只出现在内部监控上**。标为 `visibility: internal` 的监控，永远不会通过 `page` 支撑一个组件。警告是 `… which no public monitor carries …`。
 - **没有检测点在上报**。检测程序挂了，或者连不上网关：见[检测点没有数据](#a-probe-location-shows-no-data)。
 - **VictoriaMetrics 没有应答**。日志里会有 `status pages: reading the probes failed`。
+- **推送监控或分组还没有判定结果**。Beacon 开始判定它以来，它的任务还没推送过，或者它已暂停。若 VictoriaMetrics 拒绝 Beacon 自己的写入，日志里会有 `the monitors' state could not be written to VictoriaMetrics`。
 
 检测点开始上报之前的日子会一直是灰色。过去的某一天，在它结束后的六小时内还会重新计算，好把线路中断期间检测点暂存的结果算进去。规则详见[状态页](../guide/status-pages.md)。
 

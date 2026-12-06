@@ -11,6 +11,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - Adding a monitor takes fewer steps, as in Uptime Kuma: a new monitor with no name is named after its URL's host, or its target, and the form's **Cancel** and **Add monitor** (or **Save**) stay at the foot of the window, with the reason a save was refused beside them, rather than below every section.
 - A new notification channel with no name is named after its kind. A secret field shows what was typed on **Show**; what was saved is never sent back. A test's result says in colour whether it was sent.
 - The overview of a Beacon with no monitors says so and offers **Add monitor**.
+- Status pages show push monitors and groups, as Uptime Kuma's show every monitor: their state now and 90 days of history, from what Beacon judged of them. Every minute Beacon writes each one's state to VictoriaMetrics as `beacon_monitor_up` (`job="beacon"`, 1 up, 0 down), where the pages read it; probed monitors are shown from the probes' agreement as before. Before, such a component always said **No data**. Its days start from the upgrade.
 
 #### Fixed
 
