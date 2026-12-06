@@ -159,11 +159,11 @@ type window struct {
 func (s *Service) windows(p *Page, now time.Time, source store.MaintenanceSnapshot) []window {
 	oldest := dayStart(now, s.d.Location, Days-1)
 	var out []window
-	add := func(id, title, desc string, comps []string, start, end time.Time, covers bool) {
+	add := func(id, title, desc string, comps []string, start, end time.Time, covers, open bool) {
 		if len(comps) == 0 || end.Before(oldest) || !end.After(start) {
 			return
 		}
-		w := window{Window: Window{ID: id, Title: title, Description: desc, Components: comps, Starts: start.UTC(), Ends: end.UTC()},
+		w := window{Window: Window{ID: id, Title: title, Description: desc, Components: comps, Starts: start.UTC(), Ends: end.UTC(), UntilEnded: open},
 			start: start, end: end, covers: covers}
 		switch {
 		case now.Before(start):
@@ -182,12 +182,13 @@ func (s *Service) windows(p *Page, now time.Time, source store.MaintenanceSnapsh
 		}
 		switch {
 		case m.Cancelled:
-		case m.Schedule != nil: // manual or recurring: the occurrence now, or the next one
+		case m.Schedule != nil && m.Schedule.Strategy != store.MaintenanceManual: // recurring: the occurrence now, or the next one
 			if start, end, ok := m.Occurrence(now); ok {
-				add(m.ID, m.Title, m.Description, componentsOf(p, m.Services), start, end, !m.ByAgent)
+				add(m.ID, m.Title, m.Description, componentsOf(p, m.Services), start, end, !m.ByAgent, false)
 			}
-		default:
-			add(m.ID, m.Title, m.Description, componentsOf(p, m.Services), m.StartsAt, m.End(), !m.ByAgent)
+		default: // one window; manual maintenance's lasts until it is ended, and is then listed as one that ended
+			open := m.Schedule != nil && m.Ended.IsZero()
+			add(m.ID, m.Title, m.Description, componentsOf(p, m.Services), m.StartsAt, m.End(), !m.ByAgent, open)
 		}
 	}
 	for _, sil := range source.Silences {
@@ -201,7 +202,7 @@ func (s *Service) windows(p *Page, now time.Time, source store.MaintenanceSnapsh
 				comps = append(comps, cm.Name)
 			}
 		}
-		add("s-"+sil.ID, strings.TrimSpace(c[len(bridge.MaintenancePrefix):]), "", comps, sil.StartsAt, sil.EndsAt, true)
+		add("s-"+sil.ID, strings.TrimSpace(c[len(bridge.MaintenancePrefix):]), "", comps, sil.StartsAt, sil.EndsAt, true, false)
 	}
 	order := map[string]int{"active": 0, "scheduled": 1, "completed": 2}
 	sort.SliceStable(out, func(i, j int) bool {

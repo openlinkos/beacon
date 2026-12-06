@@ -41,14 +41,14 @@
   {{range .Ongoing}}<article class="ol-panel bc-maint-card" data-tone="info">
     <div class="ol-panel-header"><h3 class="ol-panel-title">{{.Title}}</h3><span class="ol-badge ol-badge-info">{{iconSm "wrench"}}{{$.L.Ongoing}}</span></div>
     <div class="ol-panel-body">
-      <p class="ol-muted ol-text-sm">{{$.L.From}} <time datetime="{{.StartsISO}}">{{.Starts}}</time> {{$.L.Until}} <time datetime="{{.EndsISO}}">{{.Ends}}</time> · {{$.L.Affected}}: {{.Components}}</p>
+      <p class="ol-muted ol-text-sm">{{$.L.From}} <time datetime="{{.StartsISO}}">{{.Starts}}</time> {{if .UntilEnded}}{{$.L.UntilEnded}}{{else}}{{$.L.Until}} <time datetime="{{.EndsISO}}">{{.Ends}}</time>{{end}} · {{$.L.Affected}}: {{.Components}}</p>
       {{if .Description}}<p class="ol-text-pre">{{.Description}}</p>{{end}}
     </div>
   </article>{{end}}
   {{range .Upcoming}}<article class="ol-panel bc-maint-card">
     <div class="ol-panel-header"><h3 class="ol-panel-title">{{.Title}}</h3><span class="ol-badge">{{iconSm "calendar"}}{{$.L.Scheduled}}</span></div>
     <div class="ol-panel-body">
-      <p class="ol-muted ol-text-sm">{{$.L.From}} <time datetime="{{.StartsISO}}">{{.Starts}}</time> {{$.L.Until}} <time datetime="{{.EndsISO}}">{{.Ends}}</time> · {{$.L.Affected}}: {{.Components}}</p>
+      <p class="ol-muted ol-text-sm">{{$.L.From}} <time datetime="{{.StartsISO}}">{{.Starts}}</time> {{if .UntilEnded}}{{$.L.UntilEnded}}{{else}}{{$.L.Until}} <time datetime="{{.EndsISO}}">{{.Ends}}</time>{{end}} · {{$.L.Affected}}: {{.Components}}</p>
       {{if .Description}}<p class="ol-text-pre">{{.Description}}</p>{{end}}
     </div>
   </article>{{end}}

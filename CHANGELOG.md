@@ -4,6 +4,31 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+#### Added and changed
+
+- A group's page lists its monitors with their states, and names a failing member rather than its id; it no longer shows a response time, of which a group has none.
+- A new monitor's response-time chart draws its latest checks until the range has points enough of its own, rather than saying there are none for up to half an hour.
+- Adding a monitor takes fewer steps, as in Uptime Kuma: a new monitor with no name is named after its URL's host, or its target, and the form's **Cancel** and **Add monitor** (or **Save**) stay at the foot of the window, with the reason a save was refused beside them, rather than below every section.
+- A new notification channel with no name is named after its kind. A secret field shows what was typed on **Show**; what was saved is never sent back. A test's result says in colour whether it was sent.
+- The overview of a Beacon with no monitors says so and offers **Add monitor**.
+
+#### Fixed
+
+- A `dns` monitor asks for its name as written. The probe's resolver appended its search domains (`search` in `/etc/resolv.conf`, or the host's own domain) to a name that did not resolve and asked again, so a name that does not exist passed when `name.<domain>` resolved, under a wildcard for one.
+- The response-time chart showed its last point at the end of the step it averages, up to 15 minutes (an hour over 7 days) in the future; it is shown now.
+- Maintenance until ended said on the status pages, their JSON and their feed that it lasted until a year on, when it would stop on its own; it says it lasts until the work is done (`until_ended` in the JSON), and once ended it is listed with the time it ended rather than dropped.
+- A push monitor's page said how many probe locations report, and listed a location without a name. A push monitor is reported to, not checked from locations, and shows neither.
+- A paused monitor's last beat was green; it is grey.
+- A change of state after less than a second said "after 0s"; it says nothing of how long.
+- What the browser saw: the captions ran past their thumbnails. Each says where, what and when, one under the other.
+- A response time of four digits broke onto two lines on the monitor's page.
+- On a phone, the locations' results on a monitor's and an alert's page were squeezed into columns a word wide; each location is a block of its own.
+- An alert's page named its probe locations by their ids; it names them as the rest of the console does.
+- A keyword that did not appear was said as **Body did not match**; it is **Keyword not found**.
+- Maintenance until ended planned in the console started at the next full hour; it starts now unless a later start is given. The list showed its end as the time it started (02:00 – 02:00); it shows the start alone until it is ended, and an end on another day with its date.
+- A notification channel's message for a firing alert said its reason as a code (`Critical · http_status`) and named no location. It says the reason in words, in the configured language, and the failing locations by name: `Critical · Unexpected HTTP status · from Germany - Frankfurt, Japan - Tokyo`. The `reason` field of the signed webhook and the `{reason}` placeholder of a template keep the code.
+- The page of a monitor's alert said why and where in the English written for chat and agents (`from edge-1, edge-2: body`), and in Chinese not at all. It says them in words, in either language, from what each location sees: **Unexpected HTTP status · from Germany - Frankfurt, Japan - Tokyo**.
+
 ## 0.3.0
 
 ### rc.56 (2026-12-07)

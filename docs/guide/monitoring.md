@@ -13,7 +13,7 @@ The reference deployment runs commands as `docker exec beacon beacon …`.
 
 ## Add a monitor {#add-an-http-monitor}
 
-In the console, open **Monitors** and choose **Add monitor**. Choose its type, give it a name and a target, and choose the probe locations, how often it is checked and how many failures in a row it takes to count as down. The form shows each type's own settings. Saving takes effect at once: the monitor's page fills with checks within an interval.
+In the console, open **Monitors** and choose **Add monitor**. Choose its type, give it a target and a name (its URL's host, or its target, when left empty), and choose the probe locations, how often it is checked and how many failures in a row it takes to count as down. The form shows each type's own settings. Saving takes effect at once: the monitor's page fills with checks within an interval.
 
 Through the API, with a `config:write` credential:
 
@@ -40,7 +40,7 @@ If a service has one machine operators should open during an outage, set the mon
 | `browser` | An `http` or `https` URL | The page loads in a real Chromium within the timeout, its main document answers with an accepted status (`200-299` by default), and the keyword is in its text once its scripts ran, when set | `browser`: `accepted_status`, `keyword` (with `keyword_absent` it must not appear, with `keyword_regex` it is a regular expression), `ignore_tls`, `viewport_width` and `viewport_height` (1280 by 720 by default); `locations` or `regions` whose probes have a browser ([Pages in a real browser](#browser)) |
 | `tcp` | `host:port` | The port accepts a connection | `tcp`: `tls`, `ignore_tls`, `query_response` (lines to `send` and to `expect`, a regular expression, in turn) |
 | `ping` | A host name or address | An ICMP echo is answered | `ping`: `packets` (1 to 10) |
-| `dns` | The name to resolve | The name resolves, to one of `expected` when given | `dns`: `record_type` (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `SRV`, `PTR`, `CAA` or `SOA`; a CAA record matches `expected` as `0 issue "letsencrypt.org"`, `issue letsencrypt.org` or `letsencrypt.org`, a SOA record as its primary name server or in full), `resolver` (each probe's own by default), `expected` |
+| `dns` | The name to resolve | The name resolves, to one of `expected` when given. It is asked for as written, never with the probe's search domains appended | `dns`: `record_type` (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `SRV`, `PTR`, `CAA` or `SOA`; a CAA record matches `expected` as `0 issue "letsencrypt.org"`, `issue letsencrypt.org` or `letsencrypt.org`, a SOA record as its primary name server or in full), `resolver` (each probe's own by default), `expected` |
 | `push` | None | A job reports in at least every interval | A token, shown once ([Push monitors](heartbeats.md)) |
 | `postgres` | A host, or `host:port` (5432 by default) | Without `username`, the server answers the startup message, even by asking for a password. With it, the probe signs in and the query runs, returning `expected` when given | `postgres`: `tls`, `ignore_tls`, `username`, `database`, `password_file`, `query` (`SELECT 1` by default), `expected` (the first value of the first row) |
 | `mysql` | A host, or `host:port` (3306 by default) | Without `username`, the server sends its handshake. With it, the probe signs in and a ping, or the query, succeeds, returning `expected` when given | `mysql`: as for `postgres`; with no `query`, a ping |
@@ -392,7 +392,7 @@ PagerTree, SIGNL4 and Squadcast are sent no reminders, since another create ther
 
 - **Secrets** (URLs with tokens in them, passwords, bot tokens) are sealed with the master key and never shown again. The console shows only which are set. A change that leaves a secret out keeps it.
 - **Which channels hear of an alert**: the monitor's `channels`. An alert of a monitor that names none, or of no monitor at all, goes to the default channels: those marked **Default: new monitors use this channel**. A new monitor gets the default channels unless it names its own. **Add it to every monitor now** adds a channel to every monitor when you save it, and **Off: send nothing** switches a channel off.
-- **What they say**: firing and recovery, in the configured language, with the monitor, the reason and a link to the incident; and reminders while the monitor stays down, when it asks for them. A channel can say it in its own words ([Message templates](#message-templates)).
+- **What they say**: firing and recovery, in the configured language, with the monitor, the reason in words, the failing locations by name and a link to the incident (`Critical · Unexpected HTTP status · from Germany - Frankfurt, Japan - Tokyo`); and reminders while the monitor stays down, when it asks for them. A channel can say it in its own words ([Message templates](#message-templates)).
 - **Delivery**: messages wait in a queue in the database. One that fails is tried again after a minute, then after doubling pauses up to an hour, and given up after a day. A restart loses nothing. The list shows how many messages wait for each channel and whether its last delivery failed; the channel's drawer shows the last error.
 
 Channels are changed by a person, or a standalone credential, with `config:write`; an agent cannot, since a channel sends alerts out of Beacon. The REST routes are in [Notification channels](../reference/api.md#notification-channels).
@@ -436,7 +436,7 @@ Maintenance is planned work on some monitors. In the console, open **Maintenance
 | Strategy | When it is in force |
 | --- | --- |
 | `once` | One window, at most 7 days long, starting within 90 days |
-| `manual` | From its start until someone ends it |
+| `manual` | From its start (now, when the console's form is given none) until someone ends it |
 | `interval` | Every so many days (`interval_days`, 1 to 365), counted from the day it starts, from a time of day, for so many minutes |
 | `weekly` | On the chosen weekdays, from a time of day, for so many minutes |
 | `monthly` | On the chosen days of the month (or the last day), from a time of day, for so many minutes |

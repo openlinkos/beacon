@@ -118,6 +118,7 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
   }, [channels.data, existing, m.channels])
 
   const set = <K extends keyof Monitor>(k: K, v: Monitor[K]) => setM(x => ({ ...x, [k]: v }))
+  const fallbackName = existing ? '' : nameFrom(m)
   const setHTTP = (patch: Partial<NonNullable<Monitor['http']>>) => setM(x => ({ ...x, http: clean({ ...x.http, ...patch }) }))
   const probes = m.type !== 'push' && m.type !== 'group'
 
@@ -126,11 +127,11 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
     setBusy(true)
     setProblem('')
     try {
-      const body = tidy(m)
+      const body = tidy({ ...m, name: m.name.trim() || fallbackName })
       const out = existing
         ? await api.put<{ monitor: { id: string } }>('/monitors/' + encodeURIComponent(existing.id), body, { query: { if_version: version } })
         : await api.post<{ monitor: { id: string }; push_token?: { secret: string } }>('/monitors', body)
-      toast(existing ? t('Monitor {name} saved', { name: m.name }) : t('Monitor {name} added', { name: m.name }))
+      toast(existing ? t('Monitor {name} saved', { name: body.name }) : t('Monitor {name} added', { name: body.name }))
       const added = out as { monitor: { id: string }; push_token?: { secret: string } }
       if (!existing && added.push_token) {
         setPushPath('/api/v1/push/' + added.push_token.secret)
@@ -186,8 +187,8 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
 
       <Section title={t('What to check')}>
         <div className="form-row">
-          <Field label={t('Name')} htmlFor="mon-name">
-            <input id="mon-name" required maxLength={150} value={m.name} onChange={e => set('name', e.target.value)} />
+          <Field label={t('Name')} htmlFor="mon-name" help={fallbackName ? t('{name} when left empty.', { name: fallbackName }) : undefined}>
+            <input id="mon-name" required={!fallbackName} maxLength={150} value={m.name} placeholder={fallbackName} onChange={e => set('name', e.target.value)} />
           </Field>
           {!existing && (
             <Field label={t('ID')} htmlFor="mon-id" help={t('Lower-case; from the name when left empty. It names the monitor in alerts and cannot be changed.')}>
@@ -415,8 +416,8 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
         <TagEditor value={m.tags ?? []} known={tags.data?.tags ?? []} onChange={v => set('tags', v.length ? v : undefined)} />
       </Section>
 
-      {problem && <p className="operation-error" role="alert">{problem}</p>}
       <div className="mon-form-foot">
+        {problem && <p className="operation-error mon-form-problem" role="alert">{problem}</p>}
         <button type="button" className="button" onClick={cancel} disabled={busy}>{t('Cancel')}</button>
         <button type="submit" className="button primary" disabled={busy || (!!existing && !changed)}>{existing ? t('Save') : t('Add monitor')}</button>
       </div>
@@ -614,8 +615,8 @@ function HTTPAuthSection({ m, setHTTP }: { m: Monitor; setHTTP: SetHTTP }) {
       }} />
       {mtls && (
         <div className="form-row">
-          <Field label={t('Certificate file')} htmlFor="mon-cert" help={t('In PEM: a file name in the probes’ secrets directory.')}>
-            <input id="mon-cert" required value={h.tls_config?.cert_file ?? ''} spellCheck={false} autoComplete="off" onChange={e => setTLS({ cert_file: e.target.value.trim() || undefined })} />
+          <Field label={t('Certificate file')} htmlFor="mon-cert-file" help={t('In PEM: a file name in the probes’ secrets directory.')}>
+            <input id="mon-cert-file" required value={h.tls_config?.cert_file ?? ''} spellCheck={false} autoComplete="off" onChange={e => setTLS({ cert_file: e.target.value.trim() || undefined })} />
           </Field>
           <Field label={t('Key file')} htmlFor="mon-key" help={t('In PEM; it may be the certificate’s own file.')}>
             <input id="mon-key" required value={h.tls_config?.key_file ?? ''} spellCheck={false} autoComplete="off" onChange={e => setTLS({ key_file: e.target.value.trim() || undefined })} />
@@ -1199,6 +1200,20 @@ function targetLabel(t: (s: string) => string, type: MonitorType): string {
     case 'ping': case 'dns': return t('Host name')
   }
   return isService(type) ? t('Host and port') : t('URL')
+}
+
+// nameFrom is a new monitor's name when none is given: the host of its URL, or its target.
+function nameFrom(m: Monitor): string {
+  const target = (m.target ?? '').trim()
+  if (!target || m.type === 'push' || m.type === 'group') return ''
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(target)) {
+    try {
+      return new URL(target).hostname || target
+    } catch {
+      return target
+    }
+  }
+  return target.slice(0, 150)
 }
 
 function keepCommon(x: Monitor): Partial<Monitor> {
