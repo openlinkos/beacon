@@ -37,6 +37,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Fixed
 
+- `beacon agent add`, `beacon agent list` and an agent's page in the console listed what the agent may do without `secrets:use`, which every preset gives, and with `machines:ssh` while the agent reached no machine. They list what its token may do, as `GET /api/v1/me` answers it: the agent view read the preset and the owner's role on its own rather than resolving the agent as its credentials are.
 - **Restore** in the vault's trash said "restore this version" in Chinese, as a machine's history does; it says "restore" in both.
 - A push monitor resumed after a pause longer than its interval was down at once, and its alert fired, as the pushes its job sent while it was paused were not heard. Its interval starts again when it is resumed, as Uptime Kuma's does.
 - The button beside the vault's **New item** that opens the menu of types was also named "New item" to screen readers; it is **Choose the type of the new item**.

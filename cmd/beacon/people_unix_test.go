@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -134,6 +137,32 @@ func TestPeopleCommands(t *testing.T) {
 	if res.StatusCode != 200 || !strings.Contains(string(b), `"actor": "alice / ci-bot"`) {
 		t.Errorf("whoami: %d %s", res.StatusCode, b)
 	}
+	// What agent add says the agent may do is what its token may do, the vault's scope with it; an agent
+	// that reaches no machine has no machines:ssh.
+	sameScopes := func(secret, errOut string) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/api/v1/token", nil)
+		req.Header.Set("Authorization", "Bearer "+secret)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var token struct {
+			Scopes []string `json:"scopes"`
+		}
+		_ = json.NewDecoder(res.Body).Decode(&token)
+		_ = res.Body.Close()
+		said := regexp.MustCompile(`may do ([a-z:,]+)\)`).FindStringSubmatch(errOut)
+		if len(said) != 2 || said[1] != strings.Join(token.Scopes, ",") || !slices.Contains(token.Scopes, "secrets:use") {
+			t.Errorf("agent add said %q; the token may do %v", said, token.Scopes)
+		}
+	}
+	sameScopes(secret, errOut)
+	code, out, errOut = cli("agent", "add", "docs-bot", "-owner", "alice", "-preset", "oncall", "-expires", "90d")
+	if code != 0 || strings.Contains(errOut, "machines:ssh") {
+		t.Fatalf("an agent without machines: %d %s", code, errOut)
+	}
+	sameScopes(strings.TrimSpace(out), errOut)
 	if code, out, _ := cli("agent", "list"); code != 0 || !strings.Contains(out, "ci-bot") || !strings.Contains(out, "edge-1") {
 		t.Errorf("agent list: %d %s", code, out)
 	}

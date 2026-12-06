@@ -93,8 +93,9 @@ type GrantView struct {
 }
 
 // AgentView is an agent as its owner sees it: what its preset asks for (Wanted) and what it may do now
-// (Scopes, within its owner's role), its machine access (as it was given; never more than its owner
-// reaches), keys and credentials.
+// (Scopes: exactly what its tokens resolve to, within its owner's role, with the vault's scope that every
+// preset gives, and machines:ssh only while it reaches a machine or a database), its machine access (as
+// it was given; never more than its owner reaches), keys and credentials.
 type AgentView struct {
 	Name   string   `json:"name"`
 	Owner  string   `json:"owner"`
@@ -716,12 +717,8 @@ func (b *Bridge) UpdateProfile(_ context.Context, who Actor, displayName string)
 func (b *Bridge) agentView(a store.Agent) AgentView {
 	v := AgentView{Name: a.Name, Owner: a.Owner, Actor: a.Owner + " / " + a.Name, Preset: a.Preset, Wanted: a.Wanted(), Scopes: []string{},
 		MachineAccessView: AccessView(a.MachineAccess), Client: a.Client, Created: a.Created, CreatedBy: a.CreatedBy}
-	if owner, ok := b.d.Store.Account(a.Owner); ok && !owner.Disabled {
-		for _, sc := range a.Wanted() {
-			if slices.Contains(store.RoleScopes(owner.Role), sc) {
-				v.Scopes = append(v.Scopes, sc)
-			}
-		}
+	if p, ok := b.d.Store.AgentPrincipalAnyway(a.Name); ok {
+		v.Scopes = append(v.Scopes, p.Scopes...)
 	}
 	for _, k := range a.SSHKeys {
 		v.SSHKeys = append(v.SSHKeys, SSHKeyView(k))
