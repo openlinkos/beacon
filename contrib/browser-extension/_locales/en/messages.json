@@ -127,6 +127,7 @@
   "passkeyNewLogin": { "message": "A new login in my vault" },
   "passkeySave": { "message": "Save to Beacon" },
   "passkeyExcluded": { "message": "Beacon already keeps a passkey for this account on this site." },
+  "passkeyExcludedOk": { "message": "OK, tell the site" },
   "passkeyBrowser": { "message": "Use the browser's own" },
   "passkeyGone": { "message": "This request is over: the page gave up or asked again." }
 }

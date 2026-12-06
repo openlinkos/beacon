@@ -127,6 +127,7 @@
   "passkeyNewLogin": { "message": "我的密码库中的新登录" },
   "passkeySave": { "message": "保存到 Beacon" },
   "passkeyExcluded": { "message": "Beacon 已为此网站上的这个账号保管了通行密钥。" },
+  "passkeyExcludedOk": { "message": "好的，告诉网站" },
   "passkeyBrowser": { "message": "使用浏览器自己的" },
   "passkeyGone": { "message": "这个请求已结束：页面已放弃或重新发起了请求。" }
 }
