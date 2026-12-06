@@ -1,11 +1,15 @@
 package sshgate
 
 import (
+	"bufio"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"sync"
+	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -14,7 +18,10 @@ import (
 // (reading a file takes download; writing, removing, renaming and making directories take upload;
 // listing takes either), and each file moved is a file transfer on record, with its size and result.
 // A refused operation gets SFTP's permission-denied answer with the reason, and is on record too. The
-// session itself keeps only its metadata, as before: the bytes of the files are not recorded.
+// session itself keeps only its metadata, as before: the bytes of the files are not recorded. A file
+// uploaded keeps the SHA-256 of what it was and became, and a diff when it is text (filechange.go): before
+// the client's open goes on, Beacon reads the file, when it is at most 256 KiB, over a second SFTP
+// channel of the same connection, and what the client writes is followed as it passes.
 
 // SFTP packet types (draft-ietf-secsh-filexfer-02, the version OpenSSH speaks).
 const (
@@ -54,13 +61,25 @@ type sftpOp struct {
 	to     string
 	flags  uint32
 	handle string
+	change *fileChange // what an upload's file was before it was opened
 }
 
 type sftpFile struct {
 	path        string
 	read, write bool
 	up, down    int64
+	change      *fileChange
+	track       writeTracker // what is written into it; nil when it cannot be told
 }
+
+// writeTracker follows the writes into a file (filechange.go).
+type writeTracker interface {
+	write(offset int64, data []byte)
+	into(fc *fileChange)
+}
+
+// sideTimeout bounds reading a file before an upload: the client's requests wait meanwhile.
+const sideTimeout = 5 * time.Second
 
 // sftpFilter sits between the client and the machine's SFTP server.
 type sftpFilter struct {
@@ -74,10 +93,84 @@ type sftpFilter struct {
 	mu      sync.Mutex
 	pending map[uint32]sftpOp
 	handles map[string]*sftpFile
+
+	// target is the connection to the machine, where side reads files before they are uploaded over;
+	// sideMu guards them.
+	target     *ssh.Client
+	sideMu     sync.Mutex
+	side       *sftpClient
+	sideBroken bool
 }
 
-func newSFTPFilter(g *Gate, who Actor, m store.Machine, s *session, client io.Writer) *sftpFilter {
-	return &sftpFilter{g: g, who: who, m: m, s: s, client: client, pending: map[uint32]sftpOp{}, handles: map[string]*sftpFile{}}
+func newSFTPFilter(g *Gate, who Actor, m store.Machine, s *session, client io.Writer, target *ssh.Client) *sftpFilter {
+	return &sftpFilter{g: g, who: who, m: m, s: s, client: client, pending: map[uint32]sftpOp{}, handles: map[string]*sftpFile{},
+		target: target}
+}
+
+// before reads what file is before the client's open replaces it, over a second SFTP channel to the
+// machine; what cannot be read in time stays unknown, and the channel is not used again.
+func (f *sftpFilter) before(file string) fileChange {
+	f.sideMu.Lock()
+	defer f.sideMu.Unlock()
+	unknown := fileChange{path: file}
+	if f.target == nil || f.sideBroken {
+		return unknown
+	}
+	if f.side == nil {
+		ch, reqs, err := f.target.OpenChannel("session", nil)
+		if err != nil {
+			f.sideBroken = true
+			return unknown
+		}
+		go ssh.DiscardRequests(reqs)
+		c := &sftpClient{ch: ch, r: bufio.NewReaderSize(ch, 64<<10)}
+		started := make(chan bool, 1)
+		go func() {
+			ok, err := ch.SendRequest("subsystem", true, ssh.Marshal(struct{ Name string }{"sftp"}))
+			if err == nil && ok {
+				_, err = c.send(fxpInit, uint32(3))
+				if err == nil {
+					_, _, err = c.reply()
+				}
+			}
+			started <- err == nil && ok
+		}()
+		select {
+		case ok := <-started:
+			if !ok {
+				_ = ch.Close()
+				f.sideBroken = true
+				return unknown
+			}
+		case <-time.After(sideTimeout):
+			_ = ch.Close()
+			f.sideBroken = true
+			return unknown
+		}
+		f.side = c
+	}
+	done := make(chan fileChange, 1)
+	c := f.side
+	go func() { done <- readBefore(c, file) }()
+	select {
+	case fc := <-done:
+		return fc
+	case <-time.After(sideTimeout):
+		_ = c.ch.Close()
+		f.side, f.sideBroken = nil, true
+		return unknown
+	}
+}
+
+// closeSide closes the second channel, if one was opened.
+func (f *sftpFilter) closeSide() {
+	f.sideMu.Lock()
+	defer f.sideMu.Unlock()
+	if f.side != nil {
+		_ = f.side.ch.Close()
+		f.side = nil
+	}
+	f.sideBroken = true
 }
 
 // readPacket reads one SFTP packet, its length included.
@@ -204,11 +297,15 @@ func (f *sftpFilter) request(p []byte) bool {
 		if !ok || len(rest) < 8 {
 			return true
 		}
-		_, data, ok := sftpString(rest[8:])
+		offset := int64(binary.BigEndian.Uint64(rest[:8]))
+		data, _, ok := sftpString(rest[8:])
 		if ok {
 			f.mu.Lock()
 			if h := f.handles[handle]; h != nil {
 				h.up += int64(len(data))
+				if h.track != nil {
+					h.track.write(offset, []byte(data))
+				}
 			}
 			f.mu.Unlock()
 		}
@@ -232,6 +329,10 @@ func (f *sftpFilter) request(p []byte) bool {
 		if err := f.allowed(); err != nil {
 			return f.deny(id, op, need, err)
 		}
+	}
+	if op.kind == fxpOpen && need == store.TransferUpload && op.path != "" {
+		fc := f.before(op.path)
+		op.change = &fc
 	}
 	if op.kind == fxpOpen || op.kind == fxpRemove || op.kind == fxpMkdir || op.kind == fxpRmdir || op.kind == fxpRename ||
 		op.kind == fxpRead || op.kind == fxpClose {
@@ -317,7 +418,17 @@ func (f *sftpFilter) answer(p []byte) {
 	switch typ {
 	case fxpHandle:
 		if handle, _, ok := sftpString(body); ok && op.kind == fxpOpen {
-			f.handles[handle] = &sftpFile{path: op.path, read: op.flags&fxfRead != 0, write: op.flags&(fxfWrite|fxfAppend|fxfCreat|fxfTrunc) != 0}
+			file := &sftpFile{path: op.path, read: op.flags&fxfRead != 0, write: op.flags&(fxfWrite|fxfAppend|fxfCreat|fxfTrunc) != 0}
+			if fc := op.change; fc != nil && file.write {
+				file.change = fc
+				switch {
+				case op.flags&fxfTrunc != 0 || fc.beforeKnown && !fc.existed:
+					file.track = newStreamed()
+				case fc.beforeRead:
+					file.track = &patched{buf: append([]byte{}, fc.before...), append: op.flags&fxfAppend != 0}
+				}
+			}
+			f.handles[handle] = file
 		}
 		f.mu.Unlock()
 	case fxpData:
@@ -354,7 +465,17 @@ func (f *sftpFilter) answer(p []byte) {
 			f.g.writeTransfer(rec, store.TransferRecord{Operation: op.operation(""), Path: op.path, To: op.to, Protocol: "sftp"}, failed)
 		case fxpClose:
 			if file != nil {
-				f.g.writeTransfer(rec, file.transfer(), failed)
+				t := file.transfer()
+				if failed == nil && t.Operation == store.TransferUpload && file.change != nil {
+					fc := *file.change
+					if file.track != nil {
+						file.track.into(&fc)
+					} else {
+						fc.afterKnown, fc.afterUnknown = true, true
+					}
+					fc.apply(&t, f.s.addDiff)
+				}
+				f.g.writeTransfer(rec, t, failed)
 			}
 		}
 	default:
@@ -379,6 +500,7 @@ func (f *sftpFilter) finish() {
 	}
 	f.handles = map[string]*sftpFile{}
 	f.mu.Unlock()
+	f.closeSide()
 	rec := f.s.record()
 	for _, h := range files {
 		f.g.writeTransfer(rec, h.transfer(), errors.New("the session ended before the file was closed"))

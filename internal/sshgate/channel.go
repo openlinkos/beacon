@@ -102,9 +102,21 @@ func (c *conn) session(nc ssh.NewChannel) {
 			}
 			var startErr error
 			switch typ {
-			case "env": // the machine's own locale and environment, not the agent's
+			case "env": // the machine's own locale and environment, not the agent's; the agent run it is for (run.go)
+				name, value, ours, bad := runEnv(payload)
+				switch {
+				case bad:
+					_, _ = ach.Stderr().Write([]byte(badRun))
+				case ours:
+					if name == store.RunEnv {
+						s.setRun(value, "")
+					} else {
+						s.setRun("", value)
+					}
+					c.setRun(name, value)
+				}
 				if r.WantReply {
-					_ = r.Reply(false, nil)
+					_ = r.Reply(ours && !bad, nil)
 				}
 				continue
 			case "pty-req":
@@ -151,7 +163,7 @@ func (c *conn) session(nc ssh.NewChannel) {
 				case "subsystem":
 					startErr = s.start(subsystemKind(arg), short(arg, 100))
 					if arg == "sftp" {
-						op.filter = newSFTPFilter(c.g, c.who, c.machine, s, ach)
+						op.filter = newSFTPFilter(c.g, s.who, c.machine, s, ach, tc)
 					}
 				}
 				op.Unlock()
@@ -328,6 +340,7 @@ func (c *conn) forward(nc ssh.NewChannel) {
 		return
 	}
 	s := c.g.newSession(c.who, c.machine, c.next())
+	s.setRun(c.lastRun())
 	if err := s.start("forward", fmt.Sprintf("%s:%d", p.Host, p.Port)); err != nil {
 		refuse(nc, err)
 		return

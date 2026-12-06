@@ -95,6 +95,8 @@ type session struct {
 	stderr  strings.Builder
 	cut     bool
 	in, out atomic.Int64
+	// diffs counts the file diffs sealed beside the recording (addDiff).
+	diffs int
 }
 
 // newSession makes a session on m, as admitted: its User is the account signed in as. Its record names
@@ -102,7 +104,46 @@ type session struct {
 func (g *Gate) newSession(who Actor, m store.Machine, id string) *session {
 	return &session{g: g, who: who, rec: store.SessionRecord{ID: id, Agent: who.Name, Principal: who.Key, Credential: who.Cred,
 		Via: who.Via, Machine: m.Name, Account: m.User, MachineRegistration: m.Registration(), Critical: m.Critical, Gateway: m.Gateway,
-		Protocol: m.Protocol, Started: g.now().UTC()}}
+		Protocol: m.Protocol, Started: g.now().UTC(), Run: who.Run, Reason: who.Reason}}
+}
+
+// setRun names the agent run the session is for and why (an ssh client's BEACON_RUN and BEACON_REASON),
+// before it starts: its record and its records keep them.
+func (s *session) setRun(run, reason string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started {
+		return
+	}
+	if run != "" {
+		s.rec.Run, s.who.Run = run, run
+	}
+	if reason != "" {
+		s.rec.Reason, s.who.Reason = reason, reason
+	}
+}
+
+// addDiff seals a unified diff of a file the session changed beside its recording, and returns its name;
+// "" when it could not be kept.
+func (s *session) addDiff(diff []byte) string {
+	s.mu.Lock()
+	rec := s.rec
+	switch {
+	case !s.started || rec.Recording == "":
+		s.mu.Unlock()
+		return ""
+	case s.finished: // its record is stored: count the diff there
+		s.mu.Unlock()
+		return s.g.sealDiff(rec, diff)
+	}
+	s.diffs++
+	name := rec.DiffName(s.diffs)
+	s.mu.Unlock()
+	if err := writeEvidence(s.g.d.Files, name, diff); err != nil {
+		s.g.d.Log.Error("file diff could not be sealed", "session", rec.ID, "err", err)
+		return ""
+	}
+	return name
 }
 
 // record is the session's record as it stands.
@@ -189,9 +230,9 @@ func (s *session) start(kind, command string) error {
 func (s *session) watchShell() {
 	g, who := s.g, s.who
 	s.shell.ended = func(c Command) {
-		rec := s.rec // mu is not held here: the shell's lock is
-		if c.By != "" {
-			rec.Agent, rec.Principal = c.By, c.byKey
+		rec := s.rec    // mu is not held here: the shell's lock is
+		if c.By != "" { // someone who joined through a share: not the session's run
+			rec.Agent, rec.Principal, rec.Run, rec.Reason = c.By, c.byKey, "", ""
 		}
 		go g.recordCommand(who, rec, "shell", c.Command, c.Offset, c.Exit, c.Ms)
 	}
@@ -488,6 +529,7 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 	rec, cast, shell, cut, ran := s.rec, s.cast, s.shell, s.cut, s.ran
 	raw, stderr, stdin := s.stdout.String(), s.stderr.String(), s.stdin.String()
 	rec.Stopped, rec.StoppedBy, rec.StopReason = s.stopped, s.stoppedBy, s.stopReason
+	rec.Diffs = s.diffs
 	rec.Ended = s.g.now().UTC()
 	rec.Participants = slices.Clone(s.joined)
 	for i := range rec.Participants { // whoever is still in leaves as it ends
@@ -556,7 +598,7 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 		action += "_refused"
 	}
 	_ = s.g.d.Store.Audit(store.AuditEntry{Actor: rec.Agent, Via: rec.Via, Action: action, Target: rec.Machine,
-		Detail: short(rec.Command, 200)})
+		Detail: short(rec.Command, 200), Run: rec.Run, Reason: rec.Reason})
 	if s.g.d.Metrics != nil {
 		s.g.d.Metrics.Inc("beacon_ssh_sessions_total", "Sessions on machines through the SSH channel, by kind and how they came",
 			metrics.Labels("kind", rec.Kind, "via", rec.Via))
