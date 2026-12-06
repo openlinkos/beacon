@@ -349,6 +349,15 @@ export function ItemRow({ item, active, onOpen }: { item: Item; active: boolean;
     }
   }
 
+  async function copyCode() {
+    try {
+      const code = await unlock(password => api.post<TOTPCode>(`/vault/items/${item.id}/totp`, password ? { password } : undefined), item.reprompt)
+      if (code) await copyText(code.code, t('Code copied'), true)
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    }
+  }
+
   return (
     <li className="vault-row" aria-current={active ? 'true' : undefined}>
       <button type="button" className="vault-row-main" onClick={onOpen}>
@@ -373,6 +382,11 @@ export function ItemRow({ item, active, onOpen }: { item: Item; active: boolean;
         {canSecrets && item.summary.has_password && (
           <button type="button" className="icon-button" title={t('Copy password')} aria-label={t('Copy password')} onClick={() => void copyPassword()}>
             <Icon name="key-round" size="xs" />
+          </button>
+        )}
+        {canSecrets && item.summary.has_totp && (
+          <button type="button" className="icon-button" title={t('Copy verification code')} aria-label={t('Copy verification code')} onClick={() => void copyCode()}>
+            <Icon name="timer" size="xs" />
           </button>
         )}
       </span>
