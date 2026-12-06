@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ec668198
+sourceHash: sha256-c718b6b9
 ---
 
 # 让 Agent 值班
@@ -190,6 +190,16 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: applicatio
 
 `probe_now` 把检测点列为 `missing` 时，见 [probe_now 把检测点列为 missing](../self-hosting/troubleshooting.md#probe_now-names-locations-as-missing)。
 
+## 把运行交回 {#pass-the-run-back}
+
+每次唤醒都说明了它的运行：告警组的 ID 和投递 ID（载荷里的 `alert.id` 和 `delivery`；`beacon-oncall` 还会在 Agent 程序的环境里设置 `BEACON_RUN=ALERT/DELIVERY`）。Agent 在做事时把它交回，并附上一行原因，记录就把这一切和引发它的那次唤醒联系起来：
+
+- **MCP**：在会动手的工具上传 `run` 和 `reason`，或在每个请求上带 `X-Beacon-Run` 和 `X-Beacon-Reason` 请求头（[指明 Agent 运行](../reference/mcp.md#run)）。`contrib/oncall/claude-code.sh` 会为它启动的运行设置这个请求头。
+- **REST**：同样的请求头（[请求与应答](../reference/api.md#requests-and-answers)）。
+- **它自己的 ssh**：`-o SetEnv=BEACON_RUN=… -o SetEnv="BEACON_REASON=…"`（[指明 Agent 运行](machines.md#run)）。
+- **kubectl**：`X-Beacon-Run` 请求头，或在服务器地址里加 `/run/ALERT/DELIVERY`（[Kubernetes 集群](kubernetes.md#kubectl)）。
+
+Beacon 把运行 ID 和原因原样保留在这些调用产生的会话、命令记录、文件传输、Kubernetes 请求、备注、确认和审计条目上，不核实它们。之后 `GET /api/v1/timeline?run=ALERT/DELIVERY`，或带 `run` 的 `get_timeline`，会列出这次运行在它的告警时间范围内做过的一切及原因（[还原发生了什么](reconstruct.md)）。
 ## 备注 {#notes}
 
 备注告诉大家出了什么问题、做了什么、还剩什么。用 `POST /api/v1/alerts/{id}/notes` 发送，请求体 `{"text": "…"}`，或用 MCP 工具 `add_note`（作用域 `alerts:write`）。

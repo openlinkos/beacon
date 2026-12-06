@@ -93,7 +93,7 @@ func (l *lineLog) entered(typed string) {
 	var by *Actor
 	if l.by != nil { // entered through a share: theirs, on the record
 		who, by = l.by.who, &l.by.who
-		rec.Agent, rec.Principal = who.Name, who.Key
+		rec.Agent, rec.Principal, rec.Run, rec.Reason = who.Name, who.Key, who.Run, who.Reason
 	}
 	_, shell, _ := l.s.parts()
 	if shell == nil || !shell.integrated() {

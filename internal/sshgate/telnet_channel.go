@@ -24,8 +24,20 @@ func (c *conn) telnetSession(nc ssh.NewChannel) {
 	defer func() { _ = ch.Close() }()
 	var cols, rows int
 	started := false
+	who := c.who
 	for r := range reqs {
 		switch r.Type {
+		case "env": // the device's own environment; the agent run it is for (run.go)
+			name, value, ours, bad := runEnv(r.Payload)
+			switch {
+			case bad:
+				_, _ = ch.Stderr().Write([]byte(badRun))
+			case ours:
+				who = withRun(who, name, value)
+			}
+			if r.WantReply {
+				_ = r.Reply(ours && !bad, nil)
+			}
 		case "pty-req":
 			var p struct {
 				Term                 string
@@ -112,7 +124,7 @@ func (c *conn) telnetSession(nc ssh.NewChannel) {
 	}()
 
 	var outMu sync.Mutex
-	_, err = c.g.telnetShell(c.ctx, c.who, c.machine, ShellIO{Cols: cols, Rows: rows, Events: events,
+	_, err = c.g.telnetShell(c.ctx, who, c.machine, ShellIO{Cols: cols, Rows: rows, Events: events,
 		Output: func(p []byte) error {
 			outMu.Lock()
 			defer outMu.Unlock()

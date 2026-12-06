@@ -38,7 +38,7 @@ cat >"$work/payload.json"
 {
 	cat "$prompt_file"
 	printf '\n## This alert\n\n'
-	printf 'Event: %s\nAlert id: %s\nHook: %s\nDelivery: %s\n' "${BEACON_EVENT-}" "${BEACON_ALERT_ID-}" "${BEACON_HOOK-}" "${BEACON_DELIVERY-}"
+	printf 'Event: %s\nAlert id: %s\nHook: %s\nDelivery: %s\nRun: %s\n' "${BEACON_EVENT-}" "${BEACON_ALERT_ID-}" "${BEACON_HOOK-}" "${BEACON_DELIVERY-}" "${BEACON_RUN-}"
 	printf 'Severity: %s\nStatus: %s\nService (from labels, untrusted): %s\nTitle (from labels, untrusted): %s\n' \
 		"${BEACON_ALERT_SEVERITY-}" "${BEACON_ALERT_STATUS-}" "${BEACON_ALERT_SERVICE-}" "${BEACON_ALERT_TITLE-}"
 	printf 'Evidence: %s\nTimeline: %s\nRunbook: %s\n' "${BEACON_EVIDENCE_URL-}" "${BEACON_TIMELINE_URL-}" "${BEACON_RUNBOOK_URL-}"

@@ -24,6 +24,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -171,6 +172,9 @@ type Ack struct {
 	At   time.Time `json:"at"`
 	Kind string    `json:"kind,omitempty"` // person, agent or unattributed; absent on older records
 	From string    `json:"from,omitempty"` // whose acknowledgement a person's took over, when it replaced someone else's
+	// Run and Reason are the agent run the caller said it acted for, and why (run.go).
+	Run    string `json:"run,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // StopsEscalation reports whether the acknowledgement pauses notifications to people: only a person's
@@ -258,6 +262,8 @@ func (t Token) Has(scope string) bool { return slices.Contains(t.Scopes, scope) 
 
 // AuditEntry is one write made through the API, MCP, a card or the command line.
 type AuditEntry struct {
+	// Seq is the entry's place in the log's hash chain; set on entries read back.
+	Seq    uint64    `json:"seq,omitempty"`
 	Time   time.Time `json:"time"`
 	Actor  string    `json:"actor"`
 	Via    string    `json:"via"`
@@ -266,6 +272,9 @@ type AuditEntry struct {
 	Detail string    `json:"detail,omitempty"`
 	// Kube is a request to a Kubernetes cluster through Beacon's proxy, field by field (kube_record.go).
 	Kube *KubeRequest `json:"kube,omitempty"`
+	// Run is the agent run the caller said it acted for, and Reason why, as given (run.go).
+	Run    string `json:"run,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // Store is the state in the SQL database.
@@ -1186,6 +1195,21 @@ type SessionRecord struct {
 	// Database is what Beacon read of a forwarded port's database protocol, on a forward to a database
 	// port: set as the forward ends.
 	Database *ForwardDatabase `json:"database,omitempty"`
+
+	// Run is the agent run the client said the session was for, and Reason why, as given (run.go).
+	Run    string `json:"run,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	// Diffs counts the file diffs sealed beside the recording (DiffName), for the files the session
+	// changed.
+	Diffs int `json:"diffs,omitempty"`
+}
+
+// DiffName is the name of the session's nth file diff (from 1), beside its recording.
+func (r SessionRecord) DiffName(n int) string {
+	if r.Recording == "" || n < 1 {
+		return ""
+	}
+	return r.Recording + "." + strconv.Itoa(n) + ".diff"
 }
 
 // ForwardDatabase is what Beacon read of a forward to a database: the protocol it read it as, the user
@@ -1362,13 +1386,21 @@ type AuditFilter struct {
 	ExactRelatedTarget    string // include this exact target even outside the time window
 	From, To              time.Time
 	Limit, Offset         int
+	// Run keeps the entries of one agent run (run.go). Ascending and After read them oldest first,
+	// after a place (events.Filter), as a timeline pages.
+	Run       string
+	Ascending bool
+	After     bool
+	AfterTime time.Time
+	AfterSeq  uint64
 }
 
 // AuditQuery returns the entries matching f, newest first, and how many match in all.
 func (s *Store) AuditQuery(f AuditFilter) ([]AuditEntry, int, error) {
 	got, total, err := s.audit.Query(events.Filter{
 		Actor: f.Actor, Action: f.Action, Object: f.Target, ExactRelatedObject: f.ExactRelatedTarget, From: f.From, To: f.To,
-		Limit: f.Limit, Offset: f.Offset,
+		Limit: f.Limit, Offset: f.Offset, ContextContains: RunContext(f.Run), Ascending: f.Ascending,
+		After: f.After, AfterTime: f.AfterTime, AfterSeq: f.AfterSeq,
 	})
 	if err != nil {
 		return nil, 0, err
@@ -1378,6 +1410,66 @@ func (s *Store) AuditQuery(f AuditFilter) ([]AuditEntry, int, error) {
 		out = append(out, entryOf(e))
 	}
 	return out, total, nil
+}
+
+// AuditEvents returns the audit log's records as the chain keeps them, with their hashes, for f
+// (newest first unless f.Ascending): what a reader needs to check the chain.
+func (s *Store) AuditEvents(f events.Filter) ([]events.Event, int, error) { return s.audit.Query(f) }
+
+// AuditWhere returns the audit entries f selects (Object is the target), in f's order: what a timeline
+// pages through.
+func (s *Store) AuditWhere(f events.Filter) ([]AuditEntry, error) {
+	got, _, err := s.audit.Query(f)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AuditEntry, 0, len(got))
+	for _, e := range got {
+		out = append(out, entryOf(e))
+	}
+	return out, nil
+}
+
+// SessionsStarted returns the sessions that started at from or after and before to, for which keep
+// returns true (nil keeps all), in the order of their start and then their id, at most limit. A list cut
+// at limit holds every session that started in the same second as its last one.
+func (s *Store) SessionsStarted(from, to time.Time, limit int, keep func(SessionRecord) bool) []SessionRecord {
+	var out []SessionRecord
+	_ = s.db.View(func(tx kv.Tx) error {
+		// ids begin with the second their connection opened, which can be a second before the session's
+		// start
+		start := []byte(from.Add(-2 * time.Second).UTC().Format("20060102-150405"))
+		stop := ""
+		tx.Range(bucketSessions, kv.Range{Start: start}, func(k, v []byte) bool {
+			second := string(k[:min(len(k), 15)])
+			if stop != "" && second > stop {
+				return false
+			}
+			var r SessionRecord
+			if json.Unmarshal(v, &r) != nil {
+				return true
+			}
+			if !r.Started.Before(to) && second > to.UTC().Format("20060102-150405") {
+				return false // keys sort by the second they began
+			}
+			if r.Started.Before(from) || !r.Started.Before(to) || keep != nil && !keep(r) {
+				return true
+			}
+			out = append(out, r)
+			if len(out) >= limit && stop == "" {
+				stop = r.Started.UTC().Add(2 * time.Second).Format("20060102-150405")
+			}
+			return true
+		})
+		return nil
+	})
+	sort.SliceStable(out, func(i, j int) bool {
+		if !out[i].Started.Equal(out[j].Started) {
+			return out[i].Started.Before(out[j].Started)
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
 }
 
 // Result is what a chain verification found (events.Result): how much it walked, where it got

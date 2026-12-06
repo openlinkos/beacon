@@ -8,6 +8,9 @@ type Note struct {
 	Via  string    `json:"via"` // api or mcp
 	Text string    `json:"text"`
 	At   time.Time `json:"at"`
+	// Run and Reason are the agent run the caller said it acted for, and why (run.go).
+	Run    string `json:"run,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // AgentCall is one call of an agent hook for a group: to wake an agent when the group fired, or to tell

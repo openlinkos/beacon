@@ -11,6 +11,7 @@ import { fullURL, href, navigate, setQuery } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, EmptyState, Field, Menu, Modal, Mono, PageHeader, SkeletonRows, Tag, copyText, toast, useConfirm } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
+import { ExportBundle, TimelineView } from '../platform/timeline'
 import { LocationTable } from './monitors'
 import type { LocationResult } from './monitors'
 import { Chips, reasonText, severityTone, severityWords, useLocations } from './shared'
@@ -371,7 +372,7 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
     )
   }
   if (!d.data) return <SkeletonRows rows={10} />
-  const { alert: a, evidence, timeline } = d.data
+  const { alert: a, evidence } = d.data
   // A link to an episode (from a card, a notification or the history) shows the alert itself when it
   // names the current episode, and what was kept of an earlier one when Beacon still keeps it.
   const shown = episode && episode !== a.episode ? d.data.outcomes.find(o => episodeOf(o) === episode) : undefined
@@ -617,8 +618,14 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
       </div>
 
       <section className="mon-card">
-        <h2 className="mon-section-title">{t('Timeline')}</h2>
-        <TimelineList events={timeline.events} />
+        <div className="tl-section-head">
+          <h2 className="mon-section-title">{t('Timeline')}</h2>
+          <span className="tl-section-actions">
+            <a className="link-button" href={href('/timeline?alert=' + encodeURIComponent(a.id))}>{t('Open in Timeline')}</a>
+            <ExportBundle query={{ alert: a.id }} />
+          </span>
+        </div>
+        <TimelineView query={{ alert: a.id }} onRun={run => navigate(href('/timeline?run=' + encodeURIComponent(run)))} />
       </section>
 
       {otherSilences.length > 0 && (

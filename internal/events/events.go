@@ -121,7 +121,7 @@ type PruneMark struct {
 }
 
 // Filter narrows a Query. Empty strings and zero times leave that part open; Limit is capped at
-// 1000 and defaults to 100; Offset pages through. Records come back newest first.
+// 1000 (5000 when Ascending) and defaults to 100; Offset pages through. Records come back newest first.
 type Filter struct {
 	Actor, OnBehalf, Action, Object string
 	ExactRelatedObject              string // when Object is set, include this exact object regardless of From and To
@@ -130,6 +130,41 @@ type Filter struct {
 	Reason                          string   // exactly
 	DetailContains                  string   // a substring of the detail, as typed
 	Objects                         []string // any of these objects (none: any object)
+	// ContextContains is a substring of the context, as typed: a record's JSON fields, such as
+	// `"run":"ALERT/DELIVERY"`.
+	ContextContains string
+	// Seq is the one record with this sequence number; MinSeq and MaxSeq bound the sequence (0: open).
+	Seq, MinSeq, MaxSeq uint64
+	// Ascending returns the records oldest first, by time and then sequence, instead of newest first.
+	Ascending bool
+	// After, when set, keeps the records that come after a place in that order: a later time, or the
+	// same time and a later sequence. AfterTime is that time; AfterSeq is that sequence.
+	After     bool
+	AfterTime time.Time
+	AfterSeq  uint64
+	// ActorOrPart matches an actor exactly or as either part of "person / agent".
+	ActorOrPart string
+	// Actions and NotActions keep the records whose action is, or is not, one of these; ActionPrefix
+	// and NotActionPrefix those whose action does, or does not, begin with it.
+	Actions, NotActions           []string
+	ActionPrefix, NotActionPrefix string
+}
+
+// like escapes s for a LIKE pattern with \ as its escape.
+func like(s string) string { return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s) }
+
+// in is a condition that column is (or, with not, is not) one of values, with its arguments.
+func in(column string, values []string, not bool) (string, []any) {
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(values)), ",")
+	args := make([]any, 0, len(values))
+	for _, v := range values {
+		args = append(args, v)
+	}
+	op := " IN ("
+	if not {
+		op = " NOT IN ("
+	}
+	return column + op + marks + ")", args
 }
 
 // Options is how a Log is opened.
@@ -596,7 +631,11 @@ func (l *Log) Query(f Filter) ([]Event, int, error) {
 	if f.Limit <= 0 {
 		f.Limit = 100
 	}
-	f.Limit = min(f.Limit, 1000)
+	if f.Ascending { // a timeline's page and the one after it
+		f.Limit = min(f.Limit, 5000)
+	} else {
+		f.Limit = min(f.Limit, 1000)
+	}
 	if f.Offset < 0 {
 		f.Offset = 0
 	}
@@ -620,6 +659,41 @@ func (l *Log) Query(f Filter) ([]Event, int, error) {
 	if f.DetailContains != "" {
 		esc := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(f.DetailContains)
 		where, args = append(where, `detail LIKE ? ESCAPE '\'`), append(args, "%"+esc+"%")
+	}
+	if f.ContextContains != "" {
+		esc := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(f.ContextContains)
+		where, args = append(where, `context LIKE ? ESCAPE '\'`), append(args, "%"+esc+"%")
+	}
+	if f.Seq != 0 {
+		where, args = append(where, "seq = ?"), append(args, f.Seq)
+	}
+	if f.MinSeq != 0 {
+		where, args = append(where, "seq >= ?"), append(args, f.MinSeq)
+	}
+	if f.MaxSeq != 0 {
+		where, args = append(where, "seq <= ?"), append(args, f.MaxSeq)
+	}
+	if f.After {
+		t := f.AfterTime.UnixNano()
+		where, args = append(where, "(time > ? OR (time = ? AND seq > ?))"), append(args, t, t, f.AfterSeq)
+	}
+	if f.ActorOrPart != "" {
+		where = append(where, `(actor = ? OR actor LIKE ? ESCAPE '\' OR actor LIKE ? ESCAPE '\')`)
+		args = append(args, f.ActorOrPart, like(f.ActorOrPart)+" / %", "% / "+like(f.ActorOrPart))
+	}
+	if len(f.Actions) > 0 {
+		c, a := in("action", f.Actions, false)
+		where, args = append(where, c), append(args, a...)
+	}
+	if len(f.NotActions) > 0 {
+		c, a := in("action", f.NotActions, true)
+		where, args = append(where, c), append(args, a...)
+	}
+	if f.ActionPrefix != "" {
+		where, args = append(where, `action LIKE ? ESCAPE '\'`), append(args, like(f.ActionPrefix)+"%")
+	}
+	if f.NotActionPrefix != "" {
+		where, args = append(where, `action NOT LIKE ? ESCAPE '\'`), append(args, like(f.NotActionPrefix)+"%")
 	}
 	if f.Action != "" {
 		where, args = append(where, "action = ?"), append(args, f.Action)
@@ -651,8 +725,12 @@ func (l *Log) Query(f Filter) ([]Event, int, error) {
 	if err := l.read.QueryRowContext(context.Background(), l.q(`SELECT COUNT(*) FROM "`+l.table+`" WHERE `+cond), args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
+	order := "seq DESC"
+	if f.Ascending {
+		order = "time ASC, seq ASC"
+	}
 	rows, err := l.read.QueryContext(context.Background(), l.q(`SELECT seq, time, actor, on_behalf, via, action, object, detail, reason, context, ip, client, hash, prev_hash
-		FROM "`+l.table+`" WHERE `+cond+` ORDER BY seq DESC LIMIT ? OFFSET ?`),
+		FROM "`+l.table+`" WHERE `+cond+` ORDER BY `+order+` LIMIT ? OFFSET ?`),
 		append(args, f.Limit, f.Offset)...)
 	if err != nil {
 		return nil, 0, err

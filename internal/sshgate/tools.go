@@ -382,8 +382,68 @@ type Written struct {
 	TranscriptState store.EvidenceState `json:"transcript_state,omitempty"`
 }
 
+// writeScript writes its standard input to the file $1, making its directory if needed, after saying on
+// stderr what was there before (a line beacon-before: none, other, text SIZE followed by the file on
+// stdout, sha256 SIZE HASH, or large SIZE). The content is printed only when $2 is text, for a text file
+// of at most 256 KiB; a file whose name says it holds secrets ($2 hash) has only its hash taken, on the
+// machine, as has a larger one up to 64 MiB.
+const writeScript = `f=$1
+d=$(dirname -- "$f")
+if [ ! -d "$d" ]; then mkdir -p -- "$d" || exit 73; fi
+if [ -f "$f" ]; then
+	n=$(wc -c < "$f" | tr -d ' ')
+	if [ "$2" = text ] && [ "$n" -le 262144 ] && [ "$(head -c 8000 < "$f" | tr -d -c '\000' | wc -c)" -eq 0 ]; then
+		echo "beacon-before text $n" >&2
+		cat < "$f"
+	elif [ "$n" -le 67108864 ]; then
+		echo "beacon-before sha256 $n $( { sha256sum < "$f" || shasum -a 256 < "$f" || openssl dgst -sha256 -r < "$f"; } 2>/dev/null | cut -c1-64)" >&2
+	else
+		echo "beacon-before large $n" >&2
+	fi
+elif [ -e "$f" ]; then
+	echo "beacon-before other" >&2
+else
+	echo "beacon-before none" >&2
+fi
+cat > "$f" || exit 74`
+
+// beforeWrite reads what writeScript said was there before.
+func (g *Gate) beforeWrite(t Transcript) fileChange {
+	var fc fileChange
+	for _, line := range strings.Split(t.Stderr, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 2 || f[0] != "beacon-before" {
+			continue
+		}
+		fc.beforeKnown, fc.existed = true, f[1] != "none"
+		switch f[1] {
+		case "text":
+			if raw, ok := g.rawStdout(t); ok {
+				fc.before, fc.beforeRead = []byte(raw), true
+			} else {
+				fc.beforeKnown = false
+			}
+		case "sha256": // its content was not read: too large, not text, or secret
+			if len(f) > 3 {
+				fc.beforeHash = f[3]
+			}
+			n := maxDiffFile + 1
+			if len(f) > 2 {
+				n, _ = strconv.Atoi(f[2])
+			}
+			fc.beforeLarge, fc.beforeBinary = n > maxDiffFile, n <= maxDiffFile
+		case "large":
+			fc.beforeLarge = true
+		case "other":
+			fc.beforeKnown = false
+		}
+		break
+	}
+	return fc
+}
+
 // WriteFile writes content to a file, making its directory if needed. An existing file keeps its owner
-// and mode.
+// and mode. Its transfer keeps what the file was and became (filechange.go).
 func (g *Gate) WriteFile(ctx context.Context, who Actor, machine, path, content string) (Written, error) {
 	m, err := g.admit(who, machine, "")
 	if err != nil {
@@ -395,11 +455,11 @@ func (g *Gate) WriteFile(ctx context.Context, who Actor, machine, path, content 
 	if len(content) > maxFile {
 		return Written{}, fmt.Errorf("%w: content is over 1 MiB; copy large files with scp or rsync", ErrTooLarge)
 	}
-	body := `f=$1
-d=$(dirname -- "$f")
-if [ ! -d "$d" ]; then mkdir -p -- "$d" || exit 73; fi
-cat > "$f" || exit 74`
-	t, _, err := g.execute(ctx, who, m, run{kind: "file", label: "write " + path, command: script(body, path), stdin: []byte(content),
+	mode := "text"
+	if SecretFile(path) {
+		mode = "hash"
+	}
+	t, _, err := g.execute(ctx, who, m, run{kind: "file", label: "write " + path, command: script(writeScript, path, mode), stdin: []byte(content),
 		timeout: time.Minute})
 	if err != nil {
 		return Written{}, err
@@ -408,7 +468,9 @@ cat > "$f" || exit 74`
 		g.recordTransfer(who, t.SessionRecord, "upload", path, 0, err)
 		return Written{}, err
 	}
-	g.recordTransfer(who, t.SessionRecord, "upload", path, int64(len(content)), nil)
+	fc := g.beforeWrite(t)
+	fc.wrote([]byte(content))
+	g.writtenTransfer(t.SessionRecord, path, int64(len(content)), fc)
 	return Written{Machine: m.Name, Path: path, Bytes: len(content), Session: t.ID,
 		RecordingState: t.RecordingState, TranscriptState: t.TranscriptState}, nil
 }
@@ -473,7 +535,15 @@ cat > "$f" || exit 74`
 		g.recordTransfer(who, w.SessionRecord, "upload", in.Path, 0, err)
 		return Written{}, err
 	}
-	g.recordTransfer(who, w.SessionRecord, "upload", in.Path, int64(len(next)), nil)
+	var fc fileChange
+	fc.wrote([]byte(next))
+	fc.beforeKnown, fc.existed = true, true
+	if len(raw) > maxDiffFile {
+		fc.beforeLarge, fc.beforeHash = true, sha256Hex([]byte(raw))
+	} else {
+		fc.before, fc.beforeRead = []byte(raw), true
+	}
+	g.writtenTransfer(w.SessionRecord, in.Path, int64(len(next)), fc)
 	if !in.ReplaceAll {
 		n = 1
 	}

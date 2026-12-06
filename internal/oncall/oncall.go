@@ -507,6 +507,10 @@ func Environment(p Payload) []string {
 	if service == "" {
 		service = strings.Join(p.Alert.Services, ",")
 	}
+	run := "" // the agent run, as the agent names it back to Beacon: ALERT/DELIVERY
+	if p.Alert.ID != "" && p.Delivery != "" {
+		run = p.Alert.ID + "/" + p.Delivery
+	}
 	pairs := [][2]string{
 		{"BEACON_EVENT", p.Event},
 		{"BEACON_DELIVERY", p.Delivery},
@@ -521,6 +525,7 @@ func Environment(p Payload) []string {
 		{"BEACON_TIMELINE_URL", p.Links.Timeline},
 		{"BEACON_MCP_URL", p.Links.MCP},
 		{"BEACON_RUNBOOK_URL", link(p.Links.Runbook)},
+		{"BEACON_RUN", run},
 	}
 	env := make([]string, 0, len(pairs))
 	for _, kv := range pairs {

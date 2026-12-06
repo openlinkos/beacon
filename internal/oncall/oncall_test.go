@@ -257,6 +257,7 @@ func TestEnvironment(t *testing.T) {
 		"BEACON_TIMELINE_URL=https://status.example.com/api/v1/alerts/0cdfbada62dd/timeline",
 		"BEACON_MCP_URL=https://status.example.com/mcp",
 		"BEACON_RUNBOOK_URL=https://github.com/example/ops/blob/main/runbooks/ServiceDown.md",
+		"BEACON_RUN=0cdfbada62dd/9f3c", // what the agent passes back as its run
 	}
 	if got := Environment(p); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("Environment:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

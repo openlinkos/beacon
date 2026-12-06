@@ -28,7 +28,8 @@ judges them itself: down after more failed checks in a row than the monitor's re
 half of those reporting, up on the first success. list_monitors shows each one's state and failing locations;
 get_monitor its latest checks, uptime, locations and events. save_monitor adds or changes one (pass the version you read
 as if_version) and the probes pick it up at once; delete_monitor removes one. Plan work with schedule_maintenance, which
-quiets the monitors it names and is shown on the status pages; end_maintenance ends it early or calls it off.`
+quiets the monitors it names and is shown on the status pages; schedule_maintenance with end (its id) ends it early or
+calls it off.`
 
 type (
 	listMonitorsIn struct {
@@ -52,12 +53,13 @@ type (
 		Note string `json:"note,omitempty" jsonschema:"why"`
 	}
 	scheduleIn struct {
-		Monitors    []string `json:"monitors" jsonschema:"the monitors the work touches, by id"`
+		End         string   `json:"end,omitempty" jsonschema:"end this maintenance (its id, as get_monitor or list_monitors shows it) now, or call it off before it begins, instead of planning one: its monitors alert again and the status pages say so"`
+		Monitors    []string `json:"monitors,omitempty" jsonschema:"the monitors the work touches, by id; required to plan"`
 		StartsAt    string   `json:"starts_at,omitempty" jsonschema:"when the work begins, RFC 3339 such as 2026-11-03T02:00:00Z, within 90 days; now when left out"`
 		EndsAt      string   `json:"ends_at,omitempty" jsonschema:"when a single window ends, RFC 3339, at most 7 days after it begins; for manual and recurring maintenance, when it stops (a year when left out)"`
-		Title       string   `json:"title" jsonschema:"what is done, for the public status pages"`
+		Title       string   `json:"title,omitempty" jsonschema:"what is done, for the public status pages; required to plan"`
 		Description string   `json:"description,omitempty" jsonschema:"more for the public: what people will notice"`
-		Strategy    string   `json:"strategy,omitempty" jsonschema:"once (the default: one window), manual (until end_maintenance), interval (every so many days), weekly, monthly or cron"`
+		Strategy    string   `json:"strategy,omitempty" jsonschema:"once (the default: one window), manual (until ended with end), interval (every so many days), weekly, monthly or cron"`
 		Interval    int      `json:"interval_days,omitempty" jsonschema:"interval: how many days apart, 1 to 365, counted from the day it starts"`
 		Weekdays    []int    `json:"weekdays,omitempty" jsonschema:"weekly: 0 (Sunday) to 6"`
 		DaysOfMonth []int    `json:"days_of_month,omitempty" jsonschema:"monthly: 1 to 31, or -1 for the last day"`
@@ -65,9 +67,7 @@ type (
 		Cron        string   `json:"cron,omitempty" jsonschema:"cron: five fields, minute hour day-of-month month day-of-week, such as 0 2 * * 0"`
 		Minutes     int      `json:"minutes,omitempty" jsonschema:"interval, weekly, monthly and cron: how long each occurrence lasts"`
 		TimeZone    string   `json:"timezone,omitempty" jsonschema:"an IANA time zone such as Asia/Shanghai; UTC when left out"`
-	}
-	maintenanceIDIn struct {
-		ID string `json:"id" jsonschema:"the maintenance window's id, as get_monitor or list_monitors shows it"`
+		runArgs
 	}
 )
 
@@ -177,11 +177,22 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(false)},
 		Description: "Plan work on some monitors, once (a window of at most 7 days, starting within 90), until ended (manual), or recurring every so many days, weekly, monthly or by cron in a time zone: " +
 			"the public status pages show it ahead of time and while it lasts, and the monitors are quiet meanwhile. Maintenance an agent or a standalone token plans is announced but quiets " +
-			"nothing, so people are still paged for what breaks meanwhile."},
+			"nothing, so people are still paged for what breaks meanwhile. With end (a maintenance's id) and nothing else, end that maintenance now, or call it off before it begins: " +
+			"its monitors alert again and the status pages say so."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in scheduleIn) (*mcp.CallToolResult, store.Maintenance, error) {
-			who, err := need(ctx, "maintenance:write")
+			who, err := acting(ctx, in.runArgs, "maintenance:write")
 			if err != nil {
 				return nil, store.Maintenance{}, err
+			}
+			if in.End != "" {
+				if len(in.Monitors) > 0 || in.Title != "" || in.StartsAt != "" || in.EndsAt != "" || in.Strategy != "" {
+					return nil, store.Maintenance{}, errors.New("bad_input: end ends a maintenance: give its id alone, or plan one without end")
+				}
+				m, err := b.EndMaintenance(ctx, in.End, who)
+				return nil, m, err
+			}
+			if len(in.Monitors) == 0 || strings.TrimSpace(in.Title) == "" {
+				return nil, store.Maintenance{}, errors.New("bad_input: to plan maintenance give monitors and a title; to end one, end")
 			}
 			start, err := parseTime("starts_at", in.StartsAt)
 			if err != nil {
@@ -197,18 +208,6 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 					StartTime: in.StartTime, Cron: in.Cron, Minutes: in.Minutes, TimeZone: in.TimeZone}
 			}
 			m, err := b.ScheduleMaintenance(ctx, who, mi)
-			return nil, m, err
-		})
-
-	registerTool(s, &mcp.Tool{Name: "end_maintenance", Title: "End maintenance",
-		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), IdempotentHint: true, OpenWorldHint: t(false)},
-		Description: "End maintenance now, or call it off before it begins: its monitors alert again and the status pages say so."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in maintenanceIDIn) (*mcp.CallToolResult, store.Maintenance, error) {
-			who, err := need(ctx, "maintenance:write")
-			if err != nil {
-				return nil, store.Maintenance{}, err
-			}
-			m, err := b.EndMaintenance(ctx, in.ID, who)
 			return nil, m, err
 		})
 }

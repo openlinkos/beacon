@@ -93,16 +93,20 @@ type Gate struct {
 	cfgMu    sync.RWMutex
 	leaderMu sync.Mutex
 	leader   func() bool // nil means always leader (no HA)
+	diffMu   sync.Mutex  // counting the diffs of finished sessions on their records (filechange.go)
 }
 
 // Actor is who uses the channel: Name as the audit log names it (a person, "person / agent", or a token's
 // name), how (ssh, mcp, api, console or cli), and Key, the principal (store.Principal.Key) whose access
-// is checked afresh each time; none for the command line.
+// is checked afresh each time; none for the command line. Run and Reason are the agent run the caller
+// said it acts for and why (store.ValidRun, store.CleanReason), which its sessions and records keep.
 type Actor struct {
-	Name string
-	Via  string
-	Key  string
-	Cred string // the credential it came with: token:NAME, grant:ID or key:FINGERPRINT; none for the console and the command line
+	Name   string
+	Via    string
+	Key    string
+	Cred   string // the credential it came with: token:NAME, grant:ID or key:FINGERPRINT; none for the console and the command line
+	Run    string
+	Reason string
 }
 
 // Errors the API and MCP turn into answers. They are wrapped with details.
@@ -924,6 +928,8 @@ type conn struct {
 	mu     sync.Mutex
 	client *ssh.Client
 	n      int
+	// run and reason are what the connection's session channels named last (run.go).
+	run, reason string
 }
 
 func (c *conn) target() (*ssh.Client, error) {

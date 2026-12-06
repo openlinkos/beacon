@@ -246,3 +246,40 @@
 .hook-severities { display: flex; gap: 16px; flex-wrap: wrap; }
 .hook-generated { display: flex; flex-direction: column; gap: 6px; }
 .hook-generated p { margin: 0; }
+
+/* Audit › Timeline, and the alert page's timeline: what happened, grouped by the hour */
+.tl { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+.tl > section { width: 100%; }
+.tl-hour-title { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tl-events { list-style: none; margin: 0; padding: 0 0 0 12px; border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+.tl-event { position: relative; display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 10px; font-size: 13px; }
+.tl-event::before { content: ''; position: absolute; left: -18px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted-2); }
+.tl-event[data-kind='started']::before, .tl-event[data-kind='kube']::before { background: var(--danger); }
+.tl-event[data-kind='resolved']::before { background: var(--success); }
+.tl-event[data-kind='command']::before, .tl-event[data-kind='sql']::before, .tl-event[data-kind='session']::before { background: var(--accent); }
+.tl-event[data-kind='file']::before, .tl-event[data-kind='secret']::before { background: var(--warning); }
+.tl-event time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tl-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.tl-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.tl-kind { font-weight: 600; }
+.tl-who { display: inline-flex; gap: 4px; align-items: center; }
+.tl-text { overflow-wrap: anywhere; }
+.tl-run { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tl-reason { font-style: italic; color: var(--muted); overflow-wrap: anywhere; }
+.tl-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.tl-detail { display: flex; flex-direction: column; gap: 6px; }
+.tl-detail-actions { display: flex; gap: 8px; }
+.tl-output { margin: 0; max-height: 420px; overflow: auto; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface-2, var(--bg)); font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tl-diff .add { color: var(--success); }
+.tl-diff .del { color: var(--danger); }
+.tl-diff .hunk { color: var(--accent); }
+.tl-hashes { font-size: 11.5px; }
+.tl-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.tl-filters label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+.tl-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+.tl-section-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tl-section-actions { display: flex; gap: 10px; align-items: center; }
+@media (max-width: 640px) {
+  .tl-event { grid-template-columns: 1fr; gap: 2px; }
+}

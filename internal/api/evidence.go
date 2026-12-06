@@ -39,7 +39,7 @@ func (s *Server) listAlerts(w http.ResponseWriter, r *http.Request, p store.Prin
 }
 
 func (s *Server) getAlert(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	d, err := s.Bridge.AlertDetail(r.Context(), p, r.PathValue("id"), r.URL.Query().Get("before"))
+	d, err := s.Bridge.AlertDetail(r.Context(), p, r.PathValue("id"), r.URL.Query().Get("before"), r.URL.Query().Get("cursor"))
 	if err != nil {
 		s.opError(w, err)
 		return

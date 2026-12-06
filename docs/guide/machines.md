@@ -212,6 +212,8 @@ The record names who did what. The recording has a marker for each join and leav
 
 Every command run on a machine is a **command record**: time, who (a person, or the person's agent), machine, account, command and exit status, searchable across sessions. So is every SQL statement sent in the clear to a database through a forwarded port, with its database ([Reach a database](#databases)). In a shell with the integration Beacon starts bash 4.4 or later with, the record is the command the shell reports. In a shell without it (an older bash, such as the 4.2 of RHEL 7, or a shell started some other way) and on a Telnet device, each line entered is a record, as typed: the channel sees keys, not the line the shell will run, so a line made with tab completion, history or aliases is recorded as the keys made it. Every file moved is a **file transfer**: SFTP operation by operation, `scp` and `rsync` copies, and the file tools, with direction, path, size and result (`denied` when Beacon refused it). Both are kept as long as sessions are.
 
+A file written through the tools (`write_file`, `edit_file`, the console's file manager) or uploaded over SFTP or `scp` keeps, on its transfer, the SHA-256 of what it was and what it became, when Beacon can know them, and for a text file of at most 256 KiB a unified diff, sealed beside the session's recording. A file whose name says it holds secrets (`.env`, `id_rsa` and the other SSH private keys, `*.key`, `*.pem` and the like) keeps its hashes only ([What a file became](reconstruct.md#files)). Each command's output is readable on its own, from the transcript or the recording ([A command's output](reconstruct.md#output)).
+
 **Export CSV** on **Sessions**, **Command records** and **File transfers** downloads what the filters select, the newest first, up to 10,000 rows; when more match, the console says the export stopped there, so narrow the filters to get the rest. Scripts get the same file from the list's own endpoint with `format=csv`. A cell that a spreadsheet would run as a formula (one starting with `=`, `+`, `-` or `@`) starts with a single quote.
 
 A **job** runs one command on several machines, or every machine of a group, ten at a time, each a recorded session: the console's batch commands, or `run_command` with `machines`; with `background` it answers at once, and `get_job` returns each machine's output so far or stops it.
@@ -223,6 +225,16 @@ A **job** runs one command on several machines, or every machine of a group, ten
 ### Scheduled jobs {#scheduled-jobs}
 
 A person can run a job on a schedule: every so many minutes, or when a cron expression says (five fields, in a time zone: `30 3 * * *` with `Asia/Shanghai` is every day at 03:30 there). **Jobs › Scheduled jobs** adds one, switches it off or on, runs it at once and lists its latest runs; each run is a normal job with a link from its schedule. A scheduled job always runs as the person who made it, and only as far as they still reach its machines: saving it checks that they may run the command there now, and each run checks again, machine by machine. A run whose maker may no longer run jobs (their account disabled, their role lowered) is refused, and the refusal is in its history, the audit log and the chat. A run that comes due while the one before still goes is skipped; runs missed while Beacon was stopped are not made up. Only its maker changes what a schedule runs; a person with `machines:write` sees every schedule and may switch any off or remove it. Agents schedule their own work and use `run_command`; REST has `/api/v1/job-schedules`.
+
+### Name the agent run {#run}
+
+An agent's own `ssh`, `scp`, `sftp` or `rsync` can say which agent run its work is for, and why, so that the record ties its sessions, commands and file transfers to that run:
+
+```bash
+ssh -o SetEnv=BEACON_RUN=0cdfbada62dd/9f3c -o SetEnv="BEACON_REASON=restart the stuck relay" web-1 'systemctl restart relay'
+```
+
+`BEACON_RUN` is `ALERT/DELIVERY`, as the hook that woke the agent gives them (`beacon-oncall` sets it in the agent program's environment), or one id of the agent's own: letters, digits, `-`, `_` and `.`. `BEACON_REASON` is one line, kept as given, cleaned as text from outside Beacon and cut at 500 characters. With the variables set in the agent's environment, `-o SendEnv="BEACON_RUN BEACON_REASON"` (or a `SendEnv` line in its `ssh_config`) sends them on every connection. Each session channel sends them before its shell, command or subsystem starts; a forwarded port takes those its connection's sessions gave last. They stay on the channel: the machine never sees them. A malformed run is not recorded, and `ssh` prints why. [Reconstruct what happened](reconstruct.md) reads a run back.
 
 ## Reach a database {#databases}
 

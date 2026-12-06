@@ -13,9 +13,13 @@ import { AuditPage, SignInsPage } from './logs'
 import { PeoplePage } from './people'
 import { SettingsPage } from './settings'
 import { SignInPage } from './signin'
+import { TimelinePage } from './timeline'
 import { TokensPage } from './tokens'
 import { msg } from '../../lib/i18n'
 import type { Area } from '../../lib/router'
+
+// Whoever holds one of these reads the timeline, each what the records' own pages show them.
+const timelineScope = 'status:read|sessions:read|machines:ssh|kubernetes:access'
 
 export const platform: Area = {
   id: 'platform',
@@ -24,6 +28,7 @@ export const platform: Area = {
     {
       group: 'audit',
       items: [
+        { key: 'timeline', label: msg('Timeline'), path: '/timeline', icon: 'calendar-clock', scope: timelineScope, order: 0 },
         { key: 'sign-ins', label: msg('Sign-ins'), path: '/sign-ins', icon: 'log-in', when: me => me.kind === 'person' || me.admin, order: 4 },
         { key: 'audit', label: msg('Audit log'), path: '/audit', icon: 'file-text', scope: 'status:read', order: 5 },
         { key: 'changes', label: msg('Changes'), path: '/changes', icon: 'git-commit', scope: 'status:read', order: 6 },
@@ -62,6 +67,7 @@ export const platform: Area = {
     { path: '/connect-extension', shell: false, render: ctx => <ConnectExtensionPage query={ctx.query} /> },
     { path: '/connect-extension/done', public: true, render: ctx => <ConnectedExtensionPage hash={ctx.hash} /> },
     { path: '/audit', scope: 'status:read', render: () => <AuditPage /> },
+    { path: '/timeline', scope: timelineScope, render: () => <TimelinePage /> },
     { path: '/sign-ins', render: () => <SignInsPage /> },
     { path: '/changes', scope: 'status:read', render: () => <ChangesPage /> },
     { path: '/settings/:section', render: ({ params }) => <SettingsPage section={params.section} /> },

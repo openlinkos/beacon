@@ -43,7 +43,7 @@ func (b *Bridge) addNote(ctx context.Context, id string, who Actor, text string,
 		return GroupView{}, ErrEpisodeChanged
 	}
 	now := b.now()
-	g.Notes = append(g.Notes, store.Note{By: who.Name, Via: who.Via, Text: text, At: now})
+	g.Notes = append(g.Notes, store.Note{By: who.Name, Via: who.Via, Text: text, At: now, Run: who.Run, Reason: who.Reason})
 	recordParticipation(&g, who, "note", now)
 	if len(g.Notes) > keepNotes {
 		g.Notes = g.Notes[len(g.Notes)-keepNotes:]
@@ -54,7 +54,7 @@ func (b *Bridge) addNote(ctx context.Context, id string, who Actor, text string,
 	if err := b.saveGroup(g); err != nil {
 		return GroupView{}, err
 	}
-	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "add_note", Target: g.ID, Detail: clean(text, 500, false)})
+	_ = b.d.Store.Audit(store.AuditEntry{Run: who.Run, Reason: who.Reason, Time: b.now(), Actor: who.Name, Via: who.Via, Action: "add_note", Target: g.ID, Detail: clean(text, 500, false)})
 	b.echo(ctx, b.t("%s left a note on \"%s\" via %s: %s", who.Name, chatSafe(b.title(&g)), b.viaName(who.Via), chatSafe(text)))
 	return b.view(&g), nil
 }

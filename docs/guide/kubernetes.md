@@ -83,7 +83,7 @@ KUBECONFIG=~/.kube/beacon-prod kubectl get deploy
 
 A person downloads one from the cluster's drawer in the console (**Download kubeconfig**). It holds a credential of their own for `kubectl` (`lbk_…`), for that cluster alone, valid for 12 hours. Issuing it takes a recent sign-in, and it ends with the person's sessions: a new password, signing out everywhere or disabling the account ends it.
 
-An agent woken for an alert can name its run, so that the record ties its requests to it: put `/run/ALERT/DELIVERY` after the cluster in the server (`?run=ALERT/DELIVERY` when asking for the kubeconfig), or send the `X-Beacon-Run: ALERT/DELIVERY` header.
+An agent woken for an alert can name its run, so that the record ties its requests to it: put `/run/ALERT/DELIVERY` after the cluster in the server (`?run=ALERT/DELIVERY` when asking for the kubeconfig), or send the `X-Beacon-Run: ALERT/DELIVERY` header. The header also takes one id of the agent's own, and `X-Beacon-Reason` says why, in one line: the request's record, and its sessions in pods, keep both as given, as the REST API, MCP and the SSH channel do ([Pass the run back](on-call.md#pass-the-run-back)). Neither header goes on to the cluster.
 
 When Beacon refuses a request, `kubectl` prints Beacon's reason as the cluster's own errors are printed:
 

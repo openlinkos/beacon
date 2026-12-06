@@ -413,6 +413,8 @@ func (g *Gate) uploadFile(ctx context.Context, who Actor, machine, account, file
 	}
 	defer fs.done()
 	var n int64
+	fc := readBefore(fs.c, file) // what was there, for the record of what the upload changed
+	wrote := newStreamed()
 	err = func() error {
 		h, err := fs.c.handle(fxpOpen, file, file, uint32(fxfWrite|fxfCreat|fxfTrunc), uint32(0))
 		if errors.Is(err, ErrNoFile) && parents {
@@ -433,6 +435,7 @@ func (g *Gate) uploadFile(ctx context.Context, who Actor, machine, account, file
 				if err := fs.c.status(fxpWrite, file, h, uint64(n), buf[:k]); err != nil {
 					return err
 				}
+				wrote.write(n, buf[:k])
 				n += int64(k)
 				fs.s.in.Add(int64(k))
 			}
@@ -445,7 +448,12 @@ func (g *Gate) uploadFile(ctx context.Context, who Actor, machine, account, file
 		}
 	}()
 	rec := fs.s.record()
-	g.writeTransfer(rec, store.TransferRecord{Operation: store.TransferUpload, Path: file, Size: n, Protocol: "sftp"}, err)
+	t := store.TransferRecord{Operation: store.TransferUpload, Path: file, Size: n, Protocol: "sftp"}
+	if err == nil {
+		wrote.into(&fc)
+		fc.apply(&t, fs.s.addDiff)
+	}
+	g.writeTransfer(rec, t, err)
 	return n, rec, err
 }
 

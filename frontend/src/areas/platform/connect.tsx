@@ -38,8 +38,7 @@ const areas: Area[] = [
     { name: 'get_monitor', rest: 'GET /api/v1/monitors/{id}', access: 'read', scopes: ['status:read', 'config:write'], feature: 'config', summary: msg("Read one monitor's settings, latest checks, uptime, locations and events.") },
     { name: 'save_monitor', rest: 'PUT /api/v1/monitors/{id}', access: 'write', scopes: ['config:write'], feature: 'config', summary: msg('Add or change a monitor, checked and versioned.') },
     { name: 'delete_monitor', rest: 'DELETE /api/v1/monitors/{id}', access: 'destructive', scopes: ['config:write'], feature: 'config', summary: msg('Remove a monitor; its alerts resolve.') },
-    { name: 'schedule_maintenance', rest: 'POST /api/v1/maintenance', access: 'write', scopes: ['maintenance:write'], summary: msg('Schedule a maintenance window and silence affected services.') },
-    { name: 'end_maintenance', rest: 'DELETE /api/v1/maintenance/{id}', access: 'write', scopes: ['maintenance:write'], summary: msg('End an active maintenance window or cancel a scheduled one.') },
+    { name: 'schedule_maintenance', rest: 'POST /api/v1/maintenance', access: 'write', scopes: ['maintenance:write'], summary: msg('Schedule a maintenance window, or end one early or call it off (end).') },
   ] },
   { id: 'machines', title: msg('Machines'), icon: 'server', tools: [
     machine('list_machines', 'GET /api/v1/machines', 'read', msg('List enrolled machines, reachability, connector status and SSH jump configuration.'), ['status:read', 'machines:ssh']),
@@ -54,7 +53,8 @@ const areas: Area[] = [
   ] },
   { id: 'sessions', title: msg('Sessions'), icon: 'terminal', tools: [
     machine('list_sessions', 'GET /api/v1/sessions', 'read', msg('List recorded SSH and tool sessions within your machine scope.'), ['status:read', 'machines:ssh']),
-    machine('get_session', 'GET /api/v1/sessions/{id}', 'read', msg('Read session transcript, command index and recording state.'), ['sessions:read', 'machines:ssh']),
+    machine('get_session', 'GET /api/v1/sessions/{id}', 'read', msg("Read a session's transcript and recording state, one command's output in pages, or a file's diff."), ['sessions:read', 'machines:ssh']),
+    machine('get_timeline', 'GET /api/v1/timeline', 'read', msg('Read what happened in a window, by machine, cluster, actor, agent run or alert: every kind of record in time order.'), ['status:read', 'sessions:read', 'machines:ssh', 'kubernetes:access']),
   ] },
   { id: 'vault', title: msg('Vault'), icon: 'lock', tools: [
     { name: 'list_secrets', rest: 'GET /api/v1/vault/items', access: 'read', scopes: ['secrets:use'], feature: 'vault', summary: msg('List the vault items granted to the caller, without their secrets.') },

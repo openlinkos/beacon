@@ -519,6 +519,18 @@ func TestRequestRecord(t *testing.T) {
 	if k.Verb != "list" || k.APIGroup != "apps" || k.APIVersion != "v1" || k.Resource != "deployments" || k.Namespace != "x" || k.Run != "grp-2/dlv-1" {
 		t.Fatalf("the list's record: %+v", k)
 	}
+	// a run of the caller's own, with its reason, as the REST API and MCP take them
+	if resp, b := e.do(t, "GET", "/k8s/prod/api/v1/namespaces/default/pods/web-1", e.agent, "", RunHeader, "nightly-check",
+		store.ReasonHeader, "look for\tcrash loops\u202e"); resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, b)
+	}
+	en = e.kubeEntries(t, store.KubeRequestAction)[0]
+	if en.Run != "nightly-check" || en.Reason != "look for crash loops" || en.Kube.Run != "nightly-check" || en.Kube.Reason != "look for crash loops" {
+		t.Fatalf("the run and its reason: %+v %+v", en, en.Kube)
+	}
+	if resp, _ := e.do(t, "GET", "/k8s/prod/api/v1/namespaces/x/pods", e.agent, "", RunHeader, "a/b/c"); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("a bad run: %d", resp.StatusCode)
+	}
 }
 
 // TestWriteBodies: a write's body is kept, with every value a Secret holds taken out.
